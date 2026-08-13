@@ -17,7 +17,7 @@
 - Local provenance: `references/upstream/threejs-r185/PROVENANCE.md`
 - Local delta: `references/upstream/threejs-r185/UPSTREAM_DELTA.md`
 
-`VolumeFireEngine.ts` est une adaptation locale des mécanismes de l’exemple officiel. Les modifications principales sont l’intégration React, le device WebGPU partagé, les profils de qualité, le lifecycle async, l’arrêt d’émission, le reset par compute clear, les diagnostics, les timestamps GPU, l’import GLTF/GLB, l’échantillonnage surfacique pondéré par aire, l’accumulation atomique en point fixe, la voxelisation CPU, la distance euclidienne sur grille, les normales SDF et les conditions de collision sous-voxel. `GLTFLoader`, `MeshoptDecoder`, `DragControls` et `StorageBufferAttribute` proviennent également du paquet Three.js épinglé.
+`VolumeFireEngine.ts` est une adaptation locale des mécanismes de l’exemple officiel. Les modifications principales sont l’intégration React, le device WebGPU partagé, les profils de qualité, le lifecycle async, l’arrêt d’émission, le reset par compute clear, les diagnostics, les timestamps GPU, l’import GLTF/GLB, l’échantillonnage surfacique pondéré par aire, l’accumulation atomique en point fixe, la voxelisation CPU, la distance euclidienne sur grille, les normales SDF et les conditions de collision sous-voxel. `GLTFLoader`, `MeshoptDecoder`, `DragControls`, `StorageBufferAttribute`, `RoomEnvironment` et `PMREMGenerator` proviennent également du paquet Three.js épinglé.
 
 ## Fork du VolumetricLightingModel Three.js
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — IBL studio RoomEnvironment — 2026-08-13
+
+### Changé
+
+- **C** — auto-ombrage 4 taps exponentiels déjà en validation/fidélité. IBL studio : `RoomEnvironment` + `PMREMGenerator` (128 interactif / 256 sinon) sur `scene.environment`, fond utilisateur inchangé. Échec → lumières ponctuelles. Rollback : revert du bloc PMREM.
+
+### Note
+
+- Validations : typecheck, `volume:check`, `notices:check`. Pas de smoke navigateur IBL.
+
 ## 0.6.6-alpha.3+macOS — diagnostics en import dynamique — 2026-08-13
 
 ### Changé

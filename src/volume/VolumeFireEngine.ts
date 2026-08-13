@@ -58,6 +58,7 @@ import {
 import { DragControls } from 'three/addons/controls/DragControls.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TeapotGeometry } from 'three/addons/geometries/TeapotGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
 import { snoise, snoiseVec3 } from 'three/addons/tsl/math/curlNoise.js';
@@ -2343,6 +2344,30 @@ class VolumeFireEngineImpl {
     this.keyLight.target.position.set(1, 0, 0);
     this.scene.add(this.keyLight, this.keyLight.target);
     this.uKeyLightPosition.value.copy(this.keyLight.position);
+
+    // Studio IBL: bake a RoomEnvironment PMREM once after renderer.init().
+    // scene.background stays the user color; only scene.environment is set.
+    // Failure is non-fatal — key/hemi/ambient lights remain the fallback.
+    this.environmentTarget = null;
+    try {
+      const environmentScene = new RoomEnvironment();
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const size = this.profile.role === 'interactive' ? 128 : 256;
+      this.environmentTarget = pmrem.fromScene(environmentScene, 0.04, 0.1, 100, { size });
+      this.scene.environment = this.environmentTarget.texture;
+      this.scene.environmentIntensity = 0.42;
+      roomMaterial.envMapIntensity = 0.55;
+      floorMaterial.envMapIntensity = 0.48;
+      pmrem.dispose();
+      environmentScene.traverse((object) => {
+        if (object.geometry) safeDispose(object.geometry);
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) safeDispose(material);
+      });
+    } catch {
+      this.environmentTarget = null;
+      this.scene.environment = null;
+    }
 
     const domainBoxGeometry = new THREE.BoxGeometry(1, 1, 1);
     const domainEdgesGeometry = new THREE.EdgesGeometry(domainBoxGeometry);
@@ -4799,6 +4824,11 @@ class VolumeFireEngineImpl {
     for (const material of this.materials) safeDispose(material);
     for (const geometry of this.geometries) safeDispose(geometry);
     for (const texture of this.textures) safeDispose(texture);
+    if (this.environmentTarget) {
+      if (this.scene) this.scene.environment = null;
+      safeDispose(this.environmentTarget);
+      this.environmentTarget = null;
+    }
     this.scene?.clear();
     safeDispose(this.renderer);
   }

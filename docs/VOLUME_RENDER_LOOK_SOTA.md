@@ -78,6 +78,7 @@ Flame Lab : bilatéral (défaut) ou Gaussian 0,85×, after-image opt-in, RCAS op
 | Bandes sur le panache | peu de steps, jitter faible | steps ≥ 28–32, blue-noise |
 | Traînées après Netteté | damp temporel trop haut | baisser *Persistance temporelle* (0,75–0,84) |
 | Corps plat | cheap sampling sans détail | snoise densité (déjà léger) |
+| Studio gris plat | MeshStandard sans IBL | RoomEnvironment PMREM (128/256), rollback lumières |
 
 ## 4. Presets look (produit)
 

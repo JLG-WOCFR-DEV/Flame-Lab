@@ -27,7 +27,12 @@ const [
   read('src/app-shell/appRuntimeDefaults.ts'),
   read('src/components/FlameViewport.tsx'),
   read('src/components/PlanarViewOverlay.tsx'),
-  read('src/components/ViewportToolbar.tsx'),
+  read('src/components/ViewportToolbar.tsx').then(async (toolbarSource) => [
+    toolbarSource,
+    await read('src/components/ViewportCaptureWizard.tsx'),
+    await read('src/components/ViewportToolbarTools.tsx'),
+    await read('src/components/viewportToolbarModel.ts'),
+  ].join('\n')),
   read('src/app-shell/AppViewportStage.tsx'),
   read('src/components/WorkbenchAppBar.tsx'),
   read('src/app-shell/AppShell.tsx'),

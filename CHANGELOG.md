@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — ViewportToolbar mince — 2026-08-13
+
+### Changé
+
+- Toolbar viewport : raccourcis / seed / bookmarks dans `viewportToolbarModel.ts`, wizard HQ dans `ViewportCaptureWizard`. Parse seed toujours gardé. Rollback : réassembler dans `ViewportToolbar.tsx`.
+
+### Note
+
+- `viewport-toolbar-model:behavior`, `workbench:behavior`, `volume-camera:behavior`, typecheck.
+
 ## 0.6.6-alpha.3+macOS — VolumeDialBridge mince — 2026-08-13
 
 ### Changé

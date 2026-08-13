@@ -231,9 +231,15 @@ assert.match(configSource, /simulationQuality: 1/);
 assert.match(configSource, /cameraFollowEmitter: false/);
 
 // Overlay exposes continuous shortcuts.
-const overlaySource = await import('node:fs/promises').then((fs) =>
-  fs.readFile(join(root, 'src/components/ViewportToolbar.tsx'), 'utf8'),
-);
+const overlaySource = await import('node:fs/promises').then(async (fs) => {
+  const [toolbar, wizard, tools, model] = await Promise.all([
+    fs.readFile(join(root, 'src/components/ViewportToolbar.tsx'), 'utf8'),
+    fs.readFile(join(root, 'src/components/ViewportCaptureWizard.tsx'), 'utf8'),
+    fs.readFile(join(root, 'src/components/ViewportToolbarTools.tsx'), 'utf8'),
+    fs.readFile(join(root, 'src/components/viewportToolbarModel.ts'), 'utf8'),
+  ]);
+  return `${toolbar}\n${wizard}\n${tools}\n${model}`;
+});
 assert.match(overlaySource, /VOLUME_CAMERA_SHORTCUTS/);
 assert.match(overlaySource, /viewport-camera-overlay__shortcuts/);
 

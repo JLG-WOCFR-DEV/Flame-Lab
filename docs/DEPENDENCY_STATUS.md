@@ -93,8 +93,8 @@ ou une tranche hors sujet :
 9–10. `prefer-html-dialog` palette / onboarding — P3 accessibilité, hors
    tranche ;
 11–12. `no-giant-component` `ViewportToolbar` / `VolumeDialBridge` — dette
-   de lecture ; VolumeDialBridge est désormais un contrôleur mince
-   (`volumeDialConfig.ts`) ; ViewportToolbar reste à scinder ;
+   de lecture ; les deux sont des contrôleurs minces
+   (`volumeDialConfig.ts`, `viewportToolbarModel.ts` + wizard) ;
 13–14. `js-combine-iterations` DialKit — listes de descripteurs, coût CPU
    négligeable vs GPU ;
    hôte CSS scindé : [`docs/DIALKIT_HOST.md`](./DIALKIT_HOST.md) ;

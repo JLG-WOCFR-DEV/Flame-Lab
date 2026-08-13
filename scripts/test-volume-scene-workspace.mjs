@@ -66,7 +66,7 @@ for (const wiringToken of [
   'volumeWorkspace.history',
   'sceneOperations: volumeWorkspace.sceneOperations',
   'changeQualityRef.current = options.changeVolumeQuality',
-  'sceneActions.resetRuntime();',
+  'workspaceScene.resetRuntime();',
   'workspace: volumeWorkspace',
   'apiVersion: 10',
 ]) {

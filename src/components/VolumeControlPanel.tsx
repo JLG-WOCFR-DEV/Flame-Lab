@@ -8,35 +8,8 @@ import {
 } from 'react';
 import { usePanelShellWheelScroll } from '../hooks/usePanelShellWheelScroll';
 import 'dialkit/styles.css';
-import type { VolumeBrowserBaselinePreset } from '../diagnostics/browserBaseline';
-import type { SceneHistoryState } from '../scene/sceneHistory';
-import type {
-  SceneAssetGarbageCollectionReport,
-  VolumeApertureCalibrationReport,
-  VolumeBrowserBaselineFixture,
-  VolumeBrowserBaselineReport,
-  VolumeCollisionValidationReport,
-  VolumeControls,
-  VolumeEmitterSceneInfo,
-  VolumeEmitterSettings,
-  VolumeFieldMigrationMode,
-  VolumeQuality,
-} from '../types';
-import type { RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
 import { FLAME_LAB_VERSION } from '../version';
-import type { GeometricApertureReferenceReport } from '../volume/geometricFaceFractions';
-import type { VolumeSmallCellStudyReport } from '../volume/smallCellStateRedistribution';
-import type { VolumeSmallCellGpuRhsDiagnosticReport } from '../volume/smallCellGpuRhsDiagnostics';
-import type { SmallCellOwnershipCsrDiagnosticReport } from '../volume/smallCellOwnershipRhsDiagnostics';
-import type { VolumePressureConvergenceDiagnosticReport } from '../volume/pressureConvergenceDiagnostics';
-import type { VolumeRigidMotionBoundaryDiagnosticReport } from '../volume/rigidMotionBoundaryDiagnostics';
-import type {
-  RigidMotionCampaignReport,
-  RigidMotionCampaignRuntimeProfile,
-} from '../volume/rigidMotionValidationCampaign';
-import type { RigidMotionTrajectoryPreset } from '../volume/rigidMotionTrajectory';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
-import type { VolumeDomainFields } from '../volume/domain';
 import type { WorkbenchAudienceMode } from '../workbench/workbenchPreferences';
 import { IconButton, type PanelIconName } from './ControlPrimitives';
 import { PanelCategoryBody, PanelCategoryNav } from './PanelChrome';
@@ -49,7 +22,13 @@ import { VolumePrincipalCategory } from './volume-panel/VolumePrincipalCategory'
 import { VolumeSelectionInspector } from './volume-panel/VolumeSelectionInspector';
 import { VolumeSimulationCategory } from './volume-panel/VolumeSimulationCategory';
 import { VolumeSolidsCategory } from './volume-panel/VolumeSolidsCategory';
-import type { ViewportAppearance } from '../viewport/viewportAppearance';
+import {
+  flattenVolumePanelProps,
+  type VolumeControlPanelFlatProps,
+  type VolumeControlPanelProps,
+} from './volume-panel/volumePanelProps';
+
+export type { VolumeControlPanelProps } from './volume-panel/volumePanelProps';
 
 const VOLUME_PRESET_ICONS: Record<string, PanelIconName> = {
   Théière: 'scene',
@@ -57,107 +36,6 @@ const VOLUME_PRESET_ICONS: Record<string, PanelIconName> = {
   Fumée: 'wind',
 };
 
-export interface VolumeControlPanelProps {
-  controls: VolumeControls;
-  quality: VolumeQuality;
-  metricsStore: RuntimeMetricsStore;
-  emitterScene: VolumeEmitterSceneInfo;
-  fieldMigrationMode: VolumeFieldMigrationMode;
-  sceneBusy: boolean;
-  sceneStatus: string;
-  historyState: SceneHistoryState;
-  assetGarbageCollection: SceneAssetGarbageCollectionReport | null;
-  collisionValidation: VolumeCollisionValidationReport | null;
-  collisionValidationBusy: boolean;
-  apertureCalibrationReport: VolumeApertureCalibrationReport | null;
-  apertureCalibrationBusy: boolean;
-  geometricApertureReport: GeometricApertureReferenceReport | null;
-  geometricApertureBusy: boolean;
-  smallCellStudyReport: VolumeSmallCellStudyReport | null;
-  smallCellStudyBusy: boolean;
-  smallCellGpuRhsReport: VolumeSmallCellGpuRhsDiagnosticReport | null;
-  smallCellGpuRhsBusy: boolean;
-  ownershipCsrReport: SmallCellOwnershipCsrDiagnosticReport | null;
-  ownershipCsrBusy: boolean;
-  pressureConvergenceReport: VolumePressureConvergenceDiagnosticReport | null;
-  pressureConvergenceBusy: boolean;
-  rigidMotionDiagnosticReport: VolumeRigidMotionBoundaryDiagnosticReport | null;
-  rigidMotionDiagnosticBusy: boolean;
-  rigidMotionCampaignReport: RigidMotionCampaignReport | null;
-  rigidMotionCampaignBusy: boolean;
-  rigidMotionCampaignPreset: RigidMotionTrajectoryPreset;
-  rigidMotionCampaignRuntimeProfile: RigidMotionCampaignRuntimeProfile;
-  browserBaselineFixture: VolumeBrowserBaselineFixture;
-  browserBaselineReport: VolumeBrowserBaselineReport | null;
-  browserBaselineBusy: boolean;
-  viewportAppearance: ViewportAppearance;
-  onViewportAppearanceChange: (appearance: ViewportAppearance) => void;
-  /** Création hides research diagnostics; Labo shows the full lab surface. */
-  audienceMode?: WorkbenchAudienceMode;
-  onChange: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void;
-  onQualityChange: (quality: VolumeQuality) => void;
-  onFieldMigrationModeChange: (mode: VolumeFieldMigrationMode) => void;
-  onPreset: (preset: VolumeControls) => void;
-  onSwitchBackend?: (backend: 'planar2d' | 'volume3d') => void;
-  onReset: () => void;
-  onRestore: () => void;
-  onCapture: () => void;
-  onExportScene: (includeFields: boolean) => void;
-  onImportScene: (file: File) => void;
-  onSaveSceneLocal: () => void;
-  onRestoreSceneLocal: () => void;
-  onClearSceneLocal: () => void;
-  onPurgeSceneAssets: () => void;
-  onUndoScene: () => void;
-  onRedoScene: () => void;
-  onHistoryGestureStart?: () => void;
-  onHistoryGestureEnd?: () => void;
-  onNewScene: () => void;
-  onImportFiles: (files: File[]) => void;
-  onAddTeapot: () => void;
-  onAddGroundFlame?: () => void;
-  onAddPrimitive?: (shape: 'sphere' | 'box' | 'cylinder' | 'cone' | 'torus') => void;
-  onLoadRegressionFixture: () => void;
-  onSelectEmitter: (emitterId: string) => void;
-  onRemoveEmitter: (emitterId: string) => void;
-  onDuplicateEmitter: (emitterId: string) => void;
-  onRenameEmitter: (emitterId: string, name: string) => void;
-  onEmitterSelectionChange: (emitterId: string, primitiveIds: string[]) => void;
-  onEmitterSettingsChange: (emitterId: string, patch: Partial<VolumeEmitterSettings>) => void;
-  onIgniteEmitter: (emitterId: string) => void;
-  onExtinguishEmitter: (emitterId: string) => void;
-  onIgniteAll: () => void;
-  onExtinguishAll: () => void;
-  onRewindTimeline: () => void;
-  onDomainChange: (domain: VolumeDomainFields, reset?: boolean) => void;
-  onFitDomainToEmitter: () => void;
-  onRunCollisionValidation: (iterations: number) => void;
-  onClearCollisionValidation: () => void;
-  onRunApertureCalibration: () => void;
-  onExportApertureCalibration: () => void;
-  onClearApertureCalibration: () => void;
-  onRunGeometricApertureReference: () => void;
-  onClearGeometricApertureReference: () => void;
-  onRunSmallCellStudy: () => void;
-  onClearSmallCellStudy: () => void;
-  onRunSmallCellGpuRhsDiagnostic: () => void;
-  onClearSmallCellGpuRhsDiagnostic: () => void;
-  onRunOwnershipCsrDiagnostic: () => void;
-  onClearOwnershipCsrDiagnostic: () => void;
-  onRunPressureConvergenceDiagnostic: () => void;
-  onClearPressureConvergenceDiagnostic: () => void;
-  onRunRigidMotionBoundaryDiagnostic: () => void;
-  onClearRigidMotionBoundaryDiagnostic: () => void;
-  onRigidMotionCampaignPresetChange: (preset: RigidMotionTrajectoryPreset) => void;
-  onRigidMotionCampaignRuntimeProfileChange: (profile: RigidMotionCampaignRuntimeProfile) => void;
-  onRunRigidMotionCampaign: () => void;
-  onExportRigidMotionCampaign: () => void;
-  onClearRigidMotionCampaign: () => void;
-  onBrowserBaselineFixtureChange: (fixture: VolumeBrowserBaselineFixture) => void;
-  onRunBrowserBaseline: (preset: VolumeBrowserBaselinePreset) => void;
-  onExportBrowserBaseline: () => void;
-  onClearBrowserBaseline: () => void;
-}
 
 function isRangeInput(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && target.type === 'range';
@@ -173,7 +51,7 @@ function VolumePanelChrome({
   onPreset,
   onIgniteAll,
 }: Pick<
-  VolumeControlPanelProps,
+  VolumeControlPanelFlatProps,
   | 'controls'
   | 'emitterScene'
   | 'onPreset'
@@ -241,7 +119,8 @@ function VolumePanelChrome({
   );
 }
 
-export function VolumeControlPanel(props: VolumeControlPanelProps) {
+export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
+  const props = flattenVolumePanelProps(rawProps);
   const audienceMode = props.audienceMode ?? 'creation';
   const [panelCategory, setPanelCategory] = useState<PanelCategoryId>('principal');
   const panelCategories = useMemo(

@@ -103,8 +103,8 @@ for (const token of [
 for (const token of [
   'fitVolumeDomainToEmitterBounds(boundsSize, boundsCenter)',
   'live.emitterScene.combinedBoundsSize',
-  'onDomainChange: sceneActions.applyDomain',
-  'onFitDomainToEmitter: sceneActions.fitDomainToEmitter',
+  'onDomainChange: workspaceScene.applyDomain',
+  'onFitDomainToEmitter: workspaceScene.fitDomainToEmitter',
 ]) requireToken(app, token);
 
 for (const token of [

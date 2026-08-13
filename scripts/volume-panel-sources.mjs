@@ -5,6 +5,7 @@
  */
 export const VOLUME_PANEL_SOURCE_PATHS = Object.freeze([
   'src/components/VolumeControlPanel.tsx',
+  'src/components/volume-panel/volumePanelProps.ts',
   'src/components/volume-panel/VolumePrincipalCategory.tsx',
   'src/components/volume-panel/VolumeSelectionInspector.tsx',
   'src/components/volume-panel/VolumeSolidsCategory.tsx',

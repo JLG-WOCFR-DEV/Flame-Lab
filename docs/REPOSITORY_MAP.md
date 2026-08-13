@@ -9,7 +9,8 @@ src/
 ├── version.ts                          version active
 ├── components/
 │   ├── VolumeFireViewport.tsx          lifecycle Volume3D et handle impératif
-│   ├── VolumeControlPanel.tsx          scène, collisions, cut-cells et diagnostics
+│   ├── VolumeControlPanel.tsx          shell du panneau Volume3D (aplatit les props)
+│   ├── volume-panel/volumePanelProps.ts  état + actions scène/diagnostics/solides
 │   └── FlameViewport.tsx               backend Planar2D
 ├── diagnostics/
 │   ├── apertureCalibration.ts          sweep, échantillons et recommandation

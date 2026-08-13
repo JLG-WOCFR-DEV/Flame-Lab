@@ -9,6 +9,7 @@ export const APP_SHELL_SOURCE_PATHS = Object.freeze([
   'src/app-shell/AppShell.tsx',
   'src/app-shell/AppViewportStage.tsx',
   'src/app-shell/AppControlWorkspace.tsx',
+  'src/app-shell/volumePanelActionGroups.ts',
   'src/app-shell/appRuntimeDefaults.ts',
   'src/app-shell/buildAppShellProps.ts',
   'src/hooks/useVolumeOperationController.ts',

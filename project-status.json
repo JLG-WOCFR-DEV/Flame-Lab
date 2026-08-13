@@ -94,6 +94,7 @@
     "creationAdvancedFilter": "descriptor-advanced-explicit-volume-simple-count-13-creation-hides-advanced-macos-chrome-headless-audience-panel-smoke-passed-2026-08-13-rollback-flag-windows-nvidia-unverified",
     "designTokens": "font-sans-font-mono-and-status-accent-rgb-tokens-static-contract-passed-2026-08-13-no-webfont-runtime-unverified",
     "volumeRenderOpsTyping": "volume-render-host-pilot-ts-nocheck-removed-typecheck-passed-2026-08-13-browser-look-runtime-unverified",
+    "volumePanelProps": "extracted-volume-panel-props-and-grouped-actions-typecheck-workspace-layout-passed-2026-08-13-category-ui-smoke-runtime-unverified",
     "currentRoadmapFinalValidation": "validate-project-typecheck-build-react-doctor-and-t3-functional-smoke-passed-native-visible-browser-performance-and-windows-nvidia-gates-pending",
     "responsiveLayout": "container-query overlay zones, dynamic viewport heights, mobile panel scrolling and opaque bounded DialKit menus; shared 2D/3D background color and CSS pattern controls; compact debug legends; static contract and T3 geometry passed at 360x640 and 1280x800 with zero overlay intersection or horizontal overflow",
     "slangCompilation": "not-run-slangc-absent",

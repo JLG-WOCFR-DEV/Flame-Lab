@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — roadmap T5.2 props panneau — 2026-08-13
+
+### Changé
+
+- **T5.2** — `VolumeControlPanelProps` et les sous-types d’actions extraits dans `volumePanelProps.ts` ; `VolumeSolidsCategory` n’importe plus le shell (cycle type-only cassé). Les callbacks sont regroupés en `sceneActions` / `diagnosticActions` / `solidsActions` (`createVolumePanelActionGroups` + `useMemo` dans l’adaptateur). Le panneau aplatit encore les props pour les catégories. Rollback : revert des fichiers UI.
+
+### Note
+
+- Validations : `validate:project`, typecheck, build, `volume-scene-workspace:behavior`, `responsive-layout:check`. Smoke UI catégorie-par-catégorie non exécuté (`runtime-unverified`). `MANIFEST.sha256` régénéré. Pas de gate Windows/NVIDIA.
+
 ## 0.6.6-alpha.3+macOS — roadmap T5.1 retypage volumeRenderOps — 2026-08-13
 
 ### Changé

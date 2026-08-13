@@ -304,7 +304,7 @@ for (const token of [
   'onEmitterInfo={actions.setEmitterScene}', 'captureToken={volumeCaptureToken}',
   'requestRegressionFixture', 'surface-emitter-regression.gltf',
   'fitVolumeDomainToEmitterBounds(boundsSize, boundsCenter)',
-  'onDomainChange: sceneActions.applyDomain', '<FlameViewport',
+  'onDomainChange: workspaceScene.applyDomain', '<FlameViewport',
 ]) requireToken(app, token);
 
 for (const token of [

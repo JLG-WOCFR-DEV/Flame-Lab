@@ -34,7 +34,7 @@ import {
   ResetButton,
   Slider,
 } from '../ControlPrimitives';
-import type { VolumeControlPanelProps } from '../VolumeControlPanel';
+import type { VolumeControlPanelFlatProps } from './volumePanelProps';
 import { VOLUME_CONTROL_GROUPS } from '../volumeControlConfig';
 import {
   applyVolumeControlGroup,
@@ -126,7 +126,7 @@ function PressureConvergenceStaleBadge({
   );
 }
 
-function useVolumeSolidsModel(props: VolumeControlPanelProps) {
+function useVolumeSolidsModel(props: VolumeControlPanelFlatProps) {
   const {
   controls,
   quality,
@@ -1621,7 +1621,7 @@ function CollisionNotes() {
 type SolidsSubTab = 'reglages' | 'mouvement' | 'mesures';
 
 export function VolumeSolidsCategory(
-  props: VolumeControlPanelProps & { audienceMode?: 'creation' | 'lab' },
+  props: VolumeControlPanelFlatProps & { audienceMode?: 'creation' | 'lab' },
 ) {
   const model = useVolumeSolidsModel(props);
   const { controls, onChange } = model;

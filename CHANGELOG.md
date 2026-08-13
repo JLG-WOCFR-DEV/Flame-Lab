@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — roadmap T4.2 tokens design — 2026-08-13
+
+### Changé
+
+- **T4.2** — `--font-sans` / `--font-mono` définis (fallback system-ui, pas de fichier de police) ; `:root` et les stacks hardcodés passent par ces tokens. Couleurs status HUD/dot → `--fl-ok` / `--fl-warn` / `--fl-bad`. Accent `rgba(240,177,111,…)` → `rgba(var(--fl-accent-rgb), …)`.
+
+### Note
+
+- Validations : `validate:project`, typecheck, build, `responsive-layout:check`. Pas de webfont, pas de gate Windows/NVIDIA.
+
 ## 0.6.6-alpha.3+macOS — roadmap T4.1 flag advanced + labels Création — 2026-08-13
 
 ### Changé

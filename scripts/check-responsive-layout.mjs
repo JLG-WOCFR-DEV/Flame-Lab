@@ -88,4 +88,14 @@ assert.doesNotMatch(
   'le contrat responsive ne doit ajouter aucune ressource ou lecture GPU',
 );
 
+assert.match(styles, /--font-sans:\s*Inter,/);
+assert.match(styles, /--font-mono:\s*ui-monospace/);
+assert.match(styles, /font-family:\s*var\(--font-sans\)/);
+assert.match(styles, /--fl-accent-rgb:\s*240,\s*177,\s*111/);
+assert.match(styles, /\.perf-hud__chip--status\[data-level='ok'\]\s*\{\s*color:\s*var\(--fl-ok\)/);
+assert.match(styles, /\.perf-hud__chip--status\[data-level='warn'\]\s*\{\s*color:\s*var\(--fl-warn\)/);
+assert.match(styles, /\.perf-hud__chip--status\[data-level='bad'\]\s*\{\s*color:\s*var\(--fl-bad\)/);
+assert.match(styles, /\.runtime-status--ready \.status-dot\s*\{\s*background:\s*var\(--fl-ok\)/);
+assert.doesNotMatch(styles, /rgba\(240,\s*177,\s*111,/);
+
 console.log('Responsive layout contract check passed.');

@@ -57,7 +57,7 @@ for (const token of [
   'this.domainPressureDirty = true',
   'this.renderer.compute(this.clearPressurePass)',
   'this.curlNoiseDirty = true',
-  'this.volumeMesh.scale.copy(this.volumeWorldSize)',
+  'host.volumeMesh.scale.copy(host.volumeWorldSize)',
   'this.domainBoundsHelper.visible = Boolean(controls.showDomainBounds)',
   'this.clampAllEmittersToDomain()',
   'clampEmitterRecordToDomain(record)',

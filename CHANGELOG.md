@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — roadmap T5.1 retypage volumeRenderOps — 2026-08-13
+
+### Changé
+
+- **T5.1** — `volumeRenderOps.ts` sans `@ts-nocheck` : interface `VolumeRenderHost`, fonctions typées, `attachVolumeRenderOps` inchangé comme adaptateur. Alias `TslNode` (les génériques TSL r185 sont trop étroits pour float/vec/pass). Couvre LUT corps noir, auto-ombrage, composite transmittance/legacy.
+
+### Note
+
+- Validations : `validate:project`, typecheck (juge), build. Pas de smoke rendu navigateur dans cette tranche (`runtime-unverified`). Rollback : revert du fichier.
+
 ## 0.6.6-alpha.3+macOS — roadmap T4.2 tokens design — 2026-08-13
 
 ### Changé

@@ -270,6 +270,10 @@ sauvegarde pressureA
 
 La géométrie collision est reconstruite côté CPU par interpolation linéaire `RGBA8` avec clamp-to-edge. La texture temporaire de pression est détruite dans un `finally`. Aucun readback n'est effectué par frame.
 
+## Architecture rendu (T5.1)
+
+`volumeRenderOps.ts` n’est plus sous `@ts-nocheck`. Les méthodes sont des fonctions typées sur `VolumeRenderHost` (`volumeEngineHost.ts`) ; `attachVolumeRenderOps` reste un adaptateur une ligne. Les nœuds TSL partagent l’alias `TslNode` : les génériques r185 float/vec/pass ne forment pas un supertype utilisable. Les autres mixins moteur restent sous `@ts-nocheck`.
+
 ## Lifecycle GPU, Worker et React
 
 - compute et rendu réutilisent le même `GPUDevice` ;

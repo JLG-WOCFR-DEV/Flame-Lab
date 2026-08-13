@@ -147,10 +147,10 @@ for (const token of [
   'shadowTaps',
   'weightedShadowDensity',
   'shadowPosition',
-  'this.dyeReadNode.sample(shadowUVW)',
+  'host.dyeReadNode.sample(shadowUVW)',
   'opticalThickness',
-  'this.uShadowAbsorption',
-  'this.uShadowAmbient',
+  'host.uShadowAbsorption',
+  'host.uShadowAmbient',
   'beer',
 ]) {
   if (!volumeEngine.includes(token)) failures.push(`Volume3D auto-ombre: ${token}`);

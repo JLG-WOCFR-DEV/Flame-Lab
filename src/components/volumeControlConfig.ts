@@ -40,6 +40,8 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   turbulence: 3.2,
   turbulenceDecay: 0.25,
   turbulenceFrequency: 7.4,
+  // Fedkiw confinement stays off until the user opts in (rollback = 0).
+  vorticityConfinement: 0,
   velocityDamping: 0.57,
   smokeLifespan: 3.5,
   fireLifespan: 1.3,
@@ -353,6 +355,7 @@ export const VOLUME_CONTROL_GROUPS = {
     turbulence: DEFAULT_VOLUME_CONTROLS.turbulence,
     turbulenceDecay: DEFAULT_VOLUME_CONTROLS.turbulenceDecay,
     turbulenceFrequency: DEFAULT_VOLUME_CONTROLS.turbulenceFrequency,
+    vorticityConfinement: DEFAULT_VOLUME_CONTROLS.vorticityConfinement,
     velocityDamping: DEFAULT_VOLUME_CONTROLS.velocityDamping,
   } satisfies Partial<VolumeControls>,
   fluidLifespan: {

@@ -91,6 +91,7 @@ import {
 } from './hybridBudget';
 import { emptySpaceThresholdsForHybrid } from './emptySpaceSkip';
 import { toneLutContrast, toneLutLift } from './toneLut';
+import { VORTICITY_CONFINEMENT_DISPATCH_EPS } from './vorticityConfinement';
 import {
   coarseDensityDimensions,
   coarseEmptyRejectThreshold,
@@ -731,6 +732,9 @@ class VolumeFireEngineImpl {
     this.uTurbulence = uniform(controls.turbulence);
     this.uTurbulenceDecay = uniform(controls.turbulenceDecay);
     this.uTurbFrequency = uniform(controls.turbulenceFrequency);
+    this.uVorticityConfinement = uniform(
+      THREE.MathUtils.clamp(controls.vorticityConfinement ?? 0, 0, 1),
+    );
     this.uVelDamping = uniform(controls.velocityDamping);
     this.uCooling = uniform(1 / Math.max(0.1, controls.fireLifespan));
     this.uDissipation = uniform(
@@ -1469,6 +1473,77 @@ class VolumeFireEngineImpl {
       If(centerSolid.greaterThan(0.995), () => nextVelocity.assign(wallVelocity));
       textureStore(this.velocityB, coord, vec4(nextVelocity, 0)).toWriteOnly();
     })().compute(this.cellCount).setName('volume/advect-velocity');
+
+    // T2.2 — Fedkiw vorticity confinement (experimental, opt-in via
+    // controls.vorticityConfinement > 1e-4; rollback = 0, these passes are
+    // simply not dispatched). After advection the live field is velocityB.
+    // WebGPU forbids sampling and storage-writing the same texture, so the
+    // fused curl+force pass writes velocityA (idle until project) and a
+    // commit copies it back to velocityB for divergence. curlNoise stays
+    // the static turbulence table — we do not overwrite it. CPU mirror:
+    // src/volume/vorticityConfinement.ts (vorticity-confinement-fedkiw-v1).
+    const sampleVelocityB = (sampleUVW) => texture3D(
+      this.velocityB,
+      sampleUVW.clamp(0, 1),
+      0,
+    ).xyz;
+    const vorticityAt = (sampleUVW) => {
+      const right = sampleVelocityB(sampleUVW.add(vec3(texelX, 0, 0)));
+      const left = sampleVelocityB(sampleUVW.sub(vec3(texelX, 0, 0)));
+      const up = sampleVelocityB(sampleUVW.add(vec3(0, texelY, 0)));
+      const down = sampleVelocityB(sampleUVW.sub(vec3(0, texelY, 0)));
+      const front = sampleVelocityB(sampleUVW.add(vec3(0, 0, texelZ)));
+      const back = sampleVelocityB(sampleUVW.sub(vec3(0, 0, texelZ)));
+      const inv2 = this.uInverseCellSize.mul(0.5);
+      return vec3(
+        up.z.sub(down.z).mul(inv2.y).sub(front.y.sub(back.y).mul(inv2.z)),
+        front.x.sub(back.x).mul(inv2.z).sub(right.z.sub(left.z).mul(inv2.x)),
+        right.y.sub(left.y).mul(inv2.x).sub(up.x.sub(down.x).mul(inv2.y)),
+      );
+    };
+
+    this.vorticityConfinePass = Fn(() => {
+      const coord = this.getVoxelCoord(instanceIndex);
+      const uvw = this.coordToUVW(coord);
+      const omega = vorticityAt(uvw);
+      const magRight = vorticityAt(uvw.add(vec3(texelX, 0, 0))).length();
+      const magLeft = vorticityAt(uvw.sub(vec3(texelX, 0, 0))).length();
+      const magUp = vorticityAt(uvw.add(vec3(0, texelY, 0))).length();
+      const magDown = vorticityAt(uvw.sub(vec3(0, texelY, 0))).length();
+      const magFront = vorticityAt(uvw.add(vec3(0, 0, texelZ))).length();
+      const magBack = vorticityAt(uvw.sub(vec3(0, 0, texelZ))).length();
+      const inv2 = this.uInverseCellSize.mul(0.5);
+      const eta = vec3(
+        magRight.sub(magLeft).mul(inv2.x),
+        magUp.sub(magDown).mul(inv2.y),
+        magFront.sub(magBack).mul(inv2.z),
+      );
+      const confinementNormal = eta.div(max(eta.length(), 1e-6));
+      const cellSize = float(1).div(max(
+        this.uInverseCellSize.x,
+        max(this.uInverseCellSize.y, this.uInverseCellSize.z),
+      ));
+      const force = cross(confinementNormal, omega)
+        .mul(this.uVorticityConfinement)
+        .mul(cellSize);
+      const nextVelocity = texture3D(this.velocityB, uvw, 0).xyz
+        .add(force.mul(this.uDt))
+        .toVar();
+      const centerSolid = sampleSolid(uvw).a.mul(this.uCollisionsEnabled);
+      const worldPosition = uvw.sub(0.5).mul(this.uVolumeWorldSize)
+        .add(this.uVolumeCenter);
+      const wallVelocity = wallVelocityAtWorld(worldPosition);
+      nextVelocity.assign(mix(nextVelocity, wallVelocity, centerSolid.clamp(0, 1)));
+      If(centerSolid.greaterThan(0.995), () => nextVelocity.assign(wallVelocity));
+      textureStore(this.velocityA, coord, vec4(nextVelocity, 0)).toWriteOnly();
+    })().compute(this.cellCount).setName('volume/vorticity-confine');
+
+    this.vorticityCommitPass = Fn(() => {
+      const coord = this.getVoxelCoord(instanceIndex);
+      const uvw = this.coordToUVW(coord);
+      const confined = texture3D(this.velocityA, uvw, 0);
+      textureStore(this.velocityB, coord, confined).toWriteOnly();
+    })().compute(this.cellCount).setName('volume/vorticity-commit');
 
     // Manufactured *divergent* velocity for user-triggered pressure/RHS diagnostics.
     // Pure write only: Storage3DTexture + texture3D sample of the *same* target
@@ -3089,6 +3164,11 @@ class VolumeFireEngineImpl {
     this.uBuoyancy.value = controls.buoyancy;
     this.uWeight.value = controls.smokeWeight;
     this.uTurbulenceDecay.value = controls.turbulenceDecay;
+    this.uVorticityConfinement.value = THREE.MathUtils.clamp(
+      controls.vorticityConfinement ?? 0,
+      0,
+      1,
+    );
     if (Math.abs(controls.turbulenceFrequency - this.curlNoiseFrequency) > 1e-6) {
       this.curlNoiseFrequency = controls.turbulenceFrequency;
       this.uTurbFrequency.value = controls.turbulenceFrequency;
@@ -3401,11 +3481,18 @@ class VolumeFireEngineImpl {
       dispatches += 3;
     }
 
-    advectionBatch.push(
-      this.advectVelocityPass,
-      this.divergenceRawPass,
-      this.divergenceFinalizePass,
-    );
+    advectionBatch.push(this.advectVelocityPass);
+    // T2.2 vorticity confinement: +2 dispatches per substep when active.
+    // Order is advect → vorticity → divergence. Rollback ε ≤ 1e-4.
+    if (
+      (controls.vorticityConfinement ?? 0) > VORTICITY_CONFINEMENT_DISPATCH_EPS
+      && this.vorticityConfinePass
+      && this.vorticityCommitPass
+    ) {
+      advectionBatch.push(this.vorticityConfinePass, this.vorticityCommitPass);
+      dispatches += 2;
+    }
+    advectionBatch.push(this.divergenceRawPass, this.divergenceFinalizePass);
     // Hybrid: CPU-chosen pressure budget (even), not raw UI when throttled.
     const pressureIterations = this.hybridBudget?.effectivePressureIterations
       ?? evenPressureIterations(controls.pressureIterations);

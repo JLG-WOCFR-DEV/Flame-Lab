@@ -32,6 +32,7 @@ const controls = {
   turbulence: 3.2,
   turbulenceDecay: 0.25,
   turbulenceFrequency: 7.4,
+  vorticityConfinement: 0,
   velocityDamping: 0.57,
   smokeLifespan: 3.5,
   fireLifespan: 1.3,

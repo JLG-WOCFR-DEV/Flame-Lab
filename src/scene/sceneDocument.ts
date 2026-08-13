@@ -153,6 +153,7 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     turbulence: number('turbulence', 0, 10),
     turbulenceDecay: number('turbulenceDecay', 0, 2),
     turbulenceFrequency: number('turbulenceFrequency', 0.1, 32),
+    vorticityConfinement: number('vorticityConfinement', 0, 1),
     velocityDamping: number('velocityDamping', 0, 4),
     smokeLifespan: number('smokeLifespan', 0.1, 300),
     fireLifespan: number('fireLifespan', 0.05, 60),

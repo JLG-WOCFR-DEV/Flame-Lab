@@ -48,10 +48,14 @@ volume/project
 volume/advect-dye
 volume/maccormack-correct-dye
 volume/maccormack-commit-dye
+volume/vorticity-confine
+volume/vorticity-commit
 volume/resolve-surface-emission
 ```
 
 Les deux passes `volume/maccormack-*` sont créées à la construction mais dispatchées uniquement quand `advectionScheme = maccormack` (+2 dispatches par sous-pas).
+
+Les deux passes `volume/vorticity-*` sont créées à la construction mais dispatchées uniquement quand `vorticityConfinement > 1e-4` (+2 dispatches par sous-pas). Le défaut `0` ne dispatch rien.
 
 Passes dynamiques :
 
@@ -71,6 +75,7 @@ Le pas est fixe à `1 / 120 s`. L’accumulateur temporel est plafonné à **qua
 → progression des enveloppes
 → uniforms par émetteur
 → advection vitesse + flottabilité + vents locaux + rejet des solides
+→ confinement de vorticité optionnel (ε·h·(N×ω) puis commit dans velocity B)
 → RHS brut pondéré par les apertures
 → clamp ou redistribution à un anneau des petites cellules
 → divergence finale normalisée
@@ -89,6 +94,12 @@ Le réglage de slip interpole entre une annulation principalement normale et une
 Quand `advectionScheme = maccormack`, le résultat semi-lagrangien A→B est ré-advecté le long de la vitesse inversée, puis corrigé au second ordre : `corrigé = forward + 0.5 × (source_décayée − backward)`. La correction est bornée par le min/max de la source décayée sur les huit texels entourant la position rétro-tracée (limiteur de type Selle et al. — sans lui la correction oscille), puis re-masquée par le champ solide. Seules la densité (`r`) et la température (`g`) sont corrigées ; l’âge (`b`) garde la valeur forward. Identifiant versionné du miroir CPU : `maccormack-dye-neighborhood-clamped-v1` (`src/volume/maccormackAdvection.ts`, testé par `npm run maccormack:behavior`).
 
 Coût : +2 dispatches par sous-pas et une neuvième texture `RGBA16F` persistante. Le schéma reste expérimental ; le rollback est le défaut `semi-lagrangian`, qui ne dispatch aucune passe supplémentaire et laisse le scratch inerte. La vélocité reste advectée en semi-lagrangien dans cette tranche.
+
+### Confinement de vorticité (expérimental)
+
+Quand `vorticityConfinement > 1e-4`, une passe fusionnée calcule ω = ∇×u (différences centrées sur `velocityB`), N = ∇|ω| normalisé, puis applique `force = ε · h · (N × ω)` à la vélocité **avant** la divergence. WebGPU interdit de sampler et d’écrire la même texture : le champ confiné est écrit dans `velocityA` (inactif à ce stade) puis recopié dans `velocityB` (`volume/vorticity-commit`). Aucune dixième texture persistante. Identifiant versionné du miroir CPU : `vorticity-confinement-fedkiw-v1` (`src/volume/vorticityConfinement.ts`, testé par `npm run vorticity:behavior`).
+
+`turbulence` reste le bruit curl statique (grand mouvement lent). `vorticityConfinement` n’ajoute que du détail vif sur la vorticité déjà présente. Les deux coexistent. Le rollback est le défaut `0`, qui ne dispatch aucune passe supplémentaire.
 
 ## Construction du champ solide
 

@@ -175,6 +175,8 @@ for (const passName of [
   'volume/advect-dye',
   'volume/maccormack-correct-dye',
   'volume/maccormack-commit-dye',
+  'volume/vorticity-confine',
+  'volume/vorticity-commit',
   'volume/emit-surface/',
   'volume/resolve-surface-emission',
 ]) requireToken(engine, passName, `famille de passe ${passName}`);

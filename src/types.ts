@@ -470,6 +470,14 @@ export interface VolumeControls {
   turbulence: number;
   turbulenceDecay: number;
   turbulenceFrequency: number;
+  /**
+   * Dynamic vorticity confinement (Fedkiw). 0 = off = rollback (no extra
+   * dispatch). When > 1e-4, applies ε·h·(N×ω) to the post-advection
+   * velocity before divergence (+2 dispatches per substep). Coexists with
+   * `turbulence` (slow large-scale curl noise); this control adds sharp
+   * small-scale swirl. Experimental.
+   */
+  vorticityConfinement: number;
   velocityDamping: number;
   smokeLifespan: number;
   fireLifespan: number;

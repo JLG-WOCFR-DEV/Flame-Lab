@@ -23,6 +23,7 @@ const defaults = {
   turbulence: 3.2,
   turbulenceDecay: 0.25,
   turbulenceFrequency: 7.4,
+  vorticityConfinement: 0,
   velocityDamping: 0.57,
   smokeLifespan: 3.5,
   fireLifespan: 1.3,
@@ -130,6 +131,7 @@ const raw = {
     blackbodyTemperatureK: 99_999,
     compositeMode: 'hdr-fusion',
     advectionScheme: 'spectral',
+    vorticityConfinement: 9,
     domainWidth: 500,
     collisionFaceApertureMode: 'geometric-cutcell',
     collisionFaceApertureSupersample: 99,
@@ -212,6 +214,7 @@ assert.equal(document.controls.fireColorMode, 'ramp', 'invalid fire color mode f
 assert.equal(document.controls.blackbodyTemperatureK, 4_500, 'blackbody kelvin clamped');
 assert.equal(document.controls.compositeMode, defaults.compositeMode, 'invalid composite mode falls back');
 assert.equal(document.controls.advectionScheme, defaults.advectionScheme, 'invalid advection scheme falls back');
+assert.equal(document.controls.vorticityConfinement, 1, 'vorticity confinement clamped');
 assert.equal(document.controls.domainWidth, 32);
 assert.equal(document.controls.collisionFaceApertureMode, 'geometric-cutcell');
 assert.equal(document.controls.collisionFaceApertureSupersample, 1);

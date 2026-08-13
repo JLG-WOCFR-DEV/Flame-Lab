@@ -199,6 +199,12 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     valueKind: 'number', min: 1, max: 10, step: 0.1, digits: 1, changeCost: 'uniform',
     description: 'Fréquence du champ turbulent.',
   }),
+  vorticityConfinement: volumeNumber({
+    id: 'vorticityConfinement', label: 'Confinement de vorticité', dialKey: 'confinementVorticité', group: 'fluid', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
+    advanced: true,
+    description: 'Détail vif du tourbillon (Fedkiw). 0 = inactif. Coexiste avec la turbulence (grand mouvement lent).',
+  }),
   velocityDamping: volumeNumber({
     id: 'velocityDamping', label: 'Amortissement', dialKey: 'amortissement', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 2, step: 0.01, digits: 2, changeCost: 'uniform',

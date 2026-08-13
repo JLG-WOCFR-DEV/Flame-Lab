@@ -51,6 +51,7 @@ const VOLUME_DIAL_SLIDER_KEYS = {
     'turbulence',
     'turbulenceDecay',
     'turbulenceFrequency',
+    'vorticityConfinement',
     'velocityDamping',
     'smokeLifespan',
     'fireLifespan',
@@ -94,6 +95,7 @@ function fluidConfig(controls: VolumeControls) {
     [descriptorDialKey(d.turbulence)]: descriptorDialRange(d.turbulence, controls.turbulence),
     [descriptorDialKey(d.turbulenceDecay)]: descriptorDialRange(d.turbulenceDecay, controls.turbulenceDecay),
     [descriptorDialKey(d.turbulenceFrequency)]: descriptorDialRange(d.turbulenceFrequency, controls.turbulenceFrequency),
+    [descriptorDialKey(d.vorticityConfinement)]: descriptorDialRange(d.vorticityConfinement, controls.vorticityConfinement),
     [descriptorDialKey(d.velocityDamping)]: descriptorDialRange(d.velocityDamping, controls.velocityDamping),
     [descriptorDialKey(d.smokeLifespan)]: descriptorDialRange(d.smokeLifespan, controls.smokeLifespan),
     [descriptorDialKey(d.fireLifespan)]: descriptorDialRange(d.fireLifespan, controls.fireLifespan),
@@ -223,6 +225,7 @@ export function VolumeDialBridge({
         controls.turbulence,
         controls.turbulenceDecay,
         controls.turbulenceFrequency,
+        controls.vorticityConfinement,
         controls.velocityDamping,
         controls.smokeLifespan,
         controls.fireLifespan,
@@ -236,6 +239,7 @@ export function VolumeDialBridge({
         [descriptorDialKey(d.turbulence)]: controls.turbulence,
         [descriptorDialKey(d.turbulenceDecay)]: controls.turbulenceDecay,
         [descriptorDialKey(d.turbulenceFrequency)]: controls.turbulenceFrequency,
+        [descriptorDialKey(d.vorticityConfinement)]: controls.vorticityConfinement,
         [descriptorDialKey(d.velocityDamping)]: controls.velocityDamping,
         [descriptorDialKey(d.smokeLifespan)]: controls.smokeLifespan,
         [descriptorDialKey(d.fireLifespan)]: controls.fireLifespan,
@@ -366,6 +370,7 @@ export function VolumeDialBridge({
       pushNumber(d.turbulence, 'turbulence', v[descriptorDialKey(d.turbulence)], controls.turbulence);
       pushNumber(d.turbulenceDecay, 'turbulenceDecay', v[descriptorDialKey(d.turbulenceDecay)], controls.turbulenceDecay);
       pushNumber(d.turbulenceFrequency, 'turbulenceFrequency', v[descriptorDialKey(d.turbulenceFrequency)], controls.turbulenceFrequency);
+      pushNumber(d.vorticityConfinement, 'vorticityConfinement', v[descriptorDialKey(d.vorticityConfinement)], controls.vorticityConfinement);
       pushNumber(d.velocityDamping, 'velocityDamping', v[descriptorDialKey(d.velocityDamping)], controls.velocityDamping);
       pushNumber(d.smokeLifespan, 'smokeLifespan', v[descriptorDialKey(d.smokeLifespan)], controls.smokeLifespan);
       pushNumber(d.fireLifespan, 'fireLifespan', v[descriptorDialKey(d.fireLifespan)], controls.fireLifespan);

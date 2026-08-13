@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — roadmap T2.2 confinement de vorticité — 2026-08-13
+
+### Ajouté
+
+- **T2.2** — confinement de vorticité Fedkiw opt-in (`vorticityConfinement`, défaut 0 = rollback) : ω = ∇×u, force = ε·h·(N×ω) appliquée après l’advection et avant la divergence ; +2 dispatches par sous-pas (confine + commit, pas de 10ᵉ volume) ; `turbulence` (bruit curl lent) et confinement (détail vif) coexistent ; miroir CPU `vorticity-confinement-fedkiw-v1` testé.
+
+### Note
+
+- Validations : `validate:project`, typecheck, build, smoke Playwright macOS/Chrome headless avec le contrôle activé. Pas de baseline performance ni de gate Windows/NVIDIA.
+
 ## 0.6.6-alpha.3+macOS — roadmap look/perf T0.1–T2.1 — 2026-08-13
 
 ### Ajouté / Changé

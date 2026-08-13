@@ -121,8 +121,8 @@ for (const token of [
   'exportSceneSessionSnapshot',
   'restoreSceneSessionSnapshot',
   'deferFinalize = false',
-  'duplicateEmitter(emitterId)',
-  'renameEmitter(emitterId, name)',
+  'duplicateEmitter(this: VolumeEngineCoreHost, emitterId: string)',
+  'renameEmitter(this: VolumeEngineCoreHost, emitterId: string, name: string)',
   'domainWorldSize',
 ]) requireToken(engine, token, 'VolumeFireEngine scene/field contract');
 

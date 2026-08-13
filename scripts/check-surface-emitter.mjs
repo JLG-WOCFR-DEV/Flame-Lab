@@ -70,9 +70,9 @@ for (const token of [
   "setName('volume/resolve-surface-emission')",
   'this.renderer.compute(record.emitPass, record.allocatedSampleCount)',
   'this.renderer.compute(this.resolveEmissionPass)',
-  'async importEmitterFiles(files, options = {})',
+  'async importEmitterFiles(this: VolumeEngineCoreHost, files: File[], options: VolumeImportEmitterOptions = {})',
   'addTeapotEmitter(',
-  'setEmitterSelection(emitterId, selectedPrimitiveIds)',
+  'setEmitterSelection(this: VolumeEngineCoreHost, emitterId: string, selectedPrimitiveIds: string[])',
 ]) requireToken(engine, token);
 
 for (const forbidden of ['teapotVerticesBuffer', "setName('volume/emit-teapot')"]) {

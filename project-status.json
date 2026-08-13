@@ -87,6 +87,8 @@
     "viteBuild": "passed-2026-08-11-vite8.2.1-576-modules-with-nonblocking-large-chunk-warning",
     "typecheckWithInstalledDependencies": "passed-2026-08-11-typescript7.0.2-tsc-noEmit",
     "browserWebGPU": "t3-preview-apple-metal-functional-planar2d-and-volume3d-smoke-passed-with-page-only-raf-shim-no-console-error-observed-and-no-device-loss-not-a-native-browser-performance-baseline",
+    "transmittanceComposite": "forked-volumetric-lighting-model-alpha-export-and-depth-termination-macos-chrome-headless-playwright-five-phase-legacy-transmittance-switch-smoke-and-volume-diagnostics-passed-2026-08-13-default-transmittance-legacy-rollback-windows-nvidia-unverified",
+    "maccormackDyeAdvection": "neighborhood-clamped-second-order-dye-correction-opt-in-default-semi-lagrangian-macos-chrome-headless-look-smoke-balanced-high-passed-2026-08-13-plus-two-dispatches-per-substep-verified-11-to-13-reversible-windows-nvidia-unverified",
     "currentRoadmapFinalValidation": "validate-project-typecheck-build-react-doctor-and-t3-functional-smoke-passed-native-visible-browser-performance-and-windows-nvidia-gates-pending",
     "responsiveLayout": "container-query overlay zones, dynamic viewport heights, mobile panel scrolling and opaque bounded DialKit menus; shared 2D/3D background color and CSS pattern controls; compact debug legends; static contract and T3 geometry passed at 360x640 and 1280x800 with zero overlay intersection or horizontal overflow",
     "slangCompilation": "not-run-slangc-absent",

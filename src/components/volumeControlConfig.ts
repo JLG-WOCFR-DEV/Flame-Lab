@@ -45,6 +45,9 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   fireLifespan: 1.3,
   // Aligned with Safe interactive: denser march, cost via scale.
   pressureIterations: 2,
+  // Semi-lagrangian stays the default until the MacCormack path passes the
+  // browser validation gates (experimental, +2 dispatches per substep).
+  advectionScheme: 'semi-lagrangian',
   raySteps: 36,
   renderScale: 0.52,
   // Denoise off on Performance; quality profiles turn it on via controlsForQuality.
@@ -63,6 +66,10 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   bloomStrength: 0.045,
   bloomRadius: 0.65,
   bloomThreshold: 0.55,
+  // Physically-based composite validated on macOS/Chrome (Playwright,
+  // 2026-08-13: legacy↔transmittance switches, no device errors). 'legacy'
+  // stays the integrated rollback.
+  compositeMode: 'transmittance',
   fireIntensity: 28,
   glowSpread: 3.6,
   shadowAbsorption: 2.2,
@@ -72,6 +79,9 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   multiScattering: 0.28,
   saturation: 1.05,
   fireHue: -6,
+  // Artistic ramp stays the default (integrated rollback for the blackbody LUT).
+  fireColorMode: 'ramp',
+  blackbodyTemperatureK: 1900,
   fireStartColor: '#ffd27a',
   fireMidColor: '#e85a10',
   fireEndColor: '#8a1200',
@@ -289,7 +299,7 @@ export const VOLUME_LOOK_PRESETS: readonly VolumeLookPreset[] = [
   {
     id: 'cinema',
     label: 'Cinéma',
-    hint: 'Plus de pas · scale élevé · bloom fin · temporel discret',
+    hint: 'Plus de pas · scale élevé · bloom fin · couleur corps noir',
     patch: {
       denoise: false,
       denoiseMode: 'bilateral',
@@ -305,6 +315,8 @@ export const VOLUME_LOOK_PRESETS: readonly VolumeLookPreset[] = [
       bloomRadius: 0.55,
       bloomThreshold: 0.55,
       qualityPolicy: 'fixed',
+      fireColorMode: 'blackbody',
+      blackbodyTemperatureK: 1900,
     },
   },
 ] as const;
@@ -317,6 +329,7 @@ export const VOLUME_CONTROL_GROUPS = {
     simulationQuality: DEFAULT_VOLUME_CONTROLS.simulationQuality,
     cameraFollowEmitter: DEFAULT_VOLUME_CONTROLS.cameraFollowEmitter,
     pressureIterations: DEFAULT_VOLUME_CONTROLS.pressureIterations,
+    advectionScheme: DEFAULT_VOLUME_CONTROLS.advectionScheme,
     raySteps: DEFAULT_VOLUME_CONTROLS.raySteps,
     renderScale: DEFAULT_VOLUME_CONTROLS.renderScale,
     denoise: DEFAULT_VOLUME_CONTROLS.denoise,
@@ -362,6 +375,8 @@ export const VOLUME_CONTROL_GROUPS = {
     toneLut: DEFAULT_VOLUME_CONTROLS.toneLut,
     saturation: DEFAULT_VOLUME_CONTROLS.saturation,
     fireHue: DEFAULT_VOLUME_CONTROLS.fireHue,
+    fireColorMode: DEFAULT_VOLUME_CONTROLS.fireColorMode,
+    blackbodyTemperatureK: DEFAULT_VOLUME_CONTROLS.blackbodyTemperatureK,
     fireStartColor: DEFAULT_VOLUME_CONTROLS.fireStartColor,
     fireMidColor: DEFAULT_VOLUME_CONTROLS.fireMidColor,
     fireEndColor: DEFAULT_VOLUME_CONTROLS.fireEndColor,
@@ -385,6 +400,7 @@ export const VOLUME_CONTROL_GROUPS = {
     bloomStrength: DEFAULT_VOLUME_CONTROLS.bloomStrength,
     bloomRadius: DEFAULT_VOLUME_CONTROLS.bloomRadius,
     bloomThreshold: DEFAULT_VOLUME_CONTROLS.bloomThreshold,
+    compositeMode: DEFAULT_VOLUME_CONTROLS.compositeMode,
   } satisfies Partial<VolumeControls>,
   lookLights: {
     pointLightIntensity: DEFAULT_VOLUME_CONTROLS.pointLightIntensity,

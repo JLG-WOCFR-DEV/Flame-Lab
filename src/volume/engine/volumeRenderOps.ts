@@ -40,8 +40,15 @@ import {
   BLUE_NOISE_TILE_SIZE,
   createBlueNoiseTexture,
 } from '../blueNoise';
+import {
+  BLACKBODY_LUT_SIZE,
+  BLACKBODY_TEMPERATURE_MAX_K,
+  BLACKBODY_TEMPERATURE_MIN_K,
+  generateBlackbodyLut,
+} from '../blackbody';
 import { safeDispose } from '../volumeEngineHelpers';
 import { VOLUMETRIC_LAYER } from '../volumeEngineConstants';
+import { FlameVolumeMaterial } from '../render/FlameVolumetricLightingModel';
 
 export const volumeRenderOps = {
   createVolumeMaterial() {
@@ -135,7 +142,30 @@ export const volumeRenderOps = {
       return { density, temperature, age, distortedUVW: sampleUVW };
     };
 
-    const material = new THREE.VolumeNodeMaterial();
+    // Planck blackbody chromaticity LUT (256×1 float RGBA, linear data).
+    // Sampled inline in scatteringEmissiveNode — no setLayout Fn may capture
+    // it (r185 device poison, see comment above castShadowNode).
+    const blackbodyLutTexture = new THREE.DataTexture(
+      generateBlackbodyLut(),
+      BLACKBODY_LUT_SIZE,
+      1,
+      THREE.RGBAFormat,
+      THREE.FloatType,
+    );
+    blackbodyLutTexture.name = 'Flame Lab blackbody LUT';
+    blackbodyLutTexture.minFilter = THREE.LinearFilter;
+    blackbodyLutTexture.magFilter = THREE.LinearFilter;
+    blackbodyLutTexture.wrapS = THREE.ClampToEdgeWrapping;
+    blackbodyLutTexture.wrapT = THREE.ClampToEdgeWrapping;
+    blackbodyLutTexture.generateMipmaps = false;
+    blackbodyLutTexture.needsUpdate = true;
+    this.blackbodyLutTexture = blackbodyLutTexture;
+    this.textures.push(blackbodyLutTexture);
+
+    // Forked VolumeNodeMaterial: 'legacy' compiles the upstream shader graph;
+    // 'transmittance' exports 1-T in alpha and terminates rays at scene depth.
+    // Mode + blending + depthNode are kept in sync by rebuildPostProcessing.
+    const material = new FlameVolumeMaterial();
     material.steps = this.controlsSnapshot.raySteps;
     material.transparent = true;
     material.blending = THREE.AdditiveBlending;
@@ -161,8 +191,29 @@ export const volumeRenderOps = {
     // fragment WGSL that referenced missing object.nodeUniform* members
     // (nodeUniform1 = uVolumeWorldSize) and permanently poisoned the device
     // after pipeline rebuilds during multi-campaign runs.
-    // One in-scatter tap on interactive; two on validation/fidelity.
-    const inScatterShadowTaps = cheapVolumeSampling ? 1 : 2;
+    // One in-scatter tap on interactive; four exponential-step taps on
+    // validation/fidelity. Tap i sits at 0.18·1.9^i world units toward the
+    // key light (≈0.18 → 1.23, reaching through the whole plume instead of
+    // 2 × 0.35); each sample is weighted by its segment width so the sum is a
+    // proper optical-depth quadrature along the shadow ray. Weights are then
+    // normalised to the pre-existing total (2 × 0.35) so a homogeneous medium
+    // keeps the same optical depth at equal shadowAbsorption.
+    const shadowTaps = (() => {
+      if (cheapVolumeSampling) {
+        // Interactive Safe: unchanged single tap (0.35-wide segment).
+        return [{ distance: 0.5 * 0.35, weight: 0.35 }];
+      }
+      const distances = [0, 1, 2, 3].map((index) => 0.18 * 1.9 ** index);
+      const widths = distances.map((distance, index) => (
+        (distances[index + 1] ?? 0.18 * 1.9 ** 4) - distance
+      ));
+      const legacyTotalWidth = 2 * 0.35;
+      const totalWidth = widths.reduce((sum, width) => sum + width, 0);
+      return distances.map((distance, index) => ({
+        distance,
+        weight: widths[index] * (legacyTotalWidth / totalWidth),
+      }));
+    })();
     material.scatteringNode = Fn(({ positionRay }) => {
       const { density } = getVolumeSample({ positionRay });
       // Empty-space soft skip: most ray steps sample air. Avoid in-scatter
@@ -171,10 +222,9 @@ export const volumeRenderOps = {
       const scatterColor = vec3(0).toVar();
       If(density.greaterThan(this.uEmptySpaceDensityScatter), () => {
         const lightDirection = this.uKeyLightPosition.sub(positionRay).normalize();
-        const shadowDensity = float(0).toVar();
-        const shadowStep = 0.35;
-        for (let index = 0; index < inScatterShadowTaps; index += 1) {
-          const shadowPosition = positionRay.add(lightDirection.mul((index + 0.5) * shadowStep));
+        const weightedShadowDensity = float(0).toVar();
+        for (const tap of shadowTaps) {
+          const shadowPosition = positionRay.add(lightDirection.mul(tap.distance));
           const shadowUVW = shadowPosition.sub(this.uVolumeCenter)
             .div(this.uVolumeWorldSize).add(0.5);
           const shadowEdge = min(shadowUVW, vec3(1).sub(shadowUVW));
@@ -183,11 +233,11 @@ export const volumeRenderOps = {
             0.06,
             min(shadowEdge.x, min(shadowEdge.y, shadowEdge.z)),
           );
-          shadowDensity.addAssign(
-            this.dyeReadNode.sample(shadowUVW).level(0).r.mul(shadowFade),
+          weightedShadowDensity.addAssign(
+            this.dyeReadNode.sample(shadowUVW).level(0).r.mul(shadowFade).mul(tap.weight),
           );
         }
-        const opticalThickness = shadowDensity.mul(shadowStep).mul(this.uShadowAbsorption);
+        const opticalThickness = weightedShadowDensity.mul(this.uShadowAbsorption);
         const beer = opticalThickness.negate().exp();
         let transmission;
         if (cheapVolumeSampling) {
@@ -219,12 +269,22 @@ export const volumeRenderOps = {
       // Skip fire ramp / hue work in empty air (majority of ray steps).
       If(density.add(temperature).greaterThan(this.uEmptySpaceDensityEmissive), () => {
         const power = float(6).sub(this.uFireGlowSpread);
-        const fire = fireRamp(
-          temperature.clamp(0, 1),
+        const temperature01 = temperature.clamp(0, 1);
+        const rampColor = fireRamp(
+          temperature01,
           this.uFireEndColor,
           this.uFireMidColor,
           this.uFireStartColor,
-        )
+        );
+        // Physical temperature = t01 × peak kelvin, remapped onto the LUT span.
+        const lutU = temperature01.mul(this.uFireBlackbodyTemperature)
+          .sub(BLACKBODY_TEMPERATURE_MIN_K)
+          .div(BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K)
+          .clamp(0, 1);
+        const blackbodyColor = texture(blackbodyLutTexture, vec2(lutU, 0.5)).rgb;
+        // Uniform-driven blend (0 = ramp, 1 = blackbody): switching the fire
+        // colour mode never triggers a TSL rebuild.
+        const fire = mix(rampColor, blackbodyColor, this.uFireBlackbodyMix)
           .mul(temperature.pow(power)).mul(this.uFireIntensity);
         const color = hue(saturation(fire, this.uSaturation), this.uFireHue);
         const distance = positionRay.sub(this.uKeyLightPosition).length();
@@ -557,7 +617,9 @@ export const volumeRenderOps = {
     const sharpenActive = Boolean(controls.sharpen)
       && (controls.sharpenAmount ?? 0) > 0.02;
     const denoiseMode = controls.denoiseMode === 'gaussian' ? 'gaussian' : 'bilateral';
+    const compositeMode = controls.compositeMode === 'transmittance' ? 'transmittance' : 'legacy';
     const postKey = [
+      compositeMode,
       controls.debugView,
       controls.sliceAxis,
       controls.diagnosticGrid ? 1 : 0,
@@ -572,6 +634,34 @@ export const volumeRenderOps = {
     ].join('|');
     if (!force && postKey === this.lastPostState) return;
     this.lastPostState = postKey;
+
+    // Sync the volume material with the composite mode. Switching rebuilds the
+    // shader (needsUpdate): the fork gates alpha export + depth termination at
+    // build time so 'legacy' stays byte-identical to the upstream graph.
+    if (this.volumeMaterial && this.volumeMaterial.flameCompositeMode !== compositeMode) {
+      const transmittance = compositeMode === 'transmittance';
+      this.volumeMaterial.flameCompositeMode = compositeMode;
+      this.volumeMaterial.depthNode = transmittance && this.scenePass
+        ? this.scenePass.getTextureNode('depth')
+        : null;
+      if (transmittance) {
+        // Source-only blend: the raymarch output is pre-integrated radiance
+        // (already transmittance-weighted). NormalBlending would multiply it
+        // by alpha a second time; Additive would multiply RGB by src alpha
+        // (non-premultiplied factors) and drop the alpha we just exported.
+        // Only the volume mesh writes colour on this cleared RT.
+        this.volumeMaterial.blending = THREE.CustomBlending;
+        this.volumeMaterial.blendEquation = THREE.AddEquation;
+        this.volumeMaterial.blendSrc = THREE.OneFactor;
+        this.volumeMaterial.blendDst = THREE.ZeroFactor;
+        this.volumeMaterial.blendEquationAlpha = THREE.AddEquation;
+        this.volumeMaterial.blendSrcAlpha = THREE.OneFactor;
+        this.volumeMaterial.blendDstAlpha = THREE.ZeroFactor;
+      } else {
+        this.volumeMaterial.blending = THREE.AdditiveBlending;
+      }
+      this.volumeMaterial.needsUpdate = true;
+    }
 
     safeDispose(this.bloomPass);
     safeDispose(this.temporalPass);
@@ -598,14 +688,30 @@ export const volumeRenderOps = {
 
     const denoiseNode = this.rebuildSpatialDenoisePass(controls);
     const volume = denoiseNode || this.volumePass;
-    // Composite: keep emitter meshes readable under the plume.
-    // A pure max(scene, volume)+volume erases dark solids; lift the scene plate
-    // and soften the volume max so teapots / primitives stay visible when burning.
-    const adjusted = vec4(saturation(volume.rgb, this.uSaturation), volume.a).mul(0.36);
-    const sceneWithVolume = this.scenePass
-      .mul(1.18)
-      .max(adjusted.mul(0.5))
-      .add(adjusted);
+    let sceneWithVolume;
+    if (compositeMode === 'transmittance') {
+      // Physically-based composite: the volume pass alpha carries the mean
+      // opacity (1 - Beer-Lambert transmittance) exported by the forked
+      // lighting model. The opaque scene is attenuated by the smoke's
+      // transmittance, then the pre-integrated volume radiance is added —
+      // no ad-hoc max/boost constants.
+      const volumeColor = vec4(saturation(volume.rgb, this.uSaturation), volume.a);
+      const sceneTransmittance = float(1).sub(volumeColor.a).clamp(0, 1);
+      sceneWithVolume = vec4(
+        this.scenePass.rgb.mul(sceneTransmittance).add(volumeColor.rgb),
+        1,
+      );
+    } else {
+      // Legacy composite: keep emitter meshes readable under the plume.
+      // A pure max(scene, volume)+volume erases dark solids; lift the scene
+      // plate and soften the volume max so teapots / primitives stay visible
+      // when burning.
+      const adjusted = vec4(saturation(volume.rgb, this.uSaturation), volume.a).mul(0.36);
+      sceneWithVolume = this.scenePass
+        .mul(1.18)
+        .max(adjusted.mul(0.5))
+        .add(adjusted);
+    }
     let beauty = sceneWithVolume;
 
     // Temporal history (GPU only, no CPU readback). Mild damp avoids long trails
@@ -637,8 +743,11 @@ export const volumeRenderOps = {
 
     // 1D filmic contrast/lift after RCAS. Uniforms update without rebuild.
     // Identity at toneLut = 0.5 (ACES unchanged). Not Beer–Lambert.
+    // max(0) only: the renderer applies ACES tone mapping after this node, so
+    // clamping to 1 here would clip HDR highlights before tone mapping and
+    // flatten the bloom response. Negative guard keeps the lift safe.
     output = vec4(
-      output.rgb.sub(0.5).mul(this.uToneContrast).add(0.5).add(this.uToneLift).clamp(0, 1),
+      output.rgb.sub(0.5).mul(this.uToneContrast).add(0.5).add(this.uToneLift).max(0),
       output.a,
     );
 

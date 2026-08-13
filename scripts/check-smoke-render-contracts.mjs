@@ -140,11 +140,12 @@ for (const token of [
   if (!volumeEngine.includes(token)) failures.push(`Volume3D turbulence multi-échelle: ${token}`);
 }
 
-// Self-shadow must integrate sampled dye along the light direction and apply
-// Beer-Lambert absorption plus an ambient floor.
+// Self-shadow must integrate sampled dye along the light direction (T1.3:
+// exponential-step, segment-width-weighted quadrature) and apply Beer-Lambert
+// absorption plus an ambient floor.
 for (const token of [
-  'inScatterShadowTaps',
-  'shadowDensity',
+  'shadowTaps',
+  'weightedShadowDensity',
   'shadowPosition',
   'this.dyeReadNode.sample(shadowUVW)',
   'opticalThickness',

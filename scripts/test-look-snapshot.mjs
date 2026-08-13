@@ -36,6 +36,9 @@ const baseControls = {
   multiScattering: 0.28,
   saturation: 1.05,
   fireHue: -6,
+  fireColorMode: 'ramp',
+  blackbodyTemperatureK: 1900,
+  compositeMode: 'legacy',
   fireStartColor: '#ffd27a',
   fireMidColor: '#e85a10',
   fireEndColor: '#8a1200',
@@ -59,6 +62,7 @@ const bControls = {
   temporalDenoise: true,
   sharpen: true,
   toneLut: 0.7,
+  compositeMode: 'transmittance',
 };
 const b = createLookSnapshot({ controls: bControls, label: 'B-nettete' });
 const cmp = compareLookSnapshots(a, b);
@@ -67,6 +71,7 @@ assert.equal(cmp.identical, false);
 assert.ok(cmp.deltas.some((d) => d.key === 'raySteps'));
 assert.ok(cmp.deltas.some((d) => d.key === 'temporalDenoise'));
 assert.ok(cmp.deltas.some((d) => d.key === 'toneLut'));
+assert.ok(cmp.deltas.some((d) => d.key === 'compositeMode'));
 
 const same = compareLookSnapshots(a, createLookSnapshot({
   controls: baseControls,

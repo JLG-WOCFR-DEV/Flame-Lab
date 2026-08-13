@@ -112,6 +112,15 @@ function sanitizeColor(value: unknown, fallback: string): string {
     : fallback;
 }
 
+/**
+ * Sanitize an unknown Volume control bag against defaults. Exported for the
+ * browser test API (`setVolumeControls`) so agent-driven patches go through
+ * the exact same clamps and enum checks as scene import.
+ */
+export function sanitizeVolumeControls(value: unknown, defaults: VolumeControls): VolumeControls {
+  return sanitizeControls(value, defaults);
+}
+
 function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeControls {
   const source = isRecord(value) ? value : {};
   const number = <Key extends keyof VolumeControls>(
@@ -177,6 +186,16 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     multiScattering: number('multiScattering', 0, 1),
     saturation: number('saturation', 0, 4),
     fireHue: number('fireHue', -360, 360),
+    fireColorMode: source.fireColorMode === 'blackbody' || source.fireColorMode === 'ramp'
+      ? source.fireColorMode
+      : defaults.fireColorMode,
+    compositeMode: source.compositeMode === 'transmittance' || source.compositeMode === 'legacy'
+      ? source.compositeMode
+      : defaults.compositeMode,
+    advectionScheme: source.advectionScheme === 'maccormack' || source.advectionScheme === 'semi-lagrangian'
+      ? source.advectionScheme
+      : defaults.advectionScheme,
+    blackbodyTemperatureK: number('blackbodyTemperatureK', 1_200, 4_500),
     fireStartColor: sanitizeColor(source.fireStartColor, defaults.fireStartColor),
     fireMidColor: sanitizeColor(source.fireMidColor, defaults.fireMidColor),
     fireEndColor: sanitizeColor(source.fireEndColor, defaults.fireEndColor),

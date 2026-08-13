@@ -9,10 +9,6 @@ import {
   MAX_SOLID_TRIANGLES,
 } from '../solidVoxelizer';
 import { createEmptySharedFaceApertureField } from '../sharedFaceApertures';
-import {
-  buildSdfFaceFractionFieldFromPackedSolid,
-  buildSharedFaceFractionFieldFromPackedApertures,
-} from '../geometricFaceFractions';
 import { summarizeCollisionRebuildSamples } from '../../diagnostics/collisionBoundaryDiagnostics';
 import {
   clampSurfaceSampleCount,

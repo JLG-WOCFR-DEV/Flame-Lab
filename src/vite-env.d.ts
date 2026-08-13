@@ -136,6 +136,10 @@ declare global {
       setPlanarControls: (
         patch: Partial<import('./types').FlameControls>,
       ) => import('./types').FlameControls;
+      /** Sanitized Volume3D control patch through the regular applyControls path. */
+      setVolumeControls: (
+        patch: Partial<import('./types').VolumeControls>,
+      ) => unknown;
       dumpDebugSnapshot: () => AgentDebugSnapshot;
       downloadDebugSnapshot: () => AgentDebugSnapshot;
       setQuality: (quality: import('./types').VolumeQuality) => Promise<unknown>;

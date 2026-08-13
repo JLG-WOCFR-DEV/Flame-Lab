@@ -74,9 +74,9 @@ const profiles = [
   ['Reference', 100, 100, 200, 16384, 64, 64, 128],
   ['High', 128, 128, 256, 32768, 80, 80, 160],
 ];
-console.log('\nVolume3D: eight RGBA16F textures + uint32 emission accumulator + surface buffers + three RGBA8 collision fields');
+console.log('\nVolume3D: nine RGBA16F textures (incl. MacCormack dye scratch) + uint32 emission accumulator + surface buffers + three RGBA8 collision fields');
 for (const [name, x, y, z, maxSamples, cx, cy, cz] of profiles) {
-  const volumeBytes = texture3d(x, y, z, 'rgba16float', 8);
+  const volumeBytes = texture3d(x, y, z, 'rgba16float', 9);
   const accumulatorBytes = x * y * z * 8;
   const surfaceBytes = maxSamples * 32;
   const collisionBytes = cx * cy * cz * 12;

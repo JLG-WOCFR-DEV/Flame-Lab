@@ -474,6 +474,12 @@ export interface VolumeControls {
   smokeLifespan: number;
   fireLifespan: number;
   pressureIterations: number;
+  /**
+   * Dye advection scheme. 'semi-lagrangian' is the historical first-order
+   * path; 'maccormack' adds a neighborhood-clamped second-order correction
+   * (+2 dispatches per substep, experimental). Rollback = semi-lagrangian.
+   */
+  advectionScheme: 'semi-lagrangian' | 'maccormack';
   raySteps: number;
   renderScale: number;
   denoise: boolean;
@@ -500,6 +506,13 @@ export interface VolumeControls {
   bloomStrength: number;
   bloomRadius: number;
   bloomThreshold: number;
+  /**
+   * Beauty composite of scene + volume passes. 'legacy' is the historical
+   * max/add plate; 'transmittance' attenuates the scene by the volume's
+   * Beer–Lambert transmittance (exported in the pass alpha) then adds the
+   * pre-integrated volume radiance. Legacy stays the rollback path.
+   */
+  compositeMode: 'legacy' | 'transmittance';
   fireIntensity: number;
   glowSpread: number;
   shadowAbsorption: number;
@@ -509,6 +522,10 @@ export interface VolumeControls {
   multiScattering: number;
   saturation: number;
   fireHue: number;
+  /** Fire colour source: artistic 3-stop ramp or physical blackbody LUT. */
+  fireColorMode: 'ramp' | 'blackbody';
+  /** Peak flame temperature (kelvin) mapped onto the blackbody LUT. */
+  blackbodyTemperatureK: number;
   fireStartColor: string;
   fireMidColor: string;
   fireEndColor: string;

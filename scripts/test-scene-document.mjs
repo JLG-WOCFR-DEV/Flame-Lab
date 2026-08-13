@@ -44,6 +44,10 @@ const defaults = {
   multiScattering: 0.4,
   saturation: 1.1,
   fireHue: 0,
+  fireColorMode: 'ramp',
+  blackbodyTemperatureK: 1900,
+  compositeMode: 'transmittance',
+  advectionScheme: 'semi-lagrangian',
   fireStartColor: '#ffe68c',
   fireMidColor: '#ff7305',
   fireEndColor: '#ff0000',
@@ -122,6 +126,10 @@ const raw = {
     qualityPolicy: 'invalid',
     renderScale: -2,
     fireStartColor: 'orange',
+    fireColorMode: 'neon',
+    blackbodyTemperatureK: 99_999,
+    compositeMode: 'hdr-fusion',
+    advectionScheme: 'spectral',
     domainWidth: 500,
     collisionFaceApertureMode: 'geometric-cutcell',
     collisionFaceApertureSupersample: 99,
@@ -200,6 +208,10 @@ assert.equal(document.controls.raySteps, 256);
 assert.equal(document.controls.qualityPolicy, 'auto');
 assert.equal(document.controls.renderScale, 0.1);
 assert.equal(document.controls.fireStartColor, defaults.fireStartColor);
+assert.equal(document.controls.fireColorMode, 'ramp', 'invalid fire color mode falls back');
+assert.equal(document.controls.blackbodyTemperatureK, 4_500, 'blackbody kelvin clamped');
+assert.equal(document.controls.compositeMode, defaults.compositeMode, 'invalid composite mode falls back');
+assert.equal(document.controls.advectionScheme, defaults.advectionScheme, 'invalid advection scheme falls back');
 assert.equal(document.controls.domainWidth, 32);
 assert.equal(document.controls.collisionFaceApertureMode, 'geometric-cutcell');
 assert.equal(document.controls.collisionFaceApertureSupersample, 1);

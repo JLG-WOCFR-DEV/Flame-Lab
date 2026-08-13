@@ -86,6 +86,7 @@ import {
 import {
   createDefaultHybridBudget,
   quantizeHybridRenderScale,
+  shouldApplyHybridRenderScale,
   updateHybridBudget,
 } from './hybridBudget';
 import { emptySpaceThresholdsForHybrid } from './emptySpaceSkip';
@@ -123,12 +124,8 @@ import {
   volumeRenderOps,
 } from './engine/volumeRenderOps';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
-import {
-  createDeterministicBakeFrames,
-  createDeterministicBakeSidecar,
-  deriveStraightAlphaPixels,
-  sanitizeDeterministicBakeOptions,
-} from './deterministicBake';
+// deterministicBake is loaded via dynamic import in bakeDeterministicFlipbook
+// (explicit user export only); keep it out of the static viewport chunk.
 import { sanitizeHighQualityCaptureOptions } from './highQualityCapture';
 import {
   MAX_VOLUME_EMITTERS,
@@ -148,12 +145,8 @@ import {
 import { SolidVoxelizerClient } from './SolidVoxelizerClient';
 import { SmallCellStudyClient } from './SmallCellStudyClient';
 import { GeometricFaceFractionClient } from './GeometricFaceFractionClient';
-import {
-  buildSdfFaceFractionFieldFromPackedSolid,
-  buildSharedFaceFractionFieldFromPackedApertures,
-  compareGeometricAndCandidateFaceFractions,
-  compareGeometricAndSdfFaceFractions,
-} from './geometricFaceFractions';
+// geometricFaceFractions is loaded via dynamic import in volumeDiagnosticOps
+// (user-triggered oracle only); keep it out of the static viewport chunk.
 import { CollisionDiagnosticsClient } from '../diagnostics/CollisionDiagnosticsClient';
 import { RigidMotionDiagnosticsClient } from '../diagnostics/RigidMotionDiagnosticsClient';
 import { summarizeCollisionRebuildSamples } from '../diagnostics/collisionBoundaryDiagnostics';
@@ -190,11 +183,8 @@ import {
   normalizePressureIterationCounts,
   type VolumePressureConvergenceDiagnosticReport,
 } from './pressureConvergenceDiagnostics';
-import {
-  assertVolumeFieldSnapshot,
-  migrateVolumeFieldSnapshot,
-  volumeSnapshotBytesPerRow,
-} from './fieldMigration';
+// fieldMigration is loaded via dynamic import in the snapshot/restore paths
+// (user-triggered readbacks only); keep it out of the static viewport chunk.
 import type { VolumeRigidMotionBoundaryDiagnosticReport } from './rigidMotionBoundaryDiagnostics';
 import {
   RIGID_COLLISION_APERTURE_METHOD,
@@ -332,6 +322,58 @@ class VolumeFireEngineImpl {
     this.lastEmittedSampleWork = 0;
     this.lastActiveEmitterSlots = 0;
     this.lastResolveDispatched = false;
+    // Reused per-substep dispatch batches: encodeSimulationStep runs up to
+    // MAX_SIMULATION_STEPS times per frame and used to rebuild every batch
+    // array, the logical-group descriptors and a flatMap copy each substep.
+    // tagTimestampedComputeGroup defines non-configurable properties, so each
+    // array is tagged exactly once here and afterwards only mutated in place.
+    this.simulationBatches = {
+      maintenance: tagTimestampedComputeGroup([], GPU_COMPUTE_GROUP_IDS.maintenance),
+      advection: tagTimestampedComputeGroup([], GPU_COMPUTE_GROUP_IDS.advection),
+      pressure: tagTimestampedComputeGroup([], GPU_COMPUTE_GROUP_IDS.pressure),
+      projection: tagTimestampedComputeGroup([], GPU_COMPUTE_GROUP_IDS.projection),
+      emission: tagTimestampedComputeGroup([], GPU_COMPUTE_GROUP_IDS.emission),
+      occupancy: tagTimestampedComputeGroup([], GPU_COMPUTE_GROUP_IDS.occupancy),
+      flat: tagTimestampedComputeGroup([], GPU_COMPUTE_GROUP_IDS.simulation),
+    };
+    this.simulationLogicalGroups = [
+      {
+        id: 'maintenance',
+        label: 'Maintenance',
+        timestampId: GPU_COMPUTE_GROUP_IDS.maintenance,
+        nodes: this.simulationBatches.maintenance,
+      },
+      {
+        id: 'advection',
+        label: 'Advection + divergence',
+        timestampId: GPU_COMPUTE_GROUP_IDS.advection,
+        nodes: this.simulationBatches.advection,
+      },
+      {
+        id: 'pressure',
+        label: 'Pression',
+        timestampId: GPU_COMPUTE_GROUP_IDS.pressure,
+        nodes: this.simulationBatches.pressure,
+      },
+      {
+        id: 'projection',
+        label: 'Projection + scalaires',
+        timestampId: GPU_COMPUTE_GROUP_IDS.projection,
+        nodes: this.simulationBatches.projection,
+      },
+      {
+        id: 'emission',
+        label: 'Émission',
+        timestampId: GPU_COMPUTE_GROUP_IDS.emission,
+        nodes: this.simulationBatches.emission,
+      },
+      {
+        id: 'occupancy',
+        label: 'Coarse density occupancy',
+        timestampId: GPU_COMPUTE_GROUP_IDS.occupancy,
+        nodes: this.simulationBatches.occupancy,
+      },
+    ];
     this.hybridBudget = createDefaultHybridBudget({
       raySteps: this.controlsSnapshot?.raySteps ?? 22,
       pressureIterations: this.controlsSnapshot?.pressureIterations ?? 2,
@@ -343,6 +385,8 @@ class VolumeFireEngineImpl {
     this.lastControlsApplyKey = '';
     this.lastControlsReference = null;
     this.lastEffectiveRenderScale = this.hybridBudget.effectiveRenderScale;
+    this.lastRequestedRenderScale = this.controlsSnapshot?.renderScale ?? null;
+    this.lastRenderScaleAppliedAt = -Infinity;
     this.blueNoiseTexture = null;
     this.emitterSceneRevision = 0;
     this.metricsEmitterSceneCache = null;
@@ -744,6 +788,10 @@ class VolumeFireEngineImpl {
     this.uFireMidColor = uniform(new THREE.Color(controls.fireMidColor));
     this.uFireEndColor = uniform(new THREE.Color(controls.fireEndColor));
     this.uFireHue = uniform(THREE.MathUtils.degToRad(controls.fireHue));
+    // Blackbody LUT blend: 0 = artistic ramp, 1 = Planck LUT. Uniform-driven so
+    // switching fireColorMode never rebuilds the TSL material.
+    this.uFireBlackbodyMix = uniform(controls.fireColorMode === 'blackbody' ? 1 : 0);
+    this.uFireBlackbodyTemperature = uniform(controls.blackbodyTemperatureK ?? 1900);
     this.uAsymmetry = uniform(controls.asymmetry);
     this.uPowderStrength = uniform(controls.powderStrength);
     this.uMultiScattering = uniform(controls.multiScattering);
@@ -786,6 +834,10 @@ class VolumeFireEngineImpl {
     this.velocityB = this.createStorage3D('volume/velocity-b');
     this.dyeA = this.createStorage3D('volume/dye-a');
     this.dyeB = this.createStorage3D('volume/dye-b');
+    // T2.1 MacCormack scratch: fully rewritten by the correct pass before the
+    // commit pass reads it, so it never needs clearing/seeding. Allocated once
+    // (constructor invariant); +1 RGBA16F volume, see VOLUME_STORAGE_TEXTURE_COUNT.
+    this.dyeMacCormack = this.createStorage3D('volume/dye-maccormack');
     this.divergence = this.createStorage3D('volume/divergence');
     this.pressureA = this.createStorage3D('volume/pressure-a');
     this.pressureB = this.createStorage3D('volume/pressure-b');
@@ -875,6 +927,7 @@ class VolumeFireEngineImpl {
     this.dyeAdvectedNode = texture3D(this.dyeB);
     this.dyeWriteNode = storageTexture(this.dyeB).toWriteOnly();
     this.dyeResolvedWriteNode = storageTexture(this.dyeA).toWriteOnly();
+    this.dyeMacCormackNode = texture3D(this.dyeMacCormack);
     this.curlNoiseNode = texture3D(this.curlNoise);
     this.solidFieldNode = texture3D(this.solidField);
     this.solidGeometryFieldNode = texture3D(this.solidGeometryField);
@@ -1856,6 +1909,84 @@ class VolumeFireEngineImpl {
       textureStore(this.dyeWriteNode, coord, vec4(density, temperature, age, 1)).toWriteOnly();
     })().compute(this.cellCount).setName('volume/advect-dye');
 
+    // T2.1 — MacCormack dye correction (experimental, opt-in via
+    // controls.advectionScheme === 'maccormack'; rollback = semi-lagrangian,
+    // these passes are simply not dispatched). Forward advection A→B stays the
+    // semi-Lagrangian pass above. This pass re-advects the forward result
+    // backward along the reversed velocity (phi2 = B sampled at uvw + v·dt),
+    // forms the second-order correction phi1 + 0.5·(decayedSource − phi2) and
+    // clamps it to the decayed source min/max over the 8 texels surrounding
+    // the backtraced position (Selle et al. limiter — mandatory, otherwise
+    // the correction oscillates). CPU mirror of the formula:
+    // src/volume/maccormackAdvection.ts (maccormackCorrectedScalar).
+    // Only density (r) and temperature (g) are corrected; age (b) is a
+    // monotonic clock, not a conserved advected quantity, and keeps the
+    // forward value. WebGPU forbids sampling and storage-writing the same
+    // texture in one dispatch, so the correction lands in the dedicated
+    // scratch and a second pass commits it back into dyeB for resolve.
+    this.maccormackCorrectDyePass = Fn(() => {
+      const coord = this.getVoxelCoord(instanceIndex);
+      const uvw = this.coordToUVW(coord);
+      const velocity = texture3D(this.velocityA, uvw, 0).xyz;
+      const displacement = velocity.div(this.uVolumeWorldSize).mul(this.uDt);
+      const previousPosition = uvw.sub(displacement);
+      const forward = this.dyeAdvectedNode.sample(uvw).level(0);
+      const backward = this.dyeAdvectedNode
+        .sample(uvw.add(displacement).clamp(0, 1)).level(0);
+      // Same decay factors as the forward pass, so the correction compares
+      // purely advective error (not the dissipation/cooling terms).
+      const densityDecay = max(float(1).sub(this.uDissipation.mul(this.uDt)), 0);
+      const temperatureDecay = max(float(1).sub(this.uCooling.mul(this.uDt)), 0);
+      const source = this.dyeReadNode.sample(uvw).level(0);
+      const density = forward.r
+        .add(source.r.mul(densityDecay).sub(backward.r).mul(0.5)).toVar();
+      const temperature = forward.g
+        .add(source.g.mul(temperatureDecay).sub(backward.g).mul(0.5)).toVar();
+      // Limiter bounds: decayed source at the 8 corners of the trilinear cell
+      // containing the backtraced position (unrolled — 8 static samples).
+      const gridDimensions = vec3(this.gridX, this.gridY, this.gridZ);
+      const baseTexel = floor(previousPosition.mul(gridDimensions).sub(0.5));
+      const minDensity = float(1e30).toVar();
+      const maxDensity = float(-1e30).toVar();
+      const minTemperature = float(1e30).toVar();
+      const maxTemperature = float(-1e30).toVar();
+      for (let cornerIndex = 0; cornerIndex < 8; cornerIndex += 1) {
+        const offset = vec3(cornerIndex & 1, (cornerIndex >> 1) & 1, (cornerIndex >> 2) & 1);
+        const cornerUVW = baseTexel.add(offset).add(0.5).div(gridDimensions).clamp(0, 1);
+        const corner = this.dyeReadNode.sample(cornerUVW).level(0);
+        const cornerDensity = corner.r.mul(densityDecay);
+        const cornerTemperature = corner.g.mul(temperatureDecay);
+        minDensity.assign(min(minDensity, cornerDensity));
+        maxDensity.assign(max(maxDensity, cornerDensity));
+        minTemperature.assign(min(minTemperature, cornerTemperature));
+        maxTemperature.assign(max(maxTemperature, cornerTemperature));
+      }
+      density.assign(density.clamp(minDensity, maxDensity).max(0));
+      temperature.assign(temperature.clamp(minTemperature, maxTemperature).clamp(0, 12));
+      // Same solid masking as the forward pass: the correction must never
+      // reintroduce dye into solid cells.
+      const centerSolid = sampleSolid(uvw).a.mul(this.uCollisionsEnabled);
+      const fluidFraction = float(1).sub(centerSolid);
+      density.mulAssign(fluidFraction);
+      temperature.mulAssign(fluidFraction);
+      If(centerSolid.greaterThan(0.995), () => {
+        density.assign(0);
+        temperature.assign(0);
+      });
+      textureStore(
+        this.dyeMacCormack,
+        coord,
+        vec4(density, temperature, forward.b, 1),
+      ).toWriteOnly();
+    })().compute(this.cellCount).setName('volume/maccormack-correct-dye');
+
+    this.maccormackCommitDyePass = Fn(() => {
+      const coord = this.getVoxelCoord(instanceIndex);
+      const uvw = this.coordToUVW(coord);
+      const corrected = this.dyeMacCormackNode.sample(uvw).level(0);
+      textureStore(this.dyeWriteNode, coord, corrected).toWriteOnly();
+    })().compute(this.cellCount).setName('volume/maccormack-commit-dye');
+
     // Per-emitter compute passes are created lazily by createEmitterPass().
 
     // Max-pool dye.r/g into a coarse grid (exact emptiness test for empty-space skip).
@@ -2210,6 +2341,7 @@ class VolumeFireEngineImpl {
   }
 
   async readNativeTexture3D(texture, label) {
+    const { volumeSnapshotBytesPerRow } = await import('./fieldMigration');
     const bytesPerRow = volumeSnapshotBytesPerRow(this.gridX);
     const byteLength = bytesPerRow * this.gridY * this.gridZ;
     const buffer = this.device.createBuffer({
@@ -2247,6 +2379,7 @@ class VolumeFireEngineImpl {
     if (this.snapshotPromise) return this.snapshotPromise;
     this.snapshotCaptureInProgress = true;
     this.snapshotPromise = (async () => {
+      const { assertVolumeFieldSnapshot } = await import('./fieldMigration');
       await this.device.queue.onSubmittedWorkDone();
       this.assertAlive();
       const [velocity, dye] = await Promise.all([
@@ -2322,6 +2455,10 @@ class VolumeFireEngineImpl {
       return null;
     }
 
+    const {
+      assertVolumeFieldSnapshot,
+      migrateVolumeFieldSnapshot,
+    } = await import('./fieldMigration');
     assertVolumeFieldSnapshot(fields);
     const { snapshot: prepared, report } = migrateVolumeFieldSnapshot(
       fields,
@@ -3039,6 +3176,12 @@ class VolumeFireEngineImpl {
       0.055,
     );
     this.uFireHue.value = THREE.MathUtils.degToRad(controls.fireHue);
+    this.uFireBlackbodyMix.value = controls.fireColorMode === 'blackbody' ? 1 : 0;
+    this.uFireBlackbodyTemperature.value = THREE.MathUtils.clamp(
+      controls.blackbodyTemperatureK ?? 1900,
+      1_200,
+      4_500,
+    );
     this.uFireStartColor.value.set(controls.fireStartColor);
     this.uFireMidColor.value.set(controls.fireMidColor);
     this.uFireEndColor.value.set(controls.fireEndColor);
@@ -3061,16 +3204,26 @@ class VolumeFireEngineImpl {
       this.hybridBudget?.effectiveRenderScale ?? controls.renderScale,
       controls.renderScale,
     );
-    if (
-      forcePostProcessing
-      || Math.abs(effectiveScale - (this.lastEffectiveRenderScale ?? -1)) > 1e-4
-    ) {
+    const requestedScaleChanged = controls.renderScale !== this.lastRequestedRenderScale;
+    this.lastRequestedRenderScale = controls.renderScale;
+    // Hysteresis: hybrid easing may oscillate between adjacent 1/16 steps,
+    // and every applied change resizes the volume render target. Forced
+    // rebuilds and explicit user changes still apply immediately.
+    if (shouldApplyHybridRenderScale({
+      nextScale: effectiveScale,
+      appliedScale: this.lastEffectiveRenderScale,
+      forced: forcePostProcessing,
+      requestedScaleChanged,
+      nowMs: performance.now(),
+      lastAppliedAtMs: this.lastRenderScaleAppliedAt,
+    })) {
       const previousScale = this.lastEffectiveRenderScale;
       this.gpuResources.recordResize(
         `volumePass scale ${Number(previousScale ?? 0).toFixed(4)} → ${effectiveScale.toFixed(4)}`,
       );
       this.volumePass.setResolutionScale(effectiveScale);
       this.lastEffectiveRenderScale = effectiveScale;
+      this.lastRenderScaleAppliedAt = performance.now();
     }
     if (controlsChanged) {
       this.keyLight.intensity = controls.keyLightIntensity;
@@ -3220,11 +3373,22 @@ class VolumeFireEngineImpl {
       ? controls.turbulence / Math.sqrt(controls.simulationSpeed)
       : 0;
 
-    const maintenanceBatch = [];
-    const advectionBatch = [];
-    const pressureBatch = [];
-    const projectionBatch = [];
-    const emissionBatch = [];
+    // Reused instance arrays (see constructor): reset lengths instead of
+    // reallocating five arrays + group descriptors on every substep.
+    const {
+      maintenance: maintenanceBatch,
+      advection: advectionBatch,
+      pressure: pressureBatch,
+      projection: projectionBatch,
+      emission: emissionBatch,
+      occupancy: occupancyBatch,
+    } = this.simulationBatches;
+    maintenanceBatch.length = 0;
+    advectionBatch.length = 0;
+    pressureBatch.length = 0;
+    projectionBatch.length = 0;
+    emissionBatch.length = 0;
+    occupancyBatch.length = 0;
     let dispatches = 0;
     if (this.timelineClearDispatchPending) {
       maintenanceBatch.push(
@@ -3250,6 +3414,16 @@ class VolumeFireEngineImpl {
     }
     projectionBatch.push(this.projectPass, this.advectDyePass);
     dispatches += pressureIterations + 6;
+    // T2.1 MacCormack (dye only): +2 dispatches per substep when active.
+    // Rollback = semi-lagrangian default → nothing extra is dispatched.
+    if (
+      controls.advectionScheme === 'maccormack'
+      && this.maccormackCorrectDyePass
+      && this.maccormackCommitDyePass
+    ) {
+      projectionBatch.push(this.maccormackCorrectDyePass, this.maccormackCommitDyePass);
+      dispatches += 2;
+    }
 
     let emittedSampleWork = 0;
     let activeEmitterSlots = 0;
@@ -3287,47 +3461,13 @@ class VolumeFireEngineImpl {
     // single command buffer for the array. Do not mutate a shared uniform
     // between nodes in this batch: queue uploads happen while the array is
     // encoded, before command submission.
-    const logicalGroups = [
-      {
-        id: 'maintenance',
-        label: 'Maintenance',
-        timestampId: GPU_COMPUTE_GROUP_IDS.maintenance,
-        nodes: maintenanceBatch,
-      },
-      {
-        id: 'advection',
-        label: 'Advection + divergence',
-        timestampId: GPU_COMPUTE_GROUP_IDS.advection,
-        nodes: advectionBatch,
-      },
-      {
-        id: 'pressure',
-        label: 'Pression',
-        timestampId: GPU_COMPUTE_GROUP_IDS.pressure,
-        nodes: pressureBatch,
-      },
-      {
-        id: 'projection',
-        label: 'Projection + scalaires',
-        timestampId: GPU_COMPUTE_GROUP_IDS.projection,
-        nodes: projectionBatch,
-      },
-      {
-        id: 'emission',
-        label: 'Émission',
-        timestampId: GPU_COMPUTE_GROUP_IDS.emission,
-        nodes: emissionBatch,
-      },
-      {
-        id: 'occupancy',
-        label: 'Coarse density occupancy',
-        timestampId: GPU_COMPUTE_GROUP_IDS.occupancy,
-        nodes: this.downsampleCoarseDensityPass
-          ? [this.downsampleCoarseDensityPass]
-          : [],
-      },
-    ].filter((group) => group.nodes.length > 0);
-    if (this.downsampleCoarseDensityPass) dispatches += 1;
+    if (this.downsampleCoarseDensityPass) {
+      occupancyBatch.push(this.downsampleCoarseDensityPass);
+      dispatches += 1;
+    }
+    // Group descriptors are prebuilt in the constructor and reference the
+    // reused batch arrays; empty groups are skipped at encode time below.
+    const logicalGroups = this.simulationLogicalGroups;
 
     const captureRequest = this.pendingGpuPassCapture;
     const timestampBackend = captureRequest
@@ -3336,13 +3476,15 @@ class VolumeFireEngineImpl {
     if (captureRequest && timestampBackend) {
       const capturedGroups = [];
       for (const group of logicalGroups) {
-        const timestampedGroup = tagTimestampedComputeGroup(group.nodes, group.timestampId);
-        this.renderer.compute(timestampedGroup);
+        if (group.nodes.length === 0) continue;
+        // group.nodes was tagged with its timestampId once at construction;
+        // the backend refreshes the UID on every compute() call.
+        this.renderer.compute(group.nodes);
         capturedGroups.push({
           id: group.id,
           label: group.label,
           dispatches: group.nodes.length,
-          timestampUid: timestampBackend.getTimestampUID(timestampedGroup),
+          timestampUid: timestampBackend.getTimestampUID(group.nodes),
         });
       }
       this.pendingGpuPassCapture = null;
@@ -3360,10 +3502,11 @@ class VolumeFireEngineImpl {
           'Le backend Three r185 ne publie pas les timestamps par groupe attendus.',
         ));
       }
-      const computeBatch = tagTimestampedComputeGroup(
-        logicalGroups.flatMap((group) => group.nodes),
-        GPU_COMPUTE_GROUP_IDS.simulation,
-      );
+      const computeBatch = this.simulationBatches.flat;
+      computeBatch.length = 0;
+      for (const group of logicalGroups) {
+        for (const node of group.nodes) computeBatch.push(node);
+      }
       this.renderer.compute(computeBatch);
     }
     this.lastEmittedSampleWork = emittedSampleWork;
@@ -3823,6 +3966,12 @@ class VolumeFireEngineImpl {
     if (this.snapshotCaptureInProgress) {
       throw new Error('Un export ou readback Volume3D est déjà en cours.');
     }
+    const {
+      createDeterministicBakeFrames,
+      createDeterministicBakeSidecar,
+      deriveStraightAlphaPixels,
+      sanitizeDeterministicBakeOptions,
+    } = await import('./deterministicBake');
     const options = sanitizeDeterministicBakeOptions(requestedOptions);
     const frames = createDeterministicBakeFrames(options, SIMULATION_STEP);
     const frameWidth = Math.max(1, this.canvas.width);
@@ -4007,6 +4156,7 @@ class VolumeFireEngineImpl {
     this.lastEffectiveRaySteps = this.hybridBudget.effectiveRaySteps;
     this.adaptiveRayActive = false;
     this.lastEffectiveRenderScale = this.hybridBudget.effectiveRenderScale;
+    this.lastRenderScaleAppliedAt = -Infinity;
     this.gpuTimingStatus = this.capabilities.timestampQuery ? 'warming' : 'unavailable';
     this.nextGpuTimingResolveAt = performance.now() + GPU_TIMESTAMP_RESOLVE_INTERVAL_MS;
     this.droppedSimulationSeconds = 0;

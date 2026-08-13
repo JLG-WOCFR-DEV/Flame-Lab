@@ -11,7 +11,7 @@ Pour `512 × 512`, le total brut des textures principales reste proche de **~24 
 Le calcul prudent additionne :
 
 ```text
-8 volumes RGBA16F
+9 volumes RGBA16F (dont le scratch MacCormack dye, alloué une fois)
 accumulateur atomique uint32 densité/température
 buffers surfaciques position/normale
 trois champs collision RGBA8
@@ -28,10 +28,10 @@ solid-apertures-rgba8    4 octets
 
 | Profil | Grille volume | Grille collision | Volumes | Atomiques | Surfaces | Collisions | Budget prudent |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Safe | `64×64×128` | `40×40×80` | 32,00 Mio | 4,00 Mio | 0,13 Mio | 1,46 Mio | **58,39 Mio** |
-| Balanced | `80×80×160` | `48×48×96` | 62,50 Mio | 7,81 Mio | 0,25 Mio | 2,53 Mio | **113,72 Mio** |
-| Reference | `100×100×200` | `64×64×128` | 122,07 Mio | 15,26 Mio | 0,50 Mio | 6,00 Mio | **223,17 Mio** |
-| High | `128×128×256` | `80×80×160` | 256,00 Mio | 32,00 Mio | 1,00 Mio | 11,72 Mio | **467,12 Mio** |
+| Safe | `64×64×128` | `40×40×80` | 36,00 Mio | 4,00 Mio | 0,13 Mio | 1,46 Mio | **64,99 Mio** |
+| Balanced | `80×80×160` | `48×48×96` | 70,31 Mio | 7,81 Mio | 0,25 Mio | 2,53 Mio | **126,61 Mio** |
+| Reference | `100×100×200` | `64×64×128` | 137,33 Mio | 15,26 Mio | 0,50 Mio | 6,00 Mio | **248,35 Mio** |
+| High | `128×128×256` | `80×80×160` | 288,00 Mio | 32,00 Mio | 1,00 Mio | 11,72 Mio | **519,92 Mio** |
 
 Commande reproductible :
 

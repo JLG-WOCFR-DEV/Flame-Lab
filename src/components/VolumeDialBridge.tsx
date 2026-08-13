@@ -68,6 +68,7 @@ const VOLUME_DIAL_SLIDER_KEYS = {
     'exposure',
     'saturation',
     'fireHue',
+    'blackbodyTemperatureK',
     'shadowAbsorption',
     'shadowAmbient',
     'multiScattering',
@@ -128,6 +129,14 @@ function lookConfig(controls: VolumeControls) {
       ),
       [descriptorDialKey(d.pressureIterations)]: descriptorDialRange(d.pressureIterations, controls.pressureIterations),
       adaptationSimulation: controls.adaptiveSimulationQuality,
+      schémaAdvection: {
+        type: 'select' as const,
+        options: [
+          { value: 'semi-lagrangian', label: 'Semi-lagrangien (stable)' },
+          { value: 'maccormack', label: 'MacCormack (détaillé, expérimental)' },
+        ],
+        default: controls.advectionScheme,
+      },
     },
     feuEtCouleur: {
       [descriptorDialKey(d.fireIntensity)]: descriptorDialRange(d.fireIntensity, controls.fireIntensity),
@@ -135,6 +144,15 @@ function lookConfig(controls: VolumeControls) {
       [descriptorDialKey(d.exposure)]: descriptorDialRange(d.exposure, controls.exposure),
       [descriptorDialKey(d.saturation)]: descriptorDialRange(d.saturation, controls.saturation),
       [descriptorDialKey(d.fireHue)]: descriptorDialRange(d.fireHue, controls.fireHue),
+      modeCouleurFeu: {
+        type: 'select' as const,
+        options: [
+          { value: 'ramp', label: 'Palette artistique (3 couleurs)' },
+          { value: 'blackbody', label: 'Corps noir (physique)' },
+        ],
+        default: controls.fireColorMode,
+      },
+      [descriptorDialKey(d.blackbodyTemperatureK)]: descriptorDialRange(d.blackbodyTemperatureK, controls.blackbodyTemperatureK),
       couleurDépart: controls.fireStartColor,
       couleurMilieu: controls.fireMidColor,
       couleurFin: controls.fireEndColor,
@@ -147,6 +165,14 @@ function lookConfig(controls: VolumeControls) {
     postProcess: {
       bloom: controls.bloom,
       [descriptorDialKey(d.bloomStrength)]: descriptorDialRange(d.bloomStrength, controls.bloomStrength),
+      modeComposite: {
+        type: 'select' as const,
+        options: [
+          { value: 'legacy', label: 'Classique (max + addition)' },
+          { value: 'transmittance', label: 'Transmittance (physique)' },
+        ],
+        default: controls.compositeMode,
+      },
     },
     lumières: {
       [descriptorDialKey(d.pointLightIntensity)]: descriptorDialRange(d.pointLightIntensity, controls.pointLightIntensity),
@@ -234,6 +260,8 @@ export function VolumeDialBridge({
         controls.multiScattering,
         controls.saturation,
         controls.fireHue,
+        controls.fireColorMode,
+        controls.blackbodyTemperatureK,
         controls.bloomStrength,
         controls.denoiseStrength,
         controls.pointLightIntensity,
@@ -243,6 +271,8 @@ export function VolumeDialBridge({
         controls.fireEndColor,
         controls.denoise ? 1 : 0,
         controls.bloom ? 1 : 0,
+        controls.compositeMode,
+        controls.advectionScheme,
       ].join('|');
       values = {
         budgetRendu: {
@@ -256,6 +286,7 @@ export function VolumeDialBridge({
           [descriptorDialKey(d.simulationQuality)]: controls.simulationQuality,
           [descriptorDialKey(d.pressureIterations)]: controls.pressureIterations,
           adaptationSimulation: controls.adaptiveSimulationQuality,
+          schémaAdvection: controls.advectionScheme,
         },
         feuEtCouleur: {
           [descriptorDialKey(d.fireIntensity)]: controls.fireIntensity,
@@ -263,6 +294,8 @@ export function VolumeDialBridge({
           [descriptorDialKey(d.exposure)]: controls.exposure,
           [descriptorDialKey(d.saturation)]: controls.saturation,
           [descriptorDialKey(d.fireHue)]: controls.fireHue,
+          modeCouleurFeu: controls.fireColorMode,
+          [descriptorDialKey(d.blackbodyTemperatureK)]: controls.blackbodyTemperatureK,
           couleurDépart: controls.fireStartColor,
           couleurMilieu: controls.fireMidColor,
           couleurFin: controls.fireEndColor,
@@ -275,6 +308,7 @@ export function VolumeDialBridge({
         postProcess: {
           bloom: controls.bloom,
           [descriptorDialKey(d.bloomStrength)]: controls.bloomStrength,
+          modeComposite: controls.compositeMode,
         },
         lumières: {
           [descriptorDialKey(d.pointLightIntensity)]: controls.pointLightIntensity,
@@ -377,6 +411,18 @@ export function VolumeDialBridge({
       pushNumber(d.multiScattering, 'multiScattering', fuméeEtOmbres[descriptorDialKey(d.multiScattering)], controls.multiScattering);
       pushNumber(d.saturation, 'saturation', feuEtCouleur[descriptorDialKey(d.saturation)], controls.saturation);
       pushNumber(d.fireHue, 'fireHue', feuEtCouleur[descriptorDialKey(d.fireHue)], controls.fireHue);
+      pushNumber(
+        d.blackbodyTemperatureK,
+        'blackbodyTemperatureK',
+        feuEtCouleur[descriptorDialKey(d.blackbodyTemperatureK)],
+        controls.blackbodyTemperatureK,
+      );
+      if (
+        (feuEtCouleur.modeCouleurFeu === 'ramp' || feuEtCouleur.modeCouleurFeu === 'blackbody')
+        && feuEtCouleur.modeCouleurFeu !== controls.fireColorMode
+      ) {
+        onChange('fireColorMode', feuEtCouleur.modeCouleurFeu);
+      }
       pushNumber(d.bloomStrength, 'bloomStrength', postProcess[descriptorDialKey(d.bloomStrength)], controls.bloomStrength);
       pushNumber(d.denoiseStrength, 'denoiseStrength', budgetRendu[descriptorDialKey(d.denoiseStrength)], controls.denoiseStrength);
       pushNumber(d.pointLightIntensity, 'pointLightIntensity', lumières[descriptorDialKey(d.pointLightIntensity)], controls.pointLightIntensity);
@@ -403,6 +449,13 @@ export function VolumeDialBridge({
         onChange('adaptiveSimulationQuality', projectionFluide.adaptationSimulation);
       }
       if (
+        (projectionFluide.schémaAdvection === 'semi-lagrangian'
+          || projectionFluide.schémaAdvection === 'maccormack')
+        && projectionFluide.schémaAdvection !== controls.advectionScheme
+      ) {
+        onChange('advectionScheme', projectionFluide.schémaAdvection);
+      }
+      if (
         typeof budgetRendu.débruitage === 'boolean'
         && budgetRendu.débruitage !== controls.denoise
       ) {
@@ -410,6 +463,12 @@ export function VolumeDialBridge({
       }
       if (typeof postProcess.bloom === 'boolean' && postProcess.bloom !== controls.bloom) {
         onChange('bloom', postProcess.bloom);
+      }
+      if (
+        (postProcess.modeComposite === 'legacy' || postProcess.modeComposite === 'transmittance')
+        && postProcess.modeComposite !== controls.compositeMode
+      ) {
+        onChange('compositeMode', postProcess.modeComposite);
       }
     } else {
       const d = VOLUME_PARAMETER_DESCRIPTORS;

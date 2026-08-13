@@ -9,11 +9,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const {
   updateHybridBudget,
   quantizeHybridRenderScale,
+  shouldApplyHybridRenderScale,
   clampSimulationQuality,
   simulationQualityPressure,
   simulationQualitySubsteps,
   HYBRID_BUDGET_METHOD,
   HYBRID_RENDER_SCALE_STEP,
+  HYBRID_RENDER_SCALE_MIN_APPLY_INTERVAL_MS,
 } = await import(
   pathToFileURL(join(root, 'src/volume/hybridBudget.ts')).href
 );
@@ -246,4 +248,80 @@ for (let index = 0; index < 24; index += 1) {
 }
 assert(appliedScales.size <= 3, `bounded render target scales got ${appliedScales.size}`);
 
-console.log('[hybrid-budget:behavior] policies, ray 256, recent-load recovery, pressure 32 and scale quantization verified.');
+// Render-scale apply hysteresis: adjacent 1/16-step oscillation must not
+// resize the render target on every frame.
+assert(
+  HYBRID_RENDER_SCALE_MIN_APPLY_INTERVAL_MS >= 250,
+  'apply interval is a real debounce',
+);
+assert(
+  shouldApplyHybridRenderScale({
+    nextScale: 0.5,
+    appliedScale: null,
+    forced: false,
+    requestedScaleChanged: false,
+    nowMs: 0,
+    lastAppliedAtMs: -Infinity,
+  }),
+  'first apply always allowed',
+);
+assert(
+  shouldApplyHybridRenderScale({
+    nextScale: 0.5,
+    appliedScale: 0.5625,
+    forced: true,
+    requestedScaleChanged: false,
+    nowMs: 10,
+    lastAppliedAtMs: 5,
+  }),
+  'forced rebuild always applies',
+);
+assert(
+  !shouldApplyHybridRenderScale({
+    nextScale: 0.5,
+    appliedScale: 0.5,
+    forced: false,
+    requestedScaleChanged: false,
+    nowMs: 10_000,
+    lastAppliedAtMs: 0,
+  }),
+  'identical scale never reapplies',
+);
+assert(
+  !shouldApplyHybridRenderScale({
+    nextScale: 0.5,
+    appliedScale: 0.5625,
+    forced: false,
+    requestedScaleChanged: false,
+    nowMs: 100,
+    lastAppliedAtMs: 0,
+    minIntervalMs: 500,
+  }),
+  'oscillation within debounce window is held back',
+);
+assert(
+  shouldApplyHybridRenderScale({
+    nextScale: 0.5,
+    appliedScale: 0.5625,
+    forced: false,
+    requestedScaleChanged: false,
+    nowMs: 600,
+    lastAppliedAtMs: 0,
+    minIntervalMs: 500,
+  }),
+  'change applies once debounce elapsed',
+);
+assert(
+  shouldApplyHybridRenderScale({
+    nextScale: 0.5,
+    appliedScale: 0.5625,
+    forced: false,
+    requestedScaleChanged: true,
+    nowMs: 100,
+    lastAppliedAtMs: 0,
+    minIntervalMs: 500,
+  }),
+  'explicit user scale change bypasses debounce',
+);
+
+console.log('[hybrid-budget:behavior] policies, ray 256, recent-load recovery, pressure 32, scale quantization and apply hysteresis verified.');

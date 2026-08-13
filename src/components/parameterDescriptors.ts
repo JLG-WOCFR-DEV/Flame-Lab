@@ -305,6 +305,11 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     valueKind: 'number', min: -180, max: 180, step: 1, digits: 0, unit: '°', changeCost: 'uniform',
     description: 'Décalage de teinte de la flamme.',
   }),
+  blackbodyTemperatureK: volumeNumber({
+    id: 'blackbodyTemperatureK', label: 'Température corps noir', dialKey: 'températureCorpsNoir', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 1_200, max: 4_500, step: 50, digits: 0, unit: 'K', changeCost: 'uniform',
+    description: 'Température de pointe de la flamme (kelvin) en mode couleur corps noir.',
+  }),
   shadowAbsorption: volumeNumber({
     id: 'shadowAbsorption', label: 'Absorption ombres', dialKey: 'absorptionOmbres', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 10, step: 0.05, digits: 2, changeCost: 'uniform',

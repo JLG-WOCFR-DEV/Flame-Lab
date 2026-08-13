@@ -19,6 +19,22 @@
 
 `VolumeFireEngine.ts` est une adaptation locale des mécanismes de l’exemple officiel. Les modifications principales sont l’intégration React, le device WebGPU partagé, les profils de qualité, le lifecycle async, l’arrêt d’émission, le reset par compute clear, les diagnostics, les timestamps GPU, l’import GLTF/GLB, l’échantillonnage surfacique pondéré par aire, l’accumulation atomique en point fixe, la voxelisation CPU, la distance euclidienne sur grille, les normales SDF et les conditions de collision sous-voxel. `GLTFLoader`, `MeshoptDecoder`, `DragControls` et `StorageBufferAttribute` proviennent également du paquet Three.js épinglé.
 
+## Fork du VolumetricLightingModel Three.js
+
+- Project: three.js (mêmes tag, commit et licence que ci-dessus)
+- Source file: `src/nodes/functions/VolumetricLightingModel.js`
+- Local derived file: `src/volume/render/FlameVolumetricLightingModel.ts`
+- License: MIT
+
+`FlameVolumetricLightingModel.ts` est un fork ligne-à-ligne du lighting model
+volumétrique de three r185 avec deux ajouts gardés par
+`material.flameCompositeMode === 'transmittance'` : export de la transmittance
+Beer–Lambert dans l’alpha du fragment (`diffuseColor.a`) et terminaison du
+raymarch front-to-back à la profondeur de scène (`material.depthNode`).
+`directRectArea()` est omis (`LTC_Evaluate_Volume` n’est pas exporté
+publiquement ; aucune rect-area light dans Flame Lab). Le mode `'legacy'`
+compile le graphe upstream inchangé.
+
 Le snapshot HTML upstream complet n’est pas embarqué dans ce paquet, car son téléchargement vérifié a échoué dans l’environnement de génération. Le lock `references/upstream/threejs-r185/source.lock.json` permet de le récupérer ultérieurement avec `npm run upstream:fetch:three-fire` et de vérifier le Git blob. La copie locale de la licence MIT est incluse.
 
 ### Licence Three.js

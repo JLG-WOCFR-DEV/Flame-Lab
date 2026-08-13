@@ -130,6 +130,43 @@ export function quantizeHybridRenderScale(
   return Math.min(requested, Math.max(0.25, quantized));
 }
 
+/** Minimum delay between two hybrid-driven render-target resizes. */
+export const HYBRID_RENDER_SCALE_MIN_APPLY_INTERVAL_MS = 500;
+
+export interface HybridRenderScaleApplyInput {
+  /** Quantized scale the controller wants applied now. */
+  nextScale: number;
+  /** Scale currently applied to the render target (null before first apply). */
+  appliedScale: number | null | undefined;
+  /** Forced post-processing rebuild (remount, debug view, denoise change…). */
+  forced: boolean;
+  /** The user changed the requested renderScale control since last apply. */
+  requestedScaleChanged: boolean;
+  nowMs: number;
+  /** Timestamp of the last applied resize (-Infinity before first apply). */
+  lastAppliedAtMs: number;
+  minIntervalMs?: number;
+}
+
+/**
+ * Hysteresis for applying the quantized hybrid render scale to the render
+ * target. The controller keeps easing its continuous state every frame; the
+ * render target itself only resizes on forced rebuilds, on explicit user
+ * scale changes, or after a minimum interval. Adjacent 1/16-step hybrid
+ * oscillations otherwise caused render-target resize storms.
+ */
+export function shouldApplyHybridRenderScale(input: HybridRenderScaleApplyInput): boolean {
+  if (input.forced) return true;
+  const applied = Number.isFinite(input.appliedScale ?? Number.NaN)
+    ? (input.appliedScale as number)
+    : null;
+  if (applied === null) return true;
+  if (Math.abs(finite(input.nextScale, applied) - applied) <= 1e-4) return false;
+  if (input.requestedScaleChanged) return true;
+  const interval = finite(input.minIntervalMs, HYBRID_RENDER_SCALE_MIN_APPLY_INTERVAL_MS);
+  return input.nowMs - input.lastAppliedAtMs >= interval;
+}
+
 function classifyMode(
   input: HybridBudgetRequest,
   recentOverloadFrames: number,

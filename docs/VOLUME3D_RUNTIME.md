@@ -2,7 +2,7 @@
 
 ## Ressources communes
 
-Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Huit textures `Storage3DTexture` en `RGBA16F` sont allouées :
+Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Neuf textures `Storage3DTexture` en `RGBA16F` sont allouées :
 
 ```text
 volume/velocity-a
@@ -13,7 +13,10 @@ volume/divergence
 volume/pressure-a
 volume/pressure-b
 volume/curl-noise
+volume/dye-maccormack
 ```
+
+`volume/dye-maccormack` est un scratch alloué une fois à la construction ; il n’est écrit que lorsque le schéma d’advection MacCormack est actif.
 
 `dye.r` contient la densité de fumée, `dye.g` la température et `dye.b` l’âge.
 
@@ -43,8 +46,12 @@ volume/jacobi-ab
 volume/jacobi-ba
 volume/project
 volume/advect-dye
+volume/maccormack-correct-dye
+volume/maccormack-commit-dye
 volume/resolve-surface-emission
 ```
+
+Les deux passes `volume/maccormack-*` sont créées à la construction mais dispatchées uniquement quand `advectionScheme = maccormack` (+2 dispatches par sous-pas).
 
 Passes dynamiques :
 
@@ -70,11 +77,18 @@ Le pas est fixe à `1 / 120 s`. L’accumulateur temporel est plafonné à **qua
 → itérations Jacobi anisotropes à coefficients variables
 → projection et suppression des composantes normales
 → advection dye A vers dye B avec backtrace solide
+→ correction MacCormack optionnelle du dye (scratch dédié puis commit dans dye B)
 → une passe par émetteur actif vers les atomiques
 → résolution commune et nettoyage des cellules solides
 ```
 
 Le réglage de slip interpole entre une annulation principalement normale et une vitesse nulle plus proche du no-slip. Ce modèle reste discret, sans fractions de face.
+
+### Advection MacCormack du dye (expérimentale)
+
+Quand `advectionScheme = maccormack`, le résultat semi-lagrangien A→B est ré-advecté le long de la vitesse inversée, puis corrigé au second ordre : `corrigé = forward + 0.5 × (source_décayée − backward)`. La correction est bornée par le min/max de la source décayée sur les huit texels entourant la position rétro-tracée (limiteur de type Selle et al. — sans lui la correction oscille), puis re-masquée par le champ solide. Seules la densité (`r`) et la température (`g`) sont corrigées ; l’âge (`b`) garde la valeur forward. Identifiant versionné du miroir CPU : `maccormack-dye-neighborhood-clamped-v1` (`src/volume/maccormackAdvection.ts`, testé par `npm run maccormack:behavior`).
+
+Coût : +2 dispatches par sous-pas et une neuvième texture `RGBA16F` persistante. Le schéma reste expérimental ; le rollback est le défaut `semi-lagrangian`, qui ne dispatch aucune passe supplémentaire et laisse le scratch inerte. La vélocité reste advectée en semi-lagrangien dans cette tranche.
 
 ## Construction du champ solide
 

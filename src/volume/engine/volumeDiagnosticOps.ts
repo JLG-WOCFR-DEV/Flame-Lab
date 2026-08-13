@@ -11,18 +11,13 @@ import {
 import {
   buildSmallCellNeighborhoodPlan,
 } from '../smallCellStateRedistribution';
-import {
-  createSmallCellGpuRhsDiagnosticReport,
-  decodeRgba16fRedChannel,
-} from '../smallCellGpuRhsDiagnostics';
-import {
-  createOwnershipCsrRhsDiagnosticReport,
-  createOwnershipGpuFinalizeParity,
-} from '../smallCellOwnershipRhsDiagnostics';
-import {
-  createPressureConvergenceDiagnosticReport,
-  normalizePressureIterationCounts,
-} from '../pressureConvergenceDiagnostics';
+// smallCellGpuRhsDiagnostics, smallCellOwnershipRhsDiagnostics and
+// pressureConvergenceDiagnostics are loaded via dynamic import inside the
+// user-triggered async diagnostics below: they are CPU oracles never needed
+// by the per-frame loop, and a static import kept them in the main viewport
+// chunk. geometricFaceFractions stays static: GeometricFaceFractionClient and
+// the cut-cell modules already import it statically, a dynamic import would
+// not move it out of the chunk.
 import {
   buildSdfFaceFractionFieldFromPackedSolid,
   buildSharedFaceFractionFieldFromPackedApertures,
@@ -477,6 +472,13 @@ export const volumeDiagnosticOps = {
    */
   async runSmallCellOwnershipCsrDiagnostic() {
     this.assertAlive();
+    const [
+      { decodeRgba16fRedChannel },
+      { createOwnershipCsrRhsDiagnosticReport, createOwnershipGpuFinalizeParity },
+    ] = await Promise.all([
+      import('../smallCellGpuRhsDiagnostics'),
+      import('../smallCellOwnershipRhsDiagnostics'),
+    ]);
     this.assertStaticCollisionDiagnosticFrame('Le diagnostic ownership CSR du RHS');
     if (this.controlsSnapshot?.collisionsEnabled && this.collisionStatus !== 'ready') {
       await this.rebuildCollisionField({ force: this.collisionStatus === 'error' });
@@ -695,6 +697,7 @@ export const volumeDiagnosticOps = {
 
   async runSmallCellGpuRhsDiagnostic() {
     this.assertAlive();
+    const { createSmallCellGpuRhsDiagnosticReport } = await import('../smallCellGpuRhsDiagnostics');
     this.assertStaticCollisionDiagnosticFrame('Le diagnostic runtime du RHS GPU');
     if (this.controlsSnapshot?.collisionsEnabled && this.collisionStatus !== 'ready') {
       await this.rebuildCollisionField({ force: this.collisionStatus === 'error' });
@@ -918,6 +921,10 @@ export const volumeDiagnosticOps = {
     requestedIterationCounts: readonly number[] | undefined = undefined,
   ) {
     this.assertAlive();
+    const {
+      createPressureConvergenceDiagnosticReport,
+      normalizePressureIterationCounts,
+    } = await import('../pressureConvergenceDiagnostics');
     this.assertStaticCollisionDiagnosticFrame('Le diagnostic de convergence de pression');
     if (this.controlsSnapshot?.collisionsEnabled && this.collisionStatus !== 'ready') {
       await this.rebuildCollisionField({ force: this.collisionStatus === 'error' });

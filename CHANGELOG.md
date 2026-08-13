@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — roadmap look/perf T0.1–T2.1 — 2026-08-13
+
+### Ajouté / Changé
+
+- **T0.1** — le tone LUT ne clampe plus à 1 avant l'ACES (`max(0)` seul) : les hautes lumières HDR alimentent de nouveau le bloom ;
+- **T0.2** — batchs de `encodeSimulationStep` pré-alloués (plus d'allocations par sous-pas) ;
+- **T0.3** — hystérésis sur l'échelle de rendu hybride (seuil + délai minimal) contre les resizes en rafale ;
+- **T0.4** — diagnostics user-triggered en import dynamique + chunk `vendor-three` ;
+- **T1.1** — LUT corps noir Planck→Rec.709 (`fireColorMode`, `blackbodyTemperatureK`, mix par uniform, rollback ramp) ;
+- **T1.2** — fork `FlameVolumetricLightingModel` : transmittance exportée en alpha, terminaison des rayons au depth opaque, composite `scene×T + volume` (`compositeMode`, défaut transmittance après smoke navigateur, rollback legacy) ;
+- **T1.3** — auto-ombrage 4 taps exponentiels pondérés par segment hors profils interactifs (1 tap conservé en `cheapVolumeSampling`) ;
+- **T2.1** — advection MacCormack du dye opt-in (`advectionScheme`, défaut semi-lagrangien) : correction second ordre bornée aux 8 voisins (limiteur type Selle), scratch RGBA16F dédié (9ᵉ volume), +2 dispatches par sous-pas vérifiés en navigateur (11→13, réversible), miroir CPU `maccormack-dye-neighborhood-clamped-v1` testé.
+
+### Note
+
+- Validations : `validate:project`, typecheck, build, smokes Playwright macOS/Chrome headless (balanced/high). Pas de baseline performance ni de gate Windows/NVIDIA — statuts détaillés dans `project-status.json`.
+
 ## 0.6.6-alpha.3+macOS — copy 2D honnête après densify — 2026-08-13
 
 ### Changé

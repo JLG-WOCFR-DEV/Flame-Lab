@@ -1,6 +1,8 @@
 import type { VolumeQuality } from '../types';
 
-export const VOLUME_STORAGE_TEXTURE_COUNT = 8;
+// 8 historical fields (velocity ×2, dye ×2, divergence, pressure ×2, curl)
+// + 1 MacCormack dye scratch (T2.1, allocated once at construction).
+export const VOLUME_STORAGE_TEXTURE_COUNT = 9;
 export const EMISSION_ACCUMULATOR_BYTES_PER_VOXEL = 8;
 export const SURFACE_SAMPLE_BYTES = 32;
 export const COLLISION_FIELD_BYTES_PER_VOXEL = 12; // RGBA8 occupancy/SDF + RGBA8 normals + RGBA8 shared +X/+Y/+Z apertures/fluid fraction

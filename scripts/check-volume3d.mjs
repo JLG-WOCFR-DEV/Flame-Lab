@@ -173,6 +173,8 @@ for (const passName of [
   'volume/jacobi-ba',
   'volume/project',
   'volume/advect-dye',
+  'volume/maccormack-correct-dye',
+  'volume/maccormack-commit-dye',
   'volume/emit-surface/',
   'volume/resolve-surface-emission',
 ]) requireToken(engine, passName, `famille de passe ${passName}`);
@@ -183,6 +185,7 @@ for (const obsolete of ['volume/emit-teapot', 'teapotVerticesBuffer', 'activeEmi
 
 for (const name of [
   'volume/velocity-a', 'volume/velocity-b', 'volume/dye-a', 'volume/dye-b',
+  'volume/dye-maccormack',
   'volume/divergence', 'volume/pressure-a', 'volume/pressure-b', 'volume/curl-noise',
 ]) requireToken(engine, name, `texture ${name}`);
 
@@ -204,7 +207,7 @@ for (const token of [
 ]) requireToken(viewport, token);
 
 for (const token of [
-  'VOLUME_STORAGE_TEXTURE_COUNT = 8',
+  'VOLUME_STORAGE_TEXTURE_COUNT = 9',
   'COLLISION_FIELD_BYTES_PER_VOXEL = 12',
   'estimatedCollisionFieldMiB',
   'EMISSION_ACCUMULATOR_BYTES_PER_VOXEL = 8',
@@ -343,4 +346,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log('[volume:check] dual backend, 8 volumes RGBA16F, compute TSL, multi-émetteurs, domaine anisotrope, diagnostics et profiling confirmés.');
+console.log('[volume:check] dual backend, 9 volumes RGBA16F (dont scratch MacCormack), compute TSL, multi-émetteurs, domaine anisotrope, diagnostics et profiling confirmés.');

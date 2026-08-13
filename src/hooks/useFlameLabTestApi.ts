@@ -5,6 +5,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { sanitizePlanarControls } from '../components/planarControlPersistence';
+import { sanitizeVolumeControls } from '../scene/sceneDocument';
 import { createPerformanceSnapshot } from '../components/performanceSnapshot';
 import type { VolumeFireViewportHandle } from '../components/VolumeFireViewport';
 import {
@@ -422,6 +423,14 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
       const next = sanitizePlanarControls({ ...current, ...patch }, current);
       setPlanarControls(next);
       return next;
+    },
+    /**
+     * Update sanitized Volume3D controls (React state; the engine applies the
+     * change through the regular applyControls path — no direct GPU access).
+     */
+    setVolumeControls: (patch: Partial<VolumeControls>) => {
+      setVolumeControls((current) => sanitizeVolumeControls({ ...current, ...patch }, current));
+      return api.getState();
     },
     /**
      * Compact agent-oriented dump (no GPU readback). Prefer this over

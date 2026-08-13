@@ -763,7 +763,7 @@ function SolidsGeometryControls({
           Occupation 2× agrège une voxelisation fine. Contours géométriques reconstruit les faces par intersections triangle/plan. Faces + volumes cohérents ajoute une fraction volumique par cellule, obtenue par clipping triangle/cellule et théorème de la divergence. Les modes géométriques restent expérimentaux et repassent automatiquement à la SDF lorsque la géométrie fermée, orientée ou manifold n'est pas suffisamment fiable.
         </small>
         <Slider label="Glissement tangentiel" value={controls.collisionSlip} min={0} max={1} step={0.05} onChange={(value) => onChange('collisionSlip', value)} />
-        <Slider label="Correction sous-voxel" value={controls.collisionPushOut} min={0} max={2} step={0.05} onChange={(value) => onChange('collisionPushOut', value)} />
+        <Slider label="Répulsion solide" value={controls.collisionPushOut} min={0} max={2} step={0.05} onChange={(value) => onChange('collisionPushOut', value)} />
         <Slider label="Fraction fluide minimale" value={controls.collisionMinimumFluidFraction} min={0.02} max={0.5} step={0.01} digits={2} onChange={(value) => onChange('collisionMinimumFluidFraction', value)} />
         <label className="select-row">
           <span>Stabilisation petite cellule</span>

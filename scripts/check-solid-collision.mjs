@@ -219,7 +219,7 @@ for (const token of [
   'Solides et collisions',
   'Activer le champ solide',
   'Glissement tangentiel',
-  'Correction sous-voxel',
+  'Répulsion solide',
   'Fraction fluide minimale',
   'faces partielles',
   'Fermeture des petits trous',

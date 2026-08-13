@@ -1,5 +1,6 @@
 import { DialRoot } from 'dialkit';
 import type { VolumeControls } from '../../types';
+import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
 import { ControlHelp, ResetButton } from '../ControlPrimitives';
 import { VolumeDialBridge } from '../VolumeDialBridge';
 import { VOLUME_CONTROL_GROUPS } from '../volumeControlConfig';
@@ -11,9 +12,11 @@ import {
 export function VolumeSimulationCategory({
   controls,
   onChange,
+  audienceMode = 'lab',
 }: {
   controls: VolumeControls;
   onChange: VolumeControlChange;
+  audienceMode?: WorkbenchAudienceMode;
 }) {
   return (
     <div className="dialkit-control-card">
@@ -29,7 +32,13 @@ export function VolumeSimulationCategory({
         </div>
       </div>
       <div className="dialkit-inline-host" data-folder="Fluide">
-        <VolumeDialBridge controls={controls} onChange={onChange} folder="Fluide" />
+        <VolumeDialBridge
+          key={audienceMode}
+          controls={controls}
+          onChange={onChange}
+          folder="Fluide"
+          audienceMode={audienceMode}
+        />
         <DialRoot mode="inline" theme="dark" productionEnabled defaultOpen />
       </div>
       <div className="dialkit-reset-row" aria-label="Réinitialiser un groupe fluide">

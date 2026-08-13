@@ -2,12 +2,14 @@
 import assert from 'node:assert/strict';
 import {
   COMMON_PARAMETER_DESCRIPTORS,
+  CREATION_HIDES_ADVANCED_PARAMETERS,
   PARAMETER_DESCRIPTORS,
   PLANAR_PARAMETER_DESCRIPTORS,
   VOLUME_PARAMETER_DESCRIPTORS,
   descriptorDialKey,
   descriptorDialRange,
   descriptorEpsilon,
+  shouldHideAdvancedForAudience,
 } from '../src/components/parameterDescriptors.ts';
 
 function checkNumericRegistry(name, registry, backend) {
@@ -23,6 +25,7 @@ function checkNumericRegistry(name, registry, backend) {
     assert.ok(descriptorDialRange(descriptor, descriptor.min)[1] === descriptor.min);
     assert.ok(descriptorDialRange(descriptor, descriptor.max)[2] === descriptor.max);
     assert.ok(descriptorEpsilon(descriptor) > 0, `${name}.${key}: epsilon`);
+    assert.equal(typeof descriptor.advanced, 'boolean', `${name}.${key}: advanced explicite`);
     const dialKey = descriptorDialKey(descriptor);
     assert.equal(dialKeys.has(dialKey), false, `${name}: dialKey dupliquée ${dialKey}`);
     dialKeys.add(dialKey);
@@ -42,4 +45,30 @@ assert.equal(
   'le budget raymarch extrême reste explicitement opt-in et descriptor-driven',
 );
 
-console.log('[parameter-descriptors:behavior] registres 2D/3D, bornes, steps, précision, unités et clés DialKit vérifiés.');
+assert.equal(typeof COMMON_PARAMETER_DESCRIPTORS.paused.advanced, 'boolean');
+assert.equal(typeof COMMON_PARAMETER_DESCRIPTORS.simulationSpeed.advanced, 'boolean');
+assert.equal(VOLUME_PARAMETER_DESCRIPTORS.collisionPushOut.label, 'Répulsion solide');
+assert.equal(VOLUME_PARAMETER_DESCRIPTORS.raySteps.label, 'Pas de rendu (raymarch)');
+assert.equal(CREATION_HIDES_ADVANCED_PARAMETERS, true);
+assert.equal(
+  shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.raySteps, 'creation'),
+  true,
+);
+assert.equal(
+  shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.fireIntensity, 'creation'),
+  false,
+);
+assert.equal(
+  shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.raySteps, 'lab'),
+  false,
+);
+
+const volumeSimpleCount = Object.values(VOLUME_PARAMETER_DESCRIPTORS)
+  .filter((descriptor) => descriptor.advanced === false).length;
+assert.ok(
+  volumeSimpleCount <= 18,
+  `Volume3D non-advanced trop nombreux (${volumeSimpleCount} > 18)`,
+);
+assert.ok(volumeSimpleCount >= 8, `Volume3D non-advanced trop rares (${volumeSimpleCount})`);
+
+console.log('[parameter-descriptors:behavior] registres 2D/3D, bornes, steps, précision, unités, clés DialKit et flag advanced vérifiés.');

@@ -28,6 +28,7 @@ import {
 } from '../../diagnostics/lookSnapshot';
 import { downloadJson } from '../../utils/downloadBlob';
 import { LOOK_SLOTS_CHANGE_EVENT, loadLookSlots, saveLookSlots } from '../../workbench/lookSlots';
+import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
 
 const RAYMARCH_OPT_IN_PRESETS = [
   { steps: 64, label: '64 · Détail', title: 'Détail élevé · coût GPU modéré' },
@@ -47,12 +48,12 @@ function HybridRuntimeNotice({
   if (!metrics.adaptiveRayActive) return null;
   return (
     <p className="control-note" data-tone="warn">
-      Hybrid <strong>{metrics.hybridMode ?? '—'}</strong>
-      {' · '}ray {metrics.effectiveRaySteps}/{controls.raySteps}
+      Qualité automatique · <strong>{metrics.hybridMode ?? '—'}</strong>
+      {' · '}rendu {metrics.effectiveRaySteps} pas (cible {controls.raySteps})
       {' · '}pression {metrics.effectivePressureIterations ?? '—'}/{controls.pressureIterations}
-      {' · '}scale {(metrics.effectiveRenderScale ?? controls.renderScale).toFixed(2)}
-      {' · '}sub≤{metrics.maxSubstepsBudget ?? '—'}
-      {' · '}rétention {((metrics.hybridQualityRetention ?? 1) * 100).toFixed(0)}&nbsp;%
+      {' · '}échelle {(metrics.effectiveRenderScale ?? controls.renderScale).toFixed(2)}
+      {' · '}sous-pas max {metrics.maxSubstepsBudget ?? '—'}
+      {' · '}qualité conservée {((metrics.hybridQualityRetention ?? 1) * 100).toFixed(0)}&nbsp;%
     </p>
   );
 }
@@ -64,6 +65,7 @@ interface VolumeLookCategoryProps {
   onChange: VolumeControlChange;
   viewportAppearance: ViewportAppearance;
   onViewportAppearanceChange: (appearance: ViewportAppearance) => void;
+  audienceMode?: WorkbenchAudienceMode;
 }
 
 export function VolumeLookCategory({
@@ -73,7 +75,9 @@ export function VolumeLookCategory({
   onChange,
   viewportAppearance,
   onViewportAppearanceChange,
+  audienceMode = 'lab',
 }: VolumeLookCategoryProps) {
+  const creation = audienceMode === 'creation';
   const profile = VOLUME_QUALITY_PROFILES[quality];
   const [lookSlots, setLookSlots] = useState(loadLookSlots);
   useEffect(() => {
@@ -117,13 +121,13 @@ export function VolumeLookCategory({
                 className="secondary-button"
                 data-filled={snapshot ? 'true' : 'false'}
                 data-tip={snapshot
-                  ? `Appliquer ${slot.toUpperCase()} · ray ${snapshot.fingerprint.values.raySteps}`
+                  ? `Appliquer ${slot.toUpperCase()} · ${snapshot.fingerprint.values.raySteps} pas`
                   : `Mémoriser le look courant dans ${slot.toUpperCase()}`}
                 onClick={() => (snapshot ? applySlot(snapshot) : storeSlot(slot))}
               >
                 {slot.toUpperCase()}
                 {snapshot
-                  ? ` · ray ${snapshot.fingerprint.values.raySteps}`
+                  ? ` · ${snapshot.fingerprint.values.raySteps} pas`
                   : ' · vide'}
               </button>
               {snapshot && (
@@ -186,7 +190,13 @@ export function VolumeLookCategory({
           </div>
         </div>
         <div className="dialkit-inline-host" data-folder="Rendu">
-          <VolumeDialBridge controls={controls} onChange={onChange} folder="Rendu" />
+          <VolumeDialBridge
+            key={audienceMode}
+            controls={controls}
+            onChange={onChange}
+            folder="Rendu"
+            audienceMode={audienceMode}
+          />
           <DialRoot mode="inline" theme="dark" productionEnabled defaultOpen />
         </div>
         <div className="preset-row preset-row--three" role="group" aria-label="Presets look">
@@ -206,51 +216,65 @@ export function VolumeLookCategory({
             </button>
           ))}
         </div>
-        <div className="preset-row preset-row--four preset-row--raymarch" role="group" aria-label="Paliers raymarch manuels">
-          {RAYMARCH_OPT_IN_PRESETS.map((preset) => (
-            <button
-              key={preset.steps}
-              type="button"
-              data-active={controls.raySteps === preset.steps ? 'true' : 'false'}
-              aria-pressed={controls.raySteps === preset.steps}
-              data-tip={preset.title}
-              onClick={() => onChange('raySteps', preset.steps)}
-            >
-              <span>{preset.label}</span>
-            </button>
-          ))}
-        </div>
+        {!creation && (
+          <div className="preset-row preset-row--four preset-row--raymarch" role="group" aria-label="Paliers raymarch manuels">
+            {RAYMARCH_OPT_IN_PRESETS.map((preset) => (
+              <button
+                key={preset.steps}
+                type="button"
+                data-active={controls.raySteps === preset.steps ? 'true' : 'false'}
+                aria-pressed={controls.raySteps === preset.steps}
+                data-tip={preset.title}
+                onClick={() => onChange('raySteps', preset.steps)}
+              >
+                <span>{preset.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="dialkit-reset-row" aria-label="Réinitialiser un groupe de rendu">
           <span>Réinitialiser</span>
-          <ResetButton
-            label="Qualité"
-            onClick={() => applyVolumeControlGroup(onChange, {
-              qualityPolicy: DEFAULT_VOLUME_CONTROLS.qualityPolicy,
-              adaptiveSimulationQuality: DEFAULT_VOLUME_CONTROLS.adaptiveSimulationQuality,
-              pressureIterations: profile.defaultPressureIterations,
-              raySteps: profile.defaultRaySteps,
-              renderScale: profile.defaultRenderScale,
-              denoise: profile.defaultDenoise,
-              denoiseStrength: DEFAULT_VOLUME_CONTROLS.denoiseStrength,
-              sharpen: profile.defaultSharpen,
-              sharpenAmount: profile.defaultSharpenAmount,
-            })}
-          />
+          {!creation && (
+            <ResetButton
+              label="Qualité"
+              onClick={() => applyVolumeControlGroup(onChange, {
+                qualityPolicy: DEFAULT_VOLUME_CONTROLS.qualityPolicy,
+                adaptiveSimulationQuality: DEFAULT_VOLUME_CONTROLS.adaptiveSimulationQuality,
+                pressureIterations: profile.defaultPressureIterations,
+                raySteps: profile.defaultRaySteps,
+                renderScale: profile.defaultRenderScale,
+                denoise: profile.defaultDenoise,
+                denoiseStrength: DEFAULT_VOLUME_CONTROLS.denoiseStrength,
+                sharpen: profile.defaultSharpen,
+                sharpenAmount: profile.defaultSharpenAmount,
+              })}
+            />
+          )}
           <ResetButton label="Feu" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookFire)} />
-          <ResetButton label="Ombres" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookShadow)} />
-          <ResetButton label="Post-process" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookPost)} />
-          <ResetButton label="Lumières" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookLights)} />
+          {!creation && (
+            <>
+              <ResetButton label="Ombres" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookShadow)} />
+              <ResetButton label="Post-process" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookPost)} />
+              <ResetButton label="Lumières" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookLights)} />
+            </>
+          )}
         </div>
       </div>
 
-      <ControlSection
-        title="Budget hybride & anti-grain"
-        defaultOpen={false}
-        hint="Plus de pas + dither blue-noise + denoise soft. Hybride CPU/GPU : le CPU lit les timestamps et assouplit ray/scale sans muter les curseurs. Pression/sous-pas s’adaptent seulement si « Adaptation simulation » est on. Mode Fixe = budgets exacts."
-      >
+      {creation ? (
         <HybridRuntimeNotice controls={controls} metricsStore={metricsStore} />
-      </ControlSection>
+      ) : (
+        <ControlSection
+          title="Budget hybride & anti-grain"
+          defaultOpen={false}
+          hint="Plus de pas + dither blue-noise + denoise soft. Hybride CPU/GPU : le CPU lit les timestamps et assouplit ray/scale sans muter les curseurs. Pression/sous-pas s’adaptent seulement si « Adaptation simulation » est on. Mode Fixe = budgets exacts."
+        >
+          <HybridRuntimeNotice controls={controls} metricsStore={metricsStore} />
+        </ControlSection>
+      )}
 
+      {!creation && (
+      <>
       <ControlSection
         title="Ombre volumétrique"
         defaultOpen={false}
@@ -337,6 +361,8 @@ export function VolumeLookCategory({
       <ControlSection title="Vue diagnostic" defaultOpen={false}>
         <VolumeLookExtras controls={controls} onChange={onChange} />
       </ControlSection>
+      </>
+      )}
     </>
   );
 }

@@ -6,10 +6,13 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from 'react';
 import { DialStore, useDialKitController } from 'dialkit';
 import type { VolumeControls, VolumeDebugView } from '../types';
+import type { WorkbenchAudienceMode } from '../workbench/workbenchPreferences';
 import {
+  CREATION_HIDES_ADVANCED_PARAMETERS,
   descriptorDialKey,
   descriptorDialRange,
   descriptorEpsilon,
+  shouldHideAdvancedForAudience,
   VOLUME_PARAMETER_DESCRIPTORS,
   type NumericParameterDescriptor,
 } from './parameterDescriptors';
@@ -29,6 +32,7 @@ interface VolumeDialBridgeProps {
     value: VolumeControls[Key],
   ) => void;
   folder: VolumeDialFolder;
+  audienceMode?: WorkbenchAudienceMode;
 }
 
 function nearlyEqual(a: number, b: number, eps = 1e-4): boolean {
@@ -86,6 +90,44 @@ const VOLUME_DIAL_SLIDER_KEYS = {
     'collisionWallCoupling',
   ],
 } as const satisfies Record<VolumeDialFolder, readonly VolumeDialSliderKey[]>;
+
+const ADVANCED_DIAL_KEYS = new Set(
+  Object.values(VOLUME_PARAMETER_DESCRIPTORS)
+    .filter((descriptor) => descriptor.advanced)
+    .flatMap((descriptor) => [descriptorDialKey(descriptor), descriptor.dialKey]),
+);
+
+const CREATION_HIDDEN_DIAL_NODES = new Set([
+  'budgetRendu',
+  'projectionFluide',
+  'fuméeEtOmbres',
+  'lumières',
+  'schémaAdvection',
+  'adaptationSimulation',
+  'politiqueQualité',
+  'débruitage',
+  'modeComposite',
+]);
+
+function filterDialTree(value: unknown, audience: WorkbenchAudienceMode): unknown {
+  if (!CREATION_HIDES_ADVANCED_PARAMETERS || audience !== 'creation') return value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const next: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (ADVANCED_DIAL_KEYS.has(key) || CREATION_HIDDEN_DIAL_NODES.has(key)) continue;
+    const filtered = filterDialTree(child, audience);
+    if (
+      filtered
+      && typeof filtered === 'object'
+      && !Array.isArray(filtered)
+      && Object.keys(filtered as object).length === 0
+    ) {
+      continue;
+    }
+    next[key] = filtered;
+  }
+  return next;
+}
 
 function fluidConfig(controls: VolumeControls) {
   const d = VOLUME_PARAMETER_DESCRIPTORS;
@@ -199,14 +241,18 @@ export function VolumeDialBridge({
   controls,
   onChange,
   folder,
+  audienceMode = 'lab',
 }: VolumeDialBridgeProps) {
   const config = useMemo(() => {
-    if (folder === 'Fluide') return fluidConfig(controls);
-    if (folder === 'Rendu') return lookConfig(controls);
-    return solidsConfig(controls);
-    // Structure once per folder mount; values pushed via setValues.
+    const raw = folder === 'Fluide'
+      ? fluidConfig(controls)
+      : folder === 'Rendu'
+        ? lookConfig(controls)
+        : solidsConfig(controls);
+    return filterDialTree(raw, audienceMode) as typeof raw;
+    // Structure once per folder/audience mount; values pushed via setValues.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [folder]);
+  }, [folder, audienceMode]);
 
   const panelId = VOLUME_DIAL_PANEL_IDS[folder];
   const dial = useDialKitController(folder, config as never, { id: panelId });
@@ -379,20 +425,12 @@ export function VolumeDialBridge({
       pushNumber(d.surfaceEmissionRate, 'surfaceEmissionRate', v[descriptorDialKey(d.surfaceEmissionRate)], controls.surfaceEmissionRate);
     } else if (folder === 'Rendu') {
       const d = VOLUME_PARAMETER_DESCRIPTORS;
-      const budgetRendu = v.budgetRendu as Record<string, unknown> | undefined;
-      const projectionFluide = v.projectionFluide as Record<string, unknown> | undefined;
-      const feuEtCouleur = v.feuEtCouleur as Record<string, unknown> | undefined;
-      const fuméeEtOmbres = v.fuméeEtOmbres as Record<string, unknown> | undefined;
-      const postProcess = v.postProcess as Record<string, unknown> | undefined;
-      const lumières = v.lumières as Record<string, unknown> | undefined;
-      if (
-        !budgetRendu
-        || !projectionFluide
-        || !feuEtCouleur
-        || !fuméeEtOmbres
-        || !postProcess
-        || !lumières
-      ) return;
+      const budgetRendu = (v.budgetRendu as Record<string, unknown> | undefined) ?? {};
+      const projectionFluide = (v.projectionFluide as Record<string, unknown> | undefined) ?? {};
+      const feuEtCouleur = (v.feuEtCouleur as Record<string, unknown> | undefined) ?? {};
+      const fuméeEtOmbres = (v.fuméeEtOmbres as Record<string, unknown> | undefined) ?? {};
+      const postProcess = (v.postProcess as Record<string, unknown> | undefined) ?? {};
+      const lumières = (v.lumières as Record<string, unknown> | undefined) ?? {};
 
       pushNumber(d.raySteps, 'raySteps', budgetRendu[descriptorDialKey(d.raySteps)], controls.raySteps);
       pushNumber(d.renderScale, 'renderScale', budgetRendu[descriptorDialKey(d.renderScale)], controls.renderScale);
@@ -508,7 +546,12 @@ export function VolumeDialBridge({
 
   return (
     <DialKitAccessibleSliderLayer label={`${folder} : réglages clavier`}>
-      {VOLUME_DIAL_SLIDER_KEYS[folder].map((key) => {
+      {VOLUME_DIAL_SLIDER_KEYS[folder]
+        .filter((key) => !shouldHideAdvancedForAudience(
+          VOLUME_PARAMETER_DESCRIPTORS[key],
+          audienceMode,
+        ))
+        .map((key) => {
         const descriptor = VOLUME_PARAMETER_DESCRIPTORS[key];
         return (
           <SliderPrimitive

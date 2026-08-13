@@ -221,6 +221,12 @@ Labo · Réglages : tout le formulaire actuel.
 
 ---
 
+### A4.1 — Flag `advanced` + labels Création (livré 2026-08-13)
+
+Les descripteurs Volume ont un `advanced` explicite. En Création, DialKit et sliders natifs masquent `advanced: true` (`CREATION_HIDES_ADVANCED_PARAMETERS`, rollback = `false`). Labo inchangé. Labels FR seulement (`Répulsion solide`, `Pas de rendu (raymarch)`) — clés sérialisées intactes. Notice hybride en phrases courtes.
+
+---
+
 ### A5 — Badges d’honnêteté
 
 Pastilles **persistantes** dans le status strip, pas de prose.

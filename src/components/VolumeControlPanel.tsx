@@ -316,7 +316,7 @@ export function VolumeControlPanel(props: VolumeControlPanelProps) {
           )}
           {panelCategory === 'solids' && <VolumeSolidsCategory {...props} audienceMode={audienceMode} />}
           {panelCategory === 'emitters' && <VolumeEmittersCategory {...props} />}
-          {panelCategory === 'look' && <VolumeLookCategory {...props} />}
+          {panelCategory === 'look' && <VolumeLookCategory {...props} audienceMode={audienceMode} />}
           {panelCategory === 'lab' && audienceMode === 'lab' && (
             <VolumeLabCategory
               {...props}
@@ -325,7 +325,9 @@ export function VolumeControlPanel(props: VolumeControlPanelProps) {
             />
           )}
         </PanelCategoryBody>
-        {panelCategory === 'simulation' && <VolumeSimulationCategory {...props} />}
+        {panelCategory === 'simulation' && (
+          <VolumeSimulationCategory {...props} audienceMode={audienceMode} />
+        )}
       </div>
     </div>
   );

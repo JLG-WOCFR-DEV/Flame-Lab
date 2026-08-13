@@ -128,6 +128,21 @@ assert.match(engine, /syncCameraHomeEmitter/);
 assert.doesNotMatch(engine, /resetCameraPose[\s\S]{0,400}setFromObject/);
 assert.match(look, /look-ab-bar/);
 assert.match(look, /lookControlsFromSnapshot/);
+assert.match(look, /audienceMode/);
+assert.match(look, /Qualité automatique/);
+assert.match(look, /sous-pas max/);
+assert.match(look, /qualité conservée/);
+assert.doesNotMatch(look, /sub≤/);
+assert.doesNotMatch(look, /rétention /);
+
+const simulation = await read('src/components/volume-panel/VolumeSimulationCategory.tsx');
+const descriptors = await read('src/components/parameterDescriptors.ts');
+const volumeBridge = await read('src/components/VolumeDialBridge.tsx');
+assert.match(simulation, /audienceMode/);
+assert.match(descriptors, /CREATION_HIDES_ADVANCED_PARAMETERS = true/);
+assert.match(descriptors, /shouldHideAdvancedForAudience/);
+assert.match(volumeBridge, /filterDialTree/);
+assert.match(volumeBridge, /shouldHideAdvancedForAudience/);
 assert.match(chrome, /look-apply-a/);
 
 const drawer = await read('src/components/WorkbenchProfilerDrawer.tsx');

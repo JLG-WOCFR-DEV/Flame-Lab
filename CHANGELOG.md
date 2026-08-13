@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — roadmap T4.1 flag advanced + labels Création — 2026-08-13
+
+### Changé
+
+- **T4.1** — chaque descripteur Volume a un `advanced` explicite (13 contrôles simples). En Création, DialKit et sliders natifs masquent les advanced ; Labo inchangé. Labels FR seulement : « Répulsion solide », « Pas de rendu (raymarch) ». Notice hybride en phrases courtes. Rollback : `CREATION_HIDES_ADVANCED_PARAMETERS = false`.
+
+### Note
+
+- Validations : `validate:project`, typecheck, build, `controls:check`, `parameter-descriptors:behavior`, `responsive-layout:check`, smoke Playwright macOS/Chrome headless Créa./Labo (labels simples visibles, advanced masqués puis réaffichés). Pas de gate Windows/NVIDIA.
+
 ## 0.6.6-alpha.3+macOS — roadmap T3.1 pression/divergence r32float — 2026-08-13
 
 ### Changé

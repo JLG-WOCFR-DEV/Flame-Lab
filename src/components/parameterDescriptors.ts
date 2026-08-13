@@ -23,7 +23,8 @@ export interface ParameterDescriptor<TKey extends string = string> {
   max?: number;
   step?: number;
   digits?: number;
-  advanced?: boolean;
+  /** Explicit: missing is a contract failure. Creation hides `true`. */
+  advanced: boolean;
   changeCost: ParameterChangeCost;
   description: string;
   /** Existing DialKit key, retained so bridge/store paths do not change. */
@@ -40,8 +41,11 @@ export type NumericParameterDescriptor<TKey extends string = string> =
   };
 
 const planarNumber = <TKey extends keyof FlameControls>(
-  descriptor: NumericParameterDescriptor<TKey>,
-): NumericParameterDescriptor<TKey> => descriptor;
+  descriptor: Omit<NumericParameterDescriptor<TKey>, 'advanced'> & { advanced?: boolean },
+): NumericParameterDescriptor<TKey> => ({
+  ...descriptor,
+  advanced: descriptor.advanced ?? false,
+});
 
 const volumeNumber = <TKey extends keyof VolumeControls>(
   descriptor: NumericParameterDescriptor<TKey>,
@@ -60,6 +64,7 @@ export const COMMON_PARAMETER_DESCRIPTORS = {
     valueKind: 'boolean',
     changeCost: 'uniform',
     description: 'Suspend ou reprend le temps simulé.',
+    advanced: false,
     dialKey: 'paused',
   }),
   simulationSpeed: commonDescriptor({
@@ -71,6 +76,7 @@ export const COMMON_PARAMETER_DESCRIPTORS = {
     unit: '×',
     changeCost: 'uniform',
     description: 'Facteur de vitesse du temps simulé.',
+    advanced: false,
     dialKey: 'simulationSpeed',
   }),
 } as const;
@@ -173,31 +179,37 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     id: 'simulationSpeed', label: 'Vitesse', dialKey: 'vitesse', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 2, step: 0.01, digits: 2, unit: '×', changeCost: 'uniform',
     description: 'Facteur de vitesse du temps Volume3D.',
+    advanced: false,
   }),
   buoyancy: volumeNumber({
     id: 'buoyancy', label: 'Flottabilité', dialKey: 'flottabilité', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 12, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Force de flottabilité du volume.',
+    advanced: false,
   }),
   smokeWeight: volumeNumber({
     id: 'smokeWeight', label: 'Poids fumée', dialKey: 'poidsFumée', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 2, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Poids relatif de la fumée.',
+    advanced: true,
   }),
   turbulence: volumeNumber({
     id: 'turbulence', label: 'Turbulence', dialKey: 'turbulence', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 6, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Amplitude de turbulence volumétrique.',
+    advanced: false,
   }),
   turbulenceDecay: volumeNumber({
     id: 'turbulenceDecay', label: 'Décroissance turbulence', dialKey: 'décroissanceTurbulence', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Décroissance temporelle de la turbulence.',
+    advanced: true,
   }),
   turbulenceFrequency: volumeNumber({
     id: 'turbulenceFrequency', label: 'Fréquence turbulence', dialKey: 'fréquenceTurbulence', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 1, max: 10, step: 0.1, digits: 1, changeCost: 'uniform',
     description: 'Fréquence du champ turbulent.',
+    advanced: true,
   }),
   vorticityConfinement: volumeNumber({
     id: 'vorticityConfinement', label: 'Confinement de vorticité', dialKey: 'confinementVorticité', group: 'fluid', backend: 'volume-3d',
@@ -209,62 +221,73 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     id: 'velocityDamping', label: 'Amortissement', dialKey: 'amortissement', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 2, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Amortissement de la vitesse.',
+    advanced: true,
   }),
   smokeLifespan: volumeNumber({
     id: 'smokeLifespan', label: 'Durée fumée', dialKey: 'duréeFumée', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 1, max: 100, step: 0.5, digits: 1, unit: 's', changeCost: 'uniform',
     description: 'Durée de vie de la fumée.',
+    advanced: true,
   }),
   fireLifespan: volumeNumber({
     id: 'fireLifespan', label: 'Durée flamme', dialKey: 'duréeFlamme', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0.2, max: 10, step: 0.05, digits: 2, unit: 's', changeCost: 'uniform',
     description: 'Durée de vie de la flamme.',
+    advanced: true,
   }),
   smokeDensity: volumeNumber({
     id: 'smokeDensity', label: 'Densité fumée', dialKey: 'densitéFumée', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 20, step: 0.1, digits: 1, changeCost: 'uniform',
     description: 'Densité de fumée injectée.',
+    advanced: false,
   }),
   temperature: volumeNumber({
     id: 'temperature', label: 'Température', dialKey: 'température', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 12, step: 0.1, digits: 1, changeCost: 'uniform',
     description: 'Température injectée.',
+    advanced: false,
   }),
   surfaceEmissionRate: volumeNumber({
     id: 'surfaceEmissionRate', label: 'Débit surface', dialKey: 'débitSurface', group: 'fluid', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 2, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Débit de l’émission de surface.',
+    advanced: false,
   }),
   raySteps: volumeNumber({
-    id: 'raySteps', label: 'Pas raymarch', dialKey: 'pasRaymarch', group: 'render', backend: 'volume-3d',
+    id: 'raySteps', label: 'Pas de rendu (raymarch)', dialKey: 'pasRaymarch', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: MIN_VOLUME_RAY_STEPS, max: MAX_VOLUME_RAY_STEPS, step: 1, digits: 0, changeCost: 'uniform',
     advanced: true,
     description: 'Nombre de pas du raymarch. Au-delà de 128, usage manuel très coûteux.',
   }),
   renderScale: volumeNumber({
-    id: 'renderScale', label: 'Échelle volume', dialKey: 'échelleVolume', group: 'render', backend: 'volume-3d',
+    id: 'renderScale', label: 'Échelle de rendu', dialKey: 'échelleVolume', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0.25, max: 1, step: 0.025, digits: 3, changeCost: 'resource',
     description: 'Échelle de rendu du volume.',
+    advanced: true,
   }),
   denoiseStrength: volumeNumber({
     id: 'denoiseStrength', label: 'Force débruitage spatial', dialKey: 'forceDébruitage', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Force du débruitage Gaussian spatial.',
+    advanced: true,
   }),
   temporalDenoiseDamp: volumeNumber({
     id: 'temporalDenoiseDamp', label: 'Persistance temporelle', dialKey: 'persistanceTemporelle', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0.5, max: 0.95, step: 0.01, digits: 2, changeCost: 'resource',
     description: 'Historique after-image GPU (plus haut = plus lisse, plus de traînées).',
+    advanced: true,
   }),
   sharpenAmount: volumeNumber({
     id: 'sharpenAmount', label: 'Force accentuation', dialKey: 'forceAccentuation', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'resource',
     description: 'RCAS post-composite (0 = absent, 1 = fort).',
+    advanced: true,
   }),
   toneLut: volumeNumber({
     id: 'toneLut', label: 'Courbe tonale', dialKey: 'courbeTonale', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Contraste filmique sur ACES (0 = doux, 0,5 = identité, 1 = contrasté). N’altère pas Beer–Lambert.',
+    advanced: false,
   }),
   simulationQuality: volumeNumber({
     id: 'simulationQuality',
@@ -280,101 +303,121 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     changeCost: 'uniform',
     description:
       'Approximation du solveur fluide (pression / sous-pas). Baisser libère du GPU pour le raymarch et le look ; ce n’est pas de la physique exacte.',
+    advanced: true,
   }),
   pressureIterations: volumeNumber({
     id: 'pressureIterations', label: 'Itérations pression', dialKey: 'itérationsPression', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 2, max: 32, step: 2, digits: 0, changeCost: 'uniform',
     description: 'Budget d’itérations de pression.',
+    advanced: true,
   }),
   fireIntensity: volumeNumber({
     id: 'fireIntensity', label: 'Intensité feu', dialKey: 'intensitéFeu', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 80, step: 0.5, digits: 1, changeCost: 'uniform',
     description: 'Intensité radiométrique du feu.',
+    advanced: false,
   }),
   glowSpread: volumeNumber({
     id: 'glowSpread', label: 'Étendue lumineuse', dialKey: 'étendueLumineuse', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 1, max: 5, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Étendue de la lueur du feu.',
+    advanced: true,
   }),
   exposure: volumeNumber({
     id: 'exposure', label: 'Exposition', dialKey: 'exposition', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0.1, max: 3, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Exposition du rendu volumétrique.',
+    advanced: false,
   }),
   saturation: volumeNumber({
     id: 'saturation', label: 'Saturation', dialKey: 'saturation', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 2, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Saturation des couleurs du feu.',
+    advanced: false,
   }),
   fireHue: volumeNumber({
     id: 'fireHue', label: 'Teinte feu', dialKey: 'teinteFeu', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: -180, max: 180, step: 1, digits: 0, unit: '°', changeCost: 'uniform',
     description: 'Décalage de teinte de la flamme.',
+    advanced: false,
   }),
   blackbodyTemperatureK: volumeNumber({
     id: 'blackbodyTemperatureK', label: 'Température corps noir', dialKey: 'températureCorpsNoir', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 1_200, max: 4_500, step: 50, digits: 0, unit: 'K', changeCost: 'uniform',
     description: 'Température de pointe de la flamme (kelvin) en mode couleur corps noir.',
+    advanced: false,
   }),
   shadowAbsorption: volumeNumber({
     id: 'shadowAbsorption', label: 'Absorption ombres', dialKey: 'absorptionOmbres', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 10, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Absorption utilisée pour les ombres.',
+    advanced: true,
   }),
   shadowAmbient: volumeNumber({
     id: 'shadowAmbient', label: 'Ambiance fumée', dialKey: 'ambianceFumée', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Lumière ambiante de la fumée.',
+    advanced: true,
   }),
   multiScattering: volumeNumber({
     id: 'multiScattering', label: 'Multi-diffusion', dialKey: 'multiDiffusion', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Contribution de la multi-diffusion.',
+    advanced: true,
   }),
   bloomStrength: volumeNumber({
     id: 'bloomStrength', label: 'Force bloom', dialKey: 'forceBloom', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 3, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Intensité du bloom.',
+    advanced: false,
   }),
   pointLightIntensity: volumeNumber({
     id: 'pointLightIntensity', label: 'Lumière flamme', dialKey: 'lumièreFlamme', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 20, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Intensité de la lumière locale de flamme.',
+    advanced: true,
   }),
   keyLightIntensity: volumeNumber({
     id: 'keyLightIntensity', label: 'Lumière principale', dialKey: 'lumièrePrincipale', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1500, step: 10, digits: 0, changeCost: 'uniform',
     description: 'Intensité de la lumière principale.',
+    advanced: true,
   }),
   collisionSlip: volumeNumber({
     id: 'collisionSlip', label: 'Glissement', dialKey: 'glissement', group: 'solids', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Conservation tangentielle à la paroi.',
+    advanced: true,
   }),
   collisionPushOut: volumeNumber({
-    id: 'collisionPushOut', label: 'Correction sous-voxel', dialKey: 'pushOut', group: 'solids', backend: 'volume-3d',
+    id: 'collisionPushOut', label: 'Répulsion solide', dialKey: 'pushOut', group: 'solids', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 2, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Correction de pénétration SDF.',
+    advanced: true,
   }),
   collisionMinimumFluidFraction: volumeNumber({
     id: 'collisionMinimumFluidFraction', label: 'Fraction min', dialKey: 'fractionMin', group: 'solids', backend: 'volume-3d',
     valueKind: 'number', min: 0.02, max: 0.5, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Fraction fluide minimale des cellules.',
+    advanced: true,
   }),
   collisionSmallCellRedistributionStrength: volumeNumber({
     id: 'collisionSmallCellRedistributionStrength', label: 'Force redistrib', dialKey: 'forceRedistrib', group: 'solids', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Force de redistribution RHS expérimentale.',
+    advanced: true,
   }),
   collisionSmallCellMinimumOpenFace: volumeNumber({
     id: 'collisionSmallCellMinimumOpenFace', label: 'Ouverture min', dialKey: 'ouvertureMin', group: 'solids', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 0.25, step: 0.005, digits: 3, changeCost: 'uniform',
     description: 'Ouverture minimale de transfert RHS.',
+    advanced: true,
   }),
   collisionWallCoupling: volumeNumber({
     id: 'collisionWallCoupling', label: 'Couplage paroi', dialKey: 'couplageParoi', group: 'solids', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.05, digits: 2, changeCost: 'uniform',
     description: 'Couplage de la vitesse relative à la paroi.',
+    advanced: true,
   }),
 } as const;
 
@@ -428,4 +471,14 @@ export function descriptorEpsilon(
   descriptor: Pick<NumericParameterDescriptor, 'digits' | 'step'>,
 ): number {
   return Math.max(1e-4, Math.min(descriptor.step / 2, 10 ** -descriptor.digits));
+}
+
+/** Rollback T4.1 : `false` ignore le flag et réaffiche tout en Création. */
+export const CREATION_HIDES_ADVANCED_PARAMETERS = true;
+
+export function shouldHideAdvancedForAudience(
+  descriptor: Pick<ParameterDescriptor, 'advanced'>,
+  audience: 'creation' | 'lab',
+): boolean {
+  return CREATION_HIDES_ADVANCED_PARAMETERS && audience === 'creation' && descriptor.advanced;
 }

@@ -31,7 +31,7 @@ src/
 │   └── SceneAssetStore.ts              mémoire, IndexedDB, analyse et purge contrôlée
 └── volume/
     ├── VolumeFireEngine.ts             façade runtime (compute, rendu, boucle)
-    ├── engine/                         ops prototype : émetteurs, collisions, diagnostics, rendu
+    ├── engine/                         ops prototype : émetteurs, collisions, diagnostics, rendu, sous-pas
     ├── volumeEngineHelpers.ts          helpers purs (métriques, dispose, small-cell modes)
     ├── emptySpaceSkip.ts               seuils empty-space pilotés par hybrid budget
 docs/

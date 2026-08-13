@@ -371,6 +371,39 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   resolveEmissionPass: EngineAny;
   jacobiAB: EngineAny;
   jacobiBA: EngineAny;
+  uDt: { value: number };
+  uTurbulence: { value: number };
+  simulationBatches: {
+    maintenance: EngineAny[];
+    advection: EngineAny[];
+    pressure: EngineAny[];
+    projection: EngineAny[];
+    emission: EngineAny[];
+    occupancy: EngineAny[];
+    flat: EngineAny[];
+  };
+  simulationLogicalGroups: Array<{
+    id: string;
+    label: string;
+    timestampId: number;
+    nodes: EngineAny[];
+  }>;
+  clearPrimaryPass: EngineAny;
+  clearPressurePass: EngineAny;
+  clearEmissionPass: EngineAny;
+  vorticityConfinePass: EngineAny;
+  vorticityCommitPass: EngineAny;
+  projectPass: EngineAny;
+  advectDyePass: EngineAny;
+  maccormackCorrectDyePass: EngineAny;
+  maccormackCommitDyePass: EngineAny;
+  downsampleCoarseDensityPass: EngineAny;
+  pendingGpuPassCapture: EngineAny;
+  activeGpuPassCapture: EngineAny;
+  hybridBudget: EngineAny;
+  lastEmittedSampleWork: number;
+  lastActiveEmitterSlots: number;
+  lastResolveDispatched: boolean;
 
   assertAlive(): void;
   getControls(): VolumeControls;
@@ -386,6 +419,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   waitForSimulationAdvance(...args: EngineAny[]): Promise<EngineAny>;
   getLatestMetricsSnapshot(...args: EngineAny[]): EngineAny;
   captureFrameBlob(...args: EngineAny[]): Promise<EngineAny>;
+  encodeSimulationStep(controls: VolumeControls): number;
   updateTemporalUniforms(...args: EngineAny[]): EngineAny;
   rebuildOwnershipCsrGpuBuffers(...args: EngineAny[]): EngineAny;
   clearOwnershipCsrGpuBuffers(...args: EngineAny[]): EngineAny;

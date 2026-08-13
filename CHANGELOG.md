@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — mixin Volume encodeSimulationStep — 2026-08-13
+
+### Changé
+
+- **T5.3** — `encodeSimulationStep` quitte la classe `@ts-nocheck` pour `volumeSimulationStepOps` typé (`this: VolumeEngineCoreHost`). Ordre des groupes et IDs timestamp inchangés. Rollback : remettre la méthode sur la classe.
+
+### Note
+
+- `volume-simulation-step:behavior` + `volume:check` / typecheck après coup. Pas de changement de dispatches ni de submit.
+
 ## 0.6.6-alpha.3+macOS — Planar un submit/frame + frametime — 2026-08-13
 
 ### Changé

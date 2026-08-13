@@ -153,6 +153,8 @@ for (const token of [
   'processEmitterTimeline(this: VolumeEngineCoreHost, controls: VolumeControls, nextTime: number)',
   'getEmitterLifecycleRuntime(this: VolumeEngineCoreHost, record: VolumeEmitterRecord)',
   'applyEmitterLifecycleRuntime(this: VolumeEngineCoreHost, record: VolumeEmitterRecord, runtime: EmitterLifecycleRuntime)',
+  'encodeSimulationStep(this: VolumeEngineCoreHost, controls: VolumeControls): number',
+  'attachVolumeSimulationStepOps(VolumeFireEngineImpl)',
   'beginIgnition(this.getEmitterLifecycleRuntime(record))',
 ]) requireToken(engine, token);
 

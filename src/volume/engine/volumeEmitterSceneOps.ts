@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Emitter scene orchestration extracted from VolumeFireEngine.
  * Methods are attached to the engine prototype; `this` remains the engine.
@@ -34,28 +33,46 @@ import {
 } from '../volumeEngineConstants';
 import { TeapotGeometry } from 'three/addons/geometries/TeapotGeometry.js';
 
+import type {
+  VolumeBrowserBaselineFixture,
+  VolumeControls,
+  VolumeEmitterModelInfo,
+  VolumeEmitterSceneInfo,
+  VolumeEmitterSettings,
+} from '../../types';
+import type { EmitterLifecycleRuntime } from '../multiEmitter';
+import type {
+  VolumeCreateEmitterRecordOptions,
+  VolumeEmitterAnnounceOptions,
+  VolumeEmitterRecord,
+  VolumeEngineCoreHost,
+  VolumeImportEmitterOptions,
+  VolumePrimitiveEmitterShape,
+  VolumeRenderOpsCtor,
+} from './volumeEngineHost';
+
 export const volumeEmitterSceneOps = {
-  allocateEmitterSlot() {
+  allocateEmitterSlot(this: VolumeEngineCoreHost) {
     for (let slot = 0; slot < MAX_VOLUME_EMITTERS; slot += 1) {
       if (![...this.emitters.values()].some((record) => record.slot === slot)) return slot;
     }
     throw new Error(`Volume3D limite actuellement la scène à ${MAX_VOLUME_EMITTERS} émetteurs.`);
   },
 
-  createEmitterId() {
+  createEmitterId(this: VolumeEngineCoreHost) {
     const id = `emitter-${String(this.nextEmitterSerial).padStart(3, '0')}`;
     this.nextEmitterSerial += 1;
     return id;
   },
 
-  createAssetId() {
+  createAssetId(this: VolumeEngineCoreHost) {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
       return `asset-${crypto.randomUUID()}`;
     }
     return `asset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   },
 
-  createEmitterSurfaceMaterial(label = 'Emitter surface material') {
+  createEmitterSurfaceMaterial(this: VolumeEngineCoreHost, label = 'Emitter surface material') {
     // Readable against the dark plate AND the additive volume composite
     // (scenePass.max(volume).add(volume) otherwise drowns near-black meshes).
     // Match VolumeFireEngine baseEmissive floor (~0.32 + teapotEmissive * 0.4).
@@ -75,7 +92,7 @@ export const volumeEmitterSceneOps = {
    * Edge wireframe parented to a mesh so floor contact / orientation is readable
    * even through the volumetric fire (depthTest off).
    */
-  attachEmitterWireframe(mesh, color = 0xffd4a0) {
+  attachEmitterWireframe(this: VolumeEngineCoreHost, mesh: THREE.Mesh, color = 0xffd4a0) {
     if (!mesh?.geometry) return null;
     const edges = new THREE.EdgesGeometry(mesh.geometry, 22);
     const material = new THREE.LineBasicMaterial({
@@ -92,7 +109,7 @@ export const volumeEmitterSceneOps = {
     return line;
   },
 
-  createTeapotModel(name) {
+  createTeapotModel(this: VolumeEngineCoreHost, name: string) {
     const geometry = new TeapotGeometry(0.8, 28);
     geometry.computeBoundingBox();
     geometry.computeVertexNormals();
@@ -122,7 +139,7 @@ export const volumeEmitterSceneOps = {
    * Flat disk on the domain floor with upward normals — default interactive flame.
    * CircleGeometry is XY (+Z normal); rotated to XZ so normals point +Y into the volume.
    */
-  createGroundFlameModel(name = 'Flamme au sol') {
+  createGroundFlameModel(this: VolumeEngineCoreHost, name = 'Flamme au sol') {
     const radius = 0.85;
     const geometry = new THREE.CircleGeometry(radius, 48);
     geometry.computeVertexNormals();
@@ -154,7 +171,7 @@ export const volumeEmitterSceneOps = {
    * Built-in solid primitives (sphere / box / cylinder / cone / torus) for
    * surface emission without importing glTF.
    */
-  createPrimitiveModel(shape, name) {
+  createPrimitiveModel(this: VolumeEngineCoreHost, shape: VolumePrimitiveEmitterShape, name: string) {
     let geometry;
     switch (shape) {
       case 'sphere':
@@ -203,7 +220,7 @@ export const volumeEmitterSceneOps = {
     return { root, catalog, emissiveMaterials: [material] };
   },
 
-  addPrimitiveEmitter(shape, { select = true, announce = true } = {}) {
+  addPrimitiveEmitter(this: VolumeEngineCoreHost, shape: VolumePrimitiveEmitterShape, { select = true, announce = true }: VolumeEmitterAnnounceOptions = {}) {
     const labels = {
       sphere: 'Sphère',
       box: 'Cube',
@@ -240,7 +257,7 @@ export const volumeEmitterSceneOps = {
   },
 
   /** Pin emitter root to the domain floor (drag stays on the ground plane). */
-  snapEmitterRootToGround(record) {
+  snapEmitterRootToGround(this: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
     if (!record?.root) return false;
     const floorY = Number.isFinite(this.domainBottomY) ? this.domainBottomY : 0;
     if (Math.abs(record.root.position.y - floorY) < 1e-6) return false;
@@ -253,7 +270,7 @@ export const volumeEmitterSceneOps = {
    * Wireframe is parented under the mesh: keep mesh.visible true whenever the
    * wireframe alone is requested, otherwise edges disappear with the solid.
    */
-  syncEmitterPresentation() {
+  syncEmitterPresentation(this: VolumeEngineCoreHost) {
     const controls = this.controlsSnapshot ?? {};
     const showMesh = controls.showEmitterMeshes !== false;
     const showWire = controls.showEmitterWireframe !== false;
@@ -265,14 +282,18 @@ export const volumeEmitterSceneOps = {
           object.visible = showWire;
           return;
         }
-        if (object.isMesh) {
+        const mesh = object as THREE.Object3D & {
+          isMesh?: boolean;
+          material?: THREE.Material | THREE.Material[];
+        };
+        if (mesh.isMesh) {
           // Solid fill optional; keep the mesh object on when wire is needed
           // so LineSegments children still render.
-          object.visible = showMesh || showWire;
-          const materials = Array.isArray(object.material)
-            ? object.material
-            : object.material
-              ? [object.material]
+          mesh.visible = showMesh || showWire;
+          const materials = Array.isArray(mesh.material)
+            ? mesh.material
+            : mesh.material
+              ? [mesh.material]
               : [];
           for (const material of materials) {
             if (!material) continue;
@@ -296,13 +317,20 @@ export const volumeEmitterSceneOps = {
     }
   },
 
-  normalizeImportedEmitter(loadedRoot, modelName) {
-    const removable = [];
+  normalizeImportedEmitter(this: VolumeEngineCoreHost, loadedRoot: THREE.Object3D, modelName: string) {
+    const removable: THREE.Object3D[] = [];
     loadedRoot.traverse((object) => {
-      if (object.isCamera || object.isLight) removable.push(object);
-      if (object.isMesh) {
-        object.castShadow = false;
-        object.receiveShadow = true;
+      const tagged = object as THREE.Object3D & {
+        isCamera?: boolean;
+        isLight?: boolean;
+        isMesh?: boolean;
+        castShadow?: boolean;
+        receiveShadow?: boolean;
+      };
+      if (tagged.isCamera || tagged.isLight) removable.push(object);
+      if (tagged.isMesh) {
+        tagged.castShadow = false;
+        tagged.receiveShadow = true;
       }
     });
     for (const object of removable) object.removeFromParent();
@@ -334,7 +362,7 @@ export const volumeEmitterSceneOps = {
     return container;
   },
 
-  getDefaultEmitterPosition(index) {
+  getDefaultEmitterPosition(this: VolumeEngineCoreHost, index: number) {
     const offsets = [
       [0, 0],
       [-1, 0],
@@ -355,7 +383,7 @@ export const volumeEmitterSceneOps = {
     );
   },
 
-  createEmitterRecord({
+  createEmitterRecord(this: VolumeEngineCoreHost, {
     root,
     catalog,
     emissiveMaterials = [],
@@ -372,7 +400,7 @@ export const volumeEmitterSceneOps = {
     timelineIgniteTriggered = false,
     timelineExtinguishTriggered = false,
     deferFinalize = false,
-  }) {
+  }: VolumeCreateEmitterRecordOptions) {
     this.assertAlive();
     if (this.emitters.size >= MAX_VOLUME_EMITTERS) {
       throw new Error(`La scène contient déjà ${MAX_VOLUME_EMITTERS} émetteurs, limite de ce jalon.`);
@@ -390,7 +418,8 @@ export const volumeEmitterSceneOps = {
     const serialMatch = /^emitter-(\d+)$/.exec(id);
     if (serialMatch) this.nextEmitterSerial = Math.max(this.nextEmitterSerial, Number(serialMatch[1]) + 1);
 
-    const requestedSlotAvailable = Number.isInteger(requestedSlot)
+    const requestedSlotAvailable = requestedSlot != null
+      && Number.isInteger(requestedSlot)
       && requestedSlot >= 0
       && requestedSlot < MAX_VOLUME_EMITTERS
       && ![...this.emitters.values()].some((record) => record.slot === requestedSlot);
@@ -437,7 +466,7 @@ export const volumeEmitterSceneOps = {
       // Warm fire light reaches the studio room (default layer) + volume layer.
       pointLight: new THREE.PointLight(0xff7a16, 10, 42, 1.6),
       emitPass: null,
-    };
+    } as VolumeEmitterRecord;
 
     if (transform) {
       const position = Array.isArray(transform.position) ? transform.position : [0, 0, 0];
@@ -474,7 +503,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  addTeapotEmitter({ select = true, announce = true } = {}) {
+  addTeapotEmitter(this: VolumeEngineCoreHost, { select = true, announce = true }: VolumeEmitterAnnounceOptions = {}) {
     const ordinal = this.emitterOrder.filter((id) => (
       this.emitters.get(id)?.catalog.source === 'teapot'
     )).length + 1;
@@ -506,7 +535,7 @@ export const volumeEmitterSceneOps = {
     return sceneInfo;
   },
 
-  addGroundFlameEmitter({ select = true, announce = true } = {}) {
+  addGroundFlameEmitter(this: VolumeEngineCoreHost, { select = true, announce = true }: VolumeEmitterAnnounceOptions = {}) {
     const ordinal = this.emitterOrder.filter((id) => (
       this.emitters.get(id)?.catalog.source === 'ground-flame'
     )).length + 1;
@@ -536,7 +565,7 @@ export const volumeEmitterSceneOps = {
     return sceneInfo;
   },
 
-  addBuiltinCollisionFixture(fixture, { replace = true, announce = true } = {}) {
+  addBuiltinCollisionFixture(this: VolumeEngineCoreHost, fixture: VolumeBrowserBaselineFixture, { replace = true, announce = true }: { replace?: boolean; announce?: boolean } = {}) {
     this.assertAlive();
     if (replace) this.clearEmitterScene({ announce: false });
     if (fixture === 'teapot') {
@@ -557,7 +586,7 @@ export const volumeEmitterSceneOps = {
     return sceneInfo;
   },
 
-  async importEmitterFiles(files, options = {}) {
+  async importEmitterFiles(this: VolumeEngineCoreHost, files: File[], options: VolumeImportEmitterOptions = {}) {
     this.assertAlive();
     if (this.emitters.size >= MAX_VOLUME_EMITTERS) {
       throw new Error(`Impossible d’importer : limite de ${MAX_VOLUME_EMITTERS} émetteurs atteinte.`);
@@ -570,7 +599,7 @@ export const volumeEmitterSceneOps = {
       return null;
     }
 
-    let container;
+    let container: THREE.Object3D | undefined;
     try {
       container = this.normalizeImportedEmitter(loaded.root, loaded.name);
       const catalog = inspectSurfaceEmitter(container, {
@@ -627,7 +656,7 @@ export const volumeEmitterSceneOps = {
   },
 
 
-  clearEmitterScene({ announce = false } = {}) {
+  clearEmitterScene(this: VolumeEngineCoreHost, { announce = false }: { announce?: boolean } = {}) {
     this.assertAlive();
     this.emitterLoadGeneration += 1;
     safeDispose(this.dragControls);
@@ -655,7 +684,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  sanitizeEmitterName(name, fallback = 'Émetteur') {
+  sanitizeEmitterName(this: VolumeEngineCoreHost, name: unknown, fallback = 'Émetteur') {
     const normalized = String(name ?? '')
       .replace(/[\u0000-\u001f\u007f]/g, ' ')
       .replace(/\s+/g, ' ')
@@ -664,7 +693,7 @@ export const volumeEmitterSceneOps = {
     return normalized || fallback;
   },
 
-  createUniqueEmitterName(sourceName) {
+  createUniqueEmitterName(this: VolumeEngineCoreHost, sourceName: string) {
     const base = this.sanitizeEmitterName(sourceName, 'Émetteur');
     const existing = new Set(
       [...this.emitters.values()].map((record) => record.catalog.name.toLocaleLowerCase('fr-FR')),
@@ -678,7 +707,7 @@ export const volumeEmitterSceneOps = {
     return candidate;
   },
 
-  renameEmitter(emitterId, name) {
+  renameEmitter(this: VolumeEngineCoreHost, emitterId: string, name: string) {
     this.assertAlive();
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
@@ -691,7 +720,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  async duplicateEmitter(emitterId) {
+  async duplicateEmitter(this: VolumeEngineCoreHost, emitterId: string) {
     this.assertAlive();
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
@@ -717,7 +746,7 @@ export const volumeEmitterSceneOps = {
       timelineIgniteTriggered: record.timelineIgniteTriggered,
       timelineExtinguishTriggered: record.timelineExtinguishTriggered,
     };
-    let result;
+    let result: VolumeEmitterSceneInfo | null | undefined;
     if (record.catalog.source === 'teapot') {
       const model = this.createTeapotModel(name);
       result = this.createEmitterRecord({ ...model, ...common });
@@ -739,7 +768,7 @@ export const volumeEmitterSceneOps = {
       }
       result = await this.importEmitterFiles(record.sourceFiles, {
         ...common,
-        assetId: record.assetId,
+        assetId: record.assetId ?? undefined,
         name,
         announce: false,
       });
@@ -749,7 +778,7 @@ export const volumeEmitterSceneOps = {
     return result ?? this.getEmitterSceneInfo();
   },
 
-  removeEmitter(emitterId) {
+  removeEmitter(this: VolumeEngineCoreHost, emitterId: string) {
     this.assertAlive();
     if (this.scriptedRigidMotion?.emitterId === emitterId) {
       this.rigidMotionCampaignGeneration += 1;
@@ -773,7 +802,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  selectEmitter(emitterId) {
+  selectEmitter(this: VolumeEngineCoreHost, emitterId: string) {
     if (!this.emitters.has(emitterId)) return this.getEmitterSceneInfo();
     if (this.scriptedRigidMotion && this.scriptedRigidMotion.emitterId !== emitterId) {
       this.rigidMotionCampaignGeneration += 1;
@@ -788,7 +817,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  setEmitterSelection(emitterId, selectedPrimitiveIds) {
+  setEmitterSelection(this: VolumeEngineCoreHost, emitterId: string, selectedPrimitiveIds: string[]) {
     this.assertAlive();
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
@@ -803,7 +832,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  updateEmitterSettings(emitterId, patch) {
+  updateEmitterSettings(this: VolumeEngineCoreHost, emitterId: string, patch: Partial<VolumeEmitterSettings>) {
     this.assertAlive();
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
@@ -837,21 +866,21 @@ export const volumeEmitterSceneOps = {
    * `lifecycle` stale, then advanceEmitterLifecycle(record) read missing `state` and forced
    * envelope=0 every frame (invisible surface flame).
    */
-  getEmitterLifecycleRuntime(record) {
+  getEmitterLifecycleRuntime(this: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
     return {
       state: record?.lifecycle ?? record?.state ?? 'off',
       envelope: Number.isFinite(record?.envelope) ? record.envelope : 0,
     };
   },
 
-  applyEmitterLifecycleRuntime(record, runtime) {
+  applyEmitterLifecycleRuntime(this: VolumeEngineCoreHost, record: VolumeEmitterRecord, runtime: EmitterLifecycleRuntime) {
     if (!record || !runtime) return;
     record.lifecycle = runtime.state;
     record.envelope = runtime.envelope;
     if ('state' in record) delete record.state;
   },
 
-  igniteEmitter(emitterId) {
+  igniteEmitter(this: VolumeEngineCoreHost, emitterId: string) {
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
     this.applyEmitterLifecycleRuntime(
@@ -863,7 +892,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  extinguishEmitter(emitterId) {
+  extinguishEmitter(this: VolumeEngineCoreHost, emitterId: string) {
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
     this.applyEmitterLifecycleRuntime(
@@ -875,7 +904,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  igniteAllEmitters() {
+  igniteAllEmitters(this: VolumeEngineCoreHost) {
     for (const record of this.emitters.values()) {
       this.applyEmitterLifecycleRuntime(
         record,
@@ -887,7 +916,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  extinguishAllEmitters() {
+  extinguishAllEmitters(this: VolumeEngineCoreHost) {
     for (const record of this.emitters.values()) {
       this.applyEmitterLifecycleRuntime(
         record,
@@ -899,7 +928,7 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  applyEmitterTemplateToAll(settings) {
+  applyEmitterTemplateToAll(this: VolumeEngineCoreHost, settings: Partial<VolumeEmitterSettings>) {
     for (const record of this.emitters.values()) {
       const previousTimeline = [
         record.settings.timelineEnabled,
@@ -923,12 +952,12 @@ export const volumeEmitterSceneOps = {
     return this.getEmitterSceneInfo();
   },
 
-  rewindTimeline() {
+  rewindTimeline(this: VolumeEngineCoreHost) {
     this.reset({ rewindTimeline: true });
     return this.getEmitterSceneInfo();
   },
 
-  repackEmitterSamples() {
+  repackEmitterSamples(this: VolumeEngineCoreHost) {
     this.bumpEmitterSceneRevision();
     const records = this.emitterOrder.flatMap((id) => {
       const record = this.emitters.get(id);
@@ -948,8 +977,8 @@ export const volumeEmitterSceneOps = {
       0,
     );
 
-    this.surfacePositionAttribute.array.fill(0);
-    this.surfaceNormalAttribute.array.fill(0);
+    this.surfacePositionAttribute?.array.fill(0);
+    this.surfaceNormalAttribute?.array.fill(0);
     let offset = 0;
     for (const record of records) {
       const allocated = allocation.get(record.id) ?? 0;
@@ -960,11 +989,11 @@ export const volumeEmitterSceneOps = {
         SURFACE_SAMPLE_SEED ^ this.hashEmitterId(record.id),
       );
       const floatOffset = offset * 4;
-      this.surfacePositionAttribute.array.set(
+      this.surfacePositionAttribute?.array.set(
         sampleSet.positions.subarray(0, sampleSet.sampleCount * 4),
         floatOffset,
       );
-      this.surfaceNormalAttribute.array.set(
+      this.surfaceNormalAttribute?.array.set(
         sampleSet.normals.subarray(0, sampleSet.sampleCount * 4),
         floatOffset,
       );
@@ -987,8 +1016,8 @@ export const volumeEmitterSceneOps = {
       this.updateEmitterUniforms(record);
     }
     this.totalSurfaceSampleCount = offset;
-    this.surfacePositionAttribute.needsUpdate = true;
-    this.surfaceNormalAttribute.needsUpdate = true;
+    if (this.surfacePositionAttribute) this.surfacePositionAttribute.needsUpdate = true;
+    if (this.surfaceNormalAttribute) this.surfaceNormalAttribute.needsUpdate = true;
     this.emitterSceneWarnings = this.totalRequestedSurfaceSamples > this.surfaceSampleCapacity
       ? [
         `Budget surfacique partagé : ${this.totalRequestedSurfaceSamples.toLocaleString('fr-FR')} points demandés pour ${this.surfaceSampleCapacity.toLocaleString('fr-FR')} disponibles.`,
@@ -997,7 +1026,7 @@ export const volumeEmitterSceneOps = {
     return this.totalSurfaceSampleCount;
   },
 
-  hashEmitterId(id) {
+  hashEmitterId(this: VolumeEngineCoreHost, id: string) {
     let hash = 2166136261;
     for (let index = 0; index < id.length; index += 1) {
       hash ^= id.charCodeAt(index);
@@ -1006,7 +1035,7 @@ export const volumeEmitterSceneOps = {
     return hash >>> 0;
   },
 
-  cloneEmitterModelInfo(info) {
+  cloneEmitterModelInfo(this: VolumeEngineCoreHost, info: VolumeEmitterModelInfo) {
     return {
       ...info,
       fileNames: [...info.fileNames],
@@ -1023,7 +1052,7 @@ export const volumeEmitterSceneOps = {
    * metrics=true: reuse structural snapshot and only refresh dynamic fields
    * (envelope/speed/timeline) — avoids setFromObject + deep clone every 500 ms.
    */
-  getEmitterSceneInfo(options = {}) {
+  getEmitterSceneInfo(this: VolumeEngineCoreHost, options: { metrics?: boolean } = {}) {
     const forMetrics = Boolean(options.metrics);
     if (
       forMetrics
@@ -1043,7 +1072,23 @@ export const volumeEmitterSceneOps = {
           id: record.id,
           slot: record.slot,
           assetId: record.assetId ?? null,
-          model: this.cloneEmitterModelInfo(record.info),
+          model: this.cloneEmitterModelInfo(record.info ?? {
+            source: record.catalog.source,
+            name: record.catalog.name,
+            fileNames: [...record.catalog.fileNames],
+            primitives: record.catalog.primitiveInfo.map((primitive) => ({ ...primitive })),
+            selectedPrimitiveIds: [...record.selectedPrimitiveIds],
+            totalArea: 0,
+            selectedArea: 0,
+            totalTriangles: 0,
+            selectedTriangles: 0,
+            sampleCapacity: 0,
+            sampleCount: 0,
+            unsupportedObjectCount: record.catalog.unsupportedObjectCount,
+            warnings: [...record.catalog.warnings],
+            boundsSize: [0, 0, 0],
+            boundsCenter: [0, 0, 0],
+          }),
           settings: { ...record.settings },
           lifecycle: record.lifecycle,
           envelope: record.envelope,
@@ -1097,14 +1142,14 @@ export const volumeEmitterSceneOps = {
         this.combinedEmitterCenter.z,
       ],
       warnings: [...this.emitterSceneWarnings],
-    };
+    } as unknown as VolumeEmitterSceneInfo;
     this.metricsEmitterSceneCache = info;
     this.metricsEmitterSceneCacheRevision = this.emitterSceneRevision;
     return info;
   },
 
   /** Patch dynamic fields on a cached structural scene snapshot (metrics path). */
-  refreshEmitterSceneInfoDynamic(cached) {
+  refreshEmitterSceneInfoDynamic(this: VolumeEngineCoreHost, cached: VolumeEmitterSceneInfo) {
     const emitters = cached.emitters.map((item) => {
       const record = this.emitters.get(item.id);
       if (!record) return item;
@@ -1137,17 +1182,17 @@ export const volumeEmitterSceneOps = {
     };
   },
 
-  bumpEmitterSceneRevision() {
+  bumpEmitterSceneRevision(this: VolumeEngineCoreHost) {
     this.emitterSceneRevision = (this.emitterSceneRevision ?? 0) + 1;
     this.metricsEmitterSceneCache = null;
     this.metricsEmitterSceneCacheRevision = -1;
   },
 
-  emitEmitterInfo() {
+  emitEmitterInfo(this: VolumeEngineCoreHost) {
     this.publishEmitterInfo(this.getEmitterSceneInfo());
   },
 
-  publishEmitterInfo(info) {
+  publishEmitterInfo(this: VolumeEngineCoreHost, info: VolumeEmitterSceneInfo) {
     const publishKey = [
       this.emitterSceneRevision,
       info.selectedEmitterId ?? '',
@@ -1174,7 +1219,7 @@ export const volumeEmitterSceneOps = {
     return true;
   },
 
-  updateEmitterSpatialMetadata(record, options = {}) {
+  updateEmitterSpatialMetadata(this: VolumeEngineCoreHost, record: VolumeEmitterRecord, options: { force?: boolean } = {}) {
     if (!record?.root) return;
     const force = Boolean(options.force);
     record.root.updateMatrixWorld(true);
@@ -1228,7 +1273,7 @@ export const volumeEmitterSceneOps = {
     record.spatialMetadataReady = true;
   },
 
-  updateEmitterUniforms(record) {
+  updateEmitterUniforms(this: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
     if (!record?.uMatrix) return;
     const masterActivity = this.controlsSnapshot.emissionEnabled ? 1 : 0;
     const activity = THREE.MathUtils.clamp(record.envelope * masterActivity, 0, 1);
@@ -1276,8 +1321,8 @@ export const volumeEmitterSceneOps = {
     }
   },
 
-  updateAllEmitterUniforms() {
-    const occupiedSlots = new Set();
+  updateAllEmitterUniforms(this: VolumeEngineCoreHost) {
+    const occupiedSlots = new Set<number>();
     for (const record of this.emitters.values()) {
       occupiedSlots.add(record.slot);
       this.updateEmitterUniforms(record);
@@ -1291,7 +1336,7 @@ export const volumeEmitterSceneOps = {
     });
   },
 
-  processEmitterTimeline(controls, nextTime) {
+  processEmitterTimeline(this: VolumeEngineCoreHost, controls: VolumeControls, nextTime: number) {
     if (controls.timelineEnabled) {
       for (const record of this.emitters.values()) {
         if (!record.settings.timelineEnabled) continue;
@@ -1333,7 +1378,7 @@ export const volumeEmitterSceneOps = {
     this.updateAllEmitterUniforms();
   },
 
-  resetEmitterTimelineState() {
+  resetEmitterTimelineState(this: VolumeEngineCoreHost) {
     this.timelineClearTriggered = false;
     this.timelineClearDispatchPending = false;
     for (const record of this.emitters.values()) {
@@ -1354,6 +1399,6 @@ export const volumeEmitterSceneOps = {
   },
 };
 
-export function attachVolumeEmitterSceneOps(ctor) {
+export function attachVolumeEmitterSceneOps(ctor: VolumeRenderOpsCtor) {
   Object.assign(ctor.prototype, volumeEmitterSceneOps);
 }

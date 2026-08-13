@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — retypage mixins moteur — 2026-08-13
+
+### Changé
+
+- **T5.1 suite** — `volumeEmitterSceneOps`, `volumeCollisionFieldOps` et `volumeDiagnosticOps` sans `@ts-nocheck`. `this` est typé via `VolumeEngineCoreHost`. `VolumeFireEngine.ts` et le fork `FlameVolumetricLightingModel` restent sous `@ts-nocheck` (champs de classe / parité r185). Rollback : revert des mixins + `volumeEngineHost.ts`.
+
+### Note
+
+- Validations : typecheck. `validate:project` à la fin de la série. Pas de changement runtime moteur.
+
 ## 0.6.6-alpha.3+macOS — roadmap T5.2 props panneau — 2026-08-13
 
 ### Changé

@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * Collision field rebuild + static boundary diagnostics extracted from VolumeFireEngine.
  */
@@ -11,24 +10,26 @@ import {
 import { createEmptySharedFaceApertureField } from '../sharedFaceApertures';
 import { summarizeCollisionRebuildSamples } from '../../diagnostics/collisionBoundaryDiagnostics';
 import {
-  clampSurfaceSampleCount,
-  isOneRingSmallCellMode,
   isOwnershipSmallCellMode,
   tryInvertMatrix4,
 } from '../volumeEngineHelpers';
 import {
-  RIGID_COLLISION_APERTURE_METHOD,
   RIGID_COLLISION_MOTION_METHOD,
   clampRigidMotionVelocities,
   createRigidCollisionMotionFrame,
   createRigidCollisionPose,
 } from '../rigidCollisionMotion';
 import { buildSelectedSurfaceTriangleSoupAsync } from '../SurfaceEmitterSampler';
-import { MAX_VOLUME_EMITTERS } from '../multiEmitter';
 import { FLAME_LAB_VERSION } from '../../version';
 
+import type {
+  VolumeEngineCoreHost,
+  VolumeEmitterRecord,
+  VolumeRenderOpsCtor,
+} from './volumeEngineHost';
+
 export const volumeCollisionFieldOps = {
-  async captureCollisionDiagnosticInput() {
+  async captureCollisionDiagnosticInput(this: VolumeEngineCoreHost) {
     this.assertAlive();
     if (this.snapshotPromise) await this.snapshotPromise;
     const captureWasAlreadyPaused = this.snapshotCaptureInProgress;
@@ -68,7 +69,7 @@ export const volumeCollisionFieldOps = {
     }
   },
 
-  summarizeCollisionApertureThreshold(minimumFluidFraction = 0.1) {
+  summarizeCollisionApertureThreshold(this: VolumeEngineCoreHost, minimumFluidFraction = 0.1) {
     this.assertAlive();
     const threshold = THREE.MathUtils.clamp(
       Number.isFinite(minimumFluidFraction) ? minimumFluidFraction : 0.1,
@@ -91,7 +92,7 @@ export const volumeCollisionFieldOps = {
     };
   },
 
-  assertStaticCollisionDiagnosticFrame(label = 'Ce diagnostic collision') {
+  assertStaticCollisionDiagnosticFrame(this: VolumeEngineCoreHost, label = 'Ce diagnostic collision') {
     if (
       this.controlsSnapshot?.collisionMotionMode === 'selected-rigid'
       || this.collisionMotionActive
@@ -103,7 +104,7 @@ export const volumeCollisionFieldOps = {
     }
   },
 
-  async measureCollisionBoundaryDiagnostics() {
+  async measureCollisionBoundaryDiagnostics(this: VolumeEngineCoreHost) {
     this.assertAlive();
     this.assertStaticCollisionDiagnosticFrame('La mesure de frontière collision');
     if (!this.controlsSnapshot?.collisionsEnabled) {
@@ -122,10 +123,10 @@ export const volumeCollisionFieldOps = {
     return boundary;
   },
 
-  async runCollisionValidationSuite({
+  async runCollisionValidationSuite(this: VolumeEngineCoreHost, {
     rebuildIterations = 10,
     coldCache = true,
-  } = {}) {
+  }: { rebuildIterations?: number; coldCache?: boolean } = {}) {
     this.assertAlive();
     this.assertStaticCollisionDiagnosticFrame('La campagne de validation collision');
     if (this.collisionValidationPromise) return this.collisionValidationPromise;
@@ -168,7 +169,7 @@ export const volumeCollisionFieldOps = {
             triangleCount: this.collisionMetrics.triangleCount,
             leakRisk: this.collisionMetrics.leakRisk,
           });
-          await new Promise((resolve) => {
+          await new Promise<void>((resolve) => {
             if (typeof requestAnimationFrame === 'function') {
               requestAnimationFrame(() => resolve());
             } else {
@@ -231,11 +232,11 @@ export const volumeCollisionFieldOps = {
     return this.collisionValidationPromise;
   },
 
-  getLastCollisionValidationReport() {
+  getLastCollisionValidationReport(this: VolumeEngineCoreHost) {
     return this.lastCollisionValidationReport;
   },
 
-  getEmitterRigidCollisionPose(record) {
+  getEmitterRigidCollisionPose(this: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
     if (!record?.root) return { pose: null, reason: 'Émetteur collision absent.' };
     record.root.updateMatrixWorld(true);
     record.root.matrixWorld.decompose(
@@ -253,7 +254,7 @@ export const volumeCollisionFieldOps = {
     });
   },
 
-  resetCollisionMotionState(reason = null) {
+  resetCollisionMotionState(this: VolumeEngineCoreHost, reason: string | null = null) {
     this.rigidMotionDiagnosticGeneration += 1;
     this.rigidMotionDiagnostics?.cancel('Diagnostic de paroi mobile invalidé par une nouvelle pose de référence.');
     this.lastRigidMotionDiagnosticReport = null;
@@ -277,7 +278,7 @@ export const volumeCollisionFieldOps = {
     this.uCollisionWallCenter?.value?.set?.(0, 0, 0);
   },
 
-  captureCollisionMotionReference() {
+  captureCollisionMotionReference(this: VolumeEngineCoreHost) {
     this.resetCollisionMotionState(null);
     const controls = this.controlsSnapshot;
     if (controls.collisionMotionMode !== 'selected-rigid') return false;
@@ -322,7 +323,7 @@ export const volumeCollisionFieldOps = {
     return true;
   },
 
-  updateCollisionMotionUniforms(deltaSeconds = 0, { commitPose = false } = {}) {
+  updateCollisionMotionUniforms(this: VolumeEngineCoreHost, deltaSeconds = 0, { commitPose = false }: { commitPose?: boolean } = {}) {
     const controls = this.controlsSnapshot;
     this.uCollisionWallCoupling.value = THREE.MathUtils.clamp(
       controls.collisionWallCoupling,
@@ -446,14 +447,14 @@ export const volumeCollisionFieldOps = {
     return frameValid;
   },
 
-  syncCollisionUniform() {
+  syncCollisionUniform(this: VolumeEngineCoreHost) {
     if (!this.uCollisionsEnabled) return;
     const enabled = Boolean(this.controlsSnapshot?.collisionsEnabled)
       && this.collisionStatus === 'ready';
     this.uCollisionsEnabled.value = enabled ? 1 : 0;
   },
 
-  resetSolidField(status = 'disabled') {
+  resetSolidField(this: VolumeEngineCoreHost, status = 'disabled') {
     if (this.collisionBuildTimer !== null) {
       clearTimeout(this.collisionBuildTimer);
       this.collisionBuildTimer = null;
@@ -604,7 +605,7 @@ export const volumeCollisionFieldOps = {
     this.syncCollisionUniform();
   },
 
-  getCollisionBuildKey() {
+  getCollisionBuildKey(this: VolumeEngineCoreHost) {
     const controls = this.controlsSnapshot;
     const parts = [
       this.domainMetricKey,
@@ -664,7 +665,7 @@ export const volumeCollisionFieldOps = {
   /**
    * Agent-facing collision cache + rigid reference status (no GPU readback).
    */
-  getCollisionCacheStatus() {
+  getCollisionCacheStatus(this: VolumeEngineCoreHost) {
     const stats = this.solidVoxelizer?.getCacheStats?.() ?? this.collisionCacheStats ?? null;
     return {
       method: 'collision-cache-status-v1',
@@ -694,7 +695,7 @@ export const volumeCollisionFieldOps = {
    * Force rebuild of the solid field and, in selected-rigid mode, recapture the
    * reference pose at the current transform (e.g. after uniform scale change).
    */
-  async rebuildCollisionForRigidReference({ reason = 'agent rebuild' } = {}) {
+  async rebuildCollisionForRigidReference(this: VolumeEngineCoreHost, { reason = 'agent rebuild' }: { reason?: string } = {}) {
     this.assertAlive();
     if (!this.controlsSnapshot?.collisionsEnabled) {
       throw new Error('Activez les collisions avant un rebuild collision.');
@@ -717,7 +718,7 @@ export const volumeCollisionFieldOps = {
     };
   },
 
-  async buildCollisionTriangleSoup(signal) {
+  async buildCollisionTriangleSoup(this: VolumeEngineCoreHost, signal?: AbortSignal) {
     const chunks = [];
     const warnings = [];
     let triangleCount = 0;
@@ -799,7 +800,7 @@ export const volumeCollisionFieldOps = {
     };
   },
 
-  markCollisionDirty(reason = 'géométrie modifiée', delay = 120) {
+  markCollisionDirty(this: VolumeEngineCoreHost, reason = 'géométrie modifiée', delay = 120) {
     if (this.disposed) return;
     this.collisionDirtyReason = reason;
     if (!this.controlsSnapshot?.collisionsEnabled) {
@@ -841,7 +842,7 @@ export const volumeCollisionFieldOps = {
     }, Math.max(0, delay));
   },
 
-  async rebuildCollisionField({ force = false } = {}) {
+  async rebuildCollisionField(this: VolumeEngineCoreHost, { force = false }: { force?: boolean } = {}) {
     if (this.disposed || !this.controlsSnapshot?.collisionsEnabled) return null;
     const buildKey = this.getCollisionBuildKey();
     if (!force && buildKey === this.collisionBuildKey && this.collisionStatus === 'ready') {
@@ -969,7 +970,8 @@ export const volumeCollisionFieldOps = {
       return this.collisionMetrics;
     } catch (error) {
       if (this.disposed || generation !== this.collisionBuildGeneration) return null;
-      if (error?.name === 'AbortError') return null;
+      if (error instanceof DOMException && error.name === 'AbortError') return null;
+      if (error instanceof Error && error.name === 'AbortError') return null;
       const message = error instanceof Error ? error.message : String(error);
       this.collisionStatus = 'error';
       this.collisionBuildPromise = null;
@@ -989,6 +991,6 @@ export const volumeCollisionFieldOps = {
   },
 };
 
-export function attachVolumeCollisionFieldOps(ctor) {
+export function attachVolumeCollisionFieldOps(ctor: VolumeRenderOpsCtor) {
   Object.assign(ctor.prototype, volumeCollisionFieldOps);
 }

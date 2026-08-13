@@ -1,16 +1,12 @@
-// @ts-nocheck
 /**
  * User-triggered diagnostics and scripted rigid campaigns extracted from VolumeFireEngine.
  */
 import * as THREE from 'three/webgpu';
-import { createVolumeBrowserBaselineRuntimeSample } from '../../diagnostics/browserBaseline';
 import {
   buildRuntimeApertureGeometry,
   packRuntimeGeometryToSharedFaceRgba8,
 } from '../runtimeApertureSampling';
-import {
-  buildSmallCellNeighborhoodPlan,
-} from '../smallCellStateRedistribution';
+import type { VolumeSmallCellStudyReport } from '../smallCellStateRedistribution';
 // smallCellGpuRhsDiagnostics, smallCellOwnershipRhsDiagnostics and
 // pressureConvergenceDiagnostics are loaded via dynamic import inside the
 // user-triggered async diagnostics below: they are CPU oracles never needed
@@ -35,19 +31,20 @@ import {
   sanitizeRigidMotionCampaignOptions,
 } from '../rigidMotionValidationCampaign';
 import {
-  RIGID_COLLISION_APERTURE_METHOD,
-  RIGID_COLLISION_MOTION_METHOD,
-} from '../rigidCollisionMotion';
-import {
   evenPressureIterations,
-  isOwnershipSmallCellMode,
-  isOneRingSmallCellMode,
 } from '../volumeEngineHelpers';
-import { exportInvertedOwnershipGatherCsr } from '../smallCellOwnershipRhsGather';
 import { FLAME_LAB_VERSION } from '../../version';
+import type { VolumeSmallCellGpuRhsDiagnosticReport } from '../smallCellGpuRhsDiagnostics';
+import type { VolumePressureConvergenceDiagnosticReport } from '../pressureConvergenceDiagnostics';
+
+import type {
+  VolumeEngineCoreHost,
+  VolumeEmitterRecord,
+  VolumeRenderOpsCtor,
+} from './volumeEngineHost';
 
 export const volumeDiagnosticOps = {
-  async captureRigidMotionDiagnosticInput() {
+  async captureRigidMotionDiagnosticInput(this: VolumeEngineCoreHost) {
     this.assertAlive();
     if (this.snapshotPromise) await this.snapshotPromise;
     const controls = this.controlsSnapshot;
@@ -138,7 +135,7 @@ export const volumeDiagnosticOps = {
     }
   },
 
-  async measureRigidMotionBoundaryDiagnostics() {
+  async measureRigidMotionBoundaryDiagnostics(this: VolumeEngineCoreHost) {
     this.assertAlive();
     if (this.rigidMotionDiagnosticPromise) return this.rigidMotionDiagnosticPromise;
     const generation = this.rigidMotionDiagnosticGeneration + 1;
@@ -162,11 +159,11 @@ export const volumeDiagnosticOps = {
     return promise;
   },
 
-  getLatestRigidMotionBoundaryDiagnosticReport() {
+  getLatestRigidMotionBoundaryDiagnosticReport(this: VolumeEngineCoreHost) {
     return this.lastRigidMotionDiagnosticReport;
   },
 
-  getEmitterTransformSnapshot(record) {
+  getEmitterTransformSnapshot(this: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
     return {
       position: record.root.position.toArray(),
       quaternion: record.root.quaternion.toArray(),
@@ -174,7 +171,7 @@ export const volumeDiagnosticOps = {
     };
   },
 
-  beginScriptedRigidMotion(requestedOptions = {}) {
+  beginScriptedRigidMotion(this: VolumeEngineCoreHost, requestedOptions: Record<string, unknown> = {}) {
     this.assertAlive();
     if (this.scriptedRigidMotion) {
       throw new Error('Une trajectoire rigide scriptée est déjà active.');
@@ -205,7 +202,7 @@ export const volumeDiagnosticOps = {
     return state;
   },
 
-  applyScriptedRigidMotionAtTime(simulationTime) {
+  applyScriptedRigidMotionAtTime(this: VolumeEngineCoreHost, simulationTime: number) {
     const state = this.scriptedRigidMotion;
     if (!state) return null;
     const record = this.emitters.get(state.emitterId);
@@ -235,7 +232,7 @@ export const volumeDiagnosticOps = {
     return sample;
   },
 
-  stopScriptedRigidMotion({ restoreBase = true, announce = false } = {}) {
+  stopScriptedRigidMotion(this: VolumeEngineCoreHost, { restoreBase = true, announce = false }: { restoreBase?: boolean; announce?: boolean } = {}) {
     const state = this.scriptedRigidMotion;
     if (!state) return false;
     const record = this.emitters.get(state.emitterId);
@@ -255,7 +252,7 @@ export const volumeDiagnosticOps = {
     return true;
   },
 
-  getScriptedRigidMotionState() {
+  getScriptedRigidMotionState(this: VolumeEngineCoreHost) {
     const state = this.scriptedRigidMotion;
     if (!state) return null;
     return {
@@ -273,7 +270,7 @@ export const volumeDiagnosticOps = {
     };
   },
 
-  async runRigidMotionTrajectoryCampaign(requestedOptions = {}) {
+  async runRigidMotionTrajectoryCampaign(this: VolumeEngineCoreHost, requestedOptions: Record<string, unknown> = {}) {
     this.assertAlive();
     if (this.rigidMotionCampaignPromise) return this.rigidMotionCampaignPromise;
     const options = sanitizeRigidMotionCampaignOptions(requestedOptions);
@@ -375,7 +372,7 @@ export const volumeDiagnosticOps = {
     return promise;
   },
 
-  async runSmallCellConservationStudy(options = {}) {
+  async runSmallCellConservationStudy(this: VolumeEngineCoreHost, options: Record<string, unknown> = {}) {
     this.assertAlive();
     this.assertStaticCollisionDiagnosticFrame('L’étude conservative des petites cellules');
     if (!this.controlsSnapshot?.collisionsEnabled || this.collisionStatus !== 'ready') {
@@ -387,12 +384,12 @@ export const volumeDiagnosticOps = {
     const activeMode = this.collisionMetrics.faceApertureMode;
     const method = this.collisionMetrics.faceApertureMethod;
     const gridMode = options?.grid === 'fluid-resampled' ? 'fluid-resampled' : 'collision';
-    const collisionDimensions = [
+    const collisionDimensions: [number, number, number] = [
       this.collisionGridX,
       this.collisionGridY,
       this.collisionGridZ,
     ];
-    const simulationDimensions = [this.gridX, this.gridY, this.gridZ];
+    const simulationDimensions: [number, number, number] = [this.gridX, this.gridY, this.gridZ];
     let packedApertures = this.solidApertureData;
     let dimensions = collisionDimensions;
     if (gridMode === 'fluid-resampled') {
@@ -411,7 +408,7 @@ export const volumeDiagnosticOps = {
         ? 'Étude conservative des petites cellules · grille fluide resamplée…'
         : 'Étude conservative des petites cellules…',
     );
-    const studyOptions = {
+    const studyOptions: Record<string, unknown> = {
       minimumFluidFraction: this.controlsSnapshot.collisionMinimumFluidFraction,
       ...options,
     };
@@ -421,7 +418,7 @@ export const volumeDiagnosticOps = {
       packedApertures,
       dimensions,
       options: studyOptions,
-    }).then((baseReport) => {
+    }).then((baseReport: VolumeSmallCellStudyReport) => {
       const report: VolumeSmallCellStudyReport = {
         ...baseReport,
         collisionRevision,
@@ -430,8 +427,8 @@ export const volumeDiagnosticOps = {
         faceApertureMethod: method,
         sourceUsesGeometricCellVolumes: activeMode === 'geometric-cutcell',
         gridMode,
-        sourceDimensions: [...dimensions],
-        collisionDimensions: [...collisionDimensions],
+        sourceDimensions: [...dimensions] as [number, number, number],
+        collisionDimensions: [...collisionDimensions] as [number, number, number],
         simulationDimensions: gridMode === 'fluid-resampled'
           ? [...simulationDimensions]
           : null,
@@ -461,7 +458,7 @@ export const volumeDiagnosticOps = {
     return promise;
   },
 
-  getLatestSmallCellStudyReport() {
+  getLatestSmallCellStudyReport(this: VolumeEngineCoreHost) {
     return this.lastSmallCellStudyReport;
   },
 
@@ -470,7 +467,7 @@ export const volumeDiagnosticOps = {
    * plus optional GPU ownership finalize → divergence readback vs CPU mirror.
    * Does not change the default solver mode after restore.
    */
-  async runSmallCellOwnershipCsrDiagnostic() {
+  async runSmallCellOwnershipCsrDiagnostic(this: VolumeEngineCoreHost) {
     this.assertAlive();
     const [
       { decodeRgba16fRedChannel },
@@ -643,7 +640,7 @@ export const volumeDiagnosticOps = {
     }
   },
 
-  getLatestOwnershipCsrDiagnosticReport() {
+  getLatestOwnershipCsrDiagnosticReport(this: VolumeEngineCoreHost) {
     return this.lastOwnershipCsrDiagnosticReport ?? null;
   },
 
@@ -653,7 +650,7 @@ export const volumeDiagnosticOps = {
    * Call only immediately before those diagnostics; the next sim substep will
    * re-project as usual.
    */
-  seedUnprojectedVelocityForDiagnostics({ force = false, aggressive = true } = {}) {
+  seedUnprojectedVelocityForDiagnostics(this: VolumeEngineCoreHost, { force = false, aggressive = true }: { force?: boolean; aggressive?: boolean } = {}) {
     this.assertAlive();
     if (this.snapshotCaptureInProgress && !force) {
       throw new Error('Un readback Volume3D est déjà en cours ; seed RHS impossible.');
@@ -684,7 +681,7 @@ export const volumeDiagnosticOps = {
    * After divergenceRaw, inject a manufactured extensive-RHS pattern so
    * clamp/redistribute and Jacobi sweeps are non-trivially exercised.
    */
-  async boostDiagnosticRawRhs() {
+  async boostDiagnosticRawRhs(this: VolumeEngineCoreHost) {
     this.assertAlive();
     if (!this.diagnosticRawRhsBoostPass) return;
     if (typeof this.renderer.computeAsync === 'function') {
@@ -695,7 +692,7 @@ export const volumeDiagnosticOps = {
     }
   },
 
-  async runSmallCellGpuRhsDiagnostic() {
+  async runSmallCellGpuRhsDiagnostic(this: VolumeEngineCoreHost) {
     this.assertAlive();
     const { createSmallCellGpuRhsDiagnosticReport } = await import('../smallCellGpuRhsDiagnostics');
     this.assertStaticCollisionDiagnosticFrame('Le diagnostic runtime du RHS GPU');
@@ -736,14 +733,14 @@ export const volumeDiagnosticOps = {
       let saveRestoreCpuMilliseconds = 0;
       let readbackCpuMilliseconds = 0;
       let readbackCount = 0;
-      const timedReadback = async (texture, label) => {
+      const timedReadback = async (texture: any, label: string) => {
         const started = performance.now();
         const snapshot = await this.readNativeTexture3D(texture, label);
         readbackCpuMilliseconds += performance.now() - started;
         readbackCount += 1;
         return snapshot;
       };
-      const copyPressure = (source, destination, label) => {
+      const copyPressure = (source: any, destination: any, label: string) => {
         const encoder = this.device.createCommandEncoder({ label });
         encoder.copyTextureToTexture(
           { texture: source },
@@ -780,7 +777,7 @@ export const volumeDiagnosticOps = {
         );
         // raw + finalize + N Jacobi (same dispatch count for clamp and redistribute).
         const pathComputeDispatchCount = 2 + pressureIterations;
-        const runPath = async (enabled, label, captureRaw) => {
+        const runPath = async (enabled: boolean, label: string, captureRaw: boolean) => {
           const pathStartedAt = performance.now();
           // Diagnostic compares clamp vs one-ring only; force ownership off.
           this.uCollisionSmallCellOwnershipEnabled.value = 0;
@@ -913,11 +910,11 @@ export const volumeDiagnosticOps = {
     return promise;
   },
 
-  getLatestSmallCellGpuRhsDiagnosticReport() {
+  getLatestSmallCellGpuRhsDiagnosticReport(this: VolumeEngineCoreHost) {
     return this.lastSmallCellGpuRhsDiagnosticReport;
   },
 
-  async runPressureConvergenceDiagnostic(
+  async runPressureConvergenceDiagnostic(this: VolumeEngineCoreHost, 
     requestedIterationCounts: readonly number[] | undefined = undefined,
   ) {
     this.assertAlive();
@@ -966,14 +963,14 @@ export const volumeDiagnosticOps = {
       let readbackCpuMilliseconds = 0;
       let readbackCount = 0;
       let jacobiDispatchCount = 0;
-      const timedReadback = async (texture, label) => {
+      const timedReadback = async (texture: any, label: string) => {
         const started = performance.now();
         const snapshot = await this.readNativeTexture3D(texture, label);
         readbackCpuMilliseconds += performance.now() - started;
         readbackCount += 1;
         return snapshot;
       };
-      const copyPressure = (source, destination, label) => {
+      const copyPressure = (source: any, destination: any, label: string) => {
         const encoder = this.device.createCommandEncoder({ label });
         encoder.copyTextureToTexture(
           { texture: source },
@@ -1143,11 +1140,11 @@ export const volumeDiagnosticOps = {
     return promise;
   },
 
-  getLatestPressureConvergenceDiagnosticReport() {
+  getLatestPressureConvergenceDiagnosticReport(this: VolumeEngineCoreHost) {
     return this.lastPressureConvergenceDiagnosticReport;
   },
 
-  async runGeometricApertureReference() {
+  async runGeometricApertureReference(this: VolumeEngineCoreHost) {
     if (this.disposed) throw new Error('VolumeFireEngine est détruit.');
     this.assertStaticCollisionDiagnosticFrame('La référence géométrique des apertures');
     if (!this.controlsSnapshot?.collisionsEnabled || this.collisionStatus !== 'ready') {
@@ -1162,9 +1159,9 @@ export const volumeDiagnosticOps = {
     const started = performance.now();
     const request = {
       triangles: this.lastCollisionTriangleSoup,
-      dimensions: [this.collisionGridX, this.collisionGridY, this.collisionGridZ],
-      worldMinimum: [this.domainMinimum.x, this.domainMinimum.y, this.domainMinimum.z],
-      worldMaximum: [this.domainMaximum.x, this.domainMaximum.y, this.domainMaximum.z],
+      dimensions: [this.collisionGridX, this.collisionGridY, this.collisionGridZ] as [number, number, number],
+      worldMinimum: [this.domainMinimum.x, this.domainMinimum.y, this.domainMinimum.z] as [number, number, number],
+      worldMaximum: [this.domainMaximum.x, this.domainMaximum.y, this.domainMaximum.z] as [number, number, number],
       snapTolerance: 1e-6,
       maximumTrianglePlaneTests: 25_000_000,
     };
@@ -1243,11 +1240,11 @@ export const volumeDiagnosticOps = {
     return promise;
   },
 
-  getLatestGeometricApertureReferenceReport() {
+  getLatestGeometricApertureReferenceReport(this: VolumeEngineCoreHost) {
     return this.lastGeometricApertureReferenceReport;
   },
 };
 
-export function attachVolumeDiagnosticOps(ctor) {
+export function attachVolumeDiagnosticOps(ctor: VolumeRenderOpsCtor) {
   Object.assign(ctor.prototype, volumeDiagnosticOps);
 }

@@ -127,6 +127,7 @@ import {
   attachVolumeRenderOps,
   volumeRenderOps,
 } from './engine/volumeRenderOps';
+import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
 // deterministicBake is loaded via dynamic import in bakeDeterministicFlipbook
 // (explicit user export only); keep it out of the static viewport chunk.
@@ -4822,6 +4823,7 @@ attachVolumeRenderOps(VolumeFireEngineImpl);
 
 /** Engine instance type including prototype-attached emitter/collision/diagnostic ops. */
 export type VolumeFireEngine = VolumeFireEngineImpl
+  & VolumeEngineCoreHost
   & typeof volumeEmitterSceneOps
   & typeof volumeCollisionFieldOps
   & typeof volumeDiagnosticOps

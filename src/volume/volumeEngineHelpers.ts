@@ -59,10 +59,7 @@ export function tryInvertMatrix4(
 
 export function disposeObjectTree(
   root: {
-    traverse?: (callback: (object: {
-      geometry?: { dispose?: () => void } | null;
-      material?: unknown;
-    }) => void) => void;
+    traverse?: (callback: (object: any) => void) => void;
     removeFromParent?: () => void;
   } | null | undefined,
   disposeTexture: (texture: { isTexture?: boolean; image?: { close?: () => void }; dispose?: () => void }) => void = safeDispose,

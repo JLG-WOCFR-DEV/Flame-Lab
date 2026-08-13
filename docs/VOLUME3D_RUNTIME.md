@@ -272,7 +272,9 @@ La géométrie collision est reconstruite côté CPU par interpolation linéaire
 
 ## Architecture rendu (T5.1)
 
-`volumeRenderOps.ts` n’est plus sous `@ts-nocheck`. Les méthodes sont des fonctions typées sur `VolumeRenderHost` (`volumeEngineHost.ts`) ; `attachVolumeRenderOps` reste un adaptateur une ligne. Les nœuds TSL partagent l’alias `TslNode` : les génériques r185 float/vec/pass ne forment pas un supertype utilisable. Les autres mixins moteur restent sous `@ts-nocheck`.
+`volumeRenderOps.ts` n’est plus sous `@ts-nocheck`. Les méthodes sont des fonctions typées sur `VolumeRenderHost` (`volumeEngineHost.ts`) ; `attachVolumeRenderOps` reste un adaptateur une ligne. Les nœuds TSL partagent l’alias `TslNode` : les génériques r185 float/vec/pass ne forment pas un supertype utilisable.
+
+Les mixins émetteur / collision / diagnostic sont typés sur `VolumeEngineCoreHost` (`this: VolumeEngineCoreHost`). `VolumeFireEngine.ts` reste sous `@ts-nocheck` : déclarer les champs de classe changerait le runtime sous `useDefineForClassFields`. Le fork `FlameVolumetricLightingModel` reste sous `@ts-nocheck` pour rester comparable ligne à ligne au source r185.
 
 ## Lifecycle GPU, Worker et React
 

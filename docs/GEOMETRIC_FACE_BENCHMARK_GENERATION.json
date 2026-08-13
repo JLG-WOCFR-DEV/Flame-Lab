@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "geometric-face-fractions-shifted-cube",
+  "repeats": 3,
+  "triangleCount": 12,
+  "worldMinimum": [
+    -2,
+    -2,
+    -2
+  ],
+  "worldMaximum": [
+    2,
+    2,
+    2
+  ],
+  "note": "Mesure CPU/Node uniquement ; ni Worker navigateur, ni GPU. Snapshot inchangé par le jalon de redistribution RHS.",
+  "rows": [
+    {
+      "profile": "Safe",
+      "grid": "40×40×80",
+      "faces": 392000,
+      "partialFaces": 9072,
+      "loops": 85,
+      "openChains": 0,
+      "minimumMs": 38.02,
+      "medianMs": 42.89,
+      "p95Ms": 72.16,
+      "maximumMs": 72.16
+    },
+    {
+      "profile": "Balanced",
+      "grid": "48×48×96",
+      "faces": 675072,
+      "partialFaces": 13100,
+      "loops": 102,
+      "openChains": 0,
+      "minimumMs": 63.79,
+      "medianMs": 69.24,
+      "p95Ms": 74.17,
+      "maximumMs": 74.17
+    },
+    {
+      "profile": "Reference",
+      "grid": "64×64×128",
+      "faces": 1593344,
+      "partialFaces": 23244,
+      "loops": 136,
+      "openChains": 0,
+      "minimumMs": 130.38,
+      "medianMs": 135.57,
+      "p95Ms": 144.3,
+      "maximumMs": 144.3
+    },
+    {
+      "profile": "High",
+      "grid": "80×80×160",
+      "faces": 3104000,
+      "partialFaces": 36288,
+      "loops": 170,
+      "openChains": 0,
+      "minimumMs": 268.34,
+      "medianMs": 270.6,
+      "p95Ms": 274.7,
+      "maximumMs": 274.7
+    }
+  ],
+  "generatedAt": "2026-08-02",
+  "version": "0.6.5-alpha.4",
+  "faceMethod": "plane-contour-even-odd-boolean-union-shared-face-v2",
+  "polygonBooleanMethod": "vertical-decomposition-even-odd-or-union-v1",
+  "optimizations": [
+    "single-polygon direct coverage in plane accumulator",
+    "single-polygon direct area in Boolean kernel",
+    "canonical duplicate coplanar polygon elimination",
+    "disjoint triangulation fast path",
+    "convex containment fast path",
+    "legacy signed/clamped comparison only on planes with coplanar patches"
+  ]
+}

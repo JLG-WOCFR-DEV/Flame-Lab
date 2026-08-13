@@ -1,0 +1,299 @@
+# Runtime Volume3D
+
+## Ressources communes
+
+Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Huit textures `Storage3DTexture` en `RGBA16F` sont allouées :
+
+```text
+volume/velocity-a
+volume/velocity-b
+volume/dye-a
+volume/dye-b
+volume/divergence
+volume/pressure-a
+volume/pressure-b
+volume/curl-noise
+```
+
+`dye.r` contient la densité de fumée, `dye.g` la température et `dye.b` l’âge.
+
+Le moteur alloue également :
+
+- un buffer partagé de positions surfaciques `vec4` ;
+- un buffer partagé de normales surfaciques `vec4` ;
+- un accumulateur partagé de deux atomiques `uint32` par voxel ;
+- trois `Data3DTexture` `RGBA8` : occupation/SDF/fraction, normales/validité et apertures/fraction fluide ;
+- les render targets internes de Three.js.
+
+Ajouter un émetteur ne duplique pas les volumes. Le champ collision utilise une grille plus basse, propre au profil.
+
+## Familles de passes compute
+
+Passes communes :
+
+```text
+volume/clear-primary
+volume/clear-pressure
+volume/clear-emission-accumulator
+volume/compute-curl-noise
+volume/advect-velocity
+volume/divergence-raw
+volume/divergence-finalize
+volume/jacobi-ab
+volume/jacobi-ba
+volume/project
+volume/advect-dye
+volume/resolve-surface-emission
+```
+
+Passes dynamiques :
+
+```text
+volume/emit-surface/<emitter-id>
+```
+
+La voxelisation n’est pas une passe TSL par frame. L’extraction du triangle soup est coopérative et annulable sur le thread principal ; la voxelisation volumique est exécutée sur CPU dans un Worker, sauf fallback. Un cache LRU de session peut restaurer directement les trois payloads `RGBA8` avant la création d’un Worker.
+
+Le pas est fixe à `1 / 120 s`. L’accumulateur temporel est plafonné à **quatre** sous-pas
+(~33 ms de simulation max par frame) ; le surplus est compté dans `droppedSimulationSeconds`.
+
+## Boucle d’un sous-pas
+
+```text
+événements timeline
+→ progression des enveloppes
+→ uniforms par émetteur
+→ advection vitesse + flottabilité + vents locaux + rejet des solides
+→ RHS brut pondéré par les apertures
+→ clamp ou redistribution à un anneau des petites cellules
+→ divergence finale normalisée
+→ itérations Jacobi anisotropes à coefficients variables
+→ projection et suppression des composantes normales
+→ advection dye A vers dye B avec backtrace solide
+→ une passe par émetteur actif vers les atomiques
+→ résolution commune et nettoyage des cellules solides
+```
+
+Le réglage de slip interpole entre une annulation principalement normale et une vitesse nulle plus proche du no-slip. Ce modèle reste discret, sans fractions de face.
+
+## Construction du champ solide
+
+```text
+source all / combustible / selected-emitter
+→ extraction world-space par lots avec AbortSignal
+→ SHA-256 de la requête complète
+→ hit cache LRU ou Worker CPU
+→ transformation vers grille collision
+→ triangle/AABB SAT conservatif
+→ shell optionnel
+→ fermeture morphologique 26-voisins optionnelle
+→ flood-fill extérieur et remplissage fermé optionnel
+→ filtre de petites composantes 6-connexes
+→ analyse surface 26-connexe et intérieur 6-connexe
+→ frontière 6-voisins
+→ transformée de distance euclidienne anisotrope
+→ gradient et normales sortantes
+→ fraction solide sous-voxel heuristique
+→ construction des apertures SDF ou géométriques
+→ fraction fluide de cellule
+→ packing de trois RGBA8
+→ triple upload Data3DTexture
+```
+
+Canaux :
+
+```text
+solid-field
+R occupation binaire
+G surface/frontière
+B distance signée euclidienne bornée
+A fraction solide heuristique
+
+solid-geometry
+RGB normale sortante encodée
+A   validité
+
+packed-apertures
+R ouverture partagée +X
+G ouverture partagée +Y
+B ouverture partagée +Z
+A fraction fluide de cellule
+```
+
+Le push-out des backtraces utilise la profondeur SDF, la normale, la taille minimale de cellule et le réglage `collisionPushOut`. La projection supprime la composante de vitesse entrant dans le solide avant d’appliquer les gardes par axes et le réglage de glissement.
+
+Un changement de géométrie, domaine, source collision ou réglage structurel marque les trois champs `dirty` et les désactive immédiatement. En mode statique, un transform ou un drag invalide le champ et déclenche une reconstruction différée. En mode `selected-rigid`, translation et rotation du seul émetteur sélectionné mettent à jour le warp de référence sans rebuild continu ; une modification d’échelle invalide immédiatement la référence. Les métriques conservent les composantes, fragments retirés, voxels isolés, contacts frontière et le risque de fuite heuristique.
+
+## Snapshot et migration
+
+Un snapshot logique est toujours disponible. Le snapshot des champs est optionnel et explicitement déclenché.
+
+```text
+snapshotCaptureInProgress = true
+→ aucune progression de simulation
+→ queue.onSubmittedWorkDone()
+→ copyTextureToBuffer velocityA
+→ copyTextureToBuffer dye courant
+→ buffers MAP_READ alignés à 256 octets
+→ snapshot RGBA16F
+```
+
+Le snapshot de scène ne lit ni pression, ni divergence, ni curl-noise, ni accumulateurs, ni champ collision. Ces champs sont dérivés ou transitoires. Le diagnostic RHS GPU constitue une opération séparée, déclenchée par l'utilisateur, qui lit ponctuellement RHS, divergence et pression puis restaure `pressureA`.
+
+À la restauration :
+
+```text
+même grille
+└── queue.writeTexture direct
+
+grille différente + stretch
+└── nearest-neighbor sur les quatre half-float bruts
+   └── write velocity A/B et dye A/B
+
+grille différente + conservative
+└── remap CPU finite-volume/trilineaire
+   └── write velocity A/B et dye A/B
+
+reset
+└── clear-primary
+```
+
+Dans tous les cas, pression et accumulateurs sont vidés. Le champ solide est reconstruit depuis la géométrie et le domaine. Le readback de snapshot n’est jamais exécuté par frame.
+
+## Repacking des émetteurs
+
+Les échantillons de toutes les sources sont concaténés dans les buffers partagés. Chaque source reçoit un offset et une longueur. Un repacking est déclenché par :
+
+- ajout ou retrait d’un émetteur ;
+- changement de sélection de primitives ;
+- changement du nombre de points demandés ;
+- application d’un template global ;
+- restauration d’un document ;
+- changement de profil après reconstruction du backend.
+
+Lors d’une restauration, les émetteurs sont créés avec `deferFinalize`, puis un unique repacking est effectué après la boucle.
+
+La voxelisation solide inspecte la source configurée : toute la géométrie compatible, les primitives combustibles sélectionnées, ou l’émetteur actif. En mode `combustible`, une modification de sélection invalide le champ. En mode `selected-emitter`, le changement de sélection d’émetteur invalide le champ.
+
+## Reset
+
+`reset({ rewindTimeline: true })` exécute les passes de clear et remet les compteurs à zéro tout en conservant :
+
+```text
+GPUAdapter
+GPUDevice
+WebGPURenderer
+Storage3DTexture
+StorageBufferAttribute
+modèles et transforms
+sélections de surfaces
+paramètres des émetteurs
+RenderPipeline
+```
+
+Le champ solide dérivé reste valide si sa signature géométrique n’a pas changé. Avec `rewindTimeline: true`, les sources programmées reviennent à `off` et les sources non programmées à `burning`.
+
+## Import et restauration transactionnelle
+
+Un import n’est ajouté qu’après parsing, normalisation, inspection et pré-échantillonnage réussis. Une restauration de document reconstruit les sources dans une transaction logique. Si un asset manque ou qu’un GLTF échoue, les objets partiellement restaurés sont détruits et une théière par défaut est recréée.
+
+## Domaine monde
+
+Les textures sont indexées en coordonnées voxel normalisées. Les uniforms suivants définissent leur interprétation monde :
+
+```text
+uVolumeWorldSize
+uVolumeCenter
+uVolumeDiagonal
+uInverseCellSize
+uInverseCellSizeSquared
+uPressureDenominator
+```
+
+La divergence, Jacobi et la projection utilisent la métrique de cellule. Le redimensionnement monde seul conserve les indices des champs fluides ; il ne s’agit pas d’un resampling conservatif. Le champ collision est invalidé et reconstruit.
+
+## Diagnostics et profilage
+
+Les coupes échantillonnent directement les textures existantes. Les vues supplémentaires sont :
+
+```text
+solid
+solid-surface
+solid-interior
+solid-distance
+solid-normal
+solid-aperture
+cell-fluid-fraction
+```
+
+`timestamp-query` est demandé uniquement si l’adaptateur l’annonce. Les pools compute/rendu sont résolus à basse fréquence. Il n’existe **aucun readback GPU par frame** dans le code applicatif.
+
+### Diagnostic RHS GPU
+
+L'action utilisateur `runSmallCellGpuRhsDiagnostic()` :
+
+```text
+sauvegarde pressureA
+→ clamp depuis velocityB pré-projection
+→ redistribution depuis le même velocityB
+→ cinq readbacks RGBA16F
+→ conservation + miroir CPU + résidus
+→ restauration pressureA et mode courant
+```
+
+La géométrie collision est reconstruite côté CPU par interpolation linéaire `RGBA8` avec clamp-to-edge. La texture temporaire de pression est détruite dans un `finally`. Aucun readback n'est effectué par frame.
+
+## Lifecycle GPU, Worker et React
+
+- compute et rendu réutilisent le même `GPUDevice` ;
+- `device.lost` et les erreurs non capturées remontent vers l’UI ;
+- `DisposableScope` protège les acquisitions tardives ;
+- `sceneOperationId` ignore les opérations obsolètes ;
+- `volumeRuntimeGeneration` force un remount lors d’une restauration différée ;
+- `viewport.isReady()` empêche une restauration impérative avant la création du moteur ;
+- les object URLs d’import sont révoquées ;
+- les modèles retirés et passes dynamiques sont libérés ;
+- l’extraction géométrique possède un `AbortController` et cède périodiquement la main ;
+- les jobs de voxelisation possèdent une génération et les résultats tardifs sont ignorés ;
+- le cache collision utilise des copies immuables et un budget LRU borné ;
+- le Worker est terminé au dispose ;
+- le changement de profil détruit le backend précédent ;
+- le démontage libère contrôles, passes, matériaux, géométries, textures et renderer.
+
+## Limites
+
+- vitesse collocée, pas de grille MAC 3D ;
+- Jacobi à faible nombre d’itérations ;
+- advection semi-lagrangienne ;
+- occupation voxelisée et interface sous-voxel heuristique ;
+- cut-cells géométriques expérimentales disponibles uniquement pour des meshes fiables, sans conservation locale de production ;
+- redistribution RHS à un anneau expérimentale, sans Weighted State Redistribution complète ;
+- pas de plusieurs vitesses de paroi mobiles simultanées ; un seul solide rigide sélectionné est expérimental ;
+- distance euclidienne exacte pour les sites frontière voxelisés, mais approximative vis-à-vis des triangles ;
+- extraction world-space encore sur le thread principal malgré le yielding coopératif ;
+- fermeture morphologique susceptible de modifier la topologie ;
+- filtre de composantes susceptible de supprimer une petite pièce intentionnelle ;
+- risque de fuite heuristique, sans preuve de manifold ;
+- cache collision CPU uniquement, session-local et non persistant ;
+- voxelisation CPU statique, avec coût potentiellement élevé ;
+- aucune chimie ni conservation quantitative du solveur ;
+- huit émetteurs maximum ;
+- stretch de champs non conservatif ;
+- runtime navigateur non validé dans le conteneur de génération.
+
+
+## Validation runtime associée
+
+La mesure de flux normal, pénétration, fumée dans le solide, divergence et stress de reconstruction est décrite dans [`COLLISION_RUNTIME_VALIDATION.md`](COLLISION_RUNTIME_VALIDATION.md). Le diagnostic clamp/redistribution du RHS est décrit dans [`SMALL_CELL_GPU_RHS_RUNTIME_DIAGNOSTICS.md`](SMALL_CELL_GPU_RHS_RUNTIME_DIAGNOSTICS.md). Ces opérations sont ponctuelles et ne constituent pas une preuve de conservation cut-cell locale.
+
+## Solide rigide sélectionné — 0.6.6-alpha.3
+
+Le runtime possède un mode `selected-rigid` limité à l'émetteur sélectionné. Le champ collision est figé dans un repère de référence puis échantillonné par `reference-field-rigid-warp-moving-wall-v1`. Les apertures sont reconstruites par `warped-sdf-face-fraction-v1` à partir de la SDF warpée. La divergence et la projection utilisent la vitesse de paroi `v + omega × (x-c)`.
+
+Le mode accepte translation, rotation et échelle uniforme constante. Il n'ajoute ni readback ni revoxelisation par frame. Un changement d'échelle, de source ou d'émetteur invalide la référence et force un rebuild.
+
+Voir [`RIGID_MOVING_SOLIDS.md`](RIGID_MOVING_SOLIDS.md).
+
+## Campagne rigide scriptée — `0.6.6-alpha.3`
+
+Le runtime possède un état impératif de trajectoire, appliqué avant la mise à jour cinématique de collision à chaque sous-pas. `runRigidMotionTrajectoryCampaign()` attend des cibles de temps simulé et appelle le diagnostic mobile uniquement aux phases demandées. Le chemin normal ne contient aucun readback de campagne. Méthodes : `smooth-out-and-back-rigid-trajectory-v1` et `scripted-relative-wall-trajectory-campaign-v1`.

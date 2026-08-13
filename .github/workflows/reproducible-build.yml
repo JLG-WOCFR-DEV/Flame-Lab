@@ -1,0 +1,41 @@
+name: Reproducible build
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require reviewed lockfile
+        shell: bash
+        run: |
+          if [[ ! -f package-lock.json ]]; then
+            echo "package-lock.json is required for reproducible CI. Generate and review it after a successful local npm install." >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install exactly from lockfile
+        run: npm ci
+      - name: Validate, typecheck and build
+        run: |
+          npm run validate:project
+          npm run typecheck
+          npm run build
+          npm run integrity:check
+      - name: Upload production bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: flame-lab-dist-${{ github.sha }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 7

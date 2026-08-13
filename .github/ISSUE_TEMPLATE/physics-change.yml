@@ -1,0 +1,44 @@
+name: Physics / numerics change
+description: Proposition de modification d’équation, discrétisation ou modèle.
+title: "[Physics] "
+labels: [physics]
+body:
+  - type: textarea
+    id: current
+    attributes:
+      label: Modèle actuel
+    validations:
+      required: true
+  - type: textarea
+    id: proposed
+    attributes:
+      label: Modification proposée et équations
+    validations:
+      required: true
+  - type: textarea
+    id: invariants
+    attributes:
+      label: Invariants, unités, bornes et conservation
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Cas manufacturés / références / critères
+    validations:
+      required: true
+  - type: textarea
+    id: performance
+    attributes:
+      label: Coût GPU/mémoire attendu et protocole de mesure
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: Le changement numérique est séparé d’une refonte UI/architecture.
+          required: true
+        - label: Les revendications physiques restent limitées aux preuves.
+          required: true

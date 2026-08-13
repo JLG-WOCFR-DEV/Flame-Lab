@@ -1,0 +1,346 @@
+#!/usr/bin/env node
+import { readVolumePanelSources } from './volume-panel-sources.mjs';
+import { readAppShellSources } from './app-shell-sources.mjs';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readVolumeEngineSources } from './volume-engine-sources.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (path) => readFileSync(resolve(root, path), 'utf8');
+const engine = readVolumeEngineSources(read);
+const viewport = read('src/components/VolumeFireViewport.tsx');
+const quality = read('src/volume/quality.ts');
+const panel = [
+  readVolumePanelSources(read),
+  read('src/components/volumeControlConfig.ts'),
+].join('\n');
+const app = [
+  readAppShellSources(read),
+  read('src/hooks/useVolumeSceneWorkspace.ts'),
+].join('\n');
+const runtime = read('src/gpu/createGpuRuntime.ts');
+const report = read('src/diagnostics/exportVolumeReport.ts');
+const types = read('src/types.ts');
+const loader = read('src/volume/LocalGltfAssetLoader.ts');
+const sampler = read('src/volume/SurfaceEmitterSampler.ts');
+const source = [engine, viewport, quality, panel, app, runtime, report, types, loader, sampler].join('\n');
+const failures = [];
+
+function requireToken(haystack, token, label = token) {
+  if (!haystack.includes(token)) failures.push(`élément Volume3D absent : ${label}`);
+}
+
+const frameReadbackSource = [viewport, quality, panel, app, runtime, report, types, loader, sampler].join('\n');
+for (const forbidden of ['mapAsync(', 'readPixels(', 'copyTextureToBuffer(', 'getImageData(']) {
+  if (frameReadbackSource.includes(forbidden)) {
+    failures.push(`readback applicatif direct interdit hors migration explicite : ${forbidden}`);
+  }
+}
+for (const token of [
+  'async captureFieldSnapshot()',
+  'this.snapshotCaptureInProgress = true',
+  'encoder.copyTextureToBuffer(',
+  'await buffer.mapAsync(',
+]) requireToken(engine, token, `readback ponctuel ${token}`);
+
+for (const token of [
+  'a5000018b4959053493463d3da197a41a141271e',
+  'new THREE.WebGPURenderer({',
+  'device: this.device',
+  'trackTimestamp: this.capabilities.timestampQuery',
+  'rendererDevice !== this.device',
+  'new THREE.Storage3DTexture',
+  'THREE.HalfFloatType',
+  'new THREE.VolumeNodeMaterial()',
+  'flameFireRamp',
+  'Fn(([temperature, endColor, midColor, startColor])',
+  "{ name: 'endColor', type: 'vec3' }",
+  'flamePhaseFunction',
+  // Scattering must NOT use setLayout when closing over engine uniforms.
+  'material.scatteringNode = Fn',
+  'material.scatteringEmissiveNode = Fn',
+  'new THREE.RenderPipeline(this.renderer)',
+  'gaussianBlur(',
+  'bloom(',
+  'new DragControls([record.root]',
+  'this.dragControls.transformGroup = true',
+  'SIMULATION_STEP = 1 / 120',
+  'MAX_SIMULATION_STEPS = 4',
+  'GPU_TIMESTAMP_RESOLVE_INTERVAL_MS = 250',
+  'DEFAULT_VOLUME_CAMERA',
+  'VolumeCameraNavigator',
+  'simulationQuality:',
+  'record.emitPass.count = record.allocatedSampleCount',
+  'emissionBatch.push(record.emitPass)',
+  'emissionBatch.push(this.resolveEmissionPass)',
+  'tagTimestampedComputeGroup(',
+  'GPU_COMPUTE_GROUP_IDS.simulation',
+  'GPU_COMPUTE_GROUP_IDS.occupancy',
+  'buildGpuPassProfileReport(',
+  'aggregateGpuPassProfileSamples(',
+  'this.renderer.compute(computeBatch)',
+  '{ resolutionScale: 0.85 }',
+  'this.bloomPass.setResolutionScale(0.25)',
+  'timeMilliseconds - this.lastPausedRenderTime < 1000 / 30',
+  'Math.round(next.effectiveRaySteps * 0.5)',
+  'quantizeHybridRenderScale(',
+  'this.curlNoiseDirty',
+  "setName('volume/clear-primary')",
+  "setName('volume/clear-pressure')",
+  "setName('volume/clear-emission-accumulator')",
+  'reset({ rewindTimeline = true } = {})',
+  'frameCpuP95Ms',
+  'droppedSimulationSeconds',
+  'overloadFrames',
+  'estimatedWorkingSetMiB',
+  'createDiagnosticOutputNode(view, axis, showGrid)',
+  'select(diagnosticInside(collisionUVW)',
+  'getDiagnosticUVW(axis)',
+  "view === 'density'",
+  "view === 'temperature'",
+  "view === 'age'",
+  "view === 'velocity'",
+  "view === 'pressure'",
+  "view === 'divergence'",
+  "view === 'solid'",
+  "view === 'solid-surface'",
+  "view === 'solid-interior'",
+  "view === 'solid-distance'",
+  "view === 'solid-normal'",
+  "view === 'solid-aperture'",
+  "this.solidApertureField.name = 'volume/solid-apertures-rgba8'",
+  'sampleSharedPositiveFace',
+  'sampleCollisionStencil',
+  'this.solidApertureField.minFilter = THREE.LinearFilter',
+  'screenUV',
+  'resolveTimestampsAsync(THREE.TimestampQuery.COMPUTE)',
+  'resolveTimestampsAsync(THREE.TimestampQuery.RENDER)',
+  'this.gpuTimingGeneration',
+  'generation !== this.gpuTimingGeneration',
+  'gpuComputeP95Ms',
+  'gpuRenderP95Ms',
+  'async captureFrame(',
+  'async captureHighQualityFrameBlob(',
+  "this.hybridPolicyOverride = 'capture'",
+  'this.deterministicFrameCaptureInProgress = true',
+  'this.uRenderFrameIndex.value = options.seed',
+  'this.canvas.toBlob',
+  'Math.exp(-delta * 4)',
+  'async importEmitterFiles(files, options = {})',
+  'addTeapotEmitter(',
+  'addGroundFlameEmitter(',
+  'createGroundFlameModel',
+  'ground-flame',
+  'setEmitterSelection(emitterId, selectedPrimitiveIds)',
+  'buildAreaWeightedSurfaceSamples(',
+  'MAX_EMISSION_SURFACE_AREA = 256',
+  'MAX_EMISSION_MOVEMENT_FACTOR = 16',
+  'this.uVolumeWorldSize = uniform(this.volumeWorldSize.clone())',
+  'this.uInverseCellSize = uniform(this.inverseCellSize.clone())',
+  'this.uPressureDenominator = uniform(this.pressureDenominator)',
+  'rightFlux.sub(leftFlux).mul(this.uInverseCellSize.x)',
+  'coefficientRight = apertureRight.mul(this.uInverseCellSizeSquared.x)',
+  'this.uCollisionMinimumFluidFraction',
+  'this.domainPressureDirty',
+  'this.domainBoundsHelper',
+  'processEmitterTimeline(controls, nextTime)',
+  'getEmitterLifecycleRuntime(record)',
+  'applyEmitterLifecycleRuntime(record, runtime)',
+  'beginIgnition(this.getEmitterLifecycleRuntime(record))',
+]) requireToken(engine, token);
+
+const postKeyMatch = /rebuildPostProcessing[\s\S]*?const postKey = \[([\s\S]*?)\]\.join\('\|'\);/.exec(engine);
+if (!postKeyMatch) {
+  failures.push('clé structurelle du post-traitement introuvable');
+} else {
+  for (const parameter of ['bloomStrength', 'bloomRadius', 'bloomThreshold']) {
+    if (postKeyMatch[1].includes(parameter)) {
+      failures.push(`le slider ${parameter} ne doit pas reconstruire le graphe de post-traitement`);
+    }
+  }
+}
+
+for (const passName of [
+  'volume/clear-primary',
+  'volume/clear-pressure',
+  'volume/clear-emission-accumulator',
+  'volume/compute-curl-noise',
+  'volume/advect-velocity',
+  'volume/divergence-raw',
+  'volume/divergence-finalize',
+  'volume/jacobi-ab',
+  'volume/jacobi-ba',
+  'volume/project',
+  'volume/advect-dye',
+  'volume/emit-surface/',
+  'volume/resolve-surface-emission',
+]) requireToken(engine, passName, `famille de passe ${passName}`);
+
+for (const obsolete of ['volume/emit-teapot', 'teapotVerticesBuffer', 'activeEmitterRoot']) {
+  if (engine.includes(obsolete)) failures.push(`ancien contrat Volume3D encore présent : ${obsolete}`);
+}
+
+for (const name of [
+  'volume/velocity-a', 'volume/velocity-b', 'volume/dye-a', 'volume/dye-b',
+  'volume/divergence', 'volume/pressure-a', 'volume/pressure-b', 'volume/curl-noise',
+]) requireToken(engine, name, `texture ${name}`);
+
+for (const token of [
+  'new DisposableScope()',
+  'assertVolumeProfileSupported(device.limits, profile)',
+  'waitForPendingGpuTiming',
+  'deviceToDestroy.destroy()',
+  'Avertissement WebGPU (runtime conservé)',
+  'engine.applyControls(controlsRef.current)',
+  'engine.reset({ rewindTimeline: true })',
+  'engine.captureHighQualityFrame(controlsRef.current)',
+  'engine.importEmitterFiles(command.files, { assetId: command.assetId })',
+  'engine.addTeapotEmitter({ select: true })',
+  'engine.setEmitterSelection(command.emitterId, command.primitiveIds)',
+  '}, [quality])',
+  '}, [captureToken])',
+  '}, [emitterCommand])',
+]) requireToken(viewport, token);
+
+for (const token of [
+  'VOLUME_STORAGE_TEXTURE_COUNT = 8',
+  'COLLISION_FIELD_BYTES_PER_VOXEL = 12',
+  'estimatedCollisionFieldMiB',
+  'EMISSION_ACCUMULATOR_BYTES_PER_VOXEL = 8',
+  'SURFACE_SAMPLE_BYTES = 32',
+  'VOLUME_INTERACTIVE_QUALITY',
+  'VOLUME_VALIDATION_QUALITY',
+  'Performance · 60 Hz',
+  'Équilibré · qualité',
+  'Référence · fidélité',
+  'Cinéma · max',
+  '[64, 64, 128]',
+  '[80, 80, 160]',
+  '[100, 100, 200]',
+  '[128, 128, 256]',
+  'maxTextureDimension3D',
+  'defaultSurfaceSamples',
+  'maxSurfaceSamples',
+  'roleHint',
+  'defaultDenoise',
+  'defaultBloom',
+  'defaultSharpen',
+  'defaultSharpenAmount',
+  'maxPixelRatio',
+  'shadowMapSize',
+  'shadowsEnabled',
+  'cheapVolumeSampling',
+  'INTERACTIVE_RENDER',
+]) requireToken(quality, token);
+
+for (const token of [
+  'Flamme',
+  'VolumeSelectionInspector',
+  'Allumer',
+  'dialkit',
+  'estimatedWorkingSetMiB',
+  'Diagnostics du volume',
+  'Densité de fumée',
+  'Plan de coupe',
+  'Gain diagnostique',
+  'Budget GPU partagé',
+  'Rapport JSON',
+  'Capture PNG',
+  '+ GLB / GLTF',
+  'Ajouter la fixture 2 / 126 triangles',
+  'Surfaces combustibles',
+  'Débit par unité d’aire',
+  'Domaine de simulation',
+  'Ajuster à l’émetteur sélectionné',
+  'Cellule monde',
+  'Timeline d’allumage',
+  'Solides et collisions',
+  'Géométrie utilisée',
+  'Fermeture des petits trous',
+  'Filtre petites composantes',
+]) requireToken(panel, token);
+
+for (const token of [
+  'maxTextureDimension3D', 'timestampQuery', 'shaderF16',
+  'adapterVendor', 'adapterArchitecture', 'readAdapterInfo',
+  "featureEnabled(adapter.features, 'timestamp-query')",
+  "requiredFeatures: ['timestamp-query']", 'requiredFeatures: []',
+  'advertises the feature but rejects the request',
+  'capabilities: createCapabilitySnapshot(device, adapter)',
+]) requireToken(runtime, token, `capability snapshot ${token}`);
+
+for (const token of [
+  'schemaVersion: 25',
+  'version: FLAME_LAB_VERSION',
+  "metrics.gpuTimingStatus !== 'active'",
+  "metrics.gpuTimingStatus === 'active'",
+  'perFrameGpuReadback: false',
+  'memoryIsEstimated: true',
+  'diagnosticSlice:',
+  'sharedSurfaceSampleBuffer: true',
+  'oneSharedAtomicAccumulator: true',
+  'meshoptSupported: true',
+  'dracoSupported: false',
+  "pressureProjection: 'anisotropic finite differences using world-space cell metrics'",
+  'interactiveDomainResizeIsNotConservative: true',
+  'sourceGeometryMode: controls.collisionSourceMode',
+  "algorithm: 'SHA-256 request key plus in-memory LRU'",
+]) requireToken(report, token, `runtime report ${token}`);
+
+for (const token of [
+  "useState<BackendMode>('volume3d')", "actions.changeBackend('planar2d')", "actions.changeBackend('volume3d')",
+  '<VolumeFireViewport', 'emitterCommand={state.emitterCommand}',
+  'onEmitterInfo={actions.setEmitterScene}', 'captureToken={volumeCaptureToken}',
+  'requestRegressionFixture', 'surface-emitter-regression.gltf',
+  'fitVolumeDomainToEmitterBounds(boundsSize, boundsCenter)',
+  'onDomainChange: sceneActions.applyDomain', '<FlameViewport',
+]) requireToken(app, token);
+
+for (const token of [
+  "export type VolumeDebugView =", "| 'density'", "| 'temperature'", "| 'pressure'", "| 'solid-surface'", "| 'solid-interior'", "| 'solid-normal'",
+  "export type VolumeSliceAxis = 'xy' | 'xz' | 'yz'",
+  'gpuTimingStatus: GpuTimingStatus',
+  "export type VolumeEmitterSource = VolumeBuiltinEmitterShape | 'imported'",
+  "export type VolumeBuiltinEmitterShape =",
+  "| 'ground-flame'",
+  "| 'sphere'",
+  "| 'torus'",
+  'export interface VolumeEmitterSceneInfo',
+  'surfaceSampleCount: number', 'emissionAccumulatorMiB: number',
+  'domainWorldSize: readonly [number, number, number]',
+  'cellWorldSize: readonly [number, number, number]',
+  'combinedEmitterBoundsSize: readonly [number, number, number]',
+]) requireToken(types, token);
+
+for (const token of [
+  'GLTFLoader', 'MeshoptDecoder', 'parseAsync(data', 'Ressource réseau bloquée',
+  'Ressource glTF locale introuvable', 'MAX_LOCAL_IMPORT_FILES = 256',
+  'MAX_LOCAL_IMPORT_BYTES = 256 * 1024 * 1024',
+]) requireToken(loader, token);
+
+for (const token of [
+  'inspectSurfaceEmitter', 'buildAreaWeightedSurfaceSamples', 'relativeMatrix',
+  'Math.sqrt(random())', 'MAX_SURFACE_TRIANGLES = 500_000',
+  'MAX_SURFACE_OBJECTS = 10_000', 'MAX_SURFACE_PRIMITIVES = 2_048',
+]) requireToken(sampler, token);
+
+const volumeOwnedSource = [engine, viewport, quality, panel, app, report, loader, sampler].join('\n');
+if ((volumeOwnedSource.match(/requestDevice\s*\(/g) ?? []).length !== 0) {
+  failures.push('Volume3D ne doit pas demander un second GPUDevice ; il doit réutiliser createGpuRuntime.');
+}
+
+if (engine.includes('sampleCollisionStencil(uvw)')) {
+  failures.push('Volume3D doit reconstruire les apertures aux coordonnées physiques des faces de simulation.');
+}
+if (engine.includes('this.solidApertureField.minFilter = THREE.NearestFilter')) {
+  failures.push('Volume3D ne doit pas appliquer un bloc nearest de cellule collision aux faces de simulation.');
+}
+
+if (failures.length > 0) {
+  console.error('[volume:check] Échecs :');
+  for (const failure of failures) console.error(`  - ${failure}`);
+  process.exit(1);
+}
+
+console.log('[volume:check] dual backend, 8 volumes RGBA16F, compute TSL, multi-émetteurs, domaine anisotrope, diagnostics et profiling confirmés.');

@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "small-cell-weighted-state-redistribution-synthetic-aperture-field",
+  "repeats": 1,
+  "note": "Mesure CPU/Node uniquement ; ni Worker navigateur, ni solveur GPU actif.",
+  "rows": [
+    {
+      "profile": "Safe",
+      "grid": "40×40×80",
+      "cells": 128000,
+      "smallCells": 1215,
+      "resolved": 1215,
+      "maximumOverlap": 2,
+      "conservationError": 1.844862e-18,
+      "peakRatio": 0.069688,
+      "minimumMs": 75.429,
+      "medianMs": 75.429,
+      "p95Ms": 75.429,
+      "maximumMs": 75.429
+    },
+    {
+      "profile": "Balanced",
+      "grid": "48×48×96",
+      "cells": 221184,
+      "smallCells": 2098,
+      "resolved": 2098,
+      "maximumOverlap": 2,
+      "conservationError": 2.90916e-18,
+      "peakRatio": 0.069521,
+      "minimumMs": 91.747,
+      "medianMs": 91.747,
+      "p95Ms": 91.747,
+      "maximumMs": 91.747
+    },
+    {
+      "profile": "Reference",
+      "grid": "64×64×128",
+      "cells": 524288,
+      "smallCells": 4968,
+      "resolved": 4968,
+      "maximumOverlap": 2,
+      "conservationError": 2.658119e-19,
+      "peakRatio": 0.06955,
+      "minimumMs": 165.326,
+      "medianMs": 165.326,
+      "p95Ms": 165.326,
+      "maximumMs": 165.326
+    },
+    {
+      "profile": "High",
+      "grid": "80×80×160",
+      "cells": 1024000,
+      "smallCells": 9705,
+      "resolved": 9705,
+      "maximumOverlap": 2,
+      "conservationError": 1.520036e-18,
+      "peakRatio": 0.069636,
+      "minimumMs": 205.851,
+      "medianMs": 205.851,
+      "p95Ms": 205.851,
+      "maximumMs": 205.851
+    }
+  ]
+}

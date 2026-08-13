@@ -1,0 +1,223 @@
+/// <reference types="vite/client" />
+/// <reference types="@webgpu/types" />
+
+declare module '*.wgsl?raw' {
+  const source: string;
+  export default source;
+}
+
+import type {
+  VolumeApertureCalibrationArtifact,
+  VolumeApertureCalibrationOptions,
+  VolumeApertureCalibrationReport,
+  VolumeBrowserBaselineArtifact,
+  VolumeBrowserBaselineOptions,
+  VolumeBrowserBaselineReport,
+} from './types';
+import type { GeometricApertureReferenceReport } from './volume/geometricFaceFractions';
+import type { VolumeSmallCellStudyReport } from './volume/smallCellStateRedistribution';
+import type { VolumeSmallCellGpuRhsDiagnosticReport } from './volume/smallCellGpuRhsDiagnostics';
+import type { VolumePressureConvergenceDiagnosticReport } from './volume/pressureConvergenceDiagnostics';
+import type { VolumeRigidMotionBoundaryDiagnosticReport } from './volume/rigidMotionBoundaryDiagnostics';
+import type {
+  RigidMotionCampaignArtifact,
+  RigidMotionCampaignMatrixReport,
+  RigidMotionCampaignOptions,
+  RigidMotionCampaignReport,
+} from './volume/rigidMotionValidationCampaign';
+import type { RigidMotionTrajectoryPreset } from './volume/rigidMotionTrajectory';
+import type { AgentDebugSnapshot } from './diagnostics/agentDebugSnapshot';
+import type {
+  DeterministicBakeOptions,
+  DeterministicBakeSidecar,
+} from './volume/deterministicBake';
+import type {
+  ParameterVariationManifest,
+  ParameterVariationManifestInput,
+} from './volume/variationLab';
+
+declare global {
+  interface Window {
+    __FLAME_LAB_TEST_API__?: {
+      apiVersion: 10;
+      applicationVersion: string;
+      getState: () => {
+        backend: string;
+        status: { phase: string; message: string };
+        quality: string;
+        fixture: string;
+        baselineBusy: boolean;
+        collisionValidationBusy: boolean;
+        apertureCalibrationBusy: boolean;
+        geometricApertureBusy: boolean;
+        smallCellStudyBusy: boolean;
+        smallCellGpuRhsBusy: boolean;
+        ownershipCsrBusy: boolean;
+        pressureConvergenceBusy: boolean;
+        rigidMotionCampaignBusy: boolean;
+        rigidMotionDiagnosticBusy: boolean;
+        sceneBusy: boolean;
+        metrics: unknown;
+        planarControls: import('./types').FlameControls;
+        emitterScene: unknown;
+        baselineReport: VolumeBrowserBaselineReport | null;
+        apertureCalibrationReport: VolumeApertureCalibrationReport | null;
+        geometricApertureReport: GeometricApertureReferenceReport | null;
+        smallCellStudyReport: VolumeSmallCellStudyReport | null;
+        smallCellGpuRhsReport: VolumeSmallCellGpuRhsDiagnosticReport | null;
+        ownershipCsrReport: import('./volume/smallCellOwnershipRhsDiagnostics').SmallCellOwnershipCsrDiagnosticReport | null;
+        pressureConvergenceReport: VolumePressureConvergenceDiagnosticReport | null;
+        rigidMotionDiagnosticReport: VolumeRigidMotionBoundaryDiagnosticReport | null;
+        rigidMotionCampaignReport: RigidMotionCampaignReport | null;
+        rigidMotionCampaignPreset: string;
+      };
+      getRuntimeHealth: () => {
+        method: 'flame-lab-runtime-health-v3';
+        generatedAt: string;
+        backend: string;
+        quality: string;
+        phase: string;
+        message: string;
+        anyBusy: boolean;
+        busy: Record<string, boolean>;
+        ready: boolean;
+        deviceLost: boolean;
+        page: {
+          href: string;
+          host: string;
+          protocol: string;
+          secureContext: boolean;
+          webgpu: boolean;
+          insecureRemoteHost: boolean;
+        };
+        adapter: {
+          vendor: string | null;
+          architecture: string | null;
+          device: string | null;
+          description: string | null;
+          isFallback: boolean | null;
+        };
+        collisionEnabled: boolean;
+        collisionStatus: string | null;
+        collisionRevision: number;
+        collisionMotionActive: boolean;
+        fps: number;
+        frameCpuMs: number;
+        frameCpuP50Ms: number;
+        frameCpuP95Ms: number;
+        simulationCpuP95Ms: number;
+        renderCpuP95Ms: number;
+        gpuComputeMs: number;
+        gpuComputeP95Ms: number;
+        gpuRenderMs: number;
+        gpuRenderP95Ms: number;
+        gpuTimingStatus: string | null;
+        gpuTimingSamples: number;
+        substeps: number;
+        dispatches: number;
+        pressureIterations: number;
+        raySteps: number;
+        renderScale: number;
+        grid: number[] | null;
+        droppedSimulationSeconds: number;
+        overloadFrames: number;
+        simulatedSeconds: number;
+        selectedEmitterId: string | null;
+        emittedSampleWork: number;
+        activeEmitterSlots: number;
+        resolveDispatched: boolean;
+        bottleneck: string;
+        advice: import('./diagnostics/performanceAdvisor').PerformanceAdvice;
+        hints: string[];
+      };
+      /** Interactive profiling dump (no GPU readback). Mirrors the on-screen HUD. */
+      getPerformanceSnapshot: () => import('./components/performanceSnapshot').PerformanceSnapshot;
+      downloadPerformanceSnapshot: () => import('./components/performanceSnapshot').PerformanceSnapshot;
+      setPlanarControls: (
+        patch: Partial<import('./types').FlameControls>,
+      ) => import('./types').FlameControls;
+      dumpDebugSnapshot: () => AgentDebugSnapshot;
+      downloadDebugSnapshot: () => AgentDebugSnapshot;
+      setQuality: (quality: import('./types').VolumeQuality) => Promise<unknown>;
+      setFaceApertureMode: (
+        mode: import('./types').VolumeFaceApertureMode,
+      ) => Promise<unknown>;
+      prepareCollisionDiagnostics: (options?: {
+        warmupSeconds?: number;
+        enableEmission?: boolean;
+        timeoutMs?: number;
+      }) => Promise<unknown>;
+      getCollisionCacheStatus: () => Record<string, unknown>;
+      rebuildCollisionForRigidReference: (options?: {
+        reason?: string;
+      }) => Promise<Record<string, unknown>>;
+      runBaseline: (
+        options?: Partial<VolumeBrowserBaselineOptions>,
+      ) => Promise<VolumeBrowserBaselineArtifact>;
+      downloadDeterministicFlipbook: (
+        options?: DeterministicBakeOptions,
+      ) => Promise<{
+        fileName: string;
+        sidecarFileName: string;
+        sidecar: DeterministicBakeSidecar;
+      }>;
+      createParameterVariations: (
+        input: ParameterVariationManifestInput,
+      ) => ParameterVariationManifest;
+      runApertureCalibration: (
+        options?: Partial<VolumeApertureCalibrationOptions>,
+      ) => Promise<VolumeApertureCalibrationArtifact>;
+      runGeometricApertureReference: () => Promise<GeometricApertureReferenceReport>;
+      runSmallCellConservationStudy: (options?: {
+        grid?: 'collision' | 'fluid-resampled';
+      }) => Promise<VolumeSmallCellStudyReport>;
+      runSmallCellGpuRhsDiagnostic: () => Promise<VolumeSmallCellGpuRhsDiagnosticReport>;
+      runSmallCellOwnershipCsrDiagnostic: () => Promise<
+        import('./volume/smallCellOwnershipRhsDiagnostics').SmallCellOwnershipCsrDiagnosticReport
+      >;
+      runPressureConvergenceDiagnostic: (
+        iterationCounts?: readonly number[],
+      ) => Promise<VolumePressureConvergenceDiagnosticReport>;
+      runRigidMotionBoundaryDiagnostic: () => Promise<VolumeRigidMotionBoundaryDiagnosticReport>;
+      runRigidMotionCampaign: (
+        options?: Partial<RigidMotionCampaignOptions>,
+      ) => Promise<RigidMotionCampaignArtifact>;
+      runRigidMotionCampaignSmokeMatrix: (options?: {
+        presets?: readonly RigidMotionTrajectoryPreset[];
+        autoDownload?: boolean;
+        runtimeProfile?: RigidMotionCampaignOptions['runtimeProfile'];
+        quality?: import('./types').VolumeQuality;
+        capturePeakFrame?: boolean;
+        warmupSeconds?: number;
+        sampleCount?: number;
+      }) => Promise<RigidMotionCampaignMatrixReport>;
+      getEnvironmentSnapshot: () => import('./diagnostics/environmentSnapshot').FlameLabEnvironmentSnapshot;
+      downloadEnvironmentSnapshot: () => import('./diagnostics/environmentSnapshot').FlameLabEnvironmentSnapshot;
+      waitUntilReady: (timeoutMs?: number) => Promise<unknown>;
+      downloadLatestBaseline: () => void;
+      downloadLatestApertureCalibration: () => void;
+      downloadLatestGeometricApertureReference: () => void;
+      downloadLatestSmallCellStudy: () => void;
+      downloadLatestSmallCellGpuRhsDiagnostic: () => void;
+      downloadLatestPressureConvergenceDiagnostic: () => void;
+      downloadLatestRigidMotionBoundaryDiagnostic: () => void;
+      downloadLatestRigidMotionCampaign: () => void;
+    };
+    __FLAME_LAB_BASELINE_RESULT__?: VolumeBrowserBaselineReport;
+    __FLAME_LAB_BASELINE_ERROR__?: string;
+    __FLAME_LAB_APERTURE_CALIBRATION_RESULT__?: VolumeApertureCalibrationReport;
+    __FLAME_LAB_GEOMETRIC_APERTURE_RESULT__?: GeometricApertureReferenceReport;
+    __FLAME_LAB_SMALL_CELL_STUDY_RESULT__?: VolumeSmallCellStudyReport;
+    __FLAME_LAB_SMALL_CELL_GPU_RHS_RESULT__?: VolumeSmallCellGpuRhsDiagnosticReport;
+    __FLAME_LAB_OWNERSHIP_CSR_RESULT__?: import('./volume/smallCellOwnershipRhsDiagnostics').SmallCellOwnershipCsrDiagnosticReport;
+    __FLAME_LAB_PRESSURE_CONVERGENCE_RESULT__?: VolumePressureConvergenceDiagnosticReport;
+    __FLAME_LAB_RIGID_MOTION_RESULT__?: VolumeRigidMotionBoundaryDiagnosticReport;
+    __FLAME_LAB_RIGID_MOTION_CAMPAIGN_RESULT__?: RigidMotionCampaignReport;
+    __FLAME_LAB_RIGID_MOTION_CAMPAIGN_MATRIX_RESULT__?: RigidMotionCampaignMatrixReport;
+    __FLAME_LAB_AGENT_DEBUG__?: AgentDebugSnapshot;
+    /** Latest explicitly stopped HUD profiling session; no GPU readback. */
+    __FLAME_LAB_PERFORMANCE_SESSION__?: import('./diagnostics/performanceSession').PerformanceSessionReport;
+  }
+}
+
+export {};

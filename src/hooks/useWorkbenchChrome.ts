@@ -1,0 +1,689 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { CommandPaletteItem } from '../components/CommandPalette';
+import {
+  cyclePlanarDebugView,
+  cycleVolumeDebugView,
+  cycleVolumeSliceAxis,
+  nudgeSlicePosition,
+} from '../components/debugViewCycle';
+import {
+  VOLUME_BUDGET_PRESETS,
+  VOLUME_LOOK_PRESETS,
+} from '../components/volumeControlConfig';
+import {
+  PLANAR_PERFORMANCE_KEYS,
+  PLANAR_PERFORMANCE_VALUES,
+} from '../components/planarControlPresets';
+import type { BackendMode, FlameControls, VolumeControls, VolumeQuality } from '../types';
+import type { VolumeSceneWorkspace } from './useVolumeSceneWorkspace';
+import {
+  applyBudgetTriad,
+  applySixtyHzLookPreset,
+} from '../workbench/budgetTriad';
+import { loadLookSlots, saveLookSlots } from '../workbench/lookSlots';
+import {
+  createLookSnapshot,
+  lookControlsFromSnapshot,
+} from '../diagnostics/lookSnapshot';
+import {
+  loadWorkbenchPreferences,
+  saveWorkbenchPreferences,
+  type WorkbenchAudienceMode,
+  type WorkbenchDensity,
+  type WorkbenchPreferences,
+} from '../workbench/workbenchPreferences';
+
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"], input, textarea, select'));
+}
+
+export interface UseWorkbenchChromeInput {
+  backend: BackendMode;
+  isVolume: boolean;
+  busyAny: boolean;
+  planarControls: FlameControls;
+  volumeControls: VolumeControls;
+  volumeWorkspace: VolumeSceneWorkspace;
+  updatePlanarControl: <Key extends keyof FlameControls>(key: Key, value: FlameControls[Key]) => void;
+  updateVolumeControl: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void;
+  setVolumeCaptureToken: (updater: (token: number) => number) => void;
+  setPlanarResetToken?: (updater: (token: number) => number) => void;
+}
+
+export function useWorkbenchChrome({
+  backend,
+  isVolume,
+  busyAny,
+  planarControls,
+  volumeControls,
+  volumeWorkspace,
+  updatePlanarControl,
+  updateVolumeControl,
+  setVolumeCaptureToken,
+  setPlanarResetToken,
+}: UseWorkbenchChromeInput) {
+  const [prefs, setPrefs] = useState<WorkbenchPreferences>(loadWorkbenchPreferences);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => saveWorkbenchPreferences(prefs), 120);
+    return () => window.clearTimeout(timer);
+  }, [prefs]);
+
+  const setAudienceMode = useCallback((mode: WorkbenchAudienceMode) => {
+    setPrefs((current) => ({ ...current, audienceMode: mode }));
+  }, []);
+
+  const toggleAudienceMode = useCallback(() => {
+    setPrefs((current) => ({
+      ...current,
+      audienceMode: current.audienceMode === 'creation' ? 'lab' : 'creation',
+    }));
+  }, []);
+
+  const setProfilerDrawerOpen = useCallback((open: boolean) => {
+    setPrefs((current) => ({ ...current, profilerDrawerOpen: open }));
+  }, []);
+
+  const toggleProfilerDrawer = useCallback(() => {
+    setPrefs((current) => ({
+      ...current,
+      profilerDrawerOpen: !current.profilerDrawerOpen,
+    }));
+  }, []);
+
+  const togglePause = useCallback(() => {
+    if (isVolume) {
+      const nextPaused = !volumeControls.paused;
+      updateVolumeControl('paused', nextPaused);
+      // Resuming with speed 0 looks like a dead Play button.
+      if (!nextPaused && volumeControls.simulationSpeed <= 1e-6) {
+        updateVolumeControl('simulationSpeed', 1);
+      }
+    } else {
+      const nextPaused = !planarControls.paused;
+      updatePlanarControl('paused', nextPaused);
+      if (!nextPaused && planarControls.simulationSpeed <= 1e-6) {
+        updatePlanarControl('simulationSpeed', 1);
+      }
+    }
+  }, [
+    isVolume,
+    planarControls.paused,
+    planarControls.simulationSpeed,
+    updatePlanarControl,
+    updateVolumeControl,
+    volumeControls.paused,
+    volumeControls.simulationSpeed,
+  ]);
+
+  const commandPaletteCommands = useMemo((): CommandPaletteItem[] => {
+    const items: CommandPaletteItem[] = [
+      {
+        id: 'toggle-pause',
+        label: (isVolume ? volumeControls.paused : planarControls.paused) ? 'Reprendre' : 'Pause',
+        group: 'Simulation',
+        hint: 'Espace',
+        keywords: ['play', 'pause', 'lecture'],
+        run: togglePause,
+      },
+      {
+        id: 'speed-half',
+        label: 'Vitesse 0,5×',
+        group: 'Simulation',
+        keywords: ['speed', 'lent', 'vitesse'],
+        run: () => {
+          if (isVolume) updateVolumeControl('simulationSpeed', 0.5);
+          else updatePlanarControl('simulationSpeed', 0.5);
+        },
+      },
+      {
+        id: 'speed-one',
+        label: 'Vitesse 1×',
+        group: 'Simulation',
+        keywords: ['speed', 'normal', 'vitesse'],
+        run: () => {
+          if (isVolume) updateVolumeControl('simulationSpeed', 1);
+          else updatePlanarControl('simulationSpeed', 1);
+        },
+      },
+      {
+        id: 'speed-one-half',
+        label: 'Vitesse 1,5×',
+        group: 'Simulation',
+        keywords: ['speed', 'rapide', 'vitesse'],
+        run: () => {
+          if (isVolume) updateVolumeControl('simulationSpeed', 1.5);
+          else updatePlanarControl('simulationSpeed', 1.5);
+        },
+      },
+      {
+        id: 'mode-creation',
+        label: 'Mode Création',
+        group: 'Workbench',
+        hint: 'Masque les diagnostics labo',
+        keywords: ['auteur', 'simple'],
+        run: () => setAudienceMode('creation'),
+      },
+      {
+        id: 'mode-lab',
+        label: 'Mode Labo',
+        group: 'Workbench',
+        hint: 'Diagnostics et campagnes',
+        keywords: ['recherche', 'diagnostic'],
+        run: () => setAudienceMode('lab'),
+      },
+      {
+        id: 'toggle-profiler',
+        label: prefs.profilerDrawerOpen ? 'Fermer le profiler' : 'Ouvrir le profiler',
+        group: 'Workbench',
+        hint: 'P',
+        keywords: ['perf', 'session', 'hud'],
+        run: toggleProfilerDrawer,
+      },
+      {
+        id: 'toggle-density',
+        label: prefs.density === 'compact' ? 'Densité confortable' : 'Densité compacte',
+        group: 'Workbench',
+        keywords: ['espacement', 'comfortable', 'compact'],
+        run: () => setPrefs((current) => ({
+          ...current,
+          density: current.density === 'compact' ? 'comfortable' : 'compact',
+        })),
+      },
+      {
+        id: 'toggle-legend',
+        label: prefs.debugLegendVisible ? 'Masquer la légende debug' : 'Afficher la légende debug',
+        group: 'Diagnostics',
+        keywords: ['légende', 'debug', 'workspace'],
+        run: () => setPrefs((current) => ({
+          ...current,
+          debugLegendVisible: !current.debugLegendVisible,
+        })),
+      },
+      {
+        id: 'debug-next',
+        label: 'Vue diagnostic suivante',
+        group: 'Diagnostics',
+        hint: 'N',
+        keywords: ['debug', 'slice', 'légende', 'beauty'],
+        run: () => {
+          if (isVolume) {
+            updateVolumeControl(
+              'debugView',
+              cycleVolumeDebugView(volumeControls.debugView, 1),
+            );
+          } else {
+            updatePlanarControl(
+              'debugView',
+              cyclePlanarDebugView(planarControls.debugView, 1),
+            );
+          }
+        },
+      },
+      {
+        id: 'debug-beauty',
+        label: 'Vue beauty',
+        group: 'Diagnostics',
+        keywords: ['rendu final', 'beauty'],
+        run: () => {
+          if (isVolume) updateVolumeControl('debugView', 'beauty');
+          else updatePlanarControl('debugView', 'beauty');
+        },
+      },
+      {
+        id: 'look-apply-a',
+        label: 'Look A · appliquer',
+        group: 'Look',
+        keywords: ['ab', 'slot', 'comparer'],
+        disabled: !isVolume || !loadLookSlots().a,
+        run: () => {
+          const snapshot = loadLookSlots().a;
+          if (!snapshot) return;
+          for (const [key, value] of Object.entries(lookControlsFromSnapshot(snapshot))) {
+            updateVolumeControl(key as keyof VolumeControls, value as never);
+          }
+        },
+      },
+      {
+        id: 'look-apply-b',
+        label: 'Look B · appliquer',
+        group: 'Look',
+        keywords: ['ab', 'slot'],
+        disabled: !isVolume || !loadLookSlots().b,
+        run: () => {
+          const snapshot = loadLookSlots().b;
+          if (!snapshot) return;
+          for (const [key, value] of Object.entries(lookControlsFromSnapshot(snapshot))) {
+            updateVolumeControl(key as keyof VolumeControls, value as never);
+          }
+        },
+      },
+      {
+        id: 'look-store-a',
+        label: 'Look A · mémoriser',
+        group: 'Look',
+        disabled: !isVolume,
+        run: () => {
+          const slots = loadLookSlots();
+          saveLookSlots({
+            ...slots,
+            a: createLookSnapshot({ controls: volumeControls, label: 'A' }),
+          });
+        },
+      },
+      {
+        id: 'look-store-b',
+        label: 'Look B · mémoriser',
+        group: 'Look',
+        disabled: !isVolume,
+        run: () => {
+          const slots = loadLookSlots();
+          saveLookSlots({
+            ...slots,
+            b: createLookSnapshot({ controls: volumeControls, label: 'B' }),
+          });
+        },
+      },
+      ...VOLUME_LOOK_PRESETS.map((preset) => ({
+        id: `look-${preset.id}`,
+        label: `Look · ${preset.label}`,
+        group: 'Look',
+        hint: preset.hint,
+        keywords: ['netteté', 'look', 'rendu', preset.id, preset.label.toLowerCase()],
+        disabled: !isVolume,
+        run: () => {
+          if (!isVolume) return;
+          for (const [key, value] of Object.entries(preset.patch)) {
+            updateVolumeControl(key as keyof VolumeControls, value as never);
+          }
+        },
+      })),
+      {
+        id: 'backend-2d',
+        label: 'Basculer Planar 2D',
+        group: 'Backend',
+        disabled: busyAny || !isVolume,
+        run: () => { void volumeWorkspace.actions.changeBackend('planar2d'); },
+      },
+      {
+        id: 'backend-3d',
+        label: 'Basculer Volume 3D',
+        group: 'Backend',
+        disabled: busyAny || isVolume,
+        run: () => { void volumeWorkspace.actions.changeBackend('volume3d'); },
+      },
+    ];
+
+    if (isVolume) {
+      const setQuality = (quality: VolumeQuality) => {
+        void volumeWorkspace.actions.changeQuality(quality);
+      };
+      items.push(
+        {
+          id: 'quality-safe',
+          label: 'Qualité Performance',
+          group: 'Qualité',
+          hint: '1',
+          keywords: ['safe', '60hz'],
+          disabled: busyAny,
+          run: () => setQuality('safe'),
+        },
+        {
+          id: 'quality-balanced',
+          label: 'Qualité Équilibré',
+          group: 'Qualité',
+          hint: '2',
+          disabled: busyAny,
+          run: () => setQuality('balanced'),
+        },
+        {
+          id: 'quality-reference',
+          label: 'Qualité Référence',
+          group: 'Qualité',
+          hint: '3',
+          disabled: busyAny,
+          run: () => setQuality('reference'),
+        },
+        {
+          id: 'quality-high',
+          label: 'Qualité Cinéma',
+          group: 'Qualité',
+          hint: '4',
+          disabled: busyAny,
+          run: () => setQuality('high'),
+        },
+        {
+          id: 'toggle-emission',
+          label: volumeControls.emissionEnabled ? 'Couper l’injection' : 'Autoriser l’injection',
+          group: 'Émission',
+          keywords: ['fuel', 'flamme'],
+          run: () => updateVolumeControl('emissionEnabled', !volumeControls.emissionEnabled),
+        },
+        {
+          id: 'ignite-all',
+          label: 'Tout allumer',
+          group: 'Émission',
+          keywords: ['ignite', 'allumer'],
+          run: () => volumeWorkspace.actions.issueEmitterCommand(
+            { kind: 'ignite-all' },
+            { label: 'Allumer tous les émetteurs', key: 'emitters:ignite-all' },
+          ),
+        },
+        {
+          id: 'extinguish-all',
+          label: 'Tout éteindre',
+          group: 'Émission',
+          keywords: ['extinguish', 'éteindre'],
+          run: () => volumeWorkspace.actions.issueEmitterCommand(
+            { kind: 'extinguish-all' },
+            { label: 'Éteindre tous les émetteurs', key: 'emitters:extinguish-all' },
+          ),
+        },
+        {
+          id: 'undo',
+          label: 'Annuler',
+          group: 'Scène',
+          hint: '⌘Z',
+          disabled: volumeWorkspace.state.history.undoCount <= 0 || busyAny,
+          run: () => { void volumeWorkspace.history.navigate('undo'); },
+        },
+        {
+          id: 'redo',
+          label: 'Rétablir',
+          group: 'Scène',
+          hint: '⇧⌘Z',
+          disabled: volumeWorkspace.state.history.redoCount <= 0 || busyAny,
+          run: () => { void volumeWorkspace.history.navigate('redo'); },
+        },
+        {
+          id: 'reset-runtime',
+          label: 'Réinitialiser les champs',
+          group: 'Scène',
+          keywords: ['reset', 'vider'],
+          run: () => volumeWorkspace.actions.resetRuntime(),
+        },
+        {
+          id: 'capture',
+          label: 'Capture HQ (défauts)',
+          group: 'Rendu',
+          keywords: ['screenshot', 'png', 'seed'],
+          run: () => setVolumeCaptureToken((token) => token + 1),
+        },
+        {
+          id: 'look-60hz',
+          label: 'Preset 60 Hz look',
+          group: 'Budget',
+          keywords: ['60', 'fps', 'look', 'safe', 'fluide'],
+          disabled: busyAny,
+          run: () => {
+            const patch = applySixtyHzLookPreset();
+            for (const [key, value] of Object.entries(patch)) {
+              updateVolumeControl(key as keyof VolumeControls, value as never);
+            }
+            void volumeWorkspace.actions.changeQuality('safe');
+          },
+        },
+        ...VOLUME_BUDGET_PRESETS.map((preset) => ({
+          id: `budget-${preset.id}`,
+          label: `Budget · ${preset.label}`,
+          group: 'Budget',
+          hint: preset.hint,
+          keywords: ['budget', 'look', 'physique', 'simu', preset.id],
+          run: () => {
+            for (const [key, value] of Object.entries(preset.patch)) {
+              updateVolumeControl(key as keyof VolumeControls, value as never);
+            }
+          },
+        })),
+        {
+          id: 'budget-look',
+          label: 'Budget triad · Look',
+          group: 'Budget',
+          keywords: ['triad', 'look'],
+          run: () => {
+            for (const [key, value] of Object.entries(applyBudgetTriad(0.15))) {
+              updateVolumeControl(key as keyof VolumeControls, value as never);
+            }
+          },
+        },
+        {
+          id: 'budget-physics',
+          label: 'Budget triad · Physique',
+          group: 'Budget',
+          keywords: ['triad', 'physique'],
+          run: () => {
+            for (const [key, value] of Object.entries(applyBudgetTriad(0.9))) {
+              updateVolumeControl(key as keyof VolumeControls, value as never);
+            }
+          },
+        },
+        {
+          id: 'camera-follow-on',
+          label: volumeControls.cameraFollowEmitter
+            ? 'Caméra : arrêter le suivi'
+            : 'Caméra : suivre l’émetteur',
+          group: 'Caméra',
+          keywords: ['follow', 'suivre', 'camera'],
+          run: () => updateVolumeControl(
+            'cameraFollowEmitter',
+            !volumeControls.cameraFollowEmitter,
+          ),
+        },
+        {
+          id: 'quality-policy-auto',
+          label: 'Politique qualité · Auto',
+          group: 'Budget',
+          keywords: ['hybrid', 'auto'],
+          run: () => updateVolumeControl('qualityPolicy', 'auto'),
+        },
+        {
+          id: 'quality-policy-fixed',
+          label: 'Politique qualité · Fixe',
+          group: 'Budget',
+          keywords: ['hybrid', 'fixed', 'fixe'],
+          run: () => updateVolumeControl('qualityPolicy', 'fixed'),
+        },
+      );
+    } else if (setPlanarResetToken) {
+      items.push(
+        {
+          id: 'reset-planar',
+          label: 'Réinitialiser le champ 2D',
+          group: 'Simulation',
+          keywords: ['reset', 'vider'],
+          run: () => setPlanarResetToken((token) => token + 1),
+        },
+        {
+          id: 'look-60hz-planar',
+          label: 'Preset 60 Hz · 2D',
+          group: 'Budget',
+          keywords: ['60', 'fps', 'look', 'perf', 'multigrille'],
+          run: () => {
+            for (const key of PLANAR_PERFORMANCE_KEYS) {
+              updatePlanarControl(key, PLANAR_PERFORMANCE_VALUES[key]);
+            }
+          },
+        },
+      );
+    }
+
+    return items;
+  }, [
+    busyAny,
+    isVolume,
+    planarControls.debugView,
+    planarControls.paused,
+    prefs.density,
+    prefs.debugLegendVisible,
+    prefs.profilerDrawerOpen,
+    setAudienceMode,
+    setPlanarResetToken,
+    setVolumeCaptureToken,
+    togglePause,
+    toggleProfilerDrawer,
+    updatePlanarControl,
+    updateVolumeControl,
+    volumeControls,
+    volumeControls.cameraFollowEmitter,
+    volumeControls.debugView,
+    volumeControls.emissionEnabled,
+    volumeControls.paused,
+    volumeWorkspace.actions,
+    volumeWorkspace.history,
+    volumeWorkspace.state.history.redoCount,
+    volumeWorkspace.state.history.undoCount,
+  ]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const meta = event.metaKey || event.ctrlKey;
+      if (meta && (event.key === 'k' || event.key === 'K')) {
+        event.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+        return;
+      }
+      if (commandPaletteOpen) return;
+      if (isEditableKeyboardTarget(event.target)) return;
+
+      if (meta && event.key.toLowerCase() === 'z') {
+        if (!isVolume || busyAny) return;
+        event.preventDefault();
+        void volumeWorkspace.history.navigate(event.shiftKey ? 'redo' : 'undo');
+        return;
+      }
+
+      if (event.key === ' ' || event.code === 'Space') {
+        event.preventDefault();
+        togglePause();
+        return;
+      }
+
+      if (!meta && (event.key === 'l' || event.key === 'L')) {
+        event.preventDefault();
+        toggleAudienceMode();
+        return;
+      }
+
+      if (!meta && (event.key === 'p' || event.key === 'P')) {
+        event.preventDefault();
+        toggleProfilerDrawer();
+        return;
+      }
+
+      // N = next debug view (D is ZQSD right strafe — do not steal it on mode switch).
+      if (!meta && (event.code === 'KeyN' || event.key === 'n' || event.key === 'N')) {
+        event.preventDefault();
+        const delta = event.shiftKey ? -1 : 1;
+        if (isVolume) {
+          updateVolumeControl(
+            'debugView',
+            cycleVolumeDebugView(volumeControls.debugView, delta),
+          );
+        } else {
+          updatePlanarControl(
+            'debugView',
+            cyclePlanarDebugView(planarControls.debugView, delta),
+          );
+        }
+        return;
+      }
+
+      if (!meta && isVolume && (event.key === 'x' || event.key === 'X')) {
+        event.preventDefault();
+        updateVolumeControl(
+          'sliceAxis',
+          cycleVolumeSliceAxis(volumeControls.sliceAxis, event.shiftKey ? -1 : 1),
+        );
+        return;
+      }
+
+      if (!meta && isVolume && (event.key === '[' || event.key === ']')) {
+        event.preventDefault();
+        updateVolumeControl(
+          'slicePosition',
+          nudgeSlicePosition(volumeControls.slicePosition, event.key === ']' ? 1 : -1),
+        );
+        return;
+      }
+
+      if (!meta && isVolume && !busyAny) {
+        if (event.key === '1') {
+          event.preventDefault();
+          void volumeWorkspace.actions.changeQuality('safe');
+        } else if (event.key === '2') {
+          event.preventDefault();
+          void volumeWorkspace.actions.changeQuality('balanced');
+        } else if (event.key === '3') {
+          event.preventDefault();
+          void volumeWorkspace.actions.changeQuality('reference');
+        } else if (event.key === '4') {
+          event.preventDefault();
+          void volumeWorkspace.actions.changeQuality('high');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    busyAny,
+    commandPaletteOpen,
+    isVolume,
+    planarControls.debugView,
+    toggleAudienceMode,
+    togglePause,
+    toggleProfilerDrawer,
+    updatePlanarControl,
+    updateVolumeControl,
+    volumeControls.debugView,
+    volumeControls.sliceAxis,
+    volumeControls.slicePosition,
+    volumeWorkspace.actions,
+    volumeWorkspace.history,
+  ]);
+
+  const paused = isVolume ? volumeControls.paused : planarControls.paused;
+  const dismissOnboarding = useCallback(() => {
+    setPrefs((current) => ({ ...current, onboardingDismissed: true }));
+  }, []);
+
+  const setDensity = useCallback((density: WorkbenchDensity) => {
+    setPrefs((current) => ({ ...current, density }));
+  }, []);
+
+  const toggleDensity = useCallback(() => {
+    setPrefs((current) => ({
+      ...current,
+      density: current.density === 'compact' ? 'comfortable' : 'compact',
+    }));
+  }, []);
+
+  const setDebugLegendVisible = useCallback((visible: boolean) => {
+    setPrefs((current) => ({ ...current, debugLegendVisible: visible }));
+  }, []);
+
+  return {
+    audienceMode: prefs.audienceMode,
+    profilerDrawerOpen: prefs.profilerDrawerOpen,
+    onboardingDismissed: prefs.onboardingDismissed,
+    density: prefs.density,
+    debugLegendVisible: prefs.debugLegendVisible,
+    setDensity,
+    toggleDensity,
+    setDebugLegendVisible,
+    dismissOnboarding,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    commandPaletteCommands,
+    toggleAudienceMode,
+    toggleProfilerDrawer,
+    setProfilerDrawerOpen,
+    togglePause,
+    paused,
+    backend,
+  };
+}

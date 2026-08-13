@@ -1,0 +1,174 @@
+/**
+ * Look A/B fingerprinting for authoring comparisons.
+ * Pure / CPU-only: no GPU, no scene assets, no field payloads.
+ */
+
+import type { VolumeControls } from '../types';
+
+export const LOOK_SNAPSHOT_METHOD = 'flame-lab-look-snapshot-v1' as const;
+export const LOOK_COMPARISON_METHOD = 'flame-lab-look-comparison-v1' as const;
+
+/** Controls that affect beauty look without changing collision topology. */
+export const LOOK_FINGERPRINT_KEYS = [
+  'qualityPolicy',
+  'raySteps',
+  'renderScale',
+  'denoise',
+  'denoiseStrength',
+  'denoiseMode',
+  'temporalDenoise',
+  'temporalDenoiseDamp',
+  'sharpen',
+  'sharpenAmount',
+  'toneLut',
+  'bloom',
+  'bloomStrength',
+  'bloomRadius',
+  'bloomThreshold',
+  'fireIntensity',
+  'glowSpread',
+  'shadowAbsorption',
+  'shadowAmbient',
+  'asymmetry',
+  'powderStrength',
+  'multiScattering',
+  'saturation',
+  'fireHue',
+  'fireStartColor',
+  'fireMidColor',
+  'fireEndColor',
+  'exposure',
+  'pointLightIntensity',
+  'keyLightIntensity',
+] as const satisfies readonly (keyof VolumeControls)[];
+
+export type LookFingerprintKey = (typeof LOOK_FINGERPRINT_KEYS)[number];
+
+export type LookFingerprint = {
+  method: typeof LOOK_SNAPSHOT_METHOD;
+  values: { [Key in LookFingerprintKey]: VolumeControls[Key] };
+};
+
+export interface LookSnapshot {
+  method: typeof LOOK_SNAPSHOT_METHOD;
+  schemaVersion: 1;
+  label: string;
+  capturedAt: string;
+  fingerprint: LookFingerprint;
+  note?: string;
+  /** Optional PNG file name when a capture was paired. */
+  captureFileName?: string | null;
+}
+
+export interface LookFieldDelta {
+  key: LookFingerprintKey;
+  a: VolumeControls[LookFingerprintKey];
+  b: VolumeControls[LookFingerprintKey];
+}
+
+export interface LookComparisonReport {
+  method: typeof LOOK_COMPARISON_METHOD;
+  schemaVersion: 1;
+  generatedAt: string;
+  a: LookSnapshot;
+  b: LookSnapshot;
+  identical: boolean;
+  deltas: LookFieldDelta[];
+  summary: string;
+}
+
+function finite(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+export function createLookFingerprint(controls: VolumeControls): LookFingerprint {
+  const values = {} as LookFingerprint['values'];
+  for (const key of LOOK_FINGERPRINT_KEYS) {
+    values[key] = controls[key] as never;
+  }
+  return { method: LOOK_SNAPSHOT_METHOD, values };
+}
+
+export function createLookSnapshot(input: {
+  controls: VolumeControls;
+  label: string;
+  note?: string;
+  captureFileName?: string | null;
+  capturedAt?: string;
+}): LookSnapshot {
+  return {
+    method: LOOK_SNAPSHOT_METHOD,
+    schemaVersion: 1,
+    label: String(input.label || 'look').slice(0, 80),
+    capturedAt: input.capturedAt ?? new Date().toISOString(),
+    fingerprint: createLookFingerprint(input.controls),
+    note: input.note ? String(input.note).slice(0, 400) : undefined,
+    captureFileName: input.captureFileName ?? null,
+  };
+}
+
+export function compareLookSnapshots(a: LookSnapshot, b: LookSnapshot): LookComparisonReport {
+  const deltas: LookFieldDelta[] = [];
+  for (const key of LOOK_FINGERPRINT_KEYS) {
+    const left = a.fingerprint.values[key];
+    const right = b.fingerprint.values[key];
+    const same = typeof left === 'number' && typeof right === 'number'
+      ? Math.abs(finite(left, 0) - finite(right, 0)) < 1e-6
+      : left === right;
+    if (!same) {
+      deltas.push({ key, a: left, b: right });
+    }
+  }
+  const identical = deltas.length === 0;
+  const summary = identical
+    ? 'Looks A et B sont identiques sur les contrôles de rendu.'
+    : `${deltas.length} différence(s) look : ${deltas.slice(0, 6).map((d) => d.key).join(', ')}${
+      deltas.length > 6 ? '…' : ''
+    }`;
+  return {
+    method: LOOK_COMPARISON_METHOD,
+    schemaVersion: 1,
+    generatedAt: new Date().toISOString(),
+    a,
+    b,
+    identical,
+    deltas,
+    summary,
+  };
+}
+
+export function parseLookSnapshot(raw: unknown): LookSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Partial<LookSnapshot>;
+  if (value.method !== LOOK_SNAPSHOT_METHOD) return null;
+  if (value.schemaVersion !== 1) return null;
+  if (!value.fingerprint || value.fingerprint.method !== LOOK_SNAPSHOT_METHOD) return null;
+  const values = value.fingerprint.values;
+  if (!values || typeof values !== 'object') return null;
+  try {
+    return createLookSnapshot({
+      controls: values as VolumeControls,
+      label: String(value.label || 'look'),
+      note: value.note,
+      captureFileName: value.captureFileName ?? null,
+      capturedAt: typeof value.capturedAt === 'string' ? value.capturedAt : undefined,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Patch of look-only controls to restore a stored slot. */
+export function lookControlsFromSnapshot(snapshot: LookSnapshot): Partial<VolumeControls> {
+  return { ...snapshot.fingerprint.values };
+}
+
+export function lookSnapshotFileName(label: string, timestamp = new Date()): string {
+  const safe = String(label || 'look')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'look';
+  const stamp = timestamp.toISOString().replaceAll(':', '-').replace(/\.\d{3}Z$/, 'Z');
+  return `flame-lab-look-${safe}-${stamp}.json`;
+}

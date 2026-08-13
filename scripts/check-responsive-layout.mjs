@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const stage = await readFile(new URL('../src/app-shell/AppViewportStage.tsx', import.meta.url), 'utf8');
+const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+const appBar = await readFile(new URL('../src/components/WorkbenchAppBar.tsx', import.meta.url), 'utf8');
+const appShell = await readFile(new URL('../src/app-shell/AppShell.tsx', import.meta.url), 'utf8');
+
+function sliceBetween(source, startMarker, endMarker) {
+  const start = source.indexOf(startMarker);
+  assert.notEqual(start, -1, `marqueur absent: ${startMarker}`);
+  const end = source.indexOf(endMarker, start + startMarker.length);
+  assert.notEqual(end, -1, `marqueur absent: ${endMarker}`);
+  return source.slice(start, end);
+}
+
+const topOverlay = sliceBetween(
+  stage,
+  '<div className="viewport-overlay-top">',
+  '</div>\n\n      <ViewportToolbar',
+);
+assert.match(topOverlay, /<ViewportTitle/);
+assert.match(topOverlay, /<PerformanceHud/);
+
+assert.match(stage, /ViewportToolbar/);
+assert.match(appBar, /workbench-app-bar__backend/);
+assert.match(appBar, /onSimulationSpeedChange/);
+assert.match(appBar, /simulationSpeed/);
+assert.match(appBar, /onResetSimulation/);
+assert.match(appBar, /formatSimTimecode|workbench-app-bar__timecode/);
+assert.match(appBar, /onApplySixtyHzLook|60 Hz/);
+assert.match(appShell, /WorkbenchStatusStrip/);
+assert.match(
+  await readFile(new URL('../src/components/VolumeControlPanel.tsx', import.meta.url), 'utf8'),
+  /VolumeSelectionInspector/,
+);
+
+const bottomOverlay = sliceBetween(
+  stage,
+  '<div className="viewport-overlay-bottom">',
+  '<VolumeOperationOverlays',
+);
+assert.match(bottomOverlay, /className=\{`runtime-status/);
+assert.match(bottomOverlay, /<DebugViewLegend/);
+assert.match(bottomOverlay, /ViewportInteractionHint|className="interaction-hint"/);
+assert.match(stage, /className="interaction-hint"/);
+
+assert.match(styles, /container-name:\s*flame-viewport/);
+assert.match(styles, /container-type:\s*inline-size/);
+assert.match(styles, /@container flame-viewport \(max-width: 760px\)/);
+assert.match(styles, /min-height:\s*clamp\(360px, 66dvh, 720px\)/);
+assert.match(styles, /\.viewport-overlay-bottom\s*>\s*\*\s*\{[\s\S]*?pointer-events:\s*auto/);
+assert.match(styles, /\.runtime-status\s*>\s*span:last-child\s*\{[\s\S]*?overflow-wrap:\s*anywhere/);
+assert.match(styles, /\.viewport-backdrop-pattern\s*\{[\s\S]*?pointer-events:\s*none/);
+assert.match(styles, /data-background-pattern='grid'/);
+assert.match(styles, /data-background-pattern='dots'/);
+assert.match(styles, /data-background-pattern='checker'/);
+assert.doesNotMatch(styles, /@media\s*\(max-width:\s*1100px\)\s*\{\s*\.diagnostic-hud\s*\{\s*display:\s*none/);
+assert.match(styles, /\.diagnostic-hud dl\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5/);
+assert.match(styles, /\.workbench-status-strip\s*\{/);
+assert.match(styles, /\.viewport-camera-overlay\s*\{/);
+assert.match(styles, /\.budget-triad\s*\{/);
+
+const dialKitDropdown = sliceBetween(
+  styles,
+  '.dialkit-inline-host .dialkit-select-dropdown {',
+  '.dialkit-inline-host .dialkit-select-option {',
+);
+assert.match(dialKitDropdown, /background:\s*#151519/);
+assert.match(dialKitDropdown, /max-height:\s*min\(240px, 40vh\)/);
+assert.match(dialKitDropdown, /overflow-y:\s*auto/);
+
+// Single panel scrollport is .panel-shell; content wrapper must not trap scroll.
+assert.match(styles, /\.panel-shell\s*\{[\s\S]*?overflow-y:\s*(?:auto|scroll)/);
+assert.match(styles, /\.panel-shell__scroll\s*\{[\s\S]*?overflow:\s*visible\s*!important/);
+const panelWheel = await readFile(new URL('../src/hooks/usePanelShellWheelScroll.ts', import.meta.url), 'utf8');
+assert.match(panelWheel, /usePanelShellWheelScroll/);
+assert.match(panelWheel, /shell\.scrollTop \+= event\.deltaY/);
+assert.doesNotMatch(
+  styles,
+  /\.panel-shell__scroll:has\(\.dialkit-select-dropdown\)[\s\S]*?overflow:\s*visible/,
+  'le scroll du panneau ne doit pas être désactivé par un select DialKit ouvert',
+);
+
+assert.doesNotMatch(
+  `${stage}\n${styles}`,
+  /\b(?:GPUBuffer|GPUTexture|mapAsync|copyTextureToBuffer)\b/,
+  'le contrat responsive ne doit ajouter aucune ressource ou lecture GPU',
+);
+
+console.log('Responsive layout contract check passed.');

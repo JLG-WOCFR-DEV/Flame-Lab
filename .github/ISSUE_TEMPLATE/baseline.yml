@@ -1,0 +1,54 @@
+name: Baseline / environment failure
+description: Reproduction d’un échec d’installation, build, shader ou runtime WebGPU.
+title: "[Baseline] "
+labels: [baseline]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Catégorie
+      options:
+        - ENVIRONMENT
+        - DEPENDENCY
+        - SOURCE
+        - SHADER
+        - GPU_RUNTIME
+        - DOCUMENTATION
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environnement
+      description: OS, CPU, RAM, GPU/pilote, navigateur, Node/npm, slangc.
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Commandes exactes
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Sortie exacte
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Résultat attendu
+    validations:
+      required: true
+  - type: checkboxes
+    id: claims
+    attributes:
+      label: Vérification
+      options:
+        - label: Je distingue les tests exécutés des tests non exécutés.
+          required: true
+        - label: Le défaut est reproductible sur le commit indiqué.
+          required: true

@@ -1,0 +1,15 @@
+node_modules
+dist
+.vite
+.shader-build
+*.log
+.DS_Store
+artifacts/
+coverage/
+*.tsbuildinfo
+references/upstream/threejs-r185/.source.tmp-*
+.playwright-cli/
+.impeccable/
+output/
+validation-artifacts/*
+!validation-artifacts/README.md

@@ -1,0 +1,342 @@
+import { DialRoot } from 'dialkit';
+import type { VolumeControls, VolumeQuality } from '../../types';
+import { VOLUME_QUALITY_PROFILES } from '../../volume/quality';
+import type { RuntimeMetricsStore } from '../../metrics/runtimeMetricsStore';
+import { ControlHelp, ControlSection, ResetButton, Slider } from '../ControlPrimitives';
+import { VolumeDialBridge, VolumeLookExtras } from '../VolumeDialBridge';
+import {
+  DEFAULT_VOLUME_CONTROLS,
+  VOLUME_CONTROL_GROUPS,
+  VOLUME_LOOK_PRESETS,
+  type VolumeLookPresetId,
+} from '../volumeControlConfig';
+import { toneLutLabel } from '../../volume/toneLut';
+import {
+  applyVolumeControlGroup,
+  type VolumeControlChange,
+} from '../volumePanelShared';
+import { useEffect, useState } from 'react';
+import { useVolumeMetrics } from '../../metrics/runtimeMetricsStore';
+import { ViewportAppearanceControls } from '../ViewportAppearanceControls';
+import type { ViewportAppearance } from '../../viewport/viewportAppearance';
+import {
+  compareLookSnapshots,
+  createLookSnapshot,
+  lookControlsFromSnapshot,
+  lookSnapshotFileName,
+  type LookSnapshot,
+} from '../../diagnostics/lookSnapshot';
+import { downloadJson } from '../../utils/downloadBlob';
+import { LOOK_SLOTS_CHANGE_EVENT, loadLookSlots, saveLookSlots } from '../../workbench/lookSlots';
+
+const RAYMARCH_OPT_IN_PRESETS = [
+  { steps: 64, label: '64 · Détail', title: 'Détail élevé · coût GPU modéré' },
+  { steps: 128, label: '128 · Fin', title: 'Très haute qualité · coût GPU élevé' },
+  { steps: 192, label: '192 · Cinéma', title: 'Cinéma opt-in · coût GPU très élevé' },
+  { steps: 256, label: '256 · Extrême', title: 'Extrême · coût GPU maximal, usage ponctuel' },
+] as const;
+
+function HybridRuntimeNotice({
+  controls,
+  metricsStore,
+}: {
+  controls: VolumeControls;
+  metricsStore: RuntimeMetricsStore;
+}) {
+  const metrics = useVolumeMetrics(metricsStore);
+  if (!metrics.adaptiveRayActive) return null;
+  return (
+    <p className="control-note" data-tone="warn">
+      Hybrid <strong>{metrics.hybridMode ?? '—'}</strong>
+      {' · '}ray {metrics.effectiveRaySteps}/{controls.raySteps}
+      {' · '}pression {metrics.effectivePressureIterations ?? '—'}/{controls.pressureIterations}
+      {' · '}scale {(metrics.effectiveRenderScale ?? controls.renderScale).toFixed(2)}
+      {' · '}sub≤{metrics.maxSubstepsBudget ?? '—'}
+      {' · '}rétention {((metrics.hybridQualityRetention ?? 1) * 100).toFixed(0)}&nbsp;%
+    </p>
+  );
+}
+
+interface VolumeLookCategoryProps {
+  controls: VolumeControls;
+  quality: VolumeQuality;
+  metricsStore: RuntimeMetricsStore;
+  onChange: VolumeControlChange;
+  viewportAppearance: ViewportAppearance;
+  onViewportAppearanceChange: (appearance: ViewportAppearance) => void;
+}
+
+export function VolumeLookCategory({
+  controls,
+  quality,
+  metricsStore,
+  onChange,
+  viewportAppearance,
+  onViewportAppearanceChange,
+}: VolumeLookCategoryProps) {
+  const profile = VOLUME_QUALITY_PROFILES[quality];
+  const [lookSlots, setLookSlots] = useState(loadLookSlots);
+  useEffect(() => {
+    const sync = () => setLookSlots(loadLookSlots());
+    window.addEventListener(LOOK_SLOTS_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(LOOK_SLOTS_CHANGE_EVENT, sync);
+  }, []);
+  const lookA = lookSlots.a;
+  const lookB = lookSlots.b;
+  const lookCompare = lookA && lookB ? compareLookSnapshots(lookA, lookB) : null;
+  const commitSlots = (next: { a: LookSnapshot | null; b: LookSnapshot | null }) => {
+    setLookSlots(next);
+    saveLookSlots(next);
+  };
+  const storeSlot = (slot: 'a' | 'b') => {
+    commitSlots({
+      ...lookSlots,
+      [slot]: createLookSnapshot({ controls, label: slot.toUpperCase() }),
+    });
+  };
+  const applySlot = (snapshot: LookSnapshot | null) => {
+    if (!snapshot) return;
+    for (const [key, value] of Object.entries(lookControlsFromSnapshot(snapshot))) {
+      onChange(key as keyof VolumeControls, value as never);
+    }
+  };
+  return (
+    <>
+      <ViewportAppearanceControls
+        appearance={viewportAppearance}
+        onChange={onViewportAppearanceChange}
+      />
+
+      <div className="look-ab-bar" role="group" aria-label="Look A / B">
+        {(['a', 'b'] as const).map((slot) => {
+          const snapshot = slot === 'a' ? lookA : lookB;
+          return (
+            <div key={slot} className="look-ab-bar__slot">
+              <button
+                type="button"
+                className="secondary-button"
+                data-filled={snapshot ? 'true' : 'false'}
+                data-tip={snapshot
+                  ? `Appliquer ${slot.toUpperCase()} · ray ${snapshot.fingerprint.values.raySteps}`
+                  : `Mémoriser le look courant dans ${slot.toUpperCase()}`}
+                onClick={() => (snapshot ? applySlot(snapshot) : storeSlot(slot))}
+              >
+                {slot.toUpperCase()}
+                {snapshot
+                  ? ` · ray ${snapshot.fingerprint.values.raySteps}`
+                  : ' · vide'}
+              </button>
+              {snapshot && (
+                <button
+                  type="button"
+                  className="text-button"
+                  data-tip={`Écraser ${slot.toUpperCase()} avec le look courant`}
+                  aria-label={`Écraser le slot ${slot.toUpperCase()}`}
+                  onClick={() => storeSlot(slot)}
+                >
+                  ↻
+                </button>
+              )}
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          className="text-button"
+          disabled={!lookCompare}
+          data-tip="Exporter la comparaison JSON (pas de PNG, pas de GPU)"
+          onClick={() => {
+            if (!lookCompare) return;
+            downloadJson(lookSnapshotFileName('compare-ab'), lookCompare);
+          }}
+        >
+          Δ
+        </button>
+      </div>
+      {lookCompare && (
+        <p className="control-note control-note--compact" data-tone={lookCompare.identical ? 'ok' : 'warn'}>
+          {lookCompare.summary}
+        </p>
+      )}
+
+      <Slider
+        label={`Courbe tonale · ${toneLutLabel(controls.toneLut)}`}
+        value={controls.toneLut}
+        min={0}
+        max={1}
+        step={0.01}
+        digits={2}
+        valueText={(value) => toneLutLabel(value)}
+        onChange={(value) => onChange('toneLut', value)}
+      />
+      <p className="control-note control-note--compact" data-tip="Contraste filmique après ACES. N’altère pas l’absorption volumétrique.">
+        Doux · ACES · Contrasté — look seulement, pas Beer–Lambert.
+      </p>
+
+      <div className="dialkit-control-card">
+        <div className="dialkit-control-card__header">
+          <div className="dialkit-control-card__heading">
+            <div className="dialkit-control-card__heading-row">
+              <h3>Rendu volumétrique</h3>
+              <ControlHelp
+                label="Aide · rendu volumétrique"
+                tip="Netteté : coupe le flou spatial, temporel léger (GPU after-image) + RCAS. Doux : denoise bilatéral (bords). Cinéma : plus de pas/scale (coût GPU). 192/256 pas = budgets manuels opt-in, jamais auto par profil."
+              />
+            </div>
+          </div>
+        </div>
+        <div className="dialkit-inline-host" data-folder="Rendu">
+          <VolumeDialBridge controls={controls} onChange={onChange} folder="Rendu" />
+          <DialRoot mode="inline" theme="dark" productionEnabled defaultOpen />
+        </div>
+        <div className="preset-row preset-row--three" role="group" aria-label="Presets look">
+          {VOLUME_LOOK_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              data-tip={preset.hint}
+              data-look-preset={preset.id as VolumeLookPresetId}
+              onClick={() => {
+                for (const [key, value] of Object.entries(preset.patch)) {
+                  onChange(key as keyof typeof controls, value as never);
+                }
+              }}
+            >
+              <span>{preset.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="preset-row preset-row--four preset-row--raymarch" role="group" aria-label="Paliers raymarch manuels">
+          {RAYMARCH_OPT_IN_PRESETS.map((preset) => (
+            <button
+              key={preset.steps}
+              type="button"
+              data-active={controls.raySteps === preset.steps ? 'true' : 'false'}
+              aria-pressed={controls.raySteps === preset.steps}
+              data-tip={preset.title}
+              onClick={() => onChange('raySteps', preset.steps)}
+            >
+              <span>{preset.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="dialkit-reset-row" aria-label="Réinitialiser un groupe de rendu">
+          <span>Réinitialiser</span>
+          <ResetButton
+            label="Qualité"
+            onClick={() => applyVolumeControlGroup(onChange, {
+              qualityPolicy: DEFAULT_VOLUME_CONTROLS.qualityPolicy,
+              adaptiveSimulationQuality: DEFAULT_VOLUME_CONTROLS.adaptiveSimulationQuality,
+              pressureIterations: profile.defaultPressureIterations,
+              raySteps: profile.defaultRaySteps,
+              renderScale: profile.defaultRenderScale,
+              denoise: profile.defaultDenoise,
+              denoiseStrength: DEFAULT_VOLUME_CONTROLS.denoiseStrength,
+              sharpen: profile.defaultSharpen,
+              sharpenAmount: profile.defaultSharpenAmount,
+            })}
+          />
+          <ResetButton label="Feu" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookFire)} />
+          <ResetButton label="Ombres" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookShadow)} />
+          <ResetButton label="Post-process" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookPost)} />
+          <ResetButton label="Lumières" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookLights)} />
+        </div>
+      </div>
+
+      <ControlSection
+        title="Budget hybride & anti-grain"
+        defaultOpen={false}
+        hint="Plus de pas + dither blue-noise + denoise soft. Hybride CPU/GPU : le CPU lit les timestamps et assouplit ray/scale sans muter les curseurs. Pression/sous-pas s’adaptent seulement si « Adaptation simulation » est on. Mode Fixe = budgets exacts."
+      >
+        <HybridRuntimeNotice controls={controls} metricsStore={metricsStore} />
+      </ControlSection>
+
+      <ControlSection
+        title="Ombre volumétrique"
+        defaultOpen={false}
+        action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookShadow)} />}
+      >
+        <Slider label="Powder" value={controls.powderStrength} min={0} max={1} step={0.01} onChange={(value) => onChange('powderStrength', value)} />
+        <Slider label="Asymétrie phase" value={controls.asymmetry} min={-0.5} max={0.5} step={0.01} onChange={(value) => onChange('asymmetry', value)} />
+      </ControlSection>
+
+      <ControlSection
+        title="Post-process"
+        defaultOpen={false}
+        hint="Temporel = historique GPU (pas de readback). Un damp trop haut laisse des traînées sur panaches rapides. RCAS restaure le micro-contraste sans remonter la grille."
+        action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookPost)} />}
+      >
+        <label className="toggle-row">
+          <span>Denoise spatial</span>
+          <input
+            type="checkbox"
+            checked={controls.denoise}
+            onChange={(event) => onChange('denoise', event.currentTarget.checked)}
+          />
+        </label>
+        <label className="select-row">
+          <span>Noyau spatial</span>
+          <select
+            value={controls.denoiseMode}
+            disabled={!controls.denoise}
+            onChange={(event) => onChange(
+              'denoiseMode',
+              event.currentTarget.value as 'gaussian' | 'bilateral',
+            )}
+          >
+            <option value="bilateral">Bilatéral · bords préservés</option>
+            <option value="gaussian">Gaussian · plus doux</option>
+          </select>
+        </label>
+        <label className="toggle-row">
+          <span>Denoise temporel (after-image)</span>
+          <input
+            type="checkbox"
+            checked={controls.temporalDenoise}
+            onChange={(event) => onChange('temporalDenoise', event.currentTarget.checked)}
+          />
+        </label>
+        <Slider
+          label="Persistance temporelle"
+          value={controls.temporalDenoiseDamp}
+          min={0.5}
+          max={0.95}
+          step={0.01}
+          digits={2}
+          onChange={(value) => onChange('temporalDenoiseDamp', value)}
+        />
+        <label className="toggle-row">
+          <span>Accentuation RCAS</span>
+          <input
+            type="checkbox"
+            checked={controls.sharpen}
+            onChange={(event) => onChange('sharpen', event.currentTarget.checked)}
+          />
+        </label>
+        <Slider
+          label="Force accentuation"
+          value={controls.sharpenAmount}
+          min={0}
+          max={1}
+          step={0.01}
+          digits={2}
+          onChange={(value) => onChange('sharpenAmount', value)}
+        />
+        <Slider label="Rayon bloom" value={controls.bloomRadius} min={0} max={2} step={0.05} onChange={(value) => onChange('bloomRadius', value)} />
+        <Slider label="Seuil bloom" value={controls.bloomThreshold} min={0} max={2} step={0.05} onChange={(value) => onChange('bloomThreshold', value)} />
+      </ControlSection>
+
+      <ControlSection
+        title="Lumières scène"
+        defaultOpen={false}
+        action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookLights)} />}
+      >
+        <Slider label="Émissif mesh" value={controls.teapotEmissive} min={0} max={4} step={0.01} onChange={(value) => onChange('teapotEmissive', value)} />
+      </ControlSection>
+
+      <ControlSection title="Vue diagnostic" defaultOpen={false}>
+        <VolumeLookExtras controls={controls} onChange={onChange} />
+      </ControlSection>
+    </>
+  );
+}

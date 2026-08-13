@@ -1,0 +1,1399 @@
+# Changelog
+
+## 0.6.6-alpha.3+macOS — copy 2D honnête après densify — 2026-08-13
+
+### Changé
+
+- Zoom 2D : plus « grille MAC inchangée » par défaut. Au focus, copy **MAC 1024² + reset honnête** ;
+- badge strip `crop UV` si scale > 1 (le seuil `< 0,995` ne se déclenchait jamais) ;
+- badge `reset MAC` quand la grille live dépasse 768².
+
+### Note
+
+- `?planarDensify=0` garde l’ancienne copy crop-only. C6 MG 3D reste hors chemin (gate Win/NVIDIA).
+
+## 0.6.6-alpha.3+macOS — C4 densify on + C5 timestamps 2D — 2026-08-13
+
+### Ajouté / Changé
+
+- **C4** — `ENABLE_PLANAR_MAC_DENSIFY = true` après proto blit + smoke (y compris hard-refresh). Overlay = MAC post-rebuild. Reset honnête des champs. `?planarDensify=0` reste un rollback ;
+- **C5** — capture GPU Planar2D visible (Labo / drawer) : query native + rAF, médiane ×5, export JSON. Pas `resolveTimestampsAsync` Three comme baseline.
+
+### Note
+
+- Densify 2D réinitialise les champs MAC. Pas un remap conservatif. Pas de claim FPS.
+
+## 0.6.6-alpha.3+macOS — C4 proto blit display 2D — 2026-08-13
+
+### Ajouté / Changé
+
+- **C4 proto** — cible display 1024² stable + `copyTextureToTexture` chaque frame ; l’`ExternalTexture` n’est plus rebindée au zoom ;
+- rebuild MAC : dispose-first conservé, **reset honnête** des champs (`honest-reset-v1`), pas un remap conservatif ;
+- overlay / strip : résolution **post-rebuild** uniquement ;
+- `ENABLE_PLANAR_MAC_DENSIFY = false` ; proto via `?planarDensify=1` ou `planar-focus:smoke --densify`.
+
+### Note
+
+- Pas de claim FPS. Flag production toujours off tant que smoke densify + hard-refresh manuel ne sont pas verts.
+
+## 0.6.6-alpha.3+macOS — RCAS Perf + courbe tonale — 2026-08-13
+
+### Ajouté / Changé
+
+- **C2** — RCAS (accentuation) activé par défaut sur le profil Performance (`safe`) : `defaultSharpen` + `sharpen: true` ; les profils Équilibré / Référence gardent RCAS off (denoise spatial) ;
+- **C3** — un slider **Courbe tonale** (0 = doux, 0,5 = ACES, 1 = contrasté) : contraste/lift post-composite, pas Beer–Lambert.
+
+### Note
+
+- C1 coarse occupancy était déjà branché. Densify MAC toujours off. Pas de claim FPS.
+
+## 0.6.6-alpha.3+macOS — densité, légendes, a11y barre — 2026-08-13
+
+### Ajouté / Changé
+
+- **B7** — densité compact / comfortable (prefs + `data-density` + ⌘K / bouton Aa) ;
+- **B8** — légende debug : raccourcis **N / X / [ ]** (plus D), masquage persisté dans le workspace ;
+- **B9** — barre : `aria-keyshortcuts`, labels FR, valuetext vitesse, tooltips déjà au focus.
+
+## 0.6.6-alpha.3+macOS — bookmarks caméra + drawer profiler — 2026-08-13
+
+### Ajouté / Changé
+
+- **B3** — bookmarks caméra A/B/C (toolbar) : clic vide = mémoriser, clic rempli = y aller, Shift/clic droit = écraser ; 3D = pose, 2D = crop UV ; `localStorage` ;
+- **B6** — drawer Profiler : onglets Sessions / Journal ; en Création, P n’affiche plus le HUD dans le viewport.
+
+### Note
+
+- Bookmarks = nombres seulement, pas de scène GPU. Journal = événements CPU déjà publiés.
+
+## 0.6.6-alpha.3+macOS — Home émetteur + look A/B — 2026-08-13
+
+### Ajouté / Changé
+
+- **B2** — Home cadre l’émetteur sélectionné (AABB déjà en cache) + domaine ; pas de `setFromObject` au clic si la pose est stable ;
+- **B5** — Look A/B one-click en tête de Rendu : clic vide = mémoriser, clic rempli = appliquer, ↻ écrase, Δ exporte JSON ;
+- slots persistés dans `localStorage` (empreintes look seulement) ; ⌘K : appliquer / mémoriser A et B.
+
+### Note
+
+- A/B ne capture pas de PNG (la caméra viewport le fait). Pas de readback.
+
+## 0.6.6-alpha.3+macOS — viewport toolbar + capture HQ — 2026-08-13
+
+### Ajouté / Changé
+
+- **B1** — une toolbar viewport 2D/3D : home, follow, vol libre, crop +/−, MAC, capture, `?` ;
+- **B4** — wizard capture HQ 3 clics (seed → pas → PNG). 2D : PNG canvas immédiat, pas de densify ;
+- handle Volume : `captureHighQualityFrame(options)` ; handle 2D : `capturePng()` ;
+- Labo / ⌘K gardent la capture HQ one-shot (token).
+
+### Note
+
+- Un rendu extra, pas un readback par frame. Densify MAC toujours off.
+
+## 0.6.6-alpha.3+macOS — workbench produit A0–A6 — 2026-08-13
+
+### Ajouté / Changé
+
+- **A0** — status strip 2D : grille MAC réelle (`gridResolution`), plus `768²` en dur ;
+- **A1** — bouton **60 Hz** aussi en 2D (multigrille allégée) ; vitesse uniquement en barre ;
+- **A2** — catégorie Solveur 2D masquée en Création ;
+- **A3** — Scène Création : budget visible, domaine/fichier repliés ;
+- **A4** — Solides Création : activation + remplissage + glissement ; le reste en Labo ;
+- **A5** — badges strip : `crop UV`, injection off, contour/cut-cell ;
+- **A6** — onboarding 3 bulles, une fois par navigateur ;
+- copy 2D honnête : zoom = crop UV, densify off.
+
+### Note
+
+- Spec : `docs/ROADMAP_PRODUCT.md`. Densify MAC toujours désactivée.
+
+## 0.6.6-alpha.3+macOS — workbench UX (transport, status, caméra) — 2026-08-11
+
+### Ajouté / Changé
+
+- **App bar transport** : reset · pause · **vitesse** 2D/3D · **timecode** · injection ;
+- **Preset 60 Hz** (Safe + look allégé + follow) en un clic (barre + Principal + ⌘K) ;
+- **Status strip** : temps simu, FPS, GPU, hybrid, grille, % simu ;
+- **Inspecteur sélection** : débit / densité / T° / samples + allumer ;
+- **Overlay caméra** : home / follow / vol libre ;
+- **Budget triad** Look↔Physique ;
+- **Palette ⌘K** : vitesses, budgets, follow caméra, 60 Hz ;
+- **Pastille coût GPU** heuristique (léger/moyen/lourd) ;
+- Reduced-motion : damping orbit désactivé ;
+- Panneaux allégés, doublons transport retirés.
+
+### Note
+
+- Roadmap : `docs/ROADMAP_UX_RENDER.md`. Recharger la page.
+
+## 0.6.6-alpha.3+macOS — caméra 4K, ZQSD/WASD, fidélité simu — 2026-08-11
+
+### Ajouté
+
+- **Cadrage Volume3D** : cible basse (base de flamme visible) adaptée 16:9 / 4K ;
+- **Navigation clavier** : ZQSD (AZERTY) / WASD (QWERTY), E/Espace haut, C/Ctrl bas,
+  Shift boost, **V** vol libre (orbit truck sinon) ;
+- **Slider Fidélité simulation** (`simulationQuality` 25–100 %) : approxime pression /
+  sous-pas pour libérer du GPU au raymarch ; protège un peu le look sous charge render ;
+- **Presets budget** Look d’abord / Équilibré / Physique d’abord ;
+- **Caméra suit l’émetteur** (opt-in) : pivot orbit adouci, offset souris conservé.
+
+### Note
+
+- Ce n’est pas une validation physique. Remonter à 100 % pour le budget fluide complet.
+- Clic dans le viewport avant les touches (évite les champs de formulaire).
+
+## 0.6.6-alpha.3+macOS — profiler WebGPU v2 (précision) — 2026-08-11
+
+### Ajouté
+
+- **Capture GPU passes v2** (`three-r185-compute-group-capture-v2`) : parts
+  relatives, ms/dispatch, goulot, résidu frame, part sous-pas / compute frame,
+  contexte (grille, pression, hybrid, ray/scale, adaptateur) ;
+- **Médiane ×3** (plafond 5) : sous-pas indépendants agrégés, spread max−min ;
+- id timestamp **occupancy** dédié (`9_100_006`, plus de réutilisation du batch
+  `simulation`) ;
+- HUD : barres de part, boutons single/médiane, export JSON local ;
+- `volumeEngineConstants.ts` : constantes partagées pour les modules `engine/*`
+  (évite les `ReferenceError` post-modularisation).
+
+### Corrigé
+
+- imports manquants dans les ops extraits (`tryInvertMatrix4`, `VOLUMETRIC_LAYER`,
+  `SURFACE_SAMPLE_SEED`, `FLAME_LAB_VERSION`, …) — runtime Volume3D cassé avant
+  ce correctif.
+
+### Note
+
+- Toujours user-triggered ; aucun readback par frame. Attribution split-submit,
+  pas une baseline FPS.
+- Smoke Chrome macOS Metal 2026-08-11 : ready ~60 FPS, timestamps active, capture
+  single + médiane ×3 OK — voir
+  `validation-artifacts/CHROME_GPU_PASS_PROFILER_V2_2026-08-11.json`.
+
+## 0.6.6-alpha.3+macOS — empty-space sample + metrics cache + hybrid v2 — 2026-08-06
+
+### Changé
+
+- **Raymarch** : sample densité d’abord ; warp vitesse + snoise **uniquement** si
+  densité > seuil (majorité des steps = air → moins de GPU render) ;
+- **Métriques CPU** : `getEmitterSceneInfo({ metrics: true })` réutilise le
+  snapshot structurel (pas de `setFromObject`/clone toutes les 500 ms) ;
+- **Hybrid v2** : charge d’émission (samples/slots) influence `gpu-compute` ;
+  denoise un peu renforcé si throttle ray + denoise UI on ;
+- skip fill curl si turbulence ≈ 0 et dirty ;
+- HUD : barre de rétention qualité hybrid.
+
+### Note
+
+- Recharger la page. Plus de plume en l’air = plus d’économie de sample.
+
+## 0.6.6-alpha.3+macOS — hybrid CPU/GPU budget — 2026-08-06
+
+### Ajouté
+
+- **Contrôleur hybride** `flame-lab-hybrid-budget-v1` : le CPU classifie le
+  bottleneck (gpu-render / gpu-compute / cpu-sim / overload) via timestamps +
+  timings frame, puis assouplit **ray steps, itérations pression (pair),
+  renderScale, max sous-pas** sans muter les contrôles UI ;
+- métriques `hybridMode`, `hybridQualityRetention`, `effectivePressureIterations`,
+  `effectiveRenderScale`, `maxSubstepsBudget`, flags adaptatifs ;
+- HUD : ligne **Hybrid CPU/GPU** + pression `effectif→demandé` ;
+- overlap frame : lumières/émissifs CPU **après** les `compute` (queue GPU en
+  vol) et **avant** le submit render ;
+- skip polish mesh émetteur si sélection/émissif inchangés.
+
+### Note
+
+- Recharger la page. Sous charge, le panneau Rendu affiche le budget hybride ;
+  `getPerformanceSnapshot().hybridMode` pour les agents.
+
+## 0.6.6-alpha.3+macOS — blue-noise dither + adaptive ray throttle — 2026-08-06
+
+### Ajouté
+
+- **Blue-noise 64²** pour le départ de rayon (`offsetNode`) : tile best-candidate
+  + rank-normalize, scroll temporel Cranley–Patterson ; moins de banding qu’IGN seul ;
+- **Throttle ray adaptatif** sous charge (GPU render / overload) : pas effectifs
+  ~70 % du curseur (plancher 8), sans muter `controls.raySteps` ; métriques
+  `effectiveRaySteps` / `adaptiveRayActive` + HUD « Ray · throttle ».
+
+### Changé
+
+- Panneau Rendu : note blue-noise + indicateur throttle ;
+- tests `blue-noise:behavior` dans `validate:static`.
+
+### Note
+
+- Recharger la page. Sous charge, le HUD affiche `effectif→demandé` ; le slider
+  reste la cible look, le moteur réduit temporairement le coût.
+
+## 0.6.6-alpha.3+macOS — perf advisor, debug v3, SOTA, early-out — 2026-08-06
+
+### Ajouté
+
+- **Conseiller de performance** `flame-lab-performance-advice-v1` : classifie le
+  bottleneck (GPU render / compute / CPU sim / surcharge) + leviers ordonnés ;
+- HUD : chip bottleneck, bloc conseils, compteurs **émission frame**
+  (`emittedSampleWork`, slots, resolve) ;
+- `getRuntimeHealth` **v3** et `getPerformanceSnapshot` **v2** embarquent `advice` ;
+- doc **état de l’art** [`docs/STATE_OF_THE_ART_VOLUME_FIRE.md`](docs/STATE_OF_THE_ART_VOLUME_FIRE.md)
+  (fluide GPU, raymarch, Houdini look, sparse, neural, roadmap optim).
+
+### Changé
+
+- Raymarch : **early-out** scatter / émissif si densité (quasi) nulle — saute
+  taps d’ombre et ramps sur l’air (majorité des steps) ;
+- OBSERVABILITY / PERFORMANCE_BUDGETS / ROADMAP alignés.
+
+### Note
+
+- Recharger la page. Console :
+  `window.__FLAME_LAB_TEST_API__.getRuntimeHealth().advice`  
+  ou étendre le HUD FPS. L’advice est heuristique, pas un SLA.
+
+## 0.6.6-alpha.3+macOS — accordion UI, teapot emit, anti-grain — 2026-08-06
+
+### Corrigé
+
+- **théière sans flamme** : le pass `resolve` (seed volumétrique par slot) ne
+  tournait que si des samples de surface étaient dispatchés — un mesh sans
+  hits atomiques restait mort. Resolve s’exécute dès qu’un émetteur est actif ;
+- **seed slot** : ellipsoïde biaisé vers la base + disque bas (plus seulement un
+  disque plat au centre) ; théière créée avec débit/température/samples boostés.
+
+### Changé
+
+- **UI** : sous-sections accordéon + puces **Réinit.** par groupe (qualité,
+  domaine, fluide, rendu, solides, timeline, émetteur, Planar obstacle/labo) ;
+  onglet Rendu en sections natives (ray / feu / ombre / post / lumières) ;
+- **anti-grain** (pratiques type Houdini / Unity raymarch) :
+  dither ray spatio-temporel renforcé, bruit de densité par pas atténué,
+  plus de pas + denoise soft sur Équilibré / Référence / Cinéma
+  (32 / 36 / 42 steps, scale rendu plus haut).
+
+### Note
+
+- Recharger la page. Ajouter **+ Théière** (ou remplacer la flamme sol) :
+  allumer si besoin. Pour un rendu plus lisse : profil **Équilibré** ou
+  **Cinéma**, ou monter pas de ray + activer le débruitage volume.
+
+## 0.6.6-alpha.3+macOS — panel chrome, look restraint, perf modes — 2026-08-05
+
+### Corrigé
+
+- **Pause / Vider** : plus de `position: sticky` qui recouvrait les menus —
+  panneau en **chrome fixe + zone scroll** (Volume3D et Planar2D).
+
+### Changé
+
+- **3D moins cramé** : fireIntensity / exposure / bloom / lumières / inject slot
+  et composite baissés ; panache lisible sans plaque blanche ;
+- **émetteurs style pro** : graphite mat, **pas d’orange** ; sélection = teinte
+  légèrement plus claire (pas d’émissif néon) ;
+- **2D moins curly** : vorticity défaut **7,5** (Torche/Déflecteur ~11–12) ;
+- **modes perf / look** renommés : Performance · 60 Hz / Équilibré · qualité /
+  Référence / Cinéma · max — look d’abord, physique secondaire sur Performance.
+
+### Note
+
+- Recharger la page. Monter l’exposition ou le bloom dans Rendu si besoin.
+
+## 0.6.6-alpha.3+macOS — fix flamme invisible + Solides DialKit + accès 2D — 2026-08-05
+
+### Corrigé
+
+- **flamme 3D invisible** (seul disque émissif) :
+  - seed volumétrique par **slot d’émetteur** dans `resolve-surface-emission`
+    (disque + colonne courte sous l’AABB, activity/radius déjà publiés) ;
+  - ray Safe **28**, composite volume ×0,65, boost émissif de nappe ;
+  - sync uniforms juste avant dispatch d’émission ;
+- **menu Solides** : DialKit retiré (sliders flottants en double) ;
+- **accès Planar 2D** : bascule bas-gauche du viewport (plus sous le HUD FPS)
+  + switch **Planar 2D / Volume 3D** dans le panneau.
+
+### Note
+
+- Recharger la page (hard refresh). Flamme sol doit monter en panache.
+
+## 0.6.6-alpha.3+macOS — look polish Safe + Planar — 2026-08-05
+
+### Changé
+
+**Volume3D Safe (look, sans annuler les gros wins perf)**  
+- ray **12** · scale **0,58** ; **bloom soft** on (denoise off, ombres off, cheap sampling) ;  
+- palette plus chaude, fireIntensity/exposure/saturation, point light ;  
+- flamme sol un peu plus dense/chaude ; caméra cadré bas (ground-flame) ;  
+- fond studio `#050508`, sol plus charbon.
+
+**Planar2D**  
+- défauts plus lumineux (fuel/temp/brightness/exposure) ; presets Bougie/Torche/Déflecteur ;  
+- clear/fond studio, DPR ≤ 1,75, teinte warm sur le blit 512² ;  
+- vignette CSS légère sur le canvas.
+
+### Note
+
+- Ombres + cheap sampling restent le levier perf ; le look revient surtout via
+  bloom soft, ray/scale et grade. Reload pour les défauts boot.
+
+## 0.6.6-alpha.3+macOS — interactive perf closeout — 2026-08-05
+
+### Ajouté
+
+- HUD / snapshot : ligne **budget profil** (ombres, cheap sampling, denoise,
+  bloom, dpr) ; `getPerformanceSnapshot().qualityProfile` ;
+- panneau Qualité : rappel des défauts profil (ray/scale/ombres/sampling) ;
+- artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/SUMMARY.md`
+  + `validation-artifacts/LATEST_MACOS_INTERACTIVE_PERF.json`.
+
+### Note
+
+- Tranche profilage interactive **close** localement (plateau GPU render) ;
+  pas de SLA multi-GPU.
+
+## 0.6.6-alpha.3+macOS — Safe cheap volume sampling — 2026-08-05
+
+### Changé
+
+- profil : `cheapVolumeSampling` (Safe **true**, validation/fidélité false) ;
+- raymarch Safe : **pas de snoise**, **pas de warp vélocité**, 1 tap in-scatter
+  (au lieu de 2), transmission Beer simplifiée (sans powder/multi-scatter mix) ;
+- Safe ray/scale : **10 · 0,50** (après sample shadows-off encore ~19 ms render) ;
+- Balanced/Reference inchangés pour le look de validation.
+
+### Mesure locale Metal (observation, pas SLA)
+
+| | FPS | GPU render p95 |
+|---|---:|---:|
+| session start | ~55 | ~46 ms |
+| + shadows off | ~60 | ~19 ms |
+| + cheap + ray10/scale0.5 | ~60 | ~21 ms (plateau) |
+
+Compile-time branch matériau ; artefacts sous
+`validation-artifacts/macos-m4-interactive-perf-20260805/`.
+
+## 0.6.6-alpha.3+macOS — Safe shadows off (GPU render) — 2026-08-05
+
+### Changé
+
+- profil qualité : `shadowsEnabled` (Safe **false**, Balanced/fidélité true) ;
+- Safe interactif : pas de shadow map, caster volumétrique invisible, sol
+  `MeshBasic` (pas de lit standard + receiveShadow) ;
+- cible : le second raymarch d’ombre dominait le budget GPU render local.
+
+### Mesure locale Metal (observation, pas SLA)
+
+| | FPS | GPU compute p95 | GPU render p95 |
+|---|---:|---:|---:|
+| avant cuts | ~55 | ~15 ms | ~46 ms |
+| ray/scale/bloom | ~60 | ~10 ms | ~28 ms |
+| **+ shadows off** | ~60 | ~9 ms | **~19 ms** |
+
+Artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/`.
+Balanced/Reference conservent les ombres pour le look de validation.
+
+## 0.6.6-alpha.3+macOS — emission resolve skip + Safe GPU render cut — 2026-08-05
+
+### Changé
+
+- `encodeSimulationStep` : **skip `resolveEmissionPass`** si aucun sample n’a
+  écrit d’atomics ce sous-pas (évite un full-volume compute inutile) ;
+- Safe : `raySteps` **12**, `renderScale` **0,55**, samples surface **2048**,
+  **bloom off**, denoise off (déjà) ;
+- flamme sol : ne force plus un plancher 2048 au-dessus du budget profil.
+
+### Mesure (observation locale Metal, pas SLA)
+
+| | FPS | GPU compute p95 | GPU render p95 |
+|---|---:|---:|---:|
+| avant cut | ~55 | ~15 ms | ~46 ms |
+| après ray12 / scale0.55 / bloom off | ~60 | ~10 ms | ~28 ms |
+
+Artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/`.
+
+## 0.6.6-alpha.3+macOS — Safe post/shadow/DPR budget — 2026-08-05
+
+### Changé
+
+- profil qualité : `defaultDenoise` / `defaultBloom` / `maxPixelRatio` / `shadowMapSize` ;
+- Safe interactif : **denoise off**, bloom on, DPR ≤ 1,5, ombre spot **512²** ;
+- Balanced/fidelity : denoise on, DPR ≤ 2, ombre 1024² ;
+- `controlsForQuality` applique denoise/bloom + budget d’échantillons du profil ;
+- sous-pas max par frame **4** (surplus → `droppedSimulationSeconds`) ;
+- Planar2D : DPR plafonné à 1,5.
+
+### Note
+
+- Toujours des leviers structurels, pas une baseline FPS mesurée multi-GPU.
+  Réactiver le denoise dans le panneau Rendu si l’aspect lisse manque.
+
+## 0.6.6-alpha.3+macOS — interactive Safe headroom + CPU frame path — 2026-08-05
+
+### Corrigé
+
+- boot Volume3D : les contrôles initiaux passent par `controlsForQuality` pour le
+  profil actif (Safe n’héritait plus des knobs « lourds » du DEFAULT).
+
+### Changé
+
+- profil Safe interactif : `raySteps` 16, `renderScale` 0,65, pression 2 ;
+- DEFAULT : `simulationSpeed` 1.0, knobs ray/pression/scale alignés Safe ;
+- frame path : skip `setFromObject` si `matrixWorld` inchangé ; ne plus appeler
+  `updateAllEmitterUniforms` à chaque `applyControls` pendant la boucle ;
+- résolution timestamp GPU à 250 ms (toujours hors chemin critique).
+
+### Note
+
+- wins structurels / défauts — **pas** une baseline FPS mesurée multi-GPU ;
+  lire le HUD local avant de pousser plus loin (denoise, dispatches, Planar).
+
+## 0.6.6-alpha.3+macOS — HUD FPS + profiling tools — 2026-08-05
+
+### Ajouté
+
+- HUD viewport collapsible (FPS, CPU frame, GPU compute, statut stable/limite/surcharge) ;
+- jauge de budget frame 60 Hz + détail p50/p95 sim/render et timestamps GPU ;
+- `getPerformanceSnapshot` / `downloadPerformanceSnapshot` (méthode
+  `flame-lab-performance-snapshot-v1`, sans readback GPU) ;
+- `getRuntimeHealth` v2 enrichi (frameCpu, sim/render p95, gpu ms, dispatches,
+  raySteps, grid, samples) ;
+- agent debug metrics : CPU/GPU courant + p50 en plus des p95.
+
+### Note
+
+- Outils de mesure pour la passe profilage interactive ; pas encore de win
+  d’optimisation code ni de claim multi-GPU / 60 Hz.
+
+## 0.6.6-alpha.3+macOS — DialKit menus + flame visibility — 2026-08-05
+
+### Corrigé
+
+- **flamme Volume3D invisible** : `advanceEmitterLifecycle` / `beginIgnition` lisaient
+  `state` alors que le moteur stocke `lifecycle` → enveloppe forcée à 0 chaque frame ;
+  mapping `lifecycle` ↔ `state` via `getEmitterLifecycleRuntime` / `applyEmitterLifecycleRuntime`.
+
+### Changé
+
+- **scène 3D par défaut** : plus de théière ; **flamme au sol** (`ground-flame`, disque
+  d’émission horizontal, normales +Y) allumée dès le démarrage ; théière en option UI ;
+- menus Volume3D / Planar2D en catégories + DialKit ; boutons compacts avec icônes ;
+- Planar2D : grille **512×512** ; profils Safe/Balanced plus lisibles en volume.
+
+### Note
+
+- Toolcraft non retenu : DialKit colle mieux à un panneau de paramètres de simulation.
+
+## 0.6.6-alpha.3+macOS — ownership CSR UI + GPU parity diagnostic — 2026-08-05
+
+### Ajouté
+
+- diagnostic `clamp-one-ring-csr-ownership-gpu-divergence-parity-v2` :
+  three-way CPU + finalize ownership GPU → readback divergence vs miroir CSR inversé ;
+- UI « Valider ownership CSR » / export JSON ; API
+  `runSmallCellOwnershipCsrDiagnostic` + `__FLAME_LAB_OWNERSHIP_CSR_RESULT__` ;
+- heuristique `provesTslParity` (L1 rel. ≤ 5e-3, non certification multi-GPU) ;
+- restore des uniforms après le diagnostic (ne change pas le mode runtime).
+
+## 0.6.6-alpha.3+macOS — ownership CSR TSL opt-in — 2026-08-05
+
+### Ajouté
+
+- mode solver opt-in `redistribute-rhs-ownership` (clamp reste le défaut) ;
+- layout GPU `csr-recipient-gather-offsets-sources-weights-v1` : CSR inversé
+  (offsets / sources / weights / mask) rebuild à la révision collision uniquement ;
+- gather ownership dans `volume/divergence-finalize` (TSL + `Loop` storage) ;
+- fallback clamp si collision non prête, plan impossible ou budget membership ;
+- export `exportInvertedOwnershipGatherCsr` + parité scatter/gather CPU ;
+- UI sélecteur + docs ; **pas** de WSR scalaire ni multi-émetteurs rigides.
+
+## 0.6.6-alpha.3+macOS — ownership CSR RHS (CPU) + soak timeout — 2026-08-04
+
+### Ajouté
+
+- `csr-ownership-weighted-pressure-rhs-gather-v1` : scatter RHS extensif sur plan
+  CSR ownership (CPU) + export buffers pour futur GPU ;
+- diagnostic `clamp-one-ring-csr-ownership-extensive-rhs-v1` /
+  `runSmallCellOwnershipCsrDiagnostic` (user-triggered, fluid-resampled) ;
+- `npm run small-cell-ownership:behavior` ;
+- soak : timeout `waitForSimulationAdvance` plus généreux (charge headless) ;
+- **pas** d’activation runtime : clamp défaut, one-ring seul opt-in solver.
+
+## 0.6.6-alpha.3+macOS — faisabilité CSR voisinages GPU — 2026-08-04
+
+### Ajouté
+
+- `createNeighborhoodPlanGpuFeasibility()` + champ `gpuPrebuildFeasibility` dans
+  l’oracle petites cellules (layout CSR, budget mémoire, vs one-ring, rebuild
+  on collision revision only) ;
+- pas de WSR GPU runtime ; clamp + gather one-ring inchangés ;
+- Windows/NVIDIA **différé** (handoff prêt, pas d’exécution PC requise).
+
+## 0.6.6-alpha.3+macOS — handoff Windows/NVIDIA + soak 10 min — 2026-08-04
+
+### Ajouté
+
+- [`docs/WINDOWS_NVIDIA_GATE_HANDOFF.md`](docs/WINDOWS_NVIDIA_GATE_HANDOFF.md) :
+  quoi lancer sur le PC, quoi zipper, **Electron hors gate** ;
+- `npm run windows-nvidia:pack` → `MANIFEST.windows-nvidia.json` (refuse Apple/Metal
+  comme preuve NVIDIA) ;
+- soak mur 10 min Balanced lite (artefacts locaux Mac, pas claim Win).
+
+## 0.6.6-alpha.3+macOS — test distant Win/NVIDIA + health page/adapter — 2026-08-04
+
+### Ajouté
+
+- Runbook : tester WebGPU **Windows/NVIDIA** via Tailscale (GPU = client navigateur ;
+  `http://100.x` non secure → WebGPU souvent bloqué ; HTTPS Serve ou preview local PC) ;
+- `npm run preview:lan` (`0.0.0.0:4180`) pour servir depuis le Mac vers le tailnet ;
+- `getRuntimeHealth()` : `page.secureContext` / `webgpu` / `insecureRemoteHost`,
+  `adapter.*`, `hints[]` pour diagnostiquer un client distant en une ligne.
+
+## 0.6.6-alpha.3+macOS — soak lite + runtime health — 2026-08-04
+
+### Ajouté
+
+- Mode soak : `--matrix soak --repeats N [--minutes M]` + `SOAK_REPORT.json/.md` ;
+- script `npm run rigid-motion-campaign:soak` (Safe/lite par défaut via flags) ;
+- API `getRuntimeHealth()` (probe léger, no readback) entre campagnes ;
+- smoke soak Safe+lite ×3 : `validation-artifacts/macos-m4-soak-safe-lite-20260804`
+  (9/9, worst=conditional-go sur divergence r3, deviceLost=false, pic GPU r2 puis récupération).
+
+## 0.6.6-alpha.3+macOS — WSR fluide + agent debug v2 — 2026-08-04
+
+### Ajouté / corrigé
+
+- `runSmallCellConservationStudy({ grid: 'fluid-resampled' })` : pack RGBA8 après
+  resample linéaire collision→fluide (`packRuntimeGeometryToSharedFaceRgba8`) ;
+- tri-compare v2 : oracle fluide **non vacuous** + baseline collision ;
+  smoke `macos-m4-small-cell-tri-compare-20260804d` (Balanced GPU=oracle=495) ;
+- agent debug snapshot **v2** : `lastDiagnostics` (study/RHS/pressure), grilles
+  collision, fallbacks aperture, hints actionnables ;
+- status opérationnel reste `ready` pendant RHS/study (ne casse plus `waitUntilReady`).
+
+## 0.6.6-alpha.3+macOS — tri-compare clamp / gather / oracle WSR — 2026-08-04
+
+### Ajouté
+
+- Runner `npm run small-cell-tri-compare:browser` : même cadre collision statique,
+  compare **GPU clamp**, **GPU one-ring gather**, **oracle CPU WSR** ;
+- rapport honesty : champs/méthodes distincts ; pas de claim parité GPU↔WSR ;
+- finding structurel initial : oracle collision vacuous vs GPU fluide (corrigé
+  ensuite par `fluid-resampled`) ;
+- conservation GPU ~4e-6, miroir one-ring ~1e-5…1e-4 ; pas de claim Windows/NVIDIA.
+
+## 0.6.6-alpha.3+macOS — coûts dispatch/readback diagnostics — 2026-08-04
+
+### Ajouté / corrigé
+
+- Timings fins dans pressure + RHS : seed, save/restore, readback, comptes de
+  dispatches Jacobi / raw+finalize, Δ path redis vs clamp ;
+- `npm run volume-diagnostics:cost` → `COST_ANALYSIS.json` + `.md` ;
+- Fix phase status : messages opérationnels du moteur restent `ready` (le
+  rebuild aperture ne casse plus `waitUntilReady`) ;
+- Smoke Safe/Balanced/Reference SDF :
+  `validation-artifacts/macos-m4-volume-diagnostics-cost-20260804c` ;
+- Honesty : wall-clock CPU uniquement (pas timestamp GPU) ; dual-path diagnostic
+  ≠ coût production single-mode ; redistribute n’ajoute pas un 3ᵉ dispatch.
+
+## 0.6.6-alpha.3+macOS — matrice diagnostics quality×aperture — 2026-08-04
+
+### Ajouté / corrigé
+
+- API `setFaceApertureMode()` (engine rebuild forcé, pas d’attente metrics React) ;
+- runner `volume-diagnostics:browser` matrice v2 : `--qualities` × `--apertures` ;
+- fixture **impulse pure-write** seule (RHS operator-consistent) ; le boost post-raw
+  est retiré du chemin diagnostic (il stagnait le résidu Jacobi) ;
+- smoke macOS 12 cellules Safe/Balanced/Reference ×
+  sdf / geometric-supersampled / geometric-contour / geometric-cutcell :
+  `validation-artifacts/macos-m4-volume-diagnostics-matrix-20260804b` ;
+- honesty : contour et cutcell **fallback SDF** sur la théière par défaut ;
+  supersampled reste actif ; consR/mirror ~1e-6 ; réduction résidu ~1–2 % sur
+  le sweep 2…16 (fixture agressive, pas un claim de convergence production) ;
+- pas de claim Windows/NVIDIA ; pas de multi-émetteurs rigides.
+
+## 0.6.6-alpha.3+macOS — diagnostics volume WebGPU (pressure + RHS) — 2026-08-04
+
+### Ajouté
+
+- API `prepareCollisionDiagnostics()` : collisions **statiques**, rebuild forcé,
+  **warmup en temps simulé**, allumage émetteurs, pause avant mesure ;
+- `seedUnprojectedVelocityForDiagnostics()` + fixture manufactured :
+  `volume/diagnostic-velocity-impulse` (pure-write) ; boost raw RHS conservé
+  comme utilitaire d’urgence, hors chemin diagnostic par défaut ;
+- **écriture pure** (pas de sample+store sur la même Storage3DTexture) : le RMW
+  TSL générait un WGSL invalide (`nodeUniform0_sampler` manquant) et laissait
+  le RHS brut à zéro ;
+- runner `npm run volume-diagnostics:browser` : sweep Jacobi + dual-mode RHS +
+  smoke `rebuildCollisionForRigidReference` ; échoue si le RHS reste trivial ;
+- **Rigid cache/rebuild** : `getCollisionCacheStatus()`,
+  `rebuildCollisionForRigidReference()`, signature `rigid-ref-scale:` (ignore
+  translation/rotation en selected-rigid) ;
+- readbacks **user-triggered uniquement** ; pas de claim Windows/NVIDIA ;
+- toujours **un seul** émetteur selected-rigid (pas multi-solides).
+
+## 0.6.6-alpha.3+macOS — baseline locale + rôles qualité + tracking diag — 2026-08-04
+
+### Décision produit
+
+- **Safe** = profil **interactif** (défaut session, ~60 Hz, smoke agent) ;
+- **Balanced** = profil **validation** paroi (seuils Metal calibrés) ;
+- Reference/High = **fidélité** non interactive.
+
+### Ajouté
+
+- `VOLUME_INTERACTIVE_QUALITY` / `VOLUME_VALIDATION_QUALITY` + `role` / `roleHint` ;
+- baseline : `npm run rigid-motion-campaign:baseline` → `BASELINE.json` + pointeur
+  `validation-artifacts/LATEST_MACOS_BASELINE.json` ;
+- diagnostic tracking offline : `analyzeRigidMotionCampaignTracking` +
+  `npm run rigid-motion-campaign:tracking` (hypothèse bruit combined Safe).
+
+## 0.6.6-alpha.3+macOS — seuils Safe + lite v2 + UI campagne — 2026-08-04
+
+### Ajouté / changé
+
+- seuils **quality-aware Safe** `quality-aware-safe-perf-headroom-macos-metal-v1`
+  (track 1,1 · div 4 · pen 0,15) quand defaults Balanced + grille Safe ;
+- profil lite **v2** `campaign-lite-safe-render-pressure-v2` : Jacobi **6**,
+  émission off, dispatches estimés `jacobi+7` par sous-pas ;
+- snapshots runtime campagne : `substeps`, `dispatches`, `pressureIterations` ;
+- UI campagne : sélecteur **Profil runtime** + carte outcome/qualité/seuils/GPU.
+
+## 0.6.6-alpha.3+macOS — smoke Safe + env GPU + runner session unique — 2026-08-04
+
+### Ajouté
+
+- API `setQuality(quality)` + `getEnvironmentSnapshot()` (`flame-lab-environment-snapshot-v1`)
+  avec adapter WebGPU (vendor/architecture/device) et profil grille ;
+- `GpuCapabilitySnapshot` enrichi : `adapterVendor` / `adapterArchitecture` / …
+- runner : **session Chrome unique** par matrice (défaut) ; `--isolate-browser` en secours ;
+- défaut runner `--quality safe` (perf smoke agent) ; query `?quality=safe` au boot ;
+- constante `RIGID_MOTION_CAMPAIGN_PERF_SMOKE_QUALITY = 'safe'`.
+
+### Piste macOS (sans claim Windows/NVIDIA)
+
+- smoke agent recommandé : Safe + lite + shared session ;
+- gate multi-plateforme Windows/NVIDIA reste **non exécutée** et hors scope machine locale.
+
+## 0.6.6-alpha.3+macOS — campaign-lite + debug agent — 2026-08-04
+
+### Ajouté
+
+- profil runtime campagne `lite` (défaut) `campaign-lite-safe-render-v1` :
+  gate paroi + plafonds rendu Safe (ray/post) pour smoke navigateur ;
+- profil `gate` `campaign-gate-wall-profile-v1` si l’on veut conserver ray/denoise ;
+- API navigateur `apiVersion: 10` : `dumpDebugSnapshot` / `downloadDebugSnapshot`
+  (`flame-lab-agent-debug-snapshot-v1`, hints + nextActions sans readback GPU) ;
+- runner `scripts/run-rigid-motion-campaign-browser.mjs --profile lite|gate`
+  écrit `agent-debug.json` + snapshots par preset ;
+- analyse `npm run rigid-motion-campaign:analyze -- <dir>` → `agent-analysis.json`
+  (GO + perf + actions agent).
+
+### Ajusté (tranche précédente, rappel)
+
+- campagne : Jacobi plafonné pour le gate ; bloom off pendant la campagne.
+
+## 0.6.6-alpha.3+macOS — perf campagne légère — 2026-08-04
+
+### Mesure
+
+- smoke Balanced campaign : GPU compute ~39 ms, FPS ~16–25, dropped sim élevé
+  avec Jacobi forcé à 12.
+
+### Ajusté
+
+- campagne : Jacobi `max(8, profil)` au lieu de 12 ; bloom off pendant la campagne ;
+- boucle frame : plus de double `updateEmitterSpatialMetadata` quand la sim avance
+  (AABB/uniforms déjà faits dans `updateTemporalUniforms` par sous-pas).
+
+## 0.6.6-alpha.3+macOS — seuils campagne calibrés — 2026-08-04
+
+### Ajouté / changé
+
+- recommandation campagne `calibrated-relative-wall-thresholds-macos-metal-v1`
+  (baseline `macos-m4-smoke-wallfix-20260804-033933`) ;
+- défauts : pénétration 0,12 · divergence L∞ 3 · suivi 0,25 · fumée 0,01 ;
+- suivi de vitesse : p95 uniquement sur échantillons au-dessus de
+  `max(0,15 ; 20 % × pic de trajectoire)` ;
+- `provisional-relative-wall-thresholds-v1` conservé comme identifiant legacy.
+
+## 0.6.6-alpha.3+macOS — environnement local + durcissement invert — 2026-08-04
+
+### Environnement
+
+- `package-lock.json` généré sur macOS Apple Silicon (npm 12) ;
+- `npm install`, `npm run typecheck` et `npx vite build` exécutés avec succès ;
+- runbook macOS de campagne rigide : [`docs/RUNBOOK_MACOS_RIGID_MOTION_CAMPAIGN.md`](docs/RUNBOOK_MACOS_RIGID_MOTION_CAMPAIGN.md) ;
+- dossier d’archivage `validation-artifacts/` + script `scripts/summarize-rigid-motion-artifacts.mjs`.
+
+### Ajouté
+
+- autorun query `?flameRigidCampaign=<preset>&quality=…&autoDownload=1` ;
+- API navigateur `runRigidMotionCampaignSmokeMatrix` et `downloadEnvironmentSnapshot` ;
+- agrégat matrice `scripted-relative-wall-trajectory-campaign-matrix-v1` (`__FLAME_LAB_RIGID_MOTION_CAMPAIGN_MATRIX_RESULT__`).
+
+### Corrigé
+
+- typage React 19 de `useImperativeHandle` et paramètres implicites dans `VolumeFireViewport` ;
+- inversion de matrice monde collision via `tryInvertMatrix4` (déterminant + finitude) pour la pose de référence, la pose courante et les métadonnées d’émetteur ;
+- Planar2D `inject_mac` : identifiant WGSL réservé `target` → `injectVelocity` (Safari/Metal strict) ;
+- Volume3D TSL : `setLayout` sur les `Fn` de rendu volume qui retournent une valeur (sauf `castShadowNode`, layout vide cassait `v_positionWorld`) ;
+- teardown StrictMode : arrêt de la boucle d’animation avant dispose, attente courte des timestamp queries avant `GPUDevice.destroy` ;
+- favicon data-URI pour supprimer le 404 ;
+- script navigateur `scripts/run-rigid-motion-campaign-browser.mjs` (`--matrix smoke`) pour automatiser Chrome/Playwright.
+
+### Corrigé (campagne / motion)
+
+- merge des options de campagne : le preset demandé (API) ne reprend plus les amplitudes du preset UI (`combined` polluait `translation-slow` avec 60° de rotation) ;
+- `autoRotate` : la rotation automatique 0,25 rad/s respecte `autoRotateEmitter` et est bloquée pendant une trajectoire scriptée (sinon elle écrasait la pose et faussait pénétration / suivi) ;
+- diagnostic de pénétration relative : seuil adaptatif `max(1e-3, 5 % × ||u_wall||)` pour ne pas compter le bruit Jacobi comme pénétration ;
+- VolumeNodeMaterial : retrait de `setLayout` sur `scatteringNode` / `scatteringEmissiveNode` (WGSL `object.nodeUniform1` manquant, device empoisonné entre campagnes) ;
+- uncaptured WebGPU non fatals : avertissement sans `phase=error` permanent (device loss reste fatal) ;
+- paroi mobile : cadre relatif renforcé (`smoothstep` contact), vitesses analytiques en trajectoire scriptée, campagne avec Jacobi ≥ 12 et slip relatif 0,25.
+
+### Limites
+
+- exécution WebGPU campagne et artefacts archivés encore à produire manuellement dans Chrome ;
+- la baseline Windows 11 / NVIDIA reste distincte de la smoke macOS Metal.
+
+## 0.6.6-alpha.3 — campagne scriptée de mouvement rigide — 2026-08-03
+
+### Ajouté
+
+- trajectoire déterministe `smooth-out-and-back-rigid-trajectory-v1`, indexée par le temps simulé ;
+- cinq préréglages : translation lente/rapide, rotation lente/rapide et mouvement combiné ;
+- campagne `scripted-relative-wall-trajectory-campaign-v1` répétant le diagnostic relatif à plusieurs phases ;
+- comparaison vitesse analytique / vitesse de paroi mesurée ;
+- agrégation de la pénétration, du flux entrant, de la fumée interne, de la divergence et des métriques CPU/GPU ;
+- capture PNG optionnelle près du pic de vitesse et SHA-256 dans le rapport ;
+- sauvegarde/restauration du document logique et des champs `RGBA16F` disponibles ;
+- classification `provisional-relative-wall-thresholds-v1` en GO, GO conditionnel ou NO-GO ;
+- rapport autonome `schemaVersion: 1`, rapport runtime `schemaVersion: 25` et API navigateur `apiVersion: 10` ;
+- scripts `rigid-motion-trajectory:behavior`, `rigid-motion-campaign:check` et `rigid-motion-campaign:behavior` ;
+- documentation [`docs/RIGID_MOTION_VALIDATION_CAMPAIGN.md`](docs/RIGID_MOTION_VALIDATION_CAMPAIGN.md).
+
+### Durci
+
+- aucun readback de campagne par frame ou par sous-pas ;
+- un même champ collision et une même pose de référence pendant toute la campagne ;
+- exclusion mutuelle avec les autres diagnostics et restaurations ;
+- protection générationnelle contre les résultats tardifs ;
+- retour systématique à la pose initiale et tentative de restauration dans un bloc de finalisation.
+
+### Limites
+
+- seuils provisoires non calibrés sur GPU réel ;
+- un seul solide mobile sélectionné ;
+- SDF de référence warpée, sans cut-cell mobile exacte ;
+- pas de couplage bidirectionnel ni de combustion physique ;
+- build Vite et exécution WebGPU non validés dans l'environnement de génération.
+
+### Gate suivante
+
+`0.6.6-browser-scripted-rigid-motion-campaign-validation`
+
+## 0.6.6-alpha.2 — diagnostic relatif à la paroi mobile — 2026-08-03
+
+### Ajouté
+
+- diagnostic utilisateur `warped-reference-sdf-relative-moving-wall-flux-v1` pour le mode `selected-rigid` ;
+- comparaison du flux absolu `u · n` et du flux relatif `(u - u_wall) · n` ;
+- trois readbacks ponctuels `RGBA16F` : vitesse, fumée/température/âge et divergence ;
+- reconstruction CPU de la SDF de référence warpée, avec normales tournées vers la pose courante ;
+- mesures de pénétration relative, flux entrant/sortant/net, vitesse de paroi, fumée et température dans le solide, vitesse relative et divergence d’interface ;
+- Worker `rigidMotionDiagnostics.worker.ts`, fallback asynchrone et annulation générationnelle ;
+- actions **Mesurer flux relatif** et **Exporter paroi** ;
+- rapport autonome `schemaVersion: 1` ;
+- rapport runtime passé à `schemaVersion: 24` ;
+- API navigateur passée à `apiVersion: 8` ;
+- scripts `rigid-motion-diagnostic:check` et `rigid-motion-diagnostic:behavior` ;
+- documentation [`docs/RIGID_MOVING_WALL_DIAGNOSTICS.md`](docs/RIGID_MOVING_WALL_DIAGNOSTICS.md).
+
+### Durci
+
+- aucune lecture GPU ajoutée à la boucle par frame ou par sous-pas ;
+- exclusion mutuelle avec les autres diagnostics et restaurations Volume3D ;
+- invalidation du rapport après changement de pose de référence, reconstruction collision, reset, profil ou backend ;
+- protection contre les résultats Worker tardifs ;
+- publication par `window.__FLAME_LAB_RIGID_MOTION_RESULT__` et l’événement `flame-lab:rigid-motion-diagnostic-complete`.
+
+### Corrigé
+
+- sampling trilineaire des champs `RGBA16F` au centre des blocs lorsque le diagnostic sous-échantillonne la grille ;
+- usage de `VolumeMetrics.simulatedSeconds` pour l’obsolescence des diagnostics temporels ;
+- annotation explicite du paramètre optionnel du sweep de pression ;
+- contexte de calibration verrouillé typiquement sur le mode littéral `clamp`.
+
+### Limites
+
+- interface mobile estimée depuis la SDF de référence warpée, et non depuis une cut-cell mobile exacte ;
+- un seul solide rigide sélectionné ;
+- pas de couplage dynamique à deux voies ni de plusieurs vitesses de paroi ;
+- compilation TSL, readbacks WebGPU et métriques réelles non validés dans l’environnement de génération.
+
+### Gate suivante
+
+`0.6.6-browser-relative-wall-diagnostic-validation`
+
+## 0.6.6-alpha.1 — solide rigide sélectionné — 2026-08-03
+
+### Ajouté
+
+- mode collision `selected-rigid` limité à un émetteur sélectionné ;
+- méthode `reference-field-rigid-warp-moving-wall-v1` ;
+- apertures mobiles `warped-sdf-face-fraction-v1` ;
+- mapping monde courant vers champ de référence ;
+- transformation des normales vers la pose courante ;
+- vitesse de paroi `v + omega × (x-c)` ;
+- divergence combinant flux fluide et flux de paroi ;
+- projection relative free-slip/no-slip ;
+- clamps de vitesse linéaire et angulaire ;
+- contrôles React, persistance de scène, métriques et rapport runtime `schemaVersion: 23` ;
+- `docs/RIGID_MOVING_SOLIDS.md` ;
+- tests `rigid-motion:check` et `rigid-motion:behavior`.
+
+### Limites
+
+- un seul solide mobile sélectionné ;
+- translation/rotation avec échelle uniforme constante ;
+- aucune rotation exacte du champ directionnel `packedApertures` ;
+- aucune revoxelisation par frame ;
+- pas de solide déformable, de skinning, de plusieurs solides mobiles ou de couplage bidirectionnel ;
+- compilation TSL, exécution WebGPU, pénétration relative et coût GPU non validés dans l'environnement de génération.
+
+### Gate suivante
+
+`0.6.6-browser-rigid-motion-validation`
+
+## 0.6.5-alpha.4 — convergence de pression à état identique — 2026-08-03
+
+### Ajouté
+
+- diagnostic `same-rhs-same-warm-start-jacobi-iteration-sweep-v1` ;
+- sweep Jacobi par défaut `2 / 4 / 6 / 8 / 12 / 16` ;
+- calcul du RHS et de la divergence une seule fois pour l’ensemble du sweep ;
+- restauration du même warm start `pressureA` avant chaque budget ;
+- un readback `RGBA16F` de pression par point, uniquement sur action utilisateur ;
+- résidus `L1`, `L2` et `L∞` globaux et restreints aux petites cellules ;
+- retrait de la jauge additive avant comparaison des champs de pression ;
+- détection des hausses non monotones et des retours décroissants ;
+- recommandation `lowest-iteration-within-residual-floor-tolerance-v1` ;
+- rapport autonome de convergence `schemaVersion: 1` ;
+- rapport runtime passé à `schemaVersion: 22` ;
+- API navigateur passée à `apiVersion: 7` ;
+- commandes `pressure-convergence:check` et `pressure-convergence:behavior` ;
+- documentation [`docs/PRESSURE_CONVERGENCE_DIAGNOSTICS.md`](docs/PRESSURE_CONVERGENCE_DIAGNOSTICS.md).
+
+### Durci
+
+- restauration finale de `pressureA` dans un `finally` ;
+- destruction systématique de la texture scratch ;
+- protection générationnelle contre les résultats tardifs ;
+- exclusion mutuelle avec les autres readbacks et opérations Volume3D ;
+- obsolescence du rapport après modification de la géométrie, de la stabilisation, du seuil ou du temps simulé ;
+- aucune lecture GPU ajoutée à la boucle par frame.
+
+### Limites
+
+- la recommandation dépend de l’état de simulation capturé ;
+- le sweep ne prouve pas la convergence asymptotique ;
+- l’oracle CPU ne prouve pas la parité du WGSL généré par TSL ;
+- l’exécution WebGPU réelle reste à valider sur Windows 11, Chrome/Edge et NVIDIA.
+
+## 0.6.5-alpha.3 — diagnostic runtime du RHS GPU — 2026-08-03
+
+### Ajouté
+
+- diagnostic utilisateur `dual-mode-rgba16f-runtime-rhs-conservation-pressure-residual-v1` ;
+- replay de `clamp` et `redistribute-rhs` sur la même vitesse pré-projection ;
+- sauvegarde et restauration GPU → GPU de `pressureA` ;
+- cinq readbacks ponctuels `RGBA16F` : RHS brut, divergence et pression des deux chemins ;
+- rééchantillonnage CPU `threejs-linear-rgba8-clamp-to-edge-cpu-mirror-v1` du champ collision vers la grille fluide ;
+- métriques de conservation globale du RHS extensif ;
+- comparaison GPU / miroir CPU à un anneau ;
+- résidus de pression `L1`, `L2` et `L∞`, globalement et sur petites cellules ;
+- affichage des volumes lus et des durées CPU ;
+- export JSON autonome `schemaVersion: 1` ;
+- rapport runtime passé à `schemaVersion: 21` ;
+- API navigateur passée à `apiVersion: 6` ;
+- scripts `runtime-aperture:behavior`, `small-cell-gpu-diagnostic:check` et `small-cell-gpu-diagnostic:behavior`.
+
+### Durci
+
+- destruction du scratch de pression dans un `finally`, y compris si la copie ou le diagnostic échoue après allocation ;
+- protection générationnelle contre les résultats arrivant après un rebuild collision ;
+- obsolescence fondée sur la géométrie, les seuils, la force de redistribution et les itérations de pression ;
+- exclusion mutuelle avec les autres readbacks et analyses Volume3D ;
+- aucun readback ajouté à la boucle par frame.
+
+### Limites
+
+- le diagnostic ne prouve pas la parité formelle TSL/WGSL ;
+- il ne prouve pas la conservation locale cut-cell ;
+- il ne remplace pas l'oracle Weighted State Redistribution à voisinages recouvrants ;
+- l'exécution WebGPU réelle reste à valider sur Windows 11, Chrome/Edge et NVIDIA.
+
+## 0.6.5-alpha.2 — redistribution GPU expérimentale du RHS — 2026-08-02
+
+- ajout du mode opt-in `redistribute-rhs`, le clamp restant le mode par défaut ;
+- nouvelle méthode `open-face-weighted-pressure-rhs-gather-v1` ;
+- scission de la divergence en `volume/divergence-raw` et `volume/divergence-finalize` ;
+- redistribution à un anneau du RHS pré-normalisé selon les apertures partagées et les fractions fluides destinataires ;
+- force de mélange et ouverture minimale de transfert configurables ;
+- un dispatch compute supplémentaire par sous-pas ;
+- utilisation de `pressureB` comme scratch avant la première itération Jacobi, sans perdre le warm start de `pressureA` ;
+- documentation du couplage `divergence × fraction stabilisée = RHS extensif effectif` dans le Jacobi courant ;
+- miroir CPU pur et tests de conservation globale normalisée par la norme L1, identité, isolation, valeurs non finies et parité scatter/gather ;
+- le sweep de seuil force explicitement le clamp avec contexte `closed-all-static-clamp-v3` ;
+- distinction explicite entre le gather GPU simplifié et l'oracle CPU à voisinages recouvrants ;
+- rapport runtime passé à `schemaVersion: 20` ;
+- commandes `small-cell-gpu:check` et `small-cell-gpu:behavior` ;
+- documentation `SMALL_CELL_GPU_RHS_REDISTRIBUTION.md` et gate navigateur dédiée ;
+- aucune revendication de Weighted State Redistribution complète, de redistribution des scalaires ou de validation WebGPU réelle.
+
+## 0.6.5-alpha.1 — référence conservative des petites cellules — 2026-08-02
+
+- ajout de `smallCellStateRedistribution.ts` avec détection des petites cellules, voisinages recouvrants guidés par les faces ouvertes et pondération d’appartenance ;
+- méthodes `open-face-priority-overlapping-neighborhood-v1` et `equal-ownership-weighted-state-redistribution-v1` ;
+- comparaison déterministe du clamp actif et de la redistribution sur `zero-sum-cut-cell-pressure-rhs-v1` ;
+- tests de conservation pondérée, état constant, bornes convexes, identité, voisinages isolés et valeurs non finies ;
+- Worker dédié avec fallback asynchrone, annulation générationnelle et intégration lifecycle ;
+- panneau d’étude, export JSON, événement navigateur et API étroite passée à `apiVersion: 5` ;
+- rapport runtime passé à `schemaVersion: 19` avec limites explicites : oracle CPU uniquement, aucun remplacement du clamp GPU actif ;
+- commandes `small-cell:check`, `small-cell:behavior` et `small-cell:benchmark` ;
+- documentation `SMALL_CELL_STATE_REDISTRIBUTION_REFERENCE.md` et roadmap 0.6.5 actualisée.
+
+## 0.6.4-alpha.2 — union coplanaire booléenne et cohérence du packing — 2026-08-02
+
+- remplacement de la somme signée/clampée des polygones coplanaires par `vertical-decomposition-even-odd-or-union-v1` ;
+- nouvelle référence `plane-contour-even-odd-boolean-union-shared-face-v2` ;
+- combinaison explicite `pair/impair(contours) OR union(coplanaires)` ;
+- métriques de recouvrement, aire de double comptage supprimée et comparaison avec l’ancien accumulateur ;
+- budget global de tests segment/segment ;
+- chemins rapides exacts pour contour unique, polygone unique, doublons canoniques, triangulations disjointes et inclusion convexe ;
+- chemin direct dans l’accumulateur par plan pour les cellules à candidat unique et comparaison legacy limitée aux plans comportant réellement des patches coplanaires ;
+- méthode cut-cell active `shared-face-boolean-union-divergence-volume-v2` ;
+- diagnostic `rgba8-shared-face-cell-volume-operator-consistency-v1` utilisant le packer runtime ;
+- contrôle de la borne de demi-marche `uint8`, des frontières négatives implicites et de la perturbation de l’opérateur de pression ;
+- oracle de pression borné à 131 072 cellules pour éviter un coût CPU/Float64 disproportionné ;
+- cache de voxelisation invalidé par la version de clé 4 ;
+- panneau et rapport runtime enrichis ; rapport runtime passé à `schemaVersion: 18` ;
+- ajout des commandes `polygon-boolean:behavior`, `cutcell-packed:behavior` et `polygon-boolean-cutcell:check` ;
+- validation navigateur/WebGPU toujours requise.
+
+## 0.6.4-alpha.1 — faces et volumes cut-cell cohérents — 2026-07-31
+
+- ajout du mode actif expérimental `geometric-cutcell`, méthode `shared-face-polygon-divergence-volume-v1` ;
+- réutilisation des fractions polygonales partagées `openX/openY/openZ` et construction d’une fraction volumique géométrique par cellule ;
+- clipping exact des triangles candidats contre les AABB des cellules ;
+- intégration des moments de surface orientés et trois estimations indépendantes de volume par théorème de la divergence ;
+- consensus médian X/Y/Z, métriques d’écart axial, détection des cellules incohérentes et contrôle du volume global ;
+- correction automatique d’un winding global inversé et prise en charge des cavités correctement orientées ;
+- correction des triangles coplanaires aux faces de cellule afin d’éviter un double comptage local ;
+- encodage des fractions fluides géométriques dans le canal alpha du champ `packedApertures RGBA8` existant ;
+- fallback automatique `geometric-cutcell → sdf` pour géométrie ouverte, non-manifold, orientation indéterminée ou volumes incohérents ;
+- ajout du diagnostic `Fraction fluide de cellule` ;
+- rapport runtime général passé à `schemaVersion: 17` avec métriques cut-cell détaillées ;
+- persistance du mode dans le document de scène et clé de cache collision version 3 ;
+- ajout des scripts `cutcell:check` et `cutcell:behavior` ;
+- tests cube aligné, cube décalé, winding inversé, cavité, quantification RGBA8, fallback ouvert et budgets ;
+- correction des helpers `finite()` pour le typecheck strict ciblé des modules de contours et d’apertures ;
+- aucune dépendance runtime ni texture GPU permanente supplémentaire ;
+- build Vite et validation WebGPU réelle encore à exécuter.
+
+## 0.6.3-alpha.2 — apertures par contours dans le solveur — 2026-07-31
+
+- ajout du mode actif `geometric-contour`, méthode `plane-contour-even-odd-scanline-8x-v1`, pour construire le champ d’apertures partagé depuis les intersections triangle/plan ;
+- assemblage des segments en contours et remplissage pair/impair par scanlines ;
+- publication du champ contour dans le même `packedApertures` RGBA8 que les modes SDF et occupation 2× ;
+- distinction machine-readable entre mode demandé, mode actif, fallback et raison ;
+- fallback automatique `geometric-contour → sdf` sur chaînes ouvertes, nœuds non-manifold, scanlines impaires ou triangles non finis ;
+- conservation des avertissements de la tentative géométrique après fallback ;
+- ajout d’une référence CPU/Worker indépendante `plane-contour-even-odd-shared-face-v1` ;
+- comparaison de la référence à la SDF et au champ RGBA8 réellement consommé par le solveur ;
+- décodage explicite des faces positives partagées X/Y/Z, quantification comprise ;
+- rapport autonome de référence passé à `schemaVersion: 2` ;
+- rapport runtime général passé à `schemaVersion: 16` ;
+- API navigateur passée à `apiVersion: 4` ;
+- ajout des scripts `geometric-faces:check`, `geometric-faces:behavior` et `geometric-faces:benchmark` ;
+- tests du mode contour fermé et du fallback sur géométrie ouverte ;
+- UI enrichie avec mode demandé/actif, fallback, MAE/RMSE actif et comparaison SDF ;
+- aucune dépendance runtime supplémentaire ;
+- build Vite et validation WebGPU réelle encore à exécuter.
+
+## 0.6.3-alpha.1 — champs d’apertures partagés — 2026-07-30
+
+- ajout d’un troisième champ collision `RGBA8` pour les faces +X/+Y/+Z et la fraction fluide ;
+- stockage d’une valeur quantifiée unique par face interne, relue par les deux cellules adjacentes ;
+- reprojection face-centrée du champ collision vers la grille simulation avec interpolation linéaire ;
+- symétrie conservée sur des grilles non commensurables par évaluation d’une coordonnée physique de face identique ;
+- remplacement de la reconstruction TSL redondante par `sampleCollisionStencil()` ;
+- mode par défaut `sdf-shared-positive-faces-rgba8` ;
+- mode expérimental `geometric-supersampled-occupancy-2x` avec seconde voxelisation Worker ;
+- agrégation de quatre sous-faces et huit sous-voxels par cellule grossière ;
+- évitement de l’analyse de composantes haute résolution lorsque son seuil est désactivé ;
+- transfert Worker, cache SHA-256/LRU et lifecycle étendus au troisième payload ;
+- clé de cache sensible au mode, au supersampling et au budget géométrique, avec canonicalisation des valeurs par défaut ;
+- contexte de calibration étendu au constructeur d’apertures ;
+- budget permanent collision porté de 8 à 12 octets par voxel ;
+- rapport runtime général passé à `schemaVersion: 15` ;
+- ajout de `shared-aperture:behavior` et extension des tests voxelizer/cache ;
+- clipping triangle/face exact toujours inactif ;
+- build npm et validation WebGPU réelle encore à exécuter.
+
+## 0.6.2-alpha.2 — calibration des apertures et oracle CPU — 2026-07-30
+
+- ajout des préréglages provisoires `Précis 0.02`, `Équilibré 0.10` et `Robuste 0.20` ;
+- ajout d’un sweep utilisateur `0.02 / 0.05 / 0.10 / 0.20 / 0.35` ;
+- sauvegarde/restauration de scène et tentative de préservation des champs pendant le sweep ;
+- warmup à temps simulé, fenêtre runtime et readback collision ponctuel pour chaque seuil ;
+- comparaison pénétration, flux entrant, fumée dans le solide, divergence et coût CPU/GPU ;
+- recommandation déterministe `lowest-admissible-within-25-percent-v1`, avec fallback minimax ;
+- rapport autonome de calibration `schemaVersion: 1` ;
+- ajout d’un contexte normalisé de calibration et correction du marqueur d’obsolescence après restauration de scène ;
+- API navigateur de test passée à la version 2 ;
+- ajout d’un oracle CPU de pression à coefficients variables sur petites grilles manufacturées ;
+- ajout de primitives testées d’intersection triangle/plan, clipping triangle/AABB et couverture de face coplanaire ;
+- prototype de clipping géométrique conservé inactif dans le runtime ;
+- rapport runtime général passé à `schemaVersion: 14` ;
+- ajout des scripts `aperture-calibration:check`, `aperture-calibration:behavior`, `aperture-oracle:behavior` et `face-clipping:behavior` ;
+- runtime WebGPU et calibration Windows 11/Chrome/NVIDIA encore à exécuter.
+
+## 0.6.2-alpha.1 — apertures de faces SDF — 2026-07-30
+
+- reconstruction d'ouvertures continues au centre des faces depuis la fraction solide filtrée ;
+- divergence par flux de face et volume fluide stabilisé ;
+- Jacobi à coefficients variables ;
+- gradient de pression pondéré, centré ou unilatéral ;
+- clamp configurable des petites cellules ;
+- diagnostic `Ouverture des faces` ;
+- métriques CPU de faces ouvertes/partielles/fermées ;
+- rapport runtime `schemaVersion: 13` ;
+- tests purs de reconstruction et d'opérateur de pression.
+
+## 0.6.1-alpha.2 — baseline navigateur automatisable — 2026-07-30
+
+- ajout de cinq fixtures de baseline : théière, cube fermé, plan ouvert, boîte fissurée et solides fragmentés ;
+- campagnes Quick, Standard, Stress et Soak 10 min depuis l’interface ;
+- orchestration snapshot → fixture → rebuild → warmup → validation → soak → capture → restauration ;
+- capture PNG avec SHA-256 et rapport autonome `schemaVersion: 1` ;
+- classification `GO`, `GO conditionnel` ou `NO-GO` ;
+- autorun par query string `?flameBaseline=...` ;
+- API étroite `window.__FLAME_LAB_TEST_API__` et événement `flame-lab:baseline-complete` ;
+- intégration de la dernière campagne dans le rapport runtime `schemaVersion: 13` ;
+- ajout de `browser-baseline:check` et `browser-baseline:behavior` ;
+- correction du parsing des paramètres query absents afin de conserver les valeurs du préréglage ;
+- scène utilisateur restaurée après la campagne, avec tentative de préservation des champs RGBA16F.
+
+## 0.6.1-alpha.1 — validation runtime collision à la demande — 2026-07-29
+
+- ajout d’un readback utilisateur ponctuel de `velocity`, `dye` et `divergence` ;
+- ajout d’un Worker dédié avec fallback asynchrone et annulation générationnelle ;
+- calcul du flux normal entrant/sortant estimé sur l’interface SDF ;
+- calcul du ratio de pénétration et des vitesses normales moyenne/RMS/maximum ;
+- calcul de la fumée, température et vitesse résiduelles dans la fraction solide ;
+- calcul des normes de divergence dans le fluide et près de l’interface ;
+- ajout de suites de reconstruction `1`, `10` et `50` itérations ;
+- synthèse minimum, p50, p95, maximum et hits/misses du cache ;
+- ajout d’une carte UI, d’un export JSON autonome et d’un marqueur de révision obsolète ;
+- rapport runtime passé à `schemaVersion: 11` ;
+- ajout de `npm run collision-validation:behavior` ;
+- ajout de la documentation `COLLISION_RUNTIME_VALIDATION.md` ;
+- aucune lecture GPU ajoutée à la boucle par frame ;
+- build npm et exécution WebGPU réelle toujours à valider.
+
+## 0.6.0-alpha.3 — qualité géométrique, extraction coopérative et cache collision — 2026-07-29
+
+- ajout des sources de collision `all`, `combustible` et `selected-emitter` ;
+- extraction world-space du triangle soup rendue coopérative, annulable et protégée contre les résultats tardifs ;
+- ajout d’une fermeture morphologique 26-voisins bornée à deux passes ;
+- ajout d’un filtre optionnel des petites composantes solides 6-connexes ;
+- analyse des composantes solides, de surface et d’intérieur ;
+- ajout des métriques de plus grande composante, fragments retirés, voxels isolés et contacts frontière ;
+- ajout d’un risque de fuite heuristique `none/low/medium/high` ;
+- ajout des diagnostics `solid-surface` et `solid-interior` ;
+- ajout d’un cache LRU de session pour les deux payloads collision RGBA8 ;
+- clé cache SHA-256 fondée sur les triangles world-space exacts et toutes les options de voxelisation ;
+- copies immuables à l’entrée et à la sortie du cache ;
+- budget cache dépendant du profil, borné entre 32 et 128 Mio ;
+- séparation des timings extraction, hash, cache/Worker, upload et total ;
+- rapport runtime passé à `schemaVersion: 10` ;
+- ajout de `npm run solid:cache` et extension des tests voxelizer ;
+- typecheck strict ciblé du voxelizer, cache, client et Worker ;
+- transpilation syntaxique des sources TypeScript/TSX ;
+- documentation, contrats et roadmap mis à jour ;
+- runtime navigateur, build Vite et baseline Windows/NVIDIA toujours à valider.
+
+## 0.6.0-alpha.2 — SDF euclidienne, normales et interface sous-voxel — 2026-07-29
+
+- remplacement de la distance Manhattan par une transformée de distance euclidienne séparable et anisotrope en unités monde ;
+- calcul de normales sortantes par gradient de la distance signée ;
+- ajout d’une fraction solide sous-voxel heuristique dérivée de la SDF ;
+- séparation du champ collision en deux textures RGBA8 : occupation/SDF/fraction et normales/validité ;
+- double transfert Worker et publication atomique des payloads ;
+- passage du coût collision structurel de 4 à 8 octets par voxel ;
+- filtrage linéaire des champs collision ;
+- push-out SDF des backtraces de vitesse et de scalaires ;
+- pondération de l’advection, de la divergence, de Jacobi, des scalaires et des émissions par la fraction fluide ;
+- suppression de la composante de vitesse entrant dans la normale sortante ;
+- conservation d’une garde cartésienne pour les voisins presque entièrement solides ;
+- ajout du réglage « Correction sous-voxel » ;
+- ajout du diagnostic `solid-normal` ;
+- rapport runtime JSON passé à `schemaVersion: 9` ;
+- métriques de méthode de distance, taille minimale de cellule, bande monde et nombre de normales valides ;
+- tests de distance diagonale, métrique anisotrope, normales, fraction, déterminisme et double payload ;
+- budget mémoire et documentation mis à jour ;
+- runtime WebGPU, qualité visuelle et flux de frontière toujours à valider sur GPU réel.
+
+## 0.6.0-alpha.1 — voxelisation et collisions statiques — 2026-07-29
+
+- extraction monde d’un triangle soup depuis tous les meshes triangulés compatibles ;
+- voxelisation CPU dans un Worker avec fallback contrôlé ;
+- test triangle/voxel par separating-axis theorem ;
+- coque dilatable, flood-fill extérieur et remplissage intérieur optionnel ;
+- distance signée de Manhattan bornée et packing RGBA8 ;
+- grilles collision distinctes par profil et budget mémoire mis à jour ;
+- Data3DTexture réutilisée sans recréation du renderer ou du GPUDevice ;
+- advection de vitesse, divergence, Jacobi et projection conscientes des solides ;
+- suppression de fumée/température dans les cellules occupées ;
+- paramètre de glissement tangentiel free-slip vers no-slip approximatif ;
+- cycle disabled/dirty/building/ready/error avec annulation générationnelle ;
+- reconstruction débouncée après ajout, retrait, domaine ou déplacement ;
+- rotations automatiques gelées lorsque les collisions sont actives ;
+- diagnostics occupation solide et distance signée ;
+- rapport runtime JSON passé à `schemaVersion: 8` ;
+- scripts `solid:check` et `solid:behavior` ajoutés ;
+- tests cube fermé, coque, mesh ouvert, frontière, déterminisme et budget ;
+- runtime WebGPU, upload Data3DTexture et collisions visuelles encore à valider.
+
+## 0.5.0-alpha.4 — migration conservatrice et outils de scène — 2026-07-29
+
+- ajout du mode de migration `conservative` pour les changements de profil Volume3D ;
+- remapping finite-volume séparable de la densité de fumée ;
+- interpolation trilineaire bornée de la vitesse, de la température et de l’âge ;
+- correction résiduelle de masse globale après quantification RGBA16F ;
+- métriques de masse avant/après, erreurs relatives, extrema et itérations de correction ;
+- passage du bundle `.flame-scene` à la version 2 ;
+- ajout d’un SHA-256 par chunk d’asset et de champ volumétrique ;
+- vérification des checksums avant la première mutation du store ;
+- compatibilité de lecture maintenue pour les bundles v1 ;
+- ajout d’un historique logique borné et coalescé avec undo/redo ;
+- protection des références d’assets présentes dans les branches undo et redo ;
+- ajout d’une analyse des assets orphelins puis d’une purge confirmée en deux phases ;
+- réanalyse atomique des références avant suppression et intersection avec la liste attendue ;
+- ajout de la duplication et du renommage des émetteurs ;
+- duplication sans copie des fichiers GLB/GLTF en IndexedDB ;
+- rapport runtime JSON passé à `schemaVersion: 7` ;
+- ajout des tests checksum, historique, garbage collection et migration conservatrice ;
+- documentation active et contrats machine-readable mis à jour ;
+- runtime navigateur, build Vite et migrations GPU réelles toujours à valider.
+
+## 0.5.0-alpha.3 — persistance de scène et migration de profil — 2026-07-29
+
+- ajout du document `flame-lab-volume-scene`, `schemaVersion: 1` ;
+- sérialisation des contrôles, huit émetteurs, slots, surfaces, transforms, lifecycle et timeline ;
+- sanitization des documents entrants avant toute allocation GPU ;
+- ajout du bundle binaire `.flame-scene` signé `FLAMELAB`, version 1 et sans base64 ;
+- embarquement des GLB/GLTF, buffers, textures, chemins relatifs et champs GPU optionnels ;
+- validation des offsets, longueurs, overlaps, gaps, tailles et références d’assets ;
+- autosave du document dans `localStorage` ;
+- persistance best effort des assets dans IndexedDB avec fallback mémoire ;
+- refus d’une sauvegarde locale importée lorsque les assets ne sont pas persistés ;
+- ajout des modes de migration `reset` et `stretch` nearest-neighbor ;
+- capture utilisateur de `velocity` et `dye` par `copyTextureToBuffer` ;
+- packing RGBA16F bit-exact avec alignement de lignes à 256 octets ;
+- restauration directe ou rééchantillonnée vers les deux ping-pong par `queue.writeTexture` ;
+- reset systématique de pression et des accumulateurs après migration ;
+- conservation de la scène lors du passage Volume3D ↔ Planar2D et des changements Safe/Balanced/Reference/High ;
+- orchestration asynchrone durcie par ID d’opération, `isReady()` et génération de runtime ;
+- correction du cas où un snapshot arrive pendant l’initialisation WebGPU ;
+- restauration transactionnelle des émetteurs avec un seul repacking final ;
+- rejet d’un import malformé avant réservation de son ID ou de son slot ;
+- rapport runtime JSON passé à `schemaVersion: 6` ;
+- ajout des tests `scene:check`, `scene:behavior`, `scene-document:behavior` et `field-migration:behavior` ;
+- tests de signature corrompue, bundle tronqué, chunks superposés, trous, version inconnue et migrations multi-profils ;
+- documentation et roadmap mises à jour ;
+- runtime navigateur, build Vite et readback GPU réel toujours à valider.
+
+## 0.5.0-alpha.2 — scène multi-émetteurs et timeline — 2026-07-29
+
+- jusqu’à huit émetteurs surfaciques dans un volume partagé ;
+- ajout, import, sélection, déplacement et retrait indépendants ;
+- paramètres, lumière et vent de mouvement propres à chaque source ;
+- buffers de positions/normales partagés avec offsets par émetteur ;
+- allocation déterministe du budget par water-filling ;
+- une passe d’émission TSL par source active et une résolution atomique commune ;
+- lifecycle `off → igniting → burning → extinguishing → off` ;
+- timeline à pas fixe avec dates individuelles et événement global de clear ;
+- rapport JSON `schemaVersion: 5` ;
+- tests statiques et comportementaux multi-émetteurs ;
+- échelle atomique réduite à `250 000` pour garantir la borne `uint32` avec huit sources aux maxima de l’interface ;
+- watermark de commandes React rendu monotone pendant les imports asynchrones ;
+- modification d’un template de timeline : réarmement explicite des triggers concernés ;
+- domaine, import, diagnostics et backend Planar2D conservés.
+
+## 0.5.0-alpha.1 — domaine monde configurable — 2026-07-28
+
+### Ajouté
+
+- dimensions, centre et altitude basse du domaine Volume3D configurables ;
+- presets Compact, Standard, Large et Haut ;
+- boîte filaire des limites ;
+- fit à la boîte englobante monde de l’émetteur ;
+- tailles physiques des cellules et ratio d’anisotropie dans l’UI ;
+- métriques de boîte émetteur dans le runtime ;
+- rapport JSON `schemaVersion: 4` ;
+- scripts `domain:check` et `domain:behavior`.
+
+### Modifié
+
+- divergence, Jacobi et projection utilisent `Δx/Δy/Δz` ;
+- pression/divergence vidées après changement métrique ;
+- curl-noise recalculé après changement d’aspect ;
+- volume, ombres, lumière, cible et OrbitControls suivent le transform du domaine ;
+- calcul de vitesse de l’émetteur fondé sur son centre géométrique ;
+- application du nouveau domaine avant reset et suppression du clear pression différé redondant ;
+- documentation et roadmap basculées sur le track 0.5.
+
+### Limites
+
+- la grille voxel reste fixée par le profil ;
+- le redimensionnement remappe les champs sans resampling conservatif ;
+- le runtime navigateur reste à valider.
+
+## 0.4.0-alpha.4 — import GLTF/GLB et émission surfacique — 2026-07-28
+
+- ajout de l’import local `.glb` et `.gltf` avec résolution des `.bin` et images sélectionnés ;
+- ajout d’un sélecteur de dossier et d’une base locale issue de `webkitRelativePath` pour les ressources imbriquées ;
+- activation de Meshopt via le module Three.js ;
+- allowlist locale stricte : URI `data:` et fichiers sélectionnés ; blocage de tous les schémas externes, des URI `blob:` du modèle et des URL protocol-relative ;
+- plafonds d’import à 256 fichiers/256 MiB et de catalogue à 10 000 objets/2 048 primitives/500 000 triangles ;
+- rejet préalable des modèles exigeant Draco ou KTX2/BasisU ;
+- normalisation, centrage et alignement au sol des modèles ;
+- catalogue par mesh, groupe et matériau ;
+- sélection des primitives combustibles dans React ;
+- rejet documenté des `SkinnedMesh`, `InstancedMesh` et triangles dégénérés ;
+- calcul des aires dans l’espace local normalisé ;
+- CDF déterministe et tirage barycentrique uniforme ;
+- remplacement de l’émission par sommets par des buffers de points/normales surfaciques ;
+- ajout de deux atomiques `uint32` point fixe par voxel ;
+- ajout des passes `clear-emission-accumulator`, `emit-surface-area-weighted` et `resolve-surface-emission` ;
+- plafonnement du boost de mouvement et de l’aire simulée pour protéger les accumulateurs ;
+- validation analytique de la borne `uint32` avec les maxima exposés par l’interface ;
+- conservation de la théière comme fixture intégrée ;
+- ajout d’une fixture GLTF de même aire à 2 et 126 triangles ;
+- ajout d’un bouton de chargement en un clic de cette fixture par le pipeline d’import réel ;
+- ajout d’un test statistique indépendant de la tessellation ;
+- décodage et contrôle structurel du buffer binaire de la fixture : accessors, indices, 2/126 triangles et aires égales ;
+- garde-fous contre les positions/normales non finies lors du prétraitement des surfaces ;
+- passage du rapport runtime au schema 3 ;
+- durcissement du narrowing TypeScript lors de l’application d’une sélection après import ;
+- mise à jour des budgets mémoire, de la documentation et des contrôles statiques ;
+- tentative npm toujours bloquée par le réseau, sans lockfile ni build revendiqué.
+
+## 0.4.0-alpha.3 — coupes volumétriques et profilage GPU — 2026-07-28
+
+- ajout des vues de coupe `XY`, `XZ` et `YZ` ;
+- ajout des diagnostics densité, température, âge, vitesse, pression, divergence et curl ;
+- ajout du gain d’affichage et d’une grille de référence ;
+- désactivation du tone mapping ACES pour les vues diagnostiques ;
+- ajout d’une capture PNG du rendu ou de la coupe active ;
+- demande optionnelle de la feature WebGPU `timestamp-query` ;
+- repli automatique vers un device sans timestamps lorsqu’un pilote annonce puis refuse la feature ;
+- protection par génération contre les résultats de profiling terminant après un reset ou un teardown ;
+- activation de `trackTimestamp` dans `WebGPURenderer` ;
+- résolution asynchrone basse fréquence des pools compute et render ;
+- métriques GPU courantes, p50/p95 et état de disponibilité ;
+- passage du rapport runtime JSON au schema 2 ;
+- mise à jour des paramètres bloom sans reconstruction du graphe tant que sa structure ne change pas ;
+- extinction temporelle de la lumière indépendante du framerate ;
+- parser/transpilation TypeScript et typecheck strict interne sur stubs temporaires, sans prétendre valider les API externes ;
+- documentation des limites, du coût de lecture et de l’absence de readback par frame ;
+- incident npm 503 confirmé dans l’environnement de génération.
+
+## 0.4.0-alpha.2 — observabilité CPU et rapport runtime — 2026-07-28
+
+- ajout des métriques CPU frame/simulation/rendu, courantes et p50/p95 ;
+- ajout du comptage des dispatches par frame et des sous-pas ;
+- distinction entre temps simulé et temps demandé abandonné ;
+- compteur de frames en surcharge ;
+- snapshot des limites et features WebGPU utiles ;
+- affichage du budget CPU p95 et des caveats de mesure ;
+- export local d’un rapport runtime JSON ;
+- mémoire estimée, canvas et DPR ajoutés aux diagnostics ;
+- reset des fenêtres de mesure avec le volume ;
+- correction documentaire du budget de huit textures RGBA16F ;
+- incident npm 503 et limites de validation consignés.
+
+## 0.4.0-alpha.1 — Volume3D dual backend — 2026-07-28
+
+- ajout du backend volumétrique Three.js/TSL à côté du solveur Planar2D ;
+- huit textures 3D `rgba16float` et dix passes compute, clear inclus ;
+- advection 3D, flottabilité, curl-noise, Jacobi, projection et émission théière ;
+- ray marching, absorption, scattering, ombres, denoise et bloom ;
+- arrêt/rallumage de l’émission avec persistance de la fumée ;
+- profils Safe, Balanced, Reference et High avec estimation mémoire ;
+- partage strict du même `GPUDevice` avec `WebGPURenderer` ;
+- `DisposableScope` pour le lifecycle async sous React StrictMode ;
+- reset du volume sans recréer le renderer, le device ou les textures ;
+- séparation des panneaux Planar2D/Volume3D et bascule de backend ;
+- provenance Three.js r185, licence MIT et delta local documentés ;
+- documentation active, roadmap runtime et validation alpha.
+
+## 0.3.3-handoff — 2026-07-28
+
+- ajout d’un statut machine-readable `handoff.json` ;
+- décisions exécutives, runbook de baseline et séquence de PR durcis ;
+- contrat multi-backend, lifecycle GPU, gate Slang 3D et protocole de parité ;
+- budgets, observabilité, validation physique, risques et work packages ;
+- lock exact Three.js r185 avec commit et Git blob SHA ;
+- scripts de fetch, provenance, politique package, notices et docs ;
+- workflows CI statique/build reproductible et templates GitHub ;
+- prompts Copilot bornés par PR ;
+- politique UI, assets, sécurité, reproductibilité et presets versionnés ;
+- contrôle d’intégrité étendu aux fichiers non enregistrés dans le manifeste ;
+- audit statique du code avec risque de lifecycle asynchrone identifié ;
+- politique stricte de corrections PR-000 ;
+- specs lifecycle/device loss et pas de temps ;
+- budget mémoire GPU et estimateur sans dépendance ;
+- spécification du rendu volumétrique ;
+- backlog `FLAME-*`, protocole agent et graphe de tâches JSON validé.
+
+
+## 0.3.1-handoff — 2026-07-28
+
+- ajout du handoff complet GitHub Copilot ;
+- conservation intégrale du code v0.3 ;
+- roadmap révisée avec tracks Volume3D et Planar2D low-Mach ;
+- audit open source et règles de provenance ;
+- protocole de baseline et critères d’acceptation ;
+- archives des jalons v0.1, v0.2 et v0.3 ;
+- captures de référence de la théière ;
+- instructions permanentes Copilot/agents ;
+- vérification des liens locaux et génération de manifeste étendue.
+
+
+## 0.3.0 — MAC / BFECC / multigrille / SDF / CFL
+
+- remplacement de la vitesse collocée par deux champs de faces MAC `R32F` ;
+- ajout de l’advection BFECC bornée pour `u`, `v` et les quatre scalaires ;
+- ajout d’une pyramide de réduction GPU du maximum de vitesse ;
+- ajout d’un clamp de pas temporel fondé sur le nombre CFL, sans readback ;
+- remplacement de Jacobi mononiveau par six niveaux multigrille et cycles V ;
+- ajout d’obstacles analytiques SDF et de conditions de non-pénétration ;
+- ajout des diagnostics divergence, obstacle et CFL ;
+- passage de onze à vingt kernels Slang/WGSL ;
+- extension des contrôles statiques et de la documentation numérique.
+
+## 0.2.0 — Fluid MVP
+
+- remplacement de la flamme procédurale par onze passes CFD ;
+- ajout des champs ping-pong vitesse, scalaires et pression ;
+- ajout flottabilité, vorticité, pression et réaction fuel/O₂ ;
+- ajout de sept vues de diagnostic et de trois presets ;
+- maintien d’un GPUDevice unique et de l’interopération ExternalTexture ;
+- ajout de contrôles statiques pour les shaders et l’architecture.
+
+## 0.1.0 — Interop spike
+
+- validation Slang → WGSL → GPUTexture → ExternalTexture → Three.js.

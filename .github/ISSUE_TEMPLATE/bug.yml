@@ -1,0 +1,43 @@
+name: Bug runtime
+description: Défaut fonctionnel ou lifecycle hors baseline.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options: [Planar2D, Volume3D, Commun, UI]
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction minimale
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environnement
+      description: Commit, OS, GPU, pilote, navigateur, résolution, DPR, preset.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console / validation WebGPU
+      render: text
+  - type: textarea
+    id: lifecycle
+    attributes:
+      label: Reset, resize, backend switch ou device lost concernés
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Contrôles
+      options:
+        - label: Aucun asset propriétaire/sensible n’est joint.
+          required: true
+        - label: Les performances sont contextualisées si mentionnées.
+          required: true

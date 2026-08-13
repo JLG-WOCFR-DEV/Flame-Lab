@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-28",
+  "project": "Flame Lab",
+  "policy": {
+    "oneTaskAtATime": true,
+    "currentTask": "PR-000",
+    "baselineRequiredBeforeFeatures": true,
+    "evidenceRequired": true
+  },
+  "tasks": [
+    {
+      "id": "PR-000",
+      "title": "Baseline v0.3",
+      "priority": "P0",
+      "status": "ready",
+      "branch": "chore/baseline-v03",
+      "dependsOn": [],
+      "documents": ["docs/BASELINE_RUNBOOK.md", "docs/BASELINE_FIX_POLICY.md", "docs/STATIC_CODE_AUDIT.md"],
+      "acceptance": ["package-lock.json committed", "typecheck passes", "Vite build passes", "Planar2D runs on real WebGPU", "Strict Mode lifecycle tested", "docs/BASELINE_REPORT.md completed"],
+      "forbidden": ["Volume3D integration", "physics model changes", "R3F", "workbench redesign", "global dependency upgrades"]
+    },
+    {
+      "id": "PR-001",
+      "title": "Reproductibilité et CI",
+      "priority": "P0",
+      "status": "blocked",
+      "branch": "chore/reproducible-ci",
+      "dependsOn": ["PR-000"],
+      "documents": ["docs/CI_POLICY.md", "docs/REPRODUCIBILITY.md"],
+      "acceptance": ["npm ci in clean environment", "static and build CI green", "tool versions recorded"],
+      "forbidden": ["application redesign", "shader algorithm changes"]
+    },
+    {
+      "id": "PR-002",
+      "title": "Fetch upstream piné et provenance",
+      "priority": "P0",
+      "status": "blocked",
+      "branch": "chore/pin-three-volume-fire",
+      "dependsOn": ["PR-001"],
+      "documents": ["docs/UPSTREAM_INTEGRATION_PLAN.md", "docs/THREE_VOLUME_FIRE_EXTRACTION_MAP.md"],
+      "acceptance": ["exact source fetched", "blob/commit/hash verified", "MIT license stored", "offline provenance available"],
+      "forbidden": ["modifying upstream source", "Volume3D refactor"]
+    },
+    {
+      "id": "PR-003",
+      "title": "Page de parité Volume3D upstream",
+      "priority": "P0",
+      "status": "blocked",
+      "branch": "feat/volume-upstream-parity-page",
+      "dependsOn": ["PR-002"],
+      "documents": ["docs/VISUAL_PARITY_PROTOCOL.md", "docs/VOLUME_RENDERING_SPEC.md"],
+      "acceptance": ["upstream behavior reproduced", "emission start/stop exposed", "smoke persistence labelled", "Planar2D unchanged", "reference captures recorded"],
+      "forbidden": ["Slang port", "GLB import", "voxelization", "physics reinterpretation"]
+    },
+    {
+      "id": "PR-004",
+      "title": "Contrat multi-backend",
+      "priority": "P0",
+      "status": "blocked",
+      "branch": "refactor/backend-contract",
+      "dependsOn": ["PR-003"],
+      "documents": ["docs/BACKEND_CONTRACT.md", "docs/GPU_RESOURCE_LIFECYCLE.md"],
+      "acceptance": ["Planar2D and Volume3D selectable", "single GPUDevice ownership", "ten backend switches", "backend state isolated"],
+      "forbidden": ["physics changes", "UI redesign"]
+    },
+    {
+      "id": "PR-005",
+      "title": "Lifecycle Volume3D et récupération",
+      "priority": "P0",
+      "status": "blocked",
+      "branch": "fix/volume-lifecycle",
+      "dependsOn": ["PR-004"],
+      "documents": ["docs/DEVICE_LOSS_AND_LIFECYCLE_SPEC.md", "docs/TIME_STEPPING_POLICY.md"],
+      "acceptance": ["hidden-tab pause", "reset/resize/switch stress tests", "device loss path", "no unexplained memory growth"],
+      "forbidden": ["module extraction unrelated to lifecycle", "quality tuning"]
+    },
+    {
+      "id": "PR-006",
+      "title": "Diagnostics et profils qualité",
+      "priority": "P1",
+      "status": "blocked",
+      "branch": "feat/volume-diagnostics-quality",
+      "dependsOn": ["PR-005"],
+      "documents": ["docs/OBSERVABILITY.md", "docs/PERFORMANCE_BUDGETS.md", "docs/GPU_MEMORY_BUDGET.md", "docs/WEBGPU_CAPABILITY_MATRIX.md"],
+      "acceptance": ["versioned quality profiles", "GPU timing when supported", "memory estimate", "diagnostic export JSON"],
+      "forbidden": ["adaptive quality in reference tests", "unlabelled FPS claims"]
+    },
+    {
+      "id": "PR-007",
+      "title": "Modularisation Volume3D à résultat constant",
+      "priority": "P1",
+      "status": "blocked",
+      "branch": "refactor/volume-engine-modules",
+      "dependsOn": ["PR-006"],
+      "documents": ["docs/VOLUME3D_IMPLEMENTATION_BLUEPRINT.md", "docs/VISUAL_PARITY_PROTOCOL.md"],
+      "acceptance": ["module boundaries implemented", "reference image within tolerance", "pass order unchanged", "lifecycle tests remain green"],
+      "forbidden": ["render retuning", "physics changes"]
+    },
+    {
+      "id": "PR-008",
+      "title": "Émetteur pondéré par aire",
+      "priority": "P1",
+      "status": "blocked",
+      "branch": "feat/area-weighted-emitter",
+      "dependsOn": ["PR-007"],
+      "documents": ["docs/AREA_WEIGHTED_EMITTER_SPEC.md"],
+      "acceptance": ["tessellation-independent rate", "indexed/non-indexed geometry", "world transforms", "seeded samples", "degenerate triangles handled"],
+      "forbidden": ["combustion propagation", "dynamic voxelization"]
+    },
+    {
+      "id": "PR-009",
+      "title": "Import GLTF/GLB combustible",
+      "priority": "P1",
+      "status": "blocked",
+      "branch": "feat/gltf-combustible-import",
+      "dependsOn": ["PR-008"],
+      "documents": ["docs/SECURITY_AND_ASSET_POLICY.md", "docs/AREA_WEIGHTED_EMITTER_SPEC.md"],
+      "acceptance": ["local GLB load", "material/group selection", "limits and errors", "teapot fallback"],
+      "forbidden": ["server upload by default", "skinning", "propagation"]
+    },
+    {
+      "id": "PR-010",
+      "title": "Obstacles analytiques 3D",
+      "priority": "P1",
+      "status": "blocked",
+      "branch": "feat/volume-analytic-obstacles",
+      "dependsOn": ["PR-007"],
+      "documents": ["docs/VOXELIZATION_COLLISION_SPEC.md"],
+      "acceptance": ["SDF views", "non-penetration", "scalar cleanup", "stable analytic shapes"],
+      "forbidden": ["GLB voxelization", "cut-cell research"]
+    },
+    {
+      "id": "PR-011",
+      "title": "Voxelisation statique GLB",
+      "priority": "P1",
+      "status": "blocked",
+      "branch": "feat/static-mesh-voxelization",
+      "dependsOn": ["PR-009", "PR-010"],
+      "documents": ["docs/VOXELIZATION_COLLISION_SPEC.md"],
+      "acceptance": ["closed and concave meshes", "slice diagnostics", "cache/reset", "thin wall policy documented"],
+      "forbidden": ["dynamic deformation", "combustion propagation"]
+    },
+    {
+      "id": "PR-012",
+      "title": "Gate Slang StorageTexture3D",
+      "priority": "P1",
+      "status": "blocked",
+      "branch": "spike/slang-storage3d-interop",
+      "dependsOn": ["PR-007"],
+      "documents": ["docs/SLANG_3D_GATE.md"],
+      "acceptance": ["minimal 3D write/read", "zero per-frame readback", "Chrome and Safari evidence", "Go/No-Go/Conditional ADR"],
+      "forbidden": ["full compute port", "visual retuning"]
+    },
+    {
+      "id": "PR-013",
+      "title": "Presets versionnés",
+      "priority": "P2",
+      "status": "blocked",
+      "branch": "feat/versioned-presets",
+      "dependsOn": ["PR-004"],
+      "documents": ["docs/PRESET_STATE_SCHEMA.md"],
+      "acceptance": ["schema and migrations", "backend/quality/seed serialized", "validated JSON import/export"],
+      "forbidden": ["unversioned local state", "silent migration failures"]
+    },
+    {
+      "id": "PR-014",
+      "title": "Workbench UI",
+      "priority": "P2",
+      "status": "blocked",
+      "branch": "feat/workbench-ui-shell",
+      "dependsOn": ["PR-004", "PR-013"],
+      "documents": ["docs/UI_WORKBENCH_SPEC.md"],
+      "acceptance": ["Base UI and StyleX", "dark/light", "viewport-first", "keyboard navigation", "no decorative gradients"],
+      "forbidden": ["physics changes", "Dockview"]
+    },
+    {
+      "id": "PR-015",
+      "title": "Physique causale et extinction",
+      "priority": "P3",
+      "status": "blocked",
+      "branch": "epic/causal-combustion",
+      "dependsOn": ["PR-011", "PR-012", "PR-013"],
+      "documents": ["docs/FIRE_LIFECYCLE_MODEL.md", "docs/COMBUSTION_EXTINCTION_SPEC.md", "docs/PHYSICS_VALIDATION_PLAN.md"],
+      "acceptance": ["work split into independent PRs", "mass/energy variables observable", "emission stop not mislabeled physical extinction", "validation cases defined"],
+      "forbidden": ["single monolithic physics PR", "unvalidated physical claims"]
+    }
+  ]
+}

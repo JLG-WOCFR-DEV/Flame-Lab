@@ -1,0 +1,40 @@
+name: Performance regression
+description: Régression CPU/GPU/mémoire avec contexte complet.
+title: "[Perf] "
+labels: [performance]
+body:
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environnement complet
+      description: OS, GPU/pilote, navigateur, canvas/DPR, alimentation.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Backend, grille, formats, sous-pas, pression, raymarch, denoise, bloom.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Commit avant / après et mesures p50/p95/p99
+    validations:
+      required: true
+  - type: dropdown
+    id: method
+    attributes:
+      label: Méthode
+      options:
+        - Timestamp queries GPU
+        - CPU encode/submit proxy
+        - DevTools trace
+        - Mémoire estimée
+    validations:
+      required: true
+  - type: textarea
+    id: artifacts
+    attributes:
+      label: Artefacts et sidecars

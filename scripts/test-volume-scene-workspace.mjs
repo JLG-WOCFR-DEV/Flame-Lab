@@ -1,0 +1,188 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { readAppShellSourcesAsync } from './app-shell-sources.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const [app, workspace] = await Promise.all([
+  readAppShellSourcesAsync((path) => readFile(resolve(root, path), 'utf8')),
+  readFile(resolve(root, 'src/hooks/useVolumeSceneWorkspace.ts'), 'utf8'),
+]);
+
+const vite = await createServer({
+  root,
+  appType: 'custom',
+  logLevel: 'silent',
+  server: { middlewareMode: true },
+});
+const [controlConfig, sceneDocument, workspaceModel, quality] = await Promise.all([
+  vite.ssrLoadModule('/src/components/volumeControlConfig.ts'),
+  vite.ssrLoadModule('/src/scene/sceneDocument.ts'),
+  vite.ssrLoadModule('/src/hooks/volumeSceneWorkspaceModel.ts'),
+  vite.ssrLoadModule('/src/volume/quality.ts'),
+]);
+await vite.close();
+const { DEFAULT_VOLUME_CONTROLS } = controlConfig;
+const { createVolumeSceneDocument } = sceneDocument;
+const {
+  controlsForVolumeQuality,
+  createDefaultVolumeSceneControls,
+  createVolumeHistoryRestoreDocument,
+  createVolumeSceneExportFileName,
+  migrationIncludesVolumeFields,
+  patchVolumeSnapshotForTarget,
+  withoutVolumeFieldSnapshot,
+} = workspaceModel;
+const { VOLUME_QUALITY_PROFILES } = quality;
+
+function occurrences(source, token) {
+  return source.split(token).length - 1;
+}
+
+// Regression guard for the interrupted extraction: App owns only the hook
+// wiring, while the workspace owns the scene transaction implementation.
+assert.equal(occurrences(app, 'useVolumeSceneWorkspace({'), 1);
+assert.equal(occurrences(workspace, 'const issueEmitterCommand = useCallback('), 1);
+for (const retiredAppImplementationToken of [
+  'setVolumeEmitterCommand(',
+  'cachedVolumeSceneRef',
+  'pendingRestoreOperationRef',
+  'const beginSceneOperation',
+  'setVolumeResetToken(',
+]) {
+  assert.equal(
+    app.includes(retiredAppImplementationToken),
+    false,
+    `App ne doit plus réimplémenter le workspace: ${retiredAppImplementationToken}`,
+  );
+}
+
+for (const wiringToken of [
+  'volumeWorkspace.state',
+  'volumeWorkspace.actions',
+  'volumeWorkspace.history',
+  'sceneOperations: volumeWorkspace.sceneOperations',
+  'changeQualityRef.current = options.changeVolumeQuality',
+  'sceneActions.resetRuntime();',
+  'workspace: volumeWorkspace',
+  'apiVersion: 10',
+]) {
+  assert.ok(app.includes(wiringToken), `Wiring App manquant: ${wiringToken}`);
+}
+
+for (const contractToken of [
+  'operations.require(kind)',
+  'operations.coordinator.isActive(current.token)',
+  'operations.finish(current.token)',
+  'persistVolumeSnapshotAssets(snapshot)',
+  'sceneAssetStore.saveAutosave(snapshot.document)',
+  'recordLogicalHistory(\'Importer une scène portable\'',
+  'recordLogicalHistory(\'Restaurer la sauvegarde navigateur\'',
+  'pendingRestoreOperationRef.current = operationId',
+  'handleInitialSceneRestored',
+  "const loadScenePersistence = () => import('../scene/scenePersistence')",
+]) {
+  assert.ok(workspace.includes(contractToken), `Contrat workspace manquant: ${contractToken}`);
+}
+
+const sourceControls = { ...DEFAULT_VOLUME_CONTROLS };
+const highControls = controlsForVolumeQuality(sourceControls, 'high');
+const highProfile = VOLUME_QUALITY_PROFILES.high;
+assert.notEqual(highControls, sourceControls);
+assert.equal(highControls.pressureIterations, highProfile.defaultPressureIterations);
+assert.equal(highControls.raySteps, highProfile.defaultRaySteps);
+assert.equal(highControls.renderScale, highProfile.defaultRenderScale);
+assert.equal(highControls.sharpen, highProfile.defaultSharpen);
+assert.equal(sourceControls.sharpen, true);
+assert.equal(sourceControls.toneLut, 0.5);
+assert.equal(
+  controlsForVolumeQuality(sourceControls, 'safe').sharpen,
+  VOLUME_QUALITY_PROFILES.safe.defaultSharpen,
+);
+assert.equal(sourceControls.raySteps, DEFAULT_VOLUME_CONTROLS.raySteps);
+
+assert.equal(migrationIncludesVolumeFields('reset'), false);
+assert.equal(migrationIncludesVolumeFields('stretch'), true);
+assert.equal(migrationIncludesVolumeFields('conservative'), true);
+
+const document = createVolumeSceneDocument({
+  appVersion: 'test',
+  controls: sourceControls,
+  quality: 'balanced',
+  fieldMigrationMode: 'reset',
+  emitterScene: {
+    emitters: [],
+    selectedEmitterId: null,
+    maxEmitters: 8,
+    sampleCapacity: 0,
+    allocatedSamples: 0,
+    requestedSamples: 0,
+    activeEmitterCount: 0,
+    timelineTime: 0,
+    timelineClearTriggered: false,
+    combinedBoundsSize: [0, 0, 0],
+    combinedBoundsCenter: [0, 0, 0],
+    warnings: [],
+  },
+});
+const asset = { id: 'asset-test', files: [] };
+const fieldlessSnapshot = { document, assets: [asset] };
+const fieldlessPatched = patchVolumeSnapshotForTarget(
+  fieldlessSnapshot,
+  'high',
+  highControls,
+  'conservative',
+);
+assert.equal(fieldlessPatched.document.fieldMigrationMode, 'reset');
+assert.equal(fieldlessPatched.assets, fieldlessSnapshot.assets);
+assert.equal(fieldlessSnapshot.document.quality, 'balanced');
+
+const fields = { density: new ArrayBuffer(0) };
+const fieldSnapshot = { ...fieldlessSnapshot, fields };
+const fieldPatched = patchVolumeSnapshotForTarget(
+  fieldSnapshot,
+  'high',
+  highControls,
+  'conservative',
+);
+assert.equal(fieldPatched.document.fieldMigrationMode, 'conservative');
+assert.equal(fieldPatched.fields, fields);
+
+const historyTarget = createVolumeHistoryRestoreDocument(
+  fieldPatched.document,
+  new Date('2026-08-11T00:00:00.000Z'),
+);
+assert.equal(historyTarget.fieldMigrationMode, 'reset');
+assert.equal(historyTarget.savedAt, '2026-08-11T00:00:00.000Z');
+assert.equal(fieldPatched.document.fieldMigrationMode, 'conservative');
+
+const fieldless = withoutVolumeFieldSnapshot(fieldPatched);
+assert.equal('fields' in fieldless, false);
+assert.equal(fieldless.document, fieldPatched.document);
+assert.equal(fieldless.assets, fieldPatched.assets);
+assert.equal(
+  createVolumeSceneExportFileName(true, new Date('2026-08-11T12:34:56.789Z')),
+  'flame-lab-scene-2026-08-11T12-34-56-789Z-avec-champs.flame-scene',
+);
+
+const defaultSceneControls = createDefaultVolumeSceneControls({
+  ...sourceControls,
+  emissionEnabled: false,
+  paused: true,
+  collisionsEnabled: true,
+  smokeDensity: 1,
+  raySteps: 8,
+});
+assert.equal(defaultSceneControls.emissionEnabled, true);
+assert.equal(defaultSceneControls.paused, false);
+assert.equal(defaultSceneControls.collisionsEnabled, false);
+assert.equal(defaultSceneControls.smokeDensity, 8);
+assert.equal(defaultSceneControls.raySteps, 20);
+assert.equal(sourceControls.emissionEnabled, DEFAULT_VOLUME_CONTROLS.emissionEnabled);
+
+console.log(
+  '[volume-scene-workspace:behavior] extraction unique, API v10, garde atomique et migrations de snapshot vérifiées.',
+);

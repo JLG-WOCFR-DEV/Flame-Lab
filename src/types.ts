@@ -1,0 +1,1105 @@
+export type DebugView =
+  | 'beauty'
+  | 'velocity'
+  | 'fuel'
+  | 'temperature'
+  | 'oxygen'
+  | 'soot'
+  | 'pressure'
+  | 'divergence'
+  | 'obstacle'
+  | 'cfl';
+
+export const DEBUG_VIEW_INDEX: Record<DebugView, number> = {
+  beauty: 0,
+  velocity: 1,
+  fuel: 2,
+  temperature: 3,
+  oxygen: 4,
+  soot: 5,
+  pressure: 6,
+  divergence: 7,
+  obstacle: 8,
+  cfl: 9,
+};
+
+export type ObstacleMode = 'none' | 'disc' | 'baffle' | 'pillars';
+
+export const OBSTACLE_MODE_INDEX: Record<ObstacleMode, number> = {
+  none: 0,
+  disc: 1,
+  baffle: 2,
+  pillars: 3,
+};
+
+export interface FlameControls {
+  fuelRate: number;
+  fuelWidth: number;
+  sourceVelocity: number;
+  sourceTemperature: number;
+  /** Direct soot density written into the Planar2D scalar source. */
+  sootSource: number;
+  /** Strength of the temporally coherent, multi-scale smoke stirring force. */
+  smokeTurbulence: number;
+  buoyancy: number;
+  vorticity: number;
+  wind: number;
+  burnRate: number;
+  heatRelease: number;
+  cooling: number;
+  velocityDissipation: number;
+  scalarDissipation: number;
+  flameBrightness: number;
+  smokeAbsorption: number;
+  /** Directional self-shadow strength evaluated in the Planar2D compose pass. */
+  smokeShadow: number;
+  exposure: number;
+  simulationSpeed: number;
+  cflNumber: number;
+  multigridCycles: number;
+  preSmooth: number;
+  postSmooth: number;
+  coarseSmooth: number;
+  obstacleMode: ObstacleMode;
+  obstacleX: number;
+  obstacleY: number;
+  obstacleSize: number;
+  obstacleAspect: number;
+  obstacleAngle: number;
+  obstacleRoundness: number;
+  debugView: DebugView;
+  paused: boolean;
+}
+
+export interface GpuResourceTelemetryEvent {
+  sequence: number;
+  kind: 'create' | 'destroy' | 'resize';
+  reason: string;
+  renderTargetDelta: number;
+  textureDelta: number;
+  bufferDelta: number;
+  totalMiBDelta: number;
+}
+
+/** CPU-only counters sampled from Three renderer.info; never retains GPU resources. */
+export interface GpuResourceTelemetrySnapshot {
+  method: 'three-renderer-info-resource-telemetry-v1';
+  coverage: 'three-managed';
+  sampleCount: number;
+  activeRenderTargets: number;
+  activeTextures: number;
+  activeBuffers: number;
+  totalMiB: number;
+  textureMiB: number;
+  bufferMiB: number;
+  peakTotalMiB: number;
+  peakRenderTargets: number;
+  observedCreates: number;
+  observedDestroys: number;
+  resizeRequests: number;
+  recentEvents: readonly GpuResourceTelemetryEvent[];
+}
+
+export interface SimulationMetrics {
+  dispatchesPerStep: number;
+  /** Recent p95 compute dispatch count across rendered frames. */
+  dispatchesPerFrameP95: number;
+  /** Recent p95 GPU queue submissions across rendered frames. */
+  submissionsPerFrameP95: number;
+  substeps: number;
+  substepsP95: number;
+  /**
+   * Legacy Planar2D compatibility alias for requested fixed-step time.
+   * This is not the exact time integrated after the GPU CFL clamp.
+   */
+  simulatedSeconds: number;
+  /** CPU-requested fixed-step time submitted to the Planar2D solver. */
+  requestedSimulationSeconds?: number;
+  /** Exact accumulated GPU CFL time; null while no explicit measurement exists. */
+  integratedSimulationSeconds?: number | null;
+  /** Identifies the intentionally conservative Planar2D clock contract. */
+  simulationTimeMethod?: 'cpu-requested-fixed-step-v1';
+  pressureLevels: number;
+  cflReductionLevels: number;
+  /** Wall-clock FPS of the Planar2D animation loop (display). */
+  fps?: number;
+  frameCpuMs?: number;
+  frameCpuP50Ms?: number;
+  frameCpuP95Ms?: number;
+  simulationCpuMs?: number;
+  simulationCpuP95Ms?: number;
+  renderCpuMs?: number;
+  renderCpuP95Ms?: number;
+  gpuTimingStatus: GpuTimingStatus;
+  gpuComputeMs: number;
+  gpuComputeP50Ms: number;
+  gpuComputeP95Ms: number;
+  gpuRenderMs: number;
+  gpuRenderP50Ms: number;
+  gpuRenderP95Ms: number;
+  gpuTimingSamples: number;
+  overloadFrames?: number;
+  droppedSimulationSeconds?: number;
+  /** Ratio of rendered frames that discarded simulation time in the last metrics window. */
+  recentOverloadRatio: number;
+  recentDroppedSimulationSeconds: number;
+  metricWindowSeconds: number;
+  canvasWidth: number;
+  canvasHeight: number;
+  pixelRatio: number;
+  /** Effective MAC width currently bound (not the would-be densify target). */
+  gridResolution?: number;
+  /** UV placement scale: 1 = full domain, < 1 = crop. */
+  viewScale?: number;
+  capabilities: GpuCapabilitySnapshot | null;
+  gpuResources: GpuResourceTelemetrySnapshot;
+}
+
+export type RuntimePhase = 'initializing' | 'ready' | 'error';
+
+export interface RuntimeStatus {
+  phase: RuntimePhase;
+  message: string;
+}
+
+export type BackendMode = 'planar2d' | 'volume3d';
+export type VolumeQuality = 'safe' | 'balanced' | 'reference' | 'high';
+export type VolumeApertureStabilizationPreset = 'precise' | 'balanced' | 'robust' | 'custom';
+export type VolumeSmallCellStabilizationMode =
+  | 'clamp'
+  | 'redistribute-rhs'
+  | 'redistribute-rhs-ownership';
+export type VolumeFieldMigrationMode = 'reset' | 'stretch' | 'conservative';
+export type VolumeFieldTransferMode = 'reset' | 'direct' | 'stretch' | 'conservative';
+export type VolumeSolidFillMode = 'shell' | 'closed';
+export type VolumeCollisionSourceMode = 'all' | 'combustible' | 'selected-emitter';
+export type VolumeCollisionMotionMode = 'static' | 'selected-rigid';
+export type VolumeFaceApertureMode =
+  | 'sdf'
+  | 'geometric-supersampled'
+  | 'geometric-contour'
+  | 'geometric-cutcell';
+export type VolumeCollisionStatus = 'disabled' | 'dirty' | 'building' | 'ready' | 'error';
+export type VolumeBrowserBaselineFixture =
+  | 'teapot'
+  | 'closed-cube'
+  | 'open-plane'
+  | 'cracked-box'
+  | 'fragmented-solids';
+export type VolumeBrowserBaselineOutcome = 'go' | 'conditional-go' | 'no-go';
+export type VolumeBrowserBaselineCheckStatus = 'pass' | 'warning' | 'fail';
+export type VolumeDebugView =
+  | 'beauty'
+  | 'density'
+  | 'temperature'
+  | 'age'
+  | 'velocity'
+  | 'pressure'
+  | 'divergence'
+  | 'curl'
+  | 'solid'
+  | 'solid-surface'
+  | 'solid-interior'
+  | 'solid-distance'
+  | 'solid-normal'
+  | 'solid-aperture'
+  | 'solid-volume';
+export type VolumeSliceAxis = 'xy' | 'xz' | 'yz';
+export type GpuTimingStatus = 'unavailable' | 'warming' | 'active' | 'error';
+/** Built-in combustible meshes + imported glTF. */
+export type VolumeBuiltinEmitterShape =
+  | 'teapot'
+  | 'ground-flame'
+  | 'sphere'
+  | 'box'
+  | 'cylinder'
+  | 'cone'
+  | 'torus';
+
+export type VolumeEmitterSource = VolumeBuiltinEmitterShape | 'imported';
+
+export interface VolumeEmitterPrimitiveInfo {
+  id: string;
+  label: string;
+  meshName: string;
+  materialName: string;
+  materialIndex: number;
+  groupIndex: number;
+  triangleCount: number;
+  area: number;
+  supported: boolean;
+  reason?: string;
+}
+
+export interface VolumeEmitterModelInfo {
+  source: VolumeEmitterSource;
+  name: string;
+  fileNames: string[];
+  primitives: VolumeEmitterPrimitiveInfo[];
+  selectedPrimitiveIds: string[];
+  totalArea: number;
+  selectedArea: number;
+  totalTriangles: number;
+  selectedTriangles: number;
+  sampleCapacity: number;
+  sampleCount: number;
+  unsupportedObjectCount: number;
+  warnings: string[];
+  boundsSize: readonly [number, number, number];
+  boundsCenter: readonly [number, number, number];
+}
+
+export type VolumeEmitterLifecycleState = 'off' | 'igniting' | 'burning' | 'extinguishing';
+
+export interface VolumeEmitterSettings {
+  smokeDensity: number;
+  temperature: number;
+  surfaceEmissionRate: number;
+  surfaceSampleCount: number;
+  motionBoost: number;
+  windStrength: number;
+  autoRotate: boolean;
+  ignitionDuration: number;
+  extinctionDuration: number;
+  timelineEnabled: boolean;
+  igniteAt: number;
+  extinguishAt: number;
+}
+
+export interface VolumeSceneTransformSnapshot {
+  position: readonly [number, number, number];
+  quaternion: readonly [number, number, number, number];
+  scale: readonly [number, number, number];
+}
+
+export interface VolumeEmitterInstanceInfo {
+  id: string;
+  slot: number;
+  assetId: string | null;
+  model: VolumeEmitterModelInfo;
+  settings: VolumeEmitterSettings;
+  lifecycle: VolumeEmitterLifecycleState;
+  envelope: number;
+  sampleOffset: number;
+  allocatedSampleCount: number;
+  worldBoundsSize: readonly [number, number, number];
+  worldBoundsCenter: readonly [number, number, number];
+  speed: number;
+  transform: VolumeSceneTransformSnapshot;
+  timelineIgniteTriggered: boolean;
+  timelineExtinguishTriggered: boolean;
+}
+
+export interface VolumeEmitterSceneInfo {
+  emitters: VolumeEmitterInstanceInfo[];
+  selectedEmitterId: string | null;
+  maxEmitters: number;
+  sampleCapacity: number;
+  allocatedSamples: number;
+  requestedSamples: number;
+  activeEmitterCount: number;
+  timelineTime: number;
+  timelineClearTriggered: boolean;
+  combinedBoundsSize: readonly [number, number, number];
+  combinedBoundsCenter: readonly [number, number, number];
+  warnings: string[];
+}
+
+export interface VolumeSceneHistoryInfo {
+  undoCount: number;
+  redoCount: number;
+  maximumEntries: number;
+  lastReason: string | null;
+}
+
+export type VolumeEmitterCommand =
+  | { id: number; kind: 'noop' }
+  | { id: number; kind: 'add-teapot' }
+  | { id: number; kind: 'add-ground-flame' }
+  | { id: number; kind: 'add-primitive'; shape: Exclude<VolumeBuiltinEmitterShape, 'teapot' | 'ground-flame'> }
+  | { id: number; kind: 'add-import'; files: File[]; assetId: string }
+  | { id: number; kind: 'remove'; emitterId: string }
+  | { id: number; kind: 'duplicate'; emitterId: string }
+  | { id: number; kind: 'rename'; emitterId: string; name: string }
+  | { id: number; kind: 'select'; emitterId: string }
+  | { id: number; kind: 'set-surfaces'; emitterId: string; primitiveIds: string[] }
+  | { id: number; kind: 'update-settings'; emitterId: string; patch: Partial<VolumeEmitterSettings> }
+  | { id: number; kind: 'ignite'; emitterId: string }
+  | { id: number; kind: 'extinguish'; emitterId: string }
+  | { id: number; kind: 'ignite-all' }
+  | { id: number; kind: 'extinguish-all' }
+  | { id: number; kind: 'apply-template-all'; settings: Partial<VolumeEmitterSettings> }
+  | { id: number; kind: 'rewind-timeline' };
+
+export interface VolumeSceneEmitterSnapshot {
+  id: string;
+  slot: number;
+  source: VolumeEmitterSource;
+  assetId: string | null;
+  name: string;
+  selectedPrimitiveIds: string[];
+  settings: VolumeEmitterSettings;
+  lifecycle: VolumeEmitterLifecycleState;
+  envelope: number;
+  transform: VolumeSceneTransformSnapshot;
+  timelineIgniteTriggered: boolean;
+  timelineExtinguishTriggered: boolean;
+}
+
+export interface VolumeSceneDocumentV1 {
+  kind: 'flame-lab-volume-scene';
+  schemaVersion: 1;
+  appVersion: string;
+  savedAt: string;
+  quality: VolumeQuality;
+  fieldMigrationMode: VolumeFieldMigrationMode;
+  controls: VolumeControls;
+  simulationTime: number;
+  timelineClearTriggered: boolean;
+  selectedEmitterId: string | null;
+  emitters: VolumeSceneEmitterSnapshot[];
+}
+
+export interface VolumeSceneAssetSession {
+  id: string;
+  files: File[];
+}
+
+export interface VolumeFieldTextureSnapshot {
+  grid: readonly [number, number, number];
+  bytesPerRow: number;
+  data: ArrayBuffer;
+}
+
+export interface VolumeFieldSnapshot {
+  format: 'rgba16float';
+  sourceGrid: readonly [number, number, number];
+  domainWorldSize?: readonly [number, number, number];
+  capturedAtSimulationTime: number;
+  velocity: VolumeFieldTextureSnapshot;
+  dye: VolumeFieldTextureSnapshot;
+}
+
+export interface VolumeFieldMigrationReport {
+  mode: VolumeFieldTransferMode;
+  algorithm: string;
+  sourceGrid: readonly [number, number, number];
+  targetGrid: readonly [number, number, number];
+  sourceWorldSize: readonly [number, number, number];
+  targetWorldSize: readonly [number, number, number];
+  sourceSmokeMass: number;
+  targetSmokeMassBeforeCorrection: number;
+  targetSmokeMassAfterCorrection: number;
+  relativeSmokeMassErrorBefore: number;
+  relativeSmokeMassErrorAfter: number;
+  sourceDensityMin: number;
+  sourceDensityMax: number;
+  targetDensityMin: number;
+  targetDensityMax: number;
+  sourceTemperatureMin: number;
+  sourceTemperatureMax: number;
+  targetTemperatureMin: number;
+  targetTemperatureMax: number;
+  sourceVelocityMax: number;
+  targetVelocityMax: number;
+  boundedVelocitySamples: number;
+  boundedTemperatureSamples: number;
+  densityRedistributionIterations: number;
+}
+
+export interface SceneAssetOrphanInfo {
+  id: string;
+  createdAt: string;
+  fileCount: number;
+  byteLength: number;
+  inMemory: boolean;
+  persisted: boolean;
+}
+
+export interface SceneAssetGarbageCollectionReport {
+  available: boolean;
+  analyzedAt: string;
+  persistentAssetIds: string[];
+  referencedAssetIds: string[];
+  orphanedAssetIds: string[];
+  deletedAssetIds: string[];
+  failedAssetIds: string[];
+  persistentBytes: number;
+  orphanedBytes: number;
+  deletedBytes: number;
+  orphans: SceneAssetOrphanInfo[];
+}
+
+export interface VolumeSceneSessionSnapshot {
+  document: VolumeSceneDocumentV1;
+  assets: VolumeSceneAssetSession[];
+  fields?: VolumeFieldSnapshot;
+}
+
+export interface VolumeSceneRestoreRequest {
+  id: number;
+  targetQuality: VolumeQuality;
+  snapshot: VolumeSceneSessionSnapshot;
+}
+
+export interface VolumeControls {
+  emissionEnabled: boolean;
+  paused: boolean;
+  /** Auto adapts rendering to recent load; fixed preserves authored budgets. */
+  qualityPolicy: 'auto' | 'fixed';
+  /** Opt-in: allow Auto to reduce pressure iterations and simulation substeps. */
+  adaptiveSimulationQuality: boolean;
+  /**
+   * Manual fluid-solve fidelity in [0.25, 1].
+   * 1 = full authored pressure / substep budgets.
+   * Lower values approximate the simulation to free GPU for raymarch / look.
+   */
+  simulationQuality: number;
+  /**
+   * Soft-follow the selected emitter with the orbit pivot (keeps camera offset).
+   * Disabled while free-fly is active.
+   */
+  cameraFollowEmitter: boolean;
+  simulationSpeed: number;
+  smokeDensity: number;
+  temperature: number;
+  motionBoost: number;
+  windStrength: number;
+  buoyancy: number;
+  smokeWeight: number;
+  turbulence: number;
+  turbulenceDecay: number;
+  turbulenceFrequency: number;
+  velocityDamping: number;
+  smokeLifespan: number;
+  fireLifespan: number;
+  pressureIterations: number;
+  raySteps: number;
+  renderScale: number;
+  denoise: boolean;
+  denoiseStrength: number;
+  /** Spatial denoise kernel: Gaussian (soft) or bilateral (edge-preserving). */
+  denoiseMode: 'gaussian' | 'bilateral';
+  /**
+   * Light temporal accumulation of the beauty composite (GPU after-image).
+   * Reduces ray grain without a heavy spatial blur. Can ghost fast motion.
+   */
+  temporalDenoise: boolean;
+  /** History weight in [0.5, 0.95]. Higher = smoother grain, more trails. */
+  temporalDenoiseDamp: number;
+  /** Contrast-adaptive sharpen (RCAS) after composite. */
+  sharpen: boolean;
+  /** UI 0–1 → RCAS strength (1 = strong, 0 = off amount). */
+  sharpenAmount: number;
+  /**
+   * Filmic contrast/lift on top of ACES (0 = soft, 0.5 = identity, 1 = punch).
+   * Look-only: does not change Beer–Lambert or the fluid solve.
+   */
+  toneLut: number;
+  bloom: boolean;
+  bloomStrength: number;
+  bloomRadius: number;
+  bloomThreshold: number;
+  fireIntensity: number;
+  glowSpread: number;
+  shadowAbsorption: number;
+  shadowAmbient: number;
+  asymmetry: number;
+  powderStrength: number;
+  multiScattering: number;
+  saturation: number;
+  fireHue: number;
+  fireStartColor: string;
+  fireMidColor: string;
+  fireEndColor: string;
+  exposure: number;
+  teapotEmissive: number;
+  pointLightIntensity: number;
+  keyLightIntensity: number;
+  debugView: VolumeDebugView;
+  sliceAxis: VolumeSliceAxis;
+  slicePosition: number;
+  diagnosticGain: number;
+  diagnosticGrid: boolean;
+  surfaceSampleCount: number;
+  surfaceEmissionRate: number;
+  surfaceJitter: number;
+  surfaceNormalOffset: number;
+  autoRotateEmitter: boolean;
+  collisionsEnabled: boolean;
+  collisionSourceMode: VolumeCollisionSourceMode;
+  collisionFillMode: VolumeSolidFillMode;
+  collisionShellThickness: number;
+  collisionClosingIterations: number;
+  collisionMinimumComponentVoxels: number;
+  collisionDistanceBand: number;
+  collisionFaceApertureMode: VolumeFaceApertureMode;
+  collisionFaceApertureSupersample: number;
+  collisionSlip: number;
+  collisionPushOut: number;
+  collisionMinimumFluidFraction: number;
+  collisionSmallCellStabilization: VolumeSmallCellStabilizationMode;
+  collisionSmallCellRedistributionStrength: number;
+  collisionSmallCellMinimumOpenFace: number;
+  collisionMotionMode: VolumeCollisionMotionMode;
+  collisionWallCoupling: number;
+  collisionMaximumLinearSpeed: number;
+  collisionMaximumAngularSpeed: number;
+  domainWidth: number;
+  domainHeight: number;
+  domainDepth: number;
+  domainCenterX: number;
+  domainCenterZ: number;
+  domainBottomOffset: number;
+  showDomainBounds: boolean;
+  /** Solid emitter meshes in the beauty viewport (emission keeps running when hidden). */
+  showEmitterMeshes: boolean;
+  /** Edge wireframes so pose / floor contact is readable. */
+  showEmitterWireframe: boolean;
+  timelineEnabled: boolean;
+  timelineClearEnabled: boolean;
+  timelineClearAt: number;
+}
+
+
+export interface GpuCapabilitySnapshot {
+  maxTextureDimension3D: number;
+  maxStorageTexturesPerShaderStage: number;
+  maxSampledTexturesPerShaderStage: number;
+  maxComputeWorkgroupsPerDimension: number;
+  timestampQuery: boolean;
+  shaderF16: boolean;
+  coreFeaturesAndLimits: boolean;
+  /** Adapter identity for agent env dumps (WebGPU AdapterInfo). */
+  adapterVendor: string | null;
+  adapterArchitecture: string | null;
+  adapterDevice: string | null;
+  adapterDescription: string | null;
+  adapterIsFallback: boolean | null;
+}
+
+
+export interface VolumeCollisionBoundaryDiagnostics {
+  schemaVersion: 1;
+  generatedAt: string;
+  capturedAtSimulationTime: number;
+  collisionRevision: number;
+  simulationGrid: readonly [number, number, number];
+  collisionGrid: readonly [number, number, number];
+  domainWorldSize: readonly [number, number, number];
+  sampleStride: readonly [number, number, number];
+  sampledCellCount: number;
+  interfaceSampleCount: number;
+  interfaceAreaEstimate: number;
+  inwardNormalFluxEstimate: number;
+  outwardNormalFluxEstimate: number;
+  netNormalFluxEstimate: number;
+  meanInwardNormalVelocity: number;
+  rmsNormalVelocity: number;
+  maximumInwardNormalVelocity: number;
+  penetrationVelocityThreshold: number;
+  penetrationSampleCount: number;
+  penetrationSampleRatio: number;
+  integratedSmokeDensity: number;
+  integratedSmokeDensityInsideSolid: number;
+  smokeInsideSolidRatio: number;
+  integratedTemperatureInsideSolid: number;
+  velocityInsideSolidRms: number;
+  divergenceFluidL1: number;
+  divergenceFluidL2: number;
+  divergenceFluidLInf: number;
+  divergenceInterfaceL1: number;
+  divergenceInterfaceL2: number;
+  divergenceInterfaceLInf: number;
+  nonFiniteVelocityComponentCount: number;
+  nonFiniteDyeComponentCount: number;
+  nonFiniteDivergenceSampleCount: number;
+  elapsedMilliseconds: number;
+  warnings: string[];
+}
+
+export interface VolumeCollisionRebuildSample {
+  index: number;
+  cacheHit: boolean;
+  totalMilliseconds: number;
+  extractionMilliseconds: number;
+  hashMilliseconds: number;
+  cacheRestoreMilliseconds: number;
+  voxelizationMilliseconds: number;
+  uploadMilliseconds: number;
+  collisionRevision: number;
+  solidVoxelCount: number;
+  triangleCount: number;
+  leakRisk: string;
+}
+
+export interface VolumeCollisionRebuildStressReport {
+  requestedIterations: number;
+  completedIterations: number;
+  coldCache: boolean;
+  cacheHits: number;
+  cacheMisses: number;
+  revisionStart: number;
+  revisionEnd: number;
+  totalElapsedMilliseconds: number;
+  totalMillisecondsMinimum: number;
+  totalMillisecondsP50: number;
+  totalMillisecondsP95: number;
+  totalMillisecondsMaximum: number;
+  extractionMillisecondsP50: number;
+  voxelizationMillisecondsP50: number;
+  cacheRestoreMillisecondsP50: number;
+  samples: VolumeCollisionRebuildSample[];
+  warnings: string[];
+}
+
+
+export interface VolumeBrowserBaselineOptions {
+  fixture: VolumeBrowserBaselineFixture;
+  rebuildIterations: number;
+  warmupSeconds: number;
+  soakSeconds: number;
+  coldCache: boolean;
+  preserveSceneFields: boolean;
+}
+
+export interface VolumeBrowserBaselineRuntimeSample {
+  wallSeconds: number;
+  simulatedSeconds: number;
+  fps: number;
+  frameCpuMs: number;
+  frameCpuP95Ms: number;
+  simulationCpuMs: number;
+  simulationCpuP95Ms: number;
+  renderCpuMs: number;
+  renderCpuP95Ms: number;
+  gpuTimingStatus: GpuTimingStatus;
+  gpuComputeMs: number;
+  gpuComputeP95Ms: number;
+  gpuRenderMs: number;
+  gpuRenderP95Ms: number;
+  droppedSimulationSeconds: number;
+  overloadFrames: number;
+  collisionStatus: VolumeCollisionStatus;
+  collisionRevision: number;
+  collisionSolidVoxelCount: number;
+}
+
+export interface VolumeBrowserBaselineRuntimeSummary {
+  sampleCount: number;
+  requestedSoakSeconds: number;
+  completedSoakSeconds: number;
+  simulationSecondsAdvanced: number;
+  fpsMinimum: number;
+  fpsP50: number;
+  fpsP95: number;
+  frameCpuP95Maximum: number;
+  simulationCpuP95Maximum: number;
+  renderCpuP95Maximum: number;
+  gpuTimingAvailable: boolean;
+  gpuComputeP95Maximum: number;
+  gpuRenderP95Maximum: number;
+  droppedSimulationSecondsDelta: number;
+  overloadFramesDelta: number;
+  collisionReadySampleCount: number;
+  collisionRevisionMinimum: number;
+  collisionRevisionMaximum: number;
+  collisionSolidVoxelMinimum: number;
+  collisionSolidVoxelMaximum: number;
+}
+
+export interface VolumeBrowserBaselineCheck {
+  id: string;
+  label: string;
+  status: VolumeBrowserBaselineCheckStatus;
+  measured: number | string | boolean | null;
+  expected: string;
+  detail: string;
+}
+
+export interface VolumeBrowserBaselineReport {
+  schemaVersion: 1;
+  generatedAt: string;
+  startedAt: string;
+  finishedAt: string;
+  applicationVersion: string;
+  quality: VolumeQuality;
+  fixture: VolumeBrowserBaselineFixture;
+  options: VolumeBrowserBaselineOptions;
+  environment: {
+    secureContext: boolean;
+    userAgent: string;
+    language: string;
+    hardwareConcurrency: number | null;
+    deviceMemoryGiB: number | null;
+    capabilities: GpuCapabilitySnapshot | null;
+    viewport: {
+      width: number;
+      height: number;
+      pixelRatio: number;
+    };
+  };
+  collision: VolumeCollisionValidationReport | null;
+  runtime: VolumeBrowserBaselineRuntimeSummary;
+  capture: {
+    available: boolean;
+    mimeType: string | null;
+    byteLength: number;
+    sha256: string | null;
+  };
+  restoration: {
+    attempted: boolean;
+    succeeded: boolean;
+    preservedFieldsRequested: boolean;
+    message: string;
+  };
+  runtimeIssues: string[];
+  checks: VolumeBrowserBaselineCheck[];
+  outcome: VolumeBrowserBaselineOutcome;
+  warnings: string[];
+  errors: string[];
+  interpretation: {
+    userTriggered: true;
+    perFrameReadback: false;
+    collisionFluxIsSampledEstimate: true;
+    cutCellConservationProof: false;
+    performanceThresholdsCalibrated: false;
+    physicalCombustion: false;
+  };
+}
+
+export interface VolumeBrowserBaselineArtifact {
+  report: VolumeBrowserBaselineReport;
+  capture: Blob | null;
+  captureFileName: string | null;
+}
+
+export interface VolumeApertureCalibrationOptions {
+  fixture: VolumeBrowserBaselineFixture;
+  minimumFluidFractions: number[];
+  warmupSeconds: number;
+  soakSeconds: number;
+  preserveSceneFields: boolean;
+}
+
+export interface VolumeApertureCalibrationContext {
+  controlProfile: 'closed-all-static-clamp-v3';
+  grid: readonly [number, number, number];
+  collisionGrid: readonly [number, number, number];
+  domainWorldSize: readonly [number, number, number];
+  domainCenter: readonly [number, number, number];
+  pressureIterations: number;
+  emission: {
+    smokeDensity: number;
+    temperature: number;
+    surfaceEmissionRate: number;
+    surfaceSampleCount: number;
+    surfaceJitter: number;
+    surfaceNormalOffset: number;
+    motionBoost: number;
+    windStrength: number;
+  };
+  flow: {
+    buoyancy: number;
+    smokeWeight: number;
+    turbulence: number;
+    turbulenceDecay: number;
+    turbulenceFrequency: number;
+    velocityDamping: number;
+    smokeLifespan: number;
+    fireLifespan: number;
+  };
+  collision: {
+    sourceMode: 'all';
+    fillMode: 'closed';
+    shellThickness: number;
+    closingIterations: 0;
+    minimumComponentVoxels: 0;
+    distanceBand: number;
+    faceApertureMode: VolumeFaceApertureMode;
+    faceApertureSupersample: number;
+    slip: number;
+    pushOut: number;
+    smallCellStabilization: 'clamp';
+    smallCellRedistributionStrength: number;
+    smallCellMinimumOpenFace: number;
+  };
+}
+
+export interface VolumeApertureCalibrationSample {
+  minimumFluidFraction: number;
+  preset: VolumeApertureStabilizationPreset;
+  collisionRevision: number;
+  pressureIterations: number;
+  smallFluidCellCount: number;
+  partialFluidCellCount: number;
+  penetrationSampleRatio: number;
+  meanInwardNormalVelocity: number;
+  maximumInwardNormalVelocity: number;
+  inwardNormalFluxEstimate: number;
+  smokeInsideSolidRatio: number;
+  divergenceInterfaceL1: number;
+  divergenceInterfaceL2: number;
+  divergenceInterfaceLInf: number;
+  fpsP50: number;
+  simulationCpuP95Maximum: number;
+  gpuTimingAvailable: boolean;
+  gpuComputeP95Maximum: number;
+  droppedSimulationSecondsDelta: number;
+  overloadFramesDelta: number;
+  runtimeSampleCount: number;
+  warnings: string[];
+}
+
+export interface VolumeApertureCalibrationReport {
+  schemaVersion: 1;
+  generatedAt: string;
+  startedAt: string;
+  finishedAt: string;
+  applicationVersion: string;
+  quality: VolumeQuality;
+  fixture: VolumeBrowserBaselineFixture;
+  options: VolumeApertureCalibrationOptions;
+  environment: VolumeBrowserBaselineReport['environment'];
+  context: VolumeApertureCalibrationContext;
+  samples: VolumeApertureCalibrationSample[];
+  recommendedMinimumFluidFraction: number | null;
+  recommendationStrategy: string;
+  recommendationReason: string;
+  restoration: {
+    attempted: boolean;
+    succeeded: boolean;
+    preservedFieldsRequested: boolean;
+    message: string;
+  };
+  warnings: string[];
+  errors: string[];
+  interpretation: {
+    userTriggered: true;
+    perFrameReadback: false;
+    thresholdsAreProvisional: true;
+    recommendationIsHeuristic: true;
+    collisionFluxIsSampledEstimate: true;
+    exactGeometricCutCells: false;
+    physicalCombustion: false;
+  };
+}
+
+export interface VolumeApertureCalibrationArtifact {
+  report: VolumeApertureCalibrationReport;
+}
+
+export interface VolumeCollisionValidationReport {
+  schemaVersion: 1;
+  generatedAt: string;
+  applicationVersion: string;
+  quality: VolumeQuality;
+  collisionRevision: number;
+  boundary: VolumeCollisionBoundaryDiagnostics;
+  rebuild: VolumeCollisionRebuildStressReport;
+  interpretation: {
+    userTriggeredReadback: true;
+    perFrameReadback: false;
+    fluxIsSampledEstimate: true;
+    interfaceIsSdfReconstruction: true;
+    cutCellConservation: false;
+    physicalCombustion: false;
+  };
+}
+
+export interface VolumeMetrics {
+  fps: number;
+  frameCpuMs: number;
+  frameCpuP50Ms: number;
+  frameCpuP95Ms: number;
+  simulationCpuMs: number;
+  simulationCpuP95Ms: number;
+  renderCpuMs: number;
+  renderCpuP95Ms: number;
+  gpuTimingStatus: GpuTimingStatus;
+  gpuComputeMs: number;
+  gpuComputeP50Ms: number;
+  gpuComputeP95Ms: number;
+  gpuRenderMs: number;
+  gpuRenderP50Ms: number;
+  gpuRenderP95Ms: number;
+  gpuTimingSamples: number;
+  gpuResources: GpuResourceTelemetrySnapshot;
+  substeps: number;
+  dispatches: number;
+  simulatedSeconds: number;
+  droppedSimulationSeconds: number;
+  overloadFrames: number;
+  pressureIterations: number;
+  /**
+   * Manual simulation fidelity (0.25–1) that caps pressure / substeps before
+   * hybrid auto-throttle.
+   */
+  simulationQuality: number;
+  /** Jacobi iterations actually dispatched after hybrid throttle. */
+  effectivePressureIterations: number;
+  raySteps: number;
+  /** Steps actually used after soft adaptive throttle (≤ raySteps). */
+  effectiveRaySteps: number;
+  /** True when any hybrid lever is active this window. */
+  adaptiveRayActive: boolean;
+  /** hybridBudget mode: balanced | gpu-render | gpu-compute | cpu-sim | overload */
+  hybridMode: string;
+  hybridQualityRetention: number;
+  adaptivePressureActive: boolean;
+  adaptiveScaleActive: boolean;
+  adaptiveSubstepsActive: boolean;
+  maxSubstepsBudget: number;
+  effectiveRenderScale: number;
+  renderScale: number;
+  grid: readonly [number, number, number];
+  voxels: number;
+  emissionEnabled: boolean;
+  debugView: VolumeDebugView;
+  sliceAxis: VolumeSliceAxis;
+  slicePosition: number;
+  suspended: boolean;
+  canvasWidth: number;
+  canvasHeight: number;
+  pixelRatio: number;
+  estimatedTextureMiB: number;
+  estimatedWorkingSetMiB: number;
+  capabilities: GpuCapabilitySnapshot | null;
+  emitterSource: VolumeEmitterSource;
+  emitterName: string;
+  emitterPrimitiveCount: number;
+  emitterSelectedPrimitiveCount: number;
+  emitterTriangleCount: number;
+  emitterSurfaceArea: number;
+  emitterSampleCount: number;
+  emitterBoundsSize: readonly [number, number, number];
+  emitterBoundsCenter: readonly [number, number, number];
+  emissionAccumulatorMiB: number;
+  emitterCount: number;
+  activeEmitterCount: number;
+  /** Surface atomic work units dispatched last sim substep (sum of sample counts). */
+  emittedSampleWork: number;
+  /** Emitters with envelope > 0 that published slot uniforms last substep. */
+  activeEmitterSlots: number;
+  /** Whether resolve-surface-emission ran last substep (slot seed and/or atomics). */
+  resolveDispatched: boolean;
+  selectedEmitterId: string | null;
+  totalEmitterRequestedSamples: number;
+  combinedEmitterBoundsSize: readonly [number, number, number];
+  combinedEmitterBoundsCenter: readonly [number, number, number];
+  timelineTime: number;
+  timelineClearTriggered: boolean;
+  domainWorldSize: readonly [number, number, number];
+  domainCenter: readonly [number, number, number];
+  cellWorldSize: readonly [number, number, number];
+  domainBottomY: number;
+  fieldMigration: VolumeFieldMigrationReport | null;
+  collisionEnabled: boolean;
+  collisionStatus: VolumeCollisionStatus;
+  collisionGrid: readonly [number, number, number];
+  collisionTriangleCount: number;
+  collisionCandidateTests: number;
+  collisionSurfaceVoxelCount: number;
+  collisionInteriorVoxelCount: number;
+  collisionSolidVoxelCount: number;
+  collisionBoundaryVoxelCount: number;
+  collisionNormalVoxelCount: number;
+  collisionFaceApertureRequestedMode: VolumeFaceApertureMode;
+  collisionFaceApertureMode: VolumeFaceApertureMode;
+  collisionFaceApertureMethod: string;
+  collisionFaceApertureFallbackApplied: boolean;
+  collisionFaceApertureFallbackReason: string | null;
+  collisionFaceApertureSupersample: number;
+  collisionFaceApertureCandidateTests: number;
+  collisionFaceApertureVoxelCount: number;
+  collisionFaceApertureSymmetryMismatchCount: number;
+  collisionGeometricCellVolumeMethod: string;
+  collisionGeometricCellVolumeReliable: boolean;
+  collisionGeometricCellVolumeTriangleCellTests: number;
+  collisionGeometricCellVolumePartialCellCount: number;
+  collisionGeometricCellVolumeInconsistentCellCount: number;
+  collisionGeometricCellVolumeClampedCellCount: number;
+  collisionGeometricCellVolumeMeanAxisSpread: number;
+  collisionGeometricCellVolumeMaximumAxisSpread: number;
+  collisionGeometricCellVolumeRelativeError: number | null;
+  collisionGeometricCellVolumeOrientationFlipped: boolean;
+  collisionGeometricFaceFractionMethod: string;
+  collisionGeometricFacePolygonBooleanMethod: string;
+  collisionGeometricFaceBooleanSegmentPairTests: number;
+  collisionGeometricFaceCoplanarOverlapFaceCount: number;
+  collisionGeometricFaceCoplanarUnionAreaSaved: number;
+  collisionGeometricFaceContourCoplanarOverlapArea: number;
+  collisionGeometricFaceLegacyDifferenceFaceCount: number;
+  collisionGeometricFaceLegacyMaximumDifference: number;
+  collisionGeometricPackedConsistencyMethod: string;
+  collisionGeometricPackedConsistencyReliable: boolean;
+  collisionGeometricPackedFaceMaximumError: number;
+  collisionGeometricPackedFluidMaximumError: number;
+  collisionGeometricPackedPressureOracleExecuted: boolean;
+  collisionGeometricPackedPressureOracleCellCount: number;
+  collisionGeometricPackedPressureOracleMaximumCells: number;
+  collisionGeometricPackedPressureResidualL2: number;
+  collisionGeometricPackedPressureResidualLInf: number;
+  collisionGeometricPackedNegativeBoundaryMismatchCount: number;
+  collisionCoarseFluidVolumeFractionMean: number;
+  collisionFaceSampleCount: number;
+  collisionFullyOpenFaceCount: number;
+  collisionPartiallyOpenFaceCount: number;
+  collisionFullyClosedFaceCount: number;
+  collisionMeanFaceOpenFraction: number;
+  collisionMinimumNonZeroFaceOpenFraction: number;
+  collisionMaximumPartialFaceOpenFraction: number;
+  collisionSmallFluidCellCount: number;
+  collisionApertureMinimumFluidFraction: number;
+  collisionSmallCellStabilization: VolumeSmallCellStabilizationMode;
+  collisionSmallCellRedistributionStrength: number;
+  collisionSmallCellMinimumOpenFace: number;
+  collisionSmallCellRedistributionMethod: string;
+  collisionMotionRequestedMode: VolumeCollisionMotionMode;
+  collisionMotionActive: boolean;
+  collisionMotionMethod: string;
+  collisionMotionApertureMethod: string;
+  collisionMotionEmitterId: string | null;
+  collisionMotionReferenceRevision: number;
+  collisionMotionLinearVelocity: readonly [number, number, number];
+  collisionMotionAngularVelocity: readonly [number, number, number];
+  collisionMotionLinearSpeed: number;
+  collisionMotionAngularSpeed: number;
+  collisionMotionLinearVelocityClamped: boolean;
+  collisionMotionAngularVelocityClamped: boolean;
+  collisionMotionWallCoupling: number;
+  collisionMotionUsesWarpedSdfApertures: boolean;
+  collisionMotionFallbackReason: string | null;
+  collisionSourceEmitterCount: number;
+  collisionSourcePrimitiveCount: number;
+  collisionLeakRisk: string;
+  collisionClosingChangedVoxelCount: number;
+  collisionSourceSolidComponentCount: number;
+  collisionSolidComponentCount: number;
+  collisionSurfaceComponentCount: number;
+  collisionInteriorComponentCount: number;
+  collisionLargestSolidComponentVoxelCount: number;
+  collisionRemovedComponentCount: number;
+  collisionRemovedVoxelCount: number;
+  collisionIsolatedSurfaceVoxelCount: number;
+  collisionDistanceMethod: string;
+  collisionMinimumCellSize: number;
+  collisionDistanceBandWorld: number;
+  collisionBuildMilliseconds: number;
+  collisionExtractionMilliseconds: number;
+  collisionHashMilliseconds: number;
+  collisionCacheRestoreMilliseconds: number;
+  collisionVoxelizationMilliseconds: number;
+  collisionUploadMilliseconds: number;
+  collisionCacheHit: boolean;
+  collisionCacheKey: string;
+  collisionCacheEntries: number;
+  collisionCacheMiB: number;
+  collisionCacheBudgetMiB: number;
+  collisionCacheHits: number;
+  collisionCacheMisses: number;
+  collisionCacheEvictions: number;
+  collisionFieldMiB: number;
+  collisionRevision: number;
+  collisionWarnings: string[];
+}

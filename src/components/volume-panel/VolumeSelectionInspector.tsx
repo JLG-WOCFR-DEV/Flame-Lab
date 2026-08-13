@@ -1,10 +1,13 @@
 import type {
+  VolumeControls,
   VolumeEmitterInstanceInfo,
   VolumeEmitterSettings,
   VolumeQuality,
 } from '../../types';
 import { VOLUME_QUALITY_PROFILES } from '../../volume/quality';
 import { IconButton, Slider } from '../ControlPrimitives';
+import { VOLUME_LOOK_PRESETS } from '../volumeControlConfig';
+import type { VolumeControlChange } from '../volumePanelShared';
 
 const LIFECYCLE_LABELS = {
   off: 'Éteint',
@@ -16,6 +19,8 @@ const LIFECYCLE_LABELS = {
 export interface VolumeSelectionInspectorProps {
   emitter: VolumeEmitterInstanceInfo | null;
   quality: VolumeQuality;
+  controls: VolumeControls;
+  onChange: VolumeControlChange;
   onSelectEmittersCategory?: () => void;
   onEmitterSettingsChange: (emitterId: string, patch: Partial<VolumeEmitterSettings>) => void;
   onIgniteEmitter: (emitterId: string) => void;
@@ -29,6 +34,8 @@ export interface VolumeSelectionInspectorProps {
 export function VolumeSelectionInspector({
   emitter,
   quality,
+  controls,
+  onChange,
   onSelectEmittersCategory,
   onEmitterSettingsChange,
   onIgniteEmitter,
@@ -116,6 +123,50 @@ export function VolumeSelectionInspector({
           step={128}
           digits={0}
           onChange={(value) => update({ surfaceSampleCount: value })}
+        />
+      </div>
+      <div className="selection-inspector__look" aria-label="Look rapide">
+        <p className="selection-inspector__kicker">Look rapide</p>
+        <div className="preset-row preset-row--three" role="group" aria-label="Presets look">
+          {VOLUME_LOOK_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              data-look-preset={preset.id}
+              data-tip={preset.hint}
+              onClick={() => {
+                for (const [key, value] of Object.entries(preset.patch)) {
+                  onChange(key as keyof VolumeControls, value as never);
+                }
+              }}
+            >
+              <span>{preset.label}</span>
+            </button>
+          ))}
+        </div>
+        <Slider
+          label="Intensité feu"
+          value={controls.fireIntensity}
+          min={0}
+          max={80}
+          step={0.5}
+          onChange={(value) => onChange('fireIntensity', value)}
+        />
+        <Slider
+          label="Saturation"
+          value={controls.saturation}
+          min={0}
+          max={2}
+          step={0.01}
+          onChange={(value) => onChange('saturation', value)}
+        />
+        <Slider
+          label="Bloom"
+          value={controls.bloomStrength}
+          min={0}
+          max={3}
+          step={0.01}
+          onChange={(value) => onChange('bloomStrength', value)}
         />
       </div>
     </section>

@@ -190,4 +190,13 @@ assert.match(tone, /aces-contrast-lift-v1/);
 assert.match(renderOps, /uToneContrast/);
 assert.doesNotMatch(renderOps, /Beer–Lambert absorption/);
 
+// B3 — selection inspector carries look-rapide + creation auto-focus.
+const inspector = await read('src/components/volume-panel/VolumeSelectionInspector.tsx');
+const panel = await read('src/components/VolumeControlPanel.tsx');
+assert.match(inspector, /Look rapide/);
+assert.match(inspector, /VOLUME_LOOK_PRESETS/);
+assert.match(inspector, /fireIntensity/);
+assert.match(panel, /lastContextualSelection/);
+assert.match(panel, /setPanelCategory\('emitters'\)/);
+
 console.log('[workbench-product:behavior] A0–A6 + B + C2/C3 source contracts passed.');

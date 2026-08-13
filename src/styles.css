@@ -4221,6 +4221,13 @@ button:disabled {
   gap: 4px;
 }
 
+.selection-inspector__look {
+  display: grid;
+  gap: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid color-mix(in srgb, var(--fl-line, #3a414c) 70%, transparent);
+}
+
 .selection-inspector__sliders {
   display: grid;
   gap: 2px;

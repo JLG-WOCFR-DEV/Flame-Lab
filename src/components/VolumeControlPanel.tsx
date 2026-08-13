@@ -136,6 +136,15 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
     }
   }, [audienceMode, panelCategory]);
 
+  const selectedEmitterId = props.emitterScene.selectedEmitterId;
+  const lastContextualSelection = useRef<string | null>(null);
+  useEffect(() => {
+    if (audienceMode !== 'creation' || !selectedEmitterId) return;
+    if (lastContextualSelection.current === selectedEmitterId) return;
+    lastContextualSelection.current = selectedEmitterId;
+    setPanelCategory('emitters');
+  }, [audienceMode, selectedEmitterId]);
+
   const profile = VOLUME_QUALITY_PROFILES[props.quality];
   const requestedCellWorldSize = [
     props.controls.domainWidth / profile.grid[0],
@@ -183,6 +192,8 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
           ?? null
         }
         quality={props.quality}
+        controls={props.controls}
+        onChange={props.onChange}
         onSelectEmittersCategory={() => setPanelCategory('emitters')}
         onEmitterSettingsChange={props.onEmitterSettingsChange}
         onIgniteEmitter={props.onIgniteEmitter}

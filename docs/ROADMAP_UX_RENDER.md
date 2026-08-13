@@ -98,7 +98,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 |---|---|---|---|---|
 | **B1** | **Barre transport complète** | `[◀ Reset] [⏯] [Speed 0.5×···2×] [timecode simu]` communs 2D/3D. Timecode = `simulatedSeconds` déjà en métriques. | M | Haut |
 | **B2** | **Status strip bas** | ✅ Création : HUD/title masqués ; strip = metrics home. Labo garde le HUD. Profiler drawer inchangé. | M | Haut |
-| **B3** | **Inspecteur contextuel** | Si émetteur sélectionné : panneau droit montre **uniquement** props émetteur + look rapide. Scène/domaine en arrière-plan. | L | Très haut (perception) |
+| **B3** | **Inspecteur contextuel** | ✅ Inspecteur sélection + look rapide (presets / intensité / sat / bloom). En Création, une nouvelle sélection ouvre Émetteurs. Scène reste accessible via le rail. | L | Très haut (perception) |
 | **B4** | **Command palette enrichie** | Toutes les actions transport + presets budget + follow caméra + vues debug. Moins de boutons permanents. | M | Moyen |
 | **B5** | **Thème densité** | Préférence `compact / comfortable` (espacement sliders, hauteur app bar). | S | Moyen |
 | **B6** | **Onboarding 1ère visite** | Overlay 3 bulles : transport, catégories, Création vs Labo. Plus de prose permanente. | S | Moyen |

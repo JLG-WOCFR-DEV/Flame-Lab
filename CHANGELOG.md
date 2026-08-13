@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — inspecteur contextuel look rapide — 2026-08-13
+
+### Changé
+
+- **D / B3** — l’inspecteur sélection expose look rapide (presets Doux/Netteté/Cinéma, intensité, saturation, bloom). En Création, une nouvelle sélection ouvre la catégorie Émetteurs. Rollback : revert inspector + panneau.
+
+### Note
+
+- Validations : typecheck, `workbench:behavior`. Smoke navigateur UI à confirmer.
+
 ## 0.6.6-alpha.3+macOS — IBL studio RoomEnvironment — 2026-08-13
 
 ### Changé

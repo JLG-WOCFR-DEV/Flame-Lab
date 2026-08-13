@@ -5,7 +5,12 @@ import { readFile } from 'node:fs/promises';
 const root = new URL('../', import.meta.url);
 const read = async (path) => readFile(new URL(path, root), 'utf8');
 const primitives = await read('src/components/ControlPrimitives.tsx');
-const styles = await read('src/styles.css');
+const appStyles = await read('src/styles.css');
+const dialkitHost = await read('src/styles/dialkit-host.css');
+const styles = `${appStyles}\n${dialkitHost}`;
+const mainEntry = await read('src/main.tsx');
+const planarPanel = await read('src/components/PlanarControlPanel.tsx');
+const volumePanel = await read('src/components/VolumeControlPanel.tsx');
 const planarBridge = await read('src/components/PlanarDialBridge.tsx');
 const volumeBridge = await read('src/components/VolumeDialBridge.tsx');
 const volumeLookCategory = await read('src/components/volume-panel/VolumeLookCategory.tsx');
@@ -72,5 +77,16 @@ assert.match(volumeLookCategory, /label:\s*'256 · Extrême'/);
 assert.match(volumeLookCategory, /aria-label="Paliers raymarch manuels"/);
 assert.match(volumeLookCategory, /aria-pressed=\{controls\.raySteps === preset\.steps\}/);
 assert.match(volumeLookCategory, /onClick=\{\(\) => onChange\('raySteps', preset\.steps\)\}/);
+assert.match(mainEntry, /import 'dialkit\/styles\.css'/);
+assert.match(mainEntry, /import '\.\/styles\/dialkit-host\.css'/);
+assert.match(
+  mainEntry,
+  /import 'dialkit\/styles\.css';\s*import '\.\/styles\.css';\s*import '\.\/styles\/dialkit-host\.css'/,
+  'vendor DialKit → app chrome → host overrides',
+);
+assert.doesNotMatch(planarPanel, /import 'dialkit\/styles\.css'/);
+assert.doesNotMatch(volumePanel, /import 'dialkit\/styles\.css'/);
+assert.match(dialkitHost, /Flame Lab — DialKit host layer/);
+assert.doesNotMatch(appStyles, /\.dialkit-inline-host \.dialkit-slider-label/);
 
 console.log('[control-contracts:check] un range natif sémantique par slider DialKit, clavier/focus visibles, ARIA explicite, layout label/valeur et paliers raymarch opt-in vérifiés.');

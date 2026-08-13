@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const stage = await readFile(new URL('../src/app-shell/AppViewportStage.tsx', import.meta.url), 'utf8');
-const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+const appStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+const dialkitHost = await readFile(new URL('../src/styles/dialkit-host.css', import.meta.url), 'utf8');
+const styles = `${appStyles}\n${dialkitHost}`;
 const appBar = await readFile(new URL('../src/components/WorkbenchAppBar.tsx', import.meta.url), 'utf8');
 const appShell = await readFile(new URL('../src/app-shell/AppShell.tsx', import.meta.url), 'utf8');
 

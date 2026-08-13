@@ -12,6 +12,8 @@ src/
 │   ├── VolumeControlPanel.tsx          shell du panneau Volume3D (aplatit les props)
 │   ├── volume-panel/volumePanelProps.ts  état + actions scène/diagnostics/solides
 │   └── FlameViewport.tsx               backend Planar2D
+├── styles.css                          chrome app / viewport / workbench
+├── styles/dialkit-host.css             overrides DialKit (hôte, pas vendor)
 ├── diagnostics/
 │   ├── apertureCalibration.ts          sweep, échantillons et recommandation
 │   ├── collisionBoundaryDiagnostics.ts métriques ponctuelles de frontière
@@ -35,6 +37,7 @@ src/
     ├── volumeEngineHelpers.ts          helpers purs (métriques, dispose, small-cell modes)
     ├── emptySpaceSkip.ts               seuils empty-space pilotés par hybrid budget
 docs/
+    ├── DIALKIT_HOST.md                 couches vendor / app / hôte DialKit
     ├── VOLUME_RENDER_LOOK_SOTA.md      état de l’art look flou/banding + presets
     ├── fieldMigration.ts               packing RGBA16F, nearest et remap conservatif
     ├── multiEmitter.ts                 budget et machine d’états pure

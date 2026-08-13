@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — CSS DialKit hôte scindé — 2026-08-13
+
+### Changé
+
+- CSS DialKit extrait dans `src/styles/dialkit-host.css`. Vendor + chrome + hôte se chargent une fois depuis `main.tsx` (plus d’import dupliqué sur les panneaux).
+- Doc : [`docs/DIALKIT_HOST.md`](docs/DIALKIT_HOST.md). Commentaires d’invariants sur les bridges et `DialKitAccessibleSliderLayer`.
+- Contrats `controls:check` / `responsive-layout:check` lisent les deux feuilles. Rollback : réinjecter dans `styles.css`.
+
+### Note
+
+- Typecheck, `controls:check`, `responsive-layout:check`, `validate:project` OK.
+- Chrome : 3D Rendu (5 sliders = 5 ranges, `label.right=88px`, shell scroll) et 2D Fluide (13/13). Pas de changement de solveur.
+
 ## 0.6.6-alpha.3+macOS — mixin Volume encodeSimulationStep — 2026-08-13
 
 ### Changé

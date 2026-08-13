@@ -2,7 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { installConsoleDiagnostics } from './diagnostics/consoleDiagnostics';
+// CSS layers: vendor DialKit → app chrome → host overrides. See docs/DIALKIT_HOST.md.
+import 'dialkit/styles.css';
 import './styles.css';
+import './styles/dialkit-host.css';
 
 installConsoleDiagnostics();
 

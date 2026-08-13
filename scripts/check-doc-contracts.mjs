@@ -47,6 +47,7 @@ const activeDocs = [
   'docs/DEPENDENCY_STATUS.md',
   'docs/IMPLEMENTATION_STATUS.md',
   'docs/REPOSITORY_MAP.md',
+  'docs/DIALKIT_HOST.md',
   'docs/SCENE_SERIALIZATION_AND_PROFILE_MIGRATION.md',
   'docs/SCENE_BUNDLE_FORMAT.md',
   'docs/CONSERVATIVE_FIELD_MIGRATION.md',
@@ -428,6 +429,14 @@ async function main() {
     'same-rhs-same-warm-start-jacobi-iteration-sweep-v1',
     '2 / 4 / 6 / 8 / 12 / 16',
   ], 'ROADMAP_ACTIVE');
+
+  requirePhrases(await text('docs/DIALKIT_HOST.md'), [
+    'dialkit/styles.css',
+    'src/styles/dialkit-host.css',
+    'src/main.tsx',
+    'DialKitAccessibleSliderLayer',
+    '.panel-shell',
+  ], 'DIALKIT_HOST');
 
   requirePhrases(await text('docs/OBSERVABILITY.md'), [
     ACTIVE_VERSION,

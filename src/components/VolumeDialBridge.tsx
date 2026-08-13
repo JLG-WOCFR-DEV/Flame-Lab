@@ -1,6 +1,8 @@
 /**
  * DialKit bridge for Volume3D continuous parameters.
  * One folder per active category so the inline panel stays focused.
+ * Pointer chrome only — keyboard/ARIA live on SliderPrimitive.
+ * Host overrides: `src/styles/dialkit-host.css` (loaded once from main.tsx).
  */
 
 import { useEffect, useEffectEvent, useMemo, useRef } from 'react';

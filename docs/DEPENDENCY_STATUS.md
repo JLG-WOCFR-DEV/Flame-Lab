@@ -96,6 +96,7 @@ ou une tranche hors sujet :
    de lecture, pas un bug runtime ;
 13–14. `js-combine-iterations` DialKit — listes de descripteurs, coût CPU
    négligeable vs GPU ;
+   hôte CSS scindé : [`docs/DIALKIT_HOST.md`](./DIALKIT_HOST.md) ;
 15. `exhaustive-deps` sur le `useMemo` des commandes ⌘K — `setQuality` est
    local au memo.
 

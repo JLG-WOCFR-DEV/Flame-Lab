@@ -17,6 +17,8 @@ import {
  * DialKit 1.4.3 is an authoring/pointer surface only: its div slider does not
  * provide the native keyboard/ARIA contract. This bridge therefore renders a
  * native SliderPrimitive layer as the sole semantic slider surface.
+ * Host CSS (scrollport, overlay, label/value lanes) lives in
+ * `src/styles/dialkit-host.css` — do not re-import vendor CSS here.
  */
 
 export type PlanarDialFolder = 'Fluide' | 'Rendu';

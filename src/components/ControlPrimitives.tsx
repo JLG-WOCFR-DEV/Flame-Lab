@@ -295,6 +295,7 @@ function restoreDialKitPointerSlider(slider: HTMLElement): void {
  * DialKit 1.4.3 sliders are pointer-only divs. The bridge keeps that visual
  * surface for pointer authoring, hides it from assistive technology, and
  * exposes the native ranges passed as children as the sole slider semantics.
+ * Focus reveal (clip-path → overlay) is styled in `styles/dialkit-host.css`.
  */
 export function DialKitAccessibleSliderLayer({
   label,

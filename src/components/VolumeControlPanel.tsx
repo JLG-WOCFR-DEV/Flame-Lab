@@ -6,7 +6,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { usePanelShellWheelScroll } from '../hooks/usePanelShellWheelScroll';
-import 'dialkit/styles.css';
+// DialKit vendor + host CSS load once from main.tsx — do not re-import here.
 import { FLAME_LAB_VERSION } from '../version';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
 import type { WorkbenchAudienceMode } from '../workbench/workbenchPreferences';

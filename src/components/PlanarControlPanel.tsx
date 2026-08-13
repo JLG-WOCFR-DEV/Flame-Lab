@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { DialRoot } from 'dialkit';
-import 'dialkit/styles.css';
+// DialKit vendor + host CSS load once from main.tsx — do not re-import here.
 import type {
   DebugView,
   FlameControls,

@@ -189,7 +189,7 @@ export function clampGpuPassSampleCount(value: unknown): number {
 export function medianFinite(values: readonly number[]): number {
   const finite = values.filter((value) => Number.isFinite(value));
   if (finite.length === 0) return 0;
-  const sorted = [...finite].sort((a, b) => a - b);
+  const sorted = finite.toSorted((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   if (sorted.length % 2 === 1) return sorted[mid]!;
   return (sorted[mid - 1]! + sorted[mid]!) / 2;

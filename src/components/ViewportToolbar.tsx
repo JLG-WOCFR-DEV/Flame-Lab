@@ -22,8 +22,10 @@ import { PanelIcon } from './ControlPrimitives';
 import type { FlameViewportHandle } from './FlameViewport';
 import type { VolumeFireViewportHandle } from './VolumeFireViewport';
 
-export const VIEWPORT_CAPTURE_STEPS = [96, 128, 192, 256] as const;
-export const VIEWPORT_CAPTURE_DEFAULT_SEED = 0x464c;
+import {
+  VIEWPORT_CAPTURE_DEFAULT_SEED,
+  VIEWPORT_CAPTURE_STEPS,
+} from './viewportCapture';
 
 const PLANAR_SHORTCUTS_CROP = [
   { keys: 'Molette', label: 'Crop UV' },
@@ -365,7 +367,13 @@ export function ViewportToolbar({
                 max={65535}
                 value={seed}
                 aria-label="Seed de capture"
-                onChange={(event) => setSeed(Number(event.currentTarget.value))}
+                onChange={(event) => {
+                  const raw = event.currentTarget.value;
+                  if (raw === '') return;
+                  const next = Number(raw);
+                  if (!Number.isFinite(next)) return;
+                  setSeed(Math.max(0, Math.min(65535, Math.round(next))));
+                }}
               />
             </label>
           )}

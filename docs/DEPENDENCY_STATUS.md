@@ -78,35 +78,49 @@ Windows 11 / NVIDIA pour la gate multi-plateforme historique).
 
 ## React Doctor — dernier scan stable consigné
 
-Le scan complet final du **2026-08-11**, exécuté après l'extraction de la coque
-de `App`, donne **83/100 et 9 diagnostics, dont aucun actionnable**. Le warning
-de taille de `App` a disparu. Les neuf diagnostics restants ont été relus dans
-leur contexte et sont conservés intentionnellement :
+Reprise **2026-08-13** (React Doctor 0.9.12) après A–D look/perf :
 
-1. matrice de campagnes rigides dans `useFlameLabTestApi` : campagnes
-   strictement séquentielles sur le même moteur et la même restauration de scène ;
-2. sweep d’apertures dans `VolumeFireViewport` : chaque mesure dépend du clamp,
-   du warmup et de l’état restauré précédents ;
-3. extraction coopérative dans `SurfaceEmitterSampler` : l’`await` cède le
-   thread sans dupliquer les buffers mutables en cours de remplissage ;
-4. trajectoire rigide dans `VolumeFireEngine` : les échantillons suivent le
-   temps simulé et ne peuvent pas être parallélisés ;
-5. restauration des émetteurs dans `VolumeFireEngine` : les slots et assets
-   sont reconstruits dans l’ordre du document ;
-6. sweep Jacobi dans `VolumeFireEngine` : chaque budget repart du même
-   `pressureA`, avec sauvegarde/restauration GPU ordonnée ;
-7. bake déterministe dans `VolumeFireEngine` : les frames sont intégrées et
-   capturées chronologiquement ;
-8. `downloadBlob` : l’URL Blob est révoquée à la tâche suivante ;
-9. `LocalGltfAssetLoader` : toutes les URLs Blob temporaires sont révoquées
-   dans le `finally`.
+- premier scan : **77/100**, 28 warnings (dont effets Création/Labo, parse
+  seed, alias mort `VolumeCameraOverlay`, deps stale) ;
+- après corrections actionnables : **84/100**, **15 warnings, 0 erreur**.
 
-Il s’agit de sept alertes `await`-dans-boucle dont la séquentialité est un
-invariant, et de deux faux positifs `createObjectURL` dont le nettoyage est
-explicite. Aucun contournement de règle n’est ajouté pour augmenter le score.
-Le score numérique, calculé par heuristique, est inférieur au relevé intermédiaire
-85/100 malgré la suppression du seul diagnostic actionnable ; le critère retenu
-est donc zéro diagnostic réel restant, pas l'optimisation artificielle du score.
+Les 15 restants sont relus et **non actionnables** sans casser un invariant
+ou une tranche hors sujet :
+
+1–7. `async-await-in-loop` (test API, sweep apertures, trajectoire, restore
+   émetteurs, Jacobi, bake, diagnostics) — séquentiel par contrat ;
+8. `LocalGltfAssetLoader` `createObjectURL` — révocation dans le `finally` ;
+9–10. `prefer-html-dialog` palette / onboarding — P3 accessibilité, hors
+   tranche ;
+11–12. `no-giant-component` `ViewportToolbar` / `VolumeDialBridge` — dette
+   de lecture, pas un bug runtime ;
+13–14. `js-combine-iterations` DialKit — listes de descripteurs, coût CPU
+   négligeable vs GPU ;
+15. `exhaustive-deps` sur le `useMemo` des commandes ⌘K — `setQuality` est
+   local au memo.
+
+Rapports : `validation-artifacts/react-doctor-2026-08-13.json` (avant) et
+`validation-artifacts/react-doctor-2026-08-13-rerun.json` (après).
+
+## Effect.ts — audit 2026-08-13
+
+**Absent du graphe** : aucune dépendance `effect` / `@effect/*`, aucun
+`Effect.gen` / `Layer` / `Schema` dans `src/`.
+
+Ne pas l’introduire dans cette version :
+
+- un seul `GPUDevice`, lifecycle explicite et zéro ressource simu dans React
+  sont déjà des invariants plus stricts qu’un runtime Effect ;
+- les diagnostics et campagnes **doivent** rester séquentiels (`Promise.all`
+  / `Effect.all` casserait Jacobi, apertures et trajectoires) ;
+- le coordinateur d’opérations Volume3D sérialise déjà les actions
+  utilisateur ;
+- Effect n’a pas d’intégration Three/WebGPU ; l’ajouter gonflerait le chunk
+  principal sans gagner une frame.
+
+Si une tranche future l’essaie, la limiter à la persistance / purge d’assets
+(hors boucle par frame), jamais au solveur ni au raymarch. Pas de migration
+dans `0.6.6-alpha.3`.
 
 ## Couplages Three.js critiques
 

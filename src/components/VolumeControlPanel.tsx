@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -123,6 +122,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
   const props = flattenVolumePanelProps(rawProps);
   const audienceMode = props.audienceMode ?? 'creation';
   const [panelCategory, setPanelCategory] = useState<PanelCategoryId>('principal');
+  const [seenSelectionId, setSeenSelectionId] = useState(props.emitterScene.selectedEmitterId);
   const panelCategories = useMemo(
     () => (audienceMode === 'creation'
       ? VOLUME_PANEL_CATEGORIES.filter((category) => category.id !== 'lab')
@@ -130,20 +130,19 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
     [audienceMode],
   );
 
-  useEffect(() => {
-    if (audienceMode === 'creation' && panelCategory === 'lab') {
-      setPanelCategory('principal');
-    }
-  }, [audienceMode, panelCategory]);
-
   const selectedEmitterId = props.emitterScene.selectedEmitterId;
-  const lastContextualSelection = useRef<string | null>(null);
-  useEffect(() => {
-    if (audienceMode !== 'creation' || !selectedEmitterId) return;
-    if (lastContextualSelection.current === selectedEmitterId) return;
-    lastContextualSelection.current = selectedEmitterId;
-    setPanelCategory('emitters');
-  }, [audienceMode, selectedEmitterId]);
+  const selectionJustChanged = selectedEmitterId !== seenSelectionId;
+  if (selectionJustChanged) {
+    setSeenSelectionId(selectedEmitterId);
+    if (audienceMode === 'creation' && selectedEmitterId) {
+      setPanelCategory('emitters');
+    }
+  }
+  const visibleCategory = audienceMode === 'creation' && panelCategory === 'lab'
+    ? 'principal'
+    : audienceMode === 'creation' && selectionJustChanged && selectedEmitterId
+      ? 'emitters'
+      : panelCategory;
 
   const profile = VOLUME_QUALITY_PROFILES[props.quality];
   const requestedCellWorldSize = [
@@ -180,7 +179,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
         {...props}
         audienceMode={audienceMode}
         panelCategories={panelCategories}
-        panelCategory={panelCategory}
+        panelCategory={visibleCategory}
         setPanelCategory={setPanelCategory}
       />
       <VolumeSelectionInspector
@@ -200,14 +199,14 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
         onExtinguishEmitter={props.onExtinguishEmitter}
       />
       <div className="panel-shell__scroll">
-        <PanelCategoryBody active={panelCategory}>
-          {panelCategory === 'principal' && (
+        <PanelCategoryBody active={visibleCategory}>
+          {visibleCategory === 'principal' && (
             <VolumePrincipalCategory {...props} audienceMode={audienceMode} />
           )}
-          {panelCategory === 'solids' && <VolumeSolidsCategory {...props} audienceMode={audienceMode} />}
-          {panelCategory === 'emitters' && <VolumeEmittersCategory {...props} />}
-          {panelCategory === 'look' && <VolumeLookCategory {...props} audienceMode={audienceMode} />}
-          {panelCategory === 'lab' && audienceMode === 'lab' && (
+          {visibleCategory === 'solids' && <VolumeSolidsCategory {...props} audienceMode={audienceMode} />}
+          {visibleCategory === 'emitters' && <VolumeEmittersCategory {...props} />}
+          {visibleCategory === 'look' && <VolumeLookCategory {...props} audienceMode={audienceMode} />}
+          {visibleCategory === 'lab' && audienceMode === 'lab' && (
             <VolumeLabCategory
               {...props}
               cellAnisotropy={cellAnisotropy}
@@ -215,7 +214,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
             />
           )}
         </PanelCategoryBody>
-        {panelCategory === 'simulation' && (
+        {visibleCategory === 'simulation' && (
           <VolumeSimulationCategory {...props} audienceMode={audienceMode} />
         )}
       </div>

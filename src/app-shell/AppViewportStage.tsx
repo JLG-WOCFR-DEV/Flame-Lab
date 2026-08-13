@@ -250,7 +250,7 @@ export function AppViewportStage({
     const viewport = planarViewportRef.current;
     if (!viewport) throw new Error('Planar2D n’est pas encore prêt pour le profilage GPU.');
     return await viewport.captureGpuPassProfile(options);
-  }, [isVolume, volumeViewportRef]);
+  }, [isVolume, volumeViewportRef, planarViewportRef]);
   const operationBlocksSurface = operation.busy.any && operation.active?.kind !== 'scene';
   const viewportStyle = {
     '--viewport-background': appearance.color,

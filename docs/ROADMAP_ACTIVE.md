@@ -212,20 +212,9 @@ diagnostics, l’API agent v10, les catégories du panneau Volume3D et le regist
 `ParameterDescriptor`. Elles ne placent ni moteur, ni ressource GPU, ni snapshot
 volumique dans l’état React.
 
-Scan complet final du 2026-08-11 : **React Doctor 83/100, 9 diagnostics et zéro
-diagnostic actionnable**. L'extraction a supprimé le warning de taille de `App` ;
-le fichier `App.tsx` compte 298 lignes et le corps du composant 212. Les neuf
-diagnostics restants sont des exceptions auditées, pas une file de travail
-parallélisable : sept boucles
-doivent rester séquentielles (matrice de campagnes rigides, sweep d’apertures,
-extraction coopérative, trajectoire temporelle, restauration ordonnée des
-émetteurs, budgets Jacobi depuis le même état et bake chronologique) ; les deux
-URLs Blob signalées sont révoquées respectivement à la tâche suivante et dans
-un `finally`. Le détail fichier par fichier est conservé dans
-[`docs/DEPENDENCY_STATUS.md`](./DEPENDENCY_STATUS.md). Le score intermédiaire
-était 85/100 avec dix diagnostics ; la baisse numérique malgré un warning réel
-supprimé confirme qu'il ne faut ni désactiver ni contourner les règles pour
-« gagner » des points.
+Scan **2026-08-13** : React Doctor **84/100**, 15 warnings, **0 erreur**,
+**0 diagnostic actionnable** restant (7 `await` séquentiels + faux positif
+Blob + P3 dialog/taille). Détail : [`docs/DEPENDENCY_STATUS.md`](./DEPENDENCY_STATUS.md).
 
 ### Smoke fonctionnel roadmap — 2026-08-11
 

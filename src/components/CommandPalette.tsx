@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -42,10 +43,19 @@ function matchesQuery(item: CommandPaletteItem, query: string): boolean {
 }
 
 export function CommandPalette({ open, commands, onClose }: CommandPaletteProps) {
+  if (!open) return null;
+  return <CommandPaletteDialog commands={commands} onClose={onClose} />;
+}
+
+function CommandPaletteDialog({
+  commands,
+  onClose,
+}: Pick<CommandPaletteProps, 'commands' | 'onClose'>) {
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const close = useEffectEvent(onClose);
 
   const filtered = useMemo(() => {
     const normalized = normalize(query.trim());
@@ -53,30 +63,24 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
   }, [commands, query]);
 
   useEffect(() => {
-    if (!open) return;
-    setQuery('');
-    setActiveIndex(0);
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [open]);
+  }, []);
 
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
 
   useEffect(() => {
-    if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        close();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
+  }, []);
 
   const runActive = () => {
     const item = filtered[activeIndex];

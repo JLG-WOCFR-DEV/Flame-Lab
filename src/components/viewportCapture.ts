@@ -1,0 +1,2 @@
+export const VIEWPORT_CAPTURE_STEPS = [96, 128, 192, 256] as const;
+export const VIEWPORT_CAPTURE_DEFAULT_SEED = 0x464c;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { DialRoot } from 'dialkit';
 import 'dialkit/styles.css';
 import type {
@@ -106,11 +106,9 @@ export function PlanarControlPanel({
   // Backend switch lives in the app bar (single source of truth).
   void onSwitchBackend;
   const [panelCategory, setPanelCategory] = useState<PanelCategoryId>('principal');
-  useEffect(() => {
-    if (audienceMode === 'creation' && panelCategory === 'lab') {
-      setPanelCategory('principal');
-    }
-  }, [audienceMode, panelCategory]);
+  const visibleCategory = audienceMode === 'creation' && panelCategory === 'lab'
+    ? 'principal'
+    : panelCategory;
   const performanceModeActive = matchesPlanarPerformanceMode(controls);
   const panelShellRef = useRef<HTMLDivElement | null>(null);
   usePanelShellWheelScroll(panelShellRef);
@@ -157,14 +155,14 @@ export function PlanarControlPanel({
         categories={audienceMode === 'creation'
           ? PLANAR_PANEL_CATEGORIES.filter((category) => category.id !== 'lab')
           : PLANAR_PANEL_CATEGORIES}
-        active={panelCategory}
+        active={visibleCategory}
         onChange={setPanelCategory}
       />
       </div>
 
       <div className="panel-shell__scroll">
-      <PanelCategoryBody active={panelCategory}>
-        {panelCategory === 'principal' && (
+      <PanelCategoryBody active={visibleCategory}>
+        {visibleCategory === 'principal' && (
           <>
             <ControlSection
               title="Source de fumée"
@@ -220,7 +218,7 @@ export function PlanarControlPanel({
           </>
         )}
 
-        {panelCategory === 'simulation' && (
+        {visibleCategory === 'simulation' && (
           <div className="dialkit-control-card">
             <div className="dialkit-control-card__header">
               <div className="dialkit-control-card__heading">
@@ -238,7 +236,7 @@ export function PlanarControlPanel({
           </div>
         )}
 
-        {panelCategory === 'look' && (
+        {visibleCategory === 'look' && (
           <>
             <ViewportAppearanceControls
               appearance={viewportAppearance}
@@ -308,7 +306,7 @@ export function PlanarControlPanel({
           </>
         )}
 
-        {panelCategory === 'lab' && audienceMode === 'lab' && (
+        {visibleCategory === 'lab' && audienceMode === 'lab' && (
           <ControlSection
             title="Projection multigrille"
             action={(

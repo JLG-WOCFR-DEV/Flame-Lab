@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — React Doctor + audit Effect + profilage — 2026-08-13
+
+### Changé
+
+- React Doctor : reset Création/Labo dérivé, palette remount + `useEffectEvent`, parse seed gardé, `toSorted` profilers, alias `VolumeCameraOverlay` retiré. Score 77→84, 0 erreur.
+- Effect.ts : audit — **absent**, non introduit (lifecycle GPU / séquentialité).
+- Profilage look-smoke macOS/Chrome headless (pas une baseline native) : balanced ~67 Hz, GPU compute p50 5,4 ms / render 12,8 ms, 13 dispatches ; high ~10 Hz, compute 90 ms / render 234 ms, 52 dispatches, bottleneck sim-overload. `deviceLost=false`.
+
+### Note
+
+- `validate:project` / typecheck / workbench OK. `memory:estimate` signale un drift Planar2D vs `GPU_MEMORY_BUDGET.md` (préexistant, non modifié ici).
+
 ## 0.6.6-alpha.3+macOS — inspecteur contextuel look rapide — 2026-08-13
 
 ### Changé

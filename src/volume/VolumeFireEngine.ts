@@ -66,7 +66,6 @@ import { FLAME_LAB_VERSION } from '../version';
 import { downloadBlob } from '../utils/downloadBlob';
 import { loadLocalGltfFiles } from './LocalGltfAssetLoader';
 import { createBuiltinCollisionFixture } from './BuiltinCollisionFixtures';
-import { createVolumeBrowserBaselineRuntimeSample } from '../diagnostics/browserBaseline';
 import { measureRuntimeScope } from '../diagnostics/runtimeProfiler';
 import { createGpuResourceTelemetryTracker } from '../diagnostics/gpuResourceTelemetry';
 import {
@@ -154,7 +153,6 @@ import { GeometricFaceFractionClient } from './GeometricFaceFractionClient';
 // (user-triggered oracle only); keep it out of the static viewport chunk.
 import { CollisionDiagnosticsClient } from '../diagnostics/CollisionDiagnosticsClient';
 import { RigidMotionDiagnosticsClient } from '../diagnostics/RigidMotionDiagnosticsClient';
-import { summarizeCollisionRebuildSamples } from '../diagnostics/collisionBoundaryDiagnostics';
 import {
   createEmptySolidField,
   createEmptySolidGeometryField,
@@ -169,25 +167,13 @@ import {
   buildRuntimeApertureGeometry,
   packRuntimeGeometryToSharedFaceRgba8,
 } from './runtimeApertureSampling';
-import {
-  createSmallCellGpuRhsDiagnosticReport,
-  decodeRgba16fRedChannel,
-  type VolumeSmallCellGpuRhsDiagnosticReport,
-} from './smallCellGpuRhsDiagnostics';
-import {
-  createOwnershipCsrRhsDiagnosticReport,
-  createOwnershipGpuFinalizeParity,
-  type SmallCellOwnershipCsrDiagnosticReport,
-} from './smallCellOwnershipRhsDiagnostics';
+import type { VolumeSmallCellGpuRhsDiagnosticReport } from './smallCellGpuRhsDiagnostics';
+import type { SmallCellOwnershipCsrDiagnosticReport } from './smallCellOwnershipRhsDiagnostics';
 import {
   exportInvertedOwnershipGatherCsr,
   type SmallCellInvertedOwnershipGatherCsr,
 } from './smallCellOwnershipRhsGather';
-import {
-  createPressureConvergenceDiagnosticReport,
-  normalizePressureIterationCounts,
-  type VolumePressureConvergenceDiagnosticReport,
-} from './pressureConvergenceDiagnostics';
+import type { VolumePressureConvergenceDiagnosticReport } from './pressureConvergenceDiagnostics';
 // fieldMigration is loaded via dynamic import in the snapshot/restore paths
 // (user-triggered readbacks only); keep it out of the static viewport chunk.
 import type { VolumeRigidMotionBoundaryDiagnosticReport } from './rigidMotionBoundaryDiagnostics';
@@ -3942,6 +3928,9 @@ class VolumeFireEngineImpl {
     const durationSeconds = Math.max(1, Math.min(600, Number(seconds) || 1));
     const sampleInterval = Math.max(100, Math.min(2_000, Number(intervalMs) || 250));
     this.browserBaselineSamplingPromise = (async () => {
+      const { createVolumeBrowserBaselineRuntimeSample } = await import(
+        '../diagnostics/browserBaseline'
+      );
       const samples = [];
       const startedAt = performance.now();
       const durationMs = durationSeconds * 1_000;

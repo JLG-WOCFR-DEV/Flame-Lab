@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — diagnostics en import dynamique — 2026-08-13
+
+### Changé
+
+- **B** — les oracles RHS / ownership / convergence ne sont plus importés statiquement par `VolumeFireEngine` (types seuls). Baseline, calibration apertures, campagne rigide et export JSON Lab se chargent via `import()` au déclenchement utilisateur. Rollback : revert viewport / Lab / imports moteur.
+
+### Note
+
+- Validations : typecheck, `volume:check`, `solid:check`, checks diagnostics. Pas de smoke navigateur de taille de chunk.
+
 ## 0.6.6-alpha.3+macOS — retypage mixins moteur — 2026-08-13
 
 ### Changé

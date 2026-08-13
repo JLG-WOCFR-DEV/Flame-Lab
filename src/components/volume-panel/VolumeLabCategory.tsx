@@ -18,7 +18,6 @@ import type { VolumePressureConvergenceDiagnosticReport } from '../../volume/pre
 import type { VolumeRigidMotionBoundaryDiagnosticReport } from '../../volume/rigidMotionBoundaryDiagnostics';
 import type { RigidMotionCampaignReport } from '../../volume/rigidMotionValidationCampaign';
 import type { VolumeBrowserBaselinePreset } from '../../diagnostics/browserBaseline';
-import { exportVolumeRuntimeReport } from '../../diagnostics/exportVolumeReport';
 import {
   useVolumeControlMetrics,
   useVolumeMetrics,
@@ -242,7 +241,9 @@ function DiagnosticsSection(props: VolumeLabCategoryProps) {
           icon="download"
           label="Rapport JSON"
           disabled={!hasRuntimeMetrics}
-          onClick={() => exportVolumeRuntimeReport({
+          onClick={() => {
+            void import('../../diagnostics/exportVolumeReport').then(({ exportVolumeRuntimeReport }) => {
+              exportVolumeRuntimeReport({
             controls: props.controls,
             metrics,
             quality: props.quality,
@@ -258,7 +259,9 @@ function DiagnosticsSection(props: VolumeLabCategoryProps) {
             pressureConvergenceDiagnostic: props.pressureConvergenceReport,
             rigidMotionBoundaryDiagnostic: props.rigidMotionDiagnosticReport,
             rigidMotionCampaign: props.rigidMotionCampaignReport,
-          })}
+              });
+            });
+          }}
         />
         <IconButton icon="camera" label="Capture PNG HQ" title="Capture déterministe : seed fixe, volume 1×, 96 pas minimum ; jusqu’à 256 si le budget manuel Extrême est sélectionné, puis restauration" disabled={!hasRuntimeMetrics} onClick={props.onCapture} />
         <IconButton icon="trash" label="Vider volume" tone="text" onClick={props.onReset} />

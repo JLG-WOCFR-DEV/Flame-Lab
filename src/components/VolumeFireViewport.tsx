@@ -8,16 +8,6 @@ import {
 import { createGpuRuntime } from '../gpu/createGpuRuntime';
 import { DisposableScope } from '../gpu/DisposableScope';
 import { sha256Hex } from '../scene/checksum';
-import {
-  createVolumeApertureCalibrationControls,
-  createVolumeApertureCalibrationReport,
-  createVolumeApertureCalibrationSample,
-  sanitizeVolumeApertureCalibrationOptions,
-} from '../diagnostics/apertureCalibration';
-import {
-  createVolumeBrowserBaselineReport,
-  sanitizeVolumeBrowserBaselineOptions,
-} from '../diagnostics/browserBaseline';
 import type {
   RuntimeStatus,
   VolumeApertureCalibrationArtifact,
@@ -45,12 +35,9 @@ import type { SmallCellStudyOptions, VolumeSmallCellStudyReport } from '../volum
 import type { VolumeSmallCellGpuRhsDiagnosticReport } from '../volume/smallCellGpuRhsDiagnostics';
 import type { VolumePressureConvergenceDiagnosticReport } from '../volume/pressureConvergenceDiagnostics';
 import type { VolumeRigidMotionBoundaryDiagnosticReport } from '../volume/rigidMotionBoundaryDiagnostics';
-import {
-  createRigidMotionCampaignReport,
-  createRigidMotionCampaignRuntimeControls,
-  sanitizeRigidMotionCampaignOptions,
-  type RigidMotionCampaignArtifact,
-  type RigidMotionCampaignOptions,
+import type {
+  RigidMotionCampaignArtifact,
+  RigidMotionCampaignOptions,
 } from '../volume/rigidMotionValidationCampaign';
 import { assertVolumeProfileSupported, VOLUME_QUALITY_PROFILES } from '../volume/quality';
 import type { HighQualityCaptureOptions } from '../volume/highQualityCapture';
@@ -499,6 +486,11 @@ function useVolumeFireRuntime({
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour une campagne de mouvement rigide.');
       if (rigidMotionCampaignPromiseRef.current) return rigidMotionCampaignPromiseRef.current;
+      const {
+        createRigidMotionCampaignReport,
+        createRigidMotionCampaignRuntimeControls,
+        sanitizeRigidMotionCampaignOptions,
+      } = await import('../volume/rigidMotionValidationCampaign');
       const normalizedOptions = sanitizeRigidMotionCampaignOptions(requestedOptions);
       const campaignPromise = (async (): Promise<RigidMotionCampaignArtifact> => {
         const originalControls = { ...controlsRef.current };
@@ -628,6 +620,12 @@ function useVolumeFireRuntime({
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour la calibration des apertures.');
       if (apertureCalibrationPromiseRef.current) return apertureCalibrationPromiseRef.current;
+      const {
+        createVolumeApertureCalibrationControls,
+        createVolumeApertureCalibrationReport,
+        createVolumeApertureCalibrationSample,
+        sanitizeVolumeApertureCalibrationOptions,
+      } = await import('../diagnostics/apertureCalibration');
       const normalizedOptions = sanitizeVolumeApertureCalibrationOptions(requestedOptions);
       const calibrationPromise = (async (): Promise<VolumeApertureCalibrationArtifact> => {
         const startedAt = new Date().toISOString();
@@ -788,6 +786,10 @@ function useVolumeFireRuntime({
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour la baseline navigateur.');
       if (browserBaselinePromiseRef.current) return browserBaselinePromiseRef.current;
+      const {
+        createVolumeBrowserBaselineReport,
+        sanitizeVolumeBrowserBaselineOptions,
+      } = await import('../diagnostics/browserBaseline');
       const normalizedOptions = sanitizeVolumeBrowserBaselineOptions(requestedOptions);
       const baselinePromise = (async (): Promise<VolumeBrowserBaselineArtifact> => {
         const startedAt = new Date().toISOString();

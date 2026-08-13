@@ -170,7 +170,7 @@ for (const token of [
   "view === 'solid-normal'",
   "view === 'solid-aperture'",
   "view === 'solid-volume'",
-  'async buildCollisionTriangleSoup(signal)',
+  'async buildCollisionTriangleSoup(this: VolumeEngineCoreHost, signal?: AbortSignal)',
   'collisionSourceMode',
   'collisionClosingIterations',
   'collisionMinimumComponentVoxels',

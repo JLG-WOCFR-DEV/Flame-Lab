@@ -31,6 +31,9 @@ export interface AgentDebugMetricsSlice {
   frameCpuMs: number;
   frameCpuP50Ms: number;
   frameCpuP95Ms: number;
+  frameIntervalMs: number;
+  frameIntervalP50Ms: number;
+  frameIntervalP95Ms: number;
   simulationCpuMs: number;
   simulationCpuP95Ms: number;
   renderCpuMs: number;
@@ -211,6 +214,9 @@ function pickMetrics(metrics: VolumeMetrics | null | undefined): AgentDebugMetri
     frameCpuMs: finite(metrics.frameCpuMs),
     frameCpuP50Ms: finite(metrics.frameCpuP50Ms),
     frameCpuP95Ms: finite(metrics.frameCpuP95Ms),
+    frameIntervalMs: finite(metrics.frameIntervalMs),
+    frameIntervalP50Ms: finite(metrics.frameIntervalP50Ms),
+    frameIntervalP95Ms: finite(metrics.frameIntervalP95Ms),
     simulationCpuMs: finite(metrics.simulationCpuMs),
     simulationCpuP95Ms: finite(metrics.simulationCpuP95Ms),
     renderCpuMs: finite(metrics.renderCpuMs),

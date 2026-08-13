@@ -126,6 +126,10 @@ export interface SimulationMetrics {
   frameCpuMs?: number;
   frameCpuP50Ms?: number;
   frameCpuP95Ms?: number;
+  /** Wall interval between rAF callbacks (true frametime, not CPU work). */
+  frameIntervalMs?: number;
+  frameIntervalP50Ms?: number;
+  frameIntervalP95Ms?: number;
   simulationCpuMs?: number;
   simulationCpuP95Ms?: number;
   renderCpuMs?: number;
@@ -937,6 +941,10 @@ export interface VolumeMetrics {
   frameCpuMs: number;
   frameCpuP50Ms: number;
   frameCpuP95Ms: number;
+  /** Wall interval between rAF callbacks (true frametime, not CPU work). */
+  frameIntervalMs?: number;
+  frameIntervalP50Ms?: number;
+  frameIntervalP95Ms?: number;
   simulationCpuMs: number;
   simulationCpuP95Ms: number;
   renderCpuMs: number;

@@ -245,6 +245,12 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
         fps,
         frameCpuMs,
         frameCpuP95Ms,
+        frameIntervalMs: isVolume
+          ? Number(volume?.frameIntervalMs ?? 0)
+          : Number(planar?.frameIntervalMs ?? 0),
+        frameIntervalP95Ms: isVolume
+          ? Number(volume?.frameIntervalP95Ms ?? 0)
+          : Number(planar?.frameIntervalP95Ms ?? 0),
         simulationCpuMs: isVolume
           ? Number(volume?.simulationCpuMs ?? 0)
           : Number(planar?.simulationCpuMs ?? 0),
@@ -311,6 +317,15 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
           ? Number(volume?.frameCpuP50Ms ?? 0) || 0
           : Number(planar?.frameCpuP50Ms ?? 0) || 0,
         frameCpuP95Ms: frameCpuP95Ms || 0,
+        frameIntervalMs: isVolume
+          ? Number(volume?.frameIntervalMs ?? 0) || 0
+          : Number(planar?.frameIntervalMs ?? 0) || 0,
+        frameIntervalP50Ms: isVolume
+          ? Number(volume?.frameIntervalP50Ms ?? 0) || 0
+          : Number(planar?.frameIntervalP50Ms ?? 0) || 0,
+        frameIntervalP95Ms: isVolume
+          ? Number(volume?.frameIntervalP95Ms ?? 0) || 0
+          : Number(planar?.frameIntervalP95Ms ?? 0) || 0,
         simulationCpuP95Ms: isVolume
           ? Number(volume?.simulationCpuP95Ms ?? 0) || 0
           : Number(planar?.simulationCpuP95Ms ?? 0) || 0,

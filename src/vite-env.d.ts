@@ -105,6 +105,9 @@ declare global {
         frameCpuMs: number;
         frameCpuP50Ms: number;
         frameCpuP95Ms: number;
+        frameIntervalMs: number;
+        frameIntervalP50Ms: number;
+        frameIntervalP95Ms: number;
         simulationCpuP95Ms: number;
         renderCpuP95Ms: number;
         gpuComputeMs: number;

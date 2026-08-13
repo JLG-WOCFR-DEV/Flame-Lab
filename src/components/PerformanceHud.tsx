@@ -92,6 +92,9 @@ function buildPerformanceHudSlice(
       frameCpuMs: volumeMetrics.frameCpuMs,
       frameCpuP50Ms: volumeMetrics.frameCpuP50Ms,
       frameCpuP95Ms: volumeMetrics.frameCpuP95Ms,
+      frameIntervalMs: volumeMetrics.frameIntervalMs ?? 0,
+      frameIntervalP50Ms: volumeMetrics.frameIntervalP50Ms ?? 0,
+      frameIntervalP95Ms: volumeMetrics.frameIntervalP95Ms ?? 0,
       simulationCpuMs: volumeMetrics.simulationCpuMs,
       simulationCpuP95Ms: volumeMetrics.simulationCpuP95Ms,
       renderCpuMs: volumeMetrics.renderCpuMs,
@@ -154,6 +157,9 @@ function buildPerformanceHudSlice(
     frameCpuMs: planarMetrics?.frameCpuMs ?? 0,
     frameCpuP50Ms: planarMetrics?.frameCpuP50Ms ?? 0,
     frameCpuP95Ms: planarMetrics?.frameCpuP95Ms ?? 0,
+    frameIntervalMs: planarMetrics?.frameIntervalMs ?? 0,
+    frameIntervalP50Ms: planarMetrics?.frameIntervalP50Ms ?? 0,
+    frameIntervalP95Ms: planarMetrics?.frameIntervalP95Ms ?? 0,
     simulationCpuMs: planarMetrics?.simulationCpuMs ?? 0,
     simulationCpuP95Ms: planarMetrics?.simulationCpuP95Ms ?? 0,
     renderCpuMs: planarMetrics?.renderCpuMs ?? 0,
@@ -296,6 +302,16 @@ function PerformanceHudExpanded({
           <dd>
             {formatFps(slice.fps)}
             <small> · cible 60 · budget {FRAME_BUDGET_MS.toFixed(1)} ms</small>
+          </dd>
+        </div>
+        <div>
+          <dt>Frametime rAF</dt>
+          <dd>
+            {formatMs(slice.frameIntervalMs)} ms
+            <small>
+              {' '}p50 {formatMs(slice.frameIntervalP50Ms)} · p95 {formatMs(slice.frameIntervalP95Ms)}
+              {' · intervalle affichage, pas le CPU'}
+            </small>
           </dd>
         </div>
         <div>
@@ -550,6 +566,8 @@ export function PerformanceHud({
     fps: slice.fps,
     frameCpuMs: slice.frameCpuMs,
     frameCpuP95Ms: slice.frameCpuP95Ms,
+    frameIntervalMs: slice.frameIntervalMs,
+    frameIntervalP95Ms: slice.frameIntervalP95Ms,
     simulationCpuMs: slice.simulationCpuMs,
     simulationCpuP95Ms: slice.simulationCpuP95Ms,
     renderCpuMs: slice.renderCpuMs,
@@ -610,6 +628,8 @@ export function PerformanceHud({
       fps: slice.fps,
       frameCpuMs: slice.frameCpuMs,
       frameCpuP95Ms: slice.frameCpuP95Ms,
+      frameIntervalMs: slice.frameIntervalMs,
+      frameIntervalP95Ms: slice.frameIntervalP95Ms,
       simulationCpuMs: slice.simulationCpuMs,
       renderCpuMs: slice.renderCpuMs,
       gpuTimingStatus: slice.gpuTimingStatus,
@@ -739,6 +759,13 @@ export function PerformanceHud({
           {formatFps(slice.fps)}
           <small>fps</small>
         </span>
+        <span
+          className="perf-hud__chip"
+          title={`Frametime rAF ${formatMs(slice.frameIntervalMs)} ms · p50 ${formatMs(slice.frameIntervalP50Ms)} · p95 ${formatMs(slice.frameIntervalP95Ms)} — intervalle affichage, distinct du CPU frame.`}
+        >
+          FT {formatMs(slice.frameIntervalP50Ms || slice.frameIntervalMs)}
+          <small>ms</small>
+        </span>
         <span className="perf-hud__chip">
           CPU {formatMs(slice.frameCpuMs)}
           <small>ms</small>
@@ -801,6 +828,7 @@ function bottleneckChipLabel(advice: PerformanceAdvice): string {
     case 'gpu-compute': return 'GPU compute';
     case 'cpu-simulation': return 'CPU sim';
     case 'cpu-frame': return 'CPU frame';
+    case 'display-pacing': return 'rAF';
     case 'sim-overload': return 'surcharge';
     case 'balanced': return 'stable';
     case 'idle': return 'attente';

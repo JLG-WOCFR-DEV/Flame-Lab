@@ -27,6 +27,11 @@ import {
   createTexturePair,
   createTextureResource,
   destroyTexturePair,
+  PLANAR_UNIFORM_BUFFER_SIZE,
+  PLANAR_UNIFORM_SLOT_COUNT,
+  PLANAR_UNIFORM_SLOT_STRIDE,
+  planarUniformBindResource,
+  planarUniformSlotOffset,
   sampledTextureLayoutEntry,
   storageTextureLayoutEntry,
   uniformLayoutEntry,
@@ -40,6 +45,11 @@ import { sanitizePlanarObstacleFields } from './planarObstacle';
 const PARAMETER_FLOAT_COUNT = 44;
 const PARAMETER_BUFFER_SIZE =
   PARAMETER_FLOAT_COUNT * Float32Array.BYTES_PER_ELEMENT;
+if (PARAMETER_BUFFER_SIZE > PLANAR_UNIFORM_SLOT_STRIDE) {
+  throw new Error(
+    `SimulationParams (${PARAMETER_BUFFER_SIZE} o) dépasse le stride d’anneau ${PLANAR_UNIFORM_SLOT_STRIDE} o.`,
+  );
+}
 type LinearRgb = readonly [number, number, number];
 const PASS_BUFFER_SIZE = 4 * Float32Array.BYTES_PER_ELEMENT;
 
@@ -256,6 +266,8 @@ export class FlameMacSolver {
 
   private velocityIndex = 0;
   private scalarIndex = 0;
+  private parameterSlot = 0;
+  private nextParameterSlot = 0;
   private obstacleKey = '';
   private disposed = false;
 
@@ -312,7 +324,7 @@ export class FlameMacSolver {
     const resources = createResources(device, width, height);
     const parameterBuffer = device.createBuffer({
       label: 'flame/simulation-parameters-v03',
-      size: PARAMETER_BUFFER_SIZE,
+      size: PLANAR_UNIFORM_BUFFER_SIZE,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     const passBuffers: PassBuffers = {
@@ -393,27 +405,29 @@ export class FlameMacSolver {
       this.height,
     );
     dispatches += 1;
-    dispatches += this.pressureSolver.encodeObstacles(encoder);
-    dispatches += this.pressureSolver.encodeClearAll(encoder);
-    dispatches += this.cflController.encode(encoder, this.velocityIndex);
+    dispatches += this.pressureSolver.encodeObstacles(encoder, this.uniformDynamicOffset());
+    dispatches += this.pressureSolver.encodeClearAll(encoder, this.uniformDynamicOffset());
+    dispatches += this.cflController.encode(encoder, this.velocityIndex, this.uniformDynamicOffset());
     this.encodeCompose(encoder);
     dispatches += 1;
     this.device.queue.submit([encoder.finish()]);
     void dispatches;
   }
 
-  step(
+  /**
+   * Encode one MAC sub-step into an existing encoder. Writes this sub-step's
+   * uniforms into the next ring slot so several sub-steps can share one submit.
+   */
+  encodeStep(
+    encoder: GPUCommandEncoder,
     deltaSeconds: number,
     elapsedSeconds: number,
     controls: FlameControls,
     backgroundColor: LinearRgb,
-    gpuTimestampSampler?: PlanarGpuTimestampSampler,
   ): number {
     this.assertAlive();
     const requestedDt = clampNumber(deltaSeconds, 1 / 480, 1 / 24);
     this.writeParameters(requestedDt, elapsedSeconds, controls, backgroundColor);
-    const encoder = this.device.createCommandEncoder({ label: 'flame/step-v03' });
-    const timestampStart = gpuTimestampSampler?.beginSubmission(encoder) ?? null;
     let dispatches = this.encodeObstacleUpdateIfNeeded(encoder, controls);
 
     this.dispatch(
@@ -428,7 +442,11 @@ export class FlameMacSolver {
     this.scalarIndex = 1 - this.scalarIndex;
     dispatches += 1;
 
-    dispatches += this.cflController.encode(encoder, this.velocityIndex);
+    dispatches += this.cflController.encode(
+      encoder,
+      this.velocityIndex,
+      this.uniformDynamicOffset(),
+    );
 
     this.dispatch(
       encoder,
@@ -512,7 +530,11 @@ export class FlameMacSolver {
     );
     dispatches += 1;
 
-    dispatches += this.pressureSolver.encodeSolve(encoder, controls);
+    dispatches += this.pressureSolver.encodeSolve(
+      encoder,
+      controls,
+      this.uniformDynamicOffset(),
+    );
     const pressureIndex = this.pressureSolver.basePressureIndex;
 
     this.dispatch(
@@ -568,9 +590,69 @@ export class FlameMacSolver {
 
     this.encodeCompose(encoder);
     dispatches += 1;
+    return dispatches;
+  }
+
+  /** One sub-step, one submit. Rollback of `runFrame`. */
+  step(
+    deltaSeconds: number,
+    elapsedSeconds: number,
+    controls: FlameControls,
+    backgroundColor: LinearRgb,
+    gpuTimestampSampler?: PlanarGpuTimestampSampler,
+  ): number {
+    const encoder = this.device.createCommandEncoder({ label: 'flame/step-v03' });
+    const timestampStart = gpuTimestampSampler?.beginSubmission(encoder) ?? null;
+    const dispatches = this.encodeStep(
+      encoder,
+      deltaSeconds,
+      elapsedSeconds,
+      controls,
+      backgroundColor,
+    );
     gpuTimestampSampler?.endSubmission(encoder, timestampStart);
     this.device.queue.submit([encoder.finish()]);
     return dispatches;
+  }
+
+  /**
+   * Encode MAC sub-steps and submit once per ring wrap (4 slots).
+   * Typical frames (≤3 sous-pas) therefore use a single queue.submit.
+   */
+  runFrame(
+    substepCount: number,
+    deltaSeconds: number,
+    firstElapsedSeconds: number,
+    controls: FlameControls,
+    backgroundColor: LinearRgb,
+    gpuTimestampSampler?: PlanarGpuTimestampSampler,
+  ): { dispatches: number; submissions: number } {
+    this.assertAlive();
+    const requested = Math.max(1, Math.floor(substepCount));
+    let dispatches = 0;
+    let submissions = 0;
+    let elapsed = firstElapsedSeconds;
+    let remaining = requested;
+    while (remaining > 0) {
+      const batch = Math.min(PLANAR_UNIFORM_SLOT_COUNT, remaining);
+      const encoder = this.device.createCommandEncoder({ label: 'flame/frame-v1' });
+      const timestampStart = gpuTimestampSampler?.beginSubmission(encoder) ?? null;
+      for (let index = 0; index < batch; index += 1) {
+        dispatches += this.encodeStep(
+          encoder,
+          deltaSeconds,
+          elapsed,
+          controls,
+          backgroundColor,
+        );
+        elapsed += deltaSeconds;
+      }
+      gpuTimestampSampler?.endSubmission(encoder, timestampStart);
+      this.device.queue.submit([encoder.finish()]);
+      submissions += 1;
+      remaining -= batch;
+    }
+    return { dispatches, submissions };
   }
 
   compose(
@@ -605,7 +687,7 @@ export class FlameMacSolver {
   private static async createPipelines(
     device: GPUDevice,
   ): Promise<SolverPipelines> {
-    const uniform = uniformLayoutEntry();
+    const uniform = uniformLayoutEntry(0, { dynamicOffset: true });
     const passUniform = uniformLayoutEntry(1);
     return {
       initializeMac: await createCheckedComputePipeline({
@@ -794,7 +876,7 @@ export class FlameMacSolver {
   private createBindGroups(): SolverBindGroups {
     const uniformResource: GPUBindGroupEntry = {
       binding: 0,
-      resource: { buffer: this.parameterBuffer },
+      resource: planarUniformBindResource(this.parameterBuffer),
     };
     const make = (
       pipeline: CheckedComputePipeline,
@@ -1177,7 +1259,7 @@ export class FlameMacSolver {
     // encodeClearAll on every slider tick felt like a full scene reset and
     // could stall the plume until the user hit Reset. Jacobi zeros solid
     // cells each smooth step, so a full clear is reserved for reset().
-    return this.pressureSolver.encodeObstacles(encoder);
+    return this.pressureSolver.encodeObstacles(encoder, this.uniformDynamicOffset());
   }
 
   private encodeCompose(encoder: GPUCommandEncoder): void {
@@ -1200,6 +1282,7 @@ export class FlameMacSolver {
     controls: FlameControls,
     backgroundColor: LinearRgb,
   ): void {
+    this.allocateParameterSlot();
     const obstacle = sanitizePlanarObstacleFields(controls);
     this.parameterData.set([
       this.width,
@@ -1257,7 +1340,22 @@ export class FlameMacSolver {
       clampNumber(backgroundColor[2], 0, 1),
       1,
     ]);
-    this.device.queue.writeBuffer(this.parameterBuffer, 0, this.parameterData);
+    this.device.queue.writeBuffer(
+      this.parameterBuffer,
+      planarUniformSlotOffset(this.parameterSlot),
+      this.parameterData,
+    );
+  }
+
+  private allocateParameterSlot(): number {
+    const slot = this.nextParameterSlot;
+    this.nextParameterSlot = (this.nextParameterSlot + 1) % PLANAR_UNIFORM_SLOT_COUNT;
+    this.parameterSlot = slot;
+    return slot;
+  }
+
+  private uniformDynamicOffset(): number {
+    return planarUniformSlotOffset(this.parameterSlot);
   }
 
   private makeObstacleKey(controls: FlameControls): string {
@@ -1287,7 +1385,7 @@ export class FlameMacSolver {
   ): void {
     const pass = encoder.beginComputePass({ label: `flame/${label}` });
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindGroup);
+    pass.setBindGroup(0, bindGroup, [this.uniformDynamicOffset()]);
     pass.dispatchWorkgroups(workgroupCount(width), workgroupCount(height), 1);
     pass.end();
   }

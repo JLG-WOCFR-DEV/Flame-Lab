@@ -8,6 +8,7 @@ import {
   createTextureResource,
   sampledTextureLayoutEntry,
   storageTextureLayoutEntry,
+  planarUniformBindResource,
   uniformLayoutEntry,
   workgroupCount,
   type Pair,
@@ -82,7 +83,7 @@ export class GpuCflController {
         label: 'flame/cfl-reduce-mac',
         source: reduceMacShader,
         entries: [
-          uniformLayoutEntry(),
+          uniformLayoutEntry(0, { dynamicOffset: true }),
           sampledTextureLayoutEntry(1, 'unfilterable-float'),
           sampledTextureLayoutEntry(2, 'unfilterable-float'),
           sampledTextureLayoutEntry(3, 'unfilterable-float'),
@@ -94,14 +95,14 @@ export class GpuCflController {
         label: 'flame/cfl-reduce',
         source: reduceShader,
         entries: [
-          uniformLayoutEntry(),
+          uniformLayoutEntry(0, { dynamicOffset: true }),
           sampledTextureLayoutEntry(1, 'unfilterable-float'),
           storageTextureLayoutEntry(2, 'r32float'),
         ],
       });
       const uniformResource: GPUBindGroupEntry = {
         binding: 0,
-        resource: { buffer: parameterBuffer },
+        resource: planarUniformBindResource(parameterBuffer),
       };
       const baseBindGroups = [0, 1].map((index) =>
         device.createBindGroup({
@@ -143,7 +144,7 @@ export class GpuCflController {
     return this.levels[this.levels.length - 1].view;
   }
 
-  encode(encoder: GPUCommandEncoder, velocityIndex: number): number {
+  encode(encoder: GPUCommandEncoder, velocityIndex: number, uniformOffset = 0): number {
     this.assertAlive();
     this.dispatch(
       encoder,
@@ -152,6 +153,7 @@ export class GpuCflController {
       this.baseBindGroups[velocityIndex],
       this.levels[0].width,
       this.levels[0].height,
+      uniformOffset,
     );
     for (let index = 1; index < this.levels.length; index += 1) {
       const level = this.levels[index];
@@ -162,6 +164,7 @@ export class GpuCflController {
         this.reductionBindGroups[index - 1],
         level.width,
         level.height,
+        uniformOffset,
       );
     }
     return this.levels.length;
@@ -180,10 +183,11 @@ export class GpuCflController {
     bindGroup: GPUBindGroup,
     width: number,
     height: number,
+    uniformOffset = 0,
   ): void {
     const pass = encoder.beginComputePass({ label: `flame/${label}` });
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindGroup);
+    pass.setBindGroup(0, bindGroup, [uniformOffset]);
     pass.dispatchWorkgroups(workgroupCount(width), workgroupCount(height), 1);
     pass.end();
   }

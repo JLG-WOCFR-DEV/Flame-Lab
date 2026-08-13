@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — Planar un submit/frame + frametime — 2026-08-13
+
+### Changé
+
+- Planar2D : drain `onSubmittedWorkDone` avant `device.destroy` au unmount (StrictMode / switch 2D↔3D).
+- Planar2D : anneau d’uniforms 4 × 256 o + `hasDynamicOffset` pour encoder les sous-pas dans un seul `queue.submit` (`runFrame`). `step()` reste le rollback (un submit par sous-pas).
+- Profilage : `frameIntervalMs` / p50 / p95 (intervalle rAF, distinct de `frameCpuMs`) publiés dans les métriques, le HUD, `getRuntimeHealth`, le snapshot et l’advisor (`display-pacing`).
+- Tests : `planar-frame-submit:behavior`, contrats lifecycle/architecture, look-smoke attend des métriques non idle.
+
+### Note
+
+- `validate:project` et typecheck OK. Look-smoke headless balanced a publié `frameInterval*` (`deviceLost=false`) — pas une baseline FPS. `memory:estimate` Planar2D vs budget reste un drift préexistant.
+
 ## 0.6.6-alpha.3+macOS — React Doctor + audit Effect + profilage — 2026-08-13
 
 ### Changé

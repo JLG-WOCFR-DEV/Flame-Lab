@@ -74,7 +74,7 @@ Ne se mélange pas aux gates physiques Windows/NVIDIA.
     `window.__FLAME_LAB_OWNERSHIP_CSR_RESULT__`.
 20. ~~Scène 3D par défaut flamme au sol~~ (`ground-flame`, plus de théière au boot).
 21. ~~**Profilage + performances** (sans Win)~~ — **clos localement**
-    - outils : HUD FPS, `getRuntimeHealth` v2, `getPerformanceSnapshot`
+    - outils : HUD FPS + frametime rAF p50/p95, `getRuntimeHealth` v3, `getPerformanceSnapshot`
       (+ `qualityProfile` budget) ;
     - Safe interactif : ray **10** / scale **0,50** / pression 2 / samples 2k ;
       denoise+bloom off ; `shadowsEnabled=false` ; `cheapVolumeSampling` ;

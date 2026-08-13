@@ -14,6 +14,7 @@ import {
   destroyTexturePair,
   sampledTextureLayoutEntry,
   storageTextureLayoutEntry,
+  planarUniformBindResource,
   uniformLayoutEntry,
   workgroupCount,
   type TexturePair,
@@ -57,6 +58,7 @@ export class GpuMultigridPressureSolver {
   private readonly pipelines: PressurePipelines;
   private readonly bindGroups: PressureBindGroups;
   private disposed = false;
+  private activeUniformOffset = 0;
 
   private constructor(
     levels: PressureLevel[],
@@ -129,7 +131,7 @@ export class GpuMultigridPressureSolver {
           label: 'flame/obstacle-sdf',
           source: obstacleShader,
           entries: [
-            uniformLayoutEntry(),
+            uniformLayoutEntry(0, { dynamicOffset: true }),
             storageTextureLayoutEntry(1, 'r32float'),
           ],
         }),
@@ -138,7 +140,7 @@ export class GpuMultigridPressureSolver {
           label: 'flame/clear-r32-pair',
           source: clearPairShader,
           entries: [
-            uniformLayoutEntry(),
+            uniformLayoutEntry(0, { dynamicOffset: true }),
             storageTextureLayoutEntry(1, 'r32float'),
             storageTextureLayoutEntry(2, 'r32float'),
           ],
@@ -148,7 +150,7 @@ export class GpuMultigridPressureSolver {
           label: 'flame/multigrid-smooth',
           source: smoothShader,
           entries: [
-            uniformLayoutEntry(),
+            uniformLayoutEntry(0, { dynamicOffset: true }),
             sampledTextureLayoutEntry(1, 'unfilterable-float'),
             sampledTextureLayoutEntry(2, 'unfilterable-float'),
             sampledTextureLayoutEntry(3, 'unfilterable-float'),
@@ -160,7 +162,7 @@ export class GpuMultigridPressureSolver {
           label: 'flame/multigrid-restrict-residual',
           source: restrictShader,
           entries: [
-            uniformLayoutEntry(),
+            uniformLayoutEntry(0, { dynamicOffset: true }),
             sampledTextureLayoutEntry(1, 'unfilterable-float'),
             sampledTextureLayoutEntry(2, 'unfilterable-float'),
             sampledTextureLayoutEntry(3, 'unfilterable-float'),
@@ -173,7 +175,7 @@ export class GpuMultigridPressureSolver {
           label: 'flame/multigrid-prolong-correction',
           source: prolongShader,
           entries: [
-            uniformLayoutEntry(),
+            uniformLayoutEntry(0, { dynamicOffset: true }),
             sampledTextureLayoutEntry(1, 'unfilterable-float'),
             sampledTextureLayoutEntry(2, 'unfilterable-float'),
             sampledTextureLayoutEntry(3, 'unfilterable-float'),
@@ -184,7 +186,7 @@ export class GpuMultigridPressureSolver {
 
       const uniformResource: GPUBindGroupEntry = {
         binding: 0,
-        resource: { buffer: parameterBuffer },
+        resource: planarUniformBindResource(parameterBuffer),
       };
       const make = (
         pipeline: CheckedComputePipeline,
@@ -316,8 +318,9 @@ export class GpuMultigridPressureSolver {
     return this.levels[0].sdf.view;
   }
 
-  encodeObstacles(encoder: GPUCommandEncoder): number {
+  encodeObstacles(encoder: GPUCommandEncoder, uniformOffset = 0): number {
     this.assertAlive();
+    this.activeUniformOffset = uniformOffset;
     for (let index = 0; index < this.levels.length; index += 1) {
       const level = this.levels[index];
       this.dispatch(
@@ -332,8 +335,9 @@ export class GpuMultigridPressureSolver {
     return this.levels.length;
   }
 
-  encodeClearAll(encoder: GPUCommandEncoder): number {
+  encodeClearAll(encoder: GPUCommandEncoder, uniformOffset = 0): number {
     this.assertAlive();
+    this.activeUniformOffset = uniformOffset;
     for (let index = 0; index < this.levels.length; index += 1) {
       const level = this.levels[index];
       level.pressureIndex = 0;
@@ -352,8 +356,10 @@ export class GpuMultigridPressureSolver {
   encodeSolve(
     encoder: GPUCommandEncoder,
     controls: FlameControls,
+    uniformOffset = 0,
   ): number {
     this.assertAlive();
+    this.activeUniformOffset = uniformOffset;
     const cycles = clampInteger(controls.multigridCycles, 1, 3);
     const preSmooth = clampInteger(controls.preSmooth, 1, 4);
     const postSmooth = clampInteger(controls.postSmooth, 1, 4);
@@ -457,7 +463,7 @@ export class GpuMultigridPressureSolver {
   ): void {
     const pass = encoder.beginComputePass({ label: `flame/${label}` });
     pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindGroup);
+    pass.setBindGroup(0, bindGroup, [this.activeUniformOffset]);
     pass.dispatchWorkgroups(workgroupCount(width), workgroupCount(height), 1);
     pass.end();
   }

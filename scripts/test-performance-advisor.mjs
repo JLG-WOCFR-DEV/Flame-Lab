@@ -76,4 +76,20 @@ assert(
   'emission slot hint',
 );
 
+const displayPacing = analyzePerformance({
+  fps: 28,
+  frameCpuMs: 6,
+  frameCpuP95Ms: 8,
+  frameIntervalMs: 28,
+  frameIntervalP95Ms: 33,
+  simulationCpuMs: 2,
+  renderCpuMs: 3,
+  gpuTimingStatus: 'unavailable',
+});
+assert(
+  displayPacing.bottleneck === 'display-pacing',
+  `expected display-pacing got ${displayPacing.bottleneck}`,
+);
+assert(displayPacing.scores.frameIntervalP95Ms === 33, 'frameInterval score');
+
 console.log('[performance-advisor:behavior] bottleneck classification and levers verified.');

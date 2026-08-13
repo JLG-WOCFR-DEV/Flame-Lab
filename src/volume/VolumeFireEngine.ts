@@ -305,6 +305,7 @@ class VolumeFireEngineImpl {
     this.lastSimulationCpuMs = 0;
     this.lastRenderCpuMs = 0;
     this.frameCpuSamples = [];
+    this.frameIntervalSamples = [];
     this.simulationCpuSamples = [];
     this.renderCpuSamples = [];
     this.gpuComputeSamples = [];
@@ -4373,6 +4374,9 @@ class VolumeFireEngineImpl {
       const rawDelta = this.previousFrameTime === undefined
         ? 0
         : Math.max(0, (timeMilliseconds - this.previousFrameTime) * 0.001);
+      if (this.previousFrameTime !== undefined) {
+        pushMetricSample(this.frameIntervalSamples, rawDelta * 1000);
+      }
       const delta = Math.min(rawDelta, 1 / 30);
       this.previousFrameTime = timeMilliseconds;
       if (!controls.paused && controls.simulationSpeed > 0 && rawDelta > delta) {
@@ -4513,6 +4517,9 @@ class VolumeFireEngineImpl {
           frameCpuMs: this.lastFrameCpuMs,
           frameCpuP50Ms: percentile(this.frameCpuSamples, 0.5),
           frameCpuP95Ms: percentile(this.frameCpuSamples, 0.95),
+          frameIntervalMs: this.frameIntervalSamples.at(-1) ?? 0,
+          frameIntervalP50Ms: percentile(this.frameIntervalSamples, 0.5),
+          frameIntervalP95Ms: percentile(this.frameIntervalSamples, 0.95),
           simulationCpuMs: this.lastSimulationCpuMs,
           simulationCpuP95Ms: percentile(this.simulationCpuSamples, 0.95),
           renderCpuMs: this.lastRenderCpuMs,

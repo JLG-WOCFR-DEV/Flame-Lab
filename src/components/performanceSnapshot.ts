@@ -35,6 +35,13 @@ export function createPerformanceSnapshot(input: {
   const fps = isVolume ? (vm?.fps ?? 0) : (pm?.fps ?? 0);
   const frameCpuMs = isVolume ? (vm?.frameCpuMs ?? 0) : (pm?.frameCpuMs ?? 0);
   const frameCpuP95Ms = isVolume ? (vm?.frameCpuP95Ms ?? 0) : (pm?.frameCpuP95Ms ?? 0);
+  const frameIntervalMs = isVolume ? (vm?.frameIntervalMs ?? 0) : (pm?.frameIntervalMs ?? 0);
+  const frameIntervalP50Ms = isVolume
+    ? (vm?.frameIntervalP50Ms ?? 0)
+    : (pm?.frameIntervalP50Ms ?? 0);
+  const frameIntervalP95Ms = isVolume
+    ? (vm?.frameIntervalP95Ms ?? 0)
+    : (pm?.frameIntervalP95Ms ?? 0);
   const overloadFrames = isVolume ? (vm?.overloadFrames ?? 0) : (pm?.overloadFrames ?? 0);
   const health = budgetHint(fps, frameCpuP95Ms, overloadFrames);
   const advice = analyzePerformance({
@@ -43,6 +50,8 @@ export function createPerformanceSnapshot(input: {
     fps,
     frameCpuMs,
     frameCpuP95Ms,
+    frameIntervalMs,
+    frameIntervalP95Ms,
     simulationCpuMs: isVolume ? (vm?.simulationCpuMs ?? 0) : (pm?.simulationCpuMs ?? 0),
     renderCpuMs: isVolume ? (vm?.renderCpuMs ?? 0) : (pm?.renderCpuMs ?? 0),
     gpuTimingStatus: isVolume
@@ -93,6 +102,9 @@ export function createPerformanceSnapshot(input: {
     frameCpuMs,
     frameCpuP50Ms: isVolume ? (vm?.frameCpuP50Ms ?? 0) : (pm?.frameCpuP50Ms ?? 0),
     frameCpuP95Ms,
+    frameIntervalMs,
+    frameIntervalP50Ms,
+    frameIntervalP95Ms,
     simulationCpuMs: isVolume ? (vm?.simulationCpuMs ?? 0) : (pm?.simulationCpuMs ?? 0),
     simulationCpuP95Ms: isVolume ? (vm?.simulationCpuP95Ms ?? 0) : (pm?.simulationCpuP95Ms ?? 0),
     renderCpuMs: isVolume ? (vm?.renderCpuMs ?? 0) : (pm?.renderCpuMs ?? 0),
@@ -189,6 +201,7 @@ export function createPerformanceSnapshot(input: {
       'GPU ms require timestamp-query support and a short warmup.',
       'Planar2D GPU timestamps are resolved asynchronously at low frequency when supported.',
       'frameBudgetMs is a 60 Hz display target, not a product SLA.',
+      'frameIntervalMs is the rAF wall interval (true frametime), distinct from frameCpuMs.',
       'advice.bottleneck is a heuristic for the captured window only.',
       'qualityProfile reflects compile-time / boot defaults for the active quality.',
       'gpuResources covers Three-managed resources only and retains no GPU object.',

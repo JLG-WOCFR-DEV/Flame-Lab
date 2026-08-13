@@ -5,6 +5,7 @@
 Le runtime suit sans readback volumique :
 
 - FPS ;
+- frametime rAF (`frameIntervalMs` / p50 / p95) — intervalle mural entre callbacks, distinct du CPU frame ;
 - temps CPU frame courant, p50 et p95 ;
 - temps CPU simulation ;
 - temps CPU rendu/soumission ;
@@ -25,7 +26,7 @@ pas encore les textures/buffers créés directement par le solveur WebGPU Planar
 
 Un HUD collapsible en haut à droite du viewport affiche :
 
-- FPS wall-clock et chips CPU / GPU (GPU Volume3D : max(compute, render)) ;
+- FPS wall-clock, chip **FT** (frametime rAF p50) et chips CPU / GPU (GPU Volume3D : max(compute, render)) ;
 - chip **bottleneck** (stable / GPU render / GPU compute / CPU sim / surcharge) ;
 - jauge de budget frame 60 Hz (16,7 ms) colorée stable / limite / surcharge ;
 - détail expandé : p50/p95 CPU, sim/render, timestamps GPU, **Hybrid CPU/GPU**

@@ -26,6 +26,7 @@ Flame Lab appelle `resolveTimestampsAsync()` pour les deux pools environ toutes 
 ## Valeurs HUD continues
 
 ```text
+frametime rAF courant / p50 / p95 (intervalle affichage, pas le travail CPU)
 GPU compute courant / p50 / p95
 GPU render courant / p50 / p95
 nombre de résolutions enregistrées

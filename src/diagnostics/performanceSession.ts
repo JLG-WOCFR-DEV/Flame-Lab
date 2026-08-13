@@ -21,6 +21,8 @@ export interface PerformanceSessionSampleInput {
   fps: number;
   frameCpuMs: number;
   frameCpuP95Ms: number;
+  frameIntervalMs?: number;
+  frameIntervalP95Ms?: number;
   simulationCpuMs: number;
   simulationCpuP95Ms: number;
   renderCpuMs: number;
@@ -191,6 +193,8 @@ function sanitizeSample(input: PerformanceSessionSampleInput): PerformanceSessio
     fps: nonNegative(input.fps),
     frameCpuMs: nonNegative(input.frameCpuMs),
     frameCpuP95Ms: nonNegative(input.frameCpuP95Ms),
+    frameIntervalMs: nonNegative(input.frameIntervalMs ?? 0),
+    frameIntervalP95Ms: nonNegative(input.frameIntervalP95Ms ?? 0),
     simulationCpuMs: nonNegative(input.simulationCpuMs),
     simulationCpuP95Ms: nonNegative(input.simulationCpuP95Ms),
     renderCpuMs: nonNegative(input.renderCpuMs),

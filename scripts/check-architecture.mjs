@@ -124,6 +124,9 @@ for (const token of [
   'scalarBackward',
   'encodeObstacleUpdateIfNeeded',
   'encodeCompose',
+  'runFrame',
+  'PLANAR_UNIFORM_SLOT_STRIDE',
+  'dynamicOffset: true',
 ]) {
   if (!solver.includes(token)) failures.push(`solveur MAC incomplet : ${token}`);
 }
@@ -144,7 +147,7 @@ for (const token of [
   'maximumView',
   'reduceMac',
   'reductionBindGroups',
-  'encode(encoder',
+  'encode(encoder: GPUCommandEncoder',
 ]) {
   if (!cfl.includes(token)) failures.push(`réduction CFL incomplète : ${token}`);
 }
@@ -158,6 +161,8 @@ for (const token of [
   'MAX_SUBSTEPS',
   'pressureLevelCount',
   'cflReductionLevelCount',
+  'runFrame',
+  'onSubmittedWorkDone',
 ]) {
   if (!viewport.includes(token)) failures.push(`interop/boucle absente : ${token}`);
 }
@@ -168,7 +173,7 @@ if (!source.includes("'unfilterable-float'")) {
 if (!source.includes('ExternalTexture')) {
   failures.push('interop ExternalTexture (display stable) absente');
 }
-if (!source.includes('device.destroy()')) {
+if (!/device\.destroy\(\)|owned\.destroy\(\)/.test(source)) {
   failures.push('destruction explicite du GPUDevice absente');
 }
 if (!source.includes('new DisposableScope()')) {

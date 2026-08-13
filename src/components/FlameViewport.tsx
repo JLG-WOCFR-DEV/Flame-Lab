@@ -368,7 +368,20 @@ function usePlanarRuntime(
         onUncapturedError: (message) => report({ phase: 'error', message: `Erreur WebGPU : ${message}` }),
       });
       const { capabilities, device } = runtime;
-      scope.add(() => device.destroy());
+      scope.add(() => {
+        // Drain in-flight encodes / timestamp maps before destroy so StrictMode
+        // remounts and 2D↔3D switches cannot lose the device.
+        const owned = device;
+        void owned.queue.onSubmittedWorkDone()
+          .catch(() => undefined)
+          .finally(() => {
+            try {
+              owned.destroy();
+            } catch {
+              // Already lost or destroyed.
+            }
+          });
+      });
       if (scope.isDisposed) return;
 
       type RendererOptions = ConstructorParameters<typeof THREE.WebGPURenderer>[0] & {
@@ -771,6 +784,7 @@ function usePlanarRuntime(
       let recentOverloadFrames = 0;
       let recentDroppedSimulationSeconds = 0;
       const frameCpuSamples: number[] = [];
+      const frameIntervalSamples: number[] = [];
       const simulationCpuSamples: number[] = [];
       const renderCpuSamples: number[] = [];
       const substepSamples: number[] = [];
@@ -859,6 +873,9 @@ function usePlanarRuntime(
           ? 0
           : Math.max(0, (timeMilliseconds - previousMilliseconds) * 0.001);
         const realDelta = Math.min(rawRealDelta, 0.05);
+        if (previousMilliseconds !== undefined) {
+          pushSample(frameIntervalSamples, rawRealDelta * 1000);
+        }
         previousMilliseconds = timeMilliseconds;
 
         let substeps = 0;
@@ -897,17 +914,23 @@ function usePlanarRuntime(
             accumulator += realDelta * currentControls.simulationSpeed;
             while (accumulator >= FIXED_TIME_STEP && substeps < MAX_SUBSTEPS) {
               requestedSimulationSeconds += FIXED_TIME_STEP;
-              lastDispatches = sim.solver.step(
+              accumulator -= FIXED_TIME_STEP;
+              substeps += 1;
+            }
+            if (substeps > 0) {
+              const firstElapsed = requestedSimulationSeconds
+                - (substeps - 1) * FIXED_TIME_STEP;
+              const frame = sim.solver.runFrame(
+                substeps,
                 FIXED_TIME_STEP,
-                requestedSimulationSeconds,
+                firstElapsed,
                 currentControls,
                 backgroundRgbRef.current,
                 gpuTimestampSampler ?? undefined,
               );
-              dispatchesThisFrame += lastDispatches;
-              submissionsThisFrame += 1;
-              accumulator -= FIXED_TIME_STEP;
-              substeps += 1;
+              lastDispatches = frame.dispatches;
+              dispatchesThisFrame += frame.dispatches;
+              submissionsThisFrame += frame.submissions;
             }
             if (substeps === MAX_SUBSTEPS) {
               const leftover = accumulator - FIXED_TIME_STEP;
@@ -1057,6 +1080,9 @@ function usePlanarRuntime(
             frameCpuMs,
             frameCpuP50Ms: percentile(frameCpuSamples, 0.5),
             frameCpuP95Ms: percentile(frameCpuSamples, 0.95),
+            frameIntervalMs: frameIntervalSamples.at(-1) ?? 0,
+            frameIntervalP50Ms: percentile(frameIntervalSamples, 0.5),
+            frameIntervalP95Ms: percentile(frameIntervalSamples, 0.95),
             simulationCpuMs,
             simulationCpuP95Ms: percentile(simulationCpuSamples, 0.95),
             renderCpuMs,

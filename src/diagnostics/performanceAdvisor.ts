@@ -13,6 +13,7 @@ export type PerfBottleneck =
   | 'cpu-simulation'
   | 'gpu-compute'
   | 'gpu-render'
+  | 'display-pacing'
   | 'sim-overload'
   | 'unknown';
 
@@ -23,6 +24,9 @@ export interface PerformanceAdviceInput {
   fps?: number;
   frameCpuMs?: number;
   frameCpuP95Ms?: number;
+  /** Wall interval between rAF callbacks (true frametime). */
+  frameIntervalMs?: number;
+  frameIntervalP95Ms?: number;
   simulationCpuMs?: number;
   renderCpuMs?: number;
   gpuTimingStatus?: string | null;
@@ -66,6 +70,8 @@ export interface PerformanceAdvice {
     frameBudgetMs: number;
     frameCpuRatio: number;
     frameCpuP95Ratio: number;
+    frameIntervalMs: number;
+    frameIntervalP95Ms: number;
     simShare: number;
     renderShare: number;
     gpuComputeMs: number;
@@ -91,6 +97,8 @@ export function analyzePerformance(input: PerformanceAdviceInput): PerformanceAd
   const fps = finite(input.fps);
   const frameCpuMs = finite(input.frameCpuMs);
   const frameCpuP95Ms = finite(input.frameCpuP95Ms) || frameCpuMs;
+  const frameIntervalMs = finite(input.frameIntervalMs);
+  const frameIntervalP95Ms = finite(input.frameIntervalP95Ms) || frameIntervalMs;
   const simulationCpuMs = finite(input.simulationCpuMs);
   const renderCpuMs = finite(input.renderCpuMs);
   const gpuComputeMs = Math.max(finite(input.gpuComputeMs), finite(input.gpuComputeP95Ms) * 0.85);
@@ -168,6 +176,19 @@ export function analyzePerformance(input: PerformanceAdviceInput): PerformanceAd
     pushLever('pressure', 'pressureIterations ↓', 'high');
     pushLever('quality-grid', 'Profil Performance (grille 64³×2)', 'high');
     pushLever('samples', 'surfaceSampleCount / émetteurs ↓', 'medium');
+  } else if (
+    frameIntervalP95Ms > 22
+    && frameCpuP95Ms <= 12
+    && (!gpuReady || (gpuComputeMs < 12 && gpuRenderMs < 14))
+  ) {
+    bottleneck = 'display-pacing';
+    severity = frameIntervalP95Ms > 40 || (fps > 0 && fps < 25) ? 'bad' : 'warn';
+    headline = `Frametime rAF élevé (p95 ${frameIntervalP95Ms.toFixed(1)} ms) alors que le CPU frame reste bas.`;
+    recommendations.push(
+      'L’intervalle rAF n’est pas le travail CPU : vsync, onglet en arrière-plan, headless, ou GPU présent trop tard.',
+      'Comparer GPU compute/render dans le HUD avant de baisser la qualité.',
+    );
+    pushLever('snapshot', 'getPerformanceSnapshot() · frameInterval vs frameCpu', 'low');
   } else if (frameCpuP95Ms > 22 || frameCpuRatio > 1.15) {
     if (simShare >= 0.55) {
       bottleneck = 'cpu-simulation';
@@ -251,6 +272,8 @@ export function analyzePerformance(input: PerformanceAdviceInput): PerformanceAd
       frameBudgetMs: FRAME_BUDGET_60HZ_MS,
       frameCpuRatio,
       frameCpuP95Ratio,
+      frameIntervalMs,
+      frameIntervalP95Ms,
       simShare,
       renderShare,
       gpuComputeMs: finite(input.gpuComputeMs),

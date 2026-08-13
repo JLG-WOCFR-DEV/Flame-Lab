@@ -94,12 +94,39 @@ export function storageTextureLayoutEntry(
   };
 }
 
+/** WebGPU minUniformBufferOffsetAlignment floor used by the Planar param ring. */
+export const PLANAR_UNIFORM_SLOT_STRIDE = 256;
+export const PLANAR_UNIFORM_SLOT_COUNT = 4;
+export const PLANAR_UNIFORM_BUFFER_SIZE =
+  PLANAR_UNIFORM_SLOT_STRIDE * PLANAR_UNIFORM_SLOT_COUNT;
+
 export function uniformLayoutEntry(
   binding = 0,
+  options: { dynamicOffset?: boolean } = {},
 ): GPUBindGroupLayoutEntry {
   return {
     binding,
     visibility: GPUShaderStage.COMPUTE,
-    buffer: { type: 'uniform' },
+    buffer: {
+      type: 'uniform',
+      hasDynamicOffset: Boolean(options.dynamicOffset),
+      ...(options.dynamicOffset
+        ? { minBindingSize: PLANAR_UNIFORM_SLOT_STRIDE }
+        : {}),
+    },
+  };
+}
+
+export function planarUniformSlotOffset(slotIndex: number): number {
+  const slot = ((slotIndex % PLANAR_UNIFORM_SLOT_COUNT) + PLANAR_UNIFORM_SLOT_COUNT)
+    % PLANAR_UNIFORM_SLOT_COUNT;
+  return slot * PLANAR_UNIFORM_SLOT_STRIDE;
+}
+
+export function planarUniformBindResource(buffer: GPUBuffer): GPUBufferBinding {
+  return {
+    buffer,
+    offset: 0,
+    size: PLANAR_UNIFORM_SLOT_STRIDE,
   };
 }

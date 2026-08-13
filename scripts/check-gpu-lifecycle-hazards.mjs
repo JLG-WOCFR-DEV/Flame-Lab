@@ -52,6 +52,11 @@ requireIn(
   /onSubmittedWorkDone\s*\(/,
 );
 requireIn(
+  'Planar unmount: drain queue before device.destroy',
+  planarViewport,
+  /owned\.queue\.onSubmittedWorkDone\(\)[\s\S]{0,280}owned\.destroy\(\)/,
+);
+requireIn(
   'Planar densify: dispose previous solver before create',
   planarViewport,
   /previousSolver\.dispose\(\)[\s\S]{0,400}FlameMacSolver\.create/,

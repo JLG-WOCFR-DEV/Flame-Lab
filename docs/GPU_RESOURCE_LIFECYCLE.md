@@ -50,7 +50,8 @@ Ordre général recommandé :
 6. appeler `destroy()` sur buffers et textures propriétaires ;
 7. disposer géométries, contrôles et objets Three.js ;
 8. disposer le renderer seulement si le viewport entier disparaît ;
-9. détruire le device uniquement si aucun consommateur ne reste.
+9. détruire le device uniquement si aucun consommateur ne reste ;
+10. Planar2D : au unmount, `queue.onSubmittedWorkDone()` puis `device.destroy()` (pas de destroy synchrone pendant un encode en vol).
 
 WebGPU ne fournit pas `destroy()` pour tous les objets. « Libérer » signifie parfois supprimer toute référence et laisser le GC gérer l’objet wrapper, tout en détruisant explicitement les buffers/textures qui le permettent.
 

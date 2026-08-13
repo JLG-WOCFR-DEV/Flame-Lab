@@ -99,6 +99,10 @@ assert.match(viewportSource, /captureGpuPassProfile/);
 assert.match(viewportSource, /renderer\.resolveTimestampsAsync\(THREE\.TimestampQuery\.RENDER\)/);
 assert.match(solverSource, /gpuTimestampSampler\?\.beginSubmission\(encoder\)/);
 assert.match(solverSource, /gpuTimestampSampler\?\.endSubmission\(encoder, timestampStart\)/);
+assert.match(solverSource, /runFrame\(/);
+assert.match(viewportSource, /sim\.solver\.runFrame\(/);
+assert.match(hudSource, /<dt>Frametime rAF<\/dt>[\s\S]*frameIntervalP50Ms[\s\S]*frameIntervalP95Ms/);
+assert.match(hudSource, /FT \{formatMs\(slice\.frameIntervalP50Ms \|\| slice\.frameIntervalMs\)\}/);
 
 const expandedHudStart = hudSource.indexOf('function PerformanceHudExpanded');
 const sharedGpuRows = hudSource.indexOf('<GpuTimingRows', expandedHudStart);

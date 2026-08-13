@@ -125,11 +125,24 @@ try {
         await api.waitUntilReady(120_000);
         await new Promise((resolveWait) => setTimeout(resolveWait, settle));
         await api.waitUntilReady(120_000);
-        const health = typeof api.getRuntimeHealth === 'function' ? api.getRuntimeHealth() : null;
+        const metricsDeadline = performance.now() + Math.max(4_000, settle);
+        let health = typeof api.getRuntimeHealth === 'function' ? api.getRuntimeHealth() : null;
+        while (performance.now() < metricsDeadline) {
+          const fps = Number(health?.fps ?? 0);
+          const frameInterval = Number(health?.frameIntervalP50Ms ?? 0);
+          const samples = Number(health?.gpuTimingSamples ?? 0);
+          if (fps > 0 || frameInterval > 0 || samples > 0) break;
+          await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+          health = typeof api.getRuntimeHealth === 'function' ? api.getRuntimeHealth() : null;
+        }
         const state = api.getState();
         return {
           ok: true,
           health,
+          frameIntervalMs: Number(health?.frameIntervalMs ?? 0) || 0,
+          frameIntervalP50Ms: Number(health?.frameIntervalP50Ms ?? 0) || 0,
+          frameIntervalP95Ms: Number(health?.frameIntervalP95Ms ?? 0) || 0,
+          fps: Number(health?.fps ?? 0) || 0,
           phase: state?.status?.phase ?? null,
           quality: state?.quality ?? null,
         };

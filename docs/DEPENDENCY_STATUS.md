@@ -90,8 +90,9 @@ ou une tranche hors sujet :
 1–7. `async-await-in-loop` (test API, sweep apertures, trajectoire, restore
    émetteurs, Jacobi, bake, diagnostics) — séquentiel par contrat ;
 8. `LocalGltfAssetLoader` `createObjectURL` — révocation dans le `finally` ;
-9–10. `prefer-html-dialog` palette / onboarding — P3 accessibilité, hors
-   tranche ;
+9–10. `prefer-html-dialog` palette / onboarding — traité : `<dialog>`
+   modal (`showModal`) pour ⌘K, modeless (`show`) pour l’onboarding
+   afin de ne pas voler Espace/pause ;
 11–12. `no-giant-component` `ViewportToolbar` / `VolumeDialBridge` — dette
    de lecture ; les deux sont des contrôleurs minces
    (`volumeDialConfig.ts`, `viewportToolbarModel.ts` + wizard) ;

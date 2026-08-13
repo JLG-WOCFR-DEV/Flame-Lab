@@ -120,6 +120,9 @@ assert.match(build, /faceApertureRequested: volumeControls\.collisionFaceApertur
 assert.match(prefs, /onboardingDismissed/);
 assert.match(onboarding, /Espace = pause/);
 assert.match(onboarding, /Créa \/ Labo/);
+assert.match(onboarding, /<dialog/);
+assert.match(onboarding, /useNativeDialog\(dialogRef, 'modeless'\)/);
+assert.doesNotMatch(onboarding, /showModal\s*\(/);
 assert.match(shell, /WorkbenchOnboarding/);
 assert.match(chrome, /dismissOnboarding/);
 

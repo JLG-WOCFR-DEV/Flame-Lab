@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useNativeDialog } from '../hooks/useNativeDialog';
 
 const STEPS = [
   {
@@ -22,15 +23,21 @@ export interface WorkbenchOnboardingProps {
   onDismiss: () => void;
 }
 
+/**
+ * One-shot coach (A6). Native <dialog> but modeless (`show`, not showModal):
+ * a modal trap would steal Espace/pause and the viewport.
+ */
 export function WorkbenchOnboarding({ onDismiss }: WorkbenchOnboardingProps) {
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [index, setIndex] = useState(0);
   const step = STEPS[index] ?? STEPS[0];
   const last = index >= STEPS.length - 1;
+  useNativeDialog(dialogRef, 'modeless');
 
   return (
-    <aside
+    <dialog
+      ref={dialogRef}
       className="workbench-onboarding"
-      role="dialog"
       aria-labelledby="workbench-onboarding-title"
       aria-describedby="workbench-onboarding-body"
     >
@@ -54,6 +61,6 @@ export function WorkbenchOnboarding({ onDismiss }: WorkbenchOnboardingProps) {
           {last ? 'Compris' : 'Suivant'}
         </button>
       </div>
-    </aside>
+    </dialog>
   );
 }

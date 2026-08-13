@@ -3524,18 +3524,26 @@ button:disabled {
 .workbench-status-strip__item[data-tone='ok'] b { color: var(--fl-ok); }
 .workbench-status-strip__item--end { margin-left: auto; }
 
+/* Modeless native <dialog> (show, not showModal) — do not trap Espace. */
 .workbench-onboarding {
   position: absolute;
+  inset: auto;
   left: 16px;
   bottom: calc(32px + 8px);
   z-index: 30;
   width: min(320px, calc(100% - 32px));
+  max-width: min(320px, calc(100% - 32px));
+  margin: 0;
   padding: 12px 14px;
   border: 1px solid var(--fl-accent-border);
   border-radius: var(--fl-radius-md);
   background: rgba(12, 12, 16, 0.96);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
   color: var(--fl-text);
+}
+
+.workbench-onboarding[open] {
+  display: block;
 }
 
 .workbench-onboarding__kicker {
@@ -4148,21 +4156,29 @@ button:disabled {
   color: #ffe8c8;
 }
 
+/* Native modal <dialog showModal> — UA Escape + ::backdrop. */
 .command-palette {
-  position: fixed;
+  box-sizing: border-box;
   inset: 0;
   z-index: 80;
-  display: grid;
-  place-items: start center;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
   padding: min(18vh, 140px) 16px 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
 }
 
-.command-palette__backdrop {
-  position: absolute;
-  inset: 0;
-  border: 0;
+.command-palette[open] {
+  display: grid;
+  place-items: start center;
+}
+
+.command-palette::backdrop {
   background: rgba(0, 0, 0, 0.55);
-  cursor: default;
 }
 
 .command-palette__dialog {

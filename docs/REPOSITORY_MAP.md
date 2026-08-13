@@ -17,6 +17,7 @@ src/
 │   ├── ViewportToolbarTools.tsx        boutons overlay (home / follow / capture)
 │   ├── viewportToolbarModel.ts         raccourcis / seed / bookmarks (pur)
 │   ├── ViewportCaptureWizard.tsx       wizard capture HQ 3 clics
+│   ├── CommandPalette.tsx              ⌘K · dialog modal natif
 │   └── FlameViewport.tsx               backend Planar2D
 ├── styles.css                          chrome app / viewport / workbench
 ├── styles/dialkit-host.css             overrides DialKit (hôte, pas vendor)

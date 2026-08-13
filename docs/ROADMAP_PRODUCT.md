@@ -258,6 +258,8 @@ Actions : Suivant / Passer. Pas de blocage canvas après dismiss. Reduced-motion
 
 **Fichiers.** `workbenchPreferences.ts`, `WorkbenchOnboarding.tsx`, `AppShell.tsx`, `useWorkbenchChrome.ts`, `styles.css`, `test-workbench-preferences.mjs`.
 
+Onboarding = `<dialog>` **modeless** (`show`). La palette ⌘K = `<dialog>` **modal** (`showModal`). Ne pas inverser : un `showModal` sur l’onboarding volerait Espace.
+
 **Anti-scope.** Pas de tour produit 12 étapes. Pas de video.
 
 ---

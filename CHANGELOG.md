@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — dialog natif palette / onboarding — 2026-08-13
+
+### Changé
+
+- Palette ⌘K : `<dialog showModal>` (Escape + `::backdrop` natifs). Onboarding : `<dialog show>` modeless pour ne pas piéger Espace/pause. Hook `useNativeDialog`.
+
+### Note
+
+- `workbench-dialogs:behavior` + `workbench:behavior`. Chrome : onboarding `dialog` open + non-modal ; palette `showModal` puis Esc ferme.
+
 ## 0.6.6-alpha.3+macOS — ViewportToolbar mince — 2026-08-13
 
 ### Changé

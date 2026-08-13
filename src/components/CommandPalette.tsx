@@ -6,7 +6,9 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
+import { useNativeDialog } from '../hooks/useNativeDialog';
 
 export interface CommandPaletteItem {
   id: string;
@@ -52,10 +54,12 @@ function CommandPaletteDialog({
   onClose,
 }: Pick<CommandPaletteProps, 'commands' | 'onClose'>) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const close = useEffectEvent(onClose);
+  useNativeDialog(dialogRef, 'modal');
 
   const filtered = useMemo(() => {
     const normalized = normalize(query.trim());
@@ -70,17 +74,6 @@ function CommandPaletteDialog({
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        close();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   const runActive = () => {
     const item = filtered[activeIndex];
@@ -106,20 +99,19 @@ function CommandPaletteDialog({
     }
   };
 
+  const onDialogClick = (event: ReactMouseEvent<HTMLDialogElement>) => {
+    if (event.target === event.currentTarget) close();
+  };
+
   return (
-    <div className="command-palette" role="presentation">
-      <button
-        type="button"
-        className="command-palette__backdrop"
-        aria-label="Fermer la palette de commandes"
-        onClick={onClose}
-      />
-      <div
-        className="command-palette__dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
+    <dialog
+      ref={dialogRef}
+      className="command-palette"
+      aria-labelledby={titleId}
+      onClose={close}
+      onClick={onDialogClick}
+    >
+      <div className="command-palette__dialog">
         <div className="command-palette__header">
           <h2 id={titleId}>Commandes</h2>
           <kbd>Esc</kbd>
@@ -166,6 +158,6 @@ function CommandPaletteDialog({
           ))}
         </ul>
       </div>
-    </div>
+    </dialog>
   );
 }

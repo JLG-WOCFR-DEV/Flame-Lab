@@ -12,7 +12,10 @@ const mainEntry = await read('src/main.tsx');
 const planarPanel = await read('src/components/PlanarControlPanel.tsx');
 const volumePanel = await read('src/components/VolumeControlPanel.tsx');
 const planarBridge = await read('src/components/PlanarDialBridge.tsx');
-const volumeBridge = await read('src/components/VolumeDialBridge.tsx');
+const volumeBridge = [
+  await read('src/components/volumeDialConfig.ts'),
+  await read('src/components/VolumeDialBridge.tsx'),
+].join('\n');
 const volumeLookCategory = await read('src/components/volume-panel/VolumeLookCategory.tsx');
 
 function assertNativeSliderCoverage(source, constantName, bridgeLabel) {

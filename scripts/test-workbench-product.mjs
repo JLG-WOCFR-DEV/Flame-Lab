@@ -137,7 +137,10 @@ assert.doesNotMatch(look, /rétention /);
 
 const simulation = await read('src/components/volume-panel/VolumeSimulationCategory.tsx');
 const descriptors = await read('src/components/parameterDescriptors.ts');
-const volumeBridge = await read('src/components/VolumeDialBridge.tsx');
+const volumeBridge = [
+  await read('src/components/volumeDialConfig.ts'),
+  await read('src/components/VolumeDialBridge.tsx'),
+].join('\n');
 assert.match(simulation, /audienceMode/);
 assert.match(descriptors, /CREATION_HIDES_ADVANCED_PARAMETERS = true/);
 assert.match(descriptors, /shouldHideAdvancedForAudience/);

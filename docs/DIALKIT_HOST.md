@@ -28,6 +28,7 @@ Rollback : réinjecter les règles dans `styles.css` et remettre `import 'dialki
 
 - `src/styles/dialkit-host.css` — en-tête des invariants ;
 - `PlanarDialBridge` / `VolumeDialBridge` — DialKit = pointer only ;
+- `volumeDialConfig.ts` — config / snapshot / apply purs (le bridge React reste mince) ;
 - `ControlPrimitives.DialKitAccessibleSliderLayer` — overlay focus.
 
 Ce document ne décrit pas une baseline de perf ni un changement de solveur.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — VolumeDialBridge mince — 2026-08-13
+
+### Changé
+
+- Config, snapshot et apply DialKit Volume extraits dans `volumeDialConfig.ts`. `VolumeDialBridge` reste un contrôleur React ; `VolumeLookExtras` a son fichier. Import public inchangé.
+- Test `volume-dial-config:behavior` : filtre Création, snapshot, apply, fichier mince.
+
+### Note
+
+- `controls:check` / `workbench:behavior` / typecheck. Pas de changement de mapping clavier/ARIA.
+
 ## 0.6.6-alpha.3+macOS — CSS DialKit hôte scindé — 2026-08-13
 
 ### Changé

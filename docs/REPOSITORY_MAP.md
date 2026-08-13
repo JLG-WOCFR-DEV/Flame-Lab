@@ -11,6 +11,8 @@ src/
 │   ├── VolumeFireViewport.tsx          lifecycle Volume3D et handle impératif
 │   ├── VolumeControlPanel.tsx          shell du panneau Volume3D (aplatit les props)
 │   ├── volume-panel/volumePanelProps.ts  état + actions scène/diagnostics/solides
+│   ├── VolumeDialBridge.tsx            contrôleur DialKit Volume (mince)
+│   ├── volumeDialConfig.ts             config / sync DialKit Volume (pur)
 │   └── FlameViewport.tsx               backend Planar2D
 ├── styles.css                          chrome app / viewport / workbench
 ├── styles/dialkit-host.css             overrides DialKit (hôte, pas vendor)

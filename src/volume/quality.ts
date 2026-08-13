@@ -1,8 +1,15 @@
 import type { VolumeQuality } from '../types';
 
-// 8 historical fields (velocity ×2, dye ×2, divergence, pressure ×2, curl)
-// + 1 MacCormack dye scratch (T2.1, allocated once at construction).
+// 6 vector RGBA16F fields (velocity ×2, dye ×2, MacCormack scratch, curl)
+// + 3 scalar r32float fields (divergence, pressure ×2). r16float is not
+// storage-capable in core WebGPU; r32float is. Rollback of the scalar
+// format is VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'.
 export const VOLUME_STORAGE_TEXTURE_COUNT = 9;
+export const VOLUME_VECTOR_STORAGE_COUNT = 6;
+export const VOLUME_SCALAR_STORAGE_COUNT = 3;
+export const VOLUME_VECTOR_BYTES_PER_VOXEL = 8;
+export const VOLUME_SCALAR_BYTES_PER_VOXEL = 4;
+export const VOLUME_SCALAR_STORAGE_FORMAT = 'r32float' as const;
 export const EMISSION_ACCUMULATOR_BYTES_PER_VOXEL = 8;
 export const SURFACE_SAMPLE_BYTES = 32;
 export const COLLISION_FIELD_BYTES_PER_VOXEL = 12; // RGBA8 occupancy/SDF + RGBA8 normals + RGBA8 shared +X/+Y/+Z apertures/fluid fraction
@@ -72,7 +79,12 @@ function bytesToMiB(bytes: number): number {
 }
 
 function estimateTextureMiB(x: number, y: number, z: number): number {
-  return bytesToMiB(x * y * z * 8 * VOLUME_STORAGE_TEXTURE_COUNT);
+  const scalarBytes = VOLUME_SCALAR_STORAGE_FORMAT === 'r32float'
+    ? VOLUME_SCALAR_BYTES_PER_VOXEL
+    : VOLUME_VECTOR_BYTES_PER_VOXEL;
+  const bytesPerVoxel = VOLUME_VECTOR_STORAGE_COUNT * VOLUME_VECTOR_BYTES_PER_VOXEL
+    + VOLUME_SCALAR_STORAGE_COUNT * scalarBytes;
+  return bytesToMiB(x * y * z * bytesPerVoxel);
 }
 
 function profile(

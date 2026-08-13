@@ -52,6 +52,9 @@ for (const token of [
   'rendererDevice !== this.device',
   'new THREE.Storage3DTexture',
   'THREE.HalfFloatType',
+  'THREE.RedFormat',
+  'THREE.FloatType',
+  'THREE.NearestFilter',
   'new THREE.VolumeNodeMaterial()',
   'flameFireRamp',
   'Fn(([temperature, endColor, midColor, startColor])',
@@ -210,6 +213,8 @@ for (const token of [
 
 for (const token of [
   'VOLUME_STORAGE_TEXTURE_COUNT = 9',
+  "VOLUME_SCALAR_STORAGE_FORMAT = 'r32float'",
+  'VOLUME_SCALAR_BYTES_PER_VOXEL = 4',
   'COLLISION_FIELD_BYTES_PER_VOXEL = 12',
   'estimatedCollisionFieldMiB',
   'EMISSION_ACCUMULATOR_BYTES_PER_VOXEL = 8',
@@ -348,4 +353,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log('[volume:check] dual backend, 9 volumes RGBA16F (dont scratch MacCormack), compute TSL, multi-émetteurs, domaine anisotrope, diagnostics et profiling confirmés.');
+console.log('[volume:check] dual backend, 6 volumes RGBA16F + 3 scalaires r32float (pression/divergence), compute TSL, multi-émetteurs, domaine anisotrope, diagnostics et profiling confirmés.');

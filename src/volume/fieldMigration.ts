@@ -37,11 +37,46 @@ export function alignTo(value: number, alignment: number): number {
   return Math.ceil(value / alignment) * alignment;
 }
 
-export function volumeSnapshotBytesPerRow(width: number): number {
+export function volumeSnapshotBytesPerRow(
+  width: number,
+  bytesPerTexel = RGBA16_FLOAT_BYTES_PER_TEXEL,
+): number {
   return alignTo(
-    Math.max(1, Math.floor(width)) * RGBA16_FLOAT_BYTES_PER_TEXEL,
+    Math.max(1, Math.floor(width)) * bytesPerTexel,
     WEBGPU_COPY_BYTES_PER_ROW_ALIGNMENT,
   );
+}
+
+/**
+ * Promotes a native r32float copyTextureToBuffer payload to the historical
+ * RGBA16F snapshot layout. User-triggered diagnostics keep the RGBA16F
+ * quantized red channel required by AGENTS.md; this is not a per-frame path.
+ */
+export function promoteR32FloatReadbackToRgba16f(
+  source: ArrayBuffer,
+  grid: readonly [number, number, number],
+  sourceBytesPerRow: number,
+): VolumeFieldTextureSnapshot {
+  const [width, height, depth] = grid;
+  const destBytesPerRow = volumeSnapshotBytesPerRow(width);
+  const destination = new ArrayBuffer(destBytesPerRow * height * depth);
+  const srcView = new DataView(source);
+  const destView = new DataView(destination);
+  for (let z = 0; z < depth; z += 1) {
+    for (let y = 0; y < height; y += 1) {
+      const srcRow = (z * height + y) * sourceBytesPerRow;
+      const destRow = (z * height + y) * destBytesPerRow;
+      for (let x = 0; x < width; x += 1) {
+        const value = srcView.getFloat32(srcRow + x * 4, true);
+        destView.setUint16(destRow + x * 8, float32ToFloat16Bits(value), true);
+      }
+    }
+  }
+  return {
+    grid: [width, height, depth],
+    bytesPerRow: destBytesPerRow,
+    data: destination,
+  };
 }
 
 export function expectedVolumeSnapshotByteLength(

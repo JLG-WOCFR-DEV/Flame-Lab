@@ -12,6 +12,7 @@ import {
   migrateVolumeFieldSnapshot,
   numberToHalfFloat,
   packVolumeFieldTexture,
+  promoteR32FloatReadbackToRgba16f,
   resampleVolumeFieldTextureNearest,
   unpackVolumeFieldTexture,
   volumeSnapshotBytesPerRow,
@@ -21,7 +22,22 @@ assert.equal(alignTo(0, 256), 0);
 assert.equal(alignTo(1, 256), 256);
 assert.equal(alignTo(256, 256), 256);
 assert.equal(volumeSnapshotBytesPerRow(2), WEBGPU_COPY_BYTES_PER_ROW_ALIGNMENT);
+assert.equal(volumeSnapshotBytesPerRow(2, 4), WEBGPU_COPY_BYTES_PER_ROW_ALIGNMENT);
 assert.equal(expectedVolumeSnapshotByteLength([2, 3, 4]), 256 * 3 * 4);
+
+{
+  const grid = [2, 1, 1];
+  const srcBytesPerRow = volumeSnapshotBytesPerRow(2, 4);
+  const native = new ArrayBuffer(srcBytesPerRow);
+  const view = new DataView(native);
+  view.setFloat32(0, 1.25, true);
+  view.setFloat32(4, -2.5, true);
+  const promoted = promoteR32FloatReadbackToRgba16f(native, grid, srcBytesPerRow);
+  assertVolumeFieldTextureSnapshot(promoted);
+  const decoded = decodeVolumeFieldTexture(promoted);
+  assert.ok(Math.abs(decoded[0] - 1.25) < 1e-3, 'r32float→RGBA16F preserves 1.25');
+  assert.ok(Math.abs(decoded[4] + 2.5) < 1e-3, 'r32float→RGBA16F preserves -2.5');
+}
 
 for (const value of [0, -0, 1, -2, 0.5, 6.25, 65_504, 1e-4]) {
   const roundTrip = halfFloatToNumber(numberToHalfFloat(value));

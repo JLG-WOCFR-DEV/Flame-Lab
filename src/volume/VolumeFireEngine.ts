@@ -93,6 +93,9 @@ import { emptySpaceThresholdsForHybrid } from './emptySpaceSkip';
 import { toneLutContrast, toneLutLift } from './toneLut';
 import { VORTICITY_CONFINEMENT_DISPATCH_EPS } from './vorticityConfinement';
 import {
+  VOLUME_SCALAR_STORAGE_FORMAT,
+} from './quality';
+import {
   coarseDensityDimensions,
   coarseEmptyRejectThreshold,
 } from './coarseDensityOccupancy';
@@ -819,13 +822,25 @@ class VolumeFireEngineImpl {
     );
   }
 
-  createStorage3D(name) {
+  createStorage3D(name, options = {}) {
     const texture = new THREE.Storage3DTexture(this.gridX, this.gridY, this.gridZ);
     texture.name = name;
-    texture.format = THREE.RGBAFormat;
-    texture.type = THREE.HalfFloatType;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
+    const scalarR32 = options.format === 'r32float'
+      || (options.format === undefined && options.scalar === true);
+    if (scalarR32) {
+      // r16float is not storage-capable in core WebGPU. r32float is.
+      // Nearest: float32-filterable is not a required device feature, and
+      // solver samples sit on texel centres so linear == nearest.
+      texture.format = THREE.RedFormat;
+      texture.type = THREE.FloatType;
+      texture.minFilter = THREE.NearestFilter;
+      texture.magFilter = THREE.NearestFilter;
+    } else {
+      texture.format = THREE.RGBAFormat;
+      texture.type = THREE.HalfFloatType;
+      texture.minFilter = THREE.LinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+    }
     texture.wrapS = THREE.ClampToEdgeWrapping;
     texture.wrapT = THREE.ClampToEdgeWrapping;
     texture.wrapR = THREE.ClampToEdgeWrapping;
@@ -842,9 +857,14 @@ class VolumeFireEngineImpl {
     // commit pass reads it, so it never needs clearing/seeding. Allocated once
     // (constructor invariant); +1 RGBA16F volume, see VOLUME_STORAGE_TEXTURE_COUNT.
     this.dyeMacCormack = this.createStorage3D('volume/dye-maccormack');
-    this.divergence = this.createStorage3D('volume/divergence');
-    this.pressureA = this.createStorage3D('volume/pressure-a');
-    this.pressureB = this.createStorage3D('volume/pressure-b');
+    // T3.1: pressure/divergence in r32float (2× less bandwidth than RGBA16F).
+    // Rollback = VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'.
+    const scalarStorage = VOLUME_SCALAR_STORAGE_FORMAT === 'r32float'
+      ? { format: 'r32float' }
+      : {};
+    this.divergence = this.createStorage3D('volume/divergence', scalarStorage);
+    this.pressureA = this.createStorage3D('volume/pressure-a', scalarStorage);
+    this.pressureB = this.createStorage3D('volume/pressure-b', scalarStorage);
     this.curlNoise = this.createStorage3D('volume/curl-noise');
     this.curlNoise.wrapS = THREE.RepeatWrapping;
     this.curlNoise.wrapT = THREE.RepeatWrapping;
@@ -2416,8 +2436,15 @@ class VolumeFireEngineImpl {
   }
 
   async readNativeTexture3D(texture, label) {
-    const { volumeSnapshotBytesPerRow } = await import('./fieldMigration');
-    const bytesPerRow = volumeSnapshotBytesPerRow(this.gridX);
+    const {
+      volumeSnapshotBytesPerRow,
+      promoteR32FloatReadbackToRgba16f,
+      RGBA16_FLOAT_BYTES_PER_TEXEL,
+    } = await import('./fieldMigration');
+    const isScalarR32 = texture.format === THREE.RedFormat
+      && texture.type === THREE.FloatType;
+    const bytesPerTexel = isScalarR32 ? 4 : RGBA16_FLOAT_BYTES_PER_TEXEL;
+    const bytesPerRow = volumeSnapshotBytesPerRow(this.gridX, bytesPerTexel);
     const byteLength = bytesPerRow * this.gridY * this.gridZ;
     const buffer = this.device.createBuffer({
       label: `Flame Lab field snapshot · ${label}`,
@@ -2438,6 +2465,13 @@ class VolumeFireEngineImpl {
       this.assertAlive();
       const data = buffer.getMappedRange(0, byteLength).slice(0);
       buffer.unmap();
+      if (isScalarR32) {
+        return promoteR32FloatReadbackToRgba16f(
+          data,
+          [this.gridX, this.gridY, this.gridZ],
+          bytesPerRow,
+        );
+      }
       return {
         grid: [this.gridX, this.gridY, this.gridZ],
         bytesPerRow,

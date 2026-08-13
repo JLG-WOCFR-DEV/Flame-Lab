@@ -2,7 +2,7 @@
 
 ## Ressources communes
 
-Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Neuf textures `Storage3DTexture` en `RGBA16F` sont allouées :
+Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Neuf textures `Storage3DTexture` sont allouées : six vecteurs `RGBA16F` et trois scalaires `r32float` (pression A/B et divergence). `r16float` n’est pas storage-capable en WebGPU de base ; `r32float` l’est partout et divise par deux la bande passante de ces trois champs. Rollback : constante `VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'`.
 
 ```text
 volume/velocity-a
@@ -17,6 +17,8 @@ volume/dye-maccormack
 ```
 
 `volume/dye-maccormack` est un scratch alloué une fois à la construction ; il n’est écrit que lorsque le schéma d’advection MacCormack est actif.
+
+`volume/divergence`, `volume/pressure-a` et `volume/pressure-b` sont en `r32float` (filtre nearest : `float32-filterable` n’est pas une feature device requise ; les échantillons du solveur sont aux centres de texels). Les readbacks user-triggered de ces trois champs sont promus en layout `RGBA16F` (canal rouge quantifié) pour conserver le contrat des diagnostics CPU. Les snapshots/bundles de champs n’incluent toujours que `velocity` et `dye` en `RGBA16F`.
 
 `dye.r` contient la densité de fumée, `dye.g` la température et `dye.b` l’âge.
 

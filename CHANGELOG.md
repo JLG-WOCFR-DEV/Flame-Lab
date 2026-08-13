@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3+macOS — roadmap T3.1 pression/divergence r32float — 2026-08-13
+
+### Changé
+
+- **T3.1** — `pressureA`, `pressureB` et `divergence` passent en `r32float` (storage-capable ; `r16float` ne l’est pas en WebGPU de base). Bande passante ÷2 sur ces trois champs, filtre nearest (échantillons aux centres). Les readbacks user-triggered sont promus en layout `RGBA16F` pour le miroir CPU. Bundles inchangés (velocity/dye seulement). Rollback : `VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'`.
+
+### Note
+
+- Validations : `validate:project`, typecheck, build, `pressure-convergence:behavior`, `small-cell-gpu-diagnostic:behavior`, diagnostics Playwright macOS/Chrome headless safe+balanced (convergence + RHS, `ok=true`). `memory:estimate` Volume3D mis à jour ; l’échec Planar2D « drifted » est préexistant. Pas de gate Windows/NVIDIA.
+
 ## 0.6.6-alpha.3+macOS — roadmap T2.2 confinement de vorticité — 2026-08-13
 
 ### Ajouté

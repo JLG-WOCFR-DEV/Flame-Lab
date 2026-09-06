@@ -18,12 +18,14 @@ export const PLANAR_SHORTCUTS_CROP = [
   { keys: 'Molette', label: 'Crop UV' },
   { keys: 'Glisser', label: 'Pan' },
   { keys: '2× clic', label: 'Full' },
+  { keys: '1 2 3', label: 'Vues A B C' },
 ] as const;
 
 export const PLANAR_SHORTCUTS_DENSIFY = [
   { keys: 'Molette', label: 'Crop · MAC au focus' },
   { keys: 'Glisser', label: 'Pan' },
   { keys: '2× clic', label: 'Full' },
+  { keys: '1 2 3', label: 'Vues A B C' },
 ] as const;
 
 export type CaptureWizardStep = 'seed' | 'steps' | 'export';
@@ -82,4 +84,12 @@ export function storePlanarBookmark(
       [id]: planarBookmarkFromRoi(roi),
     },
   };
+}
+
+/** Digit 1/2/3 (and numpad) map to camera slots A/B/C. */
+export function bookmarkIdFromCode(code: string): CameraBookmarkId | null {
+  if (code === 'Digit1' || code === 'Numpad1') return 'a';
+  if (code === 'Digit2' || code === 'Numpad2') return 'b';
+  if (code === 'Digit3' || code === 'Numpad3') return 'c';
+  return null;
 }

@@ -22,7 +22,10 @@ assert.ok(DEFAULT_VOLUME_CAMERA.target[1] < 1.3, 'static target near flame base'
 assert.ok(DEFAULT_VOLUME_CAMERA.position[1] < 2.1, 'static camera low side view');
 assert.ok(DEFAULT_VOLUME_CAMERA.position[0] < 12, 'static camera closer on X');
 assert.ok(DEFAULT_VOLUME_CAMERA.position[2] < 12, 'static camera closer on Z');
-assert.ok(VOLUME_CAMERA_SHORTCUTS.length >= 5, 'shortcut legend exported');
+assert.ok(
+  VOLUME_CAMERA_SHORTCUTS.some((item) => item.keys === '1 2 3' && /vues/i.test(item.label)),
+  '1 2 3 documented as camera bookmarks',
+);
 assert.ok(
   VOLUME_CAMERA_SHORTCUTS.some((item) => item.keys === 'N' && /debug/i.test(item.label)),
   'N documented as debug view cycle',
@@ -289,6 +292,7 @@ const overlaySource = await import('node:fs/promises').then(async (fs) => {
   return `${toolbar}\n${wizard}\n${tools}\n${capsule}\n${model}`;
 });
 assert.match(overlaySource, /VOLUME_CAMERA_SHORTCUTS/);
+assert.match(overlaySource, /useCameraBookmarkHotkeys/);
 assert.match(overlaySource, /viewport-nav-capsule__shortcuts/);
 
 console.log('[volume-camera:behavior] framing, pan écran, ZQSD/WASD (D right), R/F height, N=debug shortcuts verified.');

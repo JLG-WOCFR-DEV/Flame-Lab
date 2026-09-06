@@ -45,8 +45,8 @@ export function ViewportToolbarTools({
               className="viewport-camera-overlay__mark"
               data-active={filled ? 'true' : 'false'}
               data-tip={filled
-                ? `Aller au bookmark ${id.toUpperCase()} · ↻ pour écraser`
-                : `Mémoriser la vue dans ${id.toUpperCase()}`}
+                ? `Aller au bookmark ${id.toUpperCase()} (${CAMERA_BOOKMARK_IDS.indexOf(id) + 1}) · ⇧ pour écraser`
+                : `Mémoriser la vue dans ${id.toUpperCase()} (${CAMERA_BOOKMARK_IDS.indexOf(id) + 1})`}
               aria-label={filled
                 ? `Bookmark caméra ${id.toUpperCase()}`
                 : `Enregistrer bookmark ${id.toUpperCase()}`}

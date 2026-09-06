@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6-alpha.3 — bookmarks caméra C3 — 2026-09-06
+
+### Changé
+
+- Les vues A/B/C (déjà persistées en localStorage) s’appliquent avec **1 2 3**.
+  Maj+chiffre écrase le slot. Un statut confirme la mémorisation. Aucun
+  readback, aucune ressource GPU.
+
 ## 0.6.6-alpha.3 — suivi caméra C5 — 2026-09-06
 
 ### Changé

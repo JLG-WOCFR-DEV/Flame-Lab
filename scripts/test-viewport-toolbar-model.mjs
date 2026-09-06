@@ -23,6 +23,7 @@ try {
     previousCaptureWizardStep,
     storePlanarBookmark,
     storeVolumeBookmark,
+    bookmarkIdFromCode,
   } = await vite.ssrLoadModule('/src/components/viewportToolbarModel.ts');
 
   assert.equal(parseCaptureSeed(''), null);
@@ -57,6 +58,11 @@ try {
 
   const withPlanar = storePlanarBookmark(empty, 'b', { centerU: 0.4, centerV: 0.6, scale: 0.5 });
   assert.equal(withPlanar.planar.b.kind, 'planar2d');
+
+  assert.equal(bookmarkIdFromCode('Digit1'), 'a');
+  assert.equal(bookmarkIdFromCode('Numpad2'), 'b');
+  assert.equal(bookmarkIdFromCode('Digit3'), 'c');
+  assert.equal(bookmarkIdFromCode('KeyA'), null);
 
   const toolbar = await readFile(join(root, 'src/components/ViewportToolbar.tsx'), 'utf8');
   assert.ok(toolbar.split('\n').length < 260, 'toolbar shell must stay below giant-component threshold');

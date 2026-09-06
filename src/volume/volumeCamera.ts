@@ -50,6 +50,7 @@ export const VOLUME_CAMERA_SHORTCUTS = [
   { keys: 'Z/W S Q/A D ←→', label: 'Déplacer' },
   { keys: 'R/F · PgUp/PgDn', label: 'Hauteur' },
   { keys: 'V', label: 'Vol libre' },
+  { keys: '1 2 3', label: 'Vues A B C' },
   { keys: '⇧', label: 'Boost' },
   { keys: 'N', label: 'Debug' },
   { keys: 'Espace', label: 'Pause' },

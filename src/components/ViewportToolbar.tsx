@@ -2,14 +2,13 @@
  * Unified 2D/3D viewport chrome (B1). Bookmarks and HQ capture stay
  * user-triggered. Split: `viewportToolbarModel.ts` + `ViewportCaptureWizard`.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type MutableRefObject } from 'react';
 import {
   loadCameraBookmarks,
   saveCameraBookmarks,
   type CameraBookmarkId,
   type CameraBookmarksState,
 } from '../workbench/cameraBookmarks';
-import type { MutableRefObject } from 'react';
 import type { BackendMode, RuntimeStatus } from '../types';
 import { VOLUME_CAMERA_SHORTCUTS } from '../volume/volumeCamera';
 import { DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS } from '../volume/renderQualityLimits';
@@ -25,6 +24,7 @@ import {
   type ViewportSceneHistoryControls,
 } from './ViewportNavCapsule';
 import { ViewportToolbarTools } from './ViewportToolbarTools';
+import { useCameraBookmarkHotkeys } from './useCameraBookmarkHotkeys';
 import {
   planarShortcutRows,
   storePlanarBookmark,
@@ -93,19 +93,25 @@ export function ViewportToolbar({
     saveCameraBookmarks(next);
   };
 
-  const storeBookmark = (id: CameraBookmarkId) => {
+  const hasBookmarkSlot = useCallback((id: CameraBookmarkId) => (
+    Boolean(isVolume ? bookmarks.volume[id] : bookmarks.planar[id])
+  ), [bookmarks, isVolume]);
+
+  const storeBookmark = useCallback((id: CameraBookmarkId) => {
     if (isVolume) {
       const pose = volumeRef.current?.getCameraPose?.();
       if (!pose) return;
       commitBookmarks(storeVolumeBookmark(bookmarks, id, pose));
+      onStatus({ phase: 'ready', message: `Vue ${id.toUpperCase()} mémorisée` });
       return;
     }
     const roi = planarRef.current?.getRoi?.();
     if (!roi) return;
     commitBookmarks(storePlanarBookmark(bookmarks, id, roi));
-  };
+    onStatus({ phase: 'ready', message: `Vue ${id.toUpperCase()} mémorisée` });
+  }, [bookmarks, isVolume, onStatus, planarRef, volumeRef]);
 
-  const applyBookmark = (id: CameraBookmarkId) => {
+  const applyBookmark = useCallback((id: CameraBookmarkId) => {
     if (isVolume) {
       const slot = bookmarks.volume[id];
       if (!slot) return;
@@ -113,12 +119,18 @@ export function ViewportToolbar({
         api.applyCameraPose?.(slot);
         setFreeFly(slot.freeFly);
       });
+      onStatus({ phase: 'ready', message: `Vue ${id.toUpperCase()}` });
       return;
     }
     const slot = bookmarks.planar[id];
     if (!slot) return;
     withPlanar((api) => api.setRoi?.(slot));
-  };
+    onStatus({ phase: 'ready', message: `Vue ${id.toUpperCase()}` });
+  }, [bookmarks, isVolume, onStatus, withPlanar, withVolume]);
+
+  useCameraBookmarkHotkeys({
+    hasSlot: hasBookmarkSlot, onApply: applyBookmark, onStore: storeBookmark,
+  });
 
   const toggleFreeFly = () => {
     withVolume((api) => {
@@ -176,9 +188,7 @@ export function ViewportToolbar({
 
   const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const percent = Math.round(scale * 100);
-  const mac = resolution && resolution > 0
-    ? resolution
-    : PLANAR_BASE_RESOLUTION;
+  const mac = resolution && resolution > 0 ? resolution : PLANAR_BASE_RESOLUTION;
   const shortcuts = isVolume
     ? VOLUME_CAMERA_SHORTCUTS
     : planarShortcutRows(isPlanarMacDensifyEnabled());

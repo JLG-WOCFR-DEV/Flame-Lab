@@ -113,7 +113,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | **C1** | **Overlay caméra minimal** | ✅ Pilule verre haut-gauche (A/B/C + follow + vol + capture). `?` dans la pilule bas. | S | Haut |
 | **C6** | **Capsule zoom / undo** | ✅ Pilule centrée : undo/redo 3D, zoom 2D, Home. | S | Haut |
 | **C2** | **Home framing intelligent** | ✅ `computeVolumeHomeCamera` + `syncCameraHomeEmitter` : bounds émetteur + domaine, pas de rebuild. | M | Haut |
-| **C3** | **Bookmarks caméra** | 3 slots A/B/C (localStorage) pour A/B look. | S | Moyen |
+| **C3** | **Bookmarks caméra** | ✅ 3 slots A/B/C (localStorage, 2D/3D). `1 2 3` pour y aller, `⇧` pour écraser. | S | Moyen |
 | **C4** | **Gizmo léger** | ✅ Axes monde optionnels (X/Y/Z) au plancher du domaine, toggle Vue, défaut off. | S | Bas |
 | **C5** | **Suivi caméra amélioré** | ✅ Dead-zone + amortissement par taille ; Vue : ancre **base** (défaut) ou **sommet du panache**. | M | Moyen |
 

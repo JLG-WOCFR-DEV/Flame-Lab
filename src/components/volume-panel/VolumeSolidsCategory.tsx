@@ -375,10 +375,18 @@ function useVolumeSolidsModel(props: VolumeControlPanelFlatProps) {
 
 type VolumeSolidsModel = ReturnType<typeof useVolumeSolidsModel>;
 
-function RigidMotionBoundarySection({ model }: { model: VolumeSolidsModel }) {
+function RigidMotionBoundarySection({
+  model,
+  historyOnly = false,
+}: {
+  model: VolumeSolidsModel;
+  historyOnly?: boolean;
+}) {
   const { controls, metrics, rigidMotionDiagnosticReport, rigidMotionDiagnosticBusy, onChange, onRunRigidMotionBoundaryDiagnostic, onClearRigidMotionBoundaryDiagnostic, rigidMotionDiagnosticAvailable, rigidMotionDiagnosticStale } = model;
   return (
     <>
+            {!historyOnly && (
+              <>
             {controls.collisionSourceMode !== 'selected-emitter' && (
               <small className="emitter-warning">
                 Le mode rigide exige « Émetteur sélectionné seulement ». Le champ restera statique tant que cette source n’est pas choisie.
@@ -416,6 +424,8 @@ function RigidMotionBoundarySection({ model }: { model: VolumeSolidsModel }) {
               <small className="emitter-warning">
                 Le diagnostic exige un champ collision prêt, la source « Émetteur sélectionné seulement » et le warp rigide actif.
               </small>
+            )}
+              </>
             )}
             {rigidMotionDiagnosticReport && (
               <div
@@ -494,12 +504,28 @@ function RigidMotionBoundarySection({ model }: { model: VolumeSolidsModel }) {
   );
 }
 
-function RigidMotionCampaignSection({ model }: { model: VolumeSolidsModel }) {
+function RigidMotionCampaignSection({
+  model,
+  historyOnly = false,
+}: {
+  model: VolumeSolidsModel;
+  historyOnly?: boolean;
+}) {
   const { rigidMotionCampaignReport, rigidMotionCampaignBusy, rigidMotionCampaignPreset, rigidMotionCampaignRuntimeProfile, onRigidMotionCampaignPresetChange, onRigidMotionCampaignRuntimeProfileChange, onRunRigidMotionCampaign, onExportRigidMotionCampaign, onClearRigidMotionCampaign, rigidMotionCampaignAvailable, rigidMotionCampaignStale, rigidMotionCampaignFailedChecks, rigidMotionCampaignWarningChecks } = model;
   return (
     <>
             <div className="control-subsection">
-              <span className="control-subsection__title">Campagne de mouvement rigide</span>
+              <span className="control-subsection__title">
+                {historyOnly ? 'Dernière campagne de mouvement rigide' : 'Campagne de mouvement rigide'}
+              </span>
+              {historyOnly && (
+                <small className="control-note">
+                  Rapport historique conservé après la restauration de la scène. Réactivez le warp
+                  rigide pour relancer la trajectoire ; l’export et l’effacement restent disponibles.
+                </small>
+              )}
+              {!historyOnly && (
+                <>
               <label className="select-row">
                 <span>Trajectoire</span>
                 <select
@@ -559,6 +585,8 @@ function RigidMotionCampaignSection({ model }: { model: VolumeSolidsModel }) {
                 <small className="emitter-warning">
                   Sélectionnez un émetteur et attendez la fin des autres diagnostics Volume3D.
                 </small>
+              )}
+                </>
               )}
               {rigidMotionCampaignReport && (
                 <div
@@ -1734,6 +1762,24 @@ export function VolumeSolidsCategory(
               <>
                 <RigidMotionBoundarySection model={model} />
                 <RigidMotionCampaignSection model={model} />
+              </>
+            )}
+            {controls.collisionMotionMode !== 'selected-rigid'
+              && (model.rigidMotionDiagnosticReport || model.rigidMotionCampaignReport) && (
+              <>
+                <p className="control-note control-note--compact" role="status">
+                  Le warp rigide n’est plus actif. Les dernières mesures restent consultables
+                  comme résultats historiques et ne décrivent pas nécessairement la scène courante.
+                </p>
+                {model.rigidMotionDiagnosticReport && (
+                  <div className="control-subsection">
+                    <span className="control-subsection__title">Dernière mesure de paroi</span>
+                    <RigidMotionBoundarySection model={model} historyOnly />
+                  </div>
+                )}
+                {model.rigidMotionCampaignReport && (
+                  <RigidMotionCampaignSection model={model} historyOnly />
+                )}
               </>
             )}
             <ApertureCalibrationSection model={model} />

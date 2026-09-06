@@ -15,6 +15,7 @@ export const VOLUME_ENGINE_SOURCE_PATHS = Object.freeze([
   'src/volume/engine/volumeDiagnosticOps.ts',
   'src/volume/engine/volumeRenderOps.ts',
   'src/volume/engine/volumeSimulationStepOps.ts',
+  'src/volume/engine/volumeInteractionOps.ts',
   'src/volume/engine/volumeEngineHost.ts',
 ]);
 

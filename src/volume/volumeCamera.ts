@@ -267,6 +267,9 @@ export class VolumeCameraNavigator {
   private readonly up = new Vector3(0, 1, 0);
   private readonly delta = new Vector3();
   private readonly worldUp = new Vector3(0, 1, 0);
+  private readonly panRight = new Vector3();
+  private readonly panUp = new Vector3();
+  private readonly panDelta = new Vector3();
   /** Optional domain hint used by resetPose for home framing. */
   private homeDomain: VolumeHomeDomainHint | null = null;
   /** Cached selected-emitter AABB; never owns GPU or scene graphs. */
@@ -326,6 +329,48 @@ export class VolumeCameraNavigator {
       if (MOVE_CODES.has(code)) return true;
     }
     return false;
+  }
+
+  /**
+   * Pan an orbit camera from a pointer delta using the same perspective scale
+   * as OrbitControls. Scratch vectors are retained by the navigator so a drag
+   * does not allocate on every pointer sample.
+   */
+  panByPixels(
+    deltaX: number,
+    deltaY: number,
+    viewportHeight: number,
+    camera: PerspectiveCamera,
+    orbit: VolumeOrbitControlsLike,
+  ): boolean {
+    if (
+      !Number.isFinite(deltaX)
+      || !Number.isFinite(deltaY)
+      || !Number.isFinite(viewportHeight)
+      || viewportHeight <= 0
+      || (deltaX === 0 && deltaY === 0)
+    ) return false;
+
+    const distance = camera.position.distanceTo(orbit.target);
+    const halfFovRadians = camera.fov * Math.PI / 360;
+    const worldUnitsPerPixel = (
+      2 * distance * Math.tan(halfFovRadians)
+    ) / viewportHeight;
+    if (!Number.isFinite(worldUnitsPerPixel) || worldUnitsPerPixel <= 0) return false;
+
+    camera.updateMatrix();
+    this.panRight
+      .setFromMatrixColumn(camera.matrix, 0)
+      .multiplyScalar(-deltaX * worldUnitsPerPixel);
+    this.panUp
+      .setFromMatrixColumn(camera.matrix, 1)
+      .multiplyScalar(deltaY * worldUnitsPerPixel);
+    this.panDelta.copy(this.panRight).add(this.panUp);
+    if (this.panDelta.lengthSq() < 1e-12) return false;
+
+    camera.position.add(this.panDelta);
+    orbit.target.add(this.panDelta);
+    return true;
   }
 
   /**

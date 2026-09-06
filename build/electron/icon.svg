@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="background" x1="128" y1="96" x2="864" y2="928" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1b1a20"/>
+      <stop offset="1" stop-color="#050507"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="350" y1="190" x2="680" y2="840" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff2ba"/>
+      <stop offset="0.42" stop-color="#f6b55e"/>
+      <stop offset="1" stop-color="#ed623f"/>
+    </linearGradient>
+    <linearGradient id="core" x1="460" y1="500" x2="555" y2="820" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff9dc"/>
+      <stop offset="1" stop-color="#f5c86a"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0" cy="0" r="1" gradientTransform="translate(512 570) rotate(90) scale(390)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e66a3c" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#e66a3c" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-40%" y="-30%" width="180%" height="190%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="28" result="blur"/>
+      <feColorMatrix in="blur" values="0 0 0 0 0.92 0 0 0 0 0.28 0 0 0 0 0.08 0 0 0 0.45 0"/>
+      <feBlend in="SourceGraphic"/>
+    </filter>
+  </defs>
+  <rect x="54" y="54" width="916" height="916" rx="224" fill="url(#background)"/>
+  <rect x="55" y="55" width="914" height="914" rx="223" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="2"/>
+  <ellipse cx="512" cy="586" rx="342" ry="376" fill="url(#halo)"/>
+  <path
+    d="M532 150C554 284 706 338 706 520C706 685 617 820 500 838C382 856 286 767 286 632C286 521 354 453 425 379C470 332 505 270 532 150Z"
+    fill="url(#flame)"
+    filter="url(#shadow)"
+  />
+  <path
+    d="M484 464C500 549 586 581 586 682C586 762 540 822 479 824C419 826 374 781 374 715C374 657 410 618 446 574C465 550 478 515 484 464Z"
+    fill="url(#core)"
+  />
+  <path d="M655 450C677 505 679 569 663 622" fill="none" stroke="#fff4c8" stroke-opacity="0.38" stroke-width="14" stroke-linecap="round"/>
+</svg>

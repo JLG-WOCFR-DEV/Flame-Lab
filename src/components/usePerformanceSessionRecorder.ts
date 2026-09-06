@@ -17,6 +17,10 @@ import {
   getRuntimeTimingSamples,
   recordRuntimeEvent,
 } from '../diagnostics/runtimeProfiler';
+import {
+  beginFrameIntervalSession,
+  endFrameIntervalSession,
+} from '../diagnostics/frameIntervalSession';
 
 export type PerformanceSessionStatus = 'idle' | 'recording' | 'complete';
 
@@ -84,6 +88,7 @@ export function usePerformanceSessionRecorder(
       capturedAt: new Date(nowMs).toISOString(),
     };
     beginRuntimeProfiling();
+    beginFrameIntervalSession({ nowMs, phase: 'measure' });
     recordRuntimeEvent({
       kind: 'session',
       scope: 'profiler',
@@ -106,6 +111,7 @@ export function usePerformanceSessionRecorder(
     if (!sessionRef.current || status !== 'recording') return null;
     const nowMs = Date.now();
     endRuntimeProfiling();
+    const frameIntervals = endFrameIntervalSession(nowMs);
     recordRuntimeEvent({
       kind: 'session',
       scope: 'profiler',
@@ -115,8 +121,10 @@ export function usePerformanceSessionRecorder(
       runtimeEvents: getRuntimeEvents({ sinceMs: sessionRef.current.startedAtMs }),
       timingSamples: getRuntimeTimingSamples({ sinceMs: sessionRef.current.startedAtMs }),
       context: contextRef.current,
+      frameIntervals,
     });
     window.__FLAME_LAB_PERFORMANCE_SESSION__ = nextReport;
+    window.__FLAME_LAB_FRAME_INTERVAL_SESSION__ = frameIntervals ?? undefined;
     setReport(nextReport);
     setProgress(progressFrom(sessionRef.current));
     setStatus('complete');
@@ -125,9 +133,11 @@ export function usePerformanceSessionRecorder(
 
   const reset = useCallback(() => {
     endRuntimeProfiling();
+    endFrameIntervalSession();
     sessionRef.current = null;
     contextRef.current = null;
     delete window.__FLAME_LAB_PERFORMANCE_SESSION__;
+    delete window.__FLAME_LAB_FRAME_INTERVAL_SESSION__;
     setReport(null);
     setProgress(EMPTY_PROGRESS);
     setStatus('idle');

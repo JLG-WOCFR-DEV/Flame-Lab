@@ -21,6 +21,9 @@ const [
   principal,
   solids,
   onboarding,
+  qualityOptions,
+  hud,
+  snapshot,
 ] = await Promise.all([
   read('src/components/WorkbenchStatusStrip.tsx'),
   read('src/types.ts'),
@@ -31,6 +34,7 @@ const [
     toolbarSource,
     await read('src/components/ViewportCaptureWizard.tsx'),
     await read('src/components/ViewportToolbarTools.tsx'),
+    await read('src/components/ViewportNavCapsule.tsx'),
     await read('src/components/viewportToolbarModel.ts'),
   ].join('\n')),
   read('src/app-shell/AppViewportStage.tsx'),
@@ -44,6 +48,9 @@ const [
   read('src/components/volume-panel/VolumePrincipalCategory.tsx'),
   read('src/components/volume-panel/VolumeSolidsCategory.tsx'),
   read('src/components/WorkbenchOnboarding.tsx'),
+  read('src/components/volumeQualityOptions.ts'),
+  read('src/components/PerformanceHud.tsx'),
+  read('src/components/performanceSnapshot.ts'),
 ]);
 
 // A0 — no hardcoded 768² in the status strip; live MAC from metrics.
@@ -59,6 +66,19 @@ assert.match(viewport, /viewScale: viewController\.getZoom\(\)/);
 
 // A1 — 60 Hz in the bar for both backends; speed not in 2D DialKit reset.
 assert.match(appBar, /onApplySixtyHzLook && \(/);
+assert.match(appBar, /VOLUME_QUALITY_OPTIONS/);
+assert.match(appBar, /VOLUME_REALISM_OPTIONS/);
+assert.match(appBar, /aria-label="Degré de réalisme physique"/);
+assert.match(appBar, /data-fallback=\{realism\.requested !== realism\.active/);
+assert.match(build, /onRealismChange/);
+assert.match(build, /realism: volumeWorkspace\.state\.realism/);
+assert.doesNotMatch(appBar, /<span>\{isVolume \? '3D' : '2D'\}<\/span>/);
+assert.match(qualityOptions, /label: 'Fluide'/);
+assert.match(qualityOptions, /label: 'Équilibré'/);
+assert.match(qualityOptions, /label: 'Détaillé'/);
+assert.match(qualityOptions, /label: 'Cinéma'/);
+assert.doesNotMatch(appBar, /label: 'Perf'/);
+assert.doesNotMatch(appBar, /workbench-app-bar__label">Perf</);
 assert.doesNotMatch(appBar, /isVolume && onApplySixtyHzLook/);
 assert.match(build, /PLANAR_PERFORMANCE_VALUES/);
 assert.match(chrome, /look-60hz-planar/);
@@ -72,16 +92,24 @@ assert.match(toolbar, /crop UV \(grille MAC inchangée\)/);
 assert.match(toolbar, /densify est désactivée/);
 assert.match(toolbar, /PLANAR_BASE_RESOLUTION/);
 assert.doesNotMatch(toolbar, /planarResolutionForRoiScale\(scale\)/);
-assert.match(stage, /au focus MAC 1024² \(reset honnête\)/);
-assert.match(stage, /crop UV \(grille inchangée\)/);
+assert.match(toolbar, /au focus, MAC 1024²|Au focus, MAC 1024/);
+assert.match(toolbar, /crop UV \(grille MAC inchangée\)/);
 assert.doesNotMatch(stage, /placement UV densifié/);
 void overlay;
 
 // B1 — one viewport toolbar for 2D and 3D.
 assert.match(stage, /<ViewportToolbar/);
+assert.match(stage, /lazy\(async \(\) =>[\s\S]*PerformanceHud/);
+assert.match(stage, /sceneHistory=/);
+assert.match(stage, /prepareInteractiveMaterials/);
+assert.match(stage, /interactionPreparing/);
 assert.doesNotMatch(stage, /VolumeCameraOverlay|PlanarViewOverlay/);
 assert.match(toolbar, /Capture HQ : seed, pas, PNG/);
 assert.match(toolbar, /VOLUME_CAMERA_SHORTCUTS/);
+assert.match(toolbar, /viewport-nav-capsule/);
+assert.match(toolbar, /Annuler \(⌘Z\)/);
+assert.doesNotMatch(appBar, /Annuler \(Commande Z\)/);
+assert.match(principal, /pilule en bas du viewport/);
 
 // B4 — 3-click HQ still wizard, user-triggered only.
 assert.match(toolbar, /1 \/ 3 · Seed/);
@@ -96,16 +124,50 @@ assert.doesNotMatch(toolbar, /copyTextureToBuffer|mapAsync|getMappedRange/);
 assert.match(planarPanel, /audienceMode === 'creation'/);
 assert.match(planarPanel, /category\.id !== 'lab'/);
 assert.match(planarPanel, /audienceMode === 'lab'/);
+assert.doesNotMatch(stage, /MAC 768²/);
+assert.match(stage, /formatPlanarMacLabel\(metrics\.gridResolution\)/);
+assert.doesNotMatch(hud, /gridLabel: '768×768'/);
+assert.match(hud, /formatPlanarGridLabel\(planarMetrics\?\.gridResolution\)/);
+assert.doesNotMatch(snapshot, /\[768, 768, 1\]/);
+assert.match(snapshot, /planarGridFromResolution\(pm\?\.gridResolution\)/);
 
-// A3 — Création folds domain + file.
+// A3 — Création folds domain + file. Vue holds backdrop + gizmos.
 assert.match(principal, /audienceMode/);
 assert.match(principal, /Domaine et fichier/);
+assert.match(principal, /applyBudgetTriad\(0\)/);
+assert.match(principal, /applyBudgetTriad\(1\)/);
+assert.match(principal, /!creation && \(/);
+assert.doesNotMatch(principal, /Limites de l’environnement/);
+assert.match(await read('src/components/PanelChrome.tsx'), /aria-orientation="vertical"/);
+assert.match(await read('src/components/VolumeControlPanel.tsx'), /panel-shell__main/);
+assert.match(await read('src/components/PlanarControlPanel.tsx'), /panel-shell__main/);
+assert.match(await read('src/components/VolumeControlPanel.tsx'), /panelCategory === 'principal'/);
+assert.match(await read('src/components/PlanarControlPanel.tsx'), /visibleCategory === 'principal'/);
+assert.doesNotMatch(await read('src/components/VolumeControlPanel.tsx'), /3D · \{audienceMode/);
+assert.match(await read('src/app-shell/AppViewportStage.tsx'), /data-quiet=\{status.phase === 'ready'/);
+assert.match(await read('src/components/CommandPalette.tsx'), /command-palette__group/);
+const view = await read('src/components/volume-panel/VolumeViewCategory.tsx');
+const categories = await read('src/components/panelCategories.ts');
+assert.match(view, /Fond du viewport|ViewportAppearanceControls/);
+assert.match(view, /Limites de l’environnement/);
+assert.match(view, /Axes monde/);
+assert.match(view, /showWorldAxes/);
+assert.match(categories, /id: 'view'/);
+assert.match(categories, /label: 'Qualité'/);
+const volumePanel = await read('src/components/VolumeControlPanel.tsx');
+assert.match(volumePanel, /panel-quality-switcher/);
+assert.match(volumePanel, /Qualité 3D/);
+assert.match(volumePanel, /<select/);
+assert.match(volumePanel, /onQualityChange\(next\.id\)/);
 
 // A4 — Création solids keep fill + slip; lab keeps aperture / CSR copy.
 assert.match(solids, /audienceMode: 'creation' \| 'lab'/);
 assert.match(solids, /creation \? \(/);
 assert.match(solids, /geometric-cutcell/);
 assert.match(solids, /Valider ownership CSR/);
+assert.match(solids, /Dernière campagne de mouvement rigide/);
+assert.match(solids, /historyOnly/);
+assert.match(solids, /résultats historiques/);
 
 // A5 — honesty badges (scale > 1 is cropped; densify on shows reset MAC).
 assert.match(strip, /crop UV/);
@@ -114,6 +176,7 @@ assert.match(strip, /reset MAC/);
 assert.match(strip, /réinitialisés/);
 assert.match(strip, /injection/);
 assert.match(strip, /cut-cell/);
+assert.match(strip, /actif · fallback/);
 assert.match(build, /faceApertureRequested: volumeControls\.collisionFaceApertureMode/);
 
 // A6 — one-shot onboarding.
@@ -140,6 +203,17 @@ assert.match(look, /audienceMode/);
 assert.match(look, /Qualité automatique/);
 assert.match(look, /sous-pas max/);
 assert.match(look, /qualité conservée/);
+assert.doesNotMatch(look, /creation \? \(\s*<HybridRuntimeNotice/);
+assert.match(strip, /adaptiveRayActive/);
+assert.match(strip, /effectiveRaySteps/);
+assert.match(strip, /→\$\{Math\.round\(requestedRay\)\}/);
+assert.match(strip, /simPct < 100 \? 'approx'/);
+assert.match(look, /data-look-quality="raymarch"/);
+assert.match(look, /data-look-quality="resolution"/);
+assert.match(look, /data-look-quality="denoise"/);
+assert.match(look, /look-quality-more/);
+assert.match(look, /Paliers manuels/);
+assert.doesNotMatch(look, /!creation && \(\s*<div className="preset-row preset-row--four preset-row--raymarch"/);
 assert.doesNotMatch(look, /sub≤/);
 assert.doesNotMatch(look, /rétention /);
 
@@ -150,6 +224,13 @@ const volumeBridge = [
   await read('src/components/VolumeDialBridge.tsx'),
 ].join('\n');
 assert.match(simulation, /audienceMode/);
+assert.doesNotMatch(simulation, /Fluide et émission/);
+assert.doesNotMatch(simulation, /dialkit-control-card__header/);
+assert.match(categories, /icon: 'eye'/);
+assert.match(categories, /icon: 'wind'/);
+assert.match(categories, /icon: 'spark'/);
+assert.doesNotMatch(categories, /icon: 'backdrop'/);
+assert.doesNotMatch(categories, /icon: 'plume'/);
 assert.match(descriptors, /CREATION_HIDES_ADVANCED_PARAMETERS = true/);
 assert.match(descriptors, /shouldHideAdvancedForAudience/);
 assert.match(volumeBridge, /filterDialTree/);
@@ -160,6 +241,8 @@ const drawer = await read('src/components/WorkbenchProfilerDrawer.tsx');
 const journal = await read('src/components/ProfilerJournal.tsx');
 const bookmarks = await read('src/workbench/cameraBookmarks.ts');
 assert.match(toolbar, /CAMERA_BOOKMARK_IDS/);
+assert.match(toolbar, /viewport-camera-overlay__marks/);
+assert.match(toolbar, /data-expanded=\{wizardOpen/);
 assert.match(toolbar, /storeBookmark/);
 assert.match(bookmarks, /flame-lab-camera-bookmarks-v1/);
 assert.match(engine, /getCameraPose/);
@@ -168,6 +251,8 @@ assert.match(viewport, /setRoi/);
 assert.match(drawer, /Journal/);
 assert.match(journal, /getRuntimeEvents/);
 assert.match(shell, /hideSummary/);
+assert.match(shell, /lazy\(async \(\) =>[\s\S]*PerformanceHud/);
+assert.match(shell, /Chargement du profiler/);
 assert.doesNotMatch(stage, /quietChrome \|\| profilerDrawerOpen/);
 
 const legend = await read('src/components/DebugViewLegend.tsx');
@@ -181,6 +266,12 @@ assert.match(appBar, /Réinitialiser la simulation/);
 assert.match(legend, /debugViewShortcutHint/);
 assert.match(legend, /Légende · /);
 assert.match(styles, /data-density='comfortable'/);
+assert.match(styles, /\.workbench-app-bar__realism-select/);
+assert.doesNotMatch(
+  styles,
+  /\.workbench-app-bar__cluster--center \.workbench-app-bar__(?:quality|realism)-select \{ display: none; \}/,
+  'les menus Qualité et Réalisme doivent rester visibles dans la barre compacte',
+);
 assert.match(chrome, /toggle-density/);
 assert.match(chrome, /toggle-legend/);
 
@@ -190,9 +281,9 @@ const volumeDefaults = await read('src/components/volumeControlConfig.ts');
 const workspace = await read('src/hooks/volumeSceneWorkspaceModel.ts');
 const tone = await read('src/volume/toneLut.ts');
 const renderOps = await read('src/volume/engine/volumeRenderOps.ts');
-assert.match(quality, /defaultSharpen: true/);
+assert.match(quality, /defaultSharpen: false/);
 assert.match(quality, /defaultSharpenAmount: 0.5/);
-assert.match(volumeDefaults, /sharpen: true/);
+assert.match(volumeDefaults, /sharpen: false/);
 assert.match(volumeDefaults, /toneLut: 0.5/);
 assert.match(workspace, /sharpen: profile.defaultSharpen/);
 assert.match(look, /Courbe tonale/);
@@ -201,13 +292,41 @@ assert.match(tone, /aces-contrast-lift-v1/);
 assert.match(renderOps, /uToneContrast/);
 assert.doesNotMatch(renderOps, /Beer–Lambert absorption/);
 
-// B3 — selection inspector carries look-rapide + creation auto-focus.
+// B3 — selection inspector lives only on the Sélection tab.
 const inspector = await read('src/components/volume-panel/VolumeSelectionInspector.tsx');
 const panel = await read('src/components/VolumeControlPanel.tsx');
-assert.match(inspector, /Look rapide/);
-assert.match(inspector, /VOLUME_LOOK_PRESETS/);
-assert.match(inspector, /fireIntensity/);
+assert.match(panel, /loadVolumeLabCategory/);
+assert.match(panel, /lazy\(async \(\) =>/);
+assert.match(panel, /Chargement des outils Labo/);
+assert.match(principal, /quality-policy-toggle/);
+assert.match(principal, /Activer la qualité adaptative selon les timings GPU/);
+assert.doesNotMatch(inspector, /Look rapide|VOLUME_LOOK_PRESETS|fireIntensity/);
+assert.match(look, /VOLUME_LOOK_PRESETS/);
+assert.match(inspector, />Matière</);
+assert.match(inspector, />Source VFX</);
+assert.match(inspector, /SURFACE_MATERIAL_PRESETS/);
+assert.match(inspector, /Charge initiale/);
+assert.match(inspector, /Humidité initiale/);
+assert.match(inspector, /Réponse au feu · avancé/);
+assert.match(inspector, /Configuration sauvegardée, non simulée/);
+assert.match(inspector, /surfaceMaterialAllowsCombustibleSolid/);
+assert.match(inspector, /disabled={!combustibleSolid}/);
+assert.match(inspector, /Passez à/);
+assert.match(inspector, /Personnalisé/);
+assert.match(inspector, /film liquide déposé/);
 assert.match(panel, /seenSelectionId/);
 assert.match(panel, /setPanelCategory\('emitters'\)/);
+assert.match(panel, /visibleCategory === 'emitters' && \(/);
+const layers = await read('src/components/volume-panel/VolumeEmitterLayers.tsx');
+const viewportStage = await read('src/app-shell/AppViewportStage.tsx');
+assert.match(layers, /Scène/);
+assert.match(layers, /\+ Flamme/);
+assert.match(layers, /\+ Objet/);
+assert.match(layers, /volume-layers__more/);
+assert.match(layers, /Théière test/);
+assert.match(viewportStage, /<VolumeEmitterLayers/);
+assert.doesNotMatch(panel, /Émetteurs de la scène/);
+assert.doesNotMatch(panel, /<VolumeSelectionInspector[\s\S]*<div className="panel-shell__scroll"/);
+assert.match(await read('src/components/panelCategories.ts'), /label: 'Sélection'/);
 
 console.log('[workbench-product:behavior] A0–A6 + B + C2/C3 source contracts passed.');

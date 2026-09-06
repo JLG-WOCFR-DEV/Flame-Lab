@@ -15,9 +15,9 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 
 | Zone | Points forts |
 |---|---|
-| **App bar** | 2D/3D, undo/redo, pause, injection, profils qualité, Création/Labo, Profiler, ⌘K |
+| **App bar** | 2D/3D, pause, injection, profils qualité, Création/Labo, Profiler, ⌘K |
 | **Modes audience** | Création cache le Labo (diagnostics) — bon levier densité |
-| **Catégories** | Rail Scène / Émetteurs / Fluide / Rendu / Solides / Labo avec icônes |
+| **Catégories** | Rail vertical Fichier / Vue / Sélection / Fluide / Rendu / Solides / Labo |
 | **HUD perf** | Bottleneck, hybrid, capture GPU passes v2 |
 | **Presets** | Look, budget Look/Physique, scènes Théière/Torche/Fumée |
 
@@ -86,7 +86,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | **A2** | **Chrome panneau mince** | ✅ Kicker court · presets icon-only · domaine replié · notes compactes. Switch 2D/3D uniquement en barre. | S | Haut |
 | **A3** | **Notes → tooltips** | ✅ `ControlHelp` (?) + `ControlSection.hint` ; prose longue → `data-tip`. Statuts runtime (hybrid, A/B) restent visibles. Avertissement « injection ≠ extinction » conservé en aide émetteur. | M | Haut |
 | **A4** | **Scinder Principal** | ✅ Domaine / scène repliés ; Rendu secondaire replié (hybrid, A/B, post, lumières, diagnostic). Qualité+budget restent le focus Scène. | M | Haut |
-| **A5** | **Rail icône-only par défaut** | ✅ `PanelCategoryNav` : label uniquement sur l’onglet actif ; tooltip `data-tip` sur tous. | S | Moyen |
+| **A5** | **Rail icône-only par défaut** | ✅ Rail **vertical** à gauche du panneau (Water Pro) ; titre de catégorie dans le chrome ; tooltip à droite. | S | Moyen |
 
 **Critère de succès A :** un utilisateur Création n’a plus de pause/injection dans le panneau ; la barre suffit pour piloter le temps.
 
@@ -98,8 +98,9 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 |---|---|---|---|---|
 | **B1** | **Barre transport complète** | `[◀ Reset] [⏯] [Speed 0.5×···2×] [timecode simu]` communs 2D/3D. Timecode = `simulatedSeconds` déjà en métriques. | M | Haut |
 | **B2** | **Status strip bas** | ✅ Création : HUD/title masqués ; strip = metrics home. Labo garde le HUD. Profiler drawer inchangé. | M | Haut |
-| **B3** | **Inspecteur contextuel** | ✅ Inspecteur sélection + look rapide (presets / intensité / sat / bloom). En Création, une nouvelle sélection ouvre Émetteurs. Scène reste accessible via le rail. | L | Très haut (perception) |
-| **B4** | **Command palette enrichie** | Toutes les actions transport + presets budget + follow caméra + vues debug. Moins de boutons permanents. | M | Moyen |
+| **B3** | **Inspecteur contextuel** | ✅ Inspecteur sélection + look rapide uniquement dans l’onglet **Sélection** (plus de bandeau fixe). En Création, une nouvelle sélection ouvre cet onglet. | L | Très haut (perception) |
+| **B7** | **Scène viewport** | ✅ Overlay translucide à gauche : `+ Flamme` direct, primitives et imports dans `+ Objet`, sélectionner / allumer. Max 8 objets/émetteurs, pas une pile d’effets. | M | Haut |
+| **B4** | **Command palette enrichie** | ✅ Groupes visibles. Transport, presets, follow, vues debug. | M | Moyen |
 | **B5** | **Thème densité** | Préférence `compact / comfortable` (espacement sliders, hauteur app bar). | S | Moyen |
 | **B6** | **Onboarding 1ère visite** | Overlay 3 bulles : transport, catégories, Création vs Labo. Plus de prose permanente. | S | Moyen |
 
@@ -109,10 +110,11 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 
 | ID | Proposition | Détail | Effort | Impact |
 |---|---|---|---|---|
-| **C1** | **Overlay caméra minimal** | ✅ Icônes Home/Follow/Free-fly + `?` pour légende opt-in (2D/3D). Hints bas allégés. | S | Haut |
-| **C2** | **Home framing intelligent** | Reset caméra selon bounds émetteur sélectionné + domaine (pas seulement constante fixe). | M | Haut |
+| **C1** | **Overlay caméra minimal** | ✅ Pilule verre haut-gauche (A/B/C + follow + vol + capture). `?` dans la pilule bas. | S | Haut |
+| **C6** | **Capsule zoom / undo** | ✅ Pilule centrée : undo/redo 3D, zoom 2D, Home. | S | Haut |
+| **C2** | **Home framing intelligent** | ✅ `computeVolumeHomeCamera` + `syncCameraHomeEmitter` : bounds émetteur + domaine, pas de rebuild. | M | Haut |
 | **C3** | **Bookmarks caméra** | 3 slots A/B/C (localStorage) pour A/B look. | S | Moyen |
-| **C4** | **Gizmo léger** | Axes monde optionnels en Création. | S | Bas |
+| **C4** | **Gizmo léger** | ✅ Axes monde optionnels (X/Y/Z) au plancher du domaine, toggle Vue, défaut off. | S | Bas |
 | **C5** | **Suivi caméra amélioré** | Dead-zone, amortissement par taille d’émetteur, option « follow plume tip » vs base. | M | Moyen |
 
 *Déjà livré partiel :* cadrage 4K bas, ZQSD/WASD, follow opt-in, presets budget.
@@ -125,7 +127,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 |---|---|---|---|---|
 | **D1** | **Look A/B one-click** | Deux slots look + capture PNG côte à côte (déjà look-snapshot partiel). UI simplifiée. | M | Haut |
 | **D2** | **Preset « 60 Hz look » auto** | Un bouton qui applique Look d’abord + Safe + follow + denoise off + temporal on. | S | Haut |
-| **D3** | **Adaptive ray / scale plus lisible** | Afficher `effectif → demandé` toujours dans status strip, pas seulement HUD. | S | Moyen |
+| **D3** | **Adaptive ray / scale plus lisible** | ✅ Strip : `27→48` + mode hybrid quand le ray est throttlé. Détail au survol. | S | Moyen |
 | **D4** | **Upscale / RCAS par défaut en Perf** | Scale bas + sharpen on pour netteté perçue sans coût ray. | S | Moyen |
 | **D5** | **Empty-space / coarse** | Continuer majorants + early-out (déjà amorcé). Mesurer gains via profiler passes. | L | Haut perf |
 | **D6** | **TRAA / TAA léger** | Si temporel afterImage insuffisant : jitter caméra + history (risque ghosting). Opt-in. | L | Moyen |
@@ -141,10 +143,10 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 
 | ID | Proposition | Détail | Effort | Impact |
 |---|---|---|---|---|
-| **E1** | **Budget triad UI** | Un seul widget : `[Look ←→ Physique]` qui pilote `simulationQuality` + ray/scale/policy. Remplace 3 presets + 1 slider dispersés. | M | Très haut UX |
+| **E1** | **Budget triad UI** | ✅ Création : curseur unique + extrémités Look/Physique. Labo garde presets + slider fidélité. | M | Très haut UX |
 | **E2** | **Indicateur coût** | Pastille « GPU lourd / moyen / léger » estimée (grille × ray × pression × scale), non un SLA. | M | Moyen |
-| **E3** | **Modes nommés** | Interactive / Validation / Fidelity déjà dans `quality.ts` — les exposer en langage humain dans l’app bar, pas en 4 boutons abrégés seuls. | S | Moyen |
-| **E4** | **Ne pas mentir** | Toute approx simu reste marquée « non physique ». Badge permanent si `simulationQuality < 1`. | S | Confiance |
+| **E3** | **Modes nommés** | ✅ Barre : Safe / Équil. / Réf. / Cinéma. « Perf » réservé au profiler (icône). Tooltips gardent Performance · 60 Hz. | S | Moyen |
+| **E4** | **Ne pas mentir** | ✅ Strip : `55% / approx` (warn) si `simulationQuality < 1`. Titre : pas de physique exacte. | S | Confiance |
 
 *Déjà livré partiel :* `simulationQuality`, presets Look/Équilibré/Physique, hybrid v3.
 

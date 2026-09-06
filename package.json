@@ -1,11 +1,31 @@
 {
   "name": "flame-lab",
+  "productName": "Flame Lab",
+  "description": "Laboratoire interactif WebGPU pour explorer et visualiser les flammes.",
   "private": true,
   "version": "0.6.6-alpha.3",
   "type": "module",
+  "main": "electron/main.mjs",
   "scripts": {
     "dev": "vite",
     "build": "npm run validate:static && npm run package:check && tsc --noEmit && vite build",
+    "desktop:build": "npm run validate:static && npm run package:check && tsc --noEmit && vite build --base ./",
+    "desktop:check": "node scripts/check-electron-shell.mjs && npm run build-provenance:behavior",
+    "build-provenance:behavior": "node scripts/test-build-provenance.mjs",
+    "build-provenance:check": "node scripts/run-interaction-performance-baseline-electron.mjs --verify-build-only",
+    "desktop:dev": "FLAME_LAB_DEV_SERVER_URL=http://127.0.0.1:5199 electron .",
+    "desktop:smoke": "electron . --smoke-test",
+    "desktop:layout:qa": "node scripts/run-electron-layout-qa.mjs",
+    "interaction-baseline:run": "node scripts/run-interaction-performance-baseline-electron.mjs",
+    "interaction-baseline:aggregate": "node scripts/run-interaction-performance-baseline-electron.mjs --aggregate",
+    "interaction-baseline:behavior": "node scripts/test-interaction-performance-baseline.mjs",
+    "interaction-vfx:run": "node scripts/run-interaction-vfx-campaign-electron.mjs",
+    "interaction-vfx:aggregate": "node scripts/run-interaction-vfx-campaign-electron.mjs --aggregate",
+    "interaction-vfx:behavior": "node scripts/test-interaction-vfx-campaign.mjs",
+    "interaction-performance:gate": "node scripts/run-interaction-performance-baseline-electron.mjs --scenario stationary-emission --quality balanced --repetition 1 --warmup-seconds 3 --measure-seconds 5 --variant interaction-gate --assert-interactive",
+    "volume-look:diagnose": "node scripts/run-volume-look-diagnostic-electron.mjs",
+    "desktop:package": "npm run desktop:build && electron-builder --mac dir --arm64",
+    "desktop:dist": "npm run desktop:build && electron-builder --mac dmg zip --arm64",
     "preview": "vite preview",
     "preview:lan": "vite preview --host 0.0.0.0 --port 4180",
     "typecheck": "tsc --noEmit",
@@ -22,14 +42,21 @@
     "bindings:check": "node scripts/check-binding-contracts.mjs",
     "architecture:check": "node scripts/check-architecture.mjs",
     "numerics:check": "node scripts/check-numerical-plan.mjs",
-    "volume:check": "node scripts/check-volume3d.mjs && npm run maccormack:behavior && npm run vorticity:behavior && npm run volume-simulation-step:behavior",
+    "volume:check": "node scripts/check-volume3d.mjs && npm run maccormack:behavior && npm run vorticity:behavior && npm run volume-simulation-step:behavior && npm run volume-catch-up:behavior",
     "volume-simulation-step:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-volume-simulation-step.mjs",
+    "volume-catch-up:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-volume-catch-up.mjs",
     "maccormack:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-maccormack-limiter.mjs",
     "vorticity:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-vorticity-confinement.mjs",
     "controls:check": "node scripts/check-control-contracts.mjs && npm run parameter-descriptors:behavior && npm run control-formatting:behavior",
     "responsive-layout:check": "node scripts/check-responsive-layout.mjs && npm run viewport-appearance:behavior && npm run workbench:behavior",
     "workbench:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-workbench-preferences.mjs && node scripts/test-workbench-product.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-camera-bookmarks.mjs && npm run debug-view-cycle:behavior && npm run look-snapshot:behavior && npm run budget-triad:behavior && npm run volume-dial-config:behavior && npm run viewport-toolbar-model:behavior && npm run workbench-dialogs:behavior",
     "workbench-dialogs:behavior": "node scripts/test-workbench-dialogs.mjs",
+    "realism:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-volume-realism.mjs && npm run interaction-strokes:behavior && npm run interaction-capsules:behavior && npm run visual-interactions:behavior && npm run interaction-particles:behavior && npm run interaction-vfx:behavior",
+    "interaction-strokes:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-interaction-strokes.mjs",
+    "interaction-capsules:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-interaction-capsule-buffer.mjs",
+    "visual-interactions:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-visual-interaction-model.mjs",
+    "interaction-particles:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-interaction-particle-pool.mjs",
+    "material:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-surface-material-model.mjs",
     "viewport-toolbar-model:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-viewport-toolbar-model.mjs",
     "volume-dial-config:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-volume-dial-config.mjs",
     "budget-triad:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-budget-triad.mjs && npm run gpu-cost-hint:behavior",
@@ -38,7 +65,8 @@
     "parameter-descriptors:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-parameter-descriptors.mjs",
     "control-formatting:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-control-formatting.mjs",
     "performance-advisor:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-performance-advisor.mjs && npm run performance-session:behavior",
-    "performance-session:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-performance-session.mjs && npm run runtime-profiler:behavior",
+    "performance-session:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-performance-session.mjs && npm run frame-interval-session:behavior",
+    "frame-interval-session:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-frame-interval-session.mjs && npm run runtime-profiler:behavior",
     "runtime-profiler:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-runtime-profiler.mjs && npm run diagnostic-bundle:behavior && npm run performance-session-comparison:behavior && npm run gpu-profiler:behavior",
     "volume-operation-coordinator:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-volume-operation-coordinator.mjs",
     "volume-scene-workspace:behavior": "node scripts/test-volume-scene-workspace.mjs",
@@ -46,7 +74,7 @@
     "flame-lab-test-api:behavior": "node scripts/test-flame-lab-test-api.mjs",
     "diagnostic-bundle:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-diagnostic-bundle.mjs",
     "performance-session-comparison:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-performance-session-comparison.mjs && npm run performance-baseline:behavior",
-    "performance-baseline:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-performance-baseline-library.mjs",
+    "performance-baseline:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-performance-baseline-library.mjs && npm run interaction-baseline:behavior",
     "gpu-profiler:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-gpu-profiler.mjs && npm run planar-gpu-timing:behavior",
     "planar-gpu-timing:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-planar-gpu-timing.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-planar-gpu-pass-profile.mjs && npm run planar-frame-submit:behavior",
     "planar-frame-submit:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-planar-frame-submit.mjs",
@@ -55,7 +83,7 @@
     "volume-camera:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-volume-camera.mjs",
     "empty-space-skip:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-empty-space-skip.mjs",
     "coarse-density:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-coarse-density-occupancy.mjs",
-    "look-snapshot:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-look-snapshot.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-tone-lut.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-blackbody.mjs",
+    "look-snapshot:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-look-snapshot.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-tone-lut.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-blackbody.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-fire-emission-transfer.mjs",
     "debug-view-cycle:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-debug-view-cycle.mjs",
     "deterministic-bake:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-deterministic-bake.mjs && npm run high-quality-capture:behavior",
     "high-quality-capture:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-high-quality-capture.mjs && npm run volume-raymarch:behavior",
@@ -82,7 +110,7 @@
     "upstream:fetch:three-fire": "node scripts/fetch-upstream-three-volume.mjs",
     "upstream:check": "node scripts/check-upstream-lock.mjs",
     "upstream:check:required": "node scripts/check-upstream-lock.mjs --require-fetched",
-    "validate:static": "npm run shader:check && npm run smoke-render:check && npm run backend-lifecycle:check && npm run planar-focus-lifecycle:check && npm run bindings:check && npm run architecture:check && npm run numerics:check && npm run volume:check && npm run controls:check && npm run responsive-layout:check && npm run volume-operation-coordinator:behavior && npm run volume-scene-workspace:behavior && npm run volume-diagnostics-controller:behavior && npm run flame-lab-test-api:behavior && npm run performance-advisor:behavior && npm run blue-noise:behavior && npm run hybrid-budget:behavior && npm run deterministic-bake:behavior && npm run aperture:behavior && npm run shared-aperture:behavior && npm run contour-aperture:behavior && npm run polygon-boolean:behavior && npm run cutcell-packed:behavior && npm run small-cell:check && npm run small-cell:behavior && npm run small-cell-gpu:check && npm run small-cell-gpu:behavior && npm run small-cell-ownership:check && npm run small-cell-ownership:behavior && npm run runtime-aperture:behavior && npm run small-cell-gpu-diagnostic:check && npm run small-cell-gpu-diagnostic:behavior && npm run pressure-convergence:check && npm run pressure-convergence:behavior && npm run rigid-motion:check && npm run rigid-motion:behavior && npm run rigid-motion-diagnostic:check && npm run rigid-motion-diagnostic:behavior && npm run rigid-motion-trajectory:behavior && npm run rigid-motion-campaign:check && npm run rigid-motion-campaign:behavior && npm run polygon-boolean-cutcell:check && npm run cutcell:check && npm run cutcell:behavior && npm run geometric-faces:check && npm run geometric-faces:behavior && npm run aperture-calibration:check && npm run aperture-calibration:behavior && npm run aperture-oracle:behavior && npm run face-clipping:behavior && npm run solid:check && npm run solid:behavior && npm run solid:cache && npm run collision-validation:behavior && npm run browser-baseline:check && npm run browser-baseline:behavior && npm run emitter:check && npm run domain:check && npm run domain:behavior && npm run multi-emitter:check && npm run multi-emitter:behavior && npm run scene:check && npm run checksum:behavior && npm run scene:behavior && npm run scene-document:behavior && npm run scene-history:behavior && npm run asset-gc:behavior && npm run field-migration:behavior",
+    "validate:static": "npm run desktop:check && npm run shader:check && npm run smoke-render:check && npm run backend-lifecycle:check && npm run planar-focus-lifecycle:check && npm run bindings:check && npm run architecture:check && npm run numerics:check && npm run volume:check && npm run controls:check && npm run responsive-layout:check && npm run realism:behavior && npm run material:behavior && npm run volume-operation-coordinator:behavior && npm run volume-scene-workspace:behavior && npm run volume-diagnostics-controller:behavior && npm run flame-lab-test-api:behavior && npm run performance-advisor:behavior && npm run blue-noise:behavior && npm run hybrid-budget:behavior && npm run deterministic-bake:behavior && npm run aperture:behavior && npm run shared-aperture:behavior && npm run contour-aperture:behavior && npm run polygon-boolean:behavior && npm run cutcell-packed:behavior && npm run small-cell:check && npm run small-cell:behavior && npm run small-cell-gpu:check && npm run small-cell-gpu:behavior && npm run small-cell-ownership:check && npm run small-cell-ownership:behavior && npm run runtime-aperture:behavior && npm run small-cell-gpu-diagnostic:check && npm run small-cell-gpu-diagnostic:behavior && npm run pressure-convergence:check && npm run pressure-convergence:behavior && npm run rigid-motion:check && npm run rigid-motion:behavior && npm run rigid-motion-diagnostic:check && npm run rigid-motion-diagnostic:behavior && npm run rigid-motion-trajectory:behavior && npm run rigid-motion-campaign:check && npm run rigid-motion-campaign:behavior && npm run polygon-boolean-cutcell:check && npm run cutcell:check && npm run cutcell:behavior && npm run geometric-faces:check && npm run geometric-faces:behavior && npm run aperture-calibration:check && npm run aperture-calibration:behavior && npm run aperture-oracle:behavior && npm run face-clipping:behavior && npm run solid:check && npm run solid:behavior && npm run solid:cache && npm run collision-validation:behavior && npm run browser-baseline:check && npm run browser-baseline:behavior && npm run emitter:check && npm run domain:check && npm run domain:behavior && npm run multi-emitter:check && npm run multi-emitter:behavior && npm run scene:check && npm run checksum:behavior && npm run scene:behavior && npm run scene-document:behavior && npm run scene-history:behavior && npm run asset-gc:behavior && npm run field-migration:behavior",
     "validate:project": "npm run validate:static && npm run package:check && npm run docs:check && npm run notices:check && npm run upstream:check",
     "memory:estimate": "node scripts/estimate-gpu-memory.mjs",
     "integrity:write": "node scripts/generate-manifest.mjs",
@@ -139,22 +167,63 @@
   },
   "dependencies": {
     "dialkit": "1.4.3",
-    "motion": "13.1.0",
+    "motion": "13.1.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "three": "0.185.1"
   },
   "devDependencies": {
     "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.4",
+    "@types/react-dom": "19.2.5",
     "@types/three": "0.185.4",
-    "@vitejs/plugin-react": "6.0.5",
-    "@webgpu/types": "0.1.71",
-    "playwright": "1.55.0",
+    "@vitejs/plugin-react": "6.1.1",
+    "@webgpu/types": "0.1.72",
+    "electron": "44.0.0",
+    "electron-builder": "26.15.7",
+    "playwright": "1.62.1",
     "typescript": "7.0.2",
-    "vite": "8.2.1"
+    "vite": "8.2.2"
   },
   "engines": {
     "node": ">=22.12"
+  },
+  "build": {
+    "appId": "fr.flamelab.desktop",
+    "asar": true,
+    "directories": {
+      "output": "release-electron",
+      "buildResources": "build/electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "darkModeSupport": true,
+      "hardenedRuntime": true,
+      "icon": "build/electron/icon.png",
+      "minimumSystemVersion": "12.0",
+      "entitlements": "build/electron/entitlements.mac.plist",
+      "entitlementsInherit": "build/electron/entitlements.mac.plist",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "artifactName": "Flame-Lab-${version}-macOS-${arch}.${ext}"
+    }
   }
 }

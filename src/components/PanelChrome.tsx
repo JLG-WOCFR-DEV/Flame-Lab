@@ -46,7 +46,7 @@ export function PanelCategoryNav({
       className="panel-category-nav"
       role="tablist"
       aria-label="Catégories du panneau"
-      aria-orientation="horizontal"
+      aria-orientation="vertical"
     >
       {categories.map((category, index) => (
         <button
@@ -57,9 +57,10 @@ export function PanelCategoryNav({
           role="tab"
           aria-selected={active === category.id}
           aria-controls={panelId}
-          aria-label={category.label}
+          aria-label={`${category.label}. ${category.hint}`}
           tabIndex={active === category.id ? 0 : -1}
           data-active={active === category.id ? 'true' : 'false'}
+          data-category={category.id}
           data-tip={`${category.label} — ${category.hint}`}
           onClick={() => onChange(category.id as PanelCategoryId)}
           onKeyDown={(event) => handleKeyDown(event, index)}
@@ -67,8 +68,8 @@ export function PanelCategoryNav({
             tabRefs.current[index] = element;
           }}
         >
-          <PanelIcon name={category.icon} size={14} />
-          <span className="panel-category-nav__label" aria-hidden="true">{category.label}</span>
+          <PanelIcon name={category.icon} size={16} />
+          <span className="panel-category-nav__label">{category.label}</span>
         </button>
       ))}
     </nav>

@@ -1,0 +1,291 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type MutableRefObject,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import {
+  appendInteractionStrokePoint,
+  createInteractionStroke,
+  type InteractionStrokeV1,
+  type VolumeInteractionSettings,
+  type VolumeInteractionTool,
+} from '../interactions/interactionStroke';
+import type { VolumeFireViewportHandle } from './VolumeFireViewport';
+
+interface ViewportInteractionSurfaceProps {
+  tool: VolumeInteractionTool;
+  settings: VolumeInteractionSettings;
+  disabled?: boolean;
+  volumeRef: MutableRefObject<VolumeFireViewportHandle | null>;
+  onCommit: (stroke: InteractionStrokeV1) => void;
+  onNotice: (notice: string) => void;
+}
+
+const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
+  ignition: 'Cliquez ou tracez sur un objet pour allumer sa source VFX. ⌥ ou clic droit contrôle la caméra.',
+  water: 'Cliquez ou tracez sur un objet pour appliquer un refroidissement visuel. ⌥ ou clic droit contrôle la caméra.',
+  'liquid-fuel': 'Cliquez ou tracez sur un objet pour renforcer sa source VFX. ⌥ ou clic droit contrôle la caméra.',
+};
+
+export function ViewportInteractionSurface({
+  tool,
+  settings,
+  disabled = false,
+  volumeRef,
+  onCommit,
+  onNotice,
+}: ViewportInteractionSurfaceProps) {
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const ownerPointerRef = useRef<number | null>(null);
+  const strokeRef = useRef<InteractionStrokeV1 | null>(null);
+  const strokeSerialRef = useRef(0);
+  const previewFrameRef = useRef<number | null>(null);
+  const pendingPreviewRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const secondaryCameraGestureRef = useRef<{
+    pointerId: number;
+    surface: HTMLDivElement;
+    lastClientX: number;
+    lastClientY: number;
+  } | null>(null);
+
+  const hidePreview = useCallback(() => {
+    const preview = previewRef.current;
+    if (preview) preview.hidden = true;
+  }, []);
+
+  const cancelOwnedGesture = useCallback(() => {
+    const owner = ownerPointerRef.current;
+    const surface = surfaceRef.current;
+    ownerPointerRef.current = null;
+    strokeRef.current = null;
+    if (owner !== null && surface?.hasPointerCapture(owner)) {
+      try {
+        surface.releasePointerCapture(owner);
+      } catch {
+        // The browser may already have released capture during device/window loss.
+      }
+    }
+  }, []);
+
+  const finishSecondaryCameraGesture = useCallback(() => {
+    const gesture = secondaryCameraGestureRef.current;
+    if (!gesture) return;
+    secondaryCameraGestureRef.current = null;
+    gesture.surface.dataset.cameraOverride = 'false';
+    if (gesture.surface.hasPointerCapture(gesture.pointerId)) {
+      try {
+        gesture.surface.releasePointerCapture(gesture.pointerId);
+      } catch {
+        // The browser may already have released capture during cancellation.
+      }
+    }
+  }, []);
+
+  const renderPreview = useCallback((clientX: number, clientY: number) => {
+    const surface = surfaceRef.current;
+    const preview = previewRef.current;
+    const viewport = volumeRef.current;
+    if (!surface || !preview || !viewport?.isReady()) {
+      hidePreview();
+      return null;
+    }
+    const bounds = surface.getBoundingClientRect();
+    const hit = viewport.pickInteractionTarget(clientX, clientY);
+    const size = Math.round(30 + settings.radius * 48);
+    preview.hidden = false;
+    preview.dataset.valid = hit ? 'true' : 'false';
+    preview.style.width = `${size}px`;
+    preview.style.height = `${size}px`;
+    preview.style.transform = `translate3d(${clientX - bounds.left - size / 2}px, ${clientY - bounds.top - size / 2}px, 0)`;
+    return hit;
+  }, [hidePreview, settings.radius, volumeRef]);
+
+  const schedulePreview = useCallback((clientX: number, clientY: number) => {
+    pendingPreviewRef.current = { clientX, clientY };
+    if (previewFrameRef.current !== null) return;
+    previewFrameRef.current = window.requestAnimationFrame(() => {
+      previewFrameRef.current = null;
+      const pending = pendingPreviewRef.current;
+      pendingPreviewRef.current = null;
+      if (pending) renderPreview(pending.clientX, pending.clientY);
+    });
+  }, [renderPreview]);
+
+  useEffect(() => {
+    cancelOwnedGesture();
+    finishSecondaryCameraGesture();
+    hidePreview();
+    if (previewFrameRef.current !== null) {
+      window.cancelAnimationFrame(previewFrameRef.current);
+      previewFrameRef.current = null;
+    }
+    pendingPreviewRef.current = null;
+    if (tool !== 'select' && !disabled) onNotice(TOOL_READY_NOTICE[tool]);
+    return () => {
+      cancelOwnedGesture();
+      finishSecondaryCameraGesture();
+      if (previewFrameRef.current !== null) window.cancelAnimationFrame(previewFrameRef.current);
+      previewFrameRef.current = null;
+      pendingPreviewRef.current = null;
+    };
+  }, [cancelOwnedGesture, disabled, finishSecondaryCameraGesture, hidePreview, onNotice, tool]);
+
+  useEffect(() => {
+    const cancel = () => finishSecondaryCameraGesture();
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('blur', cancel);
+      cancel();
+    };
+  }, [finishSecondaryCameraGesture]);
+
+  useEffect(() => {
+    if (tool === 'select' || disabled) return undefined;
+    const setCameraOverride = (enabled: boolean) => {
+      const surface = surfaceRef.current;
+      if (!surface) return;
+      if (enabled) {
+        cancelOwnedGesture();
+        finishSecondaryCameraGesture();
+        hidePreview();
+        surface.dataset.cameraOverride = 'true';
+        surface.style.pointerEvents = 'none';
+      } else {
+        const secondaryActive = secondaryCameraGestureRef.current !== null;
+        surface.dataset.cameraOverride = secondaryActive ? 'secondary' : 'false';
+        surface.style.pointerEvents = '';
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') setCameraOverride(true);
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Alt' || !event.altKey) setCameraOverride(false);
+    };
+    const handleBlur = () => setCameraOverride(false);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+      setCameraOverride(false);
+    };
+  }, [cancelOwnedGesture, disabled, finishSecondaryCameraGesture, hidePreview, tool]);
+
+  if (tool === 'select' || disabled) return null;
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button === 2) {
+      cancelOwnedGesture();
+      hidePreview();
+      const surface = event.currentTarget;
+      surface.dataset.cameraOverride = 'secondary';
+      try {
+        surface.setPointerCapture(event.pointerId);
+      } catch {
+        surface.dataset.cameraOverride = 'false';
+        return;
+      }
+      secondaryCameraGestureRef.current = {
+        pointerId: event.pointerId,
+        surface,
+        lastClientX: event.clientX,
+        lastClientY: event.clientY,
+      };
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (event.button !== 0 || event.altKey || ownerPointerRef.current !== null) return;
+    const hit = renderPreview(event.clientX, event.clientY);
+    if (!hit) {
+      onNotice('Aucun objet sous le pointeur. Visez une surface visible.');
+      return;
+    }
+    strokeSerialRef.current += 1;
+    const id = `interaction-${String(strokeSerialRef.current).padStart(6, '0')}`;
+    const stroke = createInteractionStroke({
+      id,
+      kind: tool,
+      startedAtSimulationTime: hit.simulationTime,
+      targetEmitterId: hit.emitterId,
+      radius: settings.radius,
+      amountPerSecond: settings.amountPerSecond,
+      point: hit.point,
+    });
+    if (!stroke) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    ownerPointerRef.current = event.pointerId;
+    strokeRef.current = stroke;
+    onNotice('Geste en cours… relâchez pour appliquer. Échap annule et revient à Sélection.');
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const secondary = secondaryCameraGestureRef.current;
+    if (secondary?.pointerId === event.pointerId) {
+      const deltaX = event.clientX - secondary.lastClientX;
+      const deltaY = event.clientY - secondary.lastClientY;
+      secondary.lastClientX = event.clientX;
+      secondary.lastClientY = event.clientY;
+      volumeRef.current?.panCameraByViewportDelta(
+        deltaX,
+        deltaY,
+        Math.max(1, secondary.surface.clientHeight),
+      );
+      event.preventDefault();
+      return;
+    }
+    if (ownerPointerRef.current !== event.pointerId) {
+      schedulePreview(event.clientX, event.clientY);
+      return;
+    }
+    const hit = renderPreview(event.clientX, event.clientY);
+    const stroke = strokeRef.current;
+    if (!hit || !stroke || hit.emitterId !== stroke.targetEmitterId) return;
+    strokeRef.current = appendInteractionStrokePoint(stroke, hit.point).stroke;
+  };
+
+  const finishGesture = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {
+    if (secondaryCameraGestureRef.current?.pointerId === event.pointerId) {
+      finishSecondaryCameraGesture();
+      return;
+    }
+    if (ownerPointerRef.current !== event.pointerId) return;
+    const stroke = strokeRef.current;
+    ownerPointerRef.current = null;
+    strokeRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (commit && stroke) onCommit(stroke);
+    else onNotice(TOOL_READY_NOTICE[tool]);
+  };
+
+  const previewStyle = { '--interaction-preview-radius': settings.radius } as CSSProperties;
+  return (
+    <div
+      ref={surfaceRef}
+      className="viewport-interaction-surface"
+      data-tool={tool}
+      aria-hidden="true"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(event) => finishGesture(event, true)}
+      onPointerCancel={(event) => finishGesture(event, false)}
+      onLostPointerCapture={(event) => finishGesture(event, false)}
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerLeave={() => {
+        if (ownerPointerRef.current === null && secondaryCameraGestureRef.current === null) hidePreview();
+      }}
+    >
+      <div ref={previewRef} className="viewport-interaction-preview" style={previewStyle} hidden />
+    </div>
+  );
+}

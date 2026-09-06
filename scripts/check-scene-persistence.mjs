@@ -24,6 +24,7 @@ const [
   panelShell,
   principalCategory,
   emittersCategory,
+  layersOverlay,
   viewport,
   engine,
   sceneDocument,
@@ -33,12 +34,14 @@ const [
   migration,
   report,
   history,
+  materialPresets,
 ] = await Promise.all([
   readAppShellSourcesAsync(source),
   source('src/hooks/useVolumeSceneWorkspace.ts'),
   source('src/components/VolumeControlPanel.tsx'),
   source('src/components/volume-panel/VolumePrincipalCategory.tsx'),
   source('src/components/volume-panel/VolumeEmittersCategory.tsx'),
+  source('src/components/volume-panel/VolumeEmitterLayers.tsx'),
   source('src/components/VolumeFireViewport.tsx'),
   readVolumeEngineSourcesAsync(source),
   source('src/scene/sceneDocument.ts'),
@@ -48,8 +51,9 @@ const [
   source('src/volume/fieldMigration.ts'),
   source('src/diagnostics/exportVolumeReport.ts'),
   source('src/scene/sceneHistory.ts'),
+  source('src/interactions/materialPresets.ts'),
 ]);
-const panel = [panelShell, principalCategory, emittersCategory].join('\n');
+const panel = [panelShell, principalCategory, emittersCategory, layersOverlay].join('\n');
 const app = [appShell, workspace].join('\n');
 
 for (const token of [
@@ -128,10 +132,22 @@ for (const token of [
 
 for (const token of [
   "VOLUME_SCENE_KIND = 'flame-lab-volume-scene'",
-  'VOLUME_SCENE_SCHEMA_VERSION = 1',
+  'VOLUME_SCENE_SCHEMA_VERSION = 3',
+  'VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION = 2',
+  'VOLUME_SCENE_LEGACY_SCHEMA_VERSION = 1',
   'sanitizeVolumeSceneDocument',
   'collectVolumeSceneAssetIds',
+  "createSurfaceMaterialAuthorState('non-combustible-v1')",
+  'sourceSchemaVersion === VOLUME_SCENE_SCHEMA_VERSION',
+  'sanitizeSurfaceMaterialAuthorState(value.material, MIGRATED_SURFACE_MATERIAL)',
 ]) requireToken(sceneDocument, token, 'Scene document schema');
+
+for (const token of [
+  'export interface SurfaceMaterialAuthorState',
+  'sanitizeSurfaceMaterialAuthorState',
+  'resolveSurfaceMaterialCoefficients',
+  'MAX_SURFACE_MATERIAL_OVERRIDE_INPUT_KEYS = 32',
+]) requireToken(materialPresets, token, 'Author material schema');
 
 for (const token of [
   "VOLUME_SCENE_BUNDLE_EXTENSION = '.flame-scene'",
@@ -162,7 +178,9 @@ forbidToken(persistence, 'base64', 'Binary bundle must not base64-encode payload
 
 for (const token of [
   "DATABASE_NAME = 'flame-lab-scene-assets'",
-  "AUTOSAVE_KEY = 'flame-lab:volume-scene:v1'",
+  "AUTOSAVE_KEY = 'flame-lab:volume-scene:v3'",
+  "LEGACY_AUTOSAVE_KEY = 'flame-lab:volume-scene:v2'",
+  "OLDEST_AUTOSAVE_KEY = 'flame-lab:volume-scene:v1'",
   'registerFiles',
   'resolveSceneAssets',
   'localStorage',
@@ -194,6 +212,7 @@ for (const token of [
   'commitRedo',
   'getReferencedAssetIds',
   'getDocuments',
+  'overrides: { ...emitter.material.overrides }',
 ]) requireToken(history, token, 'Logical scene history');
 
 for (const token of [

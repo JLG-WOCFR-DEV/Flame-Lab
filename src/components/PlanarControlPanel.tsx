@@ -113,51 +113,54 @@ export function PlanarControlPanel({
   const panelShellRef = useRef<HTMLDivElement | null>(null);
   usePanelShellWheelScroll(panelShellRef);
 
+  const planarCategories = audienceMode === 'creation'
+    ? PLANAR_PANEL_CATEGORIES.filter((category) => category.id !== 'lab')
+    : PLANAR_PANEL_CATEGORIES;
+  const activeCategory = planarCategories.find((category) => category.id === visibleCategory)
+    ?? planarCategories[0];
+
   return (
     <div className="panel-shell" ref={panelShellRef}>
-      <div className="panel-shell__chrome panel-shell__chrome--compact">
-      <div className="panel-intro panel-intro--compact">
-        <p className="panel-kicker" data-tip="Planar2D · grille MAC · pause/vitesse dans la barre app">
-          2D · MAC
-        </p>
-      </div>
-
-      <div className="panel-sticky-actions panel-sticky-actions--compact" role="group" aria-label="Actions rapides 2D">
-        <IconButton
-          icon="speed"
-          label="Performance 2D"
-          iconOnly
-          tone={performanceModeActive ? 'primary' : 'secondary'}
-          aria-pressed={performanceModeActive}
-          title="Performance 2D · multigrille allégée"
-          onClick={() => activatePlanarPerformanceMode(onChange)}
-        />
-        <IconButton
-          icon="trash"
-          label="Vider le champ"
-          iconOnly
-          title="Vider le champ"
-          onClick={onReset}
-        />
-        {Object.entries(PLANAR_PRESETS).map(([name, preset]) => (
-          <IconButton
-            key={name}
-            icon={PLANAR_PRESET_ICONS[name] ?? 'spark'}
-            label={name}
-            iconOnly
-            title={`Preset ${name}`}
-            onClick={() => onPreset(preset)}
-          />
-        ))}
-      </div>
-
       <PanelCategoryNav
-        categories={audienceMode === 'creation'
-          ? PLANAR_PANEL_CATEGORIES.filter((category) => category.id !== 'lab')
-          : PLANAR_PANEL_CATEGORIES}
+        categories={planarCategories}
         active={visibleCategory}
         onChange={setPanelCategory}
       />
+      <div className="panel-shell__main">
+      <div className="panel-shell__chrome panel-shell__chrome--compact">
+      <div className="panel-intro panel-intro--compact">
+        <h2 className="panel-shell__title">{activeCategory?.label ?? 'Panneau'}</h2>
+      </div>
+      {visibleCategory === 'principal' && (
+        <div className="panel-sticky-actions panel-sticky-actions--compact" role="group" aria-label="Actions rapides 2D">
+          <IconButton
+            icon="speed"
+            label="Performance 2D"
+            iconOnly
+            tone={performanceModeActive ? 'primary' : 'secondary'}
+            aria-pressed={performanceModeActive}
+            title="Performance 2D · multigrille allégée"
+            onClick={() => activatePlanarPerformanceMode(onChange)}
+          />
+          <IconButton
+            icon="trash"
+            label="Vider le champ"
+            iconOnly
+            title="Vider le champ"
+            onClick={onReset}
+          />
+          {Object.entries(PLANAR_PRESETS).map(([name, preset]) => (
+            <IconButton
+              key={name}
+              icon={PLANAR_PRESET_ICONS[name] ?? 'spark'}
+              label={name}
+              iconOnly
+              title={`Preset ${name}`}
+              onClick={() => onPreset(preset)}
+            />
+          ))}
+        </div>
+      )}
       </div>
 
       <div className="panel-shell__scroll">
@@ -236,12 +239,15 @@ export function PlanarControlPanel({
           </div>
         )}
 
+        {visibleCategory === 'view' && (
+          <ViewportAppearanceControls
+            appearance={viewportAppearance}
+            onChange={onViewportAppearanceChange}
+          />
+        )}
+
         {visibleCategory === 'look' && (
           <>
-            <ViewportAppearanceControls
-              appearance={viewportAppearance}
-              onChange={onViewportAppearanceChange}
-            />
             <div className="smoke-profile-card">
               <div className="smoke-profile-card__heading">
                 <h3 data-tip="Uniquement suie / dynamique / rendu — source, vent, obstacle et projection inchangés">
@@ -374,6 +380,7 @@ export function PlanarControlPanel({
       </PanelCategoryBody>
 
       <button className="text-button" type="button" onClick={onRestore}>Restaurer les paramètres 2D</button>
+      </div>
       </div>
     </div>
   );

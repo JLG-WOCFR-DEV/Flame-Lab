@@ -17,6 +17,7 @@ import {
   type FlameLabEnvironmentSnapshot,
 } from '../diagnostics/environmentSnapshot';
 import { analyzePerformance } from '../diagnostics/performanceAdvisor';
+import { snapshotFrameIntervalSession } from '../diagnostics/frameIntervalSession';
 import type { VolumeDiagnosticsRunners } from './useVolumeDiagnosticsController';
 import type {
   BackendMode,
@@ -395,6 +396,11 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
         ],
       };
     },
+    /** CPU-side interaction counters only; never reads a GPU field. */
+    getInteractionState: () => (
+      volumeViewportRef.current?.getInteractionCapsuleState() ?? null
+    ),
+    getVolumeCameraPose: () => volumeViewportRef.current?.getCameraPose() ?? null,
     /**
      * Interactive profiling dump (no GPU readback). Mirrors the on-screen HUD.
      */
@@ -431,6 +437,13 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
         `flame-lab-performance-${stamp}.json`,
       );
       return snapshot;
+    },
+    getFrameIntervalSession: () => {
+      const live = typeof window !== 'undefined'
+        ? window.__FLAME_LAB_FRAME_INTERVAL_SESSION__ ?? null
+        : null;
+      if (live) return live;
+      return snapshotFrameIntervalSession();
     },
     /** Update sanitized Planar2D controls without touching GPU resources. */
     setPlanarControls: (patch: Partial<FlameControls>) => {

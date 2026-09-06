@@ -8,6 +8,7 @@ import {
   DEFAULT_VOLUME_CONTROLS,
   VOLUME_CONTROL_GROUPS,
   VOLUME_LOOK_PRESETS,
+  VOLUME_RENDER_SCALE_PRESETS,
   type VolumeLookPresetId,
 } from '../volumeControlConfig';
 import { toneLutLabel } from '../../volume/toneLut';
@@ -17,8 +18,6 @@ import {
 } from '../volumePanelShared';
 import { useEffect, useState } from 'react';
 import { useVolumeMetrics } from '../../metrics/runtimeMetricsStore';
-import { ViewportAppearanceControls } from '../ViewportAppearanceControls';
-import type { ViewportAppearance } from '../../viewport/viewportAppearance';
 import {
   compareLookSnapshots,
   createLookSnapshot,
@@ -63,8 +62,6 @@ interface VolumeLookCategoryProps {
   quality: VolumeQuality;
   metricsStore: RuntimeMetricsStore;
   onChange: VolumeControlChange;
-  viewportAppearance: ViewportAppearance;
-  onViewportAppearanceChange: (appearance: ViewportAppearance) => void;
   audienceMode?: WorkbenchAudienceMode;
 }
 
@@ -73,8 +70,6 @@ export function VolumeLookCategory({
   quality,
   metricsStore,
   onChange,
-  viewportAppearance,
-  onViewportAppearanceChange,
   audienceMode = 'lab',
 }: VolumeLookCategoryProps) {
   const creation = audienceMode === 'creation';
@@ -106,36 +101,32 @@ export function VolumeLookCategory({
   };
   return (
     <>
-      <ViewportAppearanceControls
-        appearance={viewportAppearance}
-        onChange={onViewportAppearanceChange}
-      />
-
       <div className="look-ab-bar" role="group" aria-label="Look A / B">
         {(['a', 'b'] as const).map((slot) => {
           const snapshot = slot === 'a' ? lookA : lookB;
+          const name = slot.toUpperCase();
           return (
             <div key={slot} className="look-ab-bar__slot">
               <button
                 type="button"
                 className="secondary-button"
                 data-filled={snapshot ? 'true' : 'false'}
+                aria-label={snapshot
+                  ? `Appliquer le look ${name}`
+                  : `Mémoriser le look courant dans ${name}`}
                 data-tip={snapshot
-                  ? `Appliquer ${slot.toUpperCase()} · ${snapshot.fingerprint.values.raySteps} pas`
-                  : `Mémoriser le look courant dans ${slot.toUpperCase()}`}
+                  ? `Appliquer ${name} · ${snapshot.fingerprint.values.raySteps} pas`
+                  : `Mémoriser le look courant dans ${name}`}
                 onClick={() => (snapshot ? applySlot(snapshot) : storeSlot(slot))}
               >
-                {slot.toUpperCase()}
-                {snapshot
-                  ? ` · ${snapshot.fingerprint.values.raySteps} pas`
-                  : ' · vide'}
+                {name}
               </button>
               {snapshot && (
                 <button
                   type="button"
                   className="text-button"
-                  data-tip={`Écraser ${slot.toUpperCase()} avec le look courant`}
-                  aria-label={`Écraser le slot ${slot.toUpperCase()}`}
+                  data-tip={`Écraser ${name} avec le look courant`}
+                  aria-label={`Écraser le slot ${name}`}
                   onClick={() => storeSlot(slot)}
                 >
                   ↻
@@ -163,32 +154,24 @@ export function VolumeLookCategory({
         </p>
       )}
 
-      <Slider
-        label={`Courbe tonale · ${toneLutLabel(controls.toneLut)}`}
-        value={controls.toneLut}
-        min={0}
-        max={1}
-        step={0.01}
-        digits={2}
-        valueText={(value) => toneLutLabel(value)}
-        onChange={(value) => onChange('toneLut', value)}
-      />
-      <p className="control-note control-note--compact" data-tip="Contraste filmique après ACES. N’altère pas l’absorption volumétrique.">
-        Doux · ACES · Contrasté — look seulement, pas Beer–Lambert.
-      </p>
+      <div className="look-tone">
+        <Slider
+          label={`Courbe tonale · ${toneLutLabel(controls.toneLut)}`}
+          value={controls.toneLut}
+          min={0}
+          max={1}
+          step={0.01}
+          digits={2}
+          valueText={(value) => toneLutLabel(value)}
+          onChange={(value) => onChange('toneLut', value)}
+        />
+        <ControlHelp
+          label="Aide · courbe tonale"
+          tip="Doux · ACES · Contrasté — look seulement, pas Beer–Lambert. Contraste filmique après ACES. N’altère pas l’absorption volumétrique."
+        />
+      </div>
 
       <div className="dialkit-control-card">
-        <div className="dialkit-control-card__header">
-          <div className="dialkit-control-card__heading">
-            <div className="dialkit-control-card__heading-row">
-              <h3>Rendu volumétrique</h3>
-              <ControlHelp
-                label="Aide · rendu volumétrique"
-                tip="Netteté : coupe le flou spatial, temporel léger (GPU after-image) + RCAS. Doux : denoise bilatéral (bords). Cinéma : plus de pas/scale (coût GPU). 192/256 pas = budgets manuels opt-in, jamais auto par profil."
-              />
-            </div>
-          </div>
-        </div>
         <div className="dialkit-inline-host" data-folder="Rendu">
           <VolumeDialBridge
             key={audienceMode}
@@ -216,7 +199,14 @@ export function VolumeLookCategory({
             </button>
           ))}
         </div>
-        {!creation && (
+        <details className="look-quality-more">
+          <summary>
+            Paliers manuels
+            <ControlHelp
+              label="Aide · paliers manuels"
+              tip="Pas de raymarch, résolution interne et débruitage. Le curseur Look ↔ Physique est dans Fichier. 192/256 pas = budgets ponctuels, jamais auto par profil."
+            />
+          </summary>
           <div className="preset-row preset-row--four preset-row--raymarch" role="group" aria-label="Paliers raymarch manuels">
             {RAYMARCH_OPT_IN_PRESETS.map((preset) => (
               <button
@@ -225,18 +215,43 @@ export function VolumeLookCategory({
                 data-active={controls.raySteps === preset.steps ? 'true' : 'false'}
                 aria-pressed={controls.raySteps === preset.steps}
                 data-tip={preset.title}
+                data-look-quality="raymarch"
                 onClick={() => onChange('raySteps', preset.steps)}
               >
                 <span>{preset.label}</span>
               </button>
             ))}
           </div>
-        )}
-        <div className="dialkit-reset-row" aria-label="Réinitialiser un groupe de rendu">
-          <span>Réinitialiser</span>
-          {!creation && (
+          <div className="preset-row preset-row--three" role="group" aria-label="Résolution interne du volume">
+            {VOLUME_RENDER_SCALE_PRESETS.map((preset) => {
+              const active = Math.abs(controls.renderScale - preset.scale) < 0.02;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-active={active ? 'true' : 'false'}
+                  aria-pressed={active}
+                  data-tip={preset.hint}
+                  data-look-quality="resolution"
+                  onClick={() => onChange('renderScale', preset.scale)}
+                >
+                  <span>{preset.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <label className="toggle-row" data-look-quality="denoise">
+            <span>Débruitage spatial</span>
+            <input
+              type="checkbox"
+              checked={controls.denoise}
+              onChange={(event) => onChange('denoise', event.currentTarget.checked)}
+            />
+          </label>
+          <div className="dialkit-reset-row" aria-label="Réinitialiser le budget du profil">
+            <span>Réinitialiser</span>
             <ResetButton
-              label="Qualité"
+              label="Profil"
               onClick={() => applyVolumeControlGroup(onChange, {
                 qualityPolicy: DEFAULT_VOLUME_CONTROLS.qualityPolicy,
                 adaptiveSimulationQuality: DEFAULT_VOLUME_CONTROLS.adaptiveSimulationQuality,
@@ -249,21 +264,11 @@ export function VolumeLookCategory({
                 sharpenAmount: profile.defaultSharpenAmount,
               })}
             />
-          )}
-          <ResetButton label="Feu" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookFire)} />
-          {!creation && (
-            <>
-              <ResetButton label="Ombres" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookShadow)} />
-              <ResetButton label="Post-process" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookPost)} />
-              <ResetButton label="Lumières" onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.lookLights)} />
-            </>
-          )}
-        </div>
+          </div>
+        </details>
       </div>
 
-      {creation ? (
-        <HybridRuntimeNotice controls={controls} metricsStore={metricsStore} />
-      ) : (
+      {!creation && (
         <ControlSection
           title="Budget hybride & anti-grain"
           defaultOpen={false}

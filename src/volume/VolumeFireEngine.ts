@@ -63,11 +63,17 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
 import { snoise, snoiseVec3 } from 'three/addons/tsl/math/curlNoise.js';
 import { createVolumeSceneDocument, sanitizeVolumeSceneDocument } from '../scene/sceneDocument';
+import { MAX_INTERACTION_CAPSULES } from '../interactions/interactionCapsuleBuffer';
 import { FLAME_LAB_VERSION } from '../version';
 import { downloadBlob } from '../utils/downloadBlob';
 import { loadLocalGltfFiles } from './LocalGltfAssetLoader';
 import { createBuiltinCollisionFixture } from './BuiltinCollisionFixtures';
 import { measureRuntimeScope } from '../diagnostics/runtimeProfiler';
+import {
+  noteFrameIntervalGap,
+  recordRenderedFrameInterval,
+  resumeFrameIntervalRecording,
+} from '../diagnostics/frameIntervalSession';
 import { createGpuResourceTelemetryTracker } from '../diagnostics/gpuResourceTelemetry';
 import {
   GPU_COMPUTE_GROUP_IDS,
@@ -86,6 +92,7 @@ import {
 import {
   createDefaultHybridBudget,
   quantizeHybridRenderScale,
+  selectHybridGpuTimingSignal,
   shouldApplyHybridRenderScale,
   updateHybridBudget,
 } from './hybridBudget';
@@ -130,6 +137,10 @@ import {
   attachVolumeSimulationStepOps,
   volumeSimulationStepOps,
 } from './engine/volumeSimulationStepOps';
+import {
+  attachVolumeInteractionOps,
+  volumeInteractionOps,
+} from './engine/volumeInteractionOps';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
 // deterministicBake is loaded via dynamic import in bakeDeterministicFlipbook
@@ -211,6 +222,8 @@ import {
   SIMULATION_STEP,
   SURFACE_SAMPLE_SEED,
   VOLUMETRIC_LAYER,
+  catchUpAccumulatorSeconds,
+  catchUpSubstepLimit,
 } from './volumeEngineConstants';
 import {
   DEFAULT_VOLUME_CAMERA,
@@ -416,6 +429,47 @@ class VolumeFireEngineImpl {
     this.emitters = new Map();
     this.emitterOrder = [];
     this.selectedEmitterId = null;
+    // Pointer picking is interaction-driven only. Reuse all caller-owned
+    // collections so hovering a tool never grows an unbounded queue.
+    this.interactionRaycaster = new THREE.Raycaster();
+    this.interactionPointerNdc = new THREE.Vector2();
+    this.interactionPickTargets = [];
+    this.interactionPickIntersections = [];
+    this.interactionPickSeen = new Set();
+    this.interactionPickOwnerByObject = new Map();
+    this.interactionPickNormal = new THREE.Vector3();
+    // V0 interaction transport is explicitly opt-in and allocates nothing
+    // until an accepted gesture is queued.
+    this.interactiveMaterialsEnabled = false;
+    this.interactionStrokeQueue = [];
+    this.interactionCapsuleAttribute = null;
+    this.interactionCapsuleStorage = null;
+    this.interactionResolvePass = null;
+    this.uInteractionCapsuleCount = null;
+    this.createInteractionResolvePass = null;
+    this.interactionCapsuleCount = 0;
+    this.interactionCapsuleDeferredPointCount = 0;
+    this.interactionCapsuleUploadRevision = 0;
+    this.interactionCapsuleAllocationCount = 0;
+    this.interactionCapsuleReleaseCount = 0;
+    this.interactionCapsuleDispatchCount = 0;
+    this.interactionCapsuleAppliedPointCount = 0;
+    this.interactionParticlePool = null;
+    this.interactionParticleGeometry = null;
+    this.interactionParticleMaterial = null;
+    this.interactionParticleTexture = null;
+    this.interactionParticleMesh = null;
+    this.interactionParticleMatrix = null;
+    this.interactionParticlePosition = null;
+    this.interactionParticleScale = null;
+    this.interactionParticleSpawnedCount = 0;
+    this.interactionParticleRecycledCount = 0;
+    this.interactionParticleAllocationCount = 0;
+    this.interactionParticleReleaseCount = 0;
+    this.interactionWarmupStatus = 'idle';
+    this.interactionWarmupCount = 0;
+    this.interactionWarmupGeneration = 0;
+    this.interactionWarmupPromise = null;
     this.nextEmitterSerial = 1;
     this.nextAssetSerial = 1;
     this.emitterLoadGeneration = 0;
@@ -593,6 +647,8 @@ class VolumeFireEngineImpl {
       this.suspended = document.hidden;
       this.previousFrameTime = undefined;
       this.accumulator = 0;
+      if (this.suspended) noteFrameIntervalGap('hidden');
+      else resumeFrameIntervalRecording();
       if (this.latestMetrics && this.onMetrics) {
         this.latestMetrics = { ...this.latestMetrics, suspended: this.suspended };
         this.onMetrics(this.latestMetrics);
@@ -695,7 +751,23 @@ class VolumeFireEngineImpl {
 
     document.addEventListener('visibilitychange', this.handleVisibility);
     this.applyControls(this.controlsSnapshot, true);
-    this.onStatus?.('Volume3D prêt · scène restaurable · migration de profil explicite');
+    const warmupMs = await this.prewarmRenderPipeline();
+    this.onStatus?.(
+      `Volume3D prêt · rendu préchauffé ${warmupMs.toFixed(0)} ms · migration de profil explicite`,
+    );
+  }
+
+  async prewarmRenderPipeline() {
+    this.assertAlive();
+    this.onStatus?.('Préchauffage des pipelines de rendu Volume3D…');
+    const startedAt = performance.now();
+    await this.renderer.compileAsync(this.scene, this.camera);
+    this.assertAlive();
+    this.uRenderFrameIndex.value = (this.uRenderFrameIndex.value + 1) % 65_536;
+    this.renderPipeline.render();
+    await this.device.queue.onSubmittedWorkDone();
+    this.assertAlive();
+    return performance.now() - startedAt;
   }
 
   setViewportBackgroundColor(color) {
@@ -2194,6 +2266,125 @@ class VolumeFireEngineImpl {
         vec4(nextDensity, nextTemperature, nextAge, 1),
       ).toWriteOnly();
     })().compute(this.cellCount).setName('volume/resolve-surface-emission');
+
+    // V1 stays outside the historical graph until the first accepted gesture.
+    // The lazy variant replaces (never supplements) the normal resolve for one
+    // or more substeps, so an interaction costs no extra dispatch at rest and
+    // does not allocate a storage buffer while the master flag is off.
+    this.createInteractionResolvePass = (interactionStorage, interactionCount) => Fn(() => {
+      const coord = this.getVoxelCoord(instanceIndex);
+      const uvw = this.coordToUVW(coord);
+      const cell = this.emissionAccumulator.element(instanceIndex);
+      const densityAdded = float(atomicLoad(cell.get('density'))).div(EMISSION_FIXED_POINT);
+      const temperatureAdded = float(atomicLoad(cell.get('temperature'))).div(EMISSION_FIXED_POINT);
+      atomicStore(cell.get('density'), 0);
+      atomicStore(cell.get('temperature'), 0);
+
+      const worldPosition = uvw.sub(0.5).mul(this.uVolumeWorldSize).add(this.uVolumeCenter);
+      const slotDensity = float(0).toVar();
+      const slotTemperature = float(0).toVar();
+      for (const windSlot of this.emitterWindSlots) {
+        const emitterCenter = windSlot.centerRadius.xyz;
+        const emitterRadius = windSlot.centerRadius.w.max(0.15);
+        const emitterActivity = windSlot.activity;
+        const halfHeight = emitterRadius.mul(1.35);
+        const seedOrigin = emitterCenter.sub(vec3(0, halfHeight.mul(0.45), 0));
+        const local = worldPosition.sub(seedOrigin);
+        const radial = length(vec3(local.x, float(0), local.z)).div(emitterRadius);
+        const vertical = local.y.div(halfHeight.mul(1.65));
+        const ellipsoid = length(vec3(radial, vertical.mul(0.9), float(0)));
+        const shell = float(1).sub(smoothstep(float(0.35), float(1.05), ellipsoid));
+        const disk = float(1).sub(smoothstep(
+          emitterRadius.mul(0.3),
+          emitterRadius.mul(1.1),
+          length(vec3(local.x, float(0), local.z)),
+        )).mul(
+          float(1).sub(smoothstep(float(0), halfHeight.mul(0.55), local.y)),
+        );
+        const falloff = max(shell, disk.mul(0.85)).mul(emitterActivity).max(0);
+        const inject = windSlot.emissionInject;
+        const densityScale = inject.x.mul(0.32).max(0);
+        const temperatureScale = inject.y.mul(1.55).max(0);
+        const rateScale = inject.z.max(0.05);
+        slotDensity.addAssign(
+          falloff.mul(this.uDt).mul(densityScale).mul(rateScale),
+        );
+        slotTemperature.addAssign(
+          falloff.mul(this.uDt).mul(temperatureScale).mul(rateScale),
+        );
+      }
+
+      const interactionDensityAdded = float(0).toVar();
+      const interactionDensityRemoved = float(0).toVar();
+      const interactionTemperatureAdded = float(0).toVar();
+      const interactionTemperatureRemoved = float(0).toVar();
+      for (let capsuleIndex = 0; capsuleIndex < MAX_INTERACTION_CAPSULES; capsuleIndex += 1) {
+        If(interactionCount.greaterThan(capsuleIndex), () => {
+          const positionRadius = interactionStorage.element(capsuleIndex * 2);
+          const parameters = interactionStorage.element(capsuleIndex * 2 + 1);
+          const radius = positionRadius.w.max(0.001);
+          const distance = worldPosition.distance(positionRadius.xyz);
+          const influence = float(1).sub(
+            smoothstep(radius.mul(0.15), radius, distance),
+          );
+          const dose = parameters.x.max(0).mul(this.uDt).mul(influence);
+          const kind = parameters.y;
+          If(kind.greaterThan(0.5).and(kind.lessThan(1.5)), () => {
+            interactionDensityAdded.addAssign(dose.mul(0.45));
+            interactionTemperatureAdded.addAssign(dose.mul(16));
+          });
+          If(kind.greaterThan(1.5).and(kind.lessThan(2.5)), () => {
+            interactionDensityRemoved.addAssign(dose.mul(4));
+            interactionTemperatureRemoved.addAssign(dose.mul(18));
+          });
+          If(kind.greaterThan(2.5).and(kind.lessThan(3.5)), () => {
+            interactionDensityAdded.addAssign(dose.mul(2.4));
+            interactionTemperatureAdded.addAssign(dose.mul(0.4));
+          });
+        });
+      }
+
+      const centerSolid = sampleSolid(uvw).a.mul(this.uCollisionsEnabled);
+      const advected = this.dyeAdvectedNode.sample(uvw).level(0);
+      const nextDensity = advected.r
+        .add(densityAdded)
+        .add(slotDensity)
+        .add(interactionDensityAdded)
+        .sub(interactionDensityRemoved)
+        .max(0)
+        .toVar();
+      const nextTemperature = advected.g
+        .add(temperatureAdded)
+        .add(slotTemperature)
+        .add(interactionTemperatureAdded)
+        .sub(interactionTemperatureRemoved)
+        .clamp(0, 12)
+        .toVar();
+      const nextAge = advected.b.toVar();
+      const anyInject = densityAdded.add(slotDensity).add(interactionDensityAdded);
+      If(anyInject.greaterThan(0), () => {
+        nextAge.assign(mix(
+          advected.b,
+          float(0),
+          anyInject.div(max(nextDensity, 0.001)),
+        ));
+      });
+      If(nextDensity.lessThanEqual(0.01), () => nextAge.assign(0));
+      const fluidFraction = float(1).sub(centerSolid);
+      nextDensity.mulAssign(fluidFraction);
+      nextTemperature.mulAssign(fluidFraction);
+      nextAge.mulAssign(fluidFraction);
+      If(centerSolid.greaterThan(0.995), () => {
+        nextDensity.assign(0);
+        nextTemperature.assign(0);
+        nextAge.assign(0);
+      });
+      textureStore(
+        this.dyeResolvedWriteNode,
+        coord,
+        vec4(nextDensity, nextTemperature, nextAge, 1),
+      ).toWriteOnly();
+    })().compute(this.cellCount).setName('volume/resolve-emission-with-local-vfx');
   }
 
   createEmitterPass(record) {
@@ -2423,6 +2614,36 @@ class VolumeFireEngineImpl {
     this.domainFloorGrid = domainGrid;
     this.scene.add(domainGrid);
 
+    const axisSpecs = [
+      { dir: [1, 0, 0], color: 0xdc5a48 },
+      { dir: [0, 1, 0], color: 0x6bb861 },
+      { dir: [0, 0, 1], color: 0x6194db },
+    ];
+    const worldAxes = new THREE.Group();
+    worldAxes.name = 'Volume3D world axes';
+    for (const spec of axisSpecs) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array([0, 0, 0, ...spec.dir]), 3),
+      );
+      const material = new THREE.LineBasicMaterial({
+        color: spec.color,
+        transparent: true,
+        opacity: 0.95,
+        depthTest: false,
+        depthWrite: false,
+      });
+      this.geometries.push(geometry);
+      this.materials.push(material);
+      const line = new THREE.LineSegments(geometry, material);
+      line.renderOrder = 101;
+      worldAxes.add(line);
+    }
+    this.worldAxesHelper = worldAxes;
+    this.worldAxesHelper.visible = Boolean(this.controlsSnapshot?.showWorldAxes);
+    this.scene.add(this.worldAxesHelper);
+
     if (addDefaultEmitter) {
       // Default interactive scene: a ground disk flame (no teapot). Keeps the
       // surface-emission path while guaranteeing upward normals into the volume.
@@ -2630,6 +2851,7 @@ class VolumeFireEngineImpl {
           slot: emitter.slot,
           select: false,
           selectedPrimitiveIds: emitter.selectedPrimitiveIds,
+          material: emitter.material,
           settings: emitter.settings,
           lifecycle: emitter.lifecycle,
           envelope: emitter.envelope,
@@ -2768,6 +2990,7 @@ class VolumeFireEngineImpl {
     const domainKey = [
       metricKey,
       controls.showDomainBounds ? 1 : 0,
+      controls.showWorldAxes ? 1 : 0,
       controls.showEmitterMeshes === false ? 0 : 1,
       controls.showEmitterWireframe === false ? 0 : 1,
     ].join('|');
@@ -2832,6 +3055,23 @@ class VolumeFireEngineImpl {
       this.domainFloorGrid.userData.baseSpan = base;
       const scale = span / Math.max(base, 1e-6);
       this.domainFloorGrid.scale.set(scale, 1, scale);
+    }
+    if (this.worldAxesHelper) {
+      const axisLength = Math.min(
+        4,
+        Math.max(
+          1.25,
+          Math.min(this.volumeWorldSize.x, this.volumeWorldSize.y, this.volumeWorldSize.z) * 0.28,
+        ),
+      );
+      this.worldAxesHelper.visible = Boolean(controls.showWorldAxes);
+      this.worldAxesHelper.position.set(
+        this.volumeCenter.x,
+        this.domainBottomY + 0.03,
+        this.volumeCenter.z,
+      );
+      this.worldAxesHelper.scale.setScalar(axisLength);
+      this.worldAxesHelper.updateMatrixWorld(true);
     }
     // Keep the light-reactive room fitted around the domain shell.
     if (this.studioRoom) {
@@ -3104,6 +3344,21 @@ class VolumeFireEngineImpl {
       fov: this.camera.fov,
       freeFly: Boolean(this.cameraNavigator?.freeFly),
     };
+  }
+
+  panCameraByViewportDelta(deltaX, deltaY, viewportHeight) {
+    if (!this.camera || !this.orbitControls || !this.cameraNavigator) return false;
+    const changed = this.cameraNavigator.panByPixels(
+      deltaX,
+      deltaY,
+      viewportHeight,
+      this.camera,
+      this.orbitControls,
+    );
+    if (!changed) return false;
+    this.clampCameraAboveGround();
+    this.orbitControls.update();
+    return true;
   }
 
   applyCameraPose(pose) {
@@ -3444,6 +3699,18 @@ class VolumeFireEngineImpl {
    * ray / pressure / scale / substep caps. Never mutates user controls.
    */
   applyHybridBudget(controls) {
+    const gpuSampleCount = Math.max(
+      this.gpuComputeSamples.length,
+      this.gpuRenderSamples.length,
+    );
+    const gpuSignal = selectHybridGpuTimingSignal({
+      status: this.gpuTimingStatus,
+      sampleCount: gpuSampleCount,
+      computeP95Ms: percentile(this.gpuComputeSamples, 0.95),
+      renderP95Ms: percentile(this.gpuRenderSamples, 0.95),
+      computeLatestMs: this.lastGpuComputeMs,
+      renderLatestMs: this.lastGpuRenderMs,
+    });
     const next = updateHybridBudget(this.hybridBudget ?? null, {
       policy: this.hybridPolicyOverride ?? controls?.qualityPolicy ?? 'auto',
       allowSimulationAdaptation: controls?.adaptiveSimulationQuality === true,
@@ -3455,9 +3722,9 @@ class VolumeFireEngineImpl {
       fps: this.latestMetrics?.fps,
       frameCpuMs: this.lastFrameCpuMs,
       simulationCpuMs: this.lastSimulationCpuMs,
-      gpuTimingStatus: this.gpuTimingStatus,
-      gpuComputeMs: this.lastGpuComputeMs,
-      gpuRenderMs: this.lastGpuRenderMs,
+      gpuTimingStatus: gpuSignal.status,
+      gpuComputeMs: gpuSignal.computeMs,
+      gpuRenderMs: gpuSignal.renderMs,
       overloadFrames: this.overloadFrames,
       droppedSimulationSeconds: this.droppedSimulationSeconds,
       substeps: this.lastSubsteps,
@@ -4105,6 +4372,8 @@ class VolumeFireEngineImpl {
     this.assertAlive();
     this.rigidMotionCampaignGeneration += 1;
     this.stopScriptedRigidMotion({ restoreBase: true, announce: false });
+    this.discardInteractionCapsules();
+    this.resetInteractionParticles();
     this.renderer.compute(this.clearPrimaryPass);
     this.renderer.compute(this.clearPressurePass);
     this.renderer.compute(this.clearEmissionPass);
@@ -4168,6 +4437,7 @@ class VolumeFireEngineImpl {
     this.running = true;
     this.getControls = getControls;
     this.onMetrics = onMetrics;
+    resumeFrameIntervalRecording();
 
     this.renderer.setAnimationLoop((timeMilliseconds) => {
       if (this.disposed) return;
@@ -4279,17 +4549,19 @@ class VolumeFireEngineImpl {
       let simulationDispatches = 0;
       measureRuntimeScope('volume.simulation-submit', () => {
         if (willSimulate) {
-          const maxAccumulator = SIMULATION_STEP * MAX_SIMULATION_STEPS;
+          // Hitch-aware cap: a missed vsync must not run 4 substeps. Hybrid may
+          // still lower the cap further; leftover time is dropped, not carried.
+          const maxSubsteps = catchUpSubstepLimit(
+            rawDelta,
+            this.hybridBudget?.maxSubsteps ?? MAX_SIMULATION_STEPS,
+          );
+          const maxAccumulator = catchUpAccumulatorSeconds(maxSubsteps);
           const requestedAccumulator = this.accumulator + delta * controls.simulationSpeed;
           if (requestedAccumulator > maxAccumulator) {
             this.droppedSimulationSeconds += requestedAccumulator - maxAccumulator;
             this.overloadFrames += 1;
           }
           this.accumulator = Math.min(requestedAccumulator, maxAccumulator);
-
-          // Hybrid: CPU may lower max substeps when sim/compute-bound so GPU
-          // catch-up does not starve the render queue.
-          const maxSubsteps = this.hybridBudget?.maxSubsteps ?? MAX_SIMULATION_STEPS;
           while (this.accumulator >= SIMULATION_STEP && substeps < maxSubsteps) {
             const nextSimulationTime = this.simulationTime + SIMULATION_STEP;
             this.processEmitterTimeline(controls, nextSimulationTime);
@@ -4335,6 +4607,13 @@ class VolumeFireEngineImpl {
         }
       }
 
+      // V2 is a single fixed CPU-updated instanced-quad pool. It mutates preallocated
+      // typed arrays only while particles are alive and disables its draw when
+      // empty. Visual time follows simulated time and freezes with Pause.
+      this.updateInteractionParticles(
+        controls.paused ? 0 : delta * Math.max(0, controls.simulationSpeed),
+      );
+
       const renderCpuStart = performance.now();
       this.uRenderFrameIndex.value = (this.uRenderFrameIndex.value + 1) % 65_536;
       measureRuntimeScope('volume.render-postprocess', () => this.renderPipeline.render());
@@ -4342,6 +4621,16 @@ class VolumeFireEngineImpl {
       if (controls.paused) this.lastPausedRenderTime = timeMilliseconds;
       this.lastRenderCpuMs = performance.now() - renderCpuStart;
       this.lastFrameCpuMs = performance.now() - frameCpuStart;
+      if (rawDelta > 0) {
+        recordRenderedFrameInterval({
+          intervalMs: rawDelta * 1000,
+          frameCpuMs: this.lastFrameCpuMs,
+          simulationCpuMs: this.lastSimulationCpuMs,
+          renderCpuMs: this.lastRenderCpuMs,
+          backend: 'volume3d',
+          paused: controls.paused,
+        });
+      }
       pushMetricSample(this.frameCpuSamples, this.lastFrameCpuMs);
       pushMetricSample(this.simulationCpuSamples, this.lastSimulationCpuMs);
       pushMetricSample(this.renderCpuSamples, this.lastRenderCpuMs);
@@ -4636,6 +4925,7 @@ class VolumeFireEngineImpl {
     // Stop the animation loop before any resource teardown so no new
     // timestamp queries are scheduled against a dying device.
     this.renderer?.setAnimationLoop(null);
+    this.clearInteractionCapsuleBuffer();
     if (this.collisionBuildTimer !== null) {
       clearTimeout(this.collisionBuildTimer);
       this.collisionBuildTimer = null;
@@ -4651,6 +4941,7 @@ class VolumeFireEngineImpl {
     this.stopScriptedRigidMotion({ restoreBase: false, announce: false });
     this.rigidMotionDiagnostics?.dispose();
     document.removeEventListener('visibilitychange', this.handleVisibility);
+    noteFrameIntervalGap('backend-switch');
     if (this.cameraNavigator) {
       window.removeEventListener('keydown', this.cameraNavigator.handleKeyDown);
       window.removeEventListener('keyup', this.cameraNavigator.handleKeyUp);
@@ -4695,6 +4986,7 @@ attachVolumeCollisionFieldOps(VolumeFireEngineImpl);
 attachVolumeDiagnosticOps(VolumeFireEngineImpl);
 attachVolumeRenderOps(VolumeFireEngineImpl);
 attachVolumeSimulationStepOps(VolumeFireEngineImpl);
+attachVolumeInteractionOps(VolumeFireEngineImpl);
 
 /** Engine instance type including prototype-attached emitter/collision/diagnostic ops. */
 export type VolumeFireEngine = VolumeFireEngineImpl
@@ -4703,7 +4995,8 @@ export type VolumeFireEngine = VolumeFireEngineImpl
   & typeof volumeCollisionFieldOps
   & typeof volumeDiagnosticOps
   & typeof volumeRenderOps
-  & typeof volumeSimulationStepOps;
+  & typeof volumeSimulationStepOps
+  & typeof volumeInteractionOps;
 
 /** Constructible runtime engine with attached modular ops. */
 export const VolumeFireEngine = VolumeFireEngineImpl as unknown as {

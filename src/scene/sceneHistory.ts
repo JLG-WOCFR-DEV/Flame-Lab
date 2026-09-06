@@ -1,4 +1,4 @@
-import type { VolumeSceneDocumentV1 } from '../types';
+import type { VolumeSceneDocument } from '../types';
 import { collectVolumeSceneAssetIds } from './sceneDocument.ts';
 
 export interface SceneHistoryState {
@@ -11,7 +11,7 @@ export interface SceneHistoryState {
 }
 
 interface SceneHistoryEntry {
-  document: VolumeSceneDocumentV1;
+  document: VolumeSceneDocument;
   label: string;
   fingerprint: string;
 }
@@ -35,20 +35,25 @@ interface GestureOptions {
 }
 
 interface ActiveGesture {
-  document: VolumeSceneDocumentV1;
+  document: VolumeSceneDocument;
   label: string;
   key: string;
   matchAnyKey: boolean;
   committed: boolean;
 }
 
-function cloneDocument(document: VolumeSceneDocumentV1): VolumeSceneDocumentV1 {
+function cloneDocument(document: VolumeSceneDocument): VolumeSceneDocument {
   return {
     ...document,
+    realism: { ...document.realism },
     controls: { ...document.controls },
     emitters: document.emitters.map((emitter) => ({
       ...emitter,
       selectedPrimitiveIds: [...emitter.selectedPrimitiveIds],
+      material: {
+        ...emitter.material,
+        overrides: { ...emitter.material.overrides },
+      },
       settings: { ...emitter.settings },
       transform: {
         position: [...emitter.transform.position],
@@ -59,7 +64,7 @@ function cloneDocument(document: VolumeSceneDocumentV1): VolumeSceneDocumentV1 {
   };
 }
 
-function fingerprintDocument(document: VolumeSceneDocumentV1): string {
+function fingerprintDocument(document: VolumeSceneDocument): string {
   return JSON.stringify({
     ...document,
     appVersion: '',
@@ -79,7 +84,7 @@ export class VolumeSceneHistory {
     this.capacity = Math.max(1, Math.min(256, Math.floor(capacity)));
   }
 
-  push(document: VolumeSceneDocumentV1, {
+  push(document: VolumeSceneDocument, {
     label,
     key = label,
     now = Date.now(),
@@ -112,7 +117,7 @@ export class VolumeSceneHistory {
   }
 
   /** Start an explicit user gesture. The snapshot is written lazily on its first mutation. */
-  beginGesture(document: VolumeSceneDocumentV1, {
+  beginGesture(document: VolumeSceneDocument, {
     label,
     key = label,
     matchAnyKey = false,
@@ -138,17 +143,17 @@ export class VolumeSceneHistory {
     return true;
   }
 
-  peekUndo(): VolumeSceneDocumentV1 | null {
+  peekUndo(): VolumeSceneDocument | null {
     const entry = this.past[this.past.length - 1];
     return entry ? cloneDocument(entry.document) : null;
   }
 
-  peekRedo(): VolumeSceneDocumentV1 | null {
+  peekRedo(): VolumeSceneDocument | null {
     const entry = this.future[this.future.length - 1];
     return entry ? cloneDocument(entry.document) : null;
   }
 
-  commitUndo(current: VolumeSceneDocumentV1): VolumeSceneDocumentV1 | null {
+  commitUndo(current: VolumeSceneDocument): VolumeSceneDocument | null {
     const target = this.past.pop();
     if (!target) return null;
     this.future.push({
@@ -160,7 +165,7 @@ export class VolumeSceneHistory {
     return cloneDocument(target.document);
   }
 
-  commitRedo(current: VolumeSceneDocumentV1): VolumeSceneDocumentV1 | null {
+  commitRedo(current: VolumeSceneDocument): VolumeSceneDocument | null {
     const target = this.future.pop();
     if (!target) return null;
     this.past.push({
@@ -198,7 +203,7 @@ export class VolumeSceneHistory {
     return [...ids].sort();
   }
 
-  getDocuments(): VolumeSceneDocumentV1[] {
+  getDocuments(): VolumeSceneDocument[] {
     return [...this.past, ...this.future].map((entry) => cloneDocument(entry.document));
   }
 
@@ -209,7 +214,7 @@ export class VolumeSceneHistory {
   }
 
   private pushCheckpoint(
-    document: VolumeSceneDocumentV1,
+    document: VolumeSceneDocument,
     label: string,
     key: string,
     now: number,

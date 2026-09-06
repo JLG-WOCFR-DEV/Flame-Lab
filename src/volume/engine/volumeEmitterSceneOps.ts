@@ -32,6 +32,10 @@ import {
   VOLUMETRIC_LAYER,
 } from '../volumeEngineConstants';
 import { TeapotGeometry } from 'three/addons/geometries/TeapotGeometry.js';
+import {
+  createSurfaceMaterialAuthorState,
+  sanitizeSurfaceMaterialAuthorState,
+} from '../../interactions/materialPresets';
 
 import type {
   VolumeBrowserBaselineFixture,
@@ -394,6 +398,7 @@ export const volumeEmitterSceneOps = {
     assetId = null,
     sourceFiles = [],
     selectedPrimitiveIds = null,
+    material = createSurfaceMaterialAuthorState(),
     lifecycle = 'burning',
     envelope = 1,
     transform = null,
@@ -441,6 +446,7 @@ export const volumeEmitterSceneOps = {
       catalog,
       info: null,
       selectedPrimitiveIds: selection,
+      material: sanitizeSurfaceMaterialAuthorState(material),
       settings: sanitizeEmitterSettings(settings),
       lifecycle: normalizedLifecycle,
       envelope: normalizedEnvelope,
@@ -484,7 +490,9 @@ export const volumeEmitterSceneOps = {
     record.pointLight.position.copy(record.localCenter);
     record.pointLight.position.y = Math.max(0.35, record.localCenter.y);
     record.pointLight.castShadow = false;
-    record.pointLight.layers.enable(VOLUMETRIC_LAYER);
+    if (!this.profile.cheapVolumeSampling) {
+      record.pointLight.layers.enable(VOLUMETRIC_LAYER);
+    }
     record.root.add(record.pointLight);
     this.createEmitterPass(record);
 
@@ -630,6 +638,7 @@ export const volumeEmitterSceneOps = {
         assetId,
         sourceFiles: files,
         selectedPrimitiveIds: options.selectedPrimitiveIds ?? null,
+        material: options.material ?? createSurfaceMaterialAuthorState(),
         settings: options.settings ?? createEmitterSettingsFromControls(this.controlsSnapshot),
         lifecycle: options.lifecycle ?? 'burning',
         envelope: options.envelope ?? 1,
@@ -739,6 +748,10 @@ export const volumeEmitterSceneOps = {
     const common = {
       select: true,
       selectedPrimitiveIds: [...record.selectedPrimitiveIds],
+      material: {
+        ...record.material,
+        overrides: { ...record.material.overrides },
+      },
       settings: { ...record.settings },
       lifecycle: record.lifecycle,
       envelope: record.envelope,
@@ -857,6 +870,17 @@ export const volumeEmitterSceneOps = {
     }
     this.updateEmitterUniforms(record);
     this.emitEmitterInfo();
+    return this.getEmitterSceneInfo();
+  },
+
+  updateEmitterMaterial(this: VolumeEngineCoreHost, emitterId: string, patch: Parameters<VolumeEngineCoreHost['updateEmitterMaterial']>[1]) {
+    this.assertAlive();
+    const record = this.emitters.get(emitterId);
+    if (!record) return this.getEmitterSceneInfo();
+    record.material = sanitizeSurfaceMaterialAuthorState(patch, record.material);
+    this.bumpEmitterSceneRevision();
+    this.emitEmitterInfo();
+    this.onStatus?.(`${record.catalog.name} · matière ${record.material.presetId} préparée (non simulée).`);
     return this.getEmitterSceneInfo();
   },
 
@@ -1089,6 +1113,10 @@ export const volumeEmitterSceneOps = {
             boundsSize: [0, 0, 0],
             boundsCenter: [0, 0, 0],
           }),
+          material: {
+            ...record.material,
+            overrides: { ...record.material.overrides },
+          },
           settings: { ...record.settings },
           lifecycle: record.lifecycle,
           envelope: record.envelope,
@@ -1159,6 +1187,10 @@ export const volumeEmitterSceneOps = {
         model: record.info
           ? { ...item.model, name: record.info.name, selectedArea: record.info.selectedArea }
           : item.model,
+        material: {
+          ...record.material,
+          overrides: { ...record.material.overrides },
+        },
         settings: { ...record.settings },
         lifecycle: record.lifecycle,
         envelope: record.envelope,

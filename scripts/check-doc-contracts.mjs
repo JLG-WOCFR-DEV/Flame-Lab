@@ -8,6 +8,7 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ACTIVE_VERSION = '0.6.6-alpha.3';
 const PROJECT_STATUS_SCHEMA = 21;
 const RUNTIME_REPORT_SCHEMA = 25;
+const SCENE_DOCUMENT_SCHEMA = 3;
 const GEOMETRIC_REPORT_SCHEMA = 2;
 const BROWSER_API_VERSION = 10;
 const NEXT_MILESTONE = '0.6.6-browser-scripted-rigid-motion-campaign-validation';
@@ -43,6 +44,10 @@ const activeDocs = [
   'docs/VOLUME3D_RUNTIME.md',
   'docs/OBSERVABILITY.md',
   'docs/ROADMAP_ACTIVE.md',
+  'docs/ROADMAP_INTERACTIVE_MATERIALS.md',
+  'docs/BUILD_PROVENANCE.md',
+  'docs/HANDOFF_GROK.md',
+  'docs/ADR_INTERACTIVE_REALISM_LEVELS.md',
   'docs/VALIDATION_0_6_ALPHA.md',
   'docs/DEPENDENCY_STATUS.md',
   'docs/IMPLEMENTATION_STATUS.md',
@@ -99,7 +104,7 @@ async function main() {
   assert.equal(packageJson.version, ACTIVE_VERSION, 'Version package inattendue');
   assert.equal(status.schemaVersion, PROJECT_STATUS_SCHEMA, 'Schema project-status inattendu');
   assert.equal(status.version, ACTIVE_VERSION, 'Version package/status incohérente');
-  assert.equal(status.formats?.sceneDocumentSchema, 1, 'Schema document scène inattendu');
+  assert.equal(status.formats?.sceneDocumentSchema, SCENE_DOCUMENT_SCHEMA, 'Schema document scène inattendu');
   assert.equal(status.formats?.sceneBundleSchema, 2, 'Schema bundle scène inattendu');
   assert.equal(status.formats?.runtimeReportSchema, RUNTIME_REPORT_SCHEMA, 'Schema rapport runtime inattendu');
   assert.equal(status.formats?.browserBaselineTestApiVersion, BROWSER_API_VERSION, 'Version API navigateur inattendue');
@@ -179,6 +184,30 @@ async function main() {
     'apiVersion: 10',
     NEXT_MILESTONE,
   ], 'README');
+
+  requirePhrases(await text('docs/ADR_INTERACTIVE_REALISM_LEVELS.md'), [
+    'visual-vfx-v1',
+    'surface-causal-v1',
+    'reactive-volume-v1',
+    'requestedRealism',
+    'activeRealism',
+    'fallbackReason',
+    'interactiveMaterialsEnabled = false',
+    'aucun readback volumique par frame',
+    '0.6.6-browser-scripted-rigid-motion-campaign-validation',
+  ], 'ADR réalisme interactif');
+
+  requirePhrases(await text('docs/ROADMAP_INTERACTIVE_MATERIALS.md'), [
+    'ADR_INTERACTIVE_REALISM_LEVELS.md',
+    'Visuel',
+    'Matériau',
+    'Réactif',
+    'requestedRealism',
+    'activeRealism',
+    'fallbackReason',
+    'N0',
+    'M9',
+  ], 'Roadmap matières interactives');
 
   requirePhrases(await text('START_HERE.md'), [
     ACTIVE_VERSION,

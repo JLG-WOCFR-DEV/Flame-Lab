@@ -40,6 +40,8 @@ assert.match(mixinSource, /advectionBatch\.push\(this\.divergenceRawPass, this\.
 assert.match(mixinSource, /projectionBatch\.push\(this\.projectPass, this\.advectDyePass\)/);
 assert.match(mixinSource, /this\.renderer\.compute\(computeBatch\)/);
 assert.match(mixinSource, /this\.renderer\.compute\(group\.nodes\)/);
+assert.match(mixinSource, /interactionPending \? this\.interactionResolvePass : this\.resolveEmissionPass/);
+assert.match(mixinSource, /if \(interactionPending\) this\.consumeInteractionCapsules\(\)/);
 
 function makePass(name) {
   return { name, count: 0 };
@@ -91,6 +93,10 @@ function makeHost(overrides = {}) {
     maccormackCorrectDyePass: makePass('mac-correct'),
     maccormackCommitDyePass: makePass('mac-commit'),
     resolveEmissionPass: makePass('resolve'),
+    interactionResolvePass: makePass('interaction-resolve'),
+    interactiveMaterialsEnabled: false,
+    interactionCapsuleCount: 0,
+    consumeInteractionCapsules() {},
     downsampleCoarseDensityPass: makePass('occupancy'),
     hybridBudget: { effectivePressureIterations: 2 },
     emitters: new Map([['e0', emitter]]),
@@ -165,8 +171,34 @@ assert.deepEqual(
 assert.equal(macHost.simulationBatches.emission.length, 0);
 assert.equal(macCount, 3 + 2 + 2 + 2 + 6 + 1, 'clear + vorticity + jacobi + maccormack + core + occupancy');
 
+let consumedInteractions = 0;
+const interactionHost = makeHost({
+  emitters: new Map(),
+  interactiveMaterialsEnabled: true,
+  interactionCapsuleCount: 3,
+  consumeInteractionCapsules() {
+    consumedInteractions += 1;
+  },
+});
+const interactionCount = volumeSimulationStepOps.encodeSimulationStep.call(interactionHost, {
+  simulationSpeed: 1,
+  turbulence: 0,
+  vorticityConfinement: 0,
+  pressureIterations: 2,
+  advectionScheme: 'semi-lagrangian',
+  emissionEnabled: false,
+});
+assert.deepEqual(
+  interactionHost.simulationBatches.emission.map((pass) => pass.name),
+  ['interaction-resolve'],
+  'pending capsules replace the historical resolve even without an active emitter',
+);
+assert.equal(interactionCount, 2 + 6 + 1 + 1, 'core + local resolve + occupancy');
+assert.equal(consumedInteractions, 1);
+assert.equal(interactionHost.lastResolveDispatched, true);
+
 console.log(
-  '[volume-simulation-step:behavior] mixin attach, ordre des groupes et un compute() hors capture vérifiés.',
+  '[volume-simulation-step:behavior] groupes, submit unique et remplacement resolve VFX borné vérifiés.',
 );
 } finally {
   await vite.close();

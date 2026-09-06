@@ -13,6 +13,8 @@ import {
   VOLUME_PARAMETER_DESCRIPTORS,
   type NumericParameterDescriptor,
 } from './parameterDescriptors';
+import { VOLUME_CONTROL_GROUPS } from './volumeControlConfig';
+import { applyVolumeControlGroup } from './volumePanelShared';
 
 export type VolumeDialFolder = 'Fluide' | 'Rendu' | 'Solides';
 
@@ -75,6 +77,7 @@ const ADVANCED_DIAL_KEYS = new Set(
 );
 
 const CREATION_HIDDEN_DIAL_NODES = new Set([
+  // Budget (ray / scale / pression) : curseur Fichier + paliers manuels, pas DialKit.
   'budgetRendu',
   'projectionFluide',
   'fuméeEtOmbres',
@@ -82,8 +85,15 @@ const CREATION_HIDDEN_DIAL_NODES = new Set([
   'schémaAdvection',
   'adaptationSimulation',
   'politiqueQualité',
-  'débruitage',
   'modeComposite',
+]);
+
+/** Native ranges that must not overlay DialKit once Création hides `budgetRendu`. */
+export const CREATION_HIDDEN_DIAL_SLIDER_KEYS = new Set<VolumeDialSliderKey>([
+  'raySteps',
+  'renderScale',
+  'denoiseStrength',
+  'pressureIterations',
 ]);
 
 export function filterDialTree(value: unknown, audience: WorkbenchAudienceMode): unknown {
@@ -97,7 +107,7 @@ export function filterDialTree(value: unknown, audience: WorkbenchAudienceMode):
       filtered
       && typeof filtered === 'object'
       && !Array.isArray(filtered)
-      && Object.keys(filtered as object).length === 0
+      && Object.keys(filtered as object).every((key) => key === '_collapsed' || key === 'réinit')
     ) {
       continue;
     }
@@ -106,28 +116,86 @@ export function filterDialTree(value: unknown, audience: WorkbenchAudienceMode):
   return next;
 }
 
+const DIAL_RESET_ACTION = { type: 'action' as const, label: 'Réinit.' };
+
+function dialFolder(open: boolean, body: Record<string, unknown>) {
+  return open
+    ? { réinit: DIAL_RESET_ACTION, ...body }
+    : { _collapsed: true, réinit: DIAL_RESET_ACTION, ...body };
+}
+
+type VolumeChange = <Key extends keyof VolumeControls>(
+  key: Key,
+  value: VolumeControls[Key],
+) => void;
+
+export const VOLUME_DIAL_FOLDER_RESETS: Record<VolumeDialFolder, Record<string, Partial<VolumeControls>>> = {
+  Fluide: {
+    'dynamique.réinit': VOLUME_CONTROL_GROUPS.fluidDynamics,
+    'durées.réinit': VOLUME_CONTROL_GROUPS.fluidLifespan,
+    'émission.réinit': VOLUME_CONTROL_GROUPS.fluidEmission,
+  },
+  Rendu: {
+    'budgetRendu.réinit': {
+      ...VOLUME_CONTROL_GROUPS.lookRay,
+      denoise: VOLUME_CONTROL_GROUPS.quality.denoise,
+      denoiseStrength: VOLUME_CONTROL_GROUPS.quality.denoiseStrength,
+    },
+    'projectionFluide.réinit': {
+      simulationQuality: VOLUME_CONTROL_GROUPS.quality.simulationQuality,
+      pressureIterations: VOLUME_CONTROL_GROUPS.quality.pressureIterations,
+      adaptiveSimulationQuality: VOLUME_CONTROL_GROUPS.quality.adaptiveSimulationQuality,
+      advectionScheme: VOLUME_CONTROL_GROUPS.quality.advectionScheme,
+    },
+    'feuEtCouleur.réinit': VOLUME_CONTROL_GROUPS.lookFire,
+    'fuméeEtOmbres.réinit': VOLUME_CONTROL_GROUPS.lookShadow,
+    'postProcess.réinit': VOLUME_CONTROL_GROUPS.lookPost,
+    'lumières.réinit': VOLUME_CONTROL_GROUPS.lookLights,
+  },
+  Solides: {
+    'réinit': VOLUME_CONTROL_GROUPS.collisionsResponse,
+  },
+};
+
+export function applyVolumeDialAction(
+  folder: VolumeDialFolder,
+  path: string,
+  onChange: VolumeChange,
+): void {
+  const patch = VOLUME_DIAL_FOLDER_RESETS[folder][path];
+  if (patch && Object.keys(patch).length > 0) {
+    applyVolumeControlGroup(onChange, patch);
+  }
+}
+
 export function fluidConfig(controls: VolumeControls) {
   const d = VOLUME_PARAMETER_DESCRIPTORS;
   return {
-    [descriptorDialKey(d.buoyancy)]: descriptorDialRange(d.buoyancy, controls.buoyancy),
-    [descriptorDialKey(d.smokeWeight)]: descriptorDialRange(d.smokeWeight, controls.smokeWeight),
-    [descriptorDialKey(d.turbulence)]: descriptorDialRange(d.turbulence, controls.turbulence),
-    [descriptorDialKey(d.turbulenceDecay)]: descriptorDialRange(d.turbulenceDecay, controls.turbulenceDecay),
-    [descriptorDialKey(d.turbulenceFrequency)]: descriptorDialRange(d.turbulenceFrequency, controls.turbulenceFrequency),
-    [descriptorDialKey(d.vorticityConfinement)]: descriptorDialRange(d.vorticityConfinement, controls.vorticityConfinement),
-    [descriptorDialKey(d.velocityDamping)]: descriptorDialRange(d.velocityDamping, controls.velocityDamping),
-    [descriptorDialKey(d.smokeLifespan)]: descriptorDialRange(d.smokeLifespan, controls.smokeLifespan),
-    [descriptorDialKey(d.fireLifespan)]: descriptorDialRange(d.fireLifespan, controls.fireLifespan),
-    [descriptorDialKey(d.smokeDensity)]: descriptorDialRange(d.smokeDensity, controls.smokeDensity),
-    [descriptorDialKey(d.temperature)]: descriptorDialRange(d.temperature, controls.temperature),
-    [descriptorDialKey(d.surfaceEmissionRate)]: descriptorDialRange(d.surfaceEmissionRate, controls.surfaceEmissionRate),
+    dynamique: dialFolder(false, {
+      [descriptorDialKey(d.buoyancy)]: descriptorDialRange(d.buoyancy, controls.buoyancy),
+      [descriptorDialKey(d.smokeWeight)]: descriptorDialRange(d.smokeWeight, controls.smokeWeight),
+      [descriptorDialKey(d.turbulence)]: descriptorDialRange(d.turbulence, controls.turbulence),
+      [descriptorDialKey(d.turbulenceDecay)]: descriptorDialRange(d.turbulenceDecay, controls.turbulenceDecay),
+      [descriptorDialKey(d.turbulenceFrequency)]: descriptorDialRange(d.turbulenceFrequency, controls.turbulenceFrequency),
+      [descriptorDialKey(d.vorticityConfinement)]: descriptorDialRange(d.vorticityConfinement, controls.vorticityConfinement),
+      [descriptorDialKey(d.velocityDamping)]: descriptorDialRange(d.velocityDamping, controls.velocityDamping),
+    }),
+    durées: dialFolder(false, {
+      [descriptorDialKey(d.smokeLifespan)]: descriptorDialRange(d.smokeLifespan, controls.smokeLifespan),
+      [descriptorDialKey(d.fireLifespan)]: descriptorDialRange(d.fireLifespan, controls.fireLifespan),
+    }),
+    émission: dialFolder(true, {
+      [descriptorDialKey(d.smokeDensity)]: descriptorDialRange(d.smokeDensity, controls.smokeDensity),
+      [descriptorDialKey(d.temperature)]: descriptorDialRange(d.temperature, controls.temperature),
+      [descriptorDialKey(d.surfaceEmissionRate)]: descriptorDialRange(d.surfaceEmissionRate, controls.surfaceEmissionRate),
+    }),
   };
 }
 
 export function lookConfig(controls: VolumeControls) {
   const d = VOLUME_PARAMETER_DESCRIPTORS;
   return {
-    budgetRendu: {
+    budgetRendu: dialFolder(false, {
       politiqueQualité: {
         type: 'select' as const,
         options: [
@@ -140,10 +208,8 @@ export function lookConfig(controls: VolumeControls) {
       [descriptorDialKey(d.renderScale)]: descriptorDialRange(d.renderScale, controls.renderScale),
       débruitage: controls.denoise,
       [descriptorDialKey(d.denoiseStrength)]: descriptorDialRange(d.denoiseStrength, controls.denoiseStrength),
-    },
-    // All folders start expanded so the panel scrolls as one list — no
-    // accordion hunting to reach fire / shadow / post / lights.
-    projectionFluide: {
+    }),
+    projectionFluide: dialFolder(false, {
       [descriptorDialKey(d.simulationQuality)]: descriptorDialRange(
         d.simulationQuality,
         controls.simulationQuality,
@@ -158,8 +224,8 @@ export function lookConfig(controls: VolumeControls) {
         ],
         default: controls.advectionScheme,
       },
-    },
-    feuEtCouleur: {
+    }),
+    feuEtCouleur: dialFolder(true, {
       [descriptorDialKey(d.fireIntensity)]: descriptorDialRange(d.fireIntensity, controls.fireIntensity),
       [descriptorDialKey(d.glowSpread)]: descriptorDialRange(d.glowSpread, controls.glowSpread),
       [descriptorDialKey(d.exposure)]: descriptorDialRange(d.exposure, controls.exposure),
@@ -177,13 +243,13 @@ export function lookConfig(controls: VolumeControls) {
       couleurDépart: controls.fireStartColor,
       couleurMilieu: controls.fireMidColor,
       couleurFin: controls.fireEndColor,
-    },
-    fuméeEtOmbres: {
+    }),
+    fuméeEtOmbres: dialFolder(false, {
       [descriptorDialKey(d.shadowAbsorption)]: descriptorDialRange(d.shadowAbsorption, controls.shadowAbsorption),
       [descriptorDialKey(d.shadowAmbient)]: descriptorDialRange(d.shadowAmbient, controls.shadowAmbient),
       [descriptorDialKey(d.multiScattering)]: descriptorDialRange(d.multiScattering, controls.multiScattering),
-    },
-    postProcess: {
+    }),
+    postProcess: dialFolder(false, {
       bloom: controls.bloom,
       [descriptorDialKey(d.bloomStrength)]: descriptorDialRange(d.bloomStrength, controls.bloomStrength),
       modeComposite: {
@@ -194,17 +260,18 @@ export function lookConfig(controls: VolumeControls) {
         ],
         default: controls.compositeMode,
       },
-    },
-    lumières: {
+    }),
+    lumières: dialFolder(false, {
       [descriptorDialKey(d.pointLightIntensity)]: descriptorDialRange(d.pointLightIntensity, controls.pointLightIntensity),
       [descriptorDialKey(d.keyLightIntensity)]: descriptorDialRange(d.keyLightIntensity, controls.keyLightIntensity),
-    },
+    }),
   };
 }
 
 export function solidsConfig(controls: VolumeControls) {
   const d = VOLUME_PARAMETER_DESCRIPTORS;
   return {
+    réinit: DIAL_RESET_ACTION,
     [descriptorDialKey(d.collisionSlip)]: descriptorDialRange(d.collisionSlip, controls.collisionSlip),
     [descriptorDialKey(d.collisionPushOut)]: descriptorDialRange(d.collisionPushOut, controls.collisionPushOut),
     [descriptorDialKey(d.collisionMinimumFluidFraction)]: descriptorDialRange(d.collisionMinimumFluidFraction, controls.collisionMinimumFluidFraction),
@@ -248,18 +315,24 @@ export function collectVolumeDialSnapshot(
         controls.surfaceEmissionRate,
       ].join('|'),
       values: {
-        [descriptorDialKey(d.buoyancy)]: controls.buoyancy,
-        [descriptorDialKey(d.smokeWeight)]: controls.smokeWeight,
-        [descriptorDialKey(d.turbulence)]: controls.turbulence,
-        [descriptorDialKey(d.turbulenceDecay)]: controls.turbulenceDecay,
-        [descriptorDialKey(d.turbulenceFrequency)]: controls.turbulenceFrequency,
-        [descriptorDialKey(d.vorticityConfinement)]: controls.vorticityConfinement,
-        [descriptorDialKey(d.velocityDamping)]: controls.velocityDamping,
-        [descriptorDialKey(d.smokeLifespan)]: controls.smokeLifespan,
-        [descriptorDialKey(d.fireLifespan)]: controls.fireLifespan,
-        [descriptorDialKey(d.smokeDensity)]: controls.smokeDensity,
-        [descriptorDialKey(d.temperature)]: controls.temperature,
-        [descriptorDialKey(d.surfaceEmissionRate)]: controls.surfaceEmissionRate,
+        dynamique: {
+          [descriptorDialKey(d.buoyancy)]: controls.buoyancy,
+          [descriptorDialKey(d.smokeWeight)]: controls.smokeWeight,
+          [descriptorDialKey(d.turbulence)]: controls.turbulence,
+          [descriptorDialKey(d.turbulenceDecay)]: controls.turbulenceDecay,
+          [descriptorDialKey(d.turbulenceFrequency)]: controls.turbulenceFrequency,
+          [descriptorDialKey(d.vorticityConfinement)]: controls.vorticityConfinement,
+          [descriptorDialKey(d.velocityDamping)]: controls.velocityDamping,
+        },
+        durées: {
+          [descriptorDialKey(d.smokeLifespan)]: controls.smokeLifespan,
+          [descriptorDialKey(d.fireLifespan)]: controls.fireLifespan,
+        },
+        émission: {
+          [descriptorDialKey(d.smokeDensity)]: controls.smokeDensity,
+          [descriptorDialKey(d.temperature)]: controls.temperature,
+          [descriptorDialKey(d.surfaceEmissionRate)]: controls.surfaceEmissionRate,
+        },
       },
     };
   }
@@ -357,10 +430,11 @@ export function collectVolumeDialSnapshot(
   };
 }
 
-type VolumeChange = <Key extends keyof VolumeControls>(
-  key: Key,
-  value: VolumeControls[Key],
-) => void;
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
 
 function pushNumber(
   onChange: VolumeChange,
@@ -383,18 +457,21 @@ export function applyVolumeDialValues(
 ): void {
   const d = VOLUME_PARAMETER_DESCRIPTORS;
   if (folder === 'Fluide') {
-    pushNumber(onChange, d.buoyancy, 'buoyancy', values[descriptorDialKey(d.buoyancy)], controls.buoyancy);
-    pushNumber(onChange, d.smokeWeight, 'smokeWeight', values[descriptorDialKey(d.smokeWeight)], controls.smokeWeight);
-    pushNumber(onChange, d.turbulence, 'turbulence', values[descriptorDialKey(d.turbulence)], controls.turbulence);
-    pushNumber(onChange, d.turbulenceDecay, 'turbulenceDecay', values[descriptorDialKey(d.turbulenceDecay)], controls.turbulenceDecay);
-    pushNumber(onChange, d.turbulenceFrequency, 'turbulenceFrequency', values[descriptorDialKey(d.turbulenceFrequency)], controls.turbulenceFrequency);
-    pushNumber(onChange, d.vorticityConfinement, 'vorticityConfinement', values[descriptorDialKey(d.vorticityConfinement)], controls.vorticityConfinement);
-    pushNumber(onChange, d.velocityDamping, 'velocityDamping', values[descriptorDialKey(d.velocityDamping)], controls.velocityDamping);
-    pushNumber(onChange, d.smokeLifespan, 'smokeLifespan', values[descriptorDialKey(d.smokeLifespan)], controls.smokeLifespan);
-    pushNumber(onChange, d.fireLifespan, 'fireLifespan', values[descriptorDialKey(d.fireLifespan)], controls.fireLifespan);
-    pushNumber(onChange, d.smokeDensity, 'smokeDensity', values[descriptorDialKey(d.smokeDensity)], controls.smokeDensity);
-    pushNumber(onChange, d.temperature, 'temperature', values[descriptorDialKey(d.temperature)], controls.temperature);
-    pushNumber(onChange, d.surfaceEmissionRate, 'surfaceEmissionRate', values[descriptorDialKey(d.surfaceEmissionRate)], controls.surfaceEmissionRate);
+    const dynamique = asRecord(values.dynamique);
+    const durées = asRecord(values.durées);
+    const émission = asRecord(values.émission);
+    pushNumber(onChange, d.buoyancy, 'buoyancy', dynamique[descriptorDialKey(d.buoyancy)], controls.buoyancy);
+    pushNumber(onChange, d.smokeWeight, 'smokeWeight', dynamique[descriptorDialKey(d.smokeWeight)], controls.smokeWeight);
+    pushNumber(onChange, d.turbulence, 'turbulence', dynamique[descriptorDialKey(d.turbulence)], controls.turbulence);
+    pushNumber(onChange, d.turbulenceDecay, 'turbulenceDecay', dynamique[descriptorDialKey(d.turbulenceDecay)], controls.turbulenceDecay);
+    pushNumber(onChange, d.turbulenceFrequency, 'turbulenceFrequency', dynamique[descriptorDialKey(d.turbulenceFrequency)], controls.turbulenceFrequency);
+    pushNumber(onChange, d.vorticityConfinement, 'vorticityConfinement', dynamique[descriptorDialKey(d.vorticityConfinement)], controls.vorticityConfinement);
+    pushNumber(onChange, d.velocityDamping, 'velocityDamping', dynamique[descriptorDialKey(d.velocityDamping)], controls.velocityDamping);
+    pushNumber(onChange, d.smokeLifespan, 'smokeLifespan', durées[descriptorDialKey(d.smokeLifespan)], controls.smokeLifespan);
+    pushNumber(onChange, d.fireLifespan, 'fireLifespan', durées[descriptorDialKey(d.fireLifespan)], controls.fireLifespan);
+    pushNumber(onChange, d.smokeDensity, 'smokeDensity', émission[descriptorDialKey(d.smokeDensity)], controls.smokeDensity);
+    pushNumber(onChange, d.temperature, 'temperature', émission[descriptorDialKey(d.temperature)], controls.temperature);
+    pushNumber(onChange, d.surfaceEmissionRate, 'surfaceEmissionRate', émission[descriptorDialKey(d.surfaceEmissionRate)], controls.surfaceEmissionRate);
     return;
   }
   if (folder === 'Solides') {

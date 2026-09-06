@@ -9,6 +9,11 @@ Le dépôt contient deux backends complémentaires :
 
 Version active : **`0.6.6-alpha.3`**.
 
+RV1–RV7 sont livrés. V3 Safe 5× est recertifié en exact-raf après le cap de
+rattrapage ; voir [HANDOFF_GROK.md](docs/HANDOFF_GROK.md). La gate
+Windows/NVIDIA reste
+`0.6.6-browser-scripted-rigid-motion-campaign-validation`.
+
 ## Démarrage
 
 Prérequis : Node.js 22.12 ou supérieur et un navigateur WebGPU accessible sur `localhost` ou en HTTPS.
@@ -26,6 +31,147 @@ La chaîne Slang du backend Planar2D reste séparée :
 ```bash
 SLANGC=/chemin/vers/slangc npm run shader:build
 ```
+
+### Application macOS Electron
+
+Une cible Electron 44 ARM64 emballe le même build WebGPU dans une application
+macOS dont le renderer Chromium est sandboxé :
+
+```bash
+npm run desktop:build
+npm run desktop:smoke
+npm run desktop:package   # release-electron/mac-arm64/Flame Lab.app
+npm run desktop:dist      # DMG + ZIP ARM64
+```
+
+Le banc de rendu local mesure la cadence active et capture deux images après
+pause explicite, sans ajouter de readback à la boucle par frame :
+
+```bash
+npm run volume-look:diagnose -- --label macos-current
+```
+
+La baseline d’interaction pré-V0 GPU se lance dans Electron visible avec un
+profil isolé :
+
+```bash
+npm run interaction-performance:gate
+npm run interaction-baseline:run -- --scenario stationary-emission --quality balanced --repetition 1
+npm run interaction-baseline:aggregate -- --scenario stationary-emission --quality balanced
+node scripts/run-interaction-performance-baseline-electron.mjs --matrix
+```
+
+Le script court `interaction-performance:gate` vérifie la télémétrie et le
+lifecycle Balanced, sans SLA FPS. Balanced publie toujours p95/p99. Le contrat
+Safe impose 55 FPS p50 et 20 ms p95 ; pour le tester :
+
+```bash
+npm run interaction-baseline:run -- --scenario stationary-emission --quality safe --repetition 1 --assert-interactive
+```
+
+### Preuves courantes — 2026-09-05, Apple Metal
+
+Méthode `exact-raf-intervals-v1`, schéma de campagne 3. Un rebuild produit
+une nouvelle identité ; ne pas recopier un hash après recompilation.
+
+- **Safe stationnaire 5×20 s** (build `05c194bfb7737eca…`) : pass. 5972
+  intervalles rAF, FPS p50 59,952, p95 17,60 ms. Budget Safe 55 FPS p50 /
+  20 ms p95 conservé. Non rejoué après le cap de rattrapage.
+- **V3 Safe 5×** (build `a98b50ef46c4e184…` / sorties `3968906e69566df0…`) :
+  pass. 217/217 gestes, premier geste p50 68 ms, burst p95 17,5 ms, idle-after
+  p95 17,5 ms, pic 78/512, device lost 0. Les cinq répétitions passent,
+  y compris le repos après rafale. Seuils inchangés. Ce n’est pas un A/B
+  contrôlé contre le NO-GO RV6 (build différent).
+- **Matrice huit scénarios × Safe/Balanced** : non rejouée. Les 80 fenêtres
+  sous `da1a35382cdb1583` restent historiques (HUD ~2 Hz, build non attesté).
+- **Windows 11 / NVIDIA** : inchangé.
+
+Sur ce Mac/Metal, la correction historique du profil Balanced (ombre interne
+interactive, ombre volumétrique complète conservée en Référence/Cinéma) a
+fait passer cinq runs stationnaires de 38,71 à 59,95 FPS p50 et de 34,10 à
+17,60 ms de frame p95. C’est une observation locale, pas un SLA multi-GPU.
+Balanced varie selon la charge et reste un profil de mesure.
+
+Le transport V0 des interactions locales se vérifie séparément :
+
+```bash
+npm run interaction-capsules:behavior
+```
+
+Il teste un layout fixe de huit capsules, l’allocation Three paresseuse, le
+drain borné et la libération par master flag. V1 les lit maintenant dans une
+variante du resolve qui remplace la passe historique uniquement pendant un
+geste : chaleur, refroidissement et combustible sont localisés, mais restent
+des effets VFX sans extinction ou combustion physique. Le pont objet entier
+reste le fallback. V2 ajoute un pool fixe de 512 quads instanciés pour les
+gouttes, étincelles et braises : un draw maximum lorsqu’il est actif, aucun
+draw à vide, et une densité adaptée au profil de qualité. L’activation d’un
+outil préchauffe les deux pipelines avant le premier geste. Vérifications :
+
+```bash
+npm run interaction-particles:behavior
+npm run interaction-vfx:run -- --quality safe --repetition 1
+npm run interaction-vfx:aggregate -- --quality safe
+```
+
+La campagne V3 macOS/Metal 5× archivée sous l’empreinte source `bc7bd713f14fd140`
+reste historique : 250 gestes sur 250, premier geste médian 46 ms, 59,95 FPS
+p50, 18,50 ms de frame p95 échantillonné (~2 Hz) et +0,38 % de variation
+pendant la rafale. La [review du 2026-09-05](docs/CODE_REVIEW_2026_09_05.md)
+a rouvert cette certification (build non attesté, frames sous-échantillonnées,
+agrégateur trop permissif). RV1–RV5 ont corrigé ces contrats ; RV6 a rejoué V3 Safe 5× en exact-raf et a
+produit un **NO-GO** (repos après rafale, répétition 4) sur
+`05c194bfb7737eca…`. Après le cap de rattrapage, V3 Safe 5× **passe** sur
+`a98b50ef46c4e184…` (idle-after p95 17,5 ms). Les nombres HUD historiques
+ne remplacent pas ce verdict.
+
+La [provenance des builds](docs/BUILD_PROVENANCE.md) est implémentée et
+vérifiée par un smoke Electron. Les rapports v3 exigent un manifeste, les
+mêmes options de compilation, un handshake renderer et des intervalles rAF
+exacts. Les anciennes mesures v1/v2 ne deviennent pas attestées
+rétroactivement. Avant une nouvelle campagne :
+
+```bash
+npm run desktop:build
+npm run build-provenance:check
+```
+
+Rollback de build :
+
+```bash
+VITE_INTERACTIVE_MATERIALS=0 npm run desktop:build
+```
+
+Le développement réutilise le serveur Vite géré par Portly sur le port 5199 :
+
+```bash
+portly status --json
+npm run desktop:dev
+```
+
+Voir [`docs/ELECTRON_MACOS.md`](docs/ELECTRON_MACOS.md) pour le modèle de
+sécurité, la signature/notarisation et les limites de validation.
+
+En Volume3D, les menus compacts **Qualité** et **Réalisme** sont indépendants.
+Le niveau Visuel est actuellement le seul moteur actif ; demander Matériau ou
+Réactif conserve l’intention dans la scène mais affiche un fallback explicite.
+L’overlay **Scène** garde l’ajout de flamme direct et rassemble primitives,
+fixture et imports dans le menu compact **+ Objet**.
+L’onglet **Sélection** sépare maintenant **Matière** de **Source VFX** : preset,
+charge initiale et humidité sont sauvegardés dans le document logique v3,
+tandis que les coefficients avancés restent repliés en mode Labo. Les scènes
+v1/v2 sans champ matière migrent vers une matière non combustible, sans
+activation physique implicite ; RV4 doit encore ignorer les clés matière
+futures présentes dans une ancienne scène et RV5 protéger le preset Non
+combustible des overrides contradictoires. Le conteneur `.flame-scene` reste
+en version 2.
+La palette du viewport permet de viser un objet avec Allumer, Eau ou
+Combustible. Ces gestes modifient la source VFX entière et une zone locale du
+volume, en le disant explicitement ; les particules sont bornées et
+décoratives, tandis que matière persistante et extinction physique restent
+planifiées.
+Voir [`docs/ADR_INTERACTIVE_REALISM_LEVELS.md`](docs/ADR_INTERACTIVE_REALISM_LEVELS.md)
+et la [`roadmap d’interactions`](docs/ROADMAP_INTERACTIVE_MATERIALS.md).
 
 > Les dépendances npm exactes sont installées et verrouillées. `validate:project`, le typecheck TypeScript 7 et le build Vite 8 passent sur macOS Apple Silicon. Un smoke Chrome/Metal couvre Volume3D, DialKit et Planar2D ; la compilation Slang réelle et la gate Windows 11 / NVIDIA restent à exécuter.
 

@@ -8,9 +8,10 @@ import type {
   VolumeEmitterSettings,
   VolumeFieldMigrationMode,
   VolumeQuality,
-  VolumeSceneDocumentV1,
+  VolumeSceneDocument,
   VolumeSceneSessionSnapshot,
 } from '../types';
+import type { VolumeRealismModelId } from '../interactions/realism';
 import { FLAME_LAB_VERSION } from '../version';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
 
@@ -102,9 +103,10 @@ export function patchVolumeSnapshotForTarget(
 export function createVolumeWorkspaceDocument(input: {
   controls: VolumeControls;
   quality: VolumeQuality;
+  requestedRealism: VolumeRealismModelId;
   fieldMigrationMode: VolumeFieldMigrationMode;
   emitterScene: VolumeEmitterSceneInfo;
-}): VolumeSceneDocumentV1 {
+}): VolumeSceneDocument {
   return createVolumeSceneDocument({
     appVersion: FLAME_LAB_VERSION,
     ...input,
@@ -112,9 +114,9 @@ export function createVolumeWorkspaceDocument(input: {
 }
 
 export function createVolumeHistoryRestoreDocument(
-  document: VolumeSceneDocumentV1,
+  document: VolumeSceneDocument,
   savedAt = new Date(),
-): VolumeSceneDocumentV1 {
+): VolumeSceneDocument {
   return {
     ...document,
     appVersion: FLAME_LAB_VERSION,

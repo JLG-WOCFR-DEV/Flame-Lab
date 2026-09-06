@@ -36,9 +36,9 @@ export interface VolumeQualityProfile {
   maxSurfaceSamples: number;
   /** Interactive Safe turns denoise off by default (user can re-enable). */
   defaultDenoise: boolean;
-  /** Bloom stays on for look; strength remains user-controlled. */
+  /** Whether the profile enables the optional bloom post-pass by default. */
   defaultBloom: boolean;
-  /** Performance (safe) turns RCAS on by default to restore micro-contrast at low scale. */
+  /** Whether the profile enables the optional RCAS post-pass by default. */
   defaultSharpen: boolean;
   defaultSharpenAmount: number;
   /** Cap devicePixelRatio for the volume canvas. */
@@ -52,8 +52,8 @@ export interface VolumeQualityProfile {
    */
   shadowsEnabled: boolean;
   /**
-   * Skip per-step snoise + velocity warp in the volume raymarch (and use one
-   * in-scatter shadow tap). Interactive only — fidelity keeps the full look.
+   * Use the interactive one-tap in-scatter shadow and simpler transmission.
+   * Detailed density/emission sampling remains shared across visible terms.
    */
   cheapVolumeSampling: boolean;
   estimatedTextureMiB: number;
@@ -142,18 +142,19 @@ function profile(
 
 const INTERACTIVE_RENDER: VolumeQualityRenderDefaults = {
   defaultDenoise: false,
-  // Soft bloom is cheap relative to raymarch and restores fire glow after
-  // shadows/cheap-sampling cuts. Denoise stays off (full-screen blur).
-  defaultBloom: true,
-  // Low renderScale needs RCAS so silhouettes do not read as soap.
-  defaultSharpen: true,
+  // Bounded emission already supplies a readable glow. Keep the optional
+  // bloom pass off on Performance; look presets can enable it explicitly.
+  defaultBloom: false,
+  // Stable midpoint sampling already keeps the interactive silhouette legible;
+  // RCAS would accentuate ray-step contours and add a full-screen pass.
+  defaultSharpen: false,
   defaultSharpenAmount: 0.5,
   maxPixelRatio: 1.5,
   shadowMapSize: 512,
   shadowsEnabled: false,
-  // Full volume sampling again: cheap path left only a flat emissive disk
-  // (no rising plume) on Safe interactive — keep shadows off for perf.
-  cheapVolumeSampling: false,
+  // Interactive keeps detailed shared sampling, with a single internal
+  // shadow tap and simplified transmission.
+  cheapVolumeSampling: true,
 };
 
 const VALIDATION_RENDER: VolumeQualityRenderDefaults = {
@@ -164,7 +165,10 @@ const VALIDATION_RENDER: VolumeQualityRenderDefaults = {
   defaultSharpenAmount: 0.35,
   maxPixelRatio: 2,
   shadowMapSize: 1024,
-  shadowsEnabled: true,
+  // Full volumetric shadow casting raymarches the volume a second time and
+  // made the Balanced editing profile miss even a 30 Hz frame budget on
+  // macOS/Metal. Validation numerics do not depend on this render-only pass.
+  shadowsEnabled: false,
   cheapVolumeSampling: false,
 };
 
@@ -198,10 +202,11 @@ export const VOLUME_QUALITY_PROFILES: Record<VolumeQuality, VolumeQualityProfile
     [64, 64, 128],
     [40, 40, 80],
     2,
-    // Prefer denser raymarch; tune cost primarily via renderScale (not steps).
-    36,
-    // Slightly lower scale than before so higher steps stay interactive.
-    0.52,
+    // Stable midpoint sampling removes dither grain at a lower step budget.
+    40,
+    // Calibrated on macOS/Electron: keeps median GPU render within the 60 Hz
+    // budget while midpoint sampling preserves a coherent silhouette.
+    0.42,
     2_048,
     4_096,
     INTERACTIVE_RENDER,
@@ -214,7 +219,7 @@ export const VOLUME_QUALITY_PROFILES: Record<VolumeQuality, VolumeQualityProfile
     [48, 48, 96],
     4,
     // Keep steps high; scale is the main interactive lever.
-    40,
+    56,
     0.7,
     4_096,
     8_192,
@@ -227,7 +232,7 @@ export const VOLUME_QUALITY_PROFILES: Record<VolumeQuality, VolumeQualityProfile
     [100, 100, 200],
     [64, 64, 128],
     2,
-    36,
+    64,
     0.72,
     8_192,
     16_384,
@@ -240,7 +245,7 @@ export const VOLUME_QUALITY_PROFILES: Record<VolumeQuality, VolumeQualityProfile
     [128, 128, 256],
     [80, 80, 160],
     4,
-    42,
+    80,
     0.85,
     16_384,
     32_768,

@@ -2,6 +2,8 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useEffect,
+  useRef,
   useState,
   type CSSProperties,
   type Dispatch,
@@ -10,12 +12,13 @@ import {
 } from 'react';
 import type { VolumeFireViewportHandle } from '../components/VolumeFireViewport';
 import type { FlameViewportHandle } from '../components/FlameViewport';
-import { PerformanceHud } from '../components/PerformanceHud';
 import { DebugViewLegend } from '../components/DebugViewLegend';
 import { ViewportToolbar } from '../components/ViewportToolbar';
+import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
+import { ViewportInteractionSurface } from '../components/ViewportInteractionSurface';
+import { VolumeEmitterLayers } from '../components/volume-panel/VolumeEmitterLayers';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
 import type { RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
-import { isPlanarMacDensifyEnabled } from '../simulation/planarDisplayBlit';
 import type { VolumeOperationToken } from '../operations/volumeOperationCoordinator';
 import type {
   BackendMode,
@@ -34,6 +37,15 @@ import {
   viewportPatternInk,
   type ViewportAppearance,
 } from '../viewport/viewportAppearance';
+import {
+  DEFAULT_VOLUME_INTERACTION_SETTINGS,
+  createInteractionStroke,
+  interactionPointForWorldBounds,
+  sanitizeVolumeInteractionSettings,
+  type InteractionStrokeV1,
+  type VolumeInteractionSettings,
+  type VolumeInteractionTool,
+} from '../interactions/interactionStroke';
 
 const FlameViewport = lazy(async () => {
   const module = await import('../components/FlameViewport');
@@ -44,6 +56,15 @@ const VolumeFireViewport = lazy(async () => {
   const module = await import('../components/VolumeFireViewport');
   return { default: module.VolumeFireViewport };
 });
+
+const PerformanceHud = lazy(async () => {
+  const module = await import('../components/PerformanceHud');
+  return { default: module.PerformanceHud };
+});
+
+// Internal, build-time rollback. `0` keeps the historical whole-object bridge
+// and never enables or allocates the lazy V1 storage resource.
+const LOCAL_VISUAL_INTERACTIONS_ENABLED = import.meta.env.VITE_INTERACTIVE_MATERIALS !== '0';
 
 export interface AppViewportStageProps {
   backend: BackendMode;
@@ -78,9 +99,20 @@ function BackendViewportFallback() {
   return <canvas className="flame-canvas" aria-hidden="true" />;
 }
 
+function formatPlanarMacLabel(resolution: number | undefined): string {
+  if (typeof resolution === 'number' && Number.isFinite(resolution) && resolution > 0) {
+    return `${Math.round(resolution)}²`;
+  }
+  return '—';
+}
+
 function PlanarMetricsCaption({ metricsStore }: { metricsStore: RuntimeMetricsStore }) {
   const metrics = usePlanarMetrics(metricsStore);
-  return <>MILESTONE 0.3 · MAC 768² · {metrics.pressureLevels || '—'} NIVEAUX MG</>;
+  return (
+    <>
+      MILESTONE 0.3 · MAC {formatPlanarMacLabel(metrics.gridResolution)} · {metrics.pressureLevels || '—'} NIVEAUX MG
+    </>
+  );
 }
 
 function ViewportTitle({
@@ -180,39 +212,6 @@ function VolumeOperationOverlays({ busy }: { busy: VolumeOperationBusyState }) {
   );
 }
 
-function ViewportInteractionHint({
-  isVolume,
-  zoom,
-}: {
-  isVolume: boolean;
-  zoom: number;
-}) {
-  if (isVolume) {
-    return (
-      <div
-        className="interaction-hint"
-        data-tip="Orbit drag · molette zoom · overlay ? pour ZQSD · N debug · Espace pause"
-      >
-        <span>Orbit · Zoom</span>
-        <span data-tip="Overlay caméra en haut à gauche">Caméra</span>
-      </div>
-    );
-  }
-  return (
-    <div
-      className="interaction-hint"
-      data-tip={isPlanarMacDensifyEnabled()
-        ? 'Molette = crop UV · au focus MAC 1024² (reset honnête) · glisser pan · double-clic full · overlay ?'
-        : 'Molette = crop UV (grille inchangée) · glisser pan · double-clic full · overlay ?'}
-    >
-      <span>Placement</span>
-      <span aria-label={`Échelle ${Math.round(zoom * 100)} pour cent`}>
-        {Math.round(zoom * 100)}%
-      </span>
-    </div>
-  );
-}
-
 export function AppViewportStage({
   backend,
   status,
@@ -241,6 +240,16 @@ export function AppViewportStage({
   const { state, actions, history } = workspace;
   const [planarZoom, setPlanarZoom] = useState(1);
   const [planarResolution, setPlanarResolution] = useState(768);
+  const [interactionTool, setInteractionTool] = useState<VolumeInteractionTool>('select');
+  const [interactionSettings, setInteractionSettings] = useState<VolumeInteractionSettings>(
+    DEFAULT_VOLUME_INTERACTION_SETTINGS,
+  );
+  const [interactionNotice, setInteractionNotice] = useState(
+    'Choisissez un outil puis visez un objet visible.',
+  );
+  const [interactionPreparing, setInteractionPreparing] = useState(false);
+  const interactionWarmupGenerationRef = useRef(0);
+  const selectionInteractionSerialRef = useRef(0);
   const captureGpuPassProfile = useCallback(async (options?: { sampleCount?: number }) => {
     if (isVolume) {
       const viewport = volumeViewportRef.current;
@@ -252,6 +261,134 @@ export function AppViewportStage({
     return await viewport.captureGpuPassProfile(options);
   }, [isVolume, volumeViewportRef, planarViewportRef]);
   const operationBlocksSurface = operation.busy.any && operation.active?.kind !== 'scene';
+  useEffect(() => {
+    if (!isVolume || operationBlocksSurface) {
+      interactionWarmupGenerationRef.current += 1;
+      setInteractionPreparing(false);
+      setInteractionTool('select');
+    }
+  }, [isVolume, operationBlocksSurface]);
+
+  const changeInteractionTool = useCallback((nextTool: VolumeInteractionTool) => {
+    const generation = ++interactionWarmupGenerationRef.current;
+    setInteractionTool(nextTool);
+    if (nextTool === 'select') {
+      setInteractionPreparing(false);
+      setInteractionNotice('Sélection active · la caméra et le déplacement d’objet sont disponibles.');
+      return;
+    }
+    if (!LOCAL_VISUAL_INTERACTIONS_ENABLED) return;
+    const viewport = volumeViewportRef.current;
+    if (!viewport?.isReady()) {
+      setInteractionPreparing(false);
+      setInteractionNotice('Le runtime 3D se prépare encore ; le pont objet entier reste disponible.');
+      return;
+    }
+    setInteractionPreparing(true);
+    setInteractionNotice('Préparation du VFX local…');
+    void viewport.prepareInteractiveMaterials().then((state) => {
+      if (generation !== interactionWarmupGenerationRef.current) return;
+      setInteractionPreparing(false);
+      if (state?.warmupStatus === 'error') {
+        setInteractionNotice('VFX local indisponible ; le pont objet entier reste disponible.');
+      }
+    });
+  }, [volumeViewportRef]);
+
+  const changeInteractionSettings = useCallback((next: VolumeInteractionSettings) => {
+    setInteractionSettings(sanitizeVolumeInteractionSettings(next));
+  }, []);
+
+  const commitInteractionStroke = useCallback((stroke: InteractionStrokeV1) => {
+    const emitter = state.emitterScene.emitters.find((item) => item.id === stroke.targetEmitterId);
+    if (!emitter || !stroke.targetEmitterId) {
+      setInteractionNotice('Objet introuvable : le geste n’a pas été appliqué.');
+      return;
+    }
+    const label = emitter.model.name || 'Objet';
+    const viewport = volumeViewportRef.current;
+    if (LOCAL_VISUAL_INTERACTIONS_ENABLED) {
+      viewport?.setInteractiveMaterialsEnabled(true);
+    }
+    const localResult = LOCAL_VISUAL_INTERACTIONS_ENABLED
+      ? viewport?.queueInteractionStroke(stroke) ?? null
+      : null;
+    const localQueued = localResult?.outcome === 'enqueued'
+      || localResult?.outcome === 'coalesced';
+    const activeParticles = localResult?.activeParticles ?? 0;
+    const particleFeedback = activeParticles > 0 ? ` · ${activeParticles}` : '';
+    if (stroke.kind === 'ignition') {
+      actions.issueEmitterCommand(
+        { kind: 'ignite', emitterId: stroke.targetEmitterId },
+        { label: `Allumer la source VFX de ${label}`, key: `interaction:${stroke.id}:ignition` },
+      );
+      setInteractionNotice(
+        localQueued
+          ? `${label} · chaleur VFX locale et source allumée${particleFeedback} étincelles/braises. Ce mode ne simule pas l’inflammation du matériau.`
+          : `${label} · source VFX allumée. Zone locale indisponible ; fallback objet entier.`,
+      );
+      return;
+    }
+    if (stroke.kind === 'water') {
+      actions.issueEmitterCommand(
+        { kind: 'extinguish', emitterId: stroke.targetEmitterId },
+        { label: `Refroidir visuellement ${label}`, key: `interaction:${stroke.id}:water` },
+      );
+      setInteractionNotice(
+        localQueued
+          ? `${label} · refroidissement visuel appliqué localement${particleFeedback} gouttes VFX et décroissance de la source entière, sans extinction physique.`
+          : `${label} · refroidissement visuel appliqué à la source entière ; zone locale indisponible.`,
+      );
+      return;
+    }
+    const dose = Math.min(2, stroke.amountPerSecond * (0.22 + stroke.points.length * 0.025));
+    actions.issueEmitterCommand(
+      {
+        kind: 'update-settings',
+        emitterId: stroke.targetEmitterId,
+        patch: {
+          surfaceEmissionRate: Math.min(2, emitter.settings.surfaceEmissionRate + dose * 0.32),
+          temperature: Math.min(12, emitter.settings.temperature + dose * 0.65),
+          smokeDensity: Math.min(20, emitter.settings.smokeDensity + dose * 1.1),
+        },
+      },
+      { label: `Renforcer la source VFX de ${label}`, key: `interaction:${stroke.id}:fuel` },
+    );
+    setInteractionNotice(
+      localQueued
+        ? `${label} · combustible VFX ajouté localement${particleFeedback} gouttes et à la source entière. Il ne s’enflamme pas automatiquement.`
+        : `${label} · combustible VFX ajouté à la source entière ; zone locale indisponible.`,
+    );
+  }, [actions, state.emitterScene.emitters, volumeViewportRef]);
+
+  const selectedInteractionTarget = state.emitterScene.emitters.find(
+    (item) => item.id === state.emitterScene.selectedEmitterId,
+  ) ?? null;
+  const applyInteractionToSelection = useCallback(() => {
+    if (interactionTool === 'select' || !selectedInteractionTarget) return;
+    selectionInteractionSerialRef.current += 1;
+    const stroke = createInteractionStroke({
+      id: `selection-interaction-${String(selectionInteractionSerialRef.current).padStart(6, '0')}`,
+      kind: interactionTool,
+      startedAtSimulationTime: state.emitterScene.timelineTime,
+      targetEmitterId: selectedInteractionTarget.id,
+      radius: interactionSettings.radius,
+      amountPerSecond: interactionSettings.amountPerSecond,
+      point: interactionPointForWorldBounds(
+        selectedInteractionTarget.worldBoundsCenter,
+        selectedInteractionTarget.worldBoundsSize,
+        interactionSettings.radius,
+      ),
+    });
+    if (stroke) commitInteractionStroke(stroke);
+  }, [
+    commitInteractionStroke,
+    interactionSettings.amountPerSecond,
+    interactionSettings.radius,
+    interactionTool,
+    selectedInteractionTarget,
+    state.emitterScene.timelineTime,
+  ]);
   const viewportStyle = {
     '--viewport-background': appearance.color,
     '--viewport-pattern-ink': viewportPatternInk(appearance.color),
@@ -307,6 +444,17 @@ export function AppViewportStage({
       </Suspense>
       <div className="viewport-backdrop-pattern" aria-hidden="true" />
 
+      {isVolume && (
+        <ViewportInteractionSurface
+          tool={interactionTool}
+          settings={interactionSettings}
+          disabled={operationBlocksSurface || interactionPreparing}
+          volumeRef={volumeViewportRef}
+          onCommit={commitInteractionStroke}
+          onNotice={setInteractionNotice}
+        />
+      )}
+
       <div className="viewport-overlay-top">
         {!quietChrome && (
           <ViewportTitle
@@ -319,18 +467,20 @@ export function AppViewportStage({
         {/* Création: metrics live in the bottom status strip (quieter viewport).
             Labo / Profiler drawer: full PerformanceHud. */}
         {!quietChrome && (
-          <PerformanceHud
-            backend={backend}
-            quality={volumeQuality}
-            metricsStore={metricsStore}
-            phase={status.phase}
-            scenarioKey={performanceScenario.key}
-            scenarioLabel={performanceScenario.label}
-            detailPlacement={profilerDrawerOpen ? 'drawer' : 'hud'}
-            onCreateAgentDebugSnapshot={createDebugSnapshot}
-            onCaptureGpuPassProfile={captureGpuPassProfile}
-            onDownloadSnapshot={() => window.__FLAME_LAB_TEST_API__?.downloadPerformanceSnapshot()}
-          />
+          <Suspense fallback={null}>
+            <PerformanceHud
+              backend={backend}
+              quality={volumeQuality}
+              metricsStore={metricsStore}
+              phase={status.phase}
+              scenarioKey={performanceScenario.key}
+              scenarioLabel={performanceScenario.label}
+              detailPlacement={profilerDrawerOpen ? 'drawer' : 'hud'}
+              onCreateAgentDebugSnapshot={createDebugSnapshot}
+              onCaptureGpuPassProfile={captureGpuPassProfile}
+              onDownloadSnapshot={() => window.__FLAME_LAB_TEST_API__?.downloadPerformanceSnapshot()}
+            />
+          </Suspense>
         )}
       </div>
 
@@ -343,10 +493,76 @@ export function AppViewportStage({
         zoom={planarZoom}
         resolution={planarResolution}
         onStatus={setStatus}
+        sceneHistory={isVolume
+          ? {
+            canUndo: state.history.canUndo,
+            canRedo: state.history.canRedo,
+            undoLabel: state.history.nextUndoLabel,
+            redoLabel: state.history.nextRedoLabel,
+            busy: operation.busy.scene,
+            onUndo: () => { void history.navigate('undo'); },
+            onRedo: () => { void history.navigate('redo'); },
+          }
+          : undefined}
       />
 
+      {isVolume && (
+        <ViewportInteractionPalette
+          tool={interactionTool}
+          settings={interactionSettings}
+          realism={state.realism}
+          notice={interactionNotice}
+          selectedTargetLabel={selectedInteractionTarget?.model.name ?? null}
+          disabled={operationBlocksSurface}
+          preparing={interactionPreparing}
+          onToolChange={changeInteractionTool}
+          onSettingsChange={changeInteractionSettings}
+          onApplyToSelection={applyInteractionToSelection}
+        />
+      )}
+
+      {isVolume && (
+        <VolumeEmitterLayers
+          scene={state.emitterScene}
+          onSelect={(emitterId) => actions.issueEmitterCommand({ kind: 'select', emitterId })}
+          onIgnite={(emitterId) => actions.issueEmitterCommand(
+            { kind: 'ignite', emitterId },
+            { label: 'Allumer un émetteur', key: `emitter:${emitterId}:ignite` },
+          )}
+          onExtinguish={(emitterId) => actions.issueEmitterCommand(
+            { kind: 'extinguish', emitterId },
+            { label: 'Couper la source VFX', key: `emitter:${emitterId}:extinguish` },
+          )}
+          onDuplicate={(emitterId) => actions.issueEmitterCommand(
+            { kind: 'duplicate', emitterId },
+            { label: 'Dupliquer un émetteur', key: `emitter:${emitterId}:duplicate` },
+          )}
+          onRemove={(emitterId) => actions.issueEmitterCommand(
+            { kind: 'remove', emitterId },
+            { label: 'Retirer un émetteur', key: `emitter:${emitterId}:remove` },
+          )}
+          onAddGroundFlame={() => actions.issueEmitterCommand(
+            { kind: 'add-ground-flame' },
+            { label: 'Ajouter une flamme au sol', key: 'emitter:add-ground-flame' },
+          )}
+          onAddTeapot={() => actions.issueEmitterCommand(
+            { kind: 'add-teapot' },
+            { label: 'Ajouter une théière', key: 'emitter:add-teapot' },
+          )}
+          onAddPrimitive={(shape) => actions.issueEmitterCommand(
+            { kind: 'add-primitive', shape },
+            { label: `Ajouter ${shape}`, key: `emitter:add-primitive:${shape}` },
+          )}
+          onImportFiles={(files) => { void actions.requestEmitterImport(files); }}
+        />
+      )}
+
       <div className="viewport-overlay-bottom">
-        <div className={`runtime-status runtime-status--${status.phase}`}>
+        <div
+          className={`runtime-status runtime-status--${status.phase}`}
+          data-quiet={status.phase === 'ready' ? 'true' : 'false'}
+          hidden={status.phase === 'ready'}
+        >
           <span className="status-dot" aria-hidden="true" />
           <span>{status.message}</span>
         </div>
@@ -361,7 +577,6 @@ export function AppViewportStage({
           onHide={() => onDebugLegendVisibleChange?.(false)}
           onShow={() => onDebugLegendVisibleChange?.(true)}
         />
-        <ViewportInteractionHint isVolume={isVolume} zoom={planarZoom} />
       </div>
       <VolumeOperationOverlays busy={operation.busy} />
     </section>

@@ -15,6 +15,7 @@ import {
   PLANAR_PERFORMANCE_VALUES,
 } from '../components/planarControlPresets';
 import type { BackendMode, FlameControls, VolumeControls, VolumeQuality } from '../types';
+import { VOLUME_REALISM_OPTIONS } from '../interactions/realism';
 import type { VolumeSceneWorkspace } from './useVolumeSceneWorkspace';
 import {
   applyBudgetTriad,
@@ -68,6 +69,7 @@ export function useWorkbenchChrome({
 }: UseWorkbenchChromeInput) {
   const [prefs, setPrefs] = useState<WorkbenchPreferences>(loadWorkbenchPreferences);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => saveWorkbenchPreferences(prefs), 120);
@@ -121,8 +123,26 @@ export function useWorkbenchChrome({
     volumeControls.simulationSpeed,
   ]);
 
+  const openHelp = useCallback(() => {
+    setCommandPaletteOpen(false);
+    setPrefs((current) => ({ ...current, onboardingDismissed: true }));
+    setHelpOpen(true);
+  }, []);
+
+  const closeHelp = useCallback(() => {
+    setHelpOpen(false);
+  }, []);
+
   const commandPaletteCommands = useMemo((): CommandPaletteItem[] => {
     const items: CommandPaletteItem[] = [
+      {
+        id: 'open-help',
+        label: 'Comprendre Flame Lab',
+        group: 'Aide',
+        hint: 'App + physique',
+        keywords: ['aide', 'guide', 'physique', 'flamme', 'fonctionnement'],
+        run: openHelp,
+      },
       {
         id: 'toggle-pause',
         label: (isVolume ? volumeControls.paused : planarControls.paused) ? 'Reprendre' : 'Pause',
@@ -357,6 +377,15 @@ export function useWorkbenchChrome({
           disabled: busyAny,
           run: () => setQuality('high'),
         },
+        ...VOLUME_REALISM_OPTIONS.map((option) => ({
+          id: `realism-${option.id}`,
+          label: `Réalisme · ${option.label}`,
+          group: 'Réalisme',
+          hint: option.costLabel,
+          keywords: ['réalisme', 'physique', 'combustion', option.label.toLowerCase()],
+          disabled: busyAny,
+          run: () => volumeWorkspace.actions.changeRealism(option.id),
+        })),
         {
           id: 'toggle-emission',
           label: volumeControls.emissionEnabled ? 'Couper l’injection' : 'Autoriser l’injection',
@@ -376,12 +405,12 @@ export function useWorkbenchChrome({
         },
         {
           id: 'extinguish-all',
-          label: 'Tout éteindre',
+          label: 'Couper toutes les sources',
           group: 'Émission',
-          keywords: ['extinguish', 'éteindre'],
+          keywords: ['extinguish', 'éteindre', 'couper', 'source'],
           run: () => volumeWorkspace.actions.issueEmitterCommand(
             { kind: 'extinguish-all' },
-            { label: 'Éteindre tous les émetteurs', key: 'emitters:extinguish-all' },
+            { label: 'Couper toutes les sources VFX', key: 'emitters:extinguish-all' },
           ),
         },
         {
@@ -399,6 +428,49 @@ export function useWorkbenchChrome({
           hint: '⇧⌘Z',
           disabled: volumeWorkspace.state.history.redoCount <= 0 || busyAny,
           run: () => { void volumeWorkspace.history.navigate('redo'); },
+        },
+        {
+          id: 'new-scene',
+          label: 'Nouvelle scène',
+          group: 'Scène',
+          hint: '⌘N',
+          keywords: ['nouveau', 'document'],
+          disabled: busyAny,
+          run: () => volumeWorkspace.actions.createDefaultScene(),
+        },
+        {
+          id: 'save-scene-local',
+          label: 'Sauvegarder dans Flame Lab',
+          group: 'Scène',
+          hint: '⌘S',
+          keywords: ['sauver', 'autosave', 'local'],
+          disabled: busyAny,
+          run: () => { void volumeWorkspace.actions.saveSceneLocally(); },
+        },
+        {
+          id: 'restore-scene-local',
+          label: 'Restaurer la sauvegarde locale',
+          group: 'Scène',
+          keywords: ['ouvrir', 'charger', 'autosave', 'local'],
+          disabled: busyAny,
+          run: () => { void volumeWorkspace.actions.restoreSceneLocally(); },
+        },
+        {
+          id: 'export-scene',
+          label: 'Exporter la scène portable',
+          group: 'Scène',
+          hint: '⇧⌘S',
+          keywords: ['fichier', 'flame-scene', 'bundle'],
+          disabled: busyAny,
+          run: () => { void volumeWorkspace.actions.exportSceneBundle(false); },
+        },
+        {
+          id: 'export-scene-fields',
+          label: 'Exporter la scène avec les champs',
+          group: 'Scène',
+          keywords: ['fichier', 'flame-scene', 'bundle', 'rgba16f'],
+          disabled: busyAny,
+          run: () => { void volumeWorkspace.actions.exportSceneBundle(true); },
         },
         {
           id: 'reset-runtime',
@@ -516,6 +588,7 @@ export function useWorkbenchChrome({
   }, [
     busyAny,
     isVolume,
+    openHelp,
     planarControls.debugView,
     planarControls.paused,
     prefs.density,
@@ -529,22 +602,46 @@ export function useWorkbenchChrome({
     updatePlanarControl,
     updateVolumeControl,
     volumeControls,
-    volumeControls.cameraFollowEmitter,
-    volumeControls.debugView,
-    volumeControls.emissionEnabled,
-    volumeControls.paused,
     volumeWorkspace.actions,
     volumeWorkspace.history,
     volumeWorkspace.state.history.redoCount,
     volumeWorkspace.state.history.undoCount,
   ]);
 
+  const dismissOnboarding = useCallback(() => {
+    setPrefs((current) => ({ ...current, onboardingDismissed: true }));
+  }, []);
+
+  useEffect(() => {
+    const desktop = window.flameLabDesktop;
+    if (!desktop) return undefined;
+    return desktop.onCommand((commandId) => {
+      if (commandId === 'open-palette') {
+        setHelpOpen(false);
+        setCommandPaletteOpen(true);
+        dismissOnboarding();
+        return;
+      }
+      const resolvedId = !isVolume && commandId === 'look-60hz'
+        ? 'look-60hz-planar'
+        : !isVolume && commandId === 'reset-runtime'
+          ? 'reset-planar'
+          : commandId;
+      const command = commandPaletteCommands.find((item) => item.id === resolvedId);
+      if (!command || command.disabled) return;
+      command.run();
+    });
+  }, [commandPaletteCommands, dismissOnboarding, isVolume]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (helpOpen) return;
       const meta = event.metaKey || event.ctrlKey;
       if (meta && (event.key === 'k' || event.key === 'K')) {
         event.preventDefault();
-        setCommandPaletteOpen((open) => !open);
+        const next = !commandPaletteOpen;
+        setCommandPaletteOpen(next);
+        if (next) dismissOnboarding();
         return;
       }
       if (commandPaletteOpen) return;
@@ -571,6 +668,7 @@ export function useWorkbenchChrome({
 
       if (!meta && (event.key === 'p' || event.key === 'P')) {
         event.preventDefault();
+        if (!prefs.profilerDrawerOpen) dismissOnboarding();
         toggleProfilerDrawer();
         return;
       }
@@ -632,7 +730,10 @@ export function useWorkbenchChrome({
   }, [
     busyAny,
     commandPaletteOpen,
+    dismissOnboarding,
+    helpOpen,
     isVolume,
+    prefs.profilerDrawerOpen,
     planarControls.debugView,
     toggleAudienceMode,
     togglePause,
@@ -647,9 +748,6 @@ export function useWorkbenchChrome({
   ]);
 
   const paused = isVolume ? volumeControls.paused : planarControls.paused;
-  const dismissOnboarding = useCallback(() => {
-    setPrefs((current) => ({ ...current, onboardingDismissed: true }));
-  }, []);
 
   const setDensity = useCallback((density: WorkbenchDensity) => {
     setPrefs((current) => ({ ...current, density }));
@@ -677,6 +775,9 @@ export function useWorkbenchChrome({
     setDebugLegendVisible,
     dismissOnboarding,
     commandPaletteOpen,
+    helpOpen,
+    openHelp,
+    closeHelp,
     setCommandPaletteOpen,
     commandPaletteCommands,
     toggleAudienceMode,

@@ -2,14 +2,16 @@ import type {
   SceneAssetGarbageCollectionReport,
   SceneAssetOrphanInfo,
   VolumeSceneAssetSession,
-  VolumeSceneDocumentV1,
+  VolumeSceneDocument,
 } from '../types';
 import { collectVolumeSceneAssetIds, sanitizeVolumeSceneDocument } from './sceneDocument.ts';
 
 const DATABASE_NAME = 'flame-lab-scene-assets';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'asset-bundles';
-const AUTOSAVE_KEY = 'flame-lab:volume-scene:v1';
+const AUTOSAVE_KEY = 'flame-lab:volume-scene:v3';
+const LEGACY_AUTOSAVE_KEY = 'flame-lab:volume-scene:v2';
+const OLDEST_AUTOSAVE_KEY = 'flame-lab:volume-scene:v1';
 const MAX_FILES = 256;
 const MAX_BYTES = 256 * 1024 * 1024;
 const ASSET_ID_PATTERN = /^[a-zA-Z0-9._-]{1,120}$/;
@@ -293,7 +295,7 @@ export class SceneAssetStore {
     }
   }
 
-  async resolveSceneAssets(document: VolumeSceneDocumentV1): Promise<VolumeSceneAssetSession[]> {
+  async resolveSceneAssets(document: VolumeSceneDocument): Promise<VolumeSceneAssetSession[]> {
     return Promise.all(collectVolumeSceneAssetIds(document).map(async (id) => {
       const files = await this.getFiles(id);
       if (!files) {
@@ -309,7 +311,7 @@ export class SceneAssetStore {
     return this.persistentIds.has(id);
   }
 
-  getNonPersistentSceneAssetIds(document: VolumeSceneDocumentV1): string[] {
+  getNonPersistentSceneAssetIds(document: VolumeSceneDocument): string[] {
     return collectVolumeSceneAssetIds(document).filter((id) => !this.persistentIds.has(id));
   }
 
@@ -412,7 +414,7 @@ export class SceneAssetStore {
     };
   }
 
-  saveAutosave(document: VolumeSceneDocumentV1): boolean {
+  saveAutosave(document: VolumeSceneDocument): boolean {
     try {
       if (typeof localStorage === 'undefined') return false;
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(document));
@@ -424,16 +426,21 @@ export class SceneAssetStore {
 
   hasAutosave(): boolean {
     try {
-      return typeof localStorage !== 'undefined' && localStorage.getItem(AUTOSAVE_KEY) !== null;
+      return typeof localStorage !== 'undefined'
+        && (localStorage.getItem(AUTOSAVE_KEY) !== null
+          || localStorage.getItem(LEGACY_AUTOSAVE_KEY) !== null
+          || localStorage.getItem(OLDEST_AUTOSAVE_KEY) !== null);
     } catch {
       return false;
     }
   }
 
-  loadAutosave(defaultControls: VolumeSceneDocumentV1['controls']): VolumeSceneDocumentV1 | null {
+  loadAutosave(defaultControls: VolumeSceneDocument['controls']): VolumeSceneDocument | null {
     try {
       if (typeof localStorage === 'undefined') return null;
-      const serialized = localStorage.getItem(AUTOSAVE_KEY);
+      const serialized = localStorage.getItem(AUTOSAVE_KEY)
+        ?? localStorage.getItem(LEGACY_AUTOSAVE_KEY)
+        ?? localStorage.getItem(OLDEST_AUTOSAVE_KEY);
       if (!serialized) return null;
       return sanitizeVolumeSceneDocument(JSON.parse(serialized), defaultControls);
     } catch {
@@ -445,6 +452,8 @@ export class SceneAssetStore {
     try {
       if (typeof localStorage === 'undefined') return false;
       localStorage.removeItem(AUTOSAVE_KEY);
+      localStorage.removeItem(LEGACY_AUTOSAVE_KEY);
+      localStorage.removeItem(OLDEST_AUTOSAVE_KEY);
       return true;
     } catch {
       return false;

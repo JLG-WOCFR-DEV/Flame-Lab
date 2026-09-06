@@ -1,5 +1,439 @@
 # Changelog
 
+## 0.6.6-alpha.3 — axes monde optionnels — 2026-09-06
+
+### Changé
+
+- Vue · Aides de scène : toggle **Axes monde** (défaut off). Trois segments RGB
+  au centre du plancher du domaine, affichage seulement. Les scènes existantes
+  restent sans axes. Aucun readback, aucune ressource React, aucun changement
+  de solveur.
+
+## 0.6.6-alpha.3 — grille MAC 2D live en Labo — 2026-09-06
+
+### Changé
+
+- Le titre Labo 2D, le HUD et le snapshot de performance publient la grille
+  MAC effective (`gridResolution`), plus `768²` / `768×768` en dur. Le strip
+  Création restait déjà live. Aucun changement de solveur ni de densify.
+
+## 0.6.6-alpha.3 — V3 Safe 5× recertifié exact-raf — 2026-09-05
+
+### Mesuré
+
+- Build desktop `a98b50ef46c4e184…` / sorties `3968906e69566df0…`, méthode
+  `exact-raf-intervals-v1`. V3 Safe 5× : pass. 217/217 gestes, premier
+  geste p50 68 ms, burst p95 17,5 ms, idle-after p95 17,5 ms, pic 78/512.
+  Les cinq répétitions passent, y compris le repos après rafale. Seuils
+  inchangés. Pas une matrice 8×2, pas Windows/NVIDIA, pas un A/B contre le
+  NO-GO RV6 (autre identité de build).
+
+## 0.6.6-alpha.3 — rattrapage de sous-pas borné au vsync — 2026-09-05
+
+### Changé
+
+- Si l’intervalle rAF entrant dépasse `1/48` s (~20,8 ms), le solveur Volume3D
+  ne rattrape plus que deux sous-pas (16,7 ms de sim) au lieu de quatre.
+  Le surplus va dans `droppedSimulationSeconds`. Le plafond nominal de 4
+  reste pour les frames saines. Les seuils Safe 55 FPS / 20 ms sont
+  inchangés. V3 n’est pas recertifié tant qu’une recampagne n’a pas été
+  mesurée sur un nouveau build.
+
+## 0.6.6-alpha.3 — diagnostic V3 idle-after — 2026-09-05
+
+### Diagnostiqué
+
+- Le NO-GO V3 Safe run 4 n’est pas un pool de particules restant ni un
+  profiler coincé. Les séries exactes montrent une spirale vsync (~33 ms)
+  et un rattrapage 2→4 sous-pas pendant un rendu GPU déjà au-dessus d’un
+  vsync (`flame-lab-vfx-idle-after-diagnosis-v1`).
+- Les seuils Safe 55 FPS / 20 ms restent inchangés. Aucune recampagne GPU.
+  Les JSON historiques ne sont pas réécrits.
+
+## 0.6.6-alpha.3 — RV7 claims alignés sur RV6 — 2026-09-05
+
+### Documenté
+
+- Aide, README et claims F1/V3 alignés sur les preuves RV6 : Safe
+  stationnaire recertifié en `exact-raf-intervals-v1` ; V3 Safe 5× non
+  recertifié (repos après rafale, répétition 4) ; matrice huit scénarios
+  absente ; Windows/NVIDIA inchangé.
+- Aucune nouvelle campagne GPU, aucun seuil relâché, aucun JSON historique
+  réécrit.
+
+## 0.6.6-alpha.3 — RV6 recampagne exact-raf — 2026-09-05
+
+### Mesuré
+
+- Un build desktop unique `05c194bfb7737eca…` (sorties `5ccbb41305e90264…`)
+  atteste les campagnes schéma 3, méthode `exact-raf-intervals-v1`.
+- Safe stationnaire 5×20 s : pass. 5972 intervalles rAF, FPS p50 59,952,
+  p95 17,60 ms, p99 17,70 ms, max 50,1 ms. Pas une matrice huit scénarios.
+- V3 Safe 5× : fail. 243/243 gestes, premier geste p50 46 ms, burst p95
+  18,40 ms. La répétition 4 échoue au repos après rafale (FPS p50 48,7,
+  p95 33,96 ms). Les seuils Safe ne sont pas relâchés.
+
+## 0.6.6-alpha.3 — RV5 invariant Non combustible — 2026-09-05
+
+### Changé
+
+- CR-05 : le preset Non combustible force une charge solide nulle et une
+  pyrolyse solide nulle à l’assainissement et à la résolution. Les overrides
+  contradictoires ne sont plus appliqués sous ce nom. L’inspecteur désactive
+  charge et pyrolyse avec une raison accessible ; il faut passer à
+  Personnalisé pour un fuel solide. La chauffe et le film liquide déposé
+  restent possibles. Le preset `v1` n’est pas réinterprété.
+
+## 0.6.6-alpha.3 — RV4 migration matière version-aware — 2026-09-05
+
+### Changé
+
+- CR-04 : les documents v1/v2 ignorent toute clé `material`, même valide.
+  Ils migrent vers Non combustible, charge 0, humidité 0. Les matières auteur
+  v3 valides sont conservées. Parse, autosave, bundle et undo/redo sont
+  couverts. Le conteneur `.flame-scene` v2 et son lecteur v1 restent inchangés.
+
+## 0.6.6-alpha.3 — RV3 agrégation défensive — 2026-09-05
+
+### Changé
+
+- CR-03 : les agrégateurs F1/V3 réévaluent chaque run. Cinq copies de la
+  répétition 1 sont rejetées. Un `deviceLost` ou une erreur renderer échoue le
+  résumé même si `outcome` dit `pass`. Un `fail` à `issues: []` reste un échec.
+- Une distribution vide n’est plus convertie en zéro favorable. Les rapports
+  v1/v2 restent historiques. Aucun seuil n’est relâché.
+
+## 0.6.6-alpha.3 — RV2 intervalles rAF exacts — 2026-09-05
+
+### Changé
+
+- CR-02 : les campagnes F1/V3 passent au schéma 3 (`exact-raf-intervals-v1`).
+  Chaque intervalle rAF réellement rendu pendant une session explicite est
+  collecté dans un buffer CPU borné, hors React state et hors readback GPU.
+- Un contre-exemple de 300 frames (270 × 16,7 ms + 30 × 40 ms) a un p95 exact
+  de 40 ms ; l’ancienne publication HUD (dernière frame de la fenêtre) donnait
+  16,7 ms. Overflow, onglet caché, changement de backend ou série incomplète
+  refusent une gate exacte.
+- Les rapports v2 restent des percentiles de fenêtres échantillonnées. Aucun
+  seuil n’est relâché et aucun gain FPS n’est annoncé ; RV6 recertifiera.
+
+## 0.6.6-alpha.3+macOS — fondation des niveaux de réalisme — 2026-09-04
+
+### Changé
+
+- Un banc Electron visible et versionné mesure les huit scénarios d’interaction
+  Safe/Balanced, cinq répétitions, avec empreinte exacte du runtime et garde de
+  comparabilité. Il réutilise les fenêtres du profiler sans readback par frame.
+- La première campagne stationnaire 5×20 s a isolé le second raymarch d’ombre
+  volumétrique comme coût dominant de Balanced. Balanced utilise maintenant
+  l’ombre interne interactive ; Référence/Cinéma conservent l’ombre complète.
+  Sur ce Mac/Metal, le FPS p50 passe de 38,71 à 59,95 et le frame p95 de 34,10
+  à 17,60 ms, sans réduire grille, pas, pression, débruitage ou bloom Balanced.
+- Le scénario volume vide Safe/Balanced passe également cinq répétitions à
+  59,95 FPS p50 et 17,60 ms de frame p95. Sa préparation cible désormais
+  uniquement l’action `Retirer` visible, car plusieurs panneaux montés peuvent
+  projeter le même émetteur sans représenter plusieurs slots moteur.
+- La campagne turbulence forte passe cinq répétitions : Safe 59,94 FPS p50 /
+  18,60 ms p95 ; Balanced 33,89 FPS p50 / 34,20 ms p95. Le banc distingue
+  désormais le contrat Safe interactif 55 FPS/20 ms du contrat Balanced
+  `measure-only`, sans faux SLA. Les percentiles de queue restent publiés.
+- F1 est fermé par une matrice machine-readable de 80 fenêtres : huit scénarios,
+  Safe/Balanced, cinq runs visibles chacun. Les huit cellules Safe passent le
+  budget ; Balanced est publié sans seuil implicite. La matrice refuse cellule
+  absente/dupliquée et contexte ou empreinte divergents.
+- V0 ajoute un transport fixe `interaction-capsule-buffer-v1` de huit capsules
+  (256 octets), packées équitablement entre strokes. Le master flag interne est
+  désactivé par défaut ; son activation brute seule n’alloue rien, le
+  préchauffage explicite à la sélection de l’outil crée les ressources avant le
+  premier geste, et disable/dispose les libèrent.
+- Au jalon V0, le buffer n’était lu par aucun graphe TSL : il n’ajoutait aucun
+  dispatch et ne produisait aucun effet spatial. V1 matérialise maintenant ce
+  binding WebGPU ; le fallback objet entier demeure.
+- V1 branche désormais une variante paresseuse du resolve qui lit les capsules
+  et applique chaleur, refroidissement ou combustible VFX autour des points du
+  geste. Cette variante remplace la passe normale pendant le drain au lieu
+  d’ajouter un deuxième dispatch plein volume ; au repos, son coût est nul.
+- Les strokes longs sont drainés par rounds de huit points, le reset les
+  abandonne et `VITE_INTERACTIVE_MATERIALS=0` conserve le pont historique seul.
+  L’action clavier cible le dessus des bounds plutôt que le centre solide.
+- La QA Electron/Metal déclenche réellement Eau, compile le storage/resolve et
+  passe sans erreur renderer ni device loss. Son état final Safe publie
+  60,09 FPS ; un smoke inactif séparé passe à 59,95 FPS p50 / 17,95 ms p95
+  sous l’empreinte `6fe62e1b0111e54c`.
+- V2 ajoute `bounded-interaction-particle-pool-v1` : 512 quads instanciés au
+  maximum dans un seul pool, 256 créations bornées par stroke, recyclage sans
+  allocation, densité liée au profil et génération déterministe. Eau produit
+  un jet court de gouttes cyan, Allumer des étincelles/braises et Combustible
+  des gouttes ambrées. Le mesh passe à zéro instance et devient invisible à
+  vide ; reset, disable et dispose couvrent tout son lifecycle.
+- La QA Electron/Metal capture le jet Eau réel avec 12 gouttes annoncées dans
+  le feedback, sans erreur renderer ni device loss. Elle vérifie désormais que
+  la préparation est terminée avant de rendre la surface interactive.
+- V3 ajoute une campagne machine-readable dédiée au VFX : repos avant, premier
+  geste, rafale Allumer à 10 Hz, décroissance du pool puis repos après. Elle
+  refuse un préchauffage incomplet, une recompilation, une croissance des
+  allocations, un draw à vide, une erreur renderer ou une perte de device.
+- La campagne Safe 5× macOS/Metal sous l’empreinte `bc7bd713f14fd140` passe :
+  250/250 gestes, activation médiane 122 ms, premier geste médian 46 ms,
+  59,95 FPS p50, 18,50 ms frame p95, +0,38 % contre le repos et pic borné à
+  78 particules. C’est une validation locale Apple Metal, pas un SLA multi-GPU.
+- Un smoke Electron visible post-V0, master flag inactif, passe le budget Safe
+  à 59,95 FPS p50 / 18,45 ms p95 sous l’empreinte `3a43657413659b72`. Cette
+  fenêtre courte ne remplace pas la matrice pré-V0.
+- Les préparations obstacle attendent maintenant un champ collision `ready` ;
+  le scénario rigide exige en plus `collisionMotionActive`, sans double écriture
+  de la case Rotation automatique.
+- Deux axes distincts dans l’app bar Volume3D : **Qualité** et **Réalisme**.
+  Le menu Réalisme expose Visuel, Matériau et Réactif avec leur coût relatif.
+- Le choix demandé reste visible même si le moteur correspondant n’existe pas
+  encore ; le tier actif et le fallback sont alors signalés explicitement.
+- Le document logique passe au schéma 3 : le schéma 2 sérialise toujours le
+  réalisme demandé et le schéma 3 ajoute, par émetteur, preset de matière,
+  overrides bornés, charge initiale et humidité. Les scènes/autosaves v1 et v2
+  migrent vers une matière explicitement non combustible ; le conteneur
+  `.flame-scene` reste en version 2 et conserve ses checksums SHA-256.
+- À 860 px, les commandes secondaires se compactent afin de garder les deux
+  dropdowns dans la barre sans chevaucher le viewport.
+- Le viewport Volume3D expose une palette compacte Sélection / Allumer / Eau /
+  Combustible et un popover Rayon / Intensité. `I` porte le focus à la palette,
+  les flèches déplacent le focus, Échap revient à Sélection et `⌥` redonne
+  temporairement le pointeur à la caméra.
+- Pendant qu’un outil est actif, le clic secondaire conserve désormais la
+  capture pointeur et applique directement un pan écran à la caméra. La QA
+  Electron vérifie le déplacement réel de la cible, l’annulation et la
+  restauration de pose ; aucun échantillon n’entre dans le state React.
+- La QA Electron inspecte maintenant l’arbre d’accessibilité : toolbar et
+  sliders nommés, navigation `I`/flèches/Entrée, région de statut unique et
+  retour de focus après Guide ou `⌘K`. Le Guide explique aussi les outils,
+  l’alternative clavier/VoiceOver et les fallbacks Matériau/Réactif.
+- L’overlay viewport **Calques** devient **Scène**. **+ Flamme** reste direct ;
+  le menu compact **+ Objet** rassemble GLB/GLTF, cinq primitives, la théière
+  de test et l’import de dossier. Échap le referme et restitue le focus ; la
+  limite existante de huit objets/émetteurs demeure inchangée.
+- L’inspecteur **Sélection** distingue désormais **Matière** de **Source VFX**.
+  Il propose un preset natif compact, charge et humidité essentielles, puis en
+  Labo quatre coefficients avancés repliés. Le texte précise que cette
+  configuration est sauvegardée mais non simulée tant que le moteur Matériau
+  n’est pas disponible ; « Look rapide » reste dans son panneau global.
+- Les gestes utilisent un raycast CPU explicite et un stroke v1 déterministe :
+  quantification monde, espacement fixe, 64 points maximum et file contractuelle
+  de huit gestes. Aucun échantillon pointeur n’entre dans le state React.
+- Dans le moteur Visuel actuel, les trois actions pilotent la source VFX de
+  l’objet entier avec historique logique et copy explicite. L’eau lance une
+  décroissance visuelle ; le combustible augmente la source sans allumage
+  automatique.
+- Les anciennes commandes « Éteindre » deviennent « Couper la source » et
+  l’état lifecycle devient « Décroissance », pour ne plus confondre arrêt
+  d’injection et extinction causale par l’eau.
+- Le picking CPU devient un module moteur `volumeInteractionOps`, séparé du
+  monolithe et absent de la boucle d’animation.
+- Cinq presets de matière réduite non calibrés et l’oracle CPU
+  `reduced-surface-material-oracle-v1` fixent les bornes futures de chaleur,
+  eau, fuel, pyrolyse, dégagement et char sans activer le moteur Matériau.
+
+### Note
+
+- Un shader de resolve VFX optionnel et un pool de sprites borné sont ajoutés,
+  préchauffés à l’activation, sans dispatch ou readback au repos, sans nouvelle
+  texture 3D et sans draw de particules à vide. Moteurs Matériau/Réactif et causalité physique
+  eau/combustible restent à implémenter.
+- Smoke, layout Electron, matrice performance pré-V0 et campagne V3 VFX macOS
+  passés. La gate Windows/NVIDIA reste à exécuter.
+
+## 0.6.6-alpha.3+macOS — intégration desktop et rapports persistants — 2026-08-29
+
+### Changé
+
+- Les derniers rapports de paroi et de campagne rigide restent visibles dans
+  Labo → Solides → Mesures après la restauration du mode statique, avec un
+  marquage historique explicite.
+- Fenêtre Electron utilisable dès 840 px : le layout empilé devient scrollable
+  sous 900 px pour le Split View macOS.
+- Menus macOS pour scène, simulation, présentation et guide via un canal
+  preload unidirectionnel à liste blanche ; instance unique et récupération
+  bornée après disparition du renderer.
+- Le smoke Electron attend désormais le runtime actif et journalise FPS,
+  CPU p95, GPU compute/render p95 et goulot, sans readback additionnel.
+- La requête de police distante DialKit est supprimée au build et la CSP
+  Electron n'autorise que l'évaluation WebAssembly nécessaire au runtime.
+- Les outils Labo et le profiler sont chargés à la demande ; Volume3D
+  préchauffe scène et post-traitement avant `ready`, puis pilote l'Auto depuis
+  un p95 GPU stabilisé sur au moins trois mesures. Le verrou Auto/Fixe devient
+  directement actionnable dans le résumé Budget.
+- Sur le build Vite macOS mesuré, le chunk initial passe de 164,83 à
+  147,20 Kio gzip (-10,7 %) ; Labo et Profiler deviennent des chunks séparés.
+
+### Note
+
+- Aucun changement de solveur, shader, document de scène ou boucle GPU.
+
+## 0.6.6-alpha.3+macOS — Fluide émission-first · icônes rail — 2026-08-15
+
+### Changé
+
+- DialKit **Fluide** ouvre Émission (densité, température, débit). Dynamique repliée. Plus de kicker « Fluide et émission ».
+- Rail : Vue = œil, Fluide = vent, Rendu = étincelle (plus le cadre photo / panache / cube).
+
+### Note
+
+- `volume-dial-config:behavior`, `workbench:behavior`. Chrome : Fluide = émission ; icônes distinctes.
+
+## 0.6.6-alpha.3+macOS — strip ray effectif · simu approx — 2026-08-15
+
+### Changé
+
+- Barre d’état : ray hybride en `effectif→demandé` (ex. `27→48`) ; simu < 100 % affichée **approx**, pas « simu ».
+- Rendu Création : plus de paragraphe hybride ni note Beer–Lambert permanente. Courbe tonale : `?`. Le détail hybride reste en Labo.
+
+### Note
+
+- `workbench:behavior`. Chrome : strip porte D3/E4 ; Rendu plus court.
+
+## 0.6.6-alpha.3+macOS — DialKit Rendu look-first — 2026-08-15
+
+### Changé
+
+- DialKit **Rendu** ouvre Feu & couleur. En Création, le dossier budget (pas / échelle / pression) n’est plus dans DialKit : curseur Fichier Look ↔ Physique + **Paliers manuels**.
+- Look A/B : boutons A / B seulement. Home cadrage émetteur + domaine déjà en place (C2).
+
+### Note
+
+- `volume-dial-config:behavior`, `controls:check`, `workbench:behavior`. Chrome : Rendu = look ; budget ailleurs.
+
+## 0.6.6-alpha.3+macOS — overlay caméra pilule — 2026-08-14
+
+### Changé
+
+- Outils caméra : pilule verre comme la navigation. A/B/C en cluster discret. La carte s’ouvre seulement pour le wizard HQ.
+
+### Note
+
+- `workbench:behavior`, `viewport-toolbar-model:behavior`. Chrome : A B C + follow + capture en pilule.
+
+## 0.6.6-alpha.3+macOS — triad Look/Physique · actions calque — 2026-08-14
+
+### Changé
+
+- Fichier (Création) : un curseur Look ↔ Physique. Look / Physique aux extrémités. Plus de slider fidélité ni 3 presets redondants (restent en Labo).
+- Calques : Allumer / Dupliquer / Retirer en icônes (libellés au survol).
+
+### Note
+
+- `budget-triad:behavior`, `workbench:behavior`, `multi-emitter:check`. Chrome : Fichier = triad + puces ; Calques icônes.
+
+## 0.6.6-alpha.3+macOS — Safe ≠ profiler · Calques compact — 2026-08-14
+
+### Changé
+
+- Barre : profil grille **Safe** (plus « Perf »). Le bouton profiler est icon-only (P) pour lever l’ambiguïté.
+- Calques : Flamme sol + GLB en tête ; Théière, dossier et primitives sous **Plus**. Budget GPU en une ligne.
+
+### Note
+
+- `workbench:behavior`, `multi-emitter:check`. Chrome : Safe / Équil. / Réf. / Cinéma ; Calques plus court.
+
+## 0.6.6-alpha.3+macOS — chrome panneau + palette groupée — 2026-08-14
+
+### Changé
+
+- Chrome panneau : titre de catégorie seulement. Plus de kicker 3D/2D ni pastille injection. Presets scène / 2D uniquement sur Fichier / Source.
+- Inspecteur Sélection sans kicker « Sélection ». Allumer reste dans Calques + inspecteur.
+- Bandeau runtime du viewport masqué quand `ready` ; la pilule descend.
+- Palette ⌘K : en-têtes de groupe, plus de sous-label répété.
+
+### Note
+
+- `workbench:behavior`, `workbench-dialogs:behavior`, `volume:check`. Chrome : Vue/Rendu sans presets ; palette groupée.
+
+## 0.6.6-alpha.3+macOS — chrome unique undo / drawer / aide — 2026-08-14
+
+### Changé
+
+- Undo/redo uniquement dans la pilule viewport (plus dans la barre ni Fichier). ⌘Z et la palette restent.
+- Aide premier lancement : sous la barre, à droite des Calques — plus sur la capsule / le status.
+- Profiler : rangée de grille dédiée (plus hors écran). Onglet Journal ne démonte plus les sessions.
+- Palette : `position: fixed` hors flux grille. Escape via `cancel` (plus `onClose`) pour ne pas se refermer sous Strict Mode. Bouton ⌘K sans label doublé. Ouvrir Perf / ⌘K ferme l’aide.
+- Raccourcis `?` remontés dans la pilule. Hints Orbit/Placement retirés.
+
+### Note
+
+- `workbench:behavior`, `workbench-dialogs:behavior`, `responsive-layout:check`. Chrome : barre sans ↶↷ ; drawer visible ; aide hors capsule.
+
+## 0.6.6-alpha.3+macOS — capsule navigation viewport — 2026-08-14
+
+### Changé
+
+- Capsule centrée en bas du viewport : Annuler / Rétablir (Volume3D), zoom 2D, cadrage Home. L’overlay haut-gauche garde bookmarks, suivi, vol libre, capture.
+- Overlay **Calques** translucide à gauche (ajout / sélection / allumage). L’onglet **Sélection** reste inspecteur uniquement.
+
+### Note
+
+- `workbench:behavior`, `multi-emitter:check`, `surface-emitter:check`, `responsive-layout:check`. Chrome : Calques + capsule undo/home.
+
+## 0.6.6-alpha.3+macOS — calques viewport — 2026-08-14
+
+### Changé
+
+- Overlay **Calques** translucide à gauche du viewport Volume3D : ajouter, sélectionner, allumer, dupliquer, retirer. Ce n’est pas une pile d’effets.
+- L’onglet **Sélection** ne garde que l’inspecteur (surfaces, paramètres, timeline). Plus de liste dupliquée à droite.
+
+### Note
+
+- `multi-emitter:check`, `surface-emitter:check`, `workbench:behavior`. Chrome : overlay Calques + Sélection sans liste.
+
+## 0.6.6-alpha.3+macOS — DialKit dossiers + Réinit. — 2026-08-14
+
+### Changé
+
+- Fluide : dossiers Dynamique / Durées / Émission. Rendu : Budget ouvert, Feu / Ombres / Post / Lumières / Projection repliés (`_collapsed`). Chaque dossier a un bouton DialKit **Réinit.**
+- Le chip **Profil** reste le reset calé sur le profil grille. Les rangées Feu/Ombres/Post/Lumières et Dynamique/Durées/Émission sont retirées (doublon).
+
+### Note
+
+- `volume-dial-config:behavior`, `workbench:behavior`. Chrome : Fluide = 3 dossiers ; Rendu Budget ouvert.
+
+## 0.6.6-alpha.3+macOS — sélection dans son onglet — 2026-08-14
+
+### Changé
+
+- L’inspecteur **Sélection** (débit, densité, look rapide) n’est plus un bandeau fixe. Il n’apparaît que dans l’onglet rail **Sélection** (ex-Émetteurs), dans le flux scrollable. Vue / Rendu / Fluide restent dégagés.
+
+### Note
+
+- `workbench:behavior`. Chrome : Vue sans Sélection ; onglet Sélection = inspecteur + liste.
+
+## 0.6.6-alpha.3+macOS — rail catégories vertical — 2026-08-14
+
+### Changé
+
+- Catégories du panneau (2D et 3D) : rail d’icônes **vertical** à gauche, inspecteur à droite. Le titre de l’onglet actif est dans le chrome. Tooltips à droite du rail. Même scrollport `.panel-shell`.
+
+### Note
+
+- `workbench:behavior`, `responsive-layout:check`. Chrome : rail Vue / Rendu / Fichier.
+
+## 0.6.6-alpha.3+macOS — onglet Vue + icônes de catégories — 2026-08-14
+
+### Changé
+
+- Fond (couleur / motif) et aides de scène (limites, meshes, wireframe, suivi caméra) quittent Rendu / Fichier pour un onglet **Vue**. L’ancien onglet « Scène » s’appelle **Fichier** (qualité, domaine, persistance). Même séparation en 2D.
+- Pictos de catégories redessinés pour le rail icon-first (onglets inactifs sans label) : document, cadre+horizon, panache, volume+rayons, cube.
+
+### Note
+
+- `viewport-appearance:behavior`, `workbench:behavior`. Chrome : Créa. Vue = fond + aides ; Rendu sans fond.
+
+## 0.6.6-alpha.3+macOS — qualité look visible en Création — 2026-08-13
+
+### Changé
+
+- Création retrouve les leviers qualité look : pas de raymarch (paliers 64/128/192/256 + slider), résolution interne ½ / ¾ / 1 (`renderScale`) et débruitage spatial. Le dossier DialKit `budgetRendu` n’est plus masqué ; Auto/Fixe et le post-process détaillé restent Labo.
+- Défauts de pas relevés (Safe 48, Équilibré 56, Référence 64, Cinéma 80). 256 reste un opt-in manuel. Le coût interactif se règle surtout via l’échelle.
+
+### Note
+
+- `parameter-descriptors:behavior`, `volume-dial-config:behavior`, `budget-triad:behavior`, `workbench:behavior`. Pas un SLA FPS.
+
 ## 0.6.6-alpha.3+macOS — dialog natif palette / onboarding — 2026-08-13
 
 ### Changé

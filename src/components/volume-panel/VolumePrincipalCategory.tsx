@@ -51,8 +51,6 @@ interface VolumePrincipalCategoryProps {
   onRestoreSceneLocal: () => void;
   onClearSceneLocal: () => void;
   onPurgeSceneAssets: () => void;
-  onUndoScene: () => void;
-  onRedoScene: () => void;
   onNewScene: () => void;
   onDomainChange: (domain: VolumeDomainFields, reset?: boolean) => void;
   onFitDomainToEmitter: () => void;
@@ -72,8 +70,6 @@ function SceneMigrationSection({
   onRestoreSceneLocal,
   onClearSceneLocal,
   onPurgeSceneAssets,
-  onUndoScene,
-  onRedoScene,
   onNewScene,
 }: Pick<
   VolumePrincipalCategoryProps,
@@ -89,8 +85,6 @@ function SceneMigrationSection({
   | 'onRestoreSceneLocal'
   | 'onClearSceneLocal'
   | 'onPurgeSceneAssets'
-  | 'onUndoScene'
-  | 'onRedoScene'
   | 'onNewScene'
 >) {
   const sceneInputRef = useRef<HTMLInputElement | null>(null);
@@ -132,18 +126,11 @@ function SceneMigrationSection({
         <span>Persistance locale</span>
         <small>{sceneStatus}</small>
       </div>
-      <div className="scene-history-toolbar" aria-label="Historique du document logique">
-        <button className="secondary-button" type="button" disabled={sceneBusy || !historyState.canUndo} title={historyState.nextUndoLabel ?? 'Aucune modification à annuler'} onClick={onUndoScene}>
-          Annuler{historyState.undoCount > 0 ? ` (${historyState.undoCount})` : ''}
-        </button>
-        <button className="secondary-button" type="button" disabled={sceneBusy || !historyState.canRedo} title={historyState.nextRedoLabel ?? 'Aucune modification à rétablir'} onClick={onRedoScene}>
-          Rétablir{historyState.redoCount > 0 ? ` (${historyState.redoCount})` : ''}
-        </button>
-      </div>
-      <small className="scene-persistence-note">
-        Historique logique : émetteurs, surfaces, paramètres, domaine et timeline. Un undo/redo
-        réinitialise les champs volumétriques ; raccourcis Ctrl/Cmd+Z et Ctrl/Cmd+Maj+Z.
-      </small>
+      <p className="scene-history-toolbar scene-persistence-note" aria-label="Historique du document logique">
+        Annuler / Rétablir : pilule en bas du viewport, ou ⌘Z / ⇧⌘Z.
+        {historyState.undoCount > 0 ? ` ${historyState.undoCount} dans la pile.` : ''}
+        Un undo réinitialise les champs volumétriques.
+      </p>
       <div className="scene-persistence-actions">
         <button className="secondary-button" type="button" disabled={sceneBusy} onClick={onSaveSceneLocal}>Sauver dans ce navigateur</button>
         <button className="secondary-button" type="button" disabled={sceneBusy} onClick={onRestoreSceneLocal}>Restaurer la sauvegarde</button>
@@ -198,15 +185,17 @@ function QualitySection({
   quality,
   metricsStore,
   onChange,
-}: Pick<VolumePrincipalCategoryProps, 'controls' | 'quality' | 'metricsStore' | 'onChange'>) {
+  audienceMode,
+}: Pick<VolumePrincipalCategoryProps, 'controls' | 'quality' | 'metricsStore' | 'onChange' | 'audienceMode'>) {
   const metrics = useVolumeControlMetrics(metricsStore);
   const profile = VOLUME_QUALITY_PROFILES[quality];
   const costHint = estimateGpuCostHint(quality, controls);
-  void quality; // profile grid lives in app bar; section reads active profile only
+  const creation = (audienceMode ?? 'creation') === 'creation';
+  const triad = estimateBudgetTriad(controls);
   return (
     <ControlSection
       title="Budget Look ↔ Physique"
-      hint={`Profil grille = barre app (Perf/Équil./Réf./Cinéma). Actif : ${profile.label} · ${profile.grid.join('×')} · ~${profile.estimatedWorkingSetMiB.toFixed(0)} MiB. Preset 60 Hz look aussi en barre.`}
+      hint={`Le profil global se choisit dans l’en-tête Qualité 3D. Actif : ${profile.label} · ${profile.grid.join('×')} · ~${profile.estimatedWorkingSetMiB.toFixed(0)} MiB. Ce curseur répartit ensuite le budget entre rendu et simulation.`}
       action={(
         <ResetButton
           label="Réinit."
@@ -222,22 +211,27 @@ function QualitySection({
         />
       )}
     >
-      <p
-        className="control-note control-note--compact"
-        data-tip={`${profile.roleHint} · ray ${profile.defaultRaySteps} · scale ${profile.defaultRenderScale} · P${profile.defaultPressureIterations}`}
-      >
-        <strong>{profile.label}</strong>
-        {' · '}
-        {profile.grid.join('×')}
-        {' · '}
-        ~{profile.estimatedWorkingSetMiB.toFixed(0)} MiB
-        <span className="quality-bar-hint"> · grille en barre app</span>
-      </p>
       <div className="quality-budget-summary" aria-label="Budget qualité demandé">
-        <span data-tip="Politique hybrid">{controls.qualityPolicy === 'auto' ? 'Auto' : 'Fixe'}</span>
+        <span data-tip={`${profile.roleHint} · ${profile.grid.join('×')}`}>{profile.grid.join('×')}</span>
+        <button
+          type="button"
+          className="quality-policy-toggle"
+          data-tip={controls.qualityPolicy === 'auto'
+            ? 'Adaptation GPU active · cliquer pour verrouiller les valeurs demandées'
+            : 'Valeurs demandées verrouillées · cliquer pour réactiver l’adaptation GPU'}
+          aria-label={controls.qualityPolicy === 'auto'
+            ? 'Verrouiller la qualité sur les valeurs demandées'
+            : 'Activer la qualité adaptative selon les timings GPU'}
+          aria-pressed={controls.qualityPolicy === 'fixed'}
+          onClick={() => onChange(
+            'qualityPolicy',
+            controls.qualityPolicy === 'auto' ? 'fixed' : 'auto',
+          )}
+        >
+          {controls.qualityPolicy === 'auto' ? 'Auto GPU' : 'Fixe'}
+        </button>
         <span data-tip="Pas de raymarch">{controls.raySteps}</span>
         <span data-tip="Échelle de rendu">{controls.renderScale.toFixed(2)}×</span>
-        <span data-tip="Itérations pression">{controls.pressureIterations}</span>
         <span data-tip="Fidélité simulation">{Math.round(controls.simulationQuality * 100)}%</span>
         <span
           className="gpu-cost-chip"
@@ -250,11 +244,25 @@ function QualitySection({
 
       <div className="budget-triad" aria-label="Priorité Look contre Physique">
         <div className="budget-triad__header">
-          <span>Look</span>
+          <button
+            type="button"
+            className="text-button"
+            data-tip="Look d’abord : simu allégée, rendu prioritaire"
+            onClick={() => applyVolumeControlGroup(onChange, applyBudgetTriad(0))}
+          >
+            Look
+          </button>
           <strong data-tip="Curseur unique : approx. fluide ↔ solveur plein">
-            {budgetTriadLabel(estimateBudgetTriad(controls))}
+            {budgetTriadLabel(triad)}
           </strong>
-          <span>Physique</span>
+          <button
+            type="button"
+            className="text-button"
+            data-tip="Physique d’abord : solveur plein, échelle plus basse"
+            onClick={() => applyVolumeControlGroup(onChange, applyBudgetTriad(1))}
+          >
+            Physique
+          </button>
         </div>
         <input
           type="range"
@@ -262,46 +270,42 @@ function QualitySection({
           min={0}
           max={1}
           step={0.05}
-          value={estimateBudgetTriad(controls)}
-          aria-valuetext={budgetTriadLabel(estimateBudgetTriad(controls))}
+          value={triad}
+          aria-valuetext={budgetTriadLabel(triad)}
           aria-label="Budget Look contre Physique"
           onChange={(event) => {
             applyVolumeControlGroup(onChange, applyBudgetTriad(Number(event.currentTarget.value)));
           }}
         />
-        <div className="preset-row preset-row--budget" aria-label="Raccourcis budget">
-          {VOLUME_BUDGET_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              data-tip={preset.hint}
-              onClick={() => applyVolumeControlGroup(onChange, preset.patch)}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
+        {!creation && (
+          <div className="preset-row preset-row--budget" aria-label="Raccourcis budget">
+            {VOLUME_BUDGET_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                data-tip={preset.hint}
+                onClick={() => applyVolumeControlGroup(onChange, preset.patch)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <Slider
-        label="Fidélité simulation"
-        value={controls.simulationQuality}
-        min={0.25}
-        max={1}
-        step={0.05}
-        digits={2}
-        valueText={(value) => `${Math.round(value * 100)} %`}
-        onChange={(value) => onChange('simulationQuality', value)}
-      />
-
-      <label className="toggle-row" data-tip="Suivi doux du pivot (inactif en vol libre V) — aussi dans l’overlay caméra">
-        <span>Caméra suit l’émetteur</span>
-        <input
-          type="checkbox"
-          checked={controls.cameraFollowEmitter}
-          onChange={(event) => onChange('cameraFollowEmitter', event.currentTarget.checked)}
+      {!creation && (
+        <Slider
+          label="Fidélité simulation"
+          value={controls.simulationQuality}
+          min={0.25}
+          max={1}
+          step={0.05}
+          digits={2}
+          valueText={(value) => `${Math.round(value * 100)} %`}
+          onChange={(value) => onChange('simulationQuality', value)}
         />
-      </label>
+      )}
+
       {metrics.fieldMigration && (
         <div className="migration-report" data-mode={metrics.fieldMigration.mode}>
           <span>Dernière migration · {metrics.fieldMigration.mode}</span>
@@ -361,26 +365,6 @@ function DomainSection({
       <Slider label="Centre X" value={controls.domainCenterX} min={VOLUME_DOMAIN_LIMITS.centerX.min} max={VOLUME_DOMAIN_LIMITS.centerX.max} step={0.25} unit=" u" onChange={(value) => onChange('domainCenterX', value)} />
       <Slider label="Centre Z" value={controls.domainCenterZ} min={VOLUME_DOMAIN_LIMITS.centerZ.min} max={VOLUME_DOMAIN_LIMITS.centerZ.max} step={0.25} unit=" u" onChange={(value) => onChange('domainCenterZ', value)} />
       <Slider label="Altitude de base" value={controls.domainBottomOffset} min={VOLUME_DOMAIN_LIMITS.bottomOffset.min} max={VOLUME_DOMAIN_LIMITS.bottomOffset.max} step={0.1} unit=" u" onChange={(value) => onChange('domainBottomOffset', value)} />
-      <label className="toggle-row" data-tip="Boîte filaire + grille au sol du volume fluide">
-        <span>Limites de l’environnement</span>
-        <input type="checkbox" checked={controls.showDomainBounds} onChange={(event) => onChange('showDomainBounds', event.currentTarget.checked)} />
-      </label>
-      <label className="toggle-row" data-tip="Masque le mesh solide sans arrêter l’émission">
-        <span>Meshes émetteurs</span>
-        <input
-          type="checkbox"
-          checked={controls.showEmitterMeshes !== false}
-          onChange={(event) => onChange('showEmitterMeshes', event.currentTarget.checked)}
-        />
-      </label>
-      <label className="toggle-row" data-tip="Wireframe pour lire le contact au plancher">
-        <span>Wireframe émetteurs</span>
-        <input
-          type="checkbox"
-          checked={controls.showEmitterWireframe !== false}
-          onChange={(event) => onChange('showEmitterWireframe', event.currentTarget.checked)}
-        />
-      </label>
       <div
         className="domain-resolution-summary"
         data-state={cellAnisotropy <= 1.5 ? 'balanced' : 'anisotropic'}

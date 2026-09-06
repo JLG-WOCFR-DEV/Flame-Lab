@@ -48,17 +48,17 @@ Le genre : **outil WebGPU interactif honnête**, dual-backend, scène versionné
 
 ```text
 ┌ App bar 48 px ─────────────────────────────────────────────────────────┐
-│ Flame Lab │ 2D  3D │ ↶ ↷ │ ⏮ ⏯  0.5×━━1×━━2×  00:12.4 │ 60 Hz │
+│ Flame Lab │ 2D  3D │ ⏮ ⏯  0.5×━━1×━━2×  00:12.4 │ 60 Hz │
 │                                      Créa.  Perf  ⌘K                   │
 ├────┬──────────────────────────────────────────────────┬────────────────┤
-│ 🎬 │  [🏠 follow ✈]                                   │ Sélection      │
+│ 🎬 │ Scène  [+ Flamme] [+ Objet ▾]                    │ Sélection      │
 │ 🔥 │                                                  │ Émetteur 01    │
 │ 💨 │              VIEWPORT                            │ Débit · T°     │
 │ 👁 │              (aucun HUD)                         │ Densité        │
-│ 🛡 │                                                  │ [Allumer]      │
+│ 🛡 │           [↶ ↷  ·  ⌂  ?]                         │ [Allumer]      │
 │    │                                                  │ ─────────────  │
 │    │                                                  │ Budget Look↔   │
-│    │                                                  │ (Scène/domaine │
+│    │                                                  │ (Fichier/domaine│
 │    │                                                  │  repliés)      │
 ├────┴──────────────────────────────────────────────────┴────────────────┤
 │ 00:12.4  60 FPS  4/12 ms  768²  crop UV  injection on  Volume3D        │
@@ -172,13 +172,13 @@ Objectif : une seule app. **Zéro changement de solveur.**
 
 **Reste**
 
-- Catégorie 2D **Solveur** cachée en Création (comme Labo 3D).
-- Hint bas : ne plus dupliquer `768²` (overlay + strip suffisent) ; garder Placement + %.
+- ~~Catégorie 2D **Solveur** cachée en Création (comme Labo 3D).~~
+- ~~Titre Labo / HUD / snapshot : grille MAC live, plus `768²` / `768×768` en dur.~~
 - Pas de nouveau HUD.
 
-**Fichiers.** `PlanarControlPanel.tsx` (`audienceMode`), `AppControlWorkspace.tsx`, `AppViewportStage.tsx` (hint).
+**Fichiers.** `PlanarControlPanel.tsx` (`audienceMode`), `AppViewportStage.tsx`, `PerformanceHud.tsx`, `performanceSnapshot.ts`.
 
-**Critère de sortie.** Création 2D : 0 facts-grid GPU dans le panneau. Labo 2D : Solveur visible.
+**Critère de sortie.** Création 2D : 0 facts-grid GPU dans le panneau. Labo 2D : Solveur visible. Caption, HUD et snapshot 2D lisent `gridResolution`.
 
 ---
 
@@ -224,6 +224,8 @@ Labo · Réglages : tout le formulaire actuel.
 ### A4.1 — Flag `advanced` + labels Création (livré 2026-08-13)
 
 Les descripteurs Volume ont un `advanced` explicite. En Création, DialKit et sliders natifs masquent `advanced: true` (`CREATION_HIDES_ADVANCED_PARAMETERS`, rollback = `false`). Labo inchangé. Labels FR seulement (`Répulsion solide`, `Pas de rendu (raymarch)`) — clés sérialisées intactes. Notice hybride en phrases courtes.
+
+Exception look : `raySteps`, `renderScale` et `denoiseStrength` restent `advanced: false` (paliers manuels + curseur Fichier). En Création, DialKit Rendu masque `budgetRendu` et ouvre `feuEtCouleur` ; Auto/Fixe et le post-process détaillé restent Labo.
 
 ---
 
@@ -421,7 +423,7 @@ Nouveau : `scripts/test-workbench-product.mjs` (contrats A0–A6, source-only).
 
 ### Vague C2 + C3 — 2026-08-13
 
-- C2 : RCAS défaut Perf (`defaultSharpen` sur `safe`) ; switch qualité applique le défaut.
+- C2 : RCAS opt-in via Netteté/Cinéma ; le profil `safe` utilise un départ de rayon médian stable et laisse RCAS off pour ne pas accentuer les marches.
 - C3 : slider `toneLut` (ACES + contraste/lift), look only, identité à 0,5.
 - C1 déjà en moteur (`coarseDensityOccupancy`). C4 densify toujours proto / flag off.
 

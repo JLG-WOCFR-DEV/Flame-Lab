@@ -45,13 +45,13 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   velocityDamping: 0.57,
   smokeLifespan: 3.5,
   fireLifespan: 1.3,
-  // Aligned with Safe interactive: denser march, cost via scale.
+  // Aligned with Safe interactive: stable midpoint march at 40 steps.
   pressureIterations: 2,
   // Semi-lagrangian stays the default until the MacCormack path passes the
   // browser validation gates (experimental, +2 dispatches per substep).
   advectionScheme: 'semi-lagrangian',
-  raySteps: 36,
-  renderScale: 0.52,
+  raySteps: 40,
+  renderScale: 0.42,
   // Denoise off on Performance; quality profiles turn it on via controlsForQuality.
   denoise: false,
   // Lower than 0.36: Gaussian volume denoise softens fire silhouettes quickly.
@@ -59,12 +59,13 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   denoiseMode: 'bilateral',
   temporalDenoise: false,
   temporalDenoiseDamp: 0.84,
-  // C2 — RCAS on by default for Perf (low scale); quality switch can turn it off.
-  sharpen: true,
+  // Stable midpoint sampling is clean enough without a full-screen RCAS pass.
+  // Netteté/Cinéma remain explicit opt-in presets for extra micro-contrast.
+  sharpen: false,
   sharpenAmount: 0.5,
   // C3 — ACES identity. 0 = soft, 1 = punch. Look-only, not Beer–Lambert.
   toneLut: 0.5,
-  bloom: true,
+  bloom: false,
   bloomStrength: 0.045,
   bloomRadius: 0.65,
   bloomThreshold: 0.55,
@@ -128,6 +129,7 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   domainCenterZ: VOLUME_DOMAIN_PRESETS.standard.values.domainCenterZ,
   domainBottomOffset: VOLUME_DOMAIN_PRESETS.standard.values.domainBottomOffset,
   showDomainBounds: true,
+  showWorldAxes: false,
   showEmitterMeshes: true,
   showEmitterWireframe: true,
   timelineEnabled: false,
@@ -149,6 +151,7 @@ export const VOLUME_PRESETS: Record<string, VolumeControls> = {
     glowSpread: 3.7,
     pointLightIntensity: 5,
     surfaceEmissionRate: 0.5,
+    bloom: true,
     bloomStrength: 0.06,
     bloomThreshold: 0.48,
     exposure: 1.35,
@@ -176,6 +179,22 @@ export const VOLUME_PRESETS: Record<string, VolumeControls> = {
  * Look-only presets: never touch collision / domain / quality grid.
  * Applied on top of the current controls via partial merge.
  */
+export type VolumeRenderScalePresetId = 'half' | 'standard' | 'full';
+
+export interface VolumeRenderScalePreset {
+  id: VolumeRenderScalePresetId;
+  scale: number;
+  label: string;
+  hint: string;
+}
+
+/** Discrete internal resolution (renderScale), distinct from the grid profile. */
+export const VOLUME_RENDER_SCALE_PRESETS: readonly VolumeRenderScalePreset[] = [
+  { id: 'half', scale: 0.5, label: '½ · Léger', hint: 'Résolution interne 0,50 · moins de pixels raymarchés' },
+  { id: 'standard', scale: 0.75, label: '¾ · Standard', hint: 'Résolution interne 0,75 · compromis netteté / coût' },
+  { id: 'full', scale: 1, label: '1 · Plein', hint: 'Résolution interne 1,00 · un pixel volume par pixel vue' },
+];
+
 export type VolumeLookPresetId = 'soft' | 'nettete' | 'cinema';
 
 export interface VolumeLookPreset {
@@ -207,7 +226,7 @@ export const VOLUME_BUDGET_PRESETS: readonly VolumeBudgetPreset[] = [
       qualityPolicy: 'auto',
       adaptiveSimulationQuality: true,
       simulationQuality: 0.55,
-      raySteps: 36,
+      raySteps: 56,
       renderScale: 0.78,
       denoise: false,
       temporalDenoise: true,
@@ -226,7 +245,7 @@ export const VOLUME_BUDGET_PRESETS: readonly VolumeBudgetPreset[] = [
       qualityPolicy: 'auto',
       adaptiveSimulationQuality: false,
       simulationQuality: 0.8,
-      raySteps: 28,
+      raySteps: 48,
       renderScale: 0.65,
       denoise: false,
       temporalDenoise: false,
@@ -244,7 +263,7 @@ export const VOLUME_BUDGET_PRESETS: readonly VolumeBudgetPreset[] = [
       adaptiveSimulationQuality: false,
       simulationQuality: 1,
       pressureIterations: 8,
-      raySteps: 24,
+      raySteps: 40,
       renderScale: 0.58,
       denoise: false,
       temporalDenoise: false,
@@ -268,7 +287,7 @@ export const VOLUME_LOOK_PRESETS: readonly VolumeLookPreset[] = [
       temporalDenoise: false,
       sharpen: false,
       toneLut: 0.28,
-      raySteps: 28,
+      raySteps: 40,
       renderScale: 0.62,
       bloom: true,
       bloomStrength: 0.055,
@@ -289,7 +308,7 @@ export const VOLUME_LOOK_PRESETS: readonly VolumeLookPreset[] = [
       sharpen: true,
       sharpenAmount: 0.55,
       toneLut: 0.58,
-      raySteps: 32,
+      raySteps: 56,
       renderScale: 0.72,
       bloom: true,
       bloomStrength: 0.032,
@@ -310,7 +329,7 @@ export const VOLUME_LOOK_PRESETS: readonly VolumeLookPreset[] = [
       sharpen: true,
       sharpenAmount: 0.4,
       toneLut: 0.62,
-      raySteps: 42,
+      raySteps: 72,
       renderScale: 0.85,
       bloom: true,
       bloomStrength: 0.04,
@@ -329,7 +348,6 @@ export const VOLUME_CONTROL_GROUPS = {
     qualityPolicy: DEFAULT_VOLUME_CONTROLS.qualityPolicy,
     adaptiveSimulationQuality: DEFAULT_VOLUME_CONTROLS.adaptiveSimulationQuality,
     simulationQuality: DEFAULT_VOLUME_CONTROLS.simulationQuality,
-    cameraFollowEmitter: DEFAULT_VOLUME_CONTROLS.cameraFollowEmitter,
     pressureIterations: DEFAULT_VOLUME_CONTROLS.pressureIterations,
     advectionScheme: DEFAULT_VOLUME_CONTROLS.advectionScheme,
     raySteps: DEFAULT_VOLUME_CONTROLS.raySteps,
@@ -344,9 +362,13 @@ export const VOLUME_CONTROL_GROUPS = {
     domainCenterX: DEFAULT_VOLUME_CONTROLS.domainCenterX,
     domainCenterZ: DEFAULT_VOLUME_CONTROLS.domainCenterZ,
     domainBottomOffset: DEFAULT_VOLUME_CONTROLS.domainBottomOffset,
+  } satisfies Partial<VolumeControls>,
+  view: {
     showDomainBounds: DEFAULT_VOLUME_CONTROLS.showDomainBounds,
+    showWorldAxes: DEFAULT_VOLUME_CONTROLS.showWorldAxes,
     showEmitterMeshes: DEFAULT_VOLUME_CONTROLS.showEmitterMeshes,
     showEmitterWireframe: DEFAULT_VOLUME_CONTROLS.showEmitterWireframe,
+    cameraFollowEmitter: DEFAULT_VOLUME_CONTROLS.cameraFollowEmitter,
   } satisfies Partial<VolumeControls>,
   fluidDynamics: {
     simulationSpeed: DEFAULT_VOLUME_CONTROLS.simulationSpeed,

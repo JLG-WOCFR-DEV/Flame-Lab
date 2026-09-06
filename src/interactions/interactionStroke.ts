@@ -1,0 +1,247 @@
+export const INTERACTION_STROKE_SCHEMA_VERSION = 1 as const;
+export const INTERACTION_POINT_QUANTUM = 1 / 1_024;
+export const INTERACTION_POINT_SPACING = 0.04;
+export const MAX_INTERACTION_POINTS_PER_STROKE = 64;
+export const MAX_QUEUED_INTERACTION_STROKES = 8;
+
+export type VolumeInteractionTool =
+  | 'select'
+  | 'ignition'
+  | 'water'
+  | 'liquid-fuel';
+
+export type VolumeInteractionKind = Exclude<VolumeInteractionTool, 'select'>;
+
+export interface VolumeInteractionSettings {
+  radius: number;
+  amountPerSecond: number;
+}
+
+export interface QuantizedWorldPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface VolumeInteractionHit {
+  emitterId: string;
+  point: readonly [number, number, number];
+  normal: readonly [number, number, number];
+  simulationTime: number;
+}
+
+export interface InteractionStrokeV1 {
+  schemaVersion: typeof INTERACTION_STROKE_SCHEMA_VERSION;
+  id: string;
+  kind: VolumeInteractionKind;
+  startedAtSimulationTime: number;
+  targetEmitterId?: string;
+  radius: number;
+  amountPerSecond: number;
+  seed: number;
+  points: QuantizedWorldPoint[];
+}
+
+export interface AppendInteractionPointResult {
+  stroke: InteractionStrokeV1;
+  outcome: 'appended' | 'too-close' | 'capacity-reached' | 'invalid';
+}
+
+export interface EnqueueInteractionStrokeResult {
+  queue: InteractionStrokeV1[];
+  outcome: 'enqueued' | 'coalesced' | 'rejected-capacity';
+}
+
+export const DEFAULT_VOLUME_INTERACTION_SETTINGS: VolumeInteractionSettings = {
+  radius: 0.45,
+  amountPerSecond: 1,
+};
+
+const TOOL_ORDER: readonly VolumeInteractionTool[] = [
+  'select',
+  'ignition',
+  'water',
+  'liquid-fuel',
+];
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+export function sanitizeVolumeInteractionSettings(
+  value: Partial<VolumeInteractionSettings> | null | undefined,
+): VolumeInteractionSettings {
+  return {
+    radius: clamp(
+      finiteOr(value?.radius, DEFAULT_VOLUME_INTERACTION_SETTINGS.radius),
+      0.05,
+      3,
+    ),
+    amountPerSecond: clamp(
+      finiteOr(value?.amountPerSecond, DEFAULT_VOLUME_INTERACTION_SETTINGS.amountPerSecond),
+      0.05,
+      4,
+    ),
+  };
+}
+
+export function quantizeWorldPoint(
+  point: readonly [number, number, number],
+): QuantizedWorldPoint | null {
+  if (point.length !== 3 || point.some((value) => !Number.isFinite(value))) return null;
+  return {
+    x: Math.round(point[0] / INTERACTION_POINT_QUANTUM) * INTERACTION_POINT_QUANTUM,
+    y: Math.round(point[1] / INTERACTION_POINT_QUANTUM) * INTERACTION_POINT_QUANTUM,
+    z: Math.round(point[2] / INTERACTION_POINT_QUANTUM) * INTERACTION_POINT_QUANTUM,
+  };
+}
+
+/** Accessible "apply to selection" fallback: target the top fluid-facing side
+ * of the world bounds instead of their solid interior center. */
+export function interactionPointForWorldBounds(
+  center: readonly [number, number, number],
+  size: readonly [number, number, number],
+  radius: number,
+): readonly [number, number, number] {
+  const safeCenter = center.map((value) => finiteOr(value, 0));
+  const safeHeight = Math.max(0, finiteOr(size[1], 0));
+  const safeRadius = sanitizeVolumeInteractionSettings({ radius }).radius;
+  return [
+    safeCenter[0],
+    safeCenter[1] + safeHeight * 0.5 + Math.min(0.1, safeRadius * 0.15),
+    safeCenter[2],
+  ];
+}
+
+function squaredDistance(left: QuantizedWorldPoint, right: QuantizedWorldPoint): number {
+  const x = left.x - right.x;
+  const y = left.y - right.y;
+  const z = left.z - right.z;
+  return x * x + y * y + z * z;
+}
+
+export function interactionSeedFromId(id: string): number {
+  let hash = 2_166_136_261;
+  for (let index = 0; index < id.length; index += 1) {
+    hash ^= id.charCodeAt(index);
+    hash = Math.imul(hash, 16_777_619);
+  }
+  return hash >>> 0;
+}
+
+export function createInteractionStroke({
+  id,
+  kind,
+  startedAtSimulationTime,
+  targetEmitterId,
+  radius,
+  amountPerSecond,
+  seed = interactionSeedFromId(id),
+  point,
+}: {
+  id: string;
+  kind: VolumeInteractionKind;
+  startedAtSimulationTime: number;
+  targetEmitterId?: string;
+  radius: number;
+  amountPerSecond: number;
+  seed?: number;
+  point: readonly [number, number, number];
+}): InteractionStrokeV1 | null {
+  const firstPoint = quantizeWorldPoint(point);
+  if (!firstPoint || !id.trim()) return null;
+  const settings = sanitizeVolumeInteractionSettings({ radius, amountPerSecond });
+  return {
+    schemaVersion: INTERACTION_STROKE_SCHEMA_VERSION,
+    id,
+    kind,
+    startedAtSimulationTime: Math.max(0, finiteOr(startedAtSimulationTime, 0)),
+    ...(targetEmitterId?.trim() ? { targetEmitterId: targetEmitterId.trim() } : {}),
+    radius: settings.radius,
+    amountPerSecond: settings.amountPerSecond,
+    seed: Math.max(0, Math.floor(finiteOr(seed, 0))) >>> 0,
+    points: [firstPoint],
+  };
+}
+
+/**
+ * Deterministic, immutable append used by pointer adapters. Raw pointer samples
+ * never reach React state and points closer than the fixed world spacing vanish.
+ */
+export function appendInteractionStrokePoint(
+  stroke: InteractionStrokeV1,
+  point: readonly [number, number, number],
+): AppendInteractionPointResult {
+  const next = quantizeWorldPoint(point);
+  if (!next) return { stroke, outcome: 'invalid' };
+  if (stroke.points.length >= MAX_INTERACTION_POINTS_PER_STROKE) {
+    return { stroke, outcome: 'capacity-reached' };
+  }
+  const previous = stroke.points.at(-1);
+  if (previous && squaredDistance(previous, next) < INTERACTION_POINT_SPACING ** 2) {
+    return { stroke, outcome: 'too-close' };
+  }
+  return {
+    stroke: { ...stroke, points: [...stroke.points, next] },
+    outcome: 'appended',
+  };
+}
+
+function canCoalesce(left: InteractionStrokeV1, right: InteractionStrokeV1): boolean {
+  return left.kind === right.kind
+    && left.targetEmitterId === right.targetEmitterId
+    && Math.abs(right.startedAtSimulationTime - left.startedAtSimulationTime) <= 0.2
+    && left.points.length + right.points.length <= MAX_INTERACTION_POINTS_PER_STROKE;
+}
+
+/**
+ * Fixed-capacity queue contract. When full, a compatible adjacent gesture is
+ * coalesced; otherwise the newest stroke is rejected without evicting work that
+ * the runtime has already accepted.
+ */
+export function enqueueInteractionStroke(
+  queue: readonly InteractionStrokeV1[],
+  stroke: InteractionStrokeV1,
+  capacity = MAX_QUEUED_INTERACTION_STROKES,
+): EnqueueInteractionStrokeResult {
+  const safeCapacity = Math.max(1, Math.min(
+    MAX_QUEUED_INTERACTION_STROKES,
+    Math.floor(finiteOr(capacity, MAX_QUEUED_INTERACTION_STROKES)),
+  ));
+  const boundedQueue = queue.slice(0, safeCapacity);
+  const tail = boundedQueue.at(-1);
+  if (tail && canCoalesce(tail, stroke)) {
+    return {
+      queue: [
+        ...boundedQueue.slice(0, -1),
+        { ...tail, points: [...tail.points, ...stroke.points] },
+      ],
+      outcome: 'coalesced',
+    };
+  }
+  if (boundedQueue.length >= safeCapacity) {
+    return { queue: boundedQueue, outcome: 'rejected-capacity' };
+  }
+  return { queue: [...boundedQueue, stroke], outcome: 'enqueued' };
+}
+
+export function nextInteractionToolIndex(
+  currentIndex: number,
+  key: 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End',
+): number {
+  if (key === 'Home') return 0;
+  if (key === 'End') return TOOL_ORDER.length - 1;
+  const safeIndex = Number.isInteger(currentIndex)
+    ? clamp(currentIndex, 0, TOOL_ORDER.length - 1)
+    : 0;
+  const delta = key === 'ArrowLeft' ? -1 : 1;
+  return (safeIndex + delta + TOOL_ORDER.length) % TOOL_ORDER.length;
+}
+
+export function volumeInteractionToolOrder(): readonly VolumeInteractionTool[] {
+  return TOOL_ORDER;
+}

@@ -78,6 +78,7 @@ const controls = {
   domainCenterZ: 0,
   domainBottomOffset: 0.4,
   showDomainBounds: false,
+  showWorldAxes: false,
   timelineEnabled: true,
   timelineClearEnabled: false,
   timelineClearAt: 10,
@@ -135,10 +136,14 @@ const velocity = makeTinyField(100);
 const dye = makeTinyField(1000);
 const scene = {
   kind: 'flame-lab-volume-scene',
-  schemaVersion: 1,
+  schemaVersion: 3,
   appVersion: '0.5.0-alpha.4',
   savedAt: '2026-07-29T00:00:00.000Z',
   quality: 'safe',
+  realism: {
+    requested: 'surface-causal-v1',
+    modelVersion: 'surface-causal-v1',
+  },
   fieldMigrationMode: 'stretch',
   controls,
   simulationTime: 3.25,
@@ -152,6 +157,12 @@ const scene = {
       assetId: null,
       name: 'Théière',
       selectedPrimitiveIds: ['0-Mesh/group-0/material-0'],
+      material: {
+        presetId: 'wood-v1',
+        overrides: { ignitionThreshold: 0.52 },
+        initialFuelLoad: 0.9,
+        initialMoisture: 0.14,
+      },
       settings: emitterSettings(),
       lifecycle: 'burning',
       envelope: 1,
@@ -166,6 +177,12 @@ const scene = {
       assetId: 'asset-regression',
       name: 'Fixture importée',
       selectedPrimitiveIds: ['0-root/0-panel/group-0/material-0'],
+      material: {
+        presetId: 'fabric-v1',
+        overrides: {},
+        initialFuelLoad: 0.76,
+        initialMoisture: 0.08,
+      },
       settings: emitterSettings(),
       lifecycle: 'igniting',
       envelope: 0.4,
@@ -208,8 +225,62 @@ assert.equal(hasVolumeSceneAutosave(), true);
 const autosave = loadVolumeSceneAutosave(controls);
 assert.equal(autosave?.selectedEmitterId, 'emitter-002');
 assert.equal(autosave?.emitters.length, 2);
+assert.equal(autosave?.realism.requested, 'surface-causal-v1');
+assert.equal(autosave?.emitters[0].material.presetId, 'wood-v1');
 assert.equal(clearVolumeSceneAutosave(), true);
 assert.equal(hasVolumeSceneAutosave(), false);
+
+localStorage.setItem('flame-lab:volume-scene:v1', JSON.stringify({
+  ...scene,
+  schemaVersion: 1,
+  realism: undefined,
+  emitters: scene.emitters.map(({ material: _material, ...emitter }) => emitter),
+}));
+assert.equal(hasVolumeSceneAutosave(), true, 'legacy autosave remains discoverable');
+const migratedAutosave = loadVolumeSceneAutosave(controls);
+assert.equal(migratedAutosave?.schemaVersion, 3);
+assert.equal(migratedAutosave?.realism.requested, 'visual-vfx-v1');
+assert.equal(migratedAutosave?.emitters[0].material.presetId, 'non-combustible-v1');
+assert.equal(clearVolumeSceneAutosave(), true);
+assert.equal(hasVolumeSceneAutosave(), false, 'clear removes current and legacy autosaves');
+
+localStorage.setItem('flame-lab:volume-scene:v2', JSON.stringify({
+  ...scene,
+  schemaVersion: 2,
+  emitters: scene.emitters.map(({ material: _material, ...emitter }) => emitter),
+}));
+const migratedV2Autosave = loadVolumeSceneAutosave(controls);
+assert.equal(migratedV2Autosave?.schemaVersion, 3);
+assert.equal(migratedV2Autosave?.realism.requested, 'surface-causal-v1');
+assert.equal(migratedV2Autosave?.emitters[0].material.presetId, 'non-combustible-v1');
+assert.equal(clearVolumeSceneAutosave(), true);
+
+localStorage.setItem('flame-lab:volume-scene:v1', JSON.stringify({
+  ...scene,
+  schemaVersion: 1,
+  realism: undefined,
+  emitters: scene.emitters.map((emitter) => ({
+    ...emitter,
+    material: { presetId: 'wood-v1', initialFuelLoad: 1, initialMoisture: 0 },
+  })),
+}));
+const futureKeyV1Autosave = loadVolumeSceneAutosave(controls);
+assert.equal(futureKeyV1Autosave?.schemaVersion, 3);
+assert.equal(futureKeyV1Autosave?.emitters[0].material.presetId, 'non-combustible-v1');
+assert.equal(futureKeyV1Autosave?.emitters[0].material.initialFuelLoad, 0);
+assert.equal(clearVolumeSceneAutosave(), true);
+
+localStorage.setItem('flame-lab:volume-scene:v2', JSON.stringify({
+  ...scene,
+  schemaVersion: 2,
+  emitters: scene.emitters.map((emitter) => ({
+    ...emitter,
+    material: { presetId: 'wood-v1', initialFuelLoad: 1, initialMoisture: 0 },
+  })),
+}));
+const futureKeyV2Autosave = loadVolumeSceneAutosave(controls);
+assert.equal(futureKeyV2Autosave?.emitters[0].material.presetId, 'non-combustible-v1');
+assert.equal(clearVolumeSceneAutosave(), true);
 
 const blob = await encodeVolumeSceneBundle(snapshot, { includeFields: true });
 assert.equal(blob.type, 'application/vnd.flame-lab.scene');
@@ -237,6 +308,7 @@ const decoded = await decodeVolumeSceneBundle(blob, controls);
 assert.equal(decoded.document.controls.raySteps, 256);
 assert.equal(decoded.document.emitters.length, 2);
 assert.equal(decoded.document.selectedEmitterId, 'emitter-002');
+assert.deepEqual(decoded.document.emitters[0].material, scene.emitters[0].material);
 assert.equal(decoded.assets.length, 1);
 assert.equal(decoded.assets[0].files.length, 2);
 assert.equal(decoded.assets[0].files[1].webkitRelativePath, 'fixture/buffers/mesh.bin');
@@ -264,6 +336,39 @@ await assert.rejects(
   () => decodeVolumeSceneBundle(invalidChecksumMetadata, controls),
   /sha256.*invalide|checksum.*invalide/i,
 );
+
+const malformedMaterialMetadata = await rewriteBundleManifest(blob, (manifest) => {
+  manifest.scene.emitters[0].material = {
+    presetId: 'wood-v1',
+    overrides: Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`unknown-${index}`, index])),
+    initialFuelLoad: -8,
+    initialMoisture: 'wet',
+  };
+});
+const sanitizedMaterialBundle = await decodeVolumeSceneBundle(malformedMaterialMetadata, controls);
+assert.deepEqual(sanitizedMaterialBundle.document.emitters[0].material, {
+  presetId: 'wood-v1',
+  overrides: {},
+  initialFuelLoad: 0,
+  initialMoisture: 0.12,
+});
+
+const historicalMaterialMetadata = await rewriteBundleManifest(blob, (manifest) => {
+  manifest.scene.schemaVersion = 1;
+  manifest.scene.emitters[0].material = {
+    presetId: 'wood-v1',
+    initialFuelLoad: 1,
+    initialMoisture: 0,
+  };
+});
+const historicalMaterialBundle = await decodeVolumeSceneBundle(historicalMaterialMetadata, controls);
+assert.deepEqual(historicalMaterialBundle.document.emitters[0].material, {
+  presetId: 'non-combustible-v1',
+  overrides: {},
+  initialFuelLoad: 0,
+  initialMoisture: 0,
+}, 'bundle inner scene v1 must ignore a reserved material key');
+assert.equal(historicalMaterialBundle.document.schemaVersion, 3);
 
 const legacyBundle = await rewriteBundleManifest(blob, (manifest) => {
   manifest.schemaVersion = 1;

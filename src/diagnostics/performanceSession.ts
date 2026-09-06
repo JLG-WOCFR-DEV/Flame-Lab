@@ -7,6 +7,7 @@ import {
   type RuntimeTimingSample,
   type RuntimeTimingSummary,
 } from './runtimeProfiler.ts';
+import type { FrameIntervalSessionSnapshot } from './frameIntervalSession.ts';
 
 export const PERFORMANCE_SESSION_METHOD = 'flame-lab-performance-session-v1' as const;
 export const PERFORMANCE_SESSION_SCHEMA_VERSION = 1 as const;
@@ -148,12 +149,14 @@ export interface PerformanceSessionReport {
   timingSummaries: readonly RuntimeTimingSummary[];
   samples: readonly PerformanceSessionSample[];
   warnings: string[];
+  frameIntervals: FrameIntervalSessionSnapshot | null;
 }
 
 export interface PerformanceSessionRuntimeContext {
   runtimeEvents?: readonly RuntimeEvent[];
   timingSamples?: readonly RuntimeTimingSample[];
   context?: PerformanceSessionContext | null;
+  frameIntervals?: FrameIntervalSessionSnapshot | null;
 }
 
 function finite(value: number, fallback = 0): number {
@@ -426,6 +429,12 @@ export function finishPerformanceSession(
   if (samples.length > 0 && samples.every(({ gpuTimingStatus }) => gpuTimingStatus !== 'active')) {
     warnings.push('Aucun timestamp GPU actif dans les fenêtres retenues.');
   }
+  const frameIntervals = runtimeContext.frameIntervals ?? null;
+  if (!frameIntervals) {
+    warnings.push('Aucun intervalle rAF exact : la gate de fluidité ne peut pas être certifiée.');
+  } else if (!frameIntervals.exactGateEligible) {
+    warnings.push(`Intervalles rAF incomplets (${frameIntervals.completeness}) : pas une gate exacte.`);
+  }
 
   return {
     method: PERFORMANCE_SESSION_METHOD,
@@ -465,5 +474,6 @@ export function finishPerformanceSession(
     timingSummaries: summarizeRuntimeTimings(timingSamples),
     samples,
     warnings,
+    frameIntervals,
   };
 }

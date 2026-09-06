@@ -1,4 +1,9 @@
 import type { BackendMode, VolumeFaceApertureMode } from '../types';
+import {
+  volumeRealismFallbackMessage,
+  volumeRealismOption,
+  type VolumeRealismResolution,
+} from '../interactions/realism';
 import { isPlanarMacDensifyEnabled } from '../simulation/planarDisplayBlit';
 import {
   usePlanarMetrics,
@@ -13,6 +18,7 @@ export interface WorkbenchStatusStripProps {
   phase?: string;
   emissionEnabled?: boolean;
   faceApertureRequested?: VolumeFaceApertureMode;
+  realism?: VolumeRealismResolution;
 }
 
 function formatMs(value: number): string {
@@ -43,6 +49,7 @@ export function WorkbenchStatusStrip({
   phase,
   emissionEnabled = true,
   faceApertureRequested = 'sdf',
+  realism,
 }: WorkbenchStatusStripProps) {
   const isVolume = backend === 'volume3d';
   const volume = useVolumeMetrics(metricsStore);
@@ -52,6 +59,12 @@ export function WorkbenchStatusStrip({
   const gpuC = isVolume ? volume.gpuComputeMs : (planar.gpuComputeMs ?? 0);
   const gpuR = isVolume ? volume.gpuRenderMs : (planar.gpuRenderMs ?? 0);
   const hybrid = isVolume ? volume.hybridMode : '—';
+  const requestedRay = isVolume ? volume.raySteps : 0;
+  const effectiveRay = isVolume ? (volume.effectiveRaySteps ?? requestedRay) : 0;
+  const rayAdapted = isVolume
+    && volume.adaptiveRayActive
+    && effectiveRay > 0
+    && requestedRay > 0;
   const grid = isVolume
     ? (volume.grid?.join('×') ?? '—')
     : formatPlanarGrid(planar.gridResolution);
@@ -86,9 +99,15 @@ export function WorkbenchStatusStrip({
         <small>GPU ms · {gpuStatus ?? '—'}</small>
       </span>
       {isVolume && (
-        <span className="workbench-status-strip__item" title="Mode hybrid CPU/GPU">
-          <b>{hybrid}</b>
-          <small>hybrid</small>
+        <span
+          className="workbench-status-strip__item"
+          data-tone={rayAdapted || hybrid === 'overload' ? 'warn' : undefined}
+          title={rayAdapted
+            ? `Qualité automatique · ${hybrid} · rendu ${Math.round(effectiveRay)} pas (cible ${Math.round(requestedRay)}) · échelle ${(volume.effectiveRenderScale ?? volume.renderScale).toFixed(2)}`
+            : 'Mode hybrid CPU/GPU'}
+        >
+          <b>{rayAdapted ? `${Math.round(effectiveRay)}→${Math.round(requestedRay)}` : (hybrid ?? '—')}</b>
+          <small>{rayAdapted ? (hybrid ?? 'hybrid') : 'hybrid'}</small>
         </span>
       )}
       <span className="workbench-status-strip__item" title={isVolume ? 'Grille fluide' : 'Grille MAC réelle (pas le crop UV)'}>
@@ -121,10 +140,12 @@ export function WorkbenchStatusStrip({
         <span
           className="workbench-status-strip__item"
           data-tone={simPct < 100 ? 'warn' : undefined}
-          title="Fidélité simulation (approx. si &lt; 100 %)"
+          title={simPct < 100
+            ? 'Fidélité simulation réduite — approximation, pas de physique exacte'
+            : 'Fidélité simulation (approx. si < 100 %)'}
         >
           <b>{simPct}%</b>
-          <small>simu</small>
+          <small>{simPct < 100 ? 'approx' : 'simu'}</small>
         </span>
       )}
       {isVolume && !emissionEnabled && (
@@ -135,6 +156,16 @@ export function WorkbenchStatusStrip({
         >
           <b>off</b>
           <small>injection</small>
+        </span>
+      )}
+      {isVolume && realism && realism.requested !== realism.active && (
+        <span
+          className="workbench-status-strip__item"
+          data-tone="warn"
+          title={volumeRealismFallbackMessage(realism) ?? 'Fallback de réalisme actif'}
+        >
+          <b>{volumeRealismOption(realism.active).compactLabel}</b>
+          <small>actif · fallback</small>
         </span>
       )}
       {experimentalAperture && (

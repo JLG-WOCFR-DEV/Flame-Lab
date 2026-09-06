@@ -10,6 +10,11 @@ import { createGpuRuntime } from '../gpu/createGpuRuntime';
 import { DisposableScope } from '../gpu/DisposableScope';
 import { FlameMacSolver } from '../simulation/FlameMacSolver';
 import { measureRuntimeScope } from '../diagnostics/runtimeProfiler';
+import {
+  noteFrameIntervalGap,
+  recordRenderedFrameInterval,
+  resumeFrameIntervalRecording,
+} from '../diagnostics/frameIntervalSession';
 import { createGpuResourceTelemetryTracker } from '../diagnostics/gpuResourceTelemetry';
 import { PlanarGpuTimestampSampler } from '../diagnostics/planarGpuTimestampSampler';
 import {
@@ -818,14 +823,18 @@ function usePlanarRuntime(
         suspended = document.hidden;
         previousMilliseconds = undefined;
         accumulator = 0;
+        if (suspended) noteFrameIntervalGap('hidden');
+        else resumeFrameIntervalRecording();
       };
       document.addEventListener('visibilitychange', visibilityHandler);
       scope.add(() => {
         if (visibilityHandler) {
           document.removeEventListener('visibilitychange', visibilityHandler);
         }
+        noteFrameIntervalGap('backend-switch');
       });
 
+      resumeFrameIntervalRecording();
       renderer.setAnimationLoop((timeMilliseconds: number) => {
         if (scope.isDisposed) return;
         const frameCpuStart = performance.now();
@@ -1055,6 +1064,16 @@ function usePlanarRuntime(
         }
         const frameCpuMs = performance.now() - frameCpuStart;
         pushSample(frameCpuSamples, frameCpuMs);
+        if (rawRealDelta > 0) {
+          recordRenderedFrameInterval({
+            intervalMs: rawRealDelta * 1000,
+            frameCpuMs,
+            simulationCpuMs: simulationCpuMs,
+            renderCpuMs,
+            backend: 'planar2d',
+            paused: currentControls.paused,
+          });
+        }
 
         if (timeMilliseconds - lastMetricUpdate >= 500) {
           gpuResources.observe(renderer.info.memory, 'ressources Three Planar2D');

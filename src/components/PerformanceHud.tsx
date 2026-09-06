@@ -51,6 +51,14 @@ function formatFps(value: number | undefined | null): string {
   return value >= 100 ? value.toFixed(0) : value.toFixed(1);
 }
 
+function formatPlanarGridLabel(resolution: number | undefined): string {
+  if (typeof resolution === 'number' && Number.isFinite(resolution) && resolution > 0) {
+    const rounded = Math.round(resolution);
+    return `${rounded}×${rounded}`;
+  }
+  return '—';
+}
+
 function budgetHint(fps: number, frameCpuP95: number, overloadFrames: number): {
   level: 'ok' | 'warn' | 'bad' | 'idle';
   text: string;
@@ -191,7 +199,7 @@ function buildPerformanceHudSlice(
     maxSubstepsBudget: 4,
     effectiveRenderScale: 1,
     renderScale: 1,
-      gridLabel: '768×768',
+    gridLabel: formatPlanarGridLabel(planarMetrics?.gridResolution),
     canvasLabel: (planarMetrics?.canvasWidth ?? 0) > 0
       ? `${planarMetrics?.canvasWidth}×${planarMetrics?.canvasHeight}`
       : '—',

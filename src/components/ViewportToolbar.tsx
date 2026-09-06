@@ -20,6 +20,10 @@ import type { FlameViewportHandle } from './FlameViewport';
 import type { VolumeFireViewportHandle } from './VolumeFireViewport';
 import { VIEWPORT_CAPTURE_DEFAULT_SEED } from './viewportCapture';
 import { ViewportCaptureWizard } from './ViewportCaptureWizard';
+import {
+  ViewportNavCapsule,
+  type ViewportSceneHistoryControls,
+} from './ViewportNavCapsule';
 import { ViewportToolbarTools } from './ViewportToolbarTools';
 import {
   planarShortcutRows,
@@ -37,6 +41,7 @@ export interface ViewportToolbarProps {
   zoom: number;
   resolution?: number;
   onStatus: (status: RuntimeStatus) => void;
+  sceneHistory?: ViewportSceneHistoryControls;
 }
 
 export function ViewportToolbar({
@@ -48,6 +53,7 @@ export function ViewportToolbar({
   zoom,
   resolution,
   onStatus,
+  sceneHistory,
 }: ViewportToolbarProps) {
   const isVolume = backend === 'volume3d';
   const [freeFly, setFreeFly] = useState(false);
@@ -178,51 +184,64 @@ export function ViewportToolbar({
     : planarShortcutRows(isPlanarMacDensifyEnabled());
 
   return (
-    <div className="viewport-camera-overlay" role="toolbar" aria-label="Outils viewport">
-      <ViewportToolbarTools
-        isVolume={isVolume}
-        followEnabled={followEnabled}
-        onFollowChange={onFollowChange}
-        freeFly={freeFly}
-        wizardOpen={wizardOpen}
-        showShortcuts={showShortcuts}
-        percent={percent}
-        mac={mac}
-        bookmarks={bookmarks}
-        onZoomIn={() => withPlanar((api) => api.zoomIn())}
-        onZoomOut={() => withPlanar((api) => api.zoomOut())}
-        onHome={resetHome}
-        onStoreBookmark={storeBookmark}
-        onApplyBookmark={applyBookmark}
-        onToggleFreeFly={toggleFreeFly}
-        onCapture={openCapture}
-        onToggleShortcuts={() => setShowShortcuts((value) => !value)}
-      />
-
-      {showShortcuts && (
-        <ul className="viewport-camera-overlay__shortcuts" aria-label="Raccourcis viewport">
-          {shortcuts.map((item) => (
-            <li key={item.keys}>
-              <kbd>{item.keys}</kbd>
-              <span>{item.label}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {wizardOpen && isVolume && (
-        <ViewportCaptureWizard
-          step={wizardStep}
-          seed={seed}
-          raySteps={raySteps}
-          busy={busy}
-          onStepChange={setWizardStep}
-          onSeedChange={setSeed}
-          onRayStepsChange={setRaySteps}
-          onClose={() => setWizardOpen(false)}
-          onExport={() => { void exportHq(); }}
+    <>
+      <div
+        className="viewport-camera-overlay"
+        role="toolbar"
+        aria-label="Outils caméra"
+        data-expanded={wizardOpen ? 'true' : 'false'}
+      >
+        <ViewportToolbarTools
+          isVolume={isVolume}
+          followEnabled={followEnabled}
+          onFollowChange={onFollowChange}
+          freeFly={freeFly}
+          wizardOpen={wizardOpen}
+          mac={mac}
+          bookmarks={bookmarks}
+          onStoreBookmark={storeBookmark}
+          onApplyBookmark={applyBookmark}
+          onToggleFreeFly={toggleFreeFly}
+          onCapture={openCapture}
         />
-      )}
-    </div>
+
+        {wizardOpen && isVolume && (
+          <ViewportCaptureWizard
+            step={wizardStep}
+            seed={seed}
+            raySteps={raySteps}
+            busy={busy}
+            onStepChange={setWizardStep}
+            onSeedChange={setSeed}
+            onRayStepsChange={setRaySteps}
+            onClose={() => setWizardOpen(false)}
+            onExport={() => { void exportHq(); }}
+          />
+        )}
+      </div>
+
+      <div className="viewport-nav">
+        {showShortcuts && (
+          <ul className="viewport-nav-capsule__shortcuts" aria-label="Raccourcis viewport">
+            {shortcuts.map((item) => (
+              <li key={item.keys}>
+                <kbd>{item.keys}</kbd>
+                <span>{item.label}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ViewportNavCapsule
+          isVolume={isVolume}
+          percent={percent}
+          history={sceneHistory}
+          onZoomIn={() => withPlanar((api) => api.zoomIn())}
+          onZoomOut={() => withPlanar((api) => api.zoomOut())}
+          onHome={resetHome}
+          showShortcuts={showShortcuts}
+          onToggleShortcuts={() => setShowShortcuts((value) => !value)}
+        />
+      </div>
+    </>
   );
 }

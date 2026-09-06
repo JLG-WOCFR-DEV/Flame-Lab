@@ -22,6 +22,8 @@ interface SliderProps {
   digits?: number;
   /** Optional spoken value; units are included automatically when provided. */
   valueText?: string | ((value: number) => string);
+  disabled?: boolean;
+  describedBy?: string;
 }
 
 export type PanelIconName =
@@ -34,6 +36,10 @@ export type PanelIconName =
   | 'speed'
   | 'spark'
   | 'scene'
+  | 'file'
+  | 'backdrop'
+  | 'plume'
+  | 'volume'
   | 'wind'
   | 'eye'
   | 'shield'
@@ -45,7 +51,13 @@ export type PanelIconName =
   | 'upload'
   | 'camera'
   | 'refresh'
-  | 'plus';
+  | 'plus'
+  | 'undo'
+  | 'redo'
+  | 'home'
+  | 'pointer'
+  | 'droplet'
+  | 'tune';
 
 const PANEL_ICONS: Record<PanelIconName, ReactNode> = {
   flame: (
@@ -76,6 +88,25 @@ const PANEL_ICONS: Record<PanelIconName, ReactNode> = {
   ),
   spark: (
     <path d="M12 2.5 13.2 9 19.5 12 13.2 15 12 21.5 10.8 15 4.5 12 10.8 9 12 2.5Z" />
+  ),
+  file: (
+    <path d="M7 2.8h7.4L19 7.4V21.2H7V2.8Zm7.2 1.7v3.2H17.6L14.2 4.5ZM9 11.2h6.2v1.6H9v-1.6Zm0 3.1h6.2v1.6H9v-1.6Zm0 3.1h4.4v1.6H9v-1.6Z" />
+  ),
+  backdrop: (
+    <>
+      <path d="M3.2 3.8h17.6v12.6H3.2V3.8Zm2 2v8.6h13.6V5.8H5.2Z" />
+      <path d="M7.4 12.6 10.2 8.4h3.6l2.8 4.2H7.4Z" />
+      <path d="M5.4 18.2h13.2v2H5.4v-2Z" />
+    </>
+  ),
+  plume: (
+    <path d="M10.4 21.2c-3-2.2-4.6-5.2-4.6-8.4 0-4.1 2.7-7.2 6.4-9.4.2 2.8-.6 4.8-2.1 6.6-1.2 1.4-1.4 2.5-.6 3.6.9 1.2 2.6 1.6 3.8.8 1.6 1.8 2.5 3.8 2.5 6 0 .3 0 .5-.1.8h-5.3Zm4.2-7.2c-.8.3-1.7.1-2.5-.5-.3-.2-.4-.5-.1-.9.5-.8 1-1.7 1.4-2.8 1.3 1.2 1.9 2.6 1.2 4.2Z" />
+  ),
+  volume: (
+    <>
+      <path d="m12 3.4 6.2 3.4v7.4L12 17.6 5.8 14.2V6.8L12 3.4Zm0 2.1L7.8 7.7v5.2L12 15.3l4.2-2.4V7.7L12 5.5Z" />
+      <path d="M3.6 19.4 8 12.8l1.3.8-3.6 5.8H3.6Zm5.4 0 3.2-4.8 1 .8-2.5 4H9Z" />
+    </>
   ),
   scene: (
     <path d="m12 3 8 4.2v9.6L12 21l-8-4.2V7.2L12 3Zm0 2.2L7 7.8l5 2.6 5-2.6-5-2.6Zm-6 4.2v6.2l5 2.6V12L6 9.4Zm7 8.8 5-2.6V9.4L13 12v6.2Z" />
@@ -115,6 +146,32 @@ const PANEL_ICONS: Record<PanelIconName, ReactNode> = {
   ),
   plus: (
     <path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z" />
+  ),
+  undo: (
+    <path d="M8.4 7.2 4.2 11.4 8.4 15.6l1.3-1.3-1.9-1.9H14a4.2 4.2 0 1 1 0 8.4h-1.2v2H14a6.2 6.2 0 1 0 0-12.4H7.8l1.9-1.9-1.3-1.3Z" />
+  ),
+  redo: (
+    <path d="M15.6 7.2 19.8 11.4 15.6 15.6l-1.3-1.3 1.9-1.9H10a4.2 4.2 0 1 0 0 8.4h1.2v2H10a6.2 6.2 0 1 1 0-12.4h6.2l-1.9-1.9 1.3-1.3Z" />
+  ),
+  home: (
+    <>
+      <path d="M4.4 6.2h15.2v11.6H4.4V6.2Zm1.8 1.8v8h11.6v-8H6.2Z" />
+      <path d="M11.2 9.4h1.6v5.2h-1.6V9.4Zm-1.8 1.8h5.2v1.6H9.4v-1.6Z" />
+    </>
+  ),
+  pointer: (
+    <path d="M5 3.4 19.2 12l-6.1 1.2 3.3 6-2.3 1.3-3.2-6-4 4L5 3.4Zm2.2 4.2.9 6.8 2.1-2.1 3.4-.7-6.4-4Z" />
+  ),
+  droplet: (
+    <path d="M12 2.6s6 6.8 6 11.6a6 6 0 0 1-12 0C6 9.4 12 2.6 12 2.6Zm0 3.4c-1.8 2.4-4 5.8-4 8.2a4 4 0 0 0 8 0c0-2.4-2.2-5.8-4-8.2Z" />
+  ),
+  tune: (
+    <>
+      <path d="M4 6h7v2H4V6Zm11 0h5v2h-5V6ZM4 11h2v2H4v-2Zm6 0h10v2H10v-2ZM4 16h9v2H4v-2Zm13 0h3v2h-3v-2Z" />
+      <circle cx="13" cy="7" r="2.4" />
+      <circle cx="8" cy="12" r="2.4" />
+      <circle cx="15" cy="17" r="2.4" />
+    </>
   ),
 };
 
@@ -192,6 +249,8 @@ export function SliderPrimitive({
   unit = '',
   digits = 2,
   valueText,
+  disabled = false,
+  describedBy,
 }: SliderProps) {
   const inputId = useId();
   const displayUnit = unit.trim();
@@ -232,8 +291,12 @@ export function SliderPrimitive({
         aria-valuemax={max}
         aria-valuenow={value}
         aria-valuetext={accessibleValue}
+        aria-disabled={disabled || undefined}
+        aria-describedby={describedBy}
+        disabled={disabled}
         style={sliderStyle}
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          if (disabled) return;
           onChange(Number(event.currentTarget.value));
         }}
       />

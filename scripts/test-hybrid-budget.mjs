@@ -13,7 +13,9 @@ const {
   clampSimulationQuality,
   simulationQualityPressure,
   simulationQualitySubsteps,
+  selectHybridGpuTimingSignal,
   HYBRID_BUDGET_METHOD,
+  HYBRID_GPU_TIMING_MIN_SAMPLES,
   HYBRID_RENDER_SCALE_STEP,
   HYBRID_RENDER_SCALE_MIN_APPLY_INTERVAL_MS,
 } = await import(
@@ -30,6 +32,27 @@ const base = {
   renderScale: 0.8,
   maxSubstepsCap: 4,
 };
+
+const coldGpuSignal = selectHybridGpuTimingSignal({
+  status: 'active',
+  sampleCount: HYBRID_GPU_TIMING_MIN_SAMPLES - 1,
+  computeP95Ms: 40,
+  renderP95Ms: 80,
+});
+assert(coldGpuSignal.status === 'warming', 'cold GPU timing window ignored');
+assert(coldGpuSignal.computeMs === 0 && coldGpuSignal.renderMs === 0, 'cold GPU spike ignored');
+
+const stableGpuSignal = selectHybridGpuTimingSignal({
+  status: 'active',
+  sampleCount: HYBRID_GPU_TIMING_MIN_SAMPLES,
+  computeP95Ms: 12,
+  renderP95Ms: 21,
+  computeLatestMs: 3,
+  renderLatestMs: 4,
+});
+assert(stableGpuSignal.status === 'active', 'stable GPU timing window accepted');
+assert(stableGpuSignal.computeMs === 12, 'compute p95 drives hybrid signal');
+assert(stableGpuSignal.renderMs === 21, 'render p95 drives hybrid signal');
 
 let state = updateHybridBudget(null, {
   ...base,
@@ -324,4 +347,4 @@ assert(
   'explicit user scale change bypasses debounce',
 );
 
-console.log('[hybrid-budget:behavior] policies, ray 256, recent-load recovery, pressure 32, scale quantization and apply hysteresis verified.');
+console.log('[hybrid-budget:behavior] stable GPU p95 signal, policies, ray 256, recent-load recovery, pressure 32, scale quantization and apply hysteresis verified.');

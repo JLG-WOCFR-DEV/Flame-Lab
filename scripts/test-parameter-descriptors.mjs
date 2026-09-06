@@ -52,11 +52,26 @@ assert.equal(VOLUME_PARAMETER_DESCRIPTORS.raySteps.label, 'Pas de rendu (raymarc
 assert.equal(CREATION_HIDES_ADVANCED_PARAMETERS, true);
 assert.equal(
   shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.raySteps, 'creation'),
-  true,
+  false,
+  'raymarch reste un levier Création',
+);
+assert.equal(
+  shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.renderScale, 'creation'),
+  false,
+  'échelle / résolution interne reste un levier Création',
+);
+assert.equal(
+  shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.denoiseStrength, 'creation'),
+  false,
+  'force de débruitage reste un levier Création',
 );
 assert.equal(
   shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.fireIntensity, 'creation'),
   false,
+);
+assert.equal(
+  shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.pressureIterations, 'creation'),
+  true,
 );
 assert.equal(
   shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.raySteps, 'lab'),

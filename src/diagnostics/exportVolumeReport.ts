@@ -158,6 +158,7 @@ export function exportVolumeRuntimeReport({
       pressureProjection: 'anisotropic finite differences using world-space cell metrics',
       cellAspectRatio,
       boundsVisible: controls.showDomainBounds,
+      worldAxesVisible: Boolean(controls.showWorldAxes),
     },
     collisionField: {
       enabled: metrics.collisionEnabled,
@@ -572,14 +573,21 @@ export function exportVolumeRuntimeReport({
       dracoSupported: false,
       ktx2Supported: false,
       samplingSeed: '0x5f3759df xor stable emitter id hash',
-      emitters: emitterScene.emitters.map((emitter) => ({
-        ...emitter,
-        lifecycleState: emitter.lifecycle,
-        model: {
-          ...emitter.model,
-          surfaceAreaIsMeasuredAfterImportNormalization: true,
-        },
-      })),
+      emitters: emitterScene.emitters.map((emitter) => {
+        // Runtime report schema 25 predates F5b. Q0 will version material
+        // instrumentation explicitly; do not extend this serialized schema by
+        // accidentally spreading author-only scene state into it.
+        const { material, ...runtimeEmitter } = emitter;
+        void material;
+        return {
+          ...runtimeEmitter,
+          lifecycleState: emitter.lifecycle,
+          model: {
+            ...emitter.model,
+            surfaceAreaIsMeasuredAfterImportNormalization: true,
+          },
+        };
+      }),
       accumulation: {
         type: 'uint32 fixed-point atomics',
         multiplier: 250_000,

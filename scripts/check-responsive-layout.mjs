@@ -31,6 +31,8 @@ assert.match(appBar, /simulationSpeed/);
 assert.match(appBar, /onResetSimulation/);
 assert.match(appBar, /formatSimTimecode|workbench-app-bar__timecode/);
 assert.match(appBar, /onApplySixtyHzLook|60 Hz/);
+assert.match(appBar, /workbench-app-bar__quality-select/);
+assert.match(appBar, /workbench-app-bar__realism-select/);
 assert.match(appShell, /WorkbenchStatusStrip/);
 assert.match(
   await readFile(new URL('../src/components/VolumeControlPanel.tsx', import.meta.url), 'utf8'),
@@ -44,13 +46,15 @@ const bottomOverlay = sliceBetween(
 );
 assert.match(bottomOverlay, /className=\{`runtime-status/);
 assert.match(bottomOverlay, /<DebugViewLegend/);
-assert.match(bottomOverlay, /ViewportInteractionHint|className="interaction-hint"/);
-assert.match(stage, /className="interaction-hint"/);
+assert.match(styles, /\.viewport-nav-capsule\s*\{/);
+assert.doesNotMatch(stage, /className="interaction-hint"/);
 
 assert.match(styles, /container-name:\s*flame-viewport/);
 assert.match(styles, /container-type:\s*inline-size/);
 assert.match(styles, /@container flame-viewport \(max-width: 760px\)/);
 assert.match(styles, /min-height:\s*clamp\(360px, 66dvh, 720px\)/);
+assert.match(styles, /@media \(max-width: 900px\)[\s\S]*?\.app-shell \{[\s\S]*?min-height:\s*100dvh/);
+assert.match(styles, /@media \(max-width: 900px\)[\s\S]*?\.app-shell__body \{[\s\S]*?overflow:\s*visible/);
 assert.match(styles, /\.viewport-overlay-bottom\s*>\s*\*\s*\{[\s\S]*?pointer-events:\s*auto/);
 assert.match(styles, /\.runtime-status\s*>\s*span:last-child\s*\{[\s\S]*?overflow-wrap:\s*anywhere/);
 assert.match(styles, /\.viewport-backdrop-pattern\s*\{[\s\S]*?pointer-events:\s*none/);
@@ -61,7 +65,13 @@ assert.doesNotMatch(styles, /@media\s*\(max-width:\s*1100px\)\s*\{\s*\.diagnosti
 assert.match(styles, /\.diagnostic-hud dl\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5/);
 assert.match(styles, /\.workbench-status-strip\s*\{/);
 assert.match(styles, /\.viewport-camera-overlay\s*\{/);
+assert.match(styles, /\.viewport-nav-capsule\s*\{/);
 assert.match(styles, /\.budget-triad\s*\{/);
+assert.doesNotMatch(
+  styles,
+  /\.workbench-app-bar__cluster--center \.workbench-app-bar__(?:quality|realism)-select \{ display: none; \}/,
+  'les dropdowns de qualité et réalisme ne doivent pas disparaître sous 900 px',
+);
 
 const dialKitDropdown = sliceBetween(
   styles,

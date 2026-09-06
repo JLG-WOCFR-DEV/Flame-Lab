@@ -1,36 +1,42 @@
 import {
+  lazy,
+  Suspense,
+  useEffect,
   useMemo,
   useRef,
   useState,
-  type Dispatch,
-  type SetStateAction,
 } from 'react';
 import { usePanelShellWheelScroll } from '../hooks/usePanelShellWheelScroll';
 // DialKit vendor + host CSS load once from main.tsx — do not re-import here.
-import { FLAME_LAB_VERSION } from '../version';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
-import type { WorkbenchAudienceMode } from '../workbench/workbenchPreferences';
 import { IconButton, type PanelIconName } from './ControlPrimitives';
 import { PanelCategoryBody, PanelCategoryNav } from './PanelChrome';
 import { VOLUME_PANEL_CATEGORIES, type PanelCategoryId } from './panelCategories';
 import { VOLUME_PRESETS } from './volumeControlConfig';
 import { VolumeEmittersCategory } from './volume-panel/VolumeEmittersCategory';
-import { VolumeLabCategory } from './volume-panel/VolumeLabCategory';
 import { VolumeLookCategory } from './volume-panel/VolumeLookCategory';
 import { VolumePrincipalCategory } from './volume-panel/VolumePrincipalCategory';
 import { VolumeSelectionInspector } from './volume-panel/VolumeSelectionInspector';
 import { VolumeSimulationCategory } from './volume-panel/VolumeSimulationCategory';
 import { VolumeSolidsCategory } from './volume-panel/VolumeSolidsCategory';
+import { VolumeViewCategory } from './volume-panel/VolumeViewCategory';
+import { VOLUME_QUALITY_OPTIONS } from './volumeQualityOptions';
 import {
   flattenVolumePanelProps,
   type VolumeControlPanelFlatProps,
   type VolumeControlPanelProps,
 } from './volume-panel/volumePanelProps';
 
+const loadVolumeLabCategory = () => import('./volume-panel/VolumeLabCategory');
+const VolumeLabCategory = lazy(async () => {
+  const module = await loadVolumeLabCategory();
+  return { default: module.VolumeLabCategory };
+});
+
 export type { VolumeControlPanelProps } from './volume-panel/volumePanelProps';
 
 const VOLUME_PRESET_ICONS: Record<string, PanelIconName> = {
-  Théière: 'scene',
+  Théière: 'cube',
   Torche: 'spark',
   Fumée: 'wind',
 };
@@ -41,79 +47,69 @@ function isRangeInput(target: EventTarget | null): boolean {
 }
 
 function VolumePanelChrome({
-  controls,
-  emitterScene,
-  audienceMode,
   panelCategories,
   panelCategory,
-  setPanelCategory,
   onPreset,
-  onIgniteAll,
+  controls,
+  quality,
+  sceneBusy,
+  onQualityChange,
 }: Pick<
   VolumeControlPanelFlatProps,
-  | 'controls'
-  | 'emitterScene'
-  | 'onPreset'
-  | 'onIgniteAll'
+  'controls' | 'quality' | 'sceneBusy' | 'onPreset' | 'onQualityChange'
 > & {
-  audienceMode: WorkbenchAudienceMode;
   panelCategories: typeof VOLUME_PANEL_CATEGORIES;
   panelCategory: PanelCategoryId;
-  setPanelCategory: Dispatch<SetStateAction<PanelCategoryId>>;
 }) {
+  const activeCategory = panelCategories.find((category) => category.id === panelCategory)
+    ?? panelCategories[0];
+  const profile = VOLUME_QUALITY_PROFILES[quality];
   return (
     <div className="panel-shell__chrome panel-shell__chrome--compact">
       <div className="panel-intro panel-intro--compact">
-        <p
-          className="panel-kicker"
-          data-tip={`${FLAME_LAB_VERSION} · ${audienceMode === 'creation' ? 'Création' : 'Labo'}`}
-        >
-          3D · {audienceMode === 'creation' ? 'Créa.' : 'Labo'}
-        </p>
-        <div
-          className="emission-state emission-state--inline"
-          role="status"
-          aria-label={
-            controls.emissionEnabled
-              ? (emitterScene.activeEmitterCount > 0
-                ? `Flamme active · ${emitterScene.activeEmitterCount} sur ${emitterScene.emitters.length}`
-                : `Injection prête · ${emitterScene.emitters.length} émetteur(s)`)
-              : 'Injection coupée'
-          }
-          data-active={controls.emissionEnabled && emitterScene.activeEmitterCount > 0}
-          data-tip={`${emitterScene.activeEmitterCount}/${emitterScene.emitters.length} allumé(s) · injection barre app`}
-        >
-          <span className="emission-state__dot" aria-hidden="true" />
-          <strong aria-hidden="true">
-            {controls.emissionEnabled
-              ? (emitterScene.activeEmitterCount > 0 ? 'Flamme' : 'Prêt')
-              : 'Coupe'}
-          </strong>
+        <h2 className="panel-shell__title">{activeCategory?.label ?? 'Panneau'}</h2>
+      </div>
+      <section className="panel-quality-switcher" aria-label="Qualité du volume 3D">
+        <div className="panel-quality-switcher__summary">
+          <strong>Qualité 3D</strong>
+          <label className="panel-quality-switcher__select">
+            <span className="visually-hidden">Choisir la qualité 3D</span>
+            <select
+              value={quality}
+              disabled={sceneBusy}
+              aria-label="Choisir la qualité 3D"
+              onChange={(event) => {
+                const next = VOLUME_QUALITY_OPTIONS.find(
+                  (option) => option.id === event.currentTarget.value,
+                );
+                if (next) onQualityChange(next.id);
+              }}
+            >
+              {VOLUME_QUALITY_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+          </label>
         </div>
-      </div>
-
-      {/* Scene look presets only — Pause / vitesse / inject live in the app bar. */}
-      <div className="action-row panel-sticky-actions panel-sticky-actions--compact" role="group" aria-label="Presets scène">
-        <IconButton
-          icon="spark"
-          label="Allumer"
-          iconOnly
-          title="Allumer tous les émetteurs"
-          onClick={onIgniteAll}
-        />
-        {Object.entries(VOLUME_PRESETS).map(([name, preset]) => (
-          <IconButton
-            key={name}
-            icon={VOLUME_PRESET_ICONS[name] ?? 'spark'}
-            label={name}
-            iconOnly
-            title={`Preset ${name}`}
-            onClick={() => onPreset(preset)}
-          />
-        ))}
-      </div>
-
-      <PanelCategoryNav categories={panelCategories} active={panelCategory} onChange={setPanelCategory} />
+        <span className="panel-quality-switcher__metrics">
+          {controls.raySteps} pas · rendu {Math.round(controls.renderScale * 100)} %
+          {' · '}grille {profile.grid.join('×')}
+        </span>
+      </section>
+      {panelCategory === 'principal' && (
+        <div className="panel-sticky-actions panel-sticky-actions--compact" role="group" aria-label="Presets scène">
+          {Object.entries(VOLUME_PRESETS).map(([name, preset]) => (
+            <IconButton
+              key={name}
+              icon={VOLUME_PRESET_ICONS[name] ?? 'spark'}
+              label={name}
+              iconOnly
+              title={`Preset ${name}`}
+              onClick={() => onPreset(preset)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -129,6 +125,10 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
       : VOLUME_PANEL_CATEGORIES),
     [audienceMode],
   );
+
+  useEffect(() => {
+    if (audienceMode === 'lab') void loadVolumeLabCategory();
+  }, [audienceMode]);
 
   const selectedEmitterId = props.emitterScene.selectedEmitterId;
   const selectionJustChanged = selectedEmitterId !== seenSelectionId;
@@ -175,48 +175,74 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
       }}
       onKeyUpCapture={(event) => finishHistoryGesture(event.target)}
     >
+      <PanelCategoryNav
+        categories={panelCategories}
+        active={visibleCategory}
+        onChange={setPanelCategory}
+      />
+      <div className="panel-shell__main">
       <VolumePanelChrome
-        {...props}
-        audienceMode={audienceMode}
+        onPreset={props.onPreset}
+        controls={props.controls}
+        quality={props.quality}
+        sceneBusy={props.sceneBusy}
+        onQualityChange={props.onQualityChange}
         panelCategories={panelCategories}
         panelCategory={visibleCategory}
-        setPanelCategory={setPanelCategory}
-      />
-      <VolumeSelectionInspector
-        emitter={
-          props.emitterScene.emitters.find(
-            (item) => item.id === props.emitterScene.selectedEmitterId,
-          )
-          ?? props.emitterScene.emitters[0]
-          ?? null
-        }
-        quality={props.quality}
-        controls={props.controls}
-        onChange={props.onChange}
-        onSelectEmittersCategory={() => setPanelCategory('emitters')}
-        onEmitterSettingsChange={props.onEmitterSettingsChange}
-        onIgniteEmitter={props.onIgniteEmitter}
-        onExtinguishEmitter={props.onExtinguishEmitter}
       />
       <div className="panel-shell__scroll">
         <PanelCategoryBody active={visibleCategory}>
           {visibleCategory === 'principal' && (
             <VolumePrincipalCategory {...props} audienceMode={audienceMode} />
           )}
+          {visibleCategory === 'view' && (
+            <VolumeViewCategory
+              controls={props.controls}
+              onChange={props.onChange}
+              viewportAppearance={props.viewportAppearance}
+              onViewportAppearanceChange={props.onViewportAppearanceChange}
+            />
+          )}
           {visibleCategory === 'solids' && <VolumeSolidsCategory {...props} audienceMode={audienceMode} />}
-          {visibleCategory === 'emitters' && <VolumeEmittersCategory {...props} />}
+          {visibleCategory === 'emitters' && (
+            <>
+              <VolumeSelectionInspector
+                emitter={
+                  props.emitterScene.emitters.find(
+                    (item) => item.id === props.emitterScene.selectedEmitterId,
+                  )
+                  ?? props.emitterScene.emitters[0]
+                  ?? null
+                }
+                quality={props.quality}
+                audienceMode={audienceMode}
+                onEmitterSettingsChange={props.onEmitterSettingsChange}
+                onEmitterMaterialChange={props.onEmitterMaterialChange}
+                onIgniteEmitter={props.onIgniteEmitter}
+                onExtinguishEmitter={props.onExtinguishEmitter}
+              />
+              <VolumeEmittersCategory {...props} />
+            </>
+          )}
           {visibleCategory === 'look' && <VolumeLookCategory {...props} audienceMode={audienceMode} />}
           {visibleCategory === 'lab' && audienceMode === 'lab' && (
-            <VolumeLabCategory
-              {...props}
-              cellAnisotropy={cellAnisotropy}
-              operationBusy={props.sceneBusy || props.collisionValidationBusy || props.apertureCalibrationBusy || props.geometricApertureBusy || props.smallCellStudyBusy || props.smallCellGpuRhsBusy || props.ownershipCsrBusy || props.pressureConvergenceBusy || props.rigidMotionCampaignBusy || props.rigidMotionDiagnosticBusy || props.browserBaselineBusy}
-            />
+            <Suspense fallback={(
+              <p className="panel-lazy-status" role="status" aria-live="polite">
+                Chargement des outils Labo…
+              </p>
+            )}>
+              <VolumeLabCategory
+                {...props}
+                cellAnisotropy={cellAnisotropy}
+                operationBusy={props.sceneBusy || props.collisionValidationBusy || props.apertureCalibrationBusy || props.geometricApertureBusy || props.smallCellStudyBusy || props.smallCellGpuRhsBusy || props.ownershipCsrBusy || props.pressureConvergenceBusy || props.rigidMotionCampaignBusy || props.rigidMotionDiagnosticBusy || props.browserBaselineBusy}
+              />
+            </Suspense>
           )}
         </PanelCategoryBody>
         {visibleCategory === 'simulation' && (
           <VolumeSimulationCategory {...props} audienceMode={audienceMode} />
         )}
+      </div>
       </div>
     </div>
   );

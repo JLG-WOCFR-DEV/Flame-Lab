@@ -5,7 +5,7 @@ const STEPS = [
   {
     id: 'transport',
     title: 'Temps',
-    body: 'Pause, vitesse et 60 Hz sont dans la barre du haut. Espace = pause.',
+    body: 'Pause, vitesse et 60 Hz sont en haut. Espace = pause. Annuler / cadrage : pilule translucide en bas du viewport.',
   },
   {
     id: 'rail',

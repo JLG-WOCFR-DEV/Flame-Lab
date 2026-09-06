@@ -56,8 +56,15 @@ export function WorkbenchProfilerDrawer({
           </button>
         </div>
       </div>
-      <div className="workbench-drawer__body" id="workbench-profiler-slot">
-        {tab === 'sessions' ? children : <ProfilerJournal />}
+      <div className="workbench-drawer__body">
+        <div
+          className="workbench-drawer__session"
+          id="workbench-profiler-slot"
+          hidden={tab !== 'sessions'}
+        >
+          {children}
+        </div>
+        {tab === 'journal' && <ProfilerJournal />}
       </div>
     </section>
   );

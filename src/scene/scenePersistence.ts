@@ -2,7 +2,7 @@ import type {
   VolumeControls,
   VolumeFieldSnapshot,
   VolumeFieldTextureSnapshot,
-  VolumeSceneDocumentV1,
+  VolumeSceneDocument,
   VolumeSceneSessionSnapshot,
 } from '../types';
 import { assertVolumeFieldSnapshot } from '../volume/fieldMigration.ts';
@@ -65,7 +65,7 @@ interface VolumeSceneBundleManifest {
   kind: 'flame-lab-volume-bundle';
   schemaVersion: 1 | 2;
   createdAt: string;
-  scene: VolumeSceneDocumentV1;
+  scene: VolumeSceneDocument;
   assets: BundleAssetDescriptor[];
   fields?: {
     format: 'rgba16float';
@@ -576,7 +576,7 @@ export async function decodeVolumeSceneBundle(
 }
 
 export async function createVolumeSceneSessionSnapshot(
-  document: VolumeSceneDocumentV1,
+  document: VolumeSceneDocument,
   fields?: VolumeFieldSnapshot,
 ): Promise<VolumeSceneSessionSnapshot> {
   return {
@@ -586,7 +586,7 @@ export async function createVolumeSceneSessionSnapshot(
   };
 }
 
-export function saveVolumeSceneAutosave(document: VolumeSceneDocumentV1): boolean {
+export function saveVolumeSceneAutosave(document: VolumeSceneDocument): boolean {
   return sceneAssetStore.saveAutosave(document);
 }
 
@@ -595,8 +595,8 @@ export function hasVolumeSceneAutosave(): boolean {
 }
 
 export function loadVolumeSceneAutosave(
-  defaultControls: VolumeSceneDocumentV1['controls'],
-): VolumeSceneDocumentV1 | null {
+  defaultControls: VolumeSceneDocument['controls'],
+): VolumeSceneDocument | null {
   return sceneAssetStore.loadAutosave(defaultControls);
 }
 
@@ -605,7 +605,7 @@ export function clearVolumeSceneAutosave(): boolean {
 }
 
 function collectProtectedAssetIds(
-  documents: readonly VolumeSceneDocumentV1[],
+  documents: readonly VolumeSceneDocument[],
   defaultControls: VolumeControls,
   extraProtectedAssetIds: Iterable<string> = [],
 ): Set<string> {
@@ -622,7 +622,7 @@ function collectProtectedAssetIds(
 }
 
 export async function analyzeVolumeSceneOrphanedAssets(
-  documents: readonly VolumeSceneDocumentV1[],
+  documents: readonly VolumeSceneDocument[],
   defaultControls: VolumeControls,
   extraProtectedAssetIds: Iterable<string> = [],
 ) {
@@ -632,7 +632,7 @@ export async function analyzeVolumeSceneOrphanedAssets(
 }
 
 export async function purgeVolumeSceneOrphanedAssets(
-  documents: readonly VolumeSceneDocumentV1[],
+  documents: readonly VolumeSceneDocument[],
   defaultControls: VolumeControls,
   expectedOrphanIds?: readonly string[],
   extraProtectedAssetIds: Iterable<string> = [],

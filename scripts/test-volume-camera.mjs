@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const {
@@ -206,6 +206,27 @@ assert.ok(Math.abs(orbit.target.x - 3.5) < 0.05, 'resetPose follows selected emi
 nav.setHomeEmitter(null);
 nav.resetPose(camera, orbit);
 
+// Secondary-button camera pan uses OrbitControls' perspective pixel scale and
+// translates camera + target together without allocating caller-owned state.
+const panCamera = new PerspectiveCamera(60, 16 / 9, 0.1, 100);
+panCamera.position.set(8, 4, 8);
+panCamera.lookAt(0, 1, 0);
+panCamera.updateMatrix();
+const panOrbit = {
+  target: new Vector3(0, 1, 0),
+  enabled: true,
+  update() { return true; },
+};
+const panPositionBefore = panCamera.position.clone();
+const panTargetBefore = panOrbit.target.clone();
+assert.equal(nav.panByPixels(80, -40, 900, panCamera, panOrbit), true, 'pointer delta pans camera');
+const panCameraDelta = panCamera.position.clone().sub(panPositionBefore);
+const panTargetDelta = panOrbit.target.clone().sub(panTargetBefore);
+assert.ok(panCameraDelta.length() > 0.01, 'pan moves camera in world space');
+assert.ok(panCameraDelta.distanceTo(panTargetDelta) < 1e-9, 'pan preserves orbit offset');
+assert.equal(nav.panByPixels(0, 0, 900, panCamera, panOrbit), false, 'zero delta is ignored');
+assert.equal(nav.panByPixels(10, 10, 0, panCamera, panOrbit), false, 'invalid viewport is ignored');
+
 // Follow keeps camera offset while easing the pivot.
 const camPos = new Vector3(10, 4, 10);
 const target = new Vector3(0, 0.7, 0);
@@ -232,15 +253,16 @@ assert.match(configSource, /cameraFollowEmitter: false/);
 
 // Overlay exposes continuous shortcuts.
 const overlaySource = await import('node:fs/promises').then(async (fs) => {
-  const [toolbar, wizard, tools, model] = await Promise.all([
+  const [toolbar, wizard, tools, capsule, model] = await Promise.all([
     fs.readFile(join(root, 'src/components/ViewportToolbar.tsx'), 'utf8'),
     fs.readFile(join(root, 'src/components/ViewportCaptureWizard.tsx'), 'utf8'),
     fs.readFile(join(root, 'src/components/ViewportToolbarTools.tsx'), 'utf8'),
+    fs.readFile(join(root, 'src/components/ViewportNavCapsule.tsx'), 'utf8'),
     fs.readFile(join(root, 'src/components/viewportToolbarModel.ts'), 'utf8'),
   ]);
-  return `${toolbar}\n${wizard}\n${tools}\n${model}`;
+  return `${toolbar}\n${wizard}\n${tools}\n${capsule}\n${model}`;
 });
 assert.match(overlaySource, /VOLUME_CAMERA_SHORTCUTS/);
-assert.match(overlaySource, /viewport-camera-overlay__shortcuts/);
+assert.match(overlaySource, /viewport-nav-capsule__shortcuts/);
 
-console.log('[volume-camera:behavior] framing, ZQSD/WASD (D right), R/F height, N=debug shortcuts verified.');
+console.log('[volume-camera:behavior] framing, pan écran, ZQSD/WASD (D right), R/F height, N=debug shortcuts verified.');

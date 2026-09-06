@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { VolumeSceneHistory } from '../src/scene/sceneHistory.ts';
+import { sanitizeVolumeSceneDocument } from '../src/scene/sceneDocument.ts';
 
 function document(value, assetId = null) {
   return {
     kind: 'flame-lab-volume-scene',
-    schemaVersion: 1,
+    schemaVersion: 3,
     appVersion: 'test',
     savedAt: `2026-07-29T00:00:0${value}.000Z`,
     quality: 'safe',
+    realism: {
+      requested: value % 2 === 0 ? 'visual-vfx-v1' : 'surface-causal-v1',
+      modelVersion: value % 2 === 0 ? 'visual-vfx-v1' : 'surface-causal-v1',
+    },
     fieldMigrationMode: 'reset',
     controls: { marker: value },
     simulationTime: value,
@@ -21,6 +26,12 @@ function document(value, assetId = null) {
       assetId,
       name: `Emitter ${value}`,
       selectedPrimitiveIds: ['primitive'],
+      material: {
+        presetId: 'wood-v1',
+        overrides: { ignitionThreshold: 0.5 + value * 0.01 },
+        initialFuelLoad: 0.9,
+        initialMoisture: 0.1,
+      },
       settings: { smokeDensity: value },
       lifecycle: 'burning',
       envelope: 1,
@@ -64,7 +75,19 @@ let current = document(5, 'asset-live');
 let target = history.commitUndo(current);
 assert.equal(target?.simulationTime, 4);
 target.controls.marker = 999;
+target.realism.requested = 'reactive-volume-v1';
+target.emitters[0].material.overrides.ignitionThreshold = 0.99;
 assert.equal(history.peekRedo()?.controls.marker, 5, 'history entries must be clone-isolated');
+assert.equal(
+  history.peekRedo()?.realism.requested,
+  'surface-causal-v1',
+  'realism state must be clone-isolated',
+);
+assert.equal(
+  history.peekRedo()?.emitters[0].material.overrides.ignitionThreshold,
+  0.55,
+  'material overrides must be clone-isolated',
+);
 
 current = document(4, 'asset-d');
 target = history.commitUndo(current);
@@ -82,6 +105,48 @@ assert.deepEqual(
   ['asset-b', 'asset-c', 'asset-nine'],
   'asset references from retained history must be discoverable for GC protection',
 );
+
+const migratedHistory = new VolumeSceneHistory(4);
+const historicalWood = {
+  kind: 'flame-lab-volume-scene',
+  schemaVersion: 1,
+  appVersion: 'test',
+  savedAt: '2026-09-05T00:00:00.000Z',
+  quality: 'safe',
+  fieldMigrationMode: 'reset',
+  controls: { marker: 0 },
+  simulationTime: 0,
+  timelineClearTriggered: false,
+  selectedEmitterId: 'emitter-001',
+  emitters: [{
+    id: 'emitter-001',
+    slot: 0,
+    source: 'box',
+    assetId: null,
+    name: 'Cube',
+    selectedPrimitiveIds: [],
+    material: { presetId: 'wood-v1', initialFuelLoad: 1, initialMoisture: 0 },
+    settings: { smokeDensity: 1 },
+    lifecycle: 'off',
+    envelope: 0,
+    transform: {
+      position: [0, 0, 0],
+      quaternion: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    },
+    timelineIgniteTriggered: false,
+    timelineExtinguishTriggered: false,
+  }],
+};
+const migrated = sanitizeVolumeSceneDocument(historicalWood, { marker: 0 });
+assert.equal(migrated.emitters[0].material.presetId, 'non-combustible-v1');
+assert.equal(migratedHistory.push(migrated, { label: 'Import historique', now: 3_000 }), true);
+const afterUndo = migratedHistory.commitUndo(document(6));
+assert.equal(afterUndo?.emitters[0].material.presetId, 'non-combustible-v1');
+assert.equal(afterUndo?.emitters[0].material.initialFuelLoad, 0);
+const afterRedo = migratedHistory.commitRedo(migrated);
+assert.equal(afterRedo?.emitters[0].material.presetId, 'wood-v1');
+assert.equal(afterRedo?.emitters[0].material.initialFuelLoad, 0.9);
 
 history.clear();
 assert.deepEqual(history.getState(), {

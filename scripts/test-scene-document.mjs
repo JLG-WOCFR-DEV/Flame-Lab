@@ -92,6 +92,7 @@ const defaults = {
   domainCenterZ: 0,
   domainBottomOffset: 0.4,
   showDomainBounds: false,
+  showWorldAxes: false,
   timelineEnabled: true,
   timelineClearEnabled: false,
   timelineClearAt: 10,
@@ -200,6 +201,17 @@ const raw = {
 };
 
 const document = sanitizeVolumeSceneDocument(raw, defaults);
+assert.equal(document.schemaVersion, 3, 'legacy scenes migrate to the current schema');
+assert.deepEqual(document.realism, {
+  requested: 'visual-vfx-v1',
+  modelVersion: 'visual-vfx-v1',
+});
+assert.deepEqual(document.emitters[0].material, {
+  presetId: 'non-combustible-v1',
+  overrides: {},
+  initialFuelLoad: 0,
+  initialMoisture: 0,
+}, 'historical scenes must not become combustible during migration');
 assert.equal(document.quality, 'balanced');
 assert.equal(document.fieldMigrationMode, 'stretch');
 assert.equal(document.simulationTime, 0);
@@ -216,6 +228,7 @@ assert.equal(document.controls.compositeMode, defaults.compositeMode, 'invalid c
 assert.equal(document.controls.advectionScheme, defaults.advectionScheme, 'invalid advection scheme falls back');
 assert.equal(document.controls.vorticityConfinement, 1, 'vorticity confinement clamped');
 assert.equal(document.controls.domainWidth, 32);
+assert.equal(document.controls.showWorldAxes, false, 'world axes stay off when the scene omits them');
 assert.equal(document.controls.collisionFaceApertureMode, 'geometric-cutcell');
 assert.equal(document.controls.collisionFaceApertureSupersample, 1);
 assert.equal(document.controls.collisionMotionMode, 'selected-rigid');
@@ -235,6 +248,12 @@ assert.deepEqual(document.emitters[0].transform.scale, [0.001, 2, 1000]);
 assert.deepEqual(collectVolumeSceneAssetIds(document), ['asset-model']);
 assert.ok(Number.isFinite(Date.parse(document.savedAt)));
 
+const axesOn = sanitizeVolumeSceneDocument({
+  ...document,
+  controls: { ...document.controls, showWorldAxes: true },
+}, defaults);
+assert.equal(axesOn.controls.showWorldAxes, true, 'opt-in world axes survive sanitization');
+
 const parsed = parseVolumeSceneDocument(JSON.stringify(document), defaults);
 assert.deepEqual(parsed.emitters.map((emitter) => emitter.id), ['duplicate', 'duplicate-2']);
 await assert.rejects(
@@ -246,8 +265,133 @@ await assert.rejects(
   /Type de document/,
 );
 await assert.rejects(
-  async () => sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 2 }, defaults),
+  async () => sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 4 }, defaults),
   /Version de scène/,
 );
 
-console.log('[scene-document:behavior] assainissement, clamps, IDs/slots, transforms et assets importés vérifiés.');
+const reactive = sanitizeVolumeSceneDocument({
+  ...raw,
+  schemaVersion: 2,
+  realism: {
+    requested: 'reactive-volume-v1',
+    modelVersion: 'reactive-volume-v1',
+    active: 'visual-vfx-v1',
+    fallbackReason: 'reactive-model-unavailable',
+  },
+}, defaults);
+assert.deepEqual(reactive.realism, {
+  requested: 'reactive-volume-v1',
+  modelVersion: 'reactive-volume-v1',
+});
+assert.equal('active' in reactive.realism, false, 'runtime fallback must not be serialized');
+assert.equal(reactive.schemaVersion, 3, 'v2 scenes migrate to v3');
+assert.equal(reactive.emitters[0].material.presetId, 'non-combustible-v1');
+
+const invalidRealism = sanitizeVolumeSceneDocument({
+  ...raw,
+  schemaVersion: 2,
+  realism: { requested: 'perfect-fire-v99' },
+}, defaults);
+assert.equal(invalidRealism.realism.requested, 'visual-vfx-v1');
+
+const authoredMaterial = sanitizeVolumeSceneDocument({
+  ...raw,
+  schemaVersion: 3,
+  realism: {
+    requested: 'surface-causal-v1',
+    modelVersion: 'surface-causal-v1',
+  },
+  emitters: raw.emitters.map((emitter, index) => ({
+    ...emitter,
+    material: index === 0
+      ? {
+          presetId: 'fabric-v1',
+          initialFuelLoad: -1,
+          initialMoisture: Number.NaN,
+          overrides: Object.fromEntries(
+            Array.from({ length: 40 }, (_, itemIndex) => [`unknown-${itemIndex}`, itemIndex]),
+          ),
+        }
+      : {
+          presetId: 'wood-v1',
+          initialFuelLoad: 0.7,
+          initialMoisture: 0.3,
+          overrides: { ignitionThreshold: 0.62 },
+        },
+  })),
+}, defaults);
+assert.deepEqual(authoredMaterial.emitters[0].material, {
+  presetId: 'fabric-v1',
+  overrides: {},
+  initialFuelLoad: 0,
+  initialMoisture: 0.08,
+});
+assert.deepEqual(authoredMaterial.emitters[1].material, {
+  presetId: 'wood-v1',
+  overrides: { ignitionThreshold: 0.62 },
+  initialFuelLoad: 0.7,
+  initialMoisture: 0.3,
+});
+
+const historicalAuthorMaterial = {
+  presetId: 'wood-v1',
+  initialFuelLoad: 1,
+  initialMoisture: 0,
+};
+const expectedHistoricalMaterial = {
+  presetId: 'non-combustible-v1',
+  overrides: {},
+  initialFuelLoad: 0,
+  initialMoisture: 0,
+};
+function minimalBoxScene(schemaVersion, material = historicalAuthorMaterial) {
+  return {
+    kind: 'flame-lab-volume-scene',
+    schemaVersion,
+    quality: 'safe',
+    fieldMigrationMode: 'reset',
+    controls: defaults,
+    emitters: [{
+      id: 'box-1',
+      slot: 0,
+      source: 'box',
+      name: 'Cube',
+      selectedPrimitiveIds: [],
+      material,
+      settings,
+      lifecycle: 'off',
+      envelope: 0,
+      transform: {
+        position: [0, 0, 0],
+        quaternion: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      },
+    }],
+  };
+}
+for (const schemaVersion of [1, 2]) {
+  const migrated = sanitizeVolumeSceneDocument(minimalBoxScene(schemaVersion), defaults);
+  assert.equal(migrated.schemaVersion, 3, `schema ${schemaVersion} migrates to v3`);
+  assert.deepEqual(
+    migrated.emitters[0].material,
+    expectedHistoricalMaterial,
+    `schema ${schemaVersion} must ignore a reserved v3 material key`,
+  );
+  const parsed = parseVolumeSceneDocument(JSON.stringify(minimalBoxScene(schemaVersion)), defaults);
+  assert.deepEqual(parsed.emitters[0].material, expectedHistoricalMaterial, `parse schema ${schemaVersion}`);
+  const malformed = sanitizeVolumeSceneDocument(minimalBoxScene(schemaVersion, {
+    presetId: 'not-a-preset',
+    initialFuelLoad: Number.NaN,
+    extra: true,
+  }), defaults);
+  assert.deepEqual(malformed.emitters[0].material, expectedHistoricalMaterial);
+}
+const currentMaterial = sanitizeVolumeSceneDocument(minimalBoxScene(3), defaults);
+assert.deepEqual(currentMaterial.emitters[0].material, {
+  presetId: 'wood-v1',
+  overrides: {},
+  initialFuelLoad: 1,
+  initialMoisture: 0,
+}, 'schema 3 must keep a valid author material');
+
+console.log('[scene-document:behavior] migrations v1/v2→v3, réalisme et matières auteur, assainissement, clamps, IDs/slots, transforms et assets vérifiés.');

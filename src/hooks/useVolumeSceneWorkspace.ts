@@ -27,9 +27,18 @@ import type {
   VolumeEmitterSceneInfo,
   VolumeFieldMigrationMode,
   VolumeQuality,
-  VolumeSceneDocumentV1,
+  VolumeSceneDocument,
   VolumeSceneSessionSnapshot,
 } from '../types';
+import {
+  DEFAULT_VOLUME_REALISM,
+  resolveVolumeRealism,
+  sanitizeVolumeRealismModelId,
+  volumeRealismFallbackMessage,
+  volumeRealismOption,
+  type VolumeRealismModelId,
+  type VolumeRealismResolution,
+} from '../interactions/realism';
 import { downloadBlob } from '../utils/downloadBlob';
 import { fitVolumeDomainToEmitterBounds, type VolumeDomainFields } from '../volume/domain';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
@@ -74,6 +83,8 @@ export interface VolumeSceneWorkspaceOptions {
   setControls: Dispatch<SetStateAction<VolumeControls>>;
   quality: VolumeQuality;
   setQuality: Dispatch<SetStateAction<VolumeQuality>>;
+  requestedRealism: VolumeRealismModelId;
+  setRequestedRealism: Dispatch<SetStateAction<VolumeRealismModelId>>;
   fieldMigrationMode: VolumeFieldMigrationMode;
   setFieldMigrationMode: Dispatch<SetStateAction<VolumeFieldMigrationMode>>;
   setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
@@ -90,6 +101,7 @@ export interface VolumeSceneWorkspaceState {
   assetGarbageCollection: SceneAssetGarbageCollectionReport | null;
   resetToken: number;
   runtimeGeneration: number;
+  realism: VolumeRealismResolution;
 }
 
 export interface VolumeLogicalHistoryActions {
@@ -112,6 +124,7 @@ export interface VolumeSceneWorkspaceActions {
   ): void;
   changeBackend(nextBackend: BackendMode): Promise<void>;
   changeQuality(quality: VolumeQuality): Promise<void>;
+  changeRealism(realism: VolumeRealismModelId): void;
   applyDomain(domain: VolumeDomainFields, reset?: boolean): void;
   fitDomainToEmitter(): void;
   requestEmitterImport(files: File[]): Promise<void>;
@@ -141,6 +154,7 @@ interface LiveWorkspaceState {
   backend: BackendMode;
   controls: VolumeControls;
   quality: VolumeQuality;
+  requestedRealism: VolumeRealismModelId;
   fieldMigrationMode: VolumeFieldMigrationMode;
   emitterScene: VolumeEmitterSceneInfo;
 }
@@ -154,6 +168,8 @@ export function useVolumeSceneWorkspace({
   setControls,
   quality,
   setQuality,
+  requestedRealism,
+  setRequestedRealism,
   fieldMigrationMode,
   setFieldMigrationMode,
   setStatus,
@@ -197,6 +213,7 @@ export function useVolumeSceneWorkspace({
     backend,
     controls,
     quality,
+    requestedRealism,
     fieldMigrationMode,
     emitterScene,
   });
@@ -205,10 +222,16 @@ export function useVolumeSceneWorkspace({
       backend,
       controls,
       quality,
+      requestedRealism,
       fieldMigrationMode,
       emitterScene,
     };
-  }, [backend, controls, emitterScene, fieldMigrationMode, quality]);
+  }, [backend, controls, emitterScene, fieldMigrationMode, quality, requestedRealism]);
+
+  const realism = useMemo(
+    () => resolveVolumeRealism(requestedRealism),
+    [requestedRealism],
+  );
 
   const selectedEmitter = useMemo(() => (
     emitterScene.emitters.find((emitter) => emitter.id === emitterScene.selectedEmitterId)
@@ -220,11 +243,12 @@ export function useVolumeSceneWorkspace({
     operations.coordinator.getActive() !== null
   ), [operations.coordinator]);
 
-  const createCurrentLogicalDocument = useCallback((): VolumeSceneDocumentV1 => {
+  const createCurrentLogicalDocument = useCallback((): VolumeSceneDocument => {
     const live = liveRef.current;
     return createVolumeWorkspaceDocument({
       controls: live.controls,
       quality: live.quality,
+      requestedRealism: live.requestedRealism,
       fieldMigrationMode: live.fieldMigrationMode,
       emitterScene: live.emitterScene,
     });
@@ -342,10 +366,18 @@ export function useVolumeSceneWorkspace({
     const migrationMode = requestedMigrationMode ?? liveRef.current.fieldMigrationMode;
     const viewport = viewportRef.current;
     if (viewport) {
-      return viewport.captureSceneSnapshot({
+      const snapshot = await viewport.captureSceneSnapshot({
         includeFields,
         fieldMigrationMode: migrationMode,
       });
+      const requested = liveRef.current.requestedRealism;
+      return {
+        ...snapshot,
+        document: {
+          ...snapshot.document,
+          realism: { requested, modelVersion: requested },
+        },
+      };
     }
     const cachedSnapshot = cachedSnapshotRef.current;
     if (!cachedSnapshot) {
@@ -369,11 +401,19 @@ export function useVolumeSceneWorkspace({
     setControls({ ...snapshot.document.controls });
     setFieldMigrationMode(snapshot.document.fieldMigrationMode);
     setQuality(snapshot.document.quality);
+    setRequestedRealism(snapshot.document.realism.requested);
     resetVolumeMetrics();
     // A restore must remount even if the profile key itself did not change.
     setRuntimeGeneration((generation) => generation + 1);
     setBackend('volume3d');
-  }, [resetVolumeMetrics, setBackend, setControls, setFieldMigrationMode, setQuality]);
+  }, [
+    resetVolumeMetrics,
+    setBackend,
+    setControls,
+    setFieldMigrationMode,
+    setQuality,
+    setRequestedRealism,
+  ]);
 
   const restoreSnapshot = useCallback(async (
     operationId: number,
@@ -386,6 +426,7 @@ export function useVolumeSceneWorkspace({
     cachedSnapshotRef.current = snapshot;
     setControls({ ...snapshot.document.controls });
     setFieldMigrationMode(snapshot.document.fieldMigrationMode);
+    setRequestedRealism(snapshot.document.realism.requested);
     resetVolumeMetrics();
 
     const live = liveRef.current;
@@ -414,6 +455,7 @@ export function useVolumeSceneWorkspace({
     resetVolumeMetrics,
     setControls,
     setFieldMigrationMode,
+    setRequestedRealism,
     viewportRef,
   ]);
 
@@ -694,6 +736,31 @@ export function useVolumeSceneWorkspace({
     recordLogicalHistory,
   ]);
 
+  const changeRealism = useCallback((nextInput: VolumeRealismModelId): void => {
+    const next = sanitizeVolumeRealismModelId(nextInput);
+    const previous = liveRef.current.requestedRealism;
+    if (next === previous || isBusy()) return;
+    recordLogicalHistory('Changer de niveau de réalisme', 'realism');
+    setRequestedRealism(next);
+    const resolution = resolveVolumeRealism(next);
+    const fallback = volumeRealismFallbackMessage(resolution);
+    recordRuntimeEvent({
+      kind: 'control',
+      scope: 'volume3d-realism',
+      message: `${previous} → ${next}`,
+      detail: {
+        previous,
+        requested: next,
+        active: resolution.active,
+        fallback: resolution.fallbackReason ?? 'none',
+      },
+    });
+    setStatus({
+      phase: 'ready',
+      message: fallback ?? `Réalisme ${volumeRealismOption(resolution.active).label} actif.`,
+    });
+  }, [isBusy, recordLogicalHistory, setRequestedRealism, setStatus]);
+
   const applyDomain = useCallback((domain: VolumeDomainFields, reset = true): void => {
     recordLogicalHistory('Modifier le domaine', 'domain', 500);
     setControls((current) => ({ ...current, ...domain }));
@@ -930,6 +997,7 @@ export function useVolumeSceneWorkspace({
     recordLogicalHistory('Créer une nouvelle scène', 'scene:new');
     try {
       setControls(createDefaultVolumeSceneControls);
+      setRequestedRealism(DEFAULT_VOLUME_REALISM);
       const info = viewportRef.current?.createDefaultScene();
       if (info) setEmitterScene(info);
       issueEmitterCommand({ kind: 'ignite-all' });
@@ -952,6 +1020,7 @@ export function useVolumeSceneWorkspace({
     issueEmitterCommand,
     recordLogicalHistory,
     setControls,
+    setRequestedRealism,
     setStatus,
     viewportRef,
   ]);
@@ -1077,6 +1146,7 @@ export function useVolumeSceneWorkspace({
     issueEmitterCommand,
     changeBackend,
     changeQuality,
+    changeRealism,
     applyDomain,
     fitDomainToEmitter,
     requestEmitterImport,
@@ -1097,6 +1167,7 @@ export function useVolumeSceneWorkspace({
     applyPreset,
     changeBackend,
     changeQuality,
+    changeRealism,
     clearLocalScene,
     createDefaultScene,
     exportSceneBundle,
@@ -1124,6 +1195,7 @@ export function useVolumeSceneWorkspace({
       assetGarbageCollection,
       resetToken,
       runtimeGeneration,
+      realism,
     },
     history,
     actions,

@@ -474,6 +474,7 @@ export function parsePerformanceSessionReport(value: unknown): PerformanceSessio
     ).map(cloneTimingSummary),
     samples,
     warnings: cloneStringArray(value.warnings, 'warnings', MAX_IMPORT_WARNINGS, 320),
+    frameIntervals: null,
   };
 }
 

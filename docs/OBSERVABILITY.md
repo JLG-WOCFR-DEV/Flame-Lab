@@ -5,7 +5,7 @@
 Le runtime suit sans readback volumique :
 
 - FPS ;
-- frametime rAF (`frameIntervalMs` / p50 / p95) — intervalle mural entre callbacks, distinct du CPU frame ;
+- frametime rAF (`frameIntervalMs` / p50 / p95) — intervalle mural entre callbacks, distinct du CPU frame et **d’un timestamp de présentation écran** ;
 - temps CPU frame courant, p50 et p95 ;
 - temps CPU simulation ;
 - temps CPU rendu/soumission ;
@@ -59,7 +59,13 @@ l’utilisateur (`flame-lab-performance-session-v1`) :
 - deltas de frames en surcharge et de temps simulé abandonné, conservés même
   lorsque le début du buffer est tronqué ;
 - copie et export JSON ; dernier rapport arrêté disponible via
-  `window.__FLAME_LAB_PERFORMANCE_SESSION__`.
+  `window.__FLAME_LAB_PERFORMANCE_SESSION__` ;
+- pendant cette session uniquement, `exact-raf-intervals-v1` enregistre chaque
+  intervalle rAF réellement rendu dans un buffer CPU borné, hors React state :
+  overflow, onglet caché ou changement de backend invalident une gate exacte.
+  Les campagnes F1/V3 schéma 3 lisent cette série ; les rapports v2 restent des
+  percentiles de fenêtres HUD ~2 Hz. Un intervalle rAF n’est pas un timestamp
+  GPU ni une latence de geste.
 
 Pendant l’enregistrement uniquement, la session active aussi un profiler CPU
 opt-in :

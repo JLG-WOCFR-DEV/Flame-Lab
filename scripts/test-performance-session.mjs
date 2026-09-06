@@ -121,5 +121,7 @@ assert(report.warnings.some((warning) => /retirée/i.test(warning)), 'bounded-bu
 assert.equal(report.runtimeEvents.length, 1, 'runtime event correlation');
 assert.equal(report.timingSamples.length, 2, 'raw User Timing samples retained');
 assert.equal(report.timingSummaries[0].p50Ms, 4, 'timing summary median');
+assert.equal(report.frameIntervals, null, 'exact rAF series is attached by the recorder, not the HUD window buffer');
+assert(report.warnings.some((warning) => /intervalle rAF exact/i.test(warning)), 'missing exact series warning');
 
 console.log('[performance-session:behavior] buffer borné, agrégats, deltas et marqueurs vérifiés.');

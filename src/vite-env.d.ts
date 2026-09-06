@@ -37,7 +37,27 @@ import type {
 } from './volume/variationLab';
 
 declare global {
-  interface Window {
+interface Window {
+    readonly __FLAME_LAB_BUILD_IDENTITY__?: {
+      readonly method: 'flame-lab-build-identity-v1';
+      readonly sourceSha256: string;
+      readonly recipeSha256: string;
+      readonly buildId: string;
+      readonly buildNonce: string;
+    } | null;
+    readonly flameLabDesktop?: {
+      readonly isElectron: true;
+      readonly platform: string;
+      readonly arch: string;
+      readonly versions: {
+        readonly electron: string;
+        readonly chromium: string;
+        readonly node: string;
+      };
+      readonly onCommand: (
+        listener: (command: string) => void,
+      ) => () => void;
+    };
     __FLAME_LAB_TEST_API__?: {
       apiVersion: 10;
       applicationVersion: string;
@@ -133,9 +153,19 @@ declare global {
         advice: import('./diagnostics/performanceAdvisor').PerformanceAdvice;
         hints: string[];
       };
+      /** CPU-side interaction counters only; never reads a GPU field. */
+      getInteractionState: () => import('./volume/engine/volumeInteractionOps').VolumeInteractionCapsuleState | null;
+      getVolumeCameraPose: () => {
+        position: readonly [number, number, number];
+        target: readonly [number, number, number];
+        fov: number;
+        freeFly: boolean;
+      } | null;
       /** Interactive profiling dump (no GPU readback). Mirrors the on-screen HUD. */
       getPerformanceSnapshot: () => import('./components/performanceSnapshot').PerformanceSnapshot;
       downloadPerformanceSnapshot: () => import('./components/performanceSnapshot').PerformanceSnapshot;
+      /** Bounded exact rAF intervals of the explicit session; never a GPU readback. */
+      getFrameIntervalSession: () => import('./diagnostics/frameIntervalSession').FrameIntervalSessionSnapshot | null;
       setPlanarControls: (
         patch: Partial<import('./types').FlameControls>,
       ) => import('./types').FlameControls;
@@ -224,6 +254,8 @@ declare global {
     __FLAME_LAB_AGENT_DEBUG__?: AgentDebugSnapshot;
     /** Latest explicitly stopped HUD profiling session; no GPU readback. */
     __FLAME_LAB_PERFORMANCE_SESSION__?: import('./diagnostics/performanceSession').PerformanceSessionReport;
+    /** Latest exact rAF interval session; rAF interval is not a display-present timestamp. */
+    __FLAME_LAB_FRAME_INTERVAL_SESSION__?: import('./diagnostics/frameIntervalSession').FrameIntervalSessionSnapshot;
   }
 }
 

@@ -20,7 +20,10 @@ Rollback : réinjecter les règles dans `styles.css` et remettre `import 'dialki
 - `.panel-shell` est le seul scroll vertical du panneau ;
 - un select ouvert ne doit pas figer `.panel-shell__scroll` ;
 - dropdown borné : `max-height: min(240px, 40vh)`, `overflow-y: auto` ;
-- labels FR : piste valeur fixe (`right: 88px`, valeur `6.5ch`).
+- labels FR : piste valeur fixe (`right: 88px`, valeur `6.5ch`) ;
+- dossiers Fluide/Rendu : `_collapsed` pour l’accordéon ; action `réinit` par dossier ;
+- Création Rendu : `budgetRendu` masqué (curseur Fichier + paliers manuels) ; `feuEtCouleur` ouvert ;
+- Fluide : `émission` ouvert, `dynamique` replié. Pas de kicker « Fluide et émission ».
 
 `npm run controls:check` et `npm run responsive-layout:check` lisent **les deux** feuilles.
 

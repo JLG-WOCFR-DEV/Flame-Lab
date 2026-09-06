@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { AppControlWorkspace, type AppControlWorkspaceProps } from './AppControlWorkspace';
 import { AppViewportStage, type AppViewportStageProps } from './AppViewportStage';
 import { WorkbenchAppBar, type WorkbenchAppBarProps } from '../components/WorkbenchAppBar';
@@ -5,12 +6,22 @@ import { WorkbenchProfilerDrawer } from '../components/WorkbenchProfilerDrawer';
 import { WorkbenchStatusStrip } from '../components/WorkbenchStatusStrip';
 import { CommandPalette, type CommandPaletteItem } from '../components/CommandPalette';
 import { WorkbenchOnboarding } from '../components/WorkbenchOnboarding';
-import { PerformanceHud } from '../components/PerformanceHud';
 import type { RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
 import type { GpuPassProfileReport } from '../diagnostics/gpuPassProfiler';
 import type { BackendMode, VolumeFaceApertureMode, VolumeQuality } from '../types';
 import type { WorkbenchAudienceMode } from '../workbench/workbenchPreferences';
+import type { VolumeRealismResolution } from '../interactions/realism';
+
+const WorkbenchHelpDialog = lazy(async () => {
+  const module = await import('../components/WorkbenchHelpDialog');
+  return { default: module.WorkbenchHelpDialog };
+});
+
+const PerformanceHud = lazy(async () => {
+  const module = await import('../components/PerformanceHud');
+  return { default: module.PerformanceHud };
+});
 
 export interface AppShellProps {
   viewport: AppViewportStageProps;
@@ -23,6 +34,7 @@ export interface AppShellProps {
     phase: string;
     emissionEnabled?: boolean;
     faceApertureRequested?: VolumeFaceApertureMode;
+    realism?: VolumeRealismResolution;
   };
   onboarding?: {
     open: boolean;
@@ -31,6 +43,10 @@ export interface AppShellProps {
   commandPalette: {
     open: boolean;
     commands: readonly CommandPaletteItem[];
+    onClose: () => void;
+  };
+  help: {
+    open: boolean;
     onClose: () => void;
   };
   profilerDrawer: {
@@ -55,6 +71,7 @@ export function AppShell({
   appBar,
   statusStrip,
   commandPalette,
+  help,
   profilerDrawer,
   onboarding,
 }: AppShellProps) {
@@ -70,6 +87,29 @@ export function AppShell({
         <AppViewportStage {...viewport} />
         <AppControlWorkspace {...controls} />
       </div>
+      <WorkbenchProfilerDrawer open={profilerDrawer.open} onClose={profilerDrawer.onClose}>
+        {profilerDrawer.audienceMode === 'creation' ? (
+          <Suspense fallback={(
+            <p className="drawer-lazy-status" role="status" aria-live="polite">
+              Chargement du profiler…
+            </p>
+          )}>
+            <PerformanceHud
+              backend={profilerDrawer.backend}
+              quality={profilerDrawer.quality}
+              metricsStore={profilerDrawer.metricsStore}
+              phase={profilerDrawer.phase}
+              scenarioKey={profilerDrawer.scenarioKey}
+              scenarioLabel={profilerDrawer.scenarioLabel}
+              detailPlacement="drawer"
+              hideSummary
+              onCreateAgentDebugSnapshot={profilerDrawer.createDebugSnapshot}
+              onCaptureGpuPassProfile={profilerDrawer.captureGpuPassProfile}
+              onDownloadSnapshot={() => window.__FLAME_LAB_TEST_API__?.downloadPerformanceSnapshot()}
+            />
+          </Suspense>
+        ) : null}
+      </WorkbenchProfilerDrawer>
       <WorkbenchStatusStrip
         backend={statusStrip.backend}
         metricsStore={statusStrip.metricsStore}
@@ -77,27 +117,16 @@ export function AppShell({
         phase={statusStrip.phase}
         emissionEnabled={statusStrip.emissionEnabled}
         faceApertureRequested={statusStrip.faceApertureRequested}
+        realism={statusStrip.realism}
       />
       {onboarding?.open && (
         <WorkbenchOnboarding onDismiss={onboarding.onDismiss} />
       )}
-      <WorkbenchProfilerDrawer open={profilerDrawer.open} onClose={profilerDrawer.onClose}>
-        {profilerDrawer.audienceMode === 'creation' ? (
-          <PerformanceHud
-            backend={profilerDrawer.backend}
-            quality={profilerDrawer.quality}
-            metricsStore={profilerDrawer.metricsStore}
-            phase={profilerDrawer.phase}
-            scenarioKey={profilerDrawer.scenarioKey}
-            scenarioLabel={profilerDrawer.scenarioLabel}
-            detailPlacement="drawer"
-            hideSummary
-            onCreateAgentDebugSnapshot={profilerDrawer.createDebugSnapshot}
-            onCaptureGpuPassProfile={profilerDrawer.captureGpuPassProfile}
-            onDownloadSnapshot={() => window.__FLAME_LAB_TEST_API__?.downloadPerformanceSnapshot()}
-          />
-        ) : null}
-      </WorkbenchProfilerDrawer>
+      {help.open && (
+        <Suspense fallback={null}>
+          <WorkbenchHelpDialog open onClose={help.onClose} />
+        </Suspense>
+      )}
       <CommandPalette
         open={commandPalette.open}
         commands={commandPalette.commands}

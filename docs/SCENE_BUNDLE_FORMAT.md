@@ -8,7 +8,10 @@ Le bundle est un conteneur portable pour :
 - les lots de fichiers GLB/GLTF et leurs dépendances ;
 - éventuellement les champs `velocity` et `dye` en `rgba16float`.
 
-Le document logique reste de schema 1. La version actuelle du conteneur binaire est **2**. Le lecteur accepte aussi la version historique **1**.
+Le document logique courant est de schéma **3** ; le lecteur migre encore les
+schémas logiques 1 et 2. La version du document et celle du conteneur sont
+indépendantes : le conteneur binaire courant reste en version **2** et son
+lecteur accepte aussi le conteneur historique **1**.
 
 ## 2. Layout binaire
 
@@ -43,7 +46,7 @@ interface VolumeSceneBundleManifestV2 {
   kind: 'flame-lab-volume-bundle';
   schemaVersion: 2;
   createdAt: string;
-  scene: VolumeSceneDocumentV1;
+  scene: VolumeSceneDocumentV3;
   assets: BundleAssetDescriptor[];
   fields?: BundleFieldDescriptor;
   payloadBytes: number;
@@ -61,6 +64,12 @@ Un chunk v2 possède obligatoirement :
 ```
 
 Le checksum porte uniquement sur les octets du chunk dans le payload, pas sur le manifest.
+
+`scene.material` ne contient que l’état auteur borné par émetteur : preset,
+overrides de coefficients, charge combustible initiale et humidité initiale.
+Les champs thermiques dynamiques et toute ressource GPU restent hors du
+document et hors du bundle tant qu’un format de snapshot physique dédié n’a
+pas été spécifié.
 
 ### Assets
 

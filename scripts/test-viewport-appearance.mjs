@@ -24,7 +24,7 @@ assert.notEqual(DEFAULT_VIEWPORT_APPEARANCE.color, '#050508', 'la fumée sombre 
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
-const [stage, planarViewport, planarSolver, volumeViewport, volumeEngine, controls, look, planarPanel] = await Promise.all([
+const [stage, planarViewport, planarSolver, volumeViewport, volumeEngine, controls, look, view, planarPanel, categories] = await Promise.all([
   read('src/app-shell/AppViewportStage.tsx'),
   read('src/components/FlameViewport.tsx'),
   read('src/simulation/FlameMacSolver.ts'),
@@ -32,7 +32,9 @@ const [stage, planarViewport, planarSolver, volumeViewport, volumeEngine, contro
   readVolumeEngineSourcesAsync(read),
   read('src/components/ViewportAppearanceControls.tsx'),
   read('src/components/volume-panel/VolumeLookCategory.tsx'),
+  read('src/components/volume-panel/VolumeViewCategory.tsx'),
   read('src/components/PlanarControlPanel.tsx'),
+  read('src/components/panelCategories.ts'),
 ]);
 
 assert.match(stage, /data-background-pattern=\{appearance\.pattern\}/);
@@ -45,8 +47,14 @@ assert.match(volumeEngine, /setViewportBackgroundColor\(color\)/);
 assert.match(controls, /type="color"/);
 assert.match(controls, /aria-pressed=\{appearance\.color === preset\.color\}/);
 assert.match(controls, /aria-pressed=\{appearance\.pattern === pattern\.id\}/);
-assert.match(look, /<ViewportAppearanceControls/);
+assert.doesNotMatch(look, /<ViewportAppearanceControls/);
+assert.match(view, /<ViewportAppearanceControls/);
+assert.match(view, /Aides de scène/);
+assert.match(planarPanel, /visibleCategory === 'view'/);
 assert.match(planarPanel, /<ViewportAppearanceControls/);
+assert.match(categories, /id: 'view'/);
+assert.match(categories, /label: 'Vue'/);
+assert.match(categories, /label: 'Qualité'/);
 
 for (const source of [stage, planarViewport, planarSolver, volumeViewport, controls]) {
   assert.doesNotMatch(source, /mapAsync\(|copyTextureToBuffer\(/, 'aucun readback GPU ne doit être ajouté au fond du viewport');

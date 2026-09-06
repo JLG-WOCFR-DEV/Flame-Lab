@@ -50,9 +50,12 @@ export interface BuildAppShellPropsInput {
     audienceMode: AppShellProps['appBar']['audienceMode'];
     profilerDrawerOpen: boolean;
     commandPaletteOpen: boolean;
+    helpOpen: boolean;
     commandPaletteCommands: AppShellProps['commandPalette']['commands'];
     paused: boolean;
     setCommandPaletteOpen: (open: boolean) => void;
+    openHelp: () => void;
+    closeHelp: () => void;
     toggleAudienceMode: () => void;
     toggleProfilerDrawer: () => void;
     setProfilerDrawerOpen: (open: boolean) => void;
@@ -113,6 +116,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       backend,
       isVolume,
       quality: volumeQuality,
+      realism: volumeWorkspace.state.realism,
       paused: workbench.paused,
       emissionEnabled: volumeControls.emissionEnabled,
       simulationSpeed: isVolume
@@ -123,12 +127,18 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       audienceMode: workbench.audienceMode,
       density: workbench.density,
       profilerDrawerOpen: workbench.profilerDrawerOpen,
+      helpOpen: workbench.helpOpen,
       onToggleDensity: workbench.toggleDensity,
-      canUndo: isVolume && volumeWorkspace.state.history.undoCount > 0,
-      canRedo: isVolume && volumeWorkspace.state.history.redoCount > 0,
-      onOpenCommandPalette: () => workbench.setCommandPaletteOpen(true),
+      onOpenCommandPalette: () => {
+        workbench.dismissOnboarding();
+        workbench.setCommandPaletteOpen(true);
+      },
+      onOpenHelp: workbench.openHelp,
       onToggleAudienceMode: workbench.toggleAudienceMode,
-      onToggleProfilerDrawer: workbench.toggleProfilerDrawer,
+      onToggleProfilerDrawer: () => {
+        if (!workbench.profilerDrawerOpen) workbench.dismissOnboarding();
+        workbench.toggleProfilerDrawer();
+      },
       onTogglePause: workbench.togglePause,
       onToggleEmission: isVolume
         ? () => updateVolumeControl('emissionEnabled', !volumeControls.emissionEnabled)
@@ -163,14 +173,19 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       onQualityChange: isVolume
         ? (quality) => { void volumeWorkspace.actions.changeQuality(quality); }
         : undefined,
+      onRealismChange: isVolume
+        ? (realism) => volumeWorkspace.actions.changeRealism(realism)
+        : undefined,
       onBackendChange: (next) => { void volumeWorkspace.actions.changeBackend(next); },
-      onUndo: isVolume ? () => { void volumeWorkspace.history.navigate('undo'); } : undefined,
-      onRedo: isVolume ? () => { void volumeWorkspace.history.navigate('redo'); } : undefined,
     },
     commandPalette: {
       open: workbench.commandPaletteOpen,
       commands: workbench.commandPaletteCommands,
       onClose: () => workbench.setCommandPaletteOpen(false),
+    },
+    help: {
+      open: workbench.helpOpen,
+      onClose: workbench.closeHelp,
     },
     profilerDrawer: {
       open: workbench.profilerDrawerOpen,
@@ -201,6 +216,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       phase: status.phase,
       emissionEnabled: volumeControls.emissionEnabled,
       faceApertureRequested: volumeControls.collisionFaceApertureMode,
+      realism: volumeWorkspace.state.realism,
     },
     onboarding: {
       open: !workbench.onboardingDismissed,

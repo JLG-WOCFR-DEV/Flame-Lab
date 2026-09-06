@@ -101,11 +101,15 @@ export const volumeSimulationStepOps = {
         dispatches += 1;
       }
     }
-    // Resolve applies surface atomics + slot volumetric seed. Run whenever any
-    // emitter is active — not only when surface samples dispatched.
-    const resolveDispatched = emittedSampleWork > 0 || activeEmitterSlots > 0;
+    const interactionPending = this.interactiveMaterialsEnabled
+      && this.interactionCapsuleCount > 0
+      && Boolean(this.interactionResolvePass);
+    // Resolve applies surface atomics + slot volumetric seed. A pending VFX
+    // capsule selects a lazy replacement resolve; it never adds a second
+    // full-volume dispatch and disappears entirely from the idle path.
+    const resolveDispatched = emittedSampleWork > 0 || activeEmitterSlots > 0 || interactionPending;
     if (resolveDispatched) {
-      emissionBatch.push(this.resolveEmissionPass);
+      emissionBatch.push(interactionPending ? this.interactionResolvePass : this.resolveEmissionPass);
       dispatches += 1;
     }
     // Three.js r185 keeps dispatch order inside one compute pass and submits a
@@ -160,6 +164,10 @@ export const volumeSimulationStepOps = {
       }
       this.renderer.compute(computeBatch);
     }
+    // Three encodes attribute uploads while compute() builds the command
+    // buffer. Advance the bounded CPU queue only after that encoding so the
+    // next substep can upload the next round without changing the current one.
+    if (interactionPending) this.consumeInteractionCapsules();
     this.lastEmittedSampleWork = emittedSampleWork;
     this.lastActiveEmitterSlots = activeEmitterSlots;
     this.lastResolveDispatched = resolveDispatched;

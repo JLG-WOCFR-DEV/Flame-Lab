@@ -19,6 +19,14 @@ function budgetHint(fps: number, frameCpuP95: number, overloadFrames: number): {
   return { level: 'ok', text: 'stable' };
 }
 
+function planarGridFromResolution(resolution: number | undefined): readonly [number, number, number] {
+  if (typeof resolution === 'number' && Number.isFinite(resolution) && resolution > 0) {
+    const rounded = Math.round(resolution);
+    return [rounded, rounded, 1];
+  }
+  return [0, 0, 1];
+}
+
 /** Machine-readable snapshot for agents / console (no GPU readback). */
 export function createPerformanceSnapshot(input: {
   backend: BackendMode;
@@ -159,7 +167,7 @@ export function createPerformanceSnapshot(input: {
     maxSubstepsBudget: vm?.maxSubstepsBudget ?? 4,
     effectiveRenderScale: vm?.effectiveRenderScale ?? vm?.renderScale ?? 1,
     renderScale: vm?.renderScale ?? 1,
-    grid: isVolume ? (vm?.grid ?? profile.grid) : ([768, 768, 1] as const),
+    grid: isVolume ? (vm?.grid ?? profile.grid) : planarGridFromResolution(pm?.gridResolution),
     canvasWidth: isVolume ? (vm?.canvasWidth ?? 0) : (pm?.canvasWidth ?? 0),
     canvasHeight: isVolume ? (vm?.canvasHeight ?? 0) : (pm?.canvasHeight ?? 0),
     pixelRatio: isVolume ? (vm?.pixelRatio ?? 0) : (pm?.pixelRatio ?? 0),

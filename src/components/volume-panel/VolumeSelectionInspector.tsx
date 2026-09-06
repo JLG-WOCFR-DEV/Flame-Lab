@@ -1,43 +1,45 @@
 import type {
-  VolumeControls,
   VolumeEmitterInstanceInfo,
   VolumeEmitterSettings,
   VolumeQuality,
 } from '../../types';
+import {
+  createSurfaceMaterialAuthorState,
+  resolveSurfaceMaterialCoefficients,
+  surfaceMaterialAllowsCombustibleSolid,
+  surfaceMaterialPreset,
+  SURFACE_MATERIAL_PRESETS,
+  type SurfaceMaterialAuthorState,
+  type SurfaceMaterialCoefficientOverrideKey,
+} from '../../interactions/materialPresets';
 import { VOLUME_QUALITY_PROFILES } from '../../volume/quality';
 import { IconButton, Slider } from '../ControlPrimitives';
-import { VOLUME_LOOK_PRESETS } from '../volumeControlConfig';
-import type { VolumeControlChange } from '../volumePanelShared';
+import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
 
 const LIFECYCLE_LABELS = {
   off: 'Éteint',
   igniting: 'Allumage',
   burning: 'Actif',
-  extinguishing: 'Extinction',
+  extinguishing: 'Source en décroissance',
 } as const;
 
 export interface VolumeSelectionInspectorProps {
   emitter: VolumeEmitterInstanceInfo | null;
   quality: VolumeQuality;
-  controls: VolumeControls;
-  onChange: VolumeControlChange;
-  onSelectEmittersCategory?: () => void;
+  audienceMode: WorkbenchAudienceMode;
   onEmitterSettingsChange: (emitterId: string, patch: Partial<VolumeEmitterSettings>) => void;
+  onEmitterMaterialChange: (emitterId: string, patch: Partial<SurfaceMaterialAuthorState>) => void;
   onIgniteEmitter: (emitterId: string) => void;
   onExtinguishEmitter: (emitterId: string) => void;
 }
 
-/**
- * Compact selection-first inspector for the selected emitter.
- * Full emitter list remains under the Émetteurs category.
- */
+/** Selected-emitter inspector. Lives only on the Sélection tab. */
 export function VolumeSelectionInspector({
   emitter,
   quality,
-  controls,
-  onChange,
-  onSelectEmittersCategory,
+  audienceMode,
   onEmitterSettingsChange,
+  onEmitterMaterialChange,
   onIgniteEmitter,
   onExtinguishEmitter,
 }: VolumeSelectionInspectorProps) {
@@ -45,130 +47,222 @@ export function VolumeSelectionInspector({
     return (
       <section className="selection-inspector selection-inspector--empty" aria-label="Sélection">
         <span>Aucun émetteur sélectionné</span>
-        {onSelectEmittersCategory && (
-          <button type="button" className="text-button" onClick={onSelectEmittersCategory}>
-            Ouvrir Émetteurs
-          </button>
-        )}
       </section>
     );
   }
 
   const profile = VOLUME_QUALITY_PROFILES[quality];
   const settings = emitter.settings;
+  const material = emitter.material;
+  const materialPreset = surfaceMaterialPreset(material.presetId);
+  const combustibleSolid = surfaceMaterialAllowsCombustibleSolid(material.presetId);
+  const inertSolidReasonId = 'selection-material-inert-solid';
+  const resolvedMaterial = resolveSurfaceMaterialCoefficients(material);
   const lifecycle = LIFECYCLE_LABELS[emitter.lifecycle] ?? emitter.lifecycle;
   const update = (patch: Partial<VolumeEmitterSettings>) => {
     onEmitterSettingsChange(emitter.id, patch);
   };
+  const updateMaterial = (patch: Partial<SurfaceMaterialAuthorState>) => {
+    onEmitterMaterialChange(emitter.id, patch);
+  };
+  const updateOverride = (
+    key: SurfaceMaterialCoefficientOverrideKey,
+    value: number,
+  ) => updateMaterial({
+    overrides: {
+      ...material.overrides,
+      [key]: value,
+    },
+  });
   const burning = emitter.lifecycle === 'burning' || emitter.lifecycle === 'igniting';
 
   return (
     <section className="selection-inspector" aria-label="Inspecteur sélection">
       <header className="selection-inspector__header">
         <div>
-          <p className="selection-inspector__kicker">Sélection</p>
           <strong title={emitter.id}>{emitter.model.name}</strong>
           <small>{lifecycle} · {emitter.allocatedSampleCount} samples</small>
         </div>
         <div className="selection-inspector__actions">
           <IconButton
             icon={burning ? 'flame-off' : 'flame'}
-            label={burning ? 'Éteindre' : 'Allumer'}
+            label={burning ? 'Couper la source VFX' : 'Allumer'}
             iconOnly
             tone={burning ? 'danger' : 'primary'}
             onClick={() => (burning ? onExtinguishEmitter(emitter.id) : onIgniteEmitter(emitter.id))}
           />
-          {onSelectEmittersCategory && (
-            <button
-              type="button"
-              className="text-button"
-              title="Tous les émetteurs"
-              onClick={onSelectEmittersCategory}
-            >
-              Liste
-            </button>
-          )}
         </div>
       </header>
-      <div className="selection-inspector__sliders">
-        <Slider
-          label="Débit"
-          value={settings.surfaceEmissionRate}
-          min={0}
-          max={2}
-          step={0.01}
-          onChange={(value) => update({ surfaceEmissionRate: value })}
-        />
-        <Slider
-          label="Densité"
-          value={settings.smokeDensity}
-          min={0}
-          max={20}
-          step={0.05}
-          onChange={(value) => update({ smokeDensity: value })}
-        />
-        <Slider
-          label="Température"
-          value={settings.temperature}
-          min={0}
-          max={12}
-          step={0.05}
-          onChange={(value) => update({ temperature: value })}
-        />
-        <Slider
-          label="Samples"
-          value={Math.min(settings.surfaceSampleCount, profile.maxSurfaceSamples)}
-          min={128}
-          max={profile.maxSurfaceSamples}
-          step={128}
-          digits={0}
-          onChange={(value) => update({ surfaceSampleCount: value })}
-        />
-      </div>
-      <div className="selection-inspector__look" aria-label="Look rapide">
-        <p className="selection-inspector__kicker">Look rapide</p>
-        <div className="preset-row preset-row--three" role="group" aria-label="Presets look">
-          {VOLUME_LOOK_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              data-look-preset={preset.id}
-              data-tip={preset.hint}
-              onClick={() => {
-                for (const [key, value] of Object.entries(preset.patch)) {
-                  onChange(key as keyof VolumeControls, value as never);
-                }
-              }}
-            >
-              <span>{preset.label}</span>
-            </button>
-          ))}
+      <section className="selection-inspector__section selection-inspector__material" aria-labelledby="selection-material-title">
+        <div className="selection-inspector__section-heading">
+          <h3 id="selection-material-title">Matière</h3>
+          <span>État auteur</span>
         </div>
-        <Slider
-          label="Intensité feu"
-          value={controls.fireIntensity}
-          min={0}
-          max={80}
-          step={0.5}
-          onChange={(value) => onChange('fireIntensity', value)}
-        />
-        <Slider
-          label="Saturation"
-          value={controls.saturation}
-          min={0}
-          max={2}
-          step={0.01}
-          onChange={(value) => onChange('saturation', value)}
-        />
-        <Slider
-          label="Bloom"
-          value={controls.bloomStrength}
-          min={0}
-          max={3}
-          step={0.01}
-          onChange={(value) => onChange('bloomStrength', value)}
-        />
-      </div>
+        <label className="selection-inspector__preset">
+          <span>Preset</span>
+          <select
+            value={material.presetId}
+            aria-describedby="selection-material-description selection-material-runtime-note"
+            onChange={(event) => {
+              const next = SURFACE_MATERIAL_PRESETS.find(
+                (candidate) => candidate.id === event.currentTarget.value,
+              );
+              if (next) updateMaterial(createSurfaceMaterialAuthorState(next.id));
+            }}
+          >
+            {SURFACE_MATERIAL_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>{preset.label}</option>
+            ))}
+          </select>
+        </label>
+        <p id="selection-material-description" className="selection-inspector__description">
+          {materialPreset.description}
+        </p>
+        <div className="selection-inspector__material-state">
+          <strong>{materialPreset.combustible ? 'Combustible préparé' : 'Non combustible'}</strong>
+          <span>
+            Charge {Math.round(material.initialFuelLoad * 100)} % · humidité {Math.round(material.initialMoisture * 100)} %
+          </span>
+        </div>
+        <p id="selection-material-runtime-note" className="selection-inspector__runtime-note">
+          Configuration sauvegardée, non simulée tant que le moteur Matériau reste indisponible.
+        </p>
+        {!combustibleSolid && (
+          <p id={inertSolidReasonId} className="selection-inspector__runtime-note">
+            Le support reste inerte : pas de fuel solide ni de pyrolyse. Passez à
+            Personnalisé pour le rendre combustible. Un film liquide déposé sur
+            ce support reste distinct.
+          </p>
+        )}
+        <div className="selection-inspector__sliders selection-inspector__sliders--material">
+          <Slider
+            label="Charge initiale"
+            value={material.initialFuelLoad}
+            min={0}
+            max={1}
+            step={0.01}
+            digits={2}
+            unit=" rel."
+            disabled={!combustibleSolid}
+            describedBy={combustibleSolid ? undefined : inertSolidReasonId}
+            onChange={(value) => updateMaterial({ initialFuelLoad: value })}
+          />
+          <Slider
+            label="Humidité initiale"
+            value={material.initialMoisture}
+            min={0}
+            max={1}
+            step={0.01}
+            digits={2}
+            unit=" rel."
+            onChange={(value) => updateMaterial({ initialMoisture: value })}
+          />
+        </div>
+        {audienceMode === 'lab' && (
+          <details className="selection-inspector__advanced">
+            <summary>Réponse au feu · avancé</summary>
+            <p>Coefficients réduits, bornés et non calibrés.</p>
+            <div className="selection-inspector__sliders">
+              <Slider
+                label="Seuil d’allumage"
+                value={resolvedMaterial.ignitionThreshold}
+                min={0}
+                max={1}
+                step={0.01}
+                digits={2}
+                unit=" rel."
+                disabled={!combustibleSolid}
+                describedBy={combustibleSolid ? undefined : inertSolidReasonId}
+                onChange={(value) => updateOverride('ignitionThreshold', value)}
+              />
+              <Slider
+                label="Vitesse pyrolyse"
+                value={resolvedMaterial.pyrolysisRatePerSecond}
+                min={0}
+                max={4}
+                step={0.01}
+                digits={2}
+                unit=" /s"
+                disabled={!combustibleSolid}
+                describedBy={combustibleSolid ? undefined : inertSolidReasonId}
+                onChange={(value) => updateOverride('pyrolysisRatePerSecond', value)}
+              />
+              <Slider
+                label="Inertie thermique"
+                value={resolvedMaterial.heatCapacity}
+                min={0.1}
+                max={5}
+                step={0.05}
+                digits={2}
+                unit=" rel."
+                onChange={(value) => updateOverride('heatCapacity', value)}
+              />
+              <Slider
+                label="Effet de l’eau"
+                value={resolvedMaterial.waterCooling}
+                min={0}
+                max={4}
+                step={0.01}
+                digits={2}
+                unit=" rel."
+                onChange={(value) => updateOverride('waterCooling', value)}
+              />
+            </div>
+            <button
+              type="button"
+              className="text-button selection-inspector__material-reset"
+              disabled={Object.keys(material.overrides).length === 0}
+              onClick={() => updateMaterial({ overrides: {} })}
+            >
+              Réinitialiser les coefficients
+            </button>
+          </details>
+        )}
+      </section>
+      <section className="selection-inspector__section selection-inspector__source" aria-labelledby="selection-source-title">
+        <div className="selection-inspector__section-heading">
+          <h3 id="selection-source-title">Source VFX</h3>
+          <span>Visuel actif</span>
+        </div>
+        <p className="selection-inspector__description">
+          Ces réglages pilotent le panache actuel ; ils ne décrivent pas la matière de l’objet.
+        </p>
+        <div className="selection-inspector__sliders">
+          <Slider
+            label="Débit"
+            value={settings.surfaceEmissionRate}
+            min={0}
+            max={2}
+            step={0.01}
+            onChange={(value) => update({ surfaceEmissionRate: value })}
+          />
+          <Slider
+            label="Densité"
+            value={settings.smokeDensity}
+            min={0}
+            max={20}
+            step={0.05}
+            onChange={(value) => update({ smokeDensity: value })}
+          />
+          <Slider
+            label="Température"
+            value={settings.temperature}
+            min={0}
+            max={12}
+            step={0.05}
+            onChange={(value) => update({ temperature: value })}
+          />
+          <Slider
+            label="Samples"
+            value={Math.min(settings.surfaceSampleCount, profile.maxSurfaceSamples)}
+            min={128}
+            max={profile.maxSurfaceSamples}
+            step={128}
+            digits={0}
+            onChange={(value) => update({ surfaceSampleCount: value })}
+          />
+        </div>
+      </section>
     </section>
   );
 }

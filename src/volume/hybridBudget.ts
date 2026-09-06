@@ -7,6 +7,7 @@
 
 export const HYBRID_BUDGET_METHOD = 'flame-lab-hybrid-budget-v3' as const;
 export const HYBRID_RENDER_SCALE_STEP = 1 / 16;
+export const HYBRID_GPU_TIMING_MIN_SAMPLES = 3;
 const RECENT_OVERLOAD_DECAY = 0.92;
 
 export type HybridQualityPolicy = 'auto' | 'fixed' | 'capture';
@@ -67,6 +68,39 @@ export interface HybridBudgetState {
   recentDroppedSimulationSeconds: number;
   lastOverloadFrames: number;
   lastDroppedSimulationSeconds: number;
+}
+
+export interface HybridGpuTimingSignalInput {
+  status?: string | null;
+  sampleCount?: number;
+  computeP95Ms?: number;
+  renderP95Ms?: number;
+  computeLatestMs?: number;
+  renderLatestMs?: number;
+}
+
+/**
+ * Ignore cold-start timestamp noise until a small bounded window exists, then
+ * steer the controller from p95 rather than one potentially lucky frame.
+ */
+export function selectHybridGpuTimingSignal(
+  input: HybridGpuTimingSignalInput,
+): { status: 'active' | 'warming' | 'unavailable'; computeMs: number; renderMs: number } {
+  if (input.status !== 'active') {
+    return {
+      status: input.status === 'warming' ? 'warming' : 'unavailable',
+      computeMs: 0,
+      renderMs: 0,
+    };
+  }
+  if (finite(input.sampleCount) < HYBRID_GPU_TIMING_MIN_SAMPLES) {
+    return { status: 'warming', computeMs: 0, renderMs: 0 };
+  }
+  return {
+    status: 'active',
+    computeMs: Math.max(0, finite(input.computeP95Ms, finite(input.computeLatestMs))),
+    renderMs: Math.max(0, finite(input.renderP95Ms, finite(input.renderLatestMs))),
+  };
 }
 
 function finite(value: unknown, fallback = 0): number {

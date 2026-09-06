@@ -20,6 +20,10 @@ import type { FlameViewportHandle } from './components/FlameViewport';
 import type { VolumeFireViewportHandle } from './components/VolumeFireViewport';
 import { parseVolumeBrowserBaselineQuery } from './diagnostics/browserBaseline';
 import { recordRuntimeEvent } from './diagnostics/runtimeProfiler';
+import {
+  DEFAULT_VOLUME_REALISM,
+  type VolumeRealismModelId,
+} from './interactions/realism';
 import { useDiagnosticAutorun } from './hooks/useDiagnosticAutorun';
 import { useFlameLabAppAutomation } from './hooks/useFlameLabAppAutomation';
 import { usePerformanceScenario } from './hooks/usePerformanceScenario';
@@ -103,6 +107,9 @@ export function App() {
     controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, INITIAL_VOLUME_QUALITY)
   ));
   const [volumeQuality, setVolumeQuality] = useState<VolumeQuality>(INITIAL_VOLUME_QUALITY);
+  const [volumeRequestedRealism, setVolumeRequestedRealism] = useState<VolumeRealismModelId>(
+    DEFAULT_VOLUME_REALISM,
+  );
   const [volumeFieldMigrationMode, setVolumeFieldMigrationMode] = useState<VolumeFieldMigrationMode>('reset');
   const [planarResetToken, setPlanarResetToken] = useState(0);
   const [volumeCaptureToken, setVolumeCaptureToken] = useState(0);
@@ -162,6 +169,8 @@ export function App() {
     setControls: setVolumeControls,
     quality: volumeQuality,
     setQuality: setVolumeQuality,
+    requestedRealism: volumeRequestedRealism,
+    setRequestedRealism: setVolumeRequestedRealism,
     fieldMigrationMode: volumeFieldMigrationMode,
     setFieldMigrationMode: setVolumeFieldMigrationMode,
     setStatus,

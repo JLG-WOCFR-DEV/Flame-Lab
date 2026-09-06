@@ -11,6 +11,57 @@ Roadmap dédiée (transport unifié, désencombrement, look vs simu, caméra) :
 [`docs/ROADMAP_UX_RENDER.md`](./ROADMAP_UX_RENDER.md).  
 Ne se mélange pas aux gates physiques Windows/NVIDIA.
 
+Roadmap matières interactives et réalisme réglable :
+[`docs/ROADMAP_INTERACTIVE_MATERIALS.md`](./ROADMAP_INTERACTIVE_MATERIALS.md).
+F3 et le premier châssis UX Visuel sont livrés : strokes bornés, raycast CPU,
+palette accessible et pont source entière. V0 livre le transport fixe de huit
+capsules dans une ressource Three paresseuse, désactivée par défaut et sans
+dispatch au repos. V1 lit désormais ces capsules dans une variante paresseuse
+du resolve : chaleur, refroidissement et combustible VFX locaux, sans causalité
+physique. La QA Electron/Metal compile et exécute ce chemin ; V2 (particules)
+ajoute maintenant un pool fixe de 512 sprites instanciés pour jet/gouttes,
+étincelles et braises, avec un draw maximum et zéro draw à vide. V3 préchauffe
+les pipelines au choix de l’outil. Sa campagne Safe 5× historique (HUD ~2 Hz,
+build non attesté) rapporte 250/250 gestes, 59,95 FPS p50 et 18,50 ms de p95
+échantillonné ; RV6 a d’abord produit un **NO-GO** exact-raf au repos après
+rafale, puis V3 Safe 5× a été recertifié sur `a98b50ef46c4e184…`. UX4 est également livré : l’overlay **Scène** conserve l’ajout
+direct de flamme et regroupe les autres sources dans **+ Objet**.
+F5b et UX5 sont livrés sans nouvelle physique : le document logique v3
+persiste une matière auteur bornée par émetteur et l’inspecteur sépare
+**Matière** de **Source VFX**. RV4 et RV5 ont corrigé la migration v1/v2 et
+l’invariant Non combustible.
+Les moteurs Matériau/Réactif restent absents et soumis aux gates physiques.
+
+La baseline pré-V0 GPU dispose de résultats historiques : huit scénarios × Safe/Balanced × cinq
+runs visibles de 20 s, soit 80 fenêtres sous l’empreinte `da1a35382cdb1583`.
+L’agrégateur v1 rapporte `pass`, mais la méthode ne certifie ni les queues de
+frametime ni l’identité du build exécuté. Balanced reste `measure-only`, sans
+SLA implicite. Ces nombres Apple Metal ne remplacent pas la gate Windows.
+
+### Priorité issue de la review du 2026-09-05
+
+[`CODE_REVIEW_2026_09_05.md`](./CODE_REVIEW_2026_09_05.md) décrit cinq constats
+reproduits : sources/build désynchronisés, p95/p99 de frames sous-échantillonnés,
+agrégation V3 susceptible de faux succès, migration v1/v2 interprétant les
+champs matière futurs, overrides incompatibles avec Non combustible.
+
+La phase **RV1–RV7** de la roadmap d’interactions est close le 2026-09-05 :
+provenance → métriques → agrégation → contrats matière → recampagne →
+documentation. F1 n’a recertifié que le stationnaire Safe. V3 Safe 5× a
+d’abord été un NO-GO RV6, puis a été recertifié après le cap de rattrapage.
+Le découpage a inclus Terra, Luna, Sol et Astra. Aucun de ces
+correctifs n’exige Windows. La voie Matériau macOS statique est une
+proposition N0, pas un amendement adopté : **la prochaine gate normative
+ci-dessous est inchangée**.
+
+**RV1–RV7 livrés (2026-09-05).** Safe stationnaire 5× recertifié avec
+`exact-raf-intervals-v1` sur `05c194bfb7737eca…` (p95 17,60 ms). V3 Safe 5×
+a d’abord échoué au repos après rafale (RV6), puis **passe** sur
+`a98b50ef46c4e184…` (burst et idle-after p95 17,5 ms) après le cap à 2
+sous-pas hors vsync. Seuils inchangés. Matrice 8×2 non exécutée. Voir
+[HANDOFF_GROK.md](./HANDOFF_GROK.md).
+Ces nombres Apple Metal ne remplacent pas la gate Windows.
+
 ## État macOS local (figé, non multi-plateforme)
 
 | Rôle produit | Qualité | Campagne | Seuils |
@@ -95,6 +146,9 @@ Ne se mélange pas aux gates physiques Windows/NVIDIA.
     charge ; métriques `effectiveRaySteps` / `adaptiveRayActive`.
 24. ~~**Hybrid CPU/GPU budget**~~ — `hybridBudget.ts` : pression/scale/sous-pas
     + ray pilotés par timestamps ; overlap lumières après compute.
+    Extension macOS 2026-08-29 : signal p95 après trois mesures, préchauffage
+    scène/post-traitement avant `ready`, verrou Auto/Fixe direct et chargement
+    différé des surfaces Labo/Profiler (-10,7 % sur le chunk initial gzip local).
 25. ~~**Empty-space sample + metrics cache + hybrid v2**~~ — warp/snoise si dense ;
     scene info metrics path ; émission dans le classifier.
 26. Gate Win hors chemin (handoff prêt).

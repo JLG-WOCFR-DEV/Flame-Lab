@@ -70,6 +70,19 @@ La voxelisation n’est pas une passe TSL par frame. L’extraction du triangle 
 Le pas est fixe à `1 / 120 s`. L’accumulateur temporel est plafonné à **quatre** sous-pas
 (~33 ms de simulation max par frame) ; le surplus est compté dans `droppedSimulationSeconds`.
 
+## Préchauffage et budget GPU
+
+Avant de publier l'état `ready`, Volume3D précompile la scène Three.js, soumet
+une image du pipeline volumétrique et du post-traitement, puis attend uniquement
+la fin de cette soumission GPU. Ce préchauffage ponctuel ne lit aucun champ GPU
+et évite de reporter la compilation des pipelines sur la première interaction.
+
+La politique qualité `auto` utilise ensuite le p95 compute/rendu d'une fenêtre
+d'au moins trois mesures timestamp. Les mesures de démarrage incomplètes sont
+traitées comme `warming`; le mode `fixed` reste le verrou utilisateur exact.
+L'application de l'échelle de rendu conserve son hystérésis bornée afin de ne
+pas provoquer de tempêtes de réallocation.
+
 ## Boucle d’un sous-pas
 
 ```text

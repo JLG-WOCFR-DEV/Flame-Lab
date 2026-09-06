@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -58,12 +57,20 @@ function CommandPaletteDialog({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const close = useEffectEvent(onClose);
   useNativeDialog(dialogRef, 'modal');
 
   const filtered = useMemo(() => {
     const normalized = normalize(query.trim());
-    return commands.filter((item) => matchesQuery(item, normalized));
+    const matched = commands.filter((item) => matchesQuery(item, normalized));
+    if (normalized) return matched;
+    const order = new Map<string, number>();
+    for (const item of commands) {
+      const group = item.group ?? '';
+      if (!order.has(group)) order.set(group, order.size);
+    }
+    return matched.toSorted((a, b) => (
+      (order.get(a.group ?? '') ?? 0) - (order.get(b.group ?? '') ?? 0)
+    ));
   }, [commands, query]);
 
   useEffect(() => {
@@ -100,7 +107,7 @@ function CommandPaletteDialog({
   };
 
   const onDialogClick = (event: ReactMouseEvent<HTMLDialogElement>) => {
-    if (event.target === event.currentTarget) close();
+    if (event.target === event.currentTarget) onClose();
   };
 
   return (
@@ -108,7 +115,10 @@ function CommandPaletteDialog({
       ref={dialogRef}
       className="command-palette"
       aria-labelledby={titleId}
-      onClose={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       onClick={onDialogClick}
     >
       <div className="command-palette__dialog">
@@ -132,30 +142,36 @@ function CommandPaletteDialog({
           {filtered.length === 0 && (
             <li className="command-palette__empty">Aucune commande pour « {query} ».</li>
           )}
-          {filtered.map((item, index) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={index === activeIndex}
-                data-active={index === activeIndex ? 'true' : 'false'}
-                disabled={item.disabled}
-                className="command-palette__item"
-                onMouseEnter={() => setActiveIndex(index)}
-                onClick={() => {
-                  if (item.disabled) return;
-                  item.run();
-                  onClose();
-                }}
-              >
-                <span className="command-palette__item-main">
-                  <strong>{item.label}</strong>
-                  {item.group && <small>{item.group}</small>}
-                </span>
-                {item.hint && <span className="command-palette__item-hint">{item.hint}</span>}
-              </button>
-            </li>
-          ))}
+          {filtered.map((item, index) => {
+            const group = item.group ?? '';
+            const showGroup = group !== '' && group !== (filtered[index - 1]?.group ?? '');
+            return (
+              <li key={item.id}>
+                {showGroup && (
+                  <p className="command-palette__group" role="presentation">{group}</p>
+                )}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  data-active={index === activeIndex ? 'true' : 'false'}
+                  disabled={item.disabled}
+                  className="command-palette__item"
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => {
+                    if (item.disabled) return;
+                    item.run();
+                    onClose();
+                  }}
+                >
+                  <span className="command-palette__item-main">
+                    <strong>{item.label}</strong>
+                  </span>
+                  {item.hint && <span className="command-palette__item-hint">{item.hint}</span>}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </dialog>

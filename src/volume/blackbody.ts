@@ -6,8 +6,8 @@
  * fits of the colour-matching functions, Wyman/Sloan/Shirley 2013) → linear
  * Rec.709. Each LUT entry is normalised to unit luminance (chromaticity
  * only): the flame's radiance ramp is already supplied by the shader's
- * `temperature.pow(power) * uFireIntensity` term, exactly as with the
- * artistic ramp, so both fire colour modes stay comparable in brightness.
+ * bounded temperature response raised to the glow power, exactly as with
+ * the artistic ramp, so both fire colour modes stay comparable in brightness.
  */
 
 export const BLACKBODY_LUT_METHOD = 'planck-xyz-rec709-v1' as const;

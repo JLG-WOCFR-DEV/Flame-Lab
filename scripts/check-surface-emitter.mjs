@@ -80,8 +80,8 @@ for (const forbidden of ['teapotVerticesBuffer', "setName('volume/emit-teapot')"
 }
 
 for (const token of [
-  '+ GLB / GLTF',
-  '+ Dossier',
+  'Importer GLB / GLTF…',
+  'Importer un dossier…',
   "setAttribute('webkitdirectory', '')",
   'Ajouter la fixture 2 / 126 triangles',
   'Surfaces combustibles',

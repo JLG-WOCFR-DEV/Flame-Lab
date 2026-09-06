@@ -39,7 +39,7 @@ assert.ok(est > 0.25 && est < 0.75, `mid estimate ${est}`);
 const sixty = applySixtyHzLookPreset();
 assert.ok(sixty.simulationQuality <= 0.6);
 assert.equal(sixty.qualityPolicy, 'auto');
-assert.equal(sixty.temporalDenoise, true);
+assert.equal(sixty.temporalDenoise, false);
 assert.equal(sixty.cameraFollowEmitter, true);
 
 console.log('[budget-triad:behavior] look↔physics mapping, 60 Hz look and labels verified.');

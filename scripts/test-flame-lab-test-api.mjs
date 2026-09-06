@@ -181,6 +181,8 @@ try {
     .toSorted();
   assert.deepEqual(Object.keys(api).toSorted(), declaredKeys);
   assert.equal(api.apiVersion, 10);
+  assert.equal(api.getInteractionState(), null);
+  assert.equal(api.getVolumeCameraPose(), null);
 
   assert.equal(api.getState().quality, 'safe');
   liveRef.current = {

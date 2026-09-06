@@ -127,13 +127,22 @@ export function createVolumePanelActionGroups(
       key: `emitter:${emitterId}:settings:${Object.keys(patch).sort().join('+')}`,
       coalesceMs: 500,
     }),
+    onEmitterMaterialChange: (emitterId, patch) => workspaceScene.issueEmitterCommand({
+      kind: 'update-material',
+      emitterId,
+      patch,
+    }, {
+      label: 'Modifier la matière d’un objet',
+      key: `emitter:${emitterId}:material:${Object.keys(patch).sort().join('+')}`,
+      coalesceMs: 500,
+    }),
     onIgniteEmitter: (emitterId) => workspaceScene.issueEmitterCommand(
       { kind: 'ignite', emitterId },
       { label: 'Allumer un émetteur', key: `emitter:${emitterId}:ignite` },
     ),
     onExtinguishEmitter: (emitterId) => workspaceScene.issueEmitterCommand(
       { kind: 'extinguish', emitterId },
-      { label: 'Éteindre un émetteur', key: `emitter:${emitterId}:extinguish` },
+      { label: 'Couper la source VFX', key: `emitter:${emitterId}:extinguish` },
     ),
     onIgniteAll: () => workspaceScene.issueEmitterCommand(
       { kind: 'ignite-all' },
@@ -141,7 +150,7 @@ export function createVolumePanelActionGroups(
     ),
     onExtinguishAll: () => workspaceScene.issueEmitterCommand(
       { kind: 'extinguish-all' },
-      { label: 'Éteindre tous les émetteurs', key: 'emitters:extinguish-all' },
+      { label: 'Couper toutes les sources VFX', key: 'emitters:extinguish-all' },
     ),
     onRewindTimeline: () => workspaceScene.issueEmitterCommand(
       { kind: 'rewind-timeline' },

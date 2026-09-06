@@ -256,20 +256,20 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
   raySteps: volumeNumber({
     id: 'raySteps', label: 'Pas de rendu (raymarch)', dialKey: 'pasRaymarch', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: MIN_VOLUME_RAY_STEPS, max: MAX_VOLUME_RAY_STEPS, step: 1, digits: 0, changeCost: 'uniform',
-    advanced: true,
+    advanced: false,
     description: 'Nombre de pas du raymarch. Au-delà de 128, usage manuel très coûteux.',
   }),
   renderScale: volumeNumber({
     id: 'renderScale', label: 'Échelle de rendu', dialKey: 'échelleVolume', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0.25, max: 1, step: 0.025, digits: 3, changeCost: 'resource',
-    description: 'Échelle de rendu du volume.',
-    advanced: true,
+    description: 'Échelle de rendu du volume (résolution interne, distincte de la grille).',
+    advanced: false,
   }),
   denoiseStrength: volumeNumber({
     id: 'denoiseStrength', label: 'Force débruitage spatial', dialKey: 'forceDébruitage', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Force du débruitage Gaussian spatial.',
-    advanced: true,
+    advanced: false,
   }),
   temporalDenoiseDamp: volumeNumber({
     id: 'temporalDenoiseDamp', label: 'Persistance temporelle', dialKey: 'persistanceTemporelle', group: 'render', backend: 'volume-3d',

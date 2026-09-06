@@ -67,6 +67,15 @@ THE SOFTWARE.
 
 React, ReactDOM, Three.js, Vite, TypeScript et leurs paquets de types restent distribués selon leurs licences propres. Un inventaire exact doit être généré après une installation npm réussie et la création du lockfile.
 
+## Shell desktop macOS
+
+- Electron `44.0.0` — licence MIT, runtime Chromium/Node.js embarqué ;
+- electron-builder `26.15.7` — licence MIT, utilisé uniquement pour assembler les artefacts macOS.
+
+Le renderer Flame Lab reste sandboxé, sans intégration Node. Le code applicatif local
+est servi par le protocole sécurisé `flame-lab://` et aucune API IPC privilégiée
+n’est exposée par le preload.
+
 ## Projets étudiés mais non incorporés
 
 Aucun code des projets suivants n’est copié dans le runtime actif :

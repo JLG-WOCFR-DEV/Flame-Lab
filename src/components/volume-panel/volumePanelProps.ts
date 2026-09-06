@@ -31,6 +31,7 @@ import type { RigidMotionTrajectoryPreset } from '../../volume/rigidMotionTrajec
 import type { VolumeDomainFields } from '../../volume/domain';
 import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
 import type { ViewportAppearance } from '../../viewport/viewportAppearance';
+import type { SurfaceMaterialAuthorState } from '../../interactions/materialPresets';
 
 export interface VolumePanelSceneActions {
   onQualityChange: (quality: VolumeQuality) => void;
@@ -62,6 +63,7 @@ export interface VolumePanelSceneActions {
   onRenameEmitter: (emitterId: string, name: string) => void;
   onEmitterSelectionChange: (emitterId: string, primitiveIds: string[]) => void;
   onEmitterSettingsChange: (emitterId: string, patch: Partial<VolumeEmitterSettings>) => void;
+  onEmitterMaterialChange: (emitterId: string, patch: Partial<SurfaceMaterialAuthorState>) => void;
   onIgniteEmitter: (emitterId: string) => void;
   onExtinguishEmitter: (emitterId: string) => void;
   onIgniteAll: () => void;

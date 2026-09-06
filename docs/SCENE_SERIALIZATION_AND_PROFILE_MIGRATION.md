@@ -6,28 +6,48 @@ Le système persistant est découpé en quatre familles de données afin de ne j
 
 | Couche | Contenu | Persistance |
 |---|---|---|
-| Document logique | contrôles, domaine, profil, émetteurs, transforms, surfaces, lifecycle, timeline | JSON versionné |
+| Document logique | contrôles, domaine, profil, émetteurs, transforms, surfaces, matière auteur, lifecycle, timeline | JSON versionné |
 | Assets source | GLB/GLTF, buffers et images sélectionnés localement | mémoire, IndexedDB, bundle portable |
 | Champs transportés | velocity et dye `rgba16float` | bundle optionnel ou migration explicite |
 | Champs dérivés | pression, divergence, curl-noise, accumulateurs atomiques | jamais persistés |
 
 La pression et les accumulateurs sont systématiquement vidés après une restauration. La pression doit être reconstruite par le solveur ; l’accumulateur ne doit jamais rejouer une injection du sous-pas précédent.
 
-## 2. Document logique schema 1
+## 2. Document logique schema 3
 
 ```ts
-interface VolumeSceneDocumentV1 {
+interface SurfaceMaterialAuthorState {
+  presetId:
+    | 'non-combustible-v1'
+    | 'wood-v1'
+    | 'fabric-v1'
+    | 'simplified-plastic-v1'
+    | 'custom-v1';
+  overrides: Partial<SurfaceMaterialCoefficients>;
+  initialFuelLoad: number;
+  initialMoisture: number;
+}
+
+interface VolumeSceneEmitterSnapshotV3 extends VolumeSceneEmitterSnapshotV1 {
+  material: SurfaceMaterialAuthorState;
+}
+
+interface VolumeSceneDocumentV3 {
   kind: 'flame-lab-volume-scene';
-  schemaVersion: 1;
+  schemaVersion: 3;
   appVersion: string;
   savedAt: string;
   quality: 'safe' | 'balanced' | 'reference' | 'high';
+  realism: {
+    requested: 'visual-vfx-v1' | 'surface-causal-v1' | 'reactive-volume-v1';
+    modelVersion: 'visual-vfx-v1' | 'surface-causal-v1' | 'reactive-volume-v1';
+  };
   fieldMigrationMode: 'reset' | 'stretch' | 'conservative';
   controls: VolumeControls;
   simulationTime: number;
   timelineClearTriggered: boolean;
   selectedEmitterId: string | null;
-  emitters: VolumeSceneEmitterSnapshot[];
+  emitters: VolumeSceneEmitterSnapshotV3[];
 }
 ```
 
@@ -44,7 +64,24 @@ L’assainissement contrôle notamment :
 - références d’assets obligatoires pour les imports ;
 - sélection courante réparée si l’émetteur n’existe plus.
 
-Toute rupture future du document exige une nouvelle version et une migration pure. La signification de `schemaVersion: 1` ne doit pas être modifiée silencieusement.
+Le schéma 3 conserve le niveau de réalisme **demandé** du schéma 2 et ajoute,
+pour chaque émetteur, l’intention auteur de matière. Les overrides acceptés sont
+une liste fermée de 13 coefficients réduits, les valeurs sont finies et bornées,
+et un objet entrant de plus de 32 clés est rejeté. Aucun échantillon dynamique
+de température, fuel, eau ou char n’est persisté dans ce bloc.
+
+Le niveau actif, la raison d’un fallback et les capacités du GPU restent des
+données runtime : ils ne sont jamais sérialisés comme si le moteur demandé
+avait réellement été exécuté.
+
+Le lecteur accepte `schemaVersion: 1` et `schemaVersion: 2`, puis les migre de
+façon pure vers le schéma 3. Le schéma 1 reçoit en plus `visual-vfx-v1`. Les
+émetteurs historiques reçoivent toujours `non-combustible-v1`, charge initiale
+nulle et humidité nulle, **même si une clé `material` réservée au schéma 3 est
+présente ou valide**. Ouvrir une ancienne scène ne peut donc jamais créer une
+combustion implicite. Les matières auteur v3 valides sont conservées. Les sauvegardes locales sont recherchées sous les
+clés v3, v2 puis v1 et assainies avant toute allocation. La signification des
+schémas 1 et 2 reste figée.
 
 ## 3. Assets importés
 

@@ -45,6 +45,7 @@ import {
   BLACKBODY_TEMPERATURE_MIN_K,
   generateBlackbodyLut,
 } from '../blackbody';
+import { FIRE_TEMPERATURE_SOFT_KNEE } from '../fireEmissionTransfer';
 import { safeDispose } from '../volumeEngineHelpers';
 import { VOLUMETRIC_LAYER } from '../volumeEngineConstants';
 import { FlameVolumeMaterial } from '../render/FlameVolumetricLightingModel';
@@ -95,9 +96,9 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
       ],
     });
 
-    // Interactive Safe skips per-step snoise + velocity warp (two heavy ops
-    // × ray steps × scattering+emissive). Validation/fidelity keep the full
-    // look. Built once at material creation from the active quality profile.
+    // The visible and lit terms consume one shared detailed sample per ray
+    // step. Safe still simplifies the shadow quadrature/transmission below.
+    // Built once at material creation from the active quality profile.
     const cheapVolumeSampling = host.profile.cheapVolumeSampling;
     const getVolumeSample = ({ positionRay }: { positionRay: TslNode }) => {
       // Coarse max-density occupancy (exact emptiness for the block) then fine
@@ -121,25 +122,25 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
           temperature.assign(baseSample.g);
           age.assign(baseSample.b);
           If(density.greaterThan(host.uEmptySpaceDensityDetail), () => {
+            const distortion = texture3D(host.velocityA, uvw, 0).xyz
+              .div(host.uVolumeWorldSize).mul(0.15);
+            const warped = uvw.add(distortion).clamp(0, 1);
+            const warpedSample = host.dyeReadNode.sample(warped).level(0);
+            density.assign(warpedSample.r);
+            temperature.assign(warpedSample.g);
+            age.assign(warpedSample.b);
+            sampleUVW.assign(warped);
+
             if (!cheapVolumeSampling) {
-              const distortion = texture3D(host.velocityA, uvw, 0).xyz
-                .div(host.uVolumeWorldSize).mul(0.15);
-              const warped = uvw.add(distortion).clamp(0, 1);
-              const warpedSample = host.dyeReadNode.sample(warped).level(0);
-              density.assign(warpedSample.r);
-              temperature.assign(warpedSample.g);
-              age.assign(warpedSample.b);
-              sampleUVW.assign(warped);
+              // Procedural micro-detail is reserved for fidelity profiles.
+              // Interactive Safe keeps the velocity warp (organic shape)
+              // without evaluating snoise at every ray step.
+              const detail = snoise(
+                positionRay.mul(4.2)
+                  .add(vec3(0, age.mul(0.55).negate(), 0)),
+              );
+              density.mulAssign(detail.mul(0.14).add(0.93));
             }
-            // High-frequency density modulation (pro pyro: shading detail > voxels).
-            const detail = snoise(
-              positionRay.mul(cheapVolumeSampling ? 3.4 : 4.2)
-                .add(vec3(0, age.mul(0.55).negate(), 0)),
-            );
-            density.mulAssign(
-              detail.mul(cheapVolumeSampling ? 0.08 : 0.14)
-                .add(cheapVolumeSampling ? 0.96 : 0.93),
-            );
           });
           const edge = min(sampleUVW, vec3(1).sub(sampleUVW));
           density.mulAssign(smoothstep(
@@ -180,9 +181,13 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     material.transparent = true;
     material.blending = THREE.AdditiveBlending;
     material.depthWrite = false;
-    // Spatio-temporal ray start dither: tiled blue-noise (primary) + light IGN
-    // temporal scroll. Blue-noise hides banding better than white/IGN alone at
-    // low–mid step counts (STBN / Heitz; Houdini/Unity practice: jitter then denoise).
+    material.flameSampleNode = tslFn(({ positionRay }: { positionRay: TslNode }) => {
+      const { density, temperature, age } = getVolumeSample({ positionRay });
+      return vec4(density, temperature, age, 0);
+    });
+    // Fidelity profiles use spatio-temporal ray-start dither. Interactive Safe
+    // has no temporal accumulator by default, so a stable midpoint avoids the
+    // screen-door crawl that moving blue-noise would expose at low scale.
     host.blueNoiseTexture = createBlueNoiseTexture(BLUE_NOISE_TILE_SIZE);
     host.textures.push(host.blueNoiseTexture);
     const tile = float(BLUE_NOISE_TILE_SIZE);
@@ -194,7 +199,9 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     const bnUV = fract(screenCoordinate.xy.div(tile).add(scroll));
     const blueNoise = texture(host.blueNoiseTexture, bnUV).r;
     const ign = interleavedGradientNoise(screenCoordinate);
-    material.offsetNode = fract(blueNoise.mul(0.9).add(ign.mul(0.1)));
+    material.offsetNode = cheapVolumeSampling
+      ? float(0.5)
+      : fract(blueNoise.mul(0.9).add(ign.mul(0.1)));
 
     // Scattering Fns close over many engine uniforms (volume center/size, dye
     // texture, light params). Attaching setLayout() caused Three r185 to emit
@@ -224,8 +231,14 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
         weight: widths[index] * (legacyTotalWidth / totalWidth),
       }));
     })();
-    material.scatteringNode = tslFn(({ positionRay }: { positionRay: TslNode }) => {
-      const { density } = getVolumeSample({ positionRay });
+    material.scatteringNode = tslFn(({
+      positionRay,
+      volumeSample,
+    }: {
+      positionRay: TslNode;
+      volumeSample: TslNode;
+    }) => {
+      const density = volumeSample.x;
       // Empty-space soft skip: most ray steps sample air. Avoid in-scatter
       // taps + phase when density is negligible (SOTA raymarch practice).
       // Threshold rises under hybrid gpu-render / overload pressure.
@@ -273,21 +286,34 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
       return scatterColor;
     });
 
-    material.scatteringEmissiveNode = tslFn(({ positionRay }: { positionRay: TslNode }) => {
-      const { density, temperature } = getVolumeSample({ positionRay });
+    material.scatteringEmissiveNode = tslFn(({
+      positionRay,
+      volumeSample,
+    }: {
+      positionRay: TslNode;
+      volumeSample: TslNode;
+    }) => {
+      const density = volumeSample.x;
+      const temperature = volumeSample.y;
       const emissiveColor = vec3(0).toVar();
       // Skip fire ramp / hue work in empty air (majority of ray steps).
       If(density.add(temperature).greaterThan(host.uEmptySpaceDensityEmissive), () => {
         const power = float(6).sub(host.uFireGlowSpread);
-        const temperature01 = temperature.clamp(0, 1);
+        // Simulation temperature spans [0, 12]. A rational soft knee keeps
+        // radiance bounded while preserving the ordering of hot structures.
+        const temperaturePositive = max(temperature, float(0));
+        const temperatureLook = temperaturePositive
+          .div(temperaturePositive.add(FIRE_TEMPERATURE_SOFT_KNEE))
+          .toVar();
         const rampColor = fireRamp(
-          temperature01,
+          temperatureLook,
           host.uFireEndColor,
           host.uFireMidColor,
           host.uFireStartColor,
         );
-        // Physical temperature = t01 × peak kelvin, remapped onto the LUT span.
-        const lutU = temperature01.mul(host.uFireBlackbodyTemperature)
+        // Physical temperature = bounded response × peak kelvin, remapped
+        // onto the chromaticity LUT span.
+        const lutU = temperatureLook.mul(host.uFireBlackbodyTemperature)
           .sub(BLACKBODY_TEMPERATURE_MIN_K)
           .div(BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K)
           .clamp(0, 1) as TslNode;
@@ -295,7 +321,7 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
         // Uniform-driven blend (0 = ramp, 1 = blackbody): switching the fire
         // colour mode never triggers a TSL rebuild.
         const fire = mix(rampColor, blackbodyColor, host.uFireBlackbodyMix)
-          .mul(temperature.pow(power)).mul(host.uFireIntensity);
+          .mul(temperatureLook.pow(power)).mul(host.uFireIntensity);
         const color = (hue as (color: TslNode, amount: TslNode) => TslNode)(
           saturation(fire as TslNode, host.uSaturation),
           host.uFireHue,
@@ -377,7 +403,9 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
 
     host.keyLight.layers.enable(VOLUMETRIC_LAYER);
     for (const record of host.emitters.values()) {
-      record.pointLight.layers.enable(VOLUMETRIC_LAYER);
+      if (!cheapVolumeSampling) {
+        record.pointLight.layers.enable(VOLUMETRIC_LAYER);
+      }
     }
   
 }

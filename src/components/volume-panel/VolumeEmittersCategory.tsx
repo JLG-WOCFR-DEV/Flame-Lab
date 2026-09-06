@@ -1,9 +1,6 @@
 import {
-  useRef,
   useState,
-  type ChangeEvent,
   type FormEvent,
-  type MutableRefObject,
 } from 'react';
 import type {
   VolumeControls,
@@ -24,148 +21,18 @@ import {
   type VolumeControlChange,
 } from '../volumePanelShared';
 
-const LIFECYCLE_LABELS = {
-  off: 'Éteint',
-  igniting: 'Allumage',
-  burning: 'Actif',
-  extinguishing: 'Extinction',
-} as const;
-
-type BuiltinPrimitiveShape = 'sphere' | 'box' | 'cylinder' | 'cone' | 'torus';
-
-const BUILTIN_PRIMITIVES: Array<{ shape: BuiltinPrimitiveShape; label: string; tip: string }> = [
-  { shape: 'sphere', label: 'Sphère', tip: 'Sphère combustible au sol' },
-  { shape: 'box', label: 'Cube', tip: 'Cube combustible au sol' },
-  { shape: 'cylinder', label: 'Cylindre', tip: 'Cylindre combustible' },
-  { shape: 'cone', label: 'Cône', tip: 'Cône combustible' },
-  { shape: 'torus', label: 'Tore', tip: 'Anneau au sol' },
-];
-
 interface VolumeEmittersCategoryProps {
   controls: VolumeControls;
   quality: VolumeQuality;
   emitterScene: VolumeEmitterSceneInfo;
   onChange: VolumeControlChange;
-  onImportFiles: (files: File[]) => void;
-  onAddTeapot: () => void;
-  onAddGroundFlame?: () => void;
-  onAddPrimitive?: (shape: BuiltinPrimitiveShape) => void;
   onLoadRegressionFixture: () => void;
-  onSelectEmitter: (emitterId: string) => void;
-  onRemoveEmitter: (emitterId: string) => void;
-  onDuplicateEmitter: (emitterId: string) => void;
   onRenameEmitter: (emitterId: string, name: string) => void;
   onEmitterSelectionChange: (emitterId: string, primitiveIds: string[]) => void;
   onEmitterSettingsChange: (emitterId: string, patch: Partial<VolumeEmitterSettings>) => void;
-  onIgniteEmitter: (emitterId: string) => void;
-  onExtinguishEmitter: (emitterId: string) => void;
   onIgniteAll: () => void;
   onExtinguishAll: () => void;
   onRewindTimeline: () => void;
-}
-
-interface EmitterSceneSectionProps extends Pick<
-  VolumeEmittersCategoryProps,
-  | 'emitterScene'
-  | 'onAddGroundFlame'
-  | 'onAddTeapot'
-  | 'onAddPrimitive'
-  | 'onLoadRegressionFixture'
-  | 'onSelectEmitter'
-  | 'onRemoveEmitter'
-  | 'onDuplicateEmitter'
-  | 'onIgniteEmitter'
-  | 'onExtinguishEmitter'
-> {
-  fileInputRef: MutableRefObject<HTMLInputElement | null>;
-  directoryInputRef: MutableRefObject<HTMLInputElement | null>;
-  onFileSelection: (event: ChangeEvent<HTMLInputElement>) => void;
-}
-
-function EmitterSceneSection({
-  emitterScene,
-  fileInputRef,
-  directoryInputRef,
-  onFileSelection,
-  onAddGroundFlame,
-  onAddTeapot,
-  onAddPrimitive,
-  onLoadRegressionFixture,
-  onSelectEmitter,
-  onRemoveEmitter,
-  onDuplicateEmitter,
-  onIgniteEmitter,
-  onExtinguishEmitter,
-}: EmitterSceneSectionProps) {
-  const sampleBudgetRatio = emitterScene.sampleCapacity > 0
-    ? emitterScene.allocatedSamples / emitterScene.sampleCapacity
-    : 0;
-  const full = emitterScene.emitters.length >= emitterScene.maxEmitters;
-  return (
-    <ControlSection title="Émetteurs de la scène">
-      <input ref={fileInputRef} className="visually-hidden" type="file" multiple aria-label="Importer des fichiers d’émetteur" accept=".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp,.avif" onChange={onFileSelection} />
-      <input
-        ref={(node) => {
-          directoryInputRef.current = node;
-          node?.setAttribute('webkitdirectory', '');
-          node?.setAttribute('directory', '');
-        }}
-        className="visually-hidden"
-        type="file"
-        multiple
-        aria-label="Importer un dossier d’émetteur"
-        onChange={onFileSelection}
-      />
-      <div className="emitter-actions emitter-actions--multi">
-        <button className="primary-button" type="button" disabled={full || !onAddGroundFlame} onClick={() => onAddGroundFlame?.()} data-tip="Disque d’émission au sol">+ Flamme sol</button>
-        <button className="secondary-button" type="button" disabled={full} onClick={onAddTeapot} data-tip="Fixture de régression (théière)">+ Théière</button>
-        <button className="secondary-button" type="button" disabled={full} onClick={() => fileInputRef.current?.click()}>+ GLB / GLTF</button>
-        <button className="secondary-button" type="button" disabled={full} onClick={() => directoryInputRef.current?.click()}>+ Dossier</button>
-      </div>
-      <div className="preset-row preset-row--primitives" aria-label="Primitives 3D">
-        {BUILTIN_PRIMITIVES.map((item) => (
-          <button
-            key={item.shape}
-            type="button"
-            className="secondary-button"
-            disabled={full || !onAddPrimitive}
-            data-tip={item.tip}
-            onClick={() => onAddPrimitive?.(item.shape)}
-          >
-            + {item.label}
-          </button>
-        ))}
-      </div>
-      <button className="text-button" type="button" disabled={full} onClick={onLoadRegressionFixture}>Ajouter la fixture 2 / 126 triangles</button>
-      <div className="sample-budget" data-over={emitterScene.requestedSamples > emitterScene.sampleCapacity}>
-        <div><span>Budget GPU partagé</span><strong>{emitterScene.allocatedSamples.toLocaleString('fr-FR')} / {emitterScene.sampleCapacity.toLocaleString('fr-FR')}</strong></div>
-        <progress max={1} value={Math.min(1, sampleBudgetRatio)} />
-        <small>
-          {emitterScene.requestedSamples.toLocaleString('fr-FR')} points demandés · allocation déterministe par remplissage équitable ·
-          même accumulateur atomique pour tous les émetteurs.
-        </small>
-      </div>
-      {emitterScene.warnings.map((warning) => <p className="emitter-warning" key={warning}>{warning}</p>)}
-      <div className="emitter-instance-list" aria-label="Émetteurs actifs">
-        {emitterScene.emitters.map((item) => (
-          <article className="emitter-instance" data-selected={item.id === emitterScene.selectedEmitterId} key={item.id}>
-            <button className="emitter-instance__select" type="button" onClick={() => onSelectEmitter(item.id)}>
-              <span className="emitter-instance__index">{item.slot + 1}</span>
-              <span><strong>{item.model.name}</strong><small>{item.allocatedSampleCount.toLocaleString('fr-FR')} pts · {item.model.selectedTriangles.toLocaleString('fr-FR')} tri</small></span>
-              <span className="lifecycle-badge" data-state={item.lifecycle}>{LIFECYCLE_LABELS[item.lifecycle]} · {Math.round(item.envelope * 100)}%</span>
-            </button>
-            <div className="emitter-instance__actions">
-              <button type="button" onClick={() => onIgniteEmitter(item.id)}>Allumer</button>
-              <button type="button" onClick={() => onExtinguishEmitter(item.id)}>Éteindre</button>
-              <button type="button" disabled={full} onClick={() => onDuplicateEmitter(item.id)}>Dupliquer</button>
-              <button type="button" className="remove-button" onClick={() => onRemoveEmitter(item.id)}>Retirer</button>
-            </div>
-          </article>
-        ))}
-        {emitterScene.emitters.length === 0 && <p className="empty-state">Ajoutez une flamme sol, une primitive ou un modèle local.</p>}
-      </div>
-    </ControlSection>
-  );
 }
 
 function SelectedSurfaceSection({
@@ -317,8 +184,8 @@ function TimelineSection({
     <ControlSection title="Timeline d’allumage" defaultOpen action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.timeline)} />}>
       <label className="toggle-row"><span>Activer la timeline globale</span><input type="checkbox" checked={controls.timelineEnabled} onChange={(event) => onChange('timelineEnabled', event.currentTarget.checked)} /></label>
       <div className="timeline-toolbar">
-        <button type="button" onClick={onIgniteAll}>Allumer tout</button>
-        <button type="button" onClick={onExtinguishAll}>Éteindre tout</button>
+        <button type="button" title="Allumer tous les émetteurs" onClick={onIgniteAll}>Allumer tout</button>
+        <button type="button" onClick={onExtinguishAll}>Couper toutes les sources</button>
         <button type="button" onClick={onRewindTimeline}>Revenir à 0 s</button>
       </div>
       <div className="timeline-readout">
@@ -332,9 +199,9 @@ function TimelineSection({
           <strong>{selectedEmitter.model.name}</strong>
           <label className="toggle-row"><span>Programmer cet émetteur</span><input type="checkbox" checked={settings.timelineEnabled} onChange={(event) => update({ timelineEnabled: event.currentTarget.checked })} /></label>
           <Slider label="Allumage à" value={settings.igniteAt} min={0} max={60} step={0.1} unit=" s" onChange={(value) => update({ igniteAt: value })} />
-          <Slider label="Extinction à" value={settings.extinguishAt} min={0.1} max={90} step={0.1} unit=" s" onChange={(value) => update({ extinguishAt: value })} />
+          <Slider label="Couper la source à" value={settings.extinguishAt} min={0.1} max={90} step={0.1} unit=" s" onChange={(value) => update({ extinguishAt: value })} />
           <Slider label="Durée d’allumage" value={settings.ignitionDuration} min={0.05} max={10} step={0.05} unit=" s" onChange={(value) => update({ ignitionDuration: value })} />
-          <Slider label="Durée d’extinction" value={settings.extinctionDuration} min={0.05} max={15} step={0.05} unit=" s" onChange={(value) => update({ extinctionDuration: value })} />
+          <Slider label="Durée de décroissance" value={settings.extinctionDuration} min={0.05} max={15} step={0.05} unit=" s" onChange={(value) => update({ extinctionDuration: value })} />
         </div>
       )}
     </ControlSection>
@@ -342,22 +209,22 @@ function TimelineSection({
 }
 
 export function VolumeEmittersCategory(props: VolumeEmittersCategoryProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const directoryInputRef = useRef<HTMLInputElement | null>(null);
   const selectedEmitter = props.emitterScene.emitters.find((item) => item.id === props.emitterScene.selectedEmitterId)
     ?? props.emitterScene.emitters[0]
     ?? null;
   const profile = VOLUME_QUALITY_PROFILES[props.quality];
 
-  const handleFileSelection = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = [...(event.currentTarget.files ?? [])];
-    event.currentTarget.value = '';
-    if (files.length > 0) props.onImportFiles(files);
-  };
-
+  const full = props.emitterScene.emitters.length >= props.emitterScene.maxEmitters;
   return (
     <>
-      <EmitterSceneSection {...props} fileInputRef={fileInputRef} directoryInputRef={directoryInputRef} onFileSelection={handleFileSelection} />
+      <button
+        className="text-button"
+        type="button"
+        disabled={full}
+        onClick={props.onLoadRegressionFixture}
+      >
+        Ajouter la fixture 2 / 126 triangles
+      </button>
       {selectedEmitter && (
         <>
           <SelectedSurfaceSection

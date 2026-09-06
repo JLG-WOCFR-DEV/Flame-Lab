@@ -4,10 +4,19 @@ import type {
   VolumeEmitterSceneInfo,
   VolumeFieldMigrationMode,
   VolumeQuality,
-  VolumeSceneDocumentV1,
+  VolumeSceneDocument,
   VolumeSceneEmitterSnapshot,
   VolumeSceneTransformSnapshot,
 } from '../types';
+import {
+  DEFAULT_VOLUME_REALISM,
+  sanitizeVolumeRealismModelId,
+  type VolumeRealismModelId,
+} from '../interactions/realism.ts';
+import {
+  createSurfaceMaterialAuthorState,
+  sanitizeSurfaceMaterialAuthorState,
+} from '../interactions/materialPresets.ts';
 import { sanitizeEmitterSettings } from '../volume/multiEmitter.ts';
 import {
   MAX_VOLUME_RAY_STEPS,
@@ -15,7 +24,12 @@ import {
 } from '../volume/renderQualityLimits.ts';
 
 export const VOLUME_SCENE_KIND = 'flame-lab-volume-scene' as const;
-export const VOLUME_SCENE_SCHEMA_VERSION = 1 as const;
+export const VOLUME_SCENE_LEGACY_SCHEMA_VERSION = 1 as const;
+export const VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION = 2 as const;
+export const VOLUME_SCENE_SCHEMA_VERSION = 3 as const;
+
+/** Historical scenes must not become combustible merely because they were opened. */
+const MIGRATED_SURFACE_MATERIAL = createSurfaceMaterialAuthorState('non-combustible-v1');
 
 const QUALITY_VALUES = new Set<VolumeQuality>(['safe', 'balanced', 'reference', 'high']);
 const MIGRATION_VALUES = new Set<VolumeFieldMigrationMode>(['reset', 'stretch', 'conservative']);
@@ -49,6 +63,7 @@ interface CreateDocumentOptions {
   appVersion: string;
   controls: VolumeControls;
   quality: VolumeQuality;
+  requestedRealism?: VolumeRealismModelId;
   fieldMigrationMode: VolumeFieldMigrationMode;
   emitterScene: VolumeEmitterSceneInfo;
   savedAt?: string;
@@ -265,6 +280,7 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     domainCenterZ: number('domainCenterZ', -64, 64),
     domainBottomOffset: number('domainBottomOffset', -16, 32),
     showDomainBounds: bool('showDomainBounds'),
+    showWorldAxes: bool('showWorldAxes'),
     showEmitterMeshes: bool('showEmitterMeshes'),
     showEmitterWireframe: bool('showEmitterWireframe'),
     timelineEnabled: bool('timelineEnabled'),
@@ -278,6 +294,9 @@ function sanitizeEmitter(
   fallbackId: string,
   occupiedIds: Set<string>,
   occupiedSlots: Set<number>,
+  sourceSchemaVersion: typeof VOLUME_SCENE_LEGACY_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_SCHEMA_VERSION,
 ): VolumeSceneEmitterSnapshot | null {
   if (!isRecord(value)) return null;
   const rawSource = typeof value.source === 'string' ? value.source : '';
@@ -363,6 +382,9 @@ function sanitizeEmitter(
                     ? 'Tore'
                     : 'Émetteur importé',
     selectedPrimitiveIds: primitiveIds,
+    material: sourceSchemaVersion === VOLUME_SCENE_SCHEMA_VERSION
+      ? sanitizeSurfaceMaterialAuthorState(value.material, MIGRATED_SURFACE_MATERIAL)
+      : createSurfaceMaterialAuthorState('non-combustible-v1'),
     settings,
     lifecycle,
     envelope: clamp(finiteNumber(value.envelope, lifecycle === 'off' ? 0 : 1), 0, 1),
@@ -376,16 +398,21 @@ export function createVolumeSceneDocument({
   appVersion,
   controls,
   quality,
+  requestedRealism = DEFAULT_VOLUME_REALISM,
   fieldMigrationMode,
   emitterScene,
   savedAt = new Date().toISOString(),
-}: CreateDocumentOptions): VolumeSceneDocumentV1 {
+}: CreateDocumentOptions): VolumeSceneDocument {
   return {
     kind: VOLUME_SCENE_KIND,
     schemaVersion: VOLUME_SCENE_SCHEMA_VERSION,
     appVersion,
     savedAt,
     quality,
+    realism: {
+      requested: requestedRealism,
+      modelVersion: requestedRealism,
+    },
     fieldMigrationMode,
     controls: { ...controls },
     simulationTime: Math.max(0, emitterScene.timelineTime),
@@ -398,6 +425,7 @@ export function createVolumeSceneDocument({
       assetId: emitter.assetId,
       name: emitter.model.name,
       selectedPrimitiveIds: [...emitter.model.selectedPrimitiveIds],
+      material: sanitizeSurfaceMaterialAuthorState(emitter.material),
       settings: { ...emitter.settings },
       lifecycle: emitter.lifecycle,
       envelope: emitter.envelope,
@@ -415,22 +443,37 @@ export function createVolumeSceneDocument({
 export function sanitizeVolumeSceneDocument(
   value: unknown,
   defaultControls: VolumeControls,
-): VolumeSceneDocumentV1 {
+): VolumeSceneDocument {
   if (!isRecord(value)) throw new Error('Le fichier de scène doit contenir un objet JSON.');
   if (value.kind !== VOLUME_SCENE_KIND) {
     throw new Error(`Type de document non pris en charge : ${String(value.kind ?? 'absent')}.`);
   }
-  if (value.schemaVersion !== VOLUME_SCENE_SCHEMA_VERSION) {
+  if (
+    value.schemaVersion !== VOLUME_SCENE_LEGACY_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_SCHEMA_VERSION
+  ) {
     throw new Error(
-      `Version de scène ${String(value.schemaVersion ?? 'absente')} non prise en charge ; version attendue ${VOLUME_SCENE_SCHEMA_VERSION}.`,
+      `Version de scène ${String(value.schemaVersion ?? 'absente')} non prise en charge ; versions acceptées ${VOLUME_SCENE_LEGACY_SCHEMA_VERSION}, ${VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION} et ${VOLUME_SCENE_SCHEMA_VERSION}.`,
     );
   }
+  const realismRecord = value.schemaVersion !== VOLUME_SCENE_LEGACY_SCHEMA_VERSION && isRecord(value.realism)
+    ? value.realism
+    : {};
+  const requestedRealism = sanitizeVolumeRealismModelId(
+    realismRecord.requested,
+    DEFAULT_VOLUME_REALISM,
+  );
   const quality = QUALITY_VALUES.has(value.quality as VolumeQuality)
     ? value.quality as VolumeQuality
     : 'balanced';
   const fieldMigrationMode = MIGRATION_VALUES.has(value.fieldMigrationMode as VolumeFieldMigrationMode)
     ? value.fieldMigrationMode as VolumeFieldMigrationMode
     : 'reset';
+  const sourceSchemaVersion = value.schemaVersion as
+    | typeof VOLUME_SCENE_LEGACY_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_SCHEMA_VERSION;
   const occupiedIds = new Set<string>();
   const occupiedSlots = new Set<number>();
   const rawEmitters = Array.isArray(value.emitters) ? value.emitters.slice(0, 8) : [];
@@ -440,6 +483,7 @@ export function sanitizeVolumeSceneDocument(
       `emitter-${String(index + 1).padStart(3, '0')}`,
       occupiedIds,
       occupiedSlots,
+      sourceSchemaVersion,
     ))
     .filter((emitter): emitter is VolumeSceneEmitterSnapshot => emitter !== null);
   const selectedEmitterId = typeof value.selectedEmitterId === 'string'
@@ -455,6 +499,10 @@ export function sanitizeVolumeSceneDocument(
       ? new Date(value.savedAt).toISOString()
       : new Date().toISOString(),
     quality,
+    realism: {
+      requested: requestedRealism,
+      modelVersion: requestedRealism,
+    },
     fieldMigrationMode,
     controls: sanitizeControls(value.controls, defaultControls),
     simulationTime: clamp(finiteNumber(value.simulationTime, 0), 0, 86_400),
@@ -467,7 +515,7 @@ export function sanitizeVolumeSceneDocument(
 export function parseVolumeSceneDocument(
   text: string,
   defaultControls: VolumeControls,
-): VolumeSceneDocumentV1 {
+): VolumeSceneDocument {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -479,7 +527,7 @@ export function parseVolumeSceneDocument(
   return sanitizeVolumeSceneDocument(value, defaultControls);
 }
 
-export function collectVolumeSceneAssetIds(document: VolumeSceneDocumentV1): string[] {
+export function collectVolumeSceneAssetIds(document: VolumeSceneDocument): string[] {
   const assetIds = new Set<string>();
   for (const emitter of document.emitters) {
     if (emitter.source === 'imported' && emitter.assetId) assetIds.add(emitter.assetId);

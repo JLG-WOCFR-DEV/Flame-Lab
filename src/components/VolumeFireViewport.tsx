@@ -45,6 +45,14 @@ import type {
   CaptureGpuPassProfileOptions,
   GpuPassProfileReport,
 } from '../diagnostics/gpuPassProfiler';
+import type {
+  InteractionStrokeV1,
+  VolumeInteractionHit,
+} from '../interactions/interactionStroke';
+import type {
+  QueueInteractionStrokeOutcome,
+  VolumeInteractionCapsuleState,
+} from '../volume/engine/volumeInteractionOps';
 
 interface VolumeFireViewportProps {
   controls: VolumeControls;
@@ -63,9 +71,21 @@ interface VolumeFireViewportProps {
 
 export interface VolumeFireViewportHandle {
   isReady: () => boolean;
+  pickInteractionTarget: (clientX: number, clientY: number) => VolumeInteractionHit | null;
+  getInteractionCapsuleState: () => VolumeInteractionCapsuleState | null;
+  setInteractiveMaterialsEnabled: (enabled: boolean) => VolumeInteractionCapsuleState | null;
+  prepareInteractiveMaterials: () => Promise<VolumeInteractionCapsuleState | null>;
+  queueInteractionStroke: (
+    stroke: InteractionStrokeV1,
+  ) => (VolumeInteractionCapsuleState & { outcome: QueueInteractionStrokeOutcome }) | null;
   captureGpuPassProfile: (options?: CaptureGpuPassProfileOptions) => Promise<GpuPassProfileReport>;
   captureHighQualityFrame: (options?: HighQualityCaptureOptions) => Promise<string>;
   resetCameraPose: () => boolean;
+  panCameraByViewportDelta: (
+    deltaX: number,
+    deltaY: number,
+    viewportHeight: number,
+  ) => boolean;
   getCameraPose: () => {
     position: readonly [number, number, number];
     target: readonly [number, number, number];
@@ -201,6 +221,28 @@ function useVolumeFireRuntime({
 
   useImperativeHandle(forwardedRef, (): VolumeFireViewportHandle => ({
     isReady: () => engineRef.current !== null,
+    pickInteractionTarget: (clientX, clientY) => {
+      const hit = engineRef.current?.pickInteractionTarget?.(clientX, clientY);
+      if (!hit) return null;
+      return {
+        emitterId: String(hit.emitterId),
+        point: [Number(hit.point[0]), Number(hit.point[1]), Number(hit.point[2])],
+        normal: [Number(hit.normal[0]), Number(hit.normal[1]), Number(hit.normal[2])],
+        simulationTime: Math.max(0, Number(hit.simulationTime) || 0),
+      };
+    },
+    getInteractionCapsuleState: () => (
+      engineRef.current?.getInteractionCapsuleState() ?? null
+    ),
+    setInteractiveMaterialsEnabled: (enabled) => (
+      engineRef.current?.setInteractiveMaterialsEnabled(enabled) ?? null
+    ),
+    prepareInteractiveMaterials: async () => (
+      await engineRef.current?.prepareInteractiveMaterials() ?? null
+    ),
+    queueInteractionStroke: (stroke) => (
+      engineRef.current?.queueInteractionStroke(stroke) ?? null
+    ),
     captureGpuPassProfile: async (options) => {
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour le profilage GPU.');
@@ -215,6 +257,11 @@ function useVolumeFireRuntime({
       const engine = engineRef.current;
       if (!engine) return false;
       return Boolean(engine.resetCameraPose?.());
+    },
+    panCameraByViewportDelta: (deltaX, deltaY, viewportHeight) => {
+      const engine = engineRef.current;
+      if (!engine) return false;
+      return Boolean(engine.panCameraByViewportDelta?.(deltaX, deltaY, viewportHeight));
     },
     getCameraPose: () => {
       const pose = engineRef.current?.getCameraPose?.();
@@ -1023,6 +1070,9 @@ function useVolumeFireRuntime({
         break;
       case 'update-settings':
         next = engine.updateEmitterSettings(command.emitterId, command.patch) as unknown as VolumeEmitterSceneInfo;
+        break;
+      case 'update-material':
+        next = engine.updateEmitterMaterial(command.emitterId, command.patch) as unknown as VolumeEmitterSceneInfo;
         break;
       case 'ignite':
         next = engine.igniteEmitter(command.emitterId) as unknown as VolumeEmitterSceneInfo;

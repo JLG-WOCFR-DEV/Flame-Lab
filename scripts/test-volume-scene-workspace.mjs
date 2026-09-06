@@ -96,7 +96,7 @@ assert.equal(highControls.pressureIterations, highProfile.defaultPressureIterati
 assert.equal(highControls.raySteps, highProfile.defaultRaySteps);
 assert.equal(highControls.renderScale, highProfile.defaultRenderScale);
 assert.equal(highControls.sharpen, highProfile.defaultSharpen);
-assert.equal(sourceControls.sharpen, true);
+assert.equal(sourceControls.sharpen, false);
 assert.equal(sourceControls.toneLut, 0.5);
 assert.equal(
   controlsForVolumeQuality(sourceControls, 'safe').sharpen,
@@ -112,6 +112,7 @@ const document = createVolumeSceneDocument({
   appVersion: 'test',
   controls: sourceControls,
   quality: 'balanced',
+  requestedRealism: 'surface-causal-v1',
   fieldMigrationMode: 'reset',
   emitterScene: {
     emitters: [],
@@ -128,6 +129,8 @@ const document = createVolumeSceneDocument({
     warnings: [],
   },
 });
+assert.equal(document.schemaVersion, 3);
+assert.equal(document.realism.requested, 'surface-causal-v1');
 const asset = { id: 'asset-test', files: [] };
 const fieldlessSnapshot = { document, assets: [asset] };
 const fieldlessPatched = patchVolumeSnapshotForTarget(

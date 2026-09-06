@@ -24,7 +24,7 @@ export function estimateBudgetTriad(controls: Pick<
   'simulationQuality' | 'raySteps' | 'renderScale' | 'qualityPolicy'
 >): number {
   const simT = (clampBudgetTriad(controls.simulationQuality) - 0.55) / 0.45;
-  const rayT = 1 - (Math.min(42, Math.max(20, controls.raySteps)) - 20) / 22;
+  const rayT = 1 - (Math.min(72, Math.max(40, controls.raySteps)) - 40) / 32;
   const scaleT = 1 - (Math.min(0.9, Math.max(0.5, controls.renderScale)) - 0.5) / 0.4;
   const policyBias = controls.qualityPolicy === 'fixed' ? 0.12 : 0;
   return clampBudgetTriad(simT * 0.62 + rayT * 0.2 + scaleT * 0.18 + policyBias);
@@ -38,12 +38,12 @@ export function applyBudgetTriad(value: number): Partial<VolumeControls> {
   const t = clampBudgetTriad(value);
   const simulationQuality = Number(lerp(0.55, 1, t).toFixed(2));
   // Keep ray dense; move cost mainly on render scale.
-  const raySteps = Math.round(lerp(40, 32, t) / 2) * 2;
+  const raySteps = Math.round(lerp(56, 40, t) / 2) * 2;
   const renderScale = Number(lerp(0.72, 0.48, t).toFixed(2));
   const pressureIterations = t < 0.35 ? 2 : t > 0.75 ? 8 : 4;
   return {
     simulationQuality,
-    raySteps: Math.max(28, Math.min(48, raySteps)),
+    raySteps: Math.max(40, Math.min(64, raySteps)),
     renderScale: Math.max(0.4, Math.min(0.95, renderScale)),
     pressureIterations,
     qualityPolicy: t > 0.72 ? 'fixed' : 'auto',
@@ -65,7 +65,9 @@ export function budgetTriadLabel(value: number): string {
 }
 
 /**
- * One-click “60 Hz look” patch: light sim + temporal + sharpen + auto hybrid.
+ * One-click “60 Hz look” patch: light sim + sharpen + auto hybrid.
+ * Temporal after-image stays opt-in because its full-frame history targets can
+ * dominate render cost independently of the volume render scale.
  * Grid quality is applied separately via changeQuality('safe').
  */
 export function applySixtyHzLookPreset(): Partial<VolumeControls> {
@@ -74,10 +76,10 @@ export function applySixtyHzLookPreset(): Partial<VolumeControls> {
     qualityPolicy: 'auto',
     adaptiveSimulationQuality: true,
     simulationQuality: 0.55,
-    raySteps: 36,
+    raySteps: 48,
     renderScale: 0.5,
     denoise: false,
-    temporalDenoise: true,
+    temporalDenoise: false,
     temporalDenoiseDamp: 0.84,
     sharpen: true,
     sharpenAmount: 0.55,

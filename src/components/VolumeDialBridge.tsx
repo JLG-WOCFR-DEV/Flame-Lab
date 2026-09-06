@@ -18,8 +18,10 @@ import {
   SliderPrimitive,
 } from './ControlPrimitives';
 import {
+  applyVolumeDialAction,
   applyVolumeDialValues,
   collectVolumeDialSnapshot,
+  CREATION_HIDDEN_DIAL_SLIDER_KEYS,
   filterDialTree,
   VOLUME_DIAL_PANEL_IDS,
   VOLUME_DIAL_SLIDER_KEYS,
@@ -55,7 +57,13 @@ export function VolumeDialBridge({
   }, [folder, audienceMode]);
 
   const panelId = VOLUME_DIAL_PANEL_IDS[folder];
-  const dial = useDialKitController(folder, config as never, { id: panelId });
+  const onDialAction = useEffectEvent((path: string) => {
+    applyVolumeDialAction(folder, path, onChange);
+  });
+  const dial = useDialKitController(folder, config as never, {
+    id: panelId,
+    onAction: onDialAction,
+  });
   const applyingExternal = useRef(false);
   const lastSignature = useRef('');
 
@@ -88,10 +96,18 @@ export function VolumeDialBridge({
   return (
     <DialKitAccessibleSliderLayer label={`${folder} : réglages clavier`}>
       {VOLUME_DIAL_SLIDER_KEYS[folder]
-        .filter((key) => !shouldHideAdvancedForAudience(
-          VOLUME_PARAMETER_DESCRIPTORS[key],
-          audienceMode,
-        ))
+        .filter((key) => {
+          if (shouldHideAdvancedForAudience(
+            VOLUME_PARAMETER_DESCRIPTORS[key],
+            audienceMode,
+          )) {
+            return false;
+          }
+          return !(
+            audienceMode === 'creation'
+            && CREATION_HIDDEN_DIAL_SLIDER_KEYS.has(key)
+          );
+        })
         .map((key) => {
           const descriptor = VOLUME_PARAMETER_DESCRIPTORS[key];
           return (

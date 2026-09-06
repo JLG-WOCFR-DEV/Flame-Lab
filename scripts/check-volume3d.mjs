@@ -9,6 +9,7 @@ import { readVolumeEngineSources } from './volume-engine-sources.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
 const engine = readVolumeEngineSources(read);
+const lightingModel = read('src/volume/render/FlameVolumetricLightingModel.ts');
 const viewport = read('src/components/VolumeFireViewport.tsx');
 const quality = read('src/volume/quality.ts');
 const panel = [
@@ -24,7 +25,7 @@ const report = read('src/diagnostics/exportVolumeReport.ts');
 const types = read('src/types.ts');
 const loader = read('src/volume/LocalGltfAssetLoader.ts');
 const sampler = read('src/volume/SurfaceEmitterSampler.ts');
-const source = [engine, viewport, quality, panel, app, runtime, report, types, loader, sampler].join('\n');
+const source = [engine, lightingModel, viewport, quality, panel, app, runtime, report, types, loader, sampler].join('\n');
 const failures = [];
 
 function requireToken(haystack, token, label = token) {
@@ -63,6 +64,10 @@ for (const token of [
   // Scattering must NOT use setLayout when closing over engine uniforms.
   'material.scatteringNode = tslFn',
   'material.scatteringEmissiveNode = tslFn',
+  'material.flameSampleNode = tslFn',
+  '? float(0.5)',
+  'FIRE_TEMPERATURE_SOFT_KNEE',
+  '.div(temperaturePositive.add(FIRE_TEMPERATURE_SOFT_KNEE))',
   'new THREE.RenderPipeline(host.renderer)',
   'gaussianBlur(',
   'bloom(',
@@ -70,19 +75,39 @@ for (const token of [
   'this.dragControls.transformGroup = true',
   'SIMULATION_STEP = 1 / 120',
   'MAX_SIMULATION_STEPS = 4',
+  'CATCH_UP_HITCH_SECONDS = 1 / 48',
+  'CATCH_UP_HITCH_SUBSTEPS = 2',
+  'catchUpSubstepLimit(',
+  'catchUpAccumulatorSeconds(',
   'GPU_TIMESTAMP_RESOLVE_INTERVAL_MS = 250',
   'DEFAULT_VOLUME_CAMERA',
   'VolumeCameraNavigator',
   'simulationQuality:',
   'record.emitPass.count = record.allocatedSampleCount',
   'emissionBatch.push(record.emitPass)',
-  'emissionBatch.push(this.resolveEmissionPass)',
+  'interactionPending ? this.interactionResolvePass : this.resolveEmissionPass',
+  'if (interactionPending) this.consumeInteractionCapsules()',
+  'createInteractionParticlePoolModel()',
+  'new THREE.InstancedMesh(geometry, material, pool.capacity)',
+  'mesh.count = pool.count',
+  'mesh.visible = pool.count > 0',
+  'prepareInteractiveMaterials(',
+  'await this.renderer.compileAsync(mesh, this.camera, this.scene)',
+  'this.renderer.compute(this.interactionResolvePass, 0)',
+  'this.updateInteractionParticles(',
+  'controls.paused ? 0 : delta * Math.max(0, controls.simulationSpeed)',
   'tagTimestampedComputeGroup(',
   'GPU_COMPUTE_GROUP_IDS.simulation',
   'GPU_COMPUTE_GROUP_IDS.occupancy',
   'buildGpuPassProfileReport(',
   'aggregateGpuPassProfileSamples(',
   'this.renderer.compute(computeBatch)',
+  'async prewarmRenderPipeline()',
+  'await this.renderer.compileAsync(this.scene, this.camera)',
+  'await this.device.queue.onSubmittedWorkDone()',
+  'selectHybridGpuTimingSignal({',
+  'computeP95Ms: percentile(this.gpuComputeSamples, 0.95)',
+  'renderP95Ms: percentile(this.gpuRenderSamples, 0.95)',
   '{ resolutionScale: 0.85 }',
   'host.bloomPass.setResolutionScale(0.25)',
   'timeMilliseconds - this.lastPausedRenderTime < 1000 / 30',
@@ -158,6 +183,12 @@ for (const token of [
   'beginIgnition(this.getEmitterLifecycleRuntime(record))',
 ]) requireToken(engine, token);
 
+requireToken(
+  lightingModel,
+  'maximumTransmittance.lessThan(0.005)',
+  'arrêt anticipé du raymarch opaque à 0,5 %',
+);
+
 const postKeyMatch = /rebuildPostProcessing[\s\S]*?const postKey = \[([\s\S]*?)\]\.join\('\|'\);/.exec(engine);
 if (!postKeyMatch) {
   failures.push('clé structurelle du post-traitement introuvable');
@@ -187,6 +218,7 @@ for (const passName of [
   'volume/vorticity-commit',
   'volume/emit-surface/',
   'volume/resolve-surface-emission',
+  'volume/resolve-emission-with-local-vfx',
 ]) requireToken(engine, passName, `famille de passe ${passName}`);
 
 for (const obsolete of ['volume/emit-teapot', 'teapotVerticesBuffer', 'activeEmitterRoot']) {
@@ -262,7 +294,7 @@ for (const token of [
   'Budget GPU partagé',
   'Rapport JSON',
   'Capture PNG',
-  '+ GLB / GLTF',
+  'Importer GLB / GLTF…',
   'Ajouter la fixture 2 / 126 triangles',
   'Surfaces combustibles',
   'Débit par unité d’aire',

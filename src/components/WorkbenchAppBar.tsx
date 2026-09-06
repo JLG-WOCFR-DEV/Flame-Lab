@@ -1,4 +1,10 @@
 import type { BackendMode, VolumeQuality } from '../types';
+import {
+  VOLUME_REALISM_OPTIONS,
+  volumeRealismFallbackMessage,
+  type VolumeRealismModelId,
+  type VolumeRealismResolution,
+} from '../interactions/realism';
 import type { WorkbenchAudienceMode, WorkbenchDensity } from '../workbench/workbenchPreferences';
 import {
   usePlanarMetrics,
@@ -6,11 +12,13 @@ import {
   type RuntimeMetricsStore,
 } from '../metrics/runtimeMetricsStore';
 import { PanelIcon } from './ControlPrimitives';
+import { VOLUME_QUALITY_OPTIONS } from './volumeQualityOptions';
 
 export interface WorkbenchAppBarProps {
   backend: BackendMode;
   isVolume: boolean;
   quality: VolumeQuality;
+  realism: VolumeRealismResolution;
   paused: boolean;
   emissionEnabled: boolean;
   simulationSpeed: number;
@@ -19,9 +27,9 @@ export interface WorkbenchAppBarProps {
   audienceMode: WorkbenchAudienceMode;
   density: WorkbenchDensity;
   profilerDrawerOpen: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
+  helpOpen: boolean;
   onOpenCommandPalette: () => void;
+  onOpenHelp: () => void;
   onToggleAudienceMode: () => void;
   onToggleDensity?: () => void;
   onToggleProfilerDrawer: () => void;
@@ -31,17 +39,9 @@ export interface WorkbenchAppBarProps {
   onResetSimulation?: () => void;
   onApplySixtyHzLook?: () => void;
   onQualityChange?: (quality: VolumeQuality) => void;
+  onRealismChange?: (realism: VolumeRealismModelId) => void;
   onBackendChange: (backend: BackendMode) => void;
-  onUndo?: () => void;
-  onRedo?: () => void;
 }
-
-const QUALITY_OPTIONS: Array<{ id: VolumeQuality; label: string; title: string }> = [
-  { id: 'safe', label: 'Perf', title: 'Performance · 60 Hz' },
-  { id: 'balanced', label: 'Équil.', title: 'Équilibré' },
-  { id: 'reference', label: 'Réf.', title: 'Référence' },
-  { id: 'high', label: 'Cinéma', title: 'Cinéma' },
-];
 
 function formatSimTimecode(seconds: number): string {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
@@ -56,6 +56,7 @@ export function WorkbenchAppBar({
   backend,
   isVolume,
   quality,
+  realism,
   paused,
   emissionEnabled,
   simulationSpeed,
@@ -64,9 +65,9 @@ export function WorkbenchAppBar({
   audienceMode,
   density,
   profilerDrawerOpen,
-  canUndo,
-  canRedo,
+  helpOpen,
   onOpenCommandPalette,
+  onOpenHelp,
   onToggleAudienceMode,
   onToggleDensity,
   onToggleProfilerDrawer,
@@ -76,9 +77,8 @@ export function WorkbenchAppBar({
   onResetSimulation,
   onApplySixtyHzLook,
   onQualityChange,
+  onRealismChange,
   onBackendChange,
-  onUndo,
-  onRedo,
 }: WorkbenchAppBarProps) {
   const volumeMetrics = useVolumeMetrics(metricsStore);
   const planarMetrics = usePlanarMetrics(metricsStore);
@@ -91,7 +91,6 @@ export function WorkbenchAppBar({
         <div className="workbench-app-bar__brand">
           <PanelIcon name="flame" size={14} />
           <strong>Flame Lab</strong>
-          <span>{isVolume ? '3D' : '2D'}</span>
         </div>
         <nav className="workbench-app-bar__backend" aria-label="Backend">
           <button
@@ -100,6 +99,7 @@ export function WorkbenchAppBar({
             disabled={busy}
             data-tip="Planar 2D"
             aria-label="Backend Planar 2D"
+            aria-pressed={backend === 'planar2d'}
             onClick={() => onBackendChange('planar2d')}
           >
             2D
@@ -110,6 +110,7 @@ export function WorkbenchAppBar({
             disabled={busy}
             data-tip="Volume 3D"
             aria-label="Backend Volume 3D"
+            aria-pressed={backend === 'volume3d'}
             onClick={() => onBackendChange('volume3d')}
           >
             3D
@@ -118,29 +119,6 @@ export function WorkbenchAppBar({
       </div>
 
       <div className="workbench-app-bar__cluster workbench-app-bar__cluster--center">
-        <button
-          type="button"
-          className="workbench-app-bar__icon-btn"
-          disabled={!canUndo || busy}
-          data-tip="Annuler (⌘Z)"
-          aria-label="Annuler (Commande Z)"
-          aria-keyshortcuts="Meta+Z Control+Z"
-          onClick={onUndo}
-        >
-          ↶
-        </button>
-        <button
-          type="button"
-          className="workbench-app-bar__icon-btn"
-          disabled={!canRedo || busy}
-          data-tip="Rétablir (⇧⌘Z)"
-          aria-label="Rétablir (Maj Commande Z)"
-          aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z"
-          onClick={onRedo}
-        >
-          ↷
-        </button>
-
         <div className="workbench-app-bar__transport" role="group" aria-label="Transport simulation">
           {onResetSimulation && (
             <button
@@ -210,30 +188,59 @@ export function WorkbenchAppBar({
         )}
 
         {isVolume && onQualityChange && (
-          <div className="workbench-app-bar__quality" role="group" aria-label="Profil de qualité">
-            {QUALITY_OPTIONS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                data-active={quality === option.id ? 'true' : 'false'}
-                disabled={busy}
-                onClick={() => onQualityChange(option.id)}
-                data-tip={option.title}
-                aria-label={option.title}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <label
+            className="workbench-app-bar__quality-select"
+            data-tip="Qualité du volume 3D"
+          >
+            <PanelIcon name="speed" size={13} />
+            <span className="visually-hidden">Qualité du volume 3D</span>
+            <select
+              value={quality}
+              disabled={busy}
+              aria-label="Qualité du volume 3D"
+              onChange={(event) => onQualityChange(event.currentTarget.value as VolumeQuality)}
+            >
+              {VOLUME_QUALITY_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>{option.compactLabel}</option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {isVolume && onRealismChange && (
+          <label
+            className="workbench-app-bar__realism-select"
+            data-fallback={realism.requested !== realism.active ? 'true' : 'false'}
+            data-tip={volumeRealismFallbackMessage(realism)
+              ?? 'Modèle d’interaction et de combustion'}
+          >
+            <PanelIcon name="beaker" size={13} />
+            <span className="visually-hidden">Degré de réalisme physique</span>
+            <select
+              value={realism.requested}
+              disabled={busy}
+              aria-label="Degré de réalisme physique"
+              aria-description={volumeRealismFallbackMessage(realism) ?? undefined}
+              onChange={(event) => onRealismChange(
+                event.currentTarget.value as VolumeRealismModelId,
+              )}
+            >
+              {VOLUME_REALISM_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.compactLabel} · {option.costLabel}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
 
         {onApplySixtyHzLook && (
           <button
             type="button"
-            className="workbench-app-bar__action"
+            className="workbench-app-bar__action workbench-app-bar__sixty-hz"
             disabled={busy}
             data-tip={isVolume
-              ? 'Preset 60 Hz look : Safe + simu allégée + temporel/RCAS'
+              ? 'Preset 60 Hz look : Safe + simulation allégée + netteté RCAS'
               : 'Preset 60 Hz 2D : multigrille allégée, ombre fumée off — grille MAC inchangée'}
             aria-label="Appliquer le preset 60 hertz"
             onClick={onApplySixtyHzLook}
@@ -275,15 +282,28 @@ export function WorkbenchAppBar({
         </button>
         <button
           type="button"
+          className="workbench-app-bar__help"
+          data-active={helpOpen ? 'true' : 'false'}
+          data-tip="Comprendre l’app et la physique des flammes"
+          aria-label="Comprendre Flame Lab"
+          aria-haspopup="dialog"
+          aria-expanded={helpOpen}
+          aria-controls="workbench-help-dialog"
+          onClick={onOpenHelp}
+        >
+          <PanelIcon name="beaker" size={13} />
+          <span className="workbench-app-bar__label">Guide</span>
+        </button>
+        <button
+          type="button"
           className="workbench-app-bar__action"
           data-active={profilerDrawerOpen ? 'true' : 'false'}
           onClick={onToggleProfilerDrawer}
           data-tip="Profiler (P)"
           aria-keyshortcuts="P"
-          aria-label="Ouvrir le profiler (P)"
+          aria-label={profilerDrawerOpen ? 'Fermer le profiler (P)' : 'Ouvrir le profiler (P)'}
         >
           <PanelIcon name="speed" size={13} />
-          <span className="workbench-app-bar__label">Perf</span>
         </button>
         <button
           type="button"
@@ -293,7 +313,6 @@ export function WorkbenchAppBar({
           aria-keyshortcuts="Meta+K Control+K"
           aria-label="Ouvrir la palette de commandes (Commande K)"
         >
-          <span className="workbench-app-bar__label">⌘K</span>
           <kbd>⌘K</kbd>
         </button>
       </div>

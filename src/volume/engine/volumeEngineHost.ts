@@ -21,6 +21,7 @@ import type { VolumeQualityProfile } from '../quality';
 import type { FlameVolumeMaterial } from '../render/FlameVolumetricLightingModel';
 import type { SurfaceEmitterCatalog } from '../SurfaceEmitterSampler';
 import type { EmitterLifecycleRuntime } from '../multiEmitter';
+import type { SurfaceMaterialAuthorState } from '../../interactions/materialPresets';
 
 /**
  * Shared TSL stand-in. `ReturnType<typeof float>` is too narrow: r185 types
@@ -38,6 +39,7 @@ export type TslBloomNode = TslNode;
 export type FlameVolumeMaterialHost = FlameVolumeMaterial & {
   steps: number;
   offsetNode: TslNode;
+  flameSampleNode: TslNode;
   scatteringNode: TslNode;
   scatteringEmissiveNode: TslNode;
   flameCompositeMode: 'legacy' | 'transmittance';
@@ -148,6 +150,7 @@ export interface VolumeEmitterRecord {
   catalog: SurfaceEmitterCatalog & { selectedArea?: number };
   info: VolumeEmitterModelInfo | null;
   selectedPrimitiveIds: string[];
+  material: SurfaceMaterialAuthorState;
   settings: VolumeEmitterSettings;
   lifecycle: VolumeEmitterLifecycleState;
   envelope: number;
@@ -195,6 +198,7 @@ export interface VolumeCreateEmitterRecordOptions {
   assetId?: string | null;
   sourceFiles?: File[];
   selectedPrimitiveIds?: string[] | null;
+  material?: SurfaceMaterialAuthorState;
   lifecycle?: VolumeEmitterLifecycleState;
   envelope?: number;
   transform?: VolumeSceneTransformSnapshot | {
@@ -214,6 +218,7 @@ export interface VolumeImportEmitterOptions {
   id?: string | null;
   slot?: number | null;
   selectedPrimitiveIds?: string[] | null;
+  material?: SurfaceMaterialAuthorState;
   settings?: VolumeEmitterSettings;
   lifecycle?: VolumeEmitterLifecycleState;
   envelope?: number;
@@ -237,6 +242,7 @@ export interface VolumeEmitterAnnounceOptions {
 export interface VolumeEngineCoreHost extends VolumeRenderHost {
   quality: string;
   disposed: boolean;
+  canvas: HTMLCanvasElement;
   device: GPUDevice;
   onStatus?: ((message: string) => void) | null;
   onEmitterInfo?: ((info: VolumeEmitterSceneInfo) => void) | null;
@@ -251,6 +257,43 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   snapshotPromise: Promise<unknown> | null;
   snapshotCaptureInProgress: boolean;
   dragControls: EngineAny;
+  interactionRaycaster: THREE.Raycaster;
+  interactionPointerNdc: THREE.Vector2;
+  interactionPickTargets: THREE.Object3D[];
+  interactionPickIntersections: THREE.Intersection[];
+  interactionPickSeen: Set<THREE.Object3D>;
+  interactionPickOwnerByObject: Map<THREE.Object3D, string>;
+  interactionPickNormal: THREE.Vector3;
+  interactiveMaterialsEnabled: boolean;
+  interactionStrokeQueue: import('../../interactions/interactionStroke').InteractionStrokeV1[];
+  interactionCapsuleAttribute: THREE.StorageBufferAttribute | null;
+  interactionCapsuleStorage: EngineAny;
+  interactionResolvePass: EngineAny;
+  uInteractionCapsuleCount: TslNode | null;
+  createInteractionResolvePass: ((capsules: EngineAny, count: TslNode) => EngineAny) | null;
+  interactionCapsuleCount: number;
+  interactionCapsuleDeferredPointCount: number;
+  interactionCapsuleUploadRevision: number;
+  interactionCapsuleAllocationCount: number;
+  interactionCapsuleReleaseCount: number;
+  interactionCapsuleDispatchCount: number;
+  interactionCapsuleAppliedPointCount: number;
+  interactionParticlePool: import('../../interactions/interactionParticlePool').InteractionParticlePoolModel | null;
+  interactionParticleGeometry: THREE.BufferGeometry | null;
+  interactionParticleMaterial: THREE.MeshBasicMaterial | null;
+  interactionParticleTexture: THREE.DataTexture | null;
+  interactionParticleMesh: THREE.InstancedMesh | null;
+  interactionParticleMatrix: THREE.Matrix4 | null;
+  interactionParticlePosition: THREE.Vector3 | null;
+  interactionParticleScale: THREE.Vector3 | null;
+  interactionParticleSpawnedCount: number;
+  interactionParticleRecycledCount: number;
+  interactionParticleAllocationCount: number;
+  interactionParticleReleaseCount: number;
+  interactionWarmupStatus: 'idle' | 'warming' | 'ready' | 'error';
+  interactionWarmupCount: number;
+  interactionWarmupGeneration: number;
+  interactionWarmupPromise: Promise<import('./volumeInteractionOps').VolumeInteractionCapsuleState> | null;
   surfaceSampleCapacity: number;
   totalSurfaceSampleCount: number;
   totalRequestedSurfaceSamples: number;
@@ -425,6 +468,24 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   clearOwnershipCsrGpuBuffers(...args: EngineAny[]): EngineAny;
   getCollisionCacheStatus(...args: EngineAny[]): EngineAny;
   isSelectedRigidCollisionRecord(...args: EngineAny[]): boolean;
+  pickInteractionTarget(clientX: number, clientY: number): import('../../interactions/interactionStroke').VolumeInteractionHit | null;
+  getInteractionCapsuleState(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  clearInteractionCapsuleBuffer(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  prepareInteractiveMaterials(): Promise<import('./volumeInteractionOps').VolumeInteractionCapsuleState>;
+  clearInteractionParticlePool(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  discardInteractionCapsules(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  consumeInteractionCapsules(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  resetInteractionParticles(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  updateInteractionParticles(deltaSeconds: number): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  emitInteractionParticles(
+    stroke: import('../../interactions/interactionStroke').InteractionStrokeV1,
+  ): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  setInteractiveMaterialsEnabled(enabled: boolean): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  queueInteractionStroke(
+    stroke: import('../../interactions/interactionStroke').InteractionStrokeV1,
+  ): import('./volumeInteractionOps').VolumeInteractionCapsuleState & {
+    outcome: import('./volumeInteractionOps').QueueInteractionStrokeOutcome;
+  };
 
   allocateEmitterSlot(): number;
   createEmitterId(): string;
@@ -464,6 +525,10 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   updateEmitterSettings(
     emitterId: string,
     patch: Partial<VolumeEmitterSettings>,
+  ): VolumeEmitterSceneInfo;
+  updateEmitterMaterial(
+    emitterId: string,
+    patch: Partial<SurfaceMaterialAuthorState>,
   ): VolumeEmitterSceneInfo;
   getEmitterLifecycleRuntime(record: VolumeEmitterRecord): EmitterLifecycleRuntime;
   applyEmitterLifecycleRuntime(

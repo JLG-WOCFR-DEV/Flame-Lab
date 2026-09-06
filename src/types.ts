@@ -1,3 +1,6 @@
+import type { VolumeRealismModelId } from './interactions/realism';
+import type { SurfaceMaterialAuthorState } from './interactions/materialPresets';
+
 export type DebugView =
   | 'beauty'
   | 'velocity'
@@ -281,6 +284,8 @@ export interface VolumeEmitterInstanceInfo {
   slot: number;
   assetId: string | null;
   model: VolumeEmitterModelInfo;
+  /** Serializable author intent; not a live thermochemical sample field. */
+  material: SurfaceMaterialAuthorState;
   settings: VolumeEmitterSettings;
   lifecycle: VolumeEmitterLifecycleState;
   envelope: number;
@@ -328,6 +333,7 @@ export type VolumeEmitterCommand =
   | { id: number; kind: 'select'; emitterId: string }
   | { id: number; kind: 'set-surfaces'; emitterId: string; primitiveIds: string[] }
   | { id: number; kind: 'update-settings'; emitterId: string; patch: Partial<VolumeEmitterSettings> }
+  | { id: number; kind: 'update-material'; emitterId: string; patch: Partial<SurfaceMaterialAuthorState> }
   | { id: number; kind: 'ignite'; emitterId: string }
   | { id: number; kind: 'extinguish'; emitterId: string }
   | { id: number; kind: 'ignite-all' }
@@ -335,7 +341,7 @@ export type VolumeEmitterCommand =
   | { id: number; kind: 'apply-template-all'; settings: Partial<VolumeEmitterSettings> }
   | { id: number; kind: 'rewind-timeline' };
 
-export interface VolumeSceneEmitterSnapshot {
+export interface VolumeSceneEmitterSnapshotV1 {
   id: string;
   slot: number;
   source: VolumeEmitterSource;
@@ -350,6 +356,10 @@ export interface VolumeSceneEmitterSnapshot {
   timelineExtinguishTriggered: boolean;
 }
 
+export interface VolumeSceneEmitterSnapshot extends VolumeSceneEmitterSnapshotV1 {
+  material: SurfaceMaterialAuthorState;
+}
+
 export interface VolumeSceneDocumentV1 {
   kind: 'flame-lab-volume-scene';
   schemaVersion: 1;
@@ -361,8 +371,28 @@ export interface VolumeSceneDocumentV1 {
   simulationTime: number;
   timelineClearTriggered: boolean;
   selectedEmitterId: string | null;
+  emitters: VolumeSceneEmitterSnapshotV1[];
+}
+
+export interface VolumeSceneRealismState {
+  /** Author intent. Runtime availability is resolved separately and never serialized here. */
+  requested: VolumeRealismModelId;
+  /** Versioned physics contract used to interpret the requested tier. */
+  modelVersion: VolumeRealismModelId;
+}
+
+export interface VolumeSceneDocumentV2 extends Omit<VolumeSceneDocumentV1, 'schemaVersion'> {
+  schemaVersion: 2;
+  realism: VolumeSceneRealismState;
+}
+
+export interface VolumeSceneDocumentV3 extends Omit<VolumeSceneDocumentV2, 'schemaVersion' | 'emitters'> {
+  schemaVersion: 3;
   emitters: VolumeSceneEmitterSnapshot[];
 }
+
+/** Current sanitized scene document. V1/V2 remain accepted only as import sources. */
+export type VolumeSceneDocument = VolumeSceneDocumentV3;
 
 export interface VolumeSceneAssetSession {
   id: string;
@@ -435,7 +465,7 @@ export interface SceneAssetGarbageCollectionReport {
 }
 
 export interface VolumeSceneSessionSnapshot {
-  document: VolumeSceneDocumentV1;
+  document: VolumeSceneDocument;
   assets: VolumeSceneAssetSession[];
   fields?: VolumeFieldSnapshot;
 }
@@ -581,6 +611,8 @@ export interface VolumeControls {
   domainCenterZ: number;
   domainBottomOffset: number;
   showDomainBounds: boolean;
+  /** World-space RGB axes at the domain floor centre. Display only. */
+  showWorldAxes: boolean;
   /** Solid emitter meshes in the beauty viewport (emission keeps running when hidden). */
   showEmitterMeshes: boolean;
   /** Edge wireframes so pose / floor contact is readable. */

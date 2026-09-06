@@ -13,6 +13,17 @@ import { VOLUME_QUALITY_PROFILES } from '../src/volume/quality.ts';
 assert.equal(MIN_VOLUME_RAY_STEPS, 8);
 assert.equal(MAX_VOLUME_RAY_STEPS, 256);
 assert.equal(DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS, 96);
+assert.equal(VOLUME_QUALITY_PROFILES.safe.defaultRaySteps, 40);
+assert.equal(VOLUME_QUALITY_PROFILES.balanced.defaultRaySteps, 56);
+assert.equal(VOLUME_QUALITY_PROFILES.reference.defaultRaySteps, 64);
+assert.equal(VOLUME_QUALITY_PROFILES.high.defaultRaySteps, 80);
+assert.equal(
+  VOLUME_QUALITY_PROFILES.balanced.shadowsEnabled,
+  false,
+  'Balanced must keep the render-only second shadow raymarch out of interactive editing',
+);
+assert.equal(VOLUME_QUALITY_PROFILES.reference.shadowsEnabled, true);
+assert.equal(VOLUME_QUALITY_PROFILES.high.shadowsEnabled, true);
 assert(
   Object.values(VOLUME_QUALITY_PROFILES).every(
     (profile) => profile.defaultRaySteps < MAX_VOLUME_RAY_STEPS,

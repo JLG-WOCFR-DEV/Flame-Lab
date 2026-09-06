@@ -3,7 +3,7 @@
 ## État du projet
 
 - version active : `0.6.6-alpha.3` ;
-- développement direct, aucun handoff en attente ;
+- RV1–RV7 livrés ; V3 Safe 5× recertifié exact-raf sur `a98b50ef46c4e184…` (idle-after p95 17,5 ms) ; matrice 8×2 absente ; voir `docs/HANDOFF_GROK.md` ;
 - backend par défaut : `Volume3D` alpha ;
 - backend conservé : `Planar2D` v0.3 ;
 - source machine-readable : `project-status.json` ;

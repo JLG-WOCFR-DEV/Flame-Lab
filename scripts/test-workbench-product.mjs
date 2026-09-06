@@ -152,6 +152,8 @@ assert.match(view, /Fond du viewport|ViewportAppearanceControls/);
 assert.match(view, /Limites de l’environnement/);
 assert.match(view, /Axes monde/);
 assert.match(view, /showWorldAxes/);
+assert.match(view, /cameraFollowAnchor/);
+assert.match(view, /Sommet du panache/);
 assert.match(categories, /id: 'view'/);
 assert.match(categories, /label: 'Qualité'/);
 const volumePanel = await read('src/components/VolumeControlPanel.tsx');

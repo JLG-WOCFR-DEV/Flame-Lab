@@ -28,6 +28,7 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   // 1 = full solve; lower intentionally approximates fluid to free GPU for look.
   simulationQuality: 1,
   cameraFollowEmitter: false,
+  cameraFollowAnchor: 'base',
   // 1.0 keeps ~2 substeps at 60 Hz (SIMULATION_STEP=1/120); 1.2 was a common
   // source of extra Jacobi/advection dispatches under load.
   simulationSpeed: 1,
@@ -369,6 +370,7 @@ export const VOLUME_CONTROL_GROUPS = {
     showEmitterMeshes: DEFAULT_VOLUME_CONTROLS.showEmitterMeshes,
     showEmitterWireframe: DEFAULT_VOLUME_CONTROLS.showEmitterWireframe,
     cameraFollowEmitter: DEFAULT_VOLUME_CONTROLS.cameraFollowEmitter,
+    cameraFollowAnchor: DEFAULT_VOLUME_CONTROLS.cameraFollowAnchor,
   } satisfies Partial<VolumeControls>,
   fluidDynamics: {
     simulationSpeed: DEFAULT_VOLUME_CONTROLS.simulationSpeed,

@@ -230,6 +230,9 @@ import {
   VolumeCameraNavigator,
   computeVolumeHomeCamera,
   emitterFollowTarget,
+  emitterFollowLift,
+  followOrbitDeadZone,
+  followOrbitResponsiveness,
   followOrbitTarget,
 } from './volumeCamera';
 
@@ -3420,16 +3423,28 @@ class VolumeFireEngineImpl {
     if (!record) return false;
     const center = record.worldCenter ?? record.worldBoundsCenter;
     if (!center) return false;
-    const sizeY = record.worldBoundsSize?.y
-      ?? record.localSize?.y
-      ?? 1;
-    const desired = emitterFollowTarget(center, sizeY, this.cameraFollowScratch);
+    const size = record.worldBoundsSize ?? record.localSize;
+    const rawY = size?.y ?? 0;
+    const characteristic = Math.max(size?.x ?? 0, rawY, size?.z ?? 0, 0.2);
+    const sizeY = rawY > 0.05 ? rawY : characteristic;
+    const anchor = controls.cameraFollowAnchor === 'tip' ? 'tip' : 'base';
+    const desired = emitterFollowTarget(
+      center,
+      sizeY,
+      this.cameraFollowScratch,
+      anchor,
+      characteristic,
+    );
+    const floorY = (Number.isFinite(this.domainBottomY) ? this.domainBottomY : 0) + 0.12;
+    if (desired.y < floorY) desired.y = floorY;
+    const lift = emitterFollowLift(sizeY, characteristic);
     return followOrbitTarget(
       this.camera.position,
       this.orbitControls.target,
       desired,
       deltaSeconds,
-      4.2,
+      followOrbitResponsiveness(characteristic),
+      Math.min(followOrbitDeadZone(characteristic), lift * 0.22),
     );
   }
 

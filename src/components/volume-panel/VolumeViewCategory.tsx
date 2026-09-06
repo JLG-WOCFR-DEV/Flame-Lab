@@ -71,6 +71,20 @@ export function VolumeViewCategory({
             onChange={(event) => onChange('cameraFollowEmitter', event.currentTarget.checked)}
           />
         </label>
+        <label className="select-row" data-tip="Point visé pendant le suivi : pied de flamme ou sommet du panache">
+          <span>Ancre de suivi</span>
+          <select
+            value={controls.cameraFollowAnchor === 'tip' ? 'tip' : 'base'}
+            disabled={!controls.cameraFollowEmitter}
+            onChange={(event) => onChange(
+              'cameraFollowAnchor',
+              event.currentTarget.value === 'tip' ? 'tip' : 'base',
+            )}
+          >
+            <option value="base">Base de la flamme</option>
+            <option value="tip">Sommet du panache</option>
+          </select>
+        </label>
       </ControlSection>
     </>
   );

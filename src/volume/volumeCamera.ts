@@ -224,10 +224,12 @@ export function followOrbitTarget(
   desiredTarget: Vector3,
   deltaSeconds: number,
   responsiveness = 4.5,
+  deadZone = 0,
 ): boolean {
   if (!(deltaSeconds > 0)) return false;
   const distanceSq = orbitTarget.distanceToSquared(desiredTarget);
-  if (distanceSq < 1e-8) return false;
+  const zone = Math.max(0, deadZone);
+  if (distanceSq <= Math.max(1e-8, zone * zone)) return false;
   const alpha = 1 - Math.exp(-Math.max(0, responsiveness) * deltaSeconds);
   if (alpha <= 0) return false;
   const offsetX = cameraPosition.x - orbitTarget.x;
@@ -242,15 +244,43 @@ export function followOrbitTarget(
   return true;
 }
 
-/** Slightly above the emitter base so the plume foot stays framed. */
+/** Exponential follow rate: snappy for small emitters, slower for large ones. */
+export function followOrbitResponsiveness(characteristicSize: number): number {
+  const size = Number.isFinite(characteristicSize) ? characteristicSize : 1;
+  const t = Math.min(1, Math.max(0, (size - 0.35) / 2.8));
+  return 6.4 - t * 4.0;
+}
+
+/** Ignore sub-threshold pivot noise; stays smaller than typical tip/base lift. */
+export function followOrbitDeadZone(characteristicSize: number): number {
+  const size = Number.isFinite(characteristicSize) ? characteristicSize : 1;
+  return Math.min(0.18, Math.max(0.035, size * 0.03));
+}
+
+export type EmitterFollowAnchor = 'base' | 'tip';
+
+/**
+ * Vertical look-at offset. Degenerate AABBs (ground disc Y ≈ 0) borrow the
+ * horizontal span so tip/base stay distinguishable after the floor clamp.
+ */
+export function emitterFollowLift(worldSizeY = 1, characteristicSize = worldSizeY): number {
+  const rawY = Number.isFinite(worldSizeY) ? Math.max(0, worldSizeY) : 0;
+  const char = Number.isFinite(characteristicSize) ? Math.max(0, characteristicSize) : 0;
+  const span = rawY > 0.05 ? rawY : Math.max(char, 1.2);
+  return Math.min(0.85, Math.max(0.22, span * 0.28));
+}
+
+/** Base keeps the plume foot framed; tip lifts toward the mesh top. */
 export function emitterFollowTarget(
   worldCenter: { x: number; y: number; z: number },
   worldSizeY = 1,
   out = new Vector3(),
+  anchor: EmitterFollowAnchor = 'base',
+  characteristicSize = worldSizeY,
 ): Vector3 {
-  // Bias firmly toward the base — geometric center sits too high on tall meshes.
-  const drop = Math.min(0.85, Math.max(0.2, worldSizeY * 0.28));
-  return out.set(worldCenter.x, worldCenter.y - drop, worldCenter.z);
+  const lift = emitterFollowLift(worldSizeY, characteristicSize);
+  const y = anchor === 'tip' ? worldCenter.y + lift : worldCenter.y - lift;
+  return out.set(worldCenter.x, y, worldCenter.z);
 }
 
 /**

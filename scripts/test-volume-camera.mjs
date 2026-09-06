@@ -10,7 +10,10 @@ const {
   VOLUME_CAMERA_SHORTCUTS,
   VolumeCameraNavigator,
   computeVolumeHomeCamera,
+  emitterFollowLift,
   emitterFollowTarget,
+  followOrbitDeadZone,
+  followOrbitResponsiveness,
   followOrbitTarget,
   isCameraTypingTarget,
 } = await import(pathToFileURL(join(root, 'src/volume/volumeCamera.ts')).href);
@@ -240,6 +243,28 @@ const lifted = emitterFollowTarget({ x: 1, y: 2, z: 3 }, 2);
 assert.equal(lifted.x, 1);
 assert.equal(lifted.z, 3);
 assert.ok(lifted.y < 2, 'follow target biased toward base');
+const tip = emitterFollowTarget({ x: 1, y: 2, z: 3 }, 2, new Vector3(), 'tip');
+assert.ok(tip.y > 2, 'tip follow aims above geometric center');
+assert.ok(Math.abs((tip.y - 2) - (2 - lifted.y)) < 1e-9, 'tip and base are symmetric about center');
+assert.ok(followOrbitResponsiveness(0.3) > followOrbitResponsiveness(4), 'small emitters follow faster');
+assert.ok(followOrbitDeadZone(3) > followOrbitDeadZone(0.4), 'large emitters have a wider dead-zone');
+assert.ok(followOrbitDeadZone(1.7) < 0.12, 'ground-flame dead-zone stays below tip/base lift');
+assert.ok(emitterFollowLift(1e-16, 1.7) > 0.4, 'flat AABB borrows horizontal span for lift');
+const flatBase = emitterFollowTarget({ x: 0, y: 0.88, z: 0 }, 1e-16, new Vector3(), 'base', 1.7);
+const flatTip = emitterFollowTarget({ x: 0, y: 0.88, z: 0 }, 1e-16, new Vector3(), 'tip', 1.7);
+assert.ok(flatTip.y - flatBase.y > 0.8, 'flat emitter tip/base remain distinct');
+const deadCam = new Vector3(10, 4, 10);
+const deadTarget = new Vector3(0, 1, 0);
+assert.equal(
+  followOrbitTarget(deadCam, deadTarget, new Vector3(0.02, 1.01, 0), 0.25, 8, 0.15),
+  false,
+  'inside dead-zone is ignored',
+);
+assert.equal(
+  followOrbitTarget(deadCam, deadTarget, new Vector3(2, 1, 0), 0.25, 8, 0.15),
+  true,
+  'outside dead-zone still eases',
+);
 
 // Budget presets (static contract — avoid pulling React/panel deps in Node).
 const configSource = await import('node:fs/promises').then((fs) =>
@@ -250,6 +275,7 @@ assert.match(configSource, /id: 'physics-first'/);
 assert.match(configSource, /simulationQuality: 0\.55/);
 assert.match(configSource, /simulationQuality: 1/);
 assert.match(configSource, /cameraFollowEmitter: false/);
+assert.match(configSource, /cameraFollowAnchor: 'base'/);
 
 // Overlay exposes continuous shortcuts.
 const overlaySource = await import('node:fs/promises').then(async (fs) => {

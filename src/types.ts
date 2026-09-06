@@ -494,6 +494,11 @@ export interface VolumeControls {
    * Disabled while free-fly is active.
    */
   cameraFollowEmitter: boolean;
+  /**
+   * Look-at while following: flame base (default) or plume tip.
+   * Dead-zone and size-based damping live in the camera helper, not here.
+   */
+  cameraFollowAnchor: 'base' | 'tip';
   simulationSpeed: number;
   smokeDensity: number;
   temperature: number;

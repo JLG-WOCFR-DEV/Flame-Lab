@@ -115,7 +115,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | **C2** | **Home framing intelligent** | ✅ `computeVolumeHomeCamera` + `syncCameraHomeEmitter` : bounds émetteur + domaine, pas de rebuild. | M | Haut |
 | **C3** | **Bookmarks caméra** | 3 slots A/B/C (localStorage) pour A/B look. | S | Moyen |
 | **C4** | **Gizmo léger** | ✅ Axes monde optionnels (X/Y/Z) au plancher du domaine, toggle Vue, défaut off. | S | Bas |
-| **C5** | **Suivi caméra amélioré** | Dead-zone, amortissement par taille d’émetteur, option « follow plume tip » vs base. | M | Moyen |
+| **C5** | **Suivi caméra amélioré** | ✅ Dead-zone + amortissement par taille ; Vue : ancre **base** (défaut) ou **sommet du panache**. | M | Moyen |
 
 *Déjà livré partiel :* cadrage 4K bas, ZQSD/WASD, follow opt-in, presets budget.
 

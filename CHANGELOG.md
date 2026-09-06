@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.6-alpha.3 — suivi caméra C5 — 2026-09-06
+
+### Changé
+
+- Le suivi d’émetteur ignore les micro-déplacements (dead-zone), amortit plus
+  les grands objets, et propose une ancre **base** (défaut) ou **sommet du
+  panache** dans Vue. Inactif en vol libre. Aucun readback, aucun bump de
+  schéma : les scènes sans clé restent en base.
+
 ## 0.6.6-alpha.3 — axes monde optionnels — 2026-09-06
 
 ### Changé

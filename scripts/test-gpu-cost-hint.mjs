@@ -18,6 +18,8 @@ const light = estimateGpuCostHint('safe', {
   bloom: true,
 });
 assert.equal(light.band, 'light', `expected light got ${light.band} score ${light.score}`);
+assert.equal(light.compactLabel, 'léger');
+assert.equal(light.label, 'GPU léger');
 
 const heavy = estimateGpuCostHint('high', {
   raySteps: 48,
@@ -29,6 +31,7 @@ const heavy = estimateGpuCostHint('high', {
   bloom: true,
 });
 assert.equal(heavy.band, 'heavy', `expected heavy got ${heavy.band} score ${heavy.score}`);
+assert.equal(heavy.compactLabel, 'lourd');
 assert.ok(heavy.score > light.score);
 
 console.log('[gpu-cost-hint:behavior] relative light/heavy bands verified.');

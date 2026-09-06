@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6-alpha.3 — coût GPU dans le strip E2 — 2026-09-06
+
+### Changé
+
+- Le strip Volume3D affiche une pastille **léger / moyen / lourd** estimée
+  (grille × ray × pression × scale). Heuristique d’UI, pas un SLA ni un
+  timing GPU. Aucun readback, aucun changement de solveur.
+
 ## 0.6.6-alpha.3 — Look A/B one-click D1 — 2026-09-06
 
 ### Changé

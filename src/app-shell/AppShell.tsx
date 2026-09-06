@@ -9,7 +9,7 @@ import { WorkbenchOnboarding } from '../components/WorkbenchOnboarding';
 import type { RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
 import type { GpuPassProfileReport } from '../diagnostics/gpuPassProfiler';
-import type { BackendMode, VolumeFaceApertureMode, VolumeQuality } from '../types';
+import type { BackendMode, VolumeControls, VolumeFaceApertureMode, VolumeQuality } from '../types';
 import type { WorkbenchAudienceMode } from '../workbench/workbenchPreferences';
 import type { VolumeRealismResolution } from '../interactions/realism';
 
@@ -35,6 +35,11 @@ export interface AppShellProps {
     emissionEnabled?: boolean;
     faceApertureRequested?: VolumeFaceApertureMode;
     realism?: VolumeRealismResolution;
+    volumeQuality?: VolumeQuality;
+    gpuCostControls?: Pick<
+      VolumeControls,
+      'raySteps' | 'renderScale' | 'pressureIterations' | 'simulationQuality' | 'temporalDenoise' | 'denoise' | 'bloom'
+    >;
   };
   onboarding?: {
     open: boolean;
@@ -118,6 +123,8 @@ export function AppShell({
         emissionEnabled={statusStrip.emissionEnabled}
         faceApertureRequested={statusStrip.faceApertureRequested}
         realism={statusStrip.realism}
+        volumeQuality={statusStrip.volumeQuality}
+        gpuCostControls={statusStrip.gpuCostControls}
       />
       {onboarding?.open && (
         <WorkbenchOnboarding onDismiss={onboarding.onDismiss} />

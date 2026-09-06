@@ -144,7 +144,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | ID | Proposition | Détail | Effort | Impact |
 |---|---|---|---|---|
 | **E1** | **Budget triad UI** | ✅ Création : curseur unique + extrémités Look/Physique. Labo garde presets + slider fidélité. | M | Très haut UX |
-| **E2** | **Indicateur coût** | Pastille « GPU lourd / moyen / léger » estimée (grille × ray × pression × scale), non un SLA. | M | Moyen |
+| **E2** | **Indicateur coût** | ✅ Strip + Qualité : pastille « GPU lourd / moyen / léger » estimée (grille × ray × pression × scale), non un SLA. | M | Moyen |
 | **E3** | **Modes nommés** | ✅ Barre : Safe / Équil. / Réf. / Cinéma. « Perf » réservé au profiler (icône). Tooltips gardent Performance · 60 Hz. | S | Moyen |
 | **E4** | **Ne pas mentir** | ✅ Strip : `55% / approx` (warn) si `simulationQuality < 1`. Titre : pas de physique exacte. | S | Confiance |
 

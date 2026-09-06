@@ -11,6 +11,8 @@ export interface GpuCostHint {
   band: GpuCostBand;
   score: number;
   label: string;
+  /** Strip-compact form without the GPU prefix. */
+  compactLabel: string;
   detail: string;
 }
 
@@ -60,11 +62,12 @@ export function estimateGpuCostHint(
   if (score < 1.15) band = 'light';
   else if (score > 2.4) band = 'heavy';
 
-  const label = band === 'light'
-    ? 'GPU léger'
+  const compactLabel = band === 'light'
+    ? 'léger'
     : band === 'heavy'
-      ? 'GPU lourd'
-      : 'GPU moyen';
+      ? 'lourd'
+      : 'moyen';
+  const label = `GPU ${compactLabel}`;
 
   const detail = [
     `${grid.join('×')}`,
@@ -74,5 +77,5 @@ export function estimateGpuCostHint(
     `simu ${Math.round(controls.simulationQuality * 100)}%`,
   ].join(' · ');
 
-  return { band, score, label, detail };
+  return { band, score, label, compactLabel, detail };
 }

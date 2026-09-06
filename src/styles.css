@@ -3688,6 +3688,7 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
 .workbench-status-strip__item[data-tone='warn'] b { color: var(--fl-warn); }
 .workbench-status-strip__item[data-tone='bad'] b { color: var(--fl-bad); }
 .workbench-status-strip__item[data-tone='ok'] b { color: var(--fl-ok); }
+.workbench-status-strip__item[data-band='medium'] b { color: #f5c28d; }
 .workbench-status-strip__item--end { margin-left: auto; }
 
 /* Modeless native <dialog> (show, not showModal) — do not trap Espace.

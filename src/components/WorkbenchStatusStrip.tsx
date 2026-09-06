@@ -1,4 +1,5 @@
-import type { BackendMode, VolumeFaceApertureMode } from '../types';
+import type { BackendMode, VolumeControls, VolumeFaceApertureMode, VolumeQuality } from '../types';
+import { estimateGpuCostHint } from '../workbench/gpuCostHint';
 import {
   volumeRealismFallbackMessage,
   volumeRealismOption,
@@ -19,6 +20,11 @@ export interface WorkbenchStatusStripProps {
   emissionEnabled?: boolean;
   faceApertureRequested?: VolumeFaceApertureMode;
   realism?: VolumeRealismResolution;
+  volumeQuality?: VolumeQuality;
+  gpuCostControls?: Pick<
+    VolumeControls,
+    'raySteps' | 'renderScale' | 'pressureIterations' | 'simulationQuality' | 'temporalDenoise' | 'denoise' | 'bloom'
+  >;
 }
 
 function formatMs(value: number): string {
@@ -50,6 +56,8 @@ export function WorkbenchStatusStrip({
   emissionEnabled = true,
   faceApertureRequested = 'sdf',
   realism,
+  volumeQuality,
+  gpuCostControls,
 }: WorkbenchStatusStripProps) {
   const isVolume = backend === 'volume3d';
   const volume = useVolumeMetrics(metricsStore);
@@ -83,6 +91,9 @@ export function WorkbenchStatusStrip({
     && planar.gridResolution > 768;
   const experimentalAperture = isVolume
     && faceApertureRequested !== 'sdf';
+  const costHint = isVolume && volumeQuality && gpuCostControls
+    ? estimateGpuCostHint(volumeQuality, gpuCostControls)
+    : null;
 
   return (
     <footer className="workbench-status-strip" aria-label="État runtime">
@@ -98,6 +109,17 @@ export function WorkbenchStatusStrip({
         <b>{formatMs(gpuC)}/{formatMs(gpuR)}</b>
         <small>GPU ms · {gpuStatus ?? '—'}</small>
       </span>
+      {costHint && (
+        <span
+          className="workbench-status-strip__item"
+          data-band={costHint.band}
+          data-tone={costHint.band === 'heavy' ? 'warn' : costHint.band === 'light' ? 'ok' : undefined}
+          title={`Estimation relative (pas un SLA) · ${costHint.detail}`}
+        >
+          <b>{costHint.compactLabel}</b>
+          <small>coût</small>
+        </span>
+      )}
       {isVolume && (
         <span
           className="workbench-status-strip__item"

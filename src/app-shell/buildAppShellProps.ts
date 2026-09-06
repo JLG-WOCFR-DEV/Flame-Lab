@@ -217,6 +217,16 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       emissionEnabled: volumeControls.emissionEnabled,
       faceApertureRequested: volumeControls.collisionFaceApertureMode,
       realism: volumeWorkspace.state.realism,
+      volumeQuality,
+      gpuCostControls: {
+        raySteps: volumeControls.raySteps,
+        renderScale: volumeControls.renderScale,
+        pressureIterations: volumeControls.pressureIterations,
+        simulationQuality: volumeControls.simulationQuality,
+        temporalDenoise: volumeControls.temporalDenoise,
+        denoise: volumeControls.denoise,
+        bloom: volumeControls.bloom,
+      },
     },
     onboarding: {
       open: !workbench.onboardingDismissed,

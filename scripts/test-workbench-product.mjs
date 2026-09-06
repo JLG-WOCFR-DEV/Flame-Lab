@@ -57,6 +57,11 @@ const [
 assert.doesNotMatch(strip, /'768²'|\"768²\"/);
 assert.match(strip, /formatPlanarGrid/);
 assert.match(strip, /planar\.gridResolution/);
+assert.match(strip, /estimateGpuCostHint/);
+assert.match(strip, /costHint\.compactLabel/);
+assert.match(strip, /pas un SLA/);
+assert.match(shell, /gpuCostControls=\{statusStrip\.gpuCostControls\}/);
+assert.match(build, /gpuCostControls: \{/);
 assert.match(types, /gridResolution\?: number/);
 assert.match(types, /viewScale\?: number/);
 assert.match(defaults, /gridResolution: 0/);

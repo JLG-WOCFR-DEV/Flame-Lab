@@ -131,7 +131,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | **D4** | **Upscale / RCAS par défaut en Perf** | Scale bas + sharpen on pour netteté perçue sans coût ray. | S | Moyen |
 | **D5** | **Empty-space / coarse** | Continuer majorants + early-out (déjà amorcé). Mesurer gains via profiler passes. | L | Haut perf |
 | **D6** | **TRAA / TAA léger** | Si temporel afterImage insuffisant : jitter caméra + history (risque ghosting). Opt-in. | L | Moyen |
-| **D7** | **Shadow budget séparé** | Toggle ombre volume indépendant du profil (déjà shadowsEnabled profil). Slider steps ombre. | S | Moyen |
+| **D7** | **Shadow budget séparé** | ✅ Toggle **Auto / Coupées / Forcées** (défaut Auto = profil). Slider steps ombre hors tranche. | S | Moyen |
 | **D8** | **LUT / tone mapping simple** | ACES-like exposé 1 slider pour unifier look scènes. | M | Moyen |
 | **D9** | **Export still HQ** | Pipeline capture HQ déjà là : wizard 3 clics (seed, steps, PNG). | S | Moyen |
 

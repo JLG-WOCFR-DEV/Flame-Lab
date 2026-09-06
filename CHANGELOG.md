@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6-alpha.3 — ombres volume opt-in D7 — 2026-09-06
+
+### Changé
+
+- Look : sélecteur **Ombres volume** Auto / Coupées / Forcées. Auto suit le
+  profil (Fluide/Équil. off, Cinéma on). Les scènes sans clé restent en Auto.
+  Pas de slider de pas d’ombre, aucun bump de schéma, aucun readback.
+
 ## 0.6.6-alpha.3 — coût GPU dans le strip E2 — 2026-09-06
 
 ### Changé

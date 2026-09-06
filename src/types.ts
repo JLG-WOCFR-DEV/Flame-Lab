@@ -499,6 +499,12 @@ export interface VolumeControls {
    * Dead-zone and size-based damping live in the camera helper, not here.
    */
   cameraFollowAnchor: 'base' | 'tip';
+  /**
+   * Volumetric cast shadows. 'auto' follows the quality profile (Safe/Balanced
+   * off, Cinéma on). 'on' / 'off' override without rebuilding the profile.
+   * Opt-in: omitted scenes stay on 'auto'. Not a shadow-step slider.
+   */
+  volumeShadows: 'auto' | 'off' | 'on';
   simulationSpeed: number;
   smokeDensity: number;
   temperature: number;

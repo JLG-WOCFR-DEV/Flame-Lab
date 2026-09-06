@@ -235,6 +235,9 @@ import {
   followOrbitResponsiveness,
   followOrbitTarget,
 } from './volumeCamera';
+import {
+  resolveVolumeShadowsEnabled,
+} from './volumeShadows';
 
 class VolumeFireEngineImpl {
   constructor({
@@ -675,10 +678,12 @@ class VolumeFireEngineImpl {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.controlsSnapshot.exposure;
-    // Interactive Safe turns shadows off entirely (no shadow map allocation /
-    // volumetric caster). Validation & fidelity keep the full path.
-    this.renderer.shadowMap.enabled = this.profile.shadowsEnabled;
-    this.renderer.shadowMap.transmitted = this.profile.shadowsEnabled;
+    const shadowsEnabled = resolveVolumeShadowsEnabled(
+      this.controlsSnapshot.volumeShadows,
+      this.profile.shadowsEnabled,
+    );
+    this.renderer.shadowMap.enabled = shadowsEnabled;
+    this.renderer.shadowMap.transmitted = shadowsEnabled;
     this.renderer.setClearColor(this.viewportBackgroundColor, 1);
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, this.profile.maxPixelRatio),
@@ -2468,7 +2473,10 @@ class VolumeFireEngineImpl {
   }
 
   createSceneObjects({ addDefaultEmitter = true } = {}) {
-    const shadowsEnabled = this.profile.shadowsEnabled;
+    const shadowsEnabled = resolveVolumeShadowsEnabled(
+      this.controlsSnapshot.volumeShadows,
+      this.profile.shadowsEnabled,
+    );
 
     // Soft fill so the room reads even before the plume lights up.
     this.ambientLight = new THREE.AmbientLight(0x2a2c38, 0.28);
@@ -2978,6 +2986,25 @@ class VolumeFireEngineImpl {
       + this.inverseCellSizeSquared.y
       + this.inverseCellSizeSquared.z
     );
+  }
+
+  applyVolumeShadowCasting() {
+    const enabled = resolveVolumeShadowsEnabled(
+      this.controlsSnapshot?.volumeShadows,
+      this.profile?.shadowsEnabled === true,
+    );
+    if (this.renderer?.shadowMap) {
+      this.renderer.shadowMap.enabled = enabled;
+      this.renderer.shadowMap.transmitted = enabled;
+    }
+    if (this.studioRoom) this.studioRoom.receiveShadow = enabled;
+    if (this.floor) this.floor.receiveShadow = enabled;
+    if (this.keyLight) this.keyLight.castShadow = enabled;
+    if (this.volumeMesh) this.volumeMesh.receiveShadow = enabled;
+    if (this.volumeShadowMesh) {
+      this.volumeShadowMesh.castShadow = enabled;
+      this.volumeShadowMesh.visible = enabled;
+    }
   }
 
   applyDomainControls(controls, force = false) {
@@ -3627,6 +3654,7 @@ class VolumeFireEngineImpl {
     }
     if (controlsChanged) {
       this.keyLight.intensity = controls.keyLightIntensity;
+      this.applyVolumeShadowCasting();
 
     // Skip emissive mesh polish when selection/emissive/emission/visibility unchanged.
     const meshLookKey = [

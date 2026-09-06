@@ -159,6 +159,9 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     simulationQuality: number('simulationQuality', 0.25, 1),
     cameraFollowEmitter: bool('cameraFollowEmitter'),
     cameraFollowAnchor: source.cameraFollowAnchor === 'tip' ? 'tip' : 'base',
+    volumeShadows: source.volumeShadows === 'off' || source.volumeShadows === 'on'
+      ? source.volumeShadows
+      : 'auto',
     simulationSpeed: number('simulationSpeed', 0, 4),
     smokeDensity: number('smokeDensity', 0, 20),
     temperature: number('temperature', 0, 12),

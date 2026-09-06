@@ -56,6 +56,7 @@ import type {
   VolumeRenderOpsCtor,
 } from './volumeEngineHost';
 import type { VolumeControls, VolumeDebugView, VolumeSliceAxis } from '../../types';
+import { resolveVolumeShadowsEnabled } from '../volumeShadows';
 
 /** r185 `Fn` overloads treat tuple-destructure as NodeBuilder. */
 const tslFn = Fn as unknown as (
@@ -342,7 +343,10 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     host.volumeMesh = new THREE.Mesh(volumeGeometry, material);
     host.volumeMesh.position.copy(host.volumeCenter);
     host.volumeMesh.scale.copy(host.volumeWorldSize);
-    host.volumeMesh.receiveShadow = host.profile.shadowsEnabled;
+    host.volumeMesh.receiveShadow = resolveVolumeShadowsEnabled(
+      host.controlsSnapshot.volumeShadows,
+      host.profile.shadowsEnabled,
+    );
     host.volumeMesh.layers.disableAll();
     host.volumeMesh.layers.enable(VOLUMETRIC_LAYER);
     host.scene.add(host.volumeMesh);
@@ -397,8 +401,12 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     host.volumeShadowMesh = new THREE.Mesh(shadowGeometry, shadowMaterial);
     host.volumeShadowMesh.position.copy(host.volumeCenter);
     host.volumeShadowMesh.scale.copy(host.volumeWorldSize);
-    host.volumeShadowMesh.castShadow = host.profile.shadowsEnabled;
-    host.volumeShadowMesh.visible = host.profile.shadowsEnabled;
+    const shadowsEnabled = resolveVolumeShadowsEnabled(
+      host.controlsSnapshot.volumeShadows,
+      host.profile.shadowsEnabled,
+    );
+    host.volumeShadowMesh.castShadow = shadowsEnabled;
+    host.volumeShadowMesh.visible = shadowsEnabled;
     host.scene.add(host.volumeShadowMesh);
 
     host.keyLight.layers.enable(VOLUMETRIC_LAYER);

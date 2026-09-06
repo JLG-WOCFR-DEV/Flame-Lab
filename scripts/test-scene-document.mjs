@@ -14,6 +14,7 @@ const defaults = {
   simulationQuality: 1,
   cameraFollowEmitter: false,
   cameraFollowAnchor: 'base',
+  volumeShadows: 'auto',
   simulationSpeed: 1.2,
   smokeDensity: 11.02,
   temperature: 8,
@@ -231,6 +232,7 @@ assert.equal(document.controls.vorticityConfinement, 1, 'vorticity confinement c
 assert.equal(document.controls.domainWidth, 32);
 assert.equal(document.controls.showWorldAxes, false, 'world axes stay off when the scene omits them');
 assert.equal(document.controls.cameraFollowAnchor, 'base', 'legacy scenes keep base follow');
+assert.equal(document.controls.volumeShadows, 'auto', 'legacy scenes keep profile shadows');
 assert.equal(document.controls.collisionFaceApertureMode, 'geometric-cutcell');
 assert.equal(document.controls.collisionFaceApertureSupersample, 1);
 assert.equal(document.controls.collisionMotionMode, 'selected-rigid');
@@ -261,6 +263,12 @@ const tipOn = sanitizeVolumeSceneDocument({
   controls: { ...document.controls, cameraFollowAnchor: 'tip' },
 }, defaults);
 assert.equal(tipOn.controls.cameraFollowAnchor, 'tip', 'plume-tip follow survives sanitization');
+
+const shadowsOn = sanitizeVolumeSceneDocument({
+  ...document,
+  controls: { ...document.controls, volumeShadows: 'on' },
+}, defaults);
+assert.equal(shadowsOn.controls.volumeShadows, 'on', 'forced volume shadows survive sanitization');
 
 const parsed = parseVolumeSceneDocument(JSON.stringify(document), defaults);
 assert.deepEqual(parsed.emitters.map((emitter) => emitter.id), ['duplicate', 'duplicate-2']);

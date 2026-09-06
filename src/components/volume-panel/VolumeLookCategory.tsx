@@ -188,6 +188,31 @@ export function VolumeLookCategory({
         />
       </div>
 
+      <label
+        className="select-row"
+        data-tip="Auto suit le profil (Fluide/Équil. coupées, Cinéma on). Forcer allume un second raymarch d’ombre. Pas un SLA, pas un slider de pas."
+      >
+        <span>Ombres volume</span>
+        <select
+          value={
+            controls.volumeShadows === 'off' || controls.volumeShadows === 'on'
+              ? controls.volumeShadows
+              : 'auto'
+          }
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            onChange(
+              'volumeShadows',
+              value === 'off' || value === 'on' ? value : 'auto',
+            );
+          }}
+        >
+          <option value="auto">Auto · profil</option>
+          <option value="off">Coupées</option>
+          <option value="on">Forcées</option>
+        </select>
+      </label>
+
       <div className="dialkit-control-card">
         <div className="dialkit-inline-host" data-folder="Rendu">
           <VolumeDialBridge

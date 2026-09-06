@@ -29,6 +29,7 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   simulationQuality: 1,
   cameraFollowEmitter: false,
   cameraFollowAnchor: 'base',
+  volumeShadows: 'auto',
   // 1.0 keeps ~2 substeps at 60 Hz (SIMULATION_STEP=1/120); 1.2 was a common
   // source of extra Jacobi/advection dispatches under load.
   simulationSpeed: 1,
@@ -409,6 +410,7 @@ export const VOLUME_CONTROL_GROUPS = {
     fireEndColor: DEFAULT_VOLUME_CONTROLS.fireEndColor,
   } satisfies Partial<VolumeControls>,
   lookShadow: {
+    volumeShadows: DEFAULT_VOLUME_CONTROLS.volumeShadows,
     shadowAbsorption: DEFAULT_VOLUME_CONTROLS.shadowAbsorption,
     shadowAmbient: DEFAULT_VOLUME_CONTROLS.shadowAmbient,
     multiScattering: DEFAULT_VOLUME_CONTROLS.multiScattering,

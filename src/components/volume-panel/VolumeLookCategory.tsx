@@ -21,8 +21,9 @@ import { useVolumeMetrics } from '../../metrics/runtimeMetricsStore';
 import {
   compareLookSnapshots,
   createLookSnapshot,
-  lookControlsFromSnapshot,
   lookSnapshotFileName,
+  nextLookAbSlot,
+  applyLookSnapshot,
   type LookSnapshot,
 } from '../../diagnostics/lookSnapshot';
 import { downloadJson } from '../../utils/downloadBlob';
@@ -75,6 +76,7 @@ export function VolumeLookCategory({
   const creation = audienceMode === 'creation';
   const profile = VOLUME_QUALITY_PROFILES[quality];
   const [lookSlots, setLookSlots] = useState(loadLookSlots);
+  const [lookHint, setLookHint] = useState<string | null>(null);
   useEffect(() => {
     const sync = () => setLookSlots(loadLookSlots());
     window.addEventListener(LOOK_SLOTS_CHANGE_EVENT, sync);
@@ -92,13 +94,15 @@ export function VolumeLookCategory({
       ...lookSlots,
       [slot]: createLookSnapshot({ controls, label: slot.toUpperCase() }),
     });
+    setLookHint(`Look ${slot.toUpperCase()} mémorisé`);
   };
   const applySlot = (snapshot: LookSnapshot | null) => {
     if (!snapshot) return;
-    for (const [key, value] of Object.entries(lookControlsFromSnapshot(snapshot))) {
-      onChange(key as keyof VolumeControls, value as never);
-    }
+    applyLookSnapshot(snapshot, onChange);
+    setLookHint(`Look ${snapshot.label}`);
   };
+  const swapSlot = nextLookAbSlot(lookSlots, controls);
+  const canSwap = Boolean(lookA && lookB && lookCompare && !lookCompare.identical);
   return (
     <>
       <div className="look-ab-bar" role="group" aria-label="Look A / B">
@@ -138,6 +142,19 @@ export function VolumeLookCategory({
         <button
           type="button"
           className="text-button"
+          disabled={!canSwap || !swapSlot}
+          data-tip="Basculer entre les looks A et B"
+          aria-label="Basculer Look A / B"
+          onClick={() => {
+            if (!swapSlot) return;
+            applySlot(swapSlot === 'a' ? lookA : lookB);
+          }}
+        >
+          ⇄
+        </button>
+        <button
+          type="button"
+          className="text-button"
           disabled={!lookCompare}
           data-tip="Exporter la comparaison JSON (pas de PNG, pas de GPU)"
           onClick={() => {
@@ -148,9 +165,9 @@ export function VolumeLookCategory({
           Δ
         </button>
       </div>
-      {lookCompare && (
-        <p className="control-note control-note--compact" data-tone={lookCompare.identical ? 'ok' : 'warn'}>
-          {lookCompare.summary}
+      {(lookHint || lookCompare) && (
+        <p className="control-note control-note--compact" data-tone={lookCompare?.identical ? 'ok' : 'warn'}>
+          {lookHint ? `${lookHint}${lookCompare ? ` · ${lookCompare.summary}` : ''}` : lookCompare?.summary}
         </p>
       )}
 

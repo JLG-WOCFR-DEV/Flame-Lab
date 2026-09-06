@@ -24,7 +24,8 @@ import {
 import { loadLookSlots, saveLookSlots } from '../workbench/lookSlots';
 import {
   createLookSnapshot,
-  lookControlsFromSnapshot,
+  applyLookSnapshot,
+  nextLookAbSlot,
 } from '../diagnostics/lookSnapshot';
 import {
   loadWorkbenchPreferences,
@@ -264,9 +265,7 @@ export function useWorkbenchChrome({
         run: () => {
           const snapshot = loadLookSlots().a;
           if (!snapshot) return;
-          for (const [key, value] of Object.entries(lookControlsFromSnapshot(snapshot))) {
-            updateVolumeControl(key as keyof VolumeControls, value as never);
-          }
+          applyLookSnapshot(snapshot, updateVolumeControl);
         },
       },
       {
@@ -278,9 +277,7 @@ export function useWorkbenchChrome({
         run: () => {
           const snapshot = loadLookSlots().b;
           if (!snapshot) return;
-          for (const [key, value] of Object.entries(lookControlsFromSnapshot(snapshot))) {
-            updateVolumeControl(key as keyof VolumeControls, value as never);
-          }
+          applyLookSnapshot(snapshot, updateVolumeControl);
         },
       },
       {
@@ -307,6 +304,20 @@ export function useWorkbenchChrome({
             ...slots,
             b: createLookSnapshot({ controls: volumeControls, label: 'B' }),
           });
+        },
+      },
+      {
+        id: 'look-toggle-ab',
+        label: 'Look · basculer A / B',
+        group: 'Look',
+        keywords: ['swap', 'comparer', 'ab'],
+        disabled: !isVolume || !loadLookSlots().a || !loadLookSlots().b,
+        run: () => {
+          const slots = loadLookSlots();
+          const next = nextLookAbSlot(slots, volumeControls);
+          const snapshot = next === 'a' ? slots.a : next === 'b' ? slots.b : null;
+          if (!snapshot) return;
+          applyLookSnapshot(snapshot, updateVolumeControl);
         },
       },
       ...VOLUME_LOOK_PRESETS.map((preset) => ({

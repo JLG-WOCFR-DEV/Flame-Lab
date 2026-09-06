@@ -7,6 +7,8 @@ import {
   createLookSnapshot,
   lookControlsFromSnapshot,
   lookSnapshotFileName,
+  lookSnapshotMatchesControls,
+  nextLookAbSlot,
   parseLookSnapshot,
 } from '../src/diagnostics/lookSnapshot.ts';
 
@@ -89,5 +91,12 @@ assert.equal(restored.temporalDenoise, true);
 assert.equal(parseLookSnapshot(a)?.label, 'A');
 assert.equal(parseLookSnapshot({ method: 'nope' }), null);
 assert.equal(parseLookSnapshot(null), null);
+
+assert.equal(lookSnapshotMatchesControls(a, baseControls), true);
+assert.equal(lookSnapshotMatchesControls(a, bControls), false);
+assert.equal(nextLookAbSlot({ a, b }, baseControls), 'b');
+assert.equal(nextLookAbSlot({ a, b }, bControls), 'a');
+assert.equal(nextLookAbSlot({ a: null, b }, bControls), 'b');
+assert.equal(nextLookAbSlot({ a: null, b: null }, baseControls), null);
 
 console.log('[look-snapshot:behavior] fingerprint, deltas and identical compare verified.');

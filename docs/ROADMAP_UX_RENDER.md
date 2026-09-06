@@ -125,7 +125,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 
 | ID | Proposition | Détail | Effort | Impact |
 |---|---|---|---|---|
-| **D1** | **Look A/B one-click** | Deux slots look + capture PNG côte à côte (déjà look-snapshot partiel). UI simplifiée. | M | Haut |
+| **D1** | **Look A/B one-click** | ✅ Slots A/B + **⇄** / palette. Fingerprints CPU. PNG côte à côte hors tranche. | M | Haut |
 | **D2** | **Preset « 60 Hz look » auto** | Un bouton qui applique Look d’abord + Safe + follow + denoise off + temporal on. | S | Haut |
 | **D3** | **Adaptive ray / scale plus lisible** | ✅ Strip : `27→48` + mode hybrid quand le ray est throttlé. Détail au survol. | S | Moyen |
 | **D4** | **Upscale / RCAS par défaut en Perf** | Scale bas + sharpen on pour netteté perçue sans coût ray. | S | Moyen |

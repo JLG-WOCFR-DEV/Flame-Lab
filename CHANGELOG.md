@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6-alpha.3 — Look A/B one-click D1 — 2026-09-06
+
+### Changé
+
+- Rendu : bouton **⇄** et commande « Look · basculer A / B » pour basculer
+  entre deux looks mémorisés. Fingerprints CPU seulement. Pas de PNG côte à
+  côte, aucun readback GPU.
+
 ## 0.6.6-alpha.3 — bookmarks caméra C3 — 2026-09-06
 
 ### Changé

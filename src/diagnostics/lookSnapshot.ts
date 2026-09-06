@@ -166,6 +166,49 @@ export function lookControlsFromSnapshot(snapshot: LookSnapshot): Partial<Volume
   return { ...snapshot.fingerprint.values };
 }
 
+export function lookSnapshotMatchesControls(
+  snapshot: LookSnapshot,
+  controls: Pick<VolumeControls, LookFingerprintKey> | VolumeControls,
+): boolean {
+  const values = snapshot.fingerprint.values;
+  for (const key of LOOK_FINGERPRINT_KEYS) {
+    const left = values[key];
+    const right = controls[key];
+    const same = typeof left === 'number' && typeof right === 'number'
+      ? Math.abs(finite(left, 0) - finite(right, 0)) < 1e-6
+      : left === right;
+    if (!same) return false;
+  }
+  return true;
+}
+
+/** Slot to apply for one-click A/B: the one that is not the current look. */
+export function nextLookAbSlot(
+  slots: { a: LookSnapshot | null; b: LookSnapshot | null },
+  controls: Pick<VolumeControls, LookFingerprintKey> | VolumeControls,
+): 'a' | 'b' | null {
+  if (slots.a && slots.b) {
+    if (lookSnapshotMatchesControls(slots.a, controls)
+      && !lookSnapshotMatchesControls(slots.b, controls)) {
+      return 'b';
+    }
+    return 'a';
+  }
+  if (slots.a) return 'a';
+  if (slots.b) return 'b';
+  return null;
+}
+
+export function applyLookSnapshot(
+  snapshot: LookSnapshot,
+  onChange: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void,
+): void {
+  const patch = lookControlsFromSnapshot(snapshot);
+  for (const key of LOOK_FINGERPRINT_KEYS) {
+    onChange(key, patch[key] as VolumeControls[typeof key]);
+  }
+}
+
 export function lookSnapshotFileName(label: string, timestamp = new Date()): string {
   const safe = String(label || 'look')
     .toLowerCase()

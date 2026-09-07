@@ -1,11 +1,13 @@
 import { useEffect, useEffectEvent, useMemo, useRef } from 'react';
 import { DialStore, useDialKitController } from 'dialkit';
 import type { FlameControls } from '../types';
+import type { WorkbenchAudienceMode } from '../workbench/workbenchPreferences';
 import {
   descriptorDialKey,
   descriptorDialRange,
   descriptorEpsilon,
   PLANAR_PARAMETER_DESCRIPTORS,
+  shouldHideAdvancedForAudience,
   type NumericParameterDescriptor,
 } from './parameterDescriptors';
 import {
@@ -30,6 +32,7 @@ interface PlanarDialBridgeProps {
     value: FlameControls[Key],
   ) => void;
   folder: PlanarDialFolder;
+  audienceMode?: WorkbenchAudienceMode;
 }
 
 function nearlyEqual(a: number, b: number, eps = 1e-4): boolean {
@@ -67,15 +70,31 @@ const PLANAR_DIAL_SLIDER_KEYS = {
   ],
 } as const satisfies Record<PlanarDialFolder, readonly PlanarDialSliderKey[]>;
 
+function filterPlanarDialConfig<T extends Record<string, unknown>>(
+  config: T,
+  audienceMode: WorkbenchAudienceMode,
+): T {
+  if (audienceMode !== 'creation') return config;
+  const hidden = new Set(
+    Object.values(PLANAR_PARAMETER_DESCRIPTORS)
+      .filter((descriptor) => shouldHideAdvancedForAudience(descriptor, audienceMode))
+      .flatMap((descriptor) => [descriptorDialKey(descriptor), descriptor.dialKey]),
+  );
+  return Object.fromEntries(
+    Object.entries(config).filter(([key]) => !hidden.has(key)),
+  ) as T;
+}
+
 export function PlanarDialBridge({
   controls,
   onChange,
   folder,
+  audienceMode = 'lab',
 }: PlanarDialBridgeProps) {
   const config = useMemo(() => {
     const d = PLANAR_PARAMETER_DESCRIPTORS;
-    if (folder === 'Fluide') {
-      return {
+    const raw = folder === 'Fluide'
+      ? {
         [descriptorDialKey(d.fuelRate)]: descriptorDialRange(d.fuelRate, controls.fuelRate),
         [descriptorDialKey(d.fuelWidth)]: descriptorDialRange(d.fuelWidth, controls.fuelWidth),
         [descriptorDialKey(d.sourceVelocity)]: descriptorDialRange(d.sourceVelocity, controls.sourceVelocity),
@@ -89,16 +108,16 @@ export function PlanarDialBridge({
         [descriptorDialKey(d.cooling)]: descriptorDialRange(d.cooling, controls.cooling),
         [descriptorDialKey(d.velocityDissipation)]: descriptorDialRange(d.velocityDissipation, controls.velocityDissipation),
         [descriptorDialKey(d.scalarDissipation)]: descriptorDialRange(d.scalarDissipation, controls.scalarDissipation),
+      } as const
+      : {
+        [descriptorDialKey(d.flameBrightness)]: descriptorDialRange(d.flameBrightness, controls.flameBrightness),
+        [descriptorDialKey(d.smokeAbsorption)]: descriptorDialRange(d.smokeAbsorption, controls.smokeAbsorption),
+        [descriptorDialKey(d.smokeShadow)]: descriptorDialRange(d.smokeShadow, controls.smokeShadow),
+        [descriptorDialKey(d.exposure)]: descriptorDialRange(d.exposure, controls.exposure),
       } as const;
-    }
-    return {
-      [descriptorDialKey(d.flameBrightness)]: descriptorDialRange(d.flameBrightness, controls.flameBrightness),
-      [descriptorDialKey(d.smokeAbsorption)]: descriptorDialRange(d.smokeAbsorption, controls.smokeAbsorption),
-      [descriptorDialKey(d.smokeShadow)]: descriptorDialRange(d.smokeShadow, controls.smokeShadow),
-      [descriptorDialKey(d.exposure)]: descriptorDialRange(d.exposure, controls.exposure),
-    } as const;
+    return filterPlanarDialConfig(raw, audienceMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [folder]);
+  }, [folder, audienceMode]);
 
   const panelId = PLANAR_DIAL_PANEL_IDS[folder];
   const dial = useDialKitController(folder, config as never, { id: panelId });
@@ -209,7 +228,12 @@ export function PlanarDialBridge({
 
   return (
     <DialKitAccessibleSliderLayer label={`${folder} : réglages clavier`}>
-      {PLANAR_DIAL_SLIDER_KEYS[folder].map((key) => {
+      {PLANAR_DIAL_SLIDER_KEYS[folder]
+        .filter((key) => !shouldHideAdvancedForAudience(
+          PLANAR_PARAMETER_DESCRIPTORS[key],
+          audienceMode,
+        ))
+        .map((key) => {
         const descriptor = PLANAR_PARAMETER_DESCRIPTORS[key];
         return (
           <SliderPrimitive

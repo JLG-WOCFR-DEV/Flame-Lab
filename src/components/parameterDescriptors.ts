@@ -126,26 +126,31 @@ export const PLANAR_PARAMETER_DESCRIPTORS = {
     id: 'burnRate', label: 'Combustion', dialKey: 'combustion', group: 'fluid', backend: 'planar-2d',
     valueKind: 'number', min: 0, max: 40, step: 0.5, digits: 1, changeCost: 'uniform',
     description: 'Vitesse de réaction de combustion.',
+    advanced: true,
   }),
   heatRelease: planarNumber({
     id: 'heatRelease', label: 'Chaleur', dialKey: 'chaleur', group: 'fluid', backend: 'planar-2d',
     valueKind: 'number', min: 0, max: 10, step: 0.1, digits: 1, changeCost: 'uniform',
     description: 'Chaleur libérée par la réaction.',
+    advanced: true,
   }),
   cooling: planarNumber({
     id: 'cooling', label: 'Refroidissement', dialKey: 'refroidissement', group: 'fluid', backend: 'planar-2d',
     valueKind: 'number', min: 0, max: 2, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Dissipation de la température.',
+    advanced: true,
   }),
   velocityDissipation: planarNumber({
     id: 'velocityDissipation', label: 'Dissipation vitesse', dialKey: 'dissipationVitesse', group: 'fluid', backend: 'planar-2d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Dissipation du champ de vitesse.',
+    advanced: true,
   }),
   scalarDissipation: planarNumber({
     id: 'scalarDissipation', label: 'Dissipation scalaire', dialKey: 'dissipationScalaire', group: 'fluid', backend: 'planar-2d',
     valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Dissipation des champs scalaires.',
+    advanced: true,
   }),
   simulationSpeed: planarNumber({
     id: 'simulationSpeed', label: 'Vitesse simulation', dialKey: 'vitesseSim', group: 'fluid', backend: 'planar-2d',

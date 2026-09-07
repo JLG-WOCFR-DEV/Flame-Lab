@@ -159,7 +159,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | **F1** | Même transport app bar (pause, speed, reset) | |
 | **F2** | Même status strip FPS/GPU | |
 | **F3** | Catégories 2D alignées labels (Source / Fluide / Rendu / Solveur) | déjà proches |
-| **F4** | Moins de sliders « lab » en Création 2D | |
+| **F4** | **Moins de sliders lab en Création 2D** | ✅ Création : pas de combustion/dissipation DialKit, pas d’aspect/angle/arrondi obstacle, pas de vue diagnostic. Labo inchangé. |
 
 ---
 

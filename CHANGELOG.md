@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6-alpha.3 — Création 2D allégée F4 — 2026-09-07
+
+### Changé
+
+- Planar2D Création cache les sliders lab (combustion, dissipations,
+  aspect/angle/arrondi d’obstacle, vue diagnostic). Labo les garde. Aucun
+  changement de solveur.
+
 ## 0.6.6-alpha.3 — ombres volume opt-in D7 — 2026-09-06
 
 ### Changé

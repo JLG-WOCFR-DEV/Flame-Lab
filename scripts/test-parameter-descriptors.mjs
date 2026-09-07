@@ -74,7 +74,17 @@ assert.equal(
   true,
 );
 assert.equal(
-  shouldHideAdvancedForAudience(VOLUME_PARAMETER_DESCRIPTORS.raySteps, 'lab'),
+  shouldHideAdvancedForAudience(PLANAR_PARAMETER_DESCRIPTORS.burnRate, 'creation'),
+  true,
+  'combustion 2D reste Labo',
+);
+assert.equal(
+  shouldHideAdvancedForAudience(PLANAR_PARAMETER_DESCRIPTORS.fuelRate, 'creation'),
+  false,
+  'débit 2D reste un levier Création',
+);
+assert.equal(
+  shouldHideAdvancedForAudience(PLANAR_PARAMETER_DESCRIPTORS.burnRate, 'lab'),
   false,
 );
 

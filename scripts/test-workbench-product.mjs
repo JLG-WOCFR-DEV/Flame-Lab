@@ -249,6 +249,15 @@ assert.match(descriptors, /CREATION_HIDES_ADVANCED_PARAMETERS = true/);
 assert.match(descriptors, /shouldHideAdvancedForAudience/);
 assert.match(volumeBridge, /filterDialTree/);
 assert.match(volumeBridge, /shouldHideAdvancedForAudience/);
+assert.match(planarBridge, /shouldHideAdvancedForAudience/);
+assert.match(planarBridge, /filterPlanarDialConfig/);
+assert.match(planarBridge, /audienceMode = 'lab'/);
+assert.match(planarPanel, /const creation = audienceMode === 'creation'/);
+assert.match(planarPanel, /!creation && \(/);
+assert.match(planarPanel, /obstacleRoundness/);
+assert.match(planarPanel, /Vue diagnostic/);
+assert.match(planarPanel, /audienceMode === 'lab' && \(/);
+assert.match(descriptors, /id: 'burnRate'[\s\S]*advanced: true/);
 assert.match(chrome, /look-apply-a/);
 
 const drawer = await read('src/components/WorkbenchProfilerDrawer.tsx');

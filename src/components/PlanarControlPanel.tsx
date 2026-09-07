@@ -20,10 +20,7 @@ import { PLANAR_PANEL_CATEGORIES, type PanelCategoryId } from './panelCategories
 import {
   applyPlanarSmokeProfile,
   DEFAULT_PLANAR_CONTROLS,
-  matchesPlanarPerformanceMode,
   matchesPlanarSmokeProfile,
-  PLANAR_PERFORMANCE_KEYS,
-  PLANAR_PERFORMANCE_VALUES,
   PLANAR_PRESETS,
   PLANAR_SMOKE_PROFILES,
 } from './planarControlPresets';
@@ -72,12 +69,6 @@ function resetPlanarDialGroup(
   }
 }
 
-function activatePlanarPerformanceMode(onChange: PlanarControlPanelProps['onChange']) {
-  for (const key of PLANAR_PERFORMANCE_KEYS) {
-    onChange(key, PLANAR_PERFORMANCE_VALUES[key] as never);
-  }
-}
-
 interface PlanarControlPanelProps {
   controls: FlameControls;
   metrics: SimulationMetrics;
@@ -103,13 +94,13 @@ export function PlanarControlPanel({
   onViewportAppearanceChange,
   audienceMode = 'creation',
 }: PlanarControlPanelProps) {
-  // Backend switch lives in the app bar (single source of truth).
+  // Backend switch, 60 Hz and field reset live in the app bar (F1).
   void onSwitchBackend;
+  void onReset;
   const [panelCategory, setPanelCategory] = useState<PanelCategoryId>('principal');
   const visibleCategory = audienceMode === 'creation' && panelCategory === 'lab'
     ? 'principal'
     : panelCategory;
-  const performanceModeActive = matchesPlanarPerformanceMode(controls);
   const creation = audienceMode === 'creation';
   const panelShellRef = useRef<HTMLDivElement | null>(null);
   usePanelShellWheelScroll(panelShellRef);
@@ -133,23 +124,7 @@ export function PlanarControlPanel({
         <h2 className="panel-shell__title">{activeCategory?.label ?? 'Panneau'}</h2>
       </div>
       {visibleCategory === 'principal' && (
-        <div className="panel-sticky-actions panel-sticky-actions--compact" role="group" aria-label="Actions rapides 2D">
-          <IconButton
-            icon="speed"
-            label="Performance 2D"
-            iconOnly
-            tone={performanceModeActive ? 'primary' : 'secondary'}
-            aria-pressed={performanceModeActive}
-            title="Performance 2D · multigrille allégée"
-            onClick={() => activatePlanarPerformanceMode(onChange)}
-          />
-          <IconButton
-            icon="trash"
-            label="Vider le champ"
-            iconOnly
-            title="Vider le champ"
-            onClick={onReset}
-          />
+        <div className="panel-sticky-actions panel-sticky-actions--compact" role="group" aria-label="Presets scène">
           {Object.entries(PLANAR_PRESETS).map(([name, preset]) => (
             <IconButton
               key={name}

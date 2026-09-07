@@ -156,9 +156,9 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 
 | ID | Proposition | Détail |
 |---|---|---|
-| **F1** | Même transport app bar (pause, speed, reset) | |
-| **F2** | Même status strip FPS/GPU | |
-| **F3** | Catégories 2D alignées labels (Source / Fluide / Rendu / Solveur) | déjà proches |
+| **F1** | **Même transport app bar** | ✅ Pause, vitesse, reset et 60 Hz uniquement en barre. Panneau 2D : presets scène, plus de « Performance 2D » / « Vider le champ ». |
+| **F2** | **Même status strip FPS/GPU** | ✅ Strip commun 2D/3D (FPS, GPU ms, grille live, crop UV). |
+| **F3** | **Catégories 2D alignées** | ✅ Source / Vue / Fluide / Rendu / Solveur (Labo). |
 | **F4** | **Moins de sliders lab en Création 2D** | ✅ Création : pas de combustion/dissipation DialKit, pas d’aspect/angle/arrondi obstacle, pas de vue diagnostic. Labo inchangé. |
 
 ---
@@ -270,8 +270,8 @@ Vague 3 (2026-08-11) : **B4** palette (vitesse, budget, 60 Hz, caméra follow),
 **pastille coût GPU** heuristique, preset 60 Hz dans Principal, damping caméra
 respecte `prefers-reduced-motion`.
 
-Reste ouvert : D5 empty-space/perf moteur, inspecteur solides/domaine, F parité
-chrome 2D plus profonde, G a11y audit complet.
+Reste ouvert : D5 empty-space/perf moteur, inspecteur solides/domaine, G a11y
+audit complet. Phase F (parité châssis 2D) close.
 
 ---
 

@@ -89,6 +89,11 @@ assert.match(build, /PLANAR_PERFORMANCE_VALUES/);
 assert.match(chrome, /look-60hz-planar/);
 assert.doesNotMatch(planarPanel, /'simulationSpeed'/);
 assert.doesNotMatch(planarBridge, /'simulationSpeed'/);
+assert.doesNotMatch(planarPanel, /Performance 2D/);
+assert.doesNotMatch(planarPanel, /Vider le champ/);
+assert.match(planarPanel, /aria-label="Presets scène"/);
+assert.match(appBar, /Réinitialiser la simulation/);
+assert.match(appBar, /Appliquer le preset 60 hertz/);
 
 // Honest 2D copy — densify on by default; rollback strings stay in the off branch.
 assert.match(toolbar, /Au focus, MAC 1024/);

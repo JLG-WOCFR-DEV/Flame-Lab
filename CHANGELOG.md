@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6-alpha.3 — transport 2D en barre F1 — 2026-09-07
+
+### Changé
+
+- Planar2D : reset et preset 60 Hz uniquement dans l’app bar. Le panneau Source
+  garde les presets de scène, plus les doublons « Performance 2D » / « Vider
+  le champ ». Aucun changement de solveur.
+
 ## 0.6.6-alpha.3 — Création 2D allégée F4 — 2026-09-07
 
 ### Changé

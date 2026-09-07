@@ -99,7 +99,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | **B1** | **Barre transport complète** | `[◀ Reset] [⏯] [Speed 0.5×···2×] [timecode simu]` communs 2D/3D. Timecode = `simulatedSeconds` déjà en métriques. | M | Haut |
 | **B2** | **Status strip bas** | ✅ Création : HUD/title masqués ; strip = metrics home. Labo garde le HUD. Profiler drawer inchangé. | M | Haut |
 | **B3** | **Inspecteur contextuel** | ✅ Inspecteur sélection + look rapide uniquement dans l’onglet **Sélection** (plus de bandeau fixe). En Création, une nouvelle sélection ouvre cet onglet. | L | Très haut (perception) |
-| **B7** | **Scène viewport** | ✅ Overlay translucide à gauche : `+ Flamme` direct, primitives et imports dans `+ Objet`, sélectionner / allumer. Max 8 objets/émetteurs, pas une pile d’effets. | M | Haut |
+| **B7** | **Scène viewport** | ✅ Overlay gauche : bibliothèque d’effets (cartes + filtres Feu/Fumée, preview CSS), `+ Flamme` direct, primitives et imports dans `+ Objet`. Max 8. Pas un nouveau solveur. | M | Haut |
 | **B4** | **Command palette enrichie** | ✅ Groupes visibles. Transport, presets, follow, vues debug. | M | Moyen |
 | **B5** | **Thème densité** | Préférence `compact / comfortable` (espacement sliders, hauteur app bar). | S | Moyen |
 | **B6** | **Onboarding 1ère visite** | Overlay 3 bulles : transport, catégories, Création vs Labo. Plus de prose permanente. | S | Moyen |

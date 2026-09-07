@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.6-alpha.3 — bibliothèque d’effets — 2026-09-08
+
+### Ajouté
+
+- Overlay gauche Création 3D : cartes Torche / Brasier / Foyer / Braise / Fumée
+  froide / Panache, filtres Tous·Feu·Fumée, preview CSS statique. Clic = préréglage
+  existant ; spawn flamme au sol si la scène est vide. Pas de Blast, pas de
+  readback GPU. Labo inchangé.
+
 ## 0.6.6-alpha.3 — contraste notes G3 — 2026-09-07
 
 ### Changé

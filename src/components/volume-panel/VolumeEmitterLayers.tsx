@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import type { VolumeEmitterSceneInfo } from '../../types';
+import type { VolumeControls, VolumeEmitterSceneInfo } from '../../types';
+import {
+  resolveEffectLibraryControls,
+  type EffectLibraryEntry,
+} from '../../workbench/effectLibrary';
 import { PanelIcon } from '../ControlPrimitives';
+import { DEFAULT_VOLUME_CONTROLS, VOLUME_PRESETS } from '../volumeControlConfig';
+import { VolumeEffectLibrary } from './VolumeEffectLibrary';
+
+const EFFECT_LIBRARY_BASES = {
+  default: DEFAULT_VOLUME_CONTROLS,
+  torche: VOLUME_PRESETS.Torche,
+  fumee: VOLUME_PRESETS.Fumée,
+} as const;
 
 const LIFECYCLE_LABELS = {
   off: 'Éteint',
@@ -32,6 +44,7 @@ export interface VolumeEmitterLayersProps {
   onAddTeapot: () => void;
   onAddPrimitive: (shape: PrimitiveShape) => void;
   onImportFiles: (files: File[]) => void;
+  onApplyEffect?: (controls: VolumeControls) => void;
 }
 
 function loadOpen(): boolean {
@@ -57,8 +70,10 @@ export function VolumeEmitterLayers({
   onAddTeapot,
   onAddPrimitive,
   onImportFiles,
+  onApplyEffect,
 }: VolumeEmitterLayersProps) {
   const [open, setOpen] = useState(loadOpen);
+  const [activeEffectId, setActiveEffectId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const directoryInputRef = useRef<HTMLInputElement | null>(null);
   const objectMenuRef = useRef<HTMLDetailsElement | null>(null);
@@ -85,6 +100,15 @@ export function VolumeEmitterLayers({
     action();
   };
 
+  const applyLibraryEntry = (entry: EffectLibraryEntry) => {
+    if (!onApplyEffect) return;
+    setActiveEffectId(entry.id);
+    onApplyEffect(resolveEffectLibraryControls(entry, EFFECT_LIBRARY_BASES));
+    if (scene.emitters.length === 0 && entry.spawn === 'ground-flame') {
+      onAddGroundFlame();
+    }
+  };
+
   if (!open) {
     return (
       <aside className="volume-layers volume-layers--collapsed">
@@ -96,7 +120,7 @@ export function VolumeEmitterLayers({
           onClick={() => setOpen(true)}
         >
           <PanelIcon name="flame" size={14} />
-          <span>Scène</span>
+          <span>Effets</span>
           <small>{scene.emitters.length}/{scene.maxEmitters}</small>
         </button>
       </aside>
@@ -104,11 +128,11 @@ export function VolumeEmitterLayers({
   }
 
   return (
-    <aside className="volume-layers" id="volume-layers-panel" aria-label="Scène — objets et émetteurs">
+    <aside className={`volume-layers${onApplyEffect ? ' volume-layers--library' : ''}`} id="volume-layers-panel" aria-label="Scène — objets et émetteurs">
       <header className="volume-layers__header">
         <div>
-          <h2>Scène</h2>
-          <p>{scene.emitters.length}/{scene.maxEmitters}</p>
+          <h2>Effets</h2>
+          <p>{scene.emitters.length}/{scene.maxEmitters} objets</p>
         </div>
         <button
           type="button"
@@ -120,6 +144,10 @@ export function VolumeEmitterLayers({
           Masquer
         </button>
       </header>
+
+      {onApplyEffect && (
+        <VolumeEffectLibrary activeId={activeEffectId} onApply={applyLibraryEntry} />
+      )}
 
       <input
         ref={fileInputRef}
@@ -258,7 +286,7 @@ export function VolumeEmitterLayers({
           );
         })}
         {scene.emitters.length === 0 && (
-          <p className="empty-state">Ajoutez une flamme, un objet ou un GLB.</p>
+          <p className="empty-state">Choisissez un effet, ou + Flamme.</p>
         )}
       </div>
 

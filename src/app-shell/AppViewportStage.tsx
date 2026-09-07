@@ -554,6 +554,7 @@ export function AppViewportStage({
             { label: `Ajouter ${shape}`, key: `emitter:add-primitive:${shape}` },
           )}
           onImportFiles={(files) => { void actions.requestEmitterImport(files); }}
+          onApplyEffect={(controls) => actions.applyPreset(controls)}
         />
       )}
 

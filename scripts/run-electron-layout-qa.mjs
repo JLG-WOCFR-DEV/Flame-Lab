@@ -89,7 +89,7 @@ try {
 
   const sceneOverlay = window.getByRole('complementary', { name: 'Scène — objets et émetteurs' });
   await sceneOverlay.waitFor({ state: 'visible' });
-  await sceneOverlay.getByRole('heading', { name: 'Scène', level: 2 }).waitFor({ state: 'visible' });
+  await sceneOverlay.getByRole('heading', { name: 'Effets', level: 2 }).waitFor({ state: 'visible' });
   assert.match(await sceneOverlay.innerText(), /1\/8/);
   const objectMenu = sceneOverlay.locator('.volume-layers__object-menu');
   const objectMenuTrigger = objectMenu.getByText('+ Objet', { exact: true });

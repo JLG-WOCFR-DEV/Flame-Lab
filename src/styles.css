@@ -1799,7 +1799,7 @@ button { color: inherit; }
 }
 
 .control-panel h2 { margin: 0; font-size: 1.35rem; font-weight: 560; letter-spacing: -0.025em; }
-.panel-copy { margin: 12px 0 0; color: rgba(244,244,245,0.52); font-size: 0.81rem; line-height: 1.55; }
+.panel-copy { margin: 12px 0 0; color: var(--fl-text-muted); font-size: 0.81rem; line-height: 1.55; }
 
 .preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .preset-row--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1915,6 +1915,9 @@ button { color: inherit; }
   color: rgba(var(--fl-accent-rgb), 0.92);
   border-left: 2px solid rgba(var(--fl-accent-rgb), 0.45);
   padding-left: 10px;
+}
+.control-note[data-tone='ok'] {
+  color: var(--fl-ok);
 }
 
 .control-row {
@@ -2214,7 +2217,7 @@ button { color: inherit; }
   font-size: 0.77rem;
 }
 .toggle-row input { accent-color: var(--fl-accent); }
-.control-note { margin: 0; color: rgba(244,244,245,0.4); font-size: 0.67rem; line-height: 1.5; }
+.control-note { margin: 0; color: var(--fl-text-muted); font-size: 0.67rem; line-height: 1.5; }
 
 /* A3: compact help chip — long copy lives in data-tip, not permanent paragraphs. */
 .control-help {
@@ -2230,7 +2233,7 @@ button { color: inherit; }
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.05);
-  color: rgba(244, 244, 245, 0.55);
+  color: var(--fl-text-muted);
   font-size: 0.62rem;
   font-weight: 700;
   line-height: 1;
@@ -2782,7 +2785,7 @@ button:disabled {
 }
 .emitter-instance__actions button:hover { color: #f5c28d; background: #151519; }
 .emitter-instance__actions .remove-button:hover { color: #ffb19e; }
-.empty-state { margin: 0; padding: 14px; color: rgba(244,244,245,0.4); font-size: 0.67rem; text-align: center; }
+.empty-state { margin: 0; padding: 14px; color: var(--fl-text-muted); font-size: 0.67rem; text-align: center; }
 
 .timeline-toolbar {
   display: grid;

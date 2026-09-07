@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.6-alpha.3 — contraste notes G3 — 2026-09-07
+
+### Changé
+
+- Notes, copy de panneau, puces d’aide et empty states utilisent `--fl-text-muted`
+  au lieu d’un gris 40 %. Tone `ok` en vert. Pas de changement de solveur.
+
 ## 0.6.6-alpha.3 — reduced motion G4 — 2026-09-07
 
 ### Changé

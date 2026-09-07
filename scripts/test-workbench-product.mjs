@@ -295,6 +295,9 @@ assert.match(appBar, /Réinitialiser la simulation/);
 assert.match(legend, /debugViewShortcutHint/);
 assert.match(legend, /Légende · /);
 assert.match(styles, /data-density='comfortable'/);
+assert.match(styles, /\.control-note \{[^}]*var\(--fl-text-muted\)/);
+assert.match(styles, /\.control-note\[data-tone='ok'\]/);
+assert.doesNotMatch(styles, /\.control-note \{[^}]*rgba\(244,244,245,0\.4\)/);
 assert.match(styles, /\.workbench-app-bar__realism-select/);
 assert.doesNotMatch(
   styles,

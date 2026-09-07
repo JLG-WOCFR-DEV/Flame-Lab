@@ -170,7 +170,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | **G1** | Tous les icon-buttons : `aria-label` + tooltip clavier |
 | **G2** | Focus ring cohérent (déjà partiel) |
 | **G3** | Contraste notes vs fond (réduire opacity noise) |
-| **G4** | Reduced motion : désactiver afterImage / damping caméra |
+| **G4** | ✅ After-image GPU, damping orbit et easing de suivi coupés si `prefers-reduced-motion`. Document inchangé. |
 | **G5** | Localisation : ne pas geler la structure UI sur des phrases FR longues |
 
 ---

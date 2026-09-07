@@ -319,6 +319,10 @@ assert.match(look, /Courbe tonale/);
 assert.match(look, /Beer–Lambert/);
 assert.match(tone, /aces-contrast-lift-v1/);
 assert.match(renderOps, /uToneContrast/);
+assert.match(renderOps, /prefersReducedMotion/);
+assert.match(renderOps, /temporalActive = Boolean\(controls.temporalDenoise\) && !reducedMotion/);
+assert.match(engine, /syncOrbitDampingToMotionPreference/);
+assert.match(engine, /Number.POSITIVE_INFINITY : followOrbitResponsiveness/);
 assert.doesNotMatch(renderOps, /Beer–Lambert absorption/);
 
 // B3 — selection inspector lives only on the Sélection tab.

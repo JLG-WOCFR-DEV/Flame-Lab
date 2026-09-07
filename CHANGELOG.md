@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.6-alpha.3 — reduced motion G4 — 2026-09-07
+
+### Changé
+
+- Volume3D honore `prefers-reduced-motion` : pas d’after-image GPU, orbit sans
+  inertie, suivi émetteur en un pas. Le document de scène n’est pas modifié.
+
 ## 0.6.6-alpha.3 — transport 2D en barre F1 — 2026-09-07
 
 ### Changé

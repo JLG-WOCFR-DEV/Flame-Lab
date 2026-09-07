@@ -268,6 +268,11 @@ assert.equal(
   true,
   'outside dead-zone still eases',
 );
+const snapCam = new Vector3(10, 4, 10);
+const snapTarget = new Vector3(0, 1, 0);
+const snapDesired = new Vector3(2, 1.4, -1);
+followOrbitTarget(snapCam, snapTarget, snapDesired, 0.016, Number.POSITIVE_INFINITY);
+assert.ok(snapTarget.distanceTo(snapDesired) < 1e-9, 'reduced-motion follow snaps in one step');
 
 // Budget presets (static contract — avoid pulling React/panel deps in Node).
 const configSource = await import('node:fs/promises').then((fs) =>

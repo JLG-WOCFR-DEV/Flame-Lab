@@ -30,6 +30,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { afterImage } from 'three/addons/tsl/display/AfterimageNode.js';
+import { prefersReducedMotion } from '../prefersReducedMotion';
 import { bilateralBlur } from 'three/addons/tsl/display/BilateralBlurNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
@@ -670,7 +671,8 @@ function createDiagnosticOutputNode(host: VolumeRenderHost, view: VolumeDebugVie
 function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
     const controls = host.controlsSnapshot;
     const bloomActive = controls.bloom && controls.bloomStrength > 0.02;
-    const temporalActive = Boolean(controls.temporalDenoise);
+    const reducedMotion = prefersReducedMotion();
+    const temporalActive = Boolean(controls.temporalDenoise) && !reducedMotion;
     const sharpenActive = Boolean(controls.sharpen)
       && (controls.sharpenAmount ?? 0) > 0.02;
     const denoiseMode = controls.denoiseMode === 'gaussian' ? 'gaussian' : 'bilateral';

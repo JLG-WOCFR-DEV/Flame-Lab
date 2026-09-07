@@ -238,6 +238,7 @@ import {
 import {
   resolveVolumeShadowsEnabled,
 } from './volumeShadows';
+import { prefersReducedMotion } from './prefersReducedMotion';
 
 class VolumeFireEngineImpl {
   constructor({
@@ -723,13 +724,7 @@ class VolumeFireEngineImpl {
     // Forbid orbiting under the ground plane (breaks volume raymarch framing).
     this.orbitControls.maxPolarAngle = Math.PI * 0.492;
     this.orbitControls.minPolarAngle = 0.08;
-    const prefersReducedMotion = typeof window !== 'undefined'
-      && typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.orbitControls.enableDamping = !prefersReducedMotion;
-    this.orbitControls.dampingFactor = prefersReducedMotion
-      ? 0
-      : DEFAULT_VOLUME_CAMERA.dampingFactor;
+    this.syncOrbitDampingToMotionPreference();
     this.orbitControls.update();
     this.cameraNavigator = new VolumeCameraNavigator();
     window.addEventListener('keydown', this.cameraNavigator.handleKeyDown);
@@ -3465,14 +3460,25 @@ class VolumeFireEngineImpl {
     const floorY = (Number.isFinite(this.domainBottomY) ? this.domainBottomY : 0) + 0.12;
     if (desired.y < floorY) desired.y = floorY;
     const lift = emitterFollowLift(sizeY, characteristic);
+    const reducedMotion = prefersReducedMotion();
     return followOrbitTarget(
       this.camera.position,
       this.orbitControls.target,
       desired,
       deltaSeconds,
-      followOrbitResponsiveness(characteristic),
+      reducedMotion ? Number.POSITIVE_INFINITY : followOrbitResponsiveness(characteristic),
       Math.min(followOrbitDeadZone(characteristic), lift * 0.22),
     );
+  }
+
+  /** G4 — orbit inertia follows the OS reduced-motion flag, including mid-session toggles. */
+  syncOrbitDampingToMotionPreference() {
+    if (!this.orbitControls) return;
+    const reduced = prefersReducedMotion();
+    const enable = !reduced;
+    if (this.orbitControls.enableDamping === enable) return;
+    this.orbitControls.enableDamping = enable;
+    this.orbitControls.dampingFactor = reduced ? 0 : DEFAULT_VOLUME_CAMERA.dampingFactor;
   }
 
   createResizeObserver() {
@@ -4490,6 +4496,7 @@ class VolumeFireEngineImpl {
       const frameDeltaSeconds = this.previousFrameTime === undefined
         ? 0
         : Math.min(0.05, Math.max(0, (timeMilliseconds - this.previousFrameTime) / 1000));
+      this.syncOrbitDampingToMotionPreference();
       const keyboardCameraChanged = this.cameraNavigator
         ? this.cameraNavigator.update(frameDeltaSeconds, this.camera, this.orbitControls)
         : false;

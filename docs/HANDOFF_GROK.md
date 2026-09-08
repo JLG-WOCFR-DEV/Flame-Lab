@@ -1,4 +1,15 @@
-# Reprise Grok — Flame Lab après recertification V3 Safe
+# Reprise Grok — Flame Lab
+
+## Relais produit et stabilisation du 8 septembre 2026
+
+La mission produit courante est décrite dans
+[le plan détaillé du 8 septembre](HANDOFF_GROK_2026_09_08.md) : état des corrections
+UI/CI, vérification de reprise, Présentation V1 puis protocole A/B. Lire ce plan
+avant de choisir la prochaine tranche. La gate Windows/NVIDIA et les seuils
+historiques restent inchangés. Le worktree contient de nouveaux changements
+non committés ; les préserver.
+
+## Historique : recertification V3 Safe du 5 septembre
 
 Date : 2026-09-05. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 RV1–RV7, diagnostic idle-after et cap de rattrapage sont livrés.
@@ -44,7 +55,7 @@ matrice huit scénarios. Ce n’est pas Windows/NVIDIA.
 
 Safe stationnaire 5×20 s sur `05c194bfb7737eca…` : pass, p95 17,60 ms.
 
-## Première mission (si poursuite)
+## Prochaine campagne GPU dans le contexte du 5 septembre
 
 Matrice 8×2 toujours absente. N0/M0+ exige une décision normative. La
 prochaine gate normative reste

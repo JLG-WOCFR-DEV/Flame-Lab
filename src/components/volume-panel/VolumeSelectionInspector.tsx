@@ -93,132 +93,6 @@ export function VolumeSelectionInspector({
           />
         </div>
       </header>
-      <section className="selection-inspector__section selection-inspector__material" aria-labelledby="selection-material-title">
-        <div className="selection-inspector__section-heading">
-          <h3 id="selection-material-title">Matière</h3>
-          <span>État auteur</span>
-        </div>
-        <label className="selection-inspector__preset">
-          <span>Preset</span>
-          <select
-            value={material.presetId}
-            aria-describedby="selection-material-description selection-material-runtime-note"
-            onChange={(event) => {
-              const next = SURFACE_MATERIAL_PRESETS.find(
-                (candidate) => candidate.id === event.currentTarget.value,
-              );
-              if (next) updateMaterial(createSurfaceMaterialAuthorState(next.id));
-            }}
-          >
-            {SURFACE_MATERIAL_PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id}>{preset.label}</option>
-            ))}
-          </select>
-        </label>
-        <p id="selection-material-description" className="selection-inspector__description">
-          {materialPreset.description}
-        </p>
-        <div className="selection-inspector__material-state">
-          <strong>{materialPreset.combustible ? 'Combustible préparé' : 'Non combustible'}</strong>
-          <span>
-            Charge {Math.round(material.initialFuelLoad * 100)} % · humidité {Math.round(material.initialMoisture * 100)} %
-          </span>
-        </div>
-        <p id="selection-material-runtime-note" className="selection-inspector__runtime-note">
-          Configuration sauvegardée, non simulée tant que le moteur Matériau reste indisponible.
-        </p>
-        {!combustibleSolid && (
-          <p id={inertSolidReasonId} className="selection-inspector__runtime-note">
-            Le support reste inerte : pas de fuel solide ni de pyrolyse. Passez à
-            Personnalisé pour le rendre combustible. Un film liquide déposé sur
-            ce support reste distinct.
-          </p>
-        )}
-        <div className="selection-inspector__sliders selection-inspector__sliders--material">
-          <Slider
-            label="Charge initiale"
-            value={material.initialFuelLoad}
-            min={0}
-            max={1}
-            step={0.01}
-            digits={2}
-            unit=" rel."
-            disabled={!combustibleSolid}
-            describedBy={combustibleSolid ? undefined : inertSolidReasonId}
-            onChange={(value) => updateMaterial({ initialFuelLoad: value })}
-          />
-          <Slider
-            label="Humidité initiale"
-            value={material.initialMoisture}
-            min={0}
-            max={1}
-            step={0.01}
-            digits={2}
-            unit=" rel."
-            onChange={(value) => updateMaterial({ initialMoisture: value })}
-          />
-        </div>
-        {audienceMode === 'lab' && (
-          <details className="selection-inspector__advanced">
-            <summary>Réponse au feu · avancé</summary>
-            <p>Coefficients réduits, bornés et non calibrés.</p>
-            <div className="selection-inspector__sliders">
-              <Slider
-                label="Seuil d’allumage"
-                value={resolvedMaterial.ignitionThreshold}
-                min={0}
-                max={1}
-                step={0.01}
-                digits={2}
-                unit=" rel."
-                disabled={!combustibleSolid}
-                describedBy={combustibleSolid ? undefined : inertSolidReasonId}
-                onChange={(value) => updateOverride('ignitionThreshold', value)}
-              />
-              <Slider
-                label="Vitesse pyrolyse"
-                value={resolvedMaterial.pyrolysisRatePerSecond}
-                min={0}
-                max={4}
-                step={0.01}
-                digits={2}
-                unit=" /s"
-                disabled={!combustibleSolid}
-                describedBy={combustibleSolid ? undefined : inertSolidReasonId}
-                onChange={(value) => updateOverride('pyrolysisRatePerSecond', value)}
-              />
-              <Slider
-                label="Inertie thermique"
-                value={resolvedMaterial.heatCapacity}
-                min={0.1}
-                max={5}
-                step={0.05}
-                digits={2}
-                unit=" rel."
-                onChange={(value) => updateOverride('heatCapacity', value)}
-              />
-              <Slider
-                label="Effet de l’eau"
-                value={resolvedMaterial.waterCooling}
-                min={0}
-                max={4}
-                step={0.01}
-                digits={2}
-                unit=" rel."
-                onChange={(value) => updateOverride('waterCooling', value)}
-              />
-            </div>
-            <button
-              type="button"
-              className="text-button selection-inspector__material-reset"
-              disabled={Object.keys(material.overrides).length === 0}
-              onClick={() => updateMaterial({ overrides: {} })}
-            >
-              Réinitialiser les coefficients
-            </button>
-          </details>
-        )}
-      </section>
       <section className="selection-inspector__section selection-inspector__source" aria-labelledby="selection-source-title">
         <div className="selection-inspector__section-heading">
           <h3 id="selection-source-title">Source VFX</h3>
@@ -263,6 +137,134 @@ export function VolumeSelectionInspector({
           />
         </div>
       </section>
+      <details className="selection-inspector__material" open={audienceMode === 'lab' ? true : undefined}>
+        <summary>
+          <span>Matière</span>
+          <small>{materialPreset.label} · non simulée</small>
+        </summary>
+        <div className="selection-inspector__material-content">
+          <label className="selection-inspector__preset">
+            <span>Preset</span>
+            <select
+              value={material.presetId}
+              aria-describedby="selection-material-description selection-material-runtime-note"
+              onChange={(event) => {
+                const next = SURFACE_MATERIAL_PRESETS.find(
+                  (candidate) => candidate.id === event.currentTarget.value,
+                );
+                if (next) updateMaterial(createSurfaceMaterialAuthorState(next.id));
+              }}
+            >
+              {SURFACE_MATERIAL_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>{preset.label}</option>
+              ))}
+            </select>
+          </label>
+          <p id="selection-material-description" className="selection-inspector__description">
+            {materialPreset.description}
+          </p>
+          <div className="selection-inspector__material-state">
+            <strong>{materialPreset.combustible ? 'Combustible préparé' : 'Non combustible'}</strong>
+            <span>
+              Charge {Math.round(material.initialFuelLoad * 100)} % · humidité {Math.round(material.initialMoisture * 100)} %
+            </span>
+          </div>
+          <p id="selection-material-runtime-note" className="selection-inspector__runtime-note">
+            Configuration sauvegardée, non simulée tant que le moteur Matériau reste indisponible.
+          </p>
+          {!combustibleSolid && (
+            <p id={inertSolidReasonId} className="selection-inspector__runtime-note">
+              Le support reste inerte : pas de fuel solide ni de pyrolyse. Passez à
+              Personnalisé pour le rendre combustible. Un film liquide déposé sur
+              ce support reste distinct.
+            </p>
+          )}
+          <div className="selection-inspector__sliders selection-inspector__sliders--material">
+            <Slider
+              label="Charge initiale"
+              value={material.initialFuelLoad}
+              min={0}
+              max={1}
+              step={0.01}
+              digits={2}
+              unit=" rel."
+              disabled={!combustibleSolid}
+              describedBy={combustibleSolid ? undefined : inertSolidReasonId}
+              onChange={(value) => updateMaterial({ initialFuelLoad: value })}
+            />
+            <Slider
+              label="Humidité initiale"
+              value={material.initialMoisture}
+              min={0}
+              max={1}
+              step={0.01}
+              digits={2}
+              unit=" rel."
+              onChange={(value) => updateMaterial({ initialMoisture: value })}
+            />
+          </div>
+          {audienceMode === 'lab' && (
+            <details className="selection-inspector__advanced">
+              <summary>Réponse au feu · avancé</summary>
+              <p>Coefficients réduits, bornés et non calibrés.</p>
+              <div className="selection-inspector__sliders">
+                <Slider
+                  label="Seuil d’allumage"
+                  value={resolvedMaterial.ignitionThreshold}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  digits={2}
+                  unit=" rel."
+                  disabled={!combustibleSolid}
+                  describedBy={combustibleSolid ? undefined : inertSolidReasonId}
+                  onChange={(value) => updateOverride('ignitionThreshold', value)}
+                />
+                <Slider
+                  label="Vitesse pyrolyse"
+                  value={resolvedMaterial.pyrolysisRatePerSecond}
+                  min={0}
+                  max={4}
+                  step={0.01}
+                  digits={2}
+                  unit=" /s"
+                  disabled={!combustibleSolid}
+                  describedBy={combustibleSolid ? undefined : inertSolidReasonId}
+                  onChange={(value) => updateOverride('pyrolysisRatePerSecond', value)}
+                />
+                <Slider
+                  label="Inertie thermique"
+                  value={resolvedMaterial.heatCapacity}
+                  min={0.1}
+                  max={5}
+                  step={0.05}
+                  digits={2}
+                  unit=" rel."
+                  onChange={(value) => updateOverride('heatCapacity', value)}
+                />
+                <Slider
+                  label="Effet de l’eau"
+                  value={resolvedMaterial.waterCooling}
+                  min={0}
+                  max={4}
+                  step={0.01}
+                  digits={2}
+                  unit=" rel."
+                  onChange={(value) => updateOverride('waterCooling', value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="text-button selection-inspector__material-reset"
+                disabled={Object.keys(material.overrides).length === 0}
+                onClick={() => updateMaterial({ overrides: {} })}
+              >
+                Réinitialiser les coefficients
+              </button>
+            </details>
+          )}
+        </div>
+      </details>
     </section>
   );
 }

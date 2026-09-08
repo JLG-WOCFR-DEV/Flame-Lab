@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   EFFECT_LIBRARY,
   EFFECT_LIBRARY_FILTERS,
@@ -14,6 +14,7 @@ export interface VolumeEffectLibraryProps {
 }
 
 export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryProps) {
+  const filterGroupName = useId();
   const [filter, setFilter] = useState<EffectLibraryFilter>('all');
   const [query, setQuery] = useState('');
   const visible = useMemo(
@@ -23,13 +24,13 @@ export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryPr
 
   return (
     <section className="volume-fx-library" aria-label="Bibliothèque d’effets">
-      <p className="volume-fx-library__lede">Point de départ visuel. Pas un nouveau solveur.</p>
+      <p className="volume-fx-library__lede">Choisissez un effet, puis ajustez son apparence.</p>
       <label className="volume-fx-library__search">
         <span className="visually-hidden">Rechercher un effet</span>
         <input
           type="search"
           value={query}
-          placeholder="Chercher un départ…"
+          placeholder="Rechercher un effet…"
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => setQuery(event.currentTarget.value)}
@@ -37,16 +38,20 @@ export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryPr
       </label>
       <div className="volume-fx-library__filters" role="radiogroup" aria-label="Catégorie d’effet">
         {EFFECT_LIBRARY_FILTERS.map((item) => (
-          <button
+          <label
             key={item.id}
-            type="button"
-            role="radio"
-            aria-checked={filter === item.id}
             data-active={filter === item.id ? 'true' : 'false'}
-            onClick={() => setFilter(item.id)}
           >
+            <input
+              className="visually-hidden"
+              type="radio"
+              name={filterGroupName}
+              value={item.id}
+              checked={filter === item.id}
+              onChange={() => setFilter(item.id)}
+            />
             {item.label}
-          </button>
+          </label>
         ))}
       </div>
       <div className="volume-fx-library__grid">
@@ -60,7 +65,6 @@ export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryPr
               data-active={selected ? 'true' : 'false'}
               aria-pressed={selected}
               aria-label={`${entry.label}, ${entry.category === 'fire' ? 'feu' : 'fumée'}. ${entry.hint}`}
-              data-tip={entry.hint}
               onClick={() => onApply(entry)}
             >
               <span
@@ -70,7 +74,7 @@ export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryPr
               />
               <span className="volume-fx-card__meta">
                 <strong>{entry.label}</strong>
-                <small>{entry.category === 'fire' ? 'Feu' : 'Fumée'}</small>
+                <small>{entry.hint}</small>
               </span>
             </button>
           );

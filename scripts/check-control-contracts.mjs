@@ -52,7 +52,7 @@ assert.match(primitives, /slider\.setAttribute\('aria-hidden', 'true'\)/);
 assert.match(primitives, /new MutationObserver\(sync\)/);
 assert.match(primitives, /directInput\.setAttribute\('aria-label', `Saisie directe : \$\{label\}`\)/);
 assert.doesNotMatch(primitives, /role=["']slider["']/);
-assert.match(styles, /\.dialkit-inline-host \.dialkit-slider-label\s*\{[\s\S]*?right:\s*88px/);
+assert.match(styles, /\.dialkit-inline-host \.dialkit-slider-label\s*\{[^}]*inset-inline-end:\s*88px/);
 assert.match(styles, /\.dialkit-inline-host \.dialkit-slider-value\s*\{[\s\S]*?width:\s*6\.5ch/);
 assert.match(styles, /\.dialkit-accessible-sliders\s*\{[\s\S]*?pointer-events:\s*none/);
 assert.match(styles, /\.dialkit-accessible-slider:focus-within\s*\{[\s\S]*?clip-path:\s*none[\s\S]*?pointer-events:\s*auto/);

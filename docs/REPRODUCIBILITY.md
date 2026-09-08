@@ -130,7 +130,8 @@ npm ci
 npm run validate:project
 npm run typecheck
 npm run build
-npm run preview
+portly status --json
+# Réutiliser le serveur sain du projet ; sinon le démarrer via Portly.
 ```
 
 Pour la chaîne shader :
@@ -139,3 +140,71 @@ Pour la chaîne shader :
 SLANGC=/path/to/slangc npm run shader:build
 git diff --exit-code -- src/shaders/generated
 ```
+
+## 9. Deux périmètres d’intégrité
+
+### Sources du dépôt
+
+Après revue des changements et avant de préparer un livrable :
+
+```bash
+npm run integrity:write
+npm run integrity:check
+```
+
+Le manifeste racine conserve le format `SHA256  chemin/relatif` et est trié
+par chemin. Les mêmes octets produisent le même manifeste. Il est vérifiable
+dans une copie source sans `.git` ni `node_modules`, sur Node seul.
+Les fins de ligne des textes sont fixées à LF par `.gitattributes` ; aucune
+normalisation n’a lieu pendant le hashing. Les binaires sont hashés tels quels.
+
+Exclusions **à la racine** : `.git`, `node_modules`, `dist`, `release-electron`,
+`.vite`, `.shader-build`, `coverage`, `artifacts`, `output`, `.playwright-cli`,
+`.impeccable`. Sous `validation-artifacts`, seul `README.md` est une source.
+Les `.DS_Store`, fichiers `*.log` et `*.tsbuildinfo` sont exclus ; les dossiers
+`references/upstream/threejs-r185/.source.tmp-*` le sont aussi.
+Le manifeste racine ne se hashe pas lui-même. Les sources imbriquées telles que
+`src/output/example.ts` restent contrôlées. Cette politique est explicite et
+indépendante de `.gitignore`, de `.git/info/exclude` et de la configuration Git
+personnelle ; toute nouvelle sortie locale exige une décision de périmètre.
+
+Les fichiers manquants, supplémentaires ou altérés dans ce périmètre font
+échouer le contrôle. La CI vérifie ce manifeste sans le réécrire. Les binaires
+Electron et les rapports locaux autrefois présents dans ce fichier sont
+conservés sur disque, mais ne sont plus présentés comme des sources clonables.
+
+### Dossier livrable exact
+
+Utiliser un staging **neuf**, distinct de la racine du dépôt, contenant seulement
+les fichiers à distribuer. Exemple pour le build web déjà produit :
+
+```bash
+staging_dir=$(mktemp -d /tmp/flame-lab-delivery.XXXXXX)
+cp -R dist "$staging_dir/dist"
+npm run integrity:package:write -- "$staging_dir"
+npm run integrity:package:check -- "$staging_dir"
+```
+
+Le second manifeste est écrit **à côté de** `dist`, pas dedans. Distribuer le
+dossier staging entier. Après extraction, vérifier avec les scripts du dépôt :
+
+```bash
+npm run integrity:package:check -- /chemin/vers/le/dossier-extrait
+```
+
+Le mode package ne reprend aucune exclusion des sources : fichiers cachés,
+logs, binaires, rapports et manifestes imbriqués sont inclus. Seul son propre
+`MANIFEST.sha256` racine est exclu. Les dossiers vides, droits Unix et dates ne
+font pas partie de ce format. Les fichiers sont hashés en flux pour ne pas
+charger une archive entière en mémoire. Ne pas modifier le staging pendant
+la génération, la vérification ou l’archivage.
+
+Les deux modes refusent explicitement les liens symboliques et fichiers non
+réguliers, les chemins ambigus/absolus/traversants, doublons et manifestes vides.
+Pour macOS, placer les ZIP/DMG produits par le packager dans le staging ; ne pas
+passer une `.app` dépliée contenant des liens de frameworks. Ne pas suivre ou
+aplatir silencieusement ces liens. Le mode package refuse de cibler la racine
+du dépôt, même via un alias de son chemin.
+
+Cette séparation ne remplace ni `flame-lab-build.json`, ni les checksums de
+bundles `.flame-scene`, ni les manifests de campagnes Windows/NVIDIA.

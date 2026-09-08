@@ -94,7 +94,7 @@ scripts/
 │                                        conservation, parité CPU et résidus manufacturés
 ├── compile-shaders.mjs                 compilation Slang → WGSL Planar2D
 ├── generate-emitter-fixture.mjs        génération déterministe de la fixture
-└── generate-manifest.mjs               manifeste SHA-256 du paquet
+└── generate-manifest.mjs               manifestes SHA-256 source et livrable
 
 shaders/                                sources Slang Planar2D
 src/shaders/generated/                  artefacts WGSL Planar2D

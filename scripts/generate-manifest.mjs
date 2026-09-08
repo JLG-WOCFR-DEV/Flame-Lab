@@ -1,46 +1,14 @@
 #!/usr/bin/env node
-import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { integrityOptions, writeManifest } from './lib/integrity.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const output = resolve(root, 'MANIFEST.sha256');
-const ignoredDirectories = new Set([
-  'node_modules',
-  'dist',
-  '.git',
-  '.vite',
-  '.shader-build',
-  'coverage',
-  'artifacts',
-]);
-const ignoredFiles = new Set(['MANIFEST.sha256', '.DS_Store']);
-
-function walk(directory) {
-  const files = [];
-  for (const entry of readdirSync(directory).sort()) {
-    if (ignoredDirectories.has(entry) || entry.startsWith('.source.tmp-')) continue;
-    const absolute = resolve(directory, entry);
-    const stat = statSync(absolute);
-    if (stat.isDirectory()) files.push(...walk(absolute));
-    else {
-      const path = relative(root, absolute).replaceAll('\\', '/');
-      if (!ignoredFiles.has(path) && !path.endsWith('.log') && !path.endsWith('.tsbuildinfo')) {
-        files.push(absolute);
-      }
-    }
-  }
-  return files;
+try {
+  const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const { root, scope } = integrityOptions(process.argv.slice(2), projectRoot);
+  const count = await writeManifest(root, scope);
+  console.log(`[integrity:write] ${scope}: ${count} files recorded in ${root}/MANIFEST.sha256.`);
+} catch (error) {
+  console.error(`[integrity:write] ${error.message}`);
+  process.exitCode = 1;
 }
-
-const lines = walk(root)
-  .map((file) => {
-    const hash = createHash('sha256').update(readFileSync(file)).digest('hex');
-    const path = relative(root, file).replaceAll('\\', '/');
-    return `${hash}  ${path}`;
-  })
-  .sort();
-
-writeFileSync(output, `${lines.join('\n')}\n`);
-console.log(`[integrity:write] ${lines.length} files recorded in MANIFEST.sha256.`);

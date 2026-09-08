@@ -388,12 +388,19 @@ const effectLibraryUi = await read('src/components/volume-panel/VolumeEffectLibr
 assert.match(effectLibrary, /filterEffectLibrary/);
 assert.match(effectLibrary, /resolveEffectLibraryControls/);
 assert.doesNotMatch(effectLibrary, /blast/);
-assert.match(effectLibraryUi, /Chercher un départ/);
+assert.match(effectLibraryUi, /placeholder="Rechercher un effet…"/);
 assert.match(effectLibraryUi, /volume-fx-card__preview/);
 assert.match(styles, /volume-fx-library/);
 assert.match(styles, /\.panel-category-nav__item:focus-visible \{[^}]*outline:\s*2px solid var\(--fl-accent\)/);
 assert.doesNotMatch(panel, /Émetteurs de la scène/);
 assert.doesNotMatch(panel, /<VolumeSelectionInspector[\s\S]*<div className="panel-shell__scroll"/);
 assert.match(await read('src/components/panelCategories.ts'), /label: 'Sélection'/);
+assert.match(stage, /id="presentation-exit"/);
+assert.match(stage, /presentationActive \? 'select' : interactionTool/);
+assert.match(appBar, /Présentation/);
+assert.match(appBar, /Revenir à l’édition/);
+assert.match(build, /viewportVolumeControls/);
+assert.match(chrome, /applyPresentationViewportControls/);
+assert.doesNotMatch(prefs, /presentationActive/);
 
 console.log('[workbench-product:behavior] A0–A6 + B + C2/C3 source contracts passed.');

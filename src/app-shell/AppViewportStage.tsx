@@ -89,7 +89,9 @@ export interface AppViewportStageProps {
   /** Création = quiet chrome (status strip owns metrics); Labo = full HUD. */
   audienceMode?: 'creation' | 'lab';
   debugLegendVisible?: boolean;
+  presentationActive?: boolean;
   onDebugLegendVisibleChange?: (visible: boolean) => void;
+  onExitPresentation?: () => void;
   onCameraFollowChange?: (enabled: boolean) => void;
   createDebugSnapshot(): AgentDebugSnapshot;
   setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
@@ -230,7 +232,9 @@ export function AppViewportStage({
   profilerDrawerOpen = false,
   audienceMode = 'creation',
   debugLegendVisible = true,
+  presentationActive = false,
   onDebugLegendVisibleChange,
+  onExitPresentation,
   onCameraFollowChange,
   createDebugSnapshot,
   setStatus,
@@ -248,6 +252,7 @@ export function AppViewportStage({
     'Choisissez un outil puis visez un objet visible.',
   );
   const [interactionPreparing, setInteractionPreparing] = useState(false);
+  const chromeTool = presentationActive ? 'select' : interactionTool;
   const interactionWarmupGenerationRef = useRef(0);
   const selectionInteractionSerialRef = useRef(0);
   const captureGpuPassProfile = useCallback(async (options?: { sampleCount?: number }) => {
@@ -401,6 +406,7 @@ export function AppViewportStage({
       data-background-pattern={appearance.pattern}
       data-audience={audienceMode}
       data-quiet-chrome={quietChrome ? 'true' : 'false'}
+      data-presentation={presentationActive ? 'true' : 'false'}
       style={viewportStyle}
       aria-label="Simulation WebGPU de flamme"
     >
@@ -444,11 +450,25 @@ export function AppViewportStage({
       </Suspense>
       <div className="viewport-backdrop-pattern" aria-hidden="true" />
 
+      {presentationActive && (
+        <button
+          id="presentation-exit"
+          type="button"
+          className="presentation-exit"
+          data-tip="Revenir à l’édition (Échap)"
+          aria-label="Revenir à l’édition (Échap)"
+          aria-keyshortcuts="Escape"
+          onClick={onExitPresentation}
+        >
+          Revenir à l’édition
+        </button>
+      )}
+
       {isVolume && (
         <ViewportInteractionSurface
-          tool={interactionTool}
+          tool={chromeTool}
           settings={interactionSettings}
-          disabled={operationBlocksSurface || interactionPreparing}
+          disabled={operationBlocksSurface || interactionPreparing || presentationActive}
           volumeRef={volumeViewportRef}
           onCommit={commitInteractionStroke}
           onNotice={setInteractionNotice}
@@ -456,7 +476,7 @@ export function AppViewportStage({
       )}
 
       <div className="viewport-overlay-top">
-        {!quietChrome && (
+        {!quietChrome && !presentationActive && (
           <ViewportTitle
             isVolume={isVolume}
             metricsStore={metricsStore}
@@ -466,7 +486,7 @@ export function AppViewportStage({
         )}
         {/* Création: metrics live in the bottom status strip (quieter viewport).
             Labo / Profiler drawer: full PerformanceHud. */}
-        {!quietChrome && (
+        {!quietChrome && !presentationActive && (
           <Suspense fallback={null}>
             <PerformanceHud
               backend={backend}
@@ -484,6 +504,7 @@ export function AppViewportStage({
         )}
       </div>
 
+      {!presentationActive && (
       <ViewportToolbar
         backend={backend}
         volumeRef={volumeViewportRef}
@@ -505,10 +526,11 @@ export function AppViewportStage({
           }
           : undefined}
       />
+      )}
 
-      {isVolume && (
+      {isVolume && !presentationActive && (
         <ViewportInteractionPalette
-          tool={interactionTool}
+          tool={chromeTool}
           settings={interactionSettings}
           realism={state.realism}
           notice={interactionNotice}
@@ -521,7 +543,7 @@ export function AppViewportStage({
         />
       )}
 
-      {isVolume && (
+      {isVolume && !presentationActive && (
         <VolumeEmitterLayers
           scene={state.emitterScene}
           onSelect={(emitterId) => actions.issueEmitterCommand({ kind: 'select', emitterId })}
@@ -574,7 +596,7 @@ export function AppViewportStage({
           slice={isVolume
             ? `${volumeControls.sliceAxis.toUpperCase()} · ${Math.round(volumeControls.slicePosition * 100)} % · gain ${volumeControls.diagnosticGain.toFixed(2)}`
             : undefined}
-          visible={debugLegendVisible}
+          visible={debugLegendVisible && !presentationActive}
           onHide={() => onDebugLegendVisibleChange?.(false)}
           onShow={() => onDebugLegendVisibleChange?.(true)}
         />

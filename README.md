@@ -14,6 +14,10 @@ rattrapage ; voir [HANDOFF_GROK.md](docs/HANDOFF_GROK.md). La gate
 Windows/NVIDIA reste
 `0.6.6-browser-scripted-rigid-motion-campaign-validation`.
 
+Le [bilan produit, UX et rendu du 8 septembre 2026](docs/AUDIT_PRODUCT_2026_09_08.md)
+documente les corrections locales, les captures comparatives et les prochaines
+fonctionnalités proposées.
+
 ## Démarrage
 
 Prérequis : Node.js 22.12 ou supérieur et un navigateur WebGPU accessible sur `localhost` ou en HTTPS.
@@ -161,9 +165,9 @@ L’onglet **Sélection** sépare maintenant **Matière** de **Source VFX** : pr
 charge initiale et humidité sont sauvegardés dans le document logique v3,
 tandis que les coefficients avancés restent repliés en mode Labo. Les scènes
 v1/v2 sans champ matière migrent vers une matière non combustible, sans
-activation physique implicite ; RV4 doit encore ignorer les clés matière
-futures présentes dans une ancienne scène et RV5 protéger le preset Non
-combustible des overrides contradictoires. Le conteneur `.flame-scene` reste
+activation physique implicite. RV4 ignore les clés matière futures présentes
+dans une ancienne scène et RV5 protège le preset Non combustible des
+overrides contradictoires. Le conteneur `.flame-scene` reste
 en version 2.
 La palette du viewport permet de viser un objet avec Allumer, Eau ou
 Combustible. Ces gestes modifient la source VFX entière et une zone locale du
@@ -710,3 +714,11 @@ Elle doit valider le warp rigide, la vitesse de paroi, le free-slip/no-slip rela
 ```
 
 Cette gate doit exécuter les cinq préréglages sur Windows 11, Chrome/Edge et NVIDIA, archiver les rapports JSON et PNG, vérifier la restauration et effectuer un soak de dix minutes.
+
+### Intégrité reproductible
+
+Le manifeste racine vérifie les **sources**, y compris après un clone sans les
+sorties locales. Les paquets ont un manifeste séparé dans un staging exact :
+voir [la politique CI](docs/CI_POLICY.md) et [le protocole d’intégrité](docs/REPRODUCIBILITY.md#9-deux-périmètres-dintégrité).
+Le [plan de relais Grok du 8 septembre](docs/HANDOFF_GROK_2026_09_08.md) décrit
+les prochaines tranches UX et les précautions de capture A/B.

@@ -19,12 +19,13 @@ function sliceBetween(source, startMarker, endMarker) {
 const topOverlay = sliceBetween(
   stage,
   '<div className="viewport-overlay-top">',
-  '</div>\n\n      <ViewportToolbar',
+  '<ViewportToolbar',
 );
 assert.match(topOverlay, /<ViewportTitle/);
 assert.match(topOverlay, /<PerformanceHud/);
 
 assert.match(stage, /ViewportToolbar/);
+assert.match(stage, /id="presentation-exit"/);
 assert.match(appBar, /workbench-app-bar__backend/);
 assert.match(appBar, /onSimulationSpeedChange/);
 assert.match(appBar, /simulationSpeed/);
@@ -98,6 +99,30 @@ assert.doesNotMatch(
   `${stage}\n${styles}`,
   /\b(?:GPUBuffer|GPUTexture|mapAsync|copyTextureToBuffer)\b/,
   'le contrat responsive ne doit ajouter aucune ressource ou lecture GPU',
+);
+
+assert.match(styles, /\.app-shell\[data-presentation='true'\] \.app-shell__body/);
+assert.match(styles, /\.viewport-shell\[data-presentation='true'\] > \.presentation-exit\s*\{/);
+assert.match(
+  styles,
+  /\.viewport-shell\[data-presentation='true'\] > \.presentation-exit\s*\{[\s\S]*?position:\s*absolute/,
+);
+assert.match(styles, /\.workbench-app-bar__presentation .workbench-app-bar__presentation-label \{[\s\S]*?display:\s*inline/);
+assert.doesNotMatch(
+  styles,
+  /\.presentation-exit[^{]*\{[^}]*transition\s*:/,
+);
+assert.match(
+  styles,
+  /presentation compact: bound the canvas to the window/,
+);
+assert.match(
+  styles,
+  /@media \(max-width: 900px\)[\s\S]*?\.app-shell\[data-presentation='true'\][\s\S]*?height:\s*100dvh/,
+);
+assert.match(
+  styles,
+  /@media \(max-width: 900px\)[\s\S]*?presentation compact: bound the canvas to the window[\s\S]*?minmax\(0, 1fr\)/,
 );
 
 assert.match(styles, /--font-sans:\s*Inter,/);

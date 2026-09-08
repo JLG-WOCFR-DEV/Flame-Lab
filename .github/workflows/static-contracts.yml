@@ -18,11 +18,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+          cache: npm
       - name: Versions
         run: |
           node --version
           npm --version
+      - name: Install exactly from lockfile
+        run: npm ci
       - name: Project contracts
         run: npm run validate:project
-      - name: Archive integrity
+      - name: Source integrity
         run: npm run integrity:check

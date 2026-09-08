@@ -40,6 +40,7 @@ assert.equal(defaults.profilerDrawerOpen, false);
 assert.equal(defaults.onboardingDismissed, false);
 assert.equal(defaults.density, 'compact');
 assert.equal(defaults.debugLegendVisible, true);
+assert.equal('presentationActive' in defaults, false);
 
 saveWorkbenchPreferences({
   audienceMode: 'lab',
@@ -65,6 +66,7 @@ assert.equal(corrupted.debugLegendVisible, true);
 
 const app = await readFile(resolve(root, 'src/App.tsx'), 'utf8');
 const shell = await readFile(resolve(root, 'src/app-shell/AppShell.tsx'), 'utf8');
+const chrome = await readFile(resolve(root, 'src/hooks/useWorkbenchChrome.ts'), 'utf8');
 const solids = await readFile(resolve(root, 'src/components/volume-panel/VolumeSolidsCategory.tsx'), 'utf8');
 const panel = await readFile(resolve(root, 'src/components/VolumeControlPanel.tsx'), 'utf8');
 
@@ -72,6 +74,9 @@ assert.match(app, /useWorkbenchChrome/);
 assert.match(shell, /WorkbenchAppBar/);
 assert.match(shell, /CommandPalette/);
 assert.match(shell, /WorkbenchProfilerDrawer/);
+assert.match(chrome, /togglePresentation/);
+assert.match(chrome, /presentationActive/);
+assert.match(shell, /data-presentation=\{appBar\.presentationActive/);
 assert.match(panel, /audienceMode/);
 assert.match(panel, /category\.id !== 'lab'/);
 assert.match(solids, /Réglages/);

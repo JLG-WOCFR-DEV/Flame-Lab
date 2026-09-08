@@ -1,6 +1,7 @@
 import type { BackendMode, VolumeQuality } from '../types';
 import {
   VOLUME_REALISM_OPTIONS,
+  resolveVolumeRealism,
   volumeRealismFallbackMessage,
   type VolumeRealismModelId,
   type VolumeRealismResolution,
@@ -28,11 +29,13 @@ export interface WorkbenchAppBarProps {
   density: WorkbenchDensity;
   profilerDrawerOpen: boolean;
   helpOpen: boolean;
+  presentationActive: boolean;
   onOpenCommandPalette: () => void;
   onOpenHelp: () => void;
   onToggleAudienceMode: () => void;
   onToggleDensity?: () => void;
   onToggleProfilerDrawer: () => void;
+  onTogglePresentation: () => void;
   onTogglePause: () => void;
   onToggleEmission?: () => void;
   onSimulationSpeedChange: (speed: number) => void;
@@ -66,11 +69,13 @@ export function WorkbenchAppBar({
   density,
   profilerDrawerOpen,
   helpOpen,
+  presentationActive,
   onOpenCommandPalette,
   onOpenHelp,
   onToggleAudienceMode,
   onToggleDensity,
   onToggleProfilerDrawer,
+  onTogglePresentation,
   onTogglePause,
   onToggleEmission,
   onSimulationSpeedChange,
@@ -92,7 +97,13 @@ export function WorkbenchAppBar({
           <PanelIcon name="flame" size={14} />
           <strong>Flame Lab</strong>
         </div>
-        <nav className="workbench-app-bar__backend" aria-label="Backend">
+        <nav
+          className="workbench-app-bar__backend"
+          aria-label="Backend"
+          data-presentation-hide="true"
+          hidden={presentationActive}
+          inert={presentationActive ? true : undefined}
+        >
           <button
             type="button"
             data-active={backend === 'planar2d' ? 'true' : 'false'}
@@ -125,6 +136,8 @@ export function WorkbenchAppBar({
               type="button"
               className="workbench-app-bar__icon-btn"
               disabled={busy}
+              data-presentation-hide="true"
+              hidden={presentationActive}
               data-tip="Réinitialiser la simulation (champs GPU)"
               aria-label="Réinitialiser la simulation"
               onClick={onResetSimulation}
@@ -145,6 +158,11 @@ export function WorkbenchAppBar({
             <span className="workbench-app-bar__label">{paused ? 'Play' : 'Pause'}</span>
           </button>
 
+          <span
+            data-presentation-hide="true"
+            hidden={presentationActive}
+            inert={presentationActive ? true : undefined}
+          >
           <label className="workbench-app-bar__speed" data-tip="Vitesse de simulation (2D et 3D)">
             <span className="workbench-app-bar__speed-value tabular-nums">
               {simulationSpeed.toFixed(2)}×
@@ -169,8 +187,14 @@ export function WorkbenchAppBar({
           >
             {formatSimTimecode(simulatedSeconds)}
           </span>
+          </span>
         </div>
 
+        <span
+          data-presentation-hide="true"
+          hidden={presentationActive}
+          inert={presentationActive ? true : undefined}
+        >
         {isVolume && onToggleEmission && (
           <button
             type="button"
@@ -227,7 +251,9 @@ export function WorkbenchAppBar({
             >
               {VOLUME_REALISM_OPTIONS.map((option) => (
                 <option key={option.id} value={option.id}>
-                  {option.compactLabel} · {option.costLabel}
+                  {option.compactLabel} · {resolveVolumeRealism(option.id).fallbackReason
+                    ? 'Indisponible'
+                    : option.costLabel}
                 </option>
               ))}
             </select>
@@ -249,9 +275,32 @@ export function WorkbenchAppBar({
             <span className="workbench-app-bar__label">60 Hz</span>
           </button>
         )}
+        </span>
       </div>
 
       <div className="workbench-app-bar__cluster workbench-app-bar__cluster--end">
+        <button
+          type="button"
+          className="workbench-app-bar__presentation"
+          data-active={presentationActive ? 'true' : 'false'}
+          data-tip={presentationActive
+            ? 'Revenir à l’édition (Échap)'
+            : 'Masquer les panneaux et les guides'}
+          aria-pressed={presentationActive}
+          aria-keyshortcuts={presentationActive ? 'Escape' : undefined}
+          aria-label={presentationActive ? 'Revenir à l’édition (Échap)' : 'Présentation'}
+          onClick={onTogglePresentation}
+        >
+          <PanelIcon name="eye" size={13} />
+          <span className="workbench-app-bar__presentation-label">
+            {presentationActive ? 'Revenir à l’édition' : 'Présentation'}
+          </span>
+        </button>
+        <span
+          data-presentation-hide="true"
+          hidden={presentationActive}
+          inert={presentationActive ? true : undefined}
+        >
         {onToggleDensity && (
           <button
             type="button"
@@ -315,6 +364,7 @@ export function WorkbenchAppBar({
         >
           <kbd>⌘K</kbd>
         </button>
+        </span>
       </div>
     </header>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CommandPaletteItem } from '../components/CommandPalette';
 import {
   cyclePlanarDebugView,
@@ -34,6 +34,13 @@ import {
   type WorkbenchDensity,
   type WorkbenchPreferences,
 } from '../workbench/workbenchPreferences';
+import {
+  applyPresentationViewportControls,
+  hasPriorityEscapeConsumer,
+  isCaptureChromeBlocking,
+  presentationToggleBlocked,
+  shouldExitPresentationOnEscape,
+} from '../workbench/presentationMode';
 
 function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -71,11 +78,80 @@ export function useWorkbenchChrome({
   const [prefs, setPrefs] = useState<WorkbenchPreferences>(loadWorkbenchPreferences);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [presentationActive, setPresentationActive] = useState(false);
+  const pointerActiveRef = useRef(false);
+  const previousFocusRef = useRef<Element | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => saveWorkbenchPreferences(prefs), 120);
     return () => window.clearTimeout(timer);
   }, [prefs]);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest('.flame-canvas')) {
+        pointerActiveRef.current = true;
+      }
+    };
+    const onPointerUp = () => {
+      pointerActiveRef.current = false;
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, []);
+
+  const viewportVolumeControls = useMemo(
+    () => (presentationActive
+      ? applyPresentationViewportControls(volumeControls)
+      : volumeControls),
+    [presentationActive, volumeControls],
+  );
+
+  const requestSetPresentation = useCallback((next: boolean) => {
+    if (presentationToggleBlocked({
+      busyAny,
+      pointerActive: pointerActiveRef.current,
+      captureActive: isCaptureChromeBlocking(),
+    })) return;
+    if (next === presentationActive) return;
+    if (next) {
+      previousFocusRef.current = document.activeElement;
+      setCommandPaletteOpen(false);
+      setHelpOpen(false);
+    }
+    setPresentationActive(next);
+  }, [busyAny, presentationActive]);
+
+  const togglePresentation = useCallback(() => {
+    requestSetPresentation(!presentationActive);
+  }, [presentationActive, requestSetPresentation]);
+
+  const exitPresentation = useCallback(() => {
+    requestSetPresentation(false);
+  }, [requestSetPresentation]);
+
+  useEffect(() => {
+    if (!presentationActive) {
+      const previous = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus();
+      }
+      return undefined;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById('presentation-exit')?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [presentationActive]);
 
   const setAudienceMode = useCallback((mode: WorkbenchAudienceMode) => {
     setPrefs((current) => ({ ...current, audienceMode: mode }));
@@ -205,6 +281,15 @@ export function useWorkbenchChrome({
         hint: 'P',
         keywords: ['perf', 'session', 'hud'],
         run: toggleProfilerDrawer,
+      },
+      {
+        id: 'toggle-presentation',
+        label: presentationActive ? 'Revenir à l’édition' : 'Présentation',
+        group: 'Workbench',
+        hint: presentationActive ? 'Échap' : undefined,
+        keywords: ['présentation', 'plein écran', 'chrome', 'édition', 'guides'],
+        disabled: busyAny,
+        run: togglePresentation,
       },
       {
         id: 'toggle-density',
@@ -495,6 +580,7 @@ export function useWorkbenchChrome({
           label: 'Capture HQ (défauts)',
           group: 'Rendu',
           keywords: ['screenshot', 'png', 'seed'],
+          disabled: presentationActive,
           run: () => setVolumeCaptureToken((token) => token + 1),
         },
         {
@@ -605,10 +691,12 @@ export function useWorkbenchChrome({
     prefs.density,
     prefs.debugLegendVisible,
     prefs.profilerDrawerOpen,
+    presentationActive,
     setAudienceMode,
     setPlanarResetToken,
     setVolumeCaptureToken,
     togglePause,
+    togglePresentation,
     toggleProfilerDrawer,
     updatePlanarControl,
     updateVolumeControl,
@@ -657,6 +745,19 @@ export function useWorkbenchChrome({
       }
       if (commandPaletteOpen) return;
       if (isEditableKeyboardTarget(event.target)) return;
+
+      if (event.key === 'Escape') {
+        if (!shouldExitPresentationOnEscape({
+          presentationActive,
+          helpOpen,
+          commandPaletteOpen,
+          modalDialogOpen: hasPriorityEscapeConsumer(),
+          defaultPrevented: event.defaultPrevented,
+        })) return;
+        event.preventDefault();
+        exitPresentation();
+        return;
+      }
 
       if (meta && event.key.toLowerCase() === 'z') {
         if (!isVolume || busyAny) return;
@@ -742,9 +843,11 @@ export function useWorkbenchChrome({
     busyAny,
     commandPaletteOpen,
     dismissOnboarding,
+    exitPresentation,
     helpOpen,
     isVolume,
     prefs.profilerDrawerOpen,
+    presentationActive,
     planarControls.debugView,
     toggleAudienceMode,
     togglePause,
@@ -781,6 +884,8 @@ export function useWorkbenchChrome({
     onboardingDismissed: prefs.onboardingDismissed,
     density: prefs.density,
     debugLegendVisible: prefs.debugLegendVisible,
+    presentationActive,
+    viewportVolumeControls,
     setDensity,
     toggleDensity,
     setDebugLegendVisible,
@@ -795,6 +900,8 @@ export function useWorkbenchChrome({
     toggleProfilerDrawer,
     setProfilerDrawerOpen,
     togglePause,
+    togglePresentation,
+    exitPresentation,
     paused,
     backend,
   };

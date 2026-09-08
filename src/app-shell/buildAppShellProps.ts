@@ -64,8 +64,12 @@ export interface BuildAppShellPropsInput {
     dismissOnboarding: () => void;
     density: AppShellProps['appBar']['density'];
     debugLegendVisible: boolean;
+    presentationActive: boolean;
+    viewportVolumeControls: VolumeControls;
     toggleDensity: () => void;
     setDebugLegendVisible: (visible: boolean) => void;
+    togglePresentation: () => void;
+    exitPresentation: () => void;
   };
   createDebugSnapshot: () => AgentDebugSnapshot;
   setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
@@ -128,6 +132,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       density: workbench.density,
       profilerDrawerOpen: workbench.profilerDrawerOpen,
       helpOpen: workbench.helpOpen,
+      presentationActive: workbench.presentationActive,
       onToggleDensity: workbench.toggleDensity,
       onOpenCommandPalette: () => {
         workbench.dismissOnboarding();
@@ -139,6 +144,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
         if (!workbench.profilerDrawerOpen) workbench.dismissOnboarding();
         workbench.toggleProfilerDrawer();
       },
+      onTogglePresentation: workbench.togglePresentation,
       onTogglePause: workbench.togglePause,
       onToggleEmission: isVolume
         ? () => updateVolumeControl('emissionEnabled', !volumeControls.emissionEnabled)
@@ -238,7 +244,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       metricsStore,
       planarControls,
       planarResetToken,
-      volumeControls,
+      volumeControls: workbench.viewportVolumeControls,
       volumeQuality,
       volumeCaptureToken,
       volumeViewportRef,
@@ -250,7 +256,9 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       profilerDrawerOpen: workbench.profilerDrawerOpen,
       audienceMode: workbench.audienceMode,
       debugLegendVisible: workbench.debugLegendVisible,
+      presentationActive: workbench.presentationActive,
       onDebugLegendVisibleChange: workbench.setDebugLegendVisible,
+      onExitPresentation: workbench.exitPresentation,
       onCameraFollowChange: (enabled) => updateVolumeControl('cameraFollowEmitter', enabled),
       createDebugSnapshot,
       setStatus,
@@ -260,6 +268,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       appearance: viewportAppearance,
       onAppearanceChange: setViewportAppearance,
       audienceMode: workbench.audienceMode,
+      presentationActive: workbench.presentationActive,
       operation: operationView,
       planar: {
         controls: planarControls,

@@ -86,13 +86,14 @@ export function AppShell({
       data-drawer={profilerDrawer.open ? 'open' : 'closed'}
       data-audience={appBar.audienceMode}
       data-density={appBar.density}
+      data-presentation={appBar.presentationActive ? 'true' : 'false'}
     >
       <WorkbenchAppBar {...appBar} />
       <div className="app-shell__body">
         <AppViewportStage {...viewport} />
         <AppControlWorkspace {...controls} />
       </div>
-      <WorkbenchProfilerDrawer open={profilerDrawer.open} onClose={profilerDrawer.onClose}>
+      <WorkbenchProfilerDrawer open={profilerDrawer.open && !appBar.presentationActive} onClose={profilerDrawer.onClose}>
         {profilerDrawer.audienceMode === 'creation' ? (
           <Suspense fallback={(
             <p className="drawer-lazy-status" role="status" aria-live="polite">

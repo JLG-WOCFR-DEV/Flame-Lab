@@ -41,6 +41,7 @@ export interface AppControlWorkspaceProps {
   appearance: ViewportAppearance;
   onAppearanceChange: (appearance: ViewportAppearance) => void;
   audienceMode: WorkbenchAudienceMode;
+  presentationActive?: boolean;
   operation: {
     active: VolumeOperationToken | null;
     busy: VolumeOperationBusyState;
@@ -181,6 +182,7 @@ export function AppControlWorkspace({
   appearance,
   onAppearanceChange,
   audienceMode,
+  presentationActive = false,
   operation,
   planar,
   volume,
@@ -191,6 +193,8 @@ export function AppControlWorkspace({
       className="control-panel"
       data-baseline-busy={operationBlocksSurface ? 'true' : 'false'}
       data-audience={audienceMode}
+      hidden={presentationActive}
+      inert={presentationActive ? true : undefined}
     >
       <Suspense fallback={<ControlPanelFallback />}>
         {isVolume ? (

@@ -32,10 +32,17 @@ jobs:
           npm run typecheck
           npm run build
           npm run integrity:check
+      - name: Record and verify the delivered bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/flame-lab-delivery"
+          cp -R dist "$RUNNER_TEMP/flame-lab-delivery/dist"
+          npm run integrity:package:write -- "$RUNNER_TEMP/flame-lab-delivery"
+          npm run integrity:package:check -- "$RUNNER_TEMP/flame-lab-delivery"
       - name: Upload production bundle
         uses: actions/upload-artifact@v4
         with:
           name: flame-lab-dist-${{ github.sha }}
-          path: dist
+          path: ${{ runner.temp }}/flame-lab-delivery
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7

@@ -1,13 +1,16 @@
 # État de l’art — look du feu / fumée volumétrique temps réel
 
 Document compagnon de [`STATE_OF_THE_ART_VOLUME_FIRE.md`](./STATE_OF_THE_ART_VOLUME_FIRE.md).  
+Relevé produit et sources revérifiées le 2026-09-08 :
+[`AUDIT_PRODUCT_2026_09_08.md`](./AUDIT_PRODUCT_2026_09_08.md).
 Focus : **netteté perçue**, anti-banding, anti-flou — ce que font jeux et outils
 pro, et ce que Flame Lab peut encore gagner sans gate multi-GPU.
 
 Statut runtime (0.6.6-alpha.3+) : presets look **Doux / Netteté / Cinéma**,
 denoise spatial **bilatéral** (défaut) ou Gaussian 0,85×, denoise **temporel**
 after-image GPU, RCAS (`sharpen`), soft-edge adaptatif au `renderScale`,
-blue-noise offset, détail snoise, Safe 24 steps · scale 0,58.
+blue-noise offset sur les profils de fidélité, détail snoise, Safe 40 steps · scale 0,42
+(cibles auteur ; le mode adaptatif peut réduire les valeurs effectives).
 
 ## 1. Ce que l’œil lit comme « réaliste »
 
@@ -37,7 +40,9 @@ Sources : Scratchapixel, Vertex Fragment (clouds), Unity volume threads, STBN.
 4. **STBN** (spatiotemporal blue noise, Heitz / Wolfe) : grain plus agréable
    que white noise à bas sample count.
 
-Flame Lab : blue-noise 64² + IGN, poids 0,9 / 0,1 ; steps profil + hybrid.
+Flame Lab : blue-noise 64² + IGN, poids 0,9 / 0,1 sur le chemin de fidélité ;
+le chemin interactif `cheapVolumeSampling` utilise un milieu de pas fixe (0,5)
+pour éviter le fourmillement à basse résolution. Steps profil + hybrid.
 
 ### 2.2 Anti-flou / netteté
 
@@ -85,8 +90,8 @@ Flame Lab : bilatéral (défaut) ou Gaussian 0,85×, after-image opt-in, RCAS op
 | Preset | Intent | Leviers |
 |---|---|---|
 | **Doux** | confort grain | denoise **bilatéral** on, pas de RCAS |
-| **Netteté** | lecture panache | denoise off, temporel on, RCAS, 32 steps, scale 0,72, policy fixed |
-| **Cinéma** | capture | 42 steps, scale 0,85, temporel + RCAS discret |
+| **Netteté** | lecture panache | denoise off, temporel on, RCAS, 56 steps, scale 0,72, policy fixed |
+| **Cinéma** | capture | 72 steps, scale 0,85, temporel + RCAS discret, corps noir |
 
 Ils ne touchent **pas** grille collision ni domaine.
 

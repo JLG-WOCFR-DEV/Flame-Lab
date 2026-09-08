@@ -28,6 +28,8 @@ src/
 │   ├── collisionDiagnostics.worker.ts  analyse hors thread principal
 │   ├── RigidMotionDiagnosticsClient.ts Worker/fallback du diagnostic de paroi mobile
 │   ├── rigidMotionDiagnostics.worker.ts analyse relative fluide/paroi hors thread principal
+│   ├── lookSnapshot.ts                 empreintes look JSON (CPU)
+│   ├── lookImageComparison.ts          protocole A/B image `frozen-look-image-pair-v1` (CPU)
 │   └── exportVolumeReport.ts           rapport runtime JSON `schemaVersion: 25`
 ├── gpu/
 │   ├── createGpuRuntime.ts             adapter/device et feature gates
@@ -92,6 +94,7 @@ scripts/
 │                                        contrat moteur/UI/report du diagnostic runtime
 ├── test-small-cell-gpu-rhs-diagnostics.mjs
 │                                        conservation, parité CPU et résidus manufacturés
+├── test-look-image-comparison.mjs      admission A/B image et sidecar frozen-look-image-pair-v1
 ├── compile-shaders.mjs                 compilation Slang → WGSL Planar2D
 ├── generate-emitter-fixture.mjs        génération déterministe de la fixture
 └── generate-manifest.mjs               manifestes SHA-256 source et livrable

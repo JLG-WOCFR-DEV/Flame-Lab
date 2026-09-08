@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6-alpha.3 — anneau de focus G2 — 2026-09-08
+
+### Changé
+
+- Rail de catégories et champ de la palette ⌘K gardent l’anneau `focus-visible`.
+  Le canvas reste sans outline au repos. Pas de changement de solveur.
+
+
 ## 0.6.6-alpha.3 — bibliothèque d’effets — 2026-09-08
 
 ### Ajouté

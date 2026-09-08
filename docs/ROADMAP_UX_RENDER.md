@@ -168,7 +168,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | ID | Proposition |
 |---|---|
 | **G1** | Tous les icon-buttons : `aria-label` + tooltip clavier |
-| **G2** | Focus ring cohérent (déjà partiel) |
+| **G2** | ✅ Focus ring : rail catégories + palette ⌘K en `focus-visible` (`--fl-accent`). Canvas idle inchangé. |
 | **G3** | ✅ Notes / copy / empty states : `--fl-text-muted` au lieu du gris 40 %. Tone `ok` lisible. |
 | **G4** | ✅ After-image GPU, damping orbit et easing de suivi coupés si `prefers-reduced-motion`. Document inchangé. |
 | **G5** | Localisation : ne pas geler la structure UI sur des phrases FR longues |

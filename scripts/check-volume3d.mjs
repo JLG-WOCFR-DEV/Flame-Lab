@@ -150,6 +150,8 @@ for (const token of [
   'gpuRenderP95Ms',
   'async captureFrame(',
   'async captureHighQualityFrameBlob(',
+  'async captureLookComparisonBlobPair(',
+  'this.lookComparisonCaptureInProgress',
   "this.hybridPolicyOverride = 'capture'",
   'this.deterministicFrameCaptureInProgress = true',
   'this.uRenderFrameIndex.value = options.seed',

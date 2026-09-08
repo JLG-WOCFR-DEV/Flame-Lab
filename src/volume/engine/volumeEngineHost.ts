@@ -256,6 +256,14 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   domainMetricKey: string;
   snapshotPromise: Promise<unknown> | null;
   snapshotCaptureInProgress: boolean;
+  deterministicFrameCaptureInProgress: boolean;
+  lookComparisonCaptureInProgress: boolean;
+  lookComparisonEngineLock: boolean;
+  lookComparisonInvalidated: string | null;
+  lookComparisonPendingResize: { width: number; height: number } | null;
+  lookComparisonGeneration: number;
+  lookComparisonFaulted: boolean;
+  gpuDeviceLost: boolean;
   dragControls: EngineAny;
   interactionRaycaster: THREE.Raycaster;
   interactionPointerNdc: THREE.Vector2;
@@ -448,7 +456,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   lastActiveEmitterSlots: number;
   lastResolveDispatched: boolean;
 
-  assertAlive(): void;
+  assertAlive(options?: { allowLookComparison?: boolean }): void;
   getControls(): VolumeControls;
   applyControls(...args: EngineAny[]): EngineAny;
   getImportedEmitterTargetSize(): number;

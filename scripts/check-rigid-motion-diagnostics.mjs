@@ -91,7 +91,7 @@ requireTokens(documentation, 'RIGID_MOVING_WALL_DIAGNOSTICS.md', [
 ]);
 
 const animationLoopStart = engine.indexOf('this.renderer.setAnimationLoop');
-const animationLoopEnd = engine.indexOf('\n  assertAlive()', animationLoopStart);
+const animationLoopEnd = engine.indexOf('\n  assertAlive(', animationLoopStart);
 const animationLoop = engine.slice(animationLoopStart, animationLoopEnd);
 for (const forbidden of [
   'measureRigidMotionBoundaryDiagnostics(',

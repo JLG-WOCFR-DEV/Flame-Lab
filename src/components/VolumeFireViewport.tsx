@@ -42,6 +42,10 @@ import type {
 import { assertVolumeProfileSupported, VOLUME_QUALITY_PROFILES } from '../volume/quality';
 import type { HighQualityCaptureOptions } from '../volume/highQualityCapture';
 import type {
+  LookComparisonCaptureInput,
+  LookComparisonCaptureResult,
+} from '../volume/lookComparisonCapture';
+import type {
   CaptureGpuPassProfileOptions,
   GpuPassProfileReport,
 } from '../diagnostics/gpuPassProfiler';
@@ -80,6 +84,9 @@ export interface VolumeFireViewportHandle {
   ) => (VolumeInteractionCapsuleState & { outcome: QueueInteractionStrokeOutcome }) | null;
   captureGpuPassProfile: (options?: CaptureGpuPassProfileOptions) => Promise<GpuPassProfileReport>;
   captureHighQualityFrame: (options?: HighQualityCaptureOptions) => Promise<string>;
+  captureLookComparisonBlobPair: (
+    input: Omit<LookComparisonCaptureInput, 'host'>,
+  ) => Promise<LookComparisonCaptureResult>;
   resetCameraPose: () => boolean;
   panCameraByViewportDelta: (
     deltaX: number,
@@ -252,6 +259,11 @@ function useVolumeFireRuntime({
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour la capture HQ.');
       return await engine.captureHighQualityFrame(controlsRef.current, options);
+    },
+    captureLookComparisonBlobPair: async (input) => {
+      const engine = engineRef.current;
+      if (!engine) throw new Error('Volume3D n’est pas encore prêt pour la comparaison A/B.');
+      return await engine.captureLookComparisonBlobPair(input);
     },
     resetCameraPose: () => {
       const engine = engineRef.current;

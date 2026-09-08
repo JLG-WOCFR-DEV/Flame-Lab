@@ -239,6 +239,8 @@ import {
   resolveVolumeShadowsEnabled,
 } from './volumeShadows';
 import { prefersReducedMotion } from './prefersReducedMotion';
+import { sha256Hex } from '../scene/checksum';
+import { captureLookComparisonBlobPair as runLookComparisonCapture } from './lookComparisonCapture';
 
 class VolumeFireEngineImpl {
   constructor({
@@ -489,7 +491,20 @@ class VolumeFireEngineImpl {
     this.draggedEmitterId = null;
     this.snapshotCaptureInProgress = false;
     this.deterministicFrameCaptureInProgress = false;
+    this.lookComparisonCaptureInProgress = false;
+    this.lookComparisonEngineLock = false;
+    this.lookComparisonInvalidated = null;
+    this.lookComparisonPendingResize = null;
+    this.lookComparisonGeneration = 1;
+    this.lookComparisonFaulted = false;
+    this.gpuDeviceLost = false;
     this.hybridPolicyOverride = null;
+    void this.device.lost.then((info) => {
+      this.gpuDeviceLost = true;
+      if (this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
+        this.lookComparisonInvalidated = info?.reason === 'destroyed' ? 'dispose' : 'device-lost';
+      }
+    });
     this.snapshotPromise = null;
     this.lastFieldMigrationReport = null;
     const collisionCacheBudgetMiB = Math.min(
@@ -2728,6 +2743,9 @@ class VolumeFireEngineImpl {
 
   async captureFieldSnapshot() {
     this.assertAlive();
+    if (this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
+      throw new Error('Une comparaison look A/B Volume3D est déjà en cours.');
+    }
     if (this.snapshotPromise) return this.snapshotPromise;
     this.snapshotCaptureInProgress = true;
     this.snapshotPromise = (async () => {
@@ -3487,23 +3505,41 @@ class VolumeFireEngineImpl {
       const rectangle = this.canvas.getBoundingClientRect();
       const width = Math.max(1, Math.floor(rectangle.width));
       const height = Math.max(1, Math.floor(rectangle.height));
-      const previousSize = this.canvasWidth > 0 && this.canvasHeight > 0
-        ? `${this.canvasWidth}×${this.canvasHeight}`
-        : null;
-      if (width !== this.canvasWidth || height !== this.canvasHeight) {
-        this.gpuResources.recordResize(previousSize
-          ? `viewport ${previousSize} → ${width}×${height}`
-          : `initialisation viewport ${width}×${height}`);
+      if (this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
+        if (width !== this.canvasWidth || height !== this.canvasHeight) {
+          this.lookComparisonInvalidated = 'resize';
+          this.lookComparisonPendingResize = { width, height };
+        }
+        return;
       }
-      this.canvasWidth = width;
-      this.canvasHeight = height;
-      this.camera.aspect = width / height;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(width, height, false);
+      this.applyViewportSize(width, height);
     };
     this.resizeObserver = new ResizeObserver(resize);
     this.resizeObserver.observe(this.canvas);
     resize();
+  }
+
+  applyViewportSize(width, height, { record = true } = {}) {
+    const previousSize = this.canvasWidth > 0 && this.canvasHeight > 0
+      ? `${this.canvasWidth}×${this.canvasHeight}`
+      : null;
+    if (record && (width !== this.canvasWidth || height !== this.canvasHeight)) {
+      this.gpuResources.recordResize(previousSize
+        ? `viewport ${previousSize} → ${width}×${height}`
+        : `initialisation viewport ${width}×${height}`);
+    }
+    this.canvasWidth = width;
+    this.canvasHeight = height;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+  }
+
+  applyLookComparisonPendingResize() {
+    const pending = this.lookComparisonPendingResize;
+    this.lookComparisonPendingResize = null;
+    if (!pending || this.disposed || this.gpuDeviceLost) return;
+    this.applyViewportSize(pending.width, pending.height);
   }
 
   applyControls(controls, forcePostProcessing = false) {
@@ -3850,6 +3886,9 @@ class VolumeFireEngineImpl {
    */
   captureGpuPassProfile(options = {}) {
     this.assertAlive();
+    if (this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
+      return Promise.reject(new Error('Une comparaison look A/B Volume3D est déjà en cours.'));
+    }
     if (!this.capabilities.timestampQuery) {
       return Promise.reject(new Error(
         'La capture par passes exige timestamp-query sur cet adaptateur.',
@@ -4183,7 +4222,12 @@ class VolumeFireEngineImpl {
     requestedOptions = {},
   ) {
     this.assertAlive();
-    if (this.snapshotCaptureInProgress || this.deterministicFrameCaptureInProgress) {
+    if (
+      this.snapshotCaptureInProgress
+      || this.deterministicFrameCaptureInProgress
+      || this.lookComparisonCaptureInProgress
+      || this.lookComparisonEngineLock
+    ) {
       throw new Error('Un export ou readback Volume3D est déjà en cours.');
     }
     const savedControls = { ...this.controlsSnapshot };
@@ -4264,7 +4308,7 @@ class VolumeFireEngineImpl {
 
   async bakeDeterministicFlipbook(requestedOptions = {}) {
     this.assertAlive();
-    if (this.snapshotCaptureInProgress) {
+    if (this.snapshotCaptureInProgress || this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
       throw new Error('Un export ou readback Volume3D est déjà en cours.');
     }
     const {
@@ -4419,6 +4463,7 @@ class VolumeFireEngineImpl {
 
   reset({ rewindTimeline = true } = {}) {
     this.assertAlive();
+    this.lookComparisonFaulted = false;
     this.rigidMotionCampaignGeneration += 1;
     this.stopScriptedRigidMotion({ restoreBase: true, announce: false });
     this.discardInteractionCapsules();
@@ -4490,6 +4535,13 @@ class VolumeFireEngineImpl {
 
     this.renderer.setAnimationLoop((timeMilliseconds) => {
       if (this.disposed) return;
+      if (
+        this.lookComparisonCaptureInProgress
+        || this.deterministicFrameCaptureInProgress
+        || this.lookComparisonFaulted
+      ) {
+        return;
+      }
       const frameCpuStart = performance.now();
       const controls = this.getControls();
       this.applyControls(controls);
@@ -4951,15 +5003,208 @@ class VolumeFireEngineImpl {
     });
   }
 
-  assertAlive() {
+  assertAlive(options = {}) {
     if (this.disposed) {
       throw new Error('VolumeFireEngine a été détruit pendant son initialisation.');
     }
+    if (
+      !options.allowLookComparison
+      && (this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock)
+    ) {
+      throw new Error('Une comparaison look A/B Volume3D est déjà en cours.');
+    }
+  }
+
+  createLookComparisonHost() {
+    const engine = this;
+    return {
+      acquireEngineLock() {
+        if (
+          engine.lookComparisonEngineLock
+          || engine.lookComparisonCaptureInProgress
+          || engine.snapshotCaptureInProgress
+          || engine.deterministicFrameCaptureInProgress
+          || engine.lookComparisonFaulted
+        ) {
+          return false;
+        }
+        engine.lookComparisonEngineLock = true;
+        engine.lookComparisonCaptureInProgress = true;
+        engine.lookComparisonInvalidated = null;
+        engine.lookComparisonLiveControls = { ...engine.controlsSnapshot };
+        return true;
+      },
+      releaseEngineLock() {
+        engine.lookComparisonEngineLock = false;
+        engine.lookComparisonCaptureInProgress = false;
+        engine.lookComparisonLiveControls = null;
+      },
+      isDisposed() {
+        return engine.disposed === true;
+      },
+      isDeviceLost() {
+        return engine.gpuDeviceLost === true;
+      },
+      generation() {
+        return engine.lookComparisonGeneration;
+      },
+      snapshotRestorableState() {
+        return {
+          controls: { ...engine.controlsSnapshot },
+          hybridPolicyOverride: engine.hybridPolicyOverride,
+          hybridBudget: engine.hybridBudget ? { ...engine.hybridBudget } : null,
+          lastEffectiveRaySteps: engine.lastEffectiveRaySteps,
+          adaptiveRayActive: engine.adaptiveRayActive,
+          lastEffectiveRenderScale: engine.lastEffectiveRenderScale,
+          lastRenderScaleAppliedAt: engine.lastRenderScaleAppliedAt,
+          renderFrameIndex: engine.uRenderFrameIndex.value,
+          cameraPosition: engine.camera.position.clone(),
+          cameraQuaternion: engine.camera.quaternion.clone(),
+          fov: engine.camera.fov,
+          near: engine.camera.near,
+          far: engine.camera.far,
+          aspect: engine.camera.aspect,
+          orbitTarget: engine.orbitControls.target.clone(),
+          orbitEnabled: engine.orbitControls.enabled,
+          dragEnabled: engine.dragControls?.enabled ?? false,
+        };
+      },
+      freeze() {
+        engine.lookComparisonCaptureInProgress = true;
+        if (engine.orbitControls) engine.orbitControls.enabled = false;
+        if (engine.dragControls) engine.dragControls.enabled = false;
+        engine.cameraNavigator?.blur?.();
+      },
+      async waitSubmittedCommands() {
+        engine.assertAlive({ allowLookComparison: true });
+        await engine.device.queue.onSubmittedWorkDone();
+      },
+      applyLook(admission, side) {
+        engine.assertAlive({ allowLookComparison: true });
+        const look = side === 'a' ? admission.aEffective : admission.bEffective;
+        const quality = admission.quality;
+        const controls = {
+          ...(engine.lookComparisonLiveControls ?? engine.controlsSnapshot),
+          ...look.values,
+          qualityPolicy: 'fixed',
+          raySteps: quality.rayStepsEffective,
+          renderScale: quality.renderScaleEffective,
+          denoise: quality.denoiseEffective,
+          denoiseStrength: quality.denoiseStrengthEffective,
+          denoiseMode: quality.denoiseModeEffective,
+          temporalDenoise: false,
+          paused: true,
+          debugView: 'beauty',
+        };
+        engine.hybridPolicyOverride = 'capture';
+        engine.applyControls(controls, true);
+        engine.uRenderFrameIndex.value = quality.seed;
+      },
+      render() {
+        engine.assertAlive({ allowLookComparison: true });
+        engine.renderPipeline.render();
+      },
+      async waitForQueue() {
+        engine.assertAlive({ allowLookComparison: true });
+        await engine.device.queue.onSubmittedWorkDone();
+      },
+      async encodePng() {
+        engine.assertAlive({ allowLookComparison: true });
+        return await new Promise((resolve) => {
+          engine.canvas.toBlob((result) => resolve(result), 'image/png');
+        });
+      },
+      restore(state) {
+        if (engine.disposed || engine.gpuDeviceLost) return;
+        engine.hybridPolicyOverride = state.hybridPolicyOverride ?? null;
+        engine.applyControls({ ...state.controls }, true);
+        if (state.hybridBudget) {
+          engine.hybridBudget = { ...state.hybridBudget };
+        }
+        engine.lastEffectiveRaySteps = state.lastEffectiveRaySteps;
+        engine.adaptiveRayActive = state.adaptiveRayActive;
+        engine.lastEffectiveRenderScale = state.lastEffectiveRenderScale;
+        engine.lastRenderScaleAppliedAt = state.lastRenderScaleAppliedAt;
+        if (engine.volumeMaterial) {
+          engine.volumeMaterial.steps = state.lastEffectiveRaySteps;
+        }
+        if (engine.volumeShadowMesh?.material) {
+          engine.volumeShadowMesh.material.steps = Math.max(
+            8,
+            Math.round(state.lastEffectiveRaySteps * 0.5),
+          );
+        }
+        engine.volumePass?.setResolutionScale?.(state.lastEffectiveRenderScale);
+        engine.uDenoiseStrength.value = state.controls.denoise && state.adaptiveRayActive
+          ? Math.min(1, state.controls.denoiseStrength * 1.12 + 0.03)
+          : state.controls.denoiseStrength;
+        engine.uRenderFrameIndex.value = state.renderFrameIndex;
+        engine.camera.position.copy(state.cameraPosition);
+        engine.camera.quaternion.copy(state.cameraQuaternion);
+        engine.camera.fov = state.fov;
+        engine.camera.near = state.near;
+        engine.camera.far = state.far;
+        engine.camera.aspect = state.aspect;
+        engine.camera.updateProjectionMatrix();
+        engine.orbitControls.target.copy(state.orbitTarget);
+        engine.orbitControls.enabled = state.orbitEnabled;
+        if (engine.dragControls) engine.dragControls.enabled = state.dragEnabled;
+        engine.lastRenderedControls = null;
+        engine.applyLookComparisonPendingResize();
+      },
+      suspendUntilRecovery(reason) {
+        engine.lookComparisonFaulted = true;
+        engine.onStatus?.(`Comparaison A/B interrompue : ${reason}`);
+      },
+      markInvalid(reason) {
+        engine.lookComparisonInvalidated = reason;
+      },
+      invalidReason() {
+        return engine.lookComparisonInvalidated;
+      },
+      clearPreviousFrameTime() {
+        engine.previousFrameTime = undefined;
+      },
+      async hashPng(blob) {
+        return sha256Hex(blob);
+      },
+      simulationTimeSeconds() {
+        return engine.simulationTime;
+      },
+      engineGeneration() {
+        return engine.lookComparisonGeneration;
+      },
+      sceneRevision() {
+        return engine.emitterSceneRevision ?? 0;
+      },
+      collisionRevision() {
+        if (!engine.controlsSnapshot?.collisionsEnabled) {
+          return { available: false, reason: 'collision-disabled' };
+        }
+        return { available: true, value: engine.collisionRevision };
+      },
+      storeMutations() {
+        return 0;
+      },
+      simulationSteps() {
+        return 0;
+      },
+    };
+  }
+
+  async captureLookComparisonBlobPair(input) {
+    this.assertAlive();
+    return runLookComparisonCapture({
+      ...input,
+      host: this.createLookComparisonHost(),
+    });
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.lookComparisonGeneration += 1;
+    this.lookComparisonInvalidated = 'dispose';
     this.gpuTimingGeneration += 1;
     const gpuPassCapture = this.pendingGpuPassCapture ?? this.activeGpuPassCapture?.request;
     if (gpuPassCapture) {

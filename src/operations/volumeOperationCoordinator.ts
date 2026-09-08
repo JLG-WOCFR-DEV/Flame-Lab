@@ -7,6 +7,7 @@ export const VOLUME_OPERATION_KINDS = [
   'pressure-convergence',
   'rigid-motion-diagnostic',
   'rigid-motion-campaign',
+  'look-comparison',
   'geometric-aperture',
   'aperture-calibration',
   'browser-baseline',

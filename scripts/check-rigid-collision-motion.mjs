@@ -123,7 +123,7 @@ if (diagnosticGuardCalls < 6) {
 }
 
 const loopStart = engine.indexOf('this.renderer.setAnimationLoop');
-const loopEnd = engine.indexOf('\n  assertAlive()', loopStart);
+const loopEnd = engine.indexOf('\n  assertAlive(', loopStart);
 const loop = engine.slice(loopStart, loopEnd);
 for (const forbidden of ['mapAsync(', 'copyTextureToBuffer(', 'getMappedRange(']) {
   if (loop.includes(forbidden)) {

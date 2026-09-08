@@ -27,6 +27,7 @@ export interface VolumeOperationBusyState {
   pressureConvergence: boolean;
   rigidMotionDiagnostic: boolean;
   rigidMotionCampaign: boolean;
+  lookComparison: boolean;
 }
 
 export interface VolumeOperationController {
@@ -108,6 +109,7 @@ export function useVolumeOperationController(): VolumeOperationController {
     pressureConvergence: activeOperation?.kind === 'pressure-convergence',
     rigidMotionDiagnostic: activeOperation?.kind === 'rigid-motion-diagnostic',
     rigidMotionCampaign: activeOperation?.kind === 'rigid-motion-campaign',
+    lookComparison: activeOperation?.kind === 'look-comparison',
   }), [activeOperation]);
 
   return {

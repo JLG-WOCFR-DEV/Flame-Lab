@@ -4,7 +4,8 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**La conception A/B ci-dessous n’est pas encore implémentée ni validée sur GPU.**
+**P2a (protocole CPU) et P2b/P2c (transaction unique + tests factices) sont livrés.
+P2d (bouton UI et validation navigateur) n’est pas commencé. Aucune capture GPU réelle A/B n’a encore été mesurée.**
 
 ## 1. Mission et ordre de travail
 

@@ -42,6 +42,7 @@ src/
 │   └── SceneAssetStore.ts              mémoire, IndexedDB, analyse et purge contrôlée
 └── volume/
     ├── VolumeFireEngine.ts             façade runtime (compute, rendu, boucle)
+    ├── lookComparisonCapture.ts        transaction unique A/B frozen-look-image-pair-v1
     ├── engine/                         ops prototype : émetteurs, collisions, diagnostics, rendu, sous-pas
     ├── volumeEngineHelpers.ts          helpers purs (métriques, dispose, small-cell modes)
     ├── emptySpaceSkip.ts               seuils empty-space pilotés par hybrid budget
@@ -95,6 +96,7 @@ scripts/
 ├── test-small-cell-gpu-rhs-diagnostics.mjs
 │                                        conservation, parité CPU et résidus manufacturés
 ├── test-look-image-comparison.mjs      admission A/B image et sidecar frozen-look-image-pair-v1
+├── test-look-comparison-capture.mjs    transaction unique A/B, hôte factice et restauration
 ├── compile-shaders.mjs                 compilation Slang → WGSL Planar2D
 ├── generate-emitter-fixture.mjs        génération déterministe de la fixture
 └── generate-manifest.mjs               manifestes SHA-256 source et livrable

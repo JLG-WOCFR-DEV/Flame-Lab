@@ -237,7 +237,7 @@ requireTokens(documentation, 'RIGID_MOTION_VALIDATION_CAMPAIGN.md', [
 ]);
 
 const animationLoopStart = engine.indexOf('this.renderer.setAnimationLoop');
-const animationLoopEnd = engine.indexOf('\n  assertAlive()', animationLoopStart);
+const animationLoopEnd = engine.indexOf('\n  assertAlive(', animationLoopStart);
 const animationLoop = engine.slice(animationLoopStart, animationLoopEnd);
 for (const forbidden of [
   'runRigidMotionTrajectoryCampaign(',

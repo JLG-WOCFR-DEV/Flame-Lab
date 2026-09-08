@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.6-alpha.3 — inspecteur domaine / collision — 2026-09-08
+
+### Changé
+
+- Onglet Sélection : domaine (presets, fit, tailles) et collision (activer,
+  source, remplissage, glissement, mouvement) à côté de l’émetteur. En
+  Création, Qualité ne garde plus que le fichier. Labo Qualité conserve le
+  domaine complet. Pas de changement de solveur.
+
 ## 0.6.6-alpha.3 — layout locale G5 — 2026-09-08
 
 ### Changé
@@ -9,7 +18,6 @@
   puis ellipsis. DialKit utilise `inset-inline-end`. Visible : Création,
   Équilibré. Pas de changement de solveur.
 
-
 ## 0.6.6-alpha.3 — boutons-icône G1 — 2026-09-08
 
 ### Changé
@@ -17,14 +25,12 @@
 - Boutons-icône : `aria-label` + tooltip `data-tip`. Raccourcis V / 1-3 / I / ⌘Z
   exposés. Title natif retiré là où il doublonnait le tooltip CSS.
 
-
 ## 0.6.6-alpha.3 — anneau de focus G2 — 2026-09-08
 
 ### Changé
 
 - Rail de catégories et champ de la palette ⌘K gardent l’anneau `focus-visible`.
   Le canvas reste sans outline au repos. Pas de changement de solveur.
-
 
 ## 0.6.6-alpha.3 — bibliothèque d’effets — 2026-09-08
 

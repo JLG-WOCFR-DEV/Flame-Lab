@@ -141,9 +141,12 @@ assert.match(hud, /formatPlanarGridLabel\(planarMetrics\?\.gridResolution\)/);
 assert.doesNotMatch(snapshot, /\[768, 768, 1\]/);
 assert.match(snapshot, /planarGridFromResolution\(pm\?\.gridResolution\)/);
 
-// A3 — Création folds domain + file. Vue holds backdrop + gizmos.
+// A3 — Création : fichier dans Qualité ; domaine + collision dans Sélection.
 assert.match(principal, /audienceMode/);
-assert.match(principal, /Domaine et fichier/);
+assert.match(principal, /title="Fichier"/);
+assert.doesNotMatch(principal, /Domaine et fichier/);
+assert.match(principal, /VolumeDomainInspector/);
+assert.match(principal, /variant="full"/);
 assert.match(principal, /applyBudgetTriad\(0\)/);
 assert.match(principal, /applyBudgetTriad\(1\)/);
 assert.match(principal, /!creation && \(/);
@@ -350,6 +353,19 @@ assert.match(inspector, /disabled={!combustibleSolid}/);
 assert.match(inspector, /Passez à/);
 assert.match(inspector, /Personnalisé/);
 assert.match(inspector, /film liquide déposé/);
+assert.match(panel, /VolumeDomainInspector/);
+assert.match(panel, /VolumeSolidsInspector/);
+assert.match(panel, /variant="compact"/);
+const domainInspector = await read('src/components/volume-panel/VolumeDomainInspector.tsx');
+const solidsInspector = await read('src/components/volume-panel/VolumeSolidsInspector.tsx');
+assert.match(domainInspector, /variant === 'compact'/);
+assert.match(domainInspector, /Ajuster à l’émetteur sélectionné/);
+assert.match(domainInspector, /Centre X/);
+assert.match(solidsInspector, /Activer le champ solide/);
+assert.match(solidsInspector, /selected-emitter/);
+assert.match(solidsInspector, /selected-rigid/);
+assert.match(categories, /Matière · domaine · collision/);
+assert.match(categories, /Profil 3D · fichiers/);
 assert.match(panel, /seenSelectionId/);
 assert.match(panel, /setPanelCategory\('emitters'\)/);
 assert.match(panel, /visibleCategory === 'emitters' && \(/);

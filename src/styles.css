@@ -1521,6 +1521,15 @@ button { color: inherit; }
   margin: 0 0 10px;
 }
 
+.selection-inspector .domain-fit-button {
+  margin: 8px 0 6px;
+}
+
+.selection-inspector .domain-resolution-summary {
+  margin: 8px 0 0;
+  padding: 8px 9px;
+}
+
 .viewport-appearance-controls {
   display: grid;
   gap: 12px;

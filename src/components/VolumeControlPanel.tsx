@@ -16,7 +16,9 @@ import { VOLUME_PRESETS } from './volumeControlConfig';
 import { VolumeEmittersCategory } from './volume-panel/VolumeEmittersCategory';
 import { VolumeLookCategory } from './volume-panel/VolumeLookCategory';
 import { VolumePrincipalCategory } from './volume-panel/VolumePrincipalCategory';
+import { VolumeDomainInspector } from './volume-panel/VolumeDomainInspector';
 import { VolumeSelectionInspector } from './volume-panel/VolumeSelectionInspector';
+import { VolumeSolidsInspector } from './volume-panel/VolumeSolidsInspector';
 import { VolumeSimulationCategory } from './volume-panel/VolumeSimulationCategory';
 import { VolumeSolidsCategory } from './volume-panel/VolumeSolidsCategory';
 import { VolumeViewCategory } from './volume-panel/VolumeViewCategory';
@@ -220,6 +222,19 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
                 onEmitterMaterialChange={props.onEmitterMaterialChange}
                 onIgniteEmitter={props.onIgniteEmitter}
                 onExtinguishEmitter={props.onExtinguishEmitter}
+              />
+              <VolumeDomainInspector
+                variant="compact"
+                controls={props.controls}
+                quality={props.quality}
+                emitterScene={props.emitterScene}
+                onChange={props.onChange}
+                onDomainChange={props.onDomainChange}
+                onFitDomainToEmitter={props.onFitDomainToEmitter}
+              />
+              <VolumeSolidsInspector
+                controls={props.controls}
+                onChange={props.onChange}
               />
               <VolumeEmittersCategory {...props} />
             </>

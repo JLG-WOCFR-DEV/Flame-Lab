@@ -17,9 +17,9 @@ export interface PanelCategory {
 }
 
 export const VOLUME_PANEL_CATEGORIES: readonly PanelCategory[] = [
-  { id: 'principal', label: 'Qualité', hint: 'Profil 3D · domaine · fichiers', icon: 'speed' },
+  { id: 'principal', label: 'Qualité', hint: 'Profil 3D · fichiers', icon: 'speed' },
   { id: 'view', label: 'Vue', hint: 'Fond · aides de scène', icon: 'eye' },
-  { id: 'emitters', label: 'Sélection', hint: 'Matière · source VFX', icon: 'flame' },
+  { id: 'emitters', label: 'Sélection', hint: 'Matière · domaine · collision', icon: 'flame' },
   { id: 'simulation', label: 'Fluide', hint: 'Physique', icon: 'wind' },
   { id: 'look', label: 'Rendu', hint: 'Raymarch · feu · lumière', icon: 'spark' },
   { id: 'solids', label: 'Solides', hint: 'Collisions', icon: 'cube' },

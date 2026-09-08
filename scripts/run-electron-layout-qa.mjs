@@ -279,18 +279,21 @@ try {
   await qualitySelect.selectOption('safe');
   assert.equal(await qualitySelect.inputValue(), 'safe');
 
-  await window.getByRole('tab', { name: 'Qualité. Profil 3D · domaine · fichiers' }).click();
+  await window.getByRole('tab', { name: 'Qualité. Profil 3D · fichiers' }).click();
   const qualityPolicy = window.locator('.quality-policy-toggle');
   await qualityPolicy.click();
   assert.equal(await qualityPolicy.getAttribute('aria-pressed'), 'true');
   await qualityPolicy.click();
   assert.equal(await qualityPolicy.getAttribute('aria-pressed'), 'false');
 
-  await window.getByRole('tab', { name: 'Sélection. Matière · source VFX' }).click();
+  await window.getByRole('tab', { name: 'Sélection. Matière · domaine · collision' }).click();
   const materialInspector = window.locator('.selection-inspector__material');
   const sourceInspector = window.locator('.selection-inspector__source');
   await materialInspector.getByRole('heading', { name: 'Matière', level: 3 }).waitFor({ state: 'visible' });
   await sourceInspector.getByRole('heading', { name: 'Source VFX', level: 3 }).waitFor({ state: 'visible' });
+  await window.getByRole('region', { name: 'Inspecteur domaine' }).waitFor({ state: 'visible' });
+  await window.getByRole('region', { name: 'Inspecteur collision' }).waitFor({ state: 'visible' });
+  await window.getByRole('button', { name: 'Ajuster à l’émetteur sélectionné' }).waitFor({ state: 'visible' });
   const materialPreset = materialInspector.getByRole('combobox', { name: 'Preset' });
   await materialPreset.selectOption('fabric-v1');
   await materialInspector.getByText('Charge 78 % · humidité 8 %', { exact: true }).waitFor({ state: 'visible' });

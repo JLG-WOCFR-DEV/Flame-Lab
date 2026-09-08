@@ -11,14 +11,11 @@ import {
   useVolumeControlMetrics,
   type RuntimeMetricsStore,
 } from '../../metrics/runtimeMetricsStore';
-import {
-  VOLUME_DOMAIN_LIMITS,
-  VOLUME_DOMAIN_PRESETS,
-  type VolumeDomainFields,
-} from '../../volume/domain';
+import type { VolumeDomainFields } from '../../volume/domain';
 import { VOLUME_QUALITY_PROFILES } from '../../volume/quality';
 import { ControlSection, ResetButton, Slider } from '../ControlPrimitives';
-import { VOLUME_BUDGET_PRESETS, VOLUME_CONTROL_GROUPS } from '../volumeControlConfig';
+import { VolumeDomainInspector } from './VolumeDomainInspector';
+import { VOLUME_BUDGET_PRESETS } from '../volumeControlConfig';
 import {
   applyVolumeControlGroup,
   formatVolumeBytes,
@@ -323,69 +320,13 @@ function QualitySection({
   );
 }
 
-function DomainSection({
-  controls,
-  quality,
-  emitterScene,
-  onChange,
-  onDomainChange,
-  onFitDomainToEmitter,
-}: Pick<VolumePrincipalCategoryProps, 'controls' | 'quality' | 'emitterScene' | 'onChange' | 'onDomainChange' | 'onFitDomainToEmitter'>) {
-  const profile = VOLUME_QUALITY_PROFILES[quality];
-  const selectedEmitter = emitterScene.emitters.find((item) => item.id === emitterScene.selectedEmitterId)
-    ?? emitterScene.emitters[0]
-    ?? null;
-  const requestedCellWorldSize = [
-    controls.domainWidth / profile.grid[0],
-    controls.domainHeight / profile.grid[1],
-    controls.domainDepth / profile.grid[2],
-  ] as const;
-  const smallestCell = Math.min(...requestedCellWorldSize);
-  const largestCell = Math.max(...requestedCellWorldSize);
-  const cellAnisotropy = largestCell / Math.max(smallestCell, 1e-6);
-  const fitBoundsAvailable = selectedEmitter?.worldBoundsSize.some((value) => value > 0)
-    ?? emitterScene.combinedBoundsSize.some((value) => value > 0);
-  return (
-    <ControlSection
-      title="Domaine de simulation"
-      defaultOpen={false}
-      action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.domain)} />}
-    >
-      <div className="preset-row preset-row--domain" aria-label="Préréglages du domaine volumétrique">
-        {Object.entries(VOLUME_DOMAIN_PRESETS).map(([key, preset]) => (
-          <button key={key} type="button" data-tip={preset.description} onClick={() => onDomainChange(preset.values, true)}>{preset.label}</button>
-        ))}
-      </div>
-      <button className="secondary-button domain-fit-button" type="button" disabled={!fitBoundsAvailable} onClick={onFitDomainToEmitter}>
-        Ajuster à l’émetteur sélectionné
-      </button>
-      <Slider label="Largeur monde X" value={controls.domainWidth} min={VOLUME_DOMAIN_LIMITS.width.min} max={VOLUME_DOMAIN_LIMITS.width.max} step={0.5} unit=" u" onChange={(value) => onChange('domainWidth', value)} />
-      <Slider label="Hauteur monde Y" value={controls.domainHeight} min={VOLUME_DOMAIN_LIMITS.height.min} max={VOLUME_DOMAIN_LIMITS.height.max} step={0.5} unit=" u" onChange={(value) => onChange('domainHeight', value)} />
-      <Slider label="Profondeur monde Z" value={controls.domainDepth} min={VOLUME_DOMAIN_LIMITS.depth.min} max={VOLUME_DOMAIN_LIMITS.depth.max} step={0.5} unit=" u" onChange={(value) => onChange('domainDepth', value)} />
-      <Slider label="Centre X" value={controls.domainCenterX} min={VOLUME_DOMAIN_LIMITS.centerX.min} max={VOLUME_DOMAIN_LIMITS.centerX.max} step={0.25} unit=" u" onChange={(value) => onChange('domainCenterX', value)} />
-      <Slider label="Centre Z" value={controls.domainCenterZ} min={VOLUME_DOMAIN_LIMITS.centerZ.min} max={VOLUME_DOMAIN_LIMITS.centerZ.max} step={0.25} unit=" u" onChange={(value) => onChange('domainCenterZ', value)} />
-      <Slider label="Altitude de base" value={controls.domainBottomOffset} min={VOLUME_DOMAIN_LIMITS.bottomOffset.min} max={VOLUME_DOMAIN_LIMITS.bottomOffset.max} step={0.1} unit=" u" onChange={(value) => onChange('domainBottomOffset', value)} />
-      <div
-        className="domain-resolution-summary"
-        data-state={cellAnisotropy <= 1.5 ? 'balanced' : 'anisotropic'}
-        data-tip="Drag souris : plancher verrouillé (Y). Mode solide rigide sélectionné = 3D libre."
-      >
-        <span>Cellule monde</span>
-        <strong>{requestedCellWorldSize.map((value) => value.toFixed(3)).join(' × ')} u</strong>
-        <small>Anisotropie {cellAnisotropy.toFixed(2)}× · projection pondérée par axe.</small>
-      </div>
-    </ControlSection>
-  );
-}
-
 export function VolumePrincipalCategory(props: VolumePrincipalCategoryProps) {
   const creation = (props.audienceMode ?? 'creation') === 'creation';
   if (creation) {
     return (
       <>
         <QualitySection {...props} />
-        <ControlSection title="Domaine et fichier" defaultOpen={false}>
-          <DomainSection {...props} />
+        <ControlSection title="Fichier" defaultOpen={false}>
           <SceneMigrationSection {...props} />
         </ControlSection>
       </>
@@ -394,7 +335,15 @@ export function VolumePrincipalCategory(props: VolumePrincipalCategoryProps) {
   return (
     <>
       <QualitySection {...props} />
-      <DomainSection {...props} />
+      <VolumeDomainInspector
+        variant="full"
+        controls={props.controls}
+        quality={props.quality}
+        emitterScene={props.emitterScene}
+        onChange={props.onChange}
+        onDomainChange={props.onDomainChange}
+        onFitDomainToEmitter={props.onFitDomainToEmitter}
+      />
       <SceneMigrationSection {...props} />
     </>
   );

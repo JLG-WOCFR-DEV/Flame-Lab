@@ -184,9 +184,9 @@ function TimelineSection({
     <ControlSection title="Timeline d’allumage" defaultOpen action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.timeline)} />}>
       <label className="toggle-row"><span>Activer la timeline globale</span><input type="checkbox" checked={controls.timelineEnabled} onChange={(event) => onChange('timelineEnabled', event.currentTarget.checked)} /></label>
       <div className="timeline-toolbar">
-        <button type="button" title="Allumer tous les émetteurs" onClick={onIgniteAll}>Allumer tout</button>
-        <button type="button" onClick={onExtinguishAll}>Couper toutes les sources</button>
-        <button type="button" onClick={onRewindTimeline}>Revenir à 0 s</button>
+        <button type="button" data-tip="Allumer tous les émetteurs" onClick={onIgniteAll}>Allumer tout</button>
+        <button type="button" data-tip="Couper toutes les sources VFX" onClick={onExtinguishAll}>Couper toutes les sources</button>
+        <button type="button" data-tip="Revenir à 0 s de timeline" onClick={onRewindTimeline}>Revenir à 0 s</button>
       </div>
       <div className="timeline-readout">
         <span>Temps</span><strong>{emitterScene.timelineTime.toFixed(2)} s</strong>

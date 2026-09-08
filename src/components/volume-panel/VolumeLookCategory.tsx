@@ -157,6 +157,7 @@ export function VolumeLookCategory({
           className="text-button"
           disabled={!lookCompare}
           data-tip="Exporter la comparaison JSON (pas de PNG, pas de GPU)"
+          aria-label="Exporter la comparaison Look A / B"
           onClick={() => {
             if (!lookCompare) return;
             downloadJson(lookSnapshotFileName('compare-ab'), lookCompare);

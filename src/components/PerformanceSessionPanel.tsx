@@ -199,18 +199,18 @@ export function PerformanceSessionPanel({
 
       <div className="perf-session__actions">
         {status === 'idle' && (
-          <button type="button" className="perf-hud__action" onClick={recorder.start}>
+          <button type="button" className="perf-hud__action" data-tip="Démarrer une session de profilage" onClick={recorder.start}>
             <PanelIcon name="speed" size={14} />
             <span>Démarrer</span>
           </button>
         )}
         {status === 'recording' && (
           <>
-            <button type="button" className="perf-hud__action" onClick={() => recorder.mark()}>
+            <button type="button" className="perf-hud__action" data-tip="Placer un repère dans la session" onClick={() => recorder.mark()}>
               <PanelIcon name="plus" size={14} />
               <span>Repère</span>
             </button>
-            <button type="button" className="perf-hud__action" onClick={() => recorder.stop()}>
+            <button type="button" className="perf-hud__action" data-tip="Arrêter l’enregistrement" onClick={() => recorder.stop()}>
               <PanelIcon name="stop" size={14} />
               <span>Arrêter</span>
             </button>
@@ -218,23 +218,24 @@ export function PerformanceSessionPanel({
         )}
         {status === 'complete' && report && (
           <>
-            <button type="button" className="perf-hud__action" onClick={recorder.start}>
+            <button type="button" className="perf-hud__action" data-tip="Nouvelle session de profilage" onClick={recorder.start}>
               <PanelIcon name="refresh" size={14} />
               <span>Nouvelle</span>
             </button>
-            <button type="button" className="perf-hud__action" onClick={() => void copyReport()}>
+            <button type="button" className="perf-hud__action" data-tip="Copier le rapport JSON" onClick={() => void copyReport()}>
               <PanelIcon name="copy" size={14} />
               <span>{copyState === 'ok' ? 'Copié' : copyState === 'error' ? 'Échec' : 'Copier'}</span>
             </button>
             <button
               type="button"
               className="perf-hud__action"
+              data-tip="Exporter le rapport JSON"
               onClick={() => downloadJson(sessionFileName(report.generatedAt), report)}
             >
               <PanelIcon name="download" size={14} />
               <span>Exporter</span>
             </button>
-            <button type="button" className="perf-hud__action" onClick={recorder.reset}>
+            <button type="button" className="perf-hud__action" data-tip="Effacer le rapport de session" onClick={recorder.reset}>
               <PanelIcon name="trash" size={14} />
               <span>Effacer</span>
             </button>
@@ -262,6 +263,7 @@ export function PerformanceSessionPanel({
         <button
           type="button"
           className="perf-hud__action perf-diagnostic__export"
+          data-tip="Exporter un diagnostic JSON sans scène ni champs GPU"
           onClick={exportDiagnosticBundle}
           disabled={!onCreateAgentDebugSnapshot}
         >

@@ -361,6 +361,7 @@ assert.match(layers, /\+ Objet/);
 assert.match(layers, /volume-layers__more/);
 assert.match(layers, /Théière test/);
 assert.match(layers, /<h2>Effets<\/h2>/);
+assert.match(layers, /data-tip="Afficher la bibliothèque d’effets"/);
 assert.match(layers, /VolumeEffectLibrary/);
 assert.match(layers, /onApplyEffect/);
 assert.match(layers, /Choisissez un effet/);

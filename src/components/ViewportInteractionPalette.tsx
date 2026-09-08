@@ -132,6 +132,7 @@ export function ViewportInteractionPalette({
         className="viewport-interaction-palette__tools"
         role="toolbar"
         aria-label="Interactions avec les objets"
+        aria-keyshortcuts="I"
         aria-disabled={disabled ? 'true' : undefined}
         onKeyDown={handleToolbarKeyDown}
       >
@@ -163,7 +164,7 @@ export function ViewportInteractionPalette({
           ref={settingsButtonRef}
           type="button"
           className="viewport-interaction-palette__settings-toggle"
-          data-tip="Rayon et intensité du geste"
+          data-tip="Rayon et intensité du geste · Échap ferme"
           aria-label="Régler le rayon et l’intensité"
           aria-expanded={settingsOpen}
           aria-controls={settingsId}
@@ -215,6 +216,7 @@ export function ViewportInteractionPalette({
           <button
             type="button"
             className="viewport-interaction-palette__reset"
+            data-tip="Réinitialiser rayon et intensité"
             onClick={() => onSettingsChange(DEFAULT_VOLUME_INTERACTION_SETTINGS)}
           >
             Valeurs par défaut

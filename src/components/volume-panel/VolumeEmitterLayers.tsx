@@ -117,6 +117,8 @@ export function VolumeEmitterLayers({
           className="volume-layers__chip"
           aria-expanded={false}
           aria-controls="volume-layers-panel"
+          aria-label={`Afficher les effets, ${scene.emitters.length} sur ${scene.maxEmitters}`}
+          data-tip="Afficher la bibliothèque d’effets"
           onClick={() => setOpen(true)}
         >
           <PanelIcon name="flame" size={14} />

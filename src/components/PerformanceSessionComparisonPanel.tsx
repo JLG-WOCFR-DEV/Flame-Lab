@@ -364,7 +364,13 @@ function ComparisonInputs({
           <span>A = référence · B = candidate</span>
         </div>
         {(slots.baseline || slots.candidate) && (
-          <button type="button" className="perf-compare__reset" onClick={slots.reset} aria-label="Effacer la comparaison">
+          <button
+            type="button"
+            className="perf-compare__reset"
+            onClick={slots.reset}
+            aria-label="Effacer la comparaison"
+            data-tip="Effacer la comparaison"
+          >
             <PanelIcon name="trash" size={13} />
           </button>
         )}

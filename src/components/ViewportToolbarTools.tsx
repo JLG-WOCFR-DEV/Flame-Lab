@@ -50,6 +50,7 @@ export function ViewportToolbarTools({
               aria-label={filled
                 ? `Bookmark caméra ${id.toUpperCase()}`
                 : `Enregistrer bookmark ${id.toUpperCase()}`}
+              aria-keyshortcuts={String(CAMERA_BOOKMARK_IDS.indexOf(id) + 1)}
               onClick={(event) => {
                 if (!filled || event.shiftKey || event.altKey) onStoreBookmark(id);
                 else onApplyBookmark(id);
@@ -81,6 +82,7 @@ export function ViewportToolbarTools({
           type="button"
           data-tip="Vol libre (V) — Z/W S Q/A · flèches · R/F hauteur"
           aria-label="Vol libre"
+          aria-keyshortcuts="V"
           aria-pressed={freeFly}
           data-active={freeFly ? 'true' : 'false'}
           onClick={onToggleFreeFly}

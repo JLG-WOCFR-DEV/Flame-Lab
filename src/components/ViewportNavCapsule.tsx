@@ -48,6 +48,7 @@ export function ViewportNavCapsule({
             disabled={history.busy || !history.canUndo}
             data-tip={history.undoLabel ? `Annuler : ${history.undoLabel}` : 'Annuler (⌘Z)'}
             aria-label={history.undoLabel ? `Annuler : ${history.undoLabel}` : 'Annuler (Commande Z)'}
+            aria-keyshortcuts="Meta+Z Control+Z"
             onClick={history.onUndo}
           >
             <PanelIcon name="undo" size={14} />
@@ -57,6 +58,7 @@ export function ViewportNavCapsule({
             disabled={history.busy || !history.canRedo}
             data-tip={history.redoLabel ? `Rétablir : ${history.redoLabel}` : 'Rétablir (⇧⌘Z)'}
             aria-label={history.redoLabel ? `Rétablir : ${history.redoLabel}` : 'Rétablir (Maj Commande Z)'}
+            aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z"
             onClick={history.onRedo}
           >
             <PanelIcon name="redo" size={14} />

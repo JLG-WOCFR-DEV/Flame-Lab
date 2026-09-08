@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6-alpha.3 — boutons-icône G1 — 2026-09-08
+
+### Changé
+
+- Boutons-icône : `aria-label` + tooltip `data-tip`. Raccourcis V / 1-3 / I / ⌘Z
+  exposés. Title natif retiré là où il doublonnait le tooltip CSS.
+
+
 ## 0.6.6-alpha.3 — anneau de focus G2 — 2026-09-08
 
 ### Changé

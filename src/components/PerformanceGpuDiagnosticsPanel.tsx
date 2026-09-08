@@ -126,6 +126,7 @@ export function PerformanceGpuDiagnosticsPanel({
             className="perf-hud__action perf-gpu__capture"
             onClick={() => void capture('single')}
             disabled={state === 'capturing' || gpuTimingStatus === 'unavailable'}
+            data-tip={isPlanar ? 'Capturer une frame rAF (déclenché par l’utilisateur)' : 'Capturer un sous-pas GPU (déclenché par l’utilisateur)'}
           >
             <PanelIcon name="speed" size={14} />
             <span>
@@ -141,7 +142,7 @@ export function PerformanceGpuDiagnosticsPanel({
             className="perf-hud__action perf-gpu__capture perf-gpu__capture--secondary"
             onClick={() => void capture('median')}
             disabled={state === 'capturing' || gpuTimingStatus === 'unavailable'}
-            title={`Médiane de ${medianCount} échantillons indépendants (plus stable, plus long)`}
+            data-tip={`Médiane de ${medianCount} échantillons indépendants (plus stable, plus long)`}
           >
             <PanelIcon name="speed" size={14} />
             <span>
@@ -252,6 +253,7 @@ export function PerformanceGpuDiagnosticsPanel({
             <button
               type="button"
               className="perf-hud__action perf-gpu__export"
+              data-tip="Exporter le profil GPU en JSON local"
               onClick={exportReport}
             >
               <PanelIcon name="download" size={14} />

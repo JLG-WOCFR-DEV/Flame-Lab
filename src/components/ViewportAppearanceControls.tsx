@@ -39,8 +39,9 @@ export function ViewportAppearanceControls({
           <button
             key={preset.id}
             type="button"
+            aria-label={`${preset.label}, ${preset.color}`}
             aria-pressed={appearance.color === preset.color}
-            title={`${preset.label} · ${preset.color}`}
+            data-tip={`${preset.label} · ${preset.color}`}
             onClick={() => onChange({ ...appearance, color: preset.color })}
           >
             <span
@@ -59,6 +60,8 @@ export function ViewportAppearanceControls({
             key={pattern.id}
             type="button"
             aria-pressed={appearance.pattern === pattern.id}
+            aria-label={pattern.label}
+            data-tip={pattern.label}
             onClick={() => onChange({ ...appearance, pattern: pattern.id })}
           >
             <span className="viewport-pattern-preview" data-pattern={pattern.id} aria-hidden="true" />

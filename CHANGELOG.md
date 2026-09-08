@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6-alpha.3 — layout locale G5 — 2026-09-08
+
+### Changé
+
+- Chrome : plus de largeurs calées sur des abréviations FR. La barre peut
+  grandir, les selects qualité/réalisme suivent le libellé (`field-sizing`)
+  puis ellipsis. DialKit utilise `inset-inline-end`. Visible : Création,
+  Équilibré. Pas de changement de solveur.
+
+
 ## 0.6.6-alpha.3 — boutons-icône G1 — 2026-09-08
 
 ### Changé

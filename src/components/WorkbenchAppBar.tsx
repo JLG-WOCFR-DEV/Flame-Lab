@@ -201,7 +201,7 @@ export function WorkbenchAppBar({
               onChange={(event) => onQualityChange(event.currentTarget.value as VolumeQuality)}
             >
               {VOLUME_QUALITY_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>{option.compactLabel}</option>
+                <option key={option.id} value={option.id}>{option.label}</option>
               ))}
             </select>
           </label>
@@ -278,7 +278,7 @@ export function WorkbenchAppBar({
           aria-keyshortcuts="L"
           aria-label={audienceMode === 'creation' ? 'Mode Création (L)' : 'Mode Labo (L)'}
         >
-          {audienceMode === 'creation' ? 'Créa.' : 'Labo'}
+          {audienceMode === 'creation' ? 'Création' : 'Labo'}
         </button>
         <button
           type="button"

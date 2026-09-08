@@ -231,8 +231,9 @@
 }
 
 .dialkit-inline-host .dialkit-slider-label {
-  /* Keep a real, fixed value lane so long French labels never meet the value. */
-  right: 88px;
+  /* Value lane is numeric (ch); labels ellipsis instead of colliding. */
+  right: unset;
+  inset-inline-end: 88px;
   max-width: none;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -253,7 +254,7 @@
 /* Narrow inspectors still retain distinct label and value columns. */
 @media (max-width: 380px) {
   .dialkit-inline-host .dialkit-slider-label {
-    right: 80px;
+    inset-inline-end: 80px;
   }
 
   .dialkit-inline-host .dialkit-slider-value,

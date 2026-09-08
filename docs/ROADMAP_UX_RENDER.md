@@ -171,7 +171,7 @@ Ce document priorise des **tranches livrables**. Chaque tranche reste isolée de
 | **G2** | ✅ Focus ring : rail catégories + palette ⌘K en `focus-visible` (`--fl-accent`). Canvas idle inchangé. |
 | **G3** | ✅ Notes / copy / empty states : `--fl-text-muted` au lieu du gris 40 %. Tone `ok` lisible. |
 | **G4** | ✅ After-image GPU, damping orbit et easing de suivi coupés si `prefers-reduced-motion`. Document inchangé. |
-| **G5** | Localisation : ne pas geler la structure UI sur des phrases FR longues |
+| **G5** | ✅ Localisation : chrome non gelé sur des phrases FR (barre auto, selects `field-sizing`, ellipsis, DialKit logique) |
 
 ---
 
@@ -270,8 +270,8 @@ Vague 3 (2026-08-11) : **B4** palette (vitesse, budget, 60 Hz, caméra follow),
 **pastille coût GPU** heuristique, preset 60 Hz dans Principal, damping caméra
 respecte `prefers-reduced-motion`.
 
-Reste ouvert : D5 empty-space/perf moteur, inspecteur solides/domaine, G a11y
-audit complet. Phase F (parité châssis 2D) close.
+Reste ouvert : D5 empty-space/perf moteur, inspecteur solides/domaine.
+Phase F close. Phase G (a11y) close.
 
 ---
 

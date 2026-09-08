@@ -30,6 +30,7 @@ import { usePerformanceScenario } from './hooks/usePerformanceScenario';
 import { useVolumeDiagnosticsController } from './hooks/useVolumeDiagnosticsController';
 import { useVolumeOperationController } from './hooks/useVolumeOperationController';
 import { useVolumeSceneWorkspace } from './hooks/useVolumeSceneWorkspace';
+import { useLookImageComparison } from './hooks/useLookImageComparison';
 import { useWorkbenchChrome } from './hooks/useWorkbenchChrome';
 import { controlsForVolumeQuality } from './hooks/volumeSceneWorkspaceModel';
 import {
@@ -266,37 +267,26 @@ export function App() {
   });
 
   const performanceScenario = usePerformanceScenario(
-    backend,
-    planarControls,
-    volumeControls,
-    volumeWorkspace.state.emitterScene,
+    backend, planarControls, volumeControls, volumeWorkspace.state.emitterScene,
   );
-  const operationView = {
-    active: operations.activeOperation,
-    busy: operations.busy,
-  };
   const isVolume = backend === 'volume3d';
-  const busyAny = operations.busy.any;
-
-  const workbench = useWorkbenchChrome({
-    backend,
-    isVolume,
-    busyAny,
-    planarControls,
-    volumeControls,
-    volumeWorkspace,
-    updatePlanarControl,
-    updateVolumeControl,
-    setVolumeCaptureToken,
-    setPlanarResetToken,
+  const lookImageComparison = useLookImageComparison({
+    isVolume, status, volumeControls, volumeQuality, metricsStore, operations,
+    viewportRef: volumeViewportRef,
   });
+  const workbench = useWorkbenchChrome({
+    backend, isVolume, busyAny: operations.busy.any, planarControls, volumeControls,
+    volumeWorkspace, updatePlanarControl, updateVolumeControl, setVolumeCaptureToken,
+    setPlanarResetToken, onCompareLookImages: lookImageComparison.run,
+  });
+  const operationView = { active: operations.activeOperation, busy: operations.busy };
 
   return (
     <AppShell
       {...buildAppShellProps({
         backend,
         isVolume,
-        busyAny,
+        busyAny: operations.busy.any,
         status,
         metricsStore,
         planarControls,
@@ -313,6 +303,7 @@ export function App() {
         performanceScenario,
         viewportAppearance,
         workbench,
+        lookImageComparison,
         createDebugSnapshot,
         setStatus,
         setViewportAppearance,

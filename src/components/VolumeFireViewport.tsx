@@ -17,6 +17,7 @@ import type {
   VolumeBrowserBaselineOptions,
   VolumeBrowserBaselineRuntimeSample,
   VolumeCollisionValidationReport,
+  VolumeCollisionStatus,
   VolumeControls,
   VolumeEmitterCommand,
   VolumeEmitterSceneInfo,
@@ -45,6 +46,7 @@ import type {
   LookComparisonCaptureInput,
   LookComparisonCaptureResult,
 } from '../volume/lookComparisonCapture';
+import type { LookImageCameraState, LookImageCanvasState } from '../diagnostics/lookImageComparison';
 import type {
   CaptureGpuPassProfileOptions,
   GpuPassProfileReport,
@@ -87,6 +89,12 @@ export interface VolumeFireViewportHandle {
   captureLookComparisonBlobPair: (
     input: Omit<LookComparisonCaptureInput, 'host'>,
   ) => Promise<LookComparisonCaptureResult>;
+  getLookComparisonView: () => {
+    canvas: LookImageCanvasState;
+    camera: LookImageCameraState;
+    collisionStatus: VolumeCollisionStatus;
+    simulationTime: number;
+  } | null;
   resetCameraPose: () => boolean;
   panCameraByViewportDelta: (
     deltaX: number,
@@ -264,6 +272,35 @@ function useVolumeFireRuntime({
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour la comparaison A/B.');
       return await engine.captureLookComparisonBlobPair(input);
+    },
+    getLookComparisonView: () => {
+      const view = engineRef.current?.getLookComparisonView?.();
+      if (!view) return null;
+      return {
+        canvas: {
+          width: Number(view.canvas.width),
+          height: Number(view.canvas.height),
+          devicePixelRatio: Number(view.canvas.devicePixelRatio),
+        },
+        camera: {
+          position: [
+            Number(view.camera.position[0]),
+            Number(view.camera.position[1]),
+            Number(view.camera.position[2]),
+          ],
+          target: [
+            Number(view.camera.target[0]),
+            Number(view.camera.target[1]),
+            Number(view.camera.target[2]),
+          ],
+          projection: view.camera.projection === 'orthographic' ? 'orthographic' : 'perspective',
+          fovOrSize: Number(view.camera.fovOrSize),
+          near: Number(view.camera.near),
+          far: Number(view.camera.far),
+        },
+        collisionStatus: view.collisionStatus,
+        simulationTime: Number(view.simulationTime) || 0,
+      };
     },
     resetCameraPose: () => {
       const engine = engineRef.current;

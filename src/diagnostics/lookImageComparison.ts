@@ -838,3 +838,17 @@ export function isLookImageComparisonRefusal(
 ): value is LookImageComparisonRefusal {
   return 'ok' in value && value.ok === false;
 }
+
+export function describeLookImageComparisonGate(input: {
+  slotA: unknown;
+  slotB: unknown;
+  admitted?: LookImageComparisonAdmission | LookImageComparisonRefusal | null;
+}): string | null {
+  if (!input.slotA || !input.slotB) {
+    return 'Mémorisez les looks A et B avant de comparer les images.';
+  }
+  if (input.admitted && isLookImageComparisonRefusal(input.admitted)) {
+    return input.admitted.message;
+  }
+  return null;
+}

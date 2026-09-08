@@ -21,7 +21,7 @@ import {
   applyBudgetTriad,
   applySixtyHzLookPreset,
 } from '../workbench/budgetTriad';
-import { loadLookSlots, saveLookSlots } from '../workbench/lookSlots';
+import { LOOK_SLOTS_CHANGE_EVENT, loadLookSlots, saveLookSlots } from '../workbench/lookSlots';
 import {
   createLookSnapshot,
   applyLookSnapshot,
@@ -61,6 +61,7 @@ export interface UseWorkbenchChromeInput {
   updateVolumeControl: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void;
   setVolumeCaptureToken: (updater: (token: number) => number) => void;
   setPlanarResetToken?: (updater: (token: number) => number) => void;
+  onCompareLookImages?: () => void;
 }
 
 export function useWorkbenchChrome({
@@ -74,13 +75,21 @@ export function useWorkbenchChrome({
   updateVolumeControl,
   setVolumeCaptureToken,
   setPlanarResetToken,
+  onCompareLookImages,
 }: UseWorkbenchChromeInput) {
   const [prefs, setPrefs] = useState<WorkbenchPreferences>(loadWorkbenchPreferences);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [presentationActive, setPresentationActive] = useState(false);
+  const [lookSlotsEpoch, setLookSlotsEpoch] = useState(0);
   const pointerActiveRef = useRef(false);
   const previousFocusRef = useRef<Element | null>(null);
+
+  useEffect(() => {
+    const sync = () => setLookSlotsEpoch((n) => n + 1);
+    window.addEventListener(LOOK_SLOTS_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(LOOK_SLOTS_CHANGE_EVENT, sync);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => saveWorkbenchPreferences(prefs), 120);
@@ -405,6 +414,14 @@ export function useWorkbenchChrome({
           applyLookSnapshot(snapshot, updateVolumeControl);
         },
       },
+      {
+        id: 'look-compare-images',
+        label: 'Comparer les images A/B',
+        group: 'Look',
+        keywords: ['png', 'sidecar', 'ab', 'images'],
+        disabled: !isVolume || busyAny || !loadLookSlots().a || !loadLookSlots().b,
+        run: () => onCompareLookImages?.(),
+      },
       ...VOLUME_LOOK_PRESETS.map((preset) => ({
         id: `look-${preset.id}`,
         label: `Look · ${preset.label}`,
@@ -695,12 +712,14 @@ export function useWorkbenchChrome({
     setAudienceMode,
     setPlanarResetToken,
     setVolumeCaptureToken,
+    onCompareLookImages,
     togglePause,
     togglePresentation,
     toggleProfilerDrawer,
     updatePlanarControl,
     updateVolumeControl,
     volumeControls,
+    lookSlotsEpoch,
     volumeWorkspace.actions,
     volumeWorkspace.history,
     volumeWorkspace.state.history.redoCount,

@@ -15,6 +15,7 @@ import type { VolumeDiagnosticsController } from '../hooks/useVolumeDiagnosticsC
 import { createVolumePanelActionGroups } from './volumePanelActionGroups';
 import type { VolumeOperationBusyState } from '../hooks/useVolumeOperationController';
 import type { VolumeSceneWorkspace } from '../hooks/useVolumeSceneWorkspace';
+import type { LookImageComparisonController } from '../hooks/useLookImageComparison';
 import { usePlanarMetrics, type RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
 import type { VolumeOperationToken } from '../operations/volumeOperationCoordinator';
 import type {
@@ -64,6 +65,7 @@ export interface AppControlWorkspaceProps {
     updateControl: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void;
     workspace: VolumeSceneWorkspace;
     diagnostics: VolumeDiagnosticsController;
+    lookImageComparison?: LookImageComparisonController;
   };
 }
 
@@ -169,6 +171,7 @@ function VolumePanelAdapter({
     viewportAppearance: appearance,
     onViewportAppearanceChange: onAppearanceChange,
     onChange: updateControl,
+    lookImageComparison: model.lookImageComparison,
     sceneActions,
     diagnosticActions,
     solidsActions,

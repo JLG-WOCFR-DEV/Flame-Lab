@@ -3389,6 +3389,35 @@ class VolumeFireEngineImpl {
     };
   }
 
+  getLookComparisonView() {
+    if (!this.camera || !this.orbitControls) return null;
+    return {
+      canvas: {
+        width: Math.max(1, this.canvasWidth || this.canvas.width || 1),
+        height: Math.max(1, this.canvasHeight || this.canvas.height || 1),
+        devicePixelRatio: typeof window === 'undefined' ? 1 : (window.devicePixelRatio || 1),
+      },
+      camera: {
+        position: [
+          this.camera.position.x,
+          this.camera.position.y,
+          this.camera.position.z,
+        ],
+        target: [
+          this.orbitControls.target.x,
+          this.orbitControls.target.y,
+          this.orbitControls.target.z,
+        ],
+        projection: 'perspective',
+        fovOrSize: this.camera.fov,
+        near: this.camera.near,
+        far: this.camera.far,
+      },
+      collisionStatus: this.collisionStatus ?? 'disabled',
+      simulationTime: this.simulationTime,
+    };
+  }
+
   panCameraByViewportDelta(deltaX, deltaY, viewportHeight) {
     if (!this.camera || !this.orbitControls || !this.cameraNavigator) return false;
     const changed = this.cameraNavigator.panByPixels(

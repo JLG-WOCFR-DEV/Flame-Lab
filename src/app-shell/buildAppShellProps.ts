@@ -22,6 +22,7 @@ import {
   PLANAR_PERFORMANCE_KEYS,
   PLANAR_PERFORMANCE_VALUES,
 } from '../components/planarControlPresets';
+import type { LookImageComparisonController } from '../hooks/useLookImageComparison';
 import type { AppShellProps } from './AppShell';
 
 export interface BuildAppShellPropsInput {
@@ -71,6 +72,7 @@ export interface BuildAppShellPropsInput {
     togglePresentation: () => void;
     exitPresentation: () => void;
   };
+  lookImageComparison: LookImageComparisonController;
   createDebugSnapshot: () => AgentDebugSnapshot;
   setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
   setViewportAppearance: Dispatch<SetStateAction<ViewportAppearance>>;
@@ -104,6 +106,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
     performanceScenario,
     viewportAppearance,
     workbench,
+    lookImageComparison,
     createDebugSnapshot,
     setStatus,
     setViewportAppearance,
@@ -193,6 +196,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       open: workbench.helpOpen,
       onClose: workbench.closeHelp,
     },
+    lookImageComparison,
     profilerDrawer: {
       open: workbench.profilerDrawerOpen,
       onClose: () => workbench.setProfilerDrawerOpen(false),
@@ -288,6 +292,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
         updateControl: updateVolumeControl,
         workspace: volumeWorkspace,
         diagnostics: volumeDiagnostics,
+        lookImageComparison,
       },
     },
   };

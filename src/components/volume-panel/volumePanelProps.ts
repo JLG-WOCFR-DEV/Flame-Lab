@@ -32,6 +32,7 @@ import type { VolumeDomainFields } from '../../volume/domain';
 import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
 import type { ViewportAppearance } from '../../viewport/viewportAppearance';
 import type { SurfaceMaterialAuthorState } from '../../interactions/materialPresets';
+import type { LookImageComparisonController } from '../../hooks/useLookImageComparison';
 
 export interface VolumePanelSceneActions {
   onQualityChange: (quality: VolumeQuality) => void;
@@ -142,6 +143,7 @@ export interface VolumePanelState {
   onViewportAppearanceChange: (appearance: ViewportAppearance) => void;
   audienceMode?: WorkbenchAudienceMode;
   onChange: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void;
+  lookImageComparison?: LookImageComparisonController;
 }
 
 export interface VolumeControlPanelProps extends VolumePanelState {

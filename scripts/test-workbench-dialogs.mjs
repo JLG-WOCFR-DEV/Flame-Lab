@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const read = (relative) => readFile(new URL(`../${relative}`, import.meta.url), 'utf8');
-const [palette, help, onboarding, hook, styles] = await Promise.all([
+const [palette, help, lookCompare, onboarding, hook, styles] = await Promise.all([
   read('src/components/CommandPalette.tsx'),
   read('src/components/WorkbenchHelpDialog.tsx'),
+  read('src/components/LookImageComparisonDialog.tsx'),
   read('src/components/WorkbenchOnboarding.tsx'),
   read('src/hooks/useNativeDialog.ts'),
   read('src/styles.css'),
@@ -29,6 +30,12 @@ assert.match(styles, /\.command-palette \{\s*[\s\S]*?position:\s*fixed/);
 assert.match(styles, /data-drawer='open'/);
 assert.match(help, /<dialog/);
 assert.match(help, /useNativeDialog\(dialogRef, 'modal'\)/);
+assert.match(lookCompare, /<dialog/);
+assert.match(lookCompare, /useNativeDialog\(dialogRef, 'modal'\)/);
+assert.match(lookCompare, /aria-labelledby="look-image-comparison-title"/);
+assert.match(lookCompare, /onCancel=/);
+assert.match(styles, /\.look-image-comparison::backdrop/);
+assert.match(styles, /\.look-image-comparison\[open\]/);
 assert.match(help, /aria-labelledby="workbench-help-title"/);
 assert.match(help, /onCancel=/);
 assert.match(help, /Interagir avec les objets/);

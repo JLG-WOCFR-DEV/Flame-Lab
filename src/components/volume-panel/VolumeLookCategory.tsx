@@ -29,6 +29,7 @@ import {
 import { downloadJson } from '../../utils/downloadBlob';
 import { LOOK_SLOTS_CHANGE_EVENT, loadLookSlots, saveLookSlots } from '../../workbench/lookSlots';
 import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
+import type { LookImageComparisonController } from '../../hooks/useLookImageComparison';
 
 const RAYMARCH_OPT_IN_PRESETS = [
   { steps: 64, label: '64 · Détail', title: 'Détail élevé · coût GPU modéré' },
@@ -64,6 +65,7 @@ interface VolumeLookCategoryProps {
   metricsStore: RuntimeMetricsStore;
   onChange: VolumeControlChange;
   audienceMode?: WorkbenchAudienceMode;
+  lookImageComparison?: LookImageComparisonController;
 }
 
 export function VolumeLookCategory({
@@ -72,6 +74,7 @@ export function VolumeLookCategory({
   metricsStore,
   onChange,
   audienceMode = 'lab',
+  lookImageComparison,
 }: VolumeLookCategoryProps) {
   const creation = audienceMode === 'creation';
   const profile = VOLUME_QUALITY_PROFILES[quality];
@@ -165,7 +168,23 @@ export function VolumeLookCategory({
         >
           Δ
         </button>
+        <button
+          type="button"
+          className="secondary-button"
+          data-look-compare="images"
+          disabled={!lookImageComparison || Boolean(lookImageComparison.disabledReason) || lookImageComparison.busy}
+          data-tip={lookImageComparison?.disabledReason ?? 'Capturer deux PNG figés A/B, même seed et même caméra'}
+          aria-label="Comparer les images A/B"
+          onClick={() => lookImageComparison?.run()}
+        >
+          {lookImageComparison?.busy ? 'Capture…' : 'Comparer les images A/B'}
+        </button>
       </div>
+      {lookImageComparison?.disabledReason && (
+        <p className="control-note control-note--compact" data-tone="warn" data-look-compare-gate="true">
+          {lookImageComparison.disabledReason}
+        </p>
+      )}
       {(lookHint || lookCompare) && (
         <p className="control-note control-note--compact" data-tone={lookCompare?.identical ? 'ok' : 'warn'}>
           {lookHint ? `${lookHint}${lookCompare ? ` · ${lookCompare.summary}` : ''}` : lookCompare?.summary}

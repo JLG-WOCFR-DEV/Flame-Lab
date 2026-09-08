@@ -97,6 +97,7 @@ scripts/
 │                                        conservation, parité CPU et résidus manufacturés
 ├── test-look-image-comparison.mjs      admission A/B image et sidecar frozen-look-image-pair-v1
 ├── test-look-comparison-capture.mjs    transaction unique A/B, hôte factice et restauration
+├── test-look-image-comparison-ui.mjs   bouton, précondition, dialogue et révocation d’URL
 ├── compile-shaders.mjs                 compilation Slang → WGSL Planar2D
 ├── generate-emitter-fixture.mjs        génération déterministe de la fixture
 └── generate-manifest.mjs               manifestes SHA-256 source et livrable

@@ -213,7 +213,7 @@ assert.match(camera, /setHomeEmitter/);
 assert.match(engine, /syncCameraHomeEmitter/);
 assert.doesNotMatch(engine, /resetCameraPose[\s\S]{0,400}setFromObject/);
 assert.match(look, /look-ab-bar/);
-assert.match(look, /look-toggle-ab|Basculer Look A \/ B/);
+assert.match(look, /Comparer les images A \/ B|Comparer les images A\/B/);
 assert.match(look, /nextLookAbSlot/);
 assert.match(chrome, /look-toggle-ab/);
 assert.match(look, /applyLookSnapshot/);

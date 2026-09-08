@@ -5211,6 +5211,108 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
   background: var(--fl-accent-soft);
 }
 
+.look-ab-bar [data-look-compare='images'] {
+  flex: 1 1 100%;
+  min-height: 32px;
+}
+
+.look-image-comparison {
+  position: fixed;
+  box-sizing: border-box;
+  inset: 0;
+  z-index: 90;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: clamp(12px, 6vh, 56px) 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.look-image-comparison[open] {
+  display: grid;
+  place-items: center;
+}
+
+.look-image-comparison::backdrop {
+  background: rgba(0, 0, 0, 0.68);
+}
+
+.look-image-comparison__dialog {
+  width: min(1100px, 100%);
+  max-height: min(88vh, 900px);
+  max-height: min(88dvh, 900px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--fl-radius-lg);
+  background: var(--fl-surface-raised);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.62);
+  padding: 16px 18px 18px;
+}
+
+.look-image-comparison__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.look-image-comparison__header h2 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+
+.look-image-comparison__header p {
+  margin: 0;
+  color: var(--fl-text-muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.look-image-comparison__close {
+  flex: 0 0 auto;
+}
+
+.look-image-comparison__pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.look-image-comparison__pair figure {
+  margin: 0;
+}
+
+.look-image-comparison__pair img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #0b1016;
+  border-radius: 8px;
+}
+
+.look-image-comparison__pair figcaption {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.look-image-comparison__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .look-image-comparison__pair {
+    grid-template-columns: 1fr;
+  }
+}
+
 .dialkit-control-card > .preset-row {
   margin: 8px 10px 4px;
 }

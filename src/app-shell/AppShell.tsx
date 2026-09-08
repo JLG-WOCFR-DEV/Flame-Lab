@@ -12,10 +12,16 @@ import type { GpuPassProfileReport } from '../diagnostics/gpuPassProfiler';
 import type { BackendMode, VolumeControls, VolumeFaceApertureMode, VolumeQuality } from '../types';
 import type { WorkbenchAudienceMode } from '../workbench/workbenchPreferences';
 import type { VolumeRealismResolution } from '../interactions/realism';
+import type { LookImageComparisonController } from '../hooks/useLookImageComparison';
 
 const WorkbenchHelpDialog = lazy(async () => {
   const module = await import('../components/WorkbenchHelpDialog');
   return { default: module.WorkbenchHelpDialog };
+});
+
+const LookImageComparisonDialog = lazy(async () => {
+  const module = await import('../components/LookImageComparisonDialog');
+  return { default: module.LookImageComparisonDialog };
 });
 
 const PerformanceHud = lazy(async () => {
@@ -54,6 +60,7 @@ export interface AppShellProps {
     open: boolean;
     onClose: () => void;
   };
+  lookImageComparison: LookImageComparisonController;
   profilerDrawer: {
     open: boolean;
     onClose: () => void;
@@ -77,6 +84,7 @@ export function AppShell({
   statusStrip,
   commandPalette,
   help,
+  lookImageComparison,
   profilerDrawer,
   onboarding,
 }: AppShellProps) {
@@ -133,6 +141,18 @@ export function AppShell({
       {help.open && (
         <Suspense fallback={null}>
           <WorkbenchHelpDialog open onClose={help.onClose} />
+        </Suspense>
+      )}
+      {(lookImageComparison.open || lookImageComparison.error) && (
+        <Suspense fallback={null}>
+          <LookImageComparisonDialog
+            open={lookImageComparison.open}
+            error={lookImageComparison.error}
+            result={lookImageComparison.result}
+            onClose={lookImageComparison.close}
+            onDownloadPngs={lookImageComparison.downloadPngs}
+            onDownloadSidecar={lookImageComparison.downloadSidecar}
+          />
         </Suspense>
       )}
       <CommandPalette

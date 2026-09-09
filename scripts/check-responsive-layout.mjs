@@ -65,6 +65,8 @@ assert.match(styles, /data-background-pattern='checker'/);
 assert.doesNotMatch(styles, /@media\s*\(max-width:\s*1100px\)\s*\{\s*\.diagnostic-hud\s*\{\s*display:\s*none/);
 assert.match(styles, /\.diagnostic-hud dl\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5/);
 assert.match(styles, /\.workbench-status-strip\s*\{/);
+assert.match(styles, /\.workbench-status-strip__gpu-panel/);
+assert.match(styles, /\.workbench-status-strip__gpu\[open\] > \.workbench-status-strip__gpu-panel/);
 assert.match(styles, /\.viewport-camera-overlay\s*\{/);
 assert.match(styles, /\.viewport-nav-capsule\s*\{/);
 assert.match(styles, /\.budget-triad\s*\{/);

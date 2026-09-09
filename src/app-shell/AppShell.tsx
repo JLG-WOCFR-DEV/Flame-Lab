@@ -134,6 +134,7 @@ export function AppShell({
         realism={statusStrip.realism}
         volumeQuality={statusStrip.volumeQuality}
         gpuCostControls={statusStrip.gpuCostControls}
+        audienceMode={appBar.audienceMode}
       />
       {onboarding?.open && (
         <WorkbenchOnboarding onDismiss={onboarding.onDismiss} />

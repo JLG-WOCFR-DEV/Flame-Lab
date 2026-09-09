@@ -4,12 +4,12 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**P2a–P2d (A/B visuel) sont livrés. P3–P6 aussi : vignettes WebGPU
+**P2a–P2d (A/B visuel) sont livrés. P3–P7 aussi : vignettes WebGPU
 `effect-library-preview-v1` ; overflow transport `<details>` natif ; export
 still HQ `still-image-compose-v1` ; en Création, un seul sélecteur qualité
-(barre), le panneau n’affiche que le résumé. MacOS/Electron seulement ; pas
-une gate Windows/NVIDIA. Aucune campagne navigateur A=A / A/B / B/A n’a
-encore publié de pixels décodés ici.**
+(barre) et mesures GPU dépliables. MacOS/Electron seulement ; pas une gate
+Windows/NVIDIA. Aucune campagne navigateur A=A / A/B / B/A n’a encore publié
+de pixels décodés ici.**
 
 ## 1. Mission et ordre de travail
 
@@ -40,10 +40,10 @@ Puis lire dans cet ordre :
 - `project-status.json`, `docs/ROADMAP_ACTIVE.md` et
   `docs/ROADMAP_INTERACTIVE_MATERIALS.md`.
 
-P3–P6 (vignettes, overflow transport, export still HQ, qualité Création) sont
-livrés avec ce relais. Aucun reset, clean ou commit global hors demande. Ne
-pas supprimer `release-electron/`, `validation-artifacts/`, `artifacts/` ou
-`output/`.
+P3–P7 (vignettes, overflow transport, export still HQ, qualité Création,
+mesures GPU) sont livrés avec ce relais. Aucun reset, clean ou commit global
+hors demande. Ne pas supprimer `release-electron/`, `validation-artifacts/`,
+`artifacts/` ou `output/`.
 
 Corrections acquises :
 
@@ -361,12 +361,22 @@ du profil) et le hint `réglage dans la barre`. Le `<select>` `Choisir la
 qualité 3D` reste en Labo. La QA Electron vise la combobox barre. Rollback :
 rendre le `<select>` du panneau inconditionnel.
 
+## 6.4. Tranche P7 — mesures GPU dépliables en Création
+
+En Création, le strip affiche une synthèse `coût` (`léger` / `moyen` / `lourd`)
+dans un `<details>` natif `Mesures GPU`. GPU ms, hybrid, grille et fidélité
+sont dans le panneau déplié. Espace sur le résumé ne bascule pas le details
+(la pause globale le conserve). Escape ferme. Les badges d’honnêteté restent
+visibles. Labo garde le strip à plat. Le panneau Création ne répète plus
+`pas · rendu · grille`. Rollback : retirer `workbench-status-strip__gpu` et
+rendre les métriques du panneau inconditionnelles.
+
 ## 7. Suites proposées, séparées
 
-- P3 vignettes, P4 overflow transport, P5 export still HQ, P6 qualité Création
-  : livrés (`validate:project`, manifeste source 612 fichiers). Encode PNG GPU
-  du wizard non cliqué ici.
-- Mode Création : chiffres GPU permanents → synthèse courte dépliable,
+- P3 vignettes, P4 overflow transport, P5 export still HQ, P6 qualité Création,
+  P7 mesures GPU Création : livrés (`validate:project`, manifeste source
+  612 fichiers). Encode PNG GPU du wizard non cliqué ici.
+- Mode Création : réglages d’émetteur encore présents dans deux zones,
   seulement si une tranche UX isolée le justifie.
 - Séquences/EXR ou passerelle VDB seulement si l’usage le justifie ensuite.
 - Refactorisation des alertes React Doctor uniquement sur panne reproduite.

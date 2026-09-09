@@ -106,10 +106,12 @@ function VolumePanelChrome({
             </label>
           )}
         </div>
-        <span className="panel-quality-switcher__metrics">
-          {controls.raySteps} pas · rendu {Math.round(controls.renderScale * 100)} %
-          {' · '}grille {profile.grid.join('×')}
-        </span>
+        {!creation && (
+          <span className="panel-quality-switcher__metrics">
+            {controls.raySteps} pas · rendu {Math.round(controls.renderScale * 100)} %
+            {' · '}grille {profile.grid.join('×')}
+          </span>
+        )}
       </section>
       {panelCategory === 'principal' && (
         <div className="panel-sticky-actions panel-sticky-actions--compact" role="group" aria-label="Presets scène">

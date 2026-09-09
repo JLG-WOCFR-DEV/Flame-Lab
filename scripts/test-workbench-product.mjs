@@ -199,6 +199,14 @@ assert.match(strip, /injection/);
 assert.match(strip, /cut-cell/);
 assert.match(strip, /actif · fallback/);
 assert.match(build, /faceApertureRequested: volumeControls\.collisionFaceApertureMode/);
+assert.match(strip, /workbench-status-strip__gpu/);
+assert.match(strip, /Mesures GPU/);
+assert.match(strip, /audienceMode === 'creation'/);
+assert.match(strip, /event.code === 'Space'/);
+assert.match(strip, /gpuSummaryRef\.current\?\.focus\(\)/);
+assert.doesNotMatch(strip, /\brole="menu"/);
+assert.match(shell, /audienceMode=\{appBar\.audienceMode\}/);
+assert.match(volumePanel, /\{!creation && \(\s*<span className="panel-quality-switcher__metrics"/);
 
 // A6 — one-shot onboarding.
 assert.match(prefs, /onboardingDismissed/);
@@ -304,6 +312,7 @@ assert.match(appBar, /Réinitialiser la simulation/);
 assert.match(legend, /debugViewShortcutHint/);
 assert.match(legend, /Légende · /);
 assert.match(styles, /data-density='comfortable'/);
+assert.match(styles, /\.workbench-status-strip__gpu-panel/);
 assert.match(styles, /\.control-note \{[^}]*var\(--fl-text-muted\)/);
 assert.match(styles, /\.control-note\[data-tone='ok'\]/);
 assert.doesNotMatch(styles, /\.control-note \{[^}]*rgba\(244,244,245,0\.4\)/);

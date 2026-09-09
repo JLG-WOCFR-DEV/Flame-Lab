@@ -2,6 +2,8 @@ import { useId, useMemo, useState } from 'react';
 import {
   EFFECT_LIBRARY,
   EFFECT_LIBRARY_FILTERS,
+  EFFECT_LIBRARY_PREVIEW_CAPTURE,
+  effectLibraryPreviewSrc,
   effectLibraryPreviewStyle,
   filterEffectLibrary,
   type EffectLibraryEntry,
@@ -11,6 +13,29 @@ import {
 export interface VolumeEffectLibraryProps {
   activeId: string | null;
   onApply: (entry: EffectLibraryEntry) => void;
+}
+
+function EffectCardPreview({ entry }: { entry: EffectLibraryEntry }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span
+      className="volume-fx-card__preview"
+      aria-hidden="true"
+      style={{ backgroundImage: effectLibraryPreviewStyle(entry.preview) }}
+    >
+      {failed ? null : (
+        <img
+          src={effectLibraryPreviewSrc(entry.id)}
+          alt=""
+          width={EFFECT_LIBRARY_PREVIEW_CAPTURE.width}
+          height={EFFECT_LIBRARY_PREVIEW_CAPTURE.height}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </span>
+  );
 }
 
 export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryProps) {
@@ -67,11 +92,7 @@ export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryPr
               aria-label={`${entry.label}, ${entry.category === 'fire' ? 'feu' : 'fumée'}. ${entry.hint}`}
               onClick={() => onApply(entry)}
             >
-              <span
-                className="volume-fx-card__preview"
-                aria-hidden="true"
-                style={{ backgroundImage: effectLibraryPreviewStyle(entry.preview) }}
-              />
+              <EffectCardPreview entry={entry} />
               <span className="volume-fx-card__meta">
                 <strong>{entry.label}</strong>
                 <small>{entry.hint}</small>

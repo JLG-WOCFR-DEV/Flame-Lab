@@ -73,6 +73,12 @@ assert.doesNotMatch(
   /\.workbench-app-bar__cluster--center \.workbench-app-bar__(?:quality|realism)-select \{ display: none; \}/,
   'les dropdowns de qualité et réalisme ne doivent pas disparaître sous 900 px',
 );
+assert.match(appBar, /WorkbenchAppBarOverflow/);
+assert.match(styles, /\.workbench-app-bar__overflow \{\s*display:\s*none;/);
+assert.match(
+  styles,
+  /@media \(max-width: 900px\)[\s\S]*?\.workbench-app-bar__overflow \{\s*display:\s*block;/,
+);
 
 const dialKitDropdown = sliceBetween(
   styles,

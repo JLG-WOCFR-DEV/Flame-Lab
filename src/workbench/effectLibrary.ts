@@ -1,6 +1,7 @@
 /**
  * Création starting points — named looks on top of existing VolumeControls.
- * Static CSS previews only; never a per-frame GPU readback. Not Blast / not a
+ * Card stills are scripted WebGPU captures (`effect-library-preview-v1`), with
+ * CSS radials as fallback. Never a per-frame GPU readback. Not Blast / not a
  * new solver. Clicking a card is applyPreset + optional ground flame if empty.
  */
 
@@ -15,6 +16,21 @@ export interface EffectLibraryPreview {
   core: string;
   mid: string;
   edge: string;
+}
+
+/** Scripted WebGPU canvas stills. CSS radial remains the loading/error fallback. */
+export const EFFECT_LIBRARY_PREVIEW_CAPTURE = {
+  method: 'effect-library-preview-v1',
+  quality: 'safe',
+  simulatedSeconds: 2,
+  smokeSimulatedSeconds: 8,
+  width: 192,
+  height: 108,
+  mimeType: 'image/webp',
+} as const;
+
+export function effectLibraryPreviewSrc(id: string): string {
+  return `/effect-library/${id}.webp`;
 }
 
 export interface EffectLibraryEntry {

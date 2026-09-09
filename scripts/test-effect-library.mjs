@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +9,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const {
   EFFECT_LIBRARY,
   EFFECT_LIBRARY_FILTERS,
+  EFFECT_LIBRARY_PREVIEW_CAPTURE,
+  effectLibraryPreviewSrc,
   effectLibraryPreviewStyle,
   filterEffectLibrary,
   isEffectLibraryFilter,
@@ -48,4 +52,39 @@ const paint = effectLibraryPreviewStyle(EFFECT_LIBRARY[0].preview);
 assert.match(paint, /radial-gradient/);
 assert.doesNotMatch(paint, /readback|captureScreenshot/i);
 
-console.log('[effect-library:behavior] catalogue, filtres Feu/Fumée et previews CSS vérifiés.');
+assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.method, 'effect-library-preview-v1');
+assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.simulatedSeconds, 2);
+assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.smokeSimulatedSeconds, 8);
+assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.height, 108);
+assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.mimeType, 'image/webp');
+assert.equal(effectLibraryPreviewSrc('torche'), '/effect-library/torche.webp');
+assert.doesNotMatch(effectLibraryPreviewSrc('torche'), /60\s*FPS|garanti/i);
+
+const ui = await readFile(new URL('../src/components/volume-panel/VolumeEffectLibrary.tsx', import.meta.url), 'utf8');
+assert.match(ui, /loading="lazy"/);
+assert.match(ui, /decoding="async"/);
+assert.match(ui, /effectLibraryPreviewSrc/);
+assert.match(ui, /effectLibraryPreviewStyle/);
+assert.doesNotMatch(ui, /60\s*FPS|garanti/i);
+assert.doesNotMatch(ui, /JSZip|fflate/);
+
+const sidecarPath = join(root, 'public/effect-library/sidecar.json');
+const sidecarRaw = await readFile(sidecarPath, 'utf8');
+const sidecar = JSON.parse(sidecarRaw);
+assert.equal(sidecar.method, 'effect-library-preview-v1');
+assert.equal(sidecar.entries.length, EFFECT_LIBRARY.length);
+let total = 0;
+for (const entry of EFFECT_LIBRARY) {
+  const recorded = sidecar.entries.find((item) => item.id === entry.id);
+  assert.ok(recorded, entry.id);
+  const filePath = join(root, 'public/effect-library', `${entry.id}.webp`);
+  const bytes = await readFile(filePath);
+  assert.ok(bytes.byteLength > 800, `${entry.id} trop petit`);
+  assert.equal(bytes.byteLength, recorded.byteLength);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), recorded.sha256, entry.id);
+  total += bytes.byteLength;
+}
+assert.equal(sidecar.totalByteLength, total);
+assert.doesNotMatch(sidecarRaw, /60 FPS garanti/);
+
+console.log('[effect-library:behavior] catalogue, filtres Feu/Fumée, previews CSS et contrat de vignettes vérifiés.');

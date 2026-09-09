@@ -19,6 +19,7 @@ export const APP_SHELL_SOURCE_PATHS = Object.freeze([
   'src/hooks/useWorkbenchChrome.ts',
   'src/workbench/workbenchPreferences.ts',
   'src/components/WorkbenchAppBar.tsx',
+  'src/components/WorkbenchAppBarOverflow.tsx',
   'src/components/WorkbenchProfilerDrawer.tsx',
   'src/components/CommandPalette.tsx',
 ]);

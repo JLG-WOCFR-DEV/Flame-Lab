@@ -16,8 +16,10 @@ src/
 │   ├── ViewportToolbar.tsx             chrome viewport 2D/3D (mince)
 │   ├── ViewportToolbarTools.tsx        boutons overlay (home / follow / capture)
 │   ├── viewportToolbarModel.ts         raccourcis / seed / bookmarks (pur)
-│   ├── ViewportCaptureWizard.tsx       wizard capture HQ 3 clics
+│   ├── ViewportCaptureWizard.tsx       wizard capture HQ : seed, pas, cadrage/fond
 │   ├── CommandPalette.tsx              ⌘K · dialog modal natif
+│   ├── WorkbenchAppBar.tsx             barre app, transport, qualité, réalisme
+│   ├── WorkbenchAppBarOverflow.tsx     menu débordement transport ≤900 px
 │   └── FlameViewport.tsx               backend Planar2D
 ├── styles.css                          chrome app / viewport / workbench
 ├── styles/dialkit-host.css             overrides DialKit (hôte, pas vendor)
@@ -43,6 +45,7 @@ src/
 └── volume/
     ├── VolumeFireEngine.ts             façade runtime (compute, rendu, boucle)
     ├── lookComparisonCapture.ts        transaction unique A/B frozen-look-image-pair-v1
+    ├── stillImageExport.ts             compose still HQ (taille, cadrage, plaque noire)
     ├── engine/                         ops prototype : émetteurs, collisions, diagnostics, rendu, sous-pas
     ├── volumeEngineHelpers.ts          helpers purs (métriques, dispose, small-cell modes)
     ├── emptySpaceSkip.ts               seuils empty-space pilotés par hybrid budget
@@ -85,6 +88,8 @@ docs/
 
 public/fixtures/
 └── surface-emitter-regression.gltf     fixture 2 / 126 triangles
+public/effect-library/
+└── *.webp + sidecar.json               stills scriptés Volume3D (fallback CSS)
 
 scripts/
 ├── check-*.mjs                         contrats structurels, docs, licences et intégrité
@@ -98,6 +103,9 @@ scripts/
 ├── test-look-image-comparison.mjs      admission A/B image et sidecar frozen-look-image-pair-v1
 ├── test-look-comparison-capture.mjs    transaction unique A/B, hôte factice et restauration
 ├── test-look-image-comparison-ui.mjs   bouton, précondition, dialogue et révocation d’URL
+├── test-transport-overflow.mjs         contrat menu compact transport ≤900 px
+├── test-still-image-export.mjs         compose still HQ taille/cadrage/plaque noire
+├── capture-effect-library-previews.mjs stills WebGPU bibliothèque d’effets (Electron)
 ├── compile-shaders.mjs                 compilation Slang → WGSL Planar2D
 ├── generate-emitter-fixture.mjs        génération déterministe de la fixture
 └── generate-manifest.mjs               manifestes SHA-256 source et livrable

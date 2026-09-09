@@ -147,6 +147,11 @@ import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
 // (explicit user export only); keep it out of the static viewport chunk.
 import { sanitizeHighQualityCaptureOptions } from './highQualityCapture';
 import {
+  composeStillImage,
+  stillImageFileSuffix,
+  stillImagePlateColor,
+} from './stillImageExport';
+import {
   MAX_VOLUME_EMITTERS,
   advanceEmitterLifecycle,
   allocateEmitterSampleBudget,
@@ -4261,6 +4266,7 @@ class VolumeFireEngineImpl {
     }
     const savedControls = { ...this.controlsSnapshot };
     const options = sanitizeHighQualityCaptureOptions(requestedOptions, requestedControls);
+    const savedBackground = this.viewportBackgroundColor;
     const savedHybridBudget = this.hybridBudget;
     const savedEffectiveRaySteps = this.lastEffectiveRaySteps;
     const savedAdaptiveRayActive = this.adaptiveRayActive;
@@ -4269,7 +4275,9 @@ class VolumeFireEngineImpl {
     this.snapshotCaptureInProgress = true;
     this.deterministicFrameCaptureInProgress = true;
     this.hybridPolicyOverride = 'capture';
+    const plate = stillImagePlateColor(options.still, savedBackground);
     try {
+      if (plate !== savedBackground) this.setViewportBackgroundColor(plate);
       const captureControls = {
         ...requestedControls,
         qualityPolicy: 'fixed',
@@ -4283,21 +4291,53 @@ class VolumeFireEngineImpl {
       this.renderPipeline.render();
       await this.device.queue.onSubmittedWorkDone();
       this.assertAlive();
+      const sourceWidth = Math.max(1, this.canvas.width | 0);
+      const sourceHeight = Math.max(1, this.canvas.height | 0);
+      const scratch = document.createElement('canvas');
+      scratch.width = sourceWidth;
+      scratch.height = sourceHeight;
+      const scratchContext = scratch.getContext('2d', { willReadFrequently: true });
+      if (!scratchContext) throw new Error('Canvas 2D indisponible pour composer le still.');
+      scratchContext.drawImage(this.canvas, 0, 0);
+      const sourcePixels = scratchContext.getImageData(0, 0, sourceWidth, sourceHeight);
+      const composed = composeStillImage({
+        source: sourcePixels.data,
+        sourceWidth,
+        sourceHeight,
+        still: {
+          ...options.still,
+          backgroundColor: plate,
+        },
+      });
+      const dest = document.createElement('canvas');
+      dest.width = composed.width;
+      dest.height = composed.height;
+      const destContext = dest.getContext('2d');
+      if (!destContext) throw new Error('Canvas 2D indisponible pour encoder le still.');
+      destContext.putImageData(
+        new ImageData(composed.pixels, composed.width, composed.height),
+        0,
+        0,
+      );
       const blob = await new Promise((resolve, reject) => {
-        this.canvas.toBlob((result) => {
+        dest.toBlob((result) => {
           if (result) resolve(result);
           else reject(new Error('Le navigateur n’a pas pu encoder la capture HQ WebGPU.'));
         }, 'image/png');
       });
       const timestamp = new Date().toISOString().replaceAll(':', '-').replace(/\.\d{3}Z$/, 'Z');
+      const sizeSuffix = stillImageFileSuffix(options.still, composed);
       return {
         blob,
         options,
-        fileName: `flame-lab-capture-hq-${options.raySteps}steps-seed${options.seed}-${timestamp}.png`,
+        fileName: `flame-lab-capture-hq-${sizeSuffix}-${options.raySteps}steps-seed${options.seed}-${timestamp}.png`,
       };
     } finally {
       this.hybridPolicyOverride = null;
       try {
+        if (this.viewportBackgroundColor !== savedBackground) {
+          this.setViewportBackgroundColor(savedBackground);
+        }
         this.applyControls(savedControls, true);
         this.hybridBudget = savedHybridBudget;
         this.lastEffectiveRaySteps = savedEffectiveRaySteps;
@@ -4319,6 +4359,9 @@ class VolumeFireEngineImpl {
         this.deterministicFrameCaptureInProgress = false;
         this.snapshotCaptureInProgress = false;
         this.previousFrameTime = undefined;
+      }
+      if (plate !== savedBackground) {
+        this.renderPipeline.render();
       }
     }
   }

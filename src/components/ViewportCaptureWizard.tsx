@@ -1,6 +1,8 @@
 /**
  * 3-click HQ still wizard (B4). User-triggered only — not a per-frame path.
+ * Step 3 chooses size, framing and background; preview is cadrage only.
  */
+import { useMemo, useState } from 'react';
 import { VIEWPORT_CAPTURE_STEPS } from './viewportCapture';
 import {
   clampCaptureRaySteps,
@@ -9,6 +11,18 @@ import {
   previousCaptureWizardStep,
   type CaptureWizardStep,
 } from './viewportToolbarModel';
+import {
+  STILL_IMAGE_BACKGROUND_CHOICES,
+  STILL_IMAGE_SIZE_PRESETS,
+  parseStillImageDimension,
+  resolveStillImageOutputSize,
+  sanitizeStillImageExport,
+  stillImagePlacement,
+  type StillImageBackgroundChoiceId,
+  type StillImageExportRequest,
+  type StillImageFraming,
+  type StillImageSizePresetId,
+} from '../volume/stillImageExport';
 
 export interface ViewportCaptureWizardProps {
   step: CaptureWizardStep;
@@ -19,7 +33,32 @@ export interface ViewportCaptureWizardProps {
   onSeedChange: (seed: number) => void;
   onRayStepsChange: (steps: number) => void;
   onClose: () => void;
-  onExport: () => void;
+  onExport: (still: StillImageExportRequest) => void;
+}
+
+function stillFromWizard(input: {
+  sizePreset: StillImageSizePresetId;
+  customWidth: number;
+  customHeight: number;
+  framing: StillImageFraming;
+  backgroundId: StillImageBackgroundChoiceId;
+}): StillImageExportRequest {
+  const preset = STILL_IMAGE_SIZE_PRESETS.find((item) => item.id === input.sizePreset)
+    ?? STILL_IMAGE_SIZE_PRESETS[0];
+  const backgroundChoice = STILL_IMAGE_BACKGROUND_CHOICES.find((item) => item.id === input.backgroundId)
+    ?? STILL_IMAGE_BACKGROUND_CHOICES[0];
+  const canvas = input.sizePreset === 'canvas';
+  return {
+    width: 'width' in preset ? preset.width : input.customWidth,
+    height: 'height' in preset ? preset.height : input.customHeight,
+    framing: canvas ? 'canvas' : (input.framing === 'canvas' ? 'contain' : input.framing),
+    background: backgroundChoice.id === 'transparent'
+      ? 'transparent'
+      : backgroundChoice.id === 'viewport'
+        ? 'viewport'
+        : 'solid',
+    backgroundColor: 'color' in backgroundChoice ? backgroundChoice.color : undefined,
+  };
 }
 
 export function ViewportCaptureWizard({
@@ -34,6 +73,28 @@ export function ViewportCaptureWizard({
   onExport,
 }: ViewportCaptureWizardProps) {
   const previous = previousCaptureWizardStep(step);
+  const [sizePreset, setSizePreset] = useState<StillImageSizePresetId>('canvas');
+  const [customWidth, setCustomWidth] = useState(1920);
+  const [customHeight, setCustomHeight] = useState(1080);
+  const [framing, setFraming] = useState<StillImageFraming>('contain');
+  const [backgroundId, setBackgroundId] = useState<StillImageBackgroundChoiceId>('viewport');
+
+  const stillRequest = stillFromWizard({
+    sizePreset, customWidth, customHeight, framing, backgroundId,
+  });
+  const still = sanitizeStillImageExport(stillRequest);
+  const source = useMemo(() => {
+    if (typeof document === 'undefined') return { width: 16, height: 9 };
+    const canvas = document.querySelector('.flame-canvas');
+    const width = canvas instanceof HTMLCanvasElement ? canvas.width : 16;
+    const height = canvas instanceof HTMLCanvasElement ? canvas.height : 9;
+    return { width: Math.max(1, width), height: Math.max(1, height) };
+  }, [step, sizePreset]);
+  const output = resolveStillImageOutputSize(source.width, source.height, still);
+  const placement = stillImagePlacement(
+    source.width, source.height, output.width, output.height, still.framing,
+  );
+
   return (
     <form
       className="viewport-capture-wizard"
@@ -41,14 +102,14 @@ export function ViewportCaptureWizard({
       onSubmit={(event) => {
         event.preventDefault();
         if (step === 'export') {
-          onExport();
+          onExport(stillRequest);
           return;
         }
         onStepChange(nextCaptureWizardStep(step));
       }}
     >
       <p className="viewport-capture-wizard__kicker">
-        {step === 'seed' ? '1 / 3 · Seed' : step === 'steps' ? '2 / 3 · Pas' : '3 / 3 · PNG'}
+        {step === 'seed' ? '1 / 3 · Seed' : step === 'steps' ? '2 / 3 · Pas' : '3 / 3 · Image'}
       </p>
       {step === 'seed' && (
         <label className="viewport-capture-wizard__field">
@@ -83,9 +144,106 @@ export function ViewportCaptureWizard({
         </div>
       )}
       {step === 'export' && (
-        <p className="viewport-capture-wizard__summary">
-          Seed {seed} · {raySteps} pas · PNG canvas. Un rendu extra, pas un readback par frame.
-        </p>
+        <>
+          <label className="viewport-capture-wizard__field">
+            <span>Format</span>
+            <select
+              aria-label="Format d’export"
+              value={sizePreset}
+              onChange={(event) => {
+                const next = event.currentTarget.value as StillImageSizePresetId;
+                setSizePreset(next);
+                if (next !== 'canvas' && framing === 'canvas') setFraming('contain');
+              }}
+            >
+              {STILL_IMAGE_SIZE_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>{preset.label}</option>
+              ))}
+            </select>
+          </label>
+          {sizePreset === 'custom' && (
+            <div className="viewport-capture-wizard__pair">
+              <label className="viewport-capture-wizard__field">
+                <span>Largeur</span>
+                <input
+                  type="number"
+                  min={64}
+                  max={4096}
+                  value={customWidth}
+                  aria-label="Largeur d’export en pixels"
+                  onChange={(event) => {
+                    const next = parseStillImageDimension(event.currentTarget.value);
+                    if (next === null) return;
+                    setCustomWidth(next);
+                  }}
+                />
+              </label>
+              <label className="viewport-capture-wizard__field">
+                <span>Hauteur</span>
+                <input
+                  type="number"
+                  min={64}
+                  max={4096}
+                  value={customHeight}
+                  aria-label="Hauteur d’export en pixels"
+                  onChange={(event) => {
+                    const next = parseStillImageDimension(event.currentTarget.value);
+                    if (next === null) return;
+                    setCustomHeight(next);
+                  }}
+                />
+              </label>
+            </div>
+          )}
+          <label className="viewport-capture-wizard__field">
+            <span>Cadrage</span>
+            <select
+              aria-label="Cadrage d’export"
+              value={sizePreset === 'canvas' ? 'canvas' : framing}
+              disabled={sizePreset === 'canvas'}
+              onChange={(event) => setFraming(event.currentTarget.value as StillImageFraming)}
+            >
+              {sizePreset === 'canvas' && <option value="canvas">Pixels du canvas</option>}
+              <option value="contain">Contenir (bandes)</option>
+              <option value="cover">Couvrir (recadrage)</option>
+            </select>
+          </label>
+          <label className="viewport-capture-wizard__field">
+            <span>Fond</span>
+            <select
+              aria-label="Fond d’export"
+              value={backgroundId}
+              onChange={(event) => setBackgroundId(event.currentTarget.value as StillImageBackgroundChoiceId)}
+            >
+              {STILL_IMAGE_BACKGROUND_CHOICES.map((choice) => (
+                <option key={choice.id} value={choice.id}>{choice.label}</option>
+              ))}
+            </select>
+          </label>
+          <div
+            className="viewport-capture-wizard__preview"
+            data-alpha={still.background === 'transparent' ? 'true' : 'false'}
+            aria-label="Aperçu du cadrage"
+            style={{ aspectRatio: `${output.width} / ${output.height}` }}
+          >
+            <span
+              className="viewport-capture-wizard__preview-source"
+              style={{
+                left: `${(placement.destX / output.width) * 100}%`,
+                top: `${(placement.destY / output.height) * 100}%`,
+                width: `${(placement.destWidth / output.width) * 100}%`,
+                height: `${(placement.destHeight / output.height) * 100}%`,
+              }}
+            />
+          </div>
+          <p className="viewport-capture-wizard__summary">
+            Seed {seed} · {raySteps} pas · {output.width}×{output.height} · {still.framing}.
+            Aperçu du cadrage seulement, pas le still HQ.
+            {still.alphaMethod
+              ? ' Alpha = plaque noire heuristique, pas l’alpha du volume.'
+              : ' PNG opaque. La seed ne fige pas toute la scène.'}
+          </p>
+        </>
       )}
       <div className="viewport-capture-wizard__actions">
         <button

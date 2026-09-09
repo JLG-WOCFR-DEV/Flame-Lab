@@ -8,7 +8,7 @@ const css = await readFile(join(root, 'src/styles.css'), 'utf8');
 
 assert.match(
   css,
-  /:where\(button, input, select, textarea, \[role='tab'\], \[role='tabpanel'\]\):focus-visible/,
+  /:where\(button, input, select, textarea, summary, \[role='tab'\], \[role='tabpanel'\]\):focus-visible/,
   'anneau global focus-visible',
 );
 

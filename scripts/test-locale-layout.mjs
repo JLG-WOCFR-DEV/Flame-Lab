@@ -28,7 +28,7 @@ assert.match(bar, /flex-wrap:\s*wrap/);
 assert.match(bar, /min-width:\s*0/);
 assert.match(bar, /max-width:\s*100%/);
 
-const barButtons = rule(css, '.workbench-app-bar__backend button,\n.workbench-app-bar__icon-btn,\n.workbench-app-bar__action,\n.workbench-app-bar__mode,\n.workbench-app-bar__help,\n.workbench-app-bar__command');
+const barButtons = rule(css, '.workbench-app-bar__backend button,\n.workbench-app-bar__icon-btn,\n.workbench-app-bar__action,\n.workbench-app-bar__mode,\n.workbench-app-bar__help,\n.workbench-app-bar__command,\n.workbench-app-bar__overflow-summary');
 assert.match(barButtons, /flex:\s*0 0 auto/);
 assert.match(barButtons, /text-overflow:\s*ellipsis/);
 

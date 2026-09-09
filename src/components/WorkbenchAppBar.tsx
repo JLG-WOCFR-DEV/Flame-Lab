@@ -14,6 +14,7 @@ import {
 } from '../metrics/runtimeMetricsStore';
 import { PanelIcon } from './ControlPrimitives';
 import { VOLUME_QUALITY_OPTIONS } from './volumeQualityOptions';
+import { WorkbenchAppBarOverflow } from './WorkbenchAppBarOverflow';
 
 export interface WorkbenchAppBarProps {
   backend: BackendMode;
@@ -157,6 +158,26 @@ export function WorkbenchAppBar({
             <PanelIcon name={paused ? 'play' : 'pause'} size={13} />
             <span className="workbench-app-bar__label">{paused ? 'Play' : 'Pause'}</span>
           </button>
+
+          <WorkbenchAppBarOverflow
+            busy={busy}
+            simulationSpeed={simulationSpeed}
+            timecode={formatSimTimecode(simulatedSeconds)}
+            simulatedSeconds={simulatedSeconds}
+            isVolume={isVolume}
+            densityLabel={density === 'compact'
+              ? 'Densité compacte, activer le mode confortable'
+              : 'Densité confortable, activer le mode compact'}
+            densityPressed={density === 'comfortable'}
+            profilerOpen={profilerDrawerOpen}
+            presentationActive={presentationActive}
+            onResetSimulation={onResetSimulation}
+            onSimulationSpeedChange={onSimulationSpeedChange}
+            onApplySixtyHzLook={onApplySixtyHzLook}
+            onToggleDensity={onToggleDensity}
+            onToggleProfilerDrawer={onToggleProfilerDrawer}
+            onOpenCommandPalette={onOpenCommandPalette}
+          />
 
           <span
             data-presentation-hide="true"

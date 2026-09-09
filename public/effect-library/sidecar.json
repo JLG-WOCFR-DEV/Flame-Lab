@@ -1,0 +1,97 @@
+{
+  "method": "effect-library-preview-v1",
+  "generatedAt": "2026-09-08T21:11:54.999Z",
+  "quality": "safe",
+  "simulatedSeconds": 2,
+  "smokeSimulatedSeconds": 8,
+  "pixelSize": [
+    192,
+    108
+  ],
+  "mimeType": "image/webp",
+  "camera": "volume-home",
+  "capturePolicy": "Clic réel de carte, reset de champs, 2 s (feu) / 8 s (fumée) simulées, gizmos masqués le temps du still, pause, canvas.toBlob WebGPU, recadrage sur le volume, WebP. Aucun readback ajouté à la boucle par frame.",
+  "platformClaim": "macOS/Electron local uniquement ; ne remplace pas la gate Windows 11/Chrome/Edge/NVIDIA.",
+  "totalByteLength": 6520,
+  "rendererErrors": [],
+  "entries": [
+    {
+      "id": "torche",
+      "label": "Torche",
+      "category": "fire",
+      "simulatedSeconds": 2,
+      "capturedSimulatedSeconds": 7.508333333333496,
+      "originSimulatedSeconds": 5.325000000000054,
+      "rewound": false,
+      "src": "/effect-library/torche.webp",
+      "byteLength": 1182,
+      "sha256": "8456d3f72754d16d257aa96f72ad19d77e16d680abd6ce16601b7773bb4f9e12",
+      "mimeType": "image/webp"
+    },
+    {
+      "id": "brasier",
+      "label": "Brasier",
+      "category": "fire",
+      "simulatedSeconds": 2,
+      "capturedSimulatedSeconds": 2.308333333333328,
+      "originSimulatedSeconds": 0.18333333333333332,
+      "rewound": true,
+      "src": "/effect-library/brasier.webp",
+      "byteLength": 1452,
+      "sha256": "486c3efab6c152697ef1bf3d658ab5da09168aa562d87d64170bd98a4ae72f5b",
+      "mimeType": "image/webp"
+    },
+    {
+      "id": "foyer",
+      "label": "Foyer",
+      "category": "fire",
+      "simulatedSeconds": 2,
+      "capturedSimulatedSeconds": 2.449999999999994,
+      "originSimulatedSeconds": 0.2833333333333334,
+      "rewound": true,
+      "src": "/effect-library/foyer.webp",
+      "byteLength": 1142,
+      "sha256": "8d631929b2d35b69ff4bb38af30252e7d63a4ba142c3b6167dc2ef07e525e1eb",
+      "mimeType": "image/webp"
+    },
+    {
+      "id": "braise",
+      "label": "Braise",
+      "category": "fire",
+      "simulatedSeconds": 2,
+      "capturedSimulatedSeconds": 2.449999999999994,
+      "originSimulatedSeconds": 0.30833333333333346,
+      "rewound": true,
+      "src": "/effect-library/braise.webp",
+      "byteLength": 972,
+      "sha256": "b9f3f7c82c512eb326bff6414143d1da7b3a3ccc15291cf4f726a48e927de7a4",
+      "mimeType": "image/webp"
+    },
+    {
+      "id": "fumee-froide",
+      "label": "Fumée froide",
+      "category": "smoke",
+      "simulatedSeconds": 8,
+      "capturedSimulatedSeconds": 8.691666666666814,
+      "originSimulatedSeconds": 0.3250000000000002,
+      "rewound": true,
+      "src": "/effect-library/fumee-froide.webp",
+      "byteLength": 868,
+      "sha256": "f55c677ac3dca0706854f3c51e24b7110955017bbd8c1b2a12ac57793be9ec77",
+      "mimeType": "image/webp"
+    },
+    {
+      "id": "panache",
+      "label": "Panache",
+      "category": "smoke",
+      "simulatedSeconds": 8,
+      "capturedSimulatedSeconds": 8.41666666666683,
+      "originSimulatedSeconds": 0.35000000000000026,
+      "rewound": true,
+      "src": "/effect-library/panache.webp",
+      "byteLength": 904,
+      "sha256": "7b165977bffe2e8f3be1d4863eef678bd2b15570a0056381990397736284ea03",
+      "mimeType": "image/webp"
+    }
+  ]
+}

@@ -42,4 +42,11 @@ const authoredMaximum = sanitizeHighQualityCaptureOptions({}, {
 assert.equal(authoredMaximum.raySteps, 256);
 assert.equal(authoredMaximum.denoiseStrength, 0.7);
 
+const withStill = sanitizeHighQualityCaptureOptions({
+  still: { framing: 'contain', background: 'transparent', width: 1280, height: 720 },
+}, defaults);
+assert.equal(withStill.still.framing, 'contain');
+assert.equal(withStill.still.background, 'transparent');
+assert.equal(withStill.still.width, 1280);
+
 console.log('[high-quality-capture:behavior] fixed seed, HQ defaults and hard bounds verified.');

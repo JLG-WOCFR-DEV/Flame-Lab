@@ -4,8 +4,16 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**P2a (protocole CPU), P2b/P2c (transaction) et P2d (bouton UI + dialogue) sont livrés.
-Aucune campagne navigateur A=A / A/B / B/A n’a encore publié de pixels décodés ici.**
+**P2a–P2d (A/B visuel) sont livrés. P3 (vignettes bibliothèque) est acceptée :
+stills WebGPU `effect-library-preview-v1` (Safe, 2 s feu / 8 s fumée, gizmos
+masqués le temps du still, recadrage sur le volume, ~6,5 Ko), fallback CSS si
+l’image manque. MacOS/Electron seulement ; pas une gate Windows/NVIDIA.
+P4 (menu de débordement transport ≤900 px) est prête à accepter : `details`
+natif, pas un `role="menu"` ; Présentation, qualité et réalisme restent dans
+la barre. P5 (export image still) est prête à accepter : wizard HQ étape 3
+(format, cadrage, fond/alpha plaque noire, aperçu de cadrage) ; compose CPU
+`still-image-compose-v1` hors canvas WebGPU. Aucune campagne navigateur A=A /
+A/B / B/A n’a encore publié de pixels décodés ici.**
 
 ## 1. Mission et ordre de travail
 
@@ -36,10 +44,9 @@ Puis lire dans cet ordre :
 - `project-status.json`, `docs/ROADMAP_ACTIVE.md` et
   `docs/ROADMAP_INTERACTIVE_MATERIALS.md`.
 
-Le worktree contient les corrections précédentes **non committées**. Aucun
-reset, clean ou commit global. Ne pas écraser les fichiers non suivis ; ils
-comprennent les nouveaux tests, la politique d’intégrité et ce plan. Ne pas
-supprimer `release-electron/`, `validation-artifacts/`, `artifacts/` ou `output/`.
+P3–P5 (vignettes, overflow transport, export still HQ) sont livrés avec ce
+relais. Aucun reset, clean ou commit global hors demande. Ne pas supprimer
+`release-electron/`, `validation-artifacts/`, `artifacts/` ou `output/`.
 
 Corrections acquises :
 
@@ -322,13 +329,40 @@ par le manifeste. Garder recherche, filtres radio, sélection et navigation clav
 Mesurer le poids ajouté. Un coût indiqué est une mesure sourcée ou une estimation
 annoncée ; aucun badge « 60 FPS garanti » sans preuve correspondant au profil.
 
+## 6.1. Tranche P4 — menu de débordement transport
+
+À ≤900 px (donc à 768 px), les actions CSS-masquées du transport (reset, vitesse,
+temps simulé, 60 Hz, densité, ⌘K ; profiler seulement ≤600 px) restent
+accessibles dans un `<details>` natif, Tab dans le panneau, Escape ferme et
+restaure le focus du `summary`. Espace sur « Plus » ne bascule pas le menu :
+la pause globale le conserve. Espace sur un bouton du panneau n’ajoute pas une
+pause. Présentation reste dans la barre. Qualité et réalisme restent visibles.
+
+Tests : `scripts/test-transport-overflow.mjs` dans `workbench:behavior`. Parcours
+navigateur réel à 768×900, 1280×800 et 600×800 sur Portly `http://localhost:5199`
+(ouverture Plus, action Réinitialiser, Escape sans entrer en Présentation,
+qualité/réalisme/Présentation restés visibles). Rollback : retirer
+`WorkbenchAppBarOverflow` et les overrides CSS 900/600 px.
+
+## 6.2. Tranche P5 — export image still
+
+Étendre le wizard HQ existant (3 clics) : format (canvas / 1920×1080 / 1280×720 /
+1080² / personnalisé), cadrage (`canvas` / `contain` / `cover`), fond (viewport,
+nuit, clair, ou transparent). Le canvas WebGPU live n’est pas redimensionné.
+Le PNG transparent réutilise `black-plate-max-channel-unpremultiply-v1` après
+une plaque noire temporaire ; ce n’est pas l’alpha du volume ni un cut-cell.
+La seed ne fige pas toute la scène. L’aperçu du wizard est le cadrage, pas le
+still HQ. Méthode `still-image-compose-v1`. Rollback : retirer
+`stillImageExport.ts` et revenir au `toBlob` direct du canvas HQ.
+
 ## 7. Suites proposées, séparées
 
-- À 768 px, menu de débordement pour les actions de transport masquées ; parcours
-  clavier et ordre du focus avant modifications de layout plus vastes.
-- Export image : dimensions/cadrage/fond/alpha après stabilisation de P2. La seed
-  actuelle n’est pas une preuve de déterminisme complet et l’alpha requiert une
-  vérification du pipeline de composition, pas seulement `canvas.toBlob`.
+- P3 vignettes, P4 overflow transport, P5 export still HQ : livrés
+  (`validate:project`, manifeste source 612 fichiers). Encode PNG GPU du
+  wizard non cliqué ici.
+- Mode Création : doubler qualité barre/panneau et chiffres GPU permanents,
+  seulement si une tranche UX isolée le justifie.
+- Séquences/EXR ou passerelle VDB seulement si l’usage le justifie ensuite.
 - Refactorisation des alertes React Doctor uniquement sur panne reproduite.
   Le scan complet vaut 64/100 avec 42 alertes ; le 93/100 limité au diff n’est
   pas une amélioration globale comparable.

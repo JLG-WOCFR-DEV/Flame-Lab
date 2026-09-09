@@ -3,6 +3,11 @@ import {
   MAX_VOLUME_RAY_STEPS,
   MIN_VOLUME_RAY_STEPS,
 } from './renderQualityLimits.ts';
+import {
+  sanitizeStillImageExport,
+  type SanitizedStillImageExport,
+  type StillImageExportRequest,
+} from './stillImageExport.ts';
 
 export const HIGH_QUALITY_CAPTURE_METHOD = 'fixed-seed-full-volume-capture-v1' as const;
 
@@ -12,6 +17,7 @@ export interface HighQualityCaptureOptions {
   denoise?: boolean;
   denoiseStrength?: number;
   seed?: number;
+  still?: StillImageExportRequest;
 }
 
 export interface HighQualityCaptureDefaults {
@@ -28,6 +34,7 @@ export interface SanitizedHighQualityCaptureOptions {
   denoise: boolean;
   denoiseStrength: number;
   seed: number;
+  still: SanitizedStillImageExport;
 }
 
 function finite(value: unknown, fallback: number): number {
@@ -58,5 +65,6 @@ export function sanitizeHighQualityCaptureOptions(
       Math.max(0.4, defaults.denoise ? defaults.denoiseStrength : 0),
     ))),
     seed: Math.max(0, Math.min(65_535, Math.round(finite(requested.seed, 0x464c)))),
+    still: sanitizeStillImageExport(requested.still),
   };
 }

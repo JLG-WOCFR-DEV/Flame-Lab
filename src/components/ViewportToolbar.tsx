@@ -12,7 +12,7 @@ import {
 import type { BackendMode, RuntimeStatus } from '../types';
 import { VOLUME_CAMERA_SHORTCUTS } from '../volume/volumeCamera';
 import { DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS } from '../volume/renderQualityLimits';
-import { sanitizeHighQualityCaptureOptions } from '../volume/highQualityCapture';
+import { sanitizeHighQualityCaptureOptions, type HighQualityCaptureOptions } from '../volume/highQualityCapture';
 import { isPlanarMacDensifyEnabled } from '../simulation/planarDisplayBlit';
 import { PLANAR_BASE_RESOLUTION } from '../simulation/planarViewRoi';
 import type { FlameViewportHandle } from './FlameViewport';
@@ -159,13 +159,13 @@ export function ViewportToolbar({
     setWizardOpen(true);
   };
 
-  const exportHq = async () => {
+  const exportHq = async (still?: HighQualityCaptureOptions['still']) => {
     const api = volumeRef.current;
     if (!api?.isReady?.() || busy) return;
     setBusy(true);
     try {
       const options = sanitizeHighQualityCaptureOptions(
-        { seed, raySteps },
+        { seed, raySteps, still },
         {
           raySteps: DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS,
           renderScale: 1,
@@ -225,7 +225,7 @@ export function ViewportToolbar({
             onSeedChange={setSeed}
             onRayStepsChange={setRaySteps}
             onClose={() => setWizardOpen(false)}
-            onExport={() => { void exportHq(); }}
+            onExport={(still) => { void exportHq(still); }}
           />
         )}
       </div>

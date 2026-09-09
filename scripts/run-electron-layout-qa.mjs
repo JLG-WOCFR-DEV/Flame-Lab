@@ -271,9 +271,8 @@ try {
     () => document.activeElement?.getAttribute('aria-label') === 'Comprendre Flame Lab',
   );
 
-  const qualitySwitcher = window.locator('.panel-quality-switcher');
-  await qualitySwitcher.waitFor({ state: 'visible' });
-  const qualitySelect = qualitySwitcher.getByRole('combobox', { name: 'Choisir la qualité 3D' });
+  const qualitySelect = window.getByRole('combobox', { name: 'Qualité du volume 3D' });
+  await qualitySelect.waitFor({ state: 'visible' });
   await qualitySelect.selectOption('balanced');
   assert.equal(await qualitySelect.inputValue(), 'balanced');
   await qualitySelect.selectOption('safe');

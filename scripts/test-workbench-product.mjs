@@ -177,6 +177,9 @@ assert.match(volumePanel, /panel-quality-switcher/);
 assert.match(volumePanel, /Qualité 3D/);
 assert.match(volumePanel, /<select/);
 assert.match(volumePanel, /onQualityChange\(next\.id\)/);
+assert.match(volumePanel, /réglage dans la barre/);
+assert.match(volumePanel, /option\?\.label \?\? profile\.label/);
+assert.match(volumePanel, /audienceMode === 'creation'/);
 
 // A4 — Création solids keep fill + slip; lab keeps aperture / CSR copy.
 assert.match(solids, /audienceMode: 'creation' \| 'lab'/);

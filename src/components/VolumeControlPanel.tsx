@@ -56,9 +56,10 @@ function VolumePanelChrome({
   quality,
   sceneBusy,
   onQualityChange,
+  audienceMode = 'creation',
 }: Pick<
   VolumeControlPanelFlatProps,
-  'controls' | 'quality' | 'sceneBusy' | 'onPreset' | 'onQualityChange'
+  'controls' | 'quality' | 'sceneBusy' | 'onPreset' | 'onQualityChange' | 'audienceMode'
 > & {
   panelCategories: typeof VOLUME_PANEL_CATEGORIES;
   panelCategory: PanelCategoryId;
@@ -66,32 +67,44 @@ function VolumePanelChrome({
   const activeCategory = panelCategories.find((category) => category.id === panelCategory)
     ?? panelCategories[0];
   const profile = VOLUME_QUALITY_PROFILES[quality];
+  const option = VOLUME_QUALITY_OPTIONS.find((item) => item.id === quality);
+  const creation = audienceMode === 'creation';
   return (
     <div className="panel-shell__chrome panel-shell__chrome--compact">
       <div className="panel-intro panel-intro--compact">
         <h2 className="panel-shell__title">{activeCategory?.label ?? 'Panneau'}</h2>
       </div>
-      <section className="panel-quality-switcher" aria-label="Qualité du volume 3D">
+      <section
+        className="panel-quality-switcher"
+        aria-label={creation ? 'Qualité 3D active' : 'Qualité du volume 3D'}
+      >
         <div className="panel-quality-switcher__summary">
           <strong>Qualité 3D</strong>
-          <label className="panel-quality-switcher__select">
-            <span className="visually-hidden">Choisir la qualité 3D</span>
-            <select
-              value={quality}
-              disabled={sceneBusy}
-              aria-label="Choisir la qualité 3D"
-              onChange={(event) => {
-                const next = VOLUME_QUALITY_OPTIONS.find(
-                  (option) => option.id === event.currentTarget.value,
-                );
-                if (next) onQualityChange(next.id);
-              }}
-            >
-              {VOLUME_QUALITY_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>{option.label}</option>
-              ))}
-            </select>
-          </label>
+          {creation ? (
+            <p className="panel-quality-switcher__bar-hint">
+              {option?.label ?? profile.label}
+              <span>réglage dans la barre</span>
+            </p>
+          ) : (
+            <label className="panel-quality-switcher__select">
+              <span className="visually-hidden">Choisir la qualité 3D</span>
+              <select
+                value={quality}
+                disabled={sceneBusy}
+                aria-label="Choisir la qualité 3D"
+                onChange={(event) => {
+                  const next = VOLUME_QUALITY_OPTIONS.find(
+                    (option) => option.id === event.currentTarget.value,
+                  );
+                  if (next) onQualityChange(next.id);
+                }}
+              >
+                {VOLUME_QUALITY_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <span className="panel-quality-switcher__metrics">
           {controls.raySteps} pas · rendu {Math.round(controls.renderScale * 100)} %
@@ -189,6 +202,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
         quality={props.quality}
         sceneBusy={props.sceneBusy}
         onQualityChange={props.onQualityChange}
+        audienceMode={audienceMode}
         panelCategories={panelCategories}
         panelCategory={visibleCategory}
       />

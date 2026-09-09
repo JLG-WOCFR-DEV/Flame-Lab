@@ -5011,6 +5011,21 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
   text-overflow: ellipsis;
 }
 
+.panel-quality-switcher__bar-hint {
+  display: grid;
+  margin: 0;
+  color: var(--fl-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: end;
+}
+
+.panel-quality-switcher__bar-hint span {
+  color: var(--fl-text-muted);
+  font-size: 0.62rem;
+  font-weight: 500;
+}
+
 .panel-quality-switcher__select select {
   min-height: 30px;
   min-width: 0;

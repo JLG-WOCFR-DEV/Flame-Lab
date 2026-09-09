@@ -4,16 +4,12 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**P2a–P2d (A/B visuel) sont livrés. P3 (vignettes bibliothèque) est acceptée :
-stills WebGPU `effect-library-preview-v1` (Safe, 2 s feu / 8 s fumée, gizmos
-masqués le temps du still, recadrage sur le volume, ~6,5 Ko), fallback CSS si
-l’image manque. MacOS/Electron seulement ; pas une gate Windows/NVIDIA.
-P4 (menu de débordement transport ≤900 px) est prête à accepter : `details`
-natif, pas un `role="menu"` ; Présentation, qualité et réalisme restent dans
-la barre. P5 (export image still) est prête à accepter : wizard HQ étape 3
-(format, cadrage, fond/alpha plaque noire, aperçu de cadrage) ; compose CPU
-`still-image-compose-v1` hors canvas WebGPU. Aucune campagne navigateur A=A /
-A/B / B/A n’a encore publié de pixels décodés ici.**
+**P2a–P2d (A/B visuel) sont livrés. P3–P6 aussi : vignettes WebGPU
+`effect-library-preview-v1` ; overflow transport `<details>` natif ; export
+still HQ `still-image-compose-v1` ; en Création, un seul sélecteur qualité
+(barre), le panneau n’affiche que le résumé. MacOS/Electron seulement ; pas
+une gate Windows/NVIDIA. Aucune campagne navigateur A=A / A/B / B/A n’a
+encore publié de pixels décodés ici.**
 
 ## 1. Mission et ordre de travail
 
@@ -44,9 +40,10 @@ Puis lire dans cet ordre :
 - `project-status.json`, `docs/ROADMAP_ACTIVE.md` et
   `docs/ROADMAP_INTERACTIVE_MATERIALS.md`.
 
-P3–P5 (vignettes, overflow transport, export still HQ) sont livrés avec ce
-relais. Aucun reset, clean ou commit global hors demande. Ne pas supprimer
-`release-electron/`, `validation-artifacts/`, `artifacts/` ou `output/`.
+P3–P6 (vignettes, overflow transport, export still HQ, qualité Création) sont
+livrés avec ce relais. Aucun reset, clean ou commit global hors demande. Ne
+pas supprimer `release-electron/`, `validation-artifacts/`, `artifacts/` ou
+`output/`.
 
 Corrections acquises :
 
@@ -355,12 +352,21 @@ La seed ne fige pas toute la scène. L’aperçu du wizard est le cadrage, pas l
 still HQ. Méthode `still-image-compose-v1`. Rollback : retirer
 `stillImageExport.ts` et revenir au `toBlob` direct du canvas HQ.
 
+## 6.3. Tranche P6 — qualité 3D unique en Création
+
+En mode Création, un seul sélecteur de qualité 3D : celui de la barre
+(`Qualité du volume 3D`). Le panneau affiche une région `Qualité 3D active`
+avec le libellé d’option (`Fluide` / `Équilibré` / …, pas le titre interne
+du profil) et le hint `réglage dans la barre`. Le `<select>` `Choisir la
+qualité 3D` reste en Labo. La QA Electron vise la combobox barre. Rollback :
+rendre le `<select>` du panneau inconditionnel.
+
 ## 7. Suites proposées, séparées
 
-- P3 vignettes, P4 overflow transport, P5 export still HQ : livrés
-  (`validate:project`, manifeste source 612 fichiers). Encode PNG GPU du
-  wizard non cliqué ici.
-- Mode Création : doubler qualité barre/panneau et chiffres GPU permanents,
+- P3 vignettes, P4 overflow transport, P5 export still HQ, P6 qualité Création
+  : livrés (`validate:project`, manifeste source 612 fichiers). Encode PNG GPU
+  du wizard non cliqué ici.
+- Mode Création : chiffres GPU permanents → synthèse courte dépliable,
   seulement si une tranche UX isolée le justifie.
 - Séquences/EXR ou passerelle VDB seulement si l’usage le justifie ensuite.
 - Refactorisation des alertes React Doctor uniquement sur panne reproduite.

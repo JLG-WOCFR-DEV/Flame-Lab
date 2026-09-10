@@ -4,12 +4,12 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**P2a–P2d (A/B visuel) sont livrés. P3–P8 aussi : vignettes WebGPU
+**P2a–P2d (A/B visuel) sont livrés. P3–P9 aussi : vignettes WebGPU
 `effect-library-preview-v1` ; overflow transport `<details>` natif ; export
-still HQ `still-image-compose-v1` ; en Création, un seul sélecteur qualité
-(barre), mesures GPU dépliables, Source VFX unique. MacOS/Electron seulement ;
-pas une gate Windows/NVIDIA. Aucune campagne navigateur A=A / A/B / B/A n’a
-encore publié de pixels décodés ici.**
+still HQ `still-image-compose-v1` ; en Création, qualité barre unique, mesures
+GPU dépliables, Source VFX unique, collision dans Sélection. MacOS/Electron
+seulement ; pas une gate Windows/NVIDIA. Aucune campagne navigateur A=A /
+A/B / B/A n’a encore publié de pixels décodés ici.**
 
 ## 1. Mission et ordre de travail
 
@@ -40,8 +40,8 @@ Puis lire dans cet ordre :
 - `project-status.json`, `docs/ROADMAP_ACTIVE.md` et
   `docs/ROADMAP_INTERACTIVE_MATERIALS.md`.
 
-P3–P8 (vignettes, overflow transport, export still HQ, qualité Création,
-mesures GPU, Source VFX unique) sont livrés avec ce relais. Aucun reset,
+P3–P9 (vignettes, overflow transport, export still HQ, qualité Création,
+mesures GPU, Source VFX unique, collision Sélection) sont livrés avec ce relais. Aucun reset,
 clean ou commit global hors demande. Ne pas supprimer `release-electron/`,
 `validation-artifacts/`, `artifacts/` ou `output/`.
 
@@ -380,9 +380,18 @@ touche plus la source. Labo garde `Paramètres de l’émetteur sélectionné` c
 Rollback : rendre les quatre sliders de `SelectedEmitterSettingsSection`
 inconditionnels.
 
+## 6.6. Tranche P9 — collision Création dans Sélection
+
+En Création, activation / géométrie / remplissage / glissement / mouvement du
+solide se règlent dans l’inspecteur Sélection. L’onglet Solides garde le statut
+runtime et un renvoi `onglet Sélection` ; le sélecteur de mouvement n’y est plus
+doublé. Labo conserve Réglages et Mouvement complets. Rollback : réafficher
+`SolidsActivationControls` / `SolidsGeometryControls` et le `<select>` mouvement
+sans condition d’audience.
+
 ## 7. Suites proposées, séparées
 
-- P3–P8 livrés. Encode PNG GPU du wizard non cliqué ici.
+- P3–P9 livrés. Encode PNG GPU du wizard non cliqué ici.
 - Séquences/EXR ou passerelle VDB seulement si l’usage le justifie ensuite.
 - Refactorisation des alertes React Doctor uniquement sur panne reproduite.
   Le scan complet vaut 64/100 avec 42 alertes ; le 93/100 limité au diff n’est

@@ -181,9 +181,10 @@ assert.match(volumePanel, /réglage dans la barre/);
 assert.match(volumePanel, /option\?\.label \?\? profile\.label/);
 assert.match(volumePanel, /audienceMode === 'creation'/);
 
-// A4 — Création solids keep fill + slip; lab keeps aperture / CSR copy.
-assert.match(solids, /audienceMode: 'creation' \| 'lab'/);
-assert.match(solids, /creation \? \(/);
+// A4 — Création solids: essentials on Sélection; Solides keeps status. Lab keeps aperture / CSR.
+assert.match(solids, /audienceMode\?: 'creation' \| 'lab'/);
+assert.match(solids, /onglet Sélection/);
+assert.match(solids, /réglage dans Sélection/);
 assert.match(solids, /geometric-cutcell/);
 assert.match(solids, /Valider ownership CSR/);
 assert.match(solids, /Dernière campagne de mouvement rigide/);
@@ -379,6 +380,8 @@ assert.match(domainInspector, /Centre X/);
 assert.match(solidsInspector, /Activer le champ solide/);
 assert.match(solidsInspector, /selected-emitter/);
 assert.match(solidsInspector, /selected-rigid/);
+assert.match(solidsInspector, /Glissement tangentiel/);
+assert.match(solidsInspector, /Remplissage/);
 assert.match(categories, /Matière · domaine · collision/);
 assert.match(categories, /Profil 3D · fichiers/);
 assert.match(panel, /seenSelectionId/);

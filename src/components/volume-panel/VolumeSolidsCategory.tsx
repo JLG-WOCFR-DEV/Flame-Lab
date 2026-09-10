@@ -742,13 +742,10 @@ function SolidsActivationControls({ model }: { model: VolumeSolidsModel }) {
 
 function SolidsGeometryControls({
   model,
-  audienceMode,
 }: {
   model: VolumeSolidsModel;
-  audienceMode: 'creation' | 'lab';
 }) {
   const { controls, onChange, activeAperturePreset } = model;
-  const creation = audienceMode === 'creation';
   return (
     <>
         <label className="select-row">
@@ -762,11 +759,6 @@ function SolidsGeometryControls({
             <option value="shell">Coque uniquement</option>
           </select>
         </label>
-        {creation ? (
-          <Slider label="Glissement tangentiel" value={controls.collisionSlip} min={0} max={1} step={0.05} onChange={(value) => onChange('collisionSlip', value)} />
-        ) : null}
-        {!creation && (
-          <>
         <Slider label="Épaisseur de coque" value={controls.collisionShellThickness} min={0} max={4} step={1} digits={0} unit=" voxel" onChange={(value) => onChange('collisionShellThickness', value)} />
         <Slider label="Fermeture des petits trous" value={controls.collisionClosingIterations} min={0} max={2} step={1} digits={0} unit=" passe" onChange={(value) => onChange('collisionClosingIterations', value)} />
         <Slider label="Filtre petites composantes" value={controls.collisionMinimumComponentVoxels} min={0} max={512} step={1} digits={0} unit=" voxels" onChange={(value) => onChange('collisionMinimumComponentVoxels', value)} />
@@ -838,8 +830,6 @@ function SolidsGeometryControls({
         <small className="aperture-preset-note">
           Préréglages provisoires : ils règlent le seuil de détection. Le clamp reste le mode par défaut ; la redistribution RHS est opt-in et doit encore être validée sur GPU réel.
         </small>
-          </>
-        )}
     </>
   );
 }
@@ -1707,8 +1697,17 @@ export function VolumeSolidsCategory(
 
         {activeSubTab === 'reglages' && (
           <>
-            <SolidsActivationControls model={model} />
-            <SolidsGeometryControls model={model} audienceMode={audienceMode} />
+            {audienceMode === 'lab' && (
+              <>
+                <SolidsActivationControls model={model} />
+                <SolidsGeometryControls model={model} />
+              </>
+            )}
+            {audienceMode === 'creation' && (
+              <p className="control-note control-note--compact">
+                Activation, remplissage et glissement : onglet Sélection.
+              </p>
+            )}
             <CollisionRuntimeStatus model={model} />
             {audienceMode === 'creation' && (
               <p className="control-note control-note--compact">
@@ -1721,6 +1720,7 @@ export function VolumeSolidsCategory(
 
         {activeSubTab === 'mouvement' && (
           <>
+            {audienceMode === 'lab' ? (
             <label
               className="select-row"
               data-tip={
@@ -1742,6 +1742,13 @@ export function VolumeSolidsCategory(
                 <option value="selected-rigid">Rigide sélectionné · warp expérimental</option>
               </select>
             </label>
+            ) : (
+              <p className="control-note control-note--compact">
+                {controls.collisionMotionMode === 'selected-rigid'
+                  ? 'Rigide sélectionné · réglage dans Sélection'
+                  : 'Statique · réglage dans Sélection'}
+              </p>
+            )}
             {controls.collisionMotionMode === 'selected-rigid' && measuresAvailable && (
               <>
                 <RigidMotionBoundarySection model={model} />

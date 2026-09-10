@@ -261,8 +261,11 @@ const volumeBridge = [
   await read('src/components/VolumeDialBridge.tsx'),
 ].join('\n');
 assert.match(simulation, /audienceMode/);
+assert.match(simulation, /Débit, densité et chaleur : Source VFX/);
 assert.doesNotMatch(simulation, /Fluide et émission/);
 assert.doesNotMatch(simulation, /dialkit-control-card__header/);
+assert.match(volumeBridge, /'émission'/);
+assert.match(volumeBridge, /'smokeDensity'/);
 assert.match(categories, /icon: 'eye'/);
 assert.match(categories, /icon: 'wind'/);
 assert.match(categories, /icon: 'spark'/);

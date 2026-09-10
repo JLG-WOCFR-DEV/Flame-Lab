@@ -86,14 +86,19 @@ const CREATION_HIDDEN_DIAL_NODES = new Set([
   'adaptationSimulation',
   'politiqueQualité',
   'modeComposite',
+  // Live source is Source VFX. These keys remain the template for + Flamme (Lab).
+  'émission',
 ]);
 
-/** Native ranges that must not overlay DialKit once Création hides `budgetRendu`. */
+/** Native ranges that must not overlay DialKit once Création hides budget or live-source folders. */
 export const CREATION_HIDDEN_DIAL_SLIDER_KEYS = new Set<VolumeDialSliderKey>([
   'raySteps',
   'renderScale',
   'denoiseStrength',
   'pressureIterations',
+  'smokeDensity',
+  'temperature',
+  'surfaceEmissionRate',
 ]);
 
 export function filterDialTree(value: unknown, audience: WorkbenchAudienceMode): unknown {
@@ -112,6 +117,11 @@ export function filterDialTree(value: unknown, audience: WorkbenchAudienceMode):
       continue;
     }
     next[key] = filtered;
+  }
+  if (next.dynamique && typeof next.dynamique === 'object' && !Array.isArray(next.dynamique)) {
+    const dynamique = { ...(next.dynamique as Record<string, unknown>) };
+    delete dynamique._collapsed;
+    next.dynamique = dynamique;
   }
   return next;
 }

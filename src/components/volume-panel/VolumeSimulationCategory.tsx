@@ -13,8 +13,14 @@ export function VolumeSimulationCategory({
   onChange: VolumeControlChange;
   audienceMode?: WorkbenchAudienceMode;
 }) {
+  const creation = audienceMode === 'creation';
   return (
     <div className="dialkit-control-card">
+      {creation && (
+        <p className="control-note control-note--compact">
+          Débit, densité et chaleur : Source VFX.
+        </p>
+      )}
       <div className="dialkit-inline-host" data-folder="Fluide">
         <VolumeDialBridge
           key={audienceMode}

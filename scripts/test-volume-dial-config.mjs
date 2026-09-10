@@ -46,9 +46,13 @@ assert.equal(look.budgetRendu._collapsed, true, 'Budget folder stays folded');
 assert.equal(look.budgetRendu.réinit.type, 'action');
 
 const creationFluid = filterDialTree(fluid, 'creation');
-assert.ok(creationFluid.émission);
+assert.equal(creationFluid.émission, undefined, 'Création leaves live emission to Source VFX');
 assert.equal(creationFluid.durées, undefined, 'Création drops empty lifespan folder');
 assert.ok(creationFluid.dynamique, 'Création keeps buoyancy / turbulence');
+assert.equal(creationFluid.dynamique._collapsed, undefined, 'Création opens dynamics once emission is hidden');
+assert.ok(CREATION_HIDDEN_DIAL_SLIDER_KEYS.has('smokeDensity'));
+assert.ok(CREATION_HIDDEN_DIAL_SLIDER_KEYS.has('temperature'));
+assert.ok(CREATION_HIDDEN_DIAL_SLIDER_KEYS.has('surfaceEmissionRate'));
 
 const creationLook = filterDialTree(look, 'creation');
 assert.equal(
@@ -59,6 +63,9 @@ assert.equal(
 assert.equal(creationLook.projectionFluide, undefined);
 assert.ok(creationLook.feuEtCouleur);
 assert.equal(creationLook.feuEtCouleur._collapsed, undefined);
+const labFluid = filterDialTree(fluid, 'lab');
+assert.ok(labFluid.émission, 'Lab keeps the emission template folder');
+
 assert.ok(CREATION_HIDDEN_DIAL_SLIDER_KEYS.has('raySteps'));
 assert.ok(CREATION_HIDDEN_DIAL_SLIDER_KEYS.has('renderScale'));
 

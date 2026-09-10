@@ -9,6 +9,7 @@ import type {
   VolumeEmitterSettings,
   VolumeQuality,
 } from '../../types';
+import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
 import { VOLUME_QUALITY_PROFILES } from '../../volume/quality';
 import { ControlSection, ResetButton, Slider } from '../ControlPrimitives';
 import {
@@ -25,6 +26,7 @@ interface VolumeEmittersCategoryProps {
   controls: VolumeControls;
   quality: VolumeQuality;
   emitterScene: VolumeEmitterSceneInfo;
+  audienceMode?: WorkbenchAudienceMode;
   onChange: VolumeControlChange;
   onLoadRegressionFixture: () => void;
   onRenameEmitter: (emitterId: string, name: string) => void;
@@ -121,22 +123,39 @@ function SelectedEmitterSettingsSection({
   controls,
   profile,
   selectedEmitter,
+  audienceMode = 'creation',
   onChange,
   onEmitterSettingsChange,
-}: Pick<VolumeEmittersCategoryProps, 'controls' | 'onChange' | 'onEmitterSettingsChange'> & {
+}: Pick<VolumeEmittersCategoryProps, 'controls' | 'audienceMode' | 'onChange' | 'onEmitterSettingsChange'> & {
   profile: (typeof VOLUME_QUALITY_PROFILES)[VolumeQuality];
   selectedEmitter: VolumeEmitterInstanceInfo;
 }) {
   const settings = selectedEmitter.settings;
+  const creation = audienceMode === 'creation';
   const update = (patch: Partial<VolumeEmitterSettings>) => onEmitterSettingsChange(selectedEmitter.id, patch);
+  const resetMotionAndSampling = () => {
+    update({
+      motionBoost: DEFAULT_VOLUME_CONTROLS.motionBoost,
+      windStrength: DEFAULT_VOLUME_CONTROLS.windStrength,
+      autoRotate: false,
+    });
+    applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.surfaceSampling);
+  };
   return (
     <ControlSection
-      title="Paramètres de l’émetteur sélectionné"
-      hint="Meshes 3D : seed volumétrique (ellipsoïde) + atomiques de surface. Panache faible → monter débit/température ou allumer l’émetteur. Couper l’injection n’est pas une extinction physique."
+      title={creation ? 'Mouvement et sampling' : 'Paramètres de l’émetteur sélectionné'}
+      hint={creation
+        ? 'Débit, densité, température et samples sont dans Source VFX. Ici : vent, jitter et décalage de surface. Couper l’injection n’est pas une extinction physique.'
+        : 'Meshes 3D : seed volumétrique (ellipsoïde) + atomiques de surface. Panache faible → monter débit/température ou allumer l’émetteur. Couper l’injection n’est pas une extinction physique.'}
+      defaultOpen={!creation}
       action={(
         <ResetButton
           label="Réinit."
           onClick={() => {
+            if (creation) {
+              resetMotionAndSampling();
+              return;
+            }
             update({
               smokeDensity: DEFAULT_VOLUME_CONTROLS.smokeDensity,
               temperature: DEFAULT_VOLUME_CONTROLS.temperature,
@@ -151,10 +170,14 @@ function SelectedEmitterSettingsSection({
         />
       )}
     >
-      <Slider label="Échantillons demandés" value={Math.min(settings.surfaceSampleCount, profile.maxSurfaceSamples)} min={128} max={profile.maxSurfaceSamples} step={128} digits={0} onChange={(value) => update({ surfaceSampleCount: value })} />
-      <Slider label="Débit par unité d’aire" value={settings.surfaceEmissionRate} min={0} max={2} step={0.01} onChange={(value) => update({ surfaceEmissionRate: value })} />
-      <Slider label="Densité fumée" value={settings.smokeDensity} min={0} max={20} step={0.05} onChange={(value) => update({ smokeDensity: value })} />
-      <Slider label="Température" value={settings.temperature} min={0} max={12} step={0.05} onChange={(value) => update({ temperature: value })} />
+      {!creation && (
+        <>
+          <Slider label="Échantillons demandés" value={Math.min(settings.surfaceSampleCount, profile.maxSurfaceSamples)} min={128} max={profile.maxSurfaceSamples} step={128} digits={0} onChange={(value) => update({ surfaceSampleCount: value })} />
+          <Slider label="Débit par unité d’aire" value={settings.surfaceEmissionRate} min={0} max={2} step={0.01} onChange={(value) => update({ surfaceEmissionRate: value })} />
+          <Slider label="Densité fumée" value={settings.smokeDensity} min={0} max={20} step={0.05} onChange={(value) => update({ smokeDensity: value })} />
+          <Slider label="Température" value={settings.temperature} min={0} max={12} step={0.05} onChange={(value) => update({ temperature: value })} />
+        </>
+      )}
       <Slider label="Boost mouvement" value={settings.motionBoost} min={0} max={0.5} step={0.01} onChange={(value) => update({ motionBoost: value })} />
       <Slider label="Vent du déplacement" value={settings.windStrength} min={0} max={50} step={0.1} onChange={(value) => update({ windStrength: value })} />
       <label className="toggle-row"><span>Rotation automatique</span><input type="checkbox" checked={settings.autoRotate} onChange={(event) => update({ autoRotate: event.currentTarget.checked })} /></label>
@@ -233,7 +256,12 @@ export function VolumeEmittersCategory(props: VolumeEmittersCategoryProps) {
             onRenameEmitter={props.onRenameEmitter}
             onEmitterSelectionChange={props.onEmitterSelectionChange}
           />
-          <SelectedEmitterSettingsSection {...props} selectedEmitter={selectedEmitter} profile={profile} />
+          <SelectedEmitterSettingsSection
+            key={props.audienceMode ?? 'creation'}
+            {...props}
+            selectedEmitter={selectedEmitter}
+            profile={profile}
+          />
         </>
       )}
       <TimelineSection {...props} selectedEmitter={selectedEmitter} />

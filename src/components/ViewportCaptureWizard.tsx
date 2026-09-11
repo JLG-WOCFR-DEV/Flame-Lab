@@ -1,6 +1,6 @@
 /**
  * 3-click HQ still wizard (B4). User-triggered only — not a per-frame path.
- * Step 3 chooses size, framing and background; preview is cadrage only.
+ * Step 3 chooses still size/framing or the existing flipbook bake.
  */
 import { useMemo, useState } from 'react';
 import { VIEWPORT_CAPTURE_STEPS } from './viewportCapture';
@@ -8,7 +8,10 @@ import {
   clampCaptureRaySteps,
   nextCaptureWizardStep,
   parseCaptureSeed,
+  parseFlipbookFps,
+  parseFlipbookFrameCount,
   previousCaptureWizardStep,
+  type CaptureExportKind,
   type CaptureWizardStep,
 } from './viewportToolbarModel';
 import {
@@ -23,6 +26,7 @@ import {
   type StillImageFraming,
   type StillImageSizePresetId,
 } from '../volume/stillImageExport';
+import type { DeterministicBakeOptions } from '../volume/deterministicBake';
 
 export interface ViewportCaptureWizardProps {
   step: CaptureWizardStep;
@@ -34,6 +38,8 @@ export interface ViewportCaptureWizardProps {
   onRayStepsChange: (steps: number) => void;
   onClose: () => void;
   onExport: (still: StillImageExportRequest) => void;
+  initialKind?: CaptureExportKind;
+  onExportFlipbook: (options: DeterministicBakeOptions) => void;
 }
 
 function stillFromWizard(input: {
@@ -71,13 +77,20 @@ export function ViewportCaptureWizard({
   onRayStepsChange,
   onClose,
   onExport,
+  initialKind = 'still',
+  onExportFlipbook,
 }: ViewportCaptureWizardProps) {
-  const previous = previousCaptureWizardStep(step);
+  const [exportKind, setExportKind] = useState<CaptureExportKind>(initialKind);
+  const [frameCount, setFrameCount] = useState(16);
+  const [fps, setFps] = useState(24);
   const [sizePreset, setSizePreset] = useState<StillImageSizePresetId>('canvas');
   const [customWidth, setCustomWidth] = useState(1920);
   const [customHeight, setCustomHeight] = useState(1080);
   const [framing, setFraming] = useState<StillImageFraming>('contain');
   const [backgroundId, setBackgroundId] = useState<StillImageBackgroundChoiceId>('viewport');
+  const previous = initialKind === 'flipbook' && step === 'export' && exportKind === 'flipbook'
+    ? null
+    : previousCaptureWizardStep(step);
 
   const stillRequest = stillFromWizard({
     sizePreset, customWidth, customHeight, framing, backgroundId,
@@ -102,6 +115,10 @@ export function ViewportCaptureWizard({
       onSubmit={(event) => {
         event.preventDefault();
         if (step === 'export') {
+          if (exportKind === 'flipbook') {
+            onExportFlipbook({ frameCount, fps, seed });
+            return;
+          }
           onExport(stillRequest);
           return;
         }
@@ -145,6 +162,77 @@ export function ViewportCaptureWizard({
       )}
       {step === 'export' && (
         <>
+          <label className="viewport-capture-wizard__field">
+            <span>Type</span>
+            <select
+              aria-label="Type d’export"
+              value={exportKind}
+              onChange={(event) => setExportKind(event.currentTarget.value as CaptureExportKind)}
+            >
+              <option value="still">Image unique</option>
+              <option value="flipbook">Flipbook atlas</option>
+            </select>
+          </label>
+          {exportKind === 'flipbook' && (
+            <>
+              <label className="viewport-capture-wizard__field">
+                <span>Seed déterministe</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={65535}
+                  value={seed}
+                  aria-label="Seed du flipbook"
+                  onChange={(event) => {
+                    const next = parseCaptureSeed(event.currentTarget.value);
+                    if (next === null) return;
+                    onSeedChange(next);
+                  }}
+                />
+              </label>
+              <div className="viewport-capture-wizard__pair">
+                <label className="viewport-capture-wizard__field">
+                  <span>Images</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={256}
+                    value={frameCount}
+                    aria-label="Nombre d’images du flipbook"
+                    onChange={(event) => {
+                      const next = parseFlipbookFrameCount(event.currentTarget.value);
+                      if (next === null) return;
+                      setFrameCount(next);
+                    }}
+                  />
+                </label>
+                <label className="viewport-capture-wizard__field">
+                  <span>Images / s</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={fps}
+                    aria-label="Images par seconde du flipbook"
+                    onChange={(event) => {
+                      const next = parseFlipbookFps(event.currentTarget.value);
+                      if (next === null) return;
+                      setFps(next);
+                    }}
+                  />
+                </label>
+              </div>
+              <p className="viewport-capture-wizard__summary">
+                Seed {seed} · {frameCount} images · {fps} i/s · pixels du canvas.
+                Bake à la demande, scène restaurée, PNG atlas + JSON.
+                Méthode deterministic-png-alpha-flipbook-v1. Alpha = plaque noire
+                heuristique. Pas d’EXR ni de VDB. Les pas HQ ne s’appliquent pas.
+                La seed ne fige pas toute la scène.
+              </p>
+            </>
+          )}
+          {exportKind === 'still' && (
+            <>
           <label className="viewport-capture-wizard__field">
             <span>Format</span>
             <select
@@ -243,6 +331,8 @@ export function ViewportCaptureWizard({
               ? ' Alpha = plaque noire heuristique, pas l’alpha du volume.'
               : ' PNG opaque. La seed ne fige pas toute la scène.'}
           </p>
+            </>
+          )}
         </>
       )}
       <div className="viewport-capture-wizard__actions">
@@ -255,7 +345,7 @@ export function ViewportCaptureWizard({
         </button>
         <button type="submit" className="secondary-button" disabled={busy}>
           {step === 'export'
-            ? (busy ? 'Export…' : 'Exporter PNG')
+            ? (busy ? 'Export…' : exportKind === 'flipbook' ? 'Exporter flipbook' : 'Exporter PNG')
             : 'Suivant'}
         </button>
       </div>

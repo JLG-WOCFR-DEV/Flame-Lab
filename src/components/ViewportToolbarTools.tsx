@@ -105,7 +105,7 @@ export function ViewportToolbarTools({
       <button
         type="button"
         data-tip={isVolume
-          ? 'Capture HQ : seed, pas, PNG'
+          ? 'Capture HQ : seed, pas, PNG ou flipbook'
           : 'PNG du canvas affiché (pas de densify)'}
         aria-label={isVolume ? 'Capture haute qualité' : 'Exporter PNG'}
         data-active={wizardOpen ? 'true' : 'false'}

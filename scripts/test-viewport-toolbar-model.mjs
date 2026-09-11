@@ -19,6 +19,8 @@ try {
     clampCaptureRaySteps,
     nextCaptureWizardStep,
     parseCaptureSeed,
+    parseFlipbookFrameCount,
+    parseFlipbookFps,
     planarShortcutRows,
     previousCaptureWizardStep,
     storePlanarBookmark,
@@ -31,6 +33,12 @@ try {
   assert.equal(parseCaptureSeed('12.4'), 12);
   assert.equal(parseCaptureSeed('-3'), 0);
   assert.equal(parseCaptureSeed('99999'), 65535);
+  assert.equal(parseFlipbookFrameCount(''), null);
+  assert.equal(parseFlipbookFrameCount('16'), 16);
+  assert.equal(parseFlipbookFrameCount('0'), 1);
+  assert.equal(parseFlipbookFrameCount('999'), 256);
+  assert.equal(parseFlipbookFps('24'), 24);
+  assert.equal(parseFlipbookFps('200'), 120);
 
   assert.equal(nextCaptureWizardStep('seed'), 'steps');
   assert.equal(nextCaptureWizardStep('steps'), 'export');

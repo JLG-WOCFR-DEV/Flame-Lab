@@ -16,7 +16,8 @@ src/
 │   ├── ViewportToolbar.tsx             chrome viewport 2D/3D (mince)
 │   ├── ViewportToolbarTools.tsx        boutons overlay (home / follow / capture)
 │   ├── viewportToolbarModel.ts         raccourcis / seed / bookmarks (pur)
-│   ├── ViewportCaptureWizard.tsx       wizard capture HQ : seed, pas, cadrage/fond
+│   ├── useViewportCaptureExport.ts     still HQ + bake flipbook, action utilisateur
+│   ├── ViewportCaptureWizard.tsx       wizard capture HQ : still ou flipbook atlas
 │   ├── CommandPalette.tsx              ⌘K · dialog modal natif
 │   ├── WorkbenchAppBar.tsx             barre app, transport, qualité, réalisme
 │   ├── WorkbenchAppBarOverflow.tsx     menu débordement transport ≤900 px

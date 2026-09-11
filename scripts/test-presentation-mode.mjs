@@ -161,6 +161,7 @@ assert.match(chrome, /return \(\) => window\.removeEventListener\('keydown'/);
 assert.match(chrome, /id: 'toggle-presentation'/);
 assert.match(chrome, /disabled: presentationActive/);
 assert.match(chrome, /id: 'capture'/);
+assert.match(chrome, /id: 'export-flipbook'/);
 assert.match(build, /volumeControls: workbench\.viewportVolumeControls/);
 assert.match(build, /controls: volumeControls/);
 assert.match(build, /presentationActive: workbench\.presentationActive/);

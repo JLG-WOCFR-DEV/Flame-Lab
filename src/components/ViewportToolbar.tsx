@@ -2,7 +2,7 @@
  * Unified 2D/3D viewport chrome (B1). Bookmarks and HQ capture stay
  * user-triggered. Split: `viewportToolbarModel.ts` + `ViewportCaptureWizard`.
  */
-import { useCallback, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
 import {
   loadCameraBookmarks,
   saveCameraBookmarks,
@@ -12,8 +12,8 @@ import {
 import type { BackendMode, RuntimeStatus } from '../types';
 import { VOLUME_CAMERA_SHORTCUTS } from '../volume/volumeCamera';
 import { DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS } from '../volume/renderQualityLimits';
-import { sanitizeHighQualityCaptureOptions, type HighQualityCaptureOptions } from '../volume/highQualityCapture';
 import { isPlanarMacDensifyEnabled } from '../simulation/planarDisplayBlit';
+import { OPEN_FLIPBOOK_WIZARD_EVENT } from '../workbench/flipbookWizard';
 import { PLANAR_BASE_RESOLUTION } from '../simulation/planarViewRoi';
 import type { FlameViewportHandle } from './FlameViewport';
 import type { VolumeFireViewportHandle } from './VolumeFireViewport';
@@ -25,10 +25,12 @@ import {
 } from './ViewportNavCapsule';
 import { ViewportToolbarTools } from './ViewportToolbarTools';
 import { useCameraBookmarkHotkeys } from './useCameraBookmarkHotkeys';
+import { useViewportCaptureExport } from './useViewportCaptureExport';
 import {
   planarShortcutRows,
   storePlanarBookmark,
   storeVolumeBookmark,
+  type CaptureExportKind,
   type CaptureWizardStep,
 } from './viewportToolbarModel';
 
@@ -60,6 +62,7 @@ export function ViewportToolbar({
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState<CaptureWizardStep>('seed');
+  const [captureKind, setCaptureKind] = useState<CaptureExportKind>('still');
   const [seed, setSeed] = useState(VIEWPORT_CAPTURE_DEFAULT_SEED);
   const [raySteps, setRaySteps] = useState(DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS);
   const [busy, setBusy] = useState(false);
@@ -139,7 +142,22 @@ export function ViewportToolbar({
     });
   };
 
-  const openCapture = () => {
+  const closeWizard = () => {
+    setWizardOpen(false);
+    setCaptureKind('still');
+  };
+
+  const { exportHq, exportFlipbook } = useViewportCaptureExport({
+    volumeRef,
+    seed,
+    raySteps,
+    busy,
+    setBusy,
+    onStatus,
+    onClose: closeWizard,
+  });
+
+  const openCapture = useCallback((kind: CaptureExportKind = 'still') => {
     if (!isVolume) {
       withPlanar((api) => {
         void api.capturePng().then((fileName) => {
@@ -153,38 +171,18 @@ export function ViewportToolbar({
       });
       return;
     }
-    setWizardStep('seed');
+    setCaptureKind(kind);
+    setWizardStep(kind === 'flipbook' ? 'export' : 'seed');
     setSeed(VIEWPORT_CAPTURE_DEFAULT_SEED);
     setRaySteps(DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS);
     setWizardOpen(true);
-  };
+  }, [isVolume, onStatus, withPlanar]);
 
-  const exportHq = async (still?: HighQualityCaptureOptions['still']) => {
-    const api = volumeRef.current;
-    if (!api?.isReady?.() || busy) return;
-    setBusy(true);
-    try {
-      const options = sanitizeHighQualityCaptureOptions(
-        { seed, raySteps, still },
-        {
-          raySteps: DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS,
-          renderScale: 1,
-          denoise: true,
-          denoiseStrength: 0.4,
-        },
-      );
-      const fileName = await api.captureHighQualityFrame(options);
-      onStatus({ phase: 'ready', message: `Capture HQ exportée : ${fileName}` });
-      setWizardOpen(false);
-    } catch (error: unknown) {
-      onStatus({
-        phase: 'error',
-        message: error instanceof Error ? error.message : 'Échec de la capture HQ.',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
+  useEffect(() => {
+    const openFlipbook = () => openCapture('flipbook');
+    window.addEventListener(OPEN_FLIPBOOK_WIZARD_EVENT, openFlipbook);
+    return () => window.removeEventListener(OPEN_FLIPBOOK_WIZARD_EVENT, openFlipbook);
+  }, [openCapture]);
 
   const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const percent = Math.round(scale * 100);
@@ -212,20 +210,23 @@ export function ViewportToolbar({
           onStoreBookmark={storeBookmark}
           onApplyBookmark={applyBookmark}
           onToggleFreeFly={toggleFreeFly}
-          onCapture={openCapture}
+          onCapture={() => openCapture('still')}
         />
 
         {wizardOpen && isVolume && (
           <ViewportCaptureWizard
+            key={captureKind}
             step={wizardStep}
             seed={seed}
             raySteps={raySteps}
             busy={busy}
+            initialKind={captureKind}
             onStepChange={setWizardStep}
             onSeedChange={setSeed}
             onRayStepsChange={setRaySteps}
-            onClose={() => setWizardOpen(false)}
+            onClose={closeWizard}
             onExport={(still) => { void exportHq(still); }}
+            onExportFlipbook={(options) => { void exportFlipbook(options); }}
           />
         )}
       </div>

@@ -41,6 +41,7 @@ import {
   presentationToggleBlocked,
   shouldExitPresentationOnEscape,
 } from '../workbench/presentationMode';
+import { requestFlipbookWizard } from '../workbench/flipbookWizard';
 
 function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -599,6 +600,14 @@ export function useWorkbenchChrome({
           keywords: ['screenshot', 'png', 'seed'],
           disabled: presentationActive,
           run: () => setVolumeCaptureToken((token) => token + 1),
+        },
+        {
+          id: 'export-flipbook',
+          label: 'Exporter un flipbook',
+          group: 'Rendu',
+          keywords: ['flipbook', 'atlas', 'bake', 'png', 'sidecar'],
+          disabled: !isVolume || presentationActive,
+          run: requestFlipbookWizard,
         },
         {
           id: 'look-60hz',

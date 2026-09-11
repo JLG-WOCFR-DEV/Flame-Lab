@@ -36,6 +36,8 @@ const [
     await read('src/components/ViewportToolbarTools.tsx'),
     await read('src/components/ViewportNavCapsule.tsx'),
     await read('src/components/viewportToolbarModel.ts'),
+    await read('src/components/useViewportCaptureExport.ts'),
+    await read('src/workbench/flipbookWizard.ts'),
   ].join('\n')),
   read('src/app-shell/AppViewportStage.tsx'),
   read('src/components/WorkbenchAppBar.tsx'),
@@ -114,7 +116,7 @@ assert.match(stage, /sceneHistory=/);
 assert.match(stage, /prepareInteractiveMaterials/);
 assert.match(stage, /interactionPreparing/);
 assert.doesNotMatch(stage, /VolumeCameraOverlay|PlanarViewOverlay/);
-assert.match(toolbar, /Capture HQ : seed, pas, PNG/);
+assert.match(toolbar, /Capture HQ : seed, pas, PNG ou flipbook/);
 assert.match(toolbar, /VOLUME_CAMERA_SHORTCUTS/);
 assert.match(toolbar, /viewport-nav-capsule/);
 assert.match(toolbar, /Annuler \(⌘Z\)/);
@@ -130,6 +132,13 @@ assert.match(toolbar, /plaque noire heuristique/);
 assert.match(toolbar, /Exporter PNG/);
 assert.match(toolbar, /sanitizeHighQualityCaptureOptions/);
 assert.match(toolbar, /captureHighQualityFrame/);
+assert.match(toolbar, /Flipbook atlas/);
+assert.match(toolbar, /deterministic-png-alpha-flipbook-v1/);
+assert.match(toolbar, /downloadDeterministicFlipbook/);
+assert.match(toolbar, /OPEN_FLIPBOOK_WIZARD_EVENT/);
+assert.match(toolbar, /Pas d’EXR ni de VDB/);
+assert.match(chrome, /Exporter un flipbook/);
+assert.match(chrome, /id: 'export-flipbook'/);
 assert.match(viewport, /capturePng/);
 assert.doesNotMatch(toolbar, /copyTextureToBuffer|mapAsync|getMappedRange/);
 

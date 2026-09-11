@@ -29,6 +29,7 @@ export const PLANAR_SHORTCUTS_DENSIFY = [
 ] as const;
 
 export type CaptureWizardStep = 'seed' | 'steps' | 'export';
+export type CaptureExportKind = 'still' | 'flipbook';
 
 export function planarShortcutRows(densifyEnabled: boolean) {
   return densifyEnabled ? PLANAR_SHORTCUTS_DENSIFY : PLANAR_SHORTCUTS_CROP;
@@ -56,6 +57,15 @@ export function parseCaptureSeed(raw: string, min = 0, max = 65_535): number | n
 
 export function clampCaptureRaySteps(steps: number): number {
   return Math.max(MIN_VOLUME_RAY_STEPS, Math.min(MAX_VOLUME_RAY_STEPS, steps));
+}
+
+/** Empty / non-finite input is ignored. Bounds match `sanitizeDeterministicBakeOptions`. */
+export function parseFlipbookFrameCount(raw: string): number | null {
+  return parseCaptureSeed(raw, 1, 256);
+}
+
+export function parseFlipbookFps(raw: string): number | null {
+  return parseCaptureSeed(raw, 1, 120);
 }
 
 export function storeVolumeBookmark(

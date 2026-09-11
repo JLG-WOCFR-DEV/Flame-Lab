@@ -4,9 +4,10 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**P2a–P2d (A/B visuel) sont livrés. P3–P11 aussi : vignettes WebGPU
+**P2a–P2d (A/B visuel) sont livrés. P3–P12 aussi : vignettes WebGPU
 `effect-library-preview-v1` ; overflow transport `<details>` natif ; export
-still HQ `still-image-compose-v1` ; en Création, qualité barre unique, mesures
+still HQ `still-image-compose-v1` ; flipbook `deterministic-png-alpha-flipbook-v1`
+exposé (wizard + palette) ; en Création, qualité barre unique, mesures
 GPU dépliables, Source VFX unique, collision dans Sélection, Fluide sans
 débit/densité/chaleur, timeline repliée. MacOS/Electron seulement ; pas une
 gate Windows/NVIDIA. Aucune campagne navigateur A=A / A/B / B/A n’a encore
@@ -41,9 +42,9 @@ Puis lire dans cet ordre :
 - `project-status.json`, `docs/ROADMAP_ACTIVE.md` et
   `docs/ROADMAP_INTERACTIVE_MATERIALS.md`.
 
-P3–P11 (vignettes, overflow transport, export still HQ, qualité Création,
+P3–P12 (vignettes, overflow transport, export still HQ, qualité Création,
 mesures GPU, Source VFX unique, collision Sélection, Fluide sans source live,
-timeline Création repliée) sont livrés avec ce relais. Aucun reset,
+timeline Création repliée, flipbook exposé) sont livrés avec ce relais. Aucun reset,
 clean ou commit global hors demande. Ne pas supprimer `release-electron/`,
 `validation-artifacts/`, `artifacts/` ou `output/`.
 
@@ -406,9 +407,19 @@ En Création, `Timeline d’allumage` s’ouvre repliée (`defaultOpen={!creatio
 comme `Mouvement et sampling`. La section se remonte avec `audienceMode` pour
 que Labo s’ouvre. Rollback : `defaultOpen` inconditionnel et retirer la `key`.
 
+## 6.9. Tranche P12 — flipbook exposé
+
+Le bake `deterministic-png-alpha-flipbook-v1` déjà présent dans le moteur
+s’ouvre depuis le wizard de capture (type Flipbook atlas) et la palette
+`Exporter un flipbook`. Options bornées (images, i/s, seed), restore existant,
+sidecar JSON. Pas d’EXR, pas de VDB, pas de séquence image-par-image. Les pas
+HQ du wizard ne s’appliquent pas au bake. Rollback : retirer le type flipbook,
+`onExportFlipbook` et la commande palette.
+
 ## 7. Suites proposées, séparées
 
-- P3–P11 livrés. Encode PNG GPU du wizard non cliqué ici.
+- P3–P12 livrés. Encode PNG GPU du wizard still et bake flipbook multi-images
+  non cliqués ici jusqu’à preuve navigateur de cette tranche.
 - Séquences/EXR ou passerelle VDB seulement si l’usage le justifie ensuite.
 - Refactorisation des alertes React Doctor uniquement sur panne reproduite.
   Le scan complet vaut 64/100 avec 42 alertes ; le 93/100 limité au diff n’est

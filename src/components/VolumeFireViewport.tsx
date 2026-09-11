@@ -41,7 +41,7 @@ import type {
   RigidMotionCampaignOptions,
 } from '../volume/rigidMotionValidationCampaign';
 import { assertVolumeProfileSupported, VOLUME_QUALITY_PROFILES } from '../volume/quality';
-import type { HighQualityCaptureOptions } from '../volume/highQualityCapture';
+import type { HighQualityCaptureOptions, SanitizedHighQualityCaptureOptions } from '../volume/highQualityCapture';
 import type {
   LookComparisonCaptureInput,
   LookComparisonCaptureResult,
@@ -86,6 +86,11 @@ export interface VolumeFireViewportHandle {
   ) => (VolumeInteractionCapsuleState & { outcome: QueueInteractionStrokeOutcome }) | null;
   captureGpuPassProfile: (options?: CaptureGpuPassProfileOptions) => Promise<GpuPassProfileReport>;
   captureHighQualityFrame: (options?: HighQualityCaptureOptions) => Promise<string>;
+  captureHighQualityFrameBlob: (options?: HighQualityCaptureOptions) => Promise<{
+    blob: Blob;
+    fileName: string;
+    options: SanitizedHighQualityCaptureOptions;
+  }>;
   captureLookComparisonBlobPair: (
     input: Omit<LookComparisonCaptureInput, 'host'>,
   ) => Promise<LookComparisonCaptureResult>;
@@ -267,6 +272,19 @@ function useVolumeFireRuntime({
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour la capture HQ.');
       return await engine.captureHighQualityFrame(controlsRef.current, options);
+    },
+    captureHighQualityFrameBlob: async (options) => {
+      const engine = engineRef.current;
+      if (!engine) throw new Error('Volume3D n’est pas encore prêt pour la capture HQ.');
+      const artifact = await engine.captureHighQualityFrameBlob(controlsRef.current, options);
+      if (!(artifact.blob instanceof Blob)) {
+        throw new Error('La capture HQ n’a pas produit de Blob PNG.');
+      }
+      return {
+        blob: artifact.blob,
+        fileName: String(artifact.fileName),
+        options: artifact.options,
+      };
     },
     captureLookComparisonBlobPair: async (input) => {
       const engine = engineRef.current;

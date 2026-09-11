@@ -4,14 +4,14 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**P2a–P2d (A/B visuel) sont livrés. P3–P12 aussi : vignettes WebGPU
+**P2a–P2d (A/B visuel) sont livrés. P3–P13 aussi : vignettes WebGPU
 `effect-library-preview-v1` ; overflow transport `<details>` natif ; export
-still HQ `still-image-compose-v1` ; flipbook `deterministic-png-alpha-flipbook-v1`
-exposé (wizard + palette) ; en Création, qualité barre unique, mesures
-GPU dépliables, Source VFX unique, collision dans Sélection, Fluide sans
-débit/densité/chaleur, timeline repliée. MacOS/Electron seulement ; pas une
-gate Windows/NVIDIA. Aucune campagne navigateur A=A / A/B / B/A n’a encore
-publié de pixels décodés ici.**
+still HQ `still-image-compose-v1` (encode PNG prouvé une fois) ; flipbook
+`deterministic-png-alpha-flipbook-v1` exposé (wizard + palette) ; en Création,
+qualité barre unique, mesures GPU dépliables, Source VFX unique, collision
+dans Sélection, Fluide sans débit/densité/chaleur, timeline repliée.
+MacOS/Electron seulement ; pas une gate Windows/NVIDIA. Aucune campagne
+navigateur A=A / A/B / B/A n’a encore publié de pixels décodés ici.**
 
 ## 1. Mission et ordre de travail
 
@@ -42,9 +42,10 @@ Puis lire dans cet ordre :
 - `project-status.json`, `docs/ROADMAP_ACTIVE.md` et
   `docs/ROADMAP_INTERACTIVE_MATERIALS.md`.
 
-P3–P12 (vignettes, overflow transport, export still HQ, qualité Création,
+P3–P13 (vignettes, overflow transport, export still HQ, qualité Création,
 mesures GPU, Source VFX unique, collision Sélection, Fluide sans source live,
-timeline Création repliée, flipbook exposé) sont livrés avec ce relais. Aucun reset,
+timeline Création repliée, flipbook exposé, encode still HQ prouvé) sont
+livrés avec ce relais. Aucun reset,
 clean ou commit global hors demande. Ne pas supprimer `release-electron/`,
 `validation-artifacts/`, `artifacts/` ou `output/`.
 
@@ -416,10 +417,19 @@ sidecar JSON. Pas d’EXR, pas de VDB, pas de séquence image-par-image. Les pas
 HQ du wizard ne s’appliquent pas au bake. Rollback : retirer le type flipbook,
 `onExportFlipbook` et la commande palette.
 
+## 6.10. Tranche P13 — encode still HQ prouvé
+
+`captureHighQualityStill` sur `__FLAME_LAB_TEST_API__` compose le still existant
+(`fixed-seed-full-volume-capture-v1` + `still-image-compose-v1`), déclenche le
+téléchargement et renvoie la taille. Preuve macOS/Electron du 11 septembre 2026 :
+PNG 33 440 octets, `1519×1002` canvas, 96 pas, seed 17996 ; `raySteps` live
+resté à 40 et `phase=ready` après restore ; aucun device lost observé. Ce n’est
+pas une gate Windows/NVIDIA. Rollback : retirer la méthode API et le
+`captureHighQualityFrameBlob` du viewport handle.
+
 ## 7. Suites proposées, séparées
 
-- P3–P12 livrés. Encode PNG GPU du wizard still et bake flipbook multi-images
-  non cliqués ici jusqu’à preuve navigateur de cette tranche.
+- P3–P13 livrés. Bake flipbook multi-images non cliqué ici.
 - Séquences/EXR ou passerelle VDB seulement si l’usage le justifie ensuite.
 - Refactorisation des alertes React Doctor uniquement sur panne reproduite.
   Le scan complet vaut 64/100 avec 42 alertes ; le 93/100 limité au diff n’est

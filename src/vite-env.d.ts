@@ -31,6 +31,8 @@ import type {
   DeterministicBakeOptions,
   DeterministicBakeSidecar,
 } from './volume/deterministicBake';
+import type { HighQualityCaptureOptions } from './volume/highQualityCapture';
+import type { StillImageBackgroundMode, StillImageFraming } from './volume/stillImageExport';
 import type {
   ParameterVariationManifest,
   ParameterVariationManifestInput,
@@ -197,6 +199,20 @@ interface Window {
         fileName: string;
         sidecarFileName: string;
         sidecar: DeterministicBakeSidecar;
+      }>;
+      captureHighQualityStill: (
+        options?: HighQualityCaptureOptions,
+      ) => Promise<{
+        fileName: string;
+        byteLength: number;
+        method: 'fixed-seed-full-volume-capture-v1';
+        stillMethod: 'still-image-compose-v1';
+        seed: number;
+        raySteps: number;
+        width: number;
+        height: number;
+        framing: StillImageFraming;
+        background: StillImageBackgroundMode;
       }>;
       createParameterVariations: (
         input: ParameterVariationManifestInput,

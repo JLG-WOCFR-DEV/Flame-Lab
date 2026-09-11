@@ -41,6 +41,7 @@ import type { SmallCellOwnershipCsrDiagnosticReport } from '../volume/smallCellO
 import type { VolumePressureConvergenceDiagnosticReport } from '../volume/pressureConvergenceDiagnostics';
 import type { VolumeRigidMotionBoundaryDiagnosticReport } from '../volume/rigidMotionBoundaryDiagnostics';
 import type { DeterministicBakeOptions } from '../volume/deterministicBake';
+import type { HighQualityCaptureOptions } from '../volume/highQualityCapture';
 import {
   createParameterVariationManifest,
   type ParameterVariationManifestInput,
@@ -478,6 +479,24 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
       const viewport = volumeViewportRef.current;
       if (!viewport) throw new Error('Volume3D n’est pas encore prêt pour le bake flipbook.');
       return viewport.downloadDeterministicFlipbook(options);
+    },
+    captureHighQualityStill: async (options: HighQualityCaptureOptions = {}) => {
+      const viewport = volumeViewportRef.current;
+      if (!viewport) throw new Error('Volume3D n’est pas encore prêt pour la capture HQ.');
+      const artifact = await viewport.captureHighQualityFrameBlob(options);
+      downloadBlob(artifact.blob, artifact.fileName);
+      return {
+        fileName: artifact.fileName,
+        byteLength: artifact.blob.size,
+        method: artifact.options.method,
+        stillMethod: artifact.options.still.method,
+        seed: artifact.options.seed,
+        raySteps: artifact.options.raySteps,
+        width: artifact.options.still.width,
+        height: artifact.options.still.height,
+        framing: artifact.options.still.framing,
+        background: artifact.options.still.background,
+      };
     },
     createParameterVariations: (input: ParameterVariationManifestInput) => (
       createParameterVariationManifest(input)

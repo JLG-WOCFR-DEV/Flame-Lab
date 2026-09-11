@@ -162,4 +162,12 @@ assert.doesNotMatch(
   /\b(?:mapAsync|copyTextureToBuffer|getMappedRange)\b/,
 );
 
+const testApi = await import('node:fs/promises').then((fs) => fs.readFile(
+  new URL('../src/hooks/useFlameLabTestApi.ts', import.meta.url),
+  'utf8',
+));
+assert.match(testApi, /captureHighQualityStill/);
+assert.match(testApi, /captureHighQualityFrameBlob/);
+assert.match(testApi, /downloadBlob\(artifact\.blob, artifact\.fileName\)/);
+
 console.log('[still-image-export:behavior] taille, cadrage, plaque noire et compose CPU vérifiés.');

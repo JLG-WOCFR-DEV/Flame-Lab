@@ -161,6 +161,8 @@ try {
         : next;
     },
     setVolumeControls: () => undefined,
+    volumeControlsRef: { current: { qualityPolicy: 'fixed', temporalDenoise: false, debugView: 'beauty', fireIntensity: 10 } },
+    lookComparisonCoordinatorRef: { current: null },
     setRigidMotionCampaignPreset: (next) => {
       const preset = typeof next === 'function'
         ? next(liveRef.current.rigidMotionCampaignPreset)

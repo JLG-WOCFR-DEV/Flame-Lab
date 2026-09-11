@@ -25,8 +25,14 @@ const volumeEnginePath = resolve(root, 'src/volume/VolumeFireEngine.ts');
 const volumeEngineSource = readFileSync(volumeEnginePath, 'utf8');
 const planarTimestampPath = resolve(root, 'src/diagnostics/planarGpuTimestampSampler.ts');
 const planarTimestampSource = readFileSync(planarTimestampPath, 'utf8');
+const lookPixelComparePath = resolve(root, 'src/diagnostics/lookImagePixelCompare.ts');
+const lookPixelCompareSource = readFileSync(lookPixelComparePath, 'utf8');
 const frameCriticalSource = sourceFiles
-  .filter((path) => path !== volumeEnginePath && path !== planarTimestampPath)
+  .filter((path) => (
+    path !== volumeEnginePath
+    && path !== planarTimestampPath
+    && path !== lookPixelComparePath
+  ))
   .map((path) => readFileSync(path, 'utf8'))
   .join('\n');
 const solver = readFileSync(
@@ -46,6 +52,9 @@ const viewport = readFileSync(
   'utf8',
 );
 const failures = [];
+if (!lookPixelCompareSource.includes('Never call from the frame loop')) {
+  failures.push('lookImagePixelCompare doit rester hors boucle par frame');
+}
 
 for (const forbidden of [
   'mapAsync(',

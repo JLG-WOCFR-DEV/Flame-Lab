@@ -42,6 +42,9 @@ import type { VolumePressureConvergenceDiagnosticReport } from '../volume/pressu
 import type { VolumeRigidMotionBoundaryDiagnosticReport } from '../volume/rigidMotionBoundaryDiagnostics';
 import type { DeterministicBakeOptions } from '../volume/deterministicBake';
 import type { HighQualityCaptureOptions } from '../volume/highQualityCapture';
+import type { VolumeOperationCoordinator } from '../operations/volumeOperationCoordinator';
+import { compareLookSnapshots, createLookFingerprint, createLookSnapshot } from '../diagnostics/lookSnapshot';
+import { comparePngBlobs } from '../diagnostics/lookImagePixelCompare';
 import {
   createParameterVariationManifest,
   type ParameterVariationManifestInput,
@@ -106,6 +109,8 @@ export interface FlameLabTestApiBridge {
   setPlanarControls: Dispatch<SetStateAction<FlameControls>>;
   setVolumeControls: Dispatch<SetStateAction<VolumeControls>>;
   setRigidMotionCampaignPreset: Dispatch<SetStateAction<RigidMotionTrajectoryPreset>>;
+  volumeControlsRef: MutableRefObject<VolumeControls>;
+  lookComparisonCoordinatorRef: MutableRefObject<VolumeOperationCoordinator | null>;
   createDebugSnapshot(): AgentDebugSnapshot;
 }
 
@@ -166,6 +171,8 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
     setPlanarControls,
     setVolumeControls,
     setRigidMotionCampaignPreset,
+    volumeControlsRef,
+    lookComparisonCoordinatorRef,
     createDebugSnapshot: createLiveAgentDebugSnapshot,
   } = bridge;
 
@@ -479,6 +486,101 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
       const viewport = volumeViewportRef.current;
       if (!viewport) throw new Error('Volume3D n’est pas encore prêt pour le bake flipbook.');
       return viewport.downloadDeterministicFlipbook(options);
+    },
+    captureLookImagePair: async (input: { mode?: 'aa' | 'ab' } = {}) => {
+      const mode = input.mode === 'ab' ? 'ab' : 'aa';
+      const viewport = volumeViewportRef.current;
+      const coordinator = lookComparisonCoordinatorRef.current;
+      if (!viewport?.isReady?.()) {
+        throw new Error('Volume3D n’est pas encore prêt pour la comparaison A/B.');
+      }
+      if (!coordinator) {
+        throw new Error('Le coordinateur look-comparison n’est pas disponible.');
+      }
+      setVolumeControls((current) => sanitizeVolumeControls({
+        ...current,
+        qualityPolicy: 'fixed',
+        temporalDenoise: false,
+        paused: true,
+        debugView: 'beauty',
+      }, current));
+      const readyDeadline = performance.now() + 8_000;
+      while (performance.now() < readyDeadline) {
+        const controls = volumeControlsRef.current;
+        if (
+          controls.qualityPolicy === 'fixed'
+          && controls.temporalDenoise === false
+          && controls.debugView === 'beauty'
+        ) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const controls = volumeControlsRef.current;
+      if (controls.qualityPolicy !== 'fixed' || controls.temporalDenoise || controls.debugView !== 'beauty') {
+        throw new Error('Les contrôles live n’ont pas atteint l’admission look-comparison V1.');
+      }
+      const slotA = createLookSnapshot({ controls, label: 'A' });
+      const slotB = createLookSnapshot({
+        controls: mode === 'aa'
+          ? controls
+          : { ...controls, fireIntensity: Math.min(64, Number(controls.fireIntensity) + 8) },
+        label: 'B',
+      });
+      const view = viewport.getLookComparisonView?.();
+      if (!view) throw new Error('La vue look-comparison n’est pas disponible.');
+      const environment = createEnvironmentSnapshot({
+        quality: agentDebugLiveRef.current.quality,
+        backend: 'volume3d',
+        metrics: agentDebugLiveRef.current.metrics,
+      });
+      const captured = await viewport.captureLookComparisonBlobPair({
+        coordinator,
+        request: {
+          backend: 'volume-3d',
+          runtimeReady: agentDebugLiveRef.current.status.phase === 'ready',
+          debugView: 'beauty',
+          pointerActive: false,
+          collisionStatus: view.collisionStatus,
+          live: createLookFingerprint(controls),
+          slotA,
+          slotB,
+          qualityProfileRequested: agentDebugLiveRef.current.quality,
+          qualityProfileEffective: agentDebugLiveRef.current.quality,
+          seed: 0x464c,
+          canvas: view.canvas,
+          camera: view.camera,
+        },
+        pairId: `look-pair-${mode}-${Date.now().toString(36)}`,
+        build: typeof window !== 'undefined'
+          ? window.__FLAME_LAB_BUILD_IDENTITY__ ?? null
+          : null,
+        environment: {
+          os: environment.osHint
+            ? { available: true, value: environment.osHint }
+            : { available: false, reason: 'os-unavailable' },
+          gpu: environment.adapter?.description
+            ? { available: true, value: environment.adapter.description }
+            : { available: false, reason: 'gpu-unavailable' },
+          driver: { available: false, reason: 'driver-unavailable' },
+          browser: environment.userAgent
+            ? { available: true, value: environment.userAgent }
+            : { available: false, reason: 'browser-unavailable' },
+        },
+      });
+      const pixels = await comparePngBlobs(captured.blobA, captured.blobB);
+      return {
+        mode,
+        pairId: captured.sidecar.pairId,
+        method: captured.sidecar.method,
+        byteLengthA: captured.blobA.size,
+        byteLengthB: captured.blobB.size,
+        hashA: captured.sidecar.png.a.sha256,
+        hashB: captured.sidecar.png.b.sha256,
+        identicalLooks: compareLookSnapshots(slotA, slotB).identical,
+        pixels,
+        phase: agentDebugLiveRef.current.status.phase,
+      };
     },
     captureHighQualityStill: async (options: HighQualityCaptureOptions = {}) => {
       const viewport = volumeViewportRef.current;

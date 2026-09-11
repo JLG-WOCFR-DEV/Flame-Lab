@@ -264,6 +264,8 @@ export function App() {
     waitForIdleRef: operations.waitForIdleRef,
     setPlanarControls,
     setVolumeControls,
+    volumeControls,
+    lookComparisonCoordinator: operations.coordinator,
   });
 
   const performanceScenario = usePerformanceScenario(

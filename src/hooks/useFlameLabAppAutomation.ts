@@ -25,6 +25,7 @@ import type {
 } from '../types';
 import { FLAME_LAB_VERSION } from '../version';
 import type { VolumeOperationBusyState } from './useVolumeOperationController';
+import type { VolumeOperationCoordinator } from '../operations/volumeOperationCoordinator';
 import type { VolumeDiagnosticsController } from './useVolumeDiagnosticsController';
 import {
   useFlameLabTestApi,
@@ -46,6 +47,8 @@ export interface FlameLabAppAutomationOptions {
   waitForIdleRef: MutableRefObject<((timeoutMs?: number) => Promise<void>) | null>;
   setPlanarControls: Dispatch<SetStateAction<FlameControls>>;
   setVolumeControls: Dispatch<SetStateAction<VolumeControls>>;
+  volumeControls: VolumeControls;
+  lookComparisonCoordinator: VolumeOperationCoordinator;
 }
 
 function toApiBusyState(busy: VolumeOperationBusyState): FlameLabTestApiLiveState['busy'] {
@@ -104,6 +107,10 @@ export function useFlameLabAppAutomation(
   const changeQualityRef = useRef<((quality: VolumeQuality) => Promise<void>) | null>(
     options.changeVolumeQuality,
   );
+  const volumeControlsRef = useRef(options.volumeControls);
+  const lookComparisonCoordinatorRef = useRef(options.lookComparisonCoordinator);
+  volumeControlsRef.current = options.volumeControls;
+  lookComparisonCoordinatorRef.current = options.lookComparisonCoordinator;
 
   useEffect(() => {
     changeQualityRef.current = options.changeVolumeQuality;
@@ -167,6 +174,8 @@ export function useFlameLabAppAutomation(
     setPlanarControls: options.setPlanarControls,
     setVolumeControls: options.setVolumeControls,
     setRigidMotionCampaignPreset: options.diagnostics.actions.setRigidMotionCampaignPreset,
+    volumeControlsRef,
+    lookComparisonCoordinatorRef,
     createDebugSnapshot,
   }), [
     createDebugSnapshot,

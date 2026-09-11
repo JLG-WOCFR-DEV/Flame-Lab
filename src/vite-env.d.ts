@@ -200,6 +200,20 @@ interface Window {
         sidecarFileName: string;
         sidecar: DeterministicBakeSidecar;
       }>;
+      captureLookImagePair: (
+        input?: { mode?: 'aa' | 'ab' },
+      ) => Promise<{
+        mode: 'aa' | 'ab';
+        pairId: string;
+        method: 'frozen-look-image-pair-v1';
+        byteLengthA: number;
+        byteLengthB: number;
+        hashA: string;
+        hashB: string;
+        identicalLooks: boolean;
+        pixels: import('./diagnostics/lookImagePixelCompare').LookImagePixelCompare;
+        phase: import('./types').RuntimeStatus['phase'];
+      }>;
       captureHighQualityStill: (
         options?: HighQualityCaptureOptions,
       ) => Promise<{

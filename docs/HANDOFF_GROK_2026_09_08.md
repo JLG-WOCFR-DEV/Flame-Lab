@@ -4,14 +4,14 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**P2a–P2d (A/B visuel) sont livrés. P3–P13 aussi : vignettes WebGPU
+**P2a–P2d (A/B visuel) sont livrés. P3–P14 aussi : vignettes WebGPU
 `effect-library-preview-v1` ; overflow transport `<details>` natif ; export
 still HQ `still-image-compose-v1` (encode PNG prouvé une fois) ; flipbook
-`deterministic-png-alpha-flipbook-v1` exposé (wizard + palette) ; en Création,
-qualité barre unique, mesures GPU dépliables, Source VFX unique, collision
-dans Sélection, Fluide sans débit/densité/chaleur, timeline repliée.
-MacOS/Electron seulement ; pas une gate Windows/NVIDIA. Aucune campagne
-navigateur A=A / A/B / B/A n’a encore publié de pixels décodés ici.**
+`deterministic-png-alpha-flipbook-v1` exposé (wizard + palette) ; campagne
+A=A / A/B pixels `look-image-pixel-l1-v1` ; en Création, qualité barre unique,
+mesures GPU dépliables, Source VFX unique, collision dans Sélection, Fluide
+sans débit/densité/chaleur, timeline repliée. MacOS/Electron seulement ; pas
+une gate Windows/NVIDIA. B/A n’a pas été relancé ici.**
 
 ## 1. Mission et ordre de travail
 
@@ -42,10 +42,10 @@ Puis lire dans cet ordre :
 - `project-status.json`, `docs/ROADMAP_ACTIVE.md` et
   `docs/ROADMAP_INTERACTIVE_MATERIALS.md`.
 
-P3–P13 (vignettes, overflow transport, export still HQ, qualité Création,
+P3–P14 (vignettes, overflow transport, export still HQ, qualité Création,
 mesures GPU, Source VFX unique, collision Sélection, Fluide sans source live,
-timeline Création repliée, flipbook exposé, encode still HQ prouvé) sont
-livrés avec ce relais. Aucun reset,
+timeline Création repliée, flipbook exposé, encode still HQ prouvé, A/B
+pixels) sont livrés avec ce relais. Aucun reset,
 clean ou commit global hors demande. Ne pas supprimer `release-electron/`,
 `validation-artifacts/`, `artifacts/` ou `output/`.
 
@@ -427,9 +427,24 @@ resté à 40 et `phase=ready` après restore ; aucun device lost observé. Ce n�
 pas une gate Windows/NVIDIA. Rollback : retirer la méthode API et le
 `captureHighQualityFrameBlob` du viewport handle.
 
+## 6.11. Tranche P14 — campagne A/B pixels
+
+`captureLookImagePair` respecte l’admission V1 (`fixed`, beauty, pas de
+temporel), encode deux PNG, décode les pixels (`look-image-pixel-l1-v1`) et
+restaure. Preuve macOS/Electron du 11 septembre 2026, 1519×1002, seed 17996 :
+
+- A=A `look-pair-aa-mtxht8dh` : looks identiques, hashes PNG identiques
+  `788e0c046885cc1af5a61511f3dbd5f6…`, L1 max 0 / mean 0, 348 053 octets.
+- A/B `look-pair-ab-mtxhtdka` : `fireIntensity` +8, hashes distincts, L1 max 20
+  / mean 0,262, 275 081 canaux différents ; le hash A reste celui de A=A.
+
+`phase=ready` après les deux paires. B/A non relancé. Pas une gate
+Windows/NVIDIA. Rollback : retirer `captureLookImagePair`, le comparateur L1 et
+les refs coordinateur / contrôles du pont API.
+
 ## 7. Suites proposées, séparées
 
-- P3–P13 livrés. Bake flipbook multi-images non cliqué ici.
+- P3–P14 livrés. Bake flipbook multi-images et B/A non cliqués ici.
 - Séquences/EXR ou passerelle VDB seulement si l’usage le justifie ensuite.
 - Refactorisation des alertes React Doctor uniquement sur panne reproduite.
   Le scan complet vaut 64/100 avec 42 alertes ; le 93/100 limité au diff n’est

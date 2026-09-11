@@ -33,6 +33,7 @@ src/
 │   ├── rigidMotionDiagnostics.worker.ts analyse relative fluide/paroi hors thread principal
 │   ├── lookSnapshot.ts                 empreintes look JSON (CPU)
 │   ├── lookImageComparison.ts          protocole A/B image `frozen-look-image-pair-v1` (CPU)
+│   ├── lookImagePixelCompare.ts        L1 RGBA8 des PNG A/B décodés, hors boucle
 │   └── exportVolumeReport.ts           rapport runtime JSON `schemaVersion: 25`
 ├── gpu/
 │   ├── createGpuRuntime.ts             adapter/device et feature gates

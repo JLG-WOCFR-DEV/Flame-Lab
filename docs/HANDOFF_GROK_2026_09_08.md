@@ -4,13 +4,13 @@ Date : 2026-09-08. Workspace : `/Volumes/Dev/Code/ChatGPT-Flame-lab`.
 Version : `0.6.6-alpha.3`. Branche et HEAD : les relire avec Git à la reprise.
 Ce plan accompagne le bilan produit, les corrections UI et la correction CI.
 Astra a relu l’intégrité et étudié les contraintes de l’A/B moteur.
-**P2a–P2d (A/B visuel) sont livrés. P3–P10 aussi : vignettes WebGPU
+**P2a–P2d (A/B visuel) sont livrés. P3–P11 aussi : vignettes WebGPU
 `effect-library-preview-v1` ; overflow transport `<details>` natif ; export
 still HQ `still-image-compose-v1` ; en Création, qualité barre unique, mesures
 GPU dépliables, Source VFX unique, collision dans Sélection, Fluide sans
-débit/densité/chaleur. MacOS/Electron seulement ; pas une gate Windows/NVIDIA.
-Aucune campagne navigateur A=A / A/B / B/A n’a encore publié de pixels
-décodés ici.**
+débit/densité/chaleur, timeline repliée. MacOS/Electron seulement ; pas une
+gate Windows/NVIDIA. Aucune campagne navigateur A=A / A/B / B/A n’a encore
+publié de pixels décodés ici.**
 
 ## 1. Mission et ordre de travail
 
@@ -41,9 +41,9 @@ Puis lire dans cet ordre :
 - `project-status.json`, `docs/ROADMAP_ACTIVE.md` et
   `docs/ROADMAP_INTERACTIVE_MATERIALS.md`.
 
-P3–P10 (vignettes, overflow transport, export still HQ, qualité Création,
-mesures GPU, Source VFX unique, collision Sélection, Fluide sans source live)
-sont livrés avec ce relais. Aucun reset,
+P3–P11 (vignettes, overflow transport, export still HQ, qualité Création,
+mesures GPU, Source VFX unique, collision Sélection, Fluide sans source live,
+timeline Création repliée) sont livrés avec ce relais. Aucun reset,
 clean ou commit global hors demande. Ne pas supprimer `release-electron/`,
 `validation-artifacts/`, `artifacts/` ou `output/`.
 
@@ -400,9 +400,15 @@ Lab conserve le dossier émission. Rollback : retirer `émission` de
 `CREATION_HIDDEN_DIAL_NODES` et les trois clés de
 `CREATION_HIDDEN_DIAL_SLIDER_KEYS`.
 
+## 6.8. Tranche P11 — timeline Création repliée
+
+En Création, `Timeline d’allumage` s’ouvre repliée (`defaultOpen={!creation}`),
+comme `Mouvement et sampling`. La section se remonte avec `audienceMode` pour
+que Labo s’ouvre. Rollback : `defaultOpen` inconditionnel et retirer la `key`.
+
 ## 7. Suites proposées, séparées
 
-- P3–P10 livrés. Encode PNG GPU du wizard non cliqué ici.
+- P3–P11 livrés. Encode PNG GPU du wizard non cliqué ici.
 - Séquences/EXR ou passerelle VDB seulement si l’usage le justifie ensuite.
 - Refactorisation des alertes React Doctor uniquement sur panne reproduite.
   Le scan complet vaut 64/100 avec 42 alertes ; le 93/100 limité au diff n’est

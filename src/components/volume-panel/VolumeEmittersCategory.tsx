@@ -191,20 +191,22 @@ function TimelineSection({
   controls,
   selectedEmitter,
   emitterScene,
+  audienceMode = 'creation',
   onChange,
   onEmitterSettingsChange,
   onIgniteAll,
   onExtinguishAll,
   onRewindTimeline,
-}: Pick<VolumeEmittersCategoryProps, 'controls' | 'emitterScene' | 'onChange' | 'onEmitterSettingsChange' | 'onIgniteAll' | 'onExtinguishAll' | 'onRewindTimeline'> & {
+}: Pick<VolumeEmittersCategoryProps, 'controls' | 'audienceMode' | 'emitterScene' | 'onChange' | 'onEmitterSettingsChange' | 'onIgniteAll' | 'onExtinguishAll' | 'onRewindTimeline'> & {
   selectedEmitter: VolumeEmitterInstanceInfo | null;
 }) {
+  const creation = audienceMode === 'creation';
   const settings = selectedEmitter?.settings ?? null;
   const update = (patch: Partial<VolumeEmitterSettings>) => {
     if (selectedEmitter) onEmitterSettingsChange(selectedEmitter.id, patch);
   };
   return (
-    <ControlSection title="Timeline d’allumage" defaultOpen action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.timeline)} />}>
+    <ControlSection title="Timeline d’allumage" defaultOpen={!creation} action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.timeline)} />}>
       <label className="toggle-row"><span>Activer la timeline globale</span><input type="checkbox" checked={controls.timelineEnabled} onChange={(event) => onChange('timelineEnabled', event.currentTarget.checked)} /></label>
       <div className="timeline-toolbar">
         <button type="button" data-tip="Allumer tous les émetteurs" onClick={onIgniteAll}>Allumer tout</button>
@@ -264,7 +266,11 @@ export function VolumeEmittersCategory(props: VolumeEmittersCategoryProps) {
           />
         </>
       )}
-      <TimelineSection {...props} selectedEmitter={selectedEmitter} />
+      <TimelineSection
+        key={props.audienceMode ?? 'creation'}
+        {...props}
+        selectedEmitter={selectedEmitter}
+      />
     </>
   );
 }

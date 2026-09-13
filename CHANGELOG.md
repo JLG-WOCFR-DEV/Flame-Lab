@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.6-alpha.3 — contraste des menus natifs — 2026-09-13
+
+- Fond sombre opaque et texte clair explicites pour les options des sélecteurs,
+  y compris Qualité et Réalisme : plus de texte clair hérité sur un popup blanc.
+  Les sélecteurs de qualité utilisent aussi un fond opaque au repos.
+
 ## 0.6.6-alpha.3 — stabilisation des interactions — 2026-09-13
 
 - Restore : l’ancien alpha de remplissage ne devient plus du carburant.

@@ -58,6 +58,15 @@ body {
 button, input, select { font: inherit; }
 button { color: inherit; }
 
+/* Native popups can otherwise inherit light text onto an OS-white surface. */
+select { color-scheme: dark; }
+select option,
+select optgroup {
+  background-color: var(--fl-surface-raised);
+  color: var(--fl-text);
+}
+select option:disabled { color: #a1a1aa; }
+
 .panel-icon {
   flex: 0 0 auto;
   fill: currentColor;
@@ -3665,7 +3674,7 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
   overflow: hidden;
   text-overflow: ellipsis;
   border: 0;
-  background: transparent;
+  background: var(--fl-surface-raised);
   color: var(--fl-text);
   cursor: pointer;
   font: inherit;
@@ -5078,7 +5087,7 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
   padding: 0 7px;
   border: 1px solid var(--fl-border);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--fl-surface-raised);
   color: var(--fl-text);
   cursor: pointer;
   font-size: 0.65rem;

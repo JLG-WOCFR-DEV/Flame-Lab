@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>Planar obstacle GPU probe</title>
+<button id="run">Run GPU regression</button><pre id="report">Ready</pre>
+<script type="module">
+import {FlameMacSolver} from '/src/simulation/FlameMacSolver.ts';
+import {DEFAULT_PLANAR_CONTROLS} from '/src/components/planarControlPresets.ts';
+const report=document.querySelector('#report');
+// Development-only fixture: explicit phase readbacks, never shipped in the application.
+// Accesses TypeScript-private GPU resources solely to verify the actual solver fields.
+document.querySelector('#run').onclick=async()=>{
+ let device,solver;
+ try {
+ report.textContent='Running'; document.querySelector('#run').disabled=true;
+ const adapter=await navigator.gpu.requestAdapter(); device=await adapter.requestDevice();
+ const controls={...DEFAULT_PLANAR_CONTROLS}, bg=[0,0,0];
+ const size=Number(new URL(location.href).searchParams.get('size')||256);
+ solver=await FlameMacSolver.create(device,size,size,controls,bg);
+ const module=device.createShaderModule({code:`@group(0) @binding(0) var t:texture_2d<f32>; @group(0) @binding(1) var<storage,read_write> o:array<vec4f>; @compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){let d=textureDimensions(t);if(any(id.xy>=d)){return;}o[id.y*d.x+id.x]=textureLoad(t,vec2i(id.xy),0);}`});
+ const layout=device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.COMPUTE,texture:{sampleType:'unfilterable-float'}},{binding:1,visibility:GPUShaderStage.COMPUTE,buffer:{type:'storage'}}]});
+ const pipeline=device.createComputePipeline({layout:device.createPipelineLayout({bindGroupLayouts:[layout]}),compute:{module,entryPoint:'main'}});
+ async function read(view,w,h){const bytes=w*h*16;const out=device.createBuffer({size:bytes,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});const staging=device.createBuffer({size:bytes,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});try{const group=device.createBindGroup({layout,entries:[{binding:0,resource:view},{binding:1,resource:{buffer:out}}]});const enc=device.createCommandEncoder();const pass=enc.beginComputePass();pass.setPipeline(pipeline);pass.setBindGroup(0,group);pass.dispatchWorkgroups(Math.ceil(w/8),Math.ceil(h/8));pass.end();enc.copyBufferToBuffer(out,0,staging,0,bytes);device.queue.submit([enc.finish()]);await staging.mapAsync(GPUMapMode.READ);return new Float32Array(staging.getMappedRange().slice(0));}finally{out.destroy();staging.destroy();}}
+ let frame=0,previous; const results=[];
+ for(const [phase,mode,count] of [['warm','none',120],['control','none',120],['add','disc',120],['move','disc',120],['baffle','baffle',120],['pillars','pillars',120],['remove','none',120]]){
+ controls.obstacleMode=mode; if(phase==='move'){controls.obstacleX=.62; controls.obstacleY=.35; controls.obstacleSize=.12;} if(phase==='baffle'){controls.obstacleAngle=.7; controls.obstacleAspect=1.2;}
+ if(previous){solver.compose(controls,frame/60,bg); const preserved=await read(solver.resources.scalars.views[solver.scalarIndex],size,size); if(!preserved.every((v,i)=>v===previous[i]))throw new Error('Obstacle edit cleared or mutated flame fields while paused: '+phase);}
+ for(let i=0;i<count;i++){solver.runFrame(1,1/60,frame++/60,controls,bg);if(i%20===19)await device.queue.onSubmittedWorkDone();}
+ const q=await read(solver.resources.scalars.views[solver.scalarIndex],size,size);const max=(await read(solver.cflController.maximumView,1,1))[0];let heat=0,difference=0,invalid=0;
+ for(let i=0;i<q.length;i+=4){heat+=q[i+1];if(previous)difference+=Math.abs(q[i+1]-previous[i+1]);if(!Number.isFinite(q[i+1]))invalid++;}
+ results.push({phase,max,dt:(1/60)*Math.min(1,controls.cflNumber/Math.max(max/60,1e-6)),heat,difference,invalid});previous=q;report.textContent=JSON.stringify({size,results},null,2);
+ }
+  const failed=results.filter(r=>r.invalid||!Number.isFinite(r.max)||r.dt<.0005||r.heat<=size|| (r.phase!=='warm'&&r.difference<=1));
+ if(failed.length)throw new Error('Flame stalled or lost: '+failed.map(r=>r.phase).join(', '));
+ report.textContent+='\nPASS: active flame, bounded CFL, edits preserve paused fields.';
+ }catch(e){report.textContent+='\nERROR '+e.stack;}finally{solver?.dispose();device?.destroy();document.querySelector('#run').disabled=false;}
+};
+</script>

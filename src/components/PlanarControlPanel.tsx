@@ -312,7 +312,10 @@ export function PlanarControlPanel({
 
         {visibleCategory === 'lab' && audienceMode === 'lab' && (
           <ControlSection
-            title="Projection multigrille"
+            title="Projection de pression"
+            hint={controls.obstacleMode === 'none'
+              ? 'Multigrille active en domaine libre.'
+              : 'Obstacle actif : projection Jacobi stabilisée, 32 itérations. Les réglages multigrilles redeviennent disponibles sans obstacle.'}
             action={(
               <ResetButton
                 label="Réinit."
@@ -327,10 +330,12 @@ export function PlanarControlPanel({
             )}
           >
             <Slider label="Nombre CFL" value={controls.cflNumber} min={0.2} max={1.1} step={0.01} onChange={(value) => onChange('cflNumber', value)} />
+            {controls.obstacleMode === 'none' && <>
             <Slider label="Cycles V" value={controls.multigridCycles} min={1} max={3} step={1} digits={0} onChange={(value) => onChange('multigridCycles', value)} />
             <Slider label="Pré-lissages" value={controls.preSmooth} min={1} max={4} step={1} digits={0} onChange={(value) => onChange('preSmooth', value)} />
             <Slider label="Post-lissages" value={controls.postSmooth} min={1} max={4} step={1} digits={0} onChange={(value) => onChange('postSmooth', value)} />
             <Slider label="Lissages grossiers" value={controls.coarseSmooth} min={4} max={32} step={2} digits={0} onChange={(value) => onChange('coarseSmooth', value)} />
+            </>}
             <dl className="facts-grid">
               <div>
                 <dt>Grille</dt>

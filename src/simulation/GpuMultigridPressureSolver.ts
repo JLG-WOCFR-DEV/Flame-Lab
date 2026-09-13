@@ -360,6 +360,18 @@ export class GpuMultigridPressureSolver {
   ): number {
     this.assertAlive();
     this.activeUniformOffset = uniformOffset;
+    // Independently voxelized coarse SDFs do not preserve the fine-grid
+    // Neumann operator. Their correction can amplify obstacle-boundary errors
+    // until CFL collapses. Keep the warm pressure and solve on its actual mask;
+    // no scalar/velocity reset or readback is needed. Obstacle-free V-cycles
+    // remain unchanged pending compatible coarse operators.
+    if (controls.obstacleMode !== 'none') {
+      const iterations = 32;
+      for (let iteration = 0; iteration < iterations; iteration += 1) {
+        this.encodeSmooth(encoder, 0);
+      }
+      return iterations;
+    }
     const cycles = clampInteger(controls.multigridCycles, 1, 3);
     const preSmooth = clampInteger(controls.preSmooth, 1, 4);
     const postSmooth = clampInteger(controls.postSmooth, 1, 4);

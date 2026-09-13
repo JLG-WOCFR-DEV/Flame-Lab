@@ -244,11 +244,23 @@ function useVolumeFireRuntime({
     pickInteractionTarget: (clientX, clientY) => {
       const hit = engineRef.current?.pickInteractionTarget?.(clientX, clientY);
       if (!hit) return null;
+      const emitterId = hit.emitterId?.trim();
       return {
-        emitterId: String(hit.emitterId),
+        ...(emitterId ? { emitterId } : {}),
         point: [Number(hit.point[0]), Number(hit.point[1]), Number(hit.point[2])],
         normal: [Number(hit.normal[0]), Number(hit.normal[1]), Number(hit.normal[2])],
+        direction: [
+          Number(hit.direction?.[0] ?? 0),
+          Number(hit.direction?.[1] ?? 1),
+          Number(hit.direction?.[2] ?? 0),
+        ],
+        origin: [
+          Number(hit.origin?.[0] ?? hit.point[0]),
+          Number(hit.origin?.[1] ?? hit.point[1]),
+          Number(hit.origin?.[2] ?? hit.point[2]),
+        ],
         simulationTime: Math.max(0, Number(hit.simulationTime) || 0),
+        surface: hit.surface === 'floor' || hit.surface === 'volume' ? hit.surface : 'emitter',
       };
     },
     getInteractionCapsuleState: () => (

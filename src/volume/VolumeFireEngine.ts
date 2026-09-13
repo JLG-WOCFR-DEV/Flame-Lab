@@ -64,6 +64,17 @@ import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
 import { snoise, snoiseVec3 } from 'three/addons/tsl/math/curlNoise.js';
 import { createVolumeSceneDocument, sanitizeVolumeSceneDocument } from '../scene/sceneDocument';
 import { MAX_INTERACTION_CAPSULES } from '../interactions/interactionCapsuleBuffer';
+import {
+  FUEL_BURN_RATE,
+  FUEL_DISSIPATION_PER_SECOND,
+  FUEL_HEAT_RELEASE,
+  FUEL_IGNITION_TEMPERATURE,
+  FUEL_MAX,
+  FUEL_REACTION_MINIMUM,
+  FUEL_SOOT_YIELD,
+  FUEL_SPREAD_MINIMUM,
+  FUEL_SPREAD_TEMPERATURE,
+} from '../interactions/fuelReactionModel';
 import { FLAME_LAB_VERSION } from '../version';
 import { downloadBlob } from '../utils/downloadBlob';
 import { loadLocalGltfFiles } from './LocalGltfAssetLoader';
@@ -452,15 +463,27 @@ class VolumeFireEngineImpl {
     this.interactionPickSeen = new Set();
     this.interactionPickOwnerByObject = new Map();
     this.interactionPickNormal = new THREE.Vector3();
+    this.interactionPickDirection = new THREE.Vector3();
+    this.interactionPickUp = new THREE.Vector3(0, 1, 0);
+    this.interactionPickBox = new THREE.Box3();
+    this.interactionPickPlane = new THREE.Plane();
+    this.interactionPickPoint = new THREE.Vector3();
+    this.interactionPickBoxPoint = new THREE.Vector3();
     // V0 interaction transport is explicitly opt-in and allocates nothing
     // until an accepted gesture is queued.
     this.interactiveMaterialsEnabled = false;
+    this.fuelReactionActive = false;
+    this.combustFuelPass = null;
     this.interactionStrokeQueue = [];
     this.interactionCapsuleAttribute = null;
     this.interactionCapsuleStorage = null;
     this.interactionResolvePass = null;
+    this.interactionVelocityInjectPass = null;
+    this.interactionVelocityCommitPass = null;
+    this.interactionVelocityPending = false;
     this.uInteractionCapsuleCount = null;
     this.createInteractionResolvePass = null;
+    this.createInteractionVelocityPasses = null;
     this.interactionCapsuleCount = 0;
     this.interactionCapsuleDeferredPointCount = 0;
     this.interactionCapsuleUploadRevision = 0;
@@ -1293,6 +1316,56 @@ class VolumeFireEngineImpl {
     const texelX = this.texel.x;
     const texelY = this.texel.y;
     const texelZ = this.texel.z;
+    const sampleAdvectedDye = (sampleUVW) => this.dyeAdvectedNode
+      .sample(sampleUVW.clamp(0, 1))
+      .level(0);
+    const applyVisualFuelReaction = (density, temperature, age, fuel, uvw) => {
+      const neighborTemperature = float(0).toVar();
+      neighborTemperature.assign(max(
+        neighborTemperature,
+        sampleAdvectedDye(uvw.add(vec3(texelX, 0, 0))).g,
+      ));
+      neighborTemperature.assign(max(
+        neighborTemperature,
+        sampleAdvectedDye(uvw.sub(vec3(texelX, 0, 0))).g,
+      ));
+      neighborTemperature.assign(max(
+        neighborTemperature,
+        sampleAdvectedDye(uvw.add(vec3(0, texelY, 0))).g,
+      ));
+      neighborTemperature.assign(max(
+        neighborTemperature,
+        sampleAdvectedDye(uvw.sub(vec3(0, texelY, 0))).g,
+      ));
+      neighborTemperature.assign(max(
+        neighborTemperature,
+        sampleAdvectedDye(uvw.add(vec3(0, 0, texelZ))).g,
+      ));
+      neighborTemperature.assign(max(
+        neighborTemperature,
+        sampleAdvectedDye(uvw.sub(vec3(0, 0, texelZ))).g,
+      ));
+      const localHot = temperature.greaterThan(FUEL_IGNITION_TEMPERATURE);
+      const neighborHot = neighborTemperature.greaterThan(FUEL_SPREAD_TEMPERATURE)
+        .and(fuel.greaterThan(FUEL_SPREAD_MINIMUM));
+      const heatScale = float(0.28).add(temperature.div(6).clamp(0, 1).mul(0.72));
+      const reacted = min(
+        fuel,
+        float(FUEL_BURN_RATE).mul(this.uDt).mul(heatScale),
+      ).toVar();
+      If(fuel.lessThan(FUEL_REACTION_MINIMUM), () => reacted.assign(0));
+      If(localHot.not().and(neighborHot.not()), () => reacted.assign(0));
+      fuel.assign(max(fuel.sub(reacted), 0).clamp(0, FUEL_MAX));
+      temperature.assign(temperature.add(reacted.mul(FUEL_HEAT_RELEASE)).clamp(0, 12));
+      density.assign(density.add(reacted.mul(FUEL_SOOT_YIELD)).max(0));
+      If(reacted.greaterThan(0), () => {
+        age.assign(mix(
+          age,
+          float(0),
+          reacted.div(max(density, 0.001)).clamp(0, 1),
+        ));
+      });
+    };
     const uvwToWorld = (uvw) => uvw.sub(0.5).mul(this.uVolumeWorldSize)
       .add(this.uVolumeCenter);
     const worldToUVW = (world) => world.sub(this.uVolumeCenter)
@@ -2077,18 +2150,29 @@ class VolumeFireEngineImpl {
       const gridDimensions = vec3(this.gridX, this.gridY, this.gridZ);
       const nearestUVW = floor(previousPosition.mul(gridDimensions)).add(0.5).div(gridDimensions);
       const age = this.dyeReadNode.sample(nearestUVW).level(0).b.add(this.uDt).toVar();
+      const fuelVelocity = vec3(velocity.x, velocity.y.sub(1.6), velocity.z);
+      const fuelPrevious = uvw.sub(fuelVelocity.div(this.uVolumeWorldSize).mul(this.uDt)).toVar();
+      If(uvw.y.lessThan(0.08), () => {
+        fuelPrevious.y.assign(mix(uvw.y, fuelPrevious.y, 0.12));
+      });
+      const fuel = this.dyeReadNode.sample(fuelPrevious.clamp(0, 1)).level(0).a
+        .mul(max(float(1).sub(float(FUEL_DISSIPATION_PER_SECOND).mul(this.uDt)), 0))
+        .clamp(0, FUEL_MAX)
+        .toVar();
       temperature.assign(temperature.clamp(0, 12));
       If(density.lessThanEqual(0.01), () => age.assign(0));
       const fluidFraction = float(1).sub(centerSolid);
       density.mulAssign(fluidFraction);
       temperature.mulAssign(fluidFraction);
       age.mulAssign(fluidFraction);
+      fuel.mulAssign(fluidFraction);
       If(centerSolid.greaterThan(0.995), () => {
         density.assign(0);
         temperature.assign(0);
         age.assign(0);
+        fuel.assign(0);
       });
-      textureStore(this.dyeWriteNode, coord, vec4(density, temperature, age, 1)).toWriteOnly();
+      textureStore(this.dyeWriteNode, coord, vec4(density, temperature, age, fuel)).toWriteOnly();
     })().compute(this.cellCount).setName('volume/advect-dye');
 
     // T2.1 — MacCormack dye correction (experimental, opt-in via
@@ -2158,7 +2242,7 @@ class VolumeFireEngineImpl {
       textureStore(
         this.dyeMacCormack,
         coord,
-        vec4(density, temperature, forward.b, 1),
+        vec4(density, temperature, forward.b, forward.a),
       ).toWriteOnly();
     })().compute(this.cellCount).setName('volume/maccormack-correct-dye');
 
@@ -2185,6 +2269,7 @@ class VolumeFireEngineImpl {
       const z = int(id.div(coarseX * coarseY));
       const maxD = float(0).toVar();
       const maxT = float(0).toVar();
+      const maxF = float(0).toVar();
       Loop({ start: 0, end: coarseBlockCubed, type: 'int', condition: '<' }, ({ i }) => {
         const ox = i.mod(int(coarseBlock));
         const oy = i.div(int(coarseBlock)).mod(int(coarseBlock));
@@ -2202,13 +2287,14 @@ class VolumeFireEngineImpl {
             const sample = this.dyeReadNode.sample(fineUVW).level(0);
             maxD.assign(max(maxD, sample.r));
             maxT.assign(max(maxT, sample.g));
+            maxF.assign(max(maxF, sample.a));
           },
         );
       });
       textureStore(
         this.coarseDensity,
         ivec3(x, y, z),
-        vec4(maxD, maxT, 0, 1),
+        vec4(maxD, maxT, maxF, 1),
       ).toWriteOnly();
     })().compute(coarseCount).setName('volume/downsample-coarse-density');
 
@@ -2265,6 +2351,7 @@ class VolumeFireEngineImpl {
       const nextDensity = advected.r.add(densityAdded).add(slotDensity).toVar();
       const nextTemperature = advected.g.add(temperatureAdded).add(slotTemperature).clamp(0, 12).toVar();
       const nextAge = advected.b.toVar();
+      const nextFuel = advected.a.clamp(0, FUEL_MAX).toVar();
       const anyInject = densityAdded.add(slotDensity);
       If(anyInject.greaterThan(0), () => {
         nextAge.assign(mix(
@@ -2273,20 +2360,23 @@ class VolumeFireEngineImpl {
           anyInject.div(max(nextDensity, 0.001)),
         ));
       });
+      applyVisualFuelReaction(nextDensity, nextTemperature, nextAge, nextFuel, uvw);
       If(nextDensity.lessThanEqual(0.01), () => nextAge.assign(0));
       const fluidFraction = float(1).sub(centerSolid);
       nextDensity.mulAssign(fluidFraction);
       nextTemperature.mulAssign(fluidFraction);
       nextAge.mulAssign(fluidFraction);
+      nextFuel.mulAssign(fluidFraction);
       If(centerSolid.greaterThan(0.995), () => {
         nextDensity.assign(0);
         nextTemperature.assign(0);
         nextAge.assign(0);
+        nextFuel.assign(0);
       });
       textureStore(
         this.dyeResolvedWriteNode,
         coord,
-        vec4(nextDensity, nextTemperature, nextAge, 1),
+        vec4(nextDensity, nextTemperature, nextAge, nextFuel),
       ).toWriteOnly();
     })().compute(this.cellCount).setName('volume/resolve-surface-emission');
 
@@ -2341,10 +2431,12 @@ class VolumeFireEngineImpl {
       const interactionDensityRemoved = float(0).toVar();
       const interactionTemperatureAdded = float(0).toVar();
       const interactionTemperatureRemoved = float(0).toVar();
+      const interactionFuelAdded = float(0).toVar();
+      const interactionFuelRemoved = float(0).toVar();
       for (let capsuleIndex = 0; capsuleIndex < MAX_INTERACTION_CAPSULES; capsuleIndex += 1) {
         If(interactionCount.greaterThan(capsuleIndex), () => {
-          const positionRadius = interactionStorage.element(capsuleIndex * 2);
-          const parameters = interactionStorage.element(capsuleIndex * 2 + 1);
+          const positionRadius = interactionStorage.element(capsuleIndex * 3);
+          const parameters = interactionStorage.element(capsuleIndex * 3 + 1);
           const radius = positionRadius.w.max(0.001);
           const distance = worldPosition.distance(positionRadius.xyz);
           const influence = float(1).sub(
@@ -2359,10 +2451,16 @@ class VolumeFireEngineImpl {
           If(kind.greaterThan(1.5).and(kind.lessThan(2.5)), () => {
             interactionDensityRemoved.addAssign(dose.mul(4));
             interactionTemperatureRemoved.addAssign(dose.mul(18));
+            interactionFuelRemoved.addAssign(dose.mul(2.8));
           });
           If(kind.greaterThan(2.5).and(kind.lessThan(3.5)), () => {
-            interactionDensityAdded.addAssign(dose.mul(2.4));
-            interactionTemperatureAdded.addAssign(dose.mul(0.4));
+            interactionDensityAdded.addAssign(dose.mul(0.12));
+            interactionFuelAdded.addAssign(dose.mul(3.2));
+          });
+          If(kind.greaterThan(3.5).and(kind.lessThan(4.5)), () => {
+            interactionDensityAdded.addAssign(dose.mul(0.55));
+            interactionTemperatureAdded.addAssign(dose.mul(7.5));
+            interactionFuelAdded.addAssign(dose.mul(2.2));
           });
         });
       }
@@ -2384,6 +2482,11 @@ class VolumeFireEngineImpl {
         .clamp(0, 12)
         .toVar();
       const nextAge = advected.b.toVar();
+      const nextFuel = advected.a
+        .add(interactionFuelAdded)
+        .sub(interactionFuelRemoved)
+        .clamp(0, FUEL_MAX)
+        .toVar();
       const anyInject = densityAdded.add(slotDensity).add(interactionDensityAdded);
       If(anyInject.greaterThan(0), () => {
         nextAge.assign(mix(
@@ -2392,22 +2495,82 @@ class VolumeFireEngineImpl {
           anyInject.div(max(nextDensity, 0.001)),
         ));
       });
+      applyVisualFuelReaction(nextDensity, nextTemperature, nextAge, nextFuel, uvw);
       If(nextDensity.lessThanEqual(0.01), () => nextAge.assign(0));
       const fluidFraction = float(1).sub(centerSolid);
       nextDensity.mulAssign(fluidFraction);
       nextTemperature.mulAssign(fluidFraction);
       nextAge.mulAssign(fluidFraction);
+      nextFuel.mulAssign(fluidFraction);
       If(centerSolid.greaterThan(0.995), () => {
         nextDensity.assign(0);
         nextTemperature.assign(0);
         nextAge.assign(0);
+        nextFuel.assign(0);
       });
       textureStore(
         this.dyeResolvedWriteNode,
         coord,
-        vec4(nextDensity, nextTemperature, nextAge, 1),
+        vec4(nextDensity, nextTemperature, nextAge, nextFuel),
       ).toWriteOnly();
     })().compute(this.cellCount).setName('volume/resolve-emission-with-local-vfx');
+
+    this.combustFuelPass = Fn(() => {
+      const coord = this.getVoxelCoord(instanceIndex);
+      const uvw = this.coordToUVW(coord);
+      const centerSolid = sampleSolid(uvw).a.mul(this.uCollisionsEnabled);
+      const advected = this.dyeAdvectedNode.sample(uvw).level(0);
+      const nextDensity = advected.r.toVar();
+      const nextTemperature = advected.g.clamp(0, 12).toVar();
+      const nextAge = advected.b.toVar();
+      const nextFuel = advected.a.clamp(0, FUEL_MAX).toVar();
+      applyVisualFuelReaction(nextDensity, nextTemperature, nextAge, nextFuel, uvw);
+      If(nextDensity.lessThanEqual(0.01), () => nextAge.assign(0));
+      const fluidFraction = float(1).sub(centerSolid);
+      nextDensity.mulAssign(fluidFraction);
+      nextTemperature.mulAssign(fluidFraction);
+      nextAge.mulAssign(fluidFraction);
+      nextFuel.mulAssign(fluidFraction);
+      If(centerSolid.greaterThan(0.995), () => {
+        nextDensity.assign(0);
+        nextTemperature.assign(0);
+        nextAge.assign(0);
+        nextFuel.assign(0);
+      });
+      textureStore(
+        this.dyeResolvedWriteNode,
+        coord,
+        vec4(nextDensity, nextTemperature, nextAge, nextFuel),
+      ).toWriteOnly();
+    })().compute(this.cellCount).setName('volume/combust-visual-fuel');
+
+    this.createInteractionVelocityPasses = (interactionStorage, interactionCount) => ({
+      inject: Fn(() => {
+        const coord = this.getVoxelCoord(instanceIndex);
+        const uvw = this.coordToUVW(coord);
+        const worldPosition = uvw.sub(0.5).mul(this.uVolumeWorldSize).add(this.uVolumeCenter);
+        const velocity = texture3D(this.velocityB, uvw, 0).xyz.toVar();
+        for (let capsuleIndex = 0; capsuleIndex < MAX_INTERACTION_CAPSULES; capsuleIndex += 1) {
+          If(interactionCount.greaterThan(capsuleIndex), () => {
+            const positionRadius = interactionStorage.element(capsuleIndex * 3);
+            const jet = interactionStorage.element(capsuleIndex * 3 + 2).xyz;
+            const radius = positionRadius.w.max(0.001);
+            const distance = worldPosition.distance(positionRadius.xyz);
+            const influence = float(1).sub(
+              smoothstep(radius.mul(0.12), radius.mul(1.35), distance),
+            );
+            velocity.addAssign(jet.mul(influence));
+          });
+        }
+        textureStore(this.velocityA, coord, vec4(velocity, 0)).toWriteOnly();
+      })().compute(this.cellCount).setName('volume/interaction-velocity-inject'),
+      commit: Fn(() => {
+        const coord = this.getVoxelCoord(instanceIndex);
+        const uvw = this.coordToUVW(coord);
+        const injected = texture3D(this.velocityA, uvw, 0);
+        textureStore(this.velocityB, coord, injected).toWriteOnly();
+      })().compute(this.cellCount).setName('volume/interaction-velocity-commit'),
+    });
   }
 
   createEmitterPass(record) {
@@ -2754,7 +2917,7 @@ class VolumeFireEngineImpl {
     if (this.snapshotPromise) return this.snapshotPromise;
     this.snapshotCaptureInProgress = true;
     this.snapshotPromise = (async () => {
-      const { assertVolumeFieldSnapshot } = await import('./fieldMigration');
+      const { assertVolumeFieldSnapshot, VOLUME_DYE_FUEL_LAYOUT } = await import('./fieldMigration');
       await this.device.queue.onSubmittedWorkDone();
       this.assertAlive();
       const [velocity, dye] = await Promise.all([
@@ -2763,6 +2926,7 @@ class VolumeFireEngineImpl {
       ]);
       const snapshot = {
         format: 'rgba16float',
+        dyeLayout: VOLUME_DYE_FUEL_LAYOUT,
         sourceGrid: [this.gridX, this.gridY, this.gridZ],
         domainWorldSize: [
           this.volumeWorldSize.x,
@@ -2833,6 +2997,7 @@ class VolumeFireEngineImpl {
     const {
       assertVolumeFieldSnapshot,
       migrateVolumeFieldSnapshot,
+      prepareVolumeDyeForRuntime,
     } = await import('./fieldMigration');
     assertVolumeFieldSnapshot(fields);
     const { snapshot: prepared, report } = migrateVolumeFieldSnapshot(
@@ -2842,10 +3007,12 @@ class VolumeFireEngineImpl {
       { targetWorldSize },
     );
 
+    const restoredDye = prepareVolumeDyeForRuntime(prepared);
     this.writePreparedFieldTexture(this.velocityA, prepared.velocity);
     this.writePreparedFieldTexture(this.velocityB, prepared.velocity);
-    this.writePreparedFieldTexture(this.dyeA, prepared.dye);
-    this.writePreparedFieldTexture(this.dyeB, prepared.dye);
+    this.writePreparedFieldTexture(this.dyeA, restoredDye.dye);
+    this.writePreparedFieldTexture(this.dyeB, restoredDye.dye);
+    this.fuelReactionActive = restoredDye.hasFuel;
     await this.renderer.computeAsync(this.clearPressurePass);
     await this.renderer.computeAsync(this.clearEmissionPass);
     this.domainPressureDirty = false;
@@ -4567,6 +4734,8 @@ class VolumeFireEngineImpl {
     this.lastEmittedSampleWork = 0;
     this.lastActiveEmitterSlots = 0;
     this.lastResolveDispatched = false;
+    this.fuelReactionActive = false;
+    this.interactionVelocityPending = false;
     this.hybridBudget = createDefaultHybridBudget({
       raySteps: this.controlsSnapshot?.raySteps ?? 22,
       pressureIterations: this.controlsSnapshot?.pressureIterations ?? 2,

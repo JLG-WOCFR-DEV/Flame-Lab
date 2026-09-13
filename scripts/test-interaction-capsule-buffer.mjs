@@ -7,6 +7,7 @@ import {
   MAX_INTERACTION_CAPSULES,
   consumeInteractionCapsulePoints,
   packInteractionCapsules,
+  packedCapsulesHaveVelocity,
   scheduleInteractionCapsulePoints,
 } from '../src/interactions/interactionCapsuleBuffer.ts';
 import { createInteractionStroke } from '../src/interactions/interactionStroke.ts';
@@ -44,22 +45,25 @@ function makeStroke({
 
 const longStroke = makeStroke({ id: 'long', pointCount: 10 });
 const packedLong = packInteractionCapsules([longStroke]);
-assert.equal(packedLong.method, INTERACTION_CAPSULE_BUFFER_METHOD);
+assert.equal(packedLong.method, 'interaction-capsule-buffer-v2');
 assert.equal(packedLong.capacity, MAX_INTERACTION_CAPSULES);
 assert.equal(packedLong.count, MAX_INTERACTION_CAPSULES);
 assert.equal(packedLong.validPointCount, 10);
 assert.equal(packedLong.deferredPointCount, 2);
+assert.equal(INTERACTION_CAPSULE_FLOATS, 12);
 assert.equal(
   packedLong.data.length,
   MAX_INTERACTION_CAPSULES * INTERACTION_CAPSULE_FLOATS,
 );
 assert.deepEqual(
-  packedLong.data.slice(0, 8),
+  packedLong.data.slice(0, 12),
   new Float32Array([
     0, 2, 3, 0.4,
     1.5, 2, 0x3456, 1.25,
+    0, 0, 0, 0,
   ]),
 );
+assert.equal(packedCapsulesHaveVelocity(packedLong.data, packedLong.count), false);
 
 const ignition = makeStroke({ id: 'ignition', kind: 'ignition', pointCount: 4, offset: 10 });
 const fuel = makeStroke({ id: 'fuel', kind: 'liquid-fuel', pointCount: 4, offset: 20 });
@@ -81,6 +85,18 @@ assert.deepEqual(validAfterGap.map(({ pointIndex }) => pointIndex), [1, 2]);
 assert.equal(packInteractionCapsules([withInvalidPoint]).validPointCount, 2);
 assert.equal(packInteractionCapsules([longStroke], 99).capacity, MAX_INTERACTION_CAPSULES);
 assert.equal(packInteractionCapsules([longStroke], 0).capacity, 1);
+
+const jetStroke = makeStroke({
+  id: 'jet',
+  kind: 'flamethrower',
+  pointCount: 2,
+  offset: 30,
+});
+jetStroke.direction = { x: 0, y: 0, z: 1 };
+const packedJet = packInteractionCapsules([jetStroke]);
+assert.equal(packedJet.data[5], 4, 'flamethrower kind code');
+assert.ok(packedCapsulesHaveVelocity(packedJet.data, packedJet.count));
+assert.ok(packedJet.data[10] > 0, 'first jet capsule uses the stored direction');
 
 const firstDrain = consumeInteractionCapsulePoints([ignition, fuel], 3);
 assert.equal(firstDrain.consumedPointCount, 3);
@@ -211,10 +227,10 @@ assert.equal(accepted.particleAllocated, true);
 assert.ok(accepted.activeParticles > 0);
 assert.equal(accepted.particleDrawEnabled, true);
 assert.equal(host.interactionCapsuleAttribute.isStorageBufferAttribute, true);
-assert.equal(host.interactionCapsuleAttribute.array.length, MAX_INTERACTION_CAPSULES * 8);
+assert.equal(host.interactionCapsuleAttribute.array.length, MAX_INTERACTION_CAPSULES * 12);
 assert.deepEqual(
-  Array.from(host.interactionCapsuleAttribute.array.slice(0, 8)),
-  Array.from(packedLong.data.slice(0, 8)),
+  Array.from(host.interactionCapsuleAttribute.array.slice(0, 12)),
+  Array.from(packedLong.data.slice(0, 12)),
 );
 let particleGeometryDisposed = false;
 host.interactionParticleGeometry.addEventListener('dispose', () => {
@@ -258,6 +274,41 @@ assert.equal(state.particleDrawEnabled, false);
 assert.equal(state.particleReleaseCount, 1);
 assert.equal(particleGeometryDisposed, true);
 assert.equal(state.warmupStatus, 'idle');
+
+const depositedHost = makeHost();
+volumeInteractionOps.setInteractiveMaterialsEnabled.call(depositedHost, true);
+const deposited = volumeInteractionOps.queueInteractionStroke.call(depositedHost, fuel);
+assert.equal(deposited.outcome, 'enqueued');
+assert.equal(depositedHost.fuelReactionActive, true);
+volumeInteractionOps.setInteractiveMaterialsEnabled.call(depositedHost, false);
+assert.equal(depositedHost.fuelReactionActive, true,
+  'disabling new gestures must preserve previously deposited fuel activity');
+assert.equal(depositedHost.interactionCapsuleAttribute, null);
+assert.equal(volumeInteractionOps.queueInteractionStroke.call(depositedHost, fuel).outcome, 'disabled');
+
+const jetHost = makeHost();
+const warmedNodes = [];
+jetHost.createInteractionVelocityPasses = () => ({ inject: { name: 'jet-inject' }, commit: { name: 'jet-commit' } });
+jetHost.combustFuelPass = { name: 'fuel-reaction' };
+jetHost.renderer.compute = (nodes, count) => {
+  assert.equal(count, 0, 'prewarming must not advance or modify any voxel');
+  warmedNodes.push(...(Array.isArray(nodes) ? nodes : [nodes]));
+};
+await volumeInteractionOps.prepareInteractiveMaterials.call(jetHost);
+assert.deepEqual(warmedNodes, [
+  jetHost.interactionResolvePass,
+  jetHost.interactionVelocityInjectPass,
+  jetHost.interactionVelocityCommitPass,
+  jetHost.combustFuelPass,
+], 'ready must cover every optional pipeline before accepting a first jet');
+await volumeInteractionOps.prepareInteractiveMaterials.call(jetHost);
+assert.equal(warmedNodes.length, 4, 'all-pipeline warmup must stay idempotent');
+
+let jetCommitDisposed = false;
+jetHost.interactionVelocityInjectPass.dispose = () => { throw new Error('already released'); };
+jetHost.interactionVelocityCommitPass.dispose = () => { jetCommitDisposed = true; };
+volumeInteractionOps.clearInteractionCapsuleBuffer.call(jetHost);
+assert.equal(jetCommitDisposed, true, 'a failing disposer must not skip later GPU resources');
 
 console.log(
   '[interaction-capsules:behavior] layout fixe, équité, préchauffage sans voxel, drain et libération vérifiés.',

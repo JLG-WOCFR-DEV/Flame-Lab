@@ -2,6 +2,10 @@
 
 Version active : **`0.6.6-alpha.3`**.
 
+Stabilisation et publication de l'alpha :
+[roadmap IA / effort du 13 septembre 2026](./ROADMAP_RELEASE_IA_2026_09_13.md).
+Elle conserve la gate Windows/NVIDIA normative ci-dessous.
+
 ## UX / UI / rendu (propositions)
 
 Bilan produit et cible « meilleur workbench navigateur » :

@@ -41,6 +41,23 @@ function stroke(kind, id = `stroke-${kind}`) {
 }
 
 {
+  const pool = createInteractionParticlePoolModel(32);
+  const jet = createInteractionStroke({
+    id: 'jet',
+    kind: 'flamethrower',
+    startedAtSimulationTime: 1,
+    radius: 0.5,
+    amountPerSecond: 1.25,
+    point: [0, 1, 0],
+    direction: [0, 0, 1],
+  });
+  assert.ok(jet);
+  const spawned = spawnInteractionStrokeParticles(pool, jet);
+  assert.ok(spawned > 0);
+  assert.ok(pool.velocities[2] > 0, 'flamethrower sparks travel along the jet');
+}
+
+{
   const pool = createInteractionParticlePoolModel(64);
   const water = stroke('water');
   const spawned = spawnInteractionStrokeParticles(pool, water, { qualityRole: 'validation' });

@@ -4485,6 +4485,12 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
   color: #dff3ff;
 }
 
+.viewport-interaction-palette__tool[data-tool='flamethrower'][data-active='true'] {
+  border-color: rgba(255, 146, 64, 0.5);
+  background: rgba(232, 96, 28, 0.2);
+  color: #ffe7c8;
+}
+
 .viewport-interaction-palette__tool:focus-visible,
 .viewport-interaction-palette__settings-toggle:focus-visible,
 .viewport-interaction-palette__reset:focus-visible,

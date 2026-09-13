@@ -370,6 +370,8 @@ assert.match(principal, /Activer la qualité adaptative selon les timings GPU/);
 assert.doesNotMatch(inspector, /Look rapide|VOLUME_LOOK_PRESETS|fireIntensity/);
 assert.match(look, /VOLUME_LOOK_PRESETS/);
 assert.match(inspector, />Matière</);
+assert.match(inspector, /key=\{audienceMode\}/);
+assert.match(inspector, /open=\{audienceMode === 'lab' \? true : undefined\}/);
 assert.match(inspector, />Source VFX</);
 assert.match(inspector, /SURFACE_MATERIAL_PRESETS/);
 assert.match(inspector, /Charge initiale/);

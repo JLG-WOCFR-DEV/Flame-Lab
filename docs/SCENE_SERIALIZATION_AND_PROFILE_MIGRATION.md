@@ -119,6 +119,16 @@ Le document et les assets peuvent être exportés dans un conteneur `.flame-scen
 
 Le détail du préfixe, du manifest et du payload est défini dans [`SCENE_BUNDLE_FORMAT.md`](SCENE_BUNDLE_FORMAT.md).
 
+Depuis la stabilisation du 13 septembre 2026, les nouveaux snapshots VFX
+identifient `fields.dyeLayout = density-temperature-age-visual-fuel-v1`.
+Le canal alpha contient alors du carburant visuel. Sans cet identifiant,
+l’alpha historique est un remplissage : il est remis à zéro sur une copie
+au moment du restore, après vérification du bundle, avant upload GPU.
+Densité, température et âge restent intacts. Les migrations de profil
+conservent l’identifiant et le carburant restauré réactive sa passe même si
+aucun émetteur n’injecte. Aucun readback par frame n’est ajouté. Le bundle
+reste v2, le document logique v3 et les snapshots historiques restent lisibles.
+
 Le décodeur suit une règle transactionnelle :
 
 ```text

@@ -24,6 +24,7 @@ import {
   MAX_INTERACTION_CAPSULES,
   consumeInteractionCapsulePoints,
   packInteractionCapsules,
+  packedCapsulesHaveVelocity,
 } from '../../interactions/interactionCapsuleBuffer.ts';
 import type { VolumeInteractionHit } from '../../interactions/interactionStroke';
 import type { VolumeEngineCoreHost } from './volumeEngineHost';
@@ -113,6 +114,14 @@ function ensureCapsuleBuffer(host: VolumeEngineCoreHost): void {
     host.interactionCapsuleStorage,
     host.uInteractionCapsuleCount,
   );
+  if (host.createInteractionVelocityPasses) {
+    const velocityPasses = host.createInteractionVelocityPasses(
+      host.interactionCapsuleStorage,
+      host.uInteractionCapsuleCount,
+    );
+    host.interactionVelocityInjectPass = velocityPasses.inject;
+    host.interactionVelocityCommitPass = velocityPasses.commit;
+  }
 }
 
 function uploadPackedCapsules(host: VolumeEngineCoreHost): boolean {
@@ -126,6 +135,7 @@ function uploadPackedCapsules(host: VolumeEngineCoreHost): boolean {
   host.uInteractionCapsuleCount.value = packed.count;
   host.interactionCapsuleCount = packed.count;
   host.interactionCapsuleDeferredPointCount = packed.deferredPointCount;
+  host.interactionVelocityPending = packedCapsulesHaveVelocity(packed.data, packed.count);
   host.interactionCapsuleUploadRevision += 1;
   return true;
 }
@@ -243,11 +253,16 @@ export const volumeInteractionOps = {
     this.interactionWarmupPromise = null;
     this.interactionWarmupStatus = 'idle';
     volumeInteractionOps.clearInteractionParticlePool.call(this);
-    const resolvePass = this.interactionResolvePass;
-    try {
-      resolvePass?.dispose?.();
-    } catch {
-      // Continue teardown if a lazily compiled compute node is already gone.
+    for (const pass of [
+      this.interactionResolvePass,
+      this.interactionVelocityInjectPass,
+      this.interactionVelocityCommitPass,
+    ]) {
+      try {
+        pass?.dispose?.();
+      } catch {
+        // One already-released node must not skip the remaining resources.
+      }
     }
     const attribute = this.interactionCapsuleAttribute;
     if (attribute) {
@@ -261,7 +276,10 @@ export const volumeInteractionOps = {
     this.interactionCapsuleAttribute = null;
     this.interactionCapsuleStorage = null;
     this.interactionResolvePass = null;
+    this.interactionVelocityInjectPass = null;
+    this.interactionVelocityCommitPass = null;
     this.uInteractionCapsuleCount = null;
+    this.interactionVelocityPending = false;
     this.interactionStrokeQueue.length = 0;
     this.interactionCapsuleCount = 0;
     this.interactionCapsuleDeferredPointCount = 0;
@@ -302,6 +320,12 @@ export const volumeInteractionOps = {
         // Three r185 creates the compute pipeline before encoding this legal
         // zero-workgroup call. No voxel executes and no dye value is mutated.
         this.renderer.compute(this.interactionResolvePass, 0);
+        const extraPasses = [
+          this.interactionVelocityInjectPass,
+          this.interactionVelocityCommitPass,
+          this.combustFuelPass,
+        ].filter(Boolean);
+        if (extraPasses.length > 0) this.renderer.compute(extraPasses, 0);
         await this.device.queue.onSubmittedWorkDone();
         if (this.disposed || generation !== this.interactionWarmupGeneration) {
           return capsuleState(this);
@@ -401,6 +425,7 @@ export const volumeInteractionOps = {
     this.interactionStrokeQueue.length = 0;
     this.interactionCapsuleCount = 0;
     this.interactionCapsuleDeferredPointCount = 0;
+    this.interactionVelocityPending = false;
     if (this.uInteractionCapsuleCount) this.uInteractionCapsuleCount.value = 0;
     return capsuleState(this);
   },
@@ -475,6 +500,13 @@ export const volumeInteractionOps = {
     if (!uploadPackedCapsules(this)) {
       return { ...capsuleState(this), outcome: 'rejected-invalid' };
     }
+    if (
+      stroke.kind === 'liquid-fuel'
+      || stroke.kind === 'flamethrower'
+      || stroke.kind === 'ignition'
+    ) {
+      this.fuelReactionActive = true;
+    }
     volumeInteractionOps.emitInteractionParticles.call(this, stroke);
     return { ...capsuleState(this), outcome: queued.outcome };
   },
@@ -494,6 +526,14 @@ export const volumeInteractionOps = {
       -((clientY - bounds.top) / bounds.height) * 2 + 1,
     );
     this.interactionRaycaster.setFromCamera(this.interactionPointerNdc, this.camera);
+    const ray = this.interactionRaycaster.ray;
+    const direction = this.interactionPickDirection.copy(ray.direction).normalize();
+    const origin: readonly [number, number, number] = [
+      ray.origin.x,
+      ray.origin.y,
+      ray.origin.z,
+    ];
+    const simulationTime = Math.max(0, Number(this.simulationTime) || 0);
 
     const targets = this.interactionPickTargets;
     const seen = this.interactionPickSeen;
@@ -512,26 +552,92 @@ export const volumeInteractionOps = {
         targets.push(mesh);
       }
     }
-    if (targets.length === 0) return null;
 
-    const intersections = this.interactionPickIntersections;
-    intersections.length = 0;
-    this.interactionRaycaster.intersectObjects(targets, false, intersections);
-    for (const intersection of intersections) {
-      const emitterId = owners.get(intersection.object);
-      if (!emitterId || !this.emitters.has(emitterId)) continue;
-      const normal = this.interactionPickNormal.set(0, 1, 0);
-      if (intersection.face?.normal) {
-        normal.copy(intersection.face.normal).transformDirection(intersection.object.matrixWorld);
+    let meshHit: VolumeInteractionHit | null = null;
+    if (targets.length > 0) {
+      const intersections = this.interactionPickIntersections;
+      intersections.length = 0;
+      this.interactionRaycaster.intersectObjects(targets, false, intersections);
+      for (const intersection of intersections) {
+        const emitterId = owners.get(intersection.object);
+        if (!emitterId || !this.emitters.has(emitterId)) continue;
+        const normal = this.interactionPickNormal.set(0, 1, 0);
+        if (intersection.face?.normal) {
+          normal.copy(intersection.face.normal).transformDirection(intersection.object.matrixWorld);
+        }
+        meshHit = {
+          emitterId,
+          point: [intersection.point.x, intersection.point.y, intersection.point.z],
+          normal: [normal.x, normal.y, normal.z],
+          direction: [direction.x, direction.y, direction.z],
+          origin,
+          simulationTime,
+          surface: 'emitter',
+        };
+        break;
       }
+    }
+
+    if (
+      !this.domainMinimum
+      || !this.domainMaximum
+      || !this.interactionPickBox
+      || !this.interactionPickPlane
+      || !this.interactionPickPoint
+      || !this.interactionPickBoxPoint
+      || !this.interactionPickUp
+    ) {
+      return meshHit;
+    }
+
+    this.interactionPickBox.set(this.domainMinimum, this.domainMaximum);
+    this.interactionPickPlane.set(this.interactionPickUp, -this.domainBottomY);
+    const floorPoint = ray.intersectPlane(this.interactionPickPlane, this.interactionPickPoint);
+    const floorInside = Boolean(
+      floorPoint
+      && floorPoint.x >= this.domainMinimum.x
+      && floorPoint.x <= this.domainMaximum.x
+      && floorPoint.z >= this.domainMinimum.z
+      && floorPoint.z <= this.domainMaximum.z
+      && floorPoint.distanceTo(ray.origin) > 0,
+    );
+    const boxPoint = ray.intersectBox(this.interactionPickBox, this.interactionPickBoxPoint);
+
+    if (meshHit) {
+      const meshDistance = Math.hypot(
+        meshHit.point[0] - origin[0],
+        meshHit.point[1] - origin[1],
+        meshHit.point[2] - origin[2],
+      );
+      const floorDistance = floorInside && floorPoint
+        ? floorPoint.distanceTo(ray.origin)
+        : Infinity;
+      if (meshDistance <= floorDistance + 0.02) return meshHit;
+    }
+
+    if (floorInside && floorPoint) {
       return {
-        emitterId,
-        point: [intersection.point.x, intersection.point.y, intersection.point.z],
-        normal: [normal.x, normal.y, normal.z],
-        simulationTime: Math.max(0, Number(this.simulationTime) || 0),
+        point: [floorPoint.x, floorPoint.y, floorPoint.z],
+        normal: [0, 1, 0],
+        direction: [direction.x, direction.y, direction.z],
+        origin,
+        simulationTime,
+        surface: 'floor',
       };
     }
-    return null;
+
+    if (boxPoint) {
+      return {
+        point: [boxPoint.x, boxPoint.y, boxPoint.z],
+        normal: [0, 1, 0],
+        direction: [direction.x, direction.y, direction.z],
+        origin,
+        simulationTime,
+        surface: 'volume',
+      };
+    }
+
+    return meshHit;
   },
 };
 

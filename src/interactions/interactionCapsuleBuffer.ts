@@ -6,15 +6,17 @@ import {
   type VolumeInteractionKind,
 } from './interactionStroke.ts';
 
-export const INTERACTION_CAPSULE_BUFFER_METHOD = 'interaction-capsule-buffer-v1' as const;
+
+export const INTERACTION_CAPSULE_BUFFER_METHOD = 'interaction-capsule-buffer-v2' as const;
 export const MAX_INTERACTION_CAPSULES = 8;
-export const INTERACTION_CAPSULE_VEC4S = 2;
+export const INTERACTION_CAPSULE_VEC4S = 3;
 export const INTERACTION_CAPSULE_FLOATS = INTERACTION_CAPSULE_VEC4S * 4;
 
 export const INTERACTION_KIND_CODE: Readonly<Record<VolumeInteractionKind, number>> = {
   ignition: 1,
   water: 2,
   'liquid-fuel': 3,
+  flamethrower: 4,
 };
 
 export interface PackedInteractionCapsulesV1 {
@@ -45,7 +47,47 @@ function finitePoint(point: QuantizedWorldPoint | undefined): point is Quantized
 }
 
 function validKind(kind: string): kind is VolumeInteractionKind {
-  return kind === 'ignition' || kind === 'water' || kind === 'liquid-fuel';
+  return kind === 'ignition'
+    || kind === 'water'
+    || kind === 'liquid-fuel'
+    || kind === 'flamethrower';
+}
+
+function strokeVelocity(
+  stroke: InteractionStrokeV1,
+  point: QuantizedWorldPoint,
+  pointIndex: number,
+): readonly [number, number, number] {
+  if (stroke.kind !== 'flamethrower') return [0, 0, 0];
+  const previous = stroke.points[pointIndex - 1];
+  let dx = 0;
+  let dy = 0;
+  let dz = 1;
+  if (previous && finitePoint(previous)) {
+    dx = point.x - previous.x;
+    dy = point.y - previous.y;
+    dz = point.z - previous.z;
+  } else if (stroke.direction) {
+    dx = stroke.direction.x;
+    dy = stroke.direction.y;
+    dz = stroke.direction.z;
+  }
+  const length = Math.hypot(dx, dy, dz);
+  if (length < 1e-5) return [0, 0, 0];
+  const speed = 2.8 + sanitizeVolumeInteractionSettings(stroke).amountPerSecond * 3.2;
+  return [dx / length * speed, dy / length * speed, dz / length * speed];
+}
+
+export function packedCapsulesHaveVelocity(data: Float32Array, count: number): boolean {
+  const safeCount = Math.max(0, Math.min(MAX_INTERACTION_CAPSULES, Math.floor(count)));
+  for (let index = 0; index < safeCount; index += 1) {
+    const offset = index * INTERACTION_CAPSULE_FLOATS + 8;
+    const vx = data[offset] ?? 0;
+    const vy = data[offset + 1] ?? 0;
+    const vz = data[offset + 2] ?? 0;
+    if ((vx * vx + vy * vy + vz * vz) > 1e-6) return true;
+  }
+  return false;
 }
 
 /**
@@ -86,9 +128,10 @@ export function scheduleInteractionCapsulePoints(
 }
 
 /**
- * Fixed layout consumed by future V1 resolve integration:
+ * Fixed layout consumed by the local resolve and the optional jet pass:
  *   vec4 0 = world xyz, radius
  *   vec4 1 = amount/s, kind code, deterministic seed16, simulation time
+ *   vec4 2 = jet velocity xyz, unused
  */
 export function packInteractionCapsules(
   strokes: readonly InteractionStrokeV1[],
@@ -101,9 +144,10 @@ export function packInteractionCapsules(
   const scheduled = scheduleInteractionCapsulePoints(strokes, safeCapacity);
   const data = new Float32Array(safeCapacity * INTERACTION_CAPSULE_FLOATS);
   for (let index = 0; index < scheduled.length; index += 1) {
-    const { stroke, point } = scheduled[index];
+    const { stroke, point, pointIndex } = scheduled[index];
     const settings = sanitizeVolumeInteractionSettings(stroke);
     const offset = index * INTERACTION_CAPSULE_FLOATS;
+    const velocity = strokeVelocity(stroke, point, pointIndex);
     data[offset] = point.x;
     data[offset + 1] = point.y;
     data[offset + 2] = point.z;
@@ -112,6 +156,10 @@ export function packInteractionCapsules(
     data[offset + 5] = INTERACTION_KIND_CODE[stroke.kind];
     data[offset + 6] = (Math.max(0, Math.floor(stroke.seed)) >>> 0) & 0xffff;
     data[offset + 7] = Math.max(0, Number(stroke.startedAtSimulationTime) || 0);
+    data[offset + 8] = velocity[0];
+    data[offset + 9] = velocity[1];
+    data[offset + 10] = velocity[2];
+    data[offset + 11] = 0;
   }
   const validPointCount = strokes.slice(0, MAX_QUEUED_INTERACTION_STROKES).reduce(
     (total, stroke) => total + (validKind(stroke.kind)

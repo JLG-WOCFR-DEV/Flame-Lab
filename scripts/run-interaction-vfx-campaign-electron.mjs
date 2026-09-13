@@ -242,7 +242,7 @@ if (aggregateOnly) {
     const appliedBeforeFirst = Number(activation.state?.appliedPointCount ?? 0);
     const firstGestureStartedAt = Date.now();
     await interactionSurface.click({ position: hitPosition });
-    await interactionPalette.getByText(/chaleur VFX locale/i).waitFor({
+    await interactionPalette.getByText(/chaleur locale/i).waitFor({
       state: 'visible',
       timeout: 5_000,
     });

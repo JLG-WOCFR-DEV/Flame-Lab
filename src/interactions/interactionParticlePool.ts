@@ -71,7 +71,9 @@ function particleKindForInteraction(
   kind: VolumeInteractionKind,
   particleIndex: number,
 ): InteractionParticleKind {
-  if (kind === 'ignition') return particleIndex % 3 === 0 ? 'ember' : 'spark';
+  if (kind === 'ignition' || kind === 'flamethrower') {
+    return particleIndex % 3 === 0 ? 'ember' : 'spark';
+  }
   if (kind === 'water') return 'water';
   return 'fuel';
 }
@@ -81,7 +83,7 @@ function particlesPerPoint(
   amountPerSecond: number,
   qualityRole: InteractionParticleQualityRole,
 ): number {
-  const base = kind === 'water' ? 12 : kind === 'ignition' ? 6 : 8;
+  const base = kind === 'water' ? 12 : kind === 'flamethrower' ? 10 : kind === 'ignition' ? 6 : 8;
   const roleScale = qualityRole === 'fidelity' ? 1.75 : qualityRole === 'validation' ? 1.35 : 1;
   const amountScale = Math.sqrt(clamp(finiteOr(amountPerSecond, 1), 0.05, 4));
   return Math.max(1, Math.min(20, Math.round(base * roleScale * amountScale)));
@@ -138,9 +140,22 @@ function writeParticle(
 
   if (kind === 'spark' || kind === 'ember') {
     const emberScale = kind === 'ember' ? 0.55 : 1;
-    pool.velocities[velocityOffset] = (jitterX * 3.5 + driftNoise * 0.45) * emberScale;
-    pool.velocities[velocityOffset + 1] = (1.05 + speedNoise * 1.8) * emberScale * Math.sqrt(amount);
-    pool.velocities[velocityOffset + 2] = (jitterZ * 3.5 - driftNoise * 0.35) * emberScale;
+    const jet = stroke.kind === 'flamethrower' && stroke.direction
+      ? stroke.direction
+      : { x: 0, y: 1, z: 0 };
+    const jetSpeed = (4.2 + speedNoise * 5.5) * Math.sqrt(amount) * emberScale;
+    if (stroke.kind === 'flamethrower') {
+      pool.positions[positionOffset] += jet.x * 0.04;
+      pool.positions[positionOffset + 1] += jet.y * 0.04;
+      pool.positions[positionOffset + 2] += jet.z * 0.04;
+      pool.velocities[velocityOffset] = jet.x * jetSpeed + jitterX * 2.2 + driftNoise * 0.35;
+      pool.velocities[velocityOffset + 1] = jet.y * jetSpeed + 0.35 * emberScale;
+      pool.velocities[velocityOffset + 2] = jet.z * jetSpeed + jitterZ * 2.2 - driftNoise * 0.28;
+    } else {
+      pool.velocities[velocityOffset] = (jitterX * 3.5 + driftNoise * 0.45) * emberScale;
+      pool.velocities[velocityOffset + 1] = (1.05 + speedNoise * 1.8) * emberScale * Math.sqrt(amount);
+      pool.velocities[velocityOffset + 2] = (jitterZ * 3.5 - driftNoise * 0.35) * emberScale;
+    }
     pool.lifetimes[slot] = kind === 'ember'
       ? 1.15 + speedNoise * 1.15
       : 0.55 + speedNoise * 0.65;

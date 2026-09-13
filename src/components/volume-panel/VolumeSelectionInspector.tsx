@@ -137,7 +137,11 @@ export function VolumeSelectionInspector({
           />
         </div>
       </section>
-      <details className="selection-inspector__material" open={audienceMode === 'lab' ? true : undefined}>
+      <details
+        key={audienceMode}
+        className="selection-inspector__material"
+        open={audienceMode === 'lab' ? true : undefined}
+      >
         <summary>
           <span>Matière</span>
           <small>{materialPreset.label} · non simulée</small>

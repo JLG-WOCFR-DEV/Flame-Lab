@@ -17,6 +17,7 @@ export const VOLUME_DEBUG_VIEW_ORDER: readonly VolumeDebugView[] = [
   'beauty',
   'density',
   'temperature',
+  'fuel',
   'age',
   'velocity',
   'pressure',

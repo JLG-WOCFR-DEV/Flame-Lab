@@ -57,7 +57,8 @@ export type PanelIconName =
   | 'home'
   | 'pointer'
   | 'droplet'
-  | 'tune';
+  | 'tune'
+  | 'spray';
 
 const PANEL_ICONS: Record<PanelIconName, ReactNode> = {
   flame: (
@@ -171,6 +172,14 @@ const PANEL_ICONS: Record<PanelIconName, ReactNode> = {
       <circle cx="13" cy="7" r="2.4" />
       <circle cx="8" cy="12" r="2.4" />
       <circle cx="15" cy="17" r="2.4" />
+    </>
+  ),
+  spray: (
+    <>
+      <path d="M7 19c2.2-1.1 3.4-3.4 3.6-6.2.2-2.2-.4-4.4-1.6-6.3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M11 19c1.8-2.2 2.6-5.1 2.3-8.1C13 8.2 12 5.8 10.2 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M14.5 18.6c1.6-2.6 2.2-5.6 1.7-8.6-.4-2.3-1.5-4.4-3.2-6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M5.5 14.5 4 20h6.2c.7-2.1.4-4.2-.7-5.8-1-1.3-2.4-2-4-2.2Z" />
     </>
   ),
 };

@@ -5,7 +5,7 @@ import type {
   VolumeSceneDocument,
   VolumeSceneSessionSnapshot,
 } from '../types';
-import { assertVolumeFieldSnapshot } from '../volume/fieldMigration.ts';
+import { assertVolumeDyeLayout, assertVolumeFieldSnapshot } from '../volume/fieldMigration.ts';
 import { mapWithConcurrency } from '../utils/mapWithConcurrency.ts';
 import { assertSha256Hex, equalSha256Hex, sha256Hex } from './checksum.ts';
 import { sceneAssetStore } from './SceneAssetStore.ts';
@@ -69,6 +69,7 @@ interface VolumeSceneBundleManifest {
   assets: BundleAssetDescriptor[];
   fields?: {
     format: 'rgba16float';
+    dyeLayout?: VolumeFieldSnapshot['dyeLayout'];
     sourceGrid: readonly [number, number, number];
     domainWorldSize?: readonly [number, number, number];
     capturedAtSimulationTime: number;
@@ -253,6 +254,8 @@ function parseManifest(
     if (!isRecord(value.fields) || value.fields.format !== 'rgba16float') {
       throw new Error('Description des champs volumétriques invalide.');
     }
+    const dyeLayout = bundleVersion >= 2 ? value.fields.dyeLayout : undefined;
+    assertVolumeDyeLayout(dyeLayout);
     const parseTexture = (texture: unknown, label: string): BundleFieldTextureDescriptor => {
       if (!isRecord(texture)) throw new Error(`${label} invalide.`);
       const chunk = assertChunk(texture, payloadBytes, label, requireChecksum);
@@ -267,6 +270,7 @@ function parseManifest(
     };
     fields = {
       format: 'rgba16float',
+      ...(dyeLayout ? { dyeLayout } : {}),
       sourceGrid: assertGrid(value.fields.sourceGrid, 'fields.sourceGrid'),
       ...(bundleVersion >= 2 && value.fields.domainWorldSize !== undefined
         ? { domainWorldSize: assertWorldSize(value.fields.domainWorldSize, 'fields.domainWorldSize') }
@@ -423,6 +427,7 @@ export async function encodeVolumeSceneBundle(
     offset += dye.length;
     fields = {
       format: 'rgba16float',
+      ...(snapshot.fields.dyeLayout ? { dyeLayout: snapshot.fields.dyeLayout } : {}),
       sourceGrid: [...snapshot.fields.sourceGrid],
       ...(snapshot.fields.domainWorldSize
         ? { domainWorldSize: [...snapshot.fields.domainWorldSize] }
@@ -533,6 +538,7 @@ export async function decodeVolumeSceneBundle(
   if (manifest.fields) {
     fields = {
       format: 'rgba16float',
+      ...(manifest.fields.dyeLayout ? { dyeLayout: manifest.fields.dyeLayout } : {}),
       sourceGrid: [...manifest.fields.sourceGrid],
       ...(manifest.fields.domainWorldSize
         ? { domainWorldSize: [...manifest.fields.domainWorldSize] }

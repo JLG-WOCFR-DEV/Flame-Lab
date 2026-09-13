@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   type CSSProperties,
   type MutableRefObject,
@@ -9,7 +10,9 @@ import {
 import {
   appendInteractionStrokePoint,
   createInteractionStroke,
+  interactionPointForFlamethrower,
   type InteractionStrokeV1,
+  type VolumeInteractionHit,
   type VolumeInteractionSettings,
   type VolumeInteractionTool,
 } from '../interactions/interactionStroke';
@@ -25,10 +28,19 @@ interface ViewportInteractionSurfaceProps {
 }
 
 const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
-  ignition: 'Cliquez ou tracez sur un objet pour allumer sa source VFX. ⌥ ou clic droit contrôle la caméra.',
-  water: 'Cliquez ou tracez sur un objet pour appliquer un refroidissement visuel. ⌥ ou clic droit contrôle la caméra.',
-  'liquid-fuel': 'Cliquez ou tracez sur un objet pour renforcer sa source VFX. ⌥ ou clic droit contrôle la caméra.',
+  ignition: 'Cliquez ou tracez sur un objet, le sol ou une flaque pour l’allumer. ⌥ ou clic droit contrôle la caméra.',
+  water: 'Cliquez ou tracez pour refroidir visuellement. ⌥ ou clic droit contrôle la caméra.',
+  'liquid-fuel': 'Tracez au sol pour déposer du carburant. Allumez-le ensuite pour que la flamme avance. ⌥ ou clic droit contrôle la caméra.',
+  flamethrower: 'Cliquez ou tracez, puis relâchez pour projeter un jet enflammé. Le fluide emporte le carburant. ⌥ ou clic droit contrôle la caméra.',
 };
+
+function strokePointForHit(
+  tool: Exclude<VolumeInteractionTool, 'select'>,
+  hit: VolumeInteractionHit,
+): readonly [number, number, number] {
+  if (tool !== 'flamethrower') return hit.point;
+  return interactionPointForFlamethrower(hit.origin, hit.direction, hit.point);
+}
 
 export function ViewportInteractionSurface({
   tool,
@@ -134,14 +146,26 @@ export function ViewportInteractionSurface({
     };
   }, [cancelOwnedGesture, disabled, finishSecondaryCameraGesture, hidePreview, onNotice, tool]);
 
+  const publishReadyNotice = useEffectEvent(() => {
+    if (tool !== 'select' && !disabled) onNotice(TOOL_READY_NOTICE[tool]);
+  });
+
   useEffect(() => {
-    const cancel = () => finishSecondaryCameraGesture();
-    window.addEventListener('blur', cancel);
+    const cancel = () => {
+      cancelOwnedGesture();
+      finishSecondaryCameraGesture();
+      hidePreview();
+    };
+    const handleBlur = () => {
+      cancel();
+      publishReadyNotice();
+    };
+    window.addEventListener('blur', handleBlur);
     return () => {
-      window.removeEventListener('blur', cancel);
+      window.removeEventListener('blur', handleBlur);
       cancel();
     };
-  }, [finishSecondaryCameraGesture]);
+  }, [cancelOwnedGesture, finishSecondaryCameraGesture, hidePreview]);
 
   useEffect(() => {
     if (tool === 'select' || disabled) return undefined;
@@ -205,7 +229,7 @@ export function ViewportInteractionSurface({
     if (event.button !== 0 || event.altKey || ownerPointerRef.current !== null) return;
     const hit = renderPreview(event.clientX, event.clientY);
     if (!hit) {
-      onNotice('Aucun objet sous le pointeur. Visez une surface visible.');
+      onNotice('Visez le sol du domaine, un objet, ou l’intérieur du volume.');
       return;
     }
     strokeSerialRef.current += 1;
@@ -217,7 +241,8 @@ export function ViewportInteractionSurface({
       targetEmitterId: hit.emitterId,
       radius: settings.radius,
       amountPerSecond: settings.amountPerSecond,
-      point: hit.point,
+      point: strokePointForHit(tool, hit),
+      direction: hit.direction,
     });
     if (!stroke) return;
     event.preventDefault();
@@ -248,8 +273,8 @@ export function ViewportInteractionSurface({
     }
     const hit = renderPreview(event.clientX, event.clientY);
     const stroke = strokeRef.current;
-    if (!hit || !stroke || hit.emitterId !== stroke.targetEmitterId) return;
-    strokeRef.current = appendInteractionStrokePoint(stroke, hit.point).stroke;
+    if (!hit || !stroke) return;
+    strokeRef.current = appendInteractionStrokePoint(stroke, strokePointForHit(tool, hit)).stroke;
   };
 
   const finishGesture = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {

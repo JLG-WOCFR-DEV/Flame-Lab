@@ -65,6 +65,18 @@ const conservativeSource = {
   dye: conservativeDye,
 };
 
+for (const mode of ['stretch', 'conservative']) {
+  for (const targetGrid of [[2, 1, 1], [1, 1, 1]]) {
+    const withFuel = migrateVolumeFieldSnapshot({
+      ...conservativeSource, dyeLayout: 'density-temperature-age-visual-fuel-v1',
+    }, targetGrid, mode);
+    const legacy = migrateVolumeFieldSnapshot(conservativeSource, targetGrid, mode);
+    assert.equal(withFuel.snapshot.dyeLayout, 'density-temperature-age-visual-fuel-v1');
+    assert.deepEqual(withFuel.report, legacy.report, 'fuel metadata must not alter smoke mass or remapping');
+    assert.deepEqual(withFuel.snapshot.dye.data, legacy.snapshot.dye.data);
+  }
+}
+
 const conservativeResult = migrateVolumeFieldSnapshot(
   conservativeSource,
   [1, 1, 1],

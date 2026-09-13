@@ -1,11 +1,13 @@
 import type { VolumeInteractionKind } from './interactionStroke.ts';
+import { FUEL_MAX } from './fuelReactionModel.ts';
 
-export const VISUAL_INTERACTION_RESOLVE_METHOD = 'local-visual-interaction-resolve-v1' as const;
+export const VISUAL_INTERACTION_RESOLVE_METHOD = 'local-visual-interaction-resolve-v2' as const;
 
 export interface VisualInteractionSample {
   density: number;
   temperature: number;
   age: number;
+  fuel: number;
 }
 
 export interface VisualInteractionCapsuleSample {
@@ -20,6 +22,8 @@ export interface VisualInteractionContribution {
   densityRemoved: number;
   temperatureAdded: number;
   temperatureRemoved: number;
+  fuelAdded: number;
+  fuelRemoved: number;
   influence: number;
 }
 
@@ -53,6 +57,8 @@ export function visualInteractionContribution(
       densityRemoved: 0,
       temperatureAdded: dose * 16,
       temperatureRemoved: 0,
+      fuelAdded: 0,
+      fuelRemoved: 0,
       influence,
     };
   }
@@ -62,14 +68,29 @@ export function visualInteractionContribution(
       densityRemoved: dose * 4,
       temperatureAdded: 0,
       temperatureRemoved: dose * 18,
+      fuelAdded: 0,
+      fuelRemoved: dose * 2.8,
+      influence,
+    };
+  }
+  if (capsule.kind === 'flamethrower') {
+    return {
+      densityAdded: dose * 0.55,
+      densityRemoved: 0,
+      temperatureAdded: dose * 7.5,
+      temperatureRemoved: 0,
+      fuelAdded: dose * 2.2,
+      fuelRemoved: 0,
       influence,
     };
   }
   return {
-    densityAdded: dose * 2.4,
+    densityAdded: dose * 0.12,
     densityRemoved: 0,
-    temperatureAdded: dose * 0.4,
+    temperatureAdded: 0,
     temperatureRemoved: 0,
+    fuelAdded: dose * 3.2,
+    fuelRemoved: 0,
     influence,
   };
 }
@@ -82,15 +103,20 @@ export function applyVisualInteractionContributions(
   const sourceDensity = Math.max(0, finiteOr(sample.density, 0));
   const sourceTemperature = clamp(finiteOr(sample.temperature, 0), 0, 12);
   const sourceAge = Math.max(0, finiteOr(sample.age, 0));
+  const sourceFuel = clamp(finiteOr(sample.fuel, 0), 0, FUEL_MAX);
   let densityAdded = 0;
   let densityRemoved = 0;
   let temperatureAdded = 0;
   let temperatureRemoved = 0;
+  let fuelAdded = 0;
+  let fuelRemoved = 0;
   for (const contribution of contributions) {
     densityAdded += Math.max(0, finiteOr(contribution.densityAdded, 0));
     densityRemoved += Math.max(0, finiteOr(contribution.densityRemoved, 0));
     temperatureAdded += Math.max(0, finiteOr(contribution.temperatureAdded, 0));
     temperatureRemoved += Math.max(0, finiteOr(contribution.temperatureRemoved, 0));
+    fuelAdded += Math.max(0, finiteOr(contribution.fuelAdded, 0));
+    fuelRemoved += Math.max(0, finiteOr(contribution.fuelRemoved, 0));
   }
   const density = Math.max(0, sourceDensity + densityAdded - densityRemoved);
   const temperature = clamp(
@@ -98,10 +124,11 @@ export function applyVisualInteractionContributions(
     0,
     12,
   );
+  const fuel = clamp(sourceFuel + fuelAdded - fuelRemoved, 0, FUEL_MAX);
   const age = density <= 0.01
     ? 0
     : densityAdded > 0
       ? sourceAge * (1 - Math.min(1, densityAdded / Math.max(density, 0.001)))
       : sourceAge;
-  return { density, temperature, age };
+  return { density, temperature, age, fuel };
 }

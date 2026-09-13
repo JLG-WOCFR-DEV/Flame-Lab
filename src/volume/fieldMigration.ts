@@ -8,6 +8,36 @@ import type {
 export const RGBA16_FLOAT_BYTES_PER_TEXEL = 8;
 export const RGBA16_FLOAT_COMPONENTS_PER_TEXEL = 4;
 export const WEBGPU_COPY_BYTES_PER_ROW_ALIGNMENT = 256;
+export const VOLUME_DYE_FUEL_LAYOUT = 'density-temperature-age-visual-fuel-v1' as const;
+
+export function assertVolumeDyeLayout(value: unknown): asserts value is VolumeFieldSnapshot['dyeLayout'] {
+  if (value !== undefined && value !== VOLUME_DYE_FUEL_LAYOUT) {
+    throw new Error('Disposition des canaux dye non prise en charge.');
+  }
+}
+
+/** Explicit restore only: old padding must never become a volume of fuel. */
+export function prepareVolumeDyeForRuntime(
+  snapshot: VolumeFieldSnapshot,
+): { dye: VolumeFieldTextureSnapshot; hasFuel: boolean } {
+  assertVolumeFieldSnapshot(snapshot);
+  const legacy = snapshot.dyeLayout === undefined;
+  const dye = legacy ? cloneTexture(snapshot.dye) : snapshot.dye;
+  const view = new DataView(dye.data);
+  const [width, height, depth] = dye.grid;
+  let hasFuel = false;
+  for (let z = 0; z < depth; z += 1) {
+    for (let y = 0; y < height; y += 1) {
+      const row = (z * height + y) * dye.bytesPerRow;
+      for (let x = 0; x < width; x += 1) {
+        const offset = row + x * RGBA16_FLOAT_BYTES_PER_TEXEL + 6;
+        if (legacy) view.setUint16(offset, 0, true);
+        else if (float16BitsToFloat32(view.getUint16(offset, true)) > 0.001) hasFuel = true;
+      }
+    }
+  }
+  return { dye, hasFuel };
+}
 
 const HALF_FLOAT_MAX = 65_504;
 const MASS_EPSILON = 1e-12;
@@ -735,6 +765,7 @@ export function migrateVolumeFieldSnapshot(
   if (sameGrid && (mode === 'stretch' || sameWorldSize)) {
     const migrated: VolumeFieldSnapshot = {
       format: 'rgba16float',
+      ...(snapshot.dyeLayout ? { dyeLayout: snapshot.dyeLayout } : {}),
       sourceGrid: [...targetGrid],
       domainWorldSize: sanitizedTargetWorldSize,
       capturedAtSimulationTime: snapshot.capturedAtSimulationTime,
@@ -766,6 +797,7 @@ export function migrateVolumeFieldSnapshot(
     const dye = resampleVolumeFieldTextureNearest(snapshot.dye, targetGrid);
     const migrated: VolumeFieldSnapshot = {
       format: 'rgba16float',
+      ...(snapshot.dyeLayout ? { dyeLayout: snapshot.dyeLayout } : {}),
       sourceGrid: [...targetGrid],
       domainWorldSize: sanitizedTargetWorldSize,
       capturedAtSimulationTime: snapshot.capturedAtSimulationTime,
@@ -828,6 +860,7 @@ export function migrateVolumeFieldSnapshot(
 
   const migrated: VolumeFieldSnapshot = {
     format: 'rgba16float',
+    ...(snapshot.dyeLayout ? { dyeLayout: snapshot.dyeLayout } : {}),
     sourceGrid: [...targetGrid],
     domainWorldSize: sanitizedTargetWorldSize,
     capturedAtSimulationTime: snapshot.capturedAtSimulationTime,
@@ -926,6 +959,7 @@ export function createResetMigrationReport(
 }
 
 export function assertVolumeFieldSnapshot(snapshot: VolumeFieldSnapshot): void {
+  assertVolumeDyeLayout(snapshot.dyeLayout);
   if (snapshot.format !== 'rgba16float') {
     throw new Error(`Format de snapshot non pris en charge : ${String(snapshot.format)}.`);
   }

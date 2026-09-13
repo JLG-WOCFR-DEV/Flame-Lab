@@ -8,7 +8,8 @@ export type VolumeInteractionTool =
   | 'select'
   | 'ignition'
   | 'water'
-  | 'liquid-fuel';
+  | 'liquid-fuel'
+  | 'flamethrower';
 
 export type VolumeInteractionKind = Exclude<VolumeInteractionTool, 'select'>;
 
@@ -23,11 +24,16 @@ export interface QuantizedWorldPoint {
   z: number;
 }
 
+export type VolumeInteractionSurface = 'emitter' | 'floor' | 'volume';
+
 export interface VolumeInteractionHit {
-  emitterId: string;
+  emitterId?: string;
   point: readonly [number, number, number];
   normal: readonly [number, number, number];
+  direction: readonly [number, number, number];
+  origin: readonly [number, number, number];
   simulationTime: number;
+  surface: VolumeInteractionSurface;
 }
 
 export interface InteractionStrokeV1 {
@@ -40,6 +46,7 @@ export interface InteractionStrokeV1 {
   amountPerSecond: number;
   seed: number;
   points: QuantizedWorldPoint[];
+  direction?: QuantizedWorldPoint;
 }
 
 export interface AppendInteractionPointResult {
@@ -62,6 +69,7 @@ const TOOL_ORDER: readonly VolumeInteractionTool[] = [
   'ignition',
   'water',
   'liquid-fuel',
+  'flamethrower',
 ];
 
 function clamp(value: number, minimum: number, maximum: number): number {
@@ -117,6 +125,49 @@ export function interactionPointForWorldBounds(
   ];
 }
 
+export function normalizeInteractionDirection(
+  direction: readonly [number, number, number] | undefined,
+): QuantizedWorldPoint | null {
+  if (!direction || direction.length !== 3 || direction.some((value) => !Number.isFinite(value))) {
+    return null;
+  }
+  const length = Math.hypot(direction[0], direction[1], direction[2]);
+  if (length < 1e-5) return null;
+  return quantizeWorldPoint([
+    direction[0] / length,
+    direction[1] / length,
+    direction[2] / length,
+  ]);
+}
+
+/** Place the flamethrower nozzle along the view ray, in front of the hit. */
+export function interactionPointForFlamethrower(
+  origin: readonly [number, number, number],
+  direction: readonly [number, number, number],
+  hitPoint: readonly [number, number, number],
+): readonly [number, number, number] {
+  const unit = normalizeInteractionDirection(direction);
+  const safeOrigin = origin.map((value) => finiteOr(value, 0));
+  const safeHit = hitPoint.map((value) => finiteOr(value, 0));
+  const dx = safeHit[0] - safeOrigin[0];
+  const dy = safeHit[1] - safeOrigin[1];
+  const dz = safeHit[2] - safeOrigin[2];
+  const distance = Math.hypot(dx, dy, dz);
+  const along = Math.min(1.15, Math.max(0.35, distance - 0.4));
+  if (!unit) {
+    return [
+      safeOrigin[0] + dx * (distance > 1e-5 ? along / distance : 0),
+      safeOrigin[1] + dy * (distance > 1e-5 ? along / distance : 0),
+      safeOrigin[2] + dz * (distance > 1e-5 ? along / distance : 0),
+    ];
+  }
+  return [
+    safeOrigin[0] + unit.x * along,
+    safeOrigin[1] + unit.y * along,
+    safeOrigin[2] + unit.z * along,
+  ];
+}
+
 function squaredDistance(left: QuantizedWorldPoint, right: QuantizedWorldPoint): number {
   const x = left.x - right.x;
   const y = left.y - right.y;
@@ -142,6 +193,7 @@ export function createInteractionStroke({
   amountPerSecond,
   seed = interactionSeedFromId(id),
   point,
+  direction,
 }: {
   id: string;
   kind: VolumeInteractionKind;
@@ -151,10 +203,12 @@ export function createInteractionStroke({
   amountPerSecond: number;
   seed?: number;
   point: readonly [number, number, number];
+  direction?: readonly [number, number, number];
 }): InteractionStrokeV1 | null {
   const firstPoint = quantizeWorldPoint(point);
   if (!firstPoint || !id.trim()) return null;
   const settings = sanitizeVolumeInteractionSettings({ radius, amountPerSecond });
+  const unit = normalizeInteractionDirection(direction);
   return {
     schemaVersion: INTERACTION_STROKE_SCHEMA_VERSION,
     id,
@@ -165,6 +219,7 @@ export function createInteractionStroke({
     amountPerSecond: settings.amountPerSecond,
     seed: Math.max(0, Math.floor(finiteOr(seed, 0))) >>> 0,
     points: [firstPoint],
+    ...(unit ? { direction: unit } : {}),
   };
 }
 

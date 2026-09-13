@@ -56,6 +56,18 @@ export const volumeSimulationStepOps = {
       advectionBatch.push(this.vorticityConfinePass, this.vorticityCommitPass);
       dispatches += 2;
     }
+    const interactionPending = this.interactiveMaterialsEnabled
+      && this.interactionCapsuleCount > 0
+      && Boolean(this.interactionResolvePass);
+    if (
+      interactionPending
+      && this.interactionVelocityPending
+      && this.interactionVelocityInjectPass
+      && this.interactionVelocityCommitPass
+    ) {
+      advectionBatch.push(this.interactionVelocityInjectPass, this.interactionVelocityCommitPass);
+      dispatches += 2;
+    }
     advectionBatch.push(this.divergenceRawPass, this.divergenceFinalizePass);
     // Hybrid: CPU-chosen pressure budget (even), not raw UI when throttled.
     const pressureIterations = this.hybridBudget?.effectivePressureIterations
@@ -101,15 +113,15 @@ export const volumeSimulationStepOps = {
         dispatches += 1;
       }
     }
-    const interactionPending = this.interactiveMaterialsEnabled
-      && this.interactionCapsuleCount > 0
-      && Boolean(this.interactionResolvePass);
     // Resolve applies surface atomics + slot volumetric seed. A pending VFX
     // capsule selects a lazy replacement resolve; it never adds a second
     // full-volume dispatch and disappears entirely from the idle path.
     const resolveDispatched = emittedSampleWork > 0 || activeEmitterSlots > 0 || interactionPending;
     if (resolveDispatched) {
       emissionBatch.push(interactionPending ? this.interactionResolvePass : this.resolveEmissionPass);
+      dispatches += 1;
+    } else if (this.fuelReactionActive && this.combustFuelPass) {
+      emissionBatch.push(this.combustFuelPass);
       dispatches += 1;
     }
     // Three.js r185 keeps dispatch order inside one compute pass and submits a

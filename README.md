@@ -9,6 +9,10 @@ Le dépôt contient deux backends complémentaires :
 
 Version active : **`0.6.6-alpha.3`**.
 
+Le [bilan du 13 septembre 2026](docs/AUDIT_2026_09_13.md) décrit l’état du
+worktree, les corrections de sauvegarde du carburant et de préchauffage,
+ainsi que les validations locales et les gates restantes.
+
 RV1–RV7 sont livrés. V3 Safe 5× est recertifié en exact-raf après le cap de
 rattrapage ; voir [HANDOFF_GROK.md](docs/HANDOFF_GROK.md). La gate
 Windows/NVIDIA reste
@@ -102,7 +106,7 @@ Le transport V0 des interactions locales se vérifie séparément :
 npm run interaction-capsules:behavior
 ```
 
-Il teste un layout fixe de huit capsules, l’allocation Three paresseuse, le
+Il teste un layout v2 de huit capsules de 48 octets, l’allocation Three paresseuse, le
 drain borné et la libération par master flag. V1 les lit maintenant dans une
 variante du resolve qui remplace la passe historique uniquement pendant un
 geste : chaleur, refroidissement et combustible sont localisés, mais restent
@@ -110,7 +114,7 @@ des effets VFX sans extinction ou combustion physique. Le pont objet entier
 reste le fallback. V2 ajoute un pool fixe de 512 quads instanciés pour les
 gouttes, étincelles et braises : un draw maximum lorsqu’il est actif, aucun
 draw à vide, et une densité adaptée au profil de qualité. L’activation d’un
-outil préchauffe les deux pipelines avant le premier geste. Vérifications :
+outil préchauffe le rendu et toutes les passes optionnelles avant le premier geste. Vérifications :
 
 ```bash
 npm run interaction-particles:behavior
@@ -140,11 +144,15 @@ npm run desktop:build
 npm run build-provenance:check
 ```
 
-Rollback de build :
+Désactiver les nouveaux gestes locaux dans le build :
 
 ```bash
 VITE_INTERACTIVE_MATERIALS=0 npm run desktop:build
 ```
+
+Le carburant déjà déposé ou restauré continue sa réaction VFX ; ce flag ne
+restaure pas les shaders pré-carburant. Un reset vide les champs.
+Voir la [roadmap IA / effort de publication](docs/ROADMAP_RELEASE_IA_2026_09_13.md).
 
 Le développement réutilise le serveur Vite géré par Portly sur le port 5199 :
 
@@ -169,11 +177,11 @@ activation physique implicite. RV4 ignore les clés matière futures présentes
 dans une ancienne scène et RV5 protège le preset Non combustible des
 overrides contradictoires. Le conteneur `.flame-scene` reste
 en version 2.
-La palette du viewport permet de viser un objet avec Allumer, Eau ou
-Combustible. Ces gestes modifient la source VFX entière et une zone locale du
-volume, en le disant explicitement ; les particules sont bornées et
-décoratives, tandis que matière persistante et extinction physique restent
-planifiées.
+La palette du viewport permet de viser un objet, le sol du domaine ou
+l’intérieur du volume avec Allumer, Eau, Carburant ou Lance. Le carburant
+déposé reste un film visuel non brûlé jusqu’à inflammation ; le lance-flammes
+injecte un jet que le fluide emporte. Ce n’est pas une chimie C1
+(pas d’oxygène ni de pyrolyse). Les particules restent bornées et décoratives.
 Voir [`docs/ADR_INTERACTIVE_REALISM_LEVELS.md`](docs/ADR_INTERACTIVE_REALISM_LEVELS.md)
 et la [`roadmap d’interactions`](docs/ROADMAP_INTERACTIVE_MATERIALS.md).
 
@@ -681,7 +689,9 @@ arrêt de l’injection
 → persistance puis dissipation de la fumée
 ```
 
-Il n’existe pas encore de fuel, oxygène, produits, enthalpie, pyrolyse, eau, vapeur ou extinction thermochimique.
+Le carburant et l’eau des interactions restent des effets VFX réduits. Il
+n’existe pas encore de réaction avec oxygène, produits, enthalpie, pyrolyse,
+eau/vapeur physique ou extinction thermochimique.
 
 ## Gate historique de 0.6.3
 

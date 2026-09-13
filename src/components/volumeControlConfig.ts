@@ -5,6 +5,7 @@ export const VOLUME_DEBUG_VIEW_LABELS: Record<VolumeDebugView, string> = {
   beauty: 'Rendu final',
   density: 'Densité de fumée',
   temperature: 'Température',
+  fuel: 'Carburant non brûlé',
   age: 'Âge du panache',
   velocity: 'Vitesse',
   pressure: 'Pression',

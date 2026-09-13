@@ -10,6 +10,7 @@ import {
   createInteractionStroke,
   enqueueInteractionStroke,
   interactionSeedFromId,
+  interactionPointForFlamethrower,
   interactionPointForWorldBounds,
   nextInteractionToolIndex,
   quantizeWorldPoint,
@@ -25,11 +26,14 @@ class InteractionHost {}
 attachVolumeInteractionOps(InteractionHost);
 assert.equal(InteractionHost.prototype.pickInteractionTarget, volumeInteractionOps.pickInteractionTarget);
 
-assert.deepEqual(volumeInteractionToolOrder(), ['select', 'ignition', 'water', 'liquid-fuel']);
-assert.equal(nextInteractionToolIndex(0, 'ArrowLeft'), 3);
-assert.equal(nextInteractionToolIndex(3, 'ArrowRight'), 0);
+assert.deepEqual(
+  volumeInteractionToolOrder(),
+  ['select', 'ignition', 'water', 'liquid-fuel', 'flamethrower'],
+);
+assert.equal(nextInteractionToolIndex(0, 'ArrowLeft'), 4);
+assert.equal(nextInteractionToolIndex(4, 'ArrowRight'), 0);
 assert.equal(nextInteractionToolIndex(2, 'Home'), 0);
-assert.equal(nextInteractionToolIndex(0, 'End'), 3);
+assert.equal(nextInteractionToolIndex(0, 'End'), 4);
 
 assert.deepEqual(sanitizeVolumeInteractionSettings({ radius: -3, amountPerSecond: Infinity }), {
   radius: 0.05,
@@ -78,6 +82,22 @@ for (let index = stroke.points.length; index < MAX_INTERACTION_POINTS_PER_STROKE
 }
 assert.equal(stroke.points.length, MAX_INTERACTION_POINTS_PER_STROKE);
 assert.equal(appendInteractionStrokePoint(stroke, [99, 0, 0]).outcome, 'capacity-reached');
+
+const nozzle = interactionPointForFlamethrower([0, 1, -2], [0, 0, 1], [0, 1, 4]);
+assert.ok(nozzle[2] > -2 && nozzle[2] < 4, 'the jet origin sits between camera and hit');
+const jet = createInteractionStroke({
+  id: 'jet-1',
+  kind: 'flamethrower',
+  startedAtSimulationTime: 0.5,
+  radius: 0.4,
+  amountPerSecond: 1,
+  point: nozzle,
+  direction: [0, 0, 1],
+});
+assert.ok(jet);
+assert.equal(jet.targetEmitterId, undefined);
+assert.ok(jet.direction);
+assert.equal(jet.direction.z, 1);
 
 const closeStroke = createInteractionStroke({
   id: 'stroke-2',
@@ -132,7 +152,7 @@ for (const token of [
   'volumeRef.current?.panCameraByViewportDelta(',
   'secondary.surface.clientHeight',
   'onContextMenu={(event) => event.preventDefault()}',
-  "window.addEventListener('blur', cancel)",
+  "window.addEventListener('blur', handleBlur)",
 ]) {
   assert.match(interactionSurfaceSource, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 }

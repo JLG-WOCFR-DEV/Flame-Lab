@@ -199,6 +199,7 @@ export type VolumeDebugView =
   | 'beauty'
   | 'density'
   | 'temperature'
+  | 'fuel'
   | 'age'
   | 'velocity'
   | 'pressure'
@@ -407,6 +408,8 @@ export interface VolumeFieldTextureSnapshot {
 
 export interface VolumeFieldSnapshot {
   format: 'rgba16float';
+  /** Missing on historical snapshots, where dye alpha was padding. */
+  dyeLayout?: 'density-temperature-age-visual-fuel-v1';
   sourceGrid: readonly [number, number, number];
   domainWorldSize?: readonly [number, number, number];
   capturedAtSimulationTime: number;

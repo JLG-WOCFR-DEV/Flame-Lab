@@ -272,13 +272,28 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionPickSeen: Set<THREE.Object3D>;
   interactionPickOwnerByObject: Map<THREE.Object3D, string>;
   interactionPickNormal: THREE.Vector3;
+  interactionPickDirection: THREE.Vector3;
+  interactionPickUp: THREE.Vector3;
+  interactionPickBox: THREE.Box3;
+  interactionPickPlane: THREE.Plane;
+  interactionPickPoint: THREE.Vector3;
+  interactionPickBoxPoint: THREE.Vector3;
   interactiveMaterialsEnabled: boolean;
+  fuelReactionActive: boolean;
+  combustFuelPass: EngineAny;
   interactionStrokeQueue: import('../../interactions/interactionStroke').InteractionStrokeV1[];
   interactionCapsuleAttribute: THREE.StorageBufferAttribute | null;
   interactionCapsuleStorage: EngineAny;
   interactionResolvePass: EngineAny;
+  interactionVelocityInjectPass: EngineAny;
+  interactionVelocityCommitPass: EngineAny;
+  interactionVelocityPending: boolean;
   uInteractionCapsuleCount: TslNode | null;
   createInteractionResolvePass: ((capsules: EngineAny, count: TslNode) => EngineAny) | null;
+  createInteractionVelocityPasses: ((
+    capsules: EngineAny,
+    count: TslNode,
+  ) => { inject: EngineAny; commit: EngineAny }) | null;
   interactionCapsuleCount: number;
   interactionCapsuleDeferredPointCount: number;
   interactionCapsuleUploadRevision: number;

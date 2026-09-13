@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.6-alpha.3 — stabilisation des interactions — 2026-09-13
+
+- Restore : l’ancien alpha de remplissage ne devient plus du carburant.
+  Les nouveaux champs portent `density-temperature-age-visual-fuel-v1`,
+  conservé par bundle v2 et migration de profil ; formats inconnus refusés.
+  Le carburant restauré reprend sa réaction VFX même sans source active.
+- Préchauffage des passes jet et carburant avant le premier geste ; une erreur
+  de libération d’un nœud ne bloque plus la libération des suivants.
+- Parcours Electron isolé des préférences personnelles, clic caméra hors
+  overlays, assertions adaptées au panneau Matière repliable et au VFX courant.
+- Bilan et limites de validation : `docs/AUDIT_2026_09_13.md`.
+- Oracle CPU carburant aligné sur les seuils GPU existants, avec tests aux
+  frontières ; consigne du jet corrigée pour son application au relâchement.
+- Perte de focus : un geste principal non validé est annulé, comme le geste
+  caméra, pour empêcher son application au retour dans la fenêtre.
+- Roadmap IA / effort de stabilisation, publication et validations suivantes :
+  `docs/ROADMAP_RELEASE_IA_2026_09_13.md`.
+
+## 0.6.6-alpha.3 — carburant au sol et lance-flammes — 2026-09-12
+
+### Ajouté
+
+- Champ de carburant visuel (`dye.a`) advecté avec le fluide, plus collant au
+  sol. Une flamme voisine allume le film et le front avance. Vue debug
+  Carburant. Outil Lance-flammes : jet de carburant enflammé porté par le
+  fluide. Dépôt au sol sans objet.
+
+### Changé
+
+- Combustible ne booste plus la source VFX entière. Il dépose du carburant
+  froid. Allumer et Eau marchent aussi sur le sol du domaine. Réaction
+  visuelle `visual-fuel-reaction-v1`, pas une chimie C1.
+
 ## 0.6.6-alpha.3 — inspecteur domaine / collision — 2026-09-08
 
 ### Changé

@@ -329,6 +329,25 @@ await assert.rejects(
   /Checksum SHA-256 invalide/i,
 );
 
+const fuelSnapshot = {
+  ...snapshot,
+  fields: { ...snapshot.fields, dyeLayout: 'density-temperature-age-visual-fuel-v1' },
+};
+const fuelBundle = await encodeVolumeSceneBundle(fuelSnapshot, { includeFields: true });
+const fuelDecoded = await decodeVolumeSceneBundle(fuelBundle, controls);
+assert.equal(fuelDecoded.fields.dyeLayout, fuelSnapshot.fields.dyeLayout);
+assert.deepEqual([...unpackVolumeFieldTexture(fuelDecoded.fields.dye)], [...unpackVolumeFieldTexture(dye)]);
+assert.equal(decoded.fields.dyeLayout, undefined, 'old bundles retain their legacy alpha semantics');
+for (const invalidLayout of ['future-layout-v2', 42, null]) {
+  const corruptLayout = await rewriteBundleManifest(fuelBundle, (manifest) => {
+    manifest.fields.dyeLayout = invalidLayout;
+  });
+  await assert.rejects(() => decodeVolumeSceneBundle(corruptLayout, controls), /canaux dye/i);
+}
+const fuelBytes = new Uint8Array(await fuelBundle.arrayBuffer());
+fuelBytes[fuelBytes.length - 1] ^= 1;
+await assert.rejects(() => decodeVolumeSceneBundle(new Blob([fuelBytes]), controls), /Checksum SHA-256 invalide/i);
+
 const invalidChecksumMetadata = await rewriteBundleManifest(blob, (manifest) => {
   manifest.assets[0].files[0].sha256 = 'abc';
 });

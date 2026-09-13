@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
@@ -49,11 +50,13 @@ async function layoutSnapshot(window) {
 }
 
 await mkdir(artifactDir, { recursive: true });
+const validationUserDataDirectory = await mkdtemp(resolve(tmpdir(), 'flame-lab-layout-'));
 let electronApp;
 try {
   electronApp = await electron.launch({
     args: ['.'],
     cwd: rootDir,
+    env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: validationUserDataDirectory },
     timeout: 30_000,
   });
   const window = await electronApp.firstWindow({ timeout: 30_000 });
@@ -72,6 +75,8 @@ try {
   console.log(`[electron:layout:qa] ${await window.title()} · ${window.url()}`);
   await window.locator('.app-shell').waitFor({ state: 'visible', timeout: 15_000 });
   await runtimeReady(window);
+  const skipTour = window.getByRole('button', { name: 'Passer', exact: true });
+  if (await skipTour.isVisible()) await skipTour.click();
 
   const wide = await layoutSnapshot(window);
   assert.equal(wide.canScrollX, false, 'Wide Electron layout must not scroll horizontally');
@@ -149,14 +154,21 @@ try {
     () => window.__FLAME_LAB_TEST_API__?.getVolumeCameraPose() ?? null,
   );
   assert.ok(cameraBeforeSecondaryDrag, 'Volume camera pose must be observable for secondary-drag QA');
+  const secondaryDragStart = {
+    x: interactionBounds.x + interactionBounds.width * 0.4,
+    y: interactionBounds.y + interactionBounds.height * 0.28,
+  };
+  assert.equal(await window.evaluate(({ x, y }) => (
+    Boolean(document.elementFromPoint(x, y)?.closest('.viewport-interaction-surface'))
+  ), secondaryDragStart), true, 'camera gesture must start on the viewport, outside scene overlays');
   await window.mouse.move(
-    interactionBounds.x + interactionBounds.width * 0.22,
-    interactionBounds.y + interactionBounds.height * 0.28,
+    secondaryDragStart.x,
+    secondaryDragStart.y,
   );
   await window.mouse.down({ button: 'right' });
   assert.equal(await interactionSurface.getAttribute('data-camera-override'), 'secondary');
   await window.mouse.move(
-    interactionBounds.x + interactionBounds.width * 0.26,
+    interactionBounds.x + interactionBounds.width * 0.44,
     interactionBounds.y + interactionBounds.height * 0.31,
     { steps: 4 },
   );
@@ -179,11 +191,12 @@ try {
       y: interactionBounds.height * 0.535,
     },
   });
-  await interactionPalette.getByText(/refroidissement visuel appliqué localement/i).waitFor({
+  await interactionPalette.getByText(/L’eau abaisse aussi le carburant local/i).waitFor({
     state: 'visible',
     timeout: 5_000,
   });
-  assert.match(await interactionPalette.innerText(), /\d+ gouttes VFX/);
+  const waterState = await window.evaluate(() => window.__FLAME_LAB_TEST_API__?.getInteractionState());
+  assert.ok(waterState?.activeParticles > 0, 'local water gesture must produce droplets');
   await window.waitForTimeout(250);
   await window.screenshot({
     path: resolve(artifactDir, 'interactions-water-particles.png'),
@@ -205,10 +218,7 @@ try {
     /Sélection et caméra/,
   );
   await window.keyboard.press('ArrowRight');
-  assert.match(
-    await window.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''),
-    /Allumer la source VFX/,
-  );
+  assert.equal(await window.evaluate(() => document.activeElement?.getAttribute('data-tool')), 'ignition');
   await window.keyboard.press('Enter');
   assert.equal(
     await interactionPalette.locator('[data-tool="ignition"]').getAttribute('aria-pressed'),
@@ -236,7 +246,32 @@ try {
   );
   await interactionPalette.locator('[data-tool="liquid-fuel"]').click();
   await interactionPalette.getByRole('button', { name: /Appliquer à Flamme au sol/i }).click();
-  await interactionPalette.getByText(/combustible VFX ajouté/i).waitFor({ state: 'visible' });
+  await interactionPalette.getByText(/carburant déposé/i).waitFor({ state: 'visible' });
+  await window.keyboard.press('Escape');
+
+  await interactionPalette.locator('[data-tool="flamethrower"]').click();
+  await window.locator('.viewport-interaction-palette[data-preparing="false"]').waitFor({ state: 'visible' });
+  const jetSurface = window.locator('.viewport-interaction-surface[data-tool="flamethrower"]');
+  const jetBefore = await window.evaluate(() => window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0);
+  await interactionPalette.getByText(/puis relâchez pour projeter/i).waitFor({ state: 'visible' });
+  await window.mouse.move(interactionBounds.x + interactionBounds.width * 0.5,
+    interactionBounds.y + interactionBounds.height * 0.535);
+  await window.mouse.down();
+  await window.waitForTimeout(150);
+  assert.equal(await window.evaluate(() => window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0), jetBefore,
+    'this alpha applies a jet gesture only on release');
+  await window.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await window.mouse.up();
+  await window.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await window.waitForTimeout(200);
+  assert.equal(await window.evaluate(() => window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0), jetBefore,
+    'losing focus must cancel an uncommitted jet gesture');
+  await jetSurface.click({ position: { x: interactionBounds.width * 0.5, y: interactionBounds.height * 0.535 } });
+  await window.waitForFunction((before) => (
+    (window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0) > before
+  ), jetBefore);
+  await interactionPalette.getByText(/jet de carburant enflammé/i).waitFor({ state: 'visible' });
+  await window.screenshot({ path: resolve(artifactDir, 'interactions-flamethrower.png'), type: 'png' });
   await window.keyboard.press('Escape');
 
   await interactionPalette.locator('[data-tool="select"]').focus();
@@ -288,7 +323,8 @@ try {
   await window.getByRole('tab', { name: 'Sélection. Matière · domaine · collision' }).click();
   const materialInspector = window.locator('.selection-inspector__material');
   const sourceInspector = window.locator('.selection-inspector__source');
-  await materialInspector.getByRole('heading', { name: 'Matière', level: 3 }).waitFor({ state: 'visible' });
+  await materialInspector.locator('summary').first().click();
+  assert.equal(await materialInspector.getAttribute('open'), '', 'author material is explicitly expandable in Creation');
   await sourceInspector.getByRole('heading', { name: 'Source VFX', level: 3 }).waitFor({ state: 'visible' });
   await window.getByRole('region', { name: 'Inspecteur domaine' }).waitFor({ state: 'visible' });
   await window.getByRole('region', { name: 'Inspecteur collision' }).waitFor({ state: 'visible' });
@@ -326,7 +362,7 @@ try {
   await window.getByRole('button', { name: 'Mode Labo (L)' }).click();
 
   const profilerToggle = window.locator(
-    'button.workbench-app-bar__action[aria-keyshortcuts="P"]',
+    'button.workbench-app-bar__action[aria-keyshortcuts="P"]:visible',
   );
   if (await profilerToggle.getAttribute('data-active') === 'true') {
     await profilerToggle.click();
@@ -401,6 +437,7 @@ try {
       sceneObjectMenuKeyboardClose: true,
       separatedMaterialAndVfxSource: true,
       namedMaterialControls: true,
+      flamethrowerGpuGesture: true,
     },
     artifacts: [
       'validation-artifacts/electron-macos-layout/wide.png',
@@ -408,6 +445,7 @@ try {
       'validation-artifacts/electron-macos-layout/realism-fallback.png',
       'validation-artifacts/electron-macos-layout/interactions-water-particles.png',
       'validation-artifacts/electron-macos-layout/interactions-water.png',
+      'validation-artifacts/electron-macos-layout/interactions-flamethrower.png',
       'validation-artifacts/electron-macos-layout/guide-interactions-physics.png',
       'validation-artifacts/electron-macos-layout/selection-material-inspector.png',
       'validation-artifacts/electron-macos-layout/split-view-top.png',
@@ -416,4 +454,5 @@ try {
   }, null, 2));
 } finally {
   await electronApp?.close().catch(() => {});
+  await rm(validationUserDataDirectory, { recursive: true, force: true });
 }

@@ -306,11 +306,7 @@ export function AppViewportStage({
 
   const commitInteractionStroke = useCallback((stroke: InteractionStrokeV1) => {
     const emitter = state.emitterScene.emitters.find((item) => item.id === stroke.targetEmitterId);
-    if (!emitter || !stroke.targetEmitterId) {
-      setInteractionNotice('Objet introuvable : le geste n’a pas été appliqué.');
-      return;
-    }
-    const label = emitter.model.name || 'Objet';
+    const label = emitter?.model.name || (stroke.targetEmitterId ? 'Objet' : 'Sol');
     const viewport = volumeViewportRef.current;
     if (LOCAL_VISUAL_INTERACTIONS_ENABLED) {
       viewport?.setInteractiveMaterialsEnabled(true);
@@ -322,47 +318,50 @@ export function AppViewportStage({
       || localResult?.outcome === 'coalesced';
     const activeParticles = localResult?.activeParticles ?? 0;
     const particleFeedback = activeParticles > 0 ? ` · ${activeParticles}` : '';
+    if (!localQueued && !emitter) {
+      setInteractionNotice('Geste hors volume : visez le sol du domaine ou un objet visible.');
+      return;
+    }
     if (stroke.kind === 'ignition') {
-      actions.issueEmitterCommand(
-        { kind: 'ignite', emitterId: stroke.targetEmitterId },
-        { label: `Allumer la source VFX de ${label}`, key: `interaction:${stroke.id}:ignition` },
-      );
+      if (emitter && stroke.targetEmitterId) {
+        actions.issueEmitterCommand(
+          { kind: 'ignite', emitterId: stroke.targetEmitterId },
+          { label: `Allumer la source VFX de ${label}`, key: `interaction:${stroke.id}:ignition` },
+        );
+      }
       setInteractionNotice(
         localQueued
-          ? `${label} · chaleur VFX locale et source allumée${particleFeedback} étincelles/braises. Ce mode ne simule pas l’inflammation du matériau.`
+          ? `${label} · chaleur locale appliquée${particleFeedback}. Le carburant voisin s’enflamme si le film est assez chaud.`
           : `${label} · source VFX allumée. Zone locale indisponible ; fallback objet entier.`,
       );
       return;
     }
     if (stroke.kind === 'water') {
-      actions.issueEmitterCommand(
-        { kind: 'extinguish', emitterId: stroke.targetEmitterId },
-        { label: `Refroidir visuellement ${label}`, key: `interaction:${stroke.id}:water` },
-      );
+      if (emitter && stroke.targetEmitterId) {
+        actions.issueEmitterCommand(
+          { kind: 'extinguish', emitterId: stroke.targetEmitterId },
+          { label: `Refroidir visuellement ${label}`, key: `interaction:${stroke.id}:water` },
+        );
+      }
       setInteractionNotice(
         localQueued
-          ? `${label} · refroidissement visuel appliqué localement${particleFeedback} gouttes VFX et décroissance de la source entière, sans extinction physique.`
+          ? `${label} · refroidissement visuel${particleFeedback}. L’eau abaisse aussi le carburant local, sans extinction physique.`
           : `${label} · refroidissement visuel appliqué à la source entière ; zone locale indisponible.`,
       );
       return;
     }
-    const dose = Math.min(2, stroke.amountPerSecond * (0.22 + stroke.points.length * 0.025));
-    actions.issueEmitterCommand(
-      {
-        kind: 'update-settings',
-        emitterId: stroke.targetEmitterId,
-        patch: {
-          surfaceEmissionRate: Math.min(2, emitter.settings.surfaceEmissionRate + dose * 0.32),
-          temperature: Math.min(12, emitter.settings.temperature + dose * 0.65),
-          smokeDensity: Math.min(20, emitter.settings.smokeDensity + dose * 1.1),
-        },
-      },
-      { label: `Renforcer la source VFX de ${label}`, key: `interaction:${stroke.id}:fuel` },
-    );
+    if (stroke.kind === 'flamethrower') {
+      setInteractionNotice(
+        localQueued
+          ? `Lance-flammes · jet de carburant enflammé${particleFeedback}. Le fluide emporte la flamme ; le carburant non brûlé peut allumer une flaque.`
+          : 'Lance-flammes indisponible tant que le VFX local n’est pas prêt.',
+      );
+      return;
+    }
     setInteractionNotice(
       localQueued
-        ? `${label} · combustible VFX ajouté localement${particleFeedback} gouttes et à la source entière. Il ne s’enflamme pas automatiquement.`
-        : `${label} · combustible VFX ajouté à la source entière ; zone locale indisponible.`,
+        ? `${label} · carburant déposé${particleFeedback}. Il ne s’enflamme pas tout seul : passez sur Allumer ou le lance-flammes.`
+        : `${label} · dépôt local indisponible ; visez à nouveau le sol ou un objet.`,
     );
   }, [actions, state.emitterScene.emitters, volumeViewportRef]);
 
@@ -384,6 +383,7 @@ export function AppViewportStage({
         selectedInteractionTarget.worldBoundsSize,
         interactionSettings.radius,
       ),
+      direction: interactionTool === 'flamethrower' ? [0, 0.25, 1] : undefined,
     });
     if (stroke) commitInteractionStroke(stroke);
   }, [

@@ -67,9 +67,9 @@ Le checksum porte uniquement sur les octets du chunk dans le payload, pas sur le
 
 `scene.material` ne contient que l’état auteur borné par émetteur : preset,
 overrides de coefficients, charge combustible initiale et humidité initiale.
-Les champs thermiques dynamiques et toute ressource GPU restent hors du
-document et hors du bundle tant qu’un format de snapshot physique dédié n’a
-pas été spécifié.
+Les états matière dynamiques restent hors du document et du bundle. Les champs
+VFX optionnels `velocity` et `dye` suivent le contrat ci-dessous ; ils ne sont
+pas un snapshot thermochimique.
 
 ### Assets
 
@@ -93,6 +93,7 @@ interface BundleAssetDescriptor {
 ```ts
 interface BundleFieldDescriptor {
   format: 'rgba16float';
+  dyeLayout?: 'density-temperature-age-visual-fuel-v1';
   sourceGrid: [number, number, number];
   domainWorldSize?: [number, number, number];
   capturedAtSimulationTime: number;
@@ -102,6 +103,14 @@ interface BundleFieldDescriptor {
 ```
 
 Chaque texture conserve `grid`, `bytesPerRow`, `offset`, `length` et `sha256`. `bytesPerRow` doit respecter l’alignement WebGPU de 256 octets et la longueur doit correspondre exactement à `bytesPerRow × height × depth`.
+
+`dyeLayout` est un identifiant versionné optionnel du bundle v2. La valeur
+`density-temperature-age-visual-fuel-v1` attribue l’alpha au carburant VFX.
+Sans ce champ, l’alpha historique reste du remplissage et est mis à zéro
+sur une copie lors du restore GPU ; les trois autres canaux restent intacts.
+Une valeur inconnue est refusée avant toute mutation du store. Le lecteur v1
+ignore cette extension et conserve la sémantique historique. Les checksums
+sont toujours vérifiés sur les octets originaux avant conversion.
 
 ## 4. Compatibilité v1
 

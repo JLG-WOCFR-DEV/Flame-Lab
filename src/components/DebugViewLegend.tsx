@@ -40,6 +40,7 @@ const PLANAR_LEGENDS: Record<Exclude<DebugView, 'beauty'>, Omit<DebugLegendDefin
 const VOLUME_LEGENDS: Record<Exclude<VolumeDebugView, 'beauty'>, Omit<DebugLegendDefinition, 'label'>> = {
   density: { unit: 'densité modèle', range: '0 → 1/gain', zero: 'noir', saturation: 'densité × gain ≥ 1', source: 'dye.r', scale: 'sequential' },
   temperature: { unit: 'température modèle', range: '0 → 1/gain', zero: 'noir', saturation: 'température × gain ≥ 1', source: 'dye.g', scale: 'sequential' },
+  fuel: { unit: 'scalaire visuel', range: '0 → 8/gain', zero: 'noir', saturation: 'fuel × gain / 8 ≥ 1', source: 'dye.a · réaction visuelle v1', scale: 'sequential' },
   age: { unit: 'âge normalisé', range: '0 → 5,6/gain', zero: 'bleu sombre', saturation: 'âge × gain × 0,18 ≥ 1', source: 'dye.b', scale: 'sequential' },
   velocity: { unit: 'unités monde/s', range: 'direction RGB · norme', zero: 'noir', saturation: '≈ 5,6/gain', source: 'velocityA.xyz', scale: 'direction' },
   pressure: { unit: 'unité solveur', range: 'signé · gain × 6', zero: 'sombre', saturation: '|p| × gain × 6 ≥ 1', source: 'pressureA.r', scale: 'signed' },

@@ -197,6 +197,24 @@ assert.equal(interactionCount, 2 + 6 + 1 + 1, 'core + local resolve + occupancy'
 assert.equal(consumedInteractions, 1);
 assert.equal(interactionHost.lastResolveDispatched, true);
 
+const fuelHost = makeHost({
+  emitters: new Map(),
+  interactiveMaterialsEnabled: false,
+  fuelReactionActive: true,
+  combustFuelPass: makePass('fuel-reaction'),
+});
+const fuelControls = {
+  simulationSpeed: 1, turbulence: 0, vorticityConfinement: 0,
+  pressureIterations: 2, advectionScheme: 'semi-lagrangian', emissionEnabled: false,
+};
+volumeSimulationStepOps.encodeSimulationStep.call(fuelHost, fuelControls);
+assert.deepEqual(fuelHost.simulationBatches.emission.map((pass) => pass.name), ['fuel-reaction'],
+  'previously deposited/restored fuel continues with tools disabled and no emitter');
+fuelHost.fuelReactionActive = false;
+volumeSimulationStepOps.encodeSimulationStep.call(fuelHost, fuelControls);
+assert.equal(fuelHost.simulationBatches.emission.length, 0,
+  'after clearing fuel activity no optional fuel pass remains at idle');
+
 console.log(
   '[volume-simulation-step:behavior] groupes, submit unique et remplacement resolve VFX borné vérifiés.',
 );

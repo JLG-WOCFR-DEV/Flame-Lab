@@ -6,9 +6,9 @@ import {
   visualInteractionContribution,
 } from '../src/interactions/visualInteractionModel.ts';
 
-assert.equal(VISUAL_INTERACTION_RESOLVE_METHOD, 'local-visual-interaction-resolve-v1');
+assert.equal(VISUAL_INTERACTION_RESOLVE_METHOD, 'local-visual-interaction-resolve-v2');
 
-const base = { density: 0.8, temperature: 4, age: 1.5 };
+const base = { density: 0.8, temperature: 4, age: 1.5, fuel: 0.4 };
 const ignition = visualInteractionContribution({
   kind: 'ignition',
   distance: 0,
@@ -36,14 +36,29 @@ assert.ok(ignited.age < base.age);
 const cooled = applyVisualInteractionContributions(base, [water]);
 assert.ok(cooled.temperature < base.temperature);
 assert.ok(cooled.density < base.density);
+assert.ok(cooled.fuel < base.fuel);
 assert.equal(cooled.age, base.age);
 
 const fueled = applyVisualInteractionContributions(base, [fuel]);
-assert.ok(fueled.density > base.density);
-assert.ok(fueled.temperature > base.temperature);
+assert.ok(fueled.fuel > base.fuel, 'liquid fuel must deposit unburnt fuel');
 assert.ok(
-  fueled.temperature - base.temperature < ignited.temperature - base.temperature,
-  'cold visual fuel must add far less heat than ignition',
+  fueled.temperature - base.temperature < 0.05,
+  'cold visual fuel must not auto-ignite',
+);
+assert.ok(fueled.density >= base.density);
+
+const flamethrower = visualInteractionContribution({
+  kind: 'flamethrower',
+  distance: 0,
+  radius: 0.45,
+  amountPerSecond: 1,
+}, 1 / 120);
+const sprayed = applyVisualInteractionContributions(base, [flamethrower]);
+assert.ok(sprayed.fuel > base.fuel);
+assert.ok(sprayed.temperature > base.temperature);
+assert.ok(
+  sprayed.temperature - base.temperature < ignited.temperature - base.temperature,
+  'the jet is hot but cooler than a dedicated ignition capsule',
 );
 
 const outside = visualInteractionContribution({
@@ -56,10 +71,10 @@ assert.equal(outside.influence, 0);
 assert.deepEqual(applyVisualInteractionContributions(base, [outside]), base);
 
 const saturated = applyVisualInteractionContributions(
-  { density: 0.01, temperature: 0.02, age: 2 },
+  { density: 0.01, temperature: 0.02, age: 2, fuel: 0.05 },
   Array.from({ length: 8 }, () => water),
 );
-assert.deepEqual(saturated, { density: 0, temperature: 0, age: 0 });
+assert.deepEqual(saturated, { density: 0, temperature: 0, age: 0, fuel: 0 });
 assert.ok(Object.values(saturated).every(Number.isFinite));
 
 console.log('[visual-interactions:behavior] chaleur, refroidissement et fuel VFX locaux bornés vérifiés.');

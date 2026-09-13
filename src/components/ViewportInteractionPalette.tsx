@@ -38,9 +38,10 @@ const TOOL_ITEMS: readonly {
   tip: string;
 }[] = [
   { id: 'select', label: 'Sélection', icon: 'pointer', tip: 'Sélection et caméra' },
-  { id: 'ignition', label: 'Allumer', icon: 'flame', tip: 'Allumer la source VFX de l’objet' },
+  { id: 'ignition', label: 'Allumer', icon: 'flame', tip: 'Allumer un objet ou le carburant au sol' },
   { id: 'water', label: 'Eau', icon: 'droplet', tip: 'Refroidissement visuel, sans extinction physique' },
-  { id: 'liquid-fuel', label: 'Combustible', icon: 'beaker', tip: 'Renforcer la source VFX, sans réaction chimique' },
+  { id: 'liquid-fuel', label: 'Carburant', icon: 'beaker', tip: 'Déposer un film de carburant au sol. Il ne s’enflamme pas tout seul.' },
+  { id: 'flamethrower', label: 'Lance', icon: 'spray', tip: 'Projeter un jet de carburant enflammé. Le fluide emporte la flamme.' },
 ] as const;
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -221,7 +222,7 @@ export function ViewportInteractionPalette({
           >
             Valeurs par défaut
           </button>
-          <p>Le rayon règle la zone VFX locale ; le pont objet entier reste un fallback visuel. Aucune extinction physique.</p>
+          <p>Le rayon règle le geste local. Le carburant reste au sol jusqu’à ce qu’une flamme le touche. Réaction visuelle, pas une chimie C1.</p>
         </div>
       )}
 

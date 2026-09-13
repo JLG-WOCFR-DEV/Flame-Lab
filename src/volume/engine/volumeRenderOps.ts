@@ -111,18 +111,21 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
       const density = float(0).toVar();
       const temperature = float(0).toVar();
       const age = float(0).toVar();
+      const fuel = float(0).toVar();
       const sampleUVW = baseUVW.toVar();
       const coarseMajorant = host.coarseDensityNode
         ? host.coarseDensityNode.sample(baseUVW).level(0)
-        : vec4(1, 1, 0, 1);
-      // temperature in .g so pure-hot cells still refine (fire core).
+        : vec4(1, 1, 1, 1);
+      // temperature in .g and fuel in .b so hot cores and unburnt puddles refine.
       If(
-        coarseMajorant.r.add(coarseMajorant.g).greaterThan(host.uCoarseEmptyThreshold),
+        coarseMajorant.r.add(coarseMajorant.g).add(coarseMajorant.b)
+          .greaterThan(host.uCoarseEmptyThreshold),
         () => {
           const baseSample = host.dyeReadNode.sample(baseUVW).level(0);
           density.assign(baseSample.r);
           temperature.assign(baseSample.g);
           age.assign(baseSample.b);
+          fuel.assign(baseSample.a);
           If(density.greaterThan(host.uEmptySpaceDensityDetail), () => {
             const distortion = texture3D(host.velocityA, uvw, 0).xyz
               .div(host.uVolumeWorldSize).mul(0.15);
@@ -131,6 +134,7 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
             density.assign(warpedSample.r);
             temperature.assign(warpedSample.g);
             age.assign(warpedSample.b);
+            fuel.assign(warpedSample.a);
             sampleUVW.assign(warped);
 
             if (!cheapVolumeSampling) {
@@ -152,7 +156,7 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
           ));
         },
       );
-      return { density, temperature, age, distortedUVW: sampleUVW };
+      return { density, temperature, age, fuel, distortedUVW: sampleUVW };
     };
 
     // Planck blackbody chromaticity LUT (256×1 float RGBA, linear data).
@@ -184,8 +188,8 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     material.blending = THREE.AdditiveBlending;
     material.depthWrite = false;
     material.flameSampleNode = tslFn(({ positionRay }: { positionRay: TslNode }) => {
-      const { density, temperature, age } = getVolumeSample({ positionRay });
-      return vec4(density, temperature, age, 0);
+      const { density, temperature, age, fuel } = getVolumeSample({ positionRay });
+      return vec4(density, temperature, age, fuel);
     });
     // Fidelity profiles use spatio-temporal ray-start dither. Interactive Safe
     // has no temporal accumulator by default, so a stable midpoint avoids the
@@ -245,7 +249,7 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
       // taps + phase when density is negligible (SOTA raymarch practice).
       // Threshold rises under hybrid gpu-render / overload pressure.
       const scatterColor = vec3(0).toVar();
-      If(density.greaterThan(host.uEmptySpaceDensityScatter), () => {
+      If(density.add(volumeSample.w).greaterThan(host.uEmptySpaceDensityScatter), () => {
         const lightDirection = host.uKeyLightPosition.sub(positionRay).normalize();
         const weightedShadowDensity = float(0).toVar();
         for (const tap of shadowTaps) {
@@ -283,7 +287,11 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
           viewDirection.dot(lightDirection).clamp(-1, 1),
           host.uAsymmetry,
         );
-        scatterColor.assign(vec3(density).mul(transmission).mul(phase.mul(12.56637)));
+        const fuelAlbedo = vec3(0.16, 0.055, 0.012).mul(volumeSample.w)
+          .mul(float(1).sub(volumeSample.y.div(5).clamp(0, 1)));
+        scatterColor.assign(
+          vec3(density).add(fuelAlbedo).mul(transmission).mul(phase.mul(12.56637)),
+        );
       });
       return scatterColor;
     });
@@ -297,9 +305,10 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     }) => {
       const density = volumeSample.x;
       const temperature = volumeSample.y;
+      const fuel = volumeSample.w;
       const emissiveColor = vec3(0).toVar();
       // Skip fire ramp / hue work in empty air (majority of ray steps).
-      If(density.add(temperature).greaterThan(host.uEmptySpaceDensityEmissive), () => {
+      If(density.add(temperature).add(fuel).greaterThan(host.uEmptySpaceDensityEmissive), () => {
         const power = float(6).sub(host.uFireGlowSpread);
         // Simulation temperature spans [0, 12]. A rational soft knee keeps
         // radiance bounded while preserving the ordering of hot structures.
@@ -332,7 +341,9 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
         const attenuation = float(400).div(distance.pow(2));
         // Mild sheet boost — keep core readable without blowing the whole plate.
         const sheetBoost = density.mul(2.2).add(temperature.mul(0.22)).add(0.008);
-        emissiveColor.assign(color.mul(sheetBoost).mul(attenuation));
+        const fuelFilm = vec3(0.28, 0.09, 0.02).mul(fuel)
+          .mul(float(1).sub(temperatureLook));
+        emissiveColor.assign(color.mul(sheetBoost).mul(attenuation).add(fuelFilm));
       });
       return emissiveColor;
     });
@@ -559,7 +570,12 @@ function createDiagnosticOutputNode(host: VolumeRenderHost, view: VolumeDebugVie
     );
     let color;
 
-    if (view === 'density') {
+    if (view === 'fuel') {
+      const fuel = host.dyeReadNode.sample(uvw).level(0).a
+        .div(8).mul(host.uDiagnosticGain).clamp(0, 1);
+      const wet = mix(vec3(0.03, 0.02, 0.01), vec3(0.72, 0.28, 0.04), smoothstep(0.02, 0.55, fuel));
+      color = mix(wet, vec3(1, 0.82, 0.28), smoothstep(0.55, 1, fuel));
+    } else if (view === 'density') {
       const density = host.dyeReadNode.sample(uvw).level(0).r;
       const intensity = float(1).sub(
         density.mul(host.uDiagnosticGain).mul(0.55).negate().exp(),

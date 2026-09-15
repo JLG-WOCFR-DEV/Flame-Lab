@@ -27,6 +27,13 @@ import {
   packedCapsulesHaveVelocity,
 } from '../../interactions/interactionCapsuleBuffer.ts';
 import type { VolumeInteractionHit } from '../../interactions/interactionStroke';
+import {
+  depositFloorFuel,
+  depositFloorWater,
+  fadeFloorStain,
+  resetFloorStain,
+  syncFloorStainRgba,
+} from '../../interactions/floorStainModel.ts';
 import type { VolumeEngineCoreHost } from './volumeEngineHost';
 
 export interface VolumeInteractionCapsuleState {
@@ -62,6 +69,47 @@ export type QueueInteractionStrokeOutcome =
   | 'rejected-invalid'
   | 'rejected-target'
   | 'rejected-runtime';
+
+function allowsInteractionParticles(host: VolumeEngineCoreHost): boolean {
+  return host.profile?.interactionParticles !== false;
+}
+
+function syncFloorStainTexture(host: VolumeEngineCoreHost): void {
+  const stain = host.floorStain;
+  const texture = host.floorStainTexture;
+  if (!stain || !texture) return;
+  if (!syncFloorStainRgba(stain)) return;
+  texture.needsUpdate = true;
+}
+
+function depositQueuedFloorStain(
+  host: VolumeEngineCoreHost,
+  stroke: InteractionStrokeV1,
+): void {
+  const stain = host.floorStain;
+  if (!stain || !host.domainMinimum || !host.domainMaximum) return;
+  const water = stroke.kind === 'water';
+  const fuel = stroke.kind === 'liquid-fuel' || stroke.kind === 'flamethrower';
+  if (!water && !fuel) return;
+  if (fuel && stain.packing !== 'albedo') return;
+  const domain = {
+    minX: host.domainMinimum.x,
+    maxX: host.domainMaximum.x,
+    minZ: host.domainMinimum.z,
+    maxZ: host.domainMaximum.z,
+  };
+  const dose = stroke.amountPerSecond * (stroke.sustain ? 0.05 : 0.28);
+  const fuelDose = stroke.kind === 'flamethrower' ? dose * 0.42 : dose;
+  for (const point of stroke.points) {
+    if (water) {
+      depositFloorWater(stain, point.x, point.z, stroke.radius, dose, domain);
+    }
+    if (fuel) {
+      depositFloorFuel(stain, point.x, point.z, stroke.radius, fuelDose, domain);
+    }
+  }
+  syncFloorStainTexture(host);
+}
 
 function capsuleState(host: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
   return {
@@ -124,8 +172,14 @@ function ensureCapsuleBuffer(host: VolumeEngineCoreHost): void {
   }
 }
 
+function activeInteractionStrokes(host: VolumeEngineCoreHost): InteractionStrokeV1[] {
+  return host.interactionSustainStroke
+    ? [host.interactionSustainStroke, ...host.interactionStrokeQueue]
+    : host.interactionStrokeQueue;
+}
+
 function uploadPackedCapsules(host: VolumeEngineCoreHost): boolean {
-  const packed = packInteractionCapsules(host.interactionStrokeQueue);
+  const packed = packInteractionCapsules(activeInteractionStrokes(host));
   const attribute = host.interactionCapsuleAttribute;
   if (!attribute || !host.uInteractionCapsuleCount || packed.count === 0) return false;
   const target = attribute.array;
@@ -216,7 +270,7 @@ function ensureInteractionParticlePool(host: VolumeEngineCoreHost): void {
     alphaTest: 0.015,
     depthTest: false,
     depthWrite: false,
-    blending: THREE.NormalBlending,
+    blending: THREE.AdditiveBlending,
     toneMapped: false,
     side: THREE.DoubleSide,
   });
@@ -281,6 +335,8 @@ export const volumeInteractionOps = {
     this.uInteractionCapsuleCount = null;
     this.interactionVelocityPending = false;
     this.interactionStrokeQueue.length = 0;
+    this.interactionSustainStroke = null;
+    this.interactionSustainParticleAt = 0;
     this.interactionCapsuleCount = 0;
     this.interactionCapsuleDeferredPointCount = 0;
     return capsuleState(this);
@@ -299,20 +355,24 @@ export const volumeInteractionOps = {
     const warmup = (async () => {
       try {
         ensureCapsuleBuffer(this);
-        ensureInteractionParticlePool(this);
-        const mesh = this.interactionParticleMesh;
-        if (!mesh || !this.interactionResolvePass) {
-          throw new Error('Les ressources VFX optionnelles sont incomplètes.');
+        if (allowsInteractionParticles(this)) {
+          ensureInteractionParticlePool(this);
+          const mesh = this.interactionParticleMesh;
+          if (mesh) {
+            const previousVisible = mesh.visible;
+            const previousCount = mesh.count;
+            try {
+              mesh.visible = true;
+              mesh.count = Math.max(1, previousCount);
+              await this.renderer.compileAsync(mesh, this.camera, this.scene);
+            } finally {
+              mesh.visible = previousVisible;
+              mesh.count = previousCount;
+            }
+          }
         }
-        const previousVisible = mesh.visible;
-        const previousCount = mesh.count;
-        try {
-          mesh.visible = true;
-          mesh.count = Math.max(1, previousCount);
-          await this.renderer.compileAsync(mesh, this.camera, this.scene);
-        } finally {
-          mesh.visible = previousVisible;
-          mesh.count = previousCount;
+        if (!this.interactionResolvePass) {
+          throw new Error('Les ressources VFX optionnelles sont incomplètes.');
         }
         if (this.disposed || generation !== this.interactionWarmupGeneration) {
           return capsuleState(this);
@@ -383,6 +443,10 @@ export const volumeInteractionOps = {
       resetInteractionParticlePool(this.interactionParticlePool);
       syncInteractionParticleGeometry(this);
     }
+    if (this.floorStain) {
+      resetFloorStain(this.floorStain);
+      syncFloorStainTexture(this);
+    }
     return capsuleState(this);
   },
 
@@ -394,6 +458,9 @@ export const volumeInteractionOps = {
       stepInteractionParticlePool(this.interactionParticlePool, deltaSeconds, this.domainBottomY);
       syncInteractionParticleGeometry(this);
     }
+    if (this.floorStain && fadeFloorStain(this.floorStain, deltaSeconds)) {
+      syncFloorStainTexture(this);
+    }
     return capsuleState(this);
   },
 
@@ -402,6 +469,9 @@ export const volumeInteractionOps = {
     stroke: InteractionStrokeV1,
   ): VolumeInteractionCapsuleState {
     try {
+      if (!allowsInteractionParticles(this)) {
+        return capsuleState(this);
+      }
       ensureInteractionParticlePool(this);
       const pool = this.interactionParticlePool;
       if (pool) {
@@ -423,6 +493,8 @@ export const volumeInteractionOps = {
 
   discardInteractionCapsules(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
     this.interactionStrokeQueue.length = 0;
+    this.interactionSustainStroke = null;
+    this.interactionSustainParticleAt = 0;
     this.interactionCapsuleCount = 0;
     this.interactionCapsuleDeferredPointCount = 0;
     this.interactionVelocityPending = false;
@@ -431,14 +503,35 @@ export const volumeInteractionOps = {
   },
 
   consumeInteractionCapsules(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
-    if (this.interactionCapsuleCount <= 0 || this.interactionStrokeQueue.length === 0) {
+    const hasSustain = Boolean(this.interactionSustainStroke);
+    if (this.interactionCapsuleCount <= 0 && !hasSustain) {
       return volumeInteractionOps.discardInteractionCapsules.call(this);
     }
-    const consumed = consumeInteractionCapsulePoints(this.interactionStrokeQueue);
-    this.interactionCapsuleAppliedPointCount += consumed.consumedPointCount;
     this.interactionCapsuleDispatchCount += 1;
-    this.interactionStrokeQueue = consumed.queue;
-    if (consumed.queue.length === 0) {
+    if (this.interactionStrokeQueue.length > 0) {
+      const consumed = consumeInteractionCapsulePoints(this.interactionStrokeQueue);
+      this.interactionCapsuleAppliedPointCount += consumed.consumedPointCount;
+      this.interactionStrokeQueue = consumed.queue;
+    } else if (hasSustain) {
+      this.interactionCapsuleAppliedPointCount += 1;
+    }
+    if (!hasSustain && this.interactionStrokeQueue.length === 0) {
+      return volumeInteractionOps.discardInteractionCapsules.call(this);
+    }
+    if (!uploadPackedCapsules(this)) {
+      return volumeInteractionOps.discardInteractionCapsules.call(this);
+    }
+    return capsuleState(this);
+  },
+
+  releaseInteractionSustain(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    const leftover = this.interactionSustainStroke;
+    this.interactionSustainStroke = null;
+    this.interactionSustainParticleAt = 0;
+    if (leftover && this.interactionStrokeQueue.length === 0) {
+      this.interactionStrokeQueue = [{ ...leftover, sustain: false }];
+    }
+    if (this.interactionStrokeQueue.length === 0) {
       return volumeInteractionOps.discardInteractionCapsules.call(this);
     }
     if (!uploadPackedCapsules(this)) {
@@ -476,11 +569,29 @@ export const volumeInteractionOps = {
     if (stroke.targetEmitterId && !this.emitters.has(stroke.targetEmitterId)) {
       return { ...capsuleState(this), outcome: 'rejected-target' };
     }
-    const queued = enqueueInteractionStroke(this.interactionStrokeQueue, stroke);
-    if (queued.outcome === 'rejected-capacity') {
-      return { ...capsuleState(this), outcome: queued.outcome };
+    const lastPoint = stroke.points[stroke.points.length - 1];
+    if (!lastPoint) {
+      return { ...capsuleState(this), outcome: 'rejected-invalid' };
     }
-    const packed = packInteractionCapsules(queued.queue);
+    const sustain = stroke.sustain === true;
+    const replacingSustain = sustain && Boolean(this.interactionSustainStroke);
+    let outcome: QueueInteractionStrokeOutcome = 'enqueued';
+    if (sustain) {
+      this.interactionSustainStroke = {
+        ...stroke,
+        points: [lastPoint],
+        sustain: true,
+      };
+      outcome = replacingSustain ? 'coalesced' : 'enqueued';
+    } else {
+      const queued = enqueueInteractionStroke(this.interactionStrokeQueue, stroke);
+      if (queued.outcome === 'rejected-capacity') {
+        return { ...capsuleState(this), outcome: queued.outcome };
+      }
+      this.interactionStrokeQueue = queued.queue;
+      outcome = queued.outcome;
+    }
+    const packed = packInteractionCapsules(activeInteractionStrokes(this));
     if (packed.count === 0) {
       return { ...capsuleState(this), outcome: 'rejected-invalid' };
     }
@@ -496,7 +607,6 @@ export const volumeInteractionOps = {
       volumeInteractionOps.clearInteractionCapsuleBuffer.call(this);
       return { ...capsuleState(this), outcome: 'rejected-runtime' };
     }
-    this.interactionStrokeQueue = queued.queue;
     if (!uploadPackedCapsules(this)) {
       return { ...capsuleState(this), outcome: 'rejected-invalid' };
     }
@@ -507,8 +617,14 @@ export const volumeInteractionOps = {
     ) {
       this.fuelReactionActive = true;
     }
-    volumeInteractionOps.emitInteractionParticles.call(this, stroke);
-    return { ...capsuleState(this), outcome: queued.outcome };
+    depositQueuedFloorStain(this, stroke);
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    const spawnInterval = stroke.kind === 'flamethrower' ? 55 : 90;
+    if (!replacingSustain || now - (this.interactionSustainParticleAt || 0) >= spawnInterval) {
+      volumeInteractionOps.emitInteractionParticles.call(this, stroke);
+      if (sustain) this.interactionSustainParticleAt = now;
+    }
+    return { ...capsuleState(this), outcome };
   },
 
   pickInteractionTarget(

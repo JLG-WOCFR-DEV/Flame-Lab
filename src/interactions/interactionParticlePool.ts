@@ -83,7 +83,7 @@ function particlesPerPoint(
   amountPerSecond: number,
   qualityRole: InteractionParticleQualityRole,
 ): number {
-  const base = kind === 'water' ? 12 : kind === 'flamethrower' ? 10 : kind === 'ignition' ? 6 : 8;
+  const base = kind === 'water' ? 12 : kind === 'flamethrower' ? 16 : kind === 'ignition' ? 6 : 8;
   const roleScale = qualityRole === 'fidelity' ? 1.75 : qualityRole === 'validation' ? 1.35 : 1;
   const amountScale = Math.sqrt(clamp(finiteOr(amountPerSecond, 1), 0.05, 4));
   return Math.max(1, Math.min(20, Math.round(base * roleScale * amountScale)));
@@ -139,26 +139,32 @@ function writeParticle(
   pool.positions[positionOffset + 2] = point.z + jitterZ;
 
   if (kind === 'spark' || kind === 'ember') {
-    const emberScale = kind === 'ember' ? 0.55 : 1;
+    const emberScale = kind === 'ember' ? 0.62 : 1;
     const jet = stroke.kind === 'flamethrower' && stroke.direction
       ? stroke.direction
       : { x: 0, y: 1, z: 0 };
-    const jetSpeed = (4.2 + speedNoise * 5.5) * Math.sqrt(amount) * emberScale;
     if (stroke.kind === 'flamethrower') {
-      pool.positions[positionOffset] += jet.x * 0.04;
-      pool.positions[positionOffset + 1] += jet.y * 0.04;
-      pool.positions[positionOffset + 2] += jet.z * 0.04;
-      pool.velocities[velocityOffset] = jet.x * jetSpeed + jitterX * 2.2 + driftNoise * 0.35;
-      pool.velocities[velocityOffset + 1] = jet.y * jetSpeed + 0.35 * emberScale;
-      pool.velocities[velocityOffset + 2] = jet.z * jetSpeed + jitterZ * 2.2 - driftNoise * 0.28;
+      const stream = clamp(finiteOr(stroke.streamLength, radius * 6), 0.6, 14);
+      const along = stream * (random01(stroke.seed, pointIndex, particleIndex, 4) ** 0.62);
+      const spread = (0.04 + along / stream * 0.22) * radius;
+      pool.positions[positionOffset] += jet.x * along + jitterX * spread * 8;
+      pool.positions[positionOffset + 1] += jet.y * along + 0.02;
+      pool.positions[positionOffset + 2] += jet.z * along + jitterZ * spread * 8;
+      const jetSpeed = (6.8 + speedNoise * 4.4) * Math.sqrt(amount) * emberScale;
+      pool.velocities[velocityOffset] = jet.x * jetSpeed + jitterX * 3.4 + driftNoise * 0.45;
+      pool.velocities[velocityOffset + 1] = jet.y * jetSpeed + 0.12 * emberScale;
+      pool.velocities[velocityOffset + 2] = jet.z * jetSpeed + jitterZ * 3.4 - driftNoise * 0.32;
+      pool.lifetimes[slot] = kind === 'ember'
+        ? 0.28 + speedNoise * 0.32 + along * 0.04
+        : 0.16 + speedNoise * 0.18 + along * 0.03;
     } else {
       pool.velocities[velocityOffset] = (jitterX * 3.5 + driftNoise * 0.45) * emberScale;
       pool.velocities[velocityOffset + 1] = (1.05 + speedNoise * 1.8) * emberScale * Math.sqrt(amount);
       pool.velocities[velocityOffset + 2] = (jitterZ * 3.5 - driftNoise * 0.35) * emberScale;
+      pool.lifetimes[slot] = kind === 'ember'
+        ? 1.15 + speedNoise * 1.15
+        : 0.55 + speedNoise * 0.65;
     }
-    pool.lifetimes[slot] = kind === 'ember'
-      ? 1.15 + speedNoise * 1.15
-      : 0.55 + speedNoise * 0.65;
   } else {
     const lift = radius * (kind === 'water' ? 1.1 : 0.7);
     pool.positions[positionOffset + 1] += lift * (0.55 + speedNoise * 1.15);
@@ -253,8 +259,8 @@ export function stepInteractionParticlePool(
       : kind === INTERACTION_PARTICLE_KIND_CODE.fuel
         ? -2.7
         : kind === INTERACTION_PARTICLE_KIND_CODE.spark
-          ? -1.35
-          : 0.12;
+          ? -0.42
+          : 0.08;
     const drag = Math.exp(-delta * (
       kind === INTERACTION_PARTICLE_KIND_CODE.ember ? 1.25 : 0.65
     ));

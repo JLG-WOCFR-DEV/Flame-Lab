@@ -59,23 +59,34 @@ function strokeVelocity(
   pointIndex: number,
 ): readonly [number, number, number] {
   if (stroke.kind !== 'flamethrower') return [0, 0, 0];
-  const previous = stroke.points[pointIndex - 1];
   let dx = 0;
   let dy = 0;
   let dz = 1;
-  if (previous && finitePoint(previous)) {
-    dx = point.x - previous.x;
-    dy = point.y - previous.y;
-    dz = point.z - previous.z;
-  } else if (stroke.direction) {
+  if (stroke.direction) {
     dx = stroke.direction.x;
     dy = stroke.direction.y;
     dz = stroke.direction.z;
+  } else {
+    const previous = stroke.points[pointIndex - 1];
+    if (previous && finitePoint(previous)) {
+      dx = point.x - previous.x;
+      dy = point.y - previous.y;
+      dz = point.z - previous.z;
+    }
   }
   const length = Math.hypot(dx, dy, dz);
   if (length < 1e-5) return [0, 0, 0];
-  const speed = 2.8 + sanitizeVolumeInteractionSettings(stroke).amountPerSecond * 3.2;
+  const speed = 5.4 + sanitizeVolumeInteractionSettings(stroke).amountPerSecond * 4.2;
   return [dx / length * speed, dy / length * speed, dz / length * speed];
+}
+
+function strokeStreamLength(stroke: InteractionStrokeV1): number {
+  if (stroke.kind !== 'flamethrower') return 0;
+  const requested = Number(stroke.streamLength);
+  if (Number.isFinite(requested) && requested > 0) {
+    return Math.min(14, Math.max(0.6, requested));
+  }
+  return Math.min(14, Math.max(0.6, sanitizeVolumeInteractionSettings(stroke).radius * 6));
 }
 
 export function packedCapsulesHaveVelocity(data: Float32Array, count: number): boolean {
@@ -131,7 +142,7 @@ export function scheduleInteractionCapsulePoints(
  * Fixed layout consumed by the local resolve and the optional jet pass:
  *   vec4 0 = world xyz, radius
  *   vec4 1 = amount/s, kind code, deterministic seed16, simulation time
- *   vec4 2 = jet velocity xyz, unused
+ *   vec4 2 = jet velocity xyz, stream length
  */
 export function packInteractionCapsules(
   strokes: readonly InteractionStrokeV1[],
@@ -159,7 +170,7 @@ export function packInteractionCapsules(
     data[offset + 8] = velocity[0];
     data[offset + 9] = velocity[1];
     data[offset + 10] = velocity[2];
-    data[offset + 11] = 0;
+    data[offset + 11] = strokeStreamLength(stroke);
   }
   const validPointCount = strokes.slice(0, MAX_QUEUED_INTERACTION_STROKES).reduce(
     (total, stroke) => total + (validKind(stroke.kind)

@@ -149,10 +149,11 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
             }
           });
           const edge = min(sampleUVW, vec3(1).sub(sampleUVW));
+          const topAndWalls = min(edge.x, min(edge.z, float(1).sub(sampleUVW.y)));
           density.mulAssign(smoothstep(
             0,
             host.uVolumeEdgeSoftness,
-            min(edge.x, min(edge.y, edge.z)),
+            topAndWalls,
           ));
         },
       );
@@ -189,7 +190,8 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     material.depthWrite = false;
     material.flameSampleNode = tslFn(({ positionRay }: { positionRay: TslNode }) => {
       const { density, temperature, age, fuel } = getVolumeSample({ positionRay });
-      return vec4(density, temperature, age, fuel);
+      const film = fuel.mul(0.36).mul(float(1).sub(smoothstep(0.7, 4.0, temperature)));
+      return vec4(density.add(film), temperature, age, fuel);
     });
     // Fidelity profiles use spatio-temporal ray-start dither. Interactive Safe
     // has no temporal accumulator by default, so a stable midpoint avoids the
@@ -287,7 +289,7 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
           viewDirection.dot(lightDirection).clamp(-1, 1),
           host.uAsymmetry,
         );
-        const fuelAlbedo = vec3(0.16, 0.055, 0.012).mul(volumeSample.w)
+        const fuelAlbedo = vec3(0.38, 0.13, 0.028).mul(volumeSample.w)
           .mul(float(1).sub(volumeSample.y.div(5).clamp(0, 1)));
         scatterColor.assign(
           vec3(density).add(fuelAlbedo).mul(transmission).mul(phase.mul(12.56637)),
@@ -341,8 +343,8 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
         const attenuation = float(400).div(distance.pow(2));
         // Mild sheet boost — keep core readable without blowing the whole plate.
         const sheetBoost = density.mul(2.2).add(temperature.mul(0.22)).add(0.008);
-        const fuelFilm = vec3(0.28, 0.09, 0.02).mul(fuel)
-          .mul(float(1).sub(temperatureLook));
+        const fuelFilm = vec3(0.92, 0.3, 0.05).mul(min(fuel.mul(0.7), float(2.1)))
+          .mul(float(1).sub(temperatureLook.mul(0.55)));
         emissiveColor.assign(color.mul(sheetBoost).mul(attenuation).add(fuelFilm));
       });
       return emissiveColor;
@@ -573,8 +575,8 @@ function createDiagnosticOutputNode(host: VolumeRenderHost, view: VolumeDebugVie
     if (view === 'fuel') {
       const fuel = host.dyeReadNode.sample(uvw).level(0).a
         .div(8).mul(host.uDiagnosticGain).clamp(0, 1);
-      const wet = mix(vec3(0.03, 0.02, 0.01), vec3(0.72, 0.28, 0.04), smoothstep(0.02, 0.55, fuel));
-      color = mix(wet, vec3(1, 0.82, 0.28), smoothstep(0.55, 1, fuel));
+      const wet = mix(vec3(0.03, 0.02, 0.01), vec3(0.86, 0.34, 0.05), smoothstep(0.015, 0.42, fuel));
+      color = mix(wet, vec3(1, 0.84, 0.28), smoothstep(0.42, 1, fuel));
     } else if (view === 'density') {
       const density = host.dyeReadNode.sample(uvw).level(0).r;
       const intensity = float(1).sub(

@@ -40,7 +40,7 @@ import type {
   RigidMotionCampaignArtifact,
   RigidMotionCampaignOptions,
 } from '../volume/rigidMotionValidationCampaign';
-import { assertVolumeProfileSupported, VOLUME_QUALITY_PROFILES } from '../volume/quality';
+import { assertVolumeProfileSupported, shouldPreferLowQuality, VOLUME_QUALITY_PROFILES } from '../volume/quality';
 import type { HighQualityCaptureOptions, SanitizedHighQualityCaptureOptions } from '../volume/highQualityCapture';
 import type {
   LookComparisonCaptureInput,
@@ -73,6 +73,12 @@ interface VolumeFireViewportProps {
   onMetrics: (metrics: VolumeMetrics) => void;
   onEmitterInfo: (info: VolumeEmitterSceneInfo) => void;
   onEmitterTransformStart?: (emitterId: string) => void;
+  onPreferLowQuality?: () => void;
+  allowFallbackLowQuality?: boolean;
+}
+
+function limitedMachineHint(quality: VolumeQuality): string {
+  return quality === 'low' ? '' : ' Sur une machine limitée, passez Qualité → Économe.';
 }
 
 export interface VolumeFireViewportHandle {
@@ -84,6 +90,7 @@ export interface VolumeFireViewportHandle {
   queueInteractionStroke: (
     stroke: InteractionStrokeV1,
   ) => (VolumeInteractionCapsuleState & { outcome: QueueInteractionStrokeOutcome }) | null;
+  releaseInteractionSustain: () => VolumeInteractionCapsuleState | null;
   captureGpuPassProfile: (options?: CaptureGpuPassProfileOptions) => Promise<GpuPassProfileReport>;
   captureHighQualityFrame: (options?: HighQualityCaptureOptions) => Promise<string>;
   captureHighQualityFrameBlob: (options?: HighQualityCaptureOptions) => Promise<{
@@ -206,6 +213,8 @@ function useVolumeFireRuntime({
   onEmitterInfo,
   onEmitterTransformStart,
   onInitialSceneRestored,
+  onPreferLowQuality,
+  allowFallbackLowQuality = false,
 }: VolumeFireViewportProps, forwardedRef: ForwardedRef<VolumeFireViewportHandle>) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controlsRef = useRef(controls);
@@ -217,6 +226,8 @@ function useVolumeFireRuntime({
   const emitterCommandRef = useRef(emitterCommand);
   const initialSceneSnapshotRef = useRef(initialSceneSnapshot ?? null);
   const initialSceneRestoredRef = useRef(onInitialSceneRestored);
+  const preferLowQualityRef = useRef(onPreferLowQuality);
+  const allowFallbackLowQualityRef = useRef(allowFallbackLowQuality);
   const engineRef = useRef<VolumeFireEngine | null>(null);
   const appliedCommandIdRef = useRef(0);
   const runtimeIssueRef = useRef<string[]>([]);
@@ -238,6 +249,8 @@ function useVolumeFireRuntime({
     initialSceneSnapshotRef.current = initialSceneSnapshot ?? null;
   }, [initialSceneSnapshot]);
   useEffect(() => { initialSceneRestoredRef.current = onInitialSceneRestored; }, [onInitialSceneRestored]);
+  useEffect(() => { preferLowQualityRef.current = onPreferLowQuality; }, [onPreferLowQuality]);
+  useEffect(() => { allowFallbackLowQualityRef.current = allowFallbackLowQuality; }, [allowFallbackLowQuality]);
 
   useImperativeHandle(forwardedRef, (): VolumeFireViewportHandle => ({
     isReady: () => engineRef.current !== null,
@@ -274,6 +287,9 @@ function useVolumeFireRuntime({
     ),
     queueInteractionStroke: (stroke) => (
       engineRef.current?.queueInteractionStroke(stroke) ?? null
+    ),
+    releaseInteractionSustain: () => (
+      engineRef.current?.releaseInteractionSustain() ?? null
     ),
     captureGpuPassProfile: async (options) => {
       const engine = engineRef.current;
@@ -1212,9 +1228,13 @@ function useVolumeFireRuntime({
 
       runtimeIssueRef.current = [];
       const runtime = await createGpuRuntime({
+        powerPreference: quality === 'low' ? 'low-power' : 'high-performance',
         onUnexpectedDeviceLoss: (message) => {
           runtimeIssueRef.current.push(`GPUDevice perdu : ${message}`);
-          report({ phase: 'error', message: `GPUDevice perdu : ${message}` });
+          report({
+            phase: 'error',
+            message: `GPUDevice perdu : ${message}.${limitedMachineHint(quality)}`,
+          });
         },
         onUncapturedError: (message) => {
           runtimeIssueRef.current.push(`Erreur WebGPU : ${message}`);
@@ -1224,7 +1244,10 @@ function useVolumeFireRuntime({
           // for compute-driven diagnostics; only device-loss is fatal above.
           const fatal = /device lost|destroyed|out of memory|OOM/i.test(message);
           if (fatal) {
-            report({ phase: 'error', message: `Erreur WebGPU : ${message}` });
+            report({
+              phase: 'error',
+              message: `Erreur WebGPU : ${message}.${limitedMachineHint(quality)}`,
+            });
           } else if (engineRef.current) {
             // Stay ready so user-triggered campaigns can continue after a
             // transient pipeline validation failure.
@@ -1236,6 +1259,28 @@ function useVolumeFireRuntime({
         },
       });
       const { device, capabilities } = runtime;
+      const deviceMemoryGiB = typeof navigator !== 'undefined'
+        ? ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null)
+        : null;
+      if (
+        shouldPreferLowQuality({
+          quality,
+          adapterIsFallback: capabilities.adapterIsFallback,
+          qualityPinnedByQuery: !allowFallbackLowQualityRef.current,
+          deviceMemoryGiB,
+          adapterVendor: capabilities.adapterVendor,
+          adapterDevice: capabilities.adapterDevice,
+          adapterDescription: capabilities.adapterDescription,
+        })
+        && preferLowQualityRef.current
+      ) {
+        report({
+          phase: 'initializing',
+          message: 'Machine limitée détectée · passage au profil Économe…',
+        });
+        preferLowQualityRef.current();
+        return;
+      }
       // Capture the engine for ordered teardown: stop animation + dispose first,
       // then delay GPUDevice.destroy until in-flight timestamp mapAsync settles
       // (React StrictMode double-mount otherwise logs Buffer was unmapped).
@@ -1335,7 +1380,10 @@ function useVolumeFireRuntime({
         : new Error('Erreur inconnue pendant l’initialisation Volume3D.');
       if (initialSceneSnapshotRef.current) initialRestoreNotificationPending = true;
       notifyInitialRestore(failure);
-      report({ phase: 'error', message: failure.message });
+      report({
+        phase: 'error',
+        message: `${failure.message}.${limitedMachineHint(quality)}`.replace('..', '.'),
+      });
       scope.dispose();
     });
 

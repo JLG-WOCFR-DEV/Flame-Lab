@@ -11,6 +11,7 @@ import {
   enqueueInteractionStroke,
   interactionSeedFromId,
   interactionPointForFlamethrower,
+  flamethrowerStreamLength,
   interactionPointForWorldBounds,
   nextInteractionToolIndex,
   quantizeWorldPoint,
@@ -85,6 +86,7 @@ assert.equal(appendInteractionStrokePoint(stroke, [99, 0, 0]).outcome, 'capacity
 
 const nozzle = interactionPointForFlamethrower([0, 1, -2], [0, 0, 1], [0, 1, 4]);
 assert.ok(nozzle[2] > -2 && nozzle[2] < 4, 'the jet origin sits between camera and hit');
+assert.ok(flamethrowerStreamLength(nozzle, [0, 1, 4]) > 2, 'the cone must reach the aimed surface');
 const jet = createInteractionStroke({
   id: 'jet-1',
   kind: 'flamethrower',
@@ -93,11 +95,13 @@ const jet = createInteractionStroke({
   amountPerSecond: 1,
   point: nozzle,
   direction: [0, 0, 1],
+  streamLength: flamethrowerStreamLength(nozzle, [0, 1, 4]),
 });
 assert.ok(jet);
 assert.equal(jet.targetEmitterId, undefined);
 assert.ok(jet.direction);
 assert.equal(jet.direction.z, 1);
+assert.ok((jet.streamLength ?? 0) > 2);
 
 const closeStroke = createInteractionStroke({
   id: 'stroke-2',
@@ -153,6 +157,12 @@ for (const token of [
   'secondary.surface.clientHeight',
   'onContextMenu={(event) => event.preventDefault()}',
   "window.addEventListener('blur', handleBlur)",
+  'onCommit(stroke)',
+  'committedPointCountRef.current',
+  'TOOL_LIVE_NOTICE[tool]',
+  'sustain: true',
+  'releaseInteractionSustain',
+  'commitLiveStroke',
 ]) {
   assert.match(interactionSurfaceSource, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 }

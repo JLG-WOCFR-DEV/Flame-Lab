@@ -3,7 +3,7 @@
  * No GPU volume readback — only adapter/device metadata already available.
  */
 
-import type { BackendMode, GpuCapabilitySnapshot, VolumeMetrics, VolumeQuality } from '../types.ts';
+import { isVolumeQuality, type BackendMode, type GpuCapabilitySnapshot, type VolumeMetrics, type VolumeQuality } from '../types.ts';
 import { FLAME_LAB_VERSION } from '../version.ts';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality.ts';
 
@@ -61,7 +61,7 @@ export interface FlameLabEnvironmentSnapshot {
 }
 
 function qualityProfileSlice(quality: string) {
-  if (quality !== 'safe' && quality !== 'balanced' && quality !== 'reference' && quality !== 'high') {
+  if (!isVolumeQuality(quality)) {
     return null;
   }
   const profile = VOLUME_QUALITY_PROFILES[quality];

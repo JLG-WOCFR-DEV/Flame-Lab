@@ -64,7 +64,7 @@ Paramètres supportés :
 
 ```text
 flameBaseline   quick | standard | stress | soak
-quality         safe | balanced | reference | high
+quality         low | safe | balanced | reference | high
 fixture         teapot | closed-cube | open-plane | cracked-box | fragmented-solids
 iterations      1 → 50
 warmup          0.5 → 30 secondes simulées

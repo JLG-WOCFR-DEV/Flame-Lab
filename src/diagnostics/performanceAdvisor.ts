@@ -145,10 +145,11 @@ export function analyzePerformance(input: PerformanceAdviceInput): PerformanceAd
     severity = 'bad';
     headline = `Surcharge simulation (${overloadFrames} frames · drop ${dropped.toFixed(2)} s).`;
     recommendations.push(
-      'Baisser simulationSpeed ou passer en profil Performance (Safe).',
+      'Baisser simulationSpeed ou passer en profil Économe, puis Fluide.',
       'Réduire pressureIterations (pair, min 2) et max sous-pas déjà bornés à 4.',
     );
-    pushLever('quality-safe', 'Profil Performance · 60 Hz', 'high');
+    pushLever('quality-low', 'Profil Économe · machine limitée', 'high');
+    pushLever('quality-safe', 'Profil Fluide · 60 Hz', 'high');
     pushLever('sim-speed', 'simulationSpeed ≤ 1.0', 'high');
     pushLever('pressure', 'pressureIterations → 2', 'medium');
   } else if (gpuReady && gpuRenderMs >= 14 && gpuDominant === 'render') {
@@ -174,7 +175,8 @@ export function analyzePerformance(input: PerformanceAdviceInput): PerformanceAd
       'Grille plus petite (profil Performance) — coût ~voxels × dispatches.',
     );
     pushLever('pressure', 'pressureIterations ↓', 'high');
-    pushLever('quality-grid', 'Profil Performance (grille 64³×2)', 'high');
+    pushLever('quality-low', 'Profil Économe (grille 40×40×80)', 'high');
+    pushLever('quality-grid', 'Profil Fluide (grille 64×64×128)', 'high');
     pushLever('samples', 'surfaceSampleCount / émetteurs ↓', 'medium');
   } else if (
     frameIntervalP95Ms > 22
@@ -218,7 +220,9 @@ export function analyzePerformance(input: PerformanceAdviceInput): PerformanceAd
     recommendations.push(
       'Comparer gpuCompute vs gpuRender dans le HUD étendu.',
       'Snapshot JSON via Copier / getPerformanceSnapshot() pour triage agent.',
+      'Sur une machine limitée, passer Qualité → Économe.',
     );
+    pushLever('quality-low', 'Profil Économe · machine limitée', 'high');
     pushLever('snapshot', 'getPerformanceSnapshot() + qualityProfile', 'low');
   } else {
     bottleneck = 'balanced';

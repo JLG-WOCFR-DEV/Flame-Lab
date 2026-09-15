@@ -1,13 +1,14 @@
-import type {
-  VolumeControls,
-  VolumeEmitterLifecycleState,
-  VolumeEmitterSceneInfo,
-  VolumeFieldMigrationMode,
-  VolumeQuality,
-  VolumeSceneDocument,
-  VolumeSceneEmitterSnapshot,
-  VolumeSceneTransformSnapshot,
-} from '../types';
+import {
+  VOLUME_QUALITY_VALUES,
+  type VolumeControls,
+  type VolumeEmitterLifecycleState,
+  type VolumeEmitterSceneInfo,
+  type VolumeFieldMigrationMode,
+  type VolumeQuality,
+  type VolumeSceneDocument,
+  type VolumeSceneEmitterSnapshot,
+  type VolumeSceneTransformSnapshot,
+} from '../types.ts';
 import {
   DEFAULT_VOLUME_REALISM,
   sanitizeVolumeRealismModelId,
@@ -31,7 +32,7 @@ export const VOLUME_SCENE_SCHEMA_VERSION = 3 as const;
 /** Historical scenes must not become combustible merely because they were opened. */
 const MIGRATED_SURFACE_MATERIAL = createSurfaceMaterialAuthorState('non-combustible-v1');
 
-const QUALITY_VALUES = new Set<VolumeQuality>(['safe', 'balanced', 'reference', 'high']);
+const QUALITY_VALUES = new Set<VolumeQuality>(VOLUME_QUALITY_VALUES);
 const MIGRATION_VALUES = new Set<VolumeFieldMigrationMode>(['reset', 'stretch', 'conservative']);
 const LIFECYCLE_VALUES = new Set<VolumeEmitterLifecycleState>([
   'off',

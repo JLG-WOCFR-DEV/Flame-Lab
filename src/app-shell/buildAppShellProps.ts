@@ -82,6 +82,8 @@ export interface BuildAppShellPropsInput {
   setVolumeCaptureToken: Dispatch<SetStateAction<number>>;
   updatePlanarControl: <Key extends keyof FlameControls>(key: Key, value: FlameControls[Key]) => void;
   updateVolumeControl: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void;
+  onPreferLowQuality?: () => void;
+  allowFallbackLowQuality?: boolean;
 }
 
 /** Pure props assembly for AppShell — keeps App.tsx under the architecture line budget. */
@@ -116,6 +118,8 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
     setVolumeCaptureToken,
     updatePlanarControl,
     updateVolumeControl,
+    onPreferLowQuality,
+    allowFallbackLowQuality,
   } = input;
 
   return {
@@ -266,6 +270,8 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       onCameraFollowChange: (enabled) => updateVolumeControl('cameraFollowEmitter', enabled),
       createDebugSnapshot,
       setStatus,
+      onPreferLowQuality,
+      allowFallbackLowQuality,
     },
     controls: {
       isVolume,

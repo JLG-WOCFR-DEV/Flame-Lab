@@ -170,7 +170,12 @@ export interface RuntimeStatus {
 }
 
 export type BackendMode = 'planar2d' | 'volume3d';
-export type VolumeQuality = 'safe' | 'balanced' | 'reference' | 'high';
+export const VOLUME_QUALITY_VALUES = ['low', 'safe', 'balanced', 'reference', 'high'] as const;
+export type VolumeQuality = (typeof VOLUME_QUALITY_VALUES)[number];
+export function isVolumeQuality(value: unknown): value is VolumeQuality {
+  return typeof value === 'string'
+    && (VOLUME_QUALITY_VALUES as readonly string[]).includes(value);
+}
 export type VolumeApertureStabilizationPreset = 'precise' | 'balanced' | 'robust' | 'custom';
 export type VolumeSmallCellStabilizationMode =
   | 'clamp'

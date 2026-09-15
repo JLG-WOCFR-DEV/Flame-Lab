@@ -9,6 +9,7 @@ export interface GpuRuntime {
 interface GpuRuntimeCallbacks {
   onUnexpectedDeviceLoss: (message: string) => void;
   onUncapturedError: (message: string) => void;
+  powerPreference?: GPUPowerPreference;
 }
 
 const REQUIRED_LIMITS = {
@@ -89,6 +90,7 @@ function createCapabilitySnapshot(
 export async function createGpuRuntime({
   onUnexpectedDeviceLoss,
   onUncapturedError,
+  powerPreference,
 }: GpuRuntimeCallbacks): Promise<GpuRuntime> {
   if (!window.isSecureContext) {
     throw new Error('WebGPU exige HTTPS ou localhost.');
@@ -98,7 +100,7 @@ export async function createGpuRuntime({
   }
 
   const adapter = await navigator.gpu.requestAdapter({
-    powerPreference: 'high-performance',
+    powerPreference: powerPreference ?? 'high-performance',
   });
   if (!adapter) {
     throw new Error('Aucun adaptateur WebGPU compatible n’a été trouvé.');

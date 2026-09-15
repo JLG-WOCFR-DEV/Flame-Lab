@@ -10,7 +10,10 @@ import {
 import {
   appendInteractionStrokePoint,
   createInteractionStroke,
+  flamethrowerStreamLength,
   interactionPointForFlamethrower,
+  normalizeInteractionDirection,
+  quantizeWorldPoint,
   type InteractionStrokeV1,
   type VolumeInteractionHit,
   type VolumeInteractionSettings,
@@ -28,10 +31,17 @@ interface ViewportInteractionSurfaceProps {
 }
 
 const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
-  ignition: 'Cliquez ou tracez sur un objet, le sol ou une flaque pour l’allumer. ⌥ ou clic droit contrôle la caméra.',
-  water: 'Cliquez ou tracez pour refroidir visuellement. ⌥ ou clic droit contrôle la caméra.',
-  'liquid-fuel': 'Tracez au sol pour déposer du carburant. Allumez-le ensuite pour que la flamme avance. ⌥ ou clic droit contrôle la caméra.',
-  flamethrower: 'Cliquez ou tracez, puis relâchez pour projeter un jet enflammé. Le fluide emporte le carburant. ⌥ ou clic droit contrôle la caméra.',
+  ignition: 'Cliquez et maintenez sur un objet, le sol ou une flaque pour l’allumer. ⌥ ou clic droit contrôle la caméra.',
+  water: 'Tracez au sol pour laisser une flaque visuelle et refroidir. Pas d’extinction physique. ⌥ ou clic droit contrôle la caméra.',
+  'liquid-fuel': 'Tracez au sol : le film apparaît sous le curseur. Allumez-le ensuite pour que la flamme avance. ⌥ ou clic droit contrôle la caméra.',
+  flamethrower: 'Cliquez et maintenez vers le sol ou un objet. Le jet part de la vue et allume le carburant à l’impact. ⌥ ou clic droit contrôle la caméra.',
+};
+
+const TOOL_LIVE_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
+  ignition: 'Chaleur locale en cours… Échap annule le geste et revient à Sélection.',
+  water: 'Flaque visuelle en cours… Échap annule le geste et revient à Sélection.',
+  'liquid-fuel': 'Dépôt de carburant en cours… Échap annule le geste et revient à Sélection.',
+  flamethrower: 'Jet en cours… Échap annule le geste et revient à Sélection.',
 };
 
 function strokePointForHit(
@@ -40,6 +50,39 @@ function strokePointForHit(
 ): readonly [number, number, number] {
   if (tool !== 'flamethrower') return hit.point;
   return interactionPointForFlamethrower(hit.origin, hit.direction, hit.point);
+}
+
+function withStrokeAim(
+  stroke: InteractionStrokeV1,
+  tool: Exclude<VolumeInteractionTool, 'select'>,
+  hit: VolumeInteractionHit,
+): InteractionStrokeV1 {
+  const direction = normalizeInteractionDirection(hit.direction) ?? stroke.direction;
+  if (tool !== 'flamethrower') {
+    return direction ? { ...stroke, direction } : stroke;
+  }
+  const nozzle = strokePointForHit(tool, hit);
+  return {
+    ...stroke,
+    ...(direction ? { direction } : {}),
+    streamLength: flamethrowerStreamLength(nozzle, hit.point),
+  };
+}
+
+function commitLiveStroke(
+  tool: Exclude<VolumeInteractionTool, 'select'>,
+  hit: VolumeInteractionHit,
+  stroke: InteractionStrokeV1,
+  onCommit: (stroke: InteractionStrokeV1) => void,
+): void {
+  const point = quantizeWorldPoint(strokePointForHit(tool, hit));
+  if (!point) return;
+  const aimed = withStrokeAim({ ...stroke, points: [point] }, tool, hit);
+  onCommit({
+    ...aimed,
+    points: [point],
+    sustain: true,
+  });
 }
 
 export function ViewportInteractionSurface({
@@ -54,6 +97,7 @@ export function ViewportInteractionSurface({
   const previewRef = useRef<HTMLDivElement | null>(null);
   const ownerPointerRef = useRef<number | null>(null);
   const strokeRef = useRef<InteractionStrokeV1 | null>(null);
+  const committedPointCountRef = useRef(0);
   const strokeSerialRef = useRef(0);
   const previewFrameRef = useRef<number | null>(null);
   const pendingPreviewRef = useRef<{ clientX: number; clientY: number } | null>(null);
@@ -74,6 +118,8 @@ export function ViewportInteractionSurface({
     const surface = surfaceRef.current;
     ownerPointerRef.current = null;
     strokeRef.current = null;
+    committedPointCountRef.current = 0;
+    volumeRef.current?.releaseInteractionSustain();
     if (owner !== null && surface?.hasPointerCapture(owner)) {
       try {
         surface.releasePointerCapture(owner);
@@ -81,7 +127,7 @@ export function ViewportInteractionSurface({
         // The browser may already have released capture during device/window loss.
       }
     }
-  }, []);
+  }, [volumeRef]);
 
   const finishSecondaryCameraGesture = useCallback(() => {
     const gesture = secondaryCameraGestureRef.current;
@@ -234,6 +280,7 @@ export function ViewportInteractionSurface({
     }
     strokeSerialRef.current += 1;
     const id = `interaction-${String(strokeSerialRef.current).padStart(6, '0')}`;
+    const nozzleOrHit = strokePointForHit(tool, hit);
     const stroke = createInteractionStroke({
       id,
       kind: tool,
@@ -241,15 +288,21 @@ export function ViewportInteractionSurface({
       targetEmitterId: hit.emitterId,
       radius: settings.radius,
       amountPerSecond: settings.amountPerSecond,
-      point: strokePointForHit(tool, hit),
+      point: nozzleOrHit,
       direction: hit.direction,
+      streamLength: tool === 'flamethrower'
+        ? flamethrowerStreamLength(nozzleOrHit, hit.point)
+        : undefined,
+      sustain: true,
     });
     if (!stroke) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     ownerPointerRef.current = event.pointerId;
     strokeRef.current = stroke;
-    onNotice('Geste en cours… relâchez pour appliquer. Échap annule et revient à Sélection.');
+    committedPointCountRef.current = stroke.points.length;
+    onCommit(stroke);
+    onNotice(TOOL_LIVE_NOTICE[tool]);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -274,23 +327,27 @@ export function ViewportInteractionSurface({
     const hit = renderPreview(event.clientX, event.clientY);
     const stroke = strokeRef.current;
     if (!hit || !stroke) return;
-    strokeRef.current = appendInteractionStrokePoint(stroke, strokePointForHit(tool, hit)).stroke;
+    const aimed = withStrokeAim(stroke, tool, hit);
+    const appended = appendInteractionStrokePoint(aimed, strokePointForHit(tool, hit));
+    strokeRef.current = appended.stroke;
+    committedPointCountRef.current = appended.stroke.points.length;
+    commitLiveStroke(tool, hit, appended.stroke, onCommit);
   };
 
-  const finishGesture = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {
+  const finishGesture = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (secondaryCameraGestureRef.current?.pointerId === event.pointerId) {
       finishSecondaryCameraGesture();
       return;
     }
     if (ownerPointerRef.current !== event.pointerId) return;
-    const stroke = strokeRef.current;
     ownerPointerRef.current = null;
     strokeRef.current = null;
+    committedPointCountRef.current = 0;
+    volumeRef.current?.releaseInteractionSustain();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (commit && stroke) onCommit(stroke);
-    else onNotice(TOOL_READY_NOTICE[tool]);
+    onNotice(TOOL_READY_NOTICE[tool]);
   };
 
   const previewStyle = { '--interaction-preview-radius': settings.radius } as CSSProperties;
@@ -302,9 +359,9 @@ export function ViewportInteractionSurface({
       aria-hidden="true"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={(event) => finishGesture(event, true)}
-      onPointerCancel={(event) => finishGesture(event, false)}
-      onLostPointerCapture={(event) => finishGesture(event, false)}
+      onPointerUp={finishGesture}
+      onPointerCancel={finishGesture}
+      onLostPointerCapture={finishGesture}
       onContextMenu={(event) => event.preventDefault()}
       onPointerLeave={() => {
         if (ownerPointerRef.current === null && secondaryCameraGestureRef.current === null) hidePreview();

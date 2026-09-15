@@ -97,6 +97,7 @@ const packedJet = packInteractionCapsules([jetStroke]);
 assert.equal(packedJet.data[5], 4, 'flamethrower kind code');
 assert.ok(packedCapsulesHaveVelocity(packedJet.data, packedJet.count));
 assert.ok(packedJet.data[10] > 0, 'first jet capsule uses the stored direction');
+assert.ok(packedJet.data[11] > 0, 'jet capsules store the stream length in w');
 
 const firstDrain = consumeInteractionCapsulePoints([ignition, fuel], 3);
 assert.equal(firstDrain.consumedPointCount, 3);
@@ -309,6 +310,39 @@ jetHost.interactionVelocityInjectPass.dispose = () => { throw new Error('already
 jetHost.interactionVelocityCommitPass.dispose = () => { jetCommitDisposed = true; };
 volumeInteractionOps.clearInteractionCapsuleBuffer.call(jetHost);
 assert.equal(jetCommitDisposed, true, 'a failing disposer must not skip later GPU resources');
+
+const sustainHost = makeHost();
+await volumeInteractionOps.prepareInteractiveMaterials.call(sustainHost);
+const heldJet = makeStroke({
+  id: 'held-jet',
+  kind: 'flamethrower',
+  pointCount: 1,
+  offset: 5,
+});
+heldJet.direction = { x: 0, y: -1, z: 0 };
+heldJet.streamLength = 4.5;
+heldJet.sustain = true;
+const held = volumeInteractionOps.queueInteractionStroke.call(sustainHost, heldJet);
+assert.equal(held.outcome, 'enqueued');
+assert.equal(held.activeCapsules, 1);
+const stillHeld = volumeInteractionOps.consumeInteractionCapsules.call(sustainHost);
+assert.equal(stillHeld.activeCapsules, 1, 'a held flamethrower must keep its cone until release');
+assert.ok(stillHeld.appliedPointCount > 0);
+const released = volumeInteractionOps.releaseInteractionSustain.call(sustainHost);
+assert.equal(released.activeCapsules, 1, 'release keeps one last capsule so a click still applies');
+assert.equal(released.queuedStrokes, 1);
+const drained = volumeInteractionOps.consumeInteractionCapsules.call(sustainHost);
+assert.equal(drained.activeCapsules, 0);
+assert.equal(drained.queuedStrokes, 0);
+
+const lowHost = makeHost();
+lowHost.profile = { role: 'interactive', interactionParticles: false };
+const compileBeforeLow = hostRenderCompileCount;
+const lowWarm = await volumeInteractionOps.prepareInteractiveMaterials.call(lowHost);
+assert.equal(lowWarm.warmupStatus, 'ready');
+assert.equal(lowWarm.allocated, true, 'Économe still warms the capsule resolve');
+assert.equal(lowWarm.particleAllocated, false, 'Économe must skip the particle InstancedMesh');
+assert.equal(hostRenderCompileCount, compileBeforeLow, 'Économe must not compile the particle mesh');
 
 console.log(
   '[interaction-capsules:behavior] layout fixe, équité, préchauffage sans voxel, drain et libération vérifiés.',

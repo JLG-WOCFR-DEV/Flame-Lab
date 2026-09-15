@@ -13,6 +13,7 @@ import { VOLUME_QUALITY_PROFILES } from '../src/volume/quality.ts';
 assert.equal(MIN_VOLUME_RAY_STEPS, 8);
 assert.equal(MAX_VOLUME_RAY_STEPS, 256);
 assert.equal(DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS, 96);
+assert.equal(VOLUME_QUALITY_PROFILES.low.defaultRaySteps, 16);
 assert.equal(VOLUME_QUALITY_PROFILES.safe.defaultRaySteps, 40);
 assert.equal(VOLUME_QUALITY_PROFILES.balanced.defaultRaySteps, 56);
 assert.equal(VOLUME_QUALITY_PROFILES.reference.defaultRaySteps, 64);

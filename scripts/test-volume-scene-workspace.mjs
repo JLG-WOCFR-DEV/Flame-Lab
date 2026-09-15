@@ -99,6 +99,12 @@ assert.equal(highControls.sharpen, highProfile.defaultSharpen);
 assert.equal(sourceControls.sharpen, false);
 assert.equal(sourceControls.toneLut, 0.5);
 assert.equal(
+  controlsForVolumeQuality(sourceControls, 'low').raySteps,
+  VOLUME_QUALITY_PROFILES.low.defaultRaySteps,
+);
+assert.equal(VOLUME_QUALITY_PROFILES.low.studioFloorFilm, false);
+assert.equal(VOLUME_QUALITY_PROFILES.low.maxSimulationSubsteps, 1);
+assert.equal(
   controlsForVolumeQuality(sourceControls, 'safe').sharpen,
   VOLUME_QUALITY_PROFILES.safe.defaultSharpen,
 );

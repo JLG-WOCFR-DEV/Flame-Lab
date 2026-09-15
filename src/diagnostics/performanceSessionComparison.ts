@@ -1,3 +1,4 @@
+import { VOLUME_QUALITY_VALUES } from '../types.ts';
 import {
   DEFAULT_PERFORMANCE_SESSION_MAX_SAMPLES,
   MAX_PERFORMANCE_SESSION_MARKERS,
@@ -132,6 +133,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const BACKENDS = ['volume3d', 'planar2d'] as const;
 const QUALITIES = ['safe', 'balanced', 'reference', 'high'] as const;
+const QUALITY_ENUM = VOLUME_QUALITY_VALUES;
 const GPU_TIMING_STATUSES = ['unavailable', 'warming', 'active', 'error'] as const;
 const MARKER_KINDS = ['manual', 'backend', 'quality', 'phase', 'budget'] as const;
 const RUNTIME_EVENT_KINDS = [
@@ -255,7 +257,7 @@ function cloneContext(value: unknown): PerformanceSessionContext | null {
     backend: enumValue(source.backend, 'context.backend', BACKENDS),
     quality: source.quality === null
       ? null
-      : enumValue(source.quality, 'context.quality', QUALITIES),
+      : enumValue(source.quality, 'context.quality', QUALITY_ENUM),
     gridKey: boundedString(source.gridKey, 'context.gridKey', 80),
     viewportKey: nullableString(source.viewportKey, 'context.viewportKey', 80),
     scenarioKey: nullableString(source.scenarioKey, 'context.scenarioKey', 120),
@@ -338,7 +340,7 @@ function cloneSample(value: unknown, index: number): PerformanceSessionSample {
     backend: enumValue(source.backend, `${path}.backend`, BACKENDS),
     quality: source.quality === null
       ? null
-      : enumValue(source.quality, `${path}.quality`, QUALITIES),
+      : enumValue(source.quality, `${path}.quality`, QUALITY_ENUM),
     phase: source.phase === null ? null : boundedString(source.phase, `${path}.phase`, 80),
     fps: number('fps'),
     frameCpuMs: number('frameCpuMs'),

@@ -1,4 +1,4 @@
-import type { VolumeControls, VolumeMetrics, VolumeQuality } from '../types';
+import { VOLUME_QUALITY_VALUES, type VolumeControls, type VolumeMetrics, type VolumeQuality } from '../types.ts';
 import { FLAME_LAB_VERSION } from '../version.ts';
 import type { VolumeRigidMotionBoundaryDiagnosticReport } from './rigidMotionBoundaryDiagnostics';
 import {
@@ -852,7 +852,7 @@ const TRAJECTORY_PRESETS = new Set<RigidMotionTrajectoryPreset>([
   'combined',
 ]);
 
-const QUALITIES = new Set<VolumeQuality>(['safe', 'balanced', 'reference', 'high']);
+const QUALITIES = new Set<VolumeQuality>(VOLUME_QUALITY_VALUES);
 
 /** Default smoke matrix for macOS / local browser validation (current quality). */
 export const RIGID_MOTION_CAMPAIGN_SMOKE_PRESETS: readonly RigidMotionTrajectoryPreset[] = [

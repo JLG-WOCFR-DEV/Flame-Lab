@@ -21,6 +21,18 @@ assert.equal(light.band, 'light', `expected light got ${light.band} score ${ligh
 assert.equal(light.compactLabel, 'léger');
 assert.equal(light.label, 'GPU léger');
 
+const survival = estimateGpuCostHint('low', {
+  raySteps: 16,
+  renderScale: 0.28,
+  pressureIterations: 2,
+  simulationQuality: 1,
+  temporalDenoise: false,
+  denoise: false,
+  bloom: false,
+});
+assert.equal(survival.band, 'light');
+assert.ok(survival.score <= light.score);
+
 const heavy = estimateGpuCostHint('high', {
   raySteps: 48,
   renderScale: 0.9,

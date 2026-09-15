@@ -37,13 +37,14 @@ import {
   createRuntimeMetricsStore,
   type RuntimeMetricsStore,
 } from './metrics/runtimeMetricsStore';
-import type {
-  BackendMode,
-  FlameControls,
-  RuntimeStatus,
-  VolumeControls,
-  VolumeFieldMigrationMode,
-  VolumeQuality,
+import {
+  isVolumeQuality,
+  type BackendMode,
+  type FlameControls,
+  type RuntimeStatus,
+  type VolumeControls,
+  type VolumeFieldMigrationMode,
+  type VolumeQuality,
 } from './types';
 import { VOLUME_INTERACTIVE_QUALITY } from './volume/quality';
 import { parseRigidMotionCampaignQuery } from './volume/rigidMotionValidationCampaign';
@@ -64,15 +65,19 @@ const RIGID_MOTION_CAMPAIGN_AUTORUN = typeof window !== 'undefined'
 function initialVolumeQualityFromQuery(): VolumeQuality | null {
   if (typeof window === 'undefined') return null;
   const quality = new URLSearchParams(window.location.search).get('quality');
-  if (quality === 'safe' || quality === 'balanced' || quality === 'reference' || quality === 'high') {
-    return quality;
-  }
-  return null;
+  return isVolumeQuality(quality) ? quality : null;
 }
+
+const QUERY_VOLUME_QUALITY = initialVolumeQualityFromQuery();
+const QUALITY_PINNED_BY_QUERY = Boolean(
+  BROWSER_BASELINE_AUTORUN?.quality
+  || RIGID_MOTION_CAMPAIGN_AUTORUN?.quality
+  || QUERY_VOLUME_QUALITY,
+);
 
 const INITIAL_VOLUME_QUALITY: VolumeQuality = BROWSER_BASELINE_AUTORUN?.quality
   ?? RIGID_MOTION_CAMPAIGN_AUTORUN?.quality
-  ?? initialVolumeQualityFromQuery()
+  ?? QUERY_VOLUME_QUALITY
   ?? VOLUME_INTERACTIVE_QUALITY;
 
 const STRUCTURAL_VOLUME_CONTROL_KEYS = new Set<keyof VolumeControls>([
@@ -108,6 +113,10 @@ export function App() {
     controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, INITIAL_VOLUME_QUALITY)
   ));
   const [volumeQuality, setVolumeQuality] = useState<VolumeQuality>(INITIAL_VOLUME_QUALITY);
+  const preferLowQuality = useCallback(() => {
+    setVolumeQuality('low');
+    setVolumeControls((controls) => controlsForVolumeQuality(controls, 'low'));
+  }, []);
   const [volumeRequestedRealism, setVolumeRequestedRealism] = useState<VolumeRealismModelId>(
     DEFAULT_VOLUME_REALISM,
   );
@@ -315,6 +324,8 @@ export function App() {
         setVolumeCaptureToken,
         updatePlanarControl,
         updateVolumeControl,
+        onPreferLowQuality: preferLowQuality,
+        allowFallbackLowQuality: !QUALITY_PINNED_BY_QUERY,
       })}
     />
   );

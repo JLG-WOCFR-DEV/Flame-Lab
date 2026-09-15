@@ -253,19 +253,19 @@ try {
   await window.locator('.viewport-interaction-palette[data-preparing="false"]').waitFor({ state: 'visible' });
   const jetSurface = window.locator('.viewport-interaction-surface[data-tool="flamethrower"]');
   const jetBefore = await window.evaluate(() => window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0);
-  await interactionPalette.getByText(/puis relâchez pour projeter/i).waitFor({ state: 'visible' });
+  await interactionPalette.getByText(/maintenez vers le sol/i).waitFor({ state: 'visible' });
   await window.mouse.move(interactionBounds.x + interactionBounds.width * 0.5,
     interactionBounds.y + interactionBounds.height * 0.535);
   await window.mouse.down();
-  await window.waitForTimeout(150);
-  assert.equal(await window.evaluate(() => window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0), jetBefore,
-    'this alpha applies a jet gesture only on release');
+  await window.waitForFunction((before) => (
+    (window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0) > before
+  ), jetBefore);
   await window.evaluate(() => window.dispatchEvent(new Event('blur')));
   await window.mouse.up();
   await window.evaluate(() => window.dispatchEvent(new Event('focus')));
   await window.waitForTimeout(200);
-  assert.equal(await window.evaluate(() => window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0), jetBefore,
-    'losing focus must cancel an uncommitted jet gesture');
+  const afterCancelledHold = await window.evaluate(() => window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0);
+  assert.ok(afterCancelledHold > jetBefore, 'a live jet applies on press and keeps already-applied points after blur');
   await jetSurface.click({ position: { x: interactionBounds.width * 0.5, y: interactionBounds.height * 0.535 } });
   await window.waitForFunction((before) => (
     (window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0) > before

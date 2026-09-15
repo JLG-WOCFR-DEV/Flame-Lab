@@ -37,7 +37,7 @@ interface VolumeSceneDocumentV3 {
   schemaVersion: 3;
   appVersion: string;
   savedAt: string;
-  quality: 'safe' | 'balanced' | 'reference' | 'high';
+  quality: 'low' | 'safe' | 'balanced' | 'reference' | 'high';
   realism: {
     requested: 'visual-vfx-v1' | 'surface-causal-v1' | 'reactive-volume-v1';
     modelVersion: 'visual-vfx-v1' | 'surface-causal-v1' | 'reactive-volume-v1';

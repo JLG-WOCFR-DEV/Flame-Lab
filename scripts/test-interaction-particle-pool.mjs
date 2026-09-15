@@ -50,6 +50,7 @@ function stroke(kind, id = `stroke-${kind}`) {
     amountPerSecond: 1.25,
     point: [0, 1, 0],
     direction: [0, 0, 1],
+    streamLength: 3.2,
   });
   assert.ok(jet);
   const spawned = spawnInteractionStrokeParticles(pool, jet);

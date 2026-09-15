@@ -51,7 +51,7 @@ l’implémentation thermochimique GPU. Un run macOS ne la clôt pas.
 Retenir l’option B. Les deux axes sont :
 
 ```text
-quality          safe | balanced | reference | high
+quality          low | safe | balanced | reference | high
 requestedRealism visual-vfx-v1 | surface-causal-v1 | reactive-volume-v1
 ```
 

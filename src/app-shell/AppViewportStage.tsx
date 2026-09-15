@@ -95,6 +95,8 @@ export interface AppViewportStageProps {
   onCameraFollowChange?: (enabled: boolean) => void;
   createDebugSnapshot(): AgentDebugSnapshot;
   setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
+  onPreferLowQuality?: () => void;
+  allowFallbackLowQuality?: boolean;
 }
 
 function BackendViewportFallback() {
@@ -238,6 +240,8 @@ export function AppViewportStage({
   onCameraFollowChange,
   createDebugSnapshot,
   setStatus,
+  onPreferLowQuality,
+  allowFallbackLowQuality = false,
 }: AppViewportStageProps) {
   const isVolume = backend === 'volume3d';
   const quietChrome = audienceMode === 'creation';
@@ -353,7 +357,7 @@ export function AppViewportStage({
     if (stroke.kind === 'flamethrower') {
       setInteractionNotice(
         localQueued
-          ? `Lance-flammes · jet de carburant enflammé${particleFeedback}. Le fluide emporte la flamme ; le carburant non brûlé peut allumer une flaque.`
+          ? `Lance-flammes · jet de carburant enflammé${particleFeedback}. Le cône va jusqu’à l’impact ; le carburant non brûlé peut allumer une flaque.`
           : 'Lance-flammes indisponible tant que le VFX local n’est pas prêt.',
       );
       return;
@@ -430,6 +434,8 @@ export function AppViewportStage({
               const name = state.emitterScene.emitters.find((item) => item.id === emitterId)?.model.name;
               history.record(`Déplacer ${name ?? 'un émetteur'}`, `emitter:${emitterId}:transform`);
             }}
+            onPreferLowQuality={onPreferLowQuality}
+            allowFallbackLowQuality={allowFallbackLowQuality}
           />
         ) : (
           <FlameViewport

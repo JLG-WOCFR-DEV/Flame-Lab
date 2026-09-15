@@ -39,9 +39,9 @@ const TOOL_ITEMS: readonly {
 }[] = [
   { id: 'select', label: 'Sélection', icon: 'pointer', tip: 'Sélection et caméra' },
   { id: 'ignition', label: 'Allumer', icon: 'flame', tip: 'Allumer un objet ou le carburant au sol' },
-  { id: 'water', label: 'Eau', icon: 'droplet', tip: 'Refroidissement visuel, sans extinction physique' },
-  { id: 'liquid-fuel', label: 'Carburant', icon: 'beaker', tip: 'Déposer un film de carburant au sol. Il ne s’enflamme pas tout seul.' },
-  { id: 'flamethrower', label: 'Lance', icon: 'spray', tip: 'Projeter un jet de carburant enflammé. Le fluide emporte la flamme.' },
+  { id: 'water', label: 'Eau', icon: 'droplet', tip: 'Flaque visuelle et refroidissement, sans extinction physique' },
+  { id: 'liquid-fuel', label: 'Carburant', icon: 'beaker', tip: 'Déposer un film visible au sol. Il ne s’enflamme pas tout seul.' },
+  { id: 'flamethrower', label: 'Lance', icon: 'spray', tip: 'Maintenir pour projeter un jet enflammé vers la cible.' },
 ] as const;
 
 function isEditableTarget(target: EventTarget | null): boolean {

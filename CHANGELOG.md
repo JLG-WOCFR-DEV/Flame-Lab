@@ -1,4 +1,34 @@
-# Changelog
+## 0.6.6-alpha.3 — flaques Économe et repli machine faible — 2026-09-15
+
+- En **Économe**, le plancher n’utilise plus un matériau gris nu : une albedo
+  CPU 128² (ardoise, film d’huile, flaque humide) reste visible sans échantillonner
+  le volume 3D. Eau, carburant et lance y déposent ; Fluide et plus gardent le
+  film TSL + tache d’eau seule. Ce n’est pas une flaque SPH.
+- Le repli auto Fluide → Économe couvre aussi un adaptateur logiciel
+  (SwiftShader / WARP / llvmpipe) et une RAM `deviceMemory` ≤ 2 Gio, toujours
+  sauf qualité déjà figée par l’URL ou une campagne. Heuristique, pas une
+  certification toaster.
+
+## 0.6.6-alpha.3 — profil Économe — 2026-09-15
+
+- Nouveau profil Qualité **Économe** (`low`) : grille 40×40×80, 16 pas de
+  raymarch, DPR 1, un seul sous-pas, sans IBL, sans film GPU au sol, sans
+  particules d’interaction. Le resolve local (allumer / eau / carburant /
+  lance) reste actif. Ce n’est pas une certification machine faible.
+- Un adaptateur WebGPU de repli bascule Fluide vers Économe, sauf si l’URL
+  ou une campagne fixe déjà `quality`. Perte de device : l’UI propose
+  Économe.
+
+## 0.6.6-alpha.3 — flaques au sol et lance-flammes continu — 2026-09-15
+
+- Carburant et eau se lisent sur le plancher du domaine : le film `dye.a` n’est
+  plus atténué au sol, et l’eau laisse une tache visuelle 2D qui s’évapore
+  lentement. Ce n’est pas une flaque SPH ni une extinction physique.
+- Allumer, Eau, Carburant et Lance s’appliquent pendant le maintien, pas au
+  relâchement. La capsule GPU du lance-flammes reste tant que le clic est
+  enfoncé : cône vers l’impact, plus chaud, jet aligné, sans sphère à la
+  buse.
+- Fond recommandé inchangé : Studio `#151d25` sans motif.
 
 ## 0.6.6-alpha.3 — contraste des menus natifs — 2026-09-13
 

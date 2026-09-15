@@ -110,6 +110,7 @@ import {
 import { emptySpaceThresholdsForHybrid } from './emptySpaceSkip';
 import { toneLutContrast, toneLutLift } from './toneLut';
 import {
+  hybridSubstepCapForProfile,
   VOLUME_SCALAR_STORAGE_FORMAT,
 } from './quality';
 import {
@@ -154,6 +155,13 @@ import {
 } from './engine/volumeInteractionOps';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
+import {
+  FLOOR_STAIN_ALBEDO_RESOLUTION,
+  createFloorStainModel,
+  floorStainPlateScale,
+  resetFloorStain,
+  syncFloorStainRgba,
+} from '../interactions/floorStainModel';
 // deterministicBake is loaded via dynamic import in bakeDeterministicFlipbook
 // (explicit user export only); keep it out of the static viewport chunk.
 import { sanitizeHighQualityCaptureOptions } from './highQualityCapture';
@@ -412,7 +420,7 @@ class VolumeFireEngineImpl {
       raySteps: this.controlsSnapshot?.raySteps ?? 22,
       pressureIterations: this.controlsSnapshot?.pressureIterations ?? 2,
       renderScale: this.controlsSnapshot?.renderScale ?? 0.58,
-      maxSubstepsCap: MAX_SIMULATION_STEPS,
+      maxSubstepsCap: hybridSubstepCapForProfile(this.profile, MAX_SIMULATION_STEPS),
     });
     this.lastEffectiveRaySteps = this.hybridBudget.effectiveRaySteps;
     this.adaptiveRayActive = false;
@@ -475,6 +483,8 @@ class VolumeFireEngineImpl {
     this.fuelReactionActive = false;
     this.combustFuelPass = null;
     this.interactionStrokeQueue = [];
+    this.interactionSustainStroke = null;
+    this.interactionSustainParticleAt = 0;
     this.interactionCapsuleAttribute = null;
     this.interactionCapsuleStorage = null;
     this.interactionResolvePass = null;
@@ -505,6 +515,8 @@ class VolumeFireEngineImpl {
     this.interactionParticleReleaseCount = 0;
     this.interactionWarmupStatus = 'idle';
     this.interactionWarmupCount = 0;
+    this.floorStain = null;
+    this.floorStainTexture = null;
     this.interactionWarmupGeneration = 0;
     this.interactionWarmupPromise = null;
     this.nextEmitterSerial = 1;
@@ -2152,8 +2164,8 @@ class VolumeFireEngineImpl {
       const age = this.dyeReadNode.sample(nearestUVW).level(0).b.add(this.uDt).toVar();
       const fuelVelocity = vec3(velocity.x, velocity.y.sub(1.6), velocity.z);
       const fuelPrevious = uvw.sub(fuelVelocity.div(this.uVolumeWorldSize).mul(this.uDt)).toVar();
-      If(uvw.y.lessThan(0.08), () => {
-        fuelPrevious.y.assign(mix(uvw.y, fuelPrevious.y, 0.12));
+      If(uvw.y.lessThan(0.12), () => {
+        fuelPrevious.y.assign(mix(uvw.y, fuelPrevious.y, 0.06));
       });
       const fuel = this.dyeReadNode.sample(fuelPrevious.clamp(0, 1)).level(0).a
         .mul(max(float(1).sub(float(FUEL_DISSIPATION_PER_SECOND).mul(this.uDt)), 0))
@@ -2437,13 +2449,35 @@ class VolumeFireEngineImpl {
         If(interactionCount.greaterThan(capsuleIndex), () => {
           const positionRadius = interactionStorage.element(capsuleIndex * 3);
           const parameters = interactionStorage.element(capsuleIndex * 3 + 1);
+          const jet = interactionStorage.element(capsuleIndex * 3 + 2);
           const radius = positionRadius.w.max(0.001);
-          const distance = worldPosition.distance(positionRadius.xyz);
-          const influence = float(1).sub(
-            smoothstep(radius.mul(0.15), radius, distance),
-          );
-          const dose = parameters.x.max(0).mul(this.uDt).mul(influence);
           const kind = parameters.y;
+          const toPoint = worldPosition.sub(positionRadius.xyz);
+          const influence = float(1).sub(
+            smoothstep(radius.mul(0.15), radius, toPoint.length()),
+          ).toVar();
+          If(kind.greaterThan(3.5).and(kind.lessThan(4.5)), () => {
+            const streamLength = jet.w.max(radius.mul(2.4));
+            const axisLen = max(jet.xyz.length(), 0.0001);
+            const axis = jet.xyz.div(axisLen);
+            const along = toPoint.dot(axis);
+            const alongClamped = along.clamp(0, streamLength);
+            const radial = toPoint.sub(axis.mul(alongClamped)).length();
+            const coneRadius = mix(
+              radius.mul(0.12),
+              radius.mul(1.17),
+              alongClamped.div(streamLength.max(0.001)),
+            );
+            const radialInfluence = float(1).sub(
+              smoothstep(coneRadius.mul(0.06), coneRadius, radial),
+            );
+            const rootFade = smoothstep(radius.mul(-0.08), radius.mul(0.22), along);
+            const tipFade = float(1).sub(
+              smoothstep(streamLength.mul(0.82), streamLength.add(radius.mul(0.15)), along),
+            );
+            influence.assign(radialInfluence.mul(rootFade).mul(tipFade));
+          });
+          const dose = parameters.x.max(0).mul(this.uDt).mul(influence);
           If(kind.greaterThan(0.5).and(kind.lessThan(1.5)), () => {
             interactionDensityAdded.addAssign(dose.mul(0.45));
             interactionTemperatureAdded.addAssign(dose.mul(16));
@@ -2454,13 +2488,13 @@ class VolumeFireEngineImpl {
             interactionFuelRemoved.addAssign(dose.mul(2.8));
           });
           If(kind.greaterThan(2.5).and(kind.lessThan(3.5)), () => {
-            interactionDensityAdded.addAssign(dose.mul(0.12));
-            interactionFuelAdded.addAssign(dose.mul(3.2));
+            interactionDensityAdded.addAssign(dose.mul(0.35));
+            interactionFuelAdded.addAssign(dose.mul(3.6));
           });
           If(kind.greaterThan(3.5).and(kind.lessThan(4.5)), () => {
-            interactionDensityAdded.addAssign(dose.mul(0.55));
-            interactionTemperatureAdded.addAssign(dose.mul(7.5));
-            interactionFuelAdded.addAssign(dose.mul(2.2));
+            interactionDensityAdded.addAssign(dose.mul(0.9));
+            interactionTemperatureAdded.addAssign(dose.mul(13.5));
+            interactionFuelAdded.addAssign(dose.mul(2.8));
           });
         });
       }
@@ -2553,13 +2587,32 @@ class VolumeFireEngineImpl {
         for (let capsuleIndex = 0; capsuleIndex < MAX_INTERACTION_CAPSULES; capsuleIndex += 1) {
           If(interactionCount.greaterThan(capsuleIndex), () => {
             const positionRadius = interactionStorage.element(capsuleIndex * 3);
-            const jet = interactionStorage.element(capsuleIndex * 3 + 2).xyz;
+            const parameters = interactionStorage.element(capsuleIndex * 3 + 1);
+            const jet = interactionStorage.element(capsuleIndex * 3 + 2);
             const radius = positionRadius.w.max(0.001);
-            const distance = worldPosition.distance(positionRadius.xyz);
-            const influence = float(1).sub(
-              smoothstep(radius.mul(0.12), radius.mul(1.35), distance),
-            );
-            velocity.addAssign(jet.mul(influence));
+            const kind = parameters.y;
+            If(kind.greaterThan(3.5).and(kind.lessThan(4.5)), () => {
+              const toPoint = worldPosition.sub(positionRadius.xyz);
+              const streamLength = jet.w.max(radius.mul(2.4));
+              const axisLen = max(jet.xyz.length(), 0.0001);
+              const axis = jet.xyz.div(axisLen);
+              const along = toPoint.dot(axis);
+              const alongClamped = along.clamp(0, streamLength);
+              const radial = toPoint.sub(axis.mul(alongClamped)).length();
+              const coneRadius = mix(
+                radius.mul(0.16),
+                radius.mul(1.2),
+                alongClamped.div(streamLength.max(0.001)),
+              );
+              const influence = float(1).sub(
+                smoothstep(coneRadius.mul(0.1), coneRadius, radial),
+              ).mul(
+                smoothstep(radius.mul(-0.08), radius.mul(0.22), along),
+              ).mul(
+                float(1).sub(smoothstep(streamLength.mul(0.82), streamLength.add(radius.mul(0.4)), along)),
+              );
+              velocity.addAssign(axis.mul(axisLen).mul(influence));
+            });
           });
         }
         textureStore(this.velocityA, coord, vec4(velocity, 0)).toWriteOnly();
@@ -2686,13 +2739,98 @@ class VolumeFireEngineImpl {
     this.studioRoom.position.copy(this.volumeCenter);
     this.scene.add(this.studioRoom);
 
-    // Interior floor plate (slightly warmer) for contact + light bounce readability.
+    // Interior floor plate. Fluide+ samples 3D dye fuel plus a 2D water stain.
+    // Économe skips that TSL graph and shows a CPU-packed slate/oil/wet albedo.
     const floorGeometry = new THREE.PlaneGeometry(1, 1);
-    const floorMaterial = new THREE.MeshStandardMaterial({
-      color: 0x1c1a18,
-      roughness: 0.86,
-      metalness: 0.06,
-    });
+    const useAlbedoFloor = !this.profile.studioFloorFilm;
+    this.floorStain = createFloorStainModel(
+      useAlbedoFloor ? FLOOR_STAIN_ALBEDO_RESOLUTION : undefined,
+      useAlbedoFloor ? 'albedo' : 'amount',
+    );
+    const floorStainTexture = new THREE.DataTexture(
+      this.floorStain.rgba,
+      this.floorStain.resolution,
+      this.floorStain.resolution,
+      THREE.RGBAFormat,
+      THREE.UnsignedByteType,
+    );
+    floorStainTexture.name = useAlbedoFloor
+      ? 'Volume3D visual floor albedo stain'
+      : 'Volume3D visual floor water stain';
+    floorStainTexture.minFilter = THREE.LinearFilter;
+    floorStainTexture.magFilter = THREE.LinearFilter;
+    floorStainTexture.wrapS = THREE.ClampToEdgeWrapping;
+    floorStainTexture.wrapT = THREE.ClampToEdgeWrapping;
+    floorStainTexture.generateMipmaps = false;
+    floorStainTexture.flipY = useAlbedoFloor;
+    if (useAlbedoFloor) floorStainTexture.colorSpace = THREE.SRGBColorSpace;
+    floorStainTexture.needsUpdate = true;
+    this.floorStainTexture = floorStainTexture;
+    this.textures.push(floorStainTexture);
+    let floorMaterial;
+    if (this.profile.studioFloorFilm) {
+      try {
+        const nodeMaterial = new THREE.MeshStandardNodeMaterial({
+          roughness: 0.86,
+          metalness: 0.08,
+        });
+        nodeMaterial.name = 'Volume3D domain floor film';
+        nodeMaterial.colorNode = Fn(() => {
+          const world = positionWorld;
+          const uvw = world.sub(this.uVolumeCenter).div(this.uVolumeWorldSize).add(0.5);
+          const insideX = smoothstep(-0.012, 0.02, uvw.x)
+            .mul(smoothstep(-0.012, 0.02, float(1).sub(uvw.x)));
+          const insideZ = smoothstep(-0.012, 0.02, uvw.z)
+            .mul(smoothstep(-0.012, 0.02, float(1).sub(uvw.z)));
+          const inside = insideX.mul(insideZ);
+          const floorUVW = vec3(uvw.x.clamp(0, 1), float(0.028), uvw.z.clamp(0, 1));
+          const dye = this.dyeReadNode.sample(floorUVW).level(0);
+          const water = texture(floorStainTexture, vec2(uvw.x, uvw.z).clamp(0, 1)).r;
+          const fuel = dye.a;
+          const temperature = dye.g;
+          const base = vec3(0.07, 0.082, 0.09);
+          const oil = mix(
+            vec3(0.028, 0.016, 0.006),
+            vec3(0.7, 0.32, 0.07),
+            smoothstep(0.015, 1.35, fuel),
+          );
+          const burn = mix(
+            oil,
+            vec3(1.35, 0.5, 0.08),
+            smoothstep(0.7, 3.6, temperature).mul(smoothstep(0.04, 0.7, fuel)),
+          );
+          const wet = mix(vec3(0.08, 0.15, 0.2), vec3(0.24, 0.44, 0.52), water);
+          const stained = mix(base, burn, smoothstep(0.008, 0.38, fuel));
+          const puddle = mix(stained, wet, smoothstep(0.02, 0.42, water));
+          return mix(base, puddle, inside);
+        })();
+        nodeMaterial.roughnessNode = Fn(() => {
+          const world = positionWorld;
+          const uvw = world.sub(this.uVolumeCenter).div(this.uVolumeWorldSize).add(0.5);
+          const water = texture(floorStainTexture, vec2(uvw.x, uvw.z).clamp(0, 1)).r;
+          const fuel = this.dyeReadNode.sample(
+            vec3(uvw.x.clamp(0, 1), float(0.028), uvw.z.clamp(0, 1)),
+          ).level(0).a;
+          return mix(float(0.88), float(0.12), smoothstep(0.03, 0.55, water.add(fuel.mul(0.42))));
+        })();
+        floorMaterial = nodeMaterial;
+      } catch {
+        floorMaterial = new THREE.MeshStandardMaterial({
+          color: 0x14181c,
+          roughness: 0.9,
+          metalness: 0.06,
+        });
+        floorMaterial.name = 'Volume3D domain floor fallback';
+      }
+    } else {
+      floorMaterial = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: floorStainTexture,
+        roughness: 0.9,
+        metalness: 0.04,
+      });
+      floorMaterial.name = 'Volume3D domain floor (low)';
+    }
     this.geometries.push(floorGeometry);
     this.materials.push(floorMaterial);
     this.floor = new THREE.Mesh(floorGeometry, floorMaterial);
@@ -2703,11 +2841,11 @@ class VolumeFireEngineImpl {
       this.domainBottomY + 0.01,
       this.volumeCenter.z,
     );
-    this.floor.scale.set(
-      Math.max(this.volumeWorldSize.x * 1.42, 13),
-      Math.max(this.volumeWorldSize.z * 1.32, 15),
-      1,
+    const floorPlate = floorStainPlateScale(
+      this.floorStain.packing,
+      this.volumeWorldSize,
     );
+    this.floor.scale.set(floorPlate.width, floorPlate.depth, 1);
     this.floor.receiveShadow = shadowsEnabled;
     this.floor.renderOrder = -1;
     this.scene.add(this.floor);
@@ -2733,24 +2871,26 @@ class VolumeFireEngineImpl {
     // scene.background stays the user color; only scene.environment is set.
     // Failure is non-fatal — key/hemi/ambient lights remain the fallback.
     this.environmentTarget = null;
-    try {
-      const environmentScene = new RoomEnvironment();
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const size = this.profile.role === 'interactive' ? 128 : 256;
-      this.environmentTarget = pmrem.fromScene(environmentScene, 0.04, 0.1, 100, { size });
-      this.scene.environment = this.environmentTarget.texture;
-      this.scene.environmentIntensity = 0.42;
-      roomMaterial.envMapIntensity = 0.55;
-      floorMaterial.envMapIntensity = 0.48;
-      pmrem.dispose();
-      environmentScene.traverse((object) => {
-        if (object.geometry) safeDispose(object.geometry);
-        const materials = Array.isArray(object.material) ? object.material : [object.material];
-        for (const material of materials) safeDispose(material);
-      });
-    } catch {
-      this.environmentTarget = null;
-      this.scene.environment = null;
+    if (this.profile.environmentIbl) {
+      try {
+        const environmentScene = new RoomEnvironment();
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const size = this.profile.role === 'interactive' ? 128 : 256;
+        this.environmentTarget = pmrem.fromScene(environmentScene, 0.04, 0.1, 100, { size });
+        this.scene.environment = this.environmentTarget.texture;
+        this.scene.environmentIntensity = 0.42;
+        roomMaterial.envMapIntensity = 0.55;
+        floorMaterial.envMapIntensity = 0.48;
+        pmrem.dispose();
+        environmentScene.traverse((object) => {
+          if (object.geometry) safeDispose(object.geometry);
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) safeDispose(material);
+        });
+      } catch {
+        this.environmentTarget = null;
+        this.scene.environment = null;
+      }
     }
 
     const domainBoxGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -3246,6 +3386,11 @@ class VolumeFireEngineImpl {
       this.curlNoiseDirty = true;
       this.domainPressureDirty = true;
       this.markCollisionDirty('domaine physique modifié');
+      if (this.floorStain) {
+        resetFloorStain(this.floorStain);
+        syncFloorStainRgba(this.floorStain);
+        if (this.floorStainTexture) this.floorStainTexture.needsUpdate = true;
+      }
     }
 
     for (const mesh of [this.volumeMesh, this.volumeShadowMesh, this.domainBoundsHelper]) {
@@ -3305,11 +3450,12 @@ class VolumeFireEngineImpl {
         this.volumeCenter.z,
       );
       // PlaneGeometry(1,1) is XY; after X rotation, local X→world X, local Y→world −Z.
-      this.floor.scale.set(
-        Math.max(this.volumeWorldSize.x * 1.42, 13),
-        Math.max(this.volumeWorldSize.z * 1.32, 15),
-        1,
+      // Albedo packing sizes the plate to the domain so default UVs map 1:1.
+      const floorPlate = floorStainPlateScale(
+        this.floorStain?.packing ?? 'amount',
+        this.volumeWorldSize,
       );
+      this.floor.scale.set(floorPlate.width, floorPlate.depth, 1);
       this.floor.updateMatrixWorld(true);
     }
     this.syncEmitterPresentation?.();
@@ -4004,7 +4150,7 @@ class VolumeFireEngineImpl {
       raySteps: controls?.raySteps ?? 22,
       pressureIterations: controls?.pressureIterations ?? 2,
       renderScale: controls?.renderScale ?? 0.58,
-      maxSubstepsCap: MAX_SIMULATION_STEPS,
+      maxSubstepsCap: hybridSubstepCapForProfile(this.profile, MAX_SIMULATION_STEPS),
       fps: this.latestMetrics?.fps,
       frameCpuMs: this.lastFrameCpuMs,
       simulationCpuMs: this.lastSimulationCpuMs,
@@ -4740,7 +4886,7 @@ class VolumeFireEngineImpl {
       raySteps: this.controlsSnapshot?.raySteps ?? 22,
       pressureIterations: this.controlsSnapshot?.pressureIterations ?? 2,
       renderScale: this.controlsSnapshot?.renderScale ?? 0.58,
-      maxSubstepsCap: MAX_SIMULATION_STEPS,
+      maxSubstepsCap: hybridSubstepCapForProfile(this.profile, MAX_SIMULATION_STEPS),
     });
     this.lastEffectiveRaySteps = this.hybridBudget.effectiveRaySteps;
     this.adaptiveRayActive = false;

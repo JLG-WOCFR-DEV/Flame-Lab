@@ -104,6 +104,7 @@ Le transport V0 des interactions locales se vérifie séparément :
 
 ```bash
 npm run interaction-capsules:behavior
+npm run floor-stain:behavior
 ```
 
 Il teste un layout v2 de huit capsules de 48 octets, l’allocation Three paresseuse, le
@@ -165,6 +166,11 @@ Voir [`docs/ELECTRON_MACOS.md`](docs/ELECTRON_MACOS.md) pour le modèle de
 sécurité, la signature/notarisation et les limites de validation.
 
 En Volume3D, les menus compacts **Qualité** et **Réalisme** sont indépendants.
+**Économe** est le profil de survie (petite grille, sans IBL ni film TSL au
+sol ; les taches d’eau et de carburant restent une albedo CPU). **Fluide**
+reste le défaut des sessions interactives. Un adaptateur WebGPU de repli,
+un GPU logiciel ou une RAM très faible peut basculer automatiquement vers
+Économe.
 Le niveau Visuel est actuellement le seul moteur actif ; demander Matériau ou
 Réactif conserve l’intention dans la scène mais affiche un fallback explicite.
 L’overlay **Scène** garde l’ajout de flamme direct et rassemble primitives,
@@ -178,10 +184,12 @@ dans une ancienne scène et RV5 protège le preset Non combustible des
 overrides contradictoires. Le conteneur `.flame-scene` reste
 en version 2.
 La palette du viewport permet de viser un objet, le sol du domaine ou
-l’intérieur du volume avec Allumer, Eau, Carburant ou Lance. Le carburant
-déposé reste un film visuel non brûlé jusqu’à inflammation ; le lance-flammes
-injecte un jet que le fluide emporte. Ce n’est pas une chimie C1
-(pas d’oxygène ni de pyrolyse). Les particules restent bornées et décoratives.
+l’intérieur du volume avec Allumer, Eau, Carburant ou Lance. Les gestes
+s’appliquent pendant le maintien. Le carburant déposé reste un film visuel
+lisible au sol jusqu’à inflammation ; l’eau laisse une flaque visuelle sans
+extinction physique ; le lance-flammes tient un cône enflammé jusqu’à
+l’impact tant que le clic reste enfoncé. Ce n’est pas une chimie C1 (pas
+d’oxygène ni de pyrolyse). Les particules restent bornées et décoratives.
 Voir [`docs/ADR_INTERACTIVE_REALISM_LEVELS.md`](docs/ADR_INTERACTIVE_REALISM_LEVELS.md)
 et la [`roadmap d’interactions`](docs/ROADMAP_INTERACTIVE_MATERIALS.md).
 

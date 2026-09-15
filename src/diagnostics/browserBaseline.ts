@@ -1,16 +1,17 @@
-import type {
-  GpuCapabilitySnapshot,
-  VolumeBrowserBaselineCheck,
-  VolumeBrowserBaselineFixture,
-  VolumeBrowserBaselineOptions,
-  VolumeBrowserBaselineOutcome,
-  VolumeBrowserBaselineReport,
-  VolumeBrowserBaselineRuntimeSample,
-  VolumeBrowserBaselineRuntimeSummary,
-  VolumeCollisionValidationReport,
-  VolumeMetrics,
-  VolumeQuality,
-} from '../types';
+import {
+  VOLUME_QUALITY_VALUES,
+  type GpuCapabilitySnapshot,
+  type VolumeBrowserBaselineCheck,
+  type VolumeBrowserBaselineFixture,
+  type VolumeBrowserBaselineOptions,
+  type VolumeBrowserBaselineOutcome,
+  type VolumeBrowserBaselineReport,
+  type VolumeBrowserBaselineRuntimeSample,
+  type VolumeBrowserBaselineRuntimeSummary,
+  type VolumeCollisionValidationReport,
+  type VolumeMetrics,
+  type VolumeQuality,
+} from '../types.ts';
 import { FLAME_LAB_VERSION } from '../version.ts';
 
 export const VOLUME_BROWSER_BASELINE_SCHEMA_VERSION = 1 as const;
@@ -53,7 +54,7 @@ const FIXTURES = new Set<VolumeBrowserBaselineFixture>([
   'cracked-box',
   'fragmented-solids',
 ]);
-const QUALITIES = new Set<VolumeQuality>(['safe', 'balanced', 'reference', 'high']);
+const QUALITIES = new Set<VolumeQuality>(VOLUME_QUALITY_VALUES);
 const PRESETS = new Set<VolumeBrowserBaselinePreset>(['quick', 'standard', 'stress', 'soak']);
 
 export const VOLUME_BROWSER_BASELINE_PRESETS: Record<VolumeBrowserBaselinePreset, Omit<VolumeBrowserBaselineOptions, 'fixture'>> = {

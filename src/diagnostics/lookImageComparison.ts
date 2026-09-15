@@ -3,7 +3,7 @@
  * No GPU, no store mutation, no scene schema, no HQ capture API.
  */
 
-import type { VolumeCollisionStatus, VolumeQuality } from '../types';
+import { VOLUME_QUALITY_VALUES, type VolumeCollisionStatus, type VolumeQuality } from '../types.ts';
 import {
   LOOK_FINGERPRINT_KEYS,
   LOOK_SNAPSHOT_METHOD,
@@ -188,7 +188,7 @@ export type AssembleFrozenLookImagePairInput = {
   };
 };
 
-const QUALITY_PROFILES = new Set<VolumeQuality>(['safe', 'balanced', 'reference', 'high']);
+const QUALITY_PROFILES = new Set<VolumeQuality>(VOLUME_QUALITY_VALUES);
 const SHA256_HEX = /^[a-f0-9]{64}$/;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 

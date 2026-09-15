@@ -19,20 +19,21 @@ import {
 import { analyzePerformance } from '../diagnostics/performanceAdvisor';
 import { snapshotFrameIntervalSession } from '../diagnostics/frameIntervalSession';
 import type { VolumeDiagnosticsRunners } from './useVolumeDiagnosticsController';
-import type {
-  BackendMode,
-  FlameControls,
-  RuntimeStatus,
-  SimulationMetrics,
-  VolumeApertureCalibrationArtifact,
-  VolumeApertureCalibrationOptions,
-  VolumeBrowserBaselineArtifact,
-  VolumeBrowserBaselineFixture,
-  VolumeBrowserBaselineOptions,
-  VolumeControls,
-  VolumeEmitterSceneInfo,
-  VolumeMetrics,
-  VolumeQuality,
+import {
+  isVolumeQuality,
+  type BackendMode,
+  type FlameControls,
+  type RuntimeStatus,
+  type SimulationMetrics,
+  type VolumeApertureCalibrationArtifact,
+  type VolumeApertureCalibrationOptions,
+  type VolumeBrowserBaselineArtifact,
+  type VolumeBrowserBaselineFixture,
+  type VolumeBrowserBaselineOptions,
+  type VolumeControls,
+  type VolumeEmitterSceneInfo,
+  type VolumeMetrics,
+  type VolumeQuality,
 } from '../types';
 import type { GeometricApertureReferenceReport } from '../volume/geometricFaceFractions';
 import type { VolumeSmallCellStudyReport } from '../volume/smallCellStateRedistribution';
@@ -637,10 +638,7 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
      * Uses fieldMigrationMode reset by default for agent smoke (fast, no field readback).
      */
     setQuality: async (quality: VolumeQuality) => {
-      const allowed = quality === 'safe'
-        || quality === 'balanced'
-        || quality === 'reference'
-        || quality === 'high';
+      const allowed = isVolumeQuality(quality);
       if (!allowed) {
         throw new Error(`Profil qualité inconnu: ${String(quality)}`);
       }

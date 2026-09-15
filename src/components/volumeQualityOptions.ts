@@ -9,9 +9,15 @@ export interface VolumeQualityOption {
 
 /**
  * Outcome-first labels shared by the app bar and the persistent panel switcher.
- * The stable serialized ids remain safe / balanced / reference / high.
+ * The stable serialized ids remain low / safe / balanced / reference / high.
  */
 export const VOLUME_QUALITY_OPTIONS: readonly VolumeQualityOption[] = [
+  {
+    id: 'low',
+    label: 'Économe',
+    compactLabel: 'Économe',
+    title: 'Économe · petite grille, sans IBL ni film TSL au sol, taches CPU, pour machines limitées',
+  },
   {
     id: 'safe',
     label: 'Fluide',

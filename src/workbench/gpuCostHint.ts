@@ -18,6 +18,7 @@ export interface GpuCostHint {
 
 /** Mirrors VOLUME_QUALITY_PROFILES grids without importing the quality module (Node tests). */
 const QUALITY_GRID: Record<VolumeQuality, readonly [number, number, number]> = {
+  low: [40, 40, 80],
   safe: [64, 64, 128],
   balanced: [80, 80, 160],
   reference: [100, 100, 200],

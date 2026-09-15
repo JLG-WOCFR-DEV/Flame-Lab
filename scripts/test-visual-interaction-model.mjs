@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {
   VISUAL_INTERACTION_RESOLVE_METHOD,
   applyVisualInteractionContributions,
+  visualInteractionCapsuleInfluence,
   visualInteractionContribution,
 } from '../src/interactions/visualInteractionModel.ts';
 
-assert.equal(VISUAL_INTERACTION_RESOLVE_METHOD, 'local-visual-interaction-resolve-v2');
+assert.equal(VISUAL_INTERACTION_RESOLVE_METHOD, 'local-visual-interaction-resolve-v3');
 
 const base = { density: 0.8, temperature: 4, age: 1.5, fuel: 0.4 };
 const ignition = visualInteractionContribution({
@@ -60,6 +61,44 @@ assert.ok(
   sprayed.temperature - base.temperature < ignited.temperature - base.temperature,
   'the jet is hot but cooler than a dedicated ignition capsule',
 );
+
+const alongJet = visualInteractionCapsuleInfluence({
+  kind: 'flamethrower',
+  distance: 0.04,
+  radius: 0.45,
+  amountPerSecond: 1,
+  alongAxis: 2.4,
+  streamLength: 4,
+});
+const besideJet = visualInteractionCapsuleInfluence({
+  kind: 'flamethrower',
+  distance: 1.1,
+  radius: 0.45,
+  amountPerSecond: 1,
+  alongAxis: 2.4,
+  streamLength: 4,
+});
+assert.ok(alongJet > 0.5, 'the flamethrower cone stays open along its axis');
+assert.ok(besideJet < 0.05, 'the flamethrower cone must not fill a side sphere');
+
+const behindJet = visualInteractionCapsuleInfluence({
+  kind: 'flamethrower',
+  distance: 0.2,
+  radius: 0.45,
+  amountPerSecond: 1,
+  alongAxis: -0.6,
+  streamLength: 4,
+});
+const pastTip = visualInteractionCapsuleInfluence({
+  kind: 'flamethrower',
+  distance: 0.04,
+  radius: 0.45,
+  amountPerSecond: 1,
+  alongAxis: 4.6,
+  streamLength: 4,
+});
+assert.equal(behindJet, 0, 'the jet must not ignite behind the nozzle');
+assert.ok(pastTip < 0.05, 'the cone must fade past the impact');
 
 const outside = visualInteractionContribution({
   kind: 'water',

@@ -56,6 +56,17 @@ export interface VolumeQualityProfile {
    * Detailed density/emission sampling remains shared across visible terms.
    */
   cheapVolumeSampling: boolean;
+  /**
+   * Studio floor MeshStandardNodeMaterial sampling 3D dye. Off on Économe so
+   * weak adapters never compile that extra TSL graph.
+   */
+  studioFloorFilm: boolean;
+  /** RoomEnvironment PMREM. Off on Économe — bake cost and extra GPU memory. */
+  environmentIbl: boolean;
+  /** Bounded spark/droplet InstancedMesh. Off on Économe — resolve still runs. */
+  interactionParticles: boolean;
+  /** Authored catch-up cap before hitch/hybrid clamps (1 on Économe). */
+  maxSimulationSubsteps: number;
   estimatedTextureMiB: number;
   estimatedEmissionAccumulatorMiB: number;
   estimatedSurfaceBufferMiB: number;
@@ -72,6 +83,10 @@ interface VolumeQualityRenderDefaults {
   shadowMapSize: number;
   shadowsEnabled: boolean;
   cheapVolumeSampling: boolean;
+  studioFloorFilm: boolean;
+  environmentIbl: boolean;
+  interactionParticles: boolean;
+  maxSimulationSubsteps: number;
 }
 
 function bytesToMiB(bytes: number): number {
@@ -128,6 +143,10 @@ function profile(
     shadowMapSize: renderDefaults.shadowMapSize,
     shadowsEnabled: renderDefaults.shadowsEnabled,
     cheapVolumeSampling: renderDefaults.cheapVolumeSampling,
+    studioFloorFilm: renderDefaults.studioFloorFilm,
+    environmentIbl: renderDefaults.environmentIbl,
+    interactionParticles: renderDefaults.interactionParticles,
+    maxSimulationSubsteps: renderDefaults.maxSimulationSubsteps,
     estimatedTextureMiB,
     estimatedEmissionAccumulatorMiB,
     estimatedSurfaceBufferMiB,
@@ -155,6 +174,25 @@ const INTERACTIVE_RENDER: VolumeQualityRenderDefaults = {
   // Interactive keeps detailed shared sampling, with a single internal
   // shadow tap and simplified transmission.
   cheapVolumeSampling: true,
+  studioFloorFilm: true,
+  environmentIbl: true,
+  interactionParticles: true,
+  maxSimulationSubsteps: 4,
+};
+
+const LOW_RENDER: VolumeQualityRenderDefaults = {
+  defaultDenoise: false,
+  defaultBloom: false,
+  defaultSharpen: false,
+  defaultSharpenAmount: 0.5,
+  maxPixelRatio: 1,
+  shadowMapSize: 256,
+  shadowsEnabled: false,
+  cheapVolumeSampling: true,
+  studioFloorFilm: false,
+  environmentIbl: false,
+  interactionParticles: false,
+  maxSimulationSubsteps: 1,
 };
 
 const VALIDATION_RENDER: VolumeQualityRenderDefaults = {
@@ -170,6 +208,10 @@ const VALIDATION_RENDER: VolumeQualityRenderDefaults = {
   // macOS/Metal. Validation numerics do not depend on this render-only pass.
   shadowsEnabled: false,
   cheapVolumeSampling: false,
+  studioFloorFilm: true,
+  environmentIbl: true,
+  interactionParticles: true,
+  maxSimulationSubsteps: 4,
 };
 
 const FIDELITY_RENDER: VolumeQualityRenderDefaults = {
@@ -181,8 +223,14 @@ const FIDELITY_RENDER: VolumeQualityRenderDefaults = {
   shadowMapSize: 1024,
   shadowsEnabled: true,
   cheapVolumeSampling: false,
+  studioFloorFilm: true,
+  environmentIbl: true,
+  interactionParticles: true,
+  maxSimulationSubsteps: 4,
 };
 
+/** Survival profile for fallback adapters / weak integrated GPUs. */
+export const VOLUME_SURVIVAL_QUALITY: VolumeQuality = 'low';
 /** Default for new interactive sessions / agent smoke (macOS product decision). */
 export const VOLUME_INTERACTIVE_QUALITY: VolumeQuality = 'safe';
 /** Default for wall-physics calibration under macos-metal thresholds. */
@@ -190,11 +238,25 @@ export const VOLUME_VALIDATION_QUALITY: VolumeQuality = 'balanced';
 
 /**
  * Visual/performance tiers (not pure physics accuracy):
+ * - Économe (low): survival grid, no IBL/TSL floor film/particles; CPU albedo stain remains
  * - Performance (safe): interactive 60 Hz, look-first, cheaper numerics
  * - Équilibré (balanced): validation + better volume body
  * - Référence / High: fidelity / max cost
  */
 export const VOLUME_QUALITY_PROFILES: Record<VolumeQuality, VolumeQualityProfile> = {
+  low: profile(
+    'Économe · survie',
+    'interactive',
+    'Petite grille · pas d’IBL ni film TSL au sol · taches CPU · machines limitées / repli',
+    [40, 40, 80],
+    [24, 24, 48],
+    2,
+    16,
+    0.28,
+    512,
+    1_024,
+    LOW_RENDER,
+  ),
   safe: profile(
     'Performance · 60 Hz',
     'interactive',
@@ -252,6 +314,59 @@ export const VOLUME_QUALITY_PROFILES: Record<VolumeQuality, VolumeQualityProfile
     FIDELITY_RENDER,
   ),
 };
+
+export function hybridSubstepCapForProfile(
+  profile: VolumeQualityProfile,
+  absoluteMax = 4,
+): number {
+  const authored = Number.isFinite(profile.maxSimulationSubsteps)
+    ? Math.round(profile.maxSimulationSubsteps)
+    : absoluteMax;
+  return Math.max(1, Math.min(absoluteMax, authored));
+}
+
+/**
+ * Heuristic for SwiftShader / WARP / llvmpipe — not a capability probe.
+ */
+export function describesSoftwareWebGpuAdapter(
+  vendor?: string | null,
+  device?: string | null,
+  description?: string | null,
+): boolean {
+  const haystack = `${vendor ?? ''} ${device ?? ''} ${description ?? ''}`.toLowerCase();
+  return /swiftshader|llvmpipe|softpipe|microsoft basic render|\bwarp\b|cpu rasterizer/.test(
+    haystack,
+  );
+}
+
+/**
+ * Auto-select Économe only for the default Fluide profile on a clearly weak
+ * host. Explicit URL/campaign quality and any non-safe choice stay put.
+ */
+export function shouldPreferLowQuality(input: {
+  quality: VolumeQuality;
+  adapterIsFallback: boolean | null;
+  qualityPinnedByQuery?: boolean;
+  deviceMemoryGiB?: number | null;
+  adapterVendor?: string | null;
+  adapterDevice?: string | null;
+  adapterDescription?: string | null;
+}): boolean {
+  if (input.qualityPinnedByQuery) return false;
+  if (input.quality !== 'safe') return false;
+  if (input.adapterIsFallback === true) return true;
+  if (
+    describesSoftwareWebGpuAdapter(
+      input.adapterVendor,
+      input.adapterDevice,
+      input.adapterDescription,
+    )
+  ) {
+    return true;
+  }
+  const memory = input.deviceMemoryGiB;
+  return typeof memory === 'number' && Number.isFinite(memory) && memory > 0 && memory <= 2;
+}
 
 export function assertVolumeProfileSupported(
   limits: GPUSupportedLimits,

@@ -282,6 +282,8 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   fuelReactionActive: boolean;
   combustFuelPass: EngineAny;
   interactionStrokeQueue: import('../../interactions/interactionStroke').InteractionStrokeV1[];
+  interactionSustainStroke: import('../../interactions/interactionStroke').InteractionStrokeV1 | null;
+  interactionSustainParticleAt: number;
   interactionCapsuleAttribute: THREE.StorageBufferAttribute | null;
   interactionCapsuleStorage: EngineAny;
   interactionResolvePass: EngineAny;
@@ -317,6 +319,9 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionWarmupCount: number;
   interactionWarmupGeneration: number;
   interactionWarmupPromise: Promise<import('./volumeInteractionOps').VolumeInteractionCapsuleState> | null;
+  floorStain: import('../../interactions/floorStainModel').FloorStainModel | null;
+  floorStainTexture: THREE.DataTexture | null;
+  floor: THREE.Mesh | null;
   surfaceSampleCapacity: number;
   totalSurfaceSampleCount: number;
   totalRequestedSurfaceSamples: number;
@@ -509,6 +514,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   ): import('./volumeInteractionOps').VolumeInteractionCapsuleState & {
     outcome: import('./volumeInteractionOps').QueueInteractionStrokeOutcome;
   };
+  releaseInteractionSustain(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
 
   allocateEmitterSlot(): number;
   createEmitterId(): string;

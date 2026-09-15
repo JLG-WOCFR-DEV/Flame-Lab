@@ -47,6 +47,13 @@ export interface InteractionStrokeV1 {
   seed: number;
   points: QuantizedWorldPoint[];
   direction?: QuantizedWorldPoint;
+  /** World-space length of a flamethrower cone from nozzle to hit. */
+  streamLength?: number;
+  /**
+   * Live pointer hold. The GPU capsule stays packed until release so a jet,
+   * puddle or fuel film keeps applying while the button is down.
+   */
+  sustain?: boolean;
 }
 
 export interface AppendInteractionPointResult {
@@ -140,6 +147,22 @@ export function normalizeInteractionDirection(
   ]);
 }
 
+/** World length of the visual jet, from nozzle to impact. */
+export function flamethrowerStreamLength(
+  nozzle: readonly [number, number, number],
+  hitPoint: readonly [number, number, number],
+): number {
+  const dx = finiteOr(hitPoint[0], 0) - finiteOr(nozzle[0], 0);
+  const dy = finiteOr(hitPoint[1], 0) - finiteOr(nozzle[1], 0);
+  const dz = finiteOr(hitPoint[2], 0) - finiteOr(nozzle[2], 0);
+  return clamp(Math.hypot(dx, dy, dz), 0.6, 14);
+}
+
+function sanitizeStreamLength(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
+  return clamp(value, 0.6, 14);
+}
+
 /** Place the flamethrower nozzle along the view ray, in front of the hit. */
 export function interactionPointForFlamethrower(
   origin: readonly [number, number, number],
@@ -153,7 +176,7 @@ export function interactionPointForFlamethrower(
   const dy = safeHit[1] - safeOrigin[1];
   const dz = safeHit[2] - safeOrigin[2];
   const distance = Math.hypot(dx, dy, dz);
-  const along = Math.min(1.15, Math.max(0.35, distance - 0.4));
+  const along = clamp(distance * 0.16, 0.7, 2.6);
   if (!unit) {
     return [
       safeOrigin[0] + dx * (distance > 1e-5 ? along / distance : 0),
@@ -194,6 +217,8 @@ export function createInteractionStroke({
   seed = interactionSeedFromId(id),
   point,
   direction,
+  streamLength,
+  sustain,
 }: {
   id: string;
   kind: VolumeInteractionKind;
@@ -204,11 +229,14 @@ export function createInteractionStroke({
   seed?: number;
   point: readonly [number, number, number];
   direction?: readonly [number, number, number];
+  streamLength?: number;
+  sustain?: boolean;
 }): InteractionStrokeV1 | null {
   const firstPoint = quantizeWorldPoint(point);
   if (!firstPoint || !id.trim()) return null;
   const settings = sanitizeVolumeInteractionSettings({ radius, amountPerSecond });
   const unit = normalizeInteractionDirection(direction);
+  const jetLength = sanitizeStreamLength(streamLength);
   return {
     schemaVersion: INTERACTION_STROKE_SCHEMA_VERSION,
     id,
@@ -220,6 +248,8 @@ export function createInteractionStroke({
     seed: Math.max(0, Math.floor(finiteOr(seed, 0))) >>> 0,
     points: [firstPoint],
     ...(unit ? { direction: unit } : {}),
+    ...(jetLength !== undefined ? { streamLength: jetLength } : {}),
+    ...(sustain ? { sustain: true } : {}),
   };
 }
 

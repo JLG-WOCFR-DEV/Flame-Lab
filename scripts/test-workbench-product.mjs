@@ -80,6 +80,8 @@ assert.match(appBar, /data-fallback=\{realism\.requested !== realism\.active/);
 assert.match(build, /onRealismChange/);
 assert.match(build, /realism: volumeWorkspace\.state\.realism/);
 assert.doesNotMatch(appBar, /<span>\{isVolume \? '3D' : '2D'\}<\/span>/);
+assert.match(qualityOptions, /id: 'low'/);
+assert.match(qualityOptions, /label: 'Économe'/);
 assert.match(qualityOptions, /label: 'Fluide'/);
 assert.match(qualityOptions, /label: 'Équilibré'/);
 assert.match(qualityOptions, /label: 'Détaillé'/);

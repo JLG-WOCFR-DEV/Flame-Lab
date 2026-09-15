@@ -2826,6 +2826,9 @@ class VolumeFireEngineImpl {
       floorMaterial = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: floorStainTexture,
+        emissive: 0xffffff,
+        emissiveMap: floorStainTexture,
+        emissiveIntensity: 0.42,
         roughness: 0.9,
         metalness: 0.04,
       });

@@ -84,6 +84,7 @@ for (const token of [
   'floorStainPlateScale',
   'FLOOR_STAIN_ALBEDO_RESOLUTION',
   "packing !== 'albedo'",
+  'igniteFloorFuel',
   'catchUpSubstepLimit(',
   'catchUpAccumulatorSeconds(',
   'GPU_TIMESTAMP_RESOLVE_INTERVAL_MS = 250',

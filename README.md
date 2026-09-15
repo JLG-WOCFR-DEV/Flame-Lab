@@ -167,7 +167,8 @@ sécurité, la signature/notarisation et les limites de validation.
 
 En Volume3D, les menus compacts **Qualité** et **Réalisme** sont indépendants.
 **Économe** est le profil de survie (petite grille, sans IBL ni film TSL au
-sol ; les taches d’eau et de carburant restent une albedo CPU). **Fluide**
+sol ; les taches d’eau et de carburant restent une albedo CPU, et Allumer
+embrase visuellement la nappe connectée). **Fluide**
 reste le défaut des sessions interactives. Un adaptateur WebGPU de repli,
 un GPU logiciel ou une RAM très faible peut basculer automatiquement vers
 Économe.

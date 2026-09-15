@@ -31,6 +31,7 @@ import {
   depositFloorFuel,
   depositFloorWater,
   fadeFloorStain,
+  igniteFloorFuel,
   resetFloorStain,
   syncFloorStainRgba,
 } from '../../interactions/floorStainModel.ts';
@@ -90,8 +91,9 @@ function depositQueuedFloorStain(
   if (!stain || !host.domainMinimum || !host.domainMaximum) return;
   const water = stroke.kind === 'water';
   const fuel = stroke.kind === 'liquid-fuel' || stroke.kind === 'flamethrower';
-  if (!water && !fuel) return;
-  if (fuel && stain.packing !== 'albedo') return;
+  const ignite = stroke.kind === 'ignition' || stroke.kind === 'flamethrower';
+  if (!water && !fuel && !ignite) return;
+  if ((fuel || ignite) && stain.packing !== 'albedo') return;
   const domain = {
     minX: host.domainMinimum.x,
     maxX: host.domainMaximum.x,
@@ -100,12 +102,16 @@ function depositQueuedFloorStain(
   };
   const dose = stroke.amountPerSecond * (stroke.sustain ? 0.05 : 0.28);
   const fuelDose = stroke.kind === 'flamethrower' ? dose * 0.42 : dose;
+  const igniteDose = stroke.kind === 'flamethrower' ? dose * 0.85 : dose;
   for (const point of stroke.points) {
     if (water) {
       depositFloorWater(stain, point.x, point.z, stroke.radius, dose, domain);
     }
     if (fuel) {
       depositFloorFuel(stain, point.x, point.z, stroke.radius, fuelDose, domain);
+    }
+    if (ignite) {
+      igniteFloorFuel(stain, point.x, point.z, stroke.radius, igniteDose, domain);
     }
   }
   syncFloorStainTexture(host);

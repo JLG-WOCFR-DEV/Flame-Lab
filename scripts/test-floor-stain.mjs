@@ -9,6 +9,7 @@ import {
   depositFloorWater,
   fadeFloorStain,
   floorStainPlateScale,
+  igniteFloorFuel,
   resetFloorStain,
   syncFloorStainRgba,
 } from '../src/interactions/floorStainModel.ts';
@@ -73,5 +74,29 @@ assert.ok(studio.depth >= 15);
 const survival = floorStainPlateScale('albedo', { x: 12, z: 24 });
 assert.equal(survival.width, 12);
 assert.equal(survival.depth, 24);
+
+function texelIndex(worldX, worldZ) {
+  const x = Math.round((worldX - domain.minX) / 12 * 63);
+  const z = Math.round((worldZ - domain.minZ) / 24 * 63);
+  return x + z * 64;
+}
+
+const puddle = createFloorStainModel(64, 'albedo');
+depositFloorFuel(puddle, 0, 0, 1.1, 1.6, domain);
+depositFloorFuel(puddle, 1.35, 0, 1.1, 1.6, domain);
+const farIndex = texelIndex(5, 10);
+depositFloorFuel(puddle, 5, 10, 0.6, 1.6, domain);
+assert.ok((puddle.fuel[farIndex] ?? 0) > 0.2, 'an isolated fuel island must exist before ignition');
+const lit = igniteFloorFuel(puddle, 0, 0, 0.55, 1.2, domain);
+assert.ok(lit > 8, 'ignition must mark a neighbourhood');
+const nearIndex = texelIndex(1.35, 0);
+assert.ok((puddle.heat[texelIndex(0, 0)] ?? 0) > 0.2, 'the ignition centre must heat');
+assert.ok((puddle.heat[nearIndex] ?? 0) > 0.08, 'connected fuel must catch visually');
+assert.ok((puddle.heat[farIndex] ?? 0) < 0.02, 'an isolated island must stay cold');
+syncFloorStainRgba(puddle);
+assert.ok((puddle.rgba[texelIndex(0, 0) * 4] ?? 0) > 160, 'burning albedo must read bright orange');
+const heatBeforeWater = puddle.heat[texelIndex(0, 0)] ?? 0;
+depositFloorWater(puddle, 0, 0, 0.9, 1.4, domain);
+assert.ok((puddle.heat[texelIndex(0, 0)] ?? 0) < heatBeforeWater, 'water must quench visual heat');
 
 console.log('[floor-stain:behavior] dépôt gaussien, packing RGBA et évaporation visuelle bornés vérifiés.');

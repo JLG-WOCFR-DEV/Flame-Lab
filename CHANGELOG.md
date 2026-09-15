@@ -1,3 +1,9 @@
+## 0.6.6-alpha.3 — nappe allumée au sol — 2026-09-15
+
+- Allumer et le lance-flammes embrasent visuellement la nappe de carburant
+  connectée sur le plancher Économe ; l’eau l’étouffe. Propagation 2D bornée,
+  pas une combustion physique ni un graphe 3D.
+
 ## 0.6.6-alpha.3 — flaques Économe et repli machine faible — 2026-09-15
 
 - En **Économe**, le plancher n’utilise plus un matériau gris nu : une albedo

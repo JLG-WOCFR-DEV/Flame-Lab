@@ -459,6 +459,14 @@ export function useWorkbenchChrome({
       };
       items.push(
         {
+          id: 'quality-low',
+          label: 'Qualité Économe',
+          group: 'Qualité',
+          keywords: ['low', 'économe', 'econome', 'survie'],
+          disabled: busyAny,
+          run: () => setQuality('low'),
+        },
+        {
           id: 'quality-safe',
           label: 'Qualité Performance',
           group: 'Qualité',

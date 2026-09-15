@@ -169,9 +169,10 @@ En Volume3D, les menus compacts **Qualité** et **Réalisme** sont indépendants
 **Économe** est le profil de survie (petite grille, sans IBL ni film TSL au
 sol ; les taches d’eau et de carburant restent une albedo CPU, et Allumer
 embrase visuellement la nappe connectée). **Fluide**
-reste le défaut des sessions interactives. Un adaptateur WebGPU de repli,
-un GPU logiciel ou une RAM très faible peut basculer automatiquement vers
-Économe.
+reste le défaut des sessions interactives. Le dernier profil choisi est
+mémorisé dans ce navigateur ; une campagne ou `?quality=` reste prioritaire.
+Un adaptateur WebGPU de repli, un GPU logiciel ou une RAM très faible peut
+basculer automatiquement vers Économe. La palette ⌘K propose aussi Économe.
 Le niveau Visuel est actuellement le seul moteur actif ; demander Matériau ou
 Réactif conserve l’intention dans la scène mais affiche un fallback explicite.
 L’overlay **Scène** garde l’ajout de flamme direct et rassemble primitives,

@@ -49,6 +49,10 @@ import {
 import { VOLUME_INTERACTIVE_QUALITY } from './volume/quality';
 import { parseRigidMotionCampaignQuery } from './volume/rigidMotionValidationCampaign';
 import {
+  loadLastVolumeQuality,
+  saveLastVolumeQuality,
+} from './workbench/volumeQualityPreference';
+import {
   loadViewportAppearance,
   saveViewportAppearance,
   type ViewportAppearance,
@@ -78,6 +82,7 @@ const QUALITY_PINNED_BY_QUERY = Boolean(
 const INITIAL_VOLUME_QUALITY: VolumeQuality = BROWSER_BASELINE_AUTORUN?.quality
   ?? RIGID_MOTION_CAMPAIGN_AUTORUN?.quality
   ?? QUERY_VOLUME_QUALITY
+  ?? loadLastVolumeQuality()
   ?? VOLUME_INTERACTIVE_QUALITY;
 
 const STRUCTURAL_VOLUME_CONTROL_KEYS = new Set<keyof VolumeControls>([
@@ -146,6 +151,11 @@ export function App() {
     const timer = window.setTimeout(() => savePlanarControls(planarControls), 250);
     return () => window.clearTimeout(timer);
   }, [planarControls]);
+
+  useEffect(() => {
+    if (QUALITY_PINNED_BY_QUERY) return;
+    saveLastVolumeQuality(volumeQuality);
+  }, [volumeQuality]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => saveViewportAppearance(viewportAppearance), 150);

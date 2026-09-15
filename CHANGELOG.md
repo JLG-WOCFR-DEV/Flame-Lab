@@ -1,3 +1,9 @@
+## 0.6.6-alpha.3 — qualité mémorisée — 2026-09-15
+
+- Le dernier profil Qualité (Économe compris) est mémorisé dans ce navigateur.
+  Les campagnes et `?quality=` restent prioritaires. La palette ⌘K propose
+  Économe.
+
 ## 0.6.6-alpha.3 — nappe allumée au sol — 2026-09-15
 
 - Allumer et le lance-flammes embrasent visuellement la nappe de carburant

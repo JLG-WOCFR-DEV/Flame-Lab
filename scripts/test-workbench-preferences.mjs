@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const require = createRequire(import.meta.url);
 
 // TypeScript is executed via experimental strip-types on Node 22+.
 const {
@@ -13,11 +11,13 @@ const {
   saveWorkbenchPreferences,
 } = await import(
   `../src/workbench/workbenchPreferences.ts?${Date.now()}`
-).catch(async () => {
-  // Fallback for environments without strip-types path resolution.
-  const { register } = await import('node:module');
-  throw new Error('Import TS preferences failed — run with --experimental-strip-types');
-});
+);
+const {
+  loadLastVolumeQuality,
+  saveLastVolumeQuality,
+} = await import(
+  `../src/workbench/volumeQualityPreference.ts?${Date.now()}`
+);
 
 const store = new Map();
 const memoryStorage = {
@@ -64,6 +64,14 @@ assert.equal(corrupted.onboardingDismissed, false);
 assert.equal(corrupted.density, 'compact');
 assert.equal(corrupted.debugLegendVisible, true);
 
+assert.equal(loadLastVolumeQuality(), null);
+saveLastVolumeQuality('low');
+assert.equal(loadLastVolumeQuality(), 'low');
+saveLastVolumeQuality('safe');
+assert.equal(loadLastVolumeQuality(), 'safe');
+store.set('flame-lab-volume-quality-v1', 'not-a-profile');
+assert.equal(loadLastVolumeQuality(), null);
+
 const app = await readFile(resolve(root, 'src/App.tsx'), 'utf8');
 const shell = await readFile(resolve(root, 'src/app-shell/AppShell.tsx'), 'utf8');
 const chrome = await readFile(resolve(root, 'src/hooks/useWorkbenchChrome.ts'), 'utf8');
@@ -76,6 +84,10 @@ assert.match(shell, /CommandPalette/);
 assert.match(shell, /WorkbenchProfilerDrawer/);
 assert.match(chrome, /togglePresentation/);
 assert.match(chrome, /presentationActive/);
+assert.match(chrome, /id: 'quality-low'/);
+assert.match(chrome, /Qualité Économe/);
+assert.match(app, /saveLastVolumeQuality\(volumeQuality\)/);
+assert.match(app, /if \(QUALITY_PINNED_BY_QUERY\) return;/);
 assert.match(shell, /data-presentation=\{appBar\.presentationActive/);
 assert.match(panel, /audienceMode/);
 assert.match(panel, /category\.id !== 'lab'/);

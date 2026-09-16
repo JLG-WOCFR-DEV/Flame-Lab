@@ -131,6 +131,7 @@ export function withoutVolumeFieldSnapshot(
   return {
     document: snapshot.document,
     assets: snapshot.assets,
+    ...(snapshot.visualFloorStain ? { visualFloorStain: snapshot.visualFloorStain } : {}),
   };
 }
 

@@ -11,6 +11,8 @@ import {
   floorStainPlateScale,
   igniteFloorFuel,
   resetFloorStain,
+  restoreFloorStain,
+  snapshotFloorStain,
   syncFloorStainRgba,
 } from '../src/interactions/floorStainModel.ts';
 
@@ -37,6 +39,21 @@ assert.equal(fadeFloorStain(model, 0), false);
 resetFloorStain(model);
 assert.equal(model.water[32 + 32 * 64], 0);
 assert.ok(model.dirty);
+
+const amountFuel = createFloorStainModel(64, 'amount');
+depositFloorFuel(amountFuel, 0, 0, 0.8, 1.4, domain);
+depositFloorFuel(amountFuel, 1.35, 0, 0.8, 1.4, domain);
+syncFloorStainRgba(amountFuel);
+assert.ok((amountFuel.rgba[center + 1] ?? 0) > 40, 'amount packing must store fuel in G');
+assert.equal(amountFuel.rgba[center], 0, 'a dry fuel film must leave water R empty');
+const amountFar = texelIndex(5, 10);
+depositFloorFuel(amountFuel, 5, 10, 0.6, 1.6, domain);
+igniteFloorFuel(amountFuel, 0, 0, 0.55, 1.2, domain);
+assert.ok((amountFuel.heat[texelIndex(0, 0)] ?? 0) > 0.2);
+assert.ok((amountFuel.heat[texelIndex(1.35, 0)] ?? 0) > 0.08);
+assert.ok((amountFuel.heat[amountFar] ?? 0) < 0.02);
+syncFloorStainRgba(amountFuel);
+assert.ok((amountFuel.rgba[center + 2] ?? 0) > 40, 'amount packing must store heat in B');
 
 const albedo = createFloorStainModel(64, 'albedo');
 assert.equal(albedo.packing, 'albedo');
@@ -95,8 +112,20 @@ assert.ok((puddle.heat[nearIndex] ?? 0) > 0.08, 'connected fuel must catch visua
 assert.ok((puddle.heat[farIndex] ?? 0) < 0.02, 'an isolated island must stay cold');
 syncFloorStainRgba(puddle);
 assert.ok((puddle.rgba[texelIndex(0, 0) * 4] ?? 0) > 160, 'burning albedo must read bright orange');
+assert.equal(snapshotFloorStain(createFloorStainModel(64, 'amount')), null);
+const carried = snapshotFloorStain(puddle);
+assert.ok(carried);
+assert.equal(carried.method, FLOOR_STAIN_METHOD);
 const heatBeforeWater = puddle.heat[texelIndex(0, 0)] ?? 0;
 depositFloorWater(puddle, 0, 0, 0.9, 1.4, domain);
 assert.ok((puddle.heat[texelIndex(0, 0)] ?? 0) < heatBeforeWater, 'water must quench visual heat');
+
+const target = createFloorStainModel(128, 'amount');
+assert.equal(restoreFloorStain(target, carried), true);
+assert.ok((target.fuel[64 + 64 * 128] ?? 0) > 0.15, 'resampled fuel must keep the puddle centre');
+assert.ok((target.heat[64 + 64 * 128] ?? 0) > 0.08, 'resampled heat must keep the ignition centre');
+const empty = createFloorStainModel(64, 'albedo');
+assert.equal(restoreFloorStain(empty, null), false);
+assert.equal(empty.fuel[32 + 32 * 64], 0);
 
 console.log('[floor-stain:behavior] dépôt gaussien, packing RGBA et évaporation visuelle bornés vérifiés.');

@@ -1,5 +1,6 @@
 import type { VolumeRealismModelId } from './interactions/realism';
 import type { SurfaceMaterialAuthorState } from './interactions/materialPresets';
+import type { FloorStainSnapshot } from './interactions/floorStainModel';
 
 export type DebugView =
   | 'beauty'
@@ -476,6 +477,8 @@ export interface VolumeSceneSessionSnapshot {
   document: VolumeSceneDocument;
   assets: VolumeSceneAssetSession[];
   fields?: VolumeFieldSnapshot;
+  /** Session-only CPU floor film. Not written into `.flame-scene` bundles. */
+  visualFloorStain?: FloorStainSnapshot;
 }
 
 export interface VolumeSceneRestoreRequest {

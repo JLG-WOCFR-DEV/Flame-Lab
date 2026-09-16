@@ -93,7 +93,6 @@ function depositQueuedFloorStain(
   const fuel = stroke.kind === 'liquid-fuel' || stroke.kind === 'flamethrower';
   const ignite = stroke.kind === 'ignition' || stroke.kind === 'flamethrower';
   if (!water && !fuel && !ignite) return;
-  if ((fuel || ignite) && stain.packing !== 'albedo') return;
   const domain = {
     minX: host.domainMinimum.x,
     maxX: host.domainMaximum.x,

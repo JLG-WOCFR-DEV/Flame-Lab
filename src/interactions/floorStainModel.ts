@@ -1,11 +1,11 @@
 /**
  * CPU raster of a visual water/fuel film on the domain floor.
  *
- * On Fluide and above, fuel appearance is sampled from the 3D dye field and
- * this texture only stores water amount for the studio floor node material.
- * Économe has no 3D floor sampling, so the same raster packs a cheap albedo
- * (slate + oil + wet + burn). Allumer / lance spread heat along connected
- * fuel texels. VFX-only: no mass, no SPH, no physical extinction.
+ * On Fluide and above, this texture stores water/fuel/heat amounts (R/G/B)
+ * for the studio floor node material, mixed with 3D dye. Économe has no 3D
+ * floor sampling, so the same raster packs a cheap albedo (slate + oil + wet
+ * + burn). Allumer / lance spread heat along connected fuel texels.
+ * VFX-only: no mass, no SPH, no physical extinction.
  */
 
 export const FLOOR_STAIN_METHOD = 'visual-floor-stain-v1' as const;
@@ -120,11 +120,12 @@ export function syncFloorStainRgba(model: FloorStainModel): boolean {
       rgba[offset + 2] = Math.round(stainedB + (32 - stainedB) * burn);
       rgba[offset + 3] = 255;
     } else {
-      const packed = Math.round(wet * 255);
-      rgba[offset] = packed;
-      rgba[offset + 1] = Math.round(packed * 0.72);
-      rgba[offset + 2] = Math.round(packed * 0.88);
-      rgba[offset + 3] = packed;
+      const oil = clamp(fuel[index] ?? 0, 0, FLOOR_STAIN_FUEL_MAX);
+      const flame = clamp(heat[index] ?? 0, 0, FLOOR_STAIN_HEAT_MAX);
+      rgba[offset] = Math.round(wet * 255);
+      rgba[offset + 1] = Math.round(oil * 255);
+      rgba[offset + 2] = Math.round(flame * 255);
+      rgba[offset + 3] = 255;
     }
   }
   model.dirty = false;
@@ -419,4 +420,111 @@ export function igniteFloorFuel(
 
   if (ignited > 0) model.dirty = true;
   return ignited;
+}
+
+export interface FloorStainSnapshot {
+  method: typeof FLOOR_STAIN_METHOD;
+  resolution: number;
+  water: Float32Array;
+  fuel: Float32Array;
+  heat: Float32Array;
+}
+
+function channelHasFilm(channel: Float32Array): boolean {
+  for (let index = 0; index < channel.length; index += 1) {
+    if ((channel[index] ?? 0) > 1e-4) return true;
+  }
+  return false;
+}
+
+function sampleBilinear(
+  channel: Float32Array,
+  resolution: number,
+  u: number,
+  v: number,
+): number {
+  const x = clamp(u, 0, 1) * (resolution - 1);
+  const z = clamp(v, 0, 1) * (resolution - 1);
+  const x0 = Math.floor(x);
+  const z0 = Math.floor(z);
+  const x1 = Math.min(resolution - 1, x0 + 1);
+  const z1 = Math.min(resolution - 1, z0 + 1);
+  const tx = x - x0;
+  const tz = z - z0;
+  const i00 = channel[x0 + z0 * resolution] ?? 0;
+  const i10 = channel[x1 + z0 * resolution] ?? 0;
+  const i01 = channel[x0 + z1 * resolution] ?? 0;
+  const i11 = channel[x1 + z1 * resolution] ?? 0;
+  return i00 * (1 - tx) * (1 - tz)
+    + i10 * tx * (1 - tz)
+    + i01 * (1 - tx) * tz
+    + i11 * tx * tz;
+}
+
+export function isFloorStainSnapshot(value: unknown): value is FloorStainSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const snapshot = value as FloorStainSnapshot;
+  if (snapshot.method !== FLOOR_STAIN_METHOD) return false;
+  const size = snapshot.resolution;
+  if (!Number.isInteger(size) || size < 32 || size > 512) return false;
+  const cells = size * size;
+  return snapshot.water instanceof Float32Array && snapshot.water.length === cells
+    && snapshot.fuel instanceof Float32Array && snapshot.fuel.length === cells
+    && snapshot.heat instanceof Float32Array && snapshot.heat.length === cells;
+}
+
+export function snapshotFloorStain(model: FloorStainModel): FloorStainSnapshot | null {
+  if (!channelHasFilm(model.water) && !channelHasFilm(model.fuel) && !channelHasFilm(model.heat)) {
+    return null;
+  }
+  return {
+    method: FLOOR_STAIN_METHOD,
+    resolution: model.resolution,
+    water: model.water.slice(),
+    fuel: model.fuel.slice(),
+    heat: model.heat.slice(),
+  };
+}
+
+export function restoreFloorStain(
+  model: FloorStainModel,
+  snapshot: FloorStainSnapshot | null | undefined,
+): boolean {
+  if (!isFloorStainSnapshot(snapshot)) {
+    resetFloorStain(model);
+    return false;
+  }
+  const sourceSize = snapshot.resolution;
+  const targetSize = model.resolution;
+  if (sourceSize === targetSize) {
+    model.water.set(snapshot.water);
+    model.fuel.set(snapshot.fuel);
+    model.heat.set(snapshot.heat);
+  } else {
+    const denom = Math.max(1, targetSize - 1);
+    for (let z = 0; z < targetSize; z += 1) {
+      const v = z / denom;
+      for (let x = 0; x < targetSize; x += 1) {
+        const u = x / denom;
+        const index = x + z * targetSize;
+        model.water[index] = clamp(
+          sampleBilinear(snapshot.water, sourceSize, u, v),
+          0,
+          FLOOR_STAIN_WATER_MAX,
+        );
+        model.fuel[index] = clamp(
+          sampleBilinear(snapshot.fuel, sourceSize, u, v),
+          0,
+          FLOOR_STAIN_FUEL_MAX,
+        );
+        model.heat[index] = clamp(
+          sampleBilinear(snapshot.heat, sourceSize, u, v),
+          0,
+          FLOOR_STAIN_HEAT_MAX,
+        );
+      }
+    }
+  }
+  model.dirty = true;
+  return true;
 }

@@ -188,7 +188,8 @@ en version 2.
 La palette du viewport permet de viser un objet, le sol du domaine ou
 l’intérieur du volume avec Allumer, Eau, Carburant ou Lance. Les gestes
 s’appliquent pendant le maintien. Le carburant déposé reste un film visuel
-lisible au sol jusqu’à inflammation ; l’eau laisse une flaque visuelle sans
+lisible au sol jusqu’à inflammation, y compris la nappe 2D connectée en Fluide
+comme en Économe ; un changement de Qualité reprend ce film en session. L’eau laisse une flaque visuelle sans
 extinction physique ; le lance-flammes tient un cône enflammé jusqu’à
 l’impact tant que le clic reste enfoncé. Ce n’est pas une chimie C1 (pas
 d’oxygène ni de pyrolyse). Les particules restent bornées et décoratives.

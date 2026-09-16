@@ -172,6 +172,17 @@ const fieldless = withoutVolumeFieldSnapshot(fieldPatched);
 assert.equal('fields' in fieldless, false);
 assert.equal(fieldless.document, fieldPatched.document);
 assert.equal(fieldless.assets, fieldPatched.assets);
+
+const stain = {
+  method: 'visual-floor-stain-v1',
+  resolution: 32,
+  water: new Float32Array(32 * 32),
+  fuel: new Float32Array(32 * 32),
+  heat: new Float32Array(32 * 32),
+};
+const withStain = withoutVolumeFieldSnapshot({ ...fieldPatched, visualFloorStain: stain });
+assert.equal('fields' in withStain, false);
+assert.equal(withStain.visualFloorStain, stain);
 assert.equal(
   createVolumeSceneExportFileName(true, new Date('2026-08-11T12:34:56.789Z')),
   'flame-lab-scene-2026-08-11T12-34-56-789Z-avec-champs.flame-scene',

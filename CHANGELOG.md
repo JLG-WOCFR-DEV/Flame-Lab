@@ -1,3 +1,15 @@
+## 0.6.6-alpha.3 — flaques conservées au changement de qualité — 2026-09-16
+
+- Eau, carburant et chaleur au sol voyagent avec le snapshot de session lors
+  d’un changement de profil. Reset, import et `.flame-scene` restent sans ce
+  film. Rééchantillonnage bilinéaire 128↔256, pas une conservation de masse.
+
+## 0.6.6-alpha.3 — nappe Fluide au sol — 2026-09-15
+
+- Sur Fluide et plus, le plancher TSL mélange aussi le film 2D carburant/chaleur
+  (canaux G/B) à la dye 3D. Allumer embrase la nappe connectée ; l’eau l’étouffe.
+  Ce n’est pas une combustion physique.
+
 ## 0.6.6-alpha.3 — qualité mémorisée — 2026-09-15
 
 - Le dernier profil Qualité (Économe compris) est mémorisé dans ce navigateur.

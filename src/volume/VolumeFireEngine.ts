@@ -160,6 +160,8 @@ import {
   createFloorStainModel,
   floorStainPlateScale,
   resetFloorStain,
+  restoreFloorStain,
+  snapshotFloorStain,
   syncFloorStainRgba,
 } from '../interactions/floorStainModel';
 // deterministicBake is loaded via dynamic import in bakeDeterministicFlipbook
@@ -2739,7 +2741,7 @@ class VolumeFireEngineImpl {
     this.studioRoom.position.copy(this.volumeCenter);
     this.scene.add(this.studioRoom);
 
-    // Interior floor plate. Fluide+ samples 3D dye fuel plus a 2D water stain.
+    // Interior floor plate. Fluide+ mixes 3D dye with a 2D water/fuel/heat stain.
     // Économe skips that TSL graph and shows a CPU-packed slate/oil/wet albedo.
     const floorGeometry = new THREE.PlaneGeometry(1, 1);
     const useAlbedoFloor = !this.profile.studioFloorFilm;
@@ -2785,9 +2787,12 @@ class VolumeFireEngineImpl {
           const inside = insideX.mul(insideZ);
           const floorUVW = vec3(uvw.x.clamp(0, 1), float(0.028), uvw.z.clamp(0, 1));
           const dye = this.dyeReadNode.sample(floorUVW).level(0);
-          const water = texture(floorStainTexture, vec2(uvw.x, uvw.z).clamp(0, 1)).r;
-          const fuel = dye.a;
-          const temperature = dye.g;
+          const stain = texture(floorStainTexture, vec2(uvw.x, uvw.z).clamp(0, 1));
+          const water = stain.r;
+          const puddleFuel = stain.g;
+          const puddleHeat = stain.b;
+          const fuel = max(dye.a, puddleFuel);
+          const temperature = max(dye.g, puddleHeat.mul(4));
           const base = vec3(0.07, 0.082, 0.09);
           const oil = mix(
             vec3(0.028, 0.016, 0.006),
@@ -2807,10 +2812,15 @@ class VolumeFireEngineImpl {
         nodeMaterial.roughnessNode = Fn(() => {
           const world = positionWorld;
           const uvw = world.sub(this.uVolumeCenter).div(this.uVolumeWorldSize).add(0.5);
-          const water = texture(floorStainTexture, vec2(uvw.x, uvw.z).clamp(0, 1)).r;
-          const fuel = this.dyeReadNode.sample(
-            vec3(uvw.x.clamp(0, 1), float(0.028), uvw.z.clamp(0, 1)),
-          ).level(0).a;
+          const stain = texture(floorStainTexture, vec2(uvw.x, uvw.z).clamp(0, 1));
+          const water = stain.r;
+          const puddleFuel = stain.g;
+          const fuel = max(
+            this.dyeReadNode.sample(
+              vec3(uvw.x.clamp(0, 1), float(0.028), uvw.z.clamp(0, 1)),
+            ).level(0).a,
+            puddleFuel,
+          );
           return mix(float(0.88), float(0.12), smoothstep(0.03, 0.55, water.add(fuel.mul(0.42))));
         })();
         floorMaterial = nodeMaterial;
@@ -3109,10 +3119,12 @@ class VolumeFireEngineImpl {
     }
     const document = this.createSceneDocument(fieldMigrationMode);
     const fields = includeFields ? await this.captureFieldSnapshot() : undefined;
+    const visualFloorStain = this.floorStain ? snapshotFloorStain(this.floorStain) : null;
     return {
       document,
       assets: [...assetsById.values()],
       ...(fields ? { fields } : {}),
+      ...(visualFloorStain ? { visualFloorStain } : {}),
     };
   }
 
@@ -3264,6 +3276,11 @@ class VolumeFireEngineImpl {
       fieldResult = await this.restoreFieldSnapshot(snapshot.fields, 'reset');
     }
     this.updateTemporalUniforms(this.simulationTime);
+    if (this.floorStain) {
+      restoreFloorStain(this.floorStain, snapshot.visualFloorStain);
+      syncFloorStainRgba(this.floorStain);
+      if (this.floorStainTexture) this.floorStainTexture.needsUpdate = true;
+    }
     const info = this.getEmitterSceneInfo();
     this.emitEmitterInfo();
     if (announce) {

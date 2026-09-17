@@ -2,7 +2,7 @@
  * 3-click HQ still wizard (B4). User-triggered only — not a per-frame path.
  * Step 3 chooses still size/framing or the existing flipbook bake.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { VIEWPORT_CAPTURE_STEPS } from './viewportCapture';
 import {
   clampCaptureRaySteps,
@@ -67,6 +67,14 @@ function stillFromWizard(input: {
   };
 }
 
+function readViewportSize() {
+  if (typeof document === 'undefined') return { width: 16, height: 9 };
+  const canvas = document.querySelector('.flame-canvas');
+  return canvas instanceof HTMLCanvasElement
+    ? { width: Math.max(1, canvas.width), height: Math.max(1, canvas.height) }
+    : { width: 16, height: 9 };
+}
+
 export function ViewportCaptureWizard({
   step,
   seed,
@@ -86,6 +94,21 @@ export function ViewportCaptureWizard({
   const [sizePreset, setSizePreset] = useState<StillImageSizePresetId>('canvas');
   const [customWidth, setCustomWidth] = useState(1920);
   const [customHeight, setCustomHeight] = useState(1080);
+  const [widthDraft, setWidthDraft] = useState('1920');
+  const [heightDraft, setHeightDraft] = useState('1080');
+  const [source, setSource] = useState(readViewportSize);
+  const commitWidth = () => {
+    const next = parseStillImageDimension(widthDraft) ?? customWidth;
+    setCustomWidth(next);
+    setWidthDraft(String(next));
+    return next;
+  };
+  const commitHeight = () => {
+    const next = parseStillImageDimension(heightDraft) ?? customHeight;
+    setCustomHeight(next);
+    setHeightDraft(String(next));
+    return next;
+  };
   const [framing, setFraming] = useState<StillImageFraming>('contain');
   const [backgroundId, setBackgroundId] = useState<StillImageBackgroundChoiceId>('viewport');
   const previous = initialKind === 'flipbook' && step === 'export' && exportKind === 'flipbook'
@@ -96,12 +119,31 @@ export function ViewportCaptureWizard({
     sizePreset, customWidth, customHeight, framing, backgroundId,
   });
   const still = sanitizeStillImageExport(stillRequest);
-  const source = useMemo(() => {
-    if (typeof document === 'undefined') return { width: 16, height: 9 };
+  useEffect(() => {
+    const refreshSource = () => {
+      const next = readViewportSize();
+      setSource((current) => current.width === next.width && current.height === next.height
+        ? current
+        : next);
+    };
+    refreshSource();
     const canvas = document.querySelector('.flame-canvas');
-    const width = canvas instanceof HTMLCanvasElement ? canvas.width : 16;
-    const height = canvas instanceof HTMLCanvasElement ? canvas.height : 9;
-    return { width: Math.max(1, width), height: Math.max(1, height) };
+    const resizeObserver = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(refreshSource);
+    const attributeObserver = typeof MutationObserver === 'undefined'
+      ? null
+      : new MutationObserver(refreshSource);
+    if (canvas) {
+      resizeObserver?.observe(canvas);
+      attributeObserver?.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
+    }
+    window.addEventListener('resize', refreshSource);
+    return () => {
+      resizeObserver?.disconnect();
+      attributeObserver?.disconnect();
+      window.removeEventListener('resize', refreshSource);
+    };
   }, [step, sizePreset]);
   const output = resolveStillImageOutputSize(source.width, source.height, still);
   const placement = stillImagePlacement(
@@ -119,7 +161,19 @@ export function ViewportCaptureWizard({
             onExportFlipbook({ frameCount, fps, seed });
             return;
           }
-          onExport(stillRequest);
+          const currentSource = readViewportSize();
+          setSource(currentSource);
+          const request = stillFromWizard({
+            sizePreset,
+            customWidth: commitWidth(),
+            customHeight: commitHeight(),
+            framing,
+            backgroundId,
+          });
+          const currentOutput = resolveStillImageOutputSize(
+            currentSource.width, currentSource.height, sanitizeStillImageExport(request),
+          );
+          onExport({ ...request, ...currentOutput });
           return;
         }
         onStepChange(nextCaptureWizardStep(step));
@@ -136,7 +190,7 @@ export function ViewportCaptureWizard({
             min={0}
             max={65535}
             value={seed}
-            aria-label="Seed de capture"
+            aria-label="Seed déterministe de capture"
             onChange={(event) => {
               const next = parseCaptureSeed(event.currentTarget.value);
               if (next === null) return;
@@ -182,7 +236,7 @@ export function ViewportCaptureWizard({
                   min={0}
                   max={65535}
                   value={seed}
-                  aria-label="Seed du flipbook"
+                  aria-label="Seed déterministe du flipbook"
                   onChange={(event) => {
                     const next = parseCaptureSeed(event.currentTarget.value);
                     if (next === null) return;
@@ -257,12 +311,14 @@ export function ViewportCaptureWizard({
                   type="number"
                   min={64}
                   max={4096}
-                  value={customWidth}
+                  value={widthDraft}
                   aria-label="Largeur d’export en pixels"
-                  onChange={(event) => {
-                    const next = parseStillImageDimension(event.currentTarget.value);
-                    if (next === null) return;
-                    setCustomWidth(next);
+                  onChange={(event) => setWidthDraft(event.currentTarget.value)}
+                  onBlur={commitWidth}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    commitWidth();
                   }}
                 />
               </label>
@@ -272,12 +328,14 @@ export function ViewportCaptureWizard({
                   type="number"
                   min={64}
                   max={4096}
-                  value={customHeight}
+                  value={heightDraft}
                   aria-label="Hauteur d’export en pixels"
-                  onChange={(event) => {
-                    const next = parseStillImageDimension(event.currentTarget.value);
-                    if (next === null) return;
-                    setCustomHeight(next);
+                  onChange={(event) => setHeightDraft(event.currentTarget.value)}
+                  onBlur={commitHeight}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    commitHeight();
                   }}
                 />
               </label>

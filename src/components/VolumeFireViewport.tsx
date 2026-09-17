@@ -1279,6 +1279,14 @@ function useVolumeFireRuntime({
           message: 'Machine limitée détectée · passage au profil Économe…',
         });
         preferLowQualityRef.current();
+        const fallbackDevice = device;
+        scope.add(() => {
+          try {
+            fallbackDevice.destroy();
+          } catch {
+            // Device may already be lost.
+          }
+        });
         return;
       }
       // Capture the engine for ordered teardown: stop animation + dispose first,

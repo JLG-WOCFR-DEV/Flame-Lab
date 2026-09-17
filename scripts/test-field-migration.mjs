@@ -7,6 +7,7 @@ import {
   assertVolumeFieldTextureSnapshot,
   decodeVolumeFieldTexture,
   encodeVolumeFieldTexture,
+  float32ToFloat16Bits,
   expectedVolumeSnapshotByteLength,
   halfFloatToNumber,
   migrateVolumeFieldSnapshot,
@@ -46,6 +47,27 @@ for (const value of [0, -0, 1, -2, 0.5, 6.25, 65_504, 1e-4]) {
 }
 assert.equal(halfFloatToNumber(0x3c00), 1);
 assert.equal(numberToHalfFloat(Infinity), 0x7bff, 'non-finite values are clamped to finite half-float range');
+
+assert.equal(
+  float32ToFloat16Bits(2 ** -14 - 2 ** -26),
+  0x0400,
+  'subnormal→normal boundary carry must round up to the smallest normal, not zero',
+);
+assert.equal(
+  float32ToFloat16Bits(-(2 ** -14 - 2 ** -26)),
+  0x8400,
+  'subnormal→normal boundary carry preserves sign',
+);
+assert.equal(
+  float32ToFloat16Bits(2 ** -24),
+  0x0001,
+  'smallest subnormal is preserved',
+);
+assert.equal(
+  float32ToFloat16Bits(2 ** -25),
+  0x0000,
+  'below half-precision subnormal resolution flushes to zero',
+);
 
 const half = numberToHalfFloat;
 const conservativeVelocity = packVolumeFieldTexture(new Uint16Array([

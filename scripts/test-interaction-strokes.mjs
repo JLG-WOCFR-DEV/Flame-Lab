@@ -174,4 +174,15 @@ for (const token of [
   assert.match(interactionPaletteSource, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 }
 
+const toolItems = [...interactionPaletteSource.matchAll(/id: '([^']+)', label: '([^']+)', icon: '[^']+', tip: '([^']+)'/g)];
+assert.equal(toolItems.length, 5);
+for (const [, id, label, tip] of toolItems) {
+  assert.ok(tip.toLocaleLowerCase('fr').includes(label.toLocaleLowerCase('fr')), `${id}: visible label stays in the accessible name`);
+}
+assert.match(interactionPaletteSource, /aria-label=\{item\.tip\}/);
+assert.match(interactionPaletteSource, /<span>\{item\.label\}<\/span>/);
+assert.match(interactionPaletteSource, /Eau — Flaque visuelle et refroidissement, sans extinction physique/);
+assert.match(interactionPaletteSource, /Carburant — Déposer un film visible au sol\. Il ne s’enflamme pas tout seul\./);
+assert.match(interactionPaletteSource, /Lance — Maintenir pour projeter un jet enflammé vers la cible\./);
+
 console.log('[interaction-strokes:behavior] quantification, resampling, navigation, file bornée et pan caméra secondaire vérifiés.');

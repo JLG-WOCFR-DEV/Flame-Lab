@@ -89,7 +89,7 @@ export function WorkbenchAppBarOverflow({
         ref={summaryRef}
         className="workbench-app-bar__overflow-summary"
         data-tip="Réinitialiser, vitesse, temps simulé et actions masquées"
-        aria-label="Actions de transport masquées"
+        aria-label="Plus — Actions de transport masquées"
       >
         <PanelIcon name="tune" size={13} />
         <span className="workbench-app-bar__label">Plus</span>
@@ -146,7 +146,7 @@ export function WorkbenchAppBarOverflow({
             data-tip={isVolume
               ? 'Preset 60 Hz look : Safe + simulation allégée + netteté RCAS'
               : 'Preset 60 Hz 2D : multigrille allégée, ombre fumée off — grille MAC inchangée'}
-            aria-label="Appliquer le preset 60 hertz"
+            aria-label="Appliquer le preset 60 Hz"
             onClick={() => {
               onApplySixtyHzLook();
               closeAndFocusSummary();

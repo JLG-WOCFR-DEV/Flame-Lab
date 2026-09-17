@@ -152,7 +152,7 @@ export function WorkbenchAppBar({
             data-tone={paused ? 'primary' : 'secondary'}
             onClick={onTogglePause}
             data-tip={paused ? 'Reprendre (Espace)' : 'Pause (Espace)'}
-            aria-label={paused ? 'Reprendre (Espace)' : 'Pause (Espace)'}
+            aria-label={paused ? 'Play — Reprendre (Espace)' : 'Pause (Espace)'}
             aria-keyshortcuts="Space"
           >
             <PanelIcon name={paused ? 'play' : 'pause'} size={13} />
@@ -289,7 +289,7 @@ export function WorkbenchAppBar({
             data-tip={isVolume
               ? 'Preset 60 Hz look : Safe + simulation allégée + netteté RCAS'
               : 'Preset 60 Hz 2D : multigrille allégée, ombre fumée off — grille MAC inchangée'}
-            aria-label="Appliquer le preset 60 hertz"
+            aria-label="Appliquer le preset 60 Hz"
             onClick={onApplySixtyHzLook}
           >
             <PanelIcon name="spark" size={13} />
@@ -355,7 +355,7 @@ export function WorkbenchAppBar({
           className="workbench-app-bar__help"
           data-active={helpOpen ? 'true' : 'false'}
           data-tip="Comprendre l’app et la physique des flammes"
-          aria-label="Comprendre Flame Lab"
+          aria-label="Guide — Comprendre Flame Lab"
           aria-haspopup="dialog"
           aria-expanded={helpOpen}
           aria-controls="workbench-help-dialog"

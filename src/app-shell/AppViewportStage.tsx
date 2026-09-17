@@ -587,6 +587,9 @@ export function AppViewportStage({
       )}
 
       <div className="viewport-overlay-bottom">
+        <div className="visually-hidden" role="status" aria-live="polite">
+          {status.phase === 'ready' ? status.message : ''}
+        </div>
         <div
           className={`runtime-status runtime-status--${status.phase}`}
           data-quiet={status.phase === 'ready' ? 'true' : 'false'}

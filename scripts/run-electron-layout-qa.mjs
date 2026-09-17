@@ -133,7 +133,7 @@ try {
     .ariaSnapshot();
   assert.match(interactionToolbarAria, /toolbar "Interactions avec les objets"/);
   assert.match(interactionToolbarAria, /button "Sélection et caméra"/);
-  assert.match(interactionToolbarAria, /button "Refroidissement visuel, sans extinction physique"/);
+  assert.match(interactionToolbarAria, /button "Eau — Flaque visuelle et refroidissement, sans extinction physique"/);
   const waterTool = interactionPalette.locator('[data-tool="water"]');
   await waterTool.click();
   assert.equal(await waterTool.getAttribute('aria-pressed'), 'true');
@@ -303,7 +303,7 @@ try {
   await helpDialog.getByRole('button', { name: 'Fermer', exact: true }).click();
   await helpDialog.waitFor({ state: 'detached' });
   await window.waitForFunction(
-    () => document.activeElement?.getAttribute('aria-label') === 'Comprendre Flame Lab',
+    () => document.activeElement?.getAttribute('aria-label') === 'Guide — Comprendre Flame Lab',
   );
 
   const qualitySelect = window.getByRole('combobox', { name: 'Qualité du volume 3D' });

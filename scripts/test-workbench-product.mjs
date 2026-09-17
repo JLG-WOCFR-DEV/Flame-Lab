@@ -97,7 +97,9 @@ assert.doesNotMatch(planarPanel, /Performance 2D/);
 assert.doesNotMatch(planarPanel, /Vider le champ/);
 assert.match(planarPanel, /aria-label="Presets scène"/);
 assert.match(appBar, /Réinitialiser la simulation/);
-assert.match(appBar, /Appliquer le preset 60 hertz/);
+assert.match(appBar, /aria-label="Appliquer le preset 60 Hz"/);
+assert.match(appBar, /aria-label="Guide — Comprendre Flame Lab"/);
+assert.match(appBar, /aria-label=\{paused \? 'Play — Reprendre \(Espace\)' : 'Pause \(Espace\)'\}/);
 
 // Honest 2D copy — densify on by default; rollback strings stay in the off branch.
 assert.match(toolbar, /Au focus, MAC 1024/);
@@ -142,6 +144,10 @@ assert.match(toolbar, /Pas d’EXR ni de VDB/);
 assert.match(chrome, /Exporter un flipbook/);
 assert.match(chrome, /id: 'export-flipbook'/);
 assert.match(viewport, /capturePng/);
+assert.match(stage, /<div className="visually-hidden" role="status" aria-live="polite">\s*\{status\.phase === 'ready' \? status\.message : ''\}\s*<\/div>/);
+assert.match(stage, /hidden=\{status\.phase === 'ready'\}/);
+assert.doesNotMatch(strip, /aria-live="(?:polite|assertive)"|role="status"/);
+assert.doesNotMatch(hud, /aria-live="(?:polite|assertive)"|role="status"/);
 assert.doesNotMatch(toolbar, /copyTextureToBuffer|mapAsync|getMappedRange/);
 
 // A2 — 2D Solveur hidden in Création.

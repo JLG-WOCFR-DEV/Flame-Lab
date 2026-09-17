@@ -30,7 +30,7 @@ assert.doesNotMatch(
 
 assert.match(overflow, /<details/);
 assert.doesNotMatch(overflow, /role=["']menu["']/);
-assert.match(overflow, /aria-label="Actions de transport masquées"/);
+assert.match(overflow, /aria-label="Plus — Actions de transport masquées"/);
 assert.match(overflow, /role="group"/);
 assert.match(overflow, /aria-label="Actions de transport"/);
 assert.match(overflow, /data-presentation-hide="true"/);
@@ -45,8 +45,16 @@ assert.match(overflow, /HTMLInputElement/);
 assert.match(overflow, /aria-label="Réinitialiser la simulation"/);
 assert.match(overflow, /aria-label="Vitesse de simulation"/);
 assert.match(overflow, /Temps simulé/);
-assert.match(overflow, /Appliquer le preset 60 hertz/);
-assert.match(overflow, /Ouvrir la palette de commandes/);
+assert.match(overflow, /aria-label="Appliquer le preset 60 Hz"/);
+assert.match(overflow, /aria-label="Ouvrir la palette de commandes \(Commande K\)"/i);
+assert.match(overflow, /aria-label=\{profilerOpen \? 'Fermer le profiler \(P\)' : 'Ouvrir le profiler \(P\)'\}/i);
+assert.match(overflow, /aria-label=\{densityLabel\}/);
+assert.match(overflow, /\{densityPressed \? 'Confortable' : 'Compacte'\}/);
+assert.match(appBar, /densityPressed=\{density === 'comfortable'\}/);
+const densityNames = appBar.match(/densityLabel=\{density === 'compact'\s*\? '([^']+)'\s*: '([^']+)'\}/);
+assert.ok(densityNames);
+assert.match(densityNames[1], /Compacte/i);
+assert.match(densityNames[2], /Confortable/i);
 assert.match(overflow, /workbench-app-bar__overflow-profiler/);
 assert.match(overflow, /onToggleDensity/);
 assert.doesNotMatch(

@@ -394,12 +394,16 @@ export function WorkbenchAppBar({
           className="workbench-app-bar__mode"
           data-mode={audienceMode}
           onClick={onToggleAudienceMode}
-          data-tip="Basculer Création / Labo (L)"
+          data-tip={isVolume ? 'Basculer Simple / Expert (L)' : 'Basculer Création / Labo (L)'}
           aria-pressed={audienceMode === 'lab'}
           aria-keyshortcuts="L"
-          aria-label={audienceMode === 'creation' ? 'Mode Création (L)' : 'Mode Labo (L)'}
+          aria-label={isVolume
+            ? (audienceMode === 'creation' ? 'Mode Simple (L)' : 'Mode Expert (L)')
+            : (audienceMode === 'creation' ? 'Mode Création (L)' : 'Mode Labo (L)')}
         >
-          {audienceMode === 'creation' ? 'Création' : 'Labo'}
+          {isVolume
+            ? (audienceMode === 'creation' ? 'Simple' : 'Expert')
+            : (audienceMode === 'creation' ? 'Création' : 'Labo')}
         </button>
         <button
           type="button"

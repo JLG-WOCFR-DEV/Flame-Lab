@@ -108,6 +108,7 @@ export interface VolumePanelSolidsActions {
 }
 
 export interface VolumePanelState {
+  expertMode?: boolean;
   realism?: VolumeRealismResolution;
   controls: VolumeControls;
   quality: VolumeQuality;

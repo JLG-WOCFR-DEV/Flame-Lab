@@ -54,6 +54,7 @@ export interface BuildAppShellPropsInput {
   performanceScenario: PerformanceScenarioIdentity;
   viewportAppearance: ViewportAppearance;
   workbench: {
+    expertMode: boolean;
     audienceMode: AppShellProps['appBar']['audienceMode'];
     profilerDrawerOpen: boolean;
     commandPaletteOpen: boolean;
@@ -303,6 +304,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       allowFallbackLowQuality,
     },
     controls: {
+      expertMode: workbench.expertMode,
       isVolume,
       planarLabMode,
       appearance: viewportAppearance,

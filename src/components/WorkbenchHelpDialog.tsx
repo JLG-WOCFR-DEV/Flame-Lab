@@ -76,7 +76,7 @@ function WorkbenchHelpDialogContent({ onClose, workshop, onReplayOnboarding, onR
             <ul>
               <li><strong>3D</strong> compose un volume ; <strong>2D</strong> aide à étudier le solveur.</li>
               <li><strong>Safe</strong> vise l’interactivité. Équilibré, Référence et Cinéma augmentent progressivement le coût.</li>
-              <li><strong>Création</strong> garde les réglages essentiels ; <strong>Labo</strong> ouvre les diagnostics.</li>
+              <li><strong>Simple</strong> garde sept réglages de feu, vent et qualité ; <strong>Expert</strong> ouvre tous les réglages et diagnostics. <strong>L</strong> bascule entre les deux ; <strong>P</strong> et <strong>⌘K</strong> restent accessibles dans les deux modes.</li>
               <li><strong>Pause</strong> arrête le temps simulé. Réinitialiser vide les champs, sans supprimer la scène.</li>
             </ul>
           </section>

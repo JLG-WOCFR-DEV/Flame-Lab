@@ -6,6 +6,7 @@ export type WorkbenchAudienceMode = 'creation' | 'lab';
 export type WorkbenchDensity = 'compact' | 'comfortable';
 
 export interface WorkbenchPreferences {
+  expertMode: boolean;
   audienceMode: WorkbenchAudienceMode;
   profilerDrawerOpen: boolean;
   onboardingDismissed: boolean;
@@ -33,6 +34,7 @@ export function markVolumeWelcomeSeen(): void {
 }
 
 const DEFAULTS: WorkbenchPreferences = {
+  expertMode: false,
   audienceMode: 'creation',
   profilerDrawerOpen: false,
   onboardingDismissed: false,
@@ -44,18 +46,18 @@ function isDensity(value: unknown): value is WorkbenchDensity {
   return value === 'compact' || value === 'comfortable';
 }
 
-function isAudienceMode(value: unknown): value is WorkbenchAudienceMode {
-  return value === 'creation' || value === 'lab';
-}
-
 export function loadWorkbenchPreferences(): WorkbenchPreferences {
   if (typeof window === 'undefined') return { ...DEFAULTS };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULTS };
     const parsed = JSON.parse(raw) as Partial<WorkbenchPreferences>;
+    // Preserve an explicit legacy Labo choice; fresh/corrupt preferences are Simple.
+    const expertMode = parsed.expertMode === undefined
+      ? parsed.audienceMode === 'lab' : parsed.expertMode === true;
     return {
-      audienceMode: isAudienceMode(parsed.audienceMode) ? parsed.audienceMode : DEFAULTS.audienceMode,
+      expertMode,
+      audienceMode: expertMode ? 'lab' : 'creation',
       profilerDrawerOpen: typeof parsed.profilerDrawerOpen === 'boolean'
         ? parsed.profilerDrawerOpen
         : DEFAULTS.profilerDrawerOpen,

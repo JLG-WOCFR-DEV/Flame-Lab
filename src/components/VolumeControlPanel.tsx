@@ -19,6 +19,7 @@ import { VolumePrincipalCategory } from './volume-panel/VolumePrincipalCategory'
 import { VolumeDomainInspector } from './volume-panel/VolumeDomainInspector';
 import { VolumeSelectionInspector } from './volume-panel/VolumeSelectionInspector';
 import { VolumeRealismNotice } from './volume-panel/VolumeRealismNotice';
+import { VolumeSimplePanel } from './volume-panel/VolumeSimplePanel';
 import { VolumeSolidsInspector } from './volume-panel/VolumeSolidsInspector';
 import { VolumeSimulationCategory } from './volume-panel/VolumeSimulationCategory';
 import { VolumeSolidsCategory } from './volume-panel/VolumeSolidsCategory';
@@ -135,6 +136,13 @@ function VolumePanelChrome({
 }
 
 export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
+  return rawProps.expertMode
+    ? <VolumeExpertControlPanel {...rawProps} audienceMode="lab" />
+    : <VolumeSimplePanel {...flattenVolumePanelProps(rawProps)} />;
+}
+
+/** The full inspector remains available, including all existing diagnostics. */
+function VolumeExpertControlPanel(rawProps: VolumeControlPanelProps) {
   const props = flattenVolumePanelProps(rawProps);
   const audienceMode = props.audienceMode ?? 'creation';
   const [panelCategory, setPanelCategory] = useState<PanelCategoryId>('principal');

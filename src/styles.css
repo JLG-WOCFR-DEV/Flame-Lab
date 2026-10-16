@@ -3836,6 +3836,11 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
 .panel-realism-notice { margin: 8px 0 0; color: var(--fl-text-muted); font-size: 12px; line-height: 1.5; }
 .panel-realism-notice strong { color: var(--fl-text); }
 
+.volume-simple-panel { display: flex; flex-direction: column; gap: 20px; padding: 16px 20px 24px; }
+.volume-simple-panel fieldset { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.volume-simple-panel legend { margin-bottom: 16px; color: var(--fl-text); font-size: 14px; font-weight: 650; }
+.volume-simple-panel .select-row { margin: 0; }
+
 .workbench-app-bar__action[data-tone='primary'] {
   border-color: var(--fl-accent-border);
   background: var(--fl-accent-soft);

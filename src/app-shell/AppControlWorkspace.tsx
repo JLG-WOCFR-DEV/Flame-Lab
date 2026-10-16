@@ -39,6 +39,7 @@ const VolumeControlPanel = lazy(async () => {
 });
 
 export interface AppControlWorkspaceProps {
+  expertMode: boolean;
   isVolume: boolean;
   planarLabMode: PlanarLabMode;
   appearance: ViewportAppearance;
@@ -86,12 +87,14 @@ function PlanarMetricsPanel({ metricsStore, ...props }: PlanarMetricsPanelProps)
 }
 
 function VolumePanelAdapter({
+  expertMode,
   model,
   operationBusy,
   appearance,
   onAppearanceChange,
   audienceMode,
 }: {
+  expertMode: boolean;
   model: AppControlWorkspaceProps['volume'];
   operationBusy: VolumeOperationBusyState;
   appearance: ViewportAppearance;
@@ -137,6 +140,7 @@ function VolumePanelAdapter({
   );
 
   const panelProps: VolumeControlPanelProps = {
+    expertMode,
     controls,
     quality,
     metricsStore,
@@ -184,6 +188,7 @@ function VolumePanelAdapter({
 }
 
 export function AppControlWorkspace({
+  expertMode,
   isVolume,
   planarLabMode,
   appearance,
@@ -206,6 +211,7 @@ export function AppControlWorkspace({
       <Suspense fallback={<ControlPanelFallback />}>
         {isVolume ? (
           <VolumePanelAdapter
+            expertMode={expertMode}
             model={volume}
             operationBusy={operation.busy}
             appearance={appearance}

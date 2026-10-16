@@ -41,7 +41,7 @@ function stepsForWorkshop(workshop: OnboardingWorkshop) {
   }, {
     id: 'adjust',
     title: 'Façonner votre effet',
-    body: 'Réglez la source sélectionnée, puis son apparence dans Rendu. Créa / Labo (L) donne accès aux réglages détaillés. Présentation dégage la vue pour regarder le résultat.',
+    body: 'Réglez le feu et le vent en mode Simple. Simple / Expert (L) donne accès aux réglages détaillés. Présentation dégage la vue pour regarder le résultat.',
   }, {
     id: 'save',
     title: 'Exporter votre création',

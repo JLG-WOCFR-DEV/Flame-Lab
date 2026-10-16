@@ -194,13 +194,14 @@ export function useWorkbenchChrome({
   }, [presentationActive]);
 
   const setAudienceMode = useCallback((mode: WorkbenchAudienceMode) => {
-    setPrefs((current) => ({ ...current, audienceMode: mode }));
+    setPrefs((current) => ({ ...current, audienceMode: mode, expertMode: mode === 'lab' }));
   }, []);
 
   const toggleAudienceMode = useCallback(() => {
     setPrefs((current) => ({
       ...current,
       audienceMode: current.audienceMode === 'creation' ? 'lab' : 'creation',
+      expertMode: !current.expertMode,
     }));
   }, []);
 
@@ -356,18 +357,18 @@ export function useWorkbenchChrome({
       },
       {
         id: 'mode-creation',
-        label: 'Mode Création',
+        label: isVolume ? 'Mode Simple' : 'Mode Création',
         group: 'Workbench',
-        hint: 'Masque les diagnostics labo',
+        hint: 'Feu, vent et qualité',
         keywords: ['auteur', 'simple'],
         run: () => setAudienceMode('creation'),
       },
       {
         id: 'mode-lab',
-        label: 'Mode Labo',
+        label: isVolume ? 'Mode Expert' : 'Mode Labo',
         group: 'Workbench',
         hint: 'Diagnostics et campagnes',
-        keywords: ['recherche', 'diagnostic'],
+        keywords: ['expert', 'labo', 'recherche', 'diagnostic'],
         run: () => setAudienceMode('lab'),
       },
       {
@@ -1033,6 +1034,7 @@ export function useWorkbenchChrome({
   }, []);
 
   return {
+    expertMode: prefs.expertMode,
     audienceMode: prefs.audienceMode,
     profilerDrawerOpen: prefs.profilerDrawerOpen,
     onboardingDismissed: prefs.onboardingDismissed,

@@ -43,6 +43,7 @@ import {
 import { downloadBlob } from '../utils/downloadBlob';
 import { fitVolumeDomainToEmitterBounds, type VolumeDomainFields } from '../volume/domain';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
+import { sanitizeEmitterSettings } from '../volume/multiEmitter';
 import { recordRuntimeEvent } from '../diagnostics/runtimeProfiler';
 import {
   BALANCED_VOLUME_CONTROLS,
@@ -840,6 +841,17 @@ export function useVolumeSceneWorkspace({
         history.key ?? history.label,
         history.coalesceMs ?? 0,
       );
+    }
+    // A controlled range must acknowledge the gesture in this React commit.
+    // Waiting for the viewport effect resets its DOM value before the next key.
+    // This is a CPU preview; the existing command still applies the engine state.
+    if (command.kind === 'update-settings') {
+      setEmitterScene(current => ({
+        ...current,
+        emitters: current.emitters.map(emitter => emitter.id === command.emitterId
+          ? { ...emitter, settings: sanitizeEmitterSettings({ ...emitter.settings, ...command.patch }) }
+          : emitter),
+      }));
     }
     setEmitterCommand((current) => ({
       ...command,

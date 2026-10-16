@@ -54,6 +54,8 @@ export function controlsForVolumeQuality(
       profile.maxSurfaceSamples,
     ),
     denoise: profile.defaultDenoise,
+    temporalDenoise: profile.defaultTemporalDenoise,
+    temporalDenoiseDamp: profile.defaultTemporalDenoise ? 0.84 : controls.temporalDenoiseDamp,
     denoiseStrength: profile.defaultDenoise
       ? Math.max(controls.denoiseStrength, 0.36)
       : controls.denoiseStrength,

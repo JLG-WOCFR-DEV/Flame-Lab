@@ -393,7 +393,7 @@ export function VolumeLookCategory({
           </select>
         </label>
         <label className="toggle-row">
-          <span>Denoise temporel (after-image)</span>
+          <span>Moyenne temporelle du volume</span>
           <input
             type="checkbox"
             checked={controls.temporalDenoise}

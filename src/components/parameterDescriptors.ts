@@ -279,7 +279,7 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
   temporalDenoiseDamp: volumeNumber({
     id: 'temporalDenoiseDamp', label: 'Persistance temporelle', dialKey: 'persistanceTemporelle', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0.5, max: 0.95, step: 0.01, digits: 2, changeCost: 'resource',
-    description: 'Historique after-image GPU (plus haut = plus lisse, plus de traînées).',
+    description: 'Poids de la moyenne du volume (plus haut = plus lisse, mouvement des flammes plus amorti). La caméra réinitialise l’historique.',
     advanced: true,
   }),
   sharpenAmount: volumeNumber({

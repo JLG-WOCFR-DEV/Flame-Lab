@@ -36,6 +36,8 @@ export interface VolumeQualityProfile {
   maxSurfaceSamples: number;
   /** Interactive Safe turns denoise off by default (user can re-enable). */
   defaultDenoise: boolean;
+  /** Temporal volume mean for newly selected editing profiles, not migrated scenes. */
+  defaultTemporalDenoise: boolean;
   /** Whether the profile enables the optional bloom post-pass by default. */
   defaultBloom: boolean;
   /** Whether the profile enables the optional RCAS post-pass by default. */
@@ -76,6 +78,7 @@ export interface VolumeQualityProfile {
 
 interface VolumeQualityRenderDefaults {
   defaultDenoise: boolean;
+  defaultTemporalDenoise: boolean;
   defaultBloom: boolean;
   defaultSharpen: boolean;
   defaultSharpenAmount: number;
@@ -136,6 +139,7 @@ function profile(
     defaultSurfaceSamples,
     maxSurfaceSamples,
     defaultDenoise: renderDefaults.defaultDenoise,
+    defaultTemporalDenoise: renderDefaults.defaultTemporalDenoise,
     defaultBloom: renderDefaults.defaultBloom,
     defaultSharpen: renderDefaults.defaultSharpen,
     defaultSharpenAmount: renderDefaults.defaultSharpenAmount,
@@ -161,6 +165,7 @@ function profile(
 
 const INTERACTIVE_RENDER: VolumeQualityRenderDefaults = {
   defaultDenoise: false,
+  defaultTemporalDenoise: true,
   // Bounded emission already supplies a readable glow. Keep the optional
   // bloom pass off on Performance; look presets can enable it explicitly.
   defaultBloom: false,
@@ -182,6 +187,7 @@ const INTERACTIVE_RENDER: VolumeQualityRenderDefaults = {
 
 const LOW_RENDER: VolumeQualityRenderDefaults = {
   defaultDenoise: false,
+  defaultTemporalDenoise: false,
   defaultBloom: false,
   defaultSharpen: false,
   defaultSharpenAmount: 0.5,
@@ -198,6 +204,7 @@ const LOW_RENDER: VolumeQualityRenderDefaults = {
 const VALIDATION_RENDER: VolumeQualityRenderDefaults = {
   // Soft Gaussian on the volume pass hides residual ray grain after dither.
   defaultDenoise: true,
+  defaultTemporalDenoise: true,
   defaultBloom: true,
   defaultSharpen: false,
   defaultSharpenAmount: 0.35,
@@ -216,6 +223,7 @@ const VALIDATION_RENDER: VolumeQualityRenderDefaults = {
 
 const FIDELITY_RENDER: VolumeQualityRenderDefaults = {
   defaultDenoise: true,
+  defaultTemporalDenoise: false,
   defaultBloom: true,
   defaultSharpen: false,
   defaultSharpenAmount: 0.35,

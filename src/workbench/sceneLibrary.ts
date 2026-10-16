@@ -6,6 +6,7 @@ import { createSurfaceMaterialAuthorState } from '../interactions/materialPreset
 import { SCENE_LIBRARY_ASSETS } from './sceneLibraryAssets.ts';
 import { sha256Hex } from '../scene/checksum.ts';
 import { VOLUME_SCENE_SCHEMA_VERSION } from '../scene/sceneDocument.ts';
+import { VOLUME_QUALITY_PROFILES } from '../volume/quality.ts';
 
 export type SceneLibraryId = keyof typeof SCENE_LIBRARY_ASSETS;
 export interface SceneLibraryEntry {
@@ -124,7 +125,8 @@ export function createSceneLibrarySnapshot(
     fireColorMode: 'blackbody', blackbodyTemperatureK: entry.look.blackbodyTemperatureK ?? 3800, fireHue: 0, saturation: 1,
     fireIntensity: 24, exposure: 1.05, glowSpread: 4.2,
     denoise: quality !== 'low', denoiseMode: 'bilateral', denoiseStrength: 0.1,
-    temporalDenoise: false, sharpen: false,
+    temporalDenoise: VOLUME_QUALITY_PROFILES[quality].defaultTemporalDenoise,
+    temporalDenoiseDamp: 0.84, sharpen: false,
     teapotEmissive: 0, pointLightIntensity: 3, keyLightIntensity: 65,
   };
   const settings = {

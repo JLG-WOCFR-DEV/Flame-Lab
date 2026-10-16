@@ -620,11 +620,11 @@ export interface VolumeControls {
   /** Experimental world-space RGB emission reconstruction, default off. */
   emissionReconstruction: boolean;
   /**
-   * Light temporal accumulation of the beauty composite (GPU after-image).
-   * Reduces ray grain without a heavy spatial blur. Can ghost fast motion.
+   * Temporal mean of the volume RGBA before opaque-scene composition.
+   * Camera/projection/viewport/scene changes invalidate history. No reprojection.
    */
   temporalDenoise: boolean;
-  /** History weight in [0.5, 0.95]. Higher = smoother grain, more trails. */
+  /** History weight in [0.5, 0.95]. Higher smooths more and lags moving flames. */
   temporalDenoiseDamp: number;
   /** Contrast-adaptive sharpen (RCAS) after composite. */
   sharpen: boolean;

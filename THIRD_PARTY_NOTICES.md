@@ -189,6 +189,14 @@ de Three.js r185 avec la texture de présentation existante ; les références
 des matériaux sélectionnés sont restaurées au retrait. Aucun asset, texture
 tiers ou code de solveur externe ajouté ; le code Three.js vendored est intact.
 
+## Moyenne temporelle du volume (16 octobre 2026)
+
+`src/volume/render/VolumeTemporalMeanNode.ts` reprend le lifecycle ping-pong
+d’`AfterImageNode` de Three.js r185, sous licence MIT déjà reproduite ci-dessus,
+et le prototype QA local `scripts/fixtures/TemporalMeanNode.mjs`. La moyenne
+convexe RGBA, l’invalidation caméra et le dimensionnement sur le volume sont
+propres à Flame Lab ; les fichiers Three.js vendored restent intacts.
+
 ## Format ZIP de la séquence PNG
 
 `src/volume/pngSequenceArchive.ts` est un writer local original, utilisant

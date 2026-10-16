@@ -985,6 +985,7 @@ class VolumeFireEngineImpl {
     this.uFloorFilmLift = uniform(0);
     this.uTime = uniform(0);
     this.uRenderFrameIndex = uniform(0);
+    this.uTemporalJitter = uniform(0);
     this.uBuoyancy = uniform(controls.buoyancy);
     this.uWeight = uniform(controls.smokeWeight);
     this.uTurbulence = uniform(controls.turbulence);
@@ -3378,6 +3379,7 @@ class VolumeFireEngineImpl {
     announce = true,
   } = {}) {
     this.assertAlive();
+    this.temporalPass?.resetHistory();
     invalidateSceneLightCache(this);
     if (!snapshot?.document) throw new Error('Snapshot de scène absent.');
     const document = sanitizeVolumeSceneDocument(
@@ -4096,6 +4098,7 @@ class VolumeFireEngineImpl {
     if (this.orbitControls.enableDamping === enable) return;
     this.orbitControls.enableDamping = enable;
     this.orbitControls.dampingFactor = reduced ? 0 : DEFAULT_VOLUME_CAMERA.dampingFactor;
+    if (this.renderPipeline) this.rebuildPostProcessing();
   }
 
   createResizeObserver() {
@@ -5333,6 +5336,7 @@ class VolumeFireEngineImpl {
 
   reset({ rewindTimeline = true } = {}) {
     this.assertAlive();
+    this.temporalPass?.resetHistory();
     invalidateEmissionReconstruction(this);
     invalidateSceneLightCache(this);
     this.lookComparisonFaulted = false;

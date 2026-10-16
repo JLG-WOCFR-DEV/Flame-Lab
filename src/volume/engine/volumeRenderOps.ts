@@ -29,7 +29,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { afterImage } from 'three/addons/tsl/display/AfterimageNode.js';
+import { VolumeTemporalMeanNode } from '../render/VolumeTemporalMeanNode';
 import { prefersReducedMotion } from '../prefersReducedMotion';
 import { bilateralBlur } from 'three/addons/tsl/display/BilateralBlurNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -340,7 +340,7 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     const ign = interleavedGradientNoise(screenCoordinate);
     const stableNoise = texture(host.blueNoiseTexture, fract(screenCoordinate.xy.div(tile))).r;
     material.offsetNode = cheapVolumeSampling
-      ? stableNoise.mul(SAFE_SPATIAL_JITTER)
+      ? mix(stableNoise.mul(SAFE_SPATIAL_JITTER), fract(blueNoise.mul(0.9).add(ign.mul(0.1))), host.uTemporalJitter)
       : fract(blueNoise.mul(0.9).add(ign.mul(0.1)));
 
     // Scattering Fns close over many engine uniforms (volume center/size, dye
@@ -596,6 +596,9 @@ function createRenderPipeline(host: VolumeRenderHost): void {
     const render = host.renderPipeline.render.bind(host.renderPipeline);
     host.renderPipeline.render = () => {
       prepareEmissionReconstruction(host);
+      host.temporalPass?.prepareFrame(host.camera, host.renderer.domElement.width, host.renderer.domElement.height,
+        host.volumePass?.getResolutionScale() ?? host.controlsSnapshot.renderScale,
+        host.controlsSnapshot.temporalDenoiseDamp ?? 0.84, host.emitterSceneRevision);
       render();
     };
     const volumeLayer = new THREE.Layers();
@@ -876,6 +879,8 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
     const bloomActive = controls.bloom && controls.bloomStrength > 0.02;
     const reducedMotion = prefersReducedMotion();
     const temporalActive = Boolean(controls.temporalDenoise) && !reducedMotion;
+    host.uTemporalJitter.value = temporalActive ? 1 : 0;
+    if (force) host.temporalPass?.resetHistory();
     const sharpenActive = Boolean(controls.sharpen)
       && (controls.sharpenAmount ?? 0) > 0.02;
     const denoiseMode = controls.denoiseMode === 'gaussian' ? 'gaussian' : 'bilateral';
@@ -890,7 +895,6 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
       denoiseMode,
       Math.round(THREE.MathUtils.clamp(controls.denoiseStrength ?? 0, 0, 1) * 100),
       temporalActive ? 1 : 0,
-      Math.round(THREE.MathUtils.clamp(controls.temporalDenoiseDamp ?? 0.84, 0.5, 0.95) * 100),
       sharpenActive ? 1 : 0,
       Math.round(THREE.MathUtils.clamp(controls.sharpenAmount ?? 0, 0, 1) * 100),
       bloomActive ? 1 : 0,
@@ -951,7 +955,14 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
 
     if (!host.scenePass || !host.renderPipeline) return;
     const denoiseNode = rebuildSpatialDenoisePass(host, controls);
-    const volume = denoiseNode || host.volumePass;
+    let volume = denoiseNode || host.volumePass;
+    // Average pre-integrated volume RGBA before it attenuates the opaque plate.
+    // The scene itself never enters a temporal render target.
+    if (temporalActive) {
+      host.temporalPass = new VolumeTemporalMeanNode(volume,
+        THREE.MathUtils.clamp(controls.temporalDenoiseDamp ?? 0.84, 0.5, 0.95));
+      volume = host.temporalPass;
+    }
     let sceneWithVolume: TslNode;
     if (compositeMode === 'transmittance') {
       // Physically-based composite: the volume pass alpha carries the mean
@@ -976,15 +987,7 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
         .max(adjusted.mul(0.5))
         .add(adjusted);
     }
-    let beauty = sceneWithVolume;
-
-    // Temporal history (GPU only, no CPU readback). Mild damp avoids long trails
-    // on fast fire while still smoothing blue-noise grain between frames.
-    if (temporalActive) {
-      const damp = THREE.MathUtils.clamp(controls.temporalDenoiseDamp ?? 0.84, 0.5, 0.95);
-      host.temporalPass = afterImage(beauty, float(damp));
-      beauty = host.temporalPass;
-    }
+    const beauty = sceneWithVolume;
 
     let output = beauty;
     if (bloomActive) {

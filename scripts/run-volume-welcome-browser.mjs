@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 
-const out = resolve('artifacts/plan-codex-2026-10-16/1.3');
+const out = resolve(process.env.FLAME_QA_OUTPUT ?? 'artifacts/plan-codex-2026-10-16/1.3');
 await mkdir(out, { recursive: true });
 const report = { method: 'first-visit-wood-welcome-v1', errors: [], checks: [], sharedMachine: true };
 let browser, page;

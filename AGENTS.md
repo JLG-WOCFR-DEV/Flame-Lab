@@ -2,6 +2,8 @@
 
 ## État du projet
 
+- 16 octobre — phase 2 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) en cours : lot 2.1 livré, moyenne du seul volume/jitter/reset caméra, trois planches/six états et rollback exact sur champs réimportés ; 59,9 fps/p95 18,4 ms sur 10 s, +2,37–2,93 Mio, machine partagée ; projet/TS/Chrome PASS. Couleur 2.3 puis lumière 2.6 suivantes ; look global, ouverture <3 s et Windows ouverts, preuves ace9/6334 historiques.
+
 - 16 octobre — phase 1 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) livrée : lots 1.1–1.5 (préférence Économe, aperçu, accueil Bois, barre, Simple/Expert), projet/TS/Chrome PASS ; accueil allumé à +1,54 s après première image, Simple à sept contrôles et 59,9 fps/p95 18,6 ms sur 10 s, machine partagée. Grain 2.1 suivant ; preuves ace9/6334 historiques, cible globale d’ouverture <3 s et gate Windows ouvertes.
 
 - 16 octobre — phase 0 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) : sauvegarde locale sur `wip/etat-2026-10-16`, priorité produit à ce plan ; études R2 grain/déplacement gelées sauf nouvelle hypothèse, invariants et gate Windows conservés.

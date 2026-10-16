@@ -21,6 +21,7 @@ import type { VolumeQualityProfile } from '../quality';
 import type { FlameVolumeMaterial } from '../render/FlameVolumetricLightingModel';
 import type { SurfaceEmitterCatalog } from '../SurfaceEmitterSampler';
 import type { EmitterLifecycleRuntime } from '../multiEmitter';
+import type { VolumeTemporalMeanNode } from '../render/VolumeTemporalMeanNode';
 import type { SurfaceMaterialAuthorState } from '../../interactions/materialPresets';
 
 /**
@@ -76,6 +77,7 @@ export interface VolumeRenderHost {
   gridZ: number;
   keyLight: THREE.Light;
   emitters: Map<string, VolumeRenderEmitterRecord>;
+  emitterSceneRevision: number;
   getVoxelCoord(index: TslNode): TslNode;
   coordToUVW(coord: TslNode): TslNode;
 
@@ -111,7 +113,7 @@ export interface VolumeRenderHost {
   volumePass: TslPassNode | null;
   blurredVolumePass: TslNode | null;
   bloomPass: TslBloomNode | undefined;
-  temporalPass: TslNode | undefined;
+  temporalPass: VolumeTemporalMeanNode | undefined;
   sharpenPass: TslNode | undefined;
   lastPostState: string;
 
@@ -124,6 +126,7 @@ export interface VolumeRenderHost {
   uEmptySpaceDensityScatter: TslNode;
   uEmptySpaceDensityEmissive: TslNode;
   uRenderFrameIndex: TslNode;
+  uTemporalJitter: TslUniform;
   uKeyLightPosition: TslNode;
   uShadowAbsorption: TslNode;
   uShadowAmbient: TslNode;

@@ -198,7 +198,9 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     denoiseMode: source.denoiseMode === 'gaussian' || source.denoiseMode === 'bilateral'
       ? source.denoiseMode
       : defaults.denoiseMode,
-    temporalDenoise: bool('temporalDenoise'),
+    // Old documents must stay on the historical graph, even when the live
+    // editing profile now proposes a temporal mean for newly created scenes.
+    temporalDenoise: typeof source.temporalDenoise === 'boolean' ? source.temporalDenoise : false,
     temporalDenoiseDamp: number('temporalDenoiseDamp', 0.5, 0.95),
     sharpen: bool('sharpen'),
     sharpenAmount: number('sharpenAmount', 0, 1),

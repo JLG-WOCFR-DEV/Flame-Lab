@@ -49,7 +49,7 @@ function tuple(value: unknown): [number, number, number] {
 }
 function parseHeldInteraction(value: unknown): InteractionStrokeV1 | null {
   if (value === null) return null;
-  const s = record(value), allowed = ['schemaVersion','id','kind','startedAtSimulationTime','radius','amountPerSecond','seed','points','direction','streamLength','sustain','targetEmitterId'];
+  const s = record(value), allowed = ['schemaVersion','id','kind','startedAtSimulationTime','radius','amountPerSecond','seed','points','direction','streamLength','sustain','targetEmitterId','flamethrowerEnvelope','cameraShake'];
   if (Object.keys(s).some(k => !allowed.includes(k)) || s.schemaVersion !== 1 || s.sustain !== true || s.startedAtSimulationTime !== 0
     || typeof s.id !== 'string' || !s.id.trim() || s.id.length > 256
     || !['ignition','water','liquid-fuel','flamethrower'].includes(String(s.kind))) throw new Error('Source interactive de configuration invalide.');
@@ -59,6 +59,8 @@ function parseHeldInteraction(value: unknown): InteractionStrokeV1 | null {
   s.points.forEach(point); if (s.direction !== undefined) point(s.direction);
   if (s.streamLength !== undefined) number(s.streamLength, .001, 1000);
   if (s.targetEmitterId !== undefined && (typeof s.targetEmitterId !== 'string' || !s.targetEmitterId.trim())) throw new Error('Référence de source invalide.');
+  if (s.flamethrowerEnvelope !== undefined && (s.kind !== 'flamethrower' || s.flamethrowerEnvelope !== 'smooth-flamethrower-v1')) throw new Error('Enveloppe de lance VFX invalide.');
+  if (s.cameraShake !== undefined && (s.kind !== 'flamethrower' || typeof s.cameraShake !== 'boolean')) throw new Error('Option de caméra de lance invalide.');
   return structuredClone(s) as unknown as InteractionStrokeV1;
 }
 export function parseSceneConfiguration(value: unknown): SceneConfiguration {

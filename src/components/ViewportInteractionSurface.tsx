@@ -116,7 +116,7 @@ export function ViewportInteractionSurface({
     ownerPointerRef.current = null;
     strokeRef.current = null;
     committedPointCountRef.current = 0;
-    volumeRef.current?.releaseInteractionSustain();
+    volumeRef.current?.releaseInteractionSustain({ immediate: true });
     if (owner !== null && surface?.hasPointerCapture(owner)) {
       try {
         surface.releasePointerCapture(owner);
@@ -253,6 +253,8 @@ export function ViewportInteractionSurface({
         ? flamethrowerStreamLength(nozzleOrHit, hit.point)
         : undefined,
       sustain: true,
+      ...(tool === 'flamethrower' ? { flamethrowerEnvelope: 'smooth-flamethrower-v1' as const,
+        cameraShake: settings.cameraShake === true } : {}),
     });
     if (!stroke) return;
     event.preventDefault();
@@ -302,7 +304,7 @@ export function ViewportInteractionSurface({
     ownerPointerRef.current = null;
     strokeRef.current = null;
     committedPointCountRef.current = 0;
-    volumeRef.current?.releaseInteractionSustain();
+    volumeRef.current?.releaseInteractionSustain({ immediate: event.type !== 'pointerup' });
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }

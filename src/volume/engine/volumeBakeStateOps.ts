@@ -8,7 +8,7 @@ type Host = VolumeEngineCoreHost & Record<string, EngineAny>;
 const CPU_KEYS = [
   'fuelReactionActive', 'flameFieldReady', 'curlNoiseDirty', 'domainPressureDirty',
   'timelineClearTriggered', 'timelineClearDispatchPending', 'hybridBudget',
-  'interactionStrokeQueue', 'interactionSustainStroke', 'interactionSustainParticleAt',
+  'interactionStrokeQueue', 'interactionSustainStroke', 'interactionSustainParticleAt', 'flamethrowerGesture',
   'interactionVelocityPending', 'interactionCapsuleCount', 'interactionCapsuleDeferredPointCount',
   'interactionCapsuleUploadRevision', 'interactionCapsuleDispatchCount', 'interactionCapsuleAppliedPointCount',
   'ambientEmberStates', 'interactionParticleSpawnedCount', 'interactionParticleRecycledCount',

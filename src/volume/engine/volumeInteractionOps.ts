@@ -11,6 +11,8 @@ import { storage, uniform } from 'three/tsl';
 import {
   enqueueInteractionStroke,
   interactionPointForWorldBounds,
+  flamethrowerImpactPoint,
+  flamethrowerFillLight,
   type InteractionStrokeV1,
 } from '../../interactions/interactionStroke.ts';
 import {
@@ -46,6 +48,8 @@ import type { VolumeEngineCoreHost } from './volumeEngineHost';
 import { syncFloorFilmPresentation } from '../floorFilmPresentation.ts';
 import { ambientEmberWorldDiameter } from '../../interactions/ambientEmbers.ts';
 import { syncWoodVfxSources } from '../woodVfxSourceOps.ts';
+import { beginFlamethrowerGesture, releaseFlamethrowerGesture, flamethrowerStrength,
+  FLAMETHROWER_ENVELOPE_METHOD, FLAMETHROWER_SPARK_INTERVAL } from '../../interactions/flamethrowerGesture.ts';
 
 export interface VolumeInteractionCapsuleState {
   method: 'volume-interaction-capsule-runtime-v2';
@@ -110,10 +114,19 @@ function depositQueuedFloorStain(
   domain.maxX = host.domainMaximum.x;
   domain.minZ = host.domainMinimum.z;
   domain.maxZ = host.domainMaximum.z;
-  const dose = stroke.amountPerSecond * (deltaSeconds ?? (stroke.sustain ? 0.05 : 0.28));
+  const enhanced = stroke.flamethrowerEnvelope === FLAMETHROWER_ENVELOPE_METHOD;
+  const strength = enhanced && host.flamethrowerGesture?.strokeId === stroke.id
+    ? flamethrowerStrength(host.flamethrowerGesture, host.simulationTime) : 1;
+  const impact = enhanced ? flamethrowerImpactPoint(stroke) : null;
+  // A held wick/jet is not heat received by a distant floor. Deposit only at
+  // its ground impact; the gas resolve still draws the whole visible stream.
+  const floorHeight = Math.max(host.domainBottomY, host.floorFilmPresentation?.overlay.position.y ?? host.domainBottomY);
+  if (enhanced && (!impact || impact.y > floorHeight + Math.max(.15, stroke.radius))) return;
+  const dose = stroke.amountPerSecond * strength * (deltaSeconds ?? (stroke.sustain ? 0.05 : 0.28));
+  if (dose <= 0) return;
   const fuelDose = stroke.kind === 'flamethrower' ? dose * 0.42 : dose;
   const igniteDose = (stroke.kind === 'flamethrower' ? dose * 0.85 : dose) * FLOOR_STAIN_IGNITER_HEAT_GAIN;
-  for (const point of stroke.points) {
+  for (const point of impact ? [impact] : stroke.points) {
     if (water) {
       depositFloorWater(stain, point.x, point.z, stroke.radius, dose, domain);
     }
@@ -195,7 +208,9 @@ function activeInteractionStrokes(host: VolumeEngineCoreHost): InteractionStroke
 }
 
 function uploadPackedCapsules(host: VolumeEngineCoreHost): boolean {
-  const packed = packInteractionCapsules(activeInteractionStrokes(host));
+  const gesture = host.flamethrowerGesture;
+  const packed = packInteractionCapsules(activeInteractionStrokes(host), MAX_INTERACTION_CAPSULES,
+    gesture ? { strokeId: gesture.strokeId, strength: flamethrowerStrength(gesture, host.simulationTime) } : undefined);
   const attribute = host.interactionCapsuleAttribute;
   if (!attribute || !host.uInteractionCapsuleCount || packed.count === 0) return false;
   const target = attribute.array;
@@ -208,6 +223,26 @@ function uploadPackedCapsules(host: VolumeEngineCoreHost): boolean {
   host.interactionVelocityPending = packedCapsulesHaveVelocity(packed.data, packed.count);
   host.interactionCapsuleUploadRevision += 1;
   return true;
+}
+
+function advanceFlamethrowerGesture(host: VolumeEngineCoreHost): void {
+  const gesture = host.flamethrowerGesture, stroke = host.interactionSustainStroke;
+  if (!gesture || !stroke || gesture.strokeId !== stroke.id) return;
+  const strength = flamethrowerStrength(gesture, host.simulationTime);
+  if (gesture.releasedAt !== null && strength <= 0) {
+    host.flamethrowerGesture = null; host.interactionSustainStroke = null;
+    if (host.interactionFillLight) host.interactionFillLight.intensity = 0;
+    return;
+  }
+  if (host.simulationTime < gesture.nextSparkAt) return;
+  gesture.nextSparkAt += FLAMETHROWER_SPARK_INTERVAL;
+  if (gesture.nextSparkAt <= host.simulationTime) gesture.nextSparkAt = host.simulationTime + FLAMETHROWER_SPARK_INTERVAL;
+  // Initial gesture preparation already owns these resources. Never allocate
+  // a particle mesh/texture from the simulation step.
+  if (strength > .05 && host.interactionParticlePool && host.interactionParticleMesh && allowsInteractionParticles(host)) {
+    host.emitInteractionParticles({ ...stroke, amountPerSecond: stroke.amountPerSecond * strength,
+      seed: (stroke.seed ^ Math.imul(++gesture.sparkSerial, 0x45d9f3b)) >>> 0 });
+  }
 }
 
 function createSoftParticleTexture(): THREE.DataTexture {
@@ -513,6 +548,17 @@ export const volumeInteractionOps = {
     this: VolumeEngineCoreHost,
     deltaSeconds: number,
   ): VolumeInteractionCapsuleState {
+    // Also runs during explicit fixed-step bakes. Legacy fill lighting remains
+    // on its historical live-frame path.
+    if (this.flamethrowerGesture && this.interactionSustainStroke && this.interactionFillLight) {
+      const pose = flamethrowerFillLight(this.interactionSustainStroke, this.simulationTime,
+        flamethrowerStrength(this.flamethrowerGesture, this.simulationTime));
+      if (pose) {
+        this.interactionFillLight.position.set(pose.x, pose.y, pose.z);
+        this.interactionFillLight.distance = pose.distance;
+        this.interactionFillLight.intensity = pose.intensity;
+      }
+    }
     if (this.interactionParticlePool?.count) {
       stepInteractionParticlePool(this.interactionParticlePool, deltaSeconds, this.domainBottomY);
       syncInteractionParticleGeometry(this);
@@ -628,6 +674,8 @@ export const volumeInteractionOps = {
   },
 
   discardInteractionCapsules(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    if (this.flamethrowerGesture && this.interactionFillLight) this.interactionFillLight.intensity = 0;
+    this.flamethrowerGesture = null;
     this.interactionStrokeQueue.length = 0;
     this.interactionSustainStroke = null;
     this.interactionSustainParticleAt = 0;
@@ -639,6 +687,7 @@ export const volumeInteractionOps = {
   },
 
   consumeInteractionCapsules(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    advanceFlamethrowerGesture(this);
     const hasSustain = Boolean(this.interactionSustainStroke);
     if (this.interactionCapsuleCount <= 0 && !hasSustain) {
       return volumeInteractionOps.discardInteractionCapsules.call(this);
@@ -660,7 +709,18 @@ export const volumeInteractionOps = {
     return capsuleState(this);
   },
 
-  releaseInteractionSustain(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+  releaseInteractionSustain(this: VolumeEngineCoreHost, options: { immediate?: boolean } = {}): VolumeInteractionCapsuleState {
+    if (this.flamethrowerGesture && this.interactionSustainStroke) {
+      if (!options.immediate) {
+        this.flamethrowerGesture = releaseFlamethrowerGesture(this.flamethrowerGesture, this.simulationTime);
+        uploadPackedCapsules(this);
+        return capsuleState(this);
+      }
+      if (this.interactionFillLight) this.interactionFillLight.intensity = 0;
+      this.flamethrowerGesture = null;
+      this.interactionSustainStroke = null;
+      if (!this.interactionStrokeQueue.length) return volumeInteractionOps.discardInteractionCapsules.call(this);
+    }
     const leftover = this.interactionSustainStroke;
     this.interactionSustainStroke = null;
     this.interactionSustainParticleAt = 0;
@@ -707,6 +767,11 @@ export const volumeInteractionOps = {
     ) {
       return { ...capsuleState(this), outcome: 'rejected-invalid' };
     }
+    if ((stroke.flamethrowerEnvelope !== undefined && (stroke.flamethrowerEnvelope !== FLAMETHROWER_ENVELOPE_METHOD
+      || stroke.kind !== 'flamethrower' || stroke.sustain !== true))
+      || (stroke.cameraShake !== undefined && typeof stroke.cameraShake !== 'boolean')) {
+      return { ...capsuleState(this), outcome: 'rejected-invalid' };
+    }
     if (stroke.targetEmitterId && !this.emitters.has(stroke.targetEmitterId)) {
       return { ...capsuleState(this), outcome: 'rejected-target' };
     }
@@ -718,6 +783,14 @@ export const volumeInteractionOps = {
     const replacingSustain = sustain && Boolean(this.interactionSustainStroke);
     let outcome: QueueInteractionStrokeOutcome = 'enqueued';
     if (sustain) {
+      if (stroke.flamethrowerEnvelope === FLAMETHROWER_ENVELOPE_METHOD) {
+        if (this.flamethrowerGesture?.strokeId !== stroke.id || this.flamethrowerGesture.releasedAt !== null) {
+          this.flamethrowerGesture = beginFlamethrowerGesture(stroke.id, this.simulationTime, this.flamethrowerGesture);
+        }
+      } else {
+        if (this.flamethrowerGesture && this.interactionFillLight) this.interactionFillLight.intensity = 0;
+        this.flamethrowerGesture = null;
+      }
       this.interactionSustainStroke = {
         ...stroke,
         points: [lastPoint],
@@ -758,10 +831,11 @@ export const volumeInteractionOps = {
     ) {
       this.fuelReactionActive = true;
     }
-    depositQueuedFloorStain(this, stroke);
+    if (stroke.flamethrowerEnvelope !== FLAMETHROWER_ENVELOPE_METHOD) depositQueuedFloorStain(this, stroke);
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
     const spawnInterval = stroke.kind === 'flamethrower' ? 55 : 90;
-    if (!replacingSustain || now - (this.interactionSustainParticleAt || 0) >= spawnInterval) {
+    if (!replacingSustain || (stroke.flamethrowerEnvelope !== FLAMETHROWER_ENVELOPE_METHOD
+      && now - (this.interactionSustainParticleAt || 0) >= spawnInterval)) {
       volumeInteractionOps.emitInteractionParticles.call(this, stroke);
       if (sustain) this.interactionSustainParticleAt = now;
     }

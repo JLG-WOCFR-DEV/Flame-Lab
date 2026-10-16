@@ -17,6 +17,7 @@ import {
   type VolumeRealismResolution,
 } from '../interactions/realism';
 import { PanelIcon, type PanelIconName } from './ControlPrimitives';
+import { interactionKeyboardBlocked } from '../workbench/interactionKeyboard';
 
 interface ViewportInteractionPaletteProps {
   tool: VolumeInteractionTool;
@@ -44,14 +45,6 @@ const TOOL_ITEMS: readonly {
   { id: 'flamethrower', label: 'Lance', icon: 'spray', tip: 'Lance — Maintenir pour projeter un jet enflammé vers la cible.' },
 ] as const;
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement
-    && (target.isContentEditable
-      || target instanceof HTMLInputElement
-      || target instanceof HTMLTextAreaElement
-      || target instanceof HTMLSelectElement);
-}
-
 export function ViewportInteractionPalette({
   tool,
   settings,
@@ -69,6 +62,7 @@ export function ViewportInteractionPalette({
   const intensityLabelId = `${settingsId}-intensity-label`;
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const settingsPanelRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [focusIndex, setFocusIndex] = useState(() => (
     Math.max(0, volumeInteractionToolOrder().indexOf(tool))
@@ -82,7 +76,7 @@ export function ViewportInteractionPalette({
 
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || disabled || isEditableTarget(event.target)) return;
+      if (disabled || interactionKeyboardBlocked(event, settingsPanelRef.current, settingsOpen)) return;
       if (event.key.toLowerCase() === 'i' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
         const index = Math.max(0, volumeInteractionToolOrder().indexOf(tool));
@@ -177,7 +171,7 @@ export function ViewportInteractionPalette({
       </div>
 
       {settingsOpen && (
-        <div id={settingsId} className="viewport-interaction-palette__settings" role="group" aria-label="Réglages du geste">
+        <div ref={settingsPanelRef} id={settingsId} className="viewport-interaction-palette__settings" role="group" aria-label="Réglages du geste">
           <label>
             <span id={radiusLabelId}>
               Rayon <output aria-hidden="true">{settings.radius.toFixed(2)} m</output>
@@ -214,6 +208,13 @@ export function ViewportInteractionPalette({
               })}
             />
           </label>
+          {tool === 'flamethrower' && <label className="viewport-interaction-palette__shake">
+            <input type="checkbox" checked={settings.cameraShake === true}
+              onChange={event => onSettingsChange({ ...settings, cameraShake: event.currentTarget.checked })}
+              aria-describedby={`${settingsId}-shake-help`} />
+            <span>Tremblement de caméra</span>
+          </label>}
+          {tool === 'flamethrower' && <p id={`${settingsId}-shake-help`}>Désactivé si vous réduisez les animations.</p>}
           <button
             type="button"
             className="viewport-interaction-palette__reset"

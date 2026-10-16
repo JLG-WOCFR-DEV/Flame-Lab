@@ -165,6 +165,12 @@ export function createSceneLibrarySnapshot(
 
 export function sceneLibraryPhase(scene: VolumeEmitterSceneInfo, entry: SceneLibraryEntry): 'ready' | 'igniting' | 'burning' | 'decay' | 'embers' | 'finished' {
   const emitter = scene.emitters.find((item) => item.id === sceneLibraryEmitterId(entry.id, entry.assetVersion));
+  // A pointer jet can ignite the finite floor stock without starting the
+  // authored emitter timeline. Report the actual visual front in that case.
+  if (emitter?.settings?.floorFilmSource && emitter.lifecycle === 'off') {
+    if (emitter.floorFilmSourceState === 'active') return 'burning';
+    if (emitter.floorFilmSourceState === 'spent') return 'finished';
+  }
   if (!emitter || (emitter.lifecycle === 'off' && !emitter.timelineIgniteTriggered)) return 'ready';
   if (emitter.settings.woodVfxSource) {
     if (emitter.woodVfxPhase === 'embers') return 'embers';

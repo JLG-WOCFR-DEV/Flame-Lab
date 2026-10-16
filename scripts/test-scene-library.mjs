@@ -119,6 +119,8 @@ for (const entry of SCENE_LIBRARY) {
   const scene = { emitters: [info], timelineTime: 0 };
   assert.equal(activeSceneLibraryEntry(scene), entry);
   assert.equal(sceneLibraryPhase(scene, entry), 'ready');
+  if(entry.floorFilmSource){info.floorFilmSourceState='active';assert.equal(sceneLibraryPhase(scene,entry),'burning');info.floorFilmSourceState='spent';assert.equal(sceneLibraryPhase(scene,entry),'finished');info.floorFilmSourceState='cold';}
+
   info.lifecycle = 'igniting'; info.woodVfxPhase = 'burning'; assert.equal(sceneLibraryPhase(scene, entry), 'igniting');
   info.lifecycle = 'burning'; info.floorFilmSourceState = 'active'; assert.equal(sceneLibraryPhase(scene, entry), 'burning');
   info.lifecycle = 'extinguishing'; info.floorFilmSourceState = 'cold'; info.woodVfxPhase = 'embers';

@@ -291,6 +291,8 @@ import {
   resolveVolumeShadowsEnabled,
 } from './volumeShadows';
 import { prefersReducedMotion } from './prefersReducedMotion';
+import { flamethrowerStrength } from '../interactions/flamethrowerGesture';
+import { renderWithFlamethrowerShake } from './flamethrowerCameraShake';
 import { FLAME_BLUE_COLOR, FLAME_SOOT_ABSORPTION, sanitizeFlameColorControls } from './flameColorModel';
 import { flickerGain, sanitizeFlickerAmount } from './flameFlicker';
 import { sanitizeFlameDetail } from './flameDetailModel';
@@ -529,6 +531,7 @@ class VolumeFireEngineImpl {
     this.commitAdvectedDyePass = null;
     this.interactionStrokeQueue = [];
     this.interactionSustainStroke = null;
+    this.flamethrowerGesture = null;
     this.interactionFillLight = null;
     this.interactionSustainParticleAt = 0;
     this.interactionCapsuleAttribute = null;
@@ -3368,7 +3371,8 @@ class VolumeFireEngineImpl {
         postEmissionFusion: this.flamePostEmissionFusionEnabled === true,
         sceneLights: this.getFlameSceneLightStatus().enabled,
       };
-      const held = this.interactionSustainStroke ? structuredClone(this.interactionSustainStroke) : null;
+      const held = this.interactionSustainStroke && this.flamethrowerGesture?.releasedAt == null
+        ? structuredClone(this.interactionSustainStroke) : null;
       const snapshot = await this.exportSceneSessionSnapshot({ includeFields: false });
       const result = await createSceneConfiguration(snapshot, look, held);
       this.assertAlive();
@@ -5144,7 +5148,7 @@ class VolumeFireEngineImpl {
       // A continuous interaction is the jet's source; the cold reset clears
       // it along with transient feedback. Replay that source from simulated
       // time zero for the authored bake, then restore the live gesture/pool.
-      const bakeInteraction = transientState.cpu.interactionSustainStroke
+      const bakeInteraction = transientState.cpu.interactionSustainStroke && transientState.cpu.flamethrowerGesture?.releasedAt == null
         ? { ...structuredClone(transientState.cpu.interactionSustainStroke), startedAtSimulationTime: 0 }
         : null;
       if (bakeInteraction) this.queueInteractionStroke(bakeInteraction);
@@ -5203,6 +5207,9 @@ class VolumeFireEngineImpl {
             this.updateTemporalUniforms(this.simulationTime);
             this.updateCollisionMotionUniforms(SIMULATION_STEP);
             this.encodeSimulationStep(bakeControls);
+            // The enhanced live jet owns a simulated-time light and spark
+            // stream too. Advance them even when ambient embers are disabled.
+            if (this.flamethrowerGesture) this.updateInteractionParticles(SIMULATION_STEP);
             completedSteps += 1;
           });
         }
@@ -5615,9 +5622,10 @@ class VolumeFireEngineImpl {
       this.lastDispatches += this.updateEmitterLighting(controls, lightingDelta);
 
       const fill = this.interactionFillLight;
-      if (fill) {
+      if (fill && !this.flamethrowerGesture) {
         const pose = this.interactionSustainStroke
-          ? flamethrowerFillLight(this.interactionSustainStroke)
+          ? flamethrowerFillLight(this.interactionSustainStroke, this.simulationTime,
+            flamethrowerStrength(this.flamethrowerGesture, this.simulationTime))
           : null;
         if (pose) {
           fill.position.set(pose.x, pose.y, pose.z);
@@ -5637,7 +5645,7 @@ class VolumeFireEngineImpl {
 
       const renderCpuStart = performance.now();
       this.uRenderFrameIndex.value = (this.uRenderFrameIndex.value + 1) % 65_536;
-      measureRuntimeScope('volume.render-postprocess', () => this.renderPipeline.render());
+      measureRuntimeScope('volume.render-postprocess', () => renderWithFlamethrowerShake(this));
       this.lastRenderedControls = controls;
       if (controls.paused) this.lastPausedRenderTime = timeMilliseconds;
       this.lastRenderCpuMs = performance.now() - renderCpuStart;

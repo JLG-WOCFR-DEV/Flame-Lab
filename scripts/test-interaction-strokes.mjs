@@ -38,10 +38,12 @@ assert.equal(nextInteractionToolIndex(2, 'Home'), 0);
 assert.equal(nextInteractionToolIndex(0, 'End'), 4);
 
 assert.deepEqual(sanitizeVolumeInteractionSettings({ radius: -3, amountPerSecond: Infinity }), {
+  cameraShake: false,
   radius: 0.05,
   amountPerSecond: DEFAULT_VOLUME_INTERACTION_SETTINGS.amountPerSecond,
 });
 assert.deepEqual(sanitizeVolumeInteractionSettings({ radius: 99, amountPerSecond: 99 }), {
+  cameraShake: false,
   radius: 3,
   amountPerSecond: 4,
 });

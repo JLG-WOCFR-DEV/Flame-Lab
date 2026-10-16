@@ -102,7 +102,7 @@ export interface VolumeFireViewportHandle {
   queueInteractionStroke: (
     stroke: InteractionStrokeV1,
   ) => (VolumeInteractionCapsuleState & { outcome: QueueInteractionStrokeOutcome }) | null;
-  releaseInteractionSustain: () => VolumeInteractionCapsuleState | null;
+  releaseInteractionSustain: (options?: { immediate?: boolean }) => VolumeInteractionCapsuleState | null;
   captureGpuPassProfile: (options?: CaptureGpuPassProfileOptions) => Promise<GpuPassProfileReport>;
   captureHighQualityFrame: (options?: HighQualityCaptureOptions) => Promise<string>;
   captureHighQualityFrameBlob: (options?: HighQualityCaptureOptions) => Promise<{
@@ -328,8 +328,8 @@ function useVolumeFireRuntime({
     queueInteractionStroke: (stroke) => (
       engineRef.current?.queueInteractionStroke(stroke) ?? null
     ),
-    releaseInteractionSustain: () => (
-      engineRef.current?.releaseInteractionSustain() ?? null
+    releaseInteractionSustain: (options) => (
+      engineRef.current?.releaseInteractionSustain(options) ?? null
     ),
     captureGpuPassProfile: async (options) => {
       const engine = engineRef.current;

@@ -138,6 +138,19 @@ automatique du pipeline est alors désactivée pour éviter un double passage.
 La vue diagnostic conserve `NoToneMapping`. Les recettes et le défaut
 Fluide restent inchangés en attente du choix visuel sur les planches 2.4.
 
+Le geste Lance peut porter `flamethrowerEnvelope: 'smooth-flamethrower-v1'`
+et `cameraShake: true` dans `heldInteraction` de la configuration v1. Le
+lecteur courant valide strictement le mode, le type de geste et le booléen ;
+leur absence conserve le jet instantané historique. Aucun contrôle de scène,
+champ volumique, format de capsule ou numéro de bundle ne change. La case de
+tremblement est un réglage de session, éteint par défaut et neutralisé par la
+préférence de réduction des animations. Seule la projection du jeu tremble ;
+captures explicites et bakes gardent la caméra auteur.
+L’enveloppe, les étincelles et la lumière suivent le temps simulé. Un bake
+rejoue le geste encore tenu depuis zéro puis restaure son état vivant et son
+pool ; une traîne déjà relâchée n’est pas rejouée comme une source tenue.
+Cette configuration décrit une recette, pas un enregistrement des gestes.
+
 Le schéma 5 ajoute le mode auteur optionnel `settings.floorFilmSource` par
 émetteur. Son contrat est `finite-floor-film-source-v1` : centre et rayons
 d’une ellipse fixe en coordonnées monde X/Z, stock VFX initial, point local

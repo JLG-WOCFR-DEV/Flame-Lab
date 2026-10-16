@@ -333,6 +333,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   commitAdvectedDyePass: EngineAny;
   interactionStrokeQueue: import('../../interactions/interactionStroke').InteractionStrokeV1[];
   interactionSustainStroke: import('../../interactions/interactionStroke').InteractionStrokeV1 | null;
+  flamethrowerGesture: import('../../interactions/flamethrowerGesture').FlamethrowerGesture | null;
   interactionSustainParticleAt: number;
   interactionCapsuleAttribute: THREE.StorageBufferAttribute | null;
   interactionCapsuleStorage: EngineAny;
@@ -615,7 +616,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   ): import('./volumeInteractionOps').VolumeInteractionCapsuleState & {
     outcome: import('./volumeInteractionOps').QueueInteractionStrokeOutcome;
   };
-  releaseInteractionSustain(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  releaseInteractionSustain(options?: { immediate?: boolean }): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
 
   allocateEmitterSlot(): number;
   createEmitterId(): string;

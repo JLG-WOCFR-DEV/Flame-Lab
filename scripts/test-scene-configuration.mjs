@@ -26,6 +26,12 @@ await assert.rejects(()=>decodeSceneConfiguration(new Blob([' '.repeat(MAX_CONFI
 const wrong=new Uint8Array(await artifact.bundle.arrayBuffer());wrong[wrong.length-1]^=1;await assert.rejects(()=>decodeSceneConfiguration(artifact.json,new Blob([wrong]),controls),/corrompu/);
 const held={schemaVersion:1,id:'held',kind:'flamethrower',startedAtSimulationTime:15,radius:.2,amountPerSecond:2,seed:3,points:[{x:0,y:1,z:0}],direction:{x:0,y:1,z:0},streamLength:3,sustain:true};
 const jet=await createSceneConfiguration(snapshot,look,held);assert.equal(jet.configuration.heldInteraction.startedAtSimulationTime,0);assert.equal(held.startedAtSimulationTime,15);await decodeSceneConfiguration(jet.json,jet.bundle,controls);
+const enhanced=await createSceneConfiguration(snapshot,look,{...held,flamethrowerEnvelope:'smooth-flamethrower-v1',cameraShake:true});
+const enhancedRead=await decodeSceneConfiguration(enhanced.json,enhanced.bundle,controls);
+assert.equal(enhancedRead.configuration.heldInteraction.flamethrowerEnvelope,'smooth-flamethrower-v1');assert.equal(enhancedRead.configuration.heldInteraction.cameraShake,true);
+for(const patch of [{flamethrowerEnvelope:'future'},{cameraShake:1},{kind:'water',flamethrowerEnvelope:'smooth-flamethrower-v1'}]){
+ const c=structuredClone(enhanced.configuration);Object.assign(c.heldInteraction,patch);assert.throws(()=>parseSceneConfiguration(c));
+}
 const orphan=await createSceneConfiguration(snapshot,look,{...held,targetEmitterId:'absent'});await assert.rejects(()=>decodeSceneConfiguration(orphan.json,orphan.bundle,controls),/absent/);
 const assetDoc=structuredClone(document);assetDoc.emitters[0].source='gltf';assetDoc.emitters[0].assetId='configuration-fixture';
 const bytes=readFileSync(new URL('../public/fixtures/surface-emitter-regression.gltf',import.meta.url));

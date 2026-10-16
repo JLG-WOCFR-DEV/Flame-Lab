@@ -127,7 +127,8 @@ function writeParticle(
   particleIndex: number,
 ): void {
   const point = stroke.points[pointIndex];
-  const kind = particleKindForInteraction(stroke.kind, particleIndex);
+  const kind = stroke.flamethrowerEnvelope === 'smooth-flamethrower-v1' && stroke.kind === 'flamethrower'
+    ? 'spark' : particleKindForInteraction(stroke.kind, particleIndex);
   const code = INTERACTION_PARTICLE_KIND_CODE[kind];
   const radius = clamp(finiteOr(stroke.radius, 0.45), 0.05, 3);
   const amount = clamp(finiteOr(stroke.amountPerSecond, 1), 0.05, 4);
@@ -151,7 +152,8 @@ function writeParticle(
       : { x: 0, y: 1, z: 0 };
     if (stroke.kind === 'flamethrower') {
       const stream = clamp(finiteOr(stroke.streamLength, radius * 6), 0.6, 14);
-      const along = stream * (random01(stroke.seed, pointIndex, particleIndex, 4) ** 0.62);
+      const along = (stroke.flamethrowerEnvelope === 'smooth-flamethrower-v1' ? Math.min(.15, stream * .025) : stream)
+        * (random01(stroke.seed, pointIndex, particleIndex, 4) ** 0.62);
       const spread = (0.03 + along / stream * 0.55) * radius;
       pool.positions[positionOffset] += jet.x * along + jitterX * spread * 8;
       pool.positions[positionOffset + 1] += jet.y * along + 0.02;

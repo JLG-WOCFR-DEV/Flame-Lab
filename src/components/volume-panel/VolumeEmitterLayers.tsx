@@ -6,6 +6,7 @@ import type { SceneLibraryPreparation } from '../../workbench/sceneLibraryPrepar
 import { emitterSourcePresentation } from '../../workbench/emitterSourcePresentation';
 import { PanelIcon } from '../ControlPrimitives';
 import { VolumeLibraryPanel } from './VolumeLibraryPanel';
+import type { EffectLibraryEntry } from '../../workbench/effectLibrary';
 
 const LAYERS_OPEN_KEY = 'flame-lab-layers-open-v1';
 
@@ -32,7 +33,8 @@ export interface VolumeEmitterLayersProps {
   onAddPrimitive: (shape: PrimitiveShape) => void;
   onImportFiles: (files: File[]) => void;
   onApplyEffect?: (controls: VolumeControls) => void;
-  onApplyFrame?: (frame: Omit<VolumeCameraPose, 'freeFly'>) => void;
+  onApplyReference?: (entry: EffectLibraryEntry, controls: VolumeControls) => Promise<boolean>;
+  onApplyFrame?: (frame: Omit<VolumeCameraPose, 'freeFly'>, recipeId?: string) => void;
   busy?: boolean;
   emissionEnabled?: boolean;
   onApplyScene?: (id: SceneLibraryId, preparation?: SceneLibraryPreparation) => Promise<boolean>;
@@ -65,6 +67,7 @@ export function VolumeEmitterLayers({
   onAddPrimitive,
   onImportFiles,
   onApplyEffect,
+  onApplyReference,
   onApplyFrame,
   busy = false,
   emissionEnabled = true,
@@ -160,7 +163,7 @@ export function VolumeEmitterLayers({
 
       {onApplyEffect && <VolumeLibraryPanel scene={scene} busy={busy}
         emissionEnabled={emissionEnabled} onExtinguish={onExtinguish}
-        onApplyEffect={onApplyEffect} onApplyFrame={onApplyFrame} onAddGroundFlame={onAddGroundFlame}
+        onApplyEffect={onApplyEffect} onApplyReference={onApplyReference} onApplyFrame={onApplyFrame} onAddGroundFlame={onAddGroundFlame}
         onApplyScene={onApplyScene} onStartScene={onStartScene}
         onApplySourceRecipe={onApplySourceRecipe} onStartSourceRecipe={onStartSourceRecipe ? startSourceRecipe : undefined} />}
 

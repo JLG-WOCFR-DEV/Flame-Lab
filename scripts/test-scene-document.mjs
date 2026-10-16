@@ -513,4 +513,16 @@ for (const embers of [undefined, null, true, '1']) {
     { ...defaults, embers: .6 });
   assert.equal(restored.controls.embers, 0);
 }
+for (const studioScale of [undefined, null, true, '2']) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, studioScale } }),
+    { ...defaults, studioScale: 4 });
+  assert.equal(restored.controls.studioScale, 1);
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, studioScale: 2 } }), defaults).controls.studioScale, 2);
+for (const isolateVolumeBackground of [undefined, null, 1, 'true']) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, isolateVolumeBackground } }),
+    { ...defaults, isolateVolumeBackground: true });
+  assert.equal(restored.controls.isolateVolumeBackground, false);
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, isolateVolumeBackground: true } }), defaults).controls.isolateVolumeBackground, true);
 assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, embers: .6 } }), defaults).controls.embers, .6);

@@ -5,6 +5,7 @@
 import { clampPlanarRoi, type PlanarRoi } from '../simulation/planarViewRoi.ts';
 
 export const CAMERA_BOOKMARKS_STORAGE_KEY = 'flame-lab-camera-bookmarks-v1';
+export const RECIPE_CAMERA_BOOKMARK_EVENT = 'flame-lab-recipe-camera-a';
 export const CAMERA_BOOKMARK_IDS = ['a', 'b', 'c'] as const;
 export type CameraBookmarkId = (typeof CAMERA_BOOKMARK_IDS)[number];
 
@@ -109,4 +110,13 @@ export function saveCameraBookmarks(state: CameraBookmarksState): void {
   } catch {
     // Quota / private mode — bookmarks stay in memory.
   }
+}
+
+/** Selecting a recipe seeds its authored A view; B/C remain user-owned. */
+export function seedRecipeCameraBookmarkA(pose: Omit<VolumeCameraBookmark, 'kind' | 'freeFly'>): void {
+  const bookmark = parseVolumeCameraBookmark({ ...pose, kind: 'volume3d', freeFly: false });
+  if (!bookmark || typeof window === 'undefined') return;
+  const current = loadCameraBookmarks();
+  saveCameraBookmarks({ ...current, volume: { ...current.volume, a: bookmark } });
+  window.dispatchEvent(new CustomEvent(RECIPE_CAMERA_BOOKMARK_EVENT, { detail: bookmark }));
 }

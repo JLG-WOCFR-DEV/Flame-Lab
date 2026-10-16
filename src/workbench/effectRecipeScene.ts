@@ -1,0 +1,66 @@
+/** First-party scale references. Existing files/assets are never rewritten. */
+import type { VolumeControls, VolumeQuality, VolumeSceneSessionSnapshot } from '../types.ts';
+import type { EffectLibraryEntry } from './effectLibrary.ts';
+import { EFFECT_RECIPE_FRAMING } from './effectRecipeFraming.ts';
+import { SCENE_LIBRARY_ASSETS } from './sceneLibraryAssets.ts';
+import { TORCH_REFERENCE_ASSET } from './torchReferenceAsset.ts';
+import { createSceneLibrarySnapshot, sceneLibraryEntry } from './sceneLibrary.ts';
+import { createEmitterSettingsFromControls, sanitizeEmitterSettings } from '../volume/multiEmitter.ts';
+import { createSurfaceMaterialAuthorState } from '../interactions/materialPresets.ts';
+import { VOLUME_SCENE_SCHEMA_VERSION } from '../scene/sceneDocument.ts';
+import { sha256Hex } from '../scene/checksum.ts';
+import { VOLUME_FLOOR_Y, sanitizeVolumeDomain } from '../volume/domain.ts';
+import { IMPORTED_EMITTER_TARGET_SIZE } from '../volume/volumeEngineConstants.ts';
+
+export function effectRecipeAsset(id: string) {
+  const reference = EFFECT_RECIPE_FRAMING[id]?.reference;
+  return reference === 'wood' ? SCENE_LIBRARY_ASSETS.bois : reference === 'torch' ? TORCH_REFERENCE_ASSET : null;
+}
+
+export async function verifyEffectRecipeAsset(id: string, bytes: ArrayBuffer): Promise<File> {
+  const metadata = effectRecipeAsset(id);
+  if (!metadata || bytes.byteLength !== metadata.bytes || await sha256Hex(bytes) !== metadata.sha256) {
+    throw new Error('Le repère de la recette est incomplet ou son checksum est invalide.');
+  }
+  return new File([bytes], metadata.fileName, { type: 'model/gltf+json' });
+}
+
+export function createEffectRecipeScene(
+  entry: EffectLibraryEntry, controls: VolumeControls, quality: VolumeQuality,
+  asset: VolumeSceneSessionSnapshot['assets'][number], appVersion: string,
+): VolumeSceneSessionSnapshot {
+  const metadata = effectRecipeAsset(entry.id);
+  if (!metadata) throw new Error('Cette recette ne possède pas de repère intégré.');
+  const id = `effect-${entry.id}-v1`;
+  const active: VolumeControls = { ...controls, paused: false, emissionEnabled: true,
+    showEmitterMeshes: true, showDomainBounds: false, showFloorGrid: false, showWorldAxes: false,
+    timelineEnabled: false, timelineClearEnabled: false, collisionsEnabled: false,
+    collisionMotionMode: 'static', cameraFollowEmitter: false, flowForces: [],
+    domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0, autoRotateEmitter: false, motionBoost: 0 };
+  const domain = sanitizeVolumeDomain(active);
+  const importedTarget = Math.max(.75, Math.min(IMPORTED_EMITTER_TARGET_SIZE,
+    domain.width * .35, domain.height * .3, domain.depth * .25));
+  const scale = metadata.largestDimension / importedTarget;
+  if (EFFECT_RECIPE_FRAMING[entry.id].reference === 'wood') {
+    const snapshot = createSceneLibrarySnapshot(sceneLibraryEntry('bois'), active, quality, asset, appVersion);
+    const emitter = snapshot.document.emitters[0];
+    return { ...snapshot, document: { ...snapshot.document, controls: active, selectedEmitterId: id,
+      emitters: [{ ...emitter, id, name: entry.label, lifecycle: 'burning', envelope: 1,
+        transform: { ...emitter.transform, scale: [scale, scale, scale] },
+        settings: sanitizeEmitterSettings({ ...emitter.settings, ...createEmitterSettingsFromControls(active),
+          timelineEnabled: false, surfaceSampleCount: 256 }) }] } };
+  }
+  // The loader normalizes imported geometry. Compensate once to retain the
+  // authored metre-sized handle; only the small top disk emits.
+  return { assets: [asset], document: {
+    kind: 'flame-lab-volume-scene', schemaVersion: VOLUME_SCENE_SCHEMA_VERSION, appVersion, savedAt: new Date().toISOString(),
+    quality, realism: { requested: 'visual-vfx-v1', modelVersion: 'visual-vfx-v1' },
+    fieldMigrationMode: 'reset', controls: active, simulationTime: 0, timelineClearTriggered: false,
+    selectedEmitterId: id, emitters: [{ id, slot: 0, source: 'imported', assetId: asset.id, name: entry.label,
+      selectedPrimitiveIds: [...metadata.selectedPrimitiveIds], material: createSurfaceMaterialAuthorState('non-combustible-v1'),
+      settings: sanitizeEmitterSettings({ ...createEmitterSettingsFromControls(active), surfaceSampleCount: 512 }),
+      lifecycle: 'burning', envelope: 1, timelineIgniteTriggered: false, timelineExtinguishTriggered: false,
+      transform: { position: [0, VOLUME_FLOOR_Y, 0], quaternion: [0, 0, 0, 1], scale: [scale, scale, scale] },
+    }],
+  } };
+}

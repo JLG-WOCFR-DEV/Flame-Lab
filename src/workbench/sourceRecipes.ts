@@ -19,8 +19,8 @@ export function sourceRecipeEntry(id: SourceRecipeId) {
 }
 export function sourceRecipeCamera(id: SourceRecipeId) {
   const horizontal = id === 'animated-jet' || id === 'blown-smoke';
-  return { position: horizontal ? [0, 4.7, 7.5] as const : [4.8, 4, 7.2] as const,
-    target: horizontal ? [0, 3.2, 0] as const : [0, 2.5, 0] as const, fov: horizontal ? 50 : 34 };
+  return { position: horizontal ? [0, 3.6, 10.5] as const : [4.8, 3.2, 9.2] as const,
+    target: horizontal ? [0, 3.2, 0] as const : [0, 2.7, 0] as const, fov: 42 };
 }
 export function sourceRecipeEmitterId(id: SourceRecipeId): string { return `source-recipe-${id}-v1`; }
 /** Built-in geometry only: cold logical scene, no asset import or GPU readback. */
@@ -36,6 +36,8 @@ export function createSourceRecipeSnapshot(id: SourceRecipeId, base: VolumeContr
   const controls: VolumeControls = {
     ...base, paused: true, emissionEnabled: true, simulationSpeed: 1, timelineEnabled: false, timelineClearEnabled: false,
     domainWidth: 10, domainHeight: 8, domainDepth: 10, domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0,
+    studioScale: 2,
+    isolateVolumeBackground: true,
     autoRotateEmitter: false, motionBoost: 0, windStrength: 0, cameraFollowEmitter: false,
     collisionsEnabled: false, collisionMotionMode: 'static', collisionSourceMode: 'all',
     flowForces: forces,

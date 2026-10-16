@@ -4,7 +4,6 @@
  */
 import { useCallback, useState, type MutableRefObject } from 'react';
 import {
-  loadCameraBookmarks,
   saveCameraBookmarks,
   type CameraBookmarkId,
   type CameraBookmarksState,
@@ -25,6 +24,7 @@ import {
 } from './ViewportNavCapsule';
 import { ViewportToolbarTools } from './ViewportToolbarTools';
 import { useCameraBookmarkHotkeys } from './useCameraBookmarkHotkeys';
+import { useRecipeCameraBookmarks } from './useRecipeCameraBookmarks';
 import { useViewportCaptureExport } from './useViewportCaptureExport';
 import { exportVolumeConfiguration } from './exportVolumeConfiguration';
 import {
@@ -70,7 +70,7 @@ export function ViewportToolbar({
   const [seed, setSeed] = useState(VIEWPORT_CAPTURE_DEFAULT_SEED);
   const [raySteps, setRaySteps] = useState(DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS);
   const [busy, setBusy] = useState(false);
-  const [bookmarks, setBookmarks] = useState(loadCameraBookmarks);
+  const [bookmarks, setBookmarks] = useRecipeCameraBookmarks();
 
   const withVolume = useCallback((run: (api: VolumeFireViewportHandle) => void) => {
     const api = volumeRef.current;
@@ -95,10 +95,10 @@ export function ViewportToolbar({
     withPlanar((api) => api.resetView());
   };
 
-  const commitBookmarks = (next: CameraBookmarksState) => {
+  const commitBookmarks = useCallback((next: CameraBookmarksState) => {
     setBookmarks(next);
     saveCameraBookmarks(next);
-  };
+  }, [setBookmarks]);
 
   const hasBookmarkSlot = useCallback((id: CameraBookmarkId) => (
     Boolean(isVolume ? bookmarks.volume[id] : bookmarks.planar[id])
@@ -116,7 +116,7 @@ export function ViewportToolbar({
     if (!roi) return;
     commitBookmarks(storePlanarBookmark(bookmarks, id, roi));
     onStatus({ phase: 'ready', message: `Vue ${id.toUpperCase()} mémorisée` });
-  }, [bookmarks, isVolume, onStatus, planarRef, volumeRef]);
+  }, [bookmarks, commitBookmarks, isVolume, onStatus, planarRef, volumeRef]);
 
   const applyBookmark = useCallback((id: CameraBookmarkId) => {
     if (isVolume) {

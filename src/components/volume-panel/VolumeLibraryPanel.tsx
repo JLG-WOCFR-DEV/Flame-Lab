@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { VolumeCameraPose, VolumeControls, VolumeEmitterSceneInfo } from '../../types';
 import { resolveEffectLibraryControls, type EffectLibraryEntry } from '../../workbench/effectLibrary';
 import { EFFECT_LIBRARY_FRAMES } from '../../workbench/effectLibraryFrames';
+import { EFFECT_RECIPE_FRAMING } from '../../workbench/effectRecipeFraming';
 import { SOURCE_RECIPES, sourceRecipeEmitterId, type SourceRecipeId } from '../../workbench/sourceRecipes';
 import type { SceneLibraryId } from '../../workbench/sceneLibrary';
 import type { SceneLibraryPreparation } from '../../workbench/sceneLibraryPreparation';
@@ -14,11 +15,12 @@ function initialLibraryOpen(): boolean {
   return typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1100px)').matches;
 }
 
-export function VolumeLibraryPanel({ scene, busy, emissionEnabled, onExtinguish, onApplyEffect, onApplyFrame, onAddGroundFlame, onApplyScene, onStartScene, onApplySourceRecipe, onStartSourceRecipe }: {
+export function VolumeLibraryPanel({ scene, busy, emissionEnabled, onExtinguish, onApplyEffect, onApplyReference, onApplyFrame, onAddGroundFlame, onApplyScene, onStartScene, onApplySourceRecipe, onStartSourceRecipe }: {
   scene: VolumeEmitterSceneInfo; busy: boolean;
   emissionEnabled: boolean; onExtinguish: (emitterId: string) => void;
   onApplyEffect: (controls: VolumeControls) => void;
-  onApplyFrame?: (frame: Omit<VolumeCameraPose, 'freeFly'>) => void;
+  onApplyReference?: (entry: EffectLibraryEntry, controls: VolumeControls) => Promise<boolean>;
+  onApplyFrame?: (frame: Omit<VolumeCameraPose, 'freeFly'>, recipeId?: string) => void;
   onAddGroundFlame: () => void;
   onApplyScene?: (id: SceneLibraryId, preparation?: SceneLibraryPreparation) => Promise<boolean>;
   onApplySourceRecipe?: (id: SourceRecipeId) => Promise<boolean>;
@@ -34,13 +36,19 @@ export function VolumeLibraryPanel({ scene, busy, emissionEnabled, onExtinguish,
     toggleRef.current?.focus({ preventScroll: true });
     toggleRef.current?.closest('.volume-layers')?.scrollTo({ top: 0 });
   };
-  const applyEffect = (entry: EffectLibraryEntry) => {
+  const applyEffect = async (entry: EffectLibraryEntry) => {
     if (busy) return;
+    if (EFFECT_RECIPE_FRAMING[entry.id]?.reference && onApplyReference) {
+      if (await onApplyReference(entry, resolveEffectLibraryControls(entry, BASES))) {
+        setActiveEffectId(entry.id); closeLibrary();
+      }
+      return;
+    }
     setActiveEffectId(entry.id);
     closeLibrary();
     onApplyEffect(resolveEffectLibraryControls(entry, BASES));
     const frame = EFFECT_LIBRARY_FRAMES[entry.id];
-    if (frame) onApplyFrame?.(frame);
+    if (frame) onApplyFrame?.(frame, `effect:${entry.id}`);
     if (scene.emitters.length === 0 && entry.spawn === 'ground-flame') onAddGroundFlame();
   };
   const applyScene = async (id: SceneLibraryId, preparation?: SceneLibraryPreparation) => {

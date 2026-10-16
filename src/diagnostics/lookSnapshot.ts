@@ -8,6 +8,7 @@ import { sanitizeFlameColorControls } from '../volume/flameColorModel.ts';
 import { sanitizeFlickerAmount } from '../volume/flameFlicker.ts';
 import { sanitizeEmbers } from '../interactions/ambientEmbers.ts';
 import { sanitizeFlameDetail } from '../volume/flameDetailModel.ts';
+import { sanitizeStudioScale } from '../volume/studioBackdrop.ts';
 import { sanitizeToneMapper } from '../volume/volumeToneMapping.ts';
 
 export const LOOK_SNAPSHOT_METHOD = 'flame-lab-look-snapshot-v1' as const;
@@ -34,6 +35,8 @@ export const LOOK_FINGERPRINT_KEYS = [
   'bloomThreshold',
   'fireIntensity',
   'embers',
+  'studioScale',
+  'isolateVolumeBackground',
   'flameDetail',
   'emissionGamma',
   'flameBlueStrength',
@@ -105,6 +108,8 @@ export function createLookFingerprint(controls: VolumeControls): LookFingerprint
   }
   Object.assign(values, sanitizeFlameColorControls(controls));
   values.embers = sanitizeEmbers(controls.embers);
+  values.studioScale = sanitizeStudioScale(controls.studioScale);
+  values.isolateVolumeBackground = controls.isolateVolumeBackground === true;
   values.flameDetail = sanitizeFlameDetail(controls.flameDetail);
   values.flickerAmount = sanitizeFlickerAmount(controls.flickerAmount);
   values.toneMapper = sanitizeToneMapper(controls.toneMapper);
@@ -184,6 +189,8 @@ export function parseLookSnapshot(raw: unknown): LookSnapshot | null {
 export function lookControlsFromSnapshot(snapshot: LookSnapshot): Partial<VolumeControls> {
   return { ...snapshot.fingerprint.values, ...sanitizeFlameColorControls(snapshot.fingerprint.values),
     embers: sanitizeEmbers(snapshot.fingerprint.values.embers),
+    studioScale: sanitizeStudioScale(snapshot.fingerprint.values.studioScale),
+    isolateVolumeBackground: snapshot.fingerprint.values.isolateVolumeBackground === true,
     flameDetail: sanitizeFlameDetail(snapshot.fingerprint.values.flameDetail),
     flickerAmount: sanitizeFlickerAmount(snapshot.fingerprint.values.flickerAmount),
     toneMapper: sanitizeToneMapper(snapshot.fingerprint.values.toneMapper) };

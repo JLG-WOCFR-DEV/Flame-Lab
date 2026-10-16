@@ -18,6 +18,7 @@ import { ViewportToolbar } from '../components/ViewportToolbar';
 import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
 import { ViewportInteractionSurface } from '../components/ViewportInteractionSurface';
 import { VolumeEmitterLayers } from '../components/volume-panel/VolumeEmitterLayers';
+import { seedRecipeCameraBookmarkA } from '../workbench/cameraBookmarks';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
 import type { RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
 import type { VolumeOperationToken } from '../operations/volumeOperationCoordinator';
@@ -659,13 +660,15 @@ export function AppViewportStage({
           )}
           onImportFiles={(files) => { void actions.requestEmitterImport(files); }}
           onApplyEffect={(controls) => actions.applyPreset(controls)}
-          onApplyFrame={(frame) => {
+          onApplyReference={actions.applyEffectRecipe}
+          onApplyFrame={(frame, recipeId) => {
             volumeViewportRef.current?.applyCameraPose({
               position: frame.position,
               target: frame.target,
               fov: frame.fov,
               freeFly: false,
             });
+            if (recipeId) seedRecipeCameraBookmarkA(frame);
           }}
         />
       )}

@@ -3,6 +3,7 @@
  * Attached to VolumeFireEngine prototype (`this` = engine).
  */
 import * as THREE from 'three/webgpu';
+import { installVolumeBackgroundIsolation } from '../render/volumeBackgroundIsolation';
 import {
   Fn,
   If,
@@ -664,6 +665,7 @@ function createRenderPipeline(host: VolumeRenderHost): void {
 
     host.scenePass = pass(host.renderScene ?? host.scene, host.camera);
     host.volumePass = pass(host.renderScene ?? host.scene, host.camera);
+    installVolumeBackgroundIsolation(host.volumePass, () => host.controlsSnapshot.isolateVolumeBackground === true);
     host.volumePass.setLayers(volumeLayer);
     host.volumePass.setResolutionScale(host.controlsSnapshot.renderScale);
     // Spatial denoise kernels are (re)built in rebuildPostProcessing so the
@@ -970,6 +972,7 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
       denoiseMode,
       Math.round(THREE.MathUtils.clamp(controls.denoiseStrength ?? 0, 0, 1) * 100),
       temporalActive ? 1 : 0,
+      controls.isolateVolumeBackground === true ? 1 : 0,
       sharpenActive ? 1 : 0,
       Math.round(THREE.MathUtils.clamp(controls.sharpenAmount ?? 0, 0, 1) * 100),
       bloomActive ? 1 : 0,

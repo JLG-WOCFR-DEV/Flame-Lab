@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { createHash } from 'node:crypto';
-import { Vector3 } from 'three';
+import { Object3D, Vector3 } from 'three';
 
 // Exercise the real applyControls -> applyDomainControls call chain up to
 // its first material uniform. No renderer, GPU device or volume readback.
@@ -14,6 +14,7 @@ try {
   const proto = VolumeFireEngine.prototype, stop = Symbol('stop-after-domain');
   const host = {
     volumeWorldSize: new Vector3(), volumeCenter: new Vector3(),
+    studioRoom: new Object3D(), floor: new Object3D(),
     collisionGridX: 16, collisionGridY: 16, collisionGridZ: 32,
     floorStain: createFloorStainModel(32), floorStainTexture: { needsUpdate: false },
     authoredFlowForceSlots: [], uFlowForceActiveCount: { value: 0 },
@@ -47,6 +48,14 @@ try {
   const metricKey = host.domainMetricKey;
   refresh(false); assert.deepEqual(state(), before, 'Ordinary unchanged controls preserve state');
   assert.equal(host.domainMetricKey, metricKey);
+  const originalRoom = host.studioRoom.scale.clone(), originalFloor = host.floor.scale.clone();
+  controls = { ...controls, studioScale: 2 };
+  refresh();
+  assert.deepEqual(state(), before, 'Changing only backdrop scale preserves fields and collision validity');
+  assert(host.studioRoom.scale.equals(originalRoom.clone().multiplyScalar(2)));
+  assert.equal(host.floor.scale.x, originalFloor.x * 2); assert.equal(host.floor.scale.y, originalFloor.y * 2);
+  refresh();
+  assert(host.studioRoom.scale.equals(originalRoom.clone().multiplyScalar(2)), 'A forced restore keeps the requested backdrop scale');
   for (const phase of ['look-a', 'look-b', 'look-restore', 'still', 'postprocessing-refresh']) {
     host.lookComparisonCaptureInProgress = phase.startsWith('look-');
     host.snapshotCaptureInProgress = phase === 'still';

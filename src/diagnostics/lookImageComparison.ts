@@ -194,6 +194,7 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 const BOOLEAN_KEYS = [
   'emissionReconstruction',
+  'isolateVolumeBackground',
   'denoise',
   'temporalDenoise',
   'sharpen',
@@ -215,6 +216,7 @@ const NUMBER_BOUNDS: { [Key in LookFingerprintKey]?: readonly [number, number] }
   bloomThreshold: [0, 2],
   fireIntensity: [0, 200],
   embers: [0, 1],
+  studioScale: [1, 4],
   flameDetail: [0, 1],
   emissionGamma: [1, 4],
   flameBlueStrength: [0, 1],
@@ -302,12 +304,12 @@ export function validateLookFingerprint(
       values[key] = 'aces';
       continue;
     }
-    if ((key === 'embers' || key === 'flameDetail' || key === 'emissionGamma' || key === 'flameBlueStrength' || key === 'sootStrength' || key === 'flickerAmount')
+    if ((key === 'studioScale' || key === 'embers' || key === 'flameDetail' || key === 'emissionGamma' || key === 'flameBlueStrength' || key === 'sootStrength' || key === 'flickerAmount')
       && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
-      values[key] = key === 'emissionGamma' ? 1 : 0;
+      values[key] = key === 'emissionGamma' || key === 'studioScale' ? 1 : 0;
       continue;
     }
-    if (key === 'emissionReconstruction' && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
+    if ((key === 'emissionReconstruction' || key === 'isolateVolumeBackground') && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
       values[key] = false;
       continue;
     }

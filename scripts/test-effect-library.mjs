@@ -113,6 +113,8 @@ let total = 0;
 const capturedBaseConfig = await readFile(join(root, 'scripts/fixtures/effect-library-captured-base-config.txt'));
 const currentBaseConfig = await readFile(join(root, 'src/components/volumeControlConfig.ts'), 'utf8');
 const withoutNeutralColour = currentBaseConfig
+  .replace(/^  studioScale: 1,\n/m, '')
+  .replace(/^  isolateVolumeBackground: false,\n/m, '')
   .replace(/^  embers: 0,\n/m, '')
   .replace(/^    embers: DEFAULT_VOLUME_CONTROLS.embers,\n/m, '')
   .replace(/^  flameDetail: 0,\n/m, '')

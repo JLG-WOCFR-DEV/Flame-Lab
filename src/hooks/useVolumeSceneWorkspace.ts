@@ -74,6 +74,10 @@ import {
   reusableSceneLibraryAsset,
 } from '../workbench/sceneLibrary';
 import { resolveSceneLibraryPreparation, type SceneLibraryPreparation } from '../workbench/sceneLibraryPreparation';
+import type { EffectLibraryEntry } from '../workbench/effectLibrary';
+import { EFFECT_LIBRARY_FRAMES } from '../workbench/effectLibraryFrames';
+import { createEffectRecipeScene, effectRecipeAsset, verifyEffectRecipeAsset } from '../workbench/effectRecipeScene';
+import { seedRecipeCameraBookmarkA } from '../workbench/cameraBookmarks';
 
 const loadScenePersistence = () => import('../scene/scenePersistence');
 
@@ -156,6 +160,7 @@ export interface VolumeSceneWorkspaceActions {
   purgeOrphanedSceneAssets(): Promise<void>;
   createDefaultScene(): void;
   applyPreset(preset: VolumeControls): void;
+  applyEffectRecipe(entry: EffectLibraryEntry, controls: VolumeControls): Promise<boolean>;
   applySceneLibrary(id: SceneLibraryId, preparation?: SceneLibraryPreparation): Promise<boolean>;
   applySourceRecipe(id: SourceRecipeId): Promise<boolean>;
   startSourceRecipe(): void;
@@ -1166,6 +1171,50 @@ export function useVolumeSceneWorkspace({
     setResetToken((token) => token + 1);
   }, []);
 
+  const applyEffectRecipe = useCallback(async (entry: EffectLibraryEntry, controls: VolumeControls): Promise<boolean> => {
+    if (isBusy() || liveRef.current.backend !== 'volume3d' || !viewportRef.current?.isReady()) return false;
+    const metadata = effectRecipeAsset(entry.id), frame = EFFECT_LIBRARY_FRAMES[entry.id];
+    if (!metadata || !frame) return false;
+    const operationId = beginSceneOperation(`Préparation : ${entry.label}…`);
+    let previous: VolumeSceneSessionSnapshot | null = null;
+    let mutationStarted = false;
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}scene-library/${metadata.fileName}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Repère indisponible (${response.status}).`);
+      const file = await verifyEffectRecipeAsset(entry.id, await response.arrayBuffer());
+      if (!operationIsCurrent(operationId)) return false;
+      previous = await captureCurrentScene(false, 'reset');
+      if (!operationIsCurrent(operationId)) return false;
+      const reusable = previous.assets.find(asset => asset.files.length === 1 && asset.files[0].name === file.name);
+      let assetId: string | undefined;
+      if (reusable) {
+        try { await verifyEffectRecipeAsset(entry.id, await reusable.files[0].arrayBuffer()); assetId = reusable.id; }
+        catch { /* Register a fresh immutable asset rather than overwriting. */ }
+      }
+      if (!operationIsCurrent(operationId)) return false;
+      assetId ??= await sceneAssetStore.registerFiles([file]);
+      if (!operationIsCurrent(operationId)) return false;
+      const snapshot = createEffectRecipeScene(entry, controls, liveRef.current.quality,
+        { id: assetId, files: [file] }, FLAME_LAB_VERSION);
+      recordLogicalHistory(`Charger ${entry.label}`, `effect-recipe:${entry.id}`, 0, true);
+      mutationStarted = true;
+      await restoreSnapshot(operationId, snapshot, `${entry.label} · repère intégré · effet visuel.`);
+      if (sceneOperationIdRef.current !== operationId) return false;
+      viewportRef.current?.applyCameraPose({ ...frame, freeFly: false });
+      seedRecipeCameraBookmarkA(frame);
+      return true;
+    } catch (error) {
+      if (!operationIsCurrent(operationId)) return false;
+      if (mutationStarted && previous) {
+        try { await restoreSnapshot(operationId, previous, 'Scène précédente restaurée · champs réinitialisés.'); }
+        catch { /* Preserve the original failure. */ }
+      }
+      finishSceneOperation(operationId, `Recette non chargée : ${volumeWorkspaceErrorMessage(error, 'repère indisponible')}. Vous pouvez réessayer.`);
+      return false;
+    }
+  }, [beginSceneOperation, captureCurrentScene, finishSceneOperation, isBusy,
+    operationIsCurrent, recordLogicalHistory, restoreSnapshot, viewportRef]);
+
   const applySceneLibrary = useCallback(async (id: SceneLibraryId, preparation?: SceneLibraryPreparation): Promise<boolean> => {
     if (isBusy() || liveRef.current.backend !== 'volume3d' || !viewportRef.current?.isReady()) return false;
     const entry = sceneLibraryEntry(id);
@@ -1196,6 +1245,7 @@ export function useVolumeSceneWorkspace({
       await restoreSnapshot(operationId, snapshot, `${entry.label} prête · scène VFX · allumage manuel.`);
       if (sceneOperationIdRef.current !== operationId) return false;
       viewportRef.current?.applyCameraPose({ ...entry.camera, freeFly: false });
+      seedRecipeCameraBookmarkA(entry.camera);
       return true;
     } catch (error) {
       if (!operationIsCurrent(operationId)) return false;
@@ -1233,6 +1283,7 @@ export function useVolumeSceneWorkspace({
       await restoreSnapshot(operationId, snapshot, `${entry.label} prêt · lancez la recette.`);
       if (sceneOperationIdRef.current !== operationId) return false;
       viewportRef.current?.applyCameraPose({ ...sourceRecipeCamera(id), freeFly: false });
+      seedRecipeCameraBookmarkA(sourceRecipeCamera(id));
       return true;
     } catch (error) {
       if (!operationIsCurrent(operationId)) return false;
@@ -1343,6 +1394,7 @@ export function useVolumeSceneWorkspace({
     purgeOrphanedSceneAssets,
     createDefaultScene,
     applyPreset,
+    applyEffectRecipe,
     applySceneLibrary,
     applySourceRecipe,
     startSourceRecipe,
@@ -1353,6 +1405,7 @@ export function useVolumeSceneWorkspace({
   }), [
     applyDomain,
     applyPreset,
+    applyEffectRecipe,
     applySceneLibrary,
     applySourceRecipe,
     startSourceRecipe,

@@ -99,6 +99,24 @@ l’identique. Le checkpoint portable et le document de scène ne contiennent
 pas ce pool : un chargement en pause ne reconstitue pas les anciennes braises.
 Le bundle 2 et l’API 10 restent inchangés.
 
+`studioScale` (1–4) agrandit seulement le décor de présentation : coque du
+studio et plateau de sol en Fluide+. Le volume simulé, les collisions, la
+source et les coordonnées monde du film de sol restent inchangés. Absent,
+non numérique ou non fini, ce champ optionnel du schéma 9 revient toujours
+à 1 ; les nombres sont bornés. Les anciennes empreintes Look suivent la
+même migration. Les nouvelles recettes utilisent 2, le Panache 4, afin de
+garder les caméras à l’intérieur du décor. Économe conserve la taille de son
+plateau à albédo UV pour ne pas étirer les taches. Aucun objet ou tampon GPU
+n’est ajouté ; le réglage transforme les deux maillages de décor existants.
+
+`isolateVolumeBackground` (booléen, défaut strict `false`) prolonge le même
+schéma. Les nouvelles recettes l’activent : la passe du volume seul efface
+son fond en noir transparent, puis restitue le fond et la couleur/alpha
+d’effacement dans un `finally`. Le décor opaque reste dans sa passe normale.
+Cela évite que le fond opaque du volume masque le studio hors du cube ;
+aucune passe, texture ou lecture GPU supplémentaire n’est créée. L’ancienne
+composition reste sélectionnée lorsque le champ est absent ou corrompu.
+
 `toneMapper` (`aces` ou `agx`) est un contrôle visuel optionnel du schéma 9.
 Absent ou invalide, il revient toujours à `aces`, indépendamment du look
 courant. Les anciennes empreintes Look suivent la même migration ; une

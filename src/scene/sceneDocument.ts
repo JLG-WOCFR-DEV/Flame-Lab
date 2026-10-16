@@ -3,6 +3,7 @@ import { sanitizeFlameColorControls } from '../volume/flameColorModel.ts';
 import { sanitizeFlickerAmount } from '../volume/flameFlicker.ts';
 import { sanitizeEmbers } from '../interactions/ambientEmbers.ts';
 import { sanitizeFlameDetail } from '../volume/flameDetailModel.ts';
+import { sanitizeStudioScale } from '../volume/studioBackdrop.ts';
 import { sanitizeToneMapper } from '../volume/volumeToneMapping.ts';
 import {
   VOLUME_QUALITY_VALUES,
@@ -166,6 +167,8 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     flowForces: parseAuthoredFlowForces(source.flowForces ?? defaults.flowForces ?? []),
     ...sanitizeFlameColorControls(source),
     embers: sanitizeEmbers(source.embers),
+    studioScale: sanitizeStudioScale(source.studioScale),
+    isolateVolumeBackground: source.isolateVolumeBackground === true,
     flameDetail: sanitizeFlameDetail(source.flameDetail),
     flickerAmount: sanitizeFlickerAmount(source.flickerAmount),
     toneMapper: sanitizeToneMapper(source.toneMapper),

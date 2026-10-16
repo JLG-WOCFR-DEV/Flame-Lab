@@ -39,6 +39,10 @@ générés localement ; aucun modèle ou texture tiers téléchargé n’est ajo
 Le catalogue conserve la taille, le nombre de triangles et le SHA-256 de
 chaque fichier. Ces décors illustrent des effets VFX, sans données de
 combustion mesurées.
+Le repère `torche-v1.gltf` est généré localement par
+`scripts/generate-torch-reference.mjs` avec quatre primitives Three.js ; son
+manche ne contribue pas à l’émission, seul le disque de mèche est sélectionné.
+Le générateur reprend l’emballage glTF du générateur de décors du dépôt.
 Le décor de pièce v2 ajoute quatre boîtes de paroi/plafond, dont l’alpha
 glTF est nul pour la coupe visuelle. Le v1 est conservé ; aucune provenance
 externe ni texture supplémentaire n’est introduite.

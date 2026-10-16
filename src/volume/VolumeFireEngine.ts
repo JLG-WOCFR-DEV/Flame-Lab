@@ -171,6 +171,7 @@ import {
   volumeInteractionOps,
 } from './engine/volumeInteractionOps';
 import { attachVolumeAmbientEmberOps, volumeAmbientEmberOps } from './engine/volumeAmbientEmberOps';
+import { applyStudioBackdropScale, sanitizeStudioScale } from './studioBackdrop';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
 import {
@@ -3601,6 +3602,7 @@ class VolumeFireEngineImpl {
 
   applyDomainControls(controls, force = false) {
     const domain = sanitizeVolumeDomain(controls);
+    const studioScale = sanitizeStudioScale(controls.studioScale);
     const metricKey = [
       domain.width,
       domain.height,
@@ -3616,6 +3618,7 @@ class VolumeFireEngineImpl {
       controls.showWorldAxes ? 1 : 0,
       controls.showEmitterMeshes === false ? 0 : 1,
       controls.showEmitterWireframe === false ? 0 : 1,
+      studioScale,
     ].join('|');
     if (!force && domainKey === this.domainStateKey) return false;
     // Look/HQ sides and restoration force a presentation refresh. Only an
@@ -3706,12 +3709,6 @@ class VolumeFireEngineImpl {
     // Keep the light-reactive room fitted around the domain shell.
     if (this.studioRoom) {
       this.studioRoom.position.copy(this.volumeCenter);
-      this.studioRoom.scale.set(
-        Math.max(this.volumeWorldSize.x * 1.45, 14),
-        Math.max(this.volumeWorldSize.y * 1.25, 10),
-        Math.max(this.volumeWorldSize.z * 1.35, 16),
-      );
-      this.studioRoom.updateMatrixWorld(true);
     }
     if (this.floor) {
       this.floor.position.set(
@@ -3719,15 +3716,8 @@ class VolumeFireEngineImpl {
         this.domainBottomY + 0.01,
         this.volumeCenter.z,
       );
-      // PlaneGeometry(1,1) is XY; after X rotation, local X→world X, local Y→world −Z.
-      // Albedo packing sizes the plate to the domain so default UVs map 1:1.
-      const floorPlate = floorStainPlateScale(
-        this.floorStain?.packing ?? 'amount',
-        this.volumeWorldSize,
-      );
-      this.floor.scale.set(floorPlate.width, floorPlate.depth, 1);
-      this.floor.updateMatrixWorld(true);
     }
+    applyStudioBackdropScale(this, studioScale);
     this.syncEmitterPresentation?.();
 
     if (this.keyLight) {

@@ -81,6 +81,8 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   compositeMode: 'transmittance',
   fireIntensity: 40,
   embers: 0,
+  studioScale: 1,
+  isolateVolumeBackground: false,
   flameDetail: 0,
   emissionGamma: 1,
   flameBlueStrength: 0,

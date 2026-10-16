@@ -6,6 +6,7 @@
  */
 
 import type { VolumeControls } from '../types.ts';
+import { EFFECT_RECIPE_FRAMING } from './effectRecipeFraming.ts';
 
 export type EffectLibraryCategory = 'fire' | 'smoke';
 export type EffectLibraryFilter = 'all' | EffectLibraryCategory;
@@ -236,5 +237,8 @@ export function resolveEffectLibraryControls(
 ): VolumeControls {
   // Runtime addition; posters keep their attested pre-embers capture until lot 3.3.
   const embers = entry.id === 'torche' ? .2 : entry.id === 'foyer' || entry.id === 'brasier' ? .6 : 0;
-  return { ...bases[entry.base], ...entry.patch, embers: entry.patch?.embers ?? embers };
+  return { ...bases[entry.base], ...entry.patch, ...EFFECT_RECIPE_FRAMING[entry.id]?.controls,
+    showDomainBounds: false, studioScale: entry.id === 'panache' ? 4 : 2, isolateVolumeBackground: true,
+    flickerAmount: entry.category === 'fire' ? 1 : 0, pointLightIntensity: entry.category === 'fire' ? 8 : 0,
+    embers: entry.patch?.embers ?? embers };
 }

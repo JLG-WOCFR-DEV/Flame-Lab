@@ -651,6 +651,10 @@ export interface VolumeControls {
   fireIntensity: number;
   /** Ambient visual particles; zero preserves historical scenes. */
   embers: number;
+  /** Presentation shell only; saved scenes without it retain scale 1. */
+  studioScale: number;
+  /** Transparent clear for the volume-only pass; historical scenes retain false. */
+  isolateVolumeBackground: boolean;
   /** Look-only sampled detail; zero preserves the historical shader. */
   flameDetail: number;
   /** Artistic emission contrast; 1 preserves the historical response. */

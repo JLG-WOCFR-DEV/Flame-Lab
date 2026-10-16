@@ -87,6 +87,8 @@ import { bilateralDenoiseSettings } from '../spatialDenoise';
 import { prepareEmissionReconstruction } from './volumeEmissionReconstructionOps';
 import { sampleFlameTrilinear } from './volumeFlameOps';
 import { refreshFlameOpticalState } from './volumeFlameOpticalOps';
+import { createFlameDetailNoiseTexture } from '../flameDetailNoise';
+import { FLAME_DETAIL_SCALE, FLAME_DETAIL_RISE, sanitizeFlameDetail } from '../flameDetailModel';
 import { FLAME_BLUE_RADIANCE } from '../flameColorModel';
 import { flameBlueMaskNode, flameDarkConeGainNode, flameGammaGainNode, flameSootAlbedoNode, flameSootMaskNode } from '../flameColorNodes';
 import { sampleFlameQuadratic } from './volumeFlameReconstructionOps';
@@ -203,6 +205,9 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     // The visible and lit terms consume one shared detailed sample per ray
     // step. Safe still simplifies the shadow quadrature/transmission below.
     // Built once at material creation from the active quality profile.
+    const detailNoiseTexture = createFlameDetailNoiseTexture();
+    host.flameDetailNoiseTexture = detailNoiseTexture;
+    host.textures.push(detailNoiseTexture);
     const cheapVolumeSampling = host.profile.cheapVolumeSampling;
     const getVolumeSample = ({ positionRay }: { positionRay: TslNode }) => {
       // Coarse max-density occupancy (exact emptiness for the block) then fine
@@ -239,7 +244,19 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
             fuel.assign(warpedSample.a);
             sampleUVW.assign(warped);
 
-            if (!cheapVolumeSampling) {
+            if (material.flameDetailActive) {
+              // One level-zero R8 sample, shared by lighting and emission.
+              // No setLayout: the graph captures the owned texture/uniforms.
+              const detail = texture3D(detailNoiseTexture,
+                positionRay.mul(FLAME_DETAIL_SCALE)
+                  .add(vec3(0, host.uTime.mul(-FLAME_DETAIL_RISE), 0))
+                  .add(age.mul(.3)), 0).r.mul(2).sub(1);
+              const positive = temperature.max(0);
+              const look = positive.div(positive.add(FIRE_TEMPERATURE_SOFT_KNEE));
+              const modulation = detail.mul(host.uFlameDetail).mul(smoothstep(.15, .5, look));
+              temperature.mulAssign(modulation.add(1));
+              density.mulAssign(modulation.mul(.5).add(1));
+            } else if (!cheapVolumeSampling) {
               // Procedural micro-detail is reserved for fidelity profiles.
               // Interactive Safe keeps the velocity warp (organic shape)
               // without evaluating snoise at every ray step.
@@ -591,6 +608,9 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     });
 
     const shadowMaterial = new THREE.VolumeNodeMaterial();
+    const historicalShadowKey = shadowMaterial.customProgramCacheKey.bind(shadowMaterial);
+    shadowMaterial.customProgramCacheKey = () => historicalShadowKey()
+      + (material.flameDetailActive ? ':sampled-flame-detail-1' : '');
     shadowMaterial.steps = Math.max(8, Math.round(material.steps * 0.5));
     shadowMaterial.offsetNode = material.offsetNode;
     shadowMaterial.castShadowNode = castShadowNode();
@@ -923,6 +943,16 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
     const denoiseMode = controls.denoiseMode === 'gaussian' ? 'gaussian' : 'bilateral';
     const compositeMode = controls.compositeMode === 'transmittance' ? 'transmittance' : 'legacy';
     refreshFlameOpticalState(host);
+    const detailActive = sanitizeFlameDetail(controls.flameDetail) > 0 && !reducedMotion;
+    if (host.volumeMaterial && host.volumeMaterial.flameDetailActive !== detailActive) {
+      host.volumeMaterial.flameDetailActive = detailActive;
+      host.volumeMaterial.needsUpdate = true;
+      // Fidelity's separate cast-shadow graph consumes the same density sample.
+      const shadow = host.volumeShadowMesh?.material;
+      for (const material of (Array.isArray(shadow) ? shadow : shadow ? [shadow] : [])) {
+        material.needsUpdate = true;
+      }
+    }
     const colourActive = controls.emissionGamma > 1 || controls.flameBlueStrength > 0 || controls.sootStrength > 0;
     if (host.volumeMaterial && host.volumeMaterial.flameColorActive !== colourActive) {
       host.volumeMaterial.flameColorActive = colourActive;
@@ -932,6 +962,7 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
       compositeMode,
       controls.toneMapper === 'agx' ? 'agx' : 'aces',
       colourActive ? 1 : 0,
+      detailActive ? 1 : 0,
       host.flameDebugView ?? controls.debugView,
       controls.sliceAxis,
       controls.diagnosticGrid ? 1 : 0,

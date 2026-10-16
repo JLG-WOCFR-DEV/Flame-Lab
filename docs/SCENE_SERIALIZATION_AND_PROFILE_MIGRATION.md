@@ -74,6 +74,17 @@ du repère local historique à une distance en unités monde, selon ce même
 réglage. Le checkpoint de bake conserve ses lampes et reprend le calcul au
 temps restauré ; aucun état aléatoire ou nouveau champ GPU n’est persisté.
 
+`flameDetail` (0–1) est un contrôle visuel optionnel du schéma 9. Une valeur
+absente, non numérique ou non finie revient à zéro indépendamment du look
+courant ; les nombres hors plage sont bornés. Les anciennes empreintes Look
+reviennent également à zéro. Le contrôle choisit une variante shader : zéro
+conserve le détail historique de chaque profil, actif échantillonne une
+texture R8 32³ déterministe, répétée et filtrée linéairement. Les champs
+simulés ne changent pas. L’advection utilise le temps simulé déjà restauré
+par les checkpoints ; pause et retour au temps sauvegardé figent la phase.
+La réduction des animations désactive cette variante sans changer le document.
+La texture appartient au lifecycle du moteur, sans readback normal.
+
 `toneMapper` (`aces` ou `agx`) est un contrôle visuel optionnel du schéma 9.
 Absent ou invalide, il revient toujours à `aces`, indépendamment du look
 courant. Les anciennes empreintes Look suivent la même migration ; une

@@ -500,3 +500,10 @@ for (const toneMapper of [undefined, true, 'unknown', 6]) {
   assert.equal(restored.controls.toneMapper, 'aces');
 }
 assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, toneMapper: 'agx' } }), defaults).controls.toneMapper, 'agx');
+
+for (const flameDetail of [undefined, null, true, '1']) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flameDetail } }),
+    { ...defaults, flameDetail: .8 });
+  assert.equal(restored.controls.flameDetail, 0);
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flameDetail: .35 } }), defaults).controls.flameDetail, .35);

@@ -89,6 +89,10 @@ La variante couleur du 16 octobre ajoute un gain d’extinction artistique de
 suie fourni par le matériau, seulement en transmittance. Elle reste distincte
 du graphe neutre (gamma/bleu/suie 1/0/0), pour conserver ses arrondis exacts ;
 aucun échantillon volumique supplémentaire ou calcul chimique n’est ajouté.
+Le sélecteur interne de détail visuel du 16 octobre étend uniquement la clé
+de variante shader du matériau : à zéro, le sample historique est conservé ;
+actif, un sample R8 de bruit original Flame Lab remplace le détail procédural
+dans le sample partagé. Il ne modifie aucun champ ni opérateur du solveur.
 Le clip `domain-slab-segment-v1` borne le segment de raymarch à la boîte du
 domaine en mode transmittance, avant la boucle d’échantillonnage ; il utilise
 les uniformes existants. La recette slab et ses cas géométriques sont propres

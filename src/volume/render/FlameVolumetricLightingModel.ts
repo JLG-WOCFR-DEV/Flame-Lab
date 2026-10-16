@@ -321,6 +321,7 @@ export class FlameVolumeMaterial extends VolumeNodeMaterial {
     super(parameters);
     this.flameCompositeMode = 'legacy';
     this.flameColorActive = false;
+    this.flameDetailActive = false;
     // Internal shader-build rollback; no scene format or UI option.
     this.flameEvaluateEmptyLights = true;
     this.flameSampleNode = null;
@@ -333,7 +334,7 @@ export class FlameVolumeMaterial extends VolumeNodeMaterial {
   }
 
   customProgramCacheKey() {
-    return `${super.customProgramCacheKey()}:flame-colour-${this.flameColorActive ? 1 : 0}`;
+    return `${super.customProgramCacheKey()}:flame-colour-${this.flameColorActive ? 1 : 0}${this.flameDetailActive ? ':flame-detail-1' : ''}`;
   }
 
   setupLighting(builder) {

@@ -6,6 +6,7 @@
 import type { VolumeControls } from '../types';
 import { sanitizeFlameColorControls } from '../volume/flameColorModel.ts';
 import { sanitizeFlickerAmount } from '../volume/flameFlicker.ts';
+import { sanitizeFlameDetail } from '../volume/flameDetailModel.ts';
 import { sanitizeToneMapper } from '../volume/volumeToneMapping.ts';
 
 export const LOOK_SNAPSHOT_METHOD = 'flame-lab-look-snapshot-v1' as const;
@@ -31,6 +32,7 @@ export const LOOK_FINGERPRINT_KEYS = [
   'bloomRadius',
   'bloomThreshold',
   'fireIntensity',
+  'flameDetail',
   'emissionGamma',
   'flameBlueStrength',
   'sootStrength',
@@ -100,6 +102,7 @@ export function createLookFingerprint(controls: VolumeControls): LookFingerprint
     values[key] = (key === 'emissionReconstruction' ? controls[key] === true : controls[key]) as never;
   }
   Object.assign(values, sanitizeFlameColorControls(controls));
+  values.flameDetail = sanitizeFlameDetail(controls.flameDetail);
   values.flickerAmount = sanitizeFlickerAmount(controls.flickerAmount);
   values.toneMapper = sanitizeToneMapper(controls.toneMapper);
   return { method: LOOK_SNAPSHOT_METHOD, values };
@@ -177,6 +180,7 @@ export function parseLookSnapshot(raw: unknown): LookSnapshot | null {
 /** Patch of look-only controls to restore a stored slot. */
 export function lookControlsFromSnapshot(snapshot: LookSnapshot): Partial<VolumeControls> {
   return { ...snapshot.fingerprint.values, ...sanitizeFlameColorControls(snapshot.fingerprint.values),
+    flameDetail: sanitizeFlameDetail(snapshot.fingerprint.values.flameDetail),
     flickerAmount: sanitizeFlickerAmount(snapshot.fingerprint.values.flickerAmount),
     toneMapper: sanitizeToneMapper(snapshot.fingerprint.values.toneMapper) };
 }

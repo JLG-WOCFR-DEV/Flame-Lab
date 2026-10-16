@@ -290,6 +290,7 @@ import {
 import { prefersReducedMotion } from './prefersReducedMotion';
 import { FLAME_BLUE_COLOR, FLAME_SOOT_ABSORPTION, sanitizeFlameColorControls } from './flameColorModel';
 import { flickerGain, sanitizeFlickerAmount } from './flameFlicker';
+import { sanitizeFlameDetail } from './flameDetailModel';
 import { sanitizeToneMapper } from './volumeToneMapping';
 import { FLAME_POINT_LIGHT_LEGACY_COLOUR, FLAME_POINT_LIGHT_FLICKER_LOW, FLAME_POINT_LIGHT_FLICKER_HIGH } from './flamePointLight';
 import { sha256Hex } from '../scene/checksum';
@@ -1054,6 +1055,7 @@ class VolumeFireEngineImpl {
 
     this.uFireIntensity = uniform(controls.fireIntensity);
     const flameColor = sanitizeFlameColorControls(controls);
+    this.uFlameDetail = uniform(sanitizeFlameDetail(controls.flameDetail));
     this.uEmissionGamma = uniform(flameColor.emissionGamma);
     this.uFlameBlueStrength = uniform(flameColor.flameBlueStrength);
     this.uFlameBlueColor = uniform(new THREE.Color(FLAME_BLUE_COLOR));
@@ -4252,6 +4254,7 @@ class VolumeFireEngineImpl {
     }
     this.uFireIntensity.value = controls.fireIntensity;
     const flameColor = sanitizeFlameColorControls(controls);
+    this.uFlameDetail.value = sanitizeFlameDetail(controls.flameDetail);
     this.uEmissionGamma.value = flameColor.emissionGamma;
     this.uFlameBlueStrength.value = flameColor.flameBlueStrength;
     this.uSootStrength.value = flameColor.sootStrength;

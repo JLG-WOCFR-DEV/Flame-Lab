@@ -322,6 +322,11 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     description: 'Intensité radiométrique du feu.',
     advanced: false,
   }),
+  flameDetail: volumeNumber({
+    id: 'flameDetail', label: 'Détail visuel', dialKey: 'détailVisuel', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: .01, digits: 2, changeCost: 'resource',
+    description: 'Découpe visuelle des pointes chaudes ; zéro conserve le rendu historique. Coupée si les animations réduites sont demandées.', advanced: true,
+  }),
   emissionGamma: volumeNumber({
     id: 'emissionGamma', label: 'Contraste de flamme', dialKey: 'contrasteFlamme', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 1, max: 4, step: 0.05, digits: 2, changeCost: 'resource',

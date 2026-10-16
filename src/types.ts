@@ -649,6 +649,8 @@ export interface VolumeControls {
    */
   compositeMode: 'legacy' | 'transmittance';
   fireIntensity: number;
+  /** Look-only sampled detail; zero preserves the historical shader. */
+  flameDetail: number;
   /** Artistic emission contrast; 1 preserves the historical response. */
   emissionGamma: number;
   /** Young-gas blue tint and dark cone; 0 preserves historical colours. */

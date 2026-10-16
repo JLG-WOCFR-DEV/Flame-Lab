@@ -44,6 +44,7 @@ export type FlameVolumeMaterialHost = FlameVolumeMaterial & {
   flameOpticalNode: TslNode;
   flameExtinctionGainNode: TslNode | null;
   flameColorActive: boolean;
+  flameDetailActive: boolean;
   flameOpticalActiveNode: TslNode;
   flameDepthRefinementNode: TslNode;
   flameBoundsMinNode: TslNode | null;
@@ -107,6 +108,7 @@ export interface VolumeRenderHost {
 
   blackbodyLutTexture: THREE.DataTexture | null;
   blueNoiseTexture: THREE.DataTexture | null;
+  flameDetailNoiseTexture: THREE.Data3DTexture | null;
   volumeMaterial: FlameVolumeMaterialHost | null;
   volumeMesh: THREE.Mesh | null;
   volumeShadowMesh: THREE.Mesh | null;
@@ -141,6 +143,8 @@ export interface VolumeRenderHost {
   uFireBlackbodyTemperature: TslNode;
   uFireBlackbodyMix: TslNode;
   uFireIntensity: TslNode;
+  uFlameDetail: TslUniform;
+  uTime: TslUniform;
   uEmissionGamma: TslUniform;
   uFlameBlueStrength: TslUniform;
   uFlameBlueColor: TslUniform;

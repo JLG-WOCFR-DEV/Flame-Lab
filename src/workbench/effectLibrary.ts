@@ -239,6 +239,6 @@ export function resolveEffectLibraryControls(
   const embers = entry.id === 'torche' ? .2 : entry.id === 'foyer' || entry.id === 'brasier' ? .6 : 0;
   return { ...bases[entry.base], ...entry.patch, ...EFFECT_RECIPE_FRAMING[entry.id]?.controls,
     showDomainBounds: false, studioScale: entry.id === 'panache' ? 4 : 2, isolateVolumeBackground: true,
-    flickerAmount: entry.category === 'fire' ? 1 : 0, pointLightIntensity: entry.category === 'fire' ? 8 : 0,
+    flickerAmount: entry.patch?.flickerAmount ?? (entry.category === 'fire' ? 1 : 0), pointLightIntensity: entry.category === 'fire' ? 8 : 0,
     embers: entry.patch?.embers ?? embers };
 }

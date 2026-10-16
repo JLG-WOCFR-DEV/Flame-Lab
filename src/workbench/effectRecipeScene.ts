@@ -4,6 +4,7 @@ import type { EffectLibraryEntry } from './effectLibrary.ts';
 import { EFFECT_RECIPE_FRAMING } from './effectRecipeFraming.ts';
 import { SCENE_LIBRARY_ASSETS } from './sceneLibraryAssets.ts';
 import { TORCH_REFERENCE_ASSET } from './torchReferenceAsset.ts';
+import { CANDLE_REFERENCE_ASSET } from './candleReferenceAsset.ts';
 import { createSceneLibrarySnapshot, sceneLibraryEntry } from './sceneLibrary.ts';
 import { createEmitterSettingsFromControls, sanitizeEmitterSettings } from '../volume/multiEmitter.ts';
 import { createSurfaceMaterialAuthorState } from '../interactions/materialPresets.ts';
@@ -11,10 +12,12 @@ import { VOLUME_SCENE_SCHEMA_VERSION } from '../scene/sceneDocument.ts';
 import { sha256Hex } from '../scene/checksum.ts';
 import { VOLUME_FLOOR_Y, sanitizeVolumeDomain } from '../volume/domain.ts';
 import { IMPORTED_EMITTER_TARGET_SIZE } from '../volume/volumeEngineConstants.ts';
+import { createDirectionalSource } from '../volume/directionalSource.ts';
 
 export function effectRecipeAsset(id: string) {
   const reference = EFFECT_RECIPE_FRAMING[id]?.reference;
-  return reference === 'wood' ? SCENE_LIBRARY_ASSETS.bois : reference === 'torch' ? TORCH_REFERENCE_ASSET : null;
+  return reference === 'wood' ? SCENE_LIBRARY_ASSETS.bois : reference === 'torch' ? TORCH_REFERENCE_ASSET
+    : reference === 'candle' ? CANDLE_REFERENCE_ASSET : null;
 }
 
 export async function verifyEffectRecipeAsset(id: string, bytes: ArrayBuffer): Promise<File> {
@@ -59,7 +62,9 @@ export function createEffectRecipeScene(
     selectedEmitterId: id, emitters: [{ id, slot: 0, source: 'imported', assetId: asset.id, name: entry.label,
       selectedPrimitiveIds: [...metadata.selectedPrimitiveIds], material: createSurfaceMaterialAuthorState('non-combustible-v1'),
       settings: sanitizeEmitterSettings({ ...createEmitterSettingsFromControls(active), surfaceSampleCount: 512,
-        vfxSeedShape: 'upward-disc-v1' }),
+        ...(entry.id === 'bougie' ? { directionalSource: { ...createDirectionalSource(),
+          originLocal: [0, importedTarget, 0], radius: .1, length: .05, speed: 0 } }
+          : { vfxSeedShape: 'upward-disc-v1' as const }) }),
       lifecycle: 'burning', envelope: 1, timelineIgniteTriggered: false, timelineExtinguishTriggered: false,
       transform: { position: [0, VOLUME_FLOOR_Y, 0], quaternion: [0, 0, 0, 1], scale: [scale, scale, scale] },
     }],

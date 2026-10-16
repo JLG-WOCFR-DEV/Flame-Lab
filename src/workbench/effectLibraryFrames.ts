@@ -13,6 +13,7 @@ export interface EffectLibraryCaptureFrame {
 }
 
 export const EFFECT_LIBRARY_FRAMES: Record<string, EffectLibraryCaptureFrame> = {
+  bougie: { position: [.9, 2, 2.8], target: [0, 1.65, 0], fov: 38, startTime: 3, plate: '#080a0e' },
   torche: { position: [2.4, 2.3, 5], target: [0, 1.9, 0], fov: 40, startTime: 3, plate: '#080a0e' },
   brasier: { position: [5.4, 2.8, 9.5], target: [0, 2.3, 0], fov: 40, startTime: 3, plate: '#080a0e' },
   foyer: { position: [3.8, 2.3, 7.2], target: [0, 2, 0], fov: 40, startTime: 3, plate: '#080a0e' },

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three/webgpu';
 import { EFFECT_LIBRARY, resolveEffectLibraryControls } from '../src/workbench/effectLibrary.ts';
+import { CANDLE_RECIPE } from '../src/workbench/candleRecipe.ts';
 import { EFFECT_LIBRARY_FRAMES } from '../src/workbench/effectLibraryFrames.ts';
 import { effectRecipeAsset, verifyEffectRecipeAsset, createEffectRecipeScene } from '../src/workbench/effectRecipeScene.ts';
 import { loadLocalGltfFiles } from '../src/volume/LocalGltfAssetLoader.ts';
@@ -30,7 +31,7 @@ installVolumeBackgroundIsolation(pass,()=>isolate);
 assert.equal(pass.updateBefore({renderer}),'rendered');assert.equal(calls,1);
 isolate=true;assert.equal(pass.updateBefore({renderer}),'rendered');assert.equal(pass.scene.background,background);assert.equal(clearAlpha,.7);assert.equal(clearColor.getHexString(),'123456');
 fail=true;assert.throws(()=>pass.updateBefore({renderer}),/intentional-pass-refusal/);assert.equal(pass.scene.background,background);assert.equal(clearAlpha,.7);assert.equal(clearColor.getHexString(),'123456');
-for(const entry of EFFECT_LIBRARY){
+for(const entry of [...EFFECT_LIBRARY,CANDLE_RECIPE]){
   const controls=resolveEffectLibraryControls(entry,bases),frame=EFFECT_LIBRARY_FRAMES[entry.id];
   assert(frame.fov>=35&&frame.fov<=45);assert.equal(controls.showDomainBounds,false);
   const metadata=effectRecipeAsset(entry.id);if(!metadata)continue;
@@ -51,8 +52,12 @@ for(const entry of EFFECT_LIBRARY){
   assert.equal(snapshot.document.controls.collisionsEnabled,false);assert.equal(snapshot.document.emitters[0].lifecycle,'burning');
   assert.equal(snapshot.document.emitters[0].transform.position[1],.8);
   assert.deepEqual(snapshot.document.emitters[0].selectedPrimitiveIds,[...metadata.selectedPrimitiveIds]);
-  if(entry.id!=='torche')assert(snapshot.document.emitters[0].settings.woodVfxSource);
-  else assert.equal(snapshot.document.emitters[0].settings.vfxSeedShape,'upward-disc-v1');
+  if(!['torche','bougie'].includes(entry.id))assert(snapshot.document.emitters[0].settings.woodVfxSource);
+  else if(entry.id==='bougie'){
+    const settings=snapshot.document.emitters[0].settings;
+    assert.equal(settings.vfxSeedShape,undefined);assert.equal(settings.directionalSource.radius,.1);
+    assert.equal(settings.directionalSource.directionLocal[1],1);
+  }else assert.equal(snapshot.document.emitters[0].settings.vfxSeedShape,'upward-disc-v1');
   const restored=await decodeVolumeSceneBundle(await encodeVolumeSceneBundle(snapshot),DEFAULT_VOLUME_CONTROLS);
   assert.deepEqual(restored.document.emitters,snapshot.document.emitters);assert.deepEqual(restored.document.controls,snapshot.document.controls);
   assert.equal(await restored.assets[0].files[0].text(),await file.text());

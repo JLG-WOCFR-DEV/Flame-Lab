@@ -10,7 +10,7 @@ const bookmarkOnly=process.argv.includes('--bookmark-only');
 const out=resolve(process.env.FLAME_QA_OUTPUT??`artifacts/plan-codex-2026-10-16/3.1/${stage}`);await mkdir(out,{recursive:true});
 const base=resolve('artifacts/plan-codex-2026-10-16/2.1/before'),references=JSON.parse(await readFile(join(base,'report.json'),'utf8'));
 const defaultReference=references.scenes.find(s=>s.scene==='default').captures[0];
-const entries=[['effect','torche','Torche'],['effect','brasier','Brasier'],['effect','foyer','Foyer'],['effect','braise','Braise'],['effect','fumee-froide','Fumée froide'],['effect','panache','Panache'],['scene','bois','Foyer de bois'],['scene','nappe','Nappe de carburant'],['scene','piece','Pièce en feu'],['source','animated-jet','Jet animé'],['source','vortex','Vortex'],['source','impulse','Impulsion'],['source','blown-smoke','Fumée soufflée']].filter(([kind,id])=>!legacyOnly&&!bookmarkOnly&&(!process.env.FLAME_QA_ONLY?kind!=='source':process.env.FLAME_QA_ONLY.split(',').includes(id)));
+const entries=[['effect','torche','Torche'],['effect','brasier','Brasier'],['effect','foyer','Foyer'],['effect','braise','Braise'],['effect','fumee-froide','Fumée froide'],['effect','panache','Panache'],['scene','bois','Foyer de bois'],['scene','nappe','Nappe de carburant'],['scene','piece','Pièce en feu'],['source','animated-jet','Jet animé'],['source','vortex','Vortex'],['source','impulse','Impulsion'],['source','blown-smoke','Fumée soufflée'],['candidate','bougie','Bougie candidate']].filter(([kind,id])=>!legacyOnly&&!bookmarkOnly&&(!process.env.FLAME_QA_ONLY?kind!=='source'&&kind!=='candidate':process.env.FLAME_QA_ONLY.split(',').includes(id)));
 const report={method:'native-nine-recipe-framing-v1',stage,scenes:[],errors:[],sharedMachine:true};let browser,page;
 try{
   browser=await chromium.launch({channel:'chrome',headless:false});page=await browser.newPage({viewport:{width:1280,height:900},deviceScaleFactor:1});page.setDefaultTimeout(120000);
@@ -41,7 +41,15 @@ try{
   }
   const setup=async(kind,id,label)=>{
     await leavePresentation();
-    if(kind==='effect'){
+    if(kind==='candidate'){
+      assert(process.env.FLAME_QA_BUNDLE,'An explicit candidate bundle is required');
+      await page.locator('.panel-category-nav [data-category="principal"]').click();
+      const section=page.locator('.control-section').filter({has:page.locator('h3',{hasText:'Scène & persistance'})});
+      if(await section.getAttribute('data-open')==='false')await section.locator('.control-section__toggle').click();
+      await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(resolve(process.env.FLAME_QA_BUNDLE));
+      await page.getByRole('button',{name:'Charger en pause',exact:true}).click();await ready();
+      await page.evaluate(async()=>{const {EFFECT_LIBRARY_FRAMES}=await import('/src/workbench/effectLibraryFrames.ts');window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose({...EFFECT_LIBRARY_FRAMES.bougie,freeFly:false});});
+    }else if(kind==='effect'){
       await page.locator('.panel-category-nav [data-category="principal"]').click();const persistence=page.locator('.control-section').filter({has:page.locator('h3',{hasText:'Scène & persistance'})});
       if(await persistence.getAttribute('data-open')==='false')await persistence.locator('.control-section__toggle').click();
       await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(join(base,defaultReference.bundle));await page.getByRole('button',{name:'Charger en pause',exact:true}).click();await ready();
@@ -88,7 +96,8 @@ try{
   }
   // Cadence on a fresh wood scene; no readback/capture or recorder in this window.
   if(!legacyOnly&&!process.argv.includes('--skip-performance')){
-  if(process.env.FLAME_QA_PERF_ID==='torche')await setup('effect','torche','Torche');
+  if(process.env.FLAME_QA_PERF_ID==='bougie')await setup('candidate','bougie','Bougie candidate');
+  else if(process.env.FLAME_QA_PERF_ID==='torche')await setup('effect','torche','Torche');
   else await setup('scene','bois','Foyer de bois');await controls({paused:false});await page.waitForFunction(()=>window.__framingEngine.simulationTime>=3);
   if(!bookmarkOnly)report.performance=await page.evaluate(()=>new Promise(resolve=>{const intervals=[];let previous;const start=performance.now();const tick=now=>{
     if(previous!==undefined)intervals.push(now-previous);previous=now;if(now-start<10000)return requestAnimationFrame(tick);

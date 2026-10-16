@@ -1,7 +1,8 @@
 import type { VolumeControls } from '../types.ts';
 
 /** New library selections only. Saved scenes keep their authored controls. */
-export const EFFECT_RECIPE_FRAMING: Record<string, { reference?: 'wood' | 'torch'; controls: Partial<VolumeControls> }> = {
+export const EFFECT_RECIPE_FRAMING: Record<string, { reference?: 'wood' | 'torch' | 'candle'; controls: Partial<VolumeControls> }> = {
+  bougie: { reference: 'candle', controls: {} },
   torche: { reference: 'torch', controls: { domainWidth: 6, domainHeight: 6, domainDepth: 8,
     buoyancy: 2.8, fireLifespan: .85, windStrength: .6, turbulence: 2.2, showEmitterMeshes: true } },
   brasier: { reference: 'wood', controls: { domainWidth: 8, domainHeight: 6, domainDepth: 10,

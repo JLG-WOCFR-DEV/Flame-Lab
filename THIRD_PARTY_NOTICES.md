@@ -42,6 +42,9 @@ combustion mesurées.
 Le repère `torche-v1.gltf` est généré localement par
 `scripts/generate-torch-reference.mjs` avec quatre primitives Three.js ; son
 manche ne contribue pas à l’émission, seul le disque de mèche est sélectionné.
+Le même générateur produit `bougie-v1.gltf` avec un socle, un cylindre de
+cire, une mèche sombre et son petit disque de sélection (232 triangles).
+Ces primitives originales ne contiennent aucune image de la vidéo fournie.
 Le générateur reprend l’emballage glTF du générateur de décors du dépôt.
 Le décor de pièce v2 ajoute quatre boîtes de paroi/plafond, dont l’alpha
 glTF est nul pour la coupe visuelle. Le v1 est conservé ; aucune provenance

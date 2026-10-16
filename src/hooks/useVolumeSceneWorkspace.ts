@@ -97,6 +97,7 @@ export interface VolumeSceneWorkspaceOptions {
   setControls: Dispatch<SetStateAction<VolumeControls>>;
   quality: VolumeQuality;
   setQuality: Dispatch<SetStateAction<VolumeQuality>>;
+  onQualityPreferenceChange?: (quality: VolumeQuality) => void;
   requestedRealism: VolumeRealismModelId;
   setRequestedRealism: Dispatch<SetStateAction<VolumeRealismModelId>>;
   fieldMigrationMode: VolumeFieldMigrationMode;
@@ -189,6 +190,7 @@ export function useVolumeSceneWorkspace({
   setControls,
   quality,
   setQuality,
+  onQualityPreferenceChange,
   requestedRealism,
   setRequestedRealism,
   fieldMigrationMode,
@@ -720,7 +722,11 @@ export function useVolumeSceneWorkspace({
 
   const changeQuality = useCallback(async (nextQuality: VolumeQuality): Promise<void> => {
     const live = liveRef.current;
-    if (nextQuality === live.quality || isBusy()) return;
+    if (isBusy()) return;
+    if (nextQuality === live.quality) {
+      onQualityPreferenceChange?.(nextQuality);
+      return;
+    }
     recordRuntimeEvent({
       kind: 'quality',
       scope: 'volume3d',
@@ -753,6 +759,7 @@ export function useVolumeSceneWorkspace({
       );
       await persistVolumeSnapshotAssets(patched);
       if (!operationIsCurrent(operationId)) return;
+      onQualityPreferenceChange?.(nextQuality);
       queueSnapshotForMount(
         operationId,
         patched,
@@ -767,6 +774,7 @@ export function useVolumeSceneWorkspace({
     failSceneOperation,
     isBusy,
     operationIsCurrent,
+    onQualityPreferenceChange,
     queueSnapshotForMount,
     recordLogicalHistory,
   ]);

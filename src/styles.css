@@ -36,6 +36,27 @@
 }
 
 * { box-sizing: border-box; }
+.quality-fallback-notice {
+  position: absolute;
+  z-index: 35;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fl-control-gap);
+  padding: 8px 12px;
+  border: 1px solid var(--fl-border-strong);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-surface-raised);
+  color: var(--fl-text);
+  font-size: 12px;
+}
+.quality-fallback-notice .secondary-button { min-height: 44px; flex-shrink: 0; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 html, body, #root {
   width: 100%;

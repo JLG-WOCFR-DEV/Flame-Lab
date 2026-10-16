@@ -108,6 +108,7 @@ export interface AppViewportStageProps {
   createDebugSnapshot(): AgentDebugSnapshot;
   setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
   onPreferLowQuality?: () => void;
+  autoQualityFallback?: boolean;
   allowFallbackLowQuality?: boolean;
 }
 
@@ -258,6 +259,7 @@ export function AppViewportStage({
   createDebugSnapshot,
   setStatus,
   onPreferLowQuality,
+  autoQualityFallback = false,
   allowFallbackLowQuality = false,
 }: AppViewportStageProps) {
   const isVolume = backend === 'volume3d';
@@ -439,6 +441,17 @@ export function AppViewportStage({
       style={viewportStyle}
       aria-label={liquidActive ? 'Laboratoire WebGPU de liquides expérimental' : 'Simulation WebGPU de flamme'}
     >
+      {isVolume && autoQualityFallback && (
+        <div className="quality-fallback-notice" role="status">
+          <span>Profil Économe choisi automatiquement pour cette machine</span>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={operationBlocksSurface || status.phase !== 'ready'}
+            onClick={() => { void actions.changeQuality('safe'); }}
+          >Essayer Fluide</button>
+        </div>
+      )}
       <Suspense fallback={<BackendViewportFallback />}>
         {isVolume ? (
           <VolumeFireViewport

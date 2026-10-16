@@ -121,9 +121,18 @@ export function App() {
     controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, INITIAL_VOLUME_QUALITY)
   ));
   const [volumeQuality, setVolumeQuality] = useState<VolumeQuality>(INITIAL_VOLUME_QUALITY);
+  const [autoQualityFallback, setAutoQualityFallback] = useState(false);
+  const [allowQualityFallback, setAllowQualityFallback] = useState(true);
   const preferLowQuality = useCallback(() => {
+    setAutoQualityFallback(true);
     setVolumeQuality('low');
     setVolumeControls((controls) => controlsForVolumeQuality(controls, 'low'));
+  }, []);
+  const rememberVolumeQuality = useCallback((quality: VolumeQuality) => {
+    setAutoQualityFallback(false);
+    setAllowQualityFallback(false);
+    if (QUALITY_PINNED_BY_QUERY) return;
+    saveLastVolumeQuality(quality);
   }, []);
   const [volumeRequestedRealism, setVolumeRequestedRealism] = useState<VolumeRealismModelId>(
     DEFAULT_VOLUME_REALISM,
@@ -151,11 +160,6 @@ export function App() {
     const timer = window.setTimeout(() => savePlanarControls(planarControls), 250);
     return () => window.clearTimeout(timer);
   }, [planarControls]);
-
-  useEffect(() => {
-    if (QUALITY_PINNED_BY_QUERY) return;
-    saveLastVolumeQuality(volumeQuality);
-  }, [volumeQuality]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => saveViewportAppearance(viewportAppearance), 150);
@@ -189,6 +193,7 @@ export function App() {
     setControls: setVolumeControls,
     quality: volumeQuality,
     setQuality: setVolumeQuality,
+    onQualityPreferenceChange: rememberVolumeQuality,
     requestedRealism: volumeRequestedRealism,
     setRequestedRealism: setVolumeRequestedRealism,
     fieldMigrationMode: volumeFieldMigrationMode,
@@ -339,7 +344,8 @@ export function App() {
         updatePlanarControl,
         updateVolumeControl,
         onPreferLowQuality: preferLowQuality,
-        allowFallbackLowQuality: !QUALITY_PINNED_BY_QUERY,
+        autoQualityFallback,
+        allowFallbackLowQuality: !QUALITY_PINNED_BY_QUERY && allowQualityFallback,
       })}
     />
   );

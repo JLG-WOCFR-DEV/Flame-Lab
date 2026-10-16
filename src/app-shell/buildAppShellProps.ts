@@ -90,6 +90,7 @@ export interface BuildAppShellPropsInput {
   updatePlanarControl: <Key extends keyof FlameControls>(key: Key, value: FlameControls[Key]) => void;
   updateVolumeControl: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void;
   onPreferLowQuality?: () => void;
+  autoQualityFallback?: boolean;
   allowFallbackLowQuality?: boolean;
 }
 
@@ -129,6 +130,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
     updatePlanarControl,
     updateVolumeControl,
     onPreferLowQuality,
+    autoQualityFallback,
     allowFallbackLowQuality,
   } = input;
 
@@ -292,6 +294,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       createDebugSnapshot,
       setStatus,
       onPreferLowQuality,
+      autoQualityFallback,
       allowFallbackLowQuality,
     },
     controls: {

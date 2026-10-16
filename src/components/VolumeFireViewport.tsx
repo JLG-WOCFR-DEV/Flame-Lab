@@ -4,9 +4,12 @@ import {
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
   type ForwardedRef,
 } from 'react';
 import { createGpuRuntime } from '../gpu/createGpuRuntime';
+import { measureVolumeInitialization, measureVolumeInitializationSync } from '../diagnostics/volumeInitializationTiming';
+import { VolumeLoadingPreview } from './VolumeLoadingPreview';
 import { DisposableScope } from '../gpu/DisposableScope';
 import { sha256Hex } from '../scene/checksum';
 import type {
@@ -233,7 +236,11 @@ function useVolumeFireRuntime({
   onInitialSceneRestored,
   onPreferLowQuality,
   allowFallbackLowQuality = false,
-}: VolumeFireViewportProps, forwardedRef: ForwardedRef<VolumeFireViewportHandle>) {
+}: VolumeFireViewportProps,
+  forwardedRef: ForwardedRef<VolumeFireViewportHandle>,
+  notifyInitialization: (message: string) => void,
+  notifyRendered: (quality: VolumeQuality) => void,
+) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controlsRef = useRef(controls);
   const backgroundColorRef = useRef(backgroundColor);
@@ -1261,7 +1268,10 @@ function useVolumeFireRuntime({
     const commandFloor = emitterCommandRef.current.id;
     appliedCommandIdRef.current = commandFloor;
     const report = (status: RuntimeStatus) => {
-      if (!scope.isDisposed) statusRef.current(status);
+      if (!scope.isDisposed) {
+        if (status.phase === 'initializing' || status.phase === 'error') notifyInitialization(status.message);
+        statusRef.current(status);
+      }
     };
     let initialRestoreNotificationPending = Boolean(initialSceneSnapshotRef.current);
     const notifyInitialRestore = (error?: Error, receipt?: SceneRestoreReceipt) => {
@@ -1275,7 +1285,7 @@ function useVolumeFireRuntime({
       report({ phase: 'initializing', message: `Initialisation Volume3D ${profile.grid.join(' × ')}…` });
 
       runtimeIssueRef.current = [];
-      const runtime = await createGpuRuntime({
+      const runtime = await measureVolumeInitialization(quality, 'device', () => createGpuRuntime({
         powerPreference: quality === 'low' ? 'low-power' : 'high-performance',
         onUnexpectedDeviceLoss: (message) => {
           runtimeIssueRef.current.push(`GPUDevice perdu : ${message}`);
@@ -1305,7 +1315,7 @@ function useVolumeFireRuntime({
             });
           }
         },
-      });
+      }));
       const { device, capabilities } = runtime;
       const deviceMemoryGiB = typeof navigator !== 'undefined'
         ? ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null)
@@ -1363,7 +1373,7 @@ function useVolumeFireRuntime({
       if (scope.isDisposed) return;
       assertVolumeProfileSupported(device.limits, profile);
 
-      const engine = new VolumeFireEngine({
+      const engine = measureVolumeInitializationSync(quality, 'engine-construction', () => new VolumeFireEngine({
         canvas,
         device,
         quality,
@@ -1384,7 +1394,7 @@ function useVolumeFireRuntime({
         onEmitterTransformStart: (emitterId: string) => {
           if (!scope.isDisposed) emitterTransformStartRef.current?.(emitterId);
         },
-      });
+      }));
       liveEngine = engine;
       scope.add(() => {
         if (engineRef.current === engine) engineRef.current = null;
@@ -1392,22 +1402,23 @@ function useVolumeFireRuntime({
       });
       if (scope.isDisposed) return;
 
-      await engine.initialize();
+      await measureVolumeInitialization(quality, 'engine-initialize', () => engine.initialize());
       if (scope.isDisposed) return;
       engineRef.current = engine;
 
       const sceneSnapshot = initialSceneSnapshotRef.current;
       if (sceneSnapshot) {
+        notifyInitialization('Restauration de la scène…');
         // A snapshot can arrive while the asynchronous WebGPU initialization is
         // still running. Claim the notification here as well as at effect start
         // so the parent operation cannot remain stuck in a busy state.
         initialRestoreNotificationPending = true;
         controlsRef.current = sceneSnapshot.document.controls;
-        await engine.restoreSceneSessionSnapshot(sceneSnapshot, {
+        await measureVolumeInitialization(quality, 'scene-restore', () => engine.restoreSceneSessionSnapshot(sceneSnapshot, {
           replaceExisting: true,
           restoreFields: true,
           announce: false,
-        });
+        }));
         if (scope.isDisposed) return;
         const receipt = engine.getSceneRestoreReceipt();
         sceneRestoreReceiptRef.current = receipt;
@@ -1425,6 +1436,27 @@ function useVolumeFireRuntime({
         await applyEmitterCommand(engine, pending);
       }
       if (scope.isDisposed) return;
+      notifyInitialization('Affichage de la première image…');
+      // A short CPU-only readiness poll. The normal render loop owns the
+      // canvas; no texture/canvas readback and no polling after its first draw.
+      await measureVolumeInitialization(quality, 'first-frame', () => new Promise<void>((resolve, reject) => {
+        let request = 0;
+        let settled = false;
+        const observe = () => {
+          if (scope.isDisposed) return;
+          if (engine.hasRenderedFrame()) {
+            settled = true;
+            resolve();
+          } else request = requestAnimationFrame(observe);
+        };
+        scope.add(() => {
+          cancelAnimationFrame(request);
+          if (!settled) { settled = true; reject(new Error('Initialisation annulée.')); }
+        });
+        request = requestAnimationFrame(observe);
+      }));
+      if (scope.isDisposed) return;
+      notifyRendered(quality);
       report({
         phase: 'ready',
         message: `${profile.label} · ${profile.grid.join(' × ')} voxels · scène multi-émetteurs prête`,
@@ -1446,7 +1478,7 @@ function useVolumeFireRuntime({
     });
 
     return () => scope.dispose();
-  }, [quality]);
+  }, [quality, notifyInitialization, notifyRendered]);
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -1490,7 +1522,13 @@ function useVolumeFireRuntime({
 /** Thin React shell; the Volume3D WebGPU lifecycle lives in one dedicated hook. */
 export const VolumeFireViewport = forwardRef<VolumeFireViewportHandle, VolumeFireViewportProps>(
   function VolumeFireViewport(props, forwardedRef) {
-    const canvasRef = useVolumeFireRuntime(props, forwardedRef);
-    return <canvas ref={canvasRef} className="flame-canvas" />;
+    const [renderedQuality, setRenderedQuality] = useState<VolumeQuality | null>(null);
+    const [initializationMessage, setInitializationMessage] = useState('Préparation du volume…');
+    const canvasRef = useVolumeFireRuntime(props, forwardedRef, setInitializationMessage, setRenderedQuality);
+    const firstFrameReady = renderedQuality === props.quality;
+    return <>
+      <canvas ref={canvasRef} className="flame-canvas" />
+      {!firstFrameReady && <VolumeLoadingPreview message={initializationMessage} />}
+    </>;
   },
 );

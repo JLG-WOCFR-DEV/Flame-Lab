@@ -2,6 +2,8 @@
 
 ## État du projet
 
+- 16 octobre — phase 1 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) en cours : lots 1.1–1.2 livrés (préférence Économe explicite, aperçu de transition et durées d’initialisation), contrôles projet/TS et Chrome PASS ; aperçu 73 ms, rendu 418 ms en cache chaud, 59,9 fps/p95 17,5 ms sur 10 s, machine partagée. Accueil 1.3 suivant ; preuves ace9/6334 historiques et gate Windows conservée.
+
 - 16 octobre — phase 0 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) : sauvegarde locale sur `wip/etat-2026-10-16`, priorité produit à ce plan ; études R2 grain/déplacement gelées sauf nouvelle hypothèse, invariants et gate Windows conservés.
 
 - 14 octobre — cible vidéo Bougie/Allumette : 24 images distinctes à temps décodés connus ; deux scènes Safe/Équilibré préparées, quatre fichiers et quatre catalogues de formes relus CPU, document 9/bundle 2 inchangés. Aucun rendu/allumage au contact qualifié ; accès automatisé au navigateur local refusé par sa politique. Priorité locale : flamme calme dans la scène resserrée, puis enveloppe bleue/cœur jaune et geste ; couplage causal R6 et gate Windows inchangés. Voir `docs/BOUGIE_ALLUMETTE_REALISME_2026_10_14.md` ;

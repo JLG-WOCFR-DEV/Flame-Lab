@@ -57,6 +57,36 @@
   font-size: 12px;
 }
 .quality-fallback-notice .secondary-button { min-height: 44px; flex-shrink: 0; }
+.volume-loading-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--fl-bg);
+}
+.volume-loading-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(6px) brightness(.8);
+  transform: scale(1.03);
+}
+.volume-loading-preview p {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--fl-border-strong);
+  border-radius: var(--fl-radius-md);
+  background: var(--fl-surface-raised);
+  color: var(--fl-text);
+  text-align: center;
+  font-size: 13px;
+}
 .tabular-nums { font-variant-numeric: tabular-nums; }
 html, body, #root {
   width: 100%;

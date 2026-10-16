@@ -138,7 +138,7 @@ for (const token of [
   'aggregateGpuPassProfileSamples(',
   'this.renderer.compute(computeBatch)',
   'async prewarmRenderPipeline()',
-  'await this.renderer.compileAsync(this.renderScene ?? this.scene, this.camera)',
+  "await measureVolumeInitialization(this.quality, 'render-compile', () => this.renderer.compileAsync(this.renderScene ?? this.scene, this.camera))",
   'await this.device.queue.onSubmittedWorkDone()',
   'selectHybridGpuTimingSignal({',
   'computeP95Ms: percentile(this.gpuComputeSamples, 0.95)',
@@ -285,7 +285,7 @@ for (const token of [
   'engine.importEmitterFiles(command.files, { assetId: command.assetId })',
   'engine.addTeapotEmitter({ select: true })',
   'engine.setEmitterSelection(command.emitterId, command.primitiveIds)',
-  '}, [quality])',
+  '}, [quality, notifyInitialization, notifyRendered])',
   '}, [captureToken])',
   '}, [emitterCommand])',
 ]) requireToken(viewport, token);

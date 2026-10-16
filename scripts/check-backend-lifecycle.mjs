@@ -70,7 +70,7 @@ for (const [component, path] of [
     new RegExp(`const\\s+${component}\\s*=\\s*lazy\\(async\\s*\\(\\)\\s*=>\\s*\\{[\\s\\S]*?import\\('${path.replaceAll('.', '\\.')}'\\)`),
   );
 }
-requirePattern('viewport lazy fallback', appShell, /<Suspense\s+fallback=\{<BackendViewportFallback\s*\/>\}>/);
+requirePattern('viewport lazy fallback', appShell, /<Suspense\s+fallback=\{<BackendViewportFallback\s+isVolume=\{isVolume\}\s*\/>\}>/);
 requirePattern('control panel lazy fallback', appShell, /<Suspense\s+fallback=\{<ControlPanelFallback\s*\/>\}>/);
 forbidPattern(
   'Planar2D viewport must not use a static runtime import',

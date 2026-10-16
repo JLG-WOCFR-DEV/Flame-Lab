@@ -95,6 +95,7 @@ import { downloadBlob } from '../utils/downloadBlob';
 import { loadLocalGltfFiles } from './LocalGltfAssetLoader';
 import { createBuiltinCollisionFixture } from './BuiltinCollisionFixtures';
 import { measureRuntimeScope } from '../diagnostics/runtimeProfiler';
+import { measureVolumeInitialization, measureVolumeInitializationSync } from '../diagnostics/volumeInitializationTiming';
 import {
   noteFrameIntervalGap,
   recordRenderedFrameInterval,
@@ -787,7 +788,7 @@ class VolumeFireEngineImpl {
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, this.profile.maxPixelRatio),
     );
-    await this.renderer.init();
+    await measureVolumeInitialization(this.quality, 'renderer', () => this.renderer.init());
     }
     this.assertAlive();
 
@@ -842,25 +843,31 @@ class VolumeFireEngineImpl {
     window.addEventListener('blur', this.cameraNavigator.blur);
     }
 
-    this.createUniforms();
-    this.createSimulationResources();
-    this.createEmitterGpuResources();
-    this.createComputePasses();
+    measureVolumeInitializationSync(this.quality, 'compute-graph', () => {
+      this.createUniforms();
+      this.createSimulationResources();
+      this.createEmitterGpuResources();
+      this.createComputePasses();
+    });
 
     this.onStatus?.('Initialisation des volumes et du curl-noise 3D…');
-    await this.renderer.computeAsync(this.clearFlamePass);
-    await this.renderer.computeAsync(this.clearPrimaryPass);
-    this.assertAlive();
-    await this.renderer.computeAsync(this.clearPressurePass);
-    this.assertAlive();
-    await this.renderer.computeAsync(this.clearEmissionPass);
-    this.assertAlive();
-    await this.renderer.computeAsync(this.computeCurlNoisePass);
-    this.assertAlive();
+    await measureVolumeInitialization(this.quality, 'compute-warmup', async () => {
+      await this.renderer.computeAsync(this.clearFlamePass);
+      await this.renderer.computeAsync(this.clearPrimaryPass);
+      this.assertAlive();
+      await this.renderer.computeAsync(this.clearPressurePass);
+      this.assertAlive();
+      await this.renderer.computeAsync(this.clearEmissionPass);
+      this.assertAlive();
+      await this.renderer.computeAsync(this.computeCurlNoisePass);
+      this.assertAlive();
+    });
 
-    this.createSceneObjects();
-    this.createVolumeMaterial();
-    this.createRenderPipeline();
+    measureVolumeInitializationSync(this.quality, 'render-graph', () => {
+      this.createSceneObjects();
+      this.createVolumeMaterial();
+      this.createRenderPipeline();
+    });
     if (this.ownsRenderer) {
     this.createInteractions();
     this.createResizeObserver();
@@ -878,11 +885,13 @@ class VolumeFireEngineImpl {
     this.assertAlive();
     this.onStatus?.('Préchauffage des pipelines de rendu Volume3D…');
     const startedAt = performance.now();
-    await this.renderer.compileAsync(this.renderScene ?? this.scene, this.camera);
+    await measureVolumeInitialization(this.quality, 'render-compile', () => this.renderer.compileAsync(this.renderScene ?? this.scene, this.camera));
     this.assertAlive();
     this.uRenderFrameIndex.value = (this.uRenderFrameIndex.value + 1) % 65_536;
-    this.renderPipeline.render();
-    await this.device.queue.onSubmittedWorkDone();
+    await measureVolumeInitialization(this.quality, 'render-submit', async () => {
+      this.renderPipeline.render();
+      await this.device.queue.onSubmittedWorkDone();
+    });
     this.assertAlive();
     return performance.now() - startedAt;
   }
@@ -5397,6 +5406,10 @@ class VolumeFireEngineImpl {
     this.updateTemporalUniforms(0);
     this.updateCollisionMotionUniforms(0, { commitPose: true });
     this.emitEmitterInfo();
+  }
+
+  hasRenderedFrame(): boolean {
+    return !this.disposed && this.lastRenderedControls !== null;
   }
 
   start(getControls, onMetrics) {

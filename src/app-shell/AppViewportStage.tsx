@@ -30,6 +30,7 @@ import type {
 } from '../types';
 import { FLAME_LAB_VERSION } from '../version';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
+import { VolumeLoadingPreview } from '../components/VolumeLoadingPreview';
 import type { PerformanceScenarioIdentity } from '../hooks/usePerformanceScenario';
 import { createBasinScene } from '../liquids/scene';
 import type { VolumeOperationBusyState } from '../hooks/useVolumeOperationController';
@@ -112,8 +113,11 @@ export interface AppViewportStageProps {
   allowFallbackLowQuality?: boolean;
 }
 
-function BackendViewportFallback() {
-  return <canvas className="flame-canvas" aria-hidden="true" />;
+function BackendViewportFallback({ isVolume }: { isVolume: boolean }) {
+  return <>
+    <canvas className="flame-canvas" aria-hidden="true" />
+    {isVolume && <VolumeLoadingPreview />}
+  </>;
 }
 
 function formatPlanarMacLabel(resolution: number | undefined): string {
@@ -452,7 +456,7 @@ export function AppViewportStage({
           >Essayer Fluide</button>
         </div>
       )}
-      <Suspense fallback={<BackendViewportFallback />}>
+      <Suspense fallback={<BackendViewportFallback isVolume={isVolume} />}>
         {isVolume ? (
           <VolumeFireViewport
             key={`volume-${state.runtimeGeneration}`}

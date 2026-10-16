@@ -107,6 +107,19 @@ const sidecar = JSON.parse(sidecarRaw);
 assert.equal(sidecar.method, 'effect-library-preview-v2');
 assert.equal(sidecar.entries.length, EFFECT_LIBRARY.length);
 let total = 0;
+// Posters retain the configuration that was actually captured. Do not relabel
+// their provenance after adding neutral controls; regeneration is plan lot 3.3.
+const capturedBaseConfig = await readFile(join(root, 'scripts/fixtures/effect-library-captured-base-config.txt'));
+const currentBaseConfig = await readFile(join(root, 'src/components/volumeControlConfig.ts'), 'utf8');
+const withoutNeutralColour = currentBaseConfig
+  .replace(/^  emissionGamma: 1,\n/m, '')
+  .replace(/^  flameBlueStrength: 0,\n/m, '')
+  .replace(/^  sootStrength: 0,\n/m, '')
+  .replace(/^    emissionGamma: DEFAULT_VOLUME_CONTROLS.emissionGamma,\n/m, '')
+  .replace(/^    flameBlueStrength: DEFAULT_VOLUME_CONTROLS.flameBlueStrength,\n/m, '')
+  .replace(/^    sootStrength: DEFAULT_VOLUME_CONTROLS.sootStrength,\n/m, '');
+assert.equal(withoutNeutralColour, capturedBaseConfig.toString('utf8'),
+  'Any other preset/default change requires real preview regeneration');
 for (const entry of EFFECT_LIBRARY) {
   const recorded = sidecar.entries.find((item) => item.id === entry.id);
   assert.ok(recorded, entry.id);
@@ -122,7 +135,7 @@ for (const entry of EFFECT_LIBRARY) {
   assert.equal(recorded.quality.policy, 'fixed');
   assert.equal(recorded.quality.raySteps, 128);
   assert.match(recorded.presetFingerprint, /^[a-f0-9]{64}$/);
-  const presetFingerprint = createHash('sha256').update(JSON.stringify({ entry, baseConfigSha256: createHash('sha256').update(await readFile(join(root, 'src/components/volumeControlConfig.ts'))).digest('hex') })).digest('hex');
+  const presetFingerprint = createHash('sha256').update(JSON.stringify({ entry, baseConfigSha256: createHash('sha256').update(capturedBaseConfig).digest('hex') })).digest('hex');
   assert.equal(recorded.presetFingerprint, presetFingerprint, entry.id);
   const atlas = await readFile(join(root, 'public/effect-library', `${entry.id}-atlas.webp`));
   assert.ok(atlas.byteLength <= 1024 * 1024, 'atlas budget');

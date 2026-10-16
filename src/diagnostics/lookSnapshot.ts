@@ -4,6 +4,7 @@
  */
 
 import type { VolumeControls } from '../types';
+import { sanitizeFlameColorControls } from '../volume/flameColorModel.ts';
 
 export const LOOK_SNAPSHOT_METHOD = 'flame-lab-look-snapshot-v1' as const;
 export const LOOK_COMPARISON_METHOD = 'flame-lab-look-comparison-v1' as const;
@@ -27,6 +28,9 @@ export const LOOK_FINGERPRINT_KEYS = [
   'bloomRadius',
   'bloomThreshold',
   'fireIntensity',
+  'emissionGamma',
+  'flameBlueStrength',
+  'sootStrength',
   'glowSpread',
   'shadowAbsorption',
   'shadowAmbient',
@@ -91,6 +95,7 @@ export function createLookFingerprint(controls: VolumeControls): LookFingerprint
     // Additive v1 extension: historical slots did not contain this opt-in.
     values[key] = (key === 'emissionReconstruction' ? controls[key] === true : controls[key]) as never;
   }
+  Object.assign(values, sanitizeFlameColorControls(controls));
   return { method: LOOK_SNAPSHOT_METHOD, values };
 }
 
@@ -165,7 +170,7 @@ export function parseLookSnapshot(raw: unknown): LookSnapshot | null {
 
 /** Patch of look-only controls to restore a stored slot. */
 export function lookControlsFromSnapshot(snapshot: LookSnapshot): Partial<VolumeControls> {
-  return { ...snapshot.fingerprint.values };
+  return { ...snapshot.fingerprint.values, ...sanitizeFlameColorControls(snapshot.fingerprint.values) };
 }
 
 export function lookSnapshotMatchesControls(
@@ -173,9 +178,10 @@ export function lookSnapshotMatchesControls(
   controls: Pick<VolumeControls, LookFingerprintKey> | VolumeControls,
 ): boolean {
   const values = snapshot.fingerprint.values;
+  const current = createLookFingerprint(controls as VolumeControls).values;
   for (const key of LOOK_FINGERPRINT_KEYS) {
     const left = values[key];
-    const right = key === 'emissionReconstruction' ? controls[key] === true : controls[key];
+    const right = current[key];
     const same = typeof left === 'number' && typeof right === 'number'
       ? Math.abs(finite(left, 0) - finite(right, 0)) < 1e-6
       : left === right;

@@ -85,6 +85,10 @@ raymarch front-to-back à la profondeur de scène (`material.depthNode`).
 Le rendu transmittance utilise aussi la densité pour l’extinction (coefficient
 artistique 0,25 par unité monde), indépendante de la puissance des lampes,
 et arrête les rayons opaques ; le sample détaillé est partagé entre les termes.
+La variante couleur du 16 octobre ajoute un gain d’extinction artistique de
+suie fourni par le matériau, seulement en transmittance. Elle reste distincte
+du graphe neutre (gamma/bleu/suie 1/0/0), pour conserver ses arrondis exacts ;
+aucun échantillon volumique supplémentaire ou calcul chimique n’est ajouté.
 Le clip `domain-slab-segment-v1` borne le segment de raymarch à la boîte du
 domaine en mode transmittance, avant la boucle d’échantillonnage ; il utilise
 les uniformes existants. La recette slab et ses cas géométriques sont propres

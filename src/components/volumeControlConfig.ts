@@ -79,6 +79,9 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   // stays the integrated rollback.
   compositeMode: 'transmittance',
   fireIntensity: 40,
+  emissionGamma: 1,
+  flameBlueStrength: 0,
+  sootStrength: 0,
   glowSpread: 4.05,
   shadowAbsorption: 2.2,
   shadowAmbient: 0.18,
@@ -404,6 +407,9 @@ export const VOLUME_CONTROL_GROUPS = {
     surfaceNormalOffset: DEFAULT_VOLUME_CONTROLS.surfaceNormalOffset,
   } satisfies Partial<VolumeControls>,
   lookFire: {
+    emissionGamma: DEFAULT_VOLUME_CONTROLS.emissionGamma,
+    flameBlueStrength: DEFAULT_VOLUME_CONTROLS.flameBlueStrength,
+    sootStrength: DEFAULT_VOLUME_CONTROLS.sootStrength,
     fireIntensity: DEFAULT_VOLUME_CONTROLS.fireIntensity,
     glowSpread: DEFAULT_VOLUME_CONTROLS.glowSpread,
     exposure: DEFAULT_VOLUME_CONTROLS.exposure,

@@ -288,6 +288,7 @@ import {
   resolveVolumeShadowsEnabled,
 } from './volumeShadows';
 import { prefersReducedMotion } from './prefersReducedMotion';
+import { FLAME_BLUE_COLOR, FLAME_SOOT_ABSORPTION, sanitizeFlameColorControls } from './flameColorModel';
 import { sha256Hex } from '../scene/checksum';
 import { captureLookComparisonBlobPair as runLookComparisonCapture } from './lookComparisonCapture';
 import { FrozenRendererFrames } from './frozenRendererFrames';
@@ -1044,6 +1045,12 @@ class VolumeFireEngineImpl {
     }));
 
     this.uFireIntensity = uniform(controls.fireIntensity);
+    const flameColor = sanitizeFlameColorControls(controls);
+    this.uEmissionGamma = uniform(flameColor.emissionGamma);
+    this.uFlameBlueStrength = uniform(flameColor.flameBlueStrength);
+    this.uFlameBlueColor = uniform(new THREE.Color(FLAME_BLUE_COLOR));
+    this.uSootStrength = uniform(flameColor.sootStrength);
+    this.uSootAbsorption = uniform(flameColor.sootStrength * FLAME_SOOT_ABSORPTION);
     this.uFireGlowSpread = uniform(controls.glowSpread);
     this.uShadowAbsorption = uniform(controls.shadowAbsorption);
     this.uShadowAmbient = uniform(controls.shadowAmbient);
@@ -4232,6 +4239,11 @@ class VolumeFireEngineImpl {
       this.dragControls.rotateSpeed = this.isSelectedRigidCollisionRecord(selectedRecord) ? 1 : 0;
     }
     this.uFireIntensity.value = controls.fireIntensity;
+    const flameColor = sanitizeFlameColorControls(controls);
+    this.uEmissionGamma.value = flameColor.emissionGamma;
+    this.uFlameBlueStrength.value = flameColor.flameBlueStrength;
+    this.uSootStrength.value = flameColor.sootStrength;
+    this.uSootAbsorption.value = flameColor.sootStrength * FLAME_SOOT_ABSORPTION;
     this.uFireGlowSpread.value = controls.glowSpread;
     this.uShadowAbsorption.value = controls.shadowAbsorption;
     this.uShadowAmbient.value = controls.shadowAmbient;

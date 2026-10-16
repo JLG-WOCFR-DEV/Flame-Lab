@@ -101,6 +101,16 @@ function request(overrides = {}) {
 }
 
 const admitted = admitLookImageComparison(request());
+const historicalColour = slot('historical colour');
+for (const key of ['emissionGamma','flameBlueStrength','sootStrength']) delete historicalColour.fingerprint.values[key];
+const historicalAdmission = validateLookSnapshot(historicalColour);
+assert.equal(historicalAdmission.fingerprint.values.emissionGamma, 1);
+assert.equal(historicalAdmission.fingerprint.values.flameBlueStrength, 0);
+assert.equal(historicalAdmission.fingerprint.values.sootStrength, 0);
+for (const [key,value] of [['emissionGamma',0],['flameBlueStrength',true],['sootStrength',2]]) {
+  const malformedColour = slot('bad colour'); malformedColour.fingerprint.values[key] = value;
+  assert.equal(validateLookSnapshot(malformedColour).ok, false);
+}
 assert.equal(admitted.ok, true);
 assert.equal(admitted.a.values.raySteps, 24);
 assert.equal(admitted.b.values.raySteps, 40);

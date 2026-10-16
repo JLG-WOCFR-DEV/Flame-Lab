@@ -469,4 +469,19 @@ for (const value of [undefined, false, 'true', 1, null]) {
 const reconstructed = sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 9,
   controls: { ...raw.controls, emissionReconstruction: true } }, defaults);
 assert.equal(parseVolumeSceneDocument(JSON.stringify(reconstructed), defaults).controls.emissionReconstruction, true);
+
+// Additive visual controls in schema 9. Never inherit an active look while
+// importing a historical or malformed document.
+for (const input of [{}, { emissionGamma: '2.4', flameBlueStrength: true, sootStrength: null }]) {
+  const clean = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: input }),
+    { ...defaults, emissionGamma: 4, flameBlueStrength: 1, sootStrength: 1 });
+  assert.equal(clean.controls.emissionGamma, 1);
+  assert.equal(clean.controls.flameBlueStrength, 0);
+  assert.equal(clean.controls.sootStrength, 0);
+}
+const coloured = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls,
+  emissionGamma: 2.4, flameBlueStrength: .3, sootStrength: .5 } }), defaults);
+assert.equal(coloured.controls.emissionGamma, 2.4);
+assert.equal(coloured.controls.flameBlueStrength, .3);
+assert.equal(coloured.controls.sootStrength, .5);
 console.log('[scene-document] v1-v8 rollback, v9 opt-in and invalid boolean verified');

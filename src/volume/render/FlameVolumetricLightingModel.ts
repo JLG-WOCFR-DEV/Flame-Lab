@@ -218,6 +218,11 @@ export class FlameVolumetricLightingModel extends LightingModel {
         ? vec3(volumeSample.x.max(0).mul(0.25))
         : scatteringDensity.mul(0.01);
       const sigma = extinction.toVar();
+      if (transmittanceComposite && volumeSample && material.flameColorActive && material.flameExtinctionGainNode) {
+        const gain = material.flameExtinctionGainNode({ positionRay, volumeSample }).toVar();
+        // Identity skips the multiply, preserving the historical coefficient.
+        If(gain.greaterThan(1), () => { sigma.mulAssign(gain); });
+      }
       if (transmittanceComposite && flameOpticalSample) sigma.addAssign(flameOpticalSample.y);
       const tau = sigma.mul(stepSize).toVar();
       const falloff = tau.negate().exp();
@@ -315,14 +320,20 @@ export class FlameVolumeMaterial extends VolumeNodeMaterial {
   constructor(parameters) {
     super(parameters);
     this.flameCompositeMode = 'legacy';
+    this.flameColorActive = false;
     // Internal shader-build rollback; no scene format or UI option.
     this.flameEvaluateEmptyLights = true;
     this.flameSampleNode = null;
     this.flameOpticalNode = null;
+    this.flameExtinctionGainNode = null;
     this.flameOpticalActiveNode = null;
     this.flameDepthRefinementNode = null;
     this.flameBoundsMinNode = null;
     this.flameBoundsMaxNode = null;
+  }
+
+  customProgramCacheKey() {
+    return `${super.customProgramCacheKey()}:flame-colour-${this.flameColorActive ? 1 : 0}`;
   }
 
   setupLighting(builder) {

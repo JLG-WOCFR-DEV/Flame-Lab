@@ -278,7 +278,7 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
   }),
   temporalDenoiseDamp: volumeNumber({
     id: 'temporalDenoiseDamp', label: 'Persistance temporelle', dialKey: 'persistanceTemporelle', group: 'render', backend: 'volume-3d',
-    valueKind: 'number', min: 0.5, max: 0.95, step: 0.01, digits: 2, changeCost: 'resource',
+    valueKind: 'number', min: 0.5, max: 0.95, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Poids de la moyenne du volume (plus haut = plus lisse, mouvement des flammes plus amorti). La caméra réinitialise l’historique.',
     advanced: true,
   }),
@@ -321,6 +321,21 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     valueKind: 'number', min: 0, max: 80, step: 0.5, digits: 1, changeCost: 'uniform',
     description: 'Intensité radiométrique du feu.',
     advanced: false,
+  }),
+  emissionGamma: volumeNumber({
+    id: 'emissionGamma', label: 'Contraste de flamme', dialKey: 'contrasteFlamme', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 1, max: 4, step: 0.05, digits: 2, changeCost: 'resource',
+    description: 'Réponse visuelle de la chaleur ; 1 conserve le rendu historique.', advanced: true,
+  }),
+  flameBlueStrength: volumeNumber({
+    id: 'flameBlueStrength', label: 'Base bleue', dialKey: 'baseBleue', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'resource',
+    description: 'Bleu du gaz jeune, piloté par son âge simulé ; effet visuel.', advanced: true,
+  }),
+  sootStrength: volumeNumber({
+    id: 'sootStrength', label: 'Suie visuelle', dialKey: 'suieVisuelle', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'resource',
+    description: 'Assombrit le gaz vieillissant et augmente son absorption ; aucune chimie simulée.', advanced: true,
   }),
   glowSpread: volumeNumber({
     id: 'glowSpread', label: 'Étendue lumineuse', dialKey: 'étendueLumineuse', group: 'render', backend: 'volume-3d',

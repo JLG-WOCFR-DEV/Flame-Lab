@@ -74,6 +74,7 @@ for (const token of [
   'FIRE_FOOT_FLOOR_GAIN',
   '.mul(footGain).add(fuelFilm)',
   'vec3(density).mul(scatterFootGain)',
+  'flameSootAlbedoNode(look, volumeSample.z, host.uSootStrength)',
   'FIRE_FOOT_INTENSITY_START',
   'FIRE_TONGUE_MEET',
   'max(crushed, shoulder)',

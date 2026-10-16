@@ -8,14 +8,14 @@ const root = resolve('artifacts/plan-codex-2026-10-16/2.1');
 const before = JSON.parse(await readFile(join(root, 'before/report.json'), 'utf8'));
 const legacyCheck=process.argv.includes('--legacy-check');
 const candidate=legacyCheck?JSON.parse(await readFile(join(root,'candidate/report.json'),'utf8')):null;
-const out = join(root, legacyCheck?'legacy-restored':'candidate'); await mkdir(out, { recursive: true });
+const out = process.env.FLAME_QA_OUTPUT ?? join(root, legacyCheck?'legacy-restored':'candidate'); await mkdir(out, { recursive: true });
 const report = { method: 'native-held-volume-mean-candidate-v1', scenes: [], errors: [], sharedMachine: true };
 if(legacyCheck){
-  const source=execFileSync('git',['show',`${before.referenceCommit}:src/volume/engine/volumeRenderOps.ts`],{encoding:'utf8'});
+  const source=execFileSync('git',['show',`${process.env.FLAME_QA_REFERENCE ?? before.referenceCommit}:src/volume/engine/volumeRenderOps.ts`],{encoding:'utf8'});
   const canonical=source.replace(/from (['"])(\.{1,2}\/[^'"]+)\1/g,(_all,quote,path)=>`from ${quote}${posix.resolve('/src/volume/engine',path)}${quote}`)
     .replace('const temporalActive = Boolean(controls.temporalDenoise) && !reducedMotion;', 'const temporalActive = false; // Explicit legacy rollback fixture, history disabled.');
   await writeFile(join(out,'legacy-volume-render-ops.ts'),canonical);
-  report.method='legacy-render-ops-on-identical-restored-fields-v1';report.referenceCommit=before.referenceCommit;
+  report.method='legacy-render-ops-on-identical-restored-fields-v1';report.referenceCommit=process.env.FLAME_QA_REFERENCE ?? before.referenceCommit;
 }
 let browser, page;
 try {
@@ -63,7 +63,7 @@ try {
       const {VolumeFireEngine}=await import(engineUrl),{attachVolumeRenderOps}=await import(legacyUrl);
       attachVolumeRenderOps(VolumeFireEngine);
       const api=window.__FLAME_LAB_TEST_API__;await api.setQuality('low');await api.setQuality('safe');
-    },{engineUrl:report.engineModuleUrl,legacyUrl:'/artifacts/plan-codex-2026-10-16/2.1/legacy-restored/legacy-volume-render-ops.ts'});
+    },{engineUrl:report.engineModuleUrl,legacyUrl:`/${posix.relative(process.cwd(),resolve(out))}/legacy-volume-render-ops.ts`});
     await ready();
   }
   await command('Mode Expert');

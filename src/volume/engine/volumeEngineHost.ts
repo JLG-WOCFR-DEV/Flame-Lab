@@ -42,6 +42,8 @@ export type FlameVolumeMaterialHost = FlameVolumeMaterial & {
   offsetNode: TslNode;
   flameSampleNode: TslNode;
   flameOpticalNode: TslNode;
+  flameExtinctionGainNode: TslNode | null;
+  flameColorActive: boolean;
   flameOpticalActiveNode: TslNode;
   flameDepthRefinementNode: TslNode;
   flameBoundsMinNode: TslNode | null;
@@ -139,6 +141,11 @@ export interface VolumeRenderHost {
   uFireBlackbodyTemperature: TslNode;
   uFireBlackbodyMix: TslNode;
   uFireIntensity: TslNode;
+  uEmissionGamma: TslUniform;
+  uFlameBlueStrength: TslUniform;
+  uFlameBlueColor: TslUniform;
+  uSootStrength: TslUniform;
+  uSootAbsorption: TslUniform;
   uFireGlowSpread: TslNode;
   uSaturation: TslNode;
   uFireHue: TslNode;

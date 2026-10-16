@@ -53,6 +53,18 @@ interface VolumeSceneDocumentV9 {
 
 Le document ne contient aucun objet Three.js, `GPUTexture`, `GPUBuffer`, node TSL ou URL temporaire. Les documents entrants sont passés dans `sanitizeVolumeSceneDocument()` avant de réserver un ID, un slot ou une ressource GPU.
 
+Les contrôles visuels optionnels `emissionGamma` (1–4), `flameBlueStrength`
+et `sootStrength` (0–1) prolongent le schéma 9 sans changer les champs ni le
+bundle 2. Une valeur absente, non numérique ou non finie revient à 1/0/0,
+indépendamment du look courant ; les nombres hors plage sont bornés. Ces
+valeurs neutres conservent le rendu historique. Les looks A/B appliquent la
+même migration pour les anciennes empreintes ; une capture refuse une
+valeur explicite invalide. Ce sont des effets de couleur et d’absorption VFX,
+sans réaction chimique ou température physique supplémentaires.
+Le passage entre les trois valeurs neutres et un effet actif sélectionne une
+variante shader distincte pour conserver les arrondis historiques exacts ;
+les changements de valeurs à l’intérieur de la variante active sont uniformes.
+
 Le schéma 5 ajoute le mode auteur optionnel `settings.floorFilmSource` par
 émetteur. Son contrat est `finite-floor-film-source-v1` : centre et rayons
 d’une ellipse fixe en coordonnées monde X/Z, stock VFX initial, point local

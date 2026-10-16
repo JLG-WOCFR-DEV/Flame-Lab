@@ -5,7 +5,7 @@ import { resolve, join } from 'node:path';
 import { chromium } from 'playwright';
 
 const variant = process.argv.includes('--before') ? 'before' : 'after';
-const out = resolve('artifacts/plan-codex-2026-10-16/1.5', variant);
+const out = resolve(process.env.FLAME_QA_OUTPUT ?? 'artifacts/plan-codex-2026-10-16/1.5', variant);
 await mkdir(out, { recursive: true });
 const report = { method: 'simple-expert-native-v1', variant, sharedMachine: true, errors: [] };
 let browser, page;
@@ -89,7 +89,7 @@ try {
     await setRange('Fumée', 100); // 5
     await setRange('Force du vent', 230); // 3, from -20
     await setRange('Direction du vent', 18); // 90°
-    await panel.getByRole('combobox', { name: 'Couleur et rendu' }).selectOption('soft');
+    await panel.getByRole('combobox', { name: 'Couleur' }).selectOption('wood');
     const edited = await save();
     const source = edited.emitters.find(item => item.id === edited.selectedEmitterId) ?? edited.emitters[0];
     assert.equal(edited.controls.fireIntensity, 5);
@@ -98,7 +98,9 @@ try {
     const wind = edited.controls.flowForces.find(item => item.id === 'simple-wind-v1');
     assert(Math.abs(wind.strength - 3) < 1e-8);
     assert(Math.abs(wind.axis[2] - 1) < 1e-8);
-    assert.equal(edited.controls.denoise, true);
+    assert.equal(edited.controls.emissionGamma, 2.4);
+    assert.equal(edited.controls.flameBlueStrength, 0);
+    assert.equal(edited.controls.sootStrength, .5);
     await page.screenshot({ path: join(out, 'edited.png') });
     await page.reload(); await ready(); await command('Restaurer la sauvegarde locale'); await ready();
     const restored = await save();

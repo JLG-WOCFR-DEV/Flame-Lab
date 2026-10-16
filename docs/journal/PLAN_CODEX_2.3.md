@@ -1,0 +1,14 @@
+# Lot 2.3 — Couleur VFX et suie — 16 octobre 2026 — qualification en cours
+- `dye.b` : âge artistique en secondes simulées, +dt (1/120 s), injection rajeunie vers zéro au prorata de la densité ; gaz presque vide/solide remis à zéro. MacCormack corrige r/g, pas cet âge.
+- `flameA` : durée restante normalisée 0–1, allouée même off mais calculée seulement avec la simulation de vie active ; disponible optique off si simulation active. Le bleu utilise donc l’âge, sans supposer ce champ valide.
+- Trois contrôles sérialisés gamma/bleu/suie : 1/0/0 neutres, clamps 1–4/0–1/0–1, ancien champ absent ou corrompu indépendant du look actif ; document 9/bundle 2/API10 conservés.
+- La radiance historique était déjà non linéaire (`6−glowSpread`, avec épaule). Le gamma ajoute `Tlook^(gamma−1)` ; les propositions 2,4/×1,6 assombrissent trop B/C. Recalage essayé : 1,6/×1,6 sur A, ×3,2 sur B/C ; propositions conservées comme looks manuels, aucune recette promue.
+- Bleu du gaz jeune <0,35 s et chaud, cône sombre −40 % au maximum ; suie 0,8–2,2 s, albédos de l’ancien 1 vers 0,55 puis 0,08/0,07/0,06, extinction transmittance ×1 à ×2,5. Aucun champ simulé ni chimie modifié.
+- Simple garde sept contrôles, dont Couleur (Bougie/Bois/Hydrocarbure) ; Expert conserve les anciens looks et expose les trois curseurs, aussi enregistrés dans les prises A/B.
+- Sonde des fonctions TSL réelles : neuf états/deux sorties RGBA32F, erreur max 9,54e−8 ; identité, bornes, champs absents et corruptions CPU PASS. Pas une certification physique ou half-float.
+- Première variante neutre : un canal rouge à +1 code sur A/6 s ; refus conservé. Variante shader distincte au passage neutre/actif : six A/A et six hashes identiques au rendu du commit `a083266` sur les mêmes bundles réimportés PASS.
+- Variante finale : Fluide, 10 s/600 intervalles, 59,9 fps médians/p95 18,4 ms/moyenne 16,682 ms ; référence 2.1 59,9/18,4/16,684. Machine partagée, aucun coût causal isolé ou nouvelle cible GPU.
+- Trois planches/six états relus : A plus jaune ; B encore orange sans cœur blanc, bleu de C discret/violet. Critère visuel 2/3 non acquis ; lot ouvert, recettes et accueil gardent leurs couleurs précédentes. AgX 2.4 et recadrage 3.1 à évaluer.
+- Vignettes historiques inchangées : fixture de leur configuration réellement capturée, identité byte-à-byte après retrait des seuls ajouts neutres ; aucun hash de capture réattribué au runtime courant. Régénération prévue en 3.3.
+- Avant : lot 2.1 PASS. Final TypeScript/`validate:project`/React Doctor PASS, Portly `tmp_1732d97f`, 117 s, code 0 ; parcours Chrome Simple/Expert, clavier, sept contrôles et sauvegarde/restauration PASS (59,9 fps/p95 18,6 ms).
+- Preuves et refus : `artifacts/plan-codex-2026-10-16/2.3/` ; contrats A/B et lecteur QA corrigés, ancien probe incompatible isolé puis rejoué avec le graphe `a083266`. Zéro erreur shader/device sur les replays finaux ; Windows ouvert.

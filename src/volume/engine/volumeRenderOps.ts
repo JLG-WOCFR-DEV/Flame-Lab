@@ -86,6 +86,8 @@ import { bilateralDenoiseSettings } from '../spatialDenoise';
 import { prepareEmissionReconstruction } from './volumeEmissionReconstructionOps';
 import { sampleFlameTrilinear } from './volumeFlameOps';
 import { refreshFlameOpticalState } from './volumeFlameOpticalOps';
+import { FLAME_BLUE_RADIANCE } from '../flameColorModel';
+import { flameBlueMaskNode, flameDarkConeGainNode, flameGammaGainNode, flameSootAlbedoNode, flameSootMaskNode } from '../flameColorNodes';
 import { sampleFlameQuadratic } from './volumeFlameReconstructionOps';
 
 /** Safe ray-start jitter as a fraction of stepSize. Full-step (1) is grainy. */
@@ -305,6 +307,15 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
       return vec4(density.mul(smokeGain).add(film), temperature, age, fuel);
     });
     material.flameOpticalActiveNode = host.uFlameOpticalActive;
+    material.flameExtinctionGainNode = tslFn(({ volumeSample }: { volumeSample: TslNode }) => {
+      const gain = float(1).toVar();
+      If(host.uSootAbsorption.greaterThan(0), () => {
+        const positive = volumeSample.y.max(0);
+        const look = positive.div(positive.add(FIRE_TEMPERATURE_SOFT_KNEE));
+        gain.addAssign(flameSootMaskNode(look, volumeSample.z).mul(host.uSootAbsorption));
+      });
+      return gain;
+    });
     material.flameDepthRefinementNode = host.uFlameCameraForwardDepth;
     material.flameOpticalNode = tslFn(({ positionRay }: { positionRay: TslNode }) => {
       const optical = vec2(1, 0).toVar();
@@ -435,6 +446,12 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
         scatterColor.assign(
           vec3(density).mul(scatterFootGain).add(fuelAlbedo).mul(transmission).mul(phase.mul(12.56637)),
         );
+        if (material.flameColorActive) If(host.uSootStrength.greaterThan(0), () => {
+          const positive = volumeSample.y.max(0);
+          const look = positive.div(positive.add(FIRE_TEMPERATURE_SOFT_KNEE));
+          scatterColor.assign(vec3(density).mul(flameSootAlbedoNode(look, volumeSample.z, host.uSootStrength))
+            .mul(scatterFootGain).add(fuelAlbedo).mul(transmission).mul(phase.mul(12.56637)));
+        });
       });
       return scatterColor;
     });
@@ -504,6 +521,25 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
           // its artistic palette; cold fuel film remains a separate term.
           emissiveColor.assign(color.mul(flameOpticalSample.y).mul(host.uFlameBrightness)
             .mul(attenuation).mul(footGain).add(fuelFilm));
+        });
+        // Keep the neutral expression tree intact, including its rounding at
+        // the half-float render target. Only opt-in colours overwrite it.
+        if (material.flameColorActive) If(host.uEmissionGamma.greaterThan(1).or(host.uFlameBlueStrength.greaterThan(0)), () => {
+          const colouredFire = fire.mul(flameGammaGainNode(temperatureLook, host.uEmissionGamma)).toVar();
+          If(host.uFlameBlueStrength.greaterThan(0), () => {
+            const radiance = fireTongueRadiance(temperatureLook, power, host.uFireIntensity)
+              .mul(host.uFireIntensity).mul(flameGammaGainNode(temperatureLook, host.uEmissionGamma));
+            colouredFire.assign(mix(colouredFire, host.uFlameBlueColor.mul(FLAME_BLUE_RADIANCE).mul(radiance),
+              flameBlueMaskNode(temperatureLook, volumeSample.z, host.uFlameBlueStrength))
+              .mul(flameDarkConeGainNode(temperatureLook, volumeSample.z, host.uFlameBlueStrength)));
+          });
+          const coloured = (hue as (color: TslNode, amount: TslNode) => TslNode)(
+            saturation(colouredFire as TslNode, host.uSaturation), host.uFireHue);
+          emissiveColor.assign(coloured.mul(sheetBoost).mul(attenuation).mul(footGain).add(fuelFilm));
+          If(host.uFlameOpticalActive.greaterThan(0.5), () => {
+            emissiveColor.assign(coloured.mul(flameOpticalSample.y).mul(host.uFlameBrightness)
+              .mul(attenuation).mul(footGain).add(fuelFilm));
+          });
         });
       });
       return emissiveColor;
@@ -886,8 +922,14 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
     const denoiseMode = controls.denoiseMode === 'gaussian' ? 'gaussian' : 'bilateral';
     const compositeMode = controls.compositeMode === 'transmittance' ? 'transmittance' : 'legacy';
     refreshFlameOpticalState(host);
+    const colourActive = controls.emissionGamma > 1 || controls.flameBlueStrength > 0 || controls.sootStrength > 0;
+    if (host.volumeMaterial && host.volumeMaterial.flameColorActive !== colourActive) {
+      host.volumeMaterial.flameColorActive = colourActive;
+      host.volumeMaterial.needsUpdate = true;
+    }
     const postKey = [
       compositeMode,
+      colourActive ? 1 : 0,
       host.flameDebugView ?? controls.debugView,
       controls.sliceAxis,
       controls.diagnosticGrid ? 1 : 0,

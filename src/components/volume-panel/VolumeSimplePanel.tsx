@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { usePanelShellWheelScroll } from '../../hooks/usePanelShellWheelScroll';
-import { VOLUME_LOOK_PRESETS } from '../../workbench/lookPresets';
+import { FLAME_COLOR_PRESETS } from '../../workbench/flameColorPresets';
 import { patchSimpleWind, readSimpleWind } from '../../workbench/simpleWind';
 import { Slider } from '../ControlPrimitives';
 import { VOLUME_QUALITY_OPTIONS } from '../volumeQualityOptions';
@@ -24,7 +24,7 @@ export function VolumeSimplePanel(props: VolumeControlPanelFlatProps) {
     const forces = patchSimpleWind(props.controls, patch);
     if (forces) props.onChange('flowForces', forces);
   };
-  const look = VOLUME_LOOK_PRESETS.find(preset => Object.entries(preset.patch)
+  const look = FLAME_COLOR_PRESETS.find(preset => Object.entries(preset.patch)
     .every(([key, value]) => props.controls[key as keyof VolumeControls] === value));
   const finishGesture = (target: EventTarget | null) => {
     if (target instanceof HTMLInputElement && target.type === 'range') props.onHistoryGestureEnd?.();
@@ -55,15 +55,15 @@ export function VolumeSimplePanel(props: VolumeControlPanelFlatProps) {
               onChange={value => props.onChange('fireIntensity', value)} />
             <Slider label="Taille · débit" value={source?.surfaceEmissionRate ?? 0} min={0} max={2} step={0.01}
               disabled={!source} onChange={value => updateSource({ surfaceEmissionRate: value })} />
-            <label className="select-row"><span>Couleur et rendu</span>
-              <select value={look?.id ?? ''} aria-label="Couleur et rendu" onChange={event => {
-                const preset = VOLUME_LOOK_PRESETS.find(item => item.id === event.currentTarget.value);
+            <label className="select-row"><span>Couleur</span>
+              <select value={look?.id ?? ''} aria-label="Couleur" onChange={event => {
+                const preset = FLAME_COLOR_PRESETS.find(item => item.id === event.currentTarget.value);
                 if (preset) for (const [key, value] of Object.entries(preset.patch)) {
                   props.onChange(key as keyof VolumeControls, value as never);
                 }
               }}>
                 <option value="" disabled>Look de la scène</option>
-                {VOLUME_LOOK_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+                {FLAME_COLOR_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
               </select>
             </label>
             <Slider label="Fumée" value={source?.smokeDensity ?? 0} min={0} max={20} step={0.05}

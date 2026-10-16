@@ -48,6 +48,10 @@ export const VOLUME_DIAL_SLIDER_KEYS = {
     'denoiseStrength',
     'pressureIterations',
     'fireIntensity',
+    'emissionGamma',
+    'flameBlueStrength',
+    'sootStrength',
+
     'glowSpread',
     'exposure',
     'saturation',
@@ -227,6 +231,10 @@ export function lookConfig(controls: VolumeControls) {
     }),
     feuEtCouleur: dialFolder(true, {
       [descriptorDialKey(d.fireIntensity)]: descriptorDialRange(d.fireIntensity, controls.fireIntensity),
+      [descriptorDialKey(d.emissionGamma)]: descriptorDialRange(d.emissionGamma, controls.emissionGamma),
+      [descriptorDialKey(d.flameBlueStrength)]: descriptorDialRange(d.flameBlueStrength, controls.flameBlueStrength),
+      [descriptorDialKey(d.sootStrength)]: descriptorDialRange(d.sootStrength, controls.sootStrength),
+
       [descriptorDialKey(d.glowSpread)]: descriptorDialRange(d.glowSpread, controls.glowSpread),
       [descriptorDialKey(d.exposure)]: descriptorDialRange(d.exposure, controls.exposure),
       [descriptorDialKey(d.saturation)]: descriptorDialRange(d.saturation, controls.saturation),
@@ -346,6 +354,10 @@ export function collectVolumeDialSnapshot(
         controls.renderScale,
         controls.pressureIterations,
         controls.fireIntensity,
+        controls.emissionGamma,
+        controls.flameBlueStrength,
+        controls.sootStrength,
+
         controls.glowSpread,
         controls.exposure,
         controls.shadowAbsorption,
@@ -381,6 +393,10 @@ export function collectVolumeDialSnapshot(
         },
         feuEtCouleur: {
           [descriptorDialKey(d.fireIntensity)]: controls.fireIntensity,
+          [descriptorDialKey(d.emissionGamma)]: controls.emissionGamma,
+          [descriptorDialKey(d.flameBlueStrength)]: controls.flameBlueStrength,
+          [descriptorDialKey(d.sootStrength)]: controls.sootStrength,
+
           [descriptorDialKey(d.glowSpread)]: controls.glowSpread,
           [descriptorDialKey(d.exposure)]: controls.exposure,
           [descriptorDialKey(d.saturation)]: controls.saturation,
@@ -524,6 +540,10 @@ export function applyVolumeDialValues(
     controls.pressureIterations,
   );
   pushNumber(onChange, d.fireIntensity, 'fireIntensity', feuEtCouleur[descriptorDialKey(d.fireIntensity)], controls.fireIntensity);
+  pushNumber(onChange, d.emissionGamma, 'emissionGamma', feuEtCouleur[descriptorDialKey(d.emissionGamma)], controls.emissionGamma);
+  pushNumber(onChange, d.flameBlueStrength, 'flameBlueStrength', feuEtCouleur[descriptorDialKey(d.flameBlueStrength)], controls.flameBlueStrength);
+  pushNumber(onChange, d.sootStrength, 'sootStrength', feuEtCouleur[descriptorDialKey(d.sootStrength)], controls.sootStrength);
+
   pushNumber(onChange, d.glowSpread, 'glowSpread', feuEtCouleur[descriptorDialKey(d.glowSpread)], controls.glowSpread);
   pushNumber(onChange, d.exposure, 'exposure', feuEtCouleur[descriptorDialKey(d.exposure)], controls.exposure);
   pushNumber(onChange, d.shadowAbsorption, 'shadowAbsorption', fuméeEtOmbres[descriptorDialKey(d.shadowAbsorption)], controls.shadowAbsorption);

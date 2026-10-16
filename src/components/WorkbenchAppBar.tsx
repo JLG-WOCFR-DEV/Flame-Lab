@@ -295,7 +295,17 @@ export function WorkbenchAppBar({
           </label>
         )}
 
-        {isVolume && onRealismChange && (
+        {isVolume && onRealismChange && (VOLUME_REALISM_OPTIONS.filter(option => !resolveVolumeRealism(option.id).fallbackReason).length === 1 ? (
+          <span
+            className="workbench-app-bar__realism-badge"
+            role="note"
+            tabIndex={0}
+            aria-label="Modèle actif : Visuel. Matériau et Réactif sont en préparation."
+            data-tip="Matériau et Réactif sont en préparation. Les demandes enregistrées restent conservées dans la scène."
+          >
+            <PanelIcon name="beaker" size={13} /> Visuel
+          </span>
+        ) : (
           <label
             className="workbench-app-bar__realism-select"
             data-fallback={realism.requested !== realism.active ? 'true' : 'false'}
@@ -305,7 +315,7 @@ export function WorkbenchAppBar({
             <PanelIcon name="beaker" size={13} />
             <span className="visually-hidden">Degré de réalisme physique</span>
             <select
-              value={realism.requested}
+              value={realism.active}
               disabled={busy}
               aria-label="Degré de réalisme physique"
               aria-description={volumeRealismFallbackMessage(realism) ?? undefined}
@@ -313,16 +323,14 @@ export function WorkbenchAppBar({
                 event.currentTarget.value as VolumeRealismModelId,
               )}
             >
-              {VOLUME_REALISM_OPTIONS.map((option) => (
+              {VOLUME_REALISM_OPTIONS.filter(option => !resolveVolumeRealism(option.id).fallbackReason).map((option) => (
                 <option key={option.id} value={option.id}>
-                  {option.compactLabel} · {resolveVolumeRealism(option.id).fallbackReason
-                    ? 'Indisponible'
-                    : option.costLabel}
+                  {option.compactLabel} · {option.costLabel}
                 </option>
               ))}
             </select>
           </label>
-        )}
+        ))}
 
         {onApplySixtyHzLook && (
           <button

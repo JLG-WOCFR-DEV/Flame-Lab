@@ -18,6 +18,7 @@ import { VolumeLookCategory } from './volume-panel/VolumeLookCategory';
 import { VolumePrincipalCategory } from './volume-panel/VolumePrincipalCategory';
 import { VolumeDomainInspector } from './volume-panel/VolumeDomainInspector';
 import { VolumeSelectionInspector } from './volume-panel/VolumeSelectionInspector';
+import { VolumeRealismNotice } from './volume-panel/VolumeRealismNotice';
 import { VolumeSolidsInspector } from './volume-panel/VolumeSolidsInspector';
 import { VolumeSimulationCategory } from './volume-panel/VolumeSimulationCategory';
 import { VolumeSolidsCategory } from './volume-panel/VolumeSolidsCategory';
@@ -55,11 +56,12 @@ function VolumePanelChrome({
   controls,
   quality,
   sceneBusy,
+  realism,
   onQualityChange,
   audienceMode = 'creation',
 }: Pick<
   VolumeControlPanelFlatProps,
-  'controls' | 'quality' | 'sceneBusy' | 'onPreset' | 'onQualityChange' | 'audienceMode'
+  'controls' | 'quality' | 'sceneBusy' | 'realism' | 'onPreset' | 'onQualityChange' | 'audienceMode'
 > & {
   panelCategories: typeof VOLUME_PANEL_CATEGORIES;
   panelCategory: PanelCategoryId;
@@ -74,6 +76,7 @@ function VolumePanelChrome({
       <div className="panel-intro panel-intro--compact">
         <h2 className="panel-shell__title">{activeCategory?.label ?? 'Panneau'}</h2>
       </div>
+      <VolumeRealismNotice realism={realism} />
       <section
         className="panel-quality-switcher"
         aria-label={creation ? 'Qualité 3D active' : 'Qualité du volume 3D'}
@@ -203,6 +206,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
         controls={props.controls}
         quality={props.quality}
         sceneBusy={props.sceneBusy}
+        realism={props.realism}
         onQualityChange={props.onQualityChange}
         audienceMode={audienceMode}
         panelCategories={panelCategories}

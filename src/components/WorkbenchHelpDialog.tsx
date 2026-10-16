@@ -88,7 +88,7 @@ function WorkbenchHelpDialogContent({ onClose, workshop, onReplayOnboarding, onR
               <li><strong>Option + glisser</strong> ou le clic secondaire déplace temporairement la caméra.</li>
               <li><strong>Appliquer à la sélection</strong> offre une alternative clavier et VoiceOver au geste libre sur le viewport.</li>
               <li>En mode <strong>Visuel</strong>, eau et combustible créent un effet local puis ajustent la source entière : aucune extinction ni réaction chimique physique n’est revendiquée.</li>
-              <li><strong>Matériau</strong> et <strong>Réactif</strong> restent visibles comme intentions ; l’app signale leur fallback tant que leurs moteurs ne sont pas disponibles.</li>
+              <li><strong>Matériau</strong> et <strong>Réactif</strong> sont en préparation. Une scène qui les demande conserve ce choix ; l’inspecteur distingue le modèle demandé du modèle actif.</li>
             </ul>
           </section>
 

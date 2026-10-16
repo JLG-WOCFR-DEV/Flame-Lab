@@ -3821,6 +3821,21 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
   color: #ffc777;
 }
 
+.workbench-app-bar__realism-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-sm);
+  color: var(--fl-text-muted);
+  font-size: .7rem;
+}
+.workbench-app-bar__realism-badge:focus-visible { outline: 2px solid var(--fl-accent); outline-offset: 2px; }
+.panel-realism-notice { margin: 8px 0 0; color: var(--fl-text-muted); font-size: 12px; line-height: 1.5; }
+.panel-realism-notice strong { color: var(--fl-text); }
+
 .workbench-app-bar__action[data-tone='primary'] {
   border-color: var(--fl-accent-border);
   background: var(--fl-accent-soft);

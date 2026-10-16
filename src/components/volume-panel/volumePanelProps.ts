@@ -33,6 +33,7 @@ import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences
 import type { ViewportAppearance } from '../../viewport/viewportAppearance';
 import type { SurfaceMaterialAuthorState } from '../../interactions/materialPresets';
 import type { LookImageComparisonController } from '../../hooks/useLookImageComparison';
+import type { VolumeRealismResolution } from '../../interactions/realism';
 
 export interface VolumePanelSceneActions {
   onQualityChange: (quality: VolumeQuality) => void;
@@ -107,6 +108,7 @@ export interface VolumePanelSolidsActions {
 }
 
 export interface VolumePanelState {
+  realism?: VolumeRealismResolution;
   controls: VolumeControls;
   quality: VolumeQuality;
   metricsStore: RuntimeMetricsStore;

@@ -141,6 +141,7 @@ function VolumePanelAdapter({
     quality,
     metricsStore,
     emitterScene: scene.emitterScene,
+    realism: scene.realism,
     fieldMigrationMode,
     sceneBusy: operationBusy.scene,
     sceneStatus: scene.sceneStatus,

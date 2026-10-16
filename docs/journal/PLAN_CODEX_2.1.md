@@ -10,6 +10,6 @@
 - Fenêtres Fluide 10 s : 59,9 fps médians avant/après, p95 18,6 → 18,4 ms, moyenne 16,682 → 16,684 ms ; machine partagée, coût causal non isolé.
 - Deux cibles RGBA16F : 537 × 357 (A/C), 483 × 321 (B), soit 2,93/2,37 Mio ; filtre spatial réutilisé sans RTT intermédiaire implicite. Ressources détruites par le nœud, aucun readback normal ajouté.
 - Orbite réelle : 120 resets et trois images relues sans traînée du décor ; FOV, resize, désactivation/réactivation mouvement réduit PASS ; contrôle CPU et uniforme, pas lecture du volume.
-- Accueil natif avec défaut actif PASS : allumage +2,936 s après première image, 59,9 fps/p95 18,3 ms ; navigation globale 8,158 s en dev sous charge, cible globale <3 s non qualifiée.
+- Accueil natif du commit `bedf179` PASS : allumage +2,094 s après première image, 59,9 fps/p95 18,4 ms ; première image à 9,022 s, allumage global à 11,116 s en dev sur machine partagée, cible globale <3 s non qualifiée.
 - Avant : lot 1.5 PASS ; final TypeScript/`validate:project` PASS, Portly `tmp_d6d1234f`, 281 s, code 0 ; tests profils/migration/historique PASS, React Doctor 21 fichiers sans diagnostic.
 - Refus et passages interrompus conservés dans `artifacts/plan-codex-2026-10-16/2.1/` : fixture RGBA32F corrigée en nearest, ordre CPU d’initialisation et sondes UI corrigés ; aucune erreur GPU persistante. Windows reste ouvert.

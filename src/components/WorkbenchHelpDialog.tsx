@@ -12,6 +12,7 @@ export interface WorkbenchHelpDialogProps {
   onClose: () => void;
   workshop: OnboardingWorkshop;
   onReplayOnboarding: () => void;
+  onReplayWelcome?: () => void;
 }
 
 export function WorkbenchHelpDialog({ open, ...props }: WorkbenchHelpDialogProps) {
@@ -19,7 +20,7 @@ export function WorkbenchHelpDialog({ open, ...props }: WorkbenchHelpDialogProps
   return <WorkbenchHelpDialogContent {...props} />;
 }
 
-function WorkbenchHelpDialogContent({ onClose, workshop, onReplayOnboarding }: Omit<WorkbenchHelpDialogProps, 'open'>) {
+function WorkbenchHelpDialogContent({ onClose, workshop, onReplayOnboarding, onReplayWelcome }: Omit<WorkbenchHelpDialogProps, 'open'>) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   useNativeDialog(dialogRef, 'modal');
@@ -143,6 +144,7 @@ function WorkbenchHelpDialogContent({ onClose, workshop, onReplayOnboarding }: O
         </div>
 
         <footer className="workbench-help__footer">
+          {workshop === 'volume' && onReplayWelcome && <button type="button" className="secondary-button" onClick={onReplayWelcome}>Revoir l’accueil</button>}
           <button type="button" className="secondary-button" onClick={onReplayOnboarding}>Revoir la prise en main</button>
           {workshop === 'volume' && <>
           <strong>Repère performance</strong>

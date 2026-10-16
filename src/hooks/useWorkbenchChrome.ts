@@ -43,6 +43,7 @@ import {
 } from '../workbench/workbenchPreferences';
 import {
   applyPresentationViewportControls,
+  PRESENTATION_EXIT_EVENT,
   hasPriorityEscapeConsumer,
   isCaptureChromeBlocking,
   presentationToggleBlocked,
@@ -160,12 +161,17 @@ export function useWorkbenchChrome({
       setCommandPaletteOpen(false);
       setHelpOpen(false);
     }
+    if (!next) window.dispatchEvent(new Event(PRESENTATION_EXIT_EVENT));
     setPresentationActive(next);
   }, [busyAny, presentationActive]);
 
   const togglePresentation = useCallback(() => {
     requestSetPresentation(!presentationActive);
   }, [presentationActive, requestSetPresentation]);
+
+  const enterPresentation = useCallback(() => {
+    requestSetPresentation(true);
+  }, [requestSetPresentation]);
 
   const exitPresentation = useCallback(() => {
     requestSetPresentation(false);
@@ -181,7 +187,8 @@ export function useWorkbenchChrome({
       return undefined;
     }
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById('presentation-exit')?.focus();
+      const welcomeTool = document.querySelector<HTMLButtonElement>('.volume-welcome button');
+      (welcomeTool ?? document.getElementById('presentation-exit'))?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
   }, [presentationActive]);
@@ -1049,6 +1056,7 @@ export function useWorkbenchChrome({
     setProfilerDrawerOpen,
     togglePause,
     togglePresentation,
+    enterPresentation,
     exitPresentation,
     paused,
     backend,

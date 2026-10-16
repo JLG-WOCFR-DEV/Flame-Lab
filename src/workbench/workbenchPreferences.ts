@@ -14,6 +14,23 @@ export interface WorkbenchPreferences {
 }
 
 const STORAGE_KEY = 'flame-lab-workbench-preferences-v1';
+const WELCOME_KEY = 'flame-lab-welcome-seen-v1';
+
+/** The welcome is a UI path; campaign/default-scene entry points stay explicit. */
+export function volumeWelcomeSuppressed(search: string): boolean {
+  const query = new URLSearchParams(search);
+  return [...query.keys()].some(key => key === 'quality' || /campaign|campagne|baseline|autorun/i.test(key));
+}
+
+export function hasSeenVolumeWelcome(): boolean {
+  try { return typeof window !== 'undefined' && window.localStorage.getItem(WELCOME_KEY) === '1'; }
+  catch { return false; }
+}
+
+export function markVolumeWelcomeSeen(): void {
+  try { if (typeof window !== 'undefined') window.localStorage.setItem(WELCOME_KEY, '1'); }
+  catch { /* Private mode: this visit still owns its one-shot welcome. */ }
+}
 
 const DEFAULTS: WorkbenchPreferences = {
   audienceMode: 'creation',

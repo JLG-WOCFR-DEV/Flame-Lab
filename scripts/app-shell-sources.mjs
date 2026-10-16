@@ -18,6 +18,7 @@ export const APP_SHELL_SOURCE_PATHS = Object.freeze([
   'src/hooks/useFlameLabAppAutomation.ts',
   'src/hooks/usePerformanceScenario.ts',
   'src/hooks/useWorkbenchChrome.ts',
+  'src/hooks/useVolumeWelcome.ts',
   'src/workbench/workbenchPreferences.ts',
   'src/components/WorkbenchAppBar.tsx',
   'src/components/WorkbenchAppBarOverflow.tsx',

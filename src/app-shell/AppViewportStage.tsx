@@ -35,6 +35,9 @@ import type { PerformanceScenarioIdentity } from '../hooks/usePerformanceScenari
 import { createBasinScene } from '../liquids/scene';
 import type { VolumeOperationBusyState } from '../hooks/useVolumeOperationController';
 import type { VolumeSceneWorkspace } from '../hooks/useVolumeSceneWorkspace';
+import type { VolumeWelcomeController } from '../hooks/useVolumeWelcome';
+import { VolumeWelcomeCard } from '../components/VolumeWelcomeCard';
+import { presentationAllowsInteraction } from '../workbench/presentationMode';
 import { usePlanarMetrics } from '../metrics/runtimeMetricsStore';
 import {
   viewportPatternInk,
@@ -103,6 +106,7 @@ export interface AppViewportStageProps {
   audienceMode?: 'creation' | 'lab';
   debugLegendVisible?: boolean;
   presentationActive?: boolean;
+  welcome?: VolumeWelcomeController;
   onDebugLegendVisibleChange?: (visible: boolean) => void;
   onExitPresentation?: () => void;
   onCameraFollowChange?: (enabled: boolean) => void;
@@ -257,6 +261,7 @@ export function AppViewportStage({
   audienceMode = 'creation',
   debugLegendVisible = true,
   presentationActive = false,
+  welcome,
   onDebugLegendVisibleChange,
   onExitPresentation,
   onCameraFollowChange,
@@ -281,7 +286,8 @@ export function AppViewportStage({
     'Choisissez un outil puis visez un objet visible.',
   );
   const [interactionPreparing, setInteractionPreparing] = useState(false);
-  const chromeTool = presentationActive ? 'select' : interactionTool;
+  const interactionsEnabled = presentationAllowsInteraction(presentationActive, welcome?.active);
+  const chromeTool = interactionsEnabled ? interactionTool : 'select';
   const interactionWarmupGenerationRef = useRef(0);
   const selectionInteractionSerialRef = useRef(0);
   const captureGpuPassProfile = useCallback(async (options?: { sampleCount?: number }) => {
@@ -508,7 +514,7 @@ export function AppViewportStage({
       </Suspense>
       <div className="viewport-backdrop-pattern" aria-hidden="true" />
 
-      {presentationActive && (
+      {presentationActive && !welcome?.active && (
         <button
           id="presentation-exit"
           type="button"
@@ -526,12 +532,19 @@ export function AppViewportStage({
         <ViewportInteractionSurface
           tool={chromeTool}
           settings={interactionSettings}
-          disabled={operationBlocksSurface || interactionPreparing || presentationActive}
+          disabled={operationBlocksSurface || interactionPreparing || !interactionsEnabled}
           volumeRef={volumeViewportRef}
           onCommit={commitInteractionStroke}
           onNotice={setInteractionNotice}
         />
       )}
+
+      {isVolume && welcome?.active && <VolumeWelcomeCard
+        tool={chromeTool}
+        disabled={operationBlocksSurface || interactionPreparing}
+        onToolChange={changeInteractionTool}
+        onExplore={welcome.explore}
+      />}
 
       <div className="viewport-overlay-top">
         {!quietChrome && !presentationActive && !liquidActive && (

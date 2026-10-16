@@ -7,6 +7,7 @@ import type { VolumeDiagnosticsController } from '../hooks/useVolumeDiagnosticsC
 import type { VolumeOperationBusyState } from '../hooks/useVolumeOperationController';
 import type { PerformanceScenarioIdentity } from '../hooks/usePerformanceScenario';
 import type { VolumeSceneWorkspace } from '../hooks/useVolumeSceneWorkspace';
+import type { VolumeWelcomeController } from '../hooks/useVolumeWelcome';
 import type { RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
 import type { VolumeOperationToken } from '../operations/volumeOperationCoordinator';
 import type {
@@ -80,6 +81,7 @@ export interface BuildAppShellPropsInput {
     selectWorkshop: (workshop: WorkshopId) => boolean;
   };
   lookImageComparison: LookImageComparisonController;
+  welcome: VolumeWelcomeController;
   createDebugSnapshot: () => AgentDebugSnapshot;
   setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
   setViewportAppearance: Dispatch<SetStateAction<ViewportAppearance>>;
@@ -120,6 +122,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
     viewportAppearance,
     workbench,
     lookImageComparison,
+    welcome,
     createDebugSnapshot,
     setStatus,
     setViewportAppearance,
@@ -217,6 +220,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       open: workbench.helpOpen,
       onClose: workbench.closeHelp,
       onReplayOnboarding: workbench.replayOnboarding,
+      onReplayWelcome: isVolume ? welcome.replay : undefined,
     },
     lookImageComparison,
     profilerDrawer: {
@@ -261,7 +265,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       },
     },
     onboarding: {
-      open: !workbench.onboardingDismissed,
+      open: !workbench.onboardingDismissed && !welcome.pending && !welcome.active,
       onDismiss: workbench.dismissOnboarding,
     },
     viewport: {
@@ -294,6 +298,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       createDebugSnapshot,
       setStatus,
       onPreferLowQuality,
+      welcome,
       autoQualityFallback,
       allowFallbackLowQuality,
     },

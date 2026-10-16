@@ -32,6 +32,7 @@ import { usePerformanceScenario } from './hooks/usePerformanceScenario';
 import { useVolumeDiagnosticsController } from './hooks/useVolumeDiagnosticsController';
 import { useVolumeOperationController } from './hooks/useVolumeOperationController';
 import { useVolumeSceneWorkspace } from './hooks/useVolumeSceneWorkspace';
+import { useVolumeWelcome } from './hooks/useVolumeWelcome';
 import { useLookImageComparison } from './hooks/useLookImageComparison';
 import { useWorkbenchChrome } from './hooks/useWorkbenchChrome';
 import { controlsForVolumeQuality } from './hooks/volumeSceneWorkspaceModel';
@@ -306,6 +307,12 @@ export function App() {
     setPlanarResetToken, setLiquidResetToken, onCompareLookImages: lookImageComparison.run, onCompareTakes: lookImageComparison.takes.show,
     planarLabMode, setPlanarLabMode, volumeFieldMigrationMode, setStatus, holdWorkshopNotice,
   });
+  const welcome = useVolumeWelcome({
+    isVolume, status, busy: operations.busy.any, workspace: volumeWorkspace,
+    presentationActive: workbench.presentationActive,
+    enterPresentation: workbench.enterPresentation, exitPresentation: workbench.exitPresentation,
+    dismissOnboarding: workbench.dismissOnboarding, closeHelp: workbench.closeHelp,
+  });
   const operationView = { active: operations.activeOperation, busy: operations.busy };
 
   return (
@@ -333,6 +340,7 @@ export function App() {
         performanceScenario,
         viewportAppearance,
         workbench,
+        welcome,
         lookImageComparison,
         createDebugSnapshot,
         setStatus,

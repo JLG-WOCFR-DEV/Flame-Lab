@@ -84,6 +84,7 @@ export interface AppShellProps {
     open: boolean;
     onClose: () => void;
     onReplayOnboarding: () => void;
+    onReplayWelcome?: () => void;
   };
   lookImageComparison: LookImageComparisonController;
   profilerDrawer: {
@@ -176,6 +177,7 @@ export function AppShell({
             workshop={appBar.isVolume ? 'volume' : viewport.planarLabMode}
             onClose={help.onClose}
             onReplayOnboarding={help.onReplayOnboarding}
+            onReplayWelcome={help.onReplayWelcome}
           />
         </Suspense>
       )}

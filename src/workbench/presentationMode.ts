@@ -19,6 +19,12 @@ export type PresentationGuideControls = {
 };
 
 export type PresentationToggleBlockReason = 'busy' | 'pointer' | 'capture';
+export const PRESENTATION_EXIT_EVENT = 'flame-lab-presentation-exit-v1';
+
+/** Normal presentation stays passive; the welcome explicitly offers two toys. */
+export function presentationAllowsInteraction(presentationActive: boolean, welcomeActive = false): boolean {
+  return !presentationActive || welcomeActive;
+}
 
 export function applyPresentationViewportControls<T extends PresentationGuideControls>(
   controls: T,

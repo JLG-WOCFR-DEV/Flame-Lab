@@ -1,7 +1,7 @@
 /**
- * One-slider filmic tone curve on top of ACES.
+ * One-slider contrast/lift: historical pre-ACES order, display-referred AgX.
  *
- * 0 = lifted blacks / compressed highlights, 0.5 = identity on ACES,
+ * 0 = lifted blacks / compressed highlights, 0.5 = identity,
  * 1 = punchier contrast. Applied after the beauty composite — it does not
  * change Beer–Lambert absorption, ray steps, or the fluid solve.
  */
@@ -38,5 +38,5 @@ export function toneLutLabel(value: unknown): string {
   const t = clampToneLut(value);
   if (t < 0.33) return 'Doux';
   if (t > 0.67) return 'Contrasté';
-  return 'ACES';
+  return 'Neutre';
 }

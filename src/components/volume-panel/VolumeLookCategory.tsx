@@ -204,7 +204,7 @@ export function VolumeLookCategory({
         />
         <ControlHelp
           label="Aide · courbe tonale"
-          tip="Doux · ACES · Contrasté — look seulement, pas Beer–Lambert. Contraste filmique après ACES. N’altère pas l’absorption volumétrique."
+          tip="Doux · Neutre · Contrasté — ajuste le contraste du rendu. N’altère ni l’émission ni l’absorption volumétrique."
         />
       </div>
 
@@ -438,7 +438,7 @@ export function VolumeLookCategory({
         <Slider label="Émissif mesh" value={controls.teapotEmissive} min={0} max={4} step={0.01} onChange={(value) => onChange('teapotEmissive', value)} />
       </ControlSection>
 
-      <ControlSection title="Vue diagnostic" defaultOpen={false}>
+      <ControlSection title="Couleurs et diagnostic" defaultOpen={false}>
         <VolumeLookExtras controls={controls} onChange={onChange} />
       </ControlSection>
       </>

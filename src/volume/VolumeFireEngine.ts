@@ -290,6 +290,7 @@ import {
 import { prefersReducedMotion } from './prefersReducedMotion';
 import { FLAME_BLUE_COLOR, FLAME_SOOT_ABSORPTION, sanitizeFlameColorControls } from './flameColorModel';
 import { flickerGain, sanitizeFlickerAmount } from './flameFlicker';
+import { sanitizeToneMapper } from './volumeToneMapping';
 import { FLAME_POINT_LIGHT_LEGACY_COLOUR, FLAME_POINT_LIGHT_FLICKER_LOW, FLAME_POINT_LIGHT_FLICKER_HIGH } from './flamePointLight';
 import { sha256Hex } from '../scene/checksum';
 import { captureLookComparisonBlobPair as runLookComparisonCapture } from './lookComparisonCapture';
@@ -783,7 +784,8 @@ class VolumeFireEngineImpl {
     });
     if (this.ownsRenderer) {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = sanitizeToneMapper(this.controlsSnapshot.toneMapper) === 'agx'
+      ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.controlsSnapshot.exposure;
     const shadowsEnabled = resolveVolumeShadowsEnabled(
       this.controlsSnapshot.volumeShadows,
@@ -4283,7 +4285,7 @@ class VolumeFireEngineImpl {
 
     if (this.ownsRenderer) {
     this.renderer.toneMapping = controls.debugView === 'beauty'
-      ? THREE.ACESFilmicToneMapping
+      ? (sanitizeToneMapper(controls.toneMapper) === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping)
       : THREE.NoToneMapping;
     this.renderer.toneMappingExposure = controls.debugView === 'beauty'
       ? controls.exposure

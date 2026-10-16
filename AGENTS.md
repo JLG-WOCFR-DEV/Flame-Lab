@@ -2,7 +2,7 @@
 
 ## État du projet
 
-- 16 octobre — phase 2 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) en cours : 2.1 livré (moyenne volume/jitter/reset, +2,37–2,93 Mio) et [lumière 2.6](docs/journal/PLAN_CODEX_2.6.md) livrée (temps simulé, pause/rollback et bake/continuation exacts, deux clips neufs 10 s) ; foyer Fluide 59,9 fps/p95 18,4 ms, machine partagée, projet/TS/Chrome PASS. [Couleur 2.3](docs/journal/PLAN_CODEX_2.3.md) encore en qualification, palettes conservées ; AgX 2.4 suivant. Look global, ouverture <3 s et Windows ouverts, preuves ace9/6334 historiques.
+- 16 octobre — phase 2 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) en cours : 2.1 livré (moyenne volume/jitter/reset, +2,37–2,93 Mio) et [lumière 2.6](docs/journal/PLAN_CODEX_2.6.md) livrée (temps simulé, pause/rollback et bake/continuation exacts, deux clips neufs 10 s) ; foyer Fluide 59,9 fps/p95 18,4 ms, machine partagée, projet/TS/Chrome PASS. [Couleur 2.3](docs/journal/PLAN_CODEX_2.3.md) encore en qualification ; [AgX 2.4](docs/journal/PLAN_CODEX_2.4.md) option Expert validée (six retours exacts, 59,9 fps/p95 18,4 ms, projet/TS/Chrome PASS), promotion des recettes/bloom ouverte au choix visuel, ACES conservé. Détail 2.2 suivant. Look global, ouverture <3 s et Windows ouverts, preuves ace9/6334 historiques.
 
 - 16 octobre — phase 1 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) livrée : lots 1.1–1.5 (préférence Économe, aperçu, accueil Bois, barre, Simple/Expert), projet/TS/Chrome PASS ; accueil allumé à +1,54 s après première image, Simple à sept contrôles et 59,9 fps/p95 18,6 ms sur 10 s, machine partagée. Grain 2.1 suivant ; preuves ace9/6334 historiques, cible globale d’ouverture <3 s et gate Windows ouvertes.
 

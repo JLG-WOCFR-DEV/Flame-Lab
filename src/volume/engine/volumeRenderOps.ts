@@ -17,6 +17,7 @@ import {
   mix,
   pass,
   positionWorld,
+  renderOutput,
   saturation,
   screenCoordinate,
   screenUV,
@@ -929,6 +930,7 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
     }
     const postKey = [
       compositeMode,
+      controls.toneMapper === 'agx' ? 'agx' : 'aces',
       colourActive ? 1 : 0,
       host.flameDebugView ?? controls.debugView,
       controls.sliceAxis,
@@ -986,6 +988,7 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
       if (!host.solidFieldNode || !host.solidGeometryFieldNode || !host.renderPipeline) {
         return;
       }
+      host.renderPipeline.outputColorTransform = true;
       host.renderPipeline.outputNode = createDiagnosticOutputNode(host, 
         debugView,
         controls.sliceAxis ?? 'xz',
@@ -1033,7 +1036,9 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
 
     let output = beauty;
     if (bloomActive) {
-      host.bloomPass = bloom(beauty);
+      // New AgX looks bloom the volume, so a bright wall or neutral plate
+      // cannot veil the whole scene. ACES keeps the historical input intact.
+      host.bloomPass = bloom(controls.toneMapper === 'agx' ? volume : beauty);
       host.bloomPass.setResolutionScale(0.25);
       host.bloomPass.threshold.value = controls.bloomThreshold;
       host.bloomPass.strength.value = controls.bloomStrength;
@@ -1050,15 +1055,22 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
       output = host.sharpenPass;
     }
 
-    // 1D filmic contrast/lift after RCAS. Uniforms update without rebuild.
-    // Identity at toneLut = 0.5 (ACES unchanged). Not Beer–Lambert.
-    // max(0) only: the renderer applies ACES tone mapping after this node, so
-    // clamping to 1 here would clip HDR highlights before tone mapping and
-    // flatten the bloom response. Negative guard keeps the lift safe.
-    output = vec4(
-      output.rgb.sub(0.5).mul(host.uToneContrast).add(0.5).add(host.uToneLift).max(0),
-      output.a,
-    );
+    if (controls.toneMapper === 'agx') {
+      // Display-referred contrast avoids clipping a dark linear-light floor
+      // before AgX. RenderOutput performs the public tone/colour conversion
+      // exactly once; the pipeline must then disable its automatic transform.
+      const display = renderOutput(output, THREE.AgXToneMapping);
+      output = vec4(display.rgb.sub(0.5).mul(host.uToneContrast).add(0.5).add(host.uToneLift).clamp(0, 1), display.a);
+      host.renderPipeline.outputColorTransform = false;
+    } else {
+      // Historical ACES graph, including its HDR contrast order and rounding.
+      // max(0) only: clamping to 1 here would clip before tone mapping.
+      output = vec4(
+        output.rgb.sub(0.5).mul(host.uToneContrast).add(0.5).add(host.uToneLift).max(0),
+        output.a,
+      );
+      host.renderPipeline.outputColorTransform = true;
+    }
 
     host.renderPipeline.outputNode = output;
     host.renderPipeline.needsUpdate = true;

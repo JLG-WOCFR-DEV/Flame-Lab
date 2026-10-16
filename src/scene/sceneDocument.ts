@@ -1,6 +1,7 @@
 import { parseAuthoredFlowForces } from '../volume/authoredFlowForces.ts';
 import { sanitizeFlameColorControls } from '../volume/flameColorModel.ts';
 import { sanitizeFlickerAmount } from '../volume/flameFlicker.ts';
+import { sanitizeToneMapper } from '../volume/volumeToneMapping.ts';
 import {
   VOLUME_QUALITY_VALUES,
   type VolumeControls,
@@ -163,6 +164,7 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     flowForces: parseAuthoredFlowForces(source.flowForces ?? defaults.flowForces ?? []),
     ...sanitizeFlameColorControls(source),
     flickerAmount: sanitizeFlickerAmount(source.flickerAmount),
+    toneMapper: sanitizeToneMapper(source.toneMapper),
     emissionEnabled: bool('emissionEnabled'),
     paused: bool('paused'),
     qualityPolicy: QUALITY_POLICY_VALUES.has(source.qualityPolicy as VolumeControls['qualityPolicy'])

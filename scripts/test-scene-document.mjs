@@ -493,3 +493,10 @@ for (const flickerAmount of [undefined, true, '1', null]) {
 }
 const flickerScene = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flickerAmount: .75 } }), defaults);
 assert.equal(flickerScene.controls.flickerAmount, .75);
+
+for (const toneMapper of [undefined, true, 'unknown', 6]) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, toneMapper } }),
+    { ...defaults, toneMapper: 'agx' });
+  assert.equal(restored.controls.toneMapper, 'aces');
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, toneMapper: 'agx' } }), defaults).controls.toneMapper, 'agx');

@@ -391,7 +391,7 @@ assert.match(volumeDefaults, /sharpen: false/);
 assert.match(volumeDefaults, /toneLut: 0.5/);
 assert.match(workspace, /sharpen: profile.defaultSharpen/);
 assert.match(look, /Courbe tonale/);
-assert.match(look, /Beer–Lambert/);
+assert.match(look, /N’altère ni l’émission ni l’absorption volumétrique/);
 assert.match(tone, /aces-contrast-lift-v1/);
 assert.match(renderOps, /uToneContrast/);
 assert.match(renderOps, /prefersReducedMotion/);

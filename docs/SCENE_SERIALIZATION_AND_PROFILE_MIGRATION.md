@@ -74,6 +74,17 @@ du repère local historique à une distance en unités monde, selon ce même
 réglage. Le checkpoint de bake conserve ses lampes et reprend le calcul au
 temps restauré ; aucun état aléatoire ou nouveau champ GPU n’est persisté.
 
+`toneMapper` (`aces` ou `agx`) est un contrôle visuel optionnel du schéma 9.
+Absent ou invalide, il revient toujours à `aces`, indépendamment du look
+courant. Les anciennes empreintes Look suivent la même migration ; une
+empreinte de capture refuse une valeur explicite invalide. ACES conserve
+le graphe historique, contraste HDR et bloom de composition compris.
+AgX est une option Expert : bloom du volume seul, puis conversion publique
+`renderOutput` et contraste dans l’espace de sortie ; la conversion
+automatique du pipeline est alors désactivée pour éviter un double passage.
+La vue diagnostic conserve `NoToneMapping`. Les recettes et le défaut
+Fluide restent inchangés en attente du choix visuel sur les planches 2.4.
+
 Le schéma 5 ajoute le mode auteur optionnel `settings.floorFilmSource` par
 émetteur. Son contrat est `finite-floor-film-source-v1` : centre et rayons
 d’une ellipse fixe en coordonnées monde X/Z, stock VFX initial, point local

@@ -70,6 +70,7 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   sharpenAmount: 0.5,
   // C3 — ACES identity. 0 = soft, 1 = punch. Look-only, not Beer–Lambert.
   toneLut: 0.5,
+  toneMapper: 'aces',
   bloom: false,
   bloomStrength: 0.045,
   bloomRadius: 0.65,
@@ -408,6 +409,7 @@ export const VOLUME_CONTROL_GROUPS = {
     surfaceNormalOffset: DEFAULT_VOLUME_CONTROLS.surfaceNormalOffset,
   } satisfies Partial<VolumeControls>,
   lookFire: {
+    toneMapper: DEFAULT_VOLUME_CONTROLS.toneMapper,
     emissionGamma: DEFAULT_VOLUME_CONTROLS.emissionGamma,
     flameBlueStrength: DEFAULT_VOLUME_CONTROLS.flameBlueStrength,
     sootStrength: DEFAULT_VOLUME_CONTROLS.sootStrength,

@@ -234,6 +234,7 @@ const NUMBER_BOUNDS: { [Key in LookFingerprintKey]?: readonly [number, number] }
 
 const ENUM_VALUES: { [Key in LookFingerprintKey]?: readonly string[] } = {
   qualityPolicy: ['auto', 'fixed'],
+  toneMapper: ['aces', 'agx'],
   denoiseMode: ['gaussian', 'bilateral'],
   fireColorMode: ['ramp', 'blackbody'],
   compositeMode: ['legacy', 'transmittance'],
@@ -295,6 +296,10 @@ export function validateLookFingerprint(
   }
   const values = {} as LookFingerprint['values'];
   for (const key of LOOK_FINGERPRINT_KEYS) {
+    if (key === 'toneMapper' && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
+      values[key] = 'aces';
+      continue;
+    }
     if ((key === 'emissionGamma' || key === 'flameBlueStrength' || key === 'sootStrength' || key === 'flickerAmount')
       && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
       values[key] = key === 'emissionGamma' ? 1 : 0;

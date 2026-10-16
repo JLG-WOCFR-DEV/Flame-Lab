@@ -635,6 +635,8 @@ export interface VolumeControls {
    * Look-only: does not change Beer–Lambert or the fluid solve.
    */
   toneLut: number;
+  /** Output colour curve; ACES preserves historical scenes. */
+  toneMapper: 'aces' | 'agx';
   bloom: boolean;
   bloomStrength: number;
   bloomRadius: number;

@@ -1,3 +1,4 @@
+import type { PngSequenceManifest } from '../volume/pngSequenceArchive';
 import {
   forwardRef,
   useEffect,
@@ -27,6 +28,7 @@ import type {
   VolumeSceneSessionSnapshot,
 } from '../types';
 import { VolumeFireEngine } from '../volume/VolumeFireEngine';
+import type { SceneRestoreReceipt } from '../scene/sceneImport';
 import type {
   DeterministicBakeOptions,
   DeterministicBakeSidecar,
@@ -68,7 +70,7 @@ interface VolumeFireViewportProps {
   captureToken: number;
   emitterCommand: VolumeEmitterCommand;
   initialSceneSnapshot?: VolumeSceneSessionSnapshot | null;
-  onInitialSceneRestored?: (error?: Error) => void;
+  onInitialSceneRestored?: (error?: Error, receipt?: SceneRestoreReceipt) => void;
   onStatus: (status: RuntimeStatus) => void;
   onMetrics: (metrics: VolumeMetrics) => void;
   onEmitterInfo: (info: VolumeEmitterSceneInfo) => void;
@@ -82,8 +84,15 @@ function limitedMachineHint(quality: VolumeQuality): string {
 }
 
 export interface VolumeFireViewportHandle {
+  setFlameOptions: (options: Partial<import('../volume/engine/volumeFlameOps').FlameRuntimeOptions>) => import('../volume/engine/volumeFlameOps').FlameRuntimeOptions | null;
+  setFlameRenderOptions: (options: Partial<import('../volume/flameOptics').FlameRenderOptions>) => import('../volume/flameOptics').FlameRenderOptions | null;
+  getFlameRenderState: () => { options: import('../volume/flameOptics').FlameRenderOptions; fieldAvailable: boolean; active: boolean } | null;
+  setFlameDebugView: (view: 'flame' | 'vorticity' | null) => boolean;
+  setFlameDiagnosticRanges: (ranges: {flame?: number; vorticity?: number}) => boolean;
   isReady: () => boolean;
   pickInteractionTarget: (clientX: number, clientY: number) => VolumeInteractionHit | null;
+  projectInteractionPreview: (hit: VolumeInteractionHit, radius: number) => import('../interactions/interactionPreview').InteractionPreviewProjection | null;
+  getInteractionSelectionPoint: (emitterId: string, radius: number) => readonly [number, number, number] | null;
   getInteractionCapsuleState: () => VolumeInteractionCapsuleState | null;
   setInteractiveMaterialsEnabled: (enabled: boolean) => VolumeInteractionCapsuleState | null;
   prepareInteractiveMaterials: () => Promise<VolumeInteractionCapsuleState | null>;
@@ -125,19 +134,28 @@ export interface VolumeFireViewportHandle {
     fov: number;
     freeFly: boolean;
   }) => boolean;
+  setEmitterWorldTransform: (input?: {
+    emitterId?: string | null;
+    position?: readonly [number, number, number];
+    scale?: readonly [number, number, number];
+    quaternion?: readonly [number, number, number, number];
+  }) => boolean;
   toggleCameraFreeFly: () => boolean;
   setCameraFreeFly: (enabled: boolean) => boolean;
   isCameraFreeFly: () => boolean;
   downloadDeterministicFlipbook: (options?: DeterministicBakeOptions) => Promise<{
     fileName: string;
     sidecarFileName: string;
-    sidecar: DeterministicBakeSidecar;
+    sidecar: DeterministicBakeSidecar | PngSequenceManifest;
+    sequenceManifest?: PngSequenceManifest;
   }>;
+  downloadSceneConfiguration: () => Promise<{ jsonFileName: string; bundleFileName: string; sourcePolicy: string }>;
   captureSceneSnapshot: (options?: {
     includeFields?: boolean;
     fieldMigrationMode?: VolumeFieldMigrationMode;
   }) => Promise<VolumeSceneSessionSnapshot>;
   restoreSceneSnapshot: (snapshot: VolumeSceneSessionSnapshot) => Promise<VolumeEmitterSceneInfo>;
+  getSceneRestoreReceipt: () => SceneRestoreReceipt | null;
   createDefaultScene: () => VolumeEmitterSceneInfo;
   /**
    * Force static collisions ON and rebuild the solid field (agent diagnostics).
@@ -226,6 +244,7 @@ function useVolumeFireRuntime({
   const emitterCommandRef = useRef(emitterCommand);
   const initialSceneSnapshotRef = useRef(initialSceneSnapshot ?? null);
   const initialSceneRestoredRef = useRef(onInitialSceneRestored);
+  const sceneRestoreReceiptRef = useRef<SceneRestoreReceipt | null>(null);
   const preferLowQualityRef = useRef(onPreferLowQuality);
   const allowFallbackLowQualityRef = useRef(allowFallbackLowQuality);
   const engineRef = useRef<VolumeFireEngine | null>(null);
@@ -254,12 +273,24 @@ function useVolumeFireRuntime({
 
   useImperativeHandle(forwardedRef, (): VolumeFireViewportHandle => ({
     isReady: () => engineRef.current !== null,
+    setFlameOptions: options => engineRef.current?.setFlameOptions(options) ?? null,
+    setFlameRenderOptions: options => engineRef.current?.setFlameRenderOptions(options) ?? null,
+    getFlameRenderState: () => engineRef.current?.getFlameRenderState() ?? null,
+    setFlameDebugView: view => {
+      if (!engineRef.current) return false;
+      engineRef.current.setFlameDebugView(view); return true;
+    },
+    setFlameDiagnosticRanges: ranges => {
+      if (!engineRef.current) return false;
+      engineRef.current.setFlameDiagnosticRanges(ranges); return true;
+    },
     pickInteractionTarget: (clientX, clientY) => {
       const hit = engineRef.current?.pickInteractionTarget?.(clientX, clientY);
       if (!hit) return null;
       const emitterId = hit.emitterId?.trim();
       return {
         ...(emitterId ? { emitterId } : {}),
+        ...(hit.targetLabel ? { targetLabel: hit.targetLabel } : {}),
         point: [Number(hit.point[0]), Number(hit.point[1]), Number(hit.point[2])],
         normal: [Number(hit.normal[0]), Number(hit.normal[1]), Number(hit.normal[2])],
         direction: [
@@ -276,6 +307,8 @@ function useVolumeFireRuntime({
         surface: hit.surface === 'floor' || hit.surface === 'volume' ? hit.surface : 'emitter',
       };
     },
+    projectInteractionPreview: (hit, radius) => engineRef.current?.projectInteractionPreview(hit, radius) ?? null,
+    getInteractionSelectionPoint: (emitterId, radius) => engineRef.current?.getInteractionSelectionPoint(emitterId, radius) ?? null,
     getInteractionCapsuleState: () => (
       engineRef.current?.getInteractionCapsuleState() ?? null
     ),
@@ -373,6 +406,11 @@ function useVolumeFireRuntime({
       if (!engine) return false;
       return Boolean(engine.applyCameraPose?.(pose));
     },
+    setEmitterWorldTransform: (input) => {
+      const engine = engineRef.current;
+      if (!engine) return false;
+      return Boolean(engine.setEmitterWorldTransform?.(input));
+    },
     toggleCameraFreeFly: () => {
       const engine = engineRef.current;
       if (!engine) return false;
@@ -393,6 +431,11 @@ function useVolumeFireRuntime({
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour le bake flipbook.');
       return engine.downloadDeterministicFlipbook(options);
     },
+    downloadSceneConfiguration: async () => {
+      const engine = engineRef.current;
+      if (!engine) throw new Error('Volume3D n’est pas prêt à exporter une configuration.');
+      return engine.downloadSceneConfiguration();
+    },
     captureSceneSnapshot: async (options = {}) => {
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt à sérialiser la scène.');
@@ -401,14 +444,19 @@ function useVolumeFireRuntime({
     restoreSceneSnapshot: async (snapshot: VolumeSceneSessionSnapshot) => {
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt à restaurer une scène.');
+      sceneRestoreReceiptRef.current = null;
       controlsRef.current = snapshot.document.controls;
       engine.applyControls(snapshot.document.controls, true);
-      return await engine.restoreSceneSessionSnapshot(snapshot, {
+      const info = await engine.restoreSceneSessionSnapshot(snapshot, {
         replaceExisting: true,
         restoreFields: true,
         announce: true,
       }) as unknown as VolumeEmitterSceneInfo;
+      if (engineRef.current !== engine) throw new Error('Restauration interrompue pendant un changement de moteur.');
+      sceneRestoreReceiptRef.current = engine.getSceneRestoreReceipt();
+      return info;
     },
+    getSceneRestoreReceipt: () => sceneRestoreReceiptRef.current,
     createDefaultScene: () => {
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt à créer une scène.');
@@ -1216,10 +1264,10 @@ function useVolumeFireRuntime({
       if (!scope.isDisposed) statusRef.current(status);
     };
     let initialRestoreNotificationPending = Boolean(initialSceneSnapshotRef.current);
-    const notifyInitialRestore = (error?: Error) => {
+    const notifyInitialRestore = (error?: Error, receipt?: SceneRestoreReceipt) => {
       if (!initialRestoreNotificationPending || scope.isDisposed) return;
       initialRestoreNotificationPending = false;
-      initialSceneRestoredRef.current?.(error);
+      initialSceneRestoredRef.current?.(error, receipt);
     };
 
     const initialize = async () => {
@@ -1361,7 +1409,9 @@ function useVolumeFireRuntime({
           announce: false,
         });
         if (scope.isDisposed) return;
-        notifyInitialRestore();
+        const receipt = engine.getSceneRestoreReceipt();
+        sceneRestoreReceiptRef.current = receipt;
+        notifyInitialRestore(undefined, receipt);
       }
 
       emitterInfoRef.current(engine.getEmitterSceneInfo() as unknown as VolumeEmitterSceneInfo);

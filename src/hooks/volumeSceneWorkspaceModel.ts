@@ -132,6 +132,8 @@ export function withoutVolumeFieldSnapshot(
     document: snapshot.document,
     assets: snapshot.assets,
     ...(snapshot.visualFloorStain ? { visualFloorStain: snapshot.visualFloorStain } : {}),
+    ...(snapshot.cameraPose ? { cameraPose: snapshot.cameraPose } : {}),
+    ...(snapshot.woodVfx ? { woodVfx: snapshot.woodVfx } : {}),
   };
 }
 

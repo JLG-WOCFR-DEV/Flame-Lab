@@ -5,12 +5,14 @@
 
 export const PRESENTATION_GUIDE_OVERRIDES = {
   showDomainBounds: false,
+  showFloorGrid: false,
   showWorldAxes: false,
   showEmitterWireframe: false,
 } as const;
 
 export type PresentationGuideControls = {
   showDomainBounds: boolean;
+  showFloorGrid?: boolean;
   showWorldAxes: boolean;
   showEmitterMeshes?: boolean;
   showEmitterWireframe?: boolean;

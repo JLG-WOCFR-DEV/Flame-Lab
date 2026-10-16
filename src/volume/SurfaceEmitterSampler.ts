@@ -50,6 +50,9 @@ export interface SurfaceSampleSet {
   selectedPrimitiveIds: string[];
   selectedArea: number;
   selectedTriangles: number;
+  /** Exact root-relative bounds of selected valid triangles, computed at repack. */
+  boundsMinimum: readonly [number, number, number];
+  boundsMaximum: readonly [number, number, number];
 }
 
 interface PrimitiveRange {
@@ -416,6 +419,7 @@ export function buildAreaWeightedSurfaceSamples(
   const worldP0 = new THREE.Vector3();
   const worldP1 = new THREE.Vector3();
   const worldP2 = new THREE.Vector3();
+  const bounds = new THREE.Box3();
   let selectedArea = 0;
 
   selectedPrimitives.forEach((primitive, primitiveIndex) => {
@@ -424,6 +428,7 @@ export function buildAreaWeightedSurfaceSamples(
       readTrianglePositions(primitive, triangle, worldP0, worldP1, worldP2, primitive.relativeMatrix);
       const area = triangleArea(worldP0, worldP1, worldP2);
       if (area <= TRIANGLE_EPSILON) continue;
+      bounds.expandByPoint(worldP0).expandByPoint(worldP1).expandByPoint(worldP2);
       selectedArea += area;
       primitiveIndices.push(primitiveIndex);
       triangleOffsets.push(triangle);
@@ -440,6 +445,8 @@ export function buildAreaWeightedSurfaceSamples(
       selectedPrimitiveIds: selectedIds,
       selectedArea: 0,
       selectedTriangles: 0,
+      boundsMinimum: [0, 0, 0],
+      boundsMaximum: [0, 0, 0],
     };
   }
 
@@ -507,6 +514,8 @@ export function buildAreaWeightedSurfaceSamples(
     selectedPrimitiveIds: selectedIds,
     selectedArea,
     selectedTriangles,
+    boundsMinimum: [bounds.min.x, bounds.min.y, bounds.min.z],
+    boundsMaximum: [bounds.max.x, bounds.max.y, bounds.max.z],
   };
 }
 

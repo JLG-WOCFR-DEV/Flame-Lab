@@ -1,3 +1,4 @@
+import { parseAuthoredFlowForces } from '../volume/authoredFlowForces.ts';
 import {
   VOLUME_QUALITY_VALUES,
   type VolumeControls,
@@ -27,7 +28,13 @@ import {
 export const VOLUME_SCENE_KIND = 'flame-lab-volume-scene' as const;
 export const VOLUME_SCENE_LEGACY_SCHEMA_VERSION = 1 as const;
 export const VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION = 2 as const;
-export const VOLUME_SCENE_SCHEMA_VERSION = 3 as const;
+export const VOLUME_SCENE_MATERIAL_SCHEMA_VERSION = 3 as const;
+export const VOLUME_SCENE_FLOOR_GUIDES_SCHEMA_VERSION = 4 as const;
+export const VOLUME_SCENE_FLOOR_FILM_SCHEMA_VERSION = 5 as const;
+export const VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION = 6 as const;
+export const VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION = 7 as const;
+export const VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION = 8 as const;
+export const VOLUME_SCENE_SCHEMA_VERSION = 9 as const;
 
 /** Historical scenes must not become combustible merely because they were opened. */
 const MIGRATED_SURFACE_MATERIAL = createSurfaceMaterialAuthorState('non-combustible-v1');
@@ -151,6 +158,7 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
   );
 
   return {
+    flowForces: parseAuthoredFlowForces(source.flowForces ?? defaults.flowForces ?? []),
     emissionEnabled: bool('emissionEnabled'),
     paused: bool('paused'),
     qualityPolicy: QUALITY_POLICY_VALUES.has(source.qualityPolicy as VolumeControls['qualityPolicy'])
@@ -185,6 +193,7 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     )),
     renderScale: number('renderScale', 0.1, 1),
     denoise: bool('denoise'),
+    emissionReconstruction: source.emissionReconstruction === true,
     denoiseStrength: number('denoiseStrength', 0, 1),
     denoiseMode: source.denoiseMode === 'gaussian' || source.denoiseMode === 'bilateral'
       ? source.denoiseMode
@@ -284,6 +293,7 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     domainCenterX: number('domainCenterX', -64, 64),
     domainCenterZ: number('domainCenterZ', -64, 64),
     domainBottomOffset: number('domainBottomOffset', -16, 32),
+    showFloorGrid: bool('showFloorGrid'),
     showDomainBounds: bool('showDomainBounds'),
     showWorldAxes: bool('showWorldAxes'),
     showEmitterMeshes: bool('showEmitterMeshes'),
@@ -301,6 +311,12 @@ function sanitizeEmitter(
   occupiedSlots: Set<number>,
   sourceSchemaVersion: typeof VOLUME_SCENE_LEGACY_SCHEMA_VERSION
     | typeof VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_MATERIAL_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_FLOOR_GUIDES_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_FLOOR_FILM_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
     | typeof VOLUME_SCENE_SCHEMA_VERSION,
 ): VolumeSceneEmitterSnapshot | null {
   if (!isRecord(value)) return null;
@@ -342,6 +358,13 @@ function sanitizeEmitter(
 
   const rawSettings = isRecord(value.settings) ? value.settings : {};
   const settings = sanitizeEmitterSettings({
+    // Reserved future keys in V1–V4 cannot silently replace their source.
+    ...(sourceSchemaVersion >= 5 && rawSettings.floorFilmSource !== undefined
+      ? { floorFilmSource: rawSettings.floorFilmSource as VolumeSceneEmitterSnapshot['settings']['floorFilmSource'] } : {}),
+    ...(sourceSchemaVersion >= 6 && rawSettings.woodVfxSource !== undefined
+      ? { woodVfxSource: rawSettings.woodVfxSource as VolumeSceneEmitterSnapshot['settings']['woodVfxSource'] } : {}),
+    ...(sourceSchemaVersion >= 8 && rawSettings.directionalSource !== undefined
+      ? { directionalSource: rawSettings.directionalSource as VolumeSceneEmitterSnapshot['settings']['directionalSource'] } : {}),
     smokeDensity: finiteNumber(rawSettings.smokeDensity, 0),
     temperature: finiteNumber(rawSettings.temperature, 0),
     surfaceEmissionRate: finiteNumber(rawSettings.surfaceEmissionRate, 0),
@@ -387,7 +410,7 @@ function sanitizeEmitter(
                     ? 'Tore'
                     : 'Émetteur importé',
     selectedPrimitiveIds: primitiveIds,
-    material: sourceSchemaVersion === VOLUME_SCENE_SCHEMA_VERSION
+    material: sourceSchemaVersion >= VOLUME_SCENE_MATERIAL_SCHEMA_VERSION
       ? sanitizeSurfaceMaterialAuthorState(value.material, MIGRATED_SURFACE_MATERIAL)
       : createSurfaceMaterialAuthorState('non-combustible-v1'),
     settings,
@@ -419,7 +442,7 @@ export function createVolumeSceneDocument({
       modelVersion: requestedRealism,
     },
     fieldMigrationMode,
-    controls: { ...controls },
+    controls: { ...controls, flowForces: parseAuthoredFlowForces(controls.flowForces ?? []) },
     simulationTime: Math.max(0, emitterScene.timelineTime),
     timelineClearTriggered: emitterScene.timelineClearTriggered,
     selectedEmitterId: emitterScene.selectedEmitterId,
@@ -431,7 +454,7 @@ export function createVolumeSceneDocument({
       name: emitter.model.name,
       selectedPrimitiveIds: [...emitter.model.selectedPrimitiveIds],
       material: sanitizeSurfaceMaterialAuthorState(emitter.material),
-      settings: { ...emitter.settings },
+      settings: sanitizeEmitterSettings(emitter.settings),
       lifecycle: emitter.lifecycle,
       envelope: emitter.envelope,
       transform: {
@@ -456,10 +479,16 @@ export function sanitizeVolumeSceneDocument(
   if (
     value.schemaVersion !== VOLUME_SCENE_LEGACY_SCHEMA_VERSION
     && value.schemaVersion !== VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_MATERIAL_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_FLOOR_GUIDES_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_FLOOR_FILM_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
     && value.schemaVersion !== VOLUME_SCENE_SCHEMA_VERSION
   ) {
     throw new Error(
-      `Version de scène ${String(value.schemaVersion ?? 'absente')} non prise en charge ; versions acceptées ${VOLUME_SCENE_LEGACY_SCHEMA_VERSION}, ${VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION} et ${VOLUME_SCENE_SCHEMA_VERSION}.`,
+      `Version de scène ${String(value.schemaVersion ?? 'absente')} non prise en charge ; versions acceptées 1 à ${VOLUME_SCENE_SCHEMA_VERSION}.`,
     );
   }
   const realismRecord = value.schemaVersion !== VOLUME_SCENE_LEGACY_SCHEMA_VERSION && isRecord(value.realism)
@@ -478,6 +507,12 @@ export function sanitizeVolumeSceneDocument(
   const sourceSchemaVersion = value.schemaVersion as
     | typeof VOLUME_SCENE_LEGACY_SCHEMA_VERSION
     | typeof VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_MATERIAL_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_FLOOR_GUIDES_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_FLOOR_FILM_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
     | typeof VOLUME_SCENE_SCHEMA_VERSION;
   const occupiedIds = new Set<string>();
   const occupiedSlots = new Set<number>();
@@ -496,6 +531,13 @@ export function sanitizeVolumeSceneDocument(
     ? value.selectedEmitterId
     : emitters[0]?.id ?? null;
 
+  const rawControls = isRecord(value.controls) ? value.controls : {};
+  const controls = sanitizeControls({ ...rawControls,
+    emissionReconstruction: sourceSchemaVersion >= 9 && rawControls.emissionReconstruction === true,
+    flowForces: sourceSchemaVersion >= 7 ? rawControls.flowForces ?? [] : [] }, defaultControls);
+  // A reserved future key in an old document must not change its appearance.
+  if (sourceSchemaVersion < 4) controls.showFloorGrid = controls.showDomainBounds;
+
   return {
     kind: VOLUME_SCENE_KIND,
     schemaVersion: VOLUME_SCENE_SCHEMA_VERSION,
@@ -509,7 +551,7 @@ export function sanitizeVolumeSceneDocument(
       modelVersion: requestedRealism,
     },
     fieldMigrationMode,
-    controls: sanitizeControls(value.controls, defaultControls),
+    controls,
     simulationTime: clamp(finiteNumber(value.simulationTime, 0), 0, 86_400),
     timelineClearTriggered: Boolean(value.timelineClearTriggered),
     selectedEmitterId,

@@ -1,3 +1,5 @@
+import { parseDirectionalSource } from '../volume/directionalSource.ts';
+import { parseAuthoredFlowForces } from '../volume/authoredFlowForces.ts';
 import type { VolumeSceneDocument } from '../types';
 import { collectVolumeSceneAssetIds } from './sceneDocument.ts';
 
@@ -46,7 +48,7 @@ function cloneDocument(document: VolumeSceneDocument): VolumeSceneDocument {
   return {
     ...document,
     realism: { ...document.realism },
-    controls: { ...document.controls },
+    controls: { ...document.controls, ...(document.controls.flowForces ? { flowForces: parseAuthoredFlowForces(document.controls.flowForces) } : {}) },
     emitters: document.emitters.map((emitter) => ({
       ...emitter,
       selectedPrimitiveIds: [...emitter.selectedPrimitiveIds],
@@ -54,7 +56,7 @@ function cloneDocument(document: VolumeSceneDocument): VolumeSceneDocument {
         ...emitter.material,
         overrides: { ...emitter.material.overrides },
       },
-      settings: { ...emitter.settings },
+      settings: { ...emitter.settings, ...(emitter.settings.directionalSource ? { directionalSource: parseDirectionalSource(emitter.settings.directionalSource) } : {}) },
       transform: {
         position: [...emitter.transform.position],
         quaternion: [...emitter.transform.quaternion],

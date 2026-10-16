@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { EffectPreviewAnimation } from './EffectPreviewAnimation';
 import {
   EFFECT_LIBRARY,
   EFFECT_LIBRARY_FILTERS,
@@ -13,9 +14,10 @@ import {
 export interface VolumeEffectLibraryProps {
   activeId: string | null;
   onApply: (entry: EffectLibraryEntry) => void;
+  disabled?: boolean;
 }
 
-function EffectCardPreview({ entry }: { entry: EffectLibraryEntry }) {
+function EffectCardPreview({ entry, animated }: { entry: EffectLibraryEntry; animated: boolean }) {
   const [failed, setFailed] = useState(false);
   return (
     <span
@@ -34,12 +36,40 @@ function EffectCardPreview({ entry }: { entry: EffectLibraryEntry }) {
           onError={() => setFailed(true)}
         />
       )}
+      {animated && <EffectPreviewAnimation key={entry.id} id={entry.id} />}
     </span>
   );
 }
 
-export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryProps) {
+export function VolumeEffectLibrary({ activeId, onApply, disabled = false }: VolumeEffectLibraryProps) {
   const filterGroupName = useId();
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const focusedId = useRef<string | null>(null);
+  const stopPreview = () => {
+    clearTimeout(timer.current);
+    setPlayingId(null);
+  };
+  const requestPreview = (id: string, delay: number) => {
+    stopPreview();
+    if (document.hidden || !matchMedia('(hover: hover) and (pointer: fine)').matches
+      || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    timer.current = setTimeout(() => setPlayingId(id), delay);
+  };
+  useEffect(() => {
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const pointer = matchMedia('(hover: hover) and (pointer: fine)');
+    const stop = () => { clearTimeout(timer.current); setPlayingId(null); };
+    document.addEventListener('visibilitychange', stop);
+    motion.addEventListener('change', stop);
+    pointer.addEventListener('change', stop);
+    return () => {
+      clearTimeout(timer.current);
+      document.removeEventListener('visibilitychange', stop);
+      motion.removeEventListener('change', stop);
+      pointer.removeEventListener('change', stop);
+    };
+  }, []);
   const [filter, setFilter] = useState<EffectLibraryFilter>('all');
   const [query, setQuery] = useState('');
   const visible = useMemo(
@@ -58,7 +88,7 @@ export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryPr
           placeholder="Rechercher un effet…"
           autoComplete="off"
           spellCheck={false}
-          onChange={(event) => setQuery(event.currentTarget.value)}
+          onChange={(event) => { stopPreview(); setQuery(event.currentTarget.value); }}
         />
       </label>
       <div className="volume-fx-library__filters" role="radiogroup" aria-label="Catégorie d’effet">
@@ -73,7 +103,7 @@ export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryPr
               name={filterGroupName}
               value={item.id}
               checked={filter === item.id}
-              onChange={() => setFilter(item.id)}
+              onChange={() => { stopPreview(); setFilter(item.id); }}
             />
             {item.label}
           </label>
@@ -87,12 +117,21 @@ export function VolumeEffectLibrary({ activeId, onApply }: VolumeEffectLibraryPr
               key={entry.id}
               type="button"
               className="volume-fx-card"
+              disabled={disabled}
               data-active={selected ? 'true' : 'false'}
               aria-pressed={selected}
               aria-label={`${entry.label}, ${entry.category === 'fire' ? 'feu' : 'fumée'}. ${entry.hint}`}
-              onClick={() => onApply(entry)}
+              onPointerEnter={(event) => {
+                // Replacing a hovered canvas can synthesize another enter.
+                // It must never steal playback from the keyboard's focus.
+                if (event.pointerType === 'mouse' && !focusedId.current) requestPreview(entry.id, 250);
+              }}
+              onPointerLeave={() => { if (!focusedId.current) stopPreview(); }}
+              onFocus={() => { focusedId.current = entry.id; requestPreview(entry.id, 0); }}
+              onBlur={() => { focusedId.current = null; stopPreview(); }}
+              onClick={() => { stopPreview(); onApply(entry); }}
             >
-              <EffectCardPreview entry={entry} />
+              <EffectCardPreview entry={entry} animated={playingId === entry.id} />
               <span className="volume-fx-card__meta">
                 <strong>{entry.label}</strong>
                 <small>{entry.hint}</small>

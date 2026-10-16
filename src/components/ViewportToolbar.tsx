@@ -2,7 +2,7 @@
  * Unified 2D/3D viewport chrome (B1). Bookmarks and HQ capture stay
  * user-triggered. Split: `viewportToolbarModel.ts` + `ViewportCaptureWizard`.
  */
-import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
+import { useCallback, useState, type MutableRefObject } from 'react';
 import {
   loadCameraBookmarks,
   saveCameraBookmarks,
@@ -13,12 +13,12 @@ import type { BackendMode, RuntimeStatus } from '../types';
 import { VOLUME_CAMERA_SHORTCUTS } from '../volume/volumeCamera';
 import { DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS } from '../volume/renderQualityLimits';
 import { isPlanarMacDensifyEnabled } from '../simulation/planarDisplayBlit';
-import { OPEN_FLIPBOOK_WIZARD_EVENT } from '../workbench/flipbookWizard';
 import { PLANAR_BASE_RESOLUTION } from '../simulation/planarViewRoi';
 import type { FlameViewportHandle } from './FlameViewport';
 import type { VolumeFireViewportHandle } from './VolumeFireViewport';
 import { VIEWPORT_CAPTURE_DEFAULT_SEED } from './viewportCapture';
 import { ViewportCaptureWizard } from './ViewportCaptureWizard';
+import { useViewportExportEntry, ViewportExportMenu } from './ViewportExportMenu';
 import {
   ViewportNavCapsule,
   type ViewportSceneHistoryControls,
@@ -26,6 +26,7 @@ import {
 import { ViewportToolbarTools } from './ViewportToolbarTools';
 import { useCameraBookmarkHotkeys } from './useCameraBookmarkHotkeys';
 import { useViewportCaptureExport } from './useViewportCaptureExport';
+import { exportVolumeConfiguration } from './exportVolumeConfiguration';
 import {
   planarShortcutRows,
   storePlanarBookmark,
@@ -44,6 +45,8 @@ export interface ViewportToolbarProps {
   resolution?: number;
   onStatus: (status: RuntimeStatus) => void;
   sceneHistory?: ViewportSceneHistoryControls;
+  /** Volume only. Existing portable scene bundle, not an image. */
+  onExportPortableScene?: () => void;
 }
 
 export function ViewportToolbar({
@@ -56,6 +59,7 @@ export function ViewportToolbar({
   resolution,
   onStatus,
   sceneHistory,
+  onExportPortableScene,
 }: ViewportToolbarProps) {
   const isVolume = backend === 'volume3d';
   const [freeFly, setFreeFly] = useState(false);
@@ -135,6 +139,10 @@ export function ViewportToolbar({
     hasSlot: hasBookmarkSlot, onApply: applyBookmark, onStore: storeBookmark,
   });
 
+  const exportConfiguration = () => exportVolumeConfiguration({
+    api: volumeRef.current, busy, historyBusy: Boolean(sceneHistory?.busy), setBusy, onStatus,
+  });
+
   const toggleFreeFly = () => {
     withVolume((api) => {
       const next = api.toggleCameraFreeFly?.() ?? !freeFly;
@@ -145,9 +153,10 @@ export function ViewportToolbar({
   const closeWizard = () => {
     setWizardOpen(false);
     setCaptureKind('still');
+    exportButtonRef.current?.focus();
   };
 
-  const { exportHq, exportFlipbook } = useViewportCaptureExport({
+  const { exportHq, exportFlipbook, cancelExport, canCancelExport } = useViewportCaptureExport({
     volumeRef,
     seed,
     raySteps,
@@ -157,32 +166,11 @@ export function ViewportToolbar({
     onClose: closeWizard,
   });
 
-  const openCapture = useCallback((kind: CaptureExportKind = 'still') => {
-    if (!isVolume) {
-      withPlanar((api) => {
-        void api.capturePng().then((fileName) => {
-          onStatus({ phase: 'ready', message: `PNG 2D exporté : ${fileName}` });
-        }).catch((error: unknown) => {
-          onStatus({
-            phase: 'error',
-            message: error instanceof Error ? error.message : 'Échec du PNG 2D.',
-          });
-        });
-      });
-      return;
-    }
-    setCaptureKind(kind);
-    setWizardStep(kind === 'flipbook' ? 'export' : 'seed');
-    setSeed(VIEWPORT_CAPTURE_DEFAULT_SEED);
-    setRaySteps(DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS);
-    setWizardOpen(true);
-  }, [isVolume, onStatus, withPlanar]);
-
-  useEffect(() => {
-    const openFlipbook = () => openCapture('flipbook');
-    window.addEventListener(OPEN_FLIPBOOK_WIZARD_EVENT, openFlipbook);
-    return () => window.removeEventListener(OPEN_FLIPBOOK_WIZARD_EVENT, openFlipbook);
-  }, [openCapture]);
+  const {
+    exportMenuOpen, exportButtonRef, openCapture, closeExportMenu, toggleExportMenu,
+  } = useViewportExportEntry({
+    isVolume, withPlanar, onStatus, setWizardOpen, setWizardStep, setCaptureKind, setSeed, setRaySteps,
+  });
 
   const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const percent = Math.round(scale * 100);
@@ -197,7 +185,7 @@ export function ViewportToolbar({
         className="viewport-camera-overlay"
         role="toolbar"
         aria-label="Outils caméra"
-        data-expanded={wizardOpen ? 'true' : 'false'}
+        data-expanded={wizardOpen || exportMenuOpen ? 'true' : 'false'}
       >
         <ViewportToolbarTools
           isVolume={isVolume}
@@ -211,6 +199,17 @@ export function ViewportToolbar({
           onApplyBookmark={applyBookmark}
           onToggleFreeFly={toggleFreeFly}
           onCapture={() => openCapture('still')}
+          exportMenuOpen={exportMenuOpen}
+          exportButtonRef={exportButtonRef}
+          onExportMenu={toggleExportMenu}
+        />
+        <ViewportExportMenu
+          open={exportMenuOpen && isVolume}
+          onExportPortableScene={onExportPortableScene}
+          onConfiguration={!busy && !sceneHistory?.busy ? exportConfiguration : undefined}
+          onClose={closeExportMenu}
+          onStill={() => openCapture('still')}
+          onFlipbook={() => openCapture('flipbook')}
         />
 
         {wizardOpen && isVolume && (
@@ -225,6 +224,7 @@ export function ViewportToolbar({
             onSeedChange={setSeed}
             onRayStepsChange={setRaySteps}
             onClose={closeWizard}
+            onCancelExport={canCancelExport ? cancelExport : undefined}
             onExport={(still) => { void exportHq(still); }}
             onExportFlipbook={(options) => { void exportFlipbook(options); }}
           />

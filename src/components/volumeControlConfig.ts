@@ -21,6 +21,7 @@ export const VOLUME_DEBUG_VIEW_LABELS: Record<VolumeDebugView, string> = {
 };
 
 export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
+  flowForces: [],
   emissionEnabled: true,
   paused: false,
   qualityPolicy: 'auto',
@@ -60,6 +61,7 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   // Lower than 0.36: Gaussian volume denoise softens fire silhouettes quickly.
   denoiseStrength: 0.28,
   denoiseMode: 'bilateral',
+  emissionReconstruction: false,
   temporalDenoise: false,
   temporalDenoiseDamp: 0.84,
   // Stable midpoint sampling is clean enough without a full-screen RCAS pass.
@@ -76,8 +78,8 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   // 2026-08-13: legacy↔transmittance switches, no device errors). 'legacy'
   // stays the integrated rollback.
   compositeMode: 'transmittance',
-  fireIntensity: 28,
-  glowSpread: 3.6,
+  fireIntensity: 40,
+  glowSpread: 4.05,
   shadowAbsorption: 2.2,
   shadowAmbient: 0.18,
   asymmetry: 0.05,
@@ -88,14 +90,14 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   // Artistic ramp stays the default (integrated rollback for the blackbody LUT).
   fireColorMode: 'ramp',
   blackbodyTemperatureK: 1900,
-  fireStartColor: '#ffd27a',
-  fireMidColor: '#e85a10',
+  fireStartColor: '#ffe9b8',
+  fireMidColor: '#ff6a14',
   fireEndColor: '#8a1200',
   exposure: 1.25,
   // Warm mesh kiss so solids read under the volume composite (“objet en feu”).
   teapotEmissive: 0.55,
   pointLightIntensity: 3.2,
-  keyLightIntensity: 420,
+  keyLightIntensity: 160,
   debugView: 'beauty',
   sliceAxis: 'xz',
   slicePosition: 0.5,
@@ -132,9 +134,10 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   domainCenterZ: VOLUME_DOMAIN_PRESETS.standard.values.domainCenterZ,
   domainBottomOffset: VOLUME_DOMAIN_PRESETS.standard.values.domainBottomOffset,
   showDomainBounds: true,
+  showFloorGrid: false,
   showWorldAxes: false,
   showEmitterMeshes: true,
-  showEmitterWireframe: true,
+  showEmitterWireframe: false,
   timelineEnabled: false,
   timelineClearEnabled: false,
   timelineClearAt: 10,
@@ -335,12 +338,13 @@ export const VOLUME_LOOK_PRESETS: readonly VolumeLookPreset[] = [
       raySteps: 72,
       renderScale: 0.85,
       bloom: true,
-      bloomStrength: 0.04,
+      bloomStrength: 0.055,
       bloomRadius: 0.55,
-      bloomThreshold: 0.55,
+      bloomThreshold: 0.52,
       qualityPolicy: 'fixed',
       fireColorMode: 'blackbody',
-      blackbodyTemperatureK: 1900,
+      blackbodyTemperatureK: 2600,
+      fireIntensity: 48,
     },
   },
 ] as const;
@@ -368,6 +372,7 @@ export const VOLUME_CONTROL_GROUPS = {
   } satisfies Partial<VolumeControls>,
   view: {
     showDomainBounds: DEFAULT_VOLUME_CONTROLS.showDomainBounds,
+    showFloorGrid: DEFAULT_VOLUME_CONTROLS.showFloorGrid,
     showWorldAxes: DEFAULT_VOLUME_CONTROLS.showWorldAxes,
     showEmitterMeshes: DEFAULT_VOLUME_CONTROLS.showEmitterMeshes,
     showEmitterWireframe: DEFAULT_VOLUME_CONTROLS.showEmitterWireframe,
@@ -375,6 +380,7 @@ export const VOLUME_CONTROL_GROUPS = {
     cameraFollowAnchor: DEFAULT_VOLUME_CONTROLS.cameraFollowAnchor,
   } satisfies Partial<VolumeControls>,
   fluidDynamics: {
+    flowForces: [],
     simulationSpeed: DEFAULT_VOLUME_CONTROLS.simulationSpeed,
     buoyancy: DEFAULT_VOLUME_CONTROLS.buoyancy,
     smokeWeight: DEFAULT_VOLUME_CONTROLS.smokeWeight,
@@ -419,6 +425,7 @@ export const VOLUME_CONTROL_GROUPS = {
     asymmetry: DEFAULT_VOLUME_CONTROLS.asymmetry,
   } satisfies Partial<VolumeControls>,
   lookPost: {
+    emissionReconstruction: DEFAULT_VOLUME_CONTROLS.emissionReconstruction,
     denoise: DEFAULT_VOLUME_CONTROLS.denoise,
     denoiseStrength: DEFAULT_VOLUME_CONTROLS.denoiseStrength,
     denoiseMode: DEFAULT_VOLUME_CONTROLS.denoiseMode,

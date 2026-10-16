@@ -41,12 +41,35 @@ import {
   createBlueNoiseTexture,
 } from '../blueNoise';
 import {
+  BLACKBODY_COOLING_START,
+  BLACKBODY_COOLING_END,
   BLACKBODY_LUT_SIZE,
   BLACKBODY_TEMPERATURE_MAX_K,
   BLACKBODY_TEMPERATURE_MIN_K,
   generateBlackbodyLut,
 } from '../blackbody';
-import { FIRE_TEMPERATURE_SOFT_KNEE } from '../fireEmissionTransfer';
+import {
+  FIRE_FOOT_BAND_END,
+  FIRE_FOOT_BAND_START,
+  FIRE_FOOT_FLOOR_GAIN,
+  FIRE_FOOT_HOT_END,
+  FIRE_FOOT_HOT_START,
+  FIRE_FOOT_INTENSITY_END,
+  FIRE_FOOT_INTENSITY_START,
+  FIRE_TEMPERATURE_SOFT_KNEE,
+  FIRE_TONGUE_INTENSITY_END,
+  FIRE_TONGUE_INTENSITY_START,
+  FIRE_TONGUE_LOOK_OPEN,
+  FIRE_TONGUE_LOOK_START,
+  FIRE_TONGUE_MEET,
+  SMOKE_COLUMN_FLOOR_GAIN,
+  SMOKE_COLUMN_GAP_END,
+  SMOKE_COLUMN_GAP_START,
+  SMOKE_COLUMN_HOT_END,
+  SMOKE_COLUMN_HOT_START,
+  SMOKE_COLUMN_INTENSITY_END,
+  SMOKE_COLUMN_INTENSITY_START,
+} from '../fireEmissionTransfer';
 import { safeDispose } from '../volumeEngineHelpers';
 import { VOLUMETRIC_LAYER } from '../volumeEngineConstants';
 import { FlameVolumeMaterial } from '../render/FlameVolumetricLightingModel';
@@ -56,8 +79,84 @@ import type {
   VolumeRenderHost,
   VolumeRenderOpsCtor,
 } from './volumeEngineHost';
-import type { VolumeControls, VolumeDebugView, VolumeSliceAxis } from '../../types';
+import type { VolumeControls, VolumeDebugView as SceneDebugView, VolumeSliceAxis } from '../../types';
+type VolumeDebugView = SceneDebugView | 'flame' | 'vorticity';
 import { resolveVolumeShadowsEnabled } from '../volumeShadows';
+import { bilateralDenoiseSettings } from '../spatialDenoise';
+import { prepareEmissionReconstruction } from './volumeEmissionReconstructionOps';
+import { sampleFlameTrilinear } from './volumeFlameOps';
+import { refreshFlameOpticalState } from './volumeFlameOpticalOps';
+import { sampleFlameQuadratic } from './volumeFlameReconstructionOps';
+
+/** Safe ray-start jitter as a fraction of stepSize. Full-step (1) is grainy. */
+export const SAFE_SPATIAL_JITTER = 0.4;
+
+/** Look-only. Hot cores on the floor lose radiance; cold samples stay at 1. */
+function hotCoreFloorGain(
+  host: { uVolumeCenter: TslNode; uVolumeWorldSize: TslNode },
+  positionRay: TslNode,
+  temperature: TslNode,
+  fireIntensity: TslNode,
+) {
+  const temperaturePositive = max(temperature, float(0));
+  const temperatureLook = temperaturePositive.div(
+    temperaturePositive.add(FIRE_TEMPERATURE_SOFT_KNEE),
+  );
+  const floorY = host.uVolumeCenter.y.sub(host.uVolumeWorldSize.y.mul(0.5));
+  const heightAboveFloor = positionRay.y.sub(floorY);
+  const footBand = smoothstep(FIRE_FOOT_BAND_START, FIRE_FOOT_BAND_END, heightAboveFloor);
+  const hotCore = smoothstep(FIRE_FOOT_HOT_START, FIRE_FOOT_HOT_END, temperatureLook);
+  const fire = smoothstep(FIRE_FOOT_INTENSITY_START, FIRE_FOOT_INTENSITY_END, fireIntensity);
+  return mix(float(1), mix(float(FIRE_FOOT_FLOOR_GAIN), float(1), footBand), hotCore.mul(fire));
+}
+
+/**
+ * Look-only. A cooling tongue keeps a linear shoulder up to FIRE_TONGUE_MEET.
+ * Hotter samples stay on look^power. Rollback: drop the shoulder (max of crushed only).
+ */
+function fireTongueRadiance(
+  temperatureLook: TslNode,
+  power: TslNode,
+  fireIntensity: TslNode,
+) {
+  const look = temperatureLook.clamp(0, 1);
+  const crushed = look.pow(power);
+  const window = smoothstep(FIRE_TONGUE_LOOK_START, FIRE_TONGUE_LOOK_OPEN, look);
+  const intensity = smoothstep(
+    FIRE_TONGUE_INTENSITY_START,
+    FIRE_TONGUE_INTENSITY_END,
+    fireIntensity,
+  );
+  const shoulder = look.mul(float(FIRE_TONGUE_MEET).pow(power.sub(1))).mul(window).mul(intensity);
+  return max(crushed, shoulder);
+}
+
+/** Look-only. Hot unlit smoke thins on the plate. Lit fire and cold sheets stay. */
+function buoyantSmokeFloorGain(
+  host: { uVolumeCenter: TslNode; uVolumeWorldSize: TslNode },
+  positionRay: TslNode,
+  temperature: TslNode,
+  fireIntensity: TslNode,
+) {
+  const temperaturePositive = max(temperature, float(0));
+  const temperatureLook = temperaturePositive.div(
+    temperaturePositive.add(FIRE_TEMPERATURE_SOFT_KNEE),
+  );
+  const floorY = host.uVolumeCenter.y.sub(host.uVolumeWorldSize.y.mul(0.5));
+  const heightAboveFloor = positionRay.y.sub(floorY);
+  const band = smoothstep(SMOKE_COLUMN_GAP_START, SMOKE_COLUMN_GAP_END, heightAboveFloor);
+  const hot = smoothstep(SMOKE_COLUMN_HOT_START, SMOKE_COLUMN_HOT_END, temperatureLook);
+  const unlit = float(1).sub(smoothstep(
+    SMOKE_COLUMN_INTENSITY_START,
+    SMOKE_COLUMN_INTENSITY_END,
+    fireIntensity,
+  ));
+  return mix(
+    float(1),
+    mix(float(SMOKE_COLUMN_FLOOR_GAIN), float(1), band),
+    hot.mul(unlit),
+  );
+}
 
 /** r185 `Fn` overloads treat tuple-destructure as NodeBuilder. */
 const tslFn = Fn as unknown as (
@@ -184,6 +283,10 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     // 'transmittance' exports 1-T in alpha and terminates rays at scene depth.
     // Mode + blending + depthNode are kept in sync by rebuildPostProcessing.
     const material = new FlameVolumeMaterial({}) as FlameVolumeMaterialHost;
+    // World-space AABB follows the existing domain uniforms. Rollback: leave
+    // these bounds null to retain the camera-to-surface march.
+    material.flameBoundsMinNode = host.uVolumeCenter.sub(host.uVolumeWorldSize.mul(0.5));
+    material.flameBoundsMaxNode = host.uVolumeCenter.add(host.uVolumeWorldSize.mul(0.5));
     material.steps = host.controlsSnapshot.raySteps;
     material.transparent = true;
     material.blending = THREE.AdditiveBlending;
@@ -191,11 +294,39 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     material.flameSampleNode = tslFn(({ positionRay }: { positionRay: TslNode }) => {
       const { density, temperature, age, fuel } = getVolumeSample({ positionRay });
       const film = fuel.mul(0.36).mul(float(1).sub(smoothstep(0.7, 4.0, temperature)));
-      return vec4(density.add(film), temperature, age, fuel);
+      // Look-only. A hot unlit column thins against the plate. Fuel film,
+      // stored density and lit fire stay. Rollback: omit smokeGain.
+      const smokeGain = buoyantSmokeFloorGain(
+        host,
+        positionRay,
+        temperature,
+        host.uFireIntensity,
+      );
+      return vec4(density.mul(smokeGain).add(film), temperature, age, fuel);
     });
-    // Fidelity profiles use spatio-temporal ray-start dither. Interactive Safe
-    // has no temporal accumulator by default, so a stable midpoint avoids the
-    // screen-door crawl that moving blue-noise would expose at low scale.
+    material.flameOpticalActiveNode = host.uFlameOpticalActive;
+    material.flameDepthRefinementNode = host.uFlameCameraForwardDepth;
+    material.flameOpticalNode = tslFn(({ positionRay }: { positionRay: TslNode }) => {
+      const optical = vec2(1, 0).toVar();
+      If(host.uFlameOpticalActive.greaterThan(0.5), () => {
+        const uvw = positionRay.sub(host.uVolumeCenter).div(host.uVolumeWorldSize).add(0.5).clamp(0, 1);
+        // Independent of smoke occupancy: a flame-only cell still absorbs.
+        // R32F has no core filtering; the selected 8/27-load sample is shared.
+        const life: TslNode = float(0).toVar();
+        If(host.uFlameReconstruction.greaterThan(0.5), () => {
+          life.assign(sampleFlameQuadratic(host, host.flameA, uvw));
+        }).Else(() => { life.assign(sampleFlameTrilinear(host, host.flameA, uvw)); });
+        const glow = life.mul(5).clamp(0, 1);
+        optical.assign(vec2(glow, glow.mul(host.uFlameOpacity)));
+      });
+      return optical;
+    });
+    // Safe uses spatial-only blue noise: one stable sample per pixel breaks
+    // coherent ray-step bands without animated screen-door crawl. Fidelity
+    // retains its temporal jitter. Amplitude is a fraction of stepSize — a
+    // full step (1.0) reads as voxel grain at 40 steps / 0.42. Bands came
+    // from a constant midpoint, not from needing a full-step dither.
+    // Rollback grain: mul(1) or omit. Rollback bands: float(0.5).
     host.blueNoiseTexture = createBlueNoiseTexture(BLUE_NOISE_TILE_SIZE);
     host.textures.push(host.blueNoiseTexture);
     const tile = float(BLUE_NOISE_TILE_SIZE);
@@ -207,8 +338,9 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     const bnUV = fract(screenCoordinate.xy.div(tile).add(scroll));
     const blueNoise = texture(host.blueNoiseTexture, bnUV).r;
     const ign = interleavedGradientNoise(screenCoordinate);
+    const stableNoise = texture(host.blueNoiseTexture, fract(screenCoordinate.xy.div(tile))).r;
     material.offsetNode = cheapVolumeSampling
-      ? float(0.5)
+      ? stableNoise.mul(SAFE_SPATIAL_JITTER)
       : fract(blueNoise.mul(0.9).add(ign.mul(0.1)));
 
     // Scattering Fns close over many engine uniforms (volume center/size, dye
@@ -291,8 +423,17 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
         );
         const fuelAlbedo = vec3(0.38, 0.13, 0.028).mul(volumeSample.w)
           .mul(float(1).sub(volumeSample.y.div(5).clamp(0, 1)));
+        // Same floor cap as emission. Density in-scatter otherwise keeps the
+        // hot base brighter than the body. Fuel albedo stays outside it.
+        // Low fireIntensity (braise, unlit smoke) keeps full density lighting.
+        const scatterFootGain = hotCoreFloorGain(
+          host,
+          positionRay,
+          volumeSample.y,
+          host.uFireIntensity,
+        );
         scatterColor.assign(
-          vec3(density).add(fuelAlbedo).mul(transmission).mul(phase.mul(12.56637)),
+          vec3(density).mul(scatterFootGain).add(fuelAlbedo).mul(transmission).mul(phase.mul(12.56637)),
         );
       });
       return scatterColor;
@@ -301,9 +442,11 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
     material.scatteringEmissiveNode = tslFn(({
       positionRay,
       volumeSample,
+      flameOpticalSample,
     }: {
       positionRay: TslNode;
       volumeSample: TslNode;
+      flameOpticalSample: TslNode;
     }) => {
       const density = volumeSample.x;
       const temperature = volumeSample.y;
@@ -324,28 +467,44 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
           host.uFireMidColor,
           host.uFireStartColor,
         );
-        // Physical temperature = bounded response × peak kelvin, remapped
+        // Artistic colour temperature = bounded response × peak kelvin, remapped
         // onto the chromaticity LUT span.
         const lutU = temperatureLook.mul(host.uFireBlackbodyTemperature)
           .sub(BLACKBODY_TEMPERATURE_MIN_K)
           .div(BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K)
           .clamp(0, 1) as TslNode;
-        const blackbodyColor = texture(blackbodyLutTexture, vec2(lutU, 0.5)).rgb;
+        // Chromaticity alone has unit luminance even in the deepest red. Fade
+        // cooling gas without changing the LUT, warm cores, scattering or fields.
+        // This is an artistic model-temperature window, not emitted physical power.
+        // Rollback: replace blackbodyGain with float(1).
+        const blackbodyGain = smoothstep(BLACKBODY_COOLING_START, BLACKBODY_COOLING_END, temperatureLook);
+        const blackbodyColor = texture(blackbodyLutTexture, vec2(lutU, 0.5)).rgb.mul(blackbodyGain);
         // Uniform-driven blend (0 = ramp, 1 = blackbody): switching the fire
         // colour mode never triggers a TSL rebuild.
         const fire = mix(rampColor, blackbodyColor, host.uFireBlackbodyMix)
-          .mul(temperatureLook.pow(power)).mul(host.uFireIntensity);
+          .mul(fireTongueRadiance(temperatureLook, power, host.uFireIntensity))
+          .mul(host.uFireIntensity);
         const color = (hue as (color: TslNode, amount: TslNode) => TslNode)(
           saturation(fire as TslNode, host.uSaturation),
           host.uFireHue,
         );
         const distance = positionRay.sub(host.uKeyLightPosition).length();
-        const attenuation = float(400).div(distance.pow(2));
-        // Mild sheet boost — keep core readable without blowing the whole plate.
-        const sheetBoost = density.mul(2.2).add(temperature.mul(0.22)).add(0.008);
-        const fuelFilm = vec3(0.92, 0.3, 0.05).mul(min(fuel.mul(0.7), float(2.1)))
-          .mul(float(1).sub(temperatureLook.mul(0.55)));
-        emissiveColor.assign(color.mul(sheetBoost).mul(attenuation).add(fuelFilm));
+        const keyAttenuation = float(400).div(max(distance.pow(2), float(16)));
+        // Hot fire is mostly self-luminous; keep a mild key-light kiss.
+        const attenuation = mix(float(1.45), keyAttenuation, 0.18);
+        const sheetBoost = density.mul(1.55).add(temperature.mul(0.4)).add(0.012);
+        const fuelFilm = vec3(0.92, 0.3, 0.05).mul(min(fuel.mul(0.55), float(1.6)))
+          .mul(float(1).sub(temperatureLook.mul(0.88)));
+        // Look-only. The stored temperature is not rewritten. Fuel film on
+        // the floor stays outside the cap. Rollback: mul(float(1)).
+        const footGain = hotCoreFloorGain(host, positionRay, temperature, host.uFireIntensity);
+        emissiveColor.assign(color.mul(sheetBoost).mul(attenuation).mul(footGain).add(fuelFilm));
+        If(host.uFlameOpticalActive.greaterThan(0.5), () => {
+          // Same lifetime extinction drives source radiance. Temperature keeps
+          // its artistic palette; cold fuel film remains a separate term.
+          emissiveColor.assign(color.mul(flameOpticalSample.y).mul(host.uFlameBrightness)
+            .mul(attenuation).mul(footGain).add(fuelFilm));
+        });
       });
       return emissiveColor;
     });
@@ -434,12 +593,17 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
 
 function createRenderPipeline(host: VolumeRenderHost): void {
     host.renderPipeline = new THREE.RenderPipeline(host.renderer);
+    const render = host.renderPipeline.render.bind(host.renderPipeline);
+    host.renderPipeline.render = () => {
+      prepareEmissionReconstruction(host);
+      render();
+    };
     const volumeLayer = new THREE.Layers();
     volumeLayer.disableAll();
     volumeLayer.enable(VOLUMETRIC_LAYER);
 
-    host.scenePass = pass(host.scene, host.camera);
-    host.volumePass = pass(host.scene, host.camera);
+    host.scenePass = pass(host.renderScene ?? host.scene, host.camera);
+    host.volumePass = pass(host.renderScene ?? host.scene, host.camera);
     host.volumePass.setLayers(volumeLayer);
     host.volumePass.setResolutionScale(host.controlsSnapshot.renderScale);
     // Spatial denoise kernels are (re)built in rebuildPostProcessing so the
@@ -463,12 +627,17 @@ function rebuildSpatialDenoisePass(host: VolumeRenderHost, controls: VolumeContr
     const mode = controls.denoiseMode === 'gaussian' ? 'gaussian' : 'bilateral';
 
     if (mode === 'bilateral') {
-      // sigma spatial ~1.5–6, sigmaColor ~0.05–0.16 (lower = stricter edges).
-      const sigma = 1.5 + strength * 4.5;
-      const sigmaColor = 0.05 + strength * 0.11;
-      const node = bilateralBlur(host.volumePass, float(sigma), sigma, sigmaColor) as TslNode;
+      // One blur-target texel between taps. Sigma controls the width independently.
+      // Rollback: use settings.sigma for texelSpacing (historical wide blur).
+      const settings = bilateralDenoiseSettings(strength);
+      const node = bilateralBlur(
+        host.volumePass,
+        float(settings.texelSpacing),
+        settings.sigma,
+        settings.sigmaColor,
+      ) as TslNode;
       if (node && typeof node === 'object') {
-        node.resolutionScale = 0.9;
+        node.resolutionScale = settings.resolutionScale;
       }
       host.blurredVolumePass = node;
       return node;
@@ -590,6 +759,22 @@ function createDiagnosticOutputNode(host: VolumeRenderHost, view: VolumeDebugVie
       const green = smoothstep(0.2, 0.78, temperature);
       const blue = smoothstep(0.72, 1, temperature);
       color = vec3(red, green, blue);
+    } else if (view === 'flame') {
+      const flame = sampleFlameTrilinear(host, host.flameA, uvw)
+        .div(max(host.uFlameViewRange, 0.0001)).mul(host.uDiagnosticGain).clamp(0, 1);
+      const density: TslNode = float(1).sub(host.dyeReadNode.sample(uvw).level(0).r.mul(host.uDiagnosticGain).mul(-0.55).exp()).clamp(0, 1);
+      const flameColor = mix(vec3(0), vec3(1, 0.45, 0.08), flame);
+      color = mix(vec3(density), flameColor, host.uFlameEnabled);
+    } else if (view === 'vorticity') {
+      const dx = vec3(1 / host.gridX, 0, 0), dy = vec3(0, 1 / host.gridY, 0), dz = vec3(0, 0, 1 / host.gridZ);
+      const sample = (offset: TslNode): TslNode => texture3D(host.velocityA, uvw.add(offset).clamp(0, 1), 0).xyz;
+      const spacing = host.uVolumeWorldSize.div(vec3(host.gridX, host.gridY, host.gridZ));
+      const derivativeX = sample(dx).sub(sample(dx.negate())).div(spacing.x.mul(2));
+      const derivativeY = sample(dy).sub(sample(dy.negate())).div(spacing.y.mul(2));
+      const derivativeZ = sample(dz).sub(sample(dz.negate())).div(spacing.z.mul(2));
+      const curl = vec3(derivativeY.z.sub(derivativeZ.y), derivativeZ.x.sub(derivativeX.z), derivativeX.y.sub(derivativeY.x));
+      const intensity: TslNode = curl.length().div(max(host.uVorticityViewRange, 0.0001)).mul(host.uDiagnosticGain).clamp(0, 1);
+      color = mix(vec3(0), vec3(0.12, 0.8, 1), intensity);
     } else if (view === 'age') {
       const age = host.dyeReadNode.sample(uvw).level(0).b
         .mul(host.uDiagnosticGain).mul(0.18).clamp(0, 1);
@@ -695,9 +880,10 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
       && (controls.sharpenAmount ?? 0) > 0.02;
     const denoiseMode = controls.denoiseMode === 'gaussian' ? 'gaussian' : 'bilateral';
     const compositeMode = controls.compositeMode === 'transmittance' ? 'transmittance' : 'legacy';
+    refreshFlameOpticalState(host);
     const postKey = [
       compositeMode,
-      controls.debugView,
+      host.flameDebugView ?? controls.debugView,
       controls.sliceAxis,
       controls.diagnosticGrid ? 1 : 0,
       controls.denoise ? 1 : 0,
@@ -749,7 +935,7 @@ function rebuildPostProcessing(host: VolumeRenderHost, force = false): void {
 
     // Only known diagnostic views take the slice path. Undefined/unknown
     // during remount must not call createDiagnosticOutputNode (TSL stack).
-    const debugView = controls.debugView ?? 'beauty';
+    const debugView = host.flameDebugView ?? controls.debugView ?? 'beauty';
     if (debugView !== 'beauty') {
       if (!host.solidFieldNode || !host.solidGeometryFieldNode || !host.renderPipeline) {
         return;

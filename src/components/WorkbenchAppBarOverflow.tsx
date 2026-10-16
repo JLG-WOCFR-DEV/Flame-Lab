@@ -10,6 +10,7 @@ export interface WorkbenchAppBarOverflowProps {
   densityLabel: string;
   densityPressed: boolean;
   profilerOpen: boolean;
+  profilerAvailable?: boolean;
   presentationActive: boolean;
   onResetSimulation?: () => void;
   onSimulationSpeedChange: (speed: number) => void;
@@ -33,6 +34,7 @@ export function WorkbenchAppBarOverflow({
   densityLabel,
   densityPressed,
   profilerOpen,
+  profilerAvailable = true,
   presentationActive,
   onResetSimulation,
   onSimulationSpeedChange,
@@ -190,7 +192,7 @@ export function WorkbenchAppBarOverflow({
           <kbd>⌘K</kbd>
           <span className="workbench-app-bar__label">Palette</span>
         </button>
-        <button
+        {profilerAvailable && <button
           type="button"
           className="workbench-app-bar__action workbench-app-bar__overflow-profiler"
           data-active={profilerOpen ? 'true' : 'false'}
@@ -204,7 +206,7 @@ export function WorkbenchAppBarOverflow({
         >
           <PanelIcon name="speed" size={13} />
           <span className="workbench-app-bar__label">Profiler</span>
-        </button>
+        </button>}
       </div>
     </details>
   );

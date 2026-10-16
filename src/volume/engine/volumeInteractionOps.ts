@@ -6,9 +6,11 @@
  * after the optional resolve has been encoded.
  */
 import * as THREE from 'three/webgpu';
+import { isEmitterMaterialAuthoredInvisible } from '../emitterMaterialVisibility.ts';
 import { storage, uniform } from 'three/tsl';
 import {
   enqueueInteractionStroke,
+  interactionPointForWorldBounds,
   type InteractionStrokeV1,
 } from '../../interactions/interactionStroke.ts';
 import {
@@ -27,15 +29,22 @@ import {
   packedCapsulesHaveVelocity,
 } from '../../interactions/interactionCapsuleBuffer.ts';
 import type { VolumeInteractionHit } from '../../interactions/interactionStroke';
+import { projectInteractionFootprint } from '../../interactions/interactionPreview.ts';
 import {
   depositFloorFuel,
+  FLOOR_STAIN_IGNITER_HEAT_GAIN,
   depositFloorWater,
-  fadeFloorStain,
   igniteFloorFuel,
   resetFloorStain,
   syncFloorStainRgba,
 } from '../../interactions/floorStainModel.ts';
+import { advanceFloorStain } from '../../interactions/floorStainFront.ts';
+import { packFloorFilmEmission } from '../../interactions/floorFilmEmission.ts';
+import { seedFloorFilmSource, igniteFloorFilmSource, stopFloorFilmSource, floorFilmSourceState } from '../../interactions/floorFilmSource.ts';
+import type { VolumeEmitterRecord } from './volumeEngineHost';
 import type { VolumeEngineCoreHost } from './volumeEngineHost';
+import { syncFloorFilmPresentation } from '../floorFilmPresentation.ts';
+import { syncWoodVfxSources } from '../woodVfxSourceOps.ts';
 
 export interface VolumeInteractionCapsuleState {
   method: 'volume-interaction-capsule-runtime-v2';
@@ -81,11 +90,13 @@ function syncFloorStainTexture(host: VolumeEngineCoreHost): void {
   if (!stain || !texture) return;
   if (!syncFloorStainRgba(stain)) return;
   texture.needsUpdate = true;
+  host.floorFilmPresentation?.update(stain);
 }
 
 function depositQueuedFloorStain(
   host: VolumeEngineCoreHost,
   stroke: InteractionStrokeV1,
+  deltaSeconds?: number,
 ): void {
   const stain = host.floorStain;
   if (!stain || !host.domainMinimum || !host.domainMaximum) return;
@@ -93,15 +104,14 @@ function depositQueuedFloorStain(
   const fuel = stroke.kind === 'liquid-fuel' || stroke.kind === 'flamethrower';
   const ignite = stroke.kind === 'ignition' || stroke.kind === 'flamethrower';
   if (!water && !fuel && !ignite) return;
-  const domain = {
-    minX: host.domainMinimum.x,
-    maxX: host.domainMaximum.x,
-    minZ: host.domainMinimum.z,
-    maxZ: host.domainMaximum.z,
-  };
-  const dose = stroke.amountPerSecond * (stroke.sustain ? 0.05 : 0.28);
+  const domain = stain.domainScratch;
+  domain.minX = host.domainMinimum.x;
+  domain.maxX = host.domainMaximum.x;
+  domain.minZ = host.domainMinimum.z;
+  domain.maxZ = host.domainMaximum.z;
+  const dose = stroke.amountPerSecond * (deltaSeconds ?? (stroke.sustain ? 0.05 : 0.28));
   const fuelDose = stroke.kind === 'flamethrower' ? dose * 0.42 : dose;
-  const igniteDose = stroke.kind === 'flamethrower' ? dose * 0.85 : dose;
+  const igniteDose = (stroke.kind === 'flamethrower' ? dose * 0.85 : dose) * FLOOR_STAIN_IGNITER_HEAT_GAIN;
   for (const point of stroke.points) {
     if (water) {
       depositFloorWater(stain, point.x, point.z, stroke.radius, dose, domain);
@@ -113,7 +123,7 @@ function depositQueuedFloorStain(
       igniteFloorFuel(stain, point.x, point.z, stroke.radius, igniteDose, domain);
     }
   }
-  syncFloorStainTexture(host);
+  if (deltaSeconds === undefined) syncFloorStainTexture(host);
 }
 
 function capsuleState(host: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
@@ -308,14 +318,21 @@ export const volumeInteractionOps = {
   },
 
   clearInteractionCapsuleBuffer(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    this.floorFilmPresentation?.dispose();
+    this.floorFilmPresentation = null;
     this.interactionWarmupGeneration += 1;
     this.interactionWarmupPromise = null;
     this.interactionWarmupStatus = 'idle';
     volumeInteractionOps.clearInteractionParticlePool.call(this);
     for (const pass of [
       this.interactionResolvePass,
+      this.interactionDirectionalResolvePass,
+      this.floorFilmDirectionalResolvePass,
+      this.floorFilmInteractionDirectionalResolvePass,
       this.interactionVelocityInjectPass,
       this.interactionVelocityCommitPass,
+      this.floorFilmResolvePass,
+      this.floorFilmInteractionResolvePass,
     ]) {
       try {
         pass?.dispose?.();
@@ -335,6 +352,19 @@ export const volumeInteractionOps = {
     this.interactionCapsuleAttribute = null;
     this.interactionCapsuleStorage = null;
     this.interactionResolvePass = null;
+    this.interactionDirectionalResolvePass = null;
+    this.floorFilmDirectionalResolvePass = null;
+    this.floorFilmInteractionDirectionalResolvePass = null;
+    this.floorFilmResolvePass = null;
+    this.floorFilmInteractionResolvePass = null;
+    try {
+      this.floorFilmEmissionTexture?.dispose();
+    } catch {
+      // Keep teardown independent if the renderer already released a texture.
+    } finally {
+      this.floorFilmEmissionTexture = null;
+      this.floorFilmEmissionData = null;
+    }
     this.interactionVelocityInjectPass = null;
     this.interactionVelocityCommitPass = null;
     this.uInteractionCapsuleCount = null;
@@ -389,6 +419,7 @@ export const volumeInteractionOps = {
           this.interactionVelocityInjectPass,
           this.interactionVelocityCommitPass,
           this.combustFuelPass,
+          this.commitAdvectedDyePass,
         ].filter(Boolean);
         if (extraPasses.length > 0) this.renderer.compute(extraPasses, 0);
         await this.device.queue.onSubmittedWorkDone();
@@ -455,6 +486,14 @@ export const volumeInteractionOps = {
     return capsuleState(this);
   },
 
+  /** A scene replacement must not inherit a pending gesture or its markers. */
+  resetSceneInteractionFeedback(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    volumeInteractionOps.discardInteractionCapsules.call(this);
+    volumeInteractionOps.resetInteractionParticles.call(this);
+    if (this.interactionFillLight) this.interactionFillLight.intensity = 0;
+    return capsuleState(this);
+  },
+
   updateInteractionParticles(
     this: VolumeEngineCoreHost,
     deltaSeconds: number,
@@ -463,10 +502,87 @@ export const volumeInteractionOps = {
       stepInteractionParticlePool(this.interactionParticlePool, deltaSeconds, this.domainBottomY);
       syncInteractionParticleGeometry(this);
     }
-    if (this.floorStain && fadeFloorStain(this.floorStain, deltaSeconds)) {
-      syncFloorStainTexture(this);
-    }
+    // Pack once after all encoded substeps, rather than repacking at 120 Hz.
+    syncFloorStainTexture(this);
     return capsuleState(this);
+  },
+
+  /** Explicit cold preparation, never called from a simulation step. */
+  prepareAuthoredFloorFilms(this: VolumeEngineCoreHost): void {
+    if (!this.interactiveMaterialsEnabled || !this.floorStain) return;
+    const domain = this.getFloorFilmDomain();
+    for (const record of this.emitters.values()) {
+      if (record.settings.floorFilmSource) seedFloorFilmSource(this.floorStain, record.settings.floorFilmSource, domain);
+    }
+    syncFloorStainTexture(this);
+  },
+
+  getFloorFilmDomain(this: VolumeEngineCoreHost) {
+    return { minX: this.domainMinimum.x, maxX: this.domainMaximum.x,
+      minZ: this.domainMinimum.z, maxZ: this.domainMaximum.z };
+  },
+
+  igniteAuthoredFloorFilm(this: VolumeEngineCoreHost, record: VolumeEmitterRecord): void {
+    if (!this.interactiveMaterialsEnabled || !this.floorStain || !record.settings.floorFilmSource) return;
+    igniteFloorFilmSource(this.floorStain, record.settings.floorFilmSource, this.getFloorFilmDomain());
+    syncFloorStainTexture(this);
+  },
+
+  stopAuthoredFloorFilm(this: VolumeEngineCoreHost, record: VolumeEmitterRecord): void {
+    if (!this.floorStain || !record.settings.floorFilmSource) return;
+    stopFloorFilmSource(this.floorStain, record.settings.floorFilmSource, this.getFloorFilmDomain());
+    syncFloorStainTexture(this);
+  },
+
+  observeAuthoredFloorFilm(this: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
+    if (!record.settings.floorFilmSource) return undefined;
+    return !this.interactiveMaterialsEnabled || !this.floorStain ? 'unavailable' as const
+      : floorFilmSourceState(this.floorStain, record.settings.floorFilmSource, this.getFloorFilmDomain());
+  },
+
+  advanceVisualFloorFilm(this: VolumeEngineCoreHost, deltaSeconds: number): void {
+    if (!this.floorStain || !this.domainMinimum || !this.domainMaximum) return;
+    if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
+    if (this.interactiveMaterialsEnabled && this.interactionSustainStroke) {
+      depositQueuedFloorStain(this, this.interactionSustainStroke, deltaSeconds);
+    }
+    const domain = this.floorStain.domainScratch;
+    domain.minX = this.domainMinimum.x;
+    domain.maxX = this.domainMaximum.x;
+    domain.minZ = this.domainMinimum.z;
+    domain.maxZ = this.domainMaximum.z;
+    advanceFloorStain(this.floorStain, deltaSeconds, domain);
+  },
+
+  prepareFloorFilmGasEmission(this: VolumeEngineCoreHost): boolean {
+    const film = this.floorStain;
+    if (!this.interactiveMaterialsEnabled || !film?.frontActive
+      || !this.controlsSnapshot?.emissionEnabled || !this.createFloorFilmResolvePass) return false;
+    if (!this.floorFilmEmissionData) this.floorFilmEmissionData = new Uint8Array(film.fuel.length);
+    if (!packFloorFilmEmission(film, this.floorFilmEmissionData)) return false;
+    if (!this.floorFilmEmissionTexture) {
+      const texture = new THREE.DataTexture(
+        this.floorFilmEmissionData, film.resolution, film.resolution, THREE.RedFormat, THREE.UnsignedByteType,
+      );
+      texture.name = 'Volume3D derived visual floor film emission R8';
+      texture.minFilter = THREE.NearestFilter;
+      texture.magFilter = THREE.NearestFilter;
+      texture.generateMipmaps = false;
+      texture.flipY = false;
+      texture.unpackAlignment = 1;
+      this.floorFilmEmissionTexture = texture;
+      this.floorFilmResolvePass = this.createFloorFilmResolvePass(texture);
+    }
+    // Each compute() encodes this upload before submission. Never wait until
+    // render packing: multiple fixed steps need their own current film mask.
+    this.floorFilmEmissionTexture.needsUpdate = true;
+    if (this.interactionCapsuleCount > 0 && this.interactionCapsuleStorage
+      && this.uInteractionCapsuleCount && !this.floorFilmInteractionResolvePass) {
+      this.floorFilmInteractionResolvePass = this.createFloorFilmResolvePass(
+        this.floorFilmEmissionTexture, this.interactionCapsuleStorage, this.uInteractionCapsuleCount,
+      );
+    }
+    return true;
   },
 
   emitInteractionParticles(
@@ -552,7 +668,12 @@ export const volumeInteractionOps = {
     const next = Boolean(enabled);
     if (this.interactiveMaterialsEnabled === next) return capsuleState(this);
     this.interactiveMaterialsEnabled = next;
+    if ([...this.emitters.values()].some(record => record.settings?.woodVfxSource)) {
+      syncWoodVfxSources(this);
+      this.updateAllEmitterUniforms();
+    }
     if (!next) return volumeInteractionOps.clearInteractionCapsuleBuffer.call(this);
+    syncFloorFilmPresentation(this);
     return capsuleState(this);
   },
 
@@ -682,12 +803,26 @@ export const volumeInteractionOps = {
       for (const intersection of intersections) {
         const emitterId = owners.get(intersection.object);
         if (!emitterId || !this.emitters.has(emitterId)) continue;
+        const record = this.emitters.get(emitterId)!;
+        const element = (intersection.faceIndex ?? -1) * 3;
+        const primitive = record.catalog.primitives.find((candidate) => candidate.mesh === intersection.object
+          && element >= candidate.start && element < candidate.start + candidate.count);
+        const materials = (intersection.object as THREE.Mesh).material;
+        const material = Array.isArray(materials)
+          ? materials[intersection.face?.materialIndex ?? primitive?.info.materialIndex ?? 0] : materials;
+        // Editorial cuts pass pointer rays through, without changing the
+        // collision catalog. Keep the intentionally invisible floor source
+        // pickable and distinguish author alpha from a temporary UI hide.
+        if (record.catalog.source !== 'ground-flame' && material
+          && isEmitterMaterialAuthoredInvisible(material)) continue;
+        const selectedSource = primitive && record.selectedPrimitiveIds.includes(primitive.info.id);
         const normal = this.interactionPickNormal.set(0, 1, 0);
         if (intersection.face?.normal) {
           normal.copy(intersection.face.normal).transformDirection(intersection.object.matrixWorld);
         }
         meshHit = {
-          emitterId,
+          ...(selectedSource ? { emitterId } : {}),
+          targetLabel: primitive?.info.meshName || intersection.object.name || 'Décor',
           point: [intersection.point.x, intersection.point.y, intersection.point.z],
           normal: [normal.x, normal.y, normal.z],
           direction: [direction.x, direction.y, direction.z],
@@ -759,6 +894,19 @@ export const volumeInteractionOps = {
     }
 
     return meshHit;
+  },
+
+  projectInteractionPreview(this: VolumeEngineCoreHost, hit: VolumeInteractionHit, radius: number) {
+    if (this.disposed || !this.canvas || !this.camera) return null;
+    return projectInteractionFootprint(this.camera, hit, radius, this.canvas.getBoundingClientRect());
+  },
+
+  getInteractionSelectionPoint(this: VolumeEngineCoreHost, emitterId: string, radius: number) {
+    const record = this.emitters.get(emitterId);
+    if (!record || record.selectedPrimitiveIds.length === 0 || record.emissionWorldBounds.isEmpty()) return null;
+    return interactionPointForWorldBounds(
+      record.emissionWorldCenter.toArray(), record.emissionWorldSize.toArray(), radius,
+    );
   },
 };
 

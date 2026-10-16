@@ -193,6 +193,7 @@ const SHA256_HEX = /^[a-f0-9]{64}$/;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 const BOOLEAN_KEYS = [
+  'emissionReconstruction',
   'denoise',
   'temporalDenoise',
   'sharpen',
@@ -290,6 +291,10 @@ export function validateLookFingerprint(
   }
   const values = {} as LookFingerprint['values'];
   for (const key of LOOK_FINGERPRINT_KEYS) {
+    if (key === 'emissionReconstruction' && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
+      values[key] = false;
+      continue;
+    }
     if (!Object.prototype.hasOwnProperty.call(raw.values, key)) {
       return refuse(
         LOOK_IMAGE_COMPARISON_REFUSAL.snapshot,

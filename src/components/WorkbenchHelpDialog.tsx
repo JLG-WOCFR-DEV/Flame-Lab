@@ -4,18 +4,22 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { useNativeDialog } from '../hooks/useNativeDialog';
+import type { OnboardingWorkshop } from './WorkbenchOnboarding';
+import { WorkshopQuickHelp } from './WorkshopQuickHelp';
 
 export interface WorkbenchHelpDialogProps {
   open: boolean;
   onClose: () => void;
+  workshop: OnboardingWorkshop;
+  onReplayOnboarding: () => void;
 }
 
-export function WorkbenchHelpDialog({ open, onClose }: WorkbenchHelpDialogProps) {
+export function WorkbenchHelpDialog({ open, ...props }: WorkbenchHelpDialogProps) {
   if (!open) return null;
-  return <WorkbenchHelpDialogContent onClose={onClose} />;
+  return <WorkbenchHelpDialogContent {...props} />;
 }
 
-function WorkbenchHelpDialogContent({ onClose }: Pick<WorkbenchHelpDialogProps, 'onClose'>) {
+function WorkbenchHelpDialogContent({ onClose, workshop, onReplayOnboarding }: Omit<WorkbenchHelpDialogProps, 'open'>) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   useNativeDialog(dialogRef, 'modal');
@@ -45,11 +49,13 @@ function WorkbenchHelpDialogContent({ onClose }: Pick<WorkbenchHelpDialogProps, 
       <article className="workbench-help__dialog">
         <header className="workbench-help__header">
           <div>
-            <h2 id="workbench-help-title">Comprendre Flame Lab</h2>
+            <h2 id="workbench-help-title">{workshop === 'liquid' ? 'Comprendre les liquides' : workshop === 'flame' ? 'Comprendre la flamme 2D' : 'Comprendre Flame Lab'}</h2>
             <p id="workbench-help-intro">
+              {workshop === 'liquid' ? 'Un bac expérimental pour verser, observer et comparer. Le modèle froid et le modèle thermique sont distincts ; leurs résultats ne sont pas une validation physique.' : <>
               Flame Lab est un laboratoire WebGPU pour composer et inspecter des flammes et de
               la fumée en 2D ou en 3D. Il privilégie l’interactivité et le rendu ; ce n’est pas
               un outil de sécurité incendie.
+              </>}
             </p>
           </div>
           <button
@@ -63,6 +69,7 @@ function WorkbenchHelpDialogContent({ onClose }: Pick<WorkbenchHelpDialogProps, 
         </header>
 
         <div className="workbench-help__body">
+          {workshop !== 'volume' ? <WorkshopQuickHelp workshop={workshop} /> : <>
           <section className="workbench-help__section workbench-help__section--start">
             <h3>Prendre en main</h3>
             <ul>
@@ -132,11 +139,15 @@ function WorkbenchHelpDialogContent({ onClose }: Pick<WorkbenchHelpDialogProps, 
               <li>Les collisions, apertures et modes avancés restent des approximations expérimentales.</li>
             </ul>
           </aside>
+          </>}
         </div>
 
         <footer className="workbench-help__footer">
+          <button type="button" className="secondary-button" onClick={onReplayOnboarding}>Revoir la prise en main</button>
+          {workshop === 'volume' && <>
           <strong>Repère performance</strong>
           <span>
+            Ces mesures historiques ne certifient pas les sources actuelles.
             Safe vise l’interactivité (55 FPS p50, 20 ms p95 à 60 Hz). Sur ce Mac/Metal,
             un stationnaire Safe 5×20 s a été recertifié avec des intervalles rAF exacts :
             59,95 FPS p50 et 17,60 ms p95. La campagne V3 Safe 5× (premier geste, rafale,
@@ -145,6 +156,7 @@ function WorkbenchHelpDialogContent({ onClose }: Pick<WorkbenchHelpDialogProps, 
             ce n’est pas une mesure Windows/NVIDIA. La matrice huit scénarios n’a pas
             été rejouée.
           </span>
+          </>}
         </footer>
       </article>
     </dialog>

@@ -3,7 +3,7 @@
  * Does not resize the live WebGPU canvas. Transparent PNG uses the flipbook
  * black-plate heuristic — not volume-pass or cut-cell alpha.
  */
-import { PNG_ALPHA_METHOD, deriveStraightAlphaPixels } from './deterministicBake.ts';
+import { PNG_ALPHA_METHOD, COVERAGE_PNG_ALPHA_METHOD, deriveStraightAlphaPixels, deriveCoveredStraightAlphaPixels, type PngAlphaMethod } from './deterministicBake.ts';
 import { sanitizeViewportColor } from '../viewport/viewportAppearance.ts';
 
 export const STILL_IMAGE_EXPORT_METHOD = 'still-image-compose-v1' as const;
@@ -20,7 +20,7 @@ export const STILL_IMAGE_SIZE_PRESETS = [
 
 export const STILL_IMAGE_BACKGROUND_CHOICES = [
   { id: 'viewport', label: 'Fond actuel' },
-  { id: 'transparent', label: 'Transparent (plaque noire)' },
+  { id: 'transparent', label: 'Transparent' },
   { id: 'night', label: 'Nuit', color: '#050508' },
   { id: 'light', label: 'Clair', color: '#d8d3c8' },
 ] as const;
@@ -37,6 +37,8 @@ export interface StillImageExportRequest {
   background?: StillImageBackgroundMode;
   backgroundColor?: string;
   alphaThreshold?: number;
+  /** Export-only rollback, omitted from sanitized metadata. */
+  legacyAlpha?: boolean;
 }
 
 export interface SanitizedStillImageExport {
@@ -46,7 +48,7 @@ export interface SanitizedStillImageExport {
   framing: StillImageFraming;
   background: StillImageBackgroundMode;
   backgroundColor: string;
-  alphaMethod: typeof PNG_ALPHA_METHOD | null;
+  alphaMethod: PngAlphaMethod | null;
   alphaThreshold: number;
 }
 
@@ -66,7 +68,7 @@ export interface ComposedStillImage {
   height: number;
   pixels: Uint8ClampedArray;
   framing: StillImageFraming;
-  alphaMethod: typeof PNG_ALPHA_METHOD | null;
+  alphaMethod: PngAlphaMethod | null;
 }
 
 const FRAMINGS = new Set<StillImageFraming>(['canvas', 'contain', 'cover']);
@@ -211,6 +213,7 @@ function sampleNearest(
 
 export function composeStillImage(input: {
   source: Uint8ClampedArray;
+  coverage?: Uint8Array;
   sourceWidth: number;
   sourceHeight: number;
   still: SanitizedStillImageExport;
@@ -221,7 +224,11 @@ export function composeStillImage(input: {
   if (input.source.length < expected) {
     throw new Error('Pixels source incomplets pour la composition du still.');
   }
-  const source = input.still.alphaMethod
+  if(input.still.alphaMethod===COVERAGE_PNG_ALPHA_METHOD&&!input.coverage)throw new Error('Couverture alpha absente.');
+  const covered=input.still.background==='transparent'&&input.coverage;
+  const source = covered
+    ? deriveCoveredStraightAlphaPixels(input.source,input.coverage!,input.still.alphaThreshold)
+    : input.still.alphaMethod
     ? deriveStraightAlphaPixels(input.source, input.still.alphaThreshold)
     : input.source;
   const outputSize = resolveStillImageOutputSize(sourceWidth, sourceHeight, input.still);
@@ -269,7 +276,7 @@ export function composeStillImage(input: {
     height: outputSize.height,
     pixels,
     framing: input.still.framing,
-    alphaMethod: input.still.alphaMethod,
+    alphaMethod: covered ? COVERAGE_PNG_ALPHA_METHOD : input.still.alphaMethod,
   };
 }
 

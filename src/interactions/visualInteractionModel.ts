@@ -45,6 +45,15 @@ function smoothstep(edge0: number, edge1: number, value: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Tight barrel that flares into a mushroom near the aimed surface. */
+export function flamethrowerConeRadius(radius: number, along01: number): number {
+  const safeRadius = clamp(finiteOr(radius, 0.001), 0.001, 3);
+  const t = clamp(finiteOr(along01, 0), 0, 1);
+  const barrel = 0.08 + 0.16 * t;
+  const mushroom = smoothstep(0.62, 1, t) * 1.45;
+  return safeRadius * (barrel + mushroom);
+}
+
 export function visualInteractionCapsuleInfluence(
   capsule: VisualInteractionCapsuleSample,
 ): number {
@@ -55,10 +64,10 @@ export function visualInteractionCapsuleInfluence(
     if (along < -radius * 0.08) return 0;
     const radial = Math.max(0, finiteOr(capsule.radialDistance, finiteOr(capsule.distance, 0)));
     const along01 = clamp(along, 0, streamLength) / streamLength;
-    const coneRadius = radius * (0.12 + 1.05 * along01);
+    const coneRadius = flamethrowerConeRadius(radius, along01);
     return (1 - smoothstep(coneRadius * 0.06, coneRadius, radial))
-      * smoothstep(-radius * 0.08, radius * 0.22, along)
-      * (1 - smoothstep(streamLength * 0.82, streamLength + radius * 0.15, along));
+      * smoothstep(-radius * 0.08, radius * 0.18, along)
+      * (1 - smoothstep(streamLength * 0.88, streamLength + radius * 0.55, along));
   }
   const distance = Math.max(0, finiteOr(capsule.distance, radius));
   return 1 - smoothstep(radius * 0.15, radius, distance);
@@ -95,12 +104,17 @@ export function visualInteractionContribution(
     };
   }
   if (capsule.kind === 'flamethrower') {
+    const streamLength = clamp(finiteOr(capsule.streamLength, 0), 0, 14);
+    const along = clamp(finiteOr(capsule.alongAxis, 0), 0, Math.max(streamLength, 0.001));
+    const along01 = streamLength > 0.001 ? along / streamLength : 0;
+    const core = 1 - smoothstep(0.62, 0.95, along01);
+    const plume = smoothstep(0.58, 1, along01);
     return {
-      densityAdded: dose * 0.9,
+      densityAdded: dose * (18 + 100 * plume),
       densityRemoved: 0,
-      temperatureAdded: dose * 13.5,
+      temperatureAdded: dose * (210 + 90 * core),
       temperatureRemoved: 0,
-      fuelAdded: dose * 2.8,
+      fuelAdded: dose * (24 + 8 * (1 - plume)),
       fuelRemoved: 0,
       influence,
     };

@@ -1,7 +1,7 @@
 /**
  * User-triggered still HQ and flipbook downloads. Never called per frame.
  */
-import type { MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { RuntimeStatus } from '../types';
 import { sanitizeHighQualityCaptureOptions, type HighQualityCaptureOptions } from '../volume/highQualityCapture';
 import { DEFAULT_HIGH_QUALITY_CAPTURE_RAY_STEPS } from '../volume/renderQualityLimits';
@@ -17,6 +17,10 @@ export function useViewportCaptureExport(input: {
   onStatus: (status: RuntimeStatus) => void;
   onClose: () => void;
 }) {
+  const bakeController = useRef<AbortController | null>(null);
+  const [canCancelExport, setCanCancelExport] = useState(false);
+  useEffect(() => () => bakeController.current?.abort(), []);
+  const cancelExport = () => bakeController.current?.abort();
   const exportHq = async (still?: HighQualityCaptureOptions['still']) => {
     const api = input.volumeRef.current;
     if (!api?.isReady?.() || input.busy) return;
@@ -46,28 +50,37 @@ export function useViewportCaptureExport(input: {
 
   const exportFlipbook = async (requested: DeterministicBakeOptions) => {
     const api = input.volumeRef.current;
-    if (!api?.isReady?.() || input.busy) return;
+    if (!api?.isReady?.() || input.busy || bakeController.current) return;
+    const controller = new AbortController();
+    bakeController.current = controller;
+    setCanCancelExport(true);
     input.setBusy(true);
     try {
       const options = sanitizeDeterministicBakeOptions({
         ...requested,
         seed: requested.seed ?? input.seed,
       });
-      const result = await api.downloadDeterministicFlipbook(options);
+      const result = await api.downloadDeterministicFlipbook({ ...options, output: requested.output, signal: controller.signal });
       input.onStatus({
         phase: 'ready',
-        message: `Flipbook exporté : ${result.fileName}`,
+        message: `${requested.output === 'sequence' ? 'Séquence PNG' : 'Flipbook'} exporté : ${result.fileName}`,
       });
       input.onClose();
     } catch (error: unknown) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        input.onStatus({ phase: 'ready', message: 'Export annulé. La scène a été restaurée.' });
+        return;
+      }
       input.onStatus({
         phase: 'error',
         message: error instanceof Error ? error.message : 'Échec du flipbook.',
       });
     } finally {
+      bakeController.current = null;
+      setCanCancelExport(false);
       input.setBusy(false);
     }
   };
 
-  return { exportHq, exportFlipbook };
+  return { exportHq, exportFlipbook, cancelExport, canCancelExport };
 }

@@ -1,5 +1,6 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { FlameViewportHandle } from '../components/FlameViewport';
+import type { PlanarLabMode } from '../components/LiquidLab';
 import type { VolumeFireViewportHandle } from '../components/VolumeFireViewport';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
 import type { VolumeDiagnosticsController } from '../hooks/useVolumeDiagnosticsController';
@@ -24,6 +25,7 @@ import {
 } from '../components/planarControlPresets';
 import type { LookImageComparisonController } from '../hooks/useLookImageComparison';
 import type { AppShellProps } from './AppShell';
+import { currentWorkshop, type WorkshopId } from './workshopTransition';
 
 export interface BuildAppShellPropsInput {
   backend: BackendMode;
@@ -33,6 +35,9 @@ export interface BuildAppShellPropsInput {
   metricsStore: RuntimeMetricsStore;
   planarControls: FlameControls;
   planarResetToken: number;
+  planarLabMode: PlanarLabMode;
+  liquidResetToken: number;
+  setLiquidResetToken: Dispatch<SetStateAction<number>>;
   volumeControls: VolumeControls;
   volumeQuality: VolumeQuality;
   volumeCaptureToken: number;
@@ -57,6 +62,7 @@ export interface BuildAppShellPropsInput {
     setCommandPaletteOpen: (open: boolean) => void;
     openHelp: () => void;
     closeHelp: () => void;
+    replayOnboarding: () => void;
     toggleAudienceMode: () => void;
     toggleProfilerDrawer: () => void;
     setProfilerDrawerOpen: (open: boolean) => void;
@@ -71,6 +77,7 @@ export interface BuildAppShellPropsInput {
     setDebugLegendVisible: (visible: boolean) => void;
     togglePresentation: () => void;
     exitPresentation: () => void;
+    selectWorkshop: (workshop: WorkshopId) => boolean;
   };
   lookImageComparison: LookImageComparisonController;
   createDebugSnapshot: () => AgentDebugSnapshot;
@@ -96,6 +103,9 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
     metricsStore,
     planarControls,
     planarResetToken,
+    planarLabMode,
+    liquidResetToken,
+    setLiquidResetToken,
     volumeControls,
     volumeQuality,
     volumeCaptureToken,
@@ -124,7 +134,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
 
   return {
     appBar: {
-      backend,
+      workshop: currentWorkshop(backend, planarLabMode),
       isVolume,
       quality: volumeQuality,
       realism: volumeWorkspace.state.realism,
@@ -137,7 +147,8 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       busy: busyAny,
       audienceMode: workbench.audienceMode,
       density: workbench.density,
-      profilerDrawerOpen: workbench.profilerDrawerOpen,
+      profilerDrawerOpen: !isVolume && planarLabMode === 'liquid' ? false : workbench.profilerDrawerOpen,
+      profilerAvailable: isVolume || planarLabMode === 'flame',
       helpOpen: workbench.helpOpen,
       presentationActive: workbench.presentationActive,
       onToggleDensity: workbench.toggleDensity,
@@ -163,11 +174,15 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       onResetSimulation: () => {
         if (isVolume) {
           volumeWorkspace.actions.resetRuntime();
+        } else if (planarLabMode === 'liquid') {
+          setLiquidResetToken((token) => token + 1);
         } else {
           setPlanarResetToken((token) => token + 1);
         }
       },
-      onApplySixtyHzLook: isVolume
+      onApplySixtyHzLook: !isVolume && planarLabMode === 'liquid'
+        ? undefined
+        : isVolume
         ? () => {
             const patch = applySixtyHzLookPreset();
             for (const [key, value] of Object.entries(patch)) {
@@ -189,7 +204,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       onRealismChange: isVolume
         ? (realism) => volumeWorkspace.actions.changeRealism(realism)
         : undefined,
-      onBackendChange: (next) => { void volumeWorkspace.actions.changeBackend(next); },
+      onSelectWorkshop: workbench.selectWorkshop,
     },
     commandPalette: {
       open: workbench.commandPaletteOpen,
@@ -199,10 +214,11 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
     help: {
       open: workbench.helpOpen,
       onClose: workbench.closeHelp,
+      onReplayOnboarding: workbench.replayOnboarding,
     },
     lookImageComparison,
     profilerDrawer: {
-      open: workbench.profilerDrawerOpen,
+      open: workbench.profilerDrawerOpen && (isVolume || planarLabMode === 'flame'),
       onClose: () => workbench.setProfilerDrawerOpen(false),
       audienceMode: workbench.audienceMode,
       backend,
@@ -252,6 +268,11 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       metricsStore,
       planarControls,
       planarResetToken,
+      planarLabMode,
+      liquidResetToken,
+      liquidPaused: planarControls.paused,
+      liquidSimulationSpeed: planarControls.simulationSpeed,
+      onLiquidPausedChange: (paused) => updatePlanarControl('paused', paused),
       volumeControls: workbench.viewportVolumeControls,
       volumeQuality,
       volumeCaptureToken,
@@ -261,7 +282,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
       operation: operationView,
       performanceScenario,
       appearance: viewportAppearance,
-      profilerDrawerOpen: workbench.profilerDrawerOpen,
+      profilerDrawerOpen: planarLabMode === 'liquid' && !isVolume ? false : workbench.profilerDrawerOpen,
       audienceMode: workbench.audienceMode,
       debugLegendVisible: workbench.debugLegendVisible,
       presentationActive: workbench.presentationActive,
@@ -275,6 +296,7 @@ export function buildAppShellProps(input: BuildAppShellPropsInput): AppShellProp
     },
     controls: {
       isVolume,
+      planarLabMode,
       appearance: viewportAppearance,
       onAppearanceChange: setViewportAppearance,
       audienceMode: workbench.audienceMode,

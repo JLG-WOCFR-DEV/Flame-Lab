@@ -1,3 +1,4 @@
+import { syncDirectionalSources } from './volumeDirectionalSourceOps';
 /**
  * Emitter scene orchestration extracted from VolumeFireEngine.
  * Methods are attached to the engine prototype; `this` remains the engine.
@@ -11,6 +12,7 @@ import {
   beginIgnition,
   createEmitterSettingsFromControls,
   sanitizeEmitterSettings,
+  isEmitterSourceActive,
 } from '../multiEmitter';
 import {
   buildAreaWeightedSurfaceSamples,
@@ -25,6 +27,12 @@ import {
   safeDispose,
   tryInvertMatrix4,
 } from '../volumeEngineHelpers';
+import { flamePointLightLocalY } from '../flamePointLight';
+import { setEmitterMaterialVisible } from '../emitterMaterialVisibility';
+import { syncFloorFilmPresentation } from '../floorFilmPresentation';
+import { syncWoodVfxSources, woodVfxHasEmission, woodVfxObservation } from '../woodVfxSourceOps';
+import { WOOD_VFX_SURFACE_DOSE_GAIN } from '../../interactions/woodVfxSource';
+import { floorFilmSourceObservation } from '../../interactions/floorFilmSource';
 import {
   MAX_EMISSION_SURFACE_AREA,
   SIMULATION_STEP,
@@ -54,6 +62,14 @@ import type {
   VolumePrimitiveEmitterShape,
   VolumeRenderOpsCtor,
 } from './volumeEngineHost';
+
+function floorFilmObservation(host: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
+  const source = record.settings.floorFilmSource;
+  if (!source) return {};
+  if (!host.interactiveMaterialsEnabled || !host.floorStain) return { floorFilmSourceState: 'unavailable' as const };
+  const observed = floorFilmSourceObservation(host.floorStain, source, host.getFloorFilmDomain());
+  return { floorFilmSourceState: observed.state, floorFilmStockFraction: observed.stockFraction };
+}
 
 export const volumeEmitterSceneOps = {
   allocateEmitterSlot(this: VolumeEngineCoreHost) {
@@ -160,7 +176,8 @@ export const volumeEmitterSceneOps = {
     // Lift into the first fluid cells so +Y samples stay inside the volume.
     mesh.position.y = 0.08;
     root.add(mesh);
-    this.attachEmitterWireframe(mesh, 0x7dd3a7);
+    const marker = this.attachEmitterWireframe(mesh, 0xd6b895);
+    if (marker && !Array.isArray(marker.material)) marker.material.opacity = 0.45;
     root.updateMatrixWorld(true);
 
     const catalog = inspectSurfaceEmitter(root, {
@@ -275,11 +292,15 @@ export const volumeEmitterSceneOps = {
    * wireframe alone is requested, otherwise edges disappear with the solid.
    */
   syncEmitterPresentation(this: VolumeEngineCoreHost) {
+    syncFloorFilmPresentation(this);
     const controls = this.controlsSnapshot ?? {};
-    const showMesh = controls.showEmitterMeshes !== false;
-    const showWire = controls.showEmitterWireframe !== false;
+    const showObjects = controls.showEmitterMeshes !== false;
+    const showContours = controls.showEmitterWireframe !== false;
     for (const record of this.emitters.values()) {
       if (!record?.root) continue;
+      const groundSource = record.catalog.source === 'ground-flame';
+      const showMesh = showObjects && !groundSource;
+      const showWire = showContours && (!groundSource || record.id === this.selectedEmitterId);
       record.root.visible = true;
       record.root.traverse((object) => {
         if (object.name === 'emitter-wireframe') {
@@ -293,7 +314,9 @@ export const volumeEmitterSceneOps = {
         if (mesh.isMesh) {
           // Solid fill optional; keep the mesh object on when wire is needed
           // so LineSegments children still render.
-          mesh.visible = showMesh || showWire;
+          // Keep the logical ground surface pickable for tools and dragging;
+          // only its color/depth fill is hidden, never its emission geometry.
+          mesh.visible = groundSource || showMesh || showWire;
           const materials = Array.isArray(mesh.material)
             ? mesh.material
             : mesh.material
@@ -301,20 +324,8 @@ export const volumeEmitterSceneOps = {
               : [];
           for (const material of materials) {
             if (!material) continue;
-            if (!showMesh && showWire) {
-              // Hide solid faces while keeping the mesh transform for the wire.
-              material.transparent = true;
-              material.opacity = 0;
-              material.depthWrite = false;
-              if ('colorWrite' in material) material.colorWrite = false;
-              material.needsUpdate = true;
-            } else {
-              material.transparent = Boolean(material.transparent && material.opacity < 1);
-              if ('opacity' in material && material.opacity === 0) material.opacity = 1;
-              material.depthWrite = true;
-              if ('colorWrite' in material) material.colorWrite = true;
-              material.needsUpdate = true;
-            }
+            if (material.userData.flameLabFloorSourceProxy) continue;
+            setEmitterMaterialVisible(material, showMesh);
           }
         }
       });
@@ -459,6 +470,11 @@ export const volumeEmitterSceneOps = {
       worldBounds: new THREE.Box3(),
       worldBoundsSize: new THREE.Vector3(),
       worldBoundsCenter: new THREE.Vector3(),
+      emissionLocalBounds: new THREE.Box3(),
+      emissionWorldBounds: new THREE.Box3(),
+      emissionWorldCenter: new THREE.Vector3(),
+      emissionWorldSize: new THREE.Vector3(),
+      emissionRadius: 0,
       previousPosition: new THREE.Vector3(),
       velocity: new THREE.Vector3(),
       speed: 0,
@@ -488,7 +504,7 @@ export const volumeEmitterSceneOps = {
     this.scene.add(record.root);
     this.updateEmitterSpatialMetadata(record);
     record.pointLight.position.copy(record.localCenter);
-    record.pointLight.position.y = Math.max(0.35, record.localCenter.y);
+    record.pointLight.position.y = flamePointLightLocalY(record.localCenter.y);
     record.pointLight.castShadow = false;
     if (!this.profile.cheapVolumeSampling) {
       record.pointLight.layers.enable(VOLUMETRIC_LAYER);
@@ -498,6 +514,7 @@ export const volumeEmitterSceneOps = {
 
     this.emitters.set(id, record);
     this.emitterOrder.push(id);
+    syncFloorFilmPresentation(this);
     this.clampEmitterRecordToDomain(record);
     this.updateEmitterSpatialMetadata(record);
     record.previousPosition.copy(record.worldCenter);
@@ -670,6 +687,10 @@ export const volumeEmitterSceneOps = {
     this.emitterLoadGeneration += 1;
     safeDispose(this.dragControls);
     this.dragControls = undefined;
+    this.floorFilmPresentation?.dispose();
+    this.floorFilmPresentation = null;
+    this.woodVfxPresentation?.dispose();
+    this.woodVfxPresentation = null;
     for (const record of this.emitters.values()) {
       safeDispose(record.emitPass);
       disposeObjectTree(record.root);
@@ -727,6 +748,38 @@ export const volumeEmitterSceneOps = {
     this.emitEmitterInfo();
     this.onStatus?.(`Émetteur renommé : ${nextName}.`);
     return this.getEmitterSceneInfo();
+  },
+
+  setEmitterWorldTransform(
+    this: VolumeEngineCoreHost,
+    input: {
+      emitterId?: string | null;
+      position?: readonly [number, number, number];
+      scale?: readonly [number, number, number];
+      quaternion?: readonly [number, number, number, number];
+    } = {},
+  ) {
+    this.assertAlive();
+    const emitterId = typeof input.emitterId === 'string' && input.emitterId.length > 0
+      ? input.emitterId
+      : this.selectedEmitterId;
+    const record = emitterId ? this.emitters.get(emitterId) : null;
+    if (!record) return false;
+    if (Array.isArray(input.position) && input.position.length === 3) {
+      record.root.position.fromArray(input.position as number[]);
+    }
+    if (Array.isArray(input.quaternion) && input.quaternion.length === 4) {
+      record.root.quaternion.fromArray(input.quaternion as number[]).normalize();
+    }
+    if (Array.isArray(input.scale) && input.scale.length === 3) {
+      record.root.scale.fromArray(input.scale as number[]);
+    }
+    record.root.updateMatrixWorld(true);
+    this.updateEmitterSpatialMetadata(record, { force: true });
+    this.markCollisionDirty('pose émetteur');
+    this.domainPressureDirty = true;
+    this.emitEmitterInfo();
+    return true;
   },
 
   async duplicateEmitter(this: VolumeEngineCoreHost, emitterId: string) {
@@ -800,8 +853,11 @@ export const volumeEmitterSceneOps = {
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
     safeDispose(record.emitPass);
+    this.floorFilmPresentation?.releaseRoot(record.root);
+    this.woodVfxPresentation?.releaseRoot(record.root);
     disposeObjectTree(record.root);
     this.emitters.delete(emitterId);
+    syncFloorFilmPresentation(this);
     this.emitterOrder = this.emitterOrder.filter((id) => id !== emitterId);
     if (this.selectedEmitterId === emitterId) {
       this.selectedEmitterId = this.emitterOrder[0] ?? null;
@@ -838,6 +894,7 @@ export const volumeEmitterSceneOps = {
     record.selectedPrimitiveIds = [...new Set(selectedPrimitiveIds)]
       .filter((id) => supported.has(id));
     this.repackEmitterSamples();
+    syncFloorFilmPresentation(this);
     if (this.controlsSnapshot.collisionSourceMode === 'combustible') {
       this.markCollisionDirty('sélection combustible modifiée');
     }
@@ -856,6 +913,8 @@ export const volumeEmitterSceneOps = {
       record.settings.extinguishAt,
     ].join('|');
     record.settings = sanitizeEmitterSettings({ ...record.settings, ...patch });
+    if ('floorFilmSource' in patch) syncFloorFilmPresentation(this);
+    if ('woodVfxSource' in patch) syncWoodVfxSources(this);
     const nextTimeline = [
       record.settings.timelineEnabled,
       record.settings.igniteAt,
@@ -878,9 +937,15 @@ export const volumeEmitterSceneOps = {
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
     record.material = sanitizeSurfaceMaterialAuthorState(patch, record.material);
+    if (record.settings.woodVfxSource) {
+      syncWoodVfxSources(this);
+      this.updateEmitterUniforms(record);
+    }
     this.bumpEmitterSceneRevision();
     this.emitEmitterInfo();
-    this.onStatus?.(`${record.catalog.name} · matière ${record.material.presetId} préparée (non simulée).`);
+    this.onStatus?.(record.settings.woodVfxSource
+      ? `${record.catalog.name} · matière modifiée · Repréparer la séquence VFX.`
+      : `${record.catalog.name} · matière ${record.material.presetId} préparée (non simulée).`);
     return this.getEmitterSceneInfo();
   },
 
@@ -899,8 +964,18 @@ export const volumeEmitterSceneOps = {
 
   applyEmitterLifecycleRuntime(this: VolumeEngineCoreHost, record: VolumeEmitterRecord, runtime: EmitterLifecycleRuntime) {
     if (!record || !runtime) return;
+    if (record.settings.floorFilmSource && runtime.state !== record.lifecycle) {
+      if (runtime.state === 'igniting') this.igniteAuthoredFloorFilm(record);
+      if (runtime.state === 'extinguishing') this.stopAuthoredFloorFilm(record);
+    }
     record.lifecycle = runtime.state;
     record.envelope = runtime.envelope;
+    if (record.settings.woodVfxSource && record.woodVfxState
+      && (runtime.state === 'extinguishing' || runtime.state === 'off')) {
+      // User stop also takes effect in pause, without spending stock or time.
+      record.woodVfxState.stopped = true;
+      record.woodVfxState.gains.fill(0);
+    }
     if ('state' in record) delete record.state;
   },
 
@@ -1026,6 +1101,16 @@ export const volumeEmitterSceneOps = {
       record.requestedSampleCount = record.settings.surfaceSampleCount;
       record.selectedPrimitiveIds = [...sampleSet.selectedPrimitiveIds];
       record.info = createEmitterModelInfo(record.catalog, sampleSet, allocated);
+      if (sampleSet.sampleCount > 0) {
+        record.emissionLocalBounds.set(
+          new THREE.Vector3(...sampleSet.boundsMinimum),
+          new THREE.Vector3(...sampleSet.boundsMaximum),
+        );
+      } else {
+        record.emissionLocalBounds.makeEmpty();
+      }
+      // Selection changes invalidate the cached source extent even at a stable pose.
+      this.updateEmitterSpatialMetadata(record, { force: true });
       if (sampleSet.selectedArea > MAX_EMISSION_SURFACE_AREA) {
         record.info.warnings.push(
           `Aire ${sampleSet.selectedArea.toFixed(2)} plafonnée à ${MAX_EMISSION_SURFACE_AREA} dans le shader d’émission.`,
@@ -1047,6 +1132,8 @@ export const volumeEmitterSceneOps = {
         `Budget surfacique partagé : ${this.totalRequestedSurfaceSamples.toLocaleString('fr-FR')} points demandés pour ${this.surfaceSampleCapacity.toLocaleString('fr-FR')} disponibles.`,
       ]
       : [];
+    syncWoodVfxSources(this);
+    this.updateAllEmitterUniforms();
     return this.totalSurfaceSampleCount;
   },
 
@@ -1117,7 +1204,7 @@ export const volumeEmitterSceneOps = {
             ...record.material,
             overrides: { ...record.material.overrides },
           },
-          settings: { ...record.settings },
+          settings: sanitizeEmitterSettings(record.settings),
           lifecycle: record.lifecycle,
           envelope: record.envelope,
           sampleOffset: record.sampleOffset,
@@ -1140,6 +1227,8 @@ export const volumeEmitterSceneOps = {
           },
           timelineIgniteTriggered: record.timelineIgniteTriggered,
           timelineExtinguishTriggered: record.timelineExtinguishTriggered,
+          ...floorFilmObservation(this, record),
+          ...woodVfxObservation(record),
         }];
       });
     if (this.combinedEmitterBounds.isEmpty()) {
@@ -1156,7 +1245,7 @@ export const volumeEmitterSceneOps = {
       sampleCapacity: this.surfaceSampleCapacity,
       allocatedSamples: this.totalSurfaceSampleCount,
       requestedSamples: this.totalRequestedSurfaceSamples,
-      activeEmitterCount: emitters.filter((emitter) => emitter.envelope > 0.0001).length,
+      activeEmitterCount: emitters.filter(isEmitterSourceActive).length,
       timelineTime: this.simulationTime,
       timelineClearTriggered: this.timelineClearTriggered,
       combinedBoundsSize: [
@@ -1191,7 +1280,7 @@ export const volumeEmitterSceneOps = {
           ...record.material,
           overrides: { ...record.material.overrides },
         },
-        settings: { ...record.settings },
+        settings: sanitizeEmitterSettings(record.settings),
         lifecycle: record.lifecycle,
         envelope: record.envelope,
         speed: record.speed,
@@ -1199,6 +1288,8 @@ export const volumeEmitterSceneOps = {
         allocatedSampleCount: record.allocatedSampleCount,
         timelineIgniteTriggered: record.timelineIgniteTriggered,
         timelineExtinguishTriggered: record.timelineExtinguishTriggered,
+        ...floorFilmObservation(this, record),
+        ...woodVfxObservation(record),
       };
     });
     return {
@@ -1207,7 +1298,7 @@ export const volumeEmitterSceneOps = {
       selectedEmitterId: this.selectedEmitterId,
       allocatedSamples: this.totalSurfaceSampleCount,
       requestedSamples: this.totalRequestedSurfaceSamples,
-      activeEmitterCount: emitters.filter((emitter) => emitter.envelope > 0.0001).length,
+      activeEmitterCount: emitters.filter(isEmitterSourceActive).length,
       timelineTime: this.simulationTime,
       timelineClearTriggered: this.timelineClearTriggered,
       warnings: [...this.emitterSceneWarnings],
@@ -1240,6 +1331,10 @@ export const volumeEmitterSceneOps = {
         emitter.speed.toFixed(6),
         emitter.timelineIgniteTriggered ? 1 : 0,
         emitter.timelineExtinguishTriggered ? 1 : 0,
+        emitter.floorFilmSourceState ?? '',
+        emitter.floorFilmStockFraction?.toFixed(6) ?? '',
+        emitter.woodVfxPhase ?? '',
+        emitter.woodVfxStockFraction?.toFixed(6) ?? '',
         ...emitter.transform.position.map((value) => value.toFixed(6)),
         ...emitter.transform.quaternion.map((value) => value.toFixed(6)),
         ...emitter.transform.scale.map((value) => value.toFixed(6)),
@@ -1298,9 +1393,22 @@ export const volumeEmitterSceneOps = {
       Math.max(record.localSize.x, record.localSize.y, record.localSize.z) * 0.5,
     );
     record.worldCenter.copy(record.localCenter).applyMatrix4(record.root.matrixWorld);
+    // Keep whole-object bounds for framing, collisions and domain clamping.
+    // The fallback volume source and fire light follow only selected surfaces.
+    if (record.emissionLocalBounds) {
+      record.emissionWorldBounds.copy(record.emissionLocalBounds).applyMatrix4(record.root.matrixWorld);
+      record.emissionWorldBounds.getCenter(record.emissionWorldCenter);
+      record.emissionWorldBounds.getSize(record.emissionWorldSize);
+      record.emissionRadius = record.emissionWorldBounds.isEmpty() ? 0 : Math.max(0.25,
+        record.emissionWorldSize.x * 0.5, record.emissionWorldSize.y * 0.5, record.emissionWorldSize.z * 0.5);
+    }
     if (record.pointLight) {
-      record.pointLight.position.copy(record.localCenter);
-      record.pointLight.position.y = Math.max(0.35, record.localCenter.y);
+      if (record.emissionLocalBounds && !record.emissionLocalBounds.isEmpty()) {
+        record.emissionLocalBounds.getCenter(record.pointLight.position);
+      } else {
+        record.pointLight.position.copy(record.localCenter);
+      }
+      record.pointLight.position.y = flamePointLightLocalY(record.pointLight.position.y);
     }
     record.spatialMetadataReady = true;
   },
@@ -1308,7 +1416,10 @@ export const volumeEmitterSceneOps = {
   updateEmitterUniforms(this: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
     if (!record?.uMatrix) return;
     const masterActivity = this.controlsSnapshot.emissionEnabled ? 1 : 0;
-    const activity = THREE.MathUtils.clamp(record.envelope * masterActivity, 0, 1);
+    const activity = THREE.MathUtils.clamp(record.envelope * masterActivity, 0, 1)
+      * (record.settings.floorFilmSource ? 0 : 1)
+      * (record.settings.woodVfxSource && (!this.interactiveMaterialsEnabled || !woodVfxHasEmission(record)) ? 0 : 1)
+      * (record.allocatedSampleCount > 0 ? 1 : 0);
     record.root.updateMatrixWorld(true);
     record.uMatrix.value.copy(record.root.matrixWorld);
     record.uSampleOffset.value = record.sampleOffset;
@@ -1323,17 +1434,26 @@ export const volumeEmitterSceneOps = {
       MAX_EMISSION_SURFACE_AREA,
     );
     record.uEmissionRate.value = record.settings.surfaceEmissionRate;
-    record.uEnvelope.value = activity;
+    record.uEnvelope.value = record.settings.directionalSource ? 0 : activity;
     record.uSpeed.value = record.speed;
     record.uMotionBoost.value = record.settings.motionBoost;
+    const gains = record.woodVfxState?.gains;
+    record.uWoodEmissionGains?.value?.set?.(
+      record.settings.woodVfxSource ? (gains?.[0] ?? 0) : 1,
+      record.settings.woodVfxSource ? (gains?.[1] ?? 0) : 1,
+      record.settings.woodVfxSource ? (gains?.[2] ?? 0) : 1,
+      record.settings.woodVfxSource ? (gains?.[3] ?? 0) : 1,
+    );
+    if (record.uWoodDoseScale) record.uWoodDoseScale.value = record.settings.woodVfxSource ? WOOD_VFX_SURFACE_DOSE_GAIN : 1;
 
     const windSlot = this.emitterWindSlots[record.slot];
     if (windSlot) {
+      const sourceCenter = record.emissionWorldCenter ?? record.worldCenter;
       windSlot.centerRadius.value.set(
-        record.worldCenter.x,
-        record.worldCenter.y,
-        record.worldCenter.z,
-        record.radius,
+        sourceCenter.x,
+        sourceCenter.y,
+        sourceCenter.z,
+        record.emissionRadius ?? record.radius,
       );
       windSlot.velocityStrength.value.set(
         record.velocity.x,
@@ -1344,16 +1464,16 @@ export const volumeEmitterSceneOps = {
       // Slot volumetric seed must track inspector density / T° / débit.
       if (windSlot.emissionInject?.value) {
         windSlot.emissionInject.value.set(
-          record.settings.smokeDensity,
-          record.settings.temperature,
-          record.settings.surfaceEmissionRate,
+          record.settings.woodVfxSource ? 0 : record.settings.smokeDensity,
+          record.settings.woodVfxSource ? 0 : record.settings.temperature,
+          record.settings.woodVfxSource ? 0 : record.settings.surfaceEmissionRate,
         );
       }
-      windSlot.activity.value = activity;
+      windSlot.activity.value = record.settings.directionalSource ? 0 : activity;
     }
   },
 
-  updateAllEmitterUniforms(this: VolumeEngineCoreHost) {
+  updateAllEmitterUniforms(this: VolumeEngineCoreHost, time = this.simulationTime) {
     const occupiedSlots = new Set<number>();
     for (const record of this.emitters.values()) {
       occupiedSlots.add(record.slot);
@@ -1366,6 +1486,7 @@ export const volumeEmitterSceneOps = {
       slot.emissionInject?.value?.set?.(0, 0, 0);
       slot.activity.value = 0;
     });
+    if(this.directionalSourceSlots)syncDirectionalSources(this,time);
   },
 
   processEmitterTimeline(this: VolumeEngineCoreHost, controls: VolumeControls, nextTime: number) {
@@ -1407,7 +1528,7 @@ export const volumeEmitterSceneOps = {
         ),
       );
     }
-    this.updateAllEmitterUniforms();
+    this.updateAllEmitterUniforms(nextTime);
   },
 
   resetEmitterTimelineState(this: VolumeEngineCoreHost) {

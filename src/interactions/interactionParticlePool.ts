@@ -146,11 +146,11 @@ function writeParticle(
     if (stroke.kind === 'flamethrower') {
       const stream = clamp(finiteOr(stroke.streamLength, radius * 6), 0.6, 14);
       const along = stream * (random01(stroke.seed, pointIndex, particleIndex, 4) ** 0.62);
-      const spread = (0.04 + along / stream * 0.22) * radius;
+      const spread = (0.03 + along / stream * 0.55) * radius;
       pool.positions[positionOffset] += jet.x * along + jitterX * spread * 8;
       pool.positions[positionOffset + 1] += jet.y * along + 0.02;
       pool.positions[positionOffset + 2] += jet.z * along + jitterZ * spread * 8;
-      const jetSpeed = (6.8 + speedNoise * 4.4) * Math.sqrt(amount) * emberScale;
+      const jetSpeed = (16.5 + speedNoise * 7.5) * Math.sqrt(amount) * emberScale;
       pool.velocities[velocityOffset] = jet.x * jetSpeed + jitterX * 3.4 + driftNoise * 0.45;
       pool.velocities[velocityOffset + 1] = jet.y * jetSpeed + 0.12 * emberScale;
       pool.velocities[velocityOffset + 2] = jet.z * jetSpeed + jitterZ * 3.4 - driftNoise * 0.32;

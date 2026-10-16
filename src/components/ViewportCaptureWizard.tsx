@@ -2,7 +2,7 @@
  * 3-click HQ still wizard (B4). User-triggered only — not a per-frame path.
  * Step 3 chooses still size/framing or the existing flipbook bake.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { VIEWPORT_CAPTURE_STEPS } from './viewportCapture';
 import {
   clampCaptureRaySteps,
@@ -37,6 +37,7 @@ export interface ViewportCaptureWizardProps {
   onSeedChange: (seed: number) => void;
   onRayStepsChange: (steps: number) => void;
   onClose: () => void;
+  onCancelExport?: () => void;
   onExport: (still: StillImageExportRequest) => void;
   initialKind?: CaptureExportKind;
   onExportFlipbook: (options: DeterministicBakeOptions) => void;
@@ -87,10 +88,16 @@ export function ViewportCaptureWizard({
   onExport,
   initialKind = 'still',
   onExportFlipbook,
+  onCancelExport,
 }: ViewportCaptureWizardProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')?.focus();
+  }, [step]);
   const [exportKind, setExportKind] = useState<CaptureExportKind>(initialKind);
   const [frameCount, setFrameCount] = useState(16);
   const [fps, setFps] = useState(24);
+  const [animationOutput, setAnimationOutput] = useState<'atlas' | 'sequence'>('atlas');
   const [sizePreset, setSizePreset] = useState<StillImageSizePresetId>('canvas');
   const [customWidth, setCustomWidth] = useState(1920);
   const [customHeight, setCustomHeight] = useState(1080);
@@ -152,13 +159,21 @@ export function ViewportCaptureWizard({
 
   return (
     <form
+      ref={formRef}
       className="viewport-capture-wizard"
       aria-label="Capture haute qualité"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || (busy && !onCancelExport)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (busy) onCancelExport?.(); else onClose();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
+        if (busy) return;
         if (step === 'export') {
           if (exportKind === 'flipbook') {
-            onExportFlipbook({ frameCount, fps, seed });
+            onExportFlipbook({ frameCount, fps, seed, output: animationOutput });
             return;
           }
           const currentSource = readViewportSize();
@@ -224,7 +239,7 @@ export function ViewportCaptureWizard({
               onChange={(event) => setExportKind(event.currentTarget.value as CaptureExportKind)}
             >
               <option value="still">Image unique</option>
-              <option value="flipbook">Flipbook atlas</option>
+              <option value="flipbook">Animation</option>
             </select>
           </label>
           {exportKind === 'flipbook' && (
@@ -276,12 +291,20 @@ export function ViewportCaptureWizard({
                   />
                 </label>
               </div>
+              <label className="viewport-capture-wizard__field">
+                <span>Sortie animée</span>
+                <select aria-label="Sortie animée" value={animationOutput}
+                  onChange={(event) => setAnimationOutput(event.currentTarget.value === 'sequence' ? 'sequence' : 'atlas')}>
+                  <option value="atlas">Atlas PNG + JSON</option>
+                  <option value="sequence">Séquence PNG (ZIP)</option>
+                </select>
+              </label>
               <p className="viewport-capture-wizard__summary">
-                Seed {seed} · {frameCount} images · {fps} i/s · pixels du canvas.
-                Bake à la demande, scène restaurée, PNG atlas + JSON.
-                Méthode deterministic-png-alpha-flipbook-v1. Alpha = plaque noire
-                heuristique. Pas d’EXR ni de VDB. Les pas HQ ne s’appliquent pas.
-                La seed ne fige pas toute la scène.
+                {frameCount} images · {fps} i/s · {(frameCount / fps).toFixed(2)} s de lecture.
+                {animationOutput === 'sequence'
+                  ? ' Un ZIP contient les PNG numérotés et leur cadence. Limite de 256 Mio.'
+                  : ' Un atlas PNG et un fichier JSON conservent les images et leur cadence.'}
+                {' Fond transparent estimé depuis un rendu sur noir. La scène revient à son état de départ.'}
               </p>
             </>
           )}
@@ -386,7 +409,7 @@ export function ViewportCaptureWizard({
             Seed {seed} · {raySteps} pas · {output.width}×{output.height} · {still.framing}.
             Aperçu du cadrage seulement, pas le still HQ.
             {still.alphaMethod
-              ? ' Alpha = plaque noire heuristique, pas l’alpha du volume.'
+              ? ' Les décors gardent leur opacité. Le rendu des flammes peut varier sur un fond clair.'
               : ' PNG opaque. La seed ne fige pas toute la scène.'}
           </p>
             </>
@@ -397,13 +420,14 @@ export function ViewportCaptureWizard({
         <button
           type="button"
           className="text-button"
-          onClick={() => (previous === null ? onClose() : onStepChange(previous))}
+          disabled={busy && !onCancelExport}
+          onClick={() => busy ? onCancelExport?.() : (previous === null ? onClose() : onStepChange(previous))}
         >
-          {previous === null ? 'Annuler' : 'Retour'}
+          {busy && onCancelExport ? 'Annuler l’export' : previous === null ? 'Annuler' : 'Retour'}
         </button>
         <button type="submit" className="secondary-button" disabled={busy}>
           {step === 'export'
-            ? (busy ? 'Export…' : exportKind === 'flipbook' ? 'Exporter flipbook' : 'Exporter PNG')
+            ? (busy ? 'Export…' : exportKind === 'flipbook' ? (animationOutput === 'sequence' ? 'Exporter séquence PNG' : 'Exporter flipbook') : 'Exporter PNG')
             : 'Suivant'}
         </button>
       </div>

@@ -25,12 +25,23 @@
  *    3D textures, velocity warp and procedural detail twice.
  * 4. Opaque-ray termination — front-to-back transmittance rays stop once all
  *    channels fall below 0.5 %, bounding the omitted residual contribution.
+ * 5. Density-based extinction in transmittance mode: dark/unlit smoke must
+ *    still obscure the plate. The legacy light-dependent law stays available.
+ * 6. Domain slab intersection: transmittance rays spend their steps inside
+ *    the active volume, rather than between the camera and the box. No new
+ *    samples/readbacks; the legacy segment remains the rollback.
+ *
+ * 7. Empty analytic-light scope: transmittance still evaluates the medium
+ *    when no light is present. The public lighting context runs emission and
+ *    opacity without inventing a lamp; legacy retains the upstream guard.
  *
  * Omission: upstream `directRectArea()` needs `LTC_Evaluate_Volume`, which is
  * not part of the public three/tsl surface. Flame Lab has no rect-area
  * lights; the base `LightingModel` no-op is inherited instead.
  */
 import { LightingModel, VolumeNodeMaterial } from 'three/webgpu';
+import { clipVolumeRaySegment, opaqueRaySegmentFraction, VOLUME_RAY_PARALLEL_EPSILON } from './volumeRayBounds';
+import { homogeneousSegmentWeight } from './flameRadiativeTransfer';
 import {
   Break,
   If,
@@ -40,10 +51,14 @@ import {
   cameraPosition,
   cameraViewMatrix,
   diffuseColor,
+  emissive,
+  lightingContext,
+  materialEmissive,
   float,
   linearDepth,
   modelRadius,
   positionWorld,
+  perspectiveDepthToViewZ,
   property,
   uniform,
   vec3,
@@ -70,22 +85,53 @@ export class FlameVolumetricLightingModel extends LightingModel {
     // the object to the camera if it is far away. (Upstream comment.)
     const isFrontToBack = property('bool');
 
-    If(cameraPosition.sub(positionWorld).length().greaterThan(modelRadius.mul(2)), () => {
-      startPos.assign(cameraPosition);
-      endPos.assign(positionWorld);
-      isFrontToBack.assign(true);
-    }).Else(() => {
-      startPos.assign(positionWorld);
-      endPos.assign(cameraPosition);
-      isFrontToBack.assign(false);
-    });
+    const historicalDirection = () => {
+      If(cameraPosition.sub(positionWorld).length().greaterThan(modelRadius.mul(2)), () => {
+        startPos.assign(cameraPosition);
+        endPos.assign(positionWorld);
+        isFrontToBack.assign(true);
+      }).Else(() => {
+        startPos.assign(positionWorld);
+        endPos.assign(cameraPosition);
+        isFrontToBack.assign(false);
+      });
+    };
+    const sceneDepth = material.depthNode !== null ? material.depthNode.toVar() : null;
+    if (transmittanceComposite && material.flameDepthRefinementNode) {
+      If(material.flameDepthRefinementNode.greaterThan(0.5), () => {
+        startPos.assign(cameraPosition);
+        endPos.assign(positionWorld);
+        isFrontToBack.assign(true);
+        if (sceneDepth) {
+          const startViewZ = cameraViewMatrix.mul(vec4(startPos, 1)).z;
+          const endViewZ = cameraViewMatrix.mul(vec4(endPos, 1)).z;
+          const fraction = opaqueRaySegmentFraction(startViewZ, endViewZ,
+            perspectiveDepthToViewZ(sceneDepth, cameraNear, cameraFar), { float, If });
+          endPos.assign(startPos.add(endPos.sub(startPos).mul(fraction)));
+        }
+      }).Else(historicalDirection);
+    } else historicalDirection();
+
+    if (transmittanceComposite && material.flameBoundsMinNode && material.flameBoundsMaxNode) {
+      const segment = endPos.sub(startPos).toVar();
+      const { entry, exit } = clipVolumeRaySegment(
+        startPos, segment, material.flameBoundsMinNode, material.flameBoundsMaxNode,
+        { float, If },
+      );
+      // Capture the original start before either endpoint is assigned.
+      const origin = startPos.toVar();
+      startPos.assign(origin.add(segment.mul(entry)));
+      endPos.assign(origin.add(segment.mul(exit)));
+    }
 
     const viewVector = endPos.sub(startPos);
 
     const steps = uniform('int').onRenderUpdate(({ material: currentMaterial }) => currentMaterial.steps);
     const stepSize = viewVector.length().div(steps).toVar();
 
-    const rayDir = viewVector.normalize().toVar();
+    const rayDir = transmittanceComposite
+      ? viewVector.div(viewVector.length().max(VOLUME_RAY_PARALLEL_EPSILON)).toVar()
+      : viewVector.normalize().toVar();
 
     const distTravelled = float(0.0).toVar();
     const transmittance = vec3(1).toVar();
@@ -98,10 +144,16 @@ export class FlameVolumetricLightingModel extends LightingModel {
     // Opaque scene depth is constant for this fragment. Materialize it once
     // before the march instead of sampling the depth texture at every step.
     if (material.depthNode !== null) {
-      builder.context.sceneDepthNode = linearDepth(material.depthNode).toVar();
+      builder.context.sceneDepthNode = linearDepth(sceneDepth).toVar();
     }
 
-    Loop(steps, () => {
+    const marchSteps = steps.toVar();
+    if (transmittanceComposite && material.flameDepthRefinementNode) {
+      If(material.flameDepthRefinementNode.greaterThan(0.5).and(stepSize.equal(0)), () => {
+        marchSteps.assign(0);
+      });
+    }
+    Loop(marchSteps, () => {
       const positionRay = startPos.add(rayDir.mul(distTravelled));
       const positionViewRay = cameraViewMatrix.mul(vec4(positionRay, 1)).xyz;
 
@@ -128,17 +180,22 @@ export class FlameVolumetricLightingModel extends LightingModel {
       let scatteringNode;
       let scatteringEmissiveNode;
       let volumeSample;
+      let flameOpticalSample;
 
       if (material.flameSampleNode) {
         volumeSample = material.flameSampleNode({ positionRay }).toVar();
+      }
+      if (material.flameOpticalNode) {
+        flameOpticalSample = material.flameOpticalNode({ positionRay }).toVar();
       }
 
       if (material.scatteringNode) {
         scatteringNode = material.scatteringNode({ positionRay, volumeSample });
       }
 
-      if (material.scatteringEmissiveNode) {
-        scatteringEmissiveNode = material.scatteringEmissiveNode({ positionRay, volumeSample });
+      const emissionNode = material.flameReconstructedEmissionNode ?? material.scatteringEmissiveNode;
+      if (emissionNode) {
+        scatteringEmissiveNode = emissionNode({ positionRay, volumeSample, flameOpticalSample });
       }
 
       super.start(builder);
@@ -153,13 +210,30 @@ export class FlameVolumetricLightingModel extends LightingModel {
         stepLight.addAssign(scatteringEmissiveNode.mul(0.01));
       }
 
-      // beer's law
-      const falloff = scatteringDensity.mul(0.01).negate().mul(stepSize).exp();
+      // Extinction is a property of the medium, not the lamps. Upstream uses
+      // incident radiance here: an unlit cloud then becomes transparent.
+      // This coefficient is an artistic world-unit scale, not calibrated physics.
+      // Rollback: compositeMode='legacy' retains the upstream law.
+      const extinction = transmittanceComposite && volumeSample
+        ? vec3(volumeSample.x.max(0).mul(0.25))
+        : scatteringDensity.mul(0.01);
+      const sigma = extinction.toVar();
+      if (transmittanceComposite && flameOpticalSample) sigma.addAssign(flameOpticalSample.y);
+      const tau = sigma.mul(stepSize).toVar();
+      const falloff = tau.negate().exp();
+      const integralWeight = vec3(stepSize).toVar();
+      if (transmittanceComposite && material.flameOpticalActiveNode) {
+        If(material.flameOpticalActiveNode.greaterThan(0.5), () => {
+          // (1-exp(-sigma*ds))/sigma, with the small-tau series avoiding
+          // cancellation. Transparent cells retain the exact ds limit.
+          integralWeight.assign(homogeneousSegmentWeight(sigma, stepSize));
+        });
+      }
 
       If(isFrontToBack, () => {
-        outgoingRayLight.addAssign(stepLight.mul(transmittance).mul(stepSize));
+        outgoingRayLight.addAssign(stepLight.mul(transmittance).mul(integralWeight));
       }).Else(() => {
-        outgoingRayLight.assign(outgoingRayLight.mul(falloff).add(stepLight.mul(stepSize)));
+        outgoingRayLight.assign(outgoingRayLight.mul(falloff).add(stepLight.mul(integralWeight)));
       });
 
       transmittance.mulAssign(falloff);
@@ -241,7 +315,34 @@ export class FlameVolumeMaterial extends VolumeNodeMaterial {
   constructor(parameters) {
     super(parameters);
     this.flameCompositeMode = 'legacy';
+    // Internal shader-build rollback; no scene format or UI option.
+    this.flameEvaluateEmptyLights = true;
     this.flameSampleNode = null;
+    this.flameOpticalNode = null;
+    this.flameOpticalActiveNode = null;
+    this.flameDepthRefinementNode = null;
+    this.flameBoundsMinNode = null;
+    this.flameBoundsMaxNode = null;
+  }
+
+  setupLighting(builder) {
+    const lightsNode = this.lightsNode || builder.lightsNode;
+    if (this.flameCompositeMode !== 'transmittance' || !this.flameEvaluateEmptyLights
+      || this.lights !== true || !lightsNode || lightsNode.getScope().hasLights) {
+      return super.setupLighting(builder);
+    }
+
+    // r185 NodeMaterial skips its lighting context when both light lists are
+    // empty. A medium still emits and absorbs in that case. Keep the public
+    // context (including material lightings/backdrop) and its emissive tail.
+    let outgoing = lightingContext(lightsNode, this.setupLightingModel(builder),
+      this.setupMaterialLightings(builder), this.backdropNode, this.backdropAlphaNode);
+    if ((this.emissiveNode && this.emissiveNode.isNode === true)
+      || (builder.material.emissive && builder.material.emissive.isColor === true)) {
+      emissive.assign(vec3(this.emissiveNode || materialEmissive));
+      outgoing = outgoing.add(emissive);
+    }
+    return outgoing;
   }
 
   setupLightingModel() {

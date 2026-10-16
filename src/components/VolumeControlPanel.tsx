@@ -225,6 +225,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
           {visibleCategory === 'emitters' && (
             <>
               <VolumeSelectionInspector
+                disabled={props.sceneBusy}
                 emitter={
                   props.emitterScene.emitters.find(
                     (item) => item.id === props.emitterScene.selectedEmitterId,
@@ -271,7 +272,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
           )}
         </PanelCategoryBody>
         {visibleCategory === 'simulation' && (
-          <VolumeSimulationCategory {...props} audienceMode={audienceMode} />
+          <VolumeSimulationCategory {...props} audienceMode={audienceMode} disabled={props.sceneBusy || props.collisionValidationBusy || props.apertureCalibrationBusy || props.geometricApertureBusy || props.smallCellStudyBusy || props.smallCellGpuRhsBusy || props.ownershipCsrBusy || props.pressureConvergenceBusy || props.rigidMotionCampaignBusy || props.rigidMotionDiagnosticBusy || props.browserBaselineBusy} />
         )}
       </div>
       </div>

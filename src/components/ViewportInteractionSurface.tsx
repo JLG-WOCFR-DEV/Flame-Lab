@@ -3,7 +3,6 @@ import {
   useEffect,
   useEffectEvent,
   useRef,
-  type CSSProperties,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -14,12 +13,14 @@ import {
   interactionPointForFlamethrower,
   normalizeInteractionDirection,
   quantizeWorldPoint,
+  retargetInteractionStroke,
   type InteractionStrokeV1,
   type VolumeInteractionHit,
   type VolumeInteractionSettings,
   type VolumeInteractionTool,
 } from '../interactions/interactionStroke';
 import type { VolumeFireViewportHandle } from './VolumeFireViewport';
+import { useViewportInteractionPreview } from './ViewportInteractionPreview';
 
 interface ViewportInteractionSurfaceProps {
   tool: VolumeInteractionTool;
@@ -34,7 +35,7 @@ const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string
   ignition: 'Cliquez et maintenez sur un objet, le sol ou une flaque pour l’allumer. ⌥ ou clic droit contrôle la caméra.',
   water: 'Tracez au sol pour laisser une flaque visuelle et refroidir. Pas d’extinction physique. ⌥ ou clic droit contrôle la caméra.',
   'liquid-fuel': 'Tracez au sol : le film apparaît sous le curseur. Allumez-le ensuite pour que la flamme avance. ⌥ ou clic droit contrôle la caméra.',
-  flamethrower: 'Cliquez et maintenez vers le sol ou un objet. Le jet part de la vue et allume le carburant à l’impact. ⌥ ou clic droit contrôle la caméra.',
+  flamethrower: 'Cliquez et maintenez vers le sol ou un objet. Le jet part de la vue, reste collimaté, puis s’écrase à l’impact. ⌥ ou clic droit contrôle la caméra.',
 };
 
 const TOOL_LIVE_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
@@ -57,6 +58,7 @@ function withStrokeAim(
   tool: Exclude<VolumeInteractionTool, 'select'>,
   hit: VolumeInteractionHit,
 ): InteractionStrokeV1 {
+  stroke = retargetInteractionStroke(stroke, hit);
   const direction = normalizeInteractionDirection(hit.direction) ?? stroke.direction;
   if (tool !== 'flamethrower') {
     return direction ? { ...stroke, direction } : stroke;
@@ -94,24 +96,19 @@ export function ViewportInteractionSurface({
   onNotice,
 }: ViewportInteractionSurfaceProps) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
-  const previewRef = useRef<HTMLDivElement | null>(null);
+  const { hidePreview, renderPreview, schedulePreview, preview } = useViewportInteractionPreview(
+    surfaceRef, volumeRef, tool, settings.radius, disabled,
+  );
   const ownerPointerRef = useRef<number | null>(null);
   const strokeRef = useRef<InteractionStrokeV1 | null>(null);
   const committedPointCountRef = useRef(0);
   const strokeSerialRef = useRef(0);
-  const previewFrameRef = useRef<number | null>(null);
-  const pendingPreviewRef = useRef<{ clientX: number; clientY: number } | null>(null);
   const secondaryCameraGestureRef = useRef<{
     pointerId: number;
     surface: HTMLDivElement;
     lastClientX: number;
     lastClientY: number;
   } | null>(null);
-
-  const hidePreview = useCallback(() => {
-    const preview = previewRef.current;
-    if (preview) preview.hidden = true;
-  }, []);
 
   const cancelOwnedGesture = useCallback(() => {
     const owner = ownerPointerRef.current;
@@ -143,58 +140,20 @@ export function ViewportInteractionSurface({
     }
   }, []);
 
-  const renderPreview = useCallback((clientX: number, clientY: number) => {
-    const surface = surfaceRef.current;
-    const preview = previewRef.current;
-    const viewport = volumeRef.current;
-    if (!surface || !preview || !viewport?.isReady()) {
-      hidePreview();
-      return null;
-    }
-    const bounds = surface.getBoundingClientRect();
-    const hit = viewport.pickInteractionTarget(clientX, clientY);
-    const size = Math.round(30 + settings.radius * 48);
-    preview.hidden = false;
-    preview.dataset.valid = hit ? 'true' : 'false';
-    preview.style.width = `${size}px`;
-    preview.style.height = `${size}px`;
-    preview.style.transform = `translate3d(${clientX - bounds.left - size / 2}px, ${clientY - bounds.top - size / 2}px, 0)`;
-    return hit;
-  }, [hidePreview, settings.radius, volumeRef]);
-
-  const schedulePreview = useCallback((clientX: number, clientY: number) => {
-    pendingPreviewRef.current = { clientX, clientY };
-    if (previewFrameRef.current !== null) return;
-    previewFrameRef.current = window.requestAnimationFrame(() => {
-      previewFrameRef.current = null;
-      const pending = pendingPreviewRef.current;
-      pendingPreviewRef.current = null;
-      if (pending) renderPreview(pending.clientX, pending.clientY);
-    });
-  }, [renderPreview]);
+  const publishReadyNotice = useEffectEvent(() => {
+    if (tool !== 'select' && !disabled) onNotice(TOOL_READY_NOTICE[tool]);
+  });
 
   useEffect(() => {
     cancelOwnedGesture();
     finishSecondaryCameraGesture();
     hidePreview();
-    if (previewFrameRef.current !== null) {
-      window.cancelAnimationFrame(previewFrameRef.current);
-      previewFrameRef.current = null;
-    }
-    pendingPreviewRef.current = null;
-    if (tool !== 'select' && !disabled) onNotice(TOOL_READY_NOTICE[tool]);
+    publishReadyNotice();
     return () => {
       cancelOwnedGesture();
       finishSecondaryCameraGesture();
-      if (previewFrameRef.current !== null) window.cancelAnimationFrame(previewFrameRef.current);
-      previewFrameRef.current = null;
-      pendingPreviewRef.current = null;
     };
-  }, [cancelOwnedGesture, disabled, finishSecondaryCameraGesture, hidePreview, onNotice, tool]);
-
-  const publishReadyNotice = useEffectEvent(() => {
-    if (tool !== 'select' && !disabled) onNotice(TOOL_READY_NOTICE[tool]);
-  });
+  }, [cancelOwnedGesture, disabled, finishSecondaryCameraGesture, hidePreview, tool]);
 
   useEffect(() => {
     const cancel = () => {
@@ -350,7 +309,6 @@ export function ViewportInteractionSurface({
     onNotice(TOOL_READY_NOTICE[tool]);
   };
 
-  const previewStyle = { '--interaction-preview-radius': settings.radius } as CSSProperties;
   return (
     <div
       ref={surfaceRef}
@@ -367,7 +325,7 @@ export function ViewportInteractionSurface({
         if (ownerPointerRef.current === null && secondaryCameraGestureRef.current === null) hidePreview();
       }}
     >
-      <div ref={previewRef} className="viewport-interaction-preview" style={previewStyle} hidden />
+      {preview}
     </div>
   );
 }

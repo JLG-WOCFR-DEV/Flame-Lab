@@ -5,15 +5,26 @@
  * Pipeline: Planck spectral radiance → CIE 1931 XYZ (multi-lobe Gaussian
  * fits of the colour-matching functions, Wyman/Sloan/Shirley 2013) → linear
  * Rec.709. Each LUT entry is normalised to unit luminance (chromaticity
- * only): the flame's radiance ramp is already supplied by the shader's
- * bounded temperature response raised to the glow power, exactly as with
- * the artistic ramp, so both fire colour modes stay comparable in brightness.
+ * only). The shader applies a separate artistic cooling window so a cool
+ * deep red does not retain unit-luminance emission. This is VFX shading;
+ * model temperature is not a calibrated physical temperature.
  */
 
 export const BLACKBODY_LUT_METHOD = 'planck-xyz-rec709-v1' as const;
+export const BLACKBODY_COOLING_METHOD = 'artistic-blackbody-cooling-window-v1' as const;
+export const BLACKBODY_COOLING_START = 0.08;
+export const BLACKBODY_COOLING_END = 0.38;
 export const BLACKBODY_LUT_SIZE = 256;
 export const BLACKBODY_TEMPERATURE_MIN_K = 800;
 export const BLACKBODY_TEMPERATURE_MAX_K = 6500;
+
+/** CPU mirror of the shader's look-only emission window. Warm cores stay at 1. */
+export function blackbodyCoolingEmissionGain(temperatureLook: number): number {
+  if (!Number.isFinite(temperatureLook)) return 0;
+  const t = Math.min(1, Math.max(0, (temperatureLook - BLACKBODY_COOLING_START)
+    / (BLACKBODY_COOLING_END - BLACKBODY_COOLING_START)));
+  return t * t * (3 - 2 * t);
+}
 
 /** Piecewise Gaussian used by the CMF analytic fits. */
 function gaussian(x: number, mu: number, sigmaLow: number, sigmaHigh: number): number {

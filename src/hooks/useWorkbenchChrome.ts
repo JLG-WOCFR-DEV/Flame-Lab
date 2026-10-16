@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { VOLUME_LOOK_PRESETS } from '../workbench/lookPresets';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { CommandPaletteItem } from '../components/CommandPalette';
 import {
   cyclePlanarDebugView,
@@ -8,13 +9,19 @@ import {
 } from '../components/debugViewCycle';
 import {
   VOLUME_BUDGET_PRESETS,
-  VOLUME_LOOK_PRESETS,
 } from '../components/volumeControlConfig';
 import {
   PLANAR_PERFORMANCE_KEYS,
   PLANAR_PERFORMANCE_VALUES,
 } from '../components/planarControlPresets';
-import type { BackendMode, FlameControls, VolumeControls, VolumeQuality } from '../types';
+import type { PlanarLabMode } from '../components/LiquidLab';
+import type { BackendMode, FlameControls, RuntimeStatus, VolumeControls, VolumeFieldMigrationMode, VolumeQuality } from '../types';
+import {
+  WORKSHOP_CHOICES,
+  currentWorkshop,
+  workshopStatusMessage,
+  type WorkshopId,
+} from '../app-shell/workshopTransition';
 import { VOLUME_REALISM_OPTIONS } from '../interactions/realism';
 import type { VolumeSceneWorkspace } from './useVolumeSceneWorkspace';
 import {
@@ -62,7 +69,14 @@ export interface UseWorkbenchChromeInput {
   updateVolumeControl: <Key extends keyof VolumeControls>(key: Key, value: VolumeControls[Key]) => void;
   setVolumeCaptureToken: (updater: (token: number) => number) => void;
   setPlanarResetToken?: (updater: (token: number) => number) => void;
+  setLiquidResetToken: (updater: (token: number) => number) => void;
   onCompareLookImages?: () => void;
+  onCompareTakes?: () => void;
+  planarLabMode: PlanarLabMode;
+  setPlanarLabMode: Dispatch<SetStateAction<PlanarLabMode>>;
+  volumeFieldMigrationMode: VolumeFieldMigrationMode;
+  setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
+  holdWorkshopNotice: (message: string) => void;
 }
 
 export function useWorkbenchChrome({
@@ -76,8 +90,16 @@ export function useWorkbenchChrome({
   updateVolumeControl,
   setVolumeCaptureToken,
   setPlanarResetToken,
+  setLiquidResetToken,
   onCompareLookImages,
+  onCompareTakes,
+  planarLabMode,
+  setPlanarLabMode,
+  volumeFieldMigrationMode,
+  setStatus,
+  holdWorkshopNotice,
 }: UseWorkbenchChromeInput) {
+  const liquidActive = !isVolume && planarLabMode === 'liquid';
   const [prefs, setPrefs] = useState<WorkbenchPreferences>(loadWorkbenchPreferences);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -85,6 +107,7 @@ export function useWorkbenchChrome({
   const [lookSlotsEpoch, setLookSlotsEpoch] = useState(0);
   const pointerActiveRef = useRef(false);
   const previousFocusRef = useRef<Element | null>(null);
+  const workshopFlightRef = useRef(false);
 
   useEffect(() => {
     const sync = () => setLookSlotsEpoch((n) => n + 1);
@@ -220,6 +243,54 @@ export function useWorkbenchChrome({
     setHelpOpen(false);
   }, []);
 
+  const replayOnboarding = useCallback(() => {
+    exitPresentation();
+    setCommandPaletteOpen(false);
+    setHelpOpen(false);
+    setPrefs((current) => ({ ...current, onboardingDismissed: false }));
+  }, [exitPresentation]);
+
+  const selectWorkshop = useCallback((next: WorkshopId): boolean => {
+    if (workshopFlightRef.current || busyAny) return false;
+    const from = currentWorkshop(backend, planarLabMode);
+    if (next === from) return false;
+    workshopFlightRef.current = true;
+    if (next === 'liquid') setProfilerDrawerOpen(false);
+    if (next === 'flame' || next === 'liquid') setPlanarLabMode(next);
+    const message = workshopStatusMessage(from, next, volumeFieldMigrationMode);
+    const targetBackend: BackendMode = next === 'volume' ? 'volume3d' : 'planar2d';
+    const announce = (keepError: boolean) => {
+      setStatus((previous) => {
+        if (keepError && previous.phase === 'error') return previous;
+        holdWorkshopNotice(message);
+        return { phase: 'ready', message };
+      });
+    };
+    const release = () => {
+      workshopFlightRef.current = false;
+    };
+    if (backend === targetBackend) {
+      announce(false);
+      release();
+      return true;
+    }
+    const pending = next === 'volume'
+      ? volumeWorkspace.actions.changeBackend('volume3d')
+      : volumeWorkspace.actions.changeBackend('planar2d');
+    void pending.then(() => announce(true)).finally(release);
+    return true;
+  }, [
+    backend,
+    busyAny,
+    holdWorkshopNotice,
+    planarLabMode,
+    setPlanarLabMode,
+    setProfilerDrawerOpen,
+    setStatus,
+    volumeFieldMigrationMode,
+    volumeWorkspace.actions,
+  ]);
+
   const commandPaletteCommands = useMemo((): CommandPaletteItem[] => {
     const items: CommandPaletteItem[] = [
       {
@@ -231,10 +302,18 @@ export function useWorkbenchChrome({
         run: openHelp,
       },
       {
+        id: 'replay-onboarding',
+        label: 'Revoir la prise en main',
+        group: 'Aide',
+        hint: 'Atelier actuel · 3 étapes',
+        keywords: ['tutoriel', 'guide', 'débuter'],
+        run: replayOnboarding,
+      },
+      {
         id: 'toggle-pause',
         label: (isVolume ? volumeControls.paused : planarControls.paused) ? 'Reprendre' : 'Pause',
         group: 'Simulation',
-        hint: 'Espace',
+        hint: liquidActive ? 'Hors du bac : Espace' : 'Espace',
         keywords: ['play', 'pause', 'lecture'],
         run: togglePause,
       },
@@ -416,6 +495,14 @@ export function useWorkbenchChrome({
         },
       },
       {
+        id: 'scene-compare-takes',
+        label: 'Comparer les prises',
+        group: 'Scène',
+        keywords: ['captures', 'sources', 'forces', 'ab'],
+        disabled: !isVolume,
+        run: () => onCompareTakes?.(),
+      },
+      {
         id: 'look-compare-images',
         label: 'Comparer les images A/B',
         group: 'Look',
@@ -437,20 +524,14 @@ export function useWorkbenchChrome({
           }
         },
       })),
-      {
-        id: 'backend-2d',
-        label: 'Basculer Planar 2D',
-        group: 'Backend',
-        disabled: busyAny || !isVolume,
-        run: () => { void volumeWorkspace.actions.changeBackend('planar2d'); },
-      },
-      {
-        id: 'backend-3d',
-        label: 'Basculer Volume 3D',
-        group: 'Backend',
-        disabled: busyAny || isVolume,
-        run: () => { void volumeWorkspace.actions.changeBackend('volume3d'); },
-      },
+      ...WORKSHOP_CHOICES.map((choice) => ({
+        id: `workshop-${choice.id}`,
+        label: choice.accessibleName,
+        group: 'Atelier',
+        keywords: ['atelier', 'backend', choice.id, choice.label.toLowerCase()],
+        disabled: busyAny || currentWorkshop(backend, planarLabMode) === choice.id,
+        run: () => { selectWorkshop(choice.id); },
+      })),
     ];
 
     if (isVolume) {
@@ -582,7 +663,7 @@ export function useWorkbenchChrome({
           label: 'Exporter la scène portable',
           group: 'Scène',
           hint: '⇧⌘S',
-          keywords: ['fichier', 'flame-scene', 'bundle'],
+          keywords: ['fichier', 'flame-scene', 'bundle', 'exporter'],
           disabled: busyAny,
           run: () => { void volumeWorkspace.actions.exportSceneBundle(false); },
         },
@@ -605,7 +686,7 @@ export function useWorkbenchChrome({
           id: 'capture',
           label: 'Capture HQ (défauts)',
           group: 'Rendu',
-          keywords: ['screenshot', 'png', 'seed'],
+          keywords: ['screenshot', 'png', 'seed', 'exporter', 'image'],
           disabled: presentationActive,
           run: () => setVolumeCaptureToken((token) => token + 1),
         },
@@ -613,7 +694,7 @@ export function useWorkbenchChrome({
           id: 'export-flipbook',
           label: 'Exporter un flipbook',
           group: 'Rendu',
-          keywords: ['flipbook', 'atlas', 'bake', 'png', 'sidecar'],
+          keywords: ['flipbook', 'atlas', 'bake', 'png', 'sidecar', 'exporter'],
           disabled: !isVolume || presentationActive,
           run: requestFlipbookWizard,
         },
@@ -692,6 +773,16 @@ export function useWorkbenchChrome({
           run: () => updateVolumeControl('qualityPolicy', 'fixed'),
         },
       );
+    } else if (liquidActive) {
+      items.push({
+        id: 'reset-liquid',
+        label: 'Réinitialiser le bac liquide',
+        group: 'Simulation',
+        hint: 'Rétablit la configuration initiale',
+        keywords: ['reset', 'vider', 'liquides'],
+        disabled: busyAny,
+        run: () => setLiquidResetToken((token) => token + 1),
+      });
     } else if (setPlanarResetToken) {
       items.push(
         {
@@ -715,11 +806,20 @@ export function useWorkbenchChrome({
       );
     }
 
-    return items;
+    return liquidActive ? items.filter((item) => (
+      item.group !== 'Look'
+      && item.group !== 'Diagnostics'
+      && item.id !== 'toggle-profiler'
+      && item.id !== 'mode-creation'
+      && item.id !== 'mode-lab'
+    )) : items;
   }, [
     busyAny,
     isVolume,
     openHelp,
+    replayOnboarding,
+    liquidActive,
+    setLiquidResetToken,
     planarControls.debugView,
     planarControls.paused,
     prefs.density,
@@ -730,6 +830,7 @@ export function useWorkbenchChrome({
     setPlanarResetToken,
     setVolumeCaptureToken,
     onCompareLookImages,
+    onCompareTakes,
     togglePause,
     togglePresentation,
     toggleProfilerDrawer,
@@ -741,6 +842,9 @@ export function useWorkbenchChrome({
     volumeWorkspace.history,
     volumeWorkspace.state.history.redoCount,
     volumeWorkspace.state.history.undoCount,
+    backend,
+    planarLabMode,
+    selectWorkshop,
   ]);
 
   const dismissOnboarding = useCallback(() => {
@@ -760,13 +864,13 @@ export function useWorkbenchChrome({
       const resolvedId = !isVolume && commandId === 'look-60hz'
         ? 'look-60hz-planar'
         : !isVolume && commandId === 'reset-runtime'
-          ? 'reset-planar'
+          ? liquidActive ? 'reset-liquid' : 'reset-planar'
           : commandId;
       const command = commandPaletteCommands.find((item) => item.id === resolvedId);
       if (!command || command.disabled) return;
       command.run();
     });
-  }, [commandPaletteCommands, dismissOnboarding, isVolume]);
+  }, [commandPaletteCommands, dismissOnboarding, isVolume, liquidActive]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -803,18 +907,23 @@ export function useWorkbenchChrome({
       }
 
       if (event.key === ' ' || event.code === 'Space') {
+        // Let native controls activate with Space instead of pausing the simulation.
+        if (event.defaultPrevented || (event.target instanceof Element
+          && event.target.closest('button, summary, a[href], [role="button"], [role="radio"], [role="tab"]'))) return;
         event.preventDefault();
         togglePause();
         return;
       }
 
       if (!meta && (event.key === 'l' || event.key === 'L')) {
+        if (liquidActive) return;
         event.preventDefault();
         toggleAudienceMode();
         return;
       }
 
       if (!meta && (event.key === 'p' || event.key === 'P')) {
+        if (liquidActive) return;
         event.preventDefault();
         if (!prefs.profilerDrawerOpen) dismissOnboarding();
         toggleProfilerDrawer();
@@ -823,6 +932,7 @@ export function useWorkbenchChrome({
 
       // N = next debug view (D is ZQSD right strafe — do not steal it on mode switch).
       if (!meta && (event.code === 'KeyN' || event.key === 'n' || event.key === 'N')) {
+        if (liquidActive) return;
         event.preventDefault();
         const delta = event.shiftKey ? -1 : 1;
         if (isVolume) {
@@ -882,6 +992,7 @@ export function useWorkbenchChrome({
     exitPresentation,
     helpOpen,
     isVolume,
+    liquidActive,
     prefs.profilerDrawerOpen,
     presentationActive,
     planarControls.debugView,
@@ -926,6 +1037,7 @@ export function useWorkbenchChrome({
     toggleDensity,
     setDebugLegendVisible,
     dismissOnboarding,
+    replayOnboarding,
     commandPaletteOpen,
     helpOpen,
     openHelp,
@@ -940,5 +1052,6 @@ export function useWorkbenchChrome({
     exitPresentation,
     paused,
     backend,
+    selectWorkshop,
   };
 }

@@ -11,12 +11,14 @@ import {
   EMPTY_VOLUME_METRICS,
 } from './app-shell/appRuntimeDefaults';
 import { buildAppShellProps } from './app-shell/buildAppShellProps';
+import { useAnnouncedRuntimeStatus } from './app-shell/workshopTransition';
 import {
   loadPlanarControls,
   savePlanarControls,
 } from './components/planarControlPersistence';
 import { DEFAULT_VOLUME_CONTROLS } from './components/volumeControlConfig';
 import type { FlameViewportHandle } from './components/FlameViewport';
+import type { PlanarLabMode } from './components/LiquidLab';
 import type { VolumeFireViewportHandle } from './components/VolumeFireViewport';
 import { parseVolumeBrowserBaselineQuery } from './diagnostics/browserBaseline';
 import { recordRuntimeEvent } from './diagnostics/runtimeProfiler';
@@ -41,7 +43,6 @@ import {
   isVolumeQuality,
   type BackendMode,
   type FlameControls,
-  type RuntimeStatus,
   type VolumeControls,
   type VolumeFieldMigrationMode,
   type VolumeQuality,
@@ -114,6 +115,8 @@ export function App() {
   const operations = useVolumeOperationController();
   const [backend, setBackend] = useState<BackendMode>('volume3d');
   const [planarControls, setPlanarControls] = useState<FlameControls>(loadPlanarControls);
+  const [planarLabMode, setPlanarLabMode] = useState<PlanarLabMode>('flame');
+  const [liquidResetToken, setLiquidResetToken] = useState(0);
   const [volumeControls, setVolumeControls] = useState<VolumeControls>(() => (
     controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, INITIAL_VOLUME_QUALITY)
   ));
@@ -129,10 +132,7 @@ export function App() {
   const [planarResetToken, setPlanarResetToken] = useState(0);
   const [volumeCaptureToken, setVolumeCaptureToken] = useState(0);
   const [viewportAppearance, setViewportAppearance] = useState<ViewportAppearance>(loadViewportAppearance);
-  const [status, setStatus] = useState<RuntimeStatus>({
-    phase: 'initializing',
-    message: 'Initialisation du GPU…',
-  });
+  const { status, setStatus, holdWorkshopNotice } = useAnnouncedRuntimeStatus();
 
   useEffect(() => {
     const deviceIssue = /GPUDevice perdu|Erreur WebGPU|out of memory|OOM/i.test(status.message);
@@ -229,7 +229,7 @@ export function App() {
     key: Key,
     value: VolumeControls[Key],
   ): void => {
-    volumeWorkspace.history.record(`Modifier ${String(key)}`, `control:${String(key)}`, 500);
+    volumeWorkspace.history.record(key === 'flowForces' ? 'Modifier les forces' : `Modifier ${String(key)}`, `control:${String(key)}`, 500);
     if (STRUCTURAL_VOLUME_CONTROL_KEYS.has(key) && volumeControls[key] !== value) {
       recordRuntimeEvent({
         kind: 'control',
@@ -298,7 +298,8 @@ export function App() {
   const workbench = useWorkbenchChrome({
     backend, isVolume, busyAny: operations.busy.any, planarControls, volumeControls,
     volumeWorkspace, updatePlanarControl, updateVolumeControl, setVolumeCaptureToken,
-    setPlanarResetToken, onCompareLookImages: lookImageComparison.run,
+    setPlanarResetToken, setLiquidResetToken, onCompareLookImages: lookImageComparison.run, onCompareTakes: lookImageComparison.takes.show,
+    planarLabMode, setPlanarLabMode, volumeFieldMigrationMode, setStatus, holdWorkshopNotice,
   });
   const operationView = { active: operations.activeOperation, busy: operations.busy };
 
@@ -312,6 +313,9 @@ export function App() {
         metricsStore,
         planarControls,
         planarResetToken,
+        planarLabMode,
+        liquidResetToken,
+        setLiquidResetToken,
         volumeControls,
         volumeQuality,
         volumeCaptureToken,

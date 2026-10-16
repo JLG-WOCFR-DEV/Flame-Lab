@@ -1,12 +1,12 @@
 import type { VolumeQuality } from '../types';
 
 // 6 vector RGBA16F fields (velocity ×2, dye ×2, MacCormack scratch, curl)
-// + 3 scalar r32float fields (divergence, pressure ×2). r16float is not
+// + 6 scalar r32float fields (divergence, pressure ×2, flame ×2, source). r16float is not
 // storage-capable in core WebGPU; r32float is. Rollback of the scalar
 // format is VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'.
-export const VOLUME_STORAGE_TEXTURE_COUNT = 9;
+export const VOLUME_STORAGE_TEXTURE_COUNT = 12;
 export const VOLUME_VECTOR_STORAGE_COUNT = 6;
-export const VOLUME_SCALAR_STORAGE_COUNT = 3;
+export const VOLUME_SCALAR_STORAGE_COUNT = 6;
 export const VOLUME_VECTOR_BYTES_PER_VOXEL = 8;
 export const VOLUME_SCALAR_BYTES_PER_VOXEL = 4;
 export const VOLUME_SCALAR_STORAGE_FORMAT = 'r32float' as const;
@@ -264,10 +264,11 @@ export const VOLUME_QUALITY_PROFILES: Record<VolumeQuality, VolumeQualityProfile
     [64, 64, 128],
     [40, 40, 80],
     2,
-    // Stable midpoint sampling removes dither grain at a lower step budget.
+    // Spatial jitter (SAFE_SPATIAL_JITTER of a step) breaks raymarch bands
+    // without a full-step dither. Do not raise this budget to hide grain.
     40,
     // Calibrated on macOS/Electron: keeps median GPU render within the 60 Hz
-    // budget while midpoint sampling preserves a coherent silhouette.
+    // budget. A TSL jitter-amplitude change still requires a fresh campaign.
     0.42,
     2_048,
     4_096,

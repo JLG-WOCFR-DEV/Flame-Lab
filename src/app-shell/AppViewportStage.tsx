@@ -12,6 +12,7 @@ import {
 } from 'react';
 import type { VolumeFireViewportHandle } from '../components/VolumeFireViewport';
 import type { FlameViewportHandle } from '../components/FlameViewport';
+import type { PlanarLabMode } from '../components/LiquidLab';
 import { DebugViewLegend } from '../components/DebugViewLegend';
 import { ViewportToolbar } from '../components/ViewportToolbar';
 import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
@@ -30,6 +31,7 @@ import type {
 import { FLAME_LAB_VERSION } from '../version';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
 import type { PerformanceScenarioIdentity } from '../hooks/usePerformanceScenario';
+import { createBasinScene } from '../liquids/scene';
 import type { VolumeOperationBusyState } from '../hooks/useVolumeOperationController';
 import type { VolumeSceneWorkspace } from '../hooks/useVolumeSceneWorkspace';
 import { usePlanarMetrics } from '../metrics/runtimeMetricsStore';
@@ -40,16 +42,21 @@ import {
 import {
   DEFAULT_VOLUME_INTERACTION_SETTINGS,
   createInteractionStroke,
-  interactionPointForWorldBounds,
   sanitizeVolumeInteractionSettings,
   type InteractionStrokeV1,
   type VolumeInteractionSettings,
   type VolumeInteractionTool,
 } from '../interactions/interactionStroke';
+import '../liquid-lab.css';
 
 const FlameViewport = lazy(async () => {
   const module = await import('../components/FlameViewport');
   return { default: module.FlameViewport };
+});
+
+const LiquidLab = lazy(async () => {
+  const module = await import('../components/LiquidLab');
+  return { default: module.LiquidLab };
 });
 
 const VolumeFireViewport = lazy(async () => {
@@ -72,6 +79,11 @@ export interface AppViewportStageProps {
   metricsStore: RuntimeMetricsStore;
   planarControls: FlameControls;
   planarResetToken: number;
+  planarLabMode: PlanarLabMode;
+  liquidResetToken: number;
+  liquidPaused: boolean;
+  liquidSimulationSpeed: number;
+  onLiquidPausedChange: (paused: boolean) => void;
   volumeControls: VolumeControls;
   volumeQuality: VolumeQuality;
   volumeCaptureToken: number;
@@ -222,6 +234,11 @@ export function AppViewportStage({
   metricsStore,
   planarControls,
   planarResetToken,
+  planarLabMode,
+  liquidResetToken,
+  liquidPaused,
+  liquidSimulationSpeed,
+  onLiquidPausedChange,
   volumeControls,
   volumeQuality,
   volumeCaptureToken,
@@ -244,10 +261,12 @@ export function AppViewportStage({
   allowFallbackLowQuality = false,
 }: AppViewportStageProps) {
   const isVolume = backend === 'volume3d';
+  const liquidActive = !isVolume && planarLabMode === 'liquid';
   const quietChrome = audienceMode === 'creation';
   const { state, actions, history } = workspace;
   const [planarZoom, setPlanarZoom] = useState(1);
   const [planarResolution, setPlanarResolution] = useState(768);
+  const [liquidScene, setLiquidScene] = useState(createBasinScene);
   const [interactionTool, setInteractionTool] = useState<VolumeInteractionTool>('select');
   const [interactionSettings, setInteractionSettings] = useState<VolumeInteractionSettings>(
     DEFAULT_VOLUME_INTERACTION_SETTINGS,
@@ -265,11 +284,12 @@ export function AppViewportStage({
       if (!viewport) throw new Error('Volume3D n’est pas encore prêt pour le profilage GPU.');
       return await viewport.captureGpuPassProfile(options);
     }
+    if (liquidActive) throw new Error('Le profiler Planar2D ne s’applique pas au solveur liquide. Utilisez « Capturer le bilan ».');
     const viewport = planarViewportRef.current;
     if (!viewport) throw new Error('Planar2D n’est pas encore prêt pour le profilage GPU.');
     return await viewport.captureGpuPassProfile(options);
-  }, [isVolume, volumeViewportRef, planarViewportRef]);
-  const operationBlocksSurface = operation.busy.any && operation.active?.kind !== 'scene';
+  }, [isVolume, liquidActive, volumeViewportRef, planarViewportRef]);
+  const operationBlocksSurface = operation.busy.any;
   useEffect(() => {
     if (!isVolume || operationBlocksSurface) {
       interactionWarmupGenerationRef.current += 1;
@@ -320,10 +340,8 @@ export function AppViewportStage({
       : null;
     const localQueued = localResult?.outcome === 'enqueued'
       || localResult?.outcome === 'coalesced';
-    const activeParticles = localResult?.activeParticles ?? 0;
-    const particleFeedback = activeParticles > 0 ? ` · ${activeParticles}` : '';
     if (!localQueued && !emitter) {
-      setInteractionNotice('Geste hors volume : visez le sol du domaine ou un objet visible.');
+      setInteractionNotice('Geste local indisponible. Le décor n’allume pas la source entière ; visez une surface émettrice ou réessayez.');
       return;
     }
     if (stroke.kind === 'ignition') {
@@ -335,7 +353,9 @@ export function AppViewportStage({
       }
       setInteractionNotice(
         localQueued
-          ? `${label} · chaleur locale appliquée${particleFeedback}. Le carburant voisin s’enflamme si le film est assez chaud.`
+          ? emitter
+            ? `${label} · source VFX entière allumée et chaleur locale appliquée.`
+            : `${label} · chaleur locale appliquée. Le carburant voisin s’enflamme si le film est assez chaud.`
           : `${label} · source VFX allumée. Zone locale indisponible ; fallback objet entier.`,
       );
       return;
@@ -349,7 +369,9 @@ export function AppViewportStage({
       }
       setInteractionNotice(
         localQueued
-          ? `${label} · refroidissement visuel${particleFeedback}. L’eau abaisse aussi le carburant local, sans extinction physique.`
+          ? emitter
+            ? `${label} · source VFX entière coupée et eau locale appliquée. Pas d’extinction physique.`
+            : `${label} · refroidissement visuel. L’eau abaisse aussi le carburant local, sans extinction physique.`
           : `${label} · refroidissement visuel appliqué à la source entière ; zone locale indisponible.`,
       );
       return;
@@ -357,14 +379,14 @@ export function AppViewportStage({
     if (stroke.kind === 'flamethrower') {
       setInteractionNotice(
         localQueued
-          ? `Lance-flammes · jet de carburant enflammé${particleFeedback}. Le cône va jusqu’à l’impact ; le carburant non brûlé peut allumer une flaque.`
+          ? 'Lance-flammes · jet collimaté jusqu’à l’impact. Le fluide porte la flamme ; le carburant non brûlé peut allumer une flaque.'
           : 'Lance-flammes indisponible tant que le VFX local n’est pas prêt.',
       );
       return;
     }
     setInteractionNotice(
       localQueued
-        ? `${label} · carburant déposé${particleFeedback}. Il ne s’enflamme pas tout seul : passez sur Allumer ou le lance-flammes.`
+        ? `${label} · carburant déposé. Il ne s’enflamme pas tout seul : passez sur Allumer ou le lance-flammes.`
         : `${label} · dépôt local indisponible ; visez à nouveau le sol ou un objet.`,
     );
   }, [actions, state.emitterScene.emitters, volumeViewportRef]);
@@ -374,6 +396,11 @@ export function AppViewportStage({
   ) ?? null;
   const applyInteractionToSelection = useCallback(() => {
     if (interactionTool === 'select' || !selectedInteractionTarget) return;
+    const point = volumeViewportRef.current?.getInteractionSelectionPoint(selectedInteractionTarget.id, interactionSettings.radius);
+    if (!point) {
+      setInteractionNotice('Sélectionnez au moins une surface émettrice avant d’appliquer le geste.');
+      return;
+    }
     selectionInteractionSerialRef.current += 1;
     const stroke = createInteractionStroke({
       id: `selection-interaction-${String(selectionInteractionSerialRef.current).padStart(6, '0')}`,
@@ -382,11 +409,7 @@ export function AppViewportStage({
       targetEmitterId: selectedInteractionTarget.id,
       radius: interactionSettings.radius,
       amountPerSecond: interactionSettings.amountPerSecond,
-      point: interactionPointForWorldBounds(
-        selectedInteractionTarget.worldBoundsCenter,
-        selectedInteractionTarget.worldBoundsSize,
-        interactionSettings.radius,
-      ),
+      point,
       direction: interactionTool === 'flamethrower' ? [0, 0.25, 1] : undefined,
     });
     if (stroke) commitInteractionStroke(stroke);
@@ -397,6 +420,7 @@ export function AppViewportStage({
     interactionTool,
     selectedInteractionTarget,
     state.emitterScene.timelineTime,
+    volumeViewportRef,
   ]);
   const viewportStyle = {
     '--viewport-background': appearance.color,
@@ -411,8 +435,9 @@ export function AppViewportStage({
       data-audience={audienceMode}
       data-quiet-chrome={quietChrome ? 'true' : 'false'}
       data-presentation={presentationActive ? 'true' : 'false'}
+      data-planar-lab-mode={!isVolume ? planarLabMode : undefined}
       style={viewportStyle}
-      aria-label="Simulation WebGPU de flamme"
+      aria-label={liquidActive ? 'Laboratoire WebGPU de liquides expérimental' : 'Simulation WebGPU de flamme'}
     >
       <Suspense fallback={<BackendViewportFallback />}>
         {isVolume ? (
@@ -436,6 +461,16 @@ export function AppViewportStage({
             }}
             onPreferLowQuality={onPreferLowQuality}
             allowFallbackLowQuality={allowFallbackLowQuality}
+          />
+        ) : liquidActive ? (
+          <LiquidLab
+            scene={liquidScene}
+            onSceneChange={setLiquidScene}
+            paused={liquidPaused}
+            simulationSpeed={liquidSimulationSpeed}
+            resetToken={liquidResetToken}
+            onPausedChange={onLiquidPausedChange}
+            onStatus={setStatus}
           />
         ) : (
           <FlameViewport
@@ -482,7 +517,7 @@ export function AppViewportStage({
       )}
 
       <div className="viewport-overlay-top">
-        {!quietChrome && !presentationActive && (
+        {!quietChrome && !presentationActive && !liquidActive && (
           <ViewportTitle
             isVolume={isVolume}
             metricsStore={metricsStore}
@@ -492,7 +527,7 @@ export function AppViewportStage({
         )}
         {/* Création: metrics live in the bottom status strip (quieter viewport).
             Labo / Profiler drawer: full PerformanceHud. */}
-        {!quietChrome && !presentationActive && (
+        {!quietChrome && !presentationActive && !liquidActive && (
           <Suspense fallback={null}>
             <PerformanceHud
               backend={backend}
@@ -511,6 +546,7 @@ export function AppViewportStage({
       </div>
 
       {!presentationActive && (
+      !liquidActive &&
       <ViewportToolbar
         backend={backend}
         volumeRef={volumeViewportRef}
@@ -520,6 +556,9 @@ export function AppViewportStage({
         zoom={planarZoom}
         resolution={planarResolution}
         onStatus={setStatus}
+        onExportPortableScene={isVolume
+          ? () => { void workspace.actions.exportSceneBundle(false); }
+          : undefined}
         sceneHistory={isVolume
           ? {
             canUndo: state.history.canUndo,
@@ -551,7 +590,14 @@ export function AppViewportStage({
 
       {isVolume && !presentationActive && (
         <VolumeEmitterLayers
+              audienceMode={audienceMode}
           scene={state.emitterScene}
+          busy={operation.busy.any || status.phase !== 'ready'}
+          onApplyScene={actions.applySceneLibrary}
+          onApplySourceRecipe={actions.applySourceRecipe}
+          onStartSourceRecipe={actions.startSourceRecipe}
+          onStartScene={actions.startSceneLibrary}
+          emissionEnabled={volumeControls.emissionEnabled}
           onSelect={(emitterId) => actions.issueEmitterCommand({ kind: 'select', emitterId })}
           onIgnite={(emitterId) => actions.issueEmitterCommand(
             { kind: 'ignite', emitterId },
@@ -583,6 +629,14 @@ export function AppViewportStage({
           )}
           onImportFiles={(files) => { void actions.requestEmitterImport(files); }}
           onApplyEffect={(controls) => actions.applyPreset(controls)}
+          onApplyFrame={(frame) => {
+            volumeViewportRef.current?.applyCameraPose({
+              position: frame.position,
+              target: frame.target,
+              fov: frame.fov,
+              freeFly: false,
+            });
+          }}
         />
       )}
 
@@ -598,7 +652,7 @@ export function AppViewportStage({
           <span className="status-dot" aria-hidden="true" />
           <span>{status.message}</span>
         </div>
-        <DebugViewLegend
+        {!liquidActive && <DebugViewLegend
           backend={backend}
           planarView={planarControls.debugView}
           volumeView={volumeControls.debugView}
@@ -608,7 +662,7 @@ export function AppViewportStage({
           visible={debugLegendVisible && !presentationActive}
           onHide={() => onDebugLegendVisibleChange?.(false)}
           onShow={() => onDebugLegendVisibleChange?.(true)}
-        />
+        />}
       </div>
       <VolumeOperationOverlays busy={operation.busy} />
     </section>

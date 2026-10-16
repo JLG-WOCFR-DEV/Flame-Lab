@@ -19,7 +19,15 @@ export const FLOOR_STAIN_WATER_MAX = 1;
 export const FLOOR_STAIN_FUEL_MAX = 1;
 export const FLOOR_STAIN_HEAT_MAX = 1;
 export const FLOOR_STAIN_SPREAD_FUEL_MIN = 0.08;
-export const FLOOR_STAIN_SPREAD_CELL_BUDGET = 2_048;
+/** Artistic tool heat gain, independent of the gas reaction coefficients. */
+export const FLOOR_STAIN_IGNITER_HEAT_GAIN = 4;
+
+/**
+ * Peak albedo of a hot fuel stain on the Fluide+ floor film.
+ * Kept below 1 so the plate cannot outshine the flame. Rollback: 1.35, 0.5, 0.08.
+ */
+export const FLOOR_FILM_BURN_METHOD = 'warm-stain-v1' as const;
+export const FLOOR_FILM_BURN_ALBEDO = [0.38, 0.13, 0.028] as const;
 
 export type FloorStainPacking = 'amount' | 'albedo';
 
@@ -37,6 +45,10 @@ export interface FloorStainModel {
   water: Float32Array;
   fuel: Float32Array;
   heat: Float32Array;
+  /** Reused previous-step heat; transient workspace, never serialized. */
+  heatScratch: Float32Array;
+  domainScratch: FloorStainDomain;
+  frontActive: boolean;
   rgba: Uint8ClampedArray;
   dirty: boolean;
 }
@@ -77,6 +89,9 @@ export function createFloorStainModel(
     water: new Float32Array(size * size),
     fuel: new Float32Array(size * size),
     heat: new Float32Array(size * size),
+    heatScratch: new Float32Array(size * size),
+    domainScratch: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 },
+    frontActive: false,
     rgba: new Uint8ClampedArray(size * size * 4),
     dirty: packing === 'albedo',
   };
@@ -88,6 +103,8 @@ export function resetFloorStain(model: FloorStainModel): void {
   model.water.fill(0);
   model.fuel.fill(0);
   model.heat.fill(0);
+  model.heatScratch.fill(0);
+  model.frontActive = false;
   model.rgba.fill(0);
   model.dirty = true;
 }
@@ -302,6 +319,7 @@ export function depositFloorFuel(
     domain,
   );
   if (touched > 0) model.dirty = true;
+  if (touched > 0 && channelHasFilm(model.heat)) model.frontActive = true;
   return touched;
 }
 
@@ -336,9 +354,6 @@ export function quenchFloorHeat(
   return touched;
 }
 
-const NEIGHBOR_DX = [1, -1, 0, 0];
-const NEIGHBOR_DZ = [0, 0, 1, -1];
-
 function addFloorHeat(model: FloorStainModel, index: number, added: number): number {
   const heatAdded = clamp(added, 0, FLOOR_STAIN_HEAT_MAX);
   if (heatAdded <= 0) return 0;
@@ -347,11 +362,8 @@ function addFloorHeat(model: FloorStainModel, index: number, added: number): num
   const applied = next - previous;
   if (applied <= 0) return 0;
   model.heat[index] = next;
-  const fuel = model.fuel[index] ?? 0;
-  if (fuel > 0) {
-    const burned = Math.min(fuel, applied * 0.38);
-    model.fuel[index] = fuel - burned < 1e-4 ? 0 : fuel - burned;
-  }
+  // Heating is an explicit input, not a reaction. Stock recedes only when
+  // simulated time advances; an ignition click in Pause cannot spend it.
   return applied;
 }
 
@@ -367,58 +379,29 @@ export function igniteFloorFuel(
   if (dose <= 0) return 0;
   const region = stampWindow(model.resolution, worldX, worldZ, radius, domain);
   if (!region) return 0;
-  const resolution = model.resolution;
-  const queue = new Int32Array(FLOOR_STAIN_SPREAD_CELL_BUDGET);
-  let head = 0;
-  let tail = 0;
   let ignited = 0;
-
-  const enqueue = (index: number): void => {
-    if (tail >= FLOOR_STAIN_SPREAD_CELL_BUDGET) return;
-    queue[tail] = index;
-    tail += 1;
-  };
 
   for (let z = region.z0; z <= region.z1; z += 1) {
     const dz = z - region.cz;
     for (let x: number = region.x0; x <= region.x1; x += 1) {
       const dx = x - region.cx;
+      // The preview and local GPU capsule use this world-space radius. Keep
+      // the initial film heat inside it; connected texels advance in time.
+      if (dx * dx * region.invTwoSigmaU + dz * dz * region.invTwoSigmaV > 0.5) continue;
       const weight = Math.exp(-(dx * dx * region.invTwoSigmaU + dz * dz * region.invTwoSigmaV));
       if (weight < 0.02) continue;
-      const index = x + z * resolution;
+      const index = x + z * model.resolution;
       const wet = model.water[index] ?? 0;
       if (wet > 0.55) continue;
       const applied = addFloorHeat(model, index, dose * weight * (0.35 + (model.fuel[index] ?? 0)));
       if (applied <= 0) continue;
       ignited += 1;
-      if ((model.fuel[index] ?? 0) >= FLOOR_STAIN_SPREAD_FUEL_MIN) enqueue(index);
     }
   }
-
-  while (head < tail && ignited < FLOOR_STAIN_SPREAD_CELL_BUDGET) {
-    const index = queue[head] ?? 0;
-    head += 1;
-    const x = index % resolution;
-    const z = (index / resolution) | 0;
-    const sourceHeat = model.heat[index] ?? 0;
-    if (sourceHeat < 0.12) continue;
-    for (let neighbor = 0; neighbor < 4; neighbor += 1) {
-      const nx = x + (NEIGHBOR_DX[neighbor] ?? 0);
-      const nz = z + (NEIGHBOR_DZ[neighbor] ?? 0);
-      if (nx < 0 || nz < 0 || nx >= resolution || nz >= resolution) continue;
-      const nextIndex = nx + nz * resolution;
-      if ((model.water[nextIndex] ?? 0) > 0.28) continue;
-      const neighborFuel = model.fuel[nextIndex] ?? 0;
-      if (neighborFuel < FLOOR_STAIN_SPREAD_FUEL_MIN) continue;
-      if ((model.heat[nextIndex] ?? 0) >= 0.55) continue;
-      const applied = addFloorHeat(model, nextIndex, sourceHeat * 0.42 * neighborFuel);
-      if (applied <= 0) continue;
-      ignited += 1;
-      enqueue(nextIndex);
-    }
+  if (ignited > 0) {
+    model.dirty = true;
+    model.frontActive = true;
   }
-
-  if (ignited > 0) model.dirty = true;
   return ignited;
 }
 
@@ -525,6 +508,8 @@ export function restoreFloorStain(
       }
     }
   }
+  model.heatScratch.fill(0);
+  model.frontActive = channelHasFilm(model.heat);
   model.dirty = true;
   return true;
 }

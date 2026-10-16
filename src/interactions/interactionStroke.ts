@@ -28,12 +28,19 @@ export type VolumeInteractionSurface = 'emitter' | 'floor' | 'volume';
 
 export interface VolumeInteractionHit {
   emitterId?: string;
+  /** CPU picking label. Never persisted in an interaction stroke. */
+  targetLabel?: string;
   point: readonly [number, number, number];
   normal: readonly [number, number, number];
   direction: readonly [number, number, number];
   origin: readonly [number, number, number];
   simulationTime: number;
   surface: VolumeInteractionSurface;
+}
+
+/** Each live point owns its current target; leaving a source drops its ID. */
+export function retargetInteractionStroke(stroke: InteractionStrokeV1, hit: VolumeInteractionHit): InteractionStrokeV1 {
+  return { ...stroke, targetEmitterId: hit.emitterId };
 }
 
 export interface InteractionStrokeV1 {
@@ -148,6 +155,36 @@ export function normalizeInteractionDirection(
 }
 
 /** World length of the visual jet, from nozzle to impact. */
+export interface FlamethrowerFillLightV1 {
+  x: number;
+  y: number;
+  z: number;
+  intensity: number;
+  distance: number;
+}
+
+/** CPU pose of the visual fill light that rides a held flamethrower. */
+export function flamethrowerFillLight(stroke: InteractionStrokeV1): FlamethrowerFillLightV1 | null {
+  if (stroke.kind !== 'flamethrower') return null;
+  const point = stroke.points[stroke.points.length - 1];
+  if (!point) return null;
+  const settings = sanitizeVolumeInteractionSettings(stroke);
+  const direction = stroke.direction ?? { x: 0, y: 0, z: 1 };
+  const axisLength = Math.hypot(direction.x, direction.y, direction.z);
+  const stream = clamp(finiteOr(stroke.streamLength, settings.radius * 6), 0.6, 14);
+  const along = stream * 0.42;
+  const nx = axisLength > 1e-5 ? direction.x / axisLength : 0;
+  const ny = axisLength > 1e-5 ? direction.y / axisLength : 0;
+  const nz = axisLength > 1e-5 ? direction.z / axisLength : 1;
+  return {
+    x: point.x + nx * along,
+    y: point.y + ny * along,
+    z: point.z + nz * along,
+    intensity: 11 + settings.amountPerSecond * 6,
+    distance: Math.max(7, stream * 1.35),
+  };
+}
+
 export function flamethrowerStreamLength(
   nozzle: readonly [number, number, number],
   hitPoint: readonly [number, number, number],
@@ -176,7 +213,7 @@ export function interactionPointForFlamethrower(
   const dy = safeHit[1] - safeOrigin[1];
   const dz = safeHit[2] - safeOrigin[2];
   const distance = Math.hypot(dx, dy, dz);
-  const along = clamp(distance * 0.16, 0.7, 2.6);
+  const along = clamp(distance * 0.10, 0.4, 1.4);
   if (!unit) {
     return [
       safeOrigin[0] + dx * (distance > 1e-5 ? along / distance : 0),

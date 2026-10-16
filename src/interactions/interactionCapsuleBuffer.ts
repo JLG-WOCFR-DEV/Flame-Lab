@@ -76,7 +76,7 @@ function strokeVelocity(
   }
   const length = Math.hypot(dx, dy, dz);
   if (length < 1e-5) return [0, 0, 0];
-  const speed = 5.4 + sanitizeVolumeInteractionSettings(stroke).amountPerSecond * 4.2;
+  const speed = 13 + sanitizeVolumeInteractionSettings(stroke).amountPerSecond * 6;
   return [dx / length * speed, dy / length * speed, dz / length * speed];
 }
 

@@ -82,7 +82,6 @@ const CREATION_HIDDEN_DIAL_NODES = new Set([
   'projectionFluide',
   'fuméeEtOmbres',
   'lumières',
-  'schémaAdvection',
   'adaptationSimulation',
   'politiqueQualité',
   'modeComposite',
@@ -155,7 +154,6 @@ export const VOLUME_DIAL_FOLDER_RESETS: Record<VolumeDialFolder, Record<string, 
       simulationQuality: VOLUME_CONTROL_GROUPS.quality.simulationQuality,
       pressureIterations: VOLUME_CONTROL_GROUPS.quality.pressureIterations,
       adaptiveSimulationQuality: VOLUME_CONTROL_GROUPS.quality.adaptiveSimulationQuality,
-      advectionScheme: VOLUME_CONTROL_GROUPS.quality.advectionScheme,
     },
     'feuEtCouleur.réinit': VOLUME_CONTROL_GROUPS.lookFire,
     'fuméeEtOmbres.réinit': VOLUME_CONTROL_GROUPS.lookShadow,
@@ -226,14 +224,6 @@ export function lookConfig(controls: VolumeControls) {
       ),
       [descriptorDialKey(d.pressureIterations)]: descriptorDialRange(d.pressureIterations, controls.pressureIterations),
       adaptationSimulation: controls.adaptiveSimulationQuality,
-      schémaAdvection: {
-        type: 'select' as const,
-        options: [
-          { value: 'semi-lagrangian', label: 'Semi-lagrangien (stable)' },
-          { value: 'maccormack', label: 'MacCormack (détaillé, expérimental)' },
-        ],
-        default: controls.advectionScheme,
-      },
     }),
     feuEtCouleur: dialFolder(true, {
       [descriptorDialKey(d.fireIntensity)]: descriptorDialRange(d.fireIntensity, controls.fireIntensity),
@@ -245,7 +235,7 @@ export function lookConfig(controls: VolumeControls) {
         type: 'select' as const,
         options: [
           { value: 'ramp', label: 'Palette artistique (3 couleurs)' },
-          { value: 'blackbody', label: 'Corps noir (physique)' },
+          { value: 'blackbody', label: 'Corps noir (couleur)' },
         ],
         default: controls.fireColorMode,
       },
@@ -375,7 +365,6 @@ export function collectVolumeDialSnapshot(
         controls.denoise ? 1 : 0,
         controls.bloom ? 1 : 0,
         controls.compositeMode,
-        controls.advectionScheme,
       ].join('|'),
       values: {
         budgetRendu: {
@@ -389,7 +378,6 @@ export function collectVolumeDialSnapshot(
           [descriptorDialKey(d.simulationQuality)]: controls.simulationQuality,
           [descriptorDialKey(d.pressureIterations)]: controls.pressureIterations,
           adaptationSimulation: controls.adaptiveSimulationQuality,
-          schémaAdvection: controls.advectionScheme,
         },
         feuEtCouleur: {
           [descriptorDialKey(d.fireIntensity)]: controls.fireIntensity,
@@ -580,13 +568,6 @@ export function applyVolumeDialValues(
     && projectionFluide.adaptationSimulation !== controls.adaptiveSimulationQuality
   ) {
     onChange('adaptiveSimulationQuality', projectionFluide.adaptationSimulation);
-  }
-  if (
-    (projectionFluide.schémaAdvection === 'semi-lagrangian'
-      || projectionFluide.schémaAdvection === 'maccormack')
-    && projectionFluide.schémaAdvection !== controls.advectionScheme
-  ) {
-    onChange('advectionScheme', projectionFluide.schémaAdvection);
   }
   if (
     typeof budgetRendu.débruitage === 'boolean'

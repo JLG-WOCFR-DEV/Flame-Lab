@@ -16,6 +16,7 @@ export const LOOK_FINGERPRINT_KEYS = [
   'denoise',
   'denoiseStrength',
   'denoiseMode',
+  'emissionReconstruction',
   'temporalDenoise',
   'temporalDenoiseDamp',
   'sharpen',
@@ -87,7 +88,8 @@ function finite(value: unknown, fallback: number): number {
 export function createLookFingerprint(controls: VolumeControls): LookFingerprint {
   const values = {} as LookFingerprint['values'];
   for (const key of LOOK_FINGERPRINT_KEYS) {
-    values[key] = controls[key] as never;
+    // Additive v1 extension: historical slots did not contain this opt-in.
+    values[key] = (key === 'emissionReconstruction' ? controls[key] === true : controls[key]) as never;
   }
   return { method: LOOK_SNAPSHOT_METHOD, values };
 }
@@ -173,7 +175,7 @@ export function lookSnapshotMatchesControls(
   const values = snapshot.fingerprint.values;
   for (const key of LOOK_FINGERPRINT_KEYS) {
     const left = values[key];
-    const right = controls[key];
+    const right = key === 'emissionReconstruction' ? controls[key] === true : controls[key];
     const same = typeof left === 'number' && typeof right === 'number'
       ? Math.abs(finite(left, 0) - finite(right, 0)) < 1e-6
       : left === right;

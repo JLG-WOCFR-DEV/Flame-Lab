@@ -12,6 +12,7 @@ export const APP_SHELL_SOURCE_PATHS = Object.freeze([
   'src/app-shell/volumePanelActionGroups.ts',
   'src/app-shell/appRuntimeDefaults.ts',
   'src/app-shell/buildAppShellProps.ts',
+  'src/app-shell/workshopTransition.ts',
   'src/hooks/useVolumeOperationController.ts',
   'src/hooks/useDiagnosticAutorun.ts',
   'src/hooks/useFlameLabAppAutomation.ts',

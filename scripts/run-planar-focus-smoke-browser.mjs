@@ -127,7 +127,7 @@ try {
         return 'api';
       }
       const btn = [...document.querySelectorAll('button')].find(
-        (b) => b.getAttribute('aria-label') === 'Backend Planar 2D',
+        (b) => b.getAttribute('aria-label') === 'Atelier Flamme 2D',
       );
       btn?.click();
       return btn ? 'button' : 'missing';

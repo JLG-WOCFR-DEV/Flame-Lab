@@ -196,3 +196,12 @@ assert.equal(gestureHistory.endGesture('panel-range-gesture'), true);
 assert.equal(gestureHistory.getState().undoCount, 0, 'a no-op gesture must not create history');
 
 console.log('[scene-history:behavior] transactions de geste longues et fermeture sans mutation vérifiées.');
+
+const guideHistory = new VolumeSceneHistory(4);
+const guidesOff = { ...document(0), schemaVersion: 4, controls: { showFloorGrid: false, showDomainBounds: true } };
+const guidesOn = { ...document(1), schemaVersion: 4, controls: { showFloorGrid: true, showDomainBounds: false } };
+guideHistory.push(guidesOff, { label: 'Grille', now: 0 });
+const undone = guideHistory.commitUndo(guidesOn);
+assert.deepEqual(undone.controls, guidesOff.controls);
+const redone = guideHistory.commitRedo(undone);
+assert.deepEqual(redone.controls, guidesOn.controls);

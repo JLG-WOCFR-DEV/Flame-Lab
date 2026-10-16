@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   VISUAL_INTERACTION_RESOLVE_METHOD,
   applyVisualInteractionContributions,
+  flamethrowerConeRadius,
   visualInteractionCapsuleInfluence,
   visualInteractionContribution,
 } from '../src/interactions/visualInteractionModel.ts';
@@ -57,10 +58,7 @@ const flamethrower = visualInteractionContribution({
 const sprayed = applyVisualInteractionContributions(base, [flamethrower]);
 assert.ok(sprayed.fuel > base.fuel);
 assert.ok(sprayed.temperature > base.temperature);
-assert.ok(
-  sprayed.temperature - base.temperature < ignited.temperature - base.temperature,
-  'the jet is hot but cooler than a dedicated ignition capsule',
-);
+assert.ok(sprayed.fuel > ignited.fuel, 'the jet carries visual fuel; Allumer does not');
 
 const alongJet = visualInteractionCapsuleInfluence({
   kind: 'flamethrower',
@@ -81,6 +79,12 @@ const besideJet = visualInteractionCapsuleInfluence({
 assert.ok(alongJet > 0.5, 'the flamethrower cone stays open along its axis');
 assert.ok(besideJet < 0.05, 'the flamethrower cone must not fill a side sphere');
 
+const midRadius = flamethrowerConeRadius(0.45, 0.4);
+const tipRadius = flamethrowerConeRadius(0.45, 1);
+assert.ok(midRadius < 0.45 * 0.18, 'the barrel stays collimated');
+assert.ok(tipRadius > midRadius * 4, 'the stream mushrooms at impact');
+assert.ok(tipRadius < 0.45 * 1.7, 'the mushroom stays bounded');
+
 const behindJet = visualInteractionCapsuleInfluence({
   kind: 'flamethrower',
   distance: 0.2,
@@ -99,6 +103,25 @@ const pastTip = visualInteractionCapsuleInfluence({
 });
 assert.equal(behindJet, 0, 'the jet must not ignite behind the nozzle');
 assert.ok(pastTip < 0.05, 'the cone must fade past the impact');
+
+const core = visualInteractionContribution({
+  kind: 'flamethrower',
+  distance: 0.02,
+  radius: 0.45,
+  amountPerSecond: 1,
+  alongAxis: 0.4,
+  streamLength: 4,
+}, 1 / 120);
+const impact = visualInteractionContribution({
+  kind: 'flamethrower',
+  distance: 0.02,
+  radius: 0.45,
+  amountPerSecond: 1,
+  alongAxis: 3.9,
+  streamLength: 4,
+}, 1 / 120);
+assert.ok(core.temperatureAdded > impact.temperatureAdded, 'the core stays hotter than the impact plume');
+assert.ok(impact.densityAdded > core.densityAdded, 'smoke gathers toward the impact mushroom');
 
 const outside = visualInteractionContribution({
   kind: 'water',

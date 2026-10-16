@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { FrozenRendererFrames } from '../src/volume/frozenRendererFrames.ts';
 import { readFile } from 'node:fs/promises';
 import {
   LOOK_SNAPSHOT_METHOD,
@@ -121,6 +122,7 @@ function createFakeHost(options = {}) {
     renders: 0,
     applied: [],
     queueGate: options.queueGate ?? null,
+    renderGate: options.renderGate ?? null,
     encodeA: options.encodeA ?? (async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })),
     encodeB: options.encodeB ?? (async () => new Blob([new Uint8Array([4, 5, 6])], { type: 'image/png' })),
     restoreImpl: options.restoreImpl ?? null,
@@ -151,6 +153,7 @@ function createFakeHost(options = {}) {
     render() {
       if (!state.frozen) state.cameraMoves += 1;
       state.renders += 1;
+      if (state.renderGate) return state.renderGate.promise;
     },
     async waitForQueue() {
       if (state.queueGate) await state.queueGate.promise;
@@ -236,6 +239,25 @@ assert.equal(samePair.sidecar.png.a.sha256, samePair.sidecar.png.b.sha256);
 assert.equal(sameHost.storeMutations(), 0);
 assert.equal(sameHost.state.slots.a, 'kept');
 assert.equal(sameHost.state.slots.b, 'kept');
+
+// A renderer-frame capture is asynchronous. Queue wait and toBlob must not
+// run while the frame is still pending.
+const renderGate = deferred();
+const renderWaitHost = createFakeHost({ renderGate });
+const renderWaitCoordinator = createVolumeOperationCoordinator();
+const renderWaitPair = captureLookComparisonBlobPair({
+  coordinator: renderWaitCoordinator, host: renderWaitHost, request: request(),
+  pairId: 'pair-await-render-frame', build: null, environment: environment(),
+});
+await new Promise(resolve => setTimeout(resolve, 10));
+assert.equal(renderWaitHost.state.renders, 1);
+assert.equal(renderWaitHost.state.encodeCount, 0, 'no PNG before the renderer frame completes');
+assert.equal(renderWaitHost.state.applied.join(''), 'a');
+assert.equal(renderWaitHost.state.locked, true);
+renderGate.resolve();
+await renderWaitPair;
+assert.equal(renderWaitHost.state.restored, 1);
+assert.equal(renderWaitCoordinator.getActive(), null);
 
 const gate = deferred();
 const midCoordinator = createVolumeOperationCoordinator();
@@ -467,4 +489,72 @@ assert.equal(repeatHost.state.restored, 2);
 assert.equal(repeatHost.storeMutations(), 0);
 assert.equal(repeatCoordinator.getActive(), null);
 
-console.log('[look-comparison-capture:behavior] transaction unique, refus et restauration vérifiés.');
+// CPU lifecycle for the public frame driver. Pixel repeatability is tested
+// separately through the real native renderer, not inferred from this fake.
+function fakeRenderer() {
+  const live = () => {};
+  return {
+    initialized: true, loop: live, live, frame: 0,
+    getAnimationLoop() { return this.loop; },
+    setAnimationLoop(next) { this.loop = next; },
+    tick() { this.frame++; this.loop?.(this.frame); },
+  };
+}
+const renderer = fakeRenderer();
+const driver = new FrozenRendererFrames(renderer, () => false);
+await driver.freeze();
+assert.equal(renderer.loop, null);
+const renderedFrames = [];
+const firstFrame = driver.render(() => renderedFrames.push(renderer.frame));
+assert.deepEqual(renderedFrames, []);
+renderer.tick(); await firstFrame;
+const secondFrame = driver.render(() => renderedFrames.push(renderer.frame));
+renderer.tick(); await secondFrame;
+assert.deepEqual(renderedFrames, [1, 2]);
+await driver.release(); await driver.release();
+assert.equal(renderer.loop, renderer.live);
+await assert.rejects(driver.render(() => {}), /disponible/);
+
+const badRenderer = fakeRenderer(), badDriver = new FrozenRendererFrames(badRenderer, () => false);
+await badDriver.freeze();
+const failedFrame = badDriver.render(() => { throw new Error('render failure'); });
+const failedFrameCheck = assert.rejects(failedFrame, /render failure/);
+badRenderer.tick(); await failedFrameCheck; await badDriver.release();
+assert.equal(badRenderer.loop, badRenderer.live);
+
+const cancelledRenderer = fakeRenderer(), cancelledDriver = new FrozenRendererFrames(cancelledRenderer, () => false);
+await cancelledDriver.freeze();
+let cancelledActions = 0;
+const cancelledFrame = cancelledDriver.render(() => cancelledActions++);
+const cancelledCheck = assert.rejects(cancelledFrame, /disposed/);
+await cancelledDriver.cancelFrame(new Error('disposed')); await cancelledCheck;
+await cancelledDriver.release();
+assert.equal(cancelledActions, 0); assert.equal(cancelledRenderer.loop, cancelledRenderer.live);
+
+const timedRenderer = fakeRenderer(), timedDriver = new FrozenRendererFrames(timedRenderer, () => false);
+await timedDriver.freeze();
+await assert.rejects(timedDriver.render(() => { throw new Error('must not run'); }, 2), /tick/);
+await timedDriver.release(); assert.equal(timedRenderer.loop, timedRenderer.live);
+
+const newerRenderer = fakeRenderer(), newerDriver = new FrozenRendererFrames(newerRenderer, () => false);
+await newerDriver.freeze();
+const pendingOldFrame = newerDriver.render(() => {});
+const pendingOldCheck = assert.rejects(pendingOldFrame, /cancel/);
+const newerLoop = () => {}; newerRenderer.setAnimationLoop(newerLoop);
+await newerDriver.cancelFrame(new Error('cancel')); await pendingOldCheck;
+await newerDriver.release(); assert.equal(newerRenderer.loop, newerLoop);
+
+const disposedRenderer = fakeRenderer(); let disposed = false;
+const disposedDriver = new FrozenRendererFrames(disposedRenderer, () => disposed, () => !disposed);
+await disposedDriver.freeze(); disposed = true;
+await disposedDriver.release(); assert.equal(disposedRenderer.loop, null);
+
+const uninitializedRenderer = fakeRenderer(); uninitializedRenderer.initialized = false;
+const uninitializedDriver = new FrozenRendererFrames(uninitializedRenderer, () => false);
+await assert.rejects(uninitializedDriver.freeze(), /disponible/);
+await uninitializedDriver.release(); assert.equal(uninitializedRenderer.loop, uninitializedRenderer.live);
+
+console.log('[look-comparison-capture:behavior] transaction unique, attente de frame, refus, sept cas de lifecycle renderer et restauration vérifiés.');
+
+// Admission must observe the current engine after capture restoration.
+await import('./test-look-collision-readiness.mjs');

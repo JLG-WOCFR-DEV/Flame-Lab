@@ -5,6 +5,7 @@ import {
   beginExtinction,
   beginIgnition,
   sanitizeEmitterSettings,
+  isEmitterSourceActive,
 } from '../src/volume/multiEmitter.ts';
 
 const exact = allocateEmitterSampleBudget([
@@ -39,6 +40,12 @@ const settings = sanitizeEmitterSettings({
   igniteAt: 4,
   extinguishAt: 2,
 });
+assert.equal(isEmitterSourceActive({ settings: {}, envelope: 1 }), true);
+for (const state of ['cold', 'spent', 'unavailable']) {
+  assert.equal(isEmitterSourceActive({ settings: { floorFilmSource: {} }, envelope: 1, floorFilmSourceState: state }), false,
+    'a lifecycle envelope cannot keep a finite source active after its hot stock is gone');
+}
+assert.equal(isEmitterSourceActive({ settings: { floorFilmSource: {} }, envelope: 1, floorFilmSourceState: 'active' }), true);
 assert.equal(settings.smokeDensity, 0);
 assert.equal(settings.temperature, 0);
 assert.equal(settings.surfaceEmissionRate, 0);

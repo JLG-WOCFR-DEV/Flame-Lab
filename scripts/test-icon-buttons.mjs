@@ -62,7 +62,7 @@ assert.match(tools, /aria-keyshortcuts="V"/);
 assert.match(tools, /aria-keyshortcuts=\{String\(CAMERA_BOOKMARK_IDS.indexOf\(id\) \+ 1\)\}/);
 
 const layers = await readFile(join(root, 'src/components/volume-panel/VolumeEmitterLayers.tsx'), 'utf8');
-assert.match(layers, /data-tip="Afficher la bibliothèque d’effets"/);
+assert.match(layers, /data-tip="Afficher la bibliothèque"/);
 
 const compare = await readFile(join(root, 'src/components/PerformanceSessionComparisonPanel.tsx'), 'utf8');
 assert.match(compare, /data-tip="Effacer la comparaison"/);

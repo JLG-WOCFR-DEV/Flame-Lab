@@ -94,10 +94,10 @@ for (const token of [
   'Largeur monde X',
   'Hauteur monde Y',
   'Profondeur monde Z',
-  'Limites de l’environnement',
+  'Limites du volume',
   'Axes monde',
   'Meshes émetteurs',
-  'Wireframe émetteurs',
+  'Contours des sources',
   'Cellule monde',
   'projection pondérée par axe',
 ]) requireToken(panel, token);

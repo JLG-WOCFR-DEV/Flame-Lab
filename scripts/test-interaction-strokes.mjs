@@ -11,6 +11,7 @@ import {
   enqueueInteractionStroke,
   interactionSeedFromId,
   interactionPointForFlamethrower,
+  flamethrowerFillLight,
   flamethrowerStreamLength,
   interactionPointForWorldBounds,
   nextInteractionToolIndex,
@@ -102,6 +103,11 @@ assert.equal(jet.targetEmitterId, undefined);
 assert.ok(jet.direction);
 assert.equal(jet.direction.z, 1);
 assert.ok((jet.streamLength ?? 0) > 2);
+const fill = flamethrowerFillLight(jet);
+assert.ok(fill, 'a held jet carries a visual fill light');
+assert.ok(fill.z > nozzle[2], 'the fill light sits along the stream, not at the nozzle');
+assert.ok(fill.intensity > 10 && fill.distance > 6);
+assert.equal(flamethrowerFillLight({ ...jet, kind: 'water' }), null);
 
 const closeStroke = createInteractionStroke({
   id: 'stroke-2',

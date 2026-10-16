@@ -12,6 +12,7 @@ import {
 } from '../src/interactions/interactionCapsuleBuffer.ts';
 import { createInteractionStroke } from '../src/interactions/interactionStroke.ts';
 import { volumeInteractionOps } from '../src/volume/engine/volumeInteractionOps.ts';
+import { createFloorStainModel } from '../src/interactions/floorStainModel.ts';
 
 function makeStroke({
   id,
@@ -96,7 +97,7 @@ jetStroke.direction = { x: 0, y: 0, z: 1 };
 const packedJet = packInteractionCapsules([jetStroke]);
 assert.equal(packedJet.data[5], 4, 'flamethrower kind code');
 assert.ok(packedCapsulesHaveVelocity(packedJet.data, packedJet.count));
-assert.ok(packedJet.data[10] > 0, 'first jet capsule uses the stored direction');
+assert.ok(packedJet.data[10] > 12, 'the directed jet is fast enough to stay collimated');
 assert.ok(packedJet.data[11] > 0, 'jet capsules store the stream length in w');
 
 const firstDrain = consumeInteractionCapsulePoints([ignition, fuel], 3);
@@ -239,6 +240,25 @@ host.interactionParticleGeometry.addEventListener('dispose', () => {
 });
 
 const particleAllocationCount = accepted.particleAllocationCount;
+const resetHost = makeHost();
+resetHost.floorStain = createFloorStainModel(64);
+resetHost.floorStain.fuel[0] = 1;
+resetHost.floorStainTexture = { needsUpdate: false };
+volumeInteractionOps.setInteractiveMaterialsEnabled.call(resetHost, true);
+const resetBefore = volumeInteractionOps.queueInteractionStroke.call(resetHost, { ...fuel, sustain: true });
+assert.ok(resetBefore.activeParticles > 0 && resetBefore.activeCapsules > 0);
+resetHost.interactionFillLight = { intensity: 12 };
+const resetAfter = volumeInteractionOps.resetSceneInteractionFeedback.call(resetHost);
+assert.equal(resetAfter.activeParticles, 0, 'a replaced scene has no stale interaction markers');
+assert.equal(resetAfter.particleDrawEnabled, false);
+assert.equal(resetAfter.activeCapsules, 0, 'a held gesture must not resume in the next scene');
+assert.equal(resetAfter.queuedStrokes, 0);
+assert.equal(resetHost.interactionSustainStroke, null);
+assert.equal(resetHost.interactionFillLight.intensity, 0);
+assert.equal(resetAfter.allocationCount, resetBefore.allocationCount);
+assert.equal(resetAfter.particleAllocationCount, resetBefore.particleAllocationCount);
+assert.equal(resetAfter.dispatchCount, resetBefore.dispatchCount, 'clearing transient feedback adds no GPU simulation dispatch');
+assert.equal(resetHost.floorStain.fuel.some((value) => value > 0), false);
 for (let index = 0; index < 80; index += 1) {
   state = volumeInteractionOps.updateInteractionParticles.call(host, 0.05);
 }

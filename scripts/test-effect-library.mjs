@@ -16,6 +16,7 @@ const {
   isEffectLibraryFilter,
   resolveEffectLibraryControls,
 } = await import(pathToFileURL(join(root, 'src/workbench/effectLibrary.ts')).href);
+const { EFFECT_LIBRARY_RECIPES } = await import(pathToFileURL(join(root, 'scripts/effect-library-recipes.mjs')).href);
 
 assert.equal(EFFECT_LIBRARY_FILTERS.some((item) => item.id === 'all'), true);
 assert.equal(EFFECT_LIBRARY_FILTERS.some((item) => item.id === 'fire'), true);
@@ -41,7 +42,41 @@ for (const entry of EFFECT_LIBRARY) {
 }
 
 const braise = EFFECT_LIBRARY.find((entry) => entry.id === 'braise');
-assert.equal(resolveEffectLibraryControls(braise, bases).fireIntensity, 9);
+const embers = resolveEffectLibraryControls(braise, bases);
+assert.ok(embers.fireIntensity > 0, 'la braise reste lumineuse');
+assert.ok(embers.fireLifespan < EFFECT_LIBRARY.find((entry) => entry.id === 'foyer').patch.fireLifespan, 'la braise conserve une flamme courte');
+assert.equal(embers.windStrength, 0, 'la braise reste ancrée');
+
+const fumee = EFFECT_LIBRARY.find((entry) => entry.id === 'fumee-froide');
+const panache = EFFECT_LIBRARY.find((entry) => entry.id === 'panache');
+assert.ok(fumee?.patch && panache?.patch, 'les deux fumées ont un patch produit');
+const cold = resolveEffectLibraryControls(fumee, bases);
+const plume = resolveEffectLibraryControls(panache, bases);
+assert.equal(cold.fireIntensity, 0);
+assert.equal(plume.fireIntensity, 0);
+assert.ok(cold.smokeWeight > plume.smokeWeight, 'froid plus lourd que panache');
+assert.ok(plume.buoyancy > cold.buoyancy * 2, 'panache beaucoup plus porteur');
+assert.ok(plume.smokeDensity < cold.smokeDensity, 'colonne plus transparente que la nappe');
+assert.ok(cold.domainWidth > plume.domainWidth + 6, 'nappe plus large');
+assert.ok(plume.domainHeight > cold.domainHeight + 6, 'colonne dans un domaine plus haut');
+assert.ok(cold.windStrength > plume.windStrength, 'la nappe s’étale, la colonne reste');
+assert.ok((fumee.patch.smokeDensity ?? 0) > 18, 'Fumée froide plus opaque');
+assert.ok(fumee.patch.smokeWeight >= 0.15, 'froid au moins aussi lourd que le défaut');
+assert.match(fumee.hint, /sol/i);
+assert.match(panache.hint, /colonne/i);
+const coldCam = EFFECT_LIBRARY_RECIPES['fumee-froide'];
+const tallCam = EFFECT_LIBRARY_RECIPES.panache;
+assert.ok(tallCam.position[1] > coldCam.position[1] + 1, 'caméra Panache plus haute');
+assert.ok(tallCam.target[1] > coldCam.target[1] + 0.6, 'Panache vise plus haut que la mare');
+assert.ok(tallCam.position[2] > coldCam.position[2], 'Panache un peu plus reculé');
+assert.notDeepEqual(coldCam.position, tallCam.position, 'recettes caméra distinctes');
+assert.notEqual(coldCam.plate, tallCam.plate, 'plaques distinctes');
+for (const entry of EFFECT_LIBRARY) {
+  assert.ok(EFFECT_LIBRARY_RECIPES[entry.id], `${entry.id} a un cadrage`);
+}
+const stage = await readFile(new URL('../src/app-shell/AppViewportStage.tsx', import.meta.url), 'utf8');
+assert.match(stage, /onApplyFrame/);
+assert.match(stage, /applyCameraPose/);
 
 assert.equal(filterEffectLibrary(EFFECT_LIBRARY, 'fire').every((entry) => entry.category === 'fire'), true);
 assert.equal(filterEffectLibrary(EFFECT_LIBRARY, 'smoke').every((entry) => entry.category === 'smoke'), true);
@@ -52,10 +87,8 @@ const paint = effectLibraryPreviewStyle(EFFECT_LIBRARY[0].preview);
 assert.match(paint, /radial-gradient/);
 assert.doesNotMatch(paint, /readback|captureScreenshot/i);
 
-assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.method, 'effect-library-preview-v1');
-assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.simulatedSeconds, 2);
-assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.smokeSimulatedSeconds, 8);
-assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.height, 108);
+assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.method, 'effect-library-preview-v2');
+assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.height, 640);
 assert.equal(EFFECT_LIBRARY_PREVIEW_CAPTURE.mimeType, 'image/webp');
 assert.equal(effectLibraryPreviewSrc('torche'), '/effect-library/torche.webp');
 assert.doesNotMatch(effectLibraryPreviewSrc('torche'), /60\s*FPS|garanti/i);
@@ -71,7 +104,7 @@ assert.doesNotMatch(ui, /JSZip|fflate/);
 const sidecarPath = join(root, 'public/effect-library/sidecar.json');
 const sidecarRaw = await readFile(sidecarPath, 'utf8');
 const sidecar = JSON.parse(sidecarRaw);
-assert.equal(sidecar.method, 'effect-library-preview-v1');
+assert.equal(sidecar.method, 'effect-library-preview-v2');
 assert.equal(sidecar.entries.length, EFFECT_LIBRARY.length);
 let total = 0;
 for (const entry of EFFECT_LIBRARY) {
@@ -82,7 +115,21 @@ for (const entry of EFFECT_LIBRARY) {
   assert.ok(bytes.byteLength > 800, `${entry.id} trop petit`);
   assert.equal(bytes.byteLength, recorded.byteLength);
   assert.equal(createHash('sha256').update(bytes).digest('hex'), recorded.sha256, entry.id);
-  total += bytes.byteLength;
+  assert.ok(bytes.byteLength <= 100 * 1024, 'poster budget');
+  assert.deepEqual(recorded.dimensions, [640, 640]);
+  assert.equal(recorded.resetVerified, true);
+  assert.equal(recorded.frames.length, 48);
+  assert.equal(recorded.quality.policy, 'fixed');
+  assert.equal(recorded.quality.raySteps, 128);
+  assert.match(recorded.presetFingerprint, /^[a-f0-9]{64}$/);
+  const presetFingerprint = createHash('sha256').update(JSON.stringify({ entry, baseConfigSha256: createHash('sha256').update(await readFile(join(root, 'src/components/volumeControlConfig.ts'))).digest('hex') })).digest('hex');
+  assert.equal(recorded.presetFingerprint, presetFingerprint, entry.id);
+  const atlas = await readFile(join(root, 'public/effect-library', `${entry.id}-atlas.webp`));
+  assert.ok(atlas.byteLength <= 1024 * 1024, 'atlas budget');
+  assert.equal(atlas.byteLength, recorded.atlas.byteLength);
+  assert.equal(createHash('sha256').update(atlas).digest('hex'), recorded.atlas.sha256);
+  assert.deepEqual(recorded.atlas.dimensions, [2048, 1536]);
+  total += bytes.byteLength + atlas.byteLength;
 }
 assert.equal(sidecar.totalByteLength, total);
 assert.doesNotMatch(sidecarRaw, /60 FPS garanti/);

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import {
+  FLOOR_FILM_BURN_ALBEDO,
+  FLOOR_FILM_BURN_METHOD,
   FLOOR_STAIN_ALBEDO_RESOLUTION,
   FLOOR_STAIN_METHOD,
   FLOOR_STAIN_RESOLUTION,
@@ -15,8 +17,11 @@ import {
   snapshotFloorStain,
   syncFloorStainRgba,
 } from '../src/interactions/floorStainModel.ts';
+import { advanceFloorStain } from '../src/interactions/floorStainFront.ts';
 
 assert.equal(FLOOR_STAIN_METHOD, 'visual-floor-stain-v1');
+assert.equal(FLOOR_FILM_BURN_METHOD, 'warm-stain-v1');
+assert.ok(FLOOR_FILM_BURN_ALBEDO.every((channel) => channel > 0 && channel < 1));
 assert.equal(FLOOR_STAIN_RESOLUTION, 256);
 assert.equal(FLOOR_STAIN_ALBEDO_RESOLUTION, 128);
 
@@ -50,10 +55,14 @@ const amountFar = texelIndex(5, 10);
 depositFloorFuel(amountFuel, 5, 10, 0.6, 1.6, domain);
 igniteFloorFuel(amountFuel, 0, 0, 0.55, 1.2, domain);
 assert.ok((amountFuel.heat[texelIndex(0, 0)] ?? 0) > 0.2);
+syncFloorStainRgba(amountFuel);
+assert.ok((amountFuel.rgba[center + 2] ?? 0) > 40, 'amount packing must store initial heat in B');
+assert.equal(amountFuel.heat[texelIndex(1.35, 0)], 0, 'connected fuel is cold until time advances');
+for (let step = 0; step < 300; step += 1) advanceFloorStain(amountFuel, 1 / 120, domain);
 assert.ok((amountFuel.heat[texelIndex(1.35, 0)] ?? 0) > 0.08);
 assert.ok((amountFuel.heat[amountFar] ?? 0) < 0.02);
 syncFloorStainRgba(amountFuel);
-assert.ok((amountFuel.rgba[center + 2] ?? 0) > 40, 'amount packing must store heat in B');
+assert.ok((amountFuel.rgba[texelIndex(1.35, 0) * 4 + 2] ?? 0) > 20, 'the later front is packed at its current position');
 
 const albedo = createFloorStainModel(64, 'albedo');
 assert.equal(albedo.packing, 'albedo');
@@ -108,8 +117,11 @@ const lit = igniteFloorFuel(puddle, 0, 0, 0.55, 1.2, domain);
 assert.ok(lit > 8, 'ignition must mark a neighbourhood');
 const nearIndex = texelIndex(1.35, 0);
 assert.ok((puddle.heat[texelIndex(0, 0)] ?? 0) > 0.2, 'the ignition centre must heat');
+const initial = snapshotFloorStain(puddle);
+for (let step = 0; step < 300; step += 1) advanceFloorStain(puddle, 1 / 120, domain);
 assert.ok((puddle.heat[nearIndex] ?? 0) > 0.08, 'connected fuel must catch visually');
 assert.ok((puddle.heat[farIndex] ?? 0) < 0.02, 'an isolated island must stay cold');
+restoreFloorStain(puddle, initial);
 syncFloorStainRgba(puddle);
 assert.ok((puddle.rgba[texelIndex(0, 0) * 4] ?? 0) > 160, 'burning albedo must read bright orange');
 assert.equal(snapshotFloorStain(createFloorStainModel(64, 'amount')), null);

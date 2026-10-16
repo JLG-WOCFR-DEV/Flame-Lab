@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {sceneLightResponse,sceneLightHistoryBlend,sanitizeFlameSceneLightOptions,FLAME_SCENE_LIGHT_DEFAULTS} from '../src/volume/flameSceneLightModel.ts';
+assert.equal(FLAME_SCENE_LIGHT_DEFAULTS.enabled,false);
+assert.deepEqual(sanitizeFlameSceneLightOptions({gain:NaN,updateEverySteps:999,responseSeconds:-1}),{enabled:false,gain:.05,updateEverySteps:8,responseSeconds:0});
+assert.deepEqual(sceneLightResponse([0,0,0],800,32768,2,.05),[0,0,0,0]);
+const low=sceneLightResponse([100,200,50],800,32768,2,.05),high=sceneLightResponse([10000,20000,5000],800,32768,2,.05);
+assert(high[1]>low[1]);assert(high[1]/high[0]===2);assert(Math.abs(high.slice(0,3).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)-2)<1e-5);
+assert.equal(sceneLightHistoryBlend(.1,.08,true),1);assert.equal(sceneLightHistoryBlend(0,.08,false),0);
+assert(Math.abs(sceneLightHistoryBlend(.1,.08,false)-(1-Math.exp(-1.25)))<1e-12);
+const whole=sceneLightResponse([100,200,50],800,32768,2,.05,[0,0,0],sceneLightHistoryBlend(.2,.08,false));
+const first=sceneLightResponse([100,200,50],800,32768,2,.05,[0,0,0],sceneLightHistoryBlend(.1,.08,false));
+const second=sceneLightResponse([100,200,50],800,32768,2,.05,first,sceneLightHistoryBlend(.1,.08,false));
+whole.forEach((v,i)=>assert(Math.abs(v-second[i])<1e-12));
+console.log('[flame-scene-light-model] PASS: artistic bounded response and simulation-time history; CPU only, no GPU certification.');

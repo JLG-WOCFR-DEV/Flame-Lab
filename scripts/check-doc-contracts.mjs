@@ -8,7 +8,7 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ACTIVE_VERSION = '0.6.6-alpha.3';
 const PROJECT_STATUS_SCHEMA = 21;
 const RUNTIME_REPORT_SCHEMA = 25;
-const SCENE_DOCUMENT_SCHEMA = 3;
+const SCENE_DOCUMENT_SCHEMA = 9;
 const GEOMETRIC_REPORT_SCHEMA = 2;
 const BROWSER_API_VERSION = 10;
 const NEXT_MILESTONE = '0.6.6-browser-scripted-rigid-motion-campaign-validation';
@@ -44,6 +44,20 @@ const activeDocs = [
   'docs/VOLUME3D_RUNTIME.md',
   'docs/OBSERVABILITY.md',
   'docs/ROADMAP_ACTIVE.md',
+  'docs/ETAT_ART_APPLICATIONS_FEUX_HOUDINI_2026_10_10.md',
+  'docs/ROADMAP_FLAME_LAB_2026_10_10.md',
+  'docs/AUDIT_FIRE_PRO_2026_10_10.md',
+  'docs/ROADMAP_IA_EFFORT_2026_10_10.md',
+  'docs/EXECUTION_ROADMAP_IA_2026_10_10.md',
+  'docs/FORCES_R5A_2026_10_11.md',
+  'docs/SOURCES_DIRECTIONNELLES_R5A_2026_10_11.md',
+  'docs/COMPARAISON_PRISES_R5A_2026_10_11.md',
+  'docs/PROVENANCE_SOURCES_BAKE_R5B_2026_10_11.md',
+  'docs/INTEGRATION_SOURCES_R5C_2026_10_11.md',
+  'docs/CALIBRATION_SOURCES_VISUELLES_R1_2026_10_11.md',
+  'docs/BASELINE_ROADMAP_2026_10_10.md',
+  'docs/PROTOTYPE_PROFONDEUR_R2C_2026_10_10.md',
+  'docs/PROTOTYPE_ECLAIRAGE_R2D_2026_10_10.md',
   'docs/ROADMAP_INTERACTIVE_MATERIALS.md',
   'docs/BUILD_PROVENANCE.md',
   'docs/HANDOFF_GROK.md',
@@ -108,6 +122,7 @@ async function main() {
   assert.equal(status.schemaVersion, PROJECT_STATUS_SCHEMA, 'Schema project-status inattendu');
   assert.equal(status.version, ACTIVE_VERSION, 'Version package/status incohérente');
   assert.equal(status.formats?.sceneDocumentSchema, SCENE_DOCUMENT_SCHEMA, 'Schema document scène inattendu');
+  assert.equal(status.formats?.bakeSourceProvenanceSchema, 1, 'Schema provenance bake inattendu');
   assert.equal(status.formats?.sceneBundleSchema, 2, 'Schema bundle scène inattendu');
   assert.equal(status.formats?.runtimeReportSchema, RUNTIME_REPORT_SCHEMA, 'Schema rapport runtime inattendu');
   assert.equal(status.formats?.browserBaselineTestApiVersion, BROWSER_API_VERSION, 'Version API navigateur inattendue');

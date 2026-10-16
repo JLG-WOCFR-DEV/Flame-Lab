@@ -15,6 +15,7 @@ const {
 
 const logical = {
   showDomainBounds: true,
+  showFloorGrid: true,
   showWorldAxes: true,
   showEmitterMeshes: true,
   showEmitterWireframe: true,
@@ -30,6 +31,8 @@ assert.equal(logical.showEmitterMeshes, true, 'les meshes restent une préféren
 assert.equal(logical.paused, true, 'pause/lecture n’est pas mutée');
 assert.equal(logical.raySteps, 40, 'la qualité n’est pas relevée');
 assert.equal(rendered.showDomainBounds, false);
+assert.equal(rendered.showFloorGrid, false);
+assert.equal(logical.showFloorGrid, true);
 assert.equal(rendered.showWorldAxes, false);
 assert.equal(rendered.showEmitterWireframe, false);
 assert.equal(rendered.showEmitterMeshes, true, 'les meshes objets restent visibles');

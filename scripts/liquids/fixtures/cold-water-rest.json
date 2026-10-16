@@ -1,0 +1,18 @@
+{
+  "kind": "flame-lab-2d-scene",
+  "schemaVersion": 2,
+  "model": "planar-liquid-mass-energy-v1",
+  "flowModel": "mixture-incompressible-vof-bounded-plic-v1",
+  "thermalMode": "cold",
+  "name": "Bac d’eau au repos — 14,84375 L",
+  "domain": { "width": 2, "height": 1.5, "depth": 0.1, "nx": 64, "ny": 48 },
+  "ambientTemperature": 293.15,
+  "solids": [
+    { "x": 0.375, "y": 0.125, "width": 1.25, "height": 0.03125 },
+    { "x": 0.375, "y": 0.15625, "width": 0.03125, "height": 0.40625 },
+    { "x": 1.59375, "y": 0.15625, "width": 0.03125, "height": 0.40625 }
+  ],
+  "initial": [
+    { "x": 0.40625, "y": 0.15625, "width": 1.1875, "height": 0.125, "material": "water", "temperature": 293.15 }
+  ]
+}

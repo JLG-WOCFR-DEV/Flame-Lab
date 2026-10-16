@@ -270,7 +270,7 @@ try {
   await window.waitForFunction((before) => (
     (window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0) > before
   ), jetBefore);
-  await interactionPalette.getByText(/jet de carburant enflammé/i).waitFor({ state: 'visible' });
+  await interactionPalette.getByText(/jet collimaté jusqu’à l’impact/i).waitFor({ state: 'visible' });
   await window.screenshot({ path: resolve(artifactDir, 'interactions-flamethrower.png'), type: 'png' });
   await window.keyboard.press('Escape');
 

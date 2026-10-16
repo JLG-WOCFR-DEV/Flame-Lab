@@ -80,6 +80,7 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   // stays the integrated rollback.
   compositeMode: 'transmittance',
   fireIntensity: 40,
+  embers: 0,
   flameDetail: 0,
   emissionGamma: 1,
   flameBlueStrength: 0,
@@ -411,6 +412,7 @@ export const VOLUME_CONTROL_GROUPS = {
   } satisfies Partial<VolumeControls>,
   lookFire: {
     toneMapper: DEFAULT_VOLUME_CONTROLS.toneMapper,
+    embers: DEFAULT_VOLUME_CONTROLS.embers,
     flameDetail: DEFAULT_VOLUME_CONTROLS.flameDetail,
     emissionGamma: DEFAULT_VOLUME_CONTROLS.emissionGamma,
     flameBlueStrength: DEFAULT_VOLUME_CONTROLS.flameBlueStrength,

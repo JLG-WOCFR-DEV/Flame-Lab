@@ -170,6 +170,7 @@ import {
   attachVolumeInteractionOps,
   volumeInteractionOps,
 } from './engine/volumeInteractionOps';
+import { attachVolumeAmbientEmberOps, volumeAmbientEmberOps } from './engine/volumeAmbientEmberOps';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
 import {
@@ -544,6 +545,7 @@ class VolumeFireEngineImpl {
     this.interactionCapsuleReleaseCount = 0;
     this.interactionCapsuleDispatchCount = 0;
     this.interactionCapsuleAppliedPointCount = 0;
+    this.ambientEmberStates = new Map();
     this.interactionParticlePool = null;
     this.interactionParticleGeometry = null;
     this.interactionParticleMaterial = null;
@@ -4295,6 +4297,7 @@ class VolumeFireEngineImpl {
       : 1;
     }
     }
+    if (controls.embers > 0 || this.interactionParticlePool?.ambientCount || this.ambientEmberStates.size) this.configureAmbientEmbers(controls);
     // Hybrid CPU controller: ease GPU cost from previous-frame telemetry.
     this.applyHybridBudget(controls);
     // Hybrid state may change even when React keeps the same controls object.
@@ -5218,6 +5221,7 @@ class VolumeFireEngineImpl {
           });
         }
         this.updateEmitterLighting(bakeControls, 1 / options.fps);
+        if (bakeControls.embers > 0) this.updateInteractionParticles(0);
         this.uRenderFrameIndex.value = (options.seed + frame.index) % 65_536;
         // PassNode/BloomNode update once per Three frame (r185). Render on a
         // fresh renderer tick, with simulation still driven only by our schedule.
@@ -5947,6 +5951,7 @@ class VolumeFireEngineImpl {
   createLookComparisonHost() {
     const engine = this;
     let frameDriver = null;
+    let ambientPresentation = null;
     let captureCanvas = null;
     let captureContext = null;
     return {
@@ -5992,8 +5997,10 @@ class VolumeFireEngineImpl {
         return engine.lookComparisonGeneration;
       },
       snapshotRestorableState() {
+        ambientPresentation = engine.captureAmbientEmberPresentation();
         return {
           controls: { ...engine.controlsSnapshot },
+          ambientEmbers: ambientPresentation,
           hybridPolicyOverride: engine.hybridPolicyOverride,
           hybridBudget: engine.hybridBudget ? { ...engine.hybridBudget } : null,
           lastEffectiveRaySteps: engine.lastEffectiveRaySteps,
@@ -6031,6 +6038,7 @@ class VolumeFireEngineImpl {
       },
       applyLook(admission, side) {
         engine.assertAlive({ allowLookComparison: true });
+        if (ambientPresentation) engine.restoreAmbientEmberPresentation(ambientPresentation);
         const look = side === 'a' ? admission.aEffective : admission.bEffective;
         const quality = admission.quality;
         const controls = {
@@ -6121,6 +6129,7 @@ class VolumeFireEngineImpl {
         engine.orbitControls.target.copy(state.orbitTarget);
         engine.orbitControls.enabled = state.orbitEnabled;
         if (engine.dragControls) engine.dragControls.enabled = state.dragEnabled;
+        engine.restoreAmbientEmberPresentation(state.ambientEmbers);
         engine.lastRenderedControls = null;
         engine.applyLookComparisonPendingResize();
       },
@@ -6280,6 +6289,7 @@ attachVolumeDiagnosticOps(VolumeFireEngineImpl);
 attachVolumeRenderOps(VolumeFireEngineImpl);
 attachVolumeSimulationStepOps(VolumeFireEngineImpl);
 attachVolumeInteractionOps(VolumeFireEngineImpl);
+attachVolumeAmbientEmberOps(VolumeFireEngineImpl);
 
 /** Engine instance type including prototype-attached emitter/collision/diagnostic ops. */
 export type VolumeFireEngine = VolumeFireEngineImpl
@@ -6289,7 +6299,8 @@ export type VolumeFireEngine = VolumeFireEngineImpl
   & typeof volumeDiagnosticOps
   & typeof volumeRenderOps
   & typeof volumeSimulationStepOps
-  & typeof volumeInteractionOps;
+  & typeof volumeInteractionOps
+  & typeof volumeAmbientEmberOps;
 
 /** Constructible runtime engine with attached modular ops. */
 export const VolumeFireEngine = VolumeFireEngineImpl as unknown as {

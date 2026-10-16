@@ -352,6 +352,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionCapsuleReleaseCount: number;
   interactionCapsuleDispatchCount: number;
   interactionCapsuleAppliedPointCount: number;
+  ambientEmberStates: Map<string, import('../../interactions/ambientEmbers').AmbientEmberState>;
   interactionParticlePool: import('../../interactions/interactionParticlePool').InteractionParticlePoolModel | null;
   interactionParticleGeometry: THREE.BufferGeometry | null;
   interactionParticleMaterial: THREE.MeshBasicMaterial | null;
@@ -597,6 +598,10 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   discardInteractionCapsules(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   consumeInteractionCapsules(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   resetInteractionParticles(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  configureAmbientEmbers(controls: VolumeControls): void;
+  advanceAmbientEmbers(deltaSeconds: number, controls: VolumeControls): void;
+  captureAmbientEmberPresentation(): import('./volumeAmbientEmberOps').AmbientEmberPresentation;
+  restoreAmbientEmberPresentation(saved: import('./volumeAmbientEmberOps').AmbientEmberPresentation): void;
   updateInteractionParticles(deltaSeconds: number): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   advanceVisualFloorFilm(deltaSeconds: number): void;
   prepareFloorFilmGasEmission(): boolean;

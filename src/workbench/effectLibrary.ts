@@ -234,5 +234,7 @@ export function resolveEffectLibraryControls(
   entry: EffectLibraryEntry,
   bases: Record<EffectLibraryBase, VolumeControls>,
 ): VolumeControls {
-  return { ...bases[entry.base], ...entry.patch };
+  // Runtime addition; posters keep their attested pre-embers capture until lot 3.3.
+  const embers = entry.id === 'torche' ? .2 : entry.id === 'foyer' || entry.id === 'brasier' ? .6 : 0;
+  return { ...bases[entry.base], ...entry.patch, embers: entry.patch?.embers ?? embers };
 }

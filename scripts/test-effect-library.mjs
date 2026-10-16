@@ -37,6 +37,7 @@ for (const entry of EFFECT_LIBRARY) {
   assert.equal(entry.spawn, 'ground-flame');
   assert.doesNotMatch(entry.label, /Inferno|Ground zero|Pyre/i);
   const controls = resolveEffectLibraryControls(entry, bases);
+  assert.equal(controls.embers, entry.id === 'torche' ? .2 : ['foyer', 'brasier'].includes(entry.id) ? .6 : 0);
   assert.equal(Number.isFinite(controls.fireIntensity), true, entry.id);
   assert.equal(Number.isFinite(controls.smokeDensity), true, entry.id);
 }
@@ -112,6 +113,8 @@ let total = 0;
 const capturedBaseConfig = await readFile(join(root, 'scripts/fixtures/effect-library-captured-base-config.txt'));
 const currentBaseConfig = await readFile(join(root, 'src/components/volumeControlConfig.ts'), 'utf8');
 const withoutNeutralColour = currentBaseConfig
+  .replace(/^  embers: 0,\n/m, '')
+  .replace(/^    embers: DEFAULT_VOLUME_CONTROLS.embers,\n/m, '')
   .replace(/^  flameDetail: 0,\n/m, '')
   .replace(/^    flameDetail: DEFAULT_VOLUME_CONTROLS.flameDetail,\n/m, '')
   .replace(/^  toneMapper: 'aces',\n/m, '')

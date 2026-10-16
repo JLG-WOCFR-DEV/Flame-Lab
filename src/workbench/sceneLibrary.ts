@@ -123,6 +123,7 @@ export function createSceneLibrarySnapshot(
     } as const : {}),
     timelineEnabled: true, timelineClearEnabled: false,
     fireColorMode: 'blackbody', blackbodyTemperatureK: entry.look.blackbodyTemperatureK ?? 3800, fireHue: 0, saturation: 1,
+    embers: entry.id === 'bois' ? .6 : 0,
     fireIntensity: 24, exposure: 1.05, glowSpread: 4.2,
     denoise: quality !== 'low', denoiseMode: 'bilateral', denoiseStrength: 0.1,
     temporalDenoise: VOLUME_QUALITY_PROFILES[quality].defaultTemporalDenoise,

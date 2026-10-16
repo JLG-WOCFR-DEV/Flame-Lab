@@ -44,6 +44,7 @@ export function createSourceRecipeSnapshot(id: SourceRecipeId, base: VolumeContr
     fireLifespan: .85, smokeLifespan: smoke ? 5 : 2.5,
     showEmitterMeshes: false, showEmitterWireframe: false, showDomainBounds: false, showFloorGrid: false,
     showWorldAxes: false, debugView: 'beauty', diagnosticGrid: false,
+    embers: smoke ? 0 : .2,
     fireColorMode: 'blackbody', blackbodyTemperatureK: 4500, fireIntensity: id === 'animated-jet' ? 26 : 35,
     ...(id === 'animated-jet' ? { glowSpread: 3.5 } : {}),
     exposure: 1.25, keyLightIntensity: 65, pointLightIntensity: smoke ? 0 : 6.4, flickerAmount: smoke ? 0 : 1, teapotEmissive: 0,

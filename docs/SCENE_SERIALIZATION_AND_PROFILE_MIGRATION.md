@@ -85,6 +85,20 @@ par les checkpoints ; pause et retour au temps sauvegardé figent la phase.
 La réduction des animations désactive cette variante sans changer le document.
 La texture appartient au lifecycle du moteur, sans readback normal.
 
+`embers` (0–1) active les braises visuelles du schéma 9. Absent, non numérique
+ou non fini, il vaut zéro indépendamment du look courant ; les nombres hors
+plage sont bornés. Le pool CPU existant reste limité à 512 particules, dont
+153 braises au maximum, avec priorité aux gestes. Chaque émetteur produit au
+plus 40 braises/s selon son activité et son débit de surface. Leur graine
+dérive de son identifiant et de son slot ; âge et trajectoire avancent au pas
+simulé fixe, sans lecture du champ de vitesse GPU. Les billboards additifs
+mesurent 2–6 pixels CSS ; Économe et la réduction des animations les coupent.
+Ces particules décoratives ne portent ni chaleur ni réaction supplémentaire.
+Les transactions internes Look et bake restaurent le pool et ses RNG à
+l’identique. Le checkpoint portable et le document de scène ne contiennent
+pas ce pool : un chargement en pause ne reconstitue pas les anciennes braises.
+Le bundle 2 et l’API 10 restent inchangés.
+
 `toneMapper` (`aces` ou `agx`) est un contrôle visuel optionnel du schéma 9.
 Absent ou invalide, il revient toujours à `aces`, indépendamment du look
 courant. Les anciennes empreintes Look suivent la même migration ; une

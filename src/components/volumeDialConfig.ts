@@ -48,6 +48,7 @@ export const VOLUME_DIAL_SLIDER_KEYS = {
     'denoiseStrength',
     'pressureIterations',
     'fireIntensity',
+    'embers',
     'flameDetail',
     'emissionGamma',
     'flameBlueStrength',
@@ -233,6 +234,7 @@ export function lookConfig(controls: VolumeControls) {
     }),
     feuEtCouleur: dialFolder(true, {
       [descriptorDialKey(d.fireIntensity)]: descriptorDialRange(d.fireIntensity, controls.fireIntensity),
+      [descriptorDialKey(d.embers)]: descriptorDialRange(d.embers, controls.embers),
       [descriptorDialKey(d.flameDetail)]: descriptorDialRange(d.flameDetail, controls.flameDetail),
       [descriptorDialKey(d.emissionGamma)]: descriptorDialRange(d.emissionGamma, controls.emissionGamma),
       [descriptorDialKey(d.flameBlueStrength)]: descriptorDialRange(d.flameBlueStrength, controls.flameBlueStrength),
@@ -358,6 +360,7 @@ export function collectVolumeDialSnapshot(
         controls.renderScale,
         controls.pressureIterations,
         controls.fireIntensity,
+        controls.embers,
         controls.flameDetail,
         controls.emissionGamma,
         controls.flameBlueStrength,
@@ -399,6 +402,7 @@ export function collectVolumeDialSnapshot(
         },
         feuEtCouleur: {
           [descriptorDialKey(d.fireIntensity)]: controls.fireIntensity,
+          [descriptorDialKey(d.embers)]: controls.embers,
           [descriptorDialKey(d.flameDetail)]: controls.flameDetail,
           [descriptorDialKey(d.emissionGamma)]: controls.emissionGamma,
           [descriptorDialKey(d.flameBlueStrength)]: controls.flameBlueStrength,
@@ -548,6 +552,7 @@ export function applyVolumeDialValues(
     controls.pressureIterations,
   );
   pushNumber(onChange, d.fireIntensity, 'fireIntensity', feuEtCouleur[descriptorDialKey(d.fireIntensity)], controls.fireIntensity);
+  pushNumber(onChange, d.embers, 'embers', feuEtCouleur[descriptorDialKey(d.embers)], controls.embers);
   pushNumber(onChange, d.flameDetail, 'flameDetail', feuEtCouleur[descriptorDialKey(d.flameDetail)], controls.flameDetail);
   pushNumber(onChange, d.emissionGamma, 'emissionGamma', feuEtCouleur[descriptorDialKey(d.emissionGamma)], controls.emissionGamma);
   pushNumber(onChange, d.flameBlueStrength, 'flameBlueStrength', feuEtCouleur[descriptorDialKey(d.flameBlueStrength)], controls.flameBlueStrength);

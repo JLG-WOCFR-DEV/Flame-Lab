@@ -277,6 +277,7 @@ export const volumeSimulationStepOps = {
     // next substep can upload the next round without changing the current one.
     if (this.flameOptions?.enabled && this.finalizeFlamePass) markFlameOpticalFieldReady(this);
     if (interactionPending) this.consumeInteractionCapsules();
+    if (controls.embers > 0 || this.interactionParticlePool?.ambientCount) this.advanceAmbientEmbers(SIMULATION_STEP, controls);
     this.lastEmittedSampleWork = emittedSampleWork;
     this.lastActiveEmitterSlots = activeEmitterSlots;
     this.lastResolveDispatched = resolveDispatched;

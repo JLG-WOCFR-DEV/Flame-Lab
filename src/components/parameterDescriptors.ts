@@ -322,6 +322,11 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     description: 'Intensité radiométrique du feu.',
     advanced: false,
   }),
+  embers: volumeNumber({
+    id: 'embers', label: 'Braises visuelles', dialKey: 'braisesVisuelles', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: .01, digits: 2, changeCost: 'resource',
+    description: 'Quantité de braises décoratives. Aucun transport thermique ; coupées en Économe et avec les animations réduites.', advanced: true,
+  }),
   flameDetail: volumeNumber({
     id: 'flameDetail', label: 'Détail visuel', dialKey: 'détailVisuel', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: .01, digits: 2, changeCost: 'resource',

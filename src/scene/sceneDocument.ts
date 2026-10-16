@@ -1,6 +1,7 @@
 import { parseAuthoredFlowForces } from '../volume/authoredFlowForces.ts';
 import { sanitizeFlameColorControls } from '../volume/flameColorModel.ts';
 import { sanitizeFlickerAmount } from '../volume/flameFlicker.ts';
+import { sanitizeEmbers } from '../interactions/ambientEmbers.ts';
 import { sanitizeFlameDetail } from '../volume/flameDetailModel.ts';
 import { sanitizeToneMapper } from '../volume/volumeToneMapping.ts';
 import {
@@ -164,6 +165,7 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
   return {
     flowForces: parseAuthoredFlowForces(source.flowForces ?? defaults.flowForces ?? []),
     ...sanitizeFlameColorControls(source),
+    embers: sanitizeEmbers(source.embers),
     flameDetail: sanitizeFlameDetail(source.flameDetail),
     flickerAmount: sanitizeFlickerAmount(source.flickerAmount),
     toneMapper: sanitizeToneMapper(source.toneMapper),

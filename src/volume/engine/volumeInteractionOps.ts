@@ -44,6 +44,7 @@ import { seedFloorFilmSource, igniteFloorFilmSource, stopFloorFilmSource, floorF
 import type { VolumeEmitterRecord } from './volumeEngineHost';
 import type { VolumeEngineCoreHost } from './volumeEngineHost';
 import { syncFloorFilmPresentation } from '../floorFilmPresentation.ts';
+import { ambientEmberWorldDiameter } from '../../interactions/ambientEmbers.ts';
 import { syncWoodVfxSources } from '../woodVfxSourceOps.ts';
 
 export interface VolumeInteractionCapsuleState {
@@ -237,7 +238,7 @@ function createSoftParticleTexture(): THREE.DataTexture {
   return texture;
 }
 
-function syncInteractionParticleGeometry(host: VolumeEngineCoreHost): void {
+export function syncInteractionParticleGeometry(host: VolumeEngineCoreHost): void {
   const pool = host.interactionParticlePool;
   const mesh = host.interactionParticleMesh;
   const matrix = host.interactionParticleMatrix;
@@ -247,6 +248,14 @@ function syncInteractionParticleGeometry(host: VolumeEngineCoreHost): void {
   mesh.count = pool.count;
   mesh.visible = pool.count > 0;
   if (pool.count > 0) {
+    if (pool.ambientCount > 0) host.camera.updateMatrixWorld();
+    const camera = host.camera as THREE.PerspectiveCamera & THREE.OrthographicCamera;
+    const view = camera.matrixWorldInverse.elements;
+    const height = pool.ambientCount > 0
+      ? host.renderer.domElement.height / host.renderer.getPixelRatio()
+      : 1;
+    const fov = typeof camera.getEffectiveFOV === 'function' ? camera.getEffectiveFOV() : 40;
+    const orthoSpan = camera.isOrthographicCamera ? (camera.top - camera.bottom) / camera.zoom : 0;
     for (let index = 0; index < pool.count; index += 1) {
       const offset = index * 3;
       const kind = pool.kinds[index];
@@ -255,7 +264,11 @@ function syncInteractionParticleGeometry(host: VolumeEngineCoreHost): void {
         pool.positions[offset + 1],
         pool.positions[offset + 2],
       );
-      if (kind === INTERACTION_PARTICLE_KIND_CODE.water) {
+      if (pool.ambient[index]) {
+        const depth = -(view[2] * position.x + view[6] * position.y + view[10] * position.z + view[14]);
+        const diameter = ambientEmberWorldDiameter(pool.sizesPx[index], depth, height, fov, orthoSpan);
+        scale.set(diameter, diameter, 1);
+      } else if (kind === INTERACTION_PARTICLE_KIND_CODE.water) {
         scale.set(0.026, 0.082, 1);
       } else if (kind === INTERACTION_PARTICLE_KIND_CODE.fuel) {
         scale.set(0.035, 0.058, 1);
@@ -272,7 +285,7 @@ function syncInteractionParticleGeometry(host: VolumeEngineCoreHost): void {
   }
 }
 
-function ensureInteractionParticlePool(host: VolumeEngineCoreHost): void {
+export function ensureInteractionParticlePool(host: VolumeEngineCoreHost): void {
   if (host.interactionParticlePool) return;
   const pool = createInteractionParticlePoolModel();
   const geometry = new THREE.PlaneGeometry(1, 1);
@@ -463,6 +476,7 @@ export const volumeInteractionOps = {
       this.interactionParticleRecycledCount += pool.recycledCount;
       this.interactionParticleReleaseCount += 1;
     }
+    this.ambientEmberStates?.clear();
     this.interactionParticlePool = null;
     this.interactionParticleGeometry = null;
     this.interactionParticleMaterial = null;
@@ -475,6 +489,7 @@ export const volumeInteractionOps = {
   },
 
   resetInteractionParticles(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    this.ambientEmberStates?.clear();
     if (this.interactionParticlePool) {
       resetInteractionParticlePool(this.interactionParticlePool);
       syncInteractionParticleGeometry(this);

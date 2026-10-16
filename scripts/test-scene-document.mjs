@@ -507,3 +507,10 @@ for (const flameDetail of [undefined, null, true, '1']) {
   assert.equal(restored.controls.flameDetail, 0);
 }
 assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flameDetail: .35 } }), defaults).controls.flameDetail, .35);
+
+for (const embers of [undefined, null, true, '1']) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, embers } }),
+    { ...defaults, embers: .6 });
+  assert.equal(restored.controls.embers, 0);
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, embers: .6 } }), defaults).controls.embers, .6);

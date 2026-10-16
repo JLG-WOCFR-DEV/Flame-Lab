@@ -214,6 +214,7 @@ const NUMBER_BOUNDS: { [Key in LookFingerprintKey]?: readonly [number, number] }
   bloomRadius: [0, 1],
   bloomThreshold: [0, 2],
   fireIntensity: [0, 200],
+  embers: [0, 1],
   flameDetail: [0, 1],
   emissionGamma: [1, 4],
   flameBlueStrength: [0, 1],
@@ -301,7 +302,7 @@ export function validateLookFingerprint(
       values[key] = 'aces';
       continue;
     }
-    if ((key === 'flameDetail' || key === 'emissionGamma' || key === 'flameBlueStrength' || key === 'sootStrength' || key === 'flickerAmount')
+    if ((key === 'embers' || key === 'flameDetail' || key === 'emissionGamma' || key === 'flameBlueStrength' || key === 'sootStrength' || key === 'flickerAmount')
       && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
       values[key] = key === 'emissionGamma' ? 1 : 0;
       continue;

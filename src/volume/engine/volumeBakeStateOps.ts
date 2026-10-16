@@ -1,4 +1,6 @@
 /** CPU companions of the same-engine bake checkpoint; no portable scene keys. */
+import { restoreInteractionParticlePool } from '../../interactions/interactionParticlePool.ts';
+import { ensureInteractionParticlePool } from './volumeInteractionOps';
 import { refreshFlameOpticalState } from './volumeFlameOpticalOps';
 import type * as THREE from 'three/webgpu';
 import type { EngineAny, VolumeEngineCoreHost } from './volumeEngineHost';
@@ -9,6 +11,8 @@ const CPU_KEYS = [
   'interactionStrokeQueue', 'interactionSustainStroke', 'interactionSustainParticleAt',
   'interactionVelocityPending', 'interactionCapsuleCount', 'interactionCapsuleDeferredPointCount',
   'interactionCapsuleUploadRevision', 'interactionCapsuleDispatchCount', 'interactionCapsuleAppliedPointCount',
+  'ambientEmberStates', 'interactionParticleSpawnedCount', 'interactionParticleRecycledCount',
+  'interactionParticleAllocationCount', 'interactionParticleReleaseCount',
   'lastEffectiveRaySteps', 'lastEffectiveRenderScale', 'adaptiveRayActive', 'lastRenderScaleAppliedAt',
   'lastFieldMigrationReport', 'lastEmittedSampleWork', 'lastActiveEmitterSlots', 'lastResolveDispatched',
 ] as const;
@@ -36,19 +40,12 @@ export function captureBakeRuntimeState(host: Host) {
   };
 }
 export function restoreBakeRuntimeState(host: Host, saved: ReturnType<typeof captureBakeRuntimeState>): void {
+  if (!saved.pool && host.interactionParticlePool) host.clearInteractionParticlePool();
   for (const [key, value] of Object.entries(saved.cpu)) host[key] = structuredClone(value);
   for (const [key, value] of Object.entries(saved.uniforms)) if (host[key]) host[key].value = value;
-  if (saved.pool && host.interactionParticlePool) {
-    const pool = host.interactionParticlePool;
-    if (pool.capacity !== saved.pool.capacity || pool.method !== saved.pool.method) {
-      throw new Error('Pool de particules du checkpoint de bake incompatible.');
-    }
-    // Geometry attributes alias these arrays, notably instanceColor. Restore
-    // their contents without replacing the arrays and detaching presentation.
-    for (const key of ['positions', 'velocities', 'colors', 'baseColors', 'ages', 'lifetimes', 'kinds'] as const) {
-      pool[key].set(saved.pool[key]);
-    }
-    for (const key of ['count', 'writeSerial', 'spawnedCount', 'recycledCount'] as const) pool[key] = saved.pool[key];
+  if (saved.pool) {
+    ensureInteractionParticlePool(host);
+    restoreInteractionParticlePool(host.interactionParticlePool!, saved.pool);
   }
   if (saved.capsuleArray && host.interactionCapsuleAttribute) {
     host.interactionCapsuleAttribute.array.set(saved.capsuleArray);

@@ -176,6 +176,7 @@ export interface VolumeEmitterWindSlot {
   centerRadius: { value: { set: (x: number, y: number, z: number, w: number) => void } };
   velocityStrength: { value: { set: (x: number, y: number, z: number, w: number) => void } };
   emissionInject?: { value?: { set: (x: number, y: number, z: number) => void } };
+  surfaceLocalSeed?: { value: number };
   activity: { value: number };
 }
 

@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
-const stage=process.env.FLAME_QA_STAGE??'candidate-1',root=resolve(`artifacts/plan-codex-2026-10-16/3.1/${stage}`);
+const stage=process.env.FLAME_QA_STAGE??'candidate-1',root=resolve(process.env.FLAME_QA_OUTPUT??`artifacts/plan-codex-2026-10-16/3.1/${stage}`);
 const report=JSON.parse(await readFile(join(root,'report.json'),'utf8'));
 const half=b=>{const sign=b&32768?-1:1,e=(b>>10)&31,m=b&1023;return e===31?m?NaN:sign*Infinity:sign*(e===0?m*2**-24:(1024+m)*2**(e-25));};
 const thresholds=[.03,.1,.25,1],scenes=[];let valuesRead=0;

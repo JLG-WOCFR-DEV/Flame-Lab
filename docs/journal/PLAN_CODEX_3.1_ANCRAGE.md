@@ -1,0 +1,13 @@
+# Suite 3.1 — Source de mèche VFX — 16 octobre 2026 — EN QUALIFICATION
+- Nouvelle hypothèse issue du repère surélevé : le disque de secours historique vaut encore 0,85 sous son origine, jusqu’au sol. La mèche CPU/uniforme est à y=1,915 ; le premier sous-pas chauffe déjà la première couche du volume à 0,1600.
+- `vfxSeedShape: upward-disc-v1` opt-in par émetteur, nouvelle torche seulement. Dépôt radial prescrit, nul sous une cellule sous la mèche et amorti au-dessus sur 2,2 rayons ; surfaces atomiques, transport, warp 0,15 et couleur inchangés.
+- Absence strictement historique et non sérialisée ; clé inconnue refusée, combinaison film/bois/source directionnelle refusée ; lecteurs 1–8 ignorent l’ancienne clé réservée, lecteur 9 la conserve, bundle 2/API10 inchangés.
+- Fonctions TSL réelles : dix états RGBA32F comparés à un calcul indépendant, erreur max 1,46e−7 ; trois états sous support donnent zéro en mode local, influence historique 0,85. Aucun readback normal par frame.
+- Ancien moteur `8651432` et nouveau en mode historique : six hashes dye/vitesse aux pas 1/120/360 exactement égaux. Mode local : première couche à zéro aux trois temps et dose positive au-dessus de la mèche ; tous les champs relus finis.
+- Deux planches A/B/C aux temps réels proches de 3/6 s relues : lueur sous le manche supprimée, feu revenu au-dessus de la tête ; couleur encore rouge et peu lumineuse. Aucun GO global de réalisme ni validation physique déduit.
+- Chrome final : quatre checkpoints natifs 3,017/6,000 s et six A/A historiques exacts PASS ; décodeur half indépendant, 8 388 608 valeurs finies, pointe T≥0,1 moyenne 57,8 → 50,0 %, deux dernières couches sous 0,03.
+- Deux fenêtres de 10 s sur torche : 59,9 fps médians, p95 18,6 → 18,6 ms, moyenne 16,681 ms ; machine partagée, aucun coût causal déduit. A/B restent inchangées ; amélioration d’ancrage sur C seulement, aucun GO global 3.1.
+- Bake réel Safe/Torche : deux PNG à 3/3,25 s, 14 empreintes GPU et état CPU restaurés et continuation douze pas exacts ; zéro lecture de champs pendant le bake, 14 copies créées/détruites sans survivant.
+- TypeScript, CPU/migrations/bundle et validation complète PASS (`tmp_2ccfb4c4`, 103 s/sortie 0) ; aucun changement UI React depuis le dernier Doctor sans problème.
+- Premier parcours natif interrompu après la mesure par une navigation du contexte pendant le contrôle caméra ; reçu FAIL conservé. Comparaison finale bornée au rendu/cadence et relecture historique PASS (`tmp_6aaa76d1`), bookmarks déjà qualifiés en 3.1.
+- Preuves sous `artifacts/plan-codex-2026-10-16/3.1-ancrage/`, références avant et refus conservés. Rollback : omettre `vfxSeedShape` ; ne pas reprendre les essais R2 gelés.

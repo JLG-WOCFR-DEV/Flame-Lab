@@ -1448,6 +1448,7 @@ export const volumeEmitterSceneOps = {
 
     const windSlot = this.emitterWindSlots[record.slot];
     if (windSlot) {
+      if (windSlot.surfaceLocalSeed) windSlot.surfaceLocalSeed.value = record.settings.vfxSeedShape === 'upward-disc-v1' ? 1 : 0;
       const sourceCenter = record.emissionWorldCenter ?? record.worldCenter;
       windSlot.centerRadius.value.set(
         sourceCenter.x,
@@ -1484,6 +1485,7 @@ export const volumeEmitterSceneOps = {
       slot.centerRadius.value.set(0, 0, 0, 0);
       slot.velocityStrength.value.set(0, 0, 0, 0);
       slot.emissionInject?.value?.set?.(0, 0, 0);
+      if (slot.surfaceLocalSeed) slot.surfaceLocalSeed.value = 0;
       slot.activity.value = 0;
     });
     if(this.directionalSourceSlots)syncDirectionalSources(this,time);

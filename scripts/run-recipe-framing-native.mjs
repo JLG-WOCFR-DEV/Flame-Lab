@@ -46,7 +46,9 @@ try{
       if(await persistence.getAttribute('data-open')==='false')await persistence.locator('.control-section__toggle').click();
       await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(join(base,defaultReference.bundle));await page.getByRole('button',{name:'Charger en pause',exact:true}).click();await ready();
       await openLibrary();await page.getByRole('radio',{name:'Effets',exact:true}).check();await page.locator('.volume-fx-card').filter({has:page.getByText(label,{exact:true})}).click();await ready();
-      await controls({paused:true,qualityPolicy:'fixed'});await frames(4);await page.evaluate(()=>window.__framingEngine.reset({rewindTimeline:true}));await frames(4);
+      await controls({paused:true,qualityPolicy:'fixed'});await frames(4);
+      if(process.env.FLAME_QA_LEGACY_WICK==='1')await page.evaluate(()=>{const e=window.__framingEngine;for(const record of e.emitters.values())e.updateEmitterSettings(record.id,{vfxSeedShape:undefined});});
+      await page.evaluate(()=>window.__framingEngine.reset({rewindTimeline:true}));await frames(4);
     }else if(kind==='source'){
       await openLibrary();await page.getByRole('radio',{name:'Sources',exact:true}).check();await page.getByRole('button',{name:new RegExp(`^${label}`)}).click();await ready();
       await page.getByRole('button',{name:'Lancer la recette',exact:true}).click();await ready();
@@ -86,11 +88,13 @@ try{
   }
   // Cadence on a fresh wood scene; no readback/capture or recorder in this window.
   if(!legacyOnly&&!process.argv.includes('--skip-performance')){
-  await setup('scene','bois','Foyer de bois');await controls({paused:false});await page.waitForFunction(()=>window.__framingEngine.simulationTime>=3);
+  if(process.env.FLAME_QA_PERF_ID==='torche')await setup('effect','torche','Torche');
+  else await setup('scene','bois','Foyer de bois');await controls({paused:false});await page.waitForFunction(()=>window.__framingEngine.simulationTime>=3);
   if(!bookmarkOnly)report.performance=await page.evaluate(()=>new Promise(resolve=>{const intervals=[];let previous;const start=performance.now();const tick=now=>{
     if(previous!==undefined)intervals.push(now-previous);previous=now;if(now-start<10000)return requestAnimationFrame(tick);
     const sorted=[...intervals].sort((a,b)=>a-b),p=q=>sorted[Math.floor(q*(sorted.length-1))];resolve({durationMs:now-start,samples:intervals.length,medianFps:1000/p(.5),intervalP95Ms:p(.95),intervalMeanMs:intervals.reduce((a,b)=>a+b,0)/intervals.length});
   };requestAnimationFrame(tick);}));await controls({paused:true});
+  if(!process.argv.includes('--skip-bookmarks')){
   await leavePresentation();
   const expectedCamera=await page.evaluate(async()=>{const {loadCameraBookmarks}=await import('/src/workbench/cameraBookmarks.ts');return loadCameraBookmarks().volume.a;});
   await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose({position:[2,3,4],target:[0,2,0],fov:45,freeFly:false}));await frames(6);
@@ -105,6 +109,7 @@ try{
   const camera=await page.evaluate(()=>window.__framingEngine.getCameraPose());
   for(const key of ['position','target'])for(let axis=0;axis<3;axis++)assert(Math.abs(camera[key][axis]-expectedCamera[key][axis])<1e-5);
   assert.equal(camera.fov,expectedCamera.fov);report.bookmarkA={expected:expectedCamera,actual:camera};
+  }
   }
   assert.deepEqual(report.errors,[]);report.result='PASS';
 }catch(error){report.result='FAIL';report.failure=error.stack??String(error);process.exitCode=1;await page?.screenshot({path:join(out,'failure.png')}).catch(()=>{});}

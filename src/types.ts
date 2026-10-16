@@ -290,6 +290,8 @@ export interface VolumeEmitterSettings {
   /** Missing means the historical continuous surface source. */
   floorFilmSource?: VolumeFloorFilmSource;
   woodVfxSource?: VolumeWoodVfxSource;
+  /** Missing preserves the legacy downward column. Flat wick VFX only. */
+  vfxSeedShape?: 'upward-disc-v1';
   smokeDensity: number;
   temperature: number;
   surfaceEmissionRate: number;

@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { createDirectionalSourceUniforms, syncDirectionalSources, applyDirectionalSourceVelocity, applyDirectionalSourceEmission } from './engine/volumeDirectionalSourceOps';
+import { legacySurfaceSeedFalloffNode, upwardDiscSeedFalloffNode } from './surfaceSeedShape';
 /**
  * VolumeFireEngine
  *
@@ -1053,6 +1054,7 @@ class VolumeFireEngineImpl {
       velocityStrength: uniform(new THREE.Vector4(0, 0, 0, 0)),
       // xyz = density, temperature, surfaceEmissionRate — drives slot volumetric seed.
       emissionInject: uniform(new THREE.Vector3(0, 0, 0)),
+      surfaceLocalSeed: uniform(0),
       activity: uniform(0),
     }));
 
@@ -2507,18 +2509,12 @@ class VolumeFireEngineImpl {
         const halfHeight = emitterRadius.mul(1.35);
         const seedOrigin = emitterCenter.sub(vec3(0, halfHeight.mul(0.45), 0));
         const local = worldPosition.sub(seedOrigin);
-        const radial = length(vec3(local.x, float(0), local.z)).div(emitterRadius);
-        const vertical = local.y.div(halfHeight.mul(1.65));
-        const ellipsoid = length(vec3(radial, vertical.mul(0.9), float(0)));
-        const shell = float(1).sub(smoothstep(float(0.35), float(1.05), ellipsoid));
-        const disk = float(1).sub(smoothstep(
-          emitterRadius.mul(0.3),
-          emitterRadius.mul(1.1),
-          length(vec3(local.x, float(0), local.z)),
-        )).mul(
-          float(1).sub(smoothstep(float(0), halfHeight.mul(0.55), local.y)),
-        );
-        const falloff = max(shell, disk.mul(0.85)).mul(emitterActivity).max(0);
+        const falloff = legacySurfaceSeedFalloffNode(local, emitterRadius, halfHeight)
+          .mul(emitterActivity).max(0).toVar();
+        If(windSlot.surfaceLocalSeed.greaterThan(0.5), () => {
+          falloff.assign(upwardDiscSeedFalloffNode(worldPosition.sub(emitterCenter),
+            emitterRadius, this.uVolumeWorldSize.y.div(this.gridY)).mul(emitterActivity).max(0));
+        });
         const inject = windSlot.emissionInject;
         const densityScale = inject.x.mul(0.32).max(0);
         const temperatureScale = inject.y.mul(1.55).max(0);

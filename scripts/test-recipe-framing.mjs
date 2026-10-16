@@ -52,6 +52,7 @@ for(const entry of EFFECT_LIBRARY){
   assert.equal(snapshot.document.emitters[0].transform.position[1],.8);
   assert.deepEqual(snapshot.document.emitters[0].selectedPrimitiveIds,[...metadata.selectedPrimitiveIds]);
   if(entry.id!=='torche')assert(snapshot.document.emitters[0].settings.woodVfxSource);
+  else assert.equal(snapshot.document.emitters[0].settings.vfxSeedShape,'upward-disc-v1');
   const restored=await decodeVolumeSceneBundle(await encodeVolumeSceneBundle(snapshot),DEFAULT_VOLUME_CONTROLS);
   assert.deepEqual(restored.document.emitters,snapshot.document.emitters);assert.deepEqual(restored.document.controls,snapshot.document.controls);
   assert.equal(await restored.assets[0].files[0].text(),await file.text());

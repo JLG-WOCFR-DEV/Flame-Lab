@@ -204,6 +204,17 @@ const raw = {
 };
 
 const document = sanitizeVolumeSceneDocument(raw, defaults);
+{
+  const local = structuredClone(document);
+  local.emitters[0].settings.vfxSeedShape = 'upward-disc-v1';
+  assert.equal(sanitizeVolumeSceneDocument(local, defaults).emitters[0].settings.vfxSeedShape, 'upward-disc-v1');
+  for (const schemaVersion of [1, 5, 8]) {
+    assert.equal(sanitizeVolumeSceneDocument({ ...local, schemaVersion }, defaults).emitters[0].settings.vfxSeedShape, undefined);
+  }
+  local.emitters[0].settings.vfxSeedShape = 'unknown';
+  assert.throws(() => sanitizeVolumeSceneDocument(local, defaults), /VFX inconnue/);
+}
+
 assert.equal(document.schemaVersion, 9, 'legacy scenes migrate to the current schema');
 assert.deepEqual(document.realism, {
   requested: 'visual-vfx-v1',

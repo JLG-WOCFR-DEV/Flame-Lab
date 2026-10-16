@@ -380,6 +380,8 @@ function sanitizeEmitter(
       ? { woodVfxSource: rawSettings.woodVfxSource as VolumeSceneEmitterSnapshot['settings']['woodVfxSource'] } : {}),
     ...(sourceSchemaVersion >= 8 && rawSettings.directionalSource !== undefined
       ? { directionalSource: rawSettings.directionalSource as VolumeSceneEmitterSnapshot['settings']['directionalSource'] } : {}),
+    ...(sourceSchemaVersion >= 9 && rawSettings.vfxSeedShape !== undefined
+      ? { vfxSeedShape: rawSettings.vfxSeedShape as VolumeSceneEmitterSnapshot['settings']['vfxSeedShape'] } : {}),
     smokeDensity: finiteNumber(rawSettings.smokeDensity, 0),
     temperature: finiteNumber(rawSettings.temperature, 0),
     surfaceEmissionRate: finiteNumber(rawSettings.surfaceEmissionRate, 0),

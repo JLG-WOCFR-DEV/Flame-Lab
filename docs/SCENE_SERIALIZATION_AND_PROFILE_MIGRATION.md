@@ -53,6 +53,16 @@ interface VolumeSceneDocumentV9 {
 
 Le document ne contient aucun objet Three.js, `GPUTexture`, `GPUBuffer`, node TSL ou URL temporaire. Les documents entrants sont passés dans `sanitizeVolumeSceneDocument()` avant de réserver un ID, un slot ou une ressource GPU.
 
+Le réglage d’émetteur optionnel `vfxSeedShape: 'upward-disc-v1'` réserve une
+source de secours VFX à la mèche horizontale des nouvelles torches. Son dépôt
+est nul sous une cellule en dessous de la surface, puis décroît au-dessus
+sur 2,2 rayons. Son absence conserve exactement la colonne descendante
+historique ; il n’est jamais ajouté aux anciennes scènes. Les lecteurs 1–8
+ignorent cette ancienne clé réservée, le lecteur 9 refuse une valeur inconnue
+ou sa combinaison avec une source directionnelle, un film ou du bois VFX.
+Le bundle 2 et l’API10 restent inchangés. C’est une injection prescrite, sans
+combustion ni couplage causal de la mèche.
+
 Les contrôles visuels optionnels `emissionGamma` (1–4), `flameBlueStrength`
 et `sootStrength` (0–1) prolongent le schéma 9 sans changer les champs ni le
 bundle 2. Une valeur absente, non numérique ou non finie revient à 1/0/0,

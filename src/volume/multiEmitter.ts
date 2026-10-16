@@ -67,12 +67,19 @@ export function sanitizeEmitterSettings(
   const directionalSource = parseDirectionalSource(settings.directionalSource);
   const floorFilmSource = sanitizeFloorFilmSource(settings.floorFilmSource);
   const woodVfxSource = sanitizeWoodVfxSource(settings.woodVfxSource);
+  if (settings.vfxSeedShape !== undefined && settings.vfxSeedShape !== 'upward-disc-v1') {
+    throw new Error('Forme de source VFX inconnue.');
+  }
+  if (settings.vfxSeedShape && (directionalSource || floorFilmSource || woodVfxSource)) {
+    throw new Error('La source de mèche VFX ne peut pas combiner une autre source prescrite.');
+  }
   if (directionalSource && (floorFilmSource || woodVfxSource)) throw new Error('Une source directionnelle ne peut pas combiner film ou bois VFX.');
   if (floorFilmSource && woodVfxSource) throw new Error('Un émetteur ne peut pas combiner un film au sol et une source de bois VFX.');
   return {
     ...(directionalSource ? { directionalSource } : {}),
     ...(floorFilmSource ? { floorFilmSource } : {}),
     ...(woodVfxSource ? { woodVfxSource } : {}),
+    ...(settings.vfxSeedShape ? { vfxSeedShape: settings.vfxSeedShape } : {}),
     smokeDensity: clamp(finiteOr(settings.smokeDensity, 0), 0, 20),
     temperature: clamp(finiteOr(settings.temperature, 0), 0, 12),
     surfaceEmissionRate: clamp(finiteOr(settings.surfaceEmissionRate, 0), 0, 2),

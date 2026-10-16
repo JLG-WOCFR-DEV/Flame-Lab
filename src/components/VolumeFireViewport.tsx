@@ -93,6 +93,8 @@ export interface VolumeFireViewportHandle {
   setFlameDebugView: (view: 'flame' | 'vorticity' | null) => boolean;
   setFlameDiagnosticRanges: (ranges: {flame?: number; vorticity?: number}) => boolean;
   isReady: () => boolean;
+  /** Explicit browser video capture; no access to simulation textures. */
+  getRecordingCanvas: () => HTMLCanvasElement | null;
   pickInteractionTarget: (clientX: number, clientY: number) => VolumeInteractionHit | null;
   projectInteractionPreview: (hit: VolumeInteractionHit, radius: number) => import('../interactions/interactionPreview').InteractionPreviewProjection | null;
   getInteractionSelectionPoint: (emitterId: string, radius: number) => readonly [number, number, number] | null;
@@ -280,6 +282,7 @@ function useVolumeFireRuntime({
 
   useImperativeHandle(forwardedRef, (): VolumeFireViewportHandle => ({
     isReady: () => engineRef.current !== null,
+    getRecordingCanvas: () => engineRef.current ? canvasRef.current : null,
     setFlameOptions: options => engineRef.current?.setFlameOptions(options) ?? null,
     setFlameRenderOptions: options => engineRef.current?.setFlameRenderOptions(options) ?? null,
     getFlameRenderState: () => engineRef.current?.getFlameRenderState() ?? null,

@@ -254,6 +254,55 @@ select option:disabled { color: #a1a1aa; }
   outline-offset: 2px;
 }
 
+.presentation-share {
+  position: absolute;
+  z-index: 40;
+  inset-block-start: 12px;
+  inset-inline-end: 12px;
+  max-width: min(360px, calc(100% - 24px));
+  pointer-events: auto;
+}
+
+.presentation-share__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.presentation-share__actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  background: var(--fl-surface);
+  color: var(--fl-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.presentation-share__actions button[aria-pressed='true'] {
+  border-color: var(--fl-accent-border);
+  color: var(--fl-accent);
+}
+
+.presentation-share__message {
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  border-radius: var(--fl-radius-sm);
+  background: var(--fl-surface);
+  color: var(--fl-text);
+  font-size: 0.75rem;
+}
+
+.presentation-share__message:empty { display: none; }
+
+@media (max-width: 520px) {
+  .presentation-share {
+    inset-block-start: auto;
+    inset-block-end: 12px;
+  }
+}
+
 .workbench-app-bar__presentation {
   display: inline-flex;
   align-items: center;

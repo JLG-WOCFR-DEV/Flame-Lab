@@ -579,6 +579,15 @@ et **Panache**. Ils déplacent uniquement la caméra, en pause ou pendant la
 séquence. Choisir une vue puis **Présentation** permet de lire le décor en
 plein écran ; les bookmarks A/B/C gardent vos vues personnelles. Les cadrages
 sont préparés pour les recettes d’origine (roadmap, section 33).
+En Présentation 3D, **Photo** télécharge un PNG via la capture HQ existante ;
+**Clip 5 s** enregistre la vue affichée à 30 images/s demandées et télécharge
+un WebM. **Arrêter** termine le clip plus tôt. Revenir à l’édition, masquer
+l’onglet ou quitter la page annule l’enregistrement et libère ses pistes.
+L’enregistrement reste explicite, sans lecture des champs de simulation,
+sans son ni changement d’horloge ; il n’est pas un bake reproductible.
+Le helper borne toute durée demandée à 10 s et affiche l’indisponibilité
+si le navigateur ne propose pas WebM. Les fichiers contiennent le canvas,
+sans les boutons de l’interface.
 Le **Foyer de bois** utilise maintenant `finite-wood-vfx-source-v1` : quatre
 bûches s’allument successivement, leur réserve VFX diminue, leur surface
 noircit puis reste en braises avant refroidissement. Le guide montre la

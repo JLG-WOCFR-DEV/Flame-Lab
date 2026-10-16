@@ -17,6 +17,7 @@ import { DebugViewLegend } from '../components/DebugViewLegend';
 import { ViewportToolbar } from '../components/ViewportToolbar';
 import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
 import { ViewportInteractionSurface } from '../components/ViewportInteractionSurface';
+import { PresentationCaptureControls } from '../components/PresentationCaptureControls';
 import { VolumeEmitterLayers } from '../components/volume-panel/VolumeEmitterLayers';
 import { seedRecipeCameraBookmarkA } from '../workbench/cameraBookmarks';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
@@ -514,6 +515,14 @@ export function AppViewportStage({
         )}
       </Suspense>
       <div className="viewport-backdrop-pattern" aria-hidden="true" />
+
+      {isVolume && presentationActive && !welcome?.active && status.phase === 'ready' && (
+        <PresentationCaptureControls
+          key={state.runtimeGeneration}
+          volumeRef={volumeViewportRef}
+          disabled={operationBlocksSurface}
+        />
+      )}
 
       {presentationActive && !welcome?.active && (
         <button

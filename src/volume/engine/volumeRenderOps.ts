@@ -561,6 +561,9 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
           });
         });
       });
+      // The historical expression is left untouched at gain one. This is
+      // an artistic source brightness, not a physical energy conversion.
+      If(host.uVolumeEmissionGain.notEqual(1), () => emissiveColor.mulAssign(host.uVolumeEmissionGain));
       return emissiveColor;
     });
 

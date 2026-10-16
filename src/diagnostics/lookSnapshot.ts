@@ -10,6 +10,8 @@ import { sanitizeEmbers } from '../interactions/ambientEmbers.ts';
 import { sanitizeFlameDetail } from '../volume/flameDetailModel.ts';
 import { sanitizeStudioScale } from '../volume/studioBackdrop.ts';
 import { sanitizeToneMapper } from '../volume/volumeToneMapping.ts';
+import { sanitizeVolumeEmissionGain } from '../volume/volumeEmissionGain.ts';
+import { sanitizeStudioAmbient } from '../volume/studioSurfaceLighting.ts';
 
 export const LOOK_SNAPSHOT_METHOD = 'flame-lab-look-snapshot-v1' as const;
 export const LOOK_COMPARISON_METHOD = 'flame-lab-look-comparison-v1' as const;
@@ -34,6 +36,8 @@ export const LOOK_FINGERPRINT_KEYS = [
   'bloomRadius',
   'bloomThreshold',
   'fireIntensity',
+  'volumeEmissionGain',
+  'studioAmbient',
   'embers',
   'studioScale',
   'isolateVolumeBackground',
@@ -108,6 +112,8 @@ export function createLookFingerprint(controls: VolumeControls): LookFingerprint
   }
   Object.assign(values, sanitizeFlameColorControls(controls));
   values.embers = sanitizeEmbers(controls.embers);
+  values.volumeEmissionGain = sanitizeVolumeEmissionGain(controls.volumeEmissionGain);
+  values.studioAmbient = sanitizeStudioAmbient(controls.studioAmbient);
   values.studioScale = sanitizeStudioScale(controls.studioScale);
   values.isolateVolumeBackground = controls.isolateVolumeBackground === true;
   values.flameDetail = sanitizeFlameDetail(controls.flameDetail);
@@ -189,6 +195,8 @@ export function parseLookSnapshot(raw: unknown): LookSnapshot | null {
 export function lookControlsFromSnapshot(snapshot: LookSnapshot): Partial<VolumeControls> {
   return { ...snapshot.fingerprint.values, ...sanitizeFlameColorControls(snapshot.fingerprint.values),
     embers: sanitizeEmbers(snapshot.fingerprint.values.embers),
+    volumeEmissionGain: sanitizeVolumeEmissionGain(snapshot.fingerprint.values.volumeEmissionGain),
+    studioAmbient: sanitizeStudioAmbient(snapshot.fingerprint.values.studioAmbient),
     studioScale: sanitizeStudioScale(snapshot.fingerprint.values.studioScale),
     isolateVolumeBackground: snapshot.fingerprint.values.isolateVolumeBackground === true,
     flameDetail: sanitizeFlameDetail(snapshot.fingerprint.values.flameDetail),

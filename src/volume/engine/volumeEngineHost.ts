@@ -143,6 +143,7 @@ export interface VolumeRenderHost {
   uFireBlackbodyTemperature: TslNode;
   uFireBlackbodyMix: TslNode;
   uFireIntensity: TslNode;
+  uVolumeEmissionGain: TslNode;
   uFlameDetail: TslUniform;
   uTime: TslUniform;
   uEmissionGamma: TslUniform;

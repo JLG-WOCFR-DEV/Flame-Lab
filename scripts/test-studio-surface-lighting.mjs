@@ -62,6 +62,12 @@ try {
       'Repeated fallback setup does not accumulate intensity');
     assert.equal(host.ambientLight, ambient);
     assert.equal(host.hemiLight, hemisphere);
+    applyStudioSurfaceFill(ambient, hemisphere, true, .05);
+    assert.equal(ambient.intensity,.28*.05);assert.equal(hemisphere.intensity,.42*.05);
+    applyStudioSurfaceFill(ambient, hemisphere, false, 0);
+    assert.equal(ambient.intensity,0);assert.equal(hemisphere.intensity,0);
+    applyStudioSurfaceFill(ambient, hemisphere, false, 'invalid');
+    assert.deepEqual([-1,0,1].map(y=>({normalY:y,rgb:irradiance(y).toArray()})),fallback,'Invalid or missing studio scale restores the historical fill');
   } finally {
     for (const value of [...host.materials, ...host.geometries, ...host.textures]) value.dispose();
     host.scene.traverse(node => { if (node.isLight) node.dispose(); });

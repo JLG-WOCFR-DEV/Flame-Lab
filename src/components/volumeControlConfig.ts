@@ -80,6 +80,8 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   // stays the integrated rollback.
   compositeMode: 'transmittance',
   fireIntensity: 40,
+  volumeEmissionGain: 1,
+  studioAmbient: 1,
   embers: 0,
   studioScale: 1,
   isolateVolumeBackground: false,
@@ -137,6 +139,7 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   collisionMaximumLinearSpeed: 20,
   collisionMaximumAngularSpeed: 12,
   domainWidth: VOLUME_DOMAIN_PRESETS.standard.values.domainWidth,
+  miniatureDomain: false,
   domainHeight: VOLUME_DOMAIN_PRESETS.standard.values.domainHeight,
   domainDepth: VOLUME_DOMAIN_PRESETS.standard.values.domainDepth,
   domainCenterX: VOLUME_DOMAIN_PRESETS.standard.values.domainCenterX,
@@ -373,6 +376,7 @@ export const VOLUME_CONTROL_GROUPS = {
   } satisfies Partial<VolumeControls>,
   domain: {
     domainWidth: DEFAULT_VOLUME_CONTROLS.domainWidth,
+    miniatureDomain: DEFAULT_VOLUME_CONTROLS.miniatureDomain,
     domainHeight: DEFAULT_VOLUME_CONTROLS.domainHeight,
     domainDepth: DEFAULT_VOLUME_CONTROLS.domainDepth,
     domainCenterX: DEFAULT_VOLUME_CONTROLS.domainCenterX,
@@ -420,6 +424,8 @@ export const VOLUME_CONTROL_GROUPS = {
     flameBlueStrength: DEFAULT_VOLUME_CONTROLS.flameBlueStrength,
     sootStrength: DEFAULT_VOLUME_CONTROLS.sootStrength,
     fireIntensity: DEFAULT_VOLUME_CONTROLS.fireIntensity,
+    volumeEmissionGain: DEFAULT_VOLUME_CONTROLS.volumeEmissionGain,
+    studioAmbient: DEFAULT_VOLUME_CONTROLS.studioAmbient,
     glowSpread: DEFAULT_VOLUME_CONTROLS.glowSpread,
     exposure: DEFAULT_VOLUME_CONTROLS.exposure,
     toneLut: DEFAULT_VOLUME_CONTROLS.toneLut,

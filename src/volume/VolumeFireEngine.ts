@@ -126,7 +126,7 @@ import {
 } from './hybridBudget';
 import { emptySpaceThresholdsForHybrid } from './emptySpaceSkip';
 import { toneLutContrast, toneLutLift } from './toneLut';
-import { applyStudioSurfaceFill } from './studioSurfaceLighting';
+import { applyStudioSurfaceFill, sanitizeStudioAmbient } from './studioSurfaceLighting';
 import {
   hybridSubstepCapForProfile,
   VOLUME_SCALAR_STORAGE_FORMAT,
@@ -291,6 +291,7 @@ import {
   resolveVolumeShadowsEnabled,
 } from './volumeShadows';
 import { prefersReducedMotion } from './prefersReducedMotion';
+import { sanitizeVolumeEmissionGain } from './volumeEmissionGain';
 import { flamethrowerStrength } from '../interactions/flamethrowerGesture';
 import { renderWithFlamethrowerShake } from './flamethrowerCameraShake';
 import { FLAME_BLUE_COLOR, FLAME_SOOT_ABSORPTION, sanitizeFlameColorControls } from './flameColorModel';
@@ -1070,6 +1071,7 @@ class VolumeFireEngineImpl {
     this.uSootStrength = uniform(flameColor.sootStrength);
     this.uSootAbsorption = uniform(flameColor.sootStrength * FLAME_SOOT_ABSORPTION);
     this.uFireGlowSpread = uniform(controls.glowSpread);
+    this.uVolumeEmissionGain = uniform(sanitizeVolumeEmissionGain(controls.volumeEmissionGain));
     this.uShadowAbsorption = uniform(controls.shadowAbsorption);
     this.uShadowAmbient = uniform(controls.shadowAmbient);
     this.uFireStartColor = uniform(new THREE.Color(controls.fireStartColor));
@@ -3051,7 +3053,7 @@ class VolumeFireEngineImpl {
         const size = this.profile.role === 'interactive' ? 128 : 256;
         this.environmentTarget = pmrem.fromScene(environmentScene, 0.04, 0.1, 100, { size });
         this.scene.environment = this.environmentTarget.texture;
-        this.scene.environmentIntensity = 0.78;
+        this.scene.environmentIntensity = 0.78 * sanitizeStudioAmbient(this.controlsSnapshot.studioAmbient);
         roomMaterial.envMapIntensity = 0.82;
         floorMaterial.envMapIntensity = 0.35;
         pmrem.dispose();
@@ -3066,7 +3068,7 @@ class VolumeFireEngineImpl {
       }
     }
 
-    applyStudioSurfaceFill(this.ambientLight, this.hemiLight, Boolean(this.environmentTarget));
+    applyStudioSurfaceFill(this.ambientLight, this.hemiLight, Boolean(this.environmentTarget), this.controlsSnapshot.studioAmbient);
 
     const domainBoxGeometry = new THREE.BoxGeometry(1, 1, 1);
     const domainEdgesGeometry = new THREE.EdgesGeometry(domainBoxGeometry);
@@ -4245,6 +4247,7 @@ class VolumeFireEngineImpl {
       this.dragControls.rotateSpeed = this.isSelectedRigidCollisionRecord(selectedRecord) ? 1 : 0;
     }
     this.uFireIntensity.value = controls.fireIntensity;
+    this.uVolumeEmissionGain.value = sanitizeVolumeEmissionGain(controls.volumeEmissionGain);
     const flameColor = sanitizeFlameColorControls(controls);
     this.uFlameDetail.value = sanitizeFlameDetail(controls.flameDetail);
     this.uEmissionGamma.value = flameColor.emissionGamma;
@@ -4322,6 +4325,8 @@ class VolumeFireEngineImpl {
     }
     if (controlsChanged) {
       this.keyLight.intensity = controls.keyLightIntensity;
+      applyStudioSurfaceFill(this.ambientLight, this.hemiLight, Boolean(this.environmentTarget), controls.studioAmbient);
+      if (this.ownsRenderer) this.scene.environmentIntensity = (this.environmentTarget ? .78 : 1) * sanitizeStudioAmbient(controls.studioAmbient);
       this.applyVolumeShadowCasting();
 
     // Skip emissive mesh polish when selection/emissive/emission/visibility unchanged.

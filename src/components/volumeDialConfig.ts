@@ -48,6 +48,8 @@ export const VOLUME_DIAL_SLIDER_KEYS = {
     'denoiseStrength',
     'pressureIterations',
     'fireIntensity',
+    'volumeEmissionGain',
+    'studioAmbient',
     'embers',
     'flameDetail',
     'emissionGamma',
@@ -234,6 +236,8 @@ export function lookConfig(controls: VolumeControls) {
     }),
     feuEtCouleur: dialFolder(true, {
       [descriptorDialKey(d.fireIntensity)]: descriptorDialRange(d.fireIntensity, controls.fireIntensity),
+      [descriptorDialKey(d.volumeEmissionGain)]: descriptorDialRange(d.volumeEmissionGain, controls.volumeEmissionGain),
+      [descriptorDialKey(d.studioAmbient)]: descriptorDialRange(d.studioAmbient, controls.studioAmbient),
       [descriptorDialKey(d.embers)]: descriptorDialRange(d.embers, controls.embers),
       [descriptorDialKey(d.flameDetail)]: descriptorDialRange(d.flameDetail, controls.flameDetail),
       [descriptorDialKey(d.emissionGamma)]: descriptorDialRange(d.emissionGamma, controls.emissionGamma),
@@ -360,6 +364,8 @@ export function collectVolumeDialSnapshot(
         controls.renderScale,
         controls.pressureIterations,
         controls.fireIntensity,
+        controls.volumeEmissionGain,
+        controls.studioAmbient,
         controls.embers,
         controls.flameDetail,
         controls.emissionGamma,
@@ -402,6 +408,8 @@ export function collectVolumeDialSnapshot(
         },
         feuEtCouleur: {
           [descriptorDialKey(d.fireIntensity)]: controls.fireIntensity,
+          [descriptorDialKey(d.volumeEmissionGain)]: controls.volumeEmissionGain,
+          [descriptorDialKey(d.studioAmbient)]: controls.studioAmbient,
           [descriptorDialKey(d.embers)]: controls.embers,
           [descriptorDialKey(d.flameDetail)]: controls.flameDetail,
           [descriptorDialKey(d.emissionGamma)]: controls.emissionGamma,
@@ -552,6 +560,8 @@ export function applyVolumeDialValues(
     controls.pressureIterations,
   );
   pushNumber(onChange, d.fireIntensity, 'fireIntensity', feuEtCouleur[descriptorDialKey(d.fireIntensity)], controls.fireIntensity);
+  pushNumber(onChange, d.volumeEmissionGain, 'volumeEmissionGain', feuEtCouleur[descriptorDialKey(d.volumeEmissionGain)], controls.volumeEmissionGain);
+  pushNumber(onChange, d.studioAmbient, 'studioAmbient', feuEtCouleur[descriptorDialKey(d.studioAmbient)], controls.studioAmbient);
   pushNumber(onChange, d.embers, 'embers', feuEtCouleur[descriptorDialKey(d.embers)], controls.embers);
   pushNumber(onChange, d.flameDetail, 'flameDetail', feuEtCouleur[descriptorDialKey(d.flameDetail)], controls.flameDetail);
   pushNumber(onChange, d.emissionGamma, 'emissionGamma', feuEtCouleur[descriptorDialKey(d.emissionGamma)], controls.emissionGamma);

@@ -215,6 +215,8 @@ const NUMBER_BOUNDS: { [Key in LookFingerprintKey]?: readonly [number, number] }
   bloomRadius: [0, 1],
   bloomThreshold: [0, 2],
   fireIntensity: [0, 200],
+  volumeEmissionGain: [1, 64],
+  studioAmbient: [0, 2],
   embers: [0, 1],
   studioScale: [1, 4],
   flameDetail: [0, 1],
@@ -300,6 +302,10 @@ export function validateLookFingerprint(
   }
   const values = {} as LookFingerprint['values'];
   for (const key of LOOK_FINGERPRINT_KEYS) {
+    if ((key === 'volumeEmissionGain' || key === 'studioAmbient') && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
+      values[key] = 1;
+      continue;
+    }
     if (key === 'toneMapper' && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
       values[key] = 'aces';
       continue;

@@ -322,6 +322,16 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     description: 'Intensité radiométrique du feu.',
     advanced: false,
   }),
+  volumeEmissionGain: volumeNumber({
+    id: 'volumeEmissionGain', label: 'Éclat VFX', dialKey: 'éclatVfx', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 1, max: 64, step: .5, digits: 1, changeCost: 'uniform',
+    description: 'Multiplie la lumière émise par le volume. 1 conserve le rendu historique ; aucun apport de chaleur.', advanced: true,
+  }),
+  studioAmbient: volumeNumber({
+    id: 'studioAmbient', label: 'Ambiance du studio', dialKey: 'ambianceStudio', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 2, step: .01, digits: 2, changeCost: 'uniform',
+    description: 'Éclairage indirect du décor. Les lampes locales gardent leur propre lueur ; 1 conserve le studio historique.', advanced: true,
+  }),
   embers: volumeNumber({
     id: 'embers', label: 'Braises visuelles', dialKey: 'braisesVisuelles', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 1, step: .01, digits: 2, changeCost: 'resource',

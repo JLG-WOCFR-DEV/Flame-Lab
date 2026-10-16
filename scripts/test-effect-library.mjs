@@ -113,6 +113,12 @@ let total = 0;
 const capturedBaseConfig = await readFile(join(root, 'scripts/fixtures/effect-library-captured-base-config.txt'));
 const currentBaseConfig = await readFile(join(root, 'src/components/volumeControlConfig.ts'), 'utf8');
 const withoutNeutralColour = currentBaseConfig
+  .replace(/^  volumeEmissionGain: 1,\n/m, '')
+  .replace(/^    volumeEmissionGain: DEFAULT_VOLUME_CONTROLS.volumeEmissionGain,\n/m, '')
+  .replace(/^  studioAmbient: 1,\n/m, '')
+  .replace(/^    studioAmbient: DEFAULT_VOLUME_CONTROLS.studioAmbient,\n/m, '')
+  .replace(/^  miniatureDomain: false,\n/m, '')
+  .replace(/^    miniatureDomain: DEFAULT_VOLUME_CONTROLS.miniatureDomain,\n/m, '')
   .replace(/^  studioScale: 1,\n/m, '')
   .replace(/^  isolateVolumeBackground: false,\n/m, '')
   .replace(/^  embers: 0,\n/m, '')
@@ -133,6 +139,9 @@ assert.equal(withoutNeutralColour, capturedBaseConfig.toString('utf8'),
   'Any other preset/default change requires real preview regeneration');
 for (const entry of EFFECT_LIBRARY) {
   const recorded = sidecar.entries.find((item) => item.id === entry.id);
+  assert.equal(entry.patch?.volumeEmissionGain ?? 1,1,'Historical cards keep neutral emission gain');
+  assert.equal(entry.patch?.studioAmbient ?? 1,1,'Historical cards keep their captured studio');
+  assert.equal(entry.patch?.miniatureDomain ?? false,false,'Historical cards keep their captured domain bounds');
   assert.ok(recorded, entry.id);
   const filePath = join(root, 'public/effect-library', `${entry.id}.webp`);
   const bytes = await readFile(filePath);

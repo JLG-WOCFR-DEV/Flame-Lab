@@ -120,6 +120,31 @@ try{
   assert.equal(camera.fov,expectedCamera.fov);report.bookmarkA={expected:expectedCamera,actual:camera};
   }
   }
+  if(process.argv.includes('--miniature-ui')){
+    await leavePresentation();await controls({paused:true});await page.locator('.panel-category-nav [data-category="look"]').click();
+    const gain=page.getByRole('slider',{name:'Éclat VFX',exact:true});await gain.focus();await page.keyboard.press('Home');
+    await page.waitForFunction(()=>window.__framingEngine.controlsSnapshot.volumeEmissionGain===1&&window.__framingEngine.uVolumeEmissionGain.value===1);
+    await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>window.__framingEngine.uVolumeEmissionGain.value===1.5);
+    const ambient=page.getByRole('slider',{name:'Ambiance du studio',exact:true});await ambient.focus();await page.keyboard.press('End');
+    await page.waitForFunction(()=>window.__framingEngine.controlsSnapshot.studioAmbient===2);
+    const lighting=await page.evaluate(()=>{const e=window.__framingEngine;return {environment:e.scene.environmentIntensity,ambient:e.ambientLight.intensity,hemisphere:e.hemiLight.intensity};});
+    assert(Math.abs(lighting.environment-1.56)<1e-12);assert(Math.abs(lighting.ambient-.56)<1e-12);assert(Math.abs(lighting.hemisphere-.84)<1e-12);
+    await controls({volumeEmissionGain:32,studioAmbient:.05});await page.locator('.panel-category-nav [data-category="emitters"]').click();
+    await page.getByRole('button',{name:'Standard',exact:true}).click();await frames(8);
+    assert.equal(await page.evaluate(()=>window.__framingEngine.controlsSnapshot.miniatureDomain),false);
+    assert.deepEqual(await page.evaluate(()=>window.__framingEngine.volumeWorldSize.toArray()),[12,12,24]);
+    await page.getByRole('button',{name:'Petite flamme',exact:true}).click();await frames(8);
+    assert.equal(await page.evaluate(()=>window.__framingEngine.controlsSnapshot.miniatureDomain),true);
+    assert.deepEqual(await page.evaluate(()=>window.__framingEngine.volumeWorldSize.toArray()),[2,2,2.5]);
+    assert.equal(await page.getByRole('slider',{name:'Largeur monde X',exact:true}).getAttribute('min'),'1.5');report.miniatureUi={keyboardGain:1.5,lighting,standard:[12,12,24],miniature:[2,2,2.5]};
+  }
+  if(process.argv.includes('--record-candle-motion')){
+    await setup('candidate','bougie','Bougie candidate');await controls({paused:false});await page.waitForFunction(()=>window.__framingEngine.simulationTime>=3);
+    const video=await page.evaluate(()=>new Promise((resolve,reject)=>{const e=window.__framingEngine,canvas=e.canvas,stream=canvas.captureStream(30),mimeType=['video/webm;codecs=vp9','video/webm;codecs=vp8'].find(t=>MediaRecorder.isTypeSupported(t));
+      const recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2400000}),parts=[],startTime=e.simulationTime,startWall=performance.now();recorder.ondataavailable=event=>parts.push(event.data);recorder.onerror=reject;
+      recorder.onstop=()=>{stream.getTracks().forEach(track=>track.stop());const endTime=e.simulationTime,durationMs=performance.now()-startWall,reader=new FileReader();reader.onload=()=>resolve({mimeType,startTime,endTime,durationMs,base64:reader.result.split(',')[1]});reader.onerror=reject;reader.readAsDataURL(new Blob(parts,{type:mimeType}));};recorder.start();setTimeout(()=>recorder.stop(),3000);
+    }));await controls({paused:true});const {base64,...metadata}=video;await writeFile(join(out,'candle-motion.webm'),Buffer.from(base64,'base64'));report.motion={...metadata,file:'candle-motion.webm'};
+  }
   assert.deepEqual(report.errors,[]);report.result='PASS';
 }catch(error){report.result='FAIL';report.failure=error.stack??String(error);process.exitCode=1;await page?.screenshot({path:join(out,'failure.png')}).catch(()=>{});}
 finally{await browser?.close();await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');}

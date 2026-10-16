@@ -1,4 +1,4 @@
-# Lot 3.2 — Bougie — 16 octobre 2026 — PRÉPARATION, NO-GO VISUEL
+# Lot 3.2 — Bougie — 16 octobre 2026 — PRÉPARATION INITIALE, NO-GO VISUEL
 - Recette proposée séparée du catalogue public, domaine 6×6×8, mèche sombre et cire crème non combustibles ; glTF original de 232 triangles avec SHA/longueur, seul le petit disque de mèche est sélectionné. L’asset torche précédent reste byte-à-byte inchangé.
 - Comparaison à la vidéo fournie 0,033/0,367 s : cœur jaune lumineux, base bleue, cône sombre et pointe fine sont la cible. Nos temps 0,367/3/6 s ne sont pas une calibration d’horloge ou d’échelle de la vidéo.
 - Premiers refus conservés : limite de palette 4 500 K au lecteur au lieu des 6 500 K proposés, appel QA à une méthode de caméra inexistante corrigé ; aucune API runtime ajoutée pour le contourner.
@@ -10,4 +10,4 @@
 - Chargement glTF réel, checksum corrompu, sélection de la seule mèche, transform, source et contrôles après bundle portable CPU PASS. Aucune vignette ou atlas fictif ajouté ; six cartes et leurs provenances historiques conservées jusqu’à qualification.
 - TypeScript, React Doctor sans problème et validation complète PASS (`tmp_d080b8d9`, 135 s/sortie 0) ; 4 194 304 valeurs relues par décodeur half indépendant, toutes finies, sans chaleur dans les deux dernières couches. Aucun effet physique, allumage au contact ou portabilité générale SDK/Windows qualifié.
 - Preuves : `artifacts/plan-codex-2026-10-16/3.2/`, dont scène `staging-final/bougie-candidate.flame-scene` et refus initiaux. Rollback : ne pas sélectionner cette recette candidate ; les anciens documents et cartes ne la référencent pas.
-- Lot ouvert : silhouette/radiance, jugement humain de crédibilité, adoption publique et captures via le script de bibliothèque restent requis ; 3.3 attend un look retenu. Les jouets indépendants peuvent avancer sans présenter cette préparation comme terminée.
+- Reprise du 17 octobre : [petit domaine et réglages persistants](PLAN_CODEX_3.2_PETIT_DOMAINE.md), nouvelle scène lisible et vérifiée ; jugement humain, adoption publique et captures de bibliothèque restent requis. 3.3 attend un look retenu ; les jouets indépendants peuvent avancer sans présenter le lot comme terminé.

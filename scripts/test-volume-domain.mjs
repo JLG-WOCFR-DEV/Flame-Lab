@@ -55,6 +55,7 @@ assert.equal(clamped.bottomOffset, VOLUME_DOMAIN_PRESETS.standard.values.domainB
 
 const fitted = fitVolumeDomainToEmitterBounds([4, 2, 6], [3, 5, -2]);
 assert.deepEqual(fitted, {
+  miniatureDomain: false,
   domainWidth: 8,
   domainHeight: 12,
   domainDepth: 12,
@@ -77,6 +78,7 @@ const invalidFit = fitVolumeDomainToEmitterBounds(
   [Number.NaN, Number.NaN, Number.NaN],
 );
 assert.deepEqual(invalidFit, {
+  miniatureDomain: false,
   domainWidth: 12,
   domainHeight: 12,
   domainDepth: 24,

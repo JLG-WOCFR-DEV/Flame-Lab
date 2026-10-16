@@ -5,6 +5,7 @@ import type {
 } from '../../types';
 import {
   VOLUME_DOMAIN_LIMITS,
+  volumeDomainLimits,
   VOLUME_DOMAIN_PRESETS,
   type VolumeDomainFields,
 } from '../../volume/domain';
@@ -70,13 +71,14 @@ function DomainSizeSliders({
   controls,
   onChange,
 }: Pick<VolumeDomainInspectorProps, 'controls' | 'onChange'>) {
+  const limits = volumeDomainLimits(controls);
   return (
     <>
       <Slider
         label="Largeur monde X"
         value={controls.domainWidth}
-        min={VOLUME_DOMAIN_LIMITS.width.min}
-        max={VOLUME_DOMAIN_LIMITS.width.max}
+        min={limits.width.min}
+        max={limits.width.max}
         step={0.5}
         unit=" u"
         onChange={(value) => onChange('domainWidth', value)}
@@ -84,8 +86,8 @@ function DomainSizeSliders({
       <Slider
         label="Hauteur monde Y"
         value={controls.domainHeight}
-        min={VOLUME_DOMAIN_LIMITS.height.min}
-        max={VOLUME_DOMAIN_LIMITS.height.max}
+        min={limits.height.min}
+        max={limits.height.max}
         step={0.5}
         unit=" u"
         onChange={(value) => onChange('domainHeight', value)}
@@ -93,8 +95,8 @@ function DomainSizeSliders({
       <Slider
         label="Profondeur monde Z"
         value={controls.domainDepth}
-        min={VOLUME_DOMAIN_LIMITS.depth.min}
-        max={VOLUME_DOMAIN_LIMITS.depth.max}
+        min={limits.depth.min}
+        max={limits.depth.max}
         step={0.5}
         unit=" u"
         onChange={(value) => onChange('domainDepth', value)}

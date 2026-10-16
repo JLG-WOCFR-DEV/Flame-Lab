@@ -137,7 +137,7 @@
     "solid:benchmark": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/benchmark-solid-voxelizer.mjs",
     "emitter:check": "node scripts/check-surface-emitter.mjs",
     "domain:check": "node scripts/check-volume-domain.mjs",
-    "domain:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-volume-domain.mjs",
+    "domain:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-volume-domain.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-small-flame-controls.mjs",
     "multi-emitter:check": "node scripts/check-multi-emitter.mjs",
     "multi-emitter:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-multi-emitter.mjs",
     "scene:check": "node scripts/check-scene-persistence.mjs",

@@ -5,6 +5,9 @@ import { sanitizeEmbers } from '../interactions/ambientEmbers.ts';
 import { sanitizeFlameDetail } from '../volume/flameDetailModel.ts';
 import { sanitizeStudioScale } from '../volume/studioBackdrop.ts';
 import { sanitizeToneMapper } from '../volume/volumeToneMapping.ts';
+import { sanitizeVolumeEmissionGain } from '../volume/volumeEmissionGain.ts';
+import { sanitizeStudioAmbient } from '../volume/studioSurfaceLighting.ts';
+import { volumeDomainLimits } from '../volume/domain.ts';
 import {
   VOLUME_QUALITY_VALUES,
   type VolumeControls,
@@ -152,6 +155,8 @@ export function sanitizeVolumeControls(value: unknown, defaults: VolumeControls)
 
 function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeControls {
   const source = isRecord(value) ? value : {};
+  const miniatureDomain = source.miniatureDomain === true;
+  const domainLimits = volumeDomainLimits({ miniatureDomain });
   const number = <Key extends keyof VolumeControls>(
     key: Key,
     minimum: number,
@@ -172,6 +177,9 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     flameDetail: sanitizeFlameDetail(source.flameDetail),
     flickerAmount: sanitizeFlickerAmount(source.flickerAmount),
     toneMapper: sanitizeToneMapper(source.toneMapper),
+    miniatureDomain,
+    volumeEmissionGain: sanitizeVolumeEmissionGain(source.volumeEmissionGain),
+    studioAmbient: sanitizeStudioAmbient(source.studioAmbient),
     emissionEnabled: bool('emissionEnabled'),
     paused: bool('paused'),
     qualityPolicy: QUALITY_POLICY_VALUES.has(source.qualityPolicy as VolumeControls['qualityPolicy'])
@@ -302,9 +310,9 @@ function sanitizeControls(value: unknown, defaults: VolumeControls): VolumeContr
     collisionWallCoupling: number('collisionWallCoupling', 0, 1),
     collisionMaximumLinearSpeed: number('collisionMaximumLinearSpeed', 0.1, 100),
     collisionMaximumAngularSpeed: number('collisionMaximumAngularSpeed', 0.1, 100),
-    domainWidth: number('domainWidth', 6, 32),
-    domainHeight: number('domainHeight', 6, 32),
-    domainDepth: number('domainDepth', 8, 48),
+    domainWidth: number('domainWidth', domainLimits.width.min, 32),
+    domainHeight: number('domainHeight', domainLimits.height.min, 32),
+    domainDepth: number('domainDepth', domainLimits.depth.min, 48),
     domainCenterX: number('domainCenterX', -64, 64),
     domainCenterZ: number('domainCenterZ', -64, 64),
     domainBottomOffset: number('domainBottomOffset', -16, 32),
@@ -550,6 +558,9 @@ export function sanitizeVolumeSceneDocument(
 
   const rawControls = isRecord(value.controls) ? value.controls : {};
   const controls = sanitizeControls({ ...rawControls,
+    miniatureDomain: sourceSchemaVersion >= 9 && rawControls.miniatureDomain === true,
+    volumeEmissionGain: sourceSchemaVersion >= 9 ? rawControls.volumeEmissionGain : 1,
+    studioAmbient: sourceSchemaVersion >= 9 ? rawControls.studioAmbient : 1,
     emissionReconstruction: sourceSchemaVersion >= 9 && rawControls.emissionReconstruction === true,
     flowForces: sourceSchemaVersion >= 7 ? rawControls.flowForces ?? [] : [] }, defaultControls);
   // A reserved future key in an old document must not change its appearance.

@@ -106,6 +106,7 @@ const STRUCTURAL_VOLUME_CONTROL_KEYS = new Set<keyof VolumeControls>([
   'collisionSmallCellStabilization',
   'collisionMotionMode',
   'domainWidth',
+  'miniatureDomain',
   'domainHeight',
   'domainDepth',
 ]);

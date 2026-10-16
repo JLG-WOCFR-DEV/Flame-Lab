@@ -151,6 +151,18 @@ rejoue le geste encore tenu depuis zéro puis restaure son état vivant et son
 pool ; une traîne déjà relâchée n’est pas rejouée comme une source tenue.
 Cette configuration décrit une recette, pas un enregistrement des gestes.
 
+Les petites flammes ajoutent trois champs optionnels au document 9 :
+`miniatureDomain` (booléen, défaut strict `false`) autorise des côtés de
+1,5/1,5/2 unités au minimum ; absent, les anciennes bornes 6/6/8 demeurent.
+`volumeEmissionGain` (1–64, défaut strict 1) multiplie seulement l’émission
+visuelle, sans changer les champs de gaz. `studioAmbient` (0–2, défaut strict
+1) règle le remplissage indirect du studio ; les lampes locales restent
+indépendantes. Les valeurs absentes ou mal typées n’héritent pas de la scène
+active. Les lecteurs 1–8 ignorent ces clés réservées ; le bundle reste v2.
+Les prises Look v1 migrent les deux gains manquants à 1 et refusent les
+valeurs explicites invalides. Le petit domaine est une option VFX ; ses
+contrôles ne qualifient pas de nouvelles campagnes de collision ou de physique.
+
 Le schéma 5 ajoute le mode auteur optionnel `settings.floorFilmSource` par
 émetteur. Son contrat est `finite-floor-film-source-v1` : centre et rayons
 d’une ellipse fixe en coordonnées monde X/Z, stock VFX initial, point local

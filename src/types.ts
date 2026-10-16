@@ -651,6 +651,10 @@ export interface VolumeControls {
    */
   compositeMode: 'legacy' | 'transmittance';
   fireIntensity: number;
+  /** Visual emission multiplier for small sources; one preserves historical light. */
+  volumeEmissionGain: number;
+  /** Artistic indirect studio fill; one preserves historical lighting. */
+  studioAmbient: number;
   /** Ambient visual particles; zero preserves historical scenes. */
   embers: number;
   /** Presentation shell only; saved scenes without it retain scale 1. */
@@ -716,6 +720,8 @@ export interface VolumeControls {
   collisionMaximumLinearSpeed: number;
   collisionMaximumAngularSpeed: number;
   domainWidth: number;
+  /** Allow a smaller authored VFX domain. Missing historical values remain false. */
+  miniatureDomain: boolean;
   domainHeight: number;
   domainDepth: number;
   domainCenterX: number;

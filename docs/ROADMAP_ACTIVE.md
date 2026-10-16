@@ -1,5 +1,9 @@
 # Roadmap active — Flame Lab
 
+Priorité produit du 16 octobre : [plan Codex fun et réalisme](./PLAN_CODEX_FUN_REALISME_2026_10_16.md), en six phases, avec validation visuelle allégée.
+Les études R2 de grain et de déplacement sont gelées sauf nouvelle hypothèse ; leurs preuves historiques restent conservées.
+Les invariants d’AGENTS.md, le couplage causal R6/R7 et la gate Windows restent inchangés.
+
 ## Priorité produit Bougie et Allumette
 
 La [vidéo de référence et sa roadmap](./BOUGIE_ALLUMETTE_REALISME_2026_10_14.md) deviennent la cible de la reprise : flamme calme avec base bleue, réaction locale et objet qui reste allumé après retrait. Les deux scènes de départ Safe/Équilibré passent la préparation et la relecture CPU des fichiers, sans verdict de rendu ni allumage au contact. La prochaine intention locale règle la flamme calme dans le domaine resserré ; la couleur et le rendu suivent. La moyenne temporelle reste candidate, mais son extension immédiate aux matrices Torche/Jet passe derrière cette scène. Les anciens résultats ci-dessous restent attachés à leur portée. R0c Windows et les dépendances R6/R7 demeurent inchangés.

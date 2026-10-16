@@ -2,6 +2,8 @@
 
 ## État du projet
 
+- 16 octobre — phase 0 du [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md) : sauvegarde locale sur `wip/etat-2026-10-16`, priorité produit à ce plan ; études R2 grain/déplacement gelées sauf nouvelle hypothèse, invariants et gate Windows conservés.
+
 - 14 octobre — cible vidéo Bougie/Allumette : 24 images distinctes à temps décodés connus ; deux scènes Safe/Équilibré préparées, quatre fichiers et quatre catalogues de formes relus CPU, document 9/bundle 2 inchangés. Aucun rendu/allumage au contact qualifié ; accès automatisé au navigateur local refusé par sa politique. Priorité locale : flamme calme dans la scène resserrée, puis enveloppe bleue/cœur jaune et geste ; couplage causal R6 et gate Windows inchangés. Voir `docs/BOUGIE_ALLUMETTE_REALISME_2026_10_14.md` ;
 
 - 14 octobre — coût de la moyenne : Torche/Jet Safe/Équilibré MC + vie, 24 fenêtres/13 363 rAF/13 411 traces/168 paires initiales relus, 12/12 Safe conformes. Équilibré dispersé, horloge 0,815–0,864 ; couleurs +15,7 Mio et estimation Three.js +18,3 Mio. Prototype QA, ace9/6334 conservé ; options/cadence/native/exports/Windows ouverts. Voir docs/COUT_MOYENNE_TEMPORELLE_R2_2026_10_14.md.

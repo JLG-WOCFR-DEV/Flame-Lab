@@ -361,7 +361,7 @@ Nouvelle hypothèse autorisée : réduire `velocity distortion` (`mul(0.15)` dan
 
 **Étapes.**
 
-1. Pour chaque recette et chaque scène, ajuster le domaine et la flottabilité pour que la pointe moyenne de la flamme atteigne 50 à 65 % de la hauteur du domaine. Elle ne doit jamais toucher le plafond pendant le régime établi : vérifier en vue de diagnostic « Température » (`debugView: 'temperature'`) à 3 et 6 s.
+1. Pour chaque recette et chaque scène, ajuster le domaine et la flottabilité pour que la pointe moyenne de la flamme atteigne 50 à 65 % de la hauteur du domaine. Elle ne doit jamais toucher le plafond pendant le régime établi : vérifier en vue de diagnostic « Température » (`debugView: 'temperature'`) à 3 et 6 s. Décision utilisateur du 16 octobre : Braise et Fumée froide conservent leur profil bas ; Nappe conserve son stock fini et peut retomber après épuisement. Ces exceptions ne relâchent ni la cible ni la marge au plafond des autres recettes.
 2. Caméra : flamme occupant environ un tiers de la hauteur de l’image, horizon bas, focale 35–45°. Enregistrer chaque cadrage en bookmark A de la recette.
 3. Ajouter un élément de référence d’échelle par recette : bûches (`public/scene-library/bois-v1.gltf`) pour Foyer et Brasier, torche pour Torche, bougie pour Bougie (lot 3.2). Utiliser uniquement des primitives intégrées ou les assets du dépôt (licence connue) ; sinon, ne rien ajouter.
 4. Masquer `showDomainBounds` dans les recettes ; les traits orange du domaine cassent l’illusion.

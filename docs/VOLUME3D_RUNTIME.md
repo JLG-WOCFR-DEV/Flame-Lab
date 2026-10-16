@@ -1,8 +1,40 @@
 # Runtime Volume3D
 
+Option R2 `world-emission-linear-half-hdr-fallback-v1` : défaut off, un champ dérivé RGBA16F et un dispatch avant chaque rendu actif, fallback original HDR/optique, aucun readback par frame. Voir [contrat et qualification](./OPTION_LISSAGE_EMISSION_R2_2026_10_12.md). Les preuves antérieures restent attachées à leurs builds.
+
+## Optique de durée de vie — expérience du 10 octobre 2026
+
+`lifetime-emission-absorption-v1` est une option transitoire séparée de la
+simulation F1–F5, désactivée par défaut. Elle échantillonne la durée de vie
+R32F avec huit lectures explicites en linéaire, une fois par pas du rayon, indépendamment
+de l’occupation de fumée. La température garde son rôle de palette artistique.
+Le même coefficient de flamme règle émission et absorption ; le segment
+homogène utilise son intégrale analytique et une série pour les faibles tau.
+La fumée et le film de carburant conservent leurs termes séparés.
+
+`setFlameRenderOptions({ enabled, opacity, brightness })` et
+`getFlameRenderState()` sont accessibles via l’API expérimentale existante.
+`reconstruction: 'quadratic'` évalue un B-spline quadratique à 27 lectures,
+sans texture de filtrage et sans modifier les champs de simulation. Le
+linéaire reste la référence. La preuve locale valide l’oracle GPU ; le premier
+protocole de coût est rejeté car il pouvait réutiliser des passes cachées.
+Le rejeu par marqueurs de queue indépendants est **NO-GO** sur Safe : ratios
+Torche/jet/plein 1,972 / 1,517 / 1,472. Il inclut les espaces entre soumissions
+et exclut les timestamps internes négatifs ; ce n’est pas un FPS de l’app.
+Une mesure par tick de renderer est préparée ; aucune qualité par défaut changée.
+Le mode classique, reset et les champs restaurés sans durée de vie conservent
+le rendu actuel. Le premier sous-pas flamme valide rend le champ disponible ;
+ce statut est CPU, sans readback. Changer enabled dans la simulation efface
+explicitement la durée de vie pour éviter un état ancien au rallumage.
+L’option n’est pas sérialisée ; scènes v6 et bundles v2 restent inchangés.
+
+La [campagne et ses limites](./EXECUTION_ROADMAP_IA_2026_10_10.md) couvrent
+shader, champs figés, absorption sans fumée et restauration. Les recettes,
+autres profils, cadrages, export et performance globale restent à qualifier.
+
 ## Ressources communes
 
-Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Neuf textures `Storage3DTexture` sont allouées : six vecteurs `RGBA16F` et trois scalaires `r32float` (pression A/B et divergence). `r16float` n’est pas storage-capable en WebGPU de base ; `r32float` l’est partout et divise par deux la bande passante de ces trois champs. Rollback : constante `VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'`.
+Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Douze textures `Storage3DTexture` sont allouées : six vecteurs `RGBA16F` et six scalaires `r32float` (pression A/B, divergence et flamme A/B/source). `r16float` n’est pas storage-capable en WebGPU de base ; `r32float` l’est partout. Rollback des scalaires historiques : constante `VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'`.
 
 ```text
 volume/velocity-a
@@ -14,7 +46,17 @@ volume/pressure-a
 volume/pressure-b
 volume/curl-noise
 volume/dye-maccormack
+volume/flame-a
+volume/flame-b
+volume/flame-source
 ```
+
+Le champ flamme est transitoire, alloué mais désactivé par défaut. Ses gains
+initiaux sont nuls ; il n'est ni sérialisé ni restauré depuis velocity/dye.
+Reset, restore et clear l'effacent. Voir le
+[cycle F2–F6](./EXECUTION_CHAMP_FLAMME_F2_F6_2026_10_05.md) pour l'ordre des
+passes opt-in et le rollback. F6a reste désactivé après le
+[rejeu de coût](./DIAGNOSTIC_COUT_CHAMP_FLAMME_F6.md).
 
 `volume/dye-maccormack` est un scratch alloué une fois à la construction ; il n’est écrit que lorsque le schéma d’advection MacCormack est actif.
 
@@ -343,3 +385,12 @@ Voir [`RIGID_MOVING_SOLIDS.md`](RIGID_MOVING_SOLIDS.md).
 ## Campagne rigide scriptée — `0.6.6-alpha.3`
 
 Le runtime possède un état impératif de trajectoire, appliqué avant la mise à jour cinématique de collision à chaque sous-pas. `runRigidMotionTrajectoryCampaign()` attend des cibles de temps simulé et appelle le diagnostic mobile uniquement aux phases demandées. Le chemin normal ne contient aucun readback de campagne. Méthodes : `smooth-out-and-back-rigid-trajectory-v1` et `scripted-relative-wall-trajectory-campaign-v1`.
+
+## Prototype de profondeur caméra avant
+
+`setFlameRenderOptions({depthMode: "camera-forward"})` active le prototype
+transitoire en composition transmittance. Le défaut reste `historical` après
+un NO-GO de coût. Il borne le segment à la profondeur opaque depuis la caméra,
+y compris dedans, sans nouvelle texture/passe ni readback par frame.
+L’état API `active` reste celui de l’optique de durée de vie.
+[Preuves, rollback et limites R2c](./PROTOTYPE_PROFONDEUR_R2C_2026_10_10.md).

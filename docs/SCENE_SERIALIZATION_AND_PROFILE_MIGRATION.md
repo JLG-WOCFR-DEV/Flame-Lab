@@ -13,7 +13,7 @@ Le système persistant est découpé en quatre familles de données afin de ne j
 
 La pression et les accumulateurs sont systématiquement vidés après une restauration. La pression doit être reconstruite par le solveur ; l’accumulateur ne doit jamais rejouer une injection du sous-pas précédent.
 
-## 2. Document logique schema 3
+## 2. Document logique schema 9
 
 ```ts
 interface SurfaceMaterialAuthorState {
@@ -32,9 +32,9 @@ interface VolumeSceneEmitterSnapshotV3 extends VolumeSceneEmitterSnapshotV1 {
   material: SurfaceMaterialAuthorState;
 }
 
-interface VolumeSceneDocumentV3 {
+interface VolumeSceneDocumentV9 {
   kind: 'flame-lab-volume-scene';
-  schemaVersion: 3;
+  schemaVersion: 9;
   appVersion: string;
   savedAt: string;
   quality: 'low' | 'safe' | 'balanced' | 'reference' | 'high';
@@ -53,6 +53,44 @@ interface VolumeSceneDocumentV3 {
 
 Le document ne contient aucun objet Three.js, `GPUTexture`, `GPUBuffer`, node TSL ou URL temporaire. Les documents entrants sont passés dans `sanitizeVolumeSceneDocument()` avant de réserver un ID, un slot ou une ressource GPU.
 
+Le schéma 5 ajoute le mode auteur optionnel `settings.floorFilmSource` par
+émetteur. Son contrat est `finite-floor-film-source-v1` : centre et rayons
+d’une ellipse fixe en coordonnées monde X/Z, stock VFX initial, point local
+d’allumage et rayon. Le bloc est validé strictement : valeurs finies,
+rayons 0,05–15, stock ]0,1], rayon d’allumage 0,05–3 et offset dans l’ellipse.
+Une version inconnue ou un bloc malformé rejette la scène avant mutation.
+L’absence du bloc conserve la source de surface historique ; les schémas
+1–4 ignorent toute clé future `floorFilmSource`.
+
+Le schéma 6 ajoute `settings.woodVfxSource` (`finite-wood-vfx-source-v1`) :
+`burnSeconds` 1–30, `staggerSeconds` 0–8, `coolingSeconds` 0,5–20, tous
+finis. Les blocs invalides, versions inconnues et coexistence film/bois
+sur un émetteur sont rejetés avant mutation. Les lecteurs 1–5 ignorent
+la clé future bois ; un document v5 conserve son film au sol.
+
+Le checkpoint CPU `woodVfx` est propre au transfert de session : identifiant
+d’émetteur, clé de recette/matière/sélection, temps de séquence, stock initial
+et restant, noircissement et chaleur par élément. Les valeurs sont détachées
+et validées. Une reprise à temps non nul sans checkpoint compatible laisse
+la source indisponible, sans remplissage implicite. Un chargement froid ou
+un reset explicite prépare une nouvelle réserve. Le bundle v2 et l’autosave
+v7 ne contiennent pas ces états dynamiques. L’évolution est prescrite et VFX ;
+la géométrie, les collisions et l’oracle thermique CPU restent distincts.
+
+Le mode prépare le stock à un chargement logique froid ou à un reset explicite,
+chauffe seulement le point prévu lors de l’entrée en allumage, puis utilise
+le front CPU et son masque de gaz partagé. Il désactive la source de surface
+et le seed volumétrique de cet émetteur. Le film reste fixé au sol : déplacer
+le décor ne déplace pas son stock. Arrêter le front retire sa chaleur prescrite
+sans recharger ni supprimer le carburant restant. Les ellipses qui se
+recouvrent partagent le raster par maximum, sans bilan physique.
+
+Les canaux dynamiques du film restent dans le snapshot de session, hors du
+bundle portable. Une reprise avec ces canaux conserve le stock ; une reprise
+à un temps non nul sans ces canaux ne doit jamais le recréer. Le choix
+« Repartir à zéro » prépare à nouveau le stock auteur. L’export des canaux
+du film reste une évolution distincte du conteneur.
+
 L’assainissement contrôle notamment :
 
 - nombres finis et bornes des contrôles ;
@@ -64,6 +102,13 @@ L’assainissement contrôle notamment :
 - références d’assets obligatoires pour les imports ;
 - sélection courante réparée si l’émetteur n’existe plus.
 
+Le schéma 4 ajoute `controls.showFloorGrid`, indépendant de `showDomainBounds`.
+Les documents v1–v3 copient leur ancien `showDomainBounds` vers la grille,
+même si une clé future `showFloorGrid` était présente. Les matières v3 sont
+préservées. Les nouvelles scènes masquent grille et contours ; Présentation
+masque grille, limites, axes et contours sans modifier le document. Le bundle
+reste v2 : aucun changement de conteneur ni de checksum.
+
 Le schéma 3 conserve le niveau de réalisme **demandé** du schéma 2 et ajoute,
 pour chaque émetteur, l’intention auteur de matière. Les overrides acceptés sont
 une liste fermée de 13 coefficients réduits, les valeurs sont finies et bornées,
@@ -74,13 +119,13 @@ Le niveau actif, la raison d’un fallback et les capacités du GPU restent des
 données runtime : ils ne sont jamais sérialisés comme si le moteur demandé
 avait réellement été exécuté.
 
-Le lecteur accepte `schemaVersion: 1` et `schemaVersion: 2`, puis les migre de
-façon pure vers le schéma 3. Le schéma 1 reçoit en plus `visual-vfx-v1`. Les
+Le lecteur accepte les schémas 1, 2, 3, 4 et 5, puis les migre de
+façon pure vers le schéma 6. Le schéma 1 reçoit en plus `visual-vfx-v1`. Les
 émetteurs historiques reçoivent toujours `non-combustible-v1`, charge initiale
 nulle et humidité nulle, **même si une clé `material` réservée au schéma 3 est
 présente ou valide**. Ouvrir une ancienne scène ne peut donc jamais créer une
 combustion implicite. Les matières auteur v3 valides sont conservées. Les sauvegardes locales sont recherchées sous les
-clés v3, v2 puis v1 et assainies avant toute allocation. La signification des
+clés v6, v5, v4, v3, v2 puis v1 et assainies avant toute allocation. La signification des
 schémas 1 et 2 reste figée.
 
 ## 3. Assets importés
@@ -127,7 +172,7 @@ au moment du restore, après vérification du bundle, avant upload GPU.
 Densité, température et âge restent intacts. Les migrations de profil
 conservent l’identifiant et le carburant restauré réactive sa passe même si
 aucun émetteur n’injecte. Aucun readback par frame n’est ajouté. Le bundle
-reste v2, le document logique v3 et les snapshots historiques restent lisibles.
+reste v2, le document logique v8 accepte les documents 1–7 ; les snapshots historiques restent lisibles.
 
 Le décodeur suit une règle transactionnelle :
 
@@ -196,6 +241,19 @@ Le rapport de migration expose la masse source, la masse cible avant et après c
 Le mot *conservative* est limité à la masse intégrée globale de fumée. Le transfert ne conserve ni quantité de mouvement, ni énergie, ni moments locaux, ni structures turbulentes. Les domaines sont supposés co-centrés ; la quantification `rgba16float` introduit une erreur résiduelle mesurable.
 
 ## 6. Capture et restauration GPU
+
+À l’import portable, la lecture et les checksums précèdent un aperçu. Reprendre
+les champs ou les réinitialiser est un choix explicite, indépendant de leur
+présence dans le fichier. Le chargement arrive en pause. La reprise conserve le
+temps logique enregistré s’il est plus récent que la capture ; le dialogue
+signale cette différence. La réinitialisation remet l’horloge et les événements
+de timeline à zéro, sans changer les réglages des sources.
+
+Le viewport transmet un reçu CPU après les uploads/clears existants. Le message
+final utilise le mode effectivement appliqué (`direct`, `stretch`, `conservative`
+ou `reset`), y compris après un remontage de moteur. Il ne relit pas les textures
+pour certifier leur contenu. Une réception absente reste explicitement non
+confirmée ; la présence de chunks n’est pas utilisée comme preuve de reprise.
 
 La capture est déclenchée uniquement par l’utilisateur :
 
@@ -273,3 +331,43 @@ Une restauration, un import ou une capture terminés après une opération plus 
 - coût CPU et mémoire élevé possible en profil High ;
 - aucune collision voxelisée ;
 - aucune combustion fuel/O₂, pyrolyse, eau ou extinction physique.
+
+## Forces VFX dans la scène 7
+
+`controls.flowForces` contient au plus huit forces `authored-flow-force-v1`,
+avec identifiant/nom, type vent/vortex/impulsion, activation, centre monde,
+axe unitaire, rayon, force, début et durée. Les champs invalides et les IDs
+dupliqués sont refusés. Les scènes 1–6 migrent vers une liste vide même si
+elle était présente comme clé réservée. Le writer v7 de cette tranche est conservé en lecture. Le writer courant v8
+écrit la clé v8 puis retire v7 et les clés antérieures seulement après réussite. Le bundle reste v2 avec lecteur v1.
+Les clones historiques copient les vecteurs ; aucun asset supplémentaire.
+Le calendrier dérive du temps simulé fixe, sans champ GPU à sérialiser.
+
+## Source directionnelle dans la scène 8
+
+`settings.directionalSource` est optionnel, méthode
+`directional-emitter-source-v1`. Il contient une origine locale, une direction
+unitaire locale, un rayon et une longueur en unités monde, une vitesse et un
+balayage optionnel `simulated-source-direction-sweep-v1` (axe local unitaire,
+amplitude, période, début en temps simulé). Les documents 1–7 ignorent cette
+clé réservée ; les forces de v7 restent présentes. Les méthodes, vecteurs,
+bornes et clés inconnues sont refusés avant mutation ou allocation GPU.
+Le même émetteur ne combine pas ce descripteur avec le film de sol ou le bois.
+Les autres émetteurs peuvent utiliser ces sources dans le volume partagé.
+
+L’historique et les sauvegardes clonent les vecteurs et le balayage. L’autosave
+8 remplace les anciennes clés uniquement après une écriture réussie ; la
+lecture et la suppression comprennent encore 1–7. Le bundle reste v2 et
+son lecteur v1 est conservé. Aucun chunk ni asset supplémentaire. Le restore
+logique réinitialise les champs ; ce descripteur ne rend pas le checkpoint
+dynamique portable. Les quatre recettes utilisent des primitives natives,
+se chargent à froid en pause et réservent leurs points de surface existants.
+
+Le balayage tourne seulement la direction, sans modifier la pose de l’objet
+ni revoxeliser. Il ne certifie pas les collisions mobiles. Débit, densité et
+température pilotent l’injection prescrite ; aucune combustion ou extinction
+physique n’est annoncée.
+
+## Émission interpolée — document et autosave v9
+
+`controls.emissionReconstruction` est faux par défaut. Les lecteurs des scènes 1–8 le forcent faux ; v9 accepte uniquement le booléen vrai explicite. La clé v9 est écrite avant retrait de v8 et des clés antérieures. Le champ RGB dérivé est reconstruit par le moteur et ne rejoint ni bundle ni snapshot. Look A/B v1 accepte une extension additive avec absence → faux. Voir [contrat R2](./OPTION_LISSAGE_EMISSION_R2_2026_10_12.md).

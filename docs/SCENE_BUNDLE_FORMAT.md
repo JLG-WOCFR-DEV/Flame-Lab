@@ -8,10 +8,12 @@ Le bundle est un conteneur portable pour :
 - les lots de fichiers GLB/GLTF et leurs dépendances ;
 - éventuellement les champs `velocity` et `dye` en `rgba16float`.
 
-Le document logique courant est de schéma **3** ; le lecteur migre encore les
-schémas logiques 1 et 2. La version du document et celle du conteneur sont
+Le document logique courant est de schéma **9**. Le lecteur migre encore les
+schémas logiques 1 à 8. La version du document et celle du conteneur sont
 indépendantes : le conteneur binaire courant reste en version **2** et son
-lecteur accepte aussi le conteneur historique **1**.
+lecteur accepte aussi le conteneur historique **1**. Le schéma 3 reste celui
+qui a introduit la matière auteur ; les essais datés du 5 septembre 2026
+concernent cette version-là.
 
 ## 2. Layout binaire
 
@@ -46,7 +48,7 @@ interface VolumeSceneBundleManifestV2 {
   kind: 'flame-lab-volume-bundle';
   schemaVersion: 2;
   createdAt: string;
-  scene: VolumeSceneDocumentV3;
+  scene: VolumeSceneDocumentV9;
   assets: BundleAssetDescriptor[];
   fields?: BundleFieldDescriptor;
   payloadBytes: number;
@@ -70,6 +72,15 @@ overrides de coefficients, charge combustible initiale et humidité initiale.
 Les états matière dynamiques restent hors du document et du bundle. Les champs
 VFX optionnels `velocity` et `dye` suivent le contrat ci-dessous ; ils ne sont
 pas un snapshot thermochimique.
+
+`settings.floorFilmSource` conserve l’intention d’une source VFX finie sur le
+sol (`finite-floor-film-source-v1`). Le décodeur rejette son contrat inconnu,
+ses tuples malformés et ses valeurs hors bornes avant toute mutation du store.
+Les documents logiques v1–v4 ignorent cette clé future et gardent leur source
+de surface. Les canaux CPU dynamiques du film ne sont pas encore des chunks
+du bundle : le document permet de repréparer le stock froid, pas de reprendre
+son évolution. Une reprise à un temps non nul sans ces canaux ne le recharge
+pas. La version du conteneur et les checksums de chunks restent inchangés.
 
 ### Assets
 
@@ -197,11 +208,25 @@ Les tests couvrent :
 lire et valider le manifest
 → vérifier champs et checksums
 → construire les File en mémoire
+→ aperçu et choix explicite de l’état, sans mutation du store
 → seulement ensuite registerFiles(assetId)
 → publier le snapshot de scène
 ```
 
 Un échec de checksum, de `bytesPerRow`, de taille ou de couverture ne doit laisser ni scène partielle ni asset remplacé.
+
+Le dialogue d’import affiche uniquement les métadonnées ; les buffers décodés
+restent dans une référence du workspace. L’annulation les libère sans enregistrer
+les assets ni créer une entrée d’historique. La confirmation possède le token
+d’opération courant ; un ancien dialogue ne peut ni confirmer ni annuler un
+fichier plus récent.
+
+Le choix de reprise remplace la politique `reset` enregistrée par `stretch` ou
+`conservative`, avec pause explicite. La réinitialisation remet le temps à zéro,
+réarme les événements de timeline et vide le volume ; les réglages de sources
+sont conservés. Ces choix utilisent les champs communs des documents v4/v5 et ne
+changent ni le format v2, ni les migrations v1–v4. Les champs présents dans le
+fichier restent validés même si l’utilisateur choisit de les réinitialiser.
 
 ## 9. Sécurité des chemins
 
@@ -215,3 +240,50 @@ Une version 3 ne pourra être introduite que si :
 - le lecteur v1/v2 reste explicite ou une politique de fin de support est documentée ;
 - un test de migration et de corruption accompagne le changement ;
 - le rapport runtime et `project-status.json` sont mis à jour.
+
+### Recette de bois VFX — document v6
+
+Le conteneur reste v2, avec les mêmes chunks et contrôles SHA-256. Le document
+auteur v6 accepte `finite-wood-vfx-source-v1` ; versions inconnues, durées
+invalides et sources film/bois concurrentes sont rejetées avant entrée des
+assets dans le store. Les documents v1–v5 restent lisibles, sans activation
+d’une clé bois future. Le checkpoint CPU de réserve/noircissement/chaleur
+reste en session et ne voyage pas dans le bundle. Reprendre un document à
+temps non nul sans ce checkpoint ne crée pas une réserve neuve ; Repréparer
+charge une scène froide. Aucun nouveau checksum ou layout de champ GPU.
+
+### Forces de scène — document v7
+
+Le writer logique v7 sauvegarde `controls.flowForces` (huit maximum), méthode
+`authored-flow-force-v1`. Le conteneur reste v2 et son lecteur v1 reste accepté.
+La validation des types, axes unitaires, bornes, méthodes et identifiants précède
+la première mutation du store et l'allocation GPU. Les documents 1–6 migrent
+vers des forces vides ; une méthode inconnue dans un header v7 est refusée.
+Aucun chunk GPU ou référence d'asset supplémentaire.
+
+### Source directionnelle — document v8
+
+Le writer courant v8 sauvegarde `emitters[].settings.directionalSource`,
+méthode `directional-emitter-source-v1`, avec son balayage optionnel
+`simulated-source-direction-sweep-v1`. Les lecteurs acceptent 1–7 ; les
+documents historiques ignorent ce champ réservé et conservent leurs forces
+v7. Le conteneur reste v2, sans nouveau chunk, et le lecteur v1 reste accepté.
+La validation stricte du descripteur précède toute mutation et allocation.
+Un test de corruption modifie la méthode dans le header et vérifie le refus.
+
+Le descripteur est un état logique VFX. Il n’est ni un champ GPU ni un
+checkpoint portable. Les recettes natives ne demandent aucun asset importé.
+
+### Provenance d’export — source de bake v1
+
+Le JSON opaque `controlsFingerprint` des sidecars atlas/séquence v1 contient
+maintenant un `bakeSource` versionné 1, méthode
+`cold-logical-scene-bake-source-v1`, avec document logique v8 sans `savedAt`.
+La scène est capturée après reset froid, avant simulation ; les anciens
+fingerprints JSON globaux sont lus avec source inconnue. Aucun nouveau chunk
+ou checksum de bundle, ni changement du writer de scène. Voir la
+[qualification de provenance et checkpoint](./PROVENANCE_SOURCES_BAKE_R5B_2026_10_11.md).
+
+### Émission interpolée — document v9
+
+Le choix `controls.emissionReconstruction` est sauvegardé dans la scène v9 ; les scènes 1–8 gardent faux. Le conteneur binaire reste v2, avec lecteur v1. Le RGB dérivé ne constitue pas un nouveau chunk. Le roundtrip du booléen et la corruption vers une scène future v10 sont testés avant toute mutation du store. Voir [R2](./OPTION_LISSAGE_EMISSION_R2_2026_10_12.md).

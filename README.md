@@ -1,5 +1,104 @@
 # Flame Lab
 
+[Bougie et allumette — cible de réalisme](docs/BOUGIE_ALLUMETTE_REALISME_2026_10_14.md) : la vidéo EmberGen fournie définit désormais la scène à atteindre : flamme calme à base bleue, réaction locale puis allumage persistant d’un objet déplacé. Deux scènes de départ Safe/Équilibré sont préparées et leurs fichiers relus sur CPU ; rendu, base bleue et allumage au contact restent à développer et qualifier. Prochaine intention : flamme calme dans un domaine resserré, puis couleur/rendu ; runtime ace9/6334 conservé.
+
+[Coût de la moyenne temporelle](docs/COUT_MOYENNE_TEMPORELLE_R2_2026_10_14.md) : Torche/Jet Safe/Équilibré MC + vie, 24 fenêtres/13 363 rAF/13 411 traces et 168 paires initiales relus ; 12/12 Safe conformes. Équilibré dispersé, horloge 0,815–0,864 ; couleurs nominales +15,7 Mio, textures suivies Three.js +18,3 Mio. Sans vidéo ni coût causal isolé ; prototype QA, runtime ace9/6334 conservé, options/cadence/native/exports/Windows ouverts.
+
+[Moyenne en mouvement et reset de caméra](docs/MOUVEMENT_ET_RESET_MOYENNE_TEMPORELLE_R2_2026_10_14.md) : Jet Safe, quatre cycles/quatre vidéos, 1 452 traces de simulation et 388 de caméra ; seize PNG et 63 paires de champs relus. Résidu du mur 15 → 1 code RGB avec 96 resets de vue ; deux resets FOV à un code près. 664 marqueurs/36 illustrations et quatre planches vues, sans approbation continue. Candidate au coût, runtime ace9/6334 conservé ; native/options/exports/Windows ouverts.
+
+[Grain temporel à champs figés](docs/COMPARAISON_GRAIN_TEMPOREL_R2_2026_10_14.md) : Torche/Jet Safe/Équilibré MC + vie à 3 s, 64 PNG/32 A/A/28 paires de champs et quatre miroirs/retours/références exacts relus. Quatre planches vues : grain Safe atténué, stries persistantes ; gain Équilibré discret avec légère baisse de luminosité. Moyenne retenue pour un pilote de mouvement ; runtime ace9/6334 conservé, cadence/traînées/coût/native/exports/Windows ouverts.
+
+[Moyenne temporelle](docs/MOYENNE_TEMPORELLE_NUMERIQUE_R2_2026_10_14.md) : 96 cas/96 A/A et 3 288 frames GPU relus ; sonde indépendante de stockage half, 352 canaux. Refus nearest-even conservé, modèle observé vers zéro exact, tolérances inchangées. Prototype QA seulement ; look, traînées, coût et intégration native ouverts, runtime ace9/6334 conservé.
+
+[Coût natif du déplacement borné](docs/COUT_NATIF_DEPLACEMENT_BORNE_R2_2026_10_14.md) : 16 cohortes/96 fenêtres, 53843 rAF et 560 paires initiales de sept champs relus ; départs à 3 s par préparation lente compensée. 48/48 Safe conformes, Équilibré sans SLA ; contrastes par cohorte, machine partagée, sans coût causal isolé. Prototype retiré, ace9/6334 restauré exactement ; look/relecture continue, exports du candidat, physique et Windows ouverts.
+
+[Cycles natifs du déplacement borné](docs/MOUVEMENT_NATIF_DEPLACEMENT_BORNE_R2_2026_10_14.md) : 32 cycles/32 vidéos et 5 728 traces CPU relus, 5024 marqueurs et 256 illustrations dérivées ; seize planches vues, look mitigé. Refus de démarrage conservé, prototype retiré et ace9/6334 restauré exactement. Coût natif et relecture continue ouverts ; aucune promotion, physique/Windows ouverts.
+
+[Matrice native du déplacement borné](docs/MATRICE_NATIVE_DEPLACEMENT_BORNE_R2_2026_10_14.md) : 16 cohortes Torche/Jet Safe/Équilibré × SL/MC × vie off/on, 32 pauses/192 PNG/96 A/A/32 retours et 224 paires de hashes relus ; 941 359 104 Float32 contrôlés finis. Seize planches vues, corps plus plein mais détail/silhouette modifiés et grain Safe persistant ; look mitigé. Prototype figé rejoué puis retiré, ace9/6334 restauré exactement. Cycles/coût natifs, exports/physique et Windows ouverts.
+
+[Pilote natif du déplacement borné](docs/PILOTE_NATIF_DEPLACEMENT_BORNE_R2_2026_10_14.md) : Jet Safe MC + durée de vie à 3,267/6,300 s, 12 PNG/six A/A, deux retours et quatorze paires de hashes relus ; reprise +1,133 s simulée. Corps plus plein, détail adouci et grain persistant ; look mitigé. Contrat de snapshot corrigé, refus conservés ; prototype retiré et ace9/6334 restauré exactement. Matrice native complète, mouvement/coût, exports/physique et Windows ouverts.
+
+[Déplacement borné en boucle moteur](docs/MOUVEMENT_ET_COUT_DEPLACEMENT_BORNE_R2_2026_10_14.md) : 16 cohortes Torche/Jet Safe/Équilibré × SL/MC × vie off/on, 32 cycles/192 PNG/96 A/A et 32 vidéos indexées ; 96 fenêtres/54200 rAF relus. Seize planches vues : corps souvent plus plein, stries réduites mais détail/silhouette modifiés, grain Safe persistant. Coût publié par cohorte sur machine partagée, sans gain causal ni promotion. Runtime ace9/6334 conservé ; relecture continue, intégration native, exports/physique et Windows ouverts.
+
+[Matrice du déplacement borné](docs/MATRICE_DEPLACEMENT_BORNE_R2_2026_10_14.md) : Torche/Jet Safe/Équilibré, SL/MC et vie off/on à 3/6 s, 32 états/512 PNG/256 A/A ; 64 miroirs/64 retours/32 références et 224 paires de champs relus. 125 952 positions GPU et plans actifs vérifiés, limite 4 dans la borne. Huit planches relues, Jet plus plein/stries réduites mais détail/luminosité changés ; 4 cellules retenue pour mouvement/coût, look final ouvert. Runtime ace9/6334 conservé, native/exports/physique et Windows ouverts.
+
+[Déplacement borné](docs/PILOTE_DEPLACEMENT_BORNE_CELLULES_R2_2026_10_14.md) : Jet MC Safe 3 s, 12 288 positions GPU/28 PNG et copie sans limite exacte ; bornes 1/2/4 cellules relues. Stries réduites, détail adouci, grain Safe persistant ; limite 4 candidate à comparaison plus large, look mitigé. Runtime ace9/6334 conservé ; Torche/Équilibré/3–6 s, mouvement/coût/native et Windows ouverts.
+
+[Diagnostic des stries](docs/DIAGNOSTIC_STRIES_JET_R2_2026_10_14.md) : Jet MC Safe 3 s, trois volumes décodés/4 718 592 valeurs, 12 288 positions GPU et 32 PNG/16 A/A relus. Fuel nul ; stries présentes dans le gaz seul, sampler de température fortement déplacé. Plans actifs et gains neutres contrôlés ; erreur d’arguments QA reproduite/corrigée, refus conservés. Cause complète/look ouverts, runtime ace9/6334 conservé ; déplacement de rendu borné à isoler, coût/mouvement/native et Windows ouverts.
+
+[Raffinement du rayon actif](docs/PILOTE_RAFFINEMENT_RAYON_ACTIF_R2_2026_10_14.md) : Jet MC Safe 3 s, 54 cas numériques/neuf compteurs GPU, 14 PNG/sept A/A ; retour/référence et quatorze paires de champs conservés. Douze fenêtres/480 frames de rendu figé relues, coût dispersé sans gain causal ; rendu proche du contrôle 80, stries persistantes, NO-GO de promotion. Runtime ace9/6334 conservé ; diagnostic des champs/contributions à isoler, mouvement/native/physique et Windows ouverts.
+
+[Deux sites par intervalle](docs/PILOTE_ECHANTILLONNAGE_DOUBLE_RAYON_R2_2026_10_14.md) : pilote Jet MC Safe 3 s, 18 cas shader/CPU en RGBA32F et 12 PNG/six A/A, retour/référence et sept paires de champs relus. Médiants équivalents au contrôle 80 apparié à un code RGB près ; Gauss ne fournit pas un gain de look décisif. NO-GO de promotion, runtime ace9/6334 conservé ; coût/mouvement/native et Windows ouverts.
+
+[Alignement en boucle moteur](docs/MOUVEMENT_ET_COUT_ALIGNEMENT_VIE_R2_2026_10_14.md) : hôte QA Torche/Jet Safe/Équilibré, huit cycles/48 PNG/24 A/A, huit vidéos indexées ; 24 fenêtres/12 864 rAF relus après correction du seul nettoyage QA des queries. Cibles de rendu et samplers observés ; Équilibré +0,7–1,9 % Torche/+0,2–1,7 % Jet d’intervalles moyens, machine partagée. Grain/look mitigé, NO-GO de promotion ; native/exports/physique et Windows ouverts, runtime ace9/6334 conservé.
+
+[Alignement du sampler de vie](docs/ALIGNEMENT_ECHANTILLONNAGE_VIE_R2_2026_10_14.md) : Torche/Jet Safe/Équilibré à 3/6 s, 96 PNG/48 A/A/16 retours, 56 paires de champs et 768 réponses d’interpolation relus. Volume préservé, certaines langues du Jet gagnent en lisibilité ; Torche change de silhouette et grain Safe persiste. Look mitigé, aucune promotion ; mouvement/coût, native et Windows ouverts, runtime ace9/6334 conservé.
+
+[Échantillonnage spatial](docs/DIAGNOSTIC_ECHANTILLONNAGE_SPATIAL_R2_2026_10_14.md) : Jet MC Safe 3 s, bypass du déplacement de rendu, 12 PNG/six A/A, 32 réponses optiques identiques et sept paires de champs relus. Corps adouci mais langues fines perdues et grain persistant ; NO-GO de promotion, runtime ace9/6334 conservé. Alignement du sampler de vie à isoler ; mouvement/coût/native et Windows ouverts.
+
+[Grille d’émission optique](docs/PILOTE_GRILLE_EMISSION_OPTIQUE_2026_10_14.md) : Jet MC Safe 3 s, 224 centres actifs/192 fallbacks, 12 PNG/six A/A, deux retours et sept paires de champs relus ; gaz/film/HDR et rollback dans l’enveloppe. Erreur TSL de callbacks If reproduite puis corrigée dans le prototype. Détail perdu/grain persistant, NO-GO de promotion ; runtime ace9/6334 inchangé, autres scènes/profils/coût/native/Windows ouverts.
+
+[Transport natif et lissage MC](docs/TRANSPORT_DYE_NATIF_COMPLET_2026_10_14.md) : Torche/Jet Safe/Équilibré, 16 cycles/96 PNG/48 A/A et 84 fenêtres/47 935 rAF, 42 Safe conformes. Équilibré MC + vie : intervalles moyens +30–40 % Torche/+21–23 % Jet, machine partagée. [Lissage classique](docs/LISSAGE_EMISSION_MC_ET_FALLBACK_2026_10_14.md) : 112 PNG/56 A/A, fallback optique exact ; détail perdu, aucune promotion. Runtime ace9/6334 inchangé ; physique/Windows ouverts.
+
+[Transport des scènes et pilote natif](docs/TRANSPORT_DYE_SCENES_ET_PILOTE_NATIF_2026_10_14.md) : Torche/Jet Safe/Équilibré à 3/6 s, 144 PNG/72 A/A/280 paires de champs ; Jet Safe natif, quatre cycles/24 PNG/12 A/A et 21 fenêtres/12 584 rAF, seuils Safe conformes. Vidéo originale indexée ; grain/bandes et changement de panache, aucune promotion. Runtime ace9/6334 inchangé ; autres campagnes natives, look/options et Windows ouverts.
+
+[Bilan et roadmap du 14 octobre](docs/BILAN_RECHERCHE_ET_ROADMAP_2026_10_14.md) : état courant, références Fire Pro/Houdini/EmberGen/Niagara/Axiom et priorités. Couverture native Torche/Jet Safe/Équilibré, 16 cycles/96 PNG et 84 fenêtres relus ; essais de lissage et déplacement de rendu refusés dans leurs portées. Défaut conservé, look/options complètes/physique et gate Windows ouverts.
+
+
+[Transport des scalaires](docs/DIAGNOSTIC_TRANSPORT_SCALAIRES_R3A_2026_10_13.md) : 48 cas/384 payloads Float32/14 paires de champs restaurés, vie R32F/dye RGBA16F ; modèle observé dans les bornes, six refus de l’oracle initial conservés. Diffusion en fixture, cause du look non prouvée ; aucun runtime modifié. Prochaine expérience : chemins dye existants Torche/Jet F1 on/off, mouvement et coût.
+
+[Baseline courante](docs/BASELINE_DEFAUT_COURANT_R0B_2026_10_13.md) : ace9/6334, 80 fenêtres/97 JSON/89871 rAF, 40 Safe conformes ; Équilibré sans SLA, machine partagée. [Exports](docs/EXPORTS_DEFAUT_COURANT_R5_2026_10_13.md) : 35 réceptions fraîches/315 fichiers/1 440 PNG. [Intégration](docs/INTEGRATION_DEFAUT_COURANT_R5C_2026_10_13.md) : 35 paires partagées/245 hashes/175 PNG et 35 consommateurs compilés/70 fichiers/140 PNG. Défaut uniquement ; look, options complètes, physique et Windows ouverts.
+
+[Coordonnée de palette](docs/COORDONNEE_PALETTE_FLAMME_R2_2026_10_13.md) : Torche/Jet Safe/Équilibré à 3/6 s et fumée, 240 PNG/120 A/A/40 retours, 70 paires de champs et 432 cas GPU relus ; teinte dorée mais détail insuffisant, variante retirée. [Radiance de référence](docs/RADIANCE_REFERENCE_DUREE_VIE_R2_2026_10_13.md) : pilote Jet Safe 3 s, 24 PNG/12 A/A/quatre retours et 332 cas GPU, NO-GO visuel. Runtime ace9/6334 restauré exactement ; prochaine action, matrices natives du défaut. Coût/mouvement des candidats et Windows ouverts.
+
+[Luminance de la rampe](docs/NORMALISATION_LUMINANCE_RAMPE_R2_2026_10_13.md) : normalisation de la rampe seule/puis refroidissement : deux pilotes Jet Safe à 3 s, 80 PNG/40 A/A/seize retours exacts, quatorze paires de hashes de sept champs et 28 sorties numériques GPU relus. Look NO-GO dans cette portée ; prototype retiré, runtime ace9/6334 restauré exactement. Émission température/durée de vie à isoler ensuite ; coût/mouvement, matrices générales et Windows ouverts.
+
+[Palette et réponse natives](docs/PALETTE_ET_REPONSE_NATIVE_R2_2026_10_13.md) : ace9/6334 inchangé ; palettes Torche/Jet Safe/Équilibré et témoin fumée : 378 PNG/189 A/A/27 retours exacts ; pilote lampe Jet Safe : 26 PNG/13 A/A/trois retours exacts. Dix planches relues, look NO-GO ; normalisation de luminance de la rampe à isoler ensuite. Aucun preset ni défaut changé ; coût/mouvement, matrices générales et Windows ouverts.
+
+[Absorption compensée native](docs/ABSORPTION_COMPENSEE_NATIVE_R2_2026_10_13.md) : ace9/6334 inchangé ; 260 PNG/130 A/A et vingt retours exacts relus. Absorption isolée à émission compensée ; Fumée froide à chaleur positive distincte du témoin zéro. 30 fenêtres/12 679 rAF ; Équilibré compensé +10,6 à 11,3 % à 128 pas, machine partagée. Look NO-GO, défaut et matrices générales/Windows ouverts.
+
+[Budget du jet ](docs/BUDGET_RAYMARCH_JET_R2_2026_10_13.md) : ace9/6334 inchangé, 168 PNG/84 A/A et douze retours exacts ; 30 fenêtres/13 766 rAF relus. 128 pas atténue le grain Safe ; Équilibré +20,8 à 23,7 % d’intervalles moyens sous charge partagée. Défaut conservé, look/mouvement/options complètes, matrices générales et Windows ouverts.
+
+[Commandes stables et mouvement des options](docs/MOUVEMENT_OPTIONS_ET_BARRE_STABLE_R1_R0A_2026_10_13.md) : build courant **ace9/6334**, largeur des libellés réservée ; 32 états natifs relus, 12 cycles/quatre vidéos et 72 PNG/36 A/A exactes. Vidéos originales indexées sans accélération ; look non approuvé, coût et matrices courants/Windows ouverts. Les preuves eb36/1597 restent historiques.
+
+[Coût à viewport complet](docs/COUT_PLEIN_VIEWPORT_R0B_R1_R2_2026_10_13.md) : eb36/1597 inchangé, 60 fenêtres/35 327 rAF relus, canvas constant par profil et 30 Safe conformes. Durée de vie Équilibré : intervalles moyens +8,5 à 11,0 % ; machine partagée, aucun surcoût causal isolé ni promotion. Mouvement/look, matrices générales et Windows ouverts.
+
+[État conservé pendant les captures](docs/PRESERVATION_ETAT_CAPTURES_LOOK_R0A_2026_10_13.md) : build historique **eb36/1597**, refresh séparé des changements physiques ; cinq profils GPU/280 paires de textures/100 paires du film exactes, puis quatre parcours natifs/44 PNG/16 A/A relus. Coût plein viewport depuis mesuré dans la portée liée ci-dessus ; coût isolé, look et matrices générales ouverts. Les preuves 5213/602d restent historiques.
+
+[Durée de vie et éclairage en pause](docs/CALIBRATION_VIE_FLAMME_ET_PAUSE_R1_2026_10_13.md) : build historique **5213/602d**, 304 PNG/152 A/A exactes et 24 fenêtres/11 507 rAF relus. Look non approuvé ; coût mesuré avec profiler ouvert, plein viewport et matrices générales courantes ouverts. Les preuves 8756/5d71 et bf4c/fe60 restent historiques.
+
+[Gel de caméra et cycles Torche/Jet](docs/GEL_CAMERA_ET_CYCLE_VISUEL_R1_2026_10_13.md) : build historique **8756/5d71**, 224 PNG/100 A/A exactes et quatre vidéos QA reçus et relus PASS. Look, mouvement avec option active, coût et matrices générales courantes ouverts ; les preuves bf4c/fe60 ci-dessous restent historiques.
+
+[Intégration du défaut bf4c/fe60](docs/INTEGRATION_DEFAUT_LISSAGE_R5C_2026_10_13.md) : 35 paires natives archivées, 245 paires de hashes GPU/175 PNG et 35 consommateurs compilés/70 téléchargements/140 PNG relus PASS. Défaut uniquement ; cycle visuel Torche/Jet, options actives, cache et Windows ouverts.
+
+[Exports natifs du défaut bf4c/fe60](docs/EXPORTS_DEFAUT_LISSAGE_R5_2026_10_12.md) : sept recettes × cinq profils, 35 nouvelles réceptions/315 téléchargements/1 440 PNG relus PASS ; scène 9, configuration 1, bundle 2, lissage off. SDK du défaut depuis qualifié ; options actives, cache natif, look et Windows ouverts.
+
+[Baseline native du défaut bf4c/fe60](docs/BASELINE_DEFAUT_LISSAGE_R0B_2026_10_12.md) : 80 fenêtres, 97 JSON et 93835 intervalles rAF relus PASS ; 40 Safe conformes, p95 agrégé 18.2–18.3 ms. Équilibré mesuré sans SLA. Exports du défaut depuis qualifiés ; SDK du défaut depuis qualifié ; options complètes, look et Windows ouverts.
+
+[Qualification native du lissage](docs/QUALIFICATION_NATIVE_LISSAGE_EMISSION_R2_2026_10_12.md) : build bf4c/fe60, défaut off, scène/autosave 9. Sept recettes Safe/Équilibré, 168 PNG/84 A/A, rollback et restauration/reprise PASS. Coût natif : 24 fenêtres/11 176 rAF relus, sans promotion ; baseline et exports du défaut depuis qualifiés ; SDK du défaut depuis qualifié ; options complètes, cycle visuel complet et Windows ouverts. Les preuves c9f0/4465 ci-dessous restent historiques.
+
+[Grille d’émission du jet](docs/PRECLASSIFICATION_EMISSION_JET_R2_2026_10_12.md) : 324 PNG figés, 250 de mouvement et 1 200 frames de coût relus PASS ; grain Safe atténué, variante linéaire candidate à une option expérimentale. Surcoût Safe et qualification native ouverts ; c9f0/4465 inchangé.
+
+[Diagnostic de densité du jet](docs/DENSITE_ET_DEPLACEMENT_JET_R2_2026_10_12.md) : 324 PNG/48 identités exactes et 1 200 frames de coût relus PASS ; variantes NO-GO de promotion, c9f0/4465 inchangé. Détail ouvert ; prochaine hypothèse, ordre interpolation/émission.
+
+[Étude de température du jet](docs/RECONSTRUCTION_TEMPERATURE_JET_R2_2026_10_12.md) : 216 PNG et 960 frames de coût contrôlés ; reconstruction filtrée à huit échantillons NO-GO de promotion. c9f0/4465 inchangé ; prochaine hypothèse, densité et déplacement par la vitesse.
+
+[Intégration alpha des sept recettes](docs/INTEGRATION_ALPHA_7_RECETTES_R5C_2026_10_12.md) : 35 couples sur cinq profils, 245 paires de hashes GPU/175 PNG et 35 consommateurs compilés/70 téléchargements/140 PNG relus PASS. Main c9f0/4465 inchangé ; détail, cache natif, coût et Windows ouverts.
+
+[Bilan comparatif et roadmap du 12 octobre](docs/BILAN_ET_ROADMAP_FIREPRO_HOUDINI_2026_10_12.md) : Fire Pro, Houdini Pyro, EmberGen et moteurs GPU ; état courant, priorités de rendu/fluidité et critères de sortie. Intégration Three.js historique c9f0/4465 qualifiée ; option de détail native sur bf4c/fe60 ; baseline et exports du défaut qualifiés, SDK du défaut qualifié ; lot visuel Torche/Jet ouvert.
+
+[Exports alpha natifs sur cinq profils](docs/EXPORTS_ALPHA_NATIFS_5_PROFILS_R5_2026_10_12.md) : c9f0/4465, sept recettes, 35 couples, 315 téléchargements et 1 440 PNG reçus/relus PASS ; trois reçus Safe du même build réutilisés et vérifiés. Défaut uniquement ; cache natif, intégration actuelle, look, coût et Windows ouverts.
+
+
+[Baseline native du build alpha](docs/BASELINE_ALPHA_ROADMAP_2026_10_12.md) : c9f0/4465, 80 fenêtres, 97 JSON et 94260 intervalles rAF relus PASS ; 40 Safe conformes, Équilibré sans SLA. Défaut uniquement ; exports de sept recettes sur cinq profils qualifiés séparément ; options, coût complet et Windows ouverts.
+
+
+[Couverture alpha des exports](docs/COUVERTURE_ALPHA_EXPORTS_R2_R5_2026_10_12.md) : c9f0/4465, décors sombres et fumée non éclairée
+préservés ; 24 PNG des trois formats, 35 cas cache de développement et trois
+scènes guidées natives Safe PASS. Les preuves db3b/a188 restent historiques ;
+R0b du défaut recertifié et exports sept recettes/cinq profils qualifiés ; fonctions runtime complètes, détail/coût, cache natif et Windows ouverts.
+
+
 Flame Lab est un laboratoire React/WebGPU consacré aux flammes, à la fumée, aux fluides et aux interactions entre volumes et géométries 3D.
 
 Le dépôt contient deux backends complémentaires :
@@ -8,6 +107,214 @@ Le dépôt contient deux backends complémentaires :
 - **Planar2D** — solveur WebGPU natif fondé sur une grille MAC, BFECC borné, multigrille, obstacles SDF et shaders Slang compilés en WGSL.
 
 Version active : **`0.6.6-alpha.3`**.
+
+[Exports du moteur avec cache actif](docs/EXPORTS_CACHE_ECLAIRAGE_R2D_R5_2026_10_12.md) :
+35 recettes/profils, 140 images, 210 buffers bruts et 4 410 hashes de
+restauration relus PASS. Runtime db3b/a188 inchangé, défaut off/coût NO-GO ;
+matte, look, cache natif/réimport GPU et Windows ouverts.
+
+[Intégration des scènes guidées R5c](docs/INTEGRATION_SCENES_GUIDEES_R5C_2026_10_12.md) :
+quinze paires natives sur cinq profils, replays de 3 s, 105 paires de hashes
+GPU niveau 0, états VFX et 75 PNG relus PASS ; trois consommateurs compilés
+Safe et annulations/retraits PASS. Runtime inchangé ; cache, matte, look, coût
+et Windows ouverts.
+
+
+[Exports natifs des scènes guidées R5](docs/EXPORTS_SCENES_GUIDEES_R5_2026_10_12.md) :
+Nappe/Bois/Pièce × cinq profils par défaut, 15 parcours, 135 téléchargements
+et 960 PNG sur 32 s reçus/relus PASS ; modèles et stills restaurés vérifiés.
+R1 dirty après capture conservé, v2 observe l’état stable sans correctif runtime.
+Alpha par luminosité : matte des décors, cache, intégration guidée et Windows ouverts.
+
+
+[Éclairage de l’exemple Three.js](docs/ECLAIRAGE_HOTE_INTEGRATION_R5C_2026_10_12.md) :
+spot blanc et routage temporaire layer 10, fumée froide lisible ; 20 cas,
+440 PNG/200 A/A et 60 paires de champs niveau 0 exactes. Deux consommateurs
+compilés et exception/réimport PASS. Main db3b/a188 inchangé ; coût, autres
+scènes/cache et Windows ouverts.
+
+[Exports natifs des cinq profils R5](docs/EXPORTS_NATIFS_5_PROFILS_R5_2026_10_12.md) :
+db3b/a188 inchangé, quatre sources × cinq profils par défaut, 20 parcours,
+180 téléchargements et 480 PNG reçus/relus PASS. R1 a échoué en capture UI,
+trois probes PASS et R2 complet PASS ; timeout non expliqué, aucune correction
+runtime prétendue. Scènes guidées, options/cache lumineux et Windows ouverts.
+
+[Exports et intégration R5 du 12 octobre](docs/EXPORTS_INTEGRATION_R5_2026_10_12.md) :
+db3b/a188 inchangé, quatre sources × cinq profils GPU, 20 checkpoints + quatre
+longues et 20+2 intégrations PASS. Jet/Fumée Safe : 18 téléchargements, 48 PNG,
+lecteurs HTML/Blender et deux consommateurs compilés PASS. Portée native
+limitée à ces deux recettes Safe ; caches opt-in, autres profils natifs,
+qualité visuelle finale et Windows restent ouverts.
+
+[Matrice native historique db3b/a188](docs/BASELINE_ROADMAP_2026_10_12.md) : db3b/a188,
+80 fenêtres/97 JSON et 93 611 intervalles rAF relus. Safe PASS ; Équilibré
+mesuré sans SLA. [Coût R2d ancré](docs/COUT_JET_ANCRE_ECLAIRAGE_R2D_2026_10_12.md) :
+4 840 frames à champs tenus, dispersion/NO-GO ; prototype off, coût complet ouvert.
+
+[Volume sans lampe analytique](docs/VOLUME_SANS_LAMPE_R2_2026_10_12.md) :
+correction transmittance db3b/a188, rouge/vert et rollback reçus ; 320 PNG relus.
+Moteur réel jet/fumée rejoué, matrice native du défaut recertifiée ci-dessous.
+
+[Jet ancré et lumière R2d](docs/JET_ANCRE_ECLAIRAGE_R2D_2026_10_11.md) :
+176 PNG reçus, champs/RGB du cache vérifiés ; contexte Safe sans lampe
+analytique isolé. Prototype conservé off, runtime inchangé.
+
+[Matrice native historique](docs/BASELINE_ROADMAP_2026_10_11.md) : 80 fenêtres
+sur 64a3/6d4b, 97 JSON relus indépendamment. Safe exact-rAF PASS ; Équilibré
+mesuré sans SLA, ralentissements turbulence/huit émetteurs conservés. Défaut
+uniquement ; cinq profils complets, options et Windows restent ouverts.
+
+[Filtre léger](docs/FILTRE_LEGER_R2_2026_10_11.md) : nouvelle option manuelle
+dans Rendu et la palette, avec pas/résolution demandés conservés. Safe/Équilibré,
+40 A/A du filtre et 20 du parcours complet passent sur 64a3/6d4b. Le surcoût
+Safe mesuré conserve le défaut actuel ; qualification globale et Windows ouverts.
+
+[Bilan Fire Pro et Houdini du 11 octobre](docs/BILAN_FIREPRO_HOUDINI_2026_10_11.md)
+et [roadmap de reprise](docs/ROADMAP_REPRISE_2026_10_11.md) : six captures,
+configuration du lance-flammes reçue, état des acquis et priorités.
+La [répétabilité Look A/A](docs/CAPTURE_LOOK_FRAMES_R0A_2026_10_11.md) est
+corrigée localement : 180 paires A/A identiques et cinq A/B différentes sur
+cab8/2b21 ; restauration et reprise natives passent.
+L’[étude du grain du jet](docs/ETUDE_GRAIN_JET_R2_2026_10_11.md) conserve le
+rendu actuel : 252 PNG et 720 frames mesurées, décalages non retenus. Le détail reste ouvert.
+
+[Comparateur de prises](docs/COMPARAISON_PRISES_R5A_2026_10_11.md) : capturer A/B
+en pause, comparer les sources, forces et paramètres, puis exporter les PNG
+et réglages en ZIP. Parcours natif et fichiers reçus PASS sur 1c91/903d ;
+les prises restent en session et ne constituent pas un checkpoint.
+
+[Prévisualisation des recettes](docs/SOURCES_DIRECTIONNELLES_R5A_2026_10_11.md) :
+la bibliothèque se replie au lancement et reste accessible au clavier.
+Cinq parcours natifs et dix captures PASS sur le build historique e9f8/41b8 ;
+validations finales ouvertes.
+
+[Calibration du jet et de la fumée](docs/CALIBRATION_SOURCES_VISUELLES_R1_2026_10_11.md) :
+panache froid sans lampe chaude, halo du jet réduit et cadrage horizontal de face.
+Douze états Safe/Équilibré, 168 PNG et parité de trois champs avant/après ;
+recettes natives et deux séquences reçues PASS sur le build d2df/1a4d. Le coût
+est dispersé ; ces preuves restent attachées à ce build historique.
+Les gates finales restent ouvertes.
+
+Reprise du **11 octobre 2026** : [sources directionnelles et recettes](docs/SOURCES_DIRECTIONNELLES_R5A_2026_10_11.md)
+dans Bibliothèque → Sources, avec réglages dans Sélection. Jet animé, Vortex,
+Impulsion et Fumée soufflée se chargent en pause ; les [forces nommées](docs/FORCES_R5A_2026_10_11.md)
+restent dans Fluide. Scène/autosave 8, lecteurs 1–7 et bundle 2.
+CPU, onze cas GPU, quatre mélanges et huit replays Safe/Équilibré passent ;
+40 PNG reçus et parcours natif PASS, exports et régressions inclus.
+La comparaison visuelle, la qualification native des cinq profils, la matrice finale et Windows/NVIDIA restent ouverts.
+
+Les [bakes et leur provenance de source](docs/PROVENANCE_SOURCES_BAKE_R5B_2026_10_11.md)
+conservent désormais les paramètres de chaque émetteur au départ froid.
+Quatre recettes × cinq profils passent pour le checkpoint ; quatre séquences
+longues Safe, jet/fumée natifs et lecture Blender passent. Ce résultat ne
+remplace pas la qualification visuelle et la matrice finale de performance.
+
+L’[intégration des sources dans Three.js](docs/INTEGRATION_SOURCES_R5C_2026_10_11.md)
+passe sur quatre recettes × cinq profils avec renderer/device partagés ; les
+fichiers natifs jet/fumée passent aussi le chargement et le réexport de l’exemple
+compilé. Ce sont des preuves de redémarrage et de lifecycle, sans SLA de fluidité.
+
+Recherche du **10 octobre 2026** :
+[applications de feu et fonctionnement de Houdini Pyro](docs/ETAT_ART_APPLICATIONS_FEUX_HOUDINI_2026_10_10.md),
+avec [roadmap proposée](docs/ROADMAP_FLAME_LAB_2026_10_10.md).
+L’[audit Fire Pro](docs/AUDIT_FIRE_PRO_2026_10_10.md) ajoute des captures
+actuelles, l’export JSON reçu et les choix de rendu/fluidité issus des sources.
+Fire Pro devient la référence navigateur prioritaire pour ces tranches.
+La [roadmap IA et effort](docs/ROADMAP_IA_EFFORT_2026_10_10.md) est mise en
+exécution ; le [journal](docs/EXECUTION_ROADMAP_IA_2026_10_10.md) suit ses preuves.
+Les [comparaisons Nappe / Bois / Pièce](docs/COMPARAISON_SCENES_GUIDEES_R1B_2026_10_10.md)
+conservent les prises off/on sur deux profils et leurs limites.
+La [calibration par recette](docs/CALIBRATION_RECETTES_R1B_2026_10_10.md) réduit
+l’apport de chaleur et conserve 108 prises ; les coûts variables empêchent une promotion générale.
+La [fusion des sorties de flamme](docs/FUSION_SORTIES_FLAMME_2026_10_10.md) conserve les champs bit à bit,
+mais son coût ne justifie pas une promotion ; elle reste désactivée.
+L’[annulation des exports](docs/ANNULATION_EXPORTS_R5B_2026_10_10.md) est testée
+par bouton et Échap, avec restauration de la nappe et réception native des fichiers.
+Les [séquences PNG](docs/SEQUENCES_PNG_R5B_2026_10_10.md) sont disponibles en ZIP :
+24 images / 12 s reçues et lues, annulation et restauration exactes, import Blender vérifié.
+Le [checkpoint de bake R5b](docs/BAKE_CHECKPOINT_R5B_2026_10_10.md) conserve
+les champs transitoires sur le GPU et rejoue la source continue du jet dans
+l’export. Restauration des champs, des pixels et continuation locale vérifiées
+sur cinq scènes × cinq profils ; checkpoint intramoteur, sans nouveau format portable.
+La [configuration R5c](docs/CONFIGURATION_INTEGRATION_R5C_2026_10_10.md) exporte
+un JSON et son bundle. L’[exemple Three.js](examples/threejs-integration/README.md)
+partage le renderer/device de l’hôte, repart en pause et conserve le décor au retrait.
+25 cas locaux et parcours compilé passent ; deux réceptions natives passent,
+avec un premier écart de temps natif non reproduit encore consigné.
+Le [prototype d’éclairage R2d](docs/PROTOTYPE_ECLAIRAGE_R2D_2026_10_10.md) partage
+la couleur mesurée du gaz entre décor et volume, entièrement sur le GPU.
+Il reste expérimental, désactivé par défaut ; le jet et la qualification complète sont ouverts.
+La [collecte amortie R4a](docs/COLLECTE_AMORTIE_R4A_2026_10_10.md) conserve
+les champs sur deux profils. Deux replays gagnent sur les supports localisés,
+mais coûtent 15–20 % de plus sur le plein : défaut dense conservé, sparse non ouvert.
+Le [diagnostic du mouvement R3a](docs/DIAGNOSTIC_MOUVEMENT_R3A_2026_10_10.md)
+isole transport et pression sur quatre cas. Le confinement essayé ne remplit
+pas son garde de gain ; le défaut 0 est conservé, sans nouveau solveur.
+Priorités : références reproductibles, calibration des flammes, rendu,
+puis qualification des scènes et exports. Le sparse reste conditionné
+à un gain mesuré ; la gate Windows/NVIDIA demeure inchangée.
+
+Reprise du **9 octobre 2026** : F1–F5 du champ flamme restent expérimentaux
+et désactivés par défaut. Le rejeu Chrome/Apple Metal confirme la parité
+locale F6, mais son coût reste **NO-GO** (1,21× à 1,92× le dense).
+`npm run flame-field:campaign` archive désormais les phases GPU, les mesures
+brutes, les empreintes des sources et le nettoyage du runtime ; il exige
+un serveur de développement géré par Portly. Voir le
+[bilan de reprise](docs/HANDOFF_GROK.md) et le
+[diagnostic F6](docs/DIAGNOSTIC_COUT_CHAMP_FLAMME_F6.md).
+La gate Windows/NVIDIA et la matrice 8×2 restent ouvertes.
+
+Exécution du **10 octobre** : calibration Torche/jet à temps fixe et variante
+optique de durée de vie testées sur Chrome/Apple Metal. La variante reste
+désactivée par défaut ; rollback et restauration sans flamme sont vérifiés.
+Grain, profils, exports et coût global restent à qualifier. Voir le
+[journal d’exécution](docs/EXECUTION_ROADMAP_IA_2026_10_10.md).
+
+L’[état de l’art et la roadmap des expériences de feu](docs/ROADMAP_EXPERIENCE_FEUX_2026_10_02.md)
+suivent les améliorations de l’atelier, des flammes et des scènes guidées.
+Une restauration avec champs reconstruit désormais la grille d’occupation
+avant le rendu en pause. La couleur corps noir utilise une fenêtre artistique
+de refroidissement pour réduire les rouges périphériques ; sa température
+reste un contrôle VFX, sans calibration physique. La recette Nappe utilise
+une palette plus orangée, revue sur champs figés, et distingue film brillant
+et résidu mat. Le film chaud bénéficie d’une atténuation basse moins forte
+pour laisser monter ses premières langues. Grain, forme des flammes, écoulement, consommation physique du
+bois et ventilation restent à améliorer.
+
+### Laboratoire liquide 2D — expérimental
+
+Les modes **2D et 3D restent dans cette application et ce dépôt**, avec leurs
+modules partagés. En 2D, choisir **Liquides** pour verser eau ou carburant dans
+un bac. Le débit et le rayon se règlent dans le panneau ; les flèches déplacent
+la cible clavier, Espace/Entrée versent. **Pause**, **Pas** et **Capturer le
+bilan** permettent d'observer la simulation. Le bilan reste figé jusqu'à la
+capture suivante. L'import/export v2 sauvegarde la scène initiale.
+
+Le choix **Chaleur et combustion · expérimental** ajoute l'allumeur et les
+inventaires thermiques. La combustion et l'extinction par eau ne sont pas
+encore qualifiées. Les versements courts passent leurs contrôles ; le premier
+essai de bac rempli au repos s'est arrêté, puis une correction du flux a permis
+un essai froid **64 × 48 sur 60,064 s simulées** sans arrêt. La masse et les
+fractions restent dans les bornes de cet essai ; l'hydrostatique, les autres
+grilles et la chauffe demandent encore leurs validations.
+Une première campagne de chauffe avec carburant et allumeur est **NO-GO** après
+210 pas ; le replay situe le refus dans l'inventaire local d'oxygène. Après
+correction d'enthalpie, une reprise courte passe **171/171 contrôles** et
+observe 196,4 mg de carburant consommé, dont 116,1 mg après l'arrêt de
+l'allumeur. Des températures extrêmes subsistent dans des traces de carburant ;
+une source ultérieure les ramène à environ 2 056 K dans sa campagne de chauffe.
+Sur cette source, une paire eau/témoin appariée observe l'extinction du **modèle
+réduit** avec 78,67 % du carburant liquide restant. Une paire ultérieure après
+échange thermique borné passe individuellement mais échoue à la précondition
+d'état identique du comparateur ; un essai d'interactions échoue sur la
+borne CFL. La [roadmap active](docs/ROADMAP_ACTIVE.md) consigne ensuite,
+après correction du pas et intégration du pilotage explicite, 126/126
+contrôles d'interactions et 18/18 pour une comparaison appariée. Ces deux
+résultats restent limités à leurs fixtures et à leur source. La qualification
+globale de combustion et d'extinction physique reste ouverte.
+Voir la [roadmap](docs/ROADMAP_FLAME_LAB_2D_2026_09_25.md),
+le [modèle](docs/LIQUID_MODEL.md) et les
+[résultats navigateur](docs/LIQUID_BROWSER_VALIDATION.md).
 
 Le [bilan du 13 septembre 2026](docs/AUDIT_2026_09_13.md) décrit l’état du
 worktree, les corrections de sauvegarde du carburant et de préchauffage,
@@ -77,7 +384,7 @@ Safe impose 55 FPS p50 et 20 ms p95 ; pour le tester :
 npm run interaction-baseline:run -- --scenario stationary-emission --quality safe --repetition 1 --assert-interactive
 ```
 
-### Preuves courantes — 2026-09-05, Apple Metal
+### Preuves Apple Metal du 5 septembre 2026
 
 Méthode `exact-raf-intervals-v1`, schéma de campagne 3. Un rebuild produit
 une nouvelle identité ; ne pas recopier un hash après recompilation.
@@ -90,9 +397,27 @@ une nouvelle identité ; ne pas recopier un hash après recompilation.
   p95 17,5 ms, pic 78/512, device lost 0. Les cinq répétitions passent,
   y compris le repos après rafale. Seuils inchangés. Ce n’est pas un A/B
   contrôlé contre le NO-GO RV6 (build différent).
-- **Matrice huit scénarios × Safe/Balanced** : non rejouée. Les 80 fenêtres
-  sous `da1a35382cdb1583` restent historiques (HUD ~2 Hz, build non attesté).
+- **Matrice huit scénarios × Safe/Balanced** : non rejouée au 5 septembre.
+  Les 80 fenêtres sous `da1a35382cdb1583` restent historiques (HUD ~2 Hz,
+  build non attesté).
 - **Windows 11 / NVIDIA** : inchangé.
+
+Le 19 septembre 2026, un Safe VFX 5× passe sur les builds
+`5867c7d887b5f95d…` et `ffb7eb1a9b28d4c5…`. Une archive de 12 fenêtres sur 80
+existe seulement pour `5867c7d887b5f95d…` et ne se reprend pas sur le build
+suivant. Le détail est dans [HANDOFF_GROK.md](docs/HANDOFF_GROK.md). Ces
+passes couvrent ces builds. L’arbre de travail du 30 septembre 2026 n’a pas
+de matrice 8×2 rejouée.
+
+Le 29 septembre 2026, `npm run build-provenance:check` échoue : le `dist/`
+présent a la recette web `base: "/"` (Node v26.5.1, build
+`6a437ccca94445cd…`). La cible de ce contrôle reste le build desktop
+`vite build --base ./`. Le contrôle n’est pas assoupli. Le 30 septembre 2026,
+`npm run desktop:build` puis `npm run build-provenance:check` passent sur
+Node v22.16.0 : recette `base: "./"`, build `5095fcdcff82ebb0…`, sorties
+`31e4441e84496a93…` (49 fichiers, après retrait de `dist/.DS_Store`).
+Cette identité est neuve. Les passes Safe et les
+archives de matrice des builds précédents ne la couvrent pas.
 
 Sur ce Mac/Metal, la correction historique du profil Balanced (ombre interne
 interactive, ombre volumétrique complète conservée en Référence/Cinéma) a
@@ -173,25 +498,133 @@ reste le défaut des sessions interactives. Le dernier profil choisi est
 mémorisé dans ce navigateur ; une campagne ou `?quality=` reste prioritaire.
 Un adaptateur WebGPU de repli, un GPU logiciel ou une RAM très faible peut
 basculer automatiquement vers Économe. La palette ⌘K propose aussi Économe.
+Sans IBL, les deux lumières de surface existantes rendent les objets froids
+lisibles avant l’allumage. Ce fill de présentation conserve l’exposition et
+le budget du profil ; les lumières des flammes restent distinctes.
 Le niveau Visuel est actuellement le seul moteur actif ; demander Matériau ou
 Réactif conserve l’intention dans la scène mais affiche un fallback explicite.
 L’overlay **Scène** garde l’ajout de flamme direct et rassemble primitives,
 fixture et imports dans le menu compact **+ Objet**.
 L’onglet **Sélection** sépare maintenant **Matière** de **Source VFX** : preset,
-charge initiale et humidité sont sauvegardés dans le document logique v3,
+charge initiale et humidité sont sauvegardés dans le document logique v6 (lecteurs v1–v5 conservés),
 tandis que les coefficients avancés restent repliés en mode Labo. Les scènes
 v1/v2 sans champ matière migrent vers une matière non combustible, sans
 activation physique implicite. RV4 ignore les clés matière futures présentes
 dans une ancienne scène et RV5 protège le preset Non combustible des
 overrides contradictoires. Le conteneur `.flame-scene` reste
 en version 2.
+La **Bibliothèque** propose maintenant deux parcours : **Effets** pour un look,
+et **Scènes** pour une nappe de carburant, un foyer de bois ou une pièce en coupe.
+Chaque scène arrive froide et en pause, avec son décor et son cadrage. Le guide
+permet d’allumer, couper les sources et repréparer ; Annuler retrouve le document
+précédent en réinitialisant les champs GPU. Les décors sont embarqués dans les
+exports `.flame-scene` existants. Ces démonstrations sont VFX : pas d’écoulement
+de la nappe, de consommation physique des bûches ou de ventilation du bâtiment.
+La pièce v2 ajoute un plafond et une façade masqués à l’écran, mais présents
+dans le champ collision statique. Porte et fenêtre restent ouvertes ; seul
+le mobilier émet. La préparation attend le champ prêt avant de rendre
+l’allumage disponible. Les anciens décors v1 restent lisibles et immuables.
+Les frontières SDF sont approximatives : cette recette ne certifie ni
+étanchéité, couche de fumée sous plafond ni propagation d’incendie
+(roadmap, section 34).
+La nouvelle recette Nappe prépare un stock fini avec le mode versionné
+`finite-floor-film-source-v1`. Son allumage chauffe un bord ; seul le film
+chaud restant alimente le gaz. Il remplace la source uniforme de cette recette.
+Une plaque de présentation fixe au sol montre le stock froid, la chaleur
+locale et le résidu sombre, indépendamment du disque du décor. Le carburant
+froid présente un reflet de studio dépendant de la caméra ; le résidu sec
+devient mat, et l’eau peut le remouiller sans recharger son stock. Ce sont
+des choix de présentation artistique, sans réfraction ni écoulement.
+La couleur du feu utilise désormais un pic artistique de 2600 plutôt que
+3800 dans cette recette. Les comparaisons natives en pause Économe/Fluide
+réduisent la grande zone crème sans changer l’intensité ou l’exposition.
+Ce réglage de couleur n’est pas la température du gaz ; les scènes Bois et
+Pièce conservent leur palette actuelle.
+Le mode VFX `hot-film-bounded-floor-sponge-v1` réduit l’atténuation de vitesse
+près du sol pendant l’émission du film chaud. Son facteur bas reste borné
+entre 0,35 et 1 ; le prédicat inactif retrouve le graphe historique. Il agit
+sur la bande basse commune du volume : les scènes mixtes demandent une revue.
+Les observations locales Économe/Fluide montrent un front qui se soulève,
+sans qualification physique ni baseline de performance (roadmap, section 29).
+Le rendu transmittance réserve désormais les pas du rayon à la boîte du
+domaine (`domain-slab-segment-v1`), au lieu de couvrir aussi le trajet vide
+depuis la caméra. Une comparaison locale à champs figés améliore la précision
+à 40 pas ; le mode classique reste disponible et la forme diffuse demeure
+ouverte (roadmap, section 30).
+Dans **Fluide**, le choix **Transport** propose Stable (semi-lagrangien,
+défaut) ou Détaillé (MacCormack expérimental), en Création comme en Labo.
+Le mode Détaillé peut préserver des structures plus fines, avec deux passes
+supplémentaires par sous-pas et un bruit parfois plus visible. Les replays
+locaux ne qualifient pas son coût ni sa fidélité physique (section 31).
+Après l’arrêt de la source, le gaz advecté continue
+de se dissiper ; il ne reste plus figé dans le champ affiché. Cette présentation
+reste VFX et son coût sur les profils de qualité doit encore être qualifié.
+« Arrêter le front » retire la chaleur VFX ; « Repréparer » recharge le stock
+froid. Le film est fixe en coordonnées monde, indépendamment du décor. Les
+réglages **Préparer la nappe** proposent largeur, profondeur, réserve initiale,
+allumage au bord/centre et rayon. Ils restent en brouillon jusqu’à
+**Repréparer la nappe**, qui réinitialise la scène et son panache à froid ;
+Annuler retrouve les réglages précédents. Une repréparation ordinaire conserve
+la recette appliquée. La réserve affichée observe le champ CPU partagé dans
+l’empreinte, relativement au dépôt initial et plafonné à 100 % ; ce n’est pas
+une masse physique. Le décor peut être déplacé sans déplacer ce stock. Les
+canaux dynamiques se reprennent en session, mais restent hors du bundle
+portable ; son document v6 permet de repartir du stock froid. Les scènes
+v1–v4 conservent leur source de surface, même avec une clé future de film.
+Le changement de qualité conserve maintenant la caméra courante et le vol
+libre dans le transfert de session. Cette pose n’est pas écrite dans le bundle
+ou l’autosave logique ; les bookmarks restent le parcours de vue enregistrée.
+Les guides proposent trois cadrages : **Ensemble**, **Surface/Bûches/Mobilier**
+et **Panache**. Ils déplacent uniquement la caméra, en pause ou pendant la
+séquence. Choisir une vue puis **Présentation** permet de lire le décor en
+plein écran ; les bookmarks A/B/C gardent vos vues personnelles. Les cadrages
+sont préparés pour les recettes d’origine (roadmap, section 33).
+Le **Foyer de bois** utilise maintenant `finite-wood-vfx-source-v1` : quatre
+bûches s’allument successivement, leur réserve VFX diminue, leur surface
+noircit puis reste en braises avant refroidissement. Le guide montre la
+réserve, propose l’arrêt de la chauffe et une repréparation explicite.
+La surface présente désormais des plaques de charbon mat et des fissures
+incandescentes, projetées sans UV sur les bûches. La lueur suit la chaleur
+VFX existante et disparaît au refroidissement ; le reset retrouve le bois
+intact. La géométrie reste fixe (roadmap, section 32).
+Stock, noircissement et chaleur se reprennent en session ; le bundle v2 et
+l’autosave v6 sauvegardent seulement la recette auteur. Un document repris
+à temps non nul sans checkpoint ne recharge pas le bois. Ce sont des phases
+artistiques prescrites, sans pyrolyse, consommation de masse, érosion,
+humidité active ou retour thermique du gaz vers le solide.
+Voir [l’état de l’art et la roadmap](docs/ROADMAP_EXPERIENCE_FEUX_2026_10_02.md),
+avec l’avancement et les réserves du premier lot.
+**Importer une scène** présente le fichier vérifié avant de remplacer la scène
+actuelle. Avec un état capturé, choisir sa reprise ou la réinitialisation du
+feu et de la fumée. Le chargement reste en pause ; son message confirme les
+champs réellement repris. La sauvegarde navigateur conserve les objets et
+réglages, sans état volumétrique. Annuler le dialogue conserve la scène actuelle ;
+Annuler dans l’historique réinitialise le volume.
 La palette du viewport permet de viser un objet, le sol du domaine ou
 l’intérieur du volume avec Allumer, Eau, Carburant ou Lance. Les gestes
-s’appliquent pendant le maintien. Le carburant déposé reste un film visuel
+s’appliquent pendant le maintien.
+Le rayon apparaît en perspective sur la surface visée. La légende indique si
+le geste vise le décor local ou allume la source VFX entière ; les dalles et
+murs non émetteurs ne déclenchent plus cette source. L’action clavier vise les
+surfaces émettrices sélectionnées, et le chargement efface les marqueurs du
+geste précédent.
+Le carburant déposé reste un film visuel
 lisible au sol jusqu’à inflammation, y compris la nappe 2D connectée en Fluide
-comme en Économe ; un changement de Qualité reprend ce film en session. L’eau laisse une flaque visuelle sans
-extinction physique ; le lance-flammes tient un cône enflammé jusqu’à
-l’impact tant que le clic reste enfoncé. Ce n’est pas une chimie C1 (pas
+comme en Économe. L’allumage chauffe d’abord le rayon du geste ; la chaleur
+avance ensuite de proche en proche au temps simulé. Chauffer en pause ne
+dépense pas le stock : son recul commence avec les pas simulés.
+Maintenir l’allumeur chauffe
+aussi le film sans déplacer le pointeur. Pause fige cette évolution ; un
+changement de Qualité reprend ce film en session. Cette progression concerne le
+film déposé au sol et la réserve finie de la nappe guidée.
+Le film déposé alimente maintenant une entrée VFX de chaleur et de fumée dans
+le volume, seulement sur son stock chaud et peu mouillé. Cette entrée s’arrête
+localement quand le stock devient insuffisant ; le gaz déjà injecté continue
+de s’advecter et de se dissiper. Le raccord est unidirectionnel et artistique.
+L’eau laisse une flaque visuelle sans
+extinction physique ; le lance-flammes tient un jet collimaté jusqu’à
+l’impact tant que le clic reste enfoncé, avec une lumière qui suit le
+cœur. Le sol studio est sombre et plus miroir. Ce n’est pas une chimie C1 (pas
 d’oxygène ni de pyrolyse). Les particules restent bornées et décoratives.
 Voir [`docs/ADR_INTERACTIVE_REALISM_LEVELS.md`](docs/ADR_INTERACTIVE_REALISM_LEVELS.md)
 et la [`roadmap d’interactions`](docs/ROADMAP_INTERACTIVE_MATERIALS.md).

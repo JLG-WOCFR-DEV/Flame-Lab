@@ -1,0 +1,14 @@
+# Lot 2.6 — Lumière vivante — 16 octobre 2026
+- `flickerGain(time, slot, activity)` pur : sinusoïdes 7,3/11,9/17,7 Hz, bruit de valeur lissé 3 Hz, phases par slot ; gain borné ±18 % × activité, teinte orange vers jaune chaud, sans horloge murale ni hasard mutable.
+- Lampes existantes seulement : `flickerAmount` sérialisé 0–1, défaut/migration/corruption 0, lecture et prises A/B compatibles ; document 9/bundle 2/API10 inchangés. Aucun readback normal, nouvelle cible ou lampe GPU.
+- Nouveaux looks et recettes chaudes : 1 ; scènes guidées à intensité 8, sources directionnelles chaudes à 6,4, froides à zéro. Expert expose le curseur ; Simple conserve sept contrôles et l’active avec la couleur.
+- Hauteur minimale en unités monde pour les nouveaux looks, interpolation vers le repère local ancien à zéro ; foyer 4,98 → 2,93 m. Cache de pose invalidé au changement du réglage ; anciens placements conservés exactement.
+- CPU : 9 608 échantillons, gain observé 0,8347–1,1693, slots déphasés, continuité, activité nulle, hauteur et corruptions PASS ; cette sonde ne certifie pas le GPU.
+- Natif Fluide : trois scènes/six états, six A/A et six hashes identiques au rendu `cac609f` à zéro ; lumière/temps/position/couleur exacts sur 60 rAF en pause pour chaque état.
+- Trois planches relues : lueur du sol plus chaude sur A, sol/bûches/murs du foyer B réchauffés, C plus discret, aucune scène pire ; GO lumière A/B, forme/couleur générale de la flamme encore ouvertes.
+- Foyer neuf, fenêtres natives 10 s avant/après : 59,9 fps médians, p95 18,4 → 18,4 ms, moyenne 16,683 → 16,681 ms ; machine partagée, coût causal non isolé. Mesures distinctes des captures vidéo.
+- Deux clips neufs de 10 s sans accélération : environ 3,03–12,95 et 3,02–13,01 s simulées ; originaux et images décodées conservés. Les premiers clips issus des anciens bundles se dissipent trop vite et ne servent pas de verdict de mouvement du foyer neuf.
+- Checkpoint réel Safe/Bois, option 1 : deux PNG de bake à 3/3,25 s, état GPU/CPU et lampes restaurés, continuation douze pas identique à la trajectoire directe ; zéro lecture des champs pendant le bake, copies libérées.
+- Essai QA Équilibré figé 1280×720 : une lampe/cube 512 par face, ombres volume off ; moyenne 16,677 → 16,964 ms (+1,7 %), p95 dispersé 18,4 → 17,7 ms. Ombres trop dures, non retenues en production ; aucun SLA Équilibré déduit.
+- Simple/Expert/clavier/sauvegarde/restauration PASS. Fenêtre UI sous captures concurrentes p95 33,4 ms conservée ; contrôle sans capture concurrente 59,9 fps/p95 18,5 ms. Final TypeScript/`validate:project`/React Doctor (24 fichiers, zéro diagnostic) PASS, Portly `tmp_d7482634`, 197 s/code 0 ; avant : lot 2.3 PASS.
+- Preuves/refus : `artifacts/plan-codex-2026-10-16/2.6/` ; passage interrompu après correction de cache, navigation HMR d’un probe et refus Canvas `file:` conservés, replays finaux sans erreur shader/device. Couleur 2.3, AgX 2.4, cadence générale et Windows restent ouverts.

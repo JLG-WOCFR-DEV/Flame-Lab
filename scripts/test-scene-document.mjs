@@ -485,3 +485,11 @@ assert.equal(coloured.controls.emissionGamma, 2.4);
 assert.equal(coloured.controls.flameBlueStrength, .3);
 assert.equal(coloured.controls.sootStrength, .5);
 console.log('[scene-document] v1-v8 rollback, v9 opt-in and invalid boolean verified');
+
+for (const flickerAmount of [undefined, true, '1', null]) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flickerAmount } }),
+    { ...defaults, flickerAmount: 1 });
+  assert.equal(restored.controls.flickerAmount, 0);
+}
+const flickerScene = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flickerAmount: .75 } }), defaults);
+assert.equal(flickerScene.controls.flickerAmount, .75);

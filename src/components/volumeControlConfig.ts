@@ -100,6 +100,7 @@ export const DEFAULT_VOLUME_CONTROLS: VolumeControls = {
   // Warm mesh kiss so solids read under the volume composite (“objet en feu”).
   teapotEmissive: 0.55,
   pointLightIntensity: 3.2,
+  flickerAmount: 0,
   keyLightIntensity: 160,
   debugView: 'beauty',
   sliceAxis: 'xz',
@@ -446,6 +447,7 @@ export const VOLUME_CONTROL_GROUPS = {
     compositeMode: DEFAULT_VOLUME_CONTROLS.compositeMode,
   } satisfies Partial<VolumeControls>,
   lookLights: {
+    flickerAmount: DEFAULT_VOLUME_CONTROLS.flickerAmount,
     pointLightIntensity: DEFAULT_VOLUME_CONTROLS.pointLightIntensity,
     keyLightIntensity: DEFAULT_VOLUME_CONTROLS.keyLightIntensity,
     teapotEmissive: DEFAULT_VOLUME_CONTROLS.teapotEmissive,

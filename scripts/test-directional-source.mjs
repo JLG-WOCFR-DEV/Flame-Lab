@@ -42,8 +42,10 @@ try{
 const coldLook=createSourceRecipeSnapshot('blown-smoke',defaults,'safe','test');
 assert.equal(coldLook.document.controls.pointLightIntensity,0);assert.equal(coldLook.document.controls.fireIntensity,0);assert.equal(coldLook.document.controls.keyLightIntensity,320);
 const jetLook=createSourceRecipeSnapshot('animated-jet',coldLook.document.controls,'safe','test');
-assert.equal(jetLook.document.controls.fireIntensity,26);assert.equal(jetLook.document.controls.glowSpread,3.5);assert.equal(jetLook.document.controls.pointLightIntensity,3.2);
-const authoredOld=sanitizeVolumeSceneDocument({...jetLook.document,controls:{...jetLook.document.controls,fireIntensity:35,glowSpread:4.05,pointLightIntensity:5}},defaults);
+assert.equal(jetLook.document.controls.fireIntensity,26);assert.equal(jetLook.document.controls.glowSpread,3.5);assert.equal(jetLook.document.controls.pointLightIntensity,6.4);
+assert.equal(jetLook.document.controls.flickerAmount,1);assert.equal(coldLook.document.controls.flickerAmount,0);
+const authoredOld=sanitizeVolumeSceneDocument({...jetLook.document,controls:{...jetLook.document.controls,flickerAmount:undefined,fireIntensity:35,glowSpread:4.05,pointLightIntensity:5}},defaults);
+assert.equal(authoredOld.controls.flickerAmount,0);
 assert.equal(authoredOld.controls.fireIntensity,35);assert.equal(authoredOld.controls.glowSpread,4.05);assert.equal(authoredOld.controls.pointLightIntensity,5);
 console.log('[directional-source] Calibrated cold proxy-off and hot proxy recovery; existing authored look values preserved.');
 

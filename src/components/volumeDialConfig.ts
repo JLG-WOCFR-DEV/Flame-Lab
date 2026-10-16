@@ -62,6 +62,7 @@ export const VOLUME_DIAL_SLIDER_KEYS = {
     'multiScattering',
     'bloomStrength',
     'pointLightIntensity',
+    'flickerAmount',
     'keyLightIntensity',
   ],
   Solides: [
@@ -271,6 +272,7 @@ export function lookConfig(controls: VolumeControls) {
     }),
     lumières: dialFolder(false, {
       [descriptorDialKey(d.pointLightIntensity)]: descriptorDialRange(d.pointLightIntensity, controls.pointLightIntensity),
+      [descriptorDialKey(d.flickerAmount)]: descriptorDialRange(d.flickerAmount, controls.flickerAmount),
       [descriptorDialKey(d.keyLightIntensity)]: descriptorDialRange(d.keyLightIntensity, controls.keyLightIntensity),
     }),
   };
@@ -370,6 +372,7 @@ export function collectVolumeDialSnapshot(
         controls.bloomStrength,
         controls.denoiseStrength,
         controls.pointLightIntensity,
+        controls.flickerAmount,
         controls.keyLightIntensity,
         controls.fireStartColor,
         controls.fireMidColor,
@@ -419,6 +422,7 @@ export function collectVolumeDialSnapshot(
         },
         lumières: {
           [descriptorDialKey(d.pointLightIntensity)]: controls.pointLightIntensity,
+          [descriptorDialKey(d.flickerAmount)]: controls.flickerAmount,
           [descriptorDialKey(d.keyLightIntensity)]: controls.keyLightIntensity,
         },
       },
@@ -567,6 +571,7 @@ export function applyVolumeDialValues(
   pushNumber(onChange, d.bloomStrength, 'bloomStrength', postProcess[descriptorDialKey(d.bloomStrength)], controls.bloomStrength);
   pushNumber(onChange, d.denoiseStrength, 'denoiseStrength', budgetRendu[descriptorDialKey(d.denoiseStrength)], controls.denoiseStrength);
   pushNumber(onChange, d.pointLightIntensity, 'pointLightIntensity', lumières[descriptorDialKey(d.pointLightIntensity)], controls.pointLightIntensity);
+  pushNumber(onChange, d.flickerAmount, 'flickerAmount', lumières[descriptorDialKey(d.flickerAmount)], controls.flickerAmount);
   pushNumber(onChange, d.keyLightIntensity, 'keyLightIntensity', lumières[descriptorDialKey(d.keyLightIntensity)], controls.keyLightIntensity);
   if (typeof feuEtCouleur.couleurDépart === 'string' && feuEtCouleur.couleurDépart !== controls.fireStartColor) {
     onChange('fireStartColor', feuEtCouleur.couleurDépart);

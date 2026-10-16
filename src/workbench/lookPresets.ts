@@ -10,13 +10,14 @@ type WorkbenchLookPreset = Omit<VolumeLookPreset, 'id'> & { id: VolumeLookPreset
 
 /** Manual looks. Keep the library's attested base configuration untouched. */
 export const VOLUME_LOOK_PRESETS: readonly WorkbenchLookPreset[] = [
-  ...BASE_LOOK_PRESETS,
+  ...BASE_LOOK_PRESETS.map(preset => ({ ...preset, patch: { ...preset.patch, flickerAmount: 1 } })),
   ...FLAME_COLOR_PRESETS.map(preset => ({ ...preset, hint: 'Couleur VFX · intensité et qualité conservées' })),
   {
     id: 'grain',
     label: 'Filtre léger',
     hint: 'Gaussien léger · pas et résolution demandés conservés',
     patch: {
+      flickerAmount: 1,
       denoise: true,
       denoiseMode: 'gaussian',
       denoiseStrength: 0.18,

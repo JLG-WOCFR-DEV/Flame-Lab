@@ -127,7 +127,7 @@ export function createSceneLibrarySnapshot(
     denoise: quality !== 'low', denoiseMode: 'bilateral', denoiseStrength: 0.1,
     temporalDenoise: VOLUME_QUALITY_PROFILES[quality].defaultTemporalDenoise,
     temporalDenoiseDamp: 0.84, sharpen: false,
-    teapotEmissive: 0, pointLightIntensity: 3, keyLightIntensity: 65,
+    teapotEmissive: 0, pointLightIntensity: 8, flickerAmount: 1, keyLightIntensity: 65,
   };
   const settings = {
     ...createEmitterSettingsFromControls(controls),

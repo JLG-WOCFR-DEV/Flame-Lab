@@ -65,6 +65,15 @@ Le passage entre les trois valeurs neutres et un effet actif sélectionne une
 variante shader distincte pour conserver les arrondis historiques exacts ;
 les changements de valeurs à l’intérieur de la variante active sont uniformes.
 
+`flickerAmount` (0–1) prolonge également le schéma 9 : absent, non numérique
+ou non fini, il vaut toujours zéro, même si le look courant l’active. Zéro
+conserve la lampe historique. Les nouveaux looks et recettes chaudes
+l’activent ; les sources froides le coupent. La variation dépend du temps
+simulé et du slot d’émetteur. La hauteur minimale de lampe passe progressivement
+du repère local historique à une distance en unités monde, selon ce même
+réglage. Le checkpoint de bake conserve ses lampes et reprend le calcul au
+temps restauré ; aucun état aléatoire ou nouveau champ GPU n’est persisté.
+
 Le schéma 5 ajoute le mode auteur optionnel `settings.floorFilmSource` par
 émetteur. Son contrat est `finite-floor-film-source-v1` : centre et rayons
 d’une ellipse fixe en coordonnées monde X/Z, stock VFX initial, point local

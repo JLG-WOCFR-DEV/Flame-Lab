@@ -46,7 +46,7 @@ export function createSourceRecipeSnapshot(id: SourceRecipeId, base: VolumeContr
     showWorldAxes: false, debugView: 'beauty', diagnosticGrid: false,
     fireColorMode: 'blackbody', blackbodyTemperatureK: 4500, fireIntensity: id === 'animated-jet' ? 26 : 35,
     ...(id === 'animated-jet' ? { glowSpread: 3.5 } : {}),
-    exposure: 1.25, keyLightIntensity: 65, pointLightIntensity: 3.2, teapotEmissive: 0,
+    exposure: 1.25, keyLightIntensity: 65, pointLightIntensity: smoke ? 0 : 6.4, flickerAmount: smoke ? 0 : 1, teapotEmissive: 0,
     ...(smoke ? { fireIntensity: 0, pointLightIntensity: 0, keyLightIntensity: 320, shadowAmbient: .8, shadowAbsorption: .7, powderStrength: 0, smokeLifespan: 8, exposure: 1.65 } : {}),
   };
   const emitterId = sourceRecipeEmitterId(id);

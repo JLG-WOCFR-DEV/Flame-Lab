@@ -228,6 +228,7 @@ const NUMBER_BOUNDS: { [Key in LookFingerprintKey]?: readonly [number, number] }
   blackbodyTemperatureK: [1_200, 4_500],
   exposure: [0.05, 8],
   pointLightIntensity: [0, 100],
+  flickerAmount: [0, 1],
   keyLightIntensity: [0, 10_000],
 };
 
@@ -294,7 +295,7 @@ export function validateLookFingerprint(
   }
   const values = {} as LookFingerprint['values'];
   for (const key of LOOK_FINGERPRINT_KEYS) {
-    if ((key === 'emissionGamma' || key === 'flameBlueStrength' || key === 'sootStrength')
+    if ((key === 'emissionGamma' || key === 'flameBlueStrength' || key === 'sootStrength' || key === 'flickerAmount')
       && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
       values[key] = key === 'emissionGamma' ? 1 : 0;
       continue;

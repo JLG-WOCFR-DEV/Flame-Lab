@@ -112,6 +112,8 @@ let total = 0;
 const capturedBaseConfig = await readFile(join(root, 'scripts/fixtures/effect-library-captured-base-config.txt'));
 const currentBaseConfig = await readFile(join(root, 'src/components/volumeControlConfig.ts'), 'utf8');
 const withoutNeutralColour = currentBaseConfig
+  .replace(/^  flickerAmount: 0,\n/m, '')
+  .replace(/^    flickerAmount: DEFAULT_VOLUME_CONTROLS.flickerAmount,\n/m, '')
   .replace(/^  emissionGamma: 1,\n/m, '')
   .replace(/^  flameBlueStrength: 0,\n/m, '')
   .replace(/^  sootStrength: 0,\n/m, '')

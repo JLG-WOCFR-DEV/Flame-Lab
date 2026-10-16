@@ -671,6 +671,8 @@ export interface VolumeControls {
   exposure: number;
   teapotEmissive: number;
   pointLightIntensity: number;
+  /** Artistic simulation-time light animation; 0 is the historical lamp. */
+  flickerAmount: number;
   keyLightIntensity: number;
   debugView: VolumeDebugView;
   sliceAxis: VolumeSliceAxis;

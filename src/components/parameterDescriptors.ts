@@ -391,6 +391,11 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     description: 'Intensité du bloom.',
     advanced: false,
   }),
+  flickerAmount: volumeNumber({
+    id: 'flickerAmount', label: 'Vacillement du feu', dialKey: 'vacillementFeu', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
+    description: 'Variation VFX de la lampe au temps simulé ; figée en pause et reproductible au bake. Zéro conserve la lampe historique.', advanced: true,
+  }),
   pointLightIntensity: volumeNumber({
     id: 'pointLightIntensity', label: 'Lumière flamme', dialKey: 'lumièreFlamme', group: 'render', backend: 'volume-3d',
     valueKind: 'number', min: 0, max: 20, step: 0.05, digits: 2, changeCost: 'uniform',

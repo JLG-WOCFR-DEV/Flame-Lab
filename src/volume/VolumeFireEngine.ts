@@ -289,9 +289,15 @@ import {
 } from './volumeShadows';
 import { prefersReducedMotion } from './prefersReducedMotion';
 import { FLAME_BLUE_COLOR, FLAME_SOOT_ABSORPTION, sanitizeFlameColorControls } from './flameColorModel';
+import { flickerGain, sanitizeFlickerAmount } from './flameFlicker';
+import { FLAME_POINT_LIGHT_LEGACY_COLOUR, FLAME_POINT_LIGHT_FLICKER_LOW, FLAME_POINT_LIGHT_FLICKER_HIGH } from './flamePointLight';
 import { sha256Hex } from '../scene/checksum';
 import { captureLookComparisonBlobPair as runLookComparisonCapture } from './lookComparisonCapture';
 import { FrozenRendererFrames } from './frozenRendererFrames';
+
+const flickerLowColour = new THREE.Color(FLAME_POINT_LIGHT_FLICKER_LOW);
+const flickerHighColour = new THREE.Color(FLAME_POINT_LIGHT_FLICKER_HIGH);
+const flickerLegacyColour = new THREE.Color(FLAME_POINT_LIGHT_LEGACY_COLOUR);
 
 class VolumeFireEngineImpl {
   constructor({
@@ -4155,8 +4161,12 @@ class VolumeFireEngineImpl {
   applyControls(controls, forcePostProcessing = false) {
     const controlsChanged = forcePostProcessing || controls !== this.lastControlsReference;
     if (controlsChanged) {
+      const lightPlacementChanged = (this.controlsSnapshot?.flickerAmount ?? 0) !== (controls.flickerAmount ?? 0);
       this.lastControlsReference = controls;
       this.controlsSnapshot = { ...controls };
+      if (lightPlacementChanged) {
+        for (const record of this.emitters.values()) record.spatialMetadataReady = false;
+      }
       setAuthoredFlowForces(this, controls.flowForces);
       this.applyDomainControls(controls, forcePostProcessing);
     this.uSurfaceJitter.value = Math.max(0, controls.surfaceJitter);
@@ -5009,6 +5019,7 @@ class VolumeFireEngineImpl {
   }
 
   updateEmitterLighting(controls, delta) {
+      const flickerAmount = sanitizeFlickerAmount(controls.flickerAmount);
       for (const record of this.emitters.values()) {
         const activity = controls.emissionEnabled ? record.envelope : 0;
         const temperatureRatio = record.settings.temperature / 8.34 * activity;
@@ -5019,6 +5030,14 @@ class VolumeFireEngineImpl {
         record.pointLight.intensity = activity > 0
           ? controls.pointLightIntensity * Math.max(0.15, size) * activity
           : Math.max(0, record.pointLight.intensity * Math.exp(-delta * 4));
+        if (flickerAmount > 0) {
+          const flicker = flickerGain(this.simulationTime, record.slot, activity);
+          record.pointLight.intensity *= 1 + (flicker.gain - 1) * flickerAmount;
+          record.pointLight.color.copy(flickerLowColour).lerp(flickerHighColour, flicker.tint)
+            .lerp(flickerLegacyColour, 1 - flickerAmount);
+        } else {
+          record.pointLight.color.copy(flickerLegacyColour);
+        }
         for (const material of record.emissiveMaterials) {
           // Keep the same bright “objet en feu” formula as applyControls — a near-zero
           // teapotEmissive alone makes meshes vanish under the volume composite.

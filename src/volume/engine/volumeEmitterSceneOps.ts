@@ -504,7 +504,7 @@ export const volumeEmitterSceneOps = {
     this.scene.add(record.root);
     this.updateEmitterSpatialMetadata(record);
     record.pointLight.position.copy(record.localCenter);
-    record.pointLight.position.y = flamePointLightLocalY(record.localCenter.y);
+    record.pointLight.position.y = flamePointLightLocalY(record.localCenter.y, record.root.scale.y, this.controlsSnapshot.flickerAmount);
     record.pointLight.castShadow = false;
     if (!this.profile.cheapVolumeSampling) {
       record.pointLight.layers.enable(VOLUMETRIC_LAYER);
@@ -1408,7 +1408,7 @@ export const volumeEmitterSceneOps = {
       } else {
         record.pointLight.position.copy(record.localCenter);
       }
-      record.pointLight.position.y = flamePointLightLocalY(record.pointLight.position.y);
+      record.pointLight.position.y = flamePointLightLocalY(record.pointLight.position.y, record.root.scale.y, this.controlsSnapshot.flickerAmount);
     }
     record.spatialMetadataReady = true;
   },

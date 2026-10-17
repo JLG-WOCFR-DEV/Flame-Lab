@@ -8,13 +8,15 @@ import { fingerprintRuntimeSource } from './build-provenance/identity.mjs';
 const stage=process.env.FLAME_QA_STAGE??'before';
 const legacyOnly=process.argv.includes('--legacy-only');
 const bookmarkOnly=process.argv.includes('--bookmark-only');
+const recipeControlsById=JSON.parse(process.env.FLAME_QA_RECIPE_CONTROLS_BY_ID??'{}');
+const camerasById=JSON.parse(process.env.FLAME_QA_RECIPE_CAMERAS_BY_ID??'{}');
 const targets=(process.env.FLAME_QA_TARGETS??'3,6').split(',').map(Number);
 assert(targets.length>0&&targets.every((t,i)=>Number.isFinite(t)&&t>0&&(i===0||t>targets[i-1])),'Increasing positive checkpoint times.');
 const out=resolve(process.env.FLAME_QA_OUTPUT??`artifacts/plan-codex-2026-10-16/3.1/${stage}`);await mkdir(out,{recursive:true});
 const base=resolve('artifacts/plan-codex-2026-10-16/2.1/before'),references=JSON.parse(await readFile(join(base,'report.json'),'utf8'));
 const defaultReference=references.scenes.find(s=>s.scene==='default').captures[0];
 const entries=[['effect','torche','Torche'],['effect','brasier','Brasier'],['effect','foyer','Foyer'],['effect','braise','Braise'],['effect','fumee-froide','Fumée froide'],['effect','panache','Panache'],['scene','bois','Foyer de bois'],['scene','nappe','Nappe de carburant'],['scene','piece','Pièce en feu'],['source','animated-jet','Jet animé'],['source','vortex','Vortex'],['source','impulse','Impulsion'],['source','blown-smoke','Fumée soufflée'],['candidate','bougie','Bougie candidate']].filter(([kind,id])=>!legacyOnly&&!bookmarkOnly&&(!process.env.FLAME_QA_ONLY?kind!=='source'&&kind!=='candidate':process.env.FLAME_QA_ONLY.split(',').includes(id))).map(([kind,id,label])=>[kind==='candidate'&&!process.env.FLAME_QA_BUNDLE?'effect':kind,id,kind==='candidate'&&!process.env.FLAME_QA_BUNDLE?'Bougie':label]);
-const report={method:'native-nine-recipe-framing-v1',stage,source:await fingerprintRuntimeSource(process.cwd()),scenes:[],errors:[],sharedMachine:true};let browser,page;
+const report={method:'native-nine-recipe-framing-v1',stage,recipeControlsById,camerasById,source:await fingerprintRuntimeSource(process.cwd()),scenes:[],errors:[],sharedMachine:true};let browser,page;
 try{
   browser=await chromium.launch({channel:'chrome',headless:false});page=await browser.newPage({viewport:{width:1280,height:900},deviceScaleFactor:1});page.setDefaultTimeout(120000);
   page.on('response',r=>{if(r.url().includes('/volume/VolumeFireEngine.ts'))report.engineModuleUrl=r.url();});page.on('pageerror',e=>report.errors.push(e.message));
@@ -68,7 +70,9 @@ try{
       await openLibrary();await page.getByRole('radio',{name:'Scènes',exact:true}).check();await page.getByRole('button',{name:new RegExp(`^${label}`)}).click();await ready();
       await page.getByRole('button',{name:{bois:'Allumer le foyer',nappe:'Allumer la nappe',piece:'Allumer le mobilier'}[id],exact:true}).click();await ready();
     }
-    await controls({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84,...JSON.parse(process.env.FLAME_QA_RECIPE_CONTROLS??'{}')});await page.getByRole('button',{name:'Présentation',exact:true}).click();await frames(90);
+    await controls({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84,...JSON.parse(process.env.FLAME_QA_RECIPE_CONTROLS??'{}'),...recipeControlsById[id]});await ready();
+    if(camerasById[id])await page.evaluate(p=>window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose(p),camerasById[id]);
+    await page.getByRole('button',{name:'Présentation',exact:true}).click();await frames(90);
   };
   for(const [kind,id,label]of entries){
     await setup(kind,id,label);const row={kind,id,label,captures:[]};report.scenes.push(row);

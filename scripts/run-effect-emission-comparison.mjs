@@ -32,7 +32,8 @@ try{
     const renderStart=render();const tick=now=>{if(previous)values.push(now-previous);previous=now;if(now-start<10000)requestAnimationFrame(tick);else{const sorted=[...values].sort((a,b)=>a-b),mean=values.reduce((a,b)=>a+b,0)/values.length;resolve({durationMs:now-start,samples:values.length,mean,medianFps:1000/sorted[Math.floor(sorted.length*.5)],p95:sorted[Math.floor(sorted.length*.95)],simulationStart,simulationEnd:e.simulationTime,renderStart,renderEnd:render(),viewport:[innerWidth,innerHeight,devicePixelRatio],canvas:[e.canvas.width,e.canvas.height]});}};requestAnimationFrame(tick);}));
   await page.goto('http://127.0.0.1:5199/?quality=safe');await ready();const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();await command('Mode Expert');
   await page.evaluate(async url=>{const {VolumeFireEngine}=await import(url),apply=VolumeFireEngine.prototype.applyControls;VolumeFireEngine.prototype.applyControls=function(...args){const r=apply.apply(this,args);window.__emissionEngine=this;return r;};},report.engineModuleUrl);
-  for(const [id,label,kind]of [['default','Flamme au sol','default'],['bois','Foyer de bois','scene'],['bougie','Bougie','effect'],['torche','Torche','effect'],['brasier','Brasier','effect'],['foyer','Foyer','effect'],['panache','Panache','effect']].filter(([id])=>process.env.FLAME_QA_ONLY?process.env.FLAME_QA_ONLY.split(',').includes(id):id!=='panache')){
+  const sceneStart={bois:'Allumer le foyer',piece:'Allumer le mobilier'};
+  for(const [id,label,kind]of [['default','Flamme au sol','default'],['bois','Foyer de bois','scene'],['piece','Pièce en feu','scene'],['bougie','Bougie','effect'],['torche','Torche','effect'],['brasier','Brasier','effect'],['foyer','Foyer','effect'],['panache','Panache','effect']].filter(([id])=>process.env.FLAME_QA_ONLY?process.env.FLAME_QA_ONLY.split(',').includes(id):!['panache','piece'].includes(id))){
     if(await page.locator('.app-shell[data-presentation="true"]').count())await page.keyboard.press('Escape');
     if(kind==='default'){
       await page.locator('.panel-category-nav [data-category="principal"]').click();const section=page.locator('.control-section').filter({has:page.locator('h3',{hasText:'Scène & persistance'})});if(await section.getAttribute('data-open')==='false')await section.locator('.control-section__toggle').click();
@@ -41,7 +42,7 @@ try{
     }else{
       await openLibrary();await page.getByRole('radio',{name:kind==='effect'?'Effets':'Scènes',exact:true}).check();
       if(kind==='effect'){await page.locator('.volume-fx-card').filter({has:page.getByText(label,{exact:true})}).click();await ready();await page.waitForFunction(id=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters[0]?.id===`effect-${id}-v1`,id);}
-      else{await page.getByRole('button',{name:new RegExp(`^${label}`)}).click();await ready();await page.getByRole('button',{name:'Allumer le foyer',exact:true}).click();await ready();}
+      else{await page.getByRole('button',{name:new RegExp(`^${label}`)}).click();await ready();await page.getByRole('button',{name:sceneStart[id],exact:true}).click();await ready();}
     }
     await patch({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84,...baselinePatch});
     const before=await page.evaluate(()=>({controls:window.__emissionEngine.controlsSnapshot,scene:window.__FLAME_LAB_TEST_API__.getState().emitterScene,camera:window.__emissionEngine.getCameraPose()}));
@@ -51,7 +52,7 @@ try{
     const initialGain=before.controls.volumeEmissionGain??1,candidateGain=casePatch.volumeEmissionGain??(['bougie','panache'].includes(id)?initialGain:calibrated&&id!=='torche'?8:16);
     const restoreOptical=Object.fromEntries(Object.keys(casePatch).map(key=>[key,before.controls[key]]));
     await page.evaluate(()=>window.__emissionEngine.reset({rewindTimeline:true}));await frames(6);
-    if(kind==='scene'){const start=page.getByRole('button',{name:'Allumer le foyer',exact:true});if(await start.count())await start.click();}
+    if(kind==='scene'){const start=page.getByRole('button',{name:sceneStart[id],exact:true});if(await start.count())await start.click();}
     await page.getByRole('button',{name:'Présentation',exact:true}).click();await frames(6);
     const record={id,label,initialGain,candidateGain,candidatePatch:casePatch,candidateCamera,before,captures:[]};report.cases.push(record);
     for(const target of costOnly?[]:targets){
@@ -70,7 +71,9 @@ try{
       }
       await patch(casePatch);await camera(candidateCamera);await frames(90);assert.equal(await page.evaluate(()=>window.__emissionEngine.simulationTime),time);
       const photoAfter=await page.evaluate(()=>{const e=window.__emissionEngine;return {requested:e.controlsSnapshot.temporalDenoise,jitter:e.uTemporalJitter.value,hasPass:Boolean(e.temporalPass),scale:e.volumePass.getResolutionScale(),requestedScale:e.controlsSnapshot.renderScale,
-        controls:{...e.controlsSnapshot},toneMapping:e.renderer.toneMapping,outputColorTransform:e.renderPipeline.outputColorTransform,bloomActive:Boolean(e.bloomPass),bloomScale:e.bloomPass?.getResolutionScale()??null};});
+        camera:e.getCameraPose(),controls:{...e.controlsSnapshot},toneMapping:e.renderer.toneMapping,outputColorTransform:e.renderPipeline.outputColorTransform,bloomActive:Boolean(e.bloomPass),bloomScale:e.bloomPass?.getResolutionScale()??null};});
+      record.lastPhotographedState={target,time,photoAfter};
+      if(candidateCamera){for(const axis of ['position','target'])for(let i=0;i<3;i++)assert(Math.abs(photoAfter.camera[axis][i]-candidateCamera[axis][i])<1e-5,`${id}: photographed camera ${axis}[${i}]`);assert.equal(photoAfter.camera.fov,candidateCamera.fov);}
       for(const [key,value]of Object.entries(casePatch))assert.deepEqual(photoAfter.controls[key],value,`${id}: the photographed optical value must match ${key}`);
       if(casePatch.toneMapper)assert.equal(photoAfter.toneMapping,casePatch.toneMapper==='agx'?6:4);
       if(casePatch.bloom===true&&casePatch.bloomStrength>.02){assert.equal(photoAfter.bloomActive,true);assert.equal(photoAfter.bloomScale,.25);}

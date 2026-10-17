@@ -25,6 +25,8 @@ conserve les reçus et fichiers des autres cartes. Le dégradé CSS reste le
 fallback si l’image manque.
 
 Les six autres effets ont été recapturés après recalibrage le 17 octobre 2026.
+Le Brasier a ensuite été recapturé seul après son ajustement de hauteur ;
+les six autres cartes gardent leurs médias et leurs reçus.
 La Bougie conserve ses deux médias et son reçu, retenus par l’utilisateur.
 Le build d’en-tête historique et les `captureBuild` par entrée gardent leur
 portée d’origine ; `latestCaptureBuild` identifie la nouvelle série avant

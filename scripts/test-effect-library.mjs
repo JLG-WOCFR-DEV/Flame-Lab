@@ -166,7 +166,7 @@ for (const entry of EFFECT_LIBRARY) {
   const presetFingerprint = createHash('sha256').update(JSON.stringify({ entry, baseConfigSha256: expectedBase })).digest('hex');
   assert.equal(recorded.presetFingerprint, presetFingerprint, entry.id);
   const resolved=resolveEffectLibraryControls(entry,bases);
-  for(const key of ['fireIntensity','fireColorMode','blackbodyTemperatureK','fireStartColor','fireMidColor','fireEndColor','fireHue','saturation','emissionGamma','flameBlueStrength','sootStrength','glowSpread','volumeEmissionGain','toneMapper','toneLut','exposure','bloom','bloomStrength','bloomThreshold','denoise','denoiseMode','denoiseStrength','domainWidth','domainHeight','domainDepth']){
+  for(const key of new Set(['fireIntensity','fireColorMode','blackbodyTemperatureK','fireStartColor','fireMidColor','fireEndColor','fireHue','saturation','emissionGamma','flameBlueStrength','sootStrength','glowSpread','volumeEmissionGain','toneMapper','toneLut','exposure','bloom','bloomStrength','bloomThreshold','denoise','denoiseMode','denoiseStrength','domainWidth','domainHeight','domainDepth',...Object.keys(EFFECT_RECIPE_FRAMING[entry.id]?.controls??{})])){
     // The minimal bases above omit untouched defaults; explicit recipe and
     // framing values must still agree with the real capture.
     if(resolved[key]!==undefined&&(Object.hasOwn(entry.patch??{},key)||Object.hasOwn(EFFECT_RECIPE_FRAMING[entry.id]?.controls??{},key)))assert.equal(recorded.controls[key],resolved[key],`${entry.id}: captured ${key}`);

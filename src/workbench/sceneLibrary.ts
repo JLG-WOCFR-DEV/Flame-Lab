@@ -49,7 +49,7 @@ export const SCENE_LIBRARY: readonly SceneLibraryEntry[] = [
     // Keep the prescribed source outside the coarse furniture boundary.
     // Reviewed for this fixed recipe; not a general collision/combustion fix.
     look: { domainHeight: 6, surfaceNormalOffset: 0.32, smokeDensity: 12, temperature: 12, surfaceEmissionRate: 1.8, fireLifespan: 1, buoyancy: 3, turbulence: 3.2, smokeLifespan: 4 },
-    camera: { position: [7.4, 3.3, 11], target: [0, 2.8, -0.4], fov: 40 },
+    camera: { position: [7.4, 3.3, 11], target: [0, 2.8, -0.4], fov: 38 },
   },
 ];
 

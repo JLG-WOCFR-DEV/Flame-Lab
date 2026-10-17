@@ -84,6 +84,17 @@
     }
   },
   "validation": {
+    "finalRecipeHeights20261017": {
+      "status": "nine-recipe-and-three-warm-source-heights-native-pass-camera-size-open",
+      "runtimeSourceSha256": "1ffabedcf6ce47ed125d276a899e10f40c909841408b233844d7fc1d2d30e58b",
+      "change": "New source domains Jet12/Vortex6/Impulse14; cold horizontal source stays8. Actual sphere world sizes0.35, doses, forces, trajectories and poses unchanged. Brasier buoyancy4to4.3; room camera FOV40to38 removes backdrop ceiling corner at held fields.",
+      "native": "13 actual constructor replays at3/6s without QA overrides,54525952finite half values independently decoded; top two rows temperature0. Hot targets50to65percent: Torch50.8/Brasier55.5/Foyer56.3/Wood55.5/Nappe54.7/Room50.8/Jet57/Vortex57/Impulse54.7; Panache density99height60.9. Low profiles and finite Nappe retained.",
+      "portable": "4source and7effect JSON1/bundle2 exports/imports,4source and6effect history pairs, old Jet domain8 exact,6historical A/A exact. Actual fixed Low16/0.28 and Balanced56/0.7 budgets pass.",
+      "performance": "Jet full1279x852canvas,40steps/scale0.42;10s599intervals before/after59.88medianfps,p9518.5to18.5ms,mean16.68330551to16.67979967ms(-0.021percent). Another final window p9518.3ms. Shared machine.",
+      "media": "Only Brasier2WebP refreshed;48decoded distinct atlas frames. Other12media and6receipts including accepted Candle exact. Capture source d220eeba/build5fcf3f0f; published source1ffabedc. New contract detects stale framing controls, red4!=4.3 then green.",
+      "evidence": "artifacts/plan-codex-2026-10-16/3.1/framing-finish/review.json",
+      "limits": "General3.1 still open for visible camera size of Torch/Brasier/Foyer/Wood; tighter views next. Cold horizontal optional preference pending. Global detail/colour/bloom, final baseline and Windows open. Fields are visual proxies, no all-time ceiling or physical claim. Formats11/1/2/API10 unchanged."
+    },
     "sourceRecipeOrder20261017": {
       "status": "source-recipe-independence-native-pass-framing-open",
       "runtimeSourceSha256": "cc2f1dbc6bc41f2f165afcb3aa238dbab209538371b78c3905622df8b83186bc",

@@ -6,6 +6,8 @@ import { createDirectionalSource, DIRECTIONAL_SWEEP_METHOD } from '../volume/dir
 import { createAuthoredFlowForce } from '../volume/authoredFlowForces.ts';
 
 export type SourceRecipeId = 'animated-jet' | 'vortex' | 'impulse' | 'blown-smoke';
+// New selections only; imported scenes retain their explicit world dimensions.
+const SOURCE_RECIPE_HEIGHTS: Record<SourceRecipeId, number> = { 'animated-jet': 12, vortex: 6, impulse: 14, 'blown-smoke': 8 };
 export const SOURCE_RECIPES: readonly { id: SourceRecipeId; label: string; description: string }[] = [
   { id: 'animated-jet', label: 'Jet animé', description: 'Un jet de feu qui balaie lentement la scène.' },
   { id: 'vortex', label: 'Vortex', description: 'Une source chaude enroulée par une force de rotation.' },
@@ -35,7 +37,7 @@ export function createSourceRecipeSnapshot(id: SourceRecipeId, base: VolumeContr
   if (id === 'impulse') forces.push({ ...createAuthoredFlowForce('impulse', 'recipe-impulse-v1'), name: 'Souffle à 2 secondes', center: [-.7, 2.3, 0] as [number, number, number], radius: 3, strength: 8, start: 2 });
   const controls: VolumeControls = {
     ...base, paused: true, emissionEnabled: true, simulationSpeed: 1, timelineEnabled: false, timelineClearEnabled: false,
-    domainWidth: 10, domainHeight: 8, domainDepth: 10, domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0,
+    domainWidth: 10, domainHeight: SOURCE_RECIPE_HEIGHTS[id], domainDepth: 10, domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0,
     studioScale: 2,
     isolateVolumeBackground: true,
     autoRotateEmitter: false, motionBoost: 0, windStrength: 0, cameraFollowEmitter: false,

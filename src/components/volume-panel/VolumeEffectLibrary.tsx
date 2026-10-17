@@ -79,7 +79,7 @@ export function VolumeEffectLibrary({ activeId, onApply, disabled = false }: Vol
 
   return (
     <section className="volume-fx-library" aria-label="Bibliothèque d’effets">
-      <p className="volume-fx-library__lede">Choisissez un effet, puis ajustez son apparence.</p>
+      <p className="volume-fx-library__lede">Chargez une scène d’effet, puis ajustez son apparence.</p>
       <label className="volume-fx-library__search">
         <span className="visually-hidden">Rechercher un effet</span>
         <input

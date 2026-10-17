@@ -1196,31 +1196,39 @@ export function useVolumeSceneWorkspace({
   const applyEffectRecipe = useCallback(async (entry: EffectLibraryEntry, controls: VolumeControls): Promise<boolean> => {
     if (isBusy() || liveRef.current.backend !== 'volume3d' || !viewportRef.current?.isReady()) return false;
     const metadata = effectRecipeAsset(entry.id), frame = EFFECT_LIBRARY_FRAMES[entry.id];
-    if (!metadata || !frame) return false;
+    if (!frame) return false;
     const operationId = beginSceneOperation(`Préparation : ${entry.label}…`);
     let previous: VolumeSceneSessionSnapshot | null = null;
     let mutationStarted = false;
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}scene-library/${metadata.fileName}`, { cache: 'no-store' });
-      if (!response.ok) throw new Error(`Repère indisponible (${response.status}).`);
-      const file = await verifyEffectRecipeAsset(entry.id, await response.arrayBuffer());
+      let file: File | null = null;
+      if (metadata) {
+        const response = await fetch(`${import.meta.env.BASE_URL}scene-library/${metadata.fileName}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Repère indisponible (${response.status}).`);
+        file = await verifyEffectRecipeAsset(entry.id, await response.arrayBuffer());
+      }
       if (!operationIsCurrent(operationId)) return false;
       previous = await captureCurrentScene(false, 'reset');
       if (!operationIsCurrent(operationId)) return false;
-      const reusable = previous.assets.find(asset => asset.files.length === 1 && asset.files[0].name === file.name);
-      let assetId: string | undefined;
-      if (reusable) {
-        try { await verifyEffectRecipeAsset(entry.id, await reusable.files[0].arrayBuffer()); assetId = reusable.id; }
-        catch { /* Register a fresh immutable asset rather than overwriting. */ }
+      let recipeAsset: VolumeSceneSessionSnapshot['assets'][number] | null = null;
+      if (file) {
+        const sourceFile = file;
+        const reusable = previous.assets.find(asset => asset.files.length === 1 && asset.files[0].name === sourceFile.name);
+        let assetId: string | undefined;
+        if (reusable) {
+          try { await verifyEffectRecipeAsset(entry.id, await reusable.files[0].arrayBuffer()); assetId = reusable.id; }
+          catch { /* Register a fresh immutable asset rather than overwriting. */ }
+        }
+        if (!operationIsCurrent(operationId)) return false;
+        assetId ??= await sceneAssetStore.registerFiles([file]);
+        recipeAsset = { id: assetId, files: [file] };
       }
       if (!operationIsCurrent(operationId)) return false;
-      assetId ??= await sceneAssetStore.registerFiles([file]);
-      if (!operationIsCurrent(operationId)) return false;
       const snapshot = createEffectRecipeScene(entry, controls, liveRef.current.quality,
-        { id: assetId, files: [file] }, FLAME_LAB_VERSION);
+        recipeAsset, FLAME_LAB_VERSION);
       recordLogicalHistory(`Charger ${entry.label}`, `effect-recipe:${entry.id}`, 0, true);
       mutationStarted = true;
-      await restoreSnapshot(operationId, snapshot, `${entry.label} · repère intégré · effet visuel.`);
+      await restoreSnapshot(operationId, snapshot, `${entry.label} · ${metadata ? 'repère intégré · ' : ''}effet visuel.`);
       if (sceneOperationIdRef.current !== operationId) return false;
       viewportRef.current?.applyCameraPose({ ...frame, freeFly: false });
       seedRecipeCameraBookmarkA(frame);

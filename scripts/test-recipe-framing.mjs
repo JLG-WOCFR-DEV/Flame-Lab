@@ -8,6 +8,7 @@ import { effectRecipeAsset, verifyEffectRecipeAsset, createEffectRecipeScene } f
 import { loadLocalGltfFiles } from '../src/volume/LocalGltfAssetLoader.ts';
 import { inspectSurfaceEmitter, buildAreaWeightedSurfaceSamples } from '../src/volume/SurfaceEmitterSampler.ts';
 import { encodeVolumeSceneBundle, decodeVolumeSceneBundle } from '../src/scene/scenePersistence.ts';
+import { createEmitterSettingsFromControls } from '../src/volume/multiEmitter.ts';
 import { SCENE_LIBRARY } from '../src/workbench/sceneLibrary.ts';
 import { sourceRecipeCamera, SOURCE_RECIPES } from '../src/workbench/sourceRecipes.ts';
 import { loadCameraBookmarks, saveCameraBookmarks, seedRecipeCameraBookmarkA, RECIPE_CAMERA_BOOKMARK_EVENT } from '../src/workbench/cameraBookmarks.ts';
@@ -33,7 +34,18 @@ fail=true;assert.throws(()=>pass.updateBefore({renderer}),/intentional-pass-refu
 for(const entry of EFFECT_LIBRARY){
   const controls=resolveEffectLibraryControls(entry,bases),frame=EFFECT_LIBRARY_FRAMES[entry.id];
   assert(frame.fov>=35&&frame.fov<=45);assert.equal(controls.showDomainBounds,false);
-  const metadata=effectRecipeAsset(entry.id);if(!metadata)continue;
+  const metadata=effectRecipeAsset(entry.id);
+  if(!metadata){
+    const snapshot=createEffectRecipeScene(entry,controls,'safe',null,'test'),emitter=snapshot.document.emitters[0];
+    assert.equal(emitter.source,'ground-flame');assert.equal(snapshot.assets.length,0);
+    const validated=createEmitterSettingsFromControls(controls);
+    for(const key of ['temperature','smokeDensity','surfaceEmissionRate'])assert.equal(emitter.settings[key],validated[key],`${entry.id}: no generic hot floor override`);
+    if(entry.id==='fumee-froide')assert.equal(emitter.settings.temperature,.22);
+    if(entry.id==='braise')assert.equal(emitter.settings.temperature,3.4);
+    assert.equal(emitter.settings.woodVfxSource,undefined);assert.equal(emitter.material.presetId,'non-combustible-v1');
+    const restored=await decodeVolumeSceneBundle(await encodeVolumeSceneBundle(snapshot),DEFAULT_VOLUME_CONTROLS);
+    assert.deepEqual(restored.document,snapshot.document);continue;
+  }
   const bytes=await readFile(new URL(`../public/scene-library/${metadata.fileName}`,import.meta.url));
   const file=await verifyEffectRecipeAsset(entry.id,Uint8Array.from(bytes).buffer);
   const corrupt=Uint8Array.from(bytes);corrupt[corrupt.length-1]^=1;

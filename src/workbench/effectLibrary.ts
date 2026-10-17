@@ -2,7 +2,7 @@
  * Création starting points — named looks on top of existing VolumeControls.
  * Card stills are scripted WebGPU captures (`effect-library-preview-v2`), with
  * CSS radials as fallback. Never a per-frame GPU readback. Not Blast / not a
- * new solver. Clicking a card is applyPreset + optional ground flame if empty.
+ * new solver. Clicking a card loads its complete scene with its own source.
  */
 
 import type { VolumeControls } from '../types.ts';

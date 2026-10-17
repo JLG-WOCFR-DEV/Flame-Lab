@@ -8,7 +8,7 @@ import { CANDLE_REFERENCE_ASSET } from './candleReferenceAsset.ts';
 import { createSceneLibrarySnapshot, sceneLibraryEntry } from './sceneLibrary.ts';
 import { createEmitterSettingsFromControls, sanitizeEmitterSettings } from '../volume/multiEmitter.ts';
 import { createSurfaceMaterialAuthorState } from '../interactions/materialPresets.ts';
-import { VOLUME_SCENE_SCHEMA_VERSION } from '../scene/sceneDocument.ts';
+import { VOLUME_SCENE_SCHEMA_VERSION, sanitizeVolumeControls } from '../scene/sceneDocument.ts';
 import { sha256Hex } from '../scene/checksum.ts';
 import { VOLUME_FLOOR_Y, sanitizeVolumeDomain } from '../volume/domain.ts';
 import { IMPORTED_EMITTER_TARGET_SIZE } from '../volume/volumeEngineConstants.ts';
@@ -30,16 +30,32 @@ export async function verifyEffectRecipeAsset(id: string, bytes: ArrayBuffer): P
 
 export function createEffectRecipeScene(
   entry: EffectLibraryEntry, controls: VolumeControls, quality: VolumeQuality,
-  asset: VolumeSceneSessionSnapshot['assets'][number], appVersion: string,
+  asset: VolumeSceneSessionSnapshot['assets'][number] | null, appVersion: string,
 ): VolumeSceneSessionSnapshot {
   const metadata = effectRecipeAsset(entry.id);
-  if (!metadata) throw new Error('Cette recette ne possède pas de repère intégré.');
   const id = `effect-${entry.id}-v1`;
-  const active: VolumeControls = { ...controls, paused: false, emissionEnabled: true,
+  const active = sanitizeVolumeControls({ ...controls, paused: false, emissionEnabled: true,
     showEmitterMeshes: true, showDomainBounds: false, showFloorGrid: false, showWorldAxes: false,
     timelineEnabled: false, timelineClearEnabled: false, collisionsEnabled: false,
     collisionMotionMode: 'static', cameraFollowEmitter: false, flowForces: [],
-    domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0, autoRotateEmitter: false, motionBoost: 0 };
+    domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0, autoRotateEmitter: false, motionBoost: 0 }, controls);
+  if (!metadata) {
+    // Restore a complete recipe rather than calling the generic Add button,
+    // whose deliberately hot defaults would overwrite a cold smoke source.
+    return { assets: [], document: {
+      kind: 'flame-lab-volume-scene', schemaVersion: VOLUME_SCENE_SCHEMA_VERSION, appVersion, savedAt: new Date().toISOString(),
+      quality, realism: { requested: 'visual-vfx-v1', modelVersion: 'visual-vfx-v1' },
+      fieldMigrationMode: 'reset', controls: active, simulationTime: 0, timelineClearTriggered: false,
+      selectedEmitterId: id, emitters: [{ id, slot: 0, source: 'ground-flame', assetId: null, name: entry.label,
+        selectedPrimitiveIds: ['0-Ground-flame-combustible-surface/group-0/material-0'],
+        material: createSurfaceMaterialAuthorState('non-combustible-v1'),
+        settings: sanitizeEmitterSettings({ ...createEmitterSettingsFromControls(active), autoRotate: false }),
+        lifecycle: 'burning', envelope: 1, timelineIgniteTriggered: false, timelineExtinguishTriggered: false,
+        transform: { position: [0, VOLUME_FLOOR_Y, 0], quaternion: [0, 0, 0, 1], scale: [1, 1, 1] },
+      }],
+    } };
+  }
+  if (!asset) throw new Error('Le repère intégré de cette recette est absent.');
   const domain = sanitizeVolumeDomain(active);
   const importedTarget = Math.max(.75, Math.min(IMPORTED_EMITTER_TARGET_SIZE,
     domain.width * .35, domain.height * .3, domain.depth * .25));

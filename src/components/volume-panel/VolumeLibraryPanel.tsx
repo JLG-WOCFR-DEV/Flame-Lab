@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import type { VolumeCameraPose, VolumeControls, VolumeEmitterSceneInfo } from '../../types';
 import { resolveEffectLibraryControls, type EffectLibraryEntry } from '../../workbench/effectLibrary';
 import { EFFECT_LIBRARY_FRAMES } from '../../workbench/effectLibraryFrames';
-import { EFFECT_RECIPE_FRAMING } from '../../workbench/effectRecipeFraming';
 import { SOURCE_RECIPES, sourceRecipeEmitterId, type SourceRecipeId } from '../../workbench/sourceRecipes';
 import type { SceneLibraryId } from '../../workbench/sceneLibrary';
 import type { SceneLibraryPreparation } from '../../workbench/sceneLibraryPreparation';
@@ -38,7 +37,7 @@ export function VolumeLibraryPanel({ scene, busy, emissionEnabled, onExtinguish,
   };
   const applyEffect = async (entry: EffectLibraryEntry) => {
     if (busy) return;
-    if (EFFECT_RECIPE_FRAMING[entry.id]?.reference && onApplyReference) {
+    if (onApplyReference) {
       if (await onApplyReference(entry, resolveEffectLibraryControls(entry, BASES))) {
         setActiveEffectId(entry.id); closeLibrary();
       }

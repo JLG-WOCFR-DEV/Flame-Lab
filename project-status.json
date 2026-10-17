@@ -84,6 +84,17 @@
     }
   },
   "validation": {
+    "effectLibraryRefresh20261017": {
+      "status": "recipe-isolation-native-exports-history-pass-staged-media-visual-no-go",
+      "buildId": "37275c539c1fde5882f348385dd18714152a26acc24826aa1bff138f68af7be9",
+      "runtimeSourceSha256": "2e69bc50d4b5daaacc879c252d40f027363d553f1952df5cddc486823412c002",
+      "source": "Each card loads a complete independent scene; cold smoke retains temperature0.22, Braise3.4, existing emitter bounds retained; generic Add floor behavior unchanged.",
+      "native": "Seven real JSON-v1/bundle-v2 exports, readers and UI imports; six undo/redo pairs through command palette and six historical A/A exact.",
+      "performance": "Two10s windows, shared machine, library canvas879x784: static59.960fps/p9518.4ms/mean16.67783ms; public preview playback59.943/p9518.4/16.68247ms (+0.028%).",
+      "media": "Six48-frame captures and twelve optimized candidates staged, three boards reviewed; NO_GO for weak/red torch/wood fire and short corrected plume. Fourteen public WebP and sidecar byte-identical, retained Candle untouched.",
+      "evidence": "artifacts/plan-codex-2026-10-16/3.3/",
+      "limits": "Lot3.3 remains open pending look/framing; native playback of new atlases, full-viewport performance, first canvas-click/keyboard-history scenario, physical coupling and Windows unqualified."
+    },
     "smallChallenges20261017": {
       "method": "fixed-step-cpu-small-challenges-v1",
       "status": "native-three-games-persistence-rollback-active-bake-and-safe-cost-pass",

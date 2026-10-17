@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import { EFFECT_LIBRARY, EFFECT_LIBRARY_PREVIEW_CAPTURE } from '../src/workbench/effectLibrary.ts';
 import { EFFECT_LIBRARY_RECIPES } from './effect-library-recipes.mjs';
+import { EFFECT_RECIPE_FRAMING } from '../src/workbench/effectRecipeFraming.ts';
 import { verifyCurrentDesktopBuild, verifyRendererForCampaign, finishCampaignBuildVerification } from './build-provenance/preflight.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -82,6 +83,16 @@ try {
   }
   for (const effect of only) {
     const recipe = EFFECT_LIBRARY_RECIPES[effect.id];
+    // A smoke/preset card intentionally keeps the user's current object.
+    // A catalogue shoot must instead start empty, otherwise it inherits the
+    // preceding card's torch or logs and no longer represents this recipe.
+    const outer=page.getByRole('button',{name:/^Afficher la bibliothèque,/});if(await outer.count())await outer.click();
+    const remove=page.locator('.emitter-instance-list').getByRole('button',{name:'Retirer',exact:true});
+    while(await remove.count()) {
+      const count=await remove.count();await remove.first().click();
+      await page.waitForFunction(count=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters.length===count-1,count);
+    }
+    assert.equal(await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters.length),0);
     const reopen = page.getByRole('button', { name: 'Ouvrir la bibliothèque', exact: true });
     if (await reopen.count()) await reopen.click();
     const effects=page.getByRole('radio',{name:'Effets',exact:true});if(await effects.count())await effects.check();
@@ -90,6 +101,9 @@ try {
       &&!document.querySelector('.volume-loading-preview')&&api.getRuntimeHealth().activeEmitterSlots===1
       &&(id!=='bougie'||s.emitterScene.emitters.some(e=>e.id==='effect-bougie-v1'));},effect.id,{timeout:120000});
     await page.getByRole('button',{name:'Ouvrir la bibliothèque',exact:true}).waitFor();
+    const emitted=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters);
+    assert.equal(emitted.length,1,'One isolated source per catalogue recipe.');
+    assert.equal(emitted[0].model.source,EFFECT_RECIPE_FRAMING[effect.id]?.reference?'imported':'ground-flame','Reject an inherited source.');
     await page.evaluate(()=>new Promise(resolve=>{let n=6;const tick=()=>--n?requestAnimationFrame(tick):resolve();requestAnimationFrame(tick);}));
     await page.evaluate((recipe) => {
       const api = window.__FLAME_LAB_TEST_API__;
@@ -174,10 +188,15 @@ try {
     await writeFile(join(staging, `${effect.id}.webp`), poster);
     await writeFile(join(staging, `${effect.id}-atlas.webp`), atlas);
     const controls = JSON.parse(bake.sidecar.controlsFingerprint);
+    for(const key of ['temperature','smokeDensity','surfaceEmissionRate']) {
+      assert.equal(emitted[0].settings[key],controls[key],`${effect.id}: source settings must match the captured recipe.`);
+    }
     assert.equal(controls.paused,true);assert.equal(controls.qualityPolicy, 'fixed'); assert.equal(controls.raySteps, 128); assert.equal(controls.renderScale, 1);
     assert.equal(bake.sidecar.effectiveQuality.raySteps, 128); assert.equal(bake.sidecar.effectiveQuality.renderScale, 1);
     entries.push({ id: effect.id, label: effect.label, recipe, recipeVersion: 2,
       presetFingerprint: sha(JSON.stringify({ entry: effect, baseConfigSha256 })), baseConfigSha256, controlsFingerprint: sha(bake.sidecar.controlsFingerprint), controls,
+      recipeSource: { id: emitted[0].id, kind: emitted[0].model.source, settings: emitted[0].settings,
+        selectedPrimitiveIds: emitted[0].model.selectedPrimitiveIds },
       seed: bake.sidecar.options.seed, seedScope: 'render jitter; simulation reset + fixed time schedule',
       resetVerified: true, frames: bake.sidecar.frames, camera: bake.sidecar.camera,
       quality: { profile: 'safe', policy: 'fixed', ...bake.sidecar.effectiveQuality, sourceSize: dimensions },

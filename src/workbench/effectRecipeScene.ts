@@ -13,6 +13,7 @@ import { sha256Hex } from '../scene/checksum.ts';
 import { VOLUME_FLOOR_Y, sanitizeVolumeDomain } from '../volume/domain.ts';
 import { IMPORTED_EMITTER_TARGET_SIZE } from '../volume/volumeEngineConstants.ts';
 import { createDirectionalSource } from '../volume/directionalSource.ts';
+import { VOLUME_QUALITY_PROFILES } from '../volume/quality.ts';
 
 export function effectRecipeAsset(id: string) {
   const reference = EFFECT_RECIPE_FRAMING[id]?.reference;
@@ -35,6 +36,8 @@ export function createEffectRecipeScene(
   const metadata = effectRecipeAsset(entry.id);
   const id = `effect-${entry.id}-v1`;
   const active = sanitizeVolumeControls({ ...controls, paused: false, emissionEnabled: true,
+    temporalDenoise: EFFECT_RECIPE_FRAMING[entry.id]?.controls.temporalDenoise
+      ?? entry.patch?.temporalDenoise ?? VOLUME_QUALITY_PROFILES[quality].defaultTemporalDenoise,
     showEmitterMeshes: true, showDomainBounds: false, showFloorGrid: false, showWorldAxes: false,
     timelineEnabled: false, timelineClearEnabled: false, collisionsEnabled: false,
     collisionMotionMode: 'static', cameraFollowEmitter: false, flowForces: [],

@@ -5485,6 +5485,8 @@ class VolumeFireEngineImpl {
     this.lastEffectiveRaySteps = this.hybridBudget.effectiveRaySteps;
     this.adaptiveRayActive = false;
     this.lastEffectiveRenderScale = this.hybridBudget.effectiveRenderScale;
+    // Reset the real pass together with its budget metadata after an Auto throttle.
+    this.volumePass?.setResolutionScale?.(this.lastEffectiveRenderScale);
     this.lastRenderScaleAppliedAt = -Infinity;
     this.gpuTimingStatus = this.capabilities.timestampQuery ? 'warming' : 'unavailable';
     this.nextGpuTimingResolveAt = performance.now() + GPU_TIMESTAMP_RESOLVE_INTERVAL_MS;

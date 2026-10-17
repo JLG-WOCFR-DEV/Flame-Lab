@@ -7,6 +7,8 @@ import { chromium } from 'playwright';
 const stage=process.env.FLAME_QA_STAGE??'before';
 const legacyOnly=process.argv.includes('--legacy-only');
 const bookmarkOnly=process.argv.includes('--bookmark-only');
+const targets=(process.env.FLAME_QA_TARGETS??'3,6').split(',').map(Number);
+assert(targets.length>0&&targets.every((t,i)=>Number.isFinite(t)&&t>0&&(i===0||t>targets[i-1])),'Increasing positive checkpoint times.');
 const out=resolve(process.env.FLAME_QA_OUTPUT??`artifacts/plan-codex-2026-10-16/3.1/${stage}`);await mkdir(out,{recursive:true});
 const base=resolve('artifacts/plan-codex-2026-10-16/2.1/before'),references=JSON.parse(await readFile(join(base,'report.json'),'utf8'));
 const defaultReference=references.scenes.find(s=>s.scene==='default').captures[0];
@@ -65,19 +67,19 @@ try{
       await openLibrary();await page.getByRole('radio',{name:'Scènes',exact:true}).check();await page.getByRole('button',{name:new RegExp(`^${label}`)}).click();await ready();
       await page.getByRole('button',{name:{bois:'Allumer le foyer',nappe:'Allumer la nappe',piece:'Allumer le mobilier'}[id],exact:true}).click();await ready();
     }
-    await controls({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84});await page.getByRole('button',{name:'Présentation',exact:true}).click();await frames(90);
+    await controls({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84,...JSON.parse(process.env.FLAME_QA_RECIPE_CONTROLS??'{}')});await page.getByRole('button',{name:'Présentation',exact:true}).click();await frames(90);
   };
   for(const [kind,id,label]of entries){
     await setup(kind,id,label);const row={kind,id,label,captures:[]};report.scenes.push(row);
-    for(const target of [3,6]){
+    for(const target of targets){
       await controls({paused:false});await page.waitForFunction(t=>window.__framingEngine.simulationTime>=t,target);await controls({paused:true});await frames(90);
       const c=await page.evaluate(async()=>{
         const e=window.__framingEngine,snapshot=await e.readNativeTexture3D(e.dyeReadNode.value,'explicit-recipe-framing-checkpoint');
         const {float16BitsToFloat32,unpackVolumeFieldTexture}=await import('/src/volume/fieldMigration.ts');const data=unpackVolumeFieldTexture(snapshot);
-        const [nx,ny,nz]=snapshot.grid,rows=Array.from({length:ny},()=>({maxTemperature:0,density:0,heat:0}));let peak=0,nonfinite=0;
+        const [nx,ny,nz]=snapshot.grid,rows=Array.from({length:ny},()=>({maxTemperature:0,maxDensity:0,density:0,heat:0}));let peak=0,nonfinite=0;
         for(let z=0;z<nz;z++)for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){
           const index=((z*ny+y)*nx+x)*4,d=float16BitsToFloat32(data[index]),t=float16BitsToFloat32(data[index+1]);
-          if(!Number.isFinite(d)||!Number.isFinite(t)){nonfinite++;continue;}const r=rows[y];r.maxTemperature=Math.max(r.maxTemperature,t);r.density+=Math.max(0,d);r.heat+=Math.max(0,t)*Math.max(0,d);peak=Math.max(peak,t);
+          if(!Number.isFinite(d)||!Number.isFinite(t)){nonfinite++;continue;}const r=rows[y];r.maxTemperature=Math.max(r.maxTemperature,t);r.maxDensity=Math.max(r.maxDensity,d);r.density+=Math.max(0,d);r.heat+=Math.max(0,t)*Math.max(0,d);peak=Math.max(peak,t);
         }
         const threshold=.1,active=rows.flatMap((r,y)=>r.maxTemperature>=threshold?[y]:[]);
         const raw=new Uint8Array(snapshot.data);let binary='';for(let start=0;start<raw.length;start+=32768)binary+=String.fromCharCode(...raw.subarray(start,start+32768));

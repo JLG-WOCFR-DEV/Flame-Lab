@@ -1,0 +1,83 @@
+/** Exploratory QA only. Recorded optical overrides at held simulation time; never imported by the app. */
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { fingerprintRuntimeSource } from './build-provenance/identity.mjs';
+const out=resolve(process.env.FLAME_QA_OUTPUT??'artifacts/plan-codex-2026-10-16/3.3/emission-r1');await mkdir(out,{recursive:true});
+const zeroHue=process.env.FLAME_QA_HUE_ZERO==='1';
+const calibrated=process.env.FLAME_QA_CALIBRATED==='1';
+const candidatePatch=JSON.parse(process.env.FLAME_QA_OPTICAL_PATCH??'{}');
+const baselinePatch=JSON.parse(process.env.FLAME_QA_BASELINE_PATCH??'{}');
+const costOnly=process.argv.includes('--cost-only');
+const targets=(process.env.FLAME_QA_TARGETS??'3,6').split(',').map(Number);
+assert(targets.length>0&&targets.every((t,i)=>Number.isFinite(t)&&t>0&&(i===0||t>targets[i-1])));
+const refs=JSON.parse(await readFile('artifacts/plan-codex-2026-10-16/2.1/before/report.json','utf8'));
+const report={method:'held-time-recipe-emission-comparison-v1',zeroHue,calibrated,candidatePatch,baselinePatch,costOnly,source:await fingerprintRuntimeSource(process.cwd()),cases:[],errors:[],sharedMachine:true};
+let browser,page;
+try{
+  browser=await chromium.launch({channel:'chrome',headless:false});page=await browser.newPage({viewport:{width:1280,height:900},deviceScaleFactor:1});page.setDefaultTimeout(120000);
+  page.on('response',r=>{if(r.url().includes('/volume/VolumeFireEngine.ts'))report.engineModuleUrl=r.url();});
+  page.on('pageerror',e=>report.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text());});
+  const ready=()=>page.waitForFunction(()=>{const s=window.__FLAME_LAB_TEST_API__?.getState();return s?.status.phase==='ready'&&!s.sceneBusy&&!document.querySelector('.volume-loading-preview');});
+  const frames=n=>page.evaluate(n=>new Promise(resolve=>{let left=n;const tick=()=>--left?requestAnimationFrame(tick):resolve();requestAnimationFrame(tick);}),n);
+  const patch=async p=>{await page.evaluate(p=>window.__FLAME_LAB_TEST_API__.setVolumeControls(p),p);await frames(6);};
+  const command=async label=>{await page.keyboard.press('Meta+k');await page.getByRole('searchbox',{name:'Rechercher une commande'}).fill(label);await page.getByRole('option').filter({hasText:label}).click();};
+  const openLibrary=async()=>{const outer=page.getByRole('button',{name:/^Afficher la bibliothèque,/});if(await outer.count())await outer.click();const inner=page.getByRole('button',{name:'Ouvrir la bibliothèque',exact:true});if(await inner.count())await inner.click();};
+  const sample=()=>page.evaluate(()=>new Promise(resolve=>{const values=[];let previous;const e=window.__emissionEngine,start=performance.now(),simulationStart=e.simulationTime;
+    const render=()=>({requested:e.controlsSnapshot.temporalDenoise,jitter:e.uTemporalJitter.value,hasPass:Boolean(e.temporalPass),historyValid:e.temporalPass?.historyValid.value??null,requestedScale:e.controlsSnapshot.renderScale,volumeScale:e.volumePass.getResolutionScale(),raySteps:e.volumeMaterial.steps,
+      targets:e.temporalPass?[e.temporalPass._oldRT,e.temporalPass._compRT].map(t=>({width:t.width,height:t.height,type:t.texture.type})):[],inputRtt:e.temporalPass?Boolean(e.temporalPass.textureNode.isRTTNode):null});
+    const renderStart=render();const tick=now=>{if(previous)values.push(now-previous);previous=now;if(now-start<10000)requestAnimationFrame(tick);else{const sorted=[...values].sort((a,b)=>a-b),mean=values.reduce((a,b)=>a+b,0)/values.length;resolve({durationMs:now-start,samples:values.length,mean,medianFps:1000/sorted[Math.floor(sorted.length*.5)],p95:sorted[Math.floor(sorted.length*.95)],simulationStart,simulationEnd:e.simulationTime,renderStart,renderEnd:render(),viewport:[innerWidth,innerHeight,devicePixelRatio],canvas:[e.canvas.width,e.canvas.height]});}};requestAnimationFrame(tick);}));
+  await page.goto('http://127.0.0.1:5199/?quality=safe');await ready();const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();await command('Mode Expert');
+  await page.evaluate(async url=>{const {VolumeFireEngine}=await import(url),apply=VolumeFireEngine.prototype.applyControls;VolumeFireEngine.prototype.applyControls=function(...args){const r=apply.apply(this,args);window.__emissionEngine=this;return r;};},report.engineModuleUrl);
+  for(const [id,label,kind]of [['default','Flamme au sol','default'],['bois','Foyer de bois','scene'],['bougie','Bougie','effect'],['torche','Torche','effect'],['brasier','Brasier','effect'],['foyer','Foyer','effect'],['panache','Panache','effect']].filter(([id])=>process.env.FLAME_QA_ONLY?process.env.FLAME_QA_ONLY.split(',').includes(id):id!=='panache')){
+    if(await page.locator('.app-shell[data-presentation="true"]').count())await page.keyboard.press('Escape');
+    if(kind==='default'){
+      await page.locator('.panel-category-nav [data-category="principal"]').click();const section=page.locator('.control-section').filter({has:page.locator('h3',{hasText:'Scène & persistance'})});if(await section.getAttribute('data-open')==='false')await section.locator('.control-section__toggle').click();
+      const ref=refs.scenes.find(s=>s.scene==='default').captures[0];await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(resolve('artifacts/plan-codex-2026-10-16/2.1/before',ref.bundle));await page.getByRole('button',{name:'Charger en pause',exact:true}).click();await ready();
+      await page.evaluate(camera=>window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose(camera),ref.camera);
+    }else{
+      await openLibrary();await page.getByRole('radio',{name:kind==='effect'?'Effets':'Scènes',exact:true}).check();
+      if(kind==='effect'){await page.locator('.volume-fx-card').filter({has:page.getByText(label,{exact:true})}).click();await ready();await page.waitForFunction(id=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters[0]?.id===`effect-${id}-v1`,id);}
+      else{await page.getByRole('button',{name:new RegExp(`^${label}`)}).click();await ready();await page.getByRole('button',{name:'Allumer le foyer',exact:true}).click();await ready();}
+    }
+    await patch({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84,...baselinePatch});
+    const before=await page.evaluate(()=>({controls:window.__emissionEngine.controlsSnapshot,scene:window.__FLAME_LAB_TEST_API__.getState().emitterScene}));
+    const initialGain=before.controls.volumeEmissionGain??1,candidateGain=candidatePatch.volumeEmissionGain??(['bougie','panache'].includes(id)?initialGain:calibrated&&id!=='torche'?8:16);
+    const restoreOptical=Object.fromEntries(Object.keys(candidatePatch).map(key=>[key,before.controls[key]]));
+    await page.evaluate(()=>window.__emissionEngine.reset({rewindTimeline:true}));await frames(6);
+    if(kind==='scene'){const start=page.getByRole('button',{name:'Allumer le foyer',exact:true});if(await start.count())await start.click();}
+    await page.getByRole('button',{name:'Présentation',exact:true}).click();await frames(6);
+    const record={id,label,initialGain,candidateGain,before,captures:[]};report.cases.push(record);
+    for(const target of costOnly?[]:targets){
+      await patch({paused:false});await page.waitForFunction(t=>window.__emissionEngine.simulationTime>=t,target);await patch({paused:true});await frames(90);
+      const time=await page.evaluate(()=>window.__emissionEngine.simulationTime),aa=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.captureLookImagePair({mode:'aa'}));assert(aa.pixels.identical);
+      // The A/A API deliberately leaves the live temporal filter disabled.
+      // Restore the comparison's requested filter before photographing it.
+      await patch({temporalDenoise:before.controls.temporalDenoise});
+      const photoBefore=await page.evaluate(()=>{const e=window.__emissionEngine;return {requested:e.controlsSnapshot.temporalDenoise,jitter:e.uTemporalJitter.value,hasPass:Boolean(e.temporalPass),scale:e.volumePass.getResolutionScale(),requestedScale:e.controlsSnapshot.renderScale};});
+      assert.equal(photoBefore.hasPass,Boolean(before.controls.temporalDenoise));assert.equal(photoBefore.scale,photoBefore.requestedScale);
+      await frames(90);await page.locator('canvas.flame-canvas').screenshot({path:join(out,`${id}-${target}s-before.png`)});
+      await patch({volumeEmissionGain:candidateGain});await frames(90);assert.equal(await page.evaluate(()=>window.__emissionEngine.simulationTime),time);
+      if(zeroHue){
+        await page.locator('canvas.flame-canvas').screenshot({path:join(out,`${id}-${target}s-gain-only.png`)});
+        await patch({fireHue:0});await frames(90);assert.equal(await page.evaluate(()=>window.__emissionEngine.simulationTime),time);
+      }
+      await patch(candidatePatch);await frames(90);assert.equal(await page.evaluate(()=>window.__emissionEngine.simulationTime),time);
+      const photoAfter=await page.evaluate(()=>{const e=window.__emissionEngine;return {requested:e.controlsSnapshot.temporalDenoise,jitter:e.uTemporalJitter.value,hasPass:Boolean(e.temporalPass),scale:e.volumePass.getResolutionScale(),requestedScale:e.controlsSnapshot.renderScale};});
+      assert.equal(photoAfter.hasPass,Boolean(candidatePatch.temporalDenoise??before.controls.temporalDenoise));assert.equal(photoAfter.scale,photoAfter.requestedScale);
+      await page.locator('canvas.flame-canvas').screenshot({path:join(out,`${id}-${target}s-after.png`)});
+      await patch({volumeEmissionGain:initialGain,fireHue:before.controls.fireHue,...restoreOptical});await frames(90);const rollback=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.captureLookImagePair({mode:'aa'}));assert.equal(rollback.hashA,aa.hashA);assert(rollback.pixels.identical);
+      record.captures.push({target,time,aa,rollback,photoBefore,photoAfter});
+    }
+    if(id==='default'||process.env.FLAME_QA_PERF_ID===id){
+      if(costOnly){await patch({paused:false});await page.waitForFunction(()=>window.__emissionEngine.simulationTime>=3);await patch({paused:true});}
+      await patch({paused:false,temporalDenoise:before.controls.temporalDenoise});record.performanceBefore=await sample();await patch({volumeEmissionGain:candidateGain,...(zeroHue?{fireHue:0}:{}),...candidatePatch});record.performanceAfter=await sample();await patch({paused:true,volumeEmissionGain:initialGain,fireHue:before.controls.fireHue,...restoreOptical});
+      assert(record.performanceAfter.medianFps>=55&&record.performanceAfter.p95<=20||record.performanceAfter.mean<=record.performanceBefore.mean*1.1);
+    }
+    await writeFile(join(out,'progress.json'),JSON.stringify(report,null,2)+'\n');console.log('[emission]',id,'comparison and exact rollback PASS');
+  }
+  report.sourceAfter=await fingerprintRuntimeSource(process.cwd());assert.equal(report.sourceAfter.value,report.source.value);assert.deepEqual(report.errors,[]);report.result='PASS';
+}catch(error){report.result='FAIL';report.failure=error.stack??String(error);await page?.screenshot({path:join(out,'failure.png')}).catch(()=>{});process.exitCode=1;}
+finally{await browser?.close();await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');}
+console.log(JSON.stringify({result:report.result,out,failure:report.failure}));

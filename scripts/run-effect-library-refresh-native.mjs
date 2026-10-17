@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { EFFECT_LIBRARY } from '../src/workbench/effectLibrary.ts';
 import { EFFECT_RECIPE_FRAMING } from '../src/workbench/effectRecipeFraming.ts';
+import { VOLUME_QUALITY_PROFILES } from '../src/volume/quality.ts';
 import { fingerprintRuntimeSource, sha256 } from './build-provenance/identity.mjs';
 
 const root=process.cwd(),out=resolve(process.env.FLAME_QA_OUTPUT??'artifacts/plan-codex-2026-10-16/3.3/native');
@@ -19,7 +20,7 @@ try {
   page.on('pageerror',e=>report.errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text());});
   const ready=()=>page.waitForFunction(()=>{const s=window.__FLAME_LAB_TEST_API__?.getState();return s?.status.phase==='ready'&&!s.sceneBusy&&!document.querySelector('.volume-loading-preview');});
-  const frames=()=>page.evaluate(()=>new Promise(resolve=>{let left=6;const tick=()=>--left?requestAnimationFrame(tick):resolve();requestAnimationFrame(tick);}));
+  const frames=(count=6)=>page.evaluate(count=>new Promise(resolve=>{let left=count;const tick=()=>--left?requestAnimationFrame(tick):resolve();requestAnimationFrame(tick);}),count);
   const command=async label=>{await page.keyboard.press('Meta+k');await page.getByRole('searchbox',{name:'Rechercher une commande'}).fill(label);await page.getByRole('option').filter({hasText:label}).click();};
   const waitForRecipe=async id=>{
     try{await page.waitForFunction(id=>{const s=window.__FLAME_LAB_TEST_API__.getState();return !s.sceneBusy&&s.emitterScene.emitters.length===1&&s.emitterScene.emitters[0].id===id;},id,{timeout:20000});}
@@ -52,9 +53,12 @@ try {
       const decoded=await decodeSceneConfiguration(artifact.json,artifact.bundle,DEFAULT_VOLUME_CONTROLS);
       const portable=await decodeVolumeSceneBundle(artifact.bundle,DEFAULT_VOLUME_CONTROLS);
       return {json:await artifact.json.text(),bundle:[...new Uint8Array(await artifact.bundle.arrayBuffer())],
-        original:original.document,decoded:decoded.snapshot.document,portable:portable.document,camera:decoded.configuration.camera};
+        original:original.document,decoded:decoded.snapshot.document,portable:portable.document,camera:decoded.configuration.camera,
+        temporal:{requested:engine.controlsSnapshot.temporalDenoise,jitter:engine.uTemporalJitter.value,hasPass:Boolean(engine.temporalPass)}};
     });
     const configuration=JSON.parse(received.json),bundle=Buffer.from(received.bundle);
+    assert.equal(received.original.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.safe.defaultTemporalDenoise);
+    assert.deepEqual(received.temporal,{requested:true,jitter:1,hasPass:true},'The card really renders with its temporal mean, not only a stored flag.');
     assert.equal(received.original.emitters.length,1);
     const source=received.original.emitters[0];
     assert.equal(source.id,`effect-${entry.id}-v1`);
@@ -78,21 +82,35 @@ try {
     assert.deepEqual(restored.emitters,received.decoded.emitters);
     await page.locator('canvas.flame-canvas').screenshot({path:join(directory,'restored.png')});
     report.recipes.push({id:entry.id,jsonSha256:sha256(received.json),bundleSha256:sha256(bundle),configurationVersion:1,bundleVersion:2,
-      controls:received.decoded.controls,emitterCount:restored.emitters.length,nativeImport:true,history:index>0});
+      controls:received.decoded.controls,emitterCount:restored.emitters.length,nativeImport:true,history:index>0,temporal:received.temporal});
     console.log('[library-refresh]',entry.id,'export/configuration/read/import PASS');
   }
   const open=page.getByRole('button',{name:'Ouvrir la bibliothèque',exact:true});if(await open.count())await open.click();
   await page.getByRole('radio',{name:'Effets',exact:true}).check();
-  await page.mouse.move(1100,100);
-  await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.setVolumeControls({paused:false}));
-  const sample=()=>page.evaluate(()=>new Promise(resolve=>{const values=[];let previous;const start=performance.now();const tick=now=>{if(previous)values.push(now-previous);previous=now;if(now-start<10000)requestAnimationFrame(tick);else{const sorted=[...values].sort((a,b)=>a-b),mean=values.reduce((a,b)=>a+b,0)/values.length;resolve({durationMs:now-start,count:values.length,mean,p95:sorted[Math.floor(sorted.length*.95)],fps:1000/mean});}};requestAnimationFrame(tick);}));
-  report.static=await sample();
   await page.locator('.volume-fx-card').filter({hasText:'Brasier'}).hover();
   await page.locator('.volume-fx-card__animation[data-ready="true"]').waitFor();
-  report.playback=await sample();
+  await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.setVolumeControls({paused:false,temporalDenoise:false}));
+  await frames(60);
+  const sample=()=>page.evaluate(()=>new Promise(resolve=>{const values=[];let previous;const start=performance.now();const tick=now=>{if(previous)values.push(now-previous);previous=now;if(now-start<10000)requestAnimationFrame(tick);else{const sorted=[...values].sort((a,b)=>a-b),mean=values.reduce((a,b)=>a+b,0)/values.length;resolve({durationMs:now-start,count:values.length,mean,p95:sorted[Math.floor(sorted.length*.95)],medianFps:1000/sorted[Math.floor(sorted.length*.5)],fps:1000/mean});}};requestAnimationFrame(tick);}));
+  report.static=await sample();
+  await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.setVolumeControls({temporalDenoise:true}));await frames(60);
+  report.playback=await sample();report.performanceScope='Same public atlas playing in both windows, old card filter off then corrected filter on; continuous unlit Panache, shared machine.';
   report.canvas=await page.locator('canvas.flame-canvas').evaluate(c=>[c.width,c.height]);
   await page.screenshot({path:join(out,'library.png')});
   assert(report.playback.fps>=55&&report.playback.p95<=20||report.playback.mean<=report.static.mean*1.1);
+  report.temporalTargets=await page.evaluate(()=>{const p=window.__libraryRefreshEngine.temporalPass;return {historyValid:p.historyValid.value,targets:[p._oldRT,p._compRT].map(t=>({width:t.width,height:t.height,type:t.texture.type}))};});
+  assert.equal(report.temporalTargets.historyValid,1);assert(report.temporalTargets.targets.every(t=>t.width>0&&t.height>0));
+  await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.setQuality('low'));await ready();
+  const effectsOpen=page.getByRole('button',{name:'Ouvrir la bibliothèque',exact:true});if(await effectsOpen.count())await effectsOpen.click();
+  await page.getByRole('radio',{name:'Effets',exact:true}).check();await page.locator('.volume-fx-card').filter({hasText:'Panache'}).click();await ready();await frames();
+  report.economyCard=await page.evaluate(()=>({quality:window.__FLAME_LAB_TEST_API__.getState().quality,requested:window.__libraryRefreshEngine.controlsSnapshot.temporalDenoise,jitter:window.__libraryRefreshEngine.uTemporalJitter.value,hasPass:Boolean(window.__libraryRefreshEngine.temporalPass)}));
+  assert.deepEqual(report.economyCard,{quality:'low',requested:false,jitter:0,hasPass:false});
+  await page.locator('.panel-category-nav [data-category="principal"]').click();
+  const persistence=page.locator('.control-section').filter({has:page.locator('h3',{hasText:'Scène & persistance'})});if(await persistence.getAttribute('data-open')==='false')await persistence.locator('.control-section__toggle').click();
+  await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(resolve('artifacts/plan-codex-2026-10-16/3.3/temporal-defaults/historical-candle.flame-scene'));
+  await page.getByRole('button',{name:'Charger en pause',exact:true}).click();await ready();await frames();
+  report.historicalCandle=await page.evaluate(()=>({quality:window.__FLAME_LAB_TEST_API__.getState().quality,requested:window.__libraryRefreshEngine.controlsSnapshot.temporalDenoise,jitter:window.__libraryRefreshEngine.uTemporalJitter.value,hasPass:Boolean(window.__libraryRefreshEngine.temporalPass)}));
+  assert.deepEqual(report.historicalCandle,{quality:'safe',requested:false,jitter:0,hasPass:false},'An existing scene keeps its explicit disabled filter.');
   report.sourceAfter=await fingerprintRuntimeSource(root);assert.equal(report.sourceAfter.value,report.source.value);
   assert.deepEqual(report.errors,[]);report.result='PASS';
 }catch(error){report.result='FAIL';report.errors.push(error.stack??String(error));}

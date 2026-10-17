@@ -84,6 +84,17 @@
     }
   },
   "validation": {
+    "effectCardTemporalDefaults20261017": {
+      "status": "card-profile-filter-and-reset-render-scale-fixed-native-pass",
+      "runtimeSourceSha256": "6c7304a3a39991b62824207d215c3cd34199b2bd21e6100456af08812ac8166c",
+      "cause": "Seven cards inherited neutral temporalDenoise=false instead of Safe true; new recipes take profile default with explicit override priority. UI reset also now reapplies the real pass scale after an Auto throttle, rather than updating metadata only.",
+      "native": "Seven true/jitter1/live pass and real JSON1/bundle2 exports/imports; six command-palette history pairs and six historical A/A exact. Low card has no filter; historical Safe Candle retains stored false.",
+      "performance": "Two10s presentation windows, viewport1280x900/DPR1/canvas1279x852, actual40steps/scale0.42: both59.88medianfps/p9518.4ms/mean16.68030ms. Same public atlas in both library windows: mean59.94 to59.95fps, p9518.4 to18.5ms, canvas879x784.",
+      "memory": "Two measured RGBA16F history targets:1942416bytes at369x329 in library,3067344bytes at537x357 in presentation; no intermediate RTT observed, not total GPU memory.",
+      "media": "Fourteen public WebP and sidecar unchanged; no exploratory brightness, hue, soot or buoyancy value promoted.",
+      "evidence": "artifacts/plan-codex-2026-10-16/3.3/temporal-defaults/",
+      "limits": "Structural grain, global colour/look, motion trails and visual3.3 promotion remain open. Initial optical boards used an A/A API that left the filter off; corrected wood board with active filter and actual scale0.42 supplied, current wood look retained pending preference. Early cost at0.3125 not promoted; Windows unqualified."
+    },
     "effectLibraryRefresh20261017": {
       "status": "recipe-isolation-native-exports-history-pass-staged-media-visual-no-go",
       "buildId": "37275c539c1fde5882f348385dd18714152a26acc24826aa1bff138f68af7be9",

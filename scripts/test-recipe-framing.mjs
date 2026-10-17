@@ -14,6 +14,7 @@ import { sourceRecipeCamera, SOURCE_RECIPES } from '../src/workbench/sourceRecip
 import { loadCameraBookmarks, saveCameraBookmarks, seedRecipeCameraBookmarkA, RECIPE_CAMERA_BOOKMARK_EVENT } from '../src/workbench/cameraBookmarks.ts';
 import { sanitizeStudioScale, studioBackdropDimensions } from '../src/volume/studioBackdrop.ts';
 import { installVolumeBackgroundIsolation } from '../src/volume/render/volumeBackgroundIsolation.ts';
+import { VOLUME_QUALITY_PROFILES } from '../src/volume/quality.ts';
 globalThis.ProgressEvent ??= class { constructor(type, options) { Object.assign(this, { type }, options); } };
 const source=await readFile(new URL('../src/components/volumeControlConfig.ts',import.meta.url),'utf8');
 const code=stripTypeScriptTypes(source.replace("'../volume/domain'",JSON.stringify(new URL('../src/volume/domain.ts',import.meta.url).href)));
@@ -37,6 +38,9 @@ for(const entry of EFFECT_LIBRARY){
   const metadata=effectRecipeAsset(entry.id);
   if(!metadata){
     const snapshot=createEffectRecipeScene(entry,controls,'safe',null,'test'),emitter=snapshot.document.emitters[0];
+    assert.equal(snapshot.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.safe.defaultTemporalDenoise,`${entry.id}: a new Fluent card must enable its temporal filter`);
+    const low=createEffectRecipeScene(entry,controls,'low',null,'test');
+    assert.equal(low.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.low.defaultTemporalDenoise,`${entry.id}: Economy keeps its own rendering defaults`);
     assert.equal(emitter.source,'ground-flame');assert.equal(snapshot.assets.length,0);
     const validated=createEmitterSettingsFromControls(controls);
     for(const key of ['temperature','smokeDensity','surfaceEmissionRate'])assert.equal(emitter.settings[key],validated[key],`${entry.id}: no generic hot floor override`);
@@ -59,6 +63,11 @@ for(const entry of EFFECT_LIBRARY){
   const samples=buildAreaWeightedSurfaceSamples(catalog,[...metadata.selectedPrimitiveIds],128,42);
   assert.equal(samples.sampleCount,128);assert([...samples.positions].every(Number.isFinite));
   const snapshot=createEffectRecipeScene(entry,controls,'safe',{id:`test-${entry.id}`,files:[file]},'test');
+  assert.equal(snapshot.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.safe.defaultTemporalDenoise,`${entry.id}: a new Fluent card must enable its temporal filter`);
+  const low=createEffectRecipeScene(entry,controls,'low',{id:`test-${entry.id}`,files:[file]},'test');
+  assert.equal(low.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.low.defaultTemporalDenoise,`${entry.id}: Economy keeps its own rendering defaults`);
+  const explicit=createEffectRecipeScene({...entry,patch:{...entry.patch,temporalDenoise:false}},controls,'safe',{id:`test-${entry.id}`,files:[file]},'test');
+  assert.equal(explicit.document.controls.temporalDenoise,false,'An explicit recipe override still wins over the profile default.');
   assert.equal(snapshot.document.simulationTime,0);assert.equal(snapshot.document.controls.paused,false);
   assert.equal(snapshot.document.controls.collisionsEnabled,false);assert.equal(snapshot.document.emitters[0].lifecycle,'burning');
   assert.equal(snapshot.document.emitters[0].transform.position[1],.8);

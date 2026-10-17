@@ -1,0 +1,14 @@
+# Lot 3.1 — Sources indépendantes de la scène précédente — 17 octobre 2026
+
+- Le hook des variantes Sources utilisait encore `live.controls` : après Panache, le Jet héritait notamment de suie 0,8, amortissement 0,45, fréquence 1,5 et éclairage différent ; Bougie pouvait transmettre son éclat, son bleu et son ambiance.
+- Les quatre nouvelles Sources repartent désormais des défauts et du profil choisi, comme les scènes guidées. Aucun paramètre de recette, force, trajectoire, caméra, shader ni lecteur de fichier modifié ; correction d’initialisation, pas promotion de look.
+- Test du vrai appel du hook : quatre sources × Économe/Fluide/Équilibré, contrôles et émetteurs indépendants de la scène précédente. Nouveau rouge CPU avant correction, reproduit par deux parcours Chrome ; refus et préflight rouge conservés, dernière base `fcecdda` validée auparavant.
+- Natif : quatre sources après Panache et après Bougie, quatre Annuler/Rétablir, quatre exports réels JSON v1/bundle v2 et réimports PASS. Ancien Jet exporté avant correction puis relu : contrôles et émetteurs exactement conservés.
+- Budgets demandés et vrais budgets contrôlés en Fixe : Économe 16 pas/0,28, Équilibré 56/0,7. Premier contrôle en Auto observait 10 au lieu de 16 : son assertion inadaptée est conservée ; aucune cible élargie et aucun contrôleur Auto modifié.
+- Jet en Présentation, deux fenêtres de 10 s/599 intervalles, canvas 1279×852 et vrais 40 pas/0,42 : 59,88 fps médians dans les deux cas, p95 18,4→18,5 ms, moyenne 16,68280→16,68331 ms (+0,003 %). Machine partagée, pas de coût causal isolé.
+- Quatre replays à 3/6 s et 16 777 216 valeurs half finies/hashées relues. Moyennes : Jet 74,2 %, Vortex 38,3 %, Impulsion 94,5 %, Fumée soufflée 30,5 % (densité 99 %). Impulsion atteint la zone du plafond ; cadrage non promu.
+- Six anciens A/A exacts ; Bougie retenue et quatorze médias publics inchangés. Les nouveaux fichiers restent document 11/configuration 1/bundle 2/API10, sans nouveau champ ni readback normal.
+- Sources `ad5a6a54…` avant et `cc2f1dbc…` après ; relecteur indépendant `scripts/review-source-recipe-order.mjs`, reçu `artifacts/plan-codex-2026-10-16/3.1/source-order/review.json`. Vue des quatre sources : `overview.png`.
+- Projet, types, build et React Doctor finaux consignés dans les logs Portly ; le préflight avec le nouveau test de régression échouait sur l’héritage attendu, puis la validation complète devient verte après correction.
+- Rollback : repasser `live.controls` au constructeur des nouvelles Sources ; les fichiers existants gardent déjà leurs contrôles explicites. Aucun changement de version ni push.
+- Suite 3.1 : régler les trois sources chaudes, le Brasier et le cadrage du studio Pièce ; préférence demandée pour conserver Fumée soufflée froide/horizontale. Détail/couleur/bloom globaux, baseline finale et Windows restent ouverts.

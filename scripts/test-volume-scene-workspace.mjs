@@ -18,12 +18,13 @@ const vite = await createServer({
   logLevel: 'silent',
   server: { middlewareMode: true },
 });
-const [controlConfig, sceneDocument, workspaceModel, quality, sceneLibrary] = await Promise.all([
+const [controlConfig, sceneDocument, workspaceModel, quality, sceneLibrary, sourceRecipes] = await Promise.all([
   vite.ssrLoadModule('/src/components/volumeControlConfig.ts'),
   vite.ssrLoadModule('/src/scene/sceneDocument.ts'),
   vite.ssrLoadModule('/src/hooks/volumeSceneWorkspaceModel.ts'),
   vite.ssrLoadModule('/src/volume/quality.ts'),
   vite.ssrLoadModule('/src/workbench/sceneLibrary.ts'),
+  vite.ssrLoadModule('/src/workbench/sourceRecipes.ts'),
 ]);
 await vite.close();
 const { DEFAULT_VOLUME_CONTROLS } = controlConfig;
@@ -61,6 +62,24 @@ for (const entry of sceneLibrary.SCENE_LIBRARY) for (const tier of ['low', 'safe
   assert.deepEqual(afterOtherRecipe.emitters, clean.emitters);
   assert.equal(clean.controls.raySteps, VOLUME_QUALITY_PROFILES[tier].defaultRaySteps);
   assert.equal(clean.controls.renderScale, VOLUME_QUALITY_PROFILES[tier].defaultRenderScale);
+}
+const sourceCalls = [...workspace.matchAll(/const snapshot = (createSourceRecipeSnapshot\([\s\S]*?\));/g)];
+assert.equal(sourceCalls.length, 1, 'One directional source recipe construction path');
+const constructSourceFromHook = new Function('id', 'live', 'controlsForVolumeQuality',
+  'DEFAULT_VOLUME_CONTROLS', 'FLAME_LAB_VERSION', 'createSourceRecipeSnapshot', `return ${sourceCalls[0][1]};`);
+for (const entry of sourceRecipes.SOURCE_RECIPES) for (const tier of ['low', 'safe', 'balanced']) {
+  const build = controls => constructSourceFromHook(entry.id, { controls, quality: tier }, controlsForVolumeQuality,
+    DEFAULT_VOLUME_CONTROLS, 'test', sourceRecipes.createSourceRecipeSnapshot).document;
+  const clean = build(DEFAULT_VOLUME_CONTROLS);
+  const afterOtherRecipe = build({ ...DEFAULT_VOLUME_CONTROLS, velocityDamping: .45,
+    turbulenceFrequency: 1.5, miniatureDomain: true, volumeEmissionGain: 32, studioAmbient: .05,
+    emissionGamma: 2.6, flameBlueStrength: 1, flameDetail: .25,
+    raySteps: 17, renderScale: .2, pressureIterations: 15 });
+  assert.deepEqual(afterOtherRecipe.controls, clean.controls, `${entry.id}/${tier}: prior card must not change the source recipe`);
+  assert.deepEqual(afterOtherRecipe.emitters, clean.emitters);
+  assert.equal(clean.controls.raySteps, VOLUME_QUALITY_PROFILES[tier].defaultRaySteps);
+  assert.equal(clean.controls.renderScale, VOLUME_QUALITY_PROFILES[tier].defaultRenderScale);
+  assert.equal(clean.controls.temporalDenoise, VOLUME_QUALITY_PROFILES[tier].defaultTemporalDenoise);
 }
 
 function occurrences(source, token) {

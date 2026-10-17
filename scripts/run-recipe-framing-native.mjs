@@ -103,6 +103,7 @@ try{
   if(!legacyOnly&&!process.argv.includes('--skip-performance')){
   if(process.env.FLAME_QA_PERF_ID==='bougie')await setup('candidate','bougie','Bougie candidate');
   else if(process.env.FLAME_QA_PERF_ID==='torche')await setup('effect','torche','Torche');
+  else if(process.env.FLAME_QA_PERF_ID&&entries.find(e=>e[1]===process.env.FLAME_QA_PERF_ID))await setup(...entries.find(e=>e[1]===process.env.FLAME_QA_PERF_ID));
   else await setup('scene','bois','Foyer de bois');await controls({paused:false});await page.waitForFunction(()=>window.__framingEngine.simulationTime>=3);
   if(!bookmarkOnly)report.performance=await page.evaluate(()=>new Promise(resolve=>{const intervals=[];let previous;const start=performance.now();const tick=now=>{
     if(previous!==undefined)intervals.push(now-previous);previous=now;if(now-start<10000)return requestAnimationFrame(tick);

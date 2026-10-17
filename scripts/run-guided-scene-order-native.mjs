@@ -4,12 +4,15 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { SCENE_LIBRARY } from '../src/workbench/sceneLibrary.ts';
+import { SOURCE_RECIPES, sourceRecipeEmitterId } from '../src/workbench/sourceRecipes.ts';
 import { VOLUME_QUALITY_PROFILES } from '../src/volume/quality.ts';
 import { fingerprintRuntimeSource, sha256 } from './build-provenance/identity.mjs';
 
-const out = resolve(process.env.FLAME_QA_OUTPUT ?? 'artifacts/plan-codex-2026-10-16/3.1/scene-order');
+const sourceMode = process.argv.includes('--sources');
+const entries = sourceMode ? SOURCE_RECIPES : SCENE_LIBRARY;
+const out = resolve(process.env.FLAME_QA_OUTPUT ?? `artifacts/plan-codex-2026-10-16/3.1/${sourceMode ? 'source-order' : 'scene-order'}`);
 await mkdir(out, { recursive: true });
-const report = { method: 'cold-guided-scene-order-native-v1', source: await fingerprintRuntimeSource(process.cwd()), cases: [], errors: [] };
+const report = { method: sourceMode ? 'cold-source-recipe-order-native-v1' : 'cold-guided-scene-order-native-v1', source: await fingerprintRuntimeSource(process.cwd()), cases: [], errors: [] };
 let browser, page;
 try {
   browser = await chromium.launch({ channel: 'chrome', headless: false });
@@ -35,11 +38,11 @@ try {
     await page.getByRole('radio', { name: tab, exact: true }).check();
   };
   const guided = async entry => {
-    await library('Scènes');
+    await library(sourceMode ? 'Sources' : 'Scènes');
     await page.getByRole('button', { name: new RegExp(`^${entry.label}`) }).click();
     await ready();
     await page.waitForFunction(id => window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters[0]?.id === id,
-      `scene-${entry.id}-v${entry.assetVersion ?? 1}`);
+      sourceMode ? sourceRecipeEmitterId(entry.id) : `scene-${entry.id}-v${entry.assetVersion ?? 1}`);
     return page.evaluate(async () => (await window.__orderEngine.exportSceneSessionSnapshot({ includeFields: false })).document);
   };
   const effect = async label => {
@@ -62,9 +65,34 @@ try {
     const { VolumeFireEngine } = await import(url), original = VolumeFireEngine.prototype.applyControls;
     VolumeFireEngine.prototype.applyControls = function (...args) { window.__orderEngine = this; return original.apply(this, args); };
   }, report.engineModuleUrl);
-  for (const entry of SCENE_LIBRARY) {
+  for (const entry of entries) {
     const baseline = await guided(entry);
     report.activeCase = { id: entry.id, baseline };
+    if (sourceMode && report.cases.length === 0 && process.env.FLAME_QA_RECORD_BASELINE === '1') {
+      const a = await page.evaluate(async () => { const a = await window.__orderEngine.exportSceneConfiguration();
+        return { json: await a.json.text(), bundle: [...new Uint8Array(await a.bundle.arrayBuffer())] }; });
+      const dir = join(out, 'legacy-source'); await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'flame-lab.config.json'), a.json); await writeFile(join(dir, 'scene.flame-scene'), Buffer.from(a.bundle));
+      report.baselineExport = { id: entry.id, jsonSha256: sha256(a.json), bundleSha256: sha256(Buffer.from(a.bundle)) };
+    }
+    if (sourceMode && !report.sourcePerformance && process.env.FLAME_QA_SOURCE_PERFORMANCE === '1') {
+      await page.getByRole('button', { name: 'Présentation', exact: true }).click();
+      await page.evaluate(() => window.__FLAME_LAB_TEST_API__.setVolumeControls({ paused: false, qualityPolicy: 'fixed' }));
+      await page.waitForFunction(() => window.__orderEngine.simulationTime >= 3);
+      report.sourcePerformance = await page.evaluate(() => new Promise(resolve => {
+        const values = []; let previous; const start = performance.now();
+        const tick = now => { if (previous !== undefined) values.push(now - previous); previous = now;
+          if (now - start < 10000) return requestAnimationFrame(tick);
+          const sorted = [...values].sort((a, b) => a - b);
+          resolve({ durationMs: now - start, samples: values.length, medianFps: 1000 / sorted[Math.floor(sorted.length * .5)],
+            p95: sorted[Math.floor(sorted.length * .95)], mean: values.reduce((a, b) => a + b, 0) / values.length });
+        }; requestAnimationFrame(tick);
+      }));
+      report.performanceContext = await page.evaluate(() => ({ canvas: [window.__orderEngine.canvas.width, window.__orderEngine.canvas.height],
+        steps: window.__orderEngine.volumeMaterial.steps, scale: window.__orderEngine.volumePass.getResolutionScale(), id: 'animated-jet' }));
+      await page.screenshot({ path: join(out, 'source-performance.png') });
+      await page.evaluate(() => window.__FLAME_LAB_TEST_API__.setVolumeControls({ paused: true })); await page.keyboard.press('Escape');
+    }
     await effect('Panache');
     const afterPlume = await guided(entry);
     report.activeCase.afterPlume = afterPlume; compare(baseline, afterPlume);
@@ -98,15 +126,36 @@ try {
   }
   for (const tier of ['low', 'balanced']) {
     await page.evaluate(q => window.__FLAME_LAB_TEST_API__.setQuality(q), tier); await ready();
-    const baseline = await guided(SCENE_LIBRARY.find(e => e.id === 'bois'));
+    const entry = entries.find(e => e.id === (sourceMode ? 'animated-jet' : 'bois'));
+    const baseline = await guided(entry);
     await effect('Bougie');
-    const next = await guided(SCENE_LIBRARY.find(e => e.id === 'bois')); compare(baseline, next);
+    const next = await guided(entry); compare(baseline, next);
     const p = VOLUME_QUALITY_PROFILES[tier];
     assert.equal(next.controls.raySteps, p.defaultRaySteps);
     assert.equal(next.controls.renderScale, p.defaultRenderScale);
     assert.equal(next.controls.temporalDenoise, p.defaultTemporalDenoise);
     assert.equal(next.controls.bloom, tier !== 'low');
-    report.cases.push({ id: 'bois', quality: tier, afterCandle: true, controls: next.controls });
+    await page.evaluate(() => window.__FLAME_LAB_TEST_API__.setVolumeControls({ qualityPolicy: 'fixed' }));
+    await page.waitForFunction(({ steps, scale }) => window.__orderEngine.volumeMaterial.steps === steps
+      && window.__orderEngine.volumePass.getResolutionScale() === scale,
+    { steps: p.defaultRaySteps, scale: p.defaultRenderScale }, { timeout: 8000 });
+    const renderBudget = await page.evaluate(() => ({ steps: window.__orderEngine.volumeMaterial.steps, scale: window.__orderEngine.volumePass.getResolutionScale() }));
+    assert.equal(renderBudget.steps, p.defaultRaySteps); assert.equal(renderBudget.scale, p.defaultRenderScale);
+    report.cases.push({ id: entry.id, quality: tier, afterCandle: true, controls: next.controls, renderBudget, budgetPolicy: 'fixed' });
+  }
+  if (process.env.FLAME_QA_LEGACY_SOURCE) {
+    const path = resolve(process.env.FLAME_QA_LEGACY_SOURCE), bytes = await readFile(path);
+    const header = JSON.parse(bytes.subarray(16, 16 + bytes.readUInt32LE(12)));
+    assert.equal(header.scene.emitters[0].id, sourceRecipeEmitterId('animated-jet'));
+    await page.locator('.panel-category-nav [data-category="principal"]').click();
+    const section = page.locator('.control-section').filter({ has: page.locator('h3', { hasText: 'Scène & persistance' }) });
+    if (await section.getAttribute('data-open') === 'false') await section.locator('.control-section__toggle').click();
+    await page.getByLabel('Importer une scène Flame Lab', { exact: true }).setInputFiles(path);
+    await page.getByRole('button', { name: 'Charger en pause', exact: true }).click(); await ready();
+    const received = await page.evaluate(async () => (await window.__orderEngine.exportSceneSessionSnapshot({ includeFields: false })).document);
+    assert.deepEqual(received.controls, { ...header.scene.controls, paused: true });
+    assert.deepEqual(received.emitters, header.scene.emitters);
+    report.legacySource = { bundleSha256: sha256(bytes), controlsUnchanged: true, emittersUnchanged: true };
   }
   if (process.env.FLAME_QA_LEGACY_ROOM) {
     const path = resolve(process.env.FLAME_QA_LEGACY_ROOM), bytes = await readFile(path);

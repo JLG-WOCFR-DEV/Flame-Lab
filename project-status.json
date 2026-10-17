@@ -84,6 +84,19 @@
     }
   },
   "validation": {
+    "sourceRecipeOrder20261017": {
+      "status": "source-recipe-independence-native-pass-framing-open",
+      "runtimeSourceSha256": "cc2f1dbc6bc41f2f165afcb3aa238dbab209538371b78c3905622df8b83186bc",
+      "beforeSourceSha256": "ad5a6a54b18c22b561c4729901f57677b8651968a0807532b7c0bf74d644bce5",
+      "cause": "Source hook still passed live.controls; previous Panache/Candle changed damping, noise frequency, soot, brightness, blue and lighting. New sources now use clean defaults for selected quality; no source recipe parameter, force, trajectory, camera, shader or saved-file reader changed.",
+      "cpu": "Actual hook constructor call: four sources x low/safe/balanced, parameters/emitters independent of prior card. New regression red in preflight and standalone before fix, native red twice, then green; previous fcecdda base had full validation pass.",
+      "native": "Four recipes after Panache and Candle, four command-palette history pairs and four real JSON1/bundle2 exports/native imports. Old Jet exported before fix keeps exact controls/emitters on import. Six historical A/A exact.",
+      "budgets": "Requested and actual volume material/pass checked in fixed policy: Low16steps/0.28, Balanced56/0.7. First Auto assertion saw10steps instead of16; preserved as a harness-policy refusal, no target or Auto controller changed.",
+      "performance": "Jet full presentation canvas1279x852/actual40steps/scale0.42; before/after10s windows599intervals both59.88medianfps, p9518.4to18.5ms, mean16.68280467to16.68330551ms(+0.003percent). Shared machine, no isolated causal cost.",
+      "heights": "Current four3/6s replays and16777216finite half channels independently read; Jet74.21875/Vortex38.28125/Impulse94.53125percent hot tip, cold blown-smoke30.46875percent density99. Impulse top not below diagnostic threshold. Framing remains open, not a visual GO.",
+      "evidence": "artifacts/plan-codex-2026-10-16/3.1/source-order/review.json",
+      "limits": "Three warm source framings, Brasier and room-studio camera, global detail/colour/bloom, final baseline and Windows remain open. Cold horizontal source preference requested. User Candle/public14WebP unchanged; formats11/1/2/API10 retained, no normal-frame readback."
+    },
     "guidedFraming20261017": {
       "status": "three-guided-height-targets-native-bake-pass-general-framing-open",
       "runtimeSourceSha256": "ad5a6a54b18c22b561c4729901f57677b8651968a0807532b7c0bf74d644bce5",
@@ -97,7 +110,7 @@
       "geometry": "Historical room collision fixture preserved at its qualified geometry/domain; separate actual-loader new-room voxel predicates pass low/safe/balanced (open door/window, solid cutaway roof/walls, fluid interior), candidate cap250000 unchanged. Native collision ready at3/6s, no physical qualification.",
       "correction": "Earlier Foyer equal-size claim withdrawn: logical transform stayed equal but loader changed actual wood width4.8to3.6; delivered look/media retained. Regression now runs actual import normalization and world bounds.",
       "evidence": "artifacts/plan-codex-2026-10-16/3.1/guided-height/review.json",
-      "limits": "General3.1 remains open for Brasier variability, room backdrop framing and source variants still inheriting live.controls; global detail/colour/bloom, final baseline and Windows open. Formats11/1/2/API10 unchanged, no normal-frame readback."
+      "limits": "General3.1 remains open for Brasier variability, room backdrop framing and source variants then inherited live.controls (later corrected in sourceRecipeOrder20261017); global detail/colour/bloom, final baseline and Windows open. Formats11/1/2/API10 unchanged, no normal-frame readback."
     },
     "guidedSceneOrder20261017": {
       "status": "new-guided-scenes-isolated-from-previous-recipe-native-pass-height-open",

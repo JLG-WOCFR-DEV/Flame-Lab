@@ -1332,7 +1332,8 @@ export function useVolumeSceneWorkspace({
     let mutationStarted = false;
     try {
       const live = liveRef.current;
-      const snapshot = createSourceRecipeSnapshot(id, live.controls, live.quality, FLAME_LAB_VERSION);
+      const snapshot = createSourceRecipeSnapshot(id,
+        controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, live.quality), live.quality, FLAME_LAB_VERSION);
       previous = await captureCurrentScene(false, 'reset');
       if (!operationIsCurrent(operationId)) return false;
       recordLogicalHistory(`Charger ${entry.label}`, `source-recipe:${id}`, 0, true);

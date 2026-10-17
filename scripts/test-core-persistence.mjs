@@ -1,0 +1,247 @@
+// C6: logical scene/transport contracts and photo orchestration, no GPU claims.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { PRESETS } from '../src/core/presets.ts';
+import { DEFAULT_COMBUSTION } from '../src/core/sim/combustion.ts';
+import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
+import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
+import { GRID_TIERS } from '../src/core/sim/gridSpec.ts';
+import {
+  AUTOSAVE_KEY, SCENE_HASH_PREFIX, SCENE_PARAMETER_LIMITS, MAX_SCENE_JSON_LENGTH, MAX_SCENE_HASH_LENGTH,
+  SceneDocumentError, createSceneDocument, validateSceneDocument, parseSceneDocument, serializeSceneDocument,
+  saveAutosave, loadAutosave, clearAutosave, encodeSceneHash, decodeSceneHash, createShareUrl, readSceneFromUrl,
+  captureStill,
+} from '../src/core/persistence/index.ts';
+
+const clone = (value) => structuredClone(value);
+const scene = () => ({
+  ...createSceneDocument('bois', 'M'),
+  combustion: { burnRate: 20, ignitionWidth: 0.1 },
+  flow: { wind: [-2, 0.25, 3], drag: 0.4 },
+  render: { exposure: 4, blueColor: [0.1, 0.2, 1], lightDirection: [-0.4, 0.8, 0.4], raySteps: 128 },
+});
+const invalid = (value, message) => assert.throws(() => validateSceneDocument(value), (error) => {
+  assert.ok(error instanceof SceneDocumentError);
+  assert.match(error.message, /^Scène invalide/);
+  if (message) assert.match(error.message, message);
+  return true;
+});
+
+test('six recipes/four tiers and all current defaults/overrides fit the versioned schema', () => {
+  for (const preset of PRESETS) for (const tier of GRID_TIERS) {
+    const document = createSceneDocument(preset.id, tier);
+    assert.deepEqual(document.combustion, {});
+    assert.deepEqual(document.camera, preset.camera);
+    assert.notEqual(document.camera.position, preset.camera.position);
+    const full = { ...document,
+      combustion: { ...DEFAULT_COMBUSTION, ...preset.combustion },
+      flow: { ...DEFAULT_FLOW, ...preset.flow }, render: { ...DEFAULT_RENDER, ...preset.render },
+    };
+    assert.deepEqual(parseSceneDocument(serializeSceneDocument(full)), full);
+    assert.deepEqual(decodeSceneHash(encodeSceneHash(full)), full);
+    assert.ok(encodeSceneHash(full).length < MAX_SCENE_HASH_LENGTH);
+  }
+  for (const [group, defaults] of Object.entries({ combustion: DEFAULT_COMBUSTION, flow: DEFAULT_FLOW, render: DEFAULT_RENDER })) {
+    assert.deepEqual(Object.keys(SCENE_PARAMETER_LIMITS[group]).sort(), Object.keys(defaults).sort(), `${group}: every core key is covered`);
+  }
+});
+
+test('validation detaches nested vectors and canonicalises without mutating input', () => {
+  const input = scene();
+  const frozen = clone(input);
+  const output = validateSceneDocument(input);
+  output.camera.position[0] = 12;
+  output.flow.wind[0] = 13;
+  output.render.blueColor[0] = 0.9;
+  assert.deepEqual(input, frozen);
+  const reordered = { ...input, flow: { drag: 0.4, wind: [-2, 0.25, 3] }, combustion: { ignitionWidth: 0.1, burnRate: 20 } };
+  assert.equal(serializeSceneDocument(input), serializeSceneDocument(reordered));
+});
+
+test('strict corruption rejection: shape, missing keys, unknown values/fields, non-finite numbers', () => {
+  for (const value of [null, 3, [], 'scene', true, new Date()]) invalid(value, /objet/);
+  for (const key of Object.keys(scene())) {
+    const input = scene(); delete input[key]; invalid(input, /requis/);
+  }
+  for (const patch of [{ version: 2 }, { version: '1' }, { preset: 'inconnu' }, { preset: '__proto__' }, { tier: 'XXL' }, { tier: 1 }]) {
+    invalid({ ...scene(), ...patch }, /inconnu/);
+  }
+  invalid({ ...scene(), field: [] }, /champ inconnu/);
+  for (const group of ['combustion', 'flow', 'render']) {
+    invalid({ ...scene(), [group]: null }, /objet/);
+    invalid({ ...scene(), [group]: { typo: 1 } }, /champ inconnu/);
+  }
+  for (const value of [NaN, Infinity, -Infinity, '20', null, undefined, true]) {
+    invalid({ ...scene(), combustion: { burnRate: value } }, /nombre fini/);
+  }
+  invalid({ ...scene(), camera: { ...scene().camera, near: 0 } }, /champ inconnu/);
+  invalid(JSON.parse(serializeSceneDocument(scene()).replace('"combustion":{', '"combustion":{"__proto__":{},')), /champ inconnu/);
+  invalid({ ...scene(), flow: Object.create({ wind: [0, 0, 0] }) }, /objet/);
+  let getterCalls = 0;
+  const input = scene(); Object.defineProperty(input, 'render', { get() { getterCalls++; return {}; }, enumerable: true });
+  invalid(input, /propriété de données/);
+  assert.equal(getterCalls, 0);
+  invalid({ ...scene(), [Symbol('inconnu')]: 1 }, /champ inconnu/);
+  assert.equal({}.polluted, undefined);
+});
+
+test('every scalar/vector bound is enforced inclusively, integers and nonzero directions too', () => {
+  for (const [group, limits] of Object.entries(SCENE_PARAMETER_LIMITS)) for (const [key, limit] of Object.entries(limits)) {
+    const accepted = limit.nonzero ? [[1, 0, 0], [-1, 1, 0]] : limit.kind === 'vec3'
+      ? [[limit.min, limit.min, limit.min], [limit.max, limit.max, limit.max]] : [limit.min, limit.max];
+    for (const value of accepted) validateSceneDocument({ ...createSceneDocument(), [group]: { [key]: value } });
+    for (const value of [limit.min - 0.01, limit.max + 0.01, NaN, Infinity]) {
+      invalid({ ...scene(), [group]: { [key]: limit.kind === 'vec3' ? [0, value, 0] : value } });
+    }
+    if (limit.integer) invalid({ ...scene(), [group]: { [key]: limit.min + 0.5 } }, /entier/);
+  }
+  for (const value of [[], [1, 2], [1, 2, 3, 4], [1, NaN, 0], new Array(3), '0,0,0', { 0: 1, 1: 0, 2: 0 }]) {
+    invalid({ ...scene(), flow: { wind: value } });
+  }
+  invalid({ ...scene(), render: { lightDirection: [0, 0, 0] } }, /non nulle/);
+  const extra = [0, 0, 0]; extra.typo = 1;
+  invalid({ ...scene(), flow: { wind: extra } }, /champ de tableau inconnu/);
+  const accessor = [0, 0, 0];
+  Object.defineProperty(accessor, '0', { get() { assert.fail('must not invoke vector getters'); } });
+  invalid({ ...scene(), flow: { wind: accessor } }, /propriété de données/);
+});
+
+test('camera rejects invalid coordinates, FOV and degenerate/too distant views', () => {
+  const input = scene();
+  for (const camera of [
+    { ...input.camera, position: [...input.camera.target] },
+    { ...input.camera, position: [1001, 0, 0] },
+    { ...input.camera, target: [0, NaN, 0] },
+    { ...input.camera, position: [100, 100, 100] },
+    ...[0, 9.9, 100.1, 180, Infinity].map((fov) => ({ ...input.camera, fov })),
+  ]) invalid({ ...input, camera }, /camera/);
+});
+
+test('JSON corruption, future versions, truncation and oversized inputs fail in French', () => {
+  for (const json of ['', '{', serializeSceneDocument(scene()).slice(0, -4), 'undefined']) {
+    assert.throws(() => parseSceneDocument(json), /corrompu|mal formé/);
+  }
+  assert.throws(() => parseSceneDocument(' '.repeat(MAX_SCENE_JSON_LENGTH + 1)), /trop volumineux/);
+  assert.throws(() => parseSceneDocument(serializeSceneDocument(scene()).replace('"version":1', '"version":7')), /version inconnue/);
+  assert.throws(() => parseSceneDocument(serializeSceneDocument(scene()).replace('"exposure":4', '"exposure":1e309')), /nombre fini/);
+});
+
+function memoryStorage() {
+  const entries = new Map(); const calls = [];
+  return { entries, calls,
+    getItem(key) { calls.push(['get', key]); return entries.get(key) ?? null; },
+    setItem(key, value) { calls.push(['set', key]); entries.set(key, value); },
+    removeItem(key) { calls.push(['remove', key]); entries.delete(key); },
+  };
+}
+
+test('autosave is versioned, validates before write, roundtrips and clears only its own entry', () => {
+  const storage = memoryStorage(); storage.entries.set('legacy', 'conserver');
+  assert.deepEqual(loadAutosave(storage), { ok: true, value: null });
+  assert.deepEqual(saveAutosave(scene(), storage), { ok: true, value: undefined });
+  assert.deepEqual(loadAutosave(storage), { ok: true, value: scene() });
+  const saved = storage.entries.get(AUTOSAVE_KEY); const writes = storage.calls.length;
+  assert.equal(saveAutosave({ ...scene(), tier: 'bad' }, storage).ok, false);
+  assert.equal(storage.calls.length, writes);
+  assert.equal(storage.entries.get(AUTOSAVE_KEY), saved);
+  assert.match(AUTOSAVE_KEY, /:v1$/);
+  clearAutosave(storage); clearAutosave(storage);
+  assert.deepEqual([...storage.entries], [['legacy', 'conserver']]);
+});
+
+test('autosave retains corrupt entries and handles thrown get/set/remove operations and getter', () => {
+  const storage = memoryStorage(); storage.entries.set(AUTOSAVE_KEY, '{corrompu');
+  assert.match(loadAutosave(storage).message, /corrompu/);
+  assert.equal(storage.entries.get(AUTOSAVE_KEY), '{corrompu');
+  const blocked = { getItem() { throw Error('blocked'); }, setItem() { throw Error('quota'); }, removeItem() { throw Error('blocked'); } };
+  assert.match(saveAutosave(scene(), blocked).message, /quota dépassé/);
+  assert.match(loadAutosave(blocked).message, /stockage indisponible/);
+  assert.match(clearAutosave(blocked).message, /stockage indisponible/);
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw Error('private'); } });
+    assert.equal(saveAutosave(scene()).ok, false);
+    assert.equal(loadAutosave().ok, false);
+    assert.equal(clearAutosave().ok, false);
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+    assert.equal(saveAutosave(scene()).ok, true);
+    assert.deepEqual(loadAutosave().value, scene());
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('sharing keeps document exclusively in hash and preserves path/query without URL mutation', () => {
+  const base = 'http://localhost:5206/core.html?preset=torche&tier=S&label=feu%20visuel#ancien';
+  const url = new URL(createShareUrl(scene(), base));
+  assert.equal(url.origin, 'http://localhost:5206');
+  assert.equal(url.pathname, '/core.html');
+  assert.equal(url.search, new URL(base).search);
+  assert.match(url.hash, /^#flame-core-v1=[A-Za-z0-9_-]+$/);
+  assert.deepEqual(readSceneFromUrl(url.href), scene());
+  assert.equal(readSceneFromUrl('http://localhost:5206/core.html?preset=bois'), null);
+  assert.equal(decodeSceneHash(''), null);
+  assert.throws(() => createShareUrl(scene(), '/relative'), /URL absolue/);
+  assert.equal(base.endsWith('#ancien'), true);
+});
+
+test('share corruption: version, base64url, UTF-8, JSON, schema, size and truncation', () => {
+  const encodedJson = (json) => SCENE_HASH_PREFIX + Buffer.from(json).toString('base64url');
+  for (const hash of [
+    '#flame-core-v2=abcd', '#autre=abcd', SCENE_HASH_PREFIX, SCENE_HASH_PREFIX + 'a', SCENE_HASH_PREFIX + '===',
+    SCENE_HASH_PREFIX + 'YQ+', SCENE_HASH_PREFIX + '_w', SCENE_HASH_PREFIX + 'YR',
+    SCENE_HASH_PREFIX + 'a'.repeat(MAX_SCENE_HASH_LENGTH),
+    encodedJson('{'), encodedJson('{"version":2}'), encodeSceneHash(scene()).slice(0, -6),
+  ]) assert.throws(() => decodeSceneHash(hash), SceneDocumentError);
+  assert.throws(() => decodeSceneHash(encodedJson(serializeSceneDocument(scene()).replace('"exposure":4', '"exposure":999'))), /hors bornes/);
+});
+
+test('import/validation/transport work without window, navigator, storage or GPU access', () => {
+  const result = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--experimental-strip-types', '--input-type=module', '-e', `
+    for (const key of ['window', 'navigator', 'localStorage']) {
+      Object.defineProperty(globalThis, key, { configurable: true, get() { throw Error('unexpected ' + key); } });
+    }
+    const m = await import('./src/core/persistence/index.ts');
+    const scene = m.parseSceneDocument(m.serializeSceneDocument(m.createSceneDocument()));
+    m.decodeSceneHash(m.encodeSceneHash(scene));
+  `], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+function photoTarget(renderFrame = () => {}) {
+  return { canvas: { width: 640, height: 480, toBlob(callback) { callback(new Blob(['image'], { type: 'image/png' })); } }, renderFrame };
+}
+
+test('photo renders once then snapshots immediately; asynchronous rendering finishes before toBlob', async () => {
+  const events = []; const target = photoTarget(() => { events.push('render'); });
+  target.canvas.toBlob = (callback, type, quality) => { events.push('blob'); assert.equal(type, 'image/jpeg'); assert.equal(quality, 0.8); callback(new Blob(['pixels'])); };
+  const pending = captureStill(target, { type: 'image/jpeg', quality: 0.8 });
+  assert.deepEqual(events, ['render', 'blob'], 'sync rendering and snapshot share the same stack');
+  assert.equal((await pending).size, 6);
+  let finish; let encodes = 0;
+  const asyncTarget = photoTarget(() => new Promise((resolve) => { finish = resolve; }));
+  asyncTarget.canvas.toBlob = (callback, type) => { encodes++; assert.equal(type, 'image/png'); callback(new Blob(['pixels'])); };
+  const asyncPending = captureStill(asyncTarget);
+  assert.equal(encodes, 0); finish(); await asyncPending; assert.equal(encodes, 1);
+});
+
+test('photo reports rendering, encoding, empty-blob and option failures without extra work', async () => {
+  for (const render of [() => { throw Error('render'); }, () => Promise.reject(Error('render'))]) {
+    const target = photoTarget(render); target.canvas.toBlob = () => assert.fail('no encoding after render failure');
+    await assert.rejects(captureStill(target), /rendu de la scène échoué/);
+  }
+  for (const blob of [null, new Blob([])]) {
+    const target = photoTarget(); target.canvas.toBlob = (callback) => callback(blob);
+    await assert.rejects(captureStill(target), /encodage/);
+  }
+  const denied = photoTarget(); denied.canvas.toBlob = () => { throw Error('tainted'); };
+  await assert.rejects(captureStill(denied), /refusé/);
+  const noRender = photoTarget(() => assert.fail('invalid options cannot render'));
+  for (const options of [{ quality: NaN }, { quality: -0.1 }, { quality: 1.01 }, { type: 'unknown' }]) {
+    await assert.rejects(captureStill(noRender, options), /qualité|format/);
+  }
+  noRender.canvas.width = 0;
+  await assert.rejects(captureStill(noRender), /canevas vide/);
+});

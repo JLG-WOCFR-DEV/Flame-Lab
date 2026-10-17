@@ -9,7 +9,7 @@ const root=process.cwd(),out=resolve('artifacts/emission-option-native-2026-10-1
 await mkdir(out,{recursive:true});const userData=await mkdtemp(join(tmpdir(),'flame-emission-narrow-'));
 let app;const report={method:'native-emission-narrow-settled-control-v1',buildId:build.identity.buildId,sourceSha256:build.source.value,errors:[]};
 try {
-  app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
+  app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
   const page=await app.firstWindow();page.setDefaultTimeout(45000);page.on('pageerror',e=>report.errors.push(e.message));
   await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(1280,900);w.show();w.focus();});
   await page.waitForFunction(()=>window.__FLAME_LAB_TEST_API__);await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.waitUntilReady(120000));await verifyRendererForCampaign(page,build);

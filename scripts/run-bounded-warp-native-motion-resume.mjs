@@ -20,7 +20,7 @@ matrix:for(const quality of ['safe','balanced'])for(const recipe of ['torche','a
  const userData=await mkdtemp(join(tmpdir(),'flame-native-warp-motion-'));
  const c={id,quality,recipe,scheme,f1,bounded,errors:[],warnings:[],cycles:[]};report.cases.push(c);let app,video,page;c.bootstrapEvents=[];
  try{
-  app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,recordVideo:{dir:join(out,'raw-video'),size:{width:1280,height:900}},env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
+  app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,recordVideo:{dir:join(out,'raw-video'),size:{width:1280,height:900}},env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
   page=await app.firstWindow();video=page.video();assert(video);
   app.process().stderr?.on('data',b=>{if(c.bootstrapEvents.length<100)c.bootstrapEvents.push({type:'main-stderr',text:String(b).slice(0,2000)});});
   page.on('crash',()=>c.bootstrapEvents.push({type:'page-crash'}));page.on('framenavigated',f=>{if(f===page.mainFrame()&&c.bootstrapEvents.length<100)c.bootstrapEvents.push({type:'navigation',url:f.url()});});

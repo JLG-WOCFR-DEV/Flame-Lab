@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { createSceneDocument, readSceneFromUrl, AUTOSAVE_KEY } from '../src/core/persistence/index.ts';
 
 // Native WebGPU check. Start the worktree server through Portly beforehand.
-const base = process.env.APP_URL ?? 'http://localhost:5209/next.html';
+const base = process.env.APP_URL ?? 'http://localhost:5209/';
 const out = resolve('artifacts/refonte/C9');
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: false,

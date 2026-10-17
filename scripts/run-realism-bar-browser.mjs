@@ -27,7 +27,7 @@ try {
     const { DEFAULT_VOLUME_CONTROLS } = await import('/src/components/volumeControlConfig.ts');
     return sceneAssetStore.loadAutosave(DEFAULT_VOLUME_CONTROLS)?.realism;
   });
-  await page.goto('http://127.0.0.1:5199/?quality=safe', { waitUntil: 'domcontentloaded' }); await ready();
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe', { waitUntil: 'domcontentloaded' }); await ready();
   const badge = page.locator('.workbench-app-bar__realism-badge');
   assert.equal((await badge.textContent()).trim(), 'Visuel');
   assert.equal(await page.locator('.workbench-app-bar__realism-select select').count(), 0);

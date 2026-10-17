@@ -23,7 +23,9 @@ function arg(name, fallback) {
   return process.argv[index + 1] ?? fallback;
 }
 
-const baseUrl = arg('url', 'http://127.0.0.1:4180');
+const legacyUrl = new URL(arg('url', 'http://127.0.0.1:4180/legacy.html'));
+if (['/', '/index.html'].includes(legacyUrl.pathname)) legacyUrl.pathname = '/legacy.html';
+const baseUrl = legacyUrl.href;
 const headless = process.argv.includes('--headless');
 const densifyProto = process.argv.includes('--densify');
 const pageUrl = densifyProto

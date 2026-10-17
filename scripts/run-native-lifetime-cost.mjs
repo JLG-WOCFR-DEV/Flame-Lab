@@ -30,7 +30,7 @@ matrix: for (const quality of ['safe', 'balanced']) for (const recipe of ['torch
   const userData = await mkdtemp(join(tmpdir(), 'flame-life-cost-'));
   let app; const record = { quality, recipe, windows: [] }; report.cases.push(record);
   try {
-    app = await electron.launch({ args: ['.', '--force-device-scale-factor=1'], cwd: root,
+    app = await electron.launch({ args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'], cwd: root,
       env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: userData } });
     const page = await app.firstWindow();
     page.on('pageerror', e => report.errors.push(e.message));

@@ -17,7 +17,7 @@ const scriptSha256=createHash('sha256').update(await readFile(scriptPath)).diges
 const report={method:'source-preview-native-ui-receipt-v1',startedAt:new Date().toISOString(),buildId:build.identity.buildId,scriptSha256,errors:[],cases:[],captures:[],physicalQualification:false,performanceBaseline:false};
 let app;
 try {
-  app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
+  app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
   const page=await app.firstWindow();page.setDefaultTimeout(30000);
   page.on('pageerror',e=>report.errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text())});

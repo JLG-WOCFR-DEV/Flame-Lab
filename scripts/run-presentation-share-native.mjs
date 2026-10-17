@@ -15,7 +15,7 @@ try{
  const ready=async()=>{await page.waitForFunction(()=>{const s=window.__FLAME_LAB_TEST_API__?.getState();return s?.status.phase==='error'||s?.status.phase==='ready'&&!s.sceneBusy&&!document.querySelector('.volume-loading-preview');});const s=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.getState());assert.equal(s.status.phase,'ready',s.status.message);};
  const controls=p=>page.evaluate(p=>window.__FLAME_LAB_TEST_API__.setVolumeControls(p),p);
  const frames=n=>page.evaluate(n=>new Promise(resolve=>{let left=n;const tick=()=>--left<=0?resolve():requestAnimationFrame(tick);requestAnimationFrame(tick);}),n);
- await page.goto('http://127.0.0.1:5199/?quality=safe',{waitUntil:'domcontentloaded'});await ready();const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
+ await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe',{waitUntil:'domcontentloaded'});await ready();const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
  await page.keyboard.press('Meta+k');await page.getByRole('searchbox',{name:'Rechercher une commande'}).fill('Mode Expert');await page.getByRole('option').filter({hasText:'Mode Expert'}).click();
  await page.evaluate(async url=>{const {VolumeFireEngine}=await import(url),apply=VolumeFireEngine.prototype.applyControls;VolumeFireEngine.prototype.applyControls=function(...args){window.__shareEngine=this;return apply.apply(this,args);};
   const capture=HTMLCanvasElement.prototype.captureStream;window.__shareStreams=[];HTMLCanvasElement.prototype.captureStream=function(...args){const stream=capture.apply(this,args);window.__shareStreams.push(stream);return stream;};

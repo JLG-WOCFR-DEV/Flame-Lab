@@ -13,7 +13,7 @@ const report={method:'native-guided-post-bake-collision-readiness-observation-v1
 for(let repetition=1;repetition<=2;repetition++){
   const userData=await mkdtemp(join(tmpdir(),'flame-guided-collision-probe-'));let app;
   try{
-    app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});const page=await app.firstWindow();page.setDefaultTimeout(90000);
+    app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});const page=await app.firstWindow();page.setDefaultTimeout(90000);
     page.on('pageerror',e=>report.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text());if(m.type()==='warning')report.warnings.push(m.text());});
     await app.evaluate(({BrowserWindow},out)=>{globalThis.probeDownloads=[];BrowserWindow.getAllWindows()[0].webContents.session.on('will-download',(_event,item)=>{const name=item.getFilename();if(!/^[a-zA-Z0-9_.-]+$/.test(name))throw new Error('Invalid filename');item.setSavePath(out+'/'+name);const record={name,state:'pending'};globalThis.probeDownloads.push(record);item.once('done',(_event,state)=>Object.assign(record,{state,bytes:item.getReceivedBytes()}));});},out);
     await page.waitForFunction(()=>window.__FLAME_LAB_TEST_API__);await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.waitUntilReady(120000));await verifyRendererForCampaign(page,build);

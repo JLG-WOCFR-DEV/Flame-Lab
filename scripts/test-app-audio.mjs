@@ -157,7 +157,7 @@ if (process.argv.includes('--browser')) {
   });
   const browser = await chromium.connectOverCDP(endpoint, { noDefaults: true });
   const context = browser.contexts()[0];
-  const report = { browser: browser.version(), url: process.env.APP_URL ?? 'http://localhost:5210/next.html?preset=bois&tier=S', errors: [], checks: [] };
+  const report = { browser: browser.version(), url: process.env.APP_URL ?? 'http://localhost:5210/?preset=bois&tier=S', errors: [], checks: [] };
   await context.addInitScript(() => {
     const NativeContext = window.AudioContext;
     window.audioProbe = { contexts: [], sources: [] };

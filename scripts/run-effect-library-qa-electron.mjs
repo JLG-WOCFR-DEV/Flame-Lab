@@ -14,10 +14,10 @@ const userData = await mkdtemp(join(tmpdir(), 'flame-library-qa-'));
 let app;
 const checks = [];
 try {
-  app = await electron.launch({ args: ['.', '--force-device-scale-factor=1'], cwd: root,
+  app = await electron.launch({ args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'], cwd: root,
     env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: userData } });
   const page = await app.firstWindow();
-  await page.goto('flame-lab://app/index.html?quality=safe');
+  await page.goto('flame-lab://app/legacy.html?quality=safe');
   const requests = [];
   const errors = [];
   page.on('request', (request) => { if (request.url().includes('-atlas.webp')) requests.push(request.url()); });

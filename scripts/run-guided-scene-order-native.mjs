@@ -61,7 +61,7 @@ try {
       selectedPrimitiveIds: e.selectedPrimitiveIds, material: e.material, lifecycle: e.lifecycle, envelope: e.envelope });
     assert.deepEqual(b.emitters.map(source), a.emitters.map(source));
   };
-  await page.goto('http://127.0.0.1:5199/?quality=safe'); await ready();
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe'); await ready();
   const skip = page.getByRole('button', { name: 'Passer', exact: true });
   if (await skip.count()) await skip.click();
   await command('Mode Expert');

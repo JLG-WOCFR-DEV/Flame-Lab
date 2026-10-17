@@ -18,7 +18,7 @@ try {
     const s = window.__FLAME_LAB_TEST_API__?.getState();
     return s?.status.phase === 'ready' && !s.sceneBusy && !document.querySelector('.volume-loading-preview');
   });
-  await page.goto('http://127.0.0.1:5199/?quality=safe', { waitUntil: 'domcontentloaded' }); await ready();
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe', { waitUntil: 'domcontentloaded' }); await ready();
   const skip = page.getByRole('button', { name: 'Passer', exact: true });
   if (await skip.count()) await skip.click();
   await page.waitForFunction(() => window.__FLAME_LAB_TEST_API__.getRuntimeHealth().simulatedSeconds >= 3);

@@ -33,7 +33,7 @@ try {
     quality: localStorage.getItem('flame-lab-volume-quality-v1'),
     source: localStorage.getItem('flame-lab-volume-quality-source-v1'),
   }));
-  await page.goto('http://127.0.0.1:5199/?flameCampaign=quality-preference-qa', { waitUntil: 'domcontentloaded' });
+  await page.goto('http://127.0.0.1:5199/legacy.html?flameCampaign=quality-preference-qa', { waitUntil: 'domcontentloaded' });
   await ready('low');
   const skip = page.getByRole('button', { name: 'Passer', exact: true });
   if (await skip.count()) await skip.click();

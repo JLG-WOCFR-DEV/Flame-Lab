@@ -8,7 +8,7 @@ try{
  const frames=n=>page.evaluate(n=>new Promise(resolve=>{const f=()=>--n?requestAnimationFrame(f):resolve();requestAnimationFrame(f);}),n);
  const controls=p=>page.evaluate(p=>window.__FLAME_LAB_TEST_API__.setVolumeControls(p),p);
  const ready=()=>page.waitForFunction(()=>{const s=window.__FLAME_LAB_TEST_API__?.getState();return s?.status.phase==='ready'&&!s.sceneBusy&&!document.querySelector('.volume-loading-preview');});
- await page.goto('http://127.0.0.1:5199/?quality=safe');await ready();const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
+ await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe');await ready();const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
  await page.keyboard.press('Meta+k');await page.getByRole('searchbox',{name:'Rechercher une commande'}).fill('Mode Expert');await page.getByRole('option').filter({hasText:'Mode Expert'}).click();
  await page.evaluate(async url=>{const{VolumeFireEngine}=await import(url),apply=VolumeFireEngine.prototype.applyControls,read=VolumeFireEngine.prototype.readNativeTexture3D;window.__consumptionReads=0;VolumeFireEngine.prototype.applyControls=function(...a){window.__consumptionEngine=this;return apply.apply(this,a);};VolumeFireEngine.prototype.readNativeTexture3D=function(...a){window.__consumptionReads++;return read.apply(this,a);};},report.engineModuleUrl);await frames(4);
  const state=()=>page.evaluate(()=>{const e=window.__consumptionEngine,r=e.emitters.get(e.selectedEmitterId);return{time:e.simulationTime,id:r?.id,settings:r?.settings,lifecycle:r?.lifecycle,envelope:r?.envelope,material:r?.material,

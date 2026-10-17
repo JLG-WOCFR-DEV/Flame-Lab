@@ -26,7 +26,7 @@ try {
     try{await page.waitForFunction(id=>{const s=window.__FLAME_LAB_TEST_API__.getState();return !s.sceneBusy&&s.emitterScene.emitters.length===1&&s.emitterScene.emitters[0].id===id;},id,{timeout:20000});}
     catch(error){report.failureState=await page.evaluate(()=>({state:window.__FLAME_LAB_TEST_API__.getState(),debug:window.__FLAME_LAB_TEST_API__.dumpDebugSnapshot(),focus:document.activeElement?.outerHTML}));await page.screenshot({path:join(out,'failure.png')});throw error;}
   };
-  await page.goto('http://127.0.0.1:5199/?quality=safe');await ready();
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe');await ready();
   const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
   await command('Mode Expert');
   await page.evaluate(async url=>{const {VolumeFireEngine}=await import(url),original=VolumeFireEngine.prototype.applyControls;VolumeFireEngine.prototype.applyControls=function(...args){window.__libraryRefreshEngine=this;return original.apply(this,args);};},report.engineModuleUrl);

@@ -23,11 +23,12 @@ préflight sources / recette / fichiers → handshake renderer
 fenêtre de campagne → seconde vérification → rapport avec source.build
 ```
 
-- `runtime-source-files-sha256-v2` couvre les sources, `electron`, le lockfile,
+- `runtime-source-files-sha256-v2` couvre les quatre entrées HTML (`index`, `legacy`,
+  `core`, `next`), les sources, `electron`, le lockfile,
   `package.json`, la configuration TypeScript/Vite, `public` et les modules de
   `scripts/build-provenance`. Les documents, artefacts et `dist` n’y entrent pas.
 - La recette contient mode, base, production, target, minify, sourcemap,
-  cssCodeSplit, versions Node/Vite et le booléen effectif des interactions VFX.
+  cssCodeSplit, entrées multipages relatives à la racine Vite, versions Node/Vite et le booléen effectif des interactions VFX.
   Les autres flags `VITE_` sont refusés tant qu’une règle publique explicite
   n’existe pas ; aucun dump de l’environnement système n’est exporté.
 - `flame-lab-build-identity-v1` lie source SHA, recette SHA et nonce. Le nonce

@@ -25,7 +25,7 @@ try{
   const controls=p=>page.evaluate(p=>window.__FLAME_LAB_TEST_API__.setVolumeControls(p),p);
   const frames=n=>page.evaluate(n=>new Promise(resolve=>{let left=n;const tick=()=>--left<=0?resolve():requestAnimationFrame(tick);requestAnimationFrame(tick);}),n);
   const command=async label=>{await page.keyboard.press('Meta+k');await page.getByRole('searchbox',{name:'Rechercher une commande'}).fill(label);await page.getByRole('option').filter({hasText:label}).click();};
-  await page.goto('http://127.0.0.1:5199/?quality=safe',{waitUntil:'domcontentloaded'});await ready();
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe',{waitUntil:'domcontentloaded'});await ready();
   const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();await command('Mode Expert');
   await page.evaluate(async url=>{const {VolumeFireEngine}=await import(url),original=VolumeFireEngine.prototype.applyControls;VolumeFireEngine.prototype.applyControls=function(...args){window.__framingEngine=this;return original.apply(this,args);};},report.engineModuleUrl);
   const leavePresentation=async()=>{if(await page.locator('.app-shell[data-presentation="true"]').count())await page.keyboard.press('Escape');};

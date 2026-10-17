@@ -12,7 +12,7 @@ const r={method:'native-stable-transport-label-layout-v1',buildId:build.identity
 for(const quality of ['safe','balanced']){
  const userData=await mkdtemp(join(tmpdir(),'flame-transport-layout-'));let app;const c={quality,widths:[]};r.cases.push(c);
  try{
-  app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
+  app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
   const page=await app.firstWindow();page.on('pageerror',e=>r.errors.push(e.message));
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1280,900));
   const s=await prepareNativeSourceSession(page,quality,'torche');await verifyRendererForCampaign(page,build);c.source=s.source;

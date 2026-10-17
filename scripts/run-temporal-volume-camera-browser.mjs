@@ -13,7 +13,7 @@ try{
   });
   page.on('pageerror',e=>report.errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error'&&/WebGPU|pipeline|device.?lost|validation/i.test(m.text()))report.errors.push(m.text());});
-  await page.goto('http://127.0.0.1:5199/?quality=safe');
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe');
   await page.waitForFunction(()=>window.__FLAME_LAB_TEST_API__?.getState().status.phase==='ready');
   const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
   report.moduleUrl=await page.evaluate(async observedModuleUrl=>{

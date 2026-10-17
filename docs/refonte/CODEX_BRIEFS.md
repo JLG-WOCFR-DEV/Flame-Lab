@@ -294,14 +294,12 @@
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.
 
-**Fichiers.**
-- `index.html`, `next.html`, `legacy.html` (nouveau) ;
-- `vite.config.ts` : entrées multipage relatives à la racine Vite (`config.root`), jamais un chemin absolu du dépôt, car `scripts/test-build-provenance.mjs` réutilise cette configuration avec une autre racine ;
-- `electron/**` et `scripts/check-electron-shell.mjs` (contrats de l'entrée) ;
-- `AGENTS.md`, `README.md`, `START_HERE.md`, `project-status.json`, `docs/README.md`, `scripts/check-doc-contracts.mjs` ;
-- `scripts/test-app-*.mjs`, `scripts/refonte/perf-campaign.mjs` (URL par défaut uniquement) ;
-- tout script `scripts/*.mjs` (dont `scripts/run-*.mjs`) qui charge l'app legacy par une URL ou un chemin codé en dur : **uniquement** la cible d'URL (`/` ou `index.html` → `legacy.html`), sans autre changement de contrat ;
-- `package.json` (scripts).
+**Fichiers (périmètre élargi : la bascule est transversale).**
+- **Autorisé** : tout fichier d'entrée, de build, de provenance (`scripts/build-provenance/**`), d'Électron, de configuration, de script (`scripts/**`), de test et de documentation nécessaire à la bascule, y compris `vite.config.ts`, `package.json` et les fichiers HTML racine.
+- **Interdit** : le code d'exécution du cœur et du legacy (`src/core/**`, `src/volume/**`, `src/simulation/**`, `src/components/**`, `src/hooks/**`, `src/liquids/**`, `src/app/**` hors point d'entrée).
+- Contrainte `vite.config.ts` : entrées multipage relatives à la racine Vite (`config.root`), jamais un chemin absolu du dépôt, car `scripts/test-build-provenance.mjs` réutilise cette configuration avec une autre racine.
+- Pour les scripts de campagne legacy, ne changer que la cible d'URL (`/` ou `index.html` → `legacy.html`).
+- Cette règle remplace la règle commune n° 2 pour ce lot uniquement.
 
 **À faire.**
 1. `index.html` charge le studio (`src/app/main.tsx`). L'ancienne entrée legacy devient `legacy.html` (`src/main.tsx`, inchangé). `next.html` devient un alias qui redirige vers `/` en conservant query et hash : les liens de partage C6 doivent continuer de marcher.

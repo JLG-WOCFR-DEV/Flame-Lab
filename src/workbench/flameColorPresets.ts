@@ -13,4 +13,6 @@ export const FLAME_COLOR_PRESETS = [
 ] as const satisfies readonly { id: string; label: string; patch: Partial<VolumeControls> }[];
 
 export const WOOD_COLOR_LOOK = FLAME_COLOR_PRESETS[1].patch;
+/** Reviewed on the finite wood recipes; source dose and intensity stay authored. */
+export const WOOD_FIRE_SCENE_LOOK = { ...WOOD_COLOR_LOOK, glowSpread: 5, volumeEmissionGain: 8 } as const;
 export const TORCH_COLOR_LOOK = { ...WOOD_COLOR_LOOK, embers: .2, flameBlueStrength: .3, sootStrength: .2 } as const;

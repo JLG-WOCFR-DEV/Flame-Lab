@@ -7,7 +7,7 @@ import { SCENE_LIBRARY_ASSETS } from './sceneLibraryAssets.ts';
 import { sha256Hex } from '../scene/checksum.ts';
 import { VOLUME_SCENE_SCHEMA_VERSION } from '../scene/sceneDocument.ts';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality.ts';
-import { WOOD_COLOR_LOOK } from './flameColorPresets.ts';
+import { WOOD_FIRE_SCENE_LOOK } from './flameColorPresets.ts';
 
 export type SceneLibraryId = keyof typeof SCENE_LIBRARY_ASSETS;
 export interface SceneLibraryEntry {
@@ -133,7 +133,7 @@ export function createSceneLibrarySnapshot(
     temporalDenoise: VOLUME_QUALITY_PROFILES[quality].defaultTemporalDenoise,
     temporalDenoiseDamp: 0.84, sharpen: false,
     teapotEmissive: 0, pointLightIntensity: 8, flickerAmount: 1, keyLightIntensity: 65,
-    ...(entry.id === 'bois' ? { ...WOOD_COLOR_LOOK, bloom: quality !== 'low' } : {}),
+    ...(entry.id === 'bois' ? { ...WOOD_FIRE_SCENE_LOOK, bloom: quality !== 'low' } : {}),
   };
   const settings = {
     ...createEmitterSettingsFromControls(controls),

@@ -43,7 +43,7 @@ try {
     await ready();
     await page.waitForFunction(id => window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters[0]?.id === id,
       sourceMode ? sourceRecipeEmitterId(entry.id) : `scene-${entry.id}-v${entry.assetVersion ?? 1}`);
-    const cameras=await page.evaluate(async()=>({live:window.__orderEngine.getCameraPose(),bookmark:(await import('/src/workbench/cameraBookmarks.ts')).loadCameraBookmarks().volume.a}));
+    const cameras=await page.evaluate(async()=>{const e=window.__orderEngine;return {live:e.getCameraPose(),bookmark:(await import('/src/workbench/cameraBookmarks.ts')).loadCameraBookmarks().volume.a,render:{toneMapping:e.renderer.toneMapping,outputTransform:e.renderPipeline.outputColorTransform,bloom:Boolean(e.bloomPass),bloomScale:e.bloomPass?.getResolutionScale()??null,gamma:e.uEmissionGamma.value,gain:e.uVolumeEmissionGain.value,glow:e.uFireGlowSpread.value,intensity:e.uFireIntensity.value}};});
     const expected=sourceMode?sourceRecipeCamera(entry.id):entry.camera;
     for(const actual of [cameras.live,cameras.bookmark]){for(const axis of ['position','target'])for(let i=0;i<3;i++)assert(Math.abs(actual[axis][i]-expected[axis][i])<1e-5,entry.id+': live/recipe A camera '+axis);assert.equal(actual.fov,expected.fov);}
     (report.recipeCameras??=[]).push({id:entry.id,...cameras});

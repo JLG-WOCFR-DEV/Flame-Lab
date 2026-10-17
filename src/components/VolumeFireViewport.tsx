@@ -526,7 +526,6 @@ function useVolumeFireRuntime({
       if (typeof engine.igniteAllEmitters === 'function') {
         engine.igniteAllEmitters();
       }
-      engine.resetCameraPose();
       return typeof engine.getEmitterSceneInfo === 'function'
         ? engine.getEmitterSceneInfo() as unknown as VolumeEmitterSceneInfo
         : scene;

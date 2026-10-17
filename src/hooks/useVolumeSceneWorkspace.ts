@@ -51,6 +51,7 @@ import { recordRuntimeEvent } from '../diagnostics/runtimeProfiler';
 import {
   BALANCED_VOLUME_CONTROLS,
   createDefaultVolumeSceneControls,
+  DEFAULT_VOLUME_SCENE_CAMERA,
   createVolumeHistoryRestoreDocument,
   createVolumeSceneExportFileName,
   createVolumeWorkspaceDocument,
@@ -1109,6 +1110,7 @@ export function useVolumeSceneWorkspace({
       setRequestedRealism(DEFAULT_VOLUME_REALISM);
       const info = viewportRef.current?.createDefaultScene(controls);
       if (info) setEmitterScene(info);
+      viewportRef.current?.applyCameraPose(DEFAULT_VOLUME_SCENE_CAMERA);
       const camera = viewportRef.current?.getCameraPose();
       if (camera) seedRecipeCameraBookmarkA(camera);
       issueEmitterCommand({ kind: 'ignite-all' });

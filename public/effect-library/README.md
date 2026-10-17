@@ -27,6 +27,7 @@ fallback si l’image manque.
 Les six autres effets ont été recapturés après recalibrage le 17 octobre 2026.
 Torche, Brasier et Foyer ont ensuite été recapturés avec leurs vues rapprochées ;
 les quatre autres cartes gardent leurs médias et leurs reçus.
+Foyer a ensuite été recapturé seul pour son cœur plus lumineux, à source et intensité inchangées.
 La Bougie conserve ses deux médias et son reçu, retenus par l’utilisateur.
 Le build d’en-tête historique et les `captureBuild` par entrée gardent leur
 portée d’origine ; `latestCaptureBuild` identifie la nouvelle série avant

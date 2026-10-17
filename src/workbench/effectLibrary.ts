@@ -8,7 +8,7 @@
 import type { VolumeControls } from '../types.ts';
 import { EFFECT_RECIPE_FRAMING } from './effectRecipeFraming.ts';
 import { CANDLE_RECIPE } from './candleRecipe.ts';
-import { WOOD_COLOR_LOOK } from './flameColorPresets.ts';
+import { WOOD_COLOR_LOOK, WOOD_FIRE_SCENE_LOOK } from './flameColorPresets.ts';
 
 export type EffectLibraryCategory = 'fire' | 'smoke';
 export type EffectLibraryFilter = 'all' | EffectLibraryCategory;
@@ -107,7 +107,7 @@ export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
     spawn: 'ground-flame',
     base: 'default',
     patch: { surfaceEmissionRate: 1.35, fireLifespan: 1.15, buoyancy: 5.5, windStrength: 1.5,
-      ...WOOD_COLOR_LOOK, fireIntensity: 24, keyLightIntensity: 65, teapotEmissive: 0 },
+      ...WOOD_FIRE_SCENE_LOOK, fireIntensity: 24, keyLightIntensity: 65, teapotEmissive: 0 },
   },
   {
     id: 'braise',

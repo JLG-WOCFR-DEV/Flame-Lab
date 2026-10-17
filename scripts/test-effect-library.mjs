@@ -143,7 +143,7 @@ assert.equal(withoutNeutralColour, capturedBaseConfig.toString('utf8'),
 for (const entry of EFFECT_LIBRARY) {
   const recorded = sidecar.entries.find((item) => item.id === entry.id);
   const candle=entry.id==='bougie';
-  const gainById={bougie:32,torche:32,brasier:16,foyer:4};
+  const gainById={bougie:32,torche:32,brasier:16,foyer:8};
   assert.equal(entry.patch?.volumeEmissionGain ?? 1,gainById[entry.id]??1,'Each recipe keeps its reviewed visual brightness');
   assert.equal(entry.patch?.studioAmbient ?? 1,candle ? .05 : 1,'Each card keeps its captured studio');
   assert.equal(entry.patch?.miniatureDomain ?? false,candle,'Only the candle uses miniature bounds');

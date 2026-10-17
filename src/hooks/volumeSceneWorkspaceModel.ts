@@ -14,6 +14,7 @@ import type {
 import type { VolumeRealismModelId } from '../interactions/realism';
 import { FLAME_LAB_VERSION } from '../version';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
+import { WOOD_COLOR_LOOK } from '../workbench/flameColorPresets';
 
 export const EMPTY_VOLUME_EMITTER_SCENE: VolumeEmitterSceneInfo = {
   emitters: [],
@@ -147,12 +148,18 @@ export function createVolumeSceneExportFileName(
   return `flame-lab-scene-${stamp}${includeFields ? '-avec-champs' : ''}${VOLUME_SCENE_BUNDLE_EXTENSION}`;
 }
 
+export const DEFAULT_VOLUME_SCENE_CAMERA = {
+  position: [4.5, 3.4, 8.5], target: [0, 3, 0], fov: 40, freeFly: false,
+} as const;
+
 export function createDefaultVolumeSceneControls(
   quality: VolumeQuality,
 ): VolumeControls {
   const controls = controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, quality);
   return {
     ...controls,
+    ...WOOD_COLOR_LOOK,
+    bloom: quality !== 'low',
     emissionEnabled: true,
     paused: false,
     debugView: 'beauty',
@@ -163,6 +170,8 @@ export function createDefaultVolumeSceneControls(
     temperature: Math.max(controls.temperature, 10),
     fireIntensity: Math.max(controls.fireIntensity, 36),
     showDomainBounds: false,
+    showEmitterMeshes: false,
+    isolateVolumeBackground: true,
   };
 }
 

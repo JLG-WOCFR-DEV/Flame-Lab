@@ -84,6 +84,17 @@
     }
   },
   "validation": {
+    "coreColour20261017": {
+      "status": "three-reference-scene-colour-go-native-and-media-pass-global-bloom-detail-open",
+      "runtimeSourceSha256": "958e7e9062af87146445b3274e5639f21fd40ea1060ab5a21b7e73485807a36a",
+      "change": "New default adopts reviewed manual Wood gamma2.4/blue0/soot0.5/peak4500/AgX/gain4/glow4.2 plus isolated volume background, hidden disk and wider40deg camera. Finite Wood/Foyer use gain8/glow5 with unchanged intensity24 and same simulation/source dose. Manual Wood unchanged; accepted Candle unchanged.",
+      "comparison": "A/C from held-field r4, B from r5, same source85e26d07;6pairs/exact rollbacks at3/6s. A and B visibly improved, C controls identical. Failed5500 request retained, existing4500 bound kept; grey contrast0.5 and weak candidates rejected.",
+      "native": "3quality defaults x preceding Panache/Candle/Vortex, actual AgX/gamma/gain/glow/intensity and A bookmarks;3default+3guided+7effect portable JSON1/bundle2 pairs and imports, histories,6oldA/A and pre-fix default file exact. Low no bloom.",
+      "performance": "Full1279x852canvas,40steps/0.42,10s599intervals:59.88medianfps,p9518.3to18.4ms,mean16.682805to16.677963ms. Consecutive live windows3.13to13.14/13.27to23.28; current new default3.01to13.02 also59.88/p9518.4. Shared machine, no isolated causal cost.",
+      "media": "Only Foyer2WebP/48decoded distinct frames recaptured;12other media and6receipts including Candle exact. Total532586bytes; capture5d6825a5/source8e57fa81, published958e7e90.",
+      "evidence": "artifacts/plan-codex-2026-10-16/2.3/core-colour-release/core-review.json",
+      "limits": "Reference colour2.3GO; global AgX/profile bloom and detail2.2, startup<3s, final baseline/docs/version proposal and Windows open. No shader, serialized default, format11/1/2/API10, source simulation, version or normal-frame readback change."
+    },
     "newSceneIsolation20261017": {
       "status": "new-scene-order-source-profile-camera-native-pass-colour-open",
       "runtimeSourceSha256": "85e26d071a9f0a56bab4144356d6fb73f989d1d74e124e4e0965f7a90ae524ca",

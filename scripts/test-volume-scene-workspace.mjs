@@ -242,9 +242,10 @@ assert.equal(defaultSceneControls.surfaceEmissionRate, 1.35);
 for(const tier of ['low','safe','balanced']){
   const c=createDefaultVolumeSceneControls(tier),p=VOLUME_QUALITY_PROFILES[tier];
   assert.equal(c.raySteps,p.defaultRaySteps);assert.equal(c.renderScale,p.defaultRenderScale);
-  assert.equal(c.temporalDenoise,p.defaultTemporalDenoise);assert.equal(c.bloom,p.defaultBloom);
+  assert.equal(c.temporalDenoise,p.defaultTemporalDenoise);assert.equal(c.bloom,tier!=='low');
   assert.equal(c.miniatureDomain,false);assert.deepEqual(c.flowForces,[]);
-  for(const key of ['domainWidth','domainHeight','domainDepth','velocityDamping','turbulenceFrequency','studioAmbient','volumeEmissionGain'])assert.equal(c[key],DEFAULT_VOLUME_CONTROLS[key],key);
+  for(const key of ['domainWidth','domainHeight','domainDepth','velocityDamping','turbulenceFrequency','studioAmbient'])assert.equal(c[key],DEFAULT_VOLUME_CONTROLS[key],key);
+  assert.equal(c.volumeEmissionGain,4);assert.equal(c.toneMapper,'agx');assert.equal(c.emissionGamma,2.4);assert.equal(c.isolateVolumeBackground,true);assert.equal(c.showEmitterMeshes,false);
 }
 assert.equal(sourceControls.emissionEnabled, DEFAULT_VOLUME_CONTROLS.emissionEnabled);
 

@@ -250,8 +250,10 @@
     "integration-example:qa": "node scripts/run-integration-example-browser.mjs",
     "flame-bounds-fusion:campaign": "node scripts/run-flame-bounds-fusion-browser.mjs",
     "scene-takes:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-scene-takes.mjs",
-    "app:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-parameters.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-lifecycle.mjs",
-    "app:browser": "node scripts/test-app-browser.mjs"
+    "app:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-parameters.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-lifecycle.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-persistence.mjs",
+    "app:browser": "node scripts/test-app-browser.mjs",
+    "app:studio": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-studio.mjs",
+    "app:explosion": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-explosion.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

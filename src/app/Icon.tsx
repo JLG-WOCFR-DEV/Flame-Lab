@@ -1,6 +1,6 @@
 import type { ToolId } from '../core/tools.ts';
 
-export type IconName = ToolId | 'sliders' | 'close' | 'more' | 'reset' | 'flame';
+export type IconName = ToolId | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo';
 const paths: Record<IconName, string> = {
   none: 'M12 3a9 9 0 1 0 9 9M12 3v5m0-5 4 3M8 12a4 4 0 1 0 4-4',
   lance: 'm3 16 5-5 5 5-5 5zm6-6 3-3m2 6 3-3m-3-7c4 0 2 4 6 4-3 1-1 5-5 5',
@@ -14,6 +14,8 @@ const paths: Record<IconName, string> = {
   more: 'M5 11v2m7-2v2m7-2v2',
   reset: 'M3 10a9 9 0 1 1 1 7M3 4v6h6',
   flame: 'M12 2c2 6 7 7 7 13a7 7 0 0 1-14 0c0-3 2-6 4-8 0 4 2 5 2 5s3-3 1-10Z',
+  share: 'M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8',
+  photo: 'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
 };
 
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {

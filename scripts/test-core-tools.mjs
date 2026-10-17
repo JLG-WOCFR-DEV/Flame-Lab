@@ -107,6 +107,25 @@ test('gas stays cold and the existing CPU heat gate permits visual ignition', ()
   assert.ok(reactCell({ ...cell, heat: 1 }, DEFAULT_COMBUSTION, dt).reaction > 0, 'contact with hot visual field');
 });
 
+test('blast visual puff has a bounded source footprint and reduced dose across recipes', () => {
+  for (const preset of PRESETS) {
+    const h = preset.worldHeight;
+    const [puff] = createToolBrushes('explosion', { ...aim, domainHeight: h }, 1);
+    assert.ok(2 * puff.radius + puff.softness <= h * 0.17, 'compact hot source including smooth edge');
+    assert.ok(puff.fuelRate <= 22 && puff.fuelRate > 0, 'bounded positive fuel rate');
+    assert.ok(puff.heat <= 1.2 && puff.heat > DEFAULT_COMBUSTION.ignitionHeat, 'pilot remains above the visual ignition gate');
+    // CPU source support/dose only; the resulting GPU plume height is visual QA.
+    const relativeDose = puff.fuelRate * puff.radius ** 3 / (35 * (h * 0.09) ** 3);
+    assert.ok(relativeDose < 0.25, 'integrated source proxy below 25% of the saturating puff');
+    const blast = createToolBrushes('explosion', { ...aim, domainHeight: h }, 8);
+    for (const force of blast.slice(1)) {
+      assert.ok(force.strength <= h * 15, 'radial impulse does not fling the hot puff through the domain');
+      const reach = Math.hypot(...force.a.map((v, i) => v - aim.point[i])) + force.radius + force.softness / 2;
+      assert.ok(2 * reach <= h * 0.35 + 1e-12, 'radial source support stays compact');
+    }
+  }
+});
+
 test('continuous tools ramp up/down and finish release in simulated time', () => {
   for (const tool of ['lance', 'souffle', 'eau', 'gaz']) {
     const session = createToolSession();

@@ -394,3 +394,35 @@ un NO-GO de coût. Il borne le segment à la profondeur opaque depuis la caméra
 y compris dedans, sans nouvelle texture/passe ni readback par frame.
 L’état API `active` reste celui de l’optique de durée de vie.
 [Preuves, rollback et limites R2c](./PROTOTYPE_PROFONDEUR_R2C_2026_10_10.md).
+
+
+## Eau visuelle et vapeur prescrite
+
+Le geste Eau créé par l’interface porte `waterResponse: visual-water-steam-v1`.
+L’absence de cette extension garde les capsules historiques. La réponse neuve
+agit sur les pas simulés : l’enveloppe des sources touchées décroît, puis le
+lifecycle existant poursuit leur arrêt. Un identifiant de cible éloignée ne
+suffit pas ; le point doit aussi atteindre les bornes d’émission.
+
+Une source chaude encore active ou les braises CPU connues peuvent produire une
+bouffée ; un sol froid n’en produit pas. Huit bouffées au maximum émettent de la
+densité neutre et une très faible température durant 0,4 s, sans carburant ni
+nouvelle vie de flamme. Elles partagent les huit capsules du resolve existant,
+après les gestes de l’utilisateur. Une impulsion radiale utilise l’advection
+avec forces déjà présente ; aucun resolve atomique supplémentaire. Les forces
+auteur restent prioritaires dans les huit emplacements. Si elles occupent
+les huit places, la vapeur apparaît sans impulsion supplémentaire.
+
+La densité froide reçoit un éclairage blanc local prescrit pendant 1,2 s.
+Le bord reprend la texture R8 de détail possédée par le moteur ; ce réglage ne
+change aucun champ, aucune géométrie et aucune lumière de la scène. Les horloges,
+la cadence et les impulsions dépendent du temps simulé. Le bake intramoteur
+capture cet état CPU, puis reconstruit les uniformes avec des places inactives
+neutres ; la sauvegarde portable ne contient pas ce geste transitoire.
+
+Le libellé reste « Étouffe visuellement — pas une extinction physique ».
+Il s’agit de VFX prescrits : ni vaporisation thermodynamique, ni transfert de
+chaleur gaz/solide, ni transport liquide sur les objets. La flaque et le
+refroidissement local antérieurs sont conservés. Désactiver les interactions,
+réinitialiser ou remplacer la scène retire ces états ; aucune lecture de champ
+GPU n’est ajoutée à la boucle normale.

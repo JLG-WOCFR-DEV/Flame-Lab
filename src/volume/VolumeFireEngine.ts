@@ -89,6 +89,7 @@ import {
 } from '../interactions/fuelReactionModel';
 import { createFlameUniforms, createFlamePasses, createFlameExpansionPasses, setTransientFlameOptions } from './engine/volumeFlameOps';
 import { createFlowForceUniforms, setAuthoredFlowForces, applyAuthoredFlowForceNode } from './engine/volumeFlowForceOps';
+import {createSteamAppearanceUniforms,syncSteamAppearance} from './engine/volumeSteamAppearance';
 import { createFlameBoundsDyePass } from './engine/volumeFlameBoundsFusionOps';
 import { invalidateFlameOpticalField, setTransientFlameRenderOptions } from './engine/volumeFlameOpticalOps';
 import { FLAME_LAB_VERSION } from '../version';
@@ -534,6 +535,7 @@ class VolumeFireEngineImpl {
     this.commitAdvectedDyePass = null;
     this.interactionStrokeQueue = [];
     this.interactionSustainStroke = null;
+    this.waterSteam = null;
     this.matchInteraction = null;
     this.matchPresentation = null;
     this.matchPreparation = null;
@@ -996,6 +998,7 @@ class VolumeFireEngineImpl {
   createUniforms() {
     createFlameUniforms(this);
     createFlowForceUniforms(this);
+    createSteamAppearanceUniforms(this);
     createDirectionalSourceUniforms(this);
     const controls = this.controlsSnapshot;
     this.uVolumeWorldSize = uniform(this.volumeWorldSize.clone());
@@ -2544,6 +2547,8 @@ class VolumeFireEngineImpl {
       const interactionTemperatureRemoved = float(0).toVar();
       const interactionFuelAdded = float(0).toVar();
       const interactionFuelRemoved = float(0).toVar();
+      const steamDensityAdded = float(0).toVar();
+      const steamTemperatureAdded = float(0).toVar();
       if (interactionStorage && interactionCount) {
         for (let capsuleIndex = 0; capsuleIndex < MAX_INTERACTION_CAPSULES; capsuleIndex += 1) {
           If(interactionCount.greaterThan(capsuleIndex), () => {
@@ -2601,6 +2606,11 @@ class VolumeFireEngineImpl {
               interactionTemperatureAdded.addAssign(dose.mul(float(210).add(core.mul(90))));
               interactionFuelAdded.addAssign(dose.mul(float(24).add(float(1).sub(plume).mul(8))));
             });
+            If(kind.greaterThan(4.5).and(kind.lessThan(5.5)), () => {
+              // Prescribed cold neutral smoke; no fuel or flame-life seed.
+              steamDensityAdded.addAssign(dose.mul(10));
+              steamTemperatureAdded.addAssign(dose.mul(.04));
+            });
           });
         }
 
@@ -2628,6 +2638,7 @@ class VolumeFireEngineImpl {
         .add(densityAdded)
         .add(slotDensity)
         .add(interactionDensityAdded)
+        .add(steamDensityAdded)
         .add(floorFilmDensity)
         .sub(interactionDensityRemoved)
         .max(0)
@@ -2636,6 +2647,7 @@ class VolumeFireEngineImpl {
         .add(temperatureAdded)
         .add(slotTemperature)
         .add(interactionTemperatureAdded)
+        .add(steamTemperatureAdded)
         .add(floorFilmTemperature)
         .sub(interactionTemperatureRemoved)
         .clamp(0, 12)
@@ -2652,7 +2664,7 @@ class VolumeFireEngineImpl {
         If(heatInjected.greaterThan(0).and(centerSolid.lessThan(0.995)), () => source.assign(1));
         textureStore(this.flameSource, coord, vec4(source, 0, 0, 0)).toWriteOnly();
       });
-      const anyInject = densityAdded.add(slotDensity).add(interactionDensityAdded).add(floorFilmDensity);
+      const anyInject = densityAdded.add(slotDensity).add(interactionDensityAdded).add(steamDensityAdded).add(floorFilmDensity);
       If(anyInject.greaterThan(0), () => {
         nextAge.assign(mix(
           advected.b,
@@ -4397,6 +4409,7 @@ class VolumeFireEngineImpl {
   }
 
   updateTemporalUniforms(time) {
+    syncSteamAppearance(this,time);
     this.uTime.value = time % 1000;
     for (const record of this.emitters.values()) {
       // Global autoRotateEmitter is the campaign/UI kill switch. Per-emitter
@@ -5400,6 +5413,8 @@ class VolumeFireEngineImpl {
     this.rigidMotionCampaignGeneration += 1;
     this.stopScriptedRigidMotion({ restoreBase: true, announce: false });
     this.discardInteractionCapsules();
+    this.waterSteam = null;
+    this.transientFlowForces = [];
     this.resetInteractionParticles();
     invalidateFlameOpticalField(this);
     this.renderer.compute(this.clearFlamePass);

@@ -28,6 +28,10 @@ const held={schemaVersion:1,id:'held',kind:'flamethrower',startedAtSimulationTim
 const jet=await createSceneConfiguration(snapshot,look,held);assert.equal(jet.configuration.heldInteraction.startedAtSimulationTime,0);assert.equal(held.startedAtSimulationTime,15);await decodeSceneConfiguration(jet.json,jet.bundle,controls);
 const enhanced=await createSceneConfiguration(snapshot,look,{...held,flamethrowerEnvelope:'smooth-flamethrower-v1',cameraShake:true});
 const enhancedRead=await decodeSceneConfiguration(enhanced.json,enhanced.bundle,controls);
+const water=await createSceneConfiguration(snapshot,look,{...held,kind:'water',waterResponse:'visual-water-steam-v1'});
+const waterRead=await decodeSceneConfiguration(water.json,water.bundle,controls);
+assert.equal(waterRead.configuration.heldInteraction.waterResponse,'visual-water-steam-v1');
+for(const patch of[{waterResponse:'future'},{kind:'ignition'}]){const c=structuredClone(water.configuration);Object.assign(c.heldInteraction,patch);assert.throws(()=>parseSceneConfiguration(c));}
 assert.equal(enhancedRead.configuration.heldInteraction.flamethrowerEnvelope,'smooth-flamethrower-v1');assert.equal(enhancedRead.configuration.heldInteraction.cameraShake,true);
 for(const patch of [{flamethrowerEnvelope:'future'},{cameraShake:1},{kind:'water',flamethrowerEnvelope:'smooth-flamethrower-v1'}]){
  const c=structuredClone(enhanced.configuration);Object.assign(c.heldInteraction,patch);assert.throws(()=>parseSceneConfiguration(c));

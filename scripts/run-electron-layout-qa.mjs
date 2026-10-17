@@ -133,7 +133,7 @@ try {
     .ariaSnapshot();
   assert.match(interactionToolbarAria, /toolbar "Interactions avec les objets"/);
   assert.match(interactionToolbarAria, /button "Sélection et caméra"/);
-  assert.match(interactionToolbarAria, /button "Eau — Flaque visuelle et refroidissement, sans extinction physique"/);
+  assert.match(interactionToolbarAria, /button "Eau — Étouffe visuellement — pas une extinction physique"/);
   const waterTool = interactionPalette.locator('[data-tool="water"]');
   await waterTool.click();
   assert.equal(await waterTool.getAttribute('aria-pressed'), 'true');

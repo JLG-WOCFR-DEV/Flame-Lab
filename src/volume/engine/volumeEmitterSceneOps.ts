@@ -686,6 +686,8 @@ export const volumeEmitterSceneOps = {
 
   clearEmitterScene(this: VolumeEngineCoreHost, { announce = false }: { announce?: boolean } = {}) {
     this.assertAlive();
+    this.waterSteam=null;
+    this.transientFlowForces=[];
     this.emitterLoadGeneration += 1;
     safeDispose(this.dragControls);
     this.dragControls = undefined;

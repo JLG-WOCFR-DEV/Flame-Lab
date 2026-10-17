@@ -46,7 +46,7 @@ const TOOL_ITEMS: readonly {
   { id: 'select', label: 'Sélection', icon: 'pointer', tip: 'Sélection et caméra' },
   { id: 'ignition', label: 'Allumer', icon: 'flame', tip: 'Allumer un objet ou le carburant au sol' },
   { id: 'match', label: 'Allumette', icon: 'spark', tip: 'Allumette — Approcher une petite flamme VFX ; molette pour sa hauteur.' },
-  { id: 'water', label: 'Eau', icon: 'droplet', tip: 'Eau — Flaque visuelle et refroidissement, sans extinction physique' },
+  { id: 'water', label: 'Eau', icon: 'droplet', tip: 'Eau — Étouffe visuellement — pas une extinction physique' },
   { id: 'liquid-fuel', label: 'Carburant', icon: 'beaker', tip: 'Carburant — Déposer un film visible au sol. Il ne s’enflamme pas tout seul.' },
   { id: 'flamethrower', label: 'Lance', icon: 'spray', tip: 'Lance — Maintenir pour projeter un jet enflammé vers la cible.' },
 ] as const;

@@ -50,6 +50,8 @@ import { ambientEmberWorldDiameter } from '../../interactions/ambientEmbers.ts';
 import { syncWoodVfxSources } from '../woodVfxSourceOps.ts';
 import { beginFlamethrowerGesture, releaseFlamethrowerGesture, flamethrowerStrength,
   FLAMETHROWER_ENVELOPE_METHOD, FLAMETHROWER_SPARK_INTERVAL } from '../../interactions/flamethrowerGesture.ts';
+import {appendSteamCapsules,WATER_STEAM_METHOD} from '../../interactions/waterSteam.ts';
+import {advanceWaterSteam,prepareWaterSteam} from './volumeWaterSteamOps.ts';
 
 export interface VolumeInteractionCapsuleState {
   method: 'volume-interaction-capsule-runtime-v2';
@@ -211,6 +213,7 @@ function uploadPackedCapsules(host: VolumeEngineCoreHost): boolean {
   const gesture = host.flamethrowerGesture;
   const packed = packInteractionCapsules(activeInteractionStrokes(host), MAX_INTERACTION_CAPSULES,
     gesture ? { strokeId: gesture.strokeId, strength: flamethrowerStrength(gesture, host.simulationTime) } : undefined);
+  appendSteamCapsules(packed,host.waterSteam,host.simulationTime);
   const attribute = host.interactionCapsuleAttribute;
   if (!attribute || !host.uInteractionCapsuleCount || packed.count === 0) return false;
   const target = attribute.array;
@@ -366,6 +369,8 @@ export const volumeInteractionOps = {
   },
 
   clearInteractionCapsuleBuffer(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    this.waterSteam=null;
+    if(this.transientFlowForces)this.transientFlowForces=this.transientFlowForces.filter(force=>!force.id.startsWith('water-steam-'));
     this.floorFilmPresentation?.dispose();
     this.floorFilmPresentation = null;
     this.interactionWarmupGeneration += 1;
@@ -468,6 +473,7 @@ export const volumeInteractionOps = {
           this.interactionVelocityCommitPass,
           this.combustFuelPass,
           this.commitAdvectedDyePass,
+          this.advectVelocityForcePass,
         ].filter(Boolean);
         if (extraPasses.length > 0) this.renderer.compute(extraPasses, 0);
         await this.device.queue.onSubmittedWorkDone();
@@ -538,6 +544,8 @@ export const volumeInteractionOps = {
 
   /** A scene replacement must not inherit a pending gesture or its markers. */
   resetSceneInteractionFeedback(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    this.waterSteam=null;
+    if(this.transientFlowForces)this.transientFlowForces=this.transientFlowForces.filter(force=>!force.id.startsWith('water-steam-'));
     this.resetMatchSource?.();
     volumeInteractionOps.discardInteractionCapsules.call(this);
     volumeInteractionOps.resetInteractionParticles.call(this);
@@ -701,13 +709,17 @@ export const volumeInteractionOps = {
     } else if (hasSustain) {
       this.interactionCapsuleAppliedPointCount += 1;
     }
-    if (!hasSustain && this.interactionStrokeQueue.length === 0) {
+    if (!hasSustain && this.interactionStrokeQueue.length === 0 && !this.waterSteam?.puffs.length) {
       return volumeInteractionOps.discardInteractionCapsules.call(this);
     }
     if (!uploadPackedCapsules(this)) {
       return volumeInteractionOps.discardInteractionCapsules.call(this);
     }
     return capsuleState(this);
+  },
+
+  prepareWaterSteamStep(this:VolumeEngineCoreHost,dt:number):void {
+    if(advanceWaterSteam(this,dt))uploadPackedCapsules(this);
   },
 
   releaseInteractionSustain(this: VolumeEngineCoreHost, options: { immediate?: boolean } = {}): VolumeInteractionCapsuleState {
@@ -773,6 +785,7 @@ export const volumeInteractionOps = {
       || (stroke.cameraShake !== undefined && typeof stroke.cameraShake !== 'boolean')) {
       return { ...capsuleState(this), outcome: 'rejected-invalid' };
     }
+    if(stroke.waterResponse!==undefined&&(stroke.waterResponse!==WATER_STEAM_METHOD||stroke.kind!=='water'))return{...capsuleState(this),outcome:'rejected-invalid'};
     if (stroke.targetEmitterId && !this.emitters.has(stroke.targetEmitterId)) {
       return { ...capsuleState(this), outcome: 'rejected-target' };
     }
@@ -822,6 +835,7 @@ export const volumeInteractionOps = {
       volumeInteractionOps.clearInteractionCapsuleBuffer.call(this);
       return { ...capsuleState(this), outcome: 'rejected-runtime' };
     }
+    if(stroke.waterResponse===WATER_STEAM_METHOD)prepareWaterSteam(this);
     if (!uploadPackedCapsules(this)) {
       return { ...capsuleState(this), outcome: 'rejected-invalid' };
     }

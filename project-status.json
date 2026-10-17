@@ -84,6 +84,18 @@
     }
   },
   "validation": {
+    "waterSteam20261017": {
+      "method": "visual-water-steam-v1",
+      "status": "opt-in-native-water-envelope-steam-bake-and-safe-cost-pass",
+      "source": "fixed-step CPU contact and envelope decay; cold density source 0.4s in existing eight-capsule resolve, no fuel/life seed; prescribed local white fill 1.2s using the owned R8 detail tile",
+      "forces": "eight authored plus transient slots total; only transient forces recycled, all eight author entries protected; full author quota retains vapor without extra impulse",
+      "native": "default, wood and retained candle at target3s/6s; actual held pointer four puffs, cold floor none, paused envelope unchanged, no gesture-time volume readbacks; three 2x3 boards reviewed and six historical A/A exact",
+      "bake": "fifteen native GPU resources and water/cadence/transient-force CPU state restored, presented image and twelve-step future exact; zero simulation readbacks during bake, all copies released",
+      "performance": "two 10s windows, shared machine, presentation1279x852: before59.88fps/p9518.3ms/mean16.6805ms, active59.88/p9518.4/mean16.6822ms (+0.010%); peak7 puffs; held engine source after real UI preparation, native pointer verified separately",
+      "formats": "scene10/autosave10/configuration1/bundle2 unchanged; optional held-water response validated, absent retains old capsules; portable transient gesture state not claimed",
+      "evidence": "artifacts/plan-codex-2026-10-16/4.4/",
+      "limits": "prescribed VFX, not physical extinction/evaporation or liquid flow over objects; general flame look, other profiles, full portable dynamic state and Windows/NVIDIA remain open"
+    },
     "materialConsumption20261017": {
       "method": "finite-material-vfx-source-v1",
       "status": "opt-in-native-cycle-and-portable-state-pass",

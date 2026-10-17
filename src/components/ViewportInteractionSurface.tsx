@@ -33,14 +33,14 @@ interface ViewportInteractionSurfaceProps {
 
 const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select' | 'match'>, string> = {
   ignition: 'Cliquez et maintenez sur un objet, le sol ou une flaque pour l’allumer. ⌥ ou clic droit contrôle la caméra.',
-  water: 'Tracez au sol pour laisser une flaque visuelle et refroidir. Pas d’extinction physique. ⌥ ou clic droit contrôle la caméra.',
+  water: 'Visez une source chaude : flaque et vapeur visuelles. Étouffe visuellement — pas une extinction physique. ⌥ ou clic droit contrôle la caméra.',
   'liquid-fuel': 'Tracez au sol : le film apparaît sous le curseur. Allumez-le ensuite pour que la flamme avance. ⌥ ou clic droit contrôle la caméra.',
   flamethrower: 'Cliquez et maintenez vers le sol ou un objet. Le jet part de la vue, reste collimaté, puis s’écrase à l’impact. ⌥ ou clic droit contrôle la caméra.',
 };
 
 const TOOL_LIVE_NOTICE: Record<Exclude<VolumeInteractionTool, 'select' | 'match'>, string> = {
   ignition: 'Chaleur locale en cours… Échap annule le geste et revient à Sélection.',
-  water: 'Flaque visuelle en cours… Échap annule le geste et revient à Sélection.',
+  water: 'Eau et vapeur visuelles… Échap annule le geste et revient à Sélection.',
   'liquid-fuel': 'Dépôt de carburant en cours… Échap annule le geste et revient à Sélection.',
   flamethrower: 'Jet en cours… Échap annule le geste et revient à Sélection.',
 };
@@ -253,6 +253,7 @@ export function ViewportInteractionSurface({
         ? flamethrowerStreamLength(nozzleOrHit, hit.point)
         : undefined,
       sustain: true,
+      ...(tool==='water'?{waterResponse:'visual-water-steam-v1' as const}:{}),
       ...(tool === 'flamethrower' ? { flamethrowerEnvelope: 'smooth-flamethrower-v1' as const,
         cameraShake: settings.cameraShake === true } : {}),
     });

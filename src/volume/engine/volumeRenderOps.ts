@@ -93,6 +93,7 @@ import { FLAME_DETAIL_SCALE, FLAME_DETAIL_RISE, sanitizeFlameDetail } from '../f
 import { FLAME_BLUE_RADIANCE } from '../flameColorModel';
 import { flameBlueMaskNode, flameDarkConeGainNode, flameGammaGainNode, flameSootAlbedoNode, flameSootMaskNode } from '../flameColorNodes';
 import { sampleFlameQuadratic } from './volumeFlameReconstructionOps';
+import {addSteamAppearanceNode} from './volumeSteamAppearance';
 
 /** Safe ray-start jitter as a fraction of stepSize. Full-step (1) is grainy. */
 export const SAFE_SPATIAL_JITTER = 0.4;
@@ -564,6 +565,7 @@ function createVolumeMaterial(host: VolumeRenderHost): void {
       // The historical expression is left untouched at gain one. This is
       // an artistic source brightness, not a physical energy conversion.
       If(host.uVolumeEmissionGain.notEqual(1), () => emissiveColor.mulAssign(host.uVolumeEmissionGain));
+      addSteamAppearanceNode(host,positionRay,density,temperature,emissiveColor);
       return emissiveColor;
     });
 

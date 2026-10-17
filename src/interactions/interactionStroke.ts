@@ -67,6 +67,8 @@ export interface InteractionStrokeV1 {
   sustain?: boolean;
   /** Missing preserves historical instant gesture behaviour. */
   flamethrowerEnvelope?: typeof FLAMETHROWER_ENVELOPE_METHOD;
+  /** Missing retains the historical water/whole-source bridge. */
+  waterResponse?: 'visual-water-steam-v1';
   cameraShake?: boolean;
 }
 
@@ -281,6 +283,7 @@ export function createInteractionStroke({
   streamLength,
   sustain,
   flamethrowerEnvelope,
+  waterResponse,
   cameraShake,
 }: {
   id: string;
@@ -295,6 +298,7 @@ export function createInteractionStroke({
   streamLength?: number;
   sustain?: boolean;
   flamethrowerEnvelope?: typeof FLAMETHROWER_ENVELOPE_METHOD;
+  waterResponse?: 'visual-water-steam-v1';
   cameraShake?: boolean;
 }): InteractionStrokeV1 | null {
   const firstPoint = quantizeWorldPoint(point);
@@ -316,6 +320,7 @@ export function createInteractionStroke({
     ...(jetLength !== undefined ? { streamLength: jetLength } : {}),
     ...(sustain ? { sustain: true } : {}),
     ...(kind === 'flamethrower' && sustain && flamethrowerEnvelope === FLAMETHROWER_ENVELOPE_METHOD ? { flamethrowerEnvelope } : {}),
+    ...(kind === 'water' && waterResponse === 'visual-water-steam-v1' ? { waterResponse } : {}),
     ...(kind === 'flamethrower' && cameraShake === true ? { cameraShake: true } : {}),
   };
 }

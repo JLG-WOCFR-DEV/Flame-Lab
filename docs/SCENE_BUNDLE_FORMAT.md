@@ -291,3 +291,13 @@ Le choix `controls.emissionReconstruction` est sauvegardé dans la scène v9 ; l
 ### Réserve visuelle portable — document v10
 
 Le document v10 peut ajouter `emitters[].materialVfxState` pour le mode prescrit `finite-material-vfx-source-v1`. Le stock, la carbonisation visuelle et l’horloge sont validés ensemble avant toute mutation du store. Le conteneur reste v2, ses chunks d’assets et de champs gardent leurs SHA-256 ; aucun payload GPU supplémentaire ne porte cette réserve CPU. Les lecteurs des documents 1–9 conservent les comportements antérieurs. Voir [sérialisation](./SCENE_SERIALIZATION_AND_PROFILE_MIGRATION.md).
+
+
+### Geste Eau dans une configuration de recette
+
+L’extension optionnelle `heldInteraction.waterResponse = visual-water-steam-v1`
+est acceptée uniquement pour un geste Eau dans la configuration JSON v1. Une
+méthode inconnue ou un autre outil est refusé avant restauration. Une recette
+redémarre ce geste à zéro ; le bundle v2 et le document 10 restent inchangés.
+Les bouffées et forces temporaires appartiennent au checkpoint de bake
+intramoteur, sans prétention de portabilité de ces états dynamiques.

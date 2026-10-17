@@ -2,6 +2,7 @@
 import { restoreInteractionParticlePool } from '../../interactions/interactionParticlePool.ts';
 import { ensureInteractionParticlePool } from './volumeInteractionOps';
 import { refreshFlameOpticalState } from './volumeFlameOpticalOps';
+import {syncSteamAppearance} from './volumeSteamAppearance.ts';
 import type * as THREE from 'three/webgpu';
 import type { EngineAny, VolumeEngineCoreHost } from './volumeEngineHost';
 type Host = VolumeEngineCoreHost & Record<string, EngineAny>;
@@ -10,6 +11,7 @@ const CPU_KEYS = [
   'timelineClearTriggered', 'timelineClearDispatchPending', 'hybridBudget',
   'interactionStrokeQueue', 'interactionSustainStroke', 'interactionSustainParticleAt', 'flamethrowerGesture',
   'matchInteraction',
+  'waterSteam', 'transientFlowForces',
   'interactionVelocityPending', 'interactionCapsuleCount', 'interactionCapsuleDeferredPointCount',
   'interactionCapsuleUploadRevision', 'interactionCapsuleDispatchCount', 'interactionCapsuleAppliedPointCount',
   'ambientEmberStates', 'interactionParticleSpawnedCount', 'interactionParticleRecycledCount',
@@ -75,6 +77,7 @@ export function restoreBakeRuntimeState(host: Host, saved: ReturnType<typeof cap
   refreshFlameOpticalState(host);
   host.updateInteractionParticles(0);
   host.updateMatchPresentation?.();
+  syncSteamAppearance(host,host.simulationTime);
   // Logical reconstruction can derive a different floor height from refreshed
   // emitter bounds. A same-engine bake must restore the actual presented pose.
   if (saved.floorPresentation) {

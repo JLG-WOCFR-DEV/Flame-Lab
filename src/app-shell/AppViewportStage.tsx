@@ -297,6 +297,7 @@ export function AppViewportStage({
   const chromeTool = interactionsEnabled ? interactionTool : 'select';
   const interactionWarmupGenerationRef = useRef(0);
   const selectionInteractionSerialRef = useRef(0);
+  const waterHistoryStrokeRef = useRef<string|null>(null);
   const captureGpuPassProfile = useCallback(async (options?: { sampleCount?: number }) => {
     if (isVolume) {
       const viewport = volumeViewportRef.current;
@@ -379,6 +380,11 @@ export function AppViewportStage({
       : null;
     const localQueued = localResult?.outcome === 'enqueued'
       || localResult?.outcome === 'coalesced';
+    const waterQueued=localQueued&&stroke.kind==='water'&&stroke.waterResponse==='visual-water-steam-v1';
+    if(waterQueued&&waterHistoryStrokeRef.current!==stroke.id){
+      history.record(`Étouffer visuellement ${label}`,`interaction:${stroke.id}:water`);
+      waterHistoryStrokeRef.current=stroke.id;
+    }
     if (!localQueued && !emitter) {
       setInteractionNotice('Geste local indisponible. Le décor n’allume pas la source entière ; visez une surface émettrice ou réessayez.');
       return;
@@ -400,6 +406,10 @@ export function AppViewportStage({
       return;
     }
     if (stroke.kind === 'water') {
+      if(waterQueued){
+        setInteractionNotice(`${label} · eau et vapeur au temps simulé. Étouffe visuellement — pas une extinction physique.`);
+        return;
+      }
       if (emitter && stroke.targetEmitterId) {
         actions.issueEmitterCommand(
           { kind: 'extinguish', emitterId: stroke.targetEmitterId },
@@ -428,7 +438,7 @@ export function AppViewportStage({
         ? `${label} · carburant déposé. Il ne s’enflamme pas tout seul : passez sur Allumer ou le lance-flammes.`
         : `${label} · dépôt local indisponible ; visez à nouveau le sol ou un objet.`,
     );
-  }, [actions, state.emitterScene.emitters, volumeViewportRef]);
+  }, [actions, history, state.emitterScene.emitters, volumeViewportRef]);
 
   const selectedInteractionTarget = state.emitterScene.emitters.find(
     (item) => item.id === state.emitterScene.selectedEmitterId,
@@ -454,6 +464,7 @@ export function AppViewportStage({
     const stroke = createInteractionStroke({
       id: `selection-interaction-${String(selectionInteractionSerialRef.current).padStart(6, '0')}`,
       kind: interactionTool,
+      ...(interactionTool==='water'?{waterResponse:'visual-water-steam-v1' as const}:{}),
       startedAtSimulationTime: state.emitterScene.timelineTime,
       targetEmitterId: selectedInteractionTarget.id,
       radius: interactionSettings.radius,

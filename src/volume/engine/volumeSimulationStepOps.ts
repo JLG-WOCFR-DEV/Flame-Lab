@@ -17,6 +17,7 @@ export const volumeSimulationStepOps = {
   encodeSimulationStep(this: VolumeEngineCoreHost, controls: VolumeControls): number {
     this.uDt.value = SIMULATION_STEP;
     if (this.matchInteraction) this.advanceMatchSource(SIMULATION_STEP);
+    if (this.waterSteam) this.prepareWaterSteamStep(SIMULATION_STEP);
     // Fixtures without authored slots keep the historical scheduler host contract.
     if (this.authoredFlowForceSlots) syncAuthoredFlowForces(this, this.simulationTime, SIMULATION_STEP);
     advanceWoodVfxSources(this, SIMULATION_STEP);

@@ -1,34 +1,51 @@
 import { Vector4 } from 'three/webgpu';
 import { If, cross, float, max, smoothstep, uniform, vec3 } from 'three/tsl';
-import { FLOW_FORCE_MAX_DELTA_SPEED, MAX_AUTHORED_FLOW_FORCES, flowForceTimeGain, parseAuthoredFlowForces } from '../authoredFlowForces';
-import type { AuthoredFlowForce } from '../authoredFlowForces';
+import { FLOW_FORCE_MAX_DELTA_SPEED, MAX_AUTHORED_FLOW_FORCES, flowForceTimeGain, parseAuthoredFlowForces } from '../authoredFlowForces.ts';
+import type { AuthoredFlowForce } from '../authoredFlowForces.ts';
 import type { TslNode } from './volumeEngineHost';
 interface FlowForceSlot { centerRadius:TslNode; axisStrength:TslNode; kind:TslNode; gain:TslNode }
 export interface FlowForceHost {
   authoredFlowForces: AuthoredFlowForce[];
+  transientFlowForces?: AuthoredFlowForce[];
   authoredFlowForceSlots: FlowForceSlot[];
   uFlowForceActiveCount: TslNode;
 }
 export function createFlowForceUniforms(host: FlowForceHost): void {
-  host.authoredFlowForces=[];host.uFlowForceActiveCount=uniform(0);
+  host.authoredFlowForces=[];host.transientFlowForces=[];host.uFlowForceActiveCount=uniform(0);
   host.authoredFlowForceSlots=Array.from({length:MAX_AUTHORED_FLOW_FORCES},()=>({
     centerRadius:uniform(new Vector4(0,0,0,1)),axisStrength:uniform(new Vector4(0,1,0,0)),kind:uniform(0),gain:uniform(0),
   }));
 }
 export function setAuthoredFlowForces(host: FlowForceHost, value: unknown): void {
   const forces=parseAuthoredFlowForces(value ?? []);host.authoredFlowForces=forces;
+  const spare=MAX_AUTHORED_FLOW_FORCES-forces.length;
+  if(host.transientFlowForces&&host.transientFlowForces.length>spare)host.transientFlowForces.splice(0,host.transientFlowForces.length-spare);
   host.authoredFlowForceSlots.forEach((slot,index)=>{
     const f=forces[index];slot.gain.value=0;slot.kind.value=f?{wind:1,vortex:2,impulse:3}[f.kind]:0;
     if(f){slot.centerRadius.value.set(...f.center,f.radius);slot.axisStrength.value.set(...f.axis,f.strength);}
   });
   host.uFlowForceActiveCount.value=0;
 }
+/** Eight slots in total. Only the oldest transient force may be recycled. */
+export function queueTransientFlowForce(host:FlowForceHost,force:AuthoredFlowForce):boolean {
+  const [valid]=parseAuthoredFlowForces([force]),spare=MAX_AUTHORED_FLOW_FORCES-host.authoredFlowForces.length;
+  if(spare<=0)return false;
+  const pending=host.transientFlowForces??(host.transientFlowForces=[]);
+  if(pending.length>=spare)pending.shift();pending.push(valid);return true;
+}
 /** Called only for encoded fixed substeps. Paused rendering never emits an impulse. */
 export function syncAuthoredFlowForces(host: FlowForceHost, end: number, dt: number): void {
-  if(!host.authoredFlowForces.length){host.uFlowForceActiveCount.value=0;return;}
+  const pending=host.transientFlowForces;
+  if(pending)for(let i=pending.length-1;i>=0;i--)if(end>pending[i].start+pending[i].duration+1e-9)pending.splice(i,1);
+  if(!host.authoredFlowForces.length&&!pending?.length){host.uFlowForceActiveCount.value=0;return;}
   let active=0;
   host.authoredFlowForceSlots.forEach((slot,index)=>{
-    const f=host.authoredFlowForces[index],gain=f && f.strength!==0?flowForceTimeGain(f,end,dt):0;
+    const f=host.authoredFlowForces[index]??pending?.[index-host.authoredFlowForces.length];
+    const gain=f && f.strength!==0?flowForceTimeGain(f,end,dt):0;
+    if(index>=host.authoredFlowForces.length){
+      slot.kind.value=f?{wind:1,vortex:2,impulse:3}[f.kind]:0;
+      if(f){slot.centerRadius.value.set(...f.center,f.radius);slot.axisStrength.value.set(...f.axis,f.strength);}
+    }
     slot.gain.value=gain;if(gain!==0)active++;
   });
   host.uFlowForceActiveCount.value=active;

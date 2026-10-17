@@ -190,7 +190,7 @@ for (const [, id, label, tip] of toolItems) {
 }
 assert.match(interactionPaletteSource, /aria-label=\{item\.tip\}/);
 assert.match(interactionPaletteSource, /<span>\{item\.label\}<\/span>/);
-assert.match(interactionPaletteSource, /Eau — Flaque visuelle et refroidissement, sans extinction physique/);
+assert.match(interactionPaletteSource, /Eau — Étouffe visuellement — pas une extinction physique/);
 assert.match(interactionPaletteSource, /Carburant — Déposer un film visible au sol\. Il ne s’enflamme pas tout seul\./);
 assert.match(interactionPaletteSource, /Lance — Maintenir pour projeter un jet enflammé vers la cible\./);
 

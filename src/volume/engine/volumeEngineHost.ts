@@ -61,6 +61,8 @@ export interface VolumeRenderEmitterRecord {
 }
 
 export interface VolumeRenderHost {
+  uSteamActiveCount:TslNode;
+  steamAppearanceSlots:import('./volumeSteamAppearance').SteamAppearanceHost['steamAppearanceSlots'];
   profile: VolumeQualityProfile;
   controlsSnapshot: VolumeControls;
   renderer: THREE.WebGPURenderer;
@@ -329,6 +331,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionPickPoint: THREE.Vector3;
   interactionPickBoxPoint: THREE.Vector3;
   interactiveMaterialsEnabled: boolean;
+  waterSteam?: import('../../interactions/waterSteam').WaterSteamState | null;
   fuelReactionActive: boolean;
   combustFuelPass: EngineAny;
   commitAdvectedDyePass: EngineAny;
@@ -536,6 +539,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   jacobiAB: EngineAny;
   jacobiBA: EngineAny;
   authoredFlowForces: import('../authoredFlowForces').AuthoredFlowForce[];
+  transientFlowForces?: import('../authoredFlowForces').AuthoredFlowForce[];
   authoredFlowForceSlots: import('./volumeFlowForceOps').FlowForceHost['authoredFlowForceSlots'];
   uFlowForceActiveCount: EngineAny;
   uDt: { value: number };
@@ -628,6 +632,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
     outcome: import('./volumeInteractionOps').QueueInteractionStrokeOutcome;
   };
   releaseInteractionSustain(options?: { immediate?: boolean }): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  prepareWaterSteamStep(dt:number):void;
 
   allocateEmitterSlot(): number;
   createEmitterId(): string;

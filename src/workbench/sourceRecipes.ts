@@ -4,6 +4,7 @@ import { createSurfaceMaterialAuthorState } from '../interactions/materialPreset
 import { createEmitterSettingsFromControls, sanitizeEmitterSettings } from '../volume/multiEmitter.ts';
 import { createDirectionalSource, DIRECTIONAL_SWEEP_METHOD } from '../volume/directionalSource.ts';
 import { createAuthoredFlowForce } from '../volume/authoredFlowForces.ts';
+import { NEW_RECIPE_COLOR_RESPONSE } from './flameColorPresets.ts';
 
 export type SourceRecipeId = 'animated-jet' | 'vortex' | 'impulse' | 'blown-smoke';
 // New selections only; imported scenes retain their explicit world dimensions.
@@ -36,7 +37,7 @@ export function createSourceRecipeSnapshot(id: SourceRecipeId, base: VolumeContr
   if (id === 'vortex') forces.push({ ...createAuthoredFlowForce('vortex', 'recipe-vortex-v1'), name: 'Rotation du panache', center: [0, 2.5, 0] as [number, number, number], radius: 4, strength: 8, start: 0, duration: 120 });
   if (id === 'impulse') forces.push({ ...createAuthoredFlowForce('impulse', 'recipe-impulse-v1'), name: 'Souffle à 2 secondes', center: [-.7, 2.3, 0] as [number, number, number], radius: 3, strength: 8, start: 2 });
   const controls: VolumeControls = {
-    ...base, paused: true, emissionEnabled: true, simulationSpeed: 1, timelineEnabled: false, timelineClearEnabled: false,
+    ...base, ...NEW_RECIPE_COLOR_RESPONSE, bloom: !smoke && quality !== 'low', paused: true, emissionEnabled: true, simulationSpeed: 1, timelineEnabled: false, timelineClearEnabled: false,
     domainWidth: 10, domainHeight: SOURCE_RECIPE_HEIGHTS[id], domainDepth: 10, domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0,
     studioScale: 2,
     isolateVolumeBackground: true,

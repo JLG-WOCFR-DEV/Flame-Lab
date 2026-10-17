@@ -4,7 +4,7 @@
 
 - Phase 0 — sauvegarde locale sur `wip/etat-2026-10-16`, études R2 gelées sauf nouvelle hypothèse ; priorité au [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md).
 - Phase 1 — lots 1.1–1.5 livrés ; préférence Économe, transitions, accueil Bois, barre et Simple/Expert vérifiés, cible d’accueil <3 s après première image à reconfirmer sur le look courant.
-- Phase 2 — moyenne du volume, [couleurs A/B](docs/journal/PLAN_CODEX_2.3_COEURS_CHAUDS.md), lumière et braises livrées ; détail Expert sans promotion, adoption AgX/bloom encore en cours ; warp facultatif 2.5 refusé et retiré.
+- Phase 2 — moyenne du volume, [couleurs A/B](docs/journal/PLAN_CODEX_2.3_COEURS_CHAUDS.md), [AgX/halo](docs/journal/PLAN_CODEX_2.4_ADOPTION.md), lumière et braises livrés ; détail Expert sans promotion, choix utilisateur demandé ; warp facultatif 2.5 refusé et retiré.
 - Phase 3 — hauteurs et cadrages des six recettes/trois scènes retenus, [Bougie](docs/journal/PLAN_CODEX_3.2_CATALOGUE.md) approuvée par l’utilisateur, bibliothèque régénérée ; profils bas Braise/Fumée froide et stock fini Nappe conservés.
 - Phase 4 — lots 4.1–4.9 livrés dans leurs portées natives locales : Lance, Allumette, consommation VFX, eau/vapeur, souffle, Boum, son, défis, photo/clip ; audition subjective et visibilité native du clip restent à qualifier.
 - Phase 5 — baseline défaut/accueil Fluide et Équilibré à publier ; documentation en synthèse, proposition `0.6.7-alpha.1` à présenter sans changer la version ni la gate Windows.

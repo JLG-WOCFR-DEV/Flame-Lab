@@ -7,7 +7,7 @@ import { SCENE_LIBRARY_ASSETS } from './sceneLibraryAssets.ts';
 import { sha256Hex } from '../scene/checksum.ts';
 import { VOLUME_SCENE_SCHEMA_VERSION } from '../scene/sceneDocument.ts';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality.ts';
-import { WOOD_FIRE_SCENE_LOOK } from './flameColorPresets.ts';
+import { NEW_RECIPE_COLOR_RESPONSE, WOOD_FIRE_SCENE_LOOK } from './flameColorPresets.ts';
 
 export type SceneLibraryId = keyof typeof SCENE_LIBRARY_ASSETS;
 export interface SceneLibraryEntry {
@@ -106,7 +106,7 @@ export function createSceneLibrarySnapshot(
   appVersion: string,
 ): VolumeSceneSessionSnapshot {
   const controls: VolumeControls = {
-    ...base, ...entry.look, flowForces: [],
+    ...base, ...entry.look, ...NEW_RECIPE_COLOR_RESPONSE, bloom: quality !== 'low', flowForces: [],
     paused: true, emissionEnabled: true, simulationSpeed: 1,
     domainWidth: 10, domainHeight: entry.look.domainHeight ?? 8, domainDepth: 10,
     domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0,

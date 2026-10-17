@@ -61,6 +61,7 @@ export function controlsForVolumeQuality(
       ? Math.max(controls.denoiseStrength, 0.36)
       : controls.denoiseStrength,
     bloom: profile.defaultBloom,
+    ...(quality === 'safe' ? { bloomStrength: .05, bloomThreshold: .6 } : {}),
     sharpen: profile.defaultSharpen,
     sharpenAmount: profile.defaultSharpenAmount,
   };

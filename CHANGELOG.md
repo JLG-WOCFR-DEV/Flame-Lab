@@ -8,7 +8,7 @@ Choix Économe automatique séparé de la préférence utilisateur, transitions 
 
 ## 17 octobre 2026 — phase 2, réalisme livré dans sa portée
 
-Moyenne temporelle du volume séparée du décor, cœurs A/B plus clairs, base bleue de la Bougie retenue, lumière et braises au temps simulé. Les anciens fichiers gardent leur rendu ; détail Expert sans promotion par défaut, AgX des autres recettes encore en calibration. Warp facultatif refusé et retiré.
+Moyenne temporelle du volume séparée du décor, cœurs A/B plus clairs, base bleue de la Bougie retenue, lumière et braises au temps simulé. Nouveaux looks AgX et halo discret en Fluide, choix explicites des fumées/Braise/Bougie conservés ; anciens fichiers inchangés, détail Expert sans promotion par défaut. Warp facultatif refusé et retiré.
 
 ## 17 octobre 2026 — phase 3, échelle et bibliothèque
 

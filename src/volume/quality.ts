@@ -166,9 +166,9 @@ function profile(
 const INTERACTIVE_RENDER: VolumeQualityRenderDefaults = {
   defaultDenoise: false,
   defaultTemporalDenoise: true,
-  // Bounded emission already supplies a readable glow. Keep the optional
-  // bloom pass off on Performance; look presets can enable it explicitly.
-  defaultBloom: false,
+  // New interactive selections use the reviewed, low-strength quarter-size halo.
+  // Imported scenes keep their explicit bloom setting.
+  defaultBloom: true,
   // Stable midpoint sampling already keeps the interactive silhouette legible;
   // RCAS would accentuate ray-step contours and add a full-screen pass.
   defaultSharpen: false,

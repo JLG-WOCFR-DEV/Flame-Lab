@@ -2,9 +2,9 @@
   "schemaVersion": 21,
   "project": "Flame Lab",
   "version": "0.6.6-alpha.3",
-  "generatedAt": "2026-10-17T10:08:23.472Z",
-  "documentaryReconciliation": "17 October: fun/realism plan active. Phases0/1 delivered; current reference colours A/B accepted, Candle look retained by user, framing and gallery delivered, toys4.1-4.9 locally scoped. Detail default not promoted; other AgX/profile bloom and final baseline remain open. ace9/6334 evidence remains historical. Windows and causal R6/R7 gates unchanged.",
-  "status": "fun-realism-local-delivery-current-reference-colour-framing-gallery-toys-pass-detail-agx-final-baseline-open",
+  "generatedAt": "2026-10-17T10:28:53.118Z",
+  "documentaryReconciliation": "17 October: fun/realism phases0/1, reference colours, new-recipe AgX/quarter halo, framing/gallery and scoped toys delivered locally. User retained Candle; old files preserved. Detail default not promoted, user choice pending; final production default/welcome baseline remains open. Historical ace9/6334 and Windows/causal R6-R7 gates retain their scope.",
+  "status": "fun-realism-local-delivery-colour-agx-framing-gallery-toys-pass-detail-choice-final-baseline-open",
   "defaultBackend": "Volume3D",
   "backends": {
     "Volume3D": {
@@ -8827,6 +8827,34 @@
       "coldSmokeCandidatePixelIdentity": true,
       "candleDetailUnchanged": 0.25,
       "scope": "Current-colour pilot .35 on A/B too discreet for visual GO; Expert option retained, no new default or shader. Existing cost evidence dated16 October only."
+    },
+    "agxAdoption20261017": {
+      "status": "native-pass-current-source",
+      "runtimeSourceSha256": "fdc2dca1f620d2961a61bddab6533eacba84320fb596ba064acc40ffd5fbb442",
+      "documentation": "docs/journal/PLAN_CODEX_2.4_ADOPTION.md",
+      "evidence": "artifacts/plan-codex-2026-10-16/2.4/agx-release/adoption-review.json",
+      "change": "All new looks/recipes use reviewed AgX response; Safe profile bloom default with .05/.6 at quarter scale. Cold/Braise/Candle authored exceptions, old serialized defaults and six historical images preserved.",
+      "nativePortablePairs": 14,
+      "historicalAa": 6,
+      "retainedHeldPairs": 24,
+      "haloFarMaxRgbCodes": 1,
+      "performance": {
+        "medianFpsBefore": 59.880239520968516,
+        "medianFpsAfter": 59.880239520968516,
+        "p95MsBefore": 18.4,
+        "p95MsAfter": 18.4,
+        "meanChangePercent": 0.0142143565,
+        "sharedMachine": true,
+        "isolatedCausalCost": false
+      },
+      "media": {
+        "refreshed": 6,
+        "otherMediaAndReceiptsUnchanged": true,
+        "candleUnchanged": true,
+        "totalWebpBytes": 528920
+      },
+      "checks": "Project/types/build/Doctor pass; first strict reader rejected cold-photo bloom mismatch. Fresh cold pairs and final independent review pass; refusals and one-code guard retained.",
+      "limits": "Detail promotion, final production baseline and Windows/causal physical qualification remain open."
     }
   },
   "knownLimitations": [
@@ -8892,7 +8920,7 @@
   "planning": {
     "date": "2026-10-17",
     "timezone": "Europe/Paris",
-    "status": "fun-realism-local-delivery-current-reference-colour-framing-gallery-toys-pass-detail-agx-final-baseline-open",
+    "status": "fun-realism-local-delivery-colour-agx-framing-gallery-toys-pass-detail-choice-final-baseline-open",
     "research": "docs/ETAT_ART_APPLICATIONS_FEUX_HOUDINI_2026_10_10.md",
     "roadmap": "docs/ROADMAP_FLAME_LAB_2026_10_10.md",
     "aiEffortRoadmap": "docs/ROADMAP_IA_EFFORT_2026_10_10.md",
@@ -9468,5 +9496,5 @@
       "Windows/NVIDIA gate on target machine"
     ]
   },
-  "currentRuntimeBuildEvidence": "validation.coreColour20261017"
+  "currentRuntimeBuildEvidence": "validation.agxAdoption20261017"
 }

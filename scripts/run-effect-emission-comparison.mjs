@@ -12,12 +12,13 @@ const patchesById=JSON.parse(process.env.FLAME_QA_OPTICAL_PATCH_BY_ID??'{}');
 const camerasById=JSON.parse(process.env.FLAME_QA_CANDIDATE_CAMERA_BY_ID??'{}');
 const baselineCamerasById=JSON.parse(process.env.FLAME_QA_BASELINE_CAMERA_BY_ID??'{}');
 const baselinePatch=JSON.parse(process.env.FLAME_QA_BASELINE_PATCH??'{}');
+const baselinePatchesById=JSON.parse(process.env.FLAME_QA_BASELINE_PATCH_BY_ID??'{}');
 const costOnly=process.argv.includes('--cost-only');
 const invariantIds=new Set((process.env.FLAME_QA_INVARIANT_IDS??'').split(',').filter(Boolean));
 const targets=(process.env.FLAME_QA_TARGETS??'3,6').split(',').map(Number);
 assert(targets.length>0&&targets.every((t,i)=>Number.isFinite(t)&&t>0&&(i===0||t>targets[i-1])));
 const refs=JSON.parse(await readFile('artifacts/plan-codex-2026-10-16/2.1/before/report.json','utf8'));
-const report={method:'held-time-recipe-emission-comparison-v1',zeroHue,calibrated,candidatePatch,patchesById,camerasById,baselineCamerasById,baselinePatch,costOnly,source:await fingerprintRuntimeSource(process.cwd()),cases:[],errors:[],sharedMachine:true};
+const report={method:'held-time-recipe-emission-comparison-v1',zeroHue,calibrated,candidatePatch,patchesById,camerasById,baselineCamerasById,baselinePatch,baselinePatchesById,costOnly,source:await fingerprintRuntimeSource(process.cwd()),cases:[],errors:[],sharedMachine:true};
 let browser,page;
 try{
   browser=await chromium.launch({channel:'chrome',headless:false});page=await browser.newPage({viewport:{width:1280,height:900},deviceScaleFactor:1});page.setDefaultTimeout(120000);
@@ -34,25 +35,25 @@ try{
     const renderStart=render();const tick=now=>{if(previous)values.push(now-previous);previous=now;if(now-start<10000)requestAnimationFrame(tick);else{const sorted=[...values].sort((a,b)=>a-b),mean=values.reduce((a,b)=>a+b,0)/values.length;resolve({durationMs:now-start,samples:values.length,mean,medianFps:1000/sorted[Math.floor(sorted.length*.5)],p95:sorted[Math.floor(sorted.length*.95)],simulationStart,simulationEnd:e.simulationTime,renderStart,renderEnd:render(),viewport:[innerWidth,innerHeight,devicePixelRatio],canvas:[e.canvas.width,e.canvas.height]});}};requestAnimationFrame(tick);}));
   await page.goto('http://127.0.0.1:5199/?quality=safe');await ready();const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();await command('Mode Expert');
   await page.evaluate(async url=>{const {VolumeFireEngine}=await import(url),apply=VolumeFireEngine.prototype.applyControls;VolumeFireEngine.prototype.applyControls=function(...args){const r=apply.apply(this,args);window.__emissionEngine=this;return r;};},report.engineModuleUrl);
-  const sceneStart={bois:'Allumer le foyer',piece:'Allumer le mobilier'};
-  for(const [id,label,kind]of [['default','Flamme au sol','default'],['bois','Foyer de bois','scene'],['piece','Pièce en feu','scene'],['bougie','Bougie','effect'],['torche','Torche','effect'],['brasier','Brasier','effect'],['foyer','Foyer','effect'],['panache','Panache','effect'],['fumee-froide','Fumée froide','effect']].filter(([id])=>process.env.FLAME_QA_ONLY?process.env.FLAME_QA_ONLY.split(',').includes(id):!['panache','piece','fumee-froide'].includes(id))){
+  const sceneStart={bois:'Allumer le foyer',piece:'Allumer le mobilier',nappe:'Allumer la nappe'};
+  for(const [id,label,kind]of [['default','Flamme au sol','default'],['bois','Foyer de bois','scene'],['piece','Pièce en feu','scene'],['nappe','Nappe de carburant','scene'],['bougie','Bougie','effect'],['torche','Torche','effect'],['brasier','Brasier','effect'],['foyer','Foyer','effect'],['braise','Braise','effect'],['panache','Panache','effect'],['fumee-froide','Fumée froide','effect'],['animated-jet','Jet animé','source'],['vortex','Vortex','source'],['impulse','Impulsion','source'],['blown-smoke','Fumée soufflée','source']].filter(([id])=>process.env.FLAME_QA_ONLY?process.env.FLAME_QA_ONLY.split(',').includes(id):['default','bois','bougie','torche','brasier','foyer'].includes(id))){
     if(await page.locator('.app-shell[data-presentation="true"]').count())await page.keyboard.press('Escape');
     if(kind==='default'){
       await page.locator('.panel-category-nav [data-category="principal"]').click();const section=page.locator('.control-section').filter({has:page.locator('h3',{hasText:'Scène & persistance'})});if(await section.getAttribute('data-open')==='false')await section.locator('.control-section__toggle').click();
       if(process.env.FLAME_QA_DEFAULT_NEW==='1'){await page.getByRole('button',{name:'Nouvelle scène',exact:true}).click();await ready();}
       else{const ref=refs.scenes.find(s=>s.scene==='default').captures[0];await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(resolve('artifacts/plan-codex-2026-10-16/2.1/before',ref.bundle));await page.getByRole('button',{name:'Charger en pause',exact:true}).click();await ready();await page.evaluate(camera=>window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose(camera),ref.camera);}
     }else{
-      await openLibrary();await page.getByRole('radio',{name:kind==='effect'?'Effets':'Scènes',exact:true}).check();
+      await openLibrary();await page.getByRole('radio',{name:kind==='effect'?'Effets':kind==='source'?'Sources':'Scènes',exact:true}).check();
       if(kind==='effect'){await page.locator('.volume-fx-card').filter({has:page.getByText(label,{exact:true})}).click();await ready();await page.waitForFunction(id=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters[0]?.id===`effect-${id}-v1`,id);}
-      else{await page.getByRole('button',{name:new RegExp(`^${label}`)}).click();await ready();await page.getByRole('button',{name:sceneStart[id],exact:true}).click();await ready();}
+      else{await page.getByRole('button',{name:new RegExp(`^${label}`)}).click();await ready();if(kind==='scene'){await page.getByRole('button',{name:sceneStart[id],exact:true}).click();await ready();}else await page.waitForFunction(id=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters[0]?.id===`source-recipe-${id}-v1`,id);}
     }
-    await patch({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84,...baselinePatch});
+    await patch({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84,...baselinePatch,...baselinePatchesById[id]});
     if(baselineCamerasById[id]){await page.evaluate(p=>window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose(p),baselineCamerasById[id]);await frames(6);}
     const before=await page.evaluate(()=>({controls:window.__emissionEngine.controlsSnapshot,scene:window.__FLAME_LAB_TEST_API__.getState().emitterScene,camera:window.__emissionEngine.getCameraPose()}));
     const candidateCamera=camerasById[id],camera=async pose=>{if(pose){await page.evaluate(p=>window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose(p),pose);await frames(6);}};
     const casePatch={...candidatePatch,...patchesById[id]};
     for(const key of Object.keys(casePatch))assert(Object.hasOwn(before.controls,key),`Unknown optical control: ${key}`);
-    const initialGain=before.controls.volumeEmissionGain??1,candidateGain=casePatch.volumeEmissionGain??(['bougie','panache'].includes(id)?initialGain:calibrated&&id!=='torche'?8:16);
+    const initialGain=before.controls.volumeEmissionGain??1,candidateGain=casePatch.volumeEmissionGain??(process.env.FLAME_QA_PRESERVE_GAIN==='1'||['bougie','panache'].includes(id)?initialGain:calibrated&&id!=='torche'?8:16);
     const restoreOptical=Object.fromEntries(Object.keys(casePatch).map(key=>[key,before.controls[key]]));
     await page.evaluate(()=>window.__emissionEngine.reset({rewindTimeline:true}));await frames(6);
     if(kind==='scene'){const start=page.getByRole('button',{name:sceneStart[id],exact:true});if(await start.count())await start.click();}
@@ -83,6 +84,12 @@ try{
       if(casePatch.bloom===true&&casePatch.bloomStrength>.02){assert.equal(photoAfter.bloomActive,true);assert.equal(photoAfter.bloomScale,.25);}
       assert.equal(photoAfter.hasPass,Boolean(casePatch.temporalDenoise??before.controls.temporalDenoise));assert.equal(photoAfter.scale,photoAfter.requestedScale);
       await page.locator('canvas.flame-canvas').screenshot({path:join(out,`${id}-${target}s-after.png`)});
+      if(process.env.FLAME_QA_BLOOM_PROBE==='1'&&photoAfter.bloomActive){
+        await patch({bloom:false});await frames(90);assert.equal(await page.evaluate(()=>window.__emissionEngine.simulationTime),time);
+        await page.locator('canvas.flame-canvas').screenshot({path:join(out,`${id}-${target}s-without-bloom.png`)});
+        await patch({bloom:true});await frames(90);
+        await page.locator('canvas.flame-canvas').screenshot({path:join(out,`${id}-${target}s-after-again.png`)});
+      }
       const invariantAa=invariantIds.has(id)?await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.captureLookImagePair({mode:'aa'})):null;
       if(invariantAa){assert(invariantAa.pixels.identical);assert.equal(invariantAa.hashA,aa.hashA,`${id}: candidate must preserve the actual pixels`);}
       await patch({volumeEmissionGain:initialGain,fireHue:before.controls.fireHue,...restoreOptical});if(candidateCamera)await camera(before.camera);await frames(90);const rollback=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.captureLookImagePair({mode:'aa'}));assert.equal(rollback.hashA,aa.hashA);assert(rollback.pixels.identical);

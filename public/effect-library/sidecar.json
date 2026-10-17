@@ -43,7 +43,7 @@
     "https://www.sidefx.com/docs/houdini/pyro/lookdev.html"
   ],
   "provenance": "Original Flame Lab engine captures; references inform framing only. No third-party imagery.",
-  "totalByteLength": 532586,
+  "totalByteLength": 528920,
   "entries": [
     {
       "id": "bougie",
@@ -3096,9 +3096,9 @@
         "plate": "#080a0e"
       },
       "recipeVersion": 2,
-      "presetFingerprint": "fa51407d4cee6d40af840521d5a59f630592e2e6055833fcf09aa84c46cfd60f",
+      "presetFingerprint": "0a28f3adafb159d8126e99f8677822fcec942f3a3c47b1c12e7a79876cb874de",
       "baseConfigSha256": "63cf82b415a8ffa48349c30af31c30a0aad9f6b24fdd0bc1ef2ffb7abeebee9d",
-      "controlsFingerprint": "fe0554d45c646dd4ea1ee8a6eb1ea781007ff443b02871c76d3afe3c4a74f2d2",
+      "controlsFingerprint": "72c5d8dc4d11072787ad4e5c44138958486983d9b41574ee8870f5535a2d9e87",
       "controls": {
         "flowForces": [],
         "emissionGamma": 1,
@@ -3109,7 +3109,7 @@
         "isolateVolumeBackground": true,
         "flameDetail": 0,
         "flickerAmount": 1,
-        "toneMapper": "aces",
+        "toneMapper": "agx",
         "miniatureDomain": false,
         "volumeEmissionGain": 1,
         "studioAmbient": 1,
@@ -3146,11 +3146,11 @@
         "temporalDenoiseDamp": 0.84,
         "sharpen": false,
         "sharpenAmount": 0.5,
-        "toneLut": 0.5,
+        "toneLut": 1,
         "bloom": false,
         "bloomStrength": 0.035,
         "bloomRadius": 0.65,
-        "bloomThreshold": 0.55,
+        "bloomThreshold": 0.6,
         "fireIntensity": 14,
         "glowSpread": 4.05,
         "shadowAbsorption": 2.2,
@@ -3237,7 +3237,7 @@
               "isolateVolumeBackground": true,
               "flameDetail": 0,
               "flickerAmount": 1,
-              "toneMapper": "aces",
+              "toneMapper": "agx",
               "miniatureDomain": false,
               "volumeEmissionGain": 1,
               "studioAmbient": 1,
@@ -3274,11 +3274,11 @@
               "temporalDenoiseDamp": 0.84,
               "sharpen": false,
               "sharpenAmount": 0.5,
-              "toneLut": 0.5,
+              "toneLut": 1,
               "bloom": false,
               "bloomStrength": 0.035,
               "bloomRadius": 0.65,
-              "bloomThreshold": 0.55,
+              "bloomThreshold": 0.6,
               "fireIntensity": 14,
               "glowSpread": 4.05,
               "shadowAbsorption": 2.2,
@@ -3765,16 +3765,16 @@
         ]
       },
       "src": "/effect-library/braise.webp",
-      "byteLength": 4006,
-      "sha256": "0b28a8491d18ce0be213719f2204c9f70d8c877a748dcb5d0ae36b4f66307693",
+      "byteLength": 3498,
+      "sha256": "6e73fb2f335815c6b666a6e583a12509a506577e18cf358e19de42473b202ec9",
       "dimensions": [
         640,
         640
       ],
       "atlas": {
         "src": "/effect-library/braise-atlas.webp",
-        "byteLength": 40610,
-        "sha256": "314af3b6921e3514c0992430164af22faf9cf7482bc4920eb212d0e58b7c2129",
+        "byteLength": 33762,
+        "sha256": "67d31e6b836055f99bd0b9bcb9a2683a1f5453435f73978400528ea963731389",
         "dimensions": [
           2048,
           1536
@@ -3791,17 +3791,17 @@
           1024,
           1024
         ],
-        "sha256": "ea146636b25f5469050698db92f67900117f6c8f93714e40e89c7471a3bf36a5",
-        "byteLength": 276798
+        "sha256": "834976503d7601316932db9943081eb4ee3f3a27f5418bc24b1ff16edd902944",
+        "byteLength": 206700
       },
       "captureBuild": {
         "method": "flame-lab-local-build-attestation-v1",
         "identity": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "02136af9d6aa871ff1765c35989f94dec91fe5af9085cff3533bb9e814b41303",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "3e5762f8-333e-43a9-8c04-e56dee319e35",
+          "buildId": "3b68396d694e9b852ec1066b8b1bcf833f158a28b4a26436e0240c382a87abf3"
         },
         "recipe": {
           "mode": "production",
@@ -3819,16 +3819,16 @@
             "vite": "8.2.2"
           }
         },
-        "outputsSha256": "82cd8a209188e62df9f92f19ad636eae3757e2851f774deba91f1902cbe4bfb9",
+        "outputsSha256": "34e0b0711867def94bc447c34fc9c8c3abe490828caa979f2b7f0b782ac50de9",
         "outputFileCount": 67,
         "renderer": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "02136af9d6aa871ff1765c35989f94dec91fe5af9085cff3533bb9e814b41303",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "3e5762f8-333e-43a9-8c04-e56dee319e35",
+          "buildId": "3b68396d694e9b852ec1066b8b1bcf833f158a28b4a26436e0240c382a87abf3"
         },
-        "verifiedAt": "2026-10-17T07:22:01.891Z"
+        "verifiedAt": "2026-10-17T10:17:06.950Z"
       }
     },
     {
@@ -3850,9 +3850,9 @@
         "plate": "#3e4a58"
       },
       "recipeVersion": 2,
-      "presetFingerprint": "4a5b56435997a8186c483dd6534608f0dc063d78be8ea17dff99ad22a1b9d542",
+      "presetFingerprint": "7e8de48afaf2d119297f204fdc33daa98cbb7640620eb46a0577f227a5a5023e",
       "baseConfigSha256": "63cf82b415a8ffa48349c30af31c30a0aad9f6b24fdd0bc1ef2ffb7abeebee9d",
-      "controlsFingerprint": "3131cde992b9b34dea7bca3aede27c5574c87886fdd45695b5758b0c736ad2cf",
+      "controlsFingerprint": "3792085a564dc990fb300c9577604c5625d6a0bccd3fc02109792b2cbd737f6e",
       "controls": {
         "flowForces": [],
         "emissionGamma": 1,
@@ -3863,7 +3863,7 @@
         "isolateVolumeBackground": true,
         "flameDetail": 0,
         "flickerAmount": 0,
-        "toneMapper": "aces",
+        "toneMapper": "agx",
         "miniatureDomain": false,
         "volumeEmissionGain": 1,
         "studioAmbient": 1,
@@ -3900,9 +3900,9 @@
         "temporalDenoiseDamp": 0.84,
         "sharpen": false,
         "sharpenAmount": 0.5,
-        "toneLut": 0.5,
-        "bloom": true,
-        "bloomStrength": 0.02,
+        "toneLut": 1,
+        "bloom": false,
+        "bloomStrength": 0.05,
         "bloomRadius": 0.65,
         "bloomThreshold": 0.6,
         "fireIntensity": 0,
@@ -3991,7 +3991,7 @@
               "isolateVolumeBackground": true,
               "flameDetail": 0,
               "flickerAmount": 0,
-              "toneMapper": "aces",
+              "toneMapper": "agx",
               "miniatureDomain": false,
               "volumeEmissionGain": 1,
               "studioAmbient": 1,
@@ -4028,9 +4028,9 @@
               "temporalDenoiseDamp": 0.84,
               "sharpen": false,
               "sharpenAmount": 0.5,
-              "toneLut": 0.5,
-              "bloom": true,
-              "bloomStrength": 0.02,
+              "toneLut": 1,
+              "bloom": false,
+              "bloomStrength": 0.05,
               "bloomRadius": 0.65,
               "bloomThreshold": 0.6,
               "fireIntensity": 0,
@@ -4519,16 +4519,16 @@
         ]
       },
       "src": "/effect-library/fumee-froide.webp",
-      "byteLength": 2190,
-      "sha256": "3170d143edf4b5680aa42df245c0f27c12c52340472f2d5bf2db99a3d28bda73",
+      "byteLength": 2452,
+      "sha256": "edab25a134c307e4185536646cd44c50044c20d207bc402ed0b02e239ce41771",
       "dimensions": [
         640,
         640
       ],
       "atlas": {
         "src": "/effect-library/fumee-froide-atlas.webp",
-        "byteLength": 17198,
-        "sha256": "7fda78605a64ad8bb8bc2d31ce28d30d900b1b856e5f0bfc7a353d4907ddd392",
+        "byteLength": 19876,
+        "sha256": "bf30925cb82b4a3632284b7e970f36d4f15b88376b64be5c394562b2deae2b66",
         "dimensions": [
           2048,
           1536
@@ -4545,17 +4545,17 @@
           1024,
           1024
         ],
-        "sha256": "51e89bd764810ad5824651603c8105fab14e2d66c1e45e32d3f9d5cca95c94d4",
-        "byteLength": 110010
+        "sha256": "6e1d0c14e8a7da37c6c38dda74a35260239a6521ef5ffe734b5c5c20392a6751",
+        "byteLength": 112748
       },
       "captureBuild": {
         "method": "flame-lab-local-build-attestation-v1",
         "identity": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "02136af9d6aa871ff1765c35989f94dec91fe5af9085cff3533bb9e814b41303",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "3e5762f8-333e-43a9-8c04-e56dee319e35",
+          "buildId": "3b68396d694e9b852ec1066b8b1bcf833f158a28b4a26436e0240c382a87abf3"
         },
         "recipe": {
           "mode": "production",
@@ -4573,16 +4573,16 @@
             "vite": "8.2.2"
           }
         },
-        "outputsSha256": "82cd8a209188e62df9f92f19ad636eae3757e2851f774deba91f1902cbe4bfb9",
+        "outputsSha256": "34e0b0711867def94bc447c34fc9c8c3abe490828caa979f2b7f0b782ac50de9",
         "outputFileCount": 67,
         "renderer": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "02136af9d6aa871ff1765c35989f94dec91fe5af9085cff3533bb9e814b41303",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "3e5762f8-333e-43a9-8c04-e56dee319e35",
+          "buildId": "3b68396d694e9b852ec1066b8b1bcf833f158a28b4a26436e0240c382a87abf3"
         },
-        "verifiedAt": "2026-10-17T07:22:01.891Z"
+        "verifiedAt": "2026-10-17T10:17:06.950Z"
       }
     },
     {
@@ -4604,9 +4604,9 @@
         "plate": "#7f8b99"
       },
       "recipeVersion": 2,
-      "presetFingerprint": "6331c161aaf2d4264d265e322b9d09e306f44d2f05e1bb4993a1eeafdb086662",
+      "presetFingerprint": "4d3a07f10430c8effc6f0451fdcc983d90cf1c11169c22cc611333b62428b5ca",
       "baseConfigSha256": "63cf82b415a8ffa48349c30af31c30a0aad9f6b24fdd0bc1ef2ffb7abeebee9d",
-      "controlsFingerprint": "21344f5523493ff4e7c78df665d80ea31bf57d6151366ea82fa5d4c0d66bdad4",
+      "controlsFingerprint": "51a0f264bde61be03fe87653f2c2c4187b351c8efc25d9cde691bbe4d3a5fb22",
       "controls": {
         "flowForces": [],
         "emissionGamma": 1,
@@ -4617,7 +4617,7 @@
         "isolateVolumeBackground": true,
         "flameDetail": 0,
         "flickerAmount": 0,
-        "toneMapper": "aces",
+        "toneMapper": "agx",
         "miniatureDomain": false,
         "volumeEmissionGain": 1,
         "studioAmbient": 1,
@@ -4654,9 +4654,9 @@
         "temporalDenoiseDamp": 0.84,
         "sharpen": false,
         "sharpenAmount": 0.5,
-        "toneLut": 0.5,
-        "bloom": true,
-        "bloomStrength": 0.02,
+        "toneLut": 1,
+        "bloom": false,
+        "bloomStrength": 0.05,
         "bloomRadius": 0.65,
         "bloomThreshold": 0.6,
         "fireIntensity": 0,
@@ -4745,7 +4745,7 @@
               "isolateVolumeBackground": true,
               "flameDetail": 0,
               "flickerAmount": 0,
-              "toneMapper": "aces",
+              "toneMapper": "agx",
               "miniatureDomain": false,
               "volumeEmissionGain": 1,
               "studioAmbient": 1,
@@ -4782,9 +4782,9 @@
               "temporalDenoiseDamp": 0.84,
               "sharpen": false,
               "sharpenAmount": 0.5,
-              "toneLut": 0.5,
-              "bloom": true,
-              "bloomStrength": 0.02,
+              "toneLut": 1,
+              "bloom": false,
+              "bloomStrength": 0.05,
               "bloomRadius": 0.65,
               "bloomThreshold": 0.6,
               "fireIntensity": 0,
@@ -5273,16 +5273,16 @@
         ]
       },
       "src": "/effect-library/panache.webp",
-      "byteLength": 2492,
-      "sha256": "8aab592d0f0730bb5a0ad40de9242d3dd38e5e06d0a6f8ddf126471be1d563ed",
+      "byteLength": 2514,
+      "sha256": "360ad0e6668aaea3dbd66834e92344bab2d5363105fbe4a6431c7b321f0a9916",
       "dimensions": [
         640,
         640
       ],
       "atlas": {
         "src": "/effect-library/panache-atlas.webp",
-        "byteLength": 22528,
-        "sha256": "9976d75f0c678a223d6c64b0f2fbd66655e664936e76538a5f13a32da66c37dc",
+        "byteLength": 23256,
+        "sha256": "9b482e7a13a895de3cf42092baf4a976bbf0b03e782a97a9097e8494975faccc",
         "dimensions": [
           2048,
           1536
@@ -5299,17 +5299,17 @@
           1024,
           1024
         ],
-        "sha256": "0a79022f54a751e77491c156d5f0da8e476825f400f5c209a5575b985c83d417",
-        "byteLength": 145776
+        "sha256": "6364f0ccd3612ba80480a5b6d2a338597af1a1d8f9eaa1c063051525f85d4c9e",
+        "byteLength": 135224
       },
       "captureBuild": {
         "method": "flame-lab-local-build-attestation-v1",
         "identity": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "02136af9d6aa871ff1765c35989f94dec91fe5af9085cff3533bb9e814b41303",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "3e5762f8-333e-43a9-8c04-e56dee319e35",
+          "buildId": "3b68396d694e9b852ec1066b8b1bcf833f158a28b4a26436e0240c382a87abf3"
         },
         "recipe": {
           "mode": "production",
@@ -5327,28 +5327,28 @@
             "vite": "8.2.2"
           }
         },
-        "outputsSha256": "82cd8a209188e62df9f92f19ad636eae3757e2851f774deba91f1902cbe4bfb9",
+        "outputsSha256": "34e0b0711867def94bc447c34fc9c8c3abe490828caa979f2b7f0b782ac50de9",
         "outputFileCount": 67,
         "renderer": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "02136af9d6aa871ff1765c35989f94dec91fe5af9085cff3533bb9e814b41303",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "3e5762f8-333e-43a9-8c04-e56dee319e35",
+          "buildId": "3b68396d694e9b852ec1066b8b1bcf833f158a28b4a26436e0240c382a87abf3"
         },
-        "verifiedAt": "2026-10-17T07:22:01.891Z"
+        "verifiedAt": "2026-10-17T10:17:06.950Z"
       }
     }
   ],
-  "updatedAt": "2026-10-17T09:49:33.256Z",
+  "updatedAt": "2026-10-17T10:17:06.952Z",
   "latestCaptureBuild": {
     "method": "flame-lab-local-build-attestation-v1",
     "identity": {
       "method": "flame-lab-build-identity-v1",
-      "sourceSha256": "8e57fa8149a7df8d4e1511f0a55fa593f22a42510dc39730a52e48de9662c06a",
+      "sourceSha256": "02136af9d6aa871ff1765c35989f94dec91fe5af9085cff3533bb9e814b41303",
       "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-      "buildNonce": "ee842387-b64c-48ea-8c7c-b6fe20e792c0",
-      "buildId": "5d6825a58e470f258c3af3f5bc57c0ba86eb38776b481ff9c8c74eab5b433560"
+      "buildNonce": "3e5762f8-333e-43a9-8c04-e56dee319e35",
+      "buildId": "3b68396d694e9b852ec1066b8b1bcf833f158a28b4a26436e0240c382a87abf3"
     },
     "recipe": {
       "mode": "production",
@@ -5366,16 +5366,16 @@
         "vite": "8.2.2"
       }
     },
-    "outputsSha256": "b6c3689102d2449991c90636a70834fc4419258b243cb08cb5b2946a4a83f639",
+    "outputsSha256": "34e0b0711867def94bc447c34fc9c8c3abe490828caa979f2b7f0b782ac50de9",
     "outputFileCount": 67,
     "renderer": {
       "method": "flame-lab-build-identity-v1",
-      "sourceSha256": "8e57fa8149a7df8d4e1511f0a55fa593f22a42510dc39730a52e48de9662c06a",
+      "sourceSha256": "02136af9d6aa871ff1765c35989f94dec91fe5af9085cff3533bb9e814b41303",
       "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-      "buildNonce": "ee842387-b64c-48ea-8c7c-b6fe20e792c0",
-      "buildId": "5d6825a58e470f258c3af3f5bc57c0ba86eb38776b481ff9c8c74eab5b433560"
+      "buildNonce": "3e5762f8-333e-43a9-8c04-e56dee319e35",
+      "buildId": "3b68396d694e9b852ec1066b8b1bcf833f158a28b4a26436e0240c382a87abf3"
     },
-    "verifiedAt": "2026-10-17T09:49:33.254Z"
+    "verifiedAt": "2026-10-17T10:17:06.950Z"
   },
   "captureBuildScope": "Original build/receipts retained; newly captured entries have their own captureBuild.",
   "latestCaptureWarnings": [

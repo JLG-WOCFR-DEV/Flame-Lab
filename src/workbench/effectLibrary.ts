@@ -8,7 +8,7 @@
 import type { VolumeControls } from '../types.ts';
 import { EFFECT_RECIPE_FRAMING } from './effectRecipeFraming.ts';
 import { CANDLE_RECIPE } from './candleRecipe.ts';
-import { WOOD_COLOR_LOOK, WOOD_FIRE_SCENE_LOOK } from './flameColorPresets.ts';
+import { NEW_RECIPE_COLOR_RESPONSE, WOOD_COLOR_LOOK, WOOD_FIRE_SCENE_LOOK } from './flameColorPresets.ts';
 
 export type EffectLibraryCategory = 'fire' | 'smoke';
 export type EffectLibraryFilter = 'all' | EffectLibraryCategory;
@@ -118,6 +118,7 @@ export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
     spawn: 'ground-flame',
     base: 'default',
     patch: {
+      ...NEW_RECIPE_COLOR_RESPONSE,
       temperature: 3.4,
       surfaceEmissionRate: 0.8,
       fireIntensity: 14,
@@ -148,6 +149,7 @@ export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
     spawn: 'ground-flame',
     base: 'fumee',
     patch: {
+      ...NEW_RECIPE_COLOR_RESPONSE, bloom: false,
       surfaceEmissionRate: 1.85,
       temperature: 0.22,
       fireLifespan: 0.25,
@@ -182,6 +184,7 @@ export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
     spawn: 'ground-flame',
     base: 'fumee',
     patch: {
+      ...NEW_RECIPE_COLOR_RESPONSE, bloom: false,
       sootStrength: .8,
       smokeDensity: 19,
       surfaceEmissionRate: 2.5,

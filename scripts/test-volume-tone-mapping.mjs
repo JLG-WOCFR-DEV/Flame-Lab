@@ -12,7 +12,7 @@ const code=stripTypeScriptTypes(source.replace("'../volume/domain'",JSON.stringi
 const {DEFAULT_VOLUME_CONTROLS}=await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 assert.equal(THREE.REVISION,'185');assert.equal(THREE.AgXToneMapping,6);assert.notEqual(THREE.AgXToneMapping,THREE.ACESFilmicToneMapping);
 assert.equal(DEFAULT_VOLUME_CONTROLS.toneMapper,'aces');assert.equal(DEFAULT_VOLUME_CONTROLS.bloom,false);
-assert.equal(VOLUME_QUALITY_PROFILES.safe.defaultBloom,false);assert.equal(VOLUME_QUALITY_PROFILES.low.defaultBloom,false);
+assert.equal(VOLUME_QUALITY_PROFILES.safe.defaultBloom,true);assert.equal(VOLUME_QUALITY_PROFILES.low.defaultBloom,false);
 for(const value of [undefined,null,true,NaN,'unknown','ACES',6]){
   assert.equal(sanitizeToneMapper(value),'aces');
   assert.equal(sanitizeVolumeControls({toneMapper:value},{...DEFAULT_VOLUME_CONTROLS,toneMapper:'agx'}).toneMapper,'aces');

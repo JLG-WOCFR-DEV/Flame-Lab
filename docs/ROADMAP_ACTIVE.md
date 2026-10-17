@@ -8,7 +8,7 @@ Version active : `0.6.6-alpha.3`. Priorité produit : [plan Codex fun et réalis
 | --- | --- |
 | 0 — Sauvegarde | État initial sauvegardé ; études R2 grain/déplacement gelées sauf hypothèse nouvelle. |
 | 1 — Premier wow | Préférence qualité, transition avec aperçu, accueil Bois, barre et Simple/Expert livrés. Chronométrage du look courant à reconfirmer. |
-| 2 — Réalisme | Moyenne du volume, couleurs A/B, lumière au temps simulé et braises livrées. Détail Expert réversible ; adoption AgX/bloom à terminer. Warp facultatif refusé, retiré. |
+| 2 — Réalisme | Moyenne du volume, couleurs A/B, AgX/halo, lumière au temps simulé et braises livrés. Détail Expert réversible sans promotion, choix utilisateur demandé. Warp facultatif refusé, retiré. |
 | 3 — Échelle | Six recettes et trois scènes recadrées ; hauteurs contrôlées avec exceptions utilisateur Braise/Fumée froide/Nappe épuisée. Bougie retenue par l’utilisateur et médias régénérés. |
 | 4 — Fun | Neuf lots livrés dans leurs portées : Lance, Allumette, consommation, eau/vapeur, souffle, explosion, son, défis, photo/clip. VFX prescrits, sans revendication de physique. |
 | 5 — Finition | Baseline défaut/accueil Fluide et Équilibré à publier ; synthèse documentaire en cours, version à proposer sans l’appliquer. |

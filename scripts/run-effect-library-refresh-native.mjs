@@ -54,11 +54,14 @@ try {
       const portable=await decodeVolumeSceneBundle(artifact.bundle,DEFAULT_VOLUME_CONTROLS);
       return {json:await artifact.json.text(),bundle:[...new Uint8Array(await artifact.bundle.arrayBuffer())],
         original:original.document,decoded:decoded.snapshot.document,portable:portable.document,camera:decoded.configuration.camera,
-        temporal:{requested:engine.controlsSnapshot.temporalDenoise,jitter:engine.uTemporalJitter.value,hasPass:Boolean(engine.temporalPass)}};
+        temporal:{requested:engine.controlsSnapshot.temporalDenoise,jitter:engine.uTemporalJitter.value,hasPass:Boolean(engine.temporalPass)},
+        render:{toneMapping:engine.renderer.toneMapping,outputTransform:engine.renderPipeline.outputColorTransform,bloom:Boolean(engine.bloomPass),bloomScale:engine.bloomPass?.getResolutionScale()??null}};
     });
     const configuration=JSON.parse(received.json),bundle=Buffer.from(received.bundle);
     assert.equal(received.original.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.safe.defaultTemporalDenoise);
     assert.deepEqual(received.temporal,{requested:true,jitter:1,hasPass:true},'The card really renders with its temporal mean, not only a stored flag.');
+    assert.equal(received.original.controls.toneMapper,'agx');assert.equal(received.render.toneMapping,6);assert.equal(received.render.outputTransform,false);
+    assert.equal(received.render.bloom,received.original.controls.bloom);assert.equal(received.render.bloomScale,received.render.bloom?.25:null);
     assert.equal(received.original.emitters.length,1);
     const source=received.original.emitters[0];
     assert.equal(source.id,`effect-${entry.id}-v1`);
@@ -82,7 +85,7 @@ try {
     assert.deepEqual(restored.emitters,received.decoded.emitters);
     await page.locator('canvas.flame-canvas').screenshot({path:join(directory,'restored.png')});
     report.recipes.push({id:entry.id,jsonSha256:sha256(received.json),bundleSha256:sha256(bundle),configurationVersion:1,bundleVersion:2,
-      controls:received.decoded.controls,emitterCount:restored.emitters.length,nativeImport:true,history:index>0,temporal:received.temporal});
+      controls:received.decoded.controls,emitterCount:restored.emitters.length,nativeImport:true,history:index>0,temporal:received.temporal,render:received.render});
     console.log('[library-refresh]',entry.id,'export/configuration/read/import PASS');
   }
   const open=page.getByRole('button',{name:'Ouvrir la bibliothèque',exact:true});if(await open.count())await open.click();

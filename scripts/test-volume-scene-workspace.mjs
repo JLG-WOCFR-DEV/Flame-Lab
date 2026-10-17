@@ -246,6 +246,7 @@ for(const tier of ['low','safe','balanced']){
   assert.equal(c.miniatureDomain,false);assert.deepEqual(c.flowForces,[]);
   for(const key of ['domainWidth','domainHeight','domainDepth','velocityDamping','turbulenceFrequency','studioAmbient'])assert.equal(c[key],DEFAULT_VOLUME_CONTROLS[key],key);
   assert.equal(c.volumeEmissionGain,4);assert.equal(c.toneMapper,'agx');assert.equal(c.emissionGamma,2.4);assert.equal(c.isolateVolumeBackground,true);assert.equal(c.showEmitterMeshes,false);
+  if(tier==='safe'){const selected=controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS,tier);assert.equal(selected.bloom,true);assert.equal(selected.bloomStrength,.05);assert.equal(selected.bloomThreshold,.6);}
 }
 assert.equal(sourceControls.emissionEnabled, DEFAULT_VOLUME_CONTROLS.emissionEnabled);
 

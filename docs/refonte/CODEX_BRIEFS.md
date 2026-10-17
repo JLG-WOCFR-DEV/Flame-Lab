@@ -107,11 +107,15 @@
 **Fichiers.** `src/app/**` (nouveau), `next.html` (nouveau, à la racine, sur le modèle de `core.html`), `scripts/test-app-*.mjs` (nouveaux), `package.json` (scripts de test du lot seulement).
 
 **À faire.**
-1. `src/app/main.tsx` + `AppShell.tsx` :
+1. `src/app/main.tsx` + `AppShell.tsx` (création asynchrone avec `FlameCore.create({ signal })`, préchauffage inclus) :
+   - après `setPreset()` ou `setTier()` : arrêter la boucle, attendre `warmup()`, puis reprendre, comme le banc ; afficher l'aperçu statique pendant ce temps ;
    - un `FlameCore` créé et détruit dans un `useEffect`, conservé dans une ref (jamais dans un state) ;
    - en StrictMode, double montage sans fuite : `dispose` idempotent, création annulable.
 2. `PresetBar` : `PRESETS` de `src/core/presets.ts`, avec un aperçu au survol si possible.
-3. `ToolDock` : `TOOLS` et `createToolBrushes` de `src/core/tools.ts`, pointeur, maintien, raccourcis 1 à 5.
+3. `ToolDock` : `TOOLS` de `src/core/tools.ts` (sept outils), pointeur, maintien, raccourcis 1 à 7.
+   - Viser avec `FlameCore.pickWorld()` et transmettre l'état par `FlameCore.setToolInput({ tool, active, point, cameraForward })`. Le cœur fait avancer la session d'outils au pas simulé : ne jamais appeler `setToolBrushes` depuis l'UI.
+   - Au relâchement, garder la dernière visée avec `active: false` pour que les traînées et les tirs se terminent ; `setToolInput(null)` au changement d'outil.
+   - Modèle de câblage : `src/core-app/main.ts`.
 4. `ExpertDrawer` :
    - généré depuis une table de descripteurs (`src/app/parameters.ts` : clé, libellé FR, min, max, pas, unité, groupe Combustion/Flux/Rendu) ;
    - appliqué via `setCombustion`, `setFlow` et `setRenderParams`, avec bouton « Réinitialiser la recette ».

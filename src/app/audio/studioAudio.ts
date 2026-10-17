@@ -1,0 +1,193 @@
+/** CPU accompaniment of visual activity. No fields, renderer or readback. */
+import { FireAudioPlayer, fireNoise, type FireAudioActivity, type FireAudioPreferences, type FireAudioStatus } from '../../audio/fireAudio.ts';
+import type { FlameCore, FlameCoreMetrics, ToolAim } from '../../core/FlameCore.ts';
+
+export const AUDIO_SAMPLE_MS = 100;
+export const AUDIO_STALE_MS = 250;
+export const MAX_BOOMS = 4;
+export const BOOM_SECONDS = 0.24;
+const BOOM_GAIN = 0.6 / MAX_BOOMS;
+const bound = (value: number, max: number) => Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
+
+/** Core fire 0–2 becomes the existing player's 0–8; the jet stays 0–1. */
+export function studioAudioActivity(activity: FlameCoreMetrics['activity'] | null, audible = true): FireAudioActivity {
+  return audible && activity ? { fire: bound(activity.fire, 2) * 4, jet: bound(activity.jet, 1) } : { fire: 0, jet: 0 };
+}
+
+/** Count press edges, never pointer moves, held keys or release tails. */
+export function createShotCounter() {
+  let pressed = false;
+  let count = 0;
+  return {
+    get count() { return count; },
+    observe(input: Pick<ToolAim, 'tool' | 'active'> | null) {
+      const next = input?.tool === 'explosion' && input.active;
+      if (next && !pressed) count = count === Number.MAX_SAFE_INTEGER ? 1 : count + 1;
+      pressed = next === true;
+      return count;
+    },
+  };
+}
+
+/** One lazy shared context for the unchanged fire player and bounded booms. */
+export class StudioAudioAdapter {
+  private readonly fire: FireAudioPlayer;
+  private context: AudioContext | null = null;
+  private boom: AudioBuffer | null = null;
+  private readonly booms = new Map<AudioBufferSourceNode, GainNode>();
+  private readonly shots = createShotCounter();
+  private pending = 0;
+  private preferences: FireAudioPreferences;
+  private allowed = false;
+  private gestured = false;
+  private disposed = false;
+  private lastSample = -Infinity;
+  private lastProgress = -Infinity;
+  private simulationTime: number | null = null;
+  private activity: FireAudioActivity = { fire: 0, jet: 0 };
+
+  constructor(preferences: FireAudioPreferences, onStatus: (status: FireAudioStatus) => void = () => {},
+    factory: () => AudioContext = () => new AudioContext({ latencyHint: 'interactive' })) {
+    this.preferences = preferences;
+    this.fire = new FireAudioPlayer(onStatus, () => {
+      this.context = factory();
+      return this.context;
+    });
+    this.setPreferences(preferences);
+  }
+
+  setPreferences(preferences: FireAudioPreferences): void {
+    if (this.disposed) return;
+    this.preferences = { muted: preferences.muted, volume: bound(preferences.volume, 1) };
+    this.fire.setPreferences({ ...this.preferences, muted: this.preferences.muted || this.preferences.volume === 0 });
+    if (this.preferences.muted || this.preferences.volume === 0) this.suspend();
+    for (const gain of this.booms.values()) gain.gain.setTargetAtTime(this.preferences.volume * BOOM_GAIN, this.context!.currentTime, 0.01);
+  }
+
+  /** Called by onMetrics, but only accepts one CPU sample per 100 ms. */
+  sample(metrics: Pick<FlameCoreMetrics, 'activity' | 'simulationTime'>, now: number): void {
+    if (this.disposed || !Number.isFinite(now) || now - this.lastSample < AUDIO_SAMPLE_MS) return;
+    this.lastSample = now;
+    if (!Number.isFinite(metrics.simulationTime) || metrics.simulationTime === this.simulationTime) return;
+    this.simulationTime = metrics.simulationTime;
+    this.lastProgress = now;
+    this.activity = studioAudioActivity(metrics.activity);
+  }
+
+  /** UI timer only; silent while stopped, warming, hidden, muted or stale. */
+  tick(now: number, enabled: boolean): void {
+    if (this.disposed) return;
+    const age = now - this.lastProgress;
+    const allowed = enabled && age >= 0 && age <= AUDIO_STALE_MS && !this.preferences.muted && this.preferences.volume > 0;
+    if (!allowed) { this.suspend(); return; }
+    const resume = !this.allowed;
+    this.allowed = true;
+    this.fire.setAllowed(true);
+    if (resume && this.gestured) void this.activate();
+    this.fire.update(this.activity);
+    this.flushShots();
+  }
+
+  gesture(trusted: boolean): void {
+    if (!trusted || this.disposed) return;
+    this.gestured = true;
+    if (this.allowed) void this.activate();
+  }
+
+  private async activate(): Promise<void> {
+    await this.fire.activate();
+    if (this.disposed || !this.allowed) return;
+    this.fire.update(this.activity);
+    this.flushShots();
+  }
+
+  toolInput(input: Pick<ToolAim, 'tool' | 'active'> | null): void {
+    const previous = this.shots.count;
+    this.shots.observe(input);
+    if (this.disposed || previous === this.shots.count || !this.allowed || !this.gestured) return;
+    this.pending = Math.min(MAX_BOOMS, this.pending + 1);
+    this.flushShots();
+  }
+
+  private flushShots(): void {
+    const context = this.context;
+    if (!context || context.state !== 'running' || !this.allowed || this.disposed) return;
+    while (this.pending > 0) {
+      this.pending -= 1;
+      // Drop excess shots; never defer them to another scene or resume.
+      if (this.booms.size >= MAX_BOOMS) continue;
+      if (!this.boom) {
+        this.boom = context.createBuffer(1, Math.ceil(context.sampleRate * BOOM_SECONDS), context.sampleRate);
+        const data = fireNoise(this.boom.length, true, 0x424f4f4d);
+        for (let i = 0; i < data.length; i += 1) {
+          const t = i / context.sampleRate;
+          const envelope = Math.min(1, t / 0.003) * Math.exp(-t / 0.045) * Math.max(0, 1 - t / BOOM_SECONDS);
+          data[i] = (data[i] * 0.65 + Math.sin(2 * Math.PI * (95 * t - 90 * t * t)) * 0.35) * envelope;
+        }
+        this.boom.copyToChannel(data, 0);
+      }
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      source.buffer = this.boom;
+      gain.gain.value = this.preferences.volume * BOOM_GAIN;
+      source.connect(gain).connect(context.destination);
+      this.booms.set(source, gain);
+      source.onended = () => this.releaseBoom(source);
+      source.start();
+    }
+  }
+
+  private releaseBoom(source: AudioBufferSourceNode): void {
+    source.onended = null;
+    source.disconnect();
+    this.booms.get(source)?.disconnect();
+    this.booms.delete(source);
+  }
+
+  private suspend(): void {
+    this.allowed = false;
+    this.pending = 0;
+    for (const [source, gain] of this.booms) {
+      gain.gain.cancelScheduledValues(this.context!.currentTime);
+      gain.gain.setValueAtTime(0, this.context!.currentTime);
+      source.stop();
+      this.releaseBoom(source);
+    }
+    this.fire.setAllowed(false);
+  }
+
+  pause(): void {
+    this.lastProgress = -Infinity;
+    this.suspend();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.suspend();
+    this.fire.dispose();
+    this.context = null;
+    this.boom = null;
+  }
+}
+
+/** Reversible observation of the public UI entry points; no core edits. */
+export function attachStudioAudio(core: Pick<FlameCore, 'setToolInput' | 'stop' | 'onMetrics'>, audio: StudioAudioAdapter,
+  now: () => number = () => performance.now()): () => void {
+  const originalInput = core.setToolInput;
+  const originalStop = core.stop;
+  const input = (aim: ToolAim | null) => { originalInput.call(core, aim); audio.toolInput(aim); };
+  const stop = () => { audio.pause(); originalStop.call(core); };
+  core.setToolInput = input;
+  core.stop = stop;
+  const unsubscribe = core.onMetrics((metrics) => audio.sample(metrics, now()));
+  let detached = false;
+  return () => {
+    if (detached) return;
+    detached = true;
+    unsubscribe();
+    if (core.setToolInput === input) core.setToolInput = originalInput;
+    if (core.stop === stop) core.stop = originalStop;
+    audio.pause();
+  };
+}

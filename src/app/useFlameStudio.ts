@@ -10,6 +10,7 @@ import { useToolInput } from './useToolInput.ts';
 import { parametersFromScene, readStudioScene, sceneWithParameter } from './sceneState.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
+import { useStudioAudio } from './audio/useStudioAudio.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameCore };
@@ -37,6 +38,8 @@ export function useFlameStudio() {
   const expertTrigger = useRef<HTMLButtonElement>(null);
   const preset = getPreset(presetId);
   const ready = phase === 'ready';
+  const audio = useStudioAudio(ready);
+  const { attachCore: attachAudio } = audio;
 
   const commitDocument = (next: SceneDocument, persist = true) => {
     const document = validateSceneDocument(next);
@@ -53,6 +56,7 @@ export function useFlameStudio() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let unsubscribe: (() => void) | undefined;
+    let detachAudio: (() => void) | undefined;
     let lastHudTime = 0;
     let alive = true;
     const fail = (failure: unknown) => {
@@ -71,6 +75,7 @@ export function useFlameStudio() {
         core.setCameraPose(documentRef.current.camera);
         core.applyOverrides(documentRef.current);
         coreRef.current = core;
+        detachAudio = attachAudio(core);
         (window as CoreWindow).__FLAME_CORE__ = core;
         cameraWatchRef.current = watchSceneCamera(core, (camera) => {
           if (!alive || preparingRef.current || cameraPosesEqual(camera, documentRef.current.camera)) return;
@@ -98,6 +103,7 @@ export function useFlameStudio() {
       cameraWatchRef.current = null;
       alive = false;
       unsubscribe?.();
+      detachAudio?.();
       if ((window as CoreWindow).__FLAME_CORE__ === coreRef.current) delete (window as CoreWindow).__FLAME_CORE__;
       coreRef.current = null;
       host.dispose();
@@ -113,7 +119,7 @@ export function useFlameStudio() {
       window.removeEventListener('pageshow', restore);
       if (hostRef.current === host) hostRef.current = null;
     };
-  }, [attempt]);
+  }, [attempt, attachAudio]);
 
   useToolInput(canvasRef, coreRef, tool, ready);
   useStudioFraming(bottomRef, canvasRef, coreRef, ready);
@@ -194,6 +200,6 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { presetId, tier, tool, phase, error, notice, expertOpen, values, hud, canvasRef, coreRef, bottomRef,
+  return { presetId, tier, tool, phase, error, notice, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry };
 }

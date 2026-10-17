@@ -6,11 +6,12 @@ import { PresetBar } from './PresetBar.tsx';
 import { ToolDock } from './ToolDock.tsx';
 import { useFlameStudio } from './useFlameStudio.ts';
 import { ActionBar } from './ActionBar.tsx';
+import { StudioAudioControl } from './audio/StudioAudioControl.tsx';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { presetId, tier, tool, phase, error, notice, expertOpen, values, hud, canvasRef, coreRef, bottomRef,
+  const { presetId, tier, tool, phase, error, notice, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
   const activeTool = TOOLS.find((entry) => entry.id === tool)!;
   const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
@@ -23,6 +24,7 @@ export function AppShell() {
     <header className="studio-header">
       <a className="wordmark" href="next.html" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
       <div className="header-controls">
+        <StudioAudioControl audio={audio} />
         <label className="tier-control"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
           {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
         </select></label>

@@ -5,16 +5,17 @@ import { Icon } from './Icon.tsx';
 import { PresetBar } from './PresetBar.tsx';
 import { ToolDock } from './ToolDock.tsx';
 import { useFlameStudio } from './useFlameStudio.ts';
+import { ActionBar } from './ActionBar.tsx';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { presetId, tier, tool, phase, error, expertOpen, values, hud, canvasRef,
-    expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
+  const { presetId, tier, tool, phase, error, notice, expertOpen, values, hud, canvasRef, coreRef, bottomRef,
+    snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
   const activeTool = TOOLS.find((entry) => entry.id === tool)!;
   const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
   return <main className="studio" data-phase={phase}>
-    <a className="skip-link" href="#flame-viewport">Aller à la scène</a>
+    <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
     <canvas ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''}`}
       tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. Outil ${activeTool.label}.`}
       aria-describedby="viewport-help" aria-busy={!ready} />
@@ -29,6 +30,7 @@ export function AppShell() {
           onClick={openExpert}><Icon name="sliders" size={18} /><span>Expert</span></button>
       </div>
     </header>
+    <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} />
     <div className="scene-heading"><p>Studio de feu</p><h1>{preset.label}</h1><span>Une expérience visuelle à façonner.</span></div>
     <div className="hud" aria-label="Performances" aria-live="off"><span className={`live-dot ${ready ? 'live-dot--ready' : ''}`} />
       <span>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'}</span><span className="hud-divider">/</span><span>{grid.dims.join(' × ')}</span>
@@ -37,7 +39,7 @@ export function AppShell() {
       {phase === 'error' ? <><strong>Le studio n’a pas pu démarrer</strong><p>{error}</p><button type="button" className="surface" onClick={retry}>Réessayer</button></> : !ready ? <><span className="preparation-mark" aria-hidden="true" /><span>{phase === 'warming' ? 'Préparation de la recette…' : 'Préparation du studio…'}</span><small>Aperçu statique · la scène arrive</small></> : <span className="sr-only">{preset.label}, scène prête.</span>}
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
-    <div className="studio-bottom">
+    <div className="studio-bottom" ref={bottomRef}>
       <p id="viewport-help" className="tool-help">{tool === 'none' ? 'Glissez pour explorer · pincez ou faites défiler pour zoomer' : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'cliquez pour un tir' : 'maintenez dans la scène'}`}<span>Clavier : 1–7 · Tab vers la scène · flèches pour viser · Espace pour agir</span></p>
       <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} />
       <PresetBar selected={presetId} disabled={!ready} onSelect={(id) => { if (id !== presetId) void rebuild(id, tier); }} />

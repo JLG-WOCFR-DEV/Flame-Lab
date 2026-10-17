@@ -290,14 +290,31 @@
 2. Si nécessaire, une recette de scène dédiée, avec un domaine plus large ou plus haut, aspect compris (le tier reste un budget de cellules).
 3. Captures avant/après.
 
-## Lot C8 — Bascule par défaut (après validation utilisateur seulement)
+## Lot C8 — Bascule par défaut
 
-Ne pas lancer avant l'accord explicite de l'utilisateur sur C2 et C3.
+**Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.
 
-1. `index.html` sert la nouvelle app.
-2. Le legacy passe sous `legacy.html`.
-3. Électron pointe sur la nouvelle app.
-4. Mettre à jour `AGENTS.md`, `project-status.json` et la gate.
+**Fichiers.**
+- `index.html`, `next.html`, `legacy.html` (nouveau) ;
+- `vite.config.ts` : entrées multipage relatives à la racine Vite (`config.root`), jamais un chemin absolu du dépôt, car `scripts/test-build-provenance.mjs` réutilise cette configuration avec une autre racine ;
+- `electron/**` et `scripts/check-electron-shell.mjs` (contrats de l'entrée) ;
+- `AGENTS.md`, `README.md`, `START_HERE.md`, `project-status.json`, `docs/README.md`, `scripts/check-doc-contracts.mjs` ;
+- `scripts/test-app-*.mjs`, `scripts/refonte/perf-campaign.mjs` (URL par défaut uniquement) ;
+- `package.json` (scripts).
+
+**À faire.**
+1. `index.html` charge le studio (`src/app/main.tsx`). L'ancienne entrée legacy devient `legacy.html` (`src/main.tsx`, inchangé). `next.html` devient un alias qui redirige vers `/` en conservant query et hash : les liens de partage C6 doivent continuer de marcher.
+2. Build de production : les trois entrées (`index`, `legacy`, `core`) sont construites. `npm run build` et `desktop:build` passent ; les manifestes de provenance couvrent les nouvelles entrées.
+3. Électron : l'app charge le studio. Une entrée de menu « Ouvrir le labo legacy » ouvre `legacy.html`. `desktop:check` passe.
+4. Les campagnes legacy (autorun, `?quality=`, baselines, scripts `run-*.mjs`) ciblent désormais `legacy.html`. Corriger les URL des scripts qui supposent `/` = legacy, sans changer leurs contrats.
+5. Documentation et état :
+   - `AGENTS.md` : « État du projet » indique que le studio Flame Core v2 est l'app par défaut et que le legacy est gelé sous `legacy.html`. Les invariants legacy restent valables pour ce dernier ; ajouter les invariants du cœur (miroirs CPU, quatre storage textures par passe, aucun readback par frame, `dispose` idempotent).
+   - `project-status.json` : `defaultBackend` = `FlameCoreV2`.
+   - La gate Windows/NVIDIA est requalifiée comme gate du legacy, qui ne bloque plus le produit.
+   - Proposer, sans l'appliquer, la version `0.7.0-alpha.1`.
+6. Captures desktop et mobile de `/`, et de `/legacy.html`, dans `artifacts/refonte/C8/`.
+
+**Sortie.** `npm run validate:project`, `npm run build`, `npm run desktop:check` et `npm run app:check` verts ; `/` ouvre le studio ; le legacy reste accessible.
 
 ---
 

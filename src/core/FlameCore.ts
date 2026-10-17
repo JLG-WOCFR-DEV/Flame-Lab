@@ -15,6 +15,7 @@ import { getPreset, type FlamePreset, type PresetId } from './presets.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
+import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
 
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
@@ -25,6 +26,8 @@ export interface FlameCoreOptions {
   preset?: PresetId;
   maxPixelRatio?: number;
   onDeviceLost?: (message: string) => void;
+  /** Cancels initialization too; partially created resources are released. */
+  signal?: AbortSignal;
 }
 
 export interface FlameCoreMetrics {
@@ -38,7 +41,26 @@ export interface FlameCoreMetrics {
   tier: GridTier;
   dims: readonly [number, number, number];
   preset: PresetId;
+  quality: Readonly<QualityState>;
 }
+
+type ComputePass = Exclude<Parameters<THREE.WebGPURenderer['computeAsync']>[0], readonly unknown[]>;
+/**
+ * C1 bridge to the frozen v2 classes. Only orchestration/counter access;
+ * no kernel or shader graph changes. Keep this contract covered in C1 tests.
+ * Public warmup/jitter hooks can replace it in a future renderer/solver lot.
+ */
+interface SolverWarmupBridge {
+  syncUniforms(dt: number): void;
+  passes: {
+    clear: ComputePass[]; solid: ComputePass[]; curl: ComputePass; advectScalars: ComputePass;
+    maccormack: ComputePass; reactFromB: ComputePass; reactFromC: ComputePass;
+    advectVelocity: ComputePass; divergence: ComputePass; vCycle: ComputePass[]; project: ComputePass;
+  };
+}
+interface VolumeWarmupBridge { frame: number; lightPass: ComputePass }
+
+let instanceSequence = 0;
 
 export class FlameCore {
   readonly renderer: THREE.WebGPURenderer;
@@ -58,6 +80,14 @@ export class FlameCore {
   private accumulator = 0;
   private lastTime = 0;
   private disposed = false;
+  private released = false;
+  private warming = false;
+  private warmupPromise?: Promise<void>;
+  private readonly performancePrefix = `flame-core:${++instanceSequence}`;
+  /** Wall durations (CPU + awaited GPU completion), not isolated GPU timings. */
+  readonly startupTimings: Record<string, number> = {};
+  private qualityState: QualityState;
+  private readonly motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly listeners = new Set<(metrics: FlameCoreMetrics) => void>();
   private metrics: FlameCoreMetrics;
   private readonly resizeObserver: ResizeObserver;
@@ -65,15 +95,41 @@ export class FlameCore {
 
   static async create(options: FlameCoreOptions): Promise<FlameCore> {
     if (!('gpu' in navigator)) throw new Error('WebGPU indisponible dans ce navigateur.');
+    options.signal?.throwIfAborted();
     const renderer = new THREE.WebGPURenderer({ canvas: options.canvas, antialias: false, alpha: false });
-    await renderer.init();
-    return new FlameCore(renderer, options);
+    let core: FlameCore | undefined;
+    const abort = () => core?.dispose();
+    const initMark = `flame-core:create:${++instanceSequence}:renderer-init`;
+    performance.mark(`${initMark}:start`);
+    try {
+      await renderer.init();
+      performance.mark(`${initMark}:end`);
+      const init = performance.measure(initMark, `${initMark}:start`, `${initMark}:end`).duration;
+      options.signal?.throwIfAborted();
+      const setupMark = initMark.replace('renderer-init', 'scene-setup');
+      performance.mark(`${setupMark}:start`);
+      core = new FlameCore(renderer, options);
+      performance.mark(`${setupMark}:end`);
+      core.startupTimings['renderer-init'] = init;
+      core.startupTimings['scene-setup'] = performance.measure(setupMark, `${setupMark}:start`, `${setupMark}:end`).duration;
+      options.signal?.addEventListener('abort', abort, { once: true });
+      await core.warmup();
+      options.signal?.throwIfAborted();
+      return core;
+    } catch (error) {
+      if (core) core.dispose();
+      else renderer.dispose();
+      throw error;
+    } finally {
+      options.signal?.removeEventListener('abort', abort);
+    }
   }
 
   private constructor(renderer: THREE.WebGPURenderer, options: FlameCoreOptions) {
     this.renderer = renderer;
     this.canvas = options.canvas;
     this.tier = options.tier ?? 'M';
+    this.qualityState = createQualityState(this.tier);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, options.maxPixelRatio ?? 1.5));
     // ACES keeps saturated fire oranges; AgX drifted them toward salmon.
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -105,7 +161,7 @@ export class FlameCore {
 
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
-      dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois',
+      dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState,
     };
     this.build(getPreset(options.preset ?? 'bois'));
 
@@ -118,9 +174,73 @@ export class FlameCore {
   // Lifecycle
   // ---------------------------------------------------------------------------
 
+  /** Idempotent per build. No animation loop runs while pipelines are cold. */
+  warmup(): Promise<void> {
+    if (this.disposed) return Promise.reject(new Error('FlameCore détruit.'));
+    if (this.warmupPromise) return this.warmupPromise;
+    this.warming = true;
+    this.warmupPromise = this.preparePipelines().finally(() => {
+      this.warming = false;
+      if (this.disposed) this.releaseResources();
+    });
+    return this.warmupPromise;
+  }
+
+  private async preparePipelines(): Promise<void> {
+    const solver = this.solver as unknown as SolverWarmupBridge;
+    const p = solver.passes;
+    await this.measureStartup('solver-compute', async () => {
+      solver.syncUniforms(SIMULATION_DT);
+      // Include BOTH reaction inputs, even when MacCormack is enabled.
+      await this.renderer.computeAsync([
+        ...p.clear, ...p.solid, p.curl, p.advectScalars, p.maccormack,
+        p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
+      ]);
+      await this.waitForSubmission();
+    });
+    this.updateFireLight();
+    await this.measureStartup('scene-compile', () => this.renderer.compileAsync(this.scene, this.camera));
+    await this.measureStartup('volume-compile', () => this.renderer.compileAsync(this.volume.volumeScene, this.camera));
+    await this.measureStartup('render-pipeline', async () => {
+      await this.renderer.computeAsync((this.volume as unknown as VolumeWarmupBridge).lightPass);
+      this.renderVolume();
+      await this.waitForSubmission();
+    });
+    // Discard scratch warmup fields. Seed exactly one normal fixed step so
+    // the first live frame already contains the recipe's visual sources.
+    await this.measureStartup('seed-frame', async () => {
+      this.solver.reset();
+      this.solver.step(SIMULATION_DT);
+      this.renderVolume();
+      await this.waitForSubmission();
+    });
+    this.qualityState = resetQualityTiming(this.qualityState);
+  }
+
+  private async measureStartup(phase: string, work: () => Promise<void>): Promise<void> {
+    if (this.disposed) throw new DOMException('Initialisation annulée.', 'AbortError');
+    const name = `${this.performancePrefix}:${phase}`;
+    performance.mark(`${name}:start`);
+    try {
+      await work();
+    } finally {
+      performance.mark(`${name}:end`);
+      this.startupTimings[phase] = performance.measure(name, `${name}:start`, `${name}:end`).duration;
+    }
+    if (this.disposed) throw new DOMException('Initialisation annulée.', 'AbortError');
+  }
+
+  private async waitForSubmission(): Promise<void> {
+    // Startup only. A queue fence is not a texture/buffer readback. r185's
+    // old renderer.waitForGPU() was removed; use the initialized backend.
+    const backend = this.renderer.backend as unknown as { device: GPUDevice };
+    await backend.device.queue.onSubmittedWorkDone();
+  }
+
   start(): void {
-    if (this.running || this.disposed) return;
+    if (this.running || this.disposed || this.warming) return;
     this.running = true;
+    this.qualityState = resetQualityTiming(this.qualityState);
     this.lastTime = performance.now();
     void this.renderer.setAnimationLoop((time: number) => this.frame(time));
   }
@@ -134,6 +254,13 @@ export class FlameCore {
     if (this.disposed) return;
     this.stop();
     this.disposed = true;
+    // Async compilation still owns these resources until its last await.
+    if (!this.warming) this.releaseResources();
+  }
+
+  private releaseResources(): void {
+    if (this.released) return;
+    this.released = true;
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.volume.dispose();
@@ -160,6 +287,7 @@ export class FlameCore {
 
   get presetId(): PresetId { return this.preset.id; }
   get gridTier(): GridTier { return this.tier; }
+  get quality(): Readonly<QualityState> { return this.qualityState; }
   get solverForTools(): Pick<FlameSolver, 'bounds' | 'grid'> { return this.solver; }
 
   /** Rebuild the solver for another recipe (domain size changes). */
@@ -170,6 +298,7 @@ export class FlameCore {
   /** Rebuild at another grid tier, keeping the recipe and camera. */
   setTier(tier: GridTier): void {
     if (tier === this.tier) return;
+    if (this.disposed || this.warming) throw new Error('Changement de grille indisponible pendant le préchauffage ou après destruction.');
     this.tier = tier;
     this.build(this.preset, false);
   }
@@ -187,6 +316,14 @@ export class FlameCore {
 
   setRenderParams(patch: Partial<FlameRenderParams>): void {
     this.volume.setParams(patch);
+    if (patch.raySteps !== undefined || patch.renderScale !== undefined) {
+      this.qualityState = createQualityState(this.tier, {
+        ...this.qualityState.ceiling,
+        raySteps: patch.raySteps ?? this.qualityState.ceiling.raySteps,
+        renderScale: patch.renderScale ?? this.qualityState.ceiling.renderScale,
+      });
+      this.applyQuality();
+    }
     if (patch.lightDirection) this.updateKeyLight();
   }
 
@@ -223,6 +360,8 @@ export class FlameCore {
   // ---------------------------------------------------------------------------
 
   private build(preset: FlamePreset, applyCamera = true): void {
+    if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
+    this.warmupPromise = undefined;
     this.volume?.dispose();
     this.solver?.dispose();
     this.preset = preset;
@@ -238,6 +377,11 @@ export class FlameCore {
       camera: this.camera,
       params: preset.render,
     });
+    this.qualityState = createQualityState(this.tier, {
+      raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
+      pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1,
+    });
+    this.applyQuality();
     this.toolBrushes = [];
     this.syncBrushes();
     this.buildProps(preset);
@@ -252,7 +396,7 @@ export class FlameCore {
       this.controls.update();
     }
     this.accumulator = 0;
-    this.metrics = { ...this.metrics, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep };
+    this.metrics = { ...this.metrics, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
   }
 
   private syncBrushes(): void {
@@ -291,10 +435,21 @@ export class FlameCore {
   }
 
   private frame(now: number): void {
-    if (!this.running) return;
+    if (!this.running || this.warming) return;
     const started = performance.now();
-    const interval = Math.min(0.1, Math.max(0, (now - this.lastTime) / 1000));
+    const rawIntervalMs = now - this.lastTime;
     this.lastTime = now;
+    if (document.hidden || rawIntervalMs > 250) {
+      this.qualityState = resetQualityTiming(this.qualityState);
+      this.accumulator = 0;
+      return;
+    }
+    const interval = Math.min(0.1, Math.max(0, rawIntervalMs / 1000));
+    const previousQuality = this.qualityState;
+    this.qualityState = updateQuality(previousQuality, [rawIntervalMs]);
+    if (previousQuality.raySteps !== this.qualityState.raySteps
+      || previousQuality.renderScale !== this.qualityState.renderScale
+      || previousQuality.pressureCycles !== this.qualityState.pressureCycles) this.applyQuality();
     this.accumulator += interval;
     let substeps = 0;
     while (this.accumulator >= SIMULATION_DT && substeps < MAX_SUBSTEPS) {
@@ -309,7 +464,7 @@ export class FlameCore {
     }
     this.controls.update();
     this.updateFireLight();
-    this.volume.render(this.solver.simulationTime);
+    this.renderVolume();
 
     const cpu = performance.now() - started;
     const blend = 0.08;
@@ -323,9 +478,22 @@ export class FlameCore {
       droppedSeconds: m.droppedSeconds + dropped,
       simulationTime: this.solver.simulationTime,
       dispatchesPerStep: this.solver.dispatchesPerStep,
+      quality: this.qualityState,
     };
     this.metrics.fps = this.metrics.frameIntervalMs > 0 ? 1000 / this.metrics.frameIntervalMs : 0;
     for (const listener of this.listeners) listener(this.metrics);
+  }
+
+  private applyQuality(): void {
+    const { raySteps, renderScale, pressureCycles } = this.qualityState;
+    this.volume.setParams({ raySteps, renderScale });
+    this.solver.pressureCycles = pressureCycles;
+  }
+
+  private renderVolume(): void {
+    // The existing frame counter feeds only the raymarch jitter uniform.
+    if (this.motionPreference.matches) (this.volume as unknown as VolumeWarmupBridge).frame = 0;
+    this.volume.render(this.solver.simulationTime);
   }
 
   /** CPU estimate: emitted fuel power × gain × flicker. No readback. */

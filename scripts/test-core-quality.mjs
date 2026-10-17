@@ -1,0 +1,140 @@
+// C1: pure frame governor + startup orchestration/lifecycle (no GPU claims).
+import assert from 'node:assert/strict';
+import * as THREE from 'three/webgpu';
+import { FlameCore } from '../src/core/FlameCore.ts';
+import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
+import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
+import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
+import { createQualityState, resetQualityTiming, updateQuality } from '../src/core/quality.ts';
+
+const series = (ms, duration) => Array.from({ length: Math.ceil(duration / ms) }, () => ms);
+const settings = ({ raySteps, renderScale, pressureCycles }) => ({ raySteps, renderScale, pressureCycles });
+const initial = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2 });
+
+// Stable refresh, including 120 Hz, keeps the recipe ceilings unchanged.
+for (const ms of [1000 / 60, 1000 / 120]) {
+  const state = updateQuality(initial, series(ms, 12000));
+  assert.deepEqual(settings(state), settings(initial));
+  assert.equal(state.suggestedTier, null);
+  assert.ok(state.samples.length <= 512);
+}
+// Short stalls and the neutral band cannot change quality or flap it.
+assert.deepEqual(settings(updateQuality(initial, series(35, 1990))), settings(initial));
+let neutral = updateQuality(initial, series(17.6, 15000));
+assert.deepEqual(settings(neutral), settings(initial));
+let burst = initial;
+for (let i = 0; i < 12; i++) {
+  burst = updateQuality(burst, [...series(35, 700), ...series(1000 / 60, 1500)]);
+}
+assert.deepEqual(settings(burst), settings(initial), 'intermittent slow bursts never meet hysteresis');
+// A median alone hides one missed refresh out of three (60/60/30 Hz).
+// The mean frame budget must still lower quality after sustained jank.
+const missedRefreshes = Array.from({ length: 240 }, (_, i) => i % 3 === 2 ? 1000 / 30 : 1000 / 60);
+assert.equal(updateQuality(initial, missedRefreshes).pressureCycles, 1, 'regular missed refreshes consume the frame budget');
+
+// Sustained overload first saves dispatches, then pixels, then ray samples.
+const degraded = updateQuality(initial, series(30, 2600));
+assert.equal(degraded.pressureCycles, 1);
+assert.equal(degraded.renderScale, 1);
+const frozen = structuredClone(initial);
+assert.deepEqual(updateQuality(initial, [30, 30]), updateQuality(updateQuality(initial, [30]), [30]));
+assert.deepEqual(initial, frozen, 'input state is immutable');
+const input = Object.freeze(series(30, 20000));
+assert.deepEqual(updateQuality(initial, input), input.reduce((state, ms) => updateQuality(state, [ms]), initial), 'series chunking is irrelevant');
+
+for (const tier of GRID_TIERS) {
+  let state = createQualityState(tier, { raySteps: 128, renderScale: 1, pressureCycles: 2 });
+  let lastChange = -Infinity;
+  for (const ms of series(30, 60000)) {
+    const next = updateQuality(state, [ms]);
+    if (JSON.stringify(settings(next)) !== JSON.stringify(settings(state)) || next.suggestedTier !== state.suggestedTier) {
+      assert.ok(next.elapsedMs - lastChange >= 2000, 'each change needs fresh hysteresis and respects 1 Hz limit');
+      lastChange = next.elapsedMs;
+    }
+    assert.ok(next.raySteps >= 48 && next.raySteps <= 128);
+    assert.ok(next.renderScale >= 0.5 && next.renderScale <= 1);
+    assert.ok(next.pressureCycles === 1 || next.pressureCycles === 2);
+    assert.equal(next.tier, tier, 'tier is never switched automatically');
+    state = next;
+  }
+  assert.deepEqual(settings(state), { raySteps: 48, renderScale: 0.5, pressureCycles: 1 });
+  assert.equal(state.suggestedTier, tier === 'S' ? null : GRID_TIERS[GRID_TIERS.indexOf(tier) - 1]);
+  const recovered = updateQuality(state, series(1000 / 60, 60000));
+  assert.deepEqual(settings(recovered), settings(initial), 'sustained headroom restores ceiling');
+  assert.equal(recovered.suggestedTier, null);
+}
+
+// Invalid samples and background gaps break a trend instead of lowering quality.
+for (const gap of [NaN, Infinity, -1, 0, 1000]) {
+  const state = updateQuality(initial, [...series(30, 1800), gap, ...series(30, 1800)]);
+  assert.deepEqual(settings(state), settings(initial));
+}
+assert.equal(resetQualityTiming(degraded).samples.length, 0);
+assert.deepEqual(settings(resetQualityTiming(degraded)), settings(degraded));
+assert.deepEqual(settings(createQualityState('M', { raySteps: Infinity, renderScale: -4, pressureCycles: 8 })), {
+  raySteps: 96, renderScale: 0.5, pressureCycles: 2,
+});
+
+// Use real frozen classes to verify the C1 bridge, and fake only the device.
+// This validates orchestration and cleanup, never shader compilation or pixels.
+function harness(compute = async () => {}) {
+  const calls = [];
+  const renderer = {
+    computeAsync: async (nodes) => { calls.push(['computeAsync', nodes]); await compute(); },
+    compute: (nodes) => calls.push(['compute', nodes]),
+    compileAsync: async (scene) => { calls.push(['compileAsync', scene]); },
+    backend: { device: { queue: { onSubmittedWorkDone: async () => { calls.push(['fence']); } } } },
+    setAnimationLoop: () => {},
+    dispose: () => calls.push(['dispose-renderer']),
+  };
+  const solver = new FlameSolver({ renderer, grid: createGridSpec('S', 1) });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const volume = new FlameVolumeRenderer({ renderer, solver, scene, camera });
+  assert.equal(typeof solver.syncUniforms, 'function');
+  assert.ok(volume.lightPass.isComputeNode);
+  assert.equal(typeof volume.frame, 'number');
+  const jitterFrames = [];
+  volume.render = () => { jitterFrames.push(volume.frame++); calls.push(['render']); };
+  const core = Object.assign(Object.create(FlameCore.prototype), {
+    renderer, solver, volume, scene, camera,
+    propGroup: new THREE.Group(), controls: { dispose() {} }, resizeObserver: { disconnect() {} },
+    listeners: new Set(), motionPreference: { matches: true },
+    qualityState: createQualityState('M'), startupTimings: {}, performancePrefix: `C1-test-${Math.random()}`,
+    updateFireLight() {},
+  });
+  return { core, solver, volume, calls, jitterFrames };
+}
+
+{
+  const { core, solver, volume, calls, jitterFrames } = harness();
+  const first = core.warmup();
+  assert.equal(core.warmup(), first, 'warmup is shared by concurrent callers');
+  await first;
+  assert.equal(core.warmup(), first, 'warmup is idempotent');
+  const warmed = calls.find(([name]) => name === 'computeAsync')[1];
+  for (const pass of Object.values(solver.passes).flat()) assert.ok(warmed.includes(pass), `missing ${pass.name}`);
+  assert.deepEqual(calls.filter(([name]) => name === 'compileAsync').map(([, scene]) => scene), [core.scene, volume.volumeScene]);
+  assert.equal(calls.filter(([name]) => name === 'render').length, 2, 'pipeline warmup then clean seed frame');
+  assert.equal(solver.simulationTime, 1 / 60, 'warmup scratch does not advance live time');
+  assert.deepEqual(jitterFrames, [0, 0], 'reduced motion freezes temporal jitter');
+  core.motionPreference.matches = false;
+  core.renderVolume(); core.renderVolume();
+  assert.deepEqual(jitterFrames.slice(-2), [1, 2], 'jitter resumes when preference changes');
+  assert.equal(Object.keys(core.startupTimings).length, 5);
+  core.dispose(); core.dispose();
+  assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 1);
+  await assert.rejects(core.warmup(), /détruit/);
+}
+{
+  let finishCompute;
+  const { core, calls } = harness(() => new Promise((resolve) => { finishCompute = resolve; }));
+  const pending = core.warmup();
+  core.dispose(); core.dispose();
+  assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 0, 'resources survive in-flight compilation');
+  finishCompute();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 1, 'cancelled startup releases once');
+  assert.equal(calls.filter(([name]) => name === 'render').length, 0, 'cancelled startup never renders');
+}
+console.log('core-quality: OK (governor, warmup coverage, reduced motion, async cancellation; CPU only)');

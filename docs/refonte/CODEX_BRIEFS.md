@@ -25,13 +25,14 @@
 
    Noter les commandes réellement exécutées et leur résultat. Ne jamais inventer de résultat, de mesure ou de capture.
 6. **Serveurs** : uniquement via Portly (`portly status --json`). Dans un worktree, enregistrer un serveur dédié sur un port libre (5200 et au-delà) et ne pas toucher au serveur `Flame Lab Volume` (port 5199) de la copie principale.
-7. **Navigateur** : le banc est `http://localhost:<port>/core.html?preset=<id>&tier=<S|M|L|XL>`.
+7. **Artefacts** : `artifacts/` (ignoré par git) est un lien vers celui de la copie principale ; `docs:check` en dépend. Si `validate:project` échoue uniquement sur un artefact absent, le noter dans le rapport et continuer.
+8. **Navigateur** : le banc est `http://localhost:<port>/core.html?preset=<id>&tier=<S|M|L|XL>`.
    - La console expose `window.__FLAME_CORE__`.
    - Les premiers rendus peuvent rester vides 3 à 6 s, le temps de la compilation des pipelines.
    - Un onglet masqué bride `requestAnimationFrame` : mesurer les FPS dans un onglet visible.
-8. **Commits** : locaux, sur la branche du lot, en français à l'impératif, avec une intention par commit. Ne jamais pousser. Pas de GitHub Action.
-9. **Libellés** : tout effet est « visuel ». Ne jamais écrire « extinction physique » ni « combustion » au sens chimique.
-10. **Rapport final** (dernier message, 25 lignes au plus) :
+9. **Commits** : locaux, sur la branche du lot, en français à l'impératif, avec une intention par commit. Ne jamais pousser. Pas de GitHub Action.
+10. **Libellés** : tout effet est « visuel ». Ne jamais écrire « extinction physique » ni « combustion » au sens chimique.
+11. **Rapport final** (dernier message, 25 lignes au plus) :
     - ce qui a changé ;
     - les commandes lancées, avec leur résultat ;
     - ce qui n'a pas été vérifié ;
@@ -178,7 +179,11 @@
 
 **But.** Rendre le dépôt lisible.
 
-**Fichiers.** `README.md`, `START_HERE.md`, `docs/**` (hors `docs/refonte/**`), `package.json` (bloc `scripts` seulement, sans retirer aucun script appelé par `validate:project`).
+**Fichiers.**
+- `README.md`, `START_HERE.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, `project-status.json` (références de chemins uniquement) ;
+- `docs/**` (hors `docs/refonte/**`) ;
+- `scripts/check-doc-contracts.mjs` : adapter les chemins et phrases exigés aux nouveaux emplacements, sans affaiblir les contrats ; chaque phrase historique exigée doit rester présente quelque part, au besoin dans `docs/history/` ;
+- `package.json` (bloc `scripts` seulement, sans retirer aucun script appelé par `validate:project`).
 
 **À faire.**
 1. README : 80 lignes au plus. Dire ce qu'est l'app, comment la lancer (Portly), le nouveau cœur, le legacy, les validations. Déplacer les paragraphes d'études vers `docs/history/README_ETUDES_2026_10.md`.

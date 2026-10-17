@@ -31,6 +31,8 @@ if [ ! -d "$dir" ]; then
   git -C "$repo" worktree add -b "$branch" "$dir" "$base"
   # Share installed dependencies instead of reinstalling per worktree.
   ln -s "$repo/node_modules" "$dir/node_modules"
+  # docs:check reads ignored artifacts; share them (excluded via info/exclude).
+  ln -s "$repo/artifacts" "$dir/artifacts"
 fi
 
 echo "Lot ${lot} → ${dir} (branche ${branch})"

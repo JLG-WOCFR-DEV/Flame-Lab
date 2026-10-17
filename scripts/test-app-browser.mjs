@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 
 // Start the dedicated worktree server with Portly first. No server is spawned here.
-const base = process.env.APP_URL ?? 'http://localhost:5203/next.html';
+const base = process.env.APP_URL ?? 'http://localhost:5203/';
 const out = resolve(process.env.APP_ARTIFACT_DIR ?? 'artifacts/refonte/C3');
 await mkdir(out, { recursive: true });
 const report = { browser: '', checks: [], errors: [], devices: null, performanceMeasured: false };

@@ -20,7 +20,7 @@ try {
     return state?.status.phase === 'ready' && state.quality === expected
       && (!checkPreview || !document.querySelector('.volume-loading-preview'));
   }, {expected:quality, checkPreview:variant === 'after'}, { timeout: 120_000 });
-  await page.goto('http://127.0.0.1:5199/?quality=low', { waitUntil: 'domcontentloaded' });
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=low', { waitUntil: 'domcontentloaded' });
   await ready('low');
   const skip = page.getByRole('button', { name: 'Passer', exact: true });
   if (await skip.count()) await skip.click();

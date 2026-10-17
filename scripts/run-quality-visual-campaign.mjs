@@ -13,7 +13,7 @@ await mkdir(out, { recursive: true });
 const userData = await mkdtemp(join(tmpdir(), 'flame-visual-'));
 let app;
 try {
-  app = await electron.launch({ args: ['.', '--force-device-scale-factor=1'], cwd: root,
+  app = await electron.launch({ args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'], cwd: root,
     env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: userData } });
   const page = await app.firstWindow();
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280,900));

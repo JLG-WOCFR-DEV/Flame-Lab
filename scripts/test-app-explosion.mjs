@@ -7,7 +7,7 @@ import { getPreset } from '../src/core/presets.ts';
 
 // Explicit visual snapshots at simulated phases, never a per-frame readback.
 // Start the dedicated worktree server through Portly before running this check.
-const base = process.env.APP_URL ?? 'http://localhost:5209/next.html';
+const base = process.env.APP_URL ?? 'http://localhost:5209/';
 const out = resolve('artifacts/refonte/C9/explosion');
 await mkdir(out, { recursive: true });
 const document = createSceneDocument('bois', 'S');

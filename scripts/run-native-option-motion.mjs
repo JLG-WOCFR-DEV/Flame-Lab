@@ -35,7 +35,7 @@ matrix: for (const quality of qualities) for (const recipe of recipes) {
   const userData = await mkdtemp(join(tmpdir(), 'flame-option-motion-'));
   const record = { quality, recipe, cycles: [] }; report.cases.push(record); let app, video;
   try {
-    app = await electron.launch({ args: ['.', '--force-device-scale-factor=1'], cwd: root,
+    app = await electron.launch({ args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'], cwd: root,
       recordVideo: { dir: join(folder, 'raw-video'), size: { width: 1280, height: 900 } },
       env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: userData } });
     const page = await app.firstWindow(); video = page.video(); assert(video);

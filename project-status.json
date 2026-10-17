@@ -2,11 +2,20 @@
   "schemaVersion": 21,
   "project": "Flame Lab",
   "version": "0.6.6-alpha.3",
-  "generatedAt": "2026-10-17T10:50:28.409Z",
-  "documentaryReconciliation": "17 October: scoped fun/realism plan delivered locally; user retained Candle and Expert detail without default promotion, optional warp rejected. Final current-source production default/welcome baseline published: Safe relative guard passes, absolute p95 target missed under shared load; Balanced measured without SLA. Version 0.6.7-alpha.1 proposed only. Historical evidence, Windows and causal R6/R7 gates retain their scopes.",
-  "status": "fun-realism-local-plan-delivered-user-choices-recorded-final-baseline-relative-guard-pass-absolute-target-missed-shared-load",
-  "defaultBackend": "Volume3D",
+  "generatedAt": "2026-10-17T22:00:59.092Z",
+  "documentaryReconciliation": "C8: studio Flame Core v2 is the default after user approval and C13 merge. Legacy frozen at legacy.html; Windows/NVIDIA and causal R6/R7 gates retain their legacy scopes and do not block the product. Version 0.7.0-alpha.1 proposed only; active version unchanged.",
+  "status": "flame-core-v2-default-studio-legacy-frozen",
+  "defaultBackend": "FlameCoreV2",
   "backends": {
+    "FlameCoreV2": {
+      "status": "default-studio-user-approved-after-c13",
+      "entry": "index.html",
+      "bench": "core.html",
+      "shareAlias": "next.html",
+      "compute": "Three.js TSL",
+      "effects": "visual",
+      "perFrameReadback": false
+    },
     "Volume3D": {
       "status": "alpha-active-selected-rigid-reference-warp-static-tests-passed-base-rendering-t3-smoke-passed-selected-rigid-runtime-unverified",
       "compute": "Three.js TSL",
@@ -71,7 +80,9 @@
       "smallCellStabilization": "minimum fluid-fraction clamp remains the default; experimental opt-in open-face-weighted-pressure-rhs-gather-v1 splits divergence into raw/finalize passes; CPU Weighted State Redistribution remains a distinct oracle",
       "smallCellReference": "open-face-priority-overlapping-neighborhood-v1 plus equal-ownership-weighted-state-redistribution-v1 on a manufactured zero-sum cut-cell pressure-RHS field",
       "pressureConvergence": "same-rhs-same-warm-start-jacobi-iteration-sweep-v1 over normalized even budgets with gauge-free pressure deltas, residual floor and heuristic recommendation",
-      "collisionMotion": "one selected emitter, reference-field rigid warp, warped-SDF face fractions and moving-wall relative boundary; experimental and browser-unverified"
+      "collisionMotion": "one selected emitter, reference-field rigid warp, warped-SDF face fractions and moving-wall relative boundary; experimental and browser-unverified",
+      "entry": "legacy.html",
+      "frozen": true
     },
     "Planar2D": {
       "status": "implemented-t3-apple-metal-functional-smoke-passed-native-performance-revalidation-required",
@@ -80,7 +91,9 @@
       "simulationClock": "cpu-requested-fixed-step-v1 publishes requested time only",
       "integratedSimulationSeconds": null,
       "integratedSimulationTimeStatus": "unmeasured-after-gpu-cfl-clamp-no-per-frame-readback",
-      "gpuTiming": "low-frequency timestamp-query active in T3 Apple Metal smoke with explicit unavailable or error fallback; observed timings are nonbaseline under the page-only rAF shim"
+      "gpuTiming": "low-frequency timestamp-query active in T3 Apple Metal smoke with explicit unavailable or error fallback; observed timings are nonbaseline under the page-only rAF shim",
+      "entry": "legacy.html",
+      "frozen": true
     }
   },
   "validation": {
@@ -9005,6 +9018,30 @@
           "independentReview": "PASS_RELATIVE_GUARD"
         }
       }
+    },
+    "flameCoreV2Default20261018": {
+      "status": "local-default-entry-build-and-native-routing-pass",
+      "documentation": "docs/refonte/journal/C8.md",
+      "evidence": "artifacts/refonte/C8/electron-report.json",
+      "buildId": "49185d742867d7589cbec2703757f7ec052c879b53edd0198f51db468cc35b7b",
+      "commands": {
+        "npm run core:check": "PASS; tmp_0580d568 and final validate:project",
+        "npm run typecheck": "PASS; tmp_f919aff0",
+        "npm run validate:project": "PASS; tmp_f919aff0",
+        "npm run app:check": "PASS; tmp_f919aff0",
+        "npm run desktop:check": "PASS; tmp_1b176c2f and final validate:project/builds",
+        "npm run build": "PASS; tmp_fb558bd3",
+        "npm run desktop:build": "PASS; tmp_fb558bd3",
+        "npm run desktop:smoke": "PASS; tmp_fb558bd3"
+      },
+      "nativeRouting": [
+        "production studio and embedded build identity",
+        "native legacy menu, ready legacy and same build identity",
+        "native return to studio in the same window",
+        "production next alias preserves C6 query and hash"
+      ],
+      "captures": "artifacts/refonte/C8/capture-manifest.json",
+      "scope": "Entry/build/menu/alias routing only; visual effects. Mobile screenshots are emulated. No new performance baseline, full legacy campaigns or Windows/NVIDIA qualification."
     }
   },
   "knownLimitations": [
@@ -9650,5 +9687,17 @@
       "Windows/NVIDIA gate on target machine"
     ]
   },
-  "currentRuntimeBuildEvidence": "validation.finalProductBaseline20261017"
+  "currentRuntimeBuildEvidence": "validation.flameCoreV2Default20261018",
+  "nextMilestoneScope": {
+    "backend": "legacy",
+    "entry": "legacy.html",
+    "blocksProduct": false,
+    "target": "Windows 11 / Chrome / Edge / NVIDIA"
+  },
+  "versionProposal": {
+    "version": "0.7.0-alpha.1",
+    "applied": false,
+    "scope": "Flame Core v2 default studio"
+  },
+  "legacyRuntimeBuildEvidence": "validation.finalProductBaseline20261017"
 }

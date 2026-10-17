@@ -43,7 +43,7 @@ try {
   const frames = count => page.evaluate(count => new Promise(resolve => {
     let left=count; const tick=()=>--left<=0?resolve():requestAnimationFrame(tick); requestAnimationFrame(tick);
   }), count);
-  await page.goto('http://127.0.0.1:5199/?quality=safe', { waitUntil: 'domcontentloaded' }); await ready();
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe', { waitUntil: 'domcontentloaded' }); await ready();
   const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
   if(!legacyCheck){
     assert(report.meanModuleUrl,'active temporal module observed');

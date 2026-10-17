@@ -13,7 +13,9 @@ import { pathToFileURL } from 'node:url';
 
 const APP_SCHEME = 'flame-lab';
 const APP_HOST = 'app';
-const APP_URL = `${APP_SCHEME}://${APP_HOST}/index.html`;
+// Explicit URL selector for the frozen legacy campaign launchers.
+const APP_ENTRY = process.argv.includes('--entry=legacy.html') ? 'legacy.html' : 'index.html';
+const APP_URL = `${APP_SCHEME}://${APP_HOST}/${APP_ENTRY}`;
 const SMOKE_TEST = process.argv.includes('--smoke-test');
 const DESKTOP_COMMAND_CHANNEL = 'flame-lab:command';
 const DESKTOP_COMMANDS = new Set([
@@ -170,6 +172,14 @@ function sendDesktopCommand(command) {
   window.webContents.send(DESKTOP_COMMAND_CHANNEL, command);
 }
 
+function openAppEntry(entry) {
+  const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
+  // Navigate the existing page: only one renderer/device stays active.
+  const url = new URL(entry, window.webContents.getURL() || APP_URL);
+  void window.loadURL(url.href);
+}
+
 function installApplicationMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
@@ -194,6 +204,15 @@ function installApplicationMenu() {
     {
       label: 'Fichier',
       submenu: [
+        {
+          label: 'Ouvrir le studio',
+          click: () => openAppEntry('index.html'),
+        },
+        {
+          label: 'Ouvrir le labo legacy',
+          click: () => openAppEntry('legacy.html'),
+        },
+        { type: 'separator' },
         {
           label: 'Nouvelle scène',
           accelerator: 'CmdOrCtrl+N',
@@ -313,15 +332,30 @@ async function runSmokeTest(window) {
 
   try {
     const report = await window.webContents.executeJavaScript(`(async () => {
-      for (let index = 0; index < 80 && !document.querySelector('.app-shell'); index += 1) {
+      const legacy = location.pathname.endsWith('/legacy.html');
+      const selector = legacy ? '.app-shell' : '.studio';
+      for (let index = 0; index < 80 && !document.querySelector(selector); index += 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
       let runtime = null;
-      for (let index = 0; index < 120 && !window.__FLAME_LAB_TEST_API__; index += 1) {
+      for (let index = 0; index < 500 && !(legacy ? window.__FLAME_LAB_TEST_API__ : window.__FLAME_CORE__); index += 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      if (window.__FLAME_LAB_TEST_API__) {
+      if (!legacy && window.__FLAME_CORE__) {
+        const core = window.__FLAME_CORE__;
+        runtime = await new Promise((resolve) => {
+          const unsubscribe = core.onMetrics((metrics) => {
+            // React may still be committing "ready" when the first metric arrives.
+            if (metrics.fps <= 0 || document.querySelector('.studio')?.dataset.phase !== 'ready') return;
+            unsubscribe();
+            resolve({
+              ready: document.querySelector('.studio')?.dataset.phase === 'ready',
+              backend: 'FlameCoreV2', quality: metrics.tier, fps: metrics.fps,
+            });
+          });
+        });
+      } else if (window.__FLAME_LAB_TEST_API__) {
         await window.__FLAME_LAB_TEST_API__.waitUntilReady(40_000);
         await new Promise((resolve) => setTimeout(resolve, 1_200));
         const health = window.__FLAME_LAB_TEST_API__.getRuntimeHealth();
@@ -349,7 +383,7 @@ async function runSmokeTest(window) {
           description: adapter.info?.description ?? null,
           isFallbackAdapter: adapter.info?.isFallbackAdapter ?? false,
         } : null,
-        rendererMounted: Boolean(document.querySelector('.app-shell')),
+        rendererMounted: Boolean(document.querySelector(selector)),
         desktopMarker: document.documentElement.dataset.flameLabDesktop === 'true',
         runtime,
         userAgent: navigator.userAgent,
@@ -362,7 +396,7 @@ async function runSmokeTest(window) {
       && report.rendererMounted
       && report.desktopMarker
       && report.runtime?.ready === true
-      && report.runtime.deviceLost === false
+      && report.runtime.deviceLost !== true
       && report.runtime.fps > 0;
     console.log(`[desktop:smoke] ${JSON.stringify({ succeeded, ...report })}`);
     clearTimeout(timeout);
@@ -401,7 +435,8 @@ function createMainWindow() {
   window.setWindowButtonPosition({ x: 14, y: 16 });
   installNavigationGuards(window, developmentUrl);
   window.once('ready-to-show', () => {
-    if (!SMOKE_TEST) window.show();
+    // The core deliberately suspends hidden pages; smoke readiness needs a visible frame too.
+    window.show();
   });
   window.webContents.once('did-fail-load', (_event, errorCode, errorDescription) => {
     console.error(`[desktop] load failed (${errorCode}): ${errorDescription}`);
@@ -448,7 +483,9 @@ function createMainWindow() {
   });
 
   if (developmentUrl) {
-    void window.loadURL(developmentUrl);
+    const url = new URL(developmentUrl);
+    if (APP_ENTRY === 'legacy.html') url.pathname = '/legacy.html';
+    void window.loadURL(url.href);
     if (process.env.FLAME_LAB_ELECTRON_DEVTOOLS === '1') {
       window.webContents.openDevTools({ mode: 'detach' });
     }

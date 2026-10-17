@@ -17,7 +17,7 @@ const r={method:'native-four-cell-render-warp-held-and-resume-pilot-v1',startedA
  scope:{nativeUi:true,defaultPromoted:false,normalSpeedVisualApproval:false,continuousMotionQualified:false,costQualified:false,perFrameVolumeReadback:false,rawGpuPayloadsRetained:false,windowsNvidia:false,physicalQualification:false,transientProbeOnly:true,wholeGpuStateQualified:false}};
 let app;
 try{
- app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
+ app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
  const page=await app.firstWindow();page.on('pageerror',e=>r.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')r.errors.push(m.text());if(m.type()==='warning')r.warnings.push(m.text());});
  await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(1280,900);w.show();w.focus();});
  await page.bringToFront();const s=await prepareNativeSourceSession(page,r.quality,r.recipe);

@@ -12,7 +12,7 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: false });
   page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
   page.on('pageerror', error => report.errors.push(error.message));
-  await page.goto('http://127.0.0.1:5199/?flameBaseline=quick&quality=safe&iterations=1&warmup=0.5&soak=1&preserveFields=0',
+  await page.goto('http://127.0.0.1:5199/legacy.html?flameBaseline=quick&quality=safe&iterations=1&warmup=0.5&soak=1&preserveFields=0',
     { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.waitForFunction(() => window.__FLAME_LAB_BASELINE_ERROR__
     || window.__FLAME_LAB_TEST_API__?.getState().baselineReport, null, { timeout: 180_000 });

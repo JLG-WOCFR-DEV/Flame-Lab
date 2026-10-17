@@ -72,7 +72,7 @@ src/core/                      ← NOUVEAU, typé strict, sans React, sans @ts-n
   quality.ts                   tiers de qualité + gouverneur adaptatif
 src/core-app/                  ← NOUVEAU banc d’essai minimal (core.html)
 src/app/                       ← cible Codex : nouveau shell produit sur FlameCore
-src/volume/, src/simulation/…  ← LEGACY gelé, accessible via ?legacy=1 jusqu’à retrait
+src/volume/, src/simulation/…  ← LEGACY gelé, accessible via legacy.html (C8), gelé
 ```
 
 ### 3.1 Cœur de simulation (écrit à la main)
@@ -121,7 +121,7 @@ Conditions aux limites :
 
 ### 3.3 Invariants conservés
 
-Un seul `GPUDevice`, aucune ressource GPU dans un state React, aucun readback par frame, lifecycle explicite (`dispose()` idempotent), effets VFX présentés comme visuels. Le legacy reste intact : on peut revenir en arrière à tout moment par `?legacy=1`, et le défaut ne bascule qu’après validation utilisateur.
+Un seul `GPUDevice`, aucune ressource GPU dans un state React, aucun readback par frame, lifecycle explicite (`dispose()` idempotent), effets VFX présentés comme visuels. Le legacy reste intact : on peut revenir en arrière à tout moment par `legacy.html`, et le défaut ne bascule qu’après validation utilisateur.
 
 ### 3.4 Ce que la refonte retire du chemin produit
 

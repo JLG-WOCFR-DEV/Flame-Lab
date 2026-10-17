@@ -17,7 +17,7 @@ const id=[quality,recipe,scheme,f1?'life':'off'].join('-'),out=join(folder,id);a
 const r={id,method:'native-four-cell-render-warp-held-and-resume-case-v1',startedAt:new Date().toISOString(),buildId:build.identity.buildId,sourceSha256:build.source.value,outputsSha256:build.outputs.value,quality,recipe,scheme,f1,phases:[],errors:[],warnings:[],protocol,scope};report.cases.push(r);
 let app;
 try{
- app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
+ app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
  const page=await app.firstWindow();page.on('pageerror',e=>r.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')r.errors.push(m.text());if(m.type()==='warning')r.warnings.push(m.text());});
  await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(1280,900);w.show();w.focus();});
  await page.bringToFront();const s=await prepareNativeSourceSession(page,r.quality,r.recipe);

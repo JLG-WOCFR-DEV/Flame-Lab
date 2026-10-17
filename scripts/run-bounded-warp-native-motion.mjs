@@ -19,7 +19,7 @@ matrix:for(const quality of ['safe','balanced'])for(const recipe of ['torche','a
  const userData=await mkdtemp(join(tmpdir(),'flame-native-warp-motion-'));
  const c={id,quality,recipe,scheme,f1,bounded,errors:[],warnings:[],cycles:[]};report.cases.push(c);let app,video;
  try{
-  app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,recordVideo:{dir:join(out,'raw-video'),size:{width:1280,height:900}},env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
+  app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,recordVideo:{dir:join(out,'raw-video'),size:{width:1280,height:900}},env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
   const page=await app.firstWindow();video=page.video();assert(video);
   page.on('pageerror',e=>c.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')c.errors.push(m.text());if(m.type()==='warning')c.warnings.push(m.text());});
   await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(1280,900);w.show();w.focus();});await page.bringToFront();

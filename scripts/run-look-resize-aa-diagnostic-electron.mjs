@@ -17,7 +17,7 @@ const t=await vite.ssrLoadModule('/src/workbench/takeComparison.ts'),{DEFAULT_VO
 const userData=await mkdtemp(join(tmpdir(),'flame-scene-takes-'));
 const r={method:'look-resize-aa-native-diagnostic-v1',startedAt:new Date().toISOString(),buildId:build.identity.buildId,scriptSha256,checks:[],errors:[],performanceBaseline:false,physicalQualification:false};let app;
 try {
- app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});const page=await app.firstWindow();page.setDefaultTimeout(30000);
+ app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});const page=await app.firstWindow();page.setDefaultTimeout(30000);
  page.on('pageerror',e=>r.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')r.errors.push(m.text())});
  await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(1280,900);w.show();w.focus()});await page.bringToFront();
  const ready=()=>page.evaluate(()=>window.__FLAME_LAB_TEST_API__.waitUntilReady(120000));await page.waitForFunction(()=>window.__FLAME_LAB_TEST_API__);await ready();await verifyRendererForCampaign(page,build);

@@ -54,7 +54,7 @@ const validationUserDataDirectory = await mkdtemp(resolve(tmpdir(), 'flame-lab-l
 let electronApp;
 try {
   electronApp = await electron.launch({
-    args: ['.'],
+    args: ['.', '--entry=legacy.html'],
     cwd: rootDir,
     env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: validationUserDataDirectory },
     timeout: 30_000,

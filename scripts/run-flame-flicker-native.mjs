@@ -22,7 +22,7 @@ try{
   const frames=count=>page.evaluate(count=>new Promise(resolve=>{let n=count;const tick=()=>--n<=0?resolve():requestAnimationFrame(tick);requestAnimationFrame(tick);}),count);
   const controls=patch=>page.evaluate(patch=>window.__FLAME_LAB_TEST_API__.setVolumeControls(patch),patch);
   const command=async label=>{await page.keyboard.press('Meta+k');await page.getByRole('searchbox',{name:'Rechercher une commande'}).fill(label);await page.getByRole('option').filter({hasText:label}).click();};
-  await page.goto('http://127.0.0.1:5199/?quality=safe',{waitUntil:'domcontentloaded'});await ready();
+  await page.goto('http://127.0.0.1:5199/legacy.html?quality=safe',{waitUntil:'domcontentloaded'});await ready();
   const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
   await command('Mode Expert');
   await page.evaluate(async url=>{const {VolumeFireEngine}=await import(url),original=VolumeFireEngine.prototype.updateEmitterLighting;

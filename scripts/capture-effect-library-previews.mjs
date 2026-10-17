@@ -36,12 +36,12 @@ if(process.argv.includes('--bootstrap-media')) {
 }
 let app;
 try {
-  app = await electron.launch({ args: ['.', '--force-device-scale-factor=1'], cwd: root,
+  app = await electron.launch({ args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'], cwd: root,
     env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: userData }, timeout: 30000 });
   const page = await app.firstWindow();
   // An explicit QA quality query suppresses the automatic welcome scene,
   // which would otherwise replace the library during its first click.
-  await page.goto('flame-lab://app/index.html?quality=safe');
+  await page.goto('flame-lab://app/legacy.html?quality=safe');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 1200));
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));

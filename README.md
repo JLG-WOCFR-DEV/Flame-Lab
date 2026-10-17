@@ -30,8 +30,9 @@ Portly fournit `PORT`. Pour un serveur déjà enregistré, utiliser
 sur 5199 appartient à la copie principale ; chaque worktree a son propre serveur.
 
 - [Banc du cœur](http://localhost:5207/core.html?preset=bois&tier=M) : `core.html`, console `window.__FLAME_CORE__`.
-- [Studio de la refonte](http://localhost:5207/next.html) : `next.html`, shell React sur le même cœur.
-- [App legacy](http://localhost:5207/index.html) : entrée par défaut actuelle.
+- [Studio par défaut](http://localhost:5207/) : `index.html`, shell React sur Flame Core v2.
+- [Labo legacy](http://localhost:5207/legacy.html) : Volume3D et Planar2D gelés.
+- `next.html` redirige vers `/` en conservant query et hash, dont les partages C6.
 
 Adapter le port des liens au serveur choisi. Les pipelines peuvent demander
 plusieurs secondes de préparation ; mesurer la cadence dans un onglet visible.
@@ -44,10 +45,16 @@ persistance et d'obstacles. [`src/core-app/`](src/core-app/) porte le banc ;
 [`src/app/`](src/app/) porte le studio React.
 
 Le legacy (`src/volume`, `src/simulation`, `src/components`…) reste gelé et
-conserve Volume3D, Planar2D et les études de liquides. La bascule par défaut
-relève du lot C8, après validation utilisateur. Version active : `0.6.6-alpha.3`.
+conserve Volume3D, Planar2D et les études de liquides sous `legacy.html`.
+Le studio est désormais le défaut, après accord utilisateur et fusion de C13.
+Version active : `0.6.6-alpha.3` ; proposition **non appliquée** : `0.7.0-alpha.1`.
 La gate legacy reste `0.6.6-browser-scripted-rigid-motion-campaign-validation` ;
-elle est distincte des critères de sortie de la refonte.
+elle ne bloque plus le produit Flame Core v2.
+
+`npm run build` et `npm run desktop:build` construisent le studio, le legacy,
+le banc et l’alias de partage. Electron ouvre le studio ; le menu Fichier permet
+d’ouvrir le labo legacy puis de revenir au studio dans la même fenêtre.
+Les lanceurs de campagne Electron sélectionnent `--entry=legacy.html`.
 
 ## Valider
 

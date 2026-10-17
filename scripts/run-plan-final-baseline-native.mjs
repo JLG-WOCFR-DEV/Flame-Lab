@@ -18,7 +18,7 @@ try{
  for(const quality of ['safe','balanced'])for(const scene of ['default','welcome']){
   const directory=join(out,quality+'-'+scene);await mkdir(directory,{recursive:true});
   userData=await mkdtemp(join(tmpdir(),'flame-final-baseline-'));
-  app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData},timeout:30000});
+  app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData},timeout:30000});
   page=await app.firstWindow();page.setDefaultTimeout(120000);
   page.on('pageerror',e=>report.errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text());});
@@ -33,7 +33,7 @@ try{
   const ready=()=>page.waitForFunction(()=>{const s=window.__FLAME_LAB_TEST_API__?.getState();return s?.status.phase==='ready'&&!s.sceneBusy&&!document.querySelector('.volume-loading-preview');});
   const frames=n=>page.evaluate(n=>new Promise(resolve=>{let left=n;const tick=()=>--left?requestAnimationFrame(tick):resolve();requestAnimationFrame(tick);}),n);
   const command=async label=>{await page.keyboard.press('Meta+k');await page.getByRole('searchbox',{name:'Rechercher une commande'}).fill(label);await page.getByRole('option').filter({hasText:label}).click();};
-  await page.goto('flame-lab://app/index.html'+(scene==='default'?'?quality='+quality:''));await ready();
+  await page.goto('flame-lab://app/legacy.html'+(scene==='default'?'?quality='+quality:''));await ready();
   await verifyRendererForCampaign(page,verified);
   const record={quality,scene};report.cases.push(record);
   if(scene==='welcome'){

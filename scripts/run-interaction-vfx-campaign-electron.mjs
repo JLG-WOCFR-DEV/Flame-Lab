@@ -172,7 +172,7 @@ if (aggregateOnly) {
 
   try {
     electronApp = await electron.launch({
-      args: ['.', '--force-device-scale-factor=1'],
+      args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'],
       cwd: rootDir,
       env: {
         ...process.env,

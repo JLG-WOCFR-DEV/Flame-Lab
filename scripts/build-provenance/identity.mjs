@@ -9,7 +9,7 @@ export const BUILD_MANIFEST_METHOD = 'flame-lab-build-manifest-v1';
 export const BUILD_IDENTITY_METHOD = 'flame-lab-build-identity-v1';
 export const BUILD_ATTESTATION_METHOD = 'flame-lab-local-build-attestation-v1';
 export const RUNTIME_FINGERPRINT_TARGETS = Object.freeze([
-  'electron', 'index.html', 'package-lock.json', 'package.json', 'src',
+  'electron', 'index.html', 'legacy.html', 'core.html', 'next.html', 'package-lock.json', 'package.json', 'src',
   'tsconfig.json', 'vite.config.ts', 'public', 'scripts/build-provenance',
 ]);
 const MAX_FILES = 20_000;
@@ -92,6 +92,15 @@ export function buildRecipe(config) {
     minify: config.build.minify,
     sourcemap: config.build.sourcemap,
     cssCodeSplit: config.build.cssCodeSplit,
+    entries: (typeof config.build.rollupOptions.input === 'string'
+      ? [config.build.rollupOptions.input]
+      : Object.values(config.build.rollupOptions.input ?? { index: 'index.html' }))
+      .map((entry) => {
+        const path = relative(config.root, resolve(config.root, entry)).replaceAll('\\', '/');
+        assert.ok(path && !path.startsWith('..') && !path.startsWith('/'),
+          'Entrée de build hors de la racine Vite.');
+        return path;
+      }).sort(),
     flags: { interactiveMaterialsEnabled: config.env.VITE_INTERACTIVE_MATERIALS !== '0' },
     tools: { node: process.version, vite: viteVersion },
   };
@@ -120,7 +129,9 @@ export async function createBuildManifest(rootDir, outDir, source, recipe, ident
   const current = await fingerprintRuntimeSource(rootDir);
   assert.equal(current.value, source.value, 'Sources modifiées pendant le build : résultat refusé.');
   const outputs = await fingerprintBuildOutputs(outDir);
-  assert.ok(outputs.files.some((file) => file.path === 'index.html'), 'Build sans index.html.');
+  for (const entry of recipe.entries.filter((path) => path.endsWith('.html'))) {
+    assert.ok(outputs.files.some((file) => file.path === entry), `Build sans ${entry}.`);
+  }
   return {
     method: BUILD_MANIFEST_METHOD,
     schemaVersion: 1,

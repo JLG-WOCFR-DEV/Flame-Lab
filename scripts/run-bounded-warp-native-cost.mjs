@@ -28,7 +28,7 @@ matrix:for(const quality of ['safe','balanced'])for(const recipe of ['torche','a
  const c={id,quality,recipe,scheme,f1,windows:[],errors:[],warnings:[],workloadBefore:await workload()};report.cases.push(c);
  const userData=await mkdtemp(join(tmpdir(),'flame-native-warp-cost-'));let app,page;
  try{
-  app=await electron.launch({args:['.','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
+  app=await electron.launch({args:['.', '--entry=legacy.html','--force-device-scale-factor=1'],cwd:root,env:{...process.env,FLAME_LAB_VALIDATION_USER_DATA_DIR:userData}});
   page=await app.firstWindow();c.firstWindowUrl=page.url();await page.waitForURL('flame-lab://app/**',{timeout:45000});c.loadedWindowUrl=page.url();
   page.on('pageerror',e=>c.errors.push(e.message));page.on('console',m=>{if(m.type()==='error')c.errors.push(m.text());if(m.type()==='warning')c.warnings.push(m.text());});
   await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.setSize(1280,900);w.show();w.focus();});await page.bringToFront();

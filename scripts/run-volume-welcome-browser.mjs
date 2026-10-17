@@ -32,7 +32,7 @@ try {
       requestAnimationFrame(tick);
     }; requestAnimationFrame(tick);
   });
-  await page.goto('http://127.0.0.1:5199/', { waitUntil: 'domcontentloaded' });
+  await page.goto('http://127.0.0.1:5199/legacy.html', { waitUntil: 'domcontentloaded' });
   await page.locator('.volume-welcome').waitFor();
   await page.waitForFunction(() => window.__welcomeProbe.firstIgnition !== null);
   report.timing = await page.evaluate(() => {

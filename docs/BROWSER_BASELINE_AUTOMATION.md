@@ -48,6 +48,9 @@ Les durées sont bornées par sanitization. L’onglet doit rester visible, faut
 
 ## Automatisation par URL
 
+Depuis C8, les paramètres legacy (`autorun`, `quality`, `flameBaseline`…)
+s’utilisent sur `/legacy.html?…`. `/` ouvre le studio Flame Core v2.
+
 Exemple minimal :
 
 ```text

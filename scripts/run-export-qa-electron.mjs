@@ -17,7 +17,7 @@ const userData = await mkdtemp(join(tmpdir(), 'flame-export-qa-'));
 const report = { buildId: verified.identity.buildId, downloads: [], images: [], errors: [], checks: [] };
 let app;
 try {
-  app = await electron.launch({ args: ['.', '--force-device-scale-factor=1'], cwd: root,
+  app = await electron.launch({ args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'], cwd: root,
     env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: userData } });
   const page = await app.firstWindow();
   page.on('pageerror', (error) => report.errors.push(error.message));

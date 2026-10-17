@@ -13,7 +13,8 @@ scripts d'archivage et leurs propres contrats de validation.
 - [Solveur TSL](../src/core/sim/FlameSolver.ts), [miroir CPU du modèle visuel](../src/core/sim/combustion.ts) et [multigrille de référence](../src/core/sim/multigrid.ts).
 - [Rendu volumique](../src/core/render/FlameVolumeRenderer.ts) et [miroir CPU de l'émission visuelle](../src/core/render/flameShading.ts).
 - [Outils visuels](../src/core/tools.ts), [obstacles statiques](../src/core/obstacles/README.md) et [persistance, partage, photo](../src/core/persistence/README.md).
-- [Banc `core.html`](../core.html) et [studio React `next.html`](../next.html).
+- [Studio par défaut](../index.html), [banc `core.html`](../core.html) et [alias de partage `next.html`](../next.html).
+- [Bascule C8 et vérifications](refonte/journal/C8.md).
 
 Un seul renderer/device par page, aucune ressource GPU dans le state React,
 aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
@@ -21,7 +22,7 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Cœur legacy
 
-Ces références décrivent Volume3D, Planar2D et les études conservées. Leurs
+Ces références décrivent Volume3D, Planar2D et les études gelées sous [legacy.html](../legacy.html). Leurs
 gates restent distinctes des critères de sortie de la refonte.
 
 - [État machine](../project-status.json), [jalon 0.6](MILESTONE_0_6_ALPHA.md) et [roadmap legacy](ROADMAP_ACTIVE.md).

@@ -41,7 +41,7 @@ export const SCENE_LIBRARY: readonly SceneLibraryEntry[] = [
     limitation: 'Séquence VFX prescrite par bûche : réserve finie, noircissement et braises. Pas de pyrolyse physique ni de changement de masse ou de géométrie.',
     woodVfxSource: { method: 'finite-wood-vfx-source-v1', burnSeconds: 14, staggerSeconds: 1.6, coolingSeconds: 4 },
     look: { domainHeight: 6, smokeDensity: 8, temperature: 12, surfaceEmissionRate: 1.8, fireLifespan: 0.7, buoyancy: 3.3, turbulence: 4, smokeLifespan: 3 },
-    camera: { position: [3.8, 2.6, 7.2], target: [0, 2.2, 0], fov: 40 },
+    camera: { position: [3.1, 2.55, 5.5], target: [0, 2.3, 0], fov: 38 },
   },
   {
     id: 'piece', assetVersion: 2, referenceScale: 1.05, label: 'Pièce en feu', description: 'Un foyer dans une pièce en coupe, porte et fenêtre ouvertes.', sourceLabel: 'Allumer le mobilier', duration: 20,

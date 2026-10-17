@@ -95,7 +95,7 @@ const initial=loadCameraBookmarks(),pose={kind:'volume3d',position:[1,2,3],targe
 initial.volume.b=pose;initial.volume.c={...pose,fov:42};saveCameraBookmarks(initial);let events=0;
 target.addEventListener(RECIPE_CAMERA_BOOKMARK_EVENT,e=>{events++;assert.equal(e.detail.kind,'volume3d');});
 seedRecipeCameraBookmarkA(EFFECT_LIBRARY_FRAMES.torche);const saved=loadCameraBookmarks();
-assert.equal(events,1);assert.equal(saved.volume.a.fov,40);assert.deepEqual(saved.volume.b,initial.volume.b);assert.deepEqual(saved.volume.c,initial.volume.c);
+assert.equal(events,1);assert.equal(saved.volume.a.fov,EFFECT_LIBRARY_FRAMES.torche.fov);assert.deepEqual(saved.volume.a.position,EFFECT_LIBRARY_FRAMES.torche.position);assert.deepEqual(saved.volume.a.target,EFFECT_LIBRARY_FRAMES.torche.target);assert.deepEqual(saved.volume.b,initial.volume.b);assert.deepEqual(saved.volume.c,initial.volume.c);
 seedRecipeCameraBookmarkA({position:[NaN,0,0],target:[0,0,0],fov:40});assert.equal(events,1);
 delete globalThis.window;
 console.log('[recipe-framing] PASS: real glTF selection, non-emitting decor, checksums, portable scenes, bounded lenses and recipe A without changing B/C. Native height/look qualification separate.');

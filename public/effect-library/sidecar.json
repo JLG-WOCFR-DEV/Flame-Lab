@@ -43,7 +43,7 @@
     "https://www.sidefx.com/docs/houdini/pyro/lookdev.html"
   ],
   "provenance": "Original Flame Lab engine captures; references inform framing only. No third-party imagery.",
-  "totalByteLength": 392030,
+  "totalByteLength": 511694,
   "entries": [
     {
       "id": "bougie",
@@ -782,23 +782,23 @@
       "label": "Torche",
       "recipe": {
         "position": [
-          2.4,
+          1.3,
           2.3,
-          5
+          3.1
         ],
         "target": [
           0,
-          1.9,
+          2.15,
           0
         ],
-        "fov": 40,
+        "fov": 35,
         "startTime": 3,
         "plate": "#080a0e"
       },
       "recipeVersion": 2,
       "presetFingerprint": "87043909a833606886c37b616b16f17e2e7c9895f9ffdabf86308cf60afdc5cc",
       "baseConfigSha256": "63cf82b415a8ffa48349c30af31c30a0aad9f6b24fdd0bc1ef2ffb7abeebee9d",
-      "controlsFingerprint": "3f44ce21cd6b94efa1efe5febf3a3daeb3ab4cc0c87c3f537a8bd588270b84e4",
+      "controlsFingerprint": "1710d82580444d009d2e876c108b4bbc08af5c0699c9c7700335ad0a51dc9393",
       "controls": {
         "flowForces": [],
         "emissionGamma": 1.6,
@@ -1051,7 +1051,7 @@
                 "id": "effect-torche-v1",
                 "slot": 0,
                 "source": "imported",
-                "assetId": "asset-e7d41ee2-8170-430d-97fa-4542d0371d8c",
+                "assetId": "asset-a4d140a5-736b-4ddb-a741-a373e7a9b2d0",
                 "name": "Torche",
                 "selectedPrimitiveIds": [
                   "0-ImportedEmitter-torche-v1.gltf/0-Scene_torche_v1/3-Meche/group-0/material-0"
@@ -1439,17 +1439,17 @@
       ],
       "camera": {
         "position": [
-          2.4,
+          1.3000000000000003,
           2.3,
-          5
+          3.1
         ],
         "quaternion": [
-          -0.0350935671239479,
-          0.22175367134618754,
-          0.007986270115032343,
-          0.9744382844904307
+          -0.02185655507230754,
+          0.1971889262127176,
+          0.004397324733288768,
+          0.9801119741716435
         ],
-        "fov": 40
+        "fov": 35
       },
       "quality": {
         "profile": "safe",
@@ -1467,16 +1467,16 @@
         ]
       },
       "src": "/effect-library/torche.webp",
-      "byteLength": 3384,
-      "sha256": "7a0db7b9bcf2f3990510426877109a780d72120ec3e2b267048aa16ed0c6305e",
+      "byteLength": 4666,
+      "sha256": "3f6862004a130c34899b84929c465fb4fb334a1a427f075d7ee2a6723c8ec57c",
       "dimensions": [
         640,
         640
       ],
       "atlas": {
         "src": "/effect-library/torche-atlas.webp",
-        "byteLength": 36028,
-        "sha256": "9e3b8398e08a9f445a60a2c947f49bd24a917c756b5dc5990c2d9b8f8d5a379e",
+        "byteLength": 50540,
+        "sha256": "70b9300e4d45ffad6e156cf1c01d142212b7ed65b1670fd045b520d71e98bbea",
         "dimensions": [
           2048,
           1536
@@ -1493,17 +1493,17 @@
           1024,
           1024
         ],
-        "sha256": "97ab98ef4ced00608720f688cb839aaef25941da164f6015e09880eec2dd1fdf",
-        "byteLength": 82654
+        "sha256": "4154c80d61b9277b60c0e502e7be672b914cb5ab160016e6567202032893281c",
+        "byteLength": 165849
       },
       "captureBuild": {
         "method": "flame-lab-local-build-attestation-v1",
         "identity": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "182cc829c1cbaaee8e885b56dacbc16b0d8b79dc688d419f66d6acba51d50707",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "fbafc025-584b-4432-9a05-e2c849cc813b",
+          "buildId": "c42308aad84a114b0b74a445134f81280a79fb37ce6e270a515ff54c68502abc"
         },
         "recipe": {
           "mode": "production",
@@ -1521,16 +1521,16 @@
             "vite": "8.2.2"
           }
         },
-        "outputsSha256": "82cd8a209188e62df9f92f19ad636eae3757e2851f774deba91f1902cbe4bfb9",
+        "outputsSha256": "08dfb644f9ddfec16b7e79cb381217de20aa37005bcc7d4ee1e1b50f7783fd28",
         "outputFileCount": 67,
         "renderer": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "182cc829c1cbaaee8e885b56dacbc16b0d8b79dc688d419f66d6acba51d50707",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "fbafc025-584b-4432-9a05-e2c849cc813b",
+          "buildId": "c42308aad84a114b0b74a445134f81280a79fb37ce6e270a515ff54c68502abc"
         },
-        "verifiedAt": "2026-10-17T07:22:01.891Z"
+        "verifiedAt": "2026-10-17T09:07:04.617Z"
       }
     },
     {
@@ -1538,23 +1538,23 @@
       "label": "Brasier",
       "recipe": {
         "position": [
-          5.4,
-          2.8,
-          9.5
+          4,
+          2.6,
+          7
         ],
         "target": [
           0,
           2.3,
           0
         ],
-        "fov": 40,
+        "fov": 38,
         "startTime": 6,
         "plate": "#080a0e"
       },
       "recipeVersion": 2,
       "presetFingerprint": "acbb13f03d88d66c84c9882d62deaa8f38db4649a2d64966c9bcd1dd2f83b169",
       "baseConfigSha256": "63cf82b415a8ffa48349c30af31c30a0aad9f6b24fdd0bc1ef2ffb7abeebee9d",
-      "controlsFingerprint": "4e77b1d6b57d1826ff4d27f94ca3b3a3de12cc8f283f96045a9620f6a973ec8d",
+      "controlsFingerprint": "7ae5a3b27c0d46bbf19a1829bfdddcc49fc3f0ca0e80b21d63b68b76fd17da77",
       "controls": {
         "flowForces": [],
         "emissionGamma": 1.8,
@@ -1807,7 +1807,7 @@
                 "id": "effect-brasier-v1",
                 "slot": 0,
                 "source": "imported",
-                "assetId": "asset-a1d69b5c-6507-46c7-87a4-27b8335c8aad",
+                "assetId": "asset-5783d3bc-9bf7-471a-bf27-6e56708fb61c",
                 "name": "Brasier",
                 "selectedPrimitiveIds": [
                   "0-ImportedEmitter-bois-v1.gltf/0-Scene_bois_v1/1-Buche_1/group-0/material-0",
@@ -2211,17 +2211,17 @@
       ],
       "camera": {
         "position": [
-          5.4,
-          2.8000000000000007,
-          9.5
+          3.9999999999999947,
+          2.5999999999999996,
+          6.999999999999992
         ],
         "quaternion": [
-          -0.022100969731599914,
-          0.25550393591541787,
-          0.0058423842884672865,
-          0.9665377139121261
+          -0.017972600681898775,
+          0.2566235541022587,
+          0.004772883582855692,
+          0.9663325290431646
         ],
-        "fov": 40
+        "fov": 38
       },
       "quality": {
         "profile": "safe",
@@ -2239,16 +2239,16 @@
         ]
       },
       "src": "/effect-library/brasier.webp",
-      "byteLength": 8856,
-      "sha256": "a16dc6aa5eacbb32f733d9173c7adc5b6fe9670bd62a1869acbc15cc22e84177",
+      "byteLength": 12816,
+      "sha256": "61ceed9c389416bf8bf2b1150604c768504e279474ab4b5373ce24ef79ba477f",
       "dimensions": [
         640,
         640
       ],
       "atlas": {
         "src": "/effect-library/brasier-atlas.webp",
-        "byteLength": 102074,
-        "sha256": "c4d63a953963b09d31f2c4d95b8d9ea5358fcef52de1b923fc77e31625c854f2",
+        "byteLength": 154612,
+        "sha256": "ff3a4673797ee617e92b716be726e12359d0cd2aed32841c3e4a9562be2bff47",
         "dimensions": [
           2048,
           1536
@@ -2265,17 +2265,17 @@
           1024,
           1024
         ],
-        "sha256": "9410e72d4085747c3205c89ec5a302102467be7a933993d8d4de3e0ce5edec78",
-        "byteLength": 211065
+        "sha256": "9a0b1fdab864d958cb312c9ba14552e73878b7a12a77c36c03c7de72bc544cfc",
+        "byteLength": 360364
       },
       "captureBuild": {
         "method": "flame-lab-local-build-attestation-v1",
         "identity": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d220eebad597c6a58aaf8b99ce61c83cf182263b3681a873f5fc76158bab060e",
+          "sourceSha256": "182cc829c1cbaaee8e885b56dacbc16b0d8b79dc688d419f66d6acba51d50707",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "c7a1d2a6-f2d7-4a79-9a4c-277b91e68547",
-          "buildId": "5fcf3f0feb64fc15de74ea2a4720cff84980fa1443b527b5c3bad9a92fc4065d"
+          "buildNonce": "fbafc025-584b-4432-9a05-e2c849cc813b",
+          "buildId": "c42308aad84a114b0b74a445134f81280a79fb37ce6e270a515ff54c68502abc"
         },
         "recipe": {
           "mode": "production",
@@ -2293,16 +2293,16 @@
             "vite": "8.2.2"
           }
         },
-        "outputsSha256": "525073eef463f00ba694a553bcbedb03cc9c2c13e79d4b7a4f39e20216eef0dc",
+        "outputsSha256": "08dfb644f9ddfec16b7e79cb381217de20aa37005bcc7d4ee1e1b50f7783fd28",
         "outputFileCount": 67,
         "renderer": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d220eebad597c6a58aaf8b99ce61c83cf182263b3681a873f5fc76158bab060e",
+          "sourceSha256": "182cc829c1cbaaee8e885b56dacbc16b0d8b79dc688d419f66d6acba51d50707",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "c7a1d2a6-f2d7-4a79-9a4c-277b91e68547",
-          "buildId": "5fcf3f0feb64fc15de74ea2a4720cff84980fa1443b527b5c3bad9a92fc4065d"
+          "buildNonce": "fbafc025-584b-4432-9a05-e2c849cc813b",
+          "buildId": "c42308aad84a114b0b74a445134f81280a79fb37ce6e270a515ff54c68502abc"
         },
-        "verifiedAt": "2026-10-17T08:49:44.286Z"
+        "verifiedAt": "2026-10-17T09:07:04.617Z"
       }
     },
     {
@@ -2310,23 +2310,23 @@
       "label": "Foyer",
       "recipe": {
         "position": [
-          3.8,
+          3.1,
           2.3,
-          7.2
+          5.5
         ],
         "target": [
           0,
-          2,
+          2.1,
           0
         ],
-        "fov": 40,
+        "fov": 38,
         "startTime": 6,
         "plate": "#080a0e"
       },
       "recipeVersion": 2,
       "presetFingerprint": "7e8c9a27a809049d52d7b947cdbf579bec23ee94566ca15c2e745c82a23be397",
       "baseConfigSha256": "63cf82b415a8ffa48349c30af31c30a0aad9f6b24fdd0bc1ef2ffb7abeebee9d",
-      "controlsFingerprint": "04f6a920ae1b041d69131876f8f0815499e363e3d8aab09f1dce49e57e6a1e7e",
+      "controlsFingerprint": "dc8864d0c84c68393c5107a62d317e283edd88bb118fb4e8251b1e445efe2d0b",
       "controls": {
         "flowForces": [],
         "emissionGamma": 2.4,
@@ -2579,7 +2579,7 @@
                 "id": "effect-foyer-v1",
                 "slot": 0,
                 "source": "imported",
-                "assetId": "asset-f3c1faca-dc94-4ceb-bb91-5cf990086933",
+                "assetId": "asset-b38d81f1-3294-4263-8660-54f71deb3bd1",
                 "name": "Foyer",
                 "selectedPrimitiveIds": [
                   "0-ImportedEmitter-bois-v1.gltf/0-Scene_bois_v1/1-Buche_1/group-0/material-0",
@@ -2983,17 +2983,17 @@
       ],
       "camera": {
         "position": [
-          3.8,
+          3.1,
           2.2999999999999994,
-          7.2
+          5.5
         ],
         "quaternion": [
-          -0.01787511297914463,
-          0.24039138846369573,
-          0.004427632438643804,
-          0.9705013429972508
+          -0.01531466692967812,
+          0.25378681015704274,
+          0.004018754586952119,
+          0.9671305835194727
         ],
-        "fov": 40
+        "fov": 38
       },
       "quality": {
         "profile": "safe",
@@ -3011,16 +3011,16 @@
         ]
       },
       "src": "/effect-library/foyer.webp",
-      "byteLength": 9470,
-      "sha256": "d3de780a973072836208d4417b1d1cac6dcf67a150625444e58b3c07b8266a1e",
+      "byteLength": 13338,
+      "sha256": "c414b12cacd9ec094884f496ba20fc83e51d1a82308f30f964b0ed3c90c3c5e5",
       "dimensions": [
         640,
         640
       ],
       "atlas": {
         "src": "/effect-library/foyer-atlas.webp",
-        "byteLength": 96680,
-        "sha256": "36143f25c51c14647bf577193a631eca336cecb0a681c8ebc449fa8b368c85a9",
+        "byteLength": 140184,
+        "sha256": "3c543d9930756e8600a70fc065e25ef330444524613b6efbe79d7fc5d17fd89f",
         "dimensions": [
           2048,
           1536
@@ -3037,17 +3037,17 @@
           1024,
           1024
         ],
-        "sha256": "6770365d26aa344fd7ad3686b6a8f60519827be4817e1a5776d5832402554f4d",
-        "byteLength": 258120
+        "sha256": "69854d36f3c6afff898c98976f45000e8c55c6e2b14c9401eec67e54ed12f390",
+        "byteLength": 443992
       },
       "captureBuild": {
         "method": "flame-lab-local-build-attestation-v1",
         "identity": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "182cc829c1cbaaee8e885b56dacbc16b0d8b79dc688d419f66d6acba51d50707",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "fbafc025-584b-4432-9a05-e2c849cc813b",
+          "buildId": "c42308aad84a114b0b74a445134f81280a79fb37ce6e270a515ff54c68502abc"
         },
         "recipe": {
           "mode": "production",
@@ -3065,16 +3065,16 @@
             "vite": "8.2.2"
           }
         },
-        "outputsSha256": "82cd8a209188e62df9f92f19ad636eae3757e2851f774deba91f1902cbe4bfb9",
+        "outputsSha256": "08dfb644f9ddfec16b7e79cb381217de20aa37005bcc7d4ee1e1b50f7783fd28",
         "outputFileCount": 67,
         "renderer": {
           "method": "flame-lab-build-identity-v1",
-          "sourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+          "sourceSha256": "182cc829c1cbaaee8e885b56dacbc16b0d8b79dc688d419f66d6acba51d50707",
           "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-          "buildNonce": "9d143bc5-f98a-468f-a40c-ff4c5c9b5ec4",
-          "buildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921"
+          "buildNonce": "fbafc025-584b-4432-9a05-e2c849cc813b",
+          "buildId": "c42308aad84a114b0b74a445134f81280a79fb37ce6e270a515ff54c68502abc"
         },
-        "verifiedAt": "2026-10-17T07:22:01.891Z"
+        "verifiedAt": "2026-10-17T09:07:04.617Z"
       }
     },
     {
@@ -5340,15 +5340,15 @@
       }
     }
   ],
-  "updatedAt": "2026-10-17T08:49:44.288Z",
+  "updatedAt": "2026-10-17T09:07:04.617Z",
   "latestCaptureBuild": {
     "method": "flame-lab-local-build-attestation-v1",
     "identity": {
       "method": "flame-lab-build-identity-v1",
-      "sourceSha256": "d220eebad597c6a58aaf8b99ce61c83cf182263b3681a873f5fc76158bab060e",
+      "sourceSha256": "182cc829c1cbaaee8e885b56dacbc16b0d8b79dc688d419f66d6acba51d50707",
       "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-      "buildNonce": "c7a1d2a6-f2d7-4a79-9a4c-277b91e68547",
-      "buildId": "5fcf3f0feb64fc15de74ea2a4720cff84980fa1443b527b5c3bad9a92fc4065d"
+      "buildNonce": "fbafc025-584b-4432-9a05-e2c849cc813b",
+      "buildId": "c42308aad84a114b0b74a445134f81280a79fb37ce6e270a515ff54c68502abc"
     },
     "recipe": {
       "mode": "production",
@@ -5366,16 +5366,16 @@
         "vite": "8.2.2"
       }
     },
-    "outputsSha256": "525073eef463f00ba694a553bcbedb03cc9c2c13e79d4b7a4f39e20216eef0dc",
+    "outputsSha256": "08dfb644f9ddfec16b7e79cb381217de20aa37005bcc7d4ee1e1b50f7783fd28",
     "outputFileCount": 67,
     "renderer": {
       "method": "flame-lab-build-identity-v1",
-      "sourceSha256": "d220eebad597c6a58aaf8b99ce61c83cf182263b3681a873f5fc76158bab060e",
+      "sourceSha256": "182cc829c1cbaaee8e885b56dacbc16b0d8b79dc688d419f66d6acba51d50707",
       "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
-      "buildNonce": "c7a1d2a6-f2d7-4a79-9a4c-277b91e68547",
-      "buildId": "5fcf3f0feb64fc15de74ea2a4720cff84980fa1443b527b5c3bad9a92fc4065d"
+      "buildNonce": "fbafc025-584b-4432-9a05-e2c849cc813b",
+      "buildId": "c42308aad84a114b0b74a445134f81280a79fb37ce6e270a515ff54c68502abc"
     },
-    "verifiedAt": "2026-10-17T08:49:44.286Z"
+    "verifiedAt": "2026-10-17T09:07:04.617Z"
   },
   "captureBuildScope": "Original build/receipts retained; newly captured entries have their own captureBuild.",
   "latestCaptureWarnings": [

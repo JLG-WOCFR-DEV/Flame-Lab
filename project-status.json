@@ -84,6 +84,17 @@
     }
   },
   "validation": {
+    "closerRecipeCameras20261017": {
+      "status": "nine-recipe-scene-framings-native-pass-global-look-open",
+      "runtimeSourceSha256": "f50f19053b45602567eb2ecff2e63778452cd5c54d866f34679b8e04ffc46d50",
+      "change": "Closer Torch35deg and Brasier/Foyer/Wood38deg cameras. Eight held-field pairs/exact rollbacks and native actual poses. First impossible polar angles refused; corrected poses respect unchanged88.56degree engine limit. Only two camera-data source files differ from941a640; simulation/shaders/settings unchanged.",
+      "native": "7effect+3guided JSON1/bundle2 exports/imports,6+3history pairs,13actual guide camera/A checks,3effect+wood portable camera checks; Low/Balanced fixed budgets and6oldA/A exact. Accepted Candle unchanged.",
+      "performance": "Wood full1279x852,40steps/0.42,active temporal filter;10s599intervals each,59.88medianfps,p9518.3to18.4ms,mean16.680467to16.680467ms. Consecutive simulated3.12to13.12/13.32to23.33windows, shared machine; no matched-field causal cost claim.",
+      "media": "6WebP forTorch/Brasier/Foyer recaptured,48decoded distinct frames per atlas;8other media and4complete receipts exact. Total511694bytes. Capturec42308aa/source182cc829, publishedf50f1905.",
+      "heightScope": "Height proof stays on941a640/source1ffabedc,10targets50to65percent,13replays54525952finite half values. Current camera-only code diff independently checked; no retagging of old height evidence. Nine-view sheet combines labelled held-field camera candidates and five unchanged height-campaign images.",
+      "evidence": "artifacts/plan-codex-2026-10-16/3.1/closer-camera-release/camera-review.json",
+      "limits": "General six-recipe/three-scene framing GO; global detail/colour/bloom, startup<3s, final baseline and Windows open. Cold horizontal source unchanged, optional preference pending. Formats11/1/2/API10 and version unchanged."
+    },
     "finalRecipeHeights20261017": {
       "status": "nine-recipe-and-three-warm-source-heights-native-pass-camera-size-open",
       "runtimeSourceSha256": "1ffabedcf6ce47ed125d276a899e10f40c909841408b233844d7fc1d2d30e58b",

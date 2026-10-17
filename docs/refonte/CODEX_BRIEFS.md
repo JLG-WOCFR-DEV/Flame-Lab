@@ -219,6 +219,64 @@
 - Un lien partagé rechargé restaure recette, réglages et caméra.
 - Une photo téléchargée est un PNG non vide.
 
+## Lot C10 — Son du studio
+
+**But.** Le studio `next.html` sonne comme un feu.
+
+**Fichiers.**
+- `src/app/audio/**` (nouveau) ;
+- `src/app/AppShell.tsx` et `src/app/useFlameStudio.ts` : montage du hook et bouton son uniquement ;
+- `src/app/styles.css` (bouton son) ;
+- `scripts/test-app-audio.mjs` (nouveau) ;
+- `package.json` (ajout à `app:check`).
+
+**À faire.**
+1. Réutiliser sans le modifier `src/audio/fireAudio.ts` : bruits, crépitements, préférences `flame-lab:fire-audio:v1`. Écrire un adaptateur `src/app/audio/useStudioAudio.ts` alimenté par `FlameCoreMetrics.activity` (`fire` 0–2, `jet` 0/1). Échantillonner au plus tous les 100 ms, sans état React par frame.
+2. Aucun `AudioContext` avant le premier geste réel. Suspension sur onglet masqué ou `pagehide`. Coupure et volume mémorisés. Bouton « Son activé / coupé » accessible au clavier.
+3. Explosion : un « boum » bref à chaque tir, via un compteur de tirs dérivé de `setToolInput` côté UI.
+4. Tests Node de l'adaptateur : mapping activité → paramètres, borne des événements, coupure.
+
+**Sortie.** Son audible au clic, silence en pause, aucune erreur console. Pas d'approbation subjective du timbre : c'est à l'utilisateur de juger.
+
+## Lot C11 — Scènes GLB dans le studio
+
+**But.** Des scènes décorées, en plus des six recettes analytiques : pièce avec cheminée, bougie sur table.
+
+**Fichiers.**
+- `src/app/scenes/**` (nouveau) ;
+- `src/app/PresetBar.tsx` et `src/app/useFlameStudio.ts` : entrée « Scènes » et chargement ;
+- `scripts/test-app-scenes.mjs` (nouveau) ;
+- `package.json` (ajout à `app:check`).
+
+**À faire.**
+1. Charger `public/scene-library/piece-v2.gltf` et `bougie-v1.gltf` avec `GLTFLoader` (addons three, version pinée). Afficher le décor par `FlameCore.setExtraProps(objets)` ; l'appelant possède et détruit les ressources.
+2. Construire le masque d'obstacles avec `buildObstacleMask(grid, [0,0,0], meshes, signal)` (lot C5), puis `FlameCore.setObstacleMask(mask)`.
+   - Annuler et reconstruire après chaque changement de recette ou de grille.
+   - Ignorer un résultat obsolète.
+3. Chaque scène associe une recette existante (`bois` pour la pièce, `bougie` pour la table), une caméra et l'échelle ou la position du GLB dans le domaine de la recette. Lister et motiver les ajustements d'échelle.
+4. Le document de scène (C6) n'est pas étendu dans ce lot : une scène GLB se recharge par son id dans l'URL du studio, `?scene=piece`.
+
+**Sortie.**
+- Captures des deux scènes dans `artifacts/refonte/C11/` ;
+- la fumée doit buter visiblement contre le plafond de la pièce, sinon le noter.
+
+## Lot C12 — Campagne de performance
+
+**But.** Une baseline mesurée et reproductible du nouveau cœur.
+
+**Fichiers.**
+- `scripts/refonte/perf-campaign.mjs` (nouveau, Playwright Chromium visible) ;
+- `docs/refonte/journal/C12.md` ;
+- `package.json` (script `perf:core`).
+
+**À faire.**
+1. Parcourir `next.html` ou `core.html` pour six recettes × tiers S, M et L, à 1280×900 et DPR 1, en onglet visible :
+   - 5 s de chauffe puis 10 s de mesure ;
+   - FPS médian, intervalle p95, état du gouverneur (`metrics.quality`) ;
+   - `startupTimings` à froid (profil navigateur neuf) et à chaud.
+2. Sorties : JSON brut dans `artifacts/refonte/C12/`, et un tableau de synthèse dans le journal avec les conditions (machine partagée, versions).
+3. Ne modifier aucun code de cœur ni d'application. Si une recette passe sous 55 fps médians en M, le noter comme constat avec ses chiffres, sans tenter de le corriger.
+
 ## Lot C8 — Bascule par défaut (après validation utilisateur seulement)
 
 Ne pas lancer avant l'accord explicite de l'utilisateur sur C2 et C3.
@@ -237,6 +295,7 @@ Ne pas lancer avant l'accord explicite de l'utilisateur sur C2 et C3.
 | 1 | C1, C2, C4, C7 | Base `refonte/flame-core-v2` commitée. Périmètres de fichiers disjoints. |
 | 2 | C3, C5, C6 | Vague 1 fusionnée : C3 consomme C1 et C4. |
 | 2 bis | C9 | Vague 2 fusionnée et API façade (`renderFrame`, `setCameraPose`, `applyOverrides`, `setFramingOffset`). |
+| 2 ter | C10, C11, C12 | Façade : `activity`, `setObstacleMask`, `setExtraProps`. C10 et C11 touchent tous deux `useFlameStudio.ts` : l'orchestrateur fusionne. |
 | 3 | C8 | Accord utilisateur sur le look (C2) et l'ergonomie (C3/C9). |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

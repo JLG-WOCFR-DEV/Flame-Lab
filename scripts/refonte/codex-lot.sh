@@ -37,5 +37,5 @@ if [ ! -d "$dir" ]; then
 fi
 
 echo "Lot ${lot} → ${dir} (branche ${branch})"
-codex exec -C "$dir" -o "$logs/${lot}-rapport.md" "$brief" > "$logs/${lot}.log" 2>&1
+codex exec -C "$dir" -o "$logs/${lot}-rapport.md" "$brief" < /dev/null > "$logs/${lot}.log" 2>&1
 echo "Lot ${lot} terminé. Rapport : $logs/${lot}-rapport.md"

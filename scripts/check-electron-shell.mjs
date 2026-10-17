@@ -70,6 +70,18 @@ async function main() {
   assert(entitlementsSource.includes('com.apple.security.cs.allow-jit'), 'macOS JIT entitlement is missing');
   assert(iconSource.includes('viewBox="0 0 1024 1024"'), 'macOS source icon must remain 1024 × 1024');
 
+  // The default studio must handle every command its menu sends (PR #1 review).
+  const studioMenu = mainSource.slice(mainSource.indexOf('function studioMenuTemplate()'), mainSource.indexOf('function legacyMenuTemplate()'));
+  assert(studioMenu.length > 0, 'Studio menu template is missing');
+  const studioMenuCommands = [...studioMenu.matchAll(/sendDesktopCommand\('([a-z0-9-]+)'\)/g)].map((match) => match[1]);
+  const studioCommandSource = await readFile(join(rootDir, 'src', 'app', 'useDesktopCommands.ts'), 'utf8');
+  const actionBarSource = await readFile(join(rootDir, 'src', 'app', 'ActionBar.tsx'), 'utf8');
+  for (const command of studioMenuCommands) {
+    assert(studioCommandSource.includes(`'${command}'`), `Studio menu sends ${command} but the studio does not handle it`);
+  }
+  assert(actionBarSource.includes('useDesktopCommands('), 'Studio must subscribe to desktop menu commands');
+  assert(mainSource.includes("'did-navigate'") && mainSource.includes('isLegacyEntryUrl('), 'Desktop menu must follow the displayed entry');
+
   console.log('[desktop:check] secure custom protocol, sandboxed renderer, WebGPU acceleration and macOS packaging contracts verified.');
 }
 

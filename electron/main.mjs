@@ -180,8 +180,91 @@ function openAppEntry(entry) {
   void window.loadURL(url.href);
 }
 
-function installApplicationMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+/** True when a URL shows the frozen legacy app (legacy.html). */
+function isLegacyEntryUrl(rawUrl) {
+  try {
+    return new URL(rawUrl).pathname.endsWith('/legacy.html');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The default studio (Flame Core v2) handles only the commands it implements;
+ * legacy-only entries (local save/restore, exports, palette, modes,
+ * profiler, guide) appear only while legacy.html is shown. Rebuilt on every
+ * navigation so the menu always matches the page that will receive it.
+ */
+function installApplicationMenu(legacy = APP_ENTRY === 'legacy.html') {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(legacy ? legacyMenuTemplate() : studioMenuTemplate()));
+}
+
+function studioMenuTemplate() {
+  return [
+    {
+      label: 'Flame Lab',
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Fichier',
+      submenu: [
+        {
+          label: 'Ouvrir le studio',
+          click: () => openAppEntry('index.html'),
+        },
+        {
+          label: 'Ouvrir le labo legacy',
+          click: () => openAppEntry('legacy.html'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Réinitialiser le studio…',
+          accelerator: 'CmdOrCtrl+N',
+          click: () => sendDesktopCommand('new-scene'),
+        },
+        { type: 'separator' },
+        { role: 'close' },
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      label: 'Simulation',
+      submenu: [
+        {
+          label: 'Pause / Reprendre',
+          click: () => sendDesktopCommand('toggle-pause'),
+        },
+        {
+          label: 'Réinitialiser les champs',
+          click: () => sendDesktopCommand('reset-runtime'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Photo PNG',
+          click: () => sendDesktopCommand('capture'),
+        },
+      ],
+    },
+    {
+      label: 'Présentation',
+      submenu: [{ role: 'togglefullscreen' }],
+    },
+    { role: 'windowMenu' },
+  ];
+}
+
+function legacyMenuTemplate() {
+  return [
     {
       label: 'Flame Lab',
       submenu: [
@@ -299,7 +382,7 @@ function installApplicationMenu() {
         },
       ],
     },
-  ]));
+  ];
 }
 
 function installNavigationGuards(window, developmentUrl) {
@@ -434,6 +517,8 @@ function createMainWindow() {
 
   window.setWindowButtonPosition({ x: 14, y: 16 });
   installNavigationGuards(window, developmentUrl);
+  // Studio and legacy accept different desktop commands: keep the menu in sync.
+  window.webContents.on('did-navigate', (_event, url) => installApplicationMenu(isLegacyEntryUrl(url)));
   window.once('ready-to-show', () => {
     // The core deliberately suspends hidden pages; smoke readiness needs a visible frame too.
     window.show();

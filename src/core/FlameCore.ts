@@ -302,6 +302,8 @@ export class FlameCore {
   // ---------------------------------------------------------------------------
 
   get presetId(): PresetId { return this.preset.id; }
+  /** True while the animation loop runs (false when paused, warming or disposed). */
+  get isRunning(): boolean { return this.running; }
   get gridTier(): GridTier { return this.tier; }
   get quality(): Readonly<QualityState> { return this.qualityState; }
   get solverForTools(): Pick<FlameSolver, 'bounds' | 'grid'> { return this.solver; }

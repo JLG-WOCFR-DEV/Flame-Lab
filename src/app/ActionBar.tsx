@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { FlameCore } from '../core/FlameCore.ts';
 import { captureStill, createShareUrl, type SceneDocument } from '../core/persistence/index.ts';
 import { Icon } from './Icon.tsx';
+import { useDesktopCommands } from './useDesktopCommands.ts';
 
 export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameCore | null>;
@@ -56,6 +57,17 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       if (alive.current) setMessage(error instanceof Error ? error.message : 'Photo impossible. Réessayez.');
     } finally { if (alive.current) setCapturing(false); }
   };
+  // Electron studio menu: same actions as the bar, plus pause and field reset.
+  useDesktopCommands({
+    capture: () => { void photo(); },
+    'new-scene': () => { if (ready && !capturing) { setShareUrl(''); setMessage(''); void onReset(); } },
+    'reset-runtime': () => { if (ready) coreRef.current?.resetSimulation(); },
+    'toggle-pause': () => {
+      const core = coreRef.current;
+      if (!ready || !core) return;
+      if (core.isRunning) { core.stop(); setMessage('Simulation en pause.'); } else { core.start(); setMessage(''); }
+    },
+  });
   return <aside className="scene-actions" aria-label="Actions de la scène">
     <div className="action-bar surface" role="group" aria-label="Partager et sauvegarder">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>

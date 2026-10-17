@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three/webgpu';
 import { EFFECT_LIBRARY, resolveEffectLibraryControls } from '../src/workbench/effectLibrary.ts';
-import { CANDLE_RECIPE } from '../src/workbench/candleRecipe.ts';
 import { EFFECT_LIBRARY_FRAMES } from '../src/workbench/effectLibraryFrames.ts';
 import { effectRecipeAsset, verifyEffectRecipeAsset, createEffectRecipeScene } from '../src/workbench/effectRecipeScene.ts';
 import { loadLocalGltfFiles } from '../src/volume/LocalGltfAssetLoader.ts';
@@ -31,7 +30,7 @@ installVolumeBackgroundIsolation(pass,()=>isolate);
 assert.equal(pass.updateBefore({renderer}),'rendered');assert.equal(calls,1);
 isolate=true;assert.equal(pass.updateBefore({renderer}),'rendered');assert.equal(pass.scene.background,background);assert.equal(clearAlpha,.7);assert.equal(clearColor.getHexString(),'123456');
 fail=true;assert.throws(()=>pass.updateBefore({renderer}),/intentional-pass-refusal/);assert.equal(pass.scene.background,background);assert.equal(clearAlpha,.7);assert.equal(clearColor.getHexString(),'123456');
-for(const entry of [...EFFECT_LIBRARY,CANDLE_RECIPE]){
+for(const entry of EFFECT_LIBRARY){
   const controls=resolveEffectLibraryControls(entry,bases),frame=EFFECT_LIBRARY_FRAMES[entry.id];
   assert(frame.fov>=35&&frame.fov<=45);assert.equal(controls.showDomainBounds,false);
   const metadata=effectRecipeAsset(entry.id);if(!metadata)continue;

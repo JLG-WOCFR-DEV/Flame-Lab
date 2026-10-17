@@ -17,6 +17,7 @@ try {
   app = await electron.launch({ args: ['.', '--force-device-scale-factor=1'], cwd: root,
     env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: userData } });
   const page = await app.firstWindow();
+  await page.goto('flame-lab://app/index.html?quality=safe');
   const requests = [];
   const errors = [];
   page.on('request', (request) => { if (request.url().includes('-atlas.webp')) requests.push(request.url()); });
@@ -108,6 +109,16 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Ouvrir la bibliothèque', exact: true }).evaluate((e) => e === document.activeElement), true);
   console.log('[library-qa] checkpoint');
   checks.push('Creation collapse preserves objects and restores focus');
+  if(process.argv.includes('--previews-only')) {
+    await page.waitForFunction(()=>{const s=window.__FLAME_LAB_TEST_API__.getState();return !s.sceneBusy&&s.status.phase==='ready';});
+    const state=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.getState());
+    assert.ok(state.emitterScene.emitters.some(emitter=>emitter.id==='effect-bougie-v1'),'The adopted Candle card creates its original wick scene.');
+    await nativeCapture('candle-card-applied.png');
+    const build=await finishCampaignBuildVerification(root,page,verified);assert.deepEqual(errors,[]);
+    await writeFile(join(out,'previews-report.json'),JSON.stringify({build,checks,selectedEmitter:state.emitterScene.selectedEmitterId,
+      visibility:'Explicit document.hidden listener test, not native OS occlusion.',requests},null,2));
+    console.log(JSON.stringify({checks,out,scope:'Preview lifecycle and adopted Candle card only; no helper matrix.'}));
+  }else{
   await page.getByRole('button', { name: 'Ouvrir la bibliothèque', exact: true }).click();
   // Observe actual rAF intervals on the same live scene, before/with playback.
   const sample = () => page.evaluate(() => new Promise((resolve) => {
@@ -181,4 +192,5 @@ try {
   await writeFile(join(out,'report.json'), JSON.stringify({ build, checks, layouts, interaction: { still, animated }, adaptive, adaptiveFrozen,
     helperComparisons: 'Three angles × four independent helper states; same paused simulation, fixed render quality. Visual review required.' }, null, 2));
   console.log(JSON.stringify({ checks, layouts, interaction: { still, animated }, out }, null, 2));
+  }
 } finally { await app?.close(); await rm(userData, { recursive: true, force: true }); }

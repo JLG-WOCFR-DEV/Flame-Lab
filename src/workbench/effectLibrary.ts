@@ -7,6 +7,7 @@
 
 import type { VolumeControls } from '../types.ts';
 import { EFFECT_RECIPE_FRAMING } from './effectRecipeFraming.ts';
+import { CANDLE_RECIPE } from './candleRecipe.ts';
 
 export type EffectLibraryCategory = 'fire' | 'smoke';
 export type EffectLibraryFilter = 'all' | EffectLibraryCategory;
@@ -58,6 +59,7 @@ export const EFFECT_LIBRARY_FILTERS: readonly { id: EffectLibraryFilter; label: 
 ];
 
 export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
+  CANDLE_RECIPE,
   {
     id: 'torche',
     label: 'Torche',

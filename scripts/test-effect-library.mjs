@@ -29,6 +29,8 @@ assert.equal(new Set(ids).size, ids.length, 'ids uniques');
 assert.ok(ids.includes('torche'));
 assert.ok(ids.includes('fumee-froide'));
 assert.ok(ids.includes('panache'));
+assert.ok(ids.includes('bougie'));
+assert.equal(ids.length,7);
 
 const dummyControls = { fireIntensity: 1, smokeDensity: 2, temperature: 3 } ;
 const bases = { default: dummyControls, torche: dummyControls, fumee: dummyControls };
@@ -139,9 +141,10 @@ assert.equal(withoutNeutralColour, capturedBaseConfig.toString('utf8'),
   'Any other preset/default change requires real preview regeneration');
 for (const entry of EFFECT_LIBRARY) {
   const recorded = sidecar.entries.find((item) => item.id === entry.id);
-  assert.equal(entry.patch?.volumeEmissionGain ?? 1,1,'Historical cards keep neutral emission gain');
-  assert.equal(entry.patch?.studioAmbient ?? 1,1,'Historical cards keep their captured studio');
-  assert.equal(entry.patch?.miniatureDomain ?? false,false,'Historical cards keep their captured domain bounds');
+  const candle=entry.id==='bougie';
+  assert.equal(entry.patch?.volumeEmissionGain ?? 1,candle?32:1,'Only the adopted candle uses its captured emission gain');
+  assert.equal(entry.patch?.studioAmbient ?? 1,candle ? .05 : 1,'Each card keeps its captured studio');
+  assert.equal(entry.patch?.miniatureDomain ?? false,candle,'Only the candle uses miniature bounds');
   assert.ok(recorded, entry.id);
   const filePath = join(root, 'public/effect-library', `${entry.id}.webp`);
   const bytes = await readFile(filePath);
@@ -155,8 +158,11 @@ for (const entry of EFFECT_LIBRARY) {
   assert.equal(recorded.quality.policy, 'fixed');
   assert.equal(recorded.quality.raySteps, 128);
   assert.match(recorded.presetFingerprint, /^[a-f0-9]{64}$/);
-  const presetFingerprint = createHash('sha256').update(JSON.stringify({ entry, baseConfigSha256: createHash('sha256').update(capturedBaseConfig).digest('hex') })).digest('hex');
+  const expectedBase=createHash('sha256').update(candle?currentBaseConfig:capturedBaseConfig).digest('hex');
+  assert.equal(recorded.baseConfigSha256,expectedBase,'New candle capture and historical captures retain distinct base provenance');
+  const presetFingerprint = createHash('sha256').update(JSON.stringify({ entry, baseConfigSha256: expectedBase })).digest('hex');
   assert.equal(recorded.presetFingerprint, presetFingerprint, entry.id);
+  if(candle){for(const key of['volumeEmissionGain','studioAmbient','miniatureDomain','domainWidth','domainHeight','domainDepth'])assert.equal(recorded.controls[key],entry.patch[key],key);assert.ok(recorded.captureBuild?.identity?.buildId,'New media has its own compiled capture receipt');}
   const atlas = await readFile(join(root, 'public/effect-library', `${entry.id}-atlas.webp`));
   assert.ok(atlas.byteLength <= 1024 * 1024, 'atlas budget');
   assert.equal(atlas.byteLength, recorded.atlas.byteLength);

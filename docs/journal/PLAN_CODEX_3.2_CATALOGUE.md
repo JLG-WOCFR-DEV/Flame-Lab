@@ -1,0 +1,14 @@
+# Lot 3.2 — Bougie au catalogue — 17 octobre 2026
+
+- Look retenu explicitement par l’utilisateur le 17 octobre. La carte Bougie réutilise la recette persistante du [petit domaine](PLAN_CODEX_3.2_PETIT_DOMAINE.md), sans nouveau shader ni modification des six anciennes recettes.
+- Sept cartes : Bougie possède le repère cire/mèche original non combustible, source directionnelle et cadrage A ; domaine 2×3×2,5, gain 32 et ambiance 0,05 conservés.
+- Médias produits par `scripts/capture-effect-library-previews.mjs --only=bougie --bootstrap-media` : master moteur 1024², poster 640² (3 918 octets), atlas 2048×1536 (42 596 octets), 48 états moteur distincts à 16 fps avant raccord des quatre dernières images, départ 3 s, 128 pas fixes/rendu 1.
+- Douze anciens fichiers contrôlés par SHA-256 et six anciens reçus strictement identiques ; build historique conservé. Le nouveau reçu porte son propre `captureBuild`, la fusion est bornée et conserve une copie du sidecar initial.
+- Carte publique rejouée dans Chrome : 3,017/6,017 s, pointes T≥0,1 à 49,2/63,3 %, deux couches du plafond froides et champs finis. La borne de 50 % à 3 s du cadrage 3.1 n’est pas déclarée atteinte par ce relevé.
+- Dix secondes en Fluide : 59,9 fps/p95 18,5 ms/moyenne 16,6798 ms ; candidate retenue avant catalogue : 59,9/18,3/16,6832 ms. Machine partagée, pas de coût causal isolé.
+- Contrats catalogue/framing et TypeScript PASS : nouvelles empreintes issues de la base actuelle, empreintes historiques inchangées. Projet complet avant/après PASS (`tmp_01b4f136`/`tmp_1d21e0e7`, sorties 0), compilation PASS ; React Doctor : sept fichiers, aucun problème. Formats 9/1/2/API10 conservés.
+- Electron compilé `14a5ff752965babd` : chargement différé, survol/clavier, lecture unique, arrêt hors écran, réduction des animations, toucher, fallback d’atlas et retour du focus PASS (`tmp_8ff5a5e7`). Visibilité testée par événement explicite ; une seule capture, aucune matrice de helpers.
+- Refus conservés : accueil automatique remplaçant la bibliothèque, premier bake encore en Auto. Correction QA : query de qualité, attente de fin de recette puis contrôles effectifs 128/1 ; aucun résultat refusé publié.
+- Premier poster absent attendu au bootstrap : seul son échec de ressource est consigné, erreurs moteur toujours bloquantes. Deux refus d’approbation automatique ont conduit aux bornes de copie et assertions de fusion ; exécution ensuite autorisée.
+- Preuves : `artifacts/plan-codex-2026-10-16/3.2/catalogue/` (planche `adoption.png` relue), photoshoot `artifacts/quality-2026-09-19/photoshoots/55302d0fef0a2f76/` et QA `artifacts/quality-2026-09-19/qa/14a5ff752965babd/`. Rollback : retirer la carte Bougie et ses deux médias ; les six autres fichiers restent inchangés.
+- Recalibrage 3.3, couleur/forme générales, couplage causal et Windows restent ouverts ; l’adoption du look n’est pas une validation physique.

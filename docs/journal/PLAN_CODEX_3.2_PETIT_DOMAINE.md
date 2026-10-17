@@ -1,6 +1,6 @@
 # Lot 3.2 — Petit domaine et Bougie persistante — 17 octobre 2026
 
-- Candidate hors catalogue : cire/mèche originales non combustibles, même glTF et source directionnelle ; aucun nouvel opérateur de simulation. Look retenu par l’utilisateur le 17 octobre ; carte et médias publics restent à produire.
+- Candidate hors catalogue durant cet essai : cire/mèche originales non combustibles, même glTF et source directionnelle ; aucun nouvel opérateur de simulation. Look retenu par l’utilisateur le 17 octobre ; [carte et médias publics depuis livrés](PLAN_CODEX_3.2_CATALOGUE.md).
 - Trois réglages optionnels du document 9 : `miniatureDomain: false`, `volumeEmissionGain: 1`, `studioAmbient: 1` par défaut strict ; anciennes bornes 6/6/8 et ancien rendu conservés. Lecteurs 1–8, prises Look et corruptions relus ; bundle 2/API10 inchangés.
 - Petite flamme : domaine 2×3×2,5, source rayon 0,1/longueur 0,05/vitesse 0, débit 2, température modèle 12, flottabilité 0,7 et durée 0,8 ; gain visuel 32 et ambiance 0,05. Ni ce gain ni le réglage du studio ne chauffent le gaz.
 - Pointes fines et couleurs mieux lisibles ; base encore plus blanche que dans la référence et intérieur sombre non équivalent. Accord utilisateur reçu le 17 octobre ; aucun réalisme physique ou équivalence d’échelle/horloge déduit.
@@ -12,4 +12,4 @@
 - TypeScript et projet complet PASS (`tmp_7c61b074`, sortie 0) ; React Doctor : 23 fichiers, aucun problème. Le refus de provenance initial est conservé : seules les trois additions exactement neutres sont admises, aucun reçu d’aperçu historique réécrit.
 - Une planche référence/ancienne/nouvelle scène et un clip natif de 3 s (3,017→6,033 s simulées) sont relus, quatre images décodées sans accélération. Les paramètres du dernier bundle sont réels, sans uniforme QA supplémentaire.
 - Preuves : `artifacts/plan-codex-2026-10-16/3.2/`, notamment `persistent-h3`, `miniature-h3-ui`, `miniature-bake-h3` et `boards-miniature`. Rollback : gains à 1, mini désactivé ou préparation historique ; aucun changement de version proposé.
-- Ouverts : carte/aperçu/atlas via le script de bibliothèque, 3.3, couleur générale, exports/SDK étendus et Windows. Les contrôles techniques ne valent pas acceptation complète du lot 3.2.
+- Carte/aperçu/atlas depuis livrés et look retenu par l’utilisateur ; 3.3, couleur générale, exports/SDK étendus et Windows restent ouverts.

@@ -10,7 +10,7 @@ const bookmarkOnly=process.argv.includes('--bookmark-only');
 const out=resolve(process.env.FLAME_QA_OUTPUT??`artifacts/plan-codex-2026-10-16/3.1/${stage}`);await mkdir(out,{recursive:true});
 const base=resolve('artifacts/plan-codex-2026-10-16/2.1/before'),references=JSON.parse(await readFile(join(base,'report.json'),'utf8'));
 const defaultReference=references.scenes.find(s=>s.scene==='default').captures[0];
-const entries=[['effect','torche','Torche'],['effect','brasier','Brasier'],['effect','foyer','Foyer'],['effect','braise','Braise'],['effect','fumee-froide','Fumée froide'],['effect','panache','Panache'],['scene','bois','Foyer de bois'],['scene','nappe','Nappe de carburant'],['scene','piece','Pièce en feu'],['source','animated-jet','Jet animé'],['source','vortex','Vortex'],['source','impulse','Impulsion'],['source','blown-smoke','Fumée soufflée'],['candidate','bougie','Bougie candidate']].filter(([kind,id])=>!legacyOnly&&!bookmarkOnly&&(!process.env.FLAME_QA_ONLY?kind!=='source'&&kind!=='candidate':process.env.FLAME_QA_ONLY.split(',').includes(id)));
+const entries=[['effect','torche','Torche'],['effect','brasier','Brasier'],['effect','foyer','Foyer'],['effect','braise','Braise'],['effect','fumee-froide','Fumée froide'],['effect','panache','Panache'],['scene','bois','Foyer de bois'],['scene','nappe','Nappe de carburant'],['scene','piece','Pièce en feu'],['source','animated-jet','Jet animé'],['source','vortex','Vortex'],['source','impulse','Impulsion'],['source','blown-smoke','Fumée soufflée'],['candidate','bougie','Bougie candidate']].filter(([kind,id])=>!legacyOnly&&!bookmarkOnly&&(!process.env.FLAME_QA_ONLY?kind!=='source'&&kind!=='candidate':process.env.FLAME_QA_ONLY.split(',').includes(id))).map(([kind,id,label])=>[kind==='candidate'&&!process.env.FLAME_QA_BUNDLE?'effect':kind,id,kind==='candidate'&&!process.env.FLAME_QA_BUNDLE?'Bougie':label]);
 const report={method:'native-nine-recipe-framing-v1',stage,scenes:[],errors:[],sharedMachine:true};let browser,page;
 try{
   browser=await chromium.launch({channel:'chrome',headless:false});page=await browser.newPage({viewport:{width:1280,height:900},deviceScaleFactor:1});page.setDefaultTimeout(120000);
@@ -40,6 +40,7 @@ try{
     }
   }
   const setup=async(kind,id,label)=>{
+    if(kind==='candidate'&&!process.env.FLAME_QA_BUNDLE){kind='effect';label='Bougie';}
     await leavePresentation();
     if(kind==='candidate'){
       assert(process.env.FLAME_QA_BUNDLE,'An explicit candidate bundle is required');

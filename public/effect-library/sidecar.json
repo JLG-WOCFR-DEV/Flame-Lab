@@ -43,8 +43,740 @@
     "https://www.sidefx.com/docs/houdini/pyro/lookdev.html"
   ],
   "provenance": "Original Flame Lab engine captures; references inform framing only. No third-party imagery.",
-  "totalByteLength": 264150,
+  "totalByteLength": 310664,
   "entries": [
+    {
+      "id": "bougie",
+      "label": "Bougie",
+      "recipe": {
+        "position": [
+          0.9,
+          2,
+          2.8
+        ],
+        "target": [
+          0,
+          1.65,
+          0
+        ],
+        "fov": 38,
+        "startTime": 3,
+        "plate": "#080a0e"
+      },
+      "recipeVersion": 2,
+      "presetFingerprint": "d8569277a3a2f9ae7c5b4d24153ec49ae2e23ee41477e0c354b15beddfa10b11",
+      "baseConfigSha256": "63cf82b415a8ffa48349c30af31c30a0aad9f6b24fdd0bc1ef2ffb7abeebee9d",
+      "controlsFingerprint": "b52b4177f223c459e4eb4cf8d7580b9c776587749179e6bc9e96dd2cd13acf8d",
+      "controls": {
+        "flowForces": [],
+        "emissionGamma": 2.6,
+        "flameBlueStrength": 1,
+        "sootStrength": 0.2,
+        "embers": 0,
+        "studioScale": 2,
+        "isolateVolumeBackground": true,
+        "flameDetail": 0.25,
+        "flickerAmount": 0.6,
+        "toneMapper": "agx",
+        "miniatureDomain": true,
+        "volumeEmissionGain": 32,
+        "studioAmbient": 0.05,
+        "emissionEnabled": true,
+        "paused": true,
+        "qualityPolicy": "fixed",
+        "adaptiveSimulationQuality": false,
+        "simulationQuality": 1,
+        "cameraFollowEmitter": false,
+        "cameraFollowAnchor": "base",
+        "volumeShadows": "auto",
+        "simulationSpeed": 1,
+        "smokeDensity": 0.8,
+        "temperature": 12,
+        "motionBoost": 0,
+        "windStrength": 0,
+        "buoyancy": 0.7,
+        "smokeWeight": 0.15,
+        "turbulence": 0.3,
+        "turbulenceDecay": 0.25,
+        "turbulenceFrequency": 3,
+        "vorticityConfinement": 0,
+        "velocityDamping": 0.7,
+        "smokeLifespan": 2,
+        "fireLifespan": 0.8,
+        "pressureIterations": 2,
+        "raySteps": 128,
+        "renderScale": 1,
+        "denoise": false,
+        "emissionReconstruction": false,
+        "denoiseStrength": 0.28,
+        "denoiseMode": "bilateral",
+        "temporalDenoise": false,
+        "temporalDenoiseDamp": 0.84,
+        "sharpen": false,
+        "sharpenAmount": 0.5,
+        "toneLut": 0.5,
+        "bloom": false,
+        "bloomStrength": 0.045,
+        "bloomRadius": 0.65,
+        "bloomThreshold": 0.55,
+        "fireIntensity": 60,
+        "glowSpread": 5,
+        "shadowAbsorption": 2.2,
+        "shadowAmbient": 0.18,
+        "asymmetry": 0.05,
+        "powderStrength": 0.35,
+        "multiScattering": 0.28,
+        "saturation": 1.05,
+        "fireHue": 0,
+        "fireColorMode": "ramp",
+        "compositeMode": "transmittance",
+        "advectionScheme": "semi-lagrangian",
+        "blackbodyTemperatureK": 4500,
+        "fireStartColor": "#fff6b8",
+        "fireMidColor": "#fff0b6",
+        "fireEndColor": "#ff941f",
+        "exposure": 1.2,
+        "teapotEmissive": 0.55,
+        "pointLightIntensity": 8,
+        "keyLightIntensity": 0.3,
+        "debugView": "beauty",
+        "sliceAxis": "xz",
+        "slicePosition": 0.5,
+        "diagnosticGain": 1,
+        "diagnosticGrid": false,
+        "surfaceSampleCount": 512,
+        "surfaceEmissionRate": 2,
+        "surfaceJitter": 0.01,
+        "surfaceNormalOffset": 0.025,
+        "autoRotateEmitter": false,
+        "collisionsEnabled": false,
+        "collisionSourceMode": "all",
+        "collisionFillMode": "closed",
+        "collisionShellThickness": 1,
+        "collisionClosingIterations": 0,
+        "collisionMinimumComponentVoxels": 0,
+        "collisionDistanceBand": 12,
+        "collisionFaceApertureMode": "sdf",
+        "collisionFaceApertureSupersample": 1,
+        "collisionSlip": 1,
+        "collisionPushOut": 1,
+        "collisionMinimumFluidFraction": 0.1,
+        "collisionSmallCellStabilization": "clamp",
+        "collisionSmallCellRedistributionStrength": 1,
+        "collisionSmallCellMinimumOpenFace": 0.01,
+        "collisionMotionMode": "static",
+        "collisionWallCoupling": 1,
+        "collisionMaximumLinearSpeed": 20,
+        "collisionMaximumAngularSpeed": 12,
+        "domainWidth": 2,
+        "domainHeight": 3,
+        "domainDepth": 2.5,
+        "domainCenterX": 0,
+        "domainCenterZ": 0,
+        "domainBottomOffset": 0,
+        "showFloorGrid": false,
+        "showDomainBounds": false,
+        "showWorldAxes": false,
+        "showEmitterMeshes": true,
+        "showEmitterWireframe": false,
+        "timelineEnabled": false,
+        "timelineClearEnabled": false,
+        "timelineClearAt": 10,
+        "bakeSource": {
+          "schemaVersion": 1,
+          "method": "cold-logical-scene-bake-source-v1",
+          "document": {
+            "kind": "flame-lab-volume-scene",
+            "schemaVersion": 9,
+            "appVersion": "0.6.6-alpha.3",
+            "quality": "safe",
+            "realism": {
+              "requested": "visual-vfx-v1",
+              "modelVersion": "visual-vfx-v1"
+            },
+            "fieldMigrationMode": "reset",
+            "controls": {
+              "flowForces": [],
+              "emissionGamma": 2.6,
+              "flameBlueStrength": 1,
+              "sootStrength": 0.2,
+              "embers": 0,
+              "studioScale": 2,
+              "isolateVolumeBackground": true,
+              "flameDetail": 0.25,
+              "flickerAmount": 0.6,
+              "toneMapper": "agx",
+              "miniatureDomain": true,
+              "volumeEmissionGain": 32,
+              "studioAmbient": 0.05,
+              "emissionEnabled": true,
+              "paused": false,
+              "qualityPolicy": "fixed",
+              "adaptiveSimulationQuality": false,
+              "simulationQuality": 1,
+              "cameraFollowEmitter": false,
+              "cameraFollowAnchor": "base",
+              "volumeShadows": "auto",
+              "simulationSpeed": 1,
+              "smokeDensity": 0.8,
+              "temperature": 12,
+              "motionBoost": 0,
+              "windStrength": 0,
+              "buoyancy": 0.7,
+              "smokeWeight": 0.15,
+              "turbulence": 0.3,
+              "turbulenceDecay": 0.25,
+              "turbulenceFrequency": 3,
+              "vorticityConfinement": 0,
+              "velocityDamping": 0.7,
+              "smokeLifespan": 2,
+              "fireLifespan": 0.8,
+              "pressureIterations": 2,
+              "raySteps": 128,
+              "renderScale": 1,
+              "denoise": false,
+              "emissionReconstruction": false,
+              "denoiseStrength": 0.28,
+              "denoiseMode": "bilateral",
+              "temporalDenoise": false,
+              "temporalDenoiseDamp": 0.84,
+              "sharpen": false,
+              "sharpenAmount": 0.5,
+              "toneLut": 0.5,
+              "bloom": false,
+              "bloomStrength": 0.045,
+              "bloomRadius": 0.65,
+              "bloomThreshold": 0.55,
+              "fireIntensity": 60,
+              "glowSpread": 5,
+              "shadowAbsorption": 2.2,
+              "shadowAmbient": 0.18,
+              "asymmetry": 0.05,
+              "powderStrength": 0.35,
+              "multiScattering": 0.28,
+              "saturation": 1.05,
+              "fireHue": 0,
+              "fireColorMode": "ramp",
+              "compositeMode": "transmittance",
+              "advectionScheme": "semi-lagrangian",
+              "blackbodyTemperatureK": 4500,
+              "fireStartColor": "#fff6b8",
+              "fireMidColor": "#fff0b6",
+              "fireEndColor": "#ff941f",
+              "exposure": 1.2,
+              "teapotEmissive": 0.55,
+              "pointLightIntensity": 8,
+              "keyLightIntensity": 0.3,
+              "debugView": "beauty",
+              "sliceAxis": "xz",
+              "slicePosition": 0.5,
+              "diagnosticGain": 1,
+              "diagnosticGrid": false,
+              "surfaceSampleCount": 512,
+              "surfaceEmissionRate": 2,
+              "surfaceJitter": 0.01,
+              "surfaceNormalOffset": 0.025,
+              "autoRotateEmitter": false,
+              "collisionsEnabled": false,
+              "collisionSourceMode": "all",
+              "collisionFillMode": "closed",
+              "collisionShellThickness": 1,
+              "collisionClosingIterations": 0,
+              "collisionMinimumComponentVoxels": 0,
+              "collisionDistanceBand": 12,
+              "collisionFaceApertureMode": "sdf",
+              "collisionFaceApertureSupersample": 1,
+              "collisionSlip": 1,
+              "collisionPushOut": 1,
+              "collisionMinimumFluidFraction": 0.1,
+              "collisionSmallCellStabilization": "clamp",
+              "collisionSmallCellRedistributionStrength": 1,
+              "collisionSmallCellMinimumOpenFace": 0.01,
+              "collisionMotionMode": "static",
+              "collisionWallCoupling": 1,
+              "collisionMaximumLinearSpeed": 20,
+              "collisionMaximumAngularSpeed": 12,
+              "domainWidth": 2,
+              "domainHeight": 3,
+              "domainDepth": 2.5,
+              "domainCenterX": 0,
+              "domainCenterZ": 0,
+              "domainBottomOffset": 0,
+              "showFloorGrid": false,
+              "showDomainBounds": false,
+              "showWorldAxes": false,
+              "showEmitterMeshes": true,
+              "showEmitterWireframe": false,
+              "timelineEnabled": false,
+              "timelineClearEnabled": false,
+              "timelineClearAt": 10
+            },
+            "simulationTime": 0,
+            "timelineClearTriggered": false,
+            "selectedEmitterId": "effect-bougie-v1",
+            "emitters": [
+              {
+                "id": "effect-bougie-v1",
+                "slot": 0,
+                "source": "imported",
+                "assetId": "asset-2ec5e0e0-eec6-4718-bc8a-2a5efce016e9",
+                "name": "Bougie",
+                "selectedPrimitiveIds": [
+                  "0-ImportedEmitter-bougie-v1.gltf/0-Scene_bougie_v1/3-Meche/group-0/material-0"
+                ],
+                "material": {
+                  "presetId": "non-combustible-v1",
+                  "overrides": {},
+                  "initialFuelLoad": 0,
+                  "initialMoisture": 0
+                },
+                "settings": {
+                  "directionalSource": {
+                    "method": "directional-emitter-source-v1",
+                    "originLocal": [
+                      0,
+                      0.75,
+                      0
+                    ],
+                    "directionLocal": [
+                      0,
+                      1,
+                      0
+                    ],
+                    "radius": 0.1,
+                    "length": 0.05,
+                    "speed": 0,
+                    "sweep": null
+                  },
+                  "smokeDensity": 0.8,
+                  "temperature": 12,
+                  "surfaceEmissionRate": 2,
+                  "surfaceSampleCount": 512,
+                  "motionBoost": 0,
+                  "windStrength": 0,
+                  "autoRotate": false,
+                  "ignitionDuration": 0.65,
+                  "extinctionDuration": 1.1,
+                  "timelineEnabled": false,
+                  "igniteAt": 0,
+                  "extinguishAt": 6
+                },
+                "lifecycle": "burning",
+                "envelope": 1,
+                "transform": {
+                  "position": [
+                    0,
+                    0.8799999999999998,
+                    0
+                  ],
+                  "quaternion": [
+                    0,
+                    0,
+                    0,
+                    1
+                  ],
+                  "scale": [
+                    0.9879999960462252,
+                    0.9879999960462252,
+                    0.9879999960462252
+                  ]
+                },
+                "timelineIgniteTriggered": false,
+                "timelineExtinguishTriggered": false
+              }
+            ]
+          }
+        }
+      },
+      "seed": 1179402573,
+      "seedScope": "render jitter; simulation reset + fixed time schedule",
+      "resetVerified": true,
+      "frames": [
+        {
+          "index": 0,
+          "requestedTime": 3,
+          "simulationStep": 360,
+          "simulationTime": 3
+        },
+        {
+          "index": 1,
+          "requestedTime": 3.0625,
+          "simulationStep": 368,
+          "simulationTime": 3.0666666666666664
+        },
+        {
+          "index": 2,
+          "requestedTime": 3.125,
+          "simulationStep": 375,
+          "simulationTime": 3.125
+        },
+        {
+          "index": 3,
+          "requestedTime": 3.1875,
+          "simulationStep": 383,
+          "simulationTime": 3.1916666666666664
+        },
+        {
+          "index": 4,
+          "requestedTime": 3.25,
+          "simulationStep": 390,
+          "simulationTime": 3.25
+        },
+        {
+          "index": 5,
+          "requestedTime": 3.3125,
+          "simulationStep": 398,
+          "simulationTime": 3.3166666666666664
+        },
+        {
+          "index": 6,
+          "requestedTime": 3.375,
+          "simulationStep": 405,
+          "simulationTime": 3.375
+        },
+        {
+          "index": 7,
+          "requestedTime": 3.4375,
+          "simulationStep": 413,
+          "simulationTime": 3.4416666666666664
+        },
+        {
+          "index": 8,
+          "requestedTime": 3.5,
+          "simulationStep": 420,
+          "simulationTime": 3.5
+        },
+        {
+          "index": 9,
+          "requestedTime": 3.5625,
+          "simulationStep": 428,
+          "simulationTime": 3.5666666666666664
+        },
+        {
+          "index": 10,
+          "requestedTime": 3.625,
+          "simulationStep": 435,
+          "simulationTime": 3.625
+        },
+        {
+          "index": 11,
+          "requestedTime": 3.6875,
+          "simulationStep": 443,
+          "simulationTime": 3.6916666666666664
+        },
+        {
+          "index": 12,
+          "requestedTime": 3.75,
+          "simulationStep": 450,
+          "simulationTime": 3.75
+        },
+        {
+          "index": 13,
+          "requestedTime": 3.8125,
+          "simulationStep": 458,
+          "simulationTime": 3.8166666666666664
+        },
+        {
+          "index": 14,
+          "requestedTime": 3.875,
+          "simulationStep": 465,
+          "simulationTime": 3.875
+        },
+        {
+          "index": 15,
+          "requestedTime": 3.9375,
+          "simulationStep": 473,
+          "simulationTime": 3.9416666666666664
+        },
+        {
+          "index": 16,
+          "requestedTime": 4,
+          "simulationStep": 480,
+          "simulationTime": 4
+        },
+        {
+          "index": 17,
+          "requestedTime": 4.0625,
+          "simulationStep": 488,
+          "simulationTime": 4.066666666666666
+        },
+        {
+          "index": 18,
+          "requestedTime": 4.125,
+          "simulationStep": 495,
+          "simulationTime": 4.125
+        },
+        {
+          "index": 19,
+          "requestedTime": 4.1875,
+          "simulationStep": 503,
+          "simulationTime": 4.191666666666666
+        },
+        {
+          "index": 20,
+          "requestedTime": 4.25,
+          "simulationStep": 510,
+          "simulationTime": 4.25
+        },
+        {
+          "index": 21,
+          "requestedTime": 4.3125,
+          "simulationStep": 518,
+          "simulationTime": 4.316666666666666
+        },
+        {
+          "index": 22,
+          "requestedTime": 4.375,
+          "simulationStep": 525,
+          "simulationTime": 4.375
+        },
+        {
+          "index": 23,
+          "requestedTime": 4.4375,
+          "simulationStep": 533,
+          "simulationTime": 4.441666666666666
+        },
+        {
+          "index": 24,
+          "requestedTime": 4.5,
+          "simulationStep": 540,
+          "simulationTime": 4.5
+        },
+        {
+          "index": 25,
+          "requestedTime": 4.5625,
+          "simulationStep": 548,
+          "simulationTime": 4.566666666666666
+        },
+        {
+          "index": 26,
+          "requestedTime": 4.625,
+          "simulationStep": 555,
+          "simulationTime": 4.625
+        },
+        {
+          "index": 27,
+          "requestedTime": 4.6875,
+          "simulationStep": 563,
+          "simulationTime": 4.691666666666666
+        },
+        {
+          "index": 28,
+          "requestedTime": 4.75,
+          "simulationStep": 570,
+          "simulationTime": 4.75
+        },
+        {
+          "index": 29,
+          "requestedTime": 4.8125,
+          "simulationStep": 578,
+          "simulationTime": 4.816666666666666
+        },
+        {
+          "index": 30,
+          "requestedTime": 4.875,
+          "simulationStep": 585,
+          "simulationTime": 4.875
+        },
+        {
+          "index": 31,
+          "requestedTime": 4.9375,
+          "simulationStep": 593,
+          "simulationTime": 4.941666666666666
+        },
+        {
+          "index": 32,
+          "requestedTime": 5,
+          "simulationStep": 600,
+          "simulationTime": 5
+        },
+        {
+          "index": 33,
+          "requestedTime": 5.0625,
+          "simulationStep": 608,
+          "simulationTime": 5.066666666666666
+        },
+        {
+          "index": 34,
+          "requestedTime": 5.125,
+          "simulationStep": 615,
+          "simulationTime": 5.125
+        },
+        {
+          "index": 35,
+          "requestedTime": 5.1875,
+          "simulationStep": 623,
+          "simulationTime": 5.191666666666666
+        },
+        {
+          "index": 36,
+          "requestedTime": 5.25,
+          "simulationStep": 630,
+          "simulationTime": 5.25
+        },
+        {
+          "index": 37,
+          "requestedTime": 5.3125,
+          "simulationStep": 638,
+          "simulationTime": 5.316666666666666
+        },
+        {
+          "index": 38,
+          "requestedTime": 5.375,
+          "simulationStep": 645,
+          "simulationTime": 5.375
+        },
+        {
+          "index": 39,
+          "requestedTime": 5.4375,
+          "simulationStep": 653,
+          "simulationTime": 5.441666666666666
+        },
+        {
+          "index": 40,
+          "requestedTime": 5.5,
+          "simulationStep": 660,
+          "simulationTime": 5.5
+        },
+        {
+          "index": 41,
+          "requestedTime": 5.5625,
+          "simulationStep": 668,
+          "simulationTime": 5.566666666666666
+        },
+        {
+          "index": 42,
+          "requestedTime": 5.625,
+          "simulationStep": 675,
+          "simulationTime": 5.625
+        },
+        {
+          "index": 43,
+          "requestedTime": 5.6875,
+          "simulationStep": 683,
+          "simulationTime": 5.691666666666666
+        },
+        {
+          "index": 44,
+          "requestedTime": 5.75,
+          "simulationStep": 690,
+          "simulationTime": 5.75
+        },
+        {
+          "index": 45,
+          "requestedTime": 5.8125,
+          "simulationStep": 698,
+          "simulationTime": 5.816666666666666
+        },
+        {
+          "index": 46,
+          "requestedTime": 5.875,
+          "simulationStep": 705,
+          "simulationTime": 5.875
+        },
+        {
+          "index": 47,
+          "requestedTime": 5.9375,
+          "simulationStep": 713,
+          "simulationTime": 5.941666666666666
+        }
+      ],
+      "camera": {
+        "position": [
+          0.9,
+          2,
+          2.8000000000000003
+        ],
+        "quaternion": [
+          -0.05847449947487168,
+          0.1546017149926468,
+          0.009166737625801571,
+          0.9862023187732805
+        ],
+        "fov": 38
+      },
+      "quality": {
+        "profile": "safe",
+        "policy": "fixed",
+        "raySteps": 128,
+        "renderScale": 1,
+        "grid": [
+          64,
+          64,
+          128
+        ],
+        "sourceSize": [
+          1024,
+          1024
+        ]
+      },
+      "src": "/effect-library/bougie.webp",
+      "byteLength": 3918,
+      "sha256": "a33cc6a36e62f844c56869e936917252ed98d7b41b779cec2cce6c645813b311",
+      "dimensions": [
+        640,
+        640
+      ],
+      "atlas": {
+        "src": "/effect-library/bougie-atlas.webp",
+        "byteLength": 42596,
+        "sha256": "bbe870f48043ffb28130a4f3465e1a21b5a096ca75dee680de0d71c01d1846aa",
+        "dimensions": [
+          2048,
+          1536
+        ],
+        "tileSize": 256,
+        "columns": 8,
+        "frameCount": 48,
+        "fps": 16,
+        "distinctFrames": 48,
+        "seam": "last-four-to-first-dissolve"
+      },
+      "master": {
+        "dimensions": [
+          1024,
+          1024
+        ],
+        "sha256": "21d335fe749718c8a90a07fe3ea396a14a18129e6a558dc9d3493abb616f0697",
+        "byteLength": 79472
+      },
+      "captureBuild": {
+        "method": "flame-lab-local-build-attestation-v1",
+        "identity": {
+          "method": "flame-lab-build-identity-v1",
+          "sourceSha256": "933011dfdd26baf78f1f8625a02e51aef2d0cf393dac04545cf0ff08ded7945e",
+          "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
+          "buildNonce": "fc630995-1efa-440b-b0d3-424906a623e7",
+          "buildId": "55302d0fef0a2f76979784a3cb60b7b3c6a2a7ca477998ed4e37559cb97cd50e"
+        },
+        "recipe": {
+          "mode": "production",
+          "base": "./",
+          "production": true,
+          "target": "es2023",
+          "minify": "oxc",
+          "sourcemap": false,
+          "cssCodeSplit": true,
+          "flags": {
+            "interactiveMaterialsEnabled": true
+          },
+          "tools": {
+            "node": "v26.5.1",
+            "vite": "8.2.2"
+          }
+        },
+        "outputsSha256": "bc1529968385e2482144e983cc22cfccabf1041ec5e90f523227821cc54103f5",
+        "outputFileCount": 65,
+        "renderer": {
+          "method": "flame-lab-build-identity-v1",
+          "sourceSha256": "933011dfdd26baf78f1f8625a02e51aef2d0cf393dac04545cf0ff08ded7945e",
+          "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
+          "buildNonce": "fc630995-1efa-440b-b0d3-424906a623e7",
+          "buildId": "55302d0fef0a2f76979784a3cb60b7b3c6a2a7ca477998ed4e37559cb97cd50e"
+        },
+        "verifiedAt": "2026-10-17T00:21:19.304Z"
+      }
+    },
     {
       "id": "torche",
       "label": "Torche",
@@ -3974,6 +4706,50 @@
         "sha256": "9ce713e19088196e057f6affb2bf7d36474ddacd34030c523bbf7299e004da43",
         "byteLength": 142395
       }
+    }
+  ],
+  "updatedAt": "2026-10-17T00:21:19.306Z",
+  "latestCaptureBuild": {
+    "method": "flame-lab-local-build-attestation-v1",
+    "identity": {
+      "method": "flame-lab-build-identity-v1",
+      "sourceSha256": "933011dfdd26baf78f1f8625a02e51aef2d0cf393dac04545cf0ff08ded7945e",
+      "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
+      "buildNonce": "fc630995-1efa-440b-b0d3-424906a623e7",
+      "buildId": "55302d0fef0a2f76979784a3cb60b7b3c6a2a7ca477998ed4e37559cb97cd50e"
+    },
+    "recipe": {
+      "mode": "production",
+      "base": "./",
+      "production": true,
+      "target": "es2023",
+      "minify": "oxc",
+      "sourcemap": false,
+      "cssCodeSplit": true,
+      "flags": {
+        "interactiveMaterialsEnabled": true
+      },
+      "tools": {
+        "node": "v26.5.1",
+        "vite": "8.2.2"
+      }
+    },
+    "outputsSha256": "bc1529968385e2482144e983cc22cfccabf1041ec5e90f523227821cc54103f5",
+    "outputFileCount": 65,
+    "renderer": {
+      "method": "flame-lab-build-identity-v1",
+      "sourceSha256": "933011dfdd26baf78f1f8625a02e51aef2d0cf393dac04545cf0ff08ded7945e",
+      "recipeSha256": "4834662c221de88e151f603ebd202e1a7a6bc0971e202a37c735ff69b2da4b7b",
+      "buildNonce": "fc630995-1efa-440b-b0d3-424906a623e7",
+      "buildId": "55302d0fef0a2f76979784a3cb60b7b3c6a2a7ca477998ed4e37559cb97cd50e"
+    },
+    "verifiedAt": "2026-10-17T00:21:19.304Z"
+  },
+  "captureBuildScope": "Original build/receipts retained; newly captured entries have their own captureBuild.",
+  "latestCaptureWarnings": [
+    {
+      "url": "flame-lab://app/effect-library/bougie.webp",
+      "message": "Failed to load resource: net::ERR_UNEXPECTED"
     }
   ]
 }

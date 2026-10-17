@@ -1,6 +1,6 @@
 import type { EffectLibraryEntry } from './effectLibrary';
 
-/** Proposed wick scene. Library adoption waits for native reference review. */
+/** Wick scene: native look retained by the user on 17 October 2026. */
 export const CANDLE_RECIPE: EffectLibraryEntry = {
   id: 'bougie', label: 'Bougie', category: 'fire', base: 'default', spawn: 'ground-flame',
   hint: 'Petite flamme VFX sur une mèche',

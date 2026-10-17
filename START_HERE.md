@@ -2,7 +2,13 @@
 
 Ce dépôt est la source de développement active. Les anciens handoffs placés dans `archive/` sont historiques et non normatifs.
 
-## Lecture recommandée
+La priorité produit est la refonte **Flame Core v2**. Commencer par le
+[README courant](README.md) pour lancer le banc ou le studio avec Portly,
+puis par l'[index documentaire unique](docs/README.md).
+La suite conserve le guide du jalon **legacy** : ses procédures, schémas et
+gates ne qualifient pas le nouveau cœur.
+
+## Références du jalon legacy
 
 1. [`README.md`](README.md)
 2. [`project-status.json`](project-status.json)
@@ -23,15 +29,16 @@ Ce dépôt est la source de développement active. Les anciens handoffs placés 
 17. [`docs/VALIDATION_0_6_ALPHA.md`](docs/VALIDATION_0_6_ALPHA.md)
 18. [`docs/ROADMAP_ACTIVE.md`](docs/ROADMAP_ACTIVE.md)
 
-## Installation
+## Installation et contrôles du legacy
 
 ```bash
 npm install
 npm run validate:project
 npm run typecheck
 npm run build
-npm run dev
 ```
+
+Pour le serveur de développement, suivre le lancement Portly du [README](README.md).
 
 Sans dépendances npm installées :
 

@@ -15,6 +15,8 @@ const NEXT_MILESTONE = '0.6.6-browser-scripted-rigid-motion-campaign-validation'
 
 const activeDocs = [
   'README.md',
+  'docs/README.md',
+  'docs/history/README_ETUDES_2026_10.md',
   'START_HERE.md',
   'VALIDATION.md',
   'AGENTS.md',
@@ -157,7 +159,10 @@ async function main() {
     assert(await exists(path), `Document actif absent : ${path}`);
   }
 
-  requirePhrases(await text('README.md'), [
+  requirePhrases(await text('README.md'), [ACTIVE_VERSION, NEXT_MILESTONE], 'README');
+
+  // Les contrats historiques du README restent exigés dans son archive intégrale.
+  requirePhrases(await text('docs/history/README_ETUDES_2026_10.md'), [
     ACTIVE_VERSION,
     'Campagne scriptée de mouvement rigide',
     'smooth-out-and-back-rigid-trajectory-v1',
@@ -203,7 +208,7 @@ async function main() {
     '`schemaVersion: 2`',
     'apiVersion: 10',
     NEXT_MILESTONE,
-  ], 'README');
+  ], 'README historique');
 
   requirePhrases(await text('docs/ADR_INTERACTIVE_REALISM_LEVELS.md'), [
     'visual-vfx-v1',

@@ -15,6 +15,7 @@ import { getPreset, type FlamePreset, type PresetId } from './presets.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
+import { createToolSession, type ToolId, type ToolSession } from './tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
 
 export const SIMULATION_DT = 1 / 60;
@@ -28,6 +29,14 @@ export interface FlameCoreOptions {
   onDeviceLost?: (message: string) => void;
   /** Cancels initialization too; partially created resources are released. */
   signal?: AbortSignal;
+}
+
+/** UI → core tool state; `point` is a world position from pickWorld(). */
+export interface ToolAim {
+  tool: ToolId;
+  active: boolean;
+  point: Vec3;
+  cameraForward: Vec3;
 }
 
 export interface FlameCoreMetrics {
@@ -76,6 +85,8 @@ export class FlameCore {
   private readonly fireLight = new THREE.PointLight(0xff9a4a, 0, 0, 2);
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
   private toolBrushes: FlameBrush[] = [];
+  private toolSession: ToolSession = createToolSession();
+  private toolInput: ToolAim | null = null;
   private running = false;
   private accumulator = 0;
   private lastTime = 0;
@@ -307,6 +318,15 @@ export class FlameCore {
     this.solver.reset();
   }
 
+  /**
+   * Held tool state from the UI (aim in world space, or null when idle). The
+   * core advances the tool session once per simulated step, so ramps,
+   * one-shot effects and release tails follow simulated time.
+   */
+  setToolInput(input: ToolAim | null): void {
+    this.toolInput = input ? { ...input, point: [...input.point], cameraForward: [...input.cameraForward] } : null;
+  }
+
   /** Transient brushes from tools (lance-flammes, eau, souffle…), replaced as a set. */
   setToolBrushes(brushes: readonly FlameBrush[]): void {
     const room = MAX_BRUSHES - this.preset.brushes.length;
@@ -383,6 +403,7 @@ export class FlameCore {
     });
     this.applyQuality();
     this.toolBrushes = [];
+    this.toolSession = createToolSession();
     this.syncBrushes();
     this.buildProps(preset);
     this.updateKeyLight();
@@ -397,6 +418,20 @@ export class FlameCore {
     }
     this.accumulator = 0;
     this.metrics = { ...this.metrics, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
+  }
+
+  private advanceTools(dt: number): void {
+    const aim = this.toolInput;
+    const brushes = this.toolSession.update(dt, {
+      tool: aim?.tool ?? 'none',
+      active: aim?.active ?? false,
+      point: aim?.point ?? [0, 0, 0],
+      cameraForward: aim?.cameraForward ?? [0, 0, -1],
+      domainHeight: this.preset.worldHeight,
+      room: MAX_BRUSHES - this.preset.brushes.length,
+    });
+    if (brushes.length === 0 && this.toolBrushes.length === 0) return;
+    this.setToolBrushes(brushes);
   }
 
   private syncBrushes(): void {
@@ -453,6 +488,7 @@ export class FlameCore {
     this.accumulator += interval;
     let substeps = 0;
     while (this.accumulator >= SIMULATION_DT && substeps < MAX_SUBSTEPS) {
+      this.advanceTools(SIMULATION_DT);
       this.solver.step(SIMULATION_DT);
       this.accumulator -= SIMULATION_DT;
       substeps += 1;

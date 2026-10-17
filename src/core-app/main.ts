@@ -1,12 +1,12 @@
 /**
- * Flame Core v2 test bench (core.html): recipes, grid tier, four tools and
+ * Flame Core v2 test bench (core.html): recipes, grid tier, tools and
  * live metrics. Deliberately framework-free; the product shell lives in
  * src/app (Codex lot). Query: ?preset=bougie&tier=L
  */
 import { FlameCore } from '../core/FlameCore.ts';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
-import { TOOLS, createToolBrushes, type ToolId } from '../core/tools.ts';
+import { TOOLS, type ToolId } from '../core/tools.ts';
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 const status = document.getElementById('status') as HTMLDivElement;
@@ -93,6 +93,7 @@ async function main(): Promise<void> {
     button.setAttribute('aria-pressed', String(entry.id === tool));
     button.addEventListener('click', () => {
       tool = entry.id;
+      core.setToolInput(null);
       core.controls.enabled = tool === 'none';
       toolButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(TOOLS[i].id === tool)));
     });
@@ -101,15 +102,14 @@ async function main(): Promise<void> {
   });
 
   let pointerDown = false;
+  let lastAim: { point: [number, number, number]; cameraForward: [number, number, number] } | null = null;
   const aim = (event: PointerEvent) => {
     const rect = canvas.getBoundingClientRect();
     const point = core.pickWorld(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    if (!point) return;
     const forward = core.camera.getWorldDirection(core.camera.position.clone());
-    core.setToolBrushes(point ? createToolBrushes(tool, {
-      point,
-      cameraForward: [forward.x, forward.y, forward.z],
-      domainHeight: core.solverForTools.bounds.size.y,
-    }) : []);
+    lastAim = { point: [...point], cameraForward: [forward.x, forward.y, forward.z] };
+    core.setToolInput({ tool, active: true, ...lastAim });
   };
   canvas.addEventListener('pointerdown', (event) => {
     if (tool === 'none') return;
@@ -118,7 +118,11 @@ async function main(): Promise<void> {
     aim(event);
   });
   canvas.addEventListener('pointermove', (event) => { if (pointerDown) aim(event); });
-  const release = () => { pointerDown = false; core.setToolBrushes([]); };
+  // Releasing keeps the last aim so ramps and one-shot tails finish in place.
+  const release = () => {
+    pointerDown = false;
+    core.setToolInput(lastAim ? { tool, active: false, ...lastAim } : null);
+  };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
 

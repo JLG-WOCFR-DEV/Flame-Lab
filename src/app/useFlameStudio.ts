@@ -11,16 +11,25 @@ import { parametersFromScene, readStudioScene, sceneWithParameter } from './scen
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
+import { admitStudioScene, studioSceneUrl } from './scenes/catalogue.ts';
+import { createSceneSession } from './scenes/session.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameCore };
 
 /** React owns UI values; the effect and refs own the GPU lifetime. */
 export function useFlameStudio() {
-  const [initial] = useState(() => readStudioScene(location.href));
+  const [initial] = useState(() => {
+    const saved = readStudioScene(location.href);
+    const admitted = admitStudioScene(location.href, saved.document);
+    return { ...admitted, message: [saved.message, admitted.message].filter(Boolean).join(' ') };
+  });
   const [sceneDocument, setSceneDocument] = useState(initial.document);
   const [notice, setNotice] = useState(initial.message);
   const documentRef = useRef(sceneDocument);
+  const studioSceneRef = useRef(initial.scene);
+  const decorRef = useRef<ReturnType<typeof createSceneSession> | null>(null);
+  const decorReadyRef = useRef(false);
   const { preset: presetId, tier } = sceneDocument;
   const [tool, setTool] = useState<ToolId>('none');
   const [phase, setPhase] = useState<Phase>('loading');
@@ -64,13 +73,30 @@ export function useFlameStudio() {
       preparingRef.current = false;
       setError(failure instanceof Error ? failure.message : String(failure));
       setPhase('error');
+      decorRef.current?.dispose();
+      decorRef.current = null;
       hostRef.current?.dispose();
     };
     // create() includes warmup; the host waits for cancelled initializations
     // and in-flight rebuilds before a subsequent StrictMode mount can create.
     const host = createCoreHost(
-      (signal) => FlameCore.create({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
-        signal, onDeviceLost: (message) => fail(new Error(message)) }),
+      async (signal) => {
+        const core = await FlameCore.create({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
+          signal, onDeviceLost: (message) => fail(new Error(message)) });
+        const decor = createSceneSession(core);
+        decorRef.current = decor;
+        try {
+          decorReadyRef.current = false;
+          await decor.load(studioSceneRef.current, signal);
+          signal.throwIfAborted();
+          decorReadyRef.current = true;
+          return core;
+        } catch (failure) {
+          decor.dispose();
+          core.dispose();
+          throw failure;
+        }
+      },
       (core) => {
         core.setCameraPose(documentRef.current.camera);
         core.applyOverrides(documentRef.current);
@@ -84,7 +110,7 @@ export function useFlameStudio() {
         }, canvas);
         unsubscribe = core.onMetrics((metrics) => {
           if (!alive) return;
-          if (preparingRef.current && metrics.simulationTime >= 0.25) {
+          if (preparingRef.current && decorReadyRef.current && metrics.simulationTime >= 0.25) {
             preparingRef.current = false;
             setPhase('ready');
           }
@@ -104,6 +130,9 @@ export function useFlameStudio() {
       alive = false;
       unsubscribe?.();
       detachAudio?.();
+      decorReadyRef.current = false;
+      decorRef.current?.dispose();
+      decorRef.current = null;
       if ((window as CoreWindow).__FLAME_CORE__ === coreRef.current) delete (window as CoreWindow).__FLAME_CORE__;
       coreRef.current = null;
       host.dispose();
@@ -139,7 +168,7 @@ export function useFlameStudio() {
     return () => window.removeEventListener('keydown', shortcut);
   }, [ready, expertOpen]);
 
-  const rebuildDocument = async (next: SceneDocument, persist = true) => {
+  const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true) => {
     const host = hostRef.current;
     if (!host?.current || preparingRef.current || phase === 'error') return false;
     const document = validateSceneDocument(next);
@@ -147,6 +176,8 @@ export function useFlameStudio() {
     cameraWatchRef.current?.cancel();
     setPhase('warming');
     setHud({ fps: 0, suggestedTier: null });
+    decorReadyRef.current = false;
+    decorRef.current?.clear();
     host.current.setToolInput(null);
     const result = await host.rebuild((core) => {
       if (document.preset !== documentRef.current.preset || document.tier === documentRef.current.tier) core.setPreset(document.preset);
@@ -155,24 +186,39 @@ export function useFlameStudio() {
       core.applyOverrides(document);
     });
     if (result) {
+      const scene = retainDecor && studioSceneRef.current?.preset === document.preset ? studioSceneRef.current : null;
+      const core = host.current;
+      if (!core) return false;
+      core.stop();
+      try {
+        if (!await decorRef.current?.load(scene)) return false;
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : String(failure));
+        setPhase('error');
+        decorRef.current?.dispose();
+        host.dispose();
+        return false;
+      }
+      if (hostRef.current !== host || !host.current) return false;
+      studioSceneRef.current = scene;
       commitDocument(document, persist);
-      const query = new URLSearchParams(location.search);
-      query.set('preset', document.preset);
-      query.set('tier', document.tier);
       // Once edited, the original shared fragment must not override the autosave.
-      history.replaceState(null, '', `${location.pathname}?${query}`);
+      history.replaceState(null, '', studioSceneUrl(location.href, scene, document.preset, document.tier));
+      decorReadyRef.current = true;
+      core.start();
     }
     return result;
   };
   const rebuild = (nextPreset: PresetId, nextTier: GridTier, reset = false) => {
     cameraWatchRef.current?.flush();
-    const next = nextPreset !== presetId || reset ? createSceneDocument(nextPreset, nextTier)
+    let next = nextPreset !== presetId || reset ? createSceneDocument(nextPreset, nextTier)
       : { ...documentRef.current, tier: nextTier };
+    if (reset && studioSceneRef.current?.preset === nextPreset) next = { ...next, camera: studioSceneRef.current.camera };
     return rebuildDocument(next);
   };
   const resetStudio = async () => {
     if (!ready || !window.confirm('Réinitialiser le studio et supprimer la sauvegarde locale ?')) return;
-    if (await rebuildDocument(createSceneDocument(), false)) {
+    if (await rebuildDocument(createSceneDocument(), false, false)) {
       const result = clearAutosave();
       setNotice(result.ok ? 'Studio réinitialisé. Sauvegarde locale supprimée.' : result.message);
     }

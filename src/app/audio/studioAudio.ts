@@ -172,15 +172,21 @@ export class StudioAudioAdapter {
 }
 
 /** Reversible observation of the public UI entry points; no core edits. */
-export function attachStudioAudio(core: Pick<FlameCore, 'setToolInput' | 'stop' | 'onMetrics'>, audio: StudioAudioAdapter,
+export function attachStudioAudio(core: Pick<FlameCore, 'setToolInput' | 'setPaused' | 'isPaused' | 'stop' | 'onMetrics'>, audio: StudioAudioAdapter,
   now: () => number = () => performance.now()): () => void {
   const originalInput = core.setToolInput;
   const originalStop = core.stop;
+  const originalPaused = core.setPaused;
   const input = (aim: ToolAim | null) => { originalInput.call(core, aim); audio.toolInput(aim); };
   const stop = () => { audio.pause(); originalStop.call(core); };
+  const setPaused = (paused: boolean) => { originalPaused.call(core, paused); if (core.isPaused) audio.pause(); };
   core.setToolInput = input;
   core.stop = stop;
-  const unsubscribe = core.onMetrics((metrics) => audio.sample(metrics, now()));
+  core.setPaused = setPaused;
+  const unsubscribe = core.onMetrics((metrics) => {
+    if (core.isPaused) audio.pause();
+    else audio.sample(metrics, now());
+  });
   let detached = false;
   return () => {
     if (detached) return;
@@ -188,6 +194,7 @@ export function attachStudioAudio(core: Pick<FlameCore, 'setToolInput' | 'stop' 
     unsubscribe();
     if (core.setToolInput === input) core.setToolInput = originalInput;
     if (core.stop === stop) core.stop = originalStop;
+    if (core.setPaused === setPaused) core.setPaused = originalPaused;
     audio.pause();
   };
 }

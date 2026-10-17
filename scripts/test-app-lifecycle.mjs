@@ -20,12 +20,14 @@ function fake(name, warmup = () => Promise.resolve()) {
   peak = Math.max(peak, devices);
   let disposed = false;
   let running = false;
+  let paused = false;
   return {
     name,
     get isRunning() { return running; },
+    get isPaused() { return paused; },
+    setPaused(value) { paused = value; events.push(`${name}:${value ? 'pause' : 'resume'}`); },
     stop: () => { running = false; events.push(`${name}:stop`); },
     start: () => { assert.ok(!disposed); running = true; events.push(`${name}:start`); },
-    renderFrame: () => { assert.ok(!disposed); assert.equal(running, false); events.push(`${name}:render`); },
     warmup: () => { events.push(`${name}:warmup`); return warmup(); },
     dispose: () => { if (!disposed) { disposed = true; running = false; devices -= 1; events.push(`${name}:dispose`); } },
   };
@@ -53,13 +55,14 @@ events.length = 0;
 assert.equal(await second.rebuild(() => events.push('change')), true);
 assert.deepEqual(events, ['live:stop', 'change', 'live:warmup', 'live:start']);
 assert.equal(second.current.isRunning, true, 'a running rebuild resumes');
-second.current.stop();
+second.current.setPaused(true);
 events.length = 0;
 assert.equal(await second.rebuild(() => events.push('change-paused')), true);
-assert.deepEqual(events, ['live:stop', 'change-paused', 'live:warmup', 'live:render'],
-  'a paused rebuild renders once after warmup without restarting');
-assert.equal(second.current.isRunning, false);
-second.current.start();
+assert.deepEqual(events, ['live:stop', 'change-paused', 'live:warmup', 'live:start'],
+  'a paused rebuild restarts the render loop after warmup');
+assert.equal(second.current.isRunning, true);
+assert.equal(second.current.isPaused, true);
+second.current.setPaused(false);
 events.length = 0;
 assert.equal(await second.rebuild(() => events.push('change-resumed')), true);
 assert.deepEqual(events, ['live:stop', 'change-resumed', 'live:warmup', 'live:start']);
@@ -87,7 +90,6 @@ await third.settled;
 await tick();
 assert.ok(fourthReady);
 assert.ok(!events.includes('warming:start'), 'never restart after unmount');
-assert.ok(!events.includes('warming:render'), 'never render after unmount');
 fourth.dispose();
 await fourth.settled;
 
@@ -100,7 +102,7 @@ assert.equal(devices, 0);
 assert.equal(peak, 1);
 
 // Execute the real hook callbacks/effect with CPU refs and setters. This reaches
-// the second restart after decor loading, readiness without metrics, and retry.
+// the second restart after decor loading, readiness on a paused frame, and retry.
 const { code } = await transformWithOxc(await readFile(new URL('../src/app/useFlameStudio.ts', import.meta.url), 'utf8'), 'useFlameStudio.ts');
 const hook = parseAst(code).body.map((node) => node.declaration ?? node)
   .find((node) => node.type === 'FunctionDeclaration' && node.id?.name === 'useFlameStudio');
@@ -123,7 +125,7 @@ const context = {
       setPreset() {}, setCameraPose() {}, applyOverrides() {}, setToolInput() {},
       setTier(tier) { core.gridTier = tier; },
       onMetrics(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-      emitMetrics() { for (const listener of listeners) listener({ simulationTime: 0.5, fps: 60, quality: { suggestedTier: null } }); },
+      emitMetrics(simulationTime = 0.5) { for (const listener of listeners) listener({ simulationTime, fps: 60, quality: { suggestedTier: null } }); },
     });
     instances.push(core);
     return core;
@@ -155,18 +157,27 @@ let cleanup = invoke(effect);
 await tick();
 let studioCore = instances.at(-1);
 assert.equal(studioCore.isRunning, true, 'initial startup runs by default');
+assert.equal(studioCore.isPaused, false);
+studioCore.emitMetrics(0.1);
+assert.equal(context.phase, 'loading', 'active simulation still waits for its initial steps');
 studioCore.emitMetrics();
 assert.equal(context.phase, 'ready');
+events.length = 0;
 invoke(callbacks.get('togglePause'));
+assert.equal(studioCore.isRunning, true, 'menu pause keeps orbit and Expert rendering live');
+assert.equal(studioCore.isPaused, true);
+assert.deepEqual(events, [`${studioCore.name}:pause`], 'menu pause only changes simulation playback');
 assert.equal(context.paused, true);
 for (const args of [['bois', 'S'], ['torche', 'S'], ['torche', 'S', true]]) {
   events.length = 0;
   assert.equal(await invoke(callbacks.get('rebuild'), ...args), true);
-  assert.equal(studioCore.isRunning, false, 'quality, recipe and recipe reset preserve pause');
+  assert.equal(studioCore.isRunning, true, 'quality, recipe and recipe reset restart rendering');
+  assert.equal(studioCore.isPaused, true, 'quality, recipe and recipe reset preserve simulation pause');
   assert.equal(context.paused, true);
-  assert.equal(context.phase, 'ready', 'paused readiness does not require simulation metrics');
-  assert.ok(!events.some((event) => event.endsWith(':start')));
-  assert.deepEqual(events.slice(-2), ['decor:load', `${studioCore.name}:render`], 'render again after attaching the decor');
+  assert.equal(context.phase, 'warming', 'readiness waits for a frame after decor attachment');
+  assert.deepEqual(events.slice(-2), ['decor:load', `${studioCore.name}:start`]);
+  studioCore.emitMetrics(1 / 60);
+  assert.equal(context.phase, 'ready', 'first paused frame is ready without reaching 0.25 simulated seconds');
 }
 failDecor = true;
 assert.equal(await invoke(callbacks.get('rebuild'), 'torche', 'S', true), false);
@@ -180,18 +191,28 @@ cleanup = invoke(effect);
 await tick();
 studioCore = instances.at(-1);
 assert.equal(instances.length, 2);
-assert.equal(context.phase, 'ready');
-assert.equal(studioCore.isRunning, false, 'retry from pause renders without starting the replacement core');
+assert.equal(context.phase, 'loading');
+assert.equal(studioCore.isRunning, true, 'retry from pause starts the replacement render loop');
+assert.equal(studioCore.isPaused, true, 'retry restores pause on the replacement core');
 assert.equal(context.paused, true);
-assert.ok(!events.some((event) => event.endsWith(':start')));
-assert.equal(events.at(-1), `${studioCore.name}:render`);
+assert.ok(events.indexOf(`${studioCore.name}:pause`) < events.indexOf(`${studioCore.name}:start`));
+studioCore.emitMetrics(0);
+assert.equal(context.phase, 'ready', 'retry is ready on its first paused render even at time zero');
 invoke(callbacks.get('togglePause'));
 assert.equal(studioCore.isRunning, true);
+assert.equal(studioCore.isPaused, false);
 assert.equal(context.paused, false, 'explicit menu resume clears pause state');
 invoke(callbacks.get('togglePause'));
 studioCore.start();
 studioCore.emitMetrics();
-assert.equal(context.paused, false, 'another deliberate start clears stale pause state on its first metrics');
+assert.equal(context.paused, true, 'lifecycle start does not resume the simulation');
+studioCore.setPaused(false);
+studioCore.emitMetrics();
+assert.equal(context.paused, false, 'the notice follows an external resume on its first metrics');
+studioCore.setPaused(true);
+studioCore.emitMetrics();
+assert.equal(context.paused, true, 'the notice also follows an external pause');
+invoke(callbacks.get('togglePause'));
 assert.equal(await invoke(callbacks.get('rebuild'), 'bois', 'M'), true);
 assert.equal(studioCore.isRunning, true, 'decor loading also resumes a previously running core');
 studioCore.emitMetrics();

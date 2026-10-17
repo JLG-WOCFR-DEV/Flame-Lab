@@ -86,6 +86,7 @@ export function useFlameStudio() {
       async (signal) => {
         const core = await FlameCore.create({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
           signal, onDeviceLost: (message) => fail(new Error(message)) });
+        if (pausedRef.current) core.setPaused(true);
         const decor = createSceneSession(core);
         decorRef.current = decor;
         try {
@@ -113,11 +114,11 @@ export function useFlameStudio() {
         }, canvas);
         unsubscribe = core.onMetrics((metrics) => {
           if (!alive) return;
-          if (core.isRunning && pausedRef.current) {
-            pausedRef.current = false;
-            setPaused(false);
+          if (core.isPaused !== pausedRef.current) {
+            pausedRef.current = core.isPaused;
+            setPaused(core.isPaused);
           }
-          if (preparingRef.current && decorReadyRef.current && metrics.simulationTime >= 0.25) {
+          if (preparingRef.current && decorReadyRef.current && (core.isPaused || metrics.simulationTime >= 0.25)) {
             preparingRef.current = false;
             setPhase('ready');
           }
@@ -126,11 +127,7 @@ export function useFlameStudio() {
           lastHudTime = now;
           setHud({ fps: Math.round(metrics.fps), suggestedTier: metrics.quality.suggestedTier });
         });
-        if (pausedRef.current) {
-          core.renderFrame();
-          preparingRef.current = false;
-          setPhase('ready');
-        } else core.start();
+        core.start();
       }, fail,
     );
     hostRef.current = host;
@@ -183,9 +180,6 @@ export function useFlameStudio() {
     const host = hostRef.current;
     if (!host?.current || preparingRef.current || phase === 'error') return false;
     const document = validateSceneDocument(next);
-    const wasRunning = host.current.isRunning;
-    pausedRef.current = !wasRunning;
-    setPaused(!wasRunning);
     preparingRef.current = true;
     cameraWatchRef.current?.cancel();
     setPhase('warming');
@@ -219,12 +213,7 @@ export function useFlameStudio() {
       // Once edited, the original shared fragment must not override the autosave.
       history.replaceState(null, '', studioSceneUrl(location.href, scene, document.preset, document.tier));
       decorReadyRef.current = true;
-      if (wasRunning) core.start();
-      else {
-        core.renderFrame();
-        preparingRef.current = false;
-        setPhase('ready');
-      }
+      core.start();
     }
     return result;
   };
@@ -258,11 +247,9 @@ export function useFlameStudio() {
   const togglePause = () => {
     const core = coreRef.current;
     if (!ready || !core) return;
-    const nextPaused = core.isRunning;
-    if (nextPaused) core.stop();
-    else core.start();
-    pausedRef.current = nextPaused;
-    setPaused(nextPaused);
+    core.setPaused(!core.isPaused);
+    pausedRef.current = core.isPaused;
+    setPaused(core.isPaused);
   };
   const retry = () => {
     preparingRef.current = true;

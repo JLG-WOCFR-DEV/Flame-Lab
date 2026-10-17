@@ -105,17 +105,31 @@ assert.equal(mutedCreations, 0); muted.dispose();
 
 const calls = []; let listener; let removals = 0;
 const core = {
+  isPaused: false,
+  setPaused(paused) { assert.equal(this, core); this.isPaused = paused; calls.push(`pause:${paused}`); },
   setToolInput(input) { assert.equal(this, core); calls.push(input); },
   stop() { assert.equal(this, core); calls.push('stop'); },
   onMetrics(callback) { listener = callback; return () => { removals++; }; },
 };
 const originals = { ...core };
 const boundContext = new Context(); const boundAudio = new StudioAudioAdapter(preferences, () => {}, () => boundContext);
-const detach = attachStudioAudio(core, boundAudio, () => 0);
+let boundNow = 0;
+const detach = attachStudioAudio(core, boundAudio, () => boundNow);
 listener({ simulationTime: 1, activity: { fire: 1, jet: 0 } }); boundAudio.tick(0, true); boundAudio.gesture(true); await settle();
 core.setToolInput(shot); assert.equal(boundContext.booms().length, 1); assert.equal(calls[0], shot);
+core.setPaused(true); assert.equal(calls.at(-1), 'pause:true');
+assert.equal(boundContext.state, 'suspended', 'simulation pause is immediately silent while rendering continues');
+boundNow = 100;
+listener({ simulationTime: 1, activity: { fire: 1, jet: 0 } }); boundAudio.tick(boundNow, true);
+assert.equal(boundContext.state, 'suspended', 'paused rendering cannot revive audio');
+core.setToolInput(null); core.setToolInput(shot);
+assert.equal(boundContext.booms().length, 1, 'paused tool input cannot play an explosion');
+core.setPaused(false);
+listener({ simulationTime: 2, activity: { fire: 1, jet: 0 } }); boundAudio.tick(boundNow, true); await settle();
+assert.equal(boundContext.state, 'running', 'new simulated progress resumes audio');
 core.stop(); assert.equal(calls.at(-1), 'stop'); assert.equal(boundContext.state, 'suspended');
 detach(); detach(); assert.equal(removals, 1); assert.equal(core.setToolInput, originals.setToolInput); assert.equal(core.stop, originals.stop);
+assert.equal(core.setPaused, originals.setPaused);
 boundAudio.dispose();
 
 const lateContext = new Context(); let finish;

@@ -9,6 +9,7 @@ const CPU_KEYS = [
   'fuelReactionActive', 'flameFieldReady', 'curlNoiseDirty', 'domainPressureDirty',
   'timelineClearTriggered', 'timelineClearDispatchPending', 'hybridBudget',
   'interactionStrokeQueue', 'interactionSustainStroke', 'interactionSustainParticleAt', 'flamethrowerGesture',
+  'matchInteraction',
   'interactionVelocityPending', 'interactionCapsuleCount', 'interactionCapsuleDeferredPointCount',
   'interactionCapsuleUploadRevision', 'interactionCapsuleDispatchCount', 'interactionCapsuleAppliedPointCount',
   'ambientEmberStates', 'interactionParticleSpawnedCount', 'interactionParticleRecycledCount',
@@ -73,6 +74,7 @@ export function restoreBakeRuntimeState(host: Host, saved: ReturnType<typeof cap
   }
   refreshFlameOpticalState(host);
   host.updateInteractionParticles(0);
+  host.updateMatchPresentation?.();
   // Logical reconstruction can derive a different floor height from refreshed
   // emitter bounds. A same-engine bake must restore the actual presented pose.
   if (saved.floorPresentation) {

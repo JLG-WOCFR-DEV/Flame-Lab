@@ -538,6 +538,7 @@ export const volumeInteractionOps = {
 
   /** A scene replacement must not inherit a pending gesture or its markers. */
   resetSceneInteractionFeedback(this: VolumeEngineCoreHost): VolumeInteractionCapsuleState {
+    this.resetMatchSource?.();
     volumeInteractionOps.discardInteractionCapsules.call(this);
     volumeInteractionOps.resetInteractionParticles.call(this);
     if (this.interactionFillLight) this.interactionFillLight.intensity = 0;

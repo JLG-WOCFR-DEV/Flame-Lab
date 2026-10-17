@@ -95,6 +95,10 @@ export interface VolumeFireViewportHandle {
   isReady: () => boolean;
   /** Explicit browser video capture; no access to simulation textures. */
   getRecordingCanvas: () => HTMLCanvasElement | null;
+  prepareMatchSource: () => Promise<boolean>;
+  getMatchPlaneBounds: () => {minimum:number; maximum:number; initial:number} | null;
+  pickMatchPlane: (clientX:number,clientY:number,height:number) => VolumeInteractionHit | null;
+  setMatchSource: (point:readonly [number,number,number] | null,radius?:number) => boolean;
   pickInteractionTarget: (clientX: number, clientY: number) => VolumeInteractionHit | null;
   projectInteractionPreview: (hit: VolumeInteractionHit, radius: number) => import('../interactions/interactionPreview').InteractionPreviewProjection | null;
   getInteractionSelectionPoint: (emitterId: string, radius: number) => readonly [number, number, number] | null;
@@ -283,6 +287,10 @@ function useVolumeFireRuntime({
   useImperativeHandle(forwardedRef, (): VolumeFireViewportHandle => ({
     isReady: () => engineRef.current !== null,
     getRecordingCanvas: () => engineRef.current ? canvasRef.current : null,
+    prepareMatchSource: async () => await engineRef.current?.prepareMatchSource() ?? false,
+    getMatchPlaneBounds: () => engineRef.current?.getMatchPlaneBounds() ?? null,
+    pickMatchPlane: (x,y,height) => engineRef.current?.pickMatchPlane(x,y,height) ?? null,
+    setMatchSource: (point,radius) => engineRef.current?.setMatchSource(point,radius) ?? false,
     setFlameOptions: options => engineRef.current?.setFlameOptions(options) ?? null,
     setFlameRenderOptions: options => engineRef.current?.setFlameRenderOptions(options) ?? null,
     getFlameRenderState: () => engineRef.current?.getFlameRenderState() ?? null,

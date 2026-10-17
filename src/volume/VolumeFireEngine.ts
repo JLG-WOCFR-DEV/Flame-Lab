@@ -172,6 +172,7 @@ import {
   volumeInteractionOps,
 } from './engine/volumeInteractionOps';
 import { attachVolumeAmbientEmberOps, volumeAmbientEmberOps } from './engine/volumeAmbientEmberOps';
+import { attachVolumeMatchOps, volumeMatchOps } from './engine/volumeMatchOps';
 import { applyStudioBackdropScale, sanitizeStudioScale } from './studioBackdrop';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
@@ -532,6 +533,9 @@ class VolumeFireEngineImpl {
     this.commitAdvectedDyePass = null;
     this.interactionStrokeQueue = [];
     this.interactionSustainStroke = null;
+    this.matchInteraction = null;
+    this.matchPresentation = null;
+    this.matchPreparation = null;
     this.flamethrowerGesture = null;
     this.interactionFillLight = null;
     this.interactionSustainParticleAt = 0;
@@ -5157,6 +5161,12 @@ class VolumeFireEngineImpl {
         ? { ...structuredClone(transientState.cpu.interactionSustainStroke), startedAtSimulationTime: 0 }
         : null;
       if (bakeInteraction) this.queueInteractionStroke(bakeInteraction);
+      const bakeMatch = transientState.cpu.matchInteraction?.point
+        ? structuredClone(transientState.cpu.matchInteraction) : null;
+      if (bakeMatch) {
+        bakeMatch.warmth.clear(); bakeMatch.startedAt=0;
+        this.matchInteraction=bakeMatch; this.updateMatchPresentation();
+      }
       if (this.simulationTime !== 0) throw new Error('Le bake exige un temps simulé initial nul.');
       if (options.libraryPlate && this.canvas.width !== this.canvas.height) {
         throw new Error('Le photoshoot exige un viewport carré.');
@@ -5219,6 +5229,7 @@ class VolumeFireEngineImpl {
           });
         }
         this.updateEmitterLighting(bakeControls, 1 / options.fps);
+        if (this.matchInteraction) this.updateMatchPresentation();
         if (bakeControls.embers > 0) this.updateInteractionParticles(0);
         this.uRenderFrameIndex.value = (options.seed + frame.index) % 65_536;
         // PassNode/BloomNode update once per Three frame (r185). Render on a
@@ -5287,7 +5298,8 @@ class VolumeFireEngineImpl {
         ...(alphaCoverage ? { alphaMethod: COVERAGE_PNG_ALPHA_METHOD } : {}),
         frameSize: [frameWidth, frameHeight],
         camera,
-        controlsFingerprint: JSON.stringify({ ...savedControls, bakeSource, ...(bakeInteraction ? { activeBakeInteraction: bakeInteraction } : {}) }),
+        controlsFingerprint: JSON.stringify({ ...savedControls, bakeSource, ...(bakeInteraction ? { activeBakeInteraction: bakeInteraction } : {}),
+          ...(bakeMatch ? {activeBakeMatch:{method:bakeMatch.method,point:bakeMatch.point,radius:bakeMatch.radius,startedAt:0}} : {}) }),
         frames,
         effectiveQuality: { raySteps: this.lastEffectiveRaySteps, renderScale: this.lastEffectiveRenderScale, grid: [this.gridX, this.gridY, this.gridZ] },
       });
@@ -5374,6 +5386,7 @@ class VolumeFireEngineImpl {
 
   reset({ rewindTimeline = true } = {}) {
     this.assertAlive();
+    this.resetMatchSource();
     this.temporalPass?.resetHistory();
     invalidateEmissionReconstruction(this);
     invalidateSceneLightCache(this);
@@ -6211,6 +6224,9 @@ class VolumeFireEngineImpl {
     // timestamp queries are scheduled against a dying device.
     if (this.ownsRenderer) this.renderer?.setAnimationLoop(null);
     this.clearInteractionCapsuleBuffer();
+    this.matchPresentation?.dispose();
+    this.matchPresentation = null;
+    this.matchInteraction = null;
     if (this.collisionBuildTimer !== null) {
       clearTimeout(this.collisionBuildTimer);
       this.collisionBuildTimer = null;
@@ -6289,6 +6305,7 @@ attachVolumeRenderOps(VolumeFireEngineImpl);
 attachVolumeSimulationStepOps(VolumeFireEngineImpl);
 attachVolumeInteractionOps(VolumeFireEngineImpl);
 attachVolumeAmbientEmberOps(VolumeFireEngineImpl);
+attachVolumeMatchOps(VolumeFireEngineImpl);
 
 /** Engine instance type including prototype-attached emitter/collision/diagnostic ops. */
 export type VolumeFireEngine = VolumeFireEngineImpl
@@ -6299,7 +6316,8 @@ export type VolumeFireEngine = VolumeFireEngineImpl
   & typeof volumeRenderOps
   & typeof volumeSimulationStepOps
   & typeof volumeInteractionOps
-  & typeof volumeAmbientEmberOps;
+  & typeof volumeAmbientEmberOps
+  & typeof volumeMatchOps;
 
 /** Constructible runtime engine with attached modular ops. */
 export const VolumeFireEngine = VolumeFireEngineImpl as unknown as {

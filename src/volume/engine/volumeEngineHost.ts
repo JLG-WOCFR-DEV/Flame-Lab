@@ -334,6 +334,9 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   commitAdvectedDyePass: EngineAny;
   interactionStrokeQueue: import('../../interactions/interactionStroke').InteractionStrokeV1[];
   interactionSustainStroke: import('../../interactions/interactionStroke').InteractionStrokeV1 | null;
+  matchInteraction: import('../../interactions/matchProximity').MatchInteractionState | null;
+  matchPresentation: import('../MatchFlamePresentation').MatchFlamePresentation | null;
+  matchPreparation: Promise<boolean> | null;
   flamethrowerGesture: import('../../interactions/flamethrowerGesture').FlamethrowerGesture | null;
   interactionSustainParticleAt: number;
   interactionCapsuleAttribute: THREE.StorageBufferAttribute | null;
@@ -597,6 +600,13 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   getInteractionCapsuleState(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   clearInteractionCapsuleBuffer(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   prepareInteractiveMaterials(): Promise<import('./volumeInteractionOps').VolumeInteractionCapsuleState>;
+  prepareMatchSource(): Promise<boolean>;
+  getMatchPlaneBounds(): {minimum:number; maximum:number; initial:number};
+  pickMatchPlane(clientX:number,clientY:number,height:number): import('../../interactions/interactionStroke').VolumeInteractionHit | null;
+  setMatchSource(point:readonly [number,number,number] | null,radius?:number): boolean;
+  advanceMatchSource(delta:number): void;
+  updateMatchPresentation(): void;
+  resetMatchSource(): void;
   clearInteractionParticlePool(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   discardInteractionCapsules(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   consumeInteractionCapsules(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;

@@ -30,12 +30,12 @@ assert.equal(InteractionHost.prototype.pickInteractionTarget, volumeInteractionO
 
 assert.deepEqual(
   volumeInteractionToolOrder(),
-  ['select', 'ignition', 'water', 'liquid-fuel', 'flamethrower'],
+  ['select', 'ignition', 'match', 'water', 'liquid-fuel', 'flamethrower'],
 );
-assert.equal(nextInteractionToolIndex(0, 'ArrowLeft'), 4);
-assert.equal(nextInteractionToolIndex(4, 'ArrowRight'), 0);
+assert.equal(nextInteractionToolIndex(0, 'ArrowLeft'), 5);
+assert.equal(nextInteractionToolIndex(5, 'ArrowRight'), 0);
 assert.equal(nextInteractionToolIndex(2, 'Home'), 0);
-assert.equal(nextInteractionToolIndex(0, 'End'), 4);
+assert.equal(nextInteractionToolIndex(0, 'End'), 5);
 
 assert.deepEqual(sanitizeVolumeInteractionSettings({ radius: -3, amountPerSecond: Infinity }), {
   cameraShake: false,
@@ -147,7 +147,7 @@ assert.equal(rejected.outcome, 'rejected-capacity');
 assert.equal(rejected.queue.length, MAX_QUEUED_INTERACTION_STROKES);
 assert.equal(rejected.queue[0].id, 'queue-0');
 
-const [interactionSurfaceSource, interactionPaletteSource] = await Promise.all([
+const [interactionSurfaceSource, interactionPaletteSource, interactionSettingsSource] = await Promise.all([
   readFile(
     new URL('../src/components/ViewportInteractionSurface.tsx', import.meta.url),
     'utf8',
@@ -156,6 +156,7 @@ const [interactionSurfaceSource, interactionPaletteSource] = await Promise.all([
     new URL('../src/components/ViewportInteractionPalette.tsx', import.meta.url),
     'utf8',
   ),
+  readFile(new URL('../src/components/ViewportInteractionSettings.tsx',import.meta.url),'utf8'),
 ]);
 for (const token of [
   "event.button === 2",
@@ -176,14 +177,14 @@ for (const token of [
 }
 for (const token of [
   'aria-labelledby={radiusLabelId}',
-  'aria-valuetext={`${settings.radius.toFixed(2)} mètres`}',
+  "aria-valuetext={`${settings.radius.toFixed(2)} ${tool==='match'?'unités monde':'mètres'}`}",
   "aria-keyshortcuts={tool === item.id ? 'I' : undefined}",
 ]) {
-  assert.match(interactionPaletteSource, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(interactionPaletteSource+interactionSettingsSource, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 }
 
 const toolItems = [...interactionPaletteSource.matchAll(/id: '([^']+)', label: '([^']+)', icon: '[^']+', tip: '([^']+)'/g)];
-assert.equal(toolItems.length, 5);
+assert.equal(toolItems.length, 6);
 for (const [, id, label, tip] of toolItems) {
   assert.ok(tip.toLocaleLowerCase('fr').includes(label.toLocaleLowerCase('fr')), `${id}: visible label stays in the accessible name`);
 }

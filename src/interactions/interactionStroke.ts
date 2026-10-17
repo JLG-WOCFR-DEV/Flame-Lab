@@ -9,11 +9,12 @@ export const MAX_QUEUED_INTERACTION_STROKES = 8;
 export type VolumeInteractionTool =
   | 'select'
   | 'ignition'
+  | 'match'
   | 'water'
   | 'liquid-fuel'
   | 'flamethrower';
 
-export type VolumeInteractionKind = Exclude<VolumeInteractionTool, 'select'>;
+export type VolumeInteractionKind = Exclude<VolumeInteractionTool, 'select' | 'match'>;
 
 export interface VolumeInteractionSettings {
   radius: number;
@@ -88,6 +89,7 @@ export const DEFAULT_VOLUME_INTERACTION_SETTINGS: VolumeInteractionSettings = {
 const TOOL_ORDER: readonly VolumeInteractionTool[] = [
   'select',
   'ignition',
+  'match',
   'water',
   'liquid-fuel',
   'flamethrower',

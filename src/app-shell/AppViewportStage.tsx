@@ -18,6 +18,7 @@ import { ViewportToolbar } from '../components/ViewportToolbar';
 import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
 import { ViewportInteractionSurface } from '../components/ViewportInteractionSurface';
 import { PresentationCaptureControls } from '../components/PresentationCaptureControls';
+import { MatchInteractionSurface } from '../components/MatchInteractionSurface';
 import { VolumeEmitterLayers } from '../components/volume-panel/VolumeEmitterLayers';
 import { seedRecipeCameraBookmarkA } from '../workbench/cameraBookmarks';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
@@ -288,6 +289,10 @@ export function AppViewportStage({
     'Choisissez un outil puis visez un objet visible.',
   );
   const [interactionPreparing, setInteractionPreparing] = useState(false);
+  const [matchHeight,setMatchHeight] = useState(1.37);
+  const [matchBounds,setMatchBounds] = useState({minimum:.82,maximum:12.7});
+  const [matchSelectionActive,setMatchSelectionActive] = useState(false);
+  const clearMatchSelection = useCallback(()=>setMatchSelectionActive(false),[]);
   const interactionsEnabled = presentationAllowsInteraction(presentationActive, welcome?.active);
   const chromeTool = interactionsEnabled ? interactionTool : 'select';
   const interactionWarmupGenerationRef = useRef(0);
@@ -314,7 +319,27 @@ export function AppViewportStage({
 
   const changeInteractionTool = useCallback((nextTool: VolumeInteractionTool) => {
     const generation = ++interactionWarmupGenerationRef.current;
+    volumeViewportRef.current?.setMatchSource(null);
+    setMatchSelectionActive(false);
     setInteractionTool(nextTool);
+    if(nextTool==='match'){
+      const viewport=volumeViewportRef.current;
+      if(!viewport?.isReady()){setInteractionTool('select');return;}
+      const bounds=viewport.getMatchPlaneBounds();
+      if(bounds){setMatchBounds(bounds);setMatchHeight(bounds.initial);}
+      setInteractionPreparing(true);setInteractionNotice('Préparation de la petite flamme VFX…');
+      void viewport.prepareMatchSource().then(ready=>{
+        if(generation!==interactionWarmupGenerationRef.current)return;
+        setInteractionPreparing(false);
+        if(!ready){setInteractionTool('select');return;}
+        setInteractionNotice('Allumage visuel par proximité — pas un transfert de chaleur simulé. Approchez du bois ou du tissu ; molette pour la hauteur.');
+      }).catch(error=>{
+        if(generation!==interactionWarmupGenerationRef.current)return;
+        setInteractionPreparing(false);setInteractionTool('select');
+        setInteractionNotice(error instanceof Error?error.message:'L’Allumette n’a pas pu être préparée.');
+      });
+      return;
+    }
     if (nextTool === 'select') {
       setInteractionPreparing(false);
       setInteractionNotice('Sélection active · la caméra et le déplacement d’objet sont disponibles.');
@@ -415,6 +440,16 @@ export function AppViewportStage({
       setInteractionNotice('Sélectionnez au moins une surface émettrice avant d’appliquer le geste.');
       return;
     }
+    if(interactionTool==='match'){
+      const active=!matchSelectionActive;
+      const accepted=volumeViewportRef.current?.setMatchSource(active?point:null,interactionSettings.radius);
+      setMatchSelectionActive(active&&accepted===true);
+      if(active&&accepted)setMatchHeight(point[1]);
+      setInteractionNotice(active&&accepted
+        ? 'Allumette approchée de la sélection. Allumage visuel par proximité — pas un transfert de chaleur simulé.'
+        : 'Allumette retirée. La dose visuelle de proximité décroît.');
+      return;
+    }
     selectionInteractionSerialRef.current += 1;
     const stroke = createInteractionStroke({
       id: `selection-interaction-${String(selectionInteractionSerialRef.current).padStart(6, '0')}`,
@@ -432,6 +467,7 @@ export function AppViewportStage({
     interactionSettings.amountPerSecond,
     interactionSettings.radius,
     interactionTool,
+    matchSelectionActive,
     selectedInteractionTarget,
     state.emitterScene.timelineTime,
     volumeViewportRef,
@@ -540,13 +576,18 @@ export function AppViewportStage({
 
       {isVolume && (
         <ViewportInteractionSurface
-          tool={chromeTool}
+          tool={chromeTool==='match'?'select':chromeTool}
           settings={interactionSettings}
           disabled={operationBlocksSurface || interactionPreparing || !interactionsEnabled}
           volumeRef={volumeViewportRef}
           onCommit={commitInteractionStroke}
           onNotice={setInteractionNotice}
         />
+      )}
+      {isVolume && chromeTool==='match' && !operationBlocksSurface && !interactionPreparing && (
+        <MatchInteractionSurface volumeRef={volumeViewportRef} height={matchHeight}
+          minimum={matchBounds.minimum} maximum={matchBounds.maximum} radius={interactionSettings.radius}
+          onHeightChange={setMatchHeight} onPointerAim={clearMatchSelection} />
       )}
 
       {isVolume && welcome?.active && <VolumeWelcomeCard
@@ -625,6 +666,8 @@ export function AppViewportStage({
           onToolChange={changeInteractionTool}
           onSettingsChange={changeInteractionSettings}
           onApplyToSelection={applyInteractionToSelection}
+          matchHeight={matchHeight} matchMinimum={matchBounds.minimum} matchMaximum={matchBounds.maximum}
+          matchSelectionActive={matchSelectionActive} onMatchHeightChange={setMatchHeight}
         />
       )}
 

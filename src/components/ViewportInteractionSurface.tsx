@@ -23,7 +23,7 @@ import type { VolumeFireViewportHandle } from './VolumeFireViewport';
 import { useViewportInteractionPreview } from './ViewportInteractionPreview';
 
 interface ViewportInteractionSurfaceProps {
-  tool: VolumeInteractionTool;
+  tool: Exclude<VolumeInteractionTool, 'match'>;
   settings: VolumeInteractionSettings;
   disabled?: boolean;
   volumeRef: MutableRefObject<VolumeFireViewportHandle | null>;
@@ -31,14 +31,14 @@ interface ViewportInteractionSurfaceProps {
   onNotice: (notice: string) => void;
 }
 
-const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
+const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select' | 'match'>, string> = {
   ignition: 'Cliquez et maintenez sur un objet, le sol ou une flaque pour l’allumer. ⌥ ou clic droit contrôle la caméra.',
   water: 'Tracez au sol pour laisser une flaque visuelle et refroidir. Pas d’extinction physique. ⌥ ou clic droit contrôle la caméra.',
   'liquid-fuel': 'Tracez au sol : le film apparaît sous le curseur. Allumez-le ensuite pour que la flamme avance. ⌥ ou clic droit contrôle la caméra.',
   flamethrower: 'Cliquez et maintenez vers le sol ou un objet. Le jet part de la vue, reste collimaté, puis s’écrase à l’impact. ⌥ ou clic droit contrôle la caméra.',
 };
 
-const TOOL_LIVE_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
+const TOOL_LIVE_NOTICE: Record<Exclude<VolumeInteractionTool, 'select' | 'match'>, string> = {
   ignition: 'Chaleur locale en cours… Échap annule le geste et revient à Sélection.',
   water: 'Flaque visuelle en cours… Échap annule le geste et revient à Sélection.',
   'liquid-fuel': 'Dépôt de carburant en cours… Échap annule le geste et revient à Sélection.',
@@ -46,7 +46,7 @@ const TOOL_LIVE_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string>
 };
 
 function strokePointForHit(
-  tool: Exclude<VolumeInteractionTool, 'select'>,
+  tool: Exclude<VolumeInteractionTool, 'select' | 'match'>,
   hit: VolumeInteractionHit,
 ): readonly [number, number, number] {
   if (tool !== 'flamethrower') return hit.point;
@@ -55,7 +55,7 @@ function strokePointForHit(
 
 function withStrokeAim(
   stroke: InteractionStrokeV1,
-  tool: Exclude<VolumeInteractionTool, 'select'>,
+  tool: Exclude<VolumeInteractionTool, 'select' | 'match'>,
   hit: VolumeInteractionHit,
 ): InteractionStrokeV1 {
   stroke = retargetInteractionStroke(stroke, hit);
@@ -72,7 +72,7 @@ function withStrokeAim(
 }
 
 function commitLiveStroke(
-  tool: Exclude<VolumeInteractionTool, 'select'>,
+  tool: Exclude<VolumeInteractionTool, 'select' | 'match'>,
   hit: VolumeInteractionHit,
   stroke: InteractionStrokeV1,
   onCommit: (stroke: InteractionStrokeV1) => void,

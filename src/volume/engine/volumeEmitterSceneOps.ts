@@ -524,6 +524,9 @@ export const volumeEmitterSceneOps = {
     if (select || this.selectedEmitterId === null) this.selectedEmitterId = id;
     if (deferFinalize) return null;
     this.repackEmitterSamples();
+    // A newly created mesh has not inherited the controls' visibility yet.
+    // A later applyControls can legitimately reuse its unchanged presentation key.
+    this.syncEmitterPresentation();
     this.rebuildDragControls();
     this.markCollisionDirty('émetteur ajouté');
     this.bumpEmitterSceneRevision();

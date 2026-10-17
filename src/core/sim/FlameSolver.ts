@@ -296,6 +296,20 @@ export class FlameSolver {
     this.simulationTime = 0;
   }
 
+  /**
+   * Every compute pass the solver may encode, with uniforms synced for `dt`,
+   * so a host can compile all pipelines up front (computeAsync). Running
+   * them leaves scratch values: call reset() afterwards.
+   */
+  warmupPasses(dt: number): Node[] {
+    this.syncUniforms(dt);
+    const p = this.passes;
+    return [
+      ...p.clear, ...p.solid, p.curl, p.advectScalars, p.maccormack,
+      p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
+    ];
+  }
+
   /** Number of compute dispatches one step encodes with current options. */
   get dispatchesPerStep(): number {
     return 6 + (this.maccormack ? 1 : 0) + this.pressureCycles * this.passes.vCycle.length;

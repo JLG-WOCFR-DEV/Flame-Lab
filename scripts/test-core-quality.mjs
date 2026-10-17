@@ -95,7 +95,8 @@ function harness(compute = async () => {}) {
   assert.ok(volume.lightPass.isComputeNode);
   assert.equal(typeof volume.frame, 'number');
   const jitterFrames = [];
-  volume.render = () => { jitterFrames.push(volume.frame++); calls.push(['render']); };
+  // Mirrors FlameVolumeRenderer.render(): the jitter frame is 0 while frozen.
+  volume.render = () => { jitterFrames.push(volume.jitterFrozen ? 0 : volume.frame++); calls.push(['render']); };
   const core = Object.assign(Object.create(FlameCore.prototype), {
     renderer, solver, volume, scene, camera,
     propGroup: new THREE.Group(), controls: { dispose() {} }, resizeObserver: { disconnect() {} },
@@ -120,7 +121,8 @@ function harness(compute = async () => {}) {
   assert.deepEqual(jitterFrames, [0, 0], 'reduced motion freezes temporal jitter');
   core.motionPreference.matches = false;
   core.renderVolume(); core.renderVolume();
-  assert.deepEqual(jitterFrames.slice(-2), [1, 2], 'jitter resumes when preference changes');
+  // The frozen pattern does not advance the counter: jitter resumes from 0.
+  assert.deepEqual(jitterFrames.slice(-2), [0, 1], 'jitter resumes when preference changes');
   assert.equal(Object.keys(core.startupTimings).length, 5);
   core.dispose(); core.dispose();
   assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 1);

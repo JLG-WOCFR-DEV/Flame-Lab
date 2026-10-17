@@ -53,21 +53,19 @@ export interface FlameCoreMetrics {
   quality: Readonly<QualityState>;
 }
 
-type ComputePass = Exclude<Parameters<THREE.WebGPURenderer['computeAsync']>[0], readonly unknown[]>;
-/**
- * C1 bridge to the frozen v2 classes. Only orchestration/counter access;
- * no kernel or shader graph changes. Keep this contract covered in C1 tests.
- * Public warmup/jitter hooks can replace it in a future renderer/solver lot.
- */
-interface SolverWarmupBridge {
-  syncUniforms(dt: number): void;
-  passes: {
-    clear: ComputePass[]; solid: ComputePass[]; curl: ComputePass; advectScalars: ComputePass;
-    maccormack: ComputePass; reactFromB: ComputePass; reactFromC: ComputePass;
-    advectVelocity: ComputePass; divergence: ComputePass; vCycle: ComputePass[]; project: ComputePass;
-  };
+/** Camera pose stored in scene documents. */
+export interface CameraPose {
+  position: Vec3;
+  target: Vec3;
+  fov: number;
 }
-interface VolumeWarmupBridge { frame: number; lightPass: ComputePass }
+
+/** Explicit overrides of the active recipe (scene documents, Expert panel). */
+export interface CoreOverrides {
+  combustion?: Partial<CombustionParams>;
+  flow?: Partial<FlowParams>;
+  render?: Partial<FlameRenderParams>;
+}
 
 let instanceSequence = 0;
 
@@ -103,6 +101,7 @@ export class FlameCore {
   private metrics: FlameCoreMetrics;
   private readonly resizeObserver: ResizeObserver;
   private readonly canvas: HTMLCanvasElement;
+  private framingOffset = 0;
 
   static async create(options: FlameCoreOptions): Promise<FlameCore> {
     if (!('gpu' in navigator)) throw new Error('WebGPU indisponible dans ce navigateur.');
@@ -198,22 +197,16 @@ export class FlameCore {
   }
 
   private async preparePipelines(): Promise<void> {
-    const solver = this.solver as unknown as SolverWarmupBridge;
-    const p = solver.passes;
     await this.measureStartup('solver-compute', async () => {
-      solver.syncUniforms(SIMULATION_DT);
-      // Include BOTH reaction inputs, even when MacCormack is enabled.
-      await this.renderer.computeAsync([
-        ...p.clear, ...p.solid, p.curl, p.advectScalars, p.maccormack,
-        p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
-      ]);
+      // Both reaction inputs are included, even when MacCormack is enabled.
+      await this.renderer.computeAsync(this.solver.warmupPasses(SIMULATION_DT));
       await this.waitForSubmission();
     });
     this.updateFireLight();
     await this.measureStartup('scene-compile', () => this.renderer.compileAsync(this.scene, this.camera));
     await this.measureStartup('volume-compile', () => this.renderer.compileAsync(this.volume.volumeScene, this.camera));
     await this.measureStartup('render-pipeline', async () => {
-      await this.renderer.computeAsync((this.volume as unknown as VolumeWarmupBridge).lightPass);
+      await this.renderer.computeAsync(this.volume.lightComputePass);
       this.renderVolume();
       await this.waitForSubmission();
     });
@@ -316,6 +309,52 @@ export class FlameCore {
 
   resetSimulation(): void {
     this.solver.reset();
+  }
+
+  /**
+   * Render one composed frame now (photo, paused view). Advances nothing;
+   * call after warmup(). Used with persistence/captureStill().
+   */
+  renderFrame(): void {
+    if (this.disposed || this.warming) throw new Error('Rendu ponctuel indisponible pendant le préchauffage ou après destruction.');
+    this.controls.update();
+    this.updateFireLight();
+    this.renderVolume();
+  }
+
+  getCameraPose(): CameraPose {
+    const p = this.camera.position;
+    const t = this.controls.target;
+    return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z], fov: this.camera.fov };
+  }
+
+  setCameraPose(pose: CameraPose): void {
+    this.camera.position.set(...pose.position);
+    this.controls.target.set(...pose.target);
+    this.camera.fov = pose.fov;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
+
+  /**
+   * Apply explicit recipe overrides (scene document or Expert panel). Render
+   * overrides also become the quality governor's ceiling; lightSteps rebuilds
+   * the light pass. Call setPreset() first when the recipe changes.
+   */
+  applyOverrides(overrides: CoreOverrides): void {
+    if (overrides.combustion) this.setCombustion(overrides.combustion);
+    if (overrides.flow) this.setFlow(overrides.flow);
+    if (overrides.render) this.setRenderParams(overrides.render);
+  }
+
+  /**
+   * Shift the projected image up by `fraction` of the viewport height (0–0.4)
+   * so UI bars at the bottom do not cover the fire. Pure projection offset:
+   * orbit, picking and ray clipping keep using the same camera.
+   */
+  setFramingOffset(fraction: number): void {
+    this.framingOffset = Math.min(0.4, Math.max(0, Number.isFinite(fraction) ? fraction : 0));
+    this.applyFraming();
   }
 
   /**
@@ -466,6 +505,14 @@ export class FlameCore {
     const height = Math.max(1, this.canvas.clientHeight);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
+    this.applyFraming();
+  }
+
+  private applyFraming(): void {
+    const width = Math.max(1, this.canvas.clientWidth);
+    const height = Math.max(1, this.canvas.clientHeight);
+    if (this.framingOffset > 0) this.camera.setViewOffset(width, height, 0, height * this.framingOffset, width, height);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
   }
 
@@ -527,8 +574,7 @@ export class FlameCore {
   }
 
   private renderVolume(): void {
-    // The existing frame counter feeds only the raymarch jitter uniform.
-    if (this.motionPreference.matches) (this.volume as unknown as VolumeWarmupBridge).frame = 0;
+    this.volume.jitterFrozen = this.motionPreference.matches;
     this.volume.render(this.solver.simulationTime);
   }
 

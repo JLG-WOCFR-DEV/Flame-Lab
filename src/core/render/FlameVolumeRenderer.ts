@@ -71,7 +71,7 @@ export class FlameVolumeRenderer {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly lightVolume: THREE.Storage3DTexture;
   private readonly lightDims: [number, number, number];
-  private readonly lightPass: Node;
+  private lightPass: Node;
   private readonly blackbodyLut: THREE.DataTexture;
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
@@ -84,6 +84,8 @@ export class FlameVolumeRenderer {
   private readonly sceneViewZ: Node;
   private frame = 0;
   private disposed = false;
+  /** Reduced motion: keep the raymarch jitter pattern fixed (frame 0). */
+  jitterFrozen = false;
 
   constructor(options: FlameVolumeRendererOptions) {
     this.renderer = options.renderer;
@@ -153,9 +155,23 @@ export class FlameVolumeRenderer {
   }
 
   setParams(patch: Partial<FlameRenderParams>): void {
+    const previousLightSteps = this.params.lightSteps;
     this.params = { ...this.params, ...patch };
     if (patch.renderScale !== undefined) this.volumePass.setResolutionScale(this.params.renderScale);
+    // The light march length is unrolled in the kernel: rebuild it (one new
+    // compute pipeline, compiled on next use) only when it actually changes.
+    const lightSteps = Math.max(1, Math.round(this.params.lightSteps));
+    if (lightSteps !== previousLightSteps) {
+      this.params.lightSteps = lightSteps;
+      this.lightPass.dispose?.();
+      this.lightPass = this.buildLightPass();
+    }
     this.applyBloom();
+  }
+
+  /** Light-volume compute pass, exposed for pipeline warm-up. */
+  get lightComputePass(): Node {
+    return this.lightPass;
   }
 
   /** Light volume + composited frame. Call once per animation frame. */
@@ -172,7 +188,7 @@ export class FlameVolumeRenderer {
     const light = new THREE.Vector3(...p.lightDirection).normalize();
     this.u.lightDirection.value.copy(light);
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
-    this.u.frame.value = this.frame++ % 4096;
+    this.u.frame.value = this.jitterFrozen ? 0 : this.frame++ % 4096;
     this.u.time.value = time;
     this.camera.getWorldDirection(this.u.cameraForward.value);
     this.renderer.compute(this.lightPass);
@@ -188,6 +204,7 @@ export class FlameVolumeRenderer {
     this.bloomPass.dispose?.();
     this.volumePass.dispose?.();
     this.pipeline.dispose?.();
+    this.lightPass.dispose?.();
     this.lightVolume.dispose();
     this.blackbodyLut.dispose();
   }

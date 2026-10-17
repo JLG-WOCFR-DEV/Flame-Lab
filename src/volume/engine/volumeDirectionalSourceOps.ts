@@ -1,6 +1,7 @@
 import { Vector3, Vector4 } from 'three/webgpu';
+import {burstEmissionGain} from '../../interactions/burstTimeline.ts';
 import { If, float, max, mix, smoothstep, uniform, vec3 } from 'three/tsl';
-import { DIRECTIONAL_LAUNCH_RELAXATION, directionalSourceDirection } from '../directionalSource';
+import { DIRECTIONAL_LAUNCH_RELAXATION, directionalSourceDirection } from '../directionalSource.ts';
 import type { DirectionalEmitterSource } from '../directionalSource';
 import type { EngineAny, TslNode } from './volumeEngineHost';
 interface Slot { originRadius:TslNode; directionSpeed:TslNode; amounts:TslNode }
@@ -21,7 +22,8 @@ export function syncDirectionalSources(host:DirectionalSourceHost,time=host.simu
     const source:DirectionalEmitterSource|undefined=record.settings.directionalSource;if(!source)continue;
     const slot=host.directionalSourceSlots[record.slot];if(!slot)continue;
     const enabled=host.controlsSnapshot.emissionEnabled&&record.envelope>0.0001&&record.allocatedSampleCount>0&&record.settings.surfaceEmissionRate>0&&(record.settings.smokeDensity>0||record.settings.temperature>0);
-    const rate=enabled?record.settings.surfaceEmissionRate*record.envelope:0;
+    const rate=enabled?record.settings.surfaceEmissionRate*record.envelope
+      *((host.controlsSnapshot.flowForces?.length??0)<8?burstEmissionGain(record.settings.burstEvents,time):1):0;
     host.directionalOriginScratch.set(...source.originLocal).applyMatrix4(record.root.matrixWorld);
     host.directionalDirectionScratch.set(...directionalSourceDirection(source,time)).transformDirection(record.root.matrixWorld);
     const p=host.directionalOriginScratch,d=host.directionalDirectionScratch;

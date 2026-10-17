@@ -175,6 +175,8 @@ import {
 import { attachVolumeAmbientEmberOps, volumeAmbientEmberOps } from './engine/volumeAmbientEmberOps';
 import { attachVolumeMatchOps, volumeMatchOps } from './engine/volumeMatchOps';
 import {attachVolumeBreathOps,volumeBreathOps} from './engine/volumeBreathOps';
+import {attachVolumeBurstOps,volumeBurstOps} from './engine/volumeBurstOps';
+import {burstFlash} from '../interactions/burstTimeline';
 import { applyStudioBackdropScale, sanitizeStudioScale } from './studioBackdrop';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
@@ -539,6 +541,9 @@ class VolumeFireEngineImpl {
     this.waterSteam = null;
     this.breathSerial = 0;
     this.breathPreparation = null;
+    this.burstProcessedTick=-1;
+    this.burstPreparation=null;
+    this.burstPreparedPool=null;
     this.matchInteraction = null;
     this.matchPresentation = null;
     this.matchPreparation = null;
@@ -1071,6 +1076,8 @@ class VolumeFireEngineImpl {
       emissionInject: uniform(new THREE.Vector3(0, 0, 0)),
       surfaceLocalSeed: uniform(0),
       activity: uniform(0),
+      floorBurstEllipse:uniform(new THREE.Vector4(0,0,1,1)),
+      floorBurstGain:uniform(1),
     }));
 
     this.uFireIntensity = uniform(controls.fireIntensity);
@@ -2630,7 +2637,12 @@ class VolumeFireEngineImpl {
         );
         const height = uvw.y.mul(this.uVolumeWorldSize.y);
         const vertical = float(1).sub(smoothstep(float(0), layerHeight, height));
-        const filmDose = film.mul(vertical).mul(this.uDt);
+        const floorGain=float(1).toVar();
+        for(const slot of this.emitterWindSlots)If(slot.floorBurstGain.greaterThan(1),()=>{
+          const ellipse=slot.floorBurstEllipse,offset=worldPosition.xz.sub(ellipse.xy).div(ellipse.zw);
+          If(offset.dot(offset).lessThanEqual(1),()=>floorGain.assign(max(floorGain,slot.floorBurstGain)));
+        });
+        const filmDose = film.mul(vertical).mul(this.uDt).mul(floorGain);
         floorFilmDensity.assign(filmDose.mul(FLOOR_FILM_GAS_DENSITY_RATE));
         floorFilmTemperature.assign(filmDose.mul(FLOOR_FILM_GAS_TEMPERATURE_RATE));
       }
@@ -3499,6 +3511,8 @@ class VolumeFireEngineImpl {
       ? document.selectedEmitterId
       : this.emitterOrder[0] ?? null;
     this.simulationTime = Math.max(0, document.simulationTime);
+    this.burstProcessedTick=Math.round(this.simulationTime*120);
+    if([...this.emitters.values()].some(r=>r.settings.burstEvents?.length)&&!await this.prepareBurstInteraction())throw new Error('Préparation des Boum impossible.');
     this.timelineClearTriggered = Boolean(document.timelineClearTriggered);
     this.timelineClearDispatchPending = false;
     this.accumulator = 0;
@@ -5067,6 +5081,11 @@ class VolumeFireEngineImpl {
         } else {
           record.pointLight.color.copy(flickerLegacyColour);
         }
+        if(record.settings.burstEvents?.length){
+          if(activity<=0)record.pointLight.intensity=0;
+          const flash=this.authoredFlowForces.length<8?burstFlash(record.settings.burstEvents,this.simulationTime):0;
+          if(flash>0){record.pointLight.intensity=Math.max(record.pointLight.intensity*(1+4*flash),3200*flash);record.pointLight.distance=Math.max(record.pointLight.distance,12);}
+        }
         for (const material of record.emissiveMaterials) {
           // Keep the same bright “objet en feu” formula as applyControls — a near-zero
           // teapotEmissive alone makes meshes vanish under the volume composite.
@@ -5114,6 +5133,7 @@ class VolumeFireEngineImpl {
     // export. That second caller must never release the first caller's lock.
     this.bakeCaptureInProgress = true;
     try {
+    if([...this.emitters.values()].some(r=>r.settings.burstEvents?.length)&&!await this.prepareBurstInteraction())throw new Error('Préparation des Boum impossible.');
     const { throwIfBakeCancelled, runCancellableBakeTick, encodeCancellableBakePng } = await import('./bakeCancellation');
     const signal = requestedOptions.signal;
     throwIfBakeCancelled(signal);
@@ -5419,6 +5439,7 @@ class VolumeFireEngineImpl {
     this.waterSteam = null;
     this.transientFlowForces = [];
     this.breathSerial = 0;
+    this.burstProcessedTick=-1;
     this.resetInteractionParticles();
     invalidateFlameOpticalField(this);
     this.renderer.compute(this.clearFlamePass);
@@ -6332,6 +6353,7 @@ attachVolumeInteractionOps(VolumeFireEngineImpl);
 attachVolumeAmbientEmberOps(VolumeFireEngineImpl);
 attachVolumeMatchOps(VolumeFireEngineImpl);
 attachVolumeBreathOps(VolumeFireEngineImpl);
+attachVolumeBurstOps(VolumeFireEngineImpl);
 
 /** Engine instance type including prototype-attached emitter/collision/diagnostic ops. */
 export type VolumeFireEngine = VolumeFireEngineImpl
@@ -6344,7 +6366,8 @@ export type VolumeFireEngine = VolumeFireEngineImpl
   & typeof volumeInteractionOps
   & typeof volumeAmbientEmberOps
   & typeof volumeMatchOps
-  & typeof volumeBreathOps;
+  & typeof volumeBreathOps
+  & typeof volumeBurstOps;
 
 /** Constructible runtime engine with attached modular ops. */
 export const VolumeFireEngine = VolumeFireEngineImpl as unknown as {

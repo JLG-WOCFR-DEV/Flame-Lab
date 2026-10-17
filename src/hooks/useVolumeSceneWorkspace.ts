@@ -278,7 +278,7 @@ export function useVolumeSceneWorkspace({
     operations.coordinator.getActive() !== null
   ), [operations.coordinator]);
 
-  const createCurrentLogicalDocument = useCallback((): VolumeSceneDocument => {
+  const createCurrentLogicalDocument = useCallback((preferRuntime=false): VolumeSceneDocument => {
     const live = liveRef.current;
     const document = createVolumeWorkspaceDocument({
       controls: live.controls,
@@ -287,8 +287,8 @@ export function useVolumeSceneWorkspace({
       fieldMigrationMode: live.fieldMigrationMode,
       emitterScene: live.emitterScene,
     });
-    if (live.emitterScene.emitters.some((emitter) => (
-      emitter.settings.woodVfxSource?.method === MATERIAL_VFX_SOURCE_METHOD
+    if (preferRuntime||live.emitterScene.emitters.some((emitter) => (
+      emitter.settings.woodVfxSource?.method === MATERIAL_VFX_SOURCE_METHOD||Boolean(emitter.settings.burstEvents?.length)
     ))) {
       // The UI DTO only exposes a stock percentage. Undo needs the exact CPU sequence.
       const runtime = viewportRef.current?.getLogicalSceneDocument?.();
@@ -317,7 +317,7 @@ export function useVolumeSceneWorkspace({
       liveRef.current.backend !== 'volume3d'
       || (isBusy() && !allowDuringSceneOperation)
     ) return;
-    const changed = sceneHistory.push(createCurrentLogicalDocument(), {
+    const changed = sceneHistory.push(createCurrentLogicalDocument(key.startsWith('burst:')), {
       label,
       key,
       coalesceMs,

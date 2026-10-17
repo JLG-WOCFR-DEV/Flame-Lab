@@ -30,7 +30,7 @@ try{
   applyEmitterLifecycleRuntime(r,v){volumeEmitterSceneOps.applyEmitterLifecycleRuntime.call(this,r,v);}};
  ops.syncWoodVfxSources(host);const beforeSurface=mesh.material.at(-1).color.toArray();base.color.setHex(0x0000ff);
  const document=VolumeFireEngine.prototype.createSceneDocument.call(host);
- assert.equal(document.schemaVersion,10);assert.deepEqual(document.emitters[0].materialVfxState,snapshotWoodVfx(state),'Actual engine export carries the CPU reserve');
+ assert.equal(document.schemaVersion,11);assert.deepEqual(document.emitters[0].materialVfxState,snapshotWoodVfx(state),'Actual engine export carries the CPU reserve');
  const bundle=await encodeVolumeSceneBundle({document,assets:[]}),decoded=await decodeVolumeSceneBundle(bundle,DEFAULT_VOLUME_CONTROLS);
  assert.deepEqual(decoded.document.emitters[0].materialVfxState,document.emitters[0].materialVfxState);
  assert.equal(decoded.woodVfx,undefined,'Portable restoration must work without a session-only mirror');
@@ -42,7 +42,7 @@ try{
  const values=new Map(),store=new SceneAssetStore();globalThis.localStorage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
  values.set('flame-lab:volume-scene:v9',JSON.stringify({...document,schemaVersion:9}));
  assert(store.hasAutosave());assert.equal(store.loadAutosave(DEFAULT_VOLUME_CONTROLS).emitters[0].settings.woodVfxSource,undefined,'Legacy reserved method cannot silently enable consumption');
- assert(store.saveAutosave(document));assert(values.has('flame-lab:volume-scene:v10'));assert(!values.has('flame-lab:volume-scene:v9'));
+ assert(store.saveAutosave(document));assert(values.has('flame-lab:volume-scene:v11'));assert(!values.has('flame-lab:volume-scene:v9'));
  assert.deepEqual(store.loadAutosave(DEFAULT_VOLUME_CONTROLS).emitters[0].materialVfxState,document.emitters[0].materialVfxState);
  const recipe=restartConfigurationSnapshot(decoded);assert.equal(recipe.document.simulationTime,0);assert.equal(recipe.document.emitters[0].materialVfxState,undefined,'Configuration restart refills explicitly at time zero');
  recipe.document.controls.paused=false;recipe.document.controls.simulationSpeed=1;

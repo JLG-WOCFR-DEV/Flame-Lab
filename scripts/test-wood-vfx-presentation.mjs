@@ -118,7 +118,7 @@ try {
   authored.woodVfx = saved;
   const bundle = await encodeVolumeSceneBundle(authored);
   const decoded = await decodeVolumeSceneBundle(bundle, DEFAULT_VOLUME_CONTROLS);
-  assert.equal(decoded.document.schemaVersion, 10);
+  assert.equal(decoded.document.schemaVersion, 11);
   assert.deepEqual(decoded.document.emitters[0].settings.woodVfxSource, source);
   assert.equal(decoded.woodVfx, undefined, 'Transient CPU checkpoints do not silently change the portable bundle');
   for (let version = 1; version <= 5; version++) {

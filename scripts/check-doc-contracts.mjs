@@ -8,7 +8,7 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ACTIVE_VERSION = '0.6.6-alpha.3';
 const PROJECT_STATUS_SCHEMA = 21;
 const RUNTIME_REPORT_SCHEMA = 25;
-const SCENE_DOCUMENT_SCHEMA = 10;
+const SCENE_DOCUMENT_SCHEMA = 11;
 const GEOMETRIC_REPORT_SCHEMA = 2;
 const BROWSER_API_VERSION = 10;
 const NEXT_MILESTONE = '0.6.6-browser-scripted-rigid-motion-campaign-validation';
@@ -122,6 +122,8 @@ async function main() {
   assert.equal(status.schemaVersion, PROJECT_STATUS_SCHEMA, 'Schema project-status inattendu');
   assert.equal(status.version, ACTIVE_VERSION, 'Version package/status incohérente');
   assert.equal(status.formats?.sceneDocumentSchema, SCENE_DOCUMENT_SCHEMA, 'Schema document scène inattendu');
+  const sceneSourceVersion=Number((await text('src/scene/sceneDocument.ts')).match(/export const VOLUME_SCENE_SCHEMA_VERSION = (\d+) as const/)?.[1]);
+  assert.equal(sceneSourceVersion,SCENE_DOCUMENT_SCHEMA,'Le contrat documentaire doit suivre la version source réelle');
   assert.equal(status.formats?.bakeSourceProvenanceSchema, 1, 'Schema provenance bake inattendu');
   assert.equal(status.formats?.sceneBundleSchema, 2, 'Schema bundle scène inattendu');
   assert.equal(status.formats?.runtimeReportSchema, RUNTIME_REPORT_SCHEMA, 'Schema rapport runtime inattendu');

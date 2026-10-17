@@ -84,6 +84,20 @@
     }
   },
   "validation": {
+    "burst20261017": {
+      "method": "visual-burst-v1",
+      "status": "native-author-events-sparks-flash-bake-and-safe-cost-pass",
+      "buildId": "e95d69f86423d27ea7e5f880ded5e1e47d6a834a4306f3841073e4943c493a82",
+      "runtimeSourceSha256": "97a125ccd3230f38bc876892c53dde81a4afef9eae6047016399b20b883be2d7",
+      "checks": "project before/after, types, build and scoped React Doctor pass; stable B native replay pass, six historical A/A exact, three boards reviewed; final report review.json",
+      "events": "per-emitter author timeline, next120Hz tick and stable seed, max32; document/autosave11, readers1-10, bundle2/configuration1/API10",
+      "effects": "6x source emission for30steps, radial transient, exactly120 spark births, fixed-step particle integration, simulation-clock source-light flash; eight protected authored/transient force slots",
+      "native": "three neutral/event scenes at3/5.4/6s; B, undo/redo, clear, real11file import and reset replay,390px toolbar pass; all normal gesture-time read counters unchanged",
+      "bake": "fourteen native resources released, presented images and twelve-step fields/CPU future exact, zero simulation reads during bake",
+      "performance": "two10s windows on shared machine, presentation1279x852: before59.88fps/p9518.3ms/mean16.68030ms, active59.88/p9518.4/mean16.68033ms;20 repeated engine-authored events after real button preparation, native gestures separately checked",
+      "evidence": "artifacts/plan-codex-2026-10-16/4.6/",
+      "limits": "prescribed VFX; no physical explosion or complete portable transient-particle state, global flame look/other profiles/Windows remain open"
+    },
     "breath20261017": {
       "method": "screen-drag-breath-v1",
       "status": "native-directed-pulse-pointer-keyboard-bake-and-safe-cost-pass",
@@ -8962,7 +8976,7 @@
     "latestTemporalMeanCost": "validation.temporalMeanCost20261014"
   },
   "formats": {
-    "sceneDocumentSchema": 10,
+    "sceneDocumentSchema": 11,
     "sceneBundleSchema": 2,
     "sceneBundleLegacyReadable": 1,
     "runtimeReportSchema": 25,

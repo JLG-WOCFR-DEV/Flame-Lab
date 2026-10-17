@@ -286,6 +286,8 @@ export interface VolumeWoodVfxSource {
 }
 
 export interface VolumeEmitterSettings {
+  /** Document 11: deterministic, prescribed explosions; absent is neutral. */
+  burstEvents?:import('./interactions/burstTimeline').BurstEvent[];
   directionalSource?: DirectionalEmitterSource;
   /** Missing means the historical continuous surface source. */
   floorFilmSource?: VolumeFloorFilmSource;
@@ -375,6 +377,7 @@ export type VolumeEmitterCommand =
   | { id: number; kind: 'update-settings'; emitterId: string; patch: Partial<VolumeEmitterSettings> }
   | { id: number; kind: 'update-material'; emitterId: string; patch: Partial<SurfaceMaterialAuthorState> }
   | { id: number; kind: 'ignite'; emitterId: string }
+  | { id: number; kind: 'burst'; emitterId: string }
   | { id: number; kind: 'extinguish'; emitterId: string }
   | { id: number; kind: 'ignite-all' }
   | { id: number; kind: 'extinguish-all' }
@@ -457,11 +460,15 @@ export interface VolumeSceneDocumentV8 extends Omit<VolumeSceneDocumentV7, 'sche
 export interface VolumeSceneDocumentV9 extends Omit<VolumeSceneDocumentV8, 'schemaVersion'> {
   schemaVersion: 9;
 }
-/** Current document: optional portable visual object consumption. */
+/** Historical document: optional portable visual object consumption. */
 export interface VolumeSceneDocumentV10 extends Omit<VolumeSceneDocumentV9, 'schemaVersion'> {
   schemaVersion: 10;
 }
-export type VolumeSceneDocument = VolumeSceneDocumentV10;
+/** Current document: optional authored visual burst events. */
+export interface VolumeSceneDocumentV11 extends Omit<VolumeSceneDocumentV10, 'schemaVersion'> {
+  schemaVersion: 11;
+}
+export type VolumeSceneDocument = VolumeSceneDocumentV11;
 
 export interface VolumeSceneAssetSession {
   id: string;

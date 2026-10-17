@@ -1,4 +1,5 @@
 import { syncDirectionalSources } from './volumeDirectionalSourceOps';
+import {burstEmissionGain} from '../../interactions/burstTimeline';
 import {rememberMaterialVfxAuthor} from '../woodVfxPresentation';
 /**
  * Emitter scene orchestration extracted from VolumeFireEngine.
@@ -689,6 +690,7 @@ export const volumeEmitterSceneOps = {
     this.waterSteam=null;
     this.transientFlowForces=[];
     this.breathSerial=0;
+    this.burstProcessedTick=-1;
     this.emitterLoadGeneration += 1;
     safeDispose(this.dragControls);
     this.dragControls = undefined;
@@ -1424,7 +1426,7 @@ export const volumeEmitterSceneOps = {
     record.spatialMetadataReady = true;
   },
 
-  updateEmitterUniforms(this: VolumeEngineCoreHost, record: VolumeEmitterRecord) {
+  updateEmitterUniforms(this: VolumeEngineCoreHost, record: VolumeEmitterRecord,time=this.simulationTime) {
     if (!record?.uMatrix) return;
     const masterActivity = this.controlsSnapshot.emissionEnabled ? 1 : 0;
     const activity = THREE.MathUtils.clamp(record.envelope * masterActivity, 0, 1)
@@ -1444,7 +1446,8 @@ export const volumeEmitterSceneOps = {
       Number.isFinite(selectedArea) ? selectedArea : 0,
       MAX_EMISSION_SURFACE_AREA,
     );
-    record.uEmissionRate.value = record.settings.surfaceEmissionRate;
+    const burstGain=(this.authoredFlowForces?.length??0)<8?burstEmissionGain(record.settings.burstEvents,time):1;
+    record.uEmissionRate.value = record.settings.surfaceEmissionRate*burstGain;
     record.uEnvelope.value = record.settings.directionalSource ? 0 : activity;
     record.uSpeed.value = record.speed;
     record.uMotionBoost.value = record.settings.motionBoost;
@@ -1460,6 +1463,7 @@ export const volumeEmitterSceneOps = {
 
     const windSlot = this.emitterWindSlots[record.slot];
     if (windSlot) {
+      if(windSlot.floorBurstGain){windSlot.floorBurstGain.value=record.settings.floorFilmSource?burstGain:1;const film=record.settings.floorFilmSource;if(film)windSlot.floorBurstEllipse?.value.set(...film.centerXZ,...film.radiiXZ);}
       if (windSlot.surfaceLocalSeed) windSlot.surfaceLocalSeed.value = record.settings.vfxSeedShape === 'upward-disc-v1' ? 1 : 0;
       const sourceCenter = record.emissionWorldCenter ?? record.worldCenter;
       windSlot.centerRadius.value.set(
@@ -1479,7 +1483,7 @@ export const volumeEmitterSceneOps = {
         windSlot.emissionInject.value.set(
           record.settings.woodVfxSource ? 0 : record.settings.smokeDensity,
           record.settings.woodVfxSource ? 0 : record.settings.temperature,
-          record.settings.woodVfxSource ? 0 : record.settings.surfaceEmissionRate,
+          record.settings.woodVfxSource ? 0 : record.settings.surfaceEmissionRate*burstGain,
         );
       }
       windSlot.activity.value = record.settings.directionalSource ? 0 : activity;
@@ -1490,7 +1494,7 @@ export const volumeEmitterSceneOps = {
     const occupiedSlots = new Set<number>();
     for (const record of this.emitters.values()) {
       occupiedSlots.add(record.slot);
-      this.updateEmitterUniforms(record);
+      this.updateEmitterUniforms(record,time);
     }
     this.emitterWindSlots.forEach((slot, index) => {
       if (occupiedSlots.has(index)) return;
@@ -1499,6 +1503,7 @@ export const volumeEmitterSceneOps = {
       slot.emissionInject?.value?.set?.(0, 0, 0);
       if (slot.surfaceLocalSeed) slot.surfaceLocalSeed.value = 0;
       slot.activity.value = 0;
+      if(slot.floorBurstGain)slot.floorBurstGain.value=1;
     });
     if(this.directionalSourceSlots)syncDirectionalSources(this,time);
   },

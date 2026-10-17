@@ -176,6 +176,8 @@ export type EngineAny = any;
 export type VolumePrimitiveEmitterShape = 'sphere' | 'box' | 'cylinder' | 'cone' | 'torus';
 
 export interface VolumeEmitterWindSlot {
+  floorBurstEllipse?:{value:{set:(x:number,z:number,rx:number,rz:number)=>void}};
+  floorBurstGain?:{value:number};
   centerRadius: { value: { set: (x: number, y: number, z: number, w: number) => void } };
   velocityStrength: { value: { set: (x: number, y: number, z: number, w: number) => void } };
   emissionInject?: { value?: { set: (x: number, y: number, z: number) => void } };
@@ -332,6 +334,14 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionPickBoxPoint: THREE.Vector3;
   interactiveMaterialsEnabled: boolean;
   breathSerial:number;
+  burstProcessedTick:number;
+  bakeCaptureInProgress?:boolean;
+  burstPreparation?:Promise<boolean>|null;
+  burstPreparedPool?:import('../../interactions/interactionParticlePool').InteractionParticlePoolModel|null;
+  prepareBurstInteraction():Promise<boolean>;
+  burstAvailability(id:string):import('./volumeBurstOps').BurstAvailability;
+  triggerBurst(id:string):VolumeEmitterSceneInfo;
+  advanceBurstStep():void;
   breathPreparation?:Promise<boolean>|null;
   prepareBreathInteraction():Promise<boolean>;
   pickBreathTarget(x:number,y:number,anchor?:readonly [number,number,number]):import('../../interactions/interactionStroke').VolumeInteractionHit|null;
@@ -712,7 +722,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
     record: VolumeEmitterRecord,
     options?: { force?: boolean },
   ): void;
-  updateEmitterUniforms(record: VolumeEmitterRecord): void;
+  updateEmitterUniforms(record: VolumeEmitterRecord,time?:number): void;
   updateAllEmitterUniforms(time?: number): void;
   processEmitterTimeline(controls: VolumeControls, nextTime: number): void;
   resetEmitterTimelineState(): void;

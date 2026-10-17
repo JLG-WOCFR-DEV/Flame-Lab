@@ -4,7 +4,7 @@ export const INTERACTION_PARTICLE_POOL_METHOD = 'bounded-interaction-particle-po
 export const MAX_INTERACTION_PARTICLES = 512;
 export const MAX_INTERACTION_PARTICLES_PER_STROKE = 256;
 
-export type InteractionParticleKind = 'spark' | 'ember' | 'water' | 'fuel';
+export type InteractionParticleKind = 'spark' | 'ember' | 'water' | 'fuel' | 'burst';
 export type InteractionParticleQualityRole = 'interactive' | 'validation' | 'fidelity';
 
 export const INTERACTION_PARTICLE_KIND_CODE: Record<InteractionParticleKind, number> = {
@@ -12,6 +12,7 @@ export const INTERACTION_PARTICLE_KIND_CODE: Record<InteractionParticleKind, num
   ember: 2,
   water: 3,
   fuel: 4,
+  burst: 5,
 };
 
 const PARTICLE_COLORS: Record<InteractionParticleKind, readonly [number, number, number]> = {
@@ -19,6 +20,7 @@ const PARTICLE_COLORS: Record<InteractionParticleKind, readonly [number, number,
   ember: [1, 0.24, 0.035],
   water: [0.08, 0.58, 1],
   fuel: [1, 0.5, 0.08],
+  burst: [1, 0.74, 0.18],
 };
 
 export interface InteractionParticlePoolModel {
@@ -298,7 +300,7 @@ export function stepInteractionParticlePool(
   const safeFloorY = finiteOr(floorY, -Infinity);
   let index = 0;
   while (index < pool.count) {
-    if (pool.ambient[index]) { index += 1; continue; }
+    if (pool.ambient[index] || pool.kinds[index]===INTERACTION_PARTICLE_KIND_CODE.burst) { index += 1; continue; }
     const offset = index * 3;
     const kind = pool.kinds[index];
     pool.ages[index] += delta;

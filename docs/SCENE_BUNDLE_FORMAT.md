@@ -301,3 +301,17 @@ méthode inconnue ou un autre outil est refusé avant restauration. Une recette
 redémarre ce geste à zéro ; le bundle v2 et le document 10 restent inchangés.
 Les bouffées et forces temporaires appartiennent au checkpoint de bake
 intramoteur, sans prétention de portabilité de ces états dynamiques.
+
+
+### Événements Boum — document v11
+
+Le conteneur binaire reste v2. Le document logique v11 peut contenir
+`emitters[].settings.burstEvents` : chaque entrée porte `method: visual-burst-v1`,
+`id`, `tick` et `seed`. La méthode, les entiers bornés, les clés exactes et les
+identifiants uniques sont contrôlés avant allocation du runtime. Les documents
+1–10 restent lisibles et leur éventuel champ réservé est ignoré.
+
+Une configuration JSON v1 conserve cette timeline auteur lors de son redémarrage
+à zéro. Les ressources GPU et le nuage d’étincelles vivant restent hors du
+bundle ; le checkpoint intramoteur est distinct de la sauvegarde portable.
+Voir [le contrat et les bornes de la timeline](./SCENE_SERIALIZATION_AND_PROFILE_MIGRATION.md).

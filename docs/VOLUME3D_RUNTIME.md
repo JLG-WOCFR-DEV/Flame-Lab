@@ -454,3 +454,28 @@ les restaure avec les champs GPU ; le geste ponctuel ne rejoint ni la
 configuration de recette ni le document portable. Reset et remplacement de
 scène le retirent. Il dévie le fluide visuellement sans éteindre le lifecycle
 de la source ; aucune extinction physique n’est revendiquée.
+
+
+## Boum au temps simulé
+
+Les événements auteur `visual-burst-v1` utilisent le pas de 1/120 s ; les trente
+pas actifs appliquent un débit ×6 aux sources de surface, volumiques et
+directionnelles. Pour un film au sol, huit ellipses/uniformes réutilisent le
+resolve existant : seul le masque chaud situé dans l’empreinte sélectionnée
+reçoit le multiplicateur, sans seconde texture ni resolve supplémentaire.
+L’état auteur du débit reste inchangé ; le facteur disparaît après 0,25 s.
+
+Une impulsion radiale rejoint les huit forces partagées et le pool existant
+reçoit exactement 120 naissances de particules. Ces particules ont une
+intégration fixe distincte du calendrier de rendu ; les autres interactions
+conservent leur intégrateur antérieur. Le flash emploie la lumière existante de
+la source et une courbe de temps simulé. Les ressources du pool sont préparées
+explicitement avant la commande, l’import ou le bake, jamais depuis un pas de
+simulation. Ni nouveau volume ni lecture de champ par frame.
+
+Le checkpoint de bake capture le pas traité, les forces temporaires et le pool
+CPU ; le document 11 conserve les événements pour le replay à froid. Un quota
+plein de huit forces auteur empêche le nouveau geste, neutralise le débit et
+le flash, et empêche les nouvelles naissances/impulsions au pas de déclenchement,
+sans supprimer ces forces. Le lifecycle source ne change pas. Explosion,
+étincelles et flash restent des VFX prescrits.

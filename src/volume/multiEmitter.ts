@@ -1,4 +1,5 @@
 import { parseDirectionalSource } from './directionalSource.ts';
+import {parseBurstEvents} from '../interactions/burstTimeline.ts';
 import type {
   VolumeControls,
   VolumeEmitterLifecycleState,
@@ -65,6 +66,7 @@ export function sanitizeEmitterSettings(
     180,
   );
   const directionalSource = parseDirectionalSource(settings.directionalSource);
+  const burstEvents=parseBurstEvents(settings.burstEvents);
   const floorFilmSource = sanitizeFloorFilmSource(settings.floorFilmSource);
   const woodVfxSource = sanitizeWoodVfxSource(settings.woodVfxSource);
   if (settings.vfxSeedShape !== undefined && settings.vfxSeedShape !== 'upward-disc-v1') {
@@ -76,6 +78,7 @@ export function sanitizeEmitterSettings(
   if (directionalSource && (floorFilmSource || woodVfxSource)) throw new Error('Une source directionnelle ne peut pas combiner film ou bois VFX.');
   if (floorFilmSource && woodVfxSource) throw new Error('Un émetteur ne peut pas combiner un film au sol et une source de bois VFX.');
   return {
+    ...(burstEvents?{burstEvents}:{}),
     ...(directionalSource ? { directionalSource } : {}),
     ...(floorFilmSource ? { floorFilmSource } : {}),
     ...(woodVfxSource ? { woodVfxSource } : {}),

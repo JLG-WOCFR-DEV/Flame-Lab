@@ -99,6 +99,8 @@ export interface VolumeFireViewportHandle {
   getRecordingCanvas: () => HTMLCanvasElement | null;
   prepareMatchSource: () => Promise<boolean>;
   prepareBreathInteraction:()=>Promise<boolean>;
+  prepareBurstInteraction:()=>Promise<boolean>;
+  burstAvailability:(id:string)=>import('../volume/engine/volumeBurstOps').BurstAvailability;
   pickBreathTarget:(x:number,y:number,anchor?:readonly [number,number,number])=>VolumeInteractionHit|null;
   queueBreathImpulse:(input:BreathImpulseRequest)=>BreathOutcome;
   queueSelectionBreath:(settings:import('../interactions/interactionStroke').VolumeInteractionSettings)=>BreathOutcome;
@@ -301,6 +303,10 @@ function useVolumeFireRuntime({
       const ready=await engine.prepareBreathInteraction();return engineRef.current===engine&&ready;
     },
     pickBreathTarget:(x,y,anchor)=>engineRef.current?.pickBreathTarget(x,y,anchor)??null,
+    prepareBurstInteraction:async()=>{
+      const engine=engineRef.current;if(!engine)return false;const ready=await engine.prepareBurstInteraction();return engineRef.current===engine&&ready;
+    },
+    burstAvailability:id=>engineRef.current?.burstAvailability(id)??'unavailable',
     queueBreathImpulse:input=>engineRef.current?.queueBreathImpulse(input)??'unavailable',
     queueSelectionBreath:settings=>engineRef.current?.queueSelectionBreath(settings)??'unavailable',
     getMatchPlaneBounds: () => engineRef.current?.getMatchPlaneBounds() ?? null,
@@ -1256,6 +1262,11 @@ function useVolumeFireRuntime({
         break;
       case 'ignite':
         next = engine.igniteEmitter(command.emitterId) as unknown as VolumeEmitterSceneInfo;
+        break;
+      case 'burst':
+        if(!await engine.prepareBurstInteraction())throw new Error('Le Boum n’a pas pu être préparé.');
+        if(engineRef.current!==engine)return;
+        next=engine.triggerBurst(command.emitterId) as unknown as VolumeEmitterSceneInfo;
         break;
       case 'extinguish':
         next = engine.extinguishEmitter(command.emitterId) as unknown as VolumeEmitterSceneInfo;

@@ -16,6 +16,7 @@ import { invalidateFlameOpticalField, markFlameOpticalFieldReady } from './volum
 export const volumeSimulationStepOps = {
   encodeSimulationStep(this: VolumeEngineCoreHost, controls: VolumeControls): number {
     this.uDt.value = SIMULATION_STEP;
+    if(this.advanceBurstStep)this.advanceBurstStep();
     if (this.matchInteraction) this.advanceMatchSource(SIMULATION_STEP);
     if (this.waterSteam) this.prepareWaterSteamStep(SIMULATION_STEP);
     // Fixtures without authored slots keep the historical scheduler host contract.

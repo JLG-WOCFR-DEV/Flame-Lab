@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from 'react';
 import {
   nextInteractionToolIndex,
@@ -20,6 +21,7 @@ import { interactionKeyboardBlocked } from '../workbench/interactionKeyboard';
 import {ViewportInteractionSettings} from './ViewportInteractionSettings';
 
 interface ViewportInteractionPaletteProps {
+  burstControl?:ReactNode;
   tool: VolumeInteractionTool;
   settings: VolumeInteractionSettings;
   realism: VolumeRealismResolution;
@@ -59,6 +61,7 @@ function selectionActionLabel(tool:VolumeInteractionTool,label:string,active:boo
 }
 
 export function ViewportInteractionPalette({
+  burstControl,
   tool,
   settings,
   realism,
@@ -194,6 +197,7 @@ export function ViewportInteractionPalette({
         </div>
       )}
 
+      {burstControl}
       {tool !== 'select' && (
         <div className="viewport-interaction-palette__notice">
           <p role="status" aria-live="polite" aria-atomic="true">

@@ -13,7 +13,7 @@ Le système persistant est découpé en quatre familles de données afin de ne j
 
 La pression et les accumulateurs sont systématiquement vidés après une restauration. La pression doit être reconstruite par le solveur ; l’accumulateur ne doit jamais rejouer une injection du sous-pas précédent.
 
-## 2. Document logique schema 10
+## 2. Document logique schema 11
 
 ```ts
 interface SurfaceMaterialAuthorState {
@@ -33,9 +33,9 @@ interface VolumeSceneEmitterSnapshotV3 extends VolumeSceneEmitterSnapshotV1 {
   materialVfxState?: WoodVfxSnapshot; // optionnel, mode prescrit par objet
 }
 
-interface VolumeSceneDocumentV10 {
+interface VolumeSceneDocumentV11 {
   kind: 'flame-lab-volume-scene';
-  schemaVersion: 10;
+  schemaVersion: 11;
   appVersion: string;
   savedAt: string;
   quality: 'low' | 'safe' | 'balanced' | 'reference' | 'high';
@@ -492,3 +492,25 @@ Le checkpoint optionnel `emitter.materialVfxState` contient le stock, le noircis
 La nouvelle clé d’autosave v10 est écrite avant retrait de v9 et des clés antérieures. Une configuration JSON v1 reste un redémarrage de recette : elle retire le checkpoint avant de revenir au temps zéro.
 
 L’historique logique demande le checkpoint CPU exact au viewport lorsqu’un objet utilise ce nouveau mode ; il conserve la réserve et l’horloge en annulant un réglage, puis réinitialise les champs GPU selon le contrat historique. Il ne capture aucun champ GPU. Désactiver la consommation ou la repréparer éteint la source ; seule la préparation explicite remet la réserve à sa charge initiale.
+
+
+## Boum dans la timeline — document 11
+
+`emitters[].settings.burstEvents` est facultatif : son absence conserve le rendu
+et l’émission antérieurs. Le lecteur 11 accepte les documents 1–10 et ignore ce
+champ réservé dans ces anciens documents. Dans un document 11, la liste est
+validée strictement avant chargement d’assets : 32 événements maximum par source,
+identifiants uniques, méthode `visual-burst-v1`, `tick` entier entre 1 et 10 368 000,
+`seed` entier non signé sur 32 bits, aucune clé supplémentaire. La liste est
+ordonnée par pas puis identifiant, sans dépendance à la locale.
+
+Un clic est horodaté au prochain pas de 1/120 s. L’événement dure 30 pas et garde
+une graine stable pour ses 120 étincelles. Il appartient au document auteur et à
+la configuration de recette ; un redémarrage à zéro le rejoue. La sauvegarde
+portable ne promet pas de reconstruire le nuage transitoire au milieu du geste.
+Le checkpoint intramoteur capture son compteur de pas et le pool CPU.
+
+L’autosave courant utilise `flame-lab:volume-scene:v11`, avec lecture des clés
+v10 à v1. Une écriture v11 doit réussir avant retrait des anciennes clés. Le
+bundle reste v2 et la configuration JSON v1 ; leurs checksums et validations
+transactionnelles restent obligatoires.

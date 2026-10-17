@@ -162,3 +162,27 @@ npm run multi-emitter:behavior
 ```
 
 Le contrôle statique vérifie les contrats d’intégration. Le test comportemental vérifie l’allocation, la sanitisation et les transitions d’enveloppe.
+
+
+## Explosion visuelle ponctuelle
+
+Le bouton **Boum** et la touche **B**, dans le viewport d’édition, enregistrent
+un événement sur la sélection au prochain pas simulé. Un champ en cours de
+saisie ou une boîte de dialogue conserve le clavier. La liste sous les outils
+montre les temps enregistrés et permet d’effacer les Boum ; undo/redo porte sur
+cette intention auteur et réinitialise les champs selon le contrat historique.
+
+Chaque événement multiplie le débit de la source par six durant 0,25 s, ajoute
+une impulsion radiale, 120 étincelles déterministes et un flash. Le lifecycle
+reste inchangé : le geste n’allume pas durablement une source arrêtée. Les
+événements se rejouent au redémarrage et à l’export animé, indépendamment du
+calendrier historique d’allumage/arrêt. Deux événements superposés plafonnent le
+multiplicateur à six. La liste est bornée à 32 événements par émetteur.
+
+Les huit forces partagées gardent la priorité aux auteurs. Seule une temporaire
+est recyclée ; huit forces auteur refusent un nouveau Boum. Au pas de
+déclenchement d’un événement déjà inscrit, ce quota empêche l’ajout de
+l’impulsion et des étincelles ; débit et flash restent neutralisés tant qu’il
+est plein. Les particules déjà nées poursuivent leur vie. Il s’agit d’un effet
+VFX prescrit, sans souffle explosif physique ni couplage thermique.
+Le [document 11](./SCENE_SERIALIZATION_AND_PROFILE_MIGRATION.md) conserve la timeline.

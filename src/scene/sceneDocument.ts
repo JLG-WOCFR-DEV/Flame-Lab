@@ -45,7 +45,8 @@ export const VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION = 6 as const;
 export const VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION = 7 as const;
 export const VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION = 8 as const;
 export const VOLUME_SCENE_OPTICAL_SCHEMA_VERSION = 9 as const;
-export const VOLUME_SCENE_SCHEMA_VERSION = 10 as const;
+export const VOLUME_SCENE_CONSUMPTION_SCHEMA_VERSION = 10 as const;
+export const VOLUME_SCENE_SCHEMA_VERSION = 11 as const;
 
 /** Historical scenes must not become combustible merely because they were opened. */
 const MIGRATED_SURFACE_MATERIAL = createSurfaceMaterialAuthorState('non-combustible-v1');
@@ -343,6 +344,7 @@ function sanitizeEmitter(
     | typeof VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION
     | typeof VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
     | typeof VOLUME_SCENE_OPTICAL_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_CONSUMPTION_SCHEMA_VERSION
     | typeof VOLUME_SCENE_SCHEMA_VERSION,
 ): VolumeSceneEmitterSnapshot | null {
   if (!isRecord(value)) return null;
@@ -384,6 +386,8 @@ function sanitizeEmitter(
 
   const rawSettings = isRecord(value.settings) ? value.settings : {};
   const settings = sanitizeEmitterSettings({
+    ...(sourceSchemaVersion>=11&&rawSettings.burstEvents!==undefined
+      ?{burstEvents:rawSettings.burstEvents as VolumeSceneEmitterSnapshot['settings']['burstEvents']}:{}),
     // Reserved future keys in V1–V4 cannot silently replace their source.
     ...(sourceSchemaVersion >= 5 && rawSettings.floorFilmSource !== undefined
       ? { floorFilmSource: rawSettings.floorFilmSource as VolumeSceneEmitterSnapshot['settings']['floorFilmSource'] } : {}),
@@ -528,6 +532,7 @@ export function sanitizeVolumeSceneDocument(
     && value.schemaVersion !== VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION
     && value.schemaVersion !== VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
     && value.schemaVersion !== VOLUME_SCENE_OPTICAL_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_CONSUMPTION_SCHEMA_VERSION
     && value.schemaVersion !== VOLUME_SCENE_SCHEMA_VERSION
   ) {
     throw new Error(
@@ -557,6 +562,7 @@ export function sanitizeVolumeSceneDocument(
     | typeof VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION
     | typeof VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
     | typeof VOLUME_SCENE_OPTICAL_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_CONSUMPTION_SCHEMA_VERSION
     | typeof VOLUME_SCENE_SCHEMA_VERSION;
   const occupiedIds = new Set<string>();
   const occupiedSlots = new Set<number>();

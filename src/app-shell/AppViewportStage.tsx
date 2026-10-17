@@ -16,6 +16,7 @@ import type { PlanarLabMode } from '../components/LiquidLab';
 import { DebugViewLegend } from '../components/DebugViewLegend';
 import { ViewportToolbar } from '../components/ViewportToolbar';
 import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
+import {ViewportBurstControl} from '../components/ViewportBurstControl';
 import { ViewportInteractionSurface } from '../components/ViewportInteractionSurface';
 import { PresentationCaptureControls } from '../components/PresentationCaptureControls';
 import { MatchInteractionSurface } from '../components/MatchInteractionSurface';
@@ -290,6 +291,8 @@ export function AppViewportStage({
   const [planarResolution, setPlanarResolution] = useState(768);
   const [liquidScene, setLiquidScene] = useState(createBasinScene);
   const [interactionTool, setInteractionTool] = useState<VolumeInteractionTool>('select');
+  const [burstPreparing,setBurstPreparing]=useState(false);
+  const [burstNotice,setBurstNotice]=useState<{id:string;message:string}|null>(null);
   const [interactionSettings, setInteractionSettings] = useState<VolumeInteractionSettings>(
     DEFAULT_VOLUME_INTERACTION_SETTINGS,
   );
@@ -517,6 +520,23 @@ export function AppViewportStage({
     state.emitterScene.timelineTime,
     volumeViewportRef,
   ]);
+  const triggerBurst=useCallback(async()=>{
+    const id=selectedInteractionTarget?.id,viewport=volumeViewportRef.current;if(!id||!viewport||burstPreparing)return;
+    setBurstPreparing(true);
+    try{
+      if(!await viewport.prepareBurstInteraction()){setBurstNotice({id,message:'Le Boum n’a pas pu être préparé.'});return;}
+      const available=viewport.burstAvailability(id);
+      if(available!=='ready'){setBurstNotice({id,message:available==='forces-full'?'Les huit forces sont occupées. Libérez une force pour Boum.':available==='timeline-full'?'La timeline contient déjà 32 Boum pour cet objet.':'Sélectionnez un émetteur disponible.'});return;}
+      actions.issueEmitterCommand({kind:'burst',emitterId:id},{label:'Boum sur '+selectedInteractionTarget.model.name,key:'burst:'+id});
+      setBurstNotice({id,message:'Boum enregistré dans la timeline · effet visuel.'});
+    }catch{setBurstNotice({id,message:'Le Boum n’a pas pu être préparé.'});}
+    finally{setBurstPreparing(false);}
+  },[actions,burstPreparing,selectedInteractionTarget,volumeViewportRef]);
+  const clearBursts=useCallback(()=>{
+    const id=selectedInteractionTarget?.id;if(!id)return;
+    actions.issueEmitterCommand({kind:'update-settings',emitterId:id,patch:{burstEvents:[]}},{label:'Effacer les Boum',key:'burst:'+id});
+    setBurstNotice({id,message:'Les Boum enregistrés ont été retirés.'});
+  },[actions,selectedInteractionTarget]);
   const viewportStyle = {
     '--viewport-background': appearance.color,
     '--viewport-pattern-ink': viewportPatternInk(appearance.color),
@@ -702,6 +722,10 @@ export function AppViewportStage({
 
       {isVolume && !presentationActive && (
         <ViewportInteractionPalette
+          burstControl={<ViewportBurstControl label={selectedInteractionTarget?.model.name??null}
+            events={selectedInteractionTarget?.settings.burstEvents??[]} disabled={operationBlocksSurface||interactionPreparing}
+            preparing={burstPreparing} notice={burstNotice?.id===selectedInteractionTarget?.id?burstNotice?.message??'':''}
+            onBurst={triggerBurst} onClear={clearBursts}/>}
           tool={chromeTool}
           settings={activeInteractionSettings}
           realism={state.realism}

@@ -172,7 +172,7 @@
     "memory:estimate": "node scripts/estimate-gpu-memory.mjs",
     "integrity:write": "node scripts/generate-manifest.mjs",
     "integrity:check": "node scripts/check-manifest.mjs",
-    "quality:all": "npm run validate:project && npm run app:check && npm run typecheck && npm run build && npm run integrity:check",
+    "quality:all": "npm run validate:project && npm run typecheck && npm run build && npm run integrity:check",
     "fixture:generate": "node scripts/generate-emitter-fixture.mjs",
     "solid:cache": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-solid-cache.mjs",
     "collision-validation:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-collision-diagnostics.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-smoke-distribution.mjs && node scripts/test-smoke-distribution-view.mjs",

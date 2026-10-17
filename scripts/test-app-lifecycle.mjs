@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+import { transformWithOxc } from 'vite';
+import { parseAst } from 'rolldown/parseAst';
 import { createCoreHost } from '../src/app/coreHost.ts';
+import { createSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
 
 const deferred = () => {
   let resolve;
@@ -14,12 +19,15 @@ function fake(name, warmup = () => Promise.resolve()) {
   devices += 1;
   peak = Math.max(peak, devices);
   let disposed = false;
+  let running = false;
   return {
     name,
-    stop: () => events.push(`${name}:stop`),
-    start: () => { assert.ok(!disposed); events.push(`${name}:start`); },
-    warmup,
-    dispose: () => { if (!disposed) { disposed = true; devices -= 1; events.push(`${name}:dispose`); } },
+    get isRunning() { return running; },
+    stop: () => { running = false; events.push(`${name}:stop`); },
+    start: () => { assert.ok(!disposed); running = true; events.push(`${name}:start`); },
+    renderFrame: () => { assert.ok(!disposed); assert.equal(running, false); events.push(`${name}:render`); },
+    warmup: () => { events.push(`${name}:warmup`); return warmup(); },
+    dispose: () => { if (!disposed) { disposed = true; running = false; devices -= 1; events.push(`${name}:dispose`); } },
   };
 }
 const unexpected = (error) => { throw error; };
@@ -43,7 +51,18 @@ assert.ok(second.current);
 assert.equal(peak, 1);
 events.length = 0;
 assert.equal(await second.rebuild(() => events.push('change')), true);
-assert.deepEqual(events, ['live:stop', 'change', 'live:start']);
+assert.deepEqual(events, ['live:stop', 'change', 'live:warmup', 'live:start']);
+assert.equal(second.current.isRunning, true, 'a running rebuild resumes');
+second.current.stop();
+events.length = 0;
+assert.equal(await second.rebuild(() => events.push('change-paused')), true);
+assert.deepEqual(events, ['live:stop', 'change-paused', 'live:warmup', 'live:render'],
+  'a paused rebuild renders once after warmup without restarting');
+assert.equal(second.current.isRunning, false);
+second.current.start();
+events.length = 0;
+assert.equal(await second.rebuild(() => events.push('change-resumed')), true);
+assert.deepEqual(events, ['live:stop', 'change-resumed', 'live:warmup', 'live:start']);
 second.dispose();
 await second.settled;
 assert.equal(devices, 0);
@@ -56,7 +75,7 @@ assert.ok(thirdReady);
 events.length = 0;
 const rebuild = third.rebuild(() => events.push('rebuild'));
 assert.equal(await third.rebuild(() => assert.fail('overlapping mutation')), false);
-assert.deepEqual(events, ['warming:stop', 'rebuild']);
+assert.deepEqual(events, ['warming:stop', 'rebuild', 'warming:warmup']);
 third.dispose();
 let fourthReady = false;
 const fourth = createCoreHost(async () => fake('next'), () => { fourthReady = true; }, unexpected);
@@ -68,6 +87,7 @@ await third.settled;
 await tick();
 assert.ok(fourthReady);
 assert.ok(!events.includes('warming:start'), 'never restart after unmount');
+assert.ok(!events.includes('warming:render'), 'never render after unmount');
 fourth.dispose();
 await fourth.settled;
 
@@ -78,4 +98,116 @@ assert.equal(failure.message, 'WebGPU absent');
 failed.dispose();
 assert.equal(devices, 0);
 assert.equal(peak, 1);
-console.log('[app:lifecycle] PASS · cancelled creation, StrictMode serialization, single device, rebuild ordering, warmup lock, unmount and error cleanup (CPU doubles).');
+
+// Execute the real hook callbacks/effect with CPU refs and setters. This reaches
+// the second restart after decor loading, readiness without metrics, and retry.
+const { code } = await transformWithOxc(await readFile(new URL('../src/app/useFlameStudio.ts', import.meta.url), 'utf8'), 'useFlameStudio.ts');
+const hook = parseAst(code).body.map((node) => node.declaration ?? node)
+  .find((node) => node.type === 'FunctionDeclaration' && node.id?.name === 'useFlameStudio');
+const callbacks = new Map(hook.body.body.filter((node) => node.type === 'VariableDeclaration')
+  .flatMap((node) => node.declarations).map((node) => [node.id.name, node.init]));
+const effect = hook.body.body.map((node) => node.expression)
+  .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('createCoreHost')).arguments[0];
+const invoke = (node, ...args) => runInNewContext(`(${code.slice(node.start, node.end)})`, context)(...args);
+const instances = [];
+let failDecor = false;
+const context = {
+  createCoreHost, createSceneDocument,
+  // Normalise VM-realm object prototypes before the strict document validator.
+  validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
+  FlameCore: { create: async () => {
+    const core = fake(`studio-${instances.length}`);
+    const listeners = new Set();
+    Object.assign(core, {
+      gridTier: 'M',
+      setPreset() {}, setCameraPose() {}, applyOverrides() {}, setToolInput() {},
+      setTier(tier) { core.gridTier = tier; },
+      onMetrics(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+      emitMetrics() { for (const listener of listeners) listener({ simulationTime: 0.5, fps: 60, quality: { suggestedTier: null } }); },
+    });
+    instances.push(core);
+    return core;
+  } },
+  canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
+  documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { preset: 'bois' } },
+  decorRef: { current: null }, decorReadyRef: { current: false }, cameraWatchRef: { current: null },
+  preparingRef: { current: true }, pausedRef: { current: false }, paused: false,
+  phase: 'loading', ready: false, presetId: 'bois', tier: 'M', attempt: 0,
+  setPaused(value) { context.paused = value; },
+  setPhase(value) { context.phase = value; context.ready = value === 'ready'; },
+  setError(value) { context.error = value; }, setHud() {}, setNotice() {},
+  setAttempt(update) { context.attempt = update(context.attempt); },
+  commitDocument(document) { context.documentRef.current = document; context.presetId = document.preset; context.tier = document.tier; },
+  attachAudio: () => () => {},
+  watchSceneCamera: () => ({ flush() {}, cancel() {}, dispose() {} }),
+  createSceneSession: () => ({ clear() {}, dispose() {}, load: async () => {
+    events.push('decor:load');
+    if (failDecor) { failDecor = false; throw new Error('Décor indisponible'); }
+    return true;
+  } }),
+  studioSceneUrl: (url) => url,
+  window: { addEventListener() {}, removeEventListener() {} },
+  history: { replaceState() {} }, location: { href: 'http://localhost/', pathname: '/', search: '', hash: '' },
+  performance: { now: () => 1000 },
+};
+context.rebuildDocument = (...args) => invoke(callbacks.get('rebuildDocument'), ...args);
+let cleanup = invoke(effect);
+await tick();
+let studioCore = instances.at(-1);
+assert.equal(studioCore.isRunning, true, 'initial startup runs by default');
+studioCore.emitMetrics();
+assert.equal(context.phase, 'ready');
+invoke(callbacks.get('togglePause'));
+assert.equal(context.paused, true);
+for (const args of [['bois', 'S'], ['torche', 'S'], ['torche', 'S', true]]) {
+  events.length = 0;
+  assert.equal(await invoke(callbacks.get('rebuild'), ...args), true);
+  assert.equal(studioCore.isRunning, false, 'quality, recipe and recipe reset preserve pause');
+  assert.equal(context.paused, true);
+  assert.equal(context.phase, 'ready', 'paused readiness does not require simulation metrics');
+  assert.ok(!events.some((event) => event.endsWith(':start')));
+  assert.deepEqual(events.slice(-2), ['decor:load', `${studioCore.name}:render`], 'render again after attaching the decor');
+}
+failDecor = true;
+assert.equal(await invoke(callbacks.get('rebuild'), 'torche', 'S', true), false);
+assert.equal(context.phase, 'error');
+invoke(callbacks.get('retry'));
+assert.equal(context.phase, 'loading');
+assert.equal(context.attempt, 1);
+cleanup();
+events.length = 0;
+cleanup = invoke(effect);
+await tick();
+studioCore = instances.at(-1);
+assert.equal(instances.length, 2);
+assert.equal(context.phase, 'ready');
+assert.equal(studioCore.isRunning, false, 'retry from pause renders without starting the replacement core');
+assert.equal(context.paused, true);
+assert.ok(!events.some((event) => event.endsWith(':start')));
+assert.equal(events.at(-1), `${studioCore.name}:render`);
+invoke(callbacks.get('togglePause'));
+assert.equal(studioCore.isRunning, true);
+assert.equal(context.paused, false, 'explicit menu resume clears pause state');
+invoke(callbacks.get('togglePause'));
+studioCore.start();
+studioCore.emitMetrics();
+assert.equal(context.paused, false, 'another deliberate start clears stale pause state on its first metrics');
+assert.equal(await invoke(callbacks.get('rebuild'), 'bois', 'M'), true);
+assert.equal(studioCore.isRunning, true, 'decor loading also resumes a previously running core');
+studioCore.emitMetrics();
+assert.equal(context.phase, 'ready');
+const studioHost = context.hostRef.current;
+cleanup();
+await studioHost.settled;
+assert.equal(devices, 0);
+assert.equal(peak, 1);
+
+// The bar derives the pause notice from playback state, independently of other messages.
+const { code: barCode } = await transformWithOxc(await readFile(new URL('../src/app/ActionBar.tsx', import.meta.url), 'utf8'), 'ActionBar.tsx');
+const bar = parseAst(barCode).body.map((node) => node.declaration ?? node).find((node) => node.id?.name === 'ActionBar');
+const status = bar.body.body.filter((node) => node.type === 'VariableDeclaration').flatMap((node) => node.declarations)
+  .find((node) => node.id.name === 'statusMessage').init;
+const notice = (paused) => runInNewContext(`(${barCode.slice(status.start, status.end)})`, { notice: '', message: 'Photo PNG téléchargée.', paused });
+assert.match(notice(true), /Simulation en pause\./);
+assert.doesNotMatch(notice(false), /Simulation en pause\./);
+console.log('[app:lifecycle] PASS · cancelled creation, StrictMode serialization, single device, running/paused rebuilds, decor, readiness, retry, pause notice, warmup lock, unmount and error cleanup (CPU doubles).');

@@ -33,6 +33,9 @@ export function useFlameStudio() {
   const { preset: presetId, tier } = sceneDocument;
   const [tool, setTool] = useState<ToolId>('none');
   const [phase, setPhase] = useState<Phase>('loading');
+  const [paused, setPaused] = useState(false);
+  // User intent survives temporary stops, device loss and retry creation.
+  const pausedRef = useRef(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [expertOpen, setExpertOpen] = useState(false);
@@ -110,6 +113,10 @@ export function useFlameStudio() {
         }, canvas);
         unsubscribe = core.onMetrics((metrics) => {
           if (!alive) return;
+          if (core.isRunning && pausedRef.current) {
+            pausedRef.current = false;
+            setPaused(false);
+          }
           if (preparingRef.current && decorReadyRef.current && metrics.simulationTime >= 0.25) {
             preparingRef.current = false;
             setPhase('ready');
@@ -119,7 +126,11 @@ export function useFlameStudio() {
           lastHudTime = now;
           setHud({ fps: Math.round(metrics.fps), suggestedTier: metrics.quality.suggestedTier });
         });
-        core.start();
+        if (pausedRef.current) {
+          core.renderFrame();
+          preparingRef.current = false;
+          setPhase('ready');
+        } else core.start();
       }, fail,
     );
     hostRef.current = host;
@@ -172,6 +183,9 @@ export function useFlameStudio() {
     const host = hostRef.current;
     if (!host?.current || preparingRef.current || phase === 'error') return false;
     const document = validateSceneDocument(next);
+    const wasRunning = host.current.isRunning;
+    pausedRef.current = !wasRunning;
+    setPaused(!wasRunning);
     preparingRef.current = true;
     cameraWatchRef.current?.cancel();
     setPhase('warming');
@@ -205,7 +219,12 @@ export function useFlameStudio() {
       // Once edited, the original shared fragment must not override the autosave.
       history.replaceState(null, '', studioSceneUrl(location.href, scene, document.preset, document.tier));
       decorReadyRef.current = true;
-      core.start();
+      if (wasRunning) core.start();
+      else {
+        core.renderFrame();
+        preparingRef.current = false;
+        setPhase('ready');
+      }
     }
     return result;
   };
@@ -236,6 +255,15 @@ export function useFlameStudio() {
   const closeExpert = () => { setExpertOpen(false); expertTrigger.current?.focus(); };
 
   const openExpert = () => setExpertOpen(true);
+  const togglePause = () => {
+    const core = coreRef.current;
+    if (!ready || !core) return;
+    const nextPaused = core.isRunning;
+    if (nextPaused) core.stop();
+    else core.start();
+    pausedRef.current = nextPaused;
+    setPaused(nextPaused);
+  };
   const retry = () => {
     preparingRef.current = true;
     setPhase('loading');
@@ -246,6 +274,6 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { presetId, tier, tool, phase, error, notice, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { presetId, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry };
 }

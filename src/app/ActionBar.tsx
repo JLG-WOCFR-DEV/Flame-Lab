@@ -4,9 +4,10 @@ import { captureStill, createShareUrl, type SceneDocument } from '../core/persis
 import { Icon } from './Icon.tsx';
 import { useDesktopCommands } from './useDesktopCommands.ts';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice }: {
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, paused, onTogglePause }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameCore | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
+  paused: boolean; onTogglePause: () => void;
 }) {
   const [message, setMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
@@ -63,18 +64,19 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
     'new-scene': () => { if (ready && !capturing) { setShareUrl(''); setMessage(''); void onReset(); } },
     'reset-runtime': () => { if (ready) coreRef.current?.resetSimulation(); },
     'toggle-pause': () => {
-      const core = coreRef.current;
-      if (!ready || !core) return;
-      if (core.isRunning) { core.stop(); setMessage('Simulation en pause.'); } else { core.start(); setMessage(''); }
+      if (!ready) return;
+      onTogglePause();
+      setMessage('');
     },
   });
+  const statusMessage = [notice, paused ? 'Simulation en pause.' : '', message].filter(Boolean).join(' ');
   return <aside className="scene-actions" aria-label="Actions de la scène">
     <div className="action-bar surface" role="group" aria-label="Partager et sauvegarder">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
       <button type="button" disabled={!ready || capturing} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
       <button type="button" disabled={!ready || capturing} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
     </div>
-    <p className="action-notice" role="status">{notice}{notice && message ? ' ' : ''}{message}</p>
+    <p className="action-notice" role="status">{statusMessage}</p>
     {shareUrl && <div className="share-fallback surface">
       <label htmlFor="scene-share-url">Lien de cette scène</label>
       <input ref={field} id="scene-share-url" type="text" readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()} />

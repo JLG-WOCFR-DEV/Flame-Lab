@@ -196,6 +196,29 @@
    - `npm run docs:check` doit passer ; ajuster `scripts/check-doc-contracts.mjs` seulement pour les phrases déplacées du README vers `docs/history/README_ETUDES_2026_10.md`.
 3. Ajouter des alias courts dans `scripts` : `check` (alias de `validate:project`), `test:core`, `dev:core`. Aucune suppression.
 
+## Lot C9 — Intégration du studio
+
+**But.** Brancher dans le studio `next.html` les briques des lots C4, C5 et C6, ainsi que les nouvelles API de la façade.
+
+**Fichiers.** `src/app/**`, `next.html`, `scripts/test-app-*.mjs`, `src/core/tools.ts` (dosage de l'explosion uniquement), `scripts/test-core-tools.mjs`, `package.json` (scripts du lot seulement).
+
+**À faire.**
+1. Persistance (`src/core/persistence`), dans l'ordre du README C6 :
+   - au démarrage, lire le lien (`readSceneFromUrl`), sinon l'autosave, sinon le document par défaut ; seulement ensuite créer le cœur, puis `setCameraPose()` et `applyOverrides()` ;
+   - le document logique vit dans l'UI. Il est mis à jour sur changement de recette, de réglage Expert, de grille ou de caméra (fin de geste d'orbite, avec un délai de 500 ms) et sauvegardé par `saveAutosave`. Jamais depuis `onMetrics`.
+2. Barre d'actions :
+   - « Partager » copie `createShareUrl(document)` dans le presse-papiers (repli : champ sélectionnable) ;
+   - « Photo » appelle `captureStill({ canvas, renderFrame: () => core.renderFrame() })` puis télécharge `flame-lab-<recette>-<date>.png` (action utilisateur uniquement) ;
+   - « Réinitialiser » vide l'autosave après confirmation.
+3. Cadrage : `core.setFramingOffset(f)`, où f est calculé à partir de la hauteur réellement occupée par le dock et la barre de recettes (`ResizeObserver`, entre 0 et 0,3). La flamme ne doit plus être masquée en 1280×900, 800×600 et 375×812.
+4. Explosion : la boule de feu sature l'écran. Réduire `fuelRate` et `heat` de la bouffée et le rayon, pour qu'elle reste spectaculaire sans couvrir plus d'environ 40 % de la hauteur du domaine. Garder les tests verts.
+5. Erreurs de document : message FR non bloquant, retour au document par défaut.
+
+**Sortie.**
+- Captures 1280×900, 800×600 et 375×812 dans `artifacts/refonte/C9/`.
+- Un lien partagé rechargé restaure recette, réglages et caméra.
+- Une photo téléchargée est un PNG non vide.
+
 ## Lot C8 — Bascule par défaut (après validation utilisateur seulement)
 
 Ne pas lancer avant l'accord explicite de l'utilisateur sur C2 et C3.
@@ -213,6 +236,7 @@ Ne pas lancer avant l'accord explicite de l'utilisateur sur C2 et C3.
 | --- | --- | --- |
 | 1 | C1, C2, C4, C7 | Base `refonte/flame-core-v2` commitée. Périmètres de fichiers disjoints. |
 | 2 | C3, C5, C6 | Vague 1 fusionnée : C3 consomme C1 et C4. |
-| 3 | C8 | Accord utilisateur sur le look (C2) et l'ergonomie (C3). |
+| 2 bis | C9 | Vague 2 fusionnée et API façade (`renderFrame`, `setCameraPose`, `applyOverrides`, `setFramingOffset`). |
+| 3 | C8 | Accord utilisateur sur le look (C2) et l'ergonomie (C3/C9). |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

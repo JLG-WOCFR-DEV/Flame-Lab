@@ -4,6 +4,11 @@
  * A 500 ms mean tracks the frame budget, including regularly missed frames;
  * a direction must persist for 2 s. The median is exposed for the HUD.
  * Recipe/user settings are ceilings, restored gradually when headroom returns.
+ *
+ * Degradation order: simulation sub-steps 2 → 1 first (a late frame no longer
+ * triggers a double step, which locked overloaded scenes at 30 fps; the
+ * simulation may then run slightly slower than real time), then pressure
+ * cycles, render scale, ray steps. Recovery restores in the reverse order.
  */
 import { lowerGridTier, type GridTier } from './sim/gridSpec.ts';
 
@@ -11,6 +16,8 @@ export interface QualitySettings {
   readonly raySteps: number;
   readonly renderScale: number;
   readonly pressureCycles: 1 | 2;
+  /** Fixed simulation steps allowed per frame (catch-up budget). */
+  readonly maxSubsteps: 1 | 2;
 }
 
 export interface QualityState extends QualitySettings {
@@ -41,6 +48,7 @@ export function createQualityState(tier: GridTier, settings: Partial<QualitySett
     raySteps: Math.round(bounded(settings.raySteps, 96, 48, 128)),
     renderScale: bounded(settings.renderScale, 0.75, 0.5, 1),
     pressureCycles: bounded(settings.pressureCycles, 1, 1, 2) >= 2 ? 2 : 1,
+    maxSubsteps: bounded(settings.maxSubsteps, 2, 1, 2) >= 2 ? 2 : 1,
   };
   return {
     ...ceiling, ceiling, tier, suggestedTier: null, medianIntervalMs: 0,
@@ -54,15 +62,17 @@ export function resetQualityTiming(state: QualityState): QualityState {
 }
 
 function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
-  const { raySteps, renderScale, pressureCycles, ceiling } = state;
+  const { raySteps, renderScale, pressureCycles, maxSubsteps, ceiling } = state;
   if (direction === -1) {
-    if (pressureCycles > 1) return { raySteps, renderScale, pressureCycles: 1 };
-    if (renderScale > 0.5) return { raySteps, renderScale: Math.max(0.5, Math.round((renderScale - 0.1) * 100) / 100), pressureCycles };
-    return { raySteps: Math.max(48, raySteps - 16), renderScale, pressureCycles };
+    if (maxSubsteps > 1) return { raySteps, renderScale, pressureCycles, maxSubsteps: 1 };
+    if (pressureCycles > 1) return { raySteps, renderScale, pressureCycles: 1, maxSubsteps };
+    if (renderScale > 0.5) return { raySteps, renderScale: Math.max(0.5, Math.round((renderScale - 0.1) * 100) / 100), pressureCycles, maxSubsteps };
+    return { raySteps: Math.max(48, raySteps - 16), renderScale, pressureCycles, maxSubsteps };
   }
-  if (raySteps < ceiling.raySteps) return { raySteps: Math.min(ceiling.raySteps, raySteps + 16), renderScale, pressureCycles };
-  if (renderScale < ceiling.renderScale) return { raySteps, renderScale: Math.min(ceiling.renderScale, Math.round((renderScale + 0.1) * 100) / 100), pressureCycles };
-  return { raySteps, renderScale, pressureCycles: ceiling.pressureCycles };
+  if (raySteps < ceiling.raySteps) return { raySteps: Math.min(ceiling.raySteps, raySteps + 16), renderScale, pressureCycles, maxSubsteps };
+  if (renderScale < ceiling.renderScale) return { raySteps, renderScale: Math.min(ceiling.renderScale, Math.round((renderScale + 0.1) * 100) / 100), pressureCycles, maxSubsteps };
+  if (pressureCycles < ceiling.pressureCycles) return { raySteps, renderScale, pressureCycles: ceiling.pressureCycles, maxSubsteps };
+  return { raySteps, renderScale, pressureCycles, maxSubsteps: ceiling.maxSubsteps };
 }
 
 /** Consume a series, or one interval per call; chunking has no effect. */
@@ -89,12 +99,14 @@ function advance(state: QualityState, interval: number): QualityState {
   if (trend === 0 || trendMs < QUALITY_HYSTERESIS_MS || elapsedMs - state.lastChangeMs < QUALITY_CHANGE_INTERVAL_MS) return next;
 
   const settings = adjusted(next, trend);
-  const atFloor = settings.raySteps === 48 && settings.renderScale === 0.5 && settings.pressureCycles === 1;
+  const floor = (q: QualitySettings) => q.raySteps === 48 && q.renderScale === 0.5 && q.pressureCycles === 1 && q.maxSubsteps === 1;
+  const atFloor = floor(settings);
   // Suggest only after the floor itself has been observed for a full window.
-  const alreadyAtFloor = state.raySteps === 48 && state.renderScale === 0.5 && state.pressureCycles === 1;
+  const alreadyAtFloor = floor(state);
   const lowerTier = lowerGridTier(state.tier);
   const suggestedTier = trend === -1 && atFloor && alreadyAtFloor && lowerTier !== state.tier ? lowerTier : null;
   if (settings.raySteps === state.raySteps && settings.renderScale === state.renderScale
-    && settings.pressureCycles === state.pressureCycles && suggestedTier === state.suggestedTier) return next;
+    && settings.pressureCycles === state.pressureCycles && settings.maxSubsteps === state.maxSubsteps
+    && suggestedTier === state.suggestedTier) return next;
   return { ...next, ...settings, suggestedTier, lastChangeMs: elapsedMs, samples: [], trend: 0, trendMs: 0 };
 }

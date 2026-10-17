@@ -8,7 +8,7 @@ import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
 import { createQualityState, resetQualityTiming, updateQuality } from '../src/core/quality.ts';
 
 const series = (ms, duration) => Array.from({ length: Math.ceil(duration / ms) }, () => ms);
-const settings = ({ raySteps, renderScale, pressureCycles }) => ({ raySteps, renderScale, pressureCycles });
+const settings = ({ raySteps, renderScale, pressureCycles, maxSubsteps }) => ({ raySteps, renderScale, pressureCycles, maxSubsteps });
 const initial = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2 });
 
 // Stable refresh, including 120 Hz, keeps the recipe ceilings unchanged.
@@ -30,12 +30,17 @@ assert.deepEqual(settings(burst), settings(initial), 'intermittent slow bursts n
 // A median alone hides one missed refresh out of three (60/60/30 Hz).
 // The mean frame budget must still lower quality after sustained jank.
 const missedRefreshes = Array.from({ length: 240 }, (_, i) => i % 3 === 2 ? 1000 / 30 : 1000 / 60);
-assert.equal(updateQuality(initial, missedRefreshes).pressureCycles, 1, 'regular missed refreshes consume the frame budget');
+assert.equal(updateQuality(initial, missedRefreshes).maxSubsteps, 1, 'regular missed refreshes consume the frame budget');
 
-// Sustained overload first saves dispatches, then pixels, then ray samples.
+// Sustained overload first drops the catch-up double step (anti 30 fps
+// lock), then saves dispatches, then pixels, then ray samples.
 const degraded = updateQuality(initial, series(30, 2600));
-assert.equal(degraded.pressureCycles, 1);
+assert.equal(degraded.maxSubsteps, 1);
+assert.equal(degraded.pressureCycles, 2);
 assert.equal(degraded.renderScale, 1);
+const degradedTwice = updateQuality(degraded, series(30, 2600));
+assert.equal(degradedTwice.pressureCycles, 1);
+assert.equal(degradedTwice.maxSubsteps, 1);
 const frozen = structuredClone(initial);
 assert.deepEqual(updateQuality(initial, [30, 30]), updateQuality(updateQuality(initial, [30]), [30]));
 assert.deepEqual(initial, frozen, 'input state is immutable');
@@ -54,10 +59,11 @@ for (const tier of GRID_TIERS) {
     assert.ok(next.raySteps >= 48 && next.raySteps <= 128);
     assert.ok(next.renderScale >= 0.5 && next.renderScale <= 1);
     assert.ok(next.pressureCycles === 1 || next.pressureCycles === 2);
+    assert.ok(next.maxSubsteps === 1 || next.maxSubsteps === 2);
     assert.equal(next.tier, tier, 'tier is never switched automatically');
     state = next;
   }
-  assert.deepEqual(settings(state), { raySteps: 48, renderScale: 0.5, pressureCycles: 1 });
+  assert.deepEqual(settings(state), { raySteps: 48, renderScale: 0.5, pressureCycles: 1, maxSubsteps: 1 });
   assert.equal(state.suggestedTier, tier === 'S' ? null : GRID_TIERS[GRID_TIERS.indexOf(tier) - 1]);
   const recovered = updateQuality(state, series(1000 / 60, 60000));
   assert.deepEqual(settings(recovered), settings(initial), 'sustained headroom restores ceiling');
@@ -72,7 +78,7 @@ for (const gap of [NaN, Infinity, -1, 0, 1000]) {
 assert.equal(resetQualityTiming(degraded).samples.length, 0);
 assert.deepEqual(settings(resetQualityTiming(degraded)), settings(degraded));
 assert.deepEqual(settings(createQualityState('M', { raySteps: Infinity, renderScale: -4, pressureCycles: 8 })), {
-  raySteps: 96, renderScale: 0.5, pressureCycles: 2,
+  raySteps: 96, renderScale: 0.5, pressureCycles: 2, maxSubsteps: 2,
 });
 
 // Use real frozen classes to verify the C1 bridge, and fake only the device.

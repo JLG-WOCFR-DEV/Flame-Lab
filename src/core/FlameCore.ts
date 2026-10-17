@@ -575,7 +575,10 @@ export class FlameCore {
       || previousQuality.pressureCycles !== this.qualityState.pressureCycles) this.applyQuality();
     this.accumulator += interval;
     let substeps = 0;
-    while (this.accumulator >= SIMULATION_DT && substeps < MAX_SUBSTEPS) {
+    // The governor may lower the catch-up budget to 1: the simulation then
+    // runs slower than real time instead of locking the display at 30 fps.
+    const substepBudget = Math.min(MAX_SUBSTEPS, this.qualityState.maxSubsteps);
+    while (this.accumulator >= SIMULATION_DT && substeps < substepBudget) {
       this.advanceTools(SIMULATION_DT);
       this.solver.step(SIMULATION_DT);
       this.accumulator -= SIMULATION_DT;

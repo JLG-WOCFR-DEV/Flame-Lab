@@ -1,4 +1,5 @@
 import {DEFAULT_VOLUME_INTERACTION_SETTINGS, type VolumeInteractionSettings, type VolumeInteractionTool} from '../interactions/interactionStroke';
+import {DEFAULT_BREATH_SETTINGS} from '../interactions/breathGesture';
 
 export function ViewportInteractionSettings({tool,settings,onSettingsChange,settingsId,radiusLabelId,intensityLabelId,
   matchHeight,matchMinimum,matchMaximum,onMatchHeightChange}: {
@@ -19,7 +20,7 @@ export function ViewportInteractionSettings({tool,settings,onSettingsChange,sett
             </span>
             <input
               type="range"
-              min="0.05"
+              min={tool==='breath'?'0.1':'0.05'}
               max="3"
               step="0.05"
               value={settings.radius}
@@ -60,11 +61,13 @@ export function ViewportInteractionSettings({tool,settings,onSettingsChange,sett
             type="button"
             className="viewport-interaction-palette__reset"
             data-tip="Réinitialiser rayon et intensité"
-            onClick={() => onSettingsChange(DEFAULT_VOLUME_INTERACTION_SETTINGS)}
+            onClick={() => onSettingsChange(tool==='breath'?DEFAULT_BREATH_SETTINGS:DEFAULT_VOLUME_INTERACTION_SETTINGS)}
           >
             Valeurs par défaut
           </button>
-          <p>{tool==='match'
+          <p>{tool==='breath'
+            ? 'Glissez dans la profondeur de la sélection, puis relâchez. Le souffle dévie visuellement le fluide pendant 0,4 s de simulation. Au clavier, le bouton souffle vers la droite de la vue.'
+            :tool==='match'
             ? 'Allumage visuel par proximité — pas un transfert de chaleur simulé. Molette : hauteur ; Alt ou clic droit : caméra.'
             : 'Le rayon règle le geste local. Le carburant reste au sol jusqu’à ce qu’une flamme le touche. Réaction visuelle, pas une chimie C1.'}</p>
   </>;

@@ -15,7 +15,7 @@ export function projectInteractionFootprint(
   if (![...hit.point, ...hit.normal, radius, viewport.left, viewport.top, viewport.width, viewport.height].every(Number.isFinite)
     || radius <= 0 || viewport.width <= 0 || viewport.height <= 0) return null;
   const center = new Vector3(...hit.point);
-  const normal = new Vector3(...(hit.surface === 'volume' ? hit.direction : hit.normal));
+  const normal = new Vector3(...(hit.projectionNormal??(hit.surface === 'volume' ? hit.direction : hit.normal)));
   if (normal.lengthSq() < 1e-10) return null;
   normal.normalize();
   const tangent = new Vector3(Math.abs(normal.y) < 0.9 ? 0 : 1, Math.abs(normal.y) < 0.9 ? 1 : 0, 0)
@@ -45,6 +45,7 @@ export function projectInteractionFootprint(
 
 export function interactionTargetCaption(hit: VolumeInteractionHit, tool: VolumeInteractionTool): string {
   const label = hit.targetLabel?.trim().replaceAll('_', ' ') || (hit.surface === 'floor' ? 'Sol' : 'Volume');
+  if(tool==='breath')return `Souffle visuel · profondeur de ${label}`;
   if (hit.emitterId && tool === 'ignition') return `Source VFX entière · ${label}`;
   if (hit.emitterId && tool === 'water') return `Source entière et eau locale · ${label}`;
   if (hit.surface === 'emitter' && !hit.emitterId) return `Décor · geste local · ${label}`;

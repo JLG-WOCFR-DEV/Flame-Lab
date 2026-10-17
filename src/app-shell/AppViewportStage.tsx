@@ -55,6 +55,14 @@ import {
   type VolumeInteractionTool,
 } from '../interactions/interactionStroke';
 import '../liquid-lab.css';
+import {DEFAULT_BREATH_SETTINGS,type BreathImpulseRequest,type BreathOutcome} from '../interactions/breathGesture';
+
+function breathNotice(outcome:BreathOutcome):string {
+  if(outcome==='queued')return 'Souffle visuel enregistré · impulsion orientée pendant 0,4 s de simulation.';
+  if(outcome==='forces-full')return 'Les huit forces de la scène sont occupées. Retirez une force pour souffler ; vos forces sont conservées.';
+  if(outcome==='outside')return 'Visez l’intérieur du domaine pour souffler.';
+  return 'Le Souffle est indisponible pour ce geste. Réessayez après la préparation du volume.';
+}
 
 const FlameViewport = lazy(async () => {
   const module = await import('../components/FlameViewport');
@@ -285,6 +293,8 @@ export function AppViewportStage({
   const [interactionSettings, setInteractionSettings] = useState<VolumeInteractionSettings>(
     DEFAULT_VOLUME_INTERACTION_SETTINGS,
   );
+  const [breathSettings,setBreathSettings]=useState<VolumeInteractionSettings>(DEFAULT_BREATH_SETTINGS);
+  const activeInteractionSettings=interactionTool==='breath'?breathSettings:interactionSettings;
   const [interactionNotice, setInteractionNotice] = useState(
     'Choisissez un outil puis visez un objet visible.',
   );
@@ -346,6 +356,20 @@ export function AppViewportStage({
       setInteractionNotice('Sélection active · la caméra et le déplacement d’objet sont disponibles.');
       return;
     }
+    if(nextTool==='breath'){
+      const viewport=volumeViewportRef.current;
+      if(!viewport?.isReady()){setInteractionTool('select');return;}
+      setInteractionPreparing(true);setInteractionNotice('Préparation du Souffle…');
+      void viewport.prepareBreathInteraction().then(ready=>{
+        if(generation!==interactionWarmupGenerationRef.current)return;
+        setInteractionPreparing(false);if(!ready)setInteractionTool('select');
+        setInteractionNotice(ready?'Cliquez-glissez puis relâchez pour orienter le souffle visuel. Alt ou clic droit contrôle la caméra.':'Le Souffle n’a pas pu être préparé.');
+      }).catch(()=>{
+        if(generation!==interactionWarmupGenerationRef.current)return;
+        setInteractionPreparing(false);setInteractionTool('select');setInteractionNotice('Le Souffle n’a pas pu être préparé.');
+      });
+      return;
+    }
     if (!LOCAL_VISUAL_INTERACTIONS_ENABLED) return;
     const viewport = volumeViewportRef.current;
     if (!viewport?.isReady()) {
@@ -365,8 +389,13 @@ export function AppViewportStage({
   }, [volumeViewportRef]);
 
   const changeInteractionSettings = useCallback((next: VolumeInteractionSettings) => {
+    if(interactionTool==='breath'){setBreathSettings(sanitizeVolumeInteractionSettings(next));return;}
     setInteractionSettings(sanitizeVolumeInteractionSettings(next));
-  }, []);
+  }, [interactionTool]);
+
+  const commitBreath=useCallback((request:BreathImpulseRequest)=>{
+    setInteractionNotice(breathNotice(volumeViewportRef.current?.queueBreathImpulse(request)??'unavailable'));
+  },[volumeViewportRef]);
 
   const commitInteractionStroke = useCallback((stroke: InteractionStrokeV1) => {
     const emitter = state.emitterScene.emitters.find((item) => item.id === stroke.targetEmitterId);
@@ -445,6 +474,10 @@ export function AppViewportStage({
   ) ?? null;
   const applyInteractionToSelection = useCallback(() => {
     if (interactionTool === 'select' || !selectedInteractionTarget) return;
+    if(interactionTool==='breath'){
+      const outcome=volumeViewportRef.current?.queueSelectionBreath(breathSettings)??'unavailable';
+      setInteractionNotice(outcome==='queued'?'Souffle visuel vers la droite de la vue, pendant 0,4 s de simulation.':breathNotice(outcome));return;
+    }
     const point = volumeViewportRef.current?.getInteractionSelectionPoint(selectedInteractionTarget.id, interactionSettings.radius);
     if (!point) {
       setInteractionNotice('Sélectionnez au moins une surface émettrice avant d’appliquer le geste.');
@@ -474,6 +507,7 @@ export function AppViewportStage({
     });
     if (stroke) commitInteractionStroke(stroke);
   }, [
+    breathSettings,
     commitInteractionStroke,
     interactionSettings.amountPerSecond,
     interactionSettings.radius,
@@ -588,10 +622,11 @@ export function AppViewportStage({
       {isVolume && (
         <ViewportInteractionSurface
           tool={chromeTool==='match'?'select':chromeTool}
-          settings={interactionSettings}
+          settings={activeInteractionSettings}
           disabled={operationBlocksSurface || interactionPreparing || !interactionsEnabled}
           volumeRef={volumeViewportRef}
           onCommit={commitInteractionStroke}
+          onBreath={commitBreath}
           onNotice={setInteractionNotice}
         />
       )}
@@ -668,7 +703,7 @@ export function AppViewportStage({
       {isVolume && !presentationActive && (
         <ViewportInteractionPalette
           tool={chromeTool}
-          settings={interactionSettings}
+          settings={activeInteractionSettings}
           realism={state.realism}
           notice={interactionNotice}
           selectedTargetLabel={selectedInteractionTarget?.model.name ?? null}

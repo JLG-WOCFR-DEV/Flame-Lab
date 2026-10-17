@@ -1,4 +1,5 @@
 import type { PngSequenceManifest } from '../volume/pngSequenceArchive';
+import type {BreathImpulseRequest,BreathOutcome} from '../interactions/breathGesture';
 import {
   forwardRef,
   useEffect,
@@ -97,6 +98,10 @@ export interface VolumeFireViewportHandle {
   /** Explicit browser video capture; no access to simulation textures. */
   getRecordingCanvas: () => HTMLCanvasElement | null;
   prepareMatchSource: () => Promise<boolean>;
+  prepareBreathInteraction:()=>Promise<boolean>;
+  pickBreathTarget:(x:number,y:number,anchor?:readonly [number,number,number])=>VolumeInteractionHit|null;
+  queueBreathImpulse:(input:BreathImpulseRequest)=>BreathOutcome;
+  queueSelectionBreath:(settings:import('../interactions/interactionStroke').VolumeInteractionSettings)=>BreathOutcome;
   getMatchPlaneBounds: () => {minimum:number; maximum:number; initial:number} | null;
   pickMatchPlane: (clientX:number,clientY:number,height:number) => VolumeInteractionHit | null;
   setMatchSource: (point:readonly [number,number,number] | null,radius?:number) => boolean;
@@ -291,6 +296,13 @@ function useVolumeFireRuntime({
     isReady: () => engineRef.current !== null,
     getRecordingCanvas: () => engineRef.current ? canvasRef.current : null,
     prepareMatchSource: async () => await engineRef.current?.prepareMatchSource() ?? false,
+    prepareBreathInteraction:async()=>{
+      const engine=engineRef.current;if(!engine)return false;
+      const ready=await engine.prepareBreathInteraction();return engineRef.current===engine&&ready;
+    },
+    pickBreathTarget:(x,y,anchor)=>engineRef.current?.pickBreathTarget(x,y,anchor)??null,
+    queueBreathImpulse:input=>engineRef.current?.queueBreathImpulse(input)??'unavailable',
+    queueSelectionBreath:settings=>engineRef.current?.queueSelectionBreath(settings)??'unavailable',
     getMatchPlaneBounds: () => engineRef.current?.getMatchPlaneBounds() ?? null,
     pickMatchPlane: (x,y,height) => engineRef.current?.pickMatchPlane(x,y,height) ?? null,
     setMatchSource: (point,radius) => engineRef.current?.setMatchSource(point,radius) ?? false,

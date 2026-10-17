@@ -426,3 +426,31 @@ chaleur gaz/solide, ni transport liquide sur les objets. La flaque et le
 refroidissement local antérieurs sont conservés. Désactiver les interactions,
 réinitialiser ou remplacer la scène retire ces états ; aucune lecture de champ
 GPU n’est ajoutée à la boucle normale.
+
+## Souffle orienté à la souris
+
+L’outil Souffle attend un clic-glisser d’au moins six pixels, puis émet au
+relâchement une impulsion VFX durant 0,4 s de simulation. Le point visé repose
+sur un plan CPU vertical à la profondeur de la sélection ; une vue strictement
+verticale reprend le plan perpendiculaire à la caméra. Le déplacement oriente
+l’axe dans ce plan. Une flèche indique le glissé. Aucun champ ni depth
+buffer GPU n’est lu pour viser. Échap, perte de capture et perte de focus
+annulent le geste ; Alt et le clic droit gardent la caméra.
+
+Le bouton « Souffler à droite de … » fournit l’action au clavier. Le rayon
+initial de 1,4 possède son propre état d’interface, séparé du rayon historique
+de 0,45 des autres outils. L’impulsion utilise `createAuthoredFlowForce` avec
+le type `impulse`, puis une réponse privée `directed-flow-pulse-v1` : son
+intensité totale est répartie sur les intervalles simulés, dernier intervalle
+partiel compris. Elle réutilise l’advection avec forces et n’ajoute aucune
+passe, capsule, particule ou texture. Les anciennes impulsions radiales
+conservent leur réponse.
+
+Les huit places sont partagées entre forces auteur, vapeur et souffle. Seule
+la temporaire la plus ancienne est recyclée ; si huit forces auteur occupent
+le quota, le geste est refusé avec un message. La pause ne consomme pas sa
+durée. Le bake intramoteur capture la force, sa réponse et son compteur, puis
+les restaure avec les champs GPU ; le geste ponctuel ne rejoint ni la
+configuration de recette ni le document portable. Reset et remplacement de
+scène le retirent. Il dévie le fluide visuellement sans éteindre le lifecycle
+de la source ; aucune extinction physique n’est revendiquée.

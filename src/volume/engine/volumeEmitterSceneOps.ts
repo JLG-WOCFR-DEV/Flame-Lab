@@ -688,6 +688,7 @@ export const volumeEmitterSceneOps = {
     this.assertAlive();
     this.waterSteam=null;
     this.transientFlowForces=[];
+    this.breathSerial=0;
     this.emitterLoadGeneration += 1;
     safeDispose(this.dragControls);
     this.dragControls = undefined;

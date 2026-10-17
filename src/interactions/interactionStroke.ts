@@ -10,11 +10,12 @@ export type VolumeInteractionTool =
   | 'select'
   | 'ignition'
   | 'match'
+  | 'breath'
   | 'water'
   | 'liquid-fuel'
   | 'flamethrower';
 
-export type VolumeInteractionKind = Exclude<VolumeInteractionTool, 'select' | 'match'>;
+export type VolumeInteractionKind = Exclude<VolumeInteractionTool, 'select' | 'match' | 'breath'>;
 
 export interface VolumeInteractionSettings {
   radius: number;
@@ -36,6 +37,8 @@ export interface VolumeInteractionHit {
   targetLabel?: string;
   point: readonly [number, number, number];
   normal: readonly [number, number, number];
+  /** Optional CPU tool plane for the preview; never persisted in a stroke. */
+  projectionNormal?:readonly [number,number,number];
   direction: readonly [number, number, number];
   origin: readonly [number, number, number];
   simulationTime: number;
@@ -93,6 +96,7 @@ const TOOL_ORDER: readonly VolumeInteractionTool[] = [
   'ignition',
   'match',
   'water',
+  'breath',
   'liquid-fuel',
   'flamethrower',
 ];

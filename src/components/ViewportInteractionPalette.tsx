@@ -47,11 +47,13 @@ const TOOL_ITEMS: readonly {
   { id: 'ignition', label: 'Allumer', icon: 'flame', tip: 'Allumer un objet ou le carburant au sol' },
   { id: 'match', label: 'Allumette', icon: 'spark', tip: 'Allumette — Approcher une petite flamme VFX ; molette pour sa hauteur.' },
   { id: 'water', label: 'Eau', icon: 'droplet', tip: 'Eau — Étouffe visuellement — pas une extinction physique' },
+  { id: 'breath', label: 'Souffle', icon: 'wind', tip: 'Souffle — Glisser puis relâcher pour une impulsion visuelle de 0,4 s.' },
   { id: 'liquid-fuel', label: 'Carburant', icon: 'beaker', tip: 'Carburant — Déposer un film visible au sol. Il ne s’enflamme pas tout seul.' },
   { id: 'flamethrower', label: 'Lance', icon: 'spray', tip: 'Lance — Maintenir pour projeter un jet enflammé vers la cible.' },
 ] as const;
 
 function selectionActionLabel(tool:VolumeInteractionTool,label:string,active:boolean):string {
+  if(tool==='breath')return `Souffler à droite de ${label}`;
   if(tool!=='match')return `Appliquer à ${label}`;
   return active?'Retirer l’allumette':`Approcher de ${label}`;
 }

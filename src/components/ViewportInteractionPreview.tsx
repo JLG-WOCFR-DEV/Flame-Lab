@@ -27,7 +27,7 @@ export function useViewportInteractionPreview(
     const surface = surfaceRef.current, preview = rootRef.current, viewport = volumeRef.current;
     if (!surface || !preview || !viewport?.isReady()) { hidePreview(); return null; }
     const bounds = surface.getBoundingClientRect();
-    const hit = viewport.pickInteractionTarget(clientX, clientY);
+    const hit = tool==='breath'?viewport.pickBreathTarget(clientX,clientY):viewport.pickInteractionTarget(clientX, clientY);
     preview.hidden = false;
     preview.dataset.valid = hit ? 'true' : 'false';
     const projection = hit ? viewport.projectInteractionPreview(hit, radius) : null;

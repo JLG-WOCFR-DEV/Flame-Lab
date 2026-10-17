@@ -84,6 +84,21 @@
     }
   },
   "validation": {
+    "breath20261017": {
+      "method": "screen-drag-breath-v1",
+      "status": "native-directed-pulse-pointer-keyboard-bake-and-safe-cost-pass",
+      "buildId": "48a4dba9f6d752d7de8ccc5eb90899fd32f0478c1b0804c25137509069aedd71",
+      "runtimeSourceSha256": "d7e4905d0f0426aef16bde554add0dbfbbd623b62c89486f25a50270d971fbdf",
+      "checks": "project before/after, types, build and React Doctor23files pass; six historical A/A exact and three boards reviewed; final report review.json",
+      "source": "CPU selection-depth plane, release after six-pixel drag; authored impulse factory plus private directed-flow-pulse-v1 response integrated over 0.4 simulated second; old radial force semantics preserved",
+      "forces": "eight authored and transient slots total; recycle oldest transient only, full eight-author quota rejects gesture without mutation; shared with water steam",
+      "native": "three exact fixed-step control/gesture pairs at 3/5.4/6s, real drag at5.3; fields changed and source/camera preserved; cancel, blur, Alt/right camera, outside release, keyboard, separate settings and390px toolbar pass; zero gesture-time volume reads",
+      "bake": "fourteen native resources and directed-force/serial CPU state restored; presented image and twelve-step future fields exact; zero simulation reads during bake and no live copies",
+      "performance": "two consecutive10s windows, shared machine, presentation1279x852: before59.88fps/p9518.4ms/mean16.6818ms, active59.88/p9518.2/mean16.6802ms; repeated engine pulses after real pointer preparation, native gesture separately verified",
+      "formats": "scene10/autosave10/configuration1/bundle2/API10 unchanged; private transient gesture excluded from portable scene and recipe timeline",
+      "evidence": "artifacts/plan-codex-2026-10-16/4.5/",
+      "limits": "prescribed VFX; no source lifecycle extinction, authored timeline replay, physical coupling, other-profile or Windows/NVIDIA qualification; global flame look remains open"
+    },
     "waterSteam20261017": {
       "method": "visual-water-steam-v1",
       "status": "opt-in-native-water-envelope-steam-bake-and-safe-cost-pass",

@@ -174,6 +174,7 @@ import {
 } from './engine/volumeInteractionOps';
 import { attachVolumeAmbientEmberOps, volumeAmbientEmberOps } from './engine/volumeAmbientEmberOps';
 import { attachVolumeMatchOps, volumeMatchOps } from './engine/volumeMatchOps';
+import {attachVolumeBreathOps,volumeBreathOps} from './engine/volumeBreathOps';
 import { applyStudioBackdropScale, sanitizeStudioScale } from './studioBackdrop';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
@@ -536,6 +537,8 @@ class VolumeFireEngineImpl {
     this.interactionStrokeQueue = [];
     this.interactionSustainStroke = null;
     this.waterSteam = null;
+    this.breathSerial = 0;
+    this.breathPreparation = null;
     this.matchInteraction = null;
     this.matchPresentation = null;
     this.matchPreparation = null;
@@ -5415,6 +5418,7 @@ class VolumeFireEngineImpl {
     this.discardInteractionCapsules();
     this.waterSteam = null;
     this.transientFlowForces = [];
+    this.breathSerial = 0;
     this.resetInteractionParticles();
     invalidateFlameOpticalField(this);
     this.renderer.compute(this.clearFlamePass);
@@ -6327,6 +6331,7 @@ attachVolumeSimulationStepOps(VolumeFireEngineImpl);
 attachVolumeInteractionOps(VolumeFireEngineImpl);
 attachVolumeAmbientEmberOps(VolumeFireEngineImpl);
 attachVolumeMatchOps(VolumeFireEngineImpl);
+attachVolumeBreathOps(VolumeFireEngineImpl);
 
 /** Engine instance type including prototype-attached emitter/collision/diagnostic ops. */
 export type VolumeFireEngine = VolumeFireEngineImpl
@@ -6338,7 +6343,8 @@ export type VolumeFireEngine = VolumeFireEngineImpl
   & typeof volumeSimulationStepOps
   & typeof volumeInteractionOps
   & typeof volumeAmbientEmberOps
-  & typeof volumeMatchOps;
+  & typeof volumeMatchOps
+  & typeof volumeBreathOps;
 
 /** Constructible runtime engine with attached modular ops. */
 export const VolumeFireEngine = VolumeFireEngineImpl as unknown as {

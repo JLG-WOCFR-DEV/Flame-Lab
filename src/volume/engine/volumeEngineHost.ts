@@ -331,6 +331,12 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionPickPoint: THREE.Vector3;
   interactionPickBoxPoint: THREE.Vector3;
   interactiveMaterialsEnabled: boolean;
+  breathSerial:number;
+  breathPreparation?:Promise<boolean>|null;
+  prepareBreathInteraction():Promise<boolean>;
+  pickBreathTarget(x:number,y:number,anchor?:readonly [number,number,number]):import('../../interactions/interactionStroke').VolumeInteractionHit|null;
+  queueBreathImpulse(input:import('../../interactions/breathGesture').BreathImpulseRequest):import('../../interactions/breathGesture').BreathOutcome;
+  queueSelectionBreath(settings:import('../../interactions/interactionStroke').VolumeInteractionSettings):import('../../interactions/breathGesture').BreathOutcome;
   waterSteam?: import('../../interactions/waterSteam').WaterSteamState | null;
   fuelReactionActive: boolean;
   combustFuelPass: EngineAny;
@@ -539,7 +545,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   jacobiAB: EngineAny;
   jacobiBA: EngineAny;
   authoredFlowForces: import('../authoredFlowForces').AuthoredFlowForce[];
-  transientFlowForces?: import('../authoredFlowForces').AuthoredFlowForce[];
+  transientFlowForces?: import('../transientFlowForce').TransientFlowForce[];
   authoredFlowForceSlots: import('./volumeFlowForceOps').FlowForceHost['authoredFlowForceSlots'];
   uFlowForceActiveCount: EngineAny;
   uDt: { value: number };

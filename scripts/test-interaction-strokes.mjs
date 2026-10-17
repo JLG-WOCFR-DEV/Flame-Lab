@@ -30,12 +30,12 @@ assert.equal(InteractionHost.prototype.pickInteractionTarget, volumeInteractionO
 
 assert.deepEqual(
   volumeInteractionToolOrder(),
-  ['select', 'ignition', 'match', 'water', 'liquid-fuel', 'flamethrower'],
+  ['select', 'ignition', 'match', 'water', 'breath', 'liquid-fuel', 'flamethrower'],
 );
-assert.equal(nextInteractionToolIndex(0, 'ArrowLeft'), 5);
-assert.equal(nextInteractionToolIndex(5, 'ArrowRight'), 0);
+assert.equal(nextInteractionToolIndex(0, 'ArrowLeft'), 6);
+assert.equal(nextInteractionToolIndex(6, 'ArrowRight'), 0);
 assert.equal(nextInteractionToolIndex(2, 'Home'), 0);
-assert.equal(nextInteractionToolIndex(0, 'End'), 5);
+assert.equal(nextInteractionToolIndex(0, 'End'), 6);
 
 assert.deepEqual(sanitizeVolumeInteractionSettings({ radius: -3, amountPerSecond: Infinity }), {
   cameraShake: false,
@@ -184,7 +184,7 @@ for (const token of [
 }
 
 const toolItems = [...interactionPaletteSource.matchAll(/id: '([^']+)', label: '([^']+)', icon: '[^']+', tip: '([^']+)'/g)];
-assert.equal(toolItems.length, 6);
+assert.equal(toolItems.length, 7);
 for (const [, id, label, tip] of toolItems) {
   assert.ok(tip.toLocaleLowerCase('fr').includes(label.toLocaleLowerCase('fr')), `${id}: visible label stays in the accessible name`);
 }

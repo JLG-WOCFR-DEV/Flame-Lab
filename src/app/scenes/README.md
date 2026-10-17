@@ -1,4 +1,4 @@
-# Scènes décorées — C11
+# Scènes décorées — C11 / finition C13
 
 Le catalogue « Scènes » du studio ouvre `next.html?scene=piece` ou
 `next.html?scene=bougie`. Les liens recréent proprement le studio ; un changement
@@ -16,8 +16,7 @@ un id de scène explicite prime sur l'autosave et recale la caméra du catalogue
   l'origine du foyer : les bûches restent dégagées du canapé et de la table,
   et le mur arrière est derrière elles. Le décor déborde du volume fluide :
   seule sa portion dans ce volume est simulée. L'asset n'a pas de cheminée ;
-  quatre boîtes locales ajoutent les jambages, le linteau et l'âtre. Il s'agit
-  d'une cheminée ouverte visuelle, sans modèle de conduit ni tirage dédié.
+  `chimney.ts` et `decor.ts` l'ajoutent localement (voir ci-dessous).
 - `bougie-v1.gltf` : recette Bougie, échelle **[0,11 ; 0,088 ; 0,11]**, origine
   inchangée. La cire atteint **0,0572 m**, la mèche **0,06512 m**, ce qui aligne
   le modèle sur les sources existantes à 0,0585–0,068 m. Le rapport vertical
@@ -30,9 +29,32 @@ Le sol studio nommé `core/floor` est masqué pendant le décor et sa visibilit�
 initiale est restaurée à sa sortie. Les supports analytiques et les sources des
 recettes restent ceux du cœur. Les façades de coupe authored avec alpha nul
 sont masquées au rendu, mais **restent dans les meshes du masque**. Le plafond
-est rendu opaque pour que sa face inférieure et l'obstacle soient visibles ;
+est rendu opaque, avec une ouverture pour le conduit, pour que sa face
+inférieure et l'obstacle soient visibles ;
 la caméra est placée sous celui-ci. Aucune lecture GPU ni construction
 d'obstacles par frame.
+
+## Cheminée visuelle — C13
+
+Le linteau plein de C11 bloquait le centre du panache ; sa profondeur de 0,5 m
+laissait aussi passer la fumée devant le foyer. Les jambages couvrent maintenant
+0,9 m de profondeur. Le linteau (y=0,55–0,64 m) forme quatre parois autour d'une
+ouverture de **0,76 × 0,76 m**, centrée en [0 ; y ; -0,02]. Une hotte creuse se
+resserre jusqu'à y=1,02 m vers un conduit intérieur de **0,34 × 0,34 m**, centré
+en [0 ; y ; -0,03]. Ses parois de 7 cm montent à **1,90 m**, au-delà de la sortie
+ouverte du domaine Bois (1,8 m). Aucun bouchon horizontal n'est ajouté.
+
+Le plafond authored est remplacé en mémoire par quatre panneaux fermés autour
+de la même ouverture. Chaque panneau et chaque paroi est un mesh fermé distinct,
+dans le rendu et dans le masque : fusionner les boîtes jointives ferait passer
+le voxeliseur en coque non manifold. Le matériau, sa teinte et les transformations
+du plafond sont conservés ; l'ancienne géométrie est libérée immédiatement.
+
+La recette Bois et son domaine **0,9 × 1,8 × 0,9 m** suffisent aux vérifications
+C13 décrites ci-dessous ; aucun agrandissement ni nouvelle recette n'est ajouté.
+Le tier conserve son budget de cellules et la sortie se fait au sommet du domaine.
+Il s'agit d'un guidage visuel par obstacles statiques, sans tirage calibré ni
+validation de conservation. Le retour aux recettes enlève le décor et son masque.
 
 ## Propriété, annulation, validation
 
@@ -44,18 +66,45 @@ application du résultat. Sortie, erreur, démontage et pagehide libèrent le d�
 Les ressources partagées ne sont détruites qu'une fois. Aucun nouveau device.
 
 - `npm run app:check` : tests CPU, assets réels, occupation du plafond dans les
-  quatre tiers, annulation et réponses obsolètes, erreurs et propriété.
+  quatre tiers, passage libre de largeur finie depuis le foyer jusqu'au sommet,
+  parois de hotte/conduit, budget ≤40 meshes et ≤512 triangles, annulation et
+  réponses obsolètes, erreurs et propriété.
 - `node --experimental-strip-types scripts/test-app-scenes.mjs --browser` :
-  vérification WebGPU Chrome visible, serveur Portly C11 préalable sur 5211 ;
+  vérification WebGPU Chrome visible, serveur Portly C13 préalable sur 5213 ;
   `APP_URL` permet une autre URL du studio. Captures et rapport dans
-  `artifacts/refonte/C11/`. Le banc `core.html` reste inchangé.
+  `artifacts/refonte/C13/`. Le banc `core.html` reste inchangé. Le test s'arrête
+  à 6 puis 18 secondes simulées en M, puis à 18 secondes en S. Il relit un seul
+  plan XY de suie GPU par tier, animation arrêtée, pour contrôler sa présence
+  dans la hotte et dans le conduit sous/au-dessus du plafond. Ces deux lectures
+  sont explicites et propres à `--browser`, sans branchement produit.
 
 L'occupation CPU du plafond ne prouve pas à elle seule que la fumée GPU vient
 y buter. Cette observation visuelle doit être consignée après lecture des
 captures ; aucune mesure de performance ni validation physique n'est déduite
 des tests CPU.
 
-## Observation native du 17 octobre 2026
+## Vérification native C13 du 17 octobre 2026
+
+Chrome **155.0.8059.82**, WebGPU natif sur Mac, onglet visible, 1280 × 900,
+DPR 1, serveur Portly C13 sur 5213. Captures avant/après à 6 et 18 secondes
+simulées dans `artifacts/refonte/C13/` : le rectangle au-dessus du foyer n'est
+plus visible dans le cadrage du catalogue. La hotte et le conduit sont opaques ;
+ces images seules ne montrent donc pas le transport à l'intérieur du conduit.
+
+Le contrôle GPU ponctuel à 18 secondes trouve de la suie dans les trois régions
+intérieures : hotte (y=0,68–0,98), conduit sous plafond (1,05–1,30) et au-dessus
+(1,44–1,75). Moyenne du proxy de suie au-dessus du plafond : **1,773 en M**,
+**1,327 en S** ; détails des cellules et maxima dans `browser-report.json`.
+Cela confirme la présence de fumée dans le conduit pour ces états capturés,
+sans quantifier son débit ni garantir l'absence de toute fuite.
+
+La campagne passe aussi M → S, le retour aux recettes/au sol analytique,
+le rechargement Bougie, l'affichage à 375 × 812 et le retour à Bougie analytique.
+Aucune erreur console/page ; pic d'un seul device vivant. Aucun test GPU en
+L/XL, aucune mesure de performance et aucune qualification Windows/NVIDIA.
+Les contrôles de passage et d'occupation L/XL restent CPU uniquement.
+
+## Observation historique C11 du 17 octobre 2026
 
 Chrome 155.0.8059.82, WebGPU natif, onglet visible : les deux décors ont été
 chargés et capturés (`piece-M.png` après 6 s simulées, `bougie-S.png` après 3 s,

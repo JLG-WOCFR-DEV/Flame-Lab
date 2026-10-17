@@ -18,7 +18,7 @@ export interface StudioScene {
 
 /** Transform rationale and limits: README.md alongside this catalogue. */
 export const STUDIO_SCENES: readonly StudioScene[] = [
-  { id: 'piece', label: 'Pièce avec cheminée', description: 'Feu de bois dans une pièce en coupe, plafond obstacle visuel.',
+  { id: 'piece', label: 'Pièce avec cheminée', description: 'Feu de bois visuel, hotte creuse et conduit ouvert à travers le plafond.',
     asset: '/scene-library/piece-v2.gltf', preset: 'bois', scale: [0.45, 0.45, 0.45], position: [-0.81, -0.054, 0.5625],
     camera: { position: [0.65, 1.2, 3.3], target: [-0.45, 0.58, 0.25], fov: 48 } },
   { id: 'bougie', label: 'Bougie sur table', description: 'Une flamme calme sur une table en bois.',

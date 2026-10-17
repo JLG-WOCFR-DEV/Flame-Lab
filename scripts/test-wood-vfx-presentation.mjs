@@ -31,6 +31,10 @@ try {
   ops.syncWoodVfxSources(host);
   assert.ok(host.woodVfxPresentation instanceof WoodVfxPresentation);
   const cloneGeometry = mesh.geometry, clones = mesh.material.slice(-2);
+  assert(cloneGeometry.groups.every(group=>mesh.material[group.materialIndex??0]),'Every unselected face keeps a valid material after singleton-to-array remapping');
+  root.updateMatrixWorld(true);
+  const faceRay=new THREE.Raycaster(new THREE.Vector3(0,3,0),new THREE.Vector3(0,-1,0));
+  assert.doesNotThrow(()=>faceRay.intersectObject(mesh,false),'Raycasting an unselected cap/face cannot dereference an undefined material');
   assert.notEqual(cloneGeometry, geometry, 'Group material remapping never mutates shared geometry');
   assert.deepEqual(cloneGeometry.attributes.position.array, originalPositions);
   assert.equal(sibling.geometry, geometry); assert.equal(sibling.material, base);

@@ -84,6 +84,20 @@
     }
   },
   "validation": {
+    "smallChallenges20261017": {
+      "method": "fixed-step-cpu-small-challenges-v1",
+      "status": "native-three-games-persistence-rollback-active-bake-and-safe-cost-pass",
+      "buildId": "d5beec2e7ac2471fd743b756f51a8339ccd753cc1ebf3bda4b7591c72455b0ec",
+      "runtimeSourceSha256": "9b6d40b32607b44a911eb5089860abc0c4840456fc9f78328ad407122c32cad6",
+      "checks": "project before/after, types, build and React Doctor28files pass; hidden Presentation win persists, final six old A/A exact and three-scene board viewed; review.json",
+      "scenes": "three independent built-in logs, water fire with2s warmup then strict<10s simulation, finite crate with never-lit protected teapot; original four-log Bois asset unchanged",
+      "native": "three pointer wins, protected teapot failure,3of3 after reload without active attempt, injected preparation failure rollback, keyboard and390px actual-viewport layout pass; no normal volume reads",
+      "bake": "live attempt and serial restored, presented image and twelve-step future exact;12 textures and3 buffers released, no simulation reads during bake",
+      "performance": "two10s same-scene workbench windows879x782, shared machine: neutral59.88fps/p9518.4ms/mean16.67917ms, observer and UI active59.88/p9518.3/mean16.68333ms; zero volume reads",
+      "persistence": "three bounded local best tick counts in challenge-progress:v1; private attempts excluded from scene11/autosave11/configuration1/bundle2/API10",
+      "evidence": "artifacts/plan-codex-2026-10-16/4.8/",
+      "limits": "prescribed VFX, no combustion or physical extinction; full viewport, global flame look, other profiles and Windows/NVIDIA remain open"
+    },
     "fireAudio20261017": {
       "method": "cpu-envelope-procedural-fire-audio-v1",
       "status": "native-signal-controls-persistence-autorun-and-safe-cost-pass",

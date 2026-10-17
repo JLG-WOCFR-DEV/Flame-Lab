@@ -107,6 +107,10 @@ export class WoodVfxPresentation {
       let originalGeometry:THREE.BufferGeometry | null=null;
       if(mesh.geometry.groups.length) {
         const geometry=mesh.geometry.clone(), replacement=[...bases];
+        // A singleton material originally covers every group, even when a
+        // built-in geometry carries cap/face indices 1..N. Preserve that
+        // coverage before switching the mesh to an explicit material array.
+        if(!Array.isArray(original))for(const group of geometry.groups)group.materialIndex=0;
         for(const [index,item] of groups) {
           const group=geometry.groups[index];
           if(!group) continue;

@@ -691,6 +691,7 @@ export const volumeEmitterSceneOps = {
     this.transientFlowForces=[];
     this.breathSerial=0;
     this.burstProcessedTick=-1;
+    this.challengeRun=null;
     this.emitterLoadGeneration += 1;
     safeDispose(this.dragControls);
     this.dragControls = undefined;

@@ -30,7 +30,7 @@ async function observe(c,saveFields=false){const e=c.engine,fields={},payloads=[
  const session=await e.exportSceneSessionSnapshot({includeFields:false}),floor=session.visualFloorStain;
  const {savedAt:wallSavedAt,...logicalDocument}=session.document;
  const cpu={time:e.simulationTime,controls:e.controlsSnapshot,camera:e.getCameraPose(),document:logicalDocument,wood:session.woodVfx??null,
-  waterSteam:e.waterSteam??null,transientForces:e.transientFlowForces??[],breathSerial:e.breathSerial??0,burstProcessedTick:e.burstProcessedTick??-1,steamAppearance:e.steamAppearanceSlots?.map(s=>({position:s.positionRadius.value.toArray(),strength:s.strength.value}))??[],steamActive:e.uSteamActiveCount?.value??0,
+  waterSteam:e.waterSteam??null,transientForces:e.transientFlowForces??[],breathSerial:e.breathSerial??0,burstProcessedTick:e.burstProcessedTick??-1,challengeRun:e.challengeRun??null,challengeSerial:e.challengeSerial??0,steamAppearance:e.steamAppearanceSlots?.map(s=>({position:s.positionRadius.value.toArray(),strength:s.strength.value}))??[],steamActive:e.uSteamActiveCount?.value??0,
   floor:floor?{fuel:await hash(floor.fuel),heat:await hash(floor.heat),water:await hash(floor.water),stock:e.getEmitterSceneInfo().emitters.map(r=>r.floorFilmStockFraction??null)}:null,
   floorPresentation:e.floorFilmPresentation?{rgba:await hash(e.floorFilmPresentation.rgba),initial:await hash(e.floorFilmPresentation.initial),position:e.floorFilmPresentation.overlay.position.toArray(),quaternion:e.floorFilmPresentation.overlay.quaternion.toArray(),scale:e.floorFilmPresentation.overlay.scale.toArray()}:null,
   fuelReaction:e.fuelReactionActive,flameReady:e.flameFieldReady,optical:e.uFlameOpticalActive.value,hybrid:e.hybridBudget,

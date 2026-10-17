@@ -22,6 +22,7 @@ export const volumeSimulationStepOps = {
     // Fixtures without authored slots keep the historical scheduler host contract.
     if (this.authoredFlowForceSlots) syncAuthoredFlowForces(this, this.simulationTime, SIMULATION_STEP);
     advanceWoodVfxSources(this, SIMULATION_STEP);
+    if(this.advanceChallengeStep)this.advanceChallengeStep();
     this.advanceVisualFloorFilm(SIMULATION_STEP);
     const floorFilmPending = this.prepareFloorFilmGasEmission();
     // CPU-derived hot-stock predicate; refresh before every shared submit so

@@ -3,6 +3,7 @@ import {sanitizeVolumeInteractionSettings} from '../../interactions/interactionS
 import {createWaterSteamState,createSteamPuff,pruneSteamPuffs,steamImpulse,STEAM_INTERVAL,WATER_STEAM_METHOD} from '../../interactions/waterSteam.ts';
 import {queueTransientFlowForce} from './volumeFlowForceOps.ts';
 import {syncSteamAppearance} from './volumeSteamAppearance.ts';
+import {noteChallengeWater} from '../../challenges/challengeModel.ts';
 import type {VolumeEngineCoreHost,VolumeEmitterRecord} from './volumeEngineHost';
 
 function touches(record:VolumeEmitterRecord,point:readonly number[],radius:number):boolean {
@@ -34,6 +35,7 @@ export function advanceWaterSteam(host:VolumeEngineCoreHost,dt:number):boolean {
    const active=host.controlsSnapshot.emissionEnabled&&record.envelope>0&&record.lifecycle!=='off';
    hot ||= active&&record.settings.temperature>.2 || Boolean(record.woodVfxState?.logs.some(log=>log.heat>.1));
    if(!active)continue;
+   if(!host.bakeCaptureInProgress)noteChallengeWater(host.challengeRun??null,record.id);
    const envelope=Math.max(0,record.envelope-amount*Math.min(dt,1/30)*2.5);
    host.applyEmitterLifecycleRuntime(record,{state:envelope>0?'extinguishing':'off',envelope});
    host.updateEmitterUniforms(record);

@@ -1,4 +1,6 @@
 import { createSourceRecipeSnapshot, sourceRecipeEntry, sourceRecipeCamera, type SourceRecipeId } from '../workbench/sourceRecipes';
+import {createChallengeSnapshot,challengeCamera} from '../challenges/challengeScenes';
+import {CHALLENGES,type ChallengeId} from '../challenges/challengeModel';
 import {
   useCallback,
   useEffect,
@@ -164,6 +166,8 @@ export interface VolumeSceneWorkspaceActions {
   applyEffectRecipe(entry: EffectLibraryEntry, controls: VolumeControls): Promise<boolean>;
   applySceneLibrary(id: SceneLibraryId, preparation?: SceneLibraryPreparation): Promise<boolean>;
   applySourceRecipe(id: SourceRecipeId): Promise<boolean>;
+  applyChallenge(id:ChallengeId):Promise<boolean>;
+  beginChallenge():boolean;
   startSourceRecipe(): void;
   startSceneLibrary(): void;
   restoreDefaults(): Promise<void>;
@@ -471,6 +475,7 @@ export function useVolumeSceneWorkspace({
     snapshot: VolumeSceneSessionSnapshot,
     message: string,
     importOutcome = false,
+    beforeFinish?: (viewport:VolumeFireViewportHandle)=>Promise<void>,
   ): Promise<'direct' | 'deferred'> => {
     await persistVolumeSnapshotAssets(snapshot);
     if (!operationIsCurrent(operationId)) return 'deferred';
@@ -491,6 +496,7 @@ export function useVolumeSceneWorkspace({
     ) {
       const info = await viewport.restoreSceneSnapshot(snapshot);
       if (!operationIsCurrent(operationId)) return 'direct';
+      if(beforeFinish){await beforeFinish(viewport);if(!operationIsCurrent(operationId))return 'direct';}
       setEmitterScene(info);
       setPendingRestore(null);
       cachedSnapshotRef.current = withoutVolumeFieldSnapshot(snapshot);
@@ -500,6 +506,7 @@ export function useVolumeSceneWorkspace({
       return 'direct';
     }
 
+    if(beforeFinish)throw new Error('Le volume a changé pendant la préparation.');
     queueSnapshotForMount(operationId, snapshot, message, importOutcome);
     return 'deferred';
   }, [
@@ -1282,6 +1289,32 @@ export function useVolumeSceneWorkspace({
   }, [beginSceneOperation, captureCurrentScene, failSceneOperation, finishSceneOperation, isBusy,
     operationIsCurrent, recordLogicalHistory, restoreSnapshot, viewportRef]);
 
+  const applyChallenge=useCallback(async(id:ChallengeId):Promise<boolean>=>{
+    if(isBusy()||liveRef.current.backend!=='volume3d'||!viewportRef.current?.isReady())return false;
+    const definition=CHALLENGES.find(item=>item.id===id);if(!definition)return false;
+    const operationId=beginSceneOperation(`Préparation du défi : ${definition.title}…`);let previous:VolumeSceneSessionSnapshot|null=null;let changed=false;
+    try{
+      const snapshot=createChallengeSnapshot(id,DEFAULT_VOLUME_CONTROLS,liveRef.current.quality,FLAME_LAB_VERSION);
+      previous=await captureCurrentScene(false,'reset');if(!operationIsCurrent(operationId))return false;
+      recordLogicalHistory(`Préparer le défi ${definition.title}`,`challenge:${id}`,0,true);changed=true;
+      await restoreSnapshot(operationId,snapshot,'Défi prêt · clique sur Commencer.',false,async viewport=>{
+        await viewport.prepareInteractiveMaterials();if(!operationIsCurrent(operationId))return;
+        if(viewportRef.current!==viewport)throw Error('Le volume a changé.');
+        if(!viewport.prepareChallenge(id))throw Error('Les états visuels du défi ne sont pas disponibles.');
+        const camera=challengeCamera(id);viewport.applyCameraPose(camera);seedRecipeCameraBookmarkA(camera);
+      });
+      return sceneOperationIdRef.current===operationId;
+    }catch(error){
+      if(!operationIsCurrent(operationId))return false;
+      if(changed&&previous){try{await restoreSnapshot(operationId,previous,'Scène précédente restaurée · champs réinitialisés.');return false;}catch{/* Preserve the original failure. */}}
+      failSceneOperation(operationId,error,'Impossible de préparer le défi.');return false;
+    }
+  },[beginSceneOperation,captureCurrentScene,failSceneOperation,isBusy,operationIsCurrent,recordLogicalHistory,restoreSnapshot,viewportRef]);
+  const beginChallenge=useCallback(()=>{
+    if(isBusy()||!viewportRef.current?.beginChallenge())return false;
+    setControls(current=>({...current,paused:false,emissionEnabled:true}));return true;
+  },[isBusy,setControls,viewportRef]);
+
   const applySourceRecipe = useCallback(async (id: SourceRecipeId): Promise<boolean> => {
     if (isBusy() || liveRef.current.backend !== 'volume3d' || !viewportRef.current?.isReady()) return false;
     const entry = sourceRecipeEntry(id);
@@ -1412,6 +1445,8 @@ export function useVolumeSceneWorkspace({
     applyEffectRecipe,
     applySceneLibrary,
     applySourceRecipe,
+    applyChallenge,
+    beginChallenge,
     startSourceRecipe,
     startSceneLibrary,
     restoreDefaults,
@@ -1423,6 +1458,8 @@ export function useVolumeSceneWorkspace({
     applyEffectRecipe,
     applySceneLibrary,
     applySourceRecipe,
+    applyChallenge,
+    beginChallenge,
     startSourceRecipe,
     startSceneLibrary,
     changeBackend,

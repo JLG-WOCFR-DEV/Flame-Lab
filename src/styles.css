@@ -6821,3 +6821,23 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
 .presentation-fire-audio { position:absolute; top:58px; left:12px; z-index:40; padding:4px; background:rgba(12,12,16,.75); border:1px solid var(--fl-border); border-radius:12px; }
 .presentation-fire-audio button { min-height:32px; border:0; border-radius:8px; color:var(--fl-text); background:transparent; cursor:pointer; }
 .presentation-fire-audio button:focus-visible { outline:2px solid var(--fl-accent); outline-offset:2px; }
+
+.viewport-challenges { position:absolute; top:12px; right:12px; z-index:9; max-width:calc(100% - 24px); color:var(--fl-text); font-size:12px; pointer-events:none; }
+.viewport-challenges>summary { min-height:36px; padding:9px 12px; border:1px solid var(--fl-border-strong); border-radius:var(--fl-radius-md); background:var(--fl-surface); cursor:pointer; pointer-events:auto; }
+.viewport-challenges>summary span { margin-left:10px; color:var(--fl-text-muted); font-variant-numeric:tabular-nums; }
+.viewport-challenges[open] { width:300px; }
+.viewport-challenges__panel { max-height:var(--challenge-panel-height,min(440px,calc(100vh - 420px))); overflow:auto; padding:16px; margin-top:6px; border:1px solid var(--fl-border-strong); border-radius:var(--fl-radius-md); background:var(--fl-surface); pointer-events:auto; }
+.viewport-challenges h2 { font-size:16px; margin:0 0 8px; }.viewport-challenges h3 { font-size:13px; line-height:1.4; margin:0 0 6px; }
+.viewport-challenges p { line-height:1.5; margin:6px 0 10px; color:var(--fl-text-muted); }
+.viewport-challenges ol { list-style:none; margin:0; padding:0; }.viewport-challenges li { padding:12px 0; border-bottom:1px solid var(--fl-border); }
+.viewport-challenges li[data-completed='true'] h3 span { color:var(--fl-ok); }
+.viewport-challenges button { min-height:36px; border:1px solid var(--fl-accent-border); border-radius:var(--fl-radius-sm); padding:7px 12px; background:var(--fl-accent-soft); color:var(--fl-text); font:inherit; cursor:pointer; }
+.viewport-challenges button:disabled { opacity:.5; cursor:default; }.viewport-challenges button:hover:not(:disabled) { border-color:var(--fl-accent); }
+.viewport-challenges summary:focus-visible,.viewport-challenges button:focus-visible { outline:2px solid var(--fl-accent); outline-offset:3px; }
+.viewport-challenges small { display:block; color:var(--fl-text-muted); line-height:1.5; margin-top:8px; }
+.viewport-challenges__attempt { margin:14px 0; padding:12px; border:1px solid var(--fl-border-strong); border-radius:var(--fl-radius-md); background:var(--fl-surface-raised); }
+.viewport-challenges__attempt[data-phase='won'] { border-color:var(--fl-ok); }.viewport-challenges .challenge-success { color:var(--fl-ok); animation:challenge-complete .28s ease-out; }
+.viewport-challenges[data-phase='won']>summary { border-color:var(--fl-ok); animation:challenge-complete .28s ease-out; }
+@keyframes challenge-complete { from { opacity:.6; transform:scale(.98); } to { opacity:1; transform:scale(1); } }
+@media (max-width:700px) { .viewport-challenges { top:108px; } }
+@media (prefers-reduced-motion:reduce) { .viewport-challenges .challenge-success,.viewport-challenges[data-phase='won']>summary { animation:none; } }

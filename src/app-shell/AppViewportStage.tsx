@@ -18,6 +18,7 @@ import { ViewportToolbar } from '../components/ViewportToolbar';
 import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
 import {ViewportBurstControl} from '../components/ViewportBurstControl';
 import {ViewportFireAudio} from '../components/ViewportFireAudio';
+import {ViewportChallenges} from '../components/ViewportChallenges';
 import {useFireAudio} from '../audio/useFireAudio';
 import { ViewportInteractionSurface } from '../components/ViewportInteractionSurface';
 import { PresentationCaptureControls } from '../components/PresentationCaptureControls';
@@ -294,6 +295,8 @@ export function AppViewportStage({
   const [planarResolution, setPlanarResolution] = useState(768);
   const [liquidScene, setLiquidScene] = useState(createBasinScene);
   const [interactionTool, setInteractionTool] = useState<VolumeInteractionTool>('select');
+  const [challengeLayout,setChallengeLayout]=useState(0);
+  const beginChallengeLayout=useCallback(()=>setChallengeLayout(value=>value+1),[]);
   const [burstPreparing,setBurstPreparing]=useState(false);
   const [burstNotice,setBurstNotice]=useState<{id:string;message:string}|null>(null);
   const [interactionSettings, setInteractionSettings] = useState<VolumeInteractionSettings>(
@@ -619,6 +622,7 @@ export function AppViewportStage({
         )}
       </Suspense>
       <div className="viewport-backdrop-pattern" aria-hidden="true" />
+      {isVolume&&LOCAL_VISUAL_INTERACTIONS_ENABLED&&<ViewportChallenges volumeRef={volumeViewportRef} actions={actions} hidden={presentationActive||welcome?.active} disabled={operationBlocksSurface||interactionPreparing} onToolChange={changeInteractionTool} onBegin={beginChallengeLayout}/>}
 
       {isVolume && presentationActive && !welcome?.active && status.phase === 'ready' && (
         <div className="presentation-fire-audio"><ViewportFireAudio audio={fireAudio}/></div>
@@ -750,6 +754,8 @@ export function AppViewportStage({
 
       {isVolume && !presentationActive && (
         <VolumeEmitterLayers
+          key={challengeLayout}
+          initiallyCollapsed={challengeLayout>0}
               audienceMode={audienceMode}
           scene={state.emitterScene}
           busy={operation.busy.any || status.phase !== 'ready'}

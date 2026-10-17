@@ -14,6 +14,8 @@ const CPU_KEYS = [
   'waterSteam', 'transientFlowForces',
   'breathSerial',
   'burstProcessedTick',
+  'challengeRun',
+  'challengeSerial',
   'interactionVelocityPending', 'interactionCapsuleCount', 'interactionCapsuleDeferredPointCount',
   'interactionCapsuleUploadRevision', 'interactionCapsuleDispatchCount', 'interactionCapsuleAppliedPointCount',
   'ambientEmberStates', 'interactionParticleSpawnedCount', 'interactionParticleRecycledCount',

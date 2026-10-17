@@ -90,6 +90,9 @@ function limitedMachineHint(quality: VolumeQuality): string {
 }
 
 export interface VolumeFireViewportHandle {
+  prepareChallenge:(id:import('../challenges/challengeModel').ChallengeId)=>boolean;
+  beginChallenge:()=>boolean;
+  getChallengeState:()=>import('../challenges/challengeModel').ChallengeRun|null|undefined;
   getFireAudioActivity:()=>import('../audio/fireAudio').FireAudioActivity|null;
   setFlameOptions: (options: Partial<import('../volume/engine/volumeFlameOps').FlameRuntimeOptions>) => import('../volume/engine/volumeFlameOps').FlameRuntimeOptions | null;
   setFlameRenderOptions: (options: Partial<import('../volume/flameOptics').FlameRenderOptions>) => import('../volume/flameOptics').FlameRenderOptions | null;
@@ -297,6 +300,9 @@ function useVolumeFireRuntime({
   useEffect(() => { allowFallbackLowQualityRef.current = allowFallbackLowQuality; }, [allowFallbackLowQuality]);
 
   useImperativeHandle(forwardedRef, (): VolumeFireViewportHandle => ({
+    prepareChallenge:id=>engineRef.current?.prepareChallenge(id)??false,
+    beginChallenge:()=>engineRef.current?.beginChallenge()??false,
+    getChallengeState:()=>engineRef.current?.getChallengeState(),
     getFireAudioActivity:()=>{
       const engine=engineRef.current;
       if(!engine||engine.disposed||engine.gpuDeviceLost||engine.bakeCaptureInProgress||engine.snapshotCaptureInProgress||rigidMotionCampaignPromiseRef.current)return null;

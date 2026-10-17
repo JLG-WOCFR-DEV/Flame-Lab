@@ -335,6 +335,12 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactiveMaterialsEnabled: boolean;
   breathSerial:number;
   burstProcessedTick:number;
+  challengeRun:import('../../challenges/challengeModel').ChallengeRun|null;
+  challengeSerial:number;
+  prepareChallenge(id:import('../../challenges/challengeModel').ChallengeId):boolean;
+  beginChallenge():boolean;
+  getChallengeState():import('../../challenges/challengeModel').ChallengeRun|null|undefined;
+  advanceChallengeStep():void;
   bakeCaptureInProgress?:boolean;
   burstPreparation?:Promise<boolean>|null;
   burstPreparedPool?:import('../../interactions/interactionParticlePool').InteractionParticlePoolModel|null;

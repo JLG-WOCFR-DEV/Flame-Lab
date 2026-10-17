@@ -21,6 +21,7 @@ const PRIMITIVES: Array<{ shape: PrimitiveShape; label: string }> = [
 ];
 
 export interface VolumeEmitterLayersProps {
+  initiallyCollapsed?:boolean;
   scene: VolumeEmitterSceneInfo;
   audienceMode?: 'creation' | 'lab';
   onSelect: (emitterId: string) => void;
@@ -56,6 +57,7 @@ function loadOpen(): boolean {
 
 /** Translucent left overlay: add / pick / ignite emitters. Not a compositing stack. */
 export function VolumeEmitterLayers({
+  initiallyCollapsed=false,
   scene,
   onSelect,
   onIgnite,
@@ -76,7 +78,7 @@ export function VolumeEmitterLayers({
   onStartSourceRecipe,
   onStartScene,
 }: VolumeEmitterLayersProps) {
-  const [open, setOpen] = useState(loadOpen);
+  const [open, setOpen] = useState(()=>initiallyCollapsed?false:loadOpen());
   const panelToggleRef = useRef<HTMLButtonElement | null>(null);
   const focusPanelToggleRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);

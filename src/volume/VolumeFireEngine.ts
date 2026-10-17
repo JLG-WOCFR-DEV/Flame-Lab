@@ -176,6 +176,7 @@ import { attachVolumeAmbientEmberOps, volumeAmbientEmberOps } from './engine/vol
 import { attachVolumeMatchOps, volumeMatchOps } from './engine/volumeMatchOps';
 import {attachVolumeBreathOps,volumeBreathOps} from './engine/volumeBreathOps';
 import {attachVolumeBurstOps,volumeBurstOps} from './engine/volumeBurstOps';
+import {attachVolumeChallengeOps,volumeChallengeOps} from './engine/volumeChallengeOps';
 import {burstFlash} from '../interactions/burstTimeline';
 import { applyStudioBackdropScale, sanitizeStudioScale } from './studioBackdrop';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
@@ -542,6 +543,8 @@ class VolumeFireEngineImpl {
     this.breathSerial = 0;
     this.breathPreparation = null;
     this.burstProcessedTick=-1;
+    this.challengeRun=null;
+    this.challengeSerial=0;
     this.burstPreparation=null;
     this.burstPreparedPool=null;
     this.matchInteraction = null;
@@ -5440,6 +5443,7 @@ class VolumeFireEngineImpl {
     this.transientFlowForces = [];
     this.breathSerial = 0;
     this.burstProcessedTick=-1;
+    this.challengeRun=null;
     this.resetInteractionParticles();
     invalidateFlameOpticalField(this);
     this.renderer.compute(this.clearFlamePass);
@@ -6354,6 +6358,7 @@ attachVolumeAmbientEmberOps(VolumeFireEngineImpl);
 attachVolumeMatchOps(VolumeFireEngineImpl);
 attachVolumeBreathOps(VolumeFireEngineImpl);
 attachVolumeBurstOps(VolumeFireEngineImpl);
+attachVolumeChallengeOps(VolumeFireEngineImpl);
 
 /** Engine instance type including prototype-attached emitter/collision/diagnostic ops. */
 export type VolumeFireEngine = VolumeFireEngineImpl
@@ -6367,7 +6372,8 @@ export type VolumeFireEngine = VolumeFireEngineImpl
   & typeof volumeAmbientEmberOps
   & typeof volumeMatchOps
   & typeof volumeBreathOps
-  & typeof volumeBurstOps;
+  & typeof volumeBurstOps
+  & typeof volumeChallengeOps;
 
 /** Constructible runtime engine with attached modular ops. */
 export const VolumeFireEngine = VolumeFireEngineImpl as unknown as {

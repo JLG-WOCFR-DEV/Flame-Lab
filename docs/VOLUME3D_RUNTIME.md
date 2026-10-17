@@ -483,3 +483,7 @@ sans supprimer ces forces. Le lifecycle source ne change pas. Explosion,
 ## Son du feu optionnel
 
 Le [son procédural](FIRE_AUDIO.md) suit les enveloppes CPU et la Lance après un geste utilisateur ; bouton de coupure et volume indépendants, préférences locales. Campagnes/autorun silencieux, aucune lecture GPU ou modification de scène. Le clip actuel reste sans son.
+
+## Petits défis
+
+Le [panneau Défis](CHALLENGES.md) charge trois scènes en primitives intégrées : trois bûches indépendantes, foyer à étouffer en moins de dix secondes de simulation, caisse à consumer en préservant la théière. Conditions CPU au pas fixe, progression locale et mouvement réduit ; aucune lecture de volume pour juger la réussite. Les tentatives ne sont pas sérialisées dans les documents de scène.

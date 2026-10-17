@@ -51,6 +51,12 @@ export interface FlameCoreMetrics {
   dims: readonly [number, number, number];
   preset: PresetId;
   quality: Readonly<QualityState>;
+  /**
+   * CPU activity estimate for audio/UI, no readback. `fire`: emitted fuel
+   * power relative to the recipe's own sources (1 = recipe at rest, up to 2
+   * with tools); `jet`: 1 while a fuel-projecting tool is held.
+   */
+  activity: { fire: number; jet: number };
 }
 
 /** Camera pose stored in scene documents. */
@@ -172,7 +178,7 @@ export class FlameCore {
 
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
-      dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState,
+      dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0 },
     };
     this.build(getPreset(options.preset ?? 'bois'));
 
@@ -597,6 +603,7 @@ export class FlameCore {
       simulationTime: this.solver.simulationTime,
       dispatchesPerStep: this.solver.dispatchesPerStep,
       quality: this.qualityState,
+      activity: this.activity(),
     };
     this.metrics.fps = this.metrics.frameIntervalMs > 0 ? 1000 / this.metrics.frameIntervalMs : 0;
     for (const listener of this.listeners) listener(this.metrics);
@@ -611,6 +618,14 @@ export class FlameCore {
   private renderVolume(): void {
     this.volume.jitterFrozen = this.motionPreference.matches;
     this.volume.render(this.solver.simulationTime);
+  }
+
+  private activity(): { fire: number; jet: number } {
+    const rest = this.preset.brushes.reduce((sum, brush) => sum + estimateBrushPower(brush), 0);
+    const tools = this.toolBrushes.reduce((sum, brush) => sum + estimateBrushPower(brush), 0);
+    const fire = rest > 0 ? Math.min(2, (rest + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
+    const held = this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz');
+    return { fire: Number.isFinite(fire) ? fire : 0, jet: held ? 1 : 0 };
   }
 
   /** CPU estimate: emitted fuel power × gain × flicker. No readback. */

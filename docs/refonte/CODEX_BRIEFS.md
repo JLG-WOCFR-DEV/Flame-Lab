@@ -277,6 +277,19 @@
 2. Sorties : JSON brut dans `artifacts/refonte/C12/`, et un tableau de synthèse dans le journal avec les conditions (machine partagée, versions).
 3. Ne modifier aucun code de cœur ni d'application. Si une recette passe sous 55 fps médians en M, le noter comme constat avec ses chiffres, sans tenter de le corriger.
 
+## Lot C13 — Finition des scènes et de la cheminée (à planifier)
+
+**Constat de l'orchestrateur (17/10).**
+- Le décor « Pièce avec cheminée » (C11) n'a ni hotte ni conduit au-dessus du linteau (0,64 m).
+- La fumée bute sous le plafond (1,35 m) et s'étale jusqu'aux bords du domaine de la recette `bois` (0,9 m de large) : on voit un rectangle aux arêtes nettes.
+
+**Fichiers.** `src/app/scenes/**`, `scripts/test-app-scenes.mjs`.
+
+**À faire.**
+1. Ajouter au décor une hotte et un conduit, inclus dans le masque d'obstacles, et vérifier que la fumée s'y engage.
+2. Si nécessaire, une recette de scène dédiée, avec un domaine plus large ou plus haut, aspect compris (le tier reste un budget de cellules).
+3. Captures avant/après.
+
 ## Lot C8 — Bascule par défaut (après validation utilisateur seulement)
 
 Ne pas lancer avant l'accord explicite de l'utilisateur sur C2 et C3.

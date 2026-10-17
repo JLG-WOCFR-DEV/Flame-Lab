@@ -10,7 +10,7 @@ import { createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { voxelizeObstacles } from '../src/core/obstacles/voxelize.ts';
 import { createSceneDocument, createShareUrl } from '../src/core/persistence/index.ts';
 
-const base = 'http://localhost:5211/next.html';
+const base = 'http://localhost:5213/next.html';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
 const model = () => { const root = new THREE.Group(); root.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial())); return root; };
@@ -70,16 +70,24 @@ if (process.argv.includes('--browser')) {
     assert.equal(getStudioScene('../piece'), null);
   });
 
-  test('real glTF assets: aligned sources and room ceiling inside every supported recipe grid (CPU occupancy only)', async () => {
+  test('real glTF assets: open hood/flue through the ceiling at every tier, bounded geometry (CPU occupancy only)', async () => {
     globalThis.ProgressEvent ??= class ProgressEvent extends Event { constructor(type, init) { super(type); Object.assign(this, init); } };
     for (const scene of STUDIO_SCENES) {
       const gltf = await new GLTFLoader().parseAsync(await readFile(new URL(`../public${scene.asset}`, import.meta.url), 'utf8'), '');
+      let replacedCeilingDisposals = 0;
+      gltf.scene.getObjectByName('Plafond_coupe')?.geometry.addEventListener('dispose', () => replacedCeilingDisposals++);
       const { root, meshes } = assembleDecor(gltf.scene, scene);
+      const releases = new Map([...new Set(meshes.map((mesh) => mesh.geometry))].map((geometry) => [geometry, 0]));
+      for (const geometry of releases.keys()) geometry.addEventListener('dispose', () => releases.set(geometry, releases.get(geometry) + 1));
       try {
         assert.ok(meshes.length > 4);
-        assert.ok(root.getObjectByName(scene.id === 'piece' ? 'Cheminee/linteau' : 'Table/plateau'));
+        assert.ok(root.getObjectByName(scene.id === 'piece' ? 'Cheminee/linteau/avant' : 'Table/plateau'));
+        assert.ok(meshes.length <= 40, 'decor mesh budget');
+        assert.ok(meshes.reduce((sum, mesh) => sum + (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3, 0) <= 512,
+          'decor triangle budget, no resolution-dependent tessellation');
         const ceiling = root.getObjectByName('Plafond_coupe');
         if (ceiling) {
+          assert.equal(replacedCeilingDisposals, 1, 'replaced ceiling geometry released immediately');
           assert.equal(ceiling.visible, true, 'ceiling visible from below and included in collision meshes');
           assert.equal(ceiling.material.opacity, 1);
           assert.equal(root.getObjectByName('Facade_coupe_gauche').visible, false);
@@ -89,16 +97,29 @@ if (process.argv.includes('--browser')) {
           const mask = voxelizeObstacles({ grid, floorCenter: [0, 0, 0], meshes: snapshots(meshes) });
           assert.equal(mask.length, grid.cellCount);
           if (scene.id === 'piece') {
-            assert.equal(sample(mask, grid, [0, 1.38, 0]), 255, `${tier}: room ceiling`);
-            assert.equal(sample(mask, grid, [0, 1.3, 0]), 0, `${tier}: air below ceiling`);
-            assert.equal(sample(mask, grid, [0, 1.5, 0]), 0, `${tier}: air above ceiling`);
+            assert.equal(sample(mask, grid, [0.32, 1.38, 0]), 255, `${tier}: ceiling outside flue`);
+            assert.equal(sample(mask, grid, [0.32, 1.3, 0]), 0, `${tier}: room air below ceiling`);
+            assert.equal(sample(mask, grid, [0.205, 1.2, -0.03]), 255, `${tier}: conduit wall`);
+            assert.equal(sample(mask, grid, [0.31, 0.84, -0.03]), 255, `${tier}: sloping hood wall`);
+            assert.equal(sample(mask, grid, [0, 0.595, 0.40]), 255, `${tier}: front lintel`);
+            assert.equal(sample(mask, grid, [0.43, 0.3, 0.34]), 255, `${tier}: deeper jamb`);
             assert.equal(sample(mask, grid, [0, 0.3, 0]), 0, `${tier}: fireplace opening`);
+            // A finite-width passage, including the old solid lintel and ceiling,
+            // reaches the open top. Catches accidental caps and filled frusta.
+            for (let y = Math.ceil(0.3 / grid.cellSize); y < grid.dims[1]; y++) {
+              for (const x of [-0.1, 0, 0.1]) for (const z of [-0.12, -0.03, 0.06]) {
+                assert.equal(sample(mask, grid, [x, (y + 0.5) * grid.cellSize, z]), 0, `${tier}: continuous throat y=${y}`);
+              }
+            }
           } else {
             assert.equal(sample(mask, grid, [0.015, 0.04, 0]), 255, `${tier}: wax`);
             assert.equal(sample(mask, grid, [0, 0.075, 0]), 0, `${tier}: air above wick`);
           }
         }
-      } finally { disposeDecor(root); }
+      } finally {
+        disposeDecor(root); disposeDecor(root);
+        assert.ok([...releases.values()].every((count) => count === 1), 'all decor geometries released exactly once, including ceiling panels');
+      }
     }
   });
 
@@ -180,12 +201,12 @@ if (process.argv.includes('--browser')) {
 /** Opt-in native WebGPU evidence. Never invoked by app:check; start Portly first. */
 async function browserChecks() {
   const { chromium } = await import('playwright');
-  const out = new URL('../artifacts/refonte/C11/', import.meta.url);
+  const out = new URL('../artifacts/refonte/C13/', import.meta.url);
   await mkdir(out, { recursive: true });
   const browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const report = { browser: browser.version(), checks: [], errors: [], captures: [], performanceMeasured: false,
-    smokeCeilingVisuallyVerified: false };
+    smokeTransport: [] };
   const page = await context.newPage();
   page.setDefaultTimeout(120_000);
   page.on('pageerror', (error) => report.errors.push(error.message));
@@ -204,6 +225,43 @@ async function browserChecks() {
   });
   const ready = () => page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready');
   const capture = async (name) => { await page.screenshot({ path: new URL(name, out).pathname }); report.captures.push(name); };
+  const advanceTo = (time, reset = false) => page.evaluate(({ time, reset }) => {
+    const core = window.__FLAME_CORE__;
+    core.stop();
+    if (reset) core.resetSimulation();
+    return new Promise((resolve) => {
+      const off = core.onMetrics((metrics) => {
+        if (metrics.simulationTime >= time) { core.stop(); off(); resolve(metrics.simulationTime); }
+      });
+      core.start();
+    });
+  }, { time, reset });
+  // Explicit --browser snapshot, after stopping animation. One XY plane only;
+  // no readback or diagnostic hook is added to the product/frame loop.
+  const smokeSnapshot = () => page.evaluate(async () => {
+    const core = window.__FLAME_CORE__, solver = core.solverForTools;
+    core.stop();
+    const grid = solver.grid, [nx, ny] = grid.dims, h = grid.cellSize;
+    const z = Math.floor((grid.worldSize[2] / 2 - 0.03) / h);
+    const raw = await core.renderer.backend.copyTextureToBuffer(solver.scalars, 0, 0, nx, ny, z);
+    const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24
+      : (n >> 10 & 31) === 31 ? (n & 1023 ? NaN : Infinity) : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
+    const stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+    const regions = [['hood', 0.68, 0.98], ['flueBelowCeiling', 1.05, 1.30], ['flueAboveCeiling', 1.44, 1.75]];
+    return { tier: grid.tier, dims: grid.dims, zMetres: (z + 0.5) * h - grid.worldSize[2] / 2,
+      regions: regions.map(([name, y0, y1]) => {
+        let cells = 0, smokeCells = 0, sumSoot = 0, maxSoot = 0;
+        for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+          const px = (x + 0.5) * h - grid.worldSize[0] / 2, py = (y + 0.5) * h;
+          if (Math.abs(px) > 0.12 || py < y0 || py > y1) continue;
+          const soot = half(raw[y * stride + x * 4 + 2]);
+          if (!Number.isFinite(soot) || soot < 0) throw new Error('Snapshot fumée non fini ou négatif.');
+          cells++; sumSoot += soot; maxSoot = Math.max(maxSoot, soot);
+          if (soot > 0.0001) smokeCells++;
+        }
+        return { name, cells, smokeCells, meanSoot: sumSoot / cells, maxSoot };
+      }) };
+  });
   const inspect = () => page.evaluate(() => {
     const core = window.__FLAME_CORE__;
     return { preset: core.presetId, tier: core.gridTier, camera: core.getCameraPose(),
@@ -221,15 +279,23 @@ async function browserChecks() {
     assert.equal(room.preset, 'bois'); assert.equal(room.tier, 'M');
     assert.deepEqual(room.decor, ['studio-scene/piece']); assert.equal(room.devices.peak, 1);
     report.checks.push('piece URL wins over torche autosave; native WebGPU, one live device');
-    await page.evaluate(() => new Promise((resolve) => {
-      const off = window.__FLAME_CORE__.onMetrics((metrics) => { if (metrics.simulationTime >= 6) { off(); resolve(); } });
-    }));
-    await capture('piece-M.png');
+    await advanceTo(6, true);
+    await capture('piece-after-6s.png');
+    await advanceTo(18);
+    await capture('piece-after-18s.png');
+    const smoke = await smokeSnapshot(); report.smokeTransport.push(smoke);
+    for (const region of smoke.regions) assert.ok(region.smokeCells > 0 && region.maxSoot > 0.0001, `M: smoke enters ${region.name}`);
+    report.checks.push('M: explicit paused GPU plane contains smoke in hood and flue below/above ceiling at 18 simulated seconds');
     await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption('S'); await ready();
     const rebuilt = await inspect();
     assert.equal(rebuilt.tier, 'S'); assert.deepEqual(rebuilt.decor, ['studio-scene/piece']);
     assert.equal(rebuilt.devices.peak, 1);
     report.checks.push('tier change rebuilds decorated room without another live device');
+    await page.bringToFront(); await advanceTo(18, true);
+    await capture('piece-S-after-18s.png');
+    const smokeS = await smokeSnapshot(); report.smokeTransport.push(smokeS);
+    for (const region of smokeS.regions) assert.ok(region.smokeCells > 0 && region.maxSoot > 0.0001, `S: smoke enters ${region.name}`);
+    await page.evaluate(() => window.__FLAME_CORE__.start());
     await page.getByRole('button', { name: 'Recettes', exact: true }).click();
     await page.getByRole('button', { name: 'Torche', exact: true }).click(); await ready();
     const analytic = await inspect();

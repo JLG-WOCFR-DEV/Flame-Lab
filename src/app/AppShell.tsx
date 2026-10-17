@@ -11,7 +11,7 @@ import { StudioAudioControl } from './audio/StudioAudioControl.tsx';
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { presetId, tier, tool, phase, error, notice, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  const { presetId, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
   const activeTool = TOOLS.find((entry) => entry.id === tool)!;
   const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
@@ -32,7 +32,7 @@ export function AppShell() {
           onClick={openExpert}><Icon name="sliders" size={18} /><span>Expert</span></button>
       </div>
     </header>
-    <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} />
+    <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} paused={paused} onTogglePause={togglePause} />
     <div className="scene-heading"><p>Studio de feu</p><h1>{preset.label}</h1><span>Une expérience visuelle à façonner.</span></div>
     <div className="hud" aria-label="Performances" aria-live="off"><span className={`live-dot ${ready ? 'live-dot--ready' : ''}`} />
       <span>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'}</span><span className="hud-divider">/</span><span>{grid.dims.join(' × ')}</span>

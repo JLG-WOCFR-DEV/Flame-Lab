@@ -2,9 +2,9 @@
   "schemaVersion": 21,
   "project": "Flame Lab",
   "version": "0.6.6-alpha.3",
-  "generatedAt": "2026-10-17T10:28:53.118Z",
-  "documentaryReconciliation": "17 October: fun/realism phases0/1, reference colours, new-recipe AgX/quarter halo, framing/gallery and scoped toys delivered locally. User retained Candle; old files preserved. Detail default not promoted, user choice pending; final production default/welcome baseline remains open. Historical ace9/6334 and Windows/causal R6-R7 gates retain their scope.",
-  "status": "fun-realism-local-delivery-colour-agx-framing-gallery-toys-pass-detail-choice-final-baseline-open",
+  "generatedAt": "2026-10-17T10:50:28.409Z",
+  "documentaryReconciliation": "17 October: scoped fun/realism plan delivered locally; user retained Candle and Expert detail without default promotion, optional warp rejected. Final current-source production default/welcome baseline published: Safe relative guard passes, absolute p95 target missed under shared load; Balanced measured without SLA. Version 0.6.7-alpha.1 proposed only. Historical evidence, Windows and causal R6/R7 gates retain their scopes.",
+  "status": "fun-realism-local-plan-delivered-user-choices-recorded-final-baseline-relative-guard-pass-absolute-target-missed-shared-load",
   "defaultBackend": "Volume3D",
   "backends": {
     "Volume3D": {
@@ -8819,17 +8819,18 @@
       "nextLocalIntention": "calm flame look in staged scene before dual-zone emission and contact ignition"
     },
     "flameDetailCurrentColour20261017": {
-      "status": "native-held-fields-pass-default-promotion-no-go-user-choice-pending",
+      "status": "native-held-fields-pass-expert-option-retained-by-user-default-not-promoted",
       "sourceSha256": "958e7e9062af87146445b3274e5639f21fd40ea1060ab5a21b7e73485807a36a",
       "evidence": "artifacts/plan-codex-2026-10-16/2.2/current-colour-detail-r1/report.json",
       "pairs": 8,
       "exactRollbacks": 8,
       "coldSmokeCandidatePixelIdentity": true,
       "candleDetailUnchanged": 0.25,
-      "scope": "Current-colour pilot .35 on A/B too discreet for visual GO; Expert option retained, no new default or shader. Existing cost evidence dated16 October only."
+      "scope": "Current-colour pilot .35 on A/B too discreet for visual GO; Expert option retained, no new default or shader. Existing cost evidence dated16 October only.",
+      "userDecision": "2026-10-17: retain Expert option without default promotion; accepted Candle detail .25 unchanged"
     },
     "agxAdoption20261017": {
-      "status": "native-pass-current-source",
+      "status": "native-pass-at-recorded-source",
       "runtimeSourceSha256": "fdc2dca1f620d2961a61bddab6533eacba84320fb596ba064acc40ffd5fbb442",
       "documentation": "docs/journal/PLAN_CODEX_2.4_ADOPTION.md",
       "evidence": "artifacts/plan-codex-2026-10-16/2.4/agx-release/adoption-review.json",
@@ -8854,7 +8855,156 @@
         "totalWebpBytes": 528920
       },
       "checks": "Project/types/build/Doctor pass; first strict reader rejected cold-photo bloom mismatch. Fresh cold pairs and final independent review pass; refusals and one-code guard retained.",
-      "limits": "Detail promotion, final production baseline and Windows/causal physical qualification remain open."
+      "limits": "Historical source-bound AgX evidence; later source-presentation fix and production baseline qualified separately. Detail retained as Expert option without promotion. Windows and causal physical qualification remain open."
+    },
+    "sourcePresentation20261017": {
+      "status": "native-red-green-pass",
+      "runtimeSourceSha256": "191b50ccf1bc0f15e80fcd7db44748e55d36d877f6351bfd4aa8129e158bd874",
+      "documentation": "docs/journal/PLAN_CODEX_5.1_SOURCE_MASQUEE.md",
+      "evidence": "artifacts/plan-codex-2026-10-16/5.1/source-disk/green/report.json",
+      "historicalExactPairs": 6,
+      "change": "Synchronize existing mesh presentation at emitter creation; hidden ground proxy remains pickable; no shader or simulation change. Original opaque-disk failure and first fixed-budget performance refusal retained.",
+      "portableScope": "Seven effect configuration/bundle pairs, four Sources with order/history/native imports; no full export/SDK recertification."
+    },
+    "finalProductBaseline20261017": {
+      "result": "PASS_RELATIVE_GUARD",
+      "runtimeSourceSha256": "191b50ccf1bc0f15e80fcd7db44748e55d36d877f6351bfd4aa8129e158bd874",
+      "buildId": "12fa78c54ca162df606990023b020c36683a58a94b43b982adac830868f300df",
+      "referenceBuildId": "1a8ed435617a8e720cfc1ccf2acfd95f06c979fa32eda6ebc77acafa76691398",
+      "absoluteSafeTargetMet": false,
+      "sharedMachine": true,
+      "isolatedCausalCost": false,
+      "windowsQualification": false,
+      "fixtureOutcome": "conditional-go",
+      "rows": [
+        {
+          "quality": "safe",
+          "scene": "default",
+          "medianFps": 59.88023952095548,
+          "p95Ms": 33.600000000000364,
+          "meanMs": 19.97684630738523,
+          "priorMeanMs": 19.94411177644711,
+          "meanChangePercent": 0.16413130504402407,
+          "clock": 0.7952352432288569,
+          "nominalMiB": 64.98984375,
+          "threeManagedMiB": 111.44260025024414,
+          "publishedAutoSteps": 34,
+          "publishedAutoScale": 0.32760000000000006,
+          "absoluteTargetMet": false,
+          "fixtureWarnings": [
+            "Pénétration de frontière : Le seuil reste provisoire jusqu’à la première baseline NVIDIA réelle.",
+            "Framerate médian : La performance dépend du profil, de la taille du canvas et du GPU."
+          ],
+          "timing": null
+        },
+        {
+          "quality": "safe",
+          "scene": "welcome",
+          "medianFps": 59.88023952095548,
+          "p95Ms": 34.100000000000364,
+          "meanMs": 20.670927835051547,
+          "priorMeanMs": 20.678719008264462,
+          "meanChangePercent": -0.03767725268573052,
+          "clock": 0.755322193163739,
+          "nominalMiB": 64.98984375,
+          "threeManagedMiB": 112.58602714538574,
+          "publishedAutoSteps": 30,
+          "publishedAutoScale": 0.32760000000000006,
+          "absoluteTargetMet": false,
+          "fixtureWarnings": [
+            "Pénétration de frontière : Le seuil reste provisoire jusqu’à la première baseline NVIDIA réelle.",
+            "Framerate médian : La performance dépend du profil, de la taille du canvas et du GPU."
+          ],
+          "timing": {
+            "firstReady": 1081.3999999761581,
+            "firstIgnition": 3466,
+            "active": true,
+            "ignitionAfterFirstReadyMs": 2384.600000023842,
+            "navigationToFirstReadyMs": 1081.3999999761581
+          }
+        },
+        {
+          "quality": "balanced",
+          "scene": "default",
+          "medianFps": 29.94011976047937,
+          "p95Ms": 82.90000000000146,
+          "meanMs": 37.20855018587361,
+          "priorMeanMs": 35.18204225352113,
+          "meanChangePercent": 5.760063380486846,
+          "clock": 0.42757225472096627,
+          "nominalMiB": 126.609375,
+          "threeManagedMiB": 177.38607788085938,
+          "publishedAutoSteps": 32,
+          "publishedAutoScale": 0.546,
+          "absoluteTargetMet": false,
+          "fixtureWarnings": [
+            "Pénétration de frontière : Le seuil reste provisoire jusqu’à la première baseline NVIDIA réelle.",
+            "Framerate médian : La performance dépend du profil, de la taille du canvas et du GPU."
+          ],
+          "timing": null
+        },
+        {
+          "quality": "balanced",
+          "scene": "welcome",
+          "medianFps": 30.030030030029046,
+          "p95Ms": 83.10000000000036,
+          "meanMs": 35.12112676056338,
+          "priorMeanMs": 36.61470588235294,
+          "meanChangePercent": -4.079178258562555,
+          "clock": 0.44682975536696745,
+          "nominalMiB": 126.609375,
+          "threeManagedMiB": 177.51781177520752,
+          "publishedAutoSteps": 32,
+          "publishedAutoScale": 0.546,
+          "absoluteTargetMet": false,
+          "fixtureWarnings": [
+            "Framerate médian : La performance dépend du profil, de la taille du canvas et du GPU."
+          ],
+          "timing": {
+            "firstReady": 1585.4000000357628,
+            "firstIgnition": 3652.600000023842,
+            "active": true,
+            "ignitionAfterFirstReadyMs": 2067.199999988079,
+            "navigationToFirstReadyMs": 1585.4000000357628
+          }
+        }
+      ],
+      "historicalExactPairs": 6,
+      "scope": "Current default and welcome desktop scenes; Auto budgets published at window end, not quantized pass resolution. Absolute and fixed-budget refusals retained. Memory is nominal and Three-managed estimates, not physical VRAM.",
+      "status": "current-source-production-baseline-relative-guard-pass-absolute-safe-target-missed-shared-load",
+      "documentation": "docs/BASELINE_FUN_REALISME_2026_10_17.md",
+      "evidence": "artifacts/plan-codex-2026-10-16/5.1/final-review.json",
+      "checks": "Current source monolithic project/types/build/Doctor and native creation/source/effect/legacy checks passed in tmp_e2c04af8. Final metadata project coverage completed in two jobs after an 8-minute timeout, with types and independent reader passing; four native fixtures conditional-go, no Windows claim.",
+      "versionProposal": {
+        "version": "0.6.7-alpha.1",
+        "label": "look et jouets",
+        "applied": false
+      },
+      "limitations": [
+        "Absolute Safe p95 <=20ms not met under current shared load; relative mean +0.164/-0.038 percent against preceding source.",
+        "Auto published budgets are not the quantized pass resolution; memory estimates are not physical VRAM.",
+        "Welcome ignition state after ready <3s; navigation-to-ignition >3s under load, first presented frame not instrumented.",
+        "Subjective audio and cancellation on native tab hiding retain their documented scope; full current SDK and Windows/causal R6-R7 campaigns not replayed."
+      ],
+      "finalCheckJobs": {
+        "initial": {
+          "id": "tmp_90f19989",
+          "result": "timeout-at-8-minutes",
+          "exitCode": 143,
+          "completedStaticSteps": 60,
+          "assertionFailure": false
+        },
+        "continuation": {
+          "id": "tmp_61e43506",
+          "result": "PASS",
+          "exitCode": 0,
+          "durationSeconds": 130,
+          "resumedAt": "static-step61-emitter-presentation:behavior",
+          "remainingProjectChecksAllCovered": true,
+          "typecheck": "PASS",
+          "independentReview": "PASS_RELATIVE_GUARD"
+        }
+      }
     }
   },
   "knownLimitations": [
@@ -8920,7 +9070,7 @@
   "planning": {
     "date": "2026-10-17",
     "timezone": "Europe/Paris",
-    "status": "fun-realism-local-delivery-colour-agx-framing-gallery-toys-pass-detail-choice-final-baseline-open",
+    "status": "fun-realism-local-plan-delivered-user-choices-recorded-final-baseline-relative-guard-pass-absolute-target-missed-shared-load",
     "research": "docs/ETAT_ART_APPLICATIONS_FEUX_HOUDINI_2026_10_10.md",
     "roadmap": "docs/ROADMAP_FLAME_LAB_2026_10_10.md",
     "aiEffortRoadmap": "docs/ROADMAP_IA_EFFORT_2026_10_10.md",
@@ -9045,10 +9195,10 @@
     "competitorSameHardwareBenchmarksExecuted": false,
     "runtimeChangesInThisResearchDelivery": false,
     "researchFollowup": "docs/BILAN_ET_ROADMAP_FIREPRO_HOUDINI_2026_10_12.md",
-    "currentProductRoadmap": "docs/BILAN_RECHERCHE_ET_ROADMAP_2026_10_14.md",
+    "currentProductRoadmap": "docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md",
     "jetOffsetStudy": "validation.jetRayOffset20261011",
     "manualSpatialFilter": "validation.filterLookPreset20261011",
-    "currentNativeBaseline": "validation.currentDefaultNativeBaseline20261013",
+    "currentNativeBaseline": "validation.finalProductBaseline20261017",
     "anchoredLightFollowup": "validation.flameSceneLightAnchored20261011",
     "nextLocalIntention": "R2: decide retention of the four-cell render-only warp using the native held look, normal motion receipts and full-frame matched-phase cost. Look remains mixed; continuous perceptual review and candidate exports stay open. No default promotion. If the look remains insufficient, close this candidate and isolate the next render-detail hypothesis at fixed fields/budgets; no new transport, physical or Windows qualification inferred.",
     "emptyVolumeLight": "validation.emptyVolumeLight20261012",
@@ -9071,7 +9221,7 @@
     "jetDensityWarp": "validation.jetDensityWarp20261012",
     "jetPreclassifiedEmission": "validation.jetPreclassifiedEmission20261012",
     "emissionReconstructionOption": "validation.emissionReconstructionOption20261012",
-    "currentNativeBaselineStatus": "qualified-current-default-in-documented-scope",
+    "currentNativeBaselineStatus": "current-product-default-welcome-four-windows-relative-guard-pass-absolute-target-missed-shared-load",
     "lastQualifiedNativeIntegration": "validation.nativeEmissionIntegration20261013",
     "nativeEmissionReconstructionOption": "validation.nativeEmissionOption20261012",
     "nativeDefaultBaselineCampaign": "validation.nativeEmissionDefaultBaseline20261012",
@@ -9102,11 +9252,11 @@
       "qualityControlsObserved": true,
       "sameProtocolPerformanceComparison": false
     },
-    "currentNativeDefaultExports": "validation.currentDefaultNativeExports20261013",
+    "currentNativeDefaultExports": null,
     "lastQualifiedNativeExports": "validation.nativeEmissionExports20261012",
     "currentNativeSourceCycle": null,
-    "currentNativeExportsStatus": "qualified-current-default-in-documented-scope",
-    "currentNativeIntegrationStatus": "qualified-current-default-in-documented-scope",
+    "currentNativeExportsStatus": "current-seven-effect-portable-config-bundle-pairs-pass-historical-full-export-matrix-build-scoped",
+    "currentNativeIntegrationStatus": "historical-build-qualified-only-current-full-sdk-matrix-not-replayed",
     "lastQualifiedNativeSourceCycle": "validation.nativeSourceCycle20261013",
     "currentNativeLifetimeLook": null,
     "currentNativeLifetimeCost": null,
@@ -9165,13 +9315,17 @@
     },
     "currentRenderWarpNativeCost": "validation.nativeBoundedWarpCost20261014",
     "latestTemporalMeanNumeric": "validation.temporalMeanNumeric20261014",
-    "nextVisualExperiment": "Extend automatic-reset temporal mean to Torch/Balanced and SL/MC with lifetime off/on; qualify cadence response, then owned-node native integration and candidate cost/exports",
+    "nextVisualExperiment": "R2 studies frozen unless a new hypothesis; current product plan delivered with recorded choices and performance limits, optional warp rejected.",
     "latestTemporalGrainHeld": "validation.temporalGrainHeld20261014",
     "latestTemporalMeanMotion": "validation.temporalMeanMotion20261014",
     "latestTemporalMeanCost": "validation.temporalMeanCost20261014",
     "activeProductPlan": "docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md",
     "activeRoadmap": "docs/ROADMAP_ACTIVE.md",
-    "historicalRoadmapArchive": "docs/history/ROADMAP_AVANT_SYNTHESE_2026_10_17.md"
+    "historicalRoadmapArchive": "docs/history/ROADMAP_AVANT_SYNTHESE_2026_10_17.md",
+    "previousProductRoadmapBeforeFunRealism": "docs/BILAN_RECHERCHE_ET_ROADMAP_2026_10_14.md",
+    "previousNativeBaselineBeforeProductPlan": "validation.currentDefaultNativeBaseline20261013",
+    "previousNativeDefaultExportsBeforeProductPlan": "validation.currentDefaultNativeExports20261013",
+    "currentNativePortableRecipeExports": "validation.sourcePresentation20261017"
   },
   "formats": {
     "sceneDocumentSchema": 11,
@@ -9496,5 +9650,5 @@
       "Windows/NVIDIA gate on target machine"
     ]
   },
-  "currentRuntimeBuildEvidence": "validation.agxAdoption20261017"
+  "currentRuntimeBuildEvidence": "validation.finalProductBaseline20261017"
 }

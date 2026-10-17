@@ -7,15 +7,15 @@ Version active : `0.6.6-alpha.3`. Priorité produit : [plan Codex fun et réalis
 | Phase | État et prochaine vérification |
 | --- | --- |
 | 0 — Sauvegarde | État initial sauvegardé ; études R2 grain/déplacement gelées sauf hypothèse nouvelle. |
-| 1 — Premier wow | Préférence qualité, transition avec aperçu, accueil Bois, barre et Simple/Expert livrés. Chronométrage du look courant à reconfirmer. |
-| 2 — Réalisme | Moyenne du volume, couleurs A/B, AgX/halo, lumière au temps simulé et braises livrés. Détail Expert réversible sans promotion, choix utilisateur demandé. Warp facultatif refusé, retiré. |
+| 1 — Premier wow | Préférence qualité, transition avec aperçu, accueil Bois, barre et Simple/Expert livrés. Accueil courant mesuré depuis l’état prêt, images à +3 s relues ; première image non instrumentée. |
+| 2 — Réalisme | Moyenne du volume, couleurs A/B, AgX/halo, lumière au temps simulé et braises livrés. Détail conservé en Expert sans promotion, choix utilisateur confirmé. Warp facultatif refusé, retiré. |
 | 3 — Échelle | Six recettes et trois scènes recadrées ; hauteurs contrôlées avec exceptions utilisateur Braise/Fumée froide/Nappe épuisée. Bougie retenue par l’utilisateur et médias régénérés. |
 | 4 — Fun | Neuf lots livrés dans leurs portées : Lance, Allumette, consommation, eau/vapeur, souffle, explosion, son, défis, photo/clip. VFX prescrits, sans revendication de physique. |
-| 5 — Finition | Baseline défaut/accueil Fluide et Équilibré à publier ; synthèse documentaire en cours, version à proposer sans l’appliquer. |
+| 5 — Finition | [Baseline défaut/accueil](./BASELINE_FUN_REALISME_2026_10_17.md) publiée : garde relative Fluide PASS, p95 absolu hors seuil sous charge. Synthèse achevée ; version proposée sans application. |
 
 Les preuves courantes, refus et rollbacks sont dans [les notes du plan](./journal/PLAN_CODEX_2.3_COEURS_CHAUDS.md) et `project-status.json.validation`. Les archives détaillées restent [consultables](./history/ROADMAP_AVANT_SYNTHESE_2026_10_17.md) ; elles ne qualifient aucun build ultérieur. Les mesures locales portent la mention « machine partagée » et ne donnent pas un coût GPU causal isolé.
 
-Proposition prévue : `0.6.7-alpha.1` (« look et jouets »), sans changement automatique de version. Aucun paquet livrable n’est produit ; `MANIFEST.sha256` inchangé.
+Proposition : `0.6.7-alpha.1` (« look et jouets »), sans changement automatique de version. Aucun paquet livrable n’est produit ; `MANIFEST.sha256` inchangé.
 
 ## Socle et gates conservés
 

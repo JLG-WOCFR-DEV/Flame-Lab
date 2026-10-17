@@ -4,7 +4,7 @@
 
 ## 17 octobre 2026 — phase 1, premier accueil
 
-Choix Économe automatique séparé de la préférence utilisateur, transitions avec aperçu, accueil Bois allumé, barre simplifiée et mode Simple/Expert. Validation projet, TypeScript et parcours Chrome locaux ; chronométrage du look final encore à reconfirmer.
+Choix Économe automatique séparé de la préférence utilisateur, transitions avec aperçu, accueil Bois allumé, barre simplifiée et mode Simple/Expert. Validation projet, TypeScript et parcours Chrome locaux ; accueil courant relu à état prêt +3 s, délai de navigation et limites sous charge publiés.
 
 ## 17 octobre 2026 — phase 2, réalisme livré dans sa portée
 
@@ -16,7 +16,11 @@ Recettes et scènes guidées isolées des réglages précédents, hauteurs et ca
 
 ## 17 octobre 2026 — phase 4, outils de jeu
 
-Lance et Allumette, consommation prescrite, eau/vapeur, souffle, explosion, son, trois défis et photo/clip livrés dans leurs portées locales. Bakes et continuations contrôlés par lot ; effets VFX sans revendication physique. Audition subjective et visibilité native des clips restent à qualifier.
+Lance et Allumette, consommation prescrite, eau/vapeur, souffle, explosion, son, trois défis et photo/clip livrés dans leurs portées locales. Bakes et continuations contrôlés par lot ; effets VFX sans revendication physique. Audition subjective et annulation au masquage natif de l’onglet restent à qualifier.
+
+## 17 octobre 2026 — phase 5, mesures et finition
+
+Disque de source masqué dès la création ; défaut et accueil mesurés dans l’app compilée, en Fluide et Équilibré. Sous charge partagée, garde relative Fluide <10 % passée mais cible p95 20 ms manquée ; chiffres et refus publiés. Documentation synthétisée, version `0.6.7-alpha.1` proposée sans application ; gate Windows et couplage causal ouverts, commits locaux sans push.
 
 ## 12 octobre 2026 — exports moteur avec cache lumineux
 

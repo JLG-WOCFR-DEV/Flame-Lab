@@ -3,11 +3,11 @@
 ## État du projet
 
 - Phase 0 — sauvegarde locale sur `wip/etat-2026-10-16`, études R2 gelées sauf nouvelle hypothèse ; priorité au [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md).
-- Phase 1 — lots 1.1–1.5 livrés ; préférence Économe, transitions, accueil Bois, barre et Simple/Expert vérifiés, cible d’accueil <3 s après première image à reconfirmer sur le look courant.
-- Phase 2 — moyenne du volume, [couleurs A/B](docs/journal/PLAN_CODEX_2.3_COEURS_CHAUDS.md), [AgX/halo](docs/journal/PLAN_CODEX_2.4_ADOPTION.md), lumière et braises livrés ; détail Expert sans promotion, choix utilisateur demandé ; warp facultatif 2.5 refusé et retiré.
+- Phase 1 — lots 1.1–1.5 livrés ; préférence Économe, transitions, accueil Bois, barre et Simple/Expert vérifiés, accueil courant chronométré depuis l’état prêt et images à +3 s relues, sans mesure de première image.
+- Phase 2 — moyenne du volume, [couleurs A/B](docs/journal/PLAN_CODEX_2.3_COEURS_CHAUDS.md), [AgX/halo](docs/journal/PLAN_CODEX_2.4_ADOPTION.md), lumière et braises livrés ; détail conservé en Expert sans promotion, choix utilisateur confirmé ; warp facultatif 2.5 refusé et retiré.
 - Phase 3 — hauteurs et cadrages des six recettes/trois scènes retenus, [Bougie](docs/journal/PLAN_CODEX_3.2_CATALOGUE.md) approuvée par l’utilisateur, bibliothèque régénérée ; profils bas Braise/Fumée froide et stock fini Nappe conservés.
-- Phase 4 — lots 4.1–4.9 livrés dans leurs portées natives locales : Lance, Allumette, consommation VFX, eau/vapeur, souffle, Boum, son, défis, photo/clip ; audition subjective et visibilité native du clip restent à qualifier.
-- Phase 5 — baseline défaut/accueil Fluide et Équilibré à publier ; documentation en synthèse, proposition `0.6.7-alpha.1` à présenter sans changer la version ni la gate Windows.
+- Phase 4 — lots 4.1–4.9 livrés dans leurs portées natives locales : Lance, Allumette, consommation VFX, eau/vapeur, souffle, Boum, son, défis, photo/clip ; audition subjective et annulation du clip au masquage natif de l’onglet restent à qualifier.
+- Phase 5 — [baseline défaut/accueil](docs/BASELINE_FUN_REALISME_2026_10_17.md) publiée : garde relative Fluide PASS, p95 absolu hors seuil sous charge ; documentation synthétisée, `0.6.7-alpha.1` proposée sans changer version/gate Windows.
 
 Version active `0.6.6-alpha.3` ; `Volume3D` alpha par défaut, `Planar2D` v0.3 conservé dans ce dépôt avec les modules partagés. Ne pas reprendre les extractions abandonnées sous `artifacts/split-2026-09-25/Flame-Lab-*`.
 État machine : `project-status.json` ; [roadmap active](docs/ROADMAP_ACTIVE.md). Les [états détaillés précédents](docs/history/ETAT_PROJET_AVANT_SYNTHESE_2026_10_17.md) conservent leurs preuves historiques ; ace9/6334 ne désigne plus le runtime produit courant.

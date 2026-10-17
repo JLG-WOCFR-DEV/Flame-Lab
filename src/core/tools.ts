@@ -149,15 +149,17 @@ export function createToolBrushes(tool: ToolId, input: ToolInput, room = 1): Fla
         fuelRate: 18, heat: 0, speed: h * 0.35, velocityResponse: 8, direction: forward, flicker: 0,
       })];
     case 'explosion': {
+      // Compact visual shot: dose and radial impulse are tuned together so
+      // the puff remains legible without being flung across the whole domain.
       const brushes = [createBrush('outil-explosion-chaud', {
-        kind: 'fuel', shape: 'sphere', a: point, radius: h * 0.09, softness: h * 0.04,
-        fuelRate: 35, heat: 1.4, flicker: 0.1,
+        kind: 'fuel', shape: 'sphere', a: point, radius: h * 0.065, softness: h * 0.03,
+        fuelRate: 20, heat: 1.15, flicker: 0.1,
       })];
       const directions = slots >= 7 ? AXES : slots >= 5 ? TETRAHEDRON : slots >= 3 ? AXES.slice(0, 2) : [];
       for (const [index, direction] of directions.entries()) {
         brushes.push(createBrush(`outil-explosion-force-${index}`, {
-          kind: 'force', shape: 'sphere', a: offset(point, direction, h * 0.06),
-          radius: h * 0.11, softness: h * 0.12, direction: [...direction], strength: h * 90,
+          kind: 'force', shape: 'sphere', a: offset(point, direction, h * 0.05),
+          radius: h * 0.09, softness: h * 0.06, direction: [...direction], strength: h * 12,
         }));
       }
       return brushes;

@@ -37,10 +37,12 @@ export const GRID_TIERS: readonly GridTier[] = ['S', 'M', 'L', 'XL'];
 const roundToSixteen = (n: number) => Math.max(16, Math.round(n / 16) * 16);
 
 /**
- * Build a grid whose box height is `worldHeight` metres. `aspect` gives the
- * relative box extents (x : y : z); each dimension is the tier base times the
- * aspect, rounded to a multiple of 16, so cells stay cubic and the
- * multigrid keeps at least four levels.
+ * Build a grid whose box height is `worldHeight` metres. The tier is a cell
+ * budget (base × 2·base × base); `aspect` only shapes the box (x : y : z).
+ * Dimensions are scaled so their product matches the budget, then rounded to
+ * multiples of 16: cubic cells, at least four multigrid levels, and a wide
+ * recipe (e.g. the flamethrower) costs about the same as a default one.
+ * The default aspect 1 : 2 : 1 gives exactly GRID_TIER_DIMS.
  */
 export function createGridSpec(
   tier: GridTier,
@@ -54,10 +56,12 @@ export function createGridSpec(
     throw new RangeError(`Aspect de domaine invalide : ${aspect.join(':')}`);
   }
   const base = GRID_TIER_BASE[tier];
+  const budget = 2 * base ** 3;
+  const scale = Math.cbrt(budget / (aspect[0] * aspect[1] * aspect[2]));
   const dims: [number, number, number] = [
-    roundToSixteen(base * aspect[0]),
-    roundToSixteen(base * aspect[1]),
-    roundToSixteen(base * aspect[2]),
+    roundToSixteen(scale * aspect[0]),
+    roundToSixteen(scale * aspect[1]),
+    roundToSixteen(scale * aspect[2]),
   ];
   const cellSize = worldHeight / dims[1];
   return {

@@ -132,7 +132,9 @@ try {
   // Reject invalid inputs before large copies/allocations, never truncate.
   const before = created;
   await assert.rejects(buildObstacleMask({ ...grid, cellCount: grid.cellCount + 1 }, floor, []), /voxels/);
-  await assert.rejects(buildObstacleMask(createGridSpec('XL', 2, [3, 3, 3]), floor, []), /voxels/);
+  // Tiers are cell budgets now: build an explicitly oversized cubic grid.
+  const oversized = { tier: 'XL', dims: [256, 256, 256], cellSize: 0.01, worldSize: [2.56, 2.56, 2.56], cellCount: 256 ** 3 };
+  await assert.rejects(buildObstacleMask(oversized, floor, []), /voxels/);
   await assert.rejects(buildObstacleMask({ ...grid, worldSize: [1, 2, 3] }, floor, []), /cubiques/);
   await assert.rejects(buildObstacleMask(grid, [NaN, 0, 0], []), /cubiques/);
   await assert.rejects(buildObstacleMask(grid, floor, Array(OBSTACLE_LIMITS.meshes + 1).fill(cube)), /meshes/);

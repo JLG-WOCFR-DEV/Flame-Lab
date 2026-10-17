@@ -163,6 +163,14 @@ for (const tier of GRID_TIERS) {
   assert.ok(estimateSolverBytes(spec.dims) > 0);
 }
 assert.throws(() => createGridSpec('M', 0));
+for (const tier of GRID_TIERS) {
+  assert.deepEqual(createGridSpec(tier, 1).dims, GRID_TIER_DIMS[tier], `${tier}: default aspect keeps the reference dims`);
+  for (const aspect of [[2, 1.5, 1.25], [2, 1.25, 1], [1, 1, 1]]) {
+    const spec = createGridSpec(tier, 1, aspect);
+    const ratio = spec.cellCount / createGridSpec(tier, 1).cellCount;
+    assert.ok(ratio > 0.75 && ratio < 1.3, `${tier} ${aspect}: tier is a cell budget (${ratio.toFixed(2)}×)`);
+  }
+}
 
 // --- multigrid ----------------------------------------------------------------
 validateSchedule(DEFAULT_VCYCLE);

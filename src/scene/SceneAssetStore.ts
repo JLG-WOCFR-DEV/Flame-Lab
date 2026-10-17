@@ -9,7 +9,8 @@ import { collectVolumeSceneAssetIds, sanitizeVolumeSceneDocument } from './scene
 const DATABASE_NAME = 'flame-lab-scene-assets';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'asset-bundles';
-const AUTOSAVE_KEY = 'flame-lab:volume-scene:v9';
+const AUTOSAVE_KEY = 'flame-lab:volume-scene:v10';
+const OPTICAL_AUTOSAVE_KEY = 'flame-lab:volume-scene:v9';
 const DIRECTIONAL_AUTOSAVE_KEY = 'flame-lab:volume-scene:v8';
 const FLOW_FORCES_AUTOSAVE_KEY = 'flame-lab:volume-scene:v7';
 const WOOD_VFX_AUTOSAVE_KEY = 'flame-lab:volume-scene:v6';
@@ -424,8 +425,9 @@ export class SceneAssetStore {
     try {
       if (typeof localStorage === 'undefined') return false;
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(document));
-      // Retire the superseded single autosave only after the v9 write succeeds.
+      // Retire the superseded single autosave only after the v10 write succeeds.
       // Otherwise stale legacy records would retain untracked asset references.
+      localStorage.removeItem(OPTICAL_AUTOSAVE_KEY);
       localStorage.removeItem(DIRECTIONAL_AUTOSAVE_KEY);
       localStorage.removeItem(FLOW_FORCES_AUTOSAVE_KEY);
       localStorage.removeItem(WOOD_VFX_AUTOSAVE_KEY);
@@ -444,6 +446,7 @@ export class SceneAssetStore {
     try {
       return typeof localStorage !== 'undefined'
         && (localStorage.getItem(AUTOSAVE_KEY) !== null
+          || localStorage.getItem(OPTICAL_AUTOSAVE_KEY) !== null
           || localStorage.getItem(DIRECTIONAL_AUTOSAVE_KEY) !== null
           || localStorage.getItem(FLOW_FORCES_AUTOSAVE_KEY) !== null
           || localStorage.getItem(WOOD_VFX_AUTOSAVE_KEY) !== null
@@ -461,6 +464,7 @@ export class SceneAssetStore {
     try {
       if (typeof localStorage === 'undefined') return null;
       const serialized = localStorage.getItem(AUTOSAVE_KEY)
+        ?? localStorage.getItem(OPTICAL_AUTOSAVE_KEY)
         ?? localStorage.getItem(DIRECTIONAL_AUTOSAVE_KEY)
         ?? localStorage.getItem(FLOW_FORCES_AUTOSAVE_KEY)
         ?? localStorage.getItem(WOOD_VFX_AUTOSAVE_KEY)
@@ -480,6 +484,7 @@ export class SceneAssetStore {
     try {
       if (typeof localStorage === 'undefined') return false;
       localStorage.removeItem(AUTOSAVE_KEY);
+      localStorage.removeItem(OPTICAL_AUTOSAVE_KEY);
       localStorage.removeItem(DIRECTIONAL_AUTOSAVE_KEY);
       localStorage.removeItem(FLOW_FORCES_AUTOSAVE_KEY);
       localStorage.removeItem(WOOD_VFX_AUTOSAVE_KEY);

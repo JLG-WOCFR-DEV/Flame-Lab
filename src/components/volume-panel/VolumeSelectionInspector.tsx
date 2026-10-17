@@ -17,6 +17,7 @@ import { IconButton, Slider } from '../ControlPrimitives';
 import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
 import { VolumeDirectionalSource } from './VolumeDirectionalSource';
 import { emitterSourcePresentation } from '../../workbench/emitterSourcePresentation';
+import {VolumeMaterialConsumption} from './VolumeMaterialConsumption';
 
 export interface VolumeSelectionInspectorProps {
   emitter: VolumeEmitterInstanceInfo | null;
@@ -179,6 +180,7 @@ export function VolumeSelectionInspector({
             {wood ? 'La charge fixe la réserve VFX. Humidité et réponse thermique restent non simulées. Modifier la matière demande de repréparer la séquence.'
               : 'Configuration sauvegardée, non simulée tant que le moteur Matériau reste indisponible.'}
           </p>
+          <VolumeMaterialConsumption emitter={emitter} disabled={disabled} onChange={update}/>
           {!combustibleSolid && (
             <p id={inertSolidReasonId} className="selection-inspector__runtime-note">
               Le support reste inerte : pas de fuel solide ni de pyrolyse. Passez à

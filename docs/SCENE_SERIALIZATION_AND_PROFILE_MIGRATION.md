@@ -13,7 +13,7 @@ Le système persistant est découpé en quatre familles de données afin de ne j
 
 La pression et les accumulateurs sont systématiquement vidés après une restauration. La pression doit être reconstruite par le solveur ; l’accumulateur ne doit jamais rejouer une injection du sous-pas précédent.
 
-## 2. Document logique schema 9
+## 2. Document logique schema 10
 
 ```ts
 interface SurfaceMaterialAuthorState {
@@ -30,11 +30,12 @@ interface SurfaceMaterialAuthorState {
 
 interface VolumeSceneEmitterSnapshotV3 extends VolumeSceneEmitterSnapshotV1 {
   material: SurfaceMaterialAuthorState;
+  materialVfxState?: WoodVfxSnapshot; // optionnel, mode prescrit par objet
 }
 
-interface VolumeSceneDocumentV9 {
+interface VolumeSceneDocumentV10 {
   kind: 'flame-lab-volume-scene';
-  schemaVersion: 9;
+  schemaVersion: 10;
   appVersion: string;
   savedAt: string;
   quality: 'low' | 'safe' | 'balanced' | 'reference' | 'high';
@@ -481,3 +482,13 @@ physique n’est annoncée.
 ## Émission interpolée — document et autosave v9
 
 `controls.emissionReconstruction` est faux par défaut. Les lecteurs des scènes 1–8 le forcent faux ; v9 accepte uniquement le booléen vrai explicite. La clé v9 est écrite avant retrait de v8 et des clés antérieures. Le champ RGB dérivé est reconstruit par le moteur et ne rejoint ni bundle ni snapshot. Look A/B v1 accepte une extension additive avec absence → faux. Voir [contrat R2](./OPTION_LISSAGE_EMISSION_R2_2026_10_12.md).
+
+## Consommation visuelle des objets — document 10
+
+Le mode optionnel `woodVfxSource.method = finite-material-vfx-source-v1` partage une réserve CPU entre toutes les surfaces sélectionnées d’un objet en bois, tissu ou plastique simplifié. Il conserve les quatre gains GPU existants, sans nouvelle lecture de champs. La durée est une prescription artistique selon la matière et la taille lors de la préparation ; le noircissement et les braises ne simulent pas de transfert de chaleur.
+
+Le checkpoint optionnel `emitter.materialVfxState` contient le stock, le noircissement, la chaleur visuelle et l’horloge de cette séquence. Le lecteur le valide avant chargement des assets : méthode, source, sélection, charge initiale et relation stock/noircissement doivent correspondre. Il est conservé dans le document, le bundle v2 et l’autosave v10. Les versions 1–9 restent lisibles ; elles ignorent ce nouveau mode et ce checkpoint, sans activer de consommation. Le mode historique des quatre bûches conserve son contrat v1 et son checkpoint limité à la session.
+
+La nouvelle clé d’autosave v10 est écrite avant retrait de v9 et des clés antérieures. Une configuration JSON v1 reste un redémarrage de recette : elle retire le checkpoint avant de revenir au temps zéro.
+
+L’historique logique demande le checkpoint CPU exact au viewport lorsqu’un objet utilise ce nouveau mode ; il conserve la réserve et l’horloge en annulant un réglage, puis réinitialise les champs GPU selon le contrat historique. Il ne capture aucun champ GPU. Désactiver la consommation ou la repréparer éteint la source ; seule la préparation explicite remet la réserve à sa charge initiale.

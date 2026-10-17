@@ -1,4 +1,5 @@
 import { syncDirectionalSources } from './volumeDirectionalSourceOps';
+import {rememberMaterialVfxAuthor} from '../woodVfxPresentation';
 /**
  * Emitter scene orchestration extracted from VolumeFireEngine.
  * Methods are attached to the engine prototype; `this` remains the engine.
@@ -31,7 +32,7 @@ import { flamePointLightLocalY } from '../flamePointLight';
 import { setEmitterMaterialVisible } from '../emitterMaterialVisibility';
 import { syncFloorFilmPresentation } from '../floorFilmPresentation';
 import { syncWoodVfxSources, woodVfxHasEmission, woodVfxObservation } from '../woodVfxSourceOps';
-import { WOOD_VFX_SURFACE_DOSE_GAIN } from '../../interactions/woodVfxSource';
+import { WOOD_VFX_SURFACE_DOSE_GAIN,MATERIAL_VFX_SOURCE_METHOD,MATERIAL_VFX_SURFACE_DOSE_GAIN } from '../../interactions/woodVfxSource';
 import { floorFilmSourceObservation } from '../../interactions/floorFilmSource';
 import {
   MAX_EMISSION_SURFACE_AREA,
@@ -105,6 +106,7 @@ export const volumeEmitterSceneOps = {
       side: THREE.DoubleSide,
     });
     material.name = label;
+    rememberMaterialVfxAuthor(material);
     return material;
   },
 
@@ -907,12 +909,18 @@ export const volumeEmitterSceneOps = {
     const record = this.emitters.get(emitterId);
     if (!record) return this.getEmitterSceneInfo();
     const previousSampleCount = record.settings.surfaceSampleCount;
+    const previousObjectSequence=record.settings.woodVfxSource?.method===MATERIAL_VFX_SOURCE_METHOD;
     const previousTimeline = [
       record.settings.timelineEnabled,
       record.settings.igniteAt,
       record.settings.extinguishAt,
     ].join('|');
     record.settings = sanitizeEmitterSettings({ ...record.settings, ...patch });
+    if('woodVfxSource' in patch && (record.settings.woodVfxSource?.method===MATERIAL_VFX_SOURCE_METHOD
+      || previousObjectSequence)){
+      this.applyEmitterLifecycleRuntime(record,{state:'off',envelope:0});
+      delete record.woodVfxState;
+    }
     if ('floorFilmSource' in patch) syncFloorFilmPresentation(this);
     if ('woodVfxSource' in patch) syncWoodVfxSources(this);
     const nextTimeline = [
@@ -1444,7 +1452,8 @@ export const volumeEmitterSceneOps = {
       record.settings.woodVfxSource ? (gains?.[2] ?? 0) : 1,
       record.settings.woodVfxSource ? (gains?.[3] ?? 0) : 1,
     );
-    if (record.uWoodDoseScale) record.uWoodDoseScale.value = record.settings.woodVfxSource ? WOOD_VFX_SURFACE_DOSE_GAIN : 1;
+    if (record.uWoodDoseScale) record.uWoodDoseScale.value = record.settings.woodVfxSource
+      ? record.settings.woodVfxSource.method===MATERIAL_VFX_SOURCE_METHOD?MATERIAL_VFX_SURFACE_DOSE_GAIN:WOOD_VFX_SURFACE_DOSE_GAIN : 1;
 
     const windSlot = this.emitterWindSlots[record.slot];
     if (windSlot) {

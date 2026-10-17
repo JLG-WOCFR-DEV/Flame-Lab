@@ -5698,6 +5698,9 @@ html[data-flame-lab-desktop='true'] .workbench-app-bar :is(
   border-left: 1px solid var(--fl-border-strong);
 }
 
+.selection-inspector__consumption { display: grid; gap: 8px; }
+.selection-inspector__consumption .toggle-row { min-height: 32px; font-size: .67rem; }
+
 .selection-inspector__advanced {
   margin: 1px 0 0;
   padding: 0;

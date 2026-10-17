@@ -69,7 +69,7 @@ export async function runBakeCheckpointCase(c,kind,{cache=false,failures=true,pr
  }finally{HTMLCanvasElement.prototype.toBlob=toBlobOriginal;e.readNativeTexture3D=nativeRead;copies.release();}
  check(readCalls===0,'Bake read simulation fields back to CPU');const afterImage=await image(c);
  await advance(c,12);const futureAfterBake=await observe(c);
- await prepareFixture();const repeatBefore=await observe(c);check(same(before.fields,repeatBefore.fields),'Initial fixture is not repeatable');const initialCpu=structuredClone(before.cpu),repeatCpu=structuredClone(repeatBefore.cpu);initialCpu.interaction.particleAt=0;repeatCpu.interaction.particleAt=0;check(same(initialCpu,repeatCpu),'Initial CPU fixture differs: '+JSON.stringify(differences(initialCpu,repeatCpu)));await advance(c,12);const futureDirect=await observe(c);
+ await prepareFixture();const repeatBefore=await observe(c);check(same(before.fields,repeatBefore.fields),'Initial fixture is not repeatable: '+JSON.stringify(differences(before.fields,repeatBefore.fields)));const initialCpu=structuredClone(before.cpu),repeatCpu=structuredClone(repeatBefore.cpu);initialCpu.interaction.particleAt=0;repeatCpu.interaction.particleAt=0;check(same(initialCpu,repeatCpu),'Initial CPU fixture differs: '+JSON.stringify(differences(initialCpu,repeatCpu)));await advance(c,12);const futureDirect=await observe(c);
  check(same(futureAfterBake.fields,futureDirect.fields),'Future GPU trajectory differs after bake');
  const afterCpu=structuredClone(futureAfterBake.cpu),directCpu=structuredClone(futureDirect.cpu);
  // The two independent initial user strokes have distinct performance.now()

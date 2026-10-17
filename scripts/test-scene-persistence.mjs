@@ -239,7 +239,7 @@ localStorage.setItem('flame-lab:volume-scene:v1', JSON.stringify({
 }));
 assert.equal(hasVolumeSceneAutosave(), true, 'legacy autosave remains discoverable');
 const migratedAutosave = loadVolumeSceneAutosave(controls);
-assert.equal(migratedAutosave?.schemaVersion, 9);
+assert.equal(migratedAutosave?.schemaVersion, 10);
 assert.equal(migratedAutosave?.realism.requested, 'visual-vfx-v1');
 assert.equal(migratedAutosave?.emitters[0].material.presetId, 'non-combustible-v1');
 assert.equal(clearVolumeSceneAutosave(), true);
@@ -251,7 +251,7 @@ localStorage.setItem('flame-lab:volume-scene:v2', JSON.stringify({
   emitters: scene.emitters.map(({ material: _material, ...emitter }) => emitter),
 }));
 const migratedV2Autosave = loadVolumeSceneAutosave(controls);
-assert.equal(migratedV2Autosave?.schemaVersion, 9);
+assert.equal(migratedV2Autosave?.schemaVersion, 10);
 assert.equal(migratedV2Autosave?.realism.requested, 'surface-causal-v1');
 assert.equal(migratedV2Autosave?.emitters[0].material.presetId, 'non-combustible-v1');
 assert.equal(clearVolumeSceneAutosave(), true);
@@ -266,7 +266,7 @@ localStorage.setItem('flame-lab:volume-scene:v1', JSON.stringify({
   })),
 }));
 const futureKeyV1Autosave = loadVolumeSceneAutosave(controls);
-assert.equal(futureKeyV1Autosave?.schemaVersion, 9);
+assert.equal(futureKeyV1Autosave?.schemaVersion, 10);
 assert.equal(futureKeyV1Autosave?.emitters[0].material.presetId, 'non-combustible-v1');
 assert.equal(futureKeyV1Autosave?.emitters[0].material.initialFuelLoad, 0);
 assert.equal(clearVolumeSceneAutosave(), true);
@@ -287,7 +287,7 @@ assert.equal(clearVolumeSceneAutosave(), true);
 localStorage.setItem('flame-lab:volume-scene:v3', JSON.stringify({ ...scene, schemaVersion: 3,
   controls: { ...controls, showDomainBounds: true, showFloorGrid: false } }));
 const migratedV3 = loadVolumeSceneAutosave(controls);
-assert.equal(migratedV3.schemaVersion, 9);
+assert.equal(migratedV3.schemaVersion, 10);
 assert.equal(migratedV3.controls.showFloorGrid, true);
 assert.equal(migratedV3.emitters[0].material.presetId, scene.emitters[0].material.presetId);
 const setAutosaveItem = localStorage.setItem;
@@ -297,14 +297,14 @@ assert.ok(localStorage.getItem('flame-lab:volume-scene:v3'), 'Failed replacement
 localStorage.setItem = setAutosaveItem;
 assert.equal(saveVolumeSceneAutosave(migratedV3), true);
 assert.equal(localStorage.getItem('flame-lab:volume-scene:v3'), null, 'Successful replacement retires legacy autosave');
-assert.equal(loadVolumeSceneAutosave(controls).schemaVersion, 9);
+assert.equal(loadVolumeSceneAutosave(controls).schemaVersion, 10);
 clearVolumeSceneAutosave();
 
 localStorage.setItem('flame-lab:volume-scene:v5', JSON.stringify({ ...scene, schemaVersion: 5,
   emitters: scene.emitters.map(emitter => ({ ...emitter, settings: { ...emitter.settings,
     woodVfxSource: { method: 'reserved-future-key' } } })) }));
 const migratedV5 = loadVolumeSceneAutosave(controls);
-assert.equal(migratedV5.schemaVersion, 9);
+assert.equal(migratedV5.schemaVersion, 10);
 assert.equal(migratedV5.emitters[0].settings.woodVfxSource, undefined);
 localStorage.setItem = () => { throw new Error('Quota exceeded'); };
 assert.equal(saveVolumeSceneAutosave(migratedV5), false);
@@ -312,7 +312,7 @@ assert.ok(localStorage.getItem('flame-lab:volume-scene:v5'));
 localStorage.setItem = setAutosaveItem;
 assert.equal(saveVolumeSceneAutosave(migratedV5), true);
 assert.equal(localStorage.getItem('flame-lab:volume-scene:v5'), null);
-assert.ok(localStorage.getItem('flame-lab:volume-scene:v9'));
+assert.ok(localStorage.getItem('flame-lab:volume-scene:v10'));
 clearVolumeSceneAutosave();
 
 const blob = await encodeVolumeSceneBundle(snapshot, { includeFields: true });
@@ -340,7 +340,7 @@ assert.match(encodedManifest.fields.dye.sha256, /^[0-9a-f]{64}$/);
 const v4Blob = await encodeVolumeSceneBundle({ ...snapshot, document: { ...scene, schemaVersion: 4,
   controls: { ...controls, showFloorGrid: true, showDomainBounds: false } } }, { includeFields: true });
 const v4RoundTrip = await decodeVolumeSceneBundle(v4Blob, controls);
-assert.equal(v4RoundTrip.document.schemaVersion, 9);
+assert.equal(v4RoundTrip.document.schemaVersion, 10);
 assert.equal(v4RoundTrip.document.controls.showFloorGrid, true);
 assert.equal(v4RoundTrip.document.controls.showDomainBounds, false);
 const corruptV4 = await rewriteBundleManifest(v4Blob, (manifest) => { manifest.scene.schemaVersion = 999; });
@@ -381,7 +381,7 @@ for (const choice of ['resume', 'reset']) {
   const roundTrip = await decodeVolumeSceneBundle(
     await encodeVolumeSceneBundle(prepared, { includeFields: true }), controls,
   );
-  assert.equal(roundTrip.document.schemaVersion, 9);
+  assert.equal(roundTrip.document.schemaVersion, 10);
   assert.equal(roundTrip.document.controls.paused, true);
   assert.equal(roundTrip.document.fieldMigrationMode, choice === 'resume' ? 'stretch' : 'reset');
   assert.equal(roundTrip.document.simulationTime, prepared.document.simulationTime);
@@ -470,7 +470,7 @@ assert.deepEqual(historicalMaterialBundle.document.emitters[0].material, {
   initialFuelLoad: 0,
   initialMoisture: 0,
 }, 'bundle inner scene v1 must ignore a reserved material key');
-assert.equal(historicalMaterialBundle.document.schemaVersion, 9);
+assert.equal(historicalMaterialBundle.document.schemaVersion, 10);
 
 const legacyBundle = await rewriteBundleManifest(blob, (manifest) => {
   manifest.schemaVersion = 1;
@@ -645,8 +645,8 @@ const emissionBundle = await rewriteBundleManifest(blob, manifest => {
 assert.equal((await decodeVolumeSceneBundle(emissionBundle, controls)).document.controls.emissionReconstruction, true);
 const legacyEmissionBundle = await rewriteBundleManifest(emissionBundle, manifest => { manifest.scene.schemaVersion = 8; });
 assert.equal((await decodeVolumeSceneBundle(legacyEmissionBundle, controls)).document.controls.emissionReconstruction, false);
-const futureEmissionBundle = await rewriteBundleManifest(emissionBundle, manifest => { manifest.scene.schemaVersion = 10; });
-await assert.rejects(() => decodeVolumeSceneBundle(futureEmissionBundle, controls), /Version de scène 10/);
+const futureEmissionBundle = await rewriteBundleManifest(emissionBundle, manifest => { manifest.scene.schemaVersion = 11; });
+await assert.rejects(() => decodeVolumeSceneBundle(futureEmissionBundle, controls), /Version de scène 11/);
 const invalidEmissionBundle = await rewriteBundleManifest(emissionBundle, manifest => { manifest.scene.controls.emissionReconstruction = 'true'; });
 assert.equal((await decodeVolumeSceneBundle(invalidEmissionBundle, controls)).document.controls.emissionReconstruction, false);
 console.log('[scene:behavior] v9 option roundtrip and corrupt future nested schema rejected');

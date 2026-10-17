@@ -135,7 +135,7 @@ const document = createVolumeSceneDocument({
     warnings: [],
   },
 });
-assert.equal(document.schemaVersion, 9);
+assert.equal(document.schemaVersion, 10);
 assert.equal(document.realism.requested, 'surface-causal-v1');
 const asset = { id: 'asset-test', files: [] };
 const fieldlessSnapshot = { document, assets: [asset] };

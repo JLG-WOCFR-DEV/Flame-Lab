@@ -1,5 +1,5 @@
 import { createWoodVfxState, woodVfxMatches, stepWoodVfx, snapshotWoodVfx, restoreWoodVfx,
-  woodVfxPhase } from '../interactions/woodVfxSource.ts';
+  woodVfxPhase,MATERIAL_VFX_SOURCE_METHOD } from '../interactions/woodVfxSource.ts';
 import type { VolumeSceneSessionSnapshot } from '../types';
 import type { VolumeEngineCoreHost, VolumeEmitterRecord } from './engine/volumeEngineHost';
 import { WoodVfxPresentation } from './woodVfxPresentation.ts';
@@ -28,6 +28,8 @@ export function advanceWoodVfxSources(host:VolumeEngineCoreHost, dt:number):void
     if(!source || !state || !host.interactiveMaterialsEnabled) continue;
     const active=host.controlsSnapshot.emissionEnabled && (record.lifecycle==='igniting' || record.lifecycle==='burning');
     stepWoodVfx(state,source,active,dt);
+    if(source.method===MATERIAL_VFX_SOURCE_METHOD && state.started && state.logs.every(log=>log.stock<=1e-8)
+      && record.lifecycle!=='off')host.applyEmitterLifecycleRuntime(record,{state:'off',envelope:0});
     host.updateEmitterUniforms(record);
   }
   host.woodVfxPresentation?.update();
@@ -50,13 +52,17 @@ export function captureWoodVfxSources(host:VolumeEngineCoreHost):NonNullable<Vol
   return snapshots;
 }
 export function restoreWoodVfxSources(host:VolumeEngineCoreHost, snapshot:VolumeSceneSessionSnapshot):void {
+  const sessionStates=new Map((snapshot.woodVfx??[]).map(item=>[item.emitterId,item.state]));
+  const portableStates=new Map((snapshot.document.emitters??[]).map(item=>[item.id,item.materialVfxState]));
   for(const record of host.emitters.values()) {
     const source=record.settings.woodVfxSource;
     if(!source) continue;
-    const checkpoint=snapshot.woodVfx?.find(item=>item.emitterId===record.id);
+    const checkpoint=sessionStates.get(record.id);
+    const portable=source.method===MATERIAL_VFX_SOURCE_METHOD
+      ? portableStates.get(record.id) : undefined;
     // A resumed portable author document cannot silently replenish fuel.
     record.woodVfxState=host.interactiveMaterialsEnabled
-      ? checkpoint ? restoreWoodVfx(checkpoint.state,source,selectedIds(record),record.material)
+      ? checkpoint || portable ? restoreWoodVfx(checkpoint??portable,source,selectedIds(record),record.material)
         : host.simulationTime===0 ? createWoodVfxState(source,selectedIds(record),record.material) : null
       : null;
   }

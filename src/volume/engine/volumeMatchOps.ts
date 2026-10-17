@@ -65,7 +65,8 @@ export const volumeMatchOps = {
       const record = this.emitters.get(id);
       if (!record) continue;
       targets.push({ id, material:record.material, lifecycle:record.lifecycle,
-        enabled:record.settings.surfaceEmissionRate>0 && record.selectedPrimitiveIds.length>0,
+        enabled:record.settings.surfaceEmissionRate>0 && record.selectedPrimitiveIds.length>0
+          && (!record.settings.woodVfxSource || Boolean(record.woodVfxState?.logs.some(log=>log.stock>1e-8))),
         distance:state.point && !record.emissionWorldBounds.isEmpty()
           ? distanceToMatchBounds(state.point,record.emissionWorldBounds.min,record.emissionWorldBounds.max) : Infinity });
     }

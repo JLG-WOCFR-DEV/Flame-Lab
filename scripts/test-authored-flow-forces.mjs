@@ -29,13 +29,13 @@ try {
  const {encodeVolumeSceneBundle,decodeVolumeSceneBundle,loadVolumeSceneAutosave,saveVolumeSceneAutosave,clearVolumeSceneAutosave}=await vite.ssrLoadModule('/src/scene/scenePersistence.ts');
  const base={kind:'flame-lab-volume-scene',schemaVersion:7,appVersion:'0.6.6-alpha.3',quality:'safe',controls:{...defaults,flowForces:[vortex]},emitters:[],simulationTime:0,fieldMigrationMode:'reset'};
  const doc=sanitizeVolumeSceneDocument(base,defaults);assert.deepEqual(doc.controls.flowForces,[vortex]);
- for(let version=1;version<=6;version++){const old=sanitizeVolumeSceneDocument({...base,schemaVersion:version},defaults);assert.equal(old.schemaVersion,9);assert.deepEqual(old.controls.flowForces,[],'legacy reserved field stays inert');}
+ for(let version=1;version<=6;version++){const old=sanitizeVolumeSceneDocument({...base,schemaVersion:version},defaults);assert.equal(old.schemaVersion,10);assert.deepEqual(old.controls.flowForces,[],'legacy reserved field stays inert');}
  const history=new VolumeSceneHistory();history.push(doc,{label:'forces'});doc.controls.flowForces[0].center[0]=999;
  assert.equal(history.peekUndo().controls.flowForces[0].center[0],0,'history clones force vectors');
  const storage=new Map();globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
  storage.set('flame-lab:volume-scene:v6',JSON.stringify({...base,schemaVersion:6}));
- const migrated=loadVolumeSceneAutosave(defaults);assert.equal(migrated.schemaVersion,9);assert.deepEqual(migrated.controls.flowForces,[]);
- assert.equal(saveVolumeSceneAutosave(history.peekUndo()),true);assert(storage.has('flame-lab:volume-scene:v9'));assert(!storage.has('flame-lab:volume-scene:v6'));
+ const migrated=loadVolumeSceneAutosave(defaults);assert.equal(migrated.schemaVersion,10);assert.deepEqual(migrated.controls.flowForces,[]);
+ assert.equal(saveVolumeSceneAutosave(history.peekUndo()),true);assert(storage.has('flame-lab:volume-scene:v10'));assert(!storage.has('flame-lab:volume-scene:v6'));
  clearVolumeSceneAutosave();assert.equal(storage.size,0);
  const bundle=await encodeVolumeSceneBundle({document:history.peekUndo(),assets:[]},{includeFields:false});
  const decoded=await decodeVolumeSceneBundle(bundle,defaults);assert.deepEqual(decoded.document.controls.flowForces,[vortex]);

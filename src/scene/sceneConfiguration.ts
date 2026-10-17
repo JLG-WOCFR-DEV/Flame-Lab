@@ -84,8 +84,8 @@ export function parseSceneConfiguration(value: unknown): SceneConfiguration {
 export function restartConfigurationSnapshot(snapshot: VolumeSceneSessionSnapshot): VolumeSceneSessionSnapshot {
   return { document: { ...structuredClone(snapshot.document), simulationTime:0,timelineClearTriggered:false,fieldMigrationMode:'reset',
     controls:{...snapshot.document.controls,paused:true},
-    emitters:snapshot.document.emitters.map(e=>({...structuredClone(e),timelineIgniteTriggered:false,timelineExtinguishTriggered:false,
-      lifecycle:e.settings.timelineEnabled||e.lifecycle==='off'?'off':'burning',envelope:e.settings.timelineEnabled||e.lifecycle==='off'?0:1})) },assets:snapshot.assets };
+    emitters:snapshot.document.emitters.map(e=>{const author=structuredClone(e);delete author.materialVfxState;return {...author,timelineIgniteTriggered:false,timelineExtinguishTriggered:false,
+      lifecycle:e.settings.timelineEnabled||e.lifecycle==='off'?'off':'burning',envelope:e.settings.timelineEnabled||e.lifecycle==='off'?0:1};}) },assets:snapshot.assets };
 }
 export async function createSceneConfiguration(snapshot: VolumeSceneSessionSnapshot, look: SceneConfigurationLook, heldInteraction: InteractionStrokeV1 | null = null) {
   if(!snapshot.cameraPose)throw new Error('Caméra absente de la configuration.');
@@ -105,7 +105,7 @@ export async function decodeSceneConfiguration(json: Blob, bundle: Blob, default
   if(bundle.size!==configuration.bundle.bytes||await sha256Hex(bundle)!==configuration.bundle.sha256)throw new Error('Bundle de configuration absent, tronqué ou corrompu.');
   const prefix=await bundle.slice(0,16).arrayBuffer();if(prefix.byteLength!==16||new DataView(prefix).getUint32(8,true)!==2)throw new Error('Version de bundle de configuration incompatible.');
   const snapshot=await decodeVolumeSceneBundle(bundle,defaultControls);
-  if(snapshot.fields||snapshot.woodVfx||snapshot.visualFloorStain||snapshot.document.simulationTime!==0||!snapshot.document.controls.paused||snapshot.document.fieldMigrationMode!=='reset'||snapshot.document.timelineClearTriggered)throw new Error('La configuration ne contient pas un redémarrage de recette.');
+  if(snapshot.fields||snapshot.woodVfx||snapshot.visualFloorStain||snapshot.document.emitters.some(e=>e.materialVfxState!==undefined)||snapshot.document.simulationTime!==0||!snapshot.document.controls.paused||snapshot.document.fieldMigrationMode!=='reset'||snapshot.document.timelineClearTriggered)throw new Error('La configuration ne contient pas un redémarrage de recette.');
   if(snapshot.document.appVersion!==configuration.appVersion||snapshot.document.emitters.some(e=>e.timelineIgniteTriggered||e.timelineExtinguishTriggered||e.envelope!==(e.settings.timelineEnabled||e.lifecycle==='off'?0:1)||e.settings.timelineEnabled&&e.lifecycle!=='off'))throw new Error('État transitoire de source incompatible avec la recette.');
   const id=configuration.heldInteraction?.targetEmitterId;if(id&&!snapshot.document.emitters.some(e=>e.id===id))throw new Error('Émetteur de source interactive absent.');
   snapshot.cameraPose=configuration.camera;

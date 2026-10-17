@@ -84,6 +84,16 @@
     }
   },
   "validation": {
+    "materialConsumption20261017": {
+      "method": "finite-material-vfx-source-v1",
+      "status": "opt-in-native-cycle-and-portable-state-pass",
+      "nativeCases": "wood teapot, six-surface fabric box, twelve-surface unlit no-normal GLB; prescribed char/embers and source shutdown; real mid-sequence file imports preserve CPU sequence and two primary field hashes",
+      "history": "native paused flow-rate edit and undo preserve exact stock/char/heat/clock; logical undo resets gas fields",
+      "bake": "fourteen native resources and CPU state restored; presented images and twelve-step future fields exact; zero simulation readbacks during bake; all copies released",
+      "performance": "two consecutive 10s windows on shared machine: before 59.88 fps/p95 18.7ms/mean 16.6795ms; active 59.88/p95 18.6/mean 16.6835ms; no per-frame volume readbacks",
+      "evidence": "artifacts/plan-codex-2026-10-16/4.3/",
+      "limits": "prescribed VFX only; no erosion, thermal coupling, complete portable auxiliary GPU state, Windows/NVIDIA or global look approval"
+    },
     "nativeExportQualification20261010": {
       "status": "pass",
       "buildId": "7fe94561bf02bf6b1b53df7616a8c5c25fbc0edccd1deaaedbc3cc1c2ac376e2",
@@ -189,7 +199,7 @@
       "windowsNvidiaGateSatisfied": false
     },
     "staticProjectContracts": "v3-safe-5x-pass-on-a98b50ef46c4e184-2026-09-05; idle-after-p95-17.5ms; hitch-cap-2-substeps; stationary-safe-on-05c194bfb7737eca retained; no-threshold-change",
-    "sceneDocumentSchema": "current-writer-schema-8-readers-1-7-bundle-2; scene7-forces-preserved-directional-key-ignored-in-legacy; strict-source-history-autosave-bundle-corruption-CPU-pass-2026-10-11",
+    "sceneDocumentSchema": "current-writer-schema-10-readers-1-9-bundle-2; portable-optional-material-reserve-stock-char-heat-clock; v1-v9-neutral-migration-and-corrupt-checkpoint-refusals-CPU-pass-2026-10-17",
     "interactiveRealism": "visual-active-material-and-reactive-visible-with-explicit-fallback-behavioral-and-electron-layout-passed",
     "interactionStrokes": "quantization-spacing-64-point-cap-eight-stroke-queue-coalescence-overflow-and-toolbar-navigation-behavior-passed",
     "interactionCapsuleTransport": "fixed-8-capsule-256-byte-layout-round-robin-invalid-filter-capacity-lazy-Three-allocation-gesture-upload-mark-bounded-eight-point-drain-reset-disable-and-dispose-behavior-passed; explicit-idempotent-render-and-zero-workgroup-compute-warmup-passed; actual-WebGPU-storage-binding-and-shader-execution-passed-in-visible-Electron-on-Apple-Metal",
@@ -8925,7 +8935,7 @@
     "latestTemporalMeanCost": "validation.temporalMeanCost20261014"
   },
   "formats": {
-    "sceneDocumentSchema": 9,
+    "sceneDocumentSchema": 10,
     "sceneBundleSchema": 2,
     "sceneBundleLegacyReadable": 1,
     "runtimeReportSchema": 25,

@@ -29,6 +29,7 @@ import {
   sanitizeSurfaceMaterialAuthorState,
 } from '../interactions/materialPresets.ts';
 import { sanitizeEmitterSettings } from '../volume/multiEmitter.ts';
+import {MATERIAL_VFX_SOURCE_METHOD,restoreWoodVfx,snapshotWoodVfx} from '../interactions/woodVfxSource.ts';
 import {
   MAX_VOLUME_RAY_STEPS,
   MIN_VOLUME_RAY_STEPS,
@@ -43,7 +44,8 @@ export const VOLUME_SCENE_FLOOR_FILM_SCHEMA_VERSION = 5 as const;
 export const VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION = 6 as const;
 export const VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION = 7 as const;
 export const VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION = 8 as const;
-export const VOLUME_SCENE_SCHEMA_VERSION = 9 as const;
+export const VOLUME_SCENE_OPTICAL_SCHEMA_VERSION = 9 as const;
+export const VOLUME_SCENE_SCHEMA_VERSION = 10 as const;
 
 /** Historical scenes must not become combustible merely because they were opened. */
 const MIGRATED_SURFACE_MATERIAL = createSurfaceMaterialAuthorState('non-combustible-v1');
@@ -340,6 +342,7 @@ function sanitizeEmitter(
     | typeof VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION
     | typeof VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION
     | typeof VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_OPTICAL_SCHEMA_VERSION
     | typeof VOLUME_SCENE_SCHEMA_VERSION,
 ): VolumeSceneEmitterSnapshot | null {
   if (!isRecord(value)) return null;
@@ -385,6 +388,7 @@ function sanitizeEmitter(
     ...(sourceSchemaVersion >= 5 && rawSettings.floorFilmSource !== undefined
       ? { floorFilmSource: rawSettings.floorFilmSource as VolumeSceneEmitterSnapshot['settings']['floorFilmSource'] } : {}),
     ...(sourceSchemaVersion >= 6 && rawSettings.woodVfxSource !== undefined
+      && !(sourceSchemaVersion<10 && isRecord(rawSettings.woodVfxSource) && rawSettings.woodVfxSource.method===MATERIAL_VFX_SOURCE_METHOD)
       ? { woodVfxSource: rawSettings.woodVfxSource as VolumeSceneEmitterSnapshot['settings']['woodVfxSource'] } : {}),
     ...(sourceSchemaVersion >= 8 && rawSettings.directionalSource !== undefined
       ? { directionalSource: rawSettings.directionalSource as VolumeSceneEmitterSnapshot['settings']['directionalSource'] } : {}),
@@ -411,6 +415,20 @@ function sanitizeEmitter(
       typeof item === 'string' && item.length <= 512
     )))]
     : [];
+  const material = sourceSchemaVersion >= VOLUME_SCENE_MATERIAL_SCHEMA_VERSION
+    ? sanitizeSurfaceMaterialAuthorState(value.material, MIGRATED_SURFACE_MATERIAL)
+    : createSurfaceMaterialAuthorState('non-combustible-v1');
+  let materialVfxState;
+  if(sourceSchemaVersion>=10 && value.materialVfxState!==undefined) {
+    const checkpoint=value.materialVfxState;
+    const selectedIds=new Set(primitiveIds);
+    if(settings.woodVfxSource?.method!==MATERIAL_VFX_SOURCE_METHOD || !isRecord(checkpoint)
+      || !Array.isArray(checkpoint.primitiveIds) || checkpoint.primitiveIds.length!==primitiveIds.length
+      || checkpoint.primitiveIds.some(id=>typeof id!=='string'||!selectedIds.has(id)))throw new Error('Checkpoint de consommation visuelle incompatible.');
+    const state=restoreWoodVfx(checkpoint,settings.woodVfxSource,checkpoint.primitiveIds as string[],material);
+    if(!state)throw new Error('Checkpoint de consommation visuelle invalide.');
+    materialVfxState=snapshotWoodVfx(state);
+  }
 
   return {
     id,
@@ -435,9 +453,8 @@ function sanitizeEmitter(
                     ? 'Tore'
                     : 'Émetteur importé',
     selectedPrimitiveIds: primitiveIds,
-    material: sourceSchemaVersion >= VOLUME_SCENE_MATERIAL_SCHEMA_VERSION
-      ? sanitizeSurfaceMaterialAuthorState(value.material, MIGRATED_SURFACE_MATERIAL)
-      : createSurfaceMaterialAuthorState('non-combustible-v1'),
+    material,
+    ...(materialVfxState?{materialVfxState}:{}),
     settings,
     lifecycle,
     envelope: clamp(finiteNumber(value.envelope, lifecycle === 'off' ? 0 : 1), 0, 1),
@@ -510,6 +527,7 @@ export function sanitizeVolumeSceneDocument(
     && value.schemaVersion !== VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION
     && value.schemaVersion !== VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION
     && value.schemaVersion !== VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
+    && value.schemaVersion !== VOLUME_SCENE_OPTICAL_SCHEMA_VERSION
     && value.schemaVersion !== VOLUME_SCENE_SCHEMA_VERSION
   ) {
     throw new Error(
@@ -538,6 +556,7 @@ export function sanitizeVolumeSceneDocument(
     | typeof VOLUME_SCENE_FLOW_FORCES_SCHEMA_VERSION
     | typeof VOLUME_SCENE_WOOD_VFX_SCHEMA_VERSION
     | typeof VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION
+    | typeof VOLUME_SCENE_OPTICAL_SCHEMA_VERSION
     | typeof VOLUME_SCENE_SCHEMA_VERSION;
   const occupiedIds = new Set<string>();
   const occupiedSlots = new Set<number>();

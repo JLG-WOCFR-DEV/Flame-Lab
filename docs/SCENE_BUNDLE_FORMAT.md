@@ -48,7 +48,7 @@ interface VolumeSceneBundleManifestV2 {
   kind: 'flame-lab-volume-bundle';
   schemaVersion: 2;
   createdAt: string;
-  scene: VolumeSceneDocumentV9;
+  scene: VolumeSceneDocumentV10;
   assets: BundleAssetDescriptor[];
   fields?: BundleFieldDescriptor;
   payloadBytes: number;
@@ -286,4 +286,8 @@ ou checksum de bundle, ni changement du writer de scène. Voir la
 
 ### Émission interpolée — document v9
 
-Le choix `controls.emissionReconstruction` est sauvegardé dans la scène v9 ; les scènes 1–8 gardent faux. Le conteneur binaire reste v2, avec lecteur v1. Le RGB dérivé ne constitue pas un nouveau chunk. Le roundtrip du booléen et la corruption vers une scène future v10 sont testés avant toute mutation du store. Voir [R2](./OPTION_LISSAGE_EMISSION_R2_2026_10_12.md).
+Le choix `controls.emissionReconstruction` est sauvegardé dans la scène v9 ; les scènes 1–8 gardent faux. Le conteneur binaire reste v2, avec lecteur v1. Le RGB dérivé ne constitue pas un nouveau chunk. Le roundtrip du booléen et la corruption vers une scène future v11 sont testés avant toute mutation du store. Voir [R2](./OPTION_LISSAGE_EMISSION_R2_2026_10_12.md).
+
+### Réserve visuelle portable — document v10
+
+Le document v10 peut ajouter `emitters[].materialVfxState` pour le mode prescrit `finite-material-vfx-source-v1`. Le stock, la carbonisation visuelle et l’horloge sont validés ensemble avant toute mutation du store. Le conteneur reste v2, ses chunks d’assets et de champs gardent leurs SHA-256 ; aucun payload GPU supplémentaire ne porte cette réserve CPU. Les lecteurs des documents 1–9 conservent les comportements antérieurs. Voir [sérialisation](./SCENE_SERIALIZATION_AND_PROFILE_MIGRATION.md).

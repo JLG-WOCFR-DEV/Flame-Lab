@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { DEFAULT_VOLUME_CONTROLS } from '../components/volumeControlConfig';
+import { MATERIAL_VFX_SOURCE_METHOD } from '../interactions/woodVfxSource';
 import type { VolumeFireViewportHandle } from '../components/VolumeFireViewport';
 import type { VolumeSceneOperationAccess } from './useVolumeDiagnosticsController';
 import type {
@@ -279,14 +280,28 @@ export function useVolumeSceneWorkspace({
 
   const createCurrentLogicalDocument = useCallback((): VolumeSceneDocument => {
     const live = liveRef.current;
-    return createVolumeWorkspaceDocument({
+    const document = createVolumeWorkspaceDocument({
       controls: live.controls,
       quality: live.quality,
       requestedRealism: live.requestedRealism,
       fieldMigrationMode: live.fieldMigrationMode,
       emitterScene: live.emitterScene,
     });
-  }, []);
+    if (live.emitterScene.emitters.some((emitter) => (
+      emitter.settings.woodVfxSource?.method === MATERIAL_VFX_SOURCE_METHOD
+    ))) {
+      // The UI DTO only exposes a stock percentage. Undo needs the exact CPU sequence.
+      const runtime = viewportRef.current?.getLogicalSceneDocument?.();
+      if (runtime) return {
+        ...document,
+        simulationTime: runtime.simulationTime,
+        timelineClearTriggered: runtime.timelineClearTriggered,
+        selectedEmitterId: runtime.selectedEmitterId,
+        emitters: runtime.emitters,
+      };
+    }
+    return document;
+  }, [viewportRef]);
 
   const refreshHistoryState = useCallback((): void => {
     setHistoryState(sceneHistory.getState());

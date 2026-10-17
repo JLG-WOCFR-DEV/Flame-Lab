@@ -278,7 +278,7 @@ export interface VolumeFloorFilmSource {
 }
 
 export interface VolumeWoodVfxSource {
-  method: 'finite-wood-vfx-source-v1';
+  method: 'finite-wood-vfx-source-v1' | 'finite-material-vfx-source-v1';
   /** Prescribed artistic duration per selected primitive, not a measured burn rate. */
   burnSeconds: number;
   staggerSeconds: number;
@@ -398,6 +398,8 @@ export interface VolumeSceneEmitterSnapshotV1 {
 
 export interface VolumeSceneEmitterSnapshot extends VolumeSceneEmitterSnapshotV1 {
   material: SurfaceMaterialAuthorState;
+  /** Document 10: prescribed object reserve; never a thermal field or GPU resource. */
+  materialVfxState?: import('./interactions/woodVfxSource').WoodVfxSnapshot;
 }
 
 export interface VolumeSceneDocumentV1 {
@@ -451,11 +453,15 @@ export interface VolumeSceneDocumentV7 extends Omit<VolumeSceneDocumentV6, 'sche
 export interface VolumeSceneDocumentV8 extends Omit<VolumeSceneDocumentV7, 'schemaVersion'> {
   schemaVersion: 8;
 }
-/** Current document; V1–V8 import with emission reconstruction disabled. */
+/** Historical optical reconstruction document. */
 export interface VolumeSceneDocumentV9 extends Omit<VolumeSceneDocumentV8, 'schemaVersion'> {
   schemaVersion: 9;
 }
-export type VolumeSceneDocument = VolumeSceneDocumentV9;
+/** Current document: optional portable visual object consumption. */
+export interface VolumeSceneDocumentV10 extends Omit<VolumeSceneDocumentV9, 'schemaVersion'> {
+  schemaVersion: 10;
+}
+export type VolumeSceneDocument = VolumeSceneDocumentV10;
 
 export interface VolumeSceneAssetSession {
   id: string;

@@ -215,7 +215,7 @@ const document = sanitizeVolumeSceneDocument(raw, defaults);
   assert.throws(() => sanitizeVolumeSceneDocument(local, defaults), /VFX inconnue/);
 }
 
-assert.equal(document.schemaVersion, 9, 'legacy scenes migrate to the current schema');
+assert.equal(document.schemaVersion, 10, 'legacy scenes migrate to the current schema');
 assert.deepEqual(document.realism, {
   requested: 'visual-vfx-v1',
   modelVersion: 'visual-vfx-v1',
@@ -293,7 +293,7 @@ await assert.rejects(
   /Type de document/,
 );
 await assert.rejects(
-  async () => sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 10 }, defaults),
+  async () => sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 11 }, defaults),
   /Version de scène/,
 );
 
@@ -312,7 +312,7 @@ assert.deepEqual(reactive.realism, {
   modelVersion: 'reactive-volume-v1',
 });
 assert.equal('active' in reactive.realism, false, 'runtime fallback must not be serialized');
-assert.equal(reactive.schemaVersion, 9, 'v2 scenes migrate to v9');
+assert.equal(reactive.schemaVersion, 10, 'v2 scenes migrate to v10');
 assert.equal(reactive.emitters[0].material.presetId, 'non-combustible-v1');
 
 const invalidRealism = sanitizeVolumeSceneDocument({
@@ -399,7 +399,7 @@ function minimalBoxScene(schemaVersion, material = historicalAuthorMaterial) {
 }
 for (const schemaVersion of [1, 2]) {
   const migrated = sanitizeVolumeSceneDocument(minimalBoxScene(schemaVersion), defaults);
-  assert.equal(migrated.schemaVersion, 9, `schema ${schemaVersion} migrates to v9`);
+  assert.equal(migrated.schemaVersion, 10, `schema ${schemaVersion} migrates to v10`);
   assert.deepEqual(
     migrated.emitters[0].material,
     expectedHistoricalMaterial,
@@ -451,7 +451,7 @@ for (const schemaVersion of [1, 2, 3, 4]) {
   const old = structuredClone(finiteScene); old.schemaVersion = schemaVersion;
   old.emitters[0].settings.floorFilmSource = { method: 'reserved-future-key' };
   const migrated = sanitizeVolumeSceneDocument(old, defaults);
-  assert.equal(migrated.schemaVersion, 9);
+  assert.equal(migrated.schemaVersion, 10);
   assert.equal(migrated.emitters[0].settings.floorFilmSource, undefined, 'older schemas retain their surface source');
 }
 for (const patch of [{ method: 'future-v2' }, { fuelAmount: Infinity }, { radiiXZ: [0, 1] },
@@ -469,7 +469,7 @@ assert.equal(malformedGrid.controls.showFloorGrid, false, 'invalid booleans use 
 for (let version = 1; version <= 8; version++) {
   const migrated = sanitizeVolumeSceneDocument({ ...raw, schemaVersion: version,
     controls: { ...raw.controls, emissionReconstruction: true } }, { ...defaults, emissionReconstruction: true });
-  assert.equal(migrated.schemaVersion, 9);
+  assert.equal(migrated.schemaVersion, 10);
   assert.equal(migrated.controls.emissionReconstruction, false, `v${version} preserves historical emission`);
 }
 for (const value of [undefined, false, 'true', 1, null]) {

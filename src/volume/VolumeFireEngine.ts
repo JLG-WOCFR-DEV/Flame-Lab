@@ -215,6 +215,7 @@ import {
 } from './SurfaceEmitterSampler';
 import { SolidVoxelizerClient } from './SolidVoxelizerClient';
 import { captureWoodVfxSources, restoreWoodVfxSources, resetWoodVfxSources } from './woodVfxSourceOps';
+import {MATERIAL_VFX_SOURCE_METHOD,snapshotWoodVfx} from '../interactions/woodVfxSource';
 import { SmallCellStudyClient } from './SmallCellStudyClient';
 import { GeometricFaceFractionClient } from './GeometricFaceFractionClient';
 // geometricFaceFractions is loaded via dynamic import in volumeDiagnosticOps
@@ -3168,13 +3169,18 @@ class VolumeFireEngineImpl {
 
   createSceneDocument(fieldMigrationMode = 'reset') {
     for (const record of this.emitters.values()) this.updateEmitterSpatialMetadata(record);
-    return createVolumeSceneDocument({
+    const document=createVolumeSceneDocument({
       appVersion: FLAME_LAB_VERSION,
       controls: this.controlsSnapshot,
       quality: this.quality,
       fieldMigrationMode,
       emitterScene: this.getEmitterSceneInfo(),
     });
+    for(const emitter of document.emitters){
+      const state=this.emitters.get(emitter.id)?.woodVfxState;
+      if(emitter.settings.woodVfxSource?.method===MATERIAL_VFX_SOURCE_METHOD && state)emitter.materialVfxState=snapshotWoodVfx(state);
+    }
+    return document;
   }
 
   getNativeTexture(texture) {

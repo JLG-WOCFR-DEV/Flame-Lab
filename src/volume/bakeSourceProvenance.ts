@@ -1,5 +1,5 @@
 import type { VolumeControls, VolumeSceneDocument } from '../types.ts';
-import { sanitizeVolumeSceneDocument, VOLUME_SCENE_SCHEMA_VERSION, VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION } from '../scene/sceneDocument.ts';
+import { sanitizeVolumeSceneDocument, VOLUME_SCENE_SCHEMA_VERSION, VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION,VOLUME_SCENE_OPTICAL_SCHEMA_VERSION } from '../scene/sceneDocument.ts';
 
 export const BAKE_SOURCE_PROVENANCE_SCHEMA = 1 as const;
 export const BAKE_SOURCE_PROVENANCE_METHOD = 'cold-logical-scene-bake-source-v1' as const;
@@ -15,10 +15,17 @@ function coldDocument(document: unknown, defaults: VolumeControls, acceptLegacy 
   if (!document || typeof document !== 'object') return invalid();
   const input = document as Record<string, unknown>;
   const schemaAccepted = input.schemaVersion === VOLUME_SCENE_SCHEMA_VERSION
-    || (acceptLegacy && input.schemaVersion === VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION);
+    || (acceptLegacy && (input.schemaVersion === VOLUME_SCENE_DIRECTIONAL_SCHEMA_VERSION||input.schemaVersion===VOLUME_SCENE_OPTICAL_SCHEMA_VERSION));
   if (!schemaAccepted || input.simulationTime !== 0 || input.fieldMigrationMode !== 'reset') return invalid();
   const clean = sanitizeVolumeSceneDocument({ ...input, savedAt: '1970-01-01T00:00:00.000Z' }, defaults);
   if (clean.controls.paused || clean.controls.simulationSpeed !== 1) return invalid();
+  for(const emitter of clean.emitters){
+    const state=emitter.materialVfxState;
+    if(state&&(state.started||state.clock!==0||state.logs.some(log=>log.stock!==log.initialStock||log.char!==0||log.heat!==0)))return invalid();
+    // A cold recipe derives initial stock from material/source parameters.
+    // Portable in-progress checkpoints belong to the saved scene, not bake provenance.
+    delete emitter.materialVfxState;
+  }
   return clean;
 }
 /** Called once after cold reset/applyControls, before the first simulated bake step. */

@@ -1,4 +1,5 @@
 import type { VolumeEmitterInstanceInfo } from '../types';
+import {MATERIAL_VFX_SOURCE_METHOD} from '../interactions/woodVfxSource';
 
 const LIFECYCLE_LABELS = {
   off: 'Éteint', igniting: 'Allumage', burning: 'Actif', extinguishing: 'Décroissance',
@@ -16,6 +17,12 @@ export function emitterSourcePresentation(item: VolumeEmitterInstanceInfo) {
   if (item.settings.woodVfxSource) {
     const phase = item.woodVfxPhase ?? 'unavailable';
     const burning = phase === 'burning';
+    if(item.settings.woodVfxSource.method===MATERIAL_VFX_SOURCE_METHOD){
+      const labels={cold:'Objet froid',burning:'Consommation visuelle',embers:'Braises',spent:'Objet refroidi',stopped:'Consommation arrêtée',unavailable:'Préparation requise'};
+      return {burning,state:burning?item.lifecycle:'off',label:labels[phase],
+        meta:`Combustible visuel : ${Math.round((item.woodVfxStockFraction??0)*100)} %`,
+        action:burning?'Arrêter la consommation':'Allumer',ignitionUnavailable:phase==='unavailable'||!burning&&(item.woodVfxStockFraction??0)<=1e-8};
+    }
     const labels = { cold: 'Bois froid', burning: 'Chauffe progressive', embers: 'Braises',
       spent: 'Bois refroidi', stopped: 'Chauffe arrêtée', unavailable: 'Bois indisponible' } as const;
     return { burning, state: burning ? item.lifecycle : 'off', label: labels[phase],

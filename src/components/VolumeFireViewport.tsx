@@ -28,6 +28,7 @@ import type {
   VolumeFieldMigrationMode,
   VolumeMetrics,
   VolumeQuality,
+  VolumeSceneDocument,
   VolumeSceneSessionSnapshot,
 } from '../types';
 import { VolumeFireEngine } from '../volume/VolumeFireEngine';
@@ -159,6 +160,8 @@ export interface VolumeFireViewportHandle {
     sequenceManifest?: PngSequenceManifest;
   }>;
   downloadSceneConfiguration: () => Promise<{ jsonFileName: string; bundleFileName: string; sourcePolicy: string }>;
+  /** CPU logical state only, including finite material reserves; never reads GPU fields. */
+  getLogicalSceneDocument: () => VolumeSceneDocument | null;
   captureSceneSnapshot: (options?: {
     includeFields?: boolean;
     fieldMigrationMode?: VolumeFieldMigrationMode;
@@ -453,6 +456,10 @@ function useVolumeFireRuntime({
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas prêt à exporter une configuration.');
       return engine.downloadSceneConfiguration();
+    },
+    getLogicalSceneDocument: () => {
+      const engine = engineRef.current;
+      return engine && !engine.disposed ? engine.createSceneDocument() : null;
     },
     captureSceneSnapshot: async (options = {}) => {
       const engine = engineRef.current;

@@ -1,3 +1,23 @@
+## 17 octobre 2026 — phase 0, sauvegarde du plan produit
+
+État de travail sauvegardé localement, études R2 grain/déplacement gelées sauf nouvelle hypothèse. Le plan fun et réalisme guide les lots ; preuves historiques et gate Windows conservées.
+
+## 17 octobre 2026 — phase 1, premier accueil
+
+Choix Économe automatique séparé de la préférence utilisateur, transitions avec aperçu, accueil Bois allumé, barre simplifiée et mode Simple/Expert. Validation projet, TypeScript et parcours Chrome locaux ; chronométrage du look final encore à reconfirmer.
+
+## 17 octobre 2026 — phase 2, réalisme livré dans sa portée
+
+Moyenne temporelle du volume séparée du décor, cœurs A/B plus clairs, base bleue de la Bougie retenue, lumière et braises au temps simulé. Les anciens fichiers gardent leur rendu ; détail Expert sans promotion par défaut, AgX des autres recettes encore en calibration. Warp facultatif refusé et retiré.
+
+## 17 octobre 2026 — phase 3, échelle et bibliothèque
+
+Recettes et scènes guidées isolées des réglages précédents, hauteurs et cadrages calibrés. Bougie au domaine resserré approuvée par l’utilisateur ; atlas de 48 images et reçus renouvelés seulement pour les cartes modifiées. Profils bas et stock fini conservés.
+
+## 17 octobre 2026 — phase 4, outils de jeu
+
+Lance et Allumette, consommation prescrite, eau/vapeur, souffle, explosion, son, trois défis et photo/clip livrés dans leurs portées locales. Bakes et continuations contrôlés par lot ; effets VFX sans revendication physique. Audition subjective et visibilité native des clips restent à qualifier.
+
 ## 12 octobre 2026 — exports moteur avec cache lumineux
 
 ## 12 octobre 2026 — couverture alpha des exports R2/R5

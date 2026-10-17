@@ -2,9 +2,9 @@
   "schemaVersion": 21,
   "project": "Flame Lab",
   "version": "0.6.6-alpha.3",
-  "generatedAt": "2026-10-14T14:45:10.429Z",
-  "documentaryReconciliation": "14 October: current ace9/6334 runtime preserved; current default baseline/exports/shared integration qualified in their scopes. User candle/match video becomes product realism target. Two cold staging scenes and received-file CPU reviews pass; native look, blue envelope and contact ignition unimplemented/unqualified. Temporal mean remains QA candidate. Windows/R0-R7 remain open.",
-  "status": "current-runtime-emission-option-GPU-scoped-pass-native-option-cost-baseline-exports-integration-Windows-R0-R7-open",
+  "generatedAt": "2026-10-17T10:08:23.472Z",
+  "documentaryReconciliation": "17 October: fun/realism plan active. Phases0/1 delivered; current reference colours A/B accepted, Candle look retained by user, framing and gallery delivered, toys4.1-4.9 locally scoped. Detail default not promoted; other AgX/profile bloom and final baseline remain open. ace9/6334 evidence remains historical. Windows and causal R6/R7 gates unchanged.",
+  "status": "fun-realism-local-delivery-current-reference-colour-framing-gallery-toys-pass-detail-agx-final-baseline-open",
   "defaultBackend": "Volume3D",
   "backends": {
     "Volume3D": {
@@ -368,7 +368,7 @@
       "report": "output/playwright/flame-optics/roadmap-2026-10-10-r5/report.json",
       "adapter": "Chrome 154 visible / Apple Metal-3 non-fallback",
       "shaderAndFallback": "pass: 24 GPU homogeneous intervals, held dye/flame hashes, pixel-identical rollback and restored missing-life fallback, flame-only absorption and reset",
-      "maxIntegralWeightRelativeError": 1.5980483651903168e-7,
+      "maxIntegralWeightRelativeError": 1.5980483651903168e-07,
       "enabledByDefault": false,
       "visualAcceptance": "unqualified",
       "desktopBuildAttested": false,
@@ -1143,7 +1143,7 @@
       "pngsReceivedAndDecoded": 30,
       "heldDyeVelocityLifetimeExact": true,
       "rollbackPixelsExact": true,
-      "independentResponseMaxNormalizedError": 3.501851125226196e-7,
+      "independentResponseMaxNormalizedError": 3.501851125226196e-07,
       "coldResetOutputZero": true,
       "eightOctantCounts": 4096,
       "domainSizeAndCenterInvalidation": true,
@@ -2733,7 +2733,7 @@
       "receivedPngsIndependentlyDecoded": 176,
       "exactAAPairs": 88,
       "cacheResponsesIndependentlyReviewed": 45,
-      "maxNormalizedResponseError": 2.5409021987999737e-7,
+      "maxNormalizedResponseError": 2.5409021987999737e-07,
       "heldThreeLevelZeroFieldsExact": true,
       "rollbackPixelsExact": true,
       "hotAnchoredJetSupported": true,
@@ -6098,7 +6098,7 @@
       ],
       "sameSevenFieldHashesAcrossPilots": true,
       "gpuNumericSamples": 28,
-      "numericMaximumError": 2.826680098877432e-7,
+      "numericMaximumError": 2.826680098877432e-07,
       "recipe": "animated-jet",
       "quality": "safe",
       "simulatedSeconds": 3,
@@ -6135,7 +6135,7 @@
       "exactPixelRollbacks": 4,
       "fieldHashPairs": 7,
       "gpuNumericCases": 332,
-      "numericMaximumError": 4.8114935147225424e-8,
+      "numericMaximumError": 4.8114935147225424e-08,
       "review": "artifacts/lifetime-radiance-2026-10-13/review.json",
       "reviewSha256": "3a9323f196d06c9682fa5086e879a5fd3589a12ae7b2a26e18da44fa3ff8e3f2",
       "metadataUnavailableFallbackPixelExact": true,
@@ -6160,7 +6160,7 @@
       "exactPixelRollbacks": 40,
       "fieldHashPairs": 70,
       "gpuNumericCases": 432,
-      "numericMaximumError": 2.9802322387695312e-8,
+      "numericMaximumError": 2.9802322387695312e-08,
       "review": "artifacts/flame-palette-coordinate-2026-10-13/review.json",
       "reviewSha256": "a14faafb8ef68fbfaac5b9b6056d990ee83ef89848e79bde64d89289713a29c1",
       "temperatureVariablePreserved": true,
@@ -6308,7 +6308,7 @@
       "maximumIdealDyeError": 0.00341796875,
       "idealModelIssues": 6,
       "maximumObservedDyeError": 0.001953125,
-      "maximumLifeError": 0.000008851289749145508,
+      "maximumLifeError": 8.851289749145508e-06,
       "idealNumericalParityQualified": false,
       "observedAdapterEnvelopeQualified": true,
       "wholeGpuState": false,
@@ -6611,7 +6611,7 @@
       "sourceSha256": "633404a3722e7f4554eebe67f707a8f9795f2caf10ec63bf9aee4c6969b79e5f",
       "reportSha256": "c50db1d4c71a1d4f7adf1df96813248e0f1f22782cda698e1e03fd780d2c1e4d",
       "readerSha256": "a544ad2a0dd1a90cd441c5db219da6990f9cc1da506d2ad6677348cc46e6da51",
-      "maxInterpolationError": 0.0000014055137409485496,
+      "maxInterpolationError": 1.4055137409485496e-06,
       "maxOpticalDelta": 1,
       "pilotAndReaderJob": "tmp_519fa69e",
       "pilotAndReaderExitCode": 0,
@@ -6864,7 +6864,7 @@
       "sourceSha256": "633404a3722e7f4554eebe67f707a8f9795f2caf10ec63bf9aee4c6969b79e5f",
       "reportSha256": "fea6b35e7a627287bc487217592dabffb0c82050025c71a0300b10bedfbd1576",
       "readerSha256": "08c7895f5e04cf117325c8d1e023fd1bdfb4101678398b9f752a8b9a731927eb",
-      "maxDiscreteError": 1.6102015160113226e-7,
+      "maxDiscreteError": 1.6102015160113226e-07,
       "comparisons": [
         {
           "a": "matched-double",
@@ -6946,7 +6946,7 @@
       "sourceSha256": "633404a3722e7f4554eebe67f707a8f9795f2caf10ec63bf9aee4c6969b79e5f",
       "reportSha256": "fbf896de4eade44bd01211e3d16e3046c4c71578032fdc0a574ce9769c6a16d4",
       "readerSha256": "b2a5abe2352449778a7316ad4abe7e99ec11d67866a2c4e0f292be986ad30850",
-      "maxDiscreteError": 1.6102015160113226e-7,
+      "maxDiscreteError": 1.6102015160113226e-07,
       "comparisons": [
         {
           "mode": "original",
@@ -7108,7 +7108,7 @@
         "fieldPairs": 7
       },
       "rawMaxError": 0,
-      "opticalMaxError": 7.450580596923828e-8,
+      "opticalMaxError": 7.450580596923828e-08,
       "mediumTemperatureChanged": 2973,
       "mediumTemperatureMaxDelta": 10.34375,
       "filmActive": 0,
@@ -7312,28 +7312,28 @@
           "meanTemperatureDeltaToOriginal": 0,
           "meanTemperatureDeltaToBypass": 0.15026665253390092,
           "maxDisplacementCells": 19.200000762939453,
-          "maxCpuCoordinateErrorCells": 0.00000762939453125
+          "maxCpuCoordinateErrorCells": 7.62939453125e-06
         },
         "limit1": {
           "maxTemperatureDeltaToOriginal": 9.6953125,
           "meanTemperatureDeltaToOriginal": 0.13046555505813254,
           "meanTemperatureDeltaToBypass": 0.05830339424816581,
           "maxDisplacementCells": 1,
-          "maxCpuCoordinateErrorCells": 0.00000762939453125
+          "maxCpuCoordinateErrorCells": 7.62939453125e-06
         },
         "limit2": {
           "maxTemperatureDeltaToOriginal": 9.3203125,
           "meanTemperatureDeltaToOriginal": 0.11142292912700213,
           "meanTemperatureDeltaToBypass": 0.0908654575808517,
           "maxDisplacementCells": 2,
-          "maxCpuCoordinateErrorCells": 0.00000762939453125
+          "maxCpuCoordinateErrorCells": 7.62939453125e-06
         },
         "limit4": {
           "maxTemperatureDeltaToOriginal": 9.375,
           "meanTemperatureDeltaToOriginal": 0.06480862380218848,
           "meanTemperatureDeltaToBypass": 0.1195428362795307,
           "maxDisplacementCells": 4,
-          "maxCpuCoordinateErrorCells": 0.00000762939453125
+          "maxCpuCoordinateErrorCells": 7.62939453125e-06
         },
         "bypass": {
           "maxTemperatureDeltaToOriginal": 10.34375,
@@ -7394,7 +7394,7 @@
         "fieldPairs": 224
       },
       "mirrorMaxError": 0,
-      "maxCpuCoordinateErrorCells": 0.0000095367431640625,
+      "maxCpuCoordinateErrorCells": 9.5367431640625e-06,
       "maxBoundedDisplacementCells": 4.000000953674316,
       "coordinateToleranceCells": 0.0002,
       "matrixJob": "tmp_cd8d8c94",
@@ -8591,7 +8591,7 @@
         "universalWebGpuGuarantee": false
       },
       "errors": {
-        "maxF32Error": 1.1920928955078125e-7,
+        "maxF32Error": 1.1920928955078125e-07,
         "maxHalfError": 0
       },
       "sourceSha256": "633404a3722e7f4554eebe67f707a8f9795f2caf10ec63bf9aee4c6969b79e5f",
@@ -8817,6 +8817,16 @@
       "normativeGateUnchanged": "0.6.6-browser-scripted-rigid-motion-campaign-validation",
       "browserInspection": "local browser access rejected by security policy; not circumvented",
       "nextLocalIntention": "calm flame look in staged scene before dual-zone emission and contact ignition"
+    },
+    "flameDetailCurrentColour20261017": {
+      "status": "native-held-fields-pass-default-promotion-no-go-user-choice-pending",
+      "sourceSha256": "958e7e9062af87146445b3274e5639f21fd40ea1060ab5a21b7e73485807a36a",
+      "evidence": "artifacts/plan-codex-2026-10-16/2.2/current-colour-detail-r1/report.json",
+      "pairs": 8,
+      "exactRollbacks": 8,
+      "coldSmokeCandidatePixelIdentity": true,
+      "candleDetailUnchanged": 0.25,
+      "scope": "Current-colour pilot .35 on A/B too discreet for visual GO; Expert option retained, no new default or shader. Existing cost evidence dated16 October only."
     }
   },
   "knownLimitations": [
@@ -8880,9 +8890,9 @@
   ],
   "nextMilestone": "0.6.6-browser-scripted-rigid-motion-campaign-validation",
   "planning": {
-    "date": "2026-10-10",
+    "date": "2026-10-17",
     "timezone": "Europe/Paris",
-    "status": "current-ace9-6334-native-default-baseline-exports-and-shared-compiled-integration-qualified-look-and-Windows-open",
+    "status": "fun-realism-local-delivery-current-reference-colour-framing-gallery-toys-pass-detail-agx-final-baseline-open",
     "research": "docs/ETAT_ART_APPLICATIONS_FEUX_HOUDINI_2026_10_10.md",
     "roadmap": "docs/ROADMAP_FLAME_LAB_2026_10_10.md",
     "aiEffortRoadmap": "docs/ROADMAP_IA_EFFORT_2026_10_10.md",
@@ -9130,7 +9140,10 @@
     "nextVisualExperiment": "Extend automatic-reset temporal mean to Torch/Balanced and SL/MC with lifetime off/on; qualify cadence response, then owned-node native integration and candidate cost/exports",
     "latestTemporalGrainHeld": "validation.temporalGrainHeld20261014",
     "latestTemporalMeanMotion": "validation.temporalMeanMotion20261014",
-    "latestTemporalMeanCost": "validation.temporalMeanCost20261014"
+    "latestTemporalMeanCost": "validation.temporalMeanCost20261014",
+    "activeProductPlan": "docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md",
+    "activeRoadmap": "docs/ROADMAP_ACTIVE.md",
+    "historicalRoadmapArchive": "docs/history/ROADMAP_AVANT_SYNTHESE_2026_10_17.md"
   },
   "formats": {
     "sceneDocumentSchema": 11,
@@ -9455,5 +9468,5 @@
       "Windows/NVIDIA gate on target machine"
     ]
   },
-  "currentRuntimeBuildEvidence": "validation.transportHeaderBuild20261013"
+  "currentRuntimeBuildEvidence": "validation.coreColour20261017"
 }

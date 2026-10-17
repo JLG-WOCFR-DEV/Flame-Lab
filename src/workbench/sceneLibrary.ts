@@ -13,6 +13,7 @@ export type SceneLibraryId = keyof typeof SCENE_LIBRARY_ASSETS;
 export interface SceneLibraryEntry {
   id: SceneLibraryId;
   assetVersion?: 1 | 2;
+  referenceScale?: number;
   label: string;
   description: string;
   sourceLabel: string;
@@ -32,22 +33,22 @@ export const SCENE_LIBRARY: readonly SceneLibraryEntry[] = [
       fuelAmount: 1, ignitionOffset: [-0.7, 0], ignitionRadius: 0.24 },
     // Reviewed on paused fields: the 3800 colour look turned most of the
     // surface front cream. This peak is artistic, not a gas-temperature claim.
-    look: { blackbodyTemperatureK: 2600, smokeDensity: 5, temperature: 10, surfaceEmissionRate: 1.1, fireLifespan: 0.85, buoyancy: 1.8, turbulence: 3.5, smokeLifespan: 3 },
+    look: { domainHeight: 6, blackbodyTemperatureK: 2600, smokeDensity: 5, temperature: 10, surfaceEmissionRate: 1.1, fireLifespan: 0.85, buoyancy: 2.7, turbulence: 3.5, smokeLifespan: 3 },
     camera: { position: [6, 2.8, 10], target: [0, 2.2, 0], fov: 40 },
   },
   {
     id: 'bois', label: 'Foyer de bois', description: 'Un allumage progressif, du bois noirci et des braises.', sourceLabel: 'Allumer le foyer', duration: 24,
     limitation: 'Séquence VFX prescrite par bûche : réserve finie, noircissement et braises. Pas de pyrolyse physique ni de changement de masse ou de géométrie.',
     woodVfxSource: { method: 'finite-wood-vfx-source-v1', burnSeconds: 14, staggerSeconds: 1.6, coolingSeconds: 4 },
-    look: { smokeDensity: 8, temperature: 12, surfaceEmissionRate: 1.8, fireLifespan: 0.7, buoyancy: 3.3, turbulence: 4, smokeLifespan: 3 },
+    look: { domainHeight: 6, smokeDensity: 8, temperature: 12, surfaceEmissionRate: 1.8, fireLifespan: 0.7, buoyancy: 3.3, turbulence: 4, smokeLifespan: 3 },
     camera: { position: [3.8, 2.6, 7.2], target: [0, 2.2, 0], fov: 40 },
   },
   {
-    id: 'piece', assetVersion: 2, label: 'Pièce en feu', description: 'Un foyer dans une pièce en coupe, porte et fenêtre ouvertes.', sourceLabel: 'Allumer le mobilier', duration: 20,
+    id: 'piece', assetVersion: 2, referenceScale: 1.05, label: 'Pièce en feu', description: 'Un foyer dans une pièce en coupe, porte et fenêtre ouvertes.', sourceLabel: 'Allumer le mobilier', duration: 20,
     limitation: 'Plafond et façade masqués pour la coupe, présents dans les collisions statiques. Porte et fenêtre ouvertes. VFX sans ventilation physique ni prédiction d’incendie.',
     // Keep the prescribed source outside the coarse furniture boundary.
     // Reviewed for this fixed recipe; not a general collision/combustion fix.
-    look: { surfaceNormalOffset: 0.32, smokeDensity: 12, temperature: 12, surfaceEmissionRate: 1.8, fireLifespan: 1, buoyancy: 3, turbulence: 3.2, smokeLifespan: 4 },
+    look: { domainHeight: 6, surfaceNormalOffset: 0.32, smokeDensity: 12, temperature: 12, surfaceEmissionRate: 1.8, fireLifespan: 1, buoyancy: 3, turbulence: 3.2, smokeLifespan: 4 },
     camera: { position: [7.4, 3.3, 11], target: [0, 2.8, -0.4], fov: 40 },
   },
 ];
@@ -107,7 +108,7 @@ export function createSceneLibrarySnapshot(
   const controls: VolumeControls = {
     ...base, ...entry.look, flowForces: [],
     paused: true, emissionEnabled: true, simulationSpeed: 1,
-    domainWidth: 10, domainHeight: 8, domainDepth: 10,
+    domainWidth: 10, domainHeight: entry.look.domainHeight ?? 8, domainDepth: 10,
     domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0,
     studioScale: 2,
     isolateVolumeBackground: true,
@@ -144,7 +145,7 @@ export function createSceneLibrarySnapshot(
   };
   const importedTarget = Math.max(0.75, Math.min(IMPORTED_EMITTER_TARGET_SIZE,
     controls.domainWidth * 0.35, controls.domainHeight * 0.3, controls.domainDepth * 0.25));
-  const scale = SCENE_LIBRARY_ASSETS[entry.id].largestDimension / importedTarget;
+  const scale = SCENE_LIBRARY_ASSETS[entry.id].largestDimension / importedTarget * (entry.referenceScale ?? 1);
   const id = sceneLibraryEmitterId(entry.id);
   return {
     document: {

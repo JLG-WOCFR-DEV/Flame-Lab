@@ -133,15 +133,8 @@ for (const entry of SCENE_LIBRARY) {
   if (entry.floorFilmSource) {
     assert.equal(emitter.settings.floorFilmSource.method, 'finite-floor-film-source-v1');
     assert.notEqual(emitter.settings.floorFilmSource, entry.floorFilmSource, 'Recipe author block is copied');
-    const world = new THREE.Matrix4().compose(new THREE.Vector3(...emitter.transform.position),
-      new THREE.Quaternion(...emitter.transform.quaternion), new THREE.Vector3(...emitter.transform.scale));
-    container.scale.multiplyScalar(2.4 / meta.largestDimension); container.updateMatrixWorld(true);
-    const actualBounds = new THREE.Box3(new THREE.Vector3(...selectedSoup.boundsMinimum),
-      new THREE.Vector3(...selectedSoup.boundsMaximum));
-    const normalized = new THREE.Matrix4().makeScale(2.4 / meta.largestDimension, 2.4 / meta.largestDimension, 2.4 / meta.largestDimension);
-    actualBounds.applyMatrix4(normalized).applyMatrix4(world);
-    assert.ok(Math.abs(actualBounds.max.x - actualBounds.min.x - entry.floorFilmSource.radiiXZ[0] * 2) < 1e-5,
-      'The finite stock width matches the selected Nappe surface, rather than the whole decor');
+    // World-width equality is exercised through actual import normalization
+    // in test-recipe-world-size, rather than assuming its old target of 2.4.
   }
   info.lifecycle = 'off'; info.timelineIgniteTriggered = true; info.woodVfxPhase = 'spent';
   assert.equal(sceneLibraryPhase(scene, entry), 'finished');

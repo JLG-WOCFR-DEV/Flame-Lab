@@ -24,15 +24,19 @@ try {
   const file = new File([bytes], meta.fileName), loaded = await loadLocalGltfFiles([file]);
   const root = ops.normalizeImportedEmitter.call({ getImportedEmitterTargetSize: () => 2.4 }, loaded.root, 'Room fixture');
   const catalog = inspectSurfaceEmitter(root, { source: 'imported', name: 'Room fixture', fileNames: [file.name] });
-  const snapshot = createSceneLibrarySnapshot(sceneLibraryEntry('piece'), DEFAULT_VOLUME_CONTROLS, 'safe', { id: 'room', files: [file] }, 'test');
-  const stale = createSceneLibrarySnapshot(sceneLibraryEntry('piece'), { ...DEFAULT_VOLUME_CONTROLS,
+  // Keep the historical collision fixture at its qualified geometry and domain.
+  // New recipe framing has its own loader/voxel checks in test-recipe-world-size.
+  const liveEntry = sceneLibraryEntry('piece');
+  const fixtureEntry = { ...liveEntry, referenceScale: 1, look: { ...liveEntry.look, domainHeight: 8 } };
+  const snapshot = createSceneLibrarySnapshot(fixtureEntry, DEFAULT_VOLUME_CONTROLS, 'safe', { id: 'room', files: [file] }, 'test');
+  const stale = createSceneLibrarySnapshot(fixtureEntry, { ...DEFAULT_VOLUME_CONTROLS,
     collisionPushOut: 0, collisionDistanceBand: 48, collisionShellThickness: 4,
     collisionClosingIterations: 2, collisionMinimumFluidFraction: .35,
     collisionSmallCellStabilization: 'redistribute-rhs' }, 'safe', snapshot.assets[0], 'test');
   for (const key of ['collisionPushOut','collisionSlip','collisionDistanceBand','collisionShellThickness',
     'collisionClosingIterations','collisionMinimumFluidFraction','collisionSmallCellStabilization'])
     assert.equal(stale.document.controls[key], snapshot.document.controls[key], `preparation restores its qualified ${key} instead of inheriting earlier diagnostics`);
-  const afterLow = createSceneLibrarySnapshot(sceneLibraryEntry('piece'), { ...DEFAULT_VOLUME_CONTROLS,
+  const afterLow = createSceneLibrarySnapshot(fixtureEntry, { ...DEFAULT_VOLUME_CONTROLS,
     surfaceSampleCount: 512 }, 'safe', snapshot.assets[0], 'test');
   assert.equal(afterLow.document.emitters[0].settings.surfaceSampleCount, 2048,
     'repreparing the room restores its requested source budget after earlier low-profile defaults');

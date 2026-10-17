@@ -84,6 +84,21 @@
     }
   },
   "validation": {
+    "guidedFraming20261017": {
+      "status": "three-guided-height-targets-native-bake-pass-general-framing-open",
+      "runtimeSourceSha256": "ad5a6a54b18c22b561c4729901f57677b8651968a0807532b7c0bf74d644bce5",
+      "beforeSourceSha256": "021f6eab4b8ab650548609352839ead71efb6841b605df49f95ef0ee3eb3c48d",
+      "change": "New guided scenes height8to6; Nappe buoyancy1.8to2.7, Room uniform referenceScale1.05. Actual loader confirms wood4.8 and Nappe5.8 widths preserved; room6.16to6.468. Per-area source controls and authored stocks/timelines unchanged; room emitting area increases with scale. Saved-scene readers unchanged.",
+      "height": "Nine3/6s cases and37748736finite half values independently read; top temperature/density zero. Guided mean tips wood35.15625to55.46875/Nappe27.34375to53.90625/room33.59375to50.78125percent. Nappe active3s and spent6s, fixed stock retained.",
+      "visual": "Three2x3 boards and3x3 overview reviewed: wood clearer6s, Nappe taller3s, room nearly neutral. Scoped framing adopted; small studio-ceiling corner in room remains for camera polish. Brasier48.4375percent in this replay vs50.78125previously: general3.1 still open.",
+      "native": "Three real JSON1/bundle2 exports and UI imports, three history pairs, five profile/order cases and six historical A/A exact. Old room file remains height8/width6.16 with identical controls/emitters. User Candle and public14WebP retained.",
+      "bake": "Wood/Nappe active3s with temporal mean off for deterministic capture: two real ZIPs with two distinct decoded PNGs each; paused image restoration and12step continuation fields exact. Zero native volume reads during bake,15checkpoint resources destroyed/case and0live. Received float payloads finite/checksummed.",
+      "performance": "Before/after10s windows599intervals, shared machine/full canvas1279x852/actual40steps/scale0.42/filter active: both59.88medianfps,p9518.3ms,mean16.67963272to16.68113523ms(+0.009percent). Continuous simulation, no isolated causal cost.",
+      "geometry": "Historical room collision fixture preserved at its qualified geometry/domain; separate actual-loader new-room voxel predicates pass low/safe/balanced (open door/window, solid cutaway roof/walls, fluid interior), candidate cap250000 unchanged. Native collision ready at3/6s, no physical qualification.",
+      "correction": "Earlier Foyer equal-size claim withdrawn: logical transform stayed equal but loader changed actual wood width4.8to3.6; delivered look/media retained. Regression now runs actual import normalization and world bounds.",
+      "evidence": "artifacts/plan-codex-2026-10-16/3.1/guided-height/review.json",
+      "limits": "General3.1 remains open for Brasier variability, room backdrop framing and source variants still inheriting live.controls; global detail/colour/bloom, final baseline and Windows open. Formats11/1/2/API10 unchanged, no normal-frame readback."
+    },
     "guidedSceneOrder20261017": {
       "status": "new-guided-scenes-isolated-from-previous-recipe-native-pass-height-open",
       "runtimeSourceSha256": "021f6eab4b8ab650548609352839ead71efb6841b605df49f95ef0ee3eb3c48d",
@@ -104,7 +119,7 @@
       "native": "Seven real JSON1/bundle2 exports and native imports; six command-palette history pairs and six historical A/A exact. Old Candle explicit temporal false preserved; Low Foyer no bloom, spatial denoise or temporal pass.",
       "media": "Twelve refreshed WebP plus sidecar; Candle two media and whole receipt exact. Fourteen media total391510bytes. Seven decoded atlases each48distinct tiles, dimensions/alpha/budgets verified independently. Only media/README changed between capture and published source fingerprints.",
       "performance": "Library canvas879x784: same new Brasier atlas in both10s windows, filter off then on; median59.88fps both, p9518.3to18.4ms, mean16.67730to16.68080ms (+0.021%). Full canvas1279x852 during Foyer/Panache calibrations: actual40steps/scale0.42, median59.88fps and p9518.3-18.4ms. Continuous simulation/shared machine, no isolated causal cost.",
-      "framing": "Foyer cold3/6s mean hot tip41.40625to54.6875percent, top two rows cold; same reference/source size2.4. General3.1 open; unsuccessful Bois/Nappe cold prototypes removed and existing domain minimum preserved.",
+      "framing": "Foyer cold3/6s mean hot tip41.40625to54.6875percent, top two rows cold; same logical transform but real loaded wood width4.8to3.6 (-25percent), corrected size claim; delivered look retained. General3.1 open; unsuccessful Bois/Nappe cold prototypes removed and existing domain minimum preserved.",
       "refusals": "Initial weak palettes, hidden-core hypothesis, first3s shoot and second distant Panache shoot retained. Obsolete-media contract red before publication then green. No historical capture relabeled current.",
       "evidence": "artifacts/plan-codex-2026-10-16/3.3/release/review.json",
       "limits": "Scoped library delivery; global detail/colour/bloom, remaining framing, final baseline, physical coupling and Windows remain open. Formats11/1/2/API10 unchanged; no normal-frame readback."

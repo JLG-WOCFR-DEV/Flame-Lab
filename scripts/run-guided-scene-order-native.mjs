@@ -1,6 +1,6 @@
 /** Cold UI recipe order, real portable files and history; no volume readback. */
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { SCENE_LIBRARY } from '../src/workbench/sceneLibrary.ts';
@@ -107,6 +107,25 @@ try {
     assert.equal(next.controls.temporalDenoise, p.defaultTemporalDenoise);
     assert.equal(next.controls.bloom, tier !== 'low');
     report.cases.push({ id: 'bois', quality: tier, afterCandle: true, controls: next.controls });
+  }
+  if (process.env.FLAME_QA_LEGACY_ROOM) {
+    const path = resolve(process.env.FLAME_QA_LEGACY_ROOM), bytes = await readFile(path);
+    const header = JSON.parse(bytes.subarray(16, 16 + bytes.readUInt32LE(12)));
+    assert.equal(header.scene.controls.domainHeight, 8);
+    await page.locator('.panel-category-nav [data-category="principal"]').click();
+    const section = page.locator('.control-section').filter({ has: page.locator('h3', { hasText: 'Scène & persistance' }) });
+    if (await section.getAttribute('data-open') === 'false') await section.locator('.control-section__toggle').click();
+    await page.getByLabel('Importer une scène Flame Lab', { exact: true }).setInputFiles(path);
+    await page.getByRole('button', { name: 'Charger en pause', exact: true }).click(); await ready();
+    const received = await page.evaluate(async () => ({
+      document: (await window.__orderEngine.exportSceneSessionSnapshot({ includeFields: false })).document,
+      worldSize: window.__orderEngine.getEmitterSceneInfo().emitters[0].worldBoundsSize,
+    }));
+    assert.deepEqual(received.document.controls, { ...header.scene.controls, paused: true });
+    assert.deepEqual(received.document.emitters, header.scene.emitters);
+    const expected = [6.159999847412109, 3.2799999700486655, 4.559999942779541];
+    received.worldSize.forEach((v, i) => assert(Math.abs(v - expected[i]) < 1e-8));
+    report.legacyRoom = { bundleSha256: sha256(bytes), controlsUnchanged: true, emittersUnchanged: true, worldSize: received.worldSize };
   }
   report.sourceAfter = await fingerprintRuntimeSource(process.cwd());
   assert.equal(report.sourceAfter.value, report.source.value); assert.deepEqual(report.errors, []);

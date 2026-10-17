@@ -85,6 +85,7 @@ try{
         const threshold=.1,active=rows.flatMap((r,y)=>r.maxTemperature>=threshold?[y]:[]);
         const raw=new Uint8Array(snapshot.data);let binary='';for(let start=0;start<raw.length;start+=32768)binary+=String.fromCharCode(...raw.subarray(start,start+32768));
         return {time:e.simulationTime,camera:e.getCameraPose(),controls:{...e.controlsSnapshot},emitters:e.getEmitterSceneInfo().emitters,
+          collisionStatus:e.collisionStatus,collisionRevision:e.collisionRevision,
           backdrop:{room:e.studioRoom.scale.toArray(),floor:e.floor.scale.toArray()},
           grid:snapshot.grid,domainWorldSize:e.volumeWorldSize.toArray(),bytesPerRow:snapshot.bytesPerRow,sha256:[...new Uint8Array(await crypto.subtle.digest('SHA-256',raw))].map(v=>v.toString(16).padStart(2,'0')).join(''),rawBase64:btoa(binary),rows,peak,threshold,nonfinite,
           tipFraction:active.length?(active.at(-1)+.5)/ny:null,topTwoRowsHot:rows.slice(-2).some(r=>r.maxTemperature>=threshold)};

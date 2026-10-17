@@ -66,7 +66,7 @@ for(const entry of EFFECT_LIBRARY){
   const snapshot=createEffectRecipeScene(entry,controls,'safe',{id:`test-${entry.id}`,files:[file]},'test');
   if(entry.id==='foyer'){
     const oldDomain=createEffectRecipeScene(entry,{...controls,domainHeight:8},'safe',snapshot.assets[0],'test');
-    assert.deepEqual(snapshot.document.emitters,oldDomain.document.emitters,'Foyer reference and source do not shrink when its domain is reframed.');
+    assert.deepEqual(snapshot.document.emitters,oldDomain.document.emitters,'The adopted Foyer keeps its logical scale; actual loaded dimensions are tested separately.');
   }
   assert.equal(snapshot.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.safe.defaultTemporalDenoise,`${entry.id}: a new Fluent card must enable its temporal filter`);
   const low=createEffectRecipeScene(entry,controls,'low',{id:`test-${entry.id}`,files:[file]},'test');

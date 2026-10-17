@@ -33,6 +33,7 @@ if [ ! -d "$dir" ]; then
   ln -s "$repo/node_modules" "$dir/node_modules"
   # docs:check reads ignored artifacts; share them (excluded via info/exclude).
   ln -s "$repo/artifacts" "$dir/artifacts"
+  ln -s "$repo/output" "$dir/output"
 fi
 
 echo "Lot ${lot} → ${dir} (branche ${branch})"

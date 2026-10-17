@@ -25,7 +25,7 @@
 
    Noter les commandes réellement exécutées et leur résultat. Ne jamais inventer de résultat, de mesure ou de capture.
 6. **Serveurs** : uniquement via Portly (`portly status --json`). Dans un worktree, enregistrer un serveur dédié sur un port libre (5200 et au-delà) et ne pas toucher au serveur `Flame Lab Volume` (port 5199) de la copie principale.
-7. **Artefacts** : `artifacts/` (ignoré par git) est un lien vers celui de la copie principale ; `docs:check` en dépend. Si `validate:project` échoue uniquement sur un artefact absent, le noter dans le rapport et continuer.
+7. **Artefacts** : `artifacts/` et `output/` (ignorés par git) sont des liens vers ceux de la copie principale ; `docs:check` en dépend. Si `validate:project` échoue uniquement sur un artefact absent, le noter dans le rapport et continuer.
 8. **Navigateur** : le banc est `http://localhost:<port>/core.html?preset=<id>&tier=<S|M|L|XL>`.
    - La console expose `window.__FLAME_CORE__`.
    - Les premiers rendus peuvent rester vides 3 à 6 s, le temps de la compilation des pipelines.
@@ -187,9 +187,9 @@
 
 **À faire.**
 1. README : 80 lignes au plus. Dire ce qu'est l'app, comment la lancer (Portly), le nouveau cœur, le legacy, les validations. Déplacer les paragraphes d'études vers `docs/history/README_ETUDES_2026_10.md`.
-2. Déplacer les comptes rendus d'études R0–R5 de `docs/` vers `docs/history/`.
-   - Mettre à jour les liens ; `npm run docs:check` doit passer, ajuster le contrôle uniquement s'il référence des chemins déplacés.
-   - Index unique : `docs/README.md`.
+2. **Ne déplacer ni renommer aucun fichier existant** : une vingtaine de scripts `scripts/archive-*.mjs` en dépendent.
+   - Créer l'index unique `docs/README.md` : catégories Refonte, Cœur legacy, Études historiques, Validation, avec liens relatifs.
+   - `npm run docs:check` doit passer ; ajuster `scripts/check-doc-contracts.mjs` seulement pour les phrases déplacées du README vers `docs/history/README_ETUDES_2026_10.md`.
 3. Ajouter des alias courts dans `scripts` : `check` (alias de `validate:project`), `test:core`, `dev:core`. Aucune suppression.
 
 ## Lot C8 — Bascule par défaut (après validation utilisateur seulement)

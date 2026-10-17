@@ -84,6 +84,17 @@
     }
   },
   "validation": {
+    "guidedSceneOrder20261017": {
+      "status": "new-guided-scenes-isolated-from-previous-recipe-native-pass-height-open",
+      "runtimeSourceSha256": "021f6eab4b8ab650548609352839ead71efb6841b605df49f95ef0ee3eb3c48d",
+      "cause": "Guided scene hook passed live.controls: Panache damping0.45/smokeWeight0/turbulenceFrequency1.5 and optical settings, or Candle miniature/ambient, leaked into the next scene. Hook now uses clean defaults for selected quality before applying the authored recipe; saved-scene readers unchanged.",
+      "cpu": "Actual hook constructor call evaluated for three scenes and low/safe/balanced: real red then green for controls and emitters independent of prior recipe. Initial TypeScript AST harness error retained separately.",
+      "native": "Three guided scenes after Panache and after Candle identical at time0; three undo/redo and JSON1/bundle2 exports with native reimports. Low and balanced wood budgets16/0.28 and56/0.7; six historical A/A exact. User Candle and all public media unchanged.",
+      "performance": "One absolute10s window599intervals, presentation canvas1279x852, actual40steps/scale0.42, temporal pass active: median59.88fps/p9518.3ms/mean16.67963272ms; shared machine, no isolated before/after causal cost.",
+      "heightReview": "Nine recipes at3/6s,37748736finite half channels independently read; all diagnostic top rows cold. Mean target reached Torch51.5625/Brasier50.78125/Foyer54.6875/Plume60.9375percent. Wood35.15625/Nappe27.34375/Room33.59375remain below target; Nappe active3s then spent6s. Low Braise/cold-smoke profiles retained.",
+      "evidence": "artifacts/plan-codex-2026-10-16/3.1/scene-order/review.json",
+      "limits": "Recipe independence fixed, not a general3.1 framing or realism GO. Remaining heights, global look, final baseline and Windows open; formats11/1/2/API10 retained, no normal-frame readback."
+    },
     "effectLibraryPublished20261017": {
       "status": "six-library-effects-recalibrated-public-media-native-pass-global-look-open",
       "captureBuildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921",

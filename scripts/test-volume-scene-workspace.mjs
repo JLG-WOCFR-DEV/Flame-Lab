@@ -18,11 +18,12 @@ const vite = await createServer({
   logLevel: 'silent',
   server: { middlewareMode: true },
 });
-const [controlConfig, sceneDocument, workspaceModel, quality] = await Promise.all([
+const [controlConfig, sceneDocument, workspaceModel, quality, sceneLibrary] = await Promise.all([
   vite.ssrLoadModule('/src/components/volumeControlConfig.ts'),
   vite.ssrLoadModule('/src/scene/sceneDocument.ts'),
   vite.ssrLoadModule('/src/hooks/volumeSceneWorkspaceModel.ts'),
   vite.ssrLoadModule('/src/volume/quality.ts'),
+  vite.ssrLoadModule('/src/workbench/sceneLibrary.ts'),
 ]);
 await vite.close();
 const { DEFAULT_VOLUME_CONTROLS } = controlConfig;
@@ -37,6 +38,30 @@ const {
   withoutVolumeFieldSnapshot,
 } = workspaceModel;
 const { VOLUME_QUALITY_PROFILES } = quality;
+
+// Evaluate the actual hook's constructor call, not a duplicate of its wiring.
+// Opening a complete scene after a smoke/candle card must not change its recipe.
+const guidedCalls = [...workspace.matchAll(/const snapshot = (createSceneLibrarySnapshot\([\s\S]*?\));/g)];
+assert.equal(guidedCalls.length, 1, 'One guided scene construction path');
+const guidedCall = guidedCalls[0][1];
+const constructFromHook = new Function('preparedEntry', 'live', 'controlsForVolumeQuality',
+  'DEFAULT_VOLUME_CONTROLS', 'assetId', 'file', 'FLAME_LAB_VERSION',
+  'createSceneLibrarySnapshot', `return ${guidedCall};`);
+for (const entry of sceneLibrary.SCENE_LIBRARY) for (const tier of ['low', 'safe', 'balanced']) {
+  const build = controls => constructFromHook(entry, { controls, quality: tier }, controlsForVolumeQuality,
+    DEFAULT_VOLUME_CONTROLS, 'test-asset', new File(['{}'], `${entry.id}.gltf`), 'test',
+    sceneLibrary.createSceneLibrarySnapshot).document;
+  const clean = build(DEFAULT_VOLUME_CONTROLS);
+  const afterOtherRecipe = build({ ...DEFAULT_VOLUME_CONTROLS, velocityDamping: .45, smokeWeight: 0,
+    turbulenceFrequency: 1.5, miniatureDomain: true, domainHeight: 3,
+    volumeEmissionGain: 32, studioAmbient: .05, surfaceNormalOffset: .9,
+    raySteps: 17, renderScale: .2, pressureIterations: 15 });
+  assert.deepEqual(afterOtherRecipe.controls, clean.controls,
+    `${entry.id}/${tier}: a complete recipe must not inherit the preceding card`);
+  assert.deepEqual(afterOtherRecipe.emitters, clean.emitters);
+  assert.equal(clean.controls.raySteps, VOLUME_QUALITY_PROFILES[tier].defaultRaySteps);
+  assert.equal(clean.controls.renderScale, VOLUME_QUALITY_PROFILES[tier].defaultRenderScale);
+}
 
 function occurrences(source, token) {
   return source.split(token).length - 1;

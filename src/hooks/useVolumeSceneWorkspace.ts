@@ -1268,7 +1268,8 @@ export function useVolumeSceneWorkspace({
       const assetId = reusable?.id ?? await sceneAssetStore.registerFiles([file]);
       if (!operationIsCurrent(operationId)) return false;
       const live = liveRef.current;
-      const snapshot = createSceneLibrarySnapshot(preparedEntry, live.controls, live.quality,
+      const snapshot = createSceneLibrarySnapshot(preparedEntry,
+        controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, live.quality), live.quality,
         { id: assetId, files: [file] }, FLAME_LAB_VERSION);
       recordLogicalHistory(`Charger ${entry.label}`, `scene-library:${id}`, 0, true);
       mutationStarted = true;

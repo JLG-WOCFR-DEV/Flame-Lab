@@ -1,0 +1,14 @@
+# Lot 3.1 — Scènes guidées indépendantes — 17 octobre 2026
+
+- Cause reproduite : le chargement d’une scène guidée utilisait les contrôles de la scène précédente. Après Panache, Nappe/Bois/Pièce héritaient notamment de son amortissement 0,45, poids de fumée nul et fréquence 1,5 ; après Bougie, le petit domaine et l’ambiance pouvaient aussi rester actifs.
+- Le hook construit désormais chaque nouvelle scène depuis les défauts et le profil de qualité choisi, puis applique sa recette. Les lecteurs de scènes enregistrées, Annuler/Rétablir, les assets et les valeurs par défaut sérialisées ne changent pas.
+- Test CPU du véritable appel du hook : trois scènes × Économe/Fluide/Équilibré, contrôles et sources identiques quelle que soit la scène précédente ; rouge produit avant correction, vert après. Première sonde TypeScript inadaptée conservée séparément.
+- Chrome : Nappe, Bois et Pièce identiques après Panache et après Bougie ; trois Annuler/Rétablir, trois exports réels JSON v1/bundle v2 et réimports natifs PASS. Contrôles, source, matériau, transformation et temps zéro vérifiés.
+- Contrôles de qualité natifs supplémentaires : Bois Économe 16 pas/0,28 et Équilibré 56/0,7, hors petit domaine ; six anciens A/A exacts. Bougie retenue et quatorze médias publics inchangés.
+- Source `021f6eab…` stable pendant les parcours. Relecture indépendante des fichiers/checksums, des cinq cas natifs et des références historiques : `scripts/review-guided-scene-order.mjs`, reçu `3.1/scene-order/review.json`.
+- Fluide en Présentation, 10 s/599 intervalles, canvas 1279×852, vrais 40 pas/0,42, historique actif : 59,88 fps médians, p95 18,3 ms, moyenne 16,67963 ms. Machine partagée ; mesure absolue sur Bois, sans coût causal avant/après isolé.
+- Neuf recettes relues à 3/6 s, 37 748 736 valeurs half finies/hashées et plafonds froids ; planche 3×3 vue. Moyennes Torche 51,6 %, Brasier 50,8 %, Foyer 54,7 %, Panache 60,9 % : dans la cible mesurée.
+- Les scènes guidées restent à régler : Bois 35,2 %, Nappe 27,3 %, Pièce 33,6 %. Nappe est encore active à 3 s (32,0 %) puis épuisée à 6 s ; son stock fini et les profils bas Braise/Fumée froide sont conservés. Aucun GO général de hauteur déduit.
+- Preuves : `artifacts/plan-codex-2026-10-16/3.1/scene-order/` (`green`, `legacy`, `heights`, `overview-current.png`, refus CPU/natif avant correction). Les anciens relevés restent attachés à leurs réglages, parfois hérités d’une autre carte.
+- Projet avant/après, types, build et React Doctor finaux consignés dans les logs Portly ; aucun nouveau shader, ressource, readback normal ou format. Document 11/configuration 1/bundle 2/API10 conservés.
+- Rollback : remettre `live.controls` à l’appel du constructeur ; historique et imports conservent déjà leurs contrôles explicites. Cadrage général, détail/couleur/bloom globaux, baseline finale et Windows restent ouverts ; aucun push ni changement de version.

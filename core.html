@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0b0e" />
+    <title>Flame Core v2</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0b0e; color: #ece7e1; font: 13px/1.4 system-ui, -apple-system, sans-serif; overflow: hidden; }
+      #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      .bar { position: fixed; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px; background: rgba(14, 13, 16, 0.72); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; }
+      #presets { top: 12px; left: 12px; right: 12px; justify-content: center; }
+      #tools { bottom: 12px; left: 50%; transform: translateX(-50%); }
+      #hud { top: 64px; right: 12px; font: 11px/1.5 ui-monospace, monospace; white-space: pre; padding: 8px 10px; }
+      button, select { font: inherit; color: inherit; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+      button[aria-pressed="true"] { background: #e8833a; border-color: #e8833a; color: #160b04; }
+      #status { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: 15px; color: #b8b0a6; }
+      @media (max-width: 640px) { #hud { display: none; } }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <div id="status">Initialisation WebGPU…</div>
+    <nav id="presets" class="bar" aria-label="Recettes"></nav>
+    <div id="hud" class="bar" aria-live="off"></div>
+    <div id="tools" class="bar" role="toolbar" aria-label="Outils"></div>
+    <script type="module" src="/src/core-app/main.ts"></script>
+  </body>
+</html>

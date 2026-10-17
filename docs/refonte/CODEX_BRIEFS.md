@@ -1,0 +1,209 @@
+# Briefs Codex — refonte Flame Core v2
+
+17 octobre 2026. L'orchestrateur est Claude. Chaque lot ci-dessous est autonome et lisible sans l'historique de conversation. Ils sont lancés par `scripts/refonte/codex-lot.sh <lot>`, chacun dans son propre worktree et sur sa branche `refonte/<lot>`, issue de `refonte/flame-core-v2`.
+
+## Règles communes à tous les lots
+
+1. **Lire d'abord** :
+   - [le bilan et l'architecture cible](./BILAN_ET_REFONTE_2026_10_17.md) ;
+   - `src/core/` en entier (environ 2 000 lignes) ;
+   - les invariants d'`AGENTS.md`.
+
+   La priorité produit est cette refonte. Le legacy (`src/volume`, `src/simulation`, `src/components`…) est **gelé** : on n'y touche pas, sauf mention explicite dans le lot.
+2. **Périmètre de fichiers** : ne modifier que les fichiers listés dans « Fichiers » du lot. Si un autre fichier doit changer, s'arrêter et l'écrire dans le rapport final, sans le modifier.
+3. **Cœur** (`src/core/sim/FlameSolver.ts`, `src/core/sim/combustion.ts`, `src/core/sim/multigrid.ts`, `src/core/render/FlameVolumeRenderer.ts`, `src/core/render/flameShading.ts`) : ne pas modifier, sauf dans un lot qui le permet explicitement. Tout changement de kernel doit être reporté dans son miroir CPU et dans `scripts/test-core-sim.mjs`.
+4. **Invariants GPU** :
+   - aucun readback GPU → CPU dans la boucle de frame ;
+   - aucune ressource GPU dans un state React ;
+   - un seul renderer/device par page ;
+   - `dispose()` idempotent ;
+   - quatre storage textures au plus par passe compute (limite core WebGPU).
+5. **Validation obligatoire** avant de rendre la main :
+   - `npm run core:check` ;
+   - `npm run typecheck` ;
+   - `npm run validate:project`.
+
+   Noter les commandes réellement exécutées et leur résultat. Ne jamais inventer de résultat, de mesure ou de capture.
+6. **Serveurs** : uniquement via Portly (`portly status --json`). Dans un worktree, enregistrer un serveur dédié sur un port libre (5200 et au-delà) et ne pas toucher au serveur `Flame Lab Volume` (port 5199) de la copie principale.
+7. **Navigateur** : le banc est `http://localhost:<port>/core.html?preset=<id>&tier=<S|M|L|XL>`.
+   - La console expose `window.__FLAME_CORE__`.
+   - Les premiers rendus peuvent rester vides 3 à 6 s, le temps de la compilation des pipelines.
+   - Un onglet masqué bride `requestAnimationFrame` : mesurer les FPS dans un onglet visible.
+8. **Commits** : locaux, sur la branche du lot, en français à l'impératif, avec une intention par commit. Ne jamais pousser. Pas de GitHub Action.
+9. **Libellés** : tout effet est « visuel ». Ne jamais écrire « extinction physique » ni « combustion » au sens chimique.
+10. **Rapport final** (dernier message, 25 lignes au plus) :
+    - ce qui a changé ;
+    - les commandes lancées, avec leur résultat ;
+    - ce qui n'a pas été vérifié ;
+    - les fichiers hors périmètre qu'il aurait fallu toucher.
+
+---
+
+## Lot C1 — Démarrage instantané et qualité adaptative
+
+**But.** Flamme visible moins de 2 s après le premier frame et 60 fps tenus automatiquement.
+
+**Constat.**
+- Les pipelines sont compilés de façon asynchrone au premier `render()` : 3 à 6 s d'écran vide (observé le 17/10 sur le banc).
+- Coût mesuré en grille M (64×128×64) sur ce Mac :
+  - un pas de simulation ≈ 3,9 ms, dont V-cycle ≈ 3,1 ms (≈ 40 dispatches, coût dominé par le dispatch) ;
+  - rendu ≈ 0,5 ms (`onSubmittedWorkDone`, mesure manuelle).
+
+**Fichiers.** `src/core/FlameCore.ts`, `src/core/quality.ts` (nouveau), `src/core-app/main.ts`, `core.html`, `scripts/test-core-quality.mjs` (nouveau), `package.json` (ajouter le test à `core:check` uniquement).
+
+**À faire.**
+1. Ajouter `FlameCore.warmup(): Promise<void>` :
+   - compiler les pipelines de rendu avec `renderer.compileAsync` (scène et `volumeScene`), plus une première passe du `RenderPipeline` ;
+   - exécuter une fois chaque passe compute du solveur, via `computeAsync` ;
+   - mesurer chaque phase avec `performance.mark`/`measure` ;
+   - `create()` attend `warmup()`, le banc affiche un aperçu statique (dégradé ou image) jusqu'à la fin.
+2. Écrire `quality.ts`, un gouverneur pur et testable en Node :
+   - entrée : la série des intervalles de frame ;
+   - sortie : `raySteps` (48–128), `renderScale` (0,5–1), `pressureCycles` (1–2) et une suggestion de tier inférieur ;
+   - hystérésis de 2 s, jamais plus d'un changement par seconde, aucune bascule de tier automatique (suggestion seulement) ;
+   - respecter `prefersReducedMotion` en figeant le jitter du raymarch, si un uniforme le permet.
+3. Brancher le gouverneur dans `FlameCore.frame()` et l'afficher dans le HUD du banc.
+
+**Sortie.**
+- `core.html` en onglet visible : flamme visible < 2 s après le premier frame ;
+- FPS médian ≥ 55 en M à 1280×900 ;
+- décomposition des durées de démarrage consignée dans `docs/refonte/journal/C1.md`.
+
+## Lot C2 — Réglage des recettes
+
+**But.** Six recettes belles et lisibles sur le nouveau cœur.
+
+**État.**
+- Feu de bois : bon (langues orange, fumée sombre, bûches incandescentes).
+- Brasier : correct.
+- Bougie : colonne fine trop haute, sans base bleue (mèche ≈ 1,4 cellule en M).
+- Lance-flammes : jet trop fin et terne.
+- Torche et Fumée : non revues.
+
+**Fichiers.** `src/core/presets.ts`, `docs/refonte/journal/C2.md` (nouveau).
+
+**À faire.**
+1. Régler chaque recette uniquement par les champs de `FlamePreset` : `combustion`, `flow`, `render`, brosses, `worldHeight`, `aspect`, caméra, `lightGain`.
+2. Bougie :
+   - flamme de 3 à 5 cm, base bleue visible, pointe fine, quasi sans fumée ;
+   - leviers : `fuelRate` bas (≈ 20–40), `sootYield` ≈ 0,1, `sootOxidationFuelCut`, `linearCooling` élevé, `gasGlow`, `blueStrength` ;
+   - tester en L si M ne suffit pas, et le consigner.
+3. Lance-flammes : jet épais qui s'embrase, monte puis fume ; il ne doit pas toucher les bords du domaine.
+4. Protocole :
+   - à 3 s et 6 s de temps simulé, une capture par recette avant/après, dans `artifacts/refonte/C2/` (ignoré par git) ;
+   - le helper de diagnostic (lecture ponctuelle manuelle, jamais dans la boucle) est décrit dans le journal du lot C1 ou à recréer en console à partir de `renderer.backend.get(texture).texture`.
+
+**Sortie.** Planche avant/après des six recettes ; l'utilisateur tranche sur le look. Aucun changement de cœur.
+
+## Lot C3 — Shell produit React sur Flame Core
+
+**But.** Remplacer l'ergonomie actuelle (64 composants, panneaux techniques) par :
+- un viewport plein écran ;
+- une barre de recettes ;
+- un dock de quatre outils ;
+- un tiroir Expert.
+
+**Fichiers.** `src/app/**` (nouveau), `next.html` (nouveau, à la racine, sur le modèle de `core.html`), `scripts/test-app-*.mjs` (nouveaux), `package.json` (scripts de test du lot seulement).
+
+**À faire.**
+1. `src/app/main.tsx` + `AppShell.tsx` :
+   - un `FlameCore` créé et détruit dans un `useEffect`, conservé dans une ref (jamais dans un state) ;
+   - en StrictMode, double montage sans fuite : `dispose` idempotent, création annulable.
+2. `PresetBar` : `PRESETS` de `src/core/presets.ts`, avec un aperçu au survol si possible.
+3. `ToolDock` : `TOOLS` et `createToolBrushes` de `src/core/tools.ts`, pointeur, maintien, raccourcis 1 à 5.
+4. `ExpertDrawer` :
+   - généré depuis une table de descripteurs (`src/app/parameters.ts` : clé, libellé FR, min, max, pas, unité, groupe Combustion/Flux/Rendu) ;
+   - appliqué via `setCombustion`, `setFlow` et `setRenderParams`, avec bouton « Réinitialiser la recette ».
+5. HUD discret (fps, grille) et sélecteur de tier.
+6. Accessibilité :
+   - focus visible, `aria-pressed`, navigation au clavier, `prefers-reduced-motion` ;
+   - largeur 375 px utilisable.
+7. Tests Node du modèle de paramètres :
+   - bornes ;
+   - sérialisation ;
+   - chaque clé existe dans `DEFAULT_COMBUSTION`, `DEFAULT_FLOW` ou `DEFAULT_RENDER`.
+
+**Sortie.**
+- `next.html` est utilisable de bout en bout ;
+- captures desktop et mobile dans `artifacts/refonte/C3/` ;
+- le legacy `index.html` est inchangé.
+
+## Lot C4 — Outils riches
+
+**But.** Des jouets mémorables sur le nouveau cœur.
+
+**Fichiers.** `src/core/tools.ts`, `scripts/test-core-tools.mjs` (nouveau), `package.json` (ajout au `core:check`).
+
+**À faire.**
+1. Étendre `ToolId` sans casser les cinq outils existants :
+   - `explosion` : force radiale sur une sphère, plus une bouffée de combustible chaud pendant 0,3 s ;
+   - `gaz` : fuite de combustible froid, qui ne brûle qu'au contact d'une flamme ou d'une étincelle ;
+   - `eau` améliorée : cône dans la direction caméra.
+2. Ajouter un état temporel pur : `createToolSession()` → `update(dt, input) → FlameBrush[]`. Il gère les rampes de montée et de descente et les durées des effets ponctuels, sans dépasser `MAX_BRUSHES` moins les brosses de la recette (paramètre `room`).
+3. Tests Node :
+   - nombre de brosses ;
+   - valeurs finies ;
+   - fin des effets ponctuels ;
+   - respect de `room`.
+
+**Sortie.** Tests verts et API documentée en tête de `tools.ts`. Ne pas modifier le banc `src/core-app/main.ts` (périmètre du lot C1) : l'orchestrateur branche les nouveaux outils à la fusion.
+
+## Lot C5 — Obstacles depuis des meshes
+
+**But.** Utiliser des GLB comme obstacles (bûches, braseros, pièce).
+
+**Fichiers.** `src/core/obstacles/**` (nouveau), `scripts/test-core-obstacles.mjs` (nouveau), `package.json` (ajout au `core:check`).
+
+**À faire.**
+1. Adapter le voxeliseur Worker legacy (`src/volume/solidVoxelizer*.ts`, en lecture seule) pour produire le masque R8 attendu par `FlameSolver.setSolidMask()`, à la résolution et à l'origine de la `GridSpec` (sol au centre).
+2. Annulable, borné en triangles et en voxels, exécuté hors du thread principal ; aucune revoxelisation par frame.
+3. API : `buildObstacleMask(grid, floorCenter, meshes, signal) → Promise<Uint8Array>`.
+4. Tests : un cube et une sphère analytiques ; l'erreur de volume doit rester < 15 % en M.
+
+**Sortie.** Démonstration en console du banc avec `public/` existant (un GLB des scènes guidées).
+
+## Lot C6 — Persistance, partage, photo
+
+**Fichiers.** `src/core/persistence/**` (nouveau), `scripts/test-core-persistence.mjs` (nouveau), `package.json` (ajout au `core:check`).
+
+**À faire.**
+1. Document de scène v1 : id de recette, surcharges `combustion`/`flow`/`render`, caméra, tier.
+   - Schéma validé avant toute allocation GPU.
+   - Valeurs inconnues ou hors bornes rejetées avec un message FR.
+   - Test de corruption inclus.
+2. Autosave `localStorage` (clé versionnée, try/catch) et lien partageable : le document est encodé dans le hash de l'URL, jamais dans la query.
+3. Photo : `captureStill()` rend une frame puis appelle `canvas.toBlob`. Déclenchement utilisateur uniquement.
+
+## Lot C7 — Documentation et scripts
+
+**But.** Rendre le dépôt lisible.
+
+**Fichiers.** `README.md`, `START_HERE.md`, `docs/**` (hors `docs/refonte/**`), `package.json` (bloc `scripts` seulement, sans retirer aucun script appelé par `validate:project`).
+
+**À faire.**
+1. README : 80 lignes au plus. Dire ce qu'est l'app, comment la lancer (Portly), le nouveau cœur, le legacy, les validations. Déplacer les paragraphes d'études vers `docs/history/README_ETUDES_2026_10.md`.
+2. Déplacer les comptes rendus d'études R0–R5 de `docs/` vers `docs/history/`.
+   - Mettre à jour les liens ; `npm run docs:check` doit passer, ajuster le contrôle uniquement s'il référence des chemins déplacés.
+   - Index unique : `docs/README.md`.
+3. Ajouter des alias courts dans `scripts` : `check` (alias de `validate:project`), `test:core`, `dev:core`. Aucune suppression.
+
+## Lot C8 — Bascule par défaut (après validation utilisateur seulement)
+
+Ne pas lancer avant l'accord explicite de l'utilisateur sur C2 et C3.
+
+1. `index.html` sert la nouvelle app.
+2. Le legacy passe sous `legacy.html`.
+3. Électron pointe sur la nouvelle app.
+4. Mettre à jour `AGENTS.md`, `project-status.json` et la gate.
+
+---
+
+## Vagues
+
+| Vague | Lots | Condition |
+| --- | --- | --- |
+| 1 | C1, C2, C4, C7 | Base `refonte/flame-core-v2` commitée. Périmètres de fichiers disjoints. |
+| 2 | C3, C5, C6 | Vague 1 fusionnée : C3 consomme C1 et C4. |
+| 3 | C8 | Accord utilisateur sur le look (C2) et l'ergonomie (C3). |
+
+`package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

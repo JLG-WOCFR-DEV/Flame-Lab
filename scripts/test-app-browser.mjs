@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { chromium } from 'playwright';
+
+// Start the dedicated worktree server with Portly first. No server is spawned here.
+const base = process.env.APP_URL ?? 'http://localhost:5203/next.html';
+const out = resolve('artifacts/refonte/C3');
+await mkdir(out, { recursive: true });
+const report = { browser: '', checks: [], errors: [], devices: null, performanceMeasured: false };
+const browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
+report.browser = browser.version();
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', deviceScaleFactor: 1 });
+const page = await context.newPage();
+page.setDefaultTimeout(120000);
+page.on('pageerror', (error) => report.errors.push(error.message));
+page.on('console', (message) => { if (message.type() === 'error') report.errors.push(message.text()); });
+await page.addInitScript(() => {
+  window.appDeviceCounts = { created: 0, live: 0, peak: 0 };
+  const request = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    const device = await request.apply(this, args);
+    const counts = window.appDeviceCounts;
+    counts.created += 1;
+    counts.live += 1;
+    counts.peak = Math.max(counts.peak, counts.live);
+    const destroy = device.destroy.bind(device);
+    let disposed = false;
+    device.destroy = () => { if (!disposed) { disposed = true; counts.live -= 1; } destroy(); };
+    return device;
+  };
+});
+const ready = () => page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready');
+try {
+  await page.goto(`${base}?preset=bois&tier=M`);
+  await page.bringToFront();
+  await ready();
+  assert.equal(await page.locator('canvas').count(), 1);
+  report.devices = await page.evaluate(() => window.appDeviceCounts);
+  assert.equal(report.devices.peak, 1);
+  report.checks.push('StrictMode: one live device and one canvas');
+  await page.evaluate(() => {
+    const core = window.__FLAME_CORE__;
+    window.appEvents = [];
+    for (const name of ['stop', 'setPreset', 'setTier', 'start']) {
+      const original = core[name].bind(core);
+      core[name] = (...args) => { window.appEvents.push(name); return original(...args); };
+    }
+    const warmup = core.warmup.bind(core);
+    core.warmup = async () => { window.appEvents.push('warmup'); await warmup(); window.appEvents.push('warmed'); };
+    const setInput = core.setToolInput.bind(core);
+    window.appInputs = [];
+    core.setToolInput = (input) => { window.appInputs.push(input ? structuredClone(input) : null); return setInput(input); };
+  });
+  for (const label of ['Bougie', 'Torche', 'Brasier', 'Lance-flammes', 'Fumée', 'Feu de bois']) {
+    await page.evaluate(() => { window.appEvents = []; });
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await ready();
+    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setPreset', 'warmup', 'warmed', 'start']);
+    assert.equal(await page.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'), 'true');
+  }
+  report.checks.push('Six recipes: stop → setPreset → warmup → start');
+  for (const tier of ['S', 'M']) {
+    await page.evaluate(() => { window.appEvents = []; });
+    await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption(tier);
+    await ready();
+    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setTier', 'warmup', 'warmed', 'start']);
+  }
+  report.checks.push('Tiers S/M: stop → setTier → warmup → start');
+  const tools = ['none', 'lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'];
+  for (let index = 0; index < tools.length; index += 1) {
+    await page.locator('canvas').focus();
+    await page.keyboard.press(String(index + 1));
+    await page.mouse.move(640, 390);
+    await page.mouse.down();
+    await page.mouse.move(655, 380);
+    await page.mouse.up();
+    const last = await page.evaluate(() => window.appInputs.at(-1));
+    if (index === 0) assert.equal(last, null);
+    else {
+      assert.equal(last.tool, tools[index]);
+      assert.equal(last.active, false);
+      assert.ok(last.point.every(Number.isFinite) && last.cameraForward.every(Number.isFinite));
+    }
+  }
+  await page.locator('canvas').focus();
+  await page.keyboard.press('4');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.down('Space');
+  assert.equal(await page.evaluate(() => window.appInputs.at(-1).active), true);
+  await page.keyboard.up('Space');
+  assert.equal(await page.evaluate(() => window.appInputs.at(-1).active), false);
+  await page.mouse.move(640, 390);
+  await page.mouse.down();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(await page.evaluate(() => window.appInputs.at(-1).active), false);
+  await page.mouse.up();
+  report.checks.push('Seven shortcuts, world picking, held pointer, release aim, keyboard aiming and Space');
+  await page.getByRole('button', { name: 'Expert', exact: true }).click();
+  assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), true);
+  await page.getByRole('button', { name: 'Flux', exact: true }).click();
+  const buoyancy = page.getByRole('slider', { name: 'Élévation', exact: true });
+  await buoyancy.fill('7');
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.flow.buoyancy), 7);
+  await page.getByRole('button', { name: 'Rendu', exact: true }).click();
+  await page.getByRole('slider', { name: 'Luminosité', exact: true }).fill('3');
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.renderParams.exposure), 3);
+  await page.getByRole('button', { name: 'Combustion', exact: true }).click();
+  await page.getByRole('slider', { name: 'Vitesse de réaction visuelle', exact: true }).fill('20');
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.burnRate), 20);
+  await page.screenshot({ path: resolve(out, 'desktop-expert-1280x900.png') });
+  await page.getByRole('button', { name: 'Réinitialiser la recette' }).click();
+  await ready();
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.flow.buoyancy), 5.5);
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.burnRate), 12);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), false);
+  assert.equal(await page.getByRole('button', { name: 'Expert', exact: true }).evaluate((button) => button === document.activeElement), true);
+  report.checks.push('All Expert setters, reset, modal Escape and restored focus');
+  await page.keyboard.press('1');
+  await page.screenshot({ path: resolve(out, 'desktop-1280x900.png') });
+  await page.setViewportSize({ width: 375, height: 812 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const more = page.getByRole('button', { name: 'Autres outils', exact: true });
+  await more.click();
+  await page.getByRole('button', { name: 'Gaz 7', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Autres outils : Gaz sélectionné' }).getAttribute('aria-expanded'), 'false');
+  await page.getByRole('button', { name: 'Fumée', exact: true }).click();
+  await ready();
+  await page.getByRole('button', { name: 'Feu de bois', exact: true }).click();
+  await ready();
+  await page.keyboard.press('1');
+  await page.screenshot({ path: resolve(out, 'mobile-375x812.png') });
+  await page.getByRole('button', { name: 'Expert', exact: true }).click();
+  const rect = await page.locator('dialog').boundingBox();
+  assert.ok(rect.x >= 0 && rect.x + rect.width <= 375 && rect.y + rect.height <= 812);
+  await page.screenshot({ path: resolve(out, 'mobile-expert-375x812.png') });
+  report.checks.push('375 px: no page overflow, scrollable recipes, extra tools, Expert within viewport');
+  assert.equal(await page.locator('dialog').evaluate((dialog) => getComputedStyle(dialog).animationName), 'none');
+  report.checks.push('Reduced motion: interface animations disabled');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  assert.equal(await page.evaluate(() => window.appDeviceCounts.live), 0);
+  assert.equal(await page.evaluate(() => Boolean(window.__FLAME_CORE__)), false);
+  report.checks.push('pagehide: device disposed and debug reference removed');
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await ready();
+  assert.equal(await page.evaluate(() => window.appDeviceCounts.live), 1);
+  assert.equal(await page.evaluate(() => window.appDeviceCounts.peak), 1);
+  report.checks.push('BFCache pageshow: a single new device, no overlapping lifetime');
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  report.devices = await page.evaluate(() => window.appDeviceCounts);
+  const unsupportedContext = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  try {
+    await unsupportedContext.addInitScript(() => { delete Navigator.prototype.gpu; });
+    const unsupported = await unsupportedContext.newPage();
+    await unsupported.goto(base);
+    await unsupported.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'error');
+    assert.ok(await unsupported.getByText('WebGPU indisponible dans ce navigateur.', { exact: true }).isVisible());
+    await unsupported.getByRole('button', { name: 'Réessayer', exact: true }).click();
+    await unsupported.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'error');
+    assert.equal(await unsupported.evaluate(() => Boolean(window.__FLAME_CORE__)), false);
+    report.checks.push('Missing WebGPU: actionable error and retry without leaking a core');
+  } finally { await unsupportedContext.close(); }
+  assert.deepEqual(report.errors, []);
+} catch (error) {
+  report.errors.push(error.stack ?? String(error));
+  process.exitCode = 1;
+} finally {
+  await context.close();
+  await browser.close();
+  await writeFile(resolve(out, 'browser-report.json'), JSON.stringify(report, null, 2) + '\n');
+}
+console.log(JSON.stringify(report, null, 2));

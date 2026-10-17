@@ -1,0 +1,47 @@
+import { createGridSpec, GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
+import { TOOLS } from '../core/tools.ts';
+import { ExpertDrawer } from './ExpertDrawer.tsx';
+import { Icon } from './Icon.tsx';
+import { PresetBar } from './PresetBar.tsx';
+import { ToolDock } from './ToolDock.tsx';
+import { useFlameStudio } from './useFlameStudio.ts';
+
+const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
+
+export function AppShell() {
+  const { presetId, tier, tool, phase, error, expertOpen, values, hud, canvasRef,
+    expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
+  const activeTool = TOOLS.find((entry) => entry.id === tool)!;
+  const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
+  return <main className="studio" data-phase={phase}>
+    <a className="skip-link" href="#flame-viewport">Aller à la scène</a>
+    <canvas ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''}`}
+      tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. Outil ${activeTool.label}.`}
+      aria-describedby="viewport-help" aria-busy={!ready} />
+    {!ready && <div className="static-preview" aria-hidden="true"><div className={`preview-fire preview-fire--${presetId}`}><span /><i /></div><div className="preview-floor" /></div>}
+    <header className="studio-header">
+      <a className="wordmark" href="next.html" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
+      <div className="header-controls">
+        <label className="tier-control"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
+          {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
+        </select></label>
+        <button ref={expertTrigger} type="button" className="expert-trigger surface" aria-label="Expert" aria-expanded={expertOpen} aria-controls="expert-drawer"
+          onClick={openExpert}><Icon name="sliders" size={18} /><span>Expert</span></button>
+      </div>
+    </header>
+    <div className="scene-heading"><p>Studio de feu</p><h1>{preset.label}</h1><span>Une expérience visuelle à façonner.</span></div>
+    <div className="hud" aria-label="Performances" aria-live="off"><span className={`live-dot ${ready ? 'live-dot--ready' : ''}`} />
+      <span>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'}</span><span className="hud-divider">/</span><span>{grid.dims.join(' × ')}</span>
+    </div>
+    <div className={`scene-status ${phase === 'error' ? 'scene-status--error' : ''}`} role="status" aria-live="polite">
+      {phase === 'error' ? <><strong>Le studio n’a pas pu démarrer</strong><p>{error}</p><button type="button" className="surface" onClick={retry}>Réessayer</button></> : !ready ? <><span className="preparation-mark" aria-hidden="true" /><span>{phase === 'warming' ? 'Préparation de la recette…' : 'Préparation du studio…'}</span><small>Aperçu statique · la scène arrive</small></> : <span className="sr-only">{preset.label}, scène prête.</span>}
+    </div>
+    {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
+    <div className="studio-bottom">
+      <p id="viewport-help" className="tool-help">{tool === 'none' ? 'Glissez pour explorer · pincez ou faites défiler pour zoomer' : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'cliquez pour un tir' : 'maintenez dans la scène'}`}<span>Clavier : 1–7 · Tab vers la scène · flèches pour viser · Espace pour agir</span></p>
+      <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} />
+      <PresetBar selected={presetId} disabled={!ready} onSelect={(id) => { if (id !== presetId) void rebuild(id, tier); }} />
+    </div>
+    <ExpertDrawer open={expertOpen} disabled={!ready} values={values} onChange={changeParameter} onClose={closeExpert} onReset={() => { void rebuild(presetId, tier, true); }} />
+  </main>;
+}

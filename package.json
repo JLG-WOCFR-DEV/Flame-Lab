@@ -8,6 +8,9 @@
   "main": "electron/main.mjs",
   "scripts": {
     "dev": "vite",
+    "dev:core": "npm run dev -- --open /core.html",
+    "test:core": "npm run core:check",
+    "check": "npm run validate:project",
     "build": "npm run validate:static && npm run package:check && tsc --noEmit && vite build",
     "desktop:build": "npm run validate:static && npm run package:check && tsc --noEmit && vite build --base ./",
     "desktop:check": "node scripts/check-electron-shell.mjs && npm run build-provenance:behavior",

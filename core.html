@@ -17,9 +17,8 @@
       button[aria-pressed="true"] { background: #e8833a; border-color: #e8833a; color: #160b04; }
       button:focus-visible, select:focus-visible { outline: 2px solid #ffbd86; outline-offset: 3px; }
       button:disabled, select:disabled { opacity: 0.5; cursor: wait; }
-      #preview { position: fixed; inset: 0; display: grid; place-items: center; background: #0b0b0e; pointer-events: none; }
-      #preview::before { content: ''; width: 140px; height: 220px; background: radial-gradient(ellipse at 50% 86%, #fff0b5 0%, #ffb446 16%, #eb6622 36%, #722319 62%, transparent 75%); clip-path: polygon(50% 0, 64% 24%, 59% 40%, 81% 57%, 91% 78%, 80% 94%, 50% 100%, 20% 94%, 9% 78%, 28% 48%, 30% 65%, 43% 32%); }
-      #status { position: fixed; inset: 0; display: grid; place-items: center; padding-top: 300px; pointer-events: none; font-size: 15px; color: #c9bfb3; }
+      #preview { position: fixed; inset: 0; background: linear-gradient(180deg, #0b0b0e, #1c1512); pointer-events: none; }
+      #status { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box; text-align: center; pointer-events: none; font-size: 15px; color: #c9bfb3; }
       [hidden] { display: none !important; }
       @media (max-width: 640px) { #hud { display: none; } }
     </style>

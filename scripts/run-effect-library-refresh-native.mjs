@@ -102,9 +102,9 @@ try {
   assert.equal(report.temporalTargets.historyValid,1);assert(report.temporalTargets.targets.every(t=>t.width>0&&t.height>0));
   await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.setQuality('low'));await ready();
   const effectsOpen=page.getByRole('button',{name:'Ouvrir la bibliothèque',exact:true});if(await effectsOpen.count())await effectsOpen.click();
-  await page.getByRole('radio',{name:'Effets',exact:true}).check();await page.locator('.volume-fx-card').filter({hasText:'Panache'}).click();await ready();await frames();
-  report.economyCard=await page.evaluate(()=>({quality:window.__FLAME_LAB_TEST_API__.getState().quality,requested:window.__libraryRefreshEngine.controlsSnapshot.temporalDenoise,jitter:window.__libraryRefreshEngine.uTemporalJitter.value,hasPass:Boolean(window.__libraryRefreshEngine.temporalPass)}));
-  assert.deepEqual(report.economyCard,{quality:'low',requested:false,jitter:0,hasPass:false});
+  await page.getByRole('radio',{name:'Effets',exact:true}).check();await page.locator('.volume-fx-card').filter({has:page.getByText('Foyer',{exact:true})}).click();await ready();await frames();
+  report.economyCard=await page.evaluate(()=>({id:'foyer',quality:window.__FLAME_LAB_TEST_API__.getState().quality,requested:window.__libraryRefreshEngine.controlsSnapshot.temporalDenoise,jitter:window.__libraryRefreshEngine.uTemporalJitter.value,hasPass:Boolean(window.__libraryRefreshEngine.temporalPass),bloom:window.__libraryRefreshEngine.controlsSnapshot.bloom,bloomPass:Boolean(window.__libraryRefreshEngine.bloomPass),denoise:window.__libraryRefreshEngine.controlsSnapshot.denoise}));
+  assert.deepEqual(report.economyCard,{id:'foyer',quality:'low',requested:false,jitter:0,hasPass:false,bloom:false,bloomPass:false,denoise:false});
   await page.locator('.panel-category-nav [data-category="principal"]').click();
   const persistence=page.locator('.control-section').filter({has:page.locator('h3',{hasText:'Scène & persistance'})});if(await persistence.getAttribute('data-open')==='false')await persistence.locator('.control-section__toggle').click();
   await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(resolve('artifacts/plan-codex-2026-10-16/3.3/temporal-defaults/historical-candle.flame-scene'));

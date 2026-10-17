@@ -17,6 +17,7 @@ const {
   resolveEffectLibraryControls,
 } = await import(pathToFileURL(join(root, 'src/workbench/effectLibrary.ts')).href);
 const { EFFECT_LIBRARY_RECIPES } = await import(pathToFileURL(join(root, 'scripts/effect-library-recipes.mjs')).href);
+const { EFFECT_RECIPE_FRAMING } = await import(pathToFileURL(join(root, 'src/workbench/effectRecipeFraming.ts')).href);
 
 assert.equal(EFFECT_LIBRARY_FILTERS.some((item) => item.id === 'all'), true);
 assert.equal(EFFECT_LIBRARY_FILTERS.some((item) => item.id === 'fire'), true);
@@ -142,7 +143,8 @@ assert.equal(withoutNeutralColour, capturedBaseConfig.toString('utf8'),
 for (const entry of EFFECT_LIBRARY) {
   const recorded = sidecar.entries.find((item) => item.id === entry.id);
   const candle=entry.id==='bougie';
-  assert.equal(entry.patch?.volumeEmissionGain ?? 1,candle?32:1,'Only the adopted candle uses its captured emission gain');
+  const gainById={bougie:32,torche:32,brasier:16,foyer:4};
+  assert.equal(entry.patch?.volumeEmissionGain ?? 1,gainById[entry.id]??1,'Each recipe keeps its reviewed visual brightness');
   assert.equal(entry.patch?.studioAmbient ?? 1,candle ? .05 : 1,'Each card keeps its captured studio');
   assert.equal(entry.patch?.miniatureDomain ?? false,candle,'Only the candle uses miniature bounds');
   assert.ok(recorded, entry.id);
@@ -154,14 +156,21 @@ for (const entry of EFFECT_LIBRARY) {
   assert.ok(bytes.byteLength <= 100 * 1024, 'poster budget');
   assert.deepEqual(recorded.dimensions, [640, 640]);
   assert.equal(recorded.resetVerified, true);
+  assert.deepEqual(recorded.recipe,EFFECT_LIBRARY_RECIPES[entry.id],'The public shot uses the current capture time and camera');
   assert.equal(recorded.frames.length, 48);
   assert.equal(recorded.quality.policy, 'fixed');
   assert.equal(recorded.quality.raySteps, 128);
   assert.match(recorded.presetFingerprint, /^[a-f0-9]{64}$/);
-  const expectedBase=createHash('sha256').update(candle?currentBaseConfig:capturedBaseConfig).digest('hex');
-  assert.equal(recorded.baseConfigSha256,expectedBase,'New candle capture and historical captures retain distinct base provenance');
+  const expectedBase=createHash('sha256').update(currentBaseConfig).digest('hex');
+  assert.equal(recorded.baseConfigSha256,expectedBase,'All public recipes now have a capture of the current base configuration');
   const presetFingerprint = createHash('sha256').update(JSON.stringify({ entry, baseConfigSha256: expectedBase })).digest('hex');
   assert.equal(recorded.presetFingerprint, presetFingerprint, entry.id);
+  const resolved=resolveEffectLibraryControls(entry,bases);
+  for(const key of ['fireIntensity','fireColorMode','blackbodyTemperatureK','fireStartColor','fireMidColor','fireEndColor','fireHue','saturation','emissionGamma','flameBlueStrength','sootStrength','glowSpread','volumeEmissionGain','toneMapper','toneLut','exposure','bloom','bloomStrength','bloomThreshold','denoise','denoiseMode','denoiseStrength','domainWidth','domainHeight','domainDepth']){
+    // The minimal bases above omit untouched defaults; explicit recipe and
+    // framing values must still agree with the real capture.
+    if(resolved[key]!==undefined&&(Object.hasOwn(entry.patch??{},key)||Object.hasOwn(EFFECT_RECIPE_FRAMING[entry.id]?.controls??{},key)))assert.equal(recorded.controls[key],resolved[key],`${entry.id}: captured ${key}`);
+  }
   if(candle){for(const key of['volumeEmissionGain','studioAmbient','miniatureDomain','domainWidth','domainHeight','domainDepth'])assert.equal(recorded.controls[key],entry.patch[key],key);assert.ok(recorded.captureBuild?.identity?.buildId,'New media has its own compiled capture receipt');}
   const atlas = await readFile(join(root, 'public/effect-library', `${entry.id}-atlas.webp`));
   assert.ok(atlas.byteLength <= 1024 * 1024, 'atlas budget');

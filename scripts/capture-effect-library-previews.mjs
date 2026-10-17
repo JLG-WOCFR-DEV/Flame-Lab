@@ -196,7 +196,7 @@ try {
     entries.push({ id: effect.id, label: effect.label, recipe, recipeVersion: 2,
       presetFingerprint: sha(JSON.stringify({ entry: effect, baseConfigSha256 })), baseConfigSha256, controlsFingerprint: sha(bake.sidecar.controlsFingerprint), controls,
       recipeSource: { id: emitted[0].id, kind: emitted[0].model.source, settings: emitted[0].settings,
-        selectedPrimitiveIds: emitted[0].model.selectedPrimitiveIds },
+        selectedPrimitiveIds: emitted[0].model.selectedPrimitiveIds, transform: emitted[0].transform },
       seed: bake.sidecar.options.seed, seedScope: 'render jitter; simulation reset + fixed time schedule',
       resetVerified: true, frames: bake.sidecar.frames, camera: bake.sidecar.camera,
       quality: { profile: 'safe', policy: 'fixed', ...bake.sidecar.effectiveQuality, sourceSize: dimensions },

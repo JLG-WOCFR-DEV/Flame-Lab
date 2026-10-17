@@ -41,6 +41,7 @@ for(const entry of EFFECT_LIBRARY){
     assert.equal(snapshot.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.safe.defaultTemporalDenoise,`${entry.id}: a new Fluent card must enable its temporal filter`);
     const low=createEffectRecipeScene(entry,controls,'low',null,'test');
     assert.equal(low.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.low.defaultTemporalDenoise,`${entry.id}: Economy keeps its own rendering defaults`);
+    assert.equal(low.document.controls.bloom,false);assert.equal(low.document.controls.denoise,false);
     assert.equal(emitter.source,'ground-flame');assert.equal(snapshot.assets.length,0);
     const validated=createEmitterSettingsFromControls(controls);
     for(const key of ['temperature','smokeDensity','surfaceEmissionRate'])assert.equal(emitter.settings[key],validated[key],`${entry.id}: no generic hot floor override`);
@@ -63,9 +64,14 @@ for(const entry of EFFECT_LIBRARY){
   const samples=buildAreaWeightedSurfaceSamples(catalog,[...metadata.selectedPrimitiveIds],128,42);
   assert.equal(samples.sampleCount,128);assert([...samples.positions].every(Number.isFinite));
   const snapshot=createEffectRecipeScene(entry,controls,'safe',{id:`test-${entry.id}`,files:[file]},'test');
+  if(entry.id==='foyer'){
+    const oldDomain=createEffectRecipeScene(entry,{...controls,domainHeight:8},'safe',snapshot.assets[0],'test');
+    assert.deepEqual(snapshot.document.emitters,oldDomain.document.emitters,'Foyer reference and source do not shrink when its domain is reframed.');
+  }
   assert.equal(snapshot.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.safe.defaultTemporalDenoise,`${entry.id}: a new Fluent card must enable its temporal filter`);
   const low=createEffectRecipeScene(entry,controls,'low',{id:`test-${entry.id}`,files:[file]},'test');
   assert.equal(low.document.controls.temporalDenoise,VOLUME_QUALITY_PROFILES.low.defaultTemporalDenoise,`${entry.id}: Economy keeps its own rendering defaults`);
+  assert.equal(low.document.controls.bloom,false);assert.equal(low.document.controls.denoise,false);
   const explicit=createEffectRecipeScene({...entry,patch:{...entry.patch,temporalDenoise:false}},controls,'safe',{id:`test-${entry.id}`,files:[file]},'test');
   assert.equal(explicit.document.controls.temporalDenoise,false,'An explicit recipe override still wins over the profile default.');
   assert.equal(snapshot.document.simulationTime,0);assert.equal(snapshot.document.controls.paused,false);

@@ -36,6 +36,8 @@ export function createEffectRecipeScene(
   const metadata = effectRecipeAsset(entry.id);
   const id = `effect-${entry.id}-v1`;
   const active = sanitizeVolumeControls({ ...controls, paused: false, emissionEnabled: true,
+    bloom: quality === 'low' ? false : controls.bloom,
+    denoise: quality === 'low' ? false : controls.denoise,
     temporalDenoise: EFFECT_RECIPE_FRAMING[entry.id]?.controls.temporalDenoise
       ?? entry.patch?.temporalDenoise ?? VOLUME_QUALITY_PROFILES[quality].defaultTemporalDenoise,
     showEmitterMeshes: true, showDomainBounds: false, showFloorGrid: false, showWorldAxes: false,
@@ -60,7 +62,7 @@ export function createEffectRecipeScene(
   }
   if (!asset) throw new Error('Le repère intégré de cette recette est absent.');
   const domain = sanitizeVolumeDomain(active);
-  const importedTarget = Math.max(.75, Math.min(IMPORTED_EMITTER_TARGET_SIZE,
+  const importedTarget = EFFECT_RECIPE_FRAMING[entry.id]?.referenceSize ?? Math.max(.75, Math.min(IMPORTED_EMITTER_TARGET_SIZE,
     domain.width * .35, domain.height * .3, domain.depth * .25));
   const scale = metadata.largestDimension / importedTarget;
   if (EFFECT_RECIPE_FRAMING[entry.id].reference === 'wood') {

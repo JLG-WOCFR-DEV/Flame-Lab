@@ -1,0 +1,15 @@
+# Lot 3.3 — Bibliothèque recalibrée et aperçus livrés — 17 octobre 2026
+
+- Torche et Brasier adoptent une rampe jaune-blanc/orange, AgX et un éclat visuel indépendant de la dose émise ; Foyer reprend la palette Bois. Panache : suie 0,8 et caméra rapprochée. Bougie retenue inchangée ; Braise/Fumée froide gardent leur profil bas.
+- GO de lisibilité sur les trois cartes de feu, comparaisons à champs/temps figés à 3/6 s et retours A/A exacts ; comparaison Panache séparée avec caméra candidate annoncée. Aucune qualification globale du réalisme, du grain ou de la physique.
+- Foyer recadré sans redimensionner ses bûches ni sa source : voir [mesure 3.1](PLAN_CODEX_3.1_FOYER.md). Les scènes enregistrées ne passent pas par ce constructeur ; Économe désactive bloom et filtres sur les nouvelles cartes.
+- Douze WebP et sidecar remplacés : six séries de 48 images moteur, master 1024², posters 640², atlas 2048×1536 à 16 images/s ; Brasier/Foyer capturés à partir de 6 s. Total des quatorze médias : 391 510 octets.
+- Décodage indépendant des sept atlas : 48 tuiles distinctes chacun, dimensions/alpha/budgets PASS. Deux médias et reçu complet Bougie exactement conservés ; les six autres reçus correspondent aux sources et transformations réellement exportées.
+- Chrome natif : sept chargements, exports JSON v1/bundle v2 et réimports, six Annuler/Rétablir, six anciens A/A exacts ; ancienne Bougie avec filtre explicitement coupé conservée. Foyer Économe sans bloom, moyenne temporelle ni débruitage spatial.
+- Deux fenêtres de 10 s, même nouvel atlas animé, filtre coupé puis actif : 59,88 fps médians ; p95 18,3→18,4 ms, moyenne 16,67730→16,68080 ms (+0,021 %), canvas bibliothèque 879×784. Simulation continue, machine partagée ; ce n’est pas une comparaison ancien/nouvel atlas.
+- Plein viewport lors du calibrage : Foyer et Panache, canvas 1279×852, 40 pas/échelle réelle 0,42, chacun 59,88 fps médians et p95 18,3–18,4 ms avant/après. Coût causal isolé et baseline finale non qualifiés.
+- Capture compilée `6928cbe19c2c8f2e…`, sources `d7ca49f3…` ; après remplacement des fichiers publics, sources `6564d6f8…`. Le lecteur indépendant vérifie que seuls douze médias, sidecar et README ont changé entre ces deux empreintes.
+- Preuves : `artifacts/plan-codex-2026-10-16/3.3/release/` (`review.json`, `atlas-pixels.json`, `native`, `legacy`, `boards/comparison-1.png` à `comparison-3.png`) ; capture `artifacts/quality-2026-09-19/photoshoots/6928cbe19c2c8f2e/`.
+- Refus conservés : premières rampes trop faibles, hypothèse du cœur masqué négative, première capture à 3 s peu lisible, deuxième Panache trop petit ; aucune de ces séries publiée. Contrat médias obsolètes rouge avant remplacement, vert après.
+- Types, contrats CPU, build, contrôles projet et React Doctor finaux consignés dans les logs Portly. Formats document 11/configuration 1/bundle 2/API10 inchangés, aucun readback normal ni ressource GPU ajouté.
+- Rollback : rétablir les patches/cadrages et les douze anciens médias avec leur sidecar ; sauvegarde exacte sous `release/public-before/`. Lots globaux 2.2–2.4/3.1, baseline finale et Windows ouverts ; aucun push ni changement de version.

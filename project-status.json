@@ -84,6 +84,20 @@
     }
   },
   "validation": {
+    "effectLibraryPublished20261017": {
+      "status": "six-library-effects-recalibrated-public-media-native-pass-global-look-open",
+      "captureBuildId": "6928cbe19c2c8f2e121dbdb8cbbb864e4d009d62043039a513f318cadef4c921",
+      "captureSourceSha256": "d7ca49f32ad3be8c50561e8211568ddb221cdb8eed047a7fc257b17a2889aef6",
+      "runtimeSourceSha256": "6564d6f840f16dd01fbd6693979eb0d628466a4469b7ee5d77ed1ce42a0c2f68",
+      "change": "New Torch and Brasier warm ramps, AgX and optical gain; Foyer wood look and domain6 with original reference2.4; Panache soot0.8 and closer preview camera. Saved scenes and user-approved Candle unchanged. Low new cards disable bloom and denoisers.",
+      "native": "Seven real JSON1/bundle2 exports and native imports; six command-palette history pairs and six historical A/A exact. Old Candle explicit temporal false preserved; Low Foyer no bloom, spatial denoise or temporal pass.",
+      "media": "Twelve refreshed WebP plus sidecar; Candle two media and whole receipt exact. Fourteen media total391510bytes. Seven decoded atlases each48distinct tiles, dimensions/alpha/budgets verified independently. Only media/README changed between capture and published source fingerprints.",
+      "performance": "Library canvas879x784: same new Brasier atlas in both10s windows, filter off then on; median59.88fps both, p9518.3to18.4ms, mean16.67730to16.68080ms (+0.021%). Full canvas1279x852 during Foyer/Panache calibrations: actual40steps/scale0.42, median59.88fps and p9518.3-18.4ms. Continuous simulation/shared machine, no isolated causal cost.",
+      "framing": "Foyer cold3/6s mean hot tip41.40625to54.6875percent, top two rows cold; same reference/source size2.4. General3.1 open; unsuccessful Bois/Nappe cold prototypes removed and existing domain minimum preserved.",
+      "refusals": "Initial weak palettes, hidden-core hypothesis, first3s shoot and second distant Panache shoot retained. Obsolete-media contract red before publication then green. No historical capture relabeled current.",
+      "evidence": "artifacts/plan-codex-2026-10-16/3.3/release/review.json",
+      "limits": "Scoped library delivery; global detail/colour/bloom, remaining framing, final baseline, physical coupling and Windows remain open. Formats11/1/2/API10 unchanged; no normal-frame readback."
+    },
     "woodColourCalibration20261017": {
       "status": "wood-colour-calibration-adopted-native-pass-global-look-open",
       "runtimeSourceSha256": "fee010b781662e01e573c21628d0f0d8af3fab3df6093505869de990321573f7",

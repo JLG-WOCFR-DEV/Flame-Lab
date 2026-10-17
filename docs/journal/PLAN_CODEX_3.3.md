@@ -11,3 +11,4 @@
 - Preuves : `artifacts/plan-codex-2026-10-16/3.3/` (`review.json`, `native-final`, `legacy-final`, trois planches `boards/comparison-*.png`) ; capture `artifacts/quality-2026-09-19/photoshoots/37275c539c1fde58/`. Refus d’héritage, forme de métadonnées QA et premier scénario clavier conservés sous `refusals/`.
 - Rollback : rétablir le constructeur, le hook et le routage de cartes ; les médias publics n’ont pas à être restaurés. Les scènes enregistrées restent lisibles et ne passent pas par le nouveau constructeur.
 - Lot 3.3 ouvert : recalibrer couleur/éclat et hauteur sur les sources corrigées, puis obtenir le GO visuel avant publication. Lots 2.2–2.5/3.1, performance finale, couplage causal et Windows restent ouverts.
+- Suite du 17 octobre : [recalibrage et livraison des douze médias](PLAN_CODEX_3.3_LIVRAISON.md), avec nouveaux exports, contrôle indépendant et anciens A/A exacts ; cette note conserve le refus initial.

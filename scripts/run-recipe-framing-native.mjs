@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
+import { fingerprintRuntimeSource } from './build-provenance/identity.mjs';
 const stage=process.env.FLAME_QA_STAGE??'before';
 const legacyOnly=process.argv.includes('--legacy-only');
 const bookmarkOnly=process.argv.includes('--bookmark-only');
@@ -13,7 +14,7 @@ const out=resolve(process.env.FLAME_QA_OUTPUT??`artifacts/plan-codex-2026-10-16/
 const base=resolve('artifacts/plan-codex-2026-10-16/2.1/before'),references=JSON.parse(await readFile(join(base,'report.json'),'utf8'));
 const defaultReference=references.scenes.find(s=>s.scene==='default').captures[0];
 const entries=[['effect','torche','Torche'],['effect','brasier','Brasier'],['effect','foyer','Foyer'],['effect','braise','Braise'],['effect','fumee-froide','Fumée froide'],['effect','panache','Panache'],['scene','bois','Foyer de bois'],['scene','nappe','Nappe de carburant'],['scene','piece','Pièce en feu'],['source','animated-jet','Jet animé'],['source','vortex','Vortex'],['source','impulse','Impulsion'],['source','blown-smoke','Fumée soufflée'],['candidate','bougie','Bougie candidate']].filter(([kind,id])=>!legacyOnly&&!bookmarkOnly&&(!process.env.FLAME_QA_ONLY?kind!=='source'&&kind!=='candidate':process.env.FLAME_QA_ONLY.split(',').includes(id))).map(([kind,id,label])=>[kind==='candidate'&&!process.env.FLAME_QA_BUNDLE?'effect':kind,id,kind==='candidate'&&!process.env.FLAME_QA_BUNDLE?'Bougie':label]);
-const report={method:'native-nine-recipe-framing-v1',stage,scenes:[],errors:[],sharedMachine:true};let browser,page;
+const report={method:'native-nine-recipe-framing-v1',stage,source:await fingerprintRuntimeSource(process.cwd()),scenes:[],errors:[],sharedMachine:true};let browser,page;
 try{
   browser=await chromium.launch({channel:'chrome',headless:false});page=await browser.newPage({viewport:{width:1280,height:900},deviceScaleFactor:1});page.setDefaultTimeout(120000);
   page.on('response',r=>{if(r.url().includes('/volume/VolumeFireEngine.ts'))report.engineModuleUrl=r.url();});page.on('pageerror',e=>report.errors.push(e.message));
@@ -106,6 +107,7 @@ try{
     if(previous!==undefined)intervals.push(now-previous);previous=now;if(now-start<10000)return requestAnimationFrame(tick);
     const sorted=[...intervals].sort((a,b)=>a-b),p=q=>sorted[Math.floor(q*(sorted.length-1))];resolve({durationMs:now-start,samples:intervals.length,medianFps:1000/p(.5),intervalP95Ms:p(.95),intervalMeanMs:intervals.reduce((a,b)=>a+b,0)/intervals.length});
   };requestAnimationFrame(tick);}));await controls({paused:true});
+  report.performanceContext=await page.evaluate(()=>{const e=window.__framingEngine;return {canvas:[e.canvas.width,e.canvas.height],renderScale:e.volumePass.getResolutionScale(),requestedScale:e.controlsSnapshot.renderScale,raySteps:e.volumeMaterial.steps,domainHeight:e.controlsSnapshot.domainHeight,jitter:e.uTemporalJitter.value,temporalPass:Boolean(e.temporalPass)};});
   if(!process.argv.includes('--skip-bookmarks')){
   await leavePresentation();
   const expectedCamera=await page.evaluate(async()=>{const {loadCameraBookmarks}=await import('/src/workbench/cameraBookmarks.ts');return loadCameraBookmarks().volume.a;});
@@ -148,6 +150,7 @@ try{
       recorder.onstop=()=>{stream.getTracks().forEach(track=>track.stop());const endTime=e.simulationTime,durationMs=performance.now()-startWall,reader=new FileReader();reader.onload=()=>resolve({mimeType,startTime,endTime,durationMs,base64:reader.result.split(',')[1]});reader.onerror=reject;reader.readAsDataURL(new Blob(parts,{type:mimeType}));};recorder.start();setTimeout(()=>recorder.stop(),3000);
     }));await controls({paused:true});const {base64,...metadata}=video;await writeFile(join(out,'candle-motion.webm'),Buffer.from(base64,'base64'));report.motion={...metadata,file:'candle-motion.webm'};
   }
+  report.sourceAfter=await fingerprintRuntimeSource(process.cwd());assert.equal(report.sourceAfter.value,report.source.value);
   assert.deepEqual(report.errors,[]);report.result='PASS';
 }catch(error){report.result='FAIL';report.failure=error.stack??String(error);process.exitCode=1;await page?.screenshot({path:join(out,'failure.png')}).catch(()=>{});}
 finally{await browser?.close();await writeFile(join(out,'report.json'),JSON.stringify(report,null,2)+'\n');}

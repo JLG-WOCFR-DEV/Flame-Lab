@@ -8,6 +8,7 @@
 import type { VolumeControls } from '../types.ts';
 import { EFFECT_RECIPE_FRAMING } from './effectRecipeFraming.ts';
 import { CANDLE_RECIPE } from './candleRecipe.ts';
+import { WOOD_COLOR_LOOK } from './flameColorPresets.ts';
 
 export type EffectLibraryCategory = 'fire' | 'smoke';
 export type EffectLibraryFilter = 'all' | EffectLibraryCategory;
@@ -58,6 +59,14 @@ export const EFFECT_LIBRARY_FILTERS: readonly { id: EffectLibraryFilter; label: 
   { id: 'smoke', label: 'Fumée' },
 ];
 
+/** Reviewed at held 3/6s fields. Keep source dose separate from visual brightness. */
+const LIBRARY_WARM_RAMP: Partial<VolumeControls> = {
+  ...WOOD_COLOR_LOOK, fireColorMode: 'ramp', fireStartColor: '#fff6b8',
+  fireMidColor: '#fff0b6', fireEndColor: '#ff941f',
+  fireIntensity: 60, glowSpread: 5, emissionGamma: 1.6, volumeEmissionGain: 32,
+  denoise: true, denoiseMode: 'bilateral', denoiseStrength: .1,
+};
+
 export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
   CANDLE_RECIPE,
   {
@@ -68,7 +77,8 @@ export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
     preview: { core: '#ffe7a8', mid: '#e85a10', edge: '#3a0c04' },
     spawn: 'ground-flame',
     base: 'torche',
-    patch: { surfaceEmissionRate: 1.35, fireLifespan: 1.8, smokeDensity: 6.5, fireColorMode: 'blackbody', blackbodyTemperatureK: 3300, fireIntensity: 24, exposure: 1.2 },
+    patch: { surfaceEmissionRate: 1.35, fireLifespan: 1.8, smokeDensity: 6.5,
+      ...LIBRARY_WARM_RAMP, embers: .2, flameBlueStrength: .3, sootStrength: .2 },
   },
   {
     id: 'brasier',
@@ -85,12 +95,7 @@ export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
       buoyancy: 3.2,
       turbulence: 7.5,
       turbulenceFrequency: 3.5,
-      fireIntensity: 48,
-      glowSpread: 4.4,
-      bloomStrength: 0.09,
-      exposure: 1.42,
-      fireColorMode: 'blackbody',
-      blackbodyTemperatureK: 3400,
+      ...LIBRARY_WARM_RAMP, emissionGamma: 1.8, volumeEmissionGain: 16,
     },
   },
   {
@@ -101,7 +106,8 @@ export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
     preview: { core: '#ffd27a', mid: '#c44a12', edge: '#2a1208' },
     spawn: 'ground-flame',
     base: 'default',
-    patch: { surfaceEmissionRate: 1.35, fireLifespan: 1.15, buoyancy: 5.5, fireIntensity: 18, windStrength: 1.5 },
+    patch: { surfaceEmissionRate: 1.35, fireLifespan: 1.15, buoyancy: 5.5, windStrength: 1.5,
+      ...WOOD_COLOR_LOOK, fireIntensity: 24, keyLightIntensity: 65, teapotEmissive: 0 },
   },
   {
     id: 'braise',
@@ -176,6 +182,7 @@ export const EFFECT_LIBRARY: readonly EffectLibraryEntry[] = [
     spawn: 'ground-flame',
     base: 'fumee',
     patch: {
+      sootStrength: .8,
       smokeDensity: 19,
       surfaceEmissionRate: 2.5,
       smokeLifespan: 22,

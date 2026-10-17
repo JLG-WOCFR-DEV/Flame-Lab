@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { EFFECT_LIBRARY } from '../src/workbench/effectLibrary.ts';
 
-const out=resolve('artifacts/plan-codex-2026-10-16/3.3/boards');
+const out=resolve(process.env.FLAME_QA_OUTPUT??'artifacts/plan-codex-2026-10-16/3.3/boards');
 const staging=resolve(process.argv[2]);
 await mkdir(out,{recursive:true});
 const entries=EFFECT_LIBRARY.filter(e=>e.id!=='bougie');

@@ -10,8 +10,8 @@ npm run effect-library:capture
 Protocole : `effect-library-preview-v2` (voir `sidecar.json`). Le script exige
 un build desktop courant, charge chaque recette depuis une scène vide et
 contrôle sa source. Bake de 48 images à 16 images/s, temps simulé fixe et
-caméras de `src/workbench/effectLibraryFrames.ts` ; départ à 3 s pour le feu,
-8 s pour Fumée froide et 9 s pour Panache. Profil Safe fixe, 128 pas et rendu 1,
+caméras de `src/workbench/effectLibraryFrames.ts` ; départ à 3 s pour Bougie, Torche et Braise,
+6 s pour Brasier et Foyer, 8 s pour Fumée froide et 9 s pour Panache. Profil Safe fixe, 128 pas et rendu 1,
 moyenne temporelle désactivée, repères d’édition masqués. Master moteur 1024²,
 poster WebP 640² et atlas 2048×1536, tuiles 256². Les quatre dernières images
 de l’atlas sont fondues vers la première pour le raccord ; les PNG bruts
@@ -24,10 +24,12 @@ temps, réglages et reçus de compilation sont consignés ; une capture partiell
 conserve les reçus et fichiers des autres cartes. Le dégradé CSS reste le
 fallback si l’image manque.
 
-Les six effets historiques restent publiés en attendant le GO visuel du
-recalibrage 3.3. La Bougie utilise sa capture propre, retenue le 17 octobre
-2026. Le build d’en-tête historique et les `captureBuild` par entrée gardent
-leur portée d’origine ; ils ne désignent pas tous le runtime courant.
+Les six autres effets ont été recapturés après recalibrage le 17 octobre 2026.
+La Bougie conserve ses deux médias et son reçu, retenus par l’utilisateur.
+Le build d’en-tête historique et les `captureBuild` par entrée gardent leur
+portée d’origine ; `latestCaptureBuild` identifie la nouvelle série avant
+remplacement des médias. Le hash complet des sources change ensuite avec
+ces fichiers publics ; ce remplacement ne change ni le code ni les modèles.
 
 Ces stills ne sont pas une preuve de déterminisme, ni une gate Windows/NVIDIA,
 ni un couple `frozen-look-image-pair-v1`. Aucun badge « 60 FPS garanti ».

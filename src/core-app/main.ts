@@ -13,6 +13,10 @@ const status = document.getElementById('status') as HTMLDivElement;
 const presetBar = document.getElementById('presets') as HTMLElement;
 const toolBar = document.getElementById('tools') as HTMLElement;
 const hud = document.getElementById('hud') as HTMLDivElement;
+const preview = document.getElementById('preview') as HTMLDivElement;
+const startup = new AbortController();
+let activeCore: FlameCore | undefined;
+window.addEventListener('pagehide', () => { startup.abort(); activeCore?.dispose(); }, { once: true });
 
 const query = new URLSearchParams(location.search);
 const initialPreset = (PRESETS.some((p) => p.id === query.get('preset')) ? query.get('preset') : 'bois') as PresetId;
@@ -25,13 +29,38 @@ async function main(): Promise<void> {
       canvas,
       preset: initialPreset,
       tier: initialTier,
-      onDeviceLost: (message) => { status.textContent = `GPU perdu : ${message}`; status.style.display = 'grid'; },
+      signal: startup.signal,
+      onDeviceLost: (message) => { status.textContent = `GPU perdu : ${message}`; status.hidden = false; },
     });
   } catch (error) {
+    if (startup.signal.aborted) return;
     status.textContent = `Impossible de démarrer : ${error instanceof Error ? error.message : String(error)}`;
     return;
   }
+  activeCore = core;
   (window as unknown as { __FLAME_CORE__?: FlameCore }).__FLAME_CORE__ = core;
+
+  let preparing = false;
+  const rebuild = async (change: () => void) => {
+    if (preparing) return;
+    preparing = true;
+    core.stop();
+    preview.hidden = false;
+    status.hidden = false;
+    status.textContent = 'Préparation de la flamme…';
+    presetBar.querySelectorAll('button, select').forEach((element) => { (element as HTMLButtonElement).disabled = true; });
+    try {
+      change();
+      await core.warmup();
+      core.start();
+    } catch (error) {
+      core.dispose();
+      if (!startup.signal.aborted) status.textContent = `Impossible de préparer : ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      preparing = false;
+      presetBar.querySelectorAll('button, select').forEach((element) => { (element as HTMLButtonElement).disabled = false; });
+    }
+  };
 
   const presetButtons = PRESETS.map((preset) => {
     const button = document.createElement('button');
@@ -39,8 +68,10 @@ async function main(): Promise<void> {
     button.title = preset.description;
     button.setAttribute('aria-pressed', String(preset.id === core.presetId));
     button.addEventListener('click', () => {
-      core.setPreset(preset.id);
-      presetButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(PRESETS[i].id === preset.id)));
+      void rebuild(() => {
+        core.setPreset(preset.id);
+        presetButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(PRESETS[i].id === preset.id)));
+      });
     });
     presetBar.append(button);
     return button;
@@ -48,7 +79,7 @@ async function main(): Promise<void> {
   const tierSelect = document.createElement('select');
   tierSelect.setAttribute('aria-label', 'Résolution de grille');
   for (const tier of GRID_TIERS) tierSelect.append(new Option(`Grille ${tier}`, tier, tier === core.gridTier, tier === core.gridTier));
-  tierSelect.addEventListener('change', () => core.setTier(tierSelect.value as GridTier));
+  tierSelect.addEventListener('change', () => { void rebuild(() => core.setTier(tierSelect.value as GridTier)); });
   const resetButton = document.createElement('button');
   resetButton.textContent = 'Réinitialiser';
   resetButton.addEventListener('click', () => core.resetSimulation());
@@ -92,14 +123,29 @@ async function main(): Promise<void> {
   canvas.addEventListener('pointercancel', release);
 
   let hudFrame = 0;
+  let firstLiveFrame = true;
   core.onMetrics((m) => {
-    if (status.style.display !== 'none' && m.simulationTime > 0.05) status.style.display = 'none';
+    if (!preparing && m.simulationTime >= 0.25) {
+      preview.hidden = true;
+      status.hidden = true;
+      if (firstLiveFrame) {
+        firstLiveFrame = false;
+        performance.mark('flame-core:bench:preview-hidden');
+        if (performance.getEntriesByName('flame-core:bench:first-frame').length) {
+          performance.measure('flame-core:bench:first-frame-to-live', 'flame-core:bench:first-frame', 'flame-core:bench:preview-hidden');
+        }
+      }
+    }
     if ((hudFrame++ & 15) !== 0) return;
+    const q = m.quality;
     hud.textContent = [
       `${m.fps.toFixed(0)} fps · ${m.frameIntervalMs.toFixed(1)} ms`,
       `CPU ${m.cpuFrameMs.toFixed(2)} ms · ${m.substeps} pas`,
       `grille ${m.tier} ${m.dims.join('×')}`,
       `${m.dispatchesPerStep} dispatches/pas`,
+      `${q.raySteps} pas de rayon · volume ${(q.renderScale * 100).toFixed(0)} % · pression ×${q.pressureCycles}`,
+      q.suggestedTier ? `Grille ${q.suggestedTier} conseillée (choix manuel)` : 'Qualité visuelle adaptative',
+      `préparation ${(Object.values(core.startupTimings).reduce((sum, value) => sum + value, 0) / 1000).toFixed(2)} s`,
       `t = ${m.simulationTime.toFixed(1)} s`,
     ].join('\n');
   });

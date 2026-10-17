@@ -102,10 +102,10 @@ function harness(compute = async () => {}) {
   assert.equal(typeof volume.frame, 'number');
   const jitterFrames = [];
   // Mirrors FlameVolumeRenderer.render(): the jitter frame is 0 while frozen.
-  volume.render = () => { jitterFrames.push(volume.jitterFrozen ? 0 : volume.frame++); calls.push(['render']); };
+  volume.render = (time) => { jitterFrames.push(volume.jitterFrozen ? 0 : volume.frame++); calls.push(['render', time]); };
   const core = Object.assign(Object.create(FlameCore.prototype), {
     renderer, solver, volume, scene, camera,
-    propGroup: new THREE.Group(), controls: { dispose() {} }, resizeObserver: { disconnect() {} },
+    propGroup: new THREE.Group(), controls: { update() {}, dispose() {} }, resizeObserver: { disconnect() {} },
     listeners: new Set(), motionPreference: { matches: true },
     qualityState: createQualityState('M'), startupTimings: {}, performancePrefix: `C1-test-${Math.random()}`,
     updateFireLight() {},
@@ -135,9 +135,60 @@ function harness(compute = async () => {}) {
   await assert.rejects(core.warmup(), /détruit/);
 }
 {
+  const { core, solver, calls } = harness();
+  await core.warmup();
+  core.start(); core.stop();
+  assert.equal(core.isRunning, false);
+  const step = solver.step.bind(solver);
+  solver.step = () => assert.fail('paused reset must never step the simulation');
+  calls.length = 0;
+  core.resetSimulation();
+  assert.deepEqual(calls.map(([name]) => name), ['compute', 'render'], 'paused reset clears before rendering');
+  assert.deepEqual(calls[0][1].map((pass) => pass.name), [
+    'core/clear-velocity', 'core/clear-scalars', ...solver.levels.map(() => 'core/mg-clear'),
+  ], 'only velocity, scalar and pressure clears are encoded');
+  assert.equal(calls[1][1], 0, 'empty frame is rendered at time zero');
+  assert.equal(solver.simulationTime, 0, 'paused reset does not advance time');
+  assert.equal(solver.clearPending, false, 'immediate clear consumes the pending reset');
+  solver.step = step;
+  calls.length = 0;
+  core.start();
+  solver.step(1 / 60);
+  assert.ok(calls[0][1].every((pass) => !solver.passes.clear.includes(pass)), 'resume does not repeat the clear');
+  assert.equal(solver.simulationTime, 1 / 60);
+  core.dispose();
+  const disposedCalls = calls.length;
+  assert.throws(() => solver.clearNow(), /détruit/);
+  assert.equal(calls.length, disposedCalls, 'disposed solver never submits a clear');
+}
+{
+  const { core, solver, calls } = harness();
+  await core.warmup();
+  core.start();
+  const step = solver.step.bind(solver);
+  solver.step = () => assert.fail('running reset must wait for the next simulation step');
+  calls.length = 0;
+  core.resetSimulation();
+  assert.equal(core.isRunning, true);
+  assert.deepEqual(calls, [], 'running reset encodes no compute or render');
+  assert.equal(solver.simulationTime, 0);
+  assert.equal(solver.clearPending, true);
+  solver.step = step;
+  solver.step(1 / 60);
+  assert.deepEqual(calls[0][1].slice(0, solver.passes.clear.length), solver.passes.clear, 'next step starts with the deferred clear');
+  assert.equal(solver.clearPending, false);
+  assert.equal(solver.simulationTime, 1 / 60);
+  core.dispose();
+}
+{
   let finishCompute;
-  const { core, calls } = harness(() => new Promise((resolve) => { finishCompute = resolve; }));
+  const { core, solver, calls } = harness(() => new Promise((resolve) => { finishCompute = resolve; }));
   const pending = core.warmup();
+  const warmingCalls = calls.length;
+  core.resetSimulation();
+  assert.equal(calls.length, warmingCalls, 'reset during warmup only marks the clear');
+  assert.equal(solver.clearPending, true);
+  assert.equal(solver.simulationTime, 0);
   core.dispose(); core.dispose();
   assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 0, 'resources survive in-flight compilation');
   finishCompute();
@@ -145,4 +196,4 @@ function harness(compute = async () => {}) {
   assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 1, 'cancelled startup releases once');
   assert.equal(calls.filter(([name]) => name === 'render').length, 0, 'cancelled startup never renders');
 }
-console.log('core-quality: OK (governor, warmup coverage, reduced motion, async cancellation; CPU only)');
+console.log('core-quality: OK (governor, warmup coverage, paused/running reset, reduced motion, async cancellation; CPU only)');

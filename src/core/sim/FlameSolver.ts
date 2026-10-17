@@ -296,6 +296,13 @@ export class FlameSolver {
     this.simulationTime = 0;
   }
 
+  /** Clear fields and pressure now, without stepping or changing simulated time. */
+  clearNow(): void {
+    if (this.disposed) throw new Error('FlameSolver détruit.');
+    this.renderer.compute(this.passes.clear);
+    this.clearPending = false;
+  }
+
   /**
    * Every compute pass the solver may encode, with uniforms synced for `dt`,
    * so a host can compile all pipelines up front (computeAsync). Running

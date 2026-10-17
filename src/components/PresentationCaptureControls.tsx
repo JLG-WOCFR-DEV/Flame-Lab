@@ -95,13 +95,13 @@ export function PresentationCaptureControls({ volumeRef, disabled }: {
           aria-label={activity === 'clip' ? 'Terminer le clip' : 'Clip de 5 secondes'}
           aria-pressed={activity === 'clip'} disabled={disabled || activity === 'photo' || !clipAvailable}
           onClick={() => { void captureClip(); }}
-          title={clipAvailable ? 'Enregistrer la vue pendant 5 secondes et télécharger un WebM' : 'Enregistrement WebM indisponible dans ce navigateur'}>
+          title={clipAvailable ? 'Enregistrer la vue sans son pendant 5 secondes et télécharger un WebM' : 'Enregistrement WebM indisponible dans ce navigateur'}>
           <PanelIcon name={activity === 'clip' ? 'stop' : 'play'} size={14} />
           {activity === 'clip' ? `Arrêter · ${remaining} s` : 'Clip 5 s'}
         </button>
       </div>
       <p className="presentation-share__message" role="status">
-        {message || (!clipAvailable ? 'Enregistrement WebM indisponible dans ce navigateur.' : '')}
+        {message || (!clipAvailable ? 'Enregistrement WebM indisponible dans ce navigateur.' : 'Clip enregistré sans son.')}
       </p>
     </div>
   );

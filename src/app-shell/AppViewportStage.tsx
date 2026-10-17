@@ -17,6 +17,8 @@ import { DebugViewLegend } from '../components/DebugViewLegend';
 import { ViewportToolbar } from '../components/ViewportToolbar';
 import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
 import {ViewportBurstControl} from '../components/ViewportBurstControl';
+import {ViewportFireAudio} from '../components/ViewportFireAudio';
+import {useFireAudio} from '../audio/useFireAudio';
 import { ViewportInteractionSurface } from '../components/ViewportInteractionSurface';
 import { PresentationCaptureControls } from '../components/PresentationCaptureControls';
 import { MatchInteractionSurface } from '../components/MatchInteractionSurface';
@@ -285,6 +287,7 @@ export function AppViewportStage({
 }: AppViewportStageProps) {
   const isVolume = backend === 'volume3d';
   const liquidActive = !isVolume && planarLabMode === 'liquid';
+  const fireAudio=useFireAudio(isVolume&&!operation.active,()=>volumeViewportRef.current?.getFireAudioActivity()??null);
   const quietChrome = audienceMode === 'creation';
   const { state, actions, history } = workspace;
   const [planarZoom, setPlanarZoom] = useState(1);
@@ -618,6 +621,9 @@ export function AppViewportStage({
       <div className="viewport-backdrop-pattern" aria-hidden="true" />
 
       {isVolume && presentationActive && !welcome?.active && status.phase === 'ready' && (
+        <div className="presentation-fire-audio"><ViewportFireAudio audio={fireAudio}/></div>
+      )}
+      {isVolume && presentationActive && !welcome?.active && status.phase === 'ready' && (
         <PresentationCaptureControls
           key={state.runtimeGeneration}
           volumeRef={volumeViewportRef}
@@ -695,6 +701,7 @@ export function AppViewportStage({
       {!presentationActive && (
       !liquidActive &&
       <ViewportToolbar
+        audioControl={isVolume?<ViewportFireAudio audio={fireAudio}/>:undefined}
         backend={backend}
         volumeRef={volumeViewportRef}
         planarRef={planarViewportRef}

@@ -1,8 +1,5 @@
-/**
- * Unified 2D/3D viewport chrome (B1). Bookmarks and HQ capture stay
- * user-triggered. Split: `viewportToolbarModel.ts` + `ViewportCaptureWizard`.
- */
-import { useCallback, useState, type MutableRefObject } from 'react';
+/** 2D/3D viewport chrome; user-triggered bookmarks and capture delegate to model/wizard. */
+import { useCallback, useState, type MutableRefObject,type ReactNode } from 'react';
 import {
   saveCameraBookmarks,
   type CameraBookmarkId,
@@ -36,6 +33,7 @@ import {
 } from './viewportToolbarModel';
 
 export interface ViewportToolbarProps {
+  audioControl?:ReactNode;
   backend: BackendMode;
   volumeRef: MutableRefObject<VolumeFireViewportHandle | null>;
   planarRef: MutableRefObject<FlameViewportHandle | null>;
@@ -50,6 +48,7 @@ export interface ViewportToolbarProps {
 }
 
 export function ViewportToolbar({
+  audioControl,
   backend,
   volumeRef,
   planarRef,
@@ -188,6 +187,7 @@ export function ViewportToolbar({
         data-expanded={wizardOpen || exportMenuOpen ? 'true' : 'false'}
       >
         <ViewportToolbarTools
+          audioControl={audioControl}
           isVolume={isVolume}
           followEnabled={followEnabled}
           onFollowChange={onFollowChange}

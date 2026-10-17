@@ -479,3 +479,7 @@ plein de huit forces auteur empêche le nouveau geste, neutralise le débit et
 le flash, et empêche les nouvelles naissances/impulsions au pas de déclenchement,
 sans supprimer ces forces. Le lifecycle source ne change pas. Explosion,
 étincelles et flash restent des VFX prescrits.
+
+## Son du feu optionnel
+
+Le [son procédural](FIRE_AUDIO.md) suit les enveloppes CPU et la Lance après un geste utilisateur ; bouton de coupure et volume indépendants, préférences locales. Campagnes/autorun silencieux, aucune lecture GPU ou modification de scène. Le clip actuel reste sans son.

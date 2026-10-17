@@ -84,6 +84,20 @@
     }
   },
   "validation": {
+    "fireAudio20261017": {
+      "method": "cpu-envelope-procedural-fire-audio-v1",
+      "status": "native-signal-controls-persistence-autorun-and-safe-cost-pass",
+      "buildId": "2c1b9cbfce385e44d243dad937eefddde80d8604879ddcd07bebd6022d6d3831",
+      "runtimeSourceSha256": "ae19c6b8fde7a997fadc4b0826cb528a22037b3c8ae528bba45195e550f08c22",
+      "checks": "project before/after, types, build and React Doctor14files pass; six historical A/A exact, three-scene board viewed, final Presentation controls and scene resume separately checked; review.json",
+      "signal": "original octave-noise rumble, filtered random crackles proportional to CPU envelopes, live Lance breath; no audio assets or GPU reads",
+      "lifecycle": "one lazy context after trusted gesture, two loop sources, at most eight crackles, explicit mute and teardown; local mute/volume preference, campaign and autorun guards",
+      "native": "three scenes with nonzero signal, no pre-gesture context, mute and frozen clock, reload and real reactivation, independent volume, Lance release,390px toolbar, silent autorun pass; full native campaigns and visibility switching unexecuted",
+      "render": "five real OfflineAudioContext renders of2s, finite PCM and exact silence, initial-volume peak0.102, crackles5vs36 for activity1vs8; no subjective timbre approval",
+      "performance": "two10s presentation windows1279x852 on shared machine: muted59.88fps/p9518.3ms/mean16.68033ms, active59.88/p9518.4/mean16.68280ms at volume0.1; zero simulation reads",
+      "evidence": "artifacts/plan-codex-2026-10-16/4.7/",
+      "limits": "visual-only clip/bake unchanged; audio randomness not serialized, no acoustics, global flame look/other profiles/Windows remain open"
+    },
     "burst20261017": {
       "method": "visual-burst-v1",
       "status": "native-author-events-sparks-flash-bake-and-safe-cost-pass",

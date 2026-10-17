@@ -1,13 +1,14 @@
 /**
  * Tool buttons for the unified viewport overlay. No GPU, no capture I/O.
  */
-import type { Ref } from 'react';
+import type { Ref,ReactNode } from 'react';
 import type { CameraBookmarkId, CameraBookmarksState } from '../workbench/cameraBookmarks';
 import { CAMERA_BOOKMARK_IDS } from '../workbench/cameraBookmarks';
 import { isPlanarMacDensifyEnabled } from '../simulation/planarDisplayBlit';
 import { PanelIcon } from './ControlPrimitives';
 
 export interface ViewportToolbarToolsProps {
+  audioControl?:ReactNode;
   isVolume: boolean;
   followEnabled: boolean;
   onFollowChange?: (enabled: boolean) => void;
@@ -25,6 +26,7 @@ export interface ViewportToolbarToolsProps {
 }
 
 export function ViewportToolbarTools({
+  audioControl,
   isVolume,
   followEnabled,
   onFollowChange,
@@ -125,6 +127,7 @@ export function ViewportToolbarTools({
         <PanelIcon name="camera" size={14} />
         {isVolume && <span>Exporter</span>}
       </button>
+      {audioControl}
     </div>
   );
 }

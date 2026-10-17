@@ -1,3 +1,4 @@
+import {readFireAudioActivity} from '../audio/fireAudio';
 import type { PngSequenceManifest } from '../volume/pngSequenceArchive';
 import type {BreathImpulseRequest,BreathOutcome} from '../interactions/breathGesture';
 import {
@@ -89,6 +90,7 @@ function limitedMachineHint(quality: VolumeQuality): string {
 }
 
 export interface VolumeFireViewportHandle {
+  getFireAudioActivity:()=>import('../audio/fireAudio').FireAudioActivity|null;
   setFlameOptions: (options: Partial<import('../volume/engine/volumeFlameOps').FlameRuntimeOptions>) => import('../volume/engine/volumeFlameOps').FlameRuntimeOptions | null;
   setFlameRenderOptions: (options: Partial<import('../volume/flameOptics').FlameRenderOptions>) => import('../volume/flameOptics').FlameRenderOptions | null;
   getFlameRenderState: () => { options: import('../volume/flameOptics').FlameRenderOptions; fieldAvailable: boolean; active: boolean } | null;
@@ -295,6 +297,11 @@ function useVolumeFireRuntime({
   useEffect(() => { allowFallbackLowQualityRef.current = allowFallbackLowQuality; }, [allowFallbackLowQuality]);
 
   useImperativeHandle(forwardedRef, (): VolumeFireViewportHandle => ({
+    getFireAudioActivity:()=>{
+      const engine=engineRef.current;
+      if(!engine||engine.disposed||engine.gpuDeviceLost||engine.bakeCaptureInProgress||engine.snapshotCaptureInProgress||rigidMotionCampaignPromiseRef.current)return null;
+      return readFireAudioActivity(engine);
+    },
     isReady: () => engineRef.current !== null,
     getRecordingCanvas: () => engineRef.current ? canvasRef.current : null,
     prepareMatchSource: async () => await engineRef.current?.prepareMatchSource() ?? false,

@@ -48,8 +48,13 @@ for (const entry of SCENE_LIBRARY) {
   const decorBounds = new THREE.Box3().setFromObject(container);
   assert.ok(samples.boundsMaximum[0] - samples.boundsMinimum[0] < decorBounds.max.x - decorBounds.min.x);
   const snapshot = createSceneLibrarySnapshot(entry, DEFAULT_VOLUME_CONTROLS, 'safe', { id: `asset-${entry.id}`, files: [file] }, 'test');
-  assert.equal(snapshot.document.controls.blackbodyTemperatureK, entry.id === 'nappe' ? 2600 : 3800,
-    'Guided Nappe uses its reviewed colour look; other scenes retain their existing palette');
+  assert.equal(snapshot.document.controls.blackbodyTemperatureK, entry.id === 'nappe' ? 2600 : entry.id === 'bois' ? 4500 : 3800,
+    'Each guided scene uses its reviewed colour look');
+  if(entry.id==='bois'){
+    const low=createSceneLibrarySnapshot(entry,DEFAULT_VOLUME_CONTROLS,'low',snapshot.assets[0],'test');
+    assert.equal(low.document.controls.bloom,false,'An Economy wood scene keeps bloom disabled.');
+    assert.equal(snapshot.document.controls.bloom,true);
+  }
   if (entry.id === 'nappe') {
     const legacyLook = createSceneLibrarySnapshot({ ...entry,
       look: { ...entry.look, blackbodyTemperatureK: 3800 } }, DEFAULT_VOLUME_CONTROLS,

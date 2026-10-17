@@ -10,3 +10,4 @@
 - Suie 1 testée séparément sur Panache à champs figés 3/6/9 s : contraste supérieur légèrement renforcé, trois retours A/A exacts ; même limite méthodologique du filtre coupé, réglage non promu. Preuves `3.3/panache-soot-r1/`.
 - Les scripts permettent des cibles temporelles et overrides QA bornés par les lecteurs existants ; aucune option exploratoire importée dans l’app. La correction du [filtre des cartes](PLAN_CODEX_3.3_FILTRE_FLUIDE.md) est le changement produit retenu de ce tour.
 - Preuves de hauteur : `artifacts/plan-codex-2026-10-16/3.1/panache-source-corrigee/{before,buoy6}/`. Rollback des essais : déjà effectué ; les paramètres explorés d’éclat, teinte, suie et flottabilité restent ceux du socle.
+- Suite du 17 octobre : [palette Bois retenue](PLAN_CODEX_2.3_2.4_BOIS.md), après d’autres comparaisons au filtre actif ; elle remplace le look des nouvelles scènes Bois. Les cartes et les médias 3.3 restent en préparation.

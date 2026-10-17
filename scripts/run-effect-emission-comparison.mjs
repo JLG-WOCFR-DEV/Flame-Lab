@@ -8,12 +8,13 @@ const out=resolve(process.env.FLAME_QA_OUTPUT??'artifacts/plan-codex-2026-10-16/
 const zeroHue=process.env.FLAME_QA_HUE_ZERO==='1';
 const calibrated=process.env.FLAME_QA_CALIBRATED==='1';
 const candidatePatch=JSON.parse(process.env.FLAME_QA_OPTICAL_PATCH??'{}');
+const patchesById=JSON.parse(process.env.FLAME_QA_OPTICAL_PATCH_BY_ID??'{}');
 const baselinePatch=JSON.parse(process.env.FLAME_QA_BASELINE_PATCH??'{}');
 const costOnly=process.argv.includes('--cost-only');
 const targets=(process.env.FLAME_QA_TARGETS??'3,6').split(',').map(Number);
 assert(targets.length>0&&targets.every((t,i)=>Number.isFinite(t)&&t>0&&(i===0||t>targets[i-1])));
 const refs=JSON.parse(await readFile('artifacts/plan-codex-2026-10-16/2.1/before/report.json','utf8'));
-const report={method:'held-time-recipe-emission-comparison-v1',zeroHue,calibrated,candidatePatch,baselinePatch,costOnly,source:await fingerprintRuntimeSource(process.cwd()),cases:[],errors:[],sharedMachine:true};
+const report={method:'held-time-recipe-emission-comparison-v1',zeroHue,calibrated,candidatePatch,patchesById,baselinePatch,costOnly,source:await fingerprintRuntimeSource(process.cwd()),cases:[],errors:[],sharedMachine:true};
 let browser,page;
 try{
   browser=await chromium.launch({channel:'chrome',headless:false});page=await browser.newPage({viewport:{width:1280,height:900},deviceScaleFactor:1});page.setDefaultTimeout(120000);
@@ -43,12 +44,14 @@ try{
     }
     await patch({paused:true,qualityPolicy:'fixed',temporalDenoise:true,temporalDenoiseDamp:.84,...baselinePatch});
     const before=await page.evaluate(()=>({controls:window.__emissionEngine.controlsSnapshot,scene:window.__FLAME_LAB_TEST_API__.getState().emitterScene}));
-    const initialGain=before.controls.volumeEmissionGain??1,candidateGain=candidatePatch.volumeEmissionGain??(['bougie','panache'].includes(id)?initialGain:calibrated&&id!=='torche'?8:16);
-    const restoreOptical=Object.fromEntries(Object.keys(candidatePatch).map(key=>[key,before.controls[key]]));
+    const casePatch={...candidatePatch,...patchesById[id]};
+    for(const key of Object.keys(casePatch))assert(Object.hasOwn(before.controls,key),`Unknown optical control: ${key}`);
+    const initialGain=before.controls.volumeEmissionGain??1,candidateGain=casePatch.volumeEmissionGain??(['bougie','panache'].includes(id)?initialGain:calibrated&&id!=='torche'?8:16);
+    const restoreOptical=Object.fromEntries(Object.keys(casePatch).map(key=>[key,before.controls[key]]));
     await page.evaluate(()=>window.__emissionEngine.reset({rewindTimeline:true}));await frames(6);
     if(kind==='scene'){const start=page.getByRole('button',{name:'Allumer le foyer',exact:true});if(await start.count())await start.click();}
     await page.getByRole('button',{name:'Présentation',exact:true}).click();await frames(6);
-    const record={id,label,initialGain,candidateGain,before,captures:[]};report.cases.push(record);
+    const record={id,label,initialGain,candidateGain,candidatePatch:casePatch,before,captures:[]};report.cases.push(record);
     for(const target of costOnly?[]:targets){
       await patch({paused:false});await page.waitForFunction(t=>window.__emissionEngine.simulationTime>=t,target);await patch({paused:true});await frames(90);
       const time=await page.evaluate(()=>window.__emissionEngine.simulationTime),aa=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.captureLookImagePair({mode:'aa'}));assert(aa.pixels.identical);
@@ -63,16 +66,20 @@ try{
         await page.locator('canvas.flame-canvas').screenshot({path:join(out,`${id}-${target}s-gain-only.png`)});
         await patch({fireHue:0});await frames(90);assert.equal(await page.evaluate(()=>window.__emissionEngine.simulationTime),time);
       }
-      await patch(candidatePatch);await frames(90);assert.equal(await page.evaluate(()=>window.__emissionEngine.simulationTime),time);
-      const photoAfter=await page.evaluate(()=>{const e=window.__emissionEngine;return {requested:e.controlsSnapshot.temporalDenoise,jitter:e.uTemporalJitter.value,hasPass:Boolean(e.temporalPass),scale:e.volumePass.getResolutionScale(),requestedScale:e.controlsSnapshot.renderScale};});
-      assert.equal(photoAfter.hasPass,Boolean(candidatePatch.temporalDenoise??before.controls.temporalDenoise));assert.equal(photoAfter.scale,photoAfter.requestedScale);
+      await patch(casePatch);await frames(90);assert.equal(await page.evaluate(()=>window.__emissionEngine.simulationTime),time);
+      const photoAfter=await page.evaluate(()=>{const e=window.__emissionEngine;return {requested:e.controlsSnapshot.temporalDenoise,jitter:e.uTemporalJitter.value,hasPass:Boolean(e.temporalPass),scale:e.volumePass.getResolutionScale(),requestedScale:e.controlsSnapshot.renderScale,
+        controls:{...e.controlsSnapshot},toneMapping:e.renderer.toneMapping,outputColorTransform:e.renderPipeline.outputColorTransform,bloomActive:Boolean(e.bloomPass),bloomScale:e.bloomPass?.getResolutionScale()??null};});
+      for(const [key,value]of Object.entries(casePatch))assert.deepEqual(photoAfter.controls[key],value,`${id}: the photographed optical value must match ${key}`);
+      if(casePatch.toneMapper)assert.equal(photoAfter.toneMapping,casePatch.toneMapper==='agx'?6:4);
+      if(casePatch.bloom===true&&casePatch.bloomStrength>.02){assert.equal(photoAfter.bloomActive,true);assert.equal(photoAfter.bloomScale,.25);}
+      assert.equal(photoAfter.hasPass,Boolean(casePatch.temporalDenoise??before.controls.temporalDenoise));assert.equal(photoAfter.scale,photoAfter.requestedScale);
       await page.locator('canvas.flame-canvas').screenshot({path:join(out,`${id}-${target}s-after.png`)});
       await patch({volumeEmissionGain:initialGain,fireHue:before.controls.fireHue,...restoreOptical});await frames(90);const rollback=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.captureLookImagePair({mode:'aa'}));assert.equal(rollback.hashA,aa.hashA);assert(rollback.pixels.identical);
       record.captures.push({target,time,aa,rollback,photoBefore,photoAfter});
     }
     if(id==='default'||process.env.FLAME_QA_PERF_ID===id){
       if(costOnly){await patch({paused:false});await page.waitForFunction(()=>window.__emissionEngine.simulationTime>=3);await patch({paused:true});}
-      await patch({paused:false,temporalDenoise:before.controls.temporalDenoise});record.performanceBefore=await sample();await patch({volumeEmissionGain:candidateGain,...(zeroHue?{fireHue:0}:{}),...candidatePatch});record.performanceAfter=await sample();await patch({paused:true,volumeEmissionGain:initialGain,fireHue:before.controls.fireHue,...restoreOptical});
+      await patch({paused:false,temporalDenoise:before.controls.temporalDenoise});record.performanceBefore=await sample();await patch({volumeEmissionGain:candidateGain,...(zeroHue?{fireHue:0}:{}),...casePatch});record.performanceAfter=await sample();await patch({paused:true,volumeEmissionGain:initialGain,fireHue:before.controls.fireHue,...restoreOptical});
       assert(record.performanceAfter.medianFps>=55&&record.performanceAfter.p95<=20||record.performanceAfter.mean<=record.performanceBefore.mean*1.1);
     }
     await writeFile(join(out,'progress.json'),JSON.stringify(report,null,2)+'\n');console.log('[emission]',id,'comparison and exact rollback PASS');

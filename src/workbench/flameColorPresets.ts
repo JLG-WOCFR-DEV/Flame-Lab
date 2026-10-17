@@ -1,11 +1,13 @@
 import type { VolumeControls } from '../types.ts';
 
-/** Artistic colour only. Selecting a colour never resets the user's intensity. */
+/** Artistic colour and brightness. Source intensity and quality stay authored. */
 export const FLAME_COLOR_PRESETS = [
   { id: 'candle', label: 'Bougie', patch: { embers: 0, flickerAmount: 1, fireColorMode: 'blackbody', blackbodyTemperatureK: 2400,
     emissionGamma: 2.6, flameBlueStrength: 1, sootStrength: .1, fireHue: 0, saturation: 1 } },
-  { id: 'wood', label: 'Feu de bois', patch: { embers: .6, flickerAmount: 1, fireColorMode: 'blackbody', blackbodyTemperatureK: 2600,
-    emissionGamma: 2.4, flameBlueStrength: 0, sootStrength: .5, fireHue: 0, saturation: 1 } },
+  { id: 'wood', label: 'Feu de bois', patch: { embers: .6, flickerAmount: 1, fireColorMode: 'blackbody', blackbodyTemperatureK: 4500,
+    emissionGamma: 2.4, flameBlueStrength: 0, sootStrength: .5, fireHue: 0, saturation: 1,
+    glowSpread: 4.2, volumeEmissionGain: 4, toneMapper: 'agx', toneLut: 1, exposure: 1.05,
+    bloom: true, bloomStrength: .05, bloomThreshold: .6 } },
   { id: 'hydrocarbon', label: 'Hydrocarbure', patch: { embers: 0, flickerAmount: 1, fireColorMode: 'blackbody', blackbodyTemperatureK: 2200,
     emissionGamma: 2, flameBlueStrength: 0, sootStrength: 1, fireHue: 0, saturation: 1 } },
 ] as const satisfies readonly { id: string; label: string; patch: Partial<VolumeControls> }[];

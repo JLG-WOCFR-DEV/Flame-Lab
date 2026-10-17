@@ -84,6 +84,18 @@
     }
   },
   "validation": {
+    "woodColourCalibration20261017": {
+      "status": "wood-colour-calibration-adopted-native-pass-global-look-open",
+      "runtimeSourceSha256": "fee010b781662e01e573c21628d0f0d8af3fab3df6093505869de990321573f7",
+      "comparisonSourceSha256": "6c7304a3a39991b62824207d215c3cd34199b2bd21e6100456af08812ac8166c",
+      "change": "Reviewed wood colour for manual Simple/Expert look and new guided wood scenes: peak4500/gamma2.4/soot0.5/gain4, AgX, bloom0.05 at quarter scale. Saved scenes, source settings and Candle recipe untouched.",
+      "visual": "A and B improved in held-time 3/6s comparisons; C controls unchanged. Grain and silhouette not qualified. Six held-field rollback pairs exact.",
+      "performance": "1280x900/DPR1/canvas1279x852/actual40steps/scale0.42: two10s windows each on A and B, median59.88fps in all four; p95 A18.3to18.4ms, B18.4to18.3ms. Continuous simulation/shared machine, no isolated causal cost.",
+      "native": "Simple selector, new wood scene, JSON1/bundle2 export and native reimport pass; six historical A/A exact. Economy wood has no bloom or temporal pass. Public media unchanged.",
+      "refusals": "R3 stopped for unknown contrast control; R4 rejected requested5000 versus actual4500. Driver now checks unknown keys and real photographed controls strictly; no clamp or tolerance widened.",
+      "evidence": "artifacts/plan-codex-2026-10-16/2.4/wood-colour-review.json",
+      "limits": "Only wood palette adopted; global Fluent bloom default, other looks/recipes, visual framing/grain, library refresh and Windows remain open."
+    },
     "effectCardTemporalDefaults20261017": {
       "status": "card-profile-filter-and-reset-render-scale-fixed-native-pass",
       "runtimeSourceSha256": "6c7304a3a39991b62824207d215c3cd34199b2bd21e6100456af08812ac8166c",

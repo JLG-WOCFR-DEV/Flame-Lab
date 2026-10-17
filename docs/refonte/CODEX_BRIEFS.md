@@ -300,6 +300,7 @@
 - `electron/**` et `scripts/check-electron-shell.mjs` (contrats de l'entrée) ;
 - `AGENTS.md`, `README.md`, `START_HERE.md`, `project-status.json`, `docs/README.md`, `scripts/check-doc-contracts.mjs` ;
 - `scripts/test-app-*.mjs`, `scripts/refonte/perf-campaign.mjs` (URL par défaut uniquement) ;
+- tout script `scripts/*.mjs` (dont `scripts/run-*.mjs`) qui charge l'app legacy par une URL ou un chemin codé en dur : **uniquement** la cible d'URL (`/` ou `index.html` → `legacy.html`), sans autre changement de contrat ;
 - `package.json` (scripts).
 
 **À faire.**

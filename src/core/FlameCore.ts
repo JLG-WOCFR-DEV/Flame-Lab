@@ -80,6 +80,7 @@ export class FlameCore {
   private preset!: FlamePreset;
   private tier: GridTier;
   private readonly propGroup = new THREE.Group();
+  private readonly extraProps = new THREE.Group();
   private readonly fireLight = new THREE.PointLight(0xff9a4a, 0, 0, 2);
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
   private toolBrushes: FlameBrush[] = [];
@@ -270,6 +271,11 @@ export class FlameCore {
     this.volume.dispose();
     this.solver.dispose();
     this.clearProps();
+    // Caller-owned decor is detached, never disposed here.
+    if (this.extraProps) {
+      this.scene.remove(this.extraProps);
+      this.extraProps.clear();
+    }
     this.scene.traverse((object) => {
       const mesh = object as THREE.Mesh;
       mesh.geometry?.dispose?.();
@@ -293,6 +299,34 @@ export class FlameCore {
   get gridTier(): GridTier { return this.tier; }
   get quality(): Readonly<QualityState> { return this.qualityState; }
   get solverForTools(): Pick<FlameSolver, 'bounds' | 'grid'> { return this.solver; }
+
+  /**
+   * Replace the obstacle occupancy with an external mask (e.g. from
+   * obstacles/buildObstacleMask on GLB meshes), merged with the recipe's
+   * analytic solids. Length must match the current grid; rebuilds the
+   * multigrid solid hierarchy on the next step only. A preset or tier
+   * change discards it: rebuild the mask for the new grid.
+   */
+  setObstacleMask(mask: Uint8Array | null): void {
+    const grid = this.solver.grid;
+    const base = rasterizeSolids(grid, [0, 0, 0], this.preset.solids);
+    if (mask) {
+      if (mask.length !== grid.cellCount) throw new RangeError(`Masque d'obstacles : ${mask.length} valeurs pour ${grid.cellCount} cellules.`);
+      for (let i = 0; i < base.length; i += 1) base[i] = Math.max(base[i], mask[i]);
+    }
+    this.solver.setSolidMask(base);
+  }
+
+  /**
+   * Show extra scene objects (GLB decor). The caller keeps ownership and
+   * disposes them; they are detached on preset change and on dispose().
+   */
+  setExtraProps(objects: readonly THREE.Object3D[]): void {
+    this.scene.remove(this.extraProps);
+    this.extraProps.clear();
+    for (const object of objects) this.extraProps.add(object);
+    this.scene.add(this.extraProps);
+  }
 
   /** Rebuild the solver for another recipe (domain size changes). */
   setPreset(id: PresetId): void {
@@ -444,6 +478,7 @@ export class FlameCore {
     this.toolBrushes = [];
     this.toolSession = createToolSession();
     this.syncBrushes();
+    this.extraProps.clear();
     this.buildProps(preset);
     this.updateKeyLight();
     if (applyCamera) {

@@ -180,7 +180,7 @@ export interface VolumeFireViewportHandle {
   }) => Promise<VolumeSceneSessionSnapshot>;
   restoreSceneSnapshot: (snapshot: VolumeSceneSessionSnapshot) => Promise<VolumeEmitterSceneInfo>;
   getSceneRestoreReceipt: () => SceneRestoreReceipt | null;
-  createDefaultScene: () => VolumeEmitterSceneInfo;
+  createDefaultScene: (controls: VolumeControls) => VolumeEmitterSceneInfo;
   /**
    * Force static collisions ON and rebuild the solid field (agent diagnostics).
    * Does not restore previous controls — caller owns React control state.
@@ -513,9 +513,11 @@ function useVolumeFireRuntime({
       return info;
     },
     getSceneRestoreReceipt: () => sceneRestoreReceiptRef.current,
-    createDefaultScene: () => {
+    createDefaultScene: (controls) => {
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt à créer une scène.');
+      // React's state commit comes later; seed the source from these controls now.
+      engine.applyControls(controls);
       engine.clearEmitterScene();
       const scene = engine.addGroundFlameEmitter({
         select: true,
@@ -524,6 +526,7 @@ function useVolumeFireRuntime({
       if (typeof engine.igniteAllEmitters === 'function') {
         engine.igniteAllEmitters();
       }
+      engine.resetCameraPose();
       return typeof engine.getEmitterSceneInfo === 'function'
         ? engine.getEmitterSceneInfo() as unknown as VolumeEmitterSceneInfo
         : scene;

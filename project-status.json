@@ -84,6 +84,15 @@
     }
   },
   "validation": {
+    "newSceneIsolation20261017": {
+      "status": "new-scene-order-source-profile-camera-native-pass-colour-open",
+      "runtimeSourceSha256": "85e26d071a9f0a56bab4144356d6fb73f989d1d74e124e4e0965f7a90ae524ca",
+      "cause": "New Scene reused current controls, forced at least20steps/scale0.65, and created its source before React committed new controls; prior Candle/Panache/Vortex contaminated domain/colour/forces/source. New quality-based factory uses clean defaults, applies controls before floor creation, resets camera and seeds A.",
+      "native": "3qualities x preceding Panache/Candle/Vortex=9cases, same controls/source/camera, actual Low16/0.28 Safe40/0.42 Balanced56/0.7, source settings match displayed14density/10heat/1.35rate and profile sample count. 3history pairs and3JSON1/bundle2 native imports, old pre-fix file exact,6historical A/A exact.",
+      "performance": "Full1279x852canvas,10s599intervals,40steps before/after; actual pass0.65to0.42,59.88medianfps,p9518.4to18.0ms,mean16.678965to16.680467ms. Shared machine, no isolated causal cost.",
+      "evidence": "artifacts/plan-codex-2026-10-16/2.3/new-scene/review.json",
+      "limits": "Preparation of stable scene A, not colour GO. Global colour/detail/bloom, startup<3s, final baseline and Windows remain open. Serialized defaults, accepted Candle,14public media/sidecar unchanged; no shader, format11/1/2/API10, version or normal-frame readback change."
+    },
     "closerRecipeCameras20261017": {
       "status": "nine-recipe-scene-framings-native-pass-global-look-open",
       "runtimeSourceSha256": "f50f19053b45602567eb2ecff2e63778452cd5c54d866f34679b8e04ffc46d50",

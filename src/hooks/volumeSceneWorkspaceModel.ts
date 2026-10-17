@@ -148,20 +148,21 @@ export function createVolumeSceneExportFileName(
 }
 
 export function createDefaultVolumeSceneControls(
-  controls: VolumeControls,
+  quality: VolumeQuality,
 ): VolumeControls {
+  const controls = controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, quality);
   return {
     ...controls,
     emissionEnabled: true,
     paused: false,
     debugView: 'beauty',
     collisionsEnabled: false,
-    surfaceEmissionRate: Math.max(controls.surfaceEmissionRate, 0.45),
-    smokeDensity: Math.max(controls.smokeDensity, 8),
-    temperature: Math.max(controls.temperature, 6),
+    // Match the existing floor source's readable minimum dose.
+    surfaceEmissionRate: Math.max(controls.surfaceEmissionRate, 1.35),
+    smokeDensity: Math.max(controls.smokeDensity, 14),
+    temperature: Math.max(controls.temperature, 10),
     fireIntensity: Math.max(controls.fireIntensity, 36),
-    renderScale: Math.max(controls.renderScale, 0.65),
-    raySteps: Math.max(controls.raySteps, 20),
+    showDomainBounds: false,
   };
 }
 

@@ -37,8 +37,8 @@ try{
     if(await page.locator('.app-shell[data-presentation="true"]').count())await page.keyboard.press('Escape');
     if(kind==='default'){
       await page.locator('.panel-category-nav [data-category="principal"]').click();const section=page.locator('.control-section').filter({has:page.locator('h3',{hasText:'Scène & persistance'})});if(await section.getAttribute('data-open')==='false')await section.locator('.control-section__toggle').click();
-      const ref=refs.scenes.find(s=>s.scene==='default').captures[0];await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(resolve('artifacts/plan-codex-2026-10-16/2.1/before',ref.bundle));await page.getByRole('button',{name:'Charger en pause',exact:true}).click();await ready();
-      await page.evaluate(camera=>window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose(camera),ref.camera);
+      if(process.env.FLAME_QA_DEFAULT_NEW==='1'){await page.getByRole('button',{name:'Nouvelle scène',exact:true}).click();await ready();}
+      else{const ref=refs.scenes.find(s=>s.scene==='default').captures[0];await page.getByLabel('Importer une scène Flame Lab',{exact:true}).setInputFiles(resolve('artifacts/plan-codex-2026-10-16/2.1/before',ref.bundle));await page.getByRole('button',{name:'Charger en pause',exact:true}).click();await ready();await page.evaluate(camera=>window.__FLAME_LAB_TEST_API__.applyVolumeCameraPose(camera),ref.camera);}
     }else{
       await openLibrary();await page.getByRole('radio',{name:kind==='effect'?'Effets':'Scènes',exact:true}).check();
       if(kind==='effect'){await page.locator('.volume-fx-card').filter({has:page.getByText(label,{exact:true})}).click();await ready();await page.waitForFunction(id=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters[0]?.id===`effect-${id}-v1`,id);}
@@ -82,7 +82,7 @@ try{
       await patch({volumeEmissionGain:initialGain,fireHue:before.controls.fireHue,...restoreOptical});if(candidateCamera)await camera(before.camera);await frames(90);const rollback=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.captureLookImagePair({mode:'aa'}));assert.equal(rollback.hashA,aa.hashA);assert(rollback.pixels.identical);
       record.captures.push({target,time,aa,rollback,photoBefore,photoAfter});
     }
-    if(id==='default'||process.env.FLAME_QA_PERF_ID===id){
+    if(!process.argv.includes('--skip-performance')&&(id==='default'||process.env.FLAME_QA_PERF_ID===id)){
       if(costOnly){await patch({paused:false});await page.waitForFunction(()=>window.__emissionEngine.simulationTime>=3);await patch({paused:true});}
       await patch({paused:false,temporalDenoise:before.controls.temporalDenoise});record.performanceBefore=await sample();await patch({volumeEmissionGain:candidateGain,...(zeroHue?{fireHue:0}:{}),...casePatch});await camera(candidateCamera);record.performanceAfter=await sample();await patch({paused:true,volumeEmissionGain:initialGain,fireHue:before.controls.fireHue,...restoreOptical});if(candidateCamera)await camera(before.camera);
       assert(record.performanceAfter.medianFps>=55&&record.performanceAfter.p95<=20||record.performanceAfter.mean<=record.performanceBefore.mean*1.1);

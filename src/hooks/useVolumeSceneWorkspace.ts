@@ -1104,10 +1104,13 @@ export function useVolumeSceneWorkspace({
     if (isBusy()) return;
     recordLogicalHistory('Créer une nouvelle scène', 'scene:new');
     try {
-      setControls(createDefaultVolumeSceneControls);
+      const controls = createDefaultVolumeSceneControls(liveRef.current.quality);
+      setControls(controls);
       setRequestedRealism(DEFAULT_VOLUME_REALISM);
-      const info = viewportRef.current?.createDefaultScene();
+      const info = viewportRef.current?.createDefaultScene(controls);
       if (info) setEmitterScene(info);
+      const camera = viewportRef.current?.getCameraPose();
+      if (camera) seedRecipeCameraBookmarkA(camera);
       issueEmitterCommand({ kind: 'ignite-all' });
       cachedSnapshotRef.current = null;
       setPendingRestore(null);

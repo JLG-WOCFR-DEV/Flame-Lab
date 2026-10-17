@@ -232,19 +232,20 @@ assert.equal(
   'flame-lab-scene-2026-08-11T12-34-56-789Z-avec-champs.flame-scene',
 );
 
-const defaultSceneControls = createDefaultVolumeSceneControls({
-  ...sourceControls,
-  emissionEnabled: false,
-  paused: true,
-  collisionsEnabled: true,
-  smokeDensity: 1,
-  raySteps: 8,
-});
+const defaultSceneControls = createDefaultVolumeSceneControls('safe');
 assert.equal(defaultSceneControls.emissionEnabled, true);
 assert.equal(defaultSceneControls.paused, false);
 assert.equal(defaultSceneControls.collisionsEnabled, false);
-assert.equal(defaultSceneControls.smokeDensity, 8);
-assert.equal(defaultSceneControls.raySteps, 20);
+assert.equal(defaultSceneControls.smokeDensity, 14);
+assert.equal(defaultSceneControls.temperature, 10);
+assert.equal(defaultSceneControls.surfaceEmissionRate, 1.35);
+for(const tier of ['low','safe','balanced']){
+  const c=createDefaultVolumeSceneControls(tier),p=VOLUME_QUALITY_PROFILES[tier];
+  assert.equal(c.raySteps,p.defaultRaySteps);assert.equal(c.renderScale,p.defaultRenderScale);
+  assert.equal(c.temporalDenoise,p.defaultTemporalDenoise);assert.equal(c.bloom,p.defaultBloom);
+  assert.equal(c.miniatureDomain,false);assert.deepEqual(c.flowForces,[]);
+  for(const key of ['domainWidth','domainHeight','domainDepth','velocityDamping','turbulenceFrequency','studioAmbient','volumeEmissionGain'])assert.equal(c[key],DEFAULT_VOLUME_CONTROLS[key],key);
+}
 assert.equal(sourceControls.emissionEnabled, DEFAULT_VOLUME_CONTROLS.emissionEnabled);
 
 console.log(

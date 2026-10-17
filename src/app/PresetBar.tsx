@@ -1,16 +1,15 @@
 import { useState } from 'react';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { getStudioScene, STUDIO_SCENES, studioSceneUrl } from './scenes/catalogue.ts';
-import { GRID_TIERS } from '../core/sim/gridSpec.ts';
+import type { GridTier } from '../core/sim/gridSpec.ts';
 import './scenes/scenes.css';
 
-export function PresetBar({ selected, disabled, onSelect }: {
-  selected: PresetId; disabled: boolean; onSelect: (id: PresetId) => void;
+export function PresetBar({ selected, tier, disabled, onSelect }: {
+  selected: PresetId; tier: GridTier; disabled: boolean; onSelect: (id: PresetId) => void;
 }) {
   const [preview, setPreview] = useState<PresetId | null>(null);
   const query = new URLSearchParams(location.search);
   const scene = getStudioScene(query.get('scene'));
-  const tier = GRID_TIERS.find((entry) => entry === query.get('tier')) ?? 'M';
   const [showScenes, setShowScenes] = useState(scene !== null);
   const shown = PRESETS.find((preset) => preset.id === (preview ?? selected))!;
   return <section className="recipes" aria-label="Recettes et scènes visuelles">

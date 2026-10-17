@@ -351,6 +351,10 @@ export class FlameCore {
 
   resetSimulation(): void {
     this.solver.reset();
+    if (!this.running && !this.warming && !this.disposed) {
+      this.solver.clearNow();
+      this.renderFrame();
+    }
   }
 
   /**

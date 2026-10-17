@@ -75,6 +75,19 @@ export function validateSchedule(schedule: VCycleSchedule): void {
   if (!(schedule.omega > 0 && schedule.omega <= 1)) throw new RangeError('omega hors ]0, 1].');
 }
 
+/**
+ * Even number of Jacobi sweeps for the coarsest level: three times its
+ * largest dimension, within [2, cap]. A 1×2×1 level gets 6 (M/L/XL tiers),
+ * 3×6×3 (S) and 8×5×4 (wide jet domains) keep the cap. Each sweep is one GPU
+ * dispatch. Known limit: closed-side (chimney) domains whose coarsest level
+ * stays large converge slowly (≈0.7 per cycle) whatever the sweep count.
+ */
+export function coarseSweepsFor(dims: Dims, cap = DEFAULT_VCYCLE.coarseSmooth): number {
+  const wanted = 3 * Math.max(dims[0], dims[1], dims[2]);
+  const even = Math.ceil(wanted / 2) * 2;
+  return Math.min(Math.max(2, even), Math.max(2, cap - (cap % 2)));
+}
+
 /** Number of compute dispatches one GPU V-cycle encodes. */
 export function vCycleDispatchCount(levelCount: number, schedule: VCycleSchedule): number {
   const perLevel = schedule.preSmooth + 1 /* residual */ + 1 /* restrict */ + 1 /* prolong */ + schedule.postSmooth;
@@ -293,7 +306,7 @@ export function vCycleCpu(
     residualCpu(state, state.a, state.b, h0 * state.level.spacingScale, flags);
     restrictCpu(state, state.b, states[l + 1]);
   }
-  sweep(states[last], schedule.coarseSmooth, true);
+  sweep(states[last], coarseSweepsFor(states[last].level.dims, schedule.coarseSmooth), true);
   for (let l = last - 1; l >= 0; l -= 1) {
     prolongCpu(states[l], states[l + 1], flags);
     sweep(states[l], schedule.postSmooth, false);

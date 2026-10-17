@@ -45,7 +45,7 @@ import {
 } from 'three/tsl';
 import { DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, SOOT_MAX, SOOT_OXIDATION_GATE_WIDTH, type CombustionParams } from './combustion.ts';
 import { BRUSH_VEC4_COUNT, MAX_BRUSHES, packBrushes, type FlameBrush } from './emitters.ts';
-import { DEFAULT_VCYCLE, SOLID_CELL, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
+import { DEFAULT_VCYCLE, SOLID_CELL, coarseSweepsFor, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
 import type { GridSpec } from './gridSpec.ts';
 import { NOISE_SIZE, createNoiseVolumeData } from '../noise.ts';
 
@@ -406,7 +406,7 @@ export class FlameSolver {
       sweeps(l, this.schedule.preSmooth, true);
       vCycle.push(this.residualPass(l), this.restrictPass(l));
     }
-    sweeps(last, this.schedule.coarseSmooth, true);
+    sweeps(last, coarseSweepsFor(this.pressure[last].level.dims, this.schedule.coarseSmooth), true);
     for (let l = last - 1; l >= 0; l -= 1) {
       vCycle.push(this.prolongPass(l));
       sweeps(l, this.schedule.postSmooth, false);

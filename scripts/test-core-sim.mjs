@@ -18,6 +18,7 @@ import {
   vCycleCpu,
   vCycleDispatchCount,
   validateSchedule,
+  coarseSweepsFor,
 } from '../src/core/sim/multigrid.ts';
 import { GRID_TIERS, GRID_TIER_DIMS, createGridSpec, estimateSolverBytes } from '../src/core/sim/gridSpec.ts';
 import { MAX_BRUSHES, BRUSH_VEC4_COUNT, brushWeight, createBrush, estimateBrushPower, packBrushes } from '../src/core/sim/emitters.ts';
@@ -167,6 +168,9 @@ assert.throws(() => createGridSpec('M', 0));
 validateSchedule(DEFAULT_VCYCLE);
 assert.throws(() => validateSchedule({ ...DEFAULT_VCYCLE, postSmooth: 2 }));
 assert.equal(vCycleDispatchCount(5, DEFAULT_VCYCLE), 4 * 6 + 16);
+assert.equal(coarseSweepsFor([1, 2, 1]), 6, 'tiny coarsest level: few sweeps');
+assert.equal(coarseSweepsFor([8, 5, 4]), 16, 'large coarsest level keeps the cap');
+for (const dims of [[1, 2, 1], [3, 6, 3], [8, 5, 4], [2, 4, 2]]) assert.equal(coarseSweepsFor(dims) % 2, 0, 'even: the coarse solve ends in A');
 
 function seeded(seed) {
   let s = seed >>> 0;

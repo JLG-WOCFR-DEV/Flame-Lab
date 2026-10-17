@@ -28,6 +28,7 @@ import {
   floor,
   instanceIndex,
   int,
+  uvec3,
   ivec3,
   length,
   max,
@@ -100,11 +101,20 @@ export interface FlameSolverOptions {
 
 interface LevelTextures {
   level: MultigridLevel;
+  /** Level dims as a uniform (Vector3) so every level shares one WGSL program. */
+  dims: Node;
+  /** h² of the level as a uniform. */
+  h2: Node;
   a: THREE.Storage3DTexture;
   b: THREE.Storage3DTexture;
   rhs: THREE.Storage3DTexture;
   solid: THREE.Storage3DTexture;
 }
+
+type ConstDims = readonly [number, number, number];
+/** Constant dims (fine grid) or a Vector3 uniform node (multigrid level). */
+type Dims = ConstDims | Node;
+const isConstDims = (dims: Dims): dims is ConstDims => Array.isArray(dims);
 
 interface BrushSlot {
   v: Node[];
@@ -184,6 +194,8 @@ export class FlameSolver {
       b: this.storage(`core/pressure-b-${index}`, level.dims, 'scalar'),
       rhs: this.storage(`core/rhs-${index}`, level.dims, 'scalar'),
       solid: this.storage(`core/solid-${index}`, level.dims, 'scalar'),
+      dims: uniform(new THREE.Vector3(...level.dims)),
+      h2: uniform((this.grid.cellSize * level.spacingScale) ** 2),
     }));
 
     this.solidMask = new THREE.Data3DTexture(new Uint8Array(nx * ny * nz), nx, ny, nz);
@@ -403,14 +415,28 @@ export class FlameSolver {
 
   // --- TSL helpers -----------------------------------------------------------
 
-  /** Integer cell coordinate of the current invocation on a dims grid. */
-  private cell(dims: readonly [number, number, number]): Node {
+  /**
+   * Integer cell coordinate of the current invocation. `dims` is either a
+   * constant (fine-grid kernels, one instance each) or a level's Vector3
+   * uniform: multigrid kernels then generate identical WGSL on every level
+   * and share one shader program (cold-start compile time).
+   */
+  private cell(dims: Dims): Node {
     const index = instanceIndex;
-    return ivec3(
-      int(index.mod(dims[0])),
-      int(index.div(dims[0]).mod(dims[1])),
-      int(index.div(dims[0] * dims[1])),
-    );
+    if (isConstDims(dims)) {
+      return ivec3(
+        int(index.mod(dims[0])),
+        int(index.div(dims[0]).mod(dims[1])),
+        int(index.div(dims[0] * dims[1])),
+      );
+    }
+    const d = uvec3(dims);
+    return ivec3(int(index.mod(d.x)), int(index.div(d.x).mod(d.y)), int(index.div(d.x.mul(d.y))));
+  }
+
+  /** Last valid index along an axis, as int node or constant. */
+  private lastIndex(dims: Dims, axis: 0 | 1 | 2): Node {
+    return isConstDims(dims) ? int(dims[axis] - 1) : int(dims[['x', 'y', 'z'][axis]]).sub(1);
   }
 
   private load(texture: THREE.Texture, coord: Node): Node {
@@ -421,11 +447,12 @@ export class FlameSolver {
    * Neighbour along one axis with the coordinate clamped into the grid and
    * an `outside` flag (only the moving component can leave the grid).
    */
-  private neighbour(coord: Node, axis: 0 | 1 | 2, dir: 1 | -1, dims: readonly [number, number, number]): { coord: Node; outside: Node } {
+  private neighbour(coord: Node, axis: 0 | 1 | 2, dir: 1 | -1, dims: Dims): { coord: Node; outside: Node } {
     const component = ['x', 'y', 'z'][axis];
-    const moved = coord[component].add(dir);
-    const outside = dir > 0 ? moved.greaterThanEqual(dims[axis]) : moved.lessThan(0);
-    const clamped = moved.clamp(0, dims[axis] - 1);
+    const moved = coord[component].add(int(dir));
+    const last = this.lastIndex(dims, axis);
+    const outside = dir > 0 ? moved.greaterThan(last) : moved.lessThan(int(0));
+    const clamped = moved.clamp(int(0), last);
     const parts = [coord.x, coord.y, coord.z];
     parts[axis] = clamped;
     return { coord: ivec3(parts[0], parts[1], parts[2]), outside };
@@ -478,12 +505,12 @@ export class FlameSolver {
       textureStore(this.scalB, c, vec4(0)).toWriteOnly();
       textureStore(this.scalC, c, vec4(0)).toWriteOnly();
     })().compute(this.grid.cellCount).setName('core/clear-scalars');
-    const pressure = this.pressure.map((level, index) => Fn(() => {
-      const c = this.cell(level.level.dims);
+    const pressure = this.pressure.map((level) => Fn(() => {
+      const c = this.cell(level.dims);
       textureStore(level.a, c, vec4(0)).toWriteOnly();
       textureStore(level.b, c, vec4(0)).toWriteOnly();
       textureStore(level.rhs, c, vec4(0)).toWriteOnly();
-    })().compute(level.level.cellCount).setName(`core/clear-pressure-${index}`));
+    })().compute(level.level.cellCount).setName('core/mg-clear'));
     return [velocities, scalars, ...pressure];
   }
 
@@ -500,14 +527,14 @@ export class FlameSolver {
     const fine = this.pressure[fineIndex];
     const coarse = this.pressure[fineIndex + 1];
     return Fn(() => {
-      const c = this.cell(coarse.level.dims);
-      const base = c.mul(2);
+      const c = this.cell(coarse.dims);
+      const base = c.mul(int(2));
       let sum: Node = float(0);
       for (let o = 0; o < 8; o += 1) {
         sum = sum.add(this.load(fine.solid, base.add(ivec3(o & 1, (o >> 1) & 1, (o >> 2) & 1))).r);
       }
       textureStore(coarse.solid, c, vec4(sum.div(8), 0, 0, 0)).toWriteOnly();
-    })().compute(coarse.level.cellCount).setName(`core/restrict-solid-${fineIndex + 1}`);
+    })().compute(coarse.level.cellCount).setName('core/mg-restrict-solid');
   }
 
   private curlPass(): Node {
@@ -740,7 +767,7 @@ export class FlameSolver {
 
   /** Σβq_n and D for one cell (multigrid.ts neighbourTerm mirror). */
   private stencil(level: LevelTextures, q: THREE.Storage3DTexture, c: Node): { sum: Node; diagonal: Node; solid: Node } {
-    const dims = level.level.dims;
+    const dims = level.dims;
     const sc = this.load(level.solid, c).r;
     let sum: Node = float(0);
     let diagonal: Node = float(0);
@@ -755,6 +782,8 @@ export class FlameSolver {
     return { sum, diagonal, solid: sc };
   }
 
+  // Multigrid kernels share one name per type: setName() lands in the WGSL
+  // as a comment and would otherwise defeat program sharing across levels.
   private readonly smoothCache = new Map<string, Node>();
 
   private smoothPass(levelIndex: number, direction: 'ab' | 'ba'): Node {
@@ -764,68 +793,66 @@ export class FlameSolver {
     const level = this.pressure[levelIndex];
     const src = direction === 'ab' ? level.a : level.b;
     const dst = direction === 'ab' ? level.b : level.a;
-    const h = this.grid.cellSize * level.level.spacingScale;
     const omega = this.schedule.omega;
     const node = Fn(() => {
-      const c = this.cell(level.level.dims);
+      const c = this.cell(level.dims);
       const { sum, diagonal, solid } = this.stencil(level, src, c);
       const qc = this.load(src, c).r;
-      const jacobi = sum.sub(this.load(level.rhs, c).r.mul(h * h)).div(max(diagonal, 1e-6));
+      const jacobi = sum.sub(this.load(level.rhs, c).r.mul(level.h2)).div(max(diagonal, 1e-6));
       const relaxed = mix(qc, jacobi, omega);
       const value = select(diagonal.lessThan(1e-6).or(solid.greaterThanEqual(SOLID_CELL)), float(0), relaxed);
       textureStore(dst, c, vec4(value, 0, 0, 0)).toWriteOnly();
-    })().compute(level.level.cellCount).setName(`core/smooth-${key}`);
+    })().compute(level.level.cellCount).setName('core/mg-smooth');
     this.smoothCache.set(key, node);
     return node;
   }
 
   private residualPass(levelIndex: number): Node {
     const level = this.pressure[levelIndex];
-    const h = this.grid.cellSize * level.level.spacingScale;
     return Fn(() => {
-      const c = this.cell(level.level.dims);
+      const c = this.cell(level.dims);
       const { sum, diagonal, solid } = this.stencil(level, level.a, c);
       const qc = this.load(level.a, c).r;
-      const r = this.load(level.rhs, c).r.sub(sum.sub(diagonal.mul(qc)).div(h * h));
+      const r = this.load(level.rhs, c).r.sub(sum.sub(diagonal.mul(qc)).div(level.h2));
       textureStore(level.b, c, vec4(select(solid.greaterThanEqual(SOLID_CELL), float(0), r), 0, 0, 0)).toWriteOnly();
-    })().compute(level.level.cellCount).setName(`core/residual-${levelIndex}`);
+    })().compute(level.level.cellCount).setName('core/mg-residual');
   }
 
   private restrictPass(fineIndex: number): Node {
     const fine = this.pressure[fineIndex];
     const coarse = this.pressure[fineIndex + 1];
     return Fn(() => {
-      const c = this.cell(coarse.level.dims);
-      const base = c.mul(2);
+      const c = this.cell(coarse.dims);
+      const base = c.mul(int(2));
       let sum: Node = float(0);
       for (let o = 0; o < 8; o += 1) {
         sum = sum.add(this.load(fine.b, base.add(ivec3(o & 1, (o >> 1) & 1, (o >> 2) & 1))).r);
       }
       textureStore(coarse.rhs, c, vec4(sum.div(8), 0, 0, 0)).toWriteOnly();
       textureStore(coarse.a, c, vec4(0)).toWriteOnly();
-    })().compute(coarse.level.cellCount).setName(`core/restrict-${fineIndex + 1}`);
+    })().compute(coarse.level.cellCount).setName('core/mg-restrict');
   }
 
   /** B_l = A_l + trilinear(A_{l+1}) with boundary ghosts (multigrid.ts prolongSample). */
   private prolongPass(fineIndex: number): Node {
     const fine = this.pressure[fineIndex];
     const coarse = this.pressure[fineIndex + 1];
-    const cd = coarse.level.dims;
     return Fn(() => {
-      const c = this.cell(fine.level.dims);
+      const cd: Node = ivec3(coarse.dims);
+      const c = this.cell(fine.dims);
       const p = vec3(c).add(0.5).div(2).sub(0.5);
       const base: Node = ivec3(floor(p) as Node);
       const f = p.sub(floor(p));
       const tap = (i: number, j: number, k: number) => {
         const raw: Node = base.add(ivec3(i, j, k));
-        const top = raw.y.greaterThanEqual(cd[1]);
-        const side = raw.x.lessThan(0).or(raw.x.greaterThanEqual(cd[0]));
-        const depth = raw.z.lessThan(0).or(raw.z.greaterThanEqual(cd[2]));
+        const top = raw.y.greaterThanEqual(cd.y);
+        const side = raw.x.lessThan(int(0)).or(raw.x.greaterThanEqual(cd.x));
+        const depth = raw.z.lessThan(int(0)).or(raw.z.greaterThanEqual(cd.z));
         const flip = (cond: Node, open: Node) => select(cond, float(1).sub(open.mul(2)), float(1));
         const sign = flip(top, this.uniforms.topOpen)
           .mul(flip(side, this.uniforms.sidesOpen))
           .mul(flip(depth, this.uniforms.sidesOpen));
-        const clamped = raw.clamp(ivec3(0), ivec3(cd[0] - 1, cd[1] - 1, cd[2] - 1));
+        const clamped = raw.clamp(ivec3(0), cd.sub(int(1)));
         return this.load(coarse.a, clamped).r.mul(sign);
       };
       const e = mix(
@@ -835,7 +862,7 @@ export class FlameSolver {
       );
       const solid = this.load(fine.solid, c).r.greaterThanEqual(SOLID_CELL);
       textureStore(fine.b, c, vec4(select(solid, float(0), this.load(fine.a, c).r.add(e)), 0, 0, 0)).toWriteOnly();
-    })().compute(fine.level.cellCount).setName(`core/prolong-${fineIndex}`);
+    })().compute(fine.level.cellCount).setName('core/mg-prolong');
   }
 
   /** u = u* − ∇q, ghosts: −q through open faces, +q through walls and solids. */

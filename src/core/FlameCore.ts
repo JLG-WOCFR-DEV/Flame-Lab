@@ -93,6 +93,7 @@ export class FlameCore {
   private toolSession: ToolSession = createToolSession();
   private toolInput: ToolAim | null = null;
   private running = false;
+  private paused = false;
   private accumulator = 0;
   private lastTime = 0;
   private disposed = false;
@@ -261,6 +262,14 @@ export class FlameCore {
     void this.renderer.setAnimationLoop(null);
   }
 
+  /** Freeze simulated time and tools while keeping the render loop available. */
+  setPaused(paused: boolean): void {
+    if (this.disposed || paused === this.paused) return;
+    this.paused = paused;
+    this.accumulator = 0;
+    this.qualityState = resetQualityTiming(this.qualityState);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.stop();
@@ -302,8 +311,9 @@ export class FlameCore {
   // ---------------------------------------------------------------------------
 
   get presetId(): PresetId { return this.preset.id; }
-  /** True while the animation loop runs (false when paused, warming or disposed). */
+  /** True while the animation loop runs, including simulation pause. */
   get isRunning(): boolean { return this.running; }
+  get isPaused(): boolean { return this.paused; }
   get gridTier(): GridTier { return this.tier; }
   get quality(): Readonly<QualityState> { return this.qualityState; }
   get solverForTools(): Pick<FlameSolver, 'bounds' | 'grid'> { return this.solver; }
@@ -351,9 +361,9 @@ export class FlameCore {
 
   resetSimulation(): void {
     this.solver.reset();
-    if (!this.running && !this.warming && !this.disposed) {
+    if ((this.paused || !this.running) && !this.warming && !this.disposed) {
       this.solver.clearNow();
-      this.renderFrame();
+      if (!this.running) this.renderFrame();
     }
   }
 
@@ -579,7 +589,9 @@ export class FlameCore {
     if (previousQuality.raySteps !== this.qualityState.raySteps
       || previousQuality.renderScale !== this.qualityState.renderScale
       || previousQuality.pressureCycles !== this.qualityState.pressureCycles) this.applyQuality();
-    this.accumulator += interval;
+    // A paused frame still renders and feeds the governor, but accumulates
+    // no simulation debt and never advances the solver or tool session.
+    this.accumulator = this.paused ? 0 : this.accumulator + interval;
     let substeps = 0;
     // The governor may lower the catch-up budget to 1: the simulation then
     // runs slower than real time instead of locking the display at 30 fps.

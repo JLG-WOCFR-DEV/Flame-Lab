@@ -1,9 +1,7 @@
 /** Serialise full GPU lifetimes, including cancelled async creation in StrictMode. */
 export interface HostedCore {
-  readonly isRunning: boolean;
   start(): void;
   stop(): void;
-  renderFrame(): void;
   warmup(): Promise<void>;
   dispose(): void;
 }
@@ -48,14 +46,10 @@ export function createCoreHost<C extends HostedCore>(
       if (!current || busy || abort.signal.aborted) return Promise.resolve(false);
       busy = true;
       transition = (async () => {
-        const wasRunning = current.isRunning;
         current.stop();
         change(current);
         await current.warmup();
-        if (!abort.signal.aborted) {
-          if (wasRunning) current.start();
-          else current.renderFrame();
-        }
+        if (!abort.signal.aborted) current.start();
       })();
       return transition.then(() => !abort.signal.aborted).catch((error: unknown) => {
         current.dispose();

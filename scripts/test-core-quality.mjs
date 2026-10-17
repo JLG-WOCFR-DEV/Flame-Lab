@@ -6,6 +6,8 @@ import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
 import { createQualityState, resetQualityTiming, updateQuality } from '../src/core/quality.ts';
+import { getPreset } from '../src/core/presets.ts';
+import { createToolSession } from '../src/core/tools.ts';
 
 const series = (ms, duration) => Array.from({ length: Math.ceil(duration / ms) }, () => ms);
 const settings = ({ raySteps, renderScale, pressureCycles, maxSubsteps }) => ({ raySteps, renderScale, pressureCycles, maxSubsteps });
@@ -90,7 +92,7 @@ function harness(compute = async () => {}) {
     compute: (nodes) => calls.push(['compute', nodes]),
     compileAsync: async (scene) => { calls.push(['compileAsync', scene]); },
     backend: { device: { queue: { onSubmittedWorkDone: async () => { calls.push(['fence']); } } } },
-    setAnimationLoop: () => {},
+    setAnimationLoop: (callback) => { renderer.animationLoop = callback; },
     dispose: () => calls.push(['dispose-renderer']),
   };
   const solver = new FlameSolver({ renderer, grid: createGridSpec('S', 1) });
@@ -105,14 +107,92 @@ function harness(compute = async () => {}) {
   volume.render = (time) => { jitterFrames.push(volume.jitterFrozen ? 0 : volume.frame++); calls.push(['render', time]); };
   const core = Object.assign(Object.create(FlameCore.prototype), {
     renderer, solver, volume, scene, camera,
-    propGroup: new THREE.Group(), controls: { update() {}, dispose() {} }, resizeObserver: { disconnect() {} },
+    propGroup: new THREE.Group(), extraProps: new THREE.Group(), keyLight: new THREE.DirectionalLight(),
+    controls: { target: new THREE.Vector3(), update() { calls.push(['controls']); }, dispose() {} }, resizeObserver: { disconnect() {} },
     listeners: new Set(), motionPreference: { matches: true },
+    running: false, paused: false, accumulator: 0, lastTime: 0, tier: 'S', preset: getPreset('bois'),
+    toolBrushes: [], toolSession: createToolSession(), toolInput: null,
+    metrics: { fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0 },
     qualityState: createQualityState('M'), startupTimings: {}, performancePrefix: `C1-test-${Math.random()}`,
-    updateFireLight() {},
+    updateFireLight() { calls.push(['fire-light']); },
   });
   return { core, solver, volume, calls, jitterFrames };
 }
 
+{
+  // Drive the real animation callback; only the GPU and DOM visibility are doubles.
+  const previousDocument = globalThis.document;
+  globalThis.document = { hidden: false };
+  const { core, solver, volume, calls } = harness();
+  try {
+    await core.warmup();
+    assert.equal(core.isPaused, false);
+    core.start();
+    const loop = core.renderer.animationLoop;
+    const metrics = [];
+    core.onMetrics((value) => metrics.push(value));
+    let now = core.lastTime;
+    const frame = () => loop(now += 20);
+    let toolSteps = 0;
+    const advanceTools = core.advanceTools.bind(core);
+    core.advanceTools = (dt) => { toolSteps++; advanceTools(dt); };
+    frame();
+    const time = solver.simulationTime;
+    assert.ok(time > 1 / 60);
+    assert.ok(toolSteps > 0);
+    assert.ok(core.accumulator > 0);
+    assert.ok(core.quality.samples.length > 0);
+    core.setPaused(true);
+    assert.equal(core.isPaused, true);
+    assert.equal(core.isRunning, true, 'pause preserves the animation loop');
+    assert.equal(core.renderer.animationLoop, loop);
+    assert.equal(core.accumulator, 0);
+    assert.equal(core.quality.samples.length, 0, 'pause discards the previous governor trend');
+    toolSteps = 0;
+    calls.length = 0;
+    for (let i = 0; i < 10; i++) frame();
+    assert.equal(solver.simulationTime, time, 'paused frames never step the real solver');
+    assert.equal(toolSteps, 0, 'paused frames never advance tools');
+    assert.equal(core.accumulator, 0, 'paused wall time never accumulates');
+    assert.equal(calls.filter(([name]) => name === 'compute').length, 0);
+    assert.equal(calls.filter(([name]) => name === 'controls').length, 10);
+    assert.equal(calls.filter(([name]) => name === 'fire-light').length, 10);
+    assert.equal(calls.filter(([name]) => name === 'render').length, 10);
+    assert.ok(calls.filter(([name]) => name === 'render').every(([, renderedTime]) => renderedTime === time));
+    assert.equal(metrics.length, 11, 'paused rendering keeps metrics live');
+    assert.equal(metrics.at(-1).simulationTime, time);
+    assert.equal(metrics.at(-1).substeps, 0);
+    assert.equal(metrics.at(-1).droppedSeconds, 0);
+    assert.ok(core.quality.samples.length > 0, 'the governor still samples paused rendering');
+    core.setPaused(true);
+    assert.ok(core.quality.samples.length > 0, 'an unchanged pause does not discard governor history');
+    core.setPaused(false);
+    assert.equal(core.quality.samples.length, 0, 'resume discards pause timing');
+    frame();
+    assert.ok(solver.simulationTime > time, 'resume steps again without catch-up');
+    assert.equal(metrics.at(-1).substeps, 1);
+    assert.equal(toolSteps, 1);
+    core.setPaused(true);
+    core.stop(); core.start();
+    assert.equal(core.isPaused, true, 'lifecycle stop/start preserves pause');
+    core.stop();
+    core.setPreset('bougie');
+    assert.equal(core.isPaused, true, 'preset rebuild preserves pause on the same core');
+    core.setTier('M');
+    assert.equal(core.isPaused, true, 'tier rebuild preserves pause on the same core');
+    // The rebuild creates a real volume renderer; keep GPU rendering doubled.
+    core.volume.render = volume.render;
+    await core.warmup();
+    assert.equal(core.isPaused, true, 'pipeline warmup preserves pause');
+    core.start();
+    const seededTime = core.solver.simulationTime;
+    core.renderer.animationLoop(core.lastTime + 20);
+    assert.equal(core.solver.simulationTime, seededTime, 'the rebuilt paused core renders without live steps');
+  } finally {
+    core.dispose();
+    globalThis.document = previousDocument;
+  }
+}
 {
   const { core, solver, volume, calls, jitterFrames } = harness();
   const first = core.warmup();
@@ -143,11 +223,11 @@ function harness(compute = async () => {}) {
   solver.step = () => assert.fail('paused reset must never step the simulation');
   calls.length = 0;
   core.resetSimulation();
-  assert.deepEqual(calls.map(([name]) => name), ['compute', 'render'], 'paused reset clears before rendering');
+  assert.deepEqual(calls.map(([name]) => name), ['compute', 'controls', 'fire-light', 'render'], 'stopped reset clears before rendering');
   assert.deepEqual(calls[0][1].map((pass) => pass.name), [
     'core/clear-velocity', 'core/clear-scalars', ...solver.levels.map(() => 'core/mg-clear'),
   ], 'only velocity, scalar and pressure clears are encoded');
-  assert.equal(calls[1][1], 0, 'empty frame is rendered at time zero');
+  assert.equal(calls.at(-1)[1], 0, 'empty frame is rendered at time zero');
   assert.equal(solver.simulationTime, 0, 'paused reset does not advance time');
   assert.equal(solver.clearPending, false, 'immediate clear consumes the pending reset');
   solver.step = step;
@@ -160,6 +240,31 @@ function harness(compute = async () => {}) {
   const disposedCalls = calls.length;
   assert.throws(() => solver.clearNow(), /détruit/);
   assert.equal(calls.length, disposedCalls, 'disposed solver never submits a clear');
+}
+{
+  const previousDocument = globalThis.document;
+  globalThis.document = { hidden: false };
+  const { core, solver, calls } = harness();
+  try {
+    await core.warmup();
+    core.start();
+    core.setPaused(true);
+    solver.step = () => assert.fail('paused reset and subsequent rendering must never step');
+    calls.length = 0;
+    core.resetSimulation();
+    assert.equal(core.isRunning, true);
+    assert.equal(core.isPaused, true);
+    assert.deepEqual(calls.map(([name]) => name), ['compute'], 'paused reset immediately clears fields without a replacement render');
+    assert.deepEqual(calls[0][1], solver.passes.clear);
+    assert.equal(solver.clearPending, false);
+    core.renderer.animationLoop(core.lastTime + 20);
+    assert.deepEqual(calls.map(([name]) => name), ['compute', 'controls', 'fire-light', 'render']);
+    assert.equal(calls.at(-1)[1], 0, 'the next paused render shows the empty scene at time zero');
+    assert.equal(solver.simulationTime, 0);
+  } finally {
+    core.dispose();
+    globalThis.document = previousDocument;
+  }
 }
 {
   const { core, solver, calls } = harness();
@@ -196,4 +301,4 @@ function harness(compute = async () => {}) {
   assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 1, 'cancelled startup releases once');
   assert.equal(calls.filter(([name]) => name === 'render').length, 0, 'cancelled startup never renders');
 }
-console.log('core-quality: OK (governor, warmup coverage, paused/running reset, reduced motion, async cancellation; CPU only)');
+console.log('core-quality: OK (governor, live rendering while paused, frozen tools/clock, resume, preset/tier/warmup pause, resets, reduced motion, async cancellation; CPU only)');

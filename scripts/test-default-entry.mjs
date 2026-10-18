@@ -6,23 +6,53 @@ import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
-const [studio, legacy, alias, bench, electronSource] = await Promise.all([
+const [studio, legacy, alias, bench, electronSource, appShell] = await Promise.all([
   read('index.html'), read('legacy.html'), read('next.html'), read('core.html'), read('electron/main.mjs'),
+  read('src/app/AppShell.tsx'),
 ]);
 assert.match(studio, /src="\/src\/app\/main\.tsx"/);
 assert.match(legacy, /src="\/src\/main\.tsx"/);
 assert.match(bench, /src="\/src\/core-app\/main\.ts"/);
+const firstFrameModule = bench.match(/<script\b[^>]*\bsrc="([^"]*firstFrameMark\.ts)"[^>]*>/)?.[1];
+assert.equal(firstFrameModule, './src/core-app/firstFrameMark.ts');
+assert.ok(bench.indexOf(firstFrameModule) < bench.indexOf('/src/core-app/main.ts'),
+  'Le marqueur doit être chargé avant le module principal du banc');
+const frameCallbacks = [];
+const marks = [];
+runInNewContext(await read(firstFrameModule), {
+  requestAnimationFrame: (callback) => { frameCallbacks.push(callback); },
+  performance: { mark: (name) => { marks.push(name); } },
+});
+assert.equal(frameCallbacks.length, 1, 'Un seul premier rAF doit être demandé');
+assert.deepEqual(marks, [], 'Le marqueur doit attendre le premier rAF');
+frameCallbacks[0]();
+assert.deepEqual(marks, ['flame-core:bench:first-frame']);
+assert.match(await read('src/core-app/bench.ts'),
+  /performance\.measure\('flame-core:bench:first-frame-to-live', 'flame-core:bench:first-frame', 'flame-core:bench:preview-hidden'\)/,
+  'Le banc doit toujours mesurer le délai depuis ce marqueur');
 assert.doesNotMatch(alias, /src\/.*main/);
-const redirect = alias.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
-assert.ok(redirect);
-for (const origin of ['http://localhost:5208', 'flame-lab://app']) {
+const aliasModule = alias.match(/<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"[^>]*>/)?.[1];
+assert.equal(aliasModule, './src/app/nextAlias.ts');
+const redirect = await read(aliasModule);
+const fallback = alias.match(/<a\b[^>]*\bhref="([^"]+)"/)?.[1];
+const wordmark = appShell.match(/<a\b[^>]*\bclassName="wordmark"[^>]*\bhref="([^"]+)"/)?.[1];
+for (const [label, href] of [['secours', fallback], ['logo', wordmark]]) {
+  assert.ok(['./', './index.html', 'index.html'].includes(href), `${label}: entrée studio relative requise`);
+}
+for (const base of ['http://localhost:5199/', 'http://localhost:5199/studio/', 'flame-lab://app/']) {
+  const aliasUrl = new URL('next.html', base);
+  for (const href of [fallback, wordmark]) {
+    assert.ok([base, base + 'index.html'].includes(new URL(href, aliasUrl).href));
+  }
   for (const [search, hash] of [
-    ['', ''], ['?preset=bougie&tier=S', '#flame-core-v1=YWJj-_'],
+    ['', ''], ['?scene=bougie', ''], ['', '#flame-core-v1=YWJj-_'],
+    ['?preset=bougie&tier=S', '#flame-core-v1=YWJj-_'],
     ['?scene=piece&keep=%2B%26', '#flame-core-v1=%2F%3D'],
   ]) {
     let target;
     runInNewContext(redirect, { window: { location: { search, hash, replace: (url) => { target = url; } } } });
-    assert.equal(new URL(target, origin + '/next.html').href, origin + '/' + search + hash);
+    assert.ok(target.startsWith('./'), 'La redirection doit rester relative au dossier de next.html');
+    assert.equal(new URL(target, aliasUrl).href, base + search + hash);
   }
 }
 
@@ -38,6 +68,7 @@ for (const [env, args, expected] of [
 ]) {
   const windows = [];
   let menu;
+  let packagedProtocol;
   class Window {
     static getAllWindows() { return windows; }
     static getFocusedWindow() { return windows[0]; }
@@ -58,13 +89,18 @@ for (const [env, args, expected] of [
     app: { setName() {}, isPackaged: true, requestSingleInstanceLock: () => true,
       getAppPath: () => '/fixture', whenReady: () => ({ then: (fn) => fn() }), on() {} },
     BrowserWindow: Window, Menu: { buildFromTemplate: (value) => value, setApplicationMenu: (value) => { menu = value; } },
-    protocol: { registerSchemesAsPrivileged() {}, handle() {} },
+    protocol: { registerSchemesAsPrivileged() {}, handle(_scheme, handler) { packagedProtocol = handler; } },
+    net: { fetch: async (url) => url },
     session: { defaultSession: { setPermissionCheckHandler() {}, setPermissionRequestHandler() {}, webRequest: { onHeadersReceived() {} } } },
     process: { argv: args, env, platform: 'darwin' },
     isAbsolute, relative, resolve, pathToFileURL, URL, console,
   });
   assert.equal(windows.length, 1);
   assert.equal(windows[0].url, expected);
+  for (const path of ['', 'index.html']) {
+    assert.equal(await packagedProtocol({ url: `flame-lab://app/${path}?scene=piece#flame-core-v1=YWJj` }),
+      pathToFileURL(resolve('/fixture', 'dist', 'index.html')).href, 'Les deux URL studio doivent servir dist/index.html');
+  }
   const file = menu.find((item) => item.label === 'Fichier');
   file.submenu.find((item) => item.label === 'Ouvrir le labo legacy').click();
   assert.equal(new URL(windows[0].url).pathname, '/legacy.html');
@@ -111,4 +147,11 @@ for (const name of await readdir(new URL('.', import.meta.url))) {
     assert.match(source, /args\s*:\s*\[\s*'\.', '--entry=legacy\.html'/, `${name}: URL initiale legacy explicite requise`);
   }
 }
-console.log('[default-entry] PASS: studio/legacy/bench, alias query/hash, Electron default/dev/menu in one window and explicit legacy campaign URLs.');
+// Electron's CSP requires external scripts on every root page it can serve.
+for (const name of (await readdir(new URL('../', import.meta.url))).filter((name) => name.endsWith('.html'))) {
+  for (const [, attributes, body] of (await read(name)).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    assert.match(attributes, /(?:^|\s)src\s*=\s*["'][^"']+["']/i, `${name}: script inline interdit par la CSP Electron`);
+    assert.equal(body.trim(), '', `${name}: le JavaScript doit rester dans le fichier externe`);
+  }
+}
+console.log('[default-entry] PASS: external root scripts, relative studio links, alias query/hash over HTTP and flame-lab, packaged root/index and Electron default/dev/menu.');

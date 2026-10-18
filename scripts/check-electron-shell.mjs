@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDeepLinkUrl } from '../electron/deepLink.mjs';
@@ -88,6 +88,14 @@ async function main() {
   assert(!preloadSource.includes("exposeInMainWorld('ipcRenderer'"), 'Raw Electron IPC must never be exposed');
   assert(mainSource.includes("script-src 'self' 'wasm-unsafe-eval'"), 'CSP must allow WebAssembly without allowing generic eval');
   assert(!mainSource.includes("script-src 'self' 'unsafe-eval'"), 'CSP must never allow generic eval');
+  assert(!/script-src[^"\n]*'unsafe-inline'/.test(mainSource), 'CSP must never allow inline scripts');
+  for (const name of (await readdir(rootDir)).filter((name) => name.endsWith('.html'))) {
+    const html = await readFile(join(rootDir, name), 'utf8');
+    for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+      assert(/(?:^|\s)src\s*=\s*["'][^"']+["']/i.test(attributes) && body.trim() === '',
+        `${name}: served pages must use external scripts to comply with the Electron CSP`);
+    }
+  }
   assert(viteSource.includes('strip-dialkit-remote-font'), 'DialKit remote font stripping is missing');
   assert(viteSource.includes('fonts.googleapis.com'), 'DialKit remote font source contract is missing');
   assert(entitlementsSource.includes('com.apple.security.cs.allow-jit'), 'macOS JIT entitlement is missing');

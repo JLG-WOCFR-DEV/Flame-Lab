@@ -226,6 +226,13 @@ export function useFlameStudio() {
     if (reset && studioSceneRef.current?.preset === nextPreset) next = { ...next, camera: studioSceneRef.current.camera };
     return rebuildDocument(next);
   };
+  const selectPreset = (nextPreset: PresetId) => {
+    if (nextPreset === presetId && !studioSceneRef.current) return;
+    cameraWatchRef.current?.flush();
+    // Leaving decor keeps the current document, including pending camera edits.
+    const next = nextPreset === presetId ? documentRef.current : createSceneDocument(nextPreset, tier);
+    return rebuildDocument(next, true, false);
+  };
   const resetStudio = async () => {
     if (!ready || !window.confirm('Réinitialiser le studio et supprimer la sauvegarde locale ?')) return;
     if (await rebuildDocument(createSceneDocument(), false, false)) {
@@ -264,5 +271,5 @@ export function useFlameStudio() {
     return documentRef.current;
   };
   return { presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry };
+    snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectPreset, selectTool, changeParameter, closeExpert, openExpert, retry };
 }

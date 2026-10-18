@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { transformWithOxc } from 'vite';
+import { parseAst } from 'rolldown/parseAst';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STUDIO_SCENES, admitStudioScene, getStudioScene, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { assembleDecor, disposeDecor } from '../src/app/scenes/decor.ts';
 import { createSceneSession } from '../src/app/scenes/session.ts';
+import { createCoreHost } from '../src/app/coreHost.ts';
+import { readStudioScene } from '../src/app/sceneState.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
+import { PRESETS } from '../src/core/presets.ts';
 import { voxelizeObstacles } from '../src/core/obstacles/voxelize.ts';
-import { createSceneDocument, createShareUrl } from '../src/core/persistence/index.ts';
+import { createSceneDocument, createShareUrl, saveAutosave, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
 
 const base = 'http://localhost:5213/next.html';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -68,6 +74,115 @@ if (process.argv.includes('--browser')) {
     assert.equal(admitStudioScene(`${base}?scene=unknown`, fallback).scene, null);
     assert.match(admitStudioScene(`${base}?scene=unknown`, fallback).message, /inconnue/);
     assert.equal(getStudioScene('../piece'), null);
+  });
+
+  test('recipe click immediately leaves decor without restoring a foreign autosave or losing settings/camera (CPU doubles)', async () => {
+    // Execute the real bar → shell → hook callbacks, with the real host, session
+    // and persistence helpers. Only the GPU core and React rendering are doubled.
+    const sources = await Promise.all(['PresetBar.tsx', 'AppShell.tsx', 'useFlameStudio.ts'].map(async (file) => {
+      const { code } = await transformWithOxc(await readFile(new URL(`../src/app/${file}`, import.meta.url), 'utf8'), file);
+      return { code, ast: parseAst(code) };
+    }));
+    const [bar, shell, hook] = sources;
+    const find = (node, predicate) => {
+      if (!node || typeof node !== 'object') return;
+      if (predicate(node)) return node;
+      for (const value of Object.values(node)) {
+        const found = Array.isArray(value) ? value.map((entry) => find(entry, predicate)).find(Boolean) : find(value, predicate);
+        if (found) return found;
+      }
+    };
+    const barFunction = find(bar.ast, (node) => node.type === 'FunctionDeclaration' && node.id?.name === 'PresetBar');
+    const barProps = find(shell.ast, (node) => node.type === 'CallExpression' && node.arguments[0]?.name === 'PresetBar').arguments[1];
+    const onSelect = barProps.properties.find((node) => node.key?.name === 'onSelect').value;
+    const hookFunction = find(hook.ast, (node) => node.type === 'FunctionDeclaration' && node.id?.name === 'useFlameStudio');
+    const callbacks = hookFunction.body.body.filter((node) => node.type === 'VariableDeclaration')
+      .flatMap((node) => node.declarations).filter((node) => node.init?.type === 'ArrowFunctionExpression');
+    const evaluate = (source, node, context) => runInNewContext(`(${source.code.slice(node.start, node.end)})`, context);
+
+    for (const scene of STUDIO_SCENES) for (const variant of ['immediate', 'shared', 'blocked-storage']) {
+      let saved = serializeSceneDocument(createSceneDocument('torche', 'L'));
+      const storage = { getItem: () => saved, setItem: (_key, value) => {
+        if (variant === 'blocked-storage') throw new Error('quota');
+        saved = value;
+      } };
+      const url = studioSceneUrl(`${base}?unrelated=keep`, scene, scene.preset, 'S');
+      const admitted = admitStudioScene(url, readStudioScene(url, storage).document);
+      let address = new URL(variant === 'shared' ? createShareUrl({ ...admitted.document,
+        flow: { buoyancy: 2 }, render: { lightSteps: 8 }, camera: { ...scene.camera, fov: 42 } }, url) : url);
+      const expected = admitStudioScene(address.href, readStudioScene(address.href, storage).document).document;
+      assert.equal(readStudioScene(base, storage).document.preset, 'torche', 'scene has not autosaved yet');
+      const core = Object.assign(fakeCore(), {
+        presetId: scene.preset, gridTier: 'S', warmups: 0,
+        start() {}, stop() {}, dispose() {}, async warmup() { this.warmups++; }, setToolInput() {},
+        setPreset(id) { this.presetId = id; }, setTier(tier) { this.gridTier = tier; },
+        setCameraPose(camera) { this.camera = camera; }, applyOverrides(document) { this.document = document; },
+      });
+      const host = createCoreHost(async () => core, () => {}, (failure) => { throw failure; });
+      await tick();
+      const root = model(), releases = releaseCount(root);
+      let loads = 0, flushes = 0, pending;
+      const session = createSceneSession(core, { load: async () => { loads++; return root; },
+        mask: async (grid) => new Uint8Array(grid.cellCount).fill(255) });
+      const navigations = [];
+      const context = {
+        createSceneDocument, studioSceneUrl,
+        validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
+        saveAutosave: (document) => saveAutosave(document, storage),
+        documentRef: { current: expected }, studioSceneRef: { current: scene },
+        hostRef: { current: host }, decorRef: { current: session }, decorReadyRef: { current: true },
+        cameraWatchRef: { current: { flush() { flushes++; }, cancel() {} } },
+        preparingRef: { current: false }, presetId: expected.preset, tier: expected.tier, phase: 'ready',
+        setPreparationPreset() {}, setPhase() {}, setHud() {}, setError(failure) { assert.fail(failure); },
+        setSceneDocument(document) { context.presetId = document.preset; context.tier = document.tier; },
+        setNotice(message) { context.notice = message; },
+        history: { replaceState(_state, _title, url) { address = new URL(url, address); } },
+        location: { get href() { return address.href; }, get search() { return address.search; },
+          get pathname() { return address.pathname; }, get hash() { return address.hash; },
+          assign(url) {
+            navigations.push(url); address = new URL(url);
+            context.documentRef.current = admitStudioScene(url, readStudioScene(url, storage).document).document;
+          } },
+      };
+      for (const callback of callbacks) context[callback.id.name] = evaluate(hook, callback.init, context);
+      const rebuildDocument = context.rebuildDocument;
+      context.rebuildDocument = (...args) => pending = rebuildDocument(...args);
+      const jsx = (type, props) => ({ type, props });
+      const renderBar = () => evaluate(bar, barFunction, { ...context, URLSearchParams, getStudioScene, STUDIO_SCENES,
+        PRESETS, _jsx: jsx, _jsxs: jsx, _Fragment: 'fragment',
+        useState: (initial) => [typeof initial === 'boolean' ? false : initial, () => {}],
+      })({ selected: context.presetId, tier: context.tier, disabled: false, onSelect: evaluate(shell, onSelect, context) });
+      const recipeButton = () => find(renderBar(), (node) => node.type === 'button' && node.props?.className === 'preset'
+        && node.props.children.some((child) => child.props?.className === `recipe-art recipe-art--${scene.preset}`));
+      try {
+        assert.equal(await session.load(scene), true);
+        recipeButton().props.onClick();
+        if (pending) assert.equal(await pending, true);
+        assert.equal(context.documentRef.current.preset, expected.preset, `${scene.id}/${variant}: selected recipe survives foreign autosave`);
+        assert.deepEqual(context.documentRef.current, expected, 'all explicit settings and camera survive');
+        assert.deepEqual(core.camera, expected.camera);
+        assert.deepEqual(core.document, expected);
+        assert.equal(flushes, 1, 'flush pending camera edits before taking the document');
+        assert.deepEqual(navigations, [], 'leave decor without reloading');
+        assert.equal(context.studioSceneRef.current, null);
+        assert.equal(core.mask, null); assert.equal(core.props.length, 0);
+        assert.equal(core.scene.getObjectByName('core/floor').visible, true);
+        assert.deepEqual(releases, { geometry: 1, material: 1 });
+        assert.equal(loads, 1, 'decor is never reloaded');
+        assert.equal(address.searchParams.has('scene'), false);
+        assert.equal(address.searchParams.get('preset'), expected.preset);
+        assert.equal(address.searchParams.get('tier'), expected.tier);
+        assert.equal(address.searchParams.get('unrelated'), 'keep');
+        assert.equal(address.hash, '');
+        assert.equal(recipeButton().props['aria-pressed'], true);
+        recipeButton().props.onClick();
+        assert.equal(core.warmups, 1, 'reselecting a plain recipe remains a no-op');
+        if (variant === 'blocked-storage') assert.match(context.notice, /Sauvegarde locale impossible/);
+        else assert.deepEqual(readStudioScene(address.href, storage).document, expected, 'reload also restores the selected recipe');
+      } finally {
+        session.dispose(); host.dispose(); await host.settled;
+      }
+    }
   });
 
   test('real glTF assets: open hood/flue through the ceiling at every tier, bounded geometry (CPU occupancy only)', async () => {

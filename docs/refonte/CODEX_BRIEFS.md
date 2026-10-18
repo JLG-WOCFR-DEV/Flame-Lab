@@ -310,7 +310,8 @@ Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tou
    - historique en demi-résolution comme la passe volume ;
    - mélange exponentiel avec un poids d'historique d'environ 0,8, borné par le voisinage de la frame courante (min/max 3×3, clamp de couleur) pour limiter les traînées sur des flammes en mouvement ;
    - réinitialisation de l'historique sur mouvement caméra significatif, changement de recette ou de tier, redimensionnement, et en mouvement réduit.
-2. Garder un rollback par paramètre (`temporalBlend = 0` = comportement actuel) dans `FlameRenderParams`. Le document de scène C6 n'est pas étendu : valeur par défaut seulement.
+2. Garder un rollback par paramètre (`temporalBlend = 0` = comportement actuel) dans `FlameRenderParams`.
+   **Amendement (arbitrage orchestrateur, après le premier essai)** : le validateur C6 étant exhaustif sur `FlameRenderParams`, ajouter dans `src/core/persistence/sceneDocument.ts` la borne `temporalBlend` ∈ [0 ; 0,95]. Il s'agit d'une surcharge facultative du document **v1**, sans changement de version, et les documents existants restent valides. Mettre à jour `scripts/test-core-persistence.mjs`, avec un test de rejet hors bornes. Ces deux fichiers rejoignent le périmètre du lot.
 3. Mesure : captures avant/après (Bois, Bougie, Torche ; à l'arrêt et en orbite) dans `artifacts/refonte/C14/`, et le coût GPU ajouté, mesuré comme dans le journal C1 (`onSubmittedWorkDone`).
 
 **Sortie.** Grain nettement réduit à l'œil, aucune traînée choquante en orbite ; coût ajouté < 0,5 ms en M.

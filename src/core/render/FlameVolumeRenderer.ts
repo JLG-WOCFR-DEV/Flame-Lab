@@ -16,13 +16,16 @@
 import * as THREE from 'three/webgpu';
 import {
   Break,
+  Continue,
   Fn,
   If,
   Loop,
   cameraPosition,
+  ceil,
   dot,
   exp,
   float,
+  floor,
   fract,
   instanceIndex,
   int,
@@ -49,6 +52,8 @@ import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_
 import type { FlameSolver } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './flameShading.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
+import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
+  maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Node = any;
@@ -74,6 +79,11 @@ export class FlameVolumeRenderer {
   private readonly lightVolume: THREE.Storage3DTexture;
   private readonly lightDims: [number, number, number];
   private lightPass: Node;
+  private readonly occupancy: THREE.Storage3DTexture;
+  private readonly occupancyRaw: THREE.Storage3DTexture;
+  private readonly coarseDims: [number, number, number];
+  private readonly occupancyPass: Node;
+  private readonly dilationPass: Node;
   private readonly blackbodyLut: THREE.DataTexture;
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
@@ -97,6 +107,17 @@ export class FlameVolumeRenderer {
     this.params = { ...DEFAULT_RENDER, ...options.params };
 
     const dims = this.solver.grid.dims;
+    this.coarseDims = occupancyDims(dims);
+    const occupancyTexture = (name: string) => {
+      const field = new THREE.Storage3DTexture(...this.coarseDims);
+      field.name = name;
+      field.format = THREE.RedFormat;
+      field.type = THREE.FloatType; // r32float: core storage, loads only
+      field.minFilter = field.magFilter = THREE.NearestFilter;
+      return field;
+    };
+    this.occupancyRaw = occupancyTexture('core/occupancy-raw');
+    this.occupancy = occupancyTexture('core/occupancy');
     this.lightDims = [Math.ceil(dims[0] / 2), Math.ceil(dims[1] / 2), Math.ceil(dims[2] / 2)];
     this.lightVolume = new THREE.Storage3DTexture(...this.lightDims);
     this.lightVolume.name = 'core/light-volume';
@@ -136,6 +157,8 @@ export class FlameVolumeRenderer {
     // The scene pass comes first: the raymarch clips rays by its depth.
     const scenePass = pass(options.scene, this.camera);
     this.sceneViewZ = scenePass.getViewZNode();
+    this.occupancyPass = this.buildOccupancyPass();
+    this.dilationPass = this.buildDilationPass();
     this.lightPass = this.buildLightPass();
     this.material = this.buildMaterial();
 
@@ -198,8 +221,15 @@ export class FlameVolumeRenderer {
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
     this.u.frame.value = this.jitterFrozen ? 0 : this.frame++ % 4096;
     this.u.time.value = time;
+    // The fixed 3×3×3 halo cannot cover larger displacement. Fall back to
+    // the original march (and no occupancy dispatches) for those look edits.
+    this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(p.detailAmplitude) ? 1 : 0;
     this.camera.getWorldDirection(this.u.cameraForward.value);
     this.temporalPass.prepare(time, p.temporalBlend, this.jitterFrozen);
+    if (this.u.emptySpaceSkip.value === 1) {
+      this.renderer.compute(this.occupancyPass);
+      this.renderer.compute(this.dilationPass);
+    }
     this.renderer.compute(this.lightPass);
     this.pipeline.render();
   }
@@ -215,6 +245,10 @@ export class FlameVolumeRenderer {
     this.volumePass.dispose?.();
     this.pipeline.dispose?.();
     this.lightPass.dispose?.();
+    this.occupancyPass.dispose?.();
+    this.dilationPass.dispose?.();
+    this.occupancyRaw.dispose();
+    this.occupancy.dispose();
     this.lightVolume.dispose();
     this.blackbodyLut.dispose();
   }
@@ -261,6 +295,44 @@ export class FlameVolumeRenderer {
     })().compute(dims[0] * dims[1] * dims[2]).setName('core/light-volume');
   }
 
+  /** Max over 4³ fine cells; one output storage texture, sampled inputs.
+   * The solid mask participates to preserve the ray's obstacle early exit. */
+  private buildOccupancyPass(): Node {
+    const d = this.coarseDims, fine = this.solver.grid.dims;
+    return Fn(() => {
+      const i = instanceIndex;
+      const c: Node = ivec3(int(i.mod(d[0])), int(i.div(d[0]).mod(d[1])), int(i.div(d[0] * d[1])));
+      const occupied = float(0).toVar();
+      Loop({ start: int(0), end: int(64), type: 'int', condition: '<' }, ({ i: tap }: { i: Node }) => {
+        const offset = ivec3(tap.mod(4), tap.div(4).mod(4), tap.div(16));
+        const coord = c.mul(OCCUPANCY_BLOCK).add(offset).min(ivec3(fine[0] - 1, fine[1] - 1, fine[2] - 1));
+        const s: Node = texture3D(this.solver.scalars).load(coord).level(float(0));
+        const solid = texture3D(this.solver.solidMask).load(coord).level(float(0)).r;
+        const visible = s.z.max(0).mul(this.u.sootExtinction).mul(this.solver.grid.cellSize).greaterThan(SOOT_VISIBILITY_EPSILON)
+          .or(s.y.greaterThan(this.u.heatFloor))
+          .or(s.w.max(0).mul(this.u.blueStrength).greaterThan(BLUE_VISIBILITY_EPSILON))
+          .or(solid.greaterThan(0));
+        occupied.assign(max(occupied, select(visible, float(1), float(0))));
+      });
+      textureStore(this.occupancyRaw, c, vec4(occupied, 0, 0, 0)).toWriteOnly();
+    })().compute(d[0] * d[1] * d[2]).setName('core/occupancy-reduce');
+  }
+
+  /** One coarse-cell halo covers trilinear support + detail displacement. */
+  private buildDilationPass(): Node {
+    const d = this.coarseDims;
+    return Fn(() => {
+      const i = instanceIndex;
+      const c: Node = ivec3(int(i.mod(d[0])), int(i.div(d[0]).mod(d[1])), int(i.div(d[0] * d[1])));
+      const occupied = float(0).toVar();
+      for (let z = -1; z <= 1; z++) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+        const coord = c.add(ivec3(x, y, z)).clamp(ivec3(0), ivec3(d[0] - 1, d[1] - 1, d[2] - 1));
+        occupied.assign(max(occupied, texture3D(this.occupancyRaw).load(coord).level(float(0)).r));
+      }
+      textureStore(this.occupancy, c, vec4(occupied, 0, 0, 0)).toWriteOnly();
+    })().compute(d[0] * d[1] * d[2]).setName('core/occupancy-dilate');
+  }
+
   private buildMaterial(): THREE.MeshBasicNodeMaterial {
     const solver = this.solver;
     const u = this.u;
@@ -300,7 +372,7 @@ export class FlameVolumeRenderer {
       const phase = float(1).sub(g.mul(g)).div(pow(float(1).add(g.mul(g)).sub(g.mul(2).mul(cosTheta)), 1.5).mul(4 * Math.PI));
       const cellUvw = vec3(solver.grid.cellSize).div(u.boxSize);
 
-      Loop({ start: int(0), end: steps, type: 'int', condition: '<' }, () => {
+      const shadeStep = () => {
         const position = origin.add(direction.mul(t));
         const uvw = position.sub(u.boxMin).div(u.boxSize);
         const detail = texture3D(solver.noise, position.mul(u.detailScale).add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)), 0).xyz.sub(0.5);
@@ -330,6 +402,36 @@ export class FlameVolumeRenderer {
         transmittance.mulAssign(stepT);
         t.addAssign(ds);
         If(transmittance.lessThan(0.01), () => { Break(); });
+      };
+
+      If(u.emptySpaceSkip.lessThan(0.5), () => {
+        // Rollback: original loop, sample positions, jitter and early exit.
+        Loop({ start: int(0), end: steps, type: 'int', condition: '<' }, shadeStep);
+      }).Else(() => {
+        const sample = int(0).toVar();
+        const coarseSize = OCCUPANCY_BLOCK * solver.grid.cellSize;
+        const coarseDirection = direction.div(coarseSize);
+        Loop({ start: int(0), end: steps.add(maxCoarseCrossings(this.coarseDims)), type: 'int', condition: '<' }, () => {
+          If(sample.greaterThanEqual(steps), () => { Break(); });
+          const coarsePosition: Node = origin.add(direction.mul(t)).sub(u.boxMin).div(coarseSize).toVar();
+          const c: Node = (ivec3(floor(coarsePosition) as Node) as Node).clamp(ivec3(0), ivec3(...this.coarseDims).sub(1));
+          If(texture3D(this.occupancy).load(c).level(float(0)).r.lessThan(0.5), () => {
+            const boundary = floor(coarsePosition).add(select(coarseDirection.greaterThan(vec3(0)) as Node, vec3(1), vec3(0)));
+            // No division by zero / 0×infinity at axis-aligned boundaries.
+            const parallel: Node = coarseDirection.abs().lessThan(vec3(PARALLEL_EPSILON));
+            const safeDirection = select(parallel, vec3(1), coarseDirection);
+            const distances: Node = select(parallel, vec3(1e30), boundary.sub(coarsePosition).div(safeDirection));
+            const distance = min(distances.x, min(distances.y, distances.z)).max(0);
+            const count = (int(ceil(distance.add(CELL_EXIT_EPSILON * coarseSize).div(ds.max(1e-12)))) as Node).max(1);
+            // Snap forward to the SAME jittered ds lattice, never restart it
+            // at a cell boundary (that would change all occupied samples).
+            t.addAssign(float(count).mul(ds));
+            sample.addAssign(count);
+            Continue();
+          });
+          shadeStep();
+          sample.addAssign(1);
+        });
       });
 
       return vec4(radiance, float(1).sub(transmittance));

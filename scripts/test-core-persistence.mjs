@@ -73,6 +73,18 @@ test('temporalBlend is an optional v1 override with inclusive bounds and unchang
   }
 });
 
+test('emptySpaceSkip is an optional integer v1 override with a strict 0/1 rollback', () => {
+  const old = scene();
+  assert.equal(old.version, 1);
+  assert.equal(Object.hasOwn(parseSceneDocument(serializeSceneDocument(old)).render, 'emptySpaceSkip'), false);
+  for (const emptySpaceSkip of [0, 1]) {
+    const input = { ...old, render: { ...old.render, emptySpaceSkip } };
+    assert.deepEqual(parseSceneDocument(serializeSceneDocument(input)), input);
+    assert.deepEqual(decodeSceneHash(encodeSceneHash(input)), input);
+  }
+  for (const emptySpaceSkip of [-1, 2, 0.5, NaN, Infinity, '1', true, null]) invalid({ ...old, render: { emptySpaceSkip } }, /emptySpaceSkip/);
+});
+
 test('strict corruption rejection: shape, missing keys, unknown values/fields, non-finite numbers', () => {
   for (const value of [null, 3, [], 'scene', true, new Date()]) invalid(value, /objet/);
   for (const key of Object.keys(scene())) {

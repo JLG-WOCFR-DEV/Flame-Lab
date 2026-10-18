@@ -49,7 +49,7 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     heatFloor: n(0, 4), emissionGamma: n(0.1, 8), gasGlow: n(0, 100),
     blueStrength: n(0, 50), blueColor: v(0, 1), blueSootCut: n(0.001, 4),
     sootExtinction: n(0, 200), smokeAlbedo: n(0, 1), anisotropy: n(-0.95, 0.95),
-    raySteps: n(48, 128, true), lightSteps: n(1, 64, true),
+    raySteps: n(48, 128, true), lightSteps: n(1, 64, true), emptySpaceSkip: n(0, 1, true),
     detailAmplitude: n(0, 8), detailScale: n(0.01, 200), detailRise: n(-20, 20),
     lightDirection: v(-1, 1, true), lightColor: v(0, 10), ambientColor: v(0, 10),
     // Optional v1 override; documents predating temporal filtering remain valid.

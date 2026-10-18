@@ -1,8 +1,9 @@
 // CPU-only tool geometry, envelopes and slot budgets; no GPU/look claim.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { TOOLS, TOOL_SESSION_TIMING, createToolBrushes, createToolSession } from '../src/core/tools.ts';
-import { MAX_BRUSHES, brushWeight, packBrushes } from '../src/core/sim/emitters.ts';
+import { BRUSH_VEC4_COUNT, MAX_BRUSHES, brushWeight, packBrushes } from '../src/core/sim/emitters.ts';
 import { DEFAULT_COMBUSTION, reactCell } from '../src/core/sim/combustion.ts';
 import { PRESETS } from '../src/core/presets.ts';
 
@@ -244,4 +245,67 @@ test('invalid inputs throw before mutation and copied aims resist caller mutatio
   brushes[0].a[0] = 200;
   const next = copied.update(dt, input('none'));
   assert.deepEqual(next.find((brush) => brush.kind === 'fuel').a, aim.point);
+});
+
+test('borrowed tool buffers reuse all eight brush/vector slots across switching and release', () => {
+  const session = createToolSession();
+  const state = input('explosion');
+  const out = session.updateReused(dt, state);
+  const slots = [...out];
+  const vectors = slots.map((brush) => [brush.a, brush.b, brush.direction]);
+  assert.equal(slots.length, 7);
+  // The next shot plus a held jet fills the eighth slot.
+  state.tool = 'lance';
+  session.updateReused(dt, state);
+  slots.push(out[7]);
+  vectors.push([out[7].a, out[7].b, out[7].direction]);
+  for (let step = 0; step < 1000; step++) {
+    state.tool = TOOLS[step % TOOLS.length].id;
+    state.active = step % 11 < 7;
+    state.room = step % 9;
+    assert.equal(session.updateReused(dt, state), out);
+    for (let i = 0; i < out.length; i++) {
+      assert.equal(out[i], slots[i], 'same output slot');
+      assert.equal(out[i].a, vectors[i][0]);
+      assert.equal(out[i].b, vectors[i][1]);
+      assert.equal(out[i].direction, vectors[i][2]);
+    }
+  }
+  const before = structuredClone(out);
+  assert.throws(() => session.updateReused(-1, state), RangeError);
+  assert.deepEqual(out, before, 'invalid input does not invalidate the borrowed view');
+  assert.notEqual(createToolSession().updateReused(dt, input('lance')), out, 'instance-owned buffers');
+  assert.equal(session.updateReused(0, state), out);
+  assert.equal(out.length, 0);
+  state.active = false;
+  assert.equal(session.updateReused(1, state), out);
+  assert.equal(session.updateReused(dt, state).length, 0, 'no stale release slots');
+});
+
+test('packed tool uniforms match the pre-C16 numerical trace exactly', () => {
+  // Reference from the pre-C16 HEAD: 7560 updates,
+  // all slot budgets, shots, held tools, tails, zero/variable dt and aims.
+  const hash = createHash('sha256');
+  const packed = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4);
+  for (let room = 0; room <= 8; room++) {
+    const session = createToolSession();
+    for (let step = 0; step < 840; step++) {
+      const state = input(TOOLS[Math.floor(step / 5) % TOOLS.length].id, {
+        active: step % 11 < 7, point: [step / 1000, 0.5, -step / 2000],
+        cameraForward: step % 3 ? [3, -4, 5] : [0, 0, 0], domainHeight: step % 2 ? 1.8 : 0.16, room,
+      });
+      const brushes = session.updateReused([0, dt, 0.01, 0.2, 1][step % 5], state);
+      assert.equal(packBrushes(brushes, dt, packed), packed);
+      hash.update(new Uint8Array(packed.buffer));
+    }
+  }
+  // Hash the Float32 uniforms consumed by the kernels, rather than JSON of
+  // intermediate doubles (Math.hypot may round differently across engines).
+  assert.equal(hash.digest('hex'), 'ccdd8fd06c343f185d80de670377bf08738bc168279da54673d90b5679c906a2');
+  packed.fill(123);
+  assert.equal(packBrushes([], dt, packed), packed);
+  assert.ok(packed.every((v) => v === 0), 'all inactive slots are cleared');
+  assert.throws(() => packBrushes([], dt, new Float32Array(4)), RangeError);
+  const sample = createToolBrushes('lance', aim);
+  assert.notEqual(packBrushes(sample, dt), packBrushes(sample, dt), 'default API remains detached');
 });

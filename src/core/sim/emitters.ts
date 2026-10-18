@@ -71,11 +71,6 @@ export function createBrush(id: string, patch: Partial<Omit<FlameBrush, 'id'>> =
   return { ...DEFAULT_BRUSH, ...patch, id };
 }
 
-function normalised(v: Vec3): Vec3 {
-  const length = Math.hypot(v[0], v[1], v[2]);
-  return length > 1e-9 ? [v[0] / length, v[1] / length, v[2] / length] : [0, 1, 0];
-}
-
 const finite = (value: number, fallback = 0) => (Number.isFinite(value) ? value : fallback);
 
 /**
@@ -86,28 +81,44 @@ const finite = (value: number, fallback = 0) => (Number.isFinite(value) ? value 
  *   3: direction.xyz, speed
  *   4: fuelRate, heat, strength, velocity blend = 1 − e^(−response·dt)
  * Slots past the brush list are inactive (all zero).
+ * Pass an owned output buffer to reuse it; the two-argument API stays detached.
  */
-export function packBrushes(brushes: readonly FlameBrush[], dt: number): Float32Array {
+export function packBrushes(
+  brushes: readonly FlameBrush[], dt: number,
+  out = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4),
+): Float32Array {
   if (brushes.length > MAX_BRUSHES) {
     throw new RangeError(`Au plus ${MAX_BRUSHES} brosses actives (reçu ${brushes.length}).`);
   }
-  const out = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4);
-  brushes.forEach((brush, slot) => {
+  if (out.length !== MAX_BRUSHES * BRUSH_VEC4_COUNT * 4) throw new RangeError('Taille du buffer de brosses invalide.');
+  out.fill(0);
+  for (let slot = 0; slot < brushes.length; slot += 1) {
+    const brush = brushes[slot];
     const base = slot * BRUSH_VEC4_COUNT * 4;
-    const direction = normalised(brush.direction);
+    const length = Math.hypot(brush.direction[0], brush.direction[1], brush.direction[2]);
     const radius = Math.max(0, finite(brush.radius));
     const softness = Math.max(1e-4, finite(brush.softness, 1e-4));
-    out.set([BRUSH_KIND_CODE[brush.kind], BRUSH_SHAPE_CODE[brush.shape], brush.enabled ? 1 : 0, Math.min(1, Math.max(0, finite(brush.flicker)))], base);
-    out.set([finite(brush.a[0]), finite(brush.a[1]), finite(brush.a[2]), radius], base + 4);
-    out.set([finite(brush.b[0]), finite(brush.b[1]), finite(brush.b[2]), softness], base + 8);
-    out.set([direction[0], direction[1], direction[2], Math.max(0, finite(brush.speed))], base + 12);
-    out.set([
-      Math.max(0, finite(brush.fuelRate)),
-      Math.max(0, finite(brush.heat)),
-      Math.max(0, finite(brush.strength)),
-      1 - Math.exp(-Math.max(0, finite(brush.velocityResponse)) * Math.max(0, dt)),
-    ], base + 16);
-  });
+    out[base] = BRUSH_KIND_CODE[brush.kind];
+    out[base + 1] = BRUSH_SHAPE_CODE[brush.shape];
+    out[base + 2] = brush.enabled ? 1 : 0;
+    out[base + 3] = Math.min(1, Math.max(0, finite(brush.flicker)));
+    out[base + 4] = finite(brush.a[0]);
+    out[base + 5] = finite(brush.a[1]);
+    out[base + 6] = finite(brush.a[2]);
+    out[base + 7] = radius;
+    out[base + 8] = finite(brush.b[0]);
+    out[base + 9] = finite(brush.b[1]);
+    out[base + 10] = finite(brush.b[2]);
+    out[base + 11] = softness;
+    out[base + 12] = length > 1e-9 ? brush.direction[0] / length : 0;
+    out[base + 13] = length > 1e-9 ? brush.direction[1] / length : 1;
+    out[base + 14] = length > 1e-9 ? brush.direction[2] / length : 0;
+    out[base + 15] = Math.max(0, finite(brush.speed));
+    out[base + 16] = Math.max(0, finite(brush.fuelRate));
+    out[base + 17] = Math.max(0, finite(brush.heat));
+    out[base + 18] = Math.max(0, finite(brush.strength));
+    out[base + 19] = 1 - Math.exp(-Math.max(0, finite(brush.velocityResponse)) * Math.max(0, dt));
+  }
   return out;
 }
 

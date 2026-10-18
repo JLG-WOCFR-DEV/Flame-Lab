@@ -112,11 +112,105 @@ function harness(compute = async () => {}) {
     listeners: new Set(), motionPreference: { matches: true },
     running: false, paused: false, accumulator: 0, lastTime: 0, tier: 'S', preset: getPreset('bois'),
     toolBrushes: [], toolSession: createToolSession(), toolInput: null,
-    metrics: { fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0 },
+    stepBrushes: [], frameIntervals: [0],
+    toolStepInput: { tool: 'none', active: false, point: [0, 0, 0], cameraForward: [0, 0, -1], domainHeight: 1, room: 0 },
+    metrics: { fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0, activity: { fire: 0, jet: 0 } },
     qualityState: createQualityState('M'), startupTimings: {}, performancePrefix: `C1-test-${Math.random()}`,
     updateFireLight() { calls.push(['fire-light']); },
   });
   return { core, solver, volume, calls, jitterFrames };
+}
+
+{
+  // Reuse is verified on the actual encoder, without a GPU or timing claim.
+  const { core, solver } = harness();
+  const batch = solver.stepBatch, packed = solver.packedBrushes;
+  const uniforms = solver.brushSlots.map((slot) => slot.v.map((node) => node.value));
+  let submits = 0;
+  const compareBatch = (nodes) => {
+    assert.equal(nodes, batch);
+    const p = solver.passes;
+    const expected = [];
+    if (submits === 0 || submits === 3) expected.push(...p.clear);
+    if (submits === 0 || submits === 4) expected.push(...p.solid);
+    expected.push(p.curl, p.advectScalars);
+    if (solver.maccormack) expected.push(p.maccormack, p.reactFromC);
+    else expected.push(p.reactFromB);
+    expected.push(p.advectVelocity, p.divergence);
+    for (let i = 0; i < solver.pressureCycles; i++) expected.push(...p.vCycle);
+    expected.push(p.project);
+    assert.deepEqual(nodes, expected, 'unchanged dispatch order and count');
+    submits++;
+  };
+  core.renderer.compute = compareBatch;
+  try {
+    core.advanceTools(1 / 60);
+    solver.step(1 / 60);
+    solver.maccormack = false;
+    solver.pressureCycles = 2;
+    solver.step(1 / 60);
+    solver.setCombustion({ burnRate: 7 });
+    solver.setFlow({ wind: [1, 2, 3], buoyancy: 4 });
+    solver.step(1 / 60);
+    assert.equal(solver.combustionUniforms.burnRate.value, 7);
+    assert.equal(solver.flowUniforms.buoyancy.value, 4);
+    assert.deepEqual(solver.flowUniforms.wind.value.toArray(), [1, 2, 3]);
+    solver.reset(); solver.step(1 / 60);
+    solver.setSolidMask(new Uint8Array(solver.grid.cellCount)); solver.step(1 / 60);
+    // Constructor interception targets the hot path only; harness/assertions
+    // allocate freely. An accidental packBrushes() default buffer fails here.
+    const Float32 = globalThis.Float32Array;
+    globalThis.Float32Array = new Proxy(Float32, { construct() { assert.fail('Float32Array allocation inside step'); } });
+    try {
+      for (let i = 0; i < 100; i++) solver.step(1 / 60);
+    } finally { globalThis.Float32Array = Float32; }
+    assert.equal(solver.packedBrushes, packed);
+    for (let s = 0; s < uniforms.length; s++) for (let k = 0; k < uniforms[s].length; k++) {
+      assert.equal(solver.brushSlots[s].v[k].value, uniforms[s][k]);
+    }
+  } finally { core.dispose(); }
+}
+
+{
+  const previousDocument = globalThis.document;
+  globalThis.document = { hidden: false };
+  const { core, solver } = harness();
+  core.fireLight = new THREE.PointLight();
+  core.updateFireLight = FlameCore.prototype.updateFireLight;
+  let firstMetrics, firstActivity;
+  let frames = 0;
+  core.onMetrics((metrics) => {
+    firstMetrics ??= metrics;
+    firstActivity ??= metrics.activity;
+    assert.equal(metrics, firstMetrics, 'metrics view reused');
+    assert.equal(metrics.activity, firstActivity, 'activity view reused');
+    frames++;
+  });
+  const combined = core.stepBrushes, input = core.toolStepInput, intervals = core.frameIntervals;
+  try {
+    core.setToolInput({ tool: 'lance', active: true, point: [0, 0.5, 0], cameraForward: [0, 0, -1] });
+    core.start();
+    for (let i = 0; i < 12; i++) core.renderer.animationLoop(core.lastTime + 20);
+    assert.equal(firstActivity.jet, 1);
+    assert.ok(firstActivity.fire > 1);
+    assert.ok(core.fireLight.intensity > 0);
+    assert.equal(solver.brushes, combined);
+    core.setToolInput(null);
+    for (let i = 0; i < 60; i++) core.renderer.animationLoop(core.lastTime + 20);
+    assert.equal(core.toolBrushes.length, 0);
+    assert.deepEqual(solver.brushes, core.preset.brushes, 'final tail removes every tool from solver');
+    assert.equal(firstActivity.fire, 1);
+    assert.equal(firstActivity.jet, 0);
+    assert.equal(core.stepBrushes, combined);
+    assert.equal(core.toolStepInput, input);
+    assert.equal(core.frameIntervals, intervals);
+    assert.equal(frames, 72);
+    core.setPaused(true);
+    const time = solver.simulationTime;
+    core.renderer.animationLoop(core.lastTime + 20);
+    assert.equal(solver.simulationTime, time);
+    assert.equal(frames, 73);
+  } finally { core.dispose(); globalThis.document = previousDocument; }
 }
 
 {

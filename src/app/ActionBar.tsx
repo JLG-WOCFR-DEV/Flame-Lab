@@ -31,7 +31,12 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
     const url = createShareUrl(snapshotDocument());
     try {
       await navigator.clipboard.writeText(url);
-      if (alive.current) { setShareUrl(''); setMessage('Lien de scène copié.'); }
+      if (alive.current) {
+        setShareUrl('');
+        setMessage(window.location.protocol === 'flame-lab:'
+          ? 'Lien Flame Lab copié (s’ouvre avec l’app Flame Lab).'
+          : 'Lien de scène copié.');
+      }
     } catch {
       if (alive.current) { setShareUrl(url); setMessage('Copie automatique indisponible. Sélectionnez et copiez le lien.'); }
     }

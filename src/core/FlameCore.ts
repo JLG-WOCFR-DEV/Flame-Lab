@@ -15,7 +15,7 @@ import { getPreset, type FlamePreset, type PresetId } from './presets.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
-import { createToolSession, type ToolId, type ToolSession } from './tools.ts';
+import { createToolSession, type ToolId, type ToolSession, type ToolSessionInput } from './tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
 
 export const SIMULATION_DT = 1 / 60;
@@ -40,24 +40,31 @@ export interface ToolAim {
 }
 
 export interface FlameCoreMetrics {
-  fps: number;
-  frameIntervalMs: number;
-  cpuFrameMs: number;
-  substeps: number;
-  droppedSeconds: number;
-  simulationTime: number;
-  dispatchesPerStep: number;
-  tier: GridTier;
-  dims: readonly [number, number, number];
-  preset: PresetId;
-  quality: Readonly<QualityState>;
+  readonly fps: number;
+  readonly frameIntervalMs: number;
+  readonly cpuFrameMs: number;
+  readonly substeps: number;
+  readonly droppedSeconds: number;
+  readonly simulationTime: number;
+  readonly dispatchesPerStep: number;
+  readonly tier: GridTier;
+  readonly dims: readonly [number, number, number];
+  readonly preset: PresetId;
+  readonly quality: Readonly<QualityState>;
   /**
    * CPU activity estimate for audio/UI, no readback. `fire`: emitted fuel
    * power relative to the recipe's own sources (1 = recipe at rest, up to 2
    * with tools); `jet`: 1 while a fuel-projecting tool is held.
    */
-  activity: { fire: number; jet: number };
+  readonly activity: Readonly<{ fire: number; jet: number }>;
 }
+
+type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
+  activity: { fire: number; jet: number };
+};
+type MutableToolSessionInput = { -readonly [K in keyof ToolSessionInput]: ToolSessionInput[K] };
+const IDLE_POINT: Vec3 = [0, 0, 0];
+const IDLE_FORWARD: Vec3 = [0, 0, -1];
 
 /** Camera pose stored in scene documents. */
 export interface CameraPose {
@@ -89,7 +96,12 @@ export class FlameCore {
   private readonly extraProps = new THREE.Group();
   private readonly fireLight = new THREE.PointLight(0xff9a4a, 0, 0, 2);
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
-  private toolBrushes: FlameBrush[] = [];
+  private toolBrushes: readonly FlameBrush[] = [];
+  private readonly stepBrushes: FlameBrush[] = [];
+  private readonly toolStepInput: MutableToolSessionInput = {
+    tool: 'none', active: false, point: IDLE_POINT, cameraForward: IDLE_FORWARD, domainHeight: 1, room: 0,
+  };
+  private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
   private toolInput: ToolAim | null = null;
   private running = false;
@@ -106,7 +118,7 @@ export class FlameCore {
   private qualityState: QualityState;
   private readonly motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly listeners = new Set<(metrics: FlameCoreMetrics) => void>();
-  private metrics: FlameCoreMetrics;
+  private metrics: MutableMetrics;
   private readonly resizeObserver: ResizeObserver;
   private readonly canvas: HTMLCanvasElement;
   private framingOffset = 0;
@@ -301,6 +313,7 @@ export class FlameCore {
     this.renderer.dispose();
   }
 
+  /** Borrowed read-only live view. Copy values here if a historical snapshot is needed. */
   onMetrics(listener: (metrics: FlameCoreMetrics) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -518,16 +531,25 @@ export class FlameCore {
 
   private advanceTools(dt: number): void {
     const aim = this.toolInput;
-    const brushes = this.toolSession.update(dt, {
-      tool: aim?.tool ?? 'none',
-      active: aim?.active ?? false,
-      point: aim?.point ?? [0, 0, 0],
-      cameraForward: aim?.cameraForward ?? [0, 0, -1],
-      domainHeight: this.preset.worldHeight,
-      room: MAX_BRUSHES - this.preset.brushes.length,
-    });
-    if (brushes.length === 0 && this.toolBrushes.length === 0) return;
-    this.setToolBrushes(brushes);
+    const input = this.toolStepInput;
+    input.tool = aim?.tool ?? 'none';
+    input.active = aim?.active ?? false;
+    input.point = aim?.point ?? IDLE_POINT;
+    input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
+    input.domainHeight = this.preset.worldHeight;
+    input.room = MAX_BRUSHES - this.preset.brushes.length;
+    // Remember the old count before the borrowed session buffer is overwritten:
+    // the last release step must remove stale tool slots from the solver too.
+    const previousCount = this.toolBrushes.length;
+    const brushes = this.toolSession.updateReused(dt, input);
+    if (brushes.length === 0 && previousCount === 0) return;
+    this.toolBrushes = brushes;
+    const combined = this.stepBrushes;
+    let count = 0;
+    for (let i = 0; i < this.preset.brushes.length; i += 1) combined[count++] = this.preset.brushes[i];
+    for (let i = 0; i < brushes.length; i += 1) combined[count++] = brushes[i];
+    combined.length = count;
+    this.solver.setBrushes(combined);
   }
 
   private syncBrushes(): void {
@@ -585,7 +607,8 @@ export class FlameCore {
     }
     const interval = Math.min(0.1, Math.max(0, rawIntervalMs / 1000));
     const previousQuality = this.qualityState;
-    this.qualityState = updateQuality(previousQuality, [rawIntervalMs]);
+    this.frameIntervals[0] = rawIntervalMs;
+    this.qualityState = updateQuality(previousQuality, this.frameIntervals);
     if (previousQuality.raySteps !== this.qualityState.raySteps
       || previousQuality.renderScale !== this.qualityState.renderScale
       || previousQuality.pressureCycles !== this.qualityState.pressureCycles) this.applyQuality();
@@ -615,19 +638,16 @@ export class FlameCore {
     const blend = 0.08;
     const m = this.metrics;
     const intervalMs = interval * 1000;
-    this.metrics = {
-      ...m,
-      frameIntervalMs: m.frameIntervalMs === 0 ? intervalMs : m.frameIntervalMs + (intervalMs - m.frameIntervalMs) * blend,
-      cpuFrameMs: m.cpuFrameMs + (cpu - m.cpuFrameMs) * blend,
-      substeps,
-      droppedSeconds: m.droppedSeconds + dropped,
-      simulationTime: this.solver.simulationTime,
-      dispatchesPerStep: this.solver.dispatchesPerStep,
-      quality: this.qualityState,
-      activity: this.activity(),
-    };
-    this.metrics.fps = this.metrics.frameIntervalMs > 0 ? 1000 / this.metrics.frameIntervalMs : 0;
-    for (const listener of this.listeners) listener(this.metrics);
+    m.frameIntervalMs = m.frameIntervalMs === 0 ? intervalMs : m.frameIntervalMs + (intervalMs - m.frameIntervalMs) * blend;
+    m.cpuFrameMs += (cpu - m.cpuFrameMs) * blend;
+    m.substeps = substeps;
+    m.droppedSeconds += dropped;
+    m.simulationTime = this.solver.simulationTime;
+    m.dispatchesPerStep = this.solver.dispatchesPerStep;
+    m.quality = this.qualityState;
+    this.activity();
+    m.fps = m.frameIntervalMs > 0 ? 1000 / m.frameIntervalMs : 0;
+    for (const listener of this.listeners) listener(m);
   }
 
   private applyQuality(): void {
@@ -641,36 +661,39 @@ export class FlameCore {
     this.volume.render(this.solver.simulationTime);
   }
 
-  private activity(): { fire: number; jet: number } {
-    const rest = this.preset.brushes.reduce((sum, brush) => sum + estimateBrushPower(brush), 0);
-    const tools = this.toolBrushes.reduce((sum, brush) => sum + estimateBrushPower(brush), 0);
+  private activity(): void {
+    let rest = 0, tools = 0;
+    for (let i = 0; i < this.preset.brushes.length; i += 1) rest += estimateBrushPower(this.preset.brushes[i]);
+    for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
     const fire = rest > 0 ? Math.min(2, (rest + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
     const held = this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz');
-    return { fire: Number.isFinite(fire) ? fire : 0, jet: held ? 1 : 0 };
+    this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
+    this.metrics.activity.jet = held ? 1 : 0;
   }
 
   /** CPU estimate: emitted fuel power × gain × flicker. No readback. */
   private updateFireLight(): void {
-    const brushes = [...this.preset.brushes, ...this.toolBrushes];
     let power = 0;
-    const centroid = new THREE.Vector3();
-    for (const brush of brushes) {
+    let x = 0, y = 0, z = 0;
+    const presetCount = this.preset.brushes.length;
+    for (let i = 0; i < presetCount + this.toolBrushes.length; i += 1) {
+      const brush = i < presetCount ? this.preset.brushes[i] : this.toolBrushes[i - presetCount];
       const p = estimateBrushPower(brush);
       if (p <= 0) continue;
       power += p;
       const end = brush.shape === 'capsule' ? brush.b : brush.a;
-      centroid.x += p * (brush.a[0] + end[0]) / 2;
-      centroid.y += p * (brush.a[1] + end[1]) / 2;
-      centroid.z += p * (brush.a[2] + end[2]) / 2;
+      x += p * (brush.a[0] + end[0]) / 2;
+      y += p * (brush.a[1] + end[1]) / 2;
+      z += p * (brush.a[2] + end[2]) / 2;
     }
     if (power <= 0) {
       this.fireLight.intensity = 0;
       return;
     }
-    centroid.divideScalar(power);
+    const inversePower = 1 / power;
     const t = this.solver.simulationTime;
     const flicker = 0.82 + 0.1 * Math.sin(t * 11.3) + 0.06 * Math.sin(t * 23.7 + 1.3) + 0.04 * Math.sin(t * 5.1 + 0.4);
-    this.fireLight.position.set(centroid.x, centroid.y + this.preset.worldHeight * 0.12, centroid.z);
+    this.fireLight.position.set(x * inversePower, y * inversePower + this.preset.worldHeight * 0.12, z * inversePower);
     this.fireLight.intensity = power * this.preset.lightGain * flicker;
   }
 }

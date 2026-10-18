@@ -10,7 +10,8 @@ import { parseDeepLinkUrl } from '../electron/deepLink.mjs';
 const source = await readFile(new URL('../electron/main.mjs', import.meta.url), 'utf8');
 const executable = source.replace(/import[\s\S]*?from ['"][^'"]+['"];\n/g, '');
 const first = 'flame-lab://app/index.html#flame-core-v1=YWJj';
-const latest = 'flame-lab://app/index.html#flame-core-v1=ZGVm';
+const latestInput = 'flame-lab://app/?tier=XL&preset=bois&scene=piece#flame-core-v1=ZGVm';
+const latest = 'flame-lab://app/index.html?scene=piece&preset=bois&tier=XL#flame-core-v1=ZGVm';
 const invalid = 'flame-lab://evil/index.html#flame-core-v1=YWJj';
 
 // Execute the actual main entry and its event handlers, without native windows or GPU.
@@ -78,7 +79,7 @@ function boot({ args = [], packaged = true, platform = 'darwin', locked = true, 
 test('macOS open-url received before ready opens the queued scene on the first load', () => {
   const app = boot();
   app.open(first);
-  app.open(latest);
+  app.open(latestInput);
   app.open(invalid);
   assert.equal(app.windows.length, 0);
   app.ready();
@@ -99,7 +100,7 @@ test('open-url reuses and restores the existing window, and recreates a closed m
   assert.equal(window.loads.length, 2);
   window.destroyed = true;
   app.windows.length = 0;
-  app.open(latest);
+  app.open(latestInput);
   assert.equal(app.windows.length, 1);
   assert.deepEqual(app.windows[0].loads, [latest]);
 });
@@ -110,11 +111,14 @@ test('Windows/Linux accept startup argv and second-instance arguments in any pos
     app.ready();
     const window = app.windows[0];
     assert.deepEqual(window.loads, [first]);
-    app.emit('second-instance', {}, ['/app', invalid, latest, '--tail']);
+    app.emit('second-instance', {}, ['/app', invalid, latestInput, '--tail']);
     assert.deepEqual(window.loads, [first, latest]);
     app.emit('second-instance', {}, ['/app', invalid, 'https://example.com']);
     assert.deepEqual(window.loads, [first, latest]);
     assert.equal(app.windows.length, 1);
+    const startup = boot({ platform, args: [latestInput] });
+    startup.ready();
+    assert.deepEqual(startup.windows[0].loads, [latest]);
   }
   const early = boot({ platform: 'win32' });
   early.emit('second-instance', {}, ['/app', first]);
@@ -155,14 +159,21 @@ test('hash-only main-frame navigation reloads the studio to rerun C6 admission',
   const navigate = window.rendererEvents.get('did-navigate-in-page');
   assert.equal(typeof navigate, 'function');
   navigate({}, first, false);
+  navigate({}, latest, false);
   navigate({}, invalid, true);
+  navigate({}, latest.replace('tier=XL', 'tier=unknown'), true);
+  navigate({}, latest.split('#')[0], true);
   assert.equal(window.reloads, 0);
   navigate({}, first, true);
   assert.equal(window.reloads, 0, 'allow the hash navigation promise to settle first');
   await new Promise(setImmediate);
   assert.equal(window.reloads, 1);
   navigate({}, latest, true);
+  assert.equal(window.reloads, 1, 'query-bearing hash navigation must also settle before reload');
+  await new Promise(setImmediate);
+  assert.equal(window.reloads, 2, 'studio queries must not prevent C6 readmission');
+  navigate({}, latest, true);
   window.destroyed = true;
   await new Promise(setImmediate);
-  assert.equal(window.reloads, 1, 'a closed window must not be reloaded');
+  assert.equal(window.reloads, 2, 'a closed window must not be reloaded');
 });

@@ -13,7 +13,7 @@ const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équil
 
 export function AppShell() {
   const { presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
+    snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectPreset, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
   const activeTool = TOOLS.find((entry) => entry.id === tool)!;
   const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
   return <main className="studio" data-phase={phase}>
@@ -45,7 +45,7 @@ export function AppShell() {
     <div className="studio-bottom" ref={bottomRef}>
       <p id="viewport-help" className="tool-help">{tool === 'none' ? 'Glissez pour explorer · pincez ou faites défiler pour zoomer' : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'cliquez pour un tir' : 'maintenez dans la scène'}`}<span>Clavier : 1–7 · Tab vers la scène · flèches pour viser · Espace pour agir</span></p>
       <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} />
-      <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={(id) => { if (id !== presetId) void rebuild(id, tier); }} />
+      <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
     </div>
     <ExpertDrawer open={expertOpen} disabled={!ready} values={values} onChange={changeParameter} onClose={closeExpert} onReset={() => { void rebuild(presetId, tier, true); }} />
   </main>;

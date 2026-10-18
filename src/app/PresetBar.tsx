@@ -31,10 +31,7 @@ export function PresetBar({ selected, tier, disabled, onSelect }: {
       if (!event.currentTarget.contains(event.relatedTarget)) setPreview(null);
     }}>
       {PRESETS.map((preset, index) => <button key={preset.id} type="button" className="preset" aria-pressed={!scene && selected === preset.id}
-        disabled={disabled} onClick={() => {
-          if (scene && preset.id === selected) location.assign(studioSceneUrl(location.href, null, preset.id, tier));
-          else onSelect(preset.id);
-        }} onMouseEnter={() => setPreview(preset.id)} onFocus={() => setPreview(preset.id)}
+        disabled={disabled} onClick={() => onSelect(preset.id)} onMouseEnter={() => setPreview(preset.id)} onFocus={() => setPreview(preset.id)}
         title={preset.description}>
         <span className={`recipe-art recipe-art--${preset.id}`} aria-hidden="true"><span /><i /></span>
         <span className="preset-name">{preset.label}</span><span className="preset-index" aria-hidden="true">0{index + 1}</span>

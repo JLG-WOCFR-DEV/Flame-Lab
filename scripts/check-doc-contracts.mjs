@@ -578,17 +578,29 @@ async function main() {
   ], 'RUNTIME_REPORT_SOURCE');
 
   let checkedLinks = 0;
+  const missingLocalEvidence = [];
   for (const path of activeDocs.filter((candidate) => candidate.endsWith('.md'))) {
     const content = await text(path);
     const sourceDirectory = dirname(join(rootDir, path));
     for (const relative of relativeLinks(content)) {
       const target = resolve(sourceDirectory, relative);
       assert(target.startsWith(rootDir), `${path}: lien sortant interdit ${relative}`);
+      // artifacts/ and output/ hold git-ignored local evidence: absent on a
+      // clean checkout by design. Report them; every other link must exist.
+      const ignoredEvidence = /^(artifacts|output)[\\/]/.test(target.slice(rootDir.length + 1));
+      if (ignoredEvidence && !(await exists(target))) {
+        missingLocalEvidence.push(`${path}: ${relative}`);
+        continue;
+      }
       assert(await exists(target), `${path}: lien local absent ${relative}`);
       checkedLinks += 1;
     }
   }
 
+  if (missingLocalEvidence.length > 0) {
+    console.warn(`[docs:check] ${missingLocalEvidence.length} preuves locales absentes (artifacts/ ou output/, ignorés par git) :`);
+    for (const entry of missingLocalEvidence) console.warn(`  - ${entry}`);
+  }
   console.log(
     `[docs:check] ${activeDocs.length} documents actifs, version ${ACTIVE_VERSION}, schemas runtime ${RUNTIME_REPORT_SCHEMA}/géométrique ${GEOMETRIC_REPORT_SCHEMA}, API ${BROWSER_API_VERSION} et ${checkedLinks} liens locaux vérifiés.`,
   );

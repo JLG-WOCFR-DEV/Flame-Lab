@@ -13,7 +13,9 @@ import { summarize } from './trace-analysis.mjs';
 const ROOT = resolve(import.meta.dirname, '../..');
 const VIEWPORT = { width: 1280, height: 900 };
 const EXPERIMENTS = {
-  baseline: {}, ray48: { traceRaySteps: '48' }, scale50: { traceRenderScale: '0.5' },
+  // baseline keeps the recipe defaults (Bois ships at 0.5 since C17): compare
+  // explicit scales, never baseline against a variant equal to the default.
+  baseline: {}, ray48: { traceRaySteps: '48' }, scale50: { traceRenderScale: '0.5' }, scale75: { traceRenderScale: '0.75' },
   bloomOff: { traceBloom: '0' }, tierS: { tier: 'S' }, dpr2: { traceDpr: '2' },
   canvasHalf: { traceWidth: '640', traceHeight: '450' }, max1: { traceMaxSubsteps: '1' },
   pause: { tracePause: '1' }, gpuOff: { traceGpu: '0' },
@@ -165,5 +167,5 @@ async function main() {
     console.log(`[C17] ${report.complete ? 'TERMINÉ' : 'INCOMPLET'} ${out}`);
   }
 }
-if (values.help) console.log('npm run perf:core:trace -- [--base-url http://127.0.0.1:5237] [--out nouveau-dossier] [--presets bois,lance] [--rounds 2] [--experiments baseline,ray48,scale50,bloomOff,tierS,dpr2,canvasHalf,max1,pause,gpuOff]');
+if (values.help) console.log('npm run perf:core:trace -- [--base-url http://127.0.0.1:5237] [--out nouveau-dossier] [--presets bois,lance] [--rounds 2] [--experiments baseline,ray48,scale50,scale75,bloomOff,tierS,dpr2,canvasHalf,max1,pause,gpuOff]');
 else await main();

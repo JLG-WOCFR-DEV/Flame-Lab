@@ -370,6 +370,46 @@ Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tou
 
 **Sortie.** Mesures brutes dans `artifacts/refonte/C17/`, journal avec conditions et conclusions, sans aucune revendication causale non mesurée. Arrêter tout serveur lancé.
 
+## Lot C18 — Saut d'espace vide dans le raymarch
+
+**Accord utilisateur (18/10, en chat).** Lancer le saut d'espace vide avec une grille d'occupation grossière, et mesurer avant/après le rendu GPU sur Bois, Torche et Lance-flammes.
+
+**Constat C17.** Le rendu GPU domine (Bois 13–17 ms, Lance-flammes 23–45 ms). Le raymarch fait `raySteps` pas à pas fixe à travers toute la boîte, alors que la flamme et la fumée n'en occupent qu'une petite partie.
+
+**Fichiers.**
+- `src/core/render/**` ;
+- `src/core/render/flameShading.ts` : nouveau paramètre ;
+- `src/core/persistence/sceneDocument.ts` : borne du nouveau paramètre, comme l'amendement C14 ;
+- `scripts/test-core-render.mjs`, `scripts/test-core-persistence.mjs` ;
+- `scripts/refonte/**` : mesure, en réutilisant le mode trace de C17 ;
+- `docs/refonte/journal/C18.md`, `package.json` (scripts), `MANIFEST.sha256`.
+
+**Interdits** : `src/core/sim/**` (kernels du solveur), `FlameCore.ts` sauf appel public minimal documenté, `src/app/**`, le legacy.
+
+**Conception imposée par l'orchestrateur.**
+1. **Grille d'occupation** (propriété du renderer) :
+   - texture 3D grossière à 1/4 de la résolution par axe (dimensions arrondies au-dessus), format storage `r32float` (lecture par `load`) ;
+   - construite une fois par frame, avant la passe de lumière, par une passe compute qui prend le maximum d'une mesure de visibilité sur le bloc 4×4×4 ;
+   - puis une seconde passe de dilatation 3×3×3 sur la grille grossière, pour couvrir l'interpolation trilinéaire et le déplacement de détail du rendu (`detailAmplitude`, en cellules). Au plus quatre storage textures par passe.
+2. **Mesure de visibilité** : une cellule est visible si l'une de ces conditions est vraie (seuils en constantes nommées, miroir CPU dans un module pur testé) :
+   - `soot · sootExtinction · h` dépasse un epsilon (1e-4 environ) ;
+   - `heat > heatFloor` ;
+   - `reaction · blueStrength` dépasse un epsilon.
+3. **Raymarch** :
+   - à chaque itération, lire l'occupation de la cellule grossière courante ;
+   - si elle est vide, avancer `t` jusqu'à la sortie de cette cellule grossière (DDA : distance à la prochaine frontière sur chaque axe, minimum, plus un epsilon), sans accumuler. Sinon, faire un pas normal `ds` identique à aujourd'hui (même jitter) ;
+   - dans les régions occupées, l'image doit être identique à l'actuelle ;
+   - borne d'itérations = `raySteps` plus le nombre maximal de cellules grossières traversées (diagonale de la grille grossière), sortie anticipée inchangée.
+4. **Passe de lumière** : appliquer le même saut si c'est simple ; sinon, la laisser telle quelle et le dire.
+5. **Rollback** : paramètre `emptySpaceSkip` (0 ou 1, défaut 1) dans `FlameRenderParams`, borné dans le document de scène v1 (surcharge facultative, sans changement de version). À 0, le raymarch actuel est strictement inchangé.
+
+**Mesures obligatoires.**
+- GPU, avec le mode trace de C17 : passages appariés skip 0 / skip 1, même session et ordre alterné, sur Bois, Torche et Lance-flammes en M. Rendu GPU moyen et p95 rAF.
+- Fidélité : captures à champs figés, skip 0 contre skip 1, sur les trois recettes. Différence par pixel (max et moyenne en codes RGB) et planches dans `artifacts/refonte/C18/`. Cible : différence moyenne < 1 code et aucune zone visible tronquée.
+- Coût des deux passes d'occupation (timestamps) reporté à part.
+
+**Sortie.** Rendu GPU réduit et mesuré, images équivalentes, tests CPU du miroir (visibilité, dilatation, distance de sortie de cellule), journal avec les conditions machine. Arrêter tout serveur lancé (Portly, cache Vite dédié).
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.

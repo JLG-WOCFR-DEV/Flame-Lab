@@ -49,7 +49,7 @@ function boot({ args = [], packaged = true, platform = 'darwin', locked = true, 
     show() { this.shown = true; }
     focus() { this.focused = true; }
   }
-  runInNewContext(executable, {
+  const context = {
     app: {
       setName() {}, isPackaged: packaged, getPath: () => '/fixture', setPath() {},
       requestSingleInstanceLock: () => locked, quit: () => { quit = true; },
@@ -63,9 +63,12 @@ function boot({ args = [], packaged = true, platform = 'darwin', locked = true, 
     session: { defaultSession: { setPermissionCheckHandler() {}, setPermissionRequestHandler() {}, webRequest: { onHeadersReceived() {} } } },
     process: { argv: ['/electron', '/fixture', ...args], execPath: '/electron', defaultApp: !packaged, env, platform },
     parseDeepLinkUrl, isAbsolute, relative, resolve, pathToFileURL, URL, console, setImmediate,
-  });
+  };
+  runInNewContext(executable, context);
   return {
     windows, registrations, events, get quit() { return quit; },
+    deepLinkLoadUrl: context.deepLinkLoadUrl,
+    parseDeepLinkNavigationUrl: context.parseDeepLinkNavigationUrl,
     ready() { ready = true; events.get('ready')?.(); onReady?.(); },
     emit: (name, ...parameters) => events.get(name)?.(...parameters),
     open(url) {
@@ -75,6 +78,56 @@ function boot({ args = [], packaged = true, platform = 'darwin', locked = true, 
     },
   };
 }
+
+test('pure load mapping preserves the canonical path, query and opaque fragment on allowed development origins', () => {
+  const { deepLinkLoadUrl } = boot();
+  for (const target of [first, latest]) {
+    assert.equal(deepLinkLoadUrl(target), target);
+    assert.equal(deepLinkLoadUrl(target, null), target);
+    for (const [developmentUrl, origin] of [
+      ['http://127.0.0.1:5208/', 'http://127.0.0.1:5208'],
+      ['http://localhost:5208/?preset=bougie', 'http://localhost:5208'],
+      ['http://[::1]:5208/legacy.html?quality=safe#old', 'http://[::1]:5208'],
+    ]) {
+      assert.equal(deepLinkLoadUrl(target, developmentUrl), target.replace('flame-lab://app', origin));
+    }
+  }
+  for (const developmentUrl of [
+    'https://example.com/', 'http://example.com/', 'https://localhost:5208/',
+    'http://127.0.0.1.evil:5208/', 'http://localhost:5208@evil/',
+    'file:///fixture/', 'flame-lab://app/', 'invalid', '',
+  ]) assert.throws(() => deepLinkLoadUrl(latest, developmentUrl), /Development URL is not allowed/);
+  for (const target of [invalid, latestInput, latest.replace('tier=XL', 'tier=unknown'), null, undefined]) {
+    assert.throws(() => deepLinkLoadUrl(target, 'http://localhost:5208/'), /Expected a canonical deep link/);
+  }
+});
+
+test('pure navigation recognition applies the unchanged strict envelope to the active development origin only', () => {
+  const { parseDeepLinkNavigationUrl } = boot();
+  const developmentUrl = 'http://localhost:5208/?preset=bougie';
+  assert.equal(parseDeepLinkNavigationUrl(first), first);
+  assert.equal(parseDeepLinkNavigationUrl(first, developmentUrl), first);
+  assert.equal(parseDeepLinkNavigationUrl(latestInput.replace('flame-lab://app', 'http://localhost:5208'), developmentUrl), latest);
+  for (const rawUrl of [
+    first.replace('flame-lab://app', 'http://localhost:5208'),
+    latest.replace('flame-lab://app', 'http://localhost:5208'),
+  ]) {
+    assert.equal(parseDeepLinkNavigationUrl(rawUrl), null, 'development recognition must be explicitly enabled');
+    assert.equal(parseDeepLinkNavigationUrl(rawUrl, 'http://example.com/'), null);
+    assert.equal(parseDeepLinkNavigationUrl(rawUrl, developmentUrl), rawUrl.replace('http://localhost:5208', 'flame-lab://app'));
+  }
+  for (const rawUrl of [
+    null, undefined, 'invalid',
+    ...['http://example.com', 'http://localhost:5209', 'http://127.0.0.1:5208',
+      'https://localhost:5208', 'http://localhost:5208.evil', 'http://localhost:5208@evil']
+      .map((origin) => first.replace('flame-lab://app', origin)),
+    ...['/legacy.html', '/core.html', '/sub/../index.html', '/./index.html', '/%69ndex.html', '//index.html']
+      .map((path) => `http://localhost:5208${path}#flame-core-v1=YWJj`),
+    'http://localhost:5208/index.html?unknown=bois#flame-core-v1=YWJj',
+    'http://localhost:5208/index.html?pr%65set=bois#flame-core-v1=YWJj',
+    'http://localhost:5208/index.html#flame-core-v1=YWJj\n',
+  ]) assert.equal(parseDeepLinkNavigationUrl(rawUrl, developmentUrl), null, String(rawUrl));
+});
 
 test('macOS open-url received before ready opens the queued scene on the first load', () => {
   const app = boot();
@@ -126,16 +179,69 @@ test('Windows/Linux accept startup argv and second-instance arguments in any pos
   assert.deepEqual(early.windows[0].loads, [first]);
 });
 
-test('invalid external input never navigates; valid links always target the packaged studio', () => {
+test('development links use the active origin and invalid external input never navigates', () => {
   const app = boot({ args: [invalid], env: { FLAME_LAB_DEV_SERVER_URL: 'http://127.0.0.1:5208/' } });
   app.ready();
   app.open(invalid);
   assert.deepEqual(app.windows[0].loads, ['http://127.0.0.1:5208/']);
   app.open(first);
-  assert.equal(app.windows[0].loads.at(-1), first);
+  assert.equal(app.windows[0].loads.at(-1), 'http://127.0.0.1:5208/index.html#flame-core-v1=YWJj');
   const legacy = boot({ args: ['--entry=legacy.html', first] });
   legacy.ready();
   assert.deepEqual(legacy.windows[0].loads, [first]);
+});
+
+test('development routing translates queued, startup, second-instance and recreated-window links at load time', () => {
+  const env = { FLAME_LAB_DEV_SERVER_URL: 'http://localhost:5208/?preset=bougie#old' };
+  const mappedFirst = first.replace('flame-lab://app', 'http://localhost:5208');
+  const mappedLatest = latest.replace('flame-lab://app', 'http://localhost:5208');
+  const app = boot({ packaged: false, env });
+  app.open(first);
+  app.open(latestInput);
+  app.open(invalid);
+  app.ready();
+  const window = app.windows[0];
+  assert.deepEqual(window.loads, [mappedLatest]);
+  app.open(first);
+  app.emit('second-instance', {}, ['/app', latestInput]);
+  assert.deepEqual(window.loads, [mappedLatest, mappedFirst, mappedLatest]);
+  window.destroyed = true;
+  app.windows.length = 0;
+  app.open(first);
+  assert.deepEqual(app.windows[0].loads, [mappedFirst]);
+  for (const platform of ['win32', 'linux']) {
+    const startup = boot({ packaged: false, platform, env, args: [latestInput] });
+    startup.ready();
+    assert.deepEqual(startup.windows[0].loads, [mappedLatest]);
+  }
+  for (const developmentUrl of ['http://example.com/', 'https://localhost:5208/', 'invalid']) {
+    const denied = boot({ env: { FLAME_LAB_DEV_SERVER_URL: developmentUrl }, args: [first] });
+    denied.ready();
+    denied.open(latestInput);
+    assert.deepEqual(denied.windows[0].loads, [first, latest]);
+  }
+});
+
+test('development navigation guard accepts the exact active origin, including mapped links, and rejects foreign origins', () => {
+  for (const developmentUrl of ['http://127.0.0.1:5208/', 'http://localhost:5208/?preset=bougie', 'http://[::1]:5208/legacy.html']) {
+    const app = boot({ env: { FLAME_LAB_DEV_SERVER_URL: developmentUrl } });
+    app.ready();
+    const navigate = app.windows[0].rendererEvents.get('will-navigate');
+    const origin = new URL(developmentUrl).origin;
+    for (const url of [developmentUrl, first.replace('flame-lab://app', origin), latest.replace('flame-lab://app', origin)]) {
+      let prevented = false;
+      navigate({ preventDefault: () => { prevented = true; } }, url);
+      assert.equal(prevented, false, url);
+    }
+    for (const url of [
+      'https://example.com/', 'http://localhost:5209/', 'http://localhost.evil:5208/',
+      'http://localhost:5208@evil/', `${origin}0/index.html`, 'invalid',
+    ]) {
+      let prevented = false;
+      navigate({ preventDefault: () => { prevented = true; } }, url);
+      assert.equal(prevented, true, url);
+    }
+  }
 });
 
 test('register the packaged protocol and the development executable/app path only for the lock holder', () => {
@@ -152,28 +258,35 @@ test('register the packaged protocol and the development executable/app path onl
   assert.equal(duplicate.registrations.length, 0);
 });
 
-test('hash-only main-frame navigation reloads the studio to rerun C6 admission', async () => {
-  const app = boot();
-  app.ready();
-  const window = app.windows[0];
-  const navigate = window.rendererEvents.get('did-navigate-in-page');
-  assert.equal(typeof navigate, 'function');
-  navigate({}, first, false);
-  navigate({}, latest, false);
-  navigate({}, invalid, true);
-  navigate({}, latest.replace('tier=XL', 'tier=unknown'), true);
-  navigate({}, latest.split('#')[0], true);
-  assert.equal(window.reloads, 0);
-  navigate({}, first, true);
-  assert.equal(window.reloads, 0, 'allow the hash navigation promise to settle first');
-  await new Promise(setImmediate);
-  assert.equal(window.reloads, 1);
-  navigate({}, latest, true);
-  assert.equal(window.reloads, 1, 'query-bearing hash navigation must also settle before reload');
-  await new Promise(setImmediate);
-  assert.equal(window.reloads, 2, 'studio queries must not prevent C6 readmission');
-  navigate({}, latest, true);
-  window.destroyed = true;
-  await new Promise(setImmediate);
-  assert.equal(window.reloads, 2, 'a closed window must not be reloaded');
-});
+for (const developmentUrl of [null, 'http://localhost:5208/', 'http://127.0.0.1:5208/?preset=bougie', 'http://[::1]:5208/legacy.html']) {
+  test(`hash-only main-frame navigation reruns C6 admission on ${developmentUrl ?? 'the packaged origin'}`, async () => {
+    const app = boot({ env: developmentUrl ? { FLAME_LAB_DEV_SERVER_URL: developmentUrl } : {} });
+    app.ready();
+    const window = app.windows[0];
+    const navigate = window.rendererEvents.get('did-navigate-in-page');
+    const mappedFirst = developmentUrl ? first.replace('flame-lab://app', new URL(developmentUrl).origin) : first;
+    const mappedLatest = developmentUrl ? latest.replace('flame-lab://app', new URL(developmentUrl).origin) : latest;
+    assert.equal(typeof navigate, 'function');
+    navigate({}, mappedFirst, false);
+    navigate({}, mappedLatest, false);
+    navigate({}, invalid, true);
+    navigate({}, mappedLatest.replace('tier=XL', 'tier=unknown'), true);
+    navigate({}, mappedLatest.split('#')[0], true);
+    navigate({}, first.replace('flame-lab://app', 'http://localhost:5209'), true);
+    navigate({}, first.replace('flame-lab://app', 'http://example.com'), true);
+    await new Promise(setImmediate);
+    assert.equal(window.reloads, 0);
+    navigate({}, mappedFirst, true);
+    assert.equal(window.reloads, 0, 'allow the hash navigation promise to settle first');
+    await new Promise(setImmediate);
+    assert.equal(window.reloads, 1);
+    navigate({}, mappedLatest, true);
+    assert.equal(window.reloads, 1, 'query-bearing hash navigation must also settle before reload');
+    await new Promise(setImmediate);
+    assert.equal(window.reloads, 2, 'studio queries must not prevent C6 readmission');
+    navigate({}, mappedLatest, true);
+    window.destroyed = true;
+    await new Promise(setImmediate);
+    assert.equal(window.reloads, 2, 'a closed window must not be reloaded');
+  });
+}

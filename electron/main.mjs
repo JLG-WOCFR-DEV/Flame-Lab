@@ -17,6 +17,9 @@ const APP_HOST = 'app';
 // Explicit URL selector for the frozen legacy campaign launchers.
 const APP_ENTRY = process.argv.includes('--entry=legacy.html') ? 'legacy.html' : 'index.html';
 const APP_URL = `${APP_SCHEME}://${APP_HOST}/${APP_ENTRY}`;
+const developmentUrl = isAllowedDevelopmentUrl(process.env.FLAME_LAB_DEV_SERVER_URL)
+  ? process.env.FLAME_LAB_DEV_SERVER_URL
+  : null;
 const SMOKE_TEST = process.argv.includes('--smoke-test');
 const DESKTOP_COMMAND_CHANNEL = 'flame-lab:command';
 const DESKTOP_COMMANDS = new Set([
@@ -127,7 +130,7 @@ function handleDeepLinkUrl(rawUrl) {
     window = createMainWindow();
   } else {
     // Only the studio decodes/validates C6, before it creates its GPU resources.
-    void window.loadURL(target);
+    void window.loadURL(deepLinkLoadUrl(target, developmentUrl));
   }
   focusMainWindow(window);
 }
@@ -157,6 +160,28 @@ function isAllowedDevelopmentUrl(rawUrl) {
   } catch {
     return false;
   }
+}
+
+/** Pure mapping of an admitted canonical link; never accept an arbitrary origin. */
+function deepLinkLoadUrl(canonical, developmentUrl = null) {
+  if (typeof canonical !== 'string' || parseDeepLinkUrl(canonical) !== canonical) {
+    throw new TypeError('Expected a canonical deep link');
+  }
+  if (developmentUrl === null) return canonical;
+  if (!isAllowedDevelopmentUrl(developmentUrl)) throw new TypeError('Development URL is not allowed');
+  const target = new URL(canonical);
+  return `${new URL(developmentUrl).origin}${target.pathname}${target.search}${target.hash}`;
+}
+
+/** Preserve literal path/query/fragment spelling before applying the strict parser. */
+function parseDeepLinkNavigationUrl(rawUrl, developmentUrl = null) {
+  if (developmentUrl !== null && isAllowedDevelopmentUrl(developmentUrl) && typeof rawUrl === 'string') {
+    const origin = new URL(developmentUrl).origin;
+    if (rawUrl.startsWith(`${origin}/`)) {
+      return parseDeepLinkUrl(`${APP_SCHEME}://${APP_HOST}${rawUrl.slice(origin.length)}`);
+    }
+  }
+  return parseDeepLinkUrl(rawUrl);
 }
 
 function resolvePackagedAsset(rawUrl) {
@@ -442,7 +467,8 @@ function legacyMenuTemplate() {
 function installNavigationGuards(window, developmentUrl) {
   const isAllowedNavigation = (rawUrl) => (
     isTrustedAppUrl(rawUrl)
-    || (developmentUrl !== null && rawUrl.startsWith(developmentUrl))
+    || (developmentUrl !== null && isAllowedDevelopmentUrl(rawUrl)
+      && new URL(rawUrl).origin === new URL(developmentUrl).origin)
   );
 
   window.webContents.on('will-navigate', (event, navigationUrl) => {
@@ -548,9 +574,6 @@ async function runSmokeTest(window) {
 }
 
 function createMainWindow() {
-  const developmentUrl = isAllowedDevelopmentUrl(process.env.FLAME_LAB_DEV_SERVER_URL)
-    ? process.env.FLAME_LAB_DEV_SERVER_URL
-    : null;
   const window = new BrowserWindow({
     title: 'Flame Lab',
     width: 1600,
@@ -575,7 +598,7 @@ function createMainWindow() {
   window.webContents.on('did-navigate', (_event, url) => installApplicationMenu(isLegacyEntryUrl(url)));
   // A hash-only loadURL keeps React mounted. Reload so C6 runs before a fresh core.
   window.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-    if (isMainFrame && parseDeepLinkUrl(url) !== null) {
+    if (isMainFrame && parseDeepLinkNavigationUrl(url, developmentUrl) !== null) {
       // Let loadURL finish first, otherwise the reload aborts its navigation promise.
       setImmediate(() => {
         if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.reload();
@@ -633,7 +656,7 @@ function createMainWindow() {
   if (pendingDeepLink !== null) {
     const target = pendingDeepLink;
     pendingDeepLink = null;
-    void window.loadURL(target);
+    void window.loadURL(deepLinkLoadUrl(target, developmentUrl));
   } else if (developmentUrl) {
     const url = new URL(developmentUrl);
     if (APP_ENTRY === 'legacy.html') url.pathname = '/legacy.html';

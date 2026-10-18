@@ -348,6 +348,28 @@ Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tou
 
 **Sortie.** Zéro allocation évitable dans la boucle ; p95 avant/après publié, sans conclusion causale abusive.
 
+## Lot C17 — Remesure du p95 et diagnostic GPU/présentation
+
+**Contexte.**
+- C12 et C16 mesuraient un p95 ≈ 33 ms en M, mais douze serveurs Vite de lots terminés tournaient alors et chargeaient la machine. Ils sont arrêtés depuis le 18/10.
+- Des serveurs d'autres projets de l'utilisateur restent actifs : ne pas les toucher, les relever comme condition de mesure.
+- Le gouverneur règle déjà les sous-pas (anti-spirale 30 fps), et le tier est un budget de cellules.
+
+**Fichiers.** `scripts/refonte/**`, `src/core-app/**` (banc), `docs/refonte/journal/C17.md`, `package.json` (scripts). Si un correctif du cœur est prouvé nécessaire : `src/core/**` autorisé, dans un commit séparé, avec mesure avant/après. **Interdits** : `src/app/**` et le legacy.
+
+**À faire.**
+1. **Remesure** :
+   - `npm run perf:core` (Bois, Torche, Lance-flammes, Bougie ; tier M ; froid et chaud) sur le serveur principal 5199 ou sur un serveur dédié avec cache Vite propre ;
+   - consigner la charge système et la liste des serveurs actifs au moment de la mesure ;
+   - si p95 ≤ 20 ms : conclure, publier et s'arrêter là.
+2. **Sinon, diagnostic** (mode opt-in du banc uniquement, par exemple `core.html?trace=1`) :
+   - horodatages GPU (`trackTimestamp` de three et `resolveTimestampsAsync`) séparant compute et rendu. Ce sont des lectures GPU → CPU : autorisées **uniquement** dans ce mode explicite et à basse fréquence, jamais dans le chemin normal ;
+   - histogramme des intervalles rAF (alternance 16,7 / 33,3 ms ?) et corrélation avec le temps GPU par frame et le nombre de sous-pas ;
+   - expériences A/B par paramètre : raySteps, renderScale, bloom, tier S/M, DPR, taille du canevas, MAX_SUBSTEPS à 1, simulation en pause (rendu seul).
+3. **Conclusion** dans le journal : cause dominante prouvée par les mesures (calcul GPU, rendu, présentation ou compositeur, CPU), avec un tableau. Si un correctif simple est démontré (par exemple un réglage par défaut), l'appliquer dans un commit séparé avec mesure avant/après ; sinon, recommander sans modifier.
+
+**Sortie.** Mesures brutes dans `artifacts/refonte/C17/`, journal avec conditions et conclusions, sans aucune revendication causale non mesurée. Arrêter tout serveur lancé.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.

@@ -11,12 +11,14 @@ import {
   EMPTY_VOLUME_METRICS,
 } from './app-shell/appRuntimeDefaults';
 import { buildAppShellProps } from './app-shell/buildAppShellProps';
+import { useAnnouncedRuntimeStatus } from './app-shell/workshopTransition';
 import {
   loadPlanarControls,
   savePlanarControls,
 } from './components/planarControlPersistence';
 import { DEFAULT_VOLUME_CONTROLS } from './components/volumeControlConfig';
 import type { FlameViewportHandle } from './components/FlameViewport';
+import type { PlanarLabMode } from './components/LiquidLab';
 import type { VolumeFireViewportHandle } from './components/VolumeFireViewport';
 import { parseVolumeBrowserBaselineQuery } from './diagnostics/browserBaseline';
 import { recordRuntimeEvent } from './diagnostics/runtimeProfiler';
@@ -30,6 +32,7 @@ import { usePerformanceScenario } from './hooks/usePerformanceScenario';
 import { useVolumeDiagnosticsController } from './hooks/useVolumeDiagnosticsController';
 import { useVolumeOperationController } from './hooks/useVolumeOperationController';
 import { useVolumeSceneWorkspace } from './hooks/useVolumeSceneWorkspace';
+import { useVolumeWelcome } from './hooks/useVolumeWelcome';
 import { useLookImageComparison } from './hooks/useLookImageComparison';
 import { useWorkbenchChrome } from './hooks/useWorkbenchChrome';
 import { controlsForVolumeQuality } from './hooks/volumeSceneWorkspaceModel';
@@ -41,7 +44,6 @@ import {
   isVolumeQuality,
   type BackendMode,
   type FlameControls,
-  type RuntimeStatus,
   type VolumeControls,
   type VolumeFieldMigrationMode,
   type VolumeQuality,
@@ -104,6 +106,7 @@ const STRUCTURAL_VOLUME_CONTROL_KEYS = new Set<keyof VolumeControls>([
   'collisionSmallCellStabilization',
   'collisionMotionMode',
   'domainWidth',
+  'miniatureDomain',
   'domainHeight',
   'domainDepth',
 ]);
@@ -114,13 +117,24 @@ export function App() {
   const operations = useVolumeOperationController();
   const [backend, setBackend] = useState<BackendMode>('volume3d');
   const [planarControls, setPlanarControls] = useState<FlameControls>(loadPlanarControls);
+  const [planarLabMode, setPlanarLabMode] = useState<PlanarLabMode>('flame');
+  const [liquidResetToken, setLiquidResetToken] = useState(0);
   const [volumeControls, setVolumeControls] = useState<VolumeControls>(() => (
     controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, INITIAL_VOLUME_QUALITY)
   ));
   const [volumeQuality, setVolumeQuality] = useState<VolumeQuality>(INITIAL_VOLUME_QUALITY);
+  const [autoQualityFallback, setAutoQualityFallback] = useState(false);
+  const [allowQualityFallback, setAllowQualityFallback] = useState(true);
   const preferLowQuality = useCallback(() => {
+    setAutoQualityFallback(true);
     setVolumeQuality('low');
     setVolumeControls((controls) => controlsForVolumeQuality(controls, 'low'));
+  }, []);
+  const rememberVolumeQuality = useCallback((quality: VolumeQuality) => {
+    setAutoQualityFallback(false);
+    setAllowQualityFallback(false);
+    if (QUALITY_PINNED_BY_QUERY) return;
+    saveLastVolumeQuality(quality);
   }, []);
   const [volumeRequestedRealism, setVolumeRequestedRealism] = useState<VolumeRealismModelId>(
     DEFAULT_VOLUME_REALISM,
@@ -129,10 +143,7 @@ export function App() {
   const [planarResetToken, setPlanarResetToken] = useState(0);
   const [volumeCaptureToken, setVolumeCaptureToken] = useState(0);
   const [viewportAppearance, setViewportAppearance] = useState<ViewportAppearance>(loadViewportAppearance);
-  const [status, setStatus] = useState<RuntimeStatus>({
-    phase: 'initializing',
-    message: 'Initialisation du GPU…',
-  });
+  const { status, setStatus, holdWorkshopNotice } = useAnnouncedRuntimeStatus();
 
   useEffect(() => {
     const deviceIssue = /GPUDevice perdu|Erreur WebGPU|out of memory|OOM/i.test(status.message);
@@ -151,11 +162,6 @@ export function App() {
     const timer = window.setTimeout(() => savePlanarControls(planarControls), 250);
     return () => window.clearTimeout(timer);
   }, [planarControls]);
-
-  useEffect(() => {
-    if (QUALITY_PINNED_BY_QUERY) return;
-    saveLastVolumeQuality(volumeQuality);
-  }, [volumeQuality]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => saveViewportAppearance(viewportAppearance), 150);
@@ -189,6 +195,7 @@ export function App() {
     setControls: setVolumeControls,
     quality: volumeQuality,
     setQuality: setVolumeQuality,
+    onQualityPreferenceChange: rememberVolumeQuality,
     requestedRealism: volumeRequestedRealism,
     setRequestedRealism: setVolumeRequestedRealism,
     fieldMigrationMode: volumeFieldMigrationMode,
@@ -229,7 +236,7 @@ export function App() {
     key: Key,
     value: VolumeControls[Key],
   ): void => {
-    volumeWorkspace.history.record(`Modifier ${String(key)}`, `control:${String(key)}`, 500);
+    volumeWorkspace.history.record(key === 'flowForces' ? 'Modifier les forces' : `Modifier ${String(key)}`, `control:${String(key)}`, 500);
     if (STRUCTURAL_VOLUME_CONTROL_KEYS.has(key) && volumeControls[key] !== value) {
       recordRuntimeEvent({
         kind: 'control',
@@ -298,7 +305,14 @@ export function App() {
   const workbench = useWorkbenchChrome({
     backend, isVolume, busyAny: operations.busy.any, planarControls, volumeControls,
     volumeWorkspace, updatePlanarControl, updateVolumeControl, setVolumeCaptureToken,
-    setPlanarResetToken, onCompareLookImages: lookImageComparison.run,
+    setPlanarResetToken, setLiquidResetToken, onCompareLookImages: lookImageComparison.run, onCompareTakes: lookImageComparison.takes.show,
+    planarLabMode, setPlanarLabMode, volumeFieldMigrationMode, setStatus, holdWorkshopNotice,
+  });
+  const welcome = useVolumeWelcome({
+    isVolume, status, busy: operations.busy.any, workspace: volumeWorkspace,
+    presentationActive: workbench.presentationActive,
+    enterPresentation: workbench.enterPresentation, exitPresentation: workbench.exitPresentation,
+    dismissOnboarding: workbench.dismissOnboarding, closeHelp: workbench.closeHelp,
   });
   const operationView = { active: operations.activeOperation, busy: operations.busy };
 
@@ -312,6 +326,9 @@ export function App() {
         metricsStore,
         planarControls,
         planarResetToken,
+        planarLabMode,
+        liquidResetToken,
+        setLiquidResetToken,
         volumeControls,
         volumeQuality,
         volumeCaptureToken,
@@ -324,6 +341,7 @@ export function App() {
         performanceScenario,
         viewportAppearance,
         workbench,
+        welcome,
         lookImageComparison,
         createDebugSnapshot,
         setStatus,
@@ -335,7 +353,8 @@ export function App() {
         updatePlanarControl,
         updateVolumeControl,
         onPreferLowQuality: preferLowQuality,
-        allowFallbackLowQuality: !QUALITY_PINNED_BY_QUERY,
+        autoQualityFallback,
+        allowFallbackLowQuality: !QUALITY_PINNED_BY_QUERY && allowQualityFallback,
       })}
     />
   );

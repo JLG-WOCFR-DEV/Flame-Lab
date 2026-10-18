@@ -1,0 +1,13 @@
+# Lot 1.2 — Transition de qualité — 16 octobre 2026
+- Aperçu Foyer statique et flouté dès le chargement différé ; phases affichées jusqu’au premier rendu effectif, sans capture du canvas.
+- État React limité aux textes/indicateurs ; attente CPU de première frame annulée dans le `DisposableScope`, aucune nouvelle ressource WebGPU.
+- Spans `performance.mark/measure` nettoyés, durées publiées dans les 200 événements runtime bornés ; zéro entrée résiduelle dans Chrome.
+- Chrome 1280 × 900, DPR 1, machine partagée/cache chaud : Économe → Fluide, 480 ms avant / 418 ms après, sans attribution causale de gain.
+- Aperçu après : 73 ms (< 300 ms) ; graphe 80 ms, compilation 86 ms, soumission 83 ms, restauration 4 ms, première frame 40 ms.
+- Fenêtres de 10 s : 59,9 fps médians avant/après ; p95 17,6 / 17,5 ms ; intervalles moyens 16,736 / 16,679 ms.
+- Captures avant/après relues sous `artifacts/plan-codex-2026-10-16/1.2/` ; texte non masqué par la bibliothèque après correction de l’empilement.
+- Aucun chemin GPU différé/réutilisé : la transition mesurée est déjà sous 5 s ; démarrage froid de 30 s non reproduit, Electron non rejoué.
+- Refus conservés : accès TS au champ interne remplacé par `hasRenderedFrame`, essai interrompu ; signatures des gardes statiques adaptées sans retirer les contrôles.
+- TypeScript et contrôles backend/volume ciblés PASS ; React Doctor final : aucun diagnostic sur huit fichiers ; échecs/valeurs sync et async des spans vérifiés sur CPU.
+- `npm run validate:project` : PASS avant (1.1) et après ; `typecheck && validate:project` sous Portly `tmp_80099d08`, 685 s, code 0 ; `docs:check` PASS.
+- Rollback : revenir au commit précédent ; mêmes shaders, contrôles sérialisés et ressources GPU, sans aperçu ni spans.

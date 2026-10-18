@@ -1,25 +1,12 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import type { VolumeControls, VolumeEmitterSceneInfo } from '../../types';
-import {
-  resolveEffectLibraryControls,
-  type EffectLibraryEntry,
-} from '../../workbench/effectLibrary';
+import type { VolumeCameraPose, VolumeControls, VolumeEmitterSceneInfo } from '../../types';
+import type { SourceRecipeId } from '../../workbench/sourceRecipes';
+import type { SceneLibraryId } from '../../workbench/sceneLibrary';
+import type { SceneLibraryPreparation } from '../../workbench/sceneLibraryPreparation';
+import { emitterSourcePresentation } from '../../workbench/emitterSourcePresentation';
 import { PanelIcon } from '../ControlPrimitives';
-import { DEFAULT_VOLUME_CONTROLS, VOLUME_PRESETS } from '../volumeControlConfig';
-import { VolumeEffectLibrary } from './VolumeEffectLibrary';
-
-const EFFECT_LIBRARY_BASES = {
-  default: DEFAULT_VOLUME_CONTROLS,
-  torche: VOLUME_PRESETS.Torche,
-  fumee: VOLUME_PRESETS.Fumée,
-} as const;
-
-const LIFECYCLE_LABELS = {
-  off: 'Éteint',
-  igniting: 'Allumage',
-  burning: 'Actif',
-  extinguishing: 'Décroissance',
-} as const;
+import { VolumeLibraryPanel } from './VolumeLibraryPanel';
+import type { EffectLibraryEntry } from '../../workbench/effectLibrary';
 
 const LAYERS_OPEN_KEY = 'flame-lab-layers-open-v1';
 
@@ -34,7 +21,9 @@ const PRIMITIVES: Array<{ shape: PrimitiveShape; label: string }> = [
 ];
 
 export interface VolumeEmitterLayersProps {
+  initiallyCollapsed?:boolean;
   scene: VolumeEmitterSceneInfo;
+  audienceMode?: 'creation' | 'lab';
   onSelect: (emitterId: string) => void;
   onIgnite: (emitterId: string) => void;
   onExtinguish: (emitterId: string) => void;
@@ -45,6 +34,14 @@ export interface VolumeEmitterLayersProps {
   onAddPrimitive: (shape: PrimitiveShape) => void;
   onImportFiles: (files: File[]) => void;
   onApplyEffect?: (controls: VolumeControls) => void;
+  onApplyReference?: (entry: EffectLibraryEntry, controls: VolumeControls) => Promise<boolean>;
+  onApplyFrame?: (frame: Omit<VolumeCameraPose, 'freeFly'>, recipeId?: string) => void;
+  busy?: boolean;
+  emissionEnabled?: boolean;
+  onApplyScene?: (id: SceneLibraryId, preparation?: SceneLibraryPreparation) => Promise<boolean>;
+  onApplySourceRecipe?: (id: SourceRecipeId) => Promise<boolean>;
+  onStartSourceRecipe?: () => void;
+  onStartScene?: () => void;
 }
 
 function loadOpen(): boolean {
@@ -60,6 +57,7 @@ function loadOpen(): boolean {
 
 /** Translucent left overlay: add / pick / ignite emitters. Not a compositing stack. */
 export function VolumeEmitterLayers({
+  initiallyCollapsed=false,
   scene,
   onSelect,
   onIgnite,
@@ -71,14 +69,23 @@ export function VolumeEmitterLayers({
   onAddPrimitive,
   onImportFiles,
   onApplyEffect,
+  onApplyReference,
+  onApplyFrame,
+  busy = false,
+  emissionEnabled = true,
+  onApplyScene,
+  onApplySourceRecipe,
+  onStartSourceRecipe,
+  onStartScene,
 }: VolumeEmitterLayersProps) {
-  const [open, setOpen] = useState(loadOpen);
-  const [activeEffectId, setActiveEffectId] = useState<string | null>(null);
+  const [open, setOpen] = useState(()=>initiallyCollapsed?false:loadOpen());
+  const panelToggleRef = useRef<HTMLButtonElement | null>(null);
+  const focusPanelToggleRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const directoryInputRef = useRef<HTMLInputElement | null>(null);
   const objectMenuRef = useRef<HTMLDetailsElement | null>(null);
   const objectMenuSummaryRef = useRef<HTMLElement | null>(null);
-  const full = scene.emitters.length >= scene.maxEmitters;
+  const full = busy || scene.emitters.length >= scene.maxEmitters;
 
   useEffect(() => {
     try {
@@ -86,27 +93,34 @@ export function VolumeEmitterLayers({
     } catch {
       /* ignore */
     }
+    if (focusPanelToggleRef.current) {
+      panelToggleRef.current?.focus({ preventScroll: true });
+      focusPanelToggleRef.current = false;
+    }
   }, [open]);
+
+  const togglePanel = (nextOpen: boolean) => {
+    focusPanelToggleRef.current = true;
+    setOpen(nextOpen);
+  };
+
+  const startSourceRecipe = () => {
+    if (busy || !onStartSourceRecipe) return;
+    onStartSourceRecipe();
+    togglePanel(false);
+  };
 
   const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const files = [...(event.currentTarget.files ?? [])];
     event.currentTarget.value = '';
     if (objectMenuRef.current) objectMenuRef.current.open = false;
-    if (files.length > 0) onImportFiles(files);
+    if (!busy && files.length > 0) onImportFiles(files);
   };
 
   const runObjectAction = (action: () => void) => {
+    if (busy) return;
     if (objectMenuRef.current) objectMenuRef.current.open = false;
     action();
-  };
-
-  const applyLibraryEntry = (entry: EffectLibraryEntry) => {
-    if (!onApplyEffect) return;
-    setActiveEffectId(entry.id);
-    onApplyEffect(resolveEffectLibraryControls(entry, EFFECT_LIBRARY_BASES));
-    if (scene.emitters.length === 0 && entry.spawn === 'ground-flame') {
-      onAddGroundFlame();
-    }
   };
 
   if (!open) {
@@ -114,15 +128,16 @@ export function VolumeEmitterLayers({
       <aside className="volume-layers volume-layers--collapsed">
         <button
           type="button"
+          ref={panelToggleRef}
           className="volume-layers__chip"
           aria-expanded={false}
           aria-controls="volume-layers-panel"
-          aria-label={`Afficher les effets, ${scene.emitters.length} sur ${scene.maxEmitters}`}
-          data-tip="Afficher la bibliothèque d’effets"
-          onClick={() => setOpen(true)}
+          aria-label={`Afficher la bibliothèque, ${scene.emitters.length} sur ${scene.maxEmitters}`}
+          data-tip="Afficher la bibliothèque"
+          onClick={() => togglePanel(true)}
         >
           <PanelIcon name="flame" size={14} />
-          <span>Effets</span>
+          <span>Bibliothèque</span>
           <small>{scene.emitters.length}/{scene.maxEmitters}</small>
         </button>
       </aside>
@@ -133,23 +148,26 @@ export function VolumeEmitterLayers({
     <aside className={`volume-layers${onApplyEffect ? ' volume-layers--library' : ''}`} id="volume-layers-panel" aria-label="Scène — objets et émetteurs">
       <header className="volume-layers__header">
         <div>
-          <h2>Effets</h2>
+          <h2>Bibliothèque</h2>
           <p>{scene.emitters.length}/{scene.maxEmitters} objets</p>
         </div>
         <button
           type="button"
           className="text-button"
+          ref={panelToggleRef}
           aria-expanded={true}
           aria-controls="volume-layers-panel"
-          onClick={() => setOpen(false)}
+          onClick={() => togglePanel(false)}
         >
           Masquer
         </button>
       </header>
 
-      {onApplyEffect && (
-        <VolumeEffectLibrary activeId={activeEffectId} onApply={applyLibraryEntry} />
-      )}
+      {onApplyEffect && <VolumeLibraryPanel scene={scene} busy={busy}
+        emissionEnabled={emissionEnabled} onExtinguish={onExtinguish}
+        onApplyEffect={onApplyEffect} onApplyReference={onApplyReference} onApplyFrame={onApplyFrame} onAddGroundFlame={onAddGroundFlame}
+        onApplyScene={onApplyScene} onStartScene={onStartScene}
+        onApplySourceRecipe={onApplySourceRecipe} onStartSourceRecipe={onStartSourceRecipe ? startSourceRecipe : undefined} />}
 
       <input
         ref={fileInputRef}
@@ -236,32 +254,34 @@ export function VolumeEmitterLayers({
 
       <div className="emitter-instance-list" aria-label="Objets et émetteurs actifs">
         {scene.emitters.map((item) => {
-          const burning = item.lifecycle === 'burning' || item.lifecycle === 'igniting';
+          const source = emitterSourcePresentation(item);
+          const burning = source.burning;
           return (
             <article
               className="emitter-instance"
               data-selected={item.id === scene.selectedEmitterId}
               key={item.id}
             >
-              <button className="emitter-instance__select" type="button" onClick={() => onSelect(item.id)}>
+              <button className="emitter-instance__select" type="button" disabled={busy} onClick={() => onSelect(item.id)}>
                 <span className="emitter-instance__index">{item.slot + 1}</span>
                 <span>
                   <strong>{item.model.name}</strong>
-                  <small>{item.allocatedSampleCount.toLocaleString('fr-FR')} pts</small>
+                  <small>{source.meta}</small>
                 </span>
-                <span className="lifecycle-badge" data-state={item.lifecycle}>
-                  {LIFECYCLE_LABELS[item.lifecycle]}
+                <span className="lifecycle-badge" data-state={source.state}>
+                  {source.label}
                 </span>
               </button>
               <div className="emitter-instance__actions">
                 <button
                   type="button"
-                  data-tip={burning ? 'Couper la source VFX' : 'Allumer'}
-                  aria-label={burning ? 'Couper la source VFX' : 'Allumer'}
+                  data-tip={source.action}
+                  aria-label={source.action}
+                  disabled={busy || source.ignitionUnavailable}
                   onClick={() => (burning ? onExtinguish(item.id) : onIgnite(item.id))}
                 >
                   <PanelIcon name={burning ? 'flame-off' : 'flame'} size={12} />
-                  <span className="visually-hidden">{burning ? 'Couper la source VFX' : 'Allumer'}</span>
+                  <span className="visually-hidden">{source.action}</span>
                 </button>
                 <button
                   type="button"
@@ -276,6 +296,7 @@ export function VolumeEmitterLayers({
                 <button
                   type="button"
                   className="remove-button"
+                  disabled={busy}
                   data-tip="Retirer"
                   aria-label="Retirer"
                   onClick={() => onRemove(item.id)}

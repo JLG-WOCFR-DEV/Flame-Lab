@@ -1,0 +1,53 @@
+import type { CameraPose } from '../../core/FlameCore.ts';
+import { createSceneDocument, validateSceneDocument, type SceneDocument } from '../../core/persistence/index.ts';
+import type { PresetId } from '../../core/presets.ts';
+import { GRID_TIERS, type GridTier } from '../../core/sim/gridSpec.ts';
+import type { Vec3 } from '../../core/sim/emitters.ts';
+
+export type StudioSceneId = 'piece' | 'bougie';
+export interface StudioScene {
+  readonly id: StudioSceneId;
+  readonly label: string;
+  readonly description: string;
+  readonly asset: string;
+  readonly preset: PresetId;
+  readonly scale: Vec3;
+  readonly position: Vec3;
+  readonly camera: CameraPose;
+}
+
+/** Transform rationale and limits: README.md alongside this catalogue. */
+export const STUDIO_SCENES: readonly StudioScene[] = [
+  { id: 'piece', label: 'Pièce avec cheminée', description: 'Feu de bois visuel, hotte creuse et conduit ouvert à travers le plafond.',
+    asset: '/scene-library/piece-v2.gltf', preset: 'bois', scale: [0.45, 0.45, 0.45], position: [-0.81, -0.054, 0.5625],
+    camera: { position: [0.65, 1.2, 3.3], target: [-0.45, 0.58, 0.25], fov: 48 } },
+  { id: 'bougie', label: 'Bougie sur table', description: 'Une flamme calme sur une table en bois.',
+    asset: '/scene-library/bougie-v1.gltf', preset: 'bougie', scale: [0.11, 0.088, 0.11], position: [0, 0, 0],
+    camera: { position: [0.21, 0.14, 0.3], target: [0, 0.055, 0], fov: 38 } },
+];
+
+export function getStudioScene(id: string | null): StudioScene | null {
+  return STUDIO_SCENES.find((scene) => scene.id === id) ?? null;
+}
+
+/** The id lives in the query only; C6's document remains version 1. */
+export function studioSceneUrl(baseUrl: string, scene: StudioScene | null, preset: PresetId, tier: GridTier): string {
+  const url = new URL(baseUrl);
+  if (scene) url.searchParams.set('scene', scene.id);
+  else url.searchParams.delete('scene');
+  url.searchParams.set('preset', scene?.preset ?? preset);
+  url.searchParams.set('tier', tier);
+  url.hash = '';
+  return url.href;
+}
+
+/** Explicit ?scene wins over autosave; a compatible shared C6 link keeps its overrides/camera. */
+export function admitStudioScene(url: string, fallback: SceneDocument): { document: SceneDocument; scene: StudioScene | null; message: string } {
+  const parsed = new URL(url);
+  const id = parsed.searchParams.get('scene');
+  const scene = getStudioScene(id);
+  if (!scene) return { document: fallback, scene: null, message: id === null ? '' : 'Scène inconnue. Recette visuelle chargée.' };
+  if (parsed.hash && fallback.preset === scene.preset) return { document: fallback, scene, message: '' };
+  const tier = GRID_TIERS.find((entry) => entry === parsed.searchParams.get('tier')) ?? fallback.tier;
+  return { document: validateSceneDocument({ ...createSceneDocument(scene.preset, tier), camera: scene.camera }), scene, message: '' };
+}

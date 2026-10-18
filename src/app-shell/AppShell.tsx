@@ -6,6 +6,7 @@ import { WorkbenchProfilerDrawer } from '../components/WorkbenchProfilerDrawer';
 import { WorkbenchStatusStrip } from '../components/WorkbenchStatusStrip';
 import { CommandPalette, type CommandPaletteItem } from '../components/CommandPalette';
 import { WorkbenchOnboarding } from '../components/WorkbenchOnboarding';
+import { SceneBundleImportDialog, SceneImportFocusReturn } from '../components/SceneBundleImportDialog';
 import type { RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
 import type { GpuPassProfileReport } from '../diagnostics/gpuPassProfiler';
@@ -24,10 +25,33 @@ const LookImageComparisonDialog = lazy(async () => {
   return { default: module.LookImageComparisonDialog };
 });
 
+const TakeComparisonDialog = lazy(async () => {
+  const module = await import('../components/TakeComparisonDialog');
+  return { default: module.TakeComparisonDialog };
+});
+
 const PerformanceHud = lazy(async () => {
   const module = await import('../components/PerformanceHud');
   return { default: module.PerformanceHud };
 });
+
+function AppComparisonDialogs({ lookImageComparison }: { lookImageComparison: LookImageComparisonController }) {
+  return <>
+      {lookImageComparison.takes.open && <Suspense fallback={null}><TakeComparisonDialog controller={lookImageComparison.takes} /></Suspense>}
+      {(lookImageComparison.open || lookImageComparison.error) && (
+        <Suspense fallback={null}>
+          <LookImageComparisonDialog
+            open={lookImageComparison.open}
+            error={lookImageComparison.error}
+            result={lookImageComparison.result}
+            onClose={lookImageComparison.close}
+            onDownloadPngs={lookImageComparison.downloadPngs}
+            onDownloadSidecar={lookImageComparison.downloadSidecar}
+          />
+        </Suspense>
+      )}
+  </>;
+}
 
 export interface AppShellProps {
   viewport: AppViewportStageProps;
@@ -59,6 +83,8 @@ export interface AppShellProps {
   help: {
     open: boolean;
     onClose: () => void;
+    onReplayOnboarding: () => void;
+    onReplayWelcome?: () => void;
   };
   lookImageComparison: LookImageComparisonController;
   profilerDrawer: {
@@ -95,6 +121,7 @@ export function AppShell({
       data-audience={appBar.audienceMode}
       data-density={appBar.density}
       data-presentation={appBar.presentationActive ? 'true' : 'false'}
+      data-liquid-mode={!appBar.isVolume && viewport.planarLabMode === 'liquid' ? 'true' : 'false'}
     >
       <WorkbenchAppBar {...appBar} />
       <div className="app-shell__body">
@@ -137,25 +164,36 @@ export function AppShell({
         audienceMode={appBar.audienceMode}
       />
       {onboarding?.open && (
-        <WorkbenchOnboarding onDismiss={onboarding.onDismiss} />
+        <WorkbenchOnboarding
+          key={appBar.isVolume ? 'volume' : viewport.planarLabMode}
+          workshop={appBar.isVolume ? 'volume' : viewport.planarLabMode}
+          onDismiss={onboarding.onDismiss}
+        />
       )}
       {help.open && (
         <Suspense fallback={null}>
-          <WorkbenchHelpDialog open onClose={help.onClose} />
-        </Suspense>
-      )}
-      {(lookImageComparison.open || lookImageComparison.error) && (
-        <Suspense fallback={null}>
-          <LookImageComparisonDialog
-            open={lookImageComparison.open}
-            error={lookImageComparison.error}
-            result={lookImageComparison.result}
-            onClose={lookImageComparison.close}
-            onDownloadPngs={lookImageComparison.downloadPngs}
-            onDownloadSidecar={lookImageComparison.downloadSidecar}
+          <WorkbenchHelpDialog
+            open
+            workshop={appBar.isVolume ? 'volume' : viewport.planarLabMode}
+            onClose={help.onClose}
+            onReplayOnboarding={help.onReplayOnboarding}
+            onReplayWelcome={help.onReplayWelcome}
           />
         </Suspense>
       )}
+      <AppComparisonDialogs lookImageComparison={lookImageComparison} />
+      {controls.volume.workspace.state.importPreview && (
+        <SceneBundleImportDialog
+          key={controls.volume.workspace.state.importPreview.operationId}
+          preview={controls.volume.workspace.state.importPreview}
+          onConfirm={(id, choice, transfer) => { void controls.volume.workspace.actions.confirmSceneImport(id, choice, transfer); }}
+          onCancel={controls.volume.workspace.actions.cancelSceneImport}
+        />
+      )}
+      <SceneImportFocusReturn
+        preview={controls.volume.workspace.state.importPreview}
+        busy={controls.operation.active !== null}
+      />
       <CommandPalette
         open={commandPalette.open}
         commands={commandPalette.commands}

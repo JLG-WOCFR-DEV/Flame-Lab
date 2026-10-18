@@ -131,7 +131,7 @@ function CommandPaletteDialog({
           className="command-palette__input"
           type="search"
           value={query}
-          placeholder="Allumer, pause, qualité, labo, profiler…"
+          placeholder="Rechercher une action ou un atelier…"
           aria-label="Rechercher une commande"
           autoComplete="off"
           spellCheck={false}

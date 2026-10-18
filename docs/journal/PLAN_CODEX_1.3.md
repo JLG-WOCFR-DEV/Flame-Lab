@@ -1,0 +1,15 @@
+# Lot 1.3 — Accueil Foyer de bois — 16 octobre 2026
+- Première visite : chargement `bois` par le chemin existant, caméra de la scène, Présentation, puis lancement après 500 ms ; timeline VFX inchangée.
+- Carte non modale : Lance-flammes, Arroser, Explorer ; focus sur le premier outil, pas d’emoji ni de panneau technique.
+- Les outils de l’accueil fonctionnent en Présentation ; Présentation ordinaire passive, helper pur et tests conservés.
+- Clé `flame-lab-welcome-seen-v1` distincte ; visites suivantes : restauration via l’action existante si une sauvegarde locale existe, sans carte.
+- Exclusion automatique de toutes les URL qualité/campagne/baseline/autorun ; « Revoir l’accueil » dans le Guide.
+- Chrome 1280 × 900, DPR 1 : allumage à +1,54 s après première image ; capture à +3 s relue. Dernier passage : première image à 1,75 s, allumage à 3,28 s depuis navigation en dev ; cible produit globale <3 s non qualifiée.
+- Fenêtre finale de 10 s : 59,9 fps médians, p95 18,7 ms, moyenne 16,684 ms ; machine partagée. Deux passages antérieurs : p95 17,6 ms.
+- Parcours réel PASS : première visite, deux outils, Explorer, sauvegarde, reload/restauration et rejeu Guide ; aucune erreur de page.
+- Autorun quick Safe réduit : `conditional-go`, zéro erreur/runtime issue, restauration de « Flamme au sol », aucune clé accueil écrite ; calibration historique inchangée.
+- Préférence, exclusions, présentation et architecture CPU PASS ; TypeScript PASS ; signatures des anciens gardes adaptées à l’exception explicite d’accueil.
+- Fermeture liée à l’action de sortie de Présentation, écouteur nettoyé ; revenir ensuite en Présentation ne rouvre pas la carte. React Doctor final : aucun diagnostic.
+- `typecheck && validate:project` final PASS sous Portly `tmp_0c86a5ed` (169 s, code 0), avant PASS au lot 1.2 ; `docs:check` PASS.
+- Scène par défaut sérialisée, formats et shaders inchangés ; restauration logique, pas une continuation des champs GPU ni du stock bois.
+- Rollback : revenir au commit précédent ; la clé d’accueil ne contient ni scène ni asset. Grain, silhouette et look attendent les phases 2–3.

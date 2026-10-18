@@ -1,0 +1,930 @@
+/**
+ * Flame Core v2 GPU solver (Three.js r185 TSL compute).
+ *
+ * One `step(dt)` encodes, in order:
+ *   curl(velA)                      → curl
+ *   advectScalars(scalA, velA)      → scalB            (RK2 semi-Lagrangian)
+ *   [maccormack(scalA, scalB)]      → scalC            (bounded, optional)
+ *   react(scalB|C)                  → scalA            (sources, combustion, cooling)
+ *   advectVelocity(velA, curl, scalA) → velB           (buoyancy, confinement, turbulence, brushes)
+ *   divergence(velB, scalA)         → rhs₀             (minus expansion source)
+ *   V-cycle(s) on pressure          → q₀ in pA₀        (warm-started)
+ *   project(velB, pA₀)              → velA
+ * Every field ends a step where it started; no ping-pong bookkeeping on CPU.
+ *
+ * Mirrors: combustion.ts (react), multigrid.ts (smooth/residual/restrict/
+ * prolong/boundaries). Keep them in lockstep.
+ *
+ * Invariants: no GPU→CPU readback, no allocation per step, explicit
+ * dispose(), all toggles are uniforms or CPU dispatch choices.
+ */
+import * as THREE from 'three/webgpu';
+import {
+  Fn,
+  abs,
+  cross,
+  exp,
+  float,
+  floor,
+  instanceIndex,
+  int,
+  uvec3,
+  ivec3,
+  length,
+  max,
+  min,
+  mix,
+  pow,
+  select,
+  smoothstep,
+  texture3D,
+  textureStore,
+  uniform,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, SOOT_MAX, SOOT_OXIDATION_GATE_WIDTH, type CombustionParams } from './combustion.ts';
+import { BRUSH_VEC4_COUNT, MAX_BRUSHES, packBrushes, type FlameBrush } from './emitters.ts';
+import { DEFAULT_VCYCLE, SOLID_CELL, coarseSweepsFor, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
+import type { GridSpec } from './gridSpec.ts';
+import { NOISE_SIZE, createNoiseVolumeData } from '../noise.ts';
+
+/** TSL nodes are dynamically typed in r185; keep `any` confined to this alias. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Node = any;
+
+export interface FlowParams {
+  /** Upward acceleration per unit heat (m/s²). */
+  buoyancy: number;
+  /** Downward acceleration per unit soot (m/s²). */
+  sootWeight: number;
+  /** Vorticity confinement ε (dimensionless, scaled by h). */
+  vorticity: number;
+  /** Extra confinement factor inside hot gas. */
+  vorticityFlameBoost: number;
+  /** Turbulence acceleration (m/s²) inside hot gas. */
+  turbulence: number;
+  /** Turbulence noise frequency (1/m). */
+  turbulenceScale: number;
+  /** Upward scroll of the turbulence pattern (m/s). */
+  turbulenceRise: number;
+  /** Velocity drag (1/s). */
+  drag: number;
+  /** Constant wind acceleration (m/s²). */
+  wind: [number, number, number];
+}
+
+export const DEFAULT_FLOW: FlowParams = {
+  buoyancy: 5.5,
+  sootWeight: 0.6,
+  vorticity: 0.35,
+  vorticityFlameBoost: 1.5,
+  turbulence: 5,
+  turbulenceScale: 3,
+  turbulenceRise: 0.8,
+  drag: 0.15,
+  wind: [0, 0, 0],
+};
+
+const COMBUSTION_KEYS = Object.keys(DEFAULT_COMBUSTION) as (keyof CombustionParams)[];
+const FLOW_SCALAR_KEYS = Object.keys(DEFAULT_FLOW).filter((key) => key !== 'wind') as Exclude<keyof FlowParams, 'wind'>[];
+
+export interface FlameSolverOptions {
+  renderer: THREE.WebGPURenderer;
+  grid: GridSpec;
+  /** World position of the domain floor centre. */
+  floorCenter?: [number, number, number];
+  boundary?: BoundaryFlags;
+  schedule?: VCycleSchedule;
+  /** V-cycles per step (1 interactive, 2 for stills). */
+  pressureCycles?: number;
+  /** Bounded MacCormack on scalars (sharper fronts, +1 pass). */
+  maccormack?: boolean;
+}
+
+interface LevelTextures {
+  level: MultigridLevel;
+  /** Level dims as a uniform (Vector3) so every level shares one WGSL program. */
+  dims: Node;
+  /** h² of the level as a uniform. */
+  h2: Node;
+  a: THREE.Storage3DTexture;
+  b: THREE.Storage3DTexture;
+  rhs: THREE.Storage3DTexture;
+  solid: THREE.Storage3DTexture;
+}
+
+type ConstDims = readonly [number, number, number];
+/** Constant dims (fine grid) or a Vector3 uniform node (multigrid level). */
+type Dims = ConstDims | Node;
+const isConstDims = (dims: Dims): dims is ConstDims => Array.isArray(dims);
+
+interface BrushSlot {
+  v: Node[];
+}
+
+export class FlameSolver {
+  readonly grid: GridSpec;
+  readonly levels: readonly MultigridLevel[];
+
+  /** Final fields of the last step, sampled by the renderer. */
+  readonly velocity: THREE.Storage3DTexture;
+  readonly scalars: THREE.Storage3DTexture;
+  /** R8 obstacle occupancy (1 = solid), linear-filtered for the renderer. */
+  readonly solidMask: THREE.Data3DTexture;
+  readonly noise: THREE.Data3DTexture;
+
+  readonly uniforms: {
+    time: Node; dt: Node; h: Node; origin: Node; worldSize: Node;
+    topOpen: Node; sidesOpen: Node;
+  };
+
+  combustion: CombustionParams = { ...DEFAULT_COMBUSTION };
+  flow: FlowParams = { ...DEFAULT_FLOW, wind: [...DEFAULT_FLOW.wind] };
+  pressureCycles: number;
+  maccormack: boolean;
+  simulationTime = 0;
+
+  private readonly renderer: THREE.WebGPURenderer;
+  private readonly schedule: VCycleSchedule;
+  private readonly owned: { dispose(): void }[] = [];
+  private readonly velB: THREE.Storage3DTexture;
+  private readonly scalB: THREE.Storage3DTexture;
+  private readonly scalC: THREE.Storage3DTexture;
+  private readonly curl: THREE.Storage3DTexture;
+  private readonly pressure: LevelTextures[];
+  private readonly combustionUniforms: Record<keyof CombustionParams, Node>;
+  private readonly flowUniforms: Record<Exclude<keyof FlowParams, 'wind'>, Node> & { wind: Node };
+  private readonly brushSlots: BrushSlot[];
+  private readonly packedBrushes = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4);
+  /** r185 compute() encodes/submits synchronously after renderer initialization. */
+  private readonly stepBatch: Node[] = [];
+  private brushes: readonly FlameBrush[] = [];
+  private solidDirty = true;
+  private clearPending = true;
+  private disposed = false;
+
+  private readonly passes: {
+    clear: Node[];
+    solid: Node[];
+    curl: Node;
+    advectScalars: Node;
+    maccormack: Node;
+    reactFromB: Node;
+    reactFromC: Node;
+    advectVelocity: Node;
+    divergence: Node;
+    vCycle: Node[];
+    project: Node;
+  };
+
+  constructor(options: FlameSolverOptions) {
+    this.renderer = options.renderer;
+    this.grid = options.grid;
+    this.schedule = options.schedule ?? DEFAULT_VCYCLE;
+    validateSchedule(this.schedule);
+    this.pressureCycles = Math.max(1, Math.round(options.pressureCycles ?? 1));
+    this.maccormack = options.maccormack ?? true;
+    this.levels = planMultigridLevels(this.grid.dims);
+
+    const [nx, ny, nz] = this.grid.dims;
+    this.velocity = this.storage('core/velocity-a', this.grid.dims, 'vector');
+    this.velB = this.storage('core/velocity-b', this.grid.dims, 'vector');
+    this.scalars = this.storage('core/scalars-a', this.grid.dims, 'vector');
+    this.scalB = this.storage('core/scalars-b', this.grid.dims, 'vector');
+    this.scalC = this.storage('core/scalars-c', this.grid.dims, 'vector');
+    this.curl = this.storage('core/curl', this.grid.dims, 'vector');
+    this.pressure = this.levels.map((level, index) => ({
+      level,
+      a: this.storage(`core/pressure-a-${index}`, level.dims, 'scalar'),
+      b: this.storage(`core/pressure-b-${index}`, level.dims, 'scalar'),
+      rhs: this.storage(`core/rhs-${index}`, level.dims, 'scalar'),
+      solid: this.storage(`core/solid-${index}`, level.dims, 'scalar'),
+      dims: uniform(new THREE.Vector3(...level.dims)),
+      h2: uniform((this.grid.cellSize * level.spacingScale) ** 2),
+    }));
+
+    this.solidMask = new THREE.Data3DTexture(new Uint8Array(nx * ny * nz), nx, ny, nz);
+    this.solidMask.name = 'core/solid-mask';
+    this.solidMask.format = THREE.RedFormat;
+    this.solidMask.type = THREE.UnsignedByteType;
+    this.solidMask.minFilter = THREE.LinearFilter;
+    this.solidMask.magFilter = THREE.LinearFilter;
+    this.solidMask.unpackAlignment = 1;
+    this.solidMask.needsUpdate = true;
+    this.owned.push(this.solidMask);
+
+    this.noise = new THREE.Data3DTexture(createNoiseVolumeData(), NOISE_SIZE, NOISE_SIZE, NOISE_SIZE);
+    this.noise.name = 'core/noise';
+    this.noise.format = THREE.RGBAFormat;
+    this.noise.type = THREE.UnsignedByteType;
+    this.noise.minFilter = THREE.LinearFilter;
+    this.noise.magFilter = THREE.LinearFilter;
+    this.noise.wrapS = THREE.RepeatWrapping;
+    this.noise.wrapT = THREE.RepeatWrapping;
+    this.noise.wrapR = THREE.RepeatWrapping;
+    this.noise.needsUpdate = true;
+    this.owned.push(this.noise);
+
+    const floor = options.floorCenter ?? [0, 0, 0];
+    const boundary = options.boundary ?? { topOpen: 1, sidesOpen: 1 };
+    this.uniforms = {
+      time: uniform(0),
+      dt: uniform(1 / 60),
+      h: uniform(this.grid.cellSize),
+      origin: uniform(new THREE.Vector3(
+        floor[0] - this.grid.worldSize[0] / 2,
+        floor[1],
+        floor[2] - this.grid.worldSize[2] / 2,
+      )),
+      worldSize: uniform(new THREE.Vector3(...this.grid.worldSize)),
+      topOpen: uniform(boundary.topOpen),
+      sidesOpen: uniform(boundary.sidesOpen),
+    };
+    this.combustionUniforms = Object.fromEntries(
+      Object.entries(this.combustion).map(([key, value]) => [key, uniform(value)]),
+    ) as Record<keyof CombustionParams, Node>;
+    const { wind, ...scalarFlow } = this.flow;
+    this.flowUniforms = {
+      ...(Object.fromEntries(Object.entries(scalarFlow).map(([key, value]) => [key, uniform(value)])) as Record<Exclude<keyof FlowParams, 'wind'>, Node>),
+      wind: uniform(new THREE.Vector3(...wind)),
+    };
+    this.brushSlots = Array.from({ length: MAX_BRUSHES }, () => ({
+      v: Array.from({ length: BRUSH_VEC4_COUNT }, () => uniform(new THREE.Vector4())),
+    }));
+
+    this.passes = this.buildPasses();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Public API
+  // ---------------------------------------------------------------------------
+
+  /** World-space box of the simulation (min corner, size). */
+  get bounds(): { min: THREE.Vector3; size: THREE.Vector3 } {
+    return { min: this.uniforms.origin.value.clone(), size: this.uniforms.worldSize.value.clone() };
+  }
+
+  setBrushes(brushes: readonly FlameBrush[]): void {
+    if (brushes.length > MAX_BRUSHES) throw new RangeError(`Au plus ${MAX_BRUSHES} brosses.`);
+    this.brushes = brushes;
+  }
+
+  setCombustion(patch: Partial<CombustionParams>): void {
+    this.combustion = { ...this.combustion, ...patch };
+  }
+
+  setFlow(patch: Partial<FlowParams>): void {
+    this.flow = { ...this.flow, ...patch, wind: [...(patch.wind ?? this.flow.wind)] as [number, number, number] };
+  }
+
+  setBoundary(flags: BoundaryFlags): void {
+    this.uniforms.topOpen.value = flags.topOpen;
+    this.uniforms.sidesOpen.value = flags.sidesOpen;
+  }
+
+  /**
+   * Replace the obstacle occupancy (x-fastest, 0…255). The multigrid solid
+   * hierarchy is rebuilt on the next step, never per frame otherwise.
+   */
+  setSolidMask(data: Uint8Array): void {
+    if (data.length !== this.grid.cellCount) {
+      throw new RangeError(`Masque solide : ${data.length} valeurs pour ${this.grid.cellCount} cellules.`);
+    }
+    (this.solidMask.image.data as Uint8Array).set(data);
+    this.solidMask.needsUpdate = true;
+    this.solidDirty = true;
+  }
+
+  /** Zero every field on the next step (scene reset). */
+  reset(): void {
+    this.clearPending = true;
+    this.simulationTime = 0;
+  }
+
+  /** Clear fields and pressure now, without stepping or changing simulated time. */
+  clearNow(): void {
+    if (this.disposed) throw new Error('FlameSolver détruit.');
+    this.renderer.compute(this.passes.clear);
+    this.clearPending = false;
+  }
+
+  /**
+   * Every compute pass the solver may encode, with uniforms synced for `dt`,
+   * so a host can compile all pipelines up front (computeAsync). Running
+   * them leaves scratch values: call reset() afterwards.
+   */
+  warmupPasses(dt: number): Node[] {
+    this.syncUniforms(dt);
+    const p = this.passes;
+    return [
+      ...p.clear, ...p.solid, p.curl, p.advectScalars, p.maccormack,
+      p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
+    ];
+  }
+
+  /** Number of compute dispatches one step encodes with current options. */
+  get dispatchesPerStep(): number {
+    return 6 + (this.maccormack ? 1 : 0) + this.pressureCycles * this.passes.vCycle.length;
+  }
+
+  /** Encode one fixed simulation step. */
+  step(dt: number): void {
+    if (this.disposed) throw new Error('FlameSolver détruit.');
+    this.syncUniforms(dt);
+    const batch = this.stepBatch;
+    let count = 0;
+    if (this.clearPending) {
+      for (let i = 0; i < this.passes.clear.length; i += 1) batch[count++] = this.passes.clear[i];
+      this.clearPending = false;
+    }
+    if (this.solidDirty) {
+      for (let i = 0; i < this.passes.solid.length; i += 1) batch[count++] = this.passes.solid[i];
+      this.solidDirty = false;
+    }
+    batch[count++] = this.passes.curl;
+    batch[count++] = this.passes.advectScalars;
+    if (this.maccormack) {
+      batch[count++] = this.passes.maccormack;
+      batch[count++] = this.passes.reactFromC;
+    } else batch[count++] = this.passes.reactFromB;
+    batch[count++] = this.passes.advectVelocity;
+    batch[count++] = this.passes.divergence;
+    for (let cycle = 0; cycle < this.pressureCycles; cycle += 1) {
+      for (let i = 0; i < this.passes.vCycle.length; i += 1) batch[count++] = this.passes.vCycle[i];
+    }
+    batch[count++] = this.passes.project;
+    batch.length = count;
+    this.renderer.compute(batch);
+    this.simulationTime += dt;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const resource of this.owned.splice(0)) resource.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Internals
+  // ---------------------------------------------------------------------------
+
+  private storage(name: string, dims: readonly [number, number, number], kind: 'vector' | 'scalar'): THREE.Storage3DTexture {
+    const texture = new THREE.Storage3DTexture(dims[0], dims[1], dims[2]);
+    texture.name = name;
+    if (kind === 'scalar') {
+      // r32float: storage-capable in core WebGPU, not filterable → texel loads only.
+      texture.format = THREE.RedFormat;
+      texture.type = THREE.FloatType;
+      texture.minFilter = THREE.NearestFilter;
+      texture.magFilter = THREE.NearestFilter;
+    } else {
+      texture.format = THREE.RGBAFormat;
+      texture.type = THREE.HalfFloatType;
+      texture.minFilter = THREE.LinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+    }
+    texture.wrapS = THREE.ClampToEdgeWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.wrapR = THREE.ClampToEdgeWrapping;
+    this.owned.push(texture);
+    return texture;
+  }
+
+  private syncUniforms(dt: number): void {
+    this.uniforms.dt.value = dt;
+    this.uniforms.time.value = this.simulationTime;
+    for (let i = 0; i < COMBUSTION_KEYS.length; i += 1) {
+      const key = COMBUSTION_KEYS[i];
+      this.combustionUniforms[key].value = this.combustion[key];
+    }
+    for (let i = 0; i < FLOW_SCALAR_KEYS.length; i += 1) {
+      const key = FLOW_SCALAR_KEYS[i];
+      this.flowUniforms[key].value = this.flow[key];
+    }
+    const wind = this.flow.wind;
+    this.flowUniforms.wind.value.set(wind[0], wind[1], wind[2]);
+    const packed = packBrushes(this.brushes, dt, this.packedBrushes);
+    for (let s = 0; s < this.brushSlots.length; s += 1) {
+      const slot = this.brushSlots[s];
+      for (let k = 0; k < slot.v.length; k += 1) {
+        const o = (s * BRUSH_VEC4_COUNT + k) * 4;
+        slot.v[k].value.set(packed[o], packed[o + 1], packed[o + 2], packed[o + 3]);
+      }
+    }
+  }
+
+  private buildPasses(): FlameSolver['passes'] {
+    const fine = this.pressure[0];
+    const vCycle: Node[] = [];
+    const last = this.pressure.length - 1;
+    const sweeps = (level: number, count: number, startInA: boolean) => {
+      let inA = startInA;
+      for (let i = 0; i < count; i += 1) {
+        vCycle.push(inA ? this.smoothPass(level, 'ab') : this.smoothPass(level, 'ba'));
+        inA = !inA;
+      }
+    };
+    // Smoothing kernels are cached per level/direction inside smoothPass.
+    for (let l = 0; l < last; l += 1) {
+      sweeps(l, this.schedule.preSmooth, true);
+      vCycle.push(this.residualPass(l), this.restrictPass(l));
+    }
+    sweeps(last, coarseSweepsFor(this.pressure[last].level.dims, this.schedule.coarseSmooth), true);
+    for (let l = last - 1; l >= 0; l -= 1) {
+      vCycle.push(this.prolongPass(l));
+      sweeps(l, this.schedule.postSmooth, false);
+    }
+
+    return {
+      clear: this.clearPasses(),
+      solid: [this.solidLevelZeroPass(), ...this.pressure.slice(1).map((_, i) => this.restrictSolidPass(i))],
+      curl: this.curlPass(),
+      advectScalars: this.advectScalarsPass(),
+      maccormack: this.maccormackPass(),
+      reactFromB: this.reactPass(this.scalB, 'core/react-b'),
+      reactFromC: this.reactPass(this.scalC, 'core/react-c'),
+      advectVelocity: this.advectVelocityPass(),
+      divergence: this.divergencePass(fine.rhs),
+      vCycle,
+      project: this.projectPass(fine.a),
+    };
+  }
+
+  // --- TSL helpers -----------------------------------------------------------
+
+  /**
+   * Integer cell coordinate of the current invocation. `dims` is either a
+   * constant (fine-grid kernels, one instance each) or a level's Vector3
+   * uniform: multigrid kernels then generate identical WGSL on every level
+   * and share one shader program (cold-start compile time).
+   */
+  private cell(dims: Dims): Node {
+    const index = instanceIndex;
+    if (isConstDims(dims)) {
+      return ivec3(
+        int(index.mod(dims[0])),
+        int(index.div(dims[0]).mod(dims[1])),
+        int(index.div(dims[0] * dims[1])),
+      );
+    }
+    const d = uvec3(dims);
+    return ivec3(int(index.mod(d.x)), int(index.div(d.x).mod(d.y)), int(index.div(d.x.mul(d.y))));
+  }
+
+  /** Last valid index along an axis, as int node or constant. */
+  private lastIndex(dims: Dims, axis: 0 | 1 | 2): Node {
+    return isConstDims(dims) ? int(dims[axis] - 1) : int(dims[['x', 'y', 'z'][axis]]).sub(1);
+  }
+
+  private load(texture: THREE.Texture, coord: Node): Node {
+    return texture3D(texture).load(coord).level(float(0));
+  }
+
+  /**
+   * Neighbour along one axis with the coordinate clamped into the grid and
+   * an `outside` flag (only the moving component can leave the grid).
+   */
+  private neighbour(coord: Node, axis: 0 | 1 | 2, dir: 1 | -1, dims: Dims): { coord: Node; outside: Node } {
+    const component = ['x', 'y', 'z'][axis];
+    const moved = coord[component].add(int(dir));
+    const last = this.lastIndex(dims, axis);
+    const outside = dir > 0 ? moved.greaterThan(last) : moved.lessThan(int(0));
+    const clamped = moved.clamp(int(0), last);
+    const parts = [coord.x, coord.y, coord.z];
+    parts[axis] = clamped;
+    return { coord: ivec3(parts[0], parts[1], parts[2]), outside };
+  }
+
+  /** Boundary diagonal weight of an outside face: floor 0, top/sides 2·open. */
+  private openFaceDiagonal(axis: 0 | 1 | 2, dir: 1 | -1): Node {
+    if (axis === 1) return dir < 0 ? float(0) : this.uniforms.topOpen.mul(2);
+    return this.uniforms.sidesOpen.mul(2);
+  }
+
+  private uvwOf(coord: Node, dims: readonly [number, number, number]): Node {
+    return vec3(coord).add(0.5).div(vec3(dims[0], dims[1], dims[2]));
+  }
+
+  private worldOf(uvw: Node): Node {
+    return this.uniforms.origin.add(uvw.mul(this.uniforms.worldSize));
+  }
+
+  /** Smooth brush weight for slot `slot` at world position `p` (see emitters.ts). */
+  private brushWeight(slot: BrushSlot, p: Node): Node {
+    const [, a, b] = slot.v;
+    const radius = a.w;
+    const soft = b.w;
+    const dSphere = length(p.sub(a.xyz)).sub(radius);
+    const pa = p.sub(a.xyz);
+    const ba = b.xyz.sub(a.xyz);
+    const t = pa.dot(ba).div(max(ba.dot(ba), 1e-12)).clamp(0, 1);
+    const dCapsule = length(pa.sub(ba.mul(t))).sub(radius);
+    const q: Node = abs(p.sub(a.xyz)).sub(b.xyz);
+    const dBox = length(max(q, vec3(0)) as Node).add(min(max(q.x, max(q.y, q.z)), 0)).sub(radius);
+    const shape = slot.v[0].y;
+    const d = select(shape.lessThan(0.5), dSphere, select(shape.lessThan(1.5), dCapsule, dBox));
+    return float(1).sub(smoothstep(soft.mul(-0.5), soft.mul(0.5), d));
+  }
+
+  // --- passes ------------------------------------------------------------------
+
+  private clearPasses(): Node[] {
+    const dims = this.grid.dims;
+    // Core WebGPU guarantees four storage textures per stage: split the clear.
+    const velocities = Fn(() => {
+      const c = this.cell(dims);
+      textureStore(this.velocity, c, vec4(0)).toWriteOnly();
+      textureStore(this.velB, c, vec4(0)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/clear-velocity');
+    const scalars = Fn(() => {
+      const c = this.cell(dims);
+      textureStore(this.scalars, c, vec4(0)).toWriteOnly();
+      textureStore(this.scalB, c, vec4(0)).toWriteOnly();
+      textureStore(this.scalC, c, vec4(0)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/clear-scalars');
+    const pressure = this.pressure.map((level) => Fn(() => {
+      const c = this.cell(level.dims);
+      textureStore(level.a, c, vec4(0)).toWriteOnly();
+      textureStore(level.b, c, vec4(0)).toWriteOnly();
+      textureStore(level.rhs, c, vec4(0)).toWriteOnly();
+    })().compute(level.level.cellCount).setName('core/mg-clear'));
+    return [velocities, scalars, ...pressure];
+  }
+
+  private solidLevelZeroPass(): Node {
+    const dims = this.grid.dims;
+    return Fn(() => {
+      const c = this.cell(dims);
+      const s = this.load(this.solidMask, c).r;
+      textureStore(this.pressure[0].solid, c, vec4(select(s.greaterThan(0.5), float(1), float(0)), 0, 0, 0)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/solid-level-0');
+  }
+
+  private restrictSolidPass(fineIndex: number): Node {
+    const fine = this.pressure[fineIndex];
+    const coarse = this.pressure[fineIndex + 1];
+    return Fn(() => {
+      const c = this.cell(coarse.dims);
+      const base = c.mul(int(2));
+      let sum: Node = float(0);
+      for (let o = 0; o < 8; o += 1) {
+        sum = sum.add(this.load(fine.solid, base.add(ivec3(o & 1, (o >> 1) & 1, (o >> 2) & 1))).r);
+      }
+      textureStore(coarse.solid, c, vec4(sum.div(8), 0, 0, 0)).toWriteOnly();
+    })().compute(coarse.level.cellCount).setName('core/mg-restrict-solid');
+  }
+
+  private curlPass(): Node {
+    const dims = this.grid.dims;
+    return Fn(() => {
+      const c = this.cell(dims);
+      const v = (axis: 0 | 1 | 2, dir: 1 | -1) => this.load(this.velocity, this.neighbour(c, axis, dir, dims).coord).xyz;
+      const inv2h = float(0.5).div(this.uniforms.h);
+      const dx = v(0, 1).sub(v(0, -1)).mul(inv2h);
+      const dy = v(1, 1).sub(v(1, -1)).mul(inv2h);
+      const dz = v(2, 1).sub(v(2, -1)).mul(inv2h);
+      const curl = vec3(dy.z.sub(dz.y), dz.x.sub(dx.z), dx.y.sub(dy.x));
+      textureStore(this.curl, c, vec4(curl, length(curl))).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/curl');
+  }
+
+  /** RK2 back-trace in uvw space using the trilinear velocity field. */
+  private backtrace(uvw: Node): Node {
+    const inverseSize = vec3(1).div(this.uniforms.worldSize);
+    const dt = this.uniforms.dt;
+    const v0 = texture3D(this.velocity, uvw, 0).xyz;
+    const mid = uvw.sub(v0.mul(inverseSize).mul(dt.mul(0.5)));
+    const v1 = texture3D(this.velocity, mid, 0).xyz;
+    return uvw.sub(v1.mul(inverseSize).mul(dt));
+  }
+
+  /** Back-traced position, kept in place if it lands inside an obstacle. */
+  private safeBacktrace(uvw: Node): Node {
+    const back = this.backtrace(uvw);
+    const solid = texture3D(this.solidMask, back, 0).r;
+    return select(solid.greaterThan(0.5), uvw, back);
+  }
+
+  /**
+   * 1 when a back-traced point left the box through an open face (sides or
+   * top): the parcel is fresh ambient air. Clamp-to-edge sampling would
+   * otherwise re-inject boundary smoke and fill the domain.
+   */
+  private enteredFromOutside(back: Node): Node {
+    const margin = 0.5 / Math.max(...this.grid.dims);
+    const side = back.x.lessThan(-margin).or(back.x.greaterThan(1 + margin))
+      .or(back.z.lessThan(-margin)).or(back.z.greaterThan(1 + margin));
+    const top = back.y.greaterThan(1 + margin);
+    return select(side, this.uniforms.sidesOpen, float(0)).max(select(top, this.uniforms.topOpen, float(0)));
+  }
+
+  private advectScalarsPass(): Node {
+    const dims = this.grid.dims;
+    return Fn(() => {
+      const c = this.cell(dims);
+      const back = this.safeBacktrace(this.uvwOf(c, dims));
+      const inside = float(1).sub(this.enteredFromOutside(back));
+      textureStore(this.scalB, c, texture3D(this.scalars, back, 0).mul(inside)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/advect-scalars');
+  }
+
+  /**
+   * Bounded MacCormack: φ = φ̂ + ½(φⁿ − φ̂ⁿ) with φ̂ⁿ the reverse advection of
+   * the forward result, clamped to the eight source texels (Selle et al. 2008).
+   */
+  private maccormackPass(): Node {
+    const dims = this.grid.dims;
+    return Fn(() => {
+      const c = this.cell(dims);
+      const uvw = this.uvwOf(c, dims);
+      const forward = this.load(this.scalB, c);
+      const v = this.load(this.velocity, c).xyz;
+      const ahead = uvw.add(v.div(this.uniforms.worldSize).mul(this.uniforms.dt));
+      const reversed = texture3D(this.scalB, ahead, 0);
+      const original = this.load(this.scalars, c);
+      const corrected = forward.add(original.sub(reversed).mul(0.5));
+      const back = this.safeBacktrace(uvw);
+      const p = back.mul(vec3(dims[0], dims[1], dims[2])).sub(0.5);
+      const base: Node = ivec3(floor(p) as Node);
+      const lo = vec4(1e9).toVar();
+      const hi = vec4(-1e9).toVar();
+      for (let o = 0; o < 8; o += 1) {
+        const tap = base.add(ivec3(o & 1, (o >> 1) & 1, (o >> 2) & 1)).clamp(ivec3(0), ivec3(dims[0] - 1, dims[1] - 1, dims[2] - 1));
+        const value = this.load(this.scalars, tap);
+        lo.assign(min(lo, value));
+        hi.assign(max(hi, value));
+      }
+      const inside = float(1).sub(this.enteredFromOutside(back));
+      textureStore(this.scalC, c, corrected.clamp(lo, hi).mul(inside)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/maccormack-scalars');
+  }
+
+  /** Sources + combustion + cooling. Mirror of combustion.ts reactCell(). */
+  private reactPass(source: THREE.Storage3DTexture, name: string): Node {
+    const dims = this.grid.dims;
+    const k = this.combustionUniforms;
+    return Fn(() => {
+      const c = this.cell(dims);
+      const uvw = this.uvwOf(c, dims);
+      const p = this.worldOf(uvw);
+      const s = this.load(source, c);
+      const fuel = max(s.x, 0).toVar();
+      const heat = max(s.y, 0).toVar();
+      const soot = max(s.z, 0).toVar();
+      const dt = this.uniforms.dt;
+
+      // Brushes: fuel injection with flicker, pilot heat, quench.
+      const flickerNoise = texture3D(this.noise, p.mul(2.5).add(vec3(0, this.uniforms.time.mul(-1.7), 0)), 0).x.mul(2).sub(1);
+      for (const slot of this.brushSlots) {
+        const [meta, , , , rates] = slot.v;
+        const active = meta.z.greaterThan(0.5);
+        const w = select(active, this.brushWeight(slot, p), float(0));
+        const kind = meta.x;
+        const isFuel = kind.lessThan(0.5);
+        const isQuench = kind.greaterThan(1.5).and(kind.lessThan(2.5));
+        const isHeat = kind.greaterThan(2.5);
+        const flicker = float(1).add(flickerNoise.mul(meta.w)).max(0);
+        fuel.addAssign(select(isFuel, rates.x.mul(w).mul(flicker).mul(dt), float(0)));
+        heat.assign(select(isFuel.or(isHeat), max(heat, rates.y.mul(w)), heat));
+        const quench = select(isQuench, exp(rates.z.mul(w).mul(dt).negate()), float(1));
+        heat.mulAssign(quench);
+        fuel.mulAssign(quench);
+      }
+
+      // Combustion (combustion.ts, same order).
+      const gate = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), heat);
+      const burn = fuel.mul(float(1).sub(exp(k.burnRate.mul(gate).mul(dt).negate())));
+      fuel.subAssign(burn);
+      heat.addAssign(k.heatRelease.mul(burn));
+      soot.addAssign(k.sootYield.mul(burn));
+      const reaction = burn.div(max(dt, 1e-6));
+
+      // Exact radiative cooling then linear cooling.
+      heat.assign(heat.div(pow(float(1).add(k.radiativeCooling.mul(3).mul(heat).mul(heat).mul(heat).mul(dt)), 1 / 3)));
+      heat.mulAssign(exp(k.linearCooling.mul(dt).negate()));
+
+      const oxidation = k.sootOxidation
+        .mul(smoothstep(k.sootOxidationHeat, k.sootOxidationHeat.add(SOOT_OXIDATION_GATE_WIDTH), heat))
+        .mul(float(1).sub(smoothstep(0, k.sootOxidationFuelCut, fuel)));
+      soot.mulAssign(exp(k.sootDissipation.add(oxidation).mul(dt).negate()));
+      fuel.mulAssign(exp(k.fuelDissipation.mul(dt).negate()));
+
+      const fluid = float(1).sub(this.load(this.pressure[0].solid, c).r);
+      const out = vec4(
+        fuel.min(FUEL_MAX),
+        heat.min(HEAT_MAX),
+        soot.min(SOOT_MAX),
+        reaction,
+      ).mul(fluid);
+      textureStore(this.scalars, c, out).toWriteOnly();
+    })().compute(this.grid.cellCount).setName(name);
+  }
+
+  private advectVelocityPass(): Node {
+    const dims = this.grid.dims;
+    const f = this.flowUniforms;
+    return Fn(() => {
+      const c = this.cell(dims);
+      const uvw = this.uvwOf(c, dims);
+      const p = this.worldOf(uvw);
+      const dt = this.uniforms.dt;
+      const h = this.uniforms.h;
+      const back = this.safeBacktrace(uvw);
+      const v = texture3D(this.velocity, back, 0).xyz.toVar();
+      const s = this.load(this.scalars, c);
+      const heat = s.y;
+      const hot = smoothstep(0.15, 0.9, heat);
+
+      // Buoyancy.
+      v.y.addAssign(f.buoyancy.mul(heat).sub(f.sootWeight.mul(s.z)).mul(dt));
+
+      // Vorticity confinement, stronger inside the flame.
+      const w = this.load(this.curl, c);
+      const magnitude = (axis: 0 | 1 | 2, dir: 1 | -1) => this.load(this.curl, this.neighbour(c, axis, dir, dims).coord).w;
+      const gradient = vec3(
+        magnitude(0, 1).sub(magnitude(0, -1)),
+        magnitude(1, 1).sub(magnitude(1, -1)),
+        magnitude(2, 1).sub(magnitude(2, -1)),
+      );
+      const n = gradient.div(max(length(gradient), 1e-5));
+      const confinement = cross(n, w.xyz).mul(f.vorticity).mul(h)
+        .mul(float(1).add(f.vorticityFlameBoost.mul(hot)));
+      v.addAssign(confinement.mul(dt));
+
+      // Turbulence: scrolling vector noise inside hot gas (its divergence is projected away).
+      const noisePosition = p.mul(f.turbulenceScale).add(vec3(0, this.uniforms.time.mul(f.turbulenceRise).mul(f.turbulenceScale).negate(), 0));
+      const turbulence = texture3D(this.noise, noisePosition, 0).xyz.mul(2).sub(1);
+      v.addAssign(turbulence.mul(f.turbulence).mul(hot).mul(dt));
+      v.addAssign(f.wind.mul(dt));
+
+      // Brushes: target velocity for fuel jets, accelerations for forces.
+      for (const slot of this.brushSlots) {
+        const [meta, , , dir, rates] = slot.v;
+        const active = meta.z.greaterThan(0.5);
+        const wgt = select(active, this.brushWeight(slot, p), float(0));
+        const kind = meta.x;
+        const isFuel = kind.lessThan(0.5).and(dir.w.greaterThan(0));
+        const isForce = kind.greaterThan(0.5).and(kind.lessThan(1.5));
+        v.assign(select(isFuel, (mix as (...args: Node[]) => Node)(v, dir.xyz.mul(dir.w), wgt.mul(rates.w)), v));
+        v.addAssign(select(isForce, dir.xyz.mul(rates.z).mul(wgt).mul(dt), vec3(0)));
+      }
+
+      v.mulAssign(exp(f.drag.mul(dt).negate()));
+      const fluid = float(1).sub(this.load(this.pressure[0].solid, c).r);
+      textureStore(this.velB, c, vec4(v.mul(fluid), 0)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/advect-velocity');
+  }
+
+  /** rhs = ∇·u* − expansion·reaction (approximate collocated projection). */
+  private divergencePass(rhs: THREE.Storage3DTexture): Node {
+    const dims = this.grid.dims;
+    return Fn(() => {
+      const c = this.cell(dims);
+      const center = this.load(this.velB, c).xyz;
+      const component = ['x', 'y', 'z'] as const;
+      let div: Node = float(0);
+      for (const axis of [0, 1, 2] as const) {
+        const side = (dir: 1 | -1) => {
+          const n = this.neighbour(c, axis, dir, dims);
+          const value = this.load(this.velB, n.coord)[component[axis]];
+          const solid = this.load(this.pressure[0].solid, n.coord).r.greaterThan(0.5);
+          // Outside: zero-gradient through open faces, mirrored through the floor.
+          const mirror = axis === 1 && dir < 0;
+          const outsideValue = mirror ? center.y.negate() : center[component[axis]];
+          return select(n.outside, outsideValue, select(solid, float(0), value));
+        };
+        div = div.add(side(1).sub(side(-1)));
+      }
+      const divergence = div.div(this.uniforms.h.mul(2));
+      const source = this.combustionUniforms.expansion.mul(this.load(this.scalars, c).w);
+      const fluid = this.load(this.pressure[0].solid, c).r.lessThan(SOLID_CELL);
+      textureStore(rhs, c, vec4(select(fluid, divergence.sub(source), float(0)), 0, 0, 0)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/divergence');
+  }
+
+  /** Σβq_n and D for one cell (multigrid.ts neighbourTerm mirror). */
+  private stencil(level: LevelTextures, q: THREE.Storage3DTexture, c: Node): { sum: Node; diagonal: Node; solid: Node } {
+    const dims = level.dims;
+    const sc = this.load(level.solid, c).r;
+    let sum: Node = float(0);
+    let diagonal: Node = float(0);
+    for (const axis of [0, 1, 2] as const) {
+      for (const dir of [1, -1] as const) {
+        const n = this.neighbour(c, axis, dir, dims);
+        const beta = float(1).sub(max(this.load(level.solid, n.coord).r, sc));
+        diagonal = diagonal.add(select(n.outside, this.openFaceDiagonal(axis, dir), beta));
+        sum = sum.add(select(n.outside, float(0), beta.mul(this.load(q, n.coord).r)));
+      }
+    }
+    return { sum, diagonal, solid: sc };
+  }
+
+  // Multigrid kernels share one name per type: setName() lands in the WGSL
+  // as a comment and would otherwise defeat program sharing across levels.
+  private readonly smoothCache = new Map<string, Node>();
+
+  private smoothPass(levelIndex: number, direction: 'ab' | 'ba'): Node {
+    const key = `${levelIndex}:${direction}`;
+    const cached = this.smoothCache.get(key);
+    if (cached) return cached;
+    const level = this.pressure[levelIndex];
+    const src = direction === 'ab' ? level.a : level.b;
+    const dst = direction === 'ab' ? level.b : level.a;
+    const omega = this.schedule.omega;
+    const node = Fn(() => {
+      const c = this.cell(level.dims);
+      const { sum, diagonal, solid } = this.stencil(level, src, c);
+      const qc = this.load(src, c).r;
+      const jacobi = sum.sub(this.load(level.rhs, c).r.mul(level.h2)).div(max(diagonal, 1e-6));
+      const relaxed = mix(qc, jacobi, omega);
+      const value = select(diagonal.lessThan(1e-6).or(solid.greaterThanEqual(SOLID_CELL)), float(0), relaxed);
+      textureStore(dst, c, vec4(value, 0, 0, 0)).toWriteOnly();
+    })().compute(level.level.cellCount).setName('core/mg-smooth');
+    this.smoothCache.set(key, node);
+    return node;
+  }
+
+  private residualPass(levelIndex: number): Node {
+    const level = this.pressure[levelIndex];
+    return Fn(() => {
+      const c = this.cell(level.dims);
+      const { sum, diagonal, solid } = this.stencil(level, level.a, c);
+      const qc = this.load(level.a, c).r;
+      const r = this.load(level.rhs, c).r.sub(sum.sub(diagonal.mul(qc)).div(level.h2));
+      textureStore(level.b, c, vec4(select(solid.greaterThanEqual(SOLID_CELL), float(0), r), 0, 0, 0)).toWriteOnly();
+    })().compute(level.level.cellCount).setName('core/mg-residual');
+  }
+
+  private restrictPass(fineIndex: number): Node {
+    const fine = this.pressure[fineIndex];
+    const coarse = this.pressure[fineIndex + 1];
+    return Fn(() => {
+      const c = this.cell(coarse.dims);
+      const base = c.mul(int(2));
+      let sum: Node = float(0);
+      for (let o = 0; o < 8; o += 1) {
+        sum = sum.add(this.load(fine.b, base.add(ivec3(o & 1, (o >> 1) & 1, (o >> 2) & 1))).r);
+      }
+      textureStore(coarse.rhs, c, vec4(sum.div(8), 0, 0, 0)).toWriteOnly();
+      textureStore(coarse.a, c, vec4(0)).toWriteOnly();
+    })().compute(coarse.level.cellCount).setName('core/mg-restrict');
+  }
+
+  /** B_l = A_l + trilinear(A_{l+1}) with boundary ghosts (multigrid.ts prolongSample). */
+  private prolongPass(fineIndex: number): Node {
+    const fine = this.pressure[fineIndex];
+    const coarse = this.pressure[fineIndex + 1];
+    return Fn(() => {
+      const cd: Node = ivec3(coarse.dims);
+      const c = this.cell(fine.dims);
+      const p = vec3(c).add(0.5).div(2).sub(0.5);
+      const base: Node = ivec3(floor(p) as Node);
+      const f = p.sub(floor(p));
+      const tap = (i: number, j: number, k: number) => {
+        const raw: Node = base.add(ivec3(i, j, k));
+        const top = raw.y.greaterThanEqual(cd.y);
+        const side = raw.x.lessThan(int(0)).or(raw.x.greaterThanEqual(cd.x));
+        const depth = raw.z.lessThan(int(0)).or(raw.z.greaterThanEqual(cd.z));
+        const flip = (cond: Node, open: Node) => select(cond, float(1).sub(open.mul(2)), float(1));
+        const sign = flip(top, this.uniforms.topOpen)
+          .mul(flip(side, this.uniforms.sidesOpen))
+          .mul(flip(depth, this.uniforms.sidesOpen));
+        const clamped = raw.clamp(ivec3(0), cd.sub(int(1)));
+        return this.load(coarse.a, clamped).r.mul(sign);
+      };
+      const e = mix(
+        mix(mix(tap(0, 0, 0), tap(1, 0, 0), f.x), mix(tap(0, 1, 0), tap(1, 1, 0), f.x), f.y),
+        mix(mix(tap(0, 0, 1), tap(1, 0, 1), f.x), mix(tap(0, 1, 1), tap(1, 1, 1), f.x), f.y),
+        f.z,
+      );
+      const solid = this.load(fine.solid, c).r.greaterThanEqual(SOLID_CELL);
+      textureStore(fine.b, c, vec4(select(solid, float(0), this.load(fine.a, c).r.add(e)), 0, 0, 0)).toWriteOnly();
+    })().compute(fine.level.cellCount).setName('core/mg-prolong');
+  }
+
+  /** u = u* − ∇q, ghosts: −q through open faces, +q through walls and solids. */
+  private projectPass(pressure: THREE.Storage3DTexture): Node {
+    const dims = this.grid.dims;
+    const fine = this.pressure[0];
+    return Fn(() => {
+      const c = this.cell(dims);
+      const qc = this.load(pressure, c).r;
+      const q = (axis: 0 | 1 | 2, dir: 1 | -1) => {
+        const n = this.neighbour(c, axis, dir, dims);
+        const solid = this.load(fine.solid, n.coord).r.greaterThan(0.5);
+        const ghost = axis === 1 && dir < 0
+          ? qc
+          : (axis === 1 ? mix(qc, qc.negate(), this.uniforms.topOpen) : mix(qc, qc.negate(), this.uniforms.sidesOpen));
+        return select(n.outside, ghost, select(solid, qc, this.load(pressure, n.coord).r));
+      };
+      const gradient = vec3(q(0, 1).sub(q(0, -1)), q(1, 1).sub(q(1, -1)), q(2, 1).sub(q(2, -1)))
+        .div(this.uniforms.h.mul(2));
+      const v = this.load(this.velB, c).xyz.sub(gradient).toVar();
+      // Floor layer cannot pull gas through the ground.
+      v.y.assign(select(c.y.equal(0), max(v.y, 0), v.y));
+      const fluid = float(1).sub(this.load(fine.solid, c).r);
+      textureStore(this.velocity, c, vec4(v.mul(fluid), 0)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName('core/project');
+  }
+}

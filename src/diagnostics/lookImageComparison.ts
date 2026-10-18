@@ -193,6 +193,8 @@ const SHA256_HEX = /^[a-f0-9]{64}$/;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 const BOOLEAN_KEYS = [
+  'emissionReconstruction',
+  'isolateVolumeBackground',
   'denoise',
   'temporalDenoise',
   'sharpen',
@@ -213,6 +215,14 @@ const NUMBER_BOUNDS: { [Key in LookFingerprintKey]?: readonly [number, number] }
   bloomRadius: [0, 1],
   bloomThreshold: [0, 2],
   fireIntensity: [0, 200],
+  volumeEmissionGain: [1, 64],
+  studioAmbient: [0, 2],
+  embers: [0, 1],
+  studioScale: [1, 4],
+  flameDetail: [0, 1],
+  emissionGamma: [1, 4],
+  flameBlueStrength: [0, 1],
+  sootStrength: [0, 1],
   glowSpread: [1, 5],
   shadowAbsorption: [0, 20],
   shadowAmbient: [0, 1],
@@ -224,11 +234,13 @@ const NUMBER_BOUNDS: { [Key in LookFingerprintKey]?: readonly [number, number] }
   blackbodyTemperatureK: [1_200, 4_500],
   exposure: [0.05, 8],
   pointLightIntensity: [0, 100],
+  flickerAmount: [0, 1],
   keyLightIntensity: [0, 10_000],
 };
 
 const ENUM_VALUES: { [Key in LookFingerprintKey]?: readonly string[] } = {
   qualityPolicy: ['auto', 'fixed'],
+  toneMapper: ['aces', 'agx'],
   denoiseMode: ['gaussian', 'bilateral'],
   fireColorMode: ['ramp', 'blackbody'],
   compositeMode: ['legacy', 'transmittance'],
@@ -290,6 +302,23 @@ export function validateLookFingerprint(
   }
   const values = {} as LookFingerprint['values'];
   for (const key of LOOK_FINGERPRINT_KEYS) {
+    if ((key === 'volumeEmissionGain' || key === 'studioAmbient') && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
+      values[key] = 1;
+      continue;
+    }
+    if (key === 'toneMapper' && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
+      values[key] = 'aces';
+      continue;
+    }
+    if ((key === 'studioScale' || key === 'embers' || key === 'flameDetail' || key === 'emissionGamma' || key === 'flameBlueStrength' || key === 'sootStrength' || key === 'flickerAmount')
+      && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
+      values[key] = key === 'emissionGamma' || key === 'studioScale' ? 1 : 0;
+      continue;
+    }
+    if ((key === 'emissionReconstruction' || key === 'isolateVolumeBackground') && !Object.prototype.hasOwnProperty.call(raw.values, key)) {
+      values[key] = false;
+      continue;
+    }
     if (!Object.prototype.hasOwnProperty.call(raw.values, key)) {
       return refuse(
         LOOK_IMAGE_COMPARISON_REFUSAL.snapshot,

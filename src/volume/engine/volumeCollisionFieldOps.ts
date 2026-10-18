@@ -35,6 +35,13 @@ export const volumeCollisionFieldOps = {
     const captureWasAlreadyPaused = this.snapshotCaptureInProgress;
     this.snapshotCaptureInProgress = true;
     try {
+      const selected = this.selectedEmitterId ? this.emitters.get(this.selectedEmitterId) : null;
+      const smokeInspectionRegion = selected && !selected.worldBounds.isEmpty() ? {
+        label: selected.catalog.name,
+        minimum: selected.worldBounds.min.toArray(),
+        maximum: selected.worldBounds.max.toArray(),
+      } : undefined;
+      const domainWorldMinimum = this.domainMinimum.toArray();
       await this.device.queue.onSubmittedWorkDone();
       this.assertAlive();
       const [velocity, dye, divergence] = await Promise.all([
@@ -59,6 +66,8 @@ export const volumeCollisionFieldOps = {
           this.volumeWorldSize.y,
           this.volumeWorldSize.z,
         ],
+        domainWorldMinimum,
+        smokeInspectionRegion,
         capturedAtSimulationTime: this.simulationTime,
         collisionRevision: this.collisionRevision,
       };
@@ -199,7 +208,7 @@ export const volumeCollisionFieldOps = {
         const boundary = await this.collisionDiagnostics.measure(diagnosticInput);
         this.assertAlive();
         const report = {
-          schemaVersion: 1,
+          schemaVersion: 2,
           generatedAt: new Date().toISOString(),
           applicationVersion: FLAME_LAB_VERSION,
           quality: this.quality,

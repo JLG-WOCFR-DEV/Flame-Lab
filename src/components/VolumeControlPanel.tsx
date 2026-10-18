@@ -18,6 +18,8 @@ import { VolumeLookCategory } from './volume-panel/VolumeLookCategory';
 import { VolumePrincipalCategory } from './volume-panel/VolumePrincipalCategory';
 import { VolumeDomainInspector } from './volume-panel/VolumeDomainInspector';
 import { VolumeSelectionInspector } from './volume-panel/VolumeSelectionInspector';
+import { VolumeRealismNotice } from './volume-panel/VolumeRealismNotice';
+import { VolumeSimplePanel } from './volume-panel/VolumeSimplePanel';
 import { VolumeSolidsInspector } from './volume-panel/VolumeSolidsInspector';
 import { VolumeSimulationCategory } from './volume-panel/VolumeSimulationCategory';
 import { VolumeSolidsCategory } from './volume-panel/VolumeSolidsCategory';
@@ -55,11 +57,12 @@ function VolumePanelChrome({
   controls,
   quality,
   sceneBusy,
+  realism,
   onQualityChange,
   audienceMode = 'creation',
 }: Pick<
   VolumeControlPanelFlatProps,
-  'controls' | 'quality' | 'sceneBusy' | 'onPreset' | 'onQualityChange' | 'audienceMode'
+  'controls' | 'quality' | 'sceneBusy' | 'realism' | 'onPreset' | 'onQualityChange' | 'audienceMode'
 > & {
   panelCategories: typeof VOLUME_PANEL_CATEGORIES;
   panelCategory: PanelCategoryId;
@@ -74,6 +77,7 @@ function VolumePanelChrome({
       <div className="panel-intro panel-intro--compact">
         <h2 className="panel-shell__title">{activeCategory?.label ?? 'Panneau'}</h2>
       </div>
+      <VolumeRealismNotice realism={realism} />
       <section
         className="panel-quality-switcher"
         aria-label={creation ? 'Qualité 3D active' : 'Qualité du volume 3D'}
@@ -132,6 +136,13 @@ function VolumePanelChrome({
 }
 
 export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
+  return rawProps.expertMode
+    ? <VolumeExpertControlPanel {...rawProps} audienceMode="lab" />
+    : <VolumeSimplePanel {...flattenVolumePanelProps(rawProps)} />;
+}
+
+/** The full inspector remains available, including all existing diagnostics. */
+function VolumeExpertControlPanel(rawProps: VolumeControlPanelProps) {
   const props = flattenVolumePanelProps(rawProps);
   const audienceMode = props.audienceMode ?? 'creation';
   const [panelCategory, setPanelCategory] = useState<PanelCategoryId>('principal');
@@ -203,6 +214,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
         controls={props.controls}
         quality={props.quality}
         sceneBusy={props.sceneBusy}
+        realism={props.realism}
         onQualityChange={props.onQualityChange}
         audienceMode={audienceMode}
         panelCategories={panelCategories}
@@ -225,6 +237,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
           {visibleCategory === 'emitters' && (
             <>
               <VolumeSelectionInspector
+                disabled={props.sceneBusy}
                 emitter={
                   props.emitterScene.emitters.find(
                     (item) => item.id === props.emitterScene.selectedEmitterId,
@@ -271,7 +284,7 @@ export function VolumeControlPanel(rawProps: VolumeControlPanelProps) {
           )}
         </PanelCategoryBody>
         {visibleCategory === 'simulation' && (
-          <VolumeSimulationCategory {...props} audienceMode={audienceMode} />
+          <VolumeSimulationCategory {...props} audienceMode={audienceMode} disabled={props.sceneBusy || props.collisionValidationBusy || props.apertureCalibrationBusy || props.geometricApertureBusy || props.smallCellStudyBusy || props.smallCellGpuRhsBusy || props.ownershipCsrBusy || props.pressureConvergenceBusy || props.rigidMotionCampaignBusy || props.rigidMotionDiagnosticBusy || props.browserBaselineBusy} />
         )}
       </div>
       </div>

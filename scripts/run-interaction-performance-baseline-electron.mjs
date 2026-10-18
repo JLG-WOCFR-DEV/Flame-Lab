@@ -271,14 +271,14 @@ if (matrixOnly) {
     }
 
     if (scenarioId === 'reset-backend-switch') {
-      await window.getByRole('button', { name: 'Backend Planar 2D' }).click();
+      await window.getByRole('radio', { name: 'Atelier Flamme 2D' }).click();
       await window.waitForFunction(
         () => window.__FLAME_LAB_TEST_API__?.getRuntimeHealth().backend === 'planar2d',
         null,
         { timeout: 45_000 },
       );
       await waitForReady(window);
-      await window.getByRole('button', { name: 'Backend Volume 3D' }).click();
+      await window.getByRole('radio', { name: 'Atelier Volume 3D' }).click();
       await window.waitForFunction(
         () => window.__FLAME_LAB_TEST_API__?.getRuntimeHealth().backend === 'volume3d',
         null,
@@ -293,7 +293,7 @@ if (matrixOnly) {
 
   try {
     electronApp = await electron.launch({
-      args: ['.', '--force-device-scale-factor=1'],
+      args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'],
       cwd: rootDir,
       env: {
         ...process.env,

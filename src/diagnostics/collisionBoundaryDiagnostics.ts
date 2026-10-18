@@ -3,8 +3,10 @@ import type {
   VolumeCollisionRebuildSample,
   VolumeCollisionRebuildStressReport,
   VolumeFieldTextureSnapshot,
+  VolumeSmokeInspectionRegion,
 } from '../types';
 import { float16BitsToFloat32 } from '../volume/fieldMigration.ts';
+import { createSmokeDistributionAccumulator } from './smokeDistribution.ts';
 
 export interface CollisionBoundaryDiagnosticsInput {
   velocity: VolumeFieldTextureSnapshot;
@@ -14,6 +16,8 @@ export interface CollisionBoundaryDiagnosticsInput {
   solidGeometry: Uint8Array;
   collisionGrid: readonly [number, number, number];
   domainWorldSize: readonly [number, number, number];
+  domainWorldMinimum?: readonly [number, number, number];
+  smokeInspectionRegion?: VolumeSmokeInspectionRegion;
   capturedAtSimulationTime: number;
   collisionRevision: number;
   maximumSampleCount?: number;
@@ -235,6 +239,12 @@ export function computeCollisionBoundaryDiagnostics(
   const cellSizeY = worldHeight / height;
   const cellSizeZ = worldDepth / depth;
   const cellVolume = cellSizeX * cellSizeY * cellSizeZ;
+  if (input.smokeInspectionRegion && !input.domainWorldMinimum) {
+    throw new Error('La région de fumée exige le minimum monde du domaine.');
+  }
+  const smokeDistribution = input.domainWorldMinimum
+    ? createSmokeDistributionAccumulator(simulationGrid, input.domainWorldMinimum, input.domainWorldSize, input.smokeInspectionRegion)
+    : null;
   const sampleStride = selectSamplingStride(
     simulationGrid,
     input.maximumSampleCount ?? DEFAULT_MAXIMUM_SAMPLE_COUNT,
@@ -334,6 +344,7 @@ export function computeCollisionBoundaryDiagnostics(
 
         sampledCellCount += 1;
         integratedSmokeDensity += density * blockVolume;
+        smokeDistribution?.addBlock(x, y, z, blockWidth, blockHeight, blockDepth, density);
         integratedSmokeDensityInsideSolid += density * solidFraction * blockVolume;
         integratedTemperatureInsideSolid += temperature * solidFraction * blockVolume;
         const velocityMagnitudeSquared = velocityX * velocityX
@@ -409,7 +420,7 @@ export function computeCollisionBoundaryDiagnostics(
   }
 
   return {
-    schemaVersion: 1,
+    schemaVersion: smokeDistribution ? 2 : 1,
     generatedAt: new Date().toISOString(),
     capturedAtSimulationTime: input.capturedAtSimulationTime,
     collisionRevision: input.collisionRevision,
@@ -436,6 +447,7 @@ export function computeCollisionBoundaryDiagnostics(
     penetrationSampleCount,
     penetrationSampleRatio: safeRatio(penetrationSampleCount, interfaceSampleCount),
     integratedSmokeDensity,
+    ...(smokeDistribution ? { smokeDistribution: smokeDistribution.finish(integratedSmokeDensity) } : {}),
     integratedSmokeDensityInsideSolid,
     smokeInsideSolidRatio: safeRatio(
       integratedSmokeDensityInsideSolid,

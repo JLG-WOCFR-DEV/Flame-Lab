@@ -89,7 +89,7 @@ function SceneMigrationSection({
     <ControlSection
       title="Scène & persistance"
       defaultOpen={false}
-      hint="Import/export .flame-scene et politique de remap si la grille change. Qualité, domaine et émetteurs se règlent hors de cette section."
+      hint="À l’import, choisissez de reprendre l’état capturé ou de réinitialiser le feu et la fumée. La scène arrive en pause."
     >
       <input
         ref={sceneInputRef}
@@ -165,7 +165,7 @@ function SceneMigrationSection({
       <div className="scene-persistence-actions">
         <button className="secondary-button" type="button" disabled={sceneBusy} onClick={() => onExportScene(false)}>Exporter la scène</button>
         <button className="secondary-button" type="button" disabled={sceneBusy} onClick={() => onExportScene(true)}>Exporter + champs</button>
-        <button className="secondary-button" type="button" disabled={sceneBusy} onClick={() => sceneInputRef.current?.click()}>Importer un bundle</button>
+        <button className="secondary-button" data-scene-import-trigger type="button" disabled={sceneBusy} onClick={() => sceneInputRef.current?.click()}>Importer une scène</button>
         <button className="danger-button" type="button" disabled={sceneBusy} onClick={onNewScene}>Nouvelle scène</button>
       </div>
       <small className="scene-persistence-note">

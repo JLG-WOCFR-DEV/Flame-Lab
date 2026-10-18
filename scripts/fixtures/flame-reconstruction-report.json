@@ -1,0 +1,1478 @@
+{
+  "schemaVersion": 1,
+  "method": "held-fields-lifetime-optics-campaign-v1",
+  "startedAt": "2026-10-09T23:44:14.789Z",
+  "sourceBefore": {
+    "value": "0b126466fda84831fed687ababa001dd763441550ad4cb852bea5648532147fa",
+    "runtime": {
+      "algorithm": "sha256",
+      "value": "0a9ef711790d49d3898e685668d92b12af48ec6820cc3e1419366049543062e5",
+      "fileCount": 331,
+      "method": "runtime-source-files-sha256-v2",
+      "targets": [
+        "electron",
+        "index.html",
+        "package-lock.json",
+        "package.json",
+        "src",
+        "tsconfig.json",
+        "vite.config.ts",
+        "public",
+        "scripts/build-provenance"
+      ]
+    },
+    "files": [
+      {
+        "path": "scripts/run-flame-optical-browser.mjs",
+        "sha256": "0e9d5d1c2349d19253f11275f83367fe7b1db9f2f7b08dd8c242cda3e57d01f2"
+      },
+      {
+        "path": "scripts/lib/flame-optical-campaign.mjs",
+        "sha256": "92d83e9692b4e0319a08296bfabe630c3c00625a65c2a9832884449ede73dafe"
+      },
+      {
+        "path": "scripts/fixtures/flame-field-gpu.html",
+        "sha256": "db4985bde7b9b242fbced71a35c8963f8de87dda6ebb143821ef58e0925b8e98"
+      },
+      {
+        "path": "scripts/fixtures/flame-optical-probes.mjs",
+        "sha256": "f33afdb395dc449c94cc3857092aa870ef9c5cffce185e66ae6bba004cab06ca"
+      },
+      {
+        "path": "scripts/fixtures/flame-calibration-probes.mjs",
+        "sha256": "95e55839a52f8a4a3121071445207d2bb6f953c535185b7a5b26c689f70e4653"
+      },
+      {
+        "path": "scripts/fixtures/flame-shape-campaign.mjs",
+        "sha256": "72d4a2e13c9a845fd767670759a7b84ac6cd60617daf598d71f43ab778b95f8f"
+      },
+      {
+        "path": "scripts/fixtures/flame-field-probes.mjs",
+        "sha256": "509ab73235fc23071bd92f04dc4e0dcf2496677a961b9072e6044baf215b0d48"
+      },
+      {
+        "path": "scripts/fixtures/flame-domain-probes.mjs",
+        "sha256": "1b97f7be2a06597f79967a0d42c6193c5dccb737d693748bd15ce23439f676da"
+      },
+      {
+        "path": "scripts/fixtures/flame-reconstruction-probes.mjs",
+        "sha256": "99b8c523ea36a147d76b058f3a1894ff4b80e2a7065975546b22108510a57e4c"
+      },
+      {
+        "path": "scripts/lib/flame-reconstruction-campaign.mjs",
+        "sha256": "ca1f20235a4dd956eb8cfbaa962f2f2060a3b2901c6c4755bb0bba1bef23bd81"
+      }
+    ]
+  },
+  "shapes": [
+    {
+      "kind": "torch",
+      "fieldsBefore": {
+        "dye": "15b68cf2ff86f25f812c54555e6405bf58c34afb86790880367506076b7e594a",
+        "flame": "3d9d2dee86451380a78309dce770b2f16b9e08cc378135e093f3c2234ce51c45"
+      },
+      "records": [
+        {
+          "phase": "off-before",
+          "opticalActive": 0,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              4.999999999999998,
+              4.000000000000001,
+              9
+            ],
+            "target": [
+              0,
+              2.8,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "torch-off-before.png",
+            "sha256": "c4f415632b3803415f8f00c875484b60b8bf1e5f04095d3b028a88ee759eed15"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "9cccedce0e0355cb6780a517fd3f2fbd0414c8fd56a4fe92144b7cc36cdc97b7",
+          "mean": 75.22018147776906,
+          "centerMean": 82.56191467221646
+        },
+        {
+          "phase": "on",
+          "opticalActive": 1,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              4.999999999999998,
+              4.000000000000001,
+              9
+            ],
+            "target": [
+              0,
+              2.8,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "torch-on.png",
+            "sha256": "5bf4c75fa38aecc03fca92ca7910871713ce43018b18a31478d45c76df22dd63"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "c44990be449cdf46db11525dfd53bcae9754dd5a5d56bcade45a0838578b9297",
+          "mean": 72.66696248364627,
+          "centerMean": 39.99445022545954
+        },
+        {
+          "phase": "off-after",
+          "opticalActive": 0,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              4.999999999999998,
+              4.000000000000001,
+              9
+            ],
+            "target": [
+              0,
+              2.8,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "torch-off-after.png",
+            "sha256": "c4f415632b3803415f8f00c875484b60b8bf1e5f04095d3b028a88ee759eed15"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "9cccedce0e0355cb6780a517fd3f2fbd0414c8fd56a4fe92144b7cc36cdc97b7",
+          "mean": 75.22018147776906,
+          "centerMean": 82.56191467221646
+        },
+        {
+          "phase": "restored-on",
+          "opticalActive": 0,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              4.999999999999998,
+              4.000000000000001,
+              9
+            ],
+            "target": [
+              0,
+              2.8,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "torch-restored-on.png",
+            "sha256": "c4f415632b3803415f8f00c875484b60b8bf1e5f04095d3b028a88ee759eed15"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "9cccedce0e0355cb6780a517fd3f2fbd0414c8fd56a4fe92144b7cc36cdc97b7",
+          "mean": 75.22018147776906,
+          "centerMean": 82.56191467221646
+        },
+        {
+          "phase": "restored-off",
+          "opticalActive": 0,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              4.999999999999998,
+              4.000000000000001,
+              9
+            ],
+            "target": [
+              0,
+              2.8,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "torch-restored-off.png",
+            "sha256": "c4f415632b3803415f8f00c875484b60b8bf1e5f04095d3b028a88ee759eed15"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "9cccedce0e0355cb6780a517fd3f2fbd0414c8fd56a4fe92144b7cc36cdc97b7",
+          "mean": 75.22018147776906,
+          "centerMean": 82.56191467221646
+        }
+      ],
+      "comparisonImages": [
+        {
+          "mode": "linear",
+          "opticalActive": 1,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              4.999999999999998,
+              4.000000000000001,
+              9
+            ],
+            "target": [
+              0,
+              2.8,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "torch-comparison-linear.png",
+            "sha256": "9d32244e69ac3d9457080da32d710b0be2d9f920bbf603fb09821567901a9b46"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "d88d909408a9cebe0e6c4571601a18316dee42cc6ca304529faa785fb8c462ea",
+          "mean": 72.64706787101676,
+          "centerMean": 39.67291016302464
+        },
+        {
+          "mode": "quadratic",
+          "opticalActive": 1,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              4.999999999999998,
+              4.000000000000001,
+              9
+            ],
+            "target": [
+              0,
+              2.8,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "torch-comparison-quadratic.png",
+            "sha256": "5bf4c75fa38aecc03fca92ca7910871713ce43018b18a31478d45c76df22dd63"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "c44990be449cdf46db11525dfd53bcae9754dd5a5d56bcade45a0838578b9297",
+          "mean": 72.66696248364627,
+          "centerMean": 39.99445022545954
+        }
+      ],
+      "renderBenchmark": {
+        "method": "held-field-complete-renderer-queue-wall-time-v1",
+        "samples": [
+          {
+            "round": 0,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 1.0200000000496705
+          },
+          {
+            "round": 0,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 0.6866666667163372
+          },
+          {
+            "round": 1,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 0.9466666666169962
+          },
+          {
+            "round": 1,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.6733333333084981
+          },
+          {
+            "round": 2,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.6600000000248353
+          },
+          {
+            "round": 2,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 1.4399999999751647
+          },
+          {
+            "round": 3,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 0.7866666667163372
+          },
+          {
+            "round": 3,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.8333333333333334
+          },
+          {
+            "round": 4,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.6833333333333333
+          },
+          {
+            "round": 4,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 1.0466666666169961
+          }
+        ],
+        "memoryBefore": {
+          "attributes": 11,
+          "attributesSize": 2700,
+          "geometries": 6,
+          "indexAttributes": 4,
+          "indexAttributesSize": 888,
+          "indirectStorageAttributes": 0,
+          "indirectStorageAttributesSize": 0,
+          "programs": 51,
+          "programsSize": 950715,
+          "readbackBuffers": 0,
+          "readbackBuffersSize": 0,
+          "renderTargets": 15,
+          "storageAttributes": 8,
+          "storageAttributesSize": 40519740,
+          "textures": 38,
+          "texturesSize": 71882954,
+          "uniformBuffers": 57,
+          "uniformBuffersSize": 9520,
+          "total": 113366517
+        },
+        "memoryAfter": {
+          "attributes": 11,
+          "attributesSize": 2700,
+          "geometries": 6,
+          "indexAttributes": 4,
+          "indexAttributesSize": 888,
+          "indirectStorageAttributes": 0,
+          "indirectStorageAttributesSize": 0,
+          "programs": 51,
+          "programsSize": 950715,
+          "readbackBuffers": 0,
+          "readbackBuffersSize": 0,
+          "renderTargets": 15,
+          "storageAttributes": 8,
+          "storageAttributesSize": 40519740,
+          "textures": 38,
+          "texturesSize": 71882954,
+          "uniformBuffers": 57,
+          "uniformBuffersSize": 9520,
+          "total": 113366517
+        },
+        "simulationTime": 0.9999999999999989,
+        "rendererPixels": [
+          1280,
+          640
+        ],
+        "renderScale": 0.42,
+        "raySteps": 40
+      },
+      "fieldsAfter": {
+        "dye": "15b68cf2ff86f25f812c54555e6405bf58c34afb86790880367506076b7e594a",
+        "flame": "3d9d2dee86451380a78309dce770b2f16b9e08cc378135e093f3c2234ce51c45"
+      }
+    },
+    {
+      "kind": "jet",
+      "fieldsBefore": {
+        "dye": "9bdca8f7f04baa75e6fa5594d34dab01e520990e2ae000855192d4de343e1534",
+        "flame": "9cb540fa49891b38fd34c6a0b4780b620ccb7d65c0cf4a0ff247bb6d173a0702"
+      },
+      "records": [
+        {
+          "phase": "off-before",
+          "opticalActive": 0,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              7,
+              4,
+              9.999999999999998
+            ],
+            "target": [
+              1.1999999999999997,
+              2.7,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "jet-off-before.png",
+            "sha256": "8d334caa1e86fff93d11f5f0d4f3090107e96266e95b3ce39afbbcc793f6f7ec"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "45024a40eac5ee0747d0901839133b5f4491c08e0ad9e1d5959941abbd7766e7",
+          "mean": 52.45994018533517,
+          "centerMean": 134.58619493583075
+        },
+        {
+          "phase": "on",
+          "opticalActive": 1,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              7,
+              4,
+              9.999999999999998
+            ],
+            "target": [
+              1.1999999999999997,
+              2.7,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "jet-on.png",
+            "sha256": "40451337442ab04ccb1d5b43a56ec8b344418596688c7afcf3770c914ca119ed"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "9a7f47ff97d3b5a62ce1d8c79c90d7d3440fa4a70824384961c30cc36e231300",
+          "mean": 49.2350634764595,
+          "centerMean": 54.772112382934424
+        },
+        {
+          "phase": "off-after",
+          "opticalActive": 0,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              7,
+              4,
+              9.999999999999998
+            ],
+            "target": [
+              1.1999999999999997,
+              2.7,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "jet-off-after.png",
+            "sha256": "8d334caa1e86fff93d11f5f0d4f3090107e96266e95b3ce39afbbcc793f6f7ec"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "45024a40eac5ee0747d0901839133b5f4491c08e0ad9e1d5959941abbd7766e7",
+          "mean": 52.45994018533517,
+          "centerMean": 134.58619493583075
+        },
+        {
+          "phase": "restored-on",
+          "opticalActive": 0,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              7,
+              4,
+              9.999999999999998
+            ],
+            "target": [
+              1.1999999999999997,
+              2.7,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "jet-restored-on.png",
+            "sha256": "8d334caa1e86fff93d11f5f0d4f3090107e96266e95b3ce39afbbcc793f6f7ec"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "45024a40eac5ee0747d0901839133b5f4491c08e0ad9e1d5959941abbd7766e7",
+          "mean": 52.45994018533517,
+          "centerMean": 134.58619493583075
+        },
+        {
+          "phase": "restored-off",
+          "opticalActive": 0,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              7,
+              4,
+              9.999999999999998
+            ],
+            "target": [
+              1.1999999999999997,
+              2.7,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "jet-restored-off.png",
+            "sha256": "8d334caa1e86fff93d11f5f0d4f3090107e96266e95b3ce39afbbcc793f6f7ec"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "45024a40eac5ee0747d0901839133b5f4491c08e0ad9e1d5959941abbd7766e7",
+          "mean": 52.45994018533517,
+          "centerMean": 134.58619493583075
+        }
+      ],
+      "comparisonImages": [
+        {
+          "mode": "linear",
+          "opticalActive": 1,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              7,
+              4,
+              9.999999999999998
+            ],
+            "target": [
+              1.1999999999999997,
+              2.7,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "jet-comparison-linear.png",
+            "sha256": "6d692869244eb77b230feeb6375a871367576158dfd850b909710ed8fbc8136c"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "e5783cf896b3f4637cd5d0becb4b236cd9bd73285fbc73d25ba8aca0f6f419b8",
+          "mean": 49.22628580718829,
+          "centerMean": 51.77107180020801
+        },
+        {
+          "mode": "quadratic",
+          "opticalActive": 1,
+          "simulationTime": 0.9999999999999989,
+          "camera": {
+            "position": [
+              7,
+              4,
+              9.999999999999998
+            ],
+            "target": [
+              1.1999999999999997,
+              2.7,
+              0
+            ],
+            "fov": 48,
+            "freeFly": false
+          },
+          "image": {
+            "file": "jet-comparison-quadratic.png",
+            "sha256": "40451337442ab04ccb1d5b43a56ec8b344418596688c7afcf3770c914ca119ed"
+          },
+          "width": 1280,
+          "height": 640,
+          "rgbaSha256": "9a7f47ff97d3b5a62ce1d8c79c90d7d3440fa4a70824384961c30cc36e231300",
+          "mean": 49.2350634764595,
+          "centerMean": 54.772112382934424
+        }
+      ],
+      "renderBenchmark": {
+        "method": "held-field-complete-renderer-queue-wall-time-v1",
+        "samples": [
+          {
+            "round": 0,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.8066666667660077
+          },
+          {
+            "round": 0,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 0.7133333332836628
+          },
+          {
+            "round": 1,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 0.9399999999751647
+          },
+          {
+            "round": 1,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.6300000000745059
+          },
+          {
+            "round": 2,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.55
+          },
+          {
+            "round": 2,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 0.5966666666169961
+          },
+          {
+            "round": 3,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 0.5399999999751647
+          },
+          {
+            "round": 3,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.4866666667163372
+          },
+          {
+            "round": 4,
+            "mode": "linear",
+            "renders": 30,
+            "msPerRender": 0.6566666666418314
+          },
+          {
+            "round": 4,
+            "mode": "quadratic",
+            "renders": 30,
+            "msPerRender": 0.5433333333581686
+          }
+        ],
+        "memoryBefore": {
+          "attributes": 13,
+          "attributesSize": 7772,
+          "geometries": 6,
+          "indexAttributes": 4,
+          "indexAttributesSize": 336,
+          "indirectStorageAttributes": 0,
+          "indirectStorageAttributesSize": 0,
+          "programs": 58,
+          "programsSize": 955435,
+          "readbackBuffers": 0,
+          "readbackBuffersSize": 0,
+          "renderTargets": 15,
+          "storageAttributes": 9,
+          "storageAttributesSize": 40520124,
+          "textures": 39,
+          "texturesSize": 71883978,
+          "uniformBuffers": 68,
+          "uniformBuffersSize": 141664,
+          "total": 113509309
+        },
+        "memoryAfter": {
+          "attributes": 13,
+          "attributesSize": 7772,
+          "geometries": 6,
+          "indexAttributes": 4,
+          "indexAttributesSize": 336,
+          "indirectStorageAttributes": 0,
+          "indirectStorageAttributesSize": 0,
+          "programs": 58,
+          "programsSize": 955435,
+          "readbackBuffers": 0,
+          "readbackBuffersSize": 0,
+          "renderTargets": 15,
+          "storageAttributes": 9,
+          "storageAttributesSize": 40520124,
+          "textures": 39,
+          "texturesSize": 71883978,
+          "uniformBuffers": 68,
+          "uniformBuffersSize": 141664,
+          "total": 113509309
+        },
+        "simulationTime": 0.9999999999999989,
+        "rendererPixels": [
+          1280,
+          640
+        ],
+        "renderScale": 0.42,
+        "raySteps": 40
+      },
+      "fieldsAfter": {
+        "dye": "9bdca8f7f04baa75e6fa5594d34dab01e520990e2ae000855192d4de343e1534",
+        "flame": "9cb540fa49891b38fd34c6a0b4780b620ccb7d65c0cf4a0ff247bb6d173a0702"
+      }
+    }
+  ],
+  "synthetic": {
+    "absorption": [
+      {
+        "opacity": 0,
+        "opticalActive": 1,
+        "simulationTime": 0,
+        "camera": {
+          "position": [
+            7,
+            4,
+            9.999999999999998
+          ],
+          "target": [
+            1.1999999999999997,
+            2.7,
+            0
+          ],
+          "fov": 48,
+          "freeFly": false
+        },
+        "image": {
+          "file": "absorption-0.png",
+          "sha256": "235ca7190f2d9dec893ef295f38ee3d08e44d5bc00bb5a23e3a28c262c00b740"
+        },
+        "width": 1280,
+        "height": 640,
+        "rgbaSha256": "4fe7315c609f74308738262b9411a34ab9fb32cb1d637278667c0aff3090d79b",
+        "mean": 238,
+        "centerMean": 238
+      },
+      {
+        "opacity": 0.2,
+        "opticalActive": 1,
+        "simulationTime": 0,
+        "camera": {
+          "position": [
+            7,
+            4,
+            9.999999999999998
+          ],
+          "target": [
+            1.1999999999999997,
+            2.7,
+            0
+          ],
+          "fov": 48,
+          "freeFly": false
+        },
+        "image": {
+          "file": "absorption-0.2.png",
+          "sha256": "fce17ffc443c0c1472642ad30b7d150930e49656a8927d40aee1f5f52dba2968"
+        },
+        "width": 1280,
+        "height": 640,
+        "rgbaSha256": "f629834c8e2455743f6896cc2462b4ee3f64db076f17808ad88a1627825a16dd",
+        "mean": 134.95007568359432,
+        "centerMean": 33.09885535900104
+      },
+      {
+        "opacity": 0.5,
+        "opticalActive": 1,
+        "simulationTime": 0,
+        "camera": {
+          "position": [
+            7,
+            4,
+            9.999999999999998
+          ],
+          "target": [
+            1.1999999999999997,
+            2.7,
+            0
+          ],
+          "fov": 48,
+          "freeFly": false
+        },
+        "image": {
+          "file": "absorption-0.5.png",
+          "sha256": "a2596b03b389df3439c2edda6831615ba8f6f7028b6881b2bfab621094091ff1"
+        },
+        "width": 1280,
+        "height": 640,
+        "rgbaSha256": "b97f468498da1a7a82cc56568824221959536143c38fe25a5bca3c9419fe851e",
+        "mean": 81.38702067057272,
+        "centerMean": 17.6420395421436
+      }
+    ],
+    "emission": [
+      {
+        "life": 0,
+        "opticalActive": 1,
+        "simulationTime": 0,
+        "camera": {
+          "position": [
+            7,
+            4,
+            9.999999999999998
+          ],
+          "target": [
+            1.1999999999999997,
+            2.7,
+            0
+          ],
+          "fov": 48,
+          "freeFly": false
+        },
+        "image": {
+          "file": "emission-0.png",
+          "sha256": "2974db7cd958b8f99f27bfa42fbb83efe1cb53340d7bd452d924c44a798b17cf"
+        },
+        "width": 1280,
+        "height": 640,
+        "rgbaSha256": "097c7a792adc6f6c895aea287fdda2e0ef028c786d9215dc5455abb4e3a09711",
+        "mean": 0,
+        "centerMean": 0
+      },
+      {
+        "life": 1,
+        "opticalActive": 1,
+        "simulationTime": 0,
+        "camera": {
+          "position": [
+            7,
+            4,
+            9.999999999999998
+          ],
+          "target": [
+            1.1999999999999997,
+            2.7,
+            0
+          ],
+          "fov": 48,
+          "freeFly": false
+        },
+        "image": {
+          "file": "emission-1.png",
+          "sha256": "46480eeb2883f3189517c264d59ca6a6c801154a6c2f4ca480f40d59c0f3e1cb"
+        },
+        "width": 1280,
+        "height": 640,
+        "rgbaSha256": "cad2c24a2aad8fd2e007609dac00ca9dee3ad9f876a05e12faba98f3cfb1e910",
+        "mean": 107.67545043947581,
+        "centerMean": 140.48074921956282
+      }
+    ],
+    "resetOpticalActive": 0
+  },
+  "errors": [],
+  "cleanup": {
+    "rollback": true,
+    "disposed": true
+  },
+  "interpretation": {
+    "developmentSourcesOnly": true,
+    "desktopBuildAttested": false,
+    "perFrameReadback": false,
+    "windowsNvidiaGateSatisfied": false,
+    "physicalCalibration": false,
+    "fullFramePerformanceMeasured": false,
+    "reconstruction": "quadratic",
+    "compareReconstruction": true,
+    "renderTiming": "Held-field complete renderer queue wall time; not running-app FPS or isolated GPU timestamps"
+  },
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36",
+    "capabilities": {
+      "maxTextureDimension3D": 2048,
+      "maxStorageTexturesPerShaderStage": 4,
+      "maxSampledTexturesPerShaderStage": 16,
+      "maxComputeWorkgroupsPerDimension": 65535,
+      "timestampQuery": true,
+      "shaderF16": false,
+      "coreFeaturesAndLimits": true,
+      "adapterVendor": "apple",
+      "adapterArchitecture": "metal-3",
+      "adapterDevice": null,
+      "adapterDescription": null,
+      "adapterIsFallback": false
+    },
+    "grid": [
+      64,
+      64,
+      128
+    ]
+  },
+  "browser": "154.0.8037.98",
+  "integrals": [
+    {
+      "sigma": 0,
+      "distance": 0.0001,
+      "weight": 0.00009999999747378752,
+      "transmittance": 1
+    },
+    {
+      "sigma": 0,
+      "distance": 0.75,
+      "weight": 0.75,
+      "transmittance": 1
+    },
+    {
+      "sigma": 0,
+      "distance": 3,
+      "weight": 3,
+      "transmittance": 1
+    },
+    {
+      "sigma": 1e-12,
+      "distance": 0.0001,
+      "weight": 0.00009999999747378752,
+      "transmittance": 1
+    },
+    {
+      "sigma": 1e-12,
+      "distance": 0.75,
+      "weight": 0.75,
+      "transmittance": 1
+    },
+    {
+      "sigma": 1e-12,
+      "distance": 3,
+      "weight": 3,
+      "transmittance": 1
+    },
+    {
+      "sigma": 0.000001,
+      "distance": 0.0001,
+      "weight": 0.00009999999747378752,
+      "transmittance": 1
+    },
+    {
+      "sigma": 0.000001,
+      "distance": 0.75,
+      "weight": 0.7499997615814209,
+      "transmittance": 0.9999991655349731
+    },
+    {
+      "sigma": 0.000001,
+      "distance": 3,
+      "weight": 2.999995470046997,
+      "transmittance": 0.9999969601631165
+    },
+    {
+      "sigma": 0.001,
+      "distance": 0.0001,
+      "weight": 0.0000999999901978299,
+      "transmittance": 0.9999998807907104
+    },
+    {
+      "sigma": 0.001,
+      "distance": 0.75,
+      "weight": 0.7497188448905945,
+      "transmittance": 0.9992502927780151
+    },
+    {
+      "sigma": 0.001,
+      "distance": 3,
+      "weight": 2.995504379272461,
+      "transmittance": 0.997004508972168
+    },
+    {
+      "sigma": 0.1,
+      "distance": 0.0001,
+      "weight": 0.00009999949543271214,
+      "transmittance": 0.999989926815033
+    },
+    {
+      "sigma": 0.1,
+      "distance": 0.75,
+      "weight": 0.7225651144981384,
+      "transmittance": 0.9277434349060059
+    },
+    {
+      "sigma": 0.1,
+      "distance": 3,
+      "weight": 2.5918173789978027,
+      "transmittance": 0.7408182621002197
+    },
+    {
+      "sigma": 1,
+      "distance": 0.0001,
+      "weight": 0.00009999499889090657,
+      "transmittance": 0.9998999834060669
+    },
+    {
+      "sigma": 1,
+      "distance": 0.75,
+      "weight": 0.5276334285736084,
+      "transmittance": 0.4723665714263916
+    },
+    {
+      "sigma": 1,
+      "distance": 3,
+      "weight": 0.9502129554748535,
+      "transmittance": 0.04978707432746887
+    },
+    {
+      "sigma": 4,
+      "distance": 0.0001,
+      "weight": 0.00009998000314226374,
+      "transmittance": 0.9996001124382019
+    },
+    {
+      "sigma": 4,
+      "distance": 0.75,
+      "weight": 0.23755323886871338,
+      "transmittance": 0.04978707432746887
+    },
+    {
+      "sigma": 4,
+      "distance": 3,
+      "weight": 0.24999846518039703,
+      "transmittance": 0.000006144215603853809
+    },
+    {
+      "sigma": 100,
+      "distance": 0.0001,
+      "weight": 0.00009950165986083448,
+      "transmittance": 0.9900497794151306
+    },
+    {
+      "sigma": 100,
+      "distance": 0.75,
+      "weight": 0.009999999776482582,
+      "transmittance": 2.678641772559956e-33
+    },
+    {
+      "sigma": 100,
+      "distance": 3,
+      "weight": 0.009999999776482582,
+      "transmittance": 0
+    }
+  ],
+  "reconstructionProbes": {
+    "method": "quadratic-flame-explicit-gpu-reference-v1",
+    "grid": [
+      64,
+      64,
+      128
+    ],
+    "cases": [
+      {
+        "pattern": "constant",
+        "records": [
+          {
+            "uvw": [
+              0,
+              0,
+              0
+            ],
+            "uploadedUVW": [
+              0,
+              0,
+              0
+            ],
+            "gpu": 0.375,
+            "reference": 0.375
+          },
+          {
+            "uvw": [
+              1,
+              1,
+              1
+            ],
+            "uploadedUVW": [
+              1,
+              1,
+              1
+            ],
+            "gpu": 0.375,
+            "reference": 0.375
+          },
+          {
+            "uvw": [
+              0.5,
+              0.5,
+              0.5
+            ],
+            "uploadedUVW": [
+              0.5,
+              0.5,
+              0.5
+            ],
+            "gpu": 0.375,
+            "reference": 0.375
+          },
+          {
+            "uvw": [
+              0.123,
+              0.217,
+              0.381
+            ],
+            "uploadedUVW": [
+              0.12300000339746475,
+              0.21699999272823334,
+              0.38100001215934753
+            ],
+            "gpu": 0.375,
+            "reference": 0.375
+          },
+          {
+            "uvw": [
+              -0.2,
+              1.3,
+              0.31
+            ],
+            "uploadedUVW": [
+              -0.20000000298023224,
+              1.2999999523162842,
+              0.3100000023841858
+            ],
+            "gpu": 0.375,
+            "reference": 0.375
+          },
+          {
+            "uvw": [
+              0.0078125,
+              0.0078125,
+              0.00390625
+            ],
+            "uploadedUVW": [
+              0.0078125,
+              0.0078125,
+              0.00390625
+            ],
+            "gpu": 0.375,
+            "reference": 0.375
+          },
+          {
+            "uvw": [
+              0.371,
+              0.579,
+              0.791
+            ],
+            "uploadedUVW": [
+              0.3709999918937683,
+              0.5789999961853027,
+              0.7910000085830688
+            ],
+            "gpu": 0.375,
+            "reference": 0.37499999999999994
+          }
+        ]
+      },
+      {
+        "pattern": "periodic",
+        "records": [
+          {
+            "uvw": [
+              0,
+              0,
+              0
+            ],
+            "uploadedUVW": [
+              0,
+              0,
+              0
+            ],
+            "gpu": 0.0267857126891613,
+            "reference": 0.02678571501019178
+          },
+          {
+            "uvw": [
+              1,
+              1,
+              1
+            ],
+            "uploadedUVW": [
+              1,
+              1,
+              1
+            ],
+            "gpu": 0.3080357313156128,
+            "reference": 0.30803571103024296
+          },
+          {
+            "uvw": [
+              0.5,
+              0.5,
+              0.5
+            ],
+            "uploadedUVW": [
+              0.5,
+              0.5,
+              0.5
+            ],
+            "gpu": 0.2142857015132904,
+            "reference": 0.21428571734577417
+          },
+          {
+            "uvw": [
+              0.123,
+              0.217,
+              0.381
+            ],
+            "uploadedUVW": [
+              0.12300000339746475,
+              0.21699999272823334,
+              0.38100001215934753
+            ],
+            "gpu": 0.7413867115974426,
+            "reference": 0.7413866711050644
+          },
+          {
+            "uvw": [
+              -0.2,
+              1.3,
+              0.31
+            ],
+            "uploadedUVW": [
+              -0.20000000298023224,
+              1.2999999523162842,
+              0.3100000023841858
+            ],
+            "gpu": 0.6576785445213318,
+            "reference": 0.657678597932097
+          },
+          {
+            "uvw": [
+              0.0078125,
+              0.0078125,
+              0.00390625
+            ],
+            "uploadedUVW": [
+              0.0078125,
+              0.0078125,
+              0.00390625
+            ],
+            "gpu": 0.0267857126891613,
+            "reference": 0.02678571501019178
+          },
+          {
+            "uvw": [
+              0.371,
+              0.579,
+              0.791
+            ],
+            "uploadedUVW": [
+              0.3709999918937683,
+              0.5789999961853027,
+              0.7910000085830688
+            ],
+            "gpu": 0.4560607075691223,
+            "reference": 0.45606068756225504
+          }
+        ]
+      }
+    ]
+  },
+  "fullSupportRenderBenchmark": {
+    "method": "held-field-complete-renderer-queue-wall-time-v1",
+    "samples": [
+      {
+        "round": 0,
+        "mode": "linear",
+        "renders": 30,
+        "msPerRender": 0.623333333308498
+      },
+      {
+        "round": 0,
+        "mode": "quadratic",
+        "renders": 30,
+        "msPerRender": 0.8633333334078391
+      },
+      {
+        "round": 1,
+        "mode": "quadratic",
+        "renders": 30,
+        "msPerRender": 0.623333333308498
+      },
+      {
+        "round": 1,
+        "mode": "linear",
+        "renders": 30,
+        "msPerRender": 0.5566666666418314
+      },
+      {
+        "round": 2,
+        "mode": "linear",
+        "renders": 30,
+        "msPerRender": 0.5700000000496706
+      },
+      {
+        "round": 2,
+        "mode": "quadratic",
+        "renders": 30,
+        "msPerRender": 0.6399999999751648
+      },
+      {
+        "round": 3,
+        "mode": "quadratic",
+        "renders": 30,
+        "msPerRender": 0.626666666691502
+      },
+      {
+        "round": 3,
+        "mode": "linear",
+        "renders": 30,
+        "msPerRender": 0.5699999999254942
+      },
+      {
+        "round": 4,
+        "mode": "linear",
+        "renders": 30,
+        "msPerRender": 0.5033333333830039
+      },
+      {
+        "round": 4,
+        "mode": "quadratic",
+        "renders": 30,
+        "msPerRender": 0.55
+      }
+    ],
+    "memoryBefore": {
+      "attributes": 13,
+      "attributesSize": 7772,
+      "geometries": 6,
+      "indexAttributes": 4,
+      "indexAttributesSize": 336,
+      "indirectStorageAttributes": 0,
+      "indirectStorageAttributesSize": 0,
+      "programs": 58,
+      "programsSize": 955435,
+      "readbackBuffers": 0,
+      "readbackBuffersSize": 0,
+      "renderTargets": 15,
+      "storageAttributes": 9,
+      "storageAttributesSize": 40520124,
+      "textures": 39,
+      "texturesSize": 71883978,
+      "uniformBuffers": 68,
+      "uniformBuffersSize": 141664,
+      "total": 113509309
+    },
+    "memoryAfter": {
+      "attributes": 13,
+      "attributesSize": 7772,
+      "geometries": 6,
+      "indexAttributes": 4,
+      "indexAttributesSize": 336,
+      "indirectStorageAttributes": 0,
+      "indirectStorageAttributesSize": 0,
+      "programs": 58,
+      "programsSize": 955435,
+      "readbackBuffers": 0,
+      "readbackBuffersSize": 0,
+      "renderTargets": 15,
+      "storageAttributes": 9,
+      "storageAttributesSize": 40520124,
+      "textures": 39,
+      "texturesSize": 71883978,
+      "uniformBuffers": 68,
+      "uniformBuffersSize": 141664,
+      "total": 113509309
+    },
+    "simulationTime": 0,
+    "rendererPixels": [
+      1280,
+      640
+    ],
+    "renderScale": 0.42,
+    "raySteps": 40
+  },
+  "sourceAfter": {
+    "value": "0b126466fda84831fed687ababa001dd763441550ad4cb852bea5648532147fa",
+    "runtime": {
+      "algorithm": "sha256",
+      "value": "0a9ef711790d49d3898e685668d92b12af48ec6820cc3e1419366049543062e5",
+      "fileCount": 331,
+      "method": "runtime-source-files-sha256-v2",
+      "targets": [
+        "electron",
+        "index.html",
+        "package-lock.json",
+        "package.json",
+        "src",
+        "tsconfig.json",
+        "vite.config.ts",
+        "public",
+        "scripts/build-provenance"
+      ]
+    },
+    "files": [
+      {
+        "path": "scripts/run-flame-optical-browser.mjs",
+        "sha256": "0e9d5d1c2349d19253f11275f83367fe7b1db9f2f7b08dd8c242cda3e57d01f2"
+      },
+      {
+        "path": "scripts/lib/flame-optical-campaign.mjs",
+        "sha256": "92d83e9692b4e0319a08296bfabe630c3c00625a65c2a9832884449ede73dafe"
+      },
+      {
+        "path": "scripts/fixtures/flame-field-gpu.html",
+        "sha256": "db4985bde7b9b242fbced71a35c8963f8de87dda6ebb143821ef58e0925b8e98"
+      },
+      {
+        "path": "scripts/fixtures/flame-optical-probes.mjs",
+        "sha256": "f33afdb395dc449c94cc3857092aa870ef9c5cffce185e66ae6bba004cab06ca"
+      },
+      {
+        "path": "scripts/fixtures/flame-calibration-probes.mjs",
+        "sha256": "95e55839a52f8a4a3121071445207d2bb6f953c535185b7a5b26c689f70e4653"
+      },
+      {
+        "path": "scripts/fixtures/flame-shape-campaign.mjs",
+        "sha256": "72d4a2e13c9a845fd767670759a7b84ac6cd60617daf598d71f43ab778b95f8f"
+      },
+      {
+        "path": "scripts/fixtures/flame-field-probes.mjs",
+        "sha256": "509ab73235fc23071bd92f04dc4e0dcf2496677a961b9072e6044baf215b0d48"
+      },
+      {
+        "path": "scripts/fixtures/flame-domain-probes.mjs",
+        "sha256": "1b97f7be2a06597f79967a0d42c6193c5dccb737d693748bd15ce23439f676da"
+      },
+      {
+        "path": "scripts/fixtures/flame-reconstruction-probes.mjs",
+        "sha256": "99b8c523ea36a147d76b058f3a1894ff4b80e2a7065975546b22108510a57e4c"
+      },
+      {
+        "path": "scripts/lib/flame-reconstruction-campaign.mjs",
+        "sha256": "ca1f20235a4dd956eb8cfbaa962f2f2060a3b2901c6c4755bb0bba1bef23bd81"
+      }
+    ]
+  },
+  "completedAt": "2026-10-09T23:44:21.072Z",
+  "outcome": {
+    "status": "pass",
+    "shaderAndFallback": "pass",
+    "visualReview": "required",
+    "fullFramePerformance": "unmeasured"
+  },
+  "reconstructionOutcome": {
+    "status": "no-go",
+    "numericalParity": "pass",
+    "maxReferenceError": 5.341076525500199e-8,
+    "results": [
+      {
+        "name": "torch",
+        "linearMedianMs": 0.6833333333333333,
+        "quadraticMedianMs": 0.9466666666169962,
+        "ratio": 1.385365853585848
+      },
+      {
+        "name": "jet",
+        "linearMedianMs": 0.6300000000745059,
+        "quadraticMedianMs": 0.5966666666169961,
+        "ratio": 0.947089946899099
+      },
+      {
+        "name": "full",
+        "linearMedianMs": 0.5699999999254942,
+        "quadraticMedianMs": 0.626666666691502,
+        "ratio": 1.0994152048656398
+      }
+    ],
+    "costPromotionGate": "no-go",
+    "visualReview": "required",
+    "enabledByDefault": false
+  }
+}

@@ -1,3 +1,4 @@
+import type { DirectionalEmitterSource } from './volume/directionalSource';
 import type { VolumeRealismModelId } from './interactions/realism';
 import type { SurfaceMaterialAuthorState } from './interactions/materialPresets';
 import type { FloorStainSnapshot } from './interactions/floorStainModel';
@@ -265,7 +266,34 @@ export interface VolumeEmitterModelInfo {
 
 export type VolumeEmitterLifecycleState = 'off' | 'igniting' | 'burning' | 'extinguishing';
 
+export interface VolumeFloorFilmSource {
+  method: 'finite-floor-film-source-v1';
+  /** Fixed world-space floor footprint, independent of the decorative mesh transform. */
+  centerXZ: readonly [number, number];
+  radiiXZ: readonly [number, number];
+  fuelAmount: number;
+  /** Relative to the ellipse radii, bounded inside the stock. */
+  ignitionOffset: readonly [number, number];
+  ignitionRadius: number;
+}
+
+export interface VolumeWoodVfxSource {
+  method: 'finite-wood-vfx-source-v1' | 'finite-material-vfx-source-v1';
+  /** Prescribed artistic duration per selected primitive, not a measured burn rate. */
+  burnSeconds: number;
+  staggerSeconds: number;
+  coolingSeconds: number;
+}
+
 export interface VolumeEmitterSettings {
+  /** Document 11: deterministic, prescribed explosions; absent is neutral. */
+  burstEvents?:import('./interactions/burstTimeline').BurstEvent[];
+  directionalSource?: DirectionalEmitterSource;
+  /** Missing means the historical continuous surface source. */
+  floorFilmSource?: VolumeFloorFilmSource;
+  woodVfxSource?: VolumeWoodVfxSource;
+  /** Missing preserves the legacy downward column. Flat wick VFX only. */
+  vfxSeedShape?: 'upward-disc-v1';
   smokeDensity: number;
   temperature: number;
   surfaceEmissionRate: number;
@@ -304,6 +332,13 @@ export interface VolumeEmitterInstanceInfo {
   transform: VolumeSceneTransformSnapshot;
   timelineIgniteTriggered: boolean;
   timelineExtinguishTriggered: boolean;
+  /** CPU film observation only; absent for surface sources. */
+  floorFilmSourceState?: 'cold' | 'active' | 'spent' | 'unavailable';
+  /** Shared CPU stock inside the authored footprint, capped relative to its initial dose; not physical mass. */
+  floorFilmStockFraction?: number;
+  woodVfxPhase?: 'cold' | 'burning' | 'embers' | 'stopped' | 'spent' | 'unavailable';
+  /** CPU prescribed reserve fraction, not a GPU measurement or physical mass. */
+  woodVfxStockFraction?: number;
 }
 
 export interface VolumeEmitterSceneInfo {
@@ -342,6 +377,7 @@ export type VolumeEmitterCommand =
   | { id: number; kind: 'update-settings'; emitterId: string; patch: Partial<VolumeEmitterSettings> }
   | { id: number; kind: 'update-material'; emitterId: string; patch: Partial<SurfaceMaterialAuthorState> }
   | { id: number; kind: 'ignite'; emitterId: string }
+  | { id: number; kind: 'burst'; emitterId: string }
   | { id: number; kind: 'extinguish'; emitterId: string }
   | { id: number; kind: 'ignite-all' }
   | { id: number; kind: 'extinguish-all' }
@@ -365,6 +401,8 @@ export interface VolumeSceneEmitterSnapshotV1 {
 
 export interface VolumeSceneEmitterSnapshot extends VolumeSceneEmitterSnapshotV1 {
   material: SurfaceMaterialAuthorState;
+  /** Document 10: prescribed object reserve; never a thermal field or GPU resource. */
+  materialVfxState?: import('./interactions/woodVfxSource').WoodVfxSnapshot;
 }
 
 export interface VolumeSceneDocumentV1 {
@@ -398,8 +436,39 @@ export interface VolumeSceneDocumentV3 extends Omit<VolumeSceneDocumentV2, 'sche
   emitters: VolumeSceneEmitterSnapshot[];
 }
 
-/** Current sanitized scene document. V1/V2 remain accepted only as import sources. */
-export type VolumeSceneDocument = VolumeSceneDocumentV3;
+export interface VolumeSceneDocumentV4 extends Omit<VolumeSceneDocumentV3, 'schemaVersion'> {
+  schemaVersion: 4;
+}
+
+export interface VolumeSceneDocumentV5 extends Omit<VolumeSceneDocumentV4, 'schemaVersion'> {
+  schemaVersion: 5;
+}
+
+export interface VolumeSceneDocumentV6 extends Omit<VolumeSceneDocumentV5, 'schemaVersion'> {
+  schemaVersion: 6;
+}
+
+export interface VolumeSceneDocumentV7 extends Omit<VolumeSceneDocumentV6, 'schemaVersion'> {
+  schemaVersion: 7;
+}
+
+/** Historical directional-source scene document. */
+export interface VolumeSceneDocumentV8 extends Omit<VolumeSceneDocumentV7, 'schemaVersion'> {
+  schemaVersion: 8;
+}
+/** Historical optical reconstruction document. */
+export interface VolumeSceneDocumentV9 extends Omit<VolumeSceneDocumentV8, 'schemaVersion'> {
+  schemaVersion: 9;
+}
+/** Historical document: optional portable visual object consumption. */
+export interface VolumeSceneDocumentV10 extends Omit<VolumeSceneDocumentV9, 'schemaVersion'> {
+  schemaVersion: 10;
+}
+/** Current document: optional authored visual burst events. */
+export interface VolumeSceneDocumentV11 extends Omit<VolumeSceneDocumentV10, 'schemaVersion'> {
+  schemaVersion: 11;
+}
+export type VolumeSceneDocument = VolumeSceneDocumentV11;
 
 export interface VolumeSceneAssetSession {
   id: string;
@@ -473,12 +542,23 @@ export interface SceneAssetGarbageCollectionReport {
   orphans: SceneAssetOrphanInfo[];
 }
 
+export interface VolumeCameraPose {
+  position: readonly [number, number, number];
+  target: readonly [number, number, number];
+  fov: number;
+  freeFly: boolean;
+}
+
 export interface VolumeSceneSessionSnapshot {
   document: VolumeSceneDocument;
   assets: VolumeSceneAssetSession[];
   fields?: VolumeFieldSnapshot;
   /** Session-only CPU floor film. Not written into `.flame-scene` bundles. */
   visualFloorStain?: FloorStainSnapshot;
+  /** Session-only view preserved across engine/profile reconstruction, outside the bundle. */
+  cameraPose?: VolumeCameraPose;
+  /** Explicit CPU session checkpoint; portable bundles contain only the author recipe. */
+  woodVfx?: { emitterId:string; state:import('./interactions/woodVfxSource').WoodVfxSnapshot }[];
 }
 
 export interface VolumeSceneRestoreRequest {
@@ -488,6 +568,8 @@ export interface VolumeSceneRestoreRequest {
 }
 
 export interface VolumeControls {
+  /** Versioned, bounded authored VFX forces; empty in migrated legacy scenes. */
+  flowForces?: import('./volume/authoredFlowForces').AuthoredFlowForce[];
   emissionEnabled: boolean;
   paused: boolean;
   /** Auto adapts rendering to recent load; fixed preserves authored budgets. */
@@ -550,12 +632,14 @@ export interface VolumeControls {
   denoiseStrength: number;
   /** Spatial denoise kernel: Gaussian (soft) or bilateral (edge-preserving). */
   denoiseMode: 'gaussian' | 'bilateral';
+  /** Experimental world-space RGB emission reconstruction, default off. */
+  emissionReconstruction: boolean;
   /**
-   * Light temporal accumulation of the beauty composite (GPU after-image).
-   * Reduces ray grain without a heavy spatial blur. Can ghost fast motion.
+   * Temporal mean of the volume RGBA before opaque-scene composition.
+   * Camera/projection/viewport/scene changes invalidate history. No reprojection.
    */
   temporalDenoise: boolean;
-  /** History weight in [0.5, 0.95]. Higher = smoother grain, more trails. */
+  /** History weight in [0.5, 0.95]. Higher smooths more and lags moving flames. */
   temporalDenoiseDamp: number;
   /** Contrast-adaptive sharpen (RCAS) after composite. */
   sharpen: boolean;
@@ -566,6 +650,8 @@ export interface VolumeControls {
    * Look-only: does not change Beer–Lambert or the fluid solve.
    */
   toneLut: number;
+  /** Output colour curve; ACES preserves historical scenes. */
+  toneMapper: 'aces' | 'agx';
   bloom: boolean;
   bloomStrength: number;
   bloomRadius: number;
@@ -578,6 +664,24 @@ export interface VolumeControls {
    */
   compositeMode: 'legacy' | 'transmittance';
   fireIntensity: number;
+  /** Visual emission multiplier for small sources; one preserves historical light. */
+  volumeEmissionGain: number;
+  /** Artistic indirect studio fill; one preserves historical lighting. */
+  studioAmbient: number;
+  /** Ambient visual particles; zero preserves historical scenes. */
+  embers: number;
+  /** Presentation shell only; saved scenes without it retain scale 1. */
+  studioScale: number;
+  /** Transparent clear for the volume-only pass; historical scenes retain false. */
+  isolateVolumeBackground: boolean;
+  /** Look-only sampled detail; zero preserves the historical shader. */
+  flameDetail: number;
+  /** Artistic emission contrast; 1 preserves the historical response. */
+  emissionGamma: number;
+  /** Young-gas blue tint and dark cone; 0 preserves historical colours. */
+  flameBlueStrength: number;
+  /** Artistic dark smoke/albedo and absorption; 0 is the historical medium. */
+  sootStrength: number;
   glowSpread: number;
   shadowAbsorption: number;
   shadowAmbient: number;
@@ -596,6 +700,8 @@ export interface VolumeControls {
   exposure: number;
   teapotEmissive: number;
   pointLightIntensity: number;
+  /** Artistic simulation-time light animation; 0 is the historical lamp. */
+  flickerAmount: number;
   keyLightIntensity: number;
   debugView: VolumeDebugView;
   sliceAxis: VolumeSliceAxis;
@@ -627,12 +733,15 @@ export interface VolumeControls {
   collisionMaximumLinearSpeed: number;
   collisionMaximumAngularSpeed: number;
   domainWidth: number;
+  /** Allow a smaller authored VFX domain. Missing historical values remain false. */
+  miniatureDomain: boolean;
   domainHeight: number;
   domainDepth: number;
   domainCenterX: number;
   domainCenterZ: number;
   domainBottomOffset: number;
   showDomainBounds: boolean;
+  showFloorGrid: boolean;
   /** World-space RGB axes at the domain floor centre. Display only. */
   showWorldAxes: boolean;
   /** Solid emitter meshes in the beauty viewport (emission keeps running when hidden). */
@@ -662,8 +771,32 @@ export interface GpuCapabilitySnapshot {
 }
 
 
-export interface VolumeCollisionBoundaryDiagnostics {
+export interface VolumeSmokeInspectionRegion {
+  label: string;
+  minimum: readonly [number, number, number];
+  maximum: readonly [number, number, number];
+}
+
+export interface VolumeSmokeDistribution {
   schemaVersion: 1;
+  method: 'voxel-smoke-box-height-profile-v1';
+  region: VolumeSmokeInspectionRegion;
+  intersectsDomain: boolean;
+  integratedSmokeDensity: number;
+  integratedSmokeDensityInRegion: number;
+  integratedSmokeDensityAbove: number;
+  integratedSmokeDensityBelow: number;
+  integratedSmokeDensityBeside: number;
+  bands: Array<{
+    minimumY: number;
+    maximumY: number;
+    integratedSmokeDensity: number;
+    fractionOfRegion: number;
+  }>;
+}
+
+export interface VolumeCollisionBoundaryDiagnostics {
+  schemaVersion: 1 | 2;
   generatedAt: string;
   capturedAtSimulationTime: number;
   collisionRevision: number;
@@ -686,6 +819,8 @@ export interface VolumeCollisionBoundaryDiagnostics {
   integratedSmokeDensity: number;
   integratedSmokeDensityInsideSolid: number;
   smokeInsideSolidRatio: number;
+  /** v2 optional CPU box profile of the same explicit dye readback; v1 remains readable. */
+  smokeDistribution?: VolumeSmokeDistribution;
   integratedTemperatureInsideSolid: number;
   velocityInsideSolidRms: number;
   divergenceFluidL1: number;
@@ -973,7 +1108,7 @@ export interface VolumeApertureCalibrationArtifact {
 }
 
 export interface VolumeCollisionValidationReport {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   generatedAt: string;
   applicationVersion: string;
   quality: VolumeQuality;

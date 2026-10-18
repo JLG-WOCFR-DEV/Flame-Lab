@@ -1,0 +1,159 @@
+/**
+ * Flame Core v2 recipes as plain data: domain, combustion, flow, look,
+ * brushes, obstacles and camera. Everything here is VFX tuning; none of it
+ * claims a calibrated physical fire. The domain is `worldHeight` tall,
+ * shaped by `aspect` (default 1 : 2 : 1) and centred on the origin at floor
+ * level: keep brushes and solids inside the box.
+ */
+import type { CombustionParams } from './sim/combustion.ts';
+import { createBrush, type FlameBrush, type Vec3 } from './sim/emitters.ts';
+import type { FlowParams } from './sim/FlameSolver.ts';
+import type { BoundaryFlags } from './sim/multigrid.ts';
+import type { SolidShape } from './sim/solids.ts';
+import type { FlameRenderParams } from './render/flameShading.ts';
+
+export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee';
+
+export interface FlamePreset {
+  readonly id: PresetId;
+  readonly label: string;
+  readonly description: string;
+  /** Domain height in metres. */
+  readonly worldHeight: number;
+  /** Relative box extents x : y : z (default 1 : 2 : 1). */
+  readonly aspect?: readonly [number, number, number];
+  readonly boundary: BoundaryFlags;
+  readonly combustion: Partial<CombustionParams>;
+  readonly flow: Partial<FlowParams>;
+  readonly render: Partial<FlameRenderParams>;
+  readonly brushes: readonly FlameBrush[];
+  readonly solids: readonly SolidShape[];
+  /** Visible meshes for the solids (same shapes), with a colour. */
+  readonly props: readonly { solid: SolidShape; color: string; emissiveHeat?: number }[];
+  readonly camera: { position: Vec3; target: Vec3; fov: number };
+  /** Scene light power per unit emitted fuel (CPU estimate, no readback). */
+  readonly lightGain: number;
+}
+
+const OPEN: BoundaryFlags = { topOpen: 1, sidesOpen: 1 };
+
+function logs(): SolidShape[] {
+  return [
+    { shape: 'capsule', a: [-0.32, 0.07, -0.1], b: [0.3, 0.07, 0.12], radius: 0.065 },
+    { shape: 'capsule', a: [-0.28, 0.07, 0.16], b: [0.32, 0.07, -0.12], radius: 0.065 },
+    { shape: 'capsule', a: [-0.05, 0.18, -0.3], b: [0.04, 0.17, 0.28], radius: 0.06 },
+  ];
+}
+
+export const PRESETS: readonly FlamePreset[] = [
+  {
+    id: 'bougie',
+    label: 'Bougie',
+    description: 'Flamme calme, base bleue, pointe fine.',
+    // 1.25 mm cells in M: the blue base spans several cells above the wax.
+    worldHeight: 0.16,
+    boundary: OPEN,
+    combustion: { burnRate: 55, heatRelease: 2.6, sootYield: 0.1, sootOxidation: 35, sootOxidationFuelCut: 4, sootDissipation: 2, linearCooling: 6, radiativeCooling: 1.6, fuelDissipation: 1, expansion: 0.3 },
+    flow: { buoyancy: 0.7, turbulence: 0.025, vorticity: 0.025, vorticityFlameBoost: 0.2, turbulenceScale: 35, turbulenceRise: 0.04, drag: 2, sootWeight: 0 },
+    render: { exposure: 7, gasGlow: 20, emissionGamma: 1.8, kelvinPerHeat: 950, blueStrength: 12, blueSootCut: 0.15, blueColor: [0.01, 0.18, 1], sootExtinction: 40, detailAmplitude: 0.15, detailScale: 55, detailRise: 0.05, raySteps: 128, bloomStrength: 0.25, bloomThreshold: 0.8 },
+    brushes: [
+      // Two visual source zones: a cool blue foot, then the luminous body.
+      createBrush('base-meche', { kind: 'fuel', shape: 'capsule', a: [0, 0.0585, 0], b: [0, 0.063, 0], radius: 0.003, softness: 0.002, fuelRate: 2.5, heat: 0.42, speed: 0.08, velocityResponse: 10, direction: [0, 1, 0], flicker: 0.04 }),
+      createBrush('meche', { kind: 'fuel', shape: 'capsule', a: [0, 0.065, 0], b: [0, 0.068, 0], radius: 0.0028, softness: 0.003, fuelRate: 32, heat: 0.75, speed: 0.06, velocityResponse: 6, direction: [0, 1, 0], flicker: 0.04 }),
+    ],
+    solids: [
+      { shape: 'capsule', a: [0, 0, 0], b: [0, 0.035, 0], radius: 0.022 },
+    ],
+    props: [
+      { solid: { shape: 'capsule', a: [0, -0.02, 0], b: [0, 0.035, 0], radius: 0.022 }, color: '#efe6d6' },
+    ],
+    camera: { position: [0.2, 0.105, 0.27], target: [0, 0.074, 0], fov: 32 },
+    lightGain: 1200,
+  },
+  {
+    id: 'bois',
+    label: 'Feu de bois',
+    description: 'Trois bûches, langues de flamme et fumée.',
+    worldHeight: 1.8,
+    boundary: OPEN,
+    combustion: { burnRate: 12, heatRelease: 2.2 },
+    flow: { buoyancy: 5.5, turbulence: 6, vorticity: 0.4, turbulenceScale: 3.5 },
+    // C17: paired 0.75 → 0.5 → 0.75 measurements isolate the volume pixel cost.
+    render: { renderScale: 0.5, bloomStrength: 0.45, bloomThreshold: 0.8 },
+    brushes: logs().map((log, index) => createBrush(`buche-${index}`, {
+      kind: 'fuel', shape: 'capsule', a: log.a, b: log.b, radius: log.radius + 0.03, softness: 0.04,
+      fuelRate: 5, heat: 0.9, flicker: 0.6,
+    })),
+    solids: logs(),
+    props: logs().map((solid) => ({ solid, color: '#3b2a1f', emissiveHeat: 0.25 })),
+    camera: { position: [1.5, 0.75, 1.9], target: [0, 0.55, 0], fov: 40 },
+    lightGain: 26,
+  },
+  {
+    id: 'torche',
+    label: 'Torche',
+    description: 'Une source compacte et vive.',
+    worldHeight: 1.2,
+    boundary: OPEN,
+    combustion: { burnRate: 20, heatRelease: 2.4, sootYield: 0.3, sootOxidation: 5, sootOxidationFuelCut: 0.3, sootDissipation: 0.8, linearCooling: 3.2, radiativeCooling: 1.2 },
+    flow: { buoyancy: 5, turbulence: 5, vorticity: 0.4, turbulenceScale: 5, drag: 0.3 },
+    render: { exposure: 2, blueStrength: 0.15, detailAmplitude: 0.8, detailScale: 12, gasGlow: 0.6, bloomStrength: 0.4 },
+    brushes: [createBrush('tete', { kind: 'fuel', shape: 'sphere', a: [0, 0.16, 0], radius: 0.05, softness: 0.03, fuelRate: 12, heat: 1, flicker: 0.55 })],
+    solids: [{ shape: 'capsule', a: [0, 0, 0], b: [0, 0.12, 0], radius: 0.018 }],
+    props: [{ solid: { shape: 'capsule', a: [0, -0.05, 0], b: [0, 0.12, 0], radius: 0.018 }, color: '#5a3d26' }],
+    camera: { position: [1.15, 0.7, 1.5], target: [0, 0.55, 0], fov: 40 },
+    lightGain: 160,
+  },
+  {
+    id: 'brasier',
+    label: 'Brasier',
+    description: 'Grand feu de nappe, fumée noire.',
+    worldHeight: 3.2,
+    boundary: OPEN,
+    combustion: { burnRate: 7, heatRelease: 2.1, sootYield: 0.55, sootOxidation: 3, sootDissipation: 0.7 },
+    flow: { buoyancy: 6.5, turbulence: 9, vorticity: 0.5, turbulenceScale: 2, sootWeight: 0.3 },
+    render: { exposure: 1.5, sootExtinction: 14, smokeAlbedo: 0.45, ambientColor: [0.025, 0.028, 0.035], detailAmplitude: 1, bloomStrength: 0.45 },
+    brushes: [createBrush('nappe', { kind: 'fuel', shape: 'box', a: [0, 0.02, 0], b: [0.45, 0.015, 0.45], radius: 0.02, softness: 0.06, fuelRate: 9, heat: 0.8, flicker: 0.8 })],
+    solids: [],
+    props: [],
+    camera: { position: [3.3, 1.7, 4], target: [0, 1.25, 0], fov: 42 },
+    lightGain: 8,
+  },
+  {
+    id: 'lance',
+    label: 'Lance-flammes',
+    description: 'Jet horizontal qui s’embrase et monte.',
+    worldHeight: 3,
+    aspect: [2, 1.5, 1.25],
+    boundary: OPEN,
+    combustion: { burnRate: 12, heatRelease: 2.6, sootYield: 0.45, ignitionHeat: 0.25, linearCooling: 3.2, radiativeCooling: 1.2, sootDissipation: 1.8, fuelDissipation: 0.6, expansion: 0.25 },
+    flow: { buoyancy: 5, turbulence: 9, vorticity: 0.6, turbulenceScale: 4, turbulenceRise: 0.5, drag: 1.1, sootWeight: 0.2 },
+    render: { exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.4 },
+    brushes: [createBrush('buse', { kind: 'fuel', shape: 'capsule', a: [-1.15, 0.34, 0], b: [-1.02, 0.36, 0], radius: 0.085, softness: 0.04, fuelRate: 24, heat: 0.9, speed: 5, velocityResponse: 40, direction: [1, 0.12, 0], flicker: 0.45 })],
+    solids: [],
+    props: [],
+    camera: { position: [0.5, 1.4, 4.8], target: [0.05, 1.05, 0], fov: 42 },
+    lightGain: 20,
+  },
+  {
+    id: 'fumee',
+    label: 'Fumée',
+    description: 'Feu couvant, panache épais.',
+    worldHeight: 2.8,
+    boundary: OPEN,
+    combustion: { burnRate: 4, heatRelease: 1.4, sootYield: 1.6, sootOxidation: 0.4, sootDissipation: 0.45, linearCooling: 3 },
+    flow: { buoyancy: 2, turbulence: 3.5, vorticity: 0.5, turbulenceScale: 2.5, sootWeight: 0.08, turbulenceRise: 0.45, drag: 0.45 },
+    render: { exposure: 1.2, sootExtinction: 8, smokeAlbedo: 0.65, ambientColor: [0.06, 0.065, 0.08], lightColor: [0.7, 0.73, 0.8], detailAmplitude: 0.8, detailScale: 5.5 },
+    brushes: [createBrush('foyer', { kind: 'fuel', shape: 'sphere', a: [0, 0.08, 0], radius: 0.16, softness: 0.08, fuelRate: 3, heat: 0.7, flicker: 0.7 })],
+    solids: [],
+    props: [],
+    camera: { position: [2.8, 1.6, 3.6], target: [0, 1.15, 0], fov: 44 },
+    lightGain: 10,
+  },
+];
+
+export function getPreset(id: PresetId): FlamePreset {
+  const preset = PRESETS.find((candidate) => candidate.id === id);
+  if (!preset) throw new RangeError(`Recette inconnue : ${id}`);
+  return preset;
+}

@@ -1,5 +1,10 @@
 # Application Electron macOS
 
+Depuis C8, Electron ouvre le studio Flame Core v2 (`index.html`). Le menu Fichier
+« Ouvrir le labo legacy » charge `legacy.html` dans la même fenêtre ;
+« Ouvrir le studio » permet le retour. Les campagnes gelées utilisent le
+sélecteur d’URL `--entry=legacy.html`, sans changer leurs API ni leurs métriques.
+
 Version active : **`0.6.6-alpha.3`**. La cible desktop utilise Electron
 **44.0.0** et electron-builder **26.15.7**, épinglés exactement dans le
 lockfile npm.

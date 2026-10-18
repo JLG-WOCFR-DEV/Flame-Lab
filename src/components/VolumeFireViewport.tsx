@@ -1,11 +1,17 @@
+import {readFireAudioActivity} from '../audio/fireAudio';
+import type { PngSequenceManifest } from '../volume/pngSequenceArchive';
+import type {BreathImpulseRequest,BreathOutcome} from '../interactions/breathGesture';
 import {
   forwardRef,
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
   type ForwardedRef,
 } from 'react';
 import { createGpuRuntime } from '../gpu/createGpuRuntime';
+import { measureVolumeInitialization, measureVolumeInitializationSync } from '../diagnostics/volumeInitializationTiming';
+import { VolumeLoadingPreview } from './VolumeLoadingPreview';
 import { DisposableScope } from '../gpu/DisposableScope';
 import { sha256Hex } from '../scene/checksum';
 import type {
@@ -24,9 +30,11 @@ import type {
   VolumeFieldMigrationMode,
   VolumeMetrics,
   VolumeQuality,
+  VolumeSceneDocument,
   VolumeSceneSessionSnapshot,
 } from '../types';
 import { VolumeFireEngine } from '../volume/VolumeFireEngine';
+import type { SceneRestoreReceipt } from '../scene/sceneImport';
 import type {
   DeterministicBakeOptions,
   DeterministicBakeSidecar,
@@ -68,7 +76,7 @@ interface VolumeFireViewportProps {
   captureToken: number;
   emitterCommand: VolumeEmitterCommand;
   initialSceneSnapshot?: VolumeSceneSessionSnapshot | null;
-  onInitialSceneRestored?: (error?: Error) => void;
+  onInitialSceneRestored?: (error?: Error, receipt?: SceneRestoreReceipt) => void;
   onStatus: (status: RuntimeStatus) => void;
   onMetrics: (metrics: VolumeMetrics) => void;
   onEmitterInfo: (info: VolumeEmitterSceneInfo) => void;
@@ -82,15 +90,38 @@ function limitedMachineHint(quality: VolumeQuality): string {
 }
 
 export interface VolumeFireViewportHandle {
+  prepareChallenge:(id:import('../challenges/challengeModel').ChallengeId)=>boolean;
+  beginChallenge:()=>boolean;
+  getChallengeState:()=>import('../challenges/challengeModel').ChallengeRun|null|undefined;
+  getFireAudioActivity:()=>import('../audio/fireAudio').FireAudioActivity|null;
+  setFlameOptions: (options: Partial<import('../volume/engine/volumeFlameOps').FlameRuntimeOptions>) => import('../volume/engine/volumeFlameOps').FlameRuntimeOptions | null;
+  setFlameRenderOptions: (options: Partial<import('../volume/flameOptics').FlameRenderOptions>) => import('../volume/flameOptics').FlameRenderOptions | null;
+  getFlameRenderState: () => { options: import('../volume/flameOptics').FlameRenderOptions; fieldAvailable: boolean; active: boolean } | null;
+  setFlameDebugView: (view: 'flame' | 'vorticity' | null) => boolean;
+  setFlameDiagnosticRanges: (ranges: {flame?: number; vorticity?: number}) => boolean;
   isReady: () => boolean;
+  /** Explicit browser video capture; no access to simulation textures. */
+  getRecordingCanvas: () => HTMLCanvasElement | null;
+  prepareMatchSource: () => Promise<boolean>;
+  prepareBreathInteraction:()=>Promise<boolean>;
+  prepareBurstInteraction:()=>Promise<boolean>;
+  burstAvailability:(id:string)=>import('../volume/engine/volumeBurstOps').BurstAvailability;
+  pickBreathTarget:(x:number,y:number,anchor?:readonly [number,number,number])=>VolumeInteractionHit|null;
+  queueBreathImpulse:(input:BreathImpulseRequest)=>BreathOutcome;
+  queueSelectionBreath:(settings:import('../interactions/interactionStroke').VolumeInteractionSettings)=>BreathOutcome;
+  getMatchPlaneBounds: () => {minimum:number; maximum:number; initial:number} | null;
+  pickMatchPlane: (clientX:number,clientY:number,height:number) => VolumeInteractionHit | null;
+  setMatchSource: (point:readonly [number,number,number] | null,radius?:number) => boolean;
   pickInteractionTarget: (clientX: number, clientY: number) => VolumeInteractionHit | null;
+  projectInteractionPreview: (hit: VolumeInteractionHit, radius: number) => import('../interactions/interactionPreview').InteractionPreviewProjection | null;
+  getInteractionSelectionPoint: (emitterId: string, radius: number) => readonly [number, number, number] | null;
   getInteractionCapsuleState: () => VolumeInteractionCapsuleState | null;
   setInteractiveMaterialsEnabled: (enabled: boolean) => VolumeInteractionCapsuleState | null;
   prepareInteractiveMaterials: () => Promise<VolumeInteractionCapsuleState | null>;
   queueInteractionStroke: (
     stroke: InteractionStrokeV1,
   ) => (VolumeInteractionCapsuleState & { outcome: QueueInteractionStrokeOutcome }) | null;
-  releaseInteractionSustain: () => VolumeInteractionCapsuleState | null;
+  releaseInteractionSustain: (options?: { immediate?: boolean }) => VolumeInteractionCapsuleState | null;
   captureGpuPassProfile: (options?: CaptureGpuPassProfileOptions) => Promise<GpuPassProfileReport>;
   captureHighQualityFrame: (options?: HighQualityCaptureOptions) => Promise<string>;
   captureHighQualityFrameBlob: (options?: HighQualityCaptureOptions) => Promise<{
@@ -125,20 +156,31 @@ export interface VolumeFireViewportHandle {
     fov: number;
     freeFly: boolean;
   }) => boolean;
+  setEmitterWorldTransform: (input?: {
+    emitterId?: string | null;
+    position?: readonly [number, number, number];
+    scale?: readonly [number, number, number];
+    quaternion?: readonly [number, number, number, number];
+  }) => boolean;
   toggleCameraFreeFly: () => boolean;
   setCameraFreeFly: (enabled: boolean) => boolean;
   isCameraFreeFly: () => boolean;
   downloadDeterministicFlipbook: (options?: DeterministicBakeOptions) => Promise<{
     fileName: string;
     sidecarFileName: string;
-    sidecar: DeterministicBakeSidecar;
+    sidecar: DeterministicBakeSidecar | PngSequenceManifest;
+    sequenceManifest?: PngSequenceManifest;
   }>;
+  downloadSceneConfiguration: () => Promise<{ jsonFileName: string; bundleFileName: string; sourcePolicy: string }>;
+  /** CPU logical state only, including finite material reserves; never reads GPU fields. */
+  getLogicalSceneDocument: () => VolumeSceneDocument | null;
   captureSceneSnapshot: (options?: {
     includeFields?: boolean;
     fieldMigrationMode?: VolumeFieldMigrationMode;
   }) => Promise<VolumeSceneSessionSnapshot>;
   restoreSceneSnapshot: (snapshot: VolumeSceneSessionSnapshot) => Promise<VolumeEmitterSceneInfo>;
-  createDefaultScene: () => VolumeEmitterSceneInfo;
+  getSceneRestoreReceipt: () => SceneRestoreReceipt | null;
+  createDefaultScene: (controls: VolumeControls) => VolumeEmitterSceneInfo;
   /**
    * Force static collisions ON and rebuild the solid field (agent diagnostics).
    * Does not restore previous controls — caller owns React control state.
@@ -215,7 +257,11 @@ function useVolumeFireRuntime({
   onInitialSceneRestored,
   onPreferLowQuality,
   allowFallbackLowQuality = false,
-}: VolumeFireViewportProps, forwardedRef: ForwardedRef<VolumeFireViewportHandle>) {
+}: VolumeFireViewportProps,
+  forwardedRef: ForwardedRef<VolumeFireViewportHandle>,
+  notifyInitialization: (message: string) => void,
+  notifyRendered: (quality: VolumeQuality) => void,
+) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controlsRef = useRef(controls);
   const backgroundColorRef = useRef(backgroundColor);
@@ -226,6 +272,7 @@ function useVolumeFireRuntime({
   const emitterCommandRef = useRef(emitterCommand);
   const initialSceneSnapshotRef = useRef(initialSceneSnapshot ?? null);
   const initialSceneRestoredRef = useRef(onInitialSceneRestored);
+  const sceneRestoreReceiptRef = useRef<SceneRestoreReceipt | null>(null);
   const preferLowQualityRef = useRef(onPreferLowQuality);
   const allowFallbackLowQualityRef = useRef(allowFallbackLowQuality);
   const engineRef = useRef<VolumeFireEngine | null>(null);
@@ -253,13 +300,49 @@ function useVolumeFireRuntime({
   useEffect(() => { allowFallbackLowQualityRef.current = allowFallbackLowQuality; }, [allowFallbackLowQuality]);
 
   useImperativeHandle(forwardedRef, (): VolumeFireViewportHandle => ({
+    prepareChallenge:id=>engineRef.current?.prepareChallenge(id)??false,
+    beginChallenge:()=>engineRef.current?.beginChallenge()??false,
+    getChallengeState:()=>engineRef.current?.getChallengeState(),
+    getFireAudioActivity:()=>{
+      const engine=engineRef.current;
+      if(!engine||engine.disposed||engine.gpuDeviceLost||engine.bakeCaptureInProgress||engine.snapshotCaptureInProgress||rigidMotionCampaignPromiseRef.current)return null;
+      return readFireAudioActivity(engine);
+    },
     isReady: () => engineRef.current !== null,
+    getRecordingCanvas: () => engineRef.current ? canvasRef.current : null,
+    prepareMatchSource: async () => await engineRef.current?.prepareMatchSource() ?? false,
+    prepareBreathInteraction:async()=>{
+      const engine=engineRef.current;if(!engine)return false;
+      const ready=await engine.prepareBreathInteraction();return engineRef.current===engine&&ready;
+    },
+    pickBreathTarget:(x,y,anchor)=>engineRef.current?.pickBreathTarget(x,y,anchor)??null,
+    prepareBurstInteraction:async()=>{
+      const engine=engineRef.current;if(!engine)return false;const ready=await engine.prepareBurstInteraction();return engineRef.current===engine&&ready;
+    },
+    burstAvailability:id=>engineRef.current?.burstAvailability(id)??'unavailable',
+    queueBreathImpulse:input=>engineRef.current?.queueBreathImpulse(input)??'unavailable',
+    queueSelectionBreath:settings=>engineRef.current?.queueSelectionBreath(settings)??'unavailable',
+    getMatchPlaneBounds: () => engineRef.current?.getMatchPlaneBounds() ?? null,
+    pickMatchPlane: (x,y,height) => engineRef.current?.pickMatchPlane(x,y,height) ?? null,
+    setMatchSource: (point,radius) => engineRef.current?.setMatchSource(point,radius) ?? false,
+    setFlameOptions: options => engineRef.current?.setFlameOptions(options) ?? null,
+    setFlameRenderOptions: options => engineRef.current?.setFlameRenderOptions(options) ?? null,
+    getFlameRenderState: () => engineRef.current?.getFlameRenderState() ?? null,
+    setFlameDebugView: view => {
+      if (!engineRef.current) return false;
+      engineRef.current.setFlameDebugView(view); return true;
+    },
+    setFlameDiagnosticRanges: ranges => {
+      if (!engineRef.current) return false;
+      engineRef.current.setFlameDiagnosticRanges(ranges); return true;
+    },
     pickInteractionTarget: (clientX, clientY) => {
       const hit = engineRef.current?.pickInteractionTarget?.(clientX, clientY);
       if (!hit) return null;
       const emitterId = hit.emitterId?.trim();
       return {
         ...(emitterId ? { emitterId } : {}),
+        ...(hit.targetLabel ? { targetLabel: hit.targetLabel } : {}),
         point: [Number(hit.point[0]), Number(hit.point[1]), Number(hit.point[2])],
         normal: [Number(hit.normal[0]), Number(hit.normal[1]), Number(hit.normal[2])],
         direction: [
@@ -276,6 +359,8 @@ function useVolumeFireRuntime({
         surface: hit.surface === 'floor' || hit.surface === 'volume' ? hit.surface : 'emitter',
       };
     },
+    projectInteractionPreview: (hit, radius) => engineRef.current?.projectInteractionPreview(hit, radius) ?? null,
+    getInteractionSelectionPoint: (emitterId, radius) => engineRef.current?.getInteractionSelectionPoint(emitterId, radius) ?? null,
     getInteractionCapsuleState: () => (
       engineRef.current?.getInteractionCapsuleState() ?? null
     ),
@@ -288,8 +373,8 @@ function useVolumeFireRuntime({
     queueInteractionStroke: (stroke) => (
       engineRef.current?.queueInteractionStroke(stroke) ?? null
     ),
-    releaseInteractionSustain: () => (
-      engineRef.current?.releaseInteractionSustain() ?? null
+    releaseInteractionSustain: (options) => (
+      engineRef.current?.releaseInteractionSustain(options) ?? null
     ),
     captureGpuPassProfile: async (options) => {
       const engine = engineRef.current;
@@ -373,6 +458,11 @@ function useVolumeFireRuntime({
       if (!engine) return false;
       return Boolean(engine.applyCameraPose?.(pose));
     },
+    setEmitterWorldTransform: (input) => {
+      const engine = engineRef.current;
+      if (!engine) return false;
+      return Boolean(engine.setEmitterWorldTransform?.(input));
+    },
     toggleCameraFreeFly: () => {
       const engine = engineRef.current;
       if (!engine) return false;
@@ -393,6 +483,15 @@ function useVolumeFireRuntime({
       if (!engine) throw new Error('Volume3D n’est pas encore prêt pour le bake flipbook.');
       return engine.downloadDeterministicFlipbook(options);
     },
+    downloadSceneConfiguration: async () => {
+      const engine = engineRef.current;
+      if (!engine) throw new Error('Volume3D n’est pas prêt à exporter une configuration.');
+      return engine.downloadSceneConfiguration();
+    },
+    getLogicalSceneDocument: () => {
+      const engine = engineRef.current;
+      return engine && !engine.disposed ? engine.createSceneDocument() : null;
+    },
     captureSceneSnapshot: async (options = {}) => {
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt à sérialiser la scène.');
@@ -401,17 +500,24 @@ function useVolumeFireRuntime({
     restoreSceneSnapshot: async (snapshot: VolumeSceneSessionSnapshot) => {
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt à restaurer une scène.');
+      sceneRestoreReceiptRef.current = null;
       controlsRef.current = snapshot.document.controls;
       engine.applyControls(snapshot.document.controls, true);
-      return await engine.restoreSceneSessionSnapshot(snapshot, {
+      const info = await engine.restoreSceneSessionSnapshot(snapshot, {
         replaceExisting: true,
         restoreFields: true,
         announce: true,
       }) as unknown as VolumeEmitterSceneInfo;
+      if (engineRef.current !== engine) throw new Error('Restauration interrompue pendant un changement de moteur.');
+      sceneRestoreReceiptRef.current = engine.getSceneRestoreReceipt();
+      return info;
     },
-    createDefaultScene: () => {
+    getSceneRestoreReceipt: () => sceneRestoreReceiptRef.current,
+    createDefaultScene: (controls) => {
       const engine = engineRef.current;
       if (!engine) throw new Error('Volume3D n’est pas encore prêt à créer une scène.');
+      // React's state commit comes later; seed the source from these controls now.
+      engine.applyControls(controls);
       engine.clearEmitterScene();
       const scene = engine.addGroundFlameEmitter({
         select: true,
@@ -1172,6 +1278,11 @@ function useVolumeFireRuntime({
       case 'ignite':
         next = engine.igniteEmitter(command.emitterId) as unknown as VolumeEmitterSceneInfo;
         break;
+      case 'burst':
+        if(!await engine.prepareBurstInteraction())throw new Error('Le Boum n’a pas pu être préparé.');
+        if(engineRef.current!==engine)return;
+        next=engine.triggerBurst(command.emitterId) as unknown as VolumeEmitterSceneInfo;
+        break;
       case 'extinguish':
         next = engine.extinguishEmitter(command.emitterId) as unknown as VolumeEmitterSceneInfo;
         break;
@@ -1213,13 +1324,16 @@ function useVolumeFireRuntime({
     const commandFloor = emitterCommandRef.current.id;
     appliedCommandIdRef.current = commandFloor;
     const report = (status: RuntimeStatus) => {
-      if (!scope.isDisposed) statusRef.current(status);
+      if (!scope.isDisposed) {
+        if (status.phase === 'initializing' || status.phase === 'error') notifyInitialization(status.message);
+        statusRef.current(status);
+      }
     };
     let initialRestoreNotificationPending = Boolean(initialSceneSnapshotRef.current);
-    const notifyInitialRestore = (error?: Error) => {
+    const notifyInitialRestore = (error?: Error, receipt?: SceneRestoreReceipt) => {
       if (!initialRestoreNotificationPending || scope.isDisposed) return;
       initialRestoreNotificationPending = false;
-      initialSceneRestoredRef.current?.(error);
+      initialSceneRestoredRef.current?.(error, receipt);
     };
 
     const initialize = async () => {
@@ -1227,7 +1341,7 @@ function useVolumeFireRuntime({
       report({ phase: 'initializing', message: `Initialisation Volume3D ${profile.grid.join(' × ')}…` });
 
       runtimeIssueRef.current = [];
-      const runtime = await createGpuRuntime({
+      const runtime = await measureVolumeInitialization(quality, 'device', () => createGpuRuntime({
         powerPreference: quality === 'low' ? 'low-power' : 'high-performance',
         onUnexpectedDeviceLoss: (message) => {
           runtimeIssueRef.current.push(`GPUDevice perdu : ${message}`);
@@ -1257,7 +1371,7 @@ function useVolumeFireRuntime({
             });
           }
         },
-      });
+      }));
       const { device, capabilities } = runtime;
       const deviceMemoryGiB = typeof navigator !== 'undefined'
         ? ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null)
@@ -1279,6 +1393,14 @@ function useVolumeFireRuntime({
           message: 'Machine limitée détectée · passage au profil Économe…',
         });
         preferLowQualityRef.current();
+        const fallbackDevice = device;
+        scope.add(() => {
+          try {
+            fallbackDevice.destroy();
+          } catch {
+            // Device may already be lost.
+          }
+        });
         return;
       }
       // Capture the engine for ordered teardown: stop animation + dispose first,
@@ -1307,7 +1429,7 @@ function useVolumeFireRuntime({
       if (scope.isDisposed) return;
       assertVolumeProfileSupported(device.limits, profile);
 
-      const engine = new VolumeFireEngine({
+      const engine = measureVolumeInitializationSync(quality, 'engine-construction', () => new VolumeFireEngine({
         canvas,
         device,
         quality,
@@ -1328,7 +1450,7 @@ function useVolumeFireRuntime({
         onEmitterTransformStart: (emitterId: string) => {
           if (!scope.isDisposed) emitterTransformStartRef.current?.(emitterId);
         },
-      });
+      }));
       liveEngine = engine;
       scope.add(() => {
         if (engineRef.current === engine) engineRef.current = null;
@@ -1336,24 +1458,27 @@ function useVolumeFireRuntime({
       });
       if (scope.isDisposed) return;
 
-      await engine.initialize();
+      await measureVolumeInitialization(quality, 'engine-initialize', () => engine.initialize());
       if (scope.isDisposed) return;
       engineRef.current = engine;
 
       const sceneSnapshot = initialSceneSnapshotRef.current;
       if (sceneSnapshot) {
+        notifyInitialization('Restauration de la scène…');
         // A snapshot can arrive while the asynchronous WebGPU initialization is
         // still running. Claim the notification here as well as at effect start
         // so the parent operation cannot remain stuck in a busy state.
         initialRestoreNotificationPending = true;
         controlsRef.current = sceneSnapshot.document.controls;
-        await engine.restoreSceneSessionSnapshot(sceneSnapshot, {
+        await measureVolumeInitialization(quality, 'scene-restore', () => engine.restoreSceneSessionSnapshot(sceneSnapshot, {
           replaceExisting: true,
           restoreFields: true,
           announce: false,
-        });
+        }));
         if (scope.isDisposed) return;
-        notifyInitialRestore();
+        const receipt = engine.getSceneRestoreReceipt();
+        sceneRestoreReceiptRef.current = receipt;
+        notifyInitialRestore(undefined, receipt);
       }
 
       emitterInfoRef.current(engine.getEmitterSceneInfo() as unknown as VolumeEmitterSceneInfo);
@@ -1367,6 +1492,27 @@ function useVolumeFireRuntime({
         await applyEmitterCommand(engine, pending);
       }
       if (scope.isDisposed) return;
+      notifyInitialization('Affichage de la première image…');
+      // A short CPU-only readiness poll. The normal render loop owns the
+      // canvas; no texture/canvas readback and no polling after its first draw.
+      await measureVolumeInitialization(quality, 'first-frame', () => new Promise<void>((resolve, reject) => {
+        let request = 0;
+        let settled = false;
+        const observe = () => {
+          if (scope.isDisposed) return;
+          if (engine.hasRenderedFrame()) {
+            settled = true;
+            resolve();
+          } else request = requestAnimationFrame(observe);
+        };
+        scope.add(() => {
+          cancelAnimationFrame(request);
+          if (!settled) { settled = true; reject(new Error('Initialisation annulée.')); }
+        });
+        request = requestAnimationFrame(observe);
+      }));
+      if (scope.isDisposed) return;
+      notifyRendered(quality);
       report({
         phase: 'ready',
         message: `${profile.label} · ${profile.grid.join(' × ')} voxels · scène multi-émetteurs prête`,
@@ -1388,7 +1534,7 @@ function useVolumeFireRuntime({
     });
 
     return () => scope.dispose();
-  }, [quality]);
+  }, [quality, notifyInitialization, notifyRendered]);
 
   useEffect(() => {
     const engine = engineRef.current;
@@ -1432,7 +1578,13 @@ function useVolumeFireRuntime({
 /** Thin React shell; the Volume3D WebGPU lifecycle lives in one dedicated hook. */
 export const VolumeFireViewport = forwardRef<VolumeFireViewportHandle, VolumeFireViewportProps>(
   function VolumeFireViewport(props, forwardedRef) {
-    const canvasRef = useVolumeFireRuntime(props, forwardedRef);
-    return <canvas ref={canvasRef} className="flame-canvas" />;
+    const [renderedQuality, setRenderedQuality] = useState<VolumeQuality | null>(null);
+    const [initializationMessage, setInitializationMessage] = useState('Préparation du volume…');
+    const canvasRef = useVolumeFireRuntime(props, forwardedRef, setInitializationMessage, setRenderedQuality);
+    const firstFrameReady = renderedQuality === props.quality;
+    return <>
+      <canvas ref={canvasRef} className="flame-canvas" />
+      {!firstFrameReady && <VolumeLoadingPreview message={initializationMessage} />}
+    </>;
   },
 );

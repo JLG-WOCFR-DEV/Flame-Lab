@@ -4,7 +4,7 @@ export const INTERACTION_PARTICLE_POOL_METHOD = 'bounded-interaction-particle-po
 export const MAX_INTERACTION_PARTICLES = 512;
 export const MAX_INTERACTION_PARTICLES_PER_STROKE = 256;
 
-export type InteractionParticleKind = 'spark' | 'ember' | 'water' | 'fuel';
+export type InteractionParticleKind = 'spark' | 'ember' | 'water' | 'fuel' | 'burst';
 export type InteractionParticleQualityRole = 'interactive' | 'validation' | 'fidelity';
 
 export const INTERACTION_PARTICLE_KIND_CODE: Record<InteractionParticleKind, number> = {
@@ -12,6 +12,7 @@ export const INTERACTION_PARTICLE_KIND_CODE: Record<InteractionParticleKind, num
   ember: 2,
   water: 3,
   fuel: 4,
+  burst: 5,
 };
 
 const PARTICLE_COLORS: Record<InteractionParticleKind, readonly [number, number, number]> = {
@@ -19,12 +20,16 @@ const PARTICLE_COLORS: Record<InteractionParticleKind, readonly [number, number,
   ember: [1, 0.24, 0.035],
   water: [0.08, 0.58, 1],
   fuel: [1, 0.5, 0.08],
+  burst: [1, 0.74, 0.18],
 };
 
 export interface InteractionParticlePoolModel {
   readonly method: typeof INTERACTION_PARTICLE_POOL_METHOD;
   readonly capacity: number;
   count: number;
+  ambientCount: number;
+  readonly ambient: Uint8Array;
+  readonly sizesPx: Float32Array;
   writeSerial: number;
   spawnedCount: number;
   recycledCount: number;
@@ -100,6 +105,9 @@ export function createInteractionParticlePoolModel(
     method: INTERACTION_PARTICLE_POOL_METHOD,
     capacity,
     count: 0,
+    ambientCount: 0,
+    ambient: new Uint8Array(capacity),
+    sizesPx: new Float32Array(capacity),
     writeSerial: 0,
     spawnedCount: 0,
     recycledCount: 0,
@@ -121,7 +129,8 @@ function writeParticle(
   particleIndex: number,
 ): void {
   const point = stroke.points[pointIndex];
-  const kind = particleKindForInteraction(stroke.kind, particleIndex);
+  const kind = stroke.flamethrowerEnvelope === 'smooth-flamethrower-v1' && stroke.kind === 'flamethrower'
+    ? 'spark' : particleKindForInteraction(stroke.kind, particleIndex);
   const code = INTERACTION_PARTICLE_KIND_CODE[kind];
   const radius = clamp(finiteOr(stroke.radius, 0.45), 0.05, 3);
   const amount = clamp(finiteOr(stroke.amountPerSecond, 1), 0.05, 4);
@@ -145,12 +154,13 @@ function writeParticle(
       : { x: 0, y: 1, z: 0 };
     if (stroke.kind === 'flamethrower') {
       const stream = clamp(finiteOr(stroke.streamLength, radius * 6), 0.6, 14);
-      const along = stream * (random01(stroke.seed, pointIndex, particleIndex, 4) ** 0.62);
-      const spread = (0.04 + along / stream * 0.22) * radius;
+      const along = (stroke.flamethrowerEnvelope === 'smooth-flamethrower-v1' ? Math.min(.15, stream * .025) : stream)
+        * (random01(stroke.seed, pointIndex, particleIndex, 4) ** 0.62);
+      const spread = (0.03 + along / stream * 0.55) * radius;
       pool.positions[positionOffset] += jet.x * along + jitterX * spread * 8;
       pool.positions[positionOffset + 1] += jet.y * along + 0.02;
       pool.positions[positionOffset + 2] += jet.z * along + jitterZ * spread * 8;
-      const jetSpeed = (6.8 + speedNoise * 4.4) * Math.sqrt(amount) * emberScale;
+      const jetSpeed = (16.5 + speedNoise * 7.5) * Math.sqrt(amount) * emberScale;
       pool.velocities[velocityOffset] = jet.x * jetSpeed + jitterX * 3.4 + driftNoise * 0.45;
       pool.velocities[velocityOffset + 1] = jet.y * jetSpeed + 0.12 * emberScale;
       pool.velocities[velocityOffset + 2] = jet.z * jetSpeed + jitterZ * 3.4 - driftNoise * 0.32;
@@ -186,6 +196,8 @@ function writeParticle(
   pool.colors[positionOffset + 2] = color[2];
   pool.ages[slot] = 0;
   pool.kinds[slot] = code;
+  pool.ambient[slot] = 0;
+  pool.sizesPx[slot] = 0;
 }
 
 /** Gesture-time only. The work is deterministically capped and older particles
@@ -213,6 +225,13 @@ export function spawnInteractionStrokeParticles(
         pool.count += 1;
       } else {
         slot = pool.writeSerial % pool.capacity;
+        if (pool.ambientCount > 0) {
+          // Gestures reclaim ambient slots before recycling another gesture.
+          for (let index = 0; index < pool.count; index += 1) {
+            if (pool.ambient[index]) { slot = index; break; }
+          }
+          pool.ambientCount -= pool.ambient[slot] ? 1 : 0;
+        }
         pool.recycledCount += 1;
       }
       writeParticle(pool, slot, stroke, pointIndex, particleIndex);
@@ -236,6 +255,36 @@ function copyParticle(pool: InteractionParticlePoolModel, target: number, source
   pool.ages[target] = pool.ages[source];
   pool.lifetimes[target] = pool.lifetimes[source];
   pool.kinds[target] = pool.kinds[source];
+  pool.ambient[target] = pool.ambient[source];
+  pool.sizesPx[target] = pool.sizesPx[source];
+}
+
+/** Swap-delete, also used by fixed-time ambient updates. */
+export function removeInteractionParticle(pool: InteractionParticlePoolModel, index: number): void {
+  if (index < 0 || index >= pool.count) return;
+  if (pool.ambient[index]) pool.ambientCount -= 1;
+  const last = pool.count - 1;
+  if (index !== last) copyParticle(pool, index, last);
+  pool.ambient[last] = 0;
+  pool.count = last;
+}
+
+export function clearAmbientEmbers(pool: InteractionParticlePoolModel): void {
+  let index = 0;
+  while (index < pool.count) {
+    if (pool.ambient[index]) removeInteractionParticle(pool, index);
+    else index += 1;
+  }
+  pool.ambientCount = 0;
+}
+
+/** Internal CPU transaction restore; the geometry keeps its aliased arrays. */
+export function restoreInteractionParticlePool(pool: InteractionParticlePoolModel, saved: InteractionParticlePoolModel): void {
+  if (pool.capacity !== saved.capacity || pool.method !== saved.method) throw new Error('Pool de particules incompatible.');
+  for (const key of ['positions', 'velocities', 'colors', 'baseColors', 'ages', 'lifetimes', 'kinds', 'ambient', 'sizesPx'] as const) {
+    pool[key].set(saved[key]);
+  }
+  for (const key of ['count', 'ambientCount', 'writeSerial', 'spawnedCount', 'recycledCount'] as const) pool[key] = saved[key];
 }
 
 /** Frame-time update. It mutates only preallocated typed arrays and compacts
@@ -251,6 +300,7 @@ export function stepInteractionParticlePool(
   const safeFloorY = finiteOr(floorY, -Infinity);
   let index = 0;
   while (index < pool.count) {
+    if (pool.ambient[index] || pool.kinds[index]===INTERACTION_PARTICLE_KIND_CODE.burst) { index += 1; continue; }
     const offset = index * 3;
     const kind = pool.kinds[index];
     pool.ages[index] += delta;
@@ -278,9 +328,7 @@ export function stepInteractionParticlePool(
       && pool.positions[offset + 1] <= safeFloorY;
     const expired = pool.ages[index] >= pool.lifetimes[index];
     if (hitFloor || expired) {
-      const last = pool.count - 1;
-      if (index !== last) copyParticle(pool, index, last);
-      pool.count = last;
+      removeInteractionParticle(pool, index);
       continue;
     }
 
@@ -296,4 +344,5 @@ export function stepInteractionParticlePool(
 
 export function resetInteractionParticlePool(pool: InteractionParticlePoolModel): void {
   pool.count = 0;
+  pool.ambientCount = 0;
 }

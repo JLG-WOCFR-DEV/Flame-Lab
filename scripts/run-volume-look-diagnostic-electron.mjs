@@ -174,7 +174,7 @@ let electronApp;
 let exitCode = 1;
 
 try {
-  electronApp = await electron.launch({ args: ['.'], cwd: rootDir, timeout: 30_000 });
+  electronApp = await electron.launch({ args: ['.', '--entry=legacy.html'], cwd: rootDir, timeout: 30_000 });
   const window = await electronApp.firstWindow({ timeout: 30_000 });
   const rendererErrors = [];
   window.on('console', (message) => {

@@ -1,4 +1,5 @@
-import type { BackendMode, VolumeQuality } from '../types';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
+import type { VolumeQuality } from '../types';
 import {
   VOLUME_REALISM_OPTIONS,
   resolveVolumeRealism,
@@ -6,6 +7,10 @@ import {
   type VolumeRealismModelId,
   type VolumeRealismResolution,
 } from '../interactions/realism';
+import {
+  WORKSHOP_CHOICES,
+  type WorkshopId,
+} from '../app-shell/workshopTransition';
 import type { WorkbenchAudienceMode, WorkbenchDensity } from '../workbench/workbenchPreferences';
 import {
   usePlanarMetrics,
@@ -17,7 +22,7 @@ import { VOLUME_QUALITY_OPTIONS } from './volumeQualityOptions';
 import { WorkbenchAppBarOverflow } from './WorkbenchAppBarOverflow';
 
 export interface WorkbenchAppBarProps {
-  backend: BackendMode;
+  workshop: WorkshopId;
   isVolume: boolean;
   quality: VolumeQuality;
   realism: VolumeRealismResolution;
@@ -29,6 +34,7 @@ export interface WorkbenchAppBarProps {
   audienceMode: WorkbenchAudienceMode;
   density: WorkbenchDensity;
   profilerDrawerOpen: boolean;
+  profilerAvailable?: boolean;
   helpOpen: boolean;
   presentationActive: boolean;
   onOpenCommandPalette: () => void;
@@ -44,7 +50,7 @@ export interface WorkbenchAppBarProps {
   onApplySixtyHzLook?: () => void;
   onQualityChange?: (quality: VolumeQuality) => void;
   onRealismChange?: (realism: VolumeRealismModelId) => void;
-  onBackendChange: (backend: BackendMode) => void;
+  onSelectWorkshop: (workshop: WorkshopId) => boolean;
 }
 
 function formatSimTimecode(seconds: number): string {
@@ -57,7 +63,7 @@ function formatSimTimecode(seconds: number): string {
 }
 
 export function WorkbenchAppBar({
-  backend,
+  workshop,
   isVolume,
   quality,
   realism,
@@ -69,6 +75,7 @@ export function WorkbenchAppBar({
   audienceMode,
   density,
   profilerDrawerOpen,
+  profilerAvailable = true,
   helpOpen,
   presentationActive,
   onOpenCommandPalette,
@@ -84,10 +91,42 @@ export function WorkbenchAppBar({
   onApplySixtyHzLook,
   onQualityChange,
   onRealismChange,
-  onBackendChange,
+  onSelectWorkshop,
 }: WorkbenchAppBarProps) {
   const volumeMetrics = useVolumeMetrics(metricsStore);
   const planarMetrics = usePlanarMetrics(metricsStore);
+  const workshopButtonRefs = useRef(new Map<WorkshopId, HTMLButtonElement>());
+  const returnWorkshopFocusRef = useRef(false);
+
+  useEffect(() => {
+    if (!returnWorkshopFocusRef.current || busy) return;
+    workshopButtonRefs.current.get(workshop)?.focus();
+    returnWorkshopFocusRef.current = false;
+  }, [busy, workshop]);
+
+  const selectFromBar = (next: WorkshopId) => {
+    if (next === workshop || busy) return;
+    const started = onSelectWorkshop(next);
+    if (started) returnWorkshopFocusRef.current = true;
+  };
+
+  const onWorkshopKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      workshopButtonRefs.current.get(workshop)?.focus();
+      return;
+    }
+    const order = WORKSHOP_CHOICES.map((choice) => choice.id);
+    const index = Math.max(0, order.indexOf(workshop));
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % order.length;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index + order.length - 1) % order.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = order.length - 1;
+    if (nextIndex < 0 || order[nextIndex] === workshop) return;
+    event.preventDefault();
+    selectFromBar(order[nextIndex]);
+  };
   const simRaw = isVolume ? volumeMetrics.simulatedSeconds : planarMetrics.simulatedSeconds;
   const simulatedSeconds = typeof simRaw === 'number' && Number.isFinite(simRaw) ? simRaw : 0;
 
@@ -98,36 +137,39 @@ export function WorkbenchAppBar({
           <PanelIcon name="flame" size={14} />
           <strong>Flame Lab</strong>
         </div>
-        <nav
+        <div
           className="workbench-app-bar__backend"
-          aria-label="Backend"
+          role="radiogroup"
+          aria-label="Atelier"
           data-presentation-hide="true"
           hidden={presentationActive}
           inert={presentationActive ? true : undefined}
+          onKeyDown={onWorkshopKeyDown}
         >
-          <button
-            type="button"
-            data-active={backend === 'planar2d' ? 'true' : 'false'}
-            disabled={busy}
-            data-tip="Planar 2D"
-            aria-label="Backend Planar 2D"
-            aria-pressed={backend === 'planar2d'}
-            onClick={() => onBackendChange('planar2d')}
-          >
-            2D
-          </button>
-          <button
-            type="button"
-            data-active={backend === 'volume3d' ? 'true' : 'false'}
-            disabled={busy}
-            data-tip="Volume 3D"
-            aria-label="Backend Volume 3D"
-            aria-pressed={backend === 'volume3d'}
-            onClick={() => onBackendChange('volume3d')}
-          >
-            3D
-          </button>
-        </nav>
+          {WORKSHOP_CHOICES.map((choice) => {
+            const selected = workshop === choice.id;
+            return (
+              <button
+                key={choice.id}
+                type="button"
+                role="radio"
+                ref={(node) => {
+                  if (node) workshopButtonRefs.current.set(choice.id, node);
+                  else workshopButtonRefs.current.delete(choice.id);
+                }}
+                tabIndex={selected ? 0 : -1}
+                data-active={selected ? 'true' : 'false'}
+                disabled={busy}
+                data-tip={choice.accessibleName}
+                aria-label={choice.accessibleName}
+                aria-checked={selected}
+                onClick={() => selectFromBar(choice.id)}
+              >
+                {choice.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="workbench-app-bar__cluster workbench-app-bar__cluster--center">
@@ -152,7 +194,7 @@ export function WorkbenchAppBar({
             data-tone={paused ? 'primary' : 'secondary'}
             onClick={onTogglePause}
             data-tip={paused ? 'Reprendre (Espace)' : 'Pause (Espace)'}
-            aria-label={paused ? 'Reprendre (Espace)' : 'Pause (Espace)'}
+            aria-label={paused ? 'Play — Reprendre (Espace)' : 'Pause (Espace)'}
             aria-keyshortcuts="Space"
           >
             <PanelIcon name={paused ? 'play' : 'pause'} size={13} />
@@ -170,6 +212,7 @@ export function WorkbenchAppBar({
               : 'Densité confortable, activer le mode compact'}
             densityPressed={density === 'comfortable'}
             profilerOpen={profilerDrawerOpen}
+            profilerAvailable={profilerAvailable}
             presentationActive={presentationActive}
             onResetSimulation={onResetSimulation}
             onSimulationSpeedChange={onSimulationSpeedChange}
@@ -252,7 +295,17 @@ export function WorkbenchAppBar({
           </label>
         )}
 
-        {isVolume && onRealismChange && (
+        {isVolume && onRealismChange && (VOLUME_REALISM_OPTIONS.filter(option => !resolveVolumeRealism(option.id).fallbackReason).length === 1 ? (
+          <span
+            className="workbench-app-bar__realism-badge"
+            role="note"
+            tabIndex={0}
+            aria-label="Modèle actif : Visuel. Matériau et Réactif sont en préparation."
+            data-tip="Matériau et Réactif sont en préparation. Les demandes enregistrées restent conservées dans la scène."
+          >
+            <PanelIcon name="beaker" size={13} /> Visuel
+          </span>
+        ) : (
           <label
             className="workbench-app-bar__realism-select"
             data-fallback={realism.requested !== realism.active ? 'true' : 'false'}
@@ -262,7 +315,7 @@ export function WorkbenchAppBar({
             <PanelIcon name="beaker" size={13} />
             <span className="visually-hidden">Degré de réalisme physique</span>
             <select
-              value={realism.requested}
+              value={realism.active}
               disabled={busy}
               aria-label="Degré de réalisme physique"
               aria-description={volumeRealismFallbackMessage(realism) ?? undefined}
@@ -270,16 +323,14 @@ export function WorkbenchAppBar({
                 event.currentTarget.value as VolumeRealismModelId,
               )}
             >
-              {VOLUME_REALISM_OPTIONS.map((option) => (
+              {VOLUME_REALISM_OPTIONS.filter(option => !resolveVolumeRealism(option.id).fallbackReason).map((option) => (
                 <option key={option.id} value={option.id}>
-                  {option.compactLabel} · {resolveVolumeRealism(option.id).fallbackReason
-                    ? 'Indisponible'
-                    : option.costLabel}
+                  {option.compactLabel} · {option.costLabel}
                 </option>
               ))}
             </select>
           </label>
-        )}
+        ))}
 
         {onApplySixtyHzLook && (
           <button
@@ -289,7 +340,7 @@ export function WorkbenchAppBar({
             data-tip={isVolume
               ? 'Preset 60 Hz look : Safe + simulation allégée + netteté RCAS'
               : 'Preset 60 Hz 2D : multigrille allégée, ombre fumée off — grille MAC inchangée'}
-            aria-label="Appliquer le preset 60 hertz"
+            aria-label="Appliquer le preset 60 Hz"
             onClick={onApplySixtyHzLook}
           >
             <PanelIcon name="spark" size={13} />
@@ -343,19 +394,23 @@ export function WorkbenchAppBar({
           className="workbench-app-bar__mode"
           data-mode={audienceMode}
           onClick={onToggleAudienceMode}
-          data-tip="Basculer Création / Labo (L)"
+          data-tip={isVolume ? 'Basculer Simple / Expert (L)' : 'Basculer Création / Labo (L)'}
           aria-pressed={audienceMode === 'lab'}
           aria-keyshortcuts="L"
-          aria-label={audienceMode === 'creation' ? 'Mode Création (L)' : 'Mode Labo (L)'}
+          aria-label={isVolume
+            ? (audienceMode === 'creation' ? 'Mode Simple (L)' : 'Mode Expert (L)')
+            : (audienceMode === 'creation' ? 'Mode Création (L)' : 'Mode Labo (L)')}
         >
-          {audienceMode === 'creation' ? 'Création' : 'Labo'}
+          {isVolume
+            ? (audienceMode === 'creation' ? 'Simple' : 'Expert')
+            : (audienceMode === 'creation' ? 'Création' : 'Labo')}
         </button>
         <button
           type="button"
           className="workbench-app-bar__help"
           data-active={helpOpen ? 'true' : 'false'}
           data-tip="Comprendre l’app et la physique des flammes"
-          aria-label="Comprendre Flame Lab"
+          aria-label="Guide — Comprendre Flame Lab"
           aria-haspopup="dialog"
           aria-expanded={helpOpen}
           aria-controls="workbench-help-dialog"
@@ -364,7 +419,7 @@ export function WorkbenchAppBar({
           <PanelIcon name="beaker" size={13} />
           <span className="workbench-app-bar__label">Guide</span>
         </button>
-        <button
+        {profilerAvailable && <button
           type="button"
           className="workbench-app-bar__action"
           data-active={profilerDrawerOpen ? 'true' : 'false'}
@@ -374,7 +429,7 @@ export function WorkbenchAppBar({
           aria-label={profilerDrawerOpen ? 'Fermer le profiler (P)' : 'Ouvrir le profiler (P)'}
         >
           <PanelIcon name="speed" size={13} />
-        </button>
+        </button>}
         <button
           type="button"
           className="workbench-app-bar__command"
@@ -387,6 +442,9 @@ export function WorkbenchAppBar({
         </button>
         </span>
       </div>
+      <p className="workbench-consult-note">
+        Consultation sur cet écran. Les commandes restent dans la page. L’atelier confortable commence à 1100 px.
+      </p>
     </header>
   );
 }

@@ -1,0 +1,8 @@
+.preparation-slot { position: absolute; inset: 0; pointer-events: none; }
+.preparation-preview { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: #0b0b0e; }
+.preparation-preview__sprite { position: absolute; width: min(54vh, 76vw, 480px); aspect-ratio: 1; left: 50%; top: 43%; transform: translate(-50%, -50%); overflow: hidden; contain: paint; mask-image: radial-gradient(ellipse, #000 45%, transparent 71%); }
+.preparation-preview__sprite img { display: block; width: 800%; height: 600%; max-width: none; }
+.preparation-preview__caption { position: absolute; top: 65%; left: 24px; right: 24px; margin: 0; text-align: center; color: #b2aaa4; font: 12px/1.5 system-ui, sans-serif; }
+@media (max-width: 640px) {
+  .preparation-preview__sprite { top: 38%; width: min(46vh, 86vw); }
+}

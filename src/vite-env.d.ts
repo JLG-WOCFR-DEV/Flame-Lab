@@ -6,6 +6,7 @@ declare module '*.wgsl?raw' {
   export default source;
 }
 
+import type { PngSequenceManifest } from './volume/pngSequenceArchive';
 import type {
   VolumeApertureCalibrationArtifact,
   VolumeApertureCalibrationOptions,
@@ -163,6 +164,27 @@ interface Window {
         fov: number;
         freeFly: boolean;
       } | null;
+      applyVolumeCameraPose: (pose: {
+        position: readonly [number, number, number];
+        target: readonly [number, number, number];
+        fov: number;
+        freeFly: boolean;
+      }) => boolean;
+      prepareInteractiveMaterials: () => Promise<
+        import('./volume/engine/volumeInteractionOps').VolumeInteractionCapsuleState | null
+      >;
+      queueInteractionStroke: (
+        stroke: import('./interactions/interactionStroke').InteractionStrokeV1,
+      ) => (import('./volume/engine/volumeInteractionOps').VolumeInteractionCapsuleState & {
+        outcome: import('./volume/engine/volumeInteractionOps').QueueInteractionStrokeOutcome;
+      }) | null;
+      releaseInteractionSustain: () => import('./volume/engine/volumeInteractionOps').VolumeInteractionCapsuleState | null;
+      setEmitterWorldTransform: (input?: {
+        emitterId?: string | null;
+        position?: readonly [number, number, number];
+        scale?: readonly [number, number, number];
+        quaternion?: readonly [number, number, number, number];
+      }) => boolean;
       /** Interactive profiling dump (no GPU readback). Mirrors the on-screen HUD. */
       getPerformanceSnapshot: () => import('./components/performanceSnapshot').PerformanceSnapshot;
       downloadPerformanceSnapshot: () => import('./components/performanceSnapshot').PerformanceSnapshot;
@@ -172,6 +194,11 @@ interface Window {
         patch: Partial<import('./types').FlameControls>,
       ) => import('./types').FlameControls;
       /** Sanitized Volume3D control patch through the regular applyControls path. */
+      setFlameOptions: (options: Partial<import('./volume/engine/volumeFlameOps').FlameRuntimeOptions>) => import('./volume/engine/volumeFlameOps').FlameRuntimeOptions | null;
+      setFlameRenderOptions: (options: Partial<import('./volume/flameOptics').FlameRenderOptions>) => import('./volume/flameOptics').FlameRenderOptions | null;
+      getFlameRenderState: () => { options: import('./volume/flameOptics').FlameRenderOptions; fieldAvailable: boolean; active: boolean } | null;
+      setFlameDebugView: (view: 'flame' | 'vorticity' | null) => boolean;
+      setFlameDiagnosticRanges: (ranges: {flame?: number; vorticity?: number}) => boolean;
       setVolumeControls: (
         patch: Partial<import('./types').VolumeControls>,
       ) => unknown;
@@ -198,7 +225,8 @@ interface Window {
       ) => Promise<{
         fileName: string;
         sidecarFileName: string;
-        sidecar: DeterministicBakeSidecar;
+        sidecar: DeterministicBakeSidecar | PngSequenceManifest;
+        sequenceManifest?: PngSequenceManifest;
       }>;
       captureLookImagePair: (
         input?: { mode?: 'aa' | 'ab' },

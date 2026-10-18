@@ -1,3 +1,5 @@
+import { flickerGain } from '../volume/flameFlicker.ts';
+import { FLAMETHROWER_ENVELOPE_METHOD } from './flamethrowerGesture.ts';
 export const INTERACTION_STROKE_SCHEMA_VERSION = 1 as const;
 export const INTERACTION_POINT_QUANTUM = 1 / 1_024;
 export const INTERACTION_POINT_SPACING = 0.04;
@@ -7,15 +9,18 @@ export const MAX_QUEUED_INTERACTION_STROKES = 8;
 export type VolumeInteractionTool =
   | 'select'
   | 'ignition'
+  | 'match'
+  | 'breath'
   | 'water'
   | 'liquid-fuel'
   | 'flamethrower';
 
-export type VolumeInteractionKind = Exclude<VolumeInteractionTool, 'select'>;
+export type VolumeInteractionKind = Exclude<VolumeInteractionTool, 'select' | 'match' | 'breath'>;
 
 export interface VolumeInteractionSettings {
   radius: number;
   amountPerSecond: number;
+  cameraShake?: boolean;
 }
 
 export interface QuantizedWorldPoint {
@@ -28,12 +33,21 @@ export type VolumeInteractionSurface = 'emitter' | 'floor' | 'volume';
 
 export interface VolumeInteractionHit {
   emitterId?: string;
+  /** CPU picking label. Never persisted in an interaction stroke. */
+  targetLabel?: string;
   point: readonly [number, number, number];
   normal: readonly [number, number, number];
+  /** Optional CPU tool plane for the preview; never persisted in a stroke. */
+  projectionNormal?:readonly [number,number,number];
   direction: readonly [number, number, number];
   origin: readonly [number, number, number];
   simulationTime: number;
   surface: VolumeInteractionSurface;
+}
+
+/** Each live point owns its current target; leaving a source drops its ID. */
+export function retargetInteractionStroke(stroke: InteractionStrokeV1, hit: VolumeInteractionHit): InteractionStrokeV1 {
+  return { ...stroke, targetEmitterId: hit.emitterId };
 }
 
 export interface InteractionStrokeV1 {
@@ -54,6 +68,11 @@ export interface InteractionStrokeV1 {
    * puddle or fuel film keeps applying while the button is down.
    */
   sustain?: boolean;
+  /** Missing preserves historical instant gesture behaviour. */
+  flamethrowerEnvelope?: typeof FLAMETHROWER_ENVELOPE_METHOD;
+  /** Missing retains the historical water/whole-source bridge. */
+  waterResponse?: 'visual-water-steam-v1';
+  cameraShake?: boolean;
 }
 
 export interface AppendInteractionPointResult {
@@ -69,12 +88,15 @@ export interface EnqueueInteractionStrokeResult {
 export const DEFAULT_VOLUME_INTERACTION_SETTINGS: VolumeInteractionSettings = {
   radius: 0.45,
   amountPerSecond: 1,
+  cameraShake: false,
 };
 
 const TOOL_ORDER: readonly VolumeInteractionTool[] = [
   'select',
   'ignition',
+  'match',
   'water',
+  'breath',
   'liquid-fuel',
   'flamethrower',
 ];
@@ -91,6 +113,7 @@ export function sanitizeVolumeInteractionSettings(
   value: Partial<VolumeInteractionSettings> | null | undefined,
 ): VolumeInteractionSettings {
   return {
+    cameraShake: value?.cameraShake === true,
     radius: clamp(
       finiteOr(value?.radius, DEFAULT_VOLUME_INTERACTION_SETTINGS.radius),
       0.05,
@@ -148,6 +171,50 @@ export function normalizeInteractionDirection(
 }
 
 /** World length of the visual jet, from nozzle to impact. */
+export interface FlamethrowerFillLightV1 {
+  x: number;
+  y: number;
+  z: number;
+  intensity: number;
+  distance: number;
+}
+
+/** End of the packed visual jet, including quantized direction normalization. */
+export function flamethrowerImpactPoint(stroke: InteractionStrokeV1): QuantizedWorldPoint | null {
+  if (stroke.kind !== 'flamethrower') return null;
+  const point = stroke.points.at(-1), direction = stroke.direction ?? { x: 0, y: 0, z: 1 };
+  if (!point) return null;
+  const norm = Math.hypot(direction.x, direction.y, direction.z);
+  if (!(norm > 1e-5)) return null;
+  const length = clamp(finiteOr(stroke.streamLength, stroke.radius * 6), .6, 14);
+  return { x: point.x + direction.x / norm * length, y: point.y + direction.y / norm * length,
+    z: point.z + direction.z / norm * length };
+}
+
+/** CPU pose of the visual fill light that rides a held flamethrower. */
+export function flamethrowerFillLight(stroke: InteractionStrokeV1, time = 0, strength = 1): FlamethrowerFillLightV1 | null {
+  if (stroke.kind !== 'flamethrower') return null;
+  const point = stroke.points[stroke.points.length - 1];
+  if (!point) return null;
+  const settings = sanitizeVolumeInteractionSettings(stroke);
+  const direction = stroke.direction ?? { x: 0, y: 0, z: 1 };
+  const axisLength = Math.hypot(direction.x, direction.y, direction.z);
+  const stream = clamp(finiteOr(stroke.streamLength, settings.radius * 6), 0.6, 14);
+  const enhanced = stroke.flamethrowerEnvelope === FLAMETHROWER_ENVELOPE_METHOD;
+  const along = enhanced ? Math.max(0, stream - Math.min(.25, settings.radius * .35)) : stream * 0.42;
+  const nx = axisLength > 1e-5 ? direction.x / axisLength : 0;
+  const ny = axisLength > 1e-5 ? direction.y / axisLength : 0;
+  const nz = axisLength > 1e-5 ? direction.z / axisLength : 1;
+  return {
+    x: point.x + nx * along,
+    y: point.y + ny * along,
+    z: point.z + nz * along,
+    intensity: (11 + settings.amountPerSecond * 6) * (enhanced
+      ? Math.min(1, Math.max(0, finiteOr(strength, 0))) * flickerGain(time, stroke.seed & 7, .8).gain : 1),
+    distance: Math.max(7, stream * 1.35),
+  };
+}
+
 export function flamethrowerStreamLength(
   nozzle: readonly [number, number, number],
   hitPoint: readonly [number, number, number],
@@ -176,7 +243,7 @@ export function interactionPointForFlamethrower(
   const dy = safeHit[1] - safeOrigin[1];
   const dz = safeHit[2] - safeOrigin[2];
   const distance = Math.hypot(dx, dy, dz);
-  const along = clamp(distance * 0.16, 0.7, 2.6);
+  const along = clamp(distance * 0.10, 0.4, 1.4);
   if (!unit) {
     return [
       safeOrigin[0] + dx * (distance > 1e-5 ? along / distance : 0),
@@ -219,6 +286,9 @@ export function createInteractionStroke({
   direction,
   streamLength,
   sustain,
+  flamethrowerEnvelope,
+  waterResponse,
+  cameraShake,
 }: {
   id: string;
   kind: VolumeInteractionKind;
@@ -231,6 +301,9 @@ export function createInteractionStroke({
   direction?: readonly [number, number, number];
   streamLength?: number;
   sustain?: boolean;
+  flamethrowerEnvelope?: typeof FLAMETHROWER_ENVELOPE_METHOD;
+  waterResponse?: 'visual-water-steam-v1';
+  cameraShake?: boolean;
 }): InteractionStrokeV1 | null {
   const firstPoint = quantizeWorldPoint(point);
   if (!firstPoint || !id.trim()) return null;
@@ -250,6 +323,9 @@ export function createInteractionStroke({
     ...(unit ? { direction: unit } : {}),
     ...(jetLength !== undefined ? { streamLength: jetLength } : {}),
     ...(sustain ? { sustain: true } : {}),
+    ...(kind === 'flamethrower' && sustain && flamethrowerEnvelope === FLAMETHROWER_ENVELOPE_METHOD ? { flamethrowerEnvelope } : {}),
+    ...(kind === 'water' && waterResponse === 'visual-water-steam-v1' ? { waterResponse } : {}),
+    ...(kind === 'flamethrower' && cameraShake === true ? { cameraShake: true } : {}),
   };
 }
 

@@ -8,6 +8,7 @@ const {
   PRESENTATION_GUIDE_OVERRIDES,
   applyPresentationViewportControls,
   presentationToggleBlocked,
+  presentationAllowsInteraction,
   isCaptureChromeBlocking,
   hasPriorityEscapeConsumer,
   shouldExitPresentationOnEscape,
@@ -15,6 +16,7 @@ const {
 
 const logical = {
   showDomainBounds: true,
+  showFloorGrid: true,
   showWorldAxes: true,
   showEmitterMeshes: true,
   showEmitterWireframe: true,
@@ -30,12 +32,18 @@ assert.equal(logical.showEmitterMeshes, true, 'les meshes restent une préféren
 assert.equal(logical.paused, true, 'pause/lecture n’est pas mutée');
 assert.equal(logical.raySteps, 40, 'la qualité n’est pas relevée');
 assert.equal(rendered.showDomainBounds, false);
+assert.equal(rendered.showFloorGrid, false);
+assert.equal(logical.showFloorGrid, true);
 assert.equal(rendered.showWorldAxes, false);
 assert.equal(rendered.showEmitterWireframe, false);
 assert.equal(rendered.showEmitterMeshes, true, 'les meshes objets restent visibles');
 assert.equal(rendered.paused, true);
 assert.equal(rendered.raySteps, 40);
 assert.equal(PRESENTATION_GUIDE_OVERRIDES.showDomainBounds, false);
+assert.equal(presentationAllowsInteraction(true), false, 'ordinary presentation remains passive');
+assert.equal(presentationAllowsInteraction(true, false), false);
+assert.equal(presentationAllowsInteraction(true, true), true, 'welcome offers explicit toys in presentation');
+assert.equal(presentationAllowsInteraction(false, false), true);
 
 const alreadyOff = {
   showDomainBounds: false,
@@ -168,7 +176,9 @@ assert.match(build, /presentationActive: workbench\.presentationActive/);
 assert.match(shell, /data-presentation=\{appBar\.presentationActive \? 'true' : 'false'\}/);
 assert.match(stage, /id="presentation-exit"/);
 assert.match(stage, /Revenir à l’édition/);
-assert.match(stage, /presentationActive \? 'select' : interactionTool/);
+assert.match(stage, /presentationAllowsInteraction\(presentationActive, welcome\?\.active\)/);
+assert.match(stage, /interactionsEnabled \? interactionTool : 'select'/);
+assert.match(stage, /interactionPreparing \|\| !interactionsEnabled/);
 assert.match(stage, /\{!presentationActive && \(/);
 assert.match(appBar, /onTogglePresentation/);
 assert.match(appBar, /Présentation/);

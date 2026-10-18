@@ -262,8 +262,13 @@ export function float32ToFloat16Bits(input: number): number {
     const roundMask = roundBit - 1;
     const halfway = (normalizedMantissa & roundBit) !== 0;
     const remainder = normalizedMantissa & roundMask;
-    if (halfway && (remainder !== 0 || (halfMantissa & 1) !== 0)) halfMantissa += 1;
-    return sign | (halfMantissa & 0x03ff);
+    if (halfway && (remainder !== 0 || (halfMantissa & 1) !== 0)) {
+      halfMantissa += 1;
+      if (halfMantissa === 0x0400) {
+        return sign | 0x0400;
+      }
+    }
+    return sign | halfMantissa;
   }
 
   let halfMantissa = mantissa >>> 13;

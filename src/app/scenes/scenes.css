@@ -1,0 +1,7 @@
+.scene-switch { display: flex; gap: 4px; margin-bottom: 4px; }
+.scene-switch button { min-height: 44px; padding: 0 12px; font-size: 12px; border-radius: 6px; color: var(--muted); }
+.scene-switch button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.preset-bar .scene-link { flex: 1 1 0; text-decoration: none; color: var(--text); }
+.scene-link .preset-name { white-space: normal; line-height: 1.4; }
+.scene-link[aria-current="page"] { border-color: #826143; color: var(--accent); background: var(--accent-soft); }
+.scene-link[aria-disabled="true"] { opacity: .45; cursor: wait; }

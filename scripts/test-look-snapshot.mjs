@@ -100,3 +100,14 @@ assert.equal(nextLookAbSlot({ a: null, b }, bControls), 'b');
 assert.equal(nextLookAbSlot({ a: null, b: null }, baseControls), null);
 
 console.log('[look-snapshot:behavior] fingerprint, deltas and identical compare verified.');
+const oldLook = structuredClone(a);
+delete oldLook.fingerprint.values.emissionReconstruction;
+delete oldLook.fingerprint.values.emissionGamma;
+delete oldLook.fingerprint.values.flameBlueStrength;
+delete oldLook.fingerprint.values.sootStrength;
+assert.equal(parseLookSnapshot(oldLook).fingerprint.values.emissionGamma, 1);
+assert.equal(parseLookSnapshot(oldLook).fingerprint.values.flameBlueStrength, 0);
+assert.equal(parseLookSnapshot(oldLook).fingerprint.values.sootStrength, 0);
+assert.equal(parseLookSnapshot(oldLook).fingerprint.values.emissionReconstruction, false);
+const smoothed = createLookSnapshot({ controls: { ...baseControls, emissionReconstruction: true }, label: 'smoothed' });
+assert(compareLookSnapshots(a, smoothed).deltas.some(d => d.key === 'emissionReconstruction'));

@@ -7,6 +7,7 @@ import {
 } from '../src/scene/sceneDocument.ts';
 
 const defaults = {
+  showFloorGrid: false,
   emissionEnabled: true,
   paused: false,
   qualityPolicy: 'auto',
@@ -203,7 +204,18 @@ const raw = {
 };
 
 const document = sanitizeVolumeSceneDocument(raw, defaults);
-assert.equal(document.schemaVersion, 3, 'legacy scenes migrate to the current schema');
+{
+  const local = structuredClone(document);
+  local.emitters[0].settings.vfxSeedShape = 'upward-disc-v1';
+  assert.equal(sanitizeVolumeSceneDocument(local, defaults).emitters[0].settings.vfxSeedShape, 'upward-disc-v1');
+  for (const schemaVersion of [1, 5, 8]) {
+    assert.equal(sanitizeVolumeSceneDocument({ ...local, schemaVersion }, defaults).emitters[0].settings.vfxSeedShape, undefined);
+  }
+  local.emitters[0].settings.vfxSeedShape = 'unknown';
+  assert.throws(() => sanitizeVolumeSceneDocument(local, defaults), /VFX inconnue/);
+}
+
+assert.equal(document.schemaVersion, 11, 'legacy scenes migrate to the current schema');
 assert.deepEqual(document.realism, {
   requested: 'visual-vfx-v1',
   modelVersion: 'visual-vfx-v1',
@@ -281,7 +293,7 @@ await assert.rejects(
   /Type de document/,
 );
 await assert.rejects(
-  async () => sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 4 }, defaults),
+  async () => sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 12 }, defaults),
   /Version de scène/,
 );
 
@@ -300,7 +312,7 @@ assert.deepEqual(reactive.realism, {
   modelVersion: 'reactive-volume-v1',
 });
 assert.equal('active' in reactive.realism, false, 'runtime fallback must not be serialized');
-assert.equal(reactive.schemaVersion, 3, 'v2 scenes migrate to v3');
+assert.equal(reactive.schemaVersion, 11, 'v2 scenes migrate to v11');
 assert.equal(reactive.emitters[0].material.presetId, 'non-combustible-v1');
 
 const invalidRealism = sanitizeVolumeSceneDocument({
@@ -387,7 +399,7 @@ function minimalBoxScene(schemaVersion, material = historicalAuthorMaterial) {
 }
 for (const schemaVersion of [1, 2]) {
   const migrated = sanitizeVolumeSceneDocument(minimalBoxScene(schemaVersion), defaults);
-  assert.equal(migrated.schemaVersion, 3, `schema ${schemaVersion} migrates to v3`);
+  assert.equal(migrated.schemaVersion, 11, `schema ${schemaVersion} migrates to v11`);
   assert.deepEqual(
     migrated.emitters[0].material,
     expectedHistoricalMaterial,
@@ -410,4 +422,118 @@ assert.deepEqual(currentMaterial.emitters[0].material, {
   initialMoisture: 0,
 }, 'schema 3 must keep a valid author material');
 
-console.log('[scene-document:behavior] migrations v1/v2→v3, réalisme et matières auteur, assainissement, clamps, IDs/slots, transforms et assets vérifiés.');
+console.log('[scene-document:behavior] migrations historiques→v11, réalisme et matières auteur, assainissement, clamps, IDs/slots, transforms et assets vérifiés.');
+
+// v4 splits the grid from the box; older documents preserve their combined appearance.
+for (const version of [1, 2, 3]) {
+  for (const bounds of [true, false]) {
+    const migrated = sanitizeVolumeSceneDocument({ ...document, schemaVersion: version,
+      controls: { ...document.controls, showDomainBounds: bounds, showFloorGrid: !bounds } }, defaults);
+    assert.equal(migrated.controls.showFloorGrid, bounds);
+    assert.equal(migrated.controls.showDomainBounds, bounds);
+  }
+}
+for (const grid of [true, false]) {
+  const current = sanitizeVolumeSceneDocument({ ...document, schemaVersion: 4,
+    controls: { ...document.controls, showDomainBounds: !grid, showFloorGrid: grid } }, defaults);
+  assert.equal(current.controls.showFloorGrid, grid);
+  assert.equal(current.controls.showDomainBounds, !grid);
+}
+
+const finiteSource = { method: 'finite-floor-film-source-v1', centerXZ: [0, 0], radiiXZ: [1.35, 1.35],
+  fuelAmount: 1, ignitionOffset: [-.7, 0], ignitionRadius: .24 };
+const finiteScene = structuredClone(document);
+finiteScene.emitters[0].settings.floorFilmSource = finiteSource;
+const finiteSanitized = sanitizeVolumeSceneDocument(finiteScene, defaults);
+assert.deepEqual(finiteSanitized.emitters[0].settings.floorFilmSource, finiteSource);
+assert.notEqual(finiteSanitized.emitters[0].settings.floorFilmSource.centerXZ, finiteSource.centerXZ);
+for (const schemaVersion of [1, 2, 3, 4]) {
+  const old = structuredClone(finiteScene); old.schemaVersion = schemaVersion;
+  old.emitters[0].settings.floorFilmSource = { method: 'reserved-future-key' };
+  const migrated = sanitizeVolumeSceneDocument(old, defaults);
+  assert.equal(migrated.schemaVersion, 11);
+  assert.equal(migrated.emitters[0].settings.floorFilmSource, undefined, 'older schemas retain their surface source');
+}
+for (const patch of [{ method: 'future-v2' }, { fuelAmount: Infinity }, { radiiXZ: [0, 1] },
+  { ignitionOffset: [.9, .9] }, { centerXZ: [0, 1, 2] }]) {
+  const invalid = structuredClone(finiteScene);
+  invalid.emitters[0].settings.floorFilmSource = { ...finiteSource, ...patch };
+  assert.throws(() => sanitizeVolumeSceneDocument(invalid, defaults), /film|source/i);
+}
+
+const malformedGrid = sanitizeVolumeSceneDocument({ ...document, schemaVersion: 4,
+  controls: { ...document.controls, showFloorGrid: 'false' } }, defaults);
+assert.equal(malformedGrid.controls.showFloorGrid, false, 'invalid booleans use the new-scene default');
+
+// v9 emission reconstruction is explicit; opening v1-v8 never changes the look.
+for (let version = 1; version <= 8; version++) {
+  const migrated = sanitizeVolumeSceneDocument({ ...raw, schemaVersion: version,
+    controls: { ...raw.controls, emissionReconstruction: true } }, { ...defaults, emissionReconstruction: true });
+  assert.equal(migrated.schemaVersion, 11);
+  assert.equal(migrated.controls.emissionReconstruction, false, `v${version} preserves historical emission`);
+}
+for (const value of [undefined, false, 'true', 1, null]) {
+  const clean = sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 9,
+    controls: { ...raw.controls, emissionReconstruction: value } }, defaults);
+  assert.equal(clean.controls.emissionReconstruction, false);
+}
+const reconstructed = sanitizeVolumeSceneDocument({ ...raw, schemaVersion: 9,
+  controls: { ...raw.controls, emissionReconstruction: true } }, defaults);
+assert.equal(parseVolumeSceneDocument(JSON.stringify(reconstructed), defaults).controls.emissionReconstruction, true);
+
+// Additive visual controls in schema 9. Never inherit an active look while
+// importing a historical or malformed document.
+for (const input of [{}, { emissionGamma: '2.4', flameBlueStrength: true, sootStrength: null }]) {
+  const clean = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: input }),
+    { ...defaults, emissionGamma: 4, flameBlueStrength: 1, sootStrength: 1 });
+  assert.equal(clean.controls.emissionGamma, 1);
+  assert.equal(clean.controls.flameBlueStrength, 0);
+  assert.equal(clean.controls.sootStrength, 0);
+}
+const coloured = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls,
+  emissionGamma: 2.4, flameBlueStrength: .3, sootStrength: .5 } }), defaults);
+assert.equal(coloured.controls.emissionGamma, 2.4);
+assert.equal(coloured.controls.flameBlueStrength, .3);
+assert.equal(coloured.controls.sootStrength, .5);
+console.log('[scene-document] v1-v8 rollback, v9 opt-in and invalid boolean verified');
+
+for (const flickerAmount of [undefined, true, '1', null]) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flickerAmount } }),
+    { ...defaults, flickerAmount: 1 });
+  assert.equal(restored.controls.flickerAmount, 0);
+}
+const flickerScene = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flickerAmount: .75 } }), defaults);
+assert.equal(flickerScene.controls.flickerAmount, .75);
+
+for (const toneMapper of [undefined, true, 'unknown', 6]) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, toneMapper } }),
+    { ...defaults, toneMapper: 'agx' });
+  assert.equal(restored.controls.toneMapper, 'aces');
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, toneMapper: 'agx' } }), defaults).controls.toneMapper, 'agx');
+
+for (const flameDetail of [undefined, null, true, '1']) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flameDetail } }),
+    { ...defaults, flameDetail: .8 });
+  assert.equal(restored.controls.flameDetail, 0);
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, flameDetail: .35 } }), defaults).controls.flameDetail, .35);
+
+for (const embers of [undefined, null, true, '1']) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, embers } }),
+    { ...defaults, embers: .6 });
+  assert.equal(restored.controls.embers, 0);
+}
+for (const studioScale of [undefined, null, true, '2']) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, studioScale } }),
+    { ...defaults, studioScale: 4 });
+  assert.equal(restored.controls.studioScale, 1);
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, studioScale: 2 } }), defaults).controls.studioScale, 2);
+for (const isolateVolumeBackground of [undefined, null, 1, 'true']) {
+  const restored = parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, isolateVolumeBackground } }),
+    { ...defaults, isolateVolumeBackground: true });
+  assert.equal(restored.controls.isolateVolumeBackground, false);
+}
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, isolateVolumeBackground: true } }), defaults).controls.isolateVolumeBackground, true);
+assert.equal(parseVolumeSceneDocument(JSON.stringify({ ...document, controls: { ...document.controls, embers: .6 } }), defaults).controls.embers, .6);

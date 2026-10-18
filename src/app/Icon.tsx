@@ -1,0 +1,23 @@
+import type { ToolId } from '../core/tools.ts';
+
+export type IconName = ToolId | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo';
+const paths: Record<IconName, string> = {
+  none: 'M12 3a9 9 0 1 0 9 9M12 3v5m0-5 4 3M8 12a4 4 0 1 0 4-4',
+  lance: 'm3 16 5-5 5 5-5 5zm6-6 3-3m2 6 3-3m-3-7c4 0 2 4 6 4-3 1-1 5-5 5',
+  souffle: 'M3 8h11a3 3 0 1 0-3-3M3 12h16a2 2 0 1 1-2 2M3 16h6a3 3 0 1 1-3 3',
+  eau: 'M12 3C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-12ZM8 15a4 4 0 0 0 4 4',
+  etincelle: 'm13 2-8 12h6l-1 8 9-13h-7z',
+  explosion: 'm12 2 2 6 6-3-3 6 5 2-6 2 3 6-6-3-2 4-1-6-6 3 3-6-5-2 6-2-3-6 6 3z',
+  gaz: 'M8 21c-6-4 7-5 2-10S5 5 9 2m6 19c-6-4 7-5 2-10s-5-6-1-9',
+  sliders: 'M4 7h3m6 0h7M4 17h9m6 0h1M7 4v6m6 4v6M7 7h6m0 10h6',
+  close: 'm6 6 12 12M6 18 18 6',
+  more: 'M5 11v2m7-2v2m7-2v2',
+  reset: 'M3 10a9 9 0 1 1 1 7M3 4v6h6',
+  flame: 'M12 2c2 6 7 7 7 13a7 7 0 0 1-14 0c0-3 2-6 4-8 0 4 2 5 2 5s3-3 1-10Z',
+  share: 'M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8',
+  photo: 'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+};
+
+export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
+}

@@ -36,6 +36,7 @@ import {
 } from '../ControlPrimitives';
 import type { VolumeControlPanelFlatProps } from './volumePanelProps';
 import { VOLUME_CONTROL_GROUPS } from '../volumeControlConfig';
+import { CollisionSmokeDistribution } from './CollisionSmokeDistribution';
 import {
   applyVolumeControlGroup,
   formatVolumeBytes,
@@ -1541,6 +1542,10 @@ function CollisionValidationSection({ model }: { model: VolumeSolidsModel }) {
                 <dd>{collisionValidation.rebuild.cacheHits}/{collisionValidation.rebuild.completedIterations} hit(s)</dd>
               </div>
             </dl>
+            <CollisionSmokeDistribution
+              distribution={collisionValidation.boundary.smokeDistribution}
+              capturedAtSimulationTime={collisionValidation.boundary.capturedAtSimulationTime}
+            />
             {[...collisionValidation.boundary.warnings, ...collisionValidation.rebuild.warnings]
               .slice(0, 4)
               .map((warning) => (

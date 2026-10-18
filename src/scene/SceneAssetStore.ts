@@ -9,7 +9,15 @@ import { collectVolumeSceneAssetIds, sanitizeVolumeSceneDocument } from './scene
 const DATABASE_NAME = 'flame-lab-scene-assets';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'asset-bundles';
-const AUTOSAVE_KEY = 'flame-lab:volume-scene:v3';
+const AUTOSAVE_KEY = 'flame-lab:volume-scene:v11';
+const CONSUMPTION_AUTOSAVE_KEY = 'flame-lab:volume-scene:v10';
+const OPTICAL_AUTOSAVE_KEY = 'flame-lab:volume-scene:v9';
+const DIRECTIONAL_AUTOSAVE_KEY = 'flame-lab:volume-scene:v8';
+const FLOW_FORCES_AUTOSAVE_KEY = 'flame-lab:volume-scene:v7';
+const WOOD_VFX_AUTOSAVE_KEY = 'flame-lab:volume-scene:v6';
+const FLOOR_FILM_AUTOSAVE_KEY = 'flame-lab:volume-scene:v5';
+const PREVIOUS_AUTOSAVE_KEY = 'flame-lab:volume-scene:v4';
+const MATERIAL_AUTOSAVE_KEY = 'flame-lab:volume-scene:v3';
 const LEGACY_AUTOSAVE_KEY = 'flame-lab:volume-scene:v2';
 const OLDEST_AUTOSAVE_KEY = 'flame-lab:volume-scene:v1';
 const MAX_FILES = 256;
@@ -418,6 +426,18 @@ export class SceneAssetStore {
     try {
       if (typeof localStorage === 'undefined') return false;
       localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(document));
+      // Retire the superseded single autosave only after the v11 write succeeds.
+      // Otherwise stale legacy records would retain untracked asset references.
+      localStorage.removeItem(CONSUMPTION_AUTOSAVE_KEY);
+      localStorage.removeItem(OPTICAL_AUTOSAVE_KEY);
+      localStorage.removeItem(DIRECTIONAL_AUTOSAVE_KEY);
+      localStorage.removeItem(FLOW_FORCES_AUTOSAVE_KEY);
+      localStorage.removeItem(WOOD_VFX_AUTOSAVE_KEY);
+      localStorage.removeItem(FLOOR_FILM_AUTOSAVE_KEY);
+      localStorage.removeItem(PREVIOUS_AUTOSAVE_KEY);
+      localStorage.removeItem(MATERIAL_AUTOSAVE_KEY);
+      localStorage.removeItem(LEGACY_AUTOSAVE_KEY);
+      localStorage.removeItem(OLDEST_AUTOSAVE_KEY);
       return true;
     } catch {
       return false;
@@ -428,6 +448,14 @@ export class SceneAssetStore {
     try {
       return typeof localStorage !== 'undefined'
         && (localStorage.getItem(AUTOSAVE_KEY) !== null
+          || localStorage.getItem(CONSUMPTION_AUTOSAVE_KEY) !== null
+          || localStorage.getItem(OPTICAL_AUTOSAVE_KEY) !== null
+          || localStorage.getItem(DIRECTIONAL_AUTOSAVE_KEY) !== null
+          || localStorage.getItem(FLOW_FORCES_AUTOSAVE_KEY) !== null
+          || localStorage.getItem(WOOD_VFX_AUTOSAVE_KEY) !== null
+          || localStorage.getItem(FLOOR_FILM_AUTOSAVE_KEY) !== null
+          || localStorage.getItem(PREVIOUS_AUTOSAVE_KEY) !== null
+          || localStorage.getItem(MATERIAL_AUTOSAVE_KEY) !== null
           || localStorage.getItem(LEGACY_AUTOSAVE_KEY) !== null
           || localStorage.getItem(OLDEST_AUTOSAVE_KEY) !== null);
     } catch {
@@ -439,6 +467,14 @@ export class SceneAssetStore {
     try {
       if (typeof localStorage === 'undefined') return null;
       const serialized = localStorage.getItem(AUTOSAVE_KEY)
+        ?? localStorage.getItem(CONSUMPTION_AUTOSAVE_KEY)
+        ?? localStorage.getItem(OPTICAL_AUTOSAVE_KEY)
+        ?? localStorage.getItem(DIRECTIONAL_AUTOSAVE_KEY)
+        ?? localStorage.getItem(FLOW_FORCES_AUTOSAVE_KEY)
+        ?? localStorage.getItem(WOOD_VFX_AUTOSAVE_KEY)
+        ?? localStorage.getItem(FLOOR_FILM_AUTOSAVE_KEY)
+        ?? localStorage.getItem(PREVIOUS_AUTOSAVE_KEY)
+        ?? localStorage.getItem(MATERIAL_AUTOSAVE_KEY)
         ?? localStorage.getItem(LEGACY_AUTOSAVE_KEY)
         ?? localStorage.getItem(OLDEST_AUTOSAVE_KEY);
       if (!serialized) return null;
@@ -452,6 +488,14 @@ export class SceneAssetStore {
     try {
       if (typeof localStorage === 'undefined') return false;
       localStorage.removeItem(AUTOSAVE_KEY);
+      localStorage.removeItem(CONSUMPTION_AUTOSAVE_KEY);
+      localStorage.removeItem(OPTICAL_AUTOSAVE_KEY);
+      localStorage.removeItem(DIRECTIONAL_AUTOSAVE_KEY);
+      localStorage.removeItem(FLOW_FORCES_AUTOSAVE_KEY);
+      localStorage.removeItem(WOOD_VFX_AUTOSAVE_KEY);
+      localStorage.removeItem(FLOOR_FILM_AUTOSAVE_KEY);
+      localStorage.removeItem(PREVIOUS_AUTOSAVE_KEY);
+      localStorage.removeItem(MATERIAL_AUTOSAVE_KEY);
       localStorage.removeItem(LEGACY_AUTOSAVE_KEY);
       localStorage.removeItem(OLDEST_AUTOSAVE_KEY);
       return true;

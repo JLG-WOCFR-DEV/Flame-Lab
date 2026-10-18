@@ -31,13 +31,18 @@ export function VolumeViewCategory({
         hint="Affichage seulement : n’altère ni l’émission ni le solveur."
         action={<ResetButton label="Réinit." onClick={() => applyVolumeControlGroup(onChange, VOLUME_CONTROL_GROUPS.view)} />}
       >
-        <label className="toggle-row" data-tip="Boîte filaire + grille au sol du volume fluide">
-          <span>Limites de l’environnement</span>
+        <label className="toggle-row" data-tip="Boîte filaire du volume au sol du volume fluide">
+          <span>Limites du volume</span>
           <input
             type="checkbox"
             checked={controls.showDomainBounds}
             onChange={(event) => onChange('showDomainBounds', event.currentTarget.checked)}
           />
+        </label>
+        <label className="toggle-row" data-tip="Quadrillage du sol, indépendant des limites du volume.">
+          <span>Grille du sol</span>
+          <input type="checkbox" checked={controls.showFloorGrid}
+            onChange={(event) => onChange('showFloorGrid', event.currentTarget.checked)} />
         </label>
         <label className="toggle-row" data-tip="Axes monde au centre du plancher : X rouge, Y vert, Z bleu. Affichage seulement.">
           <span>Axes monde</span>
@@ -56,7 +61,7 @@ export function VolumeViewCategory({
           />
         </label>
         <label className="toggle-row" data-tip="Wireframe pour lire le contact au plancher">
-          <span>Wireframe émetteurs</span>
+          <span>Contours des sources</span>
           <input
             type="checkbox"
             checked={controls.showEmitterWireframe !== false}

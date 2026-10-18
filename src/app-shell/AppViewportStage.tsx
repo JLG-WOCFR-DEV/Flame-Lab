@@ -12,11 +12,19 @@ import {
 } from 'react';
 import type { VolumeFireViewportHandle } from '../components/VolumeFireViewport';
 import type { FlameViewportHandle } from '../components/FlameViewport';
+import type { PlanarLabMode } from '../components/LiquidLab';
 import { DebugViewLegend } from '../components/DebugViewLegend';
 import { ViewportToolbar } from '../components/ViewportToolbar';
 import { ViewportInteractionPalette } from '../components/ViewportInteractionPalette';
+import {ViewportBurstControl} from '../components/ViewportBurstControl';
+import {ViewportFireAudio} from '../components/ViewportFireAudio';
+import {ViewportChallenges} from '../components/ViewportChallenges';
+import {useFireAudio} from '../audio/useFireAudio';
 import { ViewportInteractionSurface } from '../components/ViewportInteractionSurface';
+import { PresentationCaptureControls } from '../components/PresentationCaptureControls';
+import { MatchInteractionSurface } from '../components/MatchInteractionSurface';
 import { VolumeEmitterLayers } from '../components/volume-panel/VolumeEmitterLayers';
+import { seedRecipeCameraBookmarkA } from '../workbench/cameraBookmarks';
 import type { AgentDebugSnapshot } from '../diagnostics/agentDebugSnapshot';
 import type { RuntimeMetricsStore } from '../metrics/runtimeMetricsStore';
 import type { VolumeOperationToken } from '../operations/volumeOperationCoordinator';
@@ -29,9 +37,14 @@ import type {
 } from '../types';
 import { FLAME_LAB_VERSION } from '../version';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
+import { VolumeLoadingPreview } from '../components/VolumeLoadingPreview';
 import type { PerformanceScenarioIdentity } from '../hooks/usePerformanceScenario';
+import { createBasinScene } from '../liquids/scene';
 import type { VolumeOperationBusyState } from '../hooks/useVolumeOperationController';
 import type { VolumeSceneWorkspace } from '../hooks/useVolumeSceneWorkspace';
+import type { VolumeWelcomeController } from '../hooks/useVolumeWelcome';
+import { VolumeWelcomeCard } from '../components/VolumeWelcomeCard';
+import { presentationAllowsInteraction } from '../workbench/presentationMode';
 import { usePlanarMetrics } from '../metrics/runtimeMetricsStore';
 import {
   viewportPatternInk,
@@ -40,16 +53,29 @@ import {
 import {
   DEFAULT_VOLUME_INTERACTION_SETTINGS,
   createInteractionStroke,
-  interactionPointForWorldBounds,
   sanitizeVolumeInteractionSettings,
   type InteractionStrokeV1,
   type VolumeInteractionSettings,
   type VolumeInteractionTool,
 } from '../interactions/interactionStroke';
+import '../liquid-lab.css';
+import {DEFAULT_BREATH_SETTINGS,type BreathImpulseRequest,type BreathOutcome} from '../interactions/breathGesture';
+
+function breathNotice(outcome:BreathOutcome):string {
+  if(outcome==='queued')return 'Souffle visuel enregistré · impulsion orientée pendant 0,4 s de simulation.';
+  if(outcome==='forces-full')return 'Les huit forces de la scène sont occupées. Retirez une force pour souffler ; vos forces sont conservées.';
+  if(outcome==='outside')return 'Visez l’intérieur du domaine pour souffler.';
+  return 'Le Souffle est indisponible pour ce geste. Réessayez après la préparation du volume.';
+}
 
 const FlameViewport = lazy(async () => {
   const module = await import('../components/FlameViewport');
   return { default: module.FlameViewport };
+});
+
+const LiquidLab = lazy(async () => {
+  const module = await import('../components/LiquidLab');
+  return { default: module.LiquidLab };
 });
 
 const VolumeFireViewport = lazy(async () => {
@@ -72,6 +98,11 @@ export interface AppViewportStageProps {
   metricsStore: RuntimeMetricsStore;
   planarControls: FlameControls;
   planarResetToken: number;
+  planarLabMode: PlanarLabMode;
+  liquidResetToken: number;
+  liquidPaused: boolean;
+  liquidSimulationSpeed: number;
+  onLiquidPausedChange: (paused: boolean) => void;
   volumeControls: VolumeControls;
   volumeQuality: VolumeQuality;
   volumeCaptureToken: number;
@@ -90,17 +121,22 @@ export interface AppViewportStageProps {
   audienceMode?: 'creation' | 'lab';
   debugLegendVisible?: boolean;
   presentationActive?: boolean;
+  welcome?: VolumeWelcomeController;
   onDebugLegendVisibleChange?: (visible: boolean) => void;
   onExitPresentation?: () => void;
   onCameraFollowChange?: (enabled: boolean) => void;
   createDebugSnapshot(): AgentDebugSnapshot;
   setStatus: Dispatch<SetStateAction<RuntimeStatus>>;
   onPreferLowQuality?: () => void;
+  autoQualityFallback?: boolean;
   allowFallbackLowQuality?: boolean;
 }
 
-function BackendViewportFallback() {
-  return <canvas className="flame-canvas" aria-hidden="true" />;
+function BackendViewportFallback({ isVolume }: { isVolume: boolean }) {
+  return <>
+    <canvas className="flame-canvas" aria-hidden="true" />
+    {isVolume && <VolumeLoadingPreview />}
+  </>;
 }
 
 function formatPlanarMacLabel(resolution: number | undefined): string {
@@ -222,6 +258,11 @@ export function AppViewportStage({
   metricsStore,
   planarControls,
   planarResetToken,
+  planarLabMode,
+  liquidResetToken,
+  liquidPaused,
+  liquidSimulationSpeed,
+  onLiquidPausedChange,
   volumeControls,
   volumeQuality,
   volumeCaptureToken,
@@ -235,41 +276,59 @@ export function AppViewportStage({
   audienceMode = 'creation',
   debugLegendVisible = true,
   presentationActive = false,
+  welcome,
   onDebugLegendVisibleChange,
   onExitPresentation,
   onCameraFollowChange,
   createDebugSnapshot,
   setStatus,
   onPreferLowQuality,
+  autoQualityFallback = false,
   allowFallbackLowQuality = false,
 }: AppViewportStageProps) {
   const isVolume = backend === 'volume3d';
+  const liquidActive = !isVolume && planarLabMode === 'liquid';
+  const fireAudio=useFireAudio(isVolume&&!operation.active,()=>volumeViewportRef.current?.getFireAudioActivity()??null);
   const quietChrome = audienceMode === 'creation';
   const { state, actions, history } = workspace;
   const [planarZoom, setPlanarZoom] = useState(1);
   const [planarResolution, setPlanarResolution] = useState(768);
+  const [liquidScene, setLiquidScene] = useState(createBasinScene);
   const [interactionTool, setInteractionTool] = useState<VolumeInteractionTool>('select');
+  const [challengeLayout,setChallengeLayout]=useState(0);
+  const beginChallengeLayout=useCallback(()=>setChallengeLayout(value=>value+1),[]);
+  const [burstPreparing,setBurstPreparing]=useState(false);
+  const [burstNotice,setBurstNotice]=useState<{id:string;message:string}|null>(null);
   const [interactionSettings, setInteractionSettings] = useState<VolumeInteractionSettings>(
     DEFAULT_VOLUME_INTERACTION_SETTINGS,
   );
+  const [breathSettings,setBreathSettings]=useState<VolumeInteractionSettings>(DEFAULT_BREATH_SETTINGS);
+  const activeInteractionSettings=interactionTool==='breath'?breathSettings:interactionSettings;
   const [interactionNotice, setInteractionNotice] = useState(
     'Choisissez un outil puis visez un objet visible.',
   );
   const [interactionPreparing, setInteractionPreparing] = useState(false);
-  const chromeTool = presentationActive ? 'select' : interactionTool;
+  const [matchHeight,setMatchHeight] = useState(1.37);
+  const [matchBounds,setMatchBounds] = useState({minimum:.82,maximum:12.7});
+  const [matchSelectionActive,setMatchSelectionActive] = useState(false);
+  const clearMatchSelection = useCallback(()=>setMatchSelectionActive(false),[]);
+  const interactionsEnabled = presentationAllowsInteraction(presentationActive, welcome?.active);
+  const chromeTool = interactionsEnabled ? interactionTool : 'select';
   const interactionWarmupGenerationRef = useRef(0);
   const selectionInteractionSerialRef = useRef(0);
+  const waterHistoryStrokeRef = useRef<string|null>(null);
   const captureGpuPassProfile = useCallback(async (options?: { sampleCount?: number }) => {
     if (isVolume) {
       const viewport = volumeViewportRef.current;
       if (!viewport) throw new Error('Volume3D n’est pas encore prêt pour le profilage GPU.');
       return await viewport.captureGpuPassProfile(options);
     }
+    if (liquidActive) throw new Error('Le profiler Planar2D ne s’applique pas au solveur liquide. Utilisez « Capturer le bilan ».');
     const viewport = planarViewportRef.current;
     if (!viewport) throw new Error('Planar2D n’est pas encore prêt pour le profilage GPU.');
     return await viewport.captureGpuPassProfile(options);
-  }, [isVolume, volumeViewportRef, planarViewportRef]);
-  const operationBlocksSurface = operation.busy.any && operation.active?.kind !== 'scene';
+  }, [isVolume, liquidActive, volumeViewportRef, planarViewportRef]);
+  const operationBlocksSurface = operation.busy.any;
   useEffect(() => {
     if (!isVolume || operationBlocksSurface) {
       interactionWarmupGenerationRef.current += 1;
@@ -280,10 +339,44 @@ export function AppViewportStage({
 
   const changeInteractionTool = useCallback((nextTool: VolumeInteractionTool) => {
     const generation = ++interactionWarmupGenerationRef.current;
+    volumeViewportRef.current?.setMatchSource(null);
+    setMatchSelectionActive(false);
     setInteractionTool(nextTool);
+    if(nextTool==='match'){
+      const viewport=volumeViewportRef.current;
+      if(!viewport?.isReady()){setInteractionTool('select');return;}
+      const bounds=viewport.getMatchPlaneBounds();
+      if(bounds){setMatchBounds(bounds);setMatchHeight(bounds.initial);}
+      setInteractionPreparing(true);setInteractionNotice('Préparation de la petite flamme VFX…');
+      void viewport.prepareMatchSource().then(ready=>{
+        if(generation!==interactionWarmupGenerationRef.current)return;
+        setInteractionPreparing(false);
+        if(!ready){setInteractionTool('select');return;}
+        setInteractionNotice('Allumage visuel par proximité — pas un transfert de chaleur simulé. Approchez du bois ou du tissu ; molette pour la hauteur.');
+      }).catch(error=>{
+        if(generation!==interactionWarmupGenerationRef.current)return;
+        setInteractionPreparing(false);setInteractionTool('select');
+        setInteractionNotice(error instanceof Error?error.message:'L’Allumette n’a pas pu être préparée.');
+      });
+      return;
+    }
     if (nextTool === 'select') {
       setInteractionPreparing(false);
       setInteractionNotice('Sélection active · la caméra et le déplacement d’objet sont disponibles.');
+      return;
+    }
+    if(nextTool==='breath'){
+      const viewport=volumeViewportRef.current;
+      if(!viewport?.isReady()){setInteractionTool('select');return;}
+      setInteractionPreparing(true);setInteractionNotice('Préparation du Souffle…');
+      void viewport.prepareBreathInteraction().then(ready=>{
+        if(generation!==interactionWarmupGenerationRef.current)return;
+        setInteractionPreparing(false);if(!ready)setInteractionTool('select');
+        setInteractionNotice(ready?'Cliquez-glissez puis relâchez pour orienter le souffle visuel. Alt ou clic droit contrôle la caméra.':'Le Souffle n’a pas pu être préparé.');
+      }).catch(()=>{
+        if(generation!==interactionWarmupGenerationRef.current)return;
+        setInteractionPreparing(false);setInteractionTool('select');setInteractionNotice('Le Souffle n’a pas pu être préparé.');
+      });
       return;
     }
     if (!LOCAL_VISUAL_INTERACTIONS_ENABLED) return;
@@ -305,8 +398,13 @@ export function AppViewportStage({
   }, [volumeViewportRef]);
 
   const changeInteractionSettings = useCallback((next: VolumeInteractionSettings) => {
+    if(interactionTool==='breath'){setBreathSettings(sanitizeVolumeInteractionSettings(next));return;}
     setInteractionSettings(sanitizeVolumeInteractionSettings(next));
-  }, []);
+  }, [interactionTool]);
+
+  const commitBreath=useCallback((request:BreathImpulseRequest)=>{
+    setInteractionNotice(breathNotice(volumeViewportRef.current?.queueBreathImpulse(request)??'unavailable'));
+  },[volumeViewportRef]);
 
   const commitInteractionStroke = useCallback((stroke: InteractionStrokeV1) => {
     const emitter = state.emitterScene.emitters.find((item) => item.id === stroke.targetEmitterId);
@@ -320,10 +418,13 @@ export function AppViewportStage({
       : null;
     const localQueued = localResult?.outcome === 'enqueued'
       || localResult?.outcome === 'coalesced';
-    const activeParticles = localResult?.activeParticles ?? 0;
-    const particleFeedback = activeParticles > 0 ? ` · ${activeParticles}` : '';
+    const waterQueued=localQueued&&stroke.kind==='water'&&stroke.waterResponse==='visual-water-steam-v1';
+    if(waterQueued&&waterHistoryStrokeRef.current!==stroke.id){
+      history.record(`Étouffer visuellement ${label}`,`interaction:${stroke.id}:water`);
+      waterHistoryStrokeRef.current=stroke.id;
+    }
     if (!localQueued && !emitter) {
-      setInteractionNotice('Geste hors volume : visez le sol du domaine ou un objet visible.');
+      setInteractionNotice('Geste local indisponible. Le décor n’allume pas la source entière ; visez une surface émettrice ou réessayez.');
       return;
     }
     if (stroke.kind === 'ignition') {
@@ -335,12 +436,18 @@ export function AppViewportStage({
       }
       setInteractionNotice(
         localQueued
-          ? `${label} · chaleur locale appliquée${particleFeedback}. Le carburant voisin s’enflamme si le film est assez chaud.`
+          ? emitter
+            ? `${label} · source VFX entière allumée et chaleur locale appliquée.`
+            : `${label} · chaleur locale appliquée. Le carburant voisin s’enflamme si le film est assez chaud.`
           : `${label} · source VFX allumée. Zone locale indisponible ; fallback objet entier.`,
       );
       return;
     }
     if (stroke.kind === 'water') {
+      if(waterQueued){
+        setInteractionNotice(`${label} · eau et vapeur au temps simulé. Étouffe visuellement — pas une extinction physique.`);
+        return;
+      }
       if (emitter && stroke.targetEmitterId) {
         actions.issueEmitterCommand(
           { kind: 'extinguish', emitterId: stroke.targetEmitterId },
@@ -349,7 +456,9 @@ export function AppViewportStage({
       }
       setInteractionNotice(
         localQueued
-          ? `${label} · refroidissement visuel${particleFeedback}. L’eau abaisse aussi le carburant local, sans extinction physique.`
+          ? emitter
+            ? `${label} · source VFX entière coupée et eau locale appliquée. Pas d’extinction physique.`
+            : `${label} · refroidissement visuel. L’eau abaisse aussi le carburant local, sans extinction physique.`
           : `${label} · refroidissement visuel appliqué à la source entière ; zone locale indisponible.`,
       );
       return;
@@ -357,47 +466,83 @@ export function AppViewportStage({
     if (stroke.kind === 'flamethrower') {
       setInteractionNotice(
         localQueued
-          ? `Lance-flammes · jet de carburant enflammé${particleFeedback}. Le cône va jusqu’à l’impact ; le carburant non brûlé peut allumer une flaque.`
+          ? 'Lance-flammes · jet collimaté jusqu’à l’impact. Le fluide porte la flamme ; le carburant non brûlé peut allumer une flaque.'
           : 'Lance-flammes indisponible tant que le VFX local n’est pas prêt.',
       );
       return;
     }
     setInteractionNotice(
       localQueued
-        ? `${label} · carburant déposé${particleFeedback}. Il ne s’enflamme pas tout seul : passez sur Allumer ou le lance-flammes.`
+        ? `${label} · carburant déposé. Il ne s’enflamme pas tout seul : passez sur Allumer ou le lance-flammes.`
         : `${label} · dépôt local indisponible ; visez à nouveau le sol ou un objet.`,
     );
-  }, [actions, state.emitterScene.emitters, volumeViewportRef]);
+  }, [actions, history, state.emitterScene.emitters, volumeViewportRef]);
 
   const selectedInteractionTarget = state.emitterScene.emitters.find(
     (item) => item.id === state.emitterScene.selectedEmitterId,
   ) ?? null;
   const applyInteractionToSelection = useCallback(() => {
     if (interactionTool === 'select' || !selectedInteractionTarget) return;
+    if(interactionTool==='breath'){
+      const outcome=volumeViewportRef.current?.queueSelectionBreath(breathSettings)??'unavailable';
+      setInteractionNotice(outcome==='queued'?'Souffle visuel vers la droite de la vue, pendant 0,4 s de simulation.':breathNotice(outcome));return;
+    }
+    const point = volumeViewportRef.current?.getInteractionSelectionPoint(selectedInteractionTarget.id, interactionSettings.radius);
+    if (!point) {
+      setInteractionNotice('Sélectionnez au moins une surface émettrice avant d’appliquer le geste.');
+      return;
+    }
+    if(interactionTool==='match'){
+      const active=!matchSelectionActive;
+      const accepted=volumeViewportRef.current?.setMatchSource(active?point:null,interactionSettings.radius);
+      setMatchSelectionActive(active&&accepted===true);
+      if(active&&accepted)setMatchHeight(point[1]);
+      setInteractionNotice(active&&accepted
+        ? 'Allumette approchée de la sélection. Allumage visuel par proximité — pas un transfert de chaleur simulé.'
+        : 'Allumette retirée. La dose visuelle de proximité décroît.');
+      return;
+    }
     selectionInteractionSerialRef.current += 1;
     const stroke = createInteractionStroke({
       id: `selection-interaction-${String(selectionInteractionSerialRef.current).padStart(6, '0')}`,
       kind: interactionTool,
+      ...(interactionTool==='water'?{waterResponse:'visual-water-steam-v1' as const}:{}),
       startedAtSimulationTime: state.emitterScene.timelineTime,
       targetEmitterId: selectedInteractionTarget.id,
       radius: interactionSettings.radius,
       amountPerSecond: interactionSettings.amountPerSecond,
-      point: interactionPointForWorldBounds(
-        selectedInteractionTarget.worldBoundsCenter,
-        selectedInteractionTarget.worldBoundsSize,
-        interactionSettings.radius,
-      ),
+      point,
       direction: interactionTool === 'flamethrower' ? [0, 0.25, 1] : undefined,
     });
     if (stroke) commitInteractionStroke(stroke);
   }, [
+    breathSettings,
     commitInteractionStroke,
     interactionSettings.amountPerSecond,
     interactionSettings.radius,
     interactionTool,
+    matchSelectionActive,
     selectedInteractionTarget,
     state.emitterScene.timelineTime,
+    volumeViewportRef,
   ]);
+  const triggerBurst=useCallback(async()=>{
+    const id=selectedInteractionTarget?.id,viewport=volumeViewportRef.current;if(!id||!viewport||burstPreparing)return;
+    setBurstPreparing(true);
+    try{
+      if(!await viewport.prepareBurstInteraction()){setBurstNotice({id,message:'Le Boum n’a pas pu être préparé.'});return;}
+      const available=viewport.burstAvailability(id);
+      if(available!=='ready'){setBurstNotice({id,message:available==='forces-full'?'Les huit forces sont occupées. Libérez une force pour Boum.':available==='timeline-full'?'La timeline contient déjà 32 Boum pour cet objet.':'Sélectionnez un émetteur disponible.'});return;}
+      actions.issueEmitterCommand({kind:'burst',emitterId:id},{label:'Boum sur '+selectedInteractionTarget.model.name,key:'burst:'+id});
+      setBurstNotice({id,message:'Boum enregistré dans la timeline · effet visuel.'});
+    }catch{setBurstNotice({id,message:'Le Boum n’a pas pu être préparé.'});}
+    finally{setBurstPreparing(false);}
+  },[actions,burstPreparing,selectedInteractionTarget,volumeViewportRef]);
+  const clearBursts=useCallback(()=>{
+    const id=selectedInteractionTarget?.id;if(!id)return;
+    actions.issueEmitterCommand({kind:'update-settings',emitterId:id,patch:{burstEvents:[]}},{label:'Effacer les Boum',key:'burst:'+id});
+    setBurstNotice({id,message:'Les Boum enregistrés ont été retirés.'});
+  },[actions,selectedInteractionTarget]);
   const viewportStyle = {
     '--viewport-background': appearance.color,
     '--viewport-pattern-ink': viewportPatternInk(appearance.color),
@@ -411,10 +556,22 @@ export function AppViewportStage({
       data-audience={audienceMode}
       data-quiet-chrome={quietChrome ? 'true' : 'false'}
       data-presentation={presentationActive ? 'true' : 'false'}
+      data-planar-lab-mode={!isVolume ? planarLabMode : undefined}
       style={viewportStyle}
-      aria-label="Simulation WebGPU de flamme"
+      aria-label={liquidActive ? 'Laboratoire WebGPU de liquides expérimental' : 'Simulation WebGPU de flamme'}
     >
-      <Suspense fallback={<BackendViewportFallback />}>
+      {isVolume && autoQualityFallback && (
+        <div className="quality-fallback-notice" role="status">
+          <span>Profil Économe choisi automatiquement pour cette machine</span>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={operationBlocksSurface || status.phase !== 'ready'}
+            onClick={() => { void actions.changeQuality('safe'); }}
+          >Essayer Fluide</button>
+        </div>
+      )}
+      <Suspense fallback={<BackendViewportFallback isVolume={isVolume} />}>
         {isVolume ? (
           <VolumeFireViewport
             key={`volume-${state.runtimeGeneration}`}
@@ -437,6 +594,16 @@ export function AppViewportStage({
             onPreferLowQuality={onPreferLowQuality}
             allowFallbackLowQuality={allowFallbackLowQuality}
           />
+        ) : liquidActive ? (
+          <LiquidLab
+            scene={liquidScene}
+            onSceneChange={setLiquidScene}
+            paused={liquidPaused}
+            simulationSpeed={liquidSimulationSpeed}
+            resetToken={liquidResetToken}
+            onPausedChange={onLiquidPausedChange}
+            onStatus={setStatus}
+          />
         ) : (
           <FlameViewport
             ref={planarViewportRef}
@@ -455,8 +622,20 @@ export function AppViewportStage({
         )}
       </Suspense>
       <div className="viewport-backdrop-pattern" aria-hidden="true" />
+      {isVolume&&LOCAL_VISUAL_INTERACTIONS_ENABLED&&<ViewportChallenges volumeRef={volumeViewportRef} actions={actions} hidden={presentationActive||welcome?.active} disabled={operationBlocksSurface||interactionPreparing} onToolChange={changeInteractionTool} onBegin={beginChallengeLayout}/>}
 
-      {presentationActive && (
+      {isVolume && presentationActive && !welcome?.active && status.phase === 'ready' && (
+        <div className="presentation-fire-audio"><ViewportFireAudio audio={fireAudio}/></div>
+      )}
+      {isVolume && presentationActive && !welcome?.active && status.phase === 'ready' && (
+        <PresentationCaptureControls
+          key={state.runtimeGeneration}
+          volumeRef={volumeViewportRef}
+          disabled={operationBlocksSurface}
+        />
+      )}
+
+      {presentationActive && !welcome?.active && (
         <button
           id="presentation-exit"
           type="button"
@@ -472,17 +651,30 @@ export function AppViewportStage({
 
       {isVolume && (
         <ViewportInteractionSurface
-          tool={chromeTool}
-          settings={interactionSettings}
-          disabled={operationBlocksSurface || interactionPreparing || presentationActive}
+          tool={chromeTool==='match'?'select':chromeTool}
+          settings={activeInteractionSettings}
+          disabled={operationBlocksSurface || interactionPreparing || !interactionsEnabled}
           volumeRef={volumeViewportRef}
           onCommit={commitInteractionStroke}
+          onBreath={commitBreath}
           onNotice={setInteractionNotice}
         />
       )}
+      {isVolume && chromeTool==='match' && !operationBlocksSurface && !interactionPreparing && (
+        <MatchInteractionSurface volumeRef={volumeViewportRef} height={matchHeight}
+          minimum={matchBounds.minimum} maximum={matchBounds.maximum} radius={interactionSettings.radius}
+          onHeightChange={setMatchHeight} onPointerAim={clearMatchSelection} />
+      )}
+
+      {isVolume && welcome?.active && <VolumeWelcomeCard
+        tool={chromeTool}
+        disabled={operationBlocksSurface || interactionPreparing}
+        onToolChange={changeInteractionTool}
+        onExplore={welcome.explore}
+      />}
 
       <div className="viewport-overlay-top">
-        {!quietChrome && !presentationActive && (
+        {!quietChrome && !presentationActive && !liquidActive && (
           <ViewportTitle
             isVolume={isVolume}
             metricsStore={metricsStore}
@@ -492,7 +684,7 @@ export function AppViewportStage({
         )}
         {/* Création: metrics live in the bottom status strip (quieter viewport).
             Labo / Profiler drawer: full PerformanceHud. */}
-        {!quietChrome && !presentationActive && (
+        {!quietChrome && !presentationActive && !liquidActive && (
           <Suspense fallback={null}>
             <PerformanceHud
               backend={backend}
@@ -511,7 +703,9 @@ export function AppViewportStage({
       </div>
 
       {!presentationActive && (
+      !liquidActive &&
       <ViewportToolbar
+        audioControl={isVolume?<ViewportFireAudio audio={fireAudio}/>:undefined}
         backend={backend}
         volumeRef={volumeViewportRef}
         planarRef={planarViewportRef}
@@ -520,6 +714,9 @@ export function AppViewportStage({
         zoom={planarZoom}
         resolution={planarResolution}
         onStatus={setStatus}
+        onExportPortableScene={isVolume
+          ? () => { void workspace.actions.exportSceneBundle(false); }
+          : undefined}
         sceneHistory={isVolume
           ? {
             canUndo: state.history.canUndo,
@@ -536,8 +733,12 @@ export function AppViewportStage({
 
       {isVolume && !presentationActive && (
         <ViewportInteractionPalette
+          burstControl={<ViewportBurstControl label={selectedInteractionTarget?.model.name??null}
+            events={selectedInteractionTarget?.settings.burstEvents??[]} disabled={operationBlocksSurface||interactionPreparing}
+            preparing={burstPreparing} notice={burstNotice?.id===selectedInteractionTarget?.id?burstNotice?.message??'':''}
+            onBurst={triggerBurst} onClear={clearBursts}/>}
           tool={chromeTool}
-          settings={interactionSettings}
+          settings={activeInteractionSettings}
           realism={state.realism}
           notice={interactionNotice}
           selectedTargetLabel={selectedInteractionTarget?.model.name ?? null}
@@ -546,12 +747,23 @@ export function AppViewportStage({
           onToolChange={changeInteractionTool}
           onSettingsChange={changeInteractionSettings}
           onApplyToSelection={applyInteractionToSelection}
+          matchHeight={matchHeight} matchMinimum={matchBounds.minimum} matchMaximum={matchBounds.maximum}
+          matchSelectionActive={matchSelectionActive} onMatchHeightChange={setMatchHeight}
         />
       )}
 
       {isVolume && !presentationActive && (
         <VolumeEmitterLayers
+          key={challengeLayout}
+          initiallyCollapsed={challengeLayout>0}
+              audienceMode={audienceMode}
           scene={state.emitterScene}
+          busy={operation.busy.any || status.phase !== 'ready'}
+          onApplyScene={actions.applySceneLibrary}
+          onApplySourceRecipe={actions.applySourceRecipe}
+          onStartSourceRecipe={actions.startSourceRecipe}
+          onStartScene={actions.startSceneLibrary}
+          emissionEnabled={volumeControls.emissionEnabled}
           onSelect={(emitterId) => actions.issueEmitterCommand({ kind: 'select', emitterId })}
           onIgnite={(emitterId) => actions.issueEmitterCommand(
             { kind: 'ignite', emitterId },
@@ -583,10 +795,23 @@ export function AppViewportStage({
           )}
           onImportFiles={(files) => { void actions.requestEmitterImport(files); }}
           onApplyEffect={(controls) => actions.applyPreset(controls)}
+          onApplyReference={actions.applyEffectRecipe}
+          onApplyFrame={(frame, recipeId) => {
+            volumeViewportRef.current?.applyCameraPose({
+              position: frame.position,
+              target: frame.target,
+              fov: frame.fov,
+              freeFly: false,
+            });
+            if (recipeId) seedRecipeCameraBookmarkA(frame);
+          }}
         />
       )}
 
       <div className="viewport-overlay-bottom">
+        <div className="visually-hidden" role="status" aria-live="polite">
+          {status.phase === 'ready' ? status.message : ''}
+        </div>
         <div
           className={`runtime-status runtime-status--${status.phase}`}
           data-quiet={status.phase === 'ready' ? 'true' : 'false'}
@@ -595,7 +820,7 @@ export function AppViewportStage({
           <span className="status-dot" aria-hidden="true" />
           <span>{status.message}</span>
         </div>
-        <DebugViewLegend
+        {!liquidActive && <DebugViewLegend
           backend={backend}
           planarView={planarControls.debugView}
           volumeView={volumeControls.debugView}
@@ -605,7 +830,7 @@ export function AppViewportStage({
           visible={debugLegendVisible && !presentationActive}
           onHide={() => onDebugLegendVisibleChange?.(false)}
           onShow={() => onDebugLegendVisibleChange?.(true)}
-        />
+        />}
       </div>
       <VolumeOperationOverlays busy={operation.busy} />
     </section>

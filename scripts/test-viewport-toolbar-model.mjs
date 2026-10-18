@@ -72,6 +72,20 @@ try {
   assert.equal(bookmarkIdFromCode('Digit3'), 'c');
   assert.equal(bookmarkIdFromCode('KeyA'), null);
 
+  const wizard = await readFile(join(root, 'src/components/ViewportCaptureWizard.tsx'), 'utf8');
+  assert.match(wizard, /value=\{widthDraft\}/);
+  assert.match(wizard, /value=\{heightDraft\}/);
+  assert.match(wizard, /onBlur=\{commitWidth\}/);
+  assert.match(wizard, /onBlur=\{commitHeight\}/);
+  assert.match(wizard, /new ResizeObserver\(refreshSource\)/);
+  assert.match(wizard, /attributeFilter: \['width', 'height'\]/);
+  assert.match(wizard, /resizeObserver\?\.disconnect\(\)/);
+  assert.match(wizard, /attributeObserver\?\.disconnect\(\)/);
+  assert.match(wizard, /onExport\(\{ \.\.\.request, \.\.\.currentOutput \}\)/);
+  assert.match(wizard, /aria-label="Seed déterministe de capture"/);
+  assert.match(wizard, /aria-label="Seed déterministe du flipbook"/);
+  assert.doesNotMatch(wizard, /useMemo|requestAnimationFrame|setInterval|getImageData/);
+
   const toolbar = await readFile(join(root, 'src/components/ViewportToolbar.tsx'), 'utf8');
   assert.ok(toolbar.split('\n').length < 260, 'toolbar shell must stay below giant-component threshold');
   assert.match(toolbar, /ViewportCaptureWizard/);

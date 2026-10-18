@@ -132,13 +132,14 @@ for (const token of [
 
 for (const token of [
   "VOLUME_SCENE_KIND = 'flame-lab-volume-scene'",
-  'VOLUME_SCENE_SCHEMA_VERSION = 3',
+  'VOLUME_SCENE_SCHEMA_VERSION = 11',
+  'VOLUME_SCENE_FLOOR_GUIDES_SCHEMA_VERSION = 4',
   'VOLUME_SCENE_PREVIOUS_SCHEMA_VERSION = 2',
   'VOLUME_SCENE_LEGACY_SCHEMA_VERSION = 1',
   'sanitizeVolumeSceneDocument',
   'collectVolumeSceneAssetIds',
   "createSurfaceMaterialAuthorState('non-combustible-v1')",
-  'sourceSchemaVersion === VOLUME_SCENE_SCHEMA_VERSION',
+  'sourceSchemaVersion >= VOLUME_SCENE_MATERIAL_SCHEMA_VERSION',
   'sanitizeSurfaceMaterialAuthorState(value.material, MIGRATED_SURFACE_MATERIAL)',
 ]) requireToken(sceneDocument, token, 'Scene document schema');
 
@@ -178,7 +179,10 @@ forbidToken(persistence, 'base64', 'Binary bundle must not base64-encode payload
 
 for (const token of [
   "DATABASE_NAME = 'flame-lab-scene-assets'",
-  "AUTOSAVE_KEY = 'flame-lab:volume-scene:v3'",
+  "AUTOSAVE_KEY = 'flame-lab:volume-scene:v6'",
+  "FLOOR_FILM_AUTOSAVE_KEY = 'flame-lab:volume-scene:v5'",
+  "PREVIOUS_AUTOSAVE_KEY = 'flame-lab:volume-scene:v4'",
+  "MATERIAL_AUTOSAVE_KEY = 'flame-lab:volume-scene:v3'",
   "LEGACY_AUTOSAVE_KEY = 'flame-lab:volume-scene:v2'",
   "OLDEST_AUTOSAVE_KEY = 'flame-lab:volume-scene:v1'",
   'registerFiles',

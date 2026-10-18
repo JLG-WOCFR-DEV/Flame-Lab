@@ -48,6 +48,14 @@ export const VOLUME_DIAL_SLIDER_KEYS = {
     'denoiseStrength',
     'pressureIterations',
     'fireIntensity',
+    'volumeEmissionGain',
+    'studioAmbient',
+    'embers',
+    'flameDetail',
+    'emissionGamma',
+    'flameBlueStrength',
+    'sootStrength',
+
     'glowSpread',
     'exposure',
     'saturation',
@@ -58,6 +66,7 @@ export const VOLUME_DIAL_SLIDER_KEYS = {
     'multiScattering',
     'bloomStrength',
     'pointLightIntensity',
+    'flickerAmount',
     'keyLightIntensity',
   ],
   Solides: [
@@ -82,7 +91,6 @@ const CREATION_HIDDEN_DIAL_NODES = new Set([
   'projectionFluide',
   'fuméeEtOmbres',
   'lumières',
-  'schémaAdvection',
   'adaptationSimulation',
   'politiqueQualité',
   'modeComposite',
@@ -155,7 +163,6 @@ export const VOLUME_DIAL_FOLDER_RESETS: Record<VolumeDialFolder, Record<string, 
       simulationQuality: VOLUME_CONTROL_GROUPS.quality.simulationQuality,
       pressureIterations: VOLUME_CONTROL_GROUPS.quality.pressureIterations,
       adaptiveSimulationQuality: VOLUME_CONTROL_GROUPS.quality.adaptiveSimulationQuality,
-      advectionScheme: VOLUME_CONTROL_GROUPS.quality.advectionScheme,
     },
     'feuEtCouleur.réinit': VOLUME_CONTROL_GROUPS.lookFire,
     'fuméeEtOmbres.réinit': VOLUME_CONTROL_GROUPS.lookShadow,
@@ -226,17 +233,17 @@ export function lookConfig(controls: VolumeControls) {
       ),
       [descriptorDialKey(d.pressureIterations)]: descriptorDialRange(d.pressureIterations, controls.pressureIterations),
       adaptationSimulation: controls.adaptiveSimulationQuality,
-      schémaAdvection: {
-        type: 'select' as const,
-        options: [
-          { value: 'semi-lagrangian', label: 'Semi-lagrangien (stable)' },
-          { value: 'maccormack', label: 'MacCormack (détaillé, expérimental)' },
-        ],
-        default: controls.advectionScheme,
-      },
     }),
     feuEtCouleur: dialFolder(true, {
       [descriptorDialKey(d.fireIntensity)]: descriptorDialRange(d.fireIntensity, controls.fireIntensity),
+      [descriptorDialKey(d.volumeEmissionGain)]: descriptorDialRange(d.volumeEmissionGain, controls.volumeEmissionGain),
+      [descriptorDialKey(d.studioAmbient)]: descriptorDialRange(d.studioAmbient, controls.studioAmbient),
+      [descriptorDialKey(d.embers)]: descriptorDialRange(d.embers, controls.embers),
+      [descriptorDialKey(d.flameDetail)]: descriptorDialRange(d.flameDetail, controls.flameDetail),
+      [descriptorDialKey(d.emissionGamma)]: descriptorDialRange(d.emissionGamma, controls.emissionGamma),
+      [descriptorDialKey(d.flameBlueStrength)]: descriptorDialRange(d.flameBlueStrength, controls.flameBlueStrength),
+      [descriptorDialKey(d.sootStrength)]: descriptorDialRange(d.sootStrength, controls.sootStrength),
+
       [descriptorDialKey(d.glowSpread)]: descriptorDialRange(d.glowSpread, controls.glowSpread),
       [descriptorDialKey(d.exposure)]: descriptorDialRange(d.exposure, controls.exposure),
       [descriptorDialKey(d.saturation)]: descriptorDialRange(d.saturation, controls.saturation),
@@ -245,7 +252,7 @@ export function lookConfig(controls: VolumeControls) {
         type: 'select' as const,
         options: [
           { value: 'ramp', label: 'Palette artistique (3 couleurs)' },
-          { value: 'blackbody', label: 'Corps noir (physique)' },
+          { value: 'blackbody', label: 'Corps noir (couleur)' },
         ],
         default: controls.fireColorMode,
       },
@@ -273,6 +280,7 @@ export function lookConfig(controls: VolumeControls) {
     }),
     lumières: dialFolder(false, {
       [descriptorDialKey(d.pointLightIntensity)]: descriptorDialRange(d.pointLightIntensity, controls.pointLightIntensity),
+      [descriptorDialKey(d.flickerAmount)]: descriptorDialRange(d.flickerAmount, controls.flickerAmount),
       [descriptorDialKey(d.keyLightIntensity)]: descriptorDialRange(d.keyLightIntensity, controls.keyLightIntensity),
     }),
   };
@@ -356,6 +364,14 @@ export function collectVolumeDialSnapshot(
         controls.renderScale,
         controls.pressureIterations,
         controls.fireIntensity,
+        controls.volumeEmissionGain,
+        controls.studioAmbient,
+        controls.embers,
+        controls.flameDetail,
+        controls.emissionGamma,
+        controls.flameBlueStrength,
+        controls.sootStrength,
+
         controls.glowSpread,
         controls.exposure,
         controls.shadowAbsorption,
@@ -368,6 +384,7 @@ export function collectVolumeDialSnapshot(
         controls.bloomStrength,
         controls.denoiseStrength,
         controls.pointLightIntensity,
+        controls.flickerAmount,
         controls.keyLightIntensity,
         controls.fireStartColor,
         controls.fireMidColor,
@@ -375,7 +392,6 @@ export function collectVolumeDialSnapshot(
         controls.denoise ? 1 : 0,
         controls.bloom ? 1 : 0,
         controls.compositeMode,
-        controls.advectionScheme,
       ].join('|'),
       values: {
         budgetRendu: {
@@ -389,10 +405,17 @@ export function collectVolumeDialSnapshot(
           [descriptorDialKey(d.simulationQuality)]: controls.simulationQuality,
           [descriptorDialKey(d.pressureIterations)]: controls.pressureIterations,
           adaptationSimulation: controls.adaptiveSimulationQuality,
-          schémaAdvection: controls.advectionScheme,
         },
         feuEtCouleur: {
           [descriptorDialKey(d.fireIntensity)]: controls.fireIntensity,
+          [descriptorDialKey(d.volumeEmissionGain)]: controls.volumeEmissionGain,
+          [descriptorDialKey(d.studioAmbient)]: controls.studioAmbient,
+          [descriptorDialKey(d.embers)]: controls.embers,
+          [descriptorDialKey(d.flameDetail)]: controls.flameDetail,
+          [descriptorDialKey(d.emissionGamma)]: controls.emissionGamma,
+          [descriptorDialKey(d.flameBlueStrength)]: controls.flameBlueStrength,
+          [descriptorDialKey(d.sootStrength)]: controls.sootStrength,
+
           [descriptorDialKey(d.glowSpread)]: controls.glowSpread,
           [descriptorDialKey(d.exposure)]: controls.exposure,
           [descriptorDialKey(d.saturation)]: controls.saturation,
@@ -415,6 +438,7 @@ export function collectVolumeDialSnapshot(
         },
         lumières: {
           [descriptorDialKey(d.pointLightIntensity)]: controls.pointLightIntensity,
+          [descriptorDialKey(d.flickerAmount)]: controls.flickerAmount,
           [descriptorDialKey(d.keyLightIntensity)]: controls.keyLightIntensity,
         },
       },
@@ -536,6 +560,14 @@ export function applyVolumeDialValues(
     controls.pressureIterations,
   );
   pushNumber(onChange, d.fireIntensity, 'fireIntensity', feuEtCouleur[descriptorDialKey(d.fireIntensity)], controls.fireIntensity);
+  pushNumber(onChange, d.volumeEmissionGain, 'volumeEmissionGain', feuEtCouleur[descriptorDialKey(d.volumeEmissionGain)], controls.volumeEmissionGain);
+  pushNumber(onChange, d.studioAmbient, 'studioAmbient', feuEtCouleur[descriptorDialKey(d.studioAmbient)], controls.studioAmbient);
+  pushNumber(onChange, d.embers, 'embers', feuEtCouleur[descriptorDialKey(d.embers)], controls.embers);
+  pushNumber(onChange, d.flameDetail, 'flameDetail', feuEtCouleur[descriptorDialKey(d.flameDetail)], controls.flameDetail);
+  pushNumber(onChange, d.emissionGamma, 'emissionGamma', feuEtCouleur[descriptorDialKey(d.emissionGamma)], controls.emissionGamma);
+  pushNumber(onChange, d.flameBlueStrength, 'flameBlueStrength', feuEtCouleur[descriptorDialKey(d.flameBlueStrength)], controls.flameBlueStrength);
+  pushNumber(onChange, d.sootStrength, 'sootStrength', feuEtCouleur[descriptorDialKey(d.sootStrength)], controls.sootStrength);
+
   pushNumber(onChange, d.glowSpread, 'glowSpread', feuEtCouleur[descriptorDialKey(d.glowSpread)], controls.glowSpread);
   pushNumber(onChange, d.exposure, 'exposure', feuEtCouleur[descriptorDialKey(d.exposure)], controls.exposure);
   pushNumber(onChange, d.shadowAbsorption, 'shadowAbsorption', fuméeEtOmbres[descriptorDialKey(d.shadowAbsorption)], controls.shadowAbsorption);
@@ -559,6 +591,7 @@ export function applyVolumeDialValues(
   pushNumber(onChange, d.bloomStrength, 'bloomStrength', postProcess[descriptorDialKey(d.bloomStrength)], controls.bloomStrength);
   pushNumber(onChange, d.denoiseStrength, 'denoiseStrength', budgetRendu[descriptorDialKey(d.denoiseStrength)], controls.denoiseStrength);
   pushNumber(onChange, d.pointLightIntensity, 'pointLightIntensity', lumières[descriptorDialKey(d.pointLightIntensity)], controls.pointLightIntensity);
+  pushNumber(onChange, d.flickerAmount, 'flickerAmount', lumières[descriptorDialKey(d.flickerAmount)], controls.flickerAmount);
   pushNumber(onChange, d.keyLightIntensity, 'keyLightIntensity', lumières[descriptorDialKey(d.keyLightIntensity)], controls.keyLightIntensity);
   if (typeof feuEtCouleur.couleurDépart === 'string' && feuEtCouleur.couleurDépart !== controls.fireStartColor) {
     onChange('fireStartColor', feuEtCouleur.couleurDépart);
@@ -580,13 +613,6 @@ export function applyVolumeDialValues(
     && projectionFluide.adaptationSimulation !== controls.adaptiveSimulationQuality
   ) {
     onChange('adaptiveSimulationQuality', projectionFluide.adaptationSimulation);
-  }
-  if (
-    (projectionFluide.schémaAdvection === 'semi-lagrangian'
-      || projectionFluide.schémaAdvection === 'maccormack')
-    && projectionFluide.schémaAdvection !== controls.advectionScheme
-  ) {
-    onChange('advectionScheme', projectionFluide.schémaAdvection);
   }
   if (
     typeof budgetRendu.débruitage === 'boolean'

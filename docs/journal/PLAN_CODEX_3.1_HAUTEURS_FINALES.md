@@ -1,0 +1,14 @@
+# Lot 3.1 — Hauteurs des recettes et plafond du studio — 17 octobre 2026
+
+- Nouvelles Sources : domaines Jet 12, Vortex 6, Impulsion 14 ; Fumée soufflée reste froide/horizontale à 8. Paramètres, forces, trajectoires, poses et tailles réelles des sphères (0,35) inchangés, vérifiés sur fichiers et moteur.
+- Brasier : flottabilité 4→4,3. Pièce : focale 40→38°, mêmes position/cible ; le coin du plafond du studio disparaît. Essai d’œil abaissé non retenu ; deux A/A/retours exacts de l’essai 38° à champs figés.
+- Préflight projet PASS puis prototype temporaire : trois sources 51,6–52,3 %, Brasier 61,7 %. Les replays finaux viennent des vrais constructeurs, sans override QA : ces nombres de prototype ne leur sont pas réattribués.
+- Série finale 3/6 s : Torche 50,8 %, Brasier 55,5 %, Foyer 56,3 %, Panache 60,9 % (densité 99 %), Bois 55,5 %, Nappe 54,7 %, Pièce 50,8 %, Jet/Vortex 57,0 %, Impulsion 54,7 %.
+- Treize recettes, 54 525 952 valeurs half finies et hashes relus indépendamment ; température VFX nulle dans les deux rangées supérieures aux deux temps. Proxies de champ, pas températures physiques ni preuve à tout instant. Braise/Fumée froide basses et stock fini Nappe conservés.
+- Jet plein viewport, avant/après 10 s/599 intervalles et vrais 40 pas/0,42 sur canvas 1279×852 : 59,88 fps médians, p95 18,5→18,5 ms, moyenne 16,68331→16,67980 ms (−0,021 %). Autre fenêtre finale : p95 18,3 ms ; machine partagée.
+- Quatre exports Sources/réimports/historiques et sept exports Effets/réimports/six historiques PASS ; ancien Jet à domaine 8 relu exactement, six anciens A/A exacts. Économe 16/0,28 et Équilibré 56/0,7 réellement contrôlés en Fixe.
+- Brasier recapturé : deux WebP, atlas de 48 images décodées distinctes ; douze autres médias et leurs six reçus intégralement identiques, dont Bougie retenue. Contrat renforcé pour détecter aussi une flottabilité de média périmée ; rouge 4≠4,3 puis vert après capture.
+- Sources `cc2f1dbc…` avant, `d220eeba…` à la capture compilée `5fcf3f0f…`, `1ffabedc…` après publication ; changements limités aux deux médias Brasier, sidecar et note publique pour cette publication.
+- Reçus : `artifacts/plan-codex-2026-10-16/3.1/framing-finish/review.json` et `release/review.json` ; planche 3×3 et paires dans `boards/`, caméra Pièce dans `piece-camera-fov38-r2/boards/`. Projet/types/build/Doctor finaux PASS, Portly `tmp_24fdcc4e`, 97 s/code 0, aucun diagnostic Doctor.
+- Rollback : hauteurs Sources 8, flottabilité Brasier 4, focale Pièce 40 ; médias précédents conservés dans `release/public-before/`. Aucun shader, format (11/1/2/API10), version ni lecture GPU normale modifié.
+- Les hauteurs sont retenues ; le GO général 3.1 reste ouvert : Torche/Brasier/Foyer/Bois encore petits dans l’image, vues plus serrées à relire. Préférence froide/horizontale demandée sans réponse ; couleur/détail/bloom globaux, baseline finale et Windows ouverts.

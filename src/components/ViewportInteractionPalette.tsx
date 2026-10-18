@@ -4,9 +4,9 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from 'react';
 import {
-  DEFAULT_VOLUME_INTERACTION_SETTINGS,
   nextInteractionToolIndex,
   volumeInteractionToolOrder,
   type VolumeInteractionSettings,
@@ -17,8 +17,11 @@ import {
   type VolumeRealismResolution,
 } from '../interactions/realism';
 import { PanelIcon, type PanelIconName } from './ControlPrimitives';
+import { interactionKeyboardBlocked } from '../workbench/interactionKeyboard';
+import {ViewportInteractionSettings} from './ViewportInteractionSettings';
 
 interface ViewportInteractionPaletteProps {
+  burstControl?:ReactNode;
   tool: VolumeInteractionTool;
   settings: VolumeInteractionSettings;
   realism: VolumeRealismResolution;
@@ -29,6 +32,11 @@ interface ViewportInteractionPaletteProps {
   onToolChange: (tool: VolumeInteractionTool) => void;
   onSettingsChange: (settings: VolumeInteractionSettings) => void;
   onApplyToSelection?: () => void;
+  matchHeight?: number;
+  matchMinimum?: number;
+  matchMaximum?: number;
+  matchSelectionActive?: boolean;
+  onMatchHeightChange?: (height:number) => void;
 }
 
 const TOOL_ITEMS: readonly {
@@ -39,20 +47,21 @@ const TOOL_ITEMS: readonly {
 }[] = [
   { id: 'select', label: 'Sélection', icon: 'pointer', tip: 'Sélection et caméra' },
   { id: 'ignition', label: 'Allumer', icon: 'flame', tip: 'Allumer un objet ou le carburant au sol' },
-  { id: 'water', label: 'Eau', icon: 'droplet', tip: 'Flaque visuelle et refroidissement, sans extinction physique' },
-  { id: 'liquid-fuel', label: 'Carburant', icon: 'beaker', tip: 'Déposer un film visible au sol. Il ne s’enflamme pas tout seul.' },
-  { id: 'flamethrower', label: 'Lance', icon: 'spray', tip: 'Maintenir pour projeter un jet enflammé vers la cible.' },
+  { id: 'match', label: 'Allumette', icon: 'spark', tip: 'Allumette — Approcher une petite flamme VFX ; molette pour sa hauteur.' },
+  { id: 'water', label: 'Eau', icon: 'droplet', tip: 'Eau — Étouffe visuellement — pas une extinction physique' },
+  { id: 'breath', label: 'Souffle', icon: 'wind', tip: 'Souffle — Glisser puis relâcher pour une impulsion visuelle de 0,4 s.' },
+  { id: 'liquid-fuel', label: 'Carburant', icon: 'beaker', tip: 'Carburant — Déposer un film visible au sol. Il ne s’enflamme pas tout seul.' },
+  { id: 'flamethrower', label: 'Lance', icon: 'spray', tip: 'Lance — Maintenir pour projeter un jet enflammé vers la cible.' },
 ] as const;
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement
-    && (target.isContentEditable
-      || target instanceof HTMLInputElement
-      || target instanceof HTMLTextAreaElement
-      || target instanceof HTMLSelectElement);
+function selectionActionLabel(tool:VolumeInteractionTool,label:string,active:boolean):string {
+  if(tool==='breath')return `Souffler à droite de ${label}`;
+  if(tool!=='match')return `Appliquer à ${label}`;
+  return active?'Retirer l’allumette':`Approcher de ${label}`;
 }
 
 export function ViewportInteractionPalette({
+  burstControl,
   tool,
   settings,
   realism,
@@ -63,12 +72,14 @@ export function ViewportInteractionPalette({
   onToolChange,
   onSettingsChange,
   onApplyToSelection,
+  matchHeight=1.37, matchMinimum=.82, matchMaximum=12.7, matchSelectionActive=false, onMatchHeightChange,
 }: ViewportInteractionPaletteProps) {
   const settingsId = useId();
   const radiusLabelId = `${settingsId}-radius-label`;
   const intensityLabelId = `${settingsId}-intensity-label`;
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const settingsPanelRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [focusIndex, setFocusIndex] = useState(() => (
     Math.max(0, volumeInteractionToolOrder().indexOf(tool))
@@ -82,7 +93,7 @@ export function ViewportInteractionPalette({
 
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || disabled || isEditableTarget(event.target)) return;
+      if (disabled || interactionKeyboardBlocked(event, settingsPanelRef.current, settingsOpen)) return;
       if (event.key.toLowerCase() === 'i' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
         const index = Math.max(0, volumeInteractionToolOrder().indexOf(tool));
@@ -124,6 +135,7 @@ export function ViewportInteractionPalette({
     <div
       className="viewport-interaction-palette"
       data-tool={tool}
+      data-match-height={tool==='match'?matchHeight:undefined}
       data-fallback={fallback ? 'true' : 'false'}
       data-preparing={preparing ? 'true' : 'false'}
       aria-busy={preparing ? 'true' : undefined}
@@ -177,55 +189,15 @@ export function ViewportInteractionPalette({
       </div>
 
       {settingsOpen && (
-        <div id={settingsId} className="viewport-interaction-palette__settings" role="group" aria-label="Réglages du geste">
-          <label>
-            <span id={radiusLabelId}>
-              Rayon <output aria-hidden="true">{settings.radius.toFixed(2)} m</output>
-            </span>
-            <input
-              type="range"
-              min="0.05"
-              max="3"
-              step="0.05"
-              value={settings.radius}
-              aria-labelledby={radiusLabelId}
-              aria-valuetext={`${settings.radius.toFixed(2)} mètres`}
-              onChange={(event) => onSettingsChange({
-                ...settings,
-                radius: Number(event.currentTarget.value),
-              })}
-            />
-          </label>
-          <label>
-            <span id={intensityLabelId}>
-              Intensité <output aria-hidden="true">{settings.amountPerSecond.toFixed(2)}</output>
-            </span>
-            <input
-              type="range"
-              min="0.05"
-              max="4"
-              step="0.05"
-              value={settings.amountPerSecond}
-              aria-labelledby={intensityLabelId}
-              aria-valuetext={settings.amountPerSecond.toFixed(2)}
-              onChange={(event) => onSettingsChange({
-                ...settings,
-                amountPerSecond: Number(event.currentTarget.value),
-              })}
-            />
-          </label>
-          <button
-            type="button"
-            className="viewport-interaction-palette__reset"
-            data-tip="Réinitialiser rayon et intensité"
-            onClick={() => onSettingsChange(DEFAULT_VOLUME_INTERACTION_SETTINGS)}
-          >
-            Valeurs par défaut
-          </button>
-          <p>Le rayon règle le geste local. Le carburant reste au sol jusqu’à ce qu’une flamme le touche. Réaction visuelle, pas une chimie C1.</p>
+        <div ref={settingsPanelRef} id={settingsId} className="viewport-interaction-palette__settings" role="group" aria-label="Réglages du geste">
+          <ViewportInteractionSettings tool={tool} settings={settings} onSettingsChange={onSettingsChange}
+            settingsId={settingsId} radiusLabelId={radiusLabelId} intensityLabelId={intensityLabelId}
+            matchHeight={matchHeight} matchMinimum={matchMinimum} matchMaximum={matchMaximum}
+            onMatchHeightChange={onMatchHeightChange} />
         </div>
       )}
 
+      {burstControl}
       {tool !== 'select' && (
         <div className="viewport-interaction-palette__notice">
           <p role="status" aria-live="polite" aria-atomic="true">
@@ -239,7 +211,7 @@ export function ViewportInteractionPalette({
               disabled={disabled || preparing}
               onClick={onApplyToSelection}
             >
-              Appliquer à {selectedTargetLabel}
+              {selectionActionLabel(tool,selectedTargetLabel,matchSelectionActive)}
             </button>
           )}
         </div>

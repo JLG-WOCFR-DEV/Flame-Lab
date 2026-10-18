@@ -2,7 +2,7 @@
  * 3-click HQ still wizard (B4). User-triggered only — not a per-frame path.
  * Step 3 chooses still size/framing or the existing flipbook bake.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { VIEWPORT_CAPTURE_STEPS } from './viewportCapture';
 import {
   clampCaptureRaySteps,
@@ -37,6 +37,7 @@ export interface ViewportCaptureWizardProps {
   onSeedChange: (seed: number) => void;
   onRayStepsChange: (steps: number) => void;
   onClose: () => void;
+  onCancelExport?: () => void;
   onExport: (still: StillImageExportRequest) => void;
   initialKind?: CaptureExportKind;
   onExportFlipbook: (options: DeterministicBakeOptions) => void;
@@ -67,6 +68,14 @@ function stillFromWizard(input: {
   };
 }
 
+function readViewportSize() {
+  if (typeof document === 'undefined') return { width: 16, height: 9 };
+  const canvas = document.querySelector('.flame-canvas');
+  return canvas instanceof HTMLCanvasElement
+    ? { width: Math.max(1, canvas.width), height: Math.max(1, canvas.height) }
+    : { width: 16, height: 9 };
+}
+
 export function ViewportCaptureWizard({
   step,
   seed,
@@ -79,13 +88,34 @@ export function ViewportCaptureWizard({
   onExport,
   initialKind = 'still',
   onExportFlipbook,
+  onCancelExport,
 }: ViewportCaptureWizardProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')?.focus();
+  }, [step]);
   const [exportKind, setExportKind] = useState<CaptureExportKind>(initialKind);
   const [frameCount, setFrameCount] = useState(16);
   const [fps, setFps] = useState(24);
+  const [animationOutput, setAnimationOutput] = useState<'atlas' | 'sequence'>('atlas');
   const [sizePreset, setSizePreset] = useState<StillImageSizePresetId>('canvas');
   const [customWidth, setCustomWidth] = useState(1920);
   const [customHeight, setCustomHeight] = useState(1080);
+  const [widthDraft, setWidthDraft] = useState('1920');
+  const [heightDraft, setHeightDraft] = useState('1080');
+  const [source, setSource] = useState(readViewportSize);
+  const commitWidth = () => {
+    const next = parseStillImageDimension(widthDraft) ?? customWidth;
+    setCustomWidth(next);
+    setWidthDraft(String(next));
+    return next;
+  };
+  const commitHeight = () => {
+    const next = parseStillImageDimension(heightDraft) ?? customHeight;
+    setCustomHeight(next);
+    setHeightDraft(String(next));
+    return next;
+  };
   const [framing, setFraming] = useState<StillImageFraming>('contain');
   const [backgroundId, setBackgroundId] = useState<StillImageBackgroundChoiceId>('viewport');
   const previous = initialKind === 'flipbook' && step === 'export' && exportKind === 'flipbook'
@@ -96,12 +126,31 @@ export function ViewportCaptureWizard({
     sizePreset, customWidth, customHeight, framing, backgroundId,
   });
   const still = sanitizeStillImageExport(stillRequest);
-  const source = useMemo(() => {
-    if (typeof document === 'undefined') return { width: 16, height: 9 };
+  useEffect(() => {
+    const refreshSource = () => {
+      const next = readViewportSize();
+      setSource((current) => current.width === next.width && current.height === next.height
+        ? current
+        : next);
+    };
+    refreshSource();
     const canvas = document.querySelector('.flame-canvas');
-    const width = canvas instanceof HTMLCanvasElement ? canvas.width : 16;
-    const height = canvas instanceof HTMLCanvasElement ? canvas.height : 9;
-    return { width: Math.max(1, width), height: Math.max(1, height) };
+    const resizeObserver = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(refreshSource);
+    const attributeObserver = typeof MutationObserver === 'undefined'
+      ? null
+      : new MutationObserver(refreshSource);
+    if (canvas) {
+      resizeObserver?.observe(canvas);
+      attributeObserver?.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] });
+    }
+    window.addEventListener('resize', refreshSource);
+    return () => {
+      resizeObserver?.disconnect();
+      attributeObserver?.disconnect();
+      window.removeEventListener('resize', refreshSource);
+    };
   }, [step, sizePreset]);
   const output = resolveStillImageOutputSize(source.width, source.height, still);
   const placement = stillImagePlacement(
@@ -110,16 +159,36 @@ export function ViewportCaptureWizard({
 
   return (
     <form
+      ref={formRef}
       className="viewport-capture-wizard"
       aria-label="Capture haute qualité"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || (busy && !onCancelExport)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (busy) onCancelExport?.(); else onClose();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
+        if (busy) return;
         if (step === 'export') {
           if (exportKind === 'flipbook') {
-            onExportFlipbook({ frameCount, fps, seed });
+            onExportFlipbook({ frameCount, fps, seed, output: animationOutput });
             return;
           }
-          onExport(stillRequest);
+          const currentSource = readViewportSize();
+          setSource(currentSource);
+          const request = stillFromWizard({
+            sizePreset,
+            customWidth: commitWidth(),
+            customHeight: commitHeight(),
+            framing,
+            backgroundId,
+          });
+          const currentOutput = resolveStillImageOutputSize(
+            currentSource.width, currentSource.height, sanitizeStillImageExport(request),
+          );
+          onExport({ ...request, ...currentOutput });
           return;
         }
         onStepChange(nextCaptureWizardStep(step));
@@ -136,7 +205,7 @@ export function ViewportCaptureWizard({
             min={0}
             max={65535}
             value={seed}
-            aria-label="Seed de capture"
+            aria-label="Seed déterministe de capture"
             onChange={(event) => {
               const next = parseCaptureSeed(event.currentTarget.value);
               if (next === null) return;
@@ -170,7 +239,7 @@ export function ViewportCaptureWizard({
               onChange={(event) => setExportKind(event.currentTarget.value as CaptureExportKind)}
             >
               <option value="still">Image unique</option>
-              <option value="flipbook">Flipbook atlas</option>
+              <option value="flipbook">Animation</option>
             </select>
           </label>
           {exportKind === 'flipbook' && (
@@ -182,7 +251,7 @@ export function ViewportCaptureWizard({
                   min={0}
                   max={65535}
                   value={seed}
-                  aria-label="Seed du flipbook"
+                  aria-label="Seed déterministe du flipbook"
                   onChange={(event) => {
                     const next = parseCaptureSeed(event.currentTarget.value);
                     if (next === null) return;
@@ -222,12 +291,20 @@ export function ViewportCaptureWizard({
                   />
                 </label>
               </div>
+              <label className="viewport-capture-wizard__field">
+                <span>Sortie animée</span>
+                <select aria-label="Sortie animée" value={animationOutput}
+                  onChange={(event) => setAnimationOutput(event.currentTarget.value === 'sequence' ? 'sequence' : 'atlas')}>
+                  <option value="atlas">Atlas PNG + JSON</option>
+                  <option value="sequence">Séquence PNG (ZIP)</option>
+                </select>
+              </label>
               <p className="viewport-capture-wizard__summary">
-                Seed {seed} · {frameCount} images · {fps} i/s · pixels du canvas.
-                Bake à la demande, scène restaurée, PNG atlas + JSON.
-                Méthode deterministic-png-alpha-flipbook-v1. Alpha = plaque noire
-                heuristique. Pas d’EXR ni de VDB. Les pas HQ ne s’appliquent pas.
-                La seed ne fige pas toute la scène.
+                {frameCount} images · {fps} i/s · {(frameCount / fps).toFixed(2)} s de lecture.
+                {animationOutput === 'sequence'
+                  ? ' Un ZIP contient les PNG numérotés et leur cadence. Limite de 256 Mio.'
+                  : ' Un atlas PNG et un fichier JSON conservent les images et leur cadence.'}
+                {' Fond transparent estimé depuis un rendu sur noir. La scène revient à son état de départ.'}
               </p>
             </>
           )}
@@ -257,12 +334,14 @@ export function ViewportCaptureWizard({
                   type="number"
                   min={64}
                   max={4096}
-                  value={customWidth}
+                  value={widthDraft}
                   aria-label="Largeur d’export en pixels"
-                  onChange={(event) => {
-                    const next = parseStillImageDimension(event.currentTarget.value);
-                    if (next === null) return;
-                    setCustomWidth(next);
+                  onChange={(event) => setWidthDraft(event.currentTarget.value)}
+                  onBlur={commitWidth}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    commitWidth();
                   }}
                 />
               </label>
@@ -272,12 +351,14 @@ export function ViewportCaptureWizard({
                   type="number"
                   min={64}
                   max={4096}
-                  value={customHeight}
+                  value={heightDraft}
                   aria-label="Hauteur d’export en pixels"
-                  onChange={(event) => {
-                    const next = parseStillImageDimension(event.currentTarget.value);
-                    if (next === null) return;
-                    setCustomHeight(next);
+                  onChange={(event) => setHeightDraft(event.currentTarget.value)}
+                  onBlur={commitHeight}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    commitHeight();
                   }}
                 />
               </label>
@@ -328,7 +409,7 @@ export function ViewportCaptureWizard({
             Seed {seed} · {raySteps} pas · {output.width}×{output.height} · {still.framing}.
             Aperçu du cadrage seulement, pas le still HQ.
             {still.alphaMethod
-              ? ' Alpha = plaque noire heuristique, pas l’alpha du volume.'
+              ? ' Les décors gardent leur opacité. Le rendu des flammes peut varier sur un fond clair.'
               : ' PNG opaque. La seed ne fige pas toute la scène.'}
           </p>
             </>
@@ -339,13 +420,14 @@ export function ViewportCaptureWizard({
         <button
           type="button"
           className="text-button"
-          onClick={() => (previous === null ? onClose() : onStepChange(previous))}
+          disabled={busy && !onCancelExport}
+          onClick={() => busy ? onCancelExport?.() : (previous === null ? onClose() : onStepChange(previous))}
         >
-          {previous === null ? 'Annuler' : 'Retour'}
+          {busy && onCancelExport ? 'Annuler l’export' : previous === null ? 'Annuler' : 'Retour'}
         </button>
         <button type="submit" className="secondary-button" disabled={busy}>
           {step === 'export'
-            ? (busy ? 'Export…' : exportKind === 'flipbook' ? 'Exporter flipbook' : 'Exporter PNG')
+            ? (busy ? 'Export…' : exportKind === 'flipbook' ? (animationOutput === 'sequence' ? 'Exporter séquence PNG' : 'Exporter flipbook') : 'Exporter PNG')
             : 'Suivant'}
         </button>
       </div>

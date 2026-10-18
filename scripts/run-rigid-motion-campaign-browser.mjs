@@ -23,7 +23,9 @@ function arg(name, fallback) {
   return process.argv[index + 1] ?? fallback;
 }
 
-const baseUrl = arg('url', 'http://localhost:5173');
+const legacyUrl = new URL(arg('url', 'http://localhost:5173/legacy.html'));
+if (['/', '/index.html'].includes(legacyUrl.pathname)) legacyUrl.pathname = '/legacy.html';
+const baseUrl = legacyUrl.href;
 const quality = arg('quality', 'safe');
 const sampleCount = Number(arg('samples', '5'));
 const warmupSeconds = Number(arg('warmup', '1'));

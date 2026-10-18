@@ -10,10 +10,16 @@ import {
 } from 'electron';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseDeepLinkUrl } from './deepLink.mjs';
 
 const APP_SCHEME = 'flame-lab';
 const APP_HOST = 'app';
-const APP_URL = `${APP_SCHEME}://${APP_HOST}/index.html`;
+// Explicit URL selector for the frozen legacy campaign launchers.
+const APP_ENTRY = process.argv.includes('--entry=legacy.html') ? 'legacy.html' : 'index.html';
+const APP_URL = `${APP_SCHEME}://${APP_HOST}/${APP_ENTRY}`;
+const developmentUrl = isAllowedDevelopmentUrl(process.env.FLAME_LAB_DEV_SERVER_URL)
+  ? process.env.FLAME_LAB_DEV_SERVER_URL
+  : null;
 const SMOKE_TEST = process.argv.includes('--smoke-test');
 const DESKTOP_COMMAND_CHANNEL = 'flame-lab:command';
 const DESKTOP_COMMANDS = new Set([
@@ -59,6 +65,8 @@ if (!app.isPackaged) {
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
+// Bounded queue: the most recent valid scene wins until a window can consume it.
+let pendingDeepLink = null;
 
 const smokeBootTimeout = SMOKE_TEST
   ? setTimeout(() => {
@@ -69,6 +77,24 @@ const smokeBootTimeout = SMOKE_TEST
 if (SMOKE_TEST) console.log('[desktop:smoke] boot');
 
 if (hasSingleInstanceLock) {
+  // macOS can deliver a launch URL before ready; install the listener synchronously.
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    handleDeepLinkUrl(url);
+  });
+  app.on('second-instance', (_event, commandLine) => {
+    handleDeepLinkArguments(commandLine);
+    if (app.isReady()) focusMainWindow(BrowserWindow.getAllWindows()[0]);
+  });
+  handleDeepLinkArguments(process.argv);
+
+  app.on('ready', () => {
+    if (process.defaultApp && process.argv[1]) {
+      app.setAsDefaultProtocolClient(APP_SCHEME, process.execPath, [resolve(process.argv[1])]);
+    } else {
+      app.setAsDefaultProtocolClient(APP_SCHEME);
+    }
+  });
   protocol.registerSchemesAsPrivileged([
     {
       scheme: APP_SCHEME,
@@ -82,6 +108,39 @@ if (hasSingleInstanceLock) {
       },
     },
   ]);
+}
+
+function focusMainWindow(window) {
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+function handleDeepLinkUrl(rawUrl) {
+  const target = parseDeepLinkUrl(rawUrl);
+  if (target === null) return;
+  if (!app.isReady()) {
+    pendingDeepLink = target;
+    return;
+  }
+  let window = BrowserWindow.getAllWindows()[0];
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
+    pendingDeepLink = target;
+    window = createMainWindow();
+  } else {
+    // Only the studio decodes/validates C6, before it creates its GPU resources.
+    void window.loadURL(deepLinkLoadUrl(target, developmentUrl));
+  }
+  focusMainWindow(window);
+}
+
+function handleDeepLinkArguments(commandLine) {
+  for (const argument of commandLine) {
+    if (typeof argument === 'string' && argument.startsWith(`${APP_SCHEME}://`)) {
+      handleDeepLinkUrl(argument);
+    }
+  }
 }
 
 function isTrustedAppUrl(rawUrl) {
@@ -101,6 +160,28 @@ function isAllowedDevelopmentUrl(rawUrl) {
   } catch {
     return false;
   }
+}
+
+/** Pure mapping of an admitted canonical link; never accept an arbitrary origin. */
+function deepLinkLoadUrl(canonical, developmentUrl = null) {
+  if (typeof canonical !== 'string' || parseDeepLinkUrl(canonical) !== canonical) {
+    throw new TypeError('Expected a canonical deep link');
+  }
+  if (developmentUrl === null) return canonical;
+  if (!isAllowedDevelopmentUrl(developmentUrl)) throw new TypeError('Development URL is not allowed');
+  const target = new URL(canonical);
+  return `${new URL(developmentUrl).origin}${target.pathname}${target.search}${target.hash}`;
+}
+
+/** Preserve literal path/query/fragment spelling before applying the strict parser. */
+function parseDeepLinkNavigationUrl(rawUrl, developmentUrl = null) {
+  if (developmentUrl !== null && isAllowedDevelopmentUrl(developmentUrl) && typeof rawUrl === 'string') {
+    const origin = new URL(developmentUrl).origin;
+    if (rawUrl.startsWith(`${origin}/`)) {
+      return parseDeepLinkUrl(`${APP_SCHEME}://${APP_HOST}${rawUrl.slice(origin.length)}`);
+    }
+  }
+  return parseDeepLinkUrl(rawUrl);
 }
 
 function resolvePackagedAsset(rawUrl) {
@@ -170,8 +251,99 @@ function sendDesktopCommand(command) {
   window.webContents.send(DESKTOP_COMMAND_CHANNEL, command);
 }
 
-function installApplicationMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+function openAppEntry(entry) {
+  const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
+  // Navigate the existing page: only one renderer/device stays active.
+  const url = new URL(entry, window.webContents.getURL() || APP_URL);
+  void window.loadURL(url.href);
+}
+
+/** True when a URL shows the frozen legacy app (legacy.html). */
+function isLegacyEntryUrl(rawUrl) {
+  try {
+    return new URL(rawUrl).pathname.endsWith('/legacy.html');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The default studio (Flame Core v2) handles only the commands it implements;
+ * legacy-only entries (local save/restore, exports, palette, modes,
+ * profiler, guide) appear only while legacy.html is shown. Rebuilt on every
+ * navigation so the menu always matches the page that will receive it.
+ */
+function installApplicationMenu(legacy = APP_ENTRY === 'legacy.html') {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(legacy ? legacyMenuTemplate() : studioMenuTemplate()));
+}
+
+function studioMenuTemplate() {
+  return [
+    {
+      label: 'Flame Lab',
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Fichier',
+      submenu: [
+        {
+          label: 'Ouvrir le studio',
+          click: () => openAppEntry('index.html'),
+        },
+        {
+          label: 'Ouvrir le labo legacy',
+          click: () => openAppEntry('legacy.html'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Réinitialiser le studio…',
+          accelerator: 'CmdOrCtrl+N',
+          click: () => sendDesktopCommand('new-scene'),
+        },
+        { type: 'separator' },
+        { role: 'close' },
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      label: 'Simulation',
+      submenu: [
+        {
+          label: 'Pause / Reprendre',
+          click: () => sendDesktopCommand('toggle-pause'),
+        },
+        {
+          label: 'Réinitialiser les champs',
+          click: () => sendDesktopCommand('reset-runtime'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Photo PNG',
+          click: () => sendDesktopCommand('capture'),
+        },
+      ],
+    },
+    {
+      label: 'Présentation',
+      submenu: [{ role: 'togglefullscreen' }],
+    },
+    { role: 'windowMenu' },
+  ];
+}
+
+function legacyMenuTemplate() {
+  return [
     {
       label: 'Flame Lab',
       submenu: [
@@ -194,6 +366,15 @@ function installApplicationMenu() {
     {
       label: 'Fichier',
       submenu: [
+        {
+          label: 'Ouvrir le studio',
+          click: () => openAppEntry('index.html'),
+        },
+        {
+          label: 'Ouvrir le labo legacy',
+          click: () => openAppEntry('legacy.html'),
+        },
+        { type: 'separator' },
         {
           label: 'Nouvelle scène',
           accelerator: 'CmdOrCtrl+N',
@@ -280,13 +461,14 @@ function installApplicationMenu() {
         },
       ],
     },
-  ]));
+  ];
 }
 
 function installNavigationGuards(window, developmentUrl) {
   const isAllowedNavigation = (rawUrl) => (
     isTrustedAppUrl(rawUrl)
-    || (developmentUrl !== null && rawUrl.startsWith(developmentUrl))
+    || (developmentUrl !== null && isAllowedDevelopmentUrl(rawUrl)
+      && new URL(rawUrl).origin === new URL(developmentUrl).origin)
   );
 
   window.webContents.on('will-navigate', (event, navigationUrl) => {
@@ -313,15 +495,30 @@ async function runSmokeTest(window) {
 
   try {
     const report = await window.webContents.executeJavaScript(`(async () => {
-      for (let index = 0; index < 80 && !document.querySelector('.app-shell'); index += 1) {
+      const legacy = location.pathname.endsWith('/legacy.html');
+      const selector = legacy ? '.app-shell' : '.studio';
+      for (let index = 0; index < 80 && !document.querySelector(selector); index += 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
       let runtime = null;
-      for (let index = 0; index < 120 && !window.__FLAME_LAB_TEST_API__; index += 1) {
+      for (let index = 0; index < 500 && !(legacy ? window.__FLAME_LAB_TEST_API__ : window.__FLAME_CORE__); index += 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      if (window.__FLAME_LAB_TEST_API__) {
+      if (!legacy && window.__FLAME_CORE__) {
+        const core = window.__FLAME_CORE__;
+        runtime = await new Promise((resolve) => {
+          const unsubscribe = core.onMetrics((metrics) => {
+            // React may still be committing "ready" when the first metric arrives.
+            if (metrics.fps <= 0 || document.querySelector('.studio')?.dataset.phase !== 'ready') return;
+            unsubscribe();
+            resolve({
+              ready: document.querySelector('.studio')?.dataset.phase === 'ready',
+              backend: 'FlameCoreV2', quality: metrics.tier, fps: metrics.fps,
+            });
+          });
+        });
+      } else if (window.__FLAME_LAB_TEST_API__) {
         await window.__FLAME_LAB_TEST_API__.waitUntilReady(40_000);
         await new Promise((resolve) => setTimeout(resolve, 1_200));
         const health = window.__FLAME_LAB_TEST_API__.getRuntimeHealth();
@@ -349,7 +546,7 @@ async function runSmokeTest(window) {
           description: adapter.info?.description ?? null,
           isFallbackAdapter: adapter.info?.isFallbackAdapter ?? false,
         } : null,
-        rendererMounted: Boolean(document.querySelector('.app-shell')),
+        rendererMounted: Boolean(document.querySelector(selector)),
         desktopMarker: document.documentElement.dataset.flameLabDesktop === 'true',
         runtime,
         userAgent: navigator.userAgent,
@@ -362,7 +559,7 @@ async function runSmokeTest(window) {
       && report.rendererMounted
       && report.desktopMarker
       && report.runtime?.ready === true
-      && report.runtime.deviceLost === false
+      && report.runtime.deviceLost !== true
       && report.runtime.fps > 0;
     console.log(`[desktop:smoke] ${JSON.stringify({ succeeded, ...report })}`);
     clearTimeout(timeout);
@@ -377,9 +574,6 @@ async function runSmokeTest(window) {
 }
 
 function createMainWindow() {
-  const developmentUrl = isAllowedDevelopmentUrl(process.env.FLAME_LAB_DEV_SERVER_URL)
-    ? process.env.FLAME_LAB_DEV_SERVER_URL
-    : null;
   const window = new BrowserWindow({
     title: 'Flame Lab',
     width: 1600,
@@ -400,8 +594,20 @@ function createMainWindow() {
 
   window.setWindowButtonPosition({ x: 14, y: 16 });
   installNavigationGuards(window, developmentUrl);
+  // Studio and legacy accept different desktop commands: keep the menu in sync.
+  window.webContents.on('did-navigate', (_event, url) => installApplicationMenu(isLegacyEntryUrl(url)));
+  // A hash-only loadURL keeps React mounted. Reload so C6 runs before a fresh core.
+  window.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+    if (isMainFrame && parseDeepLinkNavigationUrl(url, developmentUrl) !== null) {
+      // Let loadURL finish first, otherwise the reload aborts its navigation promise.
+      setImmediate(() => {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.reload();
+      });
+    }
+  });
   window.once('ready-to-show', () => {
-    if (!SMOKE_TEST) window.show();
+    // The core deliberately suspends hidden pages; smoke readiness needs a visible frame too.
+    window.show();
   });
   window.webContents.once('did-fail-load', (_event, errorCode, errorDescription) => {
     console.error(`[desktop] load failed (${errorCode}): ${errorDescription}`);
@@ -447,8 +653,14 @@ function createMainWindow() {
     }
   });
 
-  if (developmentUrl) {
-    void window.loadURL(developmentUrl);
+  if (pendingDeepLink !== null) {
+    const target = pendingDeepLink;
+    pendingDeepLink = null;
+    void window.loadURL(deepLinkLoadUrl(target, developmentUrl));
+  } else if (developmentUrl) {
+    const url = new URL(developmentUrl);
+    if (APP_ENTRY === 'legacy.html') url.pathname = '/legacy.html';
+    void window.loadURL(url.href);
     if (process.env.FLAME_LAB_ELECTRON_DEVTOOLS === '1') {
       window.webContents.openDevTools({ mode: 'detach' });
     }
@@ -464,14 +676,6 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   installSessionGuards();
   installApplicationMenu();
   createMainWindow();
-});
-
-app.on('second-instance', () => {
-  const window = BrowserWindow.getAllWindows()[0];
-  if (!window) return;
-  if (window.isMinimized()) window.restore();
-  window.show();
-  window.focus();
 });
 
 app.on('child-process-gone', (_event, details) => {

@@ -11,6 +11,15 @@ export const VOLUME_DOMAIN_LIMITS = {
   bottomOffset: { min: 0, max: 8 },
 } as const;
 
+export function volumeDomainLimits(controls: { miniatureDomain?: boolean }) {
+  return controls.miniatureDomain === true ? {
+    ...VOLUME_DOMAIN_LIMITS,
+    width: { ...VOLUME_DOMAIN_LIMITS.width, min: 1.5 },
+    height: { ...VOLUME_DOMAIN_LIMITS.height, min: 1.5 },
+    depth: { ...VOLUME_DOMAIN_LIMITS.depth, min: 2 },
+  } : VOLUME_DOMAIN_LIMITS;
+}
+
 export type VolumeDomainFields = Pick<
   VolumeControls,
   | 'domainWidth'
@@ -20,7 +29,7 @@ export type VolumeDomainFields = Pick<
   | 'domainCenterZ'
   | 'domainBottomOffset'
   | 'showDomainBounds'
->;
+> & { miniatureDomain?: boolean };
 
 export interface SanitizedVolumeDomain {
   width: number;
@@ -46,10 +55,16 @@ function clampFinite(value: number, minimum: number, maximum: number, fallback: 
 }
 
 export const VOLUME_DOMAIN_PRESETS = {
+  miniature: {
+    label: 'Petite flamme', description: 'Domaine resserré pour une bougie ou une mèche VFX.',
+    values: { miniatureDomain: true, domainWidth: 2, domainHeight: 2, domainDepth: 2.5,
+      domainCenterX: 0, domainCenterZ: 0, domainBottomOffset: 0, showDomainBounds: true },
+  },
   compact: {
     label: 'Compact',
     description: 'Petit foyer et GPU modestes.',
     values: {
+      miniatureDomain: false,
       domainWidth: 8,
       domainHeight: 8,
       domainDepth: 14,
@@ -63,6 +78,7 @@ export const VOLUME_DOMAIN_PRESETS = {
     label: 'Standard',
     description: 'Parité historique de la scène Three.js.',
     values: {
+      miniatureDomain: false,
       domainWidth: 12,
       domainHeight: 12,
       domainDepth: 24,
@@ -76,6 +92,7 @@ export const VOLUME_DOMAIN_PRESETS = {
     label: 'Large',
     description: 'Propagation latérale et plusieurs sources futures.',
     values: {
+      miniatureDomain: false,
       domainWidth: 20,
       domainHeight: 10,
       domainDepth: 20,
@@ -89,6 +106,7 @@ export const VOLUME_DOMAIN_PRESETS = {
     label: 'Haut',
     description: 'Panaches verticaux longs.',
     values: {
+      miniatureDomain: false,
       domainWidth: 10,
       domainHeight: 20,
       domainDepth: 12,
@@ -109,24 +127,25 @@ export function sanitizeVolumeDomain(
     | 'domainCenterX'
     | 'domainCenterZ'
     | 'domainBottomOffset'
-  >,
+  > & { miniatureDomain?: boolean },
 ): SanitizedVolumeDomain {
   const standard = VOLUME_DOMAIN_PRESETS.standard.values;
+  const limits = volumeDomainLimits(controls);
   const width = clampFinite(
     controls.domainWidth,
-    VOLUME_DOMAIN_LIMITS.width.min,
+    limits.width.min,
     VOLUME_DOMAIN_LIMITS.width.max,
     standard.domainWidth,
   );
   const height = clampFinite(
     controls.domainHeight,
-    VOLUME_DOMAIN_LIMITS.height.min,
+    limits.height.min,
     VOLUME_DOMAIN_LIMITS.height.max,
     standard.domainHeight,
   );
   const depth = clampFinite(
     controls.domainDepth,
-    VOLUME_DOMAIN_LIMITS.depth.min,
+    limits.depth.min,
     VOLUME_DOMAIN_LIMITS.depth.max,
     standard.domainDepth,
   );
@@ -210,6 +229,7 @@ export function fitVolumeDomainToEmitterBounds(
   );
 
   return {
+    miniatureDomain: false,
     domainWidth: Math.round(width * 10) / 10,
     domainHeight: Math.round(height * 10) / 10,
     domainDepth: Math.round(depth * 10) / 10,

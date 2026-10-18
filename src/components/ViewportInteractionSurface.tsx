@@ -3,7 +3,6 @@ import {
   useEffect,
   useEffectEvent,
   useRef,
-  type CSSProperties,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -14,38 +13,45 @@ import {
   interactionPointForFlamethrower,
   normalizeInteractionDirection,
   quantizeWorldPoint,
+  retargetInteractionStroke,
   type InteractionStrokeV1,
   type VolumeInteractionHit,
   type VolumeInteractionSettings,
   type VolumeInteractionTool,
+  type VolumeInteractionKind,
 } from '../interactions/interactionStroke';
+import {breathRequestForDrag,type BreathImpulseRequest} from '../interactions/breathGesture';
 import type { VolumeFireViewportHandle } from './VolumeFireViewport';
+import { useViewportInteractionPreview } from './ViewportInteractionPreview';
 
 interface ViewportInteractionSurfaceProps {
-  tool: VolumeInteractionTool;
+  tool: Exclude<VolumeInteractionTool, 'match'>;
   settings: VolumeInteractionSettings;
   disabled?: boolean;
   volumeRef: MutableRefObject<VolumeFireViewportHandle | null>;
   onCommit: (stroke: InteractionStrokeV1) => void;
+  onBreath?: (request:BreathImpulseRequest)=>void;
   onNotice: (notice: string) => void;
 }
 
-const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
+const TOOL_READY_NOTICE: Record<Exclude<VolumeInteractionTool, 'select' | 'match'>, string> = {
   ignition: 'Cliquez et maintenez sur un objet, le sol ou une flaque pour l’allumer. ⌥ ou clic droit contrôle la caméra.',
-  water: 'Tracez au sol pour laisser une flaque visuelle et refroidir. Pas d’extinction physique. ⌥ ou clic droit contrôle la caméra.',
+  water: 'Visez une source chaude : flaque et vapeur visuelles. Étouffe visuellement — pas une extinction physique. ⌥ ou clic droit contrôle la caméra.',
+  breath:'Cliquez-glissez dans la profondeur de la sélection, puis relâchez pour souffler. Impulsion visuelle de 0,4 s ; Alt ou clic droit contrôle la caméra.',
   'liquid-fuel': 'Tracez au sol : le film apparaît sous le curseur. Allumez-le ensuite pour que la flamme avance. ⌥ ou clic droit contrôle la caméra.',
-  flamethrower: 'Cliquez et maintenez vers le sol ou un objet. Le jet part de la vue et allume le carburant à l’impact. ⌥ ou clic droit contrôle la caméra.',
+  flamethrower: 'Cliquez et maintenez vers le sol ou un objet. Le jet part de la vue, reste collimaté, puis s’écrase à l’impact. ⌥ ou clic droit contrôle la caméra.',
 };
 
-const TOOL_LIVE_NOTICE: Record<Exclude<VolumeInteractionTool, 'select'>, string> = {
+const TOOL_LIVE_NOTICE: Record<Exclude<VolumeInteractionTool, 'select' | 'match'>, string> = {
   ignition: 'Chaleur locale en cours… Échap annule le geste et revient à Sélection.',
-  water: 'Flaque visuelle en cours… Échap annule le geste et revient à Sélection.',
+  water: 'Eau et vapeur visuelles… Échap annule le geste et revient à Sélection.',
+  breath:'Glissez pour orienter le souffle, puis relâchez. Échap annule le geste.',
   'liquid-fuel': 'Dépôt de carburant en cours… Échap annule le geste et revient à Sélection.',
   flamethrower: 'Jet en cours… Échap annule le geste et revient à Sélection.',
 };
 
 function strokePointForHit(
-  tool: Exclude<VolumeInteractionTool, 'select'>,
+  tool: VolumeInteractionKind,
   hit: VolumeInteractionHit,
 ): readonly [number, number, number] {
   if (tool !== 'flamethrower') return hit.point;
@@ -54,9 +60,10 @@ function strokePointForHit(
 
 function withStrokeAim(
   stroke: InteractionStrokeV1,
-  tool: Exclude<VolumeInteractionTool, 'select'>,
+  tool: VolumeInteractionKind,
   hit: VolumeInteractionHit,
 ): InteractionStrokeV1 {
+  stroke = retargetInteractionStroke(stroke, hit);
   const direction = normalizeInteractionDirection(hit.direction) ?? stroke.direction;
   if (tool !== 'flamethrower') {
     return direction ? { ...stroke, direction } : stroke;
@@ -70,7 +77,7 @@ function withStrokeAim(
 }
 
 function commitLiveStroke(
-  tool: Exclude<VolumeInteractionTool, 'select'>,
+  tool: VolumeInteractionKind,
   hit: VolumeInteractionHit,
   stroke: InteractionStrokeV1,
   onCommit: (stroke: InteractionStrokeV1) => void,
@@ -91,16 +98,21 @@ export function ViewportInteractionSurface({
   disabled = false,
   volumeRef,
   onCommit,
+  onBreath,
   onNotice,
 }: ViewportInteractionSurfaceProps) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
-  const previewRef = useRef<HTMLDivElement | null>(null);
+  const { hidePreview, renderPreview, schedulePreview, preview } = useViewportInteractionPreview(
+    surfaceRef, volumeRef, tool, settings.radius, disabled,
+  );
   const ownerPointerRef = useRef<number | null>(null);
   const strokeRef = useRef<InteractionStrokeV1 | null>(null);
   const committedPointCountRef = useRef(0);
   const strokeSerialRef = useRef(0);
-  const previewFrameRef = useRef<number | null>(null);
-  const pendingPreviewRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const breathRef=useRef<{point:readonly [number,number,number];x:number;y:number}|null>(null);
+  const breathArrowRootRef=useRef<HTMLDivElement|null>(null);
+  const breathArrowRef=useRef<SVGPathElement|null>(null);
+  const breathHaloRef=useRef<SVGPathElement|null>(null);
   const secondaryCameraGestureRef = useRef<{
     pointerId: number;
     surface: HTMLDivElement;
@@ -108,18 +120,15 @@ export function ViewportInteractionSurface({
     lastClientY: number;
   } | null>(null);
 
-  const hidePreview = useCallback(() => {
-    const preview = previewRef.current;
-    if (preview) preview.hidden = true;
-  }, []);
-
   const cancelOwnedGesture = useCallback(() => {
     const owner = ownerPointerRef.current;
     const surface = surfaceRef.current;
     ownerPointerRef.current = null;
     strokeRef.current = null;
+    breathRef.current=null;
+    if(breathArrowRootRef.current)breathArrowRootRef.current.hidden=true;
     committedPointCountRef.current = 0;
-    volumeRef.current?.releaseInteractionSustain();
+    volumeRef.current?.releaseInteractionSustain({ immediate: true });
     if (owner !== null && surface?.hasPointerCapture(owner)) {
       try {
         surface.releasePointerCapture(owner);
@@ -143,58 +152,20 @@ export function ViewportInteractionSurface({
     }
   }, []);
 
-  const renderPreview = useCallback((clientX: number, clientY: number) => {
-    const surface = surfaceRef.current;
-    const preview = previewRef.current;
-    const viewport = volumeRef.current;
-    if (!surface || !preview || !viewport?.isReady()) {
-      hidePreview();
-      return null;
-    }
-    const bounds = surface.getBoundingClientRect();
-    const hit = viewport.pickInteractionTarget(clientX, clientY);
-    const size = Math.round(30 + settings.radius * 48);
-    preview.hidden = false;
-    preview.dataset.valid = hit ? 'true' : 'false';
-    preview.style.width = `${size}px`;
-    preview.style.height = `${size}px`;
-    preview.style.transform = `translate3d(${clientX - bounds.left - size / 2}px, ${clientY - bounds.top - size / 2}px, 0)`;
-    return hit;
-  }, [hidePreview, settings.radius, volumeRef]);
-
-  const schedulePreview = useCallback((clientX: number, clientY: number) => {
-    pendingPreviewRef.current = { clientX, clientY };
-    if (previewFrameRef.current !== null) return;
-    previewFrameRef.current = window.requestAnimationFrame(() => {
-      previewFrameRef.current = null;
-      const pending = pendingPreviewRef.current;
-      pendingPreviewRef.current = null;
-      if (pending) renderPreview(pending.clientX, pending.clientY);
-    });
-  }, [renderPreview]);
+  const publishReadyNotice = useEffectEvent(() => {
+    if (tool !== 'select' && !disabled) onNotice(TOOL_READY_NOTICE[tool]);
+  });
 
   useEffect(() => {
     cancelOwnedGesture();
     finishSecondaryCameraGesture();
     hidePreview();
-    if (previewFrameRef.current !== null) {
-      window.cancelAnimationFrame(previewFrameRef.current);
-      previewFrameRef.current = null;
-    }
-    pendingPreviewRef.current = null;
-    if (tool !== 'select' && !disabled) onNotice(TOOL_READY_NOTICE[tool]);
+    publishReadyNotice();
     return () => {
       cancelOwnedGesture();
       finishSecondaryCameraGesture();
-      if (previewFrameRef.current !== null) window.cancelAnimationFrame(previewFrameRef.current);
-      previewFrameRef.current = null;
-      pendingPreviewRef.current = null;
     };
-  }, [cancelOwnedGesture, disabled, finishSecondaryCameraGesture, hidePreview, onNotice, tool]);
-
-  const publishReadyNotice = useEffectEvent(() => {
-    if (tool !== 'select' && !disabled) onNotice(TOOL_READY_NOTICE[tool]);
-  });
+  }, [cancelOwnedGesture, disabled, finishSecondaryCameraGesture, hidePreview, tool]);
 
   useEffect(() => {
     const cancel = () => {
@@ -278,6 +249,10 @@ export function ViewportInteractionSurface({
       onNotice('Visez le sol du domaine, un objet, ou l’intérieur du volume.');
       return;
     }
+    if(tool==='breath'){
+      event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);ownerPointerRef.current=event.pointerId;
+      breathRef.current={point:hit.point,x:event.clientX,y:event.clientY};onNotice(TOOL_LIVE_NOTICE.breath);return;
+    }
     strokeSerialRef.current += 1;
     const id = `interaction-${String(strokeSerialRef.current).padStart(6, '0')}`;
     const nozzleOrHit = strokePointForHit(tool, hit);
@@ -294,6 +269,9 @@ export function ViewportInteractionSurface({
         ? flamethrowerStreamLength(nozzleOrHit, hit.point)
         : undefined,
       sustain: true,
+      ...(tool==='water'?{waterResponse:'visual-water-steam-v1' as const}:{}),
+      ...(tool === 'flamethrower' ? { flamethrowerEnvelope: 'smooth-flamethrower-v1' as const,
+        cameraShake: settings.cameraShake === true } : {}),
     });
     if (!stroke) return;
     event.preventDefault();
@@ -324,6 +302,15 @@ export function ViewportInteractionSurface({
       schedulePreview(event.clientX, event.clientY);
       return;
     }
+    if(tool==='breath'&&breathRef.current){
+      const start=breathRef.current,rect=event.currentTarget.getBoundingClientRect(),dx=event.clientX-start.x,dy=event.clientY-start.y,length=Math.hypot(dx,dy);
+      if(length<1)return;
+      const x=start.x-rect.left,y=start.y-rect.top,endX=event.clientX-rect.left,endY=event.clientY-rect.top,ux=dx/length,uy=dy/length;
+      const path=`M${x},${y} L${endX},${endY} M${endX-ux*10-uy*5},${endY-uy*10+ux*5} L${endX},${endY} L${endX-ux*10+uy*5},${endY-uy*10-ux*5}`;
+      breathArrowRef.current?.setAttribute('d',path);breathHaloRef.current?.setAttribute('d',path);
+      if(breathArrowRootRef.current)breathArrowRootRef.current.hidden=false;return;
+    }
+    if(tool==='breath')return;
     const hit = renderPreview(event.clientX, event.clientY);
     const stroke = strokeRef.current;
     if (!hit || !stroke) return;
@@ -340,17 +327,26 @@ export function ViewportInteractionSurface({
       return;
     }
     if (ownerPointerRef.current !== event.pointerId) return;
+    const breath=breathRef.current;
     ownerPointerRef.current = null;
     strokeRef.current = null;
     committedPointCountRef.current = 0;
-    volumeRef.current?.releaseInteractionSustain();
+    breathRef.current=null;if(breathArrowRootRef.current)breathArrowRootRef.current.hidden=true;
+    volumeRef.current?.releaseInteractionSustain({ immediate: event.type !== 'pointerup' });
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if(tool==='breath'){
+      if(event.type==='pointerup'&&breath){
+        const end=volumeRef.current?.pickBreathTarget(event.clientX,event.clientY,breath.point);
+        const request=end?breathRequestForDrag(breath.point,end.point,Math.hypot(event.clientX-breath.x,event.clientY-breath.y),settings):null;
+        if(request)onBreath?.(request);else onNotice('Glissez un peu pour orienter le souffle.');
+      }else onNotice(TOOL_READY_NOTICE.breath);
+      return;
     }
     onNotice(TOOL_READY_NOTICE[tool]);
   };
 
-  const previewStyle = { '--interaction-preview-radius': settings.radius } as CSSProperties;
   return (
     <div
       ref={surfaceRef}
@@ -367,7 +363,10 @@ export function ViewportInteractionSurface({
         if (ownerPointerRef.current === null && secondaryCameraGestureRef.current === null) hidePreview();
       }}
     >
-      <div ref={previewRef} className="viewport-interaction-preview" style={previewStyle} hidden />
+      <div ref={breathArrowRootRef} className="viewport-interaction-breath-drag" hidden aria-hidden="true">
+        <svg width="100%" height="100%"><path ref={breathHaloRef} className="viewport-interaction-preview__halo"/><path ref={breathArrowRef} className="viewport-interaction-preview__outline"/></svg>
+      </div>
+      {preview}
     </div>
   );
 }

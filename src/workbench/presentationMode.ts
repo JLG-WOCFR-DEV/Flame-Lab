@@ -5,18 +5,26 @@
 
 export const PRESENTATION_GUIDE_OVERRIDES = {
   showDomainBounds: false,
+  showFloorGrid: false,
   showWorldAxes: false,
   showEmitterWireframe: false,
 } as const;
 
 export type PresentationGuideControls = {
   showDomainBounds: boolean;
+  showFloorGrid?: boolean;
   showWorldAxes: boolean;
   showEmitterMeshes?: boolean;
   showEmitterWireframe?: boolean;
 };
 
 export type PresentationToggleBlockReason = 'busy' | 'pointer' | 'capture';
+export const PRESENTATION_EXIT_EVENT = 'flame-lab-presentation-exit-v1';
+
+/** Normal presentation stays passive; the welcome explicitly offers two toys. */
+export function presentationAllowsInteraction(presentationActive: boolean, welcomeActive = false): boolean {
+  return !presentationActive || welcomeActive;
+}
 
 export function applyPresentationViewportControls<T extends PresentationGuideControls>(
   controls: T,

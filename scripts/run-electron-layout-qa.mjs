@@ -54,7 +54,7 @@ const validationUserDataDirectory = await mkdtemp(resolve(tmpdir(), 'flame-lab-l
 let electronApp;
 try {
   electronApp = await electron.launch({
-    args: ['.'],
+    args: ['.', '--entry=legacy.html'],
     cwd: rootDir,
     env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: validationUserDataDirectory },
     timeout: 30_000,
@@ -133,7 +133,7 @@ try {
     .ariaSnapshot();
   assert.match(interactionToolbarAria, /toolbar "Interactions avec les objets"/);
   assert.match(interactionToolbarAria, /button "Sélection et caméra"/);
-  assert.match(interactionToolbarAria, /button "Refroidissement visuel, sans extinction physique"/);
+  assert.match(interactionToolbarAria, /button "Eau — Étouffe visuellement — pas une extinction physique"/);
   const waterTool = interactionPalette.locator('[data-tool="water"]');
   await waterTool.click();
   assert.equal(await waterTool.getAttribute('aria-pressed'), 'true');
@@ -270,7 +270,7 @@ try {
   await window.waitForFunction((before) => (
     (window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0) > before
   ), jetBefore);
-  await interactionPalette.getByText(/jet de carburant enflammé/i).waitFor({ state: 'visible' });
+  await interactionPalette.getByText(/jet collimaté jusqu’à l’impact/i).waitFor({ state: 'visible' });
   await window.screenshot({ path: resolve(artifactDir, 'interactions-flamethrower.png'), type: 'png' });
   await window.keyboard.press('Escape');
 
@@ -303,7 +303,7 @@ try {
   await helpDialog.getByRole('button', { name: 'Fermer', exact: true }).click();
   await helpDialog.waitFor({ state: 'detached' });
   await window.waitForFunction(
-    () => document.activeElement?.getAttribute('aria-label') === 'Comprendre Flame Lab',
+    () => document.activeElement?.getAttribute('aria-label') === 'Guide — Comprendre Flame Lab',
   );
 
   const qualitySelect = window.getByRole('combobox', { name: 'Qualité du volume 3D' });

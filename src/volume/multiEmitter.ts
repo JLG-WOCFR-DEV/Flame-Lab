@@ -1,11 +1,22 @@
+import { parseDirectionalSource } from './directionalSource.ts';
+import {parseBurstEvents} from '../interactions/burstTimeline.ts';
 import type {
   VolumeControls,
   VolumeEmitterLifecycleState,
   VolumeEmitterSettings,
+  VolumeEmitterInstanceInfo,
 } from '../types';
+import { sanitizeFloorFilmSource } from '../interactions/floorFilmSource.ts';
+import { sanitizeWoodVfxSource } from '../interactions/woodVfxSource.ts';
 
 export const MAX_VOLUME_EMITTERS = 8;
 export const MIN_EMITTER_SURFACE_SAMPLES = 128;
+
+export function isEmitterSourceActive(emitter: Pick<VolumeEmitterInstanceInfo, 'settings' | 'envelope' | 'floorFilmSourceState' | 'woodVfxPhase'>): boolean {
+  if (emitter.settings.floorFilmSource) return emitter.floorFilmSourceState === 'active';
+  if (emitter.settings.woodVfxSource) return emitter.woodVfxPhase === 'burning' && emitter.envelope > 0.0001;
+  return emitter.envelope > 0.0001;
+}
 
 export interface EmitterBudgetRequest {
   id: string;
@@ -54,7 +65,24 @@ export function sanitizeEmitterSettings(
     igniteAt + 0.05,
     180,
   );
+  const directionalSource = parseDirectionalSource(settings.directionalSource);
+  const burstEvents=parseBurstEvents(settings.burstEvents);
+  const floorFilmSource = sanitizeFloorFilmSource(settings.floorFilmSource);
+  const woodVfxSource = sanitizeWoodVfxSource(settings.woodVfxSource);
+  if (settings.vfxSeedShape !== undefined && settings.vfxSeedShape !== 'upward-disc-v1') {
+    throw new Error('Forme de source VFX inconnue.');
+  }
+  if (settings.vfxSeedShape && (directionalSource || floorFilmSource || woodVfxSource)) {
+    throw new Error('La source de mèche VFX ne peut pas combiner une autre source prescrite.');
+  }
+  if (directionalSource && (floorFilmSource || woodVfxSource)) throw new Error('Une source directionnelle ne peut pas combiner film ou bois VFX.');
+  if (floorFilmSource && woodVfxSource) throw new Error('Un émetteur ne peut pas combiner un film au sol et une source de bois VFX.');
   return {
+    ...(burstEvents?{burstEvents}:{}),
+    ...(directionalSource ? { directionalSource } : {}),
+    ...(floorFilmSource ? { floorFilmSource } : {}),
+    ...(woodVfxSource ? { woodVfxSource } : {}),
+    ...(settings.vfxSeedShape ? { vfxSeedShape: settings.vfxSeedShape } : {}),
     smokeDensity: clamp(finiteOr(settings.smokeDensity, 0), 0, 20),
     temperature: clamp(finiteOr(settings.temperature, 0), 0, 12),
     surfaceEmissionRate: clamp(finiteOr(settings.surfaceEmissionRate, 0), 0, 2),

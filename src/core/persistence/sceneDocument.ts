@@ -1,0 +1,168 @@
+/**
+ * Logical scene v1, CPU only. Validate BEFORE FlameCore.create()/setPreset()
+ * or any GPU allocation. No fields, brushes, assets or GPU state are stored.
+ * Bounds are the persistence contract for visual settings, not a calibration.
+ */
+import { PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.ts';
+import { GRID_TIERS, type GridTier } from '../sim/gridSpec.ts';
+import type { CombustionParams } from '../sim/combustion.ts';
+import type { FlowParams } from '../sim/FlameSolver.ts';
+import type { FlameRenderParams } from '../render/flameShading.ts';
+
+export const SCENE_DOCUMENT_VERSION = 1 as const;
+export const MAX_SCENE_JSON_LENGTH = 16_384;
+
+export interface SceneDocument {
+  version: typeof SCENE_DOCUMENT_VERSION;
+  preset: PresetId;
+  /** Overrides of the recipe, not of the global defaults. */
+  combustion: Partial<CombustionParams>;
+  flow: Partial<FlowParams>;
+  render: Partial<FlameRenderParams>;
+  camera: FlamePreset['camera'];
+  tier: GridTier;
+}
+
+interface NumberLimit { readonly kind: 'number'; readonly min: number; readonly max: number; readonly integer?: boolean }
+interface VectorLimit { readonly kind: 'vec3'; readonly min: number; readonly max: number; readonly nonzero?: boolean }
+type Limit = NumberLimit | VectorLimit;
+type ParameterLimits<T> = { readonly [K in keyof T]-?: T[K] extends number ? NumberLimit : VectorLimit };
+const n = (min: number, max: number, integer = false): NumberLimit => Object.freeze({ kind: 'number', min, max, integer });
+const v = (min: number, max: number, nonzero = false): VectorLimit => Object.freeze({ kind: 'vec3', min, max, nonzero });
+
+/** Every core key has an explicit bound; adding a typed core key fails tsc here. */
+export const SCENE_PARAMETER_LIMITS = Object.freeze({
+  combustion: Object.freeze({
+    burnRate: n(0, 100), ignitionHeat: n(0, 4), ignitionWidth: n(0.001, 4),
+    heatRelease: n(0, 10), sootYield: n(0, 4), radiativeCooling: n(0, 10),
+    linearCooling: n(0, 20), sootOxidation: n(0, 100), sootOxidationHeat: n(0, 4),
+    sootOxidationFuelCut: n(0.001, 4), sootDissipation: n(0, 20),
+    fuelDissipation: n(0, 20), expansion: n(0, 10),
+  } satisfies ParameterLimits<CombustionParams>),
+  flow: Object.freeze({
+    buoyancy: n(0, 50), sootWeight: n(0, 10), vorticity: n(0, 5),
+    vorticityFlameBoost: n(0, 10), turbulence: n(0, 50), turbulenceScale: n(0.01, 200),
+    turbulenceRise: n(-20, 20), drag: n(0, 20), wind: v(-50, 50),
+  } satisfies ParameterLimits<FlowParams>),
+  render: Object.freeze({
+    exposure: n(0, 20), kelvinBase: n(0, 20_000), kelvinPerHeat: n(0, 10_000),
+    heatFloor: n(0, 4), emissionGamma: n(0.1, 8), gasGlow: n(0, 100),
+    blueStrength: n(0, 50), blueColor: v(0, 1), blueSootCut: n(0.001, 4),
+    sootExtinction: n(0, 200), smokeAlbedo: n(0, 1), anisotropy: n(-0.95, 0.95),
+    raySteps: n(48, 128, true), lightSteps: n(1, 64, true), emptySpaceSkip: n(0, 1, true),
+    detailAmplitude: n(0, 8), detailScale: n(0.01, 200), detailRise: n(-20, 20),
+    lightDirection: v(-1, 1, true), lightColor: v(0, 10), ambientColor: v(0, 10),
+    // Optional v1 override; documents predating temporal filtering remain valid.
+    renderScale: n(0.5, 1), temporalBlend: n(0, 0.95), bloomStrength: n(0, 5), bloomRadius: n(0, 1), bloomThreshold: n(0, 10),
+  } satisfies ParameterLimits<FlameRenderParams>),
+});
+
+export const SCENE_CAMERA_LIMITS = Object.freeze({
+  coordinate: v(-1_000, 1_000), fov: n(10, 100),
+  /** Distance relative to recipe height; stays inside the core's far plane. */
+  minDistanceInHeights: 0.01, maxDistanceInHeights: 50,
+});
+
+export class SceneDocumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SceneDocumentError';
+  }
+}
+
+function fail(path: string, message: string): never {
+  throw new SceneDocumentError(`Scène invalide — ${path} : ${message}`);
+}
+
+/** Strict own data properties: no inherited fields, accessors or symbols. */
+function record(value: unknown, path: string, allowed: readonly string[], required: readonly string[] = []): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
+    fail(path, 'objet attendu.');
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string' || !allowed.includes(key)) fail(path, `champ inconnu « ${String(key)} ».`);
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if (!('value' in descriptor) || !descriptor.enumerable) fail(`${path}.${key}`, 'propriété de données attendue.');
+  }
+  for (const key of required) {
+    if (!Object.hasOwn(value, key)) fail(`${path}.${key}`, 'champ requis.');
+  }
+  return value as Record<string, unknown>;
+}
+
+function number(value: unknown, limit: NumberLimit | VectorLimit, path: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail(path, 'nombre fini attendu.');
+  if (value < limit.min || value > limit.max) fail(path, `valeur hors bornes [${limit.min}, ${limit.max}].`);
+  if (limit.kind === 'number' && limit.integer && !Number.isInteger(value)) fail(path, 'entier attendu.');
+  return value;
+}
+
+function vector(value: unknown, limit: VectorLimit, path: string): [number, number, number] {
+  if (!Array.isArray(value) || value.length !== 3) fail(path, 'tableau de trois nombres attendu.');
+  for (const key of Reflect.ownKeys(value)) {
+    if (!['0', '1', '2', 'length'].includes(key as string)) fail(path, 'champ de tableau inconnu.');
+    if (!('value' in Object.getOwnPropertyDescriptor(value, key)!)) fail(path, 'propriété de données attendue.');
+  }
+  // Explicit indexing also rejects sparse arrays (undefined is not a number).
+  const out: [number, number, number] = [
+    number(value[0], limit, `${path}[0]`), number(value[1], limit, `${path}[1]`), number(value[2], limit, `${path}[2]`),
+  ];
+  if (limit.nonzero && Math.hypot(...out) < 1e-6) fail(path, 'direction non nulle requise.');
+  return out;
+}
+
+function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string): Partial<T> {
+  const rules = limits as Record<string, Limit>;
+  const source = record(value, path, Object.keys(rules));
+  const out: Record<string, number | [number, number, number]> = {};
+  // Rule order is stable, regardless of the input's property order.
+  for (const [key, limit] of Object.entries(rules)) {
+    if (!Object.hasOwn(source, key)) continue;
+    out[key] = limit.kind === 'vec3' ? vector(source[key], limit, `${path}.${key}`) : number(source[key], limit, `${path}.${key}`);
+  }
+  return out as Partial<T>;
+}
+
+/** Validate unknown input and return a detached, canonical document. Never allocates GPU resources. */
+export function validateSceneDocument(value: unknown): SceneDocument {
+  const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
+  const source = record(value, 'document', keys, keys);
+  if (source.version !== SCENE_DOCUMENT_VERSION) fail('version', 'version inconnue ; version 1 attendue.');
+  if (typeof source.preset !== 'string' || !PRESETS.some((preset) => preset.id === source.preset)) fail('preset', 'recette inconnue.');
+  if (!GRID_TIERS.includes(source.tier as GridTier)) fail('tier', 'qualité inconnue ; S, M, L ou XL attendu.');
+  const camera = record(source.camera, 'camera', ['position', 'target', 'fov'], ['position', 'target', 'fov']);
+  const position = vector(camera.position, SCENE_CAMERA_LIMITS.coordinate, 'camera.position');
+  const target = vector(camera.target, SCENE_CAMERA_LIMITS.coordinate, 'camera.target');
+  const fov = number(camera.fov, SCENE_CAMERA_LIMITS.fov, 'camera.fov');
+  const preset = getPreset(source.preset as PresetId);
+  const distance = Math.hypot(...position.map((component, index) => component - target[index])) / preset.worldHeight;
+  if (distance < SCENE_CAMERA_LIMITS.minDistanceInHeights || distance > SCENE_CAMERA_LIMITS.maxDistanceInHeights) {
+    fail('camera', 'distance de visée hors bornes [0.01, 50] hauteurs de recette.');
+  }
+  return {
+    version: SCENE_DOCUMENT_VERSION, preset: preset.id,
+    combustion: patch<CombustionParams>(source.combustion, SCENE_PARAMETER_LIMITS.combustion, 'combustion'),
+    flow: patch<FlowParams>(source.flow, SCENE_PARAMETER_LIMITS.flow, 'flow'),
+    render: patch<FlameRenderParams>(source.render, SCENE_PARAMETER_LIMITS.render, 'render'),
+    camera: { position, target, fov }, tier: source.tier as GridTier,
+  };
+}
+
+/** Empty overrides preserve the selected recipe. No GPU/core instance needed. */
+export function createSceneDocument(preset: PresetId = 'bois', tier: GridTier = 'M'): SceneDocument {
+  return validateSceneDocument({ version: SCENE_DOCUMENT_VERSION, preset, tier,
+    combustion: {}, flow: {}, render: {}, camera: getPreset(preset).camera });
+}
+
+export function parseSceneDocument(json: string): SceneDocument {
+  if (typeof json !== 'string' || json.length > MAX_SCENE_JSON_LENGTH) fail('JSON', 'texte absent ou trop volumineux (16 384 caractères maximum).');
+  let value: unknown;
+  try { value = JSON.parse(json) as unknown; }
+  catch { fail('JSON', 'document corrompu ou JSON mal formé.'); }
+  return validateSceneDocument(value);
+}
+
+export function serializeSceneDocument(value: unknown): string {
+  return JSON.stringify(validateSceneDocument(value));
+}

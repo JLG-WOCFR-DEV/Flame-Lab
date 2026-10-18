@@ -32,15 +32,15 @@ export type LookComparisonRestorableState = object;
 
 export type LookComparisonHost = {
   acquireEngineLock(): boolean;
-  releaseEngineLock(): void;
+  releaseEngineLock(): void | Promise<void>;
   isDisposed(): boolean;
   isDeviceLost(): boolean;
   generation(): number;
   snapshotRestorableState(): LookComparisonRestorableState;
-  freeze(): void;
+  freeze(): void | Promise<void>;
   waitSubmittedCommands(): Promise<void>;
   applyLook(admission: LookImageComparisonAdmission, side: 'a' | 'b'): void;
-  render(): void;
+  render(): void | Promise<void>;
   waitForQueue(): Promise<void>;
   encodePng(): Promise<Blob | null>;
   restore(state: LookComparisonRestorableState): void;
@@ -113,7 +113,8 @@ async function encodeSide(
 ): Promise<Blob> {
   assertStillValid(host, coordinator, token, generation);
   host.applyLook(admission, side);
-  host.render();
+  await host.render();
+  assertStillValid(host, coordinator, token, generation);
   await host.waitForQueue();
   assertStillValid(host, coordinator, token, generation);
   const blob = await host.encodePng();
@@ -153,7 +154,7 @@ export async function captureLookComparisonBlobPair(
       fail(revalidated.code, revalidated.message, revalidated.path);
     }
     snapshot = input.host.snapshotRestorableState();
-    input.host.freeze();
+    await input.host.freeze();
     await input.host.waitSubmittedCommands();
     assertStillValid(input.host, input.coordinator, token, generation);
 
@@ -223,7 +224,7 @@ export async function captureLookComparisonBlobPair(
   } finally {
     try {
       input.host.clearPreviousFrameTime();
-      input.host.releaseEngineLock();
+      await input.host.releaseEngineLock();
     } finally {
       input.coordinator.finish(token);
     }

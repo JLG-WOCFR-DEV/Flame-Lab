@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import { AUDIO_SAMPLE_MS, AUDIO_STALE_MS, BOOM_SECONDS, MAX_BOOMS, StudioAudioAdapter, attachStudioAudio, createShotCounter, studioAudioActivity } from '../src/app/audio/studioAudio.ts';
+import { FIRE_AUDIO_KEY, loadFireAudioPreferences, saveFireAudioPreferences } from '../src/audio/fireAudio.ts';
+
+assert.equal(AUDIO_SAMPLE_MS, 100);
+assert.deepEqual(studioAudioActivity({ fire: 1, jet: 1 }), { fire: 4, jet: 1 });
+assert.deepEqual(studioAudioActivity({ fire: 2, jet: 0 }), { fire: 8, jet: 0 });
+assert.deepEqual(studioAudioActivity({ fire: 99, jet: 99 }), { fire: 8, jet: 1 });
+for (const bad of [-1, NaN, Infinity, -Infinity]) assert.deepEqual(studioAudioActivity({ fire: bad, jet: bad }), { fire: 0, jet: 0 });
+assert.deepEqual(studioAudioActivity(null), { fire: 0, jet: 0 });
+assert.deepEqual(studioAudioActivity({ fire: 2, jet: 1 }, false), { fire: 0, jet: 0 });
+
+const shot = { tool: 'explosion', active: true, point: [0, 0.5, 0], cameraForward: [0, 0, -1] };
+const counter = createShotCounter();
+assert.equal(counter.observe(shot), 1);
+for (let i = 0; i < 1000; i++) assert.equal(counter.observe(shot), 1, 'holding/moving never repeats');
+counter.observe({ ...shot, active: false }); assert.equal(counter.observe(shot), 2);
+counter.observe({ ...shot, tool: 'lance' }); assert.equal(counter.observe(shot), 3);
+counter.observe(null); assert.equal(counter.observe(shot), 4);
+
+class Param {
+  value = 0;
+  cancelScheduledValues() {}
+  setValueAtTime(value) { this.value = value; }
+  setTargetAtTime(value) { this.value = value; }
+}
+class Node {
+  gain = new Param(); frequency = new Param(); Q = new Param(); playbackRate = new Param();
+  started = 0; stopped = 0; disconnected = false; onended = null;
+  connect(node) { return node; }
+  disconnect() { this.disconnected = true; }
+  start() { this.started++; }
+  stop() { this.stopped++; }
+}
+class Context {
+  state = 'suspended'; currentTime = 0; sampleRate = 8000; destination = {}; nodes = []; sources = []; closed = 0; resumePromise = null;
+  add() { const node = new Node(); this.nodes.push(node); return node; }
+  createGain() { return this.add(); }
+  createBiquadFilter() { return this.add(); }
+  createBufferSource() { const node = this.add(); this.sources.push(node); return node; }
+  createBuffer(_channels, length) {
+    return { length, samples: null, copyToChannel(data) {
+      assert.equal(data.length, length); assert.ok(data.every(Number.isFinite));
+      assert.ok(data.every((value) => Math.abs(value) <= 1)); this.samples = data.slice();
+    } };
+  }
+  resume() { this.state = 'running'; return this.resumePromise ?? Promise.resolve(); }
+  suspend() { this.state = 'suspended'; return Promise.resolve(); }
+  close() { this.state = 'closed'; this.closed++; return Promise.resolve(); }
+  booms() { return this.sources.filter((source) => source.buffer?.length === Math.ceil(this.sampleRate * BOOM_SECONDS)); }
+}
+const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+const preferences = { muted: false, volume: 0.3 };
+const context = new Context(); let creations = 0;
+const audio = new StudioAudioAdapter(preferences, () => {}, () => { creations++; return context; });
+const feed = (now, activity = { fire: 1, jet: 0 }) => {
+  audio.sample({ simulationTime: 1 + now / 1000, activity }, now);
+  audio.tick(now, true);
+};
+feed(0); audio.gesture(false); await settle(); assert.equal(creations, 0, 'no context before a trusted gesture');
+audio.gesture(true); await settle(); assert.equal(creations, 1); assert.equal(context.state, 'running');
+assert.equal(context.nodes[4].gain.value, 0.35 * Math.sqrt(4 / 8), 'rest activity maps to rumble gain');
+feed(99, { fire: 2, jet: 1 }); assert.equal(context.nodes[5].gain.value, 0, 'sample rejected before 100 ms');
+feed(100, { fire: 2, jet: 1 }); assert.equal(context.nodes[4].gain.value, 0.35); assert.equal(context.nodes[5].gain.value, 0.35);
+feed(200, { fire: 0, jet: 0 }); assert.equal(context.nodes[4].gain.value, 0); assert.equal(context.nodes[5].gain.value, 0);
+
+audio.toolInput(shot); assert.equal(context.booms().length, 1);
+for (let i = 0; i < 1000; i++) audio.toolInput(shot);
+assert.equal(context.booms().length, 1);
+for (let i = 0; i < 1000; i++) { audio.toolInput(null); audio.toolInput(shot); }
+assert.equal(context.booms().length, MAX_BOOMS, 'rapid events have a fixed voice cap, no deferred queue');
+const first = context.booms()[0];
+assert.ok(BOOM_SECONDS < 0.3); assert.equal(first.buffer.samples[0], 0);
+first.onended(); assert.ok(first.disconnected);
+audio.toolInput(null); audio.toolInput(shot); assert.equal(context.booms().length, MAX_BOOMS + 1, 'finished voice is released');
+
+audio.setPreferences({ muted: true, volume: 0.65 });
+assert.equal(context.state, 'suspended'); assert.equal(context.nodes[0].gain.value, 0);
+assert.ok(context.booms().every((source) => source.disconnected));
+const previousBooms = context.booms().length;
+for (let i = 0; i < 10; i++) { audio.toolInput(null); audio.toolInput(shot); }
+audio.setPreferences({ muted: false, volume: 0.65 }); feed(300); await settle();
+assert.equal(context.booms().length, previousBooms, 'muted shots are never replayed');
+assert.equal(context.nodes[0].gain.value, 0.65 * 0.5);
+audio.toolInput(null); audio.toolInput(shot);
+audio.tick(300, false); assert.equal(context.state, 'suspended', 'hidden/warming/pagehide gate cuts all sound');
+assert.ok(context.booms().every((source) => source.disconnected));
+feed(400); await settle(); assert.equal(creations, 1); assert.equal(context.state, 'running');
+audio.pause(); assert.equal(context.state, 'suspended', 'stop() is immediately silent');
+audio.tick(401, true); await settle(); assert.equal(context.state, 'suspended', 'old activity cannot restart a paused core');
+feed(500); await settle(); assert.equal(context.state, 'running');
+audio.tick(500 + AUDIO_STALE_MS + 1, true); assert.equal(context.state, 'suspended', 'missing progress also cuts sound');
+audio.setPreferences({ muted: false, volume: 0 }); feed(900); audio.gesture(true); await settle(); assert.equal(context.state, 'suspended');
+audio.dispose(); audio.dispose(); assert.equal(context.closed, 1); assert.ok(context.nodes.every((node) => node.disconnected));
+feed(1000); audio.gesture(true); audio.toolInput(null); audio.toolInput(shot); await settle(); assert.equal(creations, 1);
+
+let saved;
+saveFireAudioPreferences({ setItem(key, value) { assert.equal(key, FIRE_AUDIO_KEY); saved = value; } }, { muted: true, volume: 0.65 });
+assert.deepEqual(loadFireAudioPreferences({ getItem: () => saved }), { muted: true, volume: 0.65 });
+assert.deepEqual(loadFireAudioPreferences({ getItem() { throw Error('private'); } }), preferences);
+let mutedCreations = 0;
+const muted = new StudioAudioAdapter({ muted: true, volume: 0.65 }, () => {}, () => { mutedCreations++; return new Context(); });
+muted.sample({ simulationTime: 1, activity: { fire: 2, jet: 1 } }, 0); muted.tick(0, true); muted.gesture(true); await settle();
+assert.equal(mutedCreations, 0); muted.dispose();
+
+const calls = []; let listener; let removals = 0;
+const core = {
+  isPaused: false,
+  setPaused(paused) { assert.equal(this, core); this.isPaused = paused; calls.push(`pause:${paused}`); },
+  setToolInput(input) { assert.equal(this, core); calls.push(input); },
+  stop() { assert.equal(this, core); calls.push('stop'); },
+  onMetrics(callback) { listener = callback; return () => { removals++; }; },
+};
+const originals = { ...core };
+const boundContext = new Context(); const boundAudio = new StudioAudioAdapter(preferences, () => {}, () => boundContext);
+let boundNow = 0;
+const detach = attachStudioAudio(core, boundAudio, () => boundNow);
+listener({ simulationTime: 1, activity: { fire: 1, jet: 0 } }); boundAudio.tick(0, true); boundAudio.gesture(true); await settle();
+core.setToolInput(shot); assert.equal(boundContext.booms().length, 1); assert.equal(calls[0], shot);
+core.setPaused(true); assert.equal(calls.at(-1), 'pause:true');
+assert.equal(boundContext.state, 'suspended', 'simulation pause is immediately silent while rendering continues');
+boundNow = 100;
+listener({ simulationTime: 1, activity: { fire: 1, jet: 0 } }); boundAudio.tick(boundNow, true);
+assert.equal(boundContext.state, 'suspended', 'paused rendering cannot revive audio');
+core.setToolInput(null); core.setToolInput(shot);
+assert.equal(boundContext.booms().length, 1, 'paused tool input cannot play an explosion');
+core.setPaused(false);
+listener({ simulationTime: 2, activity: { fire: 1, jet: 0 } }); boundAudio.tick(boundNow, true); await settle();
+assert.equal(boundContext.state, 'running', 'new simulated progress resumes audio');
+core.stop(); assert.equal(calls.at(-1), 'stop'); assert.equal(boundContext.state, 'suspended');
+detach(); detach(); assert.equal(removals, 1); assert.equal(core.setToolInput, originals.setToolInput); assert.equal(core.stop, originals.stop);
+assert.equal(core.setPaused, originals.setPaused);
+boundAudio.dispose();
+
+const lateContext = new Context(); let finish;
+lateContext.resumePromise = new Promise((resolve) => { finish = resolve; });
+lateContext.resume = () => lateContext.resumePromise.then(() => { if (lateContext.state !== 'closed') lateContext.state = 'running'; });
+const late = new StudioAudioAdapter(preferences, () => {}, () => lateContext);
+late.sample({ simulationTime: 1, activity: { fire: 1, jet: 0 } }, 0); late.tick(0, true); late.gesture(true); late.toolInput(shot);
+late.dispose(); finish(); await settle(); assert.equal(lateContext.closed, 1); assert.equal(lateContext.booms().length, 0);
+const statuses = [];
+const broken = new StudioAudioAdapter(preferences, (status) => statuses.push(status), () => { throw Error('unavailable'); });
+broken.sample({ simulationTime: 1, activity: { fire: 1, jet: 0 } }, 0); broken.tick(0, true); broken.gesture(true); await settle();
+assert.equal(statuses.at(-1), 'unavailable'); broken.dispose();
+console.log('[app-audio] PASS activity mapping, 100 ms sampling, trusted gesture, shared context, press counter, bounded/released booms, pause/stale/mute/zero-volume gates, preferences, reversible binding and late disposal. CPU doubles; timbre is not judged.');
+
+// Optional real-browser check. Start this worktree's server through Portly.
+if (process.argv.includes('--browser')) {
+  const { chromium } = await import('playwright');
+  const { mkdir, writeFile, mkdtemp, rm } = await import('node:fs/promises');
+  const { spawn } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const out = 'artifacts/refonte/C10';
+  await mkdir(out, { recursive: true });
+  // Use a disposable native Chrome profile with no Playwright focus override.
+  // A normal launch/newContext forces document.visibilityState to 'visible'.
+  const profile = await mkdtemp(join(tmpdir(), 'flame-c10-audio-'));
+  const chrome = spawn(process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    [`--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', 'about:blank'],
+    { stdio: ['ignore', 'ignore', 'pipe'] });
+  const endpoint = await new Promise((resolve, reject) => {
+    let stderr = '';
+    const timer = setTimeout(() => { chrome.kill(); reject(new Error('Chrome CDP startup timed out')); }, 20_000);
+    chrome.once('error', (error) => { clearTimeout(timer); reject(error); });
+    chrome.stderr.on('data', (data) => {
+      stderr += String(data);
+      const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (match) { clearTimeout(timer); resolve(match[1]); }
+    });
+  });
+  const browser = await chromium.connectOverCDP(endpoint, { noDefaults: true });
+  const context = browser.contexts()[0];
+  const report = { browser: browser.version(), url: process.env.APP_URL ?? 'http://localhost:5210/?preset=bois&tier=S', errors: [], checks: [] };
+  await context.addInitScript(() => {
+    const NativeContext = window.AudioContext;
+    window.audioProbe = { contexts: [], sources: [] };
+    window.AudioContext = class extends NativeContext {
+      constructor(...args) {
+        super(...args);
+        window.audioProbe.contexts.push(this);
+        this.probeAnalyser = this.createAnalyser();
+        this.probeAnalyser.fftSize = 2048;
+        this.probeAnalyser.connect(this.destination);
+        const createGain = this.createGain.bind(this);
+        this.createGain = () => {
+          const gain = createGain();
+          const connect = gain.connect.bind(gain);
+          gain.connect = (target, ...options) => {
+            if (target === this.destination) { connect(this.probeAnalyser); return target; }
+            return connect(target, ...options);
+          };
+          return gain;
+        };
+        const createSource = this.createBufferSource.bind(this);
+        this.createBufferSource = () => { const source = createSource(); window.audioProbe.sources.push(source); return source; };
+      }
+    };
+  });
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  page.setDefaultTimeout(20_000);
+  page.on('pageerror', (error) => report.errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') report.errors.push(message.text()); });
+  const probe = () => page.evaluate(() => {
+    const contexts = window.audioProbe.contexts;
+    const audio = contexts.at(-1);
+    const data = new Float32Array(2048);
+    audio?.probeAnalyser.getFloatTimeDomainData(data);
+    return { contexts: contexts.length, state: audio?.state ?? null,
+      rms: Math.sqrt(data.reduce((sum, value) => sum + value * value, 0) / data.length),
+      booms: window.audioProbe.sources.filter((source) => Math.abs((source.buffer?.duration ?? 0) - 0.24) < 0.001).length };
+  });
+  try {
+    await page.goto(report.url); await page.bringToFront();
+    await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', undefined, { timeout: 120_000 });
+    assert.equal((await probe()).contexts, 0); report.checks.push('no AudioContext before gesture');
+    await page.locator('canvas').click({ position: { x: 700, y: 400 } });
+    await page.waitForFunction(() => window.audioProbe.contexts[0]?.state === 'running');
+    await page.waitForTimeout(350);
+    const active = await probe(); assert.equal(active.contexts, 1); assert.ok(active.rms > 0.0001);
+    report.active = active; report.checks.push('nonzero live audio output after real click');
+    const toggle = page.locator('.sound-toggle');
+    await toggle.focus(); await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'Son coupé' }).waitFor();
+    assert.equal((await probe()).state, 'suspended'); report.checks.push('keyboard mute');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Son activé' }).waitFor();
+    await page.waitForFunction(() => window.audioProbe.contexts[0]?.state === 'running');
+    await page.getByRole('slider', { name: 'Volume du feu' }).focus();
+    await page.keyboard.press('Home');
+    assert.equal((await probe()).state, 'suspended');
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('flame-lab:fire-audio:v1')));
+    assert.equal(stored.volume, 0.4); report.checks.push('keyboard volume, zero-volume silence, persistence');
+    await page.locator('canvas').focus(); await page.keyboard.press('6');
+    const before = (await probe()).booms;
+    await page.keyboard.down('Space'); await page.waitForTimeout(350);
+    await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight');
+    assert.equal((await probe()).booms, before + 1, 'held keyboard shot does not repeat');
+    await page.keyboard.up('Space'); await page.keyboard.down('Space'); await page.waitForTimeout(100); await page.keyboard.up('Space');
+    assert.equal((await probe()).booms, before + 2); report.checks.push('one boom per keyboard press');
+    const canvas = page.locator('canvas');
+    await canvas.click({ position: { x: 700, y: 400 } });
+    assert.equal((await probe()).booms, before + 3); report.checks.push('pointer shot');
+    await page.evaluate(() => window.__FLAME_CORE__.stop());
+    assert.equal((await probe()).state, 'suspended');
+    await page.waitForTimeout(350); assert.equal((await probe()).state, 'suspended');
+    await page.evaluate(() => window.__FLAME_CORE__.start());
+    await page.waitForFunction(() => window.audioProbe.contexts[0]?.state === 'running');
+    report.checks.push('immediate pause and same-context resume');
+    const other = await context.newPage(); await other.goto('about:blank'); await other.bringToFront();
+    await page.waitForFunction(() => document.hidden && window.audioProbe.contexts[0]?.state === 'suspended', undefined, { polling: 100 });
+    report.hidden = await page.evaluate(() => ({ visibility: document.visibilityState, state: window.audioProbe.contexts[0]?.state }));
+    await page.bringToFront();
+    await page.waitForFunction(() => !document.hidden && window.audioProbe.contexts[0]?.state === 'running');
+    await other.close(); report.checks.push('native tab hide and return');
+    await page.screenshot({ path: `${out}/desktop.png` });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await toggle.focus();
+    const box = await toggle.boundingBox();
+    assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= 375);
+    await page.screenshot({ path: `${out}/mobile.png` }); report.checks.push('375 px sound controls and keyboard focus');
+    await toggle.click();
+    const oldVolume = stored.volume;
+    await page.reload();
+    await page.getByRole('button', { name: 'Son coupé' }).waitFor();
+    assert.equal(await page.getByRole('slider', { name: 'Volume du feu' }).inputValue(), String(oldVolume));
+    assert.equal((await probe()).contexts, 0); report.checks.push('muted reload retains volume without context');
+    await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', undefined, { timeout: 120_000 });
+    await toggle.click(); await page.waitForFunction(() => window.audioProbe.contexts[0]?.state === 'running');
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
+    assert.equal((await probe()).state, 'suspended'); report.checks.push('pagehide handler suspension');
+    assert.deepEqual(report.errors, []);
+    report.result = 'PASS';
+  } catch (error) {
+    report.failureState = await page.evaluate(() => ({ visibility: document.visibilityState, state: window.audioProbe.contexts.at(-1)?.state })).catch(() => null);
+    report.result = 'FAIL'; report.failure = error.stack ?? String(error); process.exitCode = 1;
+  } finally {
+    await context.close(); await browser.close();
+    chrome.kill();
+    await new Promise((resolve) => { if (chrome.exitCode !== null) resolve(); else chrome.once('exit', resolve); });
+    await rm(profile, { recursive: true, force: true });
+    await writeFile(`${out}/report.json`, JSON.stringify(report, null, 2) + '\n');
+  }
+  console.log(JSON.stringify(report, null, 2));
+}

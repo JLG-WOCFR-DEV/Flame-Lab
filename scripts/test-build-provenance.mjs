@@ -23,7 +23,9 @@ try {
     await writeFile(join(fixtureRoot, name), '{}');
   }
   await writeFile(join(fixtureRoot, 'vite.config.ts'), '// fixture config identity\n');
-  await writeFile(join(fixtureRoot, 'index.html'), '<script type="module" src="/src/main.js"></script>');
+  for (const entry of ['index.html', 'legacy.html', 'core.html', 'next.html']) {
+    await writeFile(join(fixtureRoot, entry), '<script type="module" src="/src/main.js"></script>');
+  }
   await writeFile(join(fixtureRoot, 'src/main.js'),
     'import identity from "virtual:flame-lab-build-identity"; globalThis.fixture = identity;');
   const options = {
@@ -43,6 +45,16 @@ try {
   const recipe = buildRecipe(await resolveConfig(options, 'build', 'production', 'production'));
   const verify = () => verifyBuildManifest(fixtureRoot, outDir, recipe);
   const manifest = await verify();
+  assert.deepEqual(recipe.entries, ['core.html', 'index.html', 'legacy.html', 'next.html']);
+  for (const entry of recipe.entries) {
+    assert.ok(manifest.source.targets.includes(entry));
+    assert.ok(manifest.outputs.files.some((file) => file.path === entry));
+    const path = join(fixtureRoot, entry);
+    const original = await readFile(path, 'utf8');
+    await writeFile(path, original + '\n<!-- changed entry -->');
+    await assert.rejects(verify, /Sources différentes du build/);
+    await writeFile(path, original);
+  }
   const manifestPath = join(outDir, BUILD_MANIFEST_FILE);
   const originalManifest = await readFile(manifestPath, 'utf8');
   const mainChunk = manifest.outputs.files.find((file) => file.path.endsWith('.js'));
@@ -73,7 +85,7 @@ try {
   await rm(join(outDir, 'unexpected.js'));
 
   for (const [key, value] of [
-    ['base', '/'], ['mode', 'development'], ['tools', { node: 'other', vite: 'other' }],
+    ['entries', ['index.html']], ['base', '/'], ['mode', 'development'], ['tools', { node: 'other', vite: 'other' }],
     ['flags', { interactiveMaterialsEnabled: !recipe.flags.interactiveMaterialsEnabled }],
   ]) {
     await assert.rejects(() => verifyBuildManifest(fixtureRoot, outDir, {

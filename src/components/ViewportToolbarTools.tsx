@@ -1,12 +1,14 @@
 /**
  * Tool buttons for the unified viewport overlay. No GPU, no capture I/O.
  */
+import type { Ref,ReactNode } from 'react';
 import type { CameraBookmarkId, CameraBookmarksState } from '../workbench/cameraBookmarks';
 import { CAMERA_BOOKMARK_IDS } from '../workbench/cameraBookmarks';
 import { isPlanarMacDensifyEnabled } from '../simulation/planarDisplayBlit';
 import { PanelIcon } from './ControlPrimitives';
 
 export interface ViewportToolbarToolsProps {
+  audioControl?:ReactNode;
   isVolume: boolean;
   followEnabled: boolean;
   onFollowChange?: (enabled: boolean) => void;
@@ -18,9 +20,13 @@ export interface ViewportToolbarToolsProps {
   onApplyBookmark: (id: CameraBookmarkId) => void;
   onToggleFreeFly: () => void;
   onCapture: () => void;
+  exportMenuOpen?: boolean;
+  onExportMenu?: () => void;
+  exportButtonRef?: Ref<HTMLButtonElement>;
 }
 
 export function ViewportToolbarTools({
+  audioControl,
   isVolume,
   followEnabled,
   onFollowChange,
@@ -32,6 +38,9 @@ export function ViewportToolbarTools({
   onApplyBookmark,
   onToggleFreeFly,
   onCapture,
+  exportMenuOpen = false,
+  onExportMenu,
+  exportButtonRef,
 }: ViewportToolbarToolsProps) {
   return (
     <div className="viewport-camera-overlay__tools">
@@ -103,16 +112,22 @@ export function ViewportToolbarTools({
         </span>
       )}
       <button
+        ref={exportButtonRef}
         type="button"
+        className={isVolume ? 'viewport-camera-overlay__export' : undefined}
         data-tip={isVolume
-          ? 'Capture HQ : seed, pas, PNG ou flipbook'
+          ? 'Choisir une sortie'
           : 'PNG du canvas affiché (pas de densify)'}
-        aria-label={isVolume ? 'Capture haute qualité' : 'Exporter PNG'}
-        data-active={wizardOpen ? 'true' : 'false'}
-        onClick={onCapture}
+        aria-label={isVolume ? 'Exporter' : 'Exporter PNG'}
+        aria-expanded={isVolume ? exportMenuOpen : undefined}
+        aria-controls={isVolume ? 'viewport-export-menu' : undefined}
+        data-active={wizardOpen || exportMenuOpen ? 'true' : 'false'}
+        onClick={isVolume && onExportMenu ? onExportMenu : onCapture}
       >
         <PanelIcon name="camera" size={14} />
+        {isVolume && <span>Exporter</span>}
       </button>
+      {audioControl}
     </div>
   );
 }

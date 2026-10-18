@@ -1,3 +1,4 @@
+import { useTakeComparison, type TakeComparisonController } from './useTakeComparison';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   admitLookImageComparison,
@@ -23,6 +24,7 @@ import { downloadBlob, downloadJson } from '../utils/downloadBlob';
 import type { LookImageComparisonDialogResult } from '../components/LookImageComparisonDialog';
 
 export interface LookImageComparisonController {
+  takes: TakeComparisonController;
   busy: boolean;
   disabledReason: string | null;
   error: string | null;
@@ -51,6 +53,7 @@ export function useLookImageComparison(input: {
   operations: VolumeOperationController;
   viewportRef: MutableRefObject<VolumeFireViewportHandle | null>;
 }): LookImageComparisonController {
+  const takes = useTakeComparison(input);
   const metrics = useVolumeMetrics(input.metricsStore);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -233,6 +236,7 @@ export function useLookImageComparison(input: {
   }, []);
 
   return {
+    takes,
     busy,
     disabledReason,
     error,

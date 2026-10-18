@@ -21,6 +21,7 @@ import type { VolumeQualityProfile } from '../quality';
 import type { FlameVolumeMaterial } from '../render/FlameVolumetricLightingModel';
 import type { SurfaceEmitterCatalog } from '../SurfaceEmitterSampler';
 import type { EmitterLifecycleRuntime } from '../multiEmitter';
+import type { VolumeTemporalMeanNode } from '../render/VolumeTemporalMeanNode';
 import type { SurfaceMaterialAuthorState } from '../../interactions/materialPresets';
 
 /**
@@ -40,8 +41,17 @@ export type FlameVolumeMaterialHost = FlameVolumeMaterial & {
   steps: number;
   offsetNode: TslNode;
   flameSampleNode: TslNode;
+  flameOpticalNode: TslNode;
+  flameExtinctionGainNode: TslNode | null;
+  flameColorActive: boolean;
+  flameDetailActive: boolean;
+  flameOpticalActiveNode: TslNode;
+  flameDepthRefinementNode: TslNode;
+  flameBoundsMinNode: TslNode | null;
+  flameBoundsMaxNode: TslNode | null;
   scatteringNode: TslNode;
   scatteringEmissiveNode: TslNode;
+  flameReconstructedEmissionNode?: TslNode;
   flameCompositeMode: 'legacy' | 'transmittance';
   depthNode: TslNode | null;
 };
@@ -51,10 +61,16 @@ export interface VolumeRenderEmitterRecord {
 }
 
 export interface VolumeRenderHost {
+  uSteamActiveCount:TslNode;
+  steamAppearanceSlots:import('./volumeSteamAppearance').SteamAppearanceHost['steamAppearanceSlots'];
   profile: VolumeQualityProfile;
   controlsSnapshot: VolumeControls;
   renderer: THREE.WebGPURenderer;
+  studioRoom?: THREE.Mesh;
+  ambientLight?: THREE.AmbientLight;
+  hemiLight?: THREE.HemisphereLight;
   scene: THREE.Scene;
+  renderScene?: THREE.Scene;
   camera: THREE.Camera;
   textures: Texture[];
   materials: THREE.Material[];
@@ -66,7 +82,22 @@ export interface VolumeRenderHost {
   gridZ: number;
   keyLight: THREE.Light;
   emitters: Map<string, VolumeRenderEmitterRecord>;
+  emitterSceneRevision: number;
+  getVoxelCoord(index: TslNode): TslNode;
+  coordToUVW(coord: TslNode): TslNode;
 
+  flameDebugView?: 'flame' | 'vorticity' | null;
+  flameA: THREE.Texture;
+  uFlameEnabled: TslNode;
+  uFlameOpticalActive: TslNode;
+  uFlameOpacity: TslNode;
+  uFlameBrightness: TslNode;
+  uFlameReconstruction: TslNode;
+  uFlameCameraForwardDepth: TslNode;
+  flameRenderOptions?: import('../flameOptics').FlameRenderOptions;
+  flameFieldReady?: boolean;
+  uFlameViewRange: TslNode;
+  uVorticityViewRange: TslNode;
   velocityA: THREE.Texture;
   pressureA: THREE.Texture;
   divergence: THREE.Texture;
@@ -79,6 +110,7 @@ export interface VolumeRenderHost {
 
   blackbodyLutTexture: THREE.DataTexture | null;
   blueNoiseTexture: THREE.DataTexture | null;
+  flameDetailNoiseTexture: THREE.Data3DTexture | null;
   volumeMaterial: FlameVolumeMaterialHost | null;
   volumeMesh: THREE.Mesh | null;
   volumeShadowMesh: THREE.Mesh | null;
@@ -87,7 +119,7 @@ export interface VolumeRenderHost {
   volumePass: TslPassNode | null;
   blurredVolumePass: TslNode | null;
   bloomPass: TslBloomNode | undefined;
-  temporalPass: TslNode | undefined;
+  temporalPass: VolumeTemporalMeanNode | undefined;
   sharpenPass: TslNode | undefined;
   lastPostState: string;
 
@@ -100,6 +132,7 @@ export interface VolumeRenderHost {
   uEmptySpaceDensityScatter: TslNode;
   uEmptySpaceDensityEmissive: TslNode;
   uRenderFrameIndex: TslNode;
+  uTemporalJitter: TslUniform;
   uKeyLightPosition: TslNode;
   uShadowAbsorption: TslNode;
   uShadowAmbient: TslNode;
@@ -112,6 +145,14 @@ export interface VolumeRenderHost {
   uFireBlackbodyTemperature: TslNode;
   uFireBlackbodyMix: TslNode;
   uFireIntensity: TslNode;
+  uVolumeEmissionGain: TslNode;
+  uFlameDetail: TslUniform;
+  uTime: TslUniform;
+  uEmissionGamma: TslUniform;
+  uFlameBlueStrength: TslUniform;
+  uFlameBlueColor: TslUniform;
+  uSootStrength: TslUniform;
+  uSootAbsorption: TslUniform;
   uFireGlowSpread: TslNode;
   uSaturation: TslNode;
   uFireHue: TslNode;
@@ -135,9 +176,12 @@ export type EngineAny = any;
 export type VolumePrimitiveEmitterShape = 'sphere' | 'box' | 'cylinder' | 'cone' | 'torus';
 
 export interface VolumeEmitterWindSlot {
+  floorBurstEllipse?:{value:{set:(x:number,z:number,rx:number,rz:number)=>void}};
+  floorBurstGain?:{value:number};
   centerRadius: { value: { set: (x: number, y: number, z: number, w: number) => void } };
   velocityStrength: { value: { set: (x: number, y: number, z: number, w: number) => void } };
   emissionInject?: { value?: { set: (x: number, y: number, z: number) => void } };
+  surfaceLocalSeed?: { value: number };
   activity: { value: number };
 }
 
@@ -152,6 +196,7 @@ export interface VolumeEmitterRecord {
   selectedPrimitiveIds: string[];
   material: SurfaceMaterialAuthorState;
   settings: VolumeEmitterSettings;
+  woodVfxState?: import('../../interactions/woodVfxSource').WoodVfxState | null;
   lifecycle: VolumeEmitterLifecycleState;
   envelope: number;
   state?: VolumeEmitterLifecycleState;
@@ -164,6 +209,11 @@ export interface VolumeEmitterRecord {
   worldBounds: THREE.Box3;
   worldBoundsSize: THREE.Vector3;
   worldBoundsCenter: THREE.Vector3;
+  emissionLocalBounds: THREE.Box3;
+  emissionWorldBounds: THREE.Box3;
+  emissionWorldCenter: THREE.Vector3;
+  emissionWorldSize: THREE.Vector3;
+  emissionRadius: number;
   previousPosition: THREE.Vector3;
   velocity: THREE.Vector3;
   speed: number;
@@ -185,6 +235,8 @@ export interface VolumeEmitterRecord {
   uEnvelope?: TslNode;
   uSpeed?: TslNode;
   uMotionBoost?: TslNode;
+  uWoodEmissionGains?: TslNode;
+  uWoodDoseScale?: TslNode;
 }
 
 export interface VolumeCreateEmitterRecordOptions {
@@ -253,6 +305,8 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   domainMinimum: THREE.Vector3;
   domainMaximum: THREE.Vector3;
   domainPressureDirty: boolean;
+  curlNoiseDirty: boolean;
+  computeCurlNoisePass: EngineAny;
   domainMetricKey: string;
   snapshotPromise: Promise<unknown> | null;
   snapshotCaptureInProgress: boolean;
@@ -279,10 +333,36 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionPickPoint: THREE.Vector3;
   interactionPickBoxPoint: THREE.Vector3;
   interactiveMaterialsEnabled: boolean;
+  breathSerial:number;
+  burstProcessedTick:number;
+  challengeRun:import('../../challenges/challengeModel').ChallengeRun|null;
+  challengeSerial:number;
+  prepareChallenge(id:import('../../challenges/challengeModel').ChallengeId):boolean;
+  beginChallenge():boolean;
+  getChallengeState():import('../../challenges/challengeModel').ChallengeRun|null|undefined;
+  advanceChallengeStep():void;
+  bakeCaptureInProgress?:boolean;
+  burstPreparation?:Promise<boolean>|null;
+  burstPreparedPool?:import('../../interactions/interactionParticlePool').InteractionParticlePoolModel|null;
+  prepareBurstInteraction():Promise<boolean>;
+  burstAvailability(id:string):import('./volumeBurstOps').BurstAvailability;
+  triggerBurst(id:string):VolumeEmitterSceneInfo;
+  advanceBurstStep():void;
+  breathPreparation?:Promise<boolean>|null;
+  prepareBreathInteraction():Promise<boolean>;
+  pickBreathTarget(x:number,y:number,anchor?:readonly [number,number,number]):import('../../interactions/interactionStroke').VolumeInteractionHit|null;
+  queueBreathImpulse(input:import('../../interactions/breathGesture').BreathImpulseRequest):import('../../interactions/breathGesture').BreathOutcome;
+  queueSelectionBreath(settings:import('../../interactions/interactionStroke').VolumeInteractionSettings):import('../../interactions/breathGesture').BreathOutcome;
+  waterSteam?: import('../../interactions/waterSteam').WaterSteamState | null;
   fuelReactionActive: boolean;
   combustFuelPass: EngineAny;
+  commitAdvectedDyePass: EngineAny;
   interactionStrokeQueue: import('../../interactions/interactionStroke').InteractionStrokeV1[];
   interactionSustainStroke: import('../../interactions/interactionStroke').InteractionStrokeV1 | null;
+  matchInteraction: import('../../interactions/matchProximity').MatchInteractionState | null;
+  matchPresentation: import('../MatchFlamePresentation').MatchFlamePresentation | null;
+  matchPreparation: Promise<boolean> | null;
+  flamethrowerGesture: import('../../interactions/flamethrowerGesture').FlamethrowerGesture | null;
   interactionSustainParticleAt: number;
   interactionCapsuleAttribute: THREE.StorageBufferAttribute | null;
   interactionCapsuleStorage: EngineAny;
@@ -291,7 +371,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionVelocityCommitPass: EngineAny;
   interactionVelocityPending: boolean;
   uInteractionCapsuleCount: TslNode | null;
-  createInteractionResolvePass: ((capsules: EngineAny, count: TslNode) => EngineAny) | null;
+  createInteractionResolvePass: ((capsules: EngineAny, count: TslNode, directional?: boolean) => EngineAny) | null;
   createInteractionVelocityPasses: ((
     capsules: EngineAny,
     count: TslNode,
@@ -303,6 +383,7 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionCapsuleReleaseCount: number;
   interactionCapsuleDispatchCount: number;
   interactionCapsuleAppliedPointCount: number;
+  ambientEmberStates: Map<string, import('../../interactions/ambientEmbers').AmbientEmberState>;
   interactionParticlePool: import('../../interactions/interactionParticlePool').InteractionParticlePoolModel | null;
   interactionParticleGeometry: THREE.BufferGeometry | null;
   interactionParticleMaterial: THREE.MeshBasicMaterial | null;
@@ -320,7 +401,15 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   interactionWarmupGeneration: number;
   interactionWarmupPromise: Promise<import('./volumeInteractionOps').VolumeInteractionCapsuleState> | null;
   floorStain: import('../../interactions/floorStainModel').FloorStainModel | null;
+  interactionFillLight: THREE.PointLight | null;
   floorStainTexture: THREE.DataTexture | null;
+  floorFilmPresentation: import('../floorFilmPresentation').FloorFilmPresentation | null;
+  woodVfxPresentation?: import('../woodVfxPresentation').WoodVfxPresentation | null;
+  floorFilmEmissionData: Uint8Array | null;
+  floorFilmEmissionTexture: THREE.DataTexture | null;
+  floorFilmResolvePass: EngineAny;
+  floorFilmInteractionResolvePass: EngineAny;
+  createFloorFilmResolvePass: ((film: THREE.DataTexture, capsules?: EngineAny, count?: TslNode | null, directional?: boolean) => EngineAny) | null;
   floor: THREE.Mesh | null;
   surfaceSampleCapacity: number;
   totalSurfaceSampleCount: number;
@@ -438,11 +527,45 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   diagnosticVelocityImpulsePass: EngineAny;
   dyeReadNode: TslTexture3DNode;
   pressureB: EngineAny;
+  flameOptions?: import('./volumeFlameOps').FlameRuntimeOptions;
+  flameRenderOptions?: import('../flameOptics').FlameRenderOptions;
+  flameFieldReady?: boolean;
+  clearFlamePass?: EngineAny;
+  advectFlamePass?: EngineAny;
+  finalizeFlamePass?: EngineAny;
+  flameOutputsPass?: EngineAny;
+  flameOutputsFinalizePass?: EngineAny;
+  flamePostEmissionFusionEnabled?: boolean;
+  flameBoundsFusionEnabled?: boolean;
+  advectDyeFlameBoundsPass?: EngineAny;
+  flameShredPass?: EngineAny;
+  flameShredCommitPass?: EngineAny;
+  flameExpansionPass?: EngineAny;
+  flameExpansionCommitPass?: EngineAny;
+  clearFlameBoundsPass?: EngineAny;
+  reduceFlameBoundsPass?: EngineAny;
+  finalizeFlameBoundsPass?: EngineAny;
   advectVelocityPass: EngineAny;
+  advectVelocityForcePass?: EngineAny;
+  advectVelocityDirectionalPass?: EngineAny;
+  advectVelocityForceDirectionalPass?: EngineAny;
+  resolveDirectionalEmissionPass?: EngineAny;
+  interactionDirectionalResolvePass?: EngineAny;
+  floorFilmDirectionalResolvePass?: EngineAny;
+  floorFilmInteractionDirectionalResolvePass?: EngineAny;
+  directionalSourceSlots: import('./volumeDirectionalSourceOps').DirectionalSourceHost['directionalSourceSlots'];
+  uDirectionalSourceActiveCount: TslNode;
+  directionalOriginScratch: THREE.Vector3;
+  directionalDirectionScratch: THREE.Vector3;
   resolveEmissionPass: EngineAny;
   jacobiAB: EngineAny;
   jacobiBA: EngineAny;
+  authoredFlowForces: import('../authoredFlowForces').AuthoredFlowForce[];
+  transientFlowForces?: import('../transientFlowForce').TransientFlowForce[];
+  authoredFlowForceSlots: import('./volumeFlowForceOps').FlowForceHost['authoredFlowForceSlots'];
+  uFlowForceActiveCount: EngineAny;
   uDt: { value: number };
+  uFloorFilmLift: { value: number };
   uTurbulence: { value: number };
   simulationBatches: {
     maintenance: EngineAny[];
@@ -497,14 +620,30 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   getCollisionCacheStatus(...args: EngineAny[]): EngineAny;
   isSelectedRigidCollisionRecord(...args: EngineAny[]): boolean;
   pickInteractionTarget(clientX: number, clientY: number): import('../../interactions/interactionStroke').VolumeInteractionHit | null;
+  projectInteractionPreview(hit: import('../../interactions/interactionStroke').VolumeInteractionHit, radius: number): import('../../interactions/interactionPreview').InteractionPreviewProjection | null;
+  getInteractionSelectionPoint(emitterId: string, radius: number): readonly [number, number, number] | null;
+  resetSceneInteractionFeedback(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   getInteractionCapsuleState(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   clearInteractionCapsuleBuffer(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   prepareInteractiveMaterials(): Promise<import('./volumeInteractionOps').VolumeInteractionCapsuleState>;
+  prepareMatchSource(): Promise<boolean>;
+  getMatchPlaneBounds(): {minimum:number; maximum:number; initial:number};
+  pickMatchPlane(clientX:number,clientY:number,height:number): import('../../interactions/interactionStroke').VolumeInteractionHit | null;
+  setMatchSource(point:readonly [number,number,number] | null,radius?:number): boolean;
+  advanceMatchSource(delta:number): void;
+  updateMatchPresentation(): void;
+  resetMatchSource(): void;
   clearInteractionParticlePool(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   discardInteractionCapsules(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   consumeInteractionCapsules(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
   resetInteractionParticles(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  configureAmbientEmbers(controls: VolumeControls): void;
+  advanceAmbientEmbers(deltaSeconds: number, controls: VolumeControls): void;
+  captureAmbientEmberPresentation(): import('./volumeAmbientEmberOps').AmbientEmberPresentation;
+  restoreAmbientEmberPresentation(saved: import('./volumeAmbientEmberOps').AmbientEmberPresentation): void;
   updateInteractionParticles(deltaSeconds: number): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  advanceVisualFloorFilm(deltaSeconds: number): void;
+  prepareFloorFilmGasEmission(): boolean;
   emitInteractionParticles(
     stroke: import('../../interactions/interactionStroke').InteractionStrokeV1,
   ): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
@@ -514,7 +653,8 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   ): import('./volumeInteractionOps').VolumeInteractionCapsuleState & {
     outcome: import('./volumeInteractionOps').QueueInteractionStrokeOutcome;
   };
-  releaseInteractionSustain(): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  releaseInteractionSustain(options?: { immediate?: boolean }): import('./volumeInteractionOps').VolumeInteractionCapsuleState;
+  prepareWaterSteamStep(dt:number):void;
 
   allocateEmitterSlot(): number;
   createEmitterId(): string;
@@ -547,6 +687,12 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
   sanitizeEmitterName(name: unknown, fallback?: string): string;
   createUniqueEmitterName(sourceName: string): string;
   renameEmitter(emitterId: string, name: string): VolumeEmitterSceneInfo;
+  setEmitterWorldTransform(input?: {
+    emitterId?: string | null;
+    position?: readonly [number, number, number];
+    scale?: readonly [number, number, number];
+    quaternion?: readonly [number, number, number, number];
+  }): boolean;
   duplicateEmitter(emitterId: string): Promise<VolumeEmitterSceneInfo>;
   removeEmitter(emitterId: string): VolumeEmitterSceneInfo;
   selectEmitter(emitterId: string): VolumeEmitterSceneInfo;
@@ -582,10 +728,15 @@ export interface VolumeEngineCoreHost extends VolumeRenderHost {
     record: VolumeEmitterRecord,
     options?: { force?: boolean },
   ): void;
-  updateEmitterUniforms(record: VolumeEmitterRecord): void;
-  updateAllEmitterUniforms(): void;
+  updateEmitterUniforms(record: VolumeEmitterRecord,time?:number): void;
+  updateAllEmitterUniforms(time?: number): void;
   processEmitterTimeline(controls: VolumeControls, nextTime: number): void;
   resetEmitterTimelineState(): void;
+  prepareAuthoredFloorFilms(): void;
+  getFloorFilmDomain(): import('../../interactions/floorStainModel').FloorStainDomain;
+  igniteAuthoredFloorFilm(record: VolumeEmitterRecord): void;
+  stopAuthoredFloorFilm(record: VolumeEmitterRecord): void;
+  observeAuthoredFloorFilm(record: VolumeEmitterRecord): 'cold' | 'active' | 'spent' | 'unavailable' | undefined;
   stopScriptedRigidMotion(options?: { restoreBase?: boolean; announce?: boolean }): void;
 
   captureCollisionDiagnosticInput(): Promise<EngineAny>;

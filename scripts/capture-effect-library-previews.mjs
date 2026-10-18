@@ -1,299 +1,267 @@
 #!/usr/bin/env node
-/**
- * Explicit Electron stills for the effect library. Off the per-frame loop:
- * apply each catalog card, wait simulated time after reset, pause, canvas.toBlob,
- * recrop/encode WebP. Not frozen-look-image-pair and not a Windows/NVIDIA gate.
- */
+/** Explicit engine bake, fixed steps and cameras. No normal-frame readbacks. */
+import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mkdir, mkdtemp, readFile, rm, writeFile, copyFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
+import { EFFECT_LIBRARY, EFFECT_LIBRARY_PREVIEW_CAPTURE } from '../src/workbench/effectLibrary.ts';
+import { EFFECT_LIBRARY_RECIPES } from './effect-library-recipes.mjs';
+import { EFFECT_RECIPE_FRAMING } from '../src/workbench/effectRecipeFraming.ts';
+import { verifyCurrentDesktopBuild, verifyRendererForCampaign, finishCampaignBuildVerification } from './build-provenance/preflight.mjs';
 
-const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = resolve(rootDir, 'public/effect-library');
-
-const {
-  EFFECT_LIBRARY,
-  EFFECT_LIBRARY_PREVIEW_CAPTURE,
-} = await import(pathToFileURL(resolve(rootDir, 'src/workbench/effectLibrary.ts')).href);
-
-async function captureWebGpuPng(window) {
-  return window.evaluate(async () => {
-    const canvas = document.querySelector('canvas.flame-canvas');
-    if (!(canvas instanceof HTMLCanvasElement)) {
-      throw new Error('canvas.flame-canvas introuvable.');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const verified = await verifyCurrentDesktopBuild(root);
+const artifacts = resolve(root, 'artifacts/quality-2026-09-19/photoshoots', verified.identity.buildId.slice(0, 16));
+const staging = join(artifacts, 'optimized');
+await mkdir(staging, { recursive: true });
+const userData = await mkdtemp(join(tmpdir(), 'flame-library-'));
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const baseConfigSha256 = sha(await readFile(join(root, 'src/components/volumeControlConfig.ts')));
+const onlyArg = process.argv.find((arg) => arg.startsWith('--only='));
+const onlyIds = onlyArg ? onlyArg.slice('--only='.length).split(',').filter(Boolean) : null;
+const missingMedia = new Set();
+const bootstrapMediaWarnings = [];
+if(process.argv.includes('--bootstrap-media')) {
+  assert.deepEqual(onlyIds,['bougie'],'This bootstrap may create only the new Bougie media.');
+  for(const id of onlyIds) {
+    assert.ok(EFFECT_LIBRARY.some(entry=>entry.id===id),'Unknown bootstrap recipe.');
+    for(const suffix of['.webp','-atlas.webp']) {
+      try { await readFile(join(root,'public/effect-library',id+suffix)); }
+      catch(error) { if(error.code!=='ENOENT')throw error;missingMedia.add(`/effect-library/${id}${suffix}`); }
     }
-    const blob = await new Promise((resolveBlob, rejectBlob) => {
-      canvas.toBlob((result) => {
-        if (result) resolveBlob(result);
-        else rejectBlob(new Error('canvas.toBlob a renvoyé null.'));
-      }, 'image/png');
-    });
-    const buffer = new Uint8Array(await blob.arrayBuffer());
-    if (buffer.byteLength < 256) {
-      throw new Error('PNG WebGPU trop petit pour une vignette utile.');
-    }
-    let binary = '';
-    for (const byte of buffer) binary += String.fromCharCode(byte);
-    return btoa(binary);
-  });
+  }
 }
-
-async function encodeThumbnail(window, pngBase64, category) {
-  return window.evaluate(async ({ pngBase64: source, width, height, mimeType, category: kind }) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${source}`;
-    await image.decode();
-    const srcW = image.naturalWidth;
-    const srcH = image.naturalHeight;
-    const probe = document.createElement('canvas');
-    probe.width = srcW;
-    probe.height = srcH;
-    const probeContext = probe.getContext('2d', { willReadFrequently: true });
-    if (!probeContext) throw new Error('Canvas2D indisponible pour le recadrage.');
-    probeContext.drawImage(image, 0, 0);
-    const pixels = probeContext.getImageData(0, 0, srcW, srcH).data;
-    const lumas = [];
-    for (let y = 0; y < srcH; y += 2) {
-      for (let x = 0; x < srcW; x += 2) {
-        const index = (y * srcW + x) * 4;
-        lumas.push(0.2126 * pixels[index] + 0.7152 * pixels[index + 1] + 0.0722 * pixels[index + 2]);
-      }
-    }
-    lumas.sort((a, b) => a - b);
-    const background = lumas[Math.floor(lumas.length * 0.35)] ?? 0;
-    const lumaCut = background + (kind === 'smoke' ? 7 : 14);
-    const chromaMin = kind === 'smoke' ? 10 : 16;
-    let minX = srcW;
-    let minY = srcH;
-    let maxX = 0;
-    let maxY = 0;
-    let hits = 0;
-    for (let y = 0; y < srcH; y += 2) {
-      for (let x = 0; x < srcW; x += 2) {
-        const index = (y * srcW + x) * 4;
-        const red = pixels[index];
-        const green = pixels[index + 1];
-        const blue = pixels[index + 2];
-        const luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-        const chroma = Math.max(red, green, blue) - Math.min(red, green, blue);
-        if (luma <= lumaCut && chroma <= chromaMin) continue;
-        hits += 1;
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-    }
-    const ratio = width / height;
-    let sx;
-    let sy;
-    let cropW;
-    let cropH;
-    if (hits < 48) {
-      cropW = Math.max(1, Math.floor(srcW * 0.4));
-      cropH = Math.max(1, Math.floor(cropW / ratio));
-      sx = Math.max(0, Math.floor((srcW - cropW) * 0.55));
-      sy = Math.max(0, Math.min(srcH - cropH, Math.floor((srcH - cropH) * 0.62)));
-    } else {
-      const padX = Math.floor((maxX - minX) * 0.32) + 12;
-      const padY = Math.floor((maxY - minY) * 0.4) + 16;
-      minX = Math.max(0, minX - padX);
-      minY = Math.max(0, minY - padY);
-      maxX = Math.min(srcW - 1, maxX + padX);
-      maxY = Math.min(srcH - 1, maxY + padY);
-      cropW = maxX - minX + 1;
-      cropH = maxY - minY + 1;
-      if (cropW / cropH < ratio) {
-        const nextW = Math.min(srcW, Math.ceil(cropH * ratio));
-        minX = Math.max(0, Math.min(srcW - nextW, minX - Math.floor((nextW - cropW) / 2)));
-        cropW = nextW;
-      } else {
-        const nextH = Math.min(srcH, Math.ceil(cropW / ratio));
-        minY = Math.max(0, Math.min(srcH - nextH, minY - Math.floor((nextH - cropH) / 2)));
-        cropH = nextH;
-      }
-      sx = minX;
-      sy = minY;
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas2D indisponible pour l’encodage WebP.');
-    context.drawImage(image, sx, sy, cropW, cropH, 0, 0, width, height);
-    const blob = await new Promise((resolveBlob, rejectBlob) => {
-      canvas.toBlob((result) => {
-        if (result) resolveBlob(result);
-        else rejectBlob(new Error('toBlob WebP a renvoyé null.'));
-      }, mimeType, 0.88);
-    });
-    const buffer = new Uint8Array(await blob.arrayBuffer());
-    let binary = '';
-    for (const byte of buffer) binary += String.fromCharCode(byte);
-    return {
-      mimeType: blob.type,
-      byteLength: buffer.byteLength,
-      base64: btoa(binary),
-    };
-  }, {
-    pngBase64,
-    width: EFFECT_LIBRARY_PREVIEW_CAPTURE.width,
-    height: EFFECT_LIBRARY_PREVIEW_CAPTURE.height,
-    mimeType: EFFECT_LIBRARY_PREVIEW_CAPTURE.mimeType,
-    category,
-  });
-}
-
-await mkdir(outDir, { recursive: true });
-let electronApp;
-let exitCode = 1;
-
+let app;
 try {
-  electronApp = await electron.launch({ args: ['.'], cwd: rootDir, timeout: 30_000 });
-  const window = await electronApp.firstWindow({ timeout: 30_000 });
-  const rendererErrors = [];
-  window.on('console', (message) => {
-    if (message.type() === 'error') rendererErrors.push(message.text().slice(0, 400));
-  });
-  window.on('pageerror', (error) => rendererErrors.push(error.message.slice(0, 400)));
-
-  await window.waitForURL((url) => url.protocol === 'flame-lab:', { timeout: 20_000 });
-  await window.waitForFunction(() => Boolean(window.__FLAME_LAB_TEST_API__), null, {
-    timeout: 20_000,
-  });
-  await window.evaluate(() => window.__FLAME_LAB_TEST_API__.waitUntilReady(120_000));
-  await window.evaluate(() => window.__FLAME_LAB_TEST_API__.setQuality('safe'));
-  await window.locator('.flame-canvas').waitFor({ state: 'visible', timeout: 15_000 });
-  await window.getByRole('button', { name: 'Cadrage par défaut' }).click({ timeout: 8_000 }).catch(() => undefined);
-
-  const entries = [];
-  for (const effect of EFFECT_LIBRARY) {
-    const clicked = await window.evaluate((label) => {
-      const button = [...document.querySelectorAll('button.volume-fx-card')]
-        .find((node) => node.getAttribute('aria-label')?.startsWith(`${label},`));
-      if (!(button instanceof HTMLButtonElement)) return false;
-      button.click();
-      return true;
-    }, effect.label);
-    if (!clicked) {
-      throw new Error(`Carte bibliothèque introuvable pour ${effect.id}.`);
+  app = await electron.launch({ args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'], cwd: root,
+    env: { ...process.env, FLAME_LAB_VALIDATION_USER_DATA_DIR: userData }, timeout: 30000 });
+  const page = await app.firstWindow();
+  // An explicit QA quality query suppresses the automatic welcome scene,
+  // which would otherwise replace the library during its first click.
+  await page.goto('flame-lab://app/legacy.html?quality=safe');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 1200));
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if(message.type()!=='error')return;
+    const url=message.location().url;
+    let path;try { path=new URL(url).pathname; }catch { path=''; }
+    // The first shoot of a new card necessarily starts without its image.
+    // Allow only those preflight-confirmed missing files and retain the warning.
+    if(missingMedia.has(path)&&/^Failed to load resource:/.test(message.text())) {
+      bootstrapMediaWarnings.push({url,message:message.text()});return;
     }
-
-    const holdSeconds = effect.category === 'smoke'
-      ? EFFECT_LIBRARY_PREVIEW_CAPTURE.smokeSimulatedSeconds
-      : EFFECT_LIBRARY_PREVIEW_CAPTURE.simulatedSeconds;
-
-    await window.waitForFunction(() => (
-      Number(window.__FLAME_LAB_TEST_API__?.getRuntimeHealth()?.activeEmitterSlots ?? 0) > 0
-    ), null, { timeout: 20_000 });
-
-    const holdResult = await window.evaluate(async (holdSeconds) => {
+    errors.push(message.text());
+  });
+  await page.waitForFunction(() => !!window.__FLAME_LAB_TEST_API__);
+  await page.evaluate(() => window.__FLAME_LAB_TEST_API__.waitUntilReady(120000));
+  const skip=page.getByRole('button',{name:'Passer',exact:true});if(await skip.count())await skip.click();
+  await page.keyboard.press('Meta+k');
+  await page.getByRole('searchbox',{name:'Rechercher une commande'}).fill('Mode Expert');
+  await page.getByRole('option').filter({hasText:'Mode Expert'}).click();
+  await verifyRendererForCampaign(page, verified);
+  await page.evaluate(() => window.__FLAME_LAB_TEST_API__.setQuality('safe'));
+  // Resize the actual renderer via its existing ResizeObserver, with a square camera.
+  await page.addStyleTag({ content: '.viewport-shell { width:1024px!important; height:1024px!important; min-height:1024px!important; flex:none!important; border:0!important; padding:0!important; }' });
+  const entries = [];
+  const only = process.argv.includes('--first')
+    ? EFFECT_LIBRARY.slice(0, 1)
+    : onlyIds
+      ? EFFECT_LIBRARY.filter((effect) => onlyIds.includes(effect.id))
+      : EFFECT_LIBRARY;
+  assert.ok(only.length > 0, 'Aucun effet à capturer.');
+  if(onlyIds)assert.deepEqual(only.map(effect=>effect.id).toSorted(),onlyIds.toSorted(),'Capture selection must exactly match --only.');
+  const untouchedMedia=[];
+  if(onlyIds)for(const effect of EFFECT_LIBRARY.filter(effect=>!onlyIds.includes(effect.id))) {
+    for(const suffix of['.webp','-atlas.webp']) {
+      const path=join(root,'public/effect-library',effect.id+suffix);
+      untouchedMedia.push({path,sha256:sha(await readFile(path))});
+    }
+  }
+  for (const effect of only) {
+    const recipe = EFFECT_LIBRARY_RECIPES[effect.id];
+    // A smoke/preset card intentionally keeps the user's current object.
+    // A catalogue shoot must instead start empty, otherwise it inherits the
+    // preceding card's torch or logs and no longer represents this recipe.
+    const outer=page.getByRole('button',{name:/^Afficher la bibliothèque,/});if(await outer.count())await outer.click();
+    const remove=page.locator('.emitter-instance-list').getByRole('button',{name:'Retirer',exact:true});
+    while(await remove.count()) {
+      const count=await remove.count();await remove.first().click();
+      await page.waitForFunction(count=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters.length===count-1,count);
+    }
+    assert.equal(await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters.length),0);
+    const reopen = page.getByRole('button', { name: 'Ouvrir la bibliothèque', exact: true });
+    if (await reopen.count()) await reopen.click();
+    const effects=page.getByRole('radio',{name:'Effets',exact:true});if(await effects.count())await effects.check();
+    await page.locator('.volume-fx-card').filter({ hasText: effect.label }).first().click();
+    await page.waitForFunction(id => {const api=window.__FLAME_LAB_TEST_API__,s=api.getState();return s.status.phase==='ready'&&!s.sceneBusy
+      &&!document.querySelector('.volume-loading-preview')&&api.getRuntimeHealth().activeEmitterSlots===1
+      &&(id!=='bougie'||s.emitterScene.emitters.some(e=>e.id==='effect-bougie-v1'));},effect.id,{timeout:120000});
+    await page.getByRole('button',{name:'Ouvrir la bibliothèque',exact:true}).waitFor();
+    const emitted=await page.evaluate(()=>window.__FLAME_LAB_TEST_API__.getState().emitterScene.emitters);
+    assert.equal(emitted.length,1,'One isolated source per catalogue recipe.');
+    assert.equal(emitted[0].model.source,EFFECT_RECIPE_FRAMING[effect.id]?.reference?'imported':'ground-flame','Reject an inherited source.');
+    await page.evaluate(()=>new Promise(resolve=>{let n=6;const tick=()=>--n?requestAnimationFrame(tick):resolve();requestAnimationFrame(tick);}));
+    await page.evaluate((recipe) => {
       const api = window.__FLAME_LAB_TEST_API__;
-      const sleep = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms));
-      const readSeconds = () => Number(api.getRuntimeHealth()?.simulatedSeconds ?? 0);
-      const waitFrozen = async (timeoutMs) => {
-        let previous = readSeconds();
-        let stable = 0;
-        const deadline = performance.now() + timeoutMs;
-        while (performance.now() < deadline) {
-          await sleep(70);
-          const current = readSeconds();
-          if (Math.abs(current - previous) < 1e-4) {
-            stable += 1;
-            if (stable >= 4) return current;
-          } else {
-            stable = 0;
-          }
-          previous = current;
-        }
-        return readSeconds();
+      api.setVolumeControls({ paused: true, qualityPolicy: 'fixed', adaptiveSimulationQuality: false,
+        simulationQuality: 1, simulationSpeed: 1, raySteps: 128, renderScale: 1,
+        temporalDenoise: false, showFloorGrid: false, showDomainBounds: false,
+        showWorldAxes: false, showEmitterWireframe: false, cameraFollowEmitter: false });
+      api.applyVolumeCameraPose({ position: recipe.position, target: recipe.target, fov: recipe.fov, freeFly: false });
+    }, recipe);
+    await page.waitForFunction(()=>{const h=window.__FLAME_LAB_TEST_API__.getRuntimeHealth();return h.raySteps===128&&h.renderScale===1;},null,{timeout:10000});
+    await writeFile(join(artifacts, `${effect.id}-runtime-before.json`), JSON.stringify(await page.evaluate(() => ({ health: window.__FLAME_LAB_TEST_API__.getRuntimeHealth(), state: window.__FLAME_LAB_TEST_API__.getState(), debug: window.__FLAME_LAB_TEST_API__.dumpDebugSnapshot() })), null, 2));
+    const dimensions = await page.locator('canvas.flame-canvas').evaluate((canvas) => [canvas.width, canvas.height]);
+    assert.deepEqual(dimensions, [1024, 1024], 'Actual GPU renderer must be 1024² (no stretched master).');
+    if (process.argv.includes('--reference')) {
+      await page.evaluate(() => window.__FLAME_LAB_TEST_API__.setVolumeControls({ paused: false }));
+      await page.waitForFunction(() => window.__FLAME_LAB_TEST_API__.getRuntimeHealth().simulatedSeconds >= 3, null, { timeout: 120000 });
+      await page.screenshot({ path: join(artifacts, `${effect.id}-runtime-3s.png`) });
+      continue;
+    }
+    // Capture the standard export anchors in-process. Electron's custom scheme
+    // does not expose these blob downloads through Playwright's download event.
+    await page.evaluate(() => {
+      window.__shootDownloads = [];
+      window.__shootListener = (event) => {
+        const anchor = event.target;
+        if (!(anchor instanceof HTMLAnchorElement) || !anchor.download) return;
+        event.preventDefault();
+        const name = anchor.download;
+        window.__shootDownloads.push(fetch(anchor.href).then((r) => r.blob()).then((blob) => new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve({ name, base64: String(reader.result).split(',')[1] });
+          reader.readAsDataURL(blob);
+        })));
       };
-
-      const before = readSeconds();
-      const rewindDeadline = performance.now() + 8_000;
-      let rewound = false;
-      while (performance.now() < rewindDeadline) {
-        if (readSeconds() + 0.05 < before) {
-          rewound = true;
-          break;
-        }
-        await sleep(40);
-      }
-      api.setVolumeControls({ paused: false, emissionEnabled: true });
-      await sleep(80);
-      const origin = readSeconds();
-      const target = origin + holdSeconds;
-      const playDeadline = performance.now() + 90_000;
-      while (performance.now() < playDeadline) {
-        if (readSeconds() >= target - 0.04) break;
-        await sleep(80);
-      }
-      const simulatedSeconds = readSeconds();
-      if (simulatedSeconds < target - 0.08) {
-        throw new Error(`Hold simulé non atteint (${simulatedSeconds.toFixed(2)} < ${target.toFixed(2)}).`);
-      }
-      api.setVolumeControls({
-        paused: true,
-        showDomainBounds: false,
-        showWorldAxes: false,
-        showEmitterMeshes: false,
-        showEmitterWireframe: false,
-        diagnosticGrid: false,
-      });
-      await waitFrozen(3_000);
-      await sleep(180);
-      return { origin, simulatedSeconds, rewound, holdSeconds };
-    }, holdSeconds);
-
-    const pngBase64 = await captureWebGpuPng(window);
-    const encoded = await encodeThumbnail(window, pngBase64, effect.category);
-    const bytes = Buffer.from(encoded.base64, 'base64');
-    const fileName = `${effect.id}.webp`;
-    await writeFile(resolve(outDir, fileName), bytes);
-    entries.push({
-      id: effect.id,
-      label: effect.label,
-      category: effect.category,
-      simulatedSeconds: holdSeconds,
-      capturedSimulatedSeconds: holdResult.simulatedSeconds,
-      originSimulatedSeconds: holdResult.origin,
-      rewound: holdResult.rewound,
-      src: `/effect-library/${fileName}`,
-      byteLength: bytes.byteLength,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      mimeType: encoded.mimeType,
+      document.addEventListener('click', window.__shootListener, true);
     });
-    console.log(`[effect-library:capture] ${effect.id} ${bytes.byteLength} octets`);
+    const bake = await page.evaluate((recipe) => window.__FLAME_LAB_TEST_API__.downloadDeterministicFlipbook({
+      frameCount: 48, fps: 16, columns: 8, seed: 1179402573, startTime: recipe.startTime,
+      libraryPlate: recipe.plate, tileSize: 256,
+    }), recipe);
+    const downloads = await page.evaluate(async () => {
+      document.removeEventListener('click', window.__shootListener, true);
+      return Promise.all(window.__shootDownloads);
+    });
+    assert.equal(downloads.length, 3, 'Atlas, master and bake provenance are required.');
+    for (const download of downloads) await writeFile(join(artifacts, `${effect.id}-${download.name}`), Buffer.from(download.base64, 'base64'));
+    const masterBytes = await readFile(join(artifacts, `${effect.id}-effect-library-master.png`));
+    const atlasBytes = await readFile(join(artifacts, `${effect.id}-${bake.fileName}`));
+    const encoded = await page.evaluate(async ({ master, atlas }) => {
+      const load = async (base64) => { const image = new Image(); image.src = `data:image/png;base64,${base64}`; await image.decode(); return image; };
+      const masterImage = await load(master), atlasImage = await load(atlas);
+      const poster = document.createElement('canvas'); poster.width = 640; poster.height = 640;
+      poster.getContext('2d').drawImage(masterImage, 0, 0, 640, 640);
+      const loop = document.createElement('canvas'); loop.width = 2048; loop.height = 1536;
+      const ctx = loop.getContext('2d'); ctx.drawImage(atlasImage, 0, 0);
+      const pixels = poster.getContext('2d').getImageData(0, 0, 640, 640).data;
+      let low = 255, high = 0, colored = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const peak = Math.max(pixels[i], pixels[i+1], pixels[i+2]);
+        low = Math.min(low, peak); high = Math.max(high, peak);
+        if (peak > 40) colored++;
+      }
+      if (high - low < 24 || colored < 640 * 640 * 0.01) throw new Error('Empty or unreadable engine capture.');
+      const frameHashes = [];
+      for (let frame=0; frame<48; frame++) {
+        const data = ctx.getImageData((frame%8)*256,Math.floor(frame/8)*256,256,256).data;
+        let hash = 2166136261;
+        for (let i=0; i<data.length; i++) hash = Math.imul(hash ^ data[i],16777619);
+        frameHashes.push(hash>>>0);
+      }
+      if (new Set(frameHashes).size < 40) throw new Error('Bake animation is stale or static.');
+      // Four-frame endpoint dissolve into frame zero. Simulation frames stay in the raw atlas.
+      for (let i = 44; i < 48; i++) {
+        ctx.globalAlpha = (i - 43) / 4;
+        ctx.drawImage(atlasImage, 0, 0, 256, 256, (i % 8) * 256, Math.floor(i / 8) * 256, 256, 256);
+      }
+      ctx.globalAlpha = 1;
+      return { distinctFrames: new Set(frameHashes).size, poster: poster.toDataURL('image/webp', 0.88).split(',')[1], atlas: loop.toDataURL('image/webp', 0.82).split(',')[1] };
+    }, { master: masterBytes.toString('base64'), atlas: atlasBytes.toString('base64') });
+    const poster = Buffer.from(encoded.poster, 'base64'), atlas = Buffer.from(encoded.atlas, 'base64');
+    assert.ok(poster.length <= 100 * 1024 && atlas.length <= 1024 * 1024, 'Media budget exceeded.');
+    await writeFile(join(staging, `${effect.id}.webp`), poster);
+    await writeFile(join(staging, `${effect.id}-atlas.webp`), atlas);
+    const controls = JSON.parse(bake.sidecar.controlsFingerprint);
+    for(const key of ['temperature','smokeDensity','surfaceEmissionRate']) {
+      assert.equal(emitted[0].settings[key],controls[key],`${effect.id}: source settings must match the captured recipe.`);
+    }
+    assert.equal(controls.paused,true);assert.equal(controls.qualityPolicy, 'fixed'); assert.equal(controls.raySteps, 128); assert.equal(controls.renderScale, 1);
+    assert.equal(bake.sidecar.effectiveQuality.raySteps, 128); assert.equal(bake.sidecar.effectiveQuality.renderScale, 1);
+    entries.push({ id: effect.id, label: effect.label, recipe, recipeVersion: 2,
+      presetFingerprint: sha(JSON.stringify({ entry: effect, baseConfigSha256 })), baseConfigSha256, controlsFingerprint: sha(bake.sidecar.controlsFingerprint), controls,
+      recipeSource: { id: emitted[0].id, kind: emitted[0].model.source, settings: emitted[0].settings,
+        selectedPrimitiveIds: emitted[0].model.selectedPrimitiveIds, transform: emitted[0].transform },
+      seed: bake.sidecar.options.seed, seedScope: 'render jitter; simulation reset + fixed time schedule',
+      resetVerified: true, frames: bake.sidecar.frames, camera: bake.sidecar.camera,
+      quality: { profile: 'safe', policy: 'fixed', ...bake.sidecar.effectiveQuality, sourceSize: dimensions },
+      src: `/effect-library/${effect.id}.webp`, byteLength: poster.length, sha256: sha(poster), dimensions: [640, 640],
+      atlas: { src: `/effect-library/${effect.id}-atlas.webp`, byteLength: atlas.length, sha256: sha(atlas), dimensions: [2048,1536], tileSize: 256, columns: 8, frameCount: 48, fps: 16, distinctFrames: encoded.distinctFrames, seam: 'last-four-to-first-dissolve' },
+      master: { dimensions: [1024,1024], sha256: sha(masterBytes), byteLength: masterBytes.length },
+    });
+    console.log(`[photoshoot] ${effect.id}: poster ${poster.length}, atlas ${atlas.length} bytes`);
   }
-
-  const sidecar = {
-    method: EFFECT_LIBRARY_PREVIEW_CAPTURE.method,
-    generatedAt: new Date().toISOString(),
-    quality: EFFECT_LIBRARY_PREVIEW_CAPTURE.quality,
-    simulatedSeconds: EFFECT_LIBRARY_PREVIEW_CAPTURE.simulatedSeconds,
-    smokeSimulatedSeconds: EFFECT_LIBRARY_PREVIEW_CAPTURE.smokeSimulatedSeconds,
-    pixelSize: [
-      EFFECT_LIBRARY_PREVIEW_CAPTURE.width,
-      EFFECT_LIBRARY_PREVIEW_CAPTURE.height,
-    ],
-    mimeType: EFFECT_LIBRARY_PREVIEW_CAPTURE.mimeType,
-    camera: 'volume-home',
-    capturePolicy: 'Clic réel de carte, reset de champs, 2 s (feu) / 8 s (fumée) simulées, gizmos masqués le temps du still, pause, canvas.toBlob WebGPU, recadrage sur le volume, WebP. Aucun readback ajouté à la boucle par frame.',
-    platformClaim: 'macOS/Electron local uniquement ; ne remplace pas la gate Windows 11/Chrome/Edge/NVIDIA.',
-    totalByteLength: entries.reduce((sum, item) => sum + item.byteLength, 0),
-    rendererErrors,
-    entries,
-  };
-  await writeFile(resolve(outDir, 'sidecar.json'), `${JSON.stringify(sidecar, null, 2)}\n`);
-  console.log(`[effect-library:capture] sidecar ${sidecar.totalByteLength} octets au total.`);
-  if (rendererErrors.length > 0) {
-    throw new Error(`Erreurs renderer pendant la capture : ${rendererErrors[0]}`);
+  let sidecarEntries = entries;
+  let previousSidecar = null;
+  if (onlyIds && entries.length !== EFFECT_LIBRARY.length) {
+    const previousRaw=await readFile(join(root, 'public/effect-library/sidecar.json'), 'utf8');
+    const previous = JSON.parse(previousRaw);previousSidecar=previous;
+    await writeFile(join(artifacts,'sidecar-before.json'),previousRaw);
+    const byId = new Map(previous.entries.map((entry) => [entry.id, entry]));
+    for (const entry of entries) byId.set(entry.id, entry);
+    sidecarEntries = EFFECT_LIBRARY.map((effect) => byId.get(effect.id));
+    assert.ok(sidecarEntries.every(Boolean), 'Fusion sidecar : un effet manque.');
   }
-  exitCode = 0;
+  if (entries.length === EFFECT_LIBRARY.length) {
+    const posters = await Promise.all(entries.map(async (entry) => ({ label: entry.label, image: (await readFile(join(staging, `${entry.id}.webp`))).toString('base64') })));
+    const sheet = await page.evaluate(async (posters) => {
+      const canvas = document.createElement('canvas'); canvas.width=1024; canvas.height=16+Math.ceil(posters.length/3)*368;
+      const ctx=canvas.getContext('2d'); ctx.fillStyle='#111419'; ctx.fillRect(0,0,1024,752);
+      ctx.font='18px system-ui';
+      for (let i=0; i<posters.length; i++) {
+        const image=new Image(); image.src=`data:image/webp;base64,${posters[i].image}`; await image.decode();
+        const x=16+(i%3)*336, y=16+Math.floor(i/3)*368;
+        ctx.drawImage(image,x,y,320,320); ctx.fillStyle='#f1eee9'; ctx.fillText(posters[i].label,x,y+347);
+      }
+      return canvas.toDataURL('image/png').split(',')[1];
+    }, posters);
+    await writeFile(join(artifacts, 'contact-sheet.png'), Buffer.from(sheet,'base64'));
+  }
+  const build = await finishCampaignBuildVerification(root, page, verified);
+  assert.deepEqual(errors, [], 'Renderer errors: reject the shoot.');
+  for(const entry of entries)entry.captureBuild=build;
+  let sidecar = { method: EFFECT_LIBRARY_PREVIEW_CAPTURE.method, generatedAt: new Date().toISOString(), build,
+    captureBuildScope:'Each entry retains its captureBuild; top-level build is the latest capture campaign.',
+    ...(bootstrapMediaWarnings.length?{bootstrapMediaWarnings}:{}),
+    references: ['https://jangafx.com/software/embergen/download/free-vdb-animations', 'https://docs.jangafx.com/embergen/pages/references/settings.html#thumbnail', 'https://www.sidefx.com/docs/houdini/pyro/lookdev.html'],
+    provenance: 'Original Flame Lab engine captures; references inform framing only. No third-party imagery.',
+    totalByteLength: sidecarEntries.reduce((sum, e) => sum + e.byteLength + e.atlas.byteLength, 0), entries: sidecarEntries };
+  if(previousSidecar) {
+    sidecar={...previousSidecar,updatedAt:new Date().toISOString(),latestCaptureBuild:build,
+      captureBuildScope:'Original build/receipts retained; newly captured entries have their own captureBuild.',
+      ...(bootstrapMediaWarnings.length?{latestCaptureWarnings:bootstrapMediaWarnings}:{}),
+      totalByteLength:sidecar.totalByteLength,entries:sidecarEntries};
+    assert.deepEqual(sidecar.build,previousSidecar.build,'Preserve the original capture build.');
+    for(const previous of previousSidecar.entries.filter(entry=>!onlyIds.includes(entry.id))) {
+      assert.deepEqual(sidecar.entries.find(entry=>entry.id===previous.id),previous,'Preserve each unselected capture receipt exactly.');
+    }
+  }
+  await writeFile(join(staging, 'sidecar.json'), JSON.stringify(sidecar, null, 2) + '\n');
+  if (!process.argv.includes('--first') && !process.argv.includes('--stage-only')) {
+    const out = resolve(root, 'public/effect-library');
+    if(onlyIds)assert.deepEqual(entries.map(entry=>entry.id).toSorted(),onlyIds.toSorted(),'Refuse any publication outside --only.');
+    for (const entry of entries) for (const suffix of ['.webp', '-atlas.webp']) await copyFile(join(staging, entry.id + suffix), join(out, entry.id + suffix));
+    await copyFile(join(staging, 'sidecar.json'), join(out, 'sidecar.json'));
+  }
+  for(const media of untouchedMedia)assert.equal(sha(await readFile(media.path)),media.sha256,'Unselected media changed.');
+  await writeFile(join(artifacts,'untouched-media.json'),JSON.stringify(untouchedMedia,null,2)+'\n');
+  console.log(`[photoshoot] artifacts: ${artifacts}`);
 } finally {
-  await electronApp?.close().catch(() => undefined);
+  await app?.close();
+  await rm(userData, { recursive: true, force: true });
 }
-
-process.exitCode = exitCode;

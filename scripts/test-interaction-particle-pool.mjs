@@ -55,7 +55,7 @@ function stroke(kind, id = `stroke-${kind}`) {
   assert.ok(jet);
   const spawned = spawnInteractionStrokeParticles(pool, jet);
   assert.ok(spawned > 0);
-  assert.ok(pool.velocities[2] > 0, 'flamethrower sparks travel along the jet');
+  assert.ok(pool.velocities[2] > 8, 'flamethrower sparks travel along the directed jet');
 }
 
 {

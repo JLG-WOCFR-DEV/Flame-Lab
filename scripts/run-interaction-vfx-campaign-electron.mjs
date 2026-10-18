@@ -172,7 +172,7 @@ if (aggregateOnly) {
 
   try {
     electronApp = await electron.launch({
-      args: ['.', '--force-device-scale-factor=1'],
+      args: ['.', '--entry=legacy.html', '--force-device-scale-factor=1'],
       cwd: rootDir,
       env: {
         ...process.env,
@@ -242,10 +242,8 @@ if (aggregateOnly) {
     const appliedBeforeFirst = Number(activation.state?.appliedPointCount ?? 0);
     const firstGestureStartedAt = Date.now();
     await interactionSurface.click({ position: hitPosition });
-    await interactionPalette.getByText(/chaleur locale/i).waitFor({
-      state: 'visible',
-      timeout: 5_000,
-    });
+    // The notice now lives in the collapsed settings popover. Observe the
+    // applied engine counter, not visibility of that optional explanatory UI.
     await window.waitForFunction(
       (minimum) => Number(
         window.__FLAME_LAB_TEST_API__?.getInteractionState()?.appliedPointCount ?? 0,
@@ -342,6 +340,7 @@ if (aggregateOnly) {
         idleSeconds,
         burstSeconds,
         strokesPerSecond,
+        firstGestureObservation: 'applied-point-count-after-pointer-click',
         decayTimeoutSeconds,
         profilerSettleSeconds,
         tool: 'ignition',

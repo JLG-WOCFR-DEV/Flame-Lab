@@ -1,3 +1,537 @@
+## 17 octobre 2026 — phase 0, sauvegarde du plan produit
+
+État de travail sauvegardé localement, études R2 grain/déplacement gelées sauf nouvelle hypothèse. Le plan fun et réalisme guide les lots ; preuves historiques et gate Windows conservées.
+
+## 17 octobre 2026 — phase 1, premier accueil
+
+Choix Économe automatique séparé de la préférence utilisateur, transitions avec aperçu, accueil Bois allumé, barre simplifiée et mode Simple/Expert. Validation projet, TypeScript et parcours Chrome locaux ; accueil courant relu à état prêt +3 s, délai de navigation et limites sous charge publiés.
+
+## 17 octobre 2026 — phase 2, réalisme livré dans sa portée
+
+Moyenne temporelle du volume séparée du décor, cœurs A/B plus clairs, base bleue de la Bougie retenue, lumière et braises au temps simulé. Nouveaux looks AgX et halo discret en Fluide, choix explicites des fumées/Braise/Bougie conservés ; anciens fichiers inchangés, détail Expert sans promotion par défaut. Warp facultatif refusé et retiré.
+
+## 17 octobre 2026 — phase 3, échelle et bibliothèque
+
+Recettes et scènes guidées isolées des réglages précédents, hauteurs et cadrages calibrés. Bougie au domaine resserré approuvée par l’utilisateur ; atlas de 48 images et reçus renouvelés seulement pour les cartes modifiées. Profils bas et stock fini conservés.
+
+## 17 octobre 2026 — phase 4, outils de jeu
+
+Lance et Allumette, consommation prescrite, eau/vapeur, souffle, explosion, son, trois défis et photo/clip livrés dans leurs portées locales. Bakes et continuations contrôlés par lot ; effets VFX sans revendication physique. Audition subjective et annulation au masquage natif de l’onglet restent à qualifier.
+
+## 17 octobre 2026 — phase 5, mesures et finition
+
+Disque de source masqué dès la création ; défaut et accueil mesurés dans l’app compilée, en Fluide et Équilibré. Sous charge partagée, garde relative Fluide <10 % passée mais cible p95 20 ms manquée ; chiffres et refus publiés. Documentation synthétisée, version `0.6.7-alpha.1` proposée sans application ; gate Windows et couplage causal ouverts, commits locaux sans push.
+
+## 12 octobre 2026 — exports moteur avec cache lumineux
+
+## 12 octobre 2026 — couverture alpha des exports R2/R5
+
+Décors noirs opaques et fumée non éclairée conservent leur couverture dans
+les PNG, atlas et stills ; lecture RGBA8 2D réservée aux exports, device partagé
+et rollback. 24 PNG, 35 cas cache en développement et trois scènes natives Safe
+PASS. Nouveau build c9f0/4465 ; R0b et qualification globale restent ouverts.
+
+35 recettes/profils, restauration GPU/CPU et continuation PASS ; 140 images
+et 210 buffers bruts relus. Outils QA uniquement, runtime et formats inchangés.
+Cache natif/réimport GPU, matte/look, coût complet et Windows ouverts.
+
+## 12 octobre 2026 — scènes guidées dans Three.js
+
+Quinze paires natives, cinq profils, replay GPU/CPU et 75 PNG relus ;
+trois consommateurs compilés Safe PASS. Outils QA uniquement, runtime et
+formats inchangés ; annulations, assets et hôte préservé contrôlés.
+
+## 12 octobre 2026 — exports des scènes guidées R5
+
+Nappe/Bois/Pièce × cinq profils natifs : quinze parcours, 135 téléchargements,
+960 PNG sur 32 s, assets et restauration des stills relus PASS. Readiness
+collision observée après les actions, premier échec conservé, aucun changement
+runtime ou format. Alpha de luminosité, coût, cache et Windows restent ouverts.
+
+## 12 octobre 2026 — lumière hôte dans l’exemple Three.js
+
+Spot blanc et routage temporaire layer 10 pour rendre la fumée froide lisible ;
+20 cas/440 PNG/60 paires de champs exactes, deux consommateurs compilés et
+exception/réimport PASS. Aucun changement runtime principal ou format ;
+comparaison/réseau échoués conservés, coût et Windows non qualifiés.
+
+## 12 octobre 2026 — couverture native des exports R5
+
+Quatre sources × cinq profils par défaut : 20 parcours, 180 téléchargements
+et 480 PNG relus PASS sur db3b/a188 inchangé. Paramétrage des harnesses et
+lecteur de matrice avec dix gardes de corruption ; échec de capture initial
+conservé, cause non établie. Pas de qualification performance/caches/Windows.
+
+## 12 octobre 2026 — exports des sources et intégration R5
+
+Runtime db3b/a188 conservé : 20 checkpoints + quatre séquences longues GPU,
+20+2 intégrations et deux consommateurs compilés PASS. Jet/Fumée Safe :
+18 téléchargements et 48 PNG relus, HTML et Blender CPU PASS. Outils de
+qualification paramétrés par paire/build attendu ; preuves historiques conservées.
+Pas de qualification native des cinq profils, caches opt-in, physique ou Windows.
+
+## 12 octobre 2026 — R0b courant et coût ancré R2d
+
+Défaut db3b/a188 recertifié : 80 fenêtres, 97 JSON et 93 611 rAF relus ;
+40 Safe passent les seuils, Équilibré garde ses ralentissements sans SLA.
+Coût R2d à champs tenus : 4 840 frames, dispersion/NO-GO de promotion,
+prototype off. Runtime inchangé ; exports, coût complet et Windows ouverts.
+
+## 12 octobre 2026 — volume sans lampe analytique R2
+
+Le mode transmittance exécute émission/extinction quand la dernière lampe
+analytique disparaît. Guard NodeMaterial vide identifié, contexte TSL public
+et rollback interne ; legacy préservé. Rouge/vert, 320 PNG/160 A/A et parité
+moteur/cache passent localement ; qualification native et R0b à recertifier.
+
+## 11 octobre 2026 — baseline native R0b
+
+Matrice 8×2/80 fenêtres sur 64a3/6d4b et 97 JSON relus indépendamment PASS.
+Safe respecte ses seuils ; Équilibré reste mesuré sans SLA et conserve ses
+ralentissements. Runtime inchangé ; autres profils/options et Windows ouverts.
+
+## 11 octobre 2026 — Filtre léger R2
+
+Option manuelle de gaussien 0,18 dans Rendu et la palette ; budgets demandés
+conservés, quatre boutons en 2×2, presets de bibliothèque et défaut inchangés.
+Native Safe/Équilibré, 40 A/A, fichiers reçus et retour exact PASS ; parcours
+complet rejoué, vingt A/A supplémentaires. Coût Safe en hausse, option opt-in ;
+simulation/formats inchangés, baseline finale et Windows ouverts.
+
+## 11 octobre 2026 — étude du grain du jet R2
+
+252 PNG à champs figés et 720 frames de coût : réduire le décalage de rayon
+laisse des stries Safe et ne restaure pas les langues. Variantes non retenues,
+rendu livré inchangé ; grain/détail et gates finales restent ouverts.
+
+## 11 octobre 2026 — répétabilité des captures Look R0a
+
+A/B sur frames Three distinctes, avec copie de l’image avant présentation et
+restitution du callback d’origine. 180 paires A/A identiques, cinq A/B
+différentes ; erreurs, resize, restitution du still et reprise natives PASS
+sur cab8/2b21. Simulation et formats inchangés ; gates finales ouvertes.
+
+## 11 octobre 2026 — comparaison de prises R5a
+
+Captures A/B en pause avec sources, forces, caméra, profil et temps simulé ;
+écarts de contexte affichés, noms et cadrage de A disponibles, ZIP PNG +
+rapports v1 reçu et décodé. Annulation/erreur conservent la prise précédente.
+Aucun changement moteur ou format scène 8/configuration 1/bundle 2.
+Validation projet, typecheck, build et natif PASS ; Look A/A reste identique.
+
+## 11 octobre 2026 — prévisualisation des recettes R5a
+
+La bibliothèque se replie au lancement ; réouverture et masquage conservent
+le focus clavier. Chargement/restart restent à zéro en pause. Cinq parcours
+natifs et dix PNG reçus PASS sur e9f8/41b8 ; formats et recettes inchangés.
+Les qualifications de champs/exports antérieures gardent leurs builds.
+
+## 11 octobre 2026 — calibration de présentation des sources
+
+Fumée soufflée : lampe chaude supprimée, éclairage de scène renforcé. Jet :
+intensité 26 et étendue 3,5 ; caméra horizontale de face dans la salle. Valeurs
+déjà enregistrées conservées, budgets et formats inchangés. Captures/champs
+appariés et reçus natifs PASS ; coût dispersé et gates ouvertes.
+
+## 11 octobre 2026 — qualification des sources dans Three.js R5c
+
+Quatre recettes × cinq profils dans un hôte à renderer/device partagés :
+paramètres et forces conservés après 300 pas et réimport. Les deux paires
+natives jet/fumée sont reçues, chargées et réexportées par l’exemple compilé.
+Nouveaux gardes CPU figés et lecteurs indépendants ; aucun changement runtime
+dans ce lot. Validation visuelle, performance finale et Windows restent ouverts.
+
+## 0.6.6-alpha.3 — prototype de lampes GPU — 2026-10-10
+
+## 11 octobre 2026 — provenance des sources et séquences R5b
+
+Les sidecars décrivent la scène froide réelle par émetteur, avec provenance
+versionnée 1, sans modifier document 8/bundle 2 ni ajouter de lecture GPU.
+Checkpoint des quatre recettes sur cinq profils, quatre séquences longues Safe,
+jet/fumée natifs, lecteurs et imports Blender PASS ; régressions défaut/forces
+PASS. Voir la [qualification R5b](docs/PROVENANCE_SOURCES_BAKE_R5B_2026_10_11.md).
+
+## 11 octobre 2026 — sources directionnelles R5a
+
+Quatre recettes natives (jet animé, vortex, impulsion, fumée soufflée), origine
+et direction locales, propulsion et balayage en temps simulé. Writer/autosave 8,
+lecteurs 1–7 ; forces 7 préservées, bundle 2 inchangé. CPU/GPU local et native
+PASS, 40 PNG reçus ; exports/forces par défaut rejoués. Matrice finale, cinq
+profils et Windows/NVIDIA restent ouverts. Voir le [dossier de preuve](docs/SOURCES_DIRECTIONNELLES_R5A_2026_10_11.md).
+
+## 2026-10-11 — Forces R5a
+
+- Vent, Vortex, Impulsion : huit forces, calendrier simulé, variante GPU
+  uniquement active pendant leurs intervalles. Défaut vide/noyau historique.
+- Scène/autosave7, migration1–6, bundle2 ; validation et isolation historique.
+- Édition, focus à la limite8, champs lisibles et sauvegarde/export natifs
+  qualifiés localement. Recettes animées, matrice finale et Windows ouverts.
+
+
+- Couleur de lampes tirée du gaz courant et de sa loi d’émission ; partage
+  décor/volume sans readback normal, deux dispatches et buffers bornés.
+- Options transitoires, défaut désactivé ; invalidation/rollback et destruction
+  explicites, sans nouveau format de scène ou d’export.
+- Prototype artistique ; jet sans émetteur, calibration et qualification complète
+  restent ouverts. Détails : `docs/PROTOTYPE_ECLAIRAGE_R2D_2026_10_10.md`.
+
+## 0.6.6-alpha.3 — séquences PNG — 2026-10-10
+
+- Export Animation : atlas existant ou ZIP de PNG numérotés et manifeste de
+  cadence ; limites de 256 images / 256 Mio, sans changer scènes ou bundles.
+- Annulation pendant la restauration finale empêche encore le téléchargement.
+- Bake long terminé, sept téléchargements natifs et lecture à la cadence
+  mesurée ; états disponibles restaurés après succès/erreur/annulation.
+- Import de la séquence reçue dans Blender 5.2.1 LTS, trois rendus CPU et
+  réouverture du projet. Qualification locale Safe/Torche et nappe GPU,
+  pas de certification globale, physique ou Windows/NVIDIA.
+- Détails : `docs/SEQUENCES_PNG_R5B_2026_10_10.md`.
+
+## 0.6.6-alpha.3 — calibration et optique expérimentale — 2026-10-10
+
+- Roadmap R0–R7 avec IA/effort, dépendances et journal d’exécution, enrichie
+  par l’audit réel de Fire Pro et l’étude Houdini.
+- Campagne Torche/jet à horloge fixe : sept ablations, quatre checkpoints,
+  56 captures et 112 champs archivés avec empreintes et nettoyage.
+- Option transitoire de rendu par durée de vie, désactivée par défaut :
+  émission/absorption liées, intégrale homogène, occupation indépendante
+  de fumée et fallback au rendu historique après restore/reset.
+- Tests CPU et shader réel Chrome/Apple Metal Safe ; rollback et restauration
+  identiques en pixels. Qualité visuelle, autres profils, exports et fluidité
+  globale restent ouverts. Aucune certification physique ou Windows/NVIDIA.
+
+## 0.6.6-alpha.3 — pièce VFX en coupe et enveloppe statique — 2026-10-03
+
+- Décor `piece-v2.gltf` : plafond et façade invisibles à l’écran, présents
+  dans les collisions ; porte et fenêtre ouvertes. Le mobilier seul émet.
+  Décor v1, nappe et bois conservés. Recette de foyer ajustée pour rester
+  lisible avec le masque solide, sans modèle de ventilation ou de combustion.
+- La restauration explicite attend le champ collision prêt. Affichage des
+  matériaux réversible avec leur alpha et profondeur d’origine, y compris
+  les copies de présentation du bois créées pendant un masquage.
+- Fixtures CPU sur trois grilles, coût borné, cas scellé, restauration
+  asynchrone et bundles v1/v2 de décor testés. Observation native macOS et
+  diagnostic ponctuel : pénétration et fumée dans solide restent non nulles.
+  Confinement étanche et incendie de bâtiment non qualifiés.
+
+## 0.6.6-alpha.3 — trois cadrages par scène guidée — 2026-10-03
+
+- Ensemble, détail de la surface/des bûches/du mobilier et Panache sont
+  accessibles dans chaque guide, avec activation clavier et garde pendant
+  les opérations de scène. La commande caméra existante est réutilisée.
+- Aucun allumage, replay, saut temporel, changement de source ou nouvel état
+  de scène ; vues personnelles A/B/C conservées. Revue native des trois
+  recettes et ajustement du foyer masqué par la palette d’outils. Chapitres,
+  comparaison, sorties et qualification de la pièce restent ouverts.
+
+## 0.6.6-alpha.3 — charbon et braises de surface — 2026-10-03
+
+- Le bois VFX présente des plaques mates et des fissures incandescentes,
+  avec une projection locale sans UV. Le stock, l’allumage, la chauffe,
+  le refroidissement et la géométrie gardent leur modèle actuel.
+- Masque partagé 128² généré une fois, matériaux réversibles, libération
+  au dernier binding. Pas de volume ou dispatch de simulation ajouté.
+  Tests de raccord réel, coût borné, partage, refroidissement et teardown ;
+  compilation et observations natives macOS. Pyrolyse, érosion et coût runtime
+  ne sont pas qualifiés.
+
+## 0.6.6-alpha.3 — transport accessible dans Fluide — 2026-10-03
+
+- Le choix existant semi-lagrangien/MacCormack passe de Rendu à Fluide,
+  visible en Création et Labo, avec coût et caractère expérimental explicites.
+  Stable reste le défaut. Rendu et son Réinit. ne réappliquent plus ce choix.
+- Sélecteur contrôlé, options invalides/identiques, restauration et ancien
+  snapshot Rendu testés ; choix au clavier natif, retour de panneau et replay
+  Nappe froid vérifiés sur macOS. Aucun changement GPU ou de format de scène.
+  Les essais visuels à temps distincts ne constituent pas une baseline.
+
+## 0.6.6-alpha.3 — budget de rayon dans le domaine — 2026-10-03
+
+- En transmittance, les pas de rendu couvrent le segment dans la boîte du
+  domaine ; le trajet vide depuis la caméra ne consomme plus le même budget.
+  Axes parallèles protégés, segment vide de longueur nulle, mode classique
+  conservé. Aucun changement de source, simulation, texture ou readback.
+- Cas géométriques et compilation native macOS vérifiés. Sur une nappe figée
+  Fluide, l’écart image 40/128 pas baisse de 30 % dans la zone observée ;
+  ce chiffre ne mesure ni la performance ni la fidélité physique. La forme
+  diffuse des langues et la qualification sur d’autres scènes restent ouvertes.
+
+## 0.6.6-alpha.3 — relief du front de nappe — 2026-10-03
+
+- Atténuation basse VFX moins forte pendant l’émission du film chaud,
+  facteur bas borné à 0,35, retour au graphe historique sur prédicat inactif.
+  Un uniforme dérivé avant le submit ; aucun dispatch ou readback ajouté.
+- Régression de l’encodeur sur les transitions chaud/inactif ; observations
+  natives Économe/Fluide et recette Nappe complète. Grain et diffusion restent
+  ouverts ; scènes mixtes, performance et physique ne sont pas qualifiées.
+
+## 0.6.6-alpha.3 — couleur du front de nappe — 2026-10-03
+
+- Pic de couleur corps noir 2600 dans la recette Nappe, au lieu de 3800.
+  Le constructeur conserve ce choix de recette ; Bois et Pièce gardent 3800.
+  Intensité, exposition, champs et source sont inchangés.
+- Deux paires natives en pause Économe/Fluide réduisent la zone crème.
+  Tests de recette, variantes préparées et reprise bundle v2 conservés.
+  Réglage artistique ; forme des langues, grain et qualification restent ouverts.
+
+## 0.6.6-alpha.3 — préparer et suivre la nappe — 2026-10-03
+
+- Largeur, profondeur, réserve et allumage réglables en brouillon ; application
+  explicite à froid, sans recharge pendant une séquence. Repréparer conserve
+  les réglages appliqués, et Annuler retrouve le document précédent.
+- Réserve VFX observée sur le champ CPU partagé, plafonnée au dépôt initial.
+  Une seule visite de l’empreinte à la cadence des métriques, aucun readback.
+- Plaque fixe de deux triangles avec la texture de présentation existante.
+  Le disque du décor est masqué de façon réversible ; dimensions et déplacement
+  du décor ne coupent ni ne déplacent la nappe affichée. Documents v6 et bundle
+  v2 inchangés ; recette paramétrée couverte par un aller-retour portable.
+
+## 0.6.6-alpha.3 — foyer de bois à réserve VFX — 2026-10-03
+
+- Allumage décalé de quatre bûches, réserve finie, noircissement et braises
+  avec refroidissement. Séquence artistique prescrite, sans pyrolyse ni
+  changement de masse, géométrie ou collisions.
+- Dose locale sur les échantillons sélectionnés, injection uniforme coupée.
+  Le plafond combiné aire/mouvement de l’accumulateur atomique est conservé ;
+  les sources historiques gardent leur comportement et un resolve partagé.
+- Guide de réserve, arrêt et repréparation ; état CPU préservé en session.
+  Document/autosave v6, lecteurs v1–v5 et bundle v2 ; blocs invalides et
+  checkpoint manquant ne peuvent pas recharger silencieusement le bois.
+
+## 0.6.6-alpha.3 — couleur du gaz refroidi — 2026-10-03
+
+- Fenêtre artistique sur l’émission corps noir : les rouges refroidis sont
+  atténués, avec conservation des cœurs chauds. La LUT de chromaticité,
+  l’exposition, la palette libre et les champs restent inchangés.
+- Le menu indique « Corps noir (couleur) ». Aucun format, ressource GPU ou
+  readback ajouté ; une opération smoothstep et un produit dans le shader.
+- Deux paires natives figées à 1,83 et 5,68 s vérifient le signal de couleur
+  et la conservation des cœurs. Le rendu reste VFX ; grain et pied clair
+  sont ouverts, sans qualification physique ou de performance.
+
+## 0.6.6-alpha.3 — visibilité des champs restaurés — 2026-10-03
+
+- La restauration des champs reconstruit leur grille grossière de densité
+  et température avant le rendu. Un volume en pause n’est plus masqué par
+  la grille vide du nouveau moteur ; le temps simulé reste figé.
+- Une passe GPU existante s’exécute sur cette opération explicite. Aucun
+  readback ou travail par frame ajouté. Test rouge/vert du vrai restore et
+  observation native Économe puis Fluide ; formats et champs préservés.
+
+## 0.6.6-alpha.3 — scènes froides sans IBL — 2026-10-03
+
+- Économe conserve l’IBL désactivée et utilise un appoint plus lisible avec
+  les deux lumières de surface existantes. Le même repli s’applique lorsque
+  l’environnement optionnel n’est pas disponible ; le look avec IBL est conservé.
+- L’exposition, le spot, les lumières des flammes, la grille et les options
+  du profil restent inchangés. Aucun dispatch, readback ni lumière ajouté.
+- Test rouge/vert sur la scène réelle CPU et comparaison native de la Nappe
+  à bookmark identique. Bois et pièce froide vérifiés localement en Économe.
+  Ce réglage artistique n’est pas une calibration physique ou de performance.
+
+## 0.6.6-alpha.3 — cadrage lors des changements de qualité — 2026-10-03
+
+- Le transfert de session conserve la caméra courante : position, cible, champ
+  de vision et vol libre. La vue est réappliquée après la restauration du domaine
+  et des champs ; le cache sans champs GPU la conserve également.
+- Tests du vrai capture/restore moteur et parcours natif Fluide ↔ Économe
+  vérifiés. Aucun readback ajouté ; cette pose reste en mémoire et ne change
+  ni le document v5 ni le bundle v2. Les bookmarks restent indépendants.
+- Réserve observée pendant la comparaison : le décor froid est trop sombre
+  en Économe, corrigé dans le lot d’appoint sans IBL ci-dessus. Chapitres et
+  export des scènes restent à améliorer.
+
+## 0.6.6-alpha.3 — dissipation après arrêt des sources — 2026-10-03
+
+- Le chemin sans émission ni réaction publie désormais le gaz advecté dans
+  le champ affiché. Feu et fumée ne restent plus figés après l’arrêt d’une
+  source. Aucune injection ni résolution atomique supplémentaire n’est ajoutée.
+- La copie ajoute une passe volumique au sous-pas inactif. Tests du scheduler,
+  contrôle complet, typecheck et build passent ; dissipation observée localement
+  en Économe/Fluide. Performance et parité GPU restent à qualifier.
+
+## 0.6.6-alpha.3 — présentation du film fini — 2026-10-03
+
+- Les primitives sélectionnées du décor montrent le stock froid, la chaleur
+  locale et le résidu du film CPU. L’empreinte persiste après épuisement sans
+  modifier les quantités simulées ni créer un second réservoir.
+- Une texture partagée et des matériaux réversibles suivent sélection,
+  restauration et reset. Les groupes non sélectionnés et instances partageant
+  une géométrie sont préservés ; les ressources de présentation sont libérées.
+- Froid/front/résidu et Repréparer observés dans le navigateur macOS. Aspect
+  liquide, pied blanc, panache rouge, exports du film et matériau glTF complexe
+  restent ouverts. Aucun résultat physique ou de performance n’est revendiqué.
+
+## 0.6.6-alpha.3 — nappe guidée à stock fini — 2026-10-03
+
+- La recette Nappe prépare un film froid fini et chauffe un seul bord. Son
+  front suit le temps simulé ; les anciennes émissions de surface et de volume
+  sont désactivées pour cette source. Aucun stock n’est ajouté par sous-pas.
+- Le document v5 conserve la définition `finite-floor-film-source-v1` ; les
+  lecteurs v1–v4 gardent leurs sources historiques. Le bundle reste en v2.
+  Les blocs invalides sont rejetés avant enregistrement des assets.
+- Reset et préparation froide reconstituent explicitement le stock. Une reprise
+  sans canaux de film ne le recharge pas. Les snapshots de session le préservent.
+  Badges, guide et compteur observent le front indépendamment de la timeline.
+- Parcours local observé en Fluide et Économe : froid, front, arrêt de la source.
+  Rendu du film sur le décor, grain Économe, bois, exports des canaux de film,
+  parité GPU et qualification de performance restent ouverts.
+
+## 0.6.6-alpha.3 — raccord du film au volume — 2026-10-03
+
+- Le film chaud déposé au sol injecte chaleur et fumée dans les premières
+  cellules du gaz depuis un masque R8 dérivé du stock, de la chaleur et de l’eau.
+  Les cellules froides, trop mouillées ou trop pauvres cessent cette injection.
+- Les variantes de resolve restent paresseuses. Film, surfaces et capsules
+  partagent une seule résolution atomique par sous-pas ; aucun readback n’est
+  ajouté. Désactiver les interactions libère le raccord et conserve le rollback.
+- Le masque se reconstitue depuis le snapshot CPU existant. Aucun nouveau
+  format sérialisé ni réservoir de carburant de gaz n’est créé par ce raccord.
+  Les capsules conservent leur réaction VFX historique distincte.
+- Le front est observé dans le navigateur macOS sur une scène sans émetteur ;
+  la préparation de la nappe guidée, la lisibilité des états et la qualification
+  de performance restent ouvertes.
+
+## 0.6.6-alpha.3 — front du film VFX — 2026-10-03
+
+- L’allumage du film au sol reste dans le rayon du geste, puis la chaleur avance
+  par quatre voisins et par pas simulé fixe. Les taches séparées restent
+  indépendantes ; eau et stock VFX bornent la progression.
+  Chauffer en pause ne dépense plus le stock initial de carburant.
+- Le maintien chauffe ou dépose au pas simulé sans dépendre des nouveaux
+  mouvements du pointeur. Le film suit les pas réellement encodés, y compris
+  après une surcharge, et reste figé en pause. Son packing est effectué une
+  seule fois après les sous-pas d’une image.
+- Le scratch CPU est préalloué et reconstruit après restauration du snapshot
+  existant. Aucun nouveau kernel, readback ou format de scène n’est ajouté.
+  Le raccord de la nappe guidée et de son émission au film reste à faire.
+
+## 0.6.6-alpha.3 — ciblage des scènes — 2026-10-03
+
+- Les gestes distinguent les surfaces émettrices sélectionnées du décor, y
+  compris les groupes de matériaux d’un même mesh. Dalle, bidon et murs
+  n’allument plus la source entière ; un geste maintenu suit la cible courante.
+- Le rayon s’affiche comme une empreinte projetée sur la surface visée, avec son
+  nom et la portée du geste. L’allumage d’une surface émettrice annonce la source
+  VFX entière. L’action clavier vise les bornes de la source sélectionnée.
+- Le chargement d’une scène annule les gestes en attente et retire leurs
+  marqueurs et lumière temporaires, sans allocation ni dispatch supplémentaire
+  de simulation. Le film sauvegardé est restauré par le parcours existant.
+
+## 0.6.6-alpha.3 — scènes guidées VFX — 2026-10-02
+
+- La bibliothèque distingue Effets et Scènes. Nappe de carburant, foyer de bois
+  et pièce ouverte arrivent froids, en pause, avec un décor local et un cadrage.
+- Un guide permet d’allumer, couper les sources et repréparer. Le chargement
+  vérifie le SHA-256 avant mutation et s’inscrit dans l’historique logique.
+  Les décors voyagent dans le bundle existant, sans nouveau schéma.
+- La source volumétrique de repli et la lumière suivent les surfaces sélectionnées.
+  Le socle et les murs non émetteurs ne gonflent plus le panache ; une sélection
+  vide n’émet plus. Le cache de pose et les bornes de collision restent distincts.
+- Rendu encore à qualifier : grain, pied lumineux et hauteur du panache.
+  Pas de consommation du bois, d’écoulement liquide ni de ventilation physique.
+  La gate Windows/NVIDIA reste inchangée.
+
+## 0.6.6-alpha.3 — cadrage du Panache — 2026-09-22
+
+- La caméra du Panache cadre la colonne (2,2 / 2,9 / 7,6, vise 2 m).
+  Portance 4,6, sans vent latéral. Le pied chaud sans flamme s’amincit
+  sur 70 cm. Le solveur ne change pas. L’affiche et l’atlas du Panache
+  ont été recapturés.
+
+## 0.6.6-alpha.3 — colonne décollée — 2026-09-22
+
+- Une fumée chaude sans flamme s’amincit sur les 32 cm au-dessus du
+  plancher (`buoyant-smoke-floor-gap-v1`). Le contact du Panache
+  s’allège sans effacer la colonne. La fumée froide, la braise et le
+  feu allumé gardent leur pied. La densité stockée ne change pas.
+  Rollback : ne pas multiplier la densité par ce gain.
+
+## 0.6.6-alpha.3 — langue de flamme — 2026-09-22
+
+- Les pointes refroidies d’un feu allumé restent lisibles
+  (`cool-tongue-shoulder-v1`). Le cœur chaud suit toujours
+  `température^étendue`. La fumée sans flamme et la braise basse ne
+  gagnent pas de langue. La température stockée ne change pas.
+  Rollback : ignorer l’épaule (`FIRE_TONGUE_MEET` inutilisé).
+
+## 0.6.6-alpha.3 — tache de sol — 2026-09-22
+
+- La lumière de flamme ne descend plus sous 2,05 en Y local
+  (`floor-clearance-v1`). Le disque au sol ne pose plus un hotspot à 35 cm.
+- L’albedo brûlé du plancher Fluide reste sous 1 (`warm-stain-v1`). Rollback
+  lumière : renvoyer le centre local. Rollback tache : `1.35, 0.5, 0.08`.
+- Le plafond du pied couvre la graine du disque (1,65 m) dès que la flamme
+  est tiède et intense, et garde 8 % au contact. La braise basse et la fumée
+  sans flamme restent. Le film de combustible reste en dehors.
+
+## 0.6.6-alpha.3 — nappe, colonne et pied de flamme — 2026-09-21
+
+- Fumée froide : domaine large et bas (22×8×16), suie lourde, vent latéral.
+  Panache : domaine plus haut (14×16×14), colonne légère, peu de vent, caméra
+  reculée. Le clic cadre la caméra de la carte. Le solveur Volume3D est inchangé.
+- La bibliothèque d’effets défile quand les cartes dépassent le panneau.
+- Le cœur chaud collé au sol est plafonné dans le rendu
+  (`hot-core-floor-band-v1`). La température stockée ne change pas. La braise
+  basse et le film de combustible au sol restent. Rollback : `mul(float(1))`.
+
+## 0.6.6-alpha.3 — recapture Panache et preuves look — 2026-09-19
+
+- Panache recadré plus près, colonne plus dense ; distinct de la mare Fumée
+  froide. Encore doux à 64×64×128.
+- QA bibliothèque relancée : jitter Safe 0,4 (moins de sable, voxels restent),
+  axes de grille bronze. `depthWrite` inchangé.
+
+## 0.6.6-alpha.3 — contre-revue look fumées / Safe / grille — 2026-09-19
+
+- Fumée froide : suie lourde au sol (`smokeWeight` 0,18, flottabilité 1,15).
+  Panache : colonne légère, caméra de côté reculée. Plus le même blob.
+- Jitter Safe spatial réduit (`SAFE_SPATIAL_JITTER` 0,4). Pas de jitter
+  temporel, budgets 40 pas / 0,42 inchangés. Rollback grain : `mul(1)` ;
+  rollback bandes : `float(0.5)`.
+- Axes de grille plus sombres (`0x6e5a44`, `renderOrder` −1). Les limites
+  restent `0xf0b16f`. Ce n’est pas un correctif `depthWrite`.
+
+## 0.6.6-alpha.3 — lisibilité et bibliothèque VFX — 2026-09-19
+
+- Grille du sol, limites et contours indépendants ; nouvelles scènes sans
+  grille/contours. Document v4, migration v1–v3 et bundle v2 conservé.
+- Disque source sans remplissage, toujours sélectionnable ; repère discret
+  optionnel. Sol moins réfléchissant et éclairage par défaut atténué.
+- Départ spatial fixe des rayons Safe pour atténuer les bandes ; extinction
+  de fumée liée à la densité dans le composite transmittance (artistique,
+  non calibrée), avec rollback legacy.
+- Six recettes de capture moteur, masters et atlas déterministes ; bibliothèque
+  carrée, lecture à l’interaction, un seul atlas décodé, motion réduit/touch,
+  erreurs média et repli après application en Création.
+- Roadmap IA/effort et relais manuels Grok : `docs/ROADMAP_QUALITY_2026_09_19.md`.
+  Les certifications historiques ne certifient pas ce nouveau diff.
+
+## 0.6.6-alpha.3 — tube de jet collimaté — 2026-09-19
+
+- Un jet rapide ne subit plus la portance d’un feu de camp : la flamme reste
+  sur l’axe jusqu’à ce qu’il cale et s’évase. CPU miroir
+  `horizontal-momentum-buoyancy-hold-v1`. Ce n’est pas une chimie.
+
+## 0.6.6-alpha.3 — champignon d’impact — 2026-09-19
+
+- Le lance-flammes reste étroit à la buse, accélère, et s’évase à l’impact.
+  Une pose d’émetteur (mur cube) peut être posée via l’API de test pour les
+  captures. Ce n’est pas une cut-cell mobile.
+
+## 0.6.6-alpha.3 — look ciné du jet — 2026-09-19
+
+- Le feu chaud s’éclaire tout seul (moins d’atténuation par la key light),
+  cœur plus clair. Le sol studio est sombre et plus miroir ; une lumière
+  ponctuelle suit le lance-flammes et éclaire les parois. Preset Cinéma :
+  corps noir 2600 K. Ce n’est pas une réflexion volumétrique du feu.
+
+## 0.6.6-alpha.3 — lance-flammes collimaté — 2026-09-18
+
+- Le jet est plus rapide, plus étroit à la buse et s’évase en champignon à
+  l’impact. La chaleur reste dans le cœur ; la fumée visuelle se concentre
+  au bout. Ce n’est pas un lance-flammes physique ni un solveur type EmberGen.
+
 ## 0.6.6-alpha.3 — flaques conservées au changement de qualité — 2026-09-16
 
 - Eau, carburant et chaleur au sol voyagent avec le snapshot de session lors
@@ -2232,3 +2766,32 @@ Artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/`.
 ## 0.1.0 — Interop spike
 
 - validation Slang → WGSL → GPUTexture → ExternalTexture → Three.js.
+## 0.6.6-alpha.3 — espacement du débruitage bilatéral — 2026-10-02
+
+- L'espacement des échantillons du filtre reste unitaire ; la largeur du noyau
+  n'agrandit plus aussi la distance entre ses échantillons. Les budgets du
+  profil et les deux passes existantes restent conservés.
+- Régression CPU avec les coefficients de la version Three.js pinée : contraste
+  d'une structure fine, suppression d'un grain alterné et coût borné. Compilation
+  et captures du foyer observées dans le navigateur macOS ; qualification visuelle
+  complète, pied lumineux et baseline de performance restent ouverts (E4).
+## 0.6.6-alpha.3 — choix d’état à l’import — 2026-10-03
+
+- Un fichier vérifié est présenté avant le remplacement de la scène. Avec des
+  champs capturés, choisir leur reprise ou la réinitialisation du feu et de la
+  fumée ; le chargement arrive toujours en pause. Annuler conserve la scène.
+- Le message final utilise le résultat du moteur : copie à grille identique,
+  étirement, conservation de masse globale de fumée ou réinitialisation. La
+  présence de champs dans le fichier ne vaut plus confirmation de leur reprise.
+- Document v4 et bundle v2 conservés ; aucun readback ni nouveau transfert GPU.
+## 0.6.6-alpha.3 — brillance du film et résidu mat — 2026-10-03
+
+- La texture de présentation existante encode stock, chaleur, eau et couverture
+  en UNORM8 linéaire prémultiplié, pour préserver l’état au bord transparent.
+  Les champs CPU, le front et l’émission restent inchangés.
+- Matériau diélectrique : carburant froid brillant, résidu sec rugueux, eau
+  remouillant localement le résidu sans recréer de stock. Reflet de studio
+  artistique dépendant de la caméra et normales de bord sans déplacement.
+- Même plaque, texture et draw ; aucun nouvel environnement, capture,
+  dispatch ou readback. Deux échantillons de texture supplémentaires pour
+  les normales du bord ; coût de rendu à qualifier.

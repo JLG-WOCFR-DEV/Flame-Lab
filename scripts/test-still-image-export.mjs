@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { PNG_ALPHA_METHOD } from '../src/volume/deterministicBake.ts';
+import { PNG_ALPHA_METHOD, COVERAGE_PNG_ALPHA_METHOD } from '../src/volume/deterministicBake.ts';
 import {
   STILL_IMAGE_EXPORT_METHOD,
   composeStillImage,
@@ -114,6 +114,10 @@ const keyed = composeStillImage({
   },
 });
 assert.equal(keyed.alphaMethod, PNG_ALPHA_METHOD);
+const coveredStill=composeStillImage({source:new Uint8ClampedArray([0,0,0,255,0,0,0,255]),coverage:new Uint8Array([255,0]),sourceWidth:2,sourceHeight:1,still:sanitizeStillImageExport({background:'transparent',framing:'canvas'})});
+assert.equal(coveredStill.alphaMethod,COVERAGE_PNG_ALPHA_METHOD);
+assert.deepEqual([...coveredStill.pixels],[0,0,0,255,0,0,0,0]);
+assert.throws(()=>composeStillImage({source:new Uint8ClampedArray(4),sourceWidth:1,sourceHeight:1,still:{...sanitizeStillImageExport({background:'transparent'}),alphaMethod:COVERAGE_PNG_ALPHA_METHOD}}),/Couverture alpha absente/);
 assert.deepEqual([...keyed.pixels.slice(0, 4)], [0, 0, 0, 0]);
 assert.deepEqual([...keyed.pixels.slice(4, 7)], [255, 128, 0]);
 assert.equal(

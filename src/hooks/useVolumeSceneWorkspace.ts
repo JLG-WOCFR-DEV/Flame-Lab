@@ -1,3 +1,6 @@
+import { createSourceRecipeSnapshot, sourceRecipeEntry, sourceRecipeCamera, type SourceRecipeId } from '../workbench/sourceRecipes';
+import {createChallengeSnapshot,challengeCamera} from '../challenges/challengeScenes';
+import {CHALLENGES,type ChallengeId} from '../challenges/challengeModel';
 import {
   useCallback,
   useEffect,
@@ -9,6 +12,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { DEFAULT_VOLUME_CONTROLS } from '../components/volumeControlConfig';
+import { MATERIAL_VFX_SOURCE_METHOD } from '../interactions/woodVfxSource';
 import type { VolumeFireViewportHandle } from '../components/VolumeFireViewport';
 import type { VolumeSceneOperationAccess } from './useVolumeDiagnosticsController';
 import type {
@@ -42,10 +46,12 @@ import {
 import { downloadBlob } from '../utils/downloadBlob';
 import { fitVolumeDomainToEmitterBounds, type VolumeDomainFields } from '../volume/domain';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
+import { sanitizeEmitterSettings } from '../volume/multiEmitter';
 import { recordRuntimeEvent } from '../diagnostics/runtimeProfiler';
 import {
   BALANCED_VOLUME_CONTROLS,
   createDefaultVolumeSceneControls,
+  DEFAULT_VOLUME_SCENE_CAMERA,
   createVolumeHistoryRestoreDocument,
   createVolumeSceneExportFileName,
   createVolumeWorkspaceDocument,
@@ -59,6 +65,23 @@ import {
   volumeWorkspaceErrorMessage,
 } from './volumeSceneWorkspaceModel';
 import { persistVolumeSnapshotAssets } from './volumeSceneWorkspacePersistence';
+import {
+  describeSceneImport, SceneImportReview, sceneImportCompletionMessage,
+  type SceneImportChoice, type SceneImportPreview, type SceneImportTransfer,
+  type SceneRestoreReceipt,
+} from '../scene/sceneImport';
+import { FLAME_LAB_VERSION } from '../version';
+import { SCENE_LIBRARY_ASSETS } from '../workbench/sceneLibraryAssets';
+import {
+  activeSceneLibraryEntry, createSceneLibrarySnapshot, sceneLibraryEntry,
+  sceneLibraryPhase, sceneLibraryEmitterId, verifySceneLibraryAsset, type SceneLibraryId,
+  reusableSceneLibraryAsset,
+} from '../workbench/sceneLibrary';
+import { resolveSceneLibraryPreparation, type SceneLibraryPreparation } from '../workbench/sceneLibraryPreparation';
+import type { EffectLibraryEntry } from '../workbench/effectLibrary';
+import { EFFECT_LIBRARY_FRAMES } from '../workbench/effectLibraryFrames';
+import { createEffectRecipeScene, effectRecipeAsset, verifyEffectRecipeAsset } from '../workbench/effectRecipeScene';
+import { seedRecipeCameraBookmarkA } from '../workbench/cameraBookmarks';
 
 const loadScenePersistence = () => import('../scene/scenePersistence');
 
@@ -83,6 +106,7 @@ export interface VolumeSceneWorkspaceOptions {
   setControls: Dispatch<SetStateAction<VolumeControls>>;
   quality: VolumeQuality;
   setQuality: Dispatch<SetStateAction<VolumeQuality>>;
+  onQualityPreferenceChange?: (quality: VolumeQuality) => void;
   requestedRealism: VolumeRealismModelId;
   setRequestedRealism: Dispatch<SetStateAction<VolumeRealismModelId>>;
   fieldMigrationMode: VolumeFieldMigrationMode;
@@ -96,6 +120,7 @@ export interface VolumeSceneWorkspaceState {
   emitterCommand: VolumeEmitterCommand;
   selectedEmitter: VolumeEmitterSceneInfo['emitters'][number] | null;
   pendingRestore: VolumeSceneSessionSnapshot | null;
+  importPreview: SceneImportPreview | null;
   sceneStatus: string;
   history: SceneHistoryState;
   assetGarbageCollection: SceneAssetGarbageCollectionReport | null;
@@ -131,14 +156,23 @@ export interface VolumeSceneWorkspaceActions {
   requestRegressionFixture(): Promise<void>;
   exportSceneBundle(includeFields: boolean): Promise<void>;
   importSceneBundle(file: File): Promise<void>;
+  confirmSceneImport(operationId: number, choice: SceneImportChoice, transfer: SceneImportTransfer): Promise<void>;
+  cancelSceneImport(operationId: number): void;
   saveSceneLocally(): Promise<void>;
   restoreSceneLocally(): Promise<void>;
   clearLocalScene(): void;
   purgeOrphanedSceneAssets(): Promise<void>;
   createDefaultScene(): void;
   applyPreset(preset: VolumeControls): void;
+  applyEffectRecipe(entry: EffectLibraryEntry, controls: VolumeControls): Promise<boolean>;
+  applySceneLibrary(id: SceneLibraryId, preparation?: SceneLibraryPreparation): Promise<boolean>;
+  applySourceRecipe(id: SourceRecipeId): Promise<boolean>;
+  applyChallenge(id:ChallengeId):Promise<boolean>;
+  beginChallenge():boolean;
+  startSourceRecipe(): void;
+  startSceneLibrary(): void;
   restoreDefaults(): Promise<void>;
-  handleInitialSceneRestored(error?: Error): void;
+  handleInitialSceneRestored(error?: Error, receipt?: SceneRestoreReceipt): void;
   resetRuntime(): void;
 }
 
@@ -168,6 +202,7 @@ export function useVolumeSceneWorkspace({
   setControls,
   quality,
   setQuality,
+  onQualityPreferenceChange,
   requestedRealism,
   setRequestedRealism,
   fieldMigrationMode,
@@ -183,6 +218,7 @@ export function useVolumeSceneWorkspace({
     kind: 'noop',
   });
   const [pendingRestore, setPendingRestore] = useState<VolumeSceneSessionSnapshot | null>(null);
+  const [importPreview, setImportPreview] = useState<SceneImportPreview | null>(null);
   const [sceneStatus, setSceneStatus] = useState(() => (
     sceneAssetStore.hasAutosave()
       ? 'Une sauvegarde navigateur est disponible.'
@@ -200,6 +236,10 @@ export function useVolumeSceneWorkspace({
   const cachedSnapshotRef = useRef<VolumeSceneSessionSnapshot | null>(null);
   const pendingRestoreOperationRef = useRef(0);
   const pendingRestoreMessageRef = useRef('Scène Volume3D restaurée.');
+  const pendingRestoreImportRef = useRef(false);
+  const importReviewRef = useRef<SceneImportReview | null>(null);
+  if (importReviewRef.current === null) importReviewRef.current = new SceneImportReview();
+  const importReview = importReviewRef.current;
   const sceneOperationIdRef = useRef(0);
   const sceneOperationTokenRef = useRef<{
     operationId: number;
@@ -243,16 +283,30 @@ export function useVolumeSceneWorkspace({
     operations.coordinator.getActive() !== null
   ), [operations.coordinator]);
 
-  const createCurrentLogicalDocument = useCallback((): VolumeSceneDocument => {
+  const createCurrentLogicalDocument = useCallback((preferRuntime=false): VolumeSceneDocument => {
     const live = liveRef.current;
-    return createVolumeWorkspaceDocument({
+    const document = createVolumeWorkspaceDocument({
       controls: live.controls,
       quality: live.quality,
       requestedRealism: live.requestedRealism,
       fieldMigrationMode: live.fieldMigrationMode,
       emitterScene: live.emitterScene,
     });
-  }, []);
+    if (preferRuntime||live.emitterScene.emitters.some((emitter) => (
+      emitter.settings.woodVfxSource?.method === MATERIAL_VFX_SOURCE_METHOD||Boolean(emitter.settings.burstEvents?.length)
+    ))) {
+      // The UI DTO only exposes a stock percentage. Undo needs the exact CPU sequence.
+      const runtime = viewportRef.current?.getLogicalSceneDocument?.();
+      if (runtime) return {
+        ...document,
+        simulationTime: runtime.simulationTime,
+        timelineClearTriggered: runtime.timelineClearTriggered,
+        selectedEmitterId: runtime.selectedEmitterId,
+        emitters: runtime.emitters,
+      };
+    }
+    return document;
+  }, [viewportRef]);
 
   const refreshHistoryState = useCallback((): void => {
     setHistoryState(sceneHistory.getState());
@@ -268,7 +322,7 @@ export function useVolumeSceneWorkspace({
       liveRef.current.backend !== 'volume3d'
       || (isBusy() && !allowDuringSceneOperation)
     ) return;
-    const changed = sceneHistory.push(createCurrentLogicalDocument(), {
+    const changed = sceneHistory.push(createCurrentLogicalDocument(key.startsWith('burst:')), {
       label,
       key,
       coalesceMs,
@@ -393,9 +447,11 @@ export function useVolumeSceneWorkspace({
     operationId: number,
     snapshot: VolumeSceneSessionSnapshot,
     message: string,
+    importOutcome = false,
   ): void => {
     pendingRestoreOperationRef.current = operationId;
     pendingRestoreMessageRef.current = message;
+    pendingRestoreImportRef.current = importOutcome;
     cachedSnapshotRef.current = snapshot;
     setPendingRestore(snapshot);
     setControls({ ...snapshot.document.controls });
@@ -419,6 +475,8 @@ export function useVolumeSceneWorkspace({
     operationId: number,
     snapshot: VolumeSceneSessionSnapshot,
     message: string,
+    importOutcome = false,
+    beforeFinish?: (viewport:VolumeFireViewportHandle)=>Promise<void>,
   ): Promise<'direct' | 'deferred'> => {
     await persistVolumeSnapshotAssets(snapshot);
     if (!operationIsCurrent(operationId)) return 'deferred';
@@ -439,14 +497,18 @@ export function useVolumeSceneWorkspace({
     ) {
       const info = await viewport.restoreSceneSnapshot(snapshot);
       if (!operationIsCurrent(operationId)) return 'direct';
+      if(beforeFinish){await beforeFinish(viewport);if(!operationIsCurrent(operationId))return 'direct';}
       setEmitterScene(info);
       setPendingRestore(null);
       cachedSnapshotRef.current = withoutVolumeFieldSnapshot(snapshot);
-      finishSceneOperation(operationId, message);
+      finishSceneOperation(operationId, importOutcome
+        ? sceneImportCompletionMessage(snapshot, viewport.getSceneRestoreReceipt())
+        : message);
       return 'direct';
     }
 
-    queueSnapshotForMount(operationId, snapshot, message);
+    if(beforeFinish)throw new Error('Le volume a changé pendant la préparation.');
+    queueSnapshotForMount(operationId, snapshot, message, importOutcome);
     return 'deferred';
   }, [
     finishSceneOperation,
@@ -592,7 +654,7 @@ export function useVolumeSceneWorkspace({
     sceneHistory,
   ]);
 
-  const handleInitialSceneRestored = useCallback((error?: Error): void => {
+  const handleInitialSceneRestored = useCallback((error?: Error, receipt?: SceneRestoreReceipt): void => {
     const operationId = pendingRestoreOperationRef.current;
     if (!operationId || !operationIsCurrent(operationId)) return;
     pendingRestoreOperationRef.current = 0;
@@ -606,13 +668,17 @@ export function useVolumeSceneWorkspace({
       return;
     }
     const cachedSnapshot = cachedSnapshotRef.current;
+    const message = pendingRestoreImportRef.current && cachedSnapshot
+      ? sceneImportCompletionMessage(cachedSnapshot, receipt ?? null)
+      : pendingRestoreMessageRef.current;
+    pendingRestoreImportRef.current = false;
     cachedSnapshotRef.current = cachedSnapshot
       ? withoutVolumeFieldSnapshot(cachedSnapshot)
       : null;
     finishSceneOperation(
       operationId,
-      pendingRestoreMessageRef.current,
-      `${pendingRestoreMessageRef.current} · assets conservés en session.`,
+      message,
+      message,
     );
   }, [failSceneOperation, finishSceneOperation, operationIsCurrent]);
 
@@ -685,7 +751,11 @@ export function useVolumeSceneWorkspace({
 
   const changeQuality = useCallback(async (nextQuality: VolumeQuality): Promise<void> => {
     const live = liveRef.current;
-    if (nextQuality === live.quality || isBusy()) return;
+    if (isBusy()) return;
+    if (nextQuality === live.quality) {
+      onQualityPreferenceChange?.(nextQuality);
+      return;
+    }
     recordRuntimeEvent({
       kind: 'quality',
       scope: 'volume3d',
@@ -718,6 +788,7 @@ export function useVolumeSceneWorkspace({
       );
       await persistVolumeSnapshotAssets(patched);
       if (!operationIsCurrent(operationId)) return;
+      onQualityPreferenceChange?.(nextQuality);
       queueSnapshotForMount(
         operationId,
         patched,
@@ -732,6 +803,7 @@ export function useVolumeSceneWorkspace({
     failSceneOperation,
     isBusy,
     operationIsCurrent,
+    onQualityPreferenceChange,
     queueSnapshotForMount,
     recordLogicalHistory,
   ]);
@@ -797,6 +869,17 @@ export function useVolumeSceneWorkspace({
         history.key ?? history.label,
         history.coalesceMs ?? 0,
       );
+    }
+    // A controlled range must acknowledge the gesture in this React commit.
+    // Waiting for the viewport effect resets its DOM value before the next key.
+    // This is a CPU preview; the existing command still applies the engine state.
+    if (command.kind === 'update-settings') {
+      setEmitterScene(current => ({
+        ...current,
+        emitters: current.emitters.map(emitter => emitter.id === command.emitterId
+          ? { ...emitter, settings: sanitizeEmitterSettings({ ...emitter.settings, ...command.patch }) }
+          : emitter),
+      }));
     }
     setEmitterCommand((current) => ({
       ...command,
@@ -891,22 +974,48 @@ export function useVolumeSceneWorkspace({
       const { decodeVolumeSceneBundle } = await loadScenePersistence();
       const snapshot = await decodeVolumeSceneBundle(file, DEFAULT_VOLUME_CONTROLS);
       if (!operationIsCurrent(operationId)) return;
+      importReview.stage(operationId, snapshot);
+      setImportPreview(describeSceneImport(snapshot, file.name, operationId));
+      setStatus({ phase: 'ready', message: 'Fichier vérifié · choisir l’état à charger.' });
+    } catch (error) {
+      failSceneOperation(operationId, error, 'Bundle de scène illisible.');
+    }
+  }, [beginSceneOperation, failSceneOperation, importReview, isBusy, operationIsCurrent, setStatus]);
+
+  const cancelSceneImport = useCallback((operationId: number): void => {
+    if (!operationIsCurrent(operationId) || !importReview.cancel(operationId)) return;
+    setImportPreview(null);
+    finishSceneOperation(operationId, 'Import annulé · scène actuelle conservée.');
+  }, [finishSceneOperation, importReview, operationIsCurrent]);
+
+  const confirmSceneImport = useCallback(async (
+    operationId: number, choice: SceneImportChoice, transfer: SceneImportTransfer,
+  ): Promise<void> => {
+    if (!operationIsCurrent(operationId)) return;
+    try {
+      const snapshot = importReview.choose(operationId, choice, transfer);
+      if (!snapshot) return;
+      setImportPreview(null);
+      setStatus({ phase: 'initializing', message: 'Chargement de la scène en pause…' });
       recordLogicalHistory('Importer une scène portable', 'scene:import', 0, true);
       await restoreSnapshot(
         operationId,
         snapshot,
-        `Scène chargée · ${snapshot.document.emitters.length} émetteur(s) · ${snapshot.fields ? 'champs inclus' : 'champs réinitialisés'}.`,
+        sceneImportCompletionMessage(snapshot, null),
+        true,
       );
     } catch (error) {
-      failSceneOperation(operationId, error, 'Bundle de scène illisible.');
+      importReview.cancel(operationId);
+      setImportPreview(null);
+      failSceneOperation(operationId, error, 'Échec du chargement de la scène.');
     }
   }, [
-    beginSceneOperation,
     failSceneOperation,
-    isBusy,
+    importReview,
     operationIsCurrent,
     recordLogicalHistory,
     restoreSnapshot,
+    setStatus,
   ]);
 
   const saveSceneLocally = useCallback(async (): Promise<void> => {
@@ -996,10 +1105,14 @@ export function useVolumeSceneWorkspace({
     if (isBusy()) return;
     recordLogicalHistory('Créer une nouvelle scène', 'scene:new');
     try {
-      setControls(createDefaultVolumeSceneControls);
+      const controls = createDefaultVolumeSceneControls(liveRef.current.quality);
+      setControls(controls);
       setRequestedRealism(DEFAULT_VOLUME_REALISM);
-      const info = viewportRef.current?.createDefaultScene();
+      const info = viewportRef.current?.createDefaultScene(controls);
       if (info) setEmitterScene(info);
+      viewportRef.current?.applyCameraPose(DEFAULT_VOLUME_SCENE_CAMERA);
+      const camera = viewportRef.current?.getCameraPose();
+      if (camera) seedRecipeCameraBookmarkA(camera);
       issueEmitterCommand({ kind: 'ignite-all' });
       cachedSnapshotRef.current = null;
       setPendingRestore(null);
@@ -1085,6 +1198,189 @@ export function useVolumeSceneWorkspace({
     setResetToken((token) => token + 1);
   }, []);
 
+  const applyEffectRecipe = useCallback(async (entry: EffectLibraryEntry, controls: VolumeControls): Promise<boolean> => {
+    if (isBusy() || liveRef.current.backend !== 'volume3d' || !viewportRef.current?.isReady()) return false;
+    const metadata = effectRecipeAsset(entry.id), frame = EFFECT_LIBRARY_FRAMES[entry.id];
+    if (!frame) return false;
+    const operationId = beginSceneOperation(`Préparation : ${entry.label}…`);
+    let previous: VolumeSceneSessionSnapshot | null = null;
+    let mutationStarted = false;
+    try {
+      let file: File | null = null;
+      if (metadata) {
+        const response = await fetch(`${import.meta.env.BASE_URL}scene-library/${metadata.fileName}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Repère indisponible (${response.status}).`);
+        file = await verifyEffectRecipeAsset(entry.id, await response.arrayBuffer());
+      }
+      if (!operationIsCurrent(operationId)) return false;
+      previous = await captureCurrentScene(false, 'reset');
+      if (!operationIsCurrent(operationId)) return false;
+      let recipeAsset: VolumeSceneSessionSnapshot['assets'][number] | null = null;
+      if (file) {
+        const sourceFile = file;
+        const reusable = previous.assets.find(asset => asset.files.length === 1 && asset.files[0].name === sourceFile.name);
+        let assetId: string | undefined;
+        if (reusable) {
+          try { await verifyEffectRecipeAsset(entry.id, await reusable.files[0].arrayBuffer()); assetId = reusable.id; }
+          catch { /* Register a fresh immutable asset rather than overwriting. */ }
+        }
+        if (!operationIsCurrent(operationId)) return false;
+        assetId ??= await sceneAssetStore.registerFiles([file]);
+        recipeAsset = { id: assetId, files: [file] };
+      }
+      if (!operationIsCurrent(operationId)) return false;
+      const snapshot = createEffectRecipeScene(entry, controls, liveRef.current.quality,
+        recipeAsset, FLAME_LAB_VERSION);
+      recordLogicalHistory(`Charger ${entry.label}`, `effect-recipe:${entry.id}`, 0, true);
+      mutationStarted = true;
+      await restoreSnapshot(operationId, snapshot, `${entry.label} · ${metadata ? 'repère intégré · ' : ''}effet visuel.`);
+      if (sceneOperationIdRef.current !== operationId) return false;
+      viewportRef.current?.applyCameraPose({ ...frame, freeFly: false });
+      seedRecipeCameraBookmarkA(frame);
+      return true;
+    } catch (error) {
+      if (!operationIsCurrent(operationId)) return false;
+      if (mutationStarted && previous) {
+        try { await restoreSnapshot(operationId, previous, 'Scène précédente restaurée · champs réinitialisés.'); }
+        catch { /* Preserve the original failure. */ }
+      }
+      finishSceneOperation(operationId, `Recette non chargée : ${volumeWorkspaceErrorMessage(error, 'repère indisponible')}. Vous pouvez réessayer.`);
+      return false;
+    }
+  }, [beginSceneOperation, captureCurrentScene, finishSceneOperation, isBusy,
+    operationIsCurrent, recordLogicalHistory, restoreSnapshot, viewportRef]);
+
+  const applySceneLibrary = useCallback(async (id: SceneLibraryId, preparation?: SceneLibraryPreparation): Promise<boolean> => {
+    if (isBusy() || liveRef.current.backend !== 'volume3d' || !viewportRef.current?.isReady()) return false;
+    const entry = sceneLibraryEntry(id);
+    const operationId = beginSceneOperation(`Préparation : ${entry.label}…`);
+    let previous: VolumeSceneSessionSnapshot | null = null;
+    let mutationStarted = false;
+    let assetVerified = false;
+    try {
+      const preparedEntry = resolveSceneLibraryPreparation(entry, preparation);
+      const metadata = SCENE_LIBRARY_ASSETS[id];
+      const response = await fetch(`${import.meta.env.BASE_URL}scene-library/${metadata.fileName}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Décor indisponible (${response.status}).`);
+      const bytes = await response.arrayBuffer();
+      const file = await verifySceneLibraryAsset(id, bytes);
+      assetVerified = true;
+      if (!operationIsCurrent(operationId)) return false;
+      previous = await captureCurrentScene(false, 'reset');
+      if (!operationIsCurrent(operationId)) return false;
+      const reusable = await reusableSceneLibraryAsset(id, previous);
+      if (!operationIsCurrent(operationId)) return false;
+      const assetId = reusable?.id ?? await sceneAssetStore.registerFiles([file]);
+      if (!operationIsCurrent(operationId)) return false;
+      const live = liveRef.current;
+      const snapshot = createSceneLibrarySnapshot(preparedEntry,
+        controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, live.quality), live.quality,
+        { id: assetId, files: [file] }, FLAME_LAB_VERSION);
+      recordLogicalHistory(`Charger ${entry.label}`, `scene-library:${id}`, 0, true);
+      mutationStarted = true;
+      await restoreSnapshot(operationId, snapshot, `${entry.label} prête · scène VFX · allumage manuel.`);
+      if (sceneOperationIdRef.current !== operationId) return false;
+      viewportRef.current?.applyCameraPose({ ...entry.camera, freeFly: false });
+      seedRecipeCameraBookmarkA(entry.camera);
+      return true;
+    } catch (error) {
+      if (!operationIsCurrent(operationId)) return false;
+      if (!assetVerified) {
+        finishSceneOperation(operationId,
+          `Scène guidée non chargée : ${volumeWorkspaceErrorMessage(error, 'décor indisponible')}. Scène actuelle conservée ; vous pouvez réessayer.`);
+        return false;
+      }
+      if (mutationStarted && previous) {
+        try {
+          await restoreSnapshot(operationId, previous, 'Scène précédente restaurée · champs réinitialisés.');
+          setSceneStatus(`Scène guidée non chargée : ${volumeWorkspaceErrorMessage(error, 'décor indisponible')}. Scène précédente restaurée ; champs réinitialisés.`);
+          return false;
+        } catch { /* Report the original error if rollback also fails. */ }
+      }
+      failSceneOperation(operationId, error, 'Impossible de charger la scène guidée.');
+      return false;
+    }
+  }, [beginSceneOperation, captureCurrentScene, failSceneOperation, finishSceneOperation, isBusy,
+    operationIsCurrent, recordLogicalHistory, restoreSnapshot, viewportRef]);
+
+  const applyChallenge=useCallback(async(id:ChallengeId):Promise<boolean>=>{
+    if(isBusy()||liveRef.current.backend!=='volume3d'||!viewportRef.current?.isReady())return false;
+    const definition=CHALLENGES.find(item=>item.id===id);if(!definition)return false;
+    const operationId=beginSceneOperation(`Préparation du défi : ${definition.title}…`);let previous:VolumeSceneSessionSnapshot|null=null;let changed=false;
+    try{
+      const snapshot=createChallengeSnapshot(id,DEFAULT_VOLUME_CONTROLS,liveRef.current.quality,FLAME_LAB_VERSION);
+      previous=await captureCurrentScene(false,'reset');if(!operationIsCurrent(operationId))return false;
+      recordLogicalHistory(`Préparer le défi ${definition.title}`,`challenge:${id}`,0,true);changed=true;
+      await restoreSnapshot(operationId,snapshot,'Défi prêt · clique sur Commencer.',false,async viewport=>{
+        await viewport.prepareInteractiveMaterials();if(!operationIsCurrent(operationId))return;
+        if(viewportRef.current!==viewport)throw Error('Le volume a changé.');
+        if(!viewport.prepareChallenge(id))throw Error('Les états visuels du défi ne sont pas disponibles.');
+        const camera=challengeCamera(id);viewport.applyCameraPose(camera);seedRecipeCameraBookmarkA(camera);
+      });
+      return sceneOperationIdRef.current===operationId;
+    }catch(error){
+      if(!operationIsCurrent(operationId))return false;
+      if(changed&&previous){try{await restoreSnapshot(operationId,previous,'Scène précédente restaurée · champs réinitialisés.');return false;}catch{/* Preserve the original failure. */}}
+      failSceneOperation(operationId,error,'Impossible de préparer le défi.');return false;
+    }
+  },[beginSceneOperation,captureCurrentScene,failSceneOperation,isBusy,operationIsCurrent,recordLogicalHistory,restoreSnapshot,viewportRef]);
+  const beginChallenge=useCallback(()=>{
+    if(isBusy()||!viewportRef.current?.beginChallenge())return false;
+    setControls(current=>({...current,paused:false,emissionEnabled:true}));return true;
+  },[isBusy,setControls,viewportRef]);
+
+  const applySourceRecipe = useCallback(async (id: SourceRecipeId): Promise<boolean> => {
+    if (isBusy() || liveRef.current.backend !== 'volume3d' || !viewportRef.current?.isReady()) return false;
+    const entry = sourceRecipeEntry(id);
+    const operationId = beginSceneOperation(`Préparation : ${entry.label}…`);
+    let previous: VolumeSceneSessionSnapshot | null = null;
+    let mutationStarted = false;
+    try {
+      const live = liveRef.current;
+      const snapshot = createSourceRecipeSnapshot(id,
+        controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, live.quality), live.quality, FLAME_LAB_VERSION);
+      previous = await captureCurrentScene(false, 'reset');
+      if (!operationIsCurrent(operationId)) return false;
+      recordLogicalHistory(`Charger ${entry.label}`, `source-recipe:${id}`, 0, true);
+      mutationStarted = true;
+      await restoreSnapshot(operationId, snapshot, `${entry.label} prêt · lancez la recette.`);
+      if (sceneOperationIdRef.current !== operationId) return false;
+      viewportRef.current?.applyCameraPose({ ...sourceRecipeCamera(id), freeFly: false });
+      seedRecipeCameraBookmarkA(sourceRecipeCamera(id));
+      return true;
+    } catch (error) {
+      if (!operationIsCurrent(operationId)) return false;
+      if (mutationStarted && previous) {
+        try {
+          await restoreSnapshot(operationId, previous, 'Scène précédente restaurée · champs réinitialisés.');
+          setSceneStatus(`Recette non chargée : ${volumeWorkspaceErrorMessage(error, 'source indisponible')}. Scène précédente restaurée ; champs réinitialisés.`);
+          return false;
+        } catch { /* Preserve the original failure when rollback also fails. */ }
+      }
+      failSceneOperation(operationId, error, 'Impossible de charger la recette.');
+      return false;
+    }
+  }, [beginSceneOperation, captureCurrentScene, failSceneOperation, isBusy, operationIsCurrent, recordLogicalHistory, restoreSnapshot, viewportRef]);
+
+  const startSourceRecipe = useCallback((): void => {
+    if (isBusy()) return;
+    recordLogicalHistory('Lancer la recette de source', 'source-recipe:start');
+    setControls(current => ({ ...current, paused: false, emissionEnabled: true }));
+  }, [isBusy, recordLogicalHistory, setControls]);
+
+  const startSceneLibrary = useCallback((): void => {
+    if (isBusy()) return;
+    const live = liveRef.current;
+    const entry = activeSceneLibraryEntry(live.emitterScene);
+    if (!entry || sceneLibraryPhase(live.emitterScene, entry) !== 'ready') return;
+    recordLogicalHistory(`Allumer ${entry.label}`, 'scene-library:start');
+    const emitter = live.emitterScene.emitters.find((item) => item.id === sceneLibraryEmitterId(entry.id, entry.assetVersion));
+    if (emitter && !emitter.settings.timelineEnabled) {
+      issueEmitterCommand({ kind: 'update-settings', emitterId: emitter.id, patch: { timelineEnabled: true } });
+    }
+    setControls((current) => ({ ...current, paused: false, emissionEnabled: true, timelineEnabled: true }));
+  }, [isBusy, issueEmitterCommand, recordLogicalHistory, setControls]);
+
   useEffect(() => {
     const handleHistoryShortcut = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null;
@@ -1153,18 +1449,34 @@ export function useVolumeSceneWorkspace({
     requestRegressionFixture,
     exportSceneBundle,
     importSceneBundle,
+    confirmSceneImport,
+    cancelSceneImport,
     saveSceneLocally,
     restoreSceneLocally,
     clearLocalScene,
     purgeOrphanedSceneAssets,
     createDefaultScene,
     applyPreset,
+    applyEffectRecipe,
+    applySceneLibrary,
+    applySourceRecipe,
+    applyChallenge,
+    beginChallenge,
+    startSourceRecipe,
+    startSceneLibrary,
     restoreDefaults,
     handleInitialSceneRestored,
     resetRuntime,
   }), [
     applyDomain,
     applyPreset,
+    applyEffectRecipe,
+    applySceneLibrary,
+    applySourceRecipe,
+    applyChallenge,
+    beginChallenge,
+    startSourceRecipe,
+    startSceneLibrary,
     changeBackend,
     changeQuality,
     changeRealism,
@@ -1174,6 +1486,8 @@ export function useVolumeSceneWorkspace({
     fitDomainToEmitter,
     handleInitialSceneRestored,
     importSceneBundle,
+    confirmSceneImport,
+    cancelSceneImport,
     issueEmitterCommand,
     purgeOrphanedSceneAssets,
     requestEmitterImport,
@@ -1190,6 +1504,7 @@ export function useVolumeSceneWorkspace({
       emitterCommand,
       selectedEmitter,
       pendingRestore,
+      importPreview,
       sceneStatus,
       history: historyState,
       assetGarbageCollection,

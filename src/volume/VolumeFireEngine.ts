@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { createDirectionalSourceUniforms, syncDirectionalSources, applyDirectionalSourceVelocity, applyDirectionalSourceEmission } from './engine/volumeDirectionalSourceOps';
+import { legacySurfaceSeedFalloffNode, upwardDiscSeedFalloffNode } from './surfaceSeedShape';
 /**
  * VolumeFireEngine
  *
@@ -12,6 +14,14 @@
  * atomic accumulation, responsive resize, visibility suspension and runtime metrics.
  */
 
+import { assertSharedVolumeContext, observeVolumeDeviceLoss, type SharedVolumeContext } from './sharedVolumeContext';
+import * as pngSequenceArchive from './pngSequenceArchive';
+import { BakeGpuCheckpoint, BAKE_CHECKPOINT_TEXTURE_KEYS } from './bakeCheckpoint';
+import { createBakeSourceProvenance } from './bakeSourceProvenance';
+import { captureBakeRuntimeState, restoreBakeRuntimeState } from './engine/volumeBakeStateOps';
+import { throwIfBakeCancelled as throwIfBakeDownloadCancelled } from './bakeCancellation';
+import { setSceneLightOptions, updateSceneLightCache, invalidateSceneLightCache, disposeSceneLightCache, sceneLightCacheStatus } from './engine/volumeSceneLightOps';
+import { invalidateEmissionReconstruction, disposeEmissionReconstruction, emissionReconstructionStatus } from './engine/volumeEmissionReconstructionOps';
 import * as THREE from 'three/webgpu';
 import {
   Fn,
@@ -63,7 +73,9 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/addons/tsl/display/GaussianBlurNode.js';
 import { snoise, snoiseVec3 } from 'three/addons/tsl/math/curlNoise.js';
 import { createVolumeSceneDocument, sanitizeVolumeSceneDocument } from '../scene/sceneDocument';
+import { sceneRestoreReceipt } from '../scene/sceneImport';
 import { MAX_INTERACTION_CAPSULES } from '../interactions/interactionCapsuleBuffer';
+import { flamethrowerFillLight } from '../interactions/interactionStroke';
 import {
   FUEL_BURN_RATE,
   FUEL_DISSIPATION_PER_SECOND,
@@ -75,11 +87,17 @@ import {
   FUEL_SPREAD_MINIMUM,
   FUEL_SPREAD_TEMPERATURE,
 } from '../interactions/fuelReactionModel';
+import { createFlameUniforms, createFlamePasses, createFlameExpansionPasses, setTransientFlameOptions } from './engine/volumeFlameOps';
+import { createFlowForceUniforms, setAuthoredFlowForces, applyAuthoredFlowForceNode } from './engine/volumeFlowForceOps';
+import {createSteamAppearanceUniforms,syncSteamAppearance} from './engine/volumeSteamAppearance';
+import { createFlameBoundsDyePass } from './engine/volumeFlameBoundsFusionOps';
+import { invalidateFlameOpticalField, setTransientFlameRenderOptions } from './engine/volumeFlameOpticalOps';
 import { FLAME_LAB_VERSION } from '../version';
 import { downloadBlob } from '../utils/downloadBlob';
 import { loadLocalGltfFiles } from './LocalGltfAssetLoader';
 import { createBuiltinCollisionFixture } from './BuiltinCollisionFixtures';
 import { measureRuntimeScope } from '../diagnostics/runtimeProfiler';
+import { measureVolumeInitialization, measureVolumeInitializationSync } from '../diagnostics/volumeInitializationTiming';
 import {
   noteFrameIntervalGap,
   recordRenderedFrameInterval,
@@ -109,6 +127,7 @@ import {
 } from './hybridBudget';
 import { emptySpaceThresholdsForHybrid } from './emptySpaceSkip';
 import { toneLutContrast, toneLutLift } from './toneLut';
+import { applyStudioSurfaceFill, sanitizeStudioAmbient } from './studioSurfaceLighting';
 import {
   hybridSubstepCapForProfile,
   VOLUME_SCALAR_STORAGE_FORMAT,
@@ -153,9 +172,17 @@ import {
   attachVolumeInteractionOps,
   volumeInteractionOps,
 } from './engine/volumeInteractionOps';
+import { attachVolumeAmbientEmberOps, volumeAmbientEmberOps } from './engine/volumeAmbientEmberOps';
+import { attachVolumeMatchOps, volumeMatchOps } from './engine/volumeMatchOps';
+import {attachVolumeBreathOps,volumeBreathOps} from './engine/volumeBreathOps';
+import {attachVolumeBurstOps,volumeBurstOps} from './engine/volumeBurstOps';
+import {attachVolumeChallengeOps,volumeChallengeOps} from './engine/volumeChallengeOps';
+import {burstFlash} from '../interactions/burstTimeline';
+import { applyStudioBackdropScale, sanitizeStudioScale } from './studioBackdrop';
 import type { VolumeEngineCoreHost } from './engine/volumeEngineHost';
 import { sanitizeVolumeDomain, VOLUME_FLOOR_Y } from './domain';
 import {
+  FLOOR_FILM_BURN_ALBEDO,
   FLOOR_STAIN_ALBEDO_RESOLUTION,
   createFloorStainModel,
   floorStainPlateScale,
@@ -164,6 +191,10 @@ import {
   snapshotFloorStain,
   syncFloorStainRgba,
 } from '../interactions/floorStainModel';
+import {
+  FLOOR_FILM_GAS_DENSITY_RATE, FLOOR_FILM_GAS_TEMPERATURE_RATE, FLOOR_FILM_GAS_LAYER_MIN,
+  FLOOR_FILM_BOUNDARY_MIN_RETENTION,
+} from '../interactions/floorFilmEmission.ts';
 // deterministicBake is loaded via dynamic import in bakeDeterministicFlipbook
 // (explicit user export only); keep it out of the static viewport chunk.
 import { sanitizeHighQualityCaptureOptions } from './highQualityCapture';
@@ -188,6 +219,8 @@ import {
   inspectSurfaceEmitter,
 } from './SurfaceEmitterSampler';
 import { SolidVoxelizerClient } from './SolidVoxelizerClient';
+import { captureWoodVfxSources, restoreWoodVfxSources, resetWoodVfxSources } from './woodVfxSourceOps';
+import {MATERIAL_VFX_SOURCE_METHOD,snapshotWoodVfx} from '../interactions/woodVfxSource';
 import { SmallCellStudyClient } from './SmallCellStudyClient';
 import { GeometricFaceFractionClient } from './GeometricFaceFractionClient';
 // geometricFaceFractions is loaded via dynamic import in volumeDiagnosticOps
@@ -265,8 +298,21 @@ import {
   resolveVolumeShadowsEnabled,
 } from './volumeShadows';
 import { prefersReducedMotion } from './prefersReducedMotion';
+import { sanitizeVolumeEmissionGain } from './volumeEmissionGain';
+import { flamethrowerStrength } from '../interactions/flamethrowerGesture';
+import { renderWithFlamethrowerShake } from './flamethrowerCameraShake';
+import { FLAME_BLUE_COLOR, FLAME_SOOT_ABSORPTION, sanitizeFlameColorControls } from './flameColorModel';
+import { flickerGain, sanitizeFlickerAmount } from './flameFlicker';
+import { sanitizeFlameDetail } from './flameDetailModel';
+import { sanitizeToneMapper } from './volumeToneMapping';
+import { FLAME_POINT_LIGHT_LEGACY_COLOUR, FLAME_POINT_LIGHT_FLICKER_LOW, FLAME_POINT_LIGHT_FLICKER_HIGH } from './flamePointLight';
 import { sha256Hex } from '../scene/checksum';
 import { captureLookComparisonBlobPair as runLookComparisonCapture } from './lookComparisonCapture';
+import { FrozenRendererFrames } from './frozenRendererFrames';
+
+const flickerLowColour = new THREE.Color(FLAME_POINT_LIGHT_FLICKER_LOW);
+const flickerHighColour = new THREE.Color(FLAME_POINT_LIGHT_FLICKER_HIGH);
+const flickerLegacyColour = new THREE.Color(FLAME_POINT_LIGHT_LEGACY_COLOUR);
 
 class VolumeFireEngineImpl {
   constructor({
@@ -280,7 +326,11 @@ class VolumeFireEngineImpl {
     onStatus,
     onEmitterInfo,
     onEmitterTransformStart,
+    sharedContext = null as SharedVolumeContext | null,
   }) {
+    if (sharedContext) assertSharedVolumeContext(sharedContext, device, canvas);
+    this.sharedContext = sharedContext;
+    this.ownsRenderer = !sharedContext;
     this.canvas = canvas;
     this.device = device;
     this.quality = quality ?? 'balanced';
@@ -481,11 +531,27 @@ class VolumeFireEngineImpl {
     this.interactionPickBoxPoint = new THREE.Vector3();
     // V0 interaction transport is explicitly opt-in and allocates nothing
     // until an accepted gesture is queued.
-    this.interactiveMaterialsEnabled = false;
+    // Availability is independent of lazy capsule/pipeline allocation. A
+    // prepared finite source must work before the first pointer tool gesture.
+    this.interactiveMaterialsEnabled = import.meta.env.VITE_INTERACTIVE_MATERIALS !== '0';
     this.fuelReactionActive = false;
     this.combustFuelPass = null;
+    this.commitAdvectedDyePass = null;
     this.interactionStrokeQueue = [];
     this.interactionSustainStroke = null;
+    this.waterSteam = null;
+    this.breathSerial = 0;
+    this.breathPreparation = null;
+    this.burstProcessedTick=-1;
+    this.challengeRun=null;
+    this.challengeSerial=0;
+    this.burstPreparation=null;
+    this.burstPreparedPool=null;
+    this.matchInteraction = null;
+    this.matchPresentation = null;
+    this.matchPreparation = null;
+    this.flamethrowerGesture = null;
+    this.interactionFillLight = null;
     this.interactionSustainParticleAt = 0;
     this.interactionCapsuleAttribute = null;
     this.interactionCapsuleStorage = null;
@@ -503,6 +569,7 @@ class VolumeFireEngineImpl {
     this.interactionCapsuleReleaseCount = 0;
     this.interactionCapsuleDispatchCount = 0;
     this.interactionCapsuleAppliedPointCount = 0;
+    this.ambientEmberStates = new Map();
     this.interactionParticlePool = null;
     this.interactionParticleGeometry = null;
     this.interactionParticleMaterial = null;
@@ -519,6 +586,13 @@ class VolumeFireEngineImpl {
     this.interactionWarmupCount = 0;
     this.floorStain = null;
     this.floorStainTexture = null;
+    this.floorFilmPresentation = null;
+    this.woodVfxPresentation = null;
+    this.floorFilmEmissionData = null;
+    this.floorFilmEmissionTexture = null;
+    this.floorFilmResolvePass = null;
+    this.floorFilmInteractionResolvePass = null;
+    this.createFloorFilmResolvePass = null;
     this.interactionWarmupGeneration = 0;
     this.interactionWarmupPromise = null;
     this.nextEmitterSerial = 1;
@@ -532,21 +606,23 @@ class VolumeFireEngineImpl {
     this.timelineClearDispatchPending = false;
     this.draggedEmitterId = null;
     this.snapshotCaptureInProgress = false;
+    this.sceneRestoreDepth = 0;
     this.deterministicFrameCaptureInProgress = false;
     this.lookComparisonCaptureInProgress = false;
     this.lookComparisonEngineLock = false;
+    this.lookComparisonFrameDriver = null;
     this.lookComparisonInvalidated = null;
     this.lookComparisonPendingResize = null;
     this.lookComparisonGeneration = 1;
     this.lookComparisonFaulted = false;
     this.gpuDeviceLost = false;
     this.hybridPolicyOverride = null;
-    void this.device.lost.then((info) => {
-      this.gpuDeviceLost = true;
-      if (this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
-        this.lookComparisonInvalidated = info?.reason === 'destroyed' ? 'dispose' : 'device-lost';
-      }
-    });
+    this.unregisterDeviceLossObserver = observeVolumeDeviceLoss(this.device, this);
+    this.configurationExportInProgress = false;
+    this.bakeCaptureInProgress = false;
+    this.activeBakeCheckpoint = null;
+    this.lastBakeCheckpointReceipt = null;
+    this.activeAlphaCoverageCapture = null;
     this.snapshotPromise = null;
     this.lastFieldMigrationReport = null;
     const collisionCacheBudgetMiB = Math.min(
@@ -724,7 +800,7 @@ class VolumeFireEngineImpl {
     this.assertAlive();
     this.onStatus?.('Création du renderer WebGPU volumétrique…');
 
-    this.renderer = new THREE.WebGPURenderer({
+    this.renderer = this.sharedContext?.renderer ?? new THREE.WebGPURenderer({
       canvas: this.canvas,
       device: this.device,
       antialias: false,
@@ -733,8 +809,10 @@ class VolumeFireEngineImpl {
       stencil: false,
       trackTimestamp: this.capabilities.timestampQuery,
     });
+    if (this.ownsRenderer) {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = sanitizeToneMapper(this.controlsSnapshot.toneMapper) === 'agx'
+      ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.controlsSnapshot.exposure;
     const shadowsEnabled = resolveVolumeShadowsEnabled(
       this.controlsSnapshot.volumeShadows,
@@ -746,7 +824,8 @@ class VolumeFireEngineImpl {
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio || 1, this.profile.maxPixelRatio),
     );
-    await this.renderer.init();
+    await measureVolumeInitialization(this.quality, 'renderer', () => this.renderer.init());
+    }
     this.assertAlive();
 
     const rendererDevice = this.renderer.backend?.device;
@@ -755,21 +834,32 @@ class VolumeFireEngineImpl {
     }
 
     this.scene = new THREE.Scene();
+    this.scene.name = 'Flame Lab owned effect root';
+    this.scene.visible = this.ownsRenderer;
+    this.renderScene = this.sharedContext?.scene ?? this.scene;
+    if (this.sharedContext) this.sharedContext.scene.add(this.scene);
     this.scene.background = new THREE.Color(this.viewportBackgroundColor);
     const homeCamera = computeVolumeHomeCamera();
-    this.camera = new THREE.PerspectiveCamera(
+    this.camera = this.sharedContext?.camera ?? new THREE.PerspectiveCamera(
       homeCamera.fov,
       1,
       homeCamera.near,
       homeCamera.far,
     );
     // Ground-flame framing: side-on, low look-at at the plume foot (not the tip).
-    this.camera.position.set(
+    if (this.ownsRenderer) this.camera.position.set(
       homeCamera.position[0],
       homeCamera.position[1],
       homeCamera.position[2],
     );
 
+    if (this.sharedContext) {
+      // No OrbitControls instance or DOM event owner on a borrowed camera.
+      this.orbitControls = {
+        target: this.sharedContext.cameraTarget ?? this.camera.getWorldDirection(new THREE.Vector3()).add(this.camera.position),
+        enabled: false, update: () => false, dispose: () => {},
+      };
+    } else {
     this.orbitControls = new OrbitControls(this.camera, this.canvas);
     this.orbitControls.target.set(
       homeCamera.target[0],
@@ -787,29 +877,39 @@ class VolumeFireEngineImpl {
     window.addEventListener('keydown', this.cameraNavigator.handleKeyDown);
     window.addEventListener('keyup', this.cameraNavigator.handleKeyUp);
     window.addEventListener('blur', this.cameraNavigator.blur);
+    }
 
-    this.createUniforms();
-    this.createSimulationResources();
-    this.createEmitterGpuResources();
-    this.createComputePasses();
+    measureVolumeInitializationSync(this.quality, 'compute-graph', () => {
+      this.createUniforms();
+      this.createSimulationResources();
+      this.createEmitterGpuResources();
+      this.createComputePasses();
+    });
 
     this.onStatus?.('Initialisation des volumes et du curl-noise 3D…');
-    await this.renderer.computeAsync(this.clearPrimaryPass);
-    this.assertAlive();
-    await this.renderer.computeAsync(this.clearPressurePass);
-    this.assertAlive();
-    await this.renderer.computeAsync(this.clearEmissionPass);
-    this.assertAlive();
-    await this.renderer.computeAsync(this.computeCurlNoisePass);
-    this.assertAlive();
+    await measureVolumeInitialization(this.quality, 'compute-warmup', async () => {
+      await this.renderer.computeAsync(this.clearFlamePass);
+      await this.renderer.computeAsync(this.clearPrimaryPass);
+      this.assertAlive();
+      await this.renderer.computeAsync(this.clearPressurePass);
+      this.assertAlive();
+      await this.renderer.computeAsync(this.clearEmissionPass);
+      this.assertAlive();
+      await this.renderer.computeAsync(this.computeCurlNoisePass);
+      this.assertAlive();
+    });
 
-    this.createSceneObjects();
-    this.createVolumeMaterial();
-    this.createRenderPipeline();
+    measureVolumeInitializationSync(this.quality, 'render-graph', () => {
+      this.createSceneObjects();
+      this.createVolumeMaterial();
+      this.createRenderPipeline();
+    });
+    if (this.ownsRenderer) {
     this.createInteractions();
     this.createResizeObserver();
 
     document.addEventListener('visibilitychange', this.handleVisibility);
+    }
     this.applyControls(this.controlsSnapshot, true);
     const warmupMs = await this.prewarmRenderPipeline();
     this.onStatus?.(
@@ -821,11 +921,13 @@ class VolumeFireEngineImpl {
     this.assertAlive();
     this.onStatus?.('Préchauffage des pipelines de rendu Volume3D…');
     const startedAt = performance.now();
-    await this.renderer.compileAsync(this.scene, this.camera);
+    await measureVolumeInitialization(this.quality, 'render-compile', () => this.renderer.compileAsync(this.renderScene ?? this.scene, this.camera));
     this.assertAlive();
     this.uRenderFrameIndex.value = (this.uRenderFrameIndex.value + 1) % 65_536;
-    this.renderPipeline.render();
-    await this.device.queue.onSubmittedWorkDone();
+    await measureVolumeInitialization(this.quality, 'render-submit', async () => {
+      this.renderPipeline.render();
+      await this.device.queue.onSubmittedWorkDone();
+    });
     this.assertAlive();
     return performance.now() - startedAt;
   }
@@ -833,7 +935,7 @@ class VolumeFireEngineImpl {
   setViewportBackgroundColor(color) {
     const next = /^#[0-9a-f]{6}$/i.test(color ?? '') ? color : '#151d25';
     this.viewportBackgroundColor = next;
-    this.renderer?.setClearColor(next, 1);
+    if (this.ownsRenderer) this.renderer?.setClearColor(next, 1);
     if (this.scene) {
       if (this.scene.background?.isColor) {
         this.scene.background.set(next);
@@ -843,7 +945,72 @@ class VolumeFireEngineImpl {
     }
   }
 
+  /** Experimental routing only; no serialized change, readback or texture allocation. */
+  setFlamePostEmissionFusion(enabled = false) {
+    this.assertAlive();
+    this.flamePostEmissionFusionEnabled = enabled === true;
+    return this.flamePostEmissionFusionEnabled;
+  }
+
+  /** Experimental R4a routing; never serialized or enabled by default. */
+  setFlameBoundsFusion(enabled = false) {
+    this.assertAlive();
+    this.flameBoundsFusionEnabled = enabled === true;
+    return this.flameBoundsFusionEnabled;
+  }
+
+  /** Experimental, transient GPU lamps. Default renderer remains the rollback. */
+  async setFlameSceneLightOptions(options = {}) {
+    this.assertAlive();
+    if (this.snapshotCaptureInProgress) throw new Error('Un export est déjà en cours.');
+    return setSceneLightOptions(this, options);
+  }
+
+  getFlameSceneLightStatus() { return sceneLightCacheStatus(this); }
+  getEmissionReconstructionStatus() { return emissionReconstructionStatus(this); }
+
+  setFlameOptions(options) {
+    this.assertAlive();
+    const previousEnabled = this.flameOptions.enabled;
+    const next = setTransientFlameOptions(this, options);
+    if (next.enabled !== previousEnabled) {
+      invalidateFlameOpticalField(this);
+      // An explicit toggle starts a fresh transient lifetime epoch.
+      if (this.clearFlamePass) this.renderer.compute(this.clearFlamePass);
+    }
+    return next;
+  }
+
+  setFlameRenderOptions(options) {
+    this.assertAlive();
+    this.lastPausedRenderTime = -Infinity;
+    return setTransientFlameRenderOptions(this, options);
+  }
+
+  getFlameRenderState() {
+    this.assertAlive();
+    return { options: { ...this.flameRenderOptions }, fieldAvailable: this.flameFieldReady === true,
+      active: this.uFlameOpticalActive.value === 1 };
+  }
+
+  setFlameDebugView(view: 'flame' | 'vorticity' | null = null) {
+    this.assertAlive();
+    if (view !== null && view !== 'flame' && view !== 'vorticity') throw new Error('Vue flamme inconnue.');
+    this.flameDebugView = view;
+    this.rebuildPostProcessing(true);
+  }
+
+  setFlameDiagnosticRanges({ flame = 1, vorticity = 20 } = {}) {
+    this.assertAlive();
+    this.uFlameViewRange.value = Number.isFinite(flame) ? Math.max(0.0001, flame) : 1;
+    this.uVorticityViewRange.value = Number.isFinite(vorticity) ? Math.max(0.0001, vorticity) : 20;
+  }
+
   createUniforms() {
+    createFlameUniforms(this);
+    createFlowForceUniforms(this);
+    createSteamAppearanceUniforms(this);
+    createDirectionalSourceUniforms(this);
     const controls = this.controlsSnapshot;
     this.uVolumeWorldSize = uniform(this.volumeWorldSize.clone());
     this.uVolumeCenter = uniform(this.volumeCenter.clone());
@@ -852,8 +1019,10 @@ class VolumeFireEngineImpl {
     this.uInverseCellSizeSquared = uniform(this.inverseCellSizeSquared.clone());
     this.uPressureDenominator = uniform(this.pressureDenominator);
     this.uDt = uniform(SIMULATION_STEP);
+    this.uFloorFilmLift = uniform(0);
     this.uTime = uniform(0);
     this.uRenderFrameIndex = uniform(0);
+    this.uTemporalJitter = uniform(0);
     this.uBuoyancy = uniform(controls.buoyancy);
     this.uWeight = uniform(controls.smokeWeight);
     this.uTurbulence = uniform(controls.turbulence);
@@ -908,11 +1077,22 @@ class VolumeFireEngineImpl {
       velocityStrength: uniform(new THREE.Vector4(0, 0, 0, 0)),
       // xyz = density, temperature, surfaceEmissionRate — drives slot volumetric seed.
       emissionInject: uniform(new THREE.Vector3(0, 0, 0)),
+      surfaceLocalSeed: uniform(0),
       activity: uniform(0),
+      floorBurstEllipse:uniform(new THREE.Vector4(0,0,1,1)),
+      floorBurstGain:uniform(1),
     }));
 
     this.uFireIntensity = uniform(controls.fireIntensity);
+    const flameColor = sanitizeFlameColorControls(controls);
+    this.uFlameDetail = uniform(sanitizeFlameDetail(controls.flameDetail));
+    this.uEmissionGamma = uniform(flameColor.emissionGamma);
+    this.uFlameBlueStrength = uniform(flameColor.flameBlueStrength);
+    this.uFlameBlueColor = uniform(new THREE.Color(FLAME_BLUE_COLOR));
+    this.uSootStrength = uniform(flameColor.sootStrength);
+    this.uSootAbsorption = uniform(flameColor.sootStrength * FLAME_SOOT_ABSORPTION);
     this.uFireGlowSpread = uniform(controls.glowSpread);
+    this.uVolumeEmissionGain = uniform(sanitizeVolumeEmissionGain(controls.volumeEmissionGain));
     this.uShadowAbsorption = uniform(controls.shadowAbsorption);
     this.uShadowAmbient = uniform(controls.shadowAmbient);
     this.uFireStartColor = uniform(new THREE.Color(controls.fireStartColor));
@@ -989,6 +1169,9 @@ class VolumeFireEngineImpl {
     this.divergence = this.createStorage3D('volume/divergence', scalarStorage);
     this.pressureA = this.createStorage3D('volume/pressure-a', scalarStorage);
     this.pressureB = this.createStorage3D('volume/pressure-b', scalarStorage);
+    this.flameA = this.createStorage3D('volume/flame-a', { format: 'r32float' });
+    this.flameB = this.createStorage3D('volume/flame-b', { format: 'r32float' });
+    this.flameSource = this.createStorage3D('volume/flame-source', { format: 'r32float' });
     this.curlNoise = this.createStorage3D('volume/curl-noise');
     this.curlNoise.wrapS = THREE.RepeatWrapping;
     this.curlNoise.wrapT = THREE.RepeatWrapping;
@@ -1522,6 +1705,9 @@ class VolumeFireEngineImpl {
       };
     };
 
+    createFlamePasses(this, sampleSolid);
+    createFlameExpansionPasses(this, coord => sampleCollisionStencil(coord).fluid);
+
     // Split clearing into two kernels so the backend never needs more than
     // four storage textures in one compute stage. This allows a cheap reset
     // without recreating the GPUDevice, renderer or 3D allocations.
@@ -1573,7 +1759,7 @@ class VolumeFireEngineImpl {
       textureStore(this.curlNoise, coord, vec4(vec3(x, y, z).mul(5), 0)).toWriteOnly();
     })().compute(this.cellCount).setName('volume/compute-curl-noise');
 
-    this.advectVelocityPass = Fn(() => {
+    const velocityAdvection = (authoredForces = false, directional = false) => Fn(() => {
       const coord = this.getVoxelCoord(instanceIndex);
       const uvw = this.coordToUVW(coord);
       const velocity = texture3D(this.velocityA, uvw, 0).xyz;
@@ -1608,7 +1794,10 @@ class VolumeFireEngineImpl {
       const buoyancy = temperature.mul(this.uBuoyancy)
         .sub(density.mul(this.uWeight))
         .mul(this.uVolumeWorldSize.y);
-      nextVelocity.addAssign(vec3(0, buoyancy, 0).mul(this.uDt));
+      // CPU mirror: src/volume/jetBuoyancyHold.ts (horizontal-momentum-buoyancy-hold-v1).
+      const horizontalSpeed = length(vec2(nextVelocity.x, nextVelocity.z));
+      const buoyancyHold = float(1).sub(smoothstep(float(2), float(10), horizontalSpeed));
+      nextVelocity.addAssign(vec3(0, buoyancy, 0).mul(this.uDt).mul(buoyancyHold));
 
       const thermalNoisePosition = uvw.add(
         vec3(0, age.negate().mul(0.6), age.mul(0.13)).div(this.uTurbFrequency),
@@ -1659,14 +1848,27 @@ class VolumeFireEngineImpl {
         );
       }
 
+      if (authoredForces) applyAuthoredFlowForceNode(this, worldPosition, nextVelocity);
+      if (directional) applyDirectionalSourceVelocity(this, worldPosition, nextVelocity);
       const edge = min(uvw, vec3(1).sub(uvw));
-      const boundary = smoothstep(0, 0.08, min(edge.x, min(edge.y, edge.z)));
+      const historicalBoundary = smoothstep(0, 0.08, min(edge.x, min(edge.y, edge.z)));
+      // hot-film-bounded-floor-sponge-v1: the shallow film source sat entirely
+      // inside the historic floor sponge. Retain a bounded floor factor while
+      // it emits, plus the side/top sponge. This is a VFX look, not a wall BC.
+      // Rollback is uFloorFilmLift=0 (also the cold/disabled/idle value).
+      const filmBoundary = smoothstep(0, 0.08, min(edge.x, min(float(1).sub(uvw.y), edge.z)))
+        .mul(mix(float(FLOOR_FILM_BOUNDARY_MIN_RETENTION), float(1), smoothstep(0, 0.08, uvw.y)));
+      const boundary = mix(historicalBoundary, filmBoundary, this.uFloorFilmLift);
       nextVelocity.mulAssign(boundary);
       const wallVelocity = wallVelocityAtWorld(worldPosition);
       nextVelocity.assign(mix(nextVelocity, wallVelocity, centerSolid.clamp(0, 1)));
       If(centerSolid.greaterThan(0.995), () => nextVelocity.assign(wallVelocity));
       textureStore(this.velocityB, coord, vec4(nextVelocity, 0)).toWriteOnly();
-    })().compute(this.cellCount).setName('volume/advect-velocity');
+    })().compute(this.cellCount).setName(directional ? (authoredForces ? 'volume/advect-velocity-forces-directional' : 'volume/advect-velocity-directional') : (authoredForces ? 'volume/advect-velocity-forces' : 'volume/advect-velocity'));
+    this.advectVelocityPass = velocityAdvection();
+    this.advectVelocityForcePass = velocityAdvection(true);
+    this.advectVelocityDirectionalPass = velocityAdvection(false,true);
+    this.advectVelocityForceDirectionalPass = velocityAdvection(true,true);
 
     // T2.2 — Fedkiw vorticity confinement (experimental, opt-in via
     // controls.vorticityConfinement > 1e-4; rollback = 0, these passes are
@@ -2132,8 +2334,7 @@ class VolumeFireEngineImpl {
       textureStore(this.velocityA, coord, vec4(velocity, 0)).toWriteOnly();
     })().compute(this.cellCount).setName('volume/project');
 
-    this.advectDyePass = Fn(() => {
-      const coord = this.getVoxelCoord(instanceIndex);
+    const advectDye = (coord) => {
       const uvw = this.coordToUVW(coord);
       const centerSolid = sampleSolid(uvw).a.mul(this.uCollisionsEnabled);
       const velocity = texture3D(this.velocityA, uvw, 0).xyz;
@@ -2187,7 +2388,10 @@ class VolumeFireEngineImpl {
         fuel.assign(0);
       });
       textureStore(this.dyeWriteNode, coord, vec4(density, temperature, age, fuel)).toWriteOnly();
-    })().compute(this.cellCount).setName('volume/advect-dye');
+    };
+    this.advectDyePass = Fn(() => advectDye(this.getVoxelCoord(instanceIndex)))()
+      .compute(this.cellCount).setName('volume/advect-dye');
+    this.advectDyeFlameBoundsPass = createFlameBoundsDyePass(this, advectDye);
 
     // T2.1 — MacCormack dye correction (experimental, opt-in via
     // controls.advectionScheme === 'maccormack'; rollback = semi-lagrangian,
@@ -2312,93 +2516,7 @@ class VolumeFireEngineImpl {
       ).toWriteOnly();
     })().compute(coarseCount).setName('volume/downsample-coarse-density');
 
-    this.resolveEmissionPass = Fn(() => {
-      const coord = this.getVoxelCoord(instanceIndex);
-      const uvw = this.coordToUVW(coord);
-      const cell = this.emissionAccumulator.element(instanceIndex);
-      const densityAdded = float(atomicLoad(cell.get('density'))).div(EMISSION_FIXED_POINT);
-      const temperatureAdded = float(atomicLoad(cell.get('temperature'))).div(EMISSION_FIXED_POINT);
-      atomicStore(cell.get('density'), 0);
-      atomicStore(cell.get('temperature'), 0);
-
-      // Slot-based volumetric source (always-on when activity > 0). Complements
-      // surface-sample atomics: even if per-sample scatter fails, emitters still
-      // seed density/temperature near their AABB so the plume is visible.
-      // Shape: soft ellipsoid biased toward the lower third (mesh) or floor disk
-      // (ground-flame). Radius.w is the horizontal half-extent; vertical uses 1.35×.
-      const worldPosition = uvw.sub(0.5).mul(this.uVolumeWorldSize).add(this.uVolumeCenter);
-      const slotDensity = float(0).toVar();
-      const slotTemperature = float(0).toVar();
-      for (const windSlot of this.emitterWindSlots) {
-        const emitterCenter = windSlot.centerRadius.xyz;
-        const emitterRadius = windSlot.centerRadius.w.max(0.15);
-        const emitterActivity = windSlot.activity;
-        const halfHeight = emitterRadius.mul(1.35);
-        // Bias seed origin toward the base so tall meshes (teapot) still ignite.
-        const seedOrigin = emitterCenter.sub(vec3(0, halfHeight.mul(0.45), 0));
-        const local = worldPosition.sub(seedOrigin);
-        const radial = length(vec3(local.x, float(0), local.z)).div(emitterRadius);
-        const vertical = local.y.div(halfHeight.mul(1.65));
-        // Ellipsoid distance in radial × vertical; soft core + soft shell.
-        const ellipsoid = length(vec3(radial, vertical.mul(0.9), float(0)));
-        const shell = float(1).sub(smoothstep(float(0.35), float(1.05), ellipsoid));
-        // Extra floor-disk boost for low-aspect / ground sources.
-        const disk = float(1).sub(smoothstep(emitterRadius.mul(0.3), emitterRadius.mul(1.1), length(vec3(local.x, float(0), local.z))))
-          .mul(float(1).sub(smoothstep(float(0), halfHeight.mul(0.55), local.y)));
-        const falloff = max(shell, disk.mul(0.85)).mul(emitterActivity).max(0);
-        // Surface atomics refine silhouette; slot seed guarantees a visible core.
-        // Scales follow emitter density / temperature / emission rate (inspector).
-        const inject = windSlot.emissionInject;
-        const densityScale = inject.x.mul(0.32).max(0);
-        const temperatureScale = inject.y.mul(1.55).max(0);
-        const rateScale = inject.z.max(0.05);
-        slotDensity.addAssign(
-          falloff.mul(this.uDt).mul(densityScale).mul(rateScale),
-        );
-        slotTemperature.addAssign(
-          falloff.mul(this.uDt).mul(temperatureScale).mul(rateScale),
-        );
-      }
-
-      const centerSolid = sampleSolid(uvw).a.mul(this.uCollisionsEnabled);
-      const advected = this.dyeAdvectedNode.sample(uvw).level(0);
-      const nextDensity = advected.r.add(densityAdded).add(slotDensity).toVar();
-      const nextTemperature = advected.g.add(temperatureAdded).add(slotTemperature).clamp(0, 12).toVar();
-      const nextAge = advected.b.toVar();
-      const nextFuel = advected.a.clamp(0, FUEL_MAX).toVar();
-      const anyInject = densityAdded.add(slotDensity);
-      If(anyInject.greaterThan(0), () => {
-        nextAge.assign(mix(
-          advected.b,
-          float(0),
-          anyInject.div(max(nextDensity, 0.001)),
-        ));
-      });
-      applyVisualFuelReaction(nextDensity, nextTemperature, nextAge, nextFuel, uvw);
-      If(nextDensity.lessThanEqual(0.01), () => nextAge.assign(0));
-      const fluidFraction = float(1).sub(centerSolid);
-      nextDensity.mulAssign(fluidFraction);
-      nextTemperature.mulAssign(fluidFraction);
-      nextAge.mulAssign(fluidFraction);
-      nextFuel.mulAssign(fluidFraction);
-      If(centerSolid.greaterThan(0.995), () => {
-        nextDensity.assign(0);
-        nextTemperature.assign(0);
-        nextAge.assign(0);
-        nextFuel.assign(0);
-      });
-      textureStore(
-        this.dyeResolvedWriteNode,
-        coord,
-        vec4(nextDensity, nextTemperature, nextAge, nextFuel),
-      ).toWriteOnly();
-    })().compute(this.cellCount).setName('volume/resolve-surface-emission');
-
-    // V1 stays outside the historical graph until the first accepted gesture.
-    // The lazy variant replaces (never supplements) the normal resolve for one
-    // or more substeps, so an interaction costs no extra dispatch at rest and
-    // does not allocate a storage buffer while the master flag is off.
-    this.createInteractionResolvePass = (interactionStorage, interactionCount) => Fn(() => {
+    const createResolvePass = (interactionStorage = null, interactionCount = null, filmTexture = null, directional = false) => Fn(() => {
       const coord = this.getVoxelCoord(instanceIndex);
       const uvw = this.coordToUVW(coord);
       const cell = this.emissionAccumulator.element(instanceIndex);
@@ -2417,18 +2535,12 @@ class VolumeFireEngineImpl {
         const halfHeight = emitterRadius.mul(1.35);
         const seedOrigin = emitterCenter.sub(vec3(0, halfHeight.mul(0.45), 0));
         const local = worldPosition.sub(seedOrigin);
-        const radial = length(vec3(local.x, float(0), local.z)).div(emitterRadius);
-        const vertical = local.y.div(halfHeight.mul(1.65));
-        const ellipsoid = length(vec3(radial, vertical.mul(0.9), float(0)));
-        const shell = float(1).sub(smoothstep(float(0.35), float(1.05), ellipsoid));
-        const disk = float(1).sub(smoothstep(
-          emitterRadius.mul(0.3),
-          emitterRadius.mul(1.1),
-          length(vec3(local.x, float(0), local.z)),
-        )).mul(
-          float(1).sub(smoothstep(float(0), halfHeight.mul(0.55), local.y)),
-        );
-        const falloff = max(shell, disk.mul(0.85)).mul(emitterActivity).max(0);
+        const falloff = legacySurfaceSeedFalloffNode(local, emitterRadius, halfHeight)
+          .mul(emitterActivity).max(0).toVar();
+        If(windSlot.surfaceLocalSeed.greaterThan(0.5), () => {
+          falloff.assign(upwardDiscSeedFalloffNode(worldPosition.sub(emitterCenter),
+            emitterRadius, this.uVolumeWorldSize.y.div(this.gridY)).mul(emitterActivity).max(0));
+        });
         const inject = windSlot.emissionInject;
         const densityScale = inject.x.mul(0.32).max(0);
         const temperatureScale = inject.y.mul(1.55).max(0);
@@ -2441,64 +2553,101 @@ class VolumeFireEngineImpl {
         );
       }
 
+      if (directional) applyDirectionalSourceEmission(this,worldPosition,slotDensity,slotTemperature);
       const interactionDensityAdded = float(0).toVar();
       const interactionDensityRemoved = float(0).toVar();
       const interactionTemperatureAdded = float(0).toVar();
       const interactionTemperatureRemoved = float(0).toVar();
       const interactionFuelAdded = float(0).toVar();
       const interactionFuelRemoved = float(0).toVar();
-      for (let capsuleIndex = 0; capsuleIndex < MAX_INTERACTION_CAPSULES; capsuleIndex += 1) {
-        If(interactionCount.greaterThan(capsuleIndex), () => {
-          const positionRadius = interactionStorage.element(capsuleIndex * 3);
-          const parameters = interactionStorage.element(capsuleIndex * 3 + 1);
-          const jet = interactionStorage.element(capsuleIndex * 3 + 2);
-          const radius = positionRadius.w.max(0.001);
-          const kind = parameters.y;
-          const toPoint = worldPosition.sub(positionRadius.xyz);
-          const influence = float(1).sub(
-            smoothstep(radius.mul(0.15), radius, toPoint.length()),
-          ).toVar();
-          If(kind.greaterThan(3.5).and(kind.lessThan(4.5)), () => {
-            const streamLength = jet.w.max(radius.mul(2.4));
-            const axisLen = max(jet.xyz.length(), 0.0001);
-            const axis = jet.xyz.div(axisLen);
-            const along = toPoint.dot(axis);
-            const alongClamped = along.clamp(0, streamLength);
-            const radial = toPoint.sub(axis.mul(alongClamped)).length();
-            const coneRadius = mix(
-              radius.mul(0.12),
-              radius.mul(1.17),
-              alongClamped.div(streamLength.max(0.001)),
-            );
-            const radialInfluence = float(1).sub(
-              smoothstep(coneRadius.mul(0.06), coneRadius, radial),
-            );
-            const rootFade = smoothstep(radius.mul(-0.08), radius.mul(0.22), along);
-            const tipFade = float(1).sub(
-              smoothstep(streamLength.mul(0.82), streamLength.add(radius.mul(0.15)), along),
-            );
-            influence.assign(radialInfluence.mul(rootFade).mul(tipFade));
+      const steamDensityAdded = float(0).toVar();
+      const steamTemperatureAdded = float(0).toVar();
+      if (interactionStorage && interactionCount) {
+        for (let capsuleIndex = 0; capsuleIndex < MAX_INTERACTION_CAPSULES; capsuleIndex += 1) {
+          If(interactionCount.greaterThan(capsuleIndex), () => {
+            const positionRadius = interactionStorage.element(capsuleIndex * 3);
+            const parameters = interactionStorage.element(capsuleIndex * 3 + 1);
+            const jet = interactionStorage.element(capsuleIndex * 3 + 2);
+            const radius = positionRadius.w.max(0.001);
+            const kind = parameters.y;
+            const toPoint = worldPosition.sub(positionRadius.xyz);
+            const influence = float(1).sub(
+              smoothstep(radius.mul(0.15), radius, toPoint.length()),
+            ).toVar();
+            If(kind.greaterThan(3.5).and(kind.lessThan(4.5)), () => {
+              const streamLength = jet.w.max(radius.mul(2.4));
+              const axisLen = max(jet.xyz.length(), 0.0001);
+              const axis = jet.xyz.div(axisLen);
+              const along = toPoint.dot(axis);
+              const alongClamped = along.clamp(0, streamLength);
+              const along01 = alongClamped.div(streamLength.max(0.001));
+              const radial = toPoint.sub(axis.mul(alongClamped)).length();
+              const barrel = float(0.08).add(along01.mul(0.16));
+              const mushroom = smoothstep(float(0.62), float(1), along01).mul(1.45);
+              const coneRadius = radius.mul(barrel.add(mushroom));
+              const radialInfluence = float(1).sub(
+                smoothstep(coneRadius.mul(0.06), coneRadius, radial),
+              );
+              const rootFade = smoothstep(radius.mul(-0.08), radius.mul(0.18), along);
+              const tipFade = float(1).sub(
+                smoothstep(streamLength.mul(0.88), streamLength.add(radius.mul(0.55)), along),
+              );
+              influence.assign(radialInfluence.mul(rootFade).mul(tipFade));
+            });
+            const dose = parameters.x.max(0).mul(this.uDt).mul(influence);
+            If(kind.greaterThan(0.5).and(kind.lessThan(1.5)), () => {
+              interactionDensityAdded.addAssign(dose.mul(0.45));
+              interactionTemperatureAdded.addAssign(dose.mul(16));
+            });
+            If(kind.greaterThan(1.5).and(kind.lessThan(2.5)), () => {
+              interactionDensityRemoved.addAssign(dose.mul(4));
+              interactionTemperatureRemoved.addAssign(dose.mul(18));
+              interactionFuelRemoved.addAssign(dose.mul(2.8));
+            });
+            If(kind.greaterThan(2.5).and(kind.lessThan(3.5)), () => {
+              interactionDensityAdded.addAssign(dose.mul(0.35));
+              interactionFuelAdded.addAssign(dose.mul(3.6));
+            });
+            If(kind.greaterThan(3.5).and(kind.lessThan(4.5)), () => {
+              const streamLength = jet.w.max(radius.mul(2.4));
+              const axisLen = max(jet.xyz.length(), 0.0001);
+              const axis = jet.xyz.div(axisLen);
+              const along01 = toPoint.dot(axis).clamp(0, streamLength).div(streamLength.max(0.001));
+              const core = float(1).sub(smoothstep(float(0.62), float(0.95), along01));
+              const plume = smoothstep(float(0.58), float(1), along01);
+              interactionDensityAdded.addAssign(dose.mul(float(18).add(plume.mul(100))));
+              interactionTemperatureAdded.addAssign(dose.mul(float(210).add(core.mul(90))));
+              interactionFuelAdded.addAssign(dose.mul(float(24).add(float(1).sub(plume).mul(8))));
+            });
+            If(kind.greaterThan(4.5).and(kind.lessThan(5.5)), () => {
+              // Prescribed cold neutral smoke; no fuel or flame-life seed.
+              steamDensityAdded.addAssign(dose.mul(10));
+              steamTemperatureAdded.addAssign(dose.mul(.04));
+            });
           });
-          const dose = parameters.x.max(0).mul(this.uDt).mul(influence);
-          If(kind.greaterThan(0.5).and(kind.lessThan(1.5)), () => {
-            interactionDensityAdded.addAssign(dose.mul(0.45));
-            interactionTemperatureAdded.addAssign(dose.mul(16));
-          });
-          If(kind.greaterThan(1.5).and(kind.lessThan(2.5)), () => {
-            interactionDensityRemoved.addAssign(dose.mul(4));
-            interactionTemperatureRemoved.addAssign(dose.mul(18));
-            interactionFuelRemoved.addAssign(dose.mul(2.8));
-          });
-          If(kind.greaterThan(2.5).and(kind.lessThan(3.5)), () => {
-            interactionDensityAdded.addAssign(dose.mul(0.35));
-            interactionFuelAdded.addAssign(dose.mul(3.6));
-          });
-          If(kind.greaterThan(3.5).and(kind.lessThan(4.5)), () => {
-            interactionDensityAdded.addAssign(dose.mul(0.9));
-            interactionTemperatureAdded.addAssign(dose.mul(13.5));
-            interactionFuelAdded.addAssign(dose.mul(2.8));
-          });
+        }
+
+      }
+
+      const floorFilmDensity = float(0).toVar();
+      const floorFilmTemperature = float(0).toVar();
+      if (filmTexture) {
+        // Prescribed one-way VFX inflow. No second gas-fuel stock is seeded.
+        const film = texture(filmTexture, vec2(uvw.x, uvw.z)).level(0).r;
+        const layerHeight = max(
+          float(FLOOR_FILM_GAS_LAYER_MIN),
+          this.uVolumeWorldSize.y.div(this.gridY).mul(2),
+        );
+        const height = uvw.y.mul(this.uVolumeWorldSize.y);
+        const vertical = float(1).sub(smoothstep(float(0), layerHeight, height));
+        const floorGain=float(1).toVar();
+        for(const slot of this.emitterWindSlots)If(slot.floorBurstGain.greaterThan(1),()=>{
+          const ellipse=slot.floorBurstEllipse,offset=worldPosition.xz.sub(ellipse.xy).div(ellipse.zw);
+          If(offset.dot(offset).lessThanEqual(1),()=>floorGain.assign(max(floorGain,slot.floorBurstGain)));
         });
+        const filmDose = film.mul(vertical).mul(this.uDt).mul(floorGain);
+        floorFilmDensity.assign(filmDose.mul(FLOOR_FILM_GAS_DENSITY_RATE));
+        floorFilmTemperature.assign(filmDose.mul(FLOOR_FILM_GAS_TEMPERATURE_RATE));
       }
 
       const centerSolid = sampleSolid(uvw).a.mul(this.uCollisionsEnabled);
@@ -2507,6 +2656,8 @@ class VolumeFireEngineImpl {
         .add(densityAdded)
         .add(slotDensity)
         .add(interactionDensityAdded)
+        .add(steamDensityAdded)
+        .add(floorFilmDensity)
         .sub(interactionDensityRemoved)
         .max(0)
         .toVar();
@@ -2514,6 +2665,8 @@ class VolumeFireEngineImpl {
         .add(temperatureAdded)
         .add(slotTemperature)
         .add(interactionTemperatureAdded)
+        .add(steamTemperatureAdded)
+        .add(floorFilmTemperature)
         .sub(interactionTemperatureRemoved)
         .clamp(0, 12)
         .toVar();
@@ -2523,7 +2676,13 @@ class VolumeFireEngineImpl {
         .sub(interactionFuelRemoved)
         .clamp(0, FUEL_MAX)
         .toVar();
-      const anyInject = densityAdded.add(slotDensity).add(interactionDensityAdded);
+      If(this.uFlameEnabled.greaterThan(0), () => {
+        const heatInjected = temperatureAdded.add(slotTemperature).add(interactionTemperatureAdded).add(floorFilmTemperature);
+        const source = float(0).toVar();
+        If(heatInjected.greaterThan(0).and(centerSolid.lessThan(0.995)), () => source.assign(1));
+        textureStore(this.flameSource, coord, vec4(source, 0, 0, 0)).toWriteOnly();
+      });
+      const anyInject = densityAdded.add(slotDensity).add(interactionDensityAdded).add(steamDensityAdded).add(floorFilmDensity);
       If(anyInject.greaterThan(0), () => {
         nextAge.assign(mix(
           advected.b,
@@ -2549,7 +2708,15 @@ class VolumeFireEngineImpl {
         coord,
         vec4(nextDensity, nextTemperature, nextAge, nextFuel),
       ).toWriteOnly();
-    })().compute(this.cellCount).setName('volume/resolve-emission-with-local-vfx');
+    })().compute(this.cellCount);
+    // Historical graphs keep their bindings. The film variants are created
+    // lazily only when a derived hot-stock mask can emit.
+    this.resolveEmissionPass = createResolvePass().setName('volume/resolve-surface-emission');
+    this.resolveDirectionalEmissionPass = createResolvePass(null,null,null,true).setName('volume/resolve-directional-emission');
+    this.createInteractionResolvePass = (capsules, count, directional = false) => createResolvePass(capsules, count, null, directional)
+      .setName(directional ? 'volume/resolve-directional-with-local-vfx' : 'volume/resolve-emission-with-local-vfx');
+    this.createFloorFilmResolvePass = (film, capsules = null, count = null, directional = false) => createResolvePass(capsules, count, film, directional)
+      .setName(directional ? 'volume/resolve-directional-floor-film' : (capsules ? 'volume/resolve-floor-film-with-local-vfx' : 'volume/resolve-floor-film'));
 
     this.combustFuelPass = Fn(() => {
       const coord = this.getVoxelCoord(instanceIndex);
@@ -2580,6 +2747,15 @@ class VolumeFireEngineImpl {
       ).toWriteOnly();
     })().compute(this.cellCount).setName('volume/combust-visual-fuel');
 
+    // advected-dye-idle-commit-v1. A→B advection must publish B→A even
+    // without an emitter, hot film or fuel reaction. No injection or atomics.
+    this.commitAdvectedDyePass = Fn(() => {
+      const coord = this.getVoxelCoord(instanceIndex);
+      const uvw = this.coordToUVW(coord);
+      textureStore(this.dyeResolvedWriteNode, coord,
+        this.dyeAdvectedNode.sample(uvw).level(0)).toWriteOnly();
+    })().compute(this.cellCount).setName('volume/commit-advected-dye-idle');
+
     this.createInteractionVelocityPasses = (interactionStorage, interactionCount) => ({
       inject: Fn(() => {
         const coord = this.getVoxelCoord(instanceIndex);
@@ -2600,20 +2776,23 @@ class VolumeFireEngineImpl {
               const axis = jet.xyz.div(axisLen);
               const along = toPoint.dot(axis);
               const alongClamped = along.clamp(0, streamLength);
-              const radial = toPoint.sub(axis.mul(alongClamped)).length();
-              const coneRadius = mix(
-                radius.mul(0.16),
-                radius.mul(1.2),
-                alongClamped.div(streamLength.max(0.001)),
-              );
+              const along01 = alongClamped.div(streamLength.max(0.001));
+              const radialVec = toPoint.sub(axis.mul(alongClamped));
+              const radial = radialVec.length();
+              const barrel = float(0.10).add(along01.mul(0.18));
+              const mushroom = smoothstep(float(0.62), float(1), along01).mul(1.35);
+              const coneRadius = radius.mul(barrel.add(mushroom));
               const influence = float(1).sub(
                 smoothstep(coneRadius.mul(0.1), coneRadius, radial),
               ).mul(
-                smoothstep(radius.mul(-0.08), radius.mul(0.22), along),
+                smoothstep(radius.mul(-0.08), radius.mul(0.18), along),
               ).mul(
-                float(1).sub(smoothstep(streamLength.mul(0.82), streamLength.add(radius.mul(0.4)), along)),
+                float(1).sub(smoothstep(streamLength.mul(0.88), streamLength.add(radius.mul(0.55)), along)),
               );
+              const outward = radialVec.div(max(radial, 0.0001));
+              const impact = smoothstep(streamLength.mul(0.62), streamLength.add(radius.mul(0.35)), along);
               velocity.addAssign(axis.mul(axisLen).mul(influence));
+              velocity.addAssign(outward.mul(axisLen.mul(0.32)).mul(impact).mul(influence));
             });
           });
         }
@@ -2639,6 +2818,8 @@ class VolumeFireEngineImpl {
     record.uEnvelope = uniform(record.envelope);
     record.uSpeed = uniform(0);
     record.uMotionBoost = uniform(record.settings.motionBoost);
+    record.uWoodEmissionGains = uniform(new THREE.Vector4(1, 1, 1, 1));
+    record.uWoodDoseScale = uniform(1);
 
     record.emitPass = Fn(() => {
       If(instanceIndex.lessThan(record.uSampleCount), () => {
@@ -2672,9 +2853,17 @@ class VolumeFireEngineImpl {
             .add(int(coord.z).mul(int(this.gridX * this.gridY)));
           const cell = this.emissionAccumulator.element(linearIndex);
           const sampleCount = max(float(record.uSampleCount), 1);
+          // Prescribed wood spends the legacy movement headroom on a local
+          // surface dose. area × movement never exceeds the existing ceiling.
+          const movementCeiling = float(MAX_EMISSION_MOVEMENT_FACTOR).div(record.uWoodDoseScale).max(1);
           const movementFactor = float(1).add(record.uSpeed.mul(record.uMotionBoost))
-            .clamp(1, MAX_EMISSION_MOVEMENT_FACTOR);
-          const emissionArea = record.uArea.clamp(0, MAX_EMISSION_SURFACE_AREA);
+            .clamp(1, movementCeiling);
+          const areaCeiling = float(MAX_EMISSION_SURFACE_AREA)
+            .mul(record.uWoodDoseScale.clamp(1, MAX_EMISSION_MOVEMENT_FACTOR));
+          const emissionArea = record.uArea.mul(record.uWoodDoseScale).clamp(0, areaCeiling);
+          // positions.w already carries the catalog-ordered primitive index.
+          // Legacy sources retain unit gain; finite wood has at most four logs.
+          const woodGain = record.uWoodEmissionGains.element(int(samplePosition.w).clamp(0, 3));
           const flicker = mx_noise_float(
             samplePosition.xyz.mul(9).add(
               vec3(0, this.uTime.negate().mul(2.5), this.uTime.mul(0.7)),
@@ -2687,6 +2876,7 @@ class VolumeFireEngineImpl {
             .mul(movementFactor)
             .mul(flicker)
             .mul(record.uEnvelope)
+            .mul(woodGain)
             .mul(EMISSION_FIXED_POINT)
             .div(sampleCount);
           const temperatureFixed = record.uTemperature
@@ -2696,6 +2886,7 @@ class VolumeFireEngineImpl {
             .mul(movementFactor)
             .mul(flicker)
             .mul(record.uEnvelope)
+            .mul(woodGain)
             .mul(EMISSION_FIXED_POINT)
             .div(sampleCount);
           atomicAdd(cell.get('density'), uint(densityFixed.add(0.5)));
@@ -2711,7 +2902,7 @@ class VolumeFireEngineImpl {
       this.profile.shadowsEnabled,
     );
 
-    // Soft fill so the room reads even before the plume lights up.
+    // Surface-only fill; tuned after the optional IBL has actually succeeded.
     this.ambientLight = new THREE.AmbientLight(0x2a2c38, 0.28);
     this.hemiLight = new THREE.HemisphereLight(0x6a7390, 0x1a1612, 0.42);
     this.scene.add(this.ambientLight, this.hemiLight);
@@ -2719,9 +2910,9 @@ class VolumeFireEngineImpl {
     // Basic light-reactive studio room (floor + walls + ceiling, BackSide box).
     // MeshStandardMaterial responds to key light + emitter point lights.
     const roomMaterial = new THREE.MeshStandardMaterial({
-      color: 0x16161c,
-      roughness: 0.9,
-      metalness: 0.05,
+      color: 0x0b0c10,
+      roughness: 0.38,
+      metalness: 0.12,
       side: THREE.BackSide,
     });
     const roomGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -2773,8 +2964,8 @@ class VolumeFireEngineImpl {
     if (this.profile.studioFloorFilm) {
       try {
         const nodeMaterial = new THREE.MeshStandardNodeMaterial({
-          roughness: 0.86,
-          metalness: 0.08,
+          roughness: 0.24,
+          metalness: 0.22,
         });
         nodeMaterial.name = 'Volume3D domain floor film';
         nodeMaterial.colorNode = Fn(() => {
@@ -2793,7 +2984,7 @@ class VolumeFireEngineImpl {
           const puddleHeat = stain.b;
           const fuel = max(dye.a, puddleFuel);
           const temperature = max(dye.g, puddleHeat.mul(4));
-          const base = vec3(0.07, 0.082, 0.09);
+          const base = vec3(0.016, 0.018, 0.022);
           const oil = mix(
             vec3(0.028, 0.016, 0.006),
             vec3(0.7, 0.32, 0.07),
@@ -2801,7 +2992,7 @@ class VolumeFireEngineImpl {
           );
           const burn = mix(
             oil,
-            vec3(1.35, 0.5, 0.08),
+            vec3(FLOOR_FILM_BURN_ALBEDO[0], FLOOR_FILM_BURN_ALBEDO[1], FLOOR_FILM_BURN_ALBEDO[2]),
             smoothstep(0.7, 3.6, temperature).mul(smoothstep(0.04, 0.7, fuel)),
           );
           const wet = mix(vec3(0.08, 0.15, 0.2), vec3(0.24, 0.44, 0.52), water);
@@ -2821,7 +3012,7 @@ class VolumeFireEngineImpl {
             ).level(0).a,
             puddleFuel,
           );
-          return mix(float(0.88), float(0.12), smoothstep(0.03, 0.55, water.add(fuel.mul(0.42))));
+          return mix(float(0.62), float(0.18), smoothstep(0.03, 0.55, water.add(fuel.mul(0.42))));
         })();
         floorMaterial = nodeMaterial;
       } catch {
@@ -2880,20 +3071,26 @@ class VolumeFireEngineImpl {
     this.scene.add(this.keyLight, this.keyLight.target);
     this.uKeyLightPosition.value.copy(this.keyLight.position);
 
+    this.interactionFillLight = new THREE.PointLight(0xffd08a, 0, 12, 1.7);
+    this.interactionFillLight.name = 'Flamethrower fill light';
+    this.interactionFillLight.castShadow = false;
+    this.interactionFillLight.layers.enable(VOLUMETRIC_LAYER);
+    this.scene.add(this.interactionFillLight);
+
     // Studio IBL: bake a RoomEnvironment PMREM once after renderer.init().
     // scene.background stays the user color; only scene.environment is set.
     // Failure is non-fatal — key/hemi/ambient lights remain the fallback.
     this.environmentTarget = null;
-    if (this.profile.environmentIbl) {
+    if (this.profile.environmentIbl && this.ownsRenderer) {
       try {
         const environmentScene = new RoomEnvironment();
         const pmrem = new THREE.PMREMGenerator(this.renderer);
         const size = this.profile.role === 'interactive' ? 128 : 256;
         this.environmentTarget = pmrem.fromScene(environmentScene, 0.04, 0.1, 100, { size });
         this.scene.environment = this.environmentTarget.texture;
-        this.scene.environmentIntensity = 0.42;
-        roomMaterial.envMapIntensity = 0.55;
-        floorMaterial.envMapIntensity = 0.48;
+        this.scene.environmentIntensity = 0.78 * sanitizeStudioAmbient(this.controlsSnapshot.studioAmbient);
+        roomMaterial.envMapIntensity = 0.82;
+        floorMaterial.envMapIntensity = 0.35;
         pmrem.dispose();
         environmentScene.traverse((object) => {
           if (object.geometry) safeDispose(object.geometry);
@@ -2905,6 +3102,8 @@ class VolumeFireEngineImpl {
         this.scene.environment = null;
       }
     }
+
+    applyStudioSurfaceFill(this.ambientLight, this.hemiLight, Boolean(this.environmentTarget), this.controlsSnapshot.studioAmbient);
 
     const domainBoxGeometry = new THREE.BoxGeometry(1, 1, 1);
     const domainEdgesGeometry = new THREE.EdgesGeometry(domainBoxGeometry);
@@ -2936,23 +3135,26 @@ class VolumeFireEngineImpl {
     const domainGrid = new THREE.GridHelper(
       gridSize,
       Math.max(8, Math.round(gridSize)),
-      0xf0b16f,
+      0x6e5a44,
       0x3a3f4a,
     );
     domainGrid.name = 'Volume3D domain floor grid';
+    domainGrid.renderOrder = -1;
     domainGrid.position.y = (Number.isFinite(this.domainBottomY) ? this.domainBottomY : 0) + 0.02;
     domainGrid.material.transparent = true;
     if (Array.isArray(domainGrid.material)) {
-      for (const mat of domainGrid.material) {
-        mat.transparent = true;
-        mat.opacity = 0.55;
-        mat.depthWrite = false;
-      }
+      const [center, grid] = domainGrid.material;
+      center.transparent = true;
+      center.opacity = 0.28;
+      center.depthWrite = false;
+      grid.transparent = true;
+      grid.opacity = 0.42;
+      grid.depthWrite = false;
     } else {
-      domainGrid.material.opacity = 0.55;
+      domainGrid.material.opacity = 0.42;
       domainGrid.material.depthWrite = false;
     }
-    domainGrid.visible = Boolean(this.controlsSnapshot?.showDomainBounds);
+    domainGrid.visible = Boolean(this.controlsSnapshot?.showFloorGrid);
     this.domainFloorGrid = domainGrid;
     this.scene.add(domainGrid);
 
@@ -2997,13 +3199,18 @@ class VolumeFireEngineImpl {
 
   createSceneDocument(fieldMigrationMode = 'reset') {
     for (const record of this.emitters.values()) this.updateEmitterSpatialMetadata(record);
-    return createVolumeSceneDocument({
+    const document=createVolumeSceneDocument({
       appVersion: FLAME_LAB_VERSION,
       controls: this.controlsSnapshot,
       quality: this.quality,
       fieldMigrationMode,
       emitterScene: this.getEmitterSceneInfo(),
     });
+    for(const emitter of document.emitters){
+      const state=this.emitters.get(emitter.id)?.woodVfxState;
+      if(emitter.settings.woodVfxSource?.method===MATERIAL_VFX_SOURCE_METHOD && state)emitter.materialVfxState=snapshotWoodVfx(state);
+    }
+    return document;
   }
 
   getNativeTexture(texture) {
@@ -3120,11 +3327,17 @@ class VolumeFireEngineImpl {
     const document = this.createSceneDocument(fieldMigrationMode);
     const fields = includeFields ? await this.captureFieldSnapshot() : undefined;
     const visualFloorStain = this.floorStain ? snapshotFloorStain(this.floorStain) : null;
+    // session-camera-quality-transfer-v1. CPU-only view state follows the
+    // explicit session transfer; no GPU readback and no portable format change.
+    const cameraPose = this.getCameraPose?.();
+    const woodVfx = captureWoodVfxSources(this);
     return {
       document,
       assets: [...assetsById.values()],
       ...(fields ? { fields } : {}),
       ...(visualFloorStain ? { visualFloorStain } : {}),
+      ...(cameraPose ? { cameraPose } : {}),
+      ...(woodVfx.length ? { woodVfx } : {}),
     };
   }
 
@@ -3138,6 +3351,7 @@ class VolumeFireEngineImpl {
   }
 
   async restoreFieldSnapshot(fields, mode) {
+    invalidateSceneLightCache(this);
     const targetGrid = [this.gridX, this.gridY, this.gridZ];
     const targetWorldSize = [
       this.volumeWorldSize.x,
@@ -3168,12 +3382,57 @@ class VolumeFireEngineImpl {
     this.writePreparedFieldTexture(this.dyeA, restoredDye.dye);
     this.writePreparedFieldTexture(this.dyeB, restoredDye.dye);
     this.fuelReactionActive = restoredDye.hasFuel;
+    invalidateFlameOpticalField(this);
+    await this.renderer.computeAsync(this.clearFlamePass);
     await this.renderer.computeAsync(this.clearPressurePass);
     await this.renderer.computeAsync(this.clearEmissionPass);
+    // A paused restore never reaches the simulation occupancy batch. Publish
+    // the derived majorant now, or the new zero-filled coarse grid rejects
+    // valid restored dye. One existing dispatch on this explicit operation;
+    // no readback or additional per-frame work. Rollback removes this rebuild.
+    if (this.downsampleCoarseDensityPass) {
+      await this.renderer.computeAsync(this.downsampleCoarseDensityPass);
+    }
     this.domainPressureDirty = false;
     this.timelineClearDispatchPending = false;
     this.lastFieldMigrationReport = report;
     return report;
+  }
+
+  async exportSceneConfiguration() {
+    this.assertAlive();
+    if (this.configurationExportInProgress || this.bakeCaptureInProgress || this.snapshotCaptureInProgress || this.lookComparisonEngineLock || this.sceneRestoreDepth > 0) {
+      throw new Error('Une opération de scène ou un export est déjà en cours.');
+    }
+    this.configurationExportInProgress = true;
+    try {
+      const { createSceneConfiguration } = await import('../scene/sceneConfiguration');
+      this.assertAlive();
+      const look = {
+        flame: { ...this.flameOptions }, optics: { ...this.flameRenderOptions },
+        postEmissionFusion: this.flamePostEmissionFusionEnabled === true,
+        sceneLights: this.getFlameSceneLightStatus().enabled,
+      };
+      const held = this.interactionSustainStroke && this.flamethrowerGesture?.releasedAt == null
+        ? structuredClone(this.interactionSustainStroke) : null;
+      const snapshot = await this.exportSceneSessionSnapshot({ includeFields: false });
+      const result = await createSceneConfiguration(snapshot, look, held);
+      this.assertAlive();
+      return result;
+    } finally { this.configurationExportInProgress = false; }
+  }
+
+  async downloadSceneConfiguration() {
+    const artifact = await this.exportSceneConfiguration();
+    this.assertAlive();
+    downloadBlob(artifact.bundle, artifact.bundleFileName);
+    downloadBlob(artifact.json, artifact.jsonFileName);
+    return { jsonFileName: artifact.jsonFileName, bundleFileName: artifact.bundleFileName,
+      sourcePolicy: artifact.configuration.sourcePolicy };
+  }
+
+  getSceneRestoreReceipt() {
+    return sceneRestoreReceipt(this.lastFieldMigrationReport, this.simulationTime);
   }
 
   async restoreSceneSessionSnapshot(snapshot, {
@@ -3182,6 +3441,8 @@ class VolumeFireEngineImpl {
     announce = true,
   } = {}) {
     this.assertAlive();
+    this.temporalPass?.resetHistory();
+    invalidateSceneLightCache(this);
     if (!snapshot?.document) throw new Error('Snapshot de scène absent.');
     const document = sanitizeVolumeSceneDocument(
       snapshot.document,
@@ -3190,7 +3451,10 @@ class VolumeFireEngineImpl {
     if (document.emitters.length > MAX_VOLUME_EMITTERS) {
       throw new Error(`La scène dépasse la limite de ${MAX_VOLUME_EMITTERS} émetteurs.`);
     }
+    this.sceneRestoreDepth = (this.sceneRestoreDepth ?? 0) + 1;
+    try {
     const assetMap = new Map((snapshot.assets ?? []).map((asset) => [asset.id, asset]));
+    this.resetSceneInteractionFeedback();
     if (replaceExisting) this.clearEmitterScene();
     this.controlsSnapshot = { ...document.controls };
     this.applyDomainControls(this.controlsSnapshot, true);
@@ -3233,6 +3497,7 @@ class VolumeFireEngineImpl {
           }
           await this.importEmitterFiles(asset.files, {
             ...common,
+            name: emitter.name,
             assetId: asset.id,
             announce: false,
           });
@@ -3249,6 +3514,8 @@ class VolumeFireEngineImpl {
       ? document.selectedEmitterId
       : this.emitterOrder[0] ?? null;
     this.simulationTime = Math.max(0, document.simulationTime);
+    this.burstProcessedTick=Math.round(this.simulationTime*120);
+    if([...this.emitters.values()].some(r=>r.settings.burstEvents?.length)&&!await this.prepareBurstInteraction())throw new Error('Préparation des Boum impossible.');
     this.timelineClearTriggered = Boolean(document.timelineClearTriggered);
     this.timelineClearDispatchPending = false;
     this.accumulator = 0;
@@ -3270,6 +3537,8 @@ class VolumeFireEngineImpl {
         snapshot.fields.capturedAtSimulationTime,
       );
     } else {
+      invalidateFlameOpticalField(this);
+      await this.renderer.computeAsync(this.clearFlamePass);
       await this.renderer.computeAsync(this.clearPrimaryPass);
       await this.renderer.computeAsync(this.clearPressurePass);
       await this.renderer.computeAsync(this.clearEmissionPass);
@@ -3278,8 +3547,26 @@ class VolumeFireEngineImpl {
     this.updateTemporalUniforms(this.simulationTime);
     if (this.floorStain) {
       restoreFloorStain(this.floorStain, snapshot.visualFloorStain);
+      // Cold logical restore prepares the authored stock exactly once.
+      // A resumed scene without film channels cannot replenish spent stock.
+      if (!snapshot.visualFloorStain && this.simulationTime === 0) this.prepareAuthoredFloorFilms();
       syncFloorStainRgba(this.floorStain);
+      this.floorFilmPresentation?.update(this.floorStain);
       if (this.floorStainTexture) this.floorStainTexture.needsUpdate = true;
+    }
+    // Apply after domain/controls and asynchronous field restoration so the
+    // new engine's initial home pose cannot overwrite the transferred view.
+    restoreWoodVfxSources(this, snapshot);
+    if (snapshot.cameraPose) this.applyCameraPose?.(snapshot.cameraPose);
+    // An explicit restore must not publish a ready-to-ignite scene while its
+    // static boundary is still disabled/building. Reuse the existing bounded
+    // rebuild, including cancellation/fallback; no new dispatch or readback.
+    if (document.controls.collisionsEnabled) {
+      const collision = await this.rebuildCollisionField();
+      this.assertAlive();
+      if (!collision || this.collisionStatus !== 'ready') {
+        throw new Error('Restauration interrompue : le champ collision n’est pas prêt.');
+      }
     }
     const info = this.getEmitterSceneInfo();
     this.emitEmitterInfo();
@@ -3296,6 +3583,11 @@ class VolumeFireEngineImpl {
       );
     }
     return info;
+    } finally {
+      this.sceneRestoreDepth = Math.max(0, this.sceneRestoreDepth - 1);
+      this.previousFrameTime = undefined;
+      this.accumulator = 0;
+    }
   }
 
   getImportedEmitterTargetSize() {
@@ -3338,7 +3630,7 @@ class VolumeFireEngineImpl {
       this.controlsSnapshot?.volumeShadows,
       this.profile?.shadowsEnabled === true,
     );
-    if (this.renderer?.shadowMap) {
+    if (this.ownsRenderer && this.renderer?.shadowMap) {
       this.renderer.shadowMap.enabled = enabled;
       this.renderer.shadowMap.transmitted = enabled;
     }
@@ -3354,6 +3646,7 @@ class VolumeFireEngineImpl {
 
   applyDomainControls(controls, force = false) {
     const domain = sanitizeVolumeDomain(controls);
+    const studioScale = sanitizeStudioScale(controls.studioScale);
     const metricKey = [
       domain.width,
       domain.height,
@@ -3365,12 +3658,16 @@ class VolumeFireEngineImpl {
     const domainKey = [
       metricKey,
       controls.showDomainBounds ? 1 : 0,
+      controls.showFloorGrid ? 1 : 0,
       controls.showWorldAxes ? 1 : 0,
       controls.showEmitterMeshes === false ? 0 : 1,
       controls.showEmitterWireframe === false ? 0 : 1,
+      studioScale,
     ].join('|');
     if (!force && domainKey === this.domainStateKey) return false;
-    const metricChanged = force || metricKey !== this.domainMetricKey;
+    // Look/HQ sides and restoration force a presentation refresh. Only an
+    // actual metric change invalidates pressure, curl, collision and floor state.
+    const metricChanged = metricKey !== this.domainMetricKey;
     this.domainStateKey = domainKey;
     this.domainMetricKey = metricKey;
 
@@ -3423,7 +3720,7 @@ class VolumeFireEngineImpl {
       this.domainBoundsHelper.visible = Boolean(controls.showDomainBounds);
     }
     if (this.domainFloorGrid) {
-      this.domainFloorGrid.visible = Boolean(controls.showDomainBounds);
+      this.domainFloorGrid.visible = Boolean(controls.showFloorGrid);
       this.domainFloorGrid.position.set(
         this.volumeCenter.x,
         this.domainBottomY + 0.02,
@@ -3456,12 +3753,6 @@ class VolumeFireEngineImpl {
     // Keep the light-reactive room fitted around the domain shell.
     if (this.studioRoom) {
       this.studioRoom.position.copy(this.volumeCenter);
-      this.studioRoom.scale.set(
-        Math.max(this.volumeWorldSize.x * 1.45, 14),
-        Math.max(this.volumeWorldSize.y * 1.25, 10),
-        Math.max(this.volumeWorldSize.z * 1.35, 16),
-      );
-      this.studioRoom.updateMatrixWorld(true);
     }
     if (this.floor) {
       this.floor.position.set(
@@ -3469,15 +3760,8 @@ class VolumeFireEngineImpl {
         this.domainBottomY + 0.01,
         this.volumeCenter.z,
       );
-      // PlaneGeometry(1,1) is XY; after X rotation, local X→world X, local Y→world −Z.
-      // Albedo packing sizes the plate to the domain so default UVs map 1:1.
-      const floorPlate = floorStainPlateScale(
-        this.floorStain?.packing ?? 'amount',
-        this.volumeWorldSize,
-      );
-      this.floor.scale.set(floorPlate.width, floorPlate.depth, 1);
-      this.floor.updateMatrixWorld(true);
     }
+    applyStudioBackdropScale(this, studioScale);
     this.syncEmitterPresentation?.();
 
     if (this.keyLight) {
@@ -3497,7 +3781,9 @@ class VolumeFireEngineImpl {
       this.uKeyLightPosition?.value.copy(this.keyLight.position);
     }
 
-    if (metricChanged && this.orbitControls && this.camera) {
+    // Forced Look refreshes apply both sides while the admitted camera is frozen.
+    // OrbitControls.update() still consumes damping when enabled=false.
+    if ((force || metricChanged) && this.orbitControls && this.camera && !this.lookComparisonCaptureInProgress) {
       const homeHint = {
         centerX: domain.centerX,
         centerZ: domain.centerZ,
@@ -3516,8 +3802,8 @@ class VolumeFireEngineImpl {
         this.cameraNavigator.resetPose(this.camera, this.orbitControls);
         this.cameraHomePoseApplied = true;
       }
-      this.clampCameraAboveGround();
-      this.orbitControls.update();
+      if (this.ownsRenderer) this.clampCameraAboveGround();
+      if (this.ownsRenderer) this.orbitControls.update();
     }
 
     this.clampAllEmittersToDomain();
@@ -3591,6 +3877,7 @@ class VolumeFireEngineImpl {
   rebuildDragControls() {
     safeDispose(this.dragControls);
     this.dragControls = undefined;
+    if (this.sharedContext) return;
     const record = this.selectedEmitterId
       ? this.emitters.get(this.selectedEmitterId)
       : null;
@@ -3864,6 +4151,7 @@ class VolumeFireEngineImpl {
     if (this.orbitControls.enableDamping === enable) return;
     this.orbitControls.enableDamping = enable;
     this.orbitControls.dampingFactor = reduced ? 0 : DEFAULT_VOLUME_CAMERA.dampingFactor;
+    if (this.renderPipeline) this.rebuildPostProcessing();
   }
 
   createResizeObserver() {
@@ -3875,6 +4163,7 @@ class VolumeFireEngineImpl {
       if (this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
         if (width !== this.canvasWidth || height !== this.canvasHeight) {
           this.lookComparisonInvalidated = 'resize';
+          void this.lookComparisonFrameDriver?.cancelFrame(new Error('Comparaison invalidée (resize).'));
           this.lookComparisonPendingResize = { width, height };
         }
         return;
@@ -3912,8 +4201,13 @@ class VolumeFireEngineImpl {
   applyControls(controls, forcePostProcessing = false) {
     const controlsChanged = forcePostProcessing || controls !== this.lastControlsReference;
     if (controlsChanged) {
+      const lightPlacementChanged = (this.controlsSnapshot?.flickerAmount ?? 0) !== (controls.flickerAmount ?? 0);
       this.lastControlsReference = controls;
       this.controlsSnapshot = { ...controls };
+      if (lightPlacementChanged) {
+        for (const record of this.emitters.values()) record.spatialMetadataReady = false;
+      }
+      setAuthoredFlowForces(this, controls.flowForces);
       this.applyDomainControls(controls, forcePostProcessing);
     this.uSurfaceJitter.value = Math.max(0, controls.surfaceJitter);
     this.uSurfaceNormalOffset.value = controls.surfaceNormalOffset;
@@ -3995,6 +4289,13 @@ class VolumeFireEngineImpl {
       this.dragControls.rotateSpeed = this.isSelectedRigidCollisionRecord(selectedRecord) ? 1 : 0;
     }
     this.uFireIntensity.value = controls.fireIntensity;
+    this.uVolumeEmissionGain.value = sanitizeVolumeEmissionGain(controls.volumeEmissionGain);
+    const flameColor = sanitizeFlameColorControls(controls);
+    this.uFlameDetail.value = sanitizeFlameDetail(controls.flameDetail);
+    this.uEmissionGamma.value = flameColor.emissionGamma;
+    this.uFlameBlueStrength.value = flameColor.flameBlueStrength;
+    this.uSootStrength.value = flameColor.sootStrength;
+    this.uSootAbsorption.value = flameColor.sootStrength * FLAME_SOOT_ABSORPTION;
     this.uFireGlowSpread.value = controls.glowSpread;
     this.uShadowAbsorption.value = controls.shadowAbsorption;
     this.uShadowAmbient.value = controls.shadowAmbient;
@@ -4022,13 +4323,16 @@ class VolumeFireEngineImpl {
     this.uFireMidColor.value.set(controls.fireMidColor);
     this.uFireEndColor.value.set(controls.fireEndColor);
 
+    if (this.ownsRenderer) {
     this.renderer.toneMapping = controls.debugView === 'beauty'
-      ? THREE.ACESFilmicToneMapping
+      ? (sanitizeToneMapper(controls.toneMapper) === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping)
       : THREE.NoToneMapping;
     this.renderer.toneMappingExposure = controls.debugView === 'beauty'
       ? controls.exposure
       : 1;
     }
+    }
+    if (controls.embers > 0 || this.interactionParticlePool?.ambientCount || this.ambientEmberStates.size) this.configureAmbientEmbers(controls);
     // Hybrid CPU controller: ease GPU cost from previous-frame telemetry.
     this.applyHybridBudget(controls);
     // Hybrid state may change even when React keeps the same controls object.
@@ -4063,6 +4367,8 @@ class VolumeFireEngineImpl {
     }
     if (controlsChanged) {
       this.keyLight.intensity = controls.keyLightIntensity;
+      applyStudioSurfaceFill(this.ambientLight, this.hemiLight, Boolean(this.environmentTarget), controls.studioAmbient);
+      if (this.ownsRenderer) this.scene.environmentIntensity = (this.environmentTarget ? .78 : 1) * sanitizeStudioAmbient(controls.studioAmbient);
       this.applyVolumeShadowCasting();
 
     // Skip emissive mesh polish when selection/emissive/emission/visibility unchanged.
@@ -4076,7 +4382,9 @@ class VolumeFireEngineImpl {
     if (forcePostProcessing || meshLookKey !== this.lastMeshLookKey) {
       this.lastMeshLookKey = meshLookKey;
       for (const record of this.emitters.values()) {
-        const activity = controls.emissionEnabled ? record.envelope : 0;
+        const woodGain = record.settings.woodVfxSource
+          ? Math.max(0, ...(record.woodVfxState?.gains ?? [])) : 1;
+        const activity = controls.emissionEnabled ? record.envelope * woodGain : 0;
         const selected = record.id === this.selectedEmitterId;
         for (const material of record.emissiveMaterials) {
           // Readable albedo so max/add volume composite does not erase the mesh.
@@ -4121,6 +4429,7 @@ class VolumeFireEngineImpl {
   }
 
   updateTemporalUniforms(time) {
+    syncSteamAppearance(this,time);
     this.uTime.value = time % 1000;
     for (const record of this.emitters.values()) {
       // Global autoRotateEmitter is the campaign/UI kill switch. Per-emitter
@@ -4144,6 +4453,7 @@ class VolumeFireEngineImpl {
       this.updateEmitterSpatialMetadata(record);
       this.updateEmitterUniforms(record);
     }
+    if(this.directionalSourceSlots)syncDirectionalSources(this,time);
   }
 
   /**
@@ -4588,6 +4898,7 @@ class VolumeFireEngineImpl {
     requestedControls = this.controlsSnapshot,
     requestedOptions = {},
   ) {
+    if (!this.ownsRenderer) throw new Error('Cette opération nécessite une boucle de rendu possédée par Flame Lab.');
     this.assertAlive();
     if (
       this.snapshotCaptureInProgress
@@ -4599,8 +4910,13 @@ class VolumeFireEngineImpl {
     }
     const savedControls = { ...this.controlsSnapshot };
     const options = sanitizeHighQualityCaptureOptions(requestedOptions, requestedControls);
+    const wasRunning = this.running;
+    const savedGetControls = this.getControls;
+    const savedOnMetrics = this.onMetrics;
     const savedBackground = this.viewportBackgroundColor;
     const savedHybridBudget = this.hybridBudget;
+    const savedFloorVisible = this.floor?.visible;
+    const savedRoomVisible = this.studioRoom?.visible;
     const savedEffectiveRaySteps = this.lastEffectiveRaySteps;
     const savedAdaptiveRayActive = this.adaptiveRayActive;
     const savedEffectiveRenderScale = this.lastEffectiveRenderScale;
@@ -4611,6 +4927,11 @@ class VolumeFireEngineImpl {
     const plate = stillImagePlateColor(options.still, savedBackground);
     try {
       if (plate !== savedBackground) this.setViewportBackgroundColor(plate);
+      // The black-plate alpha heuristic must see the effect, not studio walls.
+      if (options.still.background === 'transparent') {
+        if (this.floor) this.floor.visible = false;
+        if (this.studioRoom) this.studioRoom.visible = false;
+      }
       const captureControls = {
         ...requestedControls,
         qualityPolicy: 'fixed',
@@ -4621,9 +4942,6 @@ class VolumeFireEngineImpl {
       };
       this.applyControls(captureControls, true);
       this.uRenderFrameIndex.value = options.seed;
-      this.renderPipeline.render();
-      await this.device.queue.onSubmittedWorkDone();
-      this.assertAlive();
       const sourceWidth = Math.max(1, this.canvas.width | 0);
       const sourceHeight = Math.max(1, this.canvas.height | 0);
       const scratch = document.createElement('canvas');
@@ -4631,10 +4949,38 @@ class VolumeFireEngineImpl {
       scratch.height = sourceHeight;
       const scratchContext = scratch.getContext('2d', { willReadFrequently: true });
       if (!scratchContext) throw new Error('Canvas 2D indisponible pour composer le still.');
-      scratchContext.drawImage(this.canvas, 0, 0);
+      // PassNode updates once per Three frame. Copy the canvas inside that tick,
+      // the same way the flipbook bake does, then give the live loop back.
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          this.renderer.setAnimationLoop(null);
+          reject(new Error('Le tick de capture n’a pas répondu.'));
+        }, 10000);
+        this.renderer.setAnimationLoop(() => {
+          clearTimeout(timeout);
+          this.renderer.setAnimationLoop(null);
+          try {
+            this.assertAlive();
+            this.renderPipeline.render();
+            scratchContext.drawImage(this.canvas, 0, 0);
+            resolve();
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
+      await this.device.queue.onSubmittedWorkDone();
+      this.assertAlive();
       const sourcePixels = scratchContext.getImageData(0, 0, sourceWidth, sourceHeight);
+      let coverage;
+      if (options.still.background === 'transparent' && requestedOptions.still?.legacyAlpha !== true) {
+        const { AlphaCoverageCapture } = await import('./AlphaCoverageCapture');
+        const capture = new AlphaCoverageCapture(this);
+        try { coverage = await capture.capture(); } finally { capture.dispose(); }
+      }
       const composed = composeStillImage({
         source: sourcePixels.data,
+        coverage,
         sourceWidth,
         sourceHeight,
         still: {
@@ -4642,6 +4988,7 @@ class VolumeFireEngineImpl {
           backgroundColor: plate,
         },
       });
+      options.still.alphaMethod = composed.alphaMethod;
       const dest = document.createElement('canvas');
       dest.width = composed.width;
       dest.height = composed.height;
@@ -4668,6 +5015,8 @@ class VolumeFireEngineImpl {
     } finally {
       this.hybridPolicyOverride = null;
       try {
+        if (this.floor) this.floor.visible = savedFloorVisible;
+        if (this.studioRoom) this.studioRoom.visible = savedRoomVisible;
         if (this.viewportBackgroundColor !== savedBackground) {
           this.setViewportBackgroundColor(savedBackground);
         }
@@ -4692,8 +5041,12 @@ class VolumeFireEngineImpl {
         this.deterministicFrameCaptureInProgress = false;
         this.snapshotCaptureInProgress = false;
         this.previousFrameTime = undefined;
+        if (wasRunning && savedGetControls) {
+          this.running = false;
+          this.start(savedGetControls, savedOnMetrics);
+        }
       }
-      if (plate !== savedBackground) {
+      if (plate !== savedBackground || options.still.background === 'transparent') {
         this.renderPipeline.render();
       }
     }
@@ -4711,8 +5064,84 @@ class VolumeFireEngineImpl {
     return fileName;
   }
 
+  updateEmitterLighting(controls, delta) {
+      const flickerAmount = sanitizeFlickerAmount(controls.flickerAmount);
+      for (const record of this.emitters.values()) {
+        const activity = controls.emissionEnabled ? record.envelope : 0;
+        const temperatureRatio = record.settings.temperature / 8.34 * activity;
+        const densityRatio = record.settings.smokeDensity / 11.02 * activity;
+        const size = Math.sqrt(Math.max(0, temperatureRatio * densityRatio));
+        const fade = THREE.MathUtils.smoothstep(this.simulationTime, 0, 3);
+        record.pointLight.distance = Math.max(0.01, 40 * Math.max(0.2, size) * fade);
+        record.pointLight.intensity = activity > 0
+          ? controls.pointLightIntensity * Math.max(0.15, size) * activity
+          : Math.max(0, record.pointLight.intensity * Math.exp(-delta * 4));
+        if (flickerAmount > 0) {
+          const flicker = flickerGain(this.simulationTime, record.slot, activity);
+          record.pointLight.intensity *= 1 + (flicker.gain - 1) * flickerAmount;
+          record.pointLight.color.copy(flickerLowColour).lerp(flickerHighColour, flicker.tint)
+            .lerp(flickerLegacyColour, 1 - flickerAmount);
+        } else {
+          record.pointLight.color.copy(flickerLegacyColour);
+        }
+        if(record.settings.burstEvents?.length){
+          if(activity<=0)record.pointLight.intensity=0;
+          const flash=this.authoredFlowForces.length<8?burstFlash(record.settings.burstEvents,this.simulationTime):0;
+          if(flash>0){record.pointLight.intensity=Math.max(record.pointLight.intensity*(1+4*flash),3200*flash);record.pointLight.distance=Math.max(record.pointLight.distance,12);}
+        }
+        for (const material of record.emissiveMaterials) {
+          // Keep the same bright “objet en feu” formula as applyControls — a near-zero
+          // teapotEmissive alone makes meshes vanish under the volume composite.
+          const baseEmissive = 0.32 + controls.teapotEmissive * (0.4 + activity * 0.9);
+          material.emissiveIntensity = baseEmissive;
+        }
+      }
+
+      return updateSceneLightCache(this);
+  }
+
+  getBakeCheckpointResources() {
+    const backend = this.renderer.backend;
+    const textures = BAKE_CHECKPOINT_TEXTURE_KEYS.flatMap(key => {
+      const native = backend.get(this[key])?.texture;
+      return native ? [{ key, texture: native }] : [];
+    });
+    for (const key of ['velocityA', 'velocityB', 'dyeA', 'dyeB', 'pressureA', 'pressureB', 'flameA', 'flameB', 'flameSource']) {
+      if (!textures.some(r => r.key === key)) throw new Error('Les champs GPU ne sont pas prêts pour le bake.');
+    }
+    const attributes = {
+      emissionAccumulator: this.emissionAccumulator.value,
+      flameBoundsRaw: this.flameBoundsRaw.value,
+      flameBoundsActive: this.flameBoundsActive.value,
+      interactionCapsules: this.interactionCapsuleAttribute,
+      sceneLightAnchors: this.sceneLightCache?.anchors.value,
+      sceneLightPartials: this.sceneLightCache?.partials.value,
+      sceneLightResult: this.sceneLightCache?.result.value,
+    };
+    const buffers = Object.entries(attributes).flatMap(([key, attribute]) => {
+      const buffer = attribute && backend.has(attribute) ? backend.get(attribute).buffer : null;
+      return buffer ? [{ key, buffer }] : [];
+    });
+    return { textures, buffers };
+  }
+
   async bakeDeterministicFlipbook(requestedOptions = {}) {
+    if (!this.ownsRenderer) throw new Error('Cette opération nécessite une boucle de rendu possédée par Flame Lab.');
     this.assertAlive();
+    throwIfBakeDownloadCancelled(requestedOptions.signal);
+    if (this.configurationExportInProgress || this.bakeCaptureInProgress || this.snapshotCaptureInProgress || this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
+      throw new Error('Un export ou readback Volume3D est déjà en cours.');
+    }
+    // Reserve synchronously, before either lazy import can yield to a second
+    // export. That second caller must never release the first caller's lock.
+    this.bakeCaptureInProgress = true;
+    try {
+    if([...this.emitters.values()].some(r=>r.settings.burstEvents?.length)&&!await this.prepareBurstInteraction())throw new Error('Préparation des Boum impossible.');
+    const { throwIfBakeCancelled, runCancellableBakeTick, encodeCancellableBakePng } = await import('./bakeCancellation');
+    const signal = requestedOptions.signal;
+    throwIfBakeCancelled(signal);
+    if (requestedOptions.output !== undefined && !['atlas', 'sequence'].includes(requestedOptions.output)) throw new Error('Format d’export animé inconnu.');
+    const sequence = requestedOptions.output === 'sequence';
     if (this.snapshotCaptureInProgress || this.lookComparisonCaptureInProgress || this.lookComparisonEngineLock) {
       throw new Error('Un export ou readback Volume3D est déjà en cours.');
     }
@@ -4720,17 +5149,22 @@ class VolumeFireEngineImpl {
       createDeterministicBakeFrames,
       createDeterministicBakeSidecar,
       deriveStraightAlphaPixels,
+      deriveCoveredStraightAlphaPixels,
+      COVERAGE_PNG_ALPHA_METHOD,
       sanitizeDeterministicBakeOptions,
     } = await import('./deterministicBake');
     const options = sanitizeDeterministicBakeOptions(requestedOptions);
     const frames = createDeterministicBakeFrames(options, SIMULATION_STEP);
-    const frameWidth = Math.max(1, this.canvas.width);
-    const frameHeight = Math.max(1, this.canvas.height);
+    const frameWidth = options.libraryPlate ? options.tileSize : Math.max(1, this.canvas.width);
+    const frameHeight = options.libraryPlate ? options.tileSize : Math.max(1, this.canvas.height);
     const rows = Math.ceil(options.frameCount / options.columns);
-    if (frameWidth * options.columns > 16_384 || frameHeight * rows > 16_384) {
+    if (sequence && options.libraryPlate) throw new Error('Le photoshoot de bibliothèque utilise un atlas.');
+    if (!sequence && (frameWidth * options.columns > 16_384 || frameHeight * rows > 16_384)) {
       throw new Error('Flipbook trop grand pour une texture canvas 16 384 px.');
     }
 
+    this.assertAlive();
+    throwIfBakeCancelled(signal);
     const savedControls = { ...this.controlsSnapshot };
     const savedCamera = {
       position: this.camera.position.clone(),
@@ -4740,49 +5174,150 @@ class VolumeFireEngineImpl {
     const wasRunning = this.running;
     const savedGetControls = this.getControls;
     const savedOnMetrics = this.onMetrics;
+    const savedBackground = this.viewportBackgroundColor;
+    const savedFloorVisible = this.floor?.visible;
+    const savedRoomVisible = this.studioRoom?.visible;
+    const savedHybridPolicyOverride = this.hybridPolicyOverride;
+    let masterBlob;
     let sessionSnapshot;
+    let checkpoint;
+    let transientState;
+    let alphaCoverage;
+    let restoreSucceeded = false;
+    this.lastBakeCheckpointReceipt = null;
     try {
-      // Explicit user export: the readback is allowed here and is restored in
-      // finally. It never enters the interactive frame loop.
-      sessionSnapshot = await this.exportSceneSessionSnapshot({
-        includeFields: true,
-        fieldMigrationMode: 'stretch',
-      });
       this.snapshotCaptureInProgress = true;
       this.renderer.setAnimationLoop(null);
       this.running = false;
+      // Explicit user export: the readback is allowed here and is restored in
+      // finally. It never enters the interactive frame loop.
+      sessionSnapshot = await this.exportSceneSessionSnapshot({ includeFields: false });
+      transientState = captureBakeRuntimeState(this);
+      checkpoint = new BakeGpuCheckpoint(this.device, this.getBakeCheckpointResources());
+      this.activeBakeCheckpoint = checkpoint;
+      await checkpoint.capture();
+      this.assertAlive();
+      throwIfBakeCancelled(signal);
       this.reset({ rewindTimeline: true });
+      // A continuous interaction is the jet's source; the cold reset clears
+      // it along with transient feedback. Replay that source from simulated
+      // time zero for the authored bake, then restore the live gesture/pool.
+      const bakeInteraction = transientState.cpu.interactionSustainStroke && transientState.cpu.flamethrowerGesture?.releasedAt == null
+        ? { ...structuredClone(transientState.cpu.interactionSustainStroke), startedAtSimulationTime: 0 }
+        : null;
+      if (bakeInteraction) this.queueInteractionStroke(bakeInteraction);
+      const bakeMatch = transientState.cpu.matchInteraction?.point
+        ? structuredClone(transientState.cpu.matchInteraction) : null;
+      if (bakeMatch) {
+        bakeMatch.warmth.clear(); bakeMatch.startedAt=0;
+        this.matchInteraction=bakeMatch; this.updateMatchPresentation();
+      }
+      if (this.simulationTime !== 0) throw new Error('Le bake exige un temps simulé initial nul.');
+      if (options.libraryPlate && this.canvas.width !== this.canvas.height) {
+        throw new Error('Le photoshoot exige un viewport carré.');
+      }
+      // Ordinary alpha exports also need a black stage. Library shoots use
+      // their declared opaque plate; both paths restore the studio in finally.
+      this.setViewportBackgroundColor(options.libraryPlate ?? '#000000');
+      if (this.floor) this.floor.visible = false;
+      if (this.studioRoom) this.studioRoom.visible = false;
+      this.hybridPolicyOverride = 'capture';
       const bakeControls = {
         ...savedControls,
         paused: false,
         simulationSpeed: 1,
+        ...(options.libraryPlate ? { qualityPolicy: 'fixed', adaptiveSimulationQuality: false } : {}),
       };
-      this.applyControls(bakeControls, true);
+      this.applyControls(bakeControls);
+      if (!options.libraryPlate && requestedOptions.legacyAlpha !== true) {
+        const { AlphaCoverageCapture } = await import('./AlphaCoverageCapture');
+        alphaCoverage = new AlphaCoverageCapture(this);
+      }
+      // CPU logical provenance on this explicit export, captured after reset.
+      // A timestamp-free scene8 records every emitter's actual cold source;
+      // no GPU fields, assets or per-frame readbacks enter this metadata.
+      const bakeSource = createBakeSourceProvenance(this.createSceneDocument('reset'));
 
       const atlas = document.createElement('canvas');
-      atlas.width = frameWidth * options.columns;
-      atlas.height = frameHeight * rows;
+      atlas.width = sequence ? 1 : frameWidth * options.columns;
+      atlas.height = sequence ? 1 : frameHeight * rows;
       const context = atlas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('Canvas 2D indisponible pour composer le flipbook.');
+      const frameCanvas = document.createElement('canvas');
+      frameCanvas.width = this.canvas.width; frameCanvas.height = this.canvas.height;
+      const frameContext = frameCanvas.getContext('2d', { willReadFrequently: sequence });
+      const sequenceFrames = [];
+      let sequenceBytes = 0;
+      const sequenceTools = sequence ? pngSequenceArchive : null;
+      if (!frameContext) throw new Error('Canvas de capture indisponible.');
+      if (this.curlNoiseDirty && bakeControls.turbulence > 1e-4) {
+        this.renderer.compute(this.computeCurlNoisePass);
+        this.curlNoiseDirty = false;
+      }
       let completedSteps = 0;
       for (const frame of frames) {
         while (completedSteps < frame.simulationStep) {
-          const nextSimulationTime = this.simulationTime + SIMULATION_STEP;
-          this.processEmitterTimeline(bakeControls, nextSimulationTime);
-          this.simulationTime = nextSimulationTime;
-          this.updateTemporalUniforms(this.simulationTime);
-          this.updateCollisionMotionUniforms(SIMULATION_STEP);
-          this.encodeSimulationStep(bakeControls);
-          completedSteps += 1;
+          // Three's shared node uniforms are frame-scoped. A fresh renderer
+          // tick per fixed step avoids replaying stale uniforms during fast bakes.
+          await runCancellableBakeTick(this.renderer, signal, () => {
+            this.assertAlive();
+            const nextSimulationTime = this.simulationTime + SIMULATION_STEP;
+            this.processEmitterTimeline(bakeControls, nextSimulationTime);
+            this.simulationTime = nextSimulationTime;
+            this.updateTemporalUniforms(this.simulationTime);
+            this.updateCollisionMotionUniforms(SIMULATION_STEP);
+            this.encodeSimulationStep(bakeControls);
+            // The enhanced live jet owns a simulated-time light and spark
+            // stream too. Advance them even when ambient embers are disabled.
+            if (this.flamethrowerGesture) this.updateInteractionParticles(SIMULATION_STEP);
+            completedSteps += 1;
+          });
         }
+        this.updateEmitterLighting(bakeControls, 1 / options.fps);
+        if (this.matchInteraction) this.updateMatchPresentation();
+        if (bakeControls.embers > 0) this.updateInteractionParticles(0);
         this.uRenderFrameIndex.value = (options.seed + frame.index) % 65_536;
-        this.renderPipeline.render();
+        // PassNode/BloomNode update once per Three frame (r185). Render on a
+        // fresh renderer tick, with simulation still driven only by our schedule.
+        await runCancellableBakeTick(this.renderer, signal, () => {
+          this.assertAlive();
+          this.renderPipeline.render();
+          // Preserve the swapchain before yielding to the compositor.
+          frameContext.drawImage(this.canvas, 0, 0);
+        });
         await this.device.queue.onSubmittedWorkDone();
         this.assertAlive();
+        throwIfBakeCancelled(signal);
+        if (options.libraryPlate && frame.index === 0) {
+          const master = document.createElement('canvas');
+          master.width = 1024; master.height = 1024;
+          const masterContext = master.getContext('2d');
+          if (!masterContext) throw new Error('Canvas master indisponible.');
+          masterContext.drawImage(frameCanvas, 0, 0, 1024, 1024);
+          masterBlob = await encodeCancellableBakePng(master, signal, 'Encodage master impossible.');
+        }
+        const coverage = alphaCoverage ? await alphaCoverage.capture(signal) : undefined;
+        if (coverage && !sequenceTools) {
+          const image = frameContext.getImageData(0, 0, frameWidth, frameHeight);
+          image.data.set(deriveCoveredStraightAlphaPixels(image.data, coverage, options.alphaThreshold));
+          frameContext.putImageData(image, 0, 0);
+        }
+        if (sequenceTools) {
+          const image = frameContext.getImageData(0, 0, frameWidth, frameHeight);
+          image.data.set(coverage
+            ? deriveCoveredStraightAlphaPixels(image.data, coverage, options.alphaThreshold)
+            : deriveStraightAlphaPixels(image.data, options.alphaThreshold));
+          frameContext.putImageData(image, 0, 0);
+          const blob = await encodeCancellableBakePng(frameCanvas, signal, 'Le navigateur n’a pas pu encoder une image de la séquence.');
+          sequenceBytes += blob.size + 128;
+          if (sequenceBytes > sequenceTools.MAX_PNG_SEQUENCE_BYTES - 1024 * 1024) throw new Error('La séquence dépasse la limite de 256 Mio. Réduisez le nombre d’images ou la taille du viewport.');
+          sequenceFrames.push({fileName: sequenceTools.pngSequenceFrameName(frame.index), blob});
+          continue;
+        }
         const column = frame.index % options.columns;
         const row = Math.floor(frame.index / options.columns);
         context.drawImage(
-          this.canvas,
+          frameCanvas,
           column * frameWidth,
           row * frameHeight,
           frameWidth,
@@ -4790,15 +5325,13 @@ class VolumeFireEngineImpl {
         );
       }
 
-      const image = context.getImageData(0, 0, atlas.width, atlas.height);
-      image.data.set(deriveStraightAlphaPixels(image.data, options.alphaThreshold));
-      context.putImageData(image, 0, 0);
-      const blob = await new Promise((resolve, reject) => {
-        atlas.toBlob((result) => {
-          if (result) resolve(result);
-          else reject(new Error('Le navigateur n’a pas pu encoder le flipbook PNG.'));
-        }, 'image/png');
-      });
+      if (!sequence && !options.libraryPlate && !alphaCoverage) {
+        const image = context.getImageData(0, 0, atlas.width, atlas.height);
+        image.data.set(deriveStraightAlphaPixels(image.data, options.alphaThreshold));
+        context.putImageData(image, 0, 0);
+      }
+      const atlasBlob = sequence ? null : await encodeCancellableBakePng(atlas, signal, 'Le navigateur n’a pas pu encoder le flipbook PNG.');
+      throwIfBakeCancelled(signal);
       const camera = {
         position: savedCamera.position.toArray(),
         quaternion: savedCamera.quaternion.toArray(),
@@ -4807,47 +5340,74 @@ class VolumeFireEngineImpl {
       const sidecar = createDeterministicBakeSidecar({
         applicationVersion: FLAME_LAB_VERSION,
         options,
+        ...(alphaCoverage ? { alphaMethod: COVERAGE_PNG_ALPHA_METHOD } : {}),
         frameSize: [frameWidth, frameHeight],
         camera,
-        controlsFingerprint: JSON.stringify(savedControls),
+        controlsFingerprint: JSON.stringify({ ...savedControls, bakeSource, ...(bakeInteraction ? { activeBakeInteraction: bakeInteraction } : {}),
+          ...(bakeMatch ? {activeBakeMatch:{method:bakeMatch.method,point:bakeMatch.point,radius:bakeMatch.radius,startedAt:0}} : {}) }),
         frames,
+        effectiveQuality: { raySteps: this.lastEffectiveRaySteps, renderScale: this.lastEffectiveRenderScale, grid: [this.gridX, this.gridY, this.gridZ] },
       });
       const suffix = `${options.frameCount}f-${options.fps}fps-seed${options.seed}`;
+      const archive = sequenceTools ? await sequenceTools.createPngSequenceArchive(sidecar, sequenceFrames, signal) : null;
+      throwIfBakeCancelled(signal);
       return {
-        blob,
-        fileName: `flame-lab-flipbook-${suffix}.png`,
-        sidecarFileName: `flame-lab-flipbook-${suffix}.json`,
-        sidecar,
+        blob: archive?.blob ?? atlasBlob,
+        output: sequence ? 'sequence' : 'atlas',
+        sequenceManifest: archive?.manifest,
+        masterBlob,
+        fileName: sequence ? `flame-lab-sequence-${suffix}.zip` : `flame-lab-flipbook-${suffix}.png`,
+        sidecarFileName: sequence ? 'sequence.json' : `flame-lab-flipbook-${suffix}.json`,
+        sidecar: archive?.manifest ?? sidecar,
       };
     } finally {
       try {
-        if (sessionSnapshot) {
+        if (!this.disposed && sessionSnapshot && checkpoint?.receipt().captured) {
           await this.restoreSceneSessionSnapshot(sessionSnapshot, {
-            replaceExisting: true,
-            restoreFields: true,
-            announce: false,
+            replaceExisting: true, restoreFields: false, announce: false,
           });
         }
-        this.camera.position.copy(savedCamera.position);
-        this.camera.quaternion.copy(savedCamera.quaternion);
-        this.camera.fov = savedCamera.fov;
-        this.camera.updateProjectionMatrix();
-        this.applyControls(savedControls, true);
-      } finally {
-        this.snapshotCaptureInProgress = false;
-        this.previousFrameTime = undefined;
-        this.accumulator = 0;
-        if (wasRunning && savedGetControls) {
-          this.running = false;
-          this.start(savedGetControls, savedOnMetrics);
+        if (!this.disposed) {
+          this.camera.position.copy(savedCamera.position);
+          this.camera.quaternion.copy(savedCamera.quaternion);
+          this.camera.fov = savedCamera.fov;
+          this.camera.updateProjectionMatrix();
+          this.applyControls(savedControls);
+          if (checkpoint?.receipt().captured) {
+            restoreBakeRuntimeState(this, transientState);
+            await checkpoint.restore(this.getBakeCheckpointResources());
+            this.assertAlive();
+          }
+          restoreSucceeded = true;
         }
+      } finally {
+        alphaCoverage?.dispose();
+        checkpoint?.dispose();
+        if (checkpoint) this.lastBakeCheckpointReceipt = checkpoint.receipt();
+        this.activeBakeCheckpoint = null;
+        if (!this.disposed) {
+          this.renderer.setAnimationLoop(null);
+          this.hybridPolicyOverride = savedHybridPolicyOverride;
+          this.setViewportBackgroundColor(savedBackground);
+          if (this.floor) this.floor.visible = savedFloorVisible;
+          if (this.studioRoom) this.studioRoom.visible = savedRoomVisible;
+          this.previousFrameTime = undefined;
+          this.accumulator = 0;
+          if (wasRunning && savedGetControls && restoreSucceeded) {
+            this.running = false;
+            this.start(savedGetControls, savedOnMetrics);
+          }
+        }
+        this.snapshotCaptureInProgress = false;
       }
     }
+    } finally { this.bakeCaptureInProgress = false; }
   }
 
   async downloadDeterministicFlipbook(requestedOptions = {}) {
     const artifact = await this.bakeDeterministicFlipbook(requestedOptions);
-    const downloads = [
+    throwIfBakeDownloadCancelled(requestedOptions.signal);
+    const downloads = artifact.output === 'sequence' ? [{ blob: artifact.blob, fileName: artifact.fileName }] : [
       { blob: artifact.blob, fileName: artifact.fileName },
       {
         blob: new Blob([`${JSON.stringify(artifact.sidecar, null, 2)}\n`], {
@@ -4856,23 +5416,37 @@ class VolumeFireEngineImpl {
         fileName: artifact.sidecarFileName,
       },
     ];
+    if (artifact.masterBlob) downloads.push({ blob: artifact.masterBlob, fileName: 'effect-library-master.png' });
     for (const download of downloads) {
+      throwIfBakeDownloadCancelled(requestedOptions.signal);
       downloadBlob(download.blob, download.fileName);
     }
     return {
       fileName: artifact.fileName,
       sidecarFileName: artifact.sidecarFileName,
       sidecar: artifact.sidecar,
+      sequenceManifest: artifact.sequenceManifest,
     };
   }
 
   reset({ rewindTimeline = true } = {}) {
     this.assertAlive();
+    this.resetMatchSource();
+    this.temporalPass?.resetHistory();
+    invalidateEmissionReconstruction(this);
+    invalidateSceneLightCache(this);
     this.lookComparisonFaulted = false;
     this.rigidMotionCampaignGeneration += 1;
     this.stopScriptedRigidMotion({ restoreBase: true, announce: false });
     this.discardInteractionCapsules();
+    this.waterSteam = null;
+    this.transientFlowForces = [];
+    this.breathSerial = 0;
+    this.burstProcessedTick=-1;
+    this.challengeRun=null;
     this.resetInteractionParticles();
+    invalidateFlameOpticalField(this);
+    this.renderer.compute(this.clearFlamePass);
     this.renderer.compute(this.clearPrimaryPass);
     this.renderer.compute(this.clearPressurePass);
     this.renderer.compute(this.clearEmissionPass);
@@ -4911,6 +5485,8 @@ class VolumeFireEngineImpl {
     this.lastEffectiveRaySteps = this.hybridBudget.effectiveRaySteps;
     this.adaptiveRayActive = false;
     this.lastEffectiveRenderScale = this.hybridBudget.effectiveRenderScale;
+    // Reset the real pass together with its budget metadata after an Auto throttle.
+    this.volumePass?.setResolutionScale?.(this.lastEffectiveRenderScale);
     this.lastRenderScaleAppliedAt = -Infinity;
     this.gpuTimingStatus = this.capabilities.timestampQuery ? 'warming' : 'unavailable';
     this.nextGpuTimingResolveAt = performance.now() + GPU_TIMESTAMP_RESOLVE_INTERVAL_MS;
@@ -4927,12 +5503,24 @@ class VolumeFireEngineImpl {
     }
     if (rewindTimeline) this.resetEmitterTimelineState();
     else this.updateAllEmitterUniforms();
+    resetWoodVfxSources(this);
+    if (this.floorStain) {
+      resetFloorStain(this.floorStain);
+      this.prepareAuthoredFloorFilms();
+      syncFloorStainRgba(this.floorStain);
+      if (this.floorStainTexture) this.floorStainTexture.needsUpdate = true;
+    }
     this.updateTemporalUniforms(0);
     this.updateCollisionMotionUniforms(0, { commitPose: true });
     this.emitEmitterInfo();
   }
 
+  hasRenderedFrame(): boolean {
+    return !this.disposed && this.lastRenderedControls !== null;
+  }
+
   start(getControls, onMetrics) {
+    if (!this.ownsRenderer) throw new Error('Cette opération nécessite une boucle de rendu possédée par Flame Lab.');
     this.assertAlive();
     if (this.running) return;
     this.running = true;
@@ -4977,7 +5565,7 @@ class VolumeFireEngineImpl {
         return;
       }
 
-      if (this.snapshotCaptureInProgress) {
+      if (this.snapshotCaptureInProgress || this.sceneRestoreDepth > 0) {
         this.previousFrameTime = timeMilliseconds;
         this.accumulator = 0;
         this.uRenderFrameIndex.value = (this.uRenderFrameIndex.value + 1) % 65_536;
@@ -5098,21 +5686,23 @@ class VolumeFireEngineImpl {
 
       // CPU work while GPU compute from the last substep is still in flight on
       // the device queue — hybrid overlap: lights / emissive before render submit.
-      for (const record of this.emitters.values()) {
-        const activity = controls.emissionEnabled ? record.envelope : 0;
-        const temperatureRatio = record.settings.temperature / 8.34 * activity;
-        const densityRatio = record.settings.smokeDensity / 11.02 * activity;
-        const size = Math.sqrt(Math.max(0, temperatureRatio * densityRatio));
-        const fade = THREE.MathUtils.smoothstep(this.simulationTime, 0, 3);
-        record.pointLight.distance = Math.max(0.01, 40 * Math.max(0.2, size) * fade);
-        record.pointLight.intensity = activity > 0
-          ? controls.pointLightIntensity * Math.max(0.15, size) * activity
-          : Math.max(0, record.pointLight.intensity * Math.exp(-delta * 4));
-        for (const material of record.emissiveMaterials) {
-          // Keep the same bright “objet en feu” formula as applyControls — a near-zero
-          // teapotEmissive alone makes meshes vanish under the volume composite.
-          const baseEmissive = 0.32 + controls.teapotEmissive * (0.4 + activity * 0.9);
-          material.emissiveIntensity = baseEmissive;
+      // Paused fields and source lamps form the same held presentation state.
+      // Explicit bake stepping still supplies its own non-paused controls/delta.
+      const lightingDelta = controls.paused ? 0 : delta;
+      this.lastDispatches += this.updateEmitterLighting(controls, lightingDelta);
+
+      const fill = this.interactionFillLight;
+      if (fill && !this.flamethrowerGesture) {
+        const pose = this.interactionSustainStroke
+          ? flamethrowerFillLight(this.interactionSustainStroke, this.simulationTime,
+            flamethrowerStrength(this.flamethrowerGesture, this.simulationTime))
+          : null;
+        if (pose) {
+          fill.position.set(pose.x, pose.y, pose.z);
+          fill.distance = pose.distance;
+          fill.intensity = pose.intensity;
+        } else {
+          fill.intensity = Math.max(0, fill.intensity * Math.exp(-lightingDelta * 5));
         }
       }
 
@@ -5125,7 +5715,7 @@ class VolumeFireEngineImpl {
 
       const renderCpuStart = performance.now();
       this.uRenderFrameIndex.value = (this.uRenderFrameIndex.value + 1) % 65_536;
-      measureRuntimeScope('volume.render-postprocess', () => this.renderPipeline.render());
+      measureRuntimeScope('volume.render-postprocess', () => renderWithFlamethrowerShake(this));
       this.lastRenderedControls = controls;
       if (controls.paused) this.lastPausedRenderTime = timeMilliseconds;
       this.lastRenderCpuMs = performance.now() - renderCpuStart;
@@ -5424,6 +6014,10 @@ class VolumeFireEngineImpl {
 
   createLookComparisonHost() {
     const engine = this;
+    let frameDriver = null;
+    let ambientPresentation = null;
+    let captureCanvas = null;
+    let captureContext = null;
     return {
       acquireEngineLock() {
         if (
@@ -5441,10 +6035,21 @@ class VolumeFireEngineImpl {
         engine.lookComparisonLiveControls = { ...engine.controlsSnapshot };
         return true;
       },
-      releaseEngineLock() {
-        engine.lookComparisonEngineLock = false;
-        engine.lookComparisonCaptureInProgress = false;
-        engine.lookComparisonLiveControls = null;
+      async releaseEngineLock() {
+        try {
+          await frameDriver?.release();
+        } catch (error) {
+          engine.lookComparisonFaulted = true;
+          throw error;
+        } finally {
+          if (captureCanvas) { captureCanvas.width = 1; captureCanvas.height = 1; }
+          captureCanvas = null;
+          captureContext = null;
+          engine.lookComparisonFrameDriver = null;
+          engine.lookComparisonEngineLock = false;
+          engine.lookComparisonCaptureInProgress = false;
+          engine.lookComparisonLiveControls = null;
+        }
       },
       isDisposed() {
         return engine.disposed === true;
@@ -5456,8 +6061,10 @@ class VolumeFireEngineImpl {
         return engine.lookComparisonGeneration;
       },
       snapshotRestorableState() {
+        ambientPresentation = engine.captureAmbientEmberPresentation();
         return {
           controls: { ...engine.controlsSnapshot },
+          ambientEmbers: ambientPresentation,
           hybridPolicyOverride: engine.hybridPolicyOverride,
           hybridBudget: engine.hybridBudget ? { ...engine.hybridBudget } : null,
           lastEffectiveRaySteps: engine.lastEffectiveRaySteps,
@@ -5476,11 +6083,18 @@ class VolumeFireEngineImpl {
           dragEnabled: engine.dragControls?.enabled ?? false,
         };
       },
-      freeze() {
+      async freeze() {
         engine.lookComparisonCaptureInProgress = true;
+        frameDriver = new FrozenRendererFrames(
+          engine.renderer,
+          () => engine.disposed || engine.gpuDeviceLost,
+          () => !engine.ownsRenderer || (!engine.disposed && !engine.gpuDeviceLost),
+        );
+        engine.lookComparisonFrameDriver = frameDriver;
         if (engine.orbitControls) engine.orbitControls.enabled = false;
         if (engine.dragControls) engine.dragControls.enabled = false;
         engine.cameraNavigator?.blur?.();
+        await frameDriver.freeze();
       },
       async waitSubmittedCommands() {
         engine.assertAlive({ allowLookComparison: true });
@@ -5488,6 +6102,7 @@ class VolumeFireEngineImpl {
       },
       applyLook(admission, side) {
         engine.assertAlive({ allowLookComparison: true });
+        if (ambientPresentation) engine.restoreAmbientEmberPresentation(ambientPresentation);
         const look = side === 'a' ? admission.aEffective : admission.bEffective;
         const quality = admission.quality;
         const controls = {
@@ -5508,8 +6123,30 @@ class VolumeFireEngineImpl {
         engine.uRenderFrameIndex.value = quality.seed;
       },
       render() {
-        engine.assertAlive({ allowLookComparison: true });
-        engine.renderPipeline.render();
+        return frameDriver.render(() => {
+          engine.assertAlive({ allowLookComparison: true });
+          if (engine.lookComparisonInvalidated) {
+            throw new Error(`Comparaison invalidée (${engine.lookComparisonInvalidated}).`);
+          }
+          const width = engine.canvas.width, height = engine.canvas.height;
+          if (!captureCanvas) {
+            // One explicit CPU image plate; no simulation texture or readback loop.
+            if (width * height * 4 > 64 * 1024 * 1024) {
+              throw new Error('La plaque de capture dépasse le budget de 64 Mio.');
+            }
+            captureCanvas = document.createElement('canvas');
+            captureCanvas.width = width;
+            captureCanvas.height = height;
+            captureContext = captureCanvas.getContext('2d');
+            if (!captureContext) throw new Error('Canvas 2D indisponible pour la comparaison.');
+          }
+          if (captureCanvas.width !== width || captureCanvas.height !== height) {
+            throw new Error('Les dimensions du canvas ont changé pendant la comparaison.');
+          }
+          engine.renderPipeline.render();
+          // Preserve the just-rendered WebGPU frame before presentation clears it.
+          captureContext.drawImage(engine.canvas, 0, 0);
+        });
       },
       async waitForQueue() {
         engine.assertAlive({ allowLookComparison: true });
@@ -5518,7 +6155,7 @@ class VolumeFireEngineImpl {
       async encodePng() {
         engine.assertAlive({ allowLookComparison: true });
         return await new Promise((resolve) => {
-          engine.canvas.toBlob((result) => resolve(result), 'image/png');
+          captureCanvas.toBlob((result) => resolve(result), 'image/png');
         });
       },
       restore(state) {
@@ -5556,6 +6193,7 @@ class VolumeFireEngineImpl {
         engine.orbitControls.target.copy(state.orbitTarget);
         engine.orbitControls.enabled = state.orbitEnabled;
         if (engine.dragControls) engine.dragControls.enabled = state.dragEnabled;
+        engine.restoreAmbientEmberPresentation(state.ambientEmbers);
         engine.lastRenderedControls = null;
         engine.applyLookComparisonPendingResize();
       },
@@ -5565,6 +6203,7 @@ class VolumeFireEngineImpl {
       },
       markInvalid(reason) {
         engine.lookComparisonInvalidated = reason;
+        void frameDriver?.cancelFrame(new Error(`Comparaison invalidée (${reason}).`));
       },
       invalidReason() {
         return engine.lookComparisonInvalidated;
@@ -5609,7 +6248,16 @@ class VolumeFireEngineImpl {
 
   dispose() {
     if (this.disposed) return;
+    const sharedComputeNodes = this.ownsRenderer ? [] : [...new Set(Object.values(this).filter(value => value?.isComputeNode))];
+    const sharedStorageAttributes = this.ownsRenderer ? [] : [...new Set(Object.values(this).flatMap(value => {
+      const attribute = value?.isStorageBufferAttribute || value?.isStorageInstancedBufferAttribute ? value : value?.value;
+      return attribute?.isStorageBufferAttribute || attribute?.isStorageInstancedBufferAttribute ? [attribute] : [];
+    }))];
+    void this.lookComparisonFrameDriver?.cancelFrame(new Error('Runtime de capture détruit.'));
     this.disposed = true;
+    this.unregisterDeviceLossObserver?.();
+    this.activeBakeCheckpoint?.dispose();
+    this.activeAlphaCoverageCapture?.dispose();
     this.lookComparisonGeneration += 1;
     this.lookComparisonInvalidated = 'dispose';
     this.gpuTimingGeneration += 1;
@@ -5626,8 +6274,11 @@ class VolumeFireEngineImpl {
     this.running = false;
     // Stop the animation loop before any resource teardown so no new
     // timestamp queries are scheduled against a dying device.
-    this.renderer?.setAnimationLoop(null);
+    if (this.ownsRenderer) this.renderer?.setAnimationLoop(null);
     this.clearInteractionCapsuleBuffer();
+    this.matchPresentation?.dispose();
+    this.matchPresentation = null;
+    this.matchInteraction = null;
     if (this.collisionBuildTimer !== null) {
       clearTimeout(this.collisionBuildTimer);
       this.collisionBuildTimer = null;
@@ -5643,7 +6294,7 @@ class VolumeFireEngineImpl {
     this.stopScriptedRigidMotion({ restoreBase: false, announce: false });
     this.rigidMotionDiagnostics?.dispose();
     document.removeEventListener('visibilitychange', this.handleVisibility);
-    noteFrameIntervalGap('backend-switch');
+    if (this.ownsRenderer) noteFrameIntervalGap('backend-switch');
     if (this.cameraNavigator) {
       window.removeEventListener('keydown', this.cameraNavigator.handleKeyDown);
       window.removeEventListener('keyup', this.cameraNavigator.handleKeyUp);
@@ -5662,6 +6313,11 @@ class VolumeFireEngineImpl {
     safeDispose(this.volumePass);
     safeDispose(this.scenePass);
     safeDispose(this.renderPipeline);
+    disposeSceneLightCache(this);
+    disposeEmissionReconstruction(this);
+    safeDispose(this.commitAdvectedDyePass);
+    this.woodVfxPresentation?.dispose();
+    this.woodVfxPresentation = null;
     for (const record of this.emitters.values()) {
       safeDispose(record.emitPass);
       disposeObjectTree(record.root);
@@ -5677,8 +6333,19 @@ class VolumeFireEngineImpl {
       safeDispose(this.environmentTarget);
       this.environmentTarget = null;
     }
+    safeDispose(this.interactionFillLight);
+    this.interactionFillLight = null;
+    // ComputeNode.dispose releases its pipeline/bindings in pinned r185.
+    // Storage attributes have no public dispose; the backend release method is
+    // checked before initialization, as for the existing scene-light cache.
+    for (const node of sharedComputeNodes) safeDispose(node);
+    for (const attribute of sharedStorageAttributes) {
+      const backend = this.renderer?.backend;
+      if (backend?.has(attribute) && backend.get(attribute).buffer) backend.destroyAttribute(attribute);
+    }
+    this.scene?.removeFromParent();
     this.scene?.clear();
-    safeDispose(this.renderer);
+    if (this.ownsRenderer) safeDispose(this.renderer);
   }
 
 }
@@ -5689,6 +6356,11 @@ attachVolumeDiagnosticOps(VolumeFireEngineImpl);
 attachVolumeRenderOps(VolumeFireEngineImpl);
 attachVolumeSimulationStepOps(VolumeFireEngineImpl);
 attachVolumeInteractionOps(VolumeFireEngineImpl);
+attachVolumeAmbientEmberOps(VolumeFireEngineImpl);
+attachVolumeMatchOps(VolumeFireEngineImpl);
+attachVolumeBreathOps(VolumeFireEngineImpl);
+attachVolumeBurstOps(VolumeFireEngineImpl);
+attachVolumeChallengeOps(VolumeFireEngineImpl);
 
 /** Engine instance type including prototype-attached emitter/collision/diagnostic ops. */
 export type VolumeFireEngine = VolumeFireEngineImpl
@@ -5698,7 +6370,12 @@ export type VolumeFireEngine = VolumeFireEngineImpl
   & typeof volumeDiagnosticOps
   & typeof volumeRenderOps
   & typeof volumeSimulationStepOps
-  & typeof volumeInteractionOps;
+  & typeof volumeInteractionOps
+  & typeof volumeAmbientEmberOps
+  & typeof volumeMatchOps
+  & typeof volumeBreathOps
+  & typeof volumeBurstOps
+  & typeof volumeChallengeOps;
 
 /** Constructible runtime engine with attached modular ops. */
 export const VolumeFireEngine = VolumeFireEngineImpl as unknown as {

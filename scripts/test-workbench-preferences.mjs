@@ -36,6 +36,7 @@ globalThis.window = { localStorage: memoryStorage };
 
 const defaults = loadWorkbenchPreferences();
 assert.equal(defaults.audienceMode, 'creation');
+assert.equal(defaults.expertMode, false);
 assert.equal(defaults.profilerDrawerOpen, false);
 assert.equal(defaults.onboardingDismissed, false);
 assert.equal(defaults.density, 'compact');
@@ -43,6 +44,7 @@ assert.equal(defaults.debugLegendVisible, true);
 assert.equal('presentationActive' in defaults, false);
 
 saveWorkbenchPreferences({
+  expertMode: true,
   audienceMode: 'lab',
   profilerDrawerOpen: true,
   onboardingDismissed: true,
@@ -51,6 +53,7 @@ saveWorkbenchPreferences({
 });
 const reloaded = loadWorkbenchPreferences();
 assert.equal(reloaded.audienceMode, 'lab');
+assert.equal(reloaded.expertMode, true);
 assert.equal(reloaded.profilerDrawerOpen, true);
 assert.equal(reloaded.onboardingDismissed, true);
 assert.equal(reloaded.density, 'comfortable');
@@ -59,10 +62,19 @@ assert.equal(reloaded.debugLegendVisible, false);
 store.set('flame-lab-workbench-preferences-v1', '{not-json');
 const corrupted = loadWorkbenchPreferences();
 assert.equal(corrupted.audienceMode, 'creation');
+assert.equal(corrupted.expertMode, false);
 assert.equal(corrupted.profilerDrawerOpen, false);
 assert.equal(corrupted.onboardingDismissed, false);
 assert.equal(corrupted.density, 'compact');
 assert.equal(corrupted.debugLegendVisible, true);
+
+store.set('flame-lab-workbench-preferences-v1', JSON.stringify({ audienceMode: 'lab' }));
+assert.equal(loadWorkbenchPreferences().expertMode, true, 'legacy explicit Labo choice survives');
+store.set('flame-lab-workbench-preferences-v1', JSON.stringify({ audienceMode: 'lab', expertMode: false }));
+assert.equal(loadWorkbenchPreferences().expertMode, false);
+assert.equal(loadWorkbenchPreferences().audienceMode, 'creation', 'new choice wins over old audience');
+store.set('flame-lab-workbench-preferences-v1', JSON.stringify({ audienceMode: 'lab', expertMode: 'true' }));
+assert.equal(loadWorkbenchPreferences().expertMode, false, 'corrupt nonboolean is Simple');
 
 assert.equal(loadLastVolumeQuality(), null);
 saveLastVolumeQuality('low');
@@ -86,7 +98,8 @@ assert.match(chrome, /togglePresentation/);
 assert.match(chrome, /presentationActive/);
 assert.match(chrome, /id: 'quality-low'/);
 assert.match(chrome, /Qualité Économe/);
-assert.match(app, /saveLastVolumeQuality\(volumeQuality\)/);
+assert.match(app, /saveLastVolumeQuality\(quality\)/);
+assert.match(app, /onQualityPreferenceChange: rememberVolumeQuality/);
 assert.match(app, /if \(QUALITY_PINNED_BY_QUERY\) return;/);
 assert.match(shell, /data-presentation=\{appBar\.presentationActive/);
 assert.match(panel, /audienceMode/);

@@ -185,6 +185,19 @@ try {
   assert.equal(api.apiVersion, 10);
   assert.equal(api.getInteractionState(), null);
   assert.equal(api.getVolumeCameraPose(), null);
+  assert.equal(api.getFlameRenderState(), null);
+  assert.equal(api.setFlameRenderOptions({ enabled: true }), null);
+  const opticalCalls = [];
+  const opticalState = { options: { enabled: true, opacity: .9, brightness: 4 }, fieldAvailable: true, active: true };
+  bridge.viewportRef.current = {
+    setFlameRenderOptions(options) { opticalCalls.push(options); return opticalState.options; },
+    getFlameRenderState() { return structuredClone(opticalState); },
+  };
+  assert.deepEqual(api.setFlameRenderOptions({ enabled: true, opacity: .9 }), opticalState.options);
+  assert.deepEqual(opticalCalls, [{ enabled: true, opacity: .9 }]);
+  assert.deepEqual(api.getFlameRenderState(), opticalState);
+  bridge.viewportRef.current = null;
+  assert.equal(api.getFlameRenderState(), null, 'A replaced/unmounted viewport must not expose stale optical state');
 
   assert.equal(api.getState().quality, 'safe');
   liveRef.current = {

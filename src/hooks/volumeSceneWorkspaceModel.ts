@@ -14,6 +14,7 @@ import type {
 import type { VolumeRealismModelId } from '../interactions/realism';
 import { FLAME_LAB_VERSION } from '../version';
 import { VOLUME_QUALITY_PROFILES } from '../volume/quality';
+import { WOOD_COLOR_LOOK } from '../workbench/flameColorPresets';
 
 export const EMPTY_VOLUME_EMITTER_SCENE: VolumeEmitterSceneInfo = {
   emitters: [],
@@ -54,10 +55,13 @@ export function controlsForVolumeQuality(
       profile.maxSurfaceSamples,
     ),
     denoise: profile.defaultDenoise,
+    temporalDenoise: profile.defaultTemporalDenoise,
+    temporalDenoiseDamp: profile.defaultTemporalDenoise ? 0.84 : controls.temporalDenoiseDamp,
     denoiseStrength: profile.defaultDenoise
       ? Math.max(controls.denoiseStrength, 0.36)
       : controls.denoiseStrength,
     bloom: profile.defaultBloom,
+    ...(quality === 'safe' ? { bloomStrength: .05, bloomThreshold: .6 } : {}),
     sharpen: profile.defaultSharpen,
     sharpenAmount: profile.defaultSharpenAmount,
   };
@@ -132,6 +136,8 @@ export function withoutVolumeFieldSnapshot(
     document: snapshot.document,
     assets: snapshot.assets,
     ...(snapshot.visualFloorStain ? { visualFloorStain: snapshot.visualFloorStain } : {}),
+    ...(snapshot.cameraPose ? { cameraPose: snapshot.cameraPose } : {}),
+    ...(snapshot.woodVfx ? { woodVfx: snapshot.woodVfx } : {}),
   };
 }
 
@@ -143,21 +149,30 @@ export function createVolumeSceneExportFileName(
   return `flame-lab-scene-${stamp}${includeFields ? '-avec-champs' : ''}${VOLUME_SCENE_BUNDLE_EXTENSION}`;
 }
 
+export const DEFAULT_VOLUME_SCENE_CAMERA = {
+  position: [4.5, 3.4, 8.5], target: [0, 3, 0], fov: 40, freeFly: false,
+} as const;
+
 export function createDefaultVolumeSceneControls(
-  controls: VolumeControls,
+  quality: VolumeQuality,
 ): VolumeControls {
+  const controls = controlsForVolumeQuality(DEFAULT_VOLUME_CONTROLS, quality);
   return {
     ...controls,
+    ...WOOD_COLOR_LOOK,
+    bloom: quality !== 'low',
     emissionEnabled: true,
     paused: false,
     debugView: 'beauty',
     collisionsEnabled: false,
-    surfaceEmissionRate: Math.max(controls.surfaceEmissionRate, 0.45),
-    smokeDensity: Math.max(controls.smokeDensity, 8),
-    temperature: Math.max(controls.temperature, 6),
+    // Match the existing floor source's readable minimum dose.
+    surfaceEmissionRate: Math.max(controls.surfaceEmissionRate, 1.35),
+    smokeDensity: Math.max(controls.smokeDensity, 14),
+    temperature: Math.max(controls.temperature, 10),
     fireIntensity: Math.max(controls.fireIntensity, 36),
-    renderScale: Math.max(controls.renderScale, 0.65),
-    raySteps: Math.max(controls.raySteps, 20),
+    showDomainBounds: false,
+    showEmitterMeshes: false,
+    isolateVolumeBackground: true,
   };
 }
 

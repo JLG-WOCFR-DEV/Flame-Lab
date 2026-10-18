@@ -31,6 +31,12 @@ function cloneInput(input: CollisionBoundaryDiagnosticsInput): CollisionBoundary
     solidGeometry: input.solidGeometry.slice(),
     collisionGrid: [...input.collisionGrid] as [number, number, number],
     domainWorldSize: [...input.domainWorldSize] as [number, number, number],
+    ...(input.domainWorldMinimum ? { domainWorldMinimum: [...input.domainWorldMinimum] as [number, number, number] } : {}),
+    ...(input.smokeInspectionRegion ? { smokeInspectionRegion: {
+      ...input.smokeInspectionRegion,
+      minimum: [...input.smokeInspectionRegion.minimum] as [number, number, number],
+      maximum: [...input.smokeInspectionRegion.maximum] as [number, number, number],
+    } } : {}),
   };
 }
 

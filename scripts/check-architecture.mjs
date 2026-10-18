@@ -27,13 +27,32 @@ const planarTimestampPath = resolve(root, 'src/diagnostics/planarGpuTimestampSam
 const planarTimestampSource = readFileSync(planarTimestampPath, 'utf8');
 const lookPixelComparePath = resolve(root, 'src/diagnostics/lookImagePixelCompare.ts');
 const lookPixelCompareSource = readFileSync(lookPixelComparePath, 'utf8');
+const liquidSolverPath = resolve(root, 'src/liquids/LiquidGpuSolver.ts');
+const liquidSolverSource = readFileSync(liquidSolverPath, 'utf8');
+const alphaCoveragePath = resolve(root,'src/volume/AlphaCoverageCapture.ts');
+const alphaCoverageSource = readFileSync(alphaCoveragePath,'utf8');
+// Exempt only the reserved image-plane readback, never the whole helper.
+const alphaStart=alphaCoverageSource.indexOf('  async capture(signal?:AbortSignal)');
+const alphaEnd=alphaCoverageSource.indexOf('\n  dispose():void',alphaStart);
+if(alphaStart<0||alphaEnd<alphaStart)throw new Error('Capture alpha explicite introuvable.');
+const alphaReadback=alphaCoverageSource.slice(alphaStart,alphaEnd);
+const alphaOutsideReadback=alphaCoverageSource.slice(0,alphaStart)+alphaCoverageSource.slice(alphaEnd);
+// Exempt only the explicit diagnostic method, never the full liquid solver.
+const liquidSnapshotStart = liquidSolverSource.indexOf('  async snapshot(): Promise<LiquidSnapshot> {');
+const liquidSnapshotEnd = liquidSolverSource.indexOf('\n  dispose(): void {', liquidSnapshotStart);
+if (liquidSnapshotStart < 0 || liquidSnapshotEnd < liquidSnapshotStart) {
+  throw new Error('Architecture liquide : méthode snapshot explicite introuvable.');
+}
+const liquidSnapshotSource = liquidSolverSource.slice(liquidSnapshotStart, liquidSnapshotEnd);
+const liquidFrameSource = liquidSolverSource.slice(0, liquidSnapshotStart)
+  + liquidSolverSource.slice(liquidSnapshotEnd);
 const frameCriticalSource = sourceFiles
   .filter((path) => (
     path !== volumeEnginePath
     && path !== planarTimestampPath
     && path !== lookPixelComparePath
   ))
-  .map((path) => readFileSync(path, 'utf8'))
+  .map((path) => path === liquidSolverPath ? liquidFrameSource : path===alphaCoveragePath?alphaOutsideReadback:readFileSync(path, 'utf8'))
   .join('\n');
 const solver = readFileSync(
   resolve(root, 'src/simulation/FlameMacSolver.ts'),
@@ -52,6 +71,21 @@ const viewport = readFileSync(
   'utf8',
 );
 const failures = [];
+for(const token of ['snapshotCaptureInProgress!==true','4096*4096','activeAlphaCoverageCapture=this'])if(!alphaCoverageSource.includes(token))failures.push(`réservation/borne alpha absente : ${token}`);
+for(const token of ['texture.dimension!==\'2d\'','texture.depthOrArrayLayers!==1','await staging.mapAsync(GPUMapMode.READ)','finally{','staging?.destroy()'])if(!alphaReadback.includes(token))failures.push(`readback 2D explicite incomplet : ${token}`);
+if((alphaCoverageSource.match(/\.mapAsync\s*\(/g)??[]).length!==1||(alphaCoverageSource.match(/copyTextureToBuffer\s*\(/g)??[]).length!==1)failures.push('le helper alpha doit avoir un seul readback 2D réservé');
+const explicitExports=[['  async captureHighQualityFrameBlob(','\n  async captureHighQualityFrame('],['  async bakeDeterministicFlipbook(','\n  async downloadDeterministicFlipbook(']];
+let volumeOutsideExports=volumeEngineSource;
+for(const [start,end]of explicitExports){const a=volumeOutsideExports.indexOf(start),b=volumeOutsideExports.indexOf(end,a);if(a<0||b<a)throw new Error('Export alpha réservé introuvable.');volumeOutsideExports=volumeOutsideExports.slice(0,a)+volumeOutsideExports.slice(b);}
+if(/new AlphaCoverageCapture|alphaCoverage\.capture\(|import\('\.\/AlphaCoverageCapture'\)/.test(volumeOutsideExports))failures.push('capture alpha appelée hors des exports réservés');
+for(const path of sourceFiles.filter(p=>p!==alphaCoveragePath&&p!==volumeEnginePath))if(readFileSync(path,'utf8').includes('AlphaCoverageCapture'))failures.push(`capture alpha référencée hors moteur : ${path}`);
+for (const token of ['await staging.mapAsync(GPUMapMode.READ)', 'finally {', 'staging.unmap()', 'staging.destroy()']) {
+  if (!liquidSnapshotSource.includes(token)) failures.push(`snapshot liquide ponctuel incomplet : ${token}`);
+}
+if ((liquidSolverSource.match(/\.mapAsync\s*\(/g) ?? []).length !== 1
+  || /\.snapshot\s*\(/.test(liquidFrameSource)) {
+  failures.push('le solveur liquide doit avoir un seul mapAsync dans snapshot, sans appel depuis ses chemins par frame');
+}
 if (!lookPixelCompareSource.includes('Never call from the frame loop')) {
   failures.push('lookImagePixelCompare doit rester hors boucle par frame');
 }

@@ -1,8 +1,40 @@
 # Runtime Volume3D
 
+Option R2 `world-emission-linear-half-hdr-fallback-v1` : défaut off, un champ dérivé RGBA16F et un dispatch avant chaque rendu actif, fallback original HDR/optique, aucun readback par frame. Voir [contrat et qualification](./OPTION_LISSAGE_EMISSION_R2_2026_10_12.md). Les preuves antérieures restent attachées à leurs builds.
+
+## Optique de durée de vie — expérience du 10 octobre 2026
+
+`lifetime-emission-absorption-v1` est une option transitoire séparée de la
+simulation F1–F5, désactivée par défaut. Elle échantillonne la durée de vie
+R32F avec huit lectures explicites en linéaire, une fois par pas du rayon, indépendamment
+de l’occupation de fumée. La température garde son rôle de palette artistique.
+Le même coefficient de flamme règle émission et absorption ; le segment
+homogène utilise son intégrale analytique et une série pour les faibles tau.
+La fumée et le film de carburant conservent leurs termes séparés.
+
+`setFlameRenderOptions({ enabled, opacity, brightness })` et
+`getFlameRenderState()` sont accessibles via l’API expérimentale existante.
+`reconstruction: 'quadratic'` évalue un B-spline quadratique à 27 lectures,
+sans texture de filtrage et sans modifier les champs de simulation. Le
+linéaire reste la référence. La preuve locale valide l’oracle GPU ; le premier
+protocole de coût est rejeté car il pouvait réutiliser des passes cachées.
+Le rejeu par marqueurs de queue indépendants est **NO-GO** sur Safe : ratios
+Torche/jet/plein 1,972 / 1,517 / 1,472. Il inclut les espaces entre soumissions
+et exclut les timestamps internes négatifs ; ce n’est pas un FPS de l’app.
+Une mesure par tick de renderer est préparée ; aucune qualité par défaut changée.
+Le mode classique, reset et les champs restaurés sans durée de vie conservent
+le rendu actuel. Le premier sous-pas flamme valide rend le champ disponible ;
+ce statut est CPU, sans readback. Changer enabled dans la simulation efface
+explicitement la durée de vie pour éviter un état ancien au rallumage.
+L’option n’est pas sérialisée ; scènes v6 et bundles v2 restent inchangés.
+
+La [campagne et ses limites](./EXECUTION_ROADMAP_IA_2026_10_10.md) couvrent
+shader, champs figés, absorption sans fumée et restauration. Les recettes,
+autres profils, cadrages, export et performance globale restent à qualifier.
+
 ## Ressources communes
 
-Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Neuf textures `Storage3DTexture` sont allouées : six vecteurs `RGBA16F` et trois scalaires `r32float` (pression A/B et divergence). `r16float` n’est pas storage-capable en WebGPU de base ; `r32float` l’est partout et divise par deux la bande passante de ces trois champs. Rollback : constante `VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'`.
+Le profil sélectionné définit une grille fluide `(Nx, Ny, Nz)`. Douze textures `Storage3DTexture` sont allouées : six vecteurs `RGBA16F` et six scalaires `r32float` (pression A/B, divergence et flamme A/B/source). `r16float` n’est pas storage-capable en WebGPU de base ; `r32float` l’est partout. Rollback des scalaires historiques : constante `VOLUME_SCALAR_STORAGE_FORMAT = 'rgba16float'`.
 
 ```text
 volume/velocity-a
@@ -14,7 +46,17 @@ volume/pressure-a
 volume/pressure-b
 volume/curl-noise
 volume/dye-maccormack
+volume/flame-a
+volume/flame-b
+volume/flame-source
 ```
+
+Le champ flamme est transitoire, alloué mais désactivé par défaut. Ses gains
+initiaux sont nuls ; il n'est ni sérialisé ni restauré depuis velocity/dye.
+Reset, restore et clear l'effacent. Voir le
+[cycle F2–F6](./EXECUTION_CHAMP_FLAMME_F2_F6_2026_10_05.md) pour l'ordre des
+passes opt-in et le rollback. F6a reste désactivé après le
+[rejeu de coût](./DIAGNOSTIC_COUT_CHAMP_FLAMME_F6.md).
 
 `volume/dye-maccormack` est un scratch alloué une fois à la construction ; il n’est écrit que lorsque le schéma d’advection MacCormack est actif.
 
@@ -343,3 +385,105 @@ Voir [`RIGID_MOVING_SOLIDS.md`](RIGID_MOVING_SOLIDS.md).
 ## Campagne rigide scriptée — `0.6.6-alpha.3`
 
 Le runtime possède un état impératif de trajectoire, appliqué avant la mise à jour cinématique de collision à chaque sous-pas. `runRigidMotionTrajectoryCampaign()` attend des cibles de temps simulé et appelle le diagnostic mobile uniquement aux phases demandées. Le chemin normal ne contient aucun readback de campagne. Méthodes : `smooth-out-and-back-rigid-trajectory-v1` et `scripted-relative-wall-trajectory-campaign-v1`.
+
+## Prototype de profondeur caméra avant
+
+`setFlameRenderOptions({depthMode: "camera-forward"})` active le prototype
+transitoire en composition transmittance. Le défaut reste `historical` après
+un NO-GO de coût. Il borne le segment à la profondeur opaque depuis la caméra,
+y compris dedans, sans nouvelle texture/passe ni readback par frame.
+L’état API `active` reste celui de l’optique de durée de vie.
+[Preuves, rollback et limites R2c](./PROTOTYPE_PROFONDEUR_R2C_2026_10_10.md).
+
+
+## Eau visuelle et vapeur prescrite
+
+Le geste Eau créé par l’interface porte `waterResponse: visual-water-steam-v1`.
+L’absence de cette extension garde les capsules historiques. La réponse neuve
+agit sur les pas simulés : l’enveloppe des sources touchées décroît, puis le
+lifecycle existant poursuit leur arrêt. Un identifiant de cible éloignée ne
+suffit pas ; le point doit aussi atteindre les bornes d’émission.
+
+Une source chaude encore active ou les braises CPU connues peuvent produire une
+bouffée ; un sol froid n’en produit pas. Huit bouffées au maximum émettent de la
+densité neutre et une très faible température durant 0,4 s, sans carburant ni
+nouvelle vie de flamme. Elles partagent les huit capsules du resolve existant,
+après les gestes de l’utilisateur. Une impulsion radiale utilise l’advection
+avec forces déjà présente ; aucun resolve atomique supplémentaire. Les forces
+auteur restent prioritaires dans les huit emplacements. Si elles occupent
+les huit places, la vapeur apparaît sans impulsion supplémentaire.
+
+La densité froide reçoit un éclairage blanc local prescrit pendant 1,2 s.
+Le bord reprend la texture R8 de détail possédée par le moteur ; ce réglage ne
+change aucun champ, aucune géométrie et aucune lumière de la scène. Les horloges,
+la cadence et les impulsions dépendent du temps simulé. Le bake intramoteur
+capture cet état CPU, puis reconstruit les uniformes avec des places inactives
+neutres ; la sauvegarde portable ne contient pas ce geste transitoire.
+
+Le libellé reste « Étouffe visuellement — pas une extinction physique ».
+Il s’agit de VFX prescrits : ni vaporisation thermodynamique, ni transfert de
+chaleur gaz/solide, ni transport liquide sur les objets. La flaque et le
+refroidissement local antérieurs sont conservés. Désactiver les interactions,
+réinitialiser ou remplacer la scène retire ces états ; aucune lecture de champ
+GPU n’est ajoutée à la boucle normale.
+
+## Souffle orienté à la souris
+
+L’outil Souffle attend un clic-glisser d’au moins six pixels, puis émet au
+relâchement une impulsion VFX durant 0,4 s de simulation. Le point visé repose
+sur un plan CPU vertical à la profondeur de la sélection ; une vue strictement
+verticale reprend le plan perpendiculaire à la caméra. Le déplacement oriente
+l’axe dans ce plan. Une flèche indique le glissé. Aucun champ ni depth
+buffer GPU n’est lu pour viser. Échap, perte de capture et perte de focus
+annulent le geste ; Alt et le clic droit gardent la caméra.
+
+Le bouton « Souffler à droite de … » fournit l’action au clavier. Le rayon
+initial de 1,4 possède son propre état d’interface, séparé du rayon historique
+de 0,45 des autres outils. L’impulsion utilise `createAuthoredFlowForce` avec
+le type `impulse`, puis une réponse privée `directed-flow-pulse-v1` : son
+intensité totale est répartie sur les intervalles simulés, dernier intervalle
+partiel compris. Elle réutilise l’advection avec forces et n’ajoute aucune
+passe, capsule, particule ou texture. Les anciennes impulsions radiales
+conservent leur réponse.
+
+Les huit places sont partagées entre forces auteur, vapeur et souffle. Seule
+la temporaire la plus ancienne est recyclée ; si huit forces auteur occupent
+le quota, le geste est refusé avec un message. La pause ne consomme pas sa
+durée. Le bake intramoteur capture la force, sa réponse et son compteur, puis
+les restaure avec les champs GPU ; le geste ponctuel ne rejoint ni la
+configuration de recette ni le document portable. Reset et remplacement de
+scène le retirent. Il dévie le fluide visuellement sans éteindre le lifecycle
+de la source ; aucune extinction physique n’est revendiquée.
+
+
+## Boum au temps simulé
+
+Les événements auteur `visual-burst-v1` utilisent le pas de 1/120 s ; les trente
+pas actifs appliquent un débit ×6 aux sources de surface, volumiques et
+directionnelles. Pour un film au sol, huit ellipses/uniformes réutilisent le
+resolve existant : seul le masque chaud situé dans l’empreinte sélectionnée
+reçoit le multiplicateur, sans seconde texture ni resolve supplémentaire.
+L’état auteur du débit reste inchangé ; le facteur disparaît après 0,25 s.
+
+Une impulsion radiale rejoint les huit forces partagées et le pool existant
+reçoit exactement 120 naissances de particules. Ces particules ont une
+intégration fixe distincte du calendrier de rendu ; les autres interactions
+conservent leur intégrateur antérieur. Le flash emploie la lumière existante de
+la source et une courbe de temps simulé. Les ressources du pool sont préparées
+explicitement avant la commande, l’import ou le bake, jamais depuis un pas de
+simulation. Ni nouveau volume ni lecture de champ par frame.
+
+Le checkpoint de bake capture le pas traité, les forces temporaires et le pool
+CPU ; le document 11 conserve les événements pour le replay à froid. Un quota
+plein de huit forces auteur empêche le nouveau geste, neutralise le débit et
+le flash, et empêche les nouvelles naissances/impulsions au pas de déclenchement,
+sans supprimer ces forces. Le lifecycle source ne change pas. Explosion,
+étincelles et flash restent des VFX prescrits.
+
+## Son du feu optionnel
+
+Le [son procédural](FIRE_AUDIO.md) suit les enveloppes CPU et la Lance après un geste utilisateur ; bouton de coupure et volume indépendants, préférences locales. Campagnes/autorun silencieux, aucune lecture GPU ou modification de scène. Le clip actuel reste sans son.
+
+## Petits défis
+
+Le [panneau Défis](CHALLENGES.md) charge trois scènes en primitives intégrées : trois bûches indépendantes, foyer à étouffer en moins de dix secondes de simulation, caisse à consumer en préservant la théière. Conditions CPU au pas fixe, progression locale et mouvement réduit ; aucune lecture de volume pour juger la réussite. Les tentatives ne sont pas sérialisées dans les documents de scène.

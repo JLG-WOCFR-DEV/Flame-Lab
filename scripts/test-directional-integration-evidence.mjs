@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import {sha256} from './build-provenance/identity.mjs';
+import {validateDirectionalIntegrationReport} from './directional-integration-report.mjs';
+const bytes=readFileSync(new URL('./fixtures/directional-integration-report.json.gz',import.meta.url));
+assert.equal(sha256(bytes),'49ef245ddc5eb505960d9e412b7a262c9bc39f3be99c1789e42a053d3c145bcb');
+const frozen=JSON.parse(gunzipSync(bytes));assert.equal(frozen.method,'directional-integration-received-evidence-freeze-v1');
+const report=JSON.parse(frozen.gpuReportText),summary=validateDirectionalIntegrationReport(report);assert.equal(sha256(frozen.gpuReportText),'7676a00a3d791e3f93eca45be3d8143160cb8868b8cd7b50ab9080b023d01a4f');assert.equal(frozen.gpuReview.reportSha256,sha256(frozen.gpuReportText));assert.equal(frozen.gpuReview.result,'pass');assert.deepEqual(frozen.gpuReview.summary,summary);assert.equal(frozen.gpuReview.receipts.length,66);assert.equal(frozen.gpuReview.corruptionTests,20);
+assert.equal(frozen.compiledExamples.length,2);const emitterIds=new Set();for(const c of frozen.compiledExamples){const r=JSON.parse(c.reportText),v=c.review;assert.equal(r.status,'pass');assert.deepEqual(r.errors,[]);assert.deepEqual(r.runtimeErrors,[]);assert.deepEqual(r.sourceBefore,r.sourceAfter);assert.equal(v.reportSha256,sha256(c.reportText));assert.equal(v.result,'pass');assert.equal(v.sceneSchema,8);assert.equal(v.configurationSchema,1);assert.equal(v.sourceUnchangedThroughPlaybackExport,true);assert.equal(v.compiledOutputSha256,'6c0d240855a44c05ce444e8f8c2ab0a6f36c2de5114ae6da5dd4668a5d8bcbef');assert.equal(v.sourceBuildId,'de3f1f4cc9ae3a691aa546e0633bf3ee495d852ff49cf82ae1c7924575ec1ef1');assert(r.initial.rendererShared&&r.initial.deviceShared&&r.initial.paused&&r.initial.simulationTime===0);assert(r.played.simulationTime>=3);assert(r.invalidImport.sameEffect&&r.invalidImport.sameCamera);assert(r.cancelled.effectAbsent&&r.cancelled.rootAbsent&&r.cancelled.hostAlive);assert(r.pendingDisposal.rootAbsent&&r.pendingDisposal.hostAlive);assert.equal(r.downloads.length,2);assert.equal(v.pngs.length,4);emitterIds.add(v.sourceEmitterId);}assert.deepEqual([...emitterIds].sort(),['source-recipe-animated-jet-v1','source-recipe-blown-smoke-v1']);
+const changes=[r=>r.status='fail',r=>r.runtimeErrors.push('uncaptured GPU error'),r=>r.errors.push('GPU error'),r=>r.sourceAfter.value='0'.repeat(64),r=>r.cases.pop(),r=>r.cases[0].cold.dyeZero=false,r=>r.cases[0].restarted.transients.flameA.zero=false,r=>r.cases[0].replayFields.dye='0'.repeat(64),r=>r.cases[0].steps=240,r=>r.cases[0].replayFields.time=0,r=>r.cases[0].sourceDirection.actual=[1,1,1],r=>r.cases[0].sourceDirection.rootUnchanged=false,r=>r.cases[0].sourceDocument.emitters[0].settings.directionalSource=null,r=>r.cases[0].reexportDocument.controls.flowForces.push({}),r=>r.cases[0].after.camera.fov+=1,r=>r.cases[0].lifetime.texturesLive=1,r=>r.nativeCases[0].originalReceipt.buildId='0'.repeat(64),r=>r.guards.pop(),r=>r.guards[0].noAllocation=false,r=>r.lifecycle.rounds[2].buffersLive+=1,r=>r.lifecycle.driverMemoryMeasured=true];for(const change of changes){const r=structuredClone(report);change(r);assert.throws(()=>validateDirectionalIntegrationReport(r));}
+console.log('[directional-integration-evidence] Frozen 20 profile/recipe cases, two native pairs, two compiled consumers and 21 corruption guards PASS; CPU only, historical receipts do not run or certify a future GPU build.');
+
+// A caller must explicitly pin the build of newly received native pairs.
+const newer=structuredClone(report),newBuild='a'.repeat(64);
+for(const c of newer.nativeCases)c.originalReceipt.buildId=newBuild;
+assert.throws(()=>validateDirectionalIntegrationReport(newer));
+assert.deepEqual(validateDirectionalIntegrationReport(newer,{nativeBuildId:newBuild}),summary);
+assert.throws(()=>validateDirectionalIntegrationReport(newer,{nativeBuildId:'b'.repeat(64)}));
+assert.throws(()=>validateDirectionalIntegrationReport(newer,{nativeBuildId:'invalid'}));
+console.log('[directional-integration-evidence] Explicit new-build provenance accepted; stale, mismatched and malformed identities rejected.');

@@ -21,7 +21,7 @@ assert.ok(toneLutLift(0) > 0);
 assert.ok(toneLutLift(1) < 0);
 
 assert.equal(toneLutLabel(0.1), 'Doux');
-assert.equal(toneLutLabel(0.5), 'ACES');
+assert.equal(toneLutLabel(0.5), 'Neutre');
 assert.equal(toneLutLabel(0.9), 'Contrasté');
 
 console.log('[tone-lut:behavior] clamp, identity at 0.5, labels verified.');

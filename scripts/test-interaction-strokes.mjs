@@ -11,6 +11,7 @@ import {
   enqueueInteractionStroke,
   interactionSeedFromId,
   interactionPointForFlamethrower,
+  flamethrowerFillLight,
   flamethrowerStreamLength,
   interactionPointForWorldBounds,
   nextInteractionToolIndex,
@@ -29,18 +30,20 @@ assert.equal(InteractionHost.prototype.pickInteractionTarget, volumeInteractionO
 
 assert.deepEqual(
   volumeInteractionToolOrder(),
-  ['select', 'ignition', 'water', 'liquid-fuel', 'flamethrower'],
+  ['select', 'ignition', 'match', 'water', 'breath', 'liquid-fuel', 'flamethrower'],
 );
-assert.equal(nextInteractionToolIndex(0, 'ArrowLeft'), 4);
-assert.equal(nextInteractionToolIndex(4, 'ArrowRight'), 0);
+assert.equal(nextInteractionToolIndex(0, 'ArrowLeft'), 6);
+assert.equal(nextInteractionToolIndex(6, 'ArrowRight'), 0);
 assert.equal(nextInteractionToolIndex(2, 'Home'), 0);
-assert.equal(nextInteractionToolIndex(0, 'End'), 4);
+assert.equal(nextInteractionToolIndex(0, 'End'), 6);
 
 assert.deepEqual(sanitizeVolumeInteractionSettings({ radius: -3, amountPerSecond: Infinity }), {
+  cameraShake: false,
   radius: 0.05,
   amountPerSecond: DEFAULT_VOLUME_INTERACTION_SETTINGS.amountPerSecond,
 });
 assert.deepEqual(sanitizeVolumeInteractionSettings({ radius: 99, amountPerSecond: 99 }), {
+  cameraShake: false,
   radius: 3,
   amountPerSecond: 4,
 });
@@ -102,6 +105,11 @@ assert.equal(jet.targetEmitterId, undefined);
 assert.ok(jet.direction);
 assert.equal(jet.direction.z, 1);
 assert.ok((jet.streamLength ?? 0) > 2);
+const fill = flamethrowerFillLight(jet);
+assert.ok(fill, 'a held jet carries a visual fill light');
+assert.ok(fill.z > nozzle[2], 'the fill light sits along the stream, not at the nozzle');
+assert.ok(fill.intensity > 10 && fill.distance > 6);
+assert.equal(flamethrowerFillLight({ ...jet, kind: 'water' }), null);
 
 const closeStroke = createInteractionStroke({
   id: 'stroke-2',
@@ -139,7 +147,7 @@ assert.equal(rejected.outcome, 'rejected-capacity');
 assert.equal(rejected.queue.length, MAX_QUEUED_INTERACTION_STROKES);
 assert.equal(rejected.queue[0].id, 'queue-0');
 
-const [interactionSurfaceSource, interactionPaletteSource] = await Promise.all([
+const [interactionSurfaceSource, interactionPaletteSource, interactionSettingsSource] = await Promise.all([
   readFile(
     new URL('../src/components/ViewportInteractionSurface.tsx', import.meta.url),
     'utf8',
@@ -148,6 +156,7 @@ const [interactionSurfaceSource, interactionPaletteSource] = await Promise.all([
     new URL('../src/components/ViewportInteractionPalette.tsx', import.meta.url),
     'utf8',
   ),
+  readFile(new URL('../src/components/ViewportInteractionSettings.tsx',import.meta.url),'utf8'),
 ]);
 for (const token of [
   "event.button === 2",
@@ -168,10 +177,21 @@ for (const token of [
 }
 for (const token of [
   'aria-labelledby={radiusLabelId}',
-  'aria-valuetext={`${settings.radius.toFixed(2)} mètres`}',
+  "aria-valuetext={`${settings.radius.toFixed(2)} ${tool==='match'?'unités monde':'mètres'}`}",
   "aria-keyshortcuts={tool === item.id ? 'I' : undefined}",
 ]) {
-  assert.match(interactionPaletteSource, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(interactionPaletteSource+interactionSettingsSource, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 }
+
+const toolItems = [...interactionPaletteSource.matchAll(/id: '([^']+)', label: '([^']+)', icon: '[^']+', tip: '([^']+)'/g)];
+assert.equal(toolItems.length, 7);
+for (const [, id, label, tip] of toolItems) {
+  assert.ok(tip.toLocaleLowerCase('fr').includes(label.toLocaleLowerCase('fr')), `${id}: visible label stays in the accessible name`);
+}
+assert.match(interactionPaletteSource, /aria-label=\{item\.tip\}/);
+assert.match(interactionPaletteSource, /<span>\{item\.label\}<\/span>/);
+assert.match(interactionPaletteSource, /Eau — Étouffe visuellement — pas une extinction physique/);
+assert.match(interactionPaletteSource, /Carburant — Déposer un film visible au sol\. Il ne s’enflamme pas tout seul\./);
+assert.match(interactionPaletteSource, /Lance — Maintenir pour projeter un jet enflammé vers la cible\./);
 
 console.log('[interaction-strokes:behavior] quantification, resampling, navigation, file bornée et pan caméra secondaire vérifiés.');

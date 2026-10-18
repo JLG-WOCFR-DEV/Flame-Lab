@@ -5,6 +5,8 @@
  */
 export const VOLUME_ENGINE_SOURCE_PATHS = Object.freeze([
   'src/volume/VolumeFireEngine.ts',
+  'src/volume/AlphaCoverageCapture.ts',
+  'src/volume/frozenRendererFrames.ts',
   'src/volume/volumeEngineHelpers.ts',
   'src/volume/volumeEngineConstants.ts',
   'src/volume/volumeCamera.ts',
@@ -15,6 +17,14 @@ export const VOLUME_ENGINE_SOURCE_PATHS = Object.freeze([
   'src/volume/engine/volumeDiagnosticOps.ts',
   'src/volume/engine/volumeRenderOps.ts',
   'src/volume/engine/volumeSimulationStepOps.ts',
+  'src/volume/engine/volumeFlameOps.ts',
+  'src/volume/engine/volumeFlameOpticalOps.ts',
+  'src/volume/engine/volumeFlameReconstructionOps.ts',
+  'src/volume/engine/volumeFlameDomainOps.ts',
+  'src/volume/engine/volumeFlameBoundsFusionOps.ts',
+  'src/volume/engine/volumeFlowForceOps.ts',
+  'src/volume/engine/volumeDirectionalSourceOps.ts',
+  'src/volume/engine/volumeSceneLightOps.ts',
   'src/volume/engine/volumeInteractionOps.ts',
   'src/volume/engine/volumeEngineHost.ts',
 ]);

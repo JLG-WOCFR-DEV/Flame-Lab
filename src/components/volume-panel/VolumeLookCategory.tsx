@@ -1,3 +1,4 @@
+import { VOLUME_LOOK_PRESETS, type VolumeLookPresetId } from '../../workbench/lookPresets';
 import { DialRoot } from 'dialkit';
 import type { VolumeControls, VolumeQuality } from '../../types';
 import { VOLUME_QUALITY_PROFILES } from '../../volume/quality';
@@ -7,9 +8,7 @@ import { VolumeDialBridge, VolumeLookExtras } from '../VolumeDialBridge';
 import {
   DEFAULT_VOLUME_CONTROLS,
   VOLUME_CONTROL_GROUPS,
-  VOLUME_LOOK_PRESETS,
   VOLUME_RENDER_SCALE_PRESETS,
-  type VolumeLookPresetId,
 } from '../volumeControlConfig';
 import { toneLutLabel } from '../../volume/toneLut';
 import {
@@ -108,6 +107,7 @@ export function VolumeLookCategory({
   const canSwap = Boolean(lookA && lookB && lookCompare && !lookCompare.identical);
   return (
     <>
+      {lookImageComparison && <button type="button" className="secondary-button" onClick={lookImageComparison.takes.show}>Comparer les prises</button>}
       <div className="look-ab-bar" role="group" aria-label="Look A / B">
         {(['a', 'b'] as const).map((slot) => {
           const snapshot = slot === 'a' ? lookA : lookB;
@@ -204,7 +204,7 @@ export function VolumeLookCategory({
         />
         <ControlHelp
           label="Aide · courbe tonale"
-          tip="Doux · ACES · Contrasté — look seulement, pas Beer–Lambert. Contraste filmique après ACES. N’altère pas l’absorption volumétrique."
+          tip="Doux · Neutre · Contrasté — ajuste le contraste du rendu. N’altère ni l’émission ni l’absorption volumétrique."
         />
       </div>
 
@@ -244,7 +244,7 @@ export function VolumeLookCategory({
           />
           <DialRoot mode="inline" theme="dark" productionEnabled defaultOpen />
         </div>
-        <div className="preset-row preset-row--three" role="group" aria-label="Presets look">
+        <div className="preset-row preset-row--look" role="group" aria-label="Presets look">
           {VOLUME_LOOK_PRESETS.map((preset) => (
             <button
               key={preset.id}
@@ -310,6 +310,18 @@ export function VolumeLookCategory({
               onChange={(event) => onChange('denoise', event.currentTarget.checked)}
             />
           </label>
+          <label className="toggle-row" data-look-quality="emission-reconstruction">
+            <span>
+              Lisser l’émission · expérimental
+              <ControlHelp label="Aide · lisser l’émission" tip="Atténue le grain des flammes. Ajoute un coût GPU et peut adoucir les détails. Désactivé par défaut ; sauvegardé avec la scène." />
+            </span>
+            <input
+              type="checkbox"
+              checked={controls.emissionReconstruction === true}
+              aria-label="Lisser l’émission · expérimental"
+              onChange={(event) => onChange('emissionReconstruction', event.currentTarget.checked)}
+            />
+          </label>
           <div className="dialkit-reset-row" aria-label="Réinitialiser le budget du profil">
             <span>Réinitialiser</span>
             <ResetButton
@@ -321,6 +333,7 @@ export function VolumeLookCategory({
                 raySteps: profile.defaultRaySteps,
                 renderScale: profile.defaultRenderScale,
                 denoise: profile.defaultDenoise,
+                emissionReconstruction: false,
                 denoiseStrength: DEFAULT_VOLUME_CONTROLS.denoiseStrength,
                 sharpen: profile.defaultSharpen,
                 sharpenAmount: profile.defaultSharpenAmount,
@@ -380,7 +393,7 @@ export function VolumeLookCategory({
           </select>
         </label>
         <label className="toggle-row">
-          <span>Denoise temporel (after-image)</span>
+          <span>Moyenne temporelle du volume</span>
           <input
             type="checkbox"
             checked={controls.temporalDenoise}
@@ -425,7 +438,7 @@ export function VolumeLookCategory({
         <Slider label="Émissif mesh" value={controls.teapotEmissive} min={0} max={4} step={0.01} onChange={(value) => onChange('teapotEmissive', value)} />
       </ControlSection>
 
-      <ControlSection title="Vue diagnostic" defaultOpen={false}>
+      <ControlSection title="Couleurs et diagnostic" defaultOpen={false}>
         <VolumeLookExtras controls={controls} onChange={onChange} />
       </ControlSection>
       </>

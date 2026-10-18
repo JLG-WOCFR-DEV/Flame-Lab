@@ -46,6 +46,7 @@ import type { HighQualityCaptureOptions } from '../volume/highQualityCapture';
 import type { VolumeOperationCoordinator } from '../operations/volumeOperationCoordinator';
 import { compareLookSnapshots, createLookFingerprint, createLookSnapshot } from '../diagnostics/lookSnapshot';
 import { comparePngBlobs } from '../diagnostics/lookImagePixelCompare';
+import { waitForLookCollision } from '../diagnostics/waitForLookCollision';
 import {
   createParameterVariationManifest,
   type ParameterVariationManifestInput,
@@ -410,6 +411,22 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
       volumeViewportRef.current?.getInteractionCapsuleState() ?? null
     ),
     getVolumeCameraPose: () => volumeViewportRef.current?.getCameraPose() ?? null,
+    applyVolumeCameraPose: (pose) => (
+      volumeViewportRef.current?.applyCameraPose(pose) ?? false
+    ),
+    prepareInteractiveMaterials: () => (
+      volumeViewportRef.current?.prepareInteractiveMaterials()
+        ?? Promise.resolve(null)
+    ),
+    queueInteractionStroke: (stroke) => (
+      volumeViewportRef.current?.queueInteractionStroke(stroke) ?? null
+    ),
+    releaseInteractionSustain: () => (
+      volumeViewportRef.current?.releaseInteractionSustain() ?? null
+    ),
+    setEmitterWorldTransform: (input) => (
+      volumeViewportRef.current?.setEmitterWorldTransform(input) ?? false
+    ),
     /**
      * Interactive profiling dump (no GPU readback). Mirrors the on-screen HUD.
      */
@@ -465,6 +482,12 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
      * Update sanitized Volume3D controls (React state; the engine applies the
      * change through the regular applyControls path — no direct GPU access).
      */
+    // Experimental CPU-owned uniform patches; never serialized or held in React state.
+    setFlameOptions: options => volumeViewportRef.current?.setFlameOptions(options) ?? null,
+    setFlameRenderOptions: options => volumeViewportRef.current?.setFlameRenderOptions(options) ?? null,
+    getFlameRenderState: () => volumeViewportRef.current?.getFlameRenderState() ?? null,
+    setFlameDebugView: view => volumeViewportRef.current?.setFlameDebugView(view) ?? false,
+    setFlameDiagnosticRanges: ranges => volumeViewportRef.current?.setFlameDiagnosticRanges(ranges) ?? false,
     setVolumeControls: (patch: Partial<VolumeControls>) => {
       setVolumeControls((current) => sanitizeVolumeControls({ ...current, ...patch }, current));
       return api.getState();
@@ -528,7 +551,13 @@ export function createFlameLabTestApi(bridge: FlameLabTestApiBridge): FlameLabTe
           : { ...controls, fireIntensity: Math.min(64, Number(controls.fireIntensity) + 8) },
         label: 'B',
       });
-      const view = viewport.getLookComparisonView?.();
+      // A preceding capture restores controls and may invalidate the static
+      // collision field. HUD metrics can still report its previous ready state.
+      // Read the current engine view only during this explicit capture action.
+      const view = await waitForLookCollision(
+        () => viewport.getLookComparisonView?.(),
+        () => volumeViewportRef.current === viewport,
+      );
       if (!view) throw new Error('La vue look-comparison n’est pas disponible.');
       const environment = createEnvironmentSnapshot({
         quality: agentDebugLiveRef.current.quality,

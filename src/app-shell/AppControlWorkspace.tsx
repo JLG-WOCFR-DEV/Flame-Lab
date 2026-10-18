@@ -9,6 +9,7 @@ import {
 import {
   clearPlanarControls,
 } from '../components/planarControlPersistence';
+import type { PlanarLabMode } from '../components/LiquidLab';
 import { DEFAULT_PLANAR_CONTROLS } from '../components/planarControlPresets';
 import type { VolumeControlPanelProps } from '../components/volume-panel/volumePanelProps';
 import type { VolumeDiagnosticsController } from '../hooks/useVolumeDiagnosticsController';
@@ -38,7 +39,9 @@ const VolumeControlPanel = lazy(async () => {
 });
 
 export interface AppControlWorkspaceProps {
+  expertMode: boolean;
   isVolume: boolean;
+  planarLabMode: PlanarLabMode;
   appearance: ViewportAppearance;
   onAppearanceChange: (appearance: ViewportAppearance) => void;
   audienceMode: WorkbenchAudienceMode;
@@ -84,12 +87,14 @@ function PlanarMetricsPanel({ metricsStore, ...props }: PlanarMetricsPanelProps)
 }
 
 function VolumePanelAdapter({
+  expertMode,
   model,
   operationBusy,
   appearance,
   onAppearanceChange,
   audienceMode,
 }: {
+  expertMode: boolean;
   model: AppControlWorkspaceProps['volume'];
   operationBusy: VolumeOperationBusyState;
   appearance: ViewportAppearance;
@@ -135,10 +140,12 @@ function VolumePanelAdapter({
   );
 
   const panelProps: VolumeControlPanelProps = {
+    expertMode,
     controls,
     quality,
     metricsStore,
     emitterScene: scene.emitterScene,
+    realism: scene.realism,
     fieldMigrationMode,
     sceneBusy: operationBusy.scene,
     sceneStatus: scene.sceneStatus,
@@ -181,7 +188,9 @@ function VolumePanelAdapter({
 }
 
 export function AppControlWorkspace({
+  expertMode,
   isVolume,
+  planarLabMode,
   appearance,
   onAppearanceChange,
   audienceMode,
@@ -190,7 +199,7 @@ export function AppControlWorkspace({
   planar,
   volume,
 }: AppControlWorkspaceProps) {
-  const operationBlocksSurface = operation.busy.any && operation.active?.kind !== 'scene';
+  const operationBlocksSurface = operation.busy.any;
   return (
     <aside
       className="control-panel"
@@ -202,13 +211,14 @@ export function AppControlWorkspace({
       <Suspense fallback={<ControlPanelFallback />}>
         {isVolume ? (
           <VolumePanelAdapter
+            expertMode={expertMode}
             model={volume}
             operationBusy={operation.busy}
             appearance={appearance}
             onAppearanceChange={onAppearanceChange}
             audienceMode={audienceMode}
           />
-        ) : (
+        ) : planarLabMode === 'liquid' ? null : (
           <PlanarMetricsPanel
             controls={planar.controls}
             metricsStore={planar.metricsStore}

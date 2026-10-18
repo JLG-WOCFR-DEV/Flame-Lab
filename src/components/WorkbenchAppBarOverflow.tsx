@@ -10,6 +10,7 @@ export interface WorkbenchAppBarOverflowProps {
   densityLabel: string;
   densityPressed: boolean;
   profilerOpen: boolean;
+  profilerAvailable?: boolean;
   presentationActive: boolean;
   onResetSimulation?: () => void;
   onSimulationSpeedChange: (speed: number) => void;
@@ -33,6 +34,7 @@ export function WorkbenchAppBarOverflow({
   densityLabel,
   densityPressed,
   profilerOpen,
+  profilerAvailable = true,
   presentationActive,
   onResetSimulation,
   onSimulationSpeedChange,
@@ -89,7 +91,7 @@ export function WorkbenchAppBarOverflow({
         ref={summaryRef}
         className="workbench-app-bar__overflow-summary"
         data-tip="Réinitialiser, vitesse, temps simulé et actions masquées"
-        aria-label="Actions de transport masquées"
+        aria-label="Plus — Actions de transport masquées"
       >
         <PanelIcon name="tune" size={13} />
         <span className="workbench-app-bar__label">Plus</span>
@@ -146,7 +148,7 @@ export function WorkbenchAppBarOverflow({
             data-tip={isVolume
               ? 'Preset 60 Hz look : Safe + simulation allégée + netteté RCAS'
               : 'Preset 60 Hz 2D : multigrille allégée, ombre fumée off — grille MAC inchangée'}
-            aria-label="Appliquer le preset 60 hertz"
+            aria-label="Appliquer le preset 60 Hz"
             onClick={() => {
               onApplySixtyHzLook();
               closeAndFocusSummary();
@@ -190,7 +192,7 @@ export function WorkbenchAppBarOverflow({
           <kbd>⌘K</kbd>
           <span className="workbench-app-bar__label">Palette</span>
         </button>
-        <button
+        {profilerAvailable && <button
           type="button"
           className="workbench-app-bar__action workbench-app-bar__overflow-profiler"
           data-active={profilerOpen ? 'true' : 'false'}
@@ -204,7 +206,7 @@ export function WorkbenchAppBarOverflow({
         >
           <PanelIcon name="speed" size={13} />
           <span className="workbench-app-bar__label">Profiler</span>
-        </button>
+        </button>}
       </div>
     </details>
   );

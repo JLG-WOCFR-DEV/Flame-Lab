@@ -76,7 +76,7 @@ function strokeVelocity(
   }
   const length = Math.hypot(dx, dy, dz);
   if (length < 1e-5) return [0, 0, 0];
-  const speed = 5.4 + sanitizeVolumeInteractionSettings(stroke).amountPerSecond * 4.2;
+  const speed = 13 + sanitizeVolumeInteractionSettings(stroke).amountPerSecond * 6;
   return [dx / length * speed, dy / length * speed, dz / length * speed];
 }
 
@@ -147,6 +147,7 @@ export function scheduleInteractionCapsulePoints(
 export function packInteractionCapsules(
   strokes: readonly InteractionStrokeV1[],
   capacity = MAX_INTERACTION_CAPSULES,
+  envelope?: { strokeId: string; strength: number },
 ): PackedInteractionCapsulesV1 {
   const safeCapacity = Math.max(1, Math.min(
     MAX_INTERACTION_CAPSULES,
@@ -171,6 +172,11 @@ export function packInteractionCapsules(
     data[offset + 9] = velocity[1];
     data[offset + 10] = velocity[2];
     data[offset + 11] = strokeStreamLength(stroke);
+    if (envelope?.strokeId === stroke.id && stroke.kind === 'flamethrower' && stroke.flamethrowerEnvelope === 'smooth-flamethrower-v1') {
+      const gain = Number.isFinite(envelope.strength) ? Math.max(0, Math.min(1, envelope.strength)) : 0;
+      data[offset + 4] *= gain;
+      for (let axis = 8; axis <= 10; axis++) data[offset + axis] *= gain;
+    }
   }
   const validPointCount = strokes.slice(0, MAX_QUEUED_INTERACTION_STROKES).reduce(
     (total, stroke) => total + (validKind(stroke.kind)

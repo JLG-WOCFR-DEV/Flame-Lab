@@ -8,13 +8,15 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ACTIVE_VERSION = '0.6.6-alpha.3';
 const PROJECT_STATUS_SCHEMA = 21;
 const RUNTIME_REPORT_SCHEMA = 25;
-const SCENE_DOCUMENT_SCHEMA = 3;
+const SCENE_DOCUMENT_SCHEMA = 11;
 const GEOMETRIC_REPORT_SCHEMA = 2;
 const BROWSER_API_VERSION = 10;
 const NEXT_MILESTONE = '0.6.6-browser-scripted-rigid-motion-campaign-validation';
 
 const activeDocs = [
   'README.md',
+  'docs/README.md',
+  'docs/history/README_ETUDES_2026_10.md',
   'START_HERE.md',
   'VALIDATION.md',
   'AGENTS.md',
@@ -44,6 +46,20 @@ const activeDocs = [
   'docs/VOLUME3D_RUNTIME.md',
   'docs/OBSERVABILITY.md',
   'docs/ROADMAP_ACTIVE.md',
+  'docs/ETAT_ART_APPLICATIONS_FEUX_HOUDINI_2026_10_10.md',
+  'docs/ROADMAP_FLAME_LAB_2026_10_10.md',
+  'docs/AUDIT_FIRE_PRO_2026_10_10.md',
+  'docs/ROADMAP_IA_EFFORT_2026_10_10.md',
+  'docs/EXECUTION_ROADMAP_IA_2026_10_10.md',
+  'docs/FORCES_R5A_2026_10_11.md',
+  'docs/SOURCES_DIRECTIONNELLES_R5A_2026_10_11.md',
+  'docs/COMPARAISON_PRISES_R5A_2026_10_11.md',
+  'docs/PROVENANCE_SOURCES_BAKE_R5B_2026_10_11.md',
+  'docs/INTEGRATION_SOURCES_R5C_2026_10_11.md',
+  'docs/CALIBRATION_SOURCES_VISUELLES_R1_2026_10_11.md',
+  'docs/BASELINE_ROADMAP_2026_10_10.md',
+  'docs/PROTOTYPE_PROFONDEUR_R2C_2026_10_10.md',
+  'docs/PROTOTYPE_ECLAIRAGE_R2D_2026_10_10.md',
   'docs/ROADMAP_INTERACTIVE_MATERIALS.md',
   'docs/BUILD_PROVENANCE.md',
   'docs/HANDOFF_GROK.md',
@@ -108,6 +124,9 @@ async function main() {
   assert.equal(status.schemaVersion, PROJECT_STATUS_SCHEMA, 'Schema project-status inattendu');
   assert.equal(status.version, ACTIVE_VERSION, 'Version package/status incohérente');
   assert.equal(status.formats?.sceneDocumentSchema, SCENE_DOCUMENT_SCHEMA, 'Schema document scène inattendu');
+  const sceneSourceVersion=Number((await text('src/scene/sceneDocument.ts')).match(/export const VOLUME_SCENE_SCHEMA_VERSION = (\d+) as const/)?.[1]);
+  assert.equal(sceneSourceVersion,SCENE_DOCUMENT_SCHEMA,'Le contrat documentaire doit suivre la version source réelle');
+  assert.equal(status.formats?.bakeSourceProvenanceSchema, 1, 'Schema provenance bake inattendu');
   assert.equal(status.formats?.sceneBundleSchema, 2, 'Schema bundle scène inattendu');
   assert.equal(status.formats?.runtimeReportSchema, RUNTIME_REPORT_SCHEMA, 'Schema rapport runtime inattendu');
   assert.equal(status.formats?.browserBaselineTestApiVersion, BROWSER_API_VERSION, 'Version API navigateur inattendue');
@@ -140,7 +159,10 @@ async function main() {
     assert(await exists(path), `Document actif absent : ${path}`);
   }
 
-  requirePhrases(await text('README.md'), [
+  requirePhrases(await text('README.md'), [ACTIVE_VERSION, NEXT_MILESTONE], 'README');
+
+  // Les contrats historiques du README restent exigés dans son archive intégrale.
+  requirePhrases(await text('docs/history/README_ETUDES_2026_10.md'), [
     ACTIVE_VERSION,
     'Campagne scriptée de mouvement rigide',
     'smooth-out-and-back-rigid-trajectory-v1',
@@ -186,7 +208,7 @@ async function main() {
     '`schemaVersion: 2`',
     'apiVersion: 10',
     NEXT_MILESTONE,
-  ], 'README');
+  ], 'README historique');
 
   requirePhrases(await text('docs/ADR_INTERACTIVE_REALISM_LEVELS.md'), [
     'visual-vfx-v1',
@@ -556,17 +578,29 @@ async function main() {
   ], 'RUNTIME_REPORT_SOURCE');
 
   let checkedLinks = 0;
+  const missingLocalEvidence = [];
   for (const path of activeDocs.filter((candidate) => candidate.endsWith('.md'))) {
     const content = await text(path);
     const sourceDirectory = dirname(join(rootDir, path));
     for (const relative of relativeLinks(content)) {
       const target = resolve(sourceDirectory, relative);
       assert(target.startsWith(rootDir), `${path}: lien sortant interdit ${relative}`);
+      // artifacts/ and output/ hold git-ignored local evidence: absent on a
+      // clean checkout by design. Report them; every other link must exist.
+      const ignoredEvidence = /^(artifacts|output)[\\/]/.test(target.slice(rootDir.length + 1));
+      if (ignoredEvidence && !(await exists(target))) {
+        missingLocalEvidence.push(`${path}: ${relative}`);
+        continue;
+      }
       assert(await exists(target), `${path}: lien local absent ${relative}`);
       checkedLinks += 1;
     }
   }
 
+  if (missingLocalEvidence.length > 0) {
+    console.warn(`[docs:check] ${missingLocalEvidence.length} preuves locales absentes (artifacts/ ou output/, ignorés par git) :`);
+    for (const entry of missingLocalEvidence) console.warn(`  - ${entry}`);
+  }
   console.log(
     `[docs:check] ${activeDocs.length} documents actifs, version ${ACTIVE_VERSION}, schemas runtime ${RUNTIME_REPORT_SCHEMA}/géométrique ${GEOMETRIC_REPORT_SCHEMA}, API ${BROWSER_API_VERSION} et ${checkedLinks} liens locaux vérifiés.`,
   );

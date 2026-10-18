@@ -278,8 +278,8 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
   }),
   temporalDenoiseDamp: volumeNumber({
     id: 'temporalDenoiseDamp', label: 'Persistance temporelle', dialKey: 'persistanceTemporelle', group: 'render', backend: 'volume-3d',
-    valueKind: 'number', min: 0.5, max: 0.95, step: 0.01, digits: 2, changeCost: 'resource',
-    description: 'Historique after-image GPU (plus haut = plus lisse, plus de traînées).',
+    valueKind: 'number', min: 0.5, max: 0.95, step: 0.01, digits: 2, changeCost: 'uniform',
+    description: 'Poids de la moyenne du volume (plus haut = plus lisse, mouvement des flammes plus amorti). La caméra réinitialise l’historique.',
     advanced: true,
   }),
   sharpenAmount: volumeNumber({
@@ -321,6 +321,41 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     valueKind: 'number', min: 0, max: 80, step: 0.5, digits: 1, changeCost: 'uniform',
     description: 'Intensité radiométrique du feu.',
     advanced: false,
+  }),
+  volumeEmissionGain: volumeNumber({
+    id: 'volumeEmissionGain', label: 'Éclat VFX', dialKey: 'éclatVfx', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 1, max: 64, step: .5, digits: 1, changeCost: 'uniform',
+    description: 'Multiplie la lumière émise par le volume. 1 conserve le rendu historique ; aucun apport de chaleur.', advanced: true,
+  }),
+  studioAmbient: volumeNumber({
+    id: 'studioAmbient', label: 'Ambiance du studio', dialKey: 'ambianceStudio', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 2, step: .01, digits: 2, changeCost: 'uniform',
+    description: 'Éclairage indirect du décor. Les lampes locales gardent leur propre lueur ; 1 conserve le studio historique.', advanced: true,
+  }),
+  embers: volumeNumber({
+    id: 'embers', label: 'Braises visuelles', dialKey: 'braisesVisuelles', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: .01, digits: 2, changeCost: 'resource',
+    description: 'Quantité de braises décoratives. Aucun transport thermique ; coupées en Économe et avec les animations réduites.', advanced: true,
+  }),
+  flameDetail: volumeNumber({
+    id: 'flameDetail', label: 'Détail visuel', dialKey: 'détailVisuel', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: .01, digits: 2, changeCost: 'resource',
+    description: 'Découpe visuelle des pointes chaudes ; zéro conserve le rendu historique. Coupée si les animations réduites sont demandées.', advanced: true,
+  }),
+  emissionGamma: volumeNumber({
+    id: 'emissionGamma', label: 'Contraste de flamme', dialKey: 'contrasteFlamme', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 1, max: 4, step: 0.05, digits: 2, changeCost: 'resource',
+    description: 'Réponse visuelle de la chaleur ; 1 conserve le rendu historique.', advanced: true,
+  }),
+  flameBlueStrength: volumeNumber({
+    id: 'flameBlueStrength', label: 'Base bleue', dialKey: 'baseBleue', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'resource',
+    description: 'Bleu du gaz jeune, piloté par son âge simulé ; effet visuel.', advanced: true,
+  }),
+  sootStrength: volumeNumber({
+    id: 'sootStrength', label: 'Suie visuelle', dialKey: 'suieVisuelle', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'resource',
+    description: 'Assombrit le gaz vieillissant et augmente son absorption ; aucune chimie simulée.', advanced: true,
   }),
   glowSpread: volumeNumber({
     id: 'glowSpread', label: 'Étendue lumineuse', dialKey: 'étendueLumineuse', group: 'render', backend: 'volume-3d',
@@ -375,6 +410,11 @@ export const VOLUME_PARAMETER_DESCRIPTORS = {
     valueKind: 'number', min: 0, max: 3, step: 0.01, digits: 2, changeCost: 'uniform',
     description: 'Intensité du bloom.',
     advanced: false,
+  }),
+  flickerAmount: volumeNumber({
+    id: 'flickerAmount', label: 'Vacillement du feu', dialKey: 'vacillementFeu', group: 'render', backend: 'volume-3d',
+    valueKind: 'number', min: 0, max: 1, step: 0.01, digits: 2, changeCost: 'uniform',
+    description: 'Variation VFX de la lampe au temps simulé ; figée en pause et reproductible au bake. Zéro conserve la lampe historique.', advanced: true,
   }),
   pointLightIntensity: volumeNumber({
     id: 'pointLightIntensity', label: 'Lumière flamme', dialKey: 'lumièreFlamme', group: 'render', backend: 'volume-3d',

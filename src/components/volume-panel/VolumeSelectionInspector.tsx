@@ -15,17 +15,14 @@ import {
 import { VOLUME_QUALITY_PROFILES } from '../../volume/quality';
 import { IconButton, Slider } from '../ControlPrimitives';
 import type { WorkbenchAudienceMode } from '../../workbench/workbenchPreferences';
-
-const LIFECYCLE_LABELS = {
-  off: 'Éteint',
-  igniting: 'Allumage',
-  burning: 'Actif',
-  extinguishing: 'Source en décroissance',
-} as const;
+import { VolumeDirectionalSource } from './VolumeDirectionalSource';
+import { emitterSourcePresentation } from '../../workbench/emitterSourcePresentation';
+import {VolumeMaterialConsumption} from './VolumeMaterialConsumption';
 
 export interface VolumeSelectionInspectorProps {
   emitter: VolumeEmitterInstanceInfo | null;
   quality: VolumeQuality;
+  disabled?: boolean;
   audienceMode: WorkbenchAudienceMode;
   onEmitterSettingsChange: (emitterId: string, patch: Partial<VolumeEmitterSettings>) => void;
   onEmitterMaterialChange: (emitterId: string, patch: Partial<SurfaceMaterialAuthorState>) => void;
@@ -37,6 +34,7 @@ export interface VolumeSelectionInspectorProps {
 export function VolumeSelectionInspector({
   emitter,
   quality,
+  disabled = false,
   audienceMode,
   onEmitterSettingsChange,
   onEmitterMaterialChange,
@@ -58,7 +56,9 @@ export function VolumeSelectionInspector({
   const combustibleSolid = surfaceMaterialAllowsCombustibleSolid(material.presetId);
   const inertSolidReasonId = 'selection-material-inert-solid';
   const resolvedMaterial = resolveSurfaceMaterialCoefficients(material);
-  const lifecycle = LIFECYCLE_LABELS[emitter.lifecycle] ?? emitter.lifecycle;
+  const sourcePresentation = emitterSourcePresentation(emitter);
+  const wood = Boolean(emitter.settings.woodVfxSource);
+  const lifecycle = sourcePresentation.label;
   const update = (patch: Partial<VolumeEmitterSettings>) => {
     onEmitterSettingsChange(emitter.id, patch);
   };
@@ -74,19 +74,20 @@ export function VolumeSelectionInspector({
       [key]: value,
     },
   });
-  const burning = emitter.lifecycle === 'burning' || emitter.lifecycle === 'igniting';
+  const burning = sourcePresentation.burning;
 
   return (
     <section className="selection-inspector" aria-label="Inspecteur sélection">
       <header className="selection-inspector__header">
         <div>
           <strong title={emitter.id}>{emitter.model.name}</strong>
-          <small>{lifecycle} · {emitter.allocatedSampleCount} samples</small>
+          <small>{lifecycle} · {emitter.allocatedSampleCount} samples alloués</small>
         </div>
         <div className="selection-inspector__actions">
           <IconButton
             icon={burning ? 'flame-off' : 'flame'}
-            label={burning ? 'Couper la source VFX' : 'Allumer'}
+            label={sourcePresentation.action}
+            disabled={sourcePresentation.ignitionUnavailable}
             iconOnly
             tone={burning ? 'danger' : 'primary'}
             onClick={() => (burning ? onExtinguishEmitter(emitter.id) : onIgniteEmitter(emitter.id))}
@@ -127,6 +128,7 @@ export function VolumeSelectionInspector({
             onChange={(value) => update({ temperature: value })}
           />
           <Slider
+            disabled={Boolean(settings.directionalSource)}
             label="Samples"
             value={Math.min(settings.surfaceSampleCount, profile.maxSurfaceSamples)}
             min={128}
@@ -137,6 +139,7 @@ export function VolumeSelectionInspector({
           />
         </div>
       </section>
+      <VolumeDirectionalSource key={emitter.id} settings={settings} disabled={disabled} onChange={update} />
       <details
         key={audienceMode}
         className="selection-inspector__material"
@@ -144,7 +147,7 @@ export function VolumeSelectionInspector({
       >
         <summary>
           <span>Matière</span>
-          <small>{materialPreset.label} · non simulée</small>
+          <small>{materialPreset.label} · {wood ? 'séquence VFX' : 'non simulée'}</small>
         </summary>
         <div className="selection-inspector__material-content">
           <label className="selection-inspector__preset">
@@ -174,8 +177,10 @@ export function VolumeSelectionInspector({
             </span>
           </div>
           <p id="selection-material-runtime-note" className="selection-inspector__runtime-note">
-            Configuration sauvegardée, non simulée tant que le moteur Matériau reste indisponible.
+            {wood ? 'La charge fixe la réserve VFX. Humidité et réponse thermique restent non simulées. Modifier la matière demande de repréparer la séquence.'
+              : 'Configuration sauvegardée, non simulée tant que le moteur Matériau reste indisponible.'}
           </p>
+          <VolumeMaterialConsumption emitter={emitter} disabled={disabled} onChange={update}/>
           {!combustibleSolid && (
             <p id={inertSolidReasonId} className="selection-inspector__runtime-note">
               Le support reste inerte : pas de fuel solide ni de pyrolyse. Passez à

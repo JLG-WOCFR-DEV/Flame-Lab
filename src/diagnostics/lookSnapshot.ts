@@ -4,6 +4,14 @@
  */
 
 import type { VolumeControls } from '../types';
+import { sanitizeFlameColorControls } from '../volume/flameColorModel.ts';
+import { sanitizeFlickerAmount } from '../volume/flameFlicker.ts';
+import { sanitizeEmbers } from '../interactions/ambientEmbers.ts';
+import { sanitizeFlameDetail } from '../volume/flameDetailModel.ts';
+import { sanitizeStudioScale } from '../volume/studioBackdrop.ts';
+import { sanitizeToneMapper } from '../volume/volumeToneMapping.ts';
+import { sanitizeVolumeEmissionGain } from '../volume/volumeEmissionGain.ts';
+import { sanitizeStudioAmbient } from '../volume/studioSurfaceLighting.ts';
 
 export const LOOK_SNAPSHOT_METHOD = 'flame-lab-look-snapshot-v1' as const;
 export const LOOK_COMPARISON_METHOD = 'flame-lab-look-comparison-v1' as const;
@@ -16,16 +24,27 @@ export const LOOK_FINGERPRINT_KEYS = [
   'denoise',
   'denoiseStrength',
   'denoiseMode',
+  'emissionReconstruction',
   'temporalDenoise',
   'temporalDenoiseDamp',
   'sharpen',
   'sharpenAmount',
   'toneLut',
+  'toneMapper',
   'bloom',
   'bloomStrength',
   'bloomRadius',
   'bloomThreshold',
   'fireIntensity',
+  'volumeEmissionGain',
+  'studioAmbient',
+  'embers',
+  'studioScale',
+  'isolateVolumeBackground',
+  'flameDetail',
+  'emissionGamma',
+  'flameBlueStrength',
+  'sootStrength',
   'glowSpread',
   'shadowAbsorption',
   'shadowAmbient',
@@ -42,6 +61,7 @@ export const LOOK_FINGERPRINT_KEYS = [
   'fireEndColor',
   'exposure',
   'pointLightIntensity',
+  'flickerAmount',
   'keyLightIntensity',
 ] as const satisfies readonly (keyof VolumeControls)[];
 
@@ -87,8 +107,18 @@ function finite(value: unknown, fallback: number): number {
 export function createLookFingerprint(controls: VolumeControls): LookFingerprint {
   const values = {} as LookFingerprint['values'];
   for (const key of LOOK_FINGERPRINT_KEYS) {
-    values[key] = controls[key] as never;
+    // Additive v1 extension: historical slots did not contain this opt-in.
+    values[key] = (key === 'emissionReconstruction' ? controls[key] === true : controls[key]) as never;
   }
+  Object.assign(values, sanitizeFlameColorControls(controls));
+  values.embers = sanitizeEmbers(controls.embers);
+  values.volumeEmissionGain = sanitizeVolumeEmissionGain(controls.volumeEmissionGain);
+  values.studioAmbient = sanitizeStudioAmbient(controls.studioAmbient);
+  values.studioScale = sanitizeStudioScale(controls.studioScale);
+  values.isolateVolumeBackground = controls.isolateVolumeBackground === true;
+  values.flameDetail = sanitizeFlameDetail(controls.flameDetail);
+  values.flickerAmount = sanitizeFlickerAmount(controls.flickerAmount);
+  values.toneMapper = sanitizeToneMapper(controls.toneMapper);
   return { method: LOOK_SNAPSHOT_METHOD, values };
 }
 
@@ -163,7 +193,15 @@ export function parseLookSnapshot(raw: unknown): LookSnapshot | null {
 
 /** Patch of look-only controls to restore a stored slot. */
 export function lookControlsFromSnapshot(snapshot: LookSnapshot): Partial<VolumeControls> {
-  return { ...snapshot.fingerprint.values };
+  return { ...snapshot.fingerprint.values, ...sanitizeFlameColorControls(snapshot.fingerprint.values),
+    embers: sanitizeEmbers(snapshot.fingerprint.values.embers),
+    volumeEmissionGain: sanitizeVolumeEmissionGain(snapshot.fingerprint.values.volumeEmissionGain),
+    studioAmbient: sanitizeStudioAmbient(snapshot.fingerprint.values.studioAmbient),
+    studioScale: sanitizeStudioScale(snapshot.fingerprint.values.studioScale),
+    isolateVolumeBackground: snapshot.fingerprint.values.isolateVolumeBackground === true,
+    flameDetail: sanitizeFlameDetail(snapshot.fingerprint.values.flameDetail),
+    flickerAmount: sanitizeFlickerAmount(snapshot.fingerprint.values.flickerAmount),
+    toneMapper: sanitizeToneMapper(snapshot.fingerprint.values.toneMapper) };
 }
 
 export function lookSnapshotMatchesControls(
@@ -171,9 +209,10 @@ export function lookSnapshotMatchesControls(
   controls: Pick<VolumeControls, LookFingerprintKey> | VolumeControls,
 ): boolean {
   const values = snapshot.fingerprint.values;
+  const current = createLookFingerprint(controls as VolumeControls).values;
   for (const key of LOOK_FINGERPRINT_KEYS) {
     const left = values[key];
-    const right = controls[key];
+    const right = current[key];
     const same = typeof left === 'number' && typeof right === 'number'
       ? Math.abs(finite(left, 0) - finite(right, 0)) < 1e-6
       : left === right;

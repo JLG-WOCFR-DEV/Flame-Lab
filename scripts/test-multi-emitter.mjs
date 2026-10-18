@@ -5,6 +5,7 @@ import {
   beginExtinction,
   beginIgnition,
   sanitizeEmitterSettings,
+  isEmitterSourceActive,
 } from '../src/volume/multiEmitter.ts';
 
 const exact = allocateEmitterSampleBudget([
@@ -39,6 +40,18 @@ const settings = sanitizeEmitterSettings({
   igniteAt: 4,
   extinguishAt: 2,
 });
+assert.equal('vfxSeedShape' in settings, false, 'old sources serialize no new setting');
+assert.deepEqual(sanitizeEmitterSettings({ ...settings, vfxSeedShape: undefined }), settings);
+assert.equal(sanitizeEmitterSettings({ ...settings, vfxSeedShape: 'upward-disc-v1' }).vfxSeedShape, 'upward-disc-v1');
+for (const vfxSeedShape of [null, false, true, 1, 'upward-disc-v2', {}]) {
+  assert.throws(() => sanitizeEmitterSettings({ ...settings, vfxSeedShape }), /VFX inconnue/);
+}
+assert.equal(isEmitterSourceActive({ settings: {}, envelope: 1 }), true);
+for (const state of ['cold', 'spent', 'unavailable']) {
+  assert.equal(isEmitterSourceActive({ settings: { floorFilmSource: {} }, envelope: 1, floorFilmSourceState: state }), false,
+    'a lifecycle envelope cannot keep a finite source active after its hot stock is gone');
+}
+assert.equal(isEmitterSourceActive({ settings: { floorFilmSource: {} }, envelope: 1, floorFilmSourceState: 'active' }), true);
 assert.equal(settings.smokeDensity, 0);
 assert.equal(settings.temperature, 0);
 assert.equal(settings.surfaceEmissionRate, 0);

@@ -86,6 +86,9 @@ export const DEFAULT_FLOW: FlowParams = {
   wind: [0, 0, 0],
 };
 
+const COMBUSTION_KEYS = Object.keys(DEFAULT_COMBUSTION) as (keyof CombustionParams)[];
+const FLOW_SCALAR_KEYS = Object.keys(DEFAULT_FLOW).filter((key) => key !== 'wind') as Exclude<keyof FlowParams, 'wind'>[];
+
 export interface FlameSolverOptions {
   renderer: THREE.WebGPURenderer;
   grid: GridSpec;
@@ -153,6 +156,9 @@ export class FlameSolver {
   private readonly combustionUniforms: Record<keyof CombustionParams, Node>;
   private readonly flowUniforms: Record<Exclude<keyof FlowParams, 'wind'>, Node> & { wind: Node };
   private readonly brushSlots: BrushSlot[];
+  private readonly packedBrushes = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4);
+  /** r185 compute() encodes/submits synchronously after renderer initialization. */
+  private readonly stepBatch: Node[] = [];
   private brushes: readonly FlameBrush[] = [];
   private solidDirty = true;
   private clearPending = true;
@@ -326,21 +332,29 @@ export class FlameSolver {
   step(dt: number): void {
     if (this.disposed) throw new Error('FlameSolver détruit.');
     this.syncUniforms(dt);
-    const batch: Node[] = [];
+    const batch = this.stepBatch;
+    let count = 0;
     if (this.clearPending) {
-      batch.push(...this.passes.clear);
+      for (let i = 0; i < this.passes.clear.length; i += 1) batch[count++] = this.passes.clear[i];
       this.clearPending = false;
     }
     if (this.solidDirty) {
-      batch.push(...this.passes.solid);
+      for (let i = 0; i < this.passes.solid.length; i += 1) batch[count++] = this.passes.solid[i];
       this.solidDirty = false;
     }
-    batch.push(this.passes.curl, this.passes.advectScalars);
-    if (this.maccormack) batch.push(this.passes.maccormack, this.passes.reactFromC);
-    else batch.push(this.passes.reactFromB);
-    batch.push(this.passes.advectVelocity, this.passes.divergence);
-    for (let cycle = 0; cycle < this.pressureCycles; cycle += 1) batch.push(...this.passes.vCycle);
-    batch.push(this.passes.project);
+    batch[count++] = this.passes.curl;
+    batch[count++] = this.passes.advectScalars;
+    if (this.maccormack) {
+      batch[count++] = this.passes.maccormack;
+      batch[count++] = this.passes.reactFromC;
+    } else batch[count++] = this.passes.reactFromB;
+    batch[count++] = this.passes.advectVelocity;
+    batch[count++] = this.passes.divergence;
+    for (let cycle = 0; cycle < this.pressureCycles; cycle += 1) {
+      for (let i = 0; i < this.passes.vCycle.length; i += 1) batch[count++] = this.passes.vCycle[i];
+    }
+    batch[count++] = this.passes.project;
+    batch.length = count;
     this.renderer.compute(batch);
     this.simulationTime += dt;
   }
@@ -380,21 +394,24 @@ export class FlameSolver {
   private syncUniforms(dt: number): void {
     this.uniforms.dt.value = dt;
     this.uniforms.time.value = this.simulationTime;
-    for (const key of Object.keys(this.combustion) as (keyof CombustionParams)[]) {
+    for (let i = 0; i < COMBUSTION_KEYS.length; i += 1) {
+      const key = COMBUSTION_KEYS[i];
       this.combustionUniforms[key].value = this.combustion[key];
     }
-    const { wind, ...scalarFlow } = this.flow;
-    for (const key of Object.keys(scalarFlow) as Exclude<keyof FlowParams, 'wind'>[]) {
-      this.flowUniforms[key].value = scalarFlow[key];
+    for (let i = 0; i < FLOW_SCALAR_KEYS.length; i += 1) {
+      const key = FLOW_SCALAR_KEYS[i];
+      this.flowUniforms[key].value = this.flow[key];
     }
+    const wind = this.flow.wind;
     this.flowUniforms.wind.value.set(wind[0], wind[1], wind[2]);
-    const packed = packBrushes(this.brushes, dt);
-    this.brushSlots.forEach((slot, s) => {
-      slot.v.forEach((node, k) => {
+    const packed = packBrushes(this.brushes, dt, this.packedBrushes);
+    for (let s = 0; s < this.brushSlots.length; s += 1) {
+      const slot = this.brushSlots[s];
+      for (let k = 0; k < slot.v.length; k += 1) {
         const o = (s * BRUSH_VEC4_COUNT + k) * 4;
-        node.value.set(packed[o], packed[o + 1], packed[o + 2], packed[o + 3]);
-      });
-    });
+        slot.v[k].value.set(packed[o], packed[o + 1], packed[o + 2], packed[o + 3]);
+      }
+    }
   }
 
   private buildPasses(): FlameSolver['passes'] {

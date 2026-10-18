@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseDeepLinkUrl } from '../electron/deepLink.mjs';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -45,7 +46,8 @@ async function main() {
     'macOS open-url listener must be installed before readiness');
   assert(deepLinkSource.includes('MAX_DEEP_LINK_LENGTH = 16_384') && deepLinkSource.includes('rawUrl.length > MAX_DEEP_LINK_LENGTH'),
     'Incoming deep-link URLs must be bounded before matching');
-  assert(deepLinkSource.includes('return `flame-lab://app/index.html${match[1]}`'),
+  assert(parseDeepLinkUrl('flame-lab://app/?tier=M&preset=bois&scene=piece#flame-core-v1=YWJj')
+    === 'flame-lab://app/index.html?scene=piece&preset=bois&tier=M#flame-core-v1=YWJj',
     'Deep links must target only the canonical studio URL');
   assert(!/JSON\.parse|decodeURIComponent|\batob\s*\(|\beval\s*\(/.test(deepLinkSource),
     'Desktop URL validation must not decode or interpret the scene document');

@@ -56,17 +56,17 @@ try {
     await page.evaluate(() => { window.appEvents = []; });
     await page.getByRole('button', { name: label, exact: true }).click();
     await ready();
-    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setPreset', 'warmup', 'warmed', 'start']);
+    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setPreset', 'warmup', 'warmed', 'start', 'stop', 'start']);
     assert.equal(await page.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'), 'true');
   }
-  report.checks.push('Six recipes: stop → setPreset → warmup → start');
+  report.checks.push('Six recipes: stop → setPreset → warmup → start, then stop → decor → start before ready');
   for (const tier of ['S', 'M']) {
     await page.evaluate(() => { window.appEvents = []; });
     await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption(tier);
     await ready();
-    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setTier', 'warmup', 'warmed', 'start']);
+    assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setTier', 'warmup', 'warmed', 'start', 'stop', 'start']);
   }
-  report.checks.push('Tiers S/M: stop → setTier → warmup → start');
+  report.checks.push('Tiers S/M: stop → setTier → warmup → start, then stop → decor → start before ready');
   const tools = ['none', 'lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'];
   for (let index = 0; index < tools.length; index += 1) {
     await page.locator('canvas').focus();

@@ -138,6 +138,7 @@ const context = {
   setPaused(value) { context.paused = value; },
   setPhase(value) { context.phase = value; context.ready = value === 'ready'; },
   setError(value) { context.error = value; }, setHud() {}, setNotice() {},
+  setPreparationPreset(value) { context.preparationPreset = value; },
   setAttempt(update) { context.attempt = update(context.attempt); },
   commitDocument(document) { context.documentRef.current = document; context.presetId = document.preset; context.tier = document.tier; },
   attachAudio: () => () => {},
@@ -231,4 +232,5 @@ const status = bar.body.body.filter((node) => node.type === 'VariableDeclaration
 const notice = (paused) => runInNewContext(`(${barCode.slice(status.start, status.end)})`, { notice: '', message: 'Photo PNG téléchargée.', paused });
 assert.match(notice(true), /Simulation en pause\./);
 assert.doesNotMatch(notice(false), /Simulation en pause\./);
+await import('./test-app-preparation.mjs');
 console.log('[app:lifecycle] PASS · cancelled creation, StrictMode serialization, single device, running/paused rebuilds, decor, readiness, retry, pause notice, warmup lock, unmount and error cleanup (CPU doubles).');

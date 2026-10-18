@@ -7,11 +7,12 @@ import { ToolDock } from './ToolDock.tsx';
 import { useFlameStudio } from './useFlameStudio.ts';
 import { ActionBar } from './ActionBar.tsx';
 import { StudioAudioControl } from './audio/StudioAudioControl.tsx';
+import { PreparationPreview } from './PreparationPreview.tsx';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { presetId, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  const { presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
   const activeTool = TOOLS.find((entry) => entry.id === tool)!;
   const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
@@ -20,7 +21,7 @@ export function AppShell() {
     <canvas ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''}`}
       tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. Outil ${activeTool.label}.`}
       aria-describedby="viewport-help" aria-busy={!ready} />
-    {!ready && <div className="static-preview" aria-hidden="true"><div className={`preview-fire preview-fire--${presetId}`}><span /><i /></div><div className="preview-floor" /></div>}
+    <PreparationPreview preset={preparationPreset} ready={ready} failed={phase === 'error'} />
     <header className="studio-header">
       <a className="wordmark" href="next.html" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
       <div className="header-controls">
@@ -38,7 +39,7 @@ export function AppShell() {
       <span>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'}</span><span className="hud-divider">/</span><span>{grid.dims.join(' × ')}</span>
     </div>
     <div className={`scene-status ${phase === 'error' ? 'scene-status--error' : ''}`} role="status" aria-live="polite">
-      {phase === 'error' ? <><strong>Le studio n’a pas pu démarrer</strong><p>{error}</p><button type="button" className="surface" onClick={retry}>Réessayer</button></> : !ready ? <><span className="preparation-mark" aria-hidden="true" /><span>{phase === 'warming' ? 'Préparation de la recette…' : 'Préparation du studio…'}</span><small>Aperçu statique · la scène arrive</small></> : <span className="sr-only">{preset.label}, scène prête.</span>}
+      {phase === 'error' ? <><strong>Le studio n’a pas pu démarrer</strong><p>{error}</p><button type="button" className="surface" onClick={retry}>Réessayer</button></> : !ready ? <><span className="preparation-mark" aria-hidden="true" /><span>{phase === 'warming' ? 'Préparation de la recette…' : 'Préparation du studio…'}</span><small>Aperçu visuel · la scène arrive</small></> : <span className="sr-only">{preset.label}, scène prête.</span>}
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef}>

@@ -85,12 +85,12 @@ assert.deepEqual(settings(createQualityState('M', { raySteps: Infinity, renderSc
 
 // Use real frozen classes to verify the C1 bridge, and fake only the device.
 // This validates orchestration and cleanup, never shader compilation or pixels.
-function harness(compute = async () => {}) {
+function harness(compute = async () => {}, compile = async () => {}) {
   const calls = [];
   const renderer = {
     computeAsync: async (nodes) => { calls.push(['computeAsync', nodes]); await compute(); },
     compute: (nodes) => calls.push(['compute', nodes]),
-    compileAsync: async (scene) => { calls.push(['compileAsync', scene]); },
+    compileAsync: async (scene) => { calls.push(['compileAsync', scene]); await compile(scene); },
     backend: { device: { queue: { onSubmittedWorkDone: async () => { calls.push(['fence']); } } } },
     setAnimationLoop: (callback) => { renderer.animationLoop = callback; },
     dispose: () => calls.push(['dispose-renderer']),
@@ -301,4 +301,47 @@ function harness(compute = async () => {}) {
   assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 1, 'cancelled startup releases once');
   assert.equal(calls.filter(([name]) => name === 'render').length, 0, 'cancelled startup never renders');
 }
-console.log('core-quality: OK (governor, live rendering while paused, frozen tools/clock, resume, preset/tier/warmup pause, resets, reduced motion, async cancellation; CPU only)');
+// C15: both branches own resources until settled, including errors/cancellation.
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+};
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+{
+  const compute = deferred(), compile = deferred();
+  const { core, calls } = harness(() => compute.promise, () => compile.promise);
+  const pending = core.warmup();
+  assert.ok(calls.some(([name]) => name === 'computeAsync'));
+  assert.ok(calls.some(([name]) => name === 'compileAsync'), 'render compilation starts before compute finishes');
+  assert.equal(calls.filter(([name]) => name === 'render').length, 0);
+  compute.resolve();
+  await tick();
+  assert.equal(calls.filter(([name]) => name === 'render').length, 0, 'render waits for both branches');
+  compile.resolve();
+  await pending;
+  assert.equal(calls.filter(([name]) => name === 'render').length, 2);
+  assert.ok(core.startupPreparationMs >= 0);
+  core.dispose();
+}
+for (const failed of ['compute', 'compile', 'abort']) {
+  const compute = deferred(), compile = deferred();
+  const { core, calls } = harness(() => compute.promise, () => compile.promise);
+  const pending = core.warmup();
+  // Observe the rejection immediately, while retaining control of both awaits.
+  const observed = pending.catch((error) => error);
+  const failure = new Error(`C15-${failed}`);
+  if (failed === 'compute') compute.reject(failure);
+  else if (failed === 'compile') compile.reject(failure);
+  core.dispose(); core.dispose();
+  if (failed === 'abort') compute.resolve();
+  await tick();
+  assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 0, `${failed}: other branch still owns resources`);
+  if (failed === 'compile') compute.resolve();
+  else compile.resolve();
+  const error = await observed;
+  assert.ok(error === failure || error.name === 'AbortError');
+  assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 1);
+  assert.equal(calls.filter(([name]) => name === 'render').length, 0);
+}
+console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel preparation, drain on errors/cancellation; CPU only)');

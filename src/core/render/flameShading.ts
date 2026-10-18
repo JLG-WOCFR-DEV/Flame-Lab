@@ -42,6 +42,8 @@ export interface FlameRenderParams {
   anisotropy: number;
   /** Raymarch steps across the box. */
   raySteps: number;
+  /** Coarse empty-space traversal; 0 restores the original fixed-step march. */
+  emptySpaceSkip: 0 | 1;
   /** Steps of the light-volume march. */
   lightSteps: number;
   /** Render-time displacement of look-ups in cells (sub-voxel tongues). */
@@ -77,6 +79,7 @@ export const DEFAULT_RENDER: FlameRenderParams = {
   smokeAlbedo: 0.55,
   anisotropy: 0.35,
   raySteps: 96,
+  emptySpaceSkip: 1,
   lightSteps: 16,
   detailAmplitude: 1.2,
   detailScale: 9,

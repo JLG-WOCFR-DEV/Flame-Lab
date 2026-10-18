@@ -1,7 +1,9 @@
 # Scènes décorées — C11 / finition C13
 
 Le catalogue « Scènes » du studio ouvre `next.html?scene=piece` ou
-`next.html?scene=bougie`. Les liens recréent proprement le studio ; un changement
+`next.html?scene=bougie`. L'alias `next.html` redirige vers l'entrée par défaut
+(`./`) par un module externe compatible avec la CSP Electron, en conservant
+query et fragment C6. Les liens recréent proprement le studio ; un changement
 de qualité reconstruit le masque dans le même cœur. Le document C6 reste v1,
 sans champ d'asset ni identifiant de décor. Un lien C6 partagé conserve le
 `?scene` existant et ses réglages/caméra si la recette correspond. Sans fragment,

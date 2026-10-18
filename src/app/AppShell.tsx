@@ -23,7 +23,7 @@ export function AppShell() {
       aria-describedby="viewport-help" aria-busy={!ready} />
     <PreparationPreview preset={preparationPreset} ready={ready} failed={phase === 'error'} />
     <header className="studio-header">
-      <a className="wordmark" href="next.html" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
+      <a className="wordmark" href="./" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
       <div className="header-controls">
         <StudioAudioControl audio={audio} />
         <label className="tier-control"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>

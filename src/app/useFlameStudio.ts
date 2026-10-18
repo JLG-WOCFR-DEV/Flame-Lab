@@ -25,6 +25,7 @@ export function useFlameStudio() {
     return { ...admitted, message: [saved.message, admitted.message].filter(Boolean).join(' ') };
   });
   const [sceneDocument, setSceneDocument] = useState(initial.document);
+  const [preparationPreset, setPreparationPreset] = useState(initial.document.preset);
   const [notice, setNotice] = useState(initial.message);
   const documentRef = useRef(sceneDocument);
   const studioSceneRef = useRef(initial.scene);
@@ -181,6 +182,7 @@ export function useFlameStudio() {
     if (!host?.current || preparingRef.current || phase === 'error') return false;
     const document = validateSceneDocument(next);
     preparingRef.current = true;
+    setPreparationPreset(document.preset);
     cameraWatchRef.current?.cancel();
     setPhase('warming');
     setHud({ fps: 0, suggestedTier: null });
@@ -261,6 +263,6 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { presetId, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectTool, changeParameter, closeExpert, openExpert, retry };
 }

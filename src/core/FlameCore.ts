@@ -115,6 +115,8 @@ export class FlameCore {
   private readonly performancePrefix = `flame-core:${++instanceSequence}`;
   /** Wall durations (CPU + awaited GPU completion), not isolated GPU timings. */
   readonly startupTimings: Record<string, number> = {};
+  /** Elapsed warmup time; unlike phase durations, never counts overlap twice. */
+  startupPreparationMs = 0;
   private qualityState: QualityState;
   private readonly motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly listeners = new Set<(metrics: FlameCoreMetrics) => void>();
@@ -217,14 +219,25 @@ export class FlameCore {
   }
 
   private async preparePipelines(): Promise<void> {
-    await this.measureStartup('solver-compute', async () => {
-      // Both reaction inputs are included, even when MacCormack is enabled.
-      await this.renderer.computeAsync(this.solver.warmupPasses(SIMULATION_DT));
-      await this.waitForSubmission();
-    });
+    const preparationStart = performance.now();
     this.updateFireLight();
-    await this.measureStartup('scene-compile', () => this.renderer.compileAsync(this.scene, this.camera));
-    await this.measureStartup('volume-compile', () => this.renderer.compileAsync(this.volume.volumeScene, this.camera));
+    // r185 computeAsync encodes synchronously, then the queue fence can
+    // overlap async render compilation. Keep render compilations sequential:
+    // they use the same renderer's render-object/node caches.
+    // Drain BOTH branches even on failure before warmup releases resources.
+    const prepared = await Promise.allSettled([
+      this.measureStartup('solver-compute', async () => {
+        await this.renderer.computeAsync(this.solver.warmupPasses(SIMULATION_DT));
+        await this.waitForSubmission();
+      }),
+      (async () => {
+        await this.measureStartup('scene-compile', () => this.renderer.compileAsync(this.scene, this.camera));
+        await this.measureStartup('volume-compile', () => this.renderer.compileAsync(this.volume.volumeScene, this.camera));
+      })(),
+    ]);
+    for (const result of prepared) if (result.status === 'rejected') throw result.reason;
+    // Individual phase durations overlap; this measure is elapsed wall time.
+    performance.measure(`${this.performancePrefix}:parallel-preparation`, { start: preparationStart, end: performance.now() });
     await this.measureStartup('render-pipeline', async () => {
       await this.renderer.computeAsync(this.volume.lightComputePass);
       this.renderVolume();
@@ -238,6 +251,7 @@ export class FlameCore {
       this.renderVolume();
       await this.waitForSubmission();
     });
+    this.startupPreparationMs = performance.now() - preparationStart;
     this.qualityState = resetQualityTiming(this.qualityState);
   }
 

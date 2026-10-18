@@ -66,15 +66,6 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .live-dot { width: 4px; height: 4px; border-radius: 50%; background: #655e56; }
 .live-dot--ready { background: var(--accent); }
 .hud-divider { color: #625d58; }
-.static-preview { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: radial-gradient(ellipse at 50% 60%, #23180f 0, #100e10 30%, var(--studio-bg) 65%); }
-.preview-fire { position: absolute; left: 50%; top: 47%; width: min(15vw, 135px); height: min(27vh, 210px); transform: translate(-50%, -50%) rotate(8deg); border-radius: 65% 20% 60% 40% / 75% 30% 65% 30%; background: linear-gradient(15deg, #fa7a26 8%, #eab65c 35%, #ef772b 65%, #703118 100%); opacity: .6; filter: blur(8px); }
-.preview-fire span { position: absolute; inset: 33% 25% 3% 18%; border-radius: 70% 15% 60% 40%; background: #ffdd94; }
-.preview-fire i { position: absolute; width: 40%; height: 75%; left: -22%; bottom: -7%; border-radius: 50% 50% 30% 40%; background: #cd501f; transform: rotate(-19deg); }
-.preview-fire--bougie { width: 25px; height: 100px; }
-.preview-fire--lance { transform: translate(-50%, -50%) rotate(65deg); }
-.preview-fire--fumee { background: #82776d; opacity: .28; }
-.preview-fire--fumee span, .preview-fire--fumee i { background: #6b6054; }
-.preview-floor { position: absolute; left: 30%; right: 30%; top: 65%; height: 18%; border-radius: 50%; background: #a7501720; filter: blur(30px); }
 .scene-status { position: absolute; top: 67%; left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; width: min(440px, calc(100% - 48px)); color: var(--muted); font-size: 12px; text-align: center; pointer-events: none; }
 .scene-status small { flex-basis: 100%; font-size: 10px; color: var(--muted); }
 .preparation-mark { width: 12px; height: 12px; border: 1px solid #6b5540; border-top-color: var(--accent); border-radius: 50%; animation: prepare 1.2s linear infinite; }
@@ -178,8 +169,6 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
   .preset-name { padding: 7px 6px 0; font-size: 10px; }
   .scene-status { top: 59%; }
   .scene-status--error { top: 32%; }
-  .preview-fire { width: 72px; height: 150px; top: 43%; }
-  .preview-fire--bougie { width: 23px; height: 80px; }
   .quality-suggestion { right: 18px; top: 252px; max-width: 190px; }
   .expert-drawer { inset: 8px 8px 8px auto; width: 380px; max-width: calc(100% - 16px); height: calc(100dvh - 16px); }
 }

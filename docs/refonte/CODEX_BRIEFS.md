@@ -290,6 +290,61 @@
 2. Si nécessaire, une recette de scène dédiée, avec un domaine plus large ou plus haut, aspect compris (le tier reste un budget de cellules).
 3. Captures avant/après.
 
+## Vague 4 — objectifs encore ouverts du bilan (18/10)
+
+Constats de l'orchestrateur, d'après les mesures C1, C12 et les pilotes perf:core :
+- première flamme à froid jusqu'à 5,3 s (cible < 2 s) ;
+- p95 souvent ≈ 33 ms sous charge partagée (cible ≤ 20 ms) ;
+- grain du raymarch visible (jitter par frame sans accumulation temporelle).
+
+Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tout changement de kernel suit son miroir CPU et ses tests ; aucun readback par frame.
+
+## Lot C14 — Stabilité temporelle du rendu volumique
+
+**But.** Supprimer le grain du raymarch sans traînées visibles.
+
+**Fichiers.** `src/core/render/**`, `scripts/test-core-render.mjs` (nouveau, tests CPU de la logique de mélange et de réinitialisation), `package.json` (ajout à `core:check`), `docs/refonte/journal/C14.md`. **Interdit** : `FlameCore.ts` hors d'éventuels appels publics nouveaux, documentés dans le rapport.
+
+**À faire.**
+1. Accumulation temporelle de la passe volume, avant composition :
+   - historique en demi-résolution comme la passe volume ;
+   - mélange exponentiel avec un poids d'historique d'environ 0,8, borné par le voisinage de la frame courante (min/max 3×3, clamp de couleur) pour limiter les traînées sur des flammes en mouvement ;
+   - réinitialisation de l'historique sur mouvement caméra significatif, changement de recette ou de tier, redimensionnement, et en mouvement réduit.
+2. Garder un rollback par paramètre (`temporalBlend = 0` = comportement actuel) dans `FlameRenderParams`. Le document de scène C6 n'est pas étendu : valeur par défaut seulement.
+3. Mesure : captures avant/après (Bois, Bougie, Torche ; à l'arrêt et en orbite) dans `artifacts/refonte/C14/`, et le coût GPU ajouté, mesuré comme dans le journal C1 (`onSubmittedWorkDone`).
+
+**Sortie.** Grain nettement réduit à l'œil, aucune traînée choquante en orbite ; coût ajouté < 0,5 ms en M.
+
+## Lot C15 — Première flamme en moins de 2 s
+
+**But.** Que l'utilisateur voie une flamme en moins de 2 s, même à froid.
+
+**Fichiers.** `FlameCore.ts` (`create`, `warmup` et préparation uniquement), `src/app/**` (écran de préparation), `src/core-app/**`, `scripts/test-core-quality.mjs`, `scripts/test-app-*.mjs`, `docs/refonte/journal/C15.md`.
+
+**À faire.**
+1. Mesurer d'abord, par phase, la création à froid avec un profil navigateur neuf (`perf:core` sait le faire) : la compilation compute domine-t-elle encore après le partage des programmes (57 → 18) ?
+2. Paralléliser ce qui peut l'être :
+   - compilation des pipelines compute et rendu en parallèle (`Promise.all` de `computeAsync` et `compileAsync`) si three le permet ;
+   - sinon, ordre qui rend la première frame avant les passes optionnelles.
+3. Si la cible reste hors d'atteinte : pendant la préparation, afficher un aperçu animé de la recette (atlas existants `public/effect-library/<recette>-atlas.webp`), sans GPU supplémentaire, avec un fondu vers la simulation quand elle est prête.
+4. Mesures avant/après à froid et à chaud, consignées dans le journal.
+
+**Sortie.** < 2 s jusqu'à une flamme visible (simulée ou aperçu animé), mesuré et consigné, sans régression des tests.
+
+## Lot C16 — Régularité des frames (p95)
+
+**But.** Supprimer les causes CPU de frames irrégulières.
+
+**Fichiers.** `src/core/sim/**` (hors kernels TSL : allocations et encodage CPU seulement), `src/core/FlameCore.ts` (`frame()`, `updateFireLight`, `activity`, `advanceTools`), `src/core/tools.ts`, `scripts/test-core-*.mjs`, `docs/refonte/journal/C16.md`. **Interdit** : `src/core/render/**` (lot C14).
+
+**À faire.**
+1. Recenser les allocations par frame et par pas : `packBrushes` crée un `Float32Array` à chaque pas, copies de tableaux de brosses, vecteurs three, objets de métriques…
+2. Les supprimer : buffers réutilisés, métriques mutées sur place derrière une interface en lecture seule, etc. Pas de changement de comportement : les tests existants doivent passer tels quels.
+3. Ajouter un test qui compte les allocations ou vérifie la réutilisation des buffers.
+4. Mesure : `perf:core` (Bois, Torche, Lance-flammes en M) avant/après sur la même session machine, consignée honnêtement (machine partagée).
+
+**Sortie.** Zéro allocation évitable dans la boucle ; p95 avant/après publié, sans conclusion causale abusive.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.

@@ -8,9 +8,10 @@
  *    blackbody LUT and the reaction rate (blue zone), soot extinction,
  *    single scattering of the key light, ambient; analytic per-step
  *    integration; ray clipped by the scene depth; early exit.
- *  - Composition: scene · (1 − α) + volume, bloom on the volume, ACES output.
+ *  - Temporal resolve: linear HDR + opacity, 3×3 neighbourhood clamp.
+ *  - Composition: scene · (1 − α) + resolved volume, bloom, ACES output.
  *
- * Mirror of the shading terms: flameShading.ts. No readback, no React state.
+ * CPU mirrors: flameShading.ts, temporalBlend.ts. No readback, no React state.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -47,6 +48,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../volume/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './flameShading.ts';
+import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Node = any;
@@ -59,7 +61,7 @@ export interface FlameVolumeRendererOptions {
   params?: Partial<FlameRenderParams>;
 }
 
-type UniformKey = Exclude<keyof FlameRenderParams, 'raySteps' | 'lightSteps' | 'renderScale' | 'bloomStrength' | 'bloomRadius' | 'bloomThreshold'>;
+type UniformKey = Exclude<keyof FlameRenderParams, 'raySteps' | 'lightSteps' | 'renderScale' | 'temporalBlend' | 'bloomStrength' | 'bloomRadius' | 'bloomThreshold'>;
 
 export class FlameVolumeRenderer {
   readonly pipeline: THREE.RenderPipeline;
@@ -76,6 +78,7 @@ export class FlameVolumeRenderer {
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
   private readonly volumePass: Node;
+  private readonly temporalPass: TemporalVolumeNode;
   private readonly bloomPass: Node;
   private readonly u: Record<UniformKey, Node> & {
     frame: Node; time: Node; boxMin: Node; boxSize: Node; cameraForward: Node; raySteps: Node;
@@ -117,7 +120,7 @@ export class FlameVolumeRenderer {
     const scalarUniforms = {} as Record<UniformKey, Node>;
     for (const key of Object.keys(p) as (keyof FlameRenderParams)[]) {
       const value = p[key];
-      if (key === 'raySteps' || key === 'lightSteps' || key === 'renderScale' || key.startsWith('bloom')) continue;
+      if (key === 'raySteps' || key === 'lightSteps' || key === 'renderScale' || key === 'temporalBlend' || key.startsWith('bloom')) continue;
       scalarUniforms[key as UniformKey] = Array.isArray(value) ? uniform(new THREE.Vector3(...value)) : uniform(value as number);
     }
     this.u = {
@@ -145,10 +148,11 @@ export class FlameVolumeRenderer {
     // The volume alone, in its own scene, at reduced resolution.
     this.volumePass = pass(this.volumeScene, this.camera);
     this.volumePass.setResolutionScale(p.renderScale);
-    this.bloomPass = bloom(this.volumePass);
+    this.temporalPass = temporalVolume(this.volumePass.getTextureNode(), this.camera, bounds.min, bounds.size);
+    this.bloomPass = bloom(this.temporalPass);
     this.bloomPass.setResolutionScale(0.5);
     this.applyBloom();
-    const volume = this.volumePass;
+    const volume = this.temporalPass;
     const composite = scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb).add(this.bloomPass.rgb);
     this.pipeline = new THREE.RenderPipeline(this.renderer);
     this.pipeline.outputNode = vec4(composite, 1);
@@ -156,6 +160,10 @@ export class FlameVolumeRenderer {
 
   setParams(patch: Partial<FlameRenderParams>): void {
     const previousLightSteps = this.params.lightSteps;
+    // Explicit look edits invalidate history; governor no-op patches do not.
+    if ((Object.keys(patch) as (keyof FlameRenderParams)[]).some((key) => patch[key] !== this.params[key])) {
+      this.temporalPass.resetHistory();
+    }
     this.params = { ...this.params, ...patch };
     if (patch.renderScale !== undefined) this.volumePass.setResolutionScale(this.params.renderScale);
     // The light march length is unrolled in the kernel: rebuild it (one new
@@ -191,6 +199,7 @@ export class FlameVolumeRenderer {
     this.u.frame.value = this.jitterFrozen ? 0 : this.frame++ % 4096;
     this.u.time.value = time;
     this.camera.getWorldDirection(this.u.cameraForward.value);
+    this.temporalPass.prepare(time, p.temporalBlend, this.jitterFrozen);
     this.renderer.compute(this.lightPass);
     this.pipeline.render();
   }
@@ -202,6 +211,7 @@ export class FlameVolumeRenderer {
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.bloomPass.dispose?.();
+    this.temporalPass.dispose();
     this.volumePass.dispose?.();
     this.pipeline.dispose?.();
     this.lightPass.dispose?.();

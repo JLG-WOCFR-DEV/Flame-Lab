@@ -59,6 +59,20 @@ test('validation detaches nested vectors and canonicalises without mutating inpu
   assert.equal(serializeSceneDocument(input), serializeSceneDocument(reordered));
 });
 
+test('temporalBlend is an optional v1 override with inclusive bounds and unchanged old documents', () => {
+  const old = scene();
+  assert.equal(old.version, 1);
+  assert.equal(Object.hasOwn(parseSceneDocument(serializeSceneDocument(old)).render, 'temporalBlend'), false);
+  for (const temporalBlend of [0, 0.8, 0.95]) {
+    const input = { ...old, render: { ...old.render, temporalBlend } };
+    assert.deepEqual(parseSceneDocument(serializeSceneDocument(input)), input);
+    assert.deepEqual(decodeSceneHash(encodeSceneHash(input)), input);
+  }
+  for (const temporalBlend of [-0.001, 0.951, NaN, Infinity, '0.8', null]) {
+    invalid({ ...old, render: { temporalBlend } }, /temporalBlend/);
+  }
+});
+
 test('strict corruption rejection: shape, missing keys, unknown values/fields, non-finite numbers', () => {
   for (const value of [null, 3, [], 'scene', true, new Date()]) invalid(value, /objet/);
   for (const key of Object.keys(scene())) {

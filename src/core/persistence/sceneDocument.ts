@@ -52,7 +52,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     raySteps: n(48, 128, true), lightSteps: n(1, 64, true),
     detailAmplitude: n(0, 8), detailScale: n(0.01, 200), detailRise: n(-20, 20),
     lightDirection: v(-1, 1, true), lightColor: v(0, 10), ambientColor: v(0, 10),
-    renderScale: n(0.5, 1), bloomStrength: n(0, 5), bloomRadius: n(0, 1), bloomThreshold: n(0, 10),
+    // Optional v1 override; documents predating temporal filtering remain valid.
+    renderScale: n(0.5, 1), temporalBlend: n(0, 0.95), bloomStrength: n(0, 5), bloomRadius: n(0, 1), bloomThreshold: n(0, 10),
   } satisfies ParameterLimits<FlameRenderParams>),
 });
 

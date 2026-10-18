@@ -56,6 +56,8 @@ export interface FlameRenderParams {
   ambientColor: [number, number, number];
   /** Volume pass resolution scale. */
   renderScale: number;
+  /** History weight in [0, 0.95]; 0 bypasses temporal filtering entirely. */
+  temporalBlend: number;
   bloomStrength: number;
   bloomRadius: number;
   bloomThreshold: number;
@@ -83,6 +85,7 @@ export const DEFAULT_RENDER: FlameRenderParams = {
   lightColor: [0.9, 0.85, 0.8],
   ambientColor: [0.05, 0.055, 0.07],
   renderScale: 0.75,
+  temporalBlend: 0.8,
   bloomStrength: 0.6,
   bloomRadius: 0.45,
   bloomThreshold: 0.6,

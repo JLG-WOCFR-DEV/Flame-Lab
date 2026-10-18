@@ -8,6 +8,7 @@ import { PRESETS, type PresetId } from '../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
 import { previewController } from './main.ts';
+import type { BenchTrace } from './trace.ts';
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 const status = document.getElementById('status') as HTMLDivElement;
@@ -17,7 +18,8 @@ const hud = document.getElementById('hud') as HTMLDivElement;
 const preview = document.getElementById('preview') as HTMLDivElement;
 const startup = new AbortController();
 let activeCore: FlameCore | undefined;
-window.addEventListener('pagehide', () => { startup.abort(); activeCore?.dispose(); }, { once: true });
+let trace: BenchTrace | undefined;
+window.addEventListener('pagehide', () => { trace?.dispose(); startup.abort(); activeCore?.dispose(); }, { once: true });
 
 const query = new URLSearchParams(location.search);
 const initialPreset = (PRESETS.some((p) => p.id === query.get('preset')) ? query.get('preset') : 'bois') as PresetId;
@@ -33,7 +35,15 @@ export async function main(): Promise<void> {
       signal: startup.signal,
       onDeviceLost: (message) => { status.textContent = `GPU perdu : ${message}`; status.hidden = false; },
     });
+    activeCore = core;
+    if (query.get('trace') === '1') {
+      const { installBenchTrace } = await import('./trace.ts');
+      trace = installBenchTrace(core, query);
+      window.__FLAME_TRACE__ = trace;
+    }
   } catch (error) {
+    trace?.dispose();
+    activeCore?.dispose();
     if (startup.signal.aborted) return;
     previewController.freeze();
     status.textContent = `Impossible de démarrer : ${error instanceof Error ? error.message : String(error)}`;

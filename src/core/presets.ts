@@ -78,7 +78,8 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 12, heatRelease: 2.2 },
     flow: { buoyancy: 5.5, turbulence: 6, vorticity: 0.4, turbulenceScale: 3.5 },
-    render: { bloomStrength: 0.45, bloomThreshold: 0.8 },
+    // C17: paired 0.75 → 0.5 → 0.75 measurements isolate the volume pixel cost.
+    render: { renderScale: 0.5, bloomStrength: 0.45, bloomThreshold: 0.8 },
     brushes: logs().map((log, index) => createBrush(`buche-${index}`, {
       kind: 'fuel', shape: 'capsule', a: log.a, b: log.b, radius: log.radius + 0.03, softness: 0.04,
       fuelRate: 5, heat: 0.9, flicker: 0.6,

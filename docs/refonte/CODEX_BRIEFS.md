@@ -25,6 +25,8 @@
 
    Noter les commandes réellement exécutées et leur résultat. Ne jamais inventer de résultat, de mesure ou de capture.
 6. **Serveurs** : uniquement via Portly (`portly status --json`). Dans un worktree, enregistrer un serveur dédié sur un port libre (5200 et au-delà) et ne pas toucher au serveur `Flame Lab Volume` (port 5199) de la copie principale.
+   - `node_modules` est un lien partagé entre worktrees : lancer Vite avec un cache dédié (`--cacheDir node_modules/.vite-<lot>`), sinon les serveurs corrompent mutuellement `node_modules/.vite` (504 « Outdated Optimize Dep »).
+   - **Arrêter** son serveur Portly (`portly stop …`) avant de rendre la main.
 7. **Artefacts** : `artifacts/` et `output/` (ignorés par git) sont des liens vers ceux de la copie principale ; `docs:check` en dépend. Si `validate:project` échoue uniquement sur un artefact absent, le noter dans le rapport et continuer.
 8. **Navigateur** : le banc est `http://localhost:<port>/core.html?preset=<id>&tier=<S|M|L|XL>`.
    - La console expose `window.__FLAME_CORE__`.

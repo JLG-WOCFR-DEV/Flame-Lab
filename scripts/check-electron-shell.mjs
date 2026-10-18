@@ -40,8 +40,11 @@ async function main() {
     "app.on('open-url'", "app.on('second-instance', (_event, commandLine)",
     'handleDeepLinkArguments(process.argv)', 'handleDeepLinkArguments(commandLine)',
     'parseDeepLinkUrl(rawUrl)', 'pendingDeepLink', 'event.preventDefault()',
-    "'did-navigate-in-page'", 'isMainFrame && parseDeepLinkUrl(url) !== null',
+    'isAllowedDevelopmentUrl(process.env.FLAME_LAB_DEV_SERVER_URL)',
+    "'did-navigate-in-page'", 'isMainFrame && parseDeepLinkNavigationUrl(url, developmentUrl) !== null',
   ]) assert(mainSource.includes(expected), `Desktop deep-link contract missing: ${expected}`);
+  assert([...mainSource.matchAll(/window\.loadURL\(deepLinkLoadUrl\(target, developmentUrl\)\)/g)].length === 2,
+    'Immediate and queued deep links must both map to the validated development origin at load time');
   assert(mainSource.indexOf("app.on('open-url'") < mainSource.indexOf('app.whenReady()'),
     'macOS open-url listener must be installed before readiness');
   assert(deepLinkSource.includes('MAX_DEEP_LINK_LENGTH = 16_384') && deepLinkSource.includes('rawUrl.length > MAX_DEEP_LINK_LENGTH'),

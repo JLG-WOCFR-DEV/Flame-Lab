@@ -10,6 +10,7 @@ import {
 } from 'electron';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseDeepLinkUrl } from './deepLink.mjs';
 
 const APP_SCHEME = 'flame-lab';
 const APP_HOST = 'app';
@@ -61,6 +62,8 @@ if (!app.isPackaged) {
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
+// Bounded queue: the most recent valid scene wins until a window can consume it.
+let pendingDeepLink = null;
 
 const smokeBootTimeout = SMOKE_TEST
   ? setTimeout(() => {
@@ -71,6 +74,24 @@ const smokeBootTimeout = SMOKE_TEST
 if (SMOKE_TEST) console.log('[desktop:smoke] boot');
 
 if (hasSingleInstanceLock) {
+  // macOS can deliver a launch URL before ready; install the listener synchronously.
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    handleDeepLinkUrl(url);
+  });
+  app.on('second-instance', (_event, commandLine) => {
+    handleDeepLinkArguments(commandLine);
+    if (app.isReady()) focusMainWindow(BrowserWindow.getAllWindows()[0]);
+  });
+  handleDeepLinkArguments(process.argv);
+
+  app.on('ready', () => {
+    if (process.defaultApp && process.argv[1]) {
+      app.setAsDefaultProtocolClient(APP_SCHEME, process.execPath, [resolve(process.argv[1])]);
+    } else {
+      app.setAsDefaultProtocolClient(APP_SCHEME);
+    }
+  });
   protocol.registerSchemesAsPrivileged([
     {
       scheme: APP_SCHEME,
@@ -84,6 +105,39 @@ if (hasSingleInstanceLock) {
       },
     },
   ]);
+}
+
+function focusMainWindow(window) {
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+function handleDeepLinkUrl(rawUrl) {
+  const target = parseDeepLinkUrl(rawUrl);
+  if (target === null) return;
+  if (!app.isReady()) {
+    pendingDeepLink = target;
+    return;
+  }
+  let window = BrowserWindow.getAllWindows()[0];
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
+    pendingDeepLink = target;
+    window = createMainWindow();
+  } else {
+    // Only the studio decodes/validates C6, before it creates its GPU resources.
+    void window.loadURL(target);
+  }
+  focusMainWindow(window);
+}
+
+function handleDeepLinkArguments(commandLine) {
+  for (const argument of commandLine) {
+    if (typeof argument === 'string' && argument.startsWith(`${APP_SCHEME}://`)) {
+      handleDeepLinkUrl(argument);
+    }
+  }
 }
 
 function isTrustedAppUrl(rawUrl) {
@@ -519,6 +573,15 @@ function createMainWindow() {
   installNavigationGuards(window, developmentUrl);
   // Studio and legacy accept different desktop commands: keep the menu in sync.
   window.webContents.on('did-navigate', (_event, url) => installApplicationMenu(isLegacyEntryUrl(url)));
+  // A hash-only loadURL keeps React mounted. Reload so C6 runs before a fresh core.
+  window.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+    if (isMainFrame && parseDeepLinkUrl(url) !== null) {
+      // Let loadURL finish first, otherwise the reload aborts its navigation promise.
+      setImmediate(() => {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.reload();
+      });
+    }
+  });
   window.once('ready-to-show', () => {
     // The core deliberately suspends hidden pages; smoke readiness needs a visible frame too.
     window.show();
@@ -567,7 +630,11 @@ function createMainWindow() {
     }
   });
 
-  if (developmentUrl) {
+  if (pendingDeepLink !== null) {
+    const target = pendingDeepLink;
+    pendingDeepLink = null;
+    void window.loadURL(target);
+  } else if (developmentUrl) {
     const url = new URL(developmentUrl);
     if (APP_ENTRY === 'legacy.html') url.pathname = '/legacy.html';
     void window.loadURL(url.href);
@@ -586,14 +653,6 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   installSessionGuards();
   installApplicationMenu();
   createMainWindow();
-});
-
-app.on('second-instance', () => {
-  const window = BrowserWindow.getAllWindows()[0];
-  if (!window) return;
-  if (window.isMinimized()) window.restore();
-  window.show();
-  window.focus();
 });
 
 app.on('child-process-gone', (_event, details) => {

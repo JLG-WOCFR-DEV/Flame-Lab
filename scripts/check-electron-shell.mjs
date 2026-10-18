@@ -7,13 +7,14 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 
 async function main() {
-  const [packageSource, mainSource, preloadSource, entitlementsSource, iconSource, viteSource] = await Promise.all([
+  const [packageSource, mainSource, preloadSource, entitlementsSource, iconSource, viteSource, deepLinkSource] = await Promise.all([
     readFile(join(rootDir, 'package.json'), 'utf8'),
     readFile(join(rootDir, 'electron', 'main.mjs'), 'utf8'),
     readFile(join(rootDir, 'electron', 'preload.cjs'), 'utf8'),
     readFile(join(rootDir, 'build', 'electron', 'entitlements.mac.plist'), 'utf8'),
     readFile(join(rootDir, 'build', 'electron', 'icon.svg'), 'utf8'),
     readFile(join(rootDir, 'vite.config.ts'), 'utf8'),
+    readFile(join(rootDir, 'electron', 'deepLink.mjs'), 'utf8'),
   ]);
   const packageJson = JSON.parse(packageSource);
 
@@ -28,6 +29,26 @@ async function main() {
   assert(packageJson.build?.mac?.icon === 'build/electron/icon.png', 'macOS application icon is missing');
   assert(packageJson.build?.files?.includes('dist/**/*'), 'Desktop bundle must include the Vite output');
   assert(packageJson.build?.files?.includes('electron/**/*'), 'Desktop bundle must include the Electron shell');
+  assert(packageJson.build?.protocols?.some((entry) => entry.name === 'Flame Lab' && entry.schemes?.includes('flame-lab')),
+    'macOS packaging must declare the flame-lab desktop protocol');
+  assert(packageJson.scripts?.['desktop:check']?.includes('scripts/test-electron-deep-link.mjs'),
+    'Desktop checks must execute the URL validator tests');
+  for (const expected of [
+    "from './deepLink.mjs'", 'app.setAsDefaultProtocolClient(APP_SCHEME)',
+    'app.setAsDefaultProtocolClient(APP_SCHEME, process.execPath, [resolve(process.argv[1])])',
+    "app.on('open-url'", "app.on('second-instance', (_event, commandLine)",
+    'handleDeepLinkArguments(process.argv)', 'handleDeepLinkArguments(commandLine)',
+    'parseDeepLinkUrl(rawUrl)', 'pendingDeepLink', 'event.preventDefault()',
+    "'did-navigate-in-page'", 'isMainFrame && parseDeepLinkUrl(url) !== null',
+  ]) assert(mainSource.includes(expected), `Desktop deep-link contract missing: ${expected}`);
+  assert(mainSource.indexOf("app.on('open-url'") < mainSource.indexOf('app.whenReady()'),
+    'macOS open-url listener must be installed before readiness');
+  assert(deepLinkSource.includes('MAX_DEEP_LINK_LENGTH = 16_384') && deepLinkSource.includes('rawUrl.length > MAX_DEEP_LINK_LENGTH'),
+    'Incoming deep-link URLs must be bounded before matching');
+  assert(deepLinkSource.includes('return `flame-lab://app/index.html${match[1]}`'),
+    'Deep links must target only the canonical studio URL');
+  assert(!/JSON\.parse|decodeURIComponent|\batob\s*\(|\beval\s*\(/.test(deepLinkSource),
+    'Desktop URL validation must not decode or interpret the scene document');
 
   for (const expected of [
     'protocol.registerSchemesAsPrivileged',
@@ -82,7 +103,7 @@ async function main() {
   assert(actionBarSource.includes('useDesktopCommands('), 'Studio must subscribe to desktop menu commands');
   assert(mainSource.includes("'did-navigate'") && mainSource.includes('isLegacyEntryUrl('), 'Desktop menu must follow the displayed entry');
 
-  console.log('[desktop:check] secure custom protocol, sandboxed renderer, WebGPU acceleration and macOS packaging contracts verified.');
+  console.log('[desktop:check] secure protocol, validated desktop deep links, sandboxed renderer, WebGPU and macOS packaging contracts verified.');
 }
 
 main().catch((error) => {

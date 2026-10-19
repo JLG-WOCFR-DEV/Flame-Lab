@@ -77,8 +77,10 @@ export const PRESETS: readonly FlamePreset[] = [
     worldHeight: 1.8,
     boundary: OPEN,
     // C25: shorter tongues and lighter smoke keep the fire below the 1.8 m lid.
-    combustion: { burnRate: 20, heatRelease: 2.2, linearCooling: 4, radiativeCooling: 1.4, sootYield: 0.22, sootDissipation: 1.1 },
-    flow: { buoyancy: 5.5, turbulence: 6, vorticity: 0.4, turbulenceScale: 3.5 },
+    // C27: drag 1 with buoyancy 9.5 settles the updraft within ~1 s (same height),
+    // and faster fuel dissipation stops unburnt fuel from slowly growing the fire.
+    combustion: { burnRate: 20, heatRelease: 2.2, linearCooling: 4, radiativeCooling: 1.4, sootYield: 0.22, sootDissipation: 1.1, fuelDissipation: 1.5 },
+    flow: { buoyancy: 9.5, turbulence: 6, vorticity: 0.4, turbulenceScale: 3.5, drag: 1 },
     // C17: paired 0.75 → 0.5 → 0.75 measurements isolate the volume pixel cost.
     render: { renderScale: 0.5, bloomStrength: 0.45, bloomThreshold: 0.8 },
     brushes: logs().map((log, index) => createBrush(`buche-${index}`, {

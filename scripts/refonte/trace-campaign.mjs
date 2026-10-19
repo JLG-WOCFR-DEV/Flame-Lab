@@ -85,7 +85,7 @@ function markdown(report) {
   return lines.join('\n') + '\n';
 }
 async function main() {
-  acquireCampaignLock('perf:core:trace'); // One GPU campaign per machine; released at exit.
+  await acquireCampaignLock('perf:core:trace'); // One GPU campaign per machine; released at exit.
   const presets = values.presets.split(','), experiments = values.experiments.split(','), rounds = Number(values.rounds);
   assert.ok(presets.every((p) => ['bois', 'torche', 'lance', 'bougie'].includes(p)));
   assert.ok(experiments.every((e) => e in EXPERIMENTS) && experiments.includes('baseline'));

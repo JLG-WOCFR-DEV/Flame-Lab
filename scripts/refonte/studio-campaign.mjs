@@ -178,7 +178,9 @@ async function main() {
   assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 4);
   assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535);
   assert.equal(new URL(values['dev-url']).port, '5199');
-  acquireCampaignLock('perf:studio (C21)'); // Released at process exit.
+  // The control is verified against the local Portly inventory: only a loopback origin can be that server.
+  assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(new URL(values['dev-url']).hostname), 'Le contrôle --dev-url doit être local (localhost, 127.0.0.1 ou [::1]).');
+  await acquireCampaignLock('perf:studio (C21)'); // Released at process exit.
   const out = resolve(ROOT, values.out ?? `artifacts/refonte/C21/${new Date().toISOString().replaceAll(':', '-')}`);
   await mkdir(resolve(out, '..'), { recursive: true }); await mkdir(out);
   const initialStatus = portlyStatus(); assertNoOtherLot(initialStatus);

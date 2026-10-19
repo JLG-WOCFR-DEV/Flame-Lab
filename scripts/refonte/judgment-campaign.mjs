@@ -61,7 +61,7 @@ function installCapture() {
 }
 async function main() {
   assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535);
-  acquireCampaignLock('planche de jugement (C23)'); // Released at process exit.
+  await acquireCampaignLock('planche de jugement (C23)'); // Released at process exit.
   await mkdir(out, { recursive: true });
   // Never silently overwrite a prior proof set.
   try { await readFile(join(out, 'capture-manifest.json')); throw new Error('Sortie déjà capturée : choisir --out.'); }

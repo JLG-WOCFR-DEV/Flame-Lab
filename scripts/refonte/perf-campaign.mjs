@@ -171,7 +171,7 @@ function summaryMarkdown(report) {
 }
 
 async function main() {
-  acquireCampaignLock('perf:core'); // One GPU campaign per machine; released at exit.
+  await acquireCampaignLock('perf:core'); // One GPU campaign per machine; released at exit.
   const presets = selection(values.presets, PRESETS);
   const tiers = selection(values.tiers, TIERS);
   const timeoutMs = Number(values['timeout-ms']);

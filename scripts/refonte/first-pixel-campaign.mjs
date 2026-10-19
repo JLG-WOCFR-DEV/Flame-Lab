@@ -209,7 +209,7 @@ async function main() {
   assert.ok(Number.isInteger(rounds) && rounds > 0 && rounds <= 3);
   const base = new URL(values['base-url']);
   assert.ok(['localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port) >= 5200);
-  acquireCampaignLock('premier pixel (C22)'); // Released at process exit.
+  await acquireCampaignLock('premier pixel (C22)'); // Released at process exit.
   // Any other Flame server may host a concurrent GPU campaign; only this one and the main dev server (5199) are tolerated.
   const competitors = (snapshot) => competingFlameServers(snapshot.activeServers.map((s) => ({ ...s, state: 'running' })),
     { root: ROOT, allowedPorts: [Number(base.port), 5199] }).map((s) => `${s.projectName}:${s.port}`);

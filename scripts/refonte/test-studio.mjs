@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { installStudioSampler, intervalStatistics, summarizeStudio } from './studio-measurement.mjs';
-import { acquireCampaignLock, competingFlameServers, reclaimStaleLock } from './flame-server-guard.mjs';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
+import { spawn } from 'node:child_process';
 
 // No opt-in: do not even inspect the product core or register anything.
 assert.equal(runInNewContext(`(${installStudioSampler})()`, {
@@ -50,21 +48,18 @@ const competing = competingFlameServers([run('/a/flame', 5241), run('/a/flame/su
 // 5242 is another campaign registered against the same checkout: it competes too.
 assert.deepEqual(competing.map((s) => s.port), [5242, 5250, 5251]);
 // One GPU campaign per machine, even when two share the same allowed server.
-const lock = join(tmpdir(), `flame-lab-test-lock-${process.pid}.lock`);
-const release = acquireCampaignLock('test', lock);
-assert.throws(() => acquireCampaignLock('second', lock), /déjà active/);
-release(); assert.equal(existsSync(lock), false);
-writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 12345, label: 'mort', at: 'x' })); // Dead holder is reclaimed.
-acquireCampaignLock('reprise', lock)(); assert.equal(existsSync(lock), false);
-// Reclaiming never deletes a lock that a new owner took after the stale read.
-writeFileSync(lock, 'nouveau');
-assert.equal(reclaimStaleLock(lock, 'ancien'), false);
-assert.equal(readFileSync(lock, 'utf8'), 'nouveau');
-writeFileSync(`${lock}.reclaim`, '1'); // Another reclaimer is active: back off.
-assert.equal(reclaimStaleLock(lock, 'nouveau'), false); assert.equal(existsSync(lock), true);
-unlinkSync(`${lock}.reclaim`);
-assert.equal(reclaimStaleLock(lock, 'nouveau'), true); assert.equal(existsSync(lock), false);
-assert.equal(existsSync(`${lock}.reclaim`), false);
-writeFileSync(lock, ''); // Being written by a new owner: not stale yet.
-assert.throws(() => acquireCampaignLock('pendant', lock), /en cours d’écriture/); unlinkSync(lock);
+const testPort = 47392 + (process.pid % 500);
+const release = await acquireCampaignLock('test', testPort);
+await assert.rejects(acquireCampaignLock('second', testPort), /déjà active : test \(pid/);
+release(); release(); // Idempotent.
+await new Promise((r) => setTimeout(r, 50));
+(await acquireCampaignLock('reprise', testPort))();
+// A killed holder frees the lock without any cleanup (no stale state).
+const child = spawn(process.execPath, ['--input-type=module', '-e',
+  `import { acquireCampaignLock } from ${JSON.stringify(new URL('./flame-server-guard.mjs', import.meta.url).href)};
+   await acquireCampaignLock('enfant', ${testPort}); console.log('held'); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((r) => child.stdout.once('data', r));
+await assert.rejects(acquireCampaignLock('pendant', testPort), /enfant/);
+child.kill('SIGKILL'); await new Promise((r) => child.once('exit', r));
+(await acquireCampaignLock('après', testPort))();
 console.log('studio:check PASS (opt-in inerte, quantiles, stalls conservés, deux seuils, visibilité, progression et couverture du cœur, garde des serveurs concurrents, verrou de campagne).');

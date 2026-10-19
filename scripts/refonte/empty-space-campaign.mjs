@@ -144,7 +144,7 @@ function markdown(report) {
 const presets = values.presets.split(','), rounds = Number(values.rounds);
 assert.ok(presets.every((p) => ['bois', 'torche', 'lance'].includes(p)));
 assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 4);
-acquireCampaignLock('perf:core:empty-space'); // One GPU campaign per machine; released at exit.
+await acquireCampaignLock('perf:core:empty-space'); // One GPU campaign per machine; released at exit.
 const out = resolve(ROOT, values.out ?? `artifacts/refonte/C18/campaign-${Date.now()}`);
 await mkdir(out, { recursive: false });
 const report = { method: 'flame-core-empty-space-ab-ba-v1', startedAt: new Date().toISOString(), sourceBefore: await source(),

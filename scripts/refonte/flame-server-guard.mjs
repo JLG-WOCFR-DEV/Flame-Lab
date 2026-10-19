@@ -1,7 +1,7 @@
 /** Detect running Flame Lab servers that would compete with a GPU campaign. */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, realpathSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 
 function real(path) { try { return realpathSync(path); } catch { return resolve(path); } }
@@ -35,61 +35,43 @@ export function competingFlameServers(servers, { root, allowedPorts = [], identi
   });
 }
 
-/** Machine-wide lock: two campaigns may share the same allowed server, so server records alone cannot exclude them. */
-export const CAMPAIGN_LOCK = join(tmpdir(), 'flame-lab-gpu-campaign.lock');
-
-function alive(pid) {
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
-}
-
 /**
- * Removes a stale lock only if it still holds `staleBody`, under a short reclaim
- * guard: two contenders cannot both delete, nor delete a lock just re-acquired.
+ * Machine-wide GPU campaign lock: an exclusive listener on a fixed loopback
+ * port. Binding is atomic and the OS releases it when the process ends, even
+ * on a crash, so there is never a stale lock to reclaim (no lock file).
+ * Two campaigns may share the same allowed server, so server records alone
+ * cannot exclude them.
  */
-export function reclaimStaleLock(path, staleBody) {
-  const guard = `${path}.reclaim`;
-  try { writeFileSync(guard, String(process.pid), { flag: 'wx' }); }
-  catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    // A reclaimer that crashed leaves its guard behind: expire it after 10 s.
-    try { if (Date.now() - statSync(guard).mtimeMs > 10_000) unlinkSync(guard); } catch { /* raced */ }
-    return false;
-  }
-  try {
-    let current;
-    try { current = readFileSync(path, 'utf8'); } catch { return true; } // Already gone.
-    if (current !== staleBody) return false; // A new owner holds it now.
-    unlinkSync(path);
-    return true;
-  } finally {
-    try { unlinkSync(guard); } catch { /* already gone */ }
-  }
+export const CAMPAIGN_LOCK_PORT = 47391;
+
+function holderOf(port) {
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port }, () => {});
+    let data = '';
+    socket.setTimeout(500, () => socket.destroy());
+    socket.on('data', (chunk) => { data += chunk; });
+    socket.on('close', () => { try { resolve(JSON.parse(data)); } catch { resolve(null); } });
+    socket.on('error', () => resolve(null));
+  });
 }
 
-/** Takes the GPU campaign lock or throws; a lock left by a dead process is reclaimed. Returns its release function. */
-export function acquireCampaignLock(label, path = CAMPAIGN_LOCK) {
-  const body = JSON.stringify({ pid: process.pid, label, at: new Date().toISOString() });
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      writeFileSync(path, body, { flag: 'wx' });
-      let released = false;
-      const release = () => {
-        if (released) return;
-        released = true;
-        try { if (readFileSync(path, 'utf8') === body) unlinkSync(path); } catch { /* already gone */ }
-      };
-      process.once('exit', release);
-      return release;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      let raw, holder, age = 0;
-      try { raw = readFileSync(path, 'utf8'); age = Date.now() - statSync(path).mtimeMs; } catch { continue; } // Released meanwhile.
-      try { holder = JSON.parse(raw); } catch { holder = null; }
-      if (holder && alive(holder.pid)) throw new Error(`Campagne GPU déjà active : ${holder.label} (pid ${holder.pid}, ${holder.at}).`);
-      // An unreadable lock may be one being written right now: only an old one counts as stale.
-      if (!holder && age < 5_000) throw new Error('Verrou de campagne GPU en cours d’écriture : réessayer.');
-      reclaimStaleLock(path, raw);
-    }
+/** Takes the lock or rejects; resolves to an idempotent release function. Released at exit regardless. */
+export async function acquireCampaignLock(label, port = CAMPAIGN_LOCK_PORT) {
+  const info = JSON.stringify({ pid: process.pid, label, at: new Date().toISOString() });
+  const server = createServer((socket) => socket.end(info));
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen({ host: '127.0.0.1', port, exclusive: true }, resolve);
+    });
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error;
+    const holder = await holderOf(port);
+    throw new Error(holder
+      ? `Campagne GPU déjà active : ${holder.label} (pid ${holder.pid}, ${holder.at}).`
+      : `Campagne GPU déjà active, ou port ${port} occupé par un autre service.`);
   }
-  throw new Error('Verrou de campagne GPU indisponible.');
+  server.unref(); // The lock never keeps a finished campaign alive.
+  let released = false;
+  return () => { if (!released) { released = true; server.close(); } };
 }

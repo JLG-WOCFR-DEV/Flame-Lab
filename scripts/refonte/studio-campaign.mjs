@@ -32,8 +32,9 @@ function optional(file, args) { try { return command(file, args); } catch (error
 function portlyStatus() { return JSON.parse(command('portly', ['status', '--json'])); }
 function servers(status) { return [...status.projects.flatMap((p) => p.servers), ...(status.temporaryServers ?? [])]; }
 function assertNoOtherLot(status) {
-  // The dev control server (main checkout) is expected; any other Flame checkout competes for the GPU.
-  const other = competingFlameServers(servers(status), { root: ROOT, controlPorts: [Number(new URL(values['dev-url']).port)] });
+  // Only this campaign's production server and the dev control server are expected.
+  const other = competingFlameServers(servers(status), { root: ROOT,
+    allowedPorts: [Number(values.port), Number(new URL(values['dev-url']).port)] });
   assert.equal(other.length, 0, `Autre lot Flame actif : ${other.map((s) => s.projectName).join(', ')}`);
 }
 function conditions() {

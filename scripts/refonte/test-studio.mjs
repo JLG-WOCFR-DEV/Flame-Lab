@@ -43,6 +43,7 @@ const ids = { '/a/flame': { commonDir: '/a/flame/.git', packageName: 'flame-lab'
 const run = (directory, port, state = 'running') => ({ directory, port, state });
 const competing = competingFlameServers([run('/a/flame', 5241), run('/a/flame/sub', 5242), run('/a/main', 5199),
   run('/x/lot', 5250), run('/y/clone', 5251), run('/z/other', 3000), run('/x/lot', 5252, 'stopped'), { state: 'running', port: 1 }],
-{ root: '/a/flame', controlPorts: [5199], identify: (d) => ids[d] ?? ids['/a/flame'] });
-assert.deepEqual(competing.map((s) => s.port), [5250, 5251]);
+{ root: '/a/flame', allowedPorts: [5241, 5199], identify: (d) => ids[d] ?? ids['/a/flame'] });
+// 5242 is another campaign registered against the same checkout: it competes too.
+assert.deepEqual(competing.map((s) => s.port), [5242, 5250, 5251]);
 console.log('studio:check PASS (opt-in inerte, quantiles, stalls conservés, deux seuils, visibilité, progression et couverture du cœur, garde des serveurs concurrents).');

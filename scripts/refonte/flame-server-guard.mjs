@@ -1,15 +1,9 @@
 /** Detect running Flame Lab servers that would compete with a GPU campaign. */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 function real(path) { try { return realpathSync(path); } catch { return resolve(path); } }
-
-/** True when `path` is `root` itself or below it. */
-export function isInside(path, root) {
-  const rel = relative(real(root), real(path));
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
-}
 
 /** Identity of a checkout: shared git object store (clones differ, worktrees match) and package name. */
 export function checkoutIdentity(dir) {
@@ -24,14 +18,16 @@ export function checkoutIdentity(dir) {
 }
 
 /**
- * Running servers from another Flame checkout (worktree or clone, any path).
- * Servers rooted in `root` and the explicit control ports are allowed.
+ * Running Flame servers (this checkout, its worktrees or another clone) that
+ * could host a concurrent GPU campaign. Only the caller's own server and its
+ * control server, named by port, are allowed: a second campaign registered
+ * against the same checkout still competes.
  */
-export function competingFlameServers(servers, { root, controlPorts = [], identify = checkoutIdentity }) {
+export function competingFlameServers(servers, { root, allowedPorts = [], identify = checkoutIdentity }) {
   const own = identify(root);
   return servers.filter((server) => {
     if (server.state !== 'running' || !server.directory) return false;
-    if (isInside(server.directory, root) || controlPorts.includes(server.port)) return false;
+    if (allowedPorts.includes(server.port)) return false;
     const other = identify(server.directory);
     return (own.commonDir !== undefined && other.commonDir === own.commonDir)
       || (own.packageName !== undefined && other.packageName === own.packageName);

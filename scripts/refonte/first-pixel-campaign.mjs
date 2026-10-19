@@ -186,8 +186,9 @@ async function main() {
   assert.ok(['localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port) >= 5200);
   const initial = conditions();
   assert.ok(initial.activeServers.some((s) => s.port === Number(base.port) && s.healthy && s.directory === ROOT), 'Serveur Portly sain dédié au worktree requis.');
-  // Another Flame checkout's server may host a concurrent GPU campaign; the main dev server (5199) is tolerated.
-  const competing = competingFlameServers(initial.activeServers.map((s) => ({ ...s, state: 'running' })), { root: ROOT, controlPorts: [5199] });
+  // Any other Flame server may host a concurrent GPU campaign; only this one and the main dev server (5199) are tolerated.
+  const competing = competingFlameServers(initial.activeServers.map((s) => ({ ...s, state: 'running' })),
+    { root: ROOT, allowedPorts: [Number(base.port), 5199] });
   assert.equal(competing.length, 0, `Autre serveur Flame actif : ${competing.map((s) => `${s.projectName}:${s.port}`).join(', ')}`);
   await mkdir(out); // Refuse to overwrite a campaign.
   const report = { method: 'flame-core-c22-screencast-first-simulated-pixel-v1', startedAt: new Date().toISOString(),

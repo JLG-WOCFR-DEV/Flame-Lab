@@ -11,6 +11,8 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     if (!canvas || !core || !ready) return;
     let pointer: number | null = null;
     let keyHeld = false;
+    let shotPending = false;
+    let stopShotWatch: (() => void) | undefined;
     let lastAim: ToolAim | null = null;
     let ndc = { x: 0, y: 0 };
     const forward = new Vector3();
@@ -24,13 +26,19 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       lastAim = { tool, active, point, cameraForward: [forward.x, forward.y, forward.z] };
       core.setToolInput(lastAim);
     };
-    const release = () => {
+    const cancelShotWatch = () => {
+      shotPending = false;
+      stopShotWatch?.();
+      stopShotWatch = undefined;
+    };
+    const releasePointer = () => {
       const captured = pointer;
       pointer = null;
       keyHeld = false;
-      if (lastAim) core.setToolInput({ ...lastAim, active: false });
+      if (lastAim && !shotPending) core.setToolInput({ ...lastAim, active: false });
       if (captured !== null && canvas.hasPointerCapture(captured)) canvas.releasePointerCapture(captured);
     };
+    const release = () => { cancelShotWatch(); releasePointer(); };
     const position = (event: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
       ndc = { x: (event.clientX - rect.left) / rect.width * 2 - 1, y: 1 - (event.clientY - rect.top) / rect.height * 2 };
@@ -43,13 +51,28 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       canvas.setPointerCapture(pointer);
       position(event);
       aim(true);
+      // A short finger tap may start AND end between two frames. Keep its
+      // press edge until one simulated step consumes it. Metrics are CPU
+      // notifications, not a field readback; cancellation never queues a shot.
+      if (event.pointerType === 'touch' && (tool === 'explosion' || tool === 'etincelle') && !core.isPaused) {
+        cancelShotWatch();
+        shotPending = true;
+        stopShotWatch = core.onMetrics((metrics) => {
+          if (metrics.substeps === 0) return;
+          cancelShotWatch();
+          if (pointer === null && lastAim) core.setToolInput({ ...lastAim, active: false });
+        });
+      }
     };
     const move = (event: PointerEvent) => {
       if (event.pointerId !== pointer) return;
+      if (event.pointerType === 'touch') event.preventDefault();
       position(event);
       aim(true);
     };
-    const up = (event: PointerEvent) => { if (event.pointerId === pointer) release(); };
+    const up = (event: PointerEvent) => { if (event.pointerId === pointer) releasePointer(); };
+    const cancel = (event: PointerEvent) => { if (event.pointerId === pointer) release(); };
+    const contextMenu = (event: Event) => event.preventDefault();
     const keydown = (event: KeyboardEvent) => {
       if (tool === 'none' || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.code === 'Space') {
@@ -67,8 +90,9 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
-    canvas.addEventListener('pointercancel', up);
-    canvas.addEventListener('lostpointercapture', up);
+    canvas.addEventListener('pointercancel', cancel);
+    canvas.addEventListener('lostpointercapture', cancel);
+    canvas.addEventListener('contextmenu', contextMenu);
     canvas.addEventListener('keydown', keydown);
     canvas.addEventListener('keyup', keyup);
     canvas.addEventListener('blur', release);
@@ -79,8 +103,9 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       canvas.removeEventListener('pointerdown', down);
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
-      canvas.removeEventListener('pointercancel', up);
-      canvas.removeEventListener('lostpointercapture', up);
+      canvas.removeEventListener('pointercancel', cancel);
+      canvas.removeEventListener('lostpointercapture', cancel);
+      canvas.removeEventListener('contextmenu', contextMenu);
       canvas.removeEventListener('keydown', keydown);
       canvas.removeEventListener('keyup', keyup);
       canvas.removeEventListener('blur', release);

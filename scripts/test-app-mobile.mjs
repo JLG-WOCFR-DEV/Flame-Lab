@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { createSceneDocument, createShareUrl } from '../src/core/persistence/index.ts';
+
+// No server spawned here: start C20 with Portly and its own Vite cache.
+const base = process.env.APP_URL ?? 'http://localhost:5240/';
+const out = resolve(process.env.APP_ARTIFACT_DIR ?? 'artifacts/refonte/C20');
+await mkdir(out, { recursive: true });
+const report = { startedAt: new Date().toISOString(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  limits: 'Chromium mobile emulation on a Mac; neither phone GPU performance nor iOS Safari is qualified.', checks: [], captures: [], errors: [] };
+const browser = await chromium.launch({ channel: 'chrome', headless: false,
+  args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
+report.browser = browser.version();
+const context = await browser.newContext({ viewport: report.viewport, screen: report.viewport,
+  isMobile: true, hasTouch: true, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+const page = await context.newPage();
+page.setDefaultTimeout(120_000);
+page.on('pageerror', (error) => report.errors.push(error.message));
+page.on('console', (message) => { if (message.type() === 'error') report.errors.push(message.text()); });
+await context.addInitScript(() => {
+  window.c20 = { created: 0, live: 0, peak: 0, inputs: [], metrics: [], pointers: [] };
+  const requestDevice = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    const device = await requestDevice.apply(this, args);
+    const state = window.c20;
+    state.created++; state.live++; state.peak = Math.max(state.peak, state.live);
+    const destroy = device.destroy.bind(device);
+    let disposed = false;
+    device.destroy = () => { if (!disposed) { disposed = true; state.live--; } destroy(); };
+    return device;
+  };
+  for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+    document.addEventListener(name, (event) => {
+      if (event.target instanceof HTMLCanvasElement) window.c20.pointers.push({ name, type: event.pointerType, trusted: event.isTrusted });
+    }, true);
+  }
+});
+const cdp = await context.newCDPSession(page);
+const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type,
+  touchPoints: points.map(([id, x, y]) => ({ id, x, y, radiusX: 4, radiusY: 4, force: 1 })) });
+const ready = () => page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready');
+const pose = () => page.evaluate(() => window.__FLAME_CORE__.getCameraPose());
+const distance = (p) => Math.hypot(...p.position.map((v, i) => v - p.target[i]));
+const capture = async (file) => { await page.screenshot({ path: resolve(out, file), fullPage: true }); report.captures.push(file); };
+const pageGeometry = () => page.evaluate(() => ({ width: innerWidth, height: innerHeight,
+  scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight,
+  x: scrollX, y: scrollY, scale: visualViewport.scale, touchAction: getComputedStyle(document.querySelector('canvas')).touchAction }));
+const noOverflow = async () => {
+  const geometry = await pageGeometry();
+  assert.equal(geometry.width, 390); assert.equal(geometry.height, 844);
+  assert.ok(geometry.scrollWidth <= 390 && geometry.scrollHeight <= 844, JSON.stringify(geometry));
+  assert.equal(geometry.x, 0); assert.equal(geometry.y, 0); assert.equal(geometry.scale, 1);
+  return geometry;
+};
+const targets = async (selector) => {
+  const boxes = await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
+    const r = node.getBoundingClientRect(); return { label: node.textContent.trim(), width: r.width, height: r.height };
+  }));
+  assert.ok(boxes.length > 0);
+  for (const box of boxes) assert.ok(box.width >= 44 && box.height >= 44, JSON.stringify(box));
+  return boxes;
+};
+
+try {
+  await page.goto(base); await page.bringToFront(); await ready();
+  report.startup = await page.evaluate(() => ({ tier: window.__FLAME_CORE__.gridTier,
+    coarse: matchMedia('(pointer: coarse)').matches, screen: { width: screen.width, height: screen.height },
+    deviceMemory: navigator.deviceMemory, devices: { created: c20.created, live: c20.live, peak: c20.peak } }));
+  assert.equal(report.startup.coarse, true);
+  assert.equal(report.startup.tier, 'S');
+  assert.equal(await page.getByRole('combobox', { name: 'Qualité de la grille' }).inputValue(), 'S');
+  assert.equal(report.startup.devices.created, 1); assert.equal(report.startup.devices.peak, 1);
+  report.targets = await targets('.tool-dock button, .action-bar button, .preset-bar button, .scene-switch button, .expert-trigger, .tier-control select');
+  report.geometry = await noOverflow(); assert.equal(report.geometry.touchAction, 'none');
+  await capture('mobile-startup-S-390x844.png');
+  report.checks.push('Fresh mobile visit starts in S before the sole device is created; targets ≥44×44, no page overflow.');
+
+  // Observe only the public CPU input API and CPU metrics. No GPU fields.
+  await page.evaluate(() => {
+    const core = window.__FLAME_CORE__;
+    const setInput = core.setToolInput.bind(core);
+    core.setToolInput = (input) => { c20.inputs.push(input ? structuredClone(input) : null); setInput(input); };
+    core.onMetrics((m) => {
+      c20.metrics.push({ time: m.simulationTime, substeps: m.substeps, fire: m.activity.fire });
+      if (c20.metrics.length > 1000) c20.metrics.shift();
+    });
+  });
+  await page.getByRole('button', { name: 'Autres outils', exact: true }).tap();
+  await targets('.extra-tools button');
+  await page.getByRole('button', { name: /^Explosion/ }).tap();
+  await page.evaluate(() => { c20.inputs.length = 0; c20.metrics.length = 0; });
+  // No intentional hold; the CPU test covers start/end between simulated steps.
+  await touch('touchStart', [[1, 195, 350]]); await touch('touchEnd', []);
+  await page.waitForFunction(() => c20.inputs.some((i) => i?.tool === 'explosion' && i.active)
+    && c20.inputs.at(-1)?.active === false && c20.metrics.some((m) => m.fire > 1));
+  report.explosion = await page.evaluate(() => ({ inputs: c20.inputs, peakActivity: Math.max(...c20.metrics.map((m) => m.fire)) }));
+  assert.ok(report.explosion.inputs.filter((i) => i?.active).length === 1, 'one touch press emits one active input');
+  await capture('mobile-explosion-touch.png');
+  report.checks.push('Trusted short touch tap triggers the visual explosion through public input and simulated CPU activity, then releases.');
+
+  await page.getByRole('button', { name: /^Eau/ }).tap();
+  const beforeTool = await pose();
+  await touch('touchStart', [[1, 180, 350]]);
+  await page.waitForFunction(() => c20.inputs.at(-1)?.tool === 'eau' && c20.inputs.at(-1).active);
+  const aim = await page.evaluate(() => c20.inputs.at(-1).point);
+  await touch('touchMove', [[1, 230, 390]]);
+  assert.notDeepEqual(await page.evaluate(() => c20.inputs.at(-1).point), aim);
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => c20.inputs.at(-1).active), true, 'stationary finger stays held');
+  await touch('touchEnd', []);
+  assert.equal(await page.evaluate(() => c20.inputs.at(-1).active), false);
+  assert.deepEqual(await pose(), beforeTool, 'held tools do not orbit the camera');
+  await noOverflow();
+  report.checks.push('Held touch tool: down/move/stationary hold/up update world aim without moving the camera.');
+
+  await page.getByRole('button', { name: /^Orbite/ }).tap();
+  const beforeOrbit = await pose();
+  await touch('touchStart', [[1, 150, 350]]);
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', [[1, 150 + i * 10, 350 + i * 3]]); await page.waitForTimeout(30);
+  }
+  await touch('touchEnd', []); await page.waitForTimeout(1000);
+  const afterOrbit = await pose();
+  assert.ok(Math.hypot(...afterOrbit.position.map((v, i) => v - beforeOrbit.position[i])) > 0.05);
+  assert.ok(Math.abs(distance(afterOrbit) / distance(beforeOrbit) - 1) < 0.01);
+  await noOverflow();
+  await capture('mobile-orbit-one-finger.png');
+
+  const beforePinch = await pose();
+  await touch('touchStart', [[1, 150, 360], [2, 240, 360]]);
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', [[1, 150 - i * 7, 360], [2, 240 + i * 7, 360]]); await page.waitForTimeout(30);
+  }
+  await touch('touchEnd', []); await page.waitForTimeout(500);
+  const afterPinch = await pose();
+  assert.ok(distance(afterPinch) < distance(beforePinch) * 0.8, 'pinch spreads to dolly toward the scene');
+  report.camera = { beforeOrbit, afterOrbit, beforePinch, afterPinch, pinchDistanceRatio: distance(afterPinch) / distance(beforePinch) };
+  await noOverflow(); await capture('mobile-pinch-zoom.png');
+  report.checks.push('Real OrbitControls: one finger orbits at constant distance, two-finger spread zooms; page scroll and browser scale stay unchanged.');
+
+  const nav = await page.getByRole('navigation', { name: 'Choisir une recette' }).boundingBox();
+  await touch('touchStart', [[1, 320, nav.y + nav.height / 2]]);
+  for (let i = 1; i <= 8; i++) {
+    await touch('touchMove', [[1, 320 - i * 25, nav.y + nav.height / 2]]); await page.waitForTimeout(30);
+  }
+  await touch('touchEnd', []); await page.waitForTimeout(300);
+  assert.ok(await page.getByRole('navigation', { name: 'Choisir une recette' }).evaluate((n) => n.scrollLeft > 0));
+  await noOverflow();
+  await page.getByRole('button', { name: 'Expert', exact: true }).tap();
+  await targets('.parameter-scroll fieldset:not([hidden]) input, .parameter-groups button, .icon-button, .reset-button');
+  await capture('mobile-expert-touch.png');
+  await page.getByRole('button', { name: 'Fermer les réglages' }).tap();
+  report.checks.push('Recipe strip scrolls horizontally by finger; Expert sliders/actions remain ≥44 px.');
+  report.pointers = await page.evaluate(() => c20.pointers);
+  assert.ok(report.pointers.some((e) => e.name === 'pointerdown') && report.pointers.some((e) => e.name === 'pointermove')
+    && report.pointers.some((e) => e.name === 'pointerup'));
+  assert.ok(report.pointers.every((e) => e.type === 'touch' && e.trusted));
+
+  // User tier edit persists. Remove the query so reload tests autosave alone.
+  await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption('M'); await ready();
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('flame-core:scene:v1')).tier), 'M');
+  await page.evaluate(() => history.replaceState(null, '', '/'));
+  await page.reload(); await ready();
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
+  await page.evaluate(() => localStorage.removeItem('flame-core:scene:v1'));
+  await page.goto(new URL('?tier=M', base).href); await ready();
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
+  const linked = createSceneDocument('torche', 'M');
+  await page.goto(createShareUrl(linked, base)); await ready();
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.presetId), 'torche');
+  report.checks.push('User-selected M persists and reloads without a tier query; explicit ?tier=M and a shared scene keep M on mobile.');
+  report.devices = await page.evaluate(() => ({ created: c20.created, peak: c20.peak, live: c20.live }));
+  assert.equal(report.devices.peak, 1);
+  assert.deepEqual(report.errors, []);
+} catch (error) {
+  report.errors.push(error.stack ?? String(error)); process.exitCode = 1;
+  await capture('failure.png').catch(() => {});
+} finally {
+  await touch('touchEnd', []).catch(() => {});
+  await context.close(); await browser.close();
+  report.finishedAt = new Date().toISOString();
+  await writeFile(resolve(out, 'mobile-report.json'), JSON.stringify(report, null, 2) + '\n');
+}
+console.log(JSON.stringify({ out, checks: report.checks, errors: report.errors }, null, 2));

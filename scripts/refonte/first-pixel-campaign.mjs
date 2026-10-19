@@ -169,14 +169,24 @@ function summary(report) {
   if (report.invalidated) lines.unshift(`**Campagne invalidée : ${report.invalidated}.** Ces temps ne qualifient rien.`, '');
   return lines.join('\n') + '\n';
 }
+/** Every required measurement must qualify; returns the reason when one does not. */
+function invalidRunsReason(report) {
+  const ids = report.runs.filter((r) => !r.analysis.valid).map((r) => r.id);
+  return ids.length ? `${ids.length} mesure(s) invalide(s) : ${ids.join(', ')}` : null;
+}
 async function main() {
   const out = resolve(ROOT, values.out ?? `artifacts/refonte/C22/campaign-${Date.now()}`);
   if (values['analyze-only']) {
     const report = JSON.parse(await readFile(join(out, 'campaign.json'), 'utf8'));
     for (const run of report.runs) run.analysis = await analyze(join(out, run.id), JSON.parse(await readFile(join(out, run.id, 'raw.json'), 'utf8')));
     report.detector = DETECTOR;
+    // Reanalysis re-judges the captures only: an invalidation from the capture itself (competitor, rebuilt dist) stands.
+    if (report.invalidatedBy === 'runs') { delete report.invalidated; delete report.invalidatedBy; }
+    const reason = invalidRunsReason(report);
+    if (reason && !report.invalidated) Object.assign(report, { invalidated: reason, invalidatedBy: 'runs' });
     await writeFile(join(out, 'campaign.json'), json(report));
     await writeFile(join(out, 'summary.md'), summary(report));
+    if (report.invalidated) throw new Error(`Campagne invalidée : ${report.invalidated}`);
     return;
   }
   const presets = values.presets.split(','), surfaces = values.surfaces.split(','), rounds = Number(values.rounds);
@@ -201,7 +211,9 @@ async function main() {
     presets, surfaces, rounds, detector: DETECTOR, faintSourceDetector: detectorFor('fumee'), conditionsBefore: initial, runs: [] };
   const save = async () => { await writeFile(join(out, 'campaign.json'), json(report)); await writeFile(join(out, 'summary.md'), summary(report)); };
   // Concurrent GPU work or a rebuilt dist/ would corrupt the timings: stop and mark the campaign invalid.
-  const invalidate = async (reason) => { report.invalidated = reason; await save(); throw new Error(`Campagne invalidée : ${reason}`); };
+  const invalidate = async (reason, by = 'capture') => {
+    Object.assign(report, { invalidated: reason, invalidatedBy: by }); await save(); throw new Error(`Campagne invalidée : ${reason}`);
+  };
   const checkCompetitors = async (when) => {
     const found = competitors(conditions());
     if (found.length) await invalidate(`serveur Flame concurrent ${when} : ${found.join(', ')}`);
@@ -256,8 +268,8 @@ async function main() {
   if (JSON.stringify(report.buildAfter) !== JSON.stringify(report.build)) await invalidate('dist/ servi modifié pendant la campagne');
   if (competitors(report.conditionsAfter).length) await invalidate('serveur Flame concurrent en fin de campagne');
   // Every required measurement must qualify: one invalid capture fails the whole campaign (runs stay recorded).
-  const invalidRuns = report.runs.filter((r) => !r.analysis.valid).map((r) => r.id);
-  if (invalidRuns.length) await invalidate(`${invalidRuns.length} mesure(s) invalide(s) : ${invalidRuns.join(', ')}`);
+  const invalidRuns = invalidRunsReason(report);
+  if (invalidRuns) await invalidate(invalidRuns, 'runs');
   await save();
   console.log(`[C22] ${report.runs.length} mesures : ${relative(ROOT, out)}`);
 }

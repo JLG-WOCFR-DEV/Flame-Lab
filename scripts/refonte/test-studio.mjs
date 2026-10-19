@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { installStudioSampler, intervalStatistics, summarizeStudio } from './studio-measurement.mjs';
+import { competingFlameServers } from './flame-server-guard.mjs';
 
 // No opt-in: do not even inspect the product core or register anything.
 assert.equal(runInNewContext(`(${installStudioSampler})()`, {
@@ -34,4 +35,14 @@ assert.equal(summarizeStudio(missing).valid, false);
 const frozen = make(); frozen.coreFrames = frozen.coreFrames.map((f) => ({ ...f, simulationTime: 0 }));
 assert.equal(summarizeStudio(frozen).valid, false);
 assert.equal(summarizeStudio(make(), 2000, 7000).statistics.elapsedMs, 4992);
-console.log('studio:check PASS (opt-in inerte, quantiles, stalls conservés, deux seuils, visibilité, progression et couverture du cœur).');
+// Competing servers are found by checkout identity, whatever the path.
+const ids = { '/a/flame': { commonDir: '/a/flame/.git', packageName: 'flame-lab' },
+  '/x/lot': { commonDir: '/a/flame/.git', packageName: 'flame-lab' },
+  '/y/clone': { commonDir: '/y/clone/.git', packageName: 'flame-lab' },
+  '/z/other': { commonDir: '/z/other/.git', packageName: 'other' } };
+const run = (directory, port, state = 'running') => ({ directory, port, state });
+const competing = competingFlameServers([run('/a/flame', 5241), run('/a/flame/sub', 5242), run('/a/main', 5199),
+  run('/x/lot', 5250), run('/y/clone', 5251), run('/z/other', 3000), run('/x/lot', 5252, 'stopped'), { state: 'running', port: 1 }],
+{ root: '/a/flame', controlPorts: [5199], identify: (d) => ids[d] ?? ids['/a/flame'] });
+assert.deepEqual(competing.map((s) => s.port), [5250, 5251]);
+console.log('studio:check PASS (opt-in inerte, quantiles, stalls conservés, deux seuils, visibilité, progression et couverture du cœur, garde des serveurs concurrents).');

@@ -9,6 +9,7 @@ import os from 'node:os';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs';
+import { competingFlameServers } from './flame-server-guard.mjs';
 import { summarize as summarizeTrace } from './trace-analysis.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -31,8 +32,8 @@ function optional(file, args) { try { return command(file, args); } catch (error
 function portlyStatus() { return JSON.parse(command('portly', ['status', '--json'])); }
 function servers(status) { return [...status.projects.flatMap((p) => p.servers), ...(status.temporaryServers ?? [])]; }
 function assertNoOtherLot(status) {
-  const other = servers(status).filter((s) => s.state === 'running' && s.directory?.includes('ChatGPT-Flame-lab-worktrees/')
-    && !s.directory.startsWith(ROOT));
+  // The dev control server (main checkout) is expected; any other Flame checkout competes for the GPU.
+  const other = competingFlameServers(servers(status), { root: ROOT, controlPorts: [Number(new URL(values['dev-url']).port)] });
   assert.equal(other.length, 0, `Autre lot Flame actif : ${other.map((s) => s.projectName).join(', ')}`);
 }
 function conditions() {

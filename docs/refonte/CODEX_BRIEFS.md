@@ -410,6 +410,44 @@ Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tou
 
 **Sortie.** Rendu GPU réduit et mesuré, images équivalentes, tests CPU du miroir (visibilité, dilatation, distance de sortie de cellule), journal avec les conditions machine. Arrêter tout serveur lancé (Portly, cache Vite dédié).
 
+## Vague 5 (19/10) — consolidation et premier contact sur tous les appareils
+
+## Lot C19 — État consolidé de la refonte
+
+**But.** Une documentation fidèle à l'état réel après C14 à C18 et R1 à R8, lisible par un humain qui découvre le projet.
+
+**Fichiers.** `docs/**` (dont `docs/refonte/BILAN_ET_REFONTE_2026_10_17.md`, section ajoutée seulement), `README.md`, `START_HERE.md`, `AGENTS.md` (section « État du projet » seulement), `project-status.json` (état de Flame Core v2), `scripts/check-doc-contracts.mjs` (seulement si un contrat l'exige, sans l'affaiblir), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`, scripts de test.
+
+**À faire.**
+1. Ajouter au bilan une section « État au 19 octobre ». Pour chaque critère de sortie de la refonte (§5 du bilan) : statut **mesuré**, avec la source (journal du lot), la valeur et les conditions (machine partagée). Sources : journaux C1, C12, C14 à C18. Ne rien inventer : un critère non mesuré est marqué tel quel.
+2. README : une section courte « Performances mesurées » qui renvoie aux journaux, et la mise à jour des entrées (studio par défaut, banc, legacy, liens profonds `flame-lab://`).
+3. `docs/README.md` : index des journaux de la refonte (C1 à C18 et R1 à R8 : une ligne par lot, avec son objet et son état).
+4. `AGENTS.md` et `project-status.json` : état court, PR #1 ouverte, version 0.7.0-alpha.1 toujours **proposée et non appliquée**.
+
+**Sortie.** `npm run docs:check` et `npm run validate:project` verts ; aucun chiffre sans source.
+
+## Lot C20 — Premier lancement adapté à l'appareil, et tactile
+
+**But.** Sur un appareil modeste ou mobile, le studio démarre fluide ; au doigt, il s'utilise sans gêne.
+
+**Fichiers.** `src/app/**`, `scripts/test-app-*.mjs`, `package.json` (scripts du lot), `docs/refonte/journal/C20.md`, `MANIFEST.sha256`. **Interdits** : `src/core/**` (consommer l'API publique `FlameCore` telle quelle), `electron/**`, le legacy.
+
+**À faire.**
+1. Tier initial : une fonction pure `chooseStartupTier()` dans `src/app/`, testée en Node. Elle prend en compte :
+   - les informations d'adaptateur WebGPU (`adapter.info`, `isFallbackAdapter`) ;
+   - `navigator.deviceMemory` si disponible ;
+   - le pointeur grossier (`matchMedia('(pointer: coarse)')`) et la taille d'écran.
+
+   Elle ne s'applique **qu'à une première visite** (sans lien partagé, sans autosave, sans `?tier=` explicite) et choisit S sur les profils modestes ou mobiles, M sinon. Le choix reste modifiable et sera sauvegardé comme aujourd'hui. Pas de détection par nom de marque de GPU sans repli neutre.
+2. Tactile :
+   - cibles d'au moins 44 px (dock d'outils, barre de recettes, actions) ;
+   - outils tenus au doigt (`pointerdown`, `pointermove` et `pointerup` sur le toucher, `touch-action` adapté sur le canvas) ;
+   - orbite à un doigt quand l'outil est « Orbite », pincement pour le zoom (vérifier le comportement d'OrbitControls) ;
+   - pas de défilement ni de zoom navigateur parasites pendant un geste.
+3. Tests : `chooseStartupTier` (tableau de cas) et un parcours Playwright en émulation mobile (`isMobile`, `hasTouch`, 390×844) : tier initial, tir d'explosion au toucher, orbite et pincement, aucun débordement de page. Captures dans `artifacts/refonte/C20/`.
+
+**Sortie.** Tests verts. Journal court : choix des seuils et limites, l'émulation n'étant pas un vrai téléphone. Arrêter tout serveur lancé (Portly, cache Vite dédié).
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.

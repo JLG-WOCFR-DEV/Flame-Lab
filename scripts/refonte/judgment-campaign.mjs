@@ -22,7 +22,7 @@ const command = (file, args) => execFileSync(file, args, { cwd: ROOT, encoding: 
 const status = () => JSON.parse(command('portly', ['status', '--json']));
 const servers = (s) => [...s.projects.flatMap((p) => p.servers), ...(s.temporaryServers ?? [])];
 function isolated(s) {
-  const other = competingFlameServers(servers(s), { root: ROOT, controlPorts: [5199] })
+  const other = competingFlameServers(servers(s), { root: ROOT, allowedPorts: [5199, port] })
     .filter((s) => /\bC2[12]\b/.test(s.projectName));
   assert.equal(other.length, 0, `Campagne GPU C21/C22 active : ${other.map((s) => s.projectName).join(', ')}`);
 }

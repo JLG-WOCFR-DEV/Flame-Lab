@@ -79,8 +79,11 @@ test('camera persists once 500 ms after orbit/damping, and cancels stale callbac
 
 test('camera comparison ignores spherical round-off and retains real orbit/zoom/pan/FOV changes', () => {
   const pose = createSceneDocument().camera;
-  assert.equal(cameraPosesEqual(pose, { ...pose, position: [1.499999999999995, 0.7499999999999993, 1.8999999999999932] }), true);
-  for (const changed of [{ ...pose, fov: 41 }, { ...pose, position: [1.51, 0.75, 1.9] }, { ...pose, target: [0, 0.56, 0] }]) {
+  // Spherical round-trip noise of the default recipe's camera, whatever its pose.
+  const roundOff = pose.position.map((v, i) => v + [-5e-15, -7e-16, -6.8e-15][i]);
+  assert.equal(cameraPosesEqual(pose, { ...pose, position: roundOff }), true);
+  const [x, y, z] = pose.position, [tx, ty, tz] = pose.target;
+  for (const changed of [{ ...pose, fov: pose.fov + 1 }, { ...pose, position: [x + 0.01, y, z] }, { ...pose, target: [tx, ty + 0.01, tz] }]) {
     assert.equal(cameraPosesEqual(pose, changed), false);
   }
 });

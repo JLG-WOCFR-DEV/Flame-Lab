@@ -2,25 +2,31 @@
 
 ## État du projet
 
-Le studio **Flame Core v2** est l'app par défaut (`index.html`, `src/app/main.tsx`),
-après accord utilisateur et fusion de C13. Le legacy est **gelé** sous `legacy.html`
-(`src/main.tsx`) ; ses invariants et gates ci-dessous restent valables pour lui.
-`core.html` conserve le banc, `next.html` redirige vers `/` en gardant query et hash.
-Version proposée : `0.7.0-alpha.1`, **non appliquée** ; version active `0.6.6-alpha.3`.
+Au **19 octobre 2026**, le studio **Flame Core v2** est l’app par défaut
+(`index.html`, `src/app/main.tsx`), après accord utilisateur et fusion C13/C8.
+`core.html` conserve le banc ; `next.html` redirige vers `/`, query/hash conservés.
+Les liens profonds `flame-lab://` sont pris en charge par Electron (R4/R5/R8).
+C1–C18 et R1–R8 sont intégrés : voir l’[index des lots](docs/README.md#journaux-des-lots)
+et l’[état mesuré](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre).
+Les mesures sur machine partagée restent ciblées ; le studio adaptatif complet
+et le premier pixel simulé à froid ne sont pas requalifiés par C18.
 
-Les phases suivantes décrivent la livraison historique du legacy :
+La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est **fusionnée**
+depuis le 18 octobre à 19:56:14 UTC, état vérifié le 19 octobre. Le brief C19
+la disait encore ouverte. Version proposée : `0.7.0-alpha.1`, **non appliquée** ;
+version active : `0.6.6-alpha.3`.
 
-- Phase 0 — sauvegarde locale sur `wip/etat-2026-10-16`, études R2 gelées sauf nouvelle hypothèse ; priorité au [plan fun et réalisme](docs/PLAN_CODEX_FUN_REALISME_2026_10_16.md).
-- Phase 1 — lots 1.1–1.5 livrés ; préférence Économe, transitions, accueil Bois, barre et Simple/Expert vérifiés, accueil courant chronométré depuis l’état prêt et images à +3 s relues, sans mesure de première image.
-- Phase 2 — moyenne du volume, [couleurs A/B](docs/journal/PLAN_CODEX_2.3_COEURS_CHAUDS.md), [AgX/halo](docs/journal/PLAN_CODEX_2.4_ADOPTION.md), lumière et braises livrés ; détail conservé en Expert sans promotion, choix utilisateur confirmé ; warp facultatif 2.5 refusé et retiré.
-- Phase 3 — hauteurs et cadrages des six recettes/trois scènes retenus, [Bougie](docs/journal/PLAN_CODEX_3.2_CATALOGUE.md) approuvée par l’utilisateur, bibliothèque régénérée ; profils bas Braise/Fumée froide et stock fini Nappe conservés.
-- Phase 4 — lots 4.1–4.9 livrés dans leurs portées natives locales : Lance, Allumette, consommation VFX, eau/vapeur, souffle, Boum, son, défis, photo/clip ; audition subjective et annulation du clip au masquage natif de l’onglet restent à qualifier.
-- Phase 5 — [baseline défaut/accueil](docs/BASELINE_FUN_REALISME_2026_10_17.md) publiée : garde relative Fluide PASS, p95 absolu hors seuil sous charge ; documentation synthétisée, `0.6.7-alpha.1` proposée sans changer version/gate Windows.
-
-Legacy `0.6.6-alpha.3` ; `Volume3D` alpha par défaut dans `legacy.html`, `Planar2D` v0.3 conservé dans ce dépôt avec les modules partagés. Ne pas reprendre les extractions abandonnées sous `artifacts/split-2026-09-25/Flame-Lab-*`.
-État machine : `project-status.json` ; [roadmap active](docs/ROADMAP_ACTIVE.md). Les [états détaillés précédents](docs/history/ETAT_PROJET_AVANT_SYNTHESE_2026_10_17.md) conservent leurs preuves historiques ; ace9/6334 ne désigne plus le runtime produit courant.
-L’évolution liquide 2D suit `docs/ROADMAP_FLAME_LAB_2D_2026_09_25.md` et ses oracles CPU `scripts/liquids/reference/`, sans certification GPU par les preuves CPU.
-Prochaine gate du legacy, sans blocage du produit Flame Core v2 : `0.6.6-browser-scripted-rigid-motion-campaign-validation`, exécution réelle sur Windows 11/Chrome/Edge/NVIDIA. Couplage causal R6/R7 ouvert. Anciens handoffs non normatifs dans `archive/handoff-v2/`.
+Le legacy est **gelé** sous `legacy.html` (`src/main.tsx`) : Volume3D alpha,
+Planar2D et études liquides ; ses invariants et gates restent valables pour lui.
+État machine : `project-status.json` ; [roadmap legacy](docs/ROADMAP_ACTIVE.md),
+[historique des phases](docs/history/ETAT_PROJET_AVANT_SYNTHESE_2026_10_17.md)
+et [baseline legacy](docs/BASELINE_FUN_REALISME_2026_10_17.md).
+Ne pas reprendre les extractions abandonnées sous `artifacts/split-2026-09-25/Flame-Lab-*`.
+Les oracles CPU liquides ne certifient pas le GPU ; ace9/6334 ne désigne plus
+le runtime produit courant. Les handoffs d’`archive/handoff-v2/` sont historiques.
+Prochaine gate legacy : `0.6.6-browser-scripted-rigid-motion-campaign-validation`,
+sur Windows 11/Chrome/Edge/NVIDIA, sans blocage de Flame Core v2.
+Le couplage causal R6/R7 legacy demeure ouvert, distinct des correctifs R6/R7 de refonte.
 
 ## Ordre de lecture
 

@@ -5,6 +5,22 @@ Ce dépôt est la source de développement active. Les anciens handoffs placés 
 La priorité produit est la refonte **Flame Core v2**. Commencer par le
 [README courant](README.md) pour lancer le banc ou le studio avec Portly,
 puis par l'[index documentaire unique](docs/README.md).
+
+Au 19 octobre, le **studio `/` est l’entrée par défaut** ; `core.html` est le
+banc de mesure, `next.html` redirige les anciens liens de partage vers le studio
+(query/hash conservés) et `legacy.html` le labo gelé. Les liens profonds
+`flame-lab://app/index.html#flame-core-v1=…` ouvrent un document partagé dans
+l’app Electron ; leurs [contrats et limites R4–R8](docs/refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r4)
+restent distincts des liens HTTP du navigateur.
+
+Lire ensuite l’[état mesuré au 19 octobre](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre)
+et l’[index C1–C18 / R1–R8](docs/README.md#journaux-des-lots). Les résultats
+sur machine partagée ne valident pas encore tous les critères du studio adaptatif.
+Version active **0.6.6-alpha.3** ; **0.7.0-alpha.1 proposée et non appliquée**.
+La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est **fusionnée**
+depuis le 18 octobre, état vérifié le 19 octobre ; la mention « ouverte » du
+brief C19 est dépassée.
+
 La suite conserve le guide du jalon **legacy** : ses procédures, schémas et
 gates ne qualifient pas le nouveau cœur.
 

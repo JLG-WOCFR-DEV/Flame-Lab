@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { installStudioSampler, intervalStatistics, summarizeStudio } from './studio-measurement.mjs';
-import { competingFlameServers } from './flame-server-guard.mjs';
+import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // No opt-in: do not even inspect the product core or register anything.
 assert.equal(runInNewContext(`(${installStudioSampler})()`, {
@@ -46,4 +49,11 @@ const competing = competingFlameServers([run('/a/flame', 5241), run('/a/flame/su
 { root: '/a/flame', allowedPorts: [5241, 5199], identify: (d) => ids[d] ?? ids['/a/flame'] });
 // 5242 is another campaign registered against the same checkout: it competes too.
 assert.deepEqual(competing.map((s) => s.port), [5242, 5250, 5251]);
-console.log('studio:check PASS (opt-in inerte, quantiles, stalls conservés, deux seuils, visibilité, progression et couverture du cœur, garde des serveurs concurrents).');
+// One GPU campaign per machine, even when two share the same allowed server.
+const lock = join(tmpdir(), `flame-lab-test-lock-${process.pid}.lock`);
+const release = acquireCampaignLock('test', lock);
+assert.throws(() => acquireCampaignLock('second', lock), /déjà active/);
+release(); assert.equal(existsSync(lock), false);
+writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 12345, label: 'mort', at: 'x' })); // Dead holder is reclaimed.
+acquireCampaignLock('reprise', lock)(); assert.equal(existsSync(lock), false);
+console.log('studio:check PASS (opt-in inerte, quantiles, stalls conservés, deux seuils, visibilité, progression et couverture du cœur, garde des serveurs concurrents, verrou de campagne).');

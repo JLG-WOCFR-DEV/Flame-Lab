@@ -9,7 +9,7 @@ import { join, resolve, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { DETECTOR, detectorFor, PNG, referenceMask, coverage, firstStable, stats } from './first-pixel-analysis.mjs';
-import { competingFlameServers } from './flame-server-guard.mjs';
+import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
 const ROOT = resolve(import.meta.dirname, '../..');
 const PRESETS = ['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee'];
 const VIEWPORT = { width: 1280, height: 900 };
@@ -169,10 +169,22 @@ function summary(report) {
   if (report.invalidated) lines.unshift(`**Campagne invalidée : ${report.invalidated}.** Ces temps ne qualifient rien.`, '');
   return lines.join('\n') + '\n';
 }
-/** Every required measurement must qualify; returns the reason when one does not. */
+/** Every required measurement must exist and qualify; returns the reason when one does not. */
 function invalidRunsReason(report) {
-  const ids = report.runs.filter((r) => !r.analysis.valid).map((r) => r.id);
-  return ids.length ? `${ids.length} mesure(s) invalide(s) : ${ids.join(', ')}` : null;
+  const expected = [];
+  for (let round = 1; round <= report.rounds; round++) for (const preset of report.presets) for (const surface of report.surfaces) {
+    for (const mode of ['cold', 'warm']) expected.push(`${String(round).padStart(2, '0')}-${preset}-${surface}-${mode}`);
+  }
+  const present = new Set(report.runs.map((r) => r.id));
+  const missing = expected.filter((id) => !present.has(id));
+  const unexpected = [...present].filter((id) => !expected.includes(id));
+  const invalid = report.runs.filter((r) => !r.analysis?.valid).map((r) => r.id);
+  const reasons = [
+    missing.length && `${missing.length} mesure(s) absente(s) : ${missing.join(', ')}`,
+    unexpected.length && `${unexpected.length} mesure(s) hors matrice : ${unexpected.join(', ')}`,
+    invalid.length && `${invalid.length} mesure(s) invalide(s) : ${invalid.join(', ')}`,
+  ].filter(Boolean);
+  return reasons.length ? reasons.join(' ; ') : null;
 }
 async function main() {
   const out = resolve(ROOT, values.out ?? `artifacts/refonte/C22/campaign-${Date.now()}`);
@@ -195,6 +207,7 @@ async function main() {
   assert.ok(Number.isInteger(rounds) && rounds > 0 && rounds <= 3);
   const base = new URL(values['base-url']);
   assert.ok(['localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port) >= 5200);
+  acquireCampaignLock('premier pixel (C22)'); // Released at process exit.
   // Any other Flame server may host a concurrent GPU campaign; only this one and the main dev server (5199) are tolerated.
   const competitors = (snapshot) => competingFlameServers(snapshot.activeServers.map((s) => ({ ...s, state: 'running' })),
     { root: ROOT, allowedPorts: [Number(base.port), 5199] }).map((s) => `${s.projectName}:${s.port}`);

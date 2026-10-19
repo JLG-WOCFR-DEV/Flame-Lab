@@ -9,7 +9,7 @@ import os from 'node:os';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs';
-import { competingFlameServers } from './flame-server-guard.mjs';
+import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
 import { summarize as summarizeTrace } from './trace-analysis.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -173,6 +173,7 @@ async function main() {
   assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 4);
   assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535);
   assert.equal(new URL(values['dev-url']).port, '5199');
+  acquireCampaignLock('perf:studio (C21)'); // Released at process exit.
   const out = resolve(ROOT, values.out ?? `artifacts/refonte/C21/${new Date().toISOString().replaceAll(':', '-')}`);
   await mkdir(resolve(out, '..'), { recursive: true }); await mkdir(out);
   const initialStatus = portlyStatus(); assertNoOtherLot(initialStatus);

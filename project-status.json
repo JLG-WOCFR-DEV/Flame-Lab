@@ -3,7 +3,7 @@
   "project": "Flame Lab",
   "version": "0.6.6-alpha.3",
   "generatedAt": "2026-10-17T22:00:59.092Z",
-  "documentaryReconciliation": "C8: studio Flame Core v2 is the default after user approval and C13 merge. Legacy frozen at legacy.html; Windows/NVIDIA and causal R6/R7 gates retain their legacy scopes and do not block the product. Version 0.7.0-alpha.1 proposed only; active version unchanged.",
+  "documentaryReconciliation": "C19, 2026-10-19: Flame Core v2 default studio; C1-C18 and review fixes R1-R8 integrated. Shared-machine measurements and remaining exit criteria are consolidated in docs/refonte/BILAN_ET_REFONTE_2026_10_17.md. PR #1 verified MERGED on 2026-10-19 (merged 2026-10-18), superseding the C19 brief's open state. Version 0.7.0-alpha.1 proposed only, not applied; active version and legacy-only gates unchanged.",
   "status": "flame-core-v2-default-studio-legacy-frozen",
   "defaultBackend": "FlameCoreV2",
   "backends": {
@@ -14,7 +14,27 @@
       "shareAlias": "next.html",
       "compute": "Three.js TSL",
       "effects": "visual",
-      "perFrameReadback": false
+      "perFrameReadback": false,
+      "consolidatedOn": "2026-10-19",
+      "integratedLots": ["C1-C18", "R1-R8"],
+      "documentation": "docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre",
+      "lotIndex": "docs/README.md#journaux-des-lots",
+      "reviewPullRequest": {
+        "number": 1,
+        "url": "https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1",
+        "state": "merged",
+        "mergedAt": "2026-10-18T19:56:14Z",
+        "verifiedOn": "2026-10-19",
+        "briefStateSuperseded": "open"
+      },
+      "exitCriteriaStatus": "partially-measured-see-documentation",
+      "measurementScope": "Shared Apple M4; C15 preview startup observed below 2 seconds, simulated first pixel not independently measured; C18 targeted M fixed-quality p95 measurements do not requalify the full adaptive studio.",
+      "remainingQualification": [
+        "independent cold simulated-first-pixel measurement",
+        "full adaptive studio performance matrix after C18",
+        "final user visual review of Bougie, Bois and Torche after C14-C18",
+        "other hardware/browsers and real mobile devices"
+      ]
     },
     "Volume3D": {
       "status": "alpha-active-selected-rigid-reference-warp-static-tests-passed-base-rendering-t3-smoke-passed-selected-rigid-runtime-unverified",

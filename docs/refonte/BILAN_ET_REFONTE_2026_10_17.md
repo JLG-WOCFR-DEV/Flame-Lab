@@ -140,3 +140,73 @@ Les apertures de recherche, petites cellules, CSR, campagnes rigides, Planar2D e
 - Tier M (64×128×64) : FPS médian ≥ 55 et p95 ≤ 20 ms sur ce Mac en 1280×900.
 - Sur Bougie, Bois et Torche : base bleue, pointes nettes et fumée visible, jugées à l’œil par l’utilisateur sur une planche avant/après.
 - `src/core/` sans `any` hors des alias TSL, `npm run validate:project` vert, tests du cœur dans `npm run core:check`.
+
+## 6. État au 19 octobre
+
+Cette section complète le bilan du 17 octobre sans réécrire son diagnostic ni
+ses objectifs. Le studio Flame Core v2 est l’entrée par défaut depuis C8,
+après accord utilisateur et fusion C13. C1 à C18 et les correctifs R1 à R8 sont
+intégrés dans la base de C19 (`ebe01f4`) ; l’[index des lots](../README.md#journaux-des-lots)
+distingue journaux originaux et synthèses rétrospectives. Tous les effets sont
+**visuels**.
+
+La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1), indiquée ouverte
+dans le brief C19, est en réalité **fusionnée** depuis le 18 octobre à
+19:56:14 UTC : état GitHub vérifié le 19 octobre, également attesté par le commit
+`21bf905`. La version active reste **0.6.6-alpha.3** ; **0.7.0-alpha.1 est
+proposée et non appliquée**. C19 ne change ni version ni runtime.
+
+### Critères de sortie du §5 : preuves et portée
+
+| Critère | Statut mesuré au 19 octobre | Valeur et source |
+| --- | --- | --- |
+| Première flamme < 2 s après le premier frame, shaders derrière un aperçu | **Atteint pour l’aperçu visuel animé dans C15 ; non garanti pour la flamme simulée.** La mesure indépendante du premier pixel simulé reste non réalisée. | [C1](journal/C1.md) : premier rAF → retrait d’aperçu **10 921,60 ms** lors de la première compilation, **1 603,60 ms** dans une session ultérieure ; marqueur UI/soumission, pas détection de pixel. [C15](journal/C15.md) : aperçu décodé + deux rAF depuis la navigation, **139–793 ms à froid**, **141–353 ms à chaud**, six recettes × banc/studio × deux passages ; Bois en build produit **261 ms banc / 455 ms studio à froid**. Cet atlas historique illustratif ne représente pas le rendu simulé Core v2. |
+| M de référence 64×128×64, 1280×900 : médiane ≥ 55 fps et p95 ≤ 20 ms | **Mesuré, partiellement atteint ; pas de validation globale du studio adaptatif après C18.** Les campagnes ne sont pas interchangeables. | [C12](journal/C12.md) : **3/12 fenêtres M sous 55 fps**, **9/12 au-dessus de 20 ms**. [C16](journal/C16.md) : **5/6 fenêtres après modification au-dessus de 20 ms**, sans gain causal démontré. [C17](journal/C17.md), défaut Bois à l’échelle 0,5 : **59,88 fps**, p95 **18,60 / 18,70 ms** froid/chaud ; l’avant était déjà sous 20 ms dans cette paire. [C18](journal/C18.md), qualité figée, skip actif : p95 **17,7 ms** dans les deux tours de Bois, Torche et Lance-flammes ; médiane ≥55 et matrice adaptative complète non requalifiées ensemble dans le journal C18. |
+| Bougie, Bois, Torche : base bleue, pointes nettes, fumée visible, planche avant/après jugée par l’utilisateur | **Critère qualitatif : non mesuré numériquement et non revalidé intégralement après C14–C18.** L’accord esthétique antérieur ne vaut pas une nouvelle revue de tous ces attributs. | [C8](journal/C8.md) consigne l’accord utilisateur du 17 octobre sur le look et le studio ; [C2](journal/C2.md) fournit les planches et signale une Bougie sans panache visible. [C14](journal/C14.md) relit les trois recettes, avec baisse du grain de **60,8–67,2 %** sur champs figés. [C18](journal/C18.md) relit Bois/Torche/Lance : différence RGB moyenne skip 0/1 **0,000047164–0,000248264 code**, maximum **1 code**. Ces comparaisons ciblées ne constituent pas le jugement utilisateur demandé sur le rendu final des trois recettes. |
+| Cœur sans `any` hors alias TSL ; `validate:project` vert ; tests dans `core:check` | **Contrôlé sur les sources et par les commandes CPU ; aucune certification GPU déduite.** | [C14](journal/C14.md), [C15](journal/C15.md), [C16](journal/C16.md), [C17](journal/C17.md) et [C18](journal/C18.md) déclarent `core:check`, `typecheck` et la validation finale **PASS**. [C19](journal/C19.md) consigne les contrôles de l’arbre consolidé et le relevé des seuls alias TSL `Node = any`, sans `@ts-nocheck`. |
+
+### Conditions de mesure à conserver
+
+Les journaux C12 et C16–C18 identifient le **Mac mini Apple M4 partagé**,
+macOS 27.0.1, Chromium 151/ANGLE Metal, Three.js 0.185.1 et Vite 8.2.2
+en développement. C15 confirme M4/macOS/Chromium/Three et distingue ses essais
+en build produit. Les relevés cités utilisent une fenêtre visible
+**1280×900, DPR 1** ; C1 et C14 ne donnent pas toute cette identité machine.
+Les caches OS/pilote ne sont pas
+purgés ; « froid » dans les campagnes C12 et suivantes signifie un profil et
+un processus navigateur neufs. La charge des autres applications reste variable.
+Les versions, horaires et réglages exacts sont dans chaque journal.
+
+C12, C16 et les campagnes normales C17 gardent le gouverneur actif, après
+**5 s de chauffe et au moins 10 s de mesure rAF**. C16 a chevauché des
+validations. Les contrôles du lot ne chevauchent pas les relevés retenus C17/C18,
+mais les autres travaux restent actifs. Le tier désigne désormais un budget
+de cellules : Lance-flammes a un autre aspect et d’autres dimensions ; sa
+grille C12 n’est pas la grille de référence 64×128×64. Il ne faut pas convertir
+les comparaisons entre campagnes en gains causaux.
+
+C14 mesure la passe temporelle seule, avec attente de queue GPU : médiane
+ajoutée **0,0900–0,1050 ms en M**, durée murale CPU + GPU, pas temps GPU isolé.
+C18 mesure l’union des plages de rendu : **9,39 → 8,41 ms pour Bois**,
+**12,90 → 6,04 ms pour Torche**, **33,44 → 8,48 ms pour Lance-flammes**,
+sur les paires skip 0/1 d’une même session ; l’occupation est mesurée séparément.
+Le p95 C18 à qualité figée ne qualifie pas le gouverneur normal. La somme
+des phases de démarrage C12 ne mesure pas une première flamme ; depuis C15,
+les phases peuvent se chevaucher et leur somme n’est plus le temps écoulé.
+
+### Produit disponible et validations ouvertes
+
+Le [README](../../README.md) décrit les quatre entrées : studio `/`, banc
+`core.html`, alias `next.html` conservant query/hash et legacy gelé
+`legacy.html`. Le studio dispose des outils visuels, du son, des scènes
+décorées, de l’autosave, du partage et de la photo ; les corrections R1–R8
+couvrent notamment pause/reset, navigation et liens profonds `flame-lab://`.
+Leur [synthèse rétrospective](journal/LOTS_SANS_JOURNAL_2026_10_19.md) conserve
+les limites des rapports, dont l’absence d’essai natif Electron pour R8.
+
+Restent ouverts : mesure indépendante du premier pixel simulé à froid,
+matrice complète du studio adaptatif après C18, jugement utilisateur final
+Bougie/Bois/Torche, autres matériels/navigateurs et qualification mobile réelle.
+C19 ne produit aucune nouvelle mesure navigateur ou GPU. Les gates
+Windows/NVIDIA et le couplage causal historique R6/R7 restent propres au legacy,
+sans bloquer Flame Core v2 ni désigner les correctifs R6/R7 de la refonte.

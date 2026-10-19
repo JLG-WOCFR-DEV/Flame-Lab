@@ -12,6 +12,7 @@ import { acquireCampaignLock, competingFlameServers } from './flame-server-guard
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const PROJECT = 'Flame Core C23', SERVER = `${PROJECT}/studio`;
+const STUDIO_COMMAND = 'node scripts/refonte/serve-judgment.mjs';
 const VIEWPORT = { width: 1280, height: 900 };
 const { values } = parseArgs({ options: { port: { type: 'string', default: '5223' },
   out: { type: 'string', default: 'artifacts/refonte/C23' }, help: { type: 'boolean' } } });
@@ -79,10 +80,14 @@ async function main() {
     if (project) assert.equal(project.root, ROOT);
     else command('portly', ['add-project', '--name', PROJECT, '--path', ROOT, '--json']);
     let registered = project?.servers.find((s) => s.name === 'studio');
-    if (registered) assert.equal(registered.port, port);
+    if (registered) {
+      assert.equal(registered.port, port);
+      // Reuse only the dedicated dev server of this checkout, never a preview of a stale dist/.
+      assert.equal(registered.command?.trim(), STUDIO_COMMAND, `Serveur ${SERVER} enregistré avec une autre commande.`);
+    }
     else {
       report.portBefore = JSON.parse(command('portly', ['port', String(port), '--json']));
-      command('portly', ['add-server', '--project', PROJECT, '--name', 'studio', '--command', 'node scripts/refonte/serve-judgment.mjs', '--port', String(port), '--json']);
+      command('portly', ['add-server', '--project', PROJECT, '--name', 'studio', '--command', STUDIO_COMMAND, '--port', String(port), '--json']);
     }
     if (registered?.state !== 'running') { command('portly', ['start', SERVER, '--json']); owned = true; }
     for (let i = 0; i < 40; i++) {

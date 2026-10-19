@@ -183,7 +183,13 @@ async function main() {
   const initialStatus = portlyStatus(); assertNoOtherLot(initialStatus);
   await writeFile(join(out, 'portly-before.json'), json(initialStatus));
   const devServer = servers(initialStatus).find((s) => s.port === 5199 && s.state === 'running' && s.healthy);
-  if (environments.includes('dev')) assert.ok(devServer, 'Contrôle 5199 absent : ne pas modifier son serveur.');
+  if (environments.includes('dev')) {
+    assert.ok(devServer, 'Contrôle 5199 absent : ne pas modifier son serveur.');
+    // Passes are labelled "dev": the control must be the documented Vite development server, not a preview.
+    assert.ok(devServer.projectName === 'Flame Lab Volume' && devServer.name === 'dev'
+      && /node_modules\/vite\/bin\/vite\.js\b/.test(devServer.command ?? '') && !/\bpreview\b/.test(devServer.command ?? ''),
+    `Le contrôle 5199 doit être « Flame Lab Volume/dev » (vite de développement), pas ${devServer.projectName}/${devServer.name} : ${devServer.command}`);
+  }
   const report = { method: 'flame-studio-adaptive-c21-v1', startedAt: new Date().toISOString(), sourceBefore: await source(),
     devSourceBefore: devServer ? await source(devServer.directory) : null,
     conditions: { viewport: VIEWPORT, dpr: 1, channel: 'chrome', headed: true, args: ARGS, warmupMs: 5000, measureMs: 15000,

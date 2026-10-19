@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
+import { acquireCampaignLock } from './flame-server-guard.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PRESETS = ['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee'];
@@ -170,6 +171,7 @@ function summaryMarkdown(report) {
 }
 
 async function main() {
+  acquireCampaignLock('perf:core'); // One GPU campaign per machine; released at exit.
   const presets = selection(values.presets, PRESETS);
   const tiers = selection(values.tiers, TIERS);
   const timeoutMs = Number(values['timeout-ms']);

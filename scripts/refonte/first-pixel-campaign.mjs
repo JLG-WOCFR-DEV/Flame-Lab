@@ -9,6 +9,7 @@ import { join, resolve, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { DETECTOR, detectorFor, PNG, referenceMask, coverage, firstStable, stats } from './first-pixel-analysis.mjs';
+import { competingFlameServers } from './flame-server-guard.mjs';
 const ROOT = resolve(import.meta.dirname, '../..');
 const PRESETS = ['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee'];
 const VIEWPORT = { width: 1280, height: 900 };
@@ -185,6 +186,9 @@ async function main() {
   assert.ok(['localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port) >= 5200);
   const initial = conditions();
   assert.ok(initial.activeServers.some((s) => s.port === Number(base.port) && s.healthy && s.directory === ROOT), 'Serveur Portly sain dédié au worktree requis.');
+  // Another Flame checkout's server may host a concurrent GPU campaign; the main dev server (5199) is tolerated.
+  const competing = competingFlameServers(initial.activeServers.map((s) => ({ ...s, state: 'running' })), { root: ROOT, controlPorts: [5199] });
+  assert.equal(competing.length, 0, `Autre serveur Flame actif : ${competing.map((s) => `${s.projectName}:${s.port}`).join(', ')}`);
   await mkdir(out); // Refuse to overwrite a campaign.
   const report = { method: 'flame-core-c22-screencast-first-simulated-pixel-v1', startedAt: new Date().toISOString(),
     commit: command('git', ['rev-parse', 'HEAD']), branch: command('git', ['branch', '--show-current']),

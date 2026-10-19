@@ -166,6 +166,7 @@ function summary(report) {
     const valid = cases.filter((r) => r.analysis.valid);
     lines.push(`| ${preset} | ${surface} | ${mode} | ${valid.length}/${cases.length} | ${format(stats(valid.map((r) => r.analysis.navigationMs)))} | ${format(stats(valid.map((r) => r.analysis.fromFirstRafMs)))} | ${valid.filter((r) => r.analysis.meetsCriterion).length}/${cases.length} |`);
   }
+  if (report.invalidated) lines.unshift(`**Campagne invalidée : ${report.invalidated}.** Ces temps ne qualifient rien.`, '');
   return lines.join('\n') + '\n';
 }
 async function main() {
@@ -184,12 +185,12 @@ async function main() {
   assert.ok(Number.isInteger(rounds) && rounds > 0 && rounds <= 3);
   const base = new URL(values['base-url']);
   assert.ok(['localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port) >= 5200);
+  // Any other Flame server may host a concurrent GPU campaign; only this one and the main dev server (5199) are tolerated.
+  const competitors = (snapshot) => competingFlameServers(snapshot.activeServers.map((s) => ({ ...s, state: 'running' })),
+    { root: ROOT, allowedPorts: [Number(base.port), 5199] }).map((s) => `${s.projectName}:${s.port}`);
   const initial = conditions();
   assert.ok(initial.activeServers.some((s) => s.port === Number(base.port) && s.healthy && s.directory === ROOT), 'Serveur Portly sain dédié au worktree requis.');
-  // Any other Flame server may host a concurrent GPU campaign; only this one and the main dev server (5199) are tolerated.
-  const competing = competingFlameServers(initial.activeServers.map((s) => ({ ...s, state: 'running' })),
-    { root: ROOT, allowedPorts: [Number(base.port), 5199] });
-  assert.equal(competing.length, 0, `Autre serveur Flame actif : ${competing.map((s) => `${s.projectName}:${s.port}`).join(', ')}`);
+  assert.deepEqual(competitors(initial), [], 'Autre serveur Flame actif.');
   await mkdir(out); // Refuse to overwrite a campaign.
   const report = { method: 'flame-core-c22-screencast-first-simulated-pixel-v1', startedAt: new Date().toISOString(),
     commit: command('git', ['rev-parse', 'HEAD']), branch: command('git', ['branch', '--show-current']),
@@ -199,8 +200,15 @@ async function main() {
     baseUrl: base.href, viewport: VIEWPORT, dpr: 1, channel: 'chrome', headless: false, css: CSS,
     presets, surfaces, rounds, detector: DETECTOR, faintSourceDetector: detectorFor('fumee'), conditionsBefore: initial, runs: [] };
   const save = async () => { await writeFile(join(out, 'campaign.json'), json(report)); await writeFile(join(out, 'summary.md'), summary(report)); };
+  // Concurrent GPU work or a rebuilt dist/ would corrupt the timings: stop and mark the campaign invalid.
+  const invalidate = async (reason) => { report.invalidated = reason; await save(); throw new Error(`Campagne invalidée : ${reason}`); };
+  const checkCompetitors = async (when) => {
+    const found = competitors(conditions());
+    if (found.length) await invalidate(`serveur Flame concurrent ${when} : ${found.join(', ')}`);
+  };
   await save();
   for (let round = 1; round <= rounds; round++) for (const preset of presets) for (const surface of surfaces) {
+    await checkCompetitors('avant la paire');
     const profile = await mkdtemp(join(out, '.profile-'));
     let context;
     const pair = [];
@@ -232,6 +240,8 @@ async function main() {
       await context?.close();
       await rm(profile, { recursive: true, force: true });
     }
+    // A competitor that appeared during the pair discards it before it is reported.
+    await checkCompetitors('pendant la paire');
     for (const { raw, ...run } of pair) {
       run.analysis = await analyze(join(out, run.id), raw);
       report.runs.push(run);
@@ -241,7 +251,10 @@ async function main() {
   }
   report.endedAt = new Date().toISOString(); report.conditionsAfter = conditions();
   report.sourceAfter = await hashes(join(ROOT, 'src/core'));
-  assert.deepEqual(report.sourceAfter, report.source);
+  report.buildAfter = await hashes(join(ROOT, 'dist'));
+  if (JSON.stringify(report.sourceAfter) !== JSON.stringify(report.source)) await invalidate('src/core modifié pendant la campagne');
+  if (JSON.stringify(report.buildAfter) !== JSON.stringify(report.build)) await invalidate('dist/ servi modifié pendant la campagne');
+  if (competitors(report.conditionsAfter).length) await invalidate('serveur Flame concurrent en fin de campagne');
   await save();
   console.log(`[C22] ${report.runs.length} mesures : ${relative(ROOT, out)}`);
 }

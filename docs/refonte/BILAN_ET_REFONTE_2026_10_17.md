@@ -219,7 +219,7 @@ elles ne valent pas pour d’autres matériels.
 
 | Critère du §5 | Statut | Preuve |
 | --- | --- | --- |
-| Première flamme < 2 s | **Atteint pour 5 recettes sur 6 selon la règle C22 ; Bois ne passe plus cette règle après C25.** | [C22](journal/C22.md) : 72/72 sous 2 s avant C25, 278–1 067 ms après le premier rAF. [C25](journal/C25.md) : Torche 325–655 ms ; Bois 2 304–3 450 ms selon la règle, mais flammes visibles sur les bûches dès 0,6–0,7 s : la flamme, plus courte, met plus longtemps à atteindre sa hauteur. |
+| Première flamme < 2 s | **Atteint pour les six recettes** selon la règle C22, Bois de nouveau après C27. | [C22](journal/C22.md) : 72/72 sous 2 s avant C25, 278–1 067 ms après le premier rAF. [C25](journal/C25.md) : Torche 325–655 ms ; Bois sorti de la règle (2 304–3 450 ms). [C27](journal/C27.md) : feu de Bois établi plus vite, sans croissance tardive ; 12/12 sous 2 s, 1 535–1 792 ms, marge plus faible qu’avant C25. |
 | M, 1280×900 : médiane ≥ 55 fps, p95 ≤ 20 ms (studio, gouverneur normal) | **Atteint pour les six recettes.** | [C21](journal/C21.md) : 48/48 fenêtres, 59,88 fps, p95 17,4–18,7 ms. [C25](journal/C25.md) : Bois et Torche retouchés, 8/8, p95 17,4–17,7 ms. |
 | Bougie, Bois, Torche jugés par l’utilisateur | **Atteint** (accord du 19 octobre). | [C23](journal/C23.md), [C25](journal/C25.md). |
 | Cœur typé, `validate:project` vert, tests dans `core:check` | **Atteint** sur les sources et les tests CPU. | Journaux C21 à C25. |

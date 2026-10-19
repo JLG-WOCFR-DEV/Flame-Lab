@@ -189,6 +189,13 @@ async function main() {
       machine: { cpu: os.cpus()[0].model, logicalCpus: os.cpus().length, ram: os.totalmem(), os: os.version(), release: os.release(),
         macOS: optional('sw_vers', []), node: process.version, dependencies: JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).devDependencies } },
     passes: [], interactions: [], traces: [], errors: [] };
+  if (environments.includes('dev')) {
+    // Build and dev windows are aggregated per recipe: the control must serve the same product sources.
+    const product = (snapshot) => Object.fromEntries(Object.entries(snapshot.hashes).filter(([file]) => !file.startsWith('scripts/')));
+    const differing = [...new Set([...Object.keys(product(report.sourceBefore)), ...Object.keys(product(report.devSourceBefore))])]
+      .filter((file) => report.sourceBefore.hashes[file] !== report.devSourceBefore.hashes[file]);
+    assert.deepEqual(differing, [], `Le contrôle 5199 (${devServer.directory}) sert d’autres sources produit : ${differing.slice(0, 5).join(', ')}`);
+  }
   let context, productionOwned = false;
   const save = async () => { await writeFile(join(out, 'campaign.json'), json(report)); await writeFile(join(out, 'summary.md'), table(report)); };
   const aborted = () => { void context?.close(); };

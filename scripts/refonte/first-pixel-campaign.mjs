@@ -200,6 +200,13 @@ async function main() {
     { root: ROOT, allowedPorts: [Number(base.port), 5199] }).map((s) => `${s.projectName}:${s.port}`);
   const initial = conditions();
   assert.ok(initial.activeServers.some((s) => s.port === Number(base.port) && s.healthy && s.directory === ROOT), 'Serveur Portly sain dédié au worktree requis.');
+  // Timings are published as production ones: the served port must be this checkout's Vite preview of dist/.
+  const portly = JSON.parse(command('portly', ['status', '--json']));
+  const served = [...portly.projects.flatMap((p) => p.servers), ...(portly.temporaryServers ?? [])]
+    .find((s) => s.port === Number(base.port) && s.state === 'running');
+  assert.ok(served && served.directory === ROOT && /^node scripts\/refonte\/serve-first-pixel\.mjs\s*$/.test(served.command ?? ''),
+    `Le port ${base.port} doit servir l’aperçu de production C22 (node scripts/refonte/serve-first-pixel.mjs) de cette copie.`);
+  await readFile(join(ROOT, 'dist/index.html')); // Preview serves dist/: refuse a missing build.
   assert.deepEqual(competitors(initial), [], 'Autre serveur Flame actif.');
   await mkdir(out); // Refuse to overwrite a campaign.
   const report = { method: 'flame-core-c22-screencast-first-simulated-pixel-v1', startedAt: new Date().toISOString(),

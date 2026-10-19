@@ -65,7 +65,8 @@ const select = (v, allowed) => {
   assert.ok(entries.length && entries.every((e) => allowed.includes(e)) && new Set(entries).size === entries.length);
   return entries;
 };
-async function startProduction(port, out) {
+/** Starts the production server if needed; `onStarted` fires only when this call started it. */
+async function startProduction(port, out, onStarted) {
   const status = portlyStatus(); assertNoOtherLot(status);
   const existing = status.projects.find((p) => p.name === PROJECT);
   if (existing) assert.equal(existing.root, ROOT, 'Projet Portly rattaché à un autre worktree.');
@@ -79,6 +80,7 @@ async function startProduction(port, out) {
     if (!registered) command('portly', ['add-server', '--project', PROJECT, '--name', 'production', '--command',
       'node scripts/refonte/serve-studio.mjs', '--port', String(port), '--json']);
     command('portly', ['start', SERVER, '--json']);
+    onStarted();
   }
   for (let attempt = 0; attempt < 30; attempt++) {
     const s = servers(portlyStatus()).find((s) => s.projectName === PROJECT && s.name === 'production');
@@ -218,7 +220,8 @@ async function main() {
       const buildLog = execFileSync(process.execPath, ['scripts/refonte/serve-studio.mjs', 'build'], { cwd: ROOT, encoding: 'utf8', timeout: 180000, maxBuffer: 8 * 1024 * 1024 });
       await writeFile(join(out, 'build.log'), buildLog);
       report.buildHashes = await treeHashes(join(ROOT, 'dist'));
-      productionOwned = true; await startProduction(port, out);
+      // A healthy server already running belongs to someone else: reuse it, never stop it.
+      await startProduction(port, out, () => { productionOwned = true; });
     }
     // Verify the observer is inert without opt-in, outside retained measurements.
     await withChrome('garde sans measure', async (page) => {

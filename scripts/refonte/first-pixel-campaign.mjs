@@ -75,6 +75,8 @@ async function capture(page, cdp, url, directory, mode) {
     await cdp.send('Page.startScreencast', { format: 'png', maxWidth: 1280, maxHeight: 900, everyNthFrame: 1 });
     if (mode === 'cold') await page.goto(url, { waitUntil: 'commit', timeout: 30000 });
     else await page.reload({ waitUntil: 'commit', timeout: 30000 });
+    // At "commit" the parser may not have created <head> yet: wait for it (1 ms polling) before injecting.
+    await page.waitForFunction(() => document.head !== null, null, { polling: 1, timeout: 30000 });
     await page.addStyleTag({ content: CSS });
     const styleInjectedMs = await page.evaluate(() => performance.now());
     // All startup images come from CDP, including the reference around 10 s.

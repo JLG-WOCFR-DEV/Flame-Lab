@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { chooseStartupTier, detectStartupTier } from '../src/app/startupTier.ts';
+import { readStudioScene } from '../src/app/startupScene.ts';
+import { createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
+
+const desktop = { coarsePointer: false, screen: { width: 1920, height: 1080 }, deviceMemory: 8 };
+const cases = [
+  ['no hints', {}, 'M'],
+  ['desktop', desktop, 'M'],
+  ['4 GiB inclusive', { ...desktop, deviceMemory: 4 }, 'S'],
+  ['2 GiB', { deviceMemory: 2 }, 'S'],
+  ['above memory threshold', { deviceMemory: 4.01 }, 'M'],
+  ...[0, -1, NaN, Infinity, undefined].map((deviceMemory) => [`unknown memory ${deviceMemory}`, { deviceMemory }, 'M']),
+  ['touch tablet', { ...desktop, coarsePointer: true }, 'S'],
+  ['phone portrait', { screen: { width: 390, height: 844 } }, 'S'],
+  ['phone landscape', { screen: { width: 844, height: 390 } }, 'S'],
+  ['600 px inclusive', { screen: { width: 600, height: 1000 } }, 'S'],
+  ['above screen threshold', { screen: { width: 601, height: 1000 } }, 'M'],
+  ['invalid screen', { screen: { width: 0, height: 844 } }, 'M'],
+  ['nonfinite screen', { screen: { width: 390, height: Infinity } }, 'M'],
+  ['fallback in info', { ...desktop, adapter: { info: { isFallbackAdapter: true } } }, 'S'],
+  ['older fallback location', { ...desktop, adapter: { isFallbackAdapter: true } }, 'S'],
+  ['nonfallback', { adapter: { info: { isFallbackAdapter: false } } }, 'M'],
+  ['filtered info', { adapter: { info: {} } }, 'M'],
+  ['no adapter', { adapter: null }, 'M'],
+  ['unknown GPU name stays neutral', { adapter: { info: { vendor: 'unrecognized', description: 'Mystery GPU' } } }, 'M'],
+];
+test('startup tier: table of optional signals and inclusive thresholds', () => {
+  for (const [name, hints, tier] of cases) {
+    const before = structuredClone(hints);
+    assert.equal(chooseStartupTier(hints), tier, name);
+    assert.deepEqual(hints, before, `${name}: pure, no input mutation`);
+  }
+});
+
+test('automatic tier applies only without a link, autosave or explicit tier query', () => {
+  const base = 'http://localhost/';
+  const saved = createSceneDocument('torche', 'L');
+  const empty = { getItem: () => null };
+  assert.equal(readStudioScene(base, empty).startupTierEligible, true);
+  assert.equal(readStudioScene(`${base}?preset=bougie`, empty).startupTierEligible, true);
+  for (const tier of ['S', 'M', 'L', 'XL', '', 'unknown']) {
+    assert.equal(readStudioScene(`${base}?tier=${tier}`, empty).startupTierEligible, false);
+  }
+  const autosave = readStudioScene(base, { getItem: () => serializeSceneDocument(saved) });
+  assert.equal(autosave.startupTierEligible, false);
+  assert.deepEqual(autosave.document, saved);
+  const link = readStudioScene(createShareUrl(saved, base), empty);
+  assert.equal(link.startupTierEligible, false);
+  assert.deepEqual(link.document, saved);
+  for (const result of [readStudioScene(`${base}#bad`, empty), readStudioScene(base, { getItem: () => '{' }),
+    readStudioScene(base, { getItem() { throw new Error('denied'); } })]) {
+    assert.equal(result.startupTierEligible, false, 'unreadable existing data is not a first visit');
+  }
+});
+
+test('metadata detection: no device, absent/rejected/slow adapter, cancellation', async () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  let request;
+  let requested = 0;
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    deviceMemory: 8,
+    gpu: { requestAdapter: (options) => { assert.equal(options.powerPreference, 'high-performance'); requested++; return request(); } },
+  } });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    screen: desktop.screen, matchMedia: (query) => { assert.equal(query, '(pointer: coarse)'); return { matches: false }; },
+  } });
+  try {
+    const signal = new AbortController().signal;
+    request = async () => ({ info: { isFallbackAdapter: true }, requestDevice: () => assert.fail('no device allowed') });
+    assert.equal(await detectStartupTier(signal), 'S');
+    request = async () => null;
+    assert.equal(await detectStartupTier(signal), 'M');
+    request = async () => { throw new Error('denied'); };
+    assert.equal(await detectStartupTier(signal), 'M');
+    request = () => new Promise(() => {});
+    assert.equal(await detectStartupTier(signal), 'M', 'optional adapter discovery has a deadline');
+    const abort = new AbortController();
+    request = async () => { abort.abort(); return null; };
+    await assert.rejects(detectStartupTier(abort.signal), { name: 'AbortError' });
+    abort.abort();
+    const before = requested;
+    await assert.rejects(detectStartupTier(abort.signal), { name: 'AbortError' });
+    assert.equal(requested, before);
+    delete navigator.gpu;
+    assert.equal(await detectStartupTier(signal), 'M');
+  } finally {
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator); else delete globalThis.navigator;
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow); else delete globalThis.window;
+  }
+});

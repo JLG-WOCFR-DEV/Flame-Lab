@@ -13,9 +13,9 @@ test('scene admission: link > autosave > default, before GPU creation', () => {
   const linked = createSceneDocument('bougie', 'L');
   linked.flow.buoyancy = 2;
   linked.render.lightSteps = 8;
-  assert.deepEqual(readStudioScene(createShareUrl(linked, base), { getItem: () => assert.fail('link must take precedence') }), { document: linked, message: '' });
-  assert.deepEqual(readStudioScene(`${base}?preset=bois&tier=M`, store(saved)), { document: saved, message: '' });
-  assert.deepEqual(readStudioScene(base, store(null)), { document: createSceneDocument(), message: '' });
+  assert.deepEqual(readStudioScene(createShareUrl(linked, base), { getItem: () => assert.fail('link must take precedence') }), { document: linked, message: '', startupTierEligible: false });
+  assert.deepEqual(readStudioScene(`${base}?preset=bois&tier=M`, store(saved)), { document: saved, message: '', startupTierEligible: false });
+  assert.deepEqual(readStudioScene(base, store(null)), { document: createSceneDocument(), message: '', startupTierEligible: true });
   assert.equal(readStudioScene(`${base}?preset=torche&tier=S`, store(null)).document.preset, 'torche');
 });
 

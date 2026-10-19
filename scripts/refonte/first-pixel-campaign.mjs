@@ -255,6 +255,9 @@ async function main() {
   if (JSON.stringify(report.sourceAfter) !== JSON.stringify(report.source)) await invalidate('src/core modifié pendant la campagne');
   if (JSON.stringify(report.buildAfter) !== JSON.stringify(report.build)) await invalidate('dist/ servi modifié pendant la campagne');
   if (competitors(report.conditionsAfter).length) await invalidate('serveur Flame concurrent en fin de campagne');
+  // Every required measurement must qualify: one invalid capture fails the whole campaign (runs stay recorded).
+  const invalidRuns = report.runs.filter((r) => !r.analysis.valid).map((r) => r.id);
+  if (invalidRuns.length) await invalidate(`${invalidRuns.length} mesure(s) invalide(s) : ${invalidRuns.join(', ')}`);
   await save();
   console.log(`[C22] ${report.runs.length} mesures : ${relative(ROOT, out)}`);
 }

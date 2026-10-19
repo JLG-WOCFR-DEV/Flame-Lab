@@ -144,6 +144,8 @@ async function main() {
       assert.ok(run.visibility.every((e) => e.state === 'visible'));
       page.off('pageerror', onError); page.off('console', onConsole);
       assert.equal(run.errors.length, 0, run.errors.join('\n'));
+      // A C21/C22 campaign started during this run would have shared the GPU: stop, the set is incomplete.
+      isolated(status());
       await save();
     }
   } catch (e) { report.errors.push(e.stack); process.exitCode = 1; }
@@ -152,9 +154,11 @@ async function main() {
     await rm(profile, { recursive: true, force: true });
     if (owned) report.stop = JSON.parse(command('portly', ['stop', SERVER, '--json']));
     report.portlyAfter = status(); report.sourceAfter = await source();
+    try { isolated(report.portlyAfter); report.isolatedAfter = true; }
+    catch (e) { report.isolatedAfter = false; report.errors.push(e.message); }
     report.sourceUnchanged = JSON.stringify(report.sourceBefore) === JSON.stringify(report.sourceAfter);
     report.finishedAt = new Date().toISOString();
-    report.complete = !report.errors.length && report.sourceUnchanged && report.runs.length === 4 && report.runs.every((r) => r.stills.length === 3 && r.sequence?.length === 21 && !r.errors.length);
+    report.complete = !report.errors.length && report.isolatedAfter && report.sourceUnchanged && report.runs.length === 4 && report.runs.every((r) => r.stills.length === 3 && r.sequence?.length === 21 && !r.errors.length);
     if (!report.complete) process.exitCode = 1;
     await save();
     console.log(`[C23] ${report.complete ? 'Captures terminées' : 'INCOMPLET'} : ${out}`);

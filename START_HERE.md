@@ -1,4 +1,4 @@
-# START HERE — Flame Lab 0.6.6-alpha.3
+# START HERE — Flame Lab 0.7.0-alpha.1
 
 Ce dépôt est la source de développement active. Les anciens handoffs placés dans `archive/` sont historiques et non normatifs.
 
@@ -16,7 +16,8 @@ restent distincts des liens HTTP du navigateur.
 Lire ensuite l’[état mesuré au 19 octobre](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre)
 et l’[index C1–C18 / R1–R8](docs/README.md#journaux-des-lots). Les résultats
 sur machine partagée ne valident pas encore tous les critères du studio adaptatif.
-Version active **0.6.6-alpha.3** ; **0.7.0-alpha.1 proposée et non appliquée**.
+Version active **0.7.0-alpha.1** depuis le 19 octobre 2026, après accord
+utilisateur ([C26](docs/refonte/journal/C26.md)).
 La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est **fusionnée**
 depuis le 18 octobre, état vérifié le 19 octobre ; la mention « ouverte » du
 brief C19 est dépassée.

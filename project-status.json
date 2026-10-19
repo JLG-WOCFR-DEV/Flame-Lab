@@ -1,9 +1,9 @@
 {
   "schemaVersion": 21,
   "project": "Flame Lab",
-  "version": "0.6.6-alpha.3",
+  "version": "0.7.0-alpha.1",
   "generatedAt": "2026-10-17T22:00:59.092Z",
-  "documentaryReconciliation": "C19, 2026-10-19: Flame Core v2 default studio; C1-C18 and review fixes R1-R8 integrated. Shared-machine measurements and remaining exit criteria are consolidated in docs/refonte/BILAN_ET_REFONTE_2026_10_17.md. PR #1 verified MERGED on 2026-10-19 (merged 2026-10-18), superseding the C19 brief's open state. Version 0.7.0-alpha.1 proposed only, not applied; active version and legacy-only gates unchanged.",
+  "documentaryReconciliation": "C26, 2026-10-19: version 0.7.0-alpha.1 active after user approval; Flame Core v2 remains the default studio. C19 consolidated C1-C18 and review fixes R1-R8; subsequent qualification and C25 user approval/remeasurements are documented in docs/refonte/BILAN_ET_REFONTE_2026_10_17.md and journals C21-C25. PR #1 verified MERGED on 2026-10-19 (merged 2026-10-18), superseding the C19 brief's open state. Historical evidence and legacy-only gates preserved.",
   "status": "flame-core-v2-default-studio-legacy-frozen",
   "defaultBackend": "FlameCoreV2",
   "backends": {
@@ -9716,7 +9716,9 @@
   },
   "versionProposal": {
     "version": "0.7.0-alpha.1",
-    "applied": false,
+    "applied": true,
+    "appliedOn": "2026-10-19",
+    "userApproved": true,
     "scope": "Flame Core v2 default studio"
   },
   "legacyRuntimeBuildEvidence": "validation.finalProductBaseline20261017"

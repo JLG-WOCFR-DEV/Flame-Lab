@@ -1,5 +1,10 @@
 # Solide rigide mobile sélectionné — Flame Lab 0.6.6-alpha.3
 
+> Repère [C26](refonte/journal/C26.md), 19 octobre 2026 : version produit active
+> **`0.7.0-alpha.1`**, après accord utilisateur. Le contenu legacy ci-dessous
+> conserve ses versions, preuves et limites d’origine ; il ne qualifie pas
+> le studio Flame Core v2.
+
 ## Statut
 
 Cette tranche introduit un premier obstacle mobile dans le backend Volume3D. Elle est expérimentale, désactivée par défaut et limitée à **un seul émetteur sélectionné**.

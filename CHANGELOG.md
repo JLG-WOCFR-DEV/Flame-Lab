@@ -1,3 +1,13 @@
+## 19 octobre 2026 — 0.7.0-alpha.1, Flame Core v2 par défaut
+
+La version devient active après accord utilisateur ; le studio Flame Core v2
+est le produit par défaut et le legacy reste gelé sous `legacy.html`.
+Voir le [bilan §6](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre)
+et les journaux [C21](docs/refonte/journal/C21.md), [C22](docs/refonte/journal/C22.md),
+[C23](docs/refonte/journal/C23.md), [C24](docs/refonte/journal/C24.md) et
+[C25](docs/refonte/journal/C25.md) pour les qualifications, l’accord visuel,
+les remesures et leurs limites. Les formats et données historiques sont conservés.
+
 ## 17 octobre 2026 — phase 0, sauvegarde du plan produit
 
 État de travail sauvegardé localement, études R2 grain/déplacement gelées sauf nouvelle hypothèse. Le plan fun et réalisme guide les lots ; preuves historiques et gate Windows conservées.

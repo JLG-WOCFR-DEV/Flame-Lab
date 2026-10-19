@@ -11,7 +11,7 @@ const isExactVersion = (value) => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(val
 async function main() {
   const packageJson = JSON.parse(await readFile(join(rootDir, 'package.json'), 'utf8'));
   assert(packageJson.name === 'flame-lab', 'package.json name must be flame-lab');
-  assert(packageJson.version === '0.6.6-alpha.3', 'unexpected active milestone version');
+  assert(packageJson.version === '0.7.0-alpha.1', 'unexpected active milestone version');
   assert(packageJson.private === true, 'package.json must remain private during active development');
   assert(packageJson.type === 'module', 'package.json type must be module');
   assert(packageJson.engines?.node === '>=22.12', 'Node engine policy must remain >=22.12');
@@ -92,7 +92,7 @@ async function main() {
   assert(/^22\./.test(nvmrc), `.nvmrc must pin Node 22, got ${nvmrc}`);
 
   const lockPresent = await exists(join(rootDir, 'package-lock.json'));
-  console.log(`[package:check] active v0.6.6 alpha.3 policy verified; lockfile ${lockPresent ? 'present' : 'absent (network validation still required)'}.`);
+  console.log(`[package:check] active v0.7.0 alpha.1 policy verified; lockfile ${lockPresent ? 'present' : 'absent (network validation still required)'}.`);
 }
 
 main().catch((error) => {

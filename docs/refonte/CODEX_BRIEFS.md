@@ -448,6 +448,101 @@ Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tou
 
 **Sortie.** Tests verts. Journal court : choix des seuils et limites, l'émulation n'étant pas un vrai téléphone. Arrêter tout serveur lancé (Portly, cache Vite dédié).
 
+## Vague 6 (19/10) — qualification des critères de sortie
+
+Le §6 du bilan liste les critères encore ouverts : matrice adaptative complète du studio après C18, premier pixel simulé à froid, jugement final Bougie/Bois/Torche, essai natif Electron des liens profonds. La vague 6 les mesure sur cette machine, sans modifier le cœur. Les corrections du cœur sont faites par l'orchestrateur, au vu des mesures.
+
+C21 et C22 mesurent le GPU et ne tournent **jamais en même temps**, ni l'un avec l'autre, ni avec un autre lot actif.
+
+## Lot C21 — Matrice adaptative du studio après C18
+
+**But.** Qualifier le critère « médiane ≥ 55 fps et p95 ≤ 20 ms en M, 1280×900 », cette fois dans le **studio** (`/`), avec le gouverneur normal, après C18.
+
+**Fichiers.**
+- `scripts/refonte/**` ;
+- `src/app/**` : uniquement un relevé opt-in, lu par Playwright, actif seulement avec `?measure=1`. Sans ce paramètre, le comportement est strictement inchangé ;
+- `docs/refonte/journal/C21.md`, `package.json` (scripts), `MANIFEST.sha256`.
+
+**Interdits** : `src/core/**` (consommer l'API publique `FlameCore`, notamment `renderParams` et les métriques déjà exposées), `electron/**`, le legacy.
+
+**À faire.**
+1. **Script `perf:studio`** :
+   - Playwright, Chrome visible, fenêtre 1280×900, DPR 1 ;
+   - sur un **build de production** servi par Portly (port libre ≥ 5200), et sur le serveur de développement 5199 en contrôle ;
+   - pour chacune des six recettes, avec `?preset=<id>&tier=M&measure=1` : 5 s de chauffe, puis 15 s de mesure rAF ; froid (profil et processus neufs) puis chaud ; deux répétitions ;
+   - par fenêtre : médiane fps, p95 et p99 de l'intervalle rAF, et l'état final du gouverneur (sous-pas, cycles de pression, `renderScale`, `raySteps`) avec son évolution ;
+   - charge système et serveurs actifs au moment de la mesure.
+2. **Scénario d'interaction** : Bois en M, outil Lance-flammes tenu 5 s au centre, puis une explosion, en mesurant les mêmes grandeurs pendant et après le geste.
+3. **Verdict par recette** : critère atteint ou non. Pour chaque échec, une cause probable mesurée avec le mode trace du banc (`core.html?trace=1`, C17) : simulation, rendu ou présentation, et paramètre du gouverneur en jeu. Recommander sans modifier le cœur.
+
+**Sortie.** Mesures brutes dans `artifacts/refonte/C21/`. Journal avec un tableau recette × froid/chaud × build/dev, et les conditions machine. Aucune comparaison causale entre campagnes. Arrêter tout serveur lancé.
+
+## Lot C22 — Premier pixel simulé à froid
+
+**But.** Mesurer **indépendamment** le délai jusqu'au premier pixel réellement simulé, par détection d'image, et non par marqueur. Le critère est « première flamme < 2 s après le premier frame ».
+
+**Fichiers.** `scripts/refonte/**`, `docs/refonte/journal/C22.md`, `package.json` (scripts), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`.
+
+**Méthode imposée.**
+- Playwright, Chrome visible, 1280×900, DPR 1, sur un build de production servi par Portly (port ≥ 5200).
+- Pour chacune des six recettes, studio `/?preset=<id>` et banc `core.html?preset=<id>` ; froid (profil et processus neufs) et chaud (rechargement du même profil) ; trois répétitions.
+- Capture **non intrusive** par CDP `Page.startScreencast`, frames horodatées.
+- L'aperçu animé de préparation est masqué **dans la mesure uniquement**, par une feuille de style injectée (`page.addStyleTag`, en début de chargement) : seul le canevas reste visible.
+- Détection :
+  - une image de référence est prise à t = 10 s, avec un masque des pixels « flamme » (seuils de luminance et de teinte chaude à calibrer et documenter) ;
+  - le premier pixel simulé est la première frame, stable sur trois frames, où au moins 20 % des pixels du masque de référence dépassent le seuil.
+  - Valider la détection sur au moins une recette : la frame retenue montre la flamme, et celle d'avant non. Joindre les deux images.
+- Temps rapportés depuis `navigationStart` et depuis le premier rAF. Comparer avec les marqueurs existants (`flame-preview:first-visible`, `flame-preview:simulation-visible`, `flame-core:bench:preview-hidden`) sans les prendre pour preuve.
+
+**À faire ensuite.** Si le critère n'est pas atteint : répartition par phase à partir des marqueurs et des horodatages disponibles (compilation des pipelines, chauffe, premier pas), et recommandation sans modification du code.
+
+**Sortie.** Frames clés et mesures brutes dans `artifacts/refonte/C22/`. Journal avec un tableau recette × studio/banc × froid/chaud (médiane et étendue) et les conditions machine. Arrêter tout serveur lancé.
+
+## Lot C23 — Planche de jugement final Bougie, Bois, Torche
+
+**But.** Donner à l'utilisateur une planche qui lui permette de juger le rendu final (critère qualitatif du §5) : base bleue, pointes nettes, fumée visible.
+
+**Fichiers.** `scripts/refonte/**`, `docs/refonte/journal/C23.md`, `package.json` (scripts), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`.
+
+**À faire.**
+1. **Captures** dans le studio (`/?preset=<id>&tier=M`), caméra par défaut, 1280×900 :
+   - trois instants (4 s, 8 s, 12 s) ;
+   - une séquence de 2 s (images toutes les 100 ms) montée en WebP animé ou en bande d'images ;
+   - un recadrage serré sur la base et sur la pointe.
+   - Aussi en tier L pour Bougie, dont la flamme est petite.
+2. **Comparaison** avec les captures déjà acceptées (`artifacts/refonte/C8/studio-desktop.png`, planches C2 s'il y en a dans `artifacts/`), côte à côte, en citant leur date.
+3. **Indicateurs objectifs**, présentés comme indicateurs et non comme un jugement :
+   - fraction de pixels bleus dans la zone de base ;
+   - netteté de la pointe (gradient de luminance à la frontière supérieure) ;
+   - présence de fumée au-dessus de la flamme (pixels gris non noirs).
+   - Rappeler la remarque C2 (« Bougie sans panache visible ») et dire si elle tient toujours.
+4. **Planche HTML autonome** `artifacts/refonte/C23/planche.html` : images en chemins relatifs, une section par recette, sans dépendance externe.
+
+**Sortie.** Planche et images, et un journal qui décrit ce qui a été capturé, sans conclure à la place de l'utilisateur. Arrêter tout serveur lancé.
+
+## Lot C24 — Essai natif Electron des liens profonds
+
+**But.** Vérifier dans un vrai processus Electron ce que R4, R5 et R8 n'ont testé qu'en Node : les liens `flame-lab://` au lancement et pendant l'exécution, et les menus studio/legacy.
+
+**Fichiers.**
+- `scripts/test-electron-*.mjs` (nouveaux), `package.json` (script `desktop:native`) ;
+- `docs/refonte/journal/C24.md`, `MANIFEST.sha256` ;
+- `electron/**` : uniquement pour corriger un défaut prouvé par l'essai natif, dans un commit séparé, avec le test qui le montre.
+
+**Interdits** : `src/**`.
+
+**À faire.**
+1. Playwright `_electron.launch` sur l'app, chargée soit depuis le serveur de développement (`FLAME_LAB_DEV_SERVER_URL`, serveur Portly), soit depuis le build de bureau. Documenter le choix.
+2. Cas à couvrir :
+   - lancement à froid avec un lien valide en argument (scène, recette, tier) ;
+   - lien reçu pendant l'exécution, via `open-url` émis dans le processus principal par `electronApp.evaluate` : le studio navigue vers la cible canonique ;
+   - liens invalides ou hostiles (autre hôte, paramètre hors liste blanche, schéma `javascript:`, chemin traversant) : refusés, sans navigation ;
+   - menu « Ouvrir le labo legacy » et retour au studio ;
+   - garde de navigation : origine exacte, aucun `file://` arbitraire.
+3. Captures du studio et du legacy dans Electron, dans `artifacts/refonte/C24/`.
+
+**Sortie.** `npm run desktop:native` et `npm run desktop:check` verts. Journal avec les cas couverts et non couverts (LaunchServices réel de macOS, app empaquetée signée). Arrêter tout serveur lancé.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.
@@ -484,5 +579,8 @@ Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tou
 | 2 bis | C9 | Vague 2 fusionnée et API façade (`renderFrame`, `setCameraPose`, `applyOverrides`, `setFramingOffset`). |
 | 2 ter | C10, C11, C12 | Façade : `activity`, `setObstacleMask`, `setExtraProps`. C10 et C11 touchent tous deux `useFlameStudio.ts` : l'orchestrateur fusionne. |
 | 3 | C8 | Accord utilisateur sur le look (C2) et l'ergonomie (C3/C9). |
+| 4 | C14, C15, C16, puis C17, C18 | Objectifs ouverts du bilan au 18/10. |
+| 5 | C19, C20 | Consolidation, appareils modestes et tactile. |
+| 6 | C21 → C22, puis C23 ∥ C24 | Qualification des critères de sortie. C21 et C22 mesurent le GPU : jamais en parallèle d'un autre lot. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

@@ -1,4 +1,25 @@
 import type { GridTier } from '../core/sim/gridSpec.ts';
+import type { SceneStorage } from '../core/persistence/index.ts';
+
+/** Marks the first visit as done, even when the user never edits (no autosave). */
+export const STARTUP_TIER_KEY = 'flame-core:startup-tier:v1';
+
+function storageOrDefault(storage?: Pick<SceneStorage, 'getItem'> | Pick<SceneStorage, 'setItem'>) {
+  return storage ?? globalThis.localStorage;
+}
+
+/** Tier chosen on the first visit, or null when none was recorded or storage is unreadable. */
+export function loadStartupTier(storage?: Pick<SceneStorage, 'getItem'>): 'S' | 'M' | null {
+  try {
+    const value = (storageOrDefault(storage) as Pick<SceneStorage, 'getItem'>).getItem(STARTUP_TIER_KEY);
+    return value === 'S' || value === 'M' ? value : null;
+  } catch { return null; }
+}
+
+/** Best effort: a blocked or full storage only means detection runs again next time. */
+export function saveStartupTier(tier: 'S' | 'M', storage?: Pick<SceneStorage, 'setItem'>): void {
+  try { (storageOrDefault(storage) as Pick<SceneStorage, 'setItem'>).setItem(STARTUP_TIER_KEY, tier); } catch { /* ignored */ }
+}
 
 /** Optional, privacy-filtered hints. Unknown GPU names never imply a tier. */
 export interface StartupSignals {

@@ -13,7 +13,7 @@ import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { admitStudioScene, studioSceneUrl } from './scenes/catalogue.ts';
 import { createSceneSession } from './scenes/session.ts';
-import { detectStartupTier } from './startupTier.ts';
+import { detectStartupTier, saveStartupTier } from './startupTier.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameCore };
@@ -91,6 +91,8 @@ export function useFlameStudio() {
           const startupTier = await detectStartupTier(signal);
           signal.throwIfAborted();
           startupTierPending.current = false;
+          // Separate marker rather than an autosave: an unedited first visit stays a default scene.
+          saveStartupTier(startupTier);
           commitDocument({ ...documentRef.current, tier: startupTier }, false);
         }
         const core = await FlameCore.create({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,

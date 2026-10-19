@@ -114,9 +114,11 @@ const invoke = (node, ...args) => runInNewContext(`(${code.slice(node.start, nod
 const instances = [];
 let failDecor = false;
 let startupSelections = 0;
+const savedStartupTiers = [];
 const context = {
   createCoreHost, createSceneDocument,
   detectStartupTier: async () => { startupSelections++; return 'S'; },
+  saveStartupTier: (tier) => { savedStartupTiers.push(tier); },
   // Normalise VM-realm object prototypes before the strict document validator.
   validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
   FlameCore: { create: async (options) => {
@@ -164,6 +166,7 @@ await tick();
 let studioCore = instances.at(-1);
 assert.equal(context.documentRef.current.tier, 'S', 'first-visit tier chosen before creating the core');
 assert.equal(startupSelections, 1);
+assert.deepEqual(savedStartupTiers, ['S'], 'first-visit choice recorded apart from the autosave');
 assert.equal(studioCore.isRunning, true, 'initial startup runs by default');
 assert.equal(studioCore.isPaused, false);
 studioCore.emitMetrics(0.1);

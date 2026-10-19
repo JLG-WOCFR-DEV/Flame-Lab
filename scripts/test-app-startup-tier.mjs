@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseStartupTier, detectStartupTier } from '../src/app/startupTier.ts';
+import { chooseStartupTier, detectStartupTier, loadStartupTier, saveStartupTier, STARTUP_TIER_KEY } from '../src/app/startupTier.ts';
 import { readStudioScene } from '../src/app/startupScene.ts';
 import { createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
 
@@ -49,6 +49,22 @@ test('automatic tier applies only without a link, autosave or explicit tier quer
   const link = readStudioScene(createShareUrl(saved, base), empty);
   assert.equal(link.startupTierEligible, false);
   assert.deepEqual(link.document, saved);
+  // The first-visit choice is recorded apart from the autosave and reused, not re-detected.
+  const store = new Map();
+  const memory = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  saveStartupTier('S', memory);
+  assert.equal(store.get(STARTUP_TIER_KEY), 'S');
+  assert.equal(loadStartupTier(memory), 'S');
+  const second = readStudioScene(`${base}?preset=torche`, memory);
+  assert.equal(second.startupTierEligible, false);
+  assert.equal(second.document.tier, 'S');
+  assert.equal(second.document.preset, 'torche');
+  assert.equal(readStudioScene(`${base}?tier=L`, memory).document.tier, 'L', 'explicit tier wins');
+  store.set(STARTUP_TIER_KEY, 'XL');
+  assert.equal(loadStartupTier(memory), null, 'only S/M are recorded choices');
+  assert.equal(readStudioScene(base, memory).startupTierEligible, true);
+  assert.equal(loadStartupTier({ getItem() { throw new Error('denied'); } }), null);
+  assert.doesNotThrow(() => saveStartupTier('M', { setItem() { throw new Error('quota'); } }));
   for (const result of [readStudioScene(`${base}#bad`, empty), readStudioScene(base, { getItem: () => '{' }),
     readStudioScene(base, { getItem() { throw new Error('denied'); } })]) {
     assert.equal(result.startupTierEligible, false, 'unreadable existing data is not a first visit');

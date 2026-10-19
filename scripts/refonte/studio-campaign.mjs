@@ -47,8 +47,9 @@ function conditions() {
     cpuProcesses: optional('ps', ['-A', '-o', 'pid,pcpu,pmem,comm', '-r']), thermal: optional('pmset', ['-g', 'therm']) };
 }
 async function source(cwd = ROOT) {
-  const files = command('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src/core', 'src/app', 'src/core-app',
-    'scripts/refonte', 'index.html', 'core.html', 'vite.config.ts', 'package.json', 'package-lock.json'], cwd).split('\n').filter(Boolean);
+  // All of src/ and public/: the studio imports shared modules outside src/core and src/app (blackbody, audio…).
+  const files = command('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'src', 'public',
+    'scripts/refonte', 'index.html', 'core.html', 'vite.config.ts', 'tsconfig.json', 'package.json', 'package-lock.json'], cwd).split('\n').filter(Boolean);
   const hashes = {};
   for (const file of files) hashes[file] = hash(await readFile(join(cwd, file)));
   return { root: cwd, commit: command('git', ['rev-parse', 'HEAD'], cwd), status: command('git', ['status', '--short'], cwd), hashes };

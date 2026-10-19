@@ -223,6 +223,7 @@ async function main() {
     `Le port ${base.port} doit servir l’aperçu de production C22 (node scripts/refonte/serve-first-pixel.mjs) de cette copie.`);
   await readFile(join(ROOT, 'dist/index.html')); // Preview serves dist/: refuse a missing build.
   assert.deepEqual(competitors(initial), [], 'Autre serveur Flame actif.');
+  await mkdir(resolve(out, '..'), { recursive: true }); // artifacts/ is ignored: absent on a clean checkout.
   await mkdir(out); // Refuse to overwrite a campaign.
   const report = { method: 'flame-core-c22-screencast-first-simulated-pixel-v1', startedAt: new Date().toISOString(),
     commit: command('git', ['rev-parse', 'HEAD']), branch: command('git', ['branch', '--show-current']),

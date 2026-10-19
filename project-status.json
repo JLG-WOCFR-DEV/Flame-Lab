@@ -16,8 +16,8 @@
       "effects": "visual",
       "perFrameReadback": false,
       "consolidatedOn": "2026-10-19",
-      "integratedLots": ["C1-C18", "R1-R8"],
-      "documentation": "docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre",
+      "integratedLots": ["C1-C27", "R1-R8"],
+      "documentation": "docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25",
       "lotIndex": "docs/README.md#journaux-des-lots",
       "reviewPullRequest": {
         "number": 1,
@@ -27,13 +27,11 @@
         "verifiedOn": "2026-10-19",
         "briefStateSuperseded": "open"
       },
-      "exitCriteriaStatus": "partially-measured-see-documentation",
-      "measurementScope": "Shared Apple M4; C15 preview startup observed below 2 seconds, simulated first pixel not independently measured; C18 targeted M fixed-quality p95 measurements do not requalify the full adaptive studio.",
+      "exitCriteriaStatus": "met-on-shared-apple-m4-see-documentation",
+      "measurementScope": "Shared Apple M4, Chrome/WebGPU, 1280x900 DPR 1. C21: studio adaptive matrix 6/6 recipes, 48/48 windows at 59.88 fps median and p95 17.4-18.7 ms. C22: image-detected simulated first pixel below 2 s for 72/72 runs (before C25). C25/C27: Bois and Torche retuned and remeasured; Bois 12/12 below 2 s (1535-1792 ms after first rAF), studio p95 <= 18.7 ms. C23/C25: Bougie/Bois/Torche approved by the user on 2026-10-19. C24: Electron deep links 19/19 natively.",
       "remainingQualification": [
-        "independent cold simulated-first-pixel measurement",
-        "full adaptive studio performance matrix after C18",
-        "final user visual review of Bougie, Bois and Torche after C14-C18",
-        "other hardware/browsers and real mobile devices"
+        "other hardware/browsers and real mobile devices",
+        "user review of Bois after the C27 ignition retuning (8-12 s look kept close to C25, not re-reviewed)"
       ]
     },
     "Volume3D": {

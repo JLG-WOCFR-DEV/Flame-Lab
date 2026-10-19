@@ -543,6 +543,31 @@ C21 et C22 mesurent le GPU et ne tournent **jamais en même temps**, ni l'un ave
 
 **Sortie.** `npm run desktop:native` et `npm run desktop:check` verts. Journal avec les cas couverts et non couverts (LaunchServices réel de macOS, app empaquetée signée). Arrêter tout serveur lancé.
 
+## Lot C26 — Version 0.7.0-alpha.1
+
+**Accord utilisateur (19/10, en chat)** : « Oui, le rendu de Bois et Torche me convient : clos le critère qualitatif, remesure vite les perfs de ces deux recettes, puis prépare la 0.7.0-alpha.1. »
+
+**But.** Faire de `0.7.0-alpha.1` la version **active** du dépôt. Le produit par défaut est Flame Core v2 ; le legacy reste gelé sous `legacy.html`.
+
+**Fichiers (périmètre par règle ; remplace la règle commune n° 2 pour ce lot).**
+- **Autorisé** : la source de version et tout ce qui l'impose ou l'affiche comme version **courante** :
+  - `package.json`, `package-lock.json` (champ version racine seulement), `src/version.ts` ;
+  - `scripts/check-package-policy.mjs`, `scripts/check-doc-contracts.mjs` : constante de version active seulement, sans affaiblir un contrat ;
+  - `project-status.json`, `AGENTS.md` (« État du projet »), `START_HERE.md`, `README.md`, `VALIDATION.md` (en-tête), `docs/README.md`, `docs/ROADMAP_ACTIVE.md`, `CHANGELOG.md` (nouvelle entrée en tête) ;
+  - `docs/refonte/journal/C26.md`, `MANIFEST.sha256`.
+- **Interdit**, sauf si un test échoue à cause du changement (le dire alors dans le rapport) : les données et preuves **historiques** qui enregistrent la version qui les a produites. Par exemple `public/effect-library/sidecar.json`, `public/integration-example/**`, `public/interaction-vfx/**`, les fixtures de `scripts/fixtures/**`, les versions attendues de `scripts/test-diagnostic-bundle.mjs`, les userAgents relevés dans `project-status.json`, les journaux et `docs/history/**`.
+- Les titres des tranches legacy (« Tranche active 0.6.6-alpha.3 — … » dans `AGENTS.md`, contrats associés) gardent leur nom : ce sont des identifiants de tranche du legacy. Les requalifier en « tranche legacy » si nécessaire, sans les renommer.
+- Le code d'exécution du cœur, du studio et du legacy n'est pas modifié (`src/**` hors `src/version.ts`).
+
+**À faire.**
+1. Inventorier toutes les occurrences de `0.6.6-alpha.3` (`git grep`). Classer chacune : version courante (à changer) ou donnée historique (à garder), dans un tableau du journal.
+2. Appliquer `0.7.0-alpha.1` aux occurrences courantes. La proposition « proposée, non appliquée » devient « active depuis le 19/10, après accord utilisateur ».
+3. Entrée `CHANGELOG.md` en tête, « 19 octobre 2026 — 0.7.0-alpha.1, Flame Core v2 par défaut » : un paragraphe court qui renvoie au bilan §6 et aux journaux C21 à C25, sans chiffre non sourcé.
+4. Vérifier que les lecteurs legacy acceptent encore les documents et bundles produits en `0.6.6-alpha.3` (tests existants de persistance et de bundle verts).
+5. `npm run validate:project`, `npm run build`, `npm run typecheck`, `npm run desktop:check`, `node scripts/check-manifest.mjs` : verts.
+
+**Sortie.** Version active `0.7.0-alpha.1`, données historiques intactes, journal C26 avec le tableau de classement. Pas de tag git ni de publication.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.

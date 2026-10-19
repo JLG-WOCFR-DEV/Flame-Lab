@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "vite",
     "dev:core": "npm run dev -- --open /core.html",
+    "perf:studio": "node scripts/refonte/studio-campaign.mjs",
+    "perf:studio:check": "node scripts/refonte/test-studio.mjs",
     "test:core": "npm run core:check",
     "check": "npm run validate:project",
     "build": "npm run validate:static && npm run package:check && tsc --noEmit && vite build",

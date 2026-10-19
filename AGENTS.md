@@ -13,8 +13,8 @@ et le premier pixel simulé à froid ne sont pas requalifiés par C18.
 
 La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est **fusionnée**
 depuis le 18 octobre à 19:56:14 UTC, état vérifié le 19 octobre. Le brief C19
-la disait encore ouverte. Version proposée : `0.7.0-alpha.1`, **non appliquée** ;
-version active : `0.6.6-alpha.3`.
+la disait encore ouverte. Version active : `0.7.0-alpha.1` depuis le
+19 octobre 2026, après accord utilisateur ([C26](docs/refonte/journal/C26.md)).
 
 Le legacy est **gelé** sous `legacy.html` (`src/main.tsx`) : Volume3D alpha,
 Planar2D et études liquides ; ses invariants et gates restent valables pour lui.

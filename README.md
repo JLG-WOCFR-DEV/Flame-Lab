@@ -52,7 +52,8 @@ persistance et d'obstacles. [`src/core-app/`](src/core-app/) porte le banc ;
 Le legacy (`src/volume`, `src/simulation`, `src/components`…) reste gelé et
 conserve Volume3D, Planar2D et les études de liquides sous `legacy.html`.
 Le studio est désormais le défaut, après accord utilisateur et fusion de C13.
-Version active : `0.6.6-alpha.3` ; proposition **non appliquée** : `0.7.0-alpha.1`.
+Version active : `0.7.0-alpha.1` depuis le 19 octobre 2026, après accord utilisateur
+([C26](docs/refonte/journal/C26.md)).
 Les lots C1–C18 et R1–R8 sont intégrés. La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1)
 est **fusionnée depuis le 18 octobre 2026**, état vérifié le 19 octobre ;
 la mention « ouverte » du brief C19 est dépassée.

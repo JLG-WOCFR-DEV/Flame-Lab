@@ -1,5 +1,10 @@
 # Union booléenne des surfaces coplanaires — `0.6.6-alpha.3`
 
+> Repère [C26](refonte/journal/C26.md), 19 octobre 2026 : version produit active
+> **`0.7.0-alpha.1`**, après accord utilisateur. Le contenu legacy ci-dessous
+> conserve ses versions, preuves et limites d’origine ; il ne qualifie pas
+> le studio Flame Core v2.
+
 ## Objectif
 
 Les fractions de faces géométriques ne doivent pas dépendre du nombre de triangles ni compter plusieurs fois deux surfaces coplanaires qui se recouvrent. Le constructeur actif utilise désormais :

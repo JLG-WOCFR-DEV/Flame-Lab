@@ -1,5 +1,10 @@
 # Diagnostic runtime du RHS GPU des petites cellules — `0.6.6-alpha.3`
 
+> Repère [C26](refonte/journal/C26.md), 19 octobre 2026 : version produit active
+> **`0.7.0-alpha.1`**, après accord utilisateur. Le contenu legacy ci-dessous
+> conserve ses versions, preuves et limites d’origine ; il ne qualifie pas
+> le studio Flame Core v2.
+
 ## Objet
 
 Ce jalon ajoute un diagnostic **explicitement déclenché par l’utilisateur** pour comparer, à partir du même état de vitesse pré-projection, les deux opérateurs actuellement disponibles dans Volume3D :

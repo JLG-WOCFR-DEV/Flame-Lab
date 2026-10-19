@@ -1,8 +1,8 @@
 # Roadmap active — Flame Lab
 
-Version active : `0.6.6-alpha.3`. Produit par défaut : **studio Flame Core v2**, après accord utilisateur et fusion C13. [Bascule C8](./refonte/journal/C8.md). Le legacy est gelé sous `legacy.html`.
+Version active : `0.7.0-alpha.1`. Produit par défaut : **studio Flame Core v2**, après accord utilisateur et fusion C13. [Bascule C8](./refonte/journal/C8.md). Le legacy est gelé sous `legacy.html`.
 
-Version proposée : `0.7.0-alpha.1`, non appliquée. Commits locaux sans push ni GitHub Action.
+Version active depuis le 19 octobre 2026, après accord utilisateur : [C26](./refonte/journal/C26.md). Commits locaux sans push ni GitHub Action.
 
 ## Livraison historique du legacy au 17 octobre
 
@@ -17,7 +17,7 @@ Version proposée : `0.7.0-alpha.1`, non appliquée. Commits locaux sans push ni
 
 Les preuves courantes, refus et rollbacks sont dans [les notes du plan](./journal/PLAN_CODEX_2.3_COEURS_CHAUDS.md) et `project-status.json.validation`. Les archives détaillées restent [consultables](./history/ROADMAP_AVANT_SYNTHESE_2026_10_17.md) ; elles ne qualifient aucun build ultérieur. Les mesures locales portent la mention « machine partagée » et ne donnent pas un coût GPU causal isolé.
 
-La proposition legacy `0.6.7-alpha.1` (« look et jouets ») reste historique. La proposition produit courante est `0.7.0-alpha.1`, sans changement automatique de version.
+La proposition legacy `0.6.7-alpha.1` (« look et jouets ») reste historique. La version produit courante est `0.7.0-alpha.1`, activée après accord utilisateur.
 
 ## Socle et gates conservés
 

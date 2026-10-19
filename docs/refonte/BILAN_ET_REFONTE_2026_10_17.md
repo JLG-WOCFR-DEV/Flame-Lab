@@ -162,7 +162,7 @@ proposée et non appliquée**. C19 ne change ni version ni runtime.
 | --- | --- | --- |
 | Première flamme < 2 s après le premier frame, shaders derrière un aperçu | **Atteint pour l’aperçu visuel animé dans C15 ; non garanti pour la flamme simulée.** La mesure indépendante du premier pixel simulé reste non réalisée. | [C1](journal/C1.md) : premier rAF → retrait d’aperçu **10 921,60 ms** lors de la première compilation, **1 603,60 ms** dans une session ultérieure ; marqueur UI/soumission, pas détection de pixel. [C15](journal/C15.md) : aperçu décodé + deux rAF depuis la navigation, **139–793 ms à froid**, **141–353 ms à chaud**, six recettes × banc/studio × deux passages ; Bois en build produit **261 ms banc / 455 ms studio à froid**. Cet atlas historique illustratif ne représente pas le rendu simulé Core v2. |
 | M de référence 64×128×64, 1280×900 : médiane ≥ 55 fps et p95 ≤ 20 ms | **Mesuré, partiellement atteint ; pas de validation globale du studio adaptatif après C18.** Les campagnes ne sont pas interchangeables. | [C12](journal/C12.md) : **3/12 fenêtres M sous 55 fps**, **9/12 au-dessus de 20 ms**. [C16](journal/C16.md) : **5/6 fenêtres après modification au-dessus de 20 ms**, sans gain causal démontré. [C17](journal/C17.md), défaut Bois à l’échelle 0,5 : **59,88 fps**, p95 **18,60 / 18,70 ms** froid/chaud ; l’avant était déjà sous 20 ms dans cette paire. [C18](journal/C18.md), qualité figée, skip actif : p95 **17,7 ms** dans les deux tours de Bois, Torche et Lance-flammes ; médiane ≥55 et matrice adaptative complète non requalifiées ensemble dans le journal C18. |
-| Bougie, Bois, Torche : base bleue, pointes nettes, fumée visible, planche avant/après jugée par l’utilisateur | **Critère qualitatif : non mesuré numériquement et non revalidé intégralement après C14–C18.** L’accord esthétique antérieur ne vaut pas une nouvelle revue de tous ces attributs. | [C8](journal/C8.md) consigne l’accord utilisateur du 17 octobre sur le look et le studio ; [C2](journal/C2.md) fournit les planches et signale une Bougie sans panache visible. [C14](journal/C14.md) relit les trois recettes, avec baisse du grain de **60,8–67,2 %** sur champs figés. [C18](journal/C18.md) relit Bois/Torche/Lance : différence RGB moyenne skip 0/1 **0,000047164–0,000248264 code**, maximum **1 code**. Ces comparaisons ciblées ne constituent pas le jugement utilisateur demandé sur le rendu final des trois recettes. |
+| Bougie, Bois, Torche : base bleue, pointes nettes, fumée visible, planche avant/après jugée par l’utilisateur | **Atteint le 19 octobre, par jugement de l’utilisateur** sur la planche C23 puis sur la retouche C25. Critère qualitatif : aucun indicateur chiffré ne le remplace. | [C23](journal/C23.md) : planche Bougie M/L, Bois, Torche. L’utilisateur demande alors de recadrer Bois et de donner à Torche une base bleue et des langues plus nettes. [C25](journal/C25.md) : Bois sous le plafond de son domaine, Torche à liseré bleu et pointe dessinée, planche refaite ; accord : « le rendu de Bois et Torche me convient ». Bougie garde une flamme sans panache visible (remarque C2), acceptée telle quelle. |
 | Cœur sans `any` hors alias TSL ; `validate:project` vert ; tests dans `core:check` | **Contrôlé sur les sources et par les commandes CPU ; aucune certification GPU déduite.** | [C14](journal/C14.md), [C15](journal/C15.md), [C16](journal/C16.md), [C17](journal/C17.md) et [C18](journal/C18.md) déclarent `core:check`, `typecheck` et la validation finale **PASS**. [C19](journal/C19.md) consigne les contrôles de l’arbre consolidé et le relevé des seuls alias TSL `Node = any`, sans `@ts-nocheck`. |
 
 ### Conditions de mesure à conserver
@@ -204,9 +204,24 @@ couvrent notamment pause/reset, navigation et liens profonds `flame-lab://`.
 Leur [synthèse rétrospective](journal/LOTS_SANS_JOURNAL_2026_10_19.md) conserve
 les limites des rapports, dont l’absence d’essai natif Electron pour R8.
 
-Restent ouverts : mesure indépendante du premier pixel simulé à froid,
-matrice complète du studio adaptatif après C18, jugement utilisateur final
-Bougie/Bois/Torche, autres matériels/navigateurs et qualification mobile réelle.
+Restent ouverts au 19 octobre : autres matériels/navigateurs et qualification
+mobile réelle. Le premier pixel simulé (C22), la matrice du studio adaptatif
+(C21) et le jugement Bougie/Bois/Torche (C23, C25) sont qualifiés sur cette
+machine ; voir la section suivante.
 C19 ne produit aucune nouvelle mesure navigateur ou GPU. Les gates
 Windows/NVIDIA et le couplage causal historique R6/R7 restent propres au legacy,
 sans bloquer Flame Core v2 ni désigner les correctifs R6/R7 de la refonte.
+
+## 7. Qualification du 19 octobre (vague 6 et C25)
+
+Mesures sur le Mac M4 partagé, aux conditions décrites dans chaque journal ;
+elles ne valent pas pour d’autres matériels.
+
+| Critère du §5 | Statut | Preuve |
+| --- | --- | --- |
+| Première flamme < 2 s | **Atteint pour 5 recettes sur 6 selon la règle C22 ; Bois ne passe plus cette règle après C25.** | [C22](journal/C22.md) : 72/72 sous 2 s avant C25, 278–1 067 ms après le premier rAF. [C25](journal/C25.md) : Torche 325–655 ms ; Bois 2 304–3 450 ms selon la règle, mais flammes visibles sur les bûches dès 0,6–0,7 s : la flamme, plus courte, met plus longtemps à atteindre sa hauteur. |
+| M, 1280×900 : médiane ≥ 55 fps, p95 ≤ 20 ms (studio, gouverneur normal) | **Atteint pour les six recettes.** | [C21](journal/C21.md) : 48/48 fenêtres, 59,88 fps, p95 17,4–18,7 ms. [C25](journal/C25.md) : Bois et Torche retouchés, 8/8, p95 17,4–17,7 ms. |
+| Bougie, Bois, Torche jugés par l’utilisateur | **Atteint** (accord du 19 octobre). | [C23](journal/C23.md), [C25](journal/C25.md). |
+| Cœur typé, `validate:project` vert, tests dans `core:check` | **Atteint** sur les sources et les tests CPU. | Journaux C21 à C25. |
+| Liens profonds Electron (R4, R5, R8) | **Vérifié en natif**, 19/19 cas. | [C24](journal/C24.md). |
+

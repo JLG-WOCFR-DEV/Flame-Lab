@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { installStudioSampler, intervalStatistics, summarizeStudio } from './studio-measurement.mjs';
-import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
-import { existsSync, writeFileSync } from 'node:fs';
+import { acquireCampaignLock, competingFlameServers, reclaimStaleLock } from './flame-server-guard.mjs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,4 +56,15 @@ assert.throws(() => acquireCampaignLock('second', lock), /déjà active/);
 release(); assert.equal(existsSync(lock), false);
 writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 12345, label: 'mort', at: 'x' })); // Dead holder is reclaimed.
 acquireCampaignLock('reprise', lock)(); assert.equal(existsSync(lock), false);
+// Reclaiming never deletes a lock that a new owner took after the stale read.
+writeFileSync(lock, 'nouveau');
+assert.equal(reclaimStaleLock(lock, 'ancien'), false);
+assert.equal(readFileSync(lock, 'utf8'), 'nouveau');
+writeFileSync(`${lock}.reclaim`, '1'); // Another reclaimer is active: back off.
+assert.equal(reclaimStaleLock(lock, 'nouveau'), false); assert.equal(existsSync(lock), true);
+unlinkSync(`${lock}.reclaim`);
+assert.equal(reclaimStaleLock(lock, 'nouveau'), true); assert.equal(existsSync(lock), false);
+assert.equal(existsSync(`${lock}.reclaim`), false);
+writeFileSync(lock, ''); // Being written by a new owner: not stale yet.
+assert.throws(() => acquireCampaignLock('pendant', lock), /en cours d’écriture/); unlinkSync(lock);
 console.log('studio:check PASS (opt-in inerte, quantiles, stalls conservés, deux seuils, visibilité, progression et couverture du cœur, garde des serveurs concurrents, verrou de campagne).');

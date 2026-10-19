@@ -16,6 +16,7 @@ const ROOT = resolve(import.meta.dirname, '../..');
 const PRESETS = ['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee'];
 const VIEWPORT = { width: 1280, height: 900 };
 const PROJECT = 'Flame Core C21', SERVER = `${PROJECT}/production`;
+const PRODUCTION_COMMAND = 'node scripts/refonte/serve-studio.mjs';
 const ARGS = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'];
 const { values } = parseArgs({ options: {
   port: { type: 'string', default: '5241' }, 'dev-url': { type: 'string', default: 'http://localhost:5199' },
@@ -74,12 +75,15 @@ async function startProduction(port, out, onStarted) {
   else command('portly', ['add-project', '--name', PROJECT, '--path', ROOT, '--json']);
   const registered = existing?.servers.find((s) => s.name === 'production');
   assert.ok(!registered || registered.port === port, 'Port déjà configuré différemment.');
+  // Passes are labelled "build" with dist/ hashes: a reused server must be this campaign's dist/ preview.
+  assert.ok(!registered || registered.command?.trim() === PRODUCTION_COMMAND,
+    `Serveur ${SERVER} enregistré avec une autre commande (${registered?.command}) : attendu ${PRODUCTION_COMMAND}.`);
   if (!registered || registered.state !== 'running') {
     const occupied = command('portly', ['port', String(port), '--json']);
     await writeFile(join(out, 'port-before.json'), occupied + '\n');
     // Portly itself refuses to start on a conflicting listener.
     if (!registered) command('portly', ['add-server', '--project', PROJECT, '--name', 'production', '--command',
-      'node scripts/refonte/serve-studio.mjs', '--port', String(port), '--json']);
+      PRODUCTION_COMMAND, '--port', String(port), '--json']);
     command('portly', ['start', SERVER, '--json']);
     onStarted();
   }

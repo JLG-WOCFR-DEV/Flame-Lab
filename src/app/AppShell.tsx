@@ -1,7 +1,7 @@
 import { KeyboardHelp } from './KeyboardHelp.tsx';
 import { createGridSpec, GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { TOOLS } from '../core/tools.ts';
-import { ExpertDrawer } from './ExpertDrawer.tsx';
+import { DeferredExpertDrawer } from './DeferredExpertDrawer.tsx';
 import { Icon } from './Icon.tsx';
 import { PresetBar } from './PresetBar.tsx';
 import { ToolDock } from './ToolDock.tsx';
@@ -52,6 +52,6 @@ export function AppShell() {
       <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
     </div>
     {helpOpen && <KeyboardHelp open shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
-    <ExpertDrawer open={expertOpen} disabled={!ready} values={values} onChange={changeParameter} onClose={closeExpert} onReset={() => { void rebuild(presetId, tier, true); }} />
+    <DeferredExpertDrawer open={expertOpen} disabled={!ready} values={values} onChange={changeParameter} onClose={closeExpert} onReset={() => { void rebuild(presetId, tier, true); }} />
   </main>;
 }

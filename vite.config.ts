@@ -22,15 +22,16 @@ export default defineConfig({
   },
   build: {
     target: 'es2023',
-    // three/webgpu + tsl + addons dominate the payload; isolating them keeps
-    // the vendor chunk byte-stable across app releases (better HTTP caching)
-    // and stops app edits from re-downloading the renderer.
+    // Keep the renderer shared, without pulling optional/legacy addons into
+    // every studio visit. Other addons follow their actual import boundaries.
     rollupOptions: {
       // Relative to config.root, including when the provenance tests supply a fixture root.
       input: { index: 'index.html', legacy: 'legacy.html', core: 'core.html', next: 'next.html' },
       output: {
         manualChunks(id: string) {
-          if (id.includes('node_modules/three/')) return 'vendor-three';
+          if (id.includes('node_modules/three/build/')
+            || id.includes('node_modules/three/examples/jsm/controls/OrbitControls.js')
+            || id.includes('node_modules/three/examples/jsm/tsl/display/BloomNode.js')) return 'vendor-three';
           return undefined;
         },
       },

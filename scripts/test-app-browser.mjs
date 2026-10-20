@@ -96,6 +96,8 @@ try {
   assert.equal(await page.evaluate(() => window.appInputs.at(-1).active), false);
   await page.mouse.up();
   report.checks.push('Seven shortcuts, world picking, held pointer, release aim, keyboard aiming and Space');
+  // Recipe defaults come from the live core, so retuned recipes do not break the reset check.
+  const recipeDefaults = await page.evaluate(() => ({ buoyancy: window.__FLAME_CORE__.flow.buoyancy, burnRate: window.__FLAME_CORE__.combustion.burnRate }));
   await page.getByRole('button', { name: 'Expert', exact: true }).click();
   assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), true);
   await page.getByRole('button', { name: 'Flux', exact: true }).click();
@@ -106,13 +108,14 @@ try {
   await page.getByRole('slider', { name: 'Luminosité', exact: true }).fill('3');
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.renderParams.exposure), 3);
   await page.getByRole('button', { name: 'Combustion', exact: true }).click();
-  await page.getByRole('slider', { name: 'Vitesse de réaction visuelle', exact: true }).fill('20');
-  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.burnRate), 20);
+  const editedBurnRate = recipeDefaults.burnRate === 30 ? 31 : 30; // Always differs from the default.
+  await page.getByRole('slider', { name: 'Vitesse de réaction visuelle', exact: true }).fill(String(editedBurnRate));
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.burnRate), editedBurnRate);
   await page.screenshot({ path: resolve(out, 'desktop-expert-1280x900.png') });
   await page.getByRole('button', { name: 'Réinitialiser la recette' }).click();
   await ready();
-  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.flow.buoyancy), 5.5);
-  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.burnRate), 12);
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.flow.buoyancy), recipeDefaults.buoyancy);
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.burnRate), recipeDefaults.burnRate);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), false);
   assert.equal(await page.getByRole('button', { name: 'Expert', exact: true }).evaluate((button) => button === document.activeElement), true);

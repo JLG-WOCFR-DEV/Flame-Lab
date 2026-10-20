@@ -13,6 +13,7 @@ import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { admitStudioScene, studioSceneUrl } from './scenes/catalogue.ts';
 import { createSceneSession } from './scenes/session.ts';
+import { detectStartupTier, saveStartupTier } from './startupTier.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameCore };
@@ -22,12 +23,13 @@ export function useFlameStudio() {
   const [initial] = useState(() => {
     const saved = readStudioScene(location.href);
     const admitted = admitStudioScene(location.href, saved.document);
-    return { ...admitted, message: [saved.message, admitted.message].filter(Boolean).join(' ') };
+    return { ...admitted, startupTierEligible: saved.startupTierEligible, message: [saved.message, admitted.message].filter(Boolean).join(' ') };
   });
   const [sceneDocument, setSceneDocument] = useState(initial.document);
   const [preparationPreset, setPreparationPreset] = useState(initial.document.preset);
   const [notice, setNotice] = useState(initial.message);
   const documentRef = useRef(sceneDocument);
+  const startupTierPending = useRef(initial.startupTierEligible);
   const studioSceneRef = useRef(initial.scene);
   const decorRef = useRef<ReturnType<typeof createSceneSession> | null>(null);
   const decorReadyRef = useRef(false);
@@ -85,6 +87,14 @@ export function useFlameStudio() {
     // and in-flight rebuilds before a subsequent StrictMode mount can create.
     const host = createCoreHost(
       async (signal) => {
+        if (startupTierPending.current) {
+          const startupTier = await detectStartupTier(signal);
+          signal.throwIfAborted();
+          startupTierPending.current = false;
+          // Separate marker rather than an autosave: an unedited first visit stays a default scene.
+          saveStartupTier(startupTier);
+          commitDocument({ ...documentRef.current, tier: startupTier }, false);
+        }
         const core = await FlameCore.create({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
           signal, onDeviceLost: (message) => fail(new Error(message)) });
         if (pausedRef.current) core.setPaused(true);

@@ -43,7 +43,7 @@ export function AppShell() {
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef}>
-      <p id="viewport-help" className="tool-help">{tool === 'none' ? 'Glissez pour explorer · pincez ou faites défiler pour zoomer' : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'cliquez pour un tir' : 'maintenez dans la scène'}`}<span>Clavier : 1–7 · Tab vers la scène · flèches pour viser · Espace pour agir</span></p>
+      <p id="viewport-help" className="tool-help">{tool === 'none' ? 'Glissez pour explorer · pincez ou faites défiler pour zoomer' : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'appuyez pour un tir visuel' : 'maintenez dans la scène'}`}<span>Clavier : 1–7 · Tab vers la scène · flèches pour viser · Espace pour agir</span></p>
       <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} />
       <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
     </div>

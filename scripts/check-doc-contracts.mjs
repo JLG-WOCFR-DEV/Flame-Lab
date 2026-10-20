@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const ACTIVE_VERSION = '0.6.6-alpha.3';
+const ACTIVE_VERSION = '0.7.0-alpha.1';
 const PROJECT_STATUS_SCHEMA = 21;
 const RUNTIME_REPORT_SCHEMA = 25;
 const SCENE_DOCUMENT_SCHEMA = 11;

@@ -1,10 +1,32 @@
-# START HERE — Flame Lab 0.6.6-alpha.3
+# START HERE — Flame Lab 0.7.0-alpha.1
 
 Ce dépôt est la source de développement active. Les anciens handoffs placés dans `archive/` sont historiques et non normatifs.
 
 La priorité produit est la refonte **Flame Core v2**. Commencer par le
 [README courant](README.md) pour lancer le banc ou le studio avec Portly,
 puis par l'[index documentaire unique](docs/README.md).
+
+Au 20 octobre, le **studio `/` est l’entrée par défaut** ; `core.html` est le
+banc de mesure, `next.html` redirige les anciens liens de partage vers le studio
+(query/hash conservés) et `legacy.html` le labo gelé. Les liens profonds
+`flame-lab://app/index.html#flame-core-v1=…` ouvrent un document partagé dans
+l’app Electron ; [C24](docs/refonte/journal/C24.md) les vérifie en natif en
+développement. LaunchServices macOS et l’app empaquetée signée restent non qualifiés.
+
+Lire ensuite les [qualifications du bilan §7](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25)
+et l’[index C1–C28 / R1–R8](docs/README.md#journaux-des-lots). Les critères de
+sortie sont qualifiés sur le Mac M4 partagé sous Chrome (C21–C27) ; Bois n’a
+pas été rejugé par l’utilisateur après C27. [C28](docs/refonte/journal/C28.md)
+qualifie démarrage, rendu et fluidité sur Edge et WebKit Playwright, avec
+des réserves sur le délai de Bois. Firefox, Safari réel, autres matériels et
+mobile réel restent à qualifier.
+Version active **0.7.0-alpha.1** depuis le 19 octobre 2026, après accord
+utilisateur ([C26](docs/refonte/journal/C26.md)).
+La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est **fusionnée**
+depuis le 18 octobre ([C19](docs/refonte/journal/C19.md)).
+La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **ouverte**,
+état vérifié le 20 octobre avec `gh pr view 2` ([C29](docs/refonte/journal/C29.md)).
+
 La suite conserve le guide du jalon **legacy** : ses procédures, schémas et
 gates ne qualifient pas le nouveau cœur.
 

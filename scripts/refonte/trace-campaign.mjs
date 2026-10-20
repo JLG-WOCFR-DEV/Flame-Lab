@@ -9,6 +9,7 @@ import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { summarize } from './trace-analysis.mjs';
+import { acquireCampaignLock } from './flame-server-guard.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const VIEWPORT = { width: 1280, height: 900 };
@@ -84,6 +85,7 @@ function markdown(report) {
   return lines.join('\n') + '\n';
 }
 async function main() {
+  await acquireCampaignLock('perf:core:trace'); // One GPU campaign per machine; released at exit.
   const presets = values.presets.split(','), experiments = values.experiments.split(','), rounds = Number(values.rounds);
   assert.ok(presets.every((p) => ['bois', 'torche', 'lance', 'bougie'].includes(p)));
   assert.ok(experiments.every((e) => e in EXPERIMENTS) && experiments.includes('baseline'));

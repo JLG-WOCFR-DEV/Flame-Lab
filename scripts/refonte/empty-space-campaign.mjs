@@ -11,6 +11,7 @@ import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { stats, summarize } from './trace-analysis.mjs';
+import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { rangeTiming } from '../../src/core-app/traceTiming.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..'), VIEWPORT = { width: 1280, height: 900 };
@@ -143,6 +144,7 @@ function markdown(report) {
 const presets = values.presets.split(','), rounds = Number(values.rounds);
 assert.ok(presets.every((p) => ['bois', 'torche', 'lance'].includes(p)));
 assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 4);
+await acquireCampaignLock('perf:core:empty-space'); // One GPU campaign per machine; released at exit.
 const out = resolve(ROOT, values.out ?? `artifacts/refonte/C18/campaign-${Date.now()}`);
 await mkdir(out, { recursive: false });
 const report = { method: 'flame-core-empty-space-ab-ba-v1', startedAt: new Date().toISOString(), sourceBefore: await source(),

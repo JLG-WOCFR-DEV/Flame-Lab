@@ -21,16 +21,21 @@ configuration, choisir un nom de projet distinct et un port libre ≥ 5200
 ```bash
 portly port 5207 --json
 portly add-project --name "Flame Lab Core" --path "$PWD" --json
-portly add-server --project "Flame Lab Core" --name core --command 'npm run dev:core -- --host 127.0.0.1 --port "$PORT" --strictPort' --port 5207 --start --json
+portly add-server --project "Flame Lab Core" --name core \
+  --command "node --input-type=module -e 'const { createServer } = await import(\"vite\"); await (await createServer({ cacheDir: \"node_modules/.vite-\" + process.cwd().split(\"/\").at(-1), server: { host: \"127.0.0.1\", port: Number(process.env.PORT), strictPort: true } })).listen();'" \
+  --port 5207 --start --json
 portly status --json
 ```
 
 Portly fournit `PORT`. Pour un serveur déjà enregistré, utiliser
 `portly start "Flame Lab Core/core" --json`. Le serveur **Flame Lab Volume**
 sur 5199 appartient à la copie principale ; chaque worktree a son propre serveur.
+La commande utilise l’API Vite et un cache par nom de worktree (`.vite-C19`,
+par exemple), car `node_modules` est partagé. Arrêter son serveur avec
+`portly stop "Flame Lab Core/core" --json` en fin de lot.
 
-- [Banc du cœur](http://localhost:5207/core.html?preset=bois&tier=M) : `core.html`, console `window.__FLAME_CORE__`.
 - [Studio par défaut](http://localhost:5207/) : `index.html`, shell React sur Flame Core v2.
+- [Banc du cœur](http://localhost:5207/core.html?preset=bois&tier=M) : `core.html`, console `window.__FLAME_CORE__` ; diagnostic ponctuel avec `trace=1`.
 - [Labo legacy](http://localhost:5207/legacy.html) : Volume3D et Planar2D gelés.
 - `next.html` redirige vers `/` en conservant query et hash, dont les partages C6.
 
@@ -47,7 +52,13 @@ persistance et d'obstacles. [`src/core-app/`](src/core-app/) porte le banc ;
 Le legacy (`src/volume`, `src/simulation`, `src/components`…) reste gelé et
 conserve Volume3D, Planar2D et les études de liquides sous `legacy.html`.
 Le studio est désormais le défaut, après accord utilisateur et fusion de C13.
-Version active : `0.6.6-alpha.3` ; proposition **non appliquée** : `0.7.0-alpha.1`.
+Version active : `0.7.0-alpha.1` depuis le 19 octobre 2026, après accord utilisateur
+([C26](docs/refonte/journal/C26.md)).
+Les lots C1–C28 et R1–R8 sont intégrés ([index et états](docs/README.md#journaux-des-lots)).
+La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est fusionnée
+depuis le 18 octobre 2026 ([C19](docs/refonte/journal/C19.md)).
+La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **ouverte**,
+état vérifié le 20 octobre avec `gh pr view 2` ([C29](docs/refonte/journal/C29.md)).
 La gate legacy reste `0.6.6-browser-scripted-rigid-motion-campaign-validation` ;
 elle ne bloque plus le produit Flame Core v2.
 
@@ -55,6 +66,44 @@ elle ne bloque plus le produit Flame Core v2.
 le banc et l’alias de partage. Electron ouvre le studio ; le menu Fichier permet
 d’ouvrir le labo legacy puis de revenir au studio dans la même fenêtre.
 Les lanceurs de campagne Electron sélectionnent `--entry=legacy.html`.
+
+Dans le navigateur, **Partager** copie une URL HTTP avec le document dans
+`#flame-core-v1=…`. Dans l’app Electron empaquetée, il copie un lien profond
+`flame-lab://app/index.html#flame-core-v1=…`, à ouvrir avec Flame Lab.
+Les queries strictes `scene`, `preset` et `tier` sont admises ; en développement,
+un lien profond reçu est traduit vers l’origine locale autorisée en conservant
+query et fragment. [C24](docs/refonte/journal/C24.md) vérifie les liens et menus
+dans Electron natif en développement ; LaunchServices macOS et l’app empaquetée
+signée restent non qualifiés.
+
+## Performances mesurées
+
+Mesures locales sur Mac Apple M4 **partagé**, Google Chrome visible, tier M,
+1280×900, DPR 1, gouverneur normal. Les journaux donnent les versions,
+réglages et caches exacts ; « froid » signifie profil et processus neufs,
+sans purge des caches OS/pilote. Aucune comparaison causale entre campagnes.
+
+- [C21 — studio adaptatif](docs/refonte/journal/C21.md) : six recettes, build et dev, froid/chaud, **48/48 fenêtres** à **59,88 fps** médians, p95 **17,4–18,7 ms**, après 5 s de chauffe et sur 15 s de mesure. Les scénarios Lance-flammes puis Explosion sur Bois passent aussi.
+- [C22 — détection de flamme simulée](docs/refonte/journal/C22.md), avant C25 : **72/72 passages sous 2 s**, **278,2–1 066,6 ms** après le premier rAF, six recettes × studio/banc × froid/chaud. La règle détecte 20 % d’un masque chaud de référence sur trois images successives ; elle peut être postérieure au tout premier pixel lumineux. L’aperçu illustratif de [C15](docs/refonte/journal/C15.md) est masqué dans cette mesure.
+- [C25 — remesure après retouche de Bois/Torche](docs/refonte/journal/C25.md) : **8/8 fenêtres** de fluidité, **59,88 fps**, p95 **17,4–17,7 ms**. Torche reste sous 2 s (**325–655 ms**) ; Bois dépasse alors la règle C22 (**2 304–3 450 ms**).
+- [C27 — prise du feu de Bois](docs/refonte/journal/C27.md) : **12/12 passages sous 2 s**, **1 535–1 792 ms** après le premier rAF ; **4/4 fenêtres** studio à **59,88 fps**, p95 **18,3–18,7 ms**. Le rendu à 8–12 s n’a pas été rejugé par l’utilisateur depuis cette retouche ; l’accord qualitatif reste celui de C23/C25.
+
+Navigateurs mesurés sur ce même Mac :
+
+| Navigateur | Portée qualifiée et limites | Source |
+| --- | --- | --- |
+| Google Chrome 155.0.8059.82 | Six recettes en M : fluidité et délai selon la règle C22 ; remesures après retouches ci-dessus. | [C21](docs/refonte/journal/C21.md), [C22](docs/refonte/journal/C22.md), [C25](docs/refonte/journal/C25.md), [C27](docs/refonte/journal/C27.md) |
+| Microsoft Edge 153.0.4234.32 | Bois/Torche/Bougie M : démarrage, rendu, fluidité ; **59,88 fps**, p95 **17,6–17,7 ms**. Bois sous 2 s à processus neuf, mais un autre passage dépasse 2 s : délai non garanti. | [C28](docs/refonte/journal/C28.md) |
+| WebKit Playwright 26.5 (rév. 2336) | Mêmes trois recettes : démarrage, rendu, fluidité ; **58,82 fps**, p95 **18–19 ms**. Bois : **2 316,5 ms** après le premier rAF, par captures espacées. Ce moteur ne qualifie pas Safari réel. | [C28](docs/refonte/journal/C28.md) |
+| Firefox Playwright 153.0 et installé 156.0.1 | **Non qualifiés** : connexion du pilote absente ; WebGPU et produit non mesurés. | [C28](docs/refonte/journal/C28.md) |
+| Safari réel 27.0.1 | **Non qualifié** : session refusée, automatisation à distance à autoriser par l’utilisateur. | [C28](docs/refonte/journal/C28.md) |
+
+[C28](docs/refonte/journal/C28.md) vérifie aussi le message clair sans WebGPU,
+sur une origine non sécurisée dans Edge, sans exception de page. Les autres
+matériels et appareils mobiles réels restent à qualifier ; [C20](docs/refonte/journal/C20.md)
+couvre l’émulation tactile sur le GPU du Mac.
+Le [bilan §7](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25)
+reprend les critères, leurs sources et les qualifications restantes.
 
 ## Valider
 

@@ -1,5 +1,10 @@
 # Diagnostic de flux relatif à une paroi rigide mobile
 
+> Repère [C26](refonte/journal/C26.md), 19 octobre 2026 : version produit active
+> **`0.7.0-alpha.1`**, après accord utilisateur. Le contenu legacy ci-dessous
+> conserve ses versions, preuves et limites d’origine ; il ne qualifie pas
+> le studio Flame Core v2.
+
 Version active : **`0.6.6-alpha.3`**.
 
 Le mode `selected-rigid` possède maintenant un diagnostic propre aux frontières mobiles. Les anciens diagnostics de collision restent formulés dans la pose statique de référence et sont donc toujours bloqués pendant un warp rigide. Le nouveau chemin mesure explicitement la vitesse du fluide **relative à la paroi** :

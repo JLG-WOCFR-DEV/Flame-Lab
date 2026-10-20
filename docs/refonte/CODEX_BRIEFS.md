@@ -410,6 +410,217 @@ Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tou
 
 **Sortie.** Rendu GPU réduit et mesuré, images équivalentes, tests CPU du miroir (visibilité, dilatation, distance de sortie de cellule), journal avec les conditions machine. Arrêter tout serveur lancé (Portly, cache Vite dédié).
 
+## Vague 5 (19/10) — consolidation et premier contact sur tous les appareils
+
+## Lot C19 — État consolidé de la refonte
+
+**But.** Une documentation fidèle à l'état réel après C14 à C18 et R1 à R8, lisible par un humain qui découvre le projet.
+
+**Fichiers.** `docs/**` (dont `docs/refonte/BILAN_ET_REFONTE_2026_10_17.md`, section ajoutée seulement), `README.md`, `START_HERE.md`, `AGENTS.md` (section « État du projet » seulement), `project-status.json` (état de Flame Core v2), `scripts/check-doc-contracts.mjs` (seulement si un contrat l'exige, sans l'affaiblir), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`, scripts de test.
+
+**À faire.**
+1. Ajouter au bilan une section « État au 19 octobre ». Pour chaque critère de sortie de la refonte (§5 du bilan) : statut **mesuré**, avec la source (journal du lot), la valeur et les conditions (machine partagée). Sources : journaux C1, C12, C14 à C18. Ne rien inventer : un critère non mesuré est marqué tel quel.
+2. README : une section courte « Performances mesurées » qui renvoie aux journaux, et la mise à jour des entrées (studio par défaut, banc, legacy, liens profonds `flame-lab://`).
+3. `docs/README.md` : index des journaux de la refonte (C1 à C18 et R1 à R8 : une ligne par lot, avec son objet et son état).
+4. `AGENTS.md` et `project-status.json` : état court, PR #1 ouverte, version 0.7.0-alpha.1 toujours **proposée et non appliquée**.
+
+**Sortie.** `npm run docs:check` et `npm run validate:project` verts ; aucun chiffre sans source.
+
+## Lot C20 — Premier lancement adapté à l'appareil, et tactile
+
+**But.** Sur un appareil modeste ou mobile, le studio démarre fluide ; au doigt, il s'utilise sans gêne.
+
+**Fichiers.** `src/app/**`, `scripts/test-app-*.mjs`, `package.json` (scripts du lot), `docs/refonte/journal/C20.md`, `MANIFEST.sha256`. **Interdits** : `src/core/**` (consommer l'API publique `FlameCore` telle quelle), `electron/**`, le legacy.
+
+**À faire.**
+1. Tier initial : une fonction pure `chooseStartupTier()` dans `src/app/`, testée en Node. Elle prend en compte :
+   - les informations d'adaptateur WebGPU (`adapter.info`, `isFallbackAdapter`) ;
+   - `navigator.deviceMemory` si disponible ;
+   - le pointeur grossier (`matchMedia('(pointer: coarse)')`) et la taille d'écran.
+
+   Elle ne s'applique **qu'à une première visite** (sans lien partagé, sans autosave, sans `?tier=` explicite) et choisit S sur les profils modestes ou mobiles, M sinon. Le choix reste modifiable et sera sauvegardé comme aujourd'hui. Pas de détection par nom de marque de GPU sans repli neutre.
+2. Tactile :
+   - cibles d'au moins 44 px (dock d'outils, barre de recettes, actions) ;
+   - outils tenus au doigt (`pointerdown`, `pointermove` et `pointerup` sur le toucher, `touch-action` adapté sur le canvas) ;
+   - orbite à un doigt quand l'outil est « Orbite », pincement pour le zoom (vérifier le comportement d'OrbitControls) ;
+   - pas de défilement ni de zoom navigateur parasites pendant un geste.
+3. Tests : `chooseStartupTier` (tableau de cas) et un parcours Playwright en émulation mobile (`isMobile`, `hasTouch`, 390×844) : tier initial, tir d'explosion au toucher, orbite et pincement, aucun débordement de page. Captures dans `artifacts/refonte/C20/`.
+
+**Sortie.** Tests verts. Journal court : choix des seuils et limites, l'émulation n'étant pas un vrai téléphone. Arrêter tout serveur lancé (Portly, cache Vite dédié).
+
+## Vague 6 (19/10) — qualification des critères de sortie
+
+Le §6 du bilan liste les critères encore ouverts : matrice adaptative complète du studio après C18, premier pixel simulé à froid, jugement final Bougie/Bois/Torche, essai natif Electron des liens profonds. La vague 6 les mesure sur cette machine, sans modifier le cœur. Les corrections du cœur sont faites par l'orchestrateur, au vu des mesures.
+
+C21 et C22 mesurent le GPU et ne tournent **jamais en même temps**, ni l'un avec l'autre, ni avec un autre lot actif.
+
+## Lot C21 — Matrice adaptative du studio après C18
+
+**But.** Qualifier le critère « médiane ≥ 55 fps et p95 ≤ 20 ms en M, 1280×900 », cette fois dans le **studio** (`/`), avec le gouverneur normal, après C18.
+
+**Fichiers.**
+- `scripts/refonte/**` ;
+- `src/app/**` : uniquement un relevé opt-in, lu par Playwright, actif seulement avec `?measure=1`. Sans ce paramètre, le comportement est strictement inchangé ;
+- `docs/refonte/journal/C21.md`, `package.json` (scripts), `MANIFEST.sha256`.
+
+**Interdits** : `src/core/**` (consommer l'API publique `FlameCore`, notamment `renderParams` et les métriques déjà exposées), `electron/**`, le legacy.
+
+**À faire.**
+1. **Script `perf:studio`** :
+   - Playwright, Chrome visible, fenêtre 1280×900, DPR 1 ;
+   - sur un **build de production** servi par Portly (port libre ≥ 5200), et sur le serveur de développement 5199 en contrôle ;
+   - pour chacune des six recettes, avec `?preset=<id>&tier=M&measure=1` : 5 s de chauffe, puis 15 s de mesure rAF ; froid (profil et processus neufs) puis chaud ; deux répétitions ;
+   - par fenêtre : médiane fps, p95 et p99 de l'intervalle rAF, et l'état final du gouverneur (sous-pas, cycles de pression, `renderScale`, `raySteps`) avec son évolution ;
+   - charge système et serveurs actifs au moment de la mesure.
+2. **Scénario d'interaction** : Bois en M, outil Lance-flammes tenu 5 s au centre, puis une explosion, en mesurant les mêmes grandeurs pendant et après le geste.
+3. **Verdict par recette** : critère atteint ou non. Pour chaque échec, une cause probable mesurée avec le mode trace du banc (`core.html?trace=1`, C17) : simulation, rendu ou présentation, et paramètre du gouverneur en jeu. Recommander sans modifier le cœur.
+
+**Sortie.** Mesures brutes dans `artifacts/refonte/C21/`. Journal avec un tableau recette × froid/chaud × build/dev, et les conditions machine. Aucune comparaison causale entre campagnes. Arrêter tout serveur lancé.
+
+## Lot C22 — Premier pixel simulé à froid
+
+**But.** Mesurer **indépendamment** le délai jusqu'au premier pixel réellement simulé, par détection d'image, et non par marqueur. Le critère est « première flamme < 2 s après le premier frame ».
+
+**Fichiers.** `scripts/refonte/**`, `docs/refonte/journal/C22.md`, `package.json` (scripts), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`.
+
+**Méthode imposée.**
+- Playwright, Chrome visible, 1280×900, DPR 1, sur un build de production servi par Portly (port ≥ 5200).
+- Pour chacune des six recettes, studio `/?preset=<id>` et banc `core.html?preset=<id>` ; froid (profil et processus neufs) et chaud (rechargement du même profil) ; trois répétitions.
+- Capture **non intrusive** par CDP `Page.startScreencast`, frames horodatées.
+- L'aperçu animé de préparation est masqué **dans la mesure uniquement**, par une feuille de style injectée (`page.addStyleTag`, en début de chargement) : seul le canevas reste visible.
+- Détection :
+  - une image de référence est prise à t = 10 s, avec un masque des pixels « flamme » (seuils de luminance et de teinte chaude à calibrer et documenter) ;
+  - le premier pixel simulé est la première frame, stable sur trois frames, où au moins 20 % des pixels du masque de référence dépassent le seuil.
+  - Valider la détection sur au moins une recette : la frame retenue montre la flamme, et celle d'avant non. Joindre les deux images.
+- Temps rapportés depuis `navigationStart` et depuis le premier rAF. Comparer avec les marqueurs existants (`flame-preview:first-visible`, `flame-preview:simulation-visible`, `flame-core:bench:preview-hidden`) sans les prendre pour preuve.
+
+**À faire ensuite.** Si le critère n'est pas atteint : répartition par phase à partir des marqueurs et des horodatages disponibles (compilation des pipelines, chauffe, premier pas), et recommandation sans modification du code.
+
+**Sortie.** Frames clés et mesures brutes dans `artifacts/refonte/C22/`. Journal avec un tableau recette × studio/banc × froid/chaud (médiane et étendue) et les conditions machine. Arrêter tout serveur lancé.
+
+## Lot C23 — Planche de jugement final Bougie, Bois, Torche
+
+**But.** Donner à l'utilisateur une planche qui lui permette de juger le rendu final (critère qualitatif du §5) : base bleue, pointes nettes, fumée visible.
+
+**Fichiers.** `scripts/refonte/**`, `docs/refonte/journal/C23.md`, `package.json` (scripts), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`.
+
+**À faire.**
+1. **Captures** dans le studio (`/?preset=<id>&tier=M`), caméra par défaut, 1280×900 :
+   - trois instants (4 s, 8 s, 12 s) ;
+   - une séquence de 2 s (images toutes les 100 ms) montée en WebP animé ou en bande d'images ;
+   - un recadrage serré sur la base et sur la pointe.
+   - Aussi en tier L pour Bougie, dont la flamme est petite.
+2. **Comparaison** avec les captures déjà acceptées (`artifacts/refonte/C8/studio-desktop.png`, planches C2 s'il y en a dans `artifacts/`), côte à côte, en citant leur date.
+3. **Indicateurs objectifs**, présentés comme indicateurs et non comme un jugement :
+   - fraction de pixels bleus dans la zone de base ;
+   - netteté de la pointe (gradient de luminance à la frontière supérieure) ;
+   - présence de fumée au-dessus de la flamme (pixels gris non noirs).
+   - Rappeler la remarque C2 (« Bougie sans panache visible ») et dire si elle tient toujours.
+4. **Planche HTML autonome** `artifacts/refonte/C23/planche.html` : images en chemins relatifs, une section par recette, sans dépendance externe.
+
+**Sortie.** Planche et images, et un journal qui décrit ce qui a été capturé, sans conclure à la place de l'utilisateur. Arrêter tout serveur lancé.
+
+## Lot C24 — Essai natif Electron des liens profonds
+
+**But.** Vérifier dans un vrai processus Electron ce que R4, R5 et R8 n'ont testé qu'en Node : les liens `flame-lab://` au lancement et pendant l'exécution, et les menus studio/legacy.
+
+**Fichiers.**
+- `scripts/test-electron-*.mjs` (nouveaux), `package.json` (script `desktop:native`) ;
+- `docs/refonte/journal/C24.md`, `MANIFEST.sha256` ;
+- `electron/**` : uniquement pour corriger un défaut prouvé par l'essai natif, dans un commit séparé, avec le test qui le montre.
+
+**Interdits** : `src/**`.
+
+**À faire.**
+1. Playwright `_electron.launch` sur l'app, chargée soit depuis le serveur de développement (`FLAME_LAB_DEV_SERVER_URL`, serveur Portly), soit depuis le build de bureau. Documenter le choix.
+2. Cas à couvrir :
+   - lancement à froid avec un lien valide en argument (scène, recette, tier) ;
+   - lien reçu pendant l'exécution, via `open-url` émis dans le processus principal par `electronApp.evaluate` : le studio navigue vers la cible canonique ;
+   - liens invalides ou hostiles (autre hôte, paramètre hors liste blanche, schéma `javascript:`, chemin traversant) : refusés, sans navigation ;
+   - menu « Ouvrir le labo legacy » et retour au studio ;
+   - garde de navigation : origine exacte, aucun `file://` arbitraire.
+3. Captures du studio et du legacy dans Electron, dans `artifacts/refonte/C24/`.
+
+**Sortie.** `npm run desktop:native` et `npm run desktop:check` verts. Journal avec les cas couverts et non couverts (LaunchServices réel de macOS, app empaquetée signée). Arrêter tout serveur lancé.
+
+## Lot C26 — Version 0.7.0-alpha.1
+
+**Accord utilisateur (19/10, en chat)** : « Oui, le rendu de Bois et Torche me convient : clos le critère qualitatif, remesure vite les perfs de ces deux recettes, puis prépare la 0.7.0-alpha.1. »
+
+**But.** Faire de `0.7.0-alpha.1` la version **active** du dépôt. Le produit par défaut est Flame Core v2 ; le legacy reste gelé sous `legacy.html`.
+
+**Fichiers (périmètre par règle ; remplace la règle commune n° 2 pour ce lot).**
+- **Autorisé** : la source de version et tout ce qui l'impose ou l'affiche comme version **courante** :
+  - `package.json`, `package-lock.json` (champ version racine seulement), `src/version.ts` ;
+  - `scripts/check-package-policy.mjs`, `scripts/check-doc-contracts.mjs` : constante de version active seulement, sans affaiblir un contrat ;
+  - `project-status.json`, `AGENTS.md` (« État du projet »), `START_HERE.md`, `README.md`, `VALIDATION.md` (en-tête), `docs/README.md`, `docs/ROADMAP_ACTIVE.md`, `CHANGELOG.md` (nouvelle entrée en tête) ;
+  - `docs/refonte/journal/C26.md`, `MANIFEST.sha256`.
+- **Interdit**, sauf si un test échoue à cause du changement (le dire alors dans le rapport) : les données et preuves **historiques** qui enregistrent la version qui les a produites. Par exemple `public/effect-library/sidecar.json`, `public/integration-example/**`, `public/interaction-vfx/**`, les fixtures de `scripts/fixtures/**`, les versions attendues de `scripts/test-diagnostic-bundle.mjs`, les userAgents relevés dans `project-status.json`, les journaux et `docs/history/**`.
+- Les titres des tranches legacy (« Tranche active 0.6.6-alpha.3 — … » dans `AGENTS.md`, contrats associés) gardent leur nom : ce sont des identifiants de tranche du legacy. Les requalifier en « tranche legacy » si nécessaire, sans les renommer.
+- Le code d'exécution du cœur, du studio et du legacy n'est pas modifié (`src/**` hors `src/version.ts`).
+
+**À faire.**
+1. Inventorier toutes les occurrences de `0.6.6-alpha.3` (`git grep`). Classer chacune : version courante (à changer) ou donnée historique (à garder), dans un tableau du journal.
+2. Appliquer `0.7.0-alpha.1` aux occurrences courantes. La proposition « proposée, non appliquée » devient « active depuis le 19/10, après accord utilisateur ».
+3. Entrée `CHANGELOG.md` en tête, « 19 octobre 2026 — 0.7.0-alpha.1, Flame Core v2 par défaut » : un paragraphe court qui renvoie au bilan §6 et aux journaux C21 à C25, sans chiffre non sourcé.
+4. Vérifier que les lecteurs legacy acceptent encore les documents et bundles produits en `0.6.6-alpha.3` (tests existants de persistance et de bundle verts).
+5. `npm run validate:project`, `npm run build`, `npm run typecheck`, `npm run desktop:check`, `node scripts/check-manifest.mjs` : verts.
+
+**Sortie.** Version active `0.7.0-alpha.1`, données historiques intactes, journal C26 avec le tableau de classement. Pas de tag git ni de publication.
+
+## Vague 7 (20/10) — autres navigateurs et consolidation
+
+Les critères de sortie sont qualifiés sur Chrome (C21 à C27). Restent les autres navigateurs et matériels. Cette machine dispose d'Edge, de Firefox et de Safari installés, ainsi que des navigateurs Playwright (Chromium, Firefox, WebKit). C28 mesure le GPU : aucun autre lot de campagne GPU ne tourne en même temps (verrou `acquireCampaignLock`). C29 suit C28.
+
+## Lot C28 — Qualification multi-navigateurs sur macOS
+
+**But.** Savoir, navigateur par navigateur, si le studio Flame Core v2 démarre, rend la flamme et tient le critère de fluidité. Sinon, savoir ce que voit l'utilisateur et pourquoi.
+
+**Fichiers.**
+- `scripts/refonte/**` (campagne et tests) et `package.json` (scripts du lot) ;
+- `docs/refonte/journal/C28.md`, `MANIFEST.sha256` ;
+- `src/app/**` : uniquement pour corriger un défaut de compatibilité **prouvé** par la campagne (détection de fonctionnalité, message d'erreur, API absente), dans un commit séparé avec un test. Le comportement sous Chrome doit rester identique.
+
+**Interdits** : `src/core/**` (un défaut du cœur est rapporté, avec l'erreur exacte, sans correction), `electron/**`, le legacy.
+
+**À faire.**
+1. **Navigateurs**, chacun dans une fenêtre visible, 1280×900, sur le build de production servi par Portly :
+   - Microsoft Edge (Playwright `channel: 'msedge'`) ;
+   - Firefox de Playwright, puis Firefox installé si Playwright peut le piloter ;
+   - WebKit de Playwright ;
+   - Safari réel via `safaridriver`. S'il exige l'activation de l'automatisation à distance (`safaridriver --enable`, qui demande un mot de passe administrateur), **ne pas le contourner** : le dire dans le rapport comme étape à faire par l'utilisateur, et poursuivre avec les autres.
+   - Relever pour chacun : version, `navigator.gpu` présent ou non, adaptateur obtenu ou non, préférences ou drapeaux nécessaires. N'activer aucun drapeau expérimental sans le dire.
+2. **Par navigateur**, sur Bois, Torche et Bougie en M :
+   - le studio atteint-il l'état prêt ? Sinon, message affiché et erreurs console ;
+   - premier pixel simulé, par la méthode C22 si le navigateur expose un équivalent de capture ; sinon, par captures d'écran espacées, en le disant ;
+   - fluidité : médiane fps et p95 sur 15 s après 5 s de chauffe, gouverneur normal ;
+   - capture du studio à 8 s.
+3. **Sans WebGPU** (navigateur ou réglage qui ne l'expose pas) : vérifier que le studio affiche un message clair et ne plante pas. Capture.
+4. **Verdict** par navigateur : pris en charge, partiellement pris en charge (avec la limite) ou non pris en charge (avec le message montré). Pas de généralisation à d'autres versions ou machines.
+
+**Sortie.** Mesures brutes et captures dans `artifacts/refonte/C28/`. Journal avec un tableau par navigateur et les conditions machine. Arrêter tout serveur lancé (Portly, cache Vite dédié).
+
+## Lot C29 — Consolidation documentaire après C19–C28
+
+**But.** Une documentation fidèle à l'état réel après C19 à C28. Plusieurs documents décrivent encore l'état de C19 : `AGENTS.md` (« État du projet »), l'index des lots de `docs/README.md`, le README.
+
+**Fichiers.** `docs/**` (dans `BILAN_ET_REFONTE_2026_10_17.md`, uniquement les §6 et §7, et seulement pour mettre à jour un statut avec sa source), `README.md`, `START_HERE.md`, `AGENTS.md` (« État du projet » seulement), `CHANGELOG.md` (entrée en tête), `project-status.json` (état de Flame Core v2 seulement), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`, `scripts/**`.
+
+**À faire.**
+1. `AGENTS.md`, « État du projet » :
+   - lots intégrés (C1 à C28, R1 à R8) ;
+   - version active `0.7.0-alpha.1` ;
+   - PR #2 et son état réel (vérifier avec `gh pr view 2`) ;
+   - critères de sortie qualifiés sur le Mac M4 partagé (renvoi au bilan §7) ;
+   - suppression des phrases devenues fausses, comme « le premier pixel simulé à froid ne [sont] pas requalifiés par C18 ».
+2. `docs/README.md` : index des lots complété, une ligne par lot de C19 à C28 avec son objet et son état.
+3. README : section « Performances mesurées » à jour (C21, C22, C25, C27) et navigateurs qualifiés (C28).
+4. `CHANGELOG.md` : une entrée pour C27 (prise du feu de Bois) et C28.
+5. `project-status.json` : statut et liste des qualifications restantes cohérents avec le bilan §7 et C28.
+6. Ne rien inventer : toute valeur citée renvoie au journal qui la mesure.
+
+**Sortie.** `npm run docs:check` et `npm run validate:project` verts.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.
@@ -446,5 +657,9 @@ Ces lots touchent le cœur : exception explicite à la règle commune n° 3. Tou
 | 2 bis | C9 | Vague 2 fusionnée et API façade (`renderFrame`, `setCameraPose`, `applyOverrides`, `setFramingOffset`). |
 | 2 ter | C10, C11, C12 | Façade : `activity`, `setObstacleMask`, `setExtraProps`. C10 et C11 touchent tous deux `useFlameStudio.ts` : l'orchestrateur fusionne. |
 | 3 | C8 | Accord utilisateur sur le look (C2) et l'ergonomie (C3/C9). |
+| 4 | C14, C15, C16, puis C17, C18 | Objectifs ouverts du bilan au 18/10. |
+| 5 | C19, C20 | Consolidation, appareils modestes et tactile. |
+| 6 | C21 → C22, puis C23 ∥ C24 | Qualification des critères de sortie. C21 et C22 mesurent le GPU : jamais en parallèle d'un autre lot. |
+| 7 | C28 → C29 | Autres navigateurs (mesure GPU sous verrou), puis consolidation documentaire. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

@@ -113,11 +113,17 @@ const effect = hook.body.body.map((node) => node.expression)
 const invoke = (node, ...args) => runInNewContext(`(${code.slice(node.start, node.end)})`, context)(...args);
 const instances = [];
 let failDecor = false;
+let startupSelections = 0;
+const savedStartupTiers = [];
 const context = {
   createCoreHost, createSceneDocument,
+  detectStartupTier: async () => { startupSelections++; return 'S'; },
+  saveStartupTier: (tier) => { savedStartupTiers.push(tier); },
   // Normalise VM-realm object prototypes before the strict document validator.
   validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
-  FlameCore: { create: async () => {
+  FlameCore: { create: async (options) => {
+    assert.equal(options.tier, context.documentRef.current.tier);
+    if (!instances.length) assert.equal(options.tier, 'S', 'choose the startup tier before GPU creation');
     const core = fake(`studio-${instances.length}`);
     const listeners = new Set();
     Object.assign(core, {
@@ -134,6 +140,7 @@ const context = {
   documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { preset: 'bois' } },
   decorRef: { current: null }, decorReadyRef: { current: false }, cameraWatchRef: { current: null },
   preparingRef: { current: true }, pausedRef: { current: false }, paused: false,
+  startupTierPending: { current: true },
   phase: 'loading', ready: false, presetId: 'bois', tier: 'M', attempt: 0,
   setPaused(value) { context.paused = value; },
   setPhase(value) { context.phase = value; context.ready = value === 'ready'; },
@@ -157,6 +164,9 @@ context.rebuildDocument = (...args) => invoke(callbacks.get('rebuildDocument'), 
 let cleanup = invoke(effect);
 await tick();
 let studioCore = instances.at(-1);
+assert.equal(context.documentRef.current.tier, 'S', 'first-visit tier chosen before creating the core');
+assert.equal(startupSelections, 1);
+assert.deepEqual(savedStartupTiers, ['S'], 'first-visit choice recorded apart from the autosave');
 assert.equal(studioCore.isRunning, true, 'initial startup runs by default');
 assert.equal(studioCore.isPaused, false);
 studioCore.emitMetrics(0.1);
@@ -192,6 +202,7 @@ cleanup = invoke(effect);
 await tick();
 studioCore = instances.at(-1);
 assert.equal(instances.length, 2);
+assert.equal(startupSelections, 1, 'retry does not reclassify a tier chosen earlier in this visit');
 assert.equal(context.phase, 'loading');
 assert.equal(studioCore.isRunning, true, 'retry from pause starts the replacement render loop');
 assert.equal(studioCore.isPaused, true, 'retry restores pause on the replacement core');

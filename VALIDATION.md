@@ -1,6 +1,6 @@
 # Validation du dépôt Flame Lab
 
-Version : `0.6.6-alpha.3`.
+Version : `0.7.0-alpha.1`.
 
 ## Validé dans l’environnement de génération
 

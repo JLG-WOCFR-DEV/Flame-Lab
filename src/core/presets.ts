@@ -76,8 +76,11 @@ export const PRESETS: readonly FlamePreset[] = [
     description: 'Trois bûches, langues de flamme et fumée.',
     worldHeight: 1.8,
     boundary: OPEN,
-    combustion: { burnRate: 12, heatRelease: 2.2 },
-    flow: { buoyancy: 5.5, turbulence: 6, vorticity: 0.4, turbulenceScale: 3.5 },
+    // C25: shorter tongues and lighter smoke keep the fire below the 1.8 m lid.
+    // C27: drag 1 with buoyancy 9.5 settles the updraft within ~1 s (same height),
+    // and faster fuel dissipation stops unburnt fuel from slowly growing the fire.
+    combustion: { burnRate: 20, heatRelease: 2.2, linearCooling: 4, radiativeCooling: 1.4, sootYield: 0.22, sootDissipation: 1.1, fuelDissipation: 1.5 },
+    flow: { buoyancy: 9.5, turbulence: 6, vorticity: 0.4, turbulenceScale: 3.5, drag: 1 },
     // C17: paired 0.75 → 0.5 → 0.75 measurements isolate the volume pixel cost.
     render: { renderScale: 0.5, bloomStrength: 0.45, bloomThreshold: 0.8 },
     brushes: logs().map((log, index) => createBrush(`buche-${index}`, {
@@ -86,22 +89,23 @@ export const PRESETS: readonly FlamePreset[] = [
     })),
     solids: logs(),
     props: logs().map((solid) => ({ solid, color: '#3b2a1f', emissiveHeat: 0.25 })),
-    camera: { position: [1.5, 0.75, 1.9], target: [0, 0.55, 0], fov: 40 },
+    camera: { position: [1.78, 0.92, 2.25], target: [0, 0.66, 0], fov: 40 },
     lightGain: 26,
   },
   {
     id: 'torche',
     label: 'Torche',
     description: 'Une source compacte et vive.',
-    worldHeight: 1.2,
+    // C25: 1 m domain (7.8 mm cells in M) resolves tongues on the 10 cm flame.
+    worldHeight: 1,
     boundary: OPEN,
-    combustion: { burnRate: 20, heatRelease: 2.4, sootYield: 0.3, sootOxidation: 5, sootOxidationFuelCut: 0.3, sootDissipation: 0.8, linearCooling: 3.2, radiativeCooling: 1.2 },
-    flow: { buoyancy: 5, turbulence: 5, vorticity: 0.4, turbulenceScale: 5, drag: 0.3 },
-    render: { exposure: 2, blueStrength: 0.15, detailAmplitude: 0.8, detailScale: 12, gasGlow: 0.6, bloomStrength: 0.4 },
-    brushes: [createBrush('tete', { kind: 'fuel', shape: 'sphere', a: [0, 0.16, 0], radius: 0.05, softness: 0.03, fuelRate: 12, heat: 1, flicker: 0.55 })],
+    combustion: { burnRate: 26, heatRelease: 2.4, sootYield: 0.25, sootOxidation: 5, sootOxidationFuelCut: 0.3, sootDissipation: 0.8, linearCooling: 4.5, radiativeCooling: 1.4 },
+    flow: { buoyancy: 5, turbulence: 10, vorticity: 1, turbulenceScale: 14, drag: 0.3 },
+    render: { exposure: 3.2, emissionGamma: 2.8, blueStrength: 1.2, blueSootCut: 0.18, detailAmplitude: 1.6, detailScale: 26, detailRise: 1.4, gasGlow: 0.8, bloomStrength: 0.4 },
+    brushes: [createBrush('tete', { kind: 'fuel', shape: 'sphere', a: [0, 0.16, 0], radius: 0.05, softness: 0.02, fuelRate: 12, heat: 1, flicker: 0.7 })],
     solids: [{ shape: 'capsule', a: [0, 0, 0], b: [0, 0.12, 0], radius: 0.018 }],
     props: [{ solid: { shape: 'capsule', a: [0, -0.05, 0], b: [0, 0.12, 0], radius: 0.018 }, color: '#5a3d26' }],
-    camera: { position: [1.15, 0.7, 1.5], target: [0, 0.55, 0], fov: 40 },
+    camera: { position: [1.15, 0.58, 1.5], target: [0, 0.43, 0], fov: 40 },
     lightGain: 160,
   },
   {

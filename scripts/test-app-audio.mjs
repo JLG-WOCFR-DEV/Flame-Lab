@@ -271,6 +271,19 @@ if (process.argv.includes('--browser')) {
     await toggle.click(); await page.waitForFunction(() => window.audioProbe.contexts[0]?.state === 'running');
     await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide')));
     assert.equal((await probe()).state, 'suspended'); report.checks.push('pagehide handler suspension');
+    // A gesture during preparation, before the audio module loads, unlocks the
+    // context inside the event; the adapter then reuses that same context.
+    await page.reload();
+    // Click once the studio listens, while it is still preparing (audio not imported yet).
+    await page.waitForFunction(() => { const phase = document.querySelector('.studio')?.dataset.phase; return phase && phase !== 'ready'; }, undefined, { polling: 5 });
+    const beforeImport = await page.evaluate(() => window.audioProbe.contexts.length);
+    await page.mouse.click(700, 400);
+    assert.equal(beforeImport, 0);
+    await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', undefined, { timeout: 120_000 });
+    await page.waitForFunction(() => window.audioProbe.contexts[0]?.state === 'running');
+    await page.waitForTimeout(350);
+    const early = await probe(); assert.equal(early.contexts, 1); assert.ok(early.rms > 0.0001);
+    report.checks.push('gesture before audio import: context unlocked in the event and reused');
     assert.deepEqual(report.errors, []);
     report.result = 'PASS';
   } catch (error) {

@@ -19,6 +19,15 @@ export function useStudioAudio(ready: boolean) {
     let pending = false;
     let failed = false;
     let gestured = false;
+    // Browsers that require transient user activation only unlock audio inside
+    // the gesture itself: the first trusted gesture before the module is loaded
+    // creates and resumes the context right there, and the adapter adopts it.
+    let earlyContext: AudioContext | null = null;
+    const contextFactory = () => {
+      const context = earlyContext ?? new AudioContext({ latencyHint: 'interactive' });
+      earlyContext = null;
+      return context;
+    };
     // Load only once the scene is ready. An early gesture is retained, just as
     // by the original adapter; a late import cannot attach to a disposed core.
     const update = () => {
@@ -27,7 +36,7 @@ export function useStudioAudio(ready: boolean) {
       pending = true;
       void import('./studioAudio.ts').then((module) => {
         if (!active) return;
-        const audio = new module.StudioAudioAdapter(options().preferences, setStatus);
+        const audio = new module.StudioAudioAdapter(options().preferences, setStatus, contextFactory);
         adapter.current = audio;
         connect.current = module.attachStudioAudio;
         if (binding.current) binding.current.detach = module.attachStudioAudio(binding.current.core, audio);
@@ -38,6 +47,13 @@ export function useStudioAudio(ready: boolean) {
     const gesture = (event: Event) => {
       if (event instanceof KeyboardEvent && (event.repeat || event.metaKey || event.ctrlKey || event.altKey)) return;
       if (event.isTrusted) { gestured = true; failed = false; }
+      if (event.isTrusted && !adapter.current && !earlyContext && !options().preferences.muted
+        && !audioSuppressed(location.search) && typeof AudioContext === 'function') {
+        try {
+          earlyContext = new AudioContext({ latencyHint: 'interactive' });
+          void earlyContext.resume().catch(() => {});
+        } catch { earlyContext = null; }
+      }
       update();
       adapter.current?.gesture(event.isTrusted);
     };
@@ -62,6 +78,8 @@ export function useStudioAudio(ready: boolean) {
       connect.current = null;
       adapter.current?.dispose();
       adapter.current = null;
+      void earlyContext?.close().catch(() => {});
+      earlyContext = null;
     };
   }, []);
 

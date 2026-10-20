@@ -24,6 +24,7 @@
     "desktop:build": "npm run validate:static && npm run package:check && tsc --noEmit && vite build --base ./",
     "desktop:check": "node scripts/check-electron-shell.mjs && node scripts/test-electron-deep-link.mjs && node scripts/test-electron-deep-link-routing.mjs && node scripts/test-default-entry.mjs && npm run build-provenance:behavior",
     "desktop:native": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-electron-native.mjs",
+    "desktop:packaged": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-electron-packaged.mjs",
     "build-provenance:behavior": "node scripts/test-build-provenance.mjs",
     "build-provenance:check": "node scripts/run-interaction-performance-baseline-electron.mjs --verify-build-only",
     "desktop:dev": "FLAME_LAB_DEV_SERVER_URL=http://127.0.0.1:5199 electron .",

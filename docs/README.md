@@ -21,8 +21,8 @@ Version active **0.7.0-alpha.1** depuis le 19 octobre 2026, après accord
 utilisateur ([C26](refonte/journal/C26.md)).
 La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est fusionnée depuis
 le 18 octobre (état vérifié le 19 octobre, contrairement au brief C19).
-La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est ouverte,
-état vérifié le 20 octobre avec `gh pr view 2` ([C29](refonte/journal/C29.md)).
+La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **fusionnée**
+depuis le 20 octobre à 06:41:02 UTC (`b9aed89`), sur accord de l’utilisateur.
 
 Un seul renderer/device par page, aucune ressource GPU dans le state React,
 aucun readback dans la boucle de frame et `dispose()` idempotent : voir les

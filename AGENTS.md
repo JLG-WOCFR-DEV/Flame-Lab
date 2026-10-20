@@ -16,8 +16,8 @@ Safari réel, autres matériels et mobile réel restent à qualifier.
 
 La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est **fusionnée**
 depuis le 18 octobre à 19:56:14 UTC, état vérifié le 19 octobre (C19).
-La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **ouverte**,
-état vérifié avec `gh pr view 2` le 20 octobre ([C29](docs/refonte/journal/C29.md)).
+La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **fusionnée**
+depuis le 20 octobre à 06:41:02 UTC (`b9aed89`), sur accord de l’utilisateur.
 Version active : `0.7.0-alpha.1` depuis le
 19 octobre 2026, après accord utilisateur ([C26](docs/refonte/journal/C26.md)).
 

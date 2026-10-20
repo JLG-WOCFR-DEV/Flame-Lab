@@ -2,18 +2,23 @@
 
 ## État du projet
 
-Au **19 octobre 2026**, le studio **Flame Core v2** est l’app par défaut
+Au **20 octobre 2026**, le studio **Flame Core v2** est l’app par défaut
 (`index.html`, `src/app/main.tsx`), après accord utilisateur et fusion C13/C8.
 `core.html` conserve le banc ; `next.html` redirige vers `/`, query/hash conservés.
 Les liens profonds `flame-lab://` sont pris en charge par Electron (R4/R5/R8).
-C1–C18 et R1–R8 sont intégrés : voir l’[index des lots](docs/README.md#journaux-des-lots)
-et l’[état mesuré](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre).
-Les mesures sur machine partagée restent ciblées ; le studio adaptatif complet
-et le premier pixel simulé à froid ne sont pas requalifiés par C18.
+C1–C28 et R1–R8 sont intégrés : voir l’[index des lots](docs/README.md#journaux-des-lots).
+Les critères de sortie sont qualifiés sur le **Mac M4 partagé sous Chrome**
+(C21–C27), dans la portée du [bilan §7](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25).
+Le jugement utilisateur date de C23/C25 ; Bois n’a pas été rejugé après C27.
+[C28](docs/refonte/journal/C28.md) qualifie démarrage, rendu et fluidité sur
+Edge et WebKit Playwright, avec des réserves sur le délai de Bois ; Firefox,
+Safari réel, autres matériels et mobile réel restent à qualifier.
 
 La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est **fusionnée**
-depuis le 18 octobre à 19:56:14 UTC, état vérifié le 19 octobre. Le brief C19
-la disait encore ouverte. Version active : `0.7.0-alpha.1` depuis le
+depuis le 18 octobre à 19:56:14 UTC, état vérifié le 19 octobre (C19).
+La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **ouverte**,
+état vérifié avec `gh pr view 2` le 20 octobre ([C29](docs/refonte/journal/C29.md)).
+Version active : `0.7.0-alpha.1` depuis le
 19 octobre 2026, après accord utilisateur ([C26](docs/refonte/journal/C26.md)).
 
 Le legacy est **gelé** sous `legacy.html` (`src/main.tsx`) : Volume3D alpha,

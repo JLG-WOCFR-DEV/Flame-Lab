@@ -7,7 +7,7 @@ scripts d'archivage et leurs propres contrats de validation.
 
 ## Refonte
 
-- [Bilan et architecture cible Flame Core v2](refonte/BILAN_ET_REFONTE_2026_10_17.md), complété par l’[état mesuré au 19 octobre](refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre).
+- [Bilan et architecture cible Flame Core v2](refonte/BILAN_ET_REFONTE_2026_10_17.md), complété par les [qualifications consolidées (§7)](refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25).
 - [Briefs des lots et conditions de bascule](refonte/CODEX_BRIEFS.md).
 - [Façade du cœur](../src/core/FlameCore.ts), [recettes](../src/core/presets.ts) et [qualité adaptative](../src/core/quality.ts).
 - [Solveur TSL](../src/core/sim/FlameSolver.ts), [miroir CPU du modèle visuel](../src/core/sim/combustion.ts) et [multigrille de référence](../src/core/sim/multigrid.ts).
@@ -21,6 +21,8 @@ Version active **0.7.0-alpha.1** depuis le 19 octobre 2026, après accord
 utilisateur ([C26](refonte/journal/C26.md)).
 La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est fusionnée depuis
 le 18 octobre (état vérifié le 19 octobre, contrairement au brief C19).
+La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est ouverte,
+état vérifié le 20 octobre avec `gh pr view 2` ([C29](refonte/journal/C29.md)).
 
 Un seul renderer/device par page, aucune ressource GPU dans le state React,
 aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
@@ -28,8 +30,9 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-Tous les lots ci-dessous sont fusionnés dans la base C19. Chaque ligne décrit
-la portée vérifiée dans le lot, sans annoncer une revalidation au 19 octobre.
+C1–C28 et R1–R8 sont intégrés au 20 octobre. C1–C18 et R1–R8 formaient
+la base de C19 ; C19–C28 ont été intégrés ensuite. Chaque ligne conserve
+la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.
 Les lots sans journal dédié renvoient à une [synthèse rétrospective sourcée](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md),
 avec leurs rapports finaux locaux et leurs commits de fusion.
 
@@ -51,6 +54,16 @@ avec leurs rapports finaux locaux et leurs commits de fusion.
 - [C16](refonte/journal/C16.md) — Buffers CPU réutilisés : livré ; zéro allocation global non acquis, gain causal du p95 non démontré.
 - [C17](refonte/journal/C17.md) — Diagnostic GPU et défaut Bois à l’échelle 0,5 : livrés ; seuil atteint dans les deux fenêtres finales Bois, pas de garantie globale.
 - [C18](refonte/journal/C18.md) — Saut d’espace vide : livré ; performance et fidélité contrôlées sur trois recettes M à qualité figée.
+- [C19](refonte/journal/C19.md) — Consolidation documentaire C1–C18/R1–R8 : livrée, contrôles verts ; aucune nouvelle mesure GPU.
+- [C20](refonte/journal/C20.md) — Premier lancement et tactile : livrés, choix initial S/M et parcours Chrome mobile émulé PASS ; appareil mobile réel non vérifié.
+- [C21](refonte/journal/C21.md) — Matrice du studio adaptatif : qualifiée, six recettes M, 48/48 fenêtres et scénarios d’interaction PASS sur le Mac M4 partagé.
+- [C22](refonte/journal/C22.md) — Détection image de la flamme simulée : qualifiée avant C25, 72/72 sous 2 s selon le masque 20 % ; ne désigne pas le tout premier pixel lumineux.
+- [C23](refonte/journal/C23.md) — Planche Bougie M/L, Bois et Torche : livrée et inspectée ; jugement utilisateur clos après C25, sans verdict artistique déduit des indicateurs.
+- [C24](refonte/journal/C24.md) — Liens profonds et menus Electron natif : qualifiés en développement, 19/19 cas PASS ; LaunchServices et app empaquetée signée non vérifiés.
+- [C25](refonte/journal/C25.md) — Retouche de Bois/Torche : rendu accepté par l’utilisateur, fluidité remesurée PASS ; délai C22 de Bois dépassé à cette étape, repris par C27.
+- [C26](refonte/journal/C26.md) — Version 0.7.0-alpha.1 : active après accord utilisateur ; contrôles PASS, preuves et formats historiques conservés.
+- [C27](refonte/journal/C27.md) — Prise du feu de Bois : livrée, 12/12 sous 2 s selon C22 et 4/4 fenêtres studio PASS ; nouvelle planche non rejugée par l’utilisateur.
+- [C28](refonte/journal/C28.md) — Navigateurs macOS : Edge/WebKit Playwright qualifiés pour démarrage, rendu et fluidité sur trois recettes M, réserves sur le délai de Bois ; Firefox/Safari réel non qualifiés ; message sans WebGPU PASS.
 - [R1](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r1) — Reset en pause et tests app dans la validation : corrigés, régression CPU PASS ; navigateur non exécuté.
 - [R2](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r2) — Pause conservée après reconstruction/réessai : corrigée, tests PASS ; WebGPU natif non vérifié.
 - [R3](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r3) — Simulation figée avec rendu actif en pause : corrigée, tests PASS ; navigateur non exécuté.
@@ -60,8 +73,7 @@ avec leurs rapports finaux locaux et leurs commits de fusion.
 - [R7](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r7) — Alias, logo et banc sous CSP Electron : corrigés, build et navigation Electron PASS.
 - [R8](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r8) — Liens profonds en développement : corrigés, routage simulé PASS ; Electron natif non lancé.
 
-[C19 — consolidation documentaire et contrôles exécutés](refonte/journal/C19.md).
-C20 s’exécute en parallèle sur l’appareil initial et le tactile, hors de cette synthèse.
+[C29 — sources et contrôles de cette consolidation documentaire](refonte/journal/C29.md).
 Les R6/R7 ci-dessus sont des correctifs de refonte, distincts du couplage causal
 historique R6/R7 encore ouvert dans le legacy.
 

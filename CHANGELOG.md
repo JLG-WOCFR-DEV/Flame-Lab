@@ -1,3 +1,16 @@
+## 20 octobre 2026 — C27/C28, prise du feu de Bois et navigateurs macOS
+
+[C27](docs/refonte/journal/C27.md) accélère la prise du feu visuel de Bois et
+stabilise sa hauteur tardive ; les remesures passent à nouveau la règle C22
+et le critère de fluidité sur le Mac M4 partagé sous Chrome. Le rendu n’a pas
+été rejugé par l’utilisateur après cette retouche.
+[C28](docs/refonte/journal/C28.md) qualifie démarrage, rendu et fluidité sur
+Edge et WebKit Playwright pour Bois, Torche et Bougie en M, et vérifie le
+message sans WebGPU. Le délai de Bois reste non garanti sous Edge et dépasse
+la cible sous WebKit ; Firefox et Safari réel restent non qualifiés.
+La version active reste `0.7.0-alpha.1` ; [C29](docs/refonte/journal/C29.md)
+réconcilie la documentation avec ces preuves.
+
 ## 19 octobre 2026 — 0.7.0-alpha.1, Flame Core v2 par défaut
 
 La version devient active après accord utilisateur ; le studio Flame Core v2

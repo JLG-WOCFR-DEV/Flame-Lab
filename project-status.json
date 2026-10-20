@@ -3,23 +3,46 @@
   "project": "Flame Lab",
   "version": "0.7.0-alpha.1",
   "generatedAt": "2026-10-17T22:00:59.092Z",
-  "documentaryReconciliation": "C26, 2026-10-19: version 0.7.0-alpha.1 active after user approval; Flame Core v2 remains the default studio. C19 consolidated C1-C18 and review fixes R1-R8; subsequent qualification and C25 user approval/remeasurements are documented in docs/refonte/BILAN_ET_REFONTE_2026_10_17.md and journals C21-C25. PR #1 verified MERGED on 2026-10-19 (merged 2026-10-18), superseding the C19 brief's open state. Historical evidence and legacy-only gates preserved.",
+  "documentaryReconciliation": "C29, 2026-10-20: C1-C28 and review fixes R1-R8 integrated; version 0.7.0-alpha.1 active after user approval (C26), Flame Core v2 remains the default studio. Exit criteria qualified on the shared Apple M4 in Chrome within C21-C27 scope; C27 Bois has not been re-reviewed by the user. C28 qualifies startup/rendering/fluidity for Bois/Torche/Bougie M in Edge and Playwright WebKit with Bois C22 timing limits; Firefox and real Safari remain unqualified. Sources: docs/refonte/BILAN_ET_REFONTE_2026_10_17.md section 7 and journals C20-C28. PR #2 verified OPEN with gh pr view 2 on 2026-10-20 (docs/refonte/journal/C29.md); PR #1 historical MERGED state retained. Historical evidence and legacy-only gates preserved.",
   "status": "flame-core-v2-default-studio-legacy-frozen",
   "defaultBackend": "FlameCoreV2",
   "backends": {
     "FlameCoreV2": {
-      "status": "default-studio-user-approved-after-c13",
+      "status": "default-studio-qualified-on-shared-apple-m4-chrome",
       "entry": "index.html",
       "bench": "core.html",
       "shareAlias": "next.html",
       "compute": "Three.js TSL",
       "effects": "visual",
       "perFrameReadback": false,
-      "consolidatedOn": "2026-10-19",
-      "integratedLots": ["C1-C27", "R1-R8"],
+      "consolidatedOn": "2026-10-20",
+      "integratedLots": [
+        "C1-C28",
+        "R1-R8"
+      ],
       "documentation": "docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25",
       "lotIndex": "docs/README.md#journaux-des-lots",
       "reviewPullRequest": {
+        "number": 2,
+        "url": "https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2",
+        "state": "open",
+        "mergedAt": null,
+        "headRefName": "refonte/flame-core-v2",
+        "baseRefName": "main",
+        "verifiedOn": "2026-10-20",
+        "verificationSource": "docs/refonte/journal/C29.md"
+      },
+      "exitCriteriaStatus": "met-in-chrome-c21-c27-see-scope-and-pending-visual-review",
+      "measurementScope": "Shared Apple M4, Chrome/WebGPU, visible 1280x900 DPR 1, normal governor. C21: six M recipes, 48/48 windows at 59.88 fps median and p95 17.4-18.7 ms. C22: 72/72 below 2 s before C25, operational image threshold (20% warm reference mask over three frames), not the exact first luminous pixel. C25: Bois/Torche 8/8 fluidity windows, Torche 325-655 ms; Bois missed C22. C27: Bois 12/12 below 2 s (1535-1792 ms after first rAF), 4/4 fluidity windows, p95 18.3-18.7 ms. C23/C25: user visual approval on 2026-10-19; Bois C27 not re-reviewed. C24: Electron deep links 19/19 natively in development only. C28: Edge and Playwright WebKit startup/rendering/fluidity qualified for Bois/Torche/Bougie M; Bois <2 s not guaranteed in Edge and exceeded in WebKit. Cold profiles/processes do not purge OS/driver caches.",
+      "remainingQualification": [
+        "Firefox Playwright and installed Firefox on this Mac: driver connection unavailable, no WebGPU/product verdict (docs/refonte/journal/C28.md)",
+        "Real Safari: user must enable remote automation before a campaign; Playwright WebKit does not qualify Safari (docs/refonte/journal/C28.md)",
+        "Bois C22 timing below 2 s across browsers: not guaranteed in Edge and exceeded in Playwright WebKit (docs/refonte/journal/C28.md)",
+        "Other hardware, browser versions and real mobile devices; C20 only covers tactile emulation on the Mac GPU (docs/refonte/journal/C20.md, docs/refonte/journal/C28.md)",
+        "User review of Bois after C27 ignition retuning; C23/C25 approval retained, C27 look not re-reviewed (docs/refonte/journal/C27.md)",
+        "macOS LaunchServices and signed packaged Electron app, beyond native development coverage (docs/refonte/journal/C24.md)"
+      ],
+      "previousReviewPullRequest": {
         "number": 1,
         "url": "https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1",
         "state": "merged",
@@ -27,12 +50,56 @@
         "verifiedOn": "2026-10-19",
         "briefStateSuperseded": "open"
       },
-      "exitCriteriaStatus": "met-on-shared-apple-m4-see-documentation",
-      "measurementScope": "Shared Apple M4, Chrome/WebGPU, 1280x900 DPR 1. C21: studio adaptive matrix 6/6 recipes, 48/48 windows at 59.88 fps median and p95 17.4-18.7 ms. C22: image-detected simulated first pixel below 2 s for 72/72 runs (before C25). C25/C27: Bois and Torche retuned and remeasured; Bois 12/12 below 2 s (1535-1792 ms after first rAF), studio p95 <= 18.7 ms. C23/C25: Bougie/Bois/Torche approved by the user on 2026-10-19. C24: Electron deep links 19/19 natively.",
-      "remainingQualification": [
-        "other hardware/browsers and real mobile devices",
-        "user review of Bois after the C27 ignition retuning (8-12 s look kept close to C25, not re-reviewed)"
-      ]
+      "qualificationSources": [
+        "docs/refonte/journal/C20.md",
+        "docs/refonte/journal/C21.md",
+        "docs/refonte/journal/C22.md",
+        "docs/refonte/journal/C23.md",
+        "docs/refonte/journal/C24.md",
+        "docs/refonte/journal/C25.md",
+        "docs/refonte/journal/C26.md",
+        "docs/refonte/journal/C27.md",
+        "docs/refonte/journal/C28.md"
+      ],
+      "browserQualification": {
+        "documentation": "docs/refonte/journal/C28.md",
+        "platform": "shared Apple M4, macOS 27.0.1, visible production studio, 1280x900 DPR 1",
+        "recipes": [
+          "bois",
+          "torche",
+          "bougie"
+        ],
+        "tier": "M",
+        "edge": {
+          "version": "153.0.4234.32",
+          "status": "startup-rendering-fluidity-qualified",
+          "boisC22Timing": "below-2s-not-guaranteed"
+        },
+        "playwrightWebKit": {
+          "version": "26.5",
+          "revision": 2336,
+          "status": "startup-rendering-fluidity-qualified",
+          "boisC22Timing": "above-2s",
+          "realSafariQualified": false
+        },
+        "playwrightFirefox": {
+          "version": "153.0",
+          "revision": 1538,
+          "status": "unqualified-driver-connection-timeout",
+          "webgpuMeasured": false
+        },
+        "installedFirefox": {
+          "version": "156.0.1",
+          "status": "unqualified-driver-connection-timeout",
+          "webgpuMeasured": false
+        },
+        "safari": {
+          "version": "27.0.1",
+          "status": "unqualified-remote-automation-not-enabled",
+          "webgpuMeasured": false
+        },
+        "withoutWebGPU": "clear-error-message-qualified-in-edge-on-insecure-origin; adapter-null-with-api-present-not-qualified"
+      }
     },
     "Volume3D": {
       "status": "alpha-active-selected-rigid-reference-warp-static-tests-passed-base-rendering-t3-smoke-passed-selected-rigid-runtime-unverified",

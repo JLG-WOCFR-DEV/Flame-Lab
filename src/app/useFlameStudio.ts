@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlameCore } from '../core/FlameCore.ts';
 import { getPreset, type PresetId } from '../core/presets.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
@@ -14,6 +14,8 @@ import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { admitStudioScene, studioSceneUrl } from './scenes/catalogue.ts';
 import { createSceneSession } from './scenes/session.ts';
 import { detectStartupTier, saveStartupTier } from './startupTier.ts';
+
+import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameCore };
@@ -42,6 +44,9 @@ export function useFlameStudio() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [expertOpen, setExpertOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
+  const [toolNotice, setToolNotice] = useState('');
   const values = parametersFromScene(sceneDocument);
   const [hud, setHud] = useState<{ fps: number; suggestedTier: GridTier | null }>({ fps: 0, suggestedTier: null });
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -169,23 +174,37 @@ export function useFlameStudio() {
     };
   }, [attempt, attachAudio]);
 
-  useToolInput(canvasRef, coreRef, tool, ready);
+  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice);
   useStudioFraming(bottomRef, canvasRef, coreRef, ready);
+
+  const selectTool = useCallback((nextTool: ToolId) => {
+    coreRef.current?.setToolInput(null);
+    setTool(nextTool);
+    const entry = TOOLS.find((candidate) => candidate.id === nextTool);
+    if (entry) setToolNotice(`Outil ${entry.label} sélectionné.`);
+  }, []);
+  const togglePause = () => {
+    const core = coreRef.current;
+    if (!ready || !core) return;
+    core.setPaused(!core.isPaused);
+    pausedRef.current = core.isPaused;
+    setPaused(core.isPaused);
+  };
 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (!ready || expertOpen || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.closest('input, textarea, select') || target.isContentEditable)) return;
+      if (!shortcutsEnabled || !acceptsStudioShortcut(event)) return;
+      if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
+      if (!ready || event.shiftKey) return;
+      if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
       const entry = TOOLS[Number(event.key) - 1];
       if (!/^[1-7]$/.test(event.key) || !entry) return;
       event.preventDefault();
-      coreRef.current?.setToolInput(null);
-      setTool(entry.id);
+      selectTool(entry.id);
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [ready, expertOpen]);
+  }, [ready, shortcutsEnabled, selectTool, togglePause]);
 
   const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true) => {
     const host = hostRef.current;
@@ -250,26 +269,15 @@ export function useFlameStudio() {
       setNotice(result.ok ? 'Studio réinitialisé. Sauvegarde locale supprimée.' : result.message);
     }
   };
-  const selectTool = (nextTool: ToolId) => {
-    coreRef.current?.setToolInput(null);
-    setTool(nextTool);
-  };
   const changeParameter = (descriptor: ParameterDescriptor, value: number) => {
     const core = coreRef.current;
     if (!core || !ready) return;
     const bounded = applyParameter(core, descriptor, value);
     commitDocument(sceneWithParameter(documentRef.current, descriptor, bounded));
   };
-  const closeExpert = () => { setExpertOpen(false); expertTrigger.current?.focus(); };
+  const closeExpert = () => setExpertOpen(false);
 
   const openExpert = () => setExpertOpen(true);
-  const togglePause = () => {
-    const core = coreRef.current;
-    if (!ready || !core) return;
-    core.setPaused(!core.isPaused);
-    pausedRef.current = core.isPaused;
-    setPaused(core.isPaused);
-  };
   const retry = () => {
     preparingRef.current = true;
     setPhase('loading');
@@ -280,6 +288,6 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectPreset, selectTool, changeParameter, closeExpert, openExpert, retry };
 }

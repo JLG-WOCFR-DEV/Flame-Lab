@@ -74,15 +74,18 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       setMessage('');
     },
   });
-  const statusMessage = [notice, paused ? 'Simulation en pause.' : '', message].filter(Boolean).join(' ');
+  const statusMessage = [notice, paused ? 'Simulation en pause.' : 'Simulation en cours.', message].filter(Boolean).join(' ');
   return <aside className="scene-actions" aria-label="Actions de la scène">
     <div className="action-bar surface" role="group" aria-label="Partager et sauvegarder">
+      <button type="button" disabled={!ready} aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}>{paused ? 'Reprendre' : 'Pause'}</button>
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
       <button type="button" disabled={!ready || capturing} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
       <button type="button" disabled={!ready || capturing} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
     </div>
-    <p className="action-notice" role="status">{statusMessage}</p>
-    {shareUrl && <div className="share-fallback surface">
+    <p className="action-notice" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
+    {shareUrl && <div className="share-fallback surface" onKeyDown={(event) => {
+      if (event.key === 'Escape') { event.preventDefault(); setShareUrl(''); shareTrigger.current?.focus(); }
+    }}>
       <label htmlFor="scene-share-url">Lien de cette scène</label>
       <input ref={field} id="scene-share-url" type="text" readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()} />
       <button type="button" onClick={() => { setShareUrl(''); shareTrigger.current?.focus(); }}>Fermer le lien</button>

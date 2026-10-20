@@ -271,7 +271,9 @@
     "app:studio": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-studio.mjs",
     "app:explosion": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-explosion.mjs",
     "perf:core:first-pixel": "node scripts/refonte/first-pixel-campaign.mjs",
-    "perf:core:first-pixel:check": "node scripts/refonte/test-first-pixel.mjs"
+    "perf:core:first-pixel:check": "node scripts/refonte/test-first-pixel.mjs",
+    "qualify:core:browsers": "node scripts/refonte/browser-qualification.mjs",
+    "qualify:core:browsers:check": "node scripts/refonte/test-browser-qualification.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

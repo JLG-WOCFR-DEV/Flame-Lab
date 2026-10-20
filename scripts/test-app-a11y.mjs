@@ -274,7 +274,7 @@ try {
     await page.screenshot({ path: resolve(out, 'scene-clavier.png') });
     check('Catalogue scènes et navigation par lien au clavier');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await activate(button('Expert'));
+    await openExpert(); // After the link navigation the drawer chunk is imported again.
     assert.equal(await page.locator('#expert-drawer').evaluate((el) => getComputedStyle(el).animationName), 'none');
     await page.keyboard.press('Escape');
     check('prefers-reduced-motion : animation du tiroir désactivée');

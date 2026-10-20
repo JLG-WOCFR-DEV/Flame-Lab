@@ -77,6 +77,26 @@ test('camera persists once 500 ms after orbit/damping, and cancels stale callbac
   assert.equal(saves.length, 2); assert.equal(listeners.size, 0);
 });
 
+test('keyboard orbit and zoom keys on the canvas are camera edits; other keys are not', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const controls = { enabled: true, addEventListener() {}, removeEventListener() {} };
+  const keyListeners = [];
+  const canvas = { addEventListener: (name, callback) => { if (name === 'keydown') keyListeners.push(callback); }, removeEventListener() {} };
+  let pose = createSceneDocument().camera;
+  const saves = [];
+  const watch = watchSceneCamera({ controls, getCameraPose: () => pose }, (camera) => saves.push(camera), canvas);
+  const press = (key, extra = {}) => keyListeners.forEach((listener) => listener({ key, altKey: false, ctrlKey: false, metaKey: false, ...extra }));
+  for (const key of ['a', 'Enter', ' ', '1']) press(key);
+  press('+', { metaKey: true });
+  t.mock.timers.tick(1000); assert.equal(saves.length, 0, 'unrelated keys and browser zoom shortcuts are not camera edits');
+  for (const [index, key] of ['+', '=', '-', '−', 'ArrowLeft'].entries()) {
+    pose = { ...pose, fov: 40 + index };
+    press(key); t.mock.timers.tick(500);
+    assert.equal(saves.length, index + 1, `${key} commits the pose`);
+  }
+  watch.dispose();
+});
+
 test('camera comparison ignores spherical round-off and retains real orbit/zoom/pan/FOV changes', () => {
   const pose = createSceneDocument().camera;
   // Spherical round-trip noise of the default recipe's camera, whatever its pose.

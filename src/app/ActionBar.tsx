@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { FlameCore } from '../core/FlameCore.ts';
-import { captureStill, createShareUrl, type SceneDocument } from '../core/persistence/index.ts';
+import type { SceneDocument } from '../core/persistence/sceneDocument.ts';
+import { createShareUrl } from '../core/persistence/share.ts';
 import { Icon } from './Icon.tsx';
 import { useDesktopCommands } from './useDesktopCommands.ts';
 
@@ -28,6 +29,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   useEffect(() => { if (shareUrl) { field.current?.focus(); field.current?.select(); } }, [shareUrl]);
 
   const share = async () => {
+    // The decoder already makes this tiny module critical. Keep clipboard
+    // access in the original user gesture, without waiting for another chunk.
     const url = createShareUrl(snapshotDocument());
     try {
       await navigator.clipboard.writeText(url);
@@ -48,6 +51,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
     const preset = snapshotDocument().preset;
     setCapturing(true);
     try {
+      const { captureStill } = await import('./sceneActions.ts');
+      if (!alive.current) return;
       const blob = await captureStill({ canvas, renderFrame: () => core.renderFrame() });
       if (!alive.current) return;
       const url = URL.createObjectURL(blob);

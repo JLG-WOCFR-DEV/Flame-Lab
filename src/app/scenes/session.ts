@@ -1,9 +1,8 @@
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Group, Mesh, Object3D } from 'three';
 import type { GridSpec } from '../../core/sim/gridSpec.ts';
 import type { PresetId } from '../../core/presets.ts';
 import { buildObstacleMask } from '../../core/obstacles/index.ts';
-import { assembleDecor, disposeDecor } from './decor.ts';
+import { disposeDecor } from './disposeDecor.ts';
 import type { StudioScene } from './catalogue.ts';
 
 interface SceneCore {
@@ -19,6 +18,8 @@ export async function loadSceneModel(asset: string, signal: AbortSignal): Promis
   const response = await fetch(asset, { signal });
   if (!response.ok) throw new Error(`Décor indisponible (${response.status}).`);
   const data = await response.arrayBuffer();
+  signal.throwIfAborted();
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   signal.throwIfAborted();
   const gltf = await new GLTFLoader().parseAsync(data, new URL('.', new URL(asset, location.href)).href);
   if (signal.aborted) { disposeDecor(gltf.scene); signal.throwIfAborted(); }
@@ -64,6 +65,8 @@ export function createSceneSession(core: SceneCore, dependencies: SceneDependenc
         && core.solverForTools.grid === grid && core.presetId === scene.preset;
       try {
         pending = await dependencies.load(scene.asset, request.signal);
+        if (!current()) return false;
+        const { assembleDecor } = await import('./decor.ts');
         if (!current()) return false;
         const assembled = assembleDecor(pending, scene);
         pending = assembled.root;

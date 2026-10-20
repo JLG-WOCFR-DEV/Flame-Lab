@@ -1,3 +1,15 @@
+## 20 octobre 2026 — vague 8 : accessibilité, app empaquetée, premier chargement
+
+- [C30](docs/refonte/journal/C30.md) : studio utilisable au clavier et annoncé
+  aux lecteurs d’écran (focus, noms, contrastes, aide des raccourcis), vérifié
+  par `app:a11y`. Les lecteurs d’écran réels ne sont pas testés.
+- [C31](docs/refonte/journal/C31.md) : app macOS empaquetée non signée, studio
+  et liens `flame-lab://` vérifiés par le vrai LaunchServices (19/19), avec
+  restauration du gestionnaire d’origine.
+- [C32](docs/refonte/journal/C32.md) : audio, décors GLB, tiroir Expert et photo
+  chargés à la demande. Le code initial baisse de 8 %, sans gain de délai
+  mesurable en local (36/36 mesures sous 2 s).
+
 ## 20 octobre 2026 — C27/C28, prise du feu de Bois et navigateurs macOS
 
 [C27](docs/refonte/journal/C27.md) accélère la prise du feu visuel de Bois et

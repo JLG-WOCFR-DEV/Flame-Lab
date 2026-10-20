@@ -17,8 +17,9 @@ export function DeferredExpertDrawer(props: Props) {
     return () => { active = false; };
   }, [props.open, Drawer]);
   if (Drawer) return <Drawer {...props} />;
-  if (!props.open) return null;
-  return <div className="action-notice" role="status">
+  // The Expert button's aria-controls must always resolve, even before the first import.
+  if (!props.open) return <div id="expert-drawer" hidden />;
+  return <div id="expert-drawer" className="action-notice" role="status">
     {error ? <>Réglages indisponibles. <button type="button" onClick={() => location.reload()}>Recharger le studio</button></> : 'Préparation des réglages…'}
     <button type="button" onClick={props.onClose}>Fermer</button>
   </div>;

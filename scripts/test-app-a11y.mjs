@@ -32,6 +32,8 @@ async function tabTo(locator, reverse = false) {
   assert.fail(`Cible inaccessible par Tab : ${locator}`);
 }
 async function activate(locator) { await tabTo(locator); await page.keyboard.press('Enter'); }
+// Expert is imported on first open: wait for the real drawer, not its loading fallback.
+async function openExpert() { await activate(button('Expert')); await page.locator('#expert-drawer input').first().waitFor(); }
 async function audit(label, minimum = 24, enforce = !auditOnly) {
   await page.waitForFunction(() => [...document.querySelectorAll('dialog:modal')].every((el) => getComputedStyle(el).opacity === '1'));
   const result = await page.evaluate(({ label, minimum }) => {
@@ -133,7 +135,7 @@ try {
       const event = new KeyboardEvent('keydown', { key: '4', bubbles: true, cancelable: true }); child.dispatchEvent(event);
       editor.remove(); return { prevented: event.defaultPrevented };
     });
-    await activate(button('Expert'));
+    await openExpert();
     await audit('Expert initial');
     await page.keyboard.press('Escape');
     assert.equal(report.editableShortcut.prevented, false, 'Un descendant non éditable ne doit pas déclencher le raccourci du studio');
@@ -178,7 +180,7 @@ try {
     await audit('Outils supplémentaires');
     await tabTo(button('Étincelle 5'), true); await page.keyboard.press('Enter');
     assert.equal(await button('Autres outils : Étincelle sélectionné').getAttribute('aria-expanded'), 'false');
-    await activate(button('Expert'));
+    await openExpert();
     await audit('Expert');
     assert.ok(await page.locator('#expert-drawer').evaluate((el) => el.contains(document.activeElement)));
     // Tab through every control and wrap; the native modal must own all focus.
@@ -284,7 +286,7 @@ try {
     const desktop = page; page = mobile;
     await audit('Pointeur grossier 390 px', 44);
     await page.screenshot({ path: resolve(out, 'grossier-defaut.png') });
-    await activate(button('Expert')); await audit('Expert pointeur grossier', 44);
+    await openExpert(); await audit('Expert pointeur grossier', 44);
     await page.screenshot({ path: resolve(out, 'grossier-expert.png') });
     check('Cibles 44 px sur pointeur grossier émulé, studio et Expert');
     await coarse.close(); page = desktop;
@@ -293,8 +295,26 @@ try {
     const errorPage = await unsupported.newPage(); await errorPage.goto(base);
     await errorPage.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'error');
     assert.match(await errorPage.locator('[role="alert"]').innerText(), /WebGPU indisponible/);
+    // A core that never started must not be announced as running.
+    assert.doesNotMatch(await errorPage.locator('.action-notice').innerText(), /Simulation en (cours|pause)/);
     await unsupported.close();
-    check('Erreur de démarrage exposée comme alerte');
+    check('Erreur de démarrage exposée comme alerte, sans état de simulation annoncé');
+    // Expert chunk refused: the fallback is still a focused modal, closed by Escape.
+    const refused = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    // Only the drawer itself (dev module or built chunk), not DeferredExpertDrawer.
+    await refused.route(/\/ExpertDrawer(-[\w-]+)?\.(tsx|js)(\?|$)/, (route) => route.abort());
+    const fallbackPage = await refused.newPage(); await fallbackPage.goto(`${base}?preset=torche&tier=S`);
+    await fallbackPage.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 120000 });
+    const studioPage = page; page = fallbackPage;
+    await activate(button('Expert'));
+    await page.getByText('Réglages indisponibles.', { exact: true }).waitFor();
+    assert.equal(await page.locator('#expert-drawer').evaluate((el) => el.matches('dialog:modal')), true);
+    assert.ok(await page.locator('#expert-drawer').evaluate((el) => el.contains(document.activeElement)));
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#expert-drawer').evaluate((el) => el.open), false);
+    assert.equal(await button('Expert').evaluate((el) => el === document.activeElement), true);
+    await refused.close(); page = studioPage;
+    check('Import Expert refusé : modale de repli focalisée, Échap et focus restitué');
   }
 } catch (error) {
   report.errors.push(error.stack ?? String(error)); process.exitCode = 1;

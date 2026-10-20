@@ -79,7 +79,10 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       setMessage('');
     },
   });
-  const statusMessage = [notice, paused ? 'Simulation en pause.' : 'Simulation en cours.', message].filter(Boolean).join(' ');
+  // The running/paused state is only true once the core is ready; before that,
+  // or after a startup failure, the preparation status or error speaks alone.
+  const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
+  const statusMessage = [notice, runState, message].filter(Boolean).join(' ');
   return <aside className="scene-actions" aria-label="Actions de la scène">
     <div className="action-bar surface" role="group" aria-label="Partager et sauvegarder">
       <button type="button" disabled={!ready} aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}>{paused ? 'Reprendre' : 'Pause'}</button>

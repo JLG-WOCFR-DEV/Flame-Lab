@@ -568,6 +568,59 @@ C21 et C22 mesurent le GPU et ne tournent **jamais en même temps**, ni l'un ave
 
 **Sortie.** Version active `0.7.0-alpha.1`, données historiques intactes, journal C26 avec le tableau de classement. Pas de tag git ni de publication.
 
+## Vague 7 (20/10) — autres navigateurs et consolidation
+
+Les critères de sortie sont qualifiés sur Chrome (C21 à C27). Restent les autres navigateurs et matériels. Cette machine dispose d'Edge, de Firefox et de Safari installés, ainsi que des navigateurs Playwright (Chromium, Firefox, WebKit). C28 mesure le GPU : aucun autre lot de campagne GPU ne tourne en même temps (verrou `acquireCampaignLock`). C29 suit C28.
+
+## Lot C28 — Qualification multi-navigateurs sur macOS
+
+**But.** Savoir, navigateur par navigateur, si le studio Flame Core v2 démarre, rend la flamme et tient le critère de fluidité. Sinon, savoir ce que voit l'utilisateur et pourquoi.
+
+**Fichiers.**
+- `scripts/refonte/**` (campagne et tests) et `package.json` (scripts du lot) ;
+- `docs/refonte/journal/C28.md`, `MANIFEST.sha256` ;
+- `src/app/**` : uniquement pour corriger un défaut de compatibilité **prouvé** par la campagne (détection de fonctionnalité, message d'erreur, API absente), dans un commit séparé avec un test. Le comportement sous Chrome doit rester identique.
+
+**Interdits** : `src/core/**` (un défaut du cœur est rapporté, avec l'erreur exacte, sans correction), `electron/**`, le legacy.
+
+**À faire.**
+1. **Navigateurs**, chacun dans une fenêtre visible, 1280×900, sur le build de production servi par Portly :
+   - Microsoft Edge (Playwright `channel: 'msedge'`) ;
+   - Firefox de Playwright, puis Firefox installé si Playwright peut le piloter ;
+   - WebKit de Playwright ;
+   - Safari réel via `safaridriver`. S'il exige l'activation de l'automatisation à distance (`safaridriver --enable`, qui demande un mot de passe administrateur), **ne pas le contourner** : le dire dans le rapport comme étape à faire par l'utilisateur, et poursuivre avec les autres.
+   - Relever pour chacun : version, `navigator.gpu` présent ou non, adaptateur obtenu ou non, préférences ou drapeaux nécessaires. N'activer aucun drapeau expérimental sans le dire.
+2. **Par navigateur**, sur Bois, Torche et Bougie en M :
+   - le studio atteint-il l'état prêt ? Sinon, message affiché et erreurs console ;
+   - premier pixel simulé, par la méthode C22 si le navigateur expose un équivalent de capture ; sinon, par captures d'écran espacées, en le disant ;
+   - fluidité : médiane fps et p95 sur 15 s après 5 s de chauffe, gouverneur normal ;
+   - capture du studio à 8 s.
+3. **Sans WebGPU** (navigateur ou réglage qui ne l'expose pas) : vérifier que le studio affiche un message clair et ne plante pas. Capture.
+4. **Verdict** par navigateur : pris en charge, partiellement pris en charge (avec la limite) ou non pris en charge (avec le message montré). Pas de généralisation à d'autres versions ou machines.
+
+**Sortie.** Mesures brutes et captures dans `artifacts/refonte/C28/`. Journal avec un tableau par navigateur et les conditions machine. Arrêter tout serveur lancé (Portly, cache Vite dédié).
+
+## Lot C29 — Consolidation documentaire après C19–C28
+
+**But.** Une documentation fidèle à l'état réel après C19 à C28. Plusieurs documents décrivent encore l'état de C19 : `AGENTS.md` (« État du projet »), l'index des lots de `docs/README.md`, le README.
+
+**Fichiers.** `docs/**` (dans `BILAN_ET_REFONTE_2026_10_17.md`, uniquement les §6 et §7, et seulement pour mettre à jour un statut avec sa source), `README.md`, `START_HERE.md`, `AGENTS.md` (« État du projet » seulement), `CHANGELOG.md` (entrée en tête), `project-status.json` (état de Flame Core v2 seulement), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`, `scripts/**`.
+
+**À faire.**
+1. `AGENTS.md`, « État du projet » :
+   - lots intégrés (C1 à C28, R1 à R8) ;
+   - version active `0.7.0-alpha.1` ;
+   - PR #2 et son état réel (vérifier avec `gh pr view 2`) ;
+   - critères de sortie qualifiés sur le Mac M4 partagé (renvoi au bilan §7) ;
+   - suppression des phrases devenues fausses, comme « le premier pixel simulé à froid ne [sont] pas requalifiés par C18 ».
+2. `docs/README.md` : index des lots complété, une ligne par lot de C19 à C28 avec son objet et son état.
+3. README : section « Performances mesurées » à jour (C21, C22, C25, C27) et navigateurs qualifiés (C28).
+4. `CHANGELOG.md` : une entrée pour C27 (prise du feu de Bois) et C28.
+5. `project-status.json` : statut et liste des qualifications restantes cohérents avec le bilan §7 et C28.
+6. Ne rien inventer : toute valeur citée renvoie au journal qui la mesure.
+
+**Sortie.** `npm run docs:check` et `npm run validate:project` verts.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.
@@ -607,5 +660,6 @@ C21 et C22 mesurent le GPU et ne tournent **jamais en même temps**, ni l'un ave
 | 4 | C14, C15, C16, puis C17, C18 | Objectifs ouverts du bilan au 18/10. |
 | 5 | C19, C20 | Consolidation, appareils modestes et tactile. |
 | 6 | C21 → C22, puis C23 ∥ C24 | Qualification des critères de sortie. C21 et C22 mesurent le GPU : jamais en parallèle d'un autre lot. |
+| 7 | C28 → C29 | Autres navigateurs (mesure GPU sous verrou), puis consolidation documentaire. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

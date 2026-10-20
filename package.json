@@ -267,6 +267,7 @@
     "app:startup-tier": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-startup-tier.mjs",
     "app:touch": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-touch.mjs",
     "app:mobile": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-mobile.mjs",
+    "app:a11y": "node scripts/test-app-a11y.mjs",
     "app:browser": "node scripts/test-app-browser.mjs",
     "app:studio": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-studio.mjs",
     "app:explosion": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-explosion.mjs",

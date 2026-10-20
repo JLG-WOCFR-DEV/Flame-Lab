@@ -147,23 +147,27 @@ Cette section complète le bilan du 17 octobre sans réécrire son diagnostic ni
 ses objectifs. Le studio Flame Core v2 est l’entrée par défaut depuis C8,
 après accord utilisateur et fusion C13. C1 à C18 et les correctifs R1 à R8 sont
 intégrés dans la base de C19 (`ebe01f4`) ; l’[index des lots](../README.md#journaux-des-lots)
-distingue journaux originaux et synthèses rétrospectives. Tous les effets sont
-**visuels**.
+distingue journaux originaux et synthèses rétrospectives. C19 à C28 sont
+également intégrés au 20 octobre : sources et états dans cet index et dans
+[C29](journal/C29.md). Tous les effets sont **visuels**.
 
 La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1), indiquée ouverte
 dans le brief C19, est en réalité **fusionnée** depuis le 18 octobre à
 19:56:14 UTC : état GitHub vérifié le 19 octobre, également attesté par le commit
-`21bf905`. La version active reste **0.6.6-alpha.3** ; **0.7.0-alpha.1 est
-proposée et non appliquée**. C19 ne change ni version ni runtime.
+`21bf905`. La version **0.7.0-alpha.1 est active depuis le 19 octobre**,
+après accord utilisateur ([C26](journal/C26.md)). La
+[PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **ouverte**,
+état vérifié le 20 octobre avec `gh pr view 2` ([C29](journal/C29.md)).
+C19 ne changeait ni version ni runtime.
 
 ### Critères de sortie du §5 : preuves et portée
 
-| Critère | Statut mesuré au 19 octobre | Valeur et source |
+| Critère | Statut consolidé au 20 octobre | Valeur et source |
 | --- | --- | --- |
-| Première flamme < 2 s après le premier frame, shaders derrière un aperçu | **Atteint pour l’aperçu visuel animé dans C15 ; non garanti pour la flamme simulée.** La mesure indépendante du premier pixel simulé reste non réalisée. | [C1](journal/C1.md) : premier rAF → retrait d’aperçu **10 921,60 ms** lors de la première compilation, **1 603,60 ms** dans une session ultérieure ; marqueur UI/soumission, pas détection de pixel. [C15](journal/C15.md) : aperçu décodé + deux rAF depuis la navigation, **139–793 ms à froid**, **141–353 ms à chaud**, six recettes × banc/studio × deux passages ; Bois en build produit **261 ms banc / 455 ms studio à froid**. Cet atlas historique illustratif ne représente pas le rendu simulé Core v2. |
-| M de référence 64×128×64, 1280×900 : médiane ≥ 55 fps et p95 ≤ 20 ms | **Mesuré, partiellement atteint ; pas de validation globale du studio adaptatif après C18.** Les campagnes ne sont pas interchangeables. | [C12](journal/C12.md) : **3/12 fenêtres M sous 55 fps**, **9/12 au-dessus de 20 ms**. [C16](journal/C16.md) : **5/6 fenêtres après modification au-dessus de 20 ms**, sans gain causal démontré. [C17](journal/C17.md), défaut Bois à l’échelle 0,5 : **59,88 fps**, p95 **18,60 / 18,70 ms** froid/chaud ; l’avant était déjà sous 20 ms dans cette paire. [C18](journal/C18.md), qualité figée, skip actif : p95 **17,7 ms** dans les deux tours de Bois, Torche et Lance-flammes ; médiane ≥55 et matrice adaptative complète non requalifiées ensemble dans le journal C18. |
-| Bougie, Bois, Torche : base bleue, pointes nettes, fumée visible, planche avant/après jugée par l’utilisateur | **Atteint le 19 octobre, par jugement de l’utilisateur** sur la planche C23 puis sur la retouche C25. Critère qualitatif : aucun indicateur chiffré ne le remplace. | [C23](journal/C23.md) : planche Bougie M/L, Bois, Torche. L’utilisateur demande alors de recadrer Bois et de donner à Torche une base bleue et des langues plus nettes. [C25](journal/C25.md) : Bois sous le plafond de son domaine, Torche à liseré bleu et pointe dessinée, planche refaite ; accord : « le rendu de Bois et Torche me convient ». Bougie garde une flamme sans panache visible (remarque C2), acceptée telle quelle. |
-| Cœur sans `any` hors alias TSL ; `validate:project` vert ; tests dans `core:check` | **Contrôlé sur les sources et par les commandes CPU ; aucune certification GPU déduite.** | [C14](journal/C14.md), [C15](journal/C15.md), [C16](journal/C16.md), [C17](journal/C17.md) et [C18](journal/C18.md) déclarent `core:check`, `typecheck` et la validation finale **PASS**. [C19](journal/C19.md) consigne les contrôles de l’arbre consolidé et le relevé des seuls alias TSL `Node = any`, sans `@ts-nocheck`. |
+| Première flamme < 2 s après le premier frame, shaders derrière un aperçu | **Atteint sous Chrome selon la règle image C22, confirmé après C27 pour Bois.** Réserves Edge/WebKit dans le §7. | [C22](journal/C22.md) : six recettes, 72/72 sous 2 s avant C25. [C25](journal/C25.md) : Torche reste sous 2 s, Bois dépasse la règle. [C27](journal/C27.md) : Bois repasse, 12/12 sous 2 s. La règle 20 % du masque chaud sur trois images peut être postérieure au tout premier pixel lumineux ; l’aperçu illustratif C15 est masqué pendant la mesure. |
+| M de référence 64×128×64, 1280×900 : médiane ≥ 55 fps et p95 ≤ 20 ms | **Atteint pour les six recettes dans le studio adaptatif sous Chrome.** Les anciennes campagnes restent distinctes. | [C21](journal/C21.md) : 48/48 fenêtres, 59,88 fps, p95 17,4–18,7 ms. Après retouches, [C25](journal/C25.md) : Bois/Torche, 8/8 fenêtres, p95 17,4–17,7 ms ; [C27](journal/C27.md) : Bois, 4/4 fenêtres, p95 18,3–18,7 ms. Lance-flammes conserve son aspect et sa grille propres. |
+| Bougie, Bois, Torche : base bleue, pointes nettes, fumée visible, planche avant/après jugée par l’utilisateur | **Atteint le 19 octobre, par jugement de l’utilisateur** sur la planche C23 puis sur la retouche C25. Bois n’a pas été rejugé après [C27](journal/C27.md). Aucun indicateur chiffré ne remplace ce jugement. | [C23](journal/C23.md) : planche Bougie M/L, Bois, Torche. L’utilisateur demande alors de recadrer Bois et de donner à Torche une base bleue et des langues plus nettes. [C25](journal/C25.md) : Bois sous le plafond de son domaine, Torche à liseré bleu et pointe dessinée, planche refaite ; accord : « le rendu de Bois et Torche me convient ». Bougie garde une flamme sans panache visible (remarque C2), acceptée telle quelle. |
+| Cœur sans `any` hors alias TSL ; `validate:project` vert ; tests dans `core:check` | **Contrôlé sur les sources et par les commandes CPU, encore PASS dans [C28](journal/C28.md) ; aucune certification GPU déduite.** | [C14](journal/C14.md), [C15](journal/C15.md), [C16](journal/C16.md), [C17](journal/C17.md) et [C18](journal/C18.md) déclarent `core:check`, `typecheck` et la validation finale **PASS**. [C19](journal/C19.md) consigne les contrôles de l’arbre consolidé et le relevé des seuls alias TSL `Node = any`, sans `@ts-nocheck`. |
 
 ### Conditions de mesure à conserver
 
@@ -202,26 +206,63 @@ Le [README](../../README.md) décrit les quatre entrées : studio `/`, banc
 décorées, de l’autosave, du partage et de la photo ; les corrections R1–R8
 couvrent notamment pause/reset, navigation et liens profonds `flame-lab://`.
 Leur [synthèse rétrospective](journal/LOTS_SANS_JOURNAL_2026_10_19.md) conserve
-les limites des rapports, dont l’absence d’essai natif Electron pour R8.
+les limites historiques des rapports. [C24](journal/C24.md) vérifie depuis
+les liens et menus dans Electron natif en développement (19/19 cas) ;
+LaunchServices macOS et l’app empaquetée signée restent non qualifiés.
 
-Restent ouverts au 19 octobre : autres matériels/navigateurs et qualification
-mobile réelle. Le premier pixel simulé (C22), la matrice du studio adaptatif
-(C21) et le jugement Bougie/Bois/Torche (C23, C25) sont qualifiés sur cette
-machine ; voir la section suivante.
+Au 20 octobre, les critères sont qualifiés sur ce Mac sous Chrome dans la
+portée C21–C27. [C28](journal/C28.md) ajoute Edge et WebKit Playwright pour
+démarrage, rendu et fluidité sur trois recettes M, avec des réserves de délai.
+Firefox, Safari réel, autres matériels et mobile réel restent à qualifier ;
+Bois n’a pas été rejugé après C27. Voir le §7 et ses sources.
 C19 ne produit aucune nouvelle mesure navigateur ou GPU. Les gates
 Windows/NVIDIA et le couplage causal historique R6/R7 restent propres au legacy,
 sans bloquer Flame Core v2 ni désigner les correctifs R6/R7 de la refonte.
 
 ## 7. Qualification du 19 octobre (vague 6 et C25)
 
-Mesures sur le Mac M4 partagé, aux conditions décrites dans chaque journal ;
-elles ne valent pas pour d’autres matériels.
+Statuts mis à jour le 20 octobre après [C27](journal/C27.md) et
+[C28](journal/C28.md). Mesures sur le Mac M4 partagé, aux conditions décrites
+dans chaque journal ; elles ne valent pas pour d’autres matériels.
+La version active est 0.7.0-alpha.1 ([C26](journal/C26.md)).
 
 | Critère du §5 | Statut | Preuve |
 | --- | --- | --- |
-| Première flamme < 2 s | **Atteint pour les six recettes** selon la règle C22, Bois de nouveau après C27. | [C22](journal/C22.md) : 72/72 sous 2 s avant C25, 278–1 067 ms après le premier rAF. [C25](journal/C25.md) : Torche 325–655 ms ; Bois sorti de la règle (2 304–3 450 ms). [C27](journal/C27.md) : feu de Bois établi plus vite, sans croissance tardive ; 12/12 sous 2 s, 1 535–1 792 ms, marge plus faible qu’avant C25. |
-| M, 1280×900 : médiane ≥ 55 fps, p95 ≤ 20 ms (studio, gouverneur normal) | **Atteint pour les six recettes.** | [C21](journal/C21.md) : 48/48 fenêtres, 59,88 fps, p95 17,4–18,7 ms. [C25](journal/C25.md) : Bois et Torche retouchés, 8/8, p95 17,4–17,7 ms. |
-| Bougie, Bois, Torche jugés par l’utilisateur | **Atteint** (accord du 19 octobre). | [C23](journal/C23.md), [C25](journal/C25.md). |
-| Cœur typé, `validate:project` vert, tests dans `core:check` | **Atteint** sur les sources et les tests CPU. | Journaux C21 à C25. |
-| Liens profonds Electron (R4, R5, R8) | **Vérifié en natif**, 19/19 cas. | [C24](journal/C24.md). |
+| Première flamme < 2 s | **Atteint sous Chrome pour les six recettes** selon la règle C22, Bois de nouveau après C27 ; réserves C28 ci-dessous. | [C22](journal/C22.md) : 72/72 sous 2 s avant C25, 278–1 067 ms après le premier rAF. [C25](journal/C25.md) : Torche 325–655 ms ; Bois sorti de la règle (2 304–3 450 ms). [C27](journal/C27.md) : feu de Bois établi plus vite, sans croissance tardive ; 12/12 sous 2 s, 1 535–1 792 ms, marge plus faible qu’avant C25. |
+| M, 1280×900 : médiane ≥ 55 fps, p95 ≤ 20 ms (studio, gouverneur normal) | **Atteint sous Chrome pour les six recettes.** | [C21](journal/C21.md) : 48/48 fenêtres, 59,88 fps, p95 17,4–18,7 ms. [C25](journal/C25.md) : Bois et Torche retouchés, 8/8, p95 17,4–17,7 ms. [C27](journal/C27.md) : Bois, 4/4, 59,88 fps, p95 18,3–18,7 ms. |
+| Bougie, Bois, Torche jugés par l’utilisateur | **Accord C23/C25 du 19 octobre conservé** ; Bois n’a pas été rejugé après C27. | [C23](journal/C23.md), [C25](journal/C25.md), limite explicite de [C27](journal/C27.md). |
+| Cœur typé, `validate:project` vert, tests dans `core:check` | **Atteint** sur les sources et les tests CPU. | [C27](journal/C27.md), [C28](journal/C28.md) : commandes PASS ; aucune qualification physique ou GPU déduite des tests CPU. |
+| Liens profonds Electron (R4, R5, R8) | **Vérifié en natif en développement**, 19/19 cas ; LaunchServices et app empaquetée signée non qualifiés. | [C24](journal/C24.md). |
 
+
+### Navigateurs macOS : qualification C28
+
+[C28](journal/C28.md), sur ce même Mac, build de production, fenêtres visibles
+1280×900, DPR 1, gouverneur normal :
+
+| Navigateur et version | Statut et portée | Source |
+| --- | --- | --- |
+| Microsoft Edge 153.0.4234.32 | **Démarrage, rendu et fluidité qualifiés** sur Bois/Torche/Bougie M : 59,88 fps, p95 17,6–17,7 ms. Bois franchit C22 à 1 894,6 ms après le premier rAF à processus neuf, mais à 2 023,7 ms dans un autre passage : délai <2 s non garanti. | [C28](journal/C28.md) |
+| WebKit Playwright 26.5, révision 2336 | **Démarrage, rendu et fluidité qualifiés** sur les mêmes recettes : 58,82 fps, p95 18–19 ms. Bois franchit C22 à 2 316,5 ms après le premier rAF, par captures espacées : cible dépassée. Ne qualifie pas Safari réel. | [C28](journal/C28.md) |
+| Firefox Playwright 153.0 (rév. 1538) et installé 156.0.1 | **Non qualifiés** : connexion du pilote absente ; API GPU, adaptateur et produit non mesurés. Aucun verdict d’incompatibilité déduit de cet échec d’automatisation. | [C28](journal/C28.md) |
+| Safari réel 27.0.1 | **Non qualifié** : session refusée avant navigation, automatisation à distance non autorisée. Reprise après activation par l’utilisateur. | [C28](journal/C28.md) |
+| Absence de WebGPU sous Edge | **Message d’erreur qualifié**, API absente sur une origine non sécurisée, sans exception de page. Le cas API présente/adaptateur nul n’est pas qualifié. | [C28](journal/C28.md) |
+
+### Qualifications restantes
+
+- Firefox et Safari réel sur ce Mac, puis autres versions de navigateurs et
+  autres matériels ([C28](journal/C28.md)).
+- Délai de Bois sous 2 s selon C22 hors Chrome : non garanti sous Edge,
+  dépassé sous WebKit Playwright ([C28](journal/C28.md)).
+- Mobile réel, performances, thermique et mémoire : [C20](journal/C20.md)
+  couvre seulement l’émulation tactile sur le GPU du Mac.
+- Nouveau jugement utilisateur de Bois après la retouche C27, distinct de
+  l’accord C23/C25 conservé ([C27](journal/C27.md)).
+- LaunchServices macOS et application Electron empaquetée signée : hors de
+  l’essai natif en développement ([C24](journal/C24.md)).
+
+« Froid » conserve les caches OS/pilote ; le seuil image C22 (20 % du masque
+chaud, trois images successives) peut être postérieur au tout premier pixel
+lumineux. Ces limites de mesure restent celles de [C22](journal/C22.md) et
+[C28](journal/C28.md). Les gates Windows/NVIDIA et R6/R7 du legacy restent
+séparées, sans bloquer Flame Core v2.

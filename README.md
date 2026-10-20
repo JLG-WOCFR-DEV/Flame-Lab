@@ -54,9 +54,11 @@ conserve Volume3D, Planar2D et les études de liquides sous `legacy.html`.
 Le studio est désormais le défaut, après accord utilisateur et fusion de C13.
 Version active : `0.7.0-alpha.1` depuis le 19 octobre 2026, après accord utilisateur
 ([C26](docs/refonte/journal/C26.md)).
-Les lots C1–C18 et R1–R8 sont intégrés. La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1)
-est **fusionnée depuis le 18 octobre 2026**, état vérifié le 19 octobre ;
-la mention « ouverte » du brief C19 est dépassée.
+Les lots C1–C28 et R1–R8 sont intégrés ([index et états](docs/README.md#journaux-des-lots)).
+La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est fusionnée
+depuis le 18 octobre 2026 ([C19](docs/refonte/journal/C19.md)).
+La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **ouverte**,
+état vérifié le 20 octobre avec `gh pr view 2` ([C29](docs/refonte/journal/C29.md)).
 La gate legacy reste `0.6.6-browser-scripted-rigid-motion-campaign-validation` ;
 elle ne bloque plus le produit Flame Core v2.
 
@@ -70,19 +72,38 @@ Dans le navigateur, **Partager** copie une URL HTTP avec le document dans
 `flame-lab://app/index.html#flame-core-v1=…`, à ouvrir avec Flame Lab.
 Les queries strictes `scene`, `preset` et `tier` sont admises ; en développement,
 un lien profond reçu est traduit vers l’origine locale autorisée en conservant
-query et fragment. Voir les [correctifs R4–R8 et leurs limites de vérification](docs/refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r4).
+query et fragment. [C24](docs/refonte/journal/C24.md) vérifie les liens et menus
+dans Electron natif en développement ; LaunchServices macOS et l’app empaquetée
+signée restent non qualifiés.
 
 ## Performances mesurées
 
-Mesures locales sur Mac Apple M4 **partagé**, Chromium visible, 1280×900, DPR 1 ;
-les journaux donnent les réglages et caches exacts. « Froid » ne purge pas le pilote.
+Mesures locales sur Mac Apple M4 **partagé**, Google Chrome visible, tier M,
+1280×900, DPR 1, gouverneur normal. Les journaux donnent les versions,
+réglages et caches exacts ; « froid » signifie profil et processus neufs,
+sans purge des caches OS/pilote. Aucune comparaison causale entre campagnes.
 
-- [C15 — démarrage](docs/refonte/journal/C15.md) : aperçu animé en **139–793 ms à froid** sur les six recettes, banc et studio en M. La flamme simulée n’est pas garantie sous 2 s ; [C1](docs/refonte/journal/C1.md) documente cette limite.
-- [C12 — baseline](docs/refonte/journal/C12.md) : seuils M non atteints dans toute la matrice. [C16](docs/refonte/journal/C16.md) ne démontre pas de gain causal du p95 ; [C17](docs/refonte/journal/C17.md) mesure Bois à **59,88 fps**, p95 **18,60 / 18,70 ms** après le défaut d’échelle 0,5.
-- [C14 — stabilité temporelle](docs/refonte/journal/C14.md) réduit le grain sur champs figés. [C18 — saut du vide](docs/refonte/journal/C18.md) mesure un p95 de **17,7 ms** sur Bois/Torche/Lance, qualité **figée** en M ; cela ne requalifie pas le studio adaptatif complet.
+- [C21 — studio adaptatif](docs/refonte/journal/C21.md) : six recettes, build et dev, froid/chaud, **48/48 fenêtres** à **59,88 fps** médians, p95 **17,4–18,7 ms**, après 5 s de chauffe et sur 15 s de mesure. Les scénarios Lance-flammes puis Explosion sur Bois passent aussi.
+- [C22 — détection de flamme simulée](docs/refonte/journal/C22.md), avant C25 : **72/72 passages sous 2 s**, **278,2–1 066,6 ms** après le premier rAF, six recettes × studio/banc × froid/chaud. La règle détecte 20 % d’un masque chaud de référence sur trois images successives ; elle peut être postérieure au tout premier pixel lumineux. L’aperçu illustratif de [C15](docs/refonte/journal/C15.md) est masqué dans cette mesure.
+- [C25 — remesure après retouche de Bois/Torche](docs/refonte/journal/C25.md) : **8/8 fenêtres** de fluidité, **59,88 fps**, p95 **17,4–17,7 ms**. Torche reste sous 2 s (**325–655 ms**) ; Bois dépasse alors la règle C22 (**2 304–3 450 ms**).
+- [C27 — prise du feu de Bois](docs/refonte/journal/C27.md) : **12/12 passages sous 2 s**, **1 535–1 792 ms** après le premier rAF ; **4/4 fenêtres** studio à **59,88 fps**, p95 **18,3–18,7 ms**. Le rendu à 8–12 s n’a pas été rejugé par l’utilisateur depuis cette retouche ; l’accord qualitatif reste celui de C23/C25.
 
-L’[état au 19 octobre](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#6-état-au-19-octobre)
-reprend chaque critère de sortie avec ses sources et ce qui reste non mesuré.
+Navigateurs mesurés sur ce même Mac :
+
+| Navigateur | Portée qualifiée et limites | Source |
+| --- | --- | --- |
+| Google Chrome 155.0.8059.82 | Six recettes en M : fluidité et délai selon la règle C22 ; remesures après retouches ci-dessus. | [C21](docs/refonte/journal/C21.md), [C22](docs/refonte/journal/C22.md), [C25](docs/refonte/journal/C25.md), [C27](docs/refonte/journal/C27.md) |
+| Microsoft Edge 153.0.4234.32 | Bois/Torche/Bougie M : démarrage, rendu, fluidité ; **59,88 fps**, p95 **17,6–17,7 ms**. Bois sous 2 s à processus neuf, mais un autre passage dépasse 2 s : délai non garanti. | [C28](docs/refonte/journal/C28.md) |
+| WebKit Playwright 26.5 (rév. 2336) | Mêmes trois recettes : démarrage, rendu, fluidité ; **58,82 fps**, p95 **18–19 ms**. Bois : **2 316,5 ms** après le premier rAF, par captures espacées. Ce moteur ne qualifie pas Safari réel. | [C28](docs/refonte/journal/C28.md) |
+| Firefox Playwright 153.0 et installé 156.0.1 | **Non qualifiés** : connexion du pilote absente ; WebGPU et produit non mesurés. | [C28](docs/refonte/journal/C28.md) |
+| Safari réel 27.0.1 | **Non qualifié** : session refusée, automatisation à distance à autoriser par l’utilisateur. | [C28](docs/refonte/journal/C28.md) |
+
+[C28](docs/refonte/journal/C28.md) vérifie aussi le message clair sans WebGPU,
+sur une origine non sécurisée dans Edge, sans exception de page. Les autres
+matériels et appareils mobiles réels restent à qualifier ; [C20](docs/refonte/journal/C20.md)
+couvre l’émulation tactile sur le GPU du Mac.
+Le [bilan §7](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25)
+reprend les critères, leurs sources et les qualifications restantes.
 
 ## Valider
 

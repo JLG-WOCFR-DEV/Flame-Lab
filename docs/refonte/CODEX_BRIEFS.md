@@ -621,6 +621,100 @@ Les critères de sortie sont qualifiés sur Chrome (C21 à C27). Restent les aut
 
 **Sortie.** `npm run docs:check` et `npm run validate:project` verts.
 
+## Vague 8 (20/10) — ergonomie, app de bureau, premier chargement
+
+La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/flame-core-v2`. C30 et C31 ont des fichiers disjoints et tournent en parallèle ; C32 touche aussi `src/app/**` et part après la fusion de C30. Toute mesure navigateur ou GPU prend le verrou `acquireCampaignLock` (`scripts/refonte/flame-server-guard.mjs`).
+
+## Lot C30 — Accessibilité et clavier du studio
+
+**But.** Le studio s'utilise entièrement au clavier et avec un lecteur d'écran, et respecte les critères WCAG 2.1 AA applicables à une app de création visuelle.
+
+**Fichiers.**
+- `src/app/**`, **sauf** `main.tsx`, `mountStudio.tsx` et `startupTier.ts` ;
+- `scripts/test-app-a11y.mjs` (nouveau), `package.json` (script `app:a11y`) ;
+- `docs/refonte/journal/C30.md`, `MANIFEST.sha256`.
+
+**Interdits** : `src/core/**`, `electron/**`, `vite.config.ts`, le legacy. Aucune nouvelle dépendance npm.
+
+**À faire.**
+1. **Audit**, consigné dans le journal avec une capture par défaut :
+   - ordre de tabulation et focus visible partout (barre de recettes, dock d'outils, actions, tiroir Expert, scènes, dialogues) ;
+   - noms accessibles des boutons à icône ;
+   - rôles et états (`aria-pressed`, `aria-expanded`, onglets) ;
+   - contraste du texte et des contrôles, calculé sur les couleurs réelles ;
+   - cibles d'au moins 24 px sur ordinateur (44 px sur pointeur grossier, déjà C20) ;
+   - `prefers-reduced-motion` ;
+   - annonces `aria-live` des changements (recette chargée, outil choisi, erreur, pause).
+2. **Corrections** dans `src/app/**`, une intention par commit, sans changer le rendu de la flamme ni le comportement à la souris.
+3. **Clavier sur la scène** :
+   - vérifier que les raccourcis annoncés par le studio (« 1–7 », Tab vers la scène, flèches pour viser, Espace pour agir) marchent tous ;
+   - ils sont documentés dans une aide accessible (`?` ou bouton) ;
+   - ils n'interceptent rien pendant la saisie dans un champ.
+4. **Test `app:a11y`** (Playwright, Chrome visible) :
+   - parcours au clavier seul : changer de recette, choisir un outil, viser et agir sur la scène, ouvrir et fermer Expert, partager ;
+   - vérifications DOM : noms accessibles non vides, aucun élément focalisable caché, `aria-*` cohérents, contraste minimal calculé.
+   - Captures dans `artifacts/refonte/C30/`.
+
+**Sortie.** `app:a11y`, `app:check`, `app:browser`, `typecheck` et `validate:project` verts. Le journal liste ce qui est corrigé et ce qui reste, par critère. Arrêter tout serveur lancé.
+
+## Lot C31 — App de bureau empaquetée et liens profonds réels
+
+**But.** Vérifier ce que C24 n'a pas couvert : l'app macOS **empaquetée** (non signée) démarre sur le studio, et les liens `flame-lab://` passent par le vrai LaunchServices.
+
+**Fichiers.**
+- `scripts/test-electron-packaged.mjs` (nouveau), `package.json` (script `desktop:packaged`) ;
+- `electron/**` et `build/electron/**` : uniquement pour corriger un défaut prouvé par l'essai, dans un commit séparé avec son test ;
+- `docs/refonte/journal/C31.md`, `MANIFEST.sha256`.
+
+**Interdits** : `src/**`.
+
+**À faire.**
+1. **Paquet** : construire l'app avec `npm run desktop:package` (`--mac dir --arm64`, sans signature ni notarisation, `CSC_IDENTITY_AUTO_DISCOVERY=false` si nécessaire). Consigner la taille et la durée. Ne rien publier.
+2. **Démarrage** : lancer le `.app` construit (Playwright `_electron.launch` avec `executablePath`) :
+   - le studio est chargé depuis les fichiers empaquetés, pas depuis un serveur ;
+   - la flamme est visible (capture) ;
+   - les menus studio et legacy fonctionnent ;
+   - aucune erreur de CSP ni de chargement.
+3. **LaunchServices réel**, sur l'app construite :
+   - **Avant tout essai**, relever quel gestionnaire macOS a pour `flame-lab://`.
+   - Ouvrir des liens valides et invalides avec `open 'flame-lab://…'` : à froid, l'app fermée, puis à chaud, l'app ouverte.
+   - Vérifier la navigation ou le refus, comme dans C24.
+   - **Après** : désenregistrer l'app de test (`lsregister -u <chemin>`) et vérifier que le gestionnaire d'origine est restauré.
+   - Si l'enregistrement exige une action système (mot de passe, réglage de sécurité), s'arrêter et le dire, sans contourner.
+4. Gatekeeper peut bloquer une app non signée. Ne pas désactiver Gatekeeper : utiliser le lancement direct de l'exécutable, et documenter la limite.
+
+**Sortie.** `npm run desktop:packaged` vert ou limite documentée ; `desktop:check` et `validate:project` verts ; journal avec les cas couverts et non couverts (signature, notarisation, mise à jour automatique). Supprimer le paquet construit s'il dépasse 1 Go, en notant sa taille.
+
+## Lot C32 — Premier chargement plus léger
+
+**But.** Réduire ce que le studio charge et exécute avant la première flamme, pour gagner de la marge sur le critère « < 2 s ». Le cas le plus juste est Bois : 1,5–1,8 s sous Chrome, environ 2 s sous Edge et au-delà sous WebKit (C27, C28).
+
+**Fichiers.**
+- `vite.config.ts` : découpage seulement, entrées relatives inchangées (contrainte C8) ;
+- `index.html`, `src/app/**` : chargements différés et préchargements ;
+- `scripts/refonte/**` (mesure), `package.json` (scripts) ;
+- `docs/refonte/journal/C32.md`, `MANIFEST.sha256`.
+
+**Interdits** : `src/core/**` (rapporter tout gain qui exigerait le cœur), `electron/**`, le legacy.
+
+**À faire.**
+1. **État des lieux** du build de production de `index.html` :
+   - taille brute et gzip de chaque morceau JS et CSS ;
+   - modules inclus dans le morceau d'entrée (rapport rollup), et présence ou non de code legacy, audio, scènes GLB ou tiroir Expert ;
+   - cascade réseau jusqu'au premier rAF, sur l'aperçu Portly.
+2. **Optimisations**, une par commit, chacune mesurée :
+   - chargement différé de ce qui n'est pas nécessaire à la première flamme (audio, chargeur et décors GLB, tiroir Expert, partage, photo) ;
+   - `modulepreload` des morceaux critiques ;
+   - pas d'import legacy dans l'entrée du studio.
+
+   Le comportement fonctionnel doit être identique (`app:check`, `app:browser`, `app:studio` verts).
+3. **Mesure avant/après** :
+   - campagne C22 (premier pixel, build de production, verrou) sur Bois, Torche et Bougie, studio, froid et chaud, trois répétitions, avant et après sur la même machine, en alternance ;
+   - taille du morceau d'entrée et durée jusqu'au premier rAF ;
+   - aucune revendication causale au-delà de ce que montrent les paires.
+
+**Sortie.** Morceaux et mesures dans `artifacts/refonte/C32/`. Journal avec le tableau avant/après et les conditions machine. Arrêter tout serveur lancé.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.
@@ -661,5 +755,6 @@ Les critères de sortie sont qualifiés sur Chrome (C21 à C27). Restent les aut
 | 5 | C19, C20 | Consolidation, appareils modestes et tactile. |
 | 6 | C21 → C22, puis C23 ∥ C24 | Qualification des critères de sortie. C21 et C22 mesurent le GPU : jamais en parallèle d'un autre lot. |
 | 7 | C28 → C29 | Autres navigateurs (mesure GPU sous verrou), puis consolidation documentaire. |
+| 8 | C30 ∥ C31, puis C32 | Accessibilité et app de bureau empaquetée en parallèle ; premier chargement après C30 (même `src/app/**`). |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

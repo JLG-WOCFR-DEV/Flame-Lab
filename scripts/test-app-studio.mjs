@@ -96,7 +96,8 @@ try {
   report.checks.push('Expert edit and real orbit persisted after damping + 500 ms; adaptive quality excluded');
 
   await page.getByRole('button', { name: 'Partager', exact: true }).click();
-  await page.getByText('Lien de scène copié.', { exact: true }).waitFor();
+  // C30: the live status region prefixes the simulation state to each message.
+  await page.getByRole('status').filter({ hasText: 'Lien de scène copié.' }).waitFor();
   const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
   assert.ok(shareUrl.startsWith(base)); assert.ok(shareUrl.includes('#flame-core-v1='));
   const sharedDocument = readSceneFromUrl(shareUrl);

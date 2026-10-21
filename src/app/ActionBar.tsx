@@ -16,6 +16,9 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const field = useRef<HTMLInputElement>(null);
   const shareTrigger = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
+  // Latest readiness, read after the photo chunk import (the prop in a closure is stale).
+  const readyNow = useRef(ready);
+  readyNow.current = ready;
   const downloads = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
     alive.current = true;
@@ -53,6 +56,11 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
     try {
       const { captureStill } = await import('./sceneActions.ts');
       if (!alive.current) return;
+      // A recipe, quality or scene change may have started while the chunk loaded.
+      if (!readyNow.current || coreRef.current !== core || snapshotDocument().preset !== preset) {
+        setMessage('Photo annulée : la scène a changé pendant sa préparation.');
+        return;
+      }
       const blob = await captureStill({ canvas, renderFrame: () => core.renderFrame() });
       if (!alive.current) return;
       const url = URL.createObjectURL(blob);

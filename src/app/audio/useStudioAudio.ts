@@ -11,6 +11,18 @@ export function useStudioAudio(ready: boolean) {
   const binding = useRef<{ core: FlameCore; detach?: () => void } | null>(null);
   const connect = useRef<((core: FlameCore, audio: StudioAudioAdapter) => () => void) | null>(null);
   const pageHidden = useRef(false);
+  // Browsers that require transient user activation only unlock audio inside
+  // the gesture itself. Before the audio module is loaded, a gesture that
+  // enables sound creates and resumes the context right there; the adapter
+  // adopts it later instead of creating one outside the activation.
+  const earlyContext = useRef<AudioContext | null>(null);
+  const unlockEarly = () => {
+    if (adapter.current || earlyContext.current || audioSuppressed(location.search) || typeof AudioContext !== 'function') return;
+    try {
+      earlyContext.current = new AudioContext({ latencyHint: 'interactive' });
+      void earlyContext.current.resume().catch(() => {});
+    } catch { earlyContext.current = null; }
+  };
   const options = useEffectEvent(() => ({ preferences, enabled: ready && !pageHidden.current
     && document.visibilityState === 'visible' && !audioSuppressed(location.search) }));
 
@@ -19,13 +31,9 @@ export function useStudioAudio(ready: boolean) {
     let pending = false;
     let failed = false;
     let gestured = false;
-    // Browsers that require transient user activation only unlock audio inside
-    // the gesture itself: the first trusted gesture before the module is loaded
-    // creates and resumes the context right there, and the adapter adopts it.
-    let earlyContext: AudioContext | null = null;
     const contextFactory = () => {
-      const context = earlyContext ?? new AudioContext({ latencyHint: 'interactive' });
-      earlyContext = null;
+      const context = earlyContext.current ?? new AudioContext({ latencyHint: 'interactive' });
+      earlyContext.current = null;
       return context;
     };
     // Load only once the scene is ready. An early gesture is retained, just as
@@ -47,17 +55,12 @@ export function useStudioAudio(ready: boolean) {
     const gesture = (event: Event) => {
       if (event instanceof KeyboardEvent && (event.repeat || event.metaKey || event.ctrlKey || event.altKey)) return;
       if (event.isTrusted) { gestured = true; failed = false; }
-      if (event.isTrusted && !adapter.current && !earlyContext && !options().preferences.muted
-        && !audioSuppressed(location.search) && typeof AudioContext === 'function') {
-        try {
-          earlyContext = new AudioContext({ latencyHint: 'interactive' });
-          void earlyContext.resume().catch(() => {});
-        } catch { earlyContext = null; }
-      }
+      if (event.isTrusted && !options().preferences.muted) unlockEarly();
       update();
       adapter.current?.gesture(event.isTrusted);
     };
-    const hide = () => { pageHidden.current = true; adapter.current?.pause(); };
+    // An early context not yet adopted by the adapter is paused with the page too.
+    const hide = () => { pageHidden.current = true; adapter.current?.pause(); void earlyContext.current?.suspend().catch(() => {}); };
     const show = () => { pageHidden.current = false; update(); };
     window.addEventListener('pointerdown', gesture, { capture: true });
     window.addEventListener('keydown', gesture, { capture: true });
@@ -78,8 +81,8 @@ export function useStudioAudio(ready: boolean) {
       connect.current = null;
       adapter.current?.dispose();
       adapter.current = null;
-      void earlyContext?.close().catch(() => {});
-      earlyContext = null;
+      void earlyContext.current?.close().catch(() => {});
+      earlyContext.current = null;
     };
   }, []);
 
@@ -99,6 +102,9 @@ export function useStudioAudio(ready: boolean) {
     };
   }, []);
   const change = (next: FireAudioPreferences) => {
+    // Unmuting from a click before the audio module loads: unlock within that click.
+    if (preferences.muted && !next.muted) unlockEarly();
+    if (next.muted || next.volume === 0) void earlyContext.current?.suspend().catch(() => {});
     adapter.current?.setPreferences(next);
     setPreferences(next);
     adapter.current?.tick(performance.now(), ready && !pageHidden.current && document.visibilityState === 'visible' && !audioSuppressed(location.search));

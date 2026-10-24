@@ -715,7 +715,123 @@ La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/fl
 
 **Sortie.** Morceaux et mesures dans `artifacts/refonte/C32/`. Journal avec le tableau avant/après et les conditions machine. Arrêter tout serveur lancé.
 
-## Lot C33 — Banc de couplage feu + eau sur un même GPU
+## Priorité 0 (24/10) — un socle propre
+
+**Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
+
+**Branche et ordre.**
+- Le tag **`legacy-final`** (`8b36334`) conserve tout le legacy.
+- Les lots partent de **`refonte/p0-socle`** (lanceur : `codex-lot.sh <lot> refonte/p0-socle`).
+- C34 passe seul, car il touche tout le dépôt. Ensuite C35 et C37 tournent en parallèle, puis C36. C36 et C37 utilisent le GPU sous verrou.
+
+## Lot C34 — Sortir le legacy du dépôt
+
+**But.** Le dépôt ne contient plus que Flame Core v2 : cœur, studio, banc, app de bureau, scripts et documentation utiles. Le legacy reste consultable au tag `legacy-final`.
+
+**Périmètre par règle** (remplace la règle commune n° 2 pour ce lot).
+- **À conserver**, puis à vérifier par un script :
+  - la **fermeture transitive des imports** des entrées `index.html` (studio), `core.html` (banc) et `next.html` (alias) ;
+  - le processus Electron (`electron/**`) ;
+  - les scripts appelés, directement ou indirectement, par les scripts npm conservés ;
+  - les fichiers `public/**` réellement chargés par ces entrées.
+  - Calculer cette fermeture par un outil, par exemple le graphe de modules d'un build Vite ou un parcours d'imports, et pas à la main. Joindre la liste au journal.
+- **Modules partagés** aujourd'hui sous des dossiers legacy, notamment `src/audio/fireAudio.ts`, `src/volume/blackbody.ts`, `src/diagnostics/buildIdentity.ts` et `src/version.ts` :
+  - les **déplacer** vers un emplacement v2 (`src/core/…`, `src/app/…` ou `src/shared/…`) par `git mv`, sans changer leur contenu, sauf les imports ;
+  - si un module mélange code utile et code legacy, ne garder que le nécessaire et le dire.
+- **À supprimer** :
+  - `legacy.html`, `src/main.tsx` et tous les modules hors fermeture ;
+  - les scripts et tests legacy, les scripts npm correspondants et leurs dépendances npm devenues inutiles (`package.json`, `package-lock.json` régénéré par `npm install`, sans nouvelle dépendance) ;
+  - la documentation legacy (`docs/*.md` hors refonte, `docs/history/**` sauf l'historique utile, `archive/**`, `VALIDATION.md`, etc.) ;
+  - `.github/copilot-instructions.md` si elle ne décrit que le legacy.
+- **Electron** : retirer l'entrée de menu « Ouvrir le labo legacy », la route `legacy.html` et la gestion legacy des liens profonds. Adapter `desktop:check`, `desktop:native` (C24) et `desktop:packaged` (C31) sans affaiblir leurs autres cas.
+- **Build** : entrées Vite réduites à `index`, `core` et `next`, toujours relatives à `config.root` (contrainte C8). Adapter les manifestes de provenance et leurs tests.
+- **Documentation et état** :
+  - `AGENTS.md` réécrit pour v2 seulement : état, ordre de lecture, invariants du cœur, procédure, conditions d'arrêt, serveurs. Il mentionne le tag `legacy-final`.
+  - `project-status.json` réduit à l'état v2. Garder les numéros de schéma s'ils sont contrôlés, ou adapter le contrôle.
+  - `scripts/check-doc-contracts.mjs` : ne garder que les contrats v2 ; aucun contrat v2 affaibli.
+  - Mettre à jour `README.md`, `START_HERE.md` et `docs/README.md`.
+  - Ajouter une entrée `CHANGELOG.md`.
+  - Les journaux de refonte (`docs/refonte/**`) restent ; un lien mort vers un fichier supprimé est réécrit vers le tag : `https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/<chemin>`.
+- **Interdits** : modifier le comportement du cœur, du studio ou d'Electron au-delà des déplacements, des imports et du retrait legacy ; tout push et tout tag.
+
+**Vérifications obligatoires** (dans cet ordre, toutes vertes) :
+- `npm ci` sur le `package-lock.json` régénéré ;
+- `npm run typecheck`, `npm run build`, `npm run core:check`, `npm run app:check`, `npm run desktop:check`, `npm run validate:project` (redéfini sur le périmètre v2), `npm run docs:check` ;
+- `node scripts/check-manifest.mjs` après régénération.
+- Tests navigateur sur un serveur Portly dédié : `app:browser`, `app:studio`, `app:a11y` et `perf:studio:check`.
+- Relever la durée de `validate:project` avant et après.
+
+**Sortie.** Journal C34 :
+- chiffres avant/après (fichiers suivis, lignes de code, scripts npm, dépendances, durée de validation) ;
+- fermeture des imports conservée ;
+- déplacements effectués ;
+- tout ce qui a été gardé alors qu'on aurait pu le croire legacy, avec la raison.
+
+## Lot C35 — CI GitHub Actions sur les contrôles CPU
+
+**But.** Chaque push et chaque PR exécutent automatiquement les contrôles qui ne demandent pas de GPU, pour attraper les régressions que les fusions locales ont laissé passer.
+
+**Fichiers.** `.github/workflows/**` (remplacer ou retirer `reproducible-build.yml` et `static-contracts.yml` s'ils visent le legacy), `package.json` (script `ci` si utile), `docs/refonte/journal/C35.md`, `README.md` (badge et section CI), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**` ; aucune modification des réglages du dépôt GitHub (l'orchestrateur activera Actions).
+
+**À faire.**
+1. Un workflow `ci.yml`, déclenché sur `push` et `pull_request` (branches `main` et `refonte/**`) :
+   - `ubuntu-latest`, Node de `.nvmrc` avec cache npm, `npm ci` ;
+   - `typecheck`, `core:check`, `app:check`, `docs:check`, contrôle du manifeste, `build`, `desktop:check` s'il ne demande ni affichage ni GPU (sinon le séparer et le dire) ;
+   - jobs parallèles quand c'est utile ; durée totale visée sous 10 minutes ;
+   - aucun secret, permissions minimales (`contents: read`), actions officielles épinglées par SHA.
+2. Tester le workflow localement autant que possible (même suite de commandes dans un conteneur ou un shell propre) et noter ce qui ne peut l'être qu'après activation.
+3. Documenter ce que la CI **ne** couvre **pas** : GPU, navigateur, Electron natif.
+
+**Sortie.** Workflow prêt. Journal avec les commandes et leur durée locale. Aucun push.
+
+## Lot C36 — Tests navigateur unifiés
+
+**But.** Une seule commande lance tous les tests navigateur du studio, sur un serveur cohérent, avec un rapport unique. Elle remplace les ports par défaut périmés (5203, 5209, 5210, 5230…) et les variables à passer à la main.
+
+**Fichiers.** `scripts/test-app-*.mjs`, `scripts/e2e/**` (nouveau), `package.json`, `docs/refonte/journal/C36.md`, `README.md` (section tests), `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`.
+
+**À faire.**
+1. Commande `npm run e2e`. Elle :
+   - démarre ou réutilise un serveur Portly dédié au dépôt, développement ou aperçu de production au choix (`--build`) ;
+   - prend le verrou `acquireCampaignLock` ;
+   - lance dans l'ordre `app:browser`, `app:studio`, `app:a11y`, `app:mobile`, l'audio réel (`test-app-audio.mjs --browser`) et les autres tests navigateur existants du studio ;
+   - écrit un rapport unique JSON et Markdown dans `artifacts/e2e/<date>/` ;
+   - arrête le serveur qu'elle a démarré, et seulement celui-là.
+2. Tous les tests lisent la même URL (`APP_URL`, avec pour défaut le serveur choisi par `e2e`), sans port codé en dur.
+3. `npm run e2e -- --only a11y,studio` pour un sous-ensemble.
+4. Les tests restent **indépendants** : chacun peut encore se lancer seul avec `APP_URL`.
+
+**Sortie.** `npm run e2e` vert deux fois de suite. Journal avec la durée et la liste des tests couverts.
+
+## Lot C37 — Banc de non-régression des recettes
+
+**But.** Détecter automatiquement les régressions de look et de dynamique des six recettes, qu'un réglage peut introduire sans qu'on le voie à 8–12 s. C25 et C27 l'ont montré : feu qui regrandit jusqu'au plafond à 20–40 s, montée trop lente au démarrage.
+
+**Fichiers.** `scripts/recipes/**` (nouveau), `baselines/recipes/*.json` (nouveau, références commitées), `package.json` (`recipes:check`, `recipes:baseline`), `docs/refonte/journal/C37.md`, `MANIFEST.sha256`. **Interdits** : `src/**`.
+
+**Méthode imposée.**
+1. Pour chaque recette, dans le studio ou le banc, tier M, 1280×900, gouverneur figé à un réglage connu pour que la mesure ne dépende pas de la charge :
+   - avancer en **temps simulé** (arrêts aux instants voulus, comme le diagnostic C27) de 0 à **60 s** ;
+   - images à 0,5, 1, 2, 3, 5, 8, 12, 20, 30, 40, 50 et 60 s, avec l'interface et l'aperçu masqués.
+2. Indicateurs par image, dans une zone propre à chaque recette (calibrée et documentée) :
+   - aire de pixels chauds (détecteur C22) ;
+   - sommet de la flamme ;
+   - **contact avec le plafond du domaine** : flamme ou fumée coupée à plat sur la bordure supérieure projetée du domaine ;
+   - aire de fumée ;
+   - pour Bougie, Torche et Brasier, présence de bleu à la base.
+3. Indicateurs dérivés :
+   - temps pour atteindre 50 % de l'aire établie ;
+   - aire et sommet moyens sur 40–60 s ;
+   - dérive entre 12–20 s et 40–60 s, qui signale une croissance lente ;
+   - nombre d'images en contact avec le plafond.
+4. `recipes:baseline` enregistre les références de l'état courant, avec une tolérance par indicateur justifiée par la dispersion mesurée sur trois passages. `recipes:check` compare et échoue avec un rapport lisible (planche avant/après des images fautives).
+5. Valider que le banc détecte une régression connue : avec les réglages Bois de C25, avant C27, il doit signaler la croissance tardive et le contact avec le plafond. Faire cet essai par une surcharge temporaire en mémoire, pas en modifiant les recettes.
+
+**Sortie.** Références des six recettes, banc vert sur l'état courant, preuve de détection de la régression C25. Journal avec les tolérances et leur justification. Verrou GPU, serveur arrêté.
+
+## Lot C33 — Banc de couplage feu + eau sur un même GPU (abandonné)
+
+**Abandonné le 24/10 à la demande de l'utilisateur** (« je laisse tomber »). Le lot s'était arrêté sur la dépendance Three.js partagée (commit `1dbb55b` de sa branche `refonte/C33`, non fusionnée). Le brief ci-dessous est conservé pour mémoire.
 
 **Accord utilisateur (24/10, en chat).** « Prépare un banc d'essai de couplage feu + eau (Flame Core v2 + solveur APIC de Water2D sur le même GPU), avec les quatre échanges proposés et une mesure du coût par image, en le confiant à Codex. »
 
@@ -825,6 +941,7 @@ La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/fl
 | 6 | C21 → C22, puis C23 ∥ C24 | Qualification des critères de sortie. C21 et C22 mesurent le GPU : jamais en parallèle d'un autre lot. |
 | 7 | C28 → C29 | Autres navigateurs (mesure GPU sous verrou), puis consolidation documentaire. |
 | 8 | C30 ∥ C31, puis C32 | Accessibilité et app de bureau empaquetée en parallèle ; premier chargement après C30 (même `src/app/**`). |
-| 9 | C33 | Banc de couplage feu + eau (Flame Core v2 + APIC de Water2D, même GPU), hors studio ; mesure GPU sous verrou. |
+| 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
+| P0 | C34, puis C35 ∥ C37, puis C36 | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

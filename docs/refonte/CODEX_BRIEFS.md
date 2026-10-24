@@ -789,13 +789,14 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 - **Toolchain** : Rust stable installé (1.97) pour le cœur, wgpu 30.0.1 épinglé. Toute nouvelle dépendance est épinglée, de licence MIT/Apache/Zlib, et justifiée dans le journal et `THIRD_PARTY_NOTICES.md`. Aucune installation système. Les shells S2 (`crates/flame-shell-*`, nightly) sont hors de l'espace de travail : ne pas y toucher.
 - **Contrôles locaux, pas de GitHub Actions.** Dès C40, `npm run rust:check` (fmt, clippy `-D warnings` natif et wasm, `cargo test`) fait partie de `validate:project`. Les tests qui demandent un GPU sont séparés (`rust:gpu`), lancés sous verrou.
 - **Mesures GPU** sous `acquireCampaignLock` (port 47391), dans un onglet visible pour le web. Garde-fou de chaque lot : le banc natif Bois M ne régresse pas de plus de 3 % par rapport à la [mesure S1](./journal/C38.md) (8,93 ms GPU), sinon le dire avec la cause.
+- **Contrôle de périmètre** : tout lot qui ajoute un script npm ou un fichier d'entrée peut régénérer `docs/refonte/journal/C34-closure.json` par `node scripts/check-v2-scope.mjs --write`, après avoir vérifié que l'écart est le sien.
 - **Branche** : les lots partent de `refonte/p0-socle` (lanceur : `codex-lot.sh <lot> refonte/p0-socle`).
 
 ## Lot C40 — Fondation de `flame-core` : solveur général et miroirs CPU
 
 **But.** Passer du prototype S1 (une recette, une grille, un fichier `gpu.rs` de 1 000 lignes) à un cœur structuré qui simule **les six recettes à tous les tiers**, avec ses miroirs CPU et ses tests. Lire d'abord la section « Refactoring natif — phase 2 ».
 
-**Fichiers.** `Cargo.toml`, `Cargo.lock`, `crates/flame-core/**`, `crates/flame-bench/**`, `crates/flame-wasm/**` (adapter au nouveau découpage, sans nouvelle API), `scripts/s1/**` (adapter si le banc change), `scripts/rust/**` (nouveau : export des cas et des recettes, lanceur cargo), `package.json` (`rust:check`, `rust:gpu`, `rust:export`, ajout de `rust:check` à `validate:project`), `scripts/check-v2-scope.mjs` et sa liste, `docs/refonte/journal/C40.md`, `THIRD_PARTY_NOTICES.md`, `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`, `crates/flame-shell-*`.
+**Fichiers.** `Cargo.toml`, `Cargo.lock`, `crates/flame-core/**`, `crates/flame-bench/**`, `crates/flame-wasm/**` (adapter au nouveau découpage, sans nouvelle API), `scripts/s1/**` (adapter si le banc change), `scripts/rust/**` (nouveau : export des cas et des recettes, lanceur cargo), `package.json` (`rust:check`, `rust:gpu`, `rust:export`, ajout de `rust:check` à `validate:project`), `scripts/check-v2-scope.mjs` et sa liste `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C40.md`, `THIRD_PARTY_NOTICES.md`, `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`, `crates/flame-shell-*`.
 
 **À faire.**
 1. **Découpage** de `flame-core` en modules : `context` (device, queue, limites, timestamps), `field` (textures 3D, formats, ping-pong), `pipeline` (registre de shaders et de bind groups), `grid` (port de `gridSpec.ts` : tiers S/M/L/XL, domaine par recette), `recipe` (les six recettes), `sim` (le pas), `cpu` (miroirs). Les shaders restent des fichiers `.wgsl`, assemblés à la compilation (`include_str!`).
@@ -839,7 +840,7 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **But.** Le studio web peut tourner sur le cœur Rust, sans changer son interface : `?engine=wasm` (ou préférence de développement) choisit le moteur ; le défaut reste TSL. Lire d'abord la section « Refactoring natif — phase 2 ».
 
-**Fichiers.** `crates/flame-wasm/**`, `src/core/engine/**` (nouveau : contrat et sélection du moteur), `src/core/wasm/**` (nouveau : adaptateur), `src/core/FlameCore.ts` (seulement pour extraire le contrat commun et l'implémenter, sans changer son comportement), `src/core/index.ts` s'il existe, `src/app/coreHost.ts` (sélection du moteur), `scripts/rust/**` (build wasm vers un chunk Vite), `vite.config.ts` (wasm en chunk différé), `scripts/test-core-engine*.mjs` (nouveaux), `package.json`, `scripts/check-v2-scope.mjs` et sa liste, `docs/refonte/journal/C43.md`, `MANIFEST.sha256`. **Interdits** : le reste de `src/app/**`, `electron/**`, le cœur TSL (`src/core/sim/**`, `src/core/render/**`).
+**Fichiers.** `crates/flame-wasm/**`, `src/core/engine/**` (nouveau : contrat et sélection du moteur), `src/core/wasm/**` (nouveau : adaptateur), `src/core/FlameCore.ts` (seulement pour extraire le contrat commun et l'implémenter, sans changer son comportement), `src/core/index.ts` s'il existe, `src/app/coreHost.ts` (sélection du moteur), `scripts/rust/**` (build wasm vers un chunk Vite), `vite.config.ts` (wasm en chunk différé), `scripts/test-core-engine*.mjs` (nouveaux), `package.json`, `scripts/check-v2-scope.mjs` et sa liste `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C43.md`, `MANIFEST.sha256`. **Interdits** : le reste de `src/app/**`, `electron/**`, le cœur TSL (`src/core/sim/**`, `src/core/render/**`).
 
 **À faire.**
 1. **Contrat** : extraire de `FlameCore` une interface `FlameEngine` (méthodes publiques actuelles : `warmup`, `start`, `stop`, `setPaused`, `dispose`, `onMetrics`, `setObstacleMask`, `setExtraProps`, `setPreset`, `setTier`, `resetSimulation`, `renderFrame`, caméra, `applyOverrides`, `setFramingOffset`, outils, `setRenderParams`, `pickWorld`). `FlameCore` (TSL) l'implémente sans changement de comportement ; les tests app existants restent verts.
@@ -961,7 +962,7 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **But.** Détecter automatiquement les régressions de look et de dynamique des six recettes, qu'un réglage peut introduire sans qu'on le voie à 8–12 s. C25 et C27 l'ont montré : feu qui regrandit jusqu'au plafond à 20–40 s, montée trop lente au démarrage.
 
-**Fichiers.** `scripts/recipes/**` (nouveau), `baselines/recipes/*.json` (nouveau, références commitées), `package.json` (`recipes:check`, `recipes:baseline`), `docs/refonte/journal/C37.md`, `MANIFEST.sha256`. **Interdits** : `src/**`.
+**Fichiers.** `scripts/recipes/**` (nouveau), `baselines/recipes/*.json` (nouveau, références commitées), `package.json` (`recipes:check`, `recipes:baseline`), `docs/refonte/journal/C34-closure.json` (liste du contrôle de périmètre, régénérée par `node scripts/check-v2-scope.mjs --write`), `docs/refonte/journal/C37.md`, `MANIFEST.sha256`. **Interdits** : `src/**`.
 
 **Méthode imposée.**
 1. Pour chaque recette, dans le studio ou le banc, tier M, 1280×900, gouverneur figé à un réglage connu pour que la mesure ne dépende pas de la charge :

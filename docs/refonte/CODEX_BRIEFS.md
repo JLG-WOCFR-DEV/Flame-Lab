@@ -9,7 +9,7 @@
    - `src/core/` en entier (environ 2 000 lignes) ;
    - les invariants d'`AGENTS.md`.
 
-   La priorité produit est cette refonte. Le legacy (`src/volume`, `src/simulation`, `src/components`…) est **gelé** : on n'y touche pas, sauf mention explicite dans le lot.
+   Le legacy est sorti du dépôt (C34) et reste consultable au tag `legacy-final`. Les lots du refactoring natif lisent aussi la section de leur phase.
 2. **Périmètre de fichiers** : ne modifier que les fichiers listés dans « Fichiers » du lot. Si un autre fichier doit changer, s'arrêter et l'écrire dans le rapport final, sans le modifier.
 3. **Cœur** (`src/core/sim/FlameSolver.ts`, `src/core/sim/combustion.ts`, `src/core/sim/multigrid.ts`, `src/core/render/FlameVolumeRenderer.ts`, `src/core/render/flameShading.ts`) : ne pas modifier, sauf dans un lot qui le permet explicitement. Tout changement de kernel doit être reporté dans son miroir CPU et dans `scripts/test-core-sim.mjs`.
 4. **Invariants GPU** :
@@ -771,6 +771,101 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **Sortie.** Les deux essais compilables (`cargo build --release`), les mesures et des captures dans `artifacts/refonte/C39/`, un journal avec un tableau comparatif et une recommandation argumentée. Aucune installation système. Arrêter tout processus lancé.
 
+## Refactoring natif — phase 2 (25/10) : portage du cœur
+
+**Accord utilisateur (24/10, en chat).** « Je valide la phase 2 en acceptant l'équivalence GPU (±3 %). […] prépare et lance le portage du cœur avec Codex. »
+
+**Décision de porte.** S1 (C38) : démarrage −903 ms à froid, image comparable, GPU web +1,15 % avec un intervalle qui traverse zéro. Le critère GPU devient une **équivalence à ±3 %** : temps GPU wgpu ≤ 1,03 × TSL en médiane appariée, sur la même machine. S2 (C39) : GPUI retenu pour le bureau macOS, eframe en repli ; il sert en phase 3.
+
+**Règles du portage** (en plus des règles communes) :
+- **Lire d'abord** : le [plan natif](./PLAN_REFONTE_NATIVE_2026_10_24.md), `crates/flame-core/` en entier, les journaux [C38](./journal/C38.md) et [C39](./journal/C39.md).
+- **Référence intacte.** Le moteur TS (`src/core/**`) reste la référence et n'est pas modifié, sauf mention explicite du lot. Le port est **fidèle** : aucune « amélioration » de look ou de physique avant la parité C44. Un écart volontaire (ordre d'opérations, précision) est décrit dans le journal.
+- **Invariants du cœur, en Rust** :
+  - aucun readback GPU → CPU dans la boucle de frame ; les lectures du banc sont explicites et hors mesure ;
+  - quatre storage textures au plus par passe compute, pour rester compatible avec WebGPU core dans le navigateur ;
+  - un seul device par instance ; `dispose()` idempotent, `Drop` sûr ; initialisation annulable côté web ;
+  - tout kernel a son **miroir CPU** en Rust, testé par `cargo test` contre des cas exportés par les miroirs TS (export JSON par script Node, contrôle de dérive) ;
+  - tous les effets sont visuels.
+- **Toolchain** : Rust stable installé (1.97) pour le cœur, wgpu 30.0.1 épinglé. Toute nouvelle dépendance est épinglée, de licence MIT/Apache/Zlib, et justifiée dans le journal et `THIRD_PARTY_NOTICES.md`. Aucune installation système. Les shells S2 (`crates/flame-shell-*`, nightly) sont hors de l'espace de travail : ne pas y toucher.
+- **Contrôles locaux, pas de GitHub Actions.** Dès C40, `npm run rust:check` (fmt, clippy `-D warnings` natif et wasm, `cargo test`) fait partie de `validate:project`. Les tests qui demandent un GPU sont séparés (`rust:gpu`), lancés sous verrou.
+- **Mesures GPU** sous `acquireCampaignLock` (port 47391), dans un onglet visible pour le web. Garde-fou de chaque lot : le banc natif Bois M ne régresse pas de plus de 3 % par rapport à la [mesure S1](./journal/C38.md) (8,93 ms GPU), sinon le dire avec la cause.
+- **Branche** : les lots partent de `refonte/p0-socle` (lanceur : `codex-lot.sh <lot> refonte/p0-socle`).
+
+## Lot C40 — Fondation de `flame-core` : solveur général et miroirs CPU
+
+**But.** Passer du prototype S1 (une recette, une grille, un fichier `gpu.rs` de 1 000 lignes) à un cœur structuré qui simule **les six recettes à tous les tiers**, avec ses miroirs CPU et ses tests. Lire d'abord la section « Refactoring natif — phase 2 ».
+
+**Fichiers.** `Cargo.toml`, `Cargo.lock`, `crates/flame-core/**`, `crates/flame-bench/**`, `crates/flame-wasm/**` (adapter au nouveau découpage, sans nouvelle API), `scripts/s1/**` (adapter si le banc change), `scripts/rust/**` (nouveau : export des cas et des recettes, lanceur cargo), `package.json` (`rust:check`, `rust:gpu`, `rust:export`, ajout de `rust:check` à `validate:project`), `scripts/check-v2-scope.mjs` et sa liste, `docs/refonte/journal/C40.md`, `THIRD_PARTY_NOTICES.md`, `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`, `crates/flame-shell-*`.
+
+**À faire.**
+1. **Découpage** de `flame-core` en modules : `context` (device, queue, limites, timestamps), `field` (textures 3D, formats, ping-pong), `pipeline` (registre de shaders et de bind groups), `grid` (port de `gridSpec.ts` : tiers S/M/L/XL, domaine par recette), `recipe` (les six recettes), `sim` (le pas), `cpu` (miroirs). Les shaders restent des fichiers `.wgsl`, assemblés à la compilation (`include_str!`).
+2. **Recettes** : les six recettes de `src/core/presets.ts`, exportées en JSON par `rust:export` depuis le TS (source unique), désérialisées par `serde`. Un test échoue si l'export commité diverge du TS.
+3. **Solveur général** (port de `FlameSolver.ts`, `emitters.ts`, `combustion.ts`, `multigrid.ts`, `solids.ts`) : toutes les recettes, tous les tiers, émetteurs multiples (sphère, capsule…) et brosses d'outil injectées par une API `set_tool_brushes`, masque d'obstacles en entrée (`set_obstacle_mask(&[u8])`), `reset`, changement de recette et de tier avec réallocation contrôlée. Mêmes sous-pas (`SIMULATION_DT`, `MAX_SUBSTEPS`) et même ordre de dispatches que le TS : en donner le compte par recette, comparé à `dispatchesPerStep`.
+4. **Miroirs et tests** : porter en `cargo test` les cas de `scripts/test-core-sim.mjs` (combustion, multigrille, émetteurs, solides, conditions aux bords), sur des cas exportés par `rust:export`. Ajouter un test GPU (`rust:gpu`) qui compare, pour chaque recette en S, un pas GPU au miroir CPU sur un petit domaine, avec tolérance justifiée.
+5. **Banc natif** : `flame-bench --recipe <id> --tier <t>` mesure le temps GPU par section pour n'importe quelle recette. Rejouer Bois M (garde-fou ±3 % contre S1) et mesurer les cinq autres recettes en M.
+
+**Sortie.** `rust:check` vert dans `validate:project`, `rust:gpu` vert, mesures natives des six recettes en M dans `artifacts/refonte/C40/`, journal avec le découpage, le compte de dispatches par recette et les tolérances. Le rendu reste celui de S1 : il est généralisé par C41.
+
+## Lot C41 — Rendu complet en WGSL
+
+**But.** Reproduire tout le rendu du moteur TS, au-delà du raymarch S1 : volume de lumière, raymarch Kirchhoff, saut d'espace vide, accumulation temporelle, bloom, composition et sortie ACES, pour toutes les recettes et tous les réglages. Lire d'abord la section « Refactoring natif — phase 2 ».
+
+**Fichiers.** `crates/flame-core/src/render/**`, `crates/flame-core/shaders/render*.wgsl` et nouveaux shaders de rendu, `crates/flame-core/tests/render*.rs`, `crates/flame-bench/**`, `scripts/rust/**` (export des cas de rendu), `package.json` (scripts `rust:*` seulement), `docs/refonte/journal/C41.md`, `MANIFEST.sha256`. Ne pas toucher `crates/flame-core/src/sim/**` (C42 tourne en parallèle sur la scène) ; un besoin dans `lib.rs` ou le registre de pipelines est fait au minimum et signalé, l'orchestrateur fusionne. **Interdits** : `src/**`, `electron/**`.
+
+**À faire.**
+1. Port de `FlameVolumeRenderer.ts`, `flameShading.ts`, `emptySpace.ts`, `temporalBlend.ts` et `TemporalVolumeNode.ts` : volume de lumière à mi-résolution, occupation C18, raymarch à `renderScale`, résolution temporelle, bloom (même algorithme que `BloomNode` de Three r185 : niveaux, seuil, rayon, force), composition `scène · (1 − α) + volume + bloom`, tone mapping ACES et espace de sortie identiques au TS.
+2. **Paramètres** : toute la structure `FlameRenderParams` (`set_render_params` partiel), y compris `raySteps`, `lightSteps` (reconstruction de pipeline comme en TS), `renderScale`, `temporalBlend`, `bloom*`, direction de lumière.
+3. **Caméra** : pose (`CameraPose`), projection, décalage de cadrage (`setFramingOffset`), `pick_world(ndc)` calculé sur CPU comme en TS, sans lecture GPU.
+4. **Miroirs** : porter les cas de `scripts/test-core-render.mjs` (ombrage, LUT corps noir, saut d'espace vide, mélange temporel).
+5. **Images** : pour chaque recette en M, image à 8 s à champs identiques (champs injectés depuis le même état), Rust contre TS, avec MAE globale **et** dans la zone chaude, IoU chaude, sommet. Décrire les écarts.
+
+**Sortie.** Tests verts, images et mesures dans `artifacts/refonte/C41/`, journal avec les écarts par recette et le coût GPU du bloom et du temporel en natif.
+
+## Lot C42 — Passe de scène et décors
+
+**But.** Rendre en Rust la scène derrière la flamme : fond, sol, lumières et décors glTF, avec l'éclairage dynamique de la flamme. C'est la passe `scenePass` du TS. Lire d'abord la section « Refactoring natif — phase 2 ».
+
+**Fichiers.** `crates/flame-core/src/scene/**`, `crates/flame-core/shaders/scene*.wgsl`, `crates/flame-core/tests/scene*.rs`, `crates/flame-bench/**` (option `--decor`), `scripts/rust/**`, `Cargo.toml`, `Cargo.lock`, `package.json` (scripts `rust:*` seulement), `docs/refonte/journal/C42.md`, `THIRD_PARTY_NOTICES.md`, `MANIFEST.sha256`. Ne pas toucher `src/render/**` ni `src/sim/**` du crate (C41 en parallèle). **Interdits** : `src/**`, `electron/**`.
+
+**À faire.**
+1. **Modèle d'éclairage** identique à `MeshStandardNodeMaterial` de Three r185 (GGX, Lambert, `roughness`, `metalness`, couleur), pour : lumière hémisphérique, lumière directionnelle clé, lumière ponctuelle de la flamme (décroissance 2), fond `0x0b0b0e`, sol. Lire les valeurs dans `src/core/FlameCore.ts` ; pas d'ombres (le TS n'en a pas).
+2. **Lumière de la flamme** : position et puissance estimées sur CPU à partir des brosses, comme `updateFireLight` (sans lecture GPU), avec le même scintillement.
+3. **Décors** : une API neutre `set_props(&[PropMesh])` (positions, normales, indices, matrice monde, matériau standard). Elle sert au web, où le studio continue de charger les glTF avec Three, et au natif. Ajouter un chargeur glTF natif (`gltf`, épinglé) pour `public/scene-library/*.gltf`, utilisé par le banc et plus tard par l'app native.
+4. **Images** : chaque recette avec son décor, passe de scène seule, Rust contre TS (capture TS de la passe scène sans volume), écarts décrits.
+
+**Sortie.** Tests verts, images dans `artifacts/refonte/C42/`, coût GPU de la passe scène, journal.
+
+## Lot C43 — Façade `FlameCore` en wasm derrière un drapeau
+
+**But.** Le studio web peut tourner sur le cœur Rust, sans changer son interface : `?engine=wasm` (ou préférence de développement) choisit le moteur ; le défaut reste TSL. Lire d'abord la section « Refactoring natif — phase 2 ».
+
+**Fichiers.** `crates/flame-wasm/**`, `src/core/engine/**` (nouveau : contrat et sélection du moteur), `src/core/wasm/**` (nouveau : adaptateur), `src/core/FlameCore.ts` (seulement pour extraire le contrat commun et l'implémenter, sans changer son comportement), `src/core/index.ts` s'il existe, `src/app/coreHost.ts` (sélection du moteur), `scripts/rust/**` (build wasm vers un chunk Vite), `vite.config.ts` (wasm en chunk différé), `scripts/test-core-engine*.mjs` (nouveaux), `package.json`, `scripts/check-v2-scope.mjs` et sa liste, `docs/refonte/journal/C43.md`, `MANIFEST.sha256`. **Interdits** : le reste de `src/app/**`, `electron/**`, le cœur TSL (`src/core/sim/**`, `src/core/render/**`).
+
+**À faire.**
+1. **Contrat** : extraire de `FlameCore` une interface `FlameEngine` (méthodes publiques actuelles : `warmup`, `start`, `stop`, `setPaused`, `dispose`, `onMetrics`, `setObstacleMask`, `setExtraProps`, `setPreset`, `setTier`, `resetSimulation`, `renderFrame`, caméra, `applyOverrides`, `setFramingOffset`, outils, `setRenderParams`, `pickWorld`). `FlameCore` (TSL) l'implémente sans changement de comportement ; les tests app existants restent verts.
+2. **Adaptateur wasm** : il garde en TS ce qui est CPU et déjà testé (gouverneur `quality.ts`, outils `tools.ts`, recettes, métriques, estimation de la lumière de la flamme, boucle `requestAnimationFrame`) et délègue au Rust la simulation et le rendu. `setExtraProps` convertit les `Object3D` du studio en `PropMesh` (géométrie, matrice monde, matériau standard), sans garder de ressource GPU Three.
+3. **Cycle de vie** : un seul device par page (le moteur TSL n'est pas instancié en mode wasm), initialisation annulable par `AbortSignal`, `dispose()` idempotent, perte de device remontée comme en TS, règle C22 du premier pixel respectée.
+4. **Chargement** : le wasm et sa liaison sont un chunk différé, chargé seulement en mode wasm ; le graphe initial du mode TSL ne grossit pas (le vérifier comme C32).
+5. **Tests** : contrat commun exécuté sur les deux moteurs quand c'est possible hors GPU ; tests navigateur `app:browser`, `app:studio`, `app:a11y` relancés en mode wasm sur un serveur Portly dédié, sous verrou ; liste des écarts restants.
+
+**Sortie.** Studio utilisable en `?engine=wasm` pour les six recettes, défaut inchangé, journal avec la taille des chunks et les écarts.
+
+## Lot C44 — Parité et mesures du cœur Rust
+
+**But.** Établir, chiffres à l'appui, si le cœur Rust peut devenir le moteur par défaut du studio web. Lire d'abord la section « Refactoring natif — phase 2 ». Ce lot mesure ; il ne bascule pas le défaut.
+
+**Fichiers.** `scripts/recipes/**` (mode moteur), `scripts/refonte/*-campaign.mjs` (option `--engine`), `baselines/recipes/**` (lecture seule, sauf références wasm séparées), `package.json`, `docs/refonte/journal/C44.md`, `MANIFEST.sha256`. **Interdits** : `src/**`, `crates/**`, `electron/**`. Un écart trouvé est rapporté avec sa cause probable, sans correction dans ce lot.
+
+**À faire.**
+1. **Parité de look** : `recipes:check` (C37) sur les six recettes avec `--engine wasm`, contre les références TSL. Indicateurs hors tolérance listés, avec planches avant/après.
+2. **GPU** : campagnes C21 (matrice adaptative) et C17 (trace par section) en mode TSL et wasm, appariées, ordre contrebalancé, au moins 10 paires par recette en M : critère ±3 %.
+3. **Démarrage** : campagne C22 (premier pixel) à froid et à chaud, appariée.
+4. **Taille** : graphe initial et chunks des deux modes.
+
+**Porte de bascule** (verdict à écrire tel quel) : six recettes dans les tolérances C37 ; GPU ≤ 1,03 × TSL en médiane appariée par recette ; premier pixel ≤ TSL ; tests navigateur verts en mode wasm. La bascule par défaut demande ensuite l'accord de l'utilisateur.
+
+**Sortie.** Rapport de parité, mesures brutes dans `artifacts/refonte/C44/`, journal avec le verdict.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -884,7 +979,8 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
    - dérive entre 12–20 s et 40–60 s, qui signale une croissance lente ;
    - nombre d'images en contact avec le plafond.
 4. `recipes:baseline` enregistre les références de l'état courant, avec une tolérance par indicateur justifiée par la dispersion mesurée sur trois passages. `recipes:check` compare et échoue avec un rapport lisible (planche avant/après des images fautives).
-5. Valider que le banc détecte une régression connue : avec les réglages Bois de C25, avant C27, il doit signaler la croissance tardive et le contact avec le plafond. Faire cet essai par une surcharge temporaire en mémoire, pas en modifiant les recettes.
+5. **Indépendance du moteur** : le banc ne lit que des images et le temps simulé exposés par le banc ou le studio, jamais des champs internes du moteur TSL. Il accepte une option `--engine <id>` transmise telle quelle à l'URL (`engine=`), sans effet tant que le moteur wasm n'existe pas (C43) : il servira d'oracle de parité au portage (C44).
+6. Valider que le banc détecte une régression connue : avec les réglages Bois de C25, avant C27, il doit signaler la croissance tardive et le contact avec le plafond. Faire cet essai par une surcharge temporaire en mémoire, pas en modifiant les recettes.
 
 **Sortie.** Références des six recettes, banc vert sur l'état courant, preuve de détection de la régression C25. Journal avec les tolérances et leur justification. Verrou GPU, serveur arrêté.
 
@@ -1003,5 +1099,6 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C44 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, puis parité. C36 se place quand le GPU est libre. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

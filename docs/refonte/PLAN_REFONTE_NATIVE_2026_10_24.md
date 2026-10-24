@@ -71,7 +71,12 @@ crates/
   - **Fait nouveau** : GPUI a un moteur de rendu **wgpu** (`gpui_wgpu`) et une plateforme **web** (`gpui_web`, wasm). L’essai doit d’abord partager le device wgpu de GPUI avec notre viewport. Si cela marche, et si `gpui_web` tient, une seule interface Rust pourrait couvrir le bureau **et** le navigateur.
   - Le risque reste réel : l’API bouge, et l’intégration d’un rendu 3D tiers n’est pas documentée. L’essai S2 le borne.
 
-### Phase 2 — portage du cœur (si S1 passe)
+### Phase 2 — portage du cœur (engagée le 25/10)
+
+- **Verdicts de phase 1.** S1 (C38) : démarrage −903 ms à froid et −163 ms à chaud, image comparable, GPU web +1,15 % (intervalle bootstrap traversant zéro). S2 (C39) : GPUI retenu sur macOS (p95 16,96 ms, sans copie CPU), eframe en repli.
+- **Accord utilisateur (24/10)** : phase 2 validée, critère GPU lu comme une **équivalence à ±3 %**.
+- Lots C40 à C44 dans les [briefs](./CODEX_BRIEFS.md) : fondation et miroirs (C40), rendu (C41), scène et décors (C42), façade wasm derrière un drapeau (C43), parité et mesures (C44). C37 sert d'oracle de parité.
+- En phase 2, le gouverneur, les outils, les recettes et la persistance restent en TypeScript côté studio ; leur port en Rust vient avec l'app native (phase 3).
 
 - `flame-core` complet : multigrille, combustion, émetteurs, outils, obstacles, rendu, gouverneur.
 - Miroirs CPU et tests portés depuis `scripts/test-core-*.mjs`.

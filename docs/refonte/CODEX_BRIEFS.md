@@ -756,14 +756,18 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **À faire.**
 1. **Contenu du viewport** : une scène wgpu factice mais représentative, chargée chaque image. Par exemple un raymarch de bruit 3D animé dans une texture 3D de 64×128×64, à environ 5–10 ms de GPU, réglable.
-2. **GPUI**, version épinglée (git, ou instantané communautaire justifié) :
+2. **GPUI**, depuis le dépôt Zed épinglé à un commit (les crates de crates.io sont en retard).
+   - Depuis 2026, GPUI a un moteur de rendu **wgpu** (`crates/gpui_wgpu` : `wgpu_context.rs`, `wgpu_renderer.rs`) et une plateforme **web** (`crates/gpui_web`, wasm, qui s'appuie sur `gpui_wgpu`).
+   - **Voie à essayer en premier** : faire rendre le viewport par notre code wgpu **sur le device et la queue de `gpui_wgpu`**, dans un élément personnalisé, sans second device ni copie. Vérifier si macOS peut utiliser ce moteur wgpu ou seulement Metal (`gpui_macos`).
+   - Essayer aussi la même fenêtre en **web** via `gpui_web`, pour savoir si une seule interface Rust peut couvrir le bureau et le navigateur.
+   - Interface à monter :
    - fenêtre, viewport intégré, barre de recettes factice (six boutons), tiroir avec curseurs, focus clavier ;
    - orbite à la souris, zoom à la molette, raccourcis `1–7`.
-   - Explorer **toutes** les voies d'intégration du rendu wgpu : `metal_view` avec le device Metal sous-jacent de wgpu (`as_hal`), texture partagée par IOSurface, couche native en sous-vue, ou autre. Documenter chacune : fonctionne ou non, copie CPU ou non, coût mesuré.
+   - Si la voie `gpui_wgpu` échoue, explorer les autres : `metal_view` avec le device Metal de wgpu (`as_hal`), texture partagée par IOSurface, couche native en sous-vue. Documenter chacune : fonctionne ou non, copie CPU ou non, coût mesuré.
 3. **eframe/egui** : le même essai, avec la même scène wgpu dans un `egui_wgpu` callback.
 4. **Mesures**, sur 30 s avec interaction scriptée si possible : intervalle d'image (médiane, p95), temps GPU du viewport, latence entrée → image, mémoire, taille du binaire en release.
 
-**Porte S2.** GPUI est retenu si le viewport wgpu s'intègre **sans copie CPU par image**, à 60 fps stables (p95 ≤ 20 ms), avec l'interface au-dessus, sur macOS. Sinon, eframe est retenu, ou bien le studio web dans une fenêtre native légère. Le dire avec les mesures.
+**Porte S2.** GPUI est retenu si le viewport wgpu s'intègre **sans copie CPU par image**, à 60 fps stables (p95 ≤ 20 ms), avec l'interface au-dessus, sur macOS. Bonus décisif si la même interface tourne aussi dans le navigateur via `gpui_web`. Sinon, eframe est retenu, ou bien le studio web dans une fenêtre native légère. Le dire avec les mesures.
 
 **Sortie.** Les deux essais compilables (`cargo build --release`), les mesures et des captures dans `artifacts/refonte/C39/`, un journal avec un tableau comparatif et une recommandation argumentée. Aucune installation système. Arrêter tout processus lancé.
 

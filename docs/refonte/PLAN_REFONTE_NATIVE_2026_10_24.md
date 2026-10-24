@@ -38,7 +38,7 @@ crates/
 ```
 
 - **Un seul cœur** pour le web et le bureau. Le studio React actuel garde son interface, son accessibilité (C30) et ses tests (C36). Il change seulement de moteur, derrière la même API `FlameCore`.
-- **Bureau** : GPUI si l’essai S2 montre qu’on peut y intégrer le viewport wgpu sans copie CPU et à 60 fps ; sinon eframe/egui, éprouvé avec wgpu en natif et en web. Le binaire remplace Electron.
+- **Bureau** : GPUI si l’essai S2 montre qu’on peut y intégrer le viewport wgpu sans copie CPU et à 60 fps ; sinon eframe/egui, éprouvé avec wgpu en natif et en web. Le binaire remplace Electron. Si `gpui_web` tient, la même interface GPUI pourra aussi remplacer à terme le studio React dans le navigateur.
   - À reprendre : liens profonds `flame-lab://`, document de scène v1 (format inchangé, via `serde`), son.
 - **Pas de GitHub Actions** : les contrôles restent locaux. `npm run validate:project` est complété par `cargo test` et `cargo clippy` dans un même script, par exemple `npm run check:all` ou `cargo xtask check`.
 
@@ -59,7 +59,17 @@ crates/
   - **Porte** : temps GPU au moins égal à TSL et image comparable à la référence C37. Sinon, on arrête et on garde TSL.
 - **S2, interface native.** Une fenêtre GPUI sur macOS avec un viewport rendu par wgpu, des contrôles par-dessus, la souris et le clavier. Comparer avec la même chose en eframe.
   - **Porte** : viewport sans copie CPU et 60 fps stables avec l’interface. Sinon eframe, ou le studio web dans une fenêtre native légère.
-  - Le risque est connu : je n’ai trouvé pour GPUI qu’un élément `metal_view`, propre à macOS et encore mouvant. Aucune intégration wgpu documentée ([source](https://git.secluded.site/zed/blob/9c8737f643cef9d5bbd984702178fcb491dbb2e2/crates/gpui/src/elements/metal_view.rs)). Le crate officiel est en retard (0.2.2), et Linux et Windows sont expérimentaux ([état](https://github.com/GoldStrikeArch/rust-gui-desktop-ecosystem-state/blob/main/report/03-gpui.md)).
+  - **Vitalité de GPUI**, mesurée le 24/10 sur le dépôt `zed-industries/zed` via l’API GitHub :
+
+    | Période | Commits (`crates/gpui`) | Auteurs distincts |
+    | --- | ---: | ---: |
+    | 3 derniers mois | 161 | 62 |
+    | 6 derniers mois | 272 | 90 |
+    | 12 derniers mois | 606 | 159 |
+
+    Les crates de plateforme sont aussi actives sur 6 mois : macOS 90 commits, Linux 66, Windows 61, `gpui_wgpu` 41. Zed compte environ 92 000 étoiles ; `gpui-component` (Longbridge), environ 18 600. Le projet est vivant et sur une pente montante. Le crate publié sur crates.io est en retard (0.2.2) : on dépendra du dépôt git épinglé.
+  - **Fait nouveau** : GPUI a un moteur de rendu **wgpu** (`gpui_wgpu`) et une plateforme **web** (`gpui_web`, wasm). L’essai doit d’abord partager le device wgpu de GPUI avec notre viewport. Si cela marche, et si `gpui_web` tient, une seule interface Rust pourrait couvrir le bureau **et** le navigateur.
+  - Le risque reste réel : l’API bouge, et l’intégration d’un rendu 3D tiers n’est pas documentée. L’essai S2 le borne.
 
 ### Phase 2 — portage du cœur (si S1 passe)
 

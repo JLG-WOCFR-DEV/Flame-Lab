@@ -12,7 +12,7 @@ import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
 import { encodeSceneHash } from '../src/core/persistence/share.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const artifacts = resolve(root, 'artifacts/refonte/C24');
+const artifacts = resolve(root, process.env.DESKTOP_ARTIFACT_DIR ?? 'artifacts/refonte/C24');
 const developmentUrl = process.env.FLAME_LAB_DEV_SERVER_URL || null;
 const origin = developmentUrl ? new URL(developmentUrl).origin : 'flame-lab://app';
 if (developmentUrl) {
@@ -335,5 +335,5 @@ try {
   report.finishedAt = new Date().toISOString();
   await writeFile(resolve(artifacts, 'native-report.json'), JSON.stringify(report, null, 2) + '\n');
   await writeFile(resolve(artifacts, 'native-stderr.log'), stderr);
-  console.log(`[desktop:native] ${report.ok ? 'PASS' : 'FAIL'}: ${report.cases.filter((item) => item.ok).length}/${report.cases.length} cases; artifacts/refonte/C24/native-report.json`);
+  console.log(`[desktop:native] ${report.ok ? 'PASS' : 'FAIL'}: ${report.cases.filter((item) => item.ok).length}/${report.cases.length} cases; ${resolve(artifacts, 'native-report.json')}`);
 }

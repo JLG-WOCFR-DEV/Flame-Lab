@@ -213,6 +213,43 @@ test('sharing keeps document exclusively in hash and preserves path/query withou
   assert.equal(base.endsWith('#ancien'), true);
 });
 
+test('typed-array Base64 codecs and independent fallbacks preserve canonical v1 links', () => {
+  const encoder = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toBase64');
+  const decoder = Object.getOwnPropertyDescriptor(Uint8Array, 'fromBase64');
+  try {
+    for (const [encode, decode] of [[true, true], [false, true], [true, false], [false, false]]) {
+      let encodes = 0;
+      let decodes = 0;
+      Object.defineProperty(Uint8Array.prototype, 'toBase64', { configurable: true, value: encode ? function (options) {
+        encodes++;
+        assert.deepEqual(options, { alphabet: 'base64url', omitPadding: true });
+        return encoder ? encoder.value.call(this, options) : Buffer.from(this).toString('base64url');
+      } : undefined });
+      Object.defineProperty(Uint8Array, 'fromBase64', { configurable: true, value: decode ? function (payload, options) {
+        decodes++;
+        assert.deepEqual(options, { alphabet: 'base64url' });
+        return decoder ? decoder.value.call(this, payload, options) : new Uint8Array(Buffer.from(payload, 'base64url'));
+      } : undefined });
+      for (const preset of PRESETS) {
+        const document = createSceneDocument(preset.id, 'M');
+        const expected = SCENE_HASH_PREFIX + Buffer.from(serializeSceneDocument(document)).toString('base64url');
+        assert.equal(encodeSceneHash(document), expected);
+        assert.deepEqual(decodeSceneHash(expected), document);
+      }
+      for (const payload of ['YR', '_w', 'abc=', 'a', '===']) {
+        assert.throws(() => decodeSceneHash(SCENE_HASH_PREFIX + payload), SceneDocumentError);
+      }
+      assert.equal(encodes > 0, encode);
+      assert.equal(decodes > 0, decode);
+    }
+  } finally {
+    if (encoder) Object.defineProperty(Uint8Array.prototype, 'toBase64', encoder);
+    else delete Uint8Array.prototype.toBase64;
+    if (decoder) Object.defineProperty(Uint8Array, 'fromBase64', decoder);
+    else delete Uint8Array.fromBase64;
+  }
+});
+
 test('share corruption: version, base64url, UTF-8, JSON, schema, size and truncation', () => {
   const encodedJson = (json) => SCENE_HASH_PREFIX + Buffer.from(json).toString('base64url');
   for (const hash of [
@@ -241,16 +278,17 @@ function photoTarget(renderFrame = () => {}) {
 }
 
 test('photo renders once then snapshots immediately; asynchronous rendering finishes before toBlob', async () => {
-  const events = []; const target = photoTarget(() => { events.push('render'); });
+  const events = []; const target = photoTarget(() => { events.push('render'); queueMicrotask(() => events.push('microtask')); });
   target.canvas.toBlob = (callback, type, quality) => { events.push('blob'); assert.equal(type, 'image/jpeg'); assert.equal(quality, 0.8); callback(new Blob(['pixels'])); };
   const pending = captureStill(target, { type: 'image/jpeg', quality: 0.8 });
-  assert.deepEqual(events, ['render', 'blob'], 'sync rendering and snapshot share the same stack');
   assert.equal((await pending).size, 6);
-  let finish; let encodes = 0;
-  const asyncTarget = photoTarget(() => new Promise((resolve) => { finish = resolve; }));
+  assert.deepEqual(events, ['render', 'blob', 'microtask'], 'sync rendering and snapshot share the same stack after lazy loading');
+  let finish, started; let encodes = 0;
+  const rendering = new Promise((resolve) => { started = resolve; });
+  const asyncTarget = photoTarget(() => { started(); return new Promise((resolve) => { finish = resolve; }); });
   asyncTarget.canvas.toBlob = (callback, type) => { encodes++; assert.equal(type, 'image/png'); callback(new Blob(['pixels'])); };
   const asyncPending = captureStill(asyncTarget);
-  assert.equal(encodes, 0); finish(); await asyncPending; assert.equal(encodes, 1);
+  await rendering; assert.equal(encodes, 0); finish(); await asyncPending; assert.equal(encodes, 1);
 });
 
 test('photo reports rendering, encoding, empty-blob and option failures without extra work', async () => {

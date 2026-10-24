@@ -1,16 +1,16 @@
-import initializeMacShader from '../shaders/generated/initialize_mac.wgsl?raw';
-import initializeAuxShader from '../shaders/generated/initialize_aux.wgsl?raw';
-import injectMacShader from '../shaders/generated/inject_mac.wgsl?raw';
-import advectFaceShader from '../shaders/generated/advect_face.wgsl?raw';
-import correctFaceShader from '../shaders/generated/correct_face.wgsl?raw';
-import advectScalarsShader from '../shaders/generated/advect_scalars_bfecc.wgsl?raw';
-import correctScalarsShader from '../shaders/generated/correct_scalars_bfecc.wgsl?raw';
-import curlMacShader from '../shaders/generated/curl_mac.wgsl?raw';
-import applyForcesMacShader from '../shaders/generated/apply_forces_mac.wgsl?raw';
-import divergenceMacShader from '../shaders/generated/divergence_mac.wgsl?raw';
-import projectMacShader from '../shaders/generated/project_mac.wgsl?raw';
-import reactObstacleShader from '../shaders/generated/react_obstacle.wgsl?raw';
-import composeMacShader from '../shaders/generated/compose_mac.wgsl?raw';
+import initializeMacShader from '../shaders/generated/initialize_mac.wgsl' with { type: 'text' };
+import initializeAuxShader from '../shaders/generated/initialize_aux.wgsl' with { type: 'text' };
+import injectMacShader from '../shaders/generated/inject_mac.wgsl' with { type: 'text' };
+import advectFaceShader from '../shaders/generated/advect_face.wgsl' with { type: 'text' };
+import correctFaceShader from '../shaders/generated/correct_face.wgsl' with { type: 'text' };
+import advectScalarsShader from '../shaders/generated/advect_scalars_bfecc.wgsl' with { type: 'text' };
+import correctScalarsShader from '../shaders/generated/correct_scalars_bfecc.wgsl' with { type: 'text' };
+import curlMacShader from '../shaders/generated/curl_mac.wgsl' with { type: 'text' };
+import applyForcesMacShader from '../shaders/generated/apply_forces_mac.wgsl' with { type: 'text' };
+import divergenceMacShader from '../shaders/generated/divergence_mac.wgsl' with { type: 'text' };
+import projectMacShader from '../shaders/generated/project_mac.wgsl' with { type: 'text' };
+import reactObstacleShader from '../shaders/generated/react_obstacle.wgsl' with { type: 'text' };
+import composeMacShader from '../shaders/generated/compose_mac.wgsl' with { type: 'text' };
 import {
   createCheckedComputePipeline,
   type CheckedComputePipeline,

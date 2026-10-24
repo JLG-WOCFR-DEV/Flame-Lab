@@ -5,6 +5,11 @@ le lancement Portly et les commandes courantes. La refonte Flame Core v2 est
 la priorité produit ; les documents legacy conservent leurs chemins pour les
 scripts d'archivage et leurs propres contrats de validation.
 
+- [Mise à jour des dépendances du 23 octobre 2026 et TypeScript 7.1 bêta](DEPENDENCY_UPDATE_2026_10_23.md).
+- [Effect : persistance des scènes, autosauvegarde et partage](EFFECT_PERSISTENCE_2026_10_24.md).
+- [Effect : photo PNG et ressources des campagnes navigateur](EFFECT_CAPTURE_CAMPAIGNS_2026_10_23.md).
+- [Effect : scopes des décors et Workers, libération asynchrone du cœur](EFFECT_DECORS_WORKERS_2026_10_23.md).
+
 ## Refonte
 
 - [Bilan et architecture cible Flame Core v2](refonte/BILAN_ET_REFONTE_2026_10_17.md), complété par les [qualifications consolidées (§7)](refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25).

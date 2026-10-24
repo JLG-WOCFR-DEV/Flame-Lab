@@ -45,6 +45,15 @@ annuler la construction précédente, désactiver son ancien masque et vérifier
 l'identité de grille/scène avant d'appliquer une réponse. Reconstruire seulement
 après changement structurel ou de pose statique. Aucune paroi mobile.
 
+`workerEffect.ts` est chargé à la demande après validation et copie des entrées.
+Un scope Effect possède le Worker, détache ses trois handlers et appelle
+`terminate()` à chaque sortie, y compris après une annulation pendant sa création.
+Le calcul CPU, les limites et le protocole de `obstacle.worker.ts` restent
+inchangés ; Effect n'est pas embarqué dans le Worker. Les erreurs de création,
+transport, protocole et calcul portent le tag `ObstacleWorkerError` et une cause
+lorsqu'elle est disponible. L'API publique conserve sa promesse et propage la
+raison du signal lors d'une annulation.
+
 ## Démonstration console du banc
 
 Ouvrir `http://localhost:5205/core.html?preset=bois&tier=M` et attendre

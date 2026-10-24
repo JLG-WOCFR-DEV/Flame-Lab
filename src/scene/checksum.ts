@@ -83,7 +83,10 @@ export class Sha256 {
   }
 
   digestHex(): string {
-    return [...this.digestBytes()]
+    const digest = this.digestBytes();
+    // ES2026 types do not imply that every supported browser has this codec.
+    if (typeof digest.toHex === 'function') return digest.toHex();
+    return [...digest]
       .map((value) => value.toString(16).padStart(2, '0'))
       .join('');
   }

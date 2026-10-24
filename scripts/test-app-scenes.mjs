@@ -127,8 +127,10 @@ if (process.argv.includes('--browser')) {
       const navigations = [];
       const context = {
         createSceneDocument, studioSceneUrl,
-        validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
-        saveAutosave: (document) => saveAutosave(document, storage),
+        scenePersistence: {
+          validate: (document) => validateSceneDocument(structuredClone(document)),
+          save: (document) => saveAutosave(document, storage),
+        },
         documentRef: { current: expected }, studioSceneRef: { current: scene },
         hostRef: { current: host }, decorRef: { current: session }, decorReadyRef: { current: true },
         cameraWatchRef: { current: { flush() { flushes++; }, cancel() {} } },
@@ -240,16 +242,23 @@ if (process.argv.includes('--browser')) {
 
   test('scene lifetime: cancellation, stale load and stale mask never attach', async () => {
     const core = fakeCore(), a = deferred(), b = deferred();
+    const started = [deferred(), deferred()];
     const roots = [model(), model()];
     const releases = roots.map(releaseCount);
     let loads = 0;
     const signals = [];
     const session = createSceneSession(core, {
-      load: (_asset, signal) => { signals.push(signal); return [a, b][loads++].promise; },
+      load: (_asset, signal) => {
+        const index = loads++;
+        signals.push(signal); started[index].resolve();
+        return [a, b][index].promise;
+      },
       mask: async (grid) => new Uint8Array(grid.cellCount).fill(255),
     });
     const old = session.load(STUDIO_SCENES[0]);
+    await started[0].promise;
     const current = session.load(STUDIO_SCENES[0]);
+    await started[1].promise;
     assert.equal(signals[0].aborted, true);
     b.resolve(roots[1]); assert.equal(await current, true);
     const applied = core.props[0];
@@ -264,13 +273,13 @@ if (process.argv.includes('--browser')) {
     assert.deepEqual(releases[1], { geometry: 1, material: 1 });
 
     for (const replacement of ['grid', 'recipe', 'dispose', 'parent-abort']) {
-      const target = fakeCore(), pending = deferred(), root = model(), count = releaseCount(root);
+      const target = fakeCore(), pending = deferred(), masking = deferred(), root = model(), count = releaseCount(root);
       let maskSignal;
       const owner = new AbortController();
       const session = createSceneSession(target, { load: async () => root,
-        mask: (_grid, _floor, _meshes, signal) => { maskSignal = signal; return pending.promise; } });
+        mask: (_grid, _floor, _meshes, signal) => { maskSignal = signal; masking.resolve(); return pending.promise; } });
       const result = session.load(STUDIO_SCENES[0], owner.signal);
-      await tick();
+      await masking.promise;
       if (replacement === 'grid') target.solverForTools = { grid: createGridSpec('S', 1.8) };
       if (replacement === 'recipe') target.presetId = 'torche';
       if (replacement === 'dispose') session.dispose();

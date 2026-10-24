@@ -8,6 +8,7 @@ import { join, relative, resolve } from 'node:path';
 import os from 'node:os';
 import { parseArgs } from 'node:util';
 import { chromium, firefox, webkit } from 'playwright';
+import { withCampaignScope, campaignLaunchOptions, withScreencast, createCaptureWrites } from './campaign-scope.mjs';
 import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
 import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs';
 import { PRESETS, VIEWPORT, CAPTURE_CSS, analyzeImages, json, verdict } from './browser-qualification-analysis.mjs';
@@ -97,64 +98,63 @@ async function screenshot(page, path) {
   return { beforeMs, afterMs: await page.evaluate(() => performance.now()) };
 }
 async function capturePixel(context, preset, directory, cdpAvailable) {
-  await mkdir(join(directory, 'frames'), { recursive: true });
-  const page = await context.newPage(), logs = logPage(page), frames = [], writes = [];
-  // Some WebKit navigations show the preview before addStyleTag's round-trip.
-  // Install the same CSS as soon as <head> exists, before app scripts can paint.
-  await page.addInitScript((css) => {
-    const inject = () => {
-      if (!document.head) return false;
-      const style = document.createElement('style'); style.textContent = css;
-      document.head.append(style); window.__C28_STYLE_MS__ = performance.now(); return true;
-    };
-    if (!inject()) {
-      const observer = new MutationObserver(() => { if (inject()) observer.disconnect(); });
-      observer.observe(document, { childList: true, subtree: true });
-    }
-  }, CAPTURE_CSS);
-  await page.bringToFront();
-  let cdp, captureError;
-  try {
-    if (cdpAvailable) {
-      cdp = await context.newCDPSession(page);
-      cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
-        void cdp.send('Page.screencastFrameAck', { sessionId }).catch((e) => { captureError = e.message; });
-        const file = `frames/${String(frames.length).padStart(5, '0')}.png`;
-        frames.push({ file, metadata }); writes.push(writeFile(join(directory, file), Buffer.from(data, 'base64')));
-      });
-      await cdp.send('Page.startScreencast', { format: 'png', maxWidth: 1280, maxHeight: 900, everyNthFrame: 1 });
-    }
-    const url = new URL(`/?preset=${preset}&tier=M&measure=1`, values['base-url']);
-    await page.goto(url.href, { waitUntil: 'commit', timeout: 30000 });
-    await page.waitForFunction(() => document.head, null, { polling: 1 });
-    await page.addStyleTag({ content: CAPTURE_CSS });
-    const styleInjectedMs = await page.evaluate(() => window.__C28_STYLE_MS__ ?? performance.now());
-    if (cdp) await atTime(page, 11000);
-    else {
-      // No screencast protocol in Playwright Firefox/WebKit. Sequential PNGs,
-      // nominal 100 ms spacing; retain actual before/after bounds of each call.
-      let target = styleInjectedMs;
-      while (target < 11000) {
-        await atTime(page, target);
-        const file = `frames/${String(frames.length).padStart(5, '0')}.png`;
-        const times = await screenshot(page, join(directory, file));
-        frames.push({ file, ...times, navigationMs: (times.beforeMs + times.afterMs) / 2 });
-        target = Math.max(target + 100, times.afterMs);
+  return withCampaignScope(async (resources) => {
+    await mkdir(join(directory, 'frames'), { recursive: true });
+    const page = await resources.acquire('capture page', () => context.newPage(), (page) => page.close()), logs = logPage(page), frames = [], writes = createCaptureWrites();
+    // Some WebKit navigations show the preview before addStyleTag's round-trip.
+    // Install the same CSS as soon as <head> exists, before app scripts can paint.
+    await page.addInitScript((css) => {
+      const inject = () => {
+        if (!document.head) return false;
+        const style = document.createElement('style'); style.textContent = css;
+        document.head.append(style); window.__C28_STYLE_MS__ = performance.now(); return true;
+      };
+      if (!inject()) {
+        const observer = new MutationObserver(() => { if (inject()) observer.disconnect(); });
+        observer.observe(document, { childList: true, subtree: true });
       }
+    }, CAPTURE_CSS);
+    await page.bringToFront();
+    let cdp, captureError;
+    if (cdpAvailable) {
+      cdp = await resources.acquire('page CDP', () => context.newCDPSession(page), (session) => session.detach());
     }
+    const onFrame = ({ data, metadata, sessionId }) => {
+      writes.add(cdp.send('Page.screencastFrameAck', { sessionId }).catch((e) => { captureError = e.message; }));
+      const file = `frames/${String(frames.length).padStart(5, '0')}.png`;
+      frames.push({ file, metadata }); writes.add(writeFile(join(directory, file), Buffer.from(data, 'base64')));
+    };
+    const collect = async () => {
+      const url = new URL(`/?preset=${preset}&tier=M&measure=1`, values['base-url']);
+      await page.goto(url.href, { waitUntil: 'commit', timeout: 30000 });
+      await page.waitForFunction(() => document.head, null, { polling: 1 });
+      await page.addStyleTag({ content: CAPTURE_CSS });
+      const styleInjectedMs = await page.evaluate(() => window.__C28_STYLE_MS__ ?? performance.now());
+      if (cdp) await atTime(page, 11000);
+      else {
+        // No screencast protocol in Playwright Firefox/WebKit. Sequential PNGs,
+        // nominal 100 ms spacing; retain actual before/after bounds of each call.
+        let target = styleInjectedMs;
+        while (target < 11000) {
+          await atTime(page, target);
+          const file = `frames/${String(frames.length).padStart(5, '0')}.png`;
+          const times = await screenshot(page, join(directory, file));
+          frames.push({ file, ...times, navigationMs: (times.beforeMs + times.afterMs) / 2 });
+          target = Math.max(target + 100, times.afterMs);
+        }
+      }
+      return styleInjectedMs;
+    };
     const method = cdp ? 'C22-CDP-screencast' : 'C22-mask-spaced-screenshots-100ms';
-    if (cdp) { await cdp.send('Page.stopScreencast'); await cdp.detach(); cdp = undefined; }
-    await Promise.all(writes);
+    const styleInjectedMs = cdp ? await withScreencast(cdp, onFrame, () => writes.flush(), collect) : await collect();
+    if (cdp) await resources.release(cdp);
     const raw = { ...await page.evaluate(snapshot), ...logs, url: page.url(), preset, styleInjectedMs, captureError, method, frames };
     if (cdpAvailable) for (const frame of frames) frame.navigationMs = frame.metadata.timestamp * 1000 - raw.observer.timeOrigin;
     await writeFile(join(directory, 'raw.json'), json(raw));
     const analysis = await analyzeImages(directory, raw);
     await writeFile(join(directory, 'analysis.json'), json(analysis));
     return analysis;
-  } finally {
-    if (cdp) { await cdp.send('Page.stopScreencast'); await cdp.detach(); }
-    await Promise.all(writes); await page.close();
-  }
+  });
 }
 const OPTIONS = { headless: false, timeout: Number(values['launch-timeout']) };
 assert.ok(Number.isFinite(OPTIONS.timeout) && OPTIONS.timeout >= 15000 && OPTIONS.timeout <= 120000);
@@ -166,64 +166,67 @@ const CONFIGS = {
   webkit: { type: webkit, launch: OPTIONS },
 };
 async function runBrowser(id, out) {
-  const config = CONFIGS[id], result = { id, launchOptions: config.launch, runs: [] };
-  if (id === 'firefox-installed') result.installedVersion = optional('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', '/Applications/Firefox.app/Contents/Info.plist']);
-  let browser;
-  try { browser = await config.type.launch(config.launch); }
-  catch (e) { result.launchError = e.message; result.verdict = verdict(result); return result; }
-  result.version = browser.version();
-  try {
+  return withCampaignScope(async (resources) => {
+    const config = CONFIGS[id], result = { id, launchOptions: config.launch, runs: [] };
+    if (id === 'firefox-installed') result.installedVersion = optional('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', '/Applications/Firefox.app/Contents/Info.plist']);
+    let browser;
+    try { browser = await resources.acquire('browser', () => config.type.launch(campaignLaunchOptions(config.launch)), (browser) => browser.close()); }
+    catch (e) { result.launchError = e.message; result.verdict = verdict(result); return result; }
+    result.version = browser.version();
     if (id === 'edge') {
-      const cdp = await browser.newBrowserCDPSession();
+      const cdp = await resources.acquire('browser CDP', () => browser.newBrowserCDPSession(), (session) => session.detach());
       result.gpuSystem = (await cdp.send('SystemInfo.getInfo')).gpu;
-      await cdp.detach();
+      await resources.release(cdp);
     }
     for (const preset of PRESETS) {
-      const dir = join(out, id, preset); await mkdir(dir, { recursive: true });
-      const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
-      await context.addInitScript(initObserver);
-      try {
-        const page = await context.newPage(), logs = logPage(page);
-        await page.bringToFront();
-        await page.goto(new URL(`/?preset=${preset}&tier=M&measure=1`, values['base-url']).href, { waitUntil: 'commit' });
-        const shot = await (async () => { await atTime(page, 8000); return screenshot(page, join(dir, 'studio-8s.png')); })();
-        const run = { preset, screenshot8s: shot, studioAt8s: await page.evaluate(snapshot), ...logs };
-        // Failure is a browser result, not a timeout falsely reported as FPS.
-        try { await page.waitForFunction(() => ['ready', 'error'].includes(document.querySelector('.studio')?.dataset.phase), null, { timeout: 45000 }); }
-        catch (e) { run.readyTimeout = e.message; }
-        run.studio = await page.evaluate(snapshot); run.gpu = await probe(page);
-        if (run.studio.phase === 'ready' && run.studio.core?.running) {
-          assert.equal(run.studio.core.preset, preset); assert.equal(run.studio.core.tier, 'M');
-          assert.deepEqual(run.studio.viewport, { ...VIEWPORT, dpr: 1 });
-          assert.equal(await page.evaluate(installStudioSampler), true);
-          await page.evaluate(() => window.__C21_MEASURE__.begin({ warmupMs: 5000, measureMs: 15000 }));
-          const raw = await page.evaluate(() => window.__C21_MEASURE__.result());
-          await writeFile(join(dir, 'performance-raw.json'), json(raw));
-          run.performance = summarizeStudio(raw);
-          await page.evaluate(() => window.__C21_MEASURE__.dispose());
-          await page.close();
-          run.firstPixel = await capturePixel(context, preset, join(dir, 'first-pixel'), id === 'edge');
+      resources.check();
+      await withCampaignScope(async (resources) => {
+        const dir = join(out, id, preset); await mkdir(dir, { recursive: true });
+        const context = await resources.acquire('browser context', () => browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' }), (context) => context.close());
+        await context.addInitScript(initObserver);
+        try {
+          const page = await resources.acquire('page', () => context.newPage(), (page) => page.close()), logs = logPage(page);
+          await page.bringToFront();
+          await page.goto(new URL(`/?preset=${preset}&tier=M&measure=1`, values['base-url']).href, { waitUntil: 'commit' });
+          const shot = await (async () => { await atTime(page, 8000); return screenshot(page, join(dir, 'studio-8s.png')); })();
+          const run = { preset, screenshot8s: shot, studioAt8s: await page.evaluate(snapshot), ...logs };
+          // Failure is a browser result, not a timeout falsely reported as FPS.
+          try { await page.waitForFunction(() => ['ready', 'error'].includes(document.querySelector('.studio')?.dataset.phase), null, { timeout: 45000 }); }
+          catch (e) { run.readyTimeout = e.message; }
+          run.studio = await page.evaluate(snapshot); run.gpu = await probe(page);
+          if (run.studio.phase === 'ready' && run.studio.core?.running) {
+            assert.equal(run.studio.core.preset, preset); assert.equal(run.studio.core.tier, 'M');
+            assert.deepEqual(run.studio.viewport, { ...VIEWPORT, dpr: 1 });
+            assert.equal(await page.evaluate(installStudioSampler), true);
+            await page.evaluate(() => window.__C21_MEASURE__.begin({ warmupMs: 5000, measureMs: 15000 }));
+            const raw = await page.evaluate(() => window.__C21_MEASURE__.result());
+            await writeFile(join(dir, 'performance-raw.json'), json(raw));
+            run.performance = summarizeStudio(raw);
+            await page.evaluate(() => window.__C21_MEASURE__.dispose());
+            await resources.release(page);
+            run.firstPixel = await capturePixel(context, preset, join(dir, 'first-pixel'), id === 'edge');
+          }
+          await writeFile(join(dir, 'result.json'), json(run)); result.runs.push(run);
+          console.log(`[C28] ${id}/${preset} phase=${run.studio.phase} gpu=${run.gpu.present}/${run.gpu.adapter} fps=${run.performance?.statistics.medianFps?.toFixed(2)} p95=${run.performance?.statistics.p95IntervalMs?.toFixed(2)} pixel=${run.firstPixel?.fromFirstRafMs?.toFixed(1)}`);
+        } catch (e) {
+          const failure = { preset, harnessError: e.stack ?? e.message };
+          await writeFile(join(dir, 'result.json'), json(failure)); result.runs.push(failure);
+          console.error(`[C28] ${id}/${preset} : ${e.message}`);
         }
-        await writeFile(join(dir, 'result.json'), json(run)); result.runs.push(run);
-        console.log(`[C28] ${id}/${preset} phase=${run.studio.phase} gpu=${run.gpu.present}/${run.gpu.adapter} fps=${run.performance?.statistics.medianFps?.toFixed(2)} p95=${run.performance?.statistics.p95IntervalMs?.toFixed(2)} pixel=${run.firstPixel?.fromFirstRafMs?.toFixed(1)}`);
-      } catch (e) {
-        const failure = { preset, harnessError: e.stack ?? e.message };
-        await writeFile(join(dir, 'result.json'), json(failure)); result.runs.push(failure);
-        console.error(`[C28] ${id}/${preset} : ${e.message}`);
-      } finally { await context.close(); }
+      });
     }
-  } finally { await browser.close(); }
-  result.verdict = verdict(result); return result;
+    result.verdict = verdict(result); return result;
+  });
 }
 async function withoutGpu(out) {
-  // 0.0.0.0 reaches this same local preview on this Mac, but is not a trusted
-  // localhost origin. The browser really omits WebGPU; no JS API mocking.
-  const url = new URL('/?preset=bois&tier=M', values['base-url']); url.hostname = '0.0.0.0';
-  const browser = await chromium.launch(CONFIGS.edge.launch);
-  try {
-    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  return withCampaignScope(async (resources) => {
+    // 0.0.0.0 reaches this same local preview on this Mac, but is not a trusted
+    // localhost origin. The browser really omits WebGPU; no JS API mocking.
+    const url = new URL('/?preset=bois&tier=M', values['base-url']); url.hostname = '0.0.0.0';
+    const browser = await resources.acquire('browser', () => chromium.launch(campaignLaunchOptions(CONFIGS.edge.launch)), (browser) => browser.close());
+    const context = await resources.acquire('browser context', () => browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 }), (context) => context.close());
     await context.addInitScript(initObserver);
-    const page = await context.newPage(), logs = logPage(page); await page.bringToFront();
+    const page = await resources.acquire('page', () => context.newPage(), (page) => page.close()), logs = logPage(page); await page.bringToFront();
     await page.goto(url.href);
     await atTime(page, 8000);
     const times = await screenshot(page, join(out, 'without-webgpu.png'));
@@ -233,33 +236,35 @@ async function withoutGpu(out) {
     await writeFile(join(out, 'without-webgpu.json'), json(raw));
     assert.ok(raw.pass, 'Le contrôle sans WebGPU doit réellement retirer l’API et afficher une erreur claire sans exception.');
     return raw;
-  } finally { await browser.close(); }
+  });
 }
 async function coldPixels(id, out) {
   const result = { id, mode: 'first-pixel-only-fresh-process-and-profile-per-preset', launchOptions: CONFIGS[id].launch, runs: [] };
   for (const preset of PRESETS) {
     let browser;
     try {
-      browser = await CONFIGS[id].type.launch(CONFIGS[id].launch);
-      result.version = browser.version();
-      const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
-      await context.addInitScript(initObserver);
-      const firstPixel = await capturePixel(context, preset, join(out, id, preset, 'first-pixel'), id === 'edge');
-      result.runs.push({ preset, firstPixel });
-      console.log(`[C28] cold ${id}/${preset} valid=${firstPixel.valid} pixel=${firstPixel.fromFirstRafMs?.toFixed(1)}`);
+      await withCampaignScope(async (resources) => {
+        browser = await resources.acquire('browser', () => CONFIGS[id].type.launch(campaignLaunchOptions(CONFIGS[id].launch)), (browser) => browser.close());
+        result.version = browser.version();
+        const context = await resources.acquire('browser context', () => browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' }), (context) => context.close());
+        await context.addInitScript(initObserver);
+        const firstPixel = await capturePixel(context, preset, join(out, id, preset, 'first-pixel'), id === 'edge');
+        result.runs.push({ preset, firstPixel });
+        console.log(`[C28] cold ${id}/${preset} valid=${firstPixel.valid} pixel=${firstPixel.fromFirstRafMs?.toFixed(1)}`);
+      });
     } catch (e) {
       if (!browser) result.launchError = e.message;
       else result.failure = e.message;
       break;
-    } finally { await browser?.close(); }
+    }
   }
   return result;
 }
-async function main() {
+async function main(resources) {
   const base = new URL(values['base-url']), port = Number(base.port);
   assert.ok(['localhost', '127.0.0.1'].includes(base.hostname) && port >= 5200);
   const selected = values.browsers.split(','); assert.ok(selected.every((id) => CONFIGS[id]));
-  const release = await acquireCampaignLock('qualification macOS multi-navigateurs (C28)');
+  const release = await resources.acquire('GPU campaign lock', () => acquireCampaignLock('qualification macOS multi-navigateurs (C28)'), (release) => release());
   try {
     const before = conditions(port);
     const own = before.servers.find((s) => s.port === port);
@@ -284,6 +289,6 @@ async function main() {
     assert.deepEqual(report.buildAfter, report.build, 'Build modifié pendant la campagne.');
     report.conditionsAfter = conditions(port); report.endedAt = new Date().toISOString(); await save();
     console.log(`[C28] ${out}`);
-  } finally { release(); }
+  } finally { await resources.release(release); }
 }
-await main();
+await withCampaignScope(main);

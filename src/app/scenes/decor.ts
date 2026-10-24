@@ -11,12 +11,11 @@ function box(root: Group, name: string, size: [number, number, number], position
   root.add(mesh);
 }
 
-export function assembleDecor(model: Group, scene: StudioScene): { root: Group; meshes: Mesh[] } {
-  const root = new Group();
+export function assembleDecor(model: Group, scene: StudioScene, root = new Group()): { root: Group; meshes: Mesh[] } {
   root.name = `studio-scene/${scene.id}`;
   model.scale.set(...scene.scale);
   model.position.set(...scene.position);
-  root.add(model);
+  if (model.parent !== root) root.add(model);
   root.updateMatrixWorld(true);
   // Open the authored facade cutaway while keeping the actual ceiling visible
   // from this camera below it. All meshes still participate in the mask.

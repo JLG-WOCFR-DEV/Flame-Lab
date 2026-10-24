@@ -3,11 +3,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import os from 'node:os';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
+import { withCampaignScope, withPersistentBrowser } from './campaign-scope.mjs';
 import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs';
 import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
 import { summarize as summarizeTrace } from './trace-analysis.mjs';
@@ -172,7 +173,7 @@ function table(report) {
   }
   return rows.join('\n') + '\n';
 }
-async function main() {
+async function main(resources) {
   const presets = select(values.presets, PRESETS), environments = select(values.environments, ['build', 'dev']);
   const rounds = Number(values.rounds), port = Number(values.port);
   assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 4);
@@ -180,7 +181,7 @@ async function main() {
   assert.equal(new URL(values['dev-url']).port, '5199');
   // The control is verified against the local Portly inventory: only a loopback origin can be that server.
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(new URL(values['dev-url']).hostname), 'Le contrôle --dev-url doit être local (localhost, 127.0.0.1 ou [::1]).');
-  await acquireCampaignLock('perf:studio (C21)'); // Released at process exit.
+  await resources.acquire('GPU campaign lock', () => acquireCampaignLock('perf:studio (C21)'), (release) => release());
   const out = resolve(ROOT, values.out ?? `artifacts/refonte/C21/${new Date().toISOString().replaceAll(':', '-')}`);
   await mkdir(resolve(out, '..'), { recursive: true }); await mkdir(out);
   const initialStatus = portlyStatus(); assertNoOtherLot(initialStatus);
@@ -210,20 +211,16 @@ async function main() {
       .filter((file) => report.sourceBefore.hashes[file] !== report.devSourceBefore.hashes[file]);
     assert.deepEqual(differing, [], `Le contrôle 5199 (${devServer.directory}) sert d’autres sources produit : ${differing.slice(0, 5).join(', ')}`);
   }
-  let context, productionOwned = false;
+  let productionOwned = false;
   const save = async () => { await writeFile(join(out, 'campaign.json'), json(report)); await writeFile(join(out, 'summary.md'), table(report)); };
-  const aborted = () => { void context?.close(); };
-  process.once('SIGINT', aborted); process.once('SIGTERM', aborted);
   async function withChrome(label, action) {
-    const profile = await mkdtemp(join(out, '.profile-'));
-    try {
-      context = await chromium.launchPersistentContext(profile, { channel: 'chrome', headless: false, viewport: VIEWPORT,
+    await withPersistentBrowser(out, chromium, { channel: 'chrome', headless: false, viewport: VIEWPORT,
         deviceScaleFactor: 1, reducedMotion: 'no-preference', args: ARGS,
-        ignoreDefaultArgs: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
-      const cdp = await context.browser().newBrowserCDPSession();
+        ignoreDefaultArgs: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] }, async (context, resources) => {
+      const cdp = await resources.acquire('browser CDP', () => context.browser().newBrowserCDPSession(), (session) => session.detach());
       report.browser ??= { version: context.browser().version(), gpu: (await cdp.send('SystemInfo.getInfo')).gpu,
         arguments: await cdp.send('Browser.getBrowserCommandLine').catch((e) => ({ unavailable: e.message, explicit: ARGS })) };
-      await cdp.detach();
+      await resources.release(cdp);
       const page = context.pages()[0]; page.setDefaultTimeout(120000);
       let errors = [];
       const incidental = (url) => url?.includes('/favicon.ico');
@@ -231,7 +228,7 @@ async function main() {
       page.on('console', (e) => { if (e.type() === 'error' && !incidental(e.location().url)) errors.push({ type: 'console', message: e.text() }); });
       page.on('response', (r) => { if (r.status() >= 400 && !incidental(r.url())) errors.push({ type: 'http', status: r.status(), url: r.url() }); });
       await action(page, () => { errors = []; }, () => [...errors]);
-    } finally { await context?.close(); context = undefined; await rm(profile, { recursive: true, force: true }); }
+    });
     console.log(`[C21] ${label} terminé`);
   }
   const base = (environment) => environment === 'build' ? `http://localhost:${port}` : values['dev-url'];
@@ -257,6 +254,7 @@ async function main() {
       for (const environment of round % 2 ? environments : [...environments].reverse()) {
         await withChrome(`${preset}/${environment}/${round}`, async (page, resetErrors, getErrors) => {
           for (const cache of ['cold', 'warm']) {
+            resources.check();
             const url = new URL(`/?preset=${preset}&tier=M&measure=1`, base(environment));
             const pass = { preset, environment, round, cache, url: url.href, before: conditions() };
             console.log(`[C21] ${preset}/${environment}/${round}/${cache}: 5 s + 15 s`);
@@ -319,7 +317,6 @@ async function main() {
     }
   } catch (e) { report.errors.push(e.stack); process.exitCode = 1; }
   finally {
-    await context?.close();
     if (productionOwned) report.stop = JSON.parse(command('portly', ['stop', SERVER, '--json']));
     report.sourceAfter = await source(); report.sourceUnchanged = JSON.stringify(report.sourceBefore.hashes) === JSON.stringify(report.sourceAfter.hashes);
     report.devSourceAfter = devServer ? await source(devServer.directory) : null;
@@ -338,9 +335,8 @@ async function main() {
     report.fullProtocol = presets.length === 6 && environments.length === 2 && rounds === 2 && !values['skip-interaction'] && !values['skip-traces'];
     if (!report.complete) process.exitCode = 1;
     await writeFile(join(out, 'portly-after.json'), json(portlyStatus())); await save();
-    process.removeListener('SIGINT', aborted); process.removeListener('SIGTERM', aborted);
     console.log(`[C21] ${report.complete ? 'TERMINÉ' : 'INCOMPLET'} ${out}`);
   }
 }
 if (values.help) console.log('npm run perf:studio -- [--port 5241] [--out nouveau-dossier] [--presets bois] [--rounds 1] [--environments build,dev] [--skip-interaction] [--skip-traces]\nPar défaut : build Vite puis Portly dédié (arrêt en finally), 48 fenêtres studio de 5+15 s, 4 interactions, traces C17 pour les recettes en échec. Chrome installé requis. Ne jamais lancer avec un autre lot Flame actif.');
-else await main();
+else await withCampaignScope(main);

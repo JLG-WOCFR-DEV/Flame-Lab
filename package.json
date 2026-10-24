@@ -28,6 +28,7 @@
     "build-provenance:behavior": "node scripts/test-build-provenance.mjs",
     "build-provenance:check": "node scripts/run-interaction-performance-baseline-electron.mjs --verify-build-only",
     "desktop:dev": "FLAME_LAB_DEV_SERVER_URL=http://127.0.0.1:5199 electron .",
+    "desktop:install": "install-electron",
     "desktop:smoke": "electron . --smoke-test",
     "desktop:layout:qa": "node scripts/run-electron-layout-qa.mjs",
     "interaction-baseline:run": "node scripts/run-interaction-performance-baseline-electron.mjs",
@@ -53,7 +54,8 @@
     "perf:core:trace": "node scripts/refonte/trace-campaign.mjs",
     "perf:core:trace:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/test-trace.mjs",
     "shader:build": "node scripts/compile-shaders.mjs",
-    "shader:check": "node scripts/check-generated-shaders.mjs",
+    "shader:check": "node scripts/check-generated-shaders.mjs && npm run shader:imports:check",
+    "shader:imports:check": "node scripts/test-shader-text-imports.mjs",
     "smoke-render:check": "node scripts/check-smoke-render-contracts.mjs && npm run planar-smoke:behavior",
     "planar-smoke:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-planar-smoke-profiles.mjs && npm run planar-persistence:behavior && npm run planar-clock:behavior",
     "planar-persistence:behavior": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-planar-control-persistence.mjs",
@@ -181,7 +183,9 @@
     "upstream:check": "node scripts/check-upstream-lock.mjs",
     "upstream:check:required": "node scripts/check-upstream-lock.mjs --require-fetched",
     "validate:static": "npm run desktop:check && npm run shader:check && npm run smoke-render:check && npm run backend-lifecycle:check && npm run planar-focus-lifecycle:check && npm run bindings:check && npm run architecture:check && npm run numerics:check && npm run volume:check && npm run controls:check && npm run responsive-layout:check && npm run realism:behavior && npm run material:behavior && npm run volume-operation-coordinator:behavior && npm run volume-scene-workspace:behavior && npm run volume-diagnostics-controller:behavior && npm run flame-lab-test-api:behavior && npm run performance-advisor:behavior && npm run blue-noise:behavior && npm run hybrid-budget:behavior && npm run deterministic-bake:behavior && npm run aperture:behavior && npm run shared-aperture:behavior && npm run contour-aperture:behavior && npm run polygon-boolean:behavior && npm run cutcell-packed:behavior && npm run small-cell:check && npm run small-cell:behavior && npm run small-cell-gpu:check && npm run small-cell-gpu:behavior && npm run small-cell-ownership:check && npm run small-cell-ownership:behavior && npm run runtime-aperture:behavior && npm run small-cell-gpu-diagnostic:check && npm run small-cell-gpu-diagnostic:behavior && npm run pressure-convergence:check && npm run pressure-convergence:behavior && npm run rigid-motion:check && npm run rigid-motion:behavior && npm run rigid-motion-diagnostic:check && npm run rigid-motion-diagnostic:behavior && npm run rigid-motion-trajectory:behavior && npm run rigid-motion-campaign:check && npm run rigid-motion-campaign:behavior && npm run polygon-boolean-cutcell:check && npm run cutcell:check && npm run cutcell:behavior && npm run geometric-faces:check && npm run geometric-faces:behavior && npm run aperture-calibration:check && npm run aperture-calibration:behavior && npm run aperture-oracle:behavior && npm run face-clipping:behavior && npm run solid:check && npm run solid:behavior && npm run solid:cache && npm run collision-validation:behavior && npm run browser-baseline:check && npm run browser-baseline:behavior && npm run emitter:check && npm run emitter-presentation:behavior && npm run domain:check && npm run domain:behavior && npm run multi-emitter:check && npm run multi-emitter:behavior && npm run scene:check && npm run checksum:behavior && npm run scene:behavior && npm run scene-document:behavior && npm run scene-history:behavior && npm run asset-gc:behavior && npm run field-migration:behavior && npm run liquid-scene:behavior && npm run liquid-numerics:behavior && npm run scene-configuration:behavior",
-    "core:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-render.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-tools.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-quality.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-obstacles.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-persistence.mjs",
+    "core:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-render.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-tools.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-quality.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-obstacles.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-persistence.mjs && npm run effect:check",
+    "effect:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-effect-resources.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-effect-capture.mjs && node scripts/test-effect-campaigns.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-effect-persistence.mjs",
+    "effect:bundle:check": "node scripts/test-effect-bundle.mjs",
     "validate:project": "npm run core:check && npm run app:check && npm run challenges:behavior && npm run fire-audio:behavior && npm run validate:static && npm run package:check && npm run docs:check && npm run notices:check && npm run upstream:check && npm run integrity:behavior",
     "memory:estimate": "node scripts/estimate-gpu-memory.mjs",
     "integrity:write": "node scripts/generate-manifest.mjs",
@@ -282,23 +286,24 @@
     "qualify:core:browsers:check": "node scripts/refonte/test-browser-qualification.mjs"
   },
   "dependencies": {
-    "dialkit": "1.4.3",
-    "motion": "13.1.1",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "three": "0.185.1"
+    "dialkit": "2.0.2",
+    "effect": "4.0.6",
+    "motion": "14.6.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.186.1"
   },
   "devDependencies": {
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.5",
-    "@types/three": "0.185.4",
-    "@vitejs/plugin-react": "6.1.1",
-    "@webgpu/types": "0.1.72",
-    "electron": "44.0.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.186.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "@webgpu/types": "0.1.74",
+    "electron": "45.0.0",
     "electron-builder": "26.15.7",
-    "playwright": "1.62.1",
-    "typescript": "7.0.2",
-    "vite": "8.2.2"
+    "playwright": "1.64.1",
+    "typescript": "7.1.0-beta",
+    "vite": "8.3.5"
   },
   "engines": {
     "node": ">=22.12"
@@ -328,7 +333,7 @@
       "darkModeSupport": true,
       "hardenedRuntime": true,
       "icon": "build/electron/icon.png",
-      "minimumSystemVersion": "12.0",
+      "minimumSystemVersion": "13.0",
       "entitlements": "build/electron/entitlements.mac.plist",
       "entitlementsInherit": "build/electron/entitlements.mac.plist",
       "target": [

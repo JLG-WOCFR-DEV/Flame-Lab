@@ -8,11 +8,27 @@ function corrupt(message: string): never {
   throw new SceneDocumentError(`Lien de scène invalide : ${message}`);
 }
 
+function encodeBase64url(bytes: Uint8Array): string {
+  if (typeof bytes.toBase64 === 'function') {
+    return bytes.toBase64({ alphabet: 'base64url', omitPadding: true });
+  }
+  // Keep links usable on engines without the ES2026 typed-array codecs.
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeBase64url(payload: string): Uint8Array {
+  if (typeof Uint8Array.fromBase64 === 'function') {
+    return Uint8Array.fromBase64(payload, { alphabet: 'base64url' });
+  }
+  const binary = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
 export function encodeSceneHash(document: unknown): string {
   const json = serializeSceneDocument(document);
-  let binary = '';
-  for (const byte of new TextEncoder().encode(json)) binary += String.fromCharCode(byte);
-  return SCENE_HASH_PREFIX + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return SCENE_HASH_PREFIX + encodeBase64url(new TextEncoder().encode(json));
 }
 
 /** Empty hash means no shared scene. Other/unknown fragments are rejected. */
@@ -24,11 +40,10 @@ export function decodeSceneHash(hash: string): SceneDocument | null {
   if (!/^[A-Za-z0-9_-]+$/.test(payload) || payload.length % 4 === 1) corrupt('encodage corrompu.');
   let json: string;
   try {
-    const binary = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = decodeBase64url(payload);
     // Reject non-canonical padding bits instead of accepting multiple encodings.
-    const canonical = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    if (canonical !== payload) corrupt('encodage corrompu.');
-    json = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+    if (encodeBase64url(bytes) !== payload) corrupt('encodage corrompu.');
+    json = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch { corrupt('encodage corrompu.'); }
   return parseSceneDocument(json);
 }

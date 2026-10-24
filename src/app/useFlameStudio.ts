@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlameCore } from '../core/FlameCore.ts';
 import { getPreset, type PresetId } from '../core/presets.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
-import { clearAutosave, createSceneDocument, saveAutosave, validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
+import { createSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
+import { scenePersistence } from '../core/persistence/client.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
 import { createCoreHost } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
@@ -61,12 +62,16 @@ export function useFlameStudio() {
   const audio = useStudioAudio(ready);
   const { attachCore: attachAudio } = audio;
 
+  // Keep bootstrap/first visible flame independent of Effect. Cold or failed
+  // imports retain immediate synchronous saves, including pagehide camera flush.
+  useEffect(() => { if (ready) void scenePersistence.prepare(); }, [ready]);
+
   const commitDocument = (next: SceneDocument, persist = true) => {
-    const document = validateSceneDocument(next);
+    const document = scenePersistence.validate(next);
     documentRef.current = document;
     setSceneDocument(document);
     if (persist) {
-      const result = saveAutosave(document);
+      const result = scenePersistence.save(document);
       if (!result.ok) setNotice(result.message);
       if (location.hash) history.replaceState(null, '', `${location.pathname}${location.search}`);
     }
@@ -113,7 +118,7 @@ export function useFlameStudio() {
           return core;
         } catch (failure) {
           decor.dispose();
-          core.dispose();
+          await core.dispose();
           throw failure;
         }
       },
@@ -209,7 +214,7 @@ export function useFlameStudio() {
   const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true) => {
     const host = hostRef.current;
     if (!host?.current || preparingRef.current || phase === 'error') return false;
-    const document = validateSceneDocument(next);
+    const document = scenePersistence.validate(next);
     preparingRef.current = true;
     setPreparationPreset(document.preset);
     cameraWatchRef.current?.cancel();
@@ -265,7 +270,7 @@ export function useFlameStudio() {
   const resetStudio = async () => {
     if (!ready || !window.confirm('Réinitialiser le studio et supprimer la sauvegarde locale ?')) return;
     if (await rebuildDocument(createSceneDocument(), false, false)) {
-      const result = clearAutosave();
+      const result = scenePersistence.clear();
       setNotice(result.ok ? 'Studio réinitialisé. Sauvegarde locale supprimée.' : result.message);
     }
   };

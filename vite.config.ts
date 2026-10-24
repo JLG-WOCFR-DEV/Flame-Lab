@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { runtimeBuildProvenancePlugin } from './scripts/build-provenance/vite-plugin.mjs';
+import { shaderTextImportsPlugin } from './scripts/shader-text-imports.mjs';
 
 const dialkitRemoteFontImport =
   "@import url('https://fonts.googleapis.com/css2?family=Geist+Mono:wght@100..900&display=swap');";
@@ -16,7 +17,7 @@ const stripDialkitRemoteFont = {
 };
 
 export default defineConfig({
-  plugins: [runtimeBuildProvenancePlugin(), stripDialkitRemoteFont, react()],
+  plugins: [runtimeBuildProvenancePlugin(), shaderTextImportsPlugin(), stripDialkitRemoteFont, react()],
   server: {
     host: true,
   },

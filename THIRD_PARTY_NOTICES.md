@@ -4,7 +4,7 @@
 
 - Project: three.js
 - Repository: https://github.com/mrdoob/three.js
-- Package declared: `three@0.185.1`
+- Package declared: `three@0.186.1`
 - Tag: `r185`
 - Commit: `2431a09f46f34c560bc8e44b33be0e567723d5b9`
 - Source file: `examples/webgpu_volume_fire.html`
@@ -18,6 +18,12 @@
 - Local delta: `references/upstream/threejs-r185/UPSTREAM_DELTA.md`
 
 `VolumeFireEngine.ts` est une adaptation locale des mécanismes de l’exemple officiel. Les modifications principales sont l’intégration React, le device WebGPU partagé, les profils de qualité, le lifecycle async, l’arrêt d’émission, le reset par compute clear, les diagnostics, les timestamps GPU, l’import GLTF/GLB, l’échantillonnage surfacique pondéré par aire, l’accumulation atomique en point fixe, la voxelisation CPU, la distance euclidienne sur grille, les normales SDF et les conditions de collision sous-voxel. `GLTFLoader`, `MeshoptDecoder`, `DragControls`, `StorageBufferAttribute`, `RoomEnvironment` et `PMREMGenerator` proviennent également du paquet Three.js épinglé.
+
+Depuis le 23 octobre 2026, le paquet runtime est r186 (`0.186.1`). Les tags,
+commits, hashes et forks r185 ci-dessous restent la provenance historique du
+code adapté ; leur source lock n'est pas remplacé par celui du runtime.
+Le fichier upstream `VolumetricLightingModel.js` est identique entre les deux
+paquets inspectés. La licence du paquet r186 reste MIT.
 
 Le module local `src/volume/studioSurfaceLighting.ts` règle l’appoint
 artistique des deux lumières de surface existantes sans IBL. Ses palettes
@@ -144,11 +150,42 @@ THE SOFTWARE.
 
 ## Dépendances npm
 
-React, ReactDOM, Three.js, Vite, TypeScript et leurs paquets de types restent distribués selon leurs licences propres. Un inventaire exact doit être généré après une installation npm réussie et la création du lockfile.
+React, ReactDOM, Three.js, Effect, Vite, TypeScript et leurs paquets de types restent distribués selon leurs licences propres. Après l'installation du 23 octobre 2026, `package-lock.json` consigne les versions exactes, les intégrités et les métadonnées de licence de ses 366 entrées de dépendances (y compris les variantes optionnelles de plateforme). Le [journal de mise à jour](docs/DEPENDENCY_UPDATE_2026_10_23.md) détaille les versions directes ; le [lot Effect](docs/EFFECT_DECORS_WORKERS_2026_10_23.md) décrit son adoption.
+
+### Effect 4.0.6
+
+Utilisé pour les scopes de ressources des décors et Workers de Flame Core v2.
+Paquet npm `effect`, source : https://github.com/Effect-TS/effect.
+La version et l'intégrité de l'archive npm sont verrouillées dans `package-lock.json`.
+Licence reproduite depuis `node_modules/effect/LICENSE` :
+
+```text
+MIT License
+
+Copyright (c) 2023 Effectful Technologies Inc
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Shell desktop macOS
 
-- Electron `44.0.0` — licence MIT, runtime Chromium/Node.js embarqué ;
+- Electron `45.0.0` — licence MIT, runtime Chromium/Node.js embarqué ;
 - electron-builder `26.15.7` — licence MIT, utilisé uniquement pour assembler les artefacts macOS.
 
 Le renderer Flame Lab reste sandboxé, sans intégration Node. Le code applicatif local

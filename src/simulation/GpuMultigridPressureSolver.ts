@@ -1,8 +1,8 @@
-import obstacleShader from '../shaders/generated/obstacle_sdf.wgsl?raw';
-import clearPairShader from '../shaders/generated/clear_r32_pair.wgsl?raw';
-import smoothShader from '../shaders/generated/pressure_smooth.wgsl?raw';
-import restrictShader from '../shaders/generated/pressure_restrict.wgsl?raw';
-import prolongShader from '../shaders/generated/pressure_prolong.wgsl?raw';
+import obstacleShader from '../shaders/generated/obstacle_sdf.wgsl' with { type: 'text' };
+import clearPairShader from '../shaders/generated/clear_r32_pair.wgsl' with { type: 'text' };
+import smoothShader from '../shaders/generated/pressure_smooth.wgsl' with { type: 'text' };
+import restrictShader from '../shaders/generated/pressure_restrict.wgsl' with { type: 'text' };
+import prolongShader from '../shaders/generated/pressure_prolong.wgsl' with { type: 'text' };
 import {
   createCheckedComputePipeline,
   type CheckedComputePipeline,

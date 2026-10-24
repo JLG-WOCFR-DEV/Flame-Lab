@@ -3,11 +3,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import os from 'node:os';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
+import { withCampaignScope, withPersistentBrowser } from './campaign-scope.mjs';
 import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -59,9 +60,9 @@ function installCapture() {
   });
   state.dispose = () => { unsubscribe(); document.removeEventListener('visibilitychange', visibility); };
 }
-async function main() {
+async function main(resources) {
   assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535);
-  await acquireCampaignLock('planche de jugement (C23)'); // Released at process exit.
+  await resources.acquire('GPU campaign lock', () => acquireCampaignLock('planche de jugement (C23)'), (release) => release());
   await mkdir(out, { recursive: true });
   // Never silently overwrite a prior proof set.
   try { await readFile(join(out, 'capture-manifest.json')); throw new Error('Sortie déjà capturée : choisir --out.'); }
@@ -72,8 +73,7 @@ async function main() {
     note: 'Arrêts explicites pour les trois captures studio ; séquence native continue de 8 à 10 s après la capture à 8 s. Aucun relevé de performance.',
     sourceBefore: await source(), portlyBefore: status(), runs: [], errors: [] };
   isolated(report.portlyBefore);
-  let owned = false, context;
-  const profile = await mkdtemp(join(os.tmpdir(), 'flame-C23-'));
+  let owned = false;
   const save = () => writeFile(join(out, 'capture-manifest.json'), json(report));
   try {
     const project = report.portlyBefore.projects.find((p) => p.name === PROJECT);
@@ -95,69 +95,70 @@ async function main() {
       await new Promise((r) => setTimeout(r, 500));
     }
     assert.equal((await fetch(`http://localhost:${port}/`)).status, 200);
-    context = await chromium.launchPersistentContext(profile, { headless: false, viewport: VIEWPORT, deviceScaleFactor: 1,
-      args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
-    report.browser = context.browser().version();
-    await context.addInitScript(() => localStorage.clear());
-    const page = context.pages()[0];
-    report.host = { platform: os.platform(), release: os.release(), cpu: os.cpus()[0].model, load: os.loadavg() };
-    for (const [preset, tier] of [['bougie', 'M'], ['bougie', 'L'], ['bois', 'M'], ['torche', 'M']]) {
-      isolated(status());
-      const run = { preset, tier, url: `http://localhost:${port}/?preset=${preset}&tier=${tier}`, stills: [], errors: [], warnings: [] };
-      report.runs.push(run);
-      const onError = (e) => run.errors.push(e.message);
-      const onConsole = (m) => { if (m.type() === 'error') run.errors.push(m.text()); else if (m.type() === 'warning') run.warnings.push(m.text()); };
-      page.on('pageerror', onError); page.on('console', onConsole);
-      // Each recipe starts without any prior scene/autosave/audio preference.
-      await context.clearCookies();
-      await page.goto(run.url);
-      await page.bringToFront();
-      await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 120000 });
-      run.initial = await page.evaluate(() => {
-        const c = window.__FLAME_CORE__;
-        return { preset: c.presetId, tier: c.gridTier, camera: c.getCameraPose(), userAgent: navigator.userAgent,
-          visibility: document.visibilityState, canvas: { width: c.renderer.domElement.width, height: c.renderer.domElement.height },
-          adapter: c.renderer.backend.device.adapterInfo && { ...c.renderer.backend.device.adapterInfo },
-          simulationTime: c.solverForTools.simulationTime, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches };
-      });
-      assert.equal(run.initial.preset, preset); assert.equal(run.initial.tier, tier);
-      assert.equal(run.initial.visibility, 'visible'); assert.ok(run.initial.simulationTime < 4);
-      await page.evaluate(installCapture);
-      for (const target of [4, 8, 12]) {
-        await page.waitForFunction((t) => window.__C23__.error || window.__C23__.still?.target === t, target, { timeout: 180000 });
-        const error = await page.evaluate(() => window.__C23__.error);
-        assert.ok(!error, error);
-        const file = `${preset}-${tier}-${target}s.png`;
-        await page.screenshot({ path: join(out, file) });
-        const meta = await page.evaluate(() => window.__C23__.still);
-        assert.ok(Math.abs(meta.simulationTime - target) <= 1 / 30 + 1e-7);
-        run.stills.push({ ...meta, file, sha256: hash(await readFile(join(out, file))) });
-        console.log(`[C23] ${file} t=${meta.simulationTime.toFixed(4)}`);
-        if (target !== 12) await page.evaluate(() => { window.__C23__.still = null; window.__FLAME_CORE__.start(); });
+    await withPersistentBrowser(out, chromium, { headless: false, viewport: VIEWPORT, deviceScaleFactor: 1,
+      args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] }, async (context, resources) => {
+      report.browser = context.browser().version();
+      await context.addInitScript(() => localStorage.clear());
+      const page = context.pages()[0];
+      report.host = { platform: os.platform(), release: os.release(), cpu: os.cpus()[0].model, load: os.loadavg() };
+      for (const [preset, tier] of [['bougie', 'M'], ['bougie', 'L'], ['bois', 'M'], ['torche', 'M']]) {
+        resources.check();
+        isolated(status());
+        const run = { preset, tier, url: `http://localhost:${port}/?preset=${preset}&tier=${tier}`, stills: [], errors: [], warnings: [] };
+        report.runs.push(run);
+        const onError = (e) => run.errors.push(e.message);
+        const onConsole = (m) => { if (m.type() === 'error') run.errors.push(m.text()); else if (m.type() === 'warning') run.warnings.push(m.text()); };
+        page.on('pageerror', onError); page.on('console', onConsole);
+        // Each recipe starts without any prior scene/autosave/audio preference.
+        await context.clearCookies();
+        await page.goto(run.url);
+        await page.bringToFront();
+        await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 120000 });
+        run.initial = await page.evaluate(() => {
+          const c = window.__FLAME_CORE__;
+          return { preset: c.presetId, tier: c.gridTier, camera: c.getCameraPose(), userAgent: navigator.userAgent,
+            visibility: document.visibilityState, canvas: { width: c.renderer.domElement.width, height: c.renderer.domElement.height },
+            adapter: c.renderer.backend.device.adapterInfo && { ...c.renderer.backend.device.adapterInfo },
+            simulationTime: c.solverForTools.simulationTime, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches };
+        });
+        assert.equal(run.initial.preset, preset); assert.equal(run.initial.tier, tier);
+        assert.equal(run.initial.visibility, 'visible'); assert.ok(run.initial.simulationTime < 4);
+        await page.evaluate(installCapture);
+        for (const target of [4, 8, 12]) {
+          resources.check();
+          await page.waitForFunction((t) => window.__C23__.error || window.__C23__.still?.target === t, target, { timeout: 180000 });
+          const error = await page.evaluate(() => window.__C23__.error);
+          assert.ok(!error, error);
+          const file = `${preset}-${tier}-${target}s.png`;
+          await page.screenshot({ path: join(out, file) });
+          const meta = await page.evaluate(() => window.__C23__.still);
+          assert.ok(Math.abs(meta.simulationTime - target) <= 1 / 30 + 1e-7);
+          run.stills.push({ ...meta, file, sha256: hash(await readFile(join(out, file))) });
+          console.log(`[C23] ${file} t=${meta.simulationTime.toFixed(4)}`);
+          if (target !== 12) await page.evaluate(() => { window.__C23__.still = null; window.__FLAME_CORE__.start(); });
+        }
+        run.sequence = await page.evaluate(() => window.__C23__.frames);
+        assert.equal(run.sequence.length, 21);
+        await mkdir(join(out, `${preset}-${tier}-sequence`), { recursive: true });
+        for (const [i, frame] of run.sequence.entries()) {
+          assert.ok(Math.abs(frame.simulationTime - frame.target) <= 1 / 30 + 1e-7);
+          const bytes = Buffer.from(frame.png.split(',')[1], 'base64');
+          delete frame.png;
+          frame.file = `${preset}-${tier}-sequence/${String(i).padStart(2, '0')}.png`;
+          frame.sha256 = hash(bytes);
+          await writeFile(join(out, frame.file), bytes);
+        }
+        run.visibility = await page.evaluate(() => { const s = window.__C23__; s.dispose(); return s.visibility; });
+        assert.ok(run.visibility.every((e) => e.state === 'visible'));
+        page.off('pageerror', onError); page.off('console', onConsole);
+        assert.equal(run.errors.length, 0, run.errors.join('\n'));
+        // A C21/C22 campaign started during this run would have shared the GPU: stop, the set is incomplete.
+        isolated(status());
+        await save();
       }
-      run.sequence = await page.evaluate(() => window.__C23__.frames);
-      assert.equal(run.sequence.length, 21);
-      await mkdir(join(out, `${preset}-${tier}-sequence`), { recursive: true });
-      for (const [i, frame] of run.sequence.entries()) {
-        assert.ok(Math.abs(frame.simulationTime - frame.target) <= 1 / 30 + 1e-7);
-        const bytes = Buffer.from(frame.png.split(',')[1], 'base64');
-        delete frame.png;
-        frame.file = `${preset}-${tier}-sequence/${String(i).padStart(2, '0')}.png`;
-        frame.sha256 = hash(bytes);
-        await writeFile(join(out, frame.file), bytes);
-      }
-      run.visibility = await page.evaluate(() => { const s = window.__C23__; s.dispose(); return s.visibility; });
-      assert.ok(run.visibility.every((e) => e.state === 'visible'));
-      page.off('pageerror', onError); page.off('console', onConsole);
-      assert.equal(run.errors.length, 0, run.errors.join('\n'));
-      // A C21/C22 campaign started during this run would have shared the GPU: stop, the set is incomplete.
-      isolated(status());
-      await save();
-    }
+    });
   } catch (e) { report.errors.push(e.stack); process.exitCode = 1; }
   finally {
-    await context?.close();
-    await rm(profile, { recursive: true, force: true });
     if (owned) report.stop = JSON.parse(command('portly', ['stop', SERVER, '--json']));
     report.portlyAfter = status(); report.sourceAfter = await source();
     try { isolated(report.portlyAfter); report.isolatedAfter = true; }
@@ -171,4 +172,4 @@ async function main() {
   }
 }
 if (values.help) console.log('node scripts/refonte/judgment-campaign.mjs [--port 5223] [--out artifacts/refonte/C23]\nChromium visible, Portly dédié arrêté en finally, quatre vues studio. Ne pas chevaucher les campagnes C21/C22.');
-else await main();
+else await withCampaignScope(main);

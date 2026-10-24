@@ -51,6 +51,23 @@ Les variantes bas niveau sont `encodeSceneHash` et `decodeSceneHash`.
 Les helpers ne naviguent pas et ne modifient pas `history` ou `location`.
 L'encodage n'est ni un chiffrement ni une signature d'intégrité.
 
+## Client Effect du studio
+
+`scenePersistence` (`client.ts`, réexporté par `index.ts`) expose `validate`,
+`save`, `load`, `clear`, `readShared`, `share` et `prepare`. Le studio prépare
+le backend après sa disponibilité ; l’admission initiale et les écritures
+restent synchrones avec le chemin compatible tant qu’Effect est absent.
+Le chargement ne mémorise aucune scène et ne rejoue aucune écriture.
+
+Le backend `sceneEffects.ts` est importé à la demande. Il utilise le même
+validateur v1 et un service de stockage injecté, avec erreurs typées.
+`share()` démarre la copie avant son premier await, observe immédiatement
+les rejets, et conserve le lien sélectionnable en cas de refus. Un
+`AbortSignal` peut interrompre l’observation, sans annuler une copie native
+déjà envoyée. Aucun effet n’est exécuté dans la boucle de rendu.
+Voir le [journal persistance](../../../docs/EFFECT_PERSISTENCE_2026_10_24.md)
+pour les contrats, le chemin compatible et les essais réellement exécutés.
+
 ## Photo ponctuelle
 
 ```ts
@@ -63,6 +80,12 @@ renvoyer une promesse. Puis `canvas.toBlob` est appelé immédiatement, dans la
 même pile pour un rendu synchrone. PNG par défaut, JPEG/WebP et qualité [0, 1]
 optionnels. Le helper renvoie le `Blob`, sans télécharger ni lire les volumes.
 Le navigateur peut revenir au PNG si un format demandé n'est pas pris en charge.
+
+Depuis le 23/10, ce helper charge son scope Effect à la demande et accepte
+`signal?: AbortSignal`. L’annulation attend un rendu asynchrone en cours,
+puis ignore tout callback d’encodage tardif. Le studio vérifie également
+que la scène est encore courante avant de télécharger le PNG. Voir le
+[journal photo/campagnes](../../../docs/EFFECT_CAPTURE_CAMPAIGNS_2026_10_23.md).
 
 Le branchement dans le shell et le rendu ponctuel de la façade ne font pas
 partie des fichiers C6. La façade courante n'expose pas de méthode publique

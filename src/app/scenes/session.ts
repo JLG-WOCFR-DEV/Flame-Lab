@@ -26,7 +26,7 @@ export async function loadSceneModel(asset: string, signal: AbortSignal): Promis
   return gltf.scene;
 }
 
-interface SceneDependencies {
+export interface SceneDependencies {
   load: typeof loadSceneModel;
   mask: (grid: GridSpec, floor: readonly [number, number, number], meshes: readonly Mesh[], signal: AbortSignal) => Promise<Uint8Array>;
 }
@@ -57,35 +57,28 @@ export function createSceneSession(core: SceneCore, dependencies: SceneDependenc
       const grid = core.solverForTools.grid;
       const request = new AbortController();
       controller = request;
-      const abort = () => request.abort();
+      const abort = () => request.abort(signal?.reason);
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) abort();
-      let pending: Group | undefined;
       const current = () => !disposed && !request.signal.aborted && ticket === revision
         && core.solverForTools.grid === grid && core.presetId === scene.preset;
       try {
-        pending = await dependencies.load(scene.asset, request.signal);
+        const { loadDecorEffect } = await import('./loadDecorEffect.ts');
         if (!current()) return false;
-        const { assembleDecor } = await import('./decor.ts');
-        if (!current()) return false;
-        const assembled = assembleDecor(pending, scene);
-        pending = assembled.root;
-        const mask = await dependencies.mask(grid, [0, 0, 0], assembled.meshes, request.signal);
-        if (!current()) return false;
-        core.setObstacleMask(mask);
-        core.setExtraProps([pending]);
-        const floor = core.scene.getObjectByName('core/floor');
-        if (floor) { const visible = floor.visible; floor.visible = false; restoreFloor = () => { floor.visible = visible; }; }
-        decor = pending;
-        pending = undefined;
-        return true;
+        return await loadDecorEffect({ scene, grid, dependencies, current, commit: (root, mask) => {
+          core.setObstacleMask(mask);
+          core.setExtraProps([root]);
+          const floor = core.scene.getObjectByName('core/floor');
+          if (floor) { const visible = floor.visible; floor.visible = false; restoreFloor = () => { floor.visible = visible; }; }
+          decor = root;
+        } }, request.signal);
       } catch (error) {
         if (!current()) return false;
         clear();
         throw error;
       } finally {
         signal?.removeEventListener('abort', abort);
-        if (pending) disposeDecor(pending);
+        if (controller === request) controller = undefined;
       }
     },
     dispose() { if (!disposed) { clear(); disposed = true; } },

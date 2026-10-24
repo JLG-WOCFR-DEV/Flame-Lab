@@ -3,7 +3,7 @@ export interface HostedCore {
   start(): void;
   stop(): void;
   warmup(): Promise<void>;
-  dispose(): void;
+  dispose(): void | Promise<void>;
 }
 
 let lifetimeTail: Promise<void> = Promise.resolve();
@@ -29,7 +29,7 @@ export function createCoreHost<C extends HostedCore>(
     } catch (error) {
       if (!abort.signal.aborted) onError(error);
     } finally {
-      core?.dispose();
+      await core?.dispose();
       // dispose() defers resource release while warmup owns the GPU graphs.
       await transition.catch(() => {});
       core = null;
@@ -51,8 +51,8 @@ export function createCoreHost<C extends HostedCore>(
         await current.warmup();
         if (!abort.signal.aborted) current.start();
       })();
-      return transition.then(() => !abort.signal.aborted).catch((error: unknown) => {
-        current.dispose();
+      return transition.then(() => !abort.signal.aborted).catch(async (error: unknown) => {
+        await current.dispose();
         if (!abort.signal.aborted) onError(error);
         return false;
       }).finally(() => { busy = false; });

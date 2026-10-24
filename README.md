@@ -14,6 +14,19 @@ npm ci
 portly status --json
 ```
 
+Pour préparer le binaire desktop avant une utilisation hors ligne :
+`npm run desktop:install` (Electron 45, macOS 13 minimum).
+La mise à jour du 23 octobre utilise **TypeScript `7.1.0-beta`**, seule version
+7.1 publiée hors nightly à cette date. Les bibliothèques ES2026 sont typées ;
+la cible JavaScript reste ES2023. Voir le [journal des dépendances](docs/DEPENDENCY_UPDATE_2026_10_23.md)
+pour les versions, l'usage des codecs Base64 et les vérifications.
+Le [lot Effect](docs/EFFECT_DECORS_WORKERS_2026_10_23.md) encadre les ressources
+des décors et Workers à la demande, avec maintien des invariants GPU.
+La [suite photo/campagnes](docs/EFFECT_CAPTURE_CAMPAIGNS_2026_10_23.md) ajoute
+l’annulation des captures et la fermeture ordonnée des ressources de test.
+Le [lot persistance/partage](docs/EFFECT_PERSISTENCE_2026_10_24.md) ajoute les
+opérations Effect sans retarder le stockage ni le geste presse-papiers.
+
 Réutiliser un serveur sain rattaché à ce même worktree. Pour une première
 configuration, choisir un nom de projet distinct et un port libre ≥ 5200
 (5207 ci-dessous, à contrôler avant l'ajout) :

@@ -110,6 +110,8 @@ export class FlameCore {
   private lastTime = 0;
   private disposed = false;
   private released = false;
+  private disposal?: Promise<void>;
+  private rendererDisposal: Promise<void> = Promise.resolve();
   private warming = false;
   private warmupPromise?: Promise<void>;
   private readonly performancePrefix = `flame-core:${++instanceSequence}`;
@@ -149,8 +151,8 @@ export class FlameCore {
       options.signal?.throwIfAborted();
       return core;
     } catch (error) {
-      if (core) core.dispose();
-      else renderer.dispose();
+      if (core) await core.dispose();
+      else await renderer.dispose();
       throw error;
     } finally {
       options.signal?.removeEventListener('abort', abort);
@@ -213,7 +215,7 @@ export class FlameCore {
     this.warming = true;
     this.warmupPromise = this.preparePipelines().finally(() => {
       this.warming = false;
-      if (this.disposed) this.releaseResources();
+      if (this.disposed) return this.releaseResources();
     });
     return this.warmupPromise;
   }
@@ -296,16 +298,20 @@ export class FlameCore {
     this.qualityState = resetQualityTiming(this.qualityState);
   }
 
-  dispose(): void {
-    if (this.disposed) return;
+  dispose(): Promise<void> {
+    if (this.disposal) return this.disposal;
     this.stop();
     this.disposed = true;
-    // Async compilation still owns these resources until its last await.
-    if (!this.warming) this.releaseResources();
+    // r186 also releases the renderer/device asynchronously. The host must wait
+    // for both compilation and disposal before creating its next GPU device.
+    this.disposal = this.warming
+      ? this.warmupPromise!.catch(() => {}).then(() => this.releaseResources())
+      : this.releaseResources();
+    return this.disposal;
   }
 
-  private releaseResources(): void {
-    if (this.released) return;
+  private releaseResources(): Promise<void> {
+    if (this.released) return this.rendererDisposal;
     this.released = true;
     this.resizeObserver.disconnect();
     this.controls.dispose();
@@ -324,7 +330,8 @@ export class FlameCore {
       for (const entry of Array.isArray(material) ? material : material ? [material] : []) entry.dispose();
     });
     this.listeners.clear();
-    this.renderer.dispose();
+    this.rendererDisposal = Promise.resolve(this.renderer.dispose());
+    return this.rendererDisposal;
   }
 
   /** Borrowed read-only live view. Copy values here if a historical snapshot is needed. */

@@ -23,6 +23,7 @@ try {
     await writeFile(join(fixtureRoot, name), '{}');
   }
   await writeFile(join(fixtureRoot, 'vite.config.ts'), '// fixture config identity\n');
+  await writeFile(join(fixtureRoot, 'scripts/shader-text-imports.mjs'), '// fixture shader loader\n');
   for (const entry of ['index.html', 'legacy.html', 'core.html', 'next.html']) {
     await writeFile(join(fixtureRoot, entry), '<script type="module" src="/src/main.js"></script>');
   }
@@ -46,9 +47,9 @@ try {
   const verify = () => verifyBuildManifest(fixtureRoot, outDir, recipe);
   const manifest = await verify();
   assert.deepEqual(recipe.entries, ['core.html', 'index.html', 'legacy.html', 'next.html']);
-  for (const entry of recipe.entries) {
+  for (const entry of [...recipe.entries, 'scripts/shader-text-imports.mjs']) {
     assert.ok(manifest.source.targets.includes(entry));
-    assert.ok(manifest.outputs.files.some((file) => file.path === entry));
+    if (entry.endsWith('.html')) assert.ok(manifest.outputs.files.some((file) => file.path === entry));
     const path = join(fixtureRoot, entry);
     const original = await readFile(path, 'utf8');
     await writeFile(path, original + '\n<!-- changed entry -->');

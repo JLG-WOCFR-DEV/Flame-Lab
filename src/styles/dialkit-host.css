@@ -2,7 +2,7 @@
  * Flame Lab — DialKit host layer (not vendor CSS).
  *
  * Load order (see src/main.tsx):
- *   1. dialkit/styles.css     vendor 1.4.3 (pointer chrome only)
+ *   1. dialkit/styles.css     vendor 2.0.2 (pointer chrome only)
  *   2. src/styles.css         app chrome, viewport, workbench
  *   3. this file              host overrides + a11y overlay
  *

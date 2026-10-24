@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
+import { withCampaignScope, withPersistentBrowser } from './campaign-scope.mjs';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -170,8 +171,8 @@ function summaryMarkdown(report) {
   return lines.join('\n') + '\n';
 }
 
-async function main() {
-  await acquireCampaignLock('perf:core'); // One GPU campaign per machine; released at exit.
+async function main(resources) {
+  await resources.acquire('GPU campaign lock', () => acquireCampaignLock('perf:core'), (release) => release());
   const presets = selection(values.presets, PRESETS);
   const tiers = selection(values.tiers, TIERS);
   const timeoutMs = Number(values['timeout-ms']);
@@ -199,10 +200,6 @@ async function main() {
       cpu: os.cpus()[0]?.model, logicalCpus: os.cpus().length, totalMemoryBytes: os.totalmem(),
       osVersion: os.version(), macOS: os.platform() === 'darwin' ? command('sw_vers', []) : null,
       loadAtStart: os.loadavg() }, cases: [], below55MedianInM: [], errors: [] };
-  let activeContext;
-  const interrupted = () => { void activeContext?.close(); };
-  process.once('SIGINT', interrupted);
-  process.once('SIGTERM', interrupted);
   const save = async () => {
     await writeFile(join(out, 'campaign.json'), json(report));
     await writeFile(join(out, 'summary.md'), summaryMarkdown(report));
@@ -212,22 +209,20 @@ async function main() {
     for (const preset of presets) for (const tier of tiers) {
       const entry = { preset, tier, passes: [] };
       report.cases.push(entry);
-      const profile = await mkdtemp(join(out, '.profile-'));
-      try {
-        activeContext = await chromium.launchPersistentContext(profile, {
+      await withPersistentBrowser(out, chromium, {
           headless: false, viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference', args: ARGS,
           // Keep native visibility throttling; do not make hidden tabs benchmarkable.
           ignoreDefaultArgs: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'],
-        });
+        }, async (activeContext, resources) => {
         const browser = activeContext.browser();
         report.browserVersion ??= browser.version();
         if (!report.gpu) {
-          const cdp = await browser.newBrowserCDPSession();
+          const cdp = await resources.acquire('browser CDP', () => browser.newBrowserCDPSession(), (session) => session.detach());
           const info = await cdp.send('SystemInfo.getInfo');
           report.gpu = info.gpu;
           report.browserCommandLine = await cdp.send('Browser.getBrowserCommandLine')
             .then((result) => result.arguments, (error) => ({ unavailable: error.message, explicitArgs: ARGS }));
-          await cdp.detach();
+          await resources.release(cdp);
         }
         await activeContext.addInitScript(() => {
           window.__C12_VISIBILITY__ = [{ atMs: performance.now(), state: document.visibilityState, focused: document.hasFocus() }];
@@ -252,6 +247,7 @@ async function main() {
             incidental: new URL(response.url()).pathname === '/favicon.ico' && response.status() === 404 });
         });
         for (const cache of ['cold', 'warm']) {
+          resources.check();
           browserErrors = [];
           const startedAt = new Date().toISOString();
           console.log(`[C12] ${preset}/${tier}/${cache}: démarrage, chauffe 5 s, mesure 10 s`);
@@ -272,11 +268,7 @@ async function main() {
             await save();
           }
         }
-      } finally {
-        await activeContext?.close();
-        activeContext = undefined;
-        await rm(profile, { recursive: true, force: true });
-      }
+      });
     }
   } catch (error) {
     report.errors.push(error.stack ?? String(error));
@@ -291,8 +283,6 @@ async function main() {
       && report.errors.length === 0 && report.sourceUnchanged;
     if (!report.complete) process.exitCode = 1;
     await save();
-    process.removeListener('SIGINT', interrupted);
-    process.removeListener('SIGTERM', interrupted);
     console.log(`[C12] ${report.complete ? 'TERMINÉ' : 'INCOMPLET'} : ${out}`);
   }
 }
@@ -312,5 +302,5 @@ if (values.help) {
   assert.deepEqual(selection('S,M,L', TIERS), TIERS);
   console.log('perf-campaign: OK (médiane, p95 nearest-rank, pauses conservées, sélections ; CPU seulement)');
 } else {
-  await main();
+  await withCampaignScope(main);
 }

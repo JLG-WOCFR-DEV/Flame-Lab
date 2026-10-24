@@ -67,6 +67,16 @@ annulé. Révision, identité de grille, recette et signal sont contrôlés avan
 application du résultat. Sortie, erreur, démontage et pagehide libèrent le décor.
 Les ressources partagées ne sont détruites qu'une fois. Aucun nouveau device.
 
+Depuis le lot Effect du 23 octobre 2026, `session.ts` charge
+`loadDecorEffect.ts` à la demande. Son scope possède le modèle en préparation
+et le libère en cas d'erreur ou d'annulation ; un commit réussi en transfère
+explicitement la propriété à la session jusqu'à `clear()` ou `dispose()`.
+Une acquisition non annulable est attendue avant sa libération. Le signal
+externe continue d'annuler le fetch et le Worker ; les gardes de révision,
+grille et recette restent indispensables avant le commit.
+Les erreurs de chargement, assemblage et masque portent un tag et leur cause.
+Effect ne s'exécute ni dans la boucle de frame ni dans le Worker de voxelisation.
+
 - `npm run app:check` : tests CPU, assets réels, occupation du plafond dans les
   quatre tiers, passage libre de largeur finie depuis le foyer jusqu'au sommet,
   parois de hotte/conduit, budget ≤40 meshes et ≤512 triangles, annulation et

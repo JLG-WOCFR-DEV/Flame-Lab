@@ -1,4 +1,5 @@
-import { createSceneDocument, loadAutosave, readSceneFromUrl, type SceneDocument, type SceneStorage } from '../core/persistence/index.ts';
+import { createSceneDocument, type SceneDocument, type SceneStorage } from '../core/persistence/index.ts';
+import { scenePersistence } from '../core/persistence/client.ts';
 import { PRESETS } from '../core/presets.ts';
 import { GRID_TIERS } from '../core/sim/gridSpec.ts';
 import { loadStartupTier } from './startupTier.ts';
@@ -6,9 +7,9 @@ import { loadStartupTier } from './startupTier.ts';
 /** CPU-only admission, also used by the lightweight preview bootstrap. */
 export function readStudioScene(url: string, storage?: SceneStorage): { document: SceneDocument; message: string; startupTierEligible: boolean } {
   try {
-    const linked = readSceneFromUrl(url);
+    const linked = scenePersistence.readShared(url);
     if (linked) return { document: linked, message: '', startupTierEligible: false };
-    const saved = loadAutosave(storage);
+    const saved = scenePersistence.load(storage);
     if (!saved.ok) return { document: createSceneDocument(), message: `${saved.message} Scène par défaut chargée.`, startupTierEligible: false };
     const query = new URL(url).searchParams;
     // A tier detected on an earlier visit is reused, never re-detected.

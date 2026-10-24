@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { transformWithOxc } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
 import { createCoreHost } from '../src/app/coreHost.ts';
+import { FlameCore } from '../src/core/FlameCore.ts';
 import { createSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
 
 const deferred = () => {
@@ -101,6 +102,66 @@ failed.dispose();
 assert.equal(devices, 0);
 assert.equal(peak, 1);
 
+// r186 renderer disposal is asynchronous. Exercise the real core methods with
+// CPU resources, including cancellation during successful/failed compilation.
+for (const compilationState of ['ready', 'pending', 'failed']) {
+  const compilation = deferred();
+  const rendererRelease = deferred();
+  const cleanup = [];
+  const resource = (name) => ({ dispose() { cleanup.push(name); } });
+  const core = Object.assign(Object.create(FlameCore.prototype), {
+    disposed: false, released: false, warming: false,
+    rendererDisposal: Promise.resolve(),
+    stop() { cleanup.push('stop'); },
+    preparePipelines: () => compilation.promise.then(() => {
+      if (compilationState === 'failed') throw Error('compilation failed');
+    }),
+    resizeObserver: { disconnect() {} }, controls: resource('controls'),
+    volume: resource('volume'), solver: resource('solver'), clearProps() {},
+    scene: { remove() {}, traverse() {} }, extraProps: { clear() {} }, listeners: new Set(),
+    renderer: { dispose() { cleanup.push('renderer'); return rendererRelease.promise; } },
+  });
+  if (compilationState !== 'ready') void core.warmup().catch(() => {});
+  const disposal = core.dispose();
+  assert.equal(core.dispose(), disposal, 'repeated disposal returns the same completion');
+  assert.equal(core.disposed, true);
+  let finished = false;
+  void disposal.then(() => { finished = true; });
+  await tick();
+  assert.equal(cleanup.includes('renderer'), compilationState === 'ready');
+  assert.equal(finished, false);
+  compilation.resolve();
+  await tick();
+  assert.equal(cleanup.filter((name) => name === 'renderer').length, 1);
+  assert.equal(finished, false, 'compilation completion alone does not release the renderer');
+  rendererRelease.resolve();
+  await disposal;
+  assert.deepEqual(cleanup, ['stop', 'controls', 'volume', 'solver', 'renderer']);
+}
+
+const slowRelease = deferred();
+const slowHost = createCoreHost(async () => {
+  const core = fake('async-release');
+  const dispose = core.dispose;
+  let completion;
+  core.dispose = () => completion ??= slowRelease.promise.then(dispose);
+  return core;
+}, () => {}, unexpected);
+await tick();
+slowHost.dispose();
+let successorCreated = false;
+const successor = createCoreHost(async () => { successorCreated = true; return fake('after-release'); }, () => {}, unexpected);
+await tick();
+assert.equal(successorCreated, false, 'a new device waits for asynchronous renderer disposal');
+slowRelease.resolve();
+await slowHost.settled;
+await tick();
+assert.equal(successorCreated, true);
+assert.equal(peak, 1);
+successor.dispose();
+await successor.settled;
+assert.equal(devices, 0);
+
 // Execute the real hook callbacks/effect with CPU refs and setters. This reaches
 // the second restart after decor loading, readiness on a paused frame, and retry.
 const { code } = await transformWithOxc(await readFile(new URL('../src/app/useFlameStudio.ts', import.meta.url), 'utf8'), 'useFlameStudio.ts');
@@ -117,6 +178,7 @@ let startupSelections = 0;
 const savedStartupTiers = [];
 const context = {
   createCoreHost, createSceneDocument,
+  scenePersistence: { validate: (document) => validateSceneDocument(structuredClone(document)) },
   detectStartupTier: async () => { startupSelections++; return 'S'; },
   saveStartupTier: (tier) => { savedStartupTiers.push(tier); },
   // Normalise VM-realm object prototypes before the strict document validator.
@@ -234,6 +296,49 @@ cleanup();
 await studioHost.settled;
 assert.equal(devices, 0);
 assert.equal(peak, 1);
+
+// Failure after core creation but before the host receives it must still await
+// async renderer disposal. Execute the real hook, not a copy of its catch block.
+const createBeforeFailure = context.FlameCore.create;
+const releaseFailedCore = deferred(), disposalStarted = deferred();
+let disposalCalls = 0;
+context.FlameCore.create = async (options) => {
+  const core = await createBeforeFailure(options);
+  const dispose = core.dispose;
+  let completion;
+  core.dispose = () => {
+    disposalCalls++;
+    disposalStarted.resolve();
+    return completion ??= releaseFailedCore.promise.then(dispose);
+  };
+  return core;
+};
+failDecor = true;
+cleanup = invoke(effect);
+const failedInitialization = context.hostRef.current;
+await disposalStarted.promise;
+let initializationSettled = false;
+void failedInitialization.settled.then(() => { initializationSettled = true; });
+let afterFailureCreated = false;
+const afterFailure = createCoreHost(async () => {
+  afterFailureCreated = true;
+  return fake('after-decor-failure');
+}, () => {}, unexpected);
+await tick();
+assert.equal(initializationSettled, false, 'failed decoration still owns async core disposal');
+assert.equal(afterFailureCreated, false, 'the successor cannot acquire a device during failed initialization cleanup');
+assert.equal(devices, 1);
+releaseFailedCore.resolve();
+await failedInitialization.settled;
+await tick();
+assert.equal(disposalCalls, 1);
+assert.equal(afterFailureCreated, true);
+assert.equal(peak, 1);
+cleanup();
+afterFailure.dispose();
+await afterFailure.settled;
+assert.equal(devices, 0);
+context.FlameCore.create = createBeforeFailure;
 
 // The bar derives the pause notice from playback state, independently of other messages.
 const { code: barCode } = await transformWithOxc(await readFile(new URL('../src/app/ActionBar.tsx', import.meta.url), 'utf8'), 'ActionBar.tsx');

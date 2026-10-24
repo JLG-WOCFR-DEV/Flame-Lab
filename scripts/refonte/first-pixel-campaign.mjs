@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { join, resolve, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { withCampaignScope, withPersistentBrowser, withScreencast, createCaptureWrites } from './campaign-scope.mjs';
 import { DETECTOR, detectorFor, PNG, referenceMask, coverage, firstStable, stats } from './first-pixel-analysis.mjs';
 import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -58,56 +59,54 @@ export function initObserver() {
   setTimeout(() => { raw.referenceTimerMs = performance.now(); }, Math.max(0, 10000 - performance.now()));
 }
 export async function capture(page, cdp, url, directory, mode) {
-  await mkdir(join(directory, 'frames'), { recursive: true });
-  const frames = [], writes = [], errors = [], consoleErrors = [];
-  const onError = (e) => errors.push(e.message);
-  const onConsole = (e) => { if (e.type() === 'error') consoleErrors.push(e.text()); };
-  page.on('pageerror', onError); page.on('console', onConsole);
-  let frameError;
-  const onFrame = ({ data, metadata, sessionId }) => {
-    // ACK immediately. No image decoding or application calls in this handler.
-    void cdp.send('Page.screencastFrameAck', { sessionId }).catch((e) => { frameError = e.message; });
-    const file = `frames/${String(frames.length).padStart(5, '0')}.png`;
-    frames.push({ file, metadata, receivedEpochMs: Date.now() });
-    writes.push(writeFile(join(directory, file), Buffer.from(data, 'base64')));
-  };
-  cdp.on('Page.screencastFrame', onFrame);
-  let raw;
-  try {
-    await cdp.send('Page.startScreencast', { format: 'png', maxWidth: 1280, maxHeight: 900, everyNthFrame: 1 });
-    if (mode === 'cold') await page.goto(url, { waitUntil: 'commit', timeout: 30000 });
-    else await page.reload({ waitUntil: 'commit', timeout: 30000 });
-    // At "commit" the parser may not have created <head> yet: wait for it (1 ms polling) before injecting.
-    await page.waitForFunction(() => document.head !== null, null, { polling: 1, timeout: 30000 });
-    await page.addStyleTag({ content: CSS });
-    const styleInjectedMs = await page.evaluate(() => performance.now());
-    // All startup images come from CDP, including the reference around 10 s.
-    const now = await page.evaluate(() => performance.now());
-    await page.waitForTimeout(Math.max(0, 11000 - now));
-    raw = await page.evaluate(() => {
-      const core = window.__FLAME_CORE__;
-      const canvas = document.querySelector('#flame-viewport, #stage');
-      return { observer: window.__C22__, endedMs: performance.now(), visibility: document.visibilityState,
-        viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio }, userAgent: navigator.userAgent,
-        canvas: canvas && { width: canvas.width, height: canvas.height, cssWidth: canvas.clientWidth, cssHeight: canvas.clientHeight },
-        previews: [...document.querySelectorAll('[data-flame-preview], #preview')].map((e) => ({ visibility: getComputedStyle(e).visibility })),
-        core: core && { preset: core.presetId, tier: core.gridTier, running: core.isRunning, paused: core.isPaused,
-          startupTimings: core.startupTimings, startupPreparationMs: core.startupPreparationMs,
-          simulationTime: core.solverForTools.simulationTime, quality: structuredClone(core.quality) },
-        entries: performance.getEntries().filter((e) => ['mark', 'measure', 'navigation', 'paint', 'resource'].includes(e.entryType)).map((e) => e.toJSON()) };
+  return withCampaignScope(async (resources) => {
+    await mkdir(join(directory, 'frames'), { recursive: true });
+    const frames = [], writes = createCaptureWrites(), errors = [], consoleErrors = [];
+    const onError = (e) => errors.push(e.message);
+    const onConsole = (e) => { if (e.type() === 'error') consoleErrors.push(e.text()); };
+    const pageListeners = await resources.acquire('page error listeners', async () => {
+      page.on('pageerror', onError); page.on('console', onConsole); return Symbol();
+    }, () => { page.off('pageerror', onError); page.off('console', onConsole); });
+    let frameError;
+    const onFrame = ({ data, metadata, sessionId }) => {
+      // ACK immediately. No image decoding or application calls in this handler.
+      writes.add(cdp.send('Page.screencastFrameAck', { sessionId }).catch((e) => { frameError = e.message; }));
+      const file = `frames/${String(frames.length).padStart(5, '0')}.png`;
+      frames.push({ file, metadata, receivedEpochMs: Date.now() });
+      writes.add(writeFile(join(directory, file), Buffer.from(data, 'base64')));
+    };
+    let raw;
+    await withScreencast(cdp, onFrame, () => writes.flush(), async () => {
+      if (mode === 'cold') await page.goto(url, { waitUntil: 'commit', timeout: 30000 });
+      else await page.reload({ waitUntil: 'commit', timeout: 30000 });
+      // At "commit" the parser may not have created <head> yet: wait for it (1 ms polling) before injecting.
+      await page.waitForFunction(() => document.head !== null, null, { polling: 1, timeout: 30000 });
+      await page.addStyleTag({ content: CSS });
+      const styleInjectedMs = await page.evaluate(() => performance.now());
+      // All startup images come from CDP, including the reference around 10 s.
+      const now = await page.evaluate(() => performance.now());
+      await page.waitForTimeout(Math.max(0, 11000 - now));
+      raw = await page.evaluate(() => {
+        const core = window.__FLAME_CORE__;
+        const canvas = document.querySelector('#flame-viewport, #stage');
+        return { observer: window.__C22__, endedMs: performance.now(), visibility: document.visibilityState,
+          viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio }, userAgent: navigator.userAgent,
+          canvas: canvas && { width: canvas.width, height: canvas.height, cssWidth: canvas.clientWidth, cssHeight: canvas.clientHeight },
+          previews: [...document.querySelectorAll('[data-flame-preview], #preview')].map((e) => ({ visibility: getComputedStyle(e).visibility })),
+          core: core && { preset: core.presetId, tier: core.gridTier, running: core.isRunning, paused: core.isPaused,
+            startupTimings: core.startupTimings, startupPreparationMs: core.startupPreparationMs,
+            simulationTime: core.solverForTools.simulationTime, quality: structuredClone(core.quality) },
+          entries: performance.getEntries().filter((e) => ['mark', 'measure', 'navigation', 'paint', 'resource'].includes(e.entryType)).map((e) => e.toJSON()) };
+      });
+      raw.styleInjectedMs = styleInjectedMs;
     });
-    raw.styleInjectedMs = styleInjectedMs;
-  } finally {
-    await cdp.send('Page.stopScreencast');
-    cdp.off('Page.screencastFrame', onFrame);
-    await Promise.all(writes);
-    page.off('pageerror', onError); page.off('console', onConsole);
-  }
-  assert.ok(raw?.observer, 'Observateur initial absent.');
-  raw.frames = frames.map((f) => ({ ...f, navigationMs: f.metadata.timestamp * 1000 - raw.observer.timeOrigin }));
-  Object.assign(raw, { url, mode, errors, consoleErrors, frameError });
-  await writeFile(join(directory, 'raw.json'), json(raw));
-  return raw;
+    await resources.release(pageListeners);
+    assert.ok(raw?.observer, 'Observateur initial absent.');
+    raw.frames = frames.map((f) => ({ ...f, navigationMs: f.metadata.timestamp * 1000 - raw.observer.timeOrigin }));
+    Object.assign(raw, { url, mode, errors, consoleErrors, frameError });
+    await writeFile(join(directory, 'raw.json'), json(raw));
+    return raw;
+  });
 }
 export async function analyze(directory, raw) {
   const frames = raw.frames.filter((f) => f.navigationMs >= raw.styleInjectedMs && Number.isFinite(f.navigationMs));
@@ -190,7 +189,7 @@ function invalidRunsReason(report) {
   ].filter(Boolean);
   return reasons.length ? reasons.join(' ; ') : null;
 }
-async function main() {
+async function main(resources) {
   const out = resolve(ROOT, values.out ?? `artifacts/refonte/C22/campaign-${Date.now()}`);
   if (values['analyze-only']) {
     const report = JSON.parse(await readFile(join(out, 'campaign.json'), 'utf8'));
@@ -211,7 +210,7 @@ async function main() {
   assert.ok(Number.isInteger(rounds) && rounds > 0 && rounds <= 3);
   const base = new URL(values['base-url']);
   assert.ok(['localhost', '127.0.0.1'].includes(base.hostname) && Number(base.port) >= 5200);
-  await acquireCampaignLock('premier pixel (C22)'); // Released at process exit.
+  await resources.acquire('GPU campaign lock', () => acquireCampaignLock('premier pixel (C22)'), (release) => release());
   // Any other Flame server may host a concurrent GPU campaign; only this one and the main dev server (5199) are tolerated.
   const competitors = (snapshot) => competingFlameServers(snapshot.activeServers.map((s) => ({ ...s, state: 'running' })),
     { root: ROOT, allowedPorts: [Number(base.port), 5199] }).map((s) => `${s.projectName}:${s.port}`);
@@ -246,37 +245,33 @@ async function main() {
   await save();
   for (let round = 1; round <= rounds; round++) for (const preset of presets) for (const surface of surfaces) {
     await checkCompetitors('avant la paire');
-    const profile = await mkdtemp(join(out, '.profile-'));
-    let context;
+
     const pair = [];
-    try {
-      context = await chromium.launchPersistentContext(profile, { channel: 'chrome', headless: false, viewport: VIEWPORT,
+    await withPersistentBrowser(out, chromium, { channel: 'chrome', headless: false, viewport: VIEWPORT,
         deviceScaleFactor: 1, reducedMotion: 'no-preference', args: ['--window-position=0,0'],
-        ignoreDefaultArgs: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
+        ignoreDefaultArgs: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] }, async (context, resources, profile) => {
       const browser = context.browser();
       report.browser = browser.version();
-      const info = await browser.newBrowserCDPSession();
+      const info = await resources.acquire('browser CDP', () => browser.newBrowserCDPSession(), (session) => session.detach());
       report.gpu ??= (await info.send('SystemInfo.getInfo')).gpu;
       const processes = await info.send('SystemInfo.getProcessInfo');
       const browserPid = processes.processInfo.find((p) => p.type === 'browser')?.id;
-      await info.detach();
+      await resources.release(info);
       await context.addInitScript(initObserver);
       const page = context.pages()[0];
       await page.bringToFront();
-      const cdp = await context.newCDPSession(page);
+      const cdp = await resources.acquire('page CDP', () => context.newCDPSession(page), (session) => session.detach());
       const url = new URL(surface === 'studio' ? '/' : '/core.html', base);
       url.searchParams.set('preset', preset);
       for (const mode of ['cold', 'warm']) {
+        resources.check();
         const id = `${String(round).padStart(2, '0')}-${preset}-${surface}-${mode}`;
         console.log(`[C22] capture ${id}`);
         const raw = await capture(page, cdp, url.href, join(out, id), mode);
         pair.push({ id, preset, surface, mode, round, browserPid, profileToken: profile.split('/').at(-1), raw });
       }
-      await cdp.detach();
-    } finally {
-      await context?.close();
-      await rm(profile, { recursive: true, force: true });
-    }
+      await resources.release(cdp);
+    });
     // A competitor that appeared during the pair discards it before it is reported.
     await checkCompetitors('pendant la paire');
     for (const { raw, ...run } of pair) {
@@ -299,4 +294,4 @@ async function main() {
   console.log(`[C22] ${report.runs.length} mesures : ${relative(ROOT, out)}`);
 }
 if (direct && values.help) console.log('node scripts/refonte/first-pixel-campaign.mjs [--base-url http://localhost:5222] [--out artifacts/refonte/C22/name] [--presets bois] [--surfaces studio,bench] [--rounds 3] [--analyze-only]');
-else if (direct) await main();
+else if (direct) await withCampaignScope(main);

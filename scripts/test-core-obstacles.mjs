@@ -175,7 +175,9 @@ try {
   await assert.rejects(extractionBuild, { name: 'AbortError' });
   assert.equal(created, before, 'cancelled extraction never starts a Worker');
   const inFlight = new AbortController();
-  afterPost = () => { setTimeout(() => inFlight.abort(), 10); };
+  // Cancel after submission, before the parent can deliver a Worker reply.
+  // A fixed 10 ms delay races the real Worker and occasionally misses the build.
+  afterPost = () => { queueMicrotask(() => inFlight.abort()); };
   await assert.rejects(buildObstacleMask(grid, floor, [cube], inFlight.signal), { name: 'AbortError' });
   afterPost = undefined;
   // A genuine Worker-side error must also terminate its Worker.

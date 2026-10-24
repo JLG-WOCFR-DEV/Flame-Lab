@@ -5,11 +5,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
+import { withCampaignScope, withPersistentBrowser } from './campaign-scope.mjs';
 import { stats, summarize } from './trace-analysis.mjs';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { rangeTiming } from '../../src/core-app/traceTiming.ts';
@@ -141,69 +142,74 @@ function markdown(report) {
       return `| ${p.preset} | ${p.round} | ${p.skip} | ${f(p.summary?.gpu?.render.mean)} | ${f(p.summary?.raf.p95)} | ${f(p.summary?.occupancy['core/occupancy-reduce']?.mean)} | ${f(p.summary?.occupancy['core/occupancy-dilate']?.mean)} | ${f(p.summary?.occupancyUnion?.mean)} | ${p.valid} |`;
     })].join('\n') + '\n';
 }
-const presets = values.presets.split(','), rounds = Number(values.rounds);
-assert.ok(presets.every((p) => ['bois', 'torche', 'lance'].includes(p)));
-assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 4);
-await acquireCampaignLock('perf:core:empty-space'); // One GPU campaign per machine; released at exit.
-const out = resolve(ROOT, values.out ?? `artifacts/refonte/C18/campaign-${Date.now()}`);
-await mkdir(out, { recursive: false });
-const report = { method: 'flame-core-empty-space-ab-ba-v1', startedAt: new Date().toISOString(), sourceBefore: await source(),
-  machine: { cpu: os.cpus()[0].model, cpus: os.cpus().length, ram: os.totalmem(), version: os.version() },
-  protocol: { viewport: VIEWPORT, dpr: 1, warmupMs: 5000, measureMs: 10000, rounds, presets,
-    quality: 'C17 traceFreeze=1, maxSubsteps=2, recipe rays/scale, tier M; live fields, no reload within recipe; AB then BA',
-    fidelity: 'Same held fields, time, camera and fixed jitter; temporal bypass; 0/1/0 repeat control; RGB codes of composed PNGs' },
-  passes: [], fidelity: [], errors: [] };
-const save = async () => { await writeFile(join(out, 'campaign.json'), json(report)); await writeFile(join(out, 'summary.md'), markdown(report)); };
-const profile = await mkdtemp(join(out, '.profile-')); let context;
-try {
-  context = await chromium.launchPersistentContext(profile, { headless: false, viewport: VIEWPORT, deviceScaleFactor: 1,
-    reducedMotion: 'no-preference', args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0'],
-    ignoreDefaultArgs: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
-  report.browser = context.browser().version();
-  const cdp = await context.browser().newBrowserCDPSession(); report.gpu = (await cdp.send('SystemInfo.getInfo')).gpu; await cdp.detach();
-  const page = context.pages()[0]; let browserErrors = [];
-  page.on('pageerror', (e) => browserErrors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !m.location().url?.endsWith('/favicon.ico')) browserErrors.push(m.text()); });
-  await page.goto(new URL('core.html?preset=bois&tier=S', values['base-url']).href);
-  await page.waitForFunction(() => window.__FLAME_CORE__, null, { timeout: 120000 });
-  report.normalPath = await page.evaluate(() => ({ trace: !!window.__FLAME_TRACE__, tracking: window.__FLAME_CORE__.renderer.backend.trackTimestamp,
-    pools: Object.values(window.__FLAME_CORE__.renderer.backend.timestampQueryPool).filter(Boolean).length }));
-  assert.deepEqual(report.normalPath, { trace: false, tracking: false, pools: 0 });
-  for (const preset of presets) {
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    const url = new URL(`core.html?preset=${preset}&tier=M&trace=1&traceFreeze=1`, values['base-url']);
-    browserErrors = []; await page.bringToFront(); await page.goto(url.href); await ready(page);
-    for (let round = 1; round <= rounds; round++) for (const skip of round % 2 ? [0, 1] : [1, 0]) {
-      console.log(`[C18] ${preset} tour ${round} skip ${skip}: chauffe 5 s, mesure 10 s`);
-      const pass = { preset, round, skip, before: conditions() };
-      Object.assign(pass, await measure(page, skip)); pass.browserErrors = [...browserErrors]; pass.afterLoad = os.loadavg();
-      pass.summary = summary(pass); pass.invalidReasons = [];
-      if (pass.visibility.some((v) => v.state !== 'visible') || pass.visibleAtEnd !== 'visible') pass.invalidReasons.push('Onglet masqué');
-      if (pass.browserErrors.length || pass.raw.errors.length || pass.raw.droppedRecords) pass.invalidReasons.push('Erreur ou trace tronquée');
-      if (!pass.conditions.gpuSupported || pass.summary.gpu?.total.count < 15) pass.invalidReasons.push('Couverture timestamps insuffisante');
-      if (pass.raw.rafTimestampsMs.at(-1) - pass.raw.rafTimestampsMs[0] < 9900) pass.invalidReasons.push('Fenêtre trop courte');
-      if (pass.raw.frames.some((f) => f.substeps === null)) pass.invalidReasons.push('Frame sans métriques');
-      assert.deepEqual(pass.start.quality.ceiling, pass.endQuality.ceiling);
-      pass.valid = !pass.invalidReasons.length; report.passes.push(pass);
-      await writeFile(join(out, `${preset}-${round}-skip${skip}.json`), json(pass)); await save();
-      console.log(`[C18] valide=${pass.valid} rendu=${pass.summary.gpu.render.mean.toFixed(3)} p95=${pass.summary.raf.p95.toFixed(2)}`);
-      assert.ok(pass.valid, pass.invalidReasons.join('; '));
-    }
-    const pixels = await fidelity(page);
-    for (const name of ['skip0', 'skip1', 'sheet']) {
-      await writeFile(join(out, `${preset}-${name}.png`), Buffer.from(pixels[name].split(',')[1], 'base64')); delete pixels[name];
-    }
-    report.fidelity.push({ preset, ...pixels }); await save();
-    assert.equal(pixels.controlMax, 0, 'Capture témoin 0/0 instable');
-    assert.ok(pixels.mean < 1, 'Différence RGB moyenne >=1');
-    console.log(`[C18] ${preset} fidélité: max=${pixels.max}, moyenne=${pixels.mean.toFixed(6)}`);
+await withCampaignScope(async (resources) => {
+  const presets = values.presets.split(','), rounds = Number(values.rounds);
+  assert.ok(presets.every((p) => ['bois', 'torche', 'lance'].includes(p)));
+  assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 4);
+  await resources.acquire('GPU campaign lock', () => acquireCampaignLock('perf:core:empty-space'), (release) => release());
+  const out = resolve(ROOT, values.out ?? `artifacts/refonte/C18/campaign-${Date.now()}`);
+  await mkdir(out, { recursive: false });
+  const report = { method: 'flame-core-empty-space-ab-ba-v1', startedAt: new Date().toISOString(), sourceBefore: await source(),
+    machine: { cpu: os.cpus()[0].model, cpus: os.cpus().length, ram: os.totalmem(), version: os.version() },
+    protocol: { viewport: VIEWPORT, dpr: 1, warmupMs: 5000, measureMs: 10000, rounds, presets,
+      quality: 'C17 traceFreeze=1, maxSubsteps=2, recipe rays/scale, tier M; live fields, no reload within recipe; AB then BA',
+      fidelity: 'Same held fields, time, camera and fixed jitter; temporal bypass; 0/1/0 repeat control; RGB codes of composed PNGs' },
+    passes: [], fidelity: [], errors: [] };
+  const save = async () => { await writeFile(join(out, 'campaign.json'), json(report)); await writeFile(join(out, 'summary.md'), markdown(report)); };
+  try {
+    await withPersistentBrowser(out, chromium, { headless: false, viewport: VIEWPORT, deviceScaleFactor: 1,
+      reducedMotion: 'no-preference', args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0'],
+      ignoreDefaultArgs: ['--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] }, async (context, resources) => {
+      report.browser = context.browser().version();
+      const cdp = await resources.acquire('browser CDP', () => context.browser().newBrowserCDPSession(), (session) => session.detach()); report.gpu = (await cdp.send('SystemInfo.getInfo')).gpu; await resources.release(cdp);
+      const page = context.pages()[0]; let browserErrors = [];
+      page.on('pageerror', (e) => browserErrors.push(e.message));
+      page.on('console', (m) => { if (m.type() === 'error' && !m.location().url?.endsWith('/favicon.ico')) browserErrors.push(m.text()); });
+      await page.goto(new URL('core.html?preset=bois&tier=S', values['base-url']).href);
+      await page.waitForFunction(() => window.__FLAME_CORE__, null, { timeout: 120000 });
+      report.normalPath = await page.evaluate(() => ({ trace: !!window.__FLAME_TRACE__, tracking: window.__FLAME_CORE__.renderer.backend.trackTimestamp,
+        pools: Object.values(window.__FLAME_CORE__.renderer.backend.timestampQueryPool).filter(Boolean).length }));
+      assert.deepEqual(report.normalPath, { trace: false, tracking: false, pools: 0 });
+      for (const preset of presets) {
+        resources.check();
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        const url = new URL(`core.html?preset=${preset}&tier=M&trace=1&traceFreeze=1`, values['base-url']);
+        browserErrors = []; await page.bringToFront(); await page.goto(url.href); await ready(page);
+        for (let round = 1; round <= rounds; round++) for (const skip of round % 2 ? [0, 1] : [1, 0]) {
+          resources.check();
+          console.log(`[C18] ${preset} tour ${round} skip ${skip}: chauffe 5 s, mesure 10 s`);
+          const pass = { preset, round, skip, before: conditions() };
+          Object.assign(pass, await measure(page, skip)); pass.browserErrors = [...browserErrors]; pass.afterLoad = os.loadavg();
+          pass.summary = summary(pass); pass.invalidReasons = [];
+          if (pass.visibility.some((v) => v.state !== 'visible') || pass.visibleAtEnd !== 'visible') pass.invalidReasons.push('Onglet masqué');
+          if (pass.browserErrors.length || pass.raw.errors.length || pass.raw.droppedRecords) pass.invalidReasons.push('Erreur ou trace tronquée');
+          if (!pass.conditions.gpuSupported || pass.summary.gpu?.total.count < 15) pass.invalidReasons.push('Couverture timestamps insuffisante');
+          if (pass.raw.rafTimestampsMs.at(-1) - pass.raw.rafTimestampsMs[0] < 9900) pass.invalidReasons.push('Fenêtre trop courte');
+          if (pass.raw.frames.some((f) => f.substeps === null)) pass.invalidReasons.push('Frame sans métriques');
+          assert.deepEqual(pass.start.quality.ceiling, pass.endQuality.ceiling);
+          pass.valid = !pass.invalidReasons.length; report.passes.push(pass);
+          await writeFile(join(out, `${preset}-${round}-skip${skip}.json`), json(pass)); await save();
+          console.log(`[C18] valide=${pass.valid} rendu=${pass.summary.gpu.render.mean.toFixed(3)} p95=${pass.summary.raf.p95.toFixed(2)}`);
+          assert.ok(pass.valid, pass.invalidReasons.join('; '));
+        }
+        resources.check();
+        const pixels = await fidelity(page);
+        for (const name of ['skip0', 'skip1', 'sheet']) {
+          await writeFile(join(out, `${preset}-${name}.png`), Buffer.from(pixels[name].split(',')[1], 'base64')); delete pixels[name];
+        }
+        report.fidelity.push({ preset, ...pixels }); await save();
+        assert.equal(pixels.controlMax, 0, 'Capture témoin 0/0 instable');
+        assert.ok(pixels.mean < 1, 'Différence RGB moyenne >=1');
+        console.log(`[C18] ${preset} fidélité: max=${pixels.max}, moyenne=${pixels.mean.toFixed(6)}`);
+      }
+      });
+  } catch (error) { report.errors.push(error.stack); process.exitCode = 1; }
+  finally {
+    report.sourceAfter = await source(); report.sourceUnchanged = JSON.stringify(report.sourceBefore.hashes) === JSON.stringify(report.sourceAfter.hashes);
+    report.finishedAt = new Date().toISOString(); report.after = conditions();
+    report.complete = !report.errors.length && report.sourceUnchanged && report.passes.length === presets.length * rounds * 2;
+    if (!report.complete) process.exitCode = 1;
+    await save(); console.log(`[C18] ${report.complete ? 'TERMINÉ' : 'INCOMPLET'} ${out}`);
   }
-} catch (error) { report.errors.push(error.stack); process.exitCode = 1; }
-finally {
-  await context?.close(); await rm(profile, { recursive: true, force: true });
-  report.sourceAfter = await source(); report.sourceUnchanged = JSON.stringify(report.sourceBefore.hashes) === JSON.stringify(report.sourceAfter.hashes);
-  report.finishedAt = new Date().toISOString(); report.after = conditions();
-  report.complete = !report.errors.length && report.sourceUnchanged && report.passes.length === presets.length * rounds * 2;
-  if (!report.complete) process.exitCode = 1;
-  await save(); console.log(`[C18] ${report.complete ? 'TERMINÉ' : 'INCOMPLET'} ${out}`);
-}
+
+});

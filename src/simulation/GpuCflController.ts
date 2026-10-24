@@ -1,5 +1,5 @@
-import reduceMacShader from '../shaders/generated/cfl_reduce_mac.wgsl?raw';
-import reduceShader from '../shaders/generated/cfl_reduce.wgsl?raw';
+import reduceMacShader from '../shaders/generated/cfl_reduce_mac.wgsl' with { type: 'text' };
+import reduceShader from '../shaders/generated/cfl_reduce.wgsl' with { type: 'text' };
 import {
   createCheckedComputePipeline,
   type CheckedComputePipeline,

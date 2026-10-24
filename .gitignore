@@ -12,5 +12,6 @@ references/upstream/threejs-r185/.source.tmp-*
 .playwright-cli/
 .impeccable/
 output/
+target/
 validation-artifacts/*
 !validation-artifacts/README.md

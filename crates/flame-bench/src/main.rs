@@ -1,0 +1,106 @@
+use flame_core::gpu::{Core, HEIGHT, SECTIONS, WIDTH, request_device};
+use serde_json::json;
+use std::{error::Error, fs, path::PathBuf, time::Instant};
+fn wait(device: &wgpu::Device) -> Result<(), Box<dyn Error>> {
+    device.poll(wgpu::PollType::wait_indefinitely())?;
+    Ok(())
+}
+fn read(
+    device: &wgpu::Device,
+    buffer: &wgpu::Buffer,
+    size: u64,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    buffer
+        .slice(..size)
+        .map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+    wait(device)?;
+    rx.recv()??;
+    let data = buffer.slice(..size).get_mapped_range()?.to_vec();
+    buffer.unmap();
+    Ok(data)
+}
+fn main() -> Result<(), Box<dyn Error>> {
+    // All invocations, including smoke tests, share the browser campaign lock.
+    let _lock = std::net::TcpListener::bind(("127.0.0.1", 47391))
+        .map_err(|e| format!("GPU campaign lock unavailable: {e}"))?;
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |key: &str| args.windows(2).find(|p| p[0] == key).map(|p| p[1].clone());
+    let single_in_flight = args.iter().any(|arg| arg == "--single-in-flight");
+    let frames: u32 = arg("--frames").unwrap_or("600".into()).parse()?;
+    let warmup: u32 = arg("--warmup").unwrap_or("120".into()).parse()?;
+    let out = PathBuf::from(arg("--out").unwrap_or("artifacts/refonte/C38/native".into()));
+    fs::create_dir_all(&out)?;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))?;
+    let info = adapter.get_info();
+    let start = Instant::now();
+    let (device, queue) = pollster::block_on(request_device(&adapter))?;
+    let mut core = Core::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+    core.reset();
+    core.frame(None, true, false, None);
+    wait(&core.device)?;
+    let startup = start.elapsed().as_secs_f64() * 1000.0;
+    core.reset();
+    for _ in 0..warmup {
+        core.frame(None, true, false, None);
+        if single_in_flight {
+            wait(&core.device)?;
+        }
+    }
+    wait(&core.device)?;
+    let measured = Instant::now();
+    for f in 0..frames {
+        core.frame(Some(f), true, false, None);
+        if single_in_flight {
+            wait(&core.device)?;
+        }
+    }
+    wait(&core.device)?; // Explicit campaign boundary, never in frame().
+    core.resolve_timestamps(frames);
+    let bytes = read(&core.device, &core.query_read, u64::from(frames * 32) * 8)?;
+    let wall_ms = measured.elapsed().as_secs_f64() * 1000.0;
+    fs::write(out.join("timestamps.bin"), &bytes)?;
+    let rows = core.timestamp_rows(&bytes);
+    let ticks: Vec<String> = bytes
+        .chunks_exact(8)
+        .map(|b| u64::from_le_bytes(b.try_into().unwrap()).to_string())
+        .collect();
+    fs::write(
+        out.join("measurements.json"),
+        serde_json::to_string_pretty(
+            &json!({"singleInFlight":single_in_flight,"schema":1,"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.1","startupMs":startup,"warmup":warmup,"frames":frames,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
+        )?,
+    )?;
+    if frames > 2 {
+        core.reset();
+        for _ in 0..480 {
+            core.frame(None, true, false, None);
+            if single_in_flight {
+                wait(&core.device)?;
+            }
+        }
+        core.frame(None, false, true, None);
+        let image = core.copy_image();
+        let pixels = read(&core.device, &image, u64::from(WIDTH * HEIGHT * 4))?;
+        let mut encoder =
+            png::Encoder::new(fs::File::create(out.join("bois-8s.png"))?, WIDTH, HEIGHT);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(&pixels)?;
+        image.destroy();
+    }
+    core.dispose();
+    core.dispose();
+    println!(
+        "S1 native: {frames} samples after {warmup} warmup; startup {startup:.2} ms -> {}",
+        out.display()
+    );
+    Ok(())
+}

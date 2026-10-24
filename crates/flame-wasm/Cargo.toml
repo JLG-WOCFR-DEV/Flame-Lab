@@ -1,0 +1,17 @@
+[package]
+name = "flame-wasm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+flame-core = { path = "../flame-core" }
+wgpu.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures = "=0.4.79"
+web-sys = { version = "=0.3.106", features = ["HtmlCanvasElement", "Window", "Performance", "AbortSignal"] }
+js-sys = "=0.3.106"

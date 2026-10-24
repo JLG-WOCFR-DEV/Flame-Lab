@@ -23,7 +23,6 @@ if (developmentUrl) {
     'Start a dedicated Portly server before desktop:native');
 } else {
   await access(resolve(root, 'dist/index.html'));
-  await access(resolve(root, 'dist/legacy.html'));
 }
 
 // Expected canonical URLs are explicit, independent of electron/deepLink.mjs.
@@ -223,25 +222,9 @@ try {
     });
   }
 
-  await check('menu-legacy-and-return', async () => {
+  await check('menu-studio-reopen', async () => {
     const before = await mainState();
-    await clickMenu('Ouvrir le labo legacy');
-    await page.waitForURL(`${origin}/legacy.html`);
-    await page.locator('.app-shell').waitFor();
-    await page.waitForFunction(() => Boolean(window.__FLAME_LAB_TEST_API__), null, { timeout: 60_000 });
-    await page.evaluate(() => window.__FLAME_LAB_TEST_API__.waitUntilReady(60_000));
-    // Read the condition and returned snapshot atomically: legacy can briefly
-    // rebuild after its initial ready phase (automatic startup settings).
-    const health = await page.waitForFunction(() => {
-      const health = window.__FLAME_LAB_TEST_API__.getRuntimeHealth();
-      return health.ready && health.fps > 0 && !health.deviceLost ? health : false;
-    }, null, { timeout: 90_000 });
-    const legacy = await health.jsonValue();
-    await health.dispose();
-    assert.equal(legacy.ready, true);
-    assert.equal(legacy.deviceLost, false);
-    assert.ok((await menuLabels()).includes('Exporter la scène…'));
-    await page.screenshot({ path: resolve(artifacts, 'legacy.png') });
+    assert.ok(!(await menuLabels()).includes('Ouvrir le labo legacy'));
     await clickMenu('Ouvrir le studio');
     await page.waitForURL(`${origin}/index.html`);
     await page.locator('.studio[data-phase="ready"]').waitFor({ timeout: 90_000 });
@@ -249,8 +232,7 @@ try {
     assert.equal((await mainState()).windows, 1);
     assert.ok(!(await menuLabels()).includes('Exporter la scène…'));
     assert.ok((await menuLabels()).includes('Réinitialiser le studio…'));
-    return { legacy: { backend: legacy.backend, ready: legacy.ready, deviceLost: legacy.deviceLost },
-      returnedUrl: page.url(), sameWindow: true };
+    return { returnedUrl: page.url(), sameWindow: true, legacyMenuAbsent: true };
   });
 
   // loadURL/Page.goto bypass will-navigate. Use real renderer-initiated links.

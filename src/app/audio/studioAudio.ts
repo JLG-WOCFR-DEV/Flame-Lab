@@ -1,5 +1,5 @@
 /** CPU accompaniment of visual activity. No fields, renderer or readback. */
-import { FireAudioPlayer, fireNoise, type FireAudioActivity, type FireAudioPreferences, type FireAudioStatus } from '../../audio/fireAudio.ts';
+import { FireAudioPlayer, fireNoise, type FireAudioActivity, type FireAudioPreferences, type FireAudioStatus } from '../../shared/fireAudio.ts';
 import type { FlameCore, FlameCoreMetrics, ToolAim } from '../../core/FlameCore.ts';
 
 export const AUDIO_SAMPLE_MS = 100;

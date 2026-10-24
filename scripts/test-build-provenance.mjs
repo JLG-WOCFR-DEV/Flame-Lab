@@ -23,7 +23,7 @@ try {
     await writeFile(join(fixtureRoot, name), '{}');
   }
   await writeFile(join(fixtureRoot, 'vite.config.ts'), '// fixture config identity\n');
-  for (const entry of ['index.html', 'legacy.html', 'core.html', 'next.html']) {
+  for (const entry of ['index.html', 'core.html', 'next.html']) {
     await writeFile(join(fixtureRoot, entry), '<script type="module" src="/src/main.js"></script>');
   }
   await writeFile(join(fixtureRoot, 'src/main.js'),
@@ -45,7 +45,7 @@ try {
   const recipe = buildRecipe(await resolveConfig(options, 'build', 'production', 'production'));
   const verify = () => verifyBuildManifest(fixtureRoot, outDir, recipe);
   const manifest = await verify();
-  assert.deepEqual(recipe.entries, ['core.html', 'index.html', 'legacy.html', 'next.html']);
+  assert.deepEqual(recipe.entries, ['core.html', 'index.html', 'next.html']);
   for (const entry of recipe.entries) {
     assert.ok(manifest.source.targets.includes(entry));
     assert.ok(manifest.outputs.files.some((file) => file.path === entry));
@@ -86,7 +86,7 @@ try {
 
   for (const [key, value] of [
     ['entries', ['index.html']], ['base', '/'], ['mode', 'development'], ['tools', { node: 'other', vite: 'other' }],
-    ['flags', { interactiveMaterialsEnabled: !recipe.flags.interactiveMaterialsEnabled }],
+    ['flags', { unexpected: true }],
   ]) {
     await assert.rejects(() => verifyBuildManifest(fixtureRoot, outDir, {
       ...recipe, [key]: value,
@@ -127,13 +127,10 @@ try {
   const previousFlag = process.env.VITE_INTERACTIVE_MATERIALS;
   try {
     process.env.VITE_INTERACTIVE_MATERIALS = '0';
-    await build(options);
-    const disabledRecipe = buildRecipe(await resolveConfig(options, 'build', 'production', 'production'));
-    assert.equal(disabledRecipe.flags.interactiveMaterialsEnabled, false);
-    await verifyBuildManifest(fixtureRoot, outDir, disabledRecipe);
-    process.env.VITE_INTERACTIVE_MATERIALS = '1';
-    const enabledRecipe = buildRecipe(await resolveConfig(options, 'build', 'production', 'production'));
-    await assert.rejects(() => verifyBuildManifest(fixtureRoot, outDir, enabledRecipe), /Options de build différentes/);
+    await assert.rejects(() => build(options), /Flag VITE non déclaré/);
+    const unsupportedConfig = await resolveConfig(options, 'build', 'production', 'production');
+    assert.throws(() => buildRecipe(unsupportedConfig), /Flag VITE non déclaré/,
+      'L’ancien flag de matériaux legacy ne doit plus être admis.');
   } finally {
     if (previousFlag === undefined) delete process.env.VITE_INTERACTIVE_MATERIALS;
     else process.env.VITE_INTERACTIVE_MATERIALS = previousFlag;

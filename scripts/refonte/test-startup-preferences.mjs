@@ -1,7 +1,7 @@
 // Admission parity with the frozen audio contract, including corrupt/blocked storage.
 import assert from 'node:assert/strict';
 import { loadPreferences, savePreferences, audioSuppressed } from '../../src/app/audio/preferences.ts';
-import { loadFireAudioPreferences, saveFireAudioPreferences, fireAudioSuppressed } from '../../src/audio/fireAudio.ts';
+import { loadFireAudioPreferences, saveFireAudioPreferences, fireAudioSuppressed } from '../../src/shared/fireAudio.ts';
 for (const stored of [null, '', '{', 'null', '[]', '{}', 'false',
   ...[{ muted: true, volume: 0 }, { muted: false, volume: 1 }, { muted: false, volume: 0.3 },
     { muted: 'true', volume: 0.3 }, { muted: true, volume: -1 }, { muted: true, volume: 1.1 }].map(JSON.stringify)]) {

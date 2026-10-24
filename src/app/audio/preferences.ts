@@ -1,7 +1,7 @@
 /** Lightweight reader of the existing fire-audio:v1 contract. No audio graph.
- * Keep this admission in parity with src/audio/fireAudio.ts (legacy is frozen).
+ * Keep this admission in parity with src/shared/fireAudio.ts.
  */
-import type { FireAudioPreferences } from '../../audio/fireAudio.ts';
+import type { FireAudioPreferences } from '../../shared/fireAudio.ts';
 const KEY = 'flame-lab:fire-audio:v1';
 export function loadPreferences(): FireAudioPreferences {
   try {

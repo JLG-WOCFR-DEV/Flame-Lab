@@ -14,7 +14,7 @@ body:
     id: config
     attributes:
       label: Configuration
-      description: Backend, grille, formats, sous-pas, pression, raymarch, denoise, bloom.
+      description: Recette, grille, formats, sous-pas, pression, raymarch, denoise, bloom.
     validations:
       required: true
   - type: textarea

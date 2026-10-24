@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppShell } from './AppShell.tsx';
 import './styles.css';
-import { installBuildIdentity } from '../diagnostics/buildIdentity.ts';
+import { installBuildIdentity } from '../shared/buildIdentity.ts';
 
 installBuildIdentity();
 

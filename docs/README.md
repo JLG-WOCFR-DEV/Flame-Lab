@@ -2,8 +2,8 @@
 
 Point d'entrée documentaire du dépôt. Le [README racine](../README.md) décrit
 le lancement Portly et les commandes courantes. La refonte Flame Core v2 est
-la priorité produit ; les documents legacy conservent leurs chemins pour les
-scripts d'archivage et leurs propres contrats de validation.
+l’unique produit depuis C34 ; le legacy reste consultable au tag
+[legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final).
 
 ## Refonte
 
@@ -73,46 +73,24 @@ avec leurs rapports finaux locaux et leurs commits de fusion.
 - [R7](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r7) — Alias, logo et banc sous CSP Electron : corrigés, build et navigation Electron PASS.
 - [R8](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r8) — Liens profonds en développement : corrigés, routage simulé PASS ; Electron natif non lancé.
 
+- [C30](refonte/journal/C30.md) — Accessibilité du studio.
+- [C31](refonte/journal/C31.md) — Paquet macOS et LaunchServices.
+- [C32](refonte/journal/C32.md) — Chargement initial différé.
+- [C34](refonte/journal/C34.md) — Dépôt limité à Flame Core v2, fermeture et retrait legacy.
+
 [C29 — sources et contrôles de cette consolidation documentaire](refonte/journal/C29.md).
 Les R6/R7 ci-dessus sont des correctifs de refonte, distincts du couplage causal
 historique R6/R7 encore ouvert dans le legacy.
 
-## Cœur legacy
+## Validation v2
 
-Ces références décrivent Volume3D, Planar2D et les études gelées sous [legacy.html](../legacy.html). Leurs
-gates restent distinctes des critères de sortie de la refonte.
+- `core:check`, `app:check`, `typecheck` : contrôles CPU et typage strict.
+- `desktop:check` : protocole, navigation, menus, sandbox et provenance de build.
+- `validate:project` : suite v2 complète ; `scope:check` vérifie [la fermeture calculée](refonte/journal/C34-closure.json).
+- `docs:check` : versions, schémas v2, invariants et liens locaux ; preuves ignorées absentes signalées.
+- `integrity:write`, `integrity:check` : manifeste SHA-256 des sources.
+- Navigateur, Electron natif et paquet sont des campagnes séparées : [README](../README.md).
 
-- [État machine](../project-status.json), [jalon 0.6](MILESTONE_0_6_ALPHA.md) et [roadmap legacy](ROADMAP_ACTIVE.md).
-- [Runtime Volume3D](VOLUME3D_RUNTIME.md), [carte détaillée du legacy](REPOSITORY_MAP.md) et [domaine et métriques](VOLUME_DOMAIN_AND_METRICS.md).
-- [Émetteurs et timeline](MULTI_EMITTER_TIMELINE.md), [import GLTF](GLTF_IMPORT_AND_SURFACE_EMITTER.md) et [collisions](SOLID_VOXELIZATION_AND_COLLISIONS.md).
-- [Apertures partagées](SHARED_FACE_APERTURE_FIELDS.md), [quadrature contour](GEOMETRIC_CONTOUR_SOLVER_APERTURES.md), [volumes géométriques](GEOMETRIC_CELL_VOLUME_FRACTIONS.md) et [référence indépendante](GEOMETRIC_FACE_FRACTIONS_REFERENCE.md).
-- [Projection de pression](FACE_APERTURE_PRESSURE_PROJECTION.md), [calibration et oracle CPU](APERTURE_CALIBRATION_AND_CPU_ORACLE.md) et [clipping de référence](FACE_TRIANGLE_CLIPPING_REFERENCE.md).
-- [Redistribution RHS GPU](SMALL_CELL_GPU_RHS_REDISTRIBUTION.md), [diagnostic RHS](SMALL_CELL_GPU_RHS_RUNTIME_DIAGNOSTICS.md), [convergence de pression](PRESSURE_CONVERGENCE_DIAGNOSTICS.md) et [oracle de redistribution d'état](SMALL_CELL_STATE_REDISTRIBUTION_REFERENCE.md).
-- [Solide rigide sélectionné](RIGID_MOVING_SOLIDS.md), [diagnostic de paroi mobile](RIGID_MOVING_WALL_DIAGNOSTICS.md) et [campagne scriptée](RIGID_MOTION_VALIDATION_CAMPAIGN.md).
-- [Scènes et migrations](SCENE_SERIALIZATION_AND_PROFILE_MIGRATION.md), [bundles](SCENE_BUNDLE_FORMAT.md), [remapping conservatif](CONSERVATIVE_FIELD_MIGRATION.md) et [historique et assets](SCENE_HISTORY_AND_ASSET_GC.md).
-- [Roadmap Planar2D et liquides](ROADMAP_FLAME_LAB_2D_2026_09_25.md) et [oracles CPU liquides](../scripts/liquids/reference/README.md).
-
-## Études historiques
-
-Les résultats datés gardent la portée, les limites et l'identité de leur source.
-Ils ne constituent pas une validation du nouveau cœur.
-
-- [Ancien README intégral et liens des études d'octobre](history/README_ETUDES_2026_10.md).
-- [État détaillé avant la synthèse du 17 octobre](history/ETAT_PROJET_AVANT_SYNTHESE_2026_10_17.md).
-- [Bilan de recherche du 14 octobre](BILAN_RECHERCHE_ET_ROADMAP_2026_10_14.md).
-- [Plan fun et réalisme du 16 octobre](PLAN_CODEX_FUN_REALISME_2026_10_16.md) et [baseline du 17 octobre](BASELINE_FUN_REALISME_2026_10_17.md).
-- [Anciens handoffs archivés](../archive/README.md) et [références tierces](../references/README.md).
-
-## Validation
-
-- `npm run test:core` → `core:check` : tests CPU du cœur, des outils, de la qualité, des obstacles et de la persistance.
-- `npm run typecheck` : contrôle TypeScript ; `npm run docs:check` : contrats documentaires et liens locaux.
-- `npm run check` → `validate:project` : chaîne complète conservée, cœur et legacy ; voir les [scripts npm](../package.json).
-- [Protocole global](../VALIDATION.md), [validation legacy 0.6](VALIDATION_0_6_ALPHA.md) et [guide du jalon legacy](../START_HERE.md).
-- [Baseline navigateur legacy](BROWSER_BASELINE_AUTOMATION.md), [reproductibilité](REPRODUCIBILITY.md), [provenance de build](BUILD_PROVENANCE.md) et [politique CI](CI_POLICY.md).
-- [Changelog](../CHANGELOG.md) et [notices tierces](../THIRD_PARTY_NOTICES.md).
-
-Les preuves dans `artifacts/` et `output/` sont locales et ignorées par git.
-Dans les worktrees de refonte, ces dossiers sont des liens vers la copie
-principale. Un artefact absent doit être signalé sans retirer son contrat.
-Les mesures navigateur et GPU doivent être exécutées et rapportées séparément.
+Le [changelog](../CHANGELOG.md), les [notices](../THIRD_PARTY_NOTICES.md) et
+[l’état machine](../project-status.json) suivent v2. Les journaux anciens restent
+datés ; leurs liens vers des fichiers retirés visent `legacy-final`.

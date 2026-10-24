@@ -28,49 +28,8 @@ async function main() {
   }
 
   for (const script of [
-    'scene:check',
-    'scene:behavior',
-    'scene-document:behavior',
-    'field-migration:behavior',
-    'checksum:behavior',
-    'scene-history:behavior',
-    'asset-gc:behavior',
-    'solid:check',
-    'solid:behavior',
-    'solid:cache',
-    'solid:benchmark',
-    'collision-validation:behavior',
-    'browser-baseline:check',
-    'browser-baseline:behavior',
-    'aperture:behavior',
-    'shared-aperture:behavior',
-    'aperture-calibration:check',
-    'aperture-calibration:behavior',
-    'aperture-oracle:behavior',
-    'face-clipping:behavior',
-    'contour-aperture:behavior',
-    'geometric-faces:check',
-    'geometric-faces:behavior',
-    'geometric-faces:benchmark',
-    'cutcell:check',
-    'cutcell:behavior',
-    'polygon-boolean:behavior',
-    'cutcell-packed:behavior',
-    'polygon-boolean-cutcell:check',
-    'small-cell:check',
-    'small-cell:behavior',
-    'small-cell:benchmark',
-    'small-cell-gpu:check',
-    'small-cell-gpu:behavior',
-    'runtime-aperture:behavior',
-    'small-cell-gpu-diagnostic:check',
-    'small-cell-gpu-diagnostic:behavior',
-    'pressure-convergence:check',
-    'pressure-convergence:behavior',
-    'rigid-motion:check',
-    'rigid-motion:behavior',
-    'rigid-motion-diagnostic:check',
-    'rigid-motion-diagnostic:behavior',
+    'core:check', 'app:check', 'desktop:check', 'desktop:native', 'desktop:packaged',
+    'scope:check', 'docs:check', 'notices:check', 'validate:project', 'integrity:check',
   ]) {
     assert(typeof packageJson.scripts?.[script] === 'string', `Required script ${script} is missing`);
   }
@@ -79,13 +38,13 @@ async function main() {
     ...Object.keys(packageJson.dependencies ?? {}),
     ...Object.keys(packageJson.devDependencies ?? {}),
   ]);
-  assert(!allPackages.has('@react-three/fiber'), 'R3F remains out of the active Volume3D runtime');
+  assert(!allPackages.has('@react-three/fiber'), 'R3F remains out of the Flame Core v2 runtime');
   assert(!allPackages.has('dockview'), 'Dockview is explicitly out of scope');
 
-  const versionSource = await readFile(join(rootDir, 'src/version.ts'), 'utf8');
+  const versionSource = await readFile(join(rootDir, 'src/shared/version.ts'), 'utf8');
   assert(
     versionSource.includes(`FLAME_LAB_VERSION = '${packageJson.version}'`),
-    'src/version.ts must match package.json version',
+    'src/shared/version.ts must match package.json version',
   );
 
   const nvmrc = (await readFile(join(rootDir, '.nvmrc'), 'utf8')).trim();

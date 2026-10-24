@@ -279,7 +279,16 @@
     "perf:core:first-pixel": "node scripts/refonte/first-pixel-campaign.mjs",
     "perf:core:first-pixel:check": "node scripts/refonte/test-first-pixel.mjs",
     "qualify:core:browsers": "node scripts/refonte/browser-qualification.mjs",
-    "qualify:core:browsers:check": "node scripts/refonte/test-browser-qualification.mjs"
+    "qualify:core:browsers:check": "node scripts/refonte/test-browser-qualification.mjs",
+    "s1:export": "node scripts/s1/export-reference.mjs",
+    "s1:check": "node scripts/s1/cargo.mjs test --workspace && node scripts/s1/cargo.mjs clippy --workspace --all-targets -- -D warnings && node scripts/s1/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown -- -D warnings",
+    "s1:build": "node scripts/s1/cargo.mjs build --workspace --release && node scripts/s1/build-wasm.mjs",
+    "s1:wasm": "node scripts/s1/build-wasm.mjs",
+    "s1:dev": "node scripts/s1/serve.mjs",
+    "s1:native": "node scripts/s1/cargo.mjs run --release -p flame-bench --",
+    "s1:web": "node scripts/s1/campaign.mjs",
+    "s1:report": "node scripts/s1/report.mjs",
+    "s1:startup": "node scripts/s1/startup.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

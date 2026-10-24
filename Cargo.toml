@@ -1,0 +1,21 @@
+[workspace]
+members = ["crates/flame-core", "crates/flame-bench", "crates/flame-wasm"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "wgsl", "metal", "webgpu"] }
+bytemuck = { version = "=1.25.2", features = ["derive"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+pollster = "=0.4.0"
+png = "=0.18.1"
+wasm-bindgen = "=0.2.129"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

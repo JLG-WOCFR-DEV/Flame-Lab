@@ -288,7 +288,10 @@
     "s1:native": "node scripts/s1/cargo.mjs run --release -p flame-bench --",
     "s1:web": "node scripts/s1/campaign.mjs",
     "s1:report": "node scripts/s1/report.mjs",
-    "s1:startup": "node scripts/s1/startup.mjs"
+    "s1:startup": "node scripts/s1/startup.mjs",
+    "s1:qualify": "node scripts/s1/qualification.mjs",
+    "s1:qualify:report": "node scripts/s1/qualification-report.mjs",
+    "s1:nonce:check": "node scripts/s1/test-nonce.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

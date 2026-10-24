@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .map_err(|e| format!("GPU campaign lock unavailable: {e}"))?;
     let args: Vec<String> = std::env::args().collect();
     let arg = |key: &str| args.windows(2).find(|p| p[0] == key).map(|p| p[1].clone());
+    let single_in_flight = args.iter().any(|arg| arg == "--single-in-flight");
     let frames: u32 = arg("--frames").unwrap_or("600".into()).parse()?;
     let warmup: u32 = arg("--warmup").unwrap_or("120".into()).parse()?;
     let out = PathBuf::from(arg("--out").unwrap_or("artifacts/refonte/C38/native".into()));
@@ -49,11 +50,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     core.reset();
     for _ in 0..warmup {
         core.frame(None, true, false, None);
+        if single_in_flight {
+            wait(&core.device)?;
+        }
     }
     wait(&core.device)?;
     let measured = Instant::now();
     for f in 0..frames {
         core.frame(Some(f), true, false, None);
+        if single_in_flight {
+            wait(&core.device)?;
+        }
     }
     wait(&core.device)?; // Explicit campaign boundary, never in frame().
     core.resolve_timestamps(frames);
@@ -68,13 +75,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(
         out.join("measurements.json"),
         serde_json::to_string_pretty(
-            &json!({"schema":1,"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.1","startupMs":startup,"warmup":warmup,"frames":frames,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
+            &json!({"singleInFlight":single_in_flight,"schema":1,"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.1","startupMs":startup,"warmup":warmup,"frames":frames,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
         )?,
     )?;
     if frames > 2 {
         core.reset();
         for _ in 0..480 {
             core.frame(None, true, false, None);
+            if single_in_flight {
+                wait(&core.device)?;
+            }
         }
         core.frame(None, false, true, None);
         let image = core.copy_image();

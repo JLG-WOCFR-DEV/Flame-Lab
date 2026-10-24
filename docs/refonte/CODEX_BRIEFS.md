@@ -715,6 +715,58 @@ La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/fl
 
 **Sortie.** Morceaux et mesures dans `artifacts/refonte/C32/`. Journal avec le tableau avant/après et les conditions machine. Arrêter tout serveur lancé.
 
+## Refactoring natif — phase 1 (24/10) : deux essais décisifs
+
+Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deux essais courts, chacun avec sa **porte** chiffrée, avant tout portage.
+- Un espace de travail Cargo est créé à la racine (`Cargo.toml`, `crates/`). Toolchain stable (`rustc 1.97` installé) ; dépendances épinglées et justifiées dans le journal.
+- **Pas de GitHub Actions.**
+- Les mesures GPU prennent le verrou `acquireCampaignLock`. Pour un binaire Rust, appeler le script Node existant ou réimplémenter le même port exclusif (47391) en Rust. Si le verrou est pris, attendre et réessayer.
+
+## Lot C38 — Essai S1 : cœur wgpu (Rust + WGSL), natif et web
+
+**But.** Savoir si un cœur écrit en Rust et WGSL avec wgpu fait **au moins aussi bien** que le cœur Three.js TSL actuel, en temps GPU par image et en démarrage, pour une image comparable.
+
+**Fichiers.** `Cargo.toml` (espace de travail), `crates/flame-core/**`, `crates/flame-wasm/**`, `crates/flame-bench/**`, `scripts/s1/**` (comparaison côté navigateur, sous verrou), `package.json` (scripts `s1:*`), `docs/refonte/journal/C38.md`, `MANIFEST.sha256` (inclure les nouveaux fichiers suivis), `.gitignore` (`target/`). **Interdits** : `src/**` (le moteur TS sert de référence, intact), `electron/**`.
+
+**Périmètre du portage** (fidèle à la référence, sans « amélioration » qui fausserait la comparaison) :
+- **Un pas de solveur complet**, à partir de `src/core/sim/FlameSolver.ts` : advection MacCormack bornée, émission des brosses (`emitters.ts`), combustion réduite (`combustion.ts`), flottabilité, confinement de vorticité, turbulence, multigrille de pression (`multigrid.ts`), conditions aux bords et solides.
+- **Le rendu** : volume de lumière et raymarch Kirchhoff (`FlameVolumeRenderer.ts`, `flameShading.ts`), y compris le saut d'espace vide C18. Le flou, le bloom et l'accumulation temporelle sont facultatifs : s'ils manquent, les comparaisons se font **sans** eux des deux côtés.
+- La recette **Bois** en M (`src/core/presets.ts`, valeurs actuelles), caméra par défaut, 1280×900.
+- **Miroirs CPU en Rust** de la combustion, de la multigrille et de l'ombrage, testés par `cargo test` contre des valeurs produites par les miroirs TS existants : un petit export JSON de cas, généré par un script Node du lot.
+
+**Mesures obligatoires.**
+1. **Natif sans fenêtre** (`flame-bench`) : temps GPU par section (timestamp queries), 600 pas après 120 de chauffe ; durée d'initialisation, de la création du device au premier pas rendu.
+2. **Web** : `flame-wasm` dans une page de banc **séparée** (`s1.html`, développement seulement, hors entrées de build), même scène, Chrome visible, 1280×900. Même découpage en sections que la trace C17 du moteur TSL (`core.html?trace=1`). Passages appariés, en alternance TSL puis wasm.
+3. **Image** : comparer, à champs figés, une image à 8 s simulées entre TSL et Rust. Différence moyenne par pixel et indicateurs du banc C37 s'il est disponible, sinon aire chaude et sommet de la flamme. Identité exacte non attendue (bruit, ordre des opérations) : décrire les écarts.
+4. **Taille** du wasm et du JS de liaison, en brut et en gzip.
+
+**Porte S1** (verdict à écrire tel quel dans le journal) :
+- temps GPU total par image du cœur wgpu **≤** TSL sur la même machine, en web, en médiane appariée ;
+- démarrage **≤** TSL ;
+- image jugée comparable : écarts expliqués, pas de feu manifestement différent.
+- Si une condition échoue, dire laquelle, de combien, et ce qui pourrait la lever, sans conclure à la place de l'orchestrateur.
+
+**Sortie.** Code compilable (`cargo build`, `cargo test`, `cargo clippy -D warnings`), banc natif, page de banc web, mesures brutes dans `artifacts/refonte/C38/`, journal avec tableau avant/après et conditions machine. Arrêter tout serveur lancé.
+
+## Lot C39 — Essai S2 : interface native GPUI avec viewport wgpu
+
+**But.** Savoir si GPUI peut porter l'app de bureau. Il faut une fenêtre macOS avec un viewport rendu par wgpu, à 60 fps, sans copie CPU par image, et une interface GPUI par-dessus, utilisable à la souris et au clavier. Comparer avec le même essai en eframe/egui.
+
+**Fichiers.** `Cargo.toml` (membres), `crates/flame-shell-gpui/**`, `crates/flame-shell-egui/**`, `docs/refonte/journal/C39.md`, `MANIFEST.sha256`. **Interdits** : `src/**`, `electron/**`, `crates/flame-core/**` (en cours dans C38 : ne pas en dépendre).
+
+**À faire.**
+1. **Contenu du viewport** : une scène wgpu factice mais représentative, chargée chaque image. Par exemple un raymarch de bruit 3D animé dans une texture 3D de 64×128×64, à environ 5–10 ms de GPU, réglable.
+2. **GPUI**, version épinglée (git, ou instantané communautaire justifié) :
+   - fenêtre, viewport intégré, barre de recettes factice (six boutons), tiroir avec curseurs, focus clavier ;
+   - orbite à la souris, zoom à la molette, raccourcis `1–7`.
+   - Explorer **toutes** les voies d'intégration du rendu wgpu : `metal_view` avec le device Metal sous-jacent de wgpu (`as_hal`), texture partagée par IOSurface, couche native en sous-vue, ou autre. Documenter chacune : fonctionne ou non, copie CPU ou non, coût mesuré.
+3. **eframe/egui** : le même essai, avec la même scène wgpu dans un `egui_wgpu` callback.
+4. **Mesures**, sur 30 s avec interaction scriptée si possible : intervalle d'image (médiane, p95), temps GPU du viewport, latence entrée → image, mémoire, taille du binaire en release.
+
+**Porte S2.** GPUI est retenu si le viewport wgpu s'intègre **sans copie CPU par image**, à 60 fps stables (p95 ≤ 20 ms), avec l'interface au-dessus, sur macOS. Sinon, eframe est retenu, ou bien le studio web dans une fenêtre native légère. Le dire avec les mesures.
+
+**Sortie.** Les deux essais compilables (`cargo build --release`), les mesures et des captures dans `artifacts/refonte/C39/`, un journal avec un tableau comparatif et une recommandation argumentée. Aucune installation système. Arrêter tout processus lancé.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -946,5 +998,6 @@ La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/fl
 | 8 | C30 ∥ C31, puis C32 | Accessibilité et app de bureau empaquetée en parallèle ; premier chargement après C30 (même `src/app/**`). |
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
+| N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

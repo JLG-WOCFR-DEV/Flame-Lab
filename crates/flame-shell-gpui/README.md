@@ -62,21 +62,48 @@ un seul wgpu Device. Ce n'est pas la voie `gpui_wgpu` commune bureau/web.
 Aucun pixel/volume n'est copié par le CPU. Le coût de composition système n'est
 pas inclus dans les timestamps du viewport.
 
-## Limite native observée
+## Texte natif : configuration corrigée lors de la reprise
 
-Le viewport et les contrôles géométriques s'affichent, mais les textes natifs
-restent invisibles sur le Mac de qualification. Le défaut persiste avec IBM
-Plex Sans et la police système ; la version finale utilise la police système
-sur macOS et IBM Plex Sans sur le web.
+Les textes absents du premier essai venaient de **notre configuration Cargo** :
+`gpui_macos` sélectionne `NoopTextSystem` sans sa feature `font-kit`.
+Activer seulement les defaults de `gpui` et `gpui_platform` ne suffit pas à
+cette épingle. Comme les exemples officiels, le banc active maintenant
+**`gpui_platform/font-kit`**, qui transmet à `gpui_macos` puis `gpui_apple`.
+`runtime_shaders` reste activé. Aucune correction amont n'est nécessaire.
 
-`C39_GPUI_UI_ONLY=1 <binaire>` crée seulement l'UI GPUI, sans initialiser notre
-viewport/device wgpu. Ce contrôle reproduit le défaut. Aucune correction de
-GPUI amont n'est embarquée : l'essai est conservé comme résultat négatif S2,
-même si la dernière campagne passe le seuil de cadence. Voir le journal.
+Les captures UI seule puis viewport montrent tous les textes. Recettes,
+tiroir, souris, molette, Tab et curseur au clavier ont été exercés.
+L'ancien verdict négatif est retiré ; la campagne corrigée franchit S2 sur le Mac
+avec un p95 de 16,96 ms. Voir le journal pour les limites de cette qualification.
+
+Au démarrage macOS, le banc refuse désormais un text system sans famille de
+police, avant l'allocation du viewport. Contrôle rapide, sans fenêtre :
+
+```sh
+C39_GPUI_CHECK_TEXT=1 artifacts/refonte/C39/target/release/flame-shell-gpui
+```
+
+Résultat observé : `C39_TEXT_SYSTEM fonts=194`. Cela détecte `NoopTextSystem`,
+mais ne remplace pas la vérification visuelle des glyphes.
+Pour reproduire les contrôles visuels via Portly, après `package-apps.py` :
+
+```sh
+C39_GPUI_UI_ONLY=1 node crates/flame-shell-gpui/probe.mjs
+C39_STEPS=512 node crates/flame-shell-gpui/probe.mjs
+```
+
+`probe.mjs` prend le verrou GPU et borne le processus à 120 s ; fermer la fenêtre
+termine normalement le contrôle. `C39_GPUI_UI_ONLY=1` ne crée pas notre viewport.
+Vérifier le succès du verrou et le PID vivant avant d’attacher un outil qui peut
+relancer automatiquement l’app. Pour les captures OS, identifier la fenêtre
+principale et capturer son ID sans activation implicite par nom ; voir la réserve
+sur les captures dans le journal.
 
 ## Interface web
 
 La même implémentation Rust de l'interface est compilée via `gpui_web`.
+Les defaults natifs sont conservés ; `gpui_platform` reste explicitement sans
+defaults sur wasm afin de garder `single_threaded_web()` sans COOP/COEP.
 Le viewport affiche explicitement la limite de l'API ; aucun second device
 WebGPU n'est créé pour masquer ce manque. Le bonus « même viewport web » ne
 peut donc pas être attribué à cet essai.
@@ -99,3 +126,8 @@ La police IBM Plex Sans Regular vient de `assets/fonts/ibm-plex-sans/` au même
 commit Zed ; [licence OFL 1.1](assets/IBMPlexSans-LICENSE.txt) incluse.
 wgpu et egui/eframe : MIT ou Apache-2.0. Les versions transitives et les SHA
 Git sont figés dans le verrou commité ; aucune adaptation d'un shader tiers.
+
+Le moteur texte Apple utilise `zed-font-kit` 0.14.1-zed, commit
+`94b0f28166665e8fd2f53ff6d268a14955c82269`, licence MIT ou Apache-2.0,
+avec CoreText. Les 35 packages ajoutés au verrou par la reprise n'ont remplacé
+aucune version précédemment verrouillée.

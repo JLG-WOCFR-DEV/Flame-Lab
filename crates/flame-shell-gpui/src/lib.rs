@@ -333,6 +333,21 @@ pub fn run() {
     #[cfg(not(target_family = "wasm"))]
     let application = gpui_platform::application();
     application.run(|cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        {
+            // NoopTextSystem silently accepts fonts but exposes no families.
+            // Fail before allocating our viewport if the Apple backend is absent.
+            let font_count = cx.text_system().all_font_names().len();
+            assert!(
+                font_count > 0,
+                "C39: enable gpui_platform/font-kit; native text system has no fonts"
+            );
+            if std::env::var_os("C39_GPUI_CHECK_TEXT").is_some() {
+                println!("C39_TEXT_SYSTEM fonts={font_count}");
+                cx.quit();
+                return;
+            }
+        }
         #[cfg(target_family = "wasm")]
         cx.text_system()
             .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(

@@ -1,6 +1,8 @@
 [workspace]
 members = ["crates/flame-core", "crates/flame-bench", "crates/flame-wasm"]
 resolver = "3"
+# Shells de l’essai S2 (C39) : hors espace de travail tant qu’ils épinglent wgpu 30.0.0 et le rev GPUI.
+exclude = ["crates/flame-shell-egui", "crates/flame-shell-gpui"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { AUDIO_SAMPLE_MS, AUDIO_STALE_MS, BOOM_SECONDS, MAX_BOOMS, StudioAudioAdapter, attachStudioAudio, createShotCounter, studioAudioActivity } from '../src/app/audio/studioAudio.ts';
-import { FIRE_AUDIO_KEY, loadFireAudioPreferences, saveFireAudioPreferences } from '../src/audio/fireAudio.ts';
+import { FIRE_AUDIO_KEY, loadFireAudioPreferences, saveFireAudioPreferences } from '../src/shared/fireAudio.ts';
 
 assert.equal(AUDIO_SAMPLE_MS, 100);
 assert.deepEqual(studioAudioActivity({ fire: 1, jet: 1 }), { fire: 4, jet: 1 });

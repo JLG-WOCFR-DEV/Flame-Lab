@@ -12,7 +12,7 @@ import {
   BLACKBODY_TEMPERATURE_MAX_K,
   BLACKBODY_TEMPERATURE_MIN_K,
   blackbodyChromaticityRec709,
-} from '../../volume/blackbody.ts';
+} from '../../shared/blackbody.ts';
 import { smoothstep } from '../sim/combustion.ts';
 
 export const SHADING_MODEL_ID = 'flame-core-soot-blackbody-blue-v1' as const;

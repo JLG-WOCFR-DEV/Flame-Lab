@@ -324,7 +324,7 @@ try {
       warmPixels, captures: ['studio.png', 'simulated-flame.png'] };
   });
 
-  await check('packaged-studio-and-legacy-menus', async () => {
+  await check('packaged-studio-menu', async () => {
     const id = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.id);
     assert.ok((await labels()).includes('Réinitialiser le studio…'));
     assert.ok(!(await labels()).includes('Exporter la scène…'));
@@ -332,24 +332,14 @@ try {
     await page.waitForFunction(() => window.__FLAME_CORE__.isPaused);
     await menu('Pause / Reprendre');
     await page.waitForFunction(() => !window.__FLAME_CORE__.isPaused);
-    await menu('Ouvrir le labo legacy');
-    await page.waitForURL(`${origin}/legacy.html`);
-    await page.locator('.app-shell').waitFor();
-    const health = await page.waitForFunction(() => {
-      const h = window.__FLAME_LAB_TEST_API__?.getRuntimeHealth();
-      return h?.ready && h.fps > 0 && !h.deviceLost ? h : false;
-    }, null, { timeout: 90_000 });
-    const legacy = await health.jsonValue();
-    await health.dispose();
-    assert.ok((await labels()).includes('Exporter la scène…'));
-    await page.screenshot({ path: resolve(output, 'legacy.png') });
+    assert.ok(!(await labels()).includes('Ouvrir le labo legacy'));
     await menu('Ouvrir le studio');
     await ready();
     assert.ok((await labels()).includes('Réinitialiser le studio…'));
     assert.ok(!(await labels()).includes('Exporter la scène…'));
     assert.deepEqual(await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.webContents.id)), [id]);
     report.nativeFailures.push(...await electronApp.evaluate(() => globalThis.__C31_failures));
-    return { sameWindow: true, legacy: { backend: legacy.backend, ready: legacy.ready, deviceLost: legacy.deviceLost },
+    return { sameWindow: true, legacyMenuAbsent: true,
       pauseResume: true };
   });
   await check('launchservices-warm-valid', async () => {

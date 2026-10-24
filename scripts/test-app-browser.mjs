@@ -99,6 +99,8 @@ try {
   // Recipe defaults come from the live core, so retuned recipes do not break the reset check.
   const recipeDefaults = await page.evaluate(() => ({ buoyancy: window.__FLAME_CORE__.flow.buoyancy, burnRate: window.__FLAME_CORE__.combustion.burnRate }));
   await page.getByRole('button', { name: 'Expert', exact: true }).click();
+  // The C32 drawer chunk loads on demand, including with a fresh worktree cache.
+  await page.getByRole('group', { name: 'Groupes de paramètres', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), true);
   await page.getByRole('button', { name: 'Flux', exact: true }).click();
   const buoyancy = page.getByRole('slider', { name: 'Élévation', exact: true });

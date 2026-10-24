@@ -32,7 +32,7 @@ const element = (tag) => ({
 });
 globalThis.document = Object.assign(new EventTarget(), { hidden: false, createElement: element });
 const parent = element('div');
-const sidecar = JSON.parse(await readFile(new URL('../public/effect-library/sidecar.json', import.meta.url), 'utf8'));
+const sidecar = JSON.parse(await readFile(new URL('./fixtures/preparation-previews.json', import.meta.url), 'utf8'));
 for (const id of Object.values(PREVIEW_ATLAS)) {
   const atlas = sidecar.entries.find((e) => e.id === id)?.atlas;
   assert.deepEqual([atlas?.columns, atlas?.frameCount, atlas?.fps, atlas?.dimensions], [8, 48, 16, [2048, 1536]]);

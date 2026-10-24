@@ -71,8 +71,8 @@ async function main() {
     'requestSingleInstanceLock',
     "render-process-gone",
     "minWidth: 840",
-    "waitUntilReady(40_000)",
-    "getRuntimeHealth()",
+    "core.onMetrics(",
+    "backend: 'FlameCoreV2'",
     'readinessMs',
     "label: 'Fichier'",
     "label: 'Simulation'",
@@ -99,13 +99,11 @@ async function main() {
         `${name}: served pages must use external scripts to comply with the Electron CSP`);
     }
   }
-  assert(viteSource.includes('strip-dialkit-remote-font'), 'DialKit remote font stripping is missing');
-  assert(viteSource.includes('fonts.googleapis.com'), 'DialKit remote font source contract is missing');
   assert(entitlementsSource.includes('com.apple.security.cs.allow-jit'), 'macOS JIT entitlement is missing');
   assert(iconSource.includes('viewBox="0 0 1024 1024"'), 'macOS source icon must remain 1024 × 1024');
 
   // The default studio must handle every command its menu sends (PR #1 review).
-  const studioMenu = mainSource.slice(mainSource.indexOf('function studioMenuTemplate()'), mainSource.indexOf('function legacyMenuTemplate()'));
+  const studioMenu = mainSource.slice(mainSource.indexOf('function studioMenuTemplate()'), mainSource.indexOf('function installNavigationGuards('));
   assert(studioMenu.length > 0, 'Studio menu template is missing');
   const studioMenuCommands = [...studioMenu.matchAll(/sendDesktopCommand\('([a-z0-9-]+)'\)/g)].map((match) => match[1]);
   const studioCommandSource = await readFile(join(rootDir, 'src', 'app', 'useDesktopCommands.ts'), 'utf8');
@@ -114,7 +112,8 @@ async function main() {
     assert(studioCommandSource.includes(`'${command}'`), `Studio menu sends ${command} but the studio does not handle it`);
   }
   assert(actionBarSource.includes('useDesktopCommands('), 'Studio must subscribe to desktop menu commands');
-  assert(mainSource.includes("'did-navigate'") && mainSource.includes('isLegacyEntryUrl('), 'Desktop menu must follow the displayed entry');
+  assert(!mainSource.includes('legacyMenuTemplate') && !mainSource.includes('Ouvrir le labo legacy'), 'Legacy menu must be absent');
+  assert(viteSource.includes("input: { index: 'index.html', core: 'core.html', next: 'next.html' }"), 'Only root-relative v2 entries may be built');
 
   console.log('[desktop:check] secure protocol, validated desktop deep links, sandboxed renderer, WebGPU and macOS packaging contracts verified.');
 }

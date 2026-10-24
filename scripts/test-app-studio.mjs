@@ -6,7 +6,7 @@ import { createSceneDocument, readSceneFromUrl, AUTOSAVE_KEY } from '../src/core
 
 // Native WebGPU check. Start the worktree server through Portly beforehand.
 const base = process.env.APP_URL ?? 'http://localhost:5209/';
-const out = resolve('artifacts/refonte/C9');
+const out = resolve(process.env.APP_ARTIFACT_DIR ?? 'artifacts/refonte/C9');
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: false,
   args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });

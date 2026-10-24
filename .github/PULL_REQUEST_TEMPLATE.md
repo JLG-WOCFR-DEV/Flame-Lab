@@ -2,7 +2,7 @@
 
 <!-- Une intention principale. -->
 
-- Backend : Planar2D / Volume3D / commun / UI / documentation
+- Périmètre : cœur v2 / studio / banc / Electron / documentation
 - Jalon ou issue :
 - Rollback :
 
@@ -31,7 +31,7 @@
 - [ ] `npm run build`
 - [ ] `npm run integrity:check`
 - [ ] test navigateur WebGPU
-- [ ] test reset/resize/backend switch
+- [ ] test reset/resize/changement de recette ou grille
 - [ ] capture + sidecar si visuel
 - [ ] benchmark contextualisé si performance
 
@@ -44,10 +44,10 @@
 - [ ] aucun readback par frame ajouté
 - [ ] aucune allocation/pipeline/bind group recréé par frame
 - [ ] ownership, reset, resize et dispose couverts
-- [ ] bindings Slang/WGSL/TypeScript synchronisés si concernés
+- [ ] kernels TSL, miroirs CPU et tests core synchronisés si concernés
 - [ ] provenance TSL/Three.js mise à jour si concernée
 
-## Numérique / physique
+## Numérique / effets visuels
 
 - [ ] terminologie exacte
 - [ ] cas de non-régression

@@ -1,14 +1,8 @@
-# Security policy
+# Sécurité de Flame Lab
 
-Flame Lab est un prototype WebGPU en développement. Ne pas utiliser les issues publiques pour divulguer un problème exploitable touchant la supply chain, le chargement d’assets ou une consommation GPU/CPU incontrôlée.
-
-Inclure dans un rapport privé :
-
-- version/commit ;
-- navigateur, OS et GPU ;
-- reproduction minimale ;
-- impact ;
-- logs nettoyés ;
-- proposition de mitigation si connue.
-
-Ne pas joindre de modèles ou fichiers propriétaires. Le projet ne collecte aucune télémétrie distante par défaut.
+Les documents de scène v1 sont strictement validés avant allocation GPU.
+Les liens profonds Electron sont bornés et limités au studio ; le renderer
+reste sandboxé, isolé et sans intégration Node. Ne pas élargir la passerelle IPC.
+Les ressources importées et les obstacles restent bornés et annulables.
+Consigner un problème reproductible avec la version et les étapes minimales,
+sans joindre de données privées. Voir [AGENTS](AGENTS.md) et [la persistance](src/core/persistence/README.md).

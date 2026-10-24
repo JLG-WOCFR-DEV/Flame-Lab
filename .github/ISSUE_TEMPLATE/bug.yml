@@ -6,8 +6,8 @@ body:
   - type: dropdown
     id: backend
     attributes:
-      label: Backend
-      options: [Planar2D, Volume3D, Commun, UI]
+      label: Périmètre
+      options: [Cœur v2, Studio, Banc, Electron]
     validations:
       required: true
   - type: textarea
@@ -31,7 +31,7 @@ body:
   - type: textarea
     id: lifecycle
     attributes:
-      label: Reset, resize, backend switch ou device lost concernés
+      label: Reset, resize, changement de recette ou grille ou device lost concernés
   - type: checkboxes
     id: safety
     attributes:

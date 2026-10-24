@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { FireAudioPreferences, FireAudioStatus } from '../../audio/fireAudio.ts';
+import type { FireAudioPreferences, FireAudioStatus } from '../../shared/fireAudio.ts';
 import type { FlameCore } from '../../core/FlameCore.ts';
 import type { StudioAudioAdapter } from './studioAudio.ts';
 import { audioSuppressed, loadPreferences, savePreferences } from './preferences.ts';

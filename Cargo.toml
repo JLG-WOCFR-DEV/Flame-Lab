@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/flame-shell-egui", "crates/flame-shell-gpui"]
+resolver = "3"

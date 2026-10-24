@@ -715,6 +715,75 @@ La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/fl
 
 **Sortie.** Morceaux et mesures dans `artifacts/refonte/C32/`. Journal avec le tableau avant/après et les conditions machine. Arrêter tout serveur lancé.
 
+## Lot C33 — Banc de couplage feu + eau sur un même GPU
+
+**Accord utilisateur (24/10, en chat).** « Prépare un banc d'essai de couplage feu + eau (Flame Core v2 + solveur APIC de Water2D sur le même GPU), avec les quatre échanges proposés et une mesure du coût par image, en le confiant à Codex. »
+
+**Question à trancher par mesure.** Peut-on faire tourner le feu de Flame Core v2 et l'eau APIC de Water2D **dans la même page, sur le même `GPUDevice`, couplés dans les deux sens**, avec un coût par image compatible avec 60 fps sur ce Mac ? Ce lot est un **banc**, pas une fusion : le studio et le dépôt Water2D ne changent pas. Tous les effets sont **visuels** : aucune revendication de thermodynamique calibrée.
+
+**Fichiers.**
+- `src/coupling-bench/**` (nouveau) et `coupling.html` (nouveau, à la racine).
+  - Page de **développement seulement** : ne pas l'ajouter aux entrées de build de `vite.config.ts`, ni aux manifestes de provenance.
+- `src/coupling-bench/vendor/water2d/**` : copie du solveur APIC de Water2D, `/Volumes/Dev/Code/Water2D-Linux/src/next/liquid/apic/` et ses dépendances strictement nécessaires (contrats de scène, layout), au commit **`268d9a6`**.
+  - `PROVENANCE.md` : chemin, commit, licence MIT, liste des fichiers et adaptations.
+  - Entrée dans `THIRD_PARTY_NOTICES.md`.
+  - Adapter le moins possible et lister chaque adaptation.
+- `scripts/coupling/**` (mesure, tests), `package.json` (scripts `coupling:check`, `coupling:bench`) ;
+- `docs/refonte/journal/C33.md`, `MANIFEST.sha256`.
+
+**Interdits.**
+- `src/core/**`, `src/app/**`, `electron/**`, le legacy, et **toute écriture dans `/Volumes/Dev/Code/Water2D-Linux`** (lecture seule).
+- Le banc consomme Flame Core v2 tel quel. Si un point d'accroche manque dans le cœur, s'arrêter, et le décrire précisément (API, passe, coût) dans le rapport pour l'orchestrateur, sans modifier le cœur.
+
+**Contraintes techniques.**
+1. **Un seul `GPUDevice`** pour la page, celui du `WebGPURenderer` de Three.js (r185, version pinée), partagé avec APIC.
+   - Vérifier dans les sources installées comment fournir ou récupérer ce device et les `GPUTexture` des champs de `FlameSolver` (`velocity`, `scalars`).
+   - Si l'API est absente, **s'arrêter et le rapporter** (condition d'arrêt d'`AGENTS.md`), sans contournement fragile non documenté.
+2. **Ordre par sous-pas fixe** (`1/60 s`) :
+   1. pas du feu ;
+   2. échanges feu → eau ;
+   3. sous-pas APIC ;
+   4. échanges eau → feu.
+
+   Le documenter.
+3. **Domaine commun** en coordonnées monde. Les deux grilles gardent leur résolution. Les échanges rééchantillonnent en monde (trilinéaire ou dépôt de particules) et ne supposent pas des grilles alignées.
+4. **Limites WebGPU** : quatre storage textures au plus par passe ; `rgba16float` n'est pas inscriptible en lecture-écriture. Utiliser des champs d'échange intermédiaires (`r32float` ou tampons) possédés par le banc.
+5. **Aucun readback GPU → CPU par image.** Les mesures utilisent les timestamps GPU dans un mode explicite (comme le mode trace C17), à basse fréquence.
+6. **Lifecycle** : création annulable, `dispose()` idempotent des deux côtés, aucune ressource GPU dans un state React (le banc peut être sans React).
+
+**Les quatre échanges** (formules dans un module pur, miroirs CPU testés par `coupling:check`) :
+1. **Eau → feu, occupation et refroidissement.** La fraction de liquide par cellule du feu (dépôt des particules APIC, normalisé) :
+   - réduit la chaleur et la réaction là où il y a de l'eau, jusqu'à l'**extinction visuelle** dans une cellule saturée ;
+   - freine la vitesse du gaz, comme un obstacle mou.
+2. **Feu → eau, chauffage.** Chaque particule porte une température, dans un tampon ajouté par le banc, sans modifier le format APIC si possible. Elle se rapproche de la chaleur du feu échantillonnée à sa position : flux `k·(chaleur − T)` borné, plus un refroidissement lent vers l'ambiant.
+3. **Ébullition et évaporation.** Au-delà d'un seuil, une particule perd de la masse, ou est retirée par le mécanisme de réservoir s'il existe. Elle injecte une **source de vapeur** dans la grille du feu, à sa position.
+   - La vapeur est rendue comme une fumée claire. Si le cœur n'a pas de canal adapté (`scalars` est plein), utiliser la suie avec un réglage de rendu du banc, et **documenter la limite** (canal vapeur à ajouter au cœur plus tard).
+   - Bilan de masse : eau retirée = vapeur injectée, à un facteur d'échelle près documenté. Le vérifier en CPU.
+4. **Jet d'eau sur le feu.** Un émetteur de particules APIC orientable : robinet ou impulsion existants de Water2D, sinon un émetteur du banc. Le jet qui traverse les cellules chaudes éteint (échange 1) et produit de la vapeur (échange 3).
+
+**Scènes du banc** (sélection par query `?scene=`) :
+- `casserole` : un bac d'eau posé au-dessus d'un feu de bûches (« feu sous l'eau → bout et s'évapore ») ;
+- `extinction` : un jet d'eau dirigé sur un feu de bois (« eau sur le feu → l'éteint ») ;
+- `temoin-feu` et `temoin-eau` : chaque moteur seul, mêmes réglages, pour isoler le coût du couplage.
+
+**Rendu** : minimal et lisible, sans viser le look final. Volume de feu par `FlameVolumeRenderer`, eau en points ou en surface simple sur le même device, composés dans la même image ou dans un second canevas superposé. La profondeur croisée feu/eau n'est pas exigée ; la documenter si absente.
+
+**Mesures** (`coupling:bench`, Chrome visible, 1280×900, verrou `acquireCampaignLock`) :
+- pour chaque scène, à deux tailles (feu S et M ; eau au tier par défaut de Water2D et un tier inférieur) : 5 s de chauffe, 20 s de mesure ;
+- temps GPU par section par timestamps : pas du feu, sous-pas APIC, chaque échange, rendu feu, rendu eau ; plus médiane et p95 de l'intervalle rAF ;
+- évolution de la masse d'eau et de la vapeur injectée dans `casserole`, et chaleur totale du feu dans `extinction` : relevés CPU des miroirs, ou lectures GPU à basse fréquence en mode mesure uniquement ;
+- captures à 2, 8 et 15 s de chaque scène dans `artifacts/refonte/C33/`.
+
+**Sortie.**
+- **Journal C33.** Il contient :
+  - la conception réalisée ;
+  - les adaptations du code copié ;
+  - le tableau des coûts par section et par taille ;
+  - un **verdict chiffré** : le couplage tient-il 60 fps ? À quelle taille ? Quel est le premier poste de coût ?
+  - les limites (vapeur, profondeur, échelles non physiques) ;
+  - ce qu'il faudrait ajouter au cœur pour une intégration produit.
+- `coupling:check`, `typecheck` et `validate:project` verts. Arrêter tout serveur lancé.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.
@@ -756,5 +825,6 @@ La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/fl
 | 6 | C21 → C22, puis C23 ∥ C24 | Qualification des critères de sortie. C21 et C22 mesurent le GPU : jamais en parallèle d'un autre lot. |
 | 7 | C28 → C29 | Autres navigateurs (mesure GPU sous verrou), puis consolidation documentaire. |
 | 8 | C30 ∥ C31, puis C32 | Accessibilité et app de bureau empaquetée en parallèle ; premier chargement après C30 (même `src/app/**`). |
+| 9 | C33 | Banc de couplage feu + eau (Flame Core v2 + APIC de Water2D, même GPU), hors studio ; mesure GPU sous verrou. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

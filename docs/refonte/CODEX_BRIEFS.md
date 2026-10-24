@@ -767,7 +767,10 @@ La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/fl
 - déplacements effectués ;
 - tout ce qui a été gardé alors qu'on aurait pu le croire legacy, avec la raison.
 
-## Lot C35 — CI GitHub Actions sur les contrôles CPU
+## Lot C35 — CI GitHub Actions sur les contrôles CPU (annulé)
+
+**Annulé le 24/10** : « pas de GitHub Actions ». Les contrôles restent locaux. Brief conservé pour mémoire.
+
 
 **But.** Chaque push et chaque PR exécutent automatiquement les contrôles qui ne demandent pas de GPU, pour attraper les régressions que les fusions locales ont laissé passer.
 
@@ -942,6 +945,6 @@ La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/fl
 | 7 | C28 → C29 | Autres navigateurs (mesure GPU sous verrou), puis consolidation documentaire. |
 | 8 | C30 ∥ C31, puis C32 | Accessibilité et app de bureau empaquetée en parallèle ; premier chargement après C30 (même `src/app/**`). |
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
-| P0 | C34, puis C35 ∥ C37, puis C36 | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
+| P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

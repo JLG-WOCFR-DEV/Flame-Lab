@@ -905,6 +905,39 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **Sortie.** Correction commitée, références renouvelées, rapports de parité TSL et wasm, analyse du Bois, [journal](./journal/C46.md) avec les commandes et les limites. Verrou GPU tenu ; serveurs Portly arrêtés.
 
+## Lot C47 — Parité par ensembles et Bois robuste
+
+**Accord utilisateur (25/10, en chat).** « Oui : ouvre un lot pour une parité par ensembles de trajectoires perturbées (Bois, Torche, Brasier) et l'évaluation d'un réglage Bois plus robuste. »
+
+**But.** C46 a montré que TSL et wasm sont déterministes, mais que le Bois est chaotique : une perturbation de 0,25 % de la vorticité fait sortir TSL de ses propres seuils de parité. Comparer une seule trajectoire par moteur à ±5 % n'a donc pas de sens pour ces recettes. Ce lot compare des **ensembles** de trajectoires perturbées pour Bois, Torche et Brasier. Il évalue aussi, sans les appliquer, des réglages Bois qui ne regrandissent pas tard sur un ensemble. Bougie, Lance et Fumée gardent la parité C46 (PASS). Ce lot mesure et propose ; il ne change ni le moteur par défaut, ni les recettes, ni la porte de bascule.
+
+**Fichiers.** `scripts/recipes/**` (membres d'ensemble dans la capture, module `ensemble.mjs`, tests CPU dans `test.mjs`), `package.json` (`recipes:ensemble`), `docs/refonte/journal/C47.md`, `docs/refonte/journal/C34-closure.json` (régénérée si la fermeture change), `MANIFEST.sha256`. **Interdits** : `src/**`, `crates/**`, `electron/**`, `baselines/**`, les tolérances de `scripts/recipes/parity.mjs`, les recettes (`src/core/presets.ts`).
+
+**Méthode figée avant mesure.**
+1. **Perturbation.** Chaque membre multiplie la vorticité de la recette par (1 + δ), injectée en mémoire par `applyOverrides`, comme le contrôle C25. Elle est enregistrée par passage dans `capture.json`. Ensemble **S1** : δ = ±0,25, ±0,5, ±0,75, ±1 % (8 membres). Ensemble **S2** : δ = ±0,125, ±0,375, ±0,625, ±0,875 % (8 membres), pour le contrôle nul. TSL et wasm utilisent les **mêmes** δ S1. `check` et `baseline` refusent toute capture d'ensemble.
+2. **Règle par indicateur** : indicateurs de parité C44 à chaque instant, plus les indicateurs dérivés.
+   - Un indicateur numérique passe si |médiane B − médiane A| ≤ tolérance C44 calculée sur la médiane A, **ou** si chaque médiane est contenue dans l'étendue [min, max] de l'autre ensemble.
+   - `bluePresent` passe si les majorités sont identiques.
+   - Présence ou absence d'une valeur : majorité identique.
+   - Perte de flamme en médiane : échec rédhibitoire.
+3. **Seuil par recette.** Sous l'hypothèse nulle (deux ensembles de 8 tirés de la même loi), la contenance mutuelle échoue avec une probabilité p₀ ≈ **0,076** (simulation CPU, valeur arrondie par excès et vérifiée par test). Seuls comptent les K indicateurs informatifs, ceux dont les valeurs ne sont pas toutes identiques. Une recette passe si son nombre d'échecs est ≤ F(K), le plus petit F tel que P(Binomiale(K, p₀) > F) ≤ 5 %. L'indépendance des indicateurs est une approximation : le contrôle nul la met à l'épreuve.
+4. **Contrôle nul** : TSL-S1 contre TSL-S2, avant toute capture wasm. Il doit passer pour les trois recettes. S'il échoue, le lot s'arrête et le rapporte, sans élargir la règle.
+5. **Parité** : wasm-S1 contre TSL-S1, verdict écrit tel quel.
+
+**Bois robuste** (TSL, ensemble S1, la perturbation s'applique à la vorticité du candidat). Candidats :
+- vorticité 0,3 ;
+- vorticité 0,25 ;
+- `fuelDissipation` 2,0 ;
+- vorticité 0,3 avec `fuelDissipation` 2,0.
+
+Critères figés :
+- **robuste** : pour **tous** les membres, dérive de l'aire chaude ≤ 0,25, et zéro image au plafond (`ceilingFrames` et `ceilingHotFrames`) ;
+- **look préservé** : à 8 s et à 12 s, aire chaude médiane à ±10 % et sommet médian à ±8 px de l'ensemble nominal S1.
+
+Le meilleur candidat, robuste avec le look le plus proche, est aussi mesuré en wasm. Planches comparatives à 12 s et 60 s. **Aucun réglage n'est appliqué** : le changement de look demande l'accord de l'utilisateur.
+
+**Sortie.** Outillage testé, rapports de contrôle nul, de parité et de robustesse, journal avec commandes, horaires et limites (quatre ou huit membres ne donnent pas d'intervalle de confiance). Verrou GPU tenu ; serveurs Portly arrêtés.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -1138,6 +1171,6 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

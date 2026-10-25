@@ -921,8 +921,9 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
    - Présence ou absence d'une valeur : majorité identique.
    - Perte de flamme en médiane : échec rédhibitoire.
 3. **Seuil par recette.** Sous l'hypothèse nulle (deux ensembles de 8 tirés de la même loi), la contenance mutuelle échoue avec une probabilité p₀ ≈ **0,076** (simulation CPU, valeur arrondie par excès et vérifiée par test). Seuls comptent les K indicateurs informatifs, ceux dont les valeurs ne sont pas toutes identiques. Une recette passe si son nombre d'échecs est ≤ F(K), le plus petit F tel que P(Binomiale(K, p₀) > F) ≤ 5 %. L'indépendance des indicateurs est une approximation : le contrôle nul la met à l'épreuve.
-4. **Contrôle nul** : TSL-S1 contre TSL-S2, avant toute capture wasm. Il doit passer pour les trois recettes. S'il échoue, le lot s'arrête et le rapporte, sans élargir la règle.
+4. **Contrôle nul** : TSL-S1 contre TSL-S2 sur le **Bois**, la recette la plus chaotique, avant toute capture wasm. Il doit passer. S'il échoue, le lot s'arrête et le rapporte, sans élargir la règle.
 5. **Parité** : wasm-S1 contre TSL-S1, verdict écrit tel quel.
+6. **Durée** (choix de l'utilisateur, 25/10 : « Trois recettes, ~30 min »). Les captures d'ensemble font **deux pas fixes par image** (`ENSEMBLE_QUALITY`, le plafond du banc et des moteurs) au lieu d'un. La trajectoire simulée est la même, mais les images ne sont pas comparables à celles de C37 : l'accumulation temporelle voit deux fois moins d'images. Les candidats Bois passent ensuite.
 
 **Bois robuste** (TSL, ensemble S1, la perturbation s'applique à la vorticité du candidat). Candidats :
 - vorticité 0,3 ;

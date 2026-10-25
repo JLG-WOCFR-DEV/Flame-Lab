@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { PNG, FRAME_KEYS, DERIVED_KEYS, indicators, derived, tolerance, compareRun, compareValue } from './analysis.mjs';
-import { TIMES, RECIPES, benchUrl } from './config.mjs';
+import { TIMES, RECIPES, QUALITY as QUALITY_FOR_TEST, benchUrl } from './config.mjs';
 import { PROTOCOL, validateBaseline } from './baseline.mjs';
 import { options } from './run.mjs';
 import { installClock } from './capture.mjs';
@@ -330,4 +330,40 @@ test('C47 CLI keeps ensembles apart from check/baseline and Bois candidates on B
   const capture = readFileSync(new URL('./capture.mjs', import.meta.url), 'utf8');
   assert.match(capture, /core\.applyOverrides\(overrides\)/);
   assert.match(capture, /Ensemble et régression C25 sont exclusifs/);
+});
+
+test('C47 clock grants two fixed steps per frame, stops exactly and never drops a step', async () => {
+  let queue = [], running = false, paused = false, time = 0, last = 1000, accumulator = 0, listener, frames = 0, dropped = 0;
+  const window = { requestAnimationFrame: (callback) => { queue.push(callback); return queue.length; } };
+  const document = { hidden: false, addEventListener() {} };
+  window.__FLAME_CORE__ = {
+    stop: () => { running = false; }, start: () => { running = true; last = 1000; },
+    setPaused: (value) => { paused = value; accumulator = 0; }, setCameraPose() {}, setFramingOffset() {},
+    applyOverrides() {}, resetSimulation: () => { time = 0; }, onMetrics: (callback) => { listener = callback; },
+  };
+  // Mirror of FlameCore.frame(): 0.1 s clamp, budget of two substeps, remainder dropped.
+  const loop = (ms) => {
+    window.requestAnimationFrame(loop);
+    if (!running) return;
+    accumulator += paused ? 0 : Math.min(0.1, Math.max(0, (ms - last) / 1000)); last = ms;
+    let substeps = 0;
+    while (accumulator >= 1 / 60 && substeps < 2) { time += 1 / 60; accumulator -= 1 / 60; substeps++; }
+    if (accumulator >= 1 / 60) { dropped++; accumulator %= 1 / 60; }
+    frames++;
+    listener({ simulationTime: time });
+  };
+  window.requestAnimationFrame(loop);
+  const pump = async () => { const batch = queue; queue = []; for (const callback of batch) callback(50000); await Promise.resolve(); };
+  const installing = runInNewContext(`(${installClock.toString()})({ camera: {}, stepsPerFrame: 2 })`, { window, document, performance: { now: () => 1000 } });
+  await pump(); await pump(); await installing;
+  for (const target of TIMES) {
+    const before = frames, previous = window.__RECIPES__.simulationTime;
+    const promise = window.__RECIPES__.advance(target);
+    while (running) await pump();
+    const got = await promise;
+    assert.equal(got.steps, Math.round(target * 60)); assert.ok(Math.abs(got.simulationTime - target) < 1e-7);
+    assert.equal(frames - before, Math.ceil(Math.round((target - previous) * 60) / 2));
+  }
+  assert.equal(dropped, 0);
+  assert.equal(new URL(benchUrl(5352, 'bois', 'wasm', { ...QUALITY_FOR_TEST, maxSubsteps: 2 })).searchParams.get('traceMaxSubsteps'), '2');
 });

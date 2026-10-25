@@ -5,6 +5,8 @@ export const TIMES = [0.5, 1, 2, 3, 5, 8, 12, 20, 30, 40, 50, 60];
 export const IDS = ['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee'];
 export const VIEWPORT = { width: 1280, height: 900 };
 export const QUALITY = { raySteps: 96, renderScale: 0.5, maxSubsteps: 1, pressureCycles: 1 };
+// C47 ensembles: two fixed steps per rendered frame (bench and core cap), halving wall time.
+export const ENSEMBLE_QUALITY = { ...QUALITY, maxSubsteps: 2 };
 export const C25 = { flow: { buoyancy: 5.5, drag: 0.15 }, combustion: { fuelDissipation: 0.25 } };
 const recipe = (height, bottom, base, halfDepth = 0.25, halfWidth = 0.25) => ({
   camera: { position: [0, height / 2, 2.8 * height], target: [0, height / 2, 0], fov: 40 },
@@ -33,11 +35,11 @@ export const HIDE_UI = `body * { visibility: hidden !important; }
 canvas#stage { visibility: visible !important; }
 [data-flame-preview], [data-flame-preview] *, #preview { visibility: hidden !important; }`;
 
-export function benchUrl(port, id, engine) {
+export function benchUrl(port, id, engine, quality = QUALITY) {
   const url = new URL(`http://127.0.0.1:${port}/core.html`);
   for (const [key, value] of Object.entries({ preset: id, tier: 'M', trace: 1, traceGpu: 0,
-    traceFreeze: 1, traceRaySteps: QUALITY.raySteps, traceRenderScale: QUALITY.renderScale,
-    traceMaxSubsteps: QUALITY.maxSubsteps, traceDpr: 1, traceWidth: 1280, traceHeight: 900 })) url.searchParams.set(key, String(value));
+    traceFreeze: 1, traceRaySteps: quality.raySteps, traceRenderScale: quality.renderScale,
+    traceMaxSubsteps: quality.maxSubsteps, traceDpr: 1, traceWidth: 1280, traceHeight: 900 })) url.searchParams.set(key, String(value));
   if (engine !== undefined) url.searchParams.set('engine', engine);
   return url.href;
 }

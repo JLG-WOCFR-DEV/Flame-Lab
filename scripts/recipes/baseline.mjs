@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { createHash } from 'node:crypto';
-import { METHOD, IDS, TIMES, VIEWPORT, QUALITY, RECIPES, C25 } from './config.mjs';
+import { METHOD, IDS, TIMES, VIEWPORT, QUALITY, ENSEMBLE_QUALITY, RECIPES, C25 } from './config.mjs';
 import { ENSEMBLE_SETS, memberLabel, memberOverrides } from './members.mjs';
 import { PNG, DETECTION, FRAME_KEYS, DERIVED_KEYS, indicators, derived, tolerance } from './analysis.mjs';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -15,7 +15,8 @@ export async function readCapture(directory) {
   assert.equal(report.method, METHOD); assert.equal(report.complete, true, 'Campagne incomplète.');
   assert.equal(report.sourceUnchanged, true); assert.deepEqual(report.sourceBefore, report.sourceAfter);
   assert.deepEqual(report.times, TIMES); assert.deepEqual(report.viewport, VIEWPORT);
-  assert.deepEqual(report.quality, QUALITY); assert.deepEqual(report.calibration, RECIPES);
+  const quality = report.ensemble ? ENSEMBLE_QUALITY : QUALITY;
+  assert.deepEqual(report.quality, quality); assert.deepEqual(report.calibration, RECIPES);
   assert.equal(report.dpr, 1); assert.deepEqual(report.errors, []);
   assert.equal(typeof report.regression, 'boolean');
   assert.deepEqual(report.injectedOverrides ?? null, report.regression ? C25 : null);
@@ -47,7 +48,7 @@ export async function readCapture(directory) {
     const url = new URL(run.url);
     assert.equal(url.searchParams.get('preset'), run.id); assert.equal(url.searchParams.get('tier'), 'M');
     assert.equal(url.searchParams.get('engine'), report.engineQuery);
-    for (const [key, value] of Object.entries(QUALITY).filter(([key]) => key !== 'pressureCycles')) assert.equal(run.conditions[key], value);
+    for (const [key, value] of Object.entries(quality).filter(([key]) => key !== 'pressureCycles')) assert.equal(run.conditions[key], value);
     assert.deepEqual(run.frames.map((f) => f.time), TIMES);
     const decode = async (frame) => {
       assert.ok(typeof frame.file === 'string' && !relative(directory, resolve(directory, frame.file)).startsWith('..'));

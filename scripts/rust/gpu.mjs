@@ -3,7 +3,7 @@
  */
 import { spawn } from 'node:child_process';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 const child = (command,args) => new Promise((resolve,reject) => {
@@ -14,17 +14,27 @@ const run = args => child(process.execPath,['scripts/rust/cargo.mjs',...args]);
 // Acquire before compiling so a second campaign cannot start during the build.
 let release;
 for(let attempt=0;!release;attempt++) {
-  try { release=await acquireCampaignLock('C40 Rust parity/native'); }
+  try { release=await acquireCampaignLock('C41 Rust parity/native'); }
   catch(error) { if(attempt>=1800)throw error;if(attempt%60===0)console.log(error.message);await new Promise(resolve=>setTimeout(resolve,1000)); }
 }
 try {
 if (!process.argv.includes('--bench')) {
-  await run(['test','-p','flame-core','--test','gpu_parity','--release','--locked','--','--ignored','--nocapture']);
+  // C40's unchanged test still names its historical output. Preserve that proof
+  // byte-for-byte and archive this run in C41 without modifying solver tests.
+  const historical='artifacts/refonte/C40/gpu-parity.json';
+  const previous=existsSync(historical)?readFileSync(historical):null;
+  try {
+    await run(['test','-p','flame-core','--test','gpu_parity','--release','--locked','--','--ignored','--nocapture']);
+    mkdirSync('artifacts/refonte/C41',{recursive:true});
+    writeFileSync('artifacts/refonte/C41/simulation-gpu-parity.json',readFileSync(historical));
+  } finally {
+    if(previous)writeFileSync(historical,previous);else if(existsSync(historical))unlinkSync(historical);
+  }
 }
 if (process.argv.includes('--bench') || process.argv.includes('--all')) {
   await run(['build','-p','flame-bench','--release','--locked']);
-  const root='artifacts/refonte/C40/native';mkdirSync(root,{recursive:true});
-  const binary='artifacts/refonte/C40/target/release/flame-bench';
+  const root='artifacts/refonte/C41/regression-native';mkdirSync(root,{recursive:true});
+  const binary='artifacts/refonte/C41/target/release/flame-bench';
   const machine={at:new Date().toISOString(),platform:os.platform(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,memory:os.totalmem(),load:os.loadavg(),binarySha256:createHash('sha256').update(readFileSync(binary)).digest('hex'),node:process.version};
   writeFileSync(`${root}/machine.json`,JSON.stringify(machine,null,2)+'\n');
   const rows=[];
@@ -36,7 +46,7 @@ if (process.argv.includes('--bench') || process.argv.includes('--all')) {
     const data=JSON.parse(readFileSync(`${root}/${recipe}/measurements.json`,'utf8'));
     let overlaps=0,previousEnd=0n;
     const grouped=Array.from({length:data.frames},(_,f)=>{
-      const ranges=Array.from({length:6},(_,s)=>data.ticks.slice(f*32+s*2,f*32+s*2+2).map(BigInt));
+      const ranges=Array.from({length:data.sections.length},(_,s)=>data.ticks.slice(f*(data.timestampStride??32)+s*2,f*(data.timestampStride??32)+s*2+2).map(BigInt));
       const start=ranges.reduce((v,r)=>r[0]<v?r[0]:v,ranges[0][0]),end=ranges.reduce((v,r)=>r[1]>v?r[1]:v,0n);
       if(start<previousEnd)overlaps++;previousEnd=end;
       return [ranges.slice(0,1),ranges.slice(1,4),ranges.slice(4),ranges].map(r=>union(r)*data.timestampPeriodNs/1e6);

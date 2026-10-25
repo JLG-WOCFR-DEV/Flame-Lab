@@ -1,13 +1,28 @@
 //! Single-device requirements and explicit campaign timestamps.
-pub const SECTIONS: [&str; 6] = [
+pub const SECTIONS: [&str; 19] = [
     "simulation",
     "occupancy-reduce",
     "occupancy-dilate",
     "light-volume",
     "raymarch",
+    "temporal",
+    "bloom-high-pass",
+    "bloom-h0",
+    "bloom-v0",
+    "bloom-h1",
+    "bloom-v1",
+    "bloom-h2",
+    "bloom-v2",
+    "bloom-h3",
+    "bloom-v3",
+    "bloom-h4",
+    "bloom-v4",
+    "bloom-composite",
     "composite",
 ];
-pub const QUERIES_PER_FRAME: u32 = 12;
+pub const QUERIES_PER_FRAME: u32 = (SECTIONS.len() * 2) as u32;
+pub const TIMESTAMP_STRIDE: u32 = 64; // 512 bytes, resolve offsets aligned to 256.
+pub const FRAMES_PER_QUERY_SET: u32 = 100;
 pub const MAX_FRAMES: u32 = 600;
 pub async fn request_device(
     adapter: &wgpu::Adapter,
@@ -35,19 +50,19 @@ pub struct Timestamps {
 }
 impl Timestamps {
     pub fn new(device: &wgpu::Device) -> Self {
-        let queries = (0..2)
+        let queries = (0..MAX_FRAMES.div_ceil(FRAMES_PER_QUERY_SET))
             .map(|_| {
                 device.create_query_set(&wgpu::QuerySetDescriptor {
                     label: Some("explicit S1 campaign"),
                     ty: wgpu::QueryType::Timestamp,
-                    count: 3840,
+                    count: FRAMES_PER_QUERY_SET * QUERIES_PER_FRAME,
                 })
             })
             .collect();
         let qb = |name, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(name),
-                size: u64::from(MAX_FRAMES * 32) * 8,
+                size: u64::from(MAX_FRAMES * TIMESTAMP_STRIDE) * 8,
                 usage,
                 mapped_at_creation: false,
             })
@@ -66,16 +81,40 @@ impl Timestamps {
             query_read,
         }
     }
+    fn query(&self, q: u32) -> (&wgpu::QuerySet, u32) {
+        let frame = q / QUERIES_PER_FRAME;
+        (
+            &self.queries[(frame / FRAMES_PER_QUERY_SET) as usize],
+            (frame % FRAMES_PER_QUERY_SET) * QUERIES_PER_FRAME + q % QUERIES_PER_FRAME,
+        )
+    }
+    pub fn compute_writes(&self, q: u32) -> wgpu::ComputePassTimestampWrites<'_> {
+        let (query_set, index) = self.query(q);
+        wgpu::ComputePassTimestampWrites {
+            query_set,
+            beginning_of_pass_write_index: Some(index),
+            end_of_pass_write_index: Some(index + 1),
+        }
+    }
+    pub fn render_writes(&self, q: u32) -> wgpu::RenderPassTimestampWrites<'_> {
+        let (query_set, index) = self.query(q);
+        wgpu::RenderPassTimestampWrites {
+            query_set,
+            beginning_of_pass_write_index: Some(index),
+            end_of_pass_write_index: Some(index + 1),
+        }
+    }
     pub fn resolve(&self, device: &wgpu::Device, queue: &wgpu::Queue, frames: u32) {
         assert!((1..=MAX_FRAMES).contains(&frames));
-        let count = frames * 32;
+        let count = frames * TIMESTAMP_STRIDE;
         let mut encoder = device.create_command_encoder(&Default::default());
         for f in 0..frames {
             encoder.resolve_query_set(
-                &self.queries[(f / 320) as usize],
-                (f % 320) * 12..(f % 320) * 12 + 12,
+                &self.queries[(f / FRAMES_PER_QUERY_SET) as usize],
+                (f % FRAMES_PER_QUERY_SET) * QUERIES_PER_FRAME
+                    ..(f % FRAMES_PER_QUERY_SET) * QUERIES_PER_FRAME + QUERIES_PER_FRAME,
                 &self.query_resolve,
-                u64::from(f) * 256,
+                u64::from(f * TIMESTAMP_STRIDE) * 8,
             );
         }
         encoder.copy_buffer_to_buffer(
@@ -87,14 +126,14 @@ impl Timestamps {
         );
         queue.submit([encoder.finish()]);
     }
-    pub fn rows(&self, queue: &wgpu::Queue, bytes: &[u8]) -> Vec<[f64; 6]> {
+    pub fn rows(&self, queue: &wgpu::Queue, bytes: &[u8]) -> Vec<[f64; SECTIONS.len()]> {
         let ticks: Vec<u64> = bytes
             .chunks_exact(8)
             .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
             .collect();
         let period = f64::from(queue.get_timestamp_period());
         ticks
-            .chunks_exact(32)
+            .chunks_exact(TIMESTAMP_STRIDE as usize)
             .map(|t| {
                 std::array::from_fn(|s| {
                     assert!(

@@ -78,7 +78,12 @@
     "s1:nonce:check": "node scripts/s1/test-nonce.mjs",
     "rust:export": "node scripts/rust/export.mjs",
     "rust:check": "node scripts/rust/export.mjs --check && node scripts/rust/cargo.mjs fmt --all -- --check && node scripts/rust/cargo.mjs test --workspace --locked && node scripts/rust/cargo.mjs clippy --workspace --all-targets --locked -- -D warnings && node scripts/rust/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown --locked -- -D warnings",
-    "rust:gpu": "node scripts/rust/gpu.mjs"
+    "rust:gpu": "node scripts/rust/gpu.mjs",
+    "rust:render:export": "node scripts/rust/render-export.mjs",
+    "rust:render:gpu": "node scripts/rust/render-gpu.mjs",
+    "rust:render:images": "node scripts/rust/render-campaign.mjs --images",
+    "rust:render:native": "node scripts/rust/render-campaign.mjs --native --post",
+    "rust:render:dev": "node scripts/rust/render-serve.mjs"
   },
   "dependencies": {
     "react": "19.2.8",

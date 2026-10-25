@@ -81,12 +81,16 @@ mod web {
             let core = self.core.as_ref().ok_or_else(|| error("disposed"))?;
             done(&core.queue).await?; // Explicit campaign boundary.
             core.resolve_timestamps(frames);
-            let bytes = read(&core.timestamps.query_read, u64::from(frames * 32) * 8).await?;
+            let bytes = read(
+                &core.timestamps.query_read,
+                u64::from(frames * flame_core::context::TIMESTAMP_STRIDE) * 8,
+            )
+            .await?;
             let ticks: Vec<String> = bytes
                 .chunks_exact(8)
                 .map(|b| u64::from_le_bytes(b.try_into().unwrap()).to_string())
                 .collect();
-            serde_json::to_string(&serde_json::json!({"sections":flame_core::gpu::SECTIONS,"rowsMs":core.timestamp_rows(&bytes),"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period()})).map_err(error)
+            serde_json::to_string(&serde_json::json!({"timestampStride":flame_core::context::TIMESTAMP_STRIDE,"sections":flame_core::gpu::SECTIONS,"rowsMs":core.timestamp_rows(&bytes),"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period()})).map_err(error)
         }
         pub fn restore_scalars(&mut self, bytes: &[u8], steps: u32) -> Result<(), JsValue> {
             let core = self.core.as_mut().ok_or_else(|| error("disposed"))?;

@@ -1,10 +1,10 @@
 import { useEffect, type RefObject } from 'react';
 import { Vector3 } from 'three/webgpu';
-import type { FlameCore, ToolAim } from '../core/FlameCore.ts';
+import type { FlameEngine, ToolAim } from '../core/engine/FlameEngine.ts';
 import type { ToolId } from '../core/tools.ts';
 
 /** Pointer ownership + keyboard aiming. The core alone advances tool sessions. */
-export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameCore | null>, tool: ToolId, ready: boolean, onFeedback?: (message: string) => void) {
+export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, tool: ToolId, ready: boolean, onFeedback?: (message: string) => void) {
   useEffect(() => {
     const canvas = canvasRef.current;
     const core = coreRef.current;

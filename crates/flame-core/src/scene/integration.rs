@@ -1,0 +1,97 @@
+//! C43 wires the existing scene and volume passes; no shader or kernel changes.
+use super::*;
+pub struct CoreScene {
+    pub pass: ScenePass,
+    pub external_light: Option<cpu::FireLight>,
+    /// Optional explicit bench timestamps; never allocated/read by the studio.
+    pub queries: Option<wgpu::QuerySet>,
+    light: cpu::FireLight,
+    height: f64,
+    gain: f64,
+}
+impl CoreScene {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: &str,
+        size: [u32; 2],
+    ) -> Result<Self, String> {
+        let reference = reference();
+        let recipe = reference
+            .recipes
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or("Recette scène inconnue")?;
+        let mut pass = ScenePass::new(device, queue, size[0], size[1])?;
+        let mut props = vec![reference.floor];
+        props.extend(recipe.props);
+        pass.set_props(&props)?;
+        Ok(Self {
+            pass,
+            external_light: None,
+            queries: None,
+            light: cpu::FireLight::default(),
+            height: recipe.world_height,
+            gain: recipe.light_gain,
+        })
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        camera: &crate::render::Camera,
+        key: [f64; 3],
+        brushes: &[crate::recipe::Brush],
+        tools: &[crate::recipe::Brush],
+        time: f64,
+        sample: Option<u32>,
+    ) -> Result<(), String> {
+        // The exact C41 basis includes its pole handling; both passes use one projection.
+        let [f, r, u] = camera.basis();
+        let z = f.map(|v| -v);
+        let e = camera.pose.position;
+        let view = [
+            [r[0], u[0], z[0], 0.],
+            [r[1], u[1], z[1], 0.],
+            [r[2], u[2], z[2], 0.],
+            [-cpu::dot(r, e), -cpu::dot(u, e), -cpu::dot(z, e), 1.],
+        ]
+        .map(|v| v.map(|x| x as f32));
+        let t = (camera.pose.fov.to_radians() / 2.).tan();
+        let depth = camera.far / (camera.far - camera.near);
+        let projection = [
+            [1. / (t * camera.aspect), 0., 0., 0.],
+            [0., 1. / t, 0., 0.],
+            [0., -2. * camera.framing_offset, -depth, -1.],
+            [0., 0., -depth * camera.near, 0.],
+        ]
+        .map(|v| v.map(|x| x as f32));
+        let light = if let Some(light) = self.external_light {
+            light
+        } else {
+            let combined = brushes.iter().chain(tools).cloned().collect::<Vec<_>>();
+            self.light.update(&combined, self.height, self.gain, time)?;
+            self.light
+        };
+        self.pass.update(
+            SceneCamera {
+                view,
+                projection,
+                position: e.map(|v| v as f32),
+            },
+            key.map(|v| v as f32),
+            light,
+        )?;
+        self.pass.encode(
+            encoder,
+            self.queries
+                .as_ref()
+                .zip(sample)
+                .map(|(q, i)| wgpu::RenderPassTimestampWrites {
+                    query_set: q,
+                    beginning_of_pass_write_index: Some(i * 2),
+                    end_of_pass_write_index: Some(i * 2 + 1),
+                }),
+        )
+    }
+}

@@ -15,49 +15,14 @@ import { getPreset, type FlamePreset, type PresetId } from './presets.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
-import { createToolSession, type ToolId, type ToolSession, type ToolSessionInput } from './tools.ts';
+import { createToolSession, type ToolSession, type ToolSessionInput } from './tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
 
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
 
-export interface FlameCoreOptions {
-  canvas: HTMLCanvasElement;
-  tier?: GridTier;
-  preset?: PresetId;
-  maxPixelRatio?: number;
-  onDeviceLost?: (message: string) => void;
-  /** Cancels initialization too; partially created resources are released. */
-  signal?: AbortSignal;
-}
-
-/** UI → core tool state; `point` is a world position from pickWorld(). */
-export interface ToolAim {
-  tool: ToolId;
-  active: boolean;
-  point: Vec3;
-  cameraForward: Vec3;
-}
-
-export interface FlameCoreMetrics {
-  readonly fps: number;
-  readonly frameIntervalMs: number;
-  readonly cpuFrameMs: number;
-  readonly substeps: number;
-  readonly droppedSeconds: number;
-  readonly simulationTime: number;
-  readonly dispatchesPerStep: number;
-  readonly tier: GridTier;
-  readonly dims: readonly [number, number, number];
-  readonly preset: PresetId;
-  readonly quality: Readonly<QualityState>;
-  /**
-   * CPU activity estimate for audio/UI, no readback. `fire`: emitted fuel
-   * power relative to the recipe's own sources (1 = recipe at rest, up to 2
-   * with tools); `jet`: 1 while a fuel-projecting tool is held.
-   */
-  readonly activity: Readonly<{ fire: number; jet: number }>;
-}
+import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, ToolAim } from './engine/FlameEngine.ts';
+export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, ToolAim } from './engine/FlameEngine.ts';
 
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number };
@@ -66,23 +31,9 @@ type MutableToolSessionInput = { -readonly [K in keyof ToolSessionInput]: ToolSe
 const IDLE_POINT: Vec3 = [0, 0, 0];
 const IDLE_FORWARD: Vec3 = [0, 0, -1];
 
-/** Camera pose stored in scene documents. */
-export interface CameraPose {
-  position: Vec3;
-  target: Vec3;
-  fov: number;
-}
-
-/** Explicit overrides of the active recipe (scene documents, Expert panel). */
-export interface CoreOverrides {
-  combustion?: Partial<CombustionParams>;
-  flow?: Partial<FlowParams>;
-  render?: Partial<FlameRenderParams>;
-}
-
 let instanceSequence = 0;
 
-export class FlameCore {
+export class FlameCore implements FlameEngine {
   readonly renderer: THREE.WebGPURenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);

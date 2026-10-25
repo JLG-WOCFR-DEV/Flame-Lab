@@ -1,0 +1,105 @@
+/** Public CPU-facing contract. Implementations own their GPU lifecycle. */
+import type * as THREE from 'three/webgpu';
+import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { GridSpec, GridTier } from '../sim/gridSpec.ts';
+import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
+import type { PresetId } from '../presets.ts';
+import type { FlameRenderParams } from '../render/flameShading.ts';
+import type { CombustionParams } from '../sim/combustion.ts';
+import type { FlowParams } from '../sim/FlameSolver.ts';
+import type { ToolId } from '../tools.ts';
+import type { QualityState } from '../quality.ts';
+
+export interface FlameCoreOptions {
+  canvas: HTMLCanvasElement;
+  tier?: GridTier;
+  preset?: PresetId;
+  maxPixelRatio?: number;
+  onDeviceLost?: (message: string) => void;
+  /** Cancels initialization too; partially created resources are released. */
+  signal?: AbortSignal;
+}
+
+/** UI → core tool state; `point` is a world position from pickWorld(). */
+export interface ToolAim {
+  tool: ToolId;
+  active: boolean;
+  point: Vec3;
+  cameraForward: Vec3;
+}
+
+export interface FlameCoreMetrics {
+  readonly fps: number;
+  readonly frameIntervalMs: number;
+  readonly cpuFrameMs: number;
+  readonly substeps: number;
+  readonly droppedSeconds: number;
+  readonly simulationTime: number;
+  readonly dispatchesPerStep: number;
+  readonly tier: GridTier;
+  readonly dims: readonly [number, number, number];
+  readonly preset: PresetId;
+  readonly quality: Readonly<QualityState>;
+  /**
+   * CPU activity estimate for audio/UI, no readback. `fire`: emitted fuel
+   * power relative to the recipe's own sources (1 = recipe at rest, up to 2
+   * with tools); `jet`: 1 while a fuel-projecting tool is held.
+   */
+  readonly activity: Readonly<{ fire: number; jet: number }>;
+}
+
+/** Camera pose stored in scene documents. */
+export interface CameraPose {
+  position: Vec3;
+  target: Vec3;
+  fov: number;
+}
+
+/** Explicit overrides of the active recipe (scene documents, Expert panel). */
+export interface CoreOverrides {
+  combustion?: Partial<CombustionParams>;
+  flow?: Partial<FlowParams>;
+  render?: Partial<FlameRenderParams>;
+}
+
+export interface FlameEngine {
+  readonly camera: THREE.PerspectiveCamera;
+  readonly controls: OrbitControls;
+  readonly scene: Pick<THREE.Scene, 'getObjectByName'>;
+  readonly startupTimings: Record<string, number>;
+  readonly startupPreparationMs: number;
+  readonly presetId: PresetId;
+  readonly gridTier: GridTier;
+  readonly isRunning: boolean;
+  readonly isPaused: boolean;
+  readonly quality: Readonly<QualityState>;
+  readonly solverForTools: {
+    readonly grid: GridSpec;
+    readonly bounds: { min: THREE.Vector3; size: THREE.Vector3 };
+  };
+  readonly renderParams: Readonly<FlameRenderParams>;
+  readonly combustion: Readonly<CombustionParams>;
+  readonly flow: Readonly<FlowParams>;
+  warmup(): Promise<void>;
+  start(): void;
+  stop(): void;
+  setPaused(paused: boolean): void;
+  dispose(): void;
+  onMetrics(listener: (metrics: FlameCoreMetrics) => void): () => void;
+  setObstacleMask(mask: Uint8Array | null): void;
+  setExtraProps(objects: readonly THREE.Object3D[]): void;
+  setPreset(id: PresetId): void;
+  setTier(tier: GridTier): void;
+  resetSimulation(): void;
+  renderFrame(): void;
+  getCameraPose(): CameraPose;
+  setCameraPose(pose: CameraPose): void;
+  applyOverrides(overrides: CoreOverrides): void;
+  setFramingOffset(fraction: number): void;
+  setToolInput(input: ToolAim | null): void;
+  setToolBrushes(brushes: readonly FlameBrush[]): void;
+  setRenderParams(patch: Partial<FlameRenderParams>): void;
+  setCombustion(patch: Partial<CombustionParams>): void;
+  setFlow(patch: Partial<FlowParams>): void;
+  pickWorld(ndcX: number, ndcY: number): Vec3 | null;
+}

@@ -1,8 +1,8 @@
 import { useEffect, type RefObject } from 'react';
-import type { FlameCore } from '../core/FlameCore.ts';
+import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { framingOffset } from './sceneState.ts';
 
-export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameCore | null>, ready: boolean) {
+export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, ready: boolean) {
   useEffect(() => {
     const bottom = bottomRef.current;
     const canvas = canvasRef.current;

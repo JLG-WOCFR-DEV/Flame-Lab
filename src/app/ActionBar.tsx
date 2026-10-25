@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { FlameCore } from '../core/FlameCore.ts';
+import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { SceneDocument } from '../core/persistence/sceneDocument.ts';
 import { createShareUrl } from '../core/persistence/share.ts';
 import { Icon } from './Icon.tsx';
 import { useDesktopCommands } from './useDesktopCommands.ts';
 
 export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, paused, onTogglePause }: {
-  ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameCore | null>;
+  ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
   paused: boolean; onTogglePause: () => void;
 }) {

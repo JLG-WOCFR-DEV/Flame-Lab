@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlameCore } from '../core/FlameCore.ts';
+import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { getPreset, type PresetId } from '../core/presets.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
 import { clearAutosave, createSceneDocument, saveAutosave, validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
-import { createCoreHost } from './coreHost.ts';
+import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
 import { useToolInput } from './useToolInput.ts';
 import { parametersFromScene, readStudioScene, sceneWithParameter } from './sceneState.ts';
@@ -18,7 +18,7 @@ import { detectStartupTier, saveStartupTier } from './startupTier.ts';
 import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
-type CoreWindow = Window & { __FLAME_CORE__?: FlameCore };
+type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
 
 /** React owns UI values; the effect and refs own the GPU lifetime. */
 export function useFlameStudio() {
@@ -50,8 +50,8 @@ export function useFlameStudio() {
   const values = parametersFromScene(sceneDocument);
   const [hud, setHud] = useState<{ fps: number; suggestedTier: GridTier | null }>({ fps: 0, suggestedTier: null });
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const coreRef = useRef<FlameCore | null>(null);
-  const hostRef = useRef<ReturnType<typeof createCoreHost<FlameCore>> | null>(null);
+  const coreRef = useRef<FlameEngine | null>(null);
+  const hostRef = useRef<ReturnType<typeof createCoreHost<FlameEngine>> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const cameraWatchRef = useRef<ReturnType<typeof watchSceneCamera> | null>(null);
   const preparingRef = useRef(true);
@@ -100,7 +100,7 @@ export function useFlameStudio() {
           saveStartupTier(startupTier);
           commitDocument({ ...documentRef.current, tier: startupTier }, false);
         }
-        const core = await FlameCore.create({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
+        const core = await createStudioEngine({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
           signal, onDeviceLost: (message) => fail(new Error(message)) });
         if (pausedRef.current) core.setPaused(true);
         const decor = createSceneSession(core);

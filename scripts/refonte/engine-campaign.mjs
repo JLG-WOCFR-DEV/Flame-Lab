@@ -183,7 +183,7 @@ export async function runEngineCampaign(kind,options={}) {
       const order=pairOrder(pair).filter(engine=>selected.includes(engine));
       const pairPasses=[];
       for(const engine of order){
-        conditions();
+        const before=conditions();
         const base=`http://127.0.0.1:${cell.environment==='dev'?devPort:buildPort}`;
         const url=new URL(kind==='trace'||surface==='bench'?'/core.html':'/',base);
         for(const [k,v]of Object.entries({engine,preset,tier:'M',...(kind==='studio'?{measure:1}:{}),...(kind==='trace'?{trace:1,traceFreeze:1,traceGpu:1,traceRaySteps:96,traceRenderScale:0.5,traceMaxSubsteps:1,traceDpr:1,traceWidth:1280,traceHeight:900}:{})}))url.searchParams.set(k,String(v));
@@ -195,13 +195,14 @@ export async function runEngineCampaign(kind,options={}) {
             const cdp=await context.newCDPSession(page);
             try{for(const cache of ['cold','warm']){
               const key=`${id}-${cache}`,dir=join(out,key);
+              const beforeCapture=conditions();
               const raw=await capture(page,cdp,url.href,dir,cache);
               const actual=await identity(page,engine,preset);
               assert.equal(actual.maps,0);
               const result=await analyze(dir,raw);
               const {frames,selected:chosen,previous,confirmation,...summary}=result;
               const pass={id:key,pair,preset,surface,engine,...cell,cache,url:url.href,identity:actual,...meta,summary,
-                valid:result.valid,rawFile:`${key}/raw.json`,analysisFile:`${key}/analysis.json`,before:conditions()};
+                valid:result.valid,rawFile:`${key}/raw.json`,analysisFile:`${key}/analysis.json`,before:beforeCapture,after:conditions()};
               assert.deepEqual(meta.errors,[]);report.passes.push(pass);pairPasses.push(pass);await save();
               console.log(`[C44 startup] ${key}: ${summary.fromFirstRafMs?.toFixed(1)} ms, valid=${result.valid}`);
             }}finally{await cdp.detach();}
@@ -210,7 +211,7 @@ export async function runEngineCampaign(kind,options={}) {
             assert.deepEqual(meta.errors,[]);
             await writeFile(join(out,`${id}.json`),json({...measured,url:url.href,...meta}));
             const {raw,...rest}=measured;
-            const pass={id,pair,preset,engine,...cell,url:url.href,...rest,...meta,rawFile:`${id}.json`,after:conditions()};
+            const pass={id,pair,preset,engine,...cell,url:url.href,...rest,...meta,rawFile:`${id}.json`,before,after:conditions()};
             report.passes.push(pass);pairPasses.push(pass);await save();
             console.log(`[C44 ${kind}] ${id}: ${kind==='trace'?`GPU ${rest.summary.gpu.total.median.toFixed(4)} ms`:`${rest.summary.statistics.medianFps.toFixed(2)} fps, p95 ${rest.summary.statistics.p95IntervalMs.toFixed(2)} ms`}`);
           }

@@ -12,20 +12,20 @@ assert.equal(c.valid,true,'Campagne non admise.');
 assert.deepEqual(c.errors,[]);
 const median=values=>{const a=values.toSorted((x,y)=>x-y),m=a.length>>1;assert.ok(a.length&&a.every(Number.isFinite));return a.length%2?a[m]:(a[m-1]+a[m])/2;};
 const f=n=>Number.isFinite(n)?n.toFixed(3):'—';
-const range=a=>`${f(median(a))} [${f(Math.min(...a))}–${f(Math.max(...a))}]`;
+const range=a=>a.length?`${f(median(a))} [${f(Math.min(...a))}–${f(Math.max(...a))}]`:'—';
 const table=(columns,rows)=>['| '+columns.join(' | ')+' |','| '+columns.map(()=>'---').join(' | ')+' |',...rows.map(row=>'| '+row.join(' | ')+' |')].join('\n');
 const paired=c.paired?.filter(p=>p.complete)??[];
-const lines=[`# C44 — ${c.kind}`,`\n${c.startedAt} → ${c.finishedAt}. Commit ${c.commit}. ${c.browser}. ${c.machine.cpu}.`,
+const lines=[`# C44 — ${c.kind}`,`\n${c.startedAt} → ${c.finishedAt}. Commit ${c.commit}. ${c.browser??'Versions navigateur dans les rapports enfants'}. ${c.machine.cpu}.`,
  '\nCampagne complète ; sources et build inchangés ; instances vérifiées. Les étendues décrivent les passages, sans intervalle de confiance.'];
 if(['trace','studio','startup'].includes(c.kind)&&c.engines.length===1)lines.push('Un seul moteur mesuré : aucune comparaison appariée ni qualification de bascule.');
 if(c.kind==='trace'){
- lines.push('\nGPU en ms : médianes par fenêtre de 600 images. Ratio formé dans chaque paire, puis médiane de dix ratios. Le total est l’union des intervalles GPU ; les sections peuvent se recouvrir et ne se somment pas au total. Les timestamps rAF simulés ne qualifient pas la cadence d’affichage.');
+ lines.push('\nGPU en ms : médianes par fenêtre de 600 images. Ratio formé dans chaque paire, puis médiane des ratios. Le total est l’union des intervalles GPU ; les sections peuvent se recouvrir et ne se somment pas au total. Les timestamps rAF simulés ne qualifient pas la cadence d’affichage.');
  lines.push(table(['Recette','TSL ms médiane [min–max]','wasm ms médiane [min–max]','Ratio apparié médian','Étendue des ratios','Dans ±3 %','Porte ≤1,03'],paired.map(p=>[p.preset,range(p.pairs.map(x=>x.tsl)),range(p.pairs.map(x=>x.wasm)),f(p.ratio.median),`${f(Math.min(...p.pairs.map(x=>x.ratio)))}–${f(Math.max(...p.pairs.map(x=>x.ratio)))}`,p.ratio.median>=.97&&p.ratio.median<=1.03?'oui':'non',p.qualifies?'PASS':'ÉCHEC'])));
  const sections=['simulation','light','scene','raymarch','temporal','bloom','composition'];
- lines.push('\n## Sections (médiane des dix médianes de fenêtre, ms)');
+ lines.push('\n## Sections (médiane des médianes de fenêtre, ms)');
  lines.push(table(['Recette','Moteur',...sections],c.presets.flatMap(preset=>c.engines.map(engine=>[preset,engine,...sections.map(section=>f(median(c.passes.filter(p=>p.preset===preset&&p.engine===engine).map(p=>p.summary.gpu.sections[section].median))))]))));
  if(c.engines.length===2){
- lines.push('\n## Ratios par section (médiane des dix ratios appariés)');
+ lines.push('\n## Ratios par section (médiane des ratios appariés)');
  lines.push(table(['Recette',...sections],c.presets.map(preset=>[preset,...sections.map(section=>f(median(Array.from({length:c.rounds},(_,i)=>{const pair=c.passes.filter(p=>p.preset===preset&&p.pair===i+1);return pair.find(p=>p.engine==='wasm').summary.gpu.sections[section].median/pair.find(p=>p.engine==='tsl').summary.gpu.sections[section].median;}))))])));
  }
 }else if(c.kind==='studio'){

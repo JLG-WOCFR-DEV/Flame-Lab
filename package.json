@@ -78,7 +78,14 @@
     "s1:nonce:check": "node scripts/s1/test-nonce.mjs",
     "rust:export": "node scripts/rust/export.mjs",
     "rust:check": "node scripts/rust/export.mjs --check && node scripts/rust/cargo.mjs fmt --all -- --check && node scripts/rust/cargo.mjs test --workspace --locked && node scripts/rust/cargo.mjs clippy --workspace --all-targets --locked -- -D warnings && node scripts/rust/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown --locked -- -D warnings",
-    "rust:gpu": "node scripts/rust/gpu.mjs"
+    "rust:gpu": "node scripts/rust/gpu.mjs",
+    "rust:scene:export": "node scripts/rust/scene-export.mjs",
+    "rust:scene:check": "node scripts/rust/scene-export.mjs --check && node scripts/rust/scene-cargo.mjs test -p flame-core --test scene_parity --locked",
+    "rust:scene:dev": "node scripts/rust/scene-serve.mjs",
+    "rust:scene:gpu": "node scripts/rust/scene-gpu.mjs",
+    "rust:scene:campaign": "node scripts/rust/scene-campaign.mjs",
+    "rust:scene:report": "node scripts/rust/scene-report.mjs",
+    "rust:scene:guard": "node scripts/rust/scene-guard.mjs"
   },
   "dependencies": {
     "react": "19.2.8",

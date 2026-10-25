@@ -6,4 +6,5 @@ pub mod grid;
 pub mod pipeline;
 pub mod recipe;
 mod s1_render;
+pub mod scene;
 pub mod sim;

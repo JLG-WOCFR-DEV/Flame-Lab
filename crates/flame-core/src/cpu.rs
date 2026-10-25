@@ -324,34 +324,8 @@ pub fn noise_volume() -> Vec<u8> {
         .collect()
 }
 pub fn solid_volume() -> Vec<u8> {
-    let shapes = [
-        ([-0.32, 0.07, -0.1], [0.3, 0.07, 0.12], 0.065),
-        ([-0.28, 0.07, 0.16], [0.32, 0.07, -0.12], 0.065),
-        ([-0.05, 0.18, -0.3], [0.04, 0.17, 0.28], 0.06),
-    ];
-    let h = 1.8 / 128.0;
-    (0..524288)
-        .map(|i| {
-            let c = coord([64, 128, 64], i);
-            let origin = [-0.45, 0.0, -0.45];
-            let p: [f64; 3] = std::array::from_fn(|a| origin[a] + (c[a] as f64 + 0.5) * h);
-            let mut distance = f64::INFINITY;
-            for (a, b, radius) in shapes {
-                let ab: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
-                let ap: [f64; 3] = std::array::from_fn(|i| p[i] - a[i]);
-                let t = (ap.iter().zip(ab).map(|(a, b)| a * b).sum::<f64>()
-                    / ab.iter().map(|v| v * v).sum::<f64>().max(1e-8))
-                .clamp(0.0, 1.0);
-                let dist = (0..3)
-                    .map(|i| (ap[i] - ab[i] * t).powi(2))
-                    .sum::<f64>()
-                    .sqrt()
-                    - radius;
-                distance = distance.min(dist);
-            }
-            ((0.5 - distance / h).clamp(0.0, 1.0) * 255.0).round() as u8
-        })
-        .collect()
+    let p = crate::recipe::get("bois").unwrap();
+    brushes::rasterize(&p.grid(crate::grid::Tier::M), &p.solids)
 }
 pub fn blackbody_lut() -> Vec<f32> {
     (0..256)
@@ -361,3 +335,7 @@ pub fn blackbody_lut() -> Vec<f32> {
         })
         .collect()
 }
+
+pub mod brushes;
+
+pub mod solver;

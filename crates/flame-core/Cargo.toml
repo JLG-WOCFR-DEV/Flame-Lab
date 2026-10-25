@@ -9,7 +9,9 @@ wgpu.workspace = true
 bytemuck.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+half = "=2.7.1"
 
 
 [dev-dependencies]
+pollster.workspace = true
 naga = { version = "=30.0.1", features = ["wgsl-in", "msl-out"] }

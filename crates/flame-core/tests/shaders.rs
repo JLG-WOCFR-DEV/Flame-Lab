@@ -1,28 +1,44 @@
 #[test]
 fn wgsl_modules_validate() {
-    let common = include_str!("../shaders/common.wgsl");
-    for (name, code) in [
-        (
-            "simulation",
-            format!("{common}\n{}", include_str!("../shaders/sim.wgsl")),
-        ),
-        (
-            "render",
-            format!("{common}\n{}", include_str!("../shaders/render.wgsl")),
-        ),
-        (
-            "multigrid",
-            include_str!("../shaders/multigrid.wgsl").to_string(),
-        ),
-    ] {
-        let module = naga::front::wgsl::parse_str(&code)
-            .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&code)));
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::all(),
-        )
-        .validate(&module)
-        .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&code)));
+    for recipe in flame_core::recipe::recipes() {
+        for tier in [
+            flame_core::grid::Tier::S,
+            flame_core::grid::Tier::M,
+            flame_core::grid::Tier::L,
+            flame_core::grid::Tier::XL,
+        ] {
+            let grid = recipe.grid(tier);
+            for (name, code) in ["simulation", "multigrid", "render"]
+                .into_iter()
+                .zip(flame_core::pipeline::shader_sources(&grid))
+            {
+                let module = naga::front::wgsl::parse_str(&code)
+                    .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&code)));
+                let storage_count = module
+                    .global_variables
+                    .iter()
+                    .filter(|(_, v)| {
+                        matches!(
+                            module.types[v.ty].inner,
+                            naga::TypeInner::Image {
+                                class: naga::ImageClass::Storage { .. },
+                                ..
+                            }
+                        )
+                    })
+                    .count();
+                assert!(
+                    storage_count <= 4,
+                    "{name}: WebGPU core storage texture limit"
+                );
+                naga::valid::Validator::new(
+                    naga::valid::ValidationFlags::all(),
+                    naga::valid::Capabilities::all(),
+                )
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&code)));
+            }
+        }
     }
 }
 
@@ -33,13 +49,25 @@ fn nonce_guards_survive_wgsl_to_msl() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = std::process::Command::new("node")
         .current_dir(root)
-        .args(["--input-type=module", "-e", r#"
+        .args([
+            "--input-type=module",
+            "-e",
+            r#"
 import {readFileSync} from 'node:fs';
 import {injectNonce} from './scripts/s1/nonce.mjs';
-const common=readFileSync('crates/flame-core/shaders/common.wgsl','utf8');
-console.log(JSON.stringify(['sim','multigrid','render'].map(name=>injectNonce(
-(name==='multigrid'?'':common)+readFileSync(`crates/flame-core/shaders/${name}.wgsl`,'utf8'),1234))));
-"#])
+const [sim,mg,render]=JSON.parse(process.env.FLAME_SHADER_SOURCES);
+console.log(JSON.stringify([sim,mg,render].map(code=>injectNonce(code,1234))));
+"#,
+        ])
+        .env(
+            "FLAME_SHADER_SOURCES",
+            serde_json::to_string(&flame_core::pipeline::shader_sources(
+                &flame_core::recipe::get("bois")
+                    .unwrap()
+                    .grid(flame_core::grid::Tier::M),
+            ))
+            .unwrap(),
+        )
         .output()
         .expect("Node is required for the cross-language nonce test");
     assert!(

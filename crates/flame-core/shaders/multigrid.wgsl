@@ -17,21 +17,21 @@ fn stencil(q:vec3i)->vec2f {
  }}return vec2f(sum,diag);
 }
 @compute @workgroup_size(64) fn clear(@builtin(global_invocation_id) id:vec3u){
- if id.x>=l.dims.x*l.dims.y*l.dims.z{return;}textureStore(dst,cell(id.x),vec4f(0));
+ if invocation_index(id)>=l.dims.x*l.dims.y*l.dims.z{return;}textureStore(dst,cell(invocation_index(id)),vec4f(0));
 }
 @compute @workgroup_size(64) fn jacobi(@builtin(global_invocation_id) id:vec3u){
- if id.x>=l.dims.x*l.dims.y*l.dims.z{return;}let q=cell(id.x);let st=stencil(q);
+ if invocation_index(id)>=l.dims.x*l.dims.y*l.dims.z{return;}let q=cell(invocation_index(id));let st=stencil(q);
  let jacobi=(st.x-textureLoad(rhs,q,0).r*l.settings.x)/max(st.y,1e-6);
  let value=mix(textureLoad(src,q,0).r,jacobi,l.settings.y);
  textureStore(dst,q,vec4f(select(value,0.0,st.y<1e-6 || textureLoad(solid,q,0).r>=0.999),0,0,0));
 }
 @compute @workgroup_size(64) fn residual(@builtin(global_invocation_id) id:vec3u){
- if id.x>=l.dims.x*l.dims.y*l.dims.z{return;}let q=cell(id.x);let st=stencil(q);
+ if invocation_index(id)>=l.dims.x*l.dims.y*l.dims.z{return;}let q=cell(invocation_index(id));let st=stencil(q);
  let value=textureLoad(rhs,q,0).r-(st.x-st.y*textureLoad(src,q,0).r)/l.settings.x;
  textureStore(dst,q,vec4f(select(value,0.0,textureLoad(solid,q,0).r>=0.999),0,0,0));
 }
 @compute @workgroup_size(64) fn restrict_field(@builtin(global_invocation_id) id:vec3u){
- if id.x>=l.dims.x*l.dims.y*l.dims.z{return;}let q=cell(id.x);var sum=0.0;
+ if invocation_index(id)>=l.dims.x*l.dims.y*l.dims.z{return;}let q=cell(invocation_index(id));var sum=0.0;
  for(var o=0u;o<8u;o++){sum+=textureLoad(src,q*2+vec3i(i32(o&1u),i32((o>>1u)&1u),i32((o>>2u)&1u)),0).r;}
  textureStore(dst,q,vec4f(sum/8.0,0,0,0));textureStore(zero,q,vec4f(0));
 }
@@ -43,8 +43,10 @@ fn ghost(raw:vec3i)->f32 {
  return sign*textureLoad(coarse,clamp(raw,vec3i(0),cd-1),0).r;
 }
 @compute @workgroup_size(64) fn prolong(@builtin(global_invocation_id) id:vec3u){
- if id.x>=l.dims.x*l.dims.y*l.dims.z{return;}let q=cell(id.x);let p=(vec3f(q)+0.5)/2.0-0.5;let base=vec3i(floor(p));let f=fract(p);
+ if invocation_index(id)>=l.dims.x*l.dims.y*l.dims.z{return;}let q=cell(invocation_index(id));let p=(vec3f(q)+0.5)/2.0-0.5;let base=vec3i(floor(p));let f=fract(p);
  let e=mix(mix(mix(ghost(base),ghost(base+vec3i(1,0,0)),f.x),mix(ghost(base+vec3i(0,1,0)),ghost(base+vec3i(1,1,0)),f.x),f.y),
  mix(mix(ghost(base+vec3i(0,0,1)),ghost(base+vec3i(1,0,1)),f.x),mix(ghost(base+vec3i(0,1,1)),ghost(base+vec3i(1,1,1)),f.x),f.y),f.z);
  textureStore(dst,q,vec4f(select(textureLoad(src,q,0).r+e,0.0,textureLoad(solid,q,0).r>=0.999),0,0,0));
 }
+
+fn invocation_index(id:vec3u)->u32 {return id.x+id.y*4194240u;}

@@ -101,8 +101,18 @@ for (const [name, command] of Object.entries(pkg.scripts)) {
 }
 const electron = closure(files('electron'));
 const tooling = closure([...commandRoots, 'vite.config.ts'], { tooling: true });
+// C40: the native workspace has its own closed inventory; S2 shells stay excluded.
+const nativeRoots = ['crates/flame-core', 'crates/flame-bench', 'crates/flame-wasm'];
+const native = ['Cargo.toml', 'Cargo.lock', ...nativeRoots.flatMap(files)].sort();
+for (const path of native.filter(p => p.endsWith('.rs'))) {
+  const source = readFileSync(resolve(root, path), 'utf8');
+  for (const match of source.matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)/g)) {
+    const target = relative(root, resolve(root, dirname(path), match[1]));
+    assert.ok(native.includes(target), `Ressource Rust hors fermeture : ${path} → ${target}`);
+  }
+}
 const report = {
-  method: 'flame-core-v2-literal-import-closure-v1', entries,
+  method: 'flame-core-v2-literal-import-closure-v1', entries, native,
   runtime: runtime.files, compilerSupport, electron: electron.files,
   npmScripts: Object.keys(pkg.scripts).sort(), scriptRoots: [...commandRoots].sort(),
   scripts: tooling.files.filter((p) => p.startsWith('scripts/')),

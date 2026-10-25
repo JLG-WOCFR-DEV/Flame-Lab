@@ -10,10 +10,10 @@
 @group(0) @binding(10) var out_occupancy:texture_storage_3d<r32float,write>;
 @group(0) @binding(11) var raw_occupancy:texture_3d<f32>;
 @group(0) @binding(12) var volume:texture_2d<f32>;
-const CD=vec3i(16,32,16);
+
 fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6),abs(direction)<vec3f(1e-6));}
 @compute @workgroup_size(64) fn light_volume(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=65536u{return;}let q=coord(id.x,D/2);let v=(vec3f(q)+0.5)/vec3f(D/2);let p=world(v);
+ if invocation_index(id)>=LIGHT_COUNT{return;}let q=coord(invocation_index(id),D/2);let v=(vec3f(q)+0.5)/vec3f(D/2);let p=world(v);
  let t0=(ORIGIN-p)*safe_inverse(u.light_dir.xyz);let t1=(ORIGIN+SIZE-p)*safe_inverse(u.light_dir.xyz);let far=max(t0,t1);
  let ds=max(0.0,min(far.x,min(far.y,far.z)))/16.0;var depth=0.0;
  for(var i=0;i<16;i++) {let at=(p+u.light_dir.xyz*ds*(f32(i)+0.5)-ORIGIN)/SIZE;
@@ -21,13 +21,13 @@ fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6)
  }textureStore(out_light,q,vec4f(exp(-depth),0,0,1));
 }
 @compute @workgroup_size(64) fn occupancy_reduce(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=8192u{return;}let q=coord(id.x,CD);var occupied=0.0;
+ if invocation_index(id)>=OCCUPANCY_COUNT{return;}let q=coord(invocation_index(id),CD);var occupied=0.0;
  for(var i=0u;i<64u;i++) {let at=q*4+vec3i(vec3u(i%4u,(i/4u)%4u,i/16u));let s=textureLoad(scalars,at,0);let solid=textureLoad(mask,at,0).r;
  if max(s.z,0.0)*u.r2.x*u.clock.z>1e-4 || s.y>u.r0.w || max(s.w,0.0)*u.r1.z>1e-4 || solid>0.0 {occupied=1.0;}}
  textureStore(out_occupancy,q,vec4f(occupied,0,0,0));
 }
 @compute @workgroup_size(64) fn occupancy_dilate(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=8192u{return;}let q=coord(id.x,CD);var occupied=0.0;
+ if invocation_index(id)>=OCCUPANCY_COUNT{return;}let q=coord(invocation_index(id),CD);var occupied=0.0;
  for(var z=-1;z<=1;z++){for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
  occupied=max(occupied,textureLoad(raw_occupancy,clamp(q+vec3i(x,y,z),vec3i(0),CD-1),0).r);
  }}}textureStore(out_occupancy,q,vec4f(occupied,0,0,0));
@@ -48,7 +48,7 @@ fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6)
  let g=u.r2.z;let cos_theta=dot(direction,u.light_dir.xyz);
  let phase=(1.0-g*g)/(4.0*3.141592653589793*pow(1.0+g*g-2.0*g*cos_theta,1.5));
  let coarse_size=4.0*u.clock.z;let coarse_dir=direction/coarse_size;var sample_index=0;
- for(var iter=0;iter<steps+64;iter++) {
+ for(var iter=0;iter<steps+CD.x+CD.y+CD.z;iter++) {
    if sample_index>=steps {break;}
    let position=origin+direction*t;let coarse_pos=(position-ORIGIN)/coarse_size;let cell=clamp(vec3i(floor(coarse_pos)),vec3i(0),CD-1);
    if textureLoad(occupancy,cell,0).r<0.5 {

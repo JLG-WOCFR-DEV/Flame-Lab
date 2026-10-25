@@ -81,7 +81,7 @@ mod web {
             let core = self.core.as_ref().ok_or_else(|| error("disposed"))?;
             done(&core.queue).await?; // Explicit campaign boundary.
             core.resolve_timestamps(frames);
-            let bytes = read(&core.query_read, u64::from(frames * 32) * 8).await?;
+            let bytes = read(&core.timestamps.query_read, u64::from(frames * 32) * 8).await?;
             let ticks: Vec<String> = bytes
                 .chunks_exact(8)
                 .map(|b| u64::from_le_bytes(b.try_into().unwrap()).to_string())

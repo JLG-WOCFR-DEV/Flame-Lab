@@ -10,7 +10,7 @@ import { createGridSpec } from '../../src/core/sim/gridSpec.ts';
 import { packBrushes } from '../../src/core/sim/emitters.ts';
 import { rasterizeSolids } from '../../src/core/sim/solids.ts';
 import { createNoiseVolumeData } from '../../src/core/noise.ts';
-import { generateBlackbodyLut } from '../../src/volume/blackbody.ts';
+import { generateBlackbodyLut } from '../../src/shared/blackbody.ts';
 
 const root = new URL('../../crates/flame-core/assets/', import.meta.url);
 await mkdir(root, { recursive: true });
@@ -19,7 +19,13 @@ const combustion = { ...DEFAULT_COMBUSTION, ...preset.combustion };
 const render = { ...DEFAULT_RENDER, ...preset.render, temporalBlend: 0, bloomStrength: 0 };
 const scene = { preset: preset.id, grid, combustion, flow: { ...DEFAULT_FLOW, ...preset.flow },
   render, camera: preset.camera, boundary: preset.boundary, brushes: [...packBrushes(preset.brushes, 1 / 60)] };
-const write = (name, data) => writeFile(new URL(name, root), data);
+const write = async (name, data) => {
+  if (process.argv.includes('--check')) {
+    const expected = Buffer.from(data);
+    const actual = await readFile(new URL(name, root));
+    if (!actual.equals(expected)) throw new Error(`Export TS périmé : ${name}; lancer npm run rust:export`);
+  } else await writeFile(new URL(name, root), data);
+};
 await write('scene.json', JSON.stringify(scene, null, 2) + '\n');
 await write('noise.rgba8', createNoiseVolumeData());
 await write('solid.r8', rasterizeSolids(grid, [0, 0, 0], preset.solids));

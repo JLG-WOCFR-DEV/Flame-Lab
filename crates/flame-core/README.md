@@ -1,51 +1,58 @@
-# Flame S1 — cœur visuel expérimental
+# Flame Core — fondation native C40
 
-Port de la recette Bois M de Flame Core v2, destiné à la porte C38, sans
-modification du moteur TypeScript de référence. Le workspace utilise wgpu
-30.0.1 (Metal natif, WebGPU navigateur), et son `Cargo.lock` est suivi.
+Six recettes visuelles, quatre tiers, Rust stable et wgpu 30.0.1. Le moteur
+TypeScript reste la référence et le studio par défaut. Le rendu demeure celui
+de S1 : fond constant, occupation, lumière, raymarch et composition ACES,
+sans décor, bloom ni accumulation temporelle. Sa parité complète relève de C41–C44.
 
-`src/cpu.rs` contient les miroirs indépendants de réaction visuelle,
-multigrille et émission lumineuse, ainsi que les générateurs déterministes
-de bruit, solides et LUT. `scripts/s1/export-reference.mjs` produit les
-fixtures depuis les miroirs TS ; les volumes exportés servent aux tests
-bit à bit, jamais de raccourci d'initialisation du moteur Rust.
+- `context` : exigences du device, limites WebGPU core et timestamps explicites.
+- `field` : textures 3D, formats, champs A/B/C et hiérarchie de pression.
+- `pipeline` : registre WGSL embarqué par `include_str!`, bind groups et ordre
+  des dispatches ; constantes de domaine spécialisées à la construction.
+- `grid` : budgets S/M/L/XL, cellules cubiques et plan multigrille.
+- `recipe` : données TS désérialisées par serde, uniformes et sources.
+- `sim` : pas, horloge fixe, outils, obstacles, reset, reconstruction et destruction.
+- `cpu` : références indépendantes, dont un pas complet avec stores RGBA16F.
+- `s1_render` : chemin de rendu conservé pour le banc ; `gpu` garde les imports S1.
 
-`src/gpu.rs` possède le device, les textures, les pipelines et leurs bind
-groups. Les shaders `sim.wgsl`, `multigrid.wgsl`, `render.wgsl` suivent
-l'ordre du moteur TS : 49 dispatches par pas, trois passes de lumière et
-occupation C18, raymarch à 640×450 puis composition à 1280×900.
-Les formats sont RGBA16F pour les champs, R32F pour la pression et
-l'occupation, R8 pour les solides, RGBA8 pour le bruit. Aucune passe
-compute ne lie plus de deux storage textures.
+```rust,ignore
+let mut core = Core::for_recipe(device, queue, format, "bois", Tier::M)?;
+core.set_tool_brushes(&brushes)?; // sources de recette + places restantes sur 8
+core.set_obstacle_mask(&mask)?; // union max avec les solides analytiques
+core.step(); // exactement 1/60 s ; aucune lecture GPU
+core.advance(interval_seconds)?; // au plus deux sous-pas, abandon de la dette
+core.reset(); // efface immédiatement les champs, conserve sources et masque
+core.set_obstacle_mask(&[])?; // retire le masque externe
+core.reconfigure("lance", Tier::S)?; // même device, nouvelle grille, outils/masque retirés
+core.dispose(); // idempotent ; Drop libère aussi les handles
+```
 
-Le prototype a une scène et une grille fixes, un pas de 1/60 s et une
-caméra de recette. Il ne fournit pas un studio ni une API de presets
-arbitraires. Tous les effets sont visuels. Bloom et accumulation temporelle
-sont absents ; le banc TSL les contourne également. Les trois solides
-restent actifs, avec un fond constant et sans maillage de décor.
+`reconfigure` construit avant de remplacer l'instance ; les anciennes textures
+sont détruites après l'échange. Aucun device de remplacement n'est demandé.
+La hiérarchie d'obstacles est calculée sur CPU lors d'un changement structurel,
+jamais par frame. Les entrées sont bornées avant l'allocation des textures.
+Les mesures et copies de champs/images restent des opérations explicites du banc.
+Les requêtes timestamp sont résolues et lues après la fenêtre de mesure.
 
-`frame()` encode et soumet uniquement. Les 600 images disposent chacune
-de douze indices timestamp distincts, répartis sur deux query sets sous
-la limite de 4096. Après la fenêtre, le banc attend son achèvement,
-résout les requêtes, puis effectue une seule lecture CPU. Il conserve les
-bornes brutes : sur Metal, les passes peuvent se chevaucher ; le total
-est leur union, comme C17, jamais la somme des durées de passe.
+```sh
+npm run rust:export                  # régénère les recettes/cas depuis TS
+npm run rust:check                   # dérive, fmt, tests CPU, clippy natif/wasm
+npm run rust:gpu                     # parité native sous verrou 47391
+npm run rust:gpu -- --bench          # six recettes M, 120 + 600, une image en vol
+npm run rust:gpu -- --all            # parité puis mesures sous un seul verrou
+node scripts/rust/cargo.mjs run --release -p flame-bench -- \
+  --recipe bois --tier M --single-in-flight --out artifacts/refonte/C40/essai
+```
 
-`dispose()` est idempotent et détruit ressources et device. La liaison web
-accepte un `AbortSignal` à l'initialisation et vérifie l'annulation aux
-frontières asynchrones. Les captures de champs et d'images sont des
-opérations explicites du banc, hors mesure. Le natif et la campagne web
-prennent le verrou exclusif de boucle locale 47391.
+Le lanceur GPU prend `acquireCampaignLock` avant le build. Les exécutables
+lancés directement prennent le même port ; `FLAME_GPU_LOCK_HELD` est réservé
+au lanceur parent qui conserve le verrou jusqu'à la fin du processus enfant.
+Les sorties Cargo C40 sont isolées des sorties S1 et des shells. Aucune
+installation système ni modification des dépendances npm partagées.
 
-Commandes reproductibles et résultats réels :
-[Journal C38](../../docs/refonte/journal/C38.md).
-Le serveur de développement s'enregistre exclusivement dans Portly.
-La route `/s1.html?engine=tsl` ou `?engine=wasm` est servie par un middleware
-dans `scripts/s1/serve.mjs`, sans fichier HTML racine ni entrée de build.
-
-Les shaders sont adaptés des sources internes Flame Lab mentionnées dans
-le brief. Dépendances : wgpu/naga et wasm-bindgen (MIT ou Apache-2.0),
-serde/serde_json (MIT ou Apache-2.0), bytemuck (Zlib, Apache-2.0 ou MIT),
-png (MIT ou Apache-2.0), pollster (MIT ou Apache-2.0) ; versions et
-résolution transitive dans `Cargo.lock`. Documentation API consultée :
-https://docs.rs/wgpu/30.0.1/wgpu/struct.Device.html.
+Les exports ont un schéma 1, des empreintes des sources et un contrôle de
+contenu exact ; ils ne constituent pas un nouveau format de scène produit.
+Les générateurs de bruit, masque et LUT s'exécutent à la création : les volumes
+exportés servent exclusivement aux tests, sans raccourci d'initialisation.
+Tolérances, mesures réellement exécutées et limites :
+[journal C40](../../docs/refonte/journal/C40.md).

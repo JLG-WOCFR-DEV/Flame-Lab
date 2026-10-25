@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {injectNonce} from './nonce.mjs';
-const common=await readFile('crates/flame-core/shaders/common.wgsl','utf8');
+const domain='const D=vec3i(64,128,64); const SIZE=vec3f(0.9,1.8,0.9); const ORIGIN=vec3f(-0.45,0.0,-0.45); const CD=vec3i(16,32,16); const CELL_COUNT=524288u; const LIGHT_COUNT=65536u; const OCCUPANCY_COUNT=8192u;';
+const common=domain+await readFile('crates/flame-core/shaders/common.wgsl','utf8');
 const folder='artifacts/refonte/C38/qualification-nonce-tests';await mkdir(folder,{recursive:true});
 for(const name of ['sim','multigrid','render']){
  const source=(name==='multigrid'?'':common)+await readFile(`crates/flame-core/shaders/${name}.wgsl`,'utf8');

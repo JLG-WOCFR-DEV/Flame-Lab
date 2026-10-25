@@ -932,7 +932,8 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 - vorticité 0,3 avec `fuelDissipation` 2,0.
 
 Critères figés :
-- **robuste** : pour **tous** les membres, dérive de l'aire chaude ≤ 0,25, et zéro image au plafond (`ceilingFrames` et `ceilingHotFrames`) ;
+- **robuste** : pour **tous** les membres, dérive de l'aire chaude ≤ 0,25, et zéro image de **flamme** au plafond (`ceilingHotFrames`) ;
+  - *Amendement du 25/10 à 20:24 UTC*, après lecture de l'ensemble nominal et avant tout résultat de candidat : `ceilingFrames` compte aussi la fumée. Il vaut 10 sur 12 dans tous les membres nominaux des trois recettes, depuis que C46 rend la colonne de fumée entière. Le critère initial était donc insatisfaisable et visait la flamme, pas la fumée. `ceilingFrames` reste publié comme information.
 - **look préservé** : à 8 s et à 12 s, aire chaude médiane à ±10 % et sommet médian à ±8 px de l'ensemble nominal S1.
 
 Le meilleur candidat, robuste avec le look le plus proche, est aussi mesuré en wasm. Planches comparatives à 12 s et 60 s. **Aucun réglage n'est appliqué** : le changement de look demande l'accord de l'utilisateur.

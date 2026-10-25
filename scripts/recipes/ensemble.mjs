@@ -17,7 +17,9 @@ import { ENSEMBLE_IDS, ENSEMBLE_SETS, BOIS_CANDIDATES, ensembleMembers } from '.
  */
 export const ENSEMBLE_RULE = Object.freeze({ method: 'C47-ensemble-parity-v1', members: 8,
   nullFailureRate: 0.076, alpha: 0.05, presence: 'majority', flameLoss: 'median' });
-export const ROBUSTNESS = Object.freeze({ maxHotAreaDrift: 0.25, ceilingFrames: 0, ceilingHotFrames: 0,
+// ceilingFrames also counts smoke (10/12 in every nominal member since C46):
+// published, but only flame contact (ceilingHotFrames) decides (amended before candidate results).
+export const ROBUSTNESS = Object.freeze({ maxHotAreaDrift: 0.25, ceilingHotFrames: 0,
   lookTimes: Object.freeze([8, 12]), lookAreaRelative: 0.1, lookTopPixels: 8 });
 
 function binomialTail(k, p, f) {
@@ -96,7 +98,7 @@ export function robustness(runs, nominal) {
       pass: Math.abs(area - areaRef) <= r.lookAreaRelative * areaRef + 1e-9 && Math.abs(top - topRef) <= r.lookTopPixels };
   });
   const maxDrift = Math.max(...drifts);
-  const robust = maxDrift <= r.maxHotAreaDrift && ceiling <= r.ceilingFrames && ceilingHot <= r.ceilingHotFrames;
+  const robust = maxDrift <= r.maxHotAreaDrift && ceilingHot <= r.ceilingHotFrames;
   return { maxDrift, medianDrift: median(drifts), lateMedian: median(late), lateSpread: (Math.max(...late) - Math.min(...late)) / median(late),
     ceiling, ceilingHot, look, robust, lookPreserved: look.every((l) => l.pass) };
 }

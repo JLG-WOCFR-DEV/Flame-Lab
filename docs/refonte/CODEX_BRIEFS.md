@@ -873,6 +873,21 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **Sortie.** Rapport de parité, mesures brutes dans `artifacts/refonte/C44/`, journal avec le verdict.
 
+## Lot C45 — Banc et trace GPU du moteur wasm
+
+**But.** Rendre les instruments de mesure honnêtes avant la parité C44. Le banc `core.html` doit instancier le moteur demandé (`engine=tsl|wasm`), et la trace GPU par section doit exister pour les deux moteurs, avec les mêmes conditions. Constat de C44 : `bench.ts` appelle toujours `FlameCore.create`, et `trace.ts` dépend du renderer Three ; une campagne « wasm » aurait mesuré TSL contre TSL. Lire d'abord la section « Refactoring natif — phase 2 » et le [journal C44](./journal/C44.md). Ce lot instrumente ; il ne mesure pas la parité et ne change ni la simulation ni le rendu.
+
+**Fichiers.** `src/core-app/**` (banc et trace), `src/core/engine/**` (capacité de diagnostic optionnelle du contrat), `src/core/wasm/**`, `crates/flame-wasm/**`, `crates/flame-core/src/{sim,render,scene,context}.rs` (écritures de timestamps et lecture de diagnostic seulement), `crates/flame-core/tests/**`, `scripts/recipes/capture.mjs` (vérifier le moteur effectivement instancié), `scripts/test-core-engine*.mjs`, `scripts/refonte/test-*trace*.mjs` et nouveaux tests de trace, `package.json`, `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C45.md`, `MANIFEST.sha256`. **Interdits** : `src/app/**`, `electron/**`, les kernels et shaders de simulation et de rendu (TSL comme WGSL), les références `baselines/**`.
+
+**À faire.**
+1. **Sélection effective** : `core.html` utilise la même sélection que le studio (`?engine=`). `window.__FLAME_CORE__` et la trace exposent le moteur **réellement instancié**, lu sur l'instance et non sur l'URL. `scripts/recipes/capture.mjs` échoue si le moteur instancié diffère du moteur demandé.
+2. **Contrat de trace commun** : `window.__FLAME_TRACE__` garde sa forme actuelle (images, échantillons GPU, conditions tenues) pour les deux moteurs. Une table de correspondance des sections (simulation, lumière, raymarch, temporel, bloom, composition, scène, total en union d'intervalles) est documentée dans le journal ; une section absente d'un moteur est déclarée absente, jamais mise à zéro.
+3. **Timestamps wasm** : requêtes de timestamps écrites à chaque image dans des query sets tournants ; résolution et `mapAsync` **uniquement** à la fin d'une fenêtre de trace demandée explicitement, jamais par image. Sans `timestamp-query`, la trace le dit. Compter les appels JS à `GPUBuffer.mapAsync` pendant le rendu courant (attendu : 0 hors fenêtre de trace).
+4. **Mêmes conditions** : qualité figée, DPR, taille, cadrage et sous-pas identiques pour les deux moteurs. La trace TSL contourne aujourd'hui `bloomPass.updateBefore` : établir ce que fait ce contournement, puis mettre les deux moteurs dans des conditions **équivalentes** (de préférence image complète avec bloom des deux côtés). Écrire le choix et sa raison dans le journal ; si la trace TSL change, comparer avant/après sur Bois M pour montrer l'effet.
+5. **Tests** : contrat de trace testé hors GPU pour les deux moteurs ; essai navigateur court de `core.html` en `tsl` puis `wasm`, sous verrou, serveur Portly dédié, qui vérifie le moteur instancié, la présence des sections et l'absence de lecture GPU par image. Pas de campagne de mesure : c'est C44.
+
+**Sortie.** Banc et trace utilisables par C44 et par `recipes:check --engine wasm`, journal avec la table des sections et les conditions, `validate:project` vert.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -1106,6 +1121,6 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C44 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, puis parité. C36 se place quand le GPU est libre. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

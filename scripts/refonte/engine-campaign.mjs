@@ -102,7 +102,7 @@ async function withChrome(out,report,action) {
 }
 /** Exactly 600 images at identical simulated steps; synthetic rAF timestamps
  * control states only. These trace intervals MUST NOT qualify display cadence. */
-async function tracePass(page,url,engine,preset) {
+async function tracePass(page,url,engine,preset,rawPath) {
   await page.goto(url);await ready(page,engine,preset);
   await page.waitForFunction(()=>window.__FLAME_TRACE__);
   const camera=await page.evaluate(()=>window.__FLAME_CORE__.getCameraPose());
@@ -114,6 +114,7 @@ async function tracePass(page,url,engine,preset) {
   assert.equal(end.steps,1080);assert.equal(end.visible,true);
   const beforeRead=await identity(page,engine,preset);assert.equal(beforeRead.maps,0);
   const {raw,conditions}=await page.evaluate(async()=>({raw:await window.__FLAME_TRACE__.snapshot(),conditions:window.__FLAME_TRACE__.conditions}));
+  await writeFile(rawPath,json({raw,conditions,identity:before,url,valid:false,admission:'pending'}));
   admitTrace(raw,conditions,engine,600);
   assert.ok(Math.abs(raw.frames[0].simulationTime-(8+1/60))<1e-7);
   assert.ok(Math.abs(raw.frames.at(-1).simulationTime-18)<1e-7);
@@ -121,7 +122,7 @@ async function tracePass(page,url,engine,preset) {
   return {raw,conditions,identity:before,summary:summarize(raw),valid:true,
     clock:'C37 fixed simulated timestamps, native visible rAF scheduling; NOT display-cadence evidence'};
 }
-async function studioPass(page,url,engine,preset,cache) {
+async function studioPass(page,url,engine,preset,cache,rawPath) {
   await page.goto(url);await ready(page,engine,preset);
   if(cache==='warm') {await page.reload();await ready(page,engine,preset);}
   const before=await identity(page,engine,preset);assert.equal(before.maps,0);
@@ -129,6 +130,7 @@ async function studioPass(page,url,engine,preset,cache) {
   await page.evaluate(()=>window.__C21_MEASURE__.begin({warmupMs:5000,measureMs:15000}));
   const raw=await page.evaluate(()=>window.__C21_MEASURE__.result());
   const after=await identity(page,engine,preset);assert.equal(after.maps,0);
+  await writeFile(rawPath,json({raw,identity:before,after,url,valid:false,admission:'pending'}));
   const summary=summarizeStudio(raw);assert.equal(summary.valid,true,summary.invalidReasons.join('; '));
   await page.evaluate(()=>window.__C21_MEASURE__.dispose());
   return {raw,identity:before,after,summary,valid:true};
@@ -201,7 +203,7 @@ export async function runEngineCampaign(kind,options={}) {
               console.log(`[C44 startup] ${key}: ${summary.fromFirstRafMs?.toFixed(1)} ms, valid=${result.valid}`);
             }}finally{await cdp.detach();}
           }else{
-            const measured=kind==='trace'?await tracePass(page,url.href,engine,preset):await studioPass(page,url.href,engine,preset,cell.cache);
+            const measured=kind==='trace'?await tracePass(page,url.href,engine,preset,join(out,`${id}.json`)):await studioPass(page,url.href,engine,preset,cell.cache,join(out,`${id}.json`));
             assert.deepEqual(meta.errors,[]);
             await writeFile(join(out,`${id}.json`),json({...measured,url:url.href,...meta}));
             const {raw,...rest}=measured;

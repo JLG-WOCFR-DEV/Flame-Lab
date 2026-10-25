@@ -903,7 +903,7 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 4. Parité wasm : `recipes:check --parity --engine wasm` contre les nouvelles références, avec les tolérances C44 inchangées. Écrire le résultat tel quel.
 5. Divergence du Bois : établir où elle naît (premiers instants ou dérive cumulative), et si elle vient de la simulation ou du rendu, sans modifier les kernels. Exemples : comparer les séries TSL et wasm image par image, la sensibilité de TSL lui-même (passages successifs) et les écarts aux instants courts. Proposer, sans l'appliquer, ce qui pourrait la réduire.
 
-**Sortie.** Correction commitée, références renouvelées, rapports de parité TSL et wasm, analyse du Bois, journal avec les commandes et les limites. Verrou GPU tenu ; serveurs Portly arrêtés.
+**Sortie.** Correction commitée, références renouvelées, rapports de parité TSL et wasm, analyse du Bois, [journal](./journal/C46.md) avec les commandes et les limites. Verrou GPU tenu ; serveurs Portly arrêtés.
 
 ## Priorité 0 (24/10) — un socle propre
 

@@ -244,3 +244,90 @@ test('parity cannot rewrite references, mix injected overrides or omit its engin
     ['check', '--parity'], ['check', '--parity', '--engine', 'typo'],
     ['check', '--parity', '--engine', 'wasm', '--regression', 'c25']]) assert.throws(() => options(args));
 });
+
+test('C47 null rate, binomial allowance and frozen rule', async () => {
+  const { ENSEMBLE_RULE, allowedFailures } = await import('./ensemble.mjs');
+  const { median } = await import('./analysis.mjs');
+  assert.deepEqual({ ...ENSEMBLE_RULE }, { method: 'C47-ensemble-parity-v1', members: 8, nullFailureRate: 0.076,
+    alpha: 0.05, presence: 'majority', flameLoss: 'median' });
+  let seed = 0x5eed47;
+  const random = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const inRange = (m, x) => m >= Math.min(...x) && m <= Math.max(...x);
+  let failures = 0; const trials = 100000;
+  for (let i = 0; i < trials; i++) {
+    const a = Array.from({ length: 8 }, random), b = Array.from({ length: 8 }, random);
+    if (!(inRange(median(b), a) && inRange(median(a), b))) failures++;
+  }
+  const rate = failures / trials;
+  assert.ok(rate > 0.068 && rate <= ENSEMBLE_RULE.nullFailureRate, `taux nul simulé ${rate}`);
+  assert.deepEqual([0, 1, 20, 40, 69].map((k) => allowedFailures(k)), [0, 1, 4, 6, 9]);
+  for (let k = 1; k < 80; k++) assert.ok(allowedFailures(k) >= allowedFailures(k - 1));
+});
+
+test('C47 members perturb vorticity in memory, paired and interleaved, candidates Bois only', async () => {
+  const { ENSEMBLE_SETS, memberOverrides, memberLabel, ensembleMembers, baseVorticity } = await import('./members.mjs');
+  assert.deepEqual([baseVorticity('bois'), baseVorticity('torche'), baseVorticity('brasier')], [0.4, 1, 0.5]);
+  const s1 = ENSEMBLE_SETS.S1, s2 = ENSEMBLE_SETS.S2;
+  assert.equal(s1.length, 8); assert.equal(s2.length, 8);
+  assert.deepEqual([...s1].map((d) => -d).sort((a, b) => a - b), [...s1]);
+  assert.equal(new Set([...s1, ...s2]).size, 16);
+  assert.ok(Math.max(...s1.map(Math.abs)) <= 0.01 && !s1.includes(0) && !s2.includes(0));
+  assert.deepEqual(memberOverrides('bois', 'S1', 0), { flow: { vorticity: 0.4 * 0.99 } });
+  assert.deepEqual(memberOverrides('bois', 'S1', 7, 'vorticite-030-dissipation-200'),
+    { flow: { vorticity: 0.3 * 1.01 }, combustion: { fuelDissipation: 2 } });
+  assert.deepEqual(memberOverrides('bois', 'S1', 3, 'dissipation-200'), { combustion: { fuelDissipation: 2 }, flow: { vorticity: 0.4 * 0.9975 } });
+  assert.equal(memberLabel('S2', 0), 'S2-m0.875%');
+  const members = ensembleMembers(['bois', 'torche'], 'S1');
+  assert.equal(members.length, 8); assert.equal(members[4].overridesById.torche.flow.vorticity, 1.0025);
+  for (const args of [['lance', 'S1', 0], ['bois', 'S3', 0], ['bois', 'S1', 8], ['torche', 'S1', 0, 'vorticite-030'], ['bois', 'S1', 0, 'inconnu']]) {
+    assert.throws(() => memberOverrides(...args));
+  }
+});
+
+test('C47 indicator rule: C44 tolerance or mutual containment, presence by majority', async () => {
+  const { compareIndicator } = await import('./ensemble.mjs');
+  const a = [100, 102, 98, 101, 99, 103, 97, 100];
+  assert.equal(compareIndicator('hotArea', a, a).pass, true);
+  assert.equal(compareIndicator('hotArea', a, a).informative, true);
+  assert.equal(compareIndicator('hotArea', a, a.map((v) => v + 4)).reason, 'tolérance C44');
+  const spread = [60, 80, 90, 100, 110, 120, 140, 160];
+  assert.equal(compareIndicator('hotArea', spread, spread.map((v) => v * 1.2)).reason, 'contenance');
+  assert.equal(compareIndicator('hotArea', a, a.map((v) => v + 30)).pass, false);
+  assert.equal(compareIndicator('flameTop', Array(8).fill(null), Array(8).fill(null)).informative, false);
+  assert.equal(compareIndicator('flameTop', [null, null, null, null, null, 5, 5, 5], [5, 5, 5, 5, 5, 5, null, null]).reason, 'présence');
+  assert.equal(compareIndicator('bluePresent', [1, 1, 1, 1, 1, 0, 0, 0], [1, 1, 1, 1, 1, 1, 0, 0]).pass, true);
+  assert.equal(compareIndicator('bluePresent', [1, 1, 1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0, 0, 0]).pass, false);
+  assert.throws(() => compareIndicator('hotArea', a.slice(1), a));
+  assert.throws(() => compareIndicator('hotArea', a, [...a.slice(1), NaN]));
+  assert.throws(() => compareIndicator('unknown', a, a.map((v) => v + 30)));
+});
+
+test('C47 recipe verdict counts informative failures and never accepts a lost flame', async () => {
+  const { compareRecipe } = await import('./ensemble.mjs');
+  const make = (area) => { const frames = timeline(() => ({ hotArea: area, flameTop: 500 })); return { frames, derived: derived(frames) }; };
+  const ref = Array.from({ length: 8 }, (_, i) => make(1000 + 10 * i));
+  const same = compareRecipe('bois', ref, ref);
+  assert.equal(same.pass, true); assert.equal(same.failures.length, 0); assert.ok(same.informative > 0);
+  const lost = compareRecipe('bois', ref, Array.from({ length: 8 }, () => make(0)));
+  assert.equal(lost.pass, false); assert.equal(lost.flameLoss.length, TIMES.length);
+  const far = compareRecipe('bois', ref, Array.from({ length: 8 }, (_, i) => make(2000 + 10 * i)));
+  assert.equal(far.pass, false); assert.ok(far.failures.length > far.allowed);
+});
+
+test('C47 CLI keeps ensembles apart from check/baseline and Bois candidates on Bois', async () => {
+  const { options: ensembleOptions } = await import('./ensemble.mjs');
+  assert.deepEqual(ensembleOptions(['capture', '--set', 'S1', '--engine', 'wasm', '--port', '5352', '--out', 'x']).ids, ['bois', 'torche', 'brasier']);
+  assert.equal(ensembleOptions(['capture', '--set', 'S1', '--recipes', 'bois', '--candidate', 'vorticite-025', '--port', '5352', '--out', 'x']).candidate, 'vorticite-025');
+  for (const args of [['capture', '--out', 'x'], ['capture', '--set', 'S1', '--port', '5199', '--out', 'x'],
+    ['capture', '--set', 'S1', '--recipes', 'lance', '--port', '5352', '--out', 'x'],
+    ['capture', '--set', 'S1', '--candidate', 'vorticite-025', '--port', '5352', '--out', 'x'],
+    ['capture', '--set', 'S1', '--engine', 'typo', '--port', '5352', '--out', 'x'],
+    ['compare', '--reference', 'a', '--out', 'x'], ['robustness', '--compare', 'a', '--out', 'x'], ['capture', '--set', 'S1', '--port', '5352']]) {
+    assert.throws(() => ensembleOptions(args), String(args));
+  }
+  assert.match(readFileSync(new URL('./run.mjs', import.meta.url), 'utf8'), /assert\.equal\(report\.ensemble \?\? null, null/);
+  const capture = readFileSync(new URL('./capture.mjs', import.meta.url), 'utf8');
+  assert.match(capture, /core\.applyOverrides\(overrides\)/);
+  assert.match(capture, /Ensemble et régression C25 sont exclusifs/);
+});

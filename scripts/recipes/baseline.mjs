@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { METHOD, IDS, TIMES, VIEWPORT, QUALITY, RECIPES, C25 } from './config.mjs';
+import { ENSEMBLE_SETS, memberLabel, memberOverrides } from './members.mjs';
 import { PNG, DETECTION, FRAME_KEYS, DERIVED_KEYS, indicators, derived, tolerance } from './analysis.mjs';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (value) => JSON.stringify(value, null, 2) + '\n';
@@ -18,6 +19,11 @@ export async function readCapture(directory) {
   assert.equal(report.dpr, 1); assert.deepEqual(report.errors, []);
   assert.equal(typeof report.regression, 'boolean');
   assert.deepEqual(report.injectedOverrides ?? null, report.regression ? C25 : null);
+  const ensemble = report.ensemble ?? null;
+  if (ensemble) {
+    assert.equal(report.regression, false);
+    assert.equal(report.rounds, ENSEMBLE_SETS[ensemble.set]?.length, 'Ensemble inconnu ou incomplet.');
+  }
   assert.equal(report.serverAfter.state, 'stopped');
   assert.ok(Number.isInteger(report.rounds) && report.rounds >= 1);
   assert.equal(new Set(report.ids).size, report.ids.length);
@@ -30,6 +36,11 @@ export async function readCapture(directory) {
     assert.ok(!seen.has(key), `Passage dupliqué : ${key}`); seen.add(key);
     assert.equal(run.engine, report.engineQuery ?? 'tsl', 'Identité du moteur réellement instancié requise.');
     assert.equal(run.conditions.engine, run.engine, 'Identité de trace incohérente.');
+    // Each run carries the override it really received (C47); older captures had none.
+    if (ensemble) {
+      assert.equal(run.member, memberLabel(ensemble.set, run.round - 1));
+      assert.deepEqual(run.overrides, memberOverrides(run.id, ensemble.set, run.round - 1, ensemble.candidate ?? null));
+    } else assert.deepEqual(run.overrides ?? report.injectedOverrides ?? null, report.injectedOverrides ?? null);
     assert.deepEqual(run.errors, []); assert.equal(run.observer.hidden, false); assert.equal(run.observer.error, null);
     assert.equal(run.conditions.freeze, true); assert.equal(run.conditions.gpuRequested, false);
     assert.deepEqual(run.conditions.viewport, [1280, 900, 1]); assert.equal(run.conditions.visibility, 'visible');

@@ -62,6 +62,8 @@
     "qualify:core:browsers": "node scripts/refonte/browser-qualification.mjs",
     "qualify:core:browsers:check": "node scripts/refonte/test-browser-qualification.mjs",
     "scope:check": "node scripts/check-v2-scope.mjs",
+    "recipes:check": "node scripts/recipes/run.mjs check",
+    "recipes:baseline": "node scripts/recipes/run.mjs baseline",
     "s1:export": "node scripts/s1/export-reference.mjs",
     "s1:check": "node scripts/s1/cargo.mjs test --workspace && node scripts/s1/cargo.mjs clippy --workspace --all-targets -- -D warnings && node scripts/s1/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown -- -D warnings",
     "s1:build": "node scripts/s1/cargo.mjs build --workspace --release && node scripts/s1/build-wasm.mjs",

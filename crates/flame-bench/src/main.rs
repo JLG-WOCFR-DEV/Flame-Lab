@@ -58,6 +58,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         &recipe,
         tier,
     )?;
+    // C48: simulation overrides (stabilizers) through the studio's uniform path.
+    if let Some(patch) = arg("--sim-params") {
+        core.set_simulation_params(&serde_json::from_str(&patch)?)?;
+    }
     if let Some(patch) = arg("--render-params") {
         core.render
             .set_render_params(&core.device, &serde_json::from_str(&patch)?)?;

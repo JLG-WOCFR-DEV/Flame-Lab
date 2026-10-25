@@ -20,6 +20,8 @@ import {
   Fn,
   If,
   Loop,
+  cameraFar,
+  cameraNear,
   cameraPosition,
   ceil,
   dot,
@@ -31,12 +33,14 @@ import {
   int,
   interleavedGradientNoise,
   ivec3,
+  perspectiveDepthToViewZ,
   max,
   min,
   pass,
   positionWorld,
   pow,
   screenCoordinate,
+  screenUV,
   select,
   smoothstep,
   texture,
@@ -156,7 +160,8 @@ export class FlameVolumeRenderer {
 
     // The scene pass comes first: the raymarch clips rays by its depth.
     const scenePass = pass(options.scene, this.camera);
-    this.sceneViewZ = scenePass.getViewZNode();
+    // Sample the scene depth at this fragment's screen position, not at the box UVs.
+    this.sceneViewZ = perspectiveDepthToViewZ(scenePass.getTextureNode('depth').sample(screenUV), cameraNear, cameraFar);
     this.occupancyPass = this.buildOccupancyPass();
     this.dilationPass = this.buildDilationPass();
     this.lightPass = this.buildLightPass();

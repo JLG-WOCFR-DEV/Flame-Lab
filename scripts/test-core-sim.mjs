@@ -23,6 +23,10 @@ import {
 import { GRID_TIERS, GRID_TIER_DIMS, createGridSpec, estimateSolverBytes } from '../src/core/sim/gridSpec.ts';
 import { MAX_BRUSHES, BRUSH_VEC4_COUNT, brushWeight, createBrush, estimateBrushPower, packBrushes } from '../src/core/sim/emitters.ts';
 import { rasterizeSolids } from '../src/core/sim/solids.ts';
+import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
+import {
+  VISCOSITY_DIFFUSION_CAP, confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight,
+} from '../src/core/sim/stabilizers.ts';
 import { DEFAULT_RENDER, blueIntensity, emissionIntensity, sampleEmission } from '../src/core/render/flameShading.ts';
 import { PRESETS } from '../src/core/presets.ts';
 import { createNoiseVolumeData } from '../src/core/noise.ts';
@@ -228,6 +232,33 @@ for (const [label, dims, flags, solid] of [
   console.log(`${label}: residual ${result.r0.toExponential(2)} → ${result.final.toExponential(2)}, factors ${result.factors.map((f) => f.toFixed(3)).join(' ')}`);
   assert.ok(worst < 0.35, `${label}: V-cycle convergence factor ${worst.toFixed(3)} must stay < 0.35`);
   assert.ok(result.final < result.r0 * 1e-2, `${label}: two orders of magnitude in six cycles`);
+}
+
+// C48 stabilizers: neutral defaults, gate pieces, capped viscosity, step-independent sponges.
+{
+  const neutral = { ...DEFAULT_FLOW };
+  assert.equal(confinementGateActive(neutral), false);
+  for (const heat of [0, 0.5, 3]) assert.equal(confinementGate(heat, 1, 0, neutral), 1);
+  assert.equal(viscosityWeight(2, neutral, 1 / 60, 0.01), 0);
+  const gated = { ...neutral, confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05 };
+  assert.equal(confinementGateActive(gated), true);
+  assert.equal(confinementGate(0.2, 0, 1, gated), 0, 'below the heat band');
+  assert.equal(confinementGate(2, 0, 1, gated), 1, 'above the band, away from sources and floor');
+  assert.equal(confinementGate(2, 1, 1, gated), 0, 'cut at a full fuel source');
+  assert.equal(confinementGate(2, 0, 0, gated), 0, 'cut at the floor');
+  assert.ok(Math.abs(confinementGate(0.75, 0.5, 0.025, gated) - 0.5 * 0.5 * 0.5) < 1e-12, 'mid-band, half source, mid-ramp');
+  assert.equal(confinementGate(2, 0, 1, { ...neutral, confinementHeatMin: 1, confinementHeatMax: 1 }), 1, 'empty band is inactive');
+  const viscous = { ...neutral, viscosity: 2e-4, viscosityHeat: 2 };
+  assert.ok(Math.abs(viscosityWeight(1, viscous, 1 / 60, 0.0225) - 2e-4 * 3 / 60 / 0.0225 ** 2) < 1e-15);
+  assert.equal(viscosityWeight(-5, viscous, 1 / 60, 0.0225), viscosityWeight(0, viscous, 1 / 60, 0.0225), 'negative heat clamps');
+  assert.equal(viscosityWeight(4, { ...viscous, viscosity: 1 }, 1, 0.01), VISCOSITY_DIFFUSION_CAP);
+  assert.ok(VISCOSITY_DIFFUSION_CAP < 1 / 6, 'explicit 3D diffusion stability');
+  assert.equal(spongeRamp(0, 5), 1); assert.equal(spongeRamp(5, 5), 0); assert.equal(spongeRamp(1, 0), 0);
+  // Two half steps equal one full step: the relaxation is a per-second rate.
+  assert.ok(Math.abs(spongeFactor(6, 0.7, 1 / 120) ** 2 - spongeFactor(6, 0.7, 1 / 60)) < 1e-15);
+  assert.equal(spongeFactor(0, 1, 1 / 60), 1);
+  assert.equal(sideDistance([0, 3, 4], [8, 16, 8]), 0.5); assert.equal(sideDistance([3, 0, 4], [8, 16, 8]), 3.5);
+  assert.equal(topDistance([1, 15, 1], [8, 16, 8]), 0.5);
 }
 
 console.log('core-sim: OK');

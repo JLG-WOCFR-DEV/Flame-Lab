@@ -21,6 +21,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn,
+  If,
   abs,
   cross,
   exp,
@@ -48,6 +49,7 @@ import { BRUSH_VEC4_COUNT, MAX_BRUSHES, packBrushes, type FlameBrush } from './e
 import { DEFAULT_VCYCLE, SOLID_CELL, coarseSweepsFor, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
 import type { GridSpec } from './gridSpec.ts';
 import { NOISE_SIZE, createNoiseVolumeData } from '../noise.ts';
+import { SPONGE_TOP_SCALE, VISCOSITY_DIFFUSION_CAP } from './stabilizers.ts';
 
 /** TSL nodes are dynamically typed in r185; keep `any` confined to this alias. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -70,6 +72,21 @@ export interface FlowParams {
   turbulenceRise: number;
   /** Velocity drag (1/s). */
   drag: number;
+  /** C48 stabilizers (stabilizers.ts): confinement heat band, inactive when max ≤ min. */
+  confinementHeatMin: number;
+  confinementHeatMax: number;
+  /** Confinement cut near fuel sources, 0–1. */
+  confinementSourceCut: number;
+  /** Confinement ramp height above the domain floor (m); 0 = off. */
+  confinementFloor: number;
+  /** Hot-gas viscosity (m²/s) and its growth per unit heat; 0 = off. */
+  viscosity: number;
+  viscosityHeat: number;
+  /** Side (horizontal velocity) and top (soot) sponge rates (1/s); 0 = off. */
+  spongeSide: number;
+  spongeTop: number;
+  /** Side sponge width in cells (the top sponge is twice as deep). */
+  spongeCells: number;
   /** Constant wind acceleration (m/s²). */
   wind: [number, number, number];
 }
@@ -83,6 +100,15 @@ export const DEFAULT_FLOW: FlowParams = {
   turbulenceScale: 3,
   turbulenceRise: 0.8,
   drag: 0.15,
+  confinementHeatMin: 0,
+  confinementHeatMax: 0,
+  confinementSourceCut: 0,
+  confinementFloor: 0,
+  viscosity: 0,
+  viscosityHeat: 0,
+  spongeSide: 0,
+  spongeTop: 0,
+  spongeCells: 5,
   wind: [0, 0, 0],
 };
 
@@ -710,11 +736,21 @@ export class FlameSolver {
       soot.mulAssign(exp(k.sootDissipation.add(oxidation).mul(dt).negate()));
       fuel.mulAssign(exp(k.fuelDissipation.mul(dt).negate()));
 
+      // C48 top sponge (stabilizers.ts): soot fades over the top 2·spongeCells cells.
+      const sootOut = soot.min(SOOT_MAX).toVar();
+      const f = this.flowUniforms;
+      If(f.spongeTop.greaterThan(0), () => {
+        const width = f.spongeCells.mul(SPONGE_TOP_SCALE);
+        const distance = float(dims[1] - 0.5).sub(float(c.y));
+        const ramp = select(width.greaterThan(0), float(1).sub(smoothstep(0, width, distance)), float(0));
+        sootOut.mulAssign(exp(f.spongeTop.mul(ramp).mul(dt).negate()));
+      });
+
       const fluid = float(1).sub(this.load(this.pressure[0].solid, c).r);
       const out = vec4(
         fuel.min(FUEL_MAX),
         heat.min(HEAT_MAX),
-        soot.min(SOOT_MAX),
+        sootOut,
         reaction,
       ).mul(fluid);
       textureStore(this.scalars, c, out).toWriteOnly();
@@ -739,6 +775,20 @@ export class FlameSolver {
       // Buoyancy.
       v.y.addAssign(f.buoyancy.mul(heat).sub(f.sootWeight.mul(s.z)).mul(dt));
 
+      // C48 hot-gas viscosity (stabilizers.ts): explicit 7-point Laplacian of the
+      // previous velocity, solid neighbours at rest, capped diffusion number.
+      If(f.viscosity.greaterThan(0), () => {
+        const centre = this.load(this.velocity, c).xyz;
+        let laplacian: Node = centre.mul(-6);
+        for (const axis of [0, 1, 2] as const) for (const dir of [1, -1] as const) {
+          const neighbour = this.neighbour(c, axis, dir, dims).coord;
+          const solid = this.load(this.pressure[0].solid, neighbour).r.greaterThan(0.5);
+          laplacian = laplacian.add(select(solid, vec3(0), this.load(this.velocity, neighbour).xyz));
+        }
+        const nu = f.viscosity.mul(float(1).add(f.viscosityHeat.mul(heat.max(0))));
+        v.addAssign(laplacian.mul(nu.mul(dt).div(h.mul(h)).min(VISCOSITY_DIFFUSION_CAP)));
+      });
+
       // Vorticity confinement, stronger inside the flame.
       const w = this.load(this.curl, c);
       const magnitude = (axis: 0 | 1 | 2, dir: 1 | -1) => this.load(this.curl, this.neighbour(c, axis, dir, dims).coord).w;
@@ -750,7 +800,26 @@ export class FlameSolver {
       const n = gradient.div(max(length(gradient), 1e-5));
       const confinement = cross(n, w.xyz).mul(f.vorticity).mul(h)
         .mul(float(1).add(f.vorticityFlameBoost.mul(hot)));
-      v.addAssign(confinement.mul(dt));
+      // C48 gate (stabilizers.ts): heat band, cut near fuel sources, floor ramp.
+      // Neutral settings keep the original expression.
+      const gated = f.confinementHeatMax.greaterThan(f.confinementHeatMin)
+        .or(f.confinementSourceCut.greaterThan(0)).or(f.confinementFloor.greaterThan(0));
+      If(gated, () => {
+        const band = select(f.confinementHeatMax.greaterThan(f.confinementHeatMin),
+          smoothstep(f.confinementHeatMin, f.confinementHeatMax, heat), float(1));
+        const source = float(0).toVar();
+        for (const slot of this.brushSlots) {
+          const [meta] = slot.v;
+          const fuel = meta.z.greaterThan(0.5).and(meta.x.lessThan(0.5));
+          source.assign(max(source, select(fuel, this.brushWeight(slot, p), float(0))));
+        }
+        const height = uvw.y.mul(this.uniforms.worldSize.y);
+        const ramp = select(f.confinementFloor.greaterThan(0), smoothstep(0, f.confinementFloor, height), float(1));
+        const gate = band.mul(float(1).sub(f.confinementSourceCut.mul(source.clamp(0, 1)))).mul(ramp);
+        v.addAssign(confinement.mul(gate).mul(dt));
+      }).Else(() => {
+        v.addAssign(confinement.mul(dt));
+      });
 
       // Turbulence: scrolling vector noise inside hot gas (its divergence is projected away).
       const noisePosition = p.mul(f.turbulenceScale).add(vec3(0, this.uniforms.time.mul(f.turbulenceRise).mul(f.turbulenceScale).negate(), 0));
@@ -771,6 +840,18 @@ export class FlameSolver {
       }
 
       v.mulAssign(exp(f.drag.mul(dt).negate()));
+
+      // C48 side sponge (stabilizers.ts): horizontal velocity relaxes to rest
+      // within spongeCells of the x/z faces.
+      If(f.spongeSide.greaterThan(0), () => {
+        const cx = float(c.x), cz = float(c.z);
+        const distance = min(min(cx.add(0.5), float(dims[0] - 0.5).sub(cx)), min(cz.add(0.5), float(dims[2] - 0.5).sub(cz)));
+        const ramp = select(f.spongeCells.greaterThan(0), float(1).sub(smoothstep(0, f.spongeCells, distance)), float(0));
+        const k = exp(f.spongeSide.mul(ramp).mul(dt).negate());
+        v.x.mulAssign(k);
+        v.z.mulAssign(k);
+      });
+
       const fluid = float(1).sub(this.load(this.pressure[0].solid, c).r);
       textureStore(this.velB, c, vec4(v.mul(fluid), 0)).toWriteOnly();
     })().compute(this.grid.cellCount).setName('core/advect-velocity');

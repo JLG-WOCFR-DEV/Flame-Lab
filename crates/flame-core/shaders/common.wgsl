@@ -4,6 +4,8 @@ struct Params {
  r0:vec4f, r1:vec4f, r2:vec4f, r3:vec4f, light_dir:vec4f, light_color:vec4f,
  ambient:vec4f, blue_color:vec4f, eye:vec4f, forward:vec4f, right:vec4f, up:vec4f,
  viewport:vec4f, background:vec4f, boundary:vec4f, brushes:array<vec4f,40>,
+ // C48 stabilizers: (heat min, heat max, source cut, floor), (viscosity, per heat, side, top), (cells, -, -, -).
+ s0:vec4f, s1:vec4f, s2:vec4f,
 }
 @group(0) @binding(0) var<uniform> u:Params;
 fn coord(i:u32,d:vec3i)->vec3i {return vec3i(vec3u(i%u32(d.x),(i/u32(d.x))%u32(d.y),i/u32(d.x*d.y)));}

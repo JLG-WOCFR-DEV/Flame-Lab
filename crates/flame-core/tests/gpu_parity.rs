@@ -274,3 +274,100 @@ fn all_recipes_gpu_cpu_and_lifecycle() {
     )
     .unwrap();
 }
+#[test]
+#[ignore = "native GPU required; npm run rust:gpu holds campaign port 47391"]
+fn stabilizers_gpu_cpu() {
+    let _lock = flame_core::context::campaign_lock().expect("GPU campaign lock unavailable");
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::PRIMARY,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .unwrap();
+    let (device, queue) = pollster::block_on(request_device(&adapter)).unwrap();
+    // Each stabilizer alone, then all together; viscosity both below and at its cap.
+    let variants = [
+        (
+            "gate",
+            json!({"confinementHeatMin":0.3,"confinementHeatMax":1.2,"confinementSourceCut":1,"confinementFloor":0.3}),
+        ),
+        ("viscosity", json!({"viscosity":0.01,"viscosityHeat":2})),
+        ("viscosity-cap", json!({"viscosity":0.05,"viscosityHeat":2})),
+        (
+            "sponges",
+            json!({"spongeSide":6,"spongeTop":3,"spongeCells":3}),
+        ),
+        (
+            "all",
+            json!({"confinementHeatMin":0.3,"confinementHeatMax":1.2,"confinementSourceCut":1,"confinementFloor":0.3,"viscosity":0.005,"viscosityHeat":2,"spongeSide":6,"spongeTop":3,"spongeCells":3}),
+        ),
+    ];
+    for id in ["bois", "torche", "brasier"] {
+        let base = recipe::get(id).unwrap();
+        let grid = Grid::with_dims(Tier::S, base.world_height, [8, 16, 8]).unwrap();
+        for (label, flow) in &variants {
+            let mut modified = base.clone();
+            for (key, value) in flow.as_object().unwrap() {
+                modified.flow[key] = value.clone();
+            }
+            let mut gpu = Core::with_grid(
+                device.clone(),
+                queue.clone(),
+                wgpu::TextureFormat::Rgba8Unorm,
+                base.clone(),
+                grid.clone(),
+            )
+            .unwrap();
+            // The live studio path: overrides written into the existing uniform buffer.
+            gpu.set_simulation_params(&json!({ "flow": flow })).unwrap();
+            let mut cpu = Solver::new(modified, grid.clone());
+            gpu.reset();
+            for i in 0..grid.cell_count {
+                let x = (i % grid.dims[0] as usize) as f64;
+                let y = (i / grid.dims[0] as usize % grid.dims[1] as usize) as f64;
+                cpu.scalars[i] = half_store([
+                    0.2 + 0.03 * (x * 0.7).sin(),
+                    0.6 + 0.3 * (y * 0.3).sin(),
+                    0.3 + 0.1 * (x * 0.5).cos(),
+                    0.2,
+                ]);
+                cpu.velocity[i] =
+                    half_store([0.4 * (y * 0.2).sin(), 0.3 * (x * 0.3).cos(), -0.2, 0.0]);
+            }
+            upload(&gpu, &gpu.scalars, &cpu.scalars);
+            upload(&gpu, &gpu.velocity, &cpu.velocity);
+            // The variant must actually change the step, or the comparison proves nothing.
+            let mut neutral = Solver::new(base.clone(), grid.clone());
+            neutral.scalars = cpu.scalars.clone();
+            neutral.velocity = cpu.velocity.clone();
+            for step in 1..=2 {
+                gpu.step();
+                cpu.step();
+                neutral.step();
+                if step == 1 {
+                    let effect = cpu
+                        .scalars
+                        .iter()
+                        .zip(&neutral.scalars)
+                        .chain(cpu.velocity.iter().zip(&neutral.velocity))
+                        .flat_map(|(a, b)| (0..3).map(move |k| (a[k] - b[k]).abs()))
+                        .fold(0.0, f64::max);
+                    assert!(effect > 1e-3, "{id} {label}: no effect ({effect})");
+                }
+                compare(
+                    &read(&gpu, &gpu.scalars),
+                    &cpu.scalars,
+                    &format!("{id} {label} scalars step {step}"),
+                );
+                compare(
+                    &read(&gpu, &gpu.velocity),
+                    &cpu.velocity,
+                    &format!("{id} {label} velocity step {step}"),
+                );
+            }
+            gpu.dispose();
+            println!("{id} {label}: stabilizers GPU/CPU PASS");
+        }
+    }
+}

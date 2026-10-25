@@ -94,6 +94,14 @@ test('strict corruption rejection: shape, missing keys, unknown values/fields, n
     invalid({ ...scene(), ...patch }, /inconnu/);
   }
   invalid({ ...scene(), field: [] }, /champ inconnu/);
+  // C48 stabilizers: optional v1 flow keys, accepted in bounds and rejected outside.
+  const stabilized = validateSceneDocument({ ...scene(), flow: { ...scene().flow, confinementHeatMin: 0.3, confinementHeatMax: 1.2,
+    confinementSourceCut: 1, confinementFloor: 0.05, viscosity: 2e-4, viscosityHeat: 2, spongeSide: 6, spongeTop: 3, spongeCells: 5 } });
+  assert.equal(stabilized.flow.spongeCells, 5);
+  assert.equal(validateSceneDocument(scene()).flow.viscosity, undefined, 'Documents without stabilizers stay neutral.');
+  for (const [key, value] of [['confinementSourceCut', 1.5], ['viscosity', -1e-4], ['spongeCells', 40], ['spongeTop', 51], ['confinementHeatMax', 5]]) {
+    invalid({ ...scene(), flow: { [key]: value } }, /hors bornes/);
+  }
   for (const group of ['combustion', 'flow', 'render']) {
     invalid({ ...scene(), [group]: null }, /objet/);
     invalid({ ...scene(), [group]: { typo: 1 } }, /champ inconnu/);

@@ -118,7 +118,7 @@ impl Recipe {
             ),
             (
                 &self.flow,
-                "buoyancy sootWeight vorticity vorticityFlameBoost turbulence turbulenceScale turbulenceRise drag",
+                "buoyancy sootWeight vorticity vorticityFlameBoost turbulence turbulenceScale turbulenceRise drag confinementHeatMin confinementHeatMax confinementSourceCut confinementFloor viscosity viscosityHeat spongeSide spongeTop spongeCells",
             ),
             (
                 &self.render,
@@ -308,5 +308,26 @@ pub(crate) fn uniforms(recipe: &Recipe, grid: &Grid) -> Vec<f32> {
         0.0,
     ]);
     out.extend(crate::cpu::brushes::pack(&recipe.brushes, SIMULATION_DT).expect("recipe brushes"));
+    // C48 stabilizers after the brush array, so earlier offsets stay fixed.
+    out.extend(stabilizer_uniforms(recipe));
     out
+}
+/// Vec4 index of the first stabilizer uniform (after 22 vec4s and 40 brush vec4s).
+pub(crate) const STABILIZER_VEC4: usize = 62;
+pub(crate) fn stabilizer_uniforms(recipe: &Recipe) -> [f32; 12] {
+    let f = |key| number(&recipe.flow, key) as f32;
+    [
+        f("confinementHeatMin"),
+        f("confinementHeatMax"),
+        f("confinementSourceCut"),
+        f("confinementFloor"),
+        f("viscosity"),
+        f("viscosityHeat"),
+        f("spongeSide"),
+        f("spongeTop"),
+        f("spongeCells"),
+        0.0,
+        0.0,
+        0.0,
+    ]
 }

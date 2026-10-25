@@ -130,8 +130,11 @@ async function studioPass(page,url,engine,preset,cache,rawPath) {
   assert.ok(await page.evaluate(installStudioSampler));
   await page.evaluate(()=>window.__C21_MEASURE__.begin({warmupMs:5000,measureMs:15000}));
   const raw=await page.evaluate(()=>window.__C21_MEASURE__.result());
+  // Keep the raw record (with trusted pointer/key events) before judging the
+  // final identity: an external click on the visible window must be provable.
+  const observed=await page.evaluate(observeIdentity);
+  await writeFile(rawPath,json({raw,identity:before,after:observed,url,valid:false,admission:'pending'}));
   const after=await identity(page,engine,preset);assert.equal(after.maps,0);
-  await writeFile(rawPath,json({raw,identity:before,after,url,valid:false,admission:'pending'}));
   const summary=summarizeStudio(raw);assert.equal(summary.valid,true,summary.invalidReasons.join('; '));
   await page.evaluate(()=>window.__C21_MEASURE__.dispose());
   return {raw,identity:before,after,summary,valid:true};

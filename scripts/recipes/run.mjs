@@ -66,6 +66,7 @@ Le contrôle C25 doit ÉCHOUER (code 1) ; le rapport doit signaler croissance ta
       port: opts.port, engine: opts.engine, regression: opts.regression === 'c25' });
   }
   const report = await readCapture(out);
+  assert.equal(report.ensemble ?? null, null, 'Capture d’ensemble : utiliser recipes:ensemble, jamais check ni baseline.');
   report.parity = Boolean(opts.parity);
   assert.deepEqual(report.ids, opts.ids); assert.equal(report.engineQuery, opts.engine ?? null);
   assert.equal(report.regression, opts.regression === 'c25');

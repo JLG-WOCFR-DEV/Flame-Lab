@@ -6,7 +6,7 @@ import { join, resolve, basename } from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
-import { METHOD, TIMES, VIEWPORT, QUALITY, RECIPES, C25, HIDE_UI, benchUrl } from './config.mjs';
+import { METHOD, TIMES, VIEWPORT, QUALITY, ENSEMBLE_QUALITY, RECIPES, C25, HIDE_UI, benchUrl } from './config.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -25,20 +25,25 @@ async function sourceHashes() {
 // Injected only in a dedicated browser context. All control uses the exposed
 // façade; observations use onMetrics.simulationTime and DOM screenshots only.
 // No solver, TSL field, renderer, GPU buffer/texture or readback access here.
-export async function installClock({ camera, regression }) {
+export async function installClock({ camera, overrides, stepsPerFrame = 1 }) {
   const core = window.__FLAME_CORE__;
   core.stop();
   core.setPaused(true);
   core.setCameraPose(camera);
   core.setFramingOffset(0);
-  if (regression) core.applyOverrides(regression);
+  if (overrides) core.applyOverrides(overrides);
   const raf = window.requestAnimationFrame.bind(window);
-  let syntheticMs = 0, active = false, target = 0, resolveStop, rejectStop;
+  let syntheticMs = 0, active = false, target = 0, frameSteps = 1, resolveStop, rejectStop;
   const state = window.__RECIPES__ = { simulationTime: 0, hidden: false, error: null, steps: 0 };
   window.requestAnimationFrame = (callback) => raf((wallTime) => {
     // The native visible rAF still schedules work. Only its timestamp changes;
     // slow GPU frames never alter the fixed-step sequence or its render count.
-    if (active) syntheticMs += 1000 / 60;
+    // Each frame grants exactly min(stepsPerFrame, remaining) fixed steps; the
+    // 1 ms phase margin stays in the accumulator, so no step is ever dropped.
+    if (active) {
+      frameSteps = Math.min(stepsPerFrame, Math.round((target - state.simulationTime) * 60));
+      syntheticMs += frameSteps * 1000 / 60;
+    }
     callback(active ? syntheticMs : wallTime);
   });
   const fail = (message) => {
@@ -52,11 +57,11 @@ export async function installClock({ camera, regression }) {
   core.resetSimulation();
   core.onMetrics(({ simulationTime }) => {
     if (!active) return;
-    if (!Number.isFinite(simulationTime) || Math.abs(simulationTime - state.simulationTime - 1 / 60) > 1e-7) {
+    if (!Number.isFinite(simulationTime) || Math.abs(simulationTime - state.simulationTime - frameSteps / 60) > 1e-7) {
       fail(`Horloge non déterministe : ${state.simulationTime} → ${simulationTime}`); return;
     }
     state.simulationTime = simulationTime;
-    state.steps++;
+    state.steps += frameSteps;
     if (simulationTime + 1e-8 >= target) {
       core.stop(); core.setPaused(true); active = false;
       resolveStop({ simulationTime, steps: state.steps, visible: !document.hidden });
@@ -68,13 +73,18 @@ export async function installClock({ camera, regression }) {
     }
     target = seconds; resolveStop = resolve; rejectStop = reject;
     // A 1 ms phase margin guarantees one fixed step on the first callback;
-    // maxSubsteps=1 and pause reset prevent an extra step on resume.
+    // The frozen substep budget and pause reset prevent an extra step on resume.
     syntheticMs = performance.now() + 1;
     active = true; core.setPaused(false); core.start();
   });
 }
 
-export async function captureCampaign({ out, ids, rounds, port, engine, regression = false, times = TIMES }) {
+// `members` (C47) replaces `rounds`: round r applies members[r-1].overridesById[id]
+// in memory and records it on the run. `ensemble` is the caller's metadata.
+export async function captureCampaign({ out, ids, rounds, port, engine, regression = false, times = TIMES, members = null, ensemble = null }) {
+  assert.ok(!(members && regression), 'Ensemble et régression C25 sont exclusifs.');
+  if (members) rounds = members.length;
+  const quality = members ? ENSEMBLE_QUALITY : QUALITY;
   await mkdir(out, { recursive: false }); // Refuse existing proofs before acquiring any resource.
   let release;
   while (!release) {
@@ -85,8 +95,8 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
     }
   }
   const report = { method: METHOD, startedAt: new Date().toISOString(),
-    viewport: VIEWPORT, dpr: 1, quality: QUALITY, engineQuery: engine ?? null, regression,
-    injectedOverrides: regression ? C25 : null,
+    viewport: VIEWPORT, dpr: 1, quality, engineQuery: engine ?? null, regression,
+    injectedOverrides: regression ? C25 : null, ensemble,
     times, ids, rounds, calibration: RECIPES,
     host: { platform: os.platform(), release: os.release(), cpu: os.cpus()[0].model }, runs: [], errors: [] };
   let browser, serverOwned = false;
@@ -129,7 +139,9 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
       assert.equal(report.errors.length, 0, 'Campagne interrompue.');
       const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
       const page = await context.newPage();
-      const run = { id, round, url: benchUrl(port, id, engine), frames: [], errors: [], warnings: [] };
+      const overrides = members ? members[round - 1].overridesById[id] : regression ? C25 : null;
+      const run = { id, round, url: benchUrl(port, id, engine, quality), frames: [], errors: [], warnings: [], overrides };
+      if (members) run.member = members[round - 1].label;
       report.runs.push(run);
       const directory = `${round}-${id}`;
       await mkdir(join(out, directory));
@@ -148,7 +160,7 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
         assert.equal(run.conditions.engine, run.engine, 'La trace doit identifier la même instance.');
         assert.equal(run.conditions.freeze, true); assert.equal(run.conditions.gpuRequested, false);
         assert.deepEqual(run.conditions.viewport, [1280, 900, 1]); assert.equal(run.conditions.visibility, 'visible');
-        await page.evaluate(installClock, { camera: RECIPES[id].camera, regression: regression ? C25 : null });
+        await page.evaluate(installClock, { camera: RECIPES[id].camera, overrides, stepsPerFrame: quality.maxSubsteps });
         const snapshot = async (time, metadata) => {
           const file = `${directory}/${String(time).replace('.', '_')}s.png`;
           const bytes = await page.screenshot({ path: join(out, file), animations: 'allow' });

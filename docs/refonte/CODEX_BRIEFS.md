@@ -921,8 +921,9 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
    - Présence ou absence d'une valeur : majorité identique.
    - Perte de flamme en médiane : échec rédhibitoire.
 3. **Seuil par recette.** Sous l'hypothèse nulle (deux ensembles de 8 tirés de la même loi), la contenance mutuelle échoue avec une probabilité p₀ ≈ **0,076** (simulation CPU, valeur arrondie par excès et vérifiée par test). Seuls comptent les K indicateurs informatifs, ceux dont les valeurs ne sont pas toutes identiques. Une recette passe si son nombre d'échecs est ≤ F(K), le plus petit F tel que P(Binomiale(K, p₀) > F) ≤ 5 %. L'indépendance des indicateurs est une approximation : le contrôle nul la met à l'épreuve.
-4. **Contrôle nul** : TSL-S1 contre TSL-S2, avant toute capture wasm. Il doit passer pour les trois recettes. S'il échoue, le lot s'arrête et le rapporte, sans élargir la règle.
+4. **Contrôle nul** : TSL-S1 contre TSL-S2 sur le **Bois**, la recette la plus chaotique, avant toute capture wasm. Il doit passer. S'il échoue, le lot s'arrête et le rapporte, sans élargir la règle.
 5. **Parité** : wasm-S1 contre TSL-S1, verdict écrit tel quel.
+6. **Durée** (choix de l'utilisateur, 25/10 : « Trois recettes, ~30 min »). Les captures d'ensemble font **deux pas fixes par image** (`ENSEMBLE_QUALITY`, le plafond du banc et des moteurs) au lieu d'un. La trajectoire simulée est la même, mais les images ne sont pas comparables à celles de C37 : l'accumulation temporelle voit deux fois moins d'images. Les candidats Bois passent ensuite.
 
 **Bois robuste** (TSL, ensemble S1, la perturbation s'applique à la vorticité du candidat). Candidats :
 - vorticité 0,3 ;
@@ -931,12 +932,13 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 - vorticité 0,3 avec `fuelDissipation` 2,0.
 
 Critères figés :
-- **robuste** : pour **tous** les membres, dérive de l'aire chaude ≤ 0,25, et zéro image au plafond (`ceilingFrames` et `ceilingHotFrames`) ;
+- **robuste** : pour **tous** les membres, dérive de l'aire chaude ≤ 0,25, et zéro image de **flamme** au plafond (`ceilingHotFrames`) ;
+  - *Amendement du 25/10 à 20:24 UTC*, après lecture de l'ensemble nominal et avant tout résultat de candidat : `ceilingFrames` compte aussi la fumée. Il vaut 10 sur 12 dans tous les membres nominaux des trois recettes, depuis que C46 rend la colonne de fumée entière. Le critère initial était donc insatisfaisable et visait la flamme, pas la fumée. `ceilingFrames` reste publié comme information.
 - **look préservé** : à 8 s et à 12 s, aire chaude médiane à ±10 % et sommet médian à ±8 px de l'ensemble nominal S1.
 
 Le meilleur candidat, robuste avec le look le plus proche, est aussi mesuré en wasm. Planches comparatives à 12 s et 60 s. **Aucun réglage n'est appliqué** : le changement de look demande l'accord de l'utilisateur.
 
-**Sortie.** Outillage testé, rapports de contrôle nul, de parité et de robustesse, journal avec commandes, horaires et limites (quatre ou huit membres ne donnent pas d'intervalle de confiance). Verrou GPU tenu ; serveurs Portly arrêtés.
+**Sortie.** Outillage testé, rapports de contrôle nul, de parité et de robustesse, [journal](./journal/C47.md) avec commandes, horaires et limites (quatre ou huit membres ne donnent pas d'intervalle de confiance). Verrou GPU tenu ; serveurs Portly arrêtés.
 
 ## Lot C48 — Stabilisateurs de simulation : vorticité ciblée, viscosité, couches éponges
 

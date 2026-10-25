@@ -938,7 +938,7 @@ Critères figés :
 
 Le meilleur candidat, robuste avec le look le plus proche, est aussi mesuré en wasm. Planches comparatives à 12 s et 60 s. **Aucun réglage n'est appliqué** : le changement de look demande l'accord de l'utilisateur.
 
-**Sortie.** Outillage testé, rapports de contrôle nul, de parité et de robustesse, journal avec commandes, horaires et limites (quatre ou huit membres ne donnent pas d'intervalle de confiance). Verrou GPU tenu ; serveurs Portly arrêtés.
+**Sortie.** Outillage testé, rapports de contrôle nul, de parité et de robustesse, [journal](./journal/C47.md) avec commandes, horaires et limites (quatre ou huit membres ne donnent pas d'intervalle de confiance). Verrou GPU tenu ; serveurs Portly arrêtés.
 
 ## Priorité 0 (24/10) — un socle propre
 

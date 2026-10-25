@@ -855,15 +855,16 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **But.** Établir, chiffres à l'appui, si le cœur Rust peut devenir le moteur par défaut du studio web. Lire d'abord la section « Refactoring natif — phase 2 ». Ce lot mesure ; il ne bascule pas le défaut.
 
-**Fichiers.** `scripts/recipes/**` (mode moteur), `scripts/refonte/*-campaign.mjs` (option `--engine`), `baselines/recipes/**` (lecture seule, sauf références wasm séparées), `package.json`, `docs/refonte/journal/C44.md`, `MANIFEST.sha256`. **Interdits** : `src/**`, `crates/**`, `electron/**`. Un écart trouvé est rapporté avec sa cause probable, sans correction dans ce lot.
+**Fichiers.** `scripts/recipes/**` (mode moteur et mode parité), `docs/refonte/journal/C34-closure.json`, `scripts/refonte/*-campaign.mjs` (option `--engine`), `baselines/recipes/**` (lecture seule, sauf références wasm séparées), `package.json`, `docs/refonte/journal/C44.md`, `MANIFEST.sha256`. **Interdits** : `src/**`, `crates/**`, `electron/**`. Un écart trouvé est rapporté avec sa cause probable, sans correction dans ce lot.
 
 **À faire.**
-1. **Parité de look** : `recipes:check` (C37) sur les six recettes avec `--engine wasm`, contre les références TSL. Indicateurs hors tolérance listés, avec planches avant/après.
-2. **GPU** : campagnes C21 (matrice adaptative) et C17 (trace par section) en mode TSL et wasm, appariées, ordre contrebalancé, au moins 10 paires par recette en M : critère ±3 %.
-3. **Démarrage** : campagne C22 (premier pixel) à froid et à chaud, appariée.
-4. **Taille** : graphe initial et chunks des deux modes.
+1. **Tolérances de parité, fixées avant toute mesure.** Les tolérances C37 détectent une régression d'un même moteur (dispersion nulle sur trois passages) ; elles sont trop strictes entre deux moteurs (C38 : aire −3,38 %, sommet 30 px). Ajouter à `recipes:check` un mode `--parity` avec des tolérances inter-moteurs commitées **avant** la première mesure wasm : aires ±5 %, sommet et hausse du sommet ±8 px, demi-aire ±0,1 s, dérives ±0,05, nombre d'images au plafond ±1, présence du bleu identique, aucune perte de flamme. Une tolérance ne s'élargit pas après mesure ; un dépassement est un résultat.
+2. **Parité de look** : `recipes:check --parity --engine wasm` sur les six recettes, contre les références TSL. Indicateurs hors tolérance listés, avec planches avant/après.
+3. **GPU** : campagnes C21 (matrice adaptative) et C17 (trace par section) en mode TSL et wasm, appariées, ordre contrebalancé, au moins 10 paires par recette en M : critère ±3 %.
+4. **Démarrage** : campagne C22 (premier pixel) à froid et à chaud, appariée.
+5. **Taille** : graphe initial et chunks des deux modes.
 
-**Porte de bascule** (verdict à écrire tel quel) : six recettes dans les tolérances C37 ; GPU ≤ 1,03 × TSL en médiane appariée par recette ; premier pixel ≤ TSL ; tests navigateur verts en mode wasm. La bascule par défaut demande ensuite l'accord de l'utilisateur.
+**Porte de bascule** (verdict à écrire tel quel) : six recettes dans les tolérances de parité ; GPU ≤ 1,03 × TSL en médiane appariée par recette ; premier pixel ≤ TSL ; tests navigateur verts en mode wasm. La bascule par défaut demande ensuite l'accord de l'utilisateur.
 
 **Sortie.** Rapport de parité, mesures brutes dans `artifacts/refonte/C44/`, journal avec le verdict.
 

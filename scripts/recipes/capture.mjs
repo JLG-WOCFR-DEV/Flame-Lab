@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, resolve, basename } from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
@@ -14,11 +14,11 @@ export const json = (value) => JSON.stringify(value, null, 2) + '\n';
 const command = (file, args) => execFileSync(file, args, { cwd: ROOT, encoding: 'utf8', timeout: 30000 }).trim();
 const status = () => JSON.parse(command('portly', ['status', '--json']));
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const PROJECT = 'Flame Core C37', SERVER = `${PROJECT}/recipes`;
+const PROJECT = `Flame ${basename(ROOT)}`, SERVER = `${PROJECT}/recipes`;
 const SERVER_COMMAND = 'node scripts/recipes/serve.mjs';
 
 async function sourceHashes() {
-  const files = command('git', ['ls-files', 'src', 'core.html', 'vite.config.ts', 'package-lock.json']).split('\n').filter(Boolean);
+  const files = command('git', ['ls-files', 'src', 'crates/flame-core', 'crates/flame-wasm', 'scripts/recipes', 'core.html', 'vite.config.ts', 'package-lock.json']).split('\n').filter(Boolean);
   return Object.fromEntries(await Promise.all(files.map(async (file) => [file, hash(await readFile(join(ROOT, file)))])));
 }
 

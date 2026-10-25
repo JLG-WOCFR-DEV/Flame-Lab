@@ -15,7 +15,7 @@ export function options(args) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     out: { type: 'string' }, port: { type: 'string', default: '5277' }, engine: { type: 'string' },
     recipes: { type: 'string' }, from: { type: 'string' }, regression: { type: 'string' },
-    'self-test': { type: 'boolean' }, help: { type: 'boolean' },
+    parity: { type: 'boolean' }, 'self-test': { type: 'boolean' }, help: { type: 'boolean' },
   } });
   const mode = positionals[0] ?? 'check';
   assert.ok(['check', 'baseline', 'capture'].includes(mode) && positionals.length <= 1, 'Mode attendu : check, baseline ou capture.');
@@ -30,6 +30,11 @@ export function options(args) {
     assert.equal(values.engine, undefined, 'Références TSL uniquement.');
     assert.equal(values.regression, undefined, 'Une régression ne peut pas devenir référence.');
   }
+  if (values.parity) {
+    assert.equal(mode, 'check', '--parity est réservé à check ; références TSL en lecture seule.');
+    assert.ok(['tsl', 'wasm'].includes(values.engine), '--parity exige --engine tsl ou wasm.');
+    assert.equal(values.regression, undefined, 'Parité sans surcharge injectée.');
+  }
   assert.ok(!(values.from && values.out), '--from réanalyse sur place ; ne pas fournir --out.');
   return { ...values, mode, ids, port };
 }
@@ -38,7 +43,7 @@ async function main() {
   const opts = options(process.argv.slice(2));
   if (opts.help) {
     console.log(`npm run recipes:baseline -- [--out artifacts/refonte/C37/<nouveau-dossier>]
-npm run recipes:check -- [--engine <id>] [--recipes bois,torche] [--regression c25] [--out <nouveau-dossier>]
+npm run recipes:check -- [--parity --engine wasm | --engine <id>] [--recipes bois,torche] [--regression c25] [--out <nouveau-dossier>]
 Les deux commandes : --port 5277 ; --from <capture-complète> pour analyse hors GPU.
 npm run recipes:check -- --self-test : tests CPU de l'oracle, sans serveur.
 node scripts/recipes/run.mjs capture : captures de calibration uniquement (aucun verdict).
@@ -51,7 +56,7 @@ Le contrôle C25 doit ÉCHOUER (code 1) ; le rapport doit signaler croissance ta
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1; return;
   }
-  const out = resolve(ROOT, opts.from ?? opts.out ?? `artifacts/refonte/C37/${opts.mode}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  const out = resolve(ROOT, opts.from ?? opts.out ?? `artifacts/refonte/${opts.parity ? 'C44' : 'C37'}/${opts.mode}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   const baselineDirectory = join(ROOT, 'baselines/recipes');
   // Check all required references before reserving the GPU or opening a browser.
   const references = opts.mode === 'check' ? await Promise.all(opts.ids.map((id) => readBaseline(baselineDirectory, id))) : null;
@@ -61,6 +66,7 @@ Le contrôle C25 doit ÉCHOUER (code 1) ; le rapport doit signaler croissance ta
       port: opts.port, engine: opts.engine, regression: opts.regression === 'c25' });
   }
   const report = await readCapture(out);
+  report.parity = Boolean(opts.parity);
   assert.deepEqual(report.ids, opts.ids); assert.equal(report.engineQuery, opts.engine ?? null);
   assert.equal(report.regression, opts.regression === 'c25');
   await writeFile(join(out, 'measurements.json'), JSON.stringify(report.runs, null, 2) + '\n');
@@ -71,7 +77,7 @@ Le contrôle C25 doit ÉCHOUER (code 1) ; le rapport doit signaler croissance ta
   } else if (opts.mode === 'check') {
     const comparisons = report.runs.map((run) => {
       const baseline = references.find((b) => b.id === run.id);
-      return { run, baseline, differences: compareRun(run, baseline) };
+      return { run, baseline, differences: compareRun(run, baseline, { parity: opts.parity }) };
     });
     const summary = await writeReport(out, comparisons, report);
     for (const { run, differences } of comparisons) console.log(`[recipes:check] ${run.id} : ${differences.length ? `ÉCHEC (${differences.length} écarts)` : 'PASS'}`);

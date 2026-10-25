@@ -1,6 +1,7 @@
 /** Pure image oracle. No browser or engine import. All distances are pixels. */
 import assert from 'node:assert/strict';
 import { detectorFor, warm, PNG } from '../refonte/first-pixel-analysis.mjs';
+import { PARITY_FRAME_KEYS, parityReference } from './parity.mjs';
 import { TIMES, VIEWPORT } from './config.mjs';
 export { PNG };
 export const DETECTION = { c22: { flame: detectorFor('bois'), fumee: detectorFor('fumee') },
@@ -134,13 +135,19 @@ export function compareValue(actual, reference) {
   if (reference.centre === null) return actual === null;
   return Number.isFinite(actual) && Math.abs(actual - reference.centre) <= reference.allowance + 1e-9;
 }
-export function compareRun(run, baseline) {
+export function compareRun(run, baseline, { parity = false } = {}) {
   assert.deepEqual(run.frames.map((f) => f.time), TIMES);
   const failures = [];
   const compare = (actual, reference, key, time) => {
+    if (parity) reference = parityReference(reference, key);
     if (!compareValue(actual, reference)) failures.push({ key, time, actual, expected: reference.centre, tolerance: reference.allowance });
   };
-  for (let i = 0; i < TIMES.length; i++) for (const key of FRAME_KEYS) compare(run.frames[i].metrics[key], baseline.frames[i].metrics[key], key, TIMES[i]);
+  for (let i = 0; i < TIMES.length; i++) for (const key of (parity ? PARITY_FRAME_KEYS : FRAME_KEYS)) compare(run.frames[i].metrics[key], baseline.frames[i].metrics[key], key, TIMES[i]);
   for (const key of DERIVED_KEYS) compare(run.derived[key], baseline.derived[key], key, null);
+  if (parity) for (let i = 0; i < TIMES.length; i++) {
+    if (baseline.frames[i].metrics.hotArea.centre > 0 && !(run.frames[i].metrics.hotArea > 0)) {
+      failures.push({ key: 'flameLoss', time: TIMES[i], actual: 1, expected: 0, tolerance: 0 });
+    }
+  }
   return failures;
 }

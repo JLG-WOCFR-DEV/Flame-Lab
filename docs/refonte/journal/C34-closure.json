@@ -358,6 +358,7 @@
     "scripts/recipes/baseline.mjs",
     "scripts/recipes/capture.mjs",
     "scripts/recipes/config.mjs",
+    "scripts/recipes/parity.mjs",
     "scripts/recipes/report.mjs",
     "scripts/recipes/run.mjs",
     "scripts/recipes/serve.mjs",

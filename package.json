@@ -98,7 +98,9 @@
     "rust:engine:app": "node scripts/rust/engine-app-campaign.mjs",
     "rust:engine:bundle": "node --experimental-vm-modules --disable-warning=ExperimentalWarning scripts/rust/engine-bundle.mjs",
     "rust:engine:first-pixel": "node scripts/rust/engine-first-pixel.mjs",
-    "perf:core:trace:browser": "node scripts/refonte/test-engine-trace-browser.mjs"
+    "perf:core:trace:browser": "node scripts/refonte/test-engine-trace-browser.mjs",
+    "perf:engines": "node --experimental-vm-modules --disable-warning=ExperimentalWarning scripts/refonte/c44-campaign.mjs",
+    "perf:engines:check": "node scripts/refonte/test-engine-protocol.mjs"
   },
   "dependencies": {
     "react": "19.2.8",

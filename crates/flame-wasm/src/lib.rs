@@ -17,7 +17,7 @@ mod web {
         wasm_bindgen_futures::JsFuture::from(promise).await?;
         Ok(())
     }
-    async fn read(buffer: &wgpu::Buffer, size: u64) -> Result<Vec<u8>, JsValue> {
+    pub(super) async fn read(buffer: &wgpu::Buffer, size: u64) -> Result<Vec<u8>, JsValue> {
         let promise = js_sys::Promise::new(&mut |resolve, reject| {
             let functions = Arc::new(Mutex::new((resolve.clone(), reject.clone())));
             buffer

@@ -1,0 +1,85 @@
+/** Bench-only timestamp writes on the existing device. Graphs and passes are unchanged. */
+import type { FlameCore } from '../core/FlameCore.ts';
+import { TRACE_MAX_FRAMES, type EngineDiagnostics, type TraceSection } from '../core/engine/diagnostics.ts';
+
+const QUERIES = 64, PER_SET = 64, STRIDE = 512;
+interface Record { frameIndex: number; uid: string; section: TraceSection; kind: 'compute' | 'render'; offset: number }
+export function installTslDiagnostics(core: FlameCore): EngineDiagnostics {
+  const renderer = core.renderer;
+  const backend = renderer.backend as unknown as { device: GPUDevice; trackTimestamp: boolean };
+  const device = backend.device;
+  const supported = device.features.has('timestamp-query');
+  const oldTrack = backend.trackTimestamp;
+  backend.trackTimestamp = false;
+  const original = device.createCommandEncoder;
+  const oldCompute = renderer.compute, oldRender = renderer.render;
+  const seams = core as unknown as { volume: { volumeScene: unknown } };
+  let active = -1, cursor = 0, count = 0, disposed = false;
+  let section: TraceSection = 'composition';
+  let records: Record[] = [];
+  const queries = supported ? Array.from({ length: Math.ceil(TRACE_MAX_FRAMES / PER_SET) }, () =>
+    device.createQuerySet({ type: 'timestamp', count: QUERIES * PER_SET })) : [];
+  const resolve = supported ? device.createBuffer({ size: TRACE_MAX_FRAMES * STRIDE, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : undefined;
+  const read = supported ? device.createBuffer({ size: TRACE_MAX_FRAMES * STRIDE, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : undefined;
+  function stamp(kind: 'compute' | 'render'): GPURenderPassTimestampWrites | undefined {
+    if (active < 0 || !supported || disposed) return;
+    if (cursor + 2 > QUERIES) throw new Error('Budget de timestamps TSL dépassé.');
+    const at = cursor; cursor += 2;
+    records.push({ frameIndex: active, uid: `${kind}:${at}:f${active}`, section, kind, offset: active * QUERIES + at });
+    return { querySet: queries[Math.floor(active / PER_SET)], beginningOfPassWriteIndex: (active % PER_SET) * QUERIES + at,
+      endOfPassWriteIndex: (active % PER_SET) * QUERIES + at + 1 };
+  }
+  device.createCommandEncoder = function (...args) {
+    const encoder = original.apply(device, args);
+    const compute = encoder.beginComputePass, render = encoder.beginRenderPass;
+    encoder.beginComputePass = function (descriptor = {}) {
+      return compute.call(encoder, { ...descriptor, timestampWrites: stamp('compute') });
+    };
+    encoder.beginRenderPass = function (descriptor) {
+      return render.call(encoder, { ...descriptor, timestampWrites: stamp('render') });
+    };
+    return encoder;
+  };
+  renderer.compute = function (...args) {
+    const previous = section;
+    section = Array.isArray(args[0]) ? 'simulation' : 'light';
+    try { return oldCompute.apply(renderer, args); } finally { section = previous; }
+  };
+  renderer.render = function (...args) {
+    const previous = section, object = args[0];
+    section = object === core.scene ? 'scene' : object === seams.volume.volumeScene ? 'raymarch'
+      : object.name.startsWith('Bloom') ? 'bloom' : object.name === 'core/temporal-volume' ? 'temporal' : 'composition';
+    try { return oldRender.apply(renderer, args); } finally { section = previous; }
+  };
+  return {
+    supported,
+    reset() { active = -1; count = 0; records = []; },
+    beginFrame(index) { active = index; cursor = 0; count = Math.max(count, index + 1); },
+    endFrame() { active = -1; },
+    async read() {
+      active = -1;
+      if (!supported || !count || disposed) return [];
+      const saved = records.slice();
+      await device.queue.onSubmittedWorkDone();
+      if (disposed) throw new Error('Trace détruite.');
+      const encoder = original.call(device);
+      for (let f = 0; f < count; f++) encoder.resolveQuerySet(queries[Math.floor(f / PER_SET)], (f % PER_SET) * QUERIES, QUERIES, resolve!, f * STRIDE);
+      encoder.copyBufferToBuffer(resolve!, 0, read!, 0, count * STRIDE);
+      device.queue.submit([encoder.finish()]);
+      await read!.mapAsync(GPUMapMode.READ, 0, count * STRIDE);
+      try {
+        const ticks = new BigUint64Array(read!.getMappedRange(0, count * STRIDE));
+        return saved.map(({ offset, ...record }) => ({ ...record, startNs: String(ticks[offset]), endNs: String(ticks[offset + 1]) }));
+      } finally { read!.unmap(); }
+    },
+    resize(width, height, dpr) { renderer.setPixelRatio(dpr); renderer.setSize(width, height, false); },
+    dispose() {
+      if (disposed) return;
+      disposed = true; active = -1;
+      device.createCommandEncoder = original; renderer.compute = oldCompute; renderer.render = oldRender;
+      backend.trackTimestamp = oldTrack;
+      for (const query of queries) query.destroy();
+      resolve?.destroy(); read?.destroy();
+    },
+  };
+}

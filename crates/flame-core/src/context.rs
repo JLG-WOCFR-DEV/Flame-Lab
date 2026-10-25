@@ -27,14 +27,14 @@ pub const MAX_FRAMES: u32 = 600;
 pub async fn request_device(
     adapter: &wgpu::Adapter,
 ) -> Result<(wgpu::Device, wgpu::Queue), String> {
-    let required = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::FLOAT32_FILTERABLE;
+    let required = wgpu::Features::FLOAT32_FILTERABLE;
     if !adapter.features().contains(required) {
-        return Err("timestamp-query and float32-filterable are required by S1".into());
+        return Err("float32-filterable is required".into());
     }
     adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("Flame S1 single device"),
-            required_features: required,
+            required_features: required | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
             required_limits: wgpu::Limits::default(),
             ..Default::default()
         })
@@ -43,6 +43,7 @@ pub async fn request_device(
 }
 
 /// Timestamp reads are explicitly requested after a campaign, never by frame().
+#[derive(Clone)]
 pub struct Timestamps {
     pub queries: Vec<wgpu::QuerySet>,
     pub query_resolve: wgpu::Buffer,
@@ -50,7 +51,11 @@ pub struct Timestamps {
 }
 impl Timestamps {
     pub fn new(device: &wgpu::Device) -> Self {
-        let queries = (0..MAX_FRAMES.div_ceil(FRAMES_PER_QUERY_SET))
+        let queries = (0..if device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+            MAX_FRAMES.div_ceil(FRAMES_PER_QUERY_SET)
+        } else {
+            0
+        })
             .map(|_| {
                 device.create_query_set(&wgpu::QuerySetDescriptor {
                     label: Some("explicit S1 campaign"),

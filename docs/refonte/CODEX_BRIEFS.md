@@ -894,7 +894,7 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **But.** Corriger un défaut du rendu TSL trouvé par C44. Le matériau de la boîte de volume lit la profondeur de scène avec `scenePass.getViewZNode()`. Dans un maillage, le `TextureNode` de Three utilise par défaut les UV de la géométrie, donc ceux des faces de la boîte, et non la position à l'écran. Le raymarch est donc coupé par la profondeur d'un autre pixel. Résultat : des découpes horizontales nettes dans la fumée. Le WGSL de `flame-core` indexe déjà la profondeur en coordonnées écran. L'essai A/B de la branche `essai/profondeur-tsl` (`e91dcef`) montre que la correction ne déplace que l'aire de fumée, et qu'elle ramène la parité wasm de 2/6 à 3/6 recettes. Le look de référence change : les références C37 doivent être renouvelées. Ce lot corrige, mesure et documente. Il ne bascule pas le moteur par défaut.
 
-**Fichiers.** `src/core/render/FlameVolumeRenderer.ts` (échantillonnage de la profondeur seulement), `baselines/recipes/*.json` (régénérées par `recipes:baseline`), `docs/refonte/journal/C46.md`, `docs/refonte/journal/C34-closure.json` si la fermeture change, `MANIFEST.sha256`. Outils de diagnostic du Bois : uniquement sous `scripts/recipes/**`, ou hors dépôt dans `artifacts/`. **Interdits** : les kernels de simulation (TSL et WGSL), `crates/**`, `src/app/**`, `electron/**`, les tolérances de `scripts/recipes/parity.mjs`.
+**Fichiers.** `src/core/render/FlameVolumeRenderer.ts` (échantillonnage de la profondeur seulement), `baselines/recipes/*.json` (régénérées par `recipes:baseline`), `scripts/rust/render-cases.json` (hachages de sources seulement, régénérés par `rust:render:export`), `docs/refonte/journal/C46.md`, `docs/refonte/journal/C34-closure.json` si la fermeture change, `MANIFEST.sha256`. Outils de diagnostic du Bois : uniquement sous `scripts/recipes/**`, ou hors dépôt dans `artifacts/`. **Interdits** : les kernels de simulation (TSL et WGSL), `crates/**`, `src/app/**`, `electron/**`, les tolérances de `scripts/recipes/parity.mjs`.
 
 **À faire.**
 1. Corriger la profondeur : `perspectiveDepthToViewZ(scenePass.getTextureNode('depth').sample(screenUV), cameraNear, cameraFar)`. Commenter la raison. `core:check`, `app:check`, `typecheck` et `build` restent verts.
@@ -903,7 +903,7 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 4. Parité wasm : `recipes:check --parity --engine wasm` contre les nouvelles références, avec les tolérances C44 inchangées. Écrire le résultat tel quel.
 5. Divergence du Bois : établir où elle naît (premiers instants ou dérive cumulative), et si elle vient de la simulation ou du rendu, sans modifier les kernels. Exemples : comparer les séries TSL et wasm image par image, la sensibilité de TSL lui-même (passages successifs) et les écarts aux instants courts. Proposer, sans l'appliquer, ce qui pourrait la réduire.
 
-**Sortie.** Correction commitée, références renouvelées, rapports de parité TSL et wasm, analyse du Bois, journal avec les commandes et les limites. Verrou GPU tenu ; serveurs Portly arrêtés.
+**Sortie.** Correction commitée, références renouvelées, rapports de parité TSL et wasm, analyse du Bois, [journal](./journal/C46.md) avec les commandes et les limites. Verrou GPU tenu ; serveurs Portly arrêtés.
 
 ## Priorité 0 (24/10) — un socle propre
 

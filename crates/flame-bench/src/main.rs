@@ -24,14 +24,22 @@ fn read(
 }
 fn main() -> Result<(), Box<dyn Error>> {
     // All invocations, including smoke tests, share the browser campaign lock.
-    let _lock = std::net::TcpListener::bind(("127.0.0.1", 47391))
-        .map_err(|e| format!("GPU campaign lock unavailable: {e}"))?;
+    let _lock = flame_core::context::campaign_lock()?;
     let args: Vec<String> = std::env::args().collect();
     let arg = |key: &str| args.windows(2).find(|p| p[0] == key).map(|p| p[1].clone());
+    let recipe = arg("--recipe").unwrap_or("bois".into());
+    let tier = arg("--tier")
+        .unwrap_or("M".into())
+        .parse::<flame_core::grid::Tier>()?;
     let single_in_flight = args.iter().any(|arg| arg == "--single-in-flight");
     let frames: u32 = arg("--frames").unwrap_or("600".into()).parse()?;
     let warmup: u32 = arg("--warmup").unwrap_or("120".into()).parse()?;
-    let out = PathBuf::from(arg("--out").unwrap_or("artifacts/refonte/C38/native".into()));
+    if !(1..=flame_core::context::MAX_FRAMES).contains(&frames) {
+        return Err("frames doit être entre 1 et 600".into());
+    }
+    let out = PathBuf::from(
+        arg("--out").unwrap_or(format!("artifacts/refonte/C40/native/{recipe}-{tier:?}")),
+    );
     fs::create_dir_all(&out)?;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::METAL,
@@ -42,7 +50,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let info = adapter.get_info();
     let start = Instant::now();
     let (device, queue) = pollster::block_on(request_device(&adapter))?;
-    let mut core = Core::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+    let mut core = Core::for_recipe(
+        device,
+        queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        &recipe,
+        tier,
+    )?;
     core.reset();
     core.frame(None, true, false, None);
     wait(&core.device)?;
@@ -64,7 +78,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     wait(&core.device)?; // Explicit campaign boundary, never in frame().
     core.resolve_timestamps(frames);
-    let bytes = read(&core.device, &core.query_read, u64::from(frames * 32) * 8)?;
+    let bytes = read(
+        &core.device,
+        &core.timestamps.query_read,
+        u64::from(frames * 32) * 8,
+    )?;
     let wall_ms = measured.elapsed().as_secs_f64() * 1000.0;
     fs::write(out.join("timestamps.bin"), &bytes)?;
     let rows = core.timestamp_rows(&bytes);
@@ -75,10 +93,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(
         out.join("measurements.json"),
         serde_json::to_string_pretty(
-            &json!({"singleInFlight":single_in_flight,"schema":1,"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.1","startupMs":startup,"warmup":warmup,"frames":frames,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
+            &json!({"singleInFlight":single_in_flight,"schema":1,"recipe":recipe,"tier":tier,"grid":core.grid,"dispatchesPerStep":core.dispatches_per_step(),"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.1","startupMs":startup,"warmup":warmup,"frames":frames,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
         )?,
     )?;
-    if frames > 2 {
+    if frames > 2 && !args.iter().any(|arg| arg == "--no-image") {
         core.reset();
         for _ in 0..480 {
             core.frame(None, true, false, None);
@@ -89,8 +107,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         core.frame(None, false, true, None);
         let image = core.copy_image();
         let pixels = read(&core.device, &image, u64::from(WIDTH * HEIGHT * 4))?;
-        let mut encoder =
-            png::Encoder::new(fs::File::create(out.join("bois-8s.png"))?, WIDTH, HEIGHT);
+        let mut encoder = png::Encoder::new(
+            fs::File::create(out.join(format!("{recipe}-8s.png")))?,
+            WIDTH,
+            HEIGHT,
+        );
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.write_header()?.write_image_data(&pixels)?;
@@ -99,7 +120,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     core.dispose();
     core.dispose();
     println!(
-        "S1 native: {frames} samples after {warmup} warmup; startup {startup:.2} ms -> {}",
+        "Flame native: {frames} samples after {warmup} warmup; startup {startup:.2} ms -> {}",
         out.display()
     );
     Ok(())

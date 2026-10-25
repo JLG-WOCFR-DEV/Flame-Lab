@@ -43,7 +43,7 @@
     "notices:check": "node scripts/check-third-party-notices.mjs",
     "validate:static": "npm run desktop:check && npm run scope:check",
     "core:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-render.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-tools.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-quality.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-obstacles.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-persistence.mjs",
-    "validate:project": "npm run typecheck && npm run core:check && npm run app:check && npm run fire-audio:behavior && npm run validate:static && npm run package:check && npm run docs:check && npm run notices:check && npm run integrity:behavior",
+    "validate:project": "npm run typecheck && npm run core:check && npm run rust:check && npm run app:check && npm run fire-audio:behavior && npm run validate:static && npm run package:check && npm run docs:check && npm run notices:check && npm run integrity:behavior",
     "integrity:write": "node scripts/generate-manifest.mjs",
     "integrity:check": "node scripts/check-manifest.mjs",
     "integrity:behavior": "node scripts/test-manifest.mjs",
@@ -73,7 +73,10 @@
     "s1:startup": "node scripts/s1/startup.mjs",
     "s1:qualify": "node scripts/s1/qualification.mjs",
     "s1:qualify:report": "node scripts/s1/qualification-report.mjs",
-    "s1:nonce:check": "node scripts/s1/test-nonce.mjs"
+    "s1:nonce:check": "node scripts/s1/test-nonce.mjs",
+    "rust:export": "node scripts/rust/export.mjs",
+    "rust:check": "node scripts/rust/export.mjs --check && node scripts/rust/cargo.mjs fmt --all -- --check && node scripts/rust/cargo.mjs test --workspace --locked && node scripts/rust/cargo.mjs clippy --workspace --all-targets --locked -- -D warnings && node scripts/rust/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown --locked -- -D warnings",
+    "rust:gpu": "node scripts/rust/gpu.mjs"
   },
   "dependencies": {
     "react": "19.2.8",

@@ -1,4 +1,4 @@
-// Direct port of Flame Core v2. Inputs are frozen Bois M recipe data, not tuning.
+// Direct visual port of Flame Core v2. Domain constants supplied by pipeline::shader_sources.
 struct Params {
  clock:vec4f, k0:vec4f, k1:vec4f, k2:vec4f, f0:vec4f, f1:vec4f, wind:vec4f,
  r0:vec4f, r1:vec4f, r2:vec4f, r3:vec4f, light_dir:vec4f, light_color:vec4f,
@@ -6,9 +6,6 @@ struct Params {
  viewport:vec4f, background:vec4f, boundary:vec4f, brushes:array<vec4f,40>,
 }
 @group(0) @binding(0) var<uniform> u:Params;
-const D=vec3i(64,128,64);
-const SIZE=vec3f(0.9,1.8,0.9);
-const ORIGIN=vec3f(-0.45,0.0,-0.45);
 fn coord(i:u32,d:vec3i)->vec3i {return vec3i(vec3u(i%u32(d.x),(i/u32(d.x))%u32(d.y),i/u32(d.x*d.y)));}
 fn uvw(c:vec3i)->vec3f {return (vec3f(c)+0.5)/vec3f(D);}
 fn world(v:vec3f)->vec3f {return ORIGIN+v*SIZE;}
@@ -23,3 +20,5 @@ fn brush_weight(slot:u32,p:vec3f)->f32 {
  if brush_info.y>1.5 {let q=abs(pa)-b.xyz;dist=length(max(q,vec3f(0)))+min(max(q.x,max(q.y,q.z)),0.0)-a.w;}
  return 1.0-smoothstep(-b.w*0.5,b.w*0.5,dist);
 }
+
+fn invocation_index(id:vec3u)->u32 {return id.x+id.y*4194240u;}

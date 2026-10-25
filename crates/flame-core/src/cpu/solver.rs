@@ -1,0 +1,403 @@
+//! Independent pass-by-pass mirror of sim.wgsl / FlameSolver.ts.
+//! Arithmetic uses f64; every RGBA16F and R32F store rounds like the GPU field.
+use super::{brushes, coord, hierarchy, ix, number, smoothstep, v_cycle};
+use crate::{
+    grid::Grid,
+    recipe::{Brush, Recipe},
+    sim::SIMULATION_DT,
+};
+type V3 = [f64; 3];
+pub type V4 = [f64; 4];
+fn add(a: V3, b: V3) -> V3 {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+fn sub(a: V3, b: V3) -> V3 {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn mul(a: V3, b: f64) -> V3 {
+    a.map(|v| v * b)
+}
+fn xyz(a: V4) -> V3 {
+    [a[0], a[1], a[2]]
+}
+fn length(a: V3) -> f64 {
+    a.iter().map(|v| v * v).sum::<f64>().sqrt()
+}
+fn cross(a: V3, b: V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+pub fn half_store(v: V4) -> V4 {
+    v.map(|x| half::f16::from_f32(x as f32).to_f64())
+}
+fn sample(data: &[V4], d: [usize; 3], uv: V3, repeat: bool) -> V4 {
+    let p = std::array::from_fn::<_, 3, _>(|a| uv[a] * d[a] as f64 - 0.5);
+    let base = p.map(|v| v.floor() as i64);
+    let f = p.map(|v| v - v.floor());
+    let mut taps = [[0.0; 4]; 8];
+    for (o, tap) in taps.iter_mut().enumerate() {
+        let c = std::array::from_fn(|a| {
+            let raw = base[a] + ((o >> a) & 1) as i64;
+            if repeat {
+                raw.rem_euclid(d[a] as i64) as usize
+            } else {
+                raw.clamp(0, d[a] as i64 - 1) as usize
+            }
+        });
+        *tap = data[ix(d, c)];
+    }
+    let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
+    std::array::from_fn(|a| {
+        mix(
+            mix(
+                mix(taps[0][a], taps[1][a], f[0]),
+                mix(taps[2][a], taps[3][a], f[0]),
+                f[1],
+            ),
+            mix(
+                mix(taps[4][a], taps[5][a], f[0]),
+                mix(taps[6][a], taps[7][a], f[0]),
+                f[1],
+            ),
+            f[2],
+        )
+    })
+}
+fn neighbour(d: [usize; 3], c: [usize; 3], axis: usize, dir: i32) -> ([usize; 3], bool) {
+    let raw = c[axis] as i32 + dir;
+    let mut n = c;
+    n[axis] = raw.clamp(0, d[axis] as i32 - 1) as usize;
+    (n, raw != n[axis] as i32)
+}
+fn packed_weight(slot: &[f32], p: V3) -> f64 {
+    if slot[2] < 0.5 {
+        return 0.0;
+    }
+    let shape = match slot[1] as u8 {
+        0 => crate::recipe::Shape::Sphere,
+        1 => crate::recipe::Shape::Capsule,
+        _ => crate::recipe::Shape::Box,
+    };
+    let a = std::array::from_fn(|i| f64::from(slot[4 + i]));
+    let b = std::array::from_fn(|i| f64::from(slot[8 + i]));
+    let soft = f64::from(slot[11]);
+    1.0 - smoothstep(
+        -soft / 2.0,
+        soft / 2.0,
+        brushes::distance(shape, a, b, f64::from(slot[7]), p),
+    )
+}
+pub struct Solver {
+    pub grid: Grid,
+    pub recipe: Recipe,
+    pub scalars: Vec<V4>,
+    pub velocity: Vec<V4>,
+    pub pressure: Vec<super::Level>,
+    pub mask: Vec<u8>,
+    noise: Vec<V4>,
+    pub steps: u32,
+    tools: Vec<Brush>,
+}
+impl Solver {
+    pub fn new(recipe: Recipe, grid: Grid) -> Self {
+        let mask = brushes::rasterize(&grid, &recipe.solids);
+        let solid = mask
+            .iter()
+            .map(|v| if *v > 127 { 1.0 } else { 0.0 })
+            .collect::<Vec<_>>();
+        let pressure = hierarchy(grid.dims.map(|v| v as usize), &solid);
+        let n = grid.cell_count;
+        let noise = super::noise_volume()
+            .chunks_exact(4)
+            .map(|v| std::array::from_fn(|i| f64::from(v[i]) / 255.0))
+            .collect();
+        Self {
+            grid,
+            recipe,
+            mask,
+            pressure,
+            noise,
+            scalars: vec![[0.0; 4]; n],
+            velocity: vec![[0.0; 4]; n],
+            steps: 0,
+            tools: vec![],
+        }
+    }
+    pub fn set_tool_brushes(&mut self, tools: &[Brush]) {
+        self.tools = tools
+            .iter()
+            .take(8 - self.recipe.brushes.len())
+            .cloned()
+            .collect();
+    }
+    pub fn set_obstacle_mask(&mut self, mask: &[u8]) {
+        assert!(mask.is_empty() || mask.len() == self.grid.cell_count);
+        self.mask = brushes::rasterize(&self.grid, &self.recipe.solids);
+        for (a, b) in self.mask.iter_mut().zip(mask) {
+            *a = (*a).max(*b);
+        }
+        let solid = self
+            .mask
+            .iter()
+            .map(|v| if *v > 127 { 1.0 } else { 0.0 })
+            .collect::<Vec<_>>();
+        let hierarchy = hierarchy(self.grid.dims.map(|v| v as usize), &solid);
+        for (a, b) in self.pressure.iter_mut().zip(hierarchy) {
+            a.solid = b.solid;
+        }
+    }
+    pub fn reset(&mut self) {
+        self.scalars.fill([0.0; 4]);
+        self.velocity.fill([0.0; 4]);
+        for l in &mut self.pressure {
+            l.a.fill(0.0);
+            l.b.fill(0.0);
+            l.rhs.fill(0.0);
+        }
+        self.steps = 0;
+    }
+    pub fn step(&mut self) {
+        let d = self.grid.dims.map(|v| v as usize);
+        let n = self.grid.cell_count;
+        let h = self.grid.cell_size as f32 as f64;
+        let size = self.grid.world_size.map(|v| v as f32 as f64);
+        let origin = self.grid.origin().map(|v| v as f32 as f64);
+        let dt = SIMULATION_DT as f32 as f64;
+        let time = (self.steps as f32 * SIMULATION_DT as f32) as f64;
+        let flags = self.recipe.boundary.flags();
+        let solid = &self.pressure[0].solid;
+        let mask = self
+            .mask
+            .iter()
+            .map(|v| [f64::from(*v) / 255.0, 0.0, 0.0, 0.0])
+            .collect::<Vec<_>>();
+        let uv = |c: [usize; 3]| std::array::from_fn(|a| (c[a] as f64 + 0.5) / d[a] as f64);
+        let world = |uv: V3| std::array::from_fn(|a| origin[a] + uv[a] * size[a]);
+        let backtrace = |uv: V3| {
+            let v0 = xyz(sample(&self.velocity, d, uv, false));
+            let mid = std::array::from_fn(|a| uv[a] - v0[a] / size[a] * dt * 0.5);
+            let v1 = xyz(sample(&self.velocity, d, mid, false));
+            let back = std::array::from_fn(|a| uv[a] - v1[a] / size[a] * dt);
+            if sample(&mask, d, back, false)[0] > 0.5 {
+                uv
+            } else {
+                back
+            }
+        };
+        let inside = |back: V3| {
+            let margin = 0.5 / *d.iter().max().unwrap() as f64;
+            let side = back[0] < -margin
+                || back[0] > 1.0 + margin
+                || back[2] < -margin
+                || back[2] > 1.0 + margin;
+            1.0 - (if side { flags[1] } else { 0.0 }).max(if back[1] > 1.0 + margin {
+                flags[0]
+            } else {
+                0.0
+            })
+        };
+        // curl, RK2 transport, bounded MacCormack.
+        let curl: Vec<V4> = (0..n)
+            .map(|i| {
+                let c = coord(d, i);
+                let diff = |a| {
+                    sub(
+                        xyz(self.velocity[ix(d, neighbour(d, c, a, 1).0)]),
+                        xyz(self.velocity[ix(d, neighbour(d, c, a, -1).0)]),
+                    )
+                };
+                let dx = mul(diff(0), 0.5 / h);
+                let dy = mul(diff(1), 0.5 / h);
+                let dz = mul(diff(2), 0.5 / h);
+                let w = [dy[2] - dz[1], dz[0] - dx[2], dx[1] - dy[0]];
+                half_store([w[0], w[1], w[2], length(w)])
+            })
+            .collect();
+        let advected: Vec<V4> = (0..n)
+            .map(|i| {
+                let back = backtrace(uv(coord(d, i)));
+                half_store(sample(&self.scalars, d, back, false).map(|v| v * inside(back)))
+            })
+            .collect();
+        let corrected: Vec<V4> = (0..n)
+            .map(|i| {
+                let c = coord(d, i);
+                let v = uv(c);
+                let ahead = std::array::from_fn(|a| v[a] + self.velocity[i][a] / size[a] * dt);
+                let reversed = sample(&advected, d, ahead, false);
+                let back = backtrace(v);
+                let base = std::array::from_fn::<_, 3, _>(|a| {
+                    (back[a] * d[a] as f64 - 0.5).floor() as i32
+                });
+                let mut lo = [1e9_f64; 4];
+                let mut hi = [-1e9_f64; 4];
+                for o in 0..8 {
+                    let c = std::array::from_fn(|a| {
+                        (base[a] + ((o >> a) & 1)).clamp(0, d[a] as i32 - 1) as usize
+                    });
+                    let tap = self.scalars[ix(d, c)];
+                    for a in 0..4 {
+                        lo[a] = lo[a].min(tap[a]);
+                        hi[a] = hi[a].max(tap[a]);
+                    }
+                }
+                half_store(std::array::from_fn(|a| {
+                    (advected[i][a] + (self.scalars[i][a] - reversed[a]) * 0.5).clamp(lo[a], hi[a])
+                        * inside(back)
+                }))
+            })
+            .collect();
+        let mut all = self.recipe.brushes.clone();
+        all.extend(self.tools.clone());
+        let packed = brushes::pack(&all, SIMULATION_DT).unwrap();
+        let mut params = self.recipe.combustion.clone();
+        for (_, v) in params.as_object_mut().unwrap() {
+            *v = serde_json::json!(v.as_f64().unwrap() as f32 as f64);
+        }
+        // Source injection followed by the tested reaction mirror.
+        let scalars: Vec<V4> = (0..n)
+            .map(|i| {
+                let p = world(uv(coord(d, i)));
+                let mut s = corrected[i].map(|v| v.max(0.0));
+                let noise = sample(
+                    &self.noise,
+                    [64; 3],
+                    add(mul(p, 2.5), [0.0, -time * 1.7, 0.0]),
+                    true,
+                )[0] * 2.0
+                    - 1.0;
+                for slot in packed.chunks_exact(20) {
+                    let w = packed_weight(slot, p);
+                    let kind = slot[0];
+                    if kind < 0.5 {
+                        s[0] += f64::from(slot[16])
+                            * w
+                            * (1.0 + noise * f64::from(slot[3])).max(0.0)
+                            * dt;
+                    }
+                    if !(0.5..=2.5).contains(&kind) {
+                        s[1] = s[1].max(f64::from(slot[17]) * w);
+                    }
+                    if kind > 1.5 && kind < 2.5 {
+                        let q = (-f64::from(slot[18]) * w * dt).exp();
+                        s[0] *= q;
+                        s[1] *= q;
+                    }
+                }
+                half_store(super::react(s, &params, dt).map(|v| v * (1.0 - f64::from(solid[i]))))
+            })
+            .collect();
+        let f = |key| number(&self.recipe.flow, key) as f32 as f64;
+        let vel_b: Vec<V4> = (0..n)
+            .map(|i| {
+                let c = coord(d, i);
+                let p = world(uv(c));
+                let mut v = xyz(sample(&self.velocity, d, backtrace(uv(c)), false));
+                let s = scalars[i];
+                let hot = smoothstep(0.15, 0.9, s[1]);
+                v[1] += (f("buoyancy") * s[1] - f("sootWeight") * s[2]) * dt;
+                let gradient = std::array::from_fn(|a| {
+                    curl[ix(d, neighbour(d, c, a, 1).0)][3]
+                        - curl[ix(d, neighbour(d, c, a, -1).0)][3]
+                });
+                let normal = mul(gradient, 1.0 / length(gradient).max(1e-5));
+                v = add(
+                    v,
+                    mul(
+                        cross(normal, xyz(curl[i])),
+                        f("vorticity") * h * (1.0 + f("vorticityFlameBoost") * hot) * dt,
+                    ),
+                );
+                let noise = sample(
+                    &self.noise,
+                    [64; 3],
+                    add(
+                        mul(p, f("turbulenceScale")),
+                        [0.0, -time * f("turbulenceRise") * f("turbulenceScale"), 0.0],
+                    ),
+                    true,
+                );
+                for a in 0..3 {
+                    v[a] += (noise[a] * 2.0 - 1.0) * f("turbulence") * hot * dt
+                        + self.recipe.flow["wind"][a].as_f64().unwrap() * dt;
+                }
+                for slot in packed.chunks_exact(20) {
+                    let w = packed_weight(slot, p);
+                    let kind = slot[0];
+                    let dir = std::array::from_fn::<_, 3, _>(|a| f64::from(slot[12 + a]));
+                    if kind < 0.5 && slot[15] > 0.0 {
+                        for a in 0..3 {
+                            v[a] += (dir[a] * f64::from(slot[15]) - v[a]) * w * f64::from(slot[19]);
+                        }
+                    }
+                    if kind > 0.5 && kind < 1.5 {
+                        v = add(v, mul(dir, f64::from(slot[18]) * w * dt));
+                    }
+                }
+                v = mul(v, (-f("drag") * dt).exp() * (1.0 - f64::from(solid[i])));
+                half_store([v[0], v[1], v[2], 0.0])
+            })
+            .collect();
+        let rhs: Vec<f32> = (0..n)
+            .map(|i| {
+                if solid[i] >= 0.999 {
+                    return 0.0;
+                }
+                let c = coord(d, i);
+                let side = |a, dir| {
+                    let (nc, out) = neighbour(d, c, a, dir);
+                    if out {
+                        if a == 1 && dir < 0 {
+                            -vel_b[i][a]
+                        } else {
+                            vel_b[i][a]
+                        }
+                    } else if solid[ix(d, nc)] > 0.5 {
+                        0.0
+                    } else {
+                        vel_b[ix(d, nc)][a]
+                    }
+                };
+                ((0..3).map(|a| side(a, 1) - side(a, -1)).sum::<f64>() / (2.0 * h)
+                    - number(&params, "expansion") * scalars[i][3]) as f32
+            })
+            .collect();
+        self.pressure[0].rhs = rhs;
+        v_cycle(&mut self.pressure, h, flags);
+        let pressure = &self.pressure[0];
+        let velocity = (0..n)
+            .map(|i| {
+                let c = coord(d, i);
+                let qc = f64::from(pressure.a[i]);
+                let side = |a, dir| {
+                    let (nc, out) = neighbour(d, c, a, dir);
+                    if out {
+                        qc * if a == 1 && dir < 0 {
+                            1.0
+                        } else {
+                            1.0 - 2.0 * flags[usize::from(a != 1)]
+                        }
+                    } else if pressure.solid[ix(d, nc)] > 0.5 {
+                        qc
+                    } else {
+                        f64::from(pressure.a[ix(d, nc)])
+                    }
+                };
+                let mut v = std::array::from_fn::<_, 3, _>(|a| {
+                    vel_b[i][a] - (side(a, 1) - side(a, -1)) / (2.0 * h)
+                });
+                if c[1] == 0 {
+                    v[1] = v[1].max(0.0);
+                }
+                v = mul(v, 1.0 - f64::from(pressure.solid[i]));
+                half_store([v[0], v[1], v[2], 0.0])
+            })
+            .collect();
+        self.scalars = scalars;
+        self.velocity = velocity;
+        self.steps += 1;
+    }
+}

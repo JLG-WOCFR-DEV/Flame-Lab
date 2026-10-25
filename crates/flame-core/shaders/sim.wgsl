@@ -17,26 +17,26 @@ fn backtrace(v:vec3f)->vec3f {
  return select(back,v,textureSampleLevel(mask,linear_s,back,0).r>0.5);
 }
 fn inside(back:vec3f)->f32 {
- let margin=0.5/128.0;
+ let margin=0.5/f32(max(D.x,max(D.y,D.z)));
  let side=back.x < -margin || back.x > 1.0+margin || back.z < -margin || back.z > 1.0+margin;
  return 1.0-max(select(0.0,u.boundary.y,side),select(0.0,u.boundary.x,back.y>1.0+margin));
 }
 @compute @workgroup_size(64) fn clear_v(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=524288u {return;} textureStore(out_v,coord(id.x,D),vec4f(0));
+ if invocation_index(id)>=CELL_COUNT {return;} textureStore(out_v,coord(invocation_index(id),D),vec4f(0));
 }
 @compute @workgroup_size(64) fn curl(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=524288u {return;}let q=coord(id.x,D);let ih=0.5/u.clock.z;
+ if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D);let ih=0.5/u.clock.z;
  let dx=(textureLoad(a,at(q+vec3i(1,0,0)),0)-textureLoad(a,at(q-vec3i(1,0,0)),0))*ih;
  let dy=(textureLoad(a,at(q+vec3i(0,1,0)),0)-textureLoad(a,at(q-vec3i(0,1,0)),0))*ih;
  let dz=(textureLoad(a,at(q+vec3i(0,0,1)),0)-textureLoad(a,at(q-vec3i(0,0,1)),0))*ih;
  let w=vec3f(dy.z-dz.y,dz.x-dx.z,dx.y-dy.x);textureStore(out_v,q,vec4f(w,length(w)));
 }
 @compute @workgroup_size(64) fn advect(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=524288u {return;}let q=coord(id.x,D);let back=backtrace(uvw(q));
+ if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D);let back=backtrace(uvw(q));
  textureStore(out_v,q,textureSampleLevel(b,linear_s,back,0)*inside(back));
 }
 @compute @workgroup_size(64) fn maccormack(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=524288u {return;}let q=coord(id.x,D);let v=uvw(q);
+ if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D);let v=uvw(q);
  let forward=textureLoad(c,q,0);let ahead=v+textureLoad(a,q,0).xyz/SIZE*u.clock.y;
  let corrected=forward+0.5*(textureLoad(b,q,0)-textureSampleLevel(c,linear_s,ahead,0));
  let back=backtrace(v);let base=vec3i(floor(back*vec3f(D)-0.5));
@@ -45,7 +45,7 @@ fn inside(back:vec3f)->f32 {
  textureStore(out_v,q,clamp(corrected,lo,hi)*inside(back));
 }
 @compute @workgroup_size(64) fn react(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=524288u {return;}let q=coord(id.x,D);let p=world(uvw(q));let s=textureLoad(b,q,0);let dt=u.clock.y;
+ if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D);let p=world(uvw(q));let s=textureLoad(b,q,0);let dt=u.clock.y;
  var fuel=max(s.x,0.0);var heat=max(s.y,0.0);var soot=max(s.z,0.0);
  let flicker_noise=textureSampleLevel(noise,repeat_s,p*2.5+vec3f(0,-u.clock.x*1.7,0),0).x*2.0-1.0;
  for(var slot=0u;slot<8u;slot++){
@@ -63,7 +63,7 @@ fn inside(back:vec3f)->f32 {
  textureStore(out_v,q,vec4f(min(fuel,4.0),min(heat,4.0),min(soot,4.0),reaction)*(1.0-textureLoad(solid,q,0).r));
 }
 @compute @workgroup_size(64) fn velocity(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=524288u {return;}let q=coord(id.x,D);let vuvw=uvw(q);let p=world(vuvw);let dt=u.clock.y;
+ if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D);let vuvw=uvw(q);let p=world(vuvw);let dt=u.clock.y;
  var v=textureSampleLevel(a,linear_s,backtrace(vuvw),0).xyz;let s=textureLoad(b,q,0);let hot=smoothstep(0.15,0.9,s.y);
  v.y+=(u.f0.y*s.y-u.f0.z*s.z)*dt;
  let w=textureLoad(c,q,0);
@@ -87,7 +87,7 @@ fn div_side(q:vec3i,axis:u32,dir:i32)->f32 {
  return select(textureLoad(a,nc,0)[axis],0.0,textureLoad(solid,nc,0).r>0.5);
 }
 @compute @workgroup_size(64) fn divergence(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=524288u {return;}let q=coord(id.x,D);var div=0.0;
+ if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D);var div=0.0;
  for(var axis=0u;axis<3u;axis++){div+=div_side(q,axis,1)-div_side(q,axis,-1);}
  let rhs=div/(2.0*u.clock.z)-u.f0.x*textureLoad(b,q,0).w;
  textureStore(out_s,q,vec4f(select(rhs,0.0,textureLoad(solid,q,0).r>=0.999),0,0,0));
@@ -98,7 +98,7 @@ fn pressure_side(q:vec3i,axis:u32,dir:i32)->f32 {
  return select(textureLoad(b,nc,0).r,qc,textureLoad(solid,nc,0).r>0.5);
 }
 @compute @workgroup_size(64) fn project(@builtin(global_invocation_id) id:vec3u) {
- if id.x>=524288u {return;}let q=coord(id.x,D);var g=vec3f(0);
+ if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D);var g=vec3f(0);
  for(var axis=0u;axis<3u;axis++){g[axis]=(pressure_side(q,axis,1)-pressure_side(q,axis,-1))/(2.0*u.clock.z);}
  var v=textureLoad(a,q,0).xyz-g;if q.y==0 {v.y=max(v.y,0.0);}
  textureStore(out_v,q,vec4f(v*(1.0-textureLoad(solid,q,0).r),0));

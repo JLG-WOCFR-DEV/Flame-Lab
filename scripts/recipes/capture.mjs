@@ -139,9 +139,13 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
         await page.goto(run.url);
         await page.bringToFront();
         await page.waitForFunction(() => window.__FLAME_CORE__ && window.__FLAME_TRACE__, null, { timeout: 120000 });
+        const instantiatedEngine = await page.evaluate(() => window.__FLAME_CORE__.engineId);
+        assert.equal(instantiatedEngine, engine ?? 'tsl', 'Le moteur instancié diffère du moteur demandé.');
+        run.engine = instantiatedEngine;
         await page.addStyleTag({ content: HIDE_UI });
         run.conditions = await page.evaluate(() => ({ ...window.__FLAME_TRACE__.conditions,
           visibility: document.visibilityState, viewport: [innerWidth, innerHeight, devicePixelRatio] }));
+        assert.equal(run.conditions.engine, run.engine, 'La trace doit identifier la même instance.');
         assert.equal(run.conditions.freeze, true); assert.equal(run.conditions.gpuRequested, false);
         assert.deepEqual(run.conditions.viewport, [1280, 900, 1]); assert.equal(run.conditions.visibility, 'visible');
         await page.evaluate(installClock, { camera: RECIPES[id].camera, regression: regression ? C25 : null });

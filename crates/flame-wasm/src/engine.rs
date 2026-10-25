@@ -1,5 +1,6 @@
 //! Studio binding: all simulation/render work stays in Core; no frame readback.
-use crate::web::{done, error};
+use crate::web::{done, error, read};
+use flame_core::context::{MAX_FRAMES, SECTIONS, TIMESTAMP_STRIDE};
 use flame_core::{grid::Tier, sim::Core};
 use std::sync::{Arc, Mutex};
 use wasm_bindgen::prelude::*;
@@ -11,6 +12,7 @@ pub struct Engine {
     config: wgpu::SurfaceConfiguration,
     failure: Arc<Mutex<Option<String>>>,
     failure_event: js_sys::Promise,
+    trace: Option<Trace>,
 }
 impl Engine {
     fn core(&self) -> Result<&Core, JsValue> {
@@ -40,7 +42,20 @@ impl Engine {
         Ok(self.core()?.dispatches_per_step())
     }
     pub fn step(&mut self) -> Result<(), JsValue> {
-        self.core_mut()?.step();
+        self.core()?;
+        let writes = self.trace.as_mut().and_then(|t| {
+            let index = t.active?;
+            let frame = &mut t.frames[index as usize];
+            assert!(frame.steps < 2, "trace substep budget");
+            let q = MAX_FRAMES * 2 + index * 4 + frame.steps * 2;
+            frame.steps += 1;
+            Some(wgpu::ComputePassTimestampWrites {
+                query_set: &t.queries,
+                beginning_of_pass_write_index: Some(q),
+                end_of_pass_write_index: Some(q + 1),
+            })
+        });
+        self.core.as_mut().unwrap().step_with_timestamps(writes);
         Ok(())
     }
     pub fn reset(&mut self) -> Result<(), JsValue> {
@@ -120,9 +135,103 @@ impl Engine {
         };
         let view = texture.texture.create_view(&Default::default());
         let core = self.core.as_mut().unwrap();
-        core.frame(None, false, freeze, Some(&view));
+        let sample = self.trace.as_ref().and_then(|t| t.active);
+        if let Some(index) = sample {
+            let frame = &mut self.trace.as_mut().unwrap().frames[index as usize];
+            frame.temporal = !freeze && core.render.params().temporal_blend > 0.;
+            frame.occupancy = core.render.params().skip();
+            frame.scene = core.scene.is_some();
+            frame.rendered = true;
+        }
+        core.frame(sample, false, freeze, Some(&view));
         core.queue.present(texture);
         Ok(())
+    }
+    pub fn trace_supported(&self) -> Result<bool, JsValue> {
+        Ok(self
+            .core()?
+            .device
+            .features()
+            .contains(wgpu::Features::TIMESTAMP_QUERY))
+    }
+    pub fn trace_reset(&mut self) -> Result<(), JsValue> {
+        self.trace_end_frame()?;
+        self.trace = if self.trace_supported()? {
+            Some(Trace::new(&self.core()?.device))
+        } else {
+            None
+        };
+        Ok(())
+    }
+    pub fn trace_begin_frame(&mut self, index: u32) -> Result<(), JsValue> {
+        self.core()?;
+        let trace = self
+            .trace
+            .as_mut()
+            .ok_or_else(|| error("Fenêtre de trace absente"))?;
+        if index >= MAX_FRAMES || index as usize != trace.frames.len() || trace.active.is_some() {
+            return Err(error("Indice de trace invalide"));
+        }
+        trace.frames.push(TraceFrame::default());
+        trace.active = Some(index);
+        if let Some(scene) = &mut self.core.as_mut().unwrap().scene {
+            scene.queries = Some(trace.queries.clone());
+        }
+        Ok(())
+    }
+    pub fn trace_end_frame(&mut self) -> Result<(), JsValue> {
+        if let Some(trace) = &mut self.trace {
+            trace.active = None;
+        }
+        if let Some(scene) = &mut self.core_mut()?.scene {
+            scene.queries = None;
+        }
+        Ok(())
+    }
+    pub fn trace_cancel(&mut self) -> Result<(), JsValue> {
+        self.trace_end_frame()?;
+        self.trace = None;
+        Ok(())
+    }
+    pub fn trace_read(&mut self) -> Result<js_sys::Promise, JsValue> {
+        self.trace_end_frame()?;
+        let trace = self.trace.take();
+        let core = self.core()?;
+        let device = core.device.clone();
+        let queue = core.queue.clone();
+        let timestamps = core.timestamps.clone();
+        // No self/Core borrow across await; dispose and resize remain callable.
+        Ok(wasm_bindgen_futures::future_to_promise(async move {
+            let Some(trace) = trace else {
+                return Ok(JsValue::from_str("[]"));
+            };
+            let frames = trace.frames.len() as u32;
+            if frames == 0 {
+                return Ok(JsValue::from_str("[]"));
+            }
+            done(&queue).await?;
+            timestamps.resolve(&device, &queue, frames);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            encoder.resolve_query_set(&trace.queries, 0..MAX_FRAMES * 6, &trace.resolve, 0);
+            encoder.copy_buffer_to_buffer(
+                &trace.resolve,
+                0,
+                &trace.read,
+                0,
+                u64::from(MAX_FRAMES * 6 * 8),
+            );
+            queue.submit([encoder.finish()]);
+            let volume = read(
+                &timestamps.query_read,
+                u64::from(frames * TIMESTAMP_STRIDE * 8),
+            )
+            .await?;
+            let extra = read(&trace.read, u64::from(MAX_FRAMES * 6 * 8)).await?;
+            let ranges = trace
+                .ranges(&volume, &extra, queue.get_timestamp_period())
+                .map_err(error)?;
+            Ok(JsValue::from_str(&ranges.to_string()))
+        }))
     }
     pub fn finish(&self) -> Result<js_sys::Promise, JsValue> {
         // Never keep a wasm-bindgen borrow across await: ResizeObserver can run
@@ -138,6 +247,7 @@ impl Engine {
         }))
     }
     pub fn dispose(&mut self) {
+        self.trace.take();
         if let Some(mut core) = self.core.take() {
             core.dispose();
             core.device.destroy();
@@ -228,5 +338,111 @@ pub async fn create_engine(
         config,
         failure,
         failure_event,
+        trace: None,
     })
+}
+
+#[derive(Default)]
+struct TraceFrame {
+    steps: u32,
+    rendered: bool,
+    temporal: bool,
+    occupancy: bool,
+    scene: bool,
+}
+struct Trace {
+    queries: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    read: wgpu::Buffer,
+    active: Option<u32>,
+    frames: Vec<TraceFrame>,
+}
+impl Trace {
+    fn new(device: &wgpu::Device) -> Self {
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("C45 explicit trace"),
+                size: u64::from(MAX_FRAMES * 6 * 8),
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        Self {
+            queries: device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("C45 scene and two substeps"),
+                ty: wgpu::QueryType::Timestamp,
+                count: MAX_FRAMES * 6,
+            }),
+            resolve: buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
+            read: buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ),
+            active: None,
+            frames: Vec::with_capacity(MAX_FRAMES as usize),
+        }
+    }
+    fn ranges(
+        &self,
+        volume: &[u8],
+        extra: &[u8],
+        period: f32,
+    ) -> Result<serde_json::Value, String> {
+        let mut ranges = Vec::new();
+        for (index, frame) in self.frames.iter().enumerate() {
+            if !frame.rendered {
+                return Err("Image de trace sans rendu".into());
+            }
+            let mut add = |bytes: &[u8],
+                           offset: usize,
+                           section: &str,
+                           kind: &str|
+             -> Result<(), String> {
+                let tick = |i| u64::from_le_bytes(bytes[i * 8..i * 8 + 8].try_into().unwrap());
+                let (start, end) = (tick(offset), tick(offset + 1));
+                if start == 0 || end < start {
+                    return Err(format!("Timestamp invalide : {index}/{section}"));
+                }
+                ranges.push(serde_json::json!({"frameIndex":index,"uid":format!("{section}:{offset}:f{index}"),
+                    "section":section,"kind":kind,"startNs":((start as f64 * f64::from(period)) as u64).to_string(),
+                    "endNs":((end as f64 * f64::from(period)) as u64).to_string()}));
+                Ok(())
+            };
+            for step in 0..frame.steps {
+                add(
+                    extra,
+                    MAX_FRAMES as usize * 2 + index * 4 + step as usize * 2,
+                    "simulation",
+                    "compute",
+                )?;
+            }
+            if frame.scene {
+                add(extra, index * 2, "scene", "render")?;
+            }
+            for (section, name) in SECTIONS.iter().enumerate().skip(1) {
+                if (section <= 2 && !frame.occupancy) || (section == 5 && !frame.temporal) {
+                    continue;
+                }
+                let group = match section {
+                    1..=3 => "light",
+                    4 => "raymarch",
+                    5 => "temporal",
+                    6..=17 => "bloom",
+                    18 => "composition",
+                    _ => return Err(format!("Section inconnue : {name}")),
+                };
+                add(
+                    volume,
+                    index * TIMESTAMP_STRIDE as usize + section * 2,
+                    group,
+                    if section <= 3 { "compute" } else { "render" },
+                )?;
+            }
+        }
+        Ok(serde_json::Value::Array(ranges))
+    }
+}
+impl Drop for Trace {
+    fn drop(&mut self) {
+        self.queries.destroy();
+        self.resolve.destroy();
+        self.read.destroy();
+    }
 }

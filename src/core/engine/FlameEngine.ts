@@ -1,4 +1,6 @@
 /** Public CPU-facing contract. Implementations own their GPU lifecycle. */
+import type { EngineDiagnostics } from './diagnostics.ts';
+import type { EngineId } from './select.ts';
 import type * as THREE from 'three/webgpu';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { GridSpec, GridTier } from '../sim/gridSpec.ts';
@@ -63,6 +65,9 @@ export interface CoreOverrides {
 }
 
 export interface FlameEngine {
+  /** Optional bench identity/capability; populated from the implementation, never the query. */
+  readonly engineId?: EngineId;
+  readonly diagnostics?: EngineDiagnostics;
   readonly camera: THREE.PerspectiveCamera;
   readonly controls: OrbitControls;
   readonly scene: Pick<THREE.Scene, 'getObjectByName'>;

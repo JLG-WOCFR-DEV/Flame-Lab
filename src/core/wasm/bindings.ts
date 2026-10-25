@@ -4,6 +4,12 @@ import type { FlameRenderParams } from '../render/flameShading.ts';
 export interface NativeSettings { combustion: CombustionParams; flow: FlowParams; render: FlameRenderParams }
 /** wasm-bindgen ABI. Numeric accessors read CPU metadata, never GPU fields. */
 export interface NativeEngine {
+  trace_supported(): boolean;
+  trace_reset(): void;
+  trace_begin_frame(index: number): void;
+  trace_end_frame(): void;
+  trace_read(): Promise<string>;
+  trace_cancel(): void;
   settings(): string;
   simulation_time(): number;
   dispatches(): number;

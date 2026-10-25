@@ -264,6 +264,13 @@ impl Core {
     }
     /// Simulation only; explicit parity probes need no S1 render.
     pub fn step(&mut self) {
+        self.step_with_timestamps(None);
+    }
+    /// Optional pass writes only: identical step and submission, no diagnostic read.
+    pub fn step_with_timestamps(
+        &mut self,
+        timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
         assert!(!self.disposed);
         let dt = SIMULATION_DT as f32;
         self.queue.write_buffer(
@@ -277,7 +284,7 @@ impl Core {
             ]),
         );
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.dispatch_simulation(&mut encoder, None);
+        self.dispatch_simulation(&mut encoder, timestamps);
         self.queue.submit([encoder.finish()]);
         self.step_count += 1;
     }
@@ -298,10 +305,14 @@ impl Core {
             pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
         }
     }
-    fn dispatch_simulation(&self, encoder: &mut wgpu::CommandEncoder, query: Option<u32>) {
+    fn dispatch_simulation(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("simulation"),
-            timestamp_writes: query.map(|q| self.timestamps.compute_writes(q)),
+            timestamp_writes: timestamps,
         });
         let mut encode = |p: &Compute| {
             pass.set_pipeline(&p.pipeline);
@@ -435,7 +446,10 @@ impl Core {
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         if step {
-            self.dispatch_simulation(&mut encoder, base);
+            self.dispatch_simulation(
+                &mut encoder,
+                base.map(|q| self.timestamps.compute_writes(q)),
+            );
         }
         if let Some(scene) = &mut self.scene {
             scene

@@ -21,6 +21,7 @@ export const MAX_SUBSTEPS = 2;
 
 import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, ToolAim } from '../engine/FlameEngine.ts';
 import { loadWasm } from 'virtual:flame-wasm';
+import type { EngineDiagnostics, DiagnosticRange } from '../engine/diagnostics.ts';
 import type { NativeEngine, NativeSettings } from './bindings.ts';
 import { snapshotProps } from './props.ts';
 
@@ -34,6 +35,20 @@ const IDLE_FORWARD: Vec3 = [0, 0, -1];
 let instanceSequence = 0;
 
 export class WasmFlameEngine implements FlameEngine {
+  readonly engineId = 'wasm' as const;
+  private tracePixelRatio?: number;
+  /** The bench explicitly opts in; the normal studio never opens a trace. */
+  get diagnostics(): EngineDiagnostics {
+    return {
+      supported: this.native.trace_supported(),
+      reset: () => this.native.trace_reset(),
+      beginFrame: index => this.native.trace_begin_frame(index),
+      endFrame: () => this.native.trace_end_frame(),
+      read: async () => JSON.parse(await this.native.trace_read()) as DiagnosticRange[],
+      resize: (_width, _height, dpr) => { this.tracePixelRatio = dpr; this.resize(); },
+      dispose: () => { this.native.trace_cancel(); this.tracePixelRatio = undefined; },
+    };
+  }
   private readonly native: NativeEngine;
   private animation = 0;
   private readonly options: FlameCoreOptions;
@@ -503,7 +518,7 @@ export class WasmFlameEngine implements FlameEngine {
   private resize(): void {
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
-    const ratio = Math.min(window.devicePixelRatio || 1, this.options.maxPixelRatio ?? 1.5);
+    const ratio = this.tracePixelRatio ?? Math.min(window.devicePixelRatio || 1, this.options.maxPixelRatio ?? 1.5);
     this.canvas.width = Math.max(1, Math.floor(width * ratio));
     this.canvas.height = Math.max(1, Math.floor(height * ratio));
     this.native.resize(this.canvas.width, this.canvas.height);

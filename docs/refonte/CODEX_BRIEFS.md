@@ -938,6 +938,70 @@ Le meilleur candidat, robuste avec le look le plus proche, est aussi mesuré en 
 
 **Sortie.** Outillage testé, rapports de contrôle nul, de parité et de robustesse, journal avec commandes, horaires et limites (quatre ou huit membres ne donnent pas d'intervalle de confiance). Verrou GPU tenu ; serveurs Portly arrêtés.
 
+## Lot C48 — Stabilisateurs de simulation : vorticité ciblée, viscosité, couches éponges
+
+**Accord utilisateur (25/10, en chat).** « Oui : prépare le brief C48 (vorticité gatée, viscosité du gaz chaud, couches éponges), à évaluer avec le banc d'ensembles de C47 une fois fusionné. »
+
+**Prérequis.** C47 fusionné dans `refonte/p0-socle`. Ce lot part de cette base et réutilise son banc d'ensembles (`recipes:ensemble`, règle et seuils de C47 inchangés).
+
+**But.** C46 a montré que le Bois est chaotique, et que le confinement de vorticité porte l'essentiel de cette sensibilité. Ce lot ajoute trois stabilisateurs, **désactivés par défaut**, aux deux moteurs (TSL et WGSL), puis les évalue sur des ensembles de trajectoires. Les idées viennent du dépôt [procedural-fire](https://github.com/Leonxlnx/procedural-fire) (MIT, commit `95ab0a9`, `src/sim.js`). Elles sont **réimplémentées** dans nos unités visuelles, sans copie de code. Si un extrait est repris, ajouter la notice MIT à `THIRD_PARTY_NOTICES.md`. Les effets restent **visuels** : ni viscosité ni éponge ne valident un comportement physique. Ce lot outille et propose ; il n'applique aucun réglage aux recettes et ne bascule pas le moteur par défaut.
+
+**Fichiers.**
+- **TS** : `src/core/sim/FlameSolver.ts` (`FlowParams`, `DEFAULT_FLOW`, passes vitesse et réaction) et nouveau `src/core/sim/stabilizers.ts` (formules pures, testables hors GPU).
+- **Persistance** : `src/core/persistence/sceneDocument.ts` (bornes des nouvelles clés, optionnelles en v1), et les tests de schéma et de corruption associés.
+- **Rust** : `crates/flame-core/src/{recipe.rs,cpu/solver.rs}`, `crates/flame-core/shaders/{common.wgsl,sim.wgsl}`, `crates/flame-core/tests/**`.
+- **Scripts et docs** : exports `scripts/rust/**` (régénérés), `scripts/test-core-sim.mjs`, `docs/refonte/journal/C48.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
+- **Interdits** : `src/core/presets.ts` (aucun réglage appliqué), `baselines/**`, le rendu (TSL et WGSL), `src/app/**` (aucune exposition dans l'interface ; si un test de couverture l'exige, déclarer les clés comme non exposées sans les afficher), `electron/**`, les règles et tolérances de C44 et C47.
+
+**Stabilisateurs** (nouvelles clés de `FlowParams` ; défauts neutres) :
+1. **Vorticité ciblée.** Le confinement actuel est multiplié par une porte g ∈ [0, 1].
+   - Bande de chaleur : `confinementHeatMin` et `confinementHeatMax` (smoothstep sur `heat`). Inactive si max ≤ min, ce qui est le défaut.
+   - Proximité des sources : `confinementSourceCut` ∈ [0, 1], g ×= 1 − cut · w, où w est le poids de brosse combustible maximal de la cellule. Défaut 0.
+   - Rampe au sol : `confinementFloor` (m), smoothstep de 0 à cette hauteur au-dessus du bas du domaine. Défaut 0, inactif.
+   - Pas de porte d'âge du gaz : elle demanderait un champ supplémentaire, hors périmètre.
+2. **Viscosité du gaz chaud.** Laplacien explicite à 7 points de la vitesse advectée, ajouté dans la passe vitesse.
+   - ν = `viscosity` · (1 + `viscosityHeat` · heat) en m²/s.
+   - Nombre de diffusion ν·dt/h² plafonné à 0,15 (< 1/6).
+   - Voisins hors domaine : bornage comme `at()` ; voisins solides : vitesse nulle.
+   - Défauts 0.
+3. **Couches éponges.**
+   - Côtés (`spongeSide`, 1/s) : la vitesse horizontale relaxe vers le vent ambiant sur `spongeCells` cellules, avec une rampe smoothstep.
+   - Haut (`spongeTop`, 1/s) : la suie s'atténue sur les `2 · spongeCells` dernières cellules, dans la passe réaction.
+   - Taux par seconde, indépendants du pas.
+   - Défauts : 0 pour les deux taux, 5 cellules.
+
+Contraintes : au plus 4 storage textures par passe ; aucun readback ; aucune allocation par pas ; uniformes recalculés uniquement par `syncUniforms` et `uniforms()` Rust (nouveau vec4 dans le paquet, en miroir exact de `common.wgsl`).
+
+**Miroirs et tests.**
+- Formules pures dans `stabilizers.ts` (porte, ν plafonné, relaxation éponge), testées dans `test-core-sim.mjs`.
+- Miroir Rust dans `cpu/solver.rs` et test `gpu_parity` sur petits domaines, avec chaque stabilisateur actif seul puis tous ensemble. Budgets C40 inchangés.
+- `rust:export` prouve que TS et Rust partagent les formules et les défauts.
+- Valeurs non finies : arrêt du lot.
+
+**Neutralité des défauts.**
+- Avec les défauts, `recipes:check` TSL contre les références C46 doit passer pour Bougie, Lance et Fumée.
+- Bois, Torche et Brasier étant chaotiques, un écart d'un ulp de compilation peut changer leur trajectoire. Ils se jugent par la règle d'ensemble de C47 : TSL après C48 contre TSL avant C48, ensemble S1. Un échec de cette neutralité arrête le lot.
+- Les références ne sont pas renouvelées.
+
+**Évaluation** (ensembles S1 de C47, surcharges en mémoire par `applyOverrides`, Bois, Torche et Brasier en TSL). Candidats figés avant mesure :
+
+| Candidat | Réglages |
+| --- | --- |
+| A | `confinementHeatMin` 0,3, `confinementHeatMax` 1,2, `confinementSourceCut` 1, `confinementFloor` 0,05 |
+| B | `viscosity` 2e-4, `viscosityHeat` 2 |
+| C | `spongeSide` 6, `spongeTop` 3 |
+| D | A + B + C |
+
+Pour le Bois, ajouter le meilleur réglage de C47 combiné à D. Critères, avec les seuils de C47 :
+- **robustesse** : pour tous les membres, dérive d'aire chaude ≤ 0,25 et zéro image au plafond ;
+- **dispersion** : étendue de l'aire chaude tardive (40–60 s) de l'ensemble, comparée au nominal ;
+- **look** : à 8 s et 12 s, aire chaude médiane à ±10 % et sommet médian à ±8 px du nominal ;
+- **coût** : trace C17 appariée sur Bois M, candidat retenu contre défauts, GPU ≤ 1,03 × en médiane appariée.
+
+Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par la règle d'ensemble de C47. Planches à 12 s et 60 s.
+
+**Sortie.** Stabilisateurs testés dans les deux moteurs et neutres par défaut ; rapport d'évaluation par candidat et par recette ; proposition de réglages par recette, **non appliquée** (la décision et le renouvellement des références reviennent à l'utilisateur) ; journal avec commandes, horaires, limites (huit membres ne donnent pas d'intervalle de confiance) et rollback. Verrou GPU tenu, serveurs Portly arrêtés.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -1171,6 +1235,6 @@ Le meilleur candidat, robuste avec le look le plus proche, est aussi mesuré en 
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

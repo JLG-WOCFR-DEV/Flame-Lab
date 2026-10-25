@@ -285,6 +285,24 @@ test('C47 members perturb vorticity in memory, paired and interleaved, candidate
   }
 });
 
+test('C48 stabilizer candidates: frozen, any ensemble recipe, perturbation on the base vorticity', async () => {
+  const { STABILIZER_CANDIDATES, BOIS_STABILIZER_CANDIDATES, memberOverrides, candidateOverrides } = await import('./members.mjs');
+  const { DEFAULT_FLOW } = await import('../../src/core/sim/FlameSolver.ts');
+  assert.deepEqual(Object.keys(STABILIZER_CANDIDATES), ['c48-a', 'c48-b', 'c48-c', 'c48-d']);
+  assert.deepEqual(STABILIZER_CANDIDATES['c48-a'].flow, { confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05 });
+  assert.deepEqual(STABILIZER_CANDIDATES['c48-b'].flow, { viscosity: 2e-4, viscosityHeat: 2 });
+  assert.deepEqual(STABILIZER_CANDIDATES['c48-c'].flow, { spongeSide: 6, spongeTop: 3 });
+  assert.deepEqual(STABILIZER_CANDIDATES['c48-d'].flow, { ...STABILIZER_CANDIDATES['c48-a'].flow, ...STABILIZER_CANDIDATES['c48-b'].flow, ...STABILIZER_CANDIDATES['c48-c'].flow });
+  assert.equal(BOIS_STABILIZER_CANDIDATES['c48-d-vorticite-025'].flow.vorticity, 0.25);
+  for (const candidate of Object.values(STABILIZER_CANDIDATES)) for (const key of Object.keys(candidate.flow)) assert.ok(key in DEFAULT_FLOW, key);
+  assert.deepEqual(memberOverrides('torche', 'S1', 7, 'c48-d'), { flow: { ...STABILIZER_CANDIDATES['c48-d'].flow, vorticity: 1.01 } });
+  assert.deepEqual(memberOverrides('bois', 'S1', 0, 'c48-d-vorticite-025').flow.vorticity, 0.25 * 0.99);
+  assert.deepEqual(memberOverrides('brasier', 'S1', 0, 'c48-a').flow.confinementSourceCut, 1);
+  assert.throws(() => candidateOverrides('torche', 'c48-d-vorticite-025'));
+  assert.throws(() => candidateOverrides('brasier', 'vorticite-025'));
+  assert.deepEqual(candidateOverrides('bois', null), {});
+});
+
 test('C47 indicator rule: C44 tolerance or mutual containment, presence by majority', async () => {
   const { compareIndicator } = await import('./ensemble.mjs');
   const a = [100, 102, 98, 101, 99, 103, 97, 100];
@@ -319,6 +337,10 @@ test('C47 CLI keeps ensembles apart from check/baseline and Bois candidates on B
   const { options: ensembleOptions } = await import('./ensemble.mjs');
   assert.deepEqual(ensembleOptions(['capture', '--set', 'S1', '--engine', 'wasm', '--port', '5352', '--out', 'x']).ids, ['bois', 'torche', 'brasier']);
   assert.equal(ensembleOptions(['capture', '--set', 'S1', '--recipes', 'bois', '--candidate', 'vorticite-025', '--port', '5352', '--out', 'x']).candidate, 'vorticite-025');
+  assert.equal(ensembleOptions(['capture', '--set', 'S1', '--candidate', 'c48-d', '--port', '5352', '--out', 'x']).candidate, 'c48-d');
+  assert.equal(ensembleOptions(['robustness', '--nominal', 'a', '--compare', 'b', '--recipe', 'torche', '--out', 'x']).recipe, 'torche');
+  assert.throws(() => ensembleOptions(['robustness', '--nominal', 'a', '--compare', 'b', '--recipe', 'lance', '--out', 'x']));
+  assert.throws(() => ensembleOptions(['capture', '--set', 'S1', '--recipes', 'bois,torche', '--candidate', 'c48-d-vorticite-025', '--port', '5352', '--out', 'x']));
   for (const args of [['capture', '--out', 'x'], ['capture', '--set', 'S1', '--port', '5199', '--out', 'x'],
     ['capture', '--set', 'S1', '--recipes', 'lance', '--port', '5352', '--out', 'x'],
     ['capture', '--set', 'S1', '--candidate', 'vorticite-025', '--port', '5352', '--out', 'x'],

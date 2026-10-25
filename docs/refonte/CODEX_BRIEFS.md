@@ -888,6 +888,23 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 
 **Sortie.** Banc et trace utilisables par C44 et par `recipes:check --engine wasm`, journal avec la table des sections et les conditions, `validate:project` vert.
 
+## Lot C46 — Profondeur de scène TSL et nouvelles références
+
+**Accord utilisateur (25/10, en chat).** « Oui : ouvre le lot C46. Corrige la profondeur de scène TSL, régénère les références C37 avec le nouveau look, puis relance la parité wasm et analyse la divergence du Bois. »
+
+**But.** Corriger un défaut du rendu TSL trouvé par C44. Le matériau de la boîte de volume lit la profondeur de scène avec `scenePass.getViewZNode()`. Dans un maillage, le `TextureNode` de Three utilise par défaut les UV de la géométrie, donc ceux des faces de la boîte, et non la position à l'écran. Le raymarch est donc coupé par la profondeur d'un autre pixel. Résultat : des découpes horizontales nettes dans la fumée. Le WGSL de `flame-core` indexe déjà la profondeur en coordonnées écran. L'essai A/B de la branche `essai/profondeur-tsl` (`e91dcef`) montre que la correction ne déplace que l'aire de fumée, et qu'elle ramène la parité wasm de 2/6 à 3/6 recettes. Le look de référence change : les références C37 doivent être renouvelées. Ce lot corrige, mesure et documente. Il ne bascule pas le moteur par défaut.
+
+**Fichiers.** `src/core/render/FlameVolumeRenderer.ts` (échantillonnage de la profondeur seulement), `baselines/recipes/*.json` (régénérées par `recipes:baseline`), `docs/refonte/journal/C46.md`, `docs/refonte/journal/C34-closure.json` si la fermeture change, `MANIFEST.sha256`. Outils de diagnostic du Bois : uniquement sous `scripts/recipes/**`, ou hors dépôt dans `artifacts/`. **Interdits** : les kernels de simulation (TSL et WGSL), `crates/**`, `src/app/**`, `electron/**`, les tolérances de `scripts/recipes/parity.mjs`.
+
+**À faire.**
+1. Corriger la profondeur : `perspectiveDepthToViewZ(scenePass.getTextureNode('depth').sample(screenUV), cameraNear, cameraFar)`. Commenter la raison. `core:check`, `app:check`, `typecheck` et `build` restent verts.
+2. Contrôle avant renouvellement : `recipes:check --parity --engine tsl` contre les anciennes références. Seule l'aire de fumée doit sortir des seuils. Tout autre indicateur hors seuil arrête le lot.
+3. `recipes:baseline` (trois passages × six recettes) dans un dossier neuf, puis `recipes:check` TSL vert sur les nouvelles références. Le contrôle négatif C25 doit toujours **échouer** (code 1), en signalant croissance tardive et plafond. Les anciennes références restent consultables dans l'historique Git.
+4. Parité wasm : `recipes:check --parity --engine wasm` contre les nouvelles références, avec les tolérances C44 inchangées. Écrire le résultat tel quel.
+5. Divergence du Bois : établir où elle naît (premiers instants ou dérive cumulative), et si elle vient de la simulation ou du rendu, sans modifier les kernels. Exemples : comparer les séries TSL et wasm image par image, la sensibilité de TSL lui-même (passages successifs) et les écarts aux instants courts. Proposer, sans l'appliquer, ce qui pourrait la réduire.
+
+**Sortie.** Correction commitée, références renouvelées, rapports de parité TSL et wasm, analyse du Bois, journal avec les commandes et les limites. Verrou GPU tenu ; serveurs Portly arrêtés.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -1121,6 +1138,6 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

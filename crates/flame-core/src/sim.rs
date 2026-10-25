@@ -25,6 +25,7 @@ pub struct Core {
     output_format: wgpu::TextureFormat,
     accumulator: f64,
     pub render: crate::render::Render,
+    pub scene: Option<crate::scene::CoreScene>,
     owned: Vec<Field>,
     pressure: Vec<Pressure>,
     sim_uniform: wgpu::Buffer,
@@ -34,6 +35,8 @@ pub struct Core {
     pub step_count: u32,
     pub render_count: u32,
     disposed: bool,
+    tool_brushes: Vec<Brush>,
+    pressure_cycles: u32,
 }
 impl Core {
     pub fn new(
@@ -52,7 +55,15 @@ impl Core {
     ) -> Result<Self, String> {
         let recipe = recipe::get(id)?;
         let grid = recipe.grid(tier);
-        Self::with_grid(device, queue, output_format, recipe, grid)
+        let mut core = Self::with_grid(device, queue, output_format, recipe, grid)?;
+        core.scene = Some(crate::scene::CoreScene::new(
+            &core.device,
+            &core.queue,
+            id,
+            core.render.size(),
+        )?);
+        core.bind_scene()?;
+        Ok(core)
     }
     /// Explicit dimensions for the parity bench; validated before GPU allocation.
     pub fn with_grid(
@@ -147,6 +158,9 @@ impl Core {
             queue,
             scalars,
             render,
+            scene: None,
+            tool_brushes: Vec::new(),
+            pressure_cycles: 1,
             owned: vec![vel_b, scal_b, scal_c, curl, noise],
             pressure,
             sim_uniform,
@@ -162,7 +176,7 @@ impl Core {
         &self.recipe.id
     }
     pub fn dispatches_per_step(&self) -> usize {
-        self.simulation.len()
+        7 + (self.simulation.len() - 7) * self.pressure_cycles as usize
     }
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
         if self.disposed {
@@ -174,6 +188,7 @@ impl Core {
         let packed = crate::cpu::brushes::pack(&combined, SIMULATION_DT)?;
         self.queue
             .write_buffer(&self.sim_uniform, 22 * 16, bytemuck::cast_slice(&packed));
+        self.tool_brushes = tools.iter().take(room).cloned().collect();
         Ok(())
     }
     /// Structural upload, max-unioned with analytic recipe solids. Empty clears external obstacles.
@@ -213,7 +228,7 @@ impl Core {
             tier,
         )?;
         let [width, height] = self.render.size();
-        replacement.render.resize(&self.device, width, height)?;
+        replacement.resize(width, height)?;
         replacement
             .render
             .set_framing_offset(self.render.camera().framing_offset);
@@ -262,7 +277,7 @@ impl Core {
             ]),
         );
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.dispatch(&mut encoder, &self.simulation, "simulation", None);
+        self.dispatch_simulation(&mut encoder, None);
         self.queue.submit([encoder.finish()]);
         self.step_count += 1;
     }
@@ -282,6 +297,106 @@ impl Core {
             pass.set_bind_group(0, &p.group, &[]);
             pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
         }
+    }
+    fn dispatch_simulation(&self, encoder: &mut wgpu::CommandEncoder, query: Option<u32>) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("simulation"),
+            timestamp_writes: query.map(|q| self.timestamps.compute_writes(q)),
+        });
+        let mut encode = |p: &Compute| {
+            pass.set_pipeline(&p.pipeline);
+            pass.set_bind_group(0, &p.group, &[]);
+            pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
+        };
+        for p in &self.simulation[..6] {
+            encode(p);
+        }
+        for _ in 0..self.pressure_cycles {
+            for p in &self.simulation[6..self.simulation.len() - 1] {
+                encode(p);
+            }
+        }
+        encode(self.simulation.last().unwrap());
+    }
+    pub fn set_pressure_cycles(&mut self, cycles: u32) -> Result<(), String> {
+        if self.disposed || !(1..=2).contains(&cycles) {
+            return Err("Cycles invalides".into());
+        }
+        self.pressure_cycles = cycles;
+        Ok(())
+    }
+    /// CPU settings only; no field is downloaded by this accessor.
+    pub fn settings(&self) -> serde_json::Value {
+        serde_json::json!({"combustion":self.recipe.combustion,"flow":self.recipe.flow,"render":self.render.params()})
+    }
+    /// Raccordement des réglages du studio aux uniformes existants; aucun kernel changé.
+    pub fn set_simulation_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
+        if self.disposed {
+            return Err("Core détruit".into());
+        }
+        let mut next = self.recipe.clone();
+        let object = patch.as_object().ok_or("Surcharges invalides")?;
+        for (section, values) in object {
+            let target = match section.as_str() {
+                "combustion" => &mut next.combustion,
+                "flow" => &mut next.flow,
+                _ => return Err("Section inconnue".into()),
+            };
+            for (key, value) in values.as_object().ok_or("Surcharge objet requise")? {
+                if target.get(key).is_none() {
+                    return Err(format!("Paramètre inconnu: {key}"));
+                }
+                target[key] = value.clone();
+            }
+        }
+        next.validate()?;
+        let u = recipe::uniforms(&next, &self.grid);
+        self.queue
+            .write_buffer(&self.sim_uniform, 16, bytemuck::cast_slice(&u[4..28]));
+        self.recipe = next;
+        Ok(())
+    }
+    pub fn bind_scene(&mut self) -> Result<(), String> {
+        if let Some(scene) = &self.scene {
+            self.render
+                .set_scene_color(&self.device, Some(scene.pass.color_view()))?;
+            self.render
+                .set_scene_depth(&self.device, Some(scene.pass.depth_view()))?;
+        }
+        Ok(())
+    }
+    /// Complete neutral scene, including the floor/recipe props supplied by the host.
+    pub fn set_props(&mut self, props: &[crate::scene::PropMesh]) -> Result<(), String> {
+        if self.disposed {
+            return Err("Core détruit".into());
+        }
+        crate::scene::validate_props(props)?;
+        if self.scene.is_none() {
+            self.scene = Some(crate::scene::CoreScene::new(
+                &self.device,
+                &self.queue,
+                &self.recipe.id,
+                self.render.size(),
+            )?);
+            self.bind_scene()?;
+        }
+        self.scene.as_mut().unwrap().pass.set_props(props)
+    }
+    /// Web keeps this estimate in TS; native frames use C42's tested CPU mirror.
+    pub fn set_fire_light(&mut self, light: crate::scene::cpu::FireLight) -> Result<(), String> {
+        if light
+            .position
+            .iter()
+            .chain([&light.intensity])
+            .any(|v| !(*v as f32).is_finite())
+            || light.intensity < 0.
+        {
+            return Err("Lumière invalide".into());
+        }
+        if let Some(scene) = &mut self.scene {
+            scene.external_light = Some(light);
+        }
+        Ok(())
     }
     pub fn reset(&mut self) {
         assert!(!self.disposed);
@@ -320,7 +435,20 @@ impl Core {
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         if step {
-            self.dispatch(&mut encoder, &self.simulation, "simulation", base);
+            self.dispatch_simulation(&mut encoder, base);
+        }
+        if let Some(scene) = &mut self.scene {
+            scene
+                .encode(
+                    &mut encoder,
+                    self.render.camera(),
+                    self.render.params().light_direction,
+                    &self.recipe.brushes,
+                    &self.tool_brushes,
+                    f64::from(self.step_count) * SIMULATION_DT,
+                    query_frame,
+                )
+                .expect("validated scene inputs");
         }
         self.render.encode(
             &mut encoder,
@@ -373,6 +501,9 @@ impl Core {
             l.uniform.destroy();
         }
         self.sim_uniform.destroy();
+        if let Some(scene) = &mut self.scene {
+            scene.pass.dispose();
+        }
         self.render.dispose();
         self.timestamps.dispose();
         // The device can be shared by a replacement instance during reconfiguration.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { FireAudioPreferences, FireAudioStatus } from '../../shared/fireAudio.ts';
-import type { FlameCore } from '../../core/FlameCore.ts';
+import type { FlameEngine } from '../../core/engine/FlameEngine.ts';
 import type { StudioAudioAdapter } from './studioAudio.ts';
 import { audioSuppressed, loadPreferences, savePreferences } from './preferences.ts';
 
@@ -8,8 +8,8 @@ export function useStudioAudio(ready: boolean) {
   const [preferences, setPreferences] = useState(loadPreferences);
   const [status, setStatus] = useState<FireAudioStatus>(preferences.muted ? 'muted' : 'locked');
   const adapter = useRef<StudioAudioAdapter | null>(null);
-  const binding = useRef<{ core: FlameCore; detach?: () => void } | null>(null);
-  const connect = useRef<((core: FlameCore, audio: StudioAudioAdapter) => () => void) | null>(null);
+  const binding = useRef<{ core: FlameEngine; detach?: () => void } | null>(null);
+  const connect = useRef<((core: FlameEngine, audio: StudioAudioAdapter) => () => void) | null>(null);
   const pageHidden = useRef(false);
   // Browsers that require transient user activation only unlock audio inside
   // the gesture itself. Before the audio module is loaded, a gesture that
@@ -92,7 +92,7 @@ export function useStudioAudio(ready: boolean) {
   }, [preferences]);
   useEffect(() => { adapter.current?.tick(performance.now(), options().enabled); }, [ready]);
 
-  const attachCore = useCallback((core: FlameCore) => {
+  const attachCore = useCallback((core: FlameEngine) => {
     binding.current?.detach?.();
     const current = { core, detach: adapter.current && connect.current ? connect.current(core, adapter.current) : undefined };
     binding.current = current;

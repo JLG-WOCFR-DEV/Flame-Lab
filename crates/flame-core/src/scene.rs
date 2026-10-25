@@ -107,3 +107,6 @@ impl SceneCamera {
         })
     }
 }
+
+mod integration;
+pub use integration::CoreScene;

@@ -848,6 +848,11 @@ impl crate::sim::Core {
         self.render.pick_world(ndc)
     }
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
-        self.render.resize(&self.device, width, height)
+        self.render.resize(&self.device, width, height)?;
+        if let Some(scene) = &mut self.scene {
+            scene.pass.resize(width, height)?;
+            self.bind_scene()?;
+        }
+        Ok(())
     }
 }

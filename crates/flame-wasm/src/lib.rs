@@ -4,10 +4,10 @@ mod web {
     use flame_core::gpu::{Core, request_device};
     use std::sync::{Arc, Mutex};
     use wasm_bindgen::prelude::*;
-    fn error(e: impl std::fmt::Display) -> JsValue {
+    pub(super) fn error(e: impl std::fmt::Display) -> JsValue {
         JsValue::from_str(&e.to_string())
     }
-    async fn done(queue: &wgpu::Queue) -> Result<(), JsValue> {
+    pub(super) async fn done(queue: &wgpu::Queue) -> Result<(), JsValue> {
         let promise = js_sys::Promise::new(&mut |resolve, _reject| {
             let resolve = Arc::new(Mutex::new(resolve.clone()));
             queue.on_submitted_work_done(move || {
@@ -158,3 +158,8 @@ mod web {
 }
 #[cfg(target_arch = "wasm32")]
 pub use web::*;
+
+#[cfg(target_arch = "wasm32")]
+mod engine;
+#[cfg(target_arch = "wasm32")]
+pub use engine::*;

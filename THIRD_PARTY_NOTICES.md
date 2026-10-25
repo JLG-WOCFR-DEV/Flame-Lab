@@ -77,3 +77,29 @@ verrou, sous licence MIT ou Apache-2.0 ; auteur déclaré dans Cargo : Kathryn L
 Il sert uniquement à reproduire les stores IEEE binary16 des champs RGBA16F
 pour les miroirs et comparaisons ; aucun calcul du shader n'est changé par
 cette dépendance. Aucun nouveau paquet transitif ni téléchargement d'asset.
+
+## Passe de scène Rust / WGSL — C42
+
+`crates/flame-core/shaders/scene.wgsl`, `scene_display.wgsl` et
+`src/cpu/scene.rs` (dans cette crate) adaptent les équations de
+`MeshStandardNodeMaterial` : GGX, visibilité Smith corrélée, Fresnel Schlick,
+Lambert, compensation multi-diffusion et ACES de **Three.js r185 / 0.185.1**.
+La LUT DFG half-float 16 × 16 de `DFGLUT.js` est conservée dans
+`crates/flame-core/src/scene/reference.json`. La licence MIT intégrale ci-dessus
+s'applique à ces adaptations et données (Copyright © 2010-2026 three.js authors).
+Les géométries de recettes sont exportées des primitives Three du moteur TS ;
+les deux décors glTF gardent la provenance originale décrite plus haut.
+
+Le chargeur natif utilise **gltf 1.4.1** (MIT ou Apache-2.0), avec seulement les
+features `utils` et `names`, et **base64 0.22.1** (MIT ou Apache-2.0) pour les
+buffers embarqués. Ces deux dépendances directes sont épinglées exactement et
+exclues de wasm. Aucun codec d'image, chargeur réseau ou nouvel asset tiers.
+La résolution ajoute `gltf-json 1.4.1`, `gltf-derive 1.4.1` (MIT ou Apache-2.0),
+`inflections 1.1.1` (MIT), `byteorder 1.5.0` (MIT retenue parmi MIT/Unlicense)
+et `lazy_static 1.5.1` (MIT ou Apache-2.0). Leurs licences complètes sont fournies
+dans les paquets Cargo correspondants ; versions et checksums sont verrouillés
+dans `Cargo.lock`.
+
+Sources : [gltf-rs 1.4.1](https://docs.rs/gltf/1.4.1/gltf/),
+[base64 0.22.1](https://docs.rs/base64/0.22.1/base64/),
+[éclairage Three r185](https://github.com/mrdoob/three.js/tree/r185/src/nodes/functions).

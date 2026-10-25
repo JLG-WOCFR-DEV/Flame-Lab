@@ -5,6 +5,8 @@ pub mod gpu;
 pub mod grid;
 pub mod pipeline;
 pub mod recipe;
-mod s1_render;
+pub mod render;
+#[path = "cpu/render.rs"]
+pub mod render_cpu;
 pub mod scene;
 pub mod sim;

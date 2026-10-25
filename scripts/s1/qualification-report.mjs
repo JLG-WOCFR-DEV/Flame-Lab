@@ -16,7 +16,7 @@ function union(ranges){
 }
 function rows(d){
  if(d.engine==='tsl')return d.rowsMs;
- return Array.from({length:d.frames},(_,f)=>{const rs=Array.from({length:6},(_,s)=>d.ticks.slice(f*32+s*2,f*32+s*2+2));return [union(rs.slice(0,1)),union(rs.slice(1,4)),union(rs.slice(4)),union(rs)].map(n=>n*(d.timestampPeriodNs??1));});
+ return Array.from({length:d.frames},(_,f)=>{const rs=Array.from({length:d.sections.length},(_,s)=>d.ticks.slice(f*(d.timestampStride??32)+s*2,f*(d.timestampStride??32)+s*2+2));return [union(rs.slice(0,1)),union(rs.slice(1,4)),union(rs.slice(4)),union(rs)].map(n=>n*(d.timestampPeriodNs??1));});
 }
 const files=(await readdir(dir)).filter(n=>/^\d+-(cold|warm)-(tsl|wasm).json$/.test(n));
 if(files.length!==40)throw new Error(`Expected 40 runs, got ${files.length}`);
@@ -41,7 +41,7 @@ const gpuRuns=runs.filter(r=>r.gpu).map(r=>{
 const gpuPairs=Array.from({length:10},(_,pair)=>{const a=gpuRuns.find(r=>r.pair===pair&&r.engine==='tsl'),b=gpuRuns.find(r=>r.pair===pair&&r.engine==='wasm');return{pair,tsl:a.sections[3].median,wasm:b.sections[3].median,deltaMs:b.sections[3].median-a.sections[3].median,ratio:b.sections[3].median/a.sections[3].median};});
 const native=await read('native/measurements.json'),nativeRows=rows(native);
 if(!native.singleInFlight||native.frames!==600||native.warmup!==120)throw new Error('Native single flight protocol missing');
-let overlaps=0;for(let f=1;f<native.frames;f++){const prev=Array.from({length:6},(_,s)=>BigInt(native.ticks[(f-1)*32+s*2+1])).reduce((a,b)=>a>b?a:b),start=BigInt(native.ticks[f*32]);if(start<prev)overlaps++;}
+let overlaps=0;for(let f=1;f<native.frames;f++){const prev=Array.from({length:native.sections.length},(_,s)=>BigInt(native.ticks[(f-1)*(native.timestampStride??32)+s*2+1])).reduce((a,b)=>a>b?a:b),start=BigInt(native.ticks[f*(native.timestampStride??32)]);if(start<prev)overlaps++;}
 const images={};for(const seconds of [2,8,15])images[seconds]={own:await read(`image-own-${seconds}s.json`),fixed:await read(`image-fixed-${seconds}s.json`)};
 const gpu={pairs:gpuPairs,pairedDeltaMs:paired(gpuPairs.map(p=>p.deltaMs)),pairedRatio:stats(gpuPairs.map(p=>p.ratio)),runs:gpuRuns};
 const result={method:'Median per run, then paired median of ten independent runs; 20,000 paired bootstrap resamples, fixed seed; 95% percentile interval descriptive. Inclusive startup spans are not added.',startup,decomposition,gpu,native:{startupMs:native.startupMs,wallMs:native.wallMs,wallMsPerFrame:native.wallMs/native.frames,overlappingAdjacentFrames:overlaps,sections:Array.from({length:4},(_,i)=>stats(nativeRows.map(r=>r[i])))},machineLoad:{cpuBusyFraction:stats(runs.map(r=>r.cpuBusyFraction)),oneMinuteLoad:stats(runs.flatMap(r=>[r.before.loadavg[0],r.after.loadavg[0]])),chrome:[...new Set(runs.map(r=>r.chrome))]},images,verdict:{a:gpu.pairedDeltaMs.median<=0,bCold:startup.cold.pairedDeltaMs.median<=0,bWarm:startup.warm.pairedDeltaMs.median<=0,bIncludingImportsCold:startup.cold.readyPairedDeltaMs.median<=0,bIncludingImportsWarm:startup.warm.readyPairedDeltaMs.median<=0,c:'Requires visual assessment alongside image metrics'}};

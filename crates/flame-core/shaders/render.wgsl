@@ -1,3 +1,4 @@
+// Visual rendering port of FlameVolumeRenderer.ts; CPU mirrors: render_cpu.
 @group(0) @binding(1) var linear_s:sampler;
 @group(0) @binding(2) var repeat_s:sampler;
 @group(0) @binding(3) var scalars:texture_3d<f32>;
@@ -10,19 +11,25 @@
 @group(0) @binding(10) var out_occupancy:texture_storage_3d<r32float,write>;
 @group(0) @binding(11) var raw_occupancy:texture_3d<f32>;
 @group(0) @binding(12) var volume:texture_2d<f32>;
+struct Extra { options:vec4f, bloom:vec4f, clip:vec4f }
+@group(0) @binding(13) var<uniform> extra:Extra;
+@group(0) @binding(14) var scene_color:texture_2d<f32>;
+@group(0) @binding(15) var bloom_color:texture_2d<f32>;
+@group(0) @binding(16) var scene_depth:texture_depth_2d;
+const LIGHT_STEPS:u32=16u;
 
 fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6),abs(direction)<vec3f(1e-6));}
 @compute @workgroup_size(64) fn light_volume(@builtin(global_invocation_id) id:vec3u) {
- if invocation_index(id)>=LIGHT_COUNT{return;}let q=coord(invocation_index(id),D/2);let v=(vec3f(q)+0.5)/vec3f(D/2);let p=world(v);
+ if invocation_index(id)>=LIGHT_COUNT{return;}let q=coord(invocation_index(id),(D+1)/2);let v=(vec3f(q)+0.5)/vec3f((D+1)/2);let p=world(v);
  let t0=(ORIGIN-p)*safe_inverse(u.light_dir.xyz);let t1=(ORIGIN+SIZE-p)*safe_inverse(u.light_dir.xyz);let far=max(t0,t1);
- let ds=max(0.0,min(far.x,min(far.y,far.z)))/16.0;var depth=0.0;
- for(var i=0;i<16;i++) {let at=(p+u.light_dir.xyz*ds*(f32(i)+0.5)-ORIGIN)/SIZE;
+ let ds=max(0.0,min(far.x,min(far.y,far.z)))/f32(LIGHT_STEPS);var depth=0.0;
+ for(var i=0;i<i32(LIGHT_STEPS);i++) {let at=(p+u.light_dir.xyz*ds*(f32(i)+0.5)-ORIGIN)/SIZE;
    depth+=(textureSampleLevel(scalars,linear_s,at,0).z*u.r2.x+textureSampleLevel(mask,linear_s,at,0).r*60.0)*ds;
  }textureStore(out_light,q,vec4f(exp(-depth),0,0,1));
 }
 @compute @workgroup_size(64) fn occupancy_reduce(@builtin(global_invocation_id) id:vec3u) {
  if invocation_index(id)>=OCCUPANCY_COUNT{return;}let q=coord(invocation_index(id),CD);var occupied=0.0;
- for(var i=0u;i<64u;i++) {let at=q*4+vec3i(vec3u(i%4u,(i/4u)%4u,i/16u));let s=textureLoad(scalars,at,0);let solid=textureLoad(mask,at,0).r;
+ for(var i=0u;i<64u;i++) {let at=min(q*4+vec3i(vec3u(i%4u,(i/4u)%4u,i/16u)),D-1);let s=textureLoad(scalars,at,0);let solid=textureLoad(mask,at,0).r;
  if max(s.z,0.0)*u.r2.x*u.clock.z>1e-4 || s.y>u.r0.w || max(s.w,0.0)*u.r1.z>1e-4 || solid>0.0 {occupied=1.0;}}
  textureStore(out_occupancy,q,vec4f(occupied,0,0,0));
 }
@@ -37,9 +44,13 @@ fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6)
 }
 @fragment fn raymarch(@builtin(position) pixel:vec4f)->@location(0) vec4f {
  let xy=vec2f(pixel.x/u.viewport.x*2.0-1.0,1.0-pixel.y/u.viewport.y*2.0);
- let direction=normalize(u.forward.xyz+xy.x*u.right.xyz+xy.y*u.up.xyz);
+ let direction=normalize(u.forward.xyz+xy.x*u.right.xyz+(xy.y-2.0*extra.options.z)*u.up.xyz);
  let origin=u.eye.xyz;let inv=safe_inverse(direction);let t0=(ORIGIN-origin)*inv;let t1=(ORIGIN+SIZE-origin)*inv;
- let near=min(t0,t1);let far=max(t0,t1);let tn=max(0.0,max(near.x,max(near.y,near.z)));let tf=min(far.x,min(far.y,far.z));
+ let near=min(t0,t1);let far=max(t0,t1);let tn=max(0.0,max(near.x,max(near.y,near.z)));let depth_size=textureDimensions(scene_depth);
+ let depth_at=clamp(vec2i(pixel.xy/u.viewport.xy*vec2f(depth_size)),vec2i(0),vec2i(depth_size)-1);
+ let depth=textureLoad(scene_depth,depth_at,0);
+ let scene_distance=extra.clip.x*extra.clip.y/(extra.clip.y-depth*(extra.clip.y-extra.clip.x));
+ let tf=min(min(far.x,min(far.y,far.z)),scene_distance/max(dot(direction,u.forward.xyz),1e-4));
  if tf<=tn {return vec4f(0);}
  let steps=i32(u.r3.z);let ds=max(tf-tn,0.0)/f32(steps);
  let screen=vec2f(pixel.x,pixel.y)+vec2f(u.clock.w*5.588238,u.clock.w*3.1416);
@@ -51,7 +62,7 @@ fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6)
  for(var iter=0;iter<steps+CD.x+CD.y+CD.z;iter++) {
    if sample_index>=steps {break;}
    let position=origin+direction*t;let coarse_pos=(position-ORIGIN)/coarse_size;let cell=clamp(vec3i(floor(coarse_pos)),vec3i(0),CD-1);
-   if textureLoad(occupancy,cell,0).r<0.5 {
+   if extra.options.y>0.5 && textureLoad(occupancy,cell,0).r<0.5 {
      let boundary=floor(coarse_pos)+select(vec3f(0),vec3f(1),coarse_dir>vec3f(0));
      let parallel=abs(coarse_dir)<vec3f(1e-8);let safe=select(coarse_dir,vec3f(1),parallel);
      let distances=select((boundary-coarse_pos)/safe,vec3f(1e30),parallel);
@@ -85,7 +96,10 @@ fn aces(color:vec3f)->vec3f {
 }
 @fragment fn composite(@builtin(position) pixel:vec4f)->@location(0) vec4f {
  let v=textureSampleLevel(volume,linear_s,pixel.xy/u.viewport.zw,0);
- let color=aces(v.rgb+u.background.xyz*(1.0-v.a));
+ let uv=pixel.xy/u.viewport.zw;
+ let background=textureSampleLevel(scene_color,linear_s,uv,0).rgb;
+ let bloom=textureSampleLevel(bloom_color,linear_s,uv,0).rgb;
+ let color=aces(v.rgb+background*(1.0-v.a)+bloom);
  let srgb=select(1.055*pow(color,vec3f(1.0/2.4))-0.055,color*12.92,color<=vec3f(0.0031308));
- return vec4f(srgb,1);
+ return vec4f(select(color,srgb,extra.options.w>0.5),1);
 }

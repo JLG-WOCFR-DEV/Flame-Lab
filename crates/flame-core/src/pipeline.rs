@@ -126,14 +126,10 @@ pub fn shader_sources(grid: &Grid) -> [String; 3] {
 pub(crate) fn registry(
     device: &wgpu::Device,
     grid: &Grid,
-) -> (
-    HashMap<&'static str, wgpu::ComputePipeline>,
-    wgpu::ShaderModule,
-) {
-    let [sim, mg, render] = shader_sources(grid);
+) -> HashMap<&'static str, wgpu::ComputePipeline> {
+    let [sim, mg, _] = shader_sources(grid);
     let sim = module(device, "simulation", sim);
     let mg = module(device, "multigrid", mg);
-    let render = module(device, "S1 render", render);
     let mut pipelines = HashMap::new();
     for (module, names) in [
         (
@@ -153,10 +149,6 @@ pub(crate) fn registry(
             &mg,
             &["clear", "jacobi", "residual", "restrict_field", "prolong"][..],
         ),
-        (
-            &render,
-            &["occupancy_reduce", "occupancy_dilate", "light_volume"][..],
-        ),
     ] {
         for name in names {
             pipelines.insert(
@@ -172,7 +164,7 @@ pub(crate) fn registry(
             );
         }
     }
-    (pipelines, render)
+    pipelines
 }
 
 /// Fixed schedule, exactly the TS pass order. Every step returns A fields.

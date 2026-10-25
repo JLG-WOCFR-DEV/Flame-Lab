@@ -1,0 +1,853 @@
+//! Complete linear-HDR volume renderer. Owns all render resources and history.
+//! Scene inputs are borrowed GPU views, never CPU readbacks (C42 contract).
+pub mod camera;
+mod params;
+mod post;
+use crate::{
+    context::*,
+    field::{Field, SimFields},
+    grid::Grid,
+    pipeline::*,
+    recipe::Recipe,
+    render_cpu::TemporalHistory,
+};
+pub use camera::{Camera, CameraPose};
+pub use params::FlameRenderParams;
+use post::{Post, target, uniform};
+pub(crate) struct RenderInputs<'a> {
+    pub fields: &'a SimFields,
+    pub linear: &'a wgpu::Sampler,
+    pub repeat: &'a wgpu::Sampler,
+}
+pub struct RenderFrame {
+    pub time: f64,
+    pub index: u32,
+    pub reduced_motion: bool,
+}
+/// Explicit native diagnostic, never selected by Core::frame().
+#[derive(Clone, Copy)]
+pub enum PostEffect {
+    Temporal,
+    Bloom,
+}
+impl PostEffect {
+    pub fn sections(self) -> std::ops::Range<u32> {
+        match self {
+            Self::Temporal => 5..6,
+            Self::Bloom => 6..18,
+        }
+    }
+}
+pub struct Render {
+    pub output: Field,
+    light: Field,
+    raw: Field,
+    occupancy: Field,
+    lut: Field,
+    post: Post,
+    lighting: Vec<Compute>,
+    ray: Draw,
+    composite: Vec<Draw>,
+    uniform: wgpu::Buffer,
+    extra: wgpu::Buffer,
+    values: Vec<f32>,
+    ray_views: Vec<wgpu::TextureView>,
+    repeat: wgpu::Sampler,
+    linear: wgpu::Sampler,
+    module: wgpu::ShaderModule,
+    fallback_color: Field,
+    fallback_depth: wgpu::Texture,
+    scene_color: wgpu::TextureView,
+    scene_depth: wgpu::TextureView,
+    grid: Grid,
+    params: FlameRenderParams,
+    camera: Camera,
+    size: [u32; 2],
+    format: wgpu::TextureFormat,
+    history: TemporalHistory,
+    write_index: usize,
+    resolved_index: usize,
+    disposed: bool,
+}
+impl Render {
+    pub fn validate_recipe(recipe: &Recipe) -> Result<(), String> {
+        FlameRenderParams::from_value(recipe.render.clone())?;
+        let pose: CameraPose =
+            serde_json::from_value(recipe.camera.clone()).map_err(|e| e.to_string())?;
+        pose.validate()
+    }
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        recipe: &Recipe,
+        grid: &Grid,
+        format: wgpu::TextureFormat,
+        inputs: RenderInputs<'_>,
+    ) -> Result<Self, String> {
+        let RenderInputs {
+            fields,
+            linear,
+            repeat,
+        } = inputs;
+        let params = FlameRenderParams::from_value(recipe.render.clone())?;
+        let size = [crate::sim::WIDTH, crate::sim::HEIGHT];
+        let camera = Camera::new(
+            serde_json::from_value(recipe.camera.clone()).map_err(|e| e.to_string())?,
+            recipe.world_height,
+            size,
+        )?;
+        let values = crate::recipe::uniforms(recipe, grid);
+        let uniform = uniform(device, "render parameters", &values);
+        let extra = post::uniform(device, "render options", &[0.; 12]);
+        let lut = Field::new(
+            device,
+            "blackbody",
+            [256, 1, 1],
+            wgpu::TextureFormat::Rgba32Float,
+            wgpu::TextureDimension::D2,
+            false,
+        );
+        lut.upload(
+            queue,
+            bytemuck::cast_slice(&crate::cpu::blackbody_lut()),
+            16,
+        );
+        let light = Field::new(
+            device,
+            "light-volume",
+            grid.dims.map(|v| v.div_ceil(2)),
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureDimension::D3,
+            true,
+        );
+        let raw = Field::new(
+            device,
+            "occupancy-raw",
+            grid.dims.map(|v| v.div_ceil(4)),
+            wgpu::TextureFormat::R32Float,
+            wgpu::TextureDimension::D3,
+            true,
+        );
+        let occupancy = Field::new(
+            device,
+            "occupancy",
+            grid.dims.map(|v| v.div_ceil(4)),
+            wgpu::TextureFormat::R32Float,
+            wgpu::TextureDimension::D3,
+            true,
+        );
+        let module = module(
+            device,
+            "render",
+            crate::pipeline::shader_sources(grid)[2].replace(
+                "const LIGHT_STEPS:u32=16u;",
+                &format!("const LIGHT_STEPS:u32={}u;", params.light_steps()),
+            ),
+        );
+        let pipeline = |entry: &str| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let lighting = vec![
+            compute(
+                device,
+                &pipeline("occupancy_reduce"),
+                &[
+                    (0, buf(&uniform)),
+                    (3, tex(&fields.scalars)),
+                    (4, tex(&fields.mask)),
+                    (10, tex(&raw)),
+                ],
+                grid.dims.map(|v| v.div_ceil(4)).iter().product(),
+            ),
+            compute(
+                device,
+                &pipeline("occupancy_dilate"),
+                &[(10, tex(&occupancy)), (11, tex(&raw))],
+                grid.dims.map(|v| v.div_ceil(4)).iter().product(),
+            ),
+            compute(
+                device,
+                &pipeline("light_volume"),
+                &[
+                    (0, buf(&uniform)),
+                    (1, sampler(linear)),
+                    (3, tex(&fields.scalars)),
+                    (4, tex(&fields.mask)),
+                    (9, tex(&light)),
+                ],
+                grid.dims.map(|v| v.div_ceil(2)).iter().product(),
+            ),
+        ];
+        let fallback_color = target(
+            device,
+            "constant scene",
+            [1, 1],
+            wgpu::TextureFormat::Rgba16Float,
+        );
+        let color: [u16; 4] = std::array::from_fn(|i| {
+            half::f16::from_f32(if i == 3 { 1. } else { values[80 + i] }).to_bits()
+        });
+        fallback_color.upload(queue, bytemuck::cast_slice(&color), 8);
+        let fallback_depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("far scene depth"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let scene_depth = fallback_depth.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("initialize far depth"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &scene_depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+        }
+        queue.submit([encoder.finish()]);
+        let ray = draw(
+            device,
+            &module,
+            "raymarch",
+            wgpu::TextureFormat::Rgba16Float,
+            &[
+                (0, buf(&uniform)),
+                (1, sampler(linear)),
+                (2, sampler(repeat)),
+                (3, tex(&fields.scalars)),
+                (4, tex(&fields.mask)),
+                (5, tex(&fields.noise)),
+                (6, tex(&light)),
+                (7, tex(&occupancy)),
+                (8, tex(&lut)),
+                (13, buf(&extra)),
+                (16, wgpu::BindingResource::TextureView(&scene_depth)),
+            ],
+        );
+        let ray_views = [
+            &fields.scalars,
+            &fields.mask,
+            &fields.noise,
+            &light,
+            &occupancy,
+            &lut,
+        ]
+        .map(|f| f.view.clone())
+        .to_vec();
+        let scene_color = fallback_color.view.clone();
+        let post = Post::new(device, size, params.render_scale, linear);
+        let output = target(device, "output", size, format);
+        let mut render = Self {
+            output,
+            light,
+            raw,
+            occupancy,
+            lut,
+            post,
+            lighting,
+            ray,
+            composite: vec![],
+            uniform,
+            extra,
+            values,
+            ray_views,
+            repeat: repeat.clone(),
+            linear: linear.clone(),
+            module,
+            fallback_color,
+            fallback_depth,
+            scene_color,
+            scene_depth,
+            grid: grid.clone(),
+            params,
+            camera,
+            size,
+            format,
+            history: TemporalHistory::default(),
+            write_index: 0,
+            resolved_index: 0,
+            disposed: false,
+        };
+        render.bind_composite(device);
+        Ok(render)
+    }
+    fn bind_composite(&mut self, device: &wgpu::Device) {
+        self.composite = [
+            &self.post.volume,
+            &self.post.history[0],
+            &self.post.history[1],
+        ]
+        .iter()
+        .map(|v| {
+            draw(
+                device,
+                &self.module,
+                "composite",
+                self.format,
+                &[
+                    (0, buf(&self.uniform)),
+                    (1, sampler(&self.linear)),
+                    (12, tex(v)),
+                    (13, buf(&self.extra)),
+                    (14, wgpu::BindingResource::TextureView(&self.scene_color)),
+                    (15, tex(&self.post.horizontal[0])),
+                ],
+            )
+        })
+        .collect();
+    }
+    /// C42: Rgba16Float, linear before tone mapping, at output resolution.
+    /// None restores the constant linearized 0x0b0b0e scene. Caller owns the view.
+    pub fn set_scene_color(
+        &mut self,
+        device: &wgpu::Device,
+        view: Option<&wgpu::TextureView>,
+    ) -> Result<(), String> {
+        self.alive()?;
+        self.scene_color = view.unwrap_or(&self.fallback_color.view).clone();
+        self.bind_composite(device);
+        Ok(())
+    }
+    /// Optional opaque WebGPU depth (Depth32Float, same projection and output size).
+    pub fn set_scene_depth(
+        &mut self,
+        device: &wgpu::Device,
+        view: Option<&wgpu::TextureView>,
+    ) -> Result<(), String> {
+        self.alive()?;
+        self.scene_depth = view
+            .cloned()
+            .unwrap_or_else(|| self.fallback_depth.create_view(&Default::default()));
+        self.history.reset();
+        self.rebind_depth(device);
+        Ok(())
+    }
+    fn rebind_depth(&mut self, device: &wgpu::Device) {
+        let mut entries = vec![
+            (0, buf(&self.uniform)),
+            (1, sampler(&self.linear)),
+            (2, sampler(&self.repeat)),
+            (13, buf(&self.extra)),
+            (16, wgpu::BindingResource::TextureView(&self.scene_depth)),
+        ];
+        for (i, view) in self.ray_views.iter().enumerate() {
+            entries.push((3 + i as u32, wgpu::BindingResource::TextureView(view)));
+        }
+        self.ray.group = group(
+            device,
+            &self.ray.pipeline.get_bind_group_layout(0),
+            &entries,
+        );
+    }
+    /// Diagnostic/export handles. Reading them is an explicit bench operation.
+    pub fn volume_field(&self) -> &Field {
+        &self.post.volume
+    }
+    pub fn light_field(&self) -> &Field {
+        &self.light
+    }
+    pub fn bloom_field(&self) -> &Field {
+        &self.post.horizontal[0]
+    }
+    pub fn resolved_field(&self) -> &Field {
+        if self.resolved_index == 0 {
+            &self.post.volume
+        } else {
+            &self.post.history[self.resolved_index - 1]
+        }
+    }
+    pub fn params(&self) -> &FlameRenderParams {
+        &self.params
+    }
+    pub fn camera(&self) -> &Camera {
+        &self.camera
+    }
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+    fn alive(&self) -> Result<(), String> {
+        if self.disposed {
+            Err("Rendu détruit".into())
+        } else {
+            Ok(())
+        }
+    }
+    pub fn set_render_params(
+        &mut self,
+        device: &wgpu::Device,
+        patch: &serde_json::Value,
+    ) -> Result<(), String> {
+        self.alive()?;
+        let next = self.params.patched(patch)?;
+        if next == self.params {
+            return Ok(());
+        }
+        if next.light_steps() != self.params.light_steps() {
+            let shader = module(
+                device,
+                "light steps",
+                crate::pipeline::shader_sources(&self.grid)[2].replace(
+                    "const LIGHT_STEPS:u32=16u;",
+                    &format!("const LIGHT_STEPS:u32={}u;", next.light_steps()),
+                ),
+            );
+            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("light-volume"),
+                layout: None,
+                module: &shader,
+                entry_point: Some("light_volume"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+            self.lighting[2] = compute(
+                device,
+                &pipeline,
+                &[
+                    (0, buf(&self.uniform)),
+                    (1, sampler(&self.linear)),
+                    (3, wgpu::BindingResource::TextureView(&self.ray_views[0])),
+                    (4, wgpu::BindingResource::TextureView(&self.ray_views[1])),
+                    (9, tex(&self.light)),
+                ],
+                self.grid.dims.map(|v| v.div_ceil(2)).iter().product(),
+            );
+        }
+        let resize = next.render_scale != self.params.render_scale;
+        self.params = next;
+        self.history.reset();
+        if resize {
+            self.resize_targets(device);
+        }
+        Ok(())
+    }
+    pub fn set_camera_pose(&mut self, pose: CameraPose) -> Result<(), String> {
+        self.alive()?;
+        pose.validate()?;
+        self.camera.pose = pose;
+        Ok(())
+    }
+    pub fn set_framing_offset(&mut self, offset: f64) {
+        self.camera.set_framing_offset(offset);
+    }
+    pub fn pick_world(&self, ndc: [f64; 2]) -> Option<[f64; 3]> {
+        if self.disposed {
+            None
+        } else {
+            self.camera.pick_world(ndc, &self.grid)
+        }
+    }
+    pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) -> Result<(), String> {
+        self.alive()?;
+        if width == 0 || height == 0 || width.max(height) > device.limits().max_texture_dimension_2d
+        {
+            return Err("Résolution invalide".into());
+        }
+        if self.size != [width, height] {
+            self.size = [width, height];
+            self.camera.aspect = f64::from(width) / f64::from(height);
+            self.output.texture.destroy();
+            self.output = target(device, "output", self.size, self.format);
+            self.resize_targets(device);
+        }
+        Ok(())
+    }
+    fn resize_targets(&mut self, device: &wgpu::Device) {
+        self.post.dispose();
+        self.post = Post::new(device, self.size, self.params.render_scale, &self.linear);
+        self.bind_composite(device);
+        self.reset();
+    }
+    pub fn reset(&mut self) {
+        self.history.reset();
+        self.write_index = 0;
+        self.resolved_index = 0;
+    }
+    fn sync(&mut self, queue: &wgpu::Queue, time: f64, frame: u32, reduced: bool) -> usize {
+        let p = &self.params;
+        let v = &mut self.values;
+        let mut set = |slot: usize, a: [f64; 4]| {
+            v[slot * 4..slot * 4 + 4].copy_from_slice(&a.map(|x| x as f32))
+        };
+        set(
+            0,
+            [
+                time,
+                0.,
+                self.grid.cell_size,
+                if reduced { 0. } else { f64::from(frame % 4096) },
+            ],
+        );
+        set(
+            7,
+            [p.exposure, p.kelvin_base, p.kelvin_per_heat, p.heat_floor],
+        );
+        set(
+            8,
+            [
+                p.emission_gamma,
+                p.gas_glow,
+                p.blue_strength,
+                p.blue_soot_cut,
+            ],
+        );
+        set(
+            9,
+            [
+                p.soot_extinction,
+                p.smoke_albedo,
+                p.anisotropy,
+                p.detail_amplitude,
+            ],
+        );
+        set(
+            10,
+            [
+                p.detail_scale,
+                p.detail_rise,
+                f64::from(p.ray_steps()),
+                f64::from(p.light_steps()),
+            ],
+        );
+        let [f, r, u] = self.camera.basis();
+        let t = (self.camera.pose.fov.to_radians() / 2.).tan();
+        for (i, a) in [
+            camera::normalize(p.light_direction),
+            p.light_color,
+            p.ambient_color,
+            p.blue_color,
+            self.camera.pose.position,
+            f,
+            r.map(|x| x * t * self.camera.aspect),
+            u.map(|x| x * t),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            set(11 + i, [a[0], a[1], a[2], 0.]);
+        }
+        let d = self.post.volume.texture.size();
+        set(
+            19,
+            [
+                f64::from(d.width),
+                f64::from(d.height),
+                f64::from(self.size[0]),
+                f64::from(self.size[1]),
+            ],
+        );
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(v));
+        queue.write_buffer(
+            &self.extra,
+            0,
+            bytemuck::cast_slice(&[
+                0f32,
+                if p.skip() { 1. } else { 0. },
+                self.camera.framing_offset as f32,
+                if self.format.is_srgb() { 0. } else { 1. },
+                p.bloom_strength as f32,
+                p.bloom_radius as f32,
+                p.bloom_threshold as f32,
+                0.,
+                self.camera.near as f32,
+                self.camera.far as f32,
+                0.,
+                0.,
+            ]),
+        );
+        let weight = self.history.update(
+            self.camera.view_projection(),
+            [d.width, d.height],
+            time,
+            p.temporal_blend,
+            reduced,
+            &self.grid,
+        );
+        queue.write_buffer(
+            &self.post.temporal_uniform,
+            16,
+            bytemuck::cast_slice(&[weight as f32, 0., 0., 0.]),
+        );
+        queue.write_buffer(
+            &self.post.bloom_uniform,
+            16,
+            bytemuck::cast_slice(&[
+                p.bloom_strength as f32,
+                p.bloom_radius as f32,
+                p.bloom_threshold as f32,
+                0.,
+            ]),
+        );
+        if reduced || p.temporal_blend == 0. {
+            0
+        } else {
+            self.write_index + 1
+        }
+    }
+    /// Encode once; no map/poll/fence, and no CPU allocation during steady frames.
+    pub fn encode(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        frame: RenderFrame,
+        trace: Option<(&Timestamps, u32)>,
+        target: Option<&wgpu::TextureView>,
+    ) {
+        if self.disposed {
+            return;
+        }
+        let current = self.sync(queue, frame.time, frame.index, frame.reduced_motion);
+        self.resolved_index = current;
+        let stamp = |section| trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + section * 2));
+        for (i, p) in self.lighting.iter().enumerate() {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some(SECTIONS[i + 1]),
+                timestamp_writes: stamp(i as u32 + 1).map(|(t, q)| t.compute_writes(q)),
+            });
+            if i == 2 || self.params.skip() {
+                pass.set_pipeline(&p.pipeline);
+                pass.set_bind_group(0, &p.group, &[]);
+                pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
+            }
+        }
+        draw_pass(
+            encoder,
+            Some(&self.ray),
+            &self.post.volume.view,
+            "raymarch",
+            stamp(4),
+        );
+        self.encode_temporal(encoder, current, trace);
+        self.encode_bloom(encoder, current, trace);
+        draw_pass(
+            encoder,
+            Some(&self.composite[current]),
+            target.unwrap_or(&self.output.view),
+            "composite",
+            stamp(18),
+        );
+    }
+    fn encode_temporal(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        current: usize,
+        trace: Option<(&Timestamps, u32)>,
+    ) {
+        let stamp = trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + 10));
+        if current > 0 {
+            draw_pass(
+                encoder,
+                Some(&self.post.temporal[self.write_index]),
+                &self.post.history[self.write_index].view,
+                "temporal",
+                stamp,
+            );
+            self.write_index = 1 - self.write_index;
+        } else if let Some((t, q)) = stamp {
+            let _pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("temporal bypass timestamp"),
+                timestamp_writes: Some(t.compute_writes(q)),
+            });
+        }
+    }
+    fn encode_bloom(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        current: usize,
+        trace: Option<(&Timestamps, u32)>,
+    ) {
+        let stamp = |section| trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + section * 2));
+        draw_pass(
+            encoder,
+            Some(&self.post.high[current]),
+            &self.post.bright.view,
+            "bloom high pass",
+            stamp(6),
+        );
+        for (i, p) in self.post.blur.iter().enumerate() {
+            let target = if i % 2 == 0 {
+                &self.post.horizontal[i / 2]
+            } else {
+                &self.post.vertical[i / 2]
+            };
+            draw_pass(
+                encoder,
+                Some(p),
+                &target.view,
+                "bloom blur",
+                stamp(7 + i as u32),
+            );
+        }
+        draw_pass(
+            encoder,
+            Some(&self.post.bloom),
+            &self.post.horizontal[0].view,
+            "bloom composite",
+            stamp(17),
+        );
+    }
+    /// Encode just one effect on already-rendered targets, with its usual shaders.
+    /// A bench submits and waits between samples to exclude producer-stage latency
+    /// from Metal's overlapping pass timestamps. No readback or wait occurs here.
+    pub fn encode_post_profile(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        effect: PostEffect,
+        trace: Option<(&Timestamps, u32)>,
+    ) {
+        if self.disposed {
+            return;
+        }
+        match effect {
+            PostEffect::Temporal => {
+                queue.write_buffer(
+                    &self.post.temporal_uniform,
+                    16,
+                    bytemuck::cast_slice(&[self.params.temporal_blend as f32, 0., 0., 0.]),
+                );
+                let current = if self.params.temporal_blend == 0. {
+                    0
+                } else {
+                    self.write_index + 1
+                };
+                self.encode_temporal(encoder, current, trace);
+            }
+            PostEffect::Bloom => {
+                let current = if self.params.temporal_blend == 0. {
+                    0
+                } else {
+                    2 - self.write_index
+                };
+                self.encode_bloom(encoder, current, trace);
+            }
+        }
+    }
+    /// Explicit export only. Rows are padded to 256 bytes; no call from encode().
+    pub fn copy_image(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Buffer {
+        assert!(!self.disposed);
+        let size = self.output.texture.size();
+        let row = (size.width * 4).div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("explicit image readback"),
+            size: u64::from(row * size.height),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            self.output.texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(size.height),
+                },
+            },
+            size,
+        );
+        queue.submit([encoder.finish()]);
+        buffer
+    }
+    pub fn dispose(&mut self) {
+        if self.disposed {
+            return;
+        }
+        self.disposed = true;
+        self.post.dispose();
+        for f in [
+            &self.output,
+            &self.light,
+            &self.raw,
+            &self.occupancy,
+            &self.lut,
+            &self.fallback_color,
+        ] {
+            f.texture.destroy();
+        }
+        self.fallback_depth.destroy();
+        self.uniform.destroy();
+        self.extra.destroy();
+    }
+}
+impl Drop for Render {
+    fn drop(&mut self) {
+        self.dispose();
+    }
+}
+fn draw_pass(
+    encoder: &mut wgpu::CommandEncoder,
+    draw: Option<&Draw>,
+    target: &wgpu::TextureView,
+    label: &str,
+    stamp: Option<(&Timestamps, u32)>,
+) {
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: stamp.map(|(t, q)| t.render_writes(q)),
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    if let Some(p) = draw {
+        pass.set_pipeline(&p.pipeline);
+        pass.set_bind_group(0, &p.group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// Rust façade delegates live here so sim.rs retains only render lifecycle calls.
+impl crate::sim::Core {
+    pub fn set_render_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
+        self.render.set_render_params(&self.device, patch)
+    }
+    pub fn render_params(&self) -> &FlameRenderParams {
+        self.render.params()
+    }
+    pub fn set_camera_pose(&mut self, pose: CameraPose) -> Result<(), String> {
+        self.render.set_camera_pose(pose)
+    }
+    pub fn get_camera_pose(&self) -> CameraPose {
+        self.render.camera().pose.clone()
+    }
+    pub fn set_framing_offset(&mut self, offset: f64) {
+        self.render.set_framing_offset(offset);
+    }
+    pub fn pick_world(&self, ndc: [f64; 2]) -> Option<[f64; 3]> {
+        self.render.pick_world(ndc)
+    }
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
+        self.render.resize(&self.device, width, height)
+    }
+}

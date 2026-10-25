@@ -13,7 +13,9 @@ sans décor, bloom ni accumulation temporelle. Sa parité complète relève de C
 - `recipe` : données TS désérialisées par serde, uniformes et sources.
 - `sim` : pas, horloge fixe, outils, obstacles, reset, reconstruction et destruction.
 - `cpu` : références indépendantes, dont un pas complet avec stores RGBA16F.
-- `s1_render` : chemin de rendu conservé pour le banc ; `gpu` garde les imports S1.
+- `render` (C41) : lumière, raymarch, temporel, bloom et composition ACES ; `render_cpu` en porte les miroirs.
+- `scene` (C42) : fond, sol, lumières et décors (`set_props`, glTF natif), couleur linéaire et profondeur pour la composition.
+- `gpu` garde les imports du banc S1.
 
 ```rust,ignore
 let mut core = Core::for_recipe(device, queue, format, "bois", Tier::M)?;

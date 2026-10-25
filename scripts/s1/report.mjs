@@ -12,7 +12,7 @@ function union(ranges){
 function rows(data){
  if(data.engine==='tsl')return data.rowsMs;
  return Array.from({length:data.frames},(_,f)=>{
-  const ranges=Array.from({length:6},(_,s)=>data.ticks.slice(f*32+s*2,f*32+s*2+2));
+  const ranges=Array.from({length:data.sections.length},(_,s)=>data.ticks.slice(f*(data.timestampStride??32)+s*2,f*(data.timestampStride??32)+s*2+2));
   return [union(ranges.slice(0,1)),union(ranges.slice(1,4)),union(ranges.slice(4)),union(ranges)].map(v=>v*(data.timestampPeriodNs??1));
  });
 }

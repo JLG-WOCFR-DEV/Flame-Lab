@@ -1,4 +1,4 @@
-//! General visual solver with the S1 rendering path retained until C41.
+//! General visual solver; C41 delegates rendering without changing the solver schedule.
 //! Timestamp and image readbacks are explicit bench operations, outside frame().
 use crate::cpu::hierarchy;
 use crate::{
@@ -24,17 +24,12 @@ pub struct Core {
     recipe: Recipe,
     output_format: wgpu::TextureFormat,
     accumulator: f64,
-    pub output: Field,
+    pub render: crate::render::Render,
     owned: Vec<Field>,
     pressure: Vec<Pressure>,
     sim_uniform: wgpu::Buffer,
-    render_uniform: wgpu::Buffer,
     simulation: Vec<Compute>,
     clear: Vec<Compute>,
-    lighting: Vec<Compute>,
-    ray: Draw,
-    composite: Draw,
-    volume: Field,
     pub timestamps: Timestamps,
     pub step_count: u32,
     pub render_count: u32,
@@ -68,6 +63,7 @@ impl Core {
         grid: Grid,
     ) -> Result<Self, String> {
         recipe.validate()?;
+        crate::render::Render::validate_recipe(&recipe)?;
         let checked = Grid::with_dims(grid.tier, recipe.world_height, grid.dims)?;
         if checked.cell_count != grid.cell_count
             || checked.world_size != grid.world_size
@@ -91,7 +87,6 @@ impl Core {
             })
         };
         let sim_uniform = ub("simulation parameters");
-        let render_uniform = ub("render parameters");
         let linear = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear clamp"),
             min_filter: wgpu::FilterMode::Linear,
@@ -107,7 +102,7 @@ impl Core {
             address_mode_w: wgpu::AddressMode::Repeat,
             ..Default::default()
         });
-        let (pipelines, render_module) = registry(&device, &grid);
+        let pipelines = registry(&device, &grid);
         let (simulation, clear) = simulation_passes(
             &device,
             &pipelines,
@@ -117,30 +112,18 @@ impl Core {
             &linear,
             &repeat,
         );
-        let crate::s1_render::S1Render {
-            light,
-            raw,
-            occupancy,
-            lut,
-            volume,
-            output,
-            lighting,
-            ray,
-            composite,
-        } = crate::s1_render::S1Render::new(
+        let render = crate::render::Render::new(
             &device,
             &queue,
+            &recipe,
             &grid,
             output_format,
-            &pipelines,
-            &render_module,
-            crate::s1_render::RenderInputs {
-                uniform: &render_uniform,
+            crate::render::RenderInputs {
                 fields: &fields,
                 linear: &linear,
                 repeat: &repeat,
             },
-        );
+        )?;
         let crate::field::SimFields {
             velocity,
             vel_b,
@@ -163,19 +146,12 @@ impl Core {
             device,
             queue,
             scalars,
-            output,
-            owned: vec![
-                vel_b, scal_b, scal_c, curl, noise, lut, light, raw, occupancy,
-            ],
+            render,
+            owned: vec![vel_b, scal_b, scal_c, curl, noise],
             pressure,
             sim_uniform,
-            render_uniform,
             simulation,
             clear,
-            lighting,
-            ray,
-            composite,
-            volume,
             timestamps,
             step_count: 0,
             render_count: 0,
@@ -236,6 +212,16 @@ impl Core {
             id,
             tier,
         )?;
+        let [width, height] = self.render.size();
+        replacement.render.resize(&self.device, width, height)?;
+        replacement
+            .render
+            .set_framing_offset(self.render.camera().framing_offset);
+        if id == self.recipe.id {
+            replacement
+                .render
+                .set_camera_pose(self.render.camera().pose.clone())?;
+        }
         replacement.reset();
         std::mem::swap(self, &mut replacement);
         Ok(())
@@ -289,49 +275,13 @@ impl Core {
     ) {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some(section),
-            timestamp_writes: query.map(|q| wgpu::ComputePassTimestampWrites {
-                query_set: &self.timestamps.queries[(q / 3840) as usize],
-                beginning_of_pass_write_index: Some(q % 3840),
-                end_of_pass_write_index: Some(q % 3840 + 1),
-            }),
+            timestamp_writes: query.map(|q| self.timestamps.compute_writes(q)),
         });
         for p in passes {
             pass.set_pipeline(&p.pipeline);
             pass.set_bind_group(0, &p.group, &[]);
             pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
         }
-    }
-    fn render_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        p: &Draw,
-        target: &wgpu::TextureView,
-        label: &str,
-        query: Option<u32>,
-    ) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some(label),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: query.map(|q| wgpu::RenderPassTimestampWrites {
-                query_set: &self.timestamps.queries[(q / 3840) as usize],
-                beginning_of_pass_write_index: Some(q % 3840),
-                end_of_pass_write_index: Some(q % 3840 + 1),
-            }),
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(&p.pipeline);
-        pass.set_bind_group(0, &p.group, &[]);
-        pass.draw(0..3, 0..1);
     }
     pub fn reset(&mut self) {
         assert!(!self.disposed);
@@ -341,6 +291,7 @@ impl Core {
         self.accumulator = 0.0;
         self.step_count = 0;
         self.render_count = 0;
+        self.render.reset();
     }
     /// Exactly one 1/60 s step and one render; no map, poll or fence in this method.
     pub fn frame(
@@ -352,7 +303,7 @@ impl Core {
     ) {
         assert!(!self.disposed);
         assert!(query_frame.is_none_or(|f| f < MAX_FRAMES));
-        let base = query_frame.map(|f| f * 12);
+        let base = query_frame.map(|f| f * QUERIES_PER_FRAME);
         let dt = SIMULATION_DT as f32;
         self.queue.write_buffer(
             &self.sim_uniform,
@@ -367,45 +318,20 @@ impl Core {
         if step {
             self.step_count += 1;
         }
-        self.queue.write_buffer(
-            &self.render_uniform,
-            0,
-            bytemuck::cast_slice(&[
-                self.step_count as f32 * dt,
-                dt,
-                self.grid.cell_size as f32,
-                if freeze_jitter {
-                    0.0
-                } else {
-                    (self.render_count % 4096) as f32
-                },
-            ]),
-        );
         let mut encoder = self.device.create_command_encoder(&Default::default());
         if step {
             self.dispatch(&mut encoder, &self.simulation, "simulation", base);
         }
-        for (i, p) in self.lighting.iter().enumerate() {
-            self.dispatch(
-                &mut encoder,
-                std::slice::from_ref(p),
-                SECTIONS[i + 1],
-                base.map(|q| q + 2 * (i as u32 + 1)),
-            );
-        }
-        self.render_pass(
+        self.render.encode(
             &mut encoder,
-            &self.ray,
-            &self.volume.view,
-            "raymarch",
-            base.map(|q| q + 8),
-        );
-        self.render_pass(
-            &mut encoder,
-            &self.composite,
-            target.unwrap_or(&self.output.view),
-            "composite",
-            base.map(|q| q + 10),
+            &self.queue,
+            crate::render::RenderFrame {
+                time: f64::from(self.step_count) * SIMULATION_DT,
+                index: self.render_count,
+                reduced_motion: freeze_jitter,
+            },
+            query_frame.map(|f| (&self.timestamps, f)),
+            target,
         );
         self.queue.submit([encoder.finish()]);
         self.render_count += 1;
@@ -413,32 +339,12 @@ impl Core {
     pub fn resolve_timestamps(&self, frames: u32) {
         self.timestamps.resolve(&self.device, &self.queue, frames);
     }
-    pub fn timestamp_rows(&self, bytes: &[u8]) -> Vec<[f64; 6]> {
+    pub fn timestamp_rows(&self, bytes: &[u8]) -> Vec<[f64; SECTIONS.len()]> {
         self.timestamps.rows(&self.queue, bytes)
     }
-    /// Explicit image export only. 1280*4 is already aligned to 256 bytes.
+    /// Explicit image export; row alignment and ownership belong to the renderer.
     pub fn copy_image(&self) -> wgpu::Buffer {
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("explicit image readback"),
-            size: u64::from(WIDTH * HEIGHT * 4),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            self.output.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(WIDTH * 4),
-                    rows_per_image: Some(HEIGHT),
-                },
-            },
-            self.output.texture.size(),
-        );
-        self.queue.submit([encoder.finish()]);
-        buffer
+        self.render.copy_image(&self.device, &self.queue)
     }
     /// Restore a held RGBA16F scalar field, explicitly from a comparison capture.
     pub fn upload_scalars(&self, bytes: &[u8]) -> Result<(), String> {
@@ -453,13 +359,11 @@ impl Core {
             return;
         }
         self.disposed = true;
-        for f in self.owned.iter().chain([
-            &self.velocity,
-            &self.mask,
-            &self.scalars,
-            &self.output,
-            &self.volume,
-        ]) {
+        for f in self
+            .owned
+            .iter()
+            .chain([&self.velocity, &self.mask, &self.scalars])
+        {
             f.texture.destroy();
         }
         for l in &self.pressure {
@@ -469,7 +373,7 @@ impl Core {
             l.uniform.destroy();
         }
         self.sim_uniform.destroy();
-        self.render_uniform.destroy();
+        self.render.dispose();
         self.timestamps.dispose();
         // The device can be shared by a replacement instance during reconfiguration.
         // Its last wgpu handle releases it; do not invalidate a successor here.

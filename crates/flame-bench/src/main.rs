@@ -1,6 +1,7 @@
 use flame_core::gpu::{Core, HEIGHT, SECTIONS, WIDTH, request_device};
 use serde_json::json;
 use std::{error::Error, fs, path::PathBuf, time::Instant};
+mod render_cost;
 fn wait(device: &wgpu::Device) -> Result<(), Box<dyn Error>> {
     device.poll(wgpu::PollType::wait_indefinitely())?;
     Ok(())
@@ -38,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("frames doit être entre 1 et 600".into());
     }
     let out = PathBuf::from(
-        arg("--out").unwrap_or(format!("artifacts/refonte/C40/native/{recipe}-{tier:?}")),
+        arg("--out").unwrap_or(format!("artifacts/refonte/C41/native/{recipe}-{tier:?}")),
     );
     fs::create_dir_all(&out)?;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -57,6 +58,39 @@ fn main() -> Result<(), Box<dyn Error>> {
         &recipe,
         tier,
     )?;
+    if let Some(patch) = arg("--render-params") {
+        core.render
+            .set_render_params(&core.device, &serde_json::from_str(&patch)?)?;
+    }
+    if let Some(field) = arg("--restore-fields") {
+        core.reset();
+        core.upload_scalars(&fs::read(field)?)?;
+        core.step_count = 480;
+        for _ in 0..32 {
+            core.frame(None, false, false, None);
+            wait(&core.device)?;
+        }
+        let buffer = core.copy_image();
+        let pixels = read(&core.device, &buffer, u64::from(WIDTH * HEIGHT * 4))?;
+        let mut encoder = png::Encoder::new(fs::File::create(out.join("rust.png"))?, WIDTH, HEIGHT);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(&pixels)?;
+        buffer.destroy();
+        fs::write(
+            out.join("image-config.json"),
+            serde_json::to_string_pretty(
+                &json!({"recipe":recipe,"tier":tier,"grid":core.grid,"params":core.render.params(),"camera":core.render.camera().pose,"simulationTime":8,"holdFrames":32,"resolution":[WIDTH,HEIGHT],"adapter":format!("{info:?}")}),
+            )?,
+        )?;
+        core.dispose();
+        return Ok(());
+    }
+    if args.iter().any(|arg| arg == "--profile-post") {
+        render_cost::run(&mut core, frames, warmup, &out)?;
+        core.dispose();
+        return Ok(());
+    }
     core.reset();
     core.frame(None, true, false, None);
     wait(&core.device)?;
@@ -81,7 +115,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let bytes = read(
         &core.device,
         &core.timestamps.query_read,
-        u64::from(frames * 32) * 8,
+        u64::from(frames * flame_core::context::TIMESTAMP_STRIDE) * 8,
     )?;
     let wall_ms = measured.elapsed().as_secs_f64() * 1000.0;
     fs::write(out.join("timestamps.bin"), &bytes)?;
@@ -93,7 +127,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(
         out.join("measurements.json"),
         serde_json::to_string_pretty(
-            &json!({"singleInFlight":single_in_flight,"schema":1,"recipe":recipe,"tier":tier,"grid":core.grid,"dispatchesPerStep":core.dispatches_per_step(),"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.1","startupMs":startup,"warmup":warmup,"frames":frames,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
+            &json!({"singleInFlight":single_in_flight,"schema":1,"recipe":recipe,"tier":tier,"grid":core.grid,"dispatchesPerStep":core.dispatches_per_step(),"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.1","startupMs":startup,"warmup":warmup,"frames":frames,"timestampStride":flame_core::context::TIMESTAMP_STRIDE,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
         )?,
     )?;
     if frames > 2 && !args.iter().any(|arg| arg == "--no-image") {

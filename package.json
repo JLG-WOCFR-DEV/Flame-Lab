@@ -85,7 +85,12 @@
     "rust:scene:gpu": "node scripts/rust/scene-gpu.mjs",
     "rust:scene:campaign": "node scripts/rust/scene-campaign.mjs",
     "rust:scene:report": "node scripts/rust/scene-report.mjs",
-    "rust:scene:guard": "node scripts/rust/scene-guard.mjs"
+    "rust:scene:guard": "node scripts/rust/scene-guard.mjs",
+    "rust:render:export": "node scripts/rust/render-export.mjs",
+    "rust:render:gpu": "node scripts/rust/render-gpu.mjs",
+    "rust:render:images": "node scripts/rust/render-campaign.mjs --images",
+    "rust:render:native": "node scripts/rust/render-campaign.mjs --native --post",
+    "rust:render:dev": "node scripts/rust/render-serve.mjs"
   },
   "dependencies": {
     "react": "19.2.8",

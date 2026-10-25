@@ -373,6 +373,7 @@
     "scripts/refonte/empty-space-campaign.mjs",
     "scripts/refonte/engine-campaign.mjs",
     "scripts/refonte/engine-protocol.mjs",
+    "scripts/refonte/engine-report.mjs",
     "scripts/refonte/first-pixel-analysis.mjs",
     "scripts/refonte/first-pixel-campaign.mjs",
     "scripts/refonte/first-pixel-measurement.mjs",

@@ -9,11 +9,11 @@ export function studioCell(pair) {
   const cell = Math.floor((pair - 1) / 2) % 4;
   return { environment: cell < 2 ? 'build' : 'dev', cache: cell % 2 ? 'warm' : 'cold' };
 }
-export function pairedSummary(passes, presets, rounds, kind) {
-  return presets.flatMap(preset => (kind === 'startup' ? ['cold', 'warm'] : [null]).map(cache => {
+export function pairedSummary(passes, presets, rounds, kind, surfaces = ['studio']) {
+  return presets.flatMap(preset => (kind === 'startup' ? surfaces : [null]).flatMap(surface => (kind === 'startup' ? ['cold', 'warm'] : [null]).map(cache => {
     const pairs = [];
     for (let pair = 1; pair <= rounds; pair++) {
-      const selected = passes.filter(p => p.preset === preset && p.pair === pair && (cache === null || p.cache === cache));
+      const selected = passes.filter(p => p.preset === preset && p.pair === pair && (cache === null || p.cache === cache) && (surface === null || (p.surface ?? 'studio') === surface));
       const a = selected.filter(p => p.engine === 'tsl'), b = selected.filter(p => p.engine === 'wasm');
       if (a.length !== 1 || b.length !== 1 || !a[0].valid || !b[0].valid) continue;
       const value = p => kind === 'trace' ? p.summary.gpu.total.median : kind === 'startup' ? p.summary.fromFirstRafMs : p.summary.statistics.p95IntervalMs;
@@ -27,9 +27,9 @@ export function pairedSummary(passes, presets, rounds, kind) {
     const ratio = pairs.length ? stats(pairs.map(p => p.ratio)) : null;
     const deltaValues = pairs.map(p => p.delta).sort((a,b) => a-b);
     const deltaMedian = !pairs.length ? null : pairs.length % 2 ? deltaValues[pairs.length >> 1] : (deltaValues[pairs.length/2-1] + deltaValues[pairs.length/2])/2;
-    return { preset, cache, pairs, complete: pairs.length === rounds, ratio, deltaMedian,
+    return { preset, ...(surface === null ? {} : {surface}), cache, pairs, complete: pairs.length === rounds, ratio, deltaMedian,
       qualifies: pairs.length === rounds && (kind === 'trace' ? ratio.median <= 1.03 : kind === 'startup' ? deltaMedian <= 0 : passes.filter(p => p.preset === preset).every(p => p.summary.meetsCriterion)) };
-  }));
+  })));
 }
 export function admitTrace(raw, conditions, engine, count) {
   assert.equal(conditions.method, 'flame-core-window-gpu-trace-v2');

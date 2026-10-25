@@ -23,6 +23,10 @@ const startup=passes.map(p=>({...p,summary:{fromFirstRafMs:p.engine==='tsl'?10:9
 assert.equal(pairedSummary(startup,['bois'],2,'startup')[0].deltaMedian,-1);
 assert.equal(pairedSummary(startup,['bois'],2,'startup')[0].qualifies,true);
 assert.equal(pairedSummary(startup,['bois'],2,'startup')[1].qualifies,false,'Missing warm captures');
+const surfaces=pairedSummary(startup,['bois'],2,'startup',['studio','bench']);
+assert.equal(surfaces.length,4);assert.equal(surfaces.filter(s=>s.surface==='bench').every(s=>!s.complete),true);
+const mixed=startup.map(p=>({...p,surface:p.engine==='tsl'?'studio':'bench'}));
+assert.equal(pairedSummary(mixed,['bois'],2,'startup',['studio','bench']).every(s=>!s.complete),true,'Never pair different surfaces');
 const raw={engine:'wasm',frames:[{id:0,rafMs:100,intervalMs:null,cpuMs:1,substeps:1,simulationTime:1},{id:1,rafMs:117,intervalMs:17,cpuMs:1,substeps:1,simulationTime:2}],
  gpu:[0,1].map(i=>({frameId:i,rafMs:100+17*i,totalMs:2,spanMs:3,renderPassSumMs:4,computeMs:null,simulationMs:null,lightMs:null,renderMs:2,
  sections:Object.fromEntries(SECTIONS.map(s=>[s,{status:'present',ms:1}]))})),errors:[],droppedRecords:0,readbacks:{outsideSnapshot:0,snapshot:2},rafTimestampsMs:[100,117]};

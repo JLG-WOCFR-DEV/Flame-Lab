@@ -18,6 +18,7 @@ import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs'
 import { capture, analyze, initObserver } from './first-pixel-measurement.mjs';
 import { summarize } from './trace-analysis.mjs';
 import { ENGINES, pairOrder, studioCell, pairedSummary, admitTrace } from './engine-protocol.mjs';
+import { writeEngineReport } from './engine-report.mjs';
 const ROOT = resolve(import.meta.dirname, '../..');
 const activeContexts=new Set();
 const PROJECT = `Flame ${basename(ROOT)}`;
@@ -139,6 +140,8 @@ export async function runEngineCampaign(kind,options={}) {
   assert.ok(['trace','studio','startup','size','app'].includes(kind));
   const requested=options.engine??'paired';assert.ok([...ENGINES,'paired'].includes(requested));
   const selected=requested==='paired'?ENGINES:[requested];
+  const surfaces=kind==='startup'?(options.surfaces??'studio,bench').split(','):[null];
+  if(kind==='startup')assert.ok(surfaces.length>0&&new Set(surfaces).size===surfaces.length&&surfaces.every(s=>['studio','bench'].includes(s)));
   const presets=options.presets?.split(',')??IDS, rounds=Number(options.rounds??(kind==='startup'?4:10));
   assert.ok(presets.length>0 && new Set(presets).size===presets.length && presets.every(id=>IDS.includes(id)));
   assert.ok(Number.isInteger(rounds) && rounds>=1 && rounds<=40);
@@ -147,14 +150,14 @@ export async function runEngineCampaign(kind,options={}) {
   const devPort=Number(options['dev-port']??5344), buildPort=Number(options.port??5346);
   await mkdir(dirname(out),{recursive:true});await mkdir(out);
   const report={lockPort:47391,method:`C44-paired-${kind}-v1`,kind,startedAt:new Date().toISOString(),commit:command('git',['rev-parse','HEAD']),
-    machine:{cpu:os.cpus()[0].model,os:os.version(),shared:true},presets,rounds,engines:selected,passes:[],errors:[],
+    machine:{cpu:os.cpus()[0].model,os:os.version(),shared:true},presets,rounds,...(kind==='startup'?{surfaces}:{}),engines:selected,passes:[],errors:[],
     protocol:{viewport:VIEWPORT,dpr:1,tier:'M',order:'AB on odd pairs, BA on even pairs; each pair adjacent',
       cache:'Cold = new Chrome process/profile. Warm = repeat navigation in the same process/profile. OS/driver caches not purged.',
       trace:{warmupSteps:480,measuredSteps:600,simulatedTime:[8,18],raySteps:96,renderScale:0.5,maxSubsteps:1,bloom:'complete',cadenceMeasured:false},
       studio:{warmupMs:5000,measureMs:15000,matrix:'build/dev × cold/warm; two opposite orders per cell, first eight pairs'},
-      startup:{detector:'C22 unchanged, 20% warm reference at 10 s, three consecutive frames',threshold:'paired median wasm minus TSL <= 0, per recipe/cache'}}};
+      startup:{detector:'C22 unchanged, 20% warm reference at 10 s, three consecutive frames',threshold:'paired median wasm minus TSL <= 0, per recipe/surface/cache'}}};
   const save=async()=>{
-    if(['trace','studio','startup'].includes(kind))report.paired=pairedSummary(report.passes,presets,rounds,kind);
+    if(['trace','studio','startup'].includes(kind))report.paired=pairedSummary(report.passes,presets,rounds,kind,surfaces);
     await writeFile(join(out,'campaign.json'),json(report));
   };
   let release,interrupted=false;const owned=[];
@@ -175,16 +178,16 @@ export async function runEngineCampaign(kind,options={}) {
     if(kind!=='app') {owned.push('production');await startServer('production',buildPort,'node scripts/refonte/serve-engines.mjs');}
     if(kind==='size') {report.sizes=await bundleInventory(out);await networkInventory(out,report,buildPort);report.valid=true;}
     else if(kind==='app') {await appCampaign(out,report,devPort,selected);report.valid=report.passes.every(p=>p.valid);}
-    else for(let pair=1;pair<=rounds;pair++)for(const preset of presets){
+    else for(let pair=1;pair<=rounds;pair++)for(const preset of presets)for(const surface of surfaces){
       const cell=kind==='studio'?studioCell(pair):{environment:'build',cache:kind==='trace'?'cold':null};
       const order=pairOrder(pair).filter(engine=>selected.includes(engine));
       const pairPasses=[];
       for(const engine of order){
         conditions();
         const base=`http://127.0.0.1:${cell.environment==='dev'?devPort:buildPort}`;
-        const url=new URL(kind==='trace'?'/core.html':'/',base);
+        const url=new URL(kind==='trace'||surface==='bench'?'/core.html':'/',base);
         for(const [k,v]of Object.entries({engine,preset,tier:'M',...(kind==='studio'?{measure:1}:{}),...(kind==='trace'?{trace:1,traceFreeze:1,traceGpu:1,traceRaySteps:96,traceRenderScale:0.5,traceMaxSubsteps:1,traceDpr:1,traceWidth:1280,traceHeight:900}:{})}))url.searchParams.set(k,String(v));
-        const id=`${String(pair).padStart(2,'0')}-${preset}-${engine}`;
+        const id=`${String(pair).padStart(2,'0')}-${preset}-${surface?`${surface}-`:''}${engine}`;
         console.log(`[C44 ${kind}] ${id} ${cell.environment}/${cell.cache??'cold+warm'}`);
         await withChrome(out,report,async(page,context,meta)=>{
           if(kind==='startup'){
@@ -197,7 +200,7 @@ export async function runEngineCampaign(kind,options={}) {
               assert.equal(actual.maps,0);
               const result=await analyze(dir,raw);
               const {frames,selected:chosen,previous,confirmation,...summary}=result;
-              const pass={id:key,pair,preset,engine,...cell,cache,url:url.href,identity:actual,...meta,summary,
+              const pass={id:key,pair,preset,surface,engine,...cell,cache,url:url.href,identity:actual,...meta,summary,
                 valid:result.valid,rawFile:`${key}/raw.json`,analysisFile:`${key}/analysis.json`,before:conditions()};
               assert.deepEqual(meta.errors,[]);report.passes.push(pass);pairPasses.push(pass);await save();
               console.log(`[C44 startup] ${key}: ${summary.fromFirstRafMs?.toFixed(1)} ms, valid=${result.valid}`);
@@ -225,9 +228,9 @@ export async function runEngineCampaign(kind,options={}) {
     report.after=conditions();
     report.complete=true;
     if(['trace','studio','startup'].includes(kind)){
-      assert.equal(report.passes.length,rounds*presets.length*selected.length*(kind==='startup'?2:1));
+      assert.equal(report.passes.length,rounds*presets.length*selected.length*(kind==='startup'?2*surfaces.length:1));
       report.valid=report.passes.every(p=>p.valid);
-      report.qualifies=requested==='paired' && report.valid && pairedSummary(report.passes,presets,rounds,kind).every(p=>p.qualifies);
+      report.qualifies=requested==='paired' && report.valid && pairedSummary(report.passes,presets,rounds,kind,surfaces).every(p=>p.qualifies);
     }
   }catch(error){report.complete=false;report.errors.push(error.stack);process.exitCode=1;}
   finally{
@@ -237,6 +240,7 @@ export async function runEngineCampaign(kind,options={}) {
     process.removeListener('SIGINT',abort);process.removeListener('SIGTERM',abort);
   }
   console.log(`[C44 ${kind}] complete=${report.complete} valid=${report.valid??'n/a'} qualifies=${report.qualifies??'n/a'} ${out}`);
+  if(report.complete && report.valid) await writeEngineReport(out);
   if(report.valid===false)process.exitCode=1;
   return report;
 }

@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PNG } from './analysis.mjs';
+import { PARITY } from './parity.mjs';
 import { RECIPES } from './config.mjs';
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const format = (value) => value === null ? 'absent' : Number.isInteger(value) ? String(value) : value.toFixed(4);
@@ -12,7 +13,8 @@ function scaledInto(source, target, offset) {
 }
 export async function writeReport(directory, comparisons, report) {
   await mkdir(join(directory, 'comparisons'), { recursive: true });
-  const sections = [], lines = ['# C37 — Comparaison des recettes', '', `Moteur transmis : ${report.engineQuery ?? '(défaut)'} ; tier M ; 1280×900 ; effets visuels.`, ''];
+  const title = report.parity ? 'C44 — Parité inter-moteurs' : 'C37 — Comparaison des recettes';
+  const sections = [], lines = [`# ${title}`, '', `Moteur vérifié : ${report.runs.map(r => r.engine).filter((v, i, a) => a.indexOf(v) === i).join(', ')} ; tier M ; 1280×900 ; effets visuels.`, ''];
   const failures = [];
   for (const { run, baseline, differences } of comparisons) {
     const label = `${run.id} / passage ${run.round}`;
@@ -24,7 +26,7 @@ export async function writeReport(directory, comparisons, report) {
     const images = [];
     // Derived failures are illustrated by the complete timeline, so both
     // the startup and early/late comparison windows remain reviewable.
-    const times = differences.some((d) => d.time === null) ? run.frames.map((f) => f.time) : [...new Set(differences.map((d) => d.time))];
+    const times = report.parity || differences.some((d) => d.time === null) ? run.frames.map((f) => f.time) : [...new Set(differences.map((d) => d.time))];
     for (const time of times) {
       const index = run.frames.findIndex((f) => f.time === time);
       const before = Buffer.from(baseline.frames[index].image.data, 'base64');
@@ -37,8 +39,8 @@ export async function writeReport(directory, comparisons, report) {
     }
     sections.push(`<section><h2>${esc(label)} — ${differences.length ? 'ÉCHEC' : 'PASS'}</h2>${differences.length ? `<table><thead><tr><th>Instant</th><th>Indicateur</th><th>Mesuré</th><th>Référence ± tolérance</th></tr></thead><tbody>${differences.map((d) => `<tr><td>${d.time ?? 'dérivé'}</td><td>${d.key}</td><td>${format(d.actual)}</td><td>${format(d.expected)} ± ${format(d.tolerance)}</td></tr>`).join('')}</tbody></table>` : '<p>Tous les indicateurs sont dans les tolérances.</p>'}${images.join('\n')}</section>`);
   }
-  const summary = { schemaVersion: 1, passed: failures.length === 0, engineQuery: report.engineQuery,
-    regression: report.regression, runs: comparisons.map(({ run, differences }) => ({ id: run.id, round: run.round,
+  const summary = { schemaVersion: 1, mode: report.parity ? 'parity' : 'regression', tolerances: report.parity ? PARITY : 'C37 reference dispersion', passed: failures.length === 0, engineQuery: report.engineQuery,
+    regression: report.regression, runs: comparisons.map(({ run, differences }) => ({ id: run.id, round: run.round, engine: run.engine,
       frames: run.frames, derived: run.derived, failures: differences })), failures };
   if (report.regression) {
     summary.regressionDetection = regressionDetection(failures);
@@ -50,7 +52,7 @@ export async function writeReport(directory, comparisons, report) {
   }
   await writeFile(join(directory, 'comparison.json'), JSON.stringify(summary, null, 2) + '\n');
   await writeFile(join(directory, 'report.md'), lines.join('\n'));
-  await writeFile(join(directory, 'report.html'), `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>C37 — ${summary.passed ? 'PASS' : 'ÉCHEC'}</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:32px auto;padding:0 24px;max-width:1280px;color:#222;background:#fafafa}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;border-bottom:1px solid #ccc;padding:8px}section{margin:48px 0}figure{margin:32px 0}img{width:100%;height:auto}figcaption{margin:8px 0}summary{cursor:pointer}a{color:#145484}</style><h1>C37 — ${summary.passed ? 'PASS' : 'ÉCHEC'}</h1><p>Moteur demandé : ${esc(report.engineQuery ?? 'défaut TSL')} ; ${esc(report.browser)}, ${esc(report.host.cpu)}. Instants simulés, qualité figée, effets visuels. Les planches sont réduites par deux ; les originaux restent disponibles.</p><p><a href="report.md">Rapport texte</a> · <a href="comparison.json">Indicateurs et écarts</a> · <a href="capture.json">Conditions et empreintes</a></p>${sections.join('\n')}</html>`);
+  await writeFile(join(directory, 'report.html'), `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title} — ${summary.passed ? 'PASS' : 'ÉCHEC'}</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:32px auto;padding:0 24px;max-width:1280px;color:#222;background:#fafafa}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;border-bottom:1px solid #ccc;padding:8px}section{margin:48px 0}figure{margin:32px 0}img{width:100%;height:auto}figcaption{margin:8px 0}summary{cursor:pointer}a{color:#145484}</style><h1>${title} — ${summary.passed ? 'PASS' : 'ÉCHEC'}</h1><p>Moteur demandé : ${esc(report.engineQuery ?? 'défaut TSL')} ; ${esc(report.browser)}, ${esc(report.host.cpu)}. Instants simulés, qualité figée, effets visuels. Les planches sont réduites par deux ; les originaux restent disponibles.</p><p><a href="report.md">Rapport texte</a> · <a href="comparison.json">Indicateurs et écarts</a> · <a href="capture.json">Conditions et empreintes</a></p>${sections.join('\n')}</html>`);
   return summary;
 }
 

@@ -195,3 +195,52 @@ test('C25 proof requires both late area/height growth and an excessive ceiling i
   assert.equal(regressionDetection(failures.slice(0, 2)).detected, false);
   assert.equal(regressionDetection([{ ...failures[2], time: 2 }, ...failures.slice(0, 2)]).detected, false);
 });
+
+test('C44 fixes inter-engine boundaries independently of C37 dispersion', async () => {
+  const { PARITY, parityReference } = await import('./parity.mjs');
+  assert.deepEqual(PARITY, { method: 'C44-inter-engine-parity-v1', referenceEngine: 'tsl', areaRelative: 0.05,
+    topPixels: 8, halfAreaSeconds: 0.1, driftAbsolute: 0.05, ceilingFrames: 1, bluePresence: 0, flameLoss: 0 });
+  for (const [key, centre, allowance] of [
+    ['hotArea', 1000, 50], ['smokeArea', 100, 5], ['blueArea', 40, 2], ['meanHotAreaLate', 1000, 50],
+    ['flameTop', 500, 8], ['meanFlameTopLate', 500, 8], ['flameRise', -10, 8],
+    ['timeToHalfArea', 1, 0.1], ['hotAreaDrift', 0, 0.05], ['smokeAreaDrift', -1, 0.05],
+    ['ceilingFrames', 3, 1], ['ceilingHotFrames', 3, 1], ['bluePresent', 1, 0], ['blueFramesLate', 3, 0],
+  ]) {
+    const reference = parityReference({ centre, allowance: 100000, spread: 1000 }, key);
+    assert.equal(reference.allowance, allowance);
+    for (const sign of [-1, 1]) {
+      assert.equal(compareValue(centre + sign * allowance, reference), true, key);
+      assert.equal(compareValue(centre + sign * (allowance + 0.001), reference), false, key);
+    }
+    for (const actual of [null, undefined, NaN, Infinity, -Infinity]) assert.equal(compareValue(actual, reference), false);
+  }
+  assert.equal(parityReference({ centre: 0 }, 'hotArea').allowance, 0, 'No pixel floor');
+  assert.equal(compareValue(null, parityReference({ centre: null }, 'flameTop')), true);
+  assert.equal(compareValue(0, parityReference({ centre: null }, 'flameTop')), false);
+  assert.throws(() => parityReference({ centre: 0 }, 'unknown'));
+});
+
+test('C44 compares ceiling counts, preserves strict regression and never accepts a lost flame', () => {
+  const baseline = baselineFixture();
+  const frames = timeline();
+  const run = { frames, derived: derived(frames) };
+  const original = structuredClone(baseline);
+  run.derived.ceilingFrames = 1; run.derived.ceilingHotFrames = 1;
+  run.frames[0].metrics.ceilingRun = 200;
+  assert.deepEqual(compareRun(run, baseline, { parity: true }), []);
+  assert.ok(compareRun(run, baseline).some(d => d.key === 'ceilingFrames'));
+  run.derived.ceilingFrames = 2;
+  assert.ok(compareRun(run, baseline, { parity: true }).some(d => d.key === 'ceilingFrames'));
+  assert.deepEqual(baseline, original, 'Reference must not be rewritten by parity');
+  baseline.frames[0].metrics.hotArea = tolerance([1, 1, 1], 'hotArea');
+  const differences = compareRun(run, baseline, { parity: true });
+  assert.ok(differences.some(d => d.key === 'flameLoss' && d.tolerance === 0));
+  assert.throws(() => compareRun({ ...run, frames: frames.slice(1) }, baseline, { parity: true }));
+});
+
+test('parity cannot rewrite references, mix injected overrides or omit its engine', () => {
+  assert.equal(options(['check', '--parity', '--engine', 'wasm']).parity, true);
+  for (const args of [['baseline', '--parity'], ['capture', '--parity', '--engine', 'wasm'],
+    ['check', '--parity'], ['check', '--parity', '--engine', 'typo'],
+    ['check', '--parity', '--engine', 'wasm', '--regression', 'c25']]) assert.throws(() => options(args));
+});

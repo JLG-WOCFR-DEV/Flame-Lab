@@ -19,6 +19,7 @@ const PROJECT = 'Flame Core C21', SERVER = `${PROJECT}/production`;
 const PRODUCTION_COMMAND = 'node scripts/refonte/serve-studio.mjs';
 const ARGS = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'];
 const { values } = parseArgs({ options: {
+  engine: { type: 'string' }, 'dev-port': { type: 'string' },
   port: { type: 'string', default: '5241' }, 'dev-url': { type: 'string', default: 'http://localhost:5199' },
   presets: { type: 'string', default: PRESETS.join(',') }, rounds: { type: 'string', default: '2' },
   environments: { type: 'string', default: 'build,dev' }, out: { type: 'string' },
@@ -306,9 +307,11 @@ async function main() {
           document.addEventListener('visibilitychange', record);
           try {
             await wait(5000); await trace.reset(); const startQuality = structuredClone(core.quality);
-            const rafTimestampsMs = []; await wait(15000, rafTimestampsMs); core.stop();
+            await new Promise(done=>{let count=0;const off=core.onMetrics(()=>{if(++count===600){core.stop();off();done();}});});
+            const raw=await trace.snapshot();
+            if(raw.engine!=='tsl'||raw.readbacks.outsideSnapshot!==0)throw Error('Moteur/lecture GPU incorrect.');
             return { conditions: trace.conditions, startQuality, endQuality: structuredClone(core.quality),
-              renderParams: structuredClone(core.renderParams), visibility, raw: { ...await trace.snapshot(), rafTimestampsMs } };
+              renderParams: structuredClone(core.renderParams), visibility, raw: { ...raw, rafTimestampsMs:raw.frames.map(f=>f.rafMs) } };
           } finally { document.removeEventListener('visibilitychange', record); }
         });
         p.summary = summarizeTrace(p.data.raw); p.browserErrors = getErrors(); p.after = conditions();
@@ -342,5 +345,9 @@ async function main() {
     console.log(`[C21] ${report.complete ? 'TERMINÉ' : 'INCOMPLET'} ${out}`);
   }
 }
-if (values.help) console.log('npm run perf:studio -- [--port 5241] [--out nouveau-dossier] [--presets bois] [--rounds 1] [--environments build,dev] [--skip-interaction] [--skip-traces]\nPar défaut : build Vite puis Portly dédié (arrêt en finally), 48 fenêtres studio de 5+15 s, 4 interactions, traces C17 pour les recettes en échec. Chrome installé requis. Ne jamais lancer avec un autre lot Flame actif.');
+if (values.help) console.log('C44 : --engine paired|tsl|wasm (10 paires, six recettes ; --port 5346 --dev-port 5344).\n' + 'npm run perf:studio -- [--port 5241] [--out nouveau-dossier] [--presets bois] [--rounds 1] [--environments build,dev] [--skip-interaction] [--skip-traces]\nPar défaut : build Vite puis Portly dédié (arrêt en finally), 48 fenêtres studio de 5+15 s, 4 interactions, traces C17 pour les recettes en échec. Chrome installé requis. Ne jamais lancer avec un autre lot Flame actif.');
+else if (values.engine) {
+  const { runEngineCampaign } = await import('./engine-campaign.mjs');
+  await runEngineCampaign('studio', { ...values, rounds: process.argv.includes('--rounds') ? values.rounds : '10', port: process.argv.includes('--port') ? values.port : '5346', });
+}
 else await main();

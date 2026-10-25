@@ -28,6 +28,8 @@ export async function readCapture(directory) {
     const key = `${run.round}-${run.id}`;
     assert.ok(report.ids.includes(run.id) && run.round >= 1 && run.round <= report.rounds && Number.isInteger(run.round));
     assert.ok(!seen.has(key), `Passage dupliqué : ${key}`); seen.add(key);
+    assert.equal(run.engine, report.engineQuery ?? 'tsl', 'Identité du moteur réellement instancié requise.');
+    assert.equal(run.conditions.engine, run.engine, 'Identité de trace incohérente.');
     assert.deepEqual(run.errors, []); assert.equal(run.observer.hidden, false); assert.equal(run.observer.error, null);
     assert.equal(run.conditions.freeze, true); assert.equal(run.conditions.gpuRequested, false);
     assert.deepEqual(run.conditions.viewport, [1280, 900, 1]); assert.equal(run.conditions.visibility, 'visible');

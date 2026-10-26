@@ -951,8 +951,8 @@ Le meilleur candidat, robuste avec le look le plus proche, est aussi mesuré en 
 **Fichiers.**
 - **TS** : `src/core/sim/FlameSolver.ts` (`FlowParams`, `DEFAULT_FLOW`, passes vitesse et réaction) et nouveau `src/core/sim/stabilizers.ts` (formules pures, testables hors GPU).
 - **Persistance** : `src/core/persistence/sceneDocument.ts` (bornes des nouvelles clés, optionnelles en v1), et les tests de schéma et de corruption associés.
-- **Rust** : `crates/flame-core/src/{recipe.rs,cpu/solver.rs}`, `crates/flame-core/shaders/{common.wgsl,sim.wgsl}`, `crates/flame-core/tests/**`.
-- **Scripts et docs** : exports `scripts/rust/**` (régénérés), `scripts/test-core-sim.mjs`, `docs/refonte/journal/C48.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
+- **Rust** : `crates/flame-core/src/{recipe.rs,cpu/solver.rs}`, `crates/flame-core/shaders/{common.wgsl,sim.wgsl}`, `crates/flame-core/tests/**`, `crates/flame-bench/src/main.rs` (option `--sim-params` pour mesurer le coût natif des candidats, ajoutée avant mesure).
+- **Scripts et docs** : exports `scripts/rust/**` (régénérés), `scripts/test-core-sim.mjs`, `scripts/test-core-persistence.mjs`, `scripts/recipes/{members,ensemble,test}.mjs` (candidats C48 figés et robustesse par recette ; règle et seuils C47 inchangés ; ajouté avant mesure), `docs/refonte/journal/C48.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
 - **Interdits** : `src/core/presets.ts` (aucun réglage appliqué), `baselines/**`, le rendu (TSL et WGSL), `src/app/**` (aucune exposition dans l'interface ; si un test de couverture l'exige, déclarer les clés comme non exposées sans les afficher), `electron/**`, les règles et tolérances de C44 et C47.
 
 **Stabilisateurs** (nouvelles clés de `FlowParams` ; défauts neutres) :
@@ -1002,7 +1002,7 @@ Pour le Bois, ajouter le meilleur réglage de C47 combiné à D. Critères, avec
 
 Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par la règle d'ensemble de C47. Planches à 12 s et 60 s.
 
-**Sortie.** Stabilisateurs testés dans les deux moteurs et neutres par défaut ; rapport d'évaluation par candidat et par recette ; proposition de réglages par recette, **non appliquée** (la décision et le renouvellement des références reviennent à l'utilisateur) ; journal avec commandes, horaires, limites (huit membres ne donnent pas d'intervalle de confiance) et rollback. Verrou GPU tenu, serveurs Portly arrêtés.
+**Sortie.** Stabilisateurs testés dans les deux moteurs et neutres par défaut ; rapport d'évaluation par candidat et par recette ; proposition de réglages par recette, **non appliquée** (la décision et le renouvellement des références reviennent à l'utilisateur) ; [journal](./journal/C48.md) avec commandes, horaires, limites (huit membres ne donnent pas d'intervalle de confiance) et rollback. Verrou GPU tenu, serveurs Portly arrêtés.
 
 ## Priorité 0 (24/10) — un socle propre
 

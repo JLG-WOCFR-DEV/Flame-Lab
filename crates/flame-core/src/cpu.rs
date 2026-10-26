@@ -339,3 +339,5 @@ pub fn blackbody_lut() -> Vec<f32> {
 pub mod brushes;
 
 pub mod solver;
+
+pub mod stabilizers;

@@ -43,6 +43,10 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     buoyancy: n(0, 50), sootWeight: n(0, 10), vorticity: n(0, 5),
     vorticityFlameBoost: n(0, 10), turbulence: n(0, 50), turbulenceScale: n(0.01, 200),
     turbulenceRise: n(-20, 20), drag: n(0, 20), wind: v(-50, 50),
+    // C48 stabilizers: optional v1 overrides, neutral when absent.
+    confinementHeatMin: n(0, 4), confinementHeatMax: n(0, 4), confinementSourceCut: n(0, 1),
+    confinementFloor: n(0, 5), viscosity: n(0, 0.1), viscosityHeat: n(0, 20),
+    spongeSide: n(0, 50), spongeTop: n(0, 50), spongeCells: n(0, 32),
   } satisfies ParameterLimits<FlowParams>),
   render: Object.freeze({
     exposure: n(0, 20), kelvinBase: n(0, 20_000), kelvinPerHeat: n(0, 10_000),

@@ -1,5 +1,8 @@
 //! Independent pass-by-pass mirror of sim.wgsl / FlameSolver.ts.
 //! Arithmetic uses f64; every RGBA16F and R32F store rounds like the GPU field.
+use super::stabilizers::{
+    SPONGE_TOP_SCALE, Stabilizers, side_distance, sponge_factor, sponge_ramp, top_distance,
+};
 use super::{brushes, coord, hierarchy, ix, number, smoothstep, v_cycle};
 use crate::{
     grid::Grid,
@@ -257,6 +260,7 @@ impl Solver {
         for (_, v) in params.as_object_mut().unwrap() {
             *v = serde_json::json!(v.as_f64().unwrap() as f32 as f64);
         }
+        let st = Stabilizers::from_flow(&self.recipe.flow);
         // Source injection followed by the tested reaction mirror.
         let scalars: Vec<V4> = (0..n)
             .map(|i| {
@@ -287,7 +291,16 @@ impl Solver {
                         s[1] *= q;
                     }
                 }
-                half_store(super::react(s, &params, dt).map(|v| v * (1.0 - f64::from(solid[i]))))
+                let mut r = super::react(s, &params, dt);
+                if st.sponge_top > 0.0 {
+                    let width = st.sponge_cells * SPONGE_TOP_SCALE;
+                    r[2] *= sponge_factor(
+                        st.sponge_top,
+                        sponge_ramp(top_distance(coord(d, i), d), width),
+                        dt,
+                    );
+                }
+                half_store(r.map(|v| v * (1.0 - f64::from(solid[i]))))
             })
             .collect();
         let f = |key| number(&self.recipe.flow, key) as f32 as f64;
@@ -299,16 +312,38 @@ impl Solver {
                 let s = scalars[i];
                 let hot = smoothstep(0.15, 0.9, s[1]);
                 v[1] += (f("buoyancy") * s[1] - f("sootWeight") * s[2]) * dt;
+                if st.viscosity > 0.0 {
+                    let mut lap = mul(xyz(self.velocity[i]), -6.0);
+                    for a in 0..3 {
+                        for dir in [1, -1] {
+                            let j = ix(d, neighbour(d, c, a, dir).0);
+                            if solid[j] <= 0.5 {
+                                lap = add(lap, xyz(self.velocity[j]));
+                            }
+                        }
+                    }
+                    v = add(v, mul(lap, st.viscosity_weight(s[1], dt, h)));
+                }
                 let gradient = std::array::from_fn(|a| {
                     curl[ix(d, neighbour(d, c, a, 1).0)][3]
                         - curl[ix(d, neighbour(d, c, a, -1).0)][3]
                 });
                 let normal = mul(gradient, 1.0 / length(gradient).max(1e-5));
+                let gate = if st.gate_active() {
+                    let source = packed
+                        .chunks_exact(20)
+                        .filter(|slot| slot[0] < 0.5)
+                        .map(|slot| packed_weight(slot, p))
+                        .fold(0.0, f64::max);
+                    st.gate(s[1], source, uv(c)[1] * size[1])
+                } else {
+                    1.0
+                };
                 v = add(
                     v,
                     mul(
                         cross(normal, xyz(curl[i])),
-                        f("vorticity") * h * (1.0 + f("vorticityFlameBoost") * hot) * dt,
+                        f("vorticity") * h * (1.0 + f("vorticityFlameBoost") * hot) * gate * dt,
                     ),
                 );
                 let noise = sample(
@@ -338,6 +373,15 @@ impl Solver {
                     }
                 }
                 v = mul(v, (-f("drag") * dt).exp() * (1.0 - f64::from(solid[i])));
+                if st.sponge_side > 0.0 {
+                    let k = sponge_factor(
+                        st.sponge_side,
+                        sponge_ramp(side_distance(c, d), st.sponge_cells),
+                        dt,
+                    );
+                    v[0] *= k;
+                    v[2] *= k;
+                }
                 half_store([v[0], v[1], v[2], 0.0])
             })
             .collect();

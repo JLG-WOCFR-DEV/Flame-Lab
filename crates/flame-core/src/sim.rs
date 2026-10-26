@@ -364,6 +364,11 @@ impl Core {
         let u = recipe::uniforms(&next, &self.grid);
         self.queue
             .write_buffer(&self.sim_uniform, 16, bytemuck::cast_slice(&u[4..28]));
+        self.queue.write_buffer(
+            &self.sim_uniform,
+            (recipe::STABILIZER_VEC4 * 16) as u64,
+            bytemuck::cast_slice(&recipe::stabilizer_uniforms(&next)),
+        );
         self.recipe = next;
         Ok(())
     }

@@ -60,18 +60,35 @@ fn inside(back:vec3f)->f32 {
  heat=heat/pow(1.0+3.0*u.k1.y*heat*heat*heat*dt,1.0/3.0);heat*=exp(-u.k1.z*dt);
  let oxidation=u.k1.w*smoothstep(u.k2.x,u.k2.x+0.4,heat)*(1.0-smoothstep(0.0,u.k2.y,fuel));
  soot*=exp(-(u.k2.z+oxidation)*dt);fuel*=exp(-u.k2.w*dt);
- textureStore(out_v,q,vec4f(min(fuel,4.0),min(heat,4.0),min(soot,4.0),reaction)*(1.0-textureLoad(solid,q,0).r));
+ // C48 top sponge: soot fades over the top 2*cells cells.
+ var soot_out=min(soot,4.0);
+ if u.s1.w>0.0 {let width=u.s2.x*2.0;let ramp=select(0.0,1.0-smoothstep(0.0,width,f32(D.y)-0.5-f32(q.y)),width>0.0);soot_out*=exp(-u.s1.w*ramp*dt);}
+ textureStore(out_v,q,vec4f(min(fuel,4.0),min(heat,4.0),soot_out,reaction)*(1.0-textureLoad(solid,q,0).r));
 }
 @compute @workgroup_size(64) fn velocity(@builtin(global_invocation_id) id:vec3u) {
  if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D);let vuvw=uvw(q);let p=world(vuvw);let dt=u.clock.y;
  var v=textureSampleLevel(a,linear_s,backtrace(vuvw),0).xyz;let s=textureLoad(b,q,0);let hot=smoothstep(0.15,0.9,s.y);
  v.y+=(u.f0.y*s.y-u.f0.z*s.z)*dt;
+ // C48 hot-gas viscosity: 7-point Laplacian of the previous velocity, solid neighbours at rest.
+ if u.s1.x>0.0 {
+   var lap=-6.0*textureLoad(a,q,0).xyz;
+   for(var axis=0u;axis<3u;axis++){for(var k=0;k<2;k++){let nc=at(q+offset(axis,select(-1,1,k==0)));lap+=select(textureLoad(a,nc,0).xyz,vec3f(0),textureLoad(solid,nc,0).r>0.5);}}
+   let nu=u.s1.x*(1.0+u.s1.y*max(s.y,0.0));v+=lap*min(nu*dt/(u.clock.z*u.clock.z),0.15);
+ }
  let w=textureLoad(c,q,0);
  let gradient=vec3f(textureLoad(c,at(q+vec3i(1,0,0)),0).w-textureLoad(c,at(q-vec3i(1,0,0)),0).w,
  textureLoad(c,at(q+vec3i(0,1,0)),0).w-textureLoad(c,at(q-vec3i(0,1,0)),0).w,
  textureLoad(c,at(q+vec3i(0,0,1)),0).w-textureLoad(c,at(q-vec3i(0,0,1)),0).w);
  let n=gradient/max(length(gradient),1e-5);
- v+=cross(n,w.xyz)*u.f0.w*u.clock.z*(1.0+u.f1.x*hot)*dt;
+ let confinement=cross(n,w.xyz)*u.f0.w*u.clock.z*(1.0+u.f1.x*hot);
+ // C48 gate: heat band, cut near fuel sources, floor ramp; neutral settings keep the original update.
+ if u.s0.y>u.s0.x || u.s0.z>0.0 || u.s0.w>0.0 {
+   let band=select(1.0,smoothstep(u.s0.x,u.s0.y,s.y),u.s0.y>u.s0.x);
+   var source=0.0;
+   for(var slot=0u;slot<8u;slot++){if u.brushes[slot*5].x<0.5 {source=max(source,brush_weight(slot,p));}}
+   let ramp=select(1.0,smoothstep(0.0,u.s0.w,vuvw.y*SIZE.y),u.s0.w>0.0);
+   v+=confinement*(band*(1.0-u.s0.z*clamp(source,0.0,1.0))*ramp)*dt;
+ } else {v+=confinement*dt;}
  let turbulence=textureSampleLevel(noise,repeat_s,p*u.f1.z+vec3f(0,-u.clock.x*u.f1.w*u.f1.z,0),0).xyz*2.0-1.0;
  v+=turbulence*u.f1.y*hot*dt+u.wind.xyz*dt;
  for(var slot=0u;slot<8u;slot++){
@@ -79,7 +96,15 @@ fn inside(back:vec3f)->f32 {
    if brush_info.x<0.5 && dir.w>0.0 {v=mix(v,dir.xyz*dir.w,wgt*rates.w);}
    if brush_info.x>0.5 && brush_info.x<1.5 {v+=dir.xyz*rates.z*wgt*dt;}
  }
- v*=exp(-u.wind.w*dt)*(1.0-textureLoad(solid,q,0).r);textureStore(out_v,q,vec4f(v,0));
+ v*=exp(-u.wind.w*dt)*(1.0-textureLoad(solid,q,0).r);
+ // C48 side sponge: horizontal velocity relaxes to rest within cells of the x/z faces.
+ if u.s1.z>0.0 {
+   let cx=f32(q.x);let cz=f32(q.z);
+   let distance=min(min(cx+0.5,f32(D.x)-0.5-cx),min(cz+0.5,f32(D.z)-0.5-cz));
+   let ramp=select(0.0,1.0-smoothstep(0.0,u.s2.x,distance),u.s2.x>0.0);
+   let k=exp(-u.s1.z*ramp*dt);v.x*=k;v.z*=k;
+ }
+ textureStore(out_v,q,vec4f(v,0));
 }
 fn div_side(q:vec3i,axis:u32,dir:i32)->f32 {
  let raw=q+offset(axis,dir);let nc=at(raw);let center=textureLoad(a,q,0).xyz;

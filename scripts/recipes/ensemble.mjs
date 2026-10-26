@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** C47 ensemble parity and Bois robustness. Rule fixed in Git before any wasm capture. */
+/** C47 ensemble parity and robustness (Bois, then C48 per recipe). Rule fixed in Git before any wasm capture. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { DERIVED_KEYS, PNG, median } from './analysis.mjs';
 import { PARITY_FRAME_KEYS, parityReference } from './parity.mjs';
 import { TIMES } from './config.mjs';
-import { ENSEMBLE_IDS, ENSEMBLE_SETS, BOIS_CANDIDATES, ensembleMembers } from './members.mjs';
+import { ENSEMBLE_IDS, ENSEMBLE_SETS, candidateOverrides, ensembleMembers } from './members.mjs';
 
 /**
  * nullFailureRate: P(two size-8 samples of one continuous law fail mutual
@@ -135,7 +135,7 @@ export function options(args) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     set: { type: 'string' }, engine: { type: 'string' }, candidate: { type: 'string' }, recipes: { type: 'string' },
     port: { type: 'string', default: '5277' }, out: { type: 'string' }, reference: { type: 'string' }, compare: { type: 'string', multiple: true },
-    nominal: { type: 'string' }, title: { type: 'string' },
+    nominal: { type: 'string' }, title: { type: 'string' }, recipe: { type: 'string', default: 'bois' },
   } });
   const mode = positionals[0];
   assert.ok(['capture', 'compare', 'robustness'].includes(mode) && positionals.length === 1, 'Mode attendu : capture, compare ou robustness.');
@@ -147,11 +147,14 @@ export function options(args) {
     assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535, 'Port dédié ≥ 5200 requis.');
     const ids = values.recipes?.split(',') ?? [...ENSEMBLE_IDS];
     assert.ok(ids.length > 0 && new Set(ids).size === ids.length && ids.every((id) => ENSEMBLE_IDS.includes(id)), 'Recettes d’ensemble : bois, torche, brasier.');
-    assert.ok(values.candidate === undefined || (BOIS_CANDIDATES[values.candidate] && ids.length === 1 && ids[0] === 'bois'), 'Candidat inconnu ou hors Bois seul.');
+    if (values.candidate !== undefined) for (const id of ids) candidateOverrides(id, values.candidate);
     return { mode, set: values.set, engine: values.engine, candidate: values.candidate ?? null, ids, port, out: values.out };
   }
   if (mode === 'compare') assert.ok(values.reference && values.compare?.length === 1, '--reference <capture> --compare <capture>.');
-  if (mode === 'robustness') assert.ok(values.nominal && values.compare?.length >= 1, '--nominal <capture> --compare <capture>...');
+  if (mode === 'robustness') {
+    assert.ok(values.nominal && values.compare?.length >= 1, '--nominal <capture> --compare <capture>...');
+    assert.ok(ENSEMBLE_IDS.includes(values.recipe), 'Recette d’ensemble : bois, torche, brasier.');
+  }
   return { mode, ...values };
 }
 
@@ -187,17 +190,19 @@ async function main() {
   }
   const nominal = await readCapture(resolve(root, opts.nominal));
   assert.equal(nominal.ensemble?.candidate ?? null, null, 'Le nominal est l’ensemble sans candidat.');
+  const id = opts.recipe;
+  assert.ok(nominal.ids.includes(id), `Le nominal ne contient pas ${id}.`);
   const rows = [];
   for (const directory of [opts.nominal, ...opts.compare]) {
     const report = directory === opts.nominal ? nominal : await readCapture(resolve(root, directory));
-    assert.ok(report.ensemble && report.ids.includes('bois'));
+    assert.ok(report.ensemble && report.ids.includes(id));
     const label = report.ensemble.candidate ?? 'nominal';
-    const result = robustness(membersOf(report, 'bois'), membersOf(nominal, 'bois'));
-    rows.push({ label, engine: report.engineQuery ?? 'tsl', directory, ...result });
-    for (const time of [12, 60]) await contactSheet(resolve(root, directory), report, 'bois', time, join(out, `${label}-${report.engineQuery ?? 'tsl'}-${time}s.png`));
+    const result = robustness(membersOf(report, id), membersOf(nominal, id));
+    rows.push({ recipe: id, label, engine: report.engineQuery ?? 'tsl', directory, ...result });
+    for (const time of [12, 60]) await contactSheet(resolve(root, directory), report, id, time, join(out, `${label}-${report.engineQuery ?? 'tsl'}-${time}s.png`));
   }
   await writeFile(join(out, 'robustness.json'), JSON.stringify({ criteria: ROBUSTNESS, rows }, null, 2) + '\n');
-  const lines = ['# C47 — Robustesse du Bois', '', 'Ensembles S1 de 8 trajectoires. Effets visuels.', '',
+  const lines = [id === 'bois' ? '# C47 — Robustesse du Bois' : `# Robustesse — ${id}`, '', 'Ensembles S1 de 8 trajectoires. Effets visuels.', '',
     '| Réglage | Moteur | Dérive max | Dérive médiane | Aire tardive médiane | Étendue relative | Plafond | Robuste | Aire 8 s / 12 s vs nominal | Sommet 8 s / 12 s | Look préservé |',
     '| --- | --- | ---: | ---: | ---: | ---: | --- | --- | --- | --- | --- |'];
   for (const r of rows) lines.push(`| ${r.label} | ${r.engine} | ${fmt(r.maxDrift)} | ${fmt(r.medianDrift)} | ${fmt(r.lateMedian)} | ${fmt(r.lateSpread)} | ${r.ceiling}/${r.ceilingHot} | ${r.robust ? 'oui' : 'non'} | ${r.look.map((l) => `${(100 * l.areaRelative).toFixed(1)} %`).join(' / ')} | ${r.look.map((l) => `${fmt(l.top)} (${fmt(l.topRef)})`).join(' / ')} | ${r.lookPreserved ? 'oui' : 'non'} |`);

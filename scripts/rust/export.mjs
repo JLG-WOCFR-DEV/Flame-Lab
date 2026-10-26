@@ -8,6 +8,7 @@ import { DEFAULT_RENDER } from '../../src/core/render/flameShading.ts';
 import { createGridSpec, GRID_TIERS } from '../../src/core/sim/gridSpec.ts';
 import { createBrush, brushSignedDistance, brushWeight, estimateBrushPower, packBrushes } from '../../src/core/sim/emitters.ts';
 import { rasterizeSolids } from '../../src/core/sim/solids.ts';
+import { confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight } from '../../src/core/sim/stabilizers.ts';
 import { createCpuHierarchy, vCycleCpu, residualRms, prolongSample } from '../../src/core/sim/multigrid.ts';
 import '../s1/export-reference.mjs';
 
@@ -20,7 +21,7 @@ const write = async (name, data) => {
   } else await writeFile(path, text);
 };
 const hashes = {};
-for (const file of ['presets.ts', 'FlameCore.ts', 'sim/FlameSolver.ts', 'sim/gridSpec.ts', 'sim/combustion.ts', 'sim/multigrid.ts', 'sim/emitters.ts', 'sim/solids.ts']) {
+for (const file of ['presets.ts', 'FlameCore.ts', 'sim/FlameSolver.ts', 'sim/gridSpec.ts', 'sim/combustion.ts', 'sim/multigrid.ts', 'sim/emitters.ts', 'sim/solids.ts', 'sim/stabilizers.ts']) {
   hashes[file] = createHash('sha256').update(await readFile(new URL(`src/core/${file}`, root))).digest('hex');
 }
 const recipes = PRESETS.map(p => ({ ...p, aspect: p.aspect ?? [1, 2, 1], combustion: { ...DEFAULT_COMBUSTION, ...p.combustion },
@@ -72,7 +73,31 @@ for(const topOpen of [0,1])for(const sidesOpen of [0,1])for(const point of [[0,0
   const data=Float32Array.from([1,2,3,4,5,6,7,8]);const flags={topOpen,sidesOpen};
   ghosts.push({point,flags,expected:prolongSample(data,[2,2,2],...point,flags)});
 }
-await write('sim-cases.json',{schema:1,sourceHashes:hashes,grids,reactions,brushes,solids,convergence,ghosts,
+// C48 stabilizer formulas: neutral defaults plus the candidates and edge cases.
+const stabilizerParams = [
+  { ...DEFAULT_FLOW },
+  { ...DEFAULT_FLOW, confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05 },
+  { ...DEFAULT_FLOW, confinementHeatMin: 1, confinementHeatMax: 1, confinementSourceCut: 0.5, confinementFloor: 0 },
+  { ...DEFAULT_FLOW, viscosity: 2e-4, viscosityHeat: 2, spongeSide: 6, spongeTop: 3, spongeCells: 5 },
+  { ...DEFAULT_FLOW, viscosity: 0.05, viscosityHeat: 2, spongeSide: 6, spongeTop: 3, spongeCells: 0 },
+];
+const stabilizers = [];
+for (const params of stabilizerParams) for (const [heat, source, height] of [[0, 0, 0], [0.5, 0.3, 0.02], [1.5, 1.4, 0.4], [-1, -0.2, 2]]) {
+  for (const [dt, h] of [[1 / 60, 0.0225], [1 / 60, 0.1125], [0.1, 0.01]]) {
+    stabilizers.push({ params, heat, source, height, dt, h, active: confinementGateActive(params),
+      gate: confinementGate(heat, source, height, params), viscosity: viscosityWeight(heat, params, dt, h) });
+  }
+}
+const sponges = [];
+for (const dims of [[8, 16, 8], [64, 128, 64]]) for (const c of [[0, 0, 0], [3, 15, 7], [31, 120, 2], [5, 9, 5]]) {
+  const cell = c.map((v, a) => Math.min(v, dims[a] - 1));
+  for (const [rate, width] of [[0, 5], [6, 5], [3, 10], [6, 0]]) {
+    const side = sideDistance(cell, dims), top = topDistance(cell, dims);
+    sponges.push({ dims, cell, rate, width, side, top, sideFactor: spongeFactor(rate, spongeRamp(side, width), 1 / 60),
+      topFactor: spongeFactor(rate, spongeRamp(top, 2 * width), 1 / 60) });
+  }
+}
+await write('sim-cases.json',{schema:1,sourceHashes:hashes,grids,reactions,brushes,solids,convergence,ghosts,stabilizers,sponges,
   cooling:[0,0.1,1,4].flatMap(heat=>[0,1/60,1,10].map(dt=>({heat,dt,expected:radiativeCool(heat,1,dt)}))),
   parcel:integrateParcel({fuel:1,heat:0.6,soot:0,reaction:0},DEFAULT_COMBUSTION,1/60,240)});
 console.log(`Rust: six recettes, ${grids.length} grilles et miroirs TS ${process.argv.includes('--check')?'vérifiés':'exportés'}.`);

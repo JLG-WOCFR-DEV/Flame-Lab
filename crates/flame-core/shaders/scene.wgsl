@@ -43,6 +43,7 @@ fn direct(base:vec3f,metal:f32,rough:f32,n:vec3f,v:vec3f,l:vec3f,light:vec3f)->v
     color+=direct(base,metal,rough,n,v,fl,frame.fire_color.rgb*frame.fire.w/max(distance2,0.01));
     let up=normalize((frame.view*vec4f(0,1,0,0)).xyz);
     let hemi=mix(frame.ground.rgb,frame.sky.rgb,dot(n,up)*0.5+0.5);
-    color+=hemi*base*(1.0-metal)*0.3183098861837907+material.emissive.rgb;
+    // C55: colour alpha weights the glow (1 without vertex colours; authored props carry an ember mask).
+    color+=hemi*base*(1.0-metal)*0.3183098861837907+material.emissive.rgb*p.color.a;
     return vec4f(color,1);
 }

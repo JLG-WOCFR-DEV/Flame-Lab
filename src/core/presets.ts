@@ -13,6 +13,8 @@ import type { SolidShape } from './sim/solids.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 
 export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee';
+/** C55: authored visual meshes for capsule props (src/core/props). */
+export type PropModelId = 'buche';
 
 export interface FlamePreset {
   readonly id: PresetId;
@@ -29,7 +31,7 @@ export interface FlamePreset {
   readonly brushes: readonly FlameBrush[];
   readonly solids: readonly SolidShape[];
   /** Visible meshes for the solids (same shapes), with a colour. */
-  readonly props: readonly { solid: SolidShape; color: string; emissiveHeat?: number }[];
+  readonly props: readonly { solid: SolidShape; color: string; emissiveHeat?: number; model?: PropModelId }[];
   readonly camera: { position: Vec3; target: Vec3; fov: number };
   /** Scene light power per unit emitted fuel (CPU estimate, no readback). */
   readonly lightGain: number;
@@ -93,7 +95,7 @@ export const PRESETS: readonly FlamePreset[] = [
       fuelRate: 5, heat: 0.9, flicker: 0.6,
     })),
     solids: logs(),
-    props: logs().map((solid) => ({ solid, color: '#3b2a1f', emissiveHeat: 0.25 })),
+    props: logs().map((solid) => ({ solid, color: '#3b2a1f', emissiveHeat: 0.25, model: 'buche' as const })),
     camera: { position: [1.78, 0.92, 2.25], target: [0, 0.66, 0], fov: 40 },
     lightGain: 26,
   },

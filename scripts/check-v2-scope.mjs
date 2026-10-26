@@ -76,7 +76,7 @@ function closure(roots, { tooling = false } = {}) {
     if (tooling) {
       // Launch commands and readFile fixtures, including template strings.
       // Existing repository paths only; synthetic test fixtures are not roots.
-      for (const m of source.matchAll(/\b(?:scripts|src)\/[\w./-]+\.(?:mjs|cjs|ts|tsx|js|css)\b/g)) {
+      for (const m of source.matchAll(/\b(?:scripts|src)\/[\w./-]+\.(?:mjs|cjs|ts|tsx|js|css|py)\b/g)) {
         if (file(resolve(root, m[0]))) visit(m[0]);
       }
     }

@@ -65,9 +65,9 @@ pub fn validate_props(props: &[PropMesh]) -> Result<(), String> {
                 .iter()
                 .flatten()
                 .any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
-            || p.colors.iter().any(|v| v[3] != 1.0)
         {
-            return Err("Attributs scène non finis ou non opaques".into());
+            // C55: colour alpha weights the emission (ember mask), never opacity.
+            return Err("Attributs scène non finis ou hors [0, 1]".into());
         }
         let m = &p.material;
         if m.color

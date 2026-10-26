@@ -304,7 +304,16 @@ fn stabilizers_gpu_cpu() {
         ),
     ];
     for id in ["bois", "torche", "brasier"] {
-        let base = recipe::get(id).unwrap();
+        // Each variant is compared with a stabilizer-free solver (C49 gives Bois a gate).
+        let mut base = recipe::get(id).unwrap().clone();
+        for key in [
+            "confinementHeatMin",
+            "confinementHeatMax",
+            "confinementSourceCut",
+            "confinementFloor",
+        ] {
+            base.flow[key] = json!(0);
+        }
         let grid = Grid::with_dims(Tier::S, base.world_height, [8, 16, 8]).unwrap();
         for (label, flow) in &variants {
             let mut modified = base.clone();

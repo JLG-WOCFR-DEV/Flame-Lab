@@ -281,12 +281,18 @@ fn stabilizer_formulas_match_ts() {
             1e-6,
         );
     }
-    // Neutral defaults: no gate, no viscosity, no sponge.
-    let neutral = Stabilizers::from_flow(&recipe::get("bois").unwrap().flow);
-    assert!(!neutral.gate_active());
-    assert_eq!(neutral.viscosity_weight(2.0, 1.0 / 60.0, 0.01), 0.0);
-    assert_eq!(neutral.sponge_side, 0.0);
-    assert_eq!(neutral.sponge_top, 0.0);
+    // Neutral defaults: no gate, no viscosity, no sponge, except the C49 Bois gate.
+    for id in ["bougie", "torche", "brasier", "lance", "fumee"] {
+        let neutral = Stabilizers::from_flow(&recipe::get(id).unwrap().flow);
+        assert!(!neutral.gate_active(), "{id}");
+        assert_eq!(neutral.viscosity_weight(2.0, 1.0 / 60.0, 0.01), 0.0);
+        assert_eq!(neutral.sponge_side, 0.0);
+        assert_eq!(neutral.sponge_top, 0.0);
+    }
+    let bois = Stabilizers::from_flow(&recipe::get("bois").unwrap().flow);
+    assert!(bois.gate_active());
+    assert_eq!(bois.viscosity_weight(2.0, 1.0 / 60.0, 0.01), 0.0);
+    assert_eq!((bois.sponge_side, bois.sponge_top), (0.0, 0.0));
     for row in c["sponges"].as_array().unwrap() {
         let to3 =
             |v: &Value| -> [usize; 3] { std::array::from_fn(|i| v[i].as_u64().unwrap() as usize) };

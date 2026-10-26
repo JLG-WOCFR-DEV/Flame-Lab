@@ -2,6 +2,7 @@
 #[cfg(target_arch = "wasm32")]
 mod web {
     use flame_core::gpu::{Core, request_device};
+    use flame_core::render::PostEffect;
     use std::sync::{Arc, Mutex};
     use wasm_bindgen::prelude::*;
     pub(super) fn error(e: impl std::fmt::Display) -> JsValue {
@@ -92,6 +93,47 @@ mod web {
                 .collect();
             serde_json::to_string(&serde_json::json!({"timestampStride":flame_core::context::TIMESTAMP_STRIDE,"sections":flame_core::gpu::SECTIONS,"rowsMs":core.timestamp_rows(&bytes),"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period()})).map_err(error)
         }
+        /// C54: params and occupancy state of the profiled frame.
+        pub fn profile_info(&self) -> Result<String, JsValue> {
+            let core = self.core.as_ref().ok_or_else(|| error("disposed"))?;
+            let params = core.render.params();
+            serde_json::to_string(
+                &serde_json::json!({"params":params,"grid":core.grid,"skip":params.skip()}),
+            )
+            .map_err(error)
+        }
+        /// C54: one isolated pass on the held targets; the page waits between samples.
+        pub fn profile_post(&mut self, effect: &str, sample: i32) -> Result<(), JsValue> {
+            let effect = PostEffect::from_name(effect).ok_or_else(|| error("unknown effect"))?;
+            let core = self.core.as_mut().ok_or_else(|| error("disposed"))?;
+            if sample >= flame_core::context::MAX_FRAMES as i32 {
+                return Err(error("sample out of range"));
+            }
+            let mut encoder = core.device.create_command_encoder(&Default::default());
+            core.render.encode_post_profile(
+                &mut encoder,
+                &core.queue,
+                effect,
+                (sample >= 0).then_some((&core.timestamps, sample as u32)),
+            );
+            core.queue.submit([encoder.finish()]);
+            Ok(())
+        }
+        /// C54: raw ticks only; unwritten sections stay zero.
+        pub async fn profile_ticks(&self, effect: &str, frames: u32) -> Result<String, JsValue> {
+            let effect = PostEffect::from_name(effect).ok_or_else(|| error("unknown effect"))?;
+            let core = self.core.as_ref().ok_or_else(|| error("disposed"))?;
+            done(&core.queue).await?;
+            core.resolve_timestamps(frames);
+            let stride = flame_core::context::TIMESTAMP_STRIDE;
+            let bytes = read(&core.timestamps.query_read, u64::from(frames * stride) * 8).await?;
+            let ticks: Vec<String> = bytes
+                .chunks_exact(8)
+                .map(|b| u64::from_le_bytes(b.try_into().unwrap()).to_string())
+                .collect();
+            let s = effect.sections();
+            serde_json::to_string(&serde_json::json!({"stride":stride,"sections":[s.start,s.end],"ticks":ticks,"periodNs":core.queue.get_timestamp_period()})).map_err(error)
+        }
         pub fn restore_scalars(&mut self, bytes: &[u8], steps: u32) -> Result<(), JsValue> {
             let core = self.core.as_mut().ok_or_else(|| error("disposed"))?;
             core.upload_scalars(bytes).map_err(error)?;
@@ -108,6 +150,8 @@ mod web {
     pub async fn create(
         canvas: web_sys::HtmlCanvasElement,
         signal: Option<web_sys::AbortSignal>,
+        recipe: Option<String>,
+        render_params: Option<String>,
     ) -> Result<Bench, JsValue> {
         let cancelled = || signal.as_ref().is_some_and(web_sys::AbortSignal::aborted);
         if cancelled() {
@@ -139,7 +183,19 @@ mod web {
             .ok_or_else(|| error("surface unavailable"))?;
         config.format = wgpu::TextureFormat::Bgra8Unorm;
         surface.configure(&device, &config);
-        let core = Core::new(device, queue, config.format);
+        // C54: any recipe and render patch; omitted, the S1 bench keeps Bois M.
+        let mut core = Core::for_recipe(
+            device,
+            queue,
+            config.format,
+            recipe.as_deref().unwrap_or("bois"),
+            flame_core::grid::Tier::M,
+        )
+        .map_err(error)?;
+        if let Some(patch) = render_params {
+            let patch = serde_json::from_str(&patch).map_err(error)?;
+            core.set_render_params(&patch).map_err(error)?;
+        }
         let mut bench = Bench {
             core: Some(core),
             surface,

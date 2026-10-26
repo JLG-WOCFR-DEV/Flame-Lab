@@ -1157,6 +1157,7 @@ Un écart d'un seul pixel arrête le candidat.
 - `crates/flame-core/src/render.rs` : variantes de profil seulement ;
 - `crates/flame-bench/src/render_cost.rs`, `crates/flame-wasm/src/lib.rs` ;
 - `scripts/rust/profile-*.mjs` et un script npm ;
+- `scripts/rust/build-wasm.mjs` : cible et sortie surchargeables par variables d’environnement, valeurs par défaut inchangées. Le paquet partagé `artifacts/refonte/C43/wasm-pkg` ne bouge pas ; C54 construit le sien dans `artifacts/refonte/C54/wasm-pkg` ;
 - `docs/refonte/journal/C54.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
 
 Interdits : `src/**` (TSL), shaders, recettes, `baselines/**`, `electron/**`, règles et tolérances de C37, C44, C47 et C50.
@@ -1171,6 +1172,8 @@ Interdits : `src/**` (TSL), shaders, recettes, `baselines/**`, `electron/**`, r�
 - fenêtre de mesure visible ; abandon après 12 h sans mesurer.
 
 **Sortie.** Tableau par passe et par recette (ms TSL, ms wasm, ratio), la ou les passes responsables, et des candidats exacts **proposés, non appliqués**. Journal avec commandes, horaires, conditions, rollback et limites. Défaut TSL inchangé.
+
+**Journal.** [C54](journal/C54.md) (27/10) : isolées, les passes de rendu wasm ne sont pas plus chères que TSL (raymarch Bois 0,950, Brasier 1,018 ; bloom 0,44). L'écart de C51 naît dans l'image complète ; aucun candidat appliqué.
 
 ## Lot C55 — Bûches du Feu de bois modélisées dans Blender
 

@@ -1,0 +1,5 @@
+/** Portly-only C54 harness, virtual HTML; no production entry point. */
+import {createServer} from 'vite';import {realpathSync} from 'node:fs';
+if(process.env.PORTLY!=='1')throw Error('Portly requis.');
+const html='<!doctype html><html><meta charset="utf-8"><link rel="icon" href="data:,"><title>C54 · effets visuels</title><style>body{margin:0;background:#0b0b0e}canvas{display:block;width:1280px;height:900px}</style><canvas width="1280" height="900"></canvas><script type="module" src="/scripts/rust/profile-page.mjs"></script></html>';
+const server=await createServer({cacheDir:'node_modules/.vite-C54',server:{host:'127.0.0.1',port:Number(process.env.PORT),strictPort:true,fs:{allow:[process.cwd(),realpathSync('artifacts')]}},plugins:[{name:'C54',configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url?.split('?')[0]!=='/c54.html')return next();try{res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml('/c54.html',html));}catch(error){next(error);}});}}]});await server.listen();server.printUrls();

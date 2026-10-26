@@ -92,6 +92,7 @@
     "rust:render:images": "node scripts/rust/render-campaign.mjs --images",
     "rust:render:native": "node scripts/rust/render-campaign.mjs --native --post",
     "rust:render:dev": "node scripts/rust/render-serve.mjs",
+    "rust:profile:passes": "node scripts/rust/profile-passes.mjs",
     "rust:wasm:build": "node scripts/rust/build-wasm.mjs",
     "rust:wasm:dev": "node scripts/rust/studio-serve.mjs",
     "rust:engine:gpu": "node scripts/rust/engine-gpu.mjs",

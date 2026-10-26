@@ -1157,6 +1157,7 @@ Un écart d'un seul pixel arrête le candidat.
 - `crates/flame-core/src/render.rs` : variantes de profil seulement ;
 - `crates/flame-bench/src/render_cost.rs`, `crates/flame-wasm/src/lib.rs` ;
 - `scripts/rust/profile-*.mjs` et un script npm ;
+- `scripts/rust/build-wasm.mjs` : cible et sortie surchargeables par variables d’environnement, valeurs par défaut inchangées. Le paquet partagé `artifacts/refonte/C43/wasm-pkg` ne bouge pas ; C54 construit le sien dans `artifacts/refonte/C54/wasm-pkg` ;
 - `docs/refonte/journal/C54.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
 
 Interdits : `src/**` (TSL), shaders, recettes, `baselines/**`, `electron/**`, règles et tolérances de C37, C44, C47 et C50.

@@ -27,12 +27,14 @@ pub struct RenderFrame {
 /// Explicit native diagnostic, never selected by Core::frame().
 #[derive(Clone, Copy)]
 pub enum PostEffect {
+    Raymarch,
     Temporal,
     Bloom,
 }
 impl PostEffect {
     pub fn sections(self) -> std::ops::Range<u32> {
         match self {
+            Self::Raymarch => 4..5,
             Self::Temporal => 5..6,
             Self::Bloom => 6..18,
         }
@@ -631,13 +633,7 @@ impl Render {
                 pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
             }
         }
-        draw_pass(
-            encoder,
-            Some(&self.ray),
-            &self.post.volume.view,
-            "raymarch",
-            stamp(4),
-        );
+        self.encode_raymarch(encoder, trace);
         self.encode_temporal(encoder, current, trace);
         self.encode_bloom(encoder, current, trace);
         draw_pass(
@@ -646,6 +642,20 @@ impl Render {
             target.unwrap_or(&self.output.view),
             "composite",
             stamp(18),
+        );
+    }
+    fn encode_raymarch(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        trace: Option<(&Timestamps, u32)>,
+    ) {
+        let stamp = trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + 8));
+        draw_pass(
+            encoder,
+            Some(&self.ray),
+            &self.post.volume.view,
+            "raymarch",
+            stamp,
         );
     }
     fn encode_temporal(
@@ -721,6 +731,7 @@ impl Render {
             return;
         }
         match effect {
+            PostEffect::Raymarch => self.encode_raymarch(encoder, trace),
             PostEffect::Temporal => {
                 queue.write_buffer(
                     &self.post.temporal_uniform,

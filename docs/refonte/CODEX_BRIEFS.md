@@ -1004,6 +1004,42 @@ Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par l
 
 **Sortie.** Stabilisateurs testés dans les deux moteurs et neutres par défaut ; rapport d'évaluation par candidat et par recette ; proposition de réglages par recette, **non appliquée** (la décision et le renouvellement des références reviennent à l'utilisateur) ; [journal](./journal/C48.md) avec commandes, horaires, limites (huit membres ne donnent pas d'intervalle de confiance) et rollback. Verrou GPU tenu, serveurs Portly arrêtés.
 
+## Lot C49 — Porte de vorticité A appliquée au Bois, références renouvelées
+
+**Accord utilisateur (26/10, en chat).** « Apply candidate A to the Bois recipe, then regenerate the C37 references and rerun the parity. »
+
+**Prérequis.** C48 fusionné dans `refonte/p0-socle` (`62970de`). Le candidat A et ses mesures sont dans le [journal C48](./journal/C48.md).
+
+**But.** Appliquer au Bois la porte de vorticité A de C48 : `confinementHeatMin` 0,3, `confinementHeatMax` 1,2, `confinementSourceCut` 1, `confinementFloor` 0,05. Les autres réglages du Bois ne changent pas (vorticité 0,4). Renouveler ensuite les références C37 des six recettes et relancer la parité wasm. Les effets restent **visuels**. Le moteur par défaut reste TSL.
+
+**Fichiers.**
+- **Recette** : `src/core/presets.ts`, flux du Bois seulement.
+- **Exports régénérés** : `crates/flame-core/assets/*.json` et `scripts/rust/*-cases.json`, si leurs hachages de sources changent.
+- **Références** : `baselines/**`.
+- **Tests** : `scripts/test-core-*.mjs` et `scripts/recipes/test.mjs`, seulement s'ils figent une valeur du Bois.
+- **Docs** : `docs/refonte/journal/C49.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
+- **Interdits** :
+  - `src/core/sim/**`, `crates/**/src/**`, les shaders, le rendu ;
+  - `src/app/**`, `electron/**` ;
+  - les règles et tolérances de C37, C44 et C47 ;
+  - les autres recettes.
+
+**Étapes.**
+1. `validate:project` avant et après le changement de recette. Le paquet wasm (`rust:wasm:build`) est reconstruit pour embarquer le nouvel export.
+2. Références : `recipes:baseline`, trois passages × six recettes. Les recettes autres que le Bois changent aussi de référence : C48 a modifié la compilation du shader TSL sans changer les formules (journal C48). Les écarts aux références C46 sont publiés.
+3. Contrôles TSL :
+   - `recipes:check` contre les nouvelles références : 6/6 ;
+   - contrôle négatif `--regression c25` : il doit toujours échouer en signalant croissance tardive et plafond.
+
+   La surcharge C25 se fusionne avec la recette, porte A comprise. **Si C25 n'est plus détecté, arrêter le lot avant de commiter les références**, et le rapporter : changer la régression est une décision de l'utilisateur.
+4. Parité wasm :
+   - `recipes:check -- --parity --engine wasm`, règle C44 à une trajectoire, publiée telle quelle ;
+   - ensembles S1, TSL contre wasm, Bois, Torche et Brasier, règle C47 ;
+   - robustesse du nouveau nominal Bois dans les deux moteurs.
+5. Le critère GPU de C44 n'est pas remesuré ici. Coût natif de A sur le Bois M en C48 : 1,0002.
+
+**Sortie.** Recette Bois modifiée et références renouvelées, avec un rollback clair (revenir le commit de recette et celui des références). Journal avec commandes, horaires, résultats de parité et limites. Verrou GPU tenu, serveurs Portly arrêtés.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -1237,6 +1273,6 @@ Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par l
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

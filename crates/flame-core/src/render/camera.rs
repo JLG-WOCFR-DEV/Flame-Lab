@@ -98,7 +98,7 @@ impl Camera {
             });
             let d = sub(p, self.pose.position);
             let z = dot(d, f);
-            if !(z > self.near) {
+            if z.is_nan() || z <= self.near {
                 return None;
             }
             let ndc = [

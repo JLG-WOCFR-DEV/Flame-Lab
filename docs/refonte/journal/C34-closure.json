@@ -141,6 +141,7 @@
     "src/core/sim/emitters.ts",
     "src/core/sim/gridSpec.ts",
     "src/core/sim/multigrid.ts",
+    "src/core/sim/solidFuel.ts",
     "src/core/sim/solids.ts",
     "src/core/sim/stabilizers.ts",
     "src/core/tools.ts",

@@ -29,7 +29,7 @@ const initialTier = (GRID_TIERS.includes(query.get('tier') as GridTier) ? query.
 export async function main(): Promise<void> {
   let core: FlameEngine;
   try {
-    const selected = selectEngine(location.search, import.meta.env.DEV, () => localStorage.getItem(ENGINE_PREFERENCE));
+    const selected = selectEngine(location.search, import.meta.env.DEV, () => localStorage.getItem(ENGINE_PREFERENCE), initialPreset);
     const factory = selected === 'wasm'
       ? (await import('../core/wasm/WasmFlameEngine.ts')).WasmFlameEngine
       : (await import('../core/FlameCore.ts')).FlameCore;

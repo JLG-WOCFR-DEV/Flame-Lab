@@ -5,12 +5,14 @@
  * leaves it and no field is read back.
  */
 import * as THREE from 'three/webgpu';
+import { float, floor, ivec3, mix, normalWorld, positionWorld, smoothstep, texture3D, vec3 } from 'three/tsl';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FlameSolver } from './sim/FlameSolver.ts';
+import { FlameSolver, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import { createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
-import { rasterizeSolids, type SolidShape } from './sim/solids.ts';
+import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
+import { woodBoxOf } from './sim/solidFuel.ts';
 import { getPreset, type FlamePreset, type PresetId } from './presets.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
@@ -459,9 +461,14 @@ export class FlameCore implements FlameEngine {
     this.solver?.dispose();
     this.preset = preset;
     const grid = createGridSpec(this.tier, preset.worldHeight, preset.aspect);
-    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary });
+    // C52: only recipes with combustible solids get a wood box (and its passes).
+    const woodBox = preset.solids.some((solid) => solid.combustible)
+      ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids))
+      : null;
+    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox });
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow(preset.flow);
+    if (preset.solidFuel) this.solver.setSolidFuel(preset.solidFuel);
     this.solver.setSolidMask(rasterizeSolids(grid, [0, 0, 0], preset.solids));
     this.volume = new FlameVolumeRenderer({
       renderer: this.renderer,
@@ -522,19 +529,26 @@ export class FlameCore implements FlameEngine {
   }
 
   private clearProps(): void {
+    const materials = new Set<THREE.Material>();
     for (const child of [...this.propGroup.children]) {
       const mesh = child as THREE.Mesh;
       mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
+      materials.add(mesh.material as THREE.Material);
       this.propGroup.remove(mesh);
     }
+    for (const material of materials) material.dispose();
   }
 
   private buildProps(preset: FlamePreset): void {
     this.clearProps();
+    // C52: one shared material reads the wood field for every combustible log.
+    const field = this.solver.woodField;
+    let logMaterial: THREE.Material | undefined;
     for (const prop of preset.props) {
-      const mesh = createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0);
-      this.propGroup.add(mesh);
+      if (field && prop.solid.combustible) {
+        logMaterial ??= createLogMaterial(this.solver, field, prop.color);
+        this.propGroup.add(createPropMesh(prop.solid, prop.color, 0, logMaterial));
+      } else this.propGroup.add(createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0));
     }
   }
 
@@ -663,8 +677,8 @@ export class FlameCore implements FlameEngine {
   }
 }
 
-function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number): THREE.Mesh {
-  const material = new THREE.MeshStandardNodeMaterial({
+function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, shared?: THREE.Material): THREE.Mesh {
+  const material = shared ?? new THREE.MeshStandardNodeMaterial({
     color: new THREE.Color(color),
     roughness: 0.85,
     metalness: 0,
@@ -688,4 +702,33 @@ function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number):
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(solid.b[0] * 2, solid.b[1] * 2, solid.b[2] * 2), material);
   mesh.position.set(...solid.a);
   return mesh;
+}
+
+/**
+ * C52 log surface. Two texel loads (no filtering) just inside the surface:
+ * the outer wood cell burns, the next one keeps the char once the outer one
+ * is spent. Char tints wood toward charcoal; embers glow where wood is still
+ * released, brightest along veins of the solver noise (cracks). No CPU work per frame.
+ */
+function createLogMaterial(solver: FlameSolver, field: WoodField, color: string): THREE.Material {
+  const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
+  const h = solver.grid.cellSize;
+  const { min } = solver.bounds;
+  const last = vec3(...field.dims.map((d) => d - 1) as [number, number, number]);
+  const woodAt = (depth: number) => {
+    const p = positionWorld.sub(normalWorld.mul(h * depth));
+    const cell = floor(p.sub(vec3(min.x, min.y, min.z)).div(h)).sub(vec3(...field.offset));
+    return texture3D(field.texture).load(ivec3(cell.clamp(vec3(0), last))).level(float(0));
+  };
+  const outer = woodAt(0.35);
+  const inner = woodAt(1.1);
+  const charred = smoothstep(0, 0.8, outer.w.max(inner.w));
+  material.colorNode = mix(vec3(...new THREE.Color(color).toArray()), vec3(0.03, 0.026, 0.024), charred);
+  // Embers follow the wood actually released (per open face, solidFuel.ts).
+  const release = outer.z.max(inner.z);
+  const vein = texture3D(solver.noise, positionWorld.mul(14), 0).x.sub(0.5).abs();
+  const cracks = float(1).sub(smoothstep(0.015, 0.07, vein));
+  const glow = smoothstep(0, 0.0025, release).mul(charred).mul(float(0.25).add(cracks.mul(0.75)));
+  material.emissiveNode = vec3(1, 0.27, 0.04).mul(glow).mul(0.9);
+  return material;
 }

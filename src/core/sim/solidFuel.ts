@@ -1,0 +1,243 @@
+/**
+ * Solid fuel (C52): a wood reserve per combustible solid cell, as pure CPU
+ * formulas and a small-domain CPU mirror of the GPU passes in FlameSolver.ts
+ * (`core/pyrolysis`, `core/wood-copy`, the reaction variant).
+ *
+ * Visual effect only: neither the spread speed nor the burn duration validate
+ * a real fire behaviour. Recipes without combustible solids build none of it.
+ *
+ * Wood cell (RGBA32F, inside the combustible bounding box):
+ *   r  w  remaining wood, 0…woodLoad
+ *   g  θ  surface heating, 0…1
+ *   b  e  pyrolysis rate per open face (wood units/s), ≥ 0
+ *   a  c  char, 0…1, monotone
+ *
+ * One step, per wood cell (same order on GPU):
+ *   1. H = max heat of the fluid 6-neighbours, F = their count;
+ *   2. θ += (heatUp·drive·(1−θ) − coolDown·(1−drive)·θ)·dt,  drive = smoothstep(ignitionHeat, +ignitionWidth, H);
+ *   3. θ += min(conduction·dt/h², 0.15) · Σ(θ_n − θ) over wood neighbours;
+ *   4. θ ×= Π exp(−quench·w_brush·dt), clamped to [0, 1];
+ *   5. burning = smoothstep(onset, onset + width, θ); rate = pyrolysisRate·burning·min(1, w/ε) if F > 0;
+ *      Δw = min(w, rate·dt); w −= Δw; e = Δw/dt/max(F, 1); c += charRate·burning·dt.
+ * Each fluid cell then gains fuelYield·Σe·dt fuel from its wood neighbours and
+ * keeps at least emberHeat·smoothstep(0, emberRate, Σe) heat, so the fuel
+ * injected in total never exceeds fuelYield × the initial wood.
+ */
+import { smoothstep } from './stabilizers.ts';
+
+/** Explicit diffusion stays stable below 1/6 in 3D; capped with a margin. */
+export const CONDUCTION_DIFFUSION_CAP = 0.15;
+
+export interface SolidFuelParams {
+  /** Initial wood of a fully covered combustible cell. */
+  woodLoad: number;
+  /** Neighbour gas heat at which wood starts heating, and the gate width. */
+  ignitionHeat: number;
+  ignitionWidth: number;
+  /** Surface heating and cooling rates (1/s). */
+  heatUpRate: number;
+  coolDownRate: number;
+  /** Heating diffusion inside wood (m²/s), capped per step. */
+  conduction: number;
+  /** θ at which pyrolysis starts, and the gate width. */
+  pyrolysisOnset: number;
+  pyrolysisWidth: number;
+  /** Wood released per second at full pyrolysis. */
+  pyrolysisRate: number;
+  /** Remaining wood below which emission tapers (ε). */
+  depletion: number;
+  /** Gaseous fuel per unit of wood. */
+  fuelYield: number;
+  /** Char growth (1/s) while burning. */
+  charRate: number;
+  /** Ember heat floor of fluid cells next to burning wood, reached at Σe = emberRate. */
+  emberHeat: number;
+  emberRate: number;
+}
+
+export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
+  woodLoad: 1,
+  ignitionHeat: 0.35,
+  ignitionWidth: 0.4,
+  heatUpRate: 0.6,
+  coolDownRate: 0.1,
+  conduction: 4e-4,
+  pyrolysisOnset: 0.45,
+  pyrolysisWidth: 0.3,
+  pyrolysisRate: 0.012,
+  depletion: 0.05,
+  fuelYield: 250,
+  charRate: 0.25,
+  emberHeat: 0.9,
+  emberRate: 0.001,
+};
+
+export interface WoodCell {
+  wood: number;
+  theta: number;
+  emission: number;
+  char: number;
+}
+
+/** Steps 2–4: surface heating from the hottest fluid neighbour, conduction, quench factor. */
+export function heatWood(
+  theta: number, neighbourHeat: number, laplacian: number, quench: number,
+  params: SolidFuelParams, dt: number, h: number,
+): number {
+  const drive = smoothstep(params.ignitionHeat, params.ignitionHeat + params.ignitionWidth, neighbourHeat);
+  let next = theta + (params.heatUpRate * drive * (1 - theta) - params.coolDownRate * (1 - drive) * theta) * dt;
+  next += conductionWeight(params, dt, h) * laplacian;
+  next *= quench;
+  return Math.min(1, Math.max(0, next));
+}
+
+/** Diffusion number of one conduction step, capped below the explicit limit. */
+export function conductionWeight(params: SolidFuelParams, dt: number, h: number): number {
+  return Math.min(CONDUCTION_DIFFUSION_CAP, Math.max(0, params.conduction) * dt / (h * h));
+}
+
+/** Step 5: wood released by a heated cell with `fluidFaces` open faces. */
+export function pyrolyseWood(
+  wood: number, theta: number, char: number, fluidFaces: number,
+  params: SolidFuelParams, dt: number,
+): WoodCell {
+  const burning = smoothstep(params.pyrolysisOnset, params.pyrolysisOnset + params.pyrolysisWidth, theta);
+  const taper = Math.min(1, wood / Math.max(params.depletion, 1e-6));
+  const rate = fluidFaces > 0 ? params.pyrolysisRate * burning * taper : 0;
+  const released = Math.min(wood, rate * dt);
+  return {
+    wood: wood - released,
+    theta,
+    emission: released / Math.max(dt, 1e-6) / Math.max(fluidFaces, 1),
+    char: Math.min(1, char + params.charRate * burning * dt),
+  };
+}
+
+/** Fuel added to a fluid cell and its ember heat floor, from Σe of its wood neighbours. */
+export function woodInjection(emissionSum: number, params: SolidFuelParams, dt: number): { fuel: number; emberHeat: number } {
+  return {
+    fuel: params.fuelYield * emissionSum * dt,
+    emberHeat: params.emberHeat * smoothstep(0, params.emberRate, emissionSum),
+  };
+}
+
+// --- Combustible bounding box ----------------------------------------------------
+
+export interface WoodBox {
+  /** First grid cell of the box. */
+  readonly offset: readonly [number, number, number];
+  readonly dims: readonly [number, number, number];
+  /** Combustible occupancy of the box cells (x fastest), 0…255. */
+  readonly occupancy: Uint8Array;
+}
+
+/**
+ * Bounding box of the combustible cells (occupancy > half, the solver's solid
+ * threshold), grown by one cell and clamped to the grid. Null without wood.
+ */
+export function woodBoxOf(gridDims: readonly [number, number, number], combustible: Uint8Array): WoodBox | null {
+  const [nx, ny, nz] = gridDims;
+  if (combustible.length !== nx * ny * nz) throw new RangeError(`Occupation combustible : ${combustible.length} valeurs pour ${nx * ny * nz} cellules.`);
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-1, -1, -1];
+  for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+    if (combustible[x + nx * (y + ny * z)] <= 127) continue;
+    lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y); lo[2] = Math.min(lo[2], z);
+    hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y); hi[2] = Math.max(hi[2], z);
+  }
+  if (hi[0] < 0) return null;
+  const offset: [number, number, number] = [Math.max(0, lo[0] - 1), Math.max(0, lo[1] - 1), Math.max(0, lo[2] - 1)];
+  const end = [Math.min(nx - 1, hi[0] + 1), Math.min(ny - 1, hi[1] + 1), Math.min(nz - 1, hi[2] + 1)];
+  const dims: [number, number, number] = [end[0] - offset[0] + 1, end[1] - offset[1] + 1, end[2] - offset[2] + 1];
+  const occupancy = new Uint8Array(dims[0] * dims[1] * dims[2]);
+  for (let z = 0; z < dims[2]; z += 1) for (let y = 0; y < dims[1]; y += 1) for (let x = 0; x < dims[0]; x += 1) {
+    occupancy[x + dims[0] * (y + dims[1] * z)] = combustible[(x + offset[0]) + nx * ((y + offset[1]) + ny * (z + offset[2]))];
+  }
+  return { offset, dims, occupancy };
+}
+
+// --- Small-domain CPU mirror ------------------------------------------------------
+
+export interface SolidFuelDomain {
+  readonly dims: readonly [number, number, number];
+  readonly h: number;
+  /** Solid level 0 (1 solid, 0 fluid), x fastest. */
+  readonly solid: Uint8Array;
+  /** Gas heat and fuel, x fastest (fluid cells only are meaningful). */
+  readonly heat: Float32Array;
+  readonly fuel: Float32Array;
+  readonly box: WoodBox;
+  /** Wood cells of the box: [w, θ, e, c] × cells. */
+  readonly wood: Float32Array;
+}
+
+const DIRECTIONS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+
+/** Reset pass mirror: w = occupancy/255 × woodLoad on wood cells, zero elsewhere. */
+export function resetWood(box: WoodBox, params: SolidFuelParams, out = new Float32Array(box.occupancy.length * 4)): Float32Array {
+  out.fill(0);
+  for (let i = 0; i < box.occupancy.length; i += 1) {
+    if (box.occupancy[i] > 127) out[i * 4] = box.occupancy[i] / 255 * params.woodLoad;
+  }
+  return out;
+}
+
+/**
+ * One `core/pyrolysis` + `core/wood-copy` step on the CPU. `quench(x, y, z)`
+ * returns the brush quench factor of a grid cell (1 without water).
+ */
+export function stepWoodCpu(
+  domain: SolidFuelDomain, params: SolidFuelParams, dt: number,
+  quench: (x: number, y: number, z: number) => number = () => 1,
+): void {
+  const [nx, ny, nz] = domain.dims;
+  const { offset, dims: bd, occupancy } = domain.box;
+  const prev = domain.wood.slice();
+  const isWood = (x: number, y: number, z: number) => x >= 0 && y >= 0 && z >= 0 && x < bd[0] && y < bd[1] && z < bd[2]
+    && occupancy[x + bd[0] * (y + bd[1] * z)] > 127;
+  for (let bz = 0; bz < bd[2]; bz += 1) for (let by = 0; by < bd[1]; by += 1) for (let bx = 0; bx < bd[0]; bx += 1) {
+    const i = bx + bd[0] * (by + bd[1] * bz);
+    if (!isWood(bx, by, bz)) { domain.wood.fill(0, i * 4, i * 4 + 4); continue; }
+    const gx = bx + offset[0], gy = by + offset[1], gz = bz + offset[2];
+    let neighbourHeat = 0, fluidFaces = 0, laplacian = 0;
+    const theta = prev[i * 4 + 1];
+    for (const [dx, dy, dz] of DIRECTIONS) {
+      const x = gx + dx, y = gy + dy, z = gz + dz;
+      const outside = x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz;
+      if (!outside) {
+        const g = x + nx * (y + ny * z);
+        if (domain.solid[g] === 0) { fluidFaces += 1; neighbourHeat = Math.max(neighbourHeat, domain.heat[g]); }
+      }
+      if (isWood(bx + dx, by + dy, bz + dz)) laplacian += prev[(bx + dx + bd[0] * (by + dy + bd[1] * (bz + dz))) * 4 + 1] - theta;
+    }
+    const heated = heatWood(theta, neighbourHeat, laplacian, quench(gx, gy, gz), params, dt, domain.h);
+    const cell = pyrolyseWood(prev[i * 4], heated, prev[i * 4 + 3], fluidFaces, params, dt);
+    domain.wood[i * 4] = cell.wood;
+    domain.wood[i * 4 + 1] = cell.theta;
+    domain.wood[i * 4 + 2] = cell.emission;
+    domain.wood[i * 4 + 3] = cell.char;
+  }
+}
+
+/** Reaction-variant mirror: Σe of the wood neighbours of each fluid cell into fuel and ember heat. */
+export function injectWoodCpu(domain: SolidFuelDomain, params: SolidFuelParams, dt: number): number {
+  const [nx, ny, nz] = domain.dims;
+  const { offset, dims: bd } = domain.box;
+  let injected = 0;
+  for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+    const g = x + nx * (y + ny * z);
+    if (domain.solid[g] !== 0) continue;
+    let sum = 0;
+    for (const [dx, dy, dz] of DIRECTIONS) {
+      const bx = x + dx - offset[0], by = y + dy - offset[1], bz = z + dz - offset[2];
+      if (bx < 0 || by < 0 || bz < 0 || bx >= bd[0] || by >= bd[1] || bz >= bd[2]) continue;
+      sum += domain.wood[(bx + bd[0] * (by + bd[1] * bz)) * 4 + 2];
+    }
+    if (sum <= 0) continue;
+    const { fuel, emberHeat } = woodInjection(sum, params, dt);
+    domain.fuel[g] += fuel;
+    domain.heat[g] = Math.max(domain.heat[g], emberHeat);
+    injected += fuel;
+  }
+  return injected;
+}

@@ -12,12 +12,21 @@ import { DEFAULT_COMBUSTION } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
 import { snapshotProps } from '../src/core/wasm/props.ts';
-import { selectEngine } from '../src/core/engine/select.ts';
+import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, selectEngine } from '../src/core/engine/select.ts';
+import { PRESETS } from '../src/core/presets.ts';
 
 assert.equal(selectEngine(''), 'tsl'); assert.equal(selectEngine('?engine=wasm'), 'wasm');
 assert.equal(selectEngine('?engine=unknown', true, ()=>'wasm'), 'tsl');
 assert.equal(selectEngine('', false, ()=>'wasm'), 'tsl'); assert.equal(selectEngine('', true, ()=>'wasm'), 'wasm');
 assert.equal(selectEngine('', true, ()=>{throw Error('private storage');}), 'tsl');
+// C52: combustible-solid recipes are TSL-only; wasm falls back to TSL with a message.
+assert.deepEqual([...TSL_ONLY_PRESETS], PRESETS.filter(p=>p.solidFuel).map(p=>p.id));
+{ const info=console.info; const messages=[]; console.info=m=>messages.push(m);
+  try { assert.equal(selectEngine('?engine=wasm', false, undefined, 'cabane'), 'tsl'); assert.equal(selectEngine('', true, ()=>'wasm', 'cabane'), 'tsl'); }
+  finally { console.info=info; }
+  assert.equal(messages.length, 2); assert.match(messages[0], /cabane/); }
+assert.equal(selectEngine('?engine=wasm', false, undefined, 'bois'), 'wasm');
+assert.throws(()=>assertWasmRecipe('cabane'), EngineRecipeError); assert.doesNotThrow(()=>assertWasmRecipe('bois'));
 const globals = new Map(['window','document','navigator','ResizeObserver','requestAnimationFrame','cancelAnimationFrame'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
 let raf=0, cancelled=0, disconnected=0;
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{gpu:{}}});
@@ -52,11 +61,12 @@ let creations=0, nextNative;
 const loadWasm=async()=>({create_engine:async()=>{creations++;return nextNative;}});
 const source=stripTypeScriptTypes(await readFile(new URL('../src/core/wasm/WasmFlameEngine.ts',import.meta.url),'utf8'))
   .replace(/^import .*;\n/gm,'').replaceAll('export ','');
-const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps};
+const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,assertWasmRecipe};
 const WasmFlameEngine=new Function(...Object.keys(names),source+'\nreturn WasmFlameEngine;')(...Object.values(names));
 try {
   const abort=new AbortController();abort.abort();
   await assert.rejects(WasmFlameEngine.create({canvas,signal:abort.signal}));assert.equal(creations,0);
+  await assert.rejects(WasmFlameEngine.create({canvas,preset:'cabane'}), EngineRecipeError);assert.equal(creations,0,'refused before any wasm device');
   nextNative=new Native();const wasm=await WasmFlameEngine.create({canvas});
   assert.equal(nextNative.steps,1,'warmup scratch is discarded before exactly one seed');
   const warm=wasm.warmup();assert.equal(wasm.warmup(),warm);await warm;assert.equal(nextNative.steps,1);
@@ -88,6 +98,7 @@ try {
   }
   wasm.setPaused(true);wasm.resetSimulation();assert.equal(nextNative.steps,0);
   wasm.start();wasm.stop();assert.equal(wasm.isPaused,true);assert.ok(raf>0&&cancelled>0);
+  assert.throws(()=>wasm.setPreset('cabane'), EngineRecipeError);assert.notEqual(wasm.presetId,'cabane');
   wasm.setPreset('bougie');await wasm.warmup();assert.equal(wasm.isPaused,true);
   assert.throws(()=>wasm.setObstacleMask(new Uint8Array(1)),/Masque/);
   wasm.dispose();wasm.dispose();assert.equal(nextNative.disposed,1);assert.equal(nextNative.freed,1);

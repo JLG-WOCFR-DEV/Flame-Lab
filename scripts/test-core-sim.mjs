@@ -22,7 +22,11 @@ import {
 } from '../src/core/sim/multigrid.ts';
 import { GRID_TIERS, GRID_TIER_DIMS, createGridSpec, estimateSolverBytes } from '../src/core/sim/gridSpec.ts';
 import { MAX_BRUSHES, BRUSH_VEC4_COUNT, brushWeight, createBrush, estimateBrushPower, packBrushes } from '../src/core/sim/emitters.ts';
-import { rasterizeSolids } from '../src/core/sim/solids.ts';
+import { rasterizeCombustible, rasterizeSolids } from '../src/core/sim/solids.ts';
+import {
+  CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, conductionWeight, heatWood, injectWoodCpu, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf, woodInjection,
+} from '../src/core/sim/solidFuel.ts';
+import { brushSignedDistance as solidDistance, createBrush as solidProbe } from '../src/core/sim/emitters.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import {
   VISCOSITY_DIFFUSION_CAP, confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight,
@@ -259,6 +263,131 @@ for (const [label, dims, flags, solid] of [
   assert.equal(spongeFactor(0, 1, 1 / 60), 1);
   assert.equal(sideDistance([0, 3, 4], [8, 16, 8]), 0.5); assert.equal(sideDistance([3, 0, 4], [8, 16, 8]), 3.5);
   assert.equal(topDistance([1, 15, 1], [8, 16, 8]), 0.5);
+}
+
+// --- C52 solid fuel ---------------------------------------------------------
+{
+  // Bounds-culled rasterisation equals the exhaustive one, bit for bit.
+  const exhaustive = (grid, solids) => {
+    const [nx, ny, nz] = grid.dims, h = grid.cellSize, out = new Uint8Array(grid.cellCount);
+    const probes = solids.map((solid, i) => solidProbe(`s-${i}`, { ...solid, softness: h }));
+    for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+      const p = [-grid.worldSize[0] / 2 + (x + 0.5) * h, (y + 0.5) * h, -grid.worldSize[2] / 2 + (z + 0.5) * h];
+      let d = Infinity; for (const probe of probes) d = Math.min(d, solidDistance(probe, p));
+      out[x + nx * (y + ny * z)] = Math.round(Math.min(1, Math.max(0, 0.5 - d / h)) * 255);
+    }
+    return out;
+  };
+  for (const preset of PRESETS.filter((p) => p.solids.length > 0)) {
+    const grid = createGridSpec('S', preset.worldHeight, preset.aspect);
+    assert.deepEqual(rasterizeSolids(grid, [0, 0, 0], preset.solids), exhaustive(grid, preset.solids), `${preset.id}: culled rasterisation`);
+  }
+}
+{
+  const cabin = PRESETS.find((p) => p.id === 'cabane');
+  assert.ok(cabin && cabin.solidFuel, 'cabane recipe with solid fuel');
+  assert.ok(cabin.solids.length <= 64, 'at most 64 cabin shapes');
+  assert.ok(cabin.solids.some((s) => !s.combustible), 'non-combustible stone base');
+  for (const preset of PRESETS) if (preset.id !== 'cabane') assert.ok(!preset.solidFuel && preset.solids.every((s) => !s.combustible), `${preset.id} has no wood`);
+  for (const tier of GRID_TIERS) {
+    const grid = createGridSpec(tier, cabin.worldHeight, cabin.aspect);
+    const all = rasterizeSolids(grid, [0, 0, 0], cabin.solids);
+    const wood = rasterizeCombustible(grid, [0, 0, 0], cabin.solids);
+    for (let i = 0; i < wood.length; i += 1) assert.ok(wood[i] <= all[i], 'wood ⊂ solids');
+    const box = woodBoxOf(grid.dims, wood);
+    assert.ok(box, `${tier}: wood box`);
+    for (let a = 0; a < 3; a += 1) assert.ok(box.offset[a] >= 0 && box.offset[a] + box.dims[a] <= grid.dims[a]);
+    let woodCells = 0; for (const v of wood) if (v > 127) woodCells += 1;
+    let boxCells = 0; for (const v of box.occupancy) if (v > 127) boxCells += 1;
+    assert.equal(boxCells, woodCells, `${tier}: every wood cell inside the box`);
+    // Everything inside the domain, below the lid.
+    assert.ok(cabin.solids.every((s) => Math.max(Math.abs(s.a[0]), Math.abs(s.b[0])) + s.radius < grid.worldSize[0] / 2), `${tier}: cabin fits the domain width`);
+  }
+  assert.equal(woodBoxOf([4, 4, 4], new Uint8Array(64)), null, 'no wood, no box');
+  const single = new Uint8Array(64); single[0] = 255;
+  assert.deepEqual(woodBoxOf([4, 4, 4], single), { offset: [0, 0, 0], dims: [2, 2, 2], occupancy: new Uint8Array([255, 0, 0, 0, 0, 0, 0, 0]) }, 'grown by one, clamped');
+}
+{
+  const q = DEFAULT_SOLID_FUEL, h = 0.0268;
+  // Heating: toward 1 next to hot gas, cooling next to cold gas, bounded, finite.
+  assert.ok(heatWood(0.2, 1.2, 0, 1, q, dt, h) > 0.2);
+  assert.ok(heatWood(0.6, 0, 0, 1, q, dt, h) < 0.6);
+  assert.equal(heatWood(1, 4, 0, 1, q, dt, h), 1);
+  assert.equal(heatWood(0, 0, -5, 1, q, dt, h), 0);
+  assert.ok(heatWood(0.8, 1.2, 0, Math.exp(-8 * dt), q, dt, h) < heatWood(0.8, 1.2, 0, 1, q, dt, h), 'water cools wood');
+  for (const v of [heatWood(0.5, Infinity, 0, 1, q, dt, h), heatWood(0.5, 1e9, 1e9, 1, q, 1, 1e-6)]) assert.ok(Number.isFinite(v) && v >= 0 && v <= 1);
+  assert.equal(conductionWeight({ ...q, conduction: 10 }, dt, h), CONDUCTION_DIFFUSION_CAP);
+  assert.equal(conductionWeight({ ...q, conduction: -1 }, dt, h), 0);
+  // Pyrolysis: nothing without an open face or below the onset; never below zero; char monotone.
+  assert.deepEqual(pyrolyseWood(1, 1, 0.2, 0, q, dt), { wood: 1, theta: 1, emission: 0, char: Math.min(1, 0.2 + q.charRate * dt) });
+  assert.equal(pyrolyseWood(1, q.pyrolysisOnset, 0, 3, q, dt).emission, 0);
+  const burning = pyrolyseWood(1, 1, 0, 4, q, dt);
+  assert.ok(burning.wood < 1 && burning.emission > 0);
+  assert.ok(Math.abs(burning.emission * 4 * dt - (1 - burning.wood)) < 1e-12, 'emission per face × faces × dt = released wood');
+  assert.ok(pyrolyseWood(1e-9, 1, 0, 1, q, 10).wood >= 0);
+  assert.equal(pyrolyseWood(0.5, 1, 1, 2, q, dt).char, 1);
+  const injection = woodInjection(q.emberRate, q, dt);
+  assert.equal(injection.fuel, q.fuelYield * q.emberRate * dt);
+  assert.equal(injection.emberHeat, q.emberHeat);
+  assert.equal(woodInjection(0, q, dt).emberHeat, 0);
+}
+{
+  // CPU mirror on a wall: a wood column (stone behind), lit at its foot,
+  // with a crude upward gas transport standing in for the plume.
+  const run = (water) => {
+    const dims = [5, 20, 5], [nx, ny, nz] = dims, h = 0.03;
+    const idx = (x, y, z) => x + nx * (y + ny * z);
+    const solid = new Uint8Array(nx * ny * nz), wood = new Uint8Array(nx * ny * nz);
+    for (let y = 0; y < 16; y += 1) { solid[idx(2, y, 2)] = 1; wood[idx(2, y, 2)] = 255; solid[idx(2, y, 1)] = 1; }
+    const box = woodBoxOf(dims, wood);
+    const params = { ...DEFAULT_SOLID_FUEL };
+    const domain = { dims, h, solid, heat: new Float32Array(nx * ny * nz), fuel: new Float32Array(nx * ny * nz), box, wood: resetWood(box, params) };
+    const soot = new Float32Array(nx * ny * nz);
+    const at = (y) => ((2 - box.offset[0]) + box.dims[0] * ((y - box.offset[1]) + box.dims[1] * (2 - box.offset[2]))) * 4;
+    const stoneEmission = () => domain.wood[((2 - box.offset[0]) + box.dims[0] * ((5 - box.offset[1]) + box.dims[1] * (1 - box.offset[2]))) * 4 + 2];
+    const initial = domain.wood.slice();
+    const ignited = new Array(16).fill(Infinity);
+    let injected = 0, char = 0, stone = 0;
+    for (let step = 0; step < 60 * 120; step += 1) {
+      const t = step * dt;
+      if (t < 4) domain.heat[idx(2, 0, 3)] = 1.2;
+      stepWoodCpu(domain, params, dt, water && t > 3 ? () => Math.exp(-8 * dt) : () => 1);
+      injected += injectWoodCpu(domain, params, dt);
+      for (let i = 0; i < domain.heat.length; i += 1) {
+        if (solid[i]) continue;
+        const r = reactCell({ fuel: domain.fuel[i], heat: domain.heat[i], soot: soot[i], reaction: 0 }, p, dt);
+        domain.fuel[i] = r.fuel; domain.heat[i] = r.heat; soot[i] = r.soot;
+      }
+      const k = Math.min(1, 0.5 * dt / h);
+      for (let y = ny - 1; y > 0; y -= 1) for (let z = 0; z < nz; z += 1) for (let x = 0; x < nx; x += 1) {
+        const i = idx(x, y, z), j = idx(x, y - 1, z);
+        if (solid[i] || solid[j]) continue;
+        domain.heat[i] += k * (domain.heat[j] - domain.heat[i]);
+        domain.fuel[i] += k * (domain.fuel[j] - domain.fuel[i]);
+      }
+      for (let y = 0; y < 16; y += 1) if (ignited[y] === Infinity && domain.wood[at(y) + 1] >= params.pyrolysisOnset) ignited[y] = t;
+      // Char never decreases.
+      let total = 0; for (let y = 0; y < 16; y += 1) total += domain.wood[at(y) + 3];
+      assert.ok(total >= char - 1e-6); char = total;
+      stone = Math.max(stone, stoneEmission());
+      if (step % 600 === 0) for (const v of domain.wood) assert.ok(Number.isFinite(v));
+    }
+    let w0 = 0, w1 = 0; for (let i = 0; i < initial.length; i += 4) { w0 += initial[i]; w1 += domain.wood[i]; }
+    return { ignited, injected, w0, w1, stone, domain, params, box };
+  };
+  const dry = run(false);
+  assert.ok(dry.ignited.every(Number.isFinite), 'the front climbs the whole wall');
+  for (let y = 1; y < 16; y += 1) assert.ok(dry.ignited[y] >= dry.ignited[y - 1], 'monotone ignition front');
+  assert.ok(dry.ignited[15] > dry.ignited[0] + 1, 'the front takes time to climb');
+  assert.equal(dry.stone, 0, 'stone never emits');
+  assert.ok(dry.injected <= DEFAULT_SOLID_FUEL.fuelYield * dry.w0 * (1 + 1e-5), 'fuel bounded by the initial wood');
+  assert.ok(Math.abs(dry.injected - DEFAULT_SOLID_FUEL.fuelYield * (dry.w0 - dry.w1)) <= 1e-4 * DEFAULT_SOLID_FUEL.fuelYield * dry.w0, 'released wood becomes fuel');
+  assert.ok(dry.w1 < 0.5 * dry.w0, 'the wall burns down');
+  const wet = run(true);
+  assert.ok(wet.w1 > 0.9 * wet.w0, 'water stops the fire');
+  assert.ok(wet.ignited.some((t) => t === Infinity), 'water stops the front');
+  // reset() mirror is exact.
+  assert.deepEqual(resetWood(dry.box, dry.params, dry.domain.wood), resetWood(dry.box, dry.params));
 }
 
 console.log('core-sim: OK');

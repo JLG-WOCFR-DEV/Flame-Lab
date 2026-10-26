@@ -1074,7 +1074,7 @@ Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par l
 
 Interdits : `src/**`, `crates/**`, `electron/**`, `scripts/**`, `baselines/**`, les règles et tolérances de C37, C44 et C47.
 
-**Sortie.** Porte de bascule réévaluée, avec la mesure brute dans `artifacts/refonte/C50/` et un journal avec commandes, horaires, conditions de la machine et limites. Verrou GPU tenu, serveurs Portly arrêtés. Le défaut reste TSL.
+**Sortie.** Porte de bascule réévaluée, avec la mesure brute dans `artifacts/refonte/C50/` et un journal avec commandes, horaires, conditions de la machine et limites. Verrou GPU tenu, serveurs Portly arrêtés. Le défaut reste TSL. [Journal](./journal/C50.md).
 
 ## Priorité 0 (24/10) — un socle propre
 

@@ -12,6 +12,7 @@ import { DEFAULT_COMBUSTION } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
 import { snapshotProps } from '../src/core/wasm/props.ts';
+import { BUCHE } from '../src/core/props/buche.ts';
 import { selectEngine } from '../src/core/engine/select.ts';
 
 assert.equal(selectEngine(''), 'tsl'); assert.equal(selectEngine('?engine=wasm'), 'wasm');
@@ -52,7 +53,7 @@ let creations=0, nextNative;
 const loadWasm=async()=>({create_engine:async()=>{creations++;return nextNative;}});
 const source=stripTypeScriptTypes(await readFile(new URL('../src/core/wasm/WasmFlameEngine.ts',import.meta.url),'utf8'))
   .replace(/^import .*;\n/gm,'').replaceAll('export ','');
-const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps};
+const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,BUCHE};
 const WasmFlameEngine=new Function(...Object.keys(names),source+'\nreturn WasmFlameEngine;')(...Object.values(names));
 try {
   const abort=new AbortController();abort.abort();
@@ -60,6 +61,11 @@ try {
   nextNative=new Native();const wasm=await WasmFlameEngine.create({canvas});
   assert.equal(nextNative.steps,1,'warmup scratch is discarded before exactly one seed');
   const warm=wasm.warmup();assert.equal(wasm.warmup(),warm);await warm;assert.equal(nextNative.steps,1);
+  // C55: the Bois logs reach Rust as the authored model, ember mask in colour alpha (emission weight).
+  const logs=nextNative.props.filter(p=>p.positions.length===BUCHE.positions.length/3);
+  assert.equal(logs.length,3);
+  assert.ok(logs.every(p=>p.colors.length===p.positions.length&&p.colors.some(c=>c[3]>0&&c[3]<1)&&p.colors.every(c=>c[3]>=0&&c[3]<=1)));
+  assert.ok(nextNative.props.filter(p=>!logs.includes(p)).every(p=>p.colors.every(c=>c[3]===1)));
   // Shared public contract, exercised on the two real prototypes with CPU-only dependencies.
   const tsl=Object.assign(Object.create(FlameCore.prototype),{
     camera:new THREE.PerspectiveCamera(),controls:new Controls(new THREE.PerspectiveCamera()),

@@ -6,18 +6,23 @@ import * as THREE from 'three/webgpu';
 import { PRESETS } from '../../src/core/presets.ts';
 import { DEFAULT_RENDER } from '../../src/core/render/flameShading.ts';
 import { estimateBrushPower } from '../../src/core/sim/emitters.ts';
+import { BUCHE } from '../../src/core/props/buche.ts';
 const root = new URL('../../', import.meta.url);
 const read = p => readFileSync(new URL(p, root), 'utf8');
 const source = read('src/core/FlameCore.ts');
 const compile = s => stripTypeScriptTypes(s);
+// C55: authored prop models are module data; pass them like FlameCore's PROP_MODELS.
 const createProp = new Function('THREE', compile(source.slice(source.indexOf('function createPropMesh('))) + '\nreturn createPropMesh;')(THREE);
+const MODELS = { buche: BUCHE };
 const update = source.slice(source.indexOf('  private updateFireLight():'), source.indexOf('\n}\n\nfunction createPropMesh'));
 const Probe = new Function('THREE', 'estimateBrushPower', compile(`class Probe {${update}}`) + '\nreturn Probe;')(THREE, estimateBrushPower);
+// C55: shortest decimal that parses back to the same float32 (Rust reads f32); values are unchanged.
+const f32 = v => { for (let p = 1; p <= 9; p++) { const s = Number(v.toPrecision(p)); if (Math.fround(s) === v) return s; } return v; };
 export function meshSnapshot(mesh) {
   mesh.updateWorldMatrix(true, false);
   const g=mesh.geometry,m=mesh.material;
-  const rows = (a,n) => a ? Array.from({length:a.count},(_,i)=>Array.from({length:n},(_,k)=>a.array[i*a.itemSize+k])) : [];
-  return { name:mesh.name, positions:rows(g.getAttribute('position'),3), normals:rows(g.getAttribute('normal'),3), colors:[], indices:Array.from(g.index?.array??Array.from({length:g.attributes.position.count},(_,i)=>i)), world:Array.from({length:4},(_,i)=>mesh.matrixWorld.elements.slice(i*4,i*4+4)), material:{color:m.color.toArray(),roughness:m.roughness,metalness:m.metalness,emissive:m.emissive.toArray().map(x=>x*m.emissiveIntensity),doubleSided:m.side===THREE.DoubleSide} };
+  const rows = (a,n) => a ? Array.from({length:a.count},(_,i)=>Array.from({length:n},(_,k)=>f32(a.array[i*a.itemSize+k]))) : [];
+  return { name:mesh.name, positions:rows(g.getAttribute('position'),3), normals:rows(g.getAttribute('normal'),3), colors:rows(g.getAttribute('color'),3).map((c,i)=>[...c,g.getAttribute('ember')?f32(g.getAttribute('ember').array[i]):1]), indices:Array.from(g.index?.array??Array.from({length:g.attributes.position.count},(_,i)=>i)), world:Array.from({length:4},(_,i)=>mesh.matrixWorld.elements.slice(i*4,i*4+4)), material:{color:m.color.toArray(),roughness:m.roughness,metalness:m.metalness,emissive:m.emissive.toArray().map(x=>x*m.emissiveIntensity),doubleSided:m.side===THREE.DoubleSide} };
 }
 const floorSource=source.slice(source.indexOf('    const floor ='),source.indexOf('    this.scene.add(floor);'));
 const floor=new Function('THREE',compile(floorSource)+'\nreturn floor;')(THREE);
@@ -27,9 +32,9 @@ const recipes=PRESETS.map(p=>{
     const probe=new Probe();probe.preset=p;probe.toolBrushes=tools;probe.solver={simulationTime:time};probe.fireLight=new THREE.PointLight();probe.updateFireLight();
     lightCases.push({recipe:p.id,time,tools,position:probe.fireLight.position.toArray(),intensity:probe.fireLight.intensity});
   }
-  return {id:p.id,worldHeight:p.worldHeight,lightGain:p.lightGain,brushes:p.brushes,camera:p.camera,lightDirection:p.render.lightDirection??DEFAULT_RENDER.lightDirection,props:p.props.map(p=>meshSnapshot(createProp(p.solid,p.color,p.emissiveHeat??0)))};
+  return {id:p.id,worldHeight:p.worldHeight,lightGain:p.lightGain,brushes:p.brushes,camera:p.camera,lightDirection:p.render.lightDirection??DEFAULT_RENDER.lightDirection,props:p.props.map(p=>meshSnapshot(createProp(p.solid,p.color,p.emissiveHeat??0,p.model&&MODELS[p.model])))};
 });
-const paths=['src/core/FlameCore.ts','src/core/presets.ts','src/core/sim/emitters.ts',
+const paths=['src/core/FlameCore.ts','src/core/presets.ts','src/core/props/buche.ts','src/core/sim/emitters.ts',
  'node_modules/three/src/nodes/functions/PhysicalLightingModel.js','node_modules/three/src/nodes/functions/BSDF/BRDF_GGX_Multiscatter.js','node_modules/three/src/nodes/functions/BSDF/DFGLUT.js'];
 const hashes=Object.fromEntries(paths.map(p=>[p,createHash('sha256').update(read(p)).digest('hex')]));
 const dfgSource=read(paths.at(-1));

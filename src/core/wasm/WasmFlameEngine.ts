@@ -9,7 +9,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createGridSpec, type GridSpec, type GridTier } from '../sim/gridSpec.ts';
 import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from '../sim/emitters.ts';
 import type { SolidShape } from '../sim/solids.ts';
-import { getPreset, type FlamePreset, type PresetId } from '../presets.ts';
+import { getPreset, type FlamePreset, type PresetId, type PropModelId } from '../presets.ts';
+import { BUCHE, type PropModel } from '../props/buche.ts';
 import type { FlameRenderParams } from '../render/flameShading.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
@@ -504,7 +505,7 @@ export class WasmFlameEngine implements FlameEngine {
   private buildProps(preset: FlamePreset): void {
     this.clearProps();
     for (const prop of preset.props) {
-      const mesh = createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0);
+      const mesh = createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0, propModel(prop.model));
       this.propGroup.add(mesh);
     }
   }
@@ -651,7 +652,13 @@ export class WasmFlameEngine implements FlameEngine {
   }
 }
 
-function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number): THREE.Mesh {
+/** C55: same resolution as FlameCore (call time, never a module-level table). */
+function propModel(id: PropModelId | undefined): PropModel | undefined {
+  return id === 'buche' ? BUCHE : undefined;
+}
+
+/** CPU mirror of FlameCore's createPropMesh, snapshotted for the Rust scene pass. */
+function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, model?: PropModel): THREE.Mesh {
   const material = new THREE.MeshStandardMaterial({
     color: new THREE.Color(color),
     roughness: 0.85,
@@ -663,9 +670,18 @@ function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number):
     const a = new THREE.Vector3(...solid.a);
     const b = new THREE.Vector3(...solid.b);
     const length = a.distanceTo(b);
-    const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(solid.radius, length, 8, 24), material);
+    const mesh = new THREE.Mesh(model ? modelGeometry(model) : new THREE.CapsuleGeometry(solid.radius, length, 8, 24), material);
     mesh.position.copy(a).add(b).multiplyScalar(0.5);
     if (length > 1e-6) mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    if (model) {
+      // Same transform and glow gain as FlameCore; snapshotProps puts the ember mask in colour alpha.
+      mesh.scale.set(solid.radius, (length + solid.radius) / 2, solid.radius);
+      mesh.rotateY((a.x * 13.7 + a.z * 7.3 + b.y * 3.1) % (2 * Math.PI));
+      material.color.set(0xffffff);
+      material.roughness = 0.95;
+      material.vertexColors = true;
+      material.emissiveIntensity = emissiveHeat * model.emberGain;
+    }
     return mesh;
   }
   if (solid.shape === 'sphere') {
@@ -676,6 +692,16 @@ function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number):
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(solid.b[0] * 2, solid.b[1] * 2, solid.b[2] * 2), material);
   mesh.position.set(...solid.a);
   return mesh;
+}
+
+function modelGeometry(model: PropModel): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(model.positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(model.normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(model.colors, 3));
+  geometry.setAttribute('ember', new THREE.Float32BufferAttribute(model.ember, 1));
+  geometry.setIndex([...model.indices]);
+  return geometry;
 }
 
 /** CPU mirrors of settings/geometry only. GPU resources remain opaque in Rust. */

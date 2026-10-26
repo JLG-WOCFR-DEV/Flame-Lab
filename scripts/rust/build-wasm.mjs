@@ -2,9 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-// A lot may build its own binding; the shared C43 package stays the default.
+// C55: FLAME_WASM_PKG / FLAME_WASM_TARGET isolate a worktree; defaults are the shared C43 paths.
 const target = resolve(process.env.FLAME_WASM_TARGET ?? 'artifacts/refonte/C43/target');
-const output = resolve(process.env.FLAME_WASM_OUT ?? 'artifacts/refonte/C43/wasm-pkg');
+const output = resolve(process.env.FLAME_WASM_PKG ?? 'artifacts/refonte/C43/wasm-pkg');
 const sharedTool = resolve('artifacts/refonte/C38/target/tools/bin/wasm-bindgen');
 const localTool = resolve(target, 'tools/bin/wasm-bindgen');
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit', env: { ...process.env, CARGO_TARGET_DIR: target } });

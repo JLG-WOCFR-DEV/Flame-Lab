@@ -82,6 +82,7 @@
     "rust:gpu": "node scripts/rust/gpu.mjs",
     "rust:scene:export": "node scripts/rust/scene-export.mjs",
     "rust:scene:check": "node scripts/rust/scene-export.mjs --check && node scripts/rust/scene-cargo.mjs test -p flame-core --test scene_parity --locked",
+    "props:buche": "node scripts/props/buche-build.mjs",
     "rust:scene:dev": "node scripts/rust/scene-serve.mjs",
     "rust:scene:gpu": "node scripts/rust/scene-gpu.mjs",
     "rust:scene:campaign": "node scripts/rust/scene-campaign.mjs",

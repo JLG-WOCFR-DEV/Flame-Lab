@@ -1038,7 +1038,7 @@ Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par l
    - robustesse du nouveau nominal Bois dans les deux moteurs.
 5. Le critère GPU de C44 n'est pas remesuré ici. Coût natif de A sur le Bois M en C48 : 1,0002.
 
-**Sortie.** Recette Bois modifiée et références renouvelées, avec un rollback clair (revenir le commit de recette et celui des références). Journal avec commandes, horaires, résultats de parité et limites. Verrou GPU tenu, serveurs Portly arrêtés.
+**Sortie.** Recette Bois modifiée et références renouvelées, avec un rollback clair (revenir le commit de recette et celui des références). [Journal](./journal/C49.md) avec commandes, horaires, résultats de parité et limites. Verrou GPU tenu, serveurs Portly arrêtés.
 
 ## Priorité 0 (24/10) — un socle propre
 

@@ -1255,6 +1255,13 @@ Un dépassement se rapporte avec sa cause ; il n'arrête pas le lot.
 - Un journal (`docs/refonte/journal/C52.md`) avec commandes, horaires, limites (échelle, lumière, audio, wasm absent) et rollback : revenir les commits du lot, dont aucune des six recettes ne dépend.
 - Verrou GPU tenu, serveurs Portly arrêtés.
 
+*Amendements du 26/10, après lecture du code et avant les mesures retenues* (détail dans le [journal](./journal/C52.md)) :
+- champ de bois en RGBA32F, une perte de bois par pas disparaissant en demi-flottant ;
+- coût mesuré par clôtures de file sur des lots de pas, la trace C17 ne séparant pas les passes ;
+- `src/app/coreHost.ts`, `src/core-app/bench.ts`, les autres exports Rust et leurs fixtures, `scripts/refonte/c52-cabin-browser.mjs` et son script npm ajoutés au périmètre ;
+- `electron/deepLink.mjs` reste interdit : sa liste blanche n'admet pas `cabane`, et `desktop:check` échoue (blocage rapporté) ;
+- tas d'allumage déplacé contre la façade, l'angle n'allumant pas les rondins en M.
+
 ## Lot C53 — Érosion du bois consumé et effondrements discrets
 
 **Prérequis.** C52 fusionné, et look de la cabane C52 approuvé par l'utilisateur.

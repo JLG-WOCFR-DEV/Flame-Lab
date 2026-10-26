@@ -3,7 +3,7 @@
   "project": "Flame Lab",
   "version": "0.7.0-alpha.1",
   "generatedAt": "2026-10-17T22:00:59.092Z",
-  "documentaryReconciliation": "C29, 2026-10-20: C1-C28 and review fixes R1-R8 integrated; version 0.7.0-alpha.1 active after user approval (C26), Flame Core v2 remains the default studio. Exit criteria qualified on the shared Apple M4 in Chrome within C21-C27 scope; C27 Bois has not been re-reviewed by the user. C28 qualifies startup/rendering/fluidity for Bois/Torche/Bougie M in Edge and Playwright WebKit with Bois C22 timing limits; Firefox and real Safari remain unqualified. Sources: docs/refonte/BILAN_ET_REFONTE_2026_10_17.md section 7 and journals C20-C28. PR #2 verified OPEN with gh pr view 2 on 2026-10-20 (docs/refonte/journal/C29.md); PR #1 historical MERGED state retained. Historical evidence and legacy-only gates preserved.",
+  "documentaryReconciliation": "C29, 2026-10-20: C1-C28 and review fixes R1-R8 integrated; version 0.7.0-alpha.1 active after user approval (C26), Flame Core v2 remains the default studio. Exit criteria qualified on the shared Apple M4 in Chrome within C21-C27 scope; C27 Bois has not been re-reviewed by the user. C28 qualifies startup/rendering/fluidity for Bois/Torche/Bougie M in Edge and Playwright WebKit with Bois C22 timing limits; Firefox and real Safari remain unqualified. Sources: docs/refonte/BILAN_ET_REFONTE_2026_10_17.md section 7 and journals C20-C28. PR #2 verified OPEN on 2026-10-20 (docs/refonte/journal/C29.md), then merged into main at 2026-10-20T06:41:02Z (b9aed89) after user approval; PR #1 historical MERGED state retained. Historical evidence and legacy-only gates preserved.",
   "status": "flame-core-v2-default-studio-legacy-frozen",
   "defaultBackend": "FlameCoreV2",
   "backends": {
@@ -25,12 +25,13 @@
       "reviewPullRequest": {
         "number": 2,
         "url": "https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2",
-        "state": "open",
-        "mergedAt": null,
+        "state": "merged",
+        "mergedAt": "2026-10-20T06:41:02Z",
+        "mergeCommit": "b9aed89b5ff913ecca8461750aaaebe92ae6835c",
         "headRefName": "refonte/flame-core-v2",
         "baseRefName": "main",
         "verifiedOn": "2026-10-20",
-        "verificationSource": "docs/refonte/journal/C29.md"
+        "verificationSource": "gh pr view 2, after merge on 2026-10-20"
       },
       "exitCriteriaStatus": "met-in-chrome-c21-c27-see-scope-and-pending-visual-review",
       "measurementScope": "Shared Apple M4, Chrome/WebGPU, visible 1280x900 DPR 1, normal governor. C21: six M recipes, 48/48 windows at 59.88 fps median and p95 17.4-18.7 ms. C22: 72/72 below 2 s before C25, operational image threshold (20% warm reference mask over three frames), not the exact first luminous pixel. C25: Bois/Torche 8/8 fluidity windows, Torche 325-655 ms; Bois missed C22. C27: Bois 12/12 below 2 s (1535-1792 ms after first rAF), 4/4 fluidity windows, p95 18.3-18.7 ms. C23/C25: user visual approval on 2026-10-19; Bois C27 not re-reviewed. C24: Electron deep links 19/19 natively in development only. C28: Edge and Playwright WebKit startup/rendering/fluidity qualified for Bois/Torche/Bougie M; Bois <2 s not guaranteed in Edge and exceeded in WebKit. Cold profiles/processes do not purge OS/driver caches.",

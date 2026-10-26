@@ -4,7 +4,7 @@ import type { FlameCore, ToolAim } from '../core/FlameCore.ts';
 import type { ToolId } from '../core/tools.ts';
 
 /** Pointer ownership + keyboard aiming. The core alone advances tool sessions. */
-export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameCore | null>, tool: ToolId, ready: boolean) {
+export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameCore | null>, tool: ToolId, ready: boolean, onFeedback?: (message: string) => void) {
   useEffect(() => {
     const canvas = canvasRef.current;
     const core = coreRef.current;
@@ -31,6 +31,15 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       stopShotWatch?.();
       stopShotWatch = undefined;
     };
+    const retainShotUntilStep = () => {
+      cancelShotWatch();
+      shotPending = true;
+      stopShotWatch = core.onMetrics((metrics) => {
+        if (metrics.substeps === 0) return;
+        cancelShotWatch();
+        if (pointer === null && !keyHeld && lastAim) core.setToolInput({ ...lastAim, active: false });
+      });
+    };
     const releasePointer = () => {
       const captured = pointer;
       pointer = null;
@@ -55,13 +64,7 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       // press edge until one simulated step consumes it. Metrics are CPU
       // notifications, not a field readback; cancellation never queues a shot.
       if (event.pointerType === 'touch' && (tool === 'explosion' || tool === 'etincelle') && !core.isPaused) {
-        cancelShotWatch();
-        shotPending = true;
-        stopShotWatch = core.onMetrics((metrics) => {
-          if (metrics.substeps === 0) return;
-          cancelShotWatch();
-          if (pointer === null && lastAim) core.setToolInput({ ...lastAim, active: false });
-        });
+        retainShotUntilStep();
       }
     };
     const move = (event: PointerEvent) => {
@@ -74,19 +77,50 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     const cancel = (event: PointerEvent) => { if (event.pointerId === pointer) release(); };
     const contextMenu = (event: Event) => event.preventDefault();
     const keydown = (event: KeyboardEvent) => {
-      if (tool === 'none' || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (tool === 'none') {
+        if (event.key === '+' || event.key === '=' || event.key === '-' || event.key === '−') {
+          event.preventDefault();
+          const pose = core.getCameraPose();
+          const factor = event.key === '+' || event.key === '=' ? 1 / 1.1 : 1.1;
+          const offset = new Vector3(...pose.position).sub(new Vector3(...pose.target));
+          const height = core.solverForTools.grid.worldSize[1];
+          offset.setLength(Math.max(height * 0.02, Math.min(height * 45, offset.length() * factor)));
+          const position = offset.add(new Vector3(...pose.target));
+          core.setCameraPose({ ...pose, position: [position.x, position.y, position.z] });
+        }
+        return;
+      }
       if (event.code === 'Space') {
         event.preventDefault();
-        if (!keyHeld && pointer === null) { keyHeld = true; aim(true); }
+        if (!keyHeld && pointer === null) {
+          keyHeld = true; aim(true);
+          if ((tool === 'explosion' || tool === 'etincelle') && !core.isPaused) retainShotUntilStep();
+          if (typeof onFeedback === 'function') onFeedback(`${toolLabel()} : effet visuel activé.`);
+        }
       } else if (event.key.startsWith('Arrow')) {
         event.preventDefault();
         ndc = { x: Math.max(-1, Math.min(1, ndc.x + (event.key === 'ArrowLeft' ? -0.05 : event.key === 'ArrowRight' ? 0.05 : 0))),
           y: Math.max(-1, Math.min(1, ndc.y + (event.key === 'ArrowDown' ? -0.05 : event.key === 'ArrowUp' ? 0.05 : 0))) };
         aim(keyHeld || pointer !== null);
+        // The indicator is a DOM sibling; no GPU state or readback.
+        const indicator = canvas.parentElement?.querySelector<HTMLElement>('.keyboard-aim');
+        indicator?.style.setProperty('left', `${(ndc.x + 1) * 50}%`);
+        indicator?.style.setProperty('top', `${(1 - ndc.y) * 50}%`);
+        if (typeof onFeedback === 'function') onFeedback(`Visée : ${Math.round((ndc.x + 1) * 50)} % depuis la gauche, ${Math.round((1 - ndc.y) * 50)} % depuis le haut.`);
       }
     };
-    const keyup = (event: KeyboardEvent) => { if (event.code === 'Space' && keyHeld) { event.preventDefault(); release(); } };
+    const toolLabel = () => tool === 'lance' ? 'Lance-flammes' : tool === 'eau' ? 'Eau' : tool === 'etincelle' ? 'Étincelle' : tool === 'explosion' ? 'Explosion' : tool === 'gaz' ? 'Gaz' : 'Souffle';
+    const keyup = (event: KeyboardEvent) => {
+      if (event.code === 'Space' && keyHeld) {
+        event.preventDefault(); releasePointer();
+        if (typeof onFeedback === 'function') onFeedback(`${toolLabel()} : appui terminé.`);
+      }
+    };
     const visibility = () => { if (document.hidden) release(); };
+    const indicator = canvas.parentElement?.querySelector<HTMLElement>('.keyboard-aim');
+    indicator?.style.setProperty('left', '50%');
+    indicator?.style.setProperty('top', '50%');
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
@@ -114,5 +148,5 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       core.setToolInput(null);
       core.controls.stopListenToKeyEvents();
     };
-  }, [canvasRef, coreRef, tool, ready]);
+  }, [canvasRef, coreRef, tool, ready, onFeedback]);
 }

@@ -24,13 +24,13 @@ export function ToolDock({ selected, disabled, onSelect }: {
   }} onKeyDown={(event) => {
     if (event.key === 'Escape' && expanded) { event.stopPropagation(); setExpanded(false); more.current?.focus(); }
   }}>
-    {expanded && <div id="extra-tools" className="extra-tools surface" role="group" aria-label="Autres outils visuels">
+    <div hidden={!expanded} id="extra-tools" className="extra-tools surface" role="group" aria-label="Autres outils visuels">
       {TOOLS.filter((entry) => !primary.includes(entry.id)).map((entry) => <button key={entry.id} type="button"
         disabled={disabled} aria-pressed={selected === entry.id} aria-keyshortcuts={String(TOOLS.indexOf(entry) + 1)}
         onClick={() => { onSelect(entry.id); setExpanded(false); more.current?.focus(); }}>
         <Icon name={entry.id} /><span>{entry.label}</span><kbd>{TOOLS.indexOf(entry) + 1}</kbd>
       </button>)}
-    </div>}
+    </div>
     <div className="tool-dock surface" role="group" aria-label="Outils visuels">
       {TOOLS.filter((entry) => primary.includes(entry.id)).map((entry) => <button key={entry.id} type="button"
         disabled={disabled} aria-pressed={selected === entry.id} aria-keyshortcuts={String(TOOLS.indexOf(entry) + 1)}

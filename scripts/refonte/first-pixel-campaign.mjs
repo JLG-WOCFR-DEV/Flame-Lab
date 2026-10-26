@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import { join, resolve, relative } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { DETECTOR, detectorFor, PNG, referenceMask, coverage, firstStable, stats } from './first-pixel-analysis.mjs';
 import { acquireCampaignLock, competingFlameServers } from './flame-server-guard.mjs';
@@ -18,12 +19,13 @@ const CSS = `html, body { background: #0b0b0e !important; }
 body * { visibility: hidden !important; }
 canvas#stage, canvas#flame-viewport { visibility: visible !important; }
 [data-flame-preview], [data-flame-preview] *, #preview { visibility: hidden !important; }`;
-const { values } = parseArgs({ options: {
+const direct = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const { values } = direct ? parseArgs({ options: {
   'base-url': { type: 'string', default: 'http://localhost:5222' },
   out: { type: 'string' }, presets: { type: 'string', default: PRESETS.join(',') },
   surfaces: { type: 'string', default: 'studio,bench' }, rounds: { type: 'string', default: '3' },
   'analyze-only': { type: 'boolean' }, help: { type: 'boolean' },
-} });
+} }) : { values: {} };
 const json = (v) => JSON.stringify(v, null, 2) + '\n';
 const command = (file, args) => {
   try { return execFileSync(file, args, { cwd: ROOT, encoding: 'utf8', timeout: 15000 }).trim(); }
@@ -48,14 +50,14 @@ async function hashes(directory) {
   await visit(directory);
   return out;
 }
-function initObserver() {
+export function initObserver() {
   const raw = window.__C22__ = { timeOrigin: performance.timeOrigin, firstRafMs: null, firstRafCallbackMs: null,
     visibility: [{ atMs: performance.now(), state: document.visibilityState }], referenceTimerMs: null };
   requestAnimationFrame((t) => { raw.firstRafMs = t; raw.firstRafCallbackMs = performance.now(); });
   document.addEventListener('visibilitychange', () => raw.visibility.push({ atMs: performance.now(), state: document.visibilityState }));
   setTimeout(() => { raw.referenceTimerMs = performance.now(); }, Math.max(0, 10000 - performance.now()));
 }
-async function capture(page, cdp, url, directory, mode) {
+export async function capture(page, cdp, url, directory, mode) {
   await mkdir(join(directory, 'frames'), { recursive: true });
   const frames = [], writes = [], errors = [], consoleErrors = [];
   const onError = (e) => errors.push(e.message);
@@ -296,5 +298,5 @@ async function main() {
   await save();
   console.log(`[C22] ${report.runs.length} mesures : ${relative(ROOT, out)}`);
 }
-if (values.help) console.log('node scripts/refonte/first-pixel-campaign.mjs [--base-url http://localhost:5222] [--out artifacts/refonte/C22/name] [--presets bois] [--surfaces studio,bench] [--rounds 3] [--analyze-only]');
-else await main();
+if (direct && values.help) console.log('node scripts/refonte/first-pixel-campaign.mjs [--base-url http://localhost:5222] [--out artifacts/refonte/C22/name] [--presets bois] [--surfaces studio,bench] [--rounds 3] [--analyze-only]');
+else if (direct) await main();

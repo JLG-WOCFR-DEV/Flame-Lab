@@ -57,8 +57,8 @@ Version active : `0.7.0-alpha.1` depuis le 19 octobre 2026, après accord utilis
 Les lots C1–C28 et R1–R8 sont intégrés ([index et états](docs/README.md#journaux-des-lots)).
 La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est fusionnée
 depuis le 18 octobre 2026 ([C19](docs/refonte/journal/C19.md)).
-La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **ouverte**,
-état vérifié le 20 octobre avec `gh pr view 2` ([C29](docs/refonte/journal/C29.md)).
+La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **fusionnée**
+depuis le 20 octobre à 06:41:02 UTC (`b9aed89`), sur accord de l’utilisateur.
 La gate legacy reste `0.6.6-browser-scripted-rigid-motion-campaign-validation` ;
 elle ne bloque plus le produit Flame Core v2.
 

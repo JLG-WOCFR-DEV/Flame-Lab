@@ -96,7 +96,8 @@ try {
   report.checks.push('Expert edit and real orbit persisted after damping + 500 ms; adaptive quality excluded');
 
   await page.getByRole('button', { name: 'Partager', exact: true }).click();
-  await page.getByText('Lien de scène copié.', { exact: true }).waitFor();
+  // C30: the live status region prefixes the simulation state to each message.
+  await page.getByRole('status').filter({ hasText: 'Lien de scène copié.' }).waitFor();
   const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
   assert.ok(shareUrl.startsWith(base)); assert.ok(shareUrl.includes('#flame-core-v1='));
   const sharedDocument = readSceneFromUrl(shareUrl);
@@ -121,6 +122,25 @@ try {
   assert.ok(await field.evaluate((input) => input === document.activeElement && input.selectionEnd === input.value.length));
   await page.getByRole('button', { name: 'Fermer le lien' }).click();
   report.checks.push('Clipboard refusal: focused selectable share field and explicit close');
+
+  // Photo imports its chunk on first use: a recipe change while it loads cancels the capture.
+  let releasePhotoChunk;
+  const photoChunkHeld = new Promise((resolve) => {
+    page.route(/\/sceneActions(-[\w-]+)?\.(ts|js)(\?|$)/, async (route) => {
+      resolve(); await new Promise((release) => { releasePhotoChunk = release; }); await route.continue();
+    });
+  });
+  let raceDownloads = 0; const countDownload = () => { raceDownloads++; }; page.on('download', countDownload);
+  await page.getByRole('button', { name: 'Photo', exact: true }).click();
+  await photoChunkHeld;
+  await page.getByRole('button', { name: 'Feu de bois', exact: true }).click(); await ready();
+  releasePhotoChunk();
+  await page.getByRole('status').filter({ hasText: 'Photo annulée' }).waitFor();
+  await page.waitForTimeout(1000);
+  assert.equal(raceDownloads, 0, 'no stale photo after a recipe change');
+  page.off('download', countDownload); await page.unroute(/\/sceneActions(-[\w-]+)?\.(ts|js)(\?|$)/);
+  await page.getByRole('button', { name: 'Torche', exact: true }).click(); await ready();
+  report.checks.push('Photo cancelled when the recipe changes while its chunk loads');
 
   const downloadEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Photo', exact: true }).click();

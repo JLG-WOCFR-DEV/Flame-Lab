@@ -41,8 +41,10 @@ export function watchSceneCamera(core: CameraSource, commit: (pose: CameraPose) 
     if (!dirty) tracking = false;
     schedule();
   };
+  // Arrows orbit and +/−/= zoom the camera from the keyboard (useToolInput): both are camera edits.
+  const cameraKey = (key: string) => key.startsWith('Arrow') || key === '+' || key === '=' || key === '-' || key === '−';
   const key = (event: KeyboardEvent) => {
-    if (core.controls.enabled === false || !event.key.startsWith('Arrow') || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (core.controls.enabled === false || !cameraKey(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
     tracking = true;
     dirty = true;
     schedule();

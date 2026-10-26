@@ -621,6 +621,169 @@ Les critères de sortie sont qualifiés sur Chrome (C21 à C27). Restent les aut
 
 **Sortie.** `npm run docs:check` et `npm run validate:project` verts.
 
+## Vague 8 (20/10) — ergonomie, app de bureau, premier chargement
+
+La PR #2 est fusionnée dans `main` (`b9aed89`). Les lots partent de `refonte/flame-core-v2`. C30 et C31 ont des fichiers disjoints et tournent en parallèle ; C32 touche aussi `src/app/**` et part après la fusion de C30. Toute mesure navigateur ou GPU prend le verrou `acquireCampaignLock` (`scripts/refonte/flame-server-guard.mjs`).
+
+## Lot C30 — Accessibilité et clavier du studio
+
+**But.** Le studio s'utilise entièrement au clavier et avec un lecteur d'écran, et respecte les critères WCAG 2.1 AA applicables à une app de création visuelle.
+
+**Fichiers.**
+- `src/app/**`, **sauf** `main.tsx`, `mountStudio.tsx` et `startupTier.ts` ;
+- `scripts/test-app-a11y.mjs` (nouveau), `package.json` (script `app:a11y`) ;
+- `docs/refonte/journal/C30.md`, `MANIFEST.sha256`.
+
+**Interdits** : `src/core/**`, `electron/**`, `vite.config.ts`, le legacy. Aucune nouvelle dépendance npm.
+
+**À faire.**
+1. **Audit**, consigné dans le journal avec une capture par défaut :
+   - ordre de tabulation et focus visible partout (barre de recettes, dock d'outils, actions, tiroir Expert, scènes, dialogues) ;
+   - noms accessibles des boutons à icône ;
+   - rôles et états (`aria-pressed`, `aria-expanded`, onglets) ;
+   - contraste du texte et des contrôles, calculé sur les couleurs réelles ;
+   - cibles d'au moins 24 px sur ordinateur (44 px sur pointeur grossier, déjà C20) ;
+   - `prefers-reduced-motion` ;
+   - annonces `aria-live` des changements (recette chargée, outil choisi, erreur, pause).
+2. **Corrections** dans `src/app/**`, une intention par commit, sans changer le rendu de la flamme ni le comportement à la souris.
+3. **Clavier sur la scène** :
+   - vérifier que les raccourcis annoncés par le studio (« 1–7 », Tab vers la scène, flèches pour viser, Espace pour agir) marchent tous ;
+   - ils sont documentés dans une aide accessible (`?` ou bouton) ;
+   - ils n'interceptent rien pendant la saisie dans un champ.
+4. **Test `app:a11y`** (Playwright, Chrome visible) :
+   - parcours au clavier seul : changer de recette, choisir un outil, viser et agir sur la scène, ouvrir et fermer Expert, partager ;
+   - vérifications DOM : noms accessibles non vides, aucun élément focalisable caché, `aria-*` cohérents, contraste minimal calculé.
+   - Captures dans `artifacts/refonte/C30/`.
+
+**Sortie.** `app:a11y`, `app:check`, `app:browser`, `typecheck` et `validate:project` verts. Le journal liste ce qui est corrigé et ce qui reste, par critère. Arrêter tout serveur lancé.
+
+## Lot C31 — App de bureau empaquetée et liens profonds réels
+
+**But.** Vérifier ce que C24 n'a pas couvert : l'app macOS **empaquetée** (non signée) démarre sur le studio, et les liens `flame-lab://` passent par le vrai LaunchServices.
+
+**Fichiers.**
+- `scripts/test-electron-packaged.mjs` (nouveau), `package.json` (script `desktop:packaged`) ;
+- `electron/**` et `build/electron/**` : uniquement pour corriger un défaut prouvé par l'essai, dans un commit séparé avec son test ;
+- `docs/refonte/journal/C31.md`, `MANIFEST.sha256`.
+
+**Interdits** : `src/**`.
+
+**À faire.**
+1. **Paquet** : construire l'app avec `npm run desktop:package` (`--mac dir --arm64`, sans signature ni notarisation, `CSC_IDENTITY_AUTO_DISCOVERY=false` si nécessaire). Consigner la taille et la durée. Ne rien publier.
+2. **Démarrage** : lancer le `.app` construit (Playwright `_electron.launch` avec `executablePath`) :
+   - le studio est chargé depuis les fichiers empaquetés, pas depuis un serveur ;
+   - la flamme est visible (capture) ;
+   - les menus studio et legacy fonctionnent ;
+   - aucune erreur de CSP ni de chargement.
+3. **LaunchServices réel**, sur l'app construite :
+   - **Avant tout essai**, relever quel gestionnaire macOS a pour `flame-lab://`.
+   - Ouvrir des liens valides et invalides avec `open 'flame-lab://…'` : à froid, l'app fermée, puis à chaud, l'app ouverte.
+   - Vérifier la navigation ou le refus, comme dans C24.
+   - **Après** : désenregistrer l'app de test (`lsregister -u <chemin>`) et vérifier que le gestionnaire d'origine est restauré.
+   - Si l'enregistrement exige une action système (mot de passe, réglage de sécurité), s'arrêter et le dire, sans contourner.
+4. Gatekeeper peut bloquer une app non signée. Ne pas désactiver Gatekeeper : utiliser le lancement direct de l'exécutable, et documenter la limite.
+
+**Sortie.** `npm run desktop:packaged` vert ou limite documentée ; `desktop:check` et `validate:project` verts ; journal avec les cas couverts et non couverts (signature, notarisation, mise à jour automatique). Supprimer le paquet construit s'il dépasse 1 Go, en notant sa taille.
+
+## Lot C32 — Premier chargement plus léger
+
+**But.** Réduire ce que le studio charge et exécute avant la première flamme, pour gagner de la marge sur le critère « < 2 s ». Le cas le plus juste est Bois : 1,5–1,8 s sous Chrome, environ 2 s sous Edge et au-delà sous WebKit (C27, C28).
+
+**Fichiers.**
+- `vite.config.ts` : découpage seulement, entrées relatives inchangées (contrainte C8) ;
+- `index.html`, `src/app/**` : chargements différés et préchargements ;
+- `scripts/refonte/**` (mesure), `package.json` (scripts) ;
+- `docs/refonte/journal/C32.md`, `MANIFEST.sha256`.
+
+**Interdits** : `src/core/**` (rapporter tout gain qui exigerait le cœur), `electron/**`, le legacy.
+
+**À faire.**
+1. **État des lieux** du build de production de `index.html` :
+   - taille brute et gzip de chaque morceau JS et CSS ;
+   - modules inclus dans le morceau d'entrée (rapport rollup), et présence ou non de code legacy, audio, scènes GLB ou tiroir Expert ;
+   - cascade réseau jusqu'au premier rAF, sur l'aperçu Portly.
+2. **Optimisations**, une par commit, chacune mesurée :
+   - chargement différé de ce qui n'est pas nécessaire à la première flamme (audio, chargeur et décors GLB, tiroir Expert, partage, photo) ;
+   - `modulepreload` des morceaux critiques ;
+   - pas d'import legacy dans l'entrée du studio.
+
+   Le comportement fonctionnel doit être identique (`app:check`, `app:browser`, `app:studio` verts).
+3. **Mesure avant/après** :
+   - campagne C22 (premier pixel, build de production, verrou) sur Bois, Torche et Bougie, studio, froid et chaud, trois répétitions, avant et après sur la même machine, en alternance ;
+   - taille du morceau d'entrée et durée jusqu'au premier rAF ;
+   - aucune revendication causale au-delà de ce que montrent les paires.
+
+**Sortie.** Morceaux et mesures dans `artifacts/refonte/C32/`. Journal avec le tableau avant/après et les conditions machine. Arrêter tout serveur lancé.
+
+## Lot C33 — Banc de couplage feu + eau sur un même GPU
+
+**Accord utilisateur (24/10, en chat).** « Prépare un banc d'essai de couplage feu + eau (Flame Core v2 + solveur APIC de Water2D sur le même GPU), avec les quatre échanges proposés et une mesure du coût par image, en le confiant à Codex. »
+
+**Question à trancher par mesure.** Peut-on faire tourner le feu de Flame Core v2 et l'eau APIC de Water2D **dans la même page, sur le même `GPUDevice`, couplés dans les deux sens**, avec un coût par image compatible avec 60 fps sur ce Mac ? Ce lot est un **banc**, pas une fusion : le studio et le dépôt Water2D ne changent pas. Tous les effets sont **visuels** : aucune revendication de thermodynamique calibrée.
+
+**Fichiers.**
+- `src/coupling-bench/**` (nouveau) et `coupling.html` (nouveau, à la racine).
+  - Page de **développement seulement** : ne pas l'ajouter aux entrées de build de `vite.config.ts`, ni aux manifestes de provenance.
+- `src/coupling-bench/vendor/water2d/**` : copie du solveur APIC de Water2D, `/Volumes/Dev/Code/Water2D-Linux/src/next/liquid/apic/` et ses dépendances strictement nécessaires (contrats de scène, layout), au commit **`268d9a6`**.
+  - `PROVENANCE.md` : chemin, commit, licence MIT, liste des fichiers et adaptations.
+  - Entrée dans `THIRD_PARTY_NOTICES.md`.
+  - Adapter le moins possible et lister chaque adaptation.
+- `scripts/coupling/**` (mesure, tests), `package.json` (scripts `coupling:check`, `coupling:bench`) ;
+- `docs/refonte/journal/C33.md`, `MANIFEST.sha256`.
+
+**Interdits.**
+- `src/core/**`, `src/app/**`, `electron/**`, le legacy, et **toute écriture dans `/Volumes/Dev/Code/Water2D-Linux`** (lecture seule).
+- Le banc consomme Flame Core v2 tel quel. Si un point d'accroche manque dans le cœur, s'arrêter, et le décrire précisément (API, passe, coût) dans le rapport pour l'orchestrateur, sans modifier le cœur.
+
+**Contraintes techniques.**
+1. **Un seul `GPUDevice`** pour la page, celui du `WebGPURenderer` de Three.js (r185, version pinée), partagé avec APIC.
+   - Vérifier dans les sources installées comment fournir ou récupérer ce device et les `GPUTexture` des champs de `FlameSolver` (`velocity`, `scalars`).
+   - Si l'API est absente, **s'arrêter et le rapporter** (condition d'arrêt d'`AGENTS.md`), sans contournement fragile non documenté.
+2. **Ordre par sous-pas fixe** (`1/60 s`) :
+   1. pas du feu ;
+   2. échanges feu → eau ;
+   3. sous-pas APIC ;
+   4. échanges eau → feu.
+
+   Le documenter.
+3. **Domaine commun** en coordonnées monde. Les deux grilles gardent leur résolution. Les échanges rééchantillonnent en monde (trilinéaire ou dépôt de particules) et ne supposent pas des grilles alignées.
+4. **Limites WebGPU** : quatre storage textures au plus par passe ; `rgba16float` n'est pas inscriptible en lecture-écriture. Utiliser des champs d'échange intermédiaires (`r32float` ou tampons) possédés par le banc.
+5. **Aucun readback GPU → CPU par image.** Les mesures utilisent les timestamps GPU dans un mode explicite (comme le mode trace C17), à basse fréquence.
+6. **Lifecycle** : création annulable, `dispose()` idempotent des deux côtés, aucune ressource GPU dans un state React (le banc peut être sans React).
+
+**Les quatre échanges** (formules dans un module pur, miroirs CPU testés par `coupling:check`) :
+1. **Eau → feu, occupation et refroidissement.** La fraction de liquide par cellule du feu (dépôt des particules APIC, normalisé) :
+   - réduit la chaleur et la réaction là où il y a de l'eau, jusqu'à l'**extinction visuelle** dans une cellule saturée ;
+   - freine la vitesse du gaz, comme un obstacle mou.
+2. **Feu → eau, chauffage.** Chaque particule porte une température, dans un tampon ajouté par le banc, sans modifier le format APIC si possible. Elle se rapproche de la chaleur du feu échantillonnée à sa position : flux `k·(chaleur − T)` borné, plus un refroidissement lent vers l'ambiant.
+3. **Ébullition et évaporation.** Au-delà d'un seuil, une particule perd de la masse, ou est retirée par le mécanisme de réservoir s'il existe. Elle injecte une **source de vapeur** dans la grille du feu, à sa position.
+   - La vapeur est rendue comme une fumée claire. Si le cœur n'a pas de canal adapté (`scalars` est plein), utiliser la suie avec un réglage de rendu du banc, et **documenter la limite** (canal vapeur à ajouter au cœur plus tard).
+   - Bilan de masse : eau retirée = vapeur injectée, à un facteur d'échelle près documenté. Le vérifier en CPU.
+4. **Jet d'eau sur le feu.** Un émetteur de particules APIC orientable : robinet ou impulsion existants de Water2D, sinon un émetteur du banc. Le jet qui traverse les cellules chaudes éteint (échange 1) et produit de la vapeur (échange 3).
+
+**Scènes du banc** (sélection par query `?scene=`) :
+- `casserole` : un bac d'eau posé au-dessus d'un feu de bûches (« feu sous l'eau → bout et s'évapore ») ;
+- `extinction` : un jet d'eau dirigé sur un feu de bois (« eau sur le feu → l'éteint ») ;
+- `temoin-feu` et `temoin-eau` : chaque moteur seul, mêmes réglages, pour isoler le coût du couplage.
+
+**Rendu** : minimal et lisible, sans viser le look final. Volume de feu par `FlameVolumeRenderer`, eau en points ou en surface simple sur le même device, composés dans la même image ou dans un second canevas superposé. La profondeur croisée feu/eau n'est pas exigée ; la documenter si absente.
+
+**Mesures** (`coupling:bench`, Chrome visible, 1280×900, verrou `acquireCampaignLock`) :
+- pour chaque scène, à deux tailles (feu S et M ; eau au tier par défaut de Water2D et un tier inférieur) : 5 s de chauffe, 20 s de mesure ;
+- temps GPU par section par timestamps : pas du feu, sous-pas APIC, chaque échange, rendu feu, rendu eau ; plus médiane et p95 de l'intervalle rAF ;
+- évolution de la masse d'eau et de la vapeur injectée dans `casserole`, et chaleur totale du feu dans `extinction` : relevés CPU des miroirs, ou lectures GPU à basse fréquence en mode mesure uniquement ;
+- captures à 2, 8 et 15 s de chaque scène dans `artifacts/refonte/C33/`.
+
+**Sortie.**
+- **Journal C33.** Il contient :
+  - la conception réalisée ;
+  - les adaptations du code copié ;
+  - le tableau des coûts par section et par taille ;
+  - un **verdict chiffré** : le couplage tient-il 60 fps ? À quelle taille ? Quel est le premier poste de coût ?
+  - les limites (vapeur, profondeur, échelles non physiques) ;
+  - ce qu'il faudrait ajouter au cœur pour une intégration produit.
+- `coupling:check`, `typecheck` et `validate:project` verts. Arrêter tout serveur lancé.
+
 ## Lot C8 — Bascule par défaut
 
 **Accord utilisateur (17/10, en chat)** : « le look des recettes et le studio me conviennent ». La bascule est autorisée après la fusion de C13.
@@ -661,5 +824,7 @@ Les critères de sortie sont qualifiés sur Chrome (C21 à C27). Restent les aut
 | 5 | C19, C20 | Consolidation, appareils modestes et tactile. |
 | 6 | C21 → C22, puis C23 ∥ C24 | Qualification des critères de sortie. C21 et C22 mesurent le GPU : jamais en parallèle d'un autre lot. |
 | 7 | C28 → C29 | Autres navigateurs (mesure GPU sous verrou), puis consolidation documentaire. |
+| 8 | C30 ∥ C31, puis C32 | Accessibilité et app de bureau empaquetée en parallèle ; premier chargement après C30 (même `src/app/**`). |
+| 9 | C33 | Banc de couplage feu + eau (Flame Core v2 + APIC de Water2D, même GPU), hors studio ; mesure GPU sous verrou. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

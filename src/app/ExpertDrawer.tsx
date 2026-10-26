@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { PARAMETERS, parameterId, type ParameterDescriptor, type ParameterValues } from './parameters.ts';
 import { Icon } from './Icon.tsx';
+
+import { useStudioDialog } from './useStudioDialog.ts';
 
 const numberFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 });
 
@@ -8,13 +10,8 @@ export function ExpertDrawer({ open, disabled, values, onChange, onClose, onRese
   open: boolean; disabled: boolean; values: ParameterValues;
   onChange: (descriptor: ParameterDescriptor, value: number) => void; onClose: () => void; onReset: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useStudioDialog(open);
   const [group, setGroup] = useState<ParameterDescriptor['group']>('Combustion');
-  useEffect(() => {
-    const element = dialog.current;
-    if (open && !element?.open) element?.showModal();
-    else if (!open && element?.open) element.close();
-  }, [open]);
   return <dialog ref={dialog} id="expert-drawer" className="expert-drawer" aria-labelledby="expert-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <header className="expert-header"><div><h2 id="expert-title">Réglages Expert</h2><p>Façonnez l’effet visuel.</p></div>

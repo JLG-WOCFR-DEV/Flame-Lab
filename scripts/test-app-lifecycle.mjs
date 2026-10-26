@@ -238,10 +238,15 @@ assert.equal(peak, 1);
 // The bar derives the pause notice from playback state, independently of other messages.
 const { code: barCode } = await transformWithOxc(await readFile(new URL('../src/app/ActionBar.tsx', import.meta.url), 'utf8'), 'ActionBar.tsx');
 const bar = parseAst(barCode).body.map((node) => node.declaration ?? node).find((node) => node.id?.name === 'ActionBar');
-const status = bar.body.body.filter((node) => node.type === 'VariableDeclaration').flatMap((node) => node.declarations)
-  .find((node) => node.id.name === 'statusMessage').init;
-const notice = (paused) => runInNewContext(`(${barCode.slice(status.start, status.end)})`, { notice: '', message: 'Photo PNG téléchargée.', paused });
+const declarations = bar.body.body.filter((node) => node.type === 'VariableDeclaration').flatMap((node) => node.declarations);
+const source = (name) => { const init = declarations.find((node) => node.id.name === name).init; return barCode.slice(init.start, init.end); };
+const notice = (paused, ready = true) => runInNewContext(`(() => { const runState = ${source('runState')}; return ${source('statusMessage')}; })()`,
+  { notice: '', message: 'Photo PNG téléchargée.', paused, ready });
 assert.match(notice(true), /Simulation en pause\./);
 assert.doesNotMatch(notice(false), /Simulation en pause\./);
+assert.match(notice(false), /Simulation en cours\./);
+// Before startup succeeds (or after it failed), no running/paused state is announced.
+assert.doesNotMatch(notice(false, false), /Simulation en/);
+assert.match(notice(false, false), /Photo PNG téléchargée\./);
 await import('./test-app-preparation.mjs');
 console.log('[app:lifecycle] PASS · cancelled creation, StrictMode serialization, single device, running/paused rebuilds, decor, readiness, retry, pause notice, warmup lock, unmount and error cleanup (CPU doubles).');

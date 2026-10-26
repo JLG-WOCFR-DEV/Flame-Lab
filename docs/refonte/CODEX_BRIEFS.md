@@ -1173,6 +1173,8 @@ Interdits : `src/**` (TSL), shaders, recettes, `baselines/**`, `electron/**`, r�
 
 **Sortie.** Tableau par passe et par recette (ms TSL, ms wasm, ratio), la ou les passes responsables, et des candidats exacts **proposés, non appliqués**. Journal avec commandes, horaires, conditions, rollback et limites. Défaut TSL inchangé.
 
+**Journal.** [C54](journal/C54.md) (27/10) : isolées, les passes de rendu wasm ne sont pas plus chères que TSL (raymarch Bois 0,950, Brasier 1,018 ; bloom 0,44). L'écart de C51 naît dans l'image complète ; aucun candidat appliqué.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

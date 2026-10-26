@@ -1172,6 +1172,65 @@ Interdits : `src/**` (TSL), shaders, recettes, `baselines/**`, `electron/**`, r�
 
 **Sortie.** Tableau par passe et par recette (ms TSL, ms wasm, ratio), la ou les passes responsables, et des candidats exacts **proposés, non appliqués**. Journal avec commandes, horaires, conditions, rollback et limites. Défaut TSL inchangé.
 
+## Lot C55 — Bûches du Feu de bois modélisées dans Blender
+
+**Accord utilisateur (26/10, en chat).**
+- Demande : « améliore la qualité des buches de bois (avec blender / mcp) si besoin ».
+- Approche choisie : une bûche Blender en glTF, rendue par TSL et par wasm à la place des capsules.
+- Ordre : « Démarre les bûches maintenant depuis p0-socle […] ; on résoudra le conflit avec C52 à la fusion. »
+
+**Prérequis.** Base `refonte/p0-socle` (C54 brief compris). C52 n'est pas fusionné. Un conflit est attendu dans `src/core/FlameCore.ts` et `src/core/presets.ts` ; il sera résolu à la fusion de C52.
+
+**État.**
+- **Bûches actuelles** : les trois bûches du Bois sont des `CapsuleGeometry` (8 × 24) :
+  - couleur unie `#3b2a1f`, rugosité 0,85 ;
+  - émission `0xff4a10` × 0,25 ;
+  - bouts arrondis, sans écorce, sans cernes.
+- **Chemin vers wasm** : `scripts/rust/scene-export.mjs` exécute `createPropMesh` sous Node et écrit la géométrie dans `crates/flame-core/src/scene/reference.json`, avec des couleurs de sommet vides. La passe de scène wasm multiplie déjà la couleur du matériau par la couleur de sommet (`scene.wgsl`), comme Three avec `vertexColors`.
+
+**But.** Des bûches crédibles :
+- écorce sillonnée et irrégulière ;
+- bouts sciés avec cernes, aubier et cœur ;
+- couleurs de sommet en espace linéaire.
+
+La silhouette reste celle de l'obstacle simulé :
+- rayon moyen égal au rayon de la capsule ;
+- longueur au plus `|b − a| + 2r` ;
+- même axe.
+
+**Règles.**
+- **Visuel seulement.** Ne changent pas : solides, masque, brosses, simulation, raymarch, lumière du feu et émission.
+- **Portée** : seuls les props du Bois prennent le modèle. Les props des autres recettes gardent leur géométrie.
+- **Une seule bûche modèle**, réutilisée pour les trois. Chaque instance reçoit sa transformation : axe, longueur, rayon et rotation propre autour de l'axe.
+- **Provenance** : modèle original, construit par un script Blender versionné (`scripts/props/`), reproductible, sans asset tiers.
+- **Budget** : au plus 1 500 sommets par bûche. La hausse de `reference.json` et du paquet wasm est mesurée et écrite dans le journal.
+
+**Fichiers.**
+- `scripts/props/**` : script Blender et conversion glTF → module TS ;
+- `src/core/props/**` : données générées de la bûche ;
+- `src/core/FlameCore.ts` : `createPropMesh` (modèle `buche`, couleurs de sommet) ;
+- `src/core/presets.ts` : props du Bois seulement ;
+- `scripts/rust/scene-export.mjs` : couleurs de sommet et données du modèle ;
+- exports régénérés : `crates/flame-core/src/scene/reference.json` et hachages de `crates/flame-core/assets/*.json` ;
+- tests (`scripts/test-*.mjs`, `crates/flame-core/tests/**`) ;
+- `baselines/recipes/**` du Bois, si ses mesures bougent ;
+- `docs/refonte/journal/C55.md`, `C34-closure.json` et `MANIFEST.sha256`.
+
+**Interdits** :
+- `src/core/render/**`, `src/core/sim/**`, shaders, `crates/flame-core/src/**` hors `reference.json`, `electron/**` ;
+- les autres recettes ;
+- les règles de C37, C44, C47 et C50.
+
+**Preuves.**
+1. `rust:scene:export -- --check`, `rust:check` (parité de scène C42) et `npm run rust:gpu` : verts.
+2. **Autres recettes** : leurs props sont identiques dans `reference.json`, et leurs images identiques au bit près à celles de C49.
+3. **Bois** : captures TSL et wasm avant/après dans `artifacts/refonte/C55/`, et `recipes:check`.
+   - Si une mesure du Bois sort de ses seuils, seule l'apparence des bûches a changé : renouveler les références du Bois (`recipes:baseline`), et vérifier que le contrôle négatif C25 détecte toujours la régression.
+   - Ensuite, la parité wasm (C44, ensembles C47) est relancée pour le Bois.
+4. `validate:project`, `build`, `docs:check`, `scope:check` et `integrity:check`.
+
+**Sortie.** Journal avec images avant/après, budget de géométrie, commandes, horaires, rollback (revenir les commits) et limites.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.
@@ -1607,7 +1666,7 @@ Un dépassement se rapporte avec sa cause ; il n'arrête pas le lot.
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50, puis C51, puis C54 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50, puis C51, puis C54, puis C55 (bûches, hors portage) | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 | F1 | C52, puis C53 | Combustible solide : TSL et miroirs CPU seuls, six recettes inchangées au bit près. C53 attend l'accord de l'utilisateur sur le look de C52. Port WGSL à planifier ensuite. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

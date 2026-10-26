@@ -1120,6 +1120,208 @@ Un écart d'un seul pixel arrête le candidat.
 
 **Sortie.** Verdict de la porte de bascule mis à jour, avec les données de parité de C49, si les images restent identiques. Journal avec commandes, horaires, conditions, rollback (revenir les commits) et limites. Défaut TSL inchangé.
 
+## Combustible solide (26/10) : une cabane en rondins qui brûle
+
+**Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.
+
+**But de la série.** Aujourd'hui, le bois des recettes est un décor. Les bûches du Bois sont des solides inertes, et le feu vient de brosses de combustible posées autour d'elles. Ces deux lots donnent aux solides une **réserve de bois**. Elle s'échauffe au contact du gaz chaud, libère du combustible gazeux, se carbonise, puis s'épuise. Le feu se propage alors de proche en proche, sans script.
+- **Étape 1 (C52)** : propagation et carbonisation sur une géométrie fixe.
+- **Étape 2 (C53)** : érosion des cellules consumées et effondrements discrets.
+
+Tout reste **visuel** : ni la vitesse de propagation, ni la durée de combustion, ni un effondrement ne valident un comportement d'incendie réel. L'outil de référence pour l'incendie réel est FDS (NIST), hors projet.
+
+**Règles de la série** (en plus des règles communes) :
+- **Moteur.** TSL seul, avec miroirs CPU en TypeScript.
+  - Le moteur wasm **refuse explicitement** la recette `cabane` : erreur typée, sans rendu partiel. Le sélecteur de moteur retombe alors sur TSL, avec un message.
+  - Le port WGSL est un lot à planifier après C53. D'ici là, la porte de bascule C50 ne porte que sur les six recettes de parité, et le journal le dit.
+- **Neutralité stricte des six recettes.** Les nouvelles passes et variantes de shader ne sont construites que pour une recette qui a des solides combustibles. Pour les six recettes existantes :
+  - même graphe TSL et même `dispatchesPerStep` ;
+  - `recipes:check` 6/6 contre les références C49 ;
+  - images identiques au bit près à celles de C49 (`artifacts/refonte/C49/`).
+
+  Un seul écart arrête le lot : le rapporter, sans élargir la règle.
+- **Invariants.**
+  - Aucun readback GPU → CPU, hors lectures explicites des tests ;
+  - aucune voxelisation par frame ;
+  - quatre storage textures au plus par passe, avec le compte par passe écrit dans le journal ;
+  - aucune allocation par pas ;
+  - `reset()` restaure exactement l'état initial du bois, et `dispose()` est idempotent.
+
+  Une valeur non finie arrête le lot.
+- **Paramètres.** Ils vivent dans la recette seulement : ni exposés dans le studio, ni sérialisés. Le document de scène reste v1 et accepte la recette `cabane` sans nouvelle clé. Si un test de couverture des paramètres l'exige, déclarer les clés comme non exposées.
+- **Branche** : `refonte/p0-socle`.
+
+## Lot C52 — Combustible solide et carbonisation sur une cabane fixe
+
+**But.** Une septième recette, `cabane`, hors parité : une cabane en rondins allumée à un angle. Le feu gagne les murs puis le toit, et le bois noircit derrière le front. La géométrie ne change pas : une cellule consumée reste solide (l'érosion vient avec C53).
+
+**Recette `cabane`.**
+- **Domaine** : `worldHeight` 3,0 m, aspect 2 : 3 : 2, bords latéraux et sommet ouverts. `createGridSpec` donne :
+
+  | Tier | Grille | Maille | Largeur |
+  | --- | --- | --- | --- |
+  | S | 48 × 80 × 48 | 3,75 cm | 1,80 m |
+  | M | 64 × 112 × 64 | 2,68 cm | 1,71 m |
+  | L | 112 × 160 × 112 | 1,88 cm | 2,10 m |
+  | XL | 144 × 208 × 144 | 1,44 cm | 2,08 m |
+
+- **Cabane en rondins**, en solides analytiques (`capsule`, `box`), 64 formes au plus :
+  - emprise de 1,0 × 0,8 m, centrée ;
+  - murs de six rondins de Ø 10 cm (0,6 m de haut) ;
+  - toit à deux pans, faîtage à 1,0 m ;
+  - une porte en façade avant (rondins coupés) et une fenêtre latérale ;
+  - soubassement en pierre de 5 cm, **non combustible**.
+
+  C'est l'échelle d'une petite cabane de jardin. Les rondins font 3 à 4 cellules en M et 2,7 en S : c'est la limite du budget de cellules, à écrire dans le journal.
+- **Allumage** : un petit tas de bûches contre l'angle avant gauche, à l'extérieur (brosse combustible de faible débit, sur un solide combustible). L'outil `etincelle` peut aussi allumer n'importe quel rondin.
+- **Rasterisation** : `rasterizeSolids`, étendue à 64 formes, doit rester bornée. Mesurer sa durée en M et en L sur le thread principal. Au-delà de 50 ms en M, la déplacer dans le Worker des obstacles, avec le contrat C5 : annulable, bornée, réponse obsolète ignorée.
+- **Aperçu** : aucune image générée dans ce lot. `PREVIEW_ATLAS` admet l'absence d'aperçu pour `cabane` (aperçu masqué), et son test le vérifie. L'image se fera plus tard, par la procédure de `docs/refonte/apercus/`, avec l'accord de l'utilisateur.
+
+**Champ de bois** : nouveau module `src/core/sim/solidFuel.ts` (formules pures) et passe `core/pyrolysis`.
+- **Texture** RGBA16F, limitée à la boîte englobante des solides combustibles élargie d'une cellule. Son origine et ses dimensions passent en uniformes. Canaux :
+  - `r` : bois restant w ∈ [0, 1] ;
+  - `g` : échauffement de surface θ ∈ [0, 1] ;
+  - `b` : débit de pyrolyse e ≥ 0 ;
+  - `a` : carbonisation c ∈ [0, 1], monotone.
+- **Initialisation.** L'occupation combustible R8 (rasterisée avec les seuls solides combustibles) est téléversée une fois dans une `Data3DTexture`. Une passe la recopie dans le champ, multipliée par `woodLoad`, à chaque `reset()`.
+- **Pas.** Ping-pong ou recopie : la variante la moins coûteuse, mesurée et justifiée. Son placement dans le pas est aussi justifié dans le journal.
+  1. La chaleur vue par une cellule de bois est le maximum de `heat` de ses voisins fluides (6-voisinage).
+  2. θ monte vers 1 au taux `heatUpRate` au-dessus de `ignitionHeat`, et redescend au taux `coolDownRate` en dessous. Une conduction légère (`conduction`) diffuse θ vers les voisins de bois, avec un nombre de diffusion plafonné à 0,15.
+  3. Les brosses `quench` (outil `eau`) refroidissent le bois comme le gaz : θ ×= exp(−taux · w_brosse · dt).
+  4. Si θ ≥ `pyrolysisOnset` et w > 0 : e = `pyrolysisRate` · smoothstep(θ) · min(1, w / ε), puis w −= e · dt. c monte au taux `charRate` · θ.
+  5. Une cellule sans voisin fluide n'émet pas : e = 0.
+- **Couplage avec la réaction.** Variante de la passe réaction, construite pour `cabane` seulement. Chaque cellule fluide :
+  - ajoute `fuelYield` · Σ e (sur ses voisins de bois) · dt à son combustible ;
+  - porte sa chaleur au moins à `emberHeat` · smoothstep(e), pour les braises.
+
+  La variante garde trois storage textures : le bois est lu en texture échantillonnée.
+- **Bilan.** Le combustible injecté au total ne dépasse jamais `fuelYield` × le bois initial. Un test CPU le vérifie.
+
+**Rendu.**
+- Les rondins (`createPropMesh`) lisent le champ de bois à leur position monde. La teinte passe du bois au charbon selon c, et l'émission de braise suit e et θ. Aucun réglage CPU par frame. Un matériau partagé, ou un mesh fusionné, borne les draw calls.
+- Le raymarch du volume n'est pas modifié.
+- La lumière de scène et l'audio sont estimés sur CPU à partir des brosses : ils ignorent le feu du bois. C'est une limite à consigner. Une estimation GPU sans readback est hors périmètre.
+
+**Fichiers.**
+- **Cœur** :
+  - `src/core/sim/solidFuel.ts` (nouveau) ;
+  - `src/core/sim/FlameSolver.ts` : champ de bois, passes, variante de réaction ;
+  - `src/core/sim/solids.ts` : drapeau combustible des formes, rasterisation de l'occupation combustible ;
+  - `src/core/presets.ts` : recette `cabane` seulement ;
+  - `src/core/FlameCore.ts` : matériau des rondins, allocation et remise à zéro ;
+  - `src/core/sim/gridSpec.ts` : estimation mémoire du champ ;
+  - `src/core/obstacles/**`, seulement si la rasterisation passe dans le Worker.
+- **Moteurs** : `src/core/engine/select.ts` et `src/core/wasm/WasmFlameEngine.ts` (refus typé). `scripts/rust/export.mjs` exporte les six recettes de parité, sans `cabane`. Ses exports sont régénérés, y compris les hachages dans `crates/flame-core/assets/*.json`.
+- **Studio** : `src/app/preparationPreview.ts` (aperçu absent admis). La liste des recettes du studio aussi, si elle n'est pas dérivée de `PRESETS`.
+- **Tests et docs** :
+  - `scripts/test-core-sim.mjs`, `scripts/test-core-persistence.mjs` et les `scripts/test-app-*.mjs` concernés ;
+  - le test navigateur unifié de C36, avec un cas `cabane` ;
+  - `docs/refonte/journal/C52.md` ;
+  - `C34-closure.json`, si la fermeture change ;
+  - `MANIFEST.sha256`.
+- **Interdits** :
+  - `src/core/render/**` (raymarch inchangé), `src/core/sim/combustion.ts`, `src/core/sim/multigrid.ts` ;
+  - `crates/**`, hors exports régénérés ;
+  - `baselines/**`, les autres recettes, `electron/**` ;
+  - `scripts/recipes/config.mjs` : les recettes de parité restent six ;
+  - les règles et tolérances de C37, C44, C47 et C50.
+
+**Miroirs et tests.**
+- **Formules pures** de `solidFuel.ts`, testées dans `test-core-sim.mjs` : échauffement, refroidissement, pyrolyse, carbonisation monotone, eau, bornes, valeurs finies.
+- **Miroir CPU de la propagation**, sur un petit domaine (une rangée de rondins chauffée à un bout) :
+  - le front d'allumage avance de façon monotone ;
+  - l'eau l'arrête ;
+  - la pierre ne s'allume jamais ;
+  - le bilan de combustible est respecté ;
+  - `reset()` est exact.
+- **GPU contre miroir CPU** : un pas de pyrolyse sur petit domaine, dans le test navigateur. La lecture y est explicite, hors boucle, avec une tolérance justifiée (demi-flottants).
+- **Neutralité** des six recettes : voir les règles de la série.
+
+**Observation navigateur** (`core.html?preset=cabane&tier=M`, onglet visible, pas fixes) :
+- captures à 0, 10, 30, 60, 120 et 240 s simulées, en M et en S ;
+- aux mêmes instants, relevés explicites du champ de bois, hors boucle : fraction de rondins allumés, fraction carbonisée, bois restant ;
+- attendus visuels, que l'utilisateur jugera : le feu gagne l'angle, monte le long du mur, puis passe au toit. La carbonisation suit le front. Aucune flamme au plafond du domaine avant 60 s. L'eau éteint localement ;
+- aucune valeur non finie, un seul device ; `dispose()` et le changement de recette restent propres.
+
+**Coût** (trace C17, Mac libre, verrou GPU) :
+- passes du bois ≤ 10 % du pas de simulation en M ;
+- cadence du studio sur la cabane en M, mesurée comme C21.
+
+Un dépassement se rapporte avec sa cause ; il n'arrête pas le lot.
+
+**Sortie.**
+- Une recette `cabane` qui brûle de proche en proche ; les six recettes inchangées au bit près.
+- Une planche de captures pour le jugement de l'utilisateur.
+- Un journal (`docs/refonte/journal/C52.md`) avec commandes, horaires, limites (échelle, lumière, audio, wasm absent) et rollback : revenir les commits du lot, dont aucune des six recettes ne dépend.
+- Verrou GPU tenu, serveurs Portly arrêtés.
+
+## Lot C53 — Érosion du bois consumé et effondrements discrets
+
+**Prérequis.** C52 fusionné, et look de la cabane C52 approuvé par l'utilisateur.
+
+**But.** En C52, une cellule de bois consumée reste solide. Le feu s'éteint donc quand la surface des rondins est épuisée, et la cabane garde sa forme. Ce lot ajoute deux mécanismes :
+1. il retire du masque effectif les cellules consumées : le bois intérieur est exposé, et le feu creuse les rondins ;
+2. il fait s'effondrer des groupes déclarés (pans de toit, linteau…) quand leurs appuis sont trop consumés.
+
+**Déclenchement sur GPU, sans readback.** Le CPU ne peut pas savoir qu'un appui est consumé sans relire le GPU, ce que l'invariant interdit. Toute la décision reste donc sur GPU : ni reconstruction CPU du masque, ni voxelisation. La géométrie déclarée reste statique ; seul le masque effectif change, et seulement à des instants discrets.
+
+1. **Masque effectif.**
+   - Formule : occupation × (non combustible, ou w > `erosionThreshold`) × (groupe non effondré), plus les éboulis des groupes effondrés.
+   - Recalculé sur GPU seulement aux ticks d'érosion (`erosionInterval`, 1 s simulée par défaut) et à chaque effondrement. La hiérarchie multigrille des solides n'est reconstruite qu'à ces instants.
+   - Une cellule libérée repart avec vitesse et scalaires nuls. Une cellule qui devient solide perd ses scalaires, par la multiplication par le fluide qui existe déjà.
+2. **Groupes d'effondrement** : 8 au plus par recette, déclarés dans la recette. Chacun a :
+   - des formes membres et des formes d'appui ;
+   - un seuil : fraction de bois d'appui restant, par exemple 0,35 ;
+   - un pivot et un axe de chute ;
+   - des éboulis latents au sol : formes combustibles, rasterisées au chargement, pré-échauffées (θ = 1).
+
+   L'identifiant de groupe de chaque cellule tient dans une texture R8 statique, construite au chargement.
+3. **Réduction d'appui.** Une passe somme le bois restant des cellules d'appui de chaque groupe, par atomiques en virgule fixe. Le résultat va dans un petit storage buffer : au plus 8 groupes × 4 mots (somme, somme initiale, drapeau, temps d'effondrement).
+   - Le drapeau est monotone : un groupe effondré ne se relève qu'au `reset()`.
+   - Aucune lecture CPU.
+4. **Rendu.** Les rondins lisent le champ de bois et le drapeau de leur groupe. Aucun réglage CPU par frame.
+   - Les fragments d'une cellule érodée sont rejetés : les rondins se trouent.
+   - Un groupe effondré chute en 0,8 s environ autour de son pivot (vertex shader, à partir du temps d'effondrement), puis est masqué.
+   - Les éboulis apparaissent à la fin de la chute.
+5. **Cabane.** Groupes pour les deux pans de toit (appuis : sablières et pignons), le faîtage et le linteau de porte. Selon le côté allumé, le linteau ou le toit tombe en premier : c'est à juger à l'œil.
+
+**Bornes.**
+- Au plus 8 effondrements, et un tick d'érosion par seconde simulée.
+- Les dispatches ajoutés par tick sont comptés.
+- Si une API manque dans Three.js 0.185.1 (atomiques en compute TSL, par exemple), c'est un arrêt du lot.
+
+**Fichiers.**
+- Les fichiers du cœur de C52, plus `src/core/sim/collapse.ts` (nouveau : formules pures et déclaration des groupes).
+- Tests et docs comme C52, avec `docs/refonte/journal/C53.md`.
+- **Interdits** : ceux de C52.
+
+**Miroirs et tests.**
+- **Effondrement (CPU)** : deux poteaux portent une poutre. On brûle les poteaux.
+  - La poutre tombe quand le seuil est franchi, une seule fois.
+  - Les éboulis sont présents.
+  - `reset()` rétablit tout.
+  - Le masque effectif est identique à celui du miroir.
+- **Érosion** : un rondin allumé se creuse cellule par cellule, et le combustible total reste dans le bilan de C52.
+- **GPU contre miroir CPU** : un tick d'érosion et un effondrement sur petit domaine, avec lecture explicite dans le test.
+- **Neutralité** des six recettes : règle de la série.
+
+**Observation navigateur.** Celle de C52, prolongée jusqu'à 600 s simulées en M.
+- Le test relève hors boucle le temps simulé de chaque effondrement, et une planche est préparée pour l'utilisateur.
+- Contrôles :
+  - aucune cellule fluide piégée sans issue (pression finie) ;
+  - aucune explosion de vitesse à l'ouverture d'une cellule ;
+  - valeurs finies.
+
+**Coût.** Ticks d'érosion et réduction : en moyenne, 3 % du pas au plus sur 60 s. Le pic au tick est rapporté.
+
+**Sortie.**
+- Une cabane qui se creuse et dont le toit s'effondre.
+- Un journal (`docs/refonte/journal/C53.md`) avec commandes, horaires et rollback, et ses limites :
+  - l'effondrement est déclenché par un seuil d'appui, sans mécanique ;
+  - les groupes sont déclarés à la main ;
+  - les décors GLB restent non combustibles.
+- Verrou GPU tenu, serveurs Portly arrêtés.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -1354,5 +1556,6 @@ Un écart d'un seul pixel arrête le candidat.
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
 | N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50, puis C51 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
+| F1 | C52, puis C53 | Combustible solide : TSL et miroirs CPU seuls, six recettes inchangées au bit près. C53 attend l'accord de l'utilisateur sur le look de C52. Port WGSL à planifier ensuite. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

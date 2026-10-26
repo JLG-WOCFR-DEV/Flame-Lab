@@ -1076,6 +1076,50 @@ Interdits : `src/**`, `crates/**`, `electron/**`, `scripts/**`, `baselines/**`, 
 
 **Sortie.** Porte de bascule réévaluée, avec la mesure brute dans `artifacts/refonte/C50/` et un journal avec commandes, horaires, conditions de la machine et limites. Verrou GPU tenu, serveurs Portly arrêtés. Le défaut reste TSL. [Journal](./journal/C50.md).
 
+## Lot C51 — Raymarch WGSL : examen face à TSL et coût réduit à look identique
+
+**Accord utilisateur (26/10, en chat).** « Open a lot to examine the WGSL raymarch against TSL at identical steps and scale, and reduce its cost without changing the look. »
+
+**Prérequis.** C50 fusionné (`88211b4`). Porte de bascule en échec sur le GPU : Bois 1,056, Brasier 1,034, sous charge. Le surcoût vient du rendu wasm (raymarch 1,12–2,18 × TSL par section).
+
+**Examen préalable** (lecture de `render.wgsl` et `FlameVolumeRenderer.ts`, avant toute mesure) :
+- **Par échantillon**, les deux raymarchs sont identiques : bruit de détail, scalaires, masque solide, LUT, bleu, diffusion, intégration analytique, sortie à transmission < 0,01, saut d'espace vide sur la même grille jitterée. Les formats des textures échantillonnées sont les mêmes.
+- **Différence structurelle** :
+  - TSL rastérise les faces arrière de la boîte du volume : seuls les pixels couverts lancent un rayon ;
+  - le WGSL dessine un triangle plein écran : chaque pixel calcule son rayon et lit la profondeur de scène avant de constater qu'il manque la boîte.
+- **Sections GPU** : sur Apple, celles du navigateur comme du natif se recouvrent et n'isolent pas le raymarch.
+
+**Candidats, figés avant mesure.** Aucun ne change le calcul d'un pixel qui touche la boîte.
+- **S (scissor).** Rectangle d'écran des 8 coins de la boîte projetés par `Camera::view_projection`, élargi d'un pixel, dans la cible du volume. Repli sur toute la cible si un coin est derrière le plan proche. La passe efface déjà sa cible à zéro, ce que renvoient aujourd'hui les pixels qui manquent la boîte. Calcul CPU à l'encodage, sans allocation.
+- **E (sortie anticipée).** Dans `raymarch`, tester `tf_box <= tn` avant de lire la profondeur de scène. Même résultat, une lecture de texture de moins pour les rayons qui manquent la boîte.
+- **S + E.**
+
+**Fichiers.**
+- `crates/flame-core/src/render.rs` et `render/camera.rs` (rectangle) ;
+- `crates/flame-core/shaders/render.wgsl` (E seulement) ;
+- `crates/flame-core/tests/**` ;
+- `crates/flame-bench/src/{main.rs,render_cost.rs}` (profil isolé du raymarch) ;
+- `scripts/rust/**` (exports régénérés si leurs hachages changent) ;
+- `docs/refonte/journal/C51.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
+
+Interdits : `src/**` (TSL inchangé), `baselines/**`, recettes, `electron/**`, règles et tolérances de C37, C44, C47 et C50.
+
+**Preuves de look identique.**
+1. **Test CPU** : pour les six recettes, chaque centre de pixel dont le rayon (`Camera::ray`) touche la boîte est dans le rectangle. Pose dans la boîte : repli plein écran.
+2. **Images natives** (`flame-bench --restore-fields`, six recettes) : **identiques au bit près** avant et après.
+3. **Oracles et parité** : oracles de rendu et parité GPU existants (`rust:check`, `rust:render:gpu`, `rust:gpu`) verts.
+4. **Navigateur** : `recipes:check -- --parity --engine wasm`. Les images wasm doivent être **identiques au bit près** à celles de C49 (`artifacts/refonte/C49/parity-wasm`, même recette et mêmes références).
+
+Un écart d'un seul pixel arrête le candidat.
+
+**Coût.**
+- **Natif, raymarch isolé** : passe seule, soumise et attendue, Bois M. Dix paires alternées, binaire avant contre binaire après.
+- **Navigateur, C17 apparié** : protocole C50 inchangé (six recettes, dix paires) sur le meilleur candidat exact. **À lancer sur un Mac libre** : aucune suite de tests étrangère, charge < 4, fenêtre de mesure visible.
+
+  Une campagne interrompue par les garde-fous est exclue. Les deux campagnes C50 interrompues restent exclues.
+
+**Sortie.** Verdict de la porte de bascule mis à jour, avec les données de parité de C49, si les images restent identiques. Journal avec commandes, horaires, conditions, rollback (revenir les commits) et limites. Défaut TSL inchangé.
+
 ## Priorité 0 (24/10) — un socle propre
 
 **Accord utilisateur (24/10, en chat).** « Lance la priorité 0 : sortir le legacy du dépôt (tag legacy-final), activer une CI GitHub Actions sur les contrôles CPU, unifier les tests navigateur et ajouter le banc de non-régression des recettes, en orchestrant Codex. »
@@ -1309,6 +1353,6 @@ Interdits : `src/**`, `crates/**`, `electron/**`, `scripts/**`, `baselines/**`, 
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50, puis C51 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

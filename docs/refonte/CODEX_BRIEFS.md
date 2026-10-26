@@ -1002,7 +1002,7 @@ Pour le Bois, ajouter le meilleur réglage de C47 combiné à D. Critères, avec
 
 Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par la règle d'ensemble de C47. Planches à 12 s et 60 s.
 
-**Sortie.** Stabilisateurs testés dans les deux moteurs et neutres par défaut ; rapport d'évaluation par candidat et par recette ; proposition de réglages par recette, **non appliquée** (la décision et le renouvellement des références reviennent à l'utilisateur) ; journal avec commandes, horaires, limites (huit membres ne donnent pas d'intervalle de confiance) et rollback. Verrou GPU tenu, serveurs Portly arrêtés.
+**Sortie.** Stabilisateurs testés dans les deux moteurs et neutres par défaut ; rapport d'évaluation par candidat et par recette ; proposition de réglages par recette, **non appliquée** (la décision et le renouvellement des références reviennent à l'utilisateur) ; [journal](./journal/C48.md) avec commandes, horaires, limites (huit membres ne donnent pas d'intervalle de confiance) et rollback. Verrou GPU tenu, serveurs Portly arrêtés.
 
 ## Priorité 0 (24/10) — un socle propre
 

@@ -46,11 +46,13 @@ fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6)
  let xy=vec2f(pixel.x/u.viewport.x*2.0-1.0,1.0-pixel.y/u.viewport.y*2.0);
  let direction=normalize(u.forward.xyz+xy.x*u.right.xyz+(xy.y-2.0*extra.options.z)*u.up.xyz);
  let origin=u.eye.xyz;let inv=safe_inverse(direction);let t0=(ORIGIN-origin)*inv;let t1=(ORIGIN+SIZE-origin)*inv;
- let near=min(t0,t1);let far=max(t0,t1);let tn=max(0.0,max(near.x,max(near.y,near.z)));let depth_size=textureDimensions(scene_depth);
+ let near=min(t0,t1);let far=max(t0,t1);let tn=max(0.0,max(near.x,max(near.y,near.z)));let tb=min(far.x,min(far.y,far.z));
+ if tb<=tn {return vec4f(0);} // C51: box missed, no depth read (tf<=tb gave the same zero).
+ let depth_size=textureDimensions(scene_depth);
  let depth_at=clamp(vec2i(pixel.xy/u.viewport.xy*vec2f(depth_size)),vec2i(0),vec2i(depth_size)-1);
  let depth=textureLoad(scene_depth,depth_at,0);
  let scene_distance=extra.clip.x*extra.clip.y/(extra.clip.y-depth*(extra.clip.y-extra.clip.x));
- let tf=min(min(far.x,min(far.y,far.z)),scene_distance/max(dot(direction,u.forward.xyz),1e-4));
+ let tf=min(tb,scene_distance/max(dot(direction,u.forward.xyz),1e-4));
  if tf<=tn {return vec4f(0);}
  let steps=i32(u.r3.z);let ds=max(tf-tn,0.0)/f32(steps);
  let screen=vec2f(pixel.x,pixel.y)+vec2f(u.clock.w*5.588238,u.clock.w*3.1416);

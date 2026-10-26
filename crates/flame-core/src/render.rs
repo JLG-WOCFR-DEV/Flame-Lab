@@ -27,16 +27,33 @@ pub struct RenderFrame {
 /// Explicit native diagnostic, never selected by Core::frame().
 #[derive(Clone, Copy)]
 pub enum PostEffect {
+    Occupancy,
+    Light,
     Raymarch,
     Temporal,
     Bloom,
+    Composite,
 }
 impl PostEffect {
+    pub const ALL: [(&str, Self); 6] = [
+        ("occupancy", Self::Occupancy),
+        ("light", Self::Light),
+        ("raymarch", Self::Raymarch),
+        ("temporal", Self::Temporal),
+        ("bloom", Self::Bloom),
+        ("composite", Self::Composite),
+    ];
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(n, _)| *n == name).map(|(_, e)| *e)
+    }
     pub fn sections(self) -> std::ops::Range<u32> {
         match self {
+            Self::Occupancy => 1..3,
+            Self::Light => 3..4,
             Self::Raymarch => 4..5,
             Self::Temporal => 5..6,
             Self::Bloom => 6..18,
+            Self::Composite => 18..19,
         }
     }
 }
@@ -621,8 +638,27 @@ impl Render {
         }
         let current = self.sync(queue, frame.time, frame.index, frame.reduced_motion);
         self.resolved_index = current;
+        self.encode_lighting(encoder, trace, 0..3);
+        self.encode_raymarch(encoder, trace);
+        self.encode_temporal(encoder, current, trace);
+        self.encode_bloom(encoder, current, trace);
+        self.encode_composite(encoder, current, target, trace);
+    }
+    /// Occupancy reduce/dilate (0, 1) and light volume (2); occupancy only dispatches with skip on.
+    fn encode_lighting(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        trace: Option<(&Timestamps, u32)>,
+        passes: std::ops::Range<usize>,
+    ) {
         let stamp = |section| trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + section * 2));
-        for (i, p) in self.lighting.iter().enumerate() {
+        for (i, p) in self
+            .lighting
+            .iter()
+            .enumerate()
+            .take(passes.end)
+            .skip(passes.start)
+        {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some(SECTIONS[i + 1]),
                 timestamp_writes: stamp(i as u32 + 1).map(|(t, q)| t.compute_writes(q)),
@@ -633,15 +669,20 @@ impl Render {
                 pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
             }
         }
-        self.encode_raymarch(encoder, trace);
-        self.encode_temporal(encoder, current, trace);
-        self.encode_bloom(encoder, current, trace);
+    }
+    fn encode_composite(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        current: usize,
+        target: Option<&wgpu::TextureView>,
+        trace: Option<(&Timestamps, u32)>,
+    ) {
         draw_pass(
             encoder,
             Some(&self.composite[current]),
             target.unwrap_or(&self.output.view),
             "composite",
-            stamp(18),
+            trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + 36)),
         );
     }
     fn encode_raymarch(
@@ -740,7 +781,12 @@ impl Render {
             return;
         }
         match effect {
+            PostEffect::Occupancy => self.encode_lighting(encoder, trace, 0..2),
+            PostEffect::Light => self.encode_lighting(encoder, trace, 2..3),
             PostEffect::Raymarch => self.encode_raymarch(encoder, trace),
+            PostEffect::Composite => {
+                self.encode_composite(encoder, self.resolved_index, None, trace)
+            }
             PostEffect::Temporal => {
                 queue.write_buffer(
                     &self.post.temporal_uniform,

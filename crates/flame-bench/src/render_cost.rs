@@ -14,11 +14,7 @@ pub fn run(core: &mut Core, frames: u32, warmup: u32, out: &Path) -> Result<(), 
         super::wait(&core.device)?;
     }
     let mut summaries = vec![];
-    for (name, effect) in [
-        ("raymarch", PostEffect::Raymarch),
-        ("temporal", PostEffect::Temporal),
-        ("bloom", PostEffect::Bloom),
-    ] {
+    for (name, effect) in PostEffect::ALL {
         for f in 0..warmup + frames {
             let mut encoder = core.device.create_command_encoder(&Default::default());
             let measured = f.checked_sub(warmup);

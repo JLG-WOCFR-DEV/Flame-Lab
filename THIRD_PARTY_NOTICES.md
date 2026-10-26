@@ -20,10 +20,14 @@ consultables au tag [legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tr
 La voxelisation SAT du cœur adapte le voxeliseur original de Flame Lab,
 également archivé à ce tag. Aucun code de solveur legacy n’est embarqué.
 
-Les cinq `public/effect-library/*-atlas.webp` sont des captures originales de
-Flame Lab réutilisées pour les aperçus de préparation du studio. Leur provenance
-historique est conservée dans `scripts/fixtures/preparation-previews.json` ;
-leur affichage ne charge aucun module legacy.
+Les six `public/effect-library/*-atlas.webp` des aperçus de préparation du
+studio partent d’images fixes générées le 26 octobre 2026 avec l’outil
+`image_gen` intégré à OpenAI Codex CLI, sur des prompts originaux, puis animées
+en boucle par un générateur local. Prompts, générateur, paramètres et empreintes
+sont versionnés dans [`docs/refonte/apercus/`](docs/refonte/apercus/prompts/bougie.txt)
+et `scripts/fixtures/preparation-atlases.json`. Ce sont des illustrations, pas
+des captures de la simulation. L’ancienne provenance des captures retirées
+reste dans `docs/refonte/apercus/preparation-previews-c34.json`.
 
 React et React DOM (MIT) restent des dépendances runtime. Les licences des
 outils de développement sont livrées dans leurs paquets npm ; aucune nouvelle

@@ -22,7 +22,7 @@ export function PresetBar({ selected, tier, disabled, onSelect }: {
         aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined}
         onClick={(event) => { if (disabled) event.preventDefault(); }}
         href={studioSceneUrl(location.href, entry, entry.preset, tier)} title={entry.description}>
-        <span className={`recipe-art recipe-art--${entry.preset}`} aria-hidden="true"><span /><i /></span>
+        <span className={`recipe-art recipe-art--${entry.preset}`} aria-hidden="true" />
         <span className="preset-name">{entry.label}</span>
       </a>)}
     </nav> : <>
@@ -33,7 +33,7 @@ export function PresetBar({ selected, tier, disabled, onSelect }: {
       {PRESETS.map((preset, index) => <button key={preset.id} type="button" className="preset" aria-pressed={!scene && selected === preset.id}
         disabled={disabled} onClick={() => onSelect(preset.id)} onMouseEnter={() => setPreview(preset.id)} onFocus={() => setPreview(preset.id)}
         title={preset.description}>
-        <span className={`recipe-art recipe-art--${preset.id}`} aria-hidden="true"><span /><i /></span>
+        <span className={`recipe-art recipe-art--${preset.id}`} aria-hidden="true" />
         <span className="preset-name">{preset.label}</span><span className="preset-index" aria-hidden="true">0{index + 1}</span>
       </button>)}
     </nav>

@@ -1,10 +1,10 @@
 import type { PresetId } from '../core/presets.ts';
 
-// Existing first-party library captures: illustrative visual previews, not
-// snapshots of the Core simulation. No atlas exists for Bois or Lance.
+// Generated stills animated into loops (scripts/fixtures/preparation-atlases.json):
+// illustrative visual previews, not snapshots of the Core simulation.
 export const PREVIEW_ATLAS: Readonly<Record<PresetId, string>> = {
-  bougie: 'bougie', bois: 'foyer', torche: 'torche', brasier: 'brasier',
-  lance: 'torche', fumee: 'panache',
+  bougie: 'bougie', bois: 'bois', torche: 'torche', brasier: 'brasier',
+  lance: 'lance', fumee: 'fumee',
 };
 export const PREVIEW_COLUMNS = 8;
 export const PREVIEW_ROWS = 6;
@@ -39,8 +39,8 @@ export function createPreparationPreview(parent: HTMLElement, preset: PresetId, 
   sprite.className = 'preparation-preview__sprite';
   const image = document.createElement('img');
   image.alt = '';
-  image.width = 2048;
-  image.height = 1536;
+  image.width = 3072;
+  image.height = 2304;
   image.decoding = 'async';
   image.fetchPriority = 'high';
   sprite.append(image);

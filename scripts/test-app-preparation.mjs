@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createPreparationPreview, PREVIEW_ATLAS, previewKeyframes } from '../src/app/preparationPreview.ts';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -32,10 +33,15 @@ const element = (tag) => ({
 });
 globalThis.document = Object.assign(new EventTarget(), { hidden: false, createElement: element });
 const parent = element('div');
-const sidecar = JSON.parse(await readFile(new URL('./fixtures/preparation-previews.json', import.meta.url), 'utf8'));
+const sidecar = JSON.parse(await readFile(new URL('./fixtures/preparation-atlases.json', import.meta.url), 'utf8'));
 for (const id of Object.values(PREVIEW_ATLAS)) {
-  const atlas = sidecar.entries.find((e) => e.id === id)?.atlas;
-  assert.deepEqual([atlas?.columns, atlas?.frameCount, atlas?.fps, atlas?.dimensions], [8, 48, 16, [2048, 1536]]);
+  const atlas = sidecar.entries.find((e) => e.id === id);
+  assert.deepEqual([atlas?.columns, atlas?.rows, atlas?.frameCount, atlas?.fps, atlas?.dimensions], [8, 6, 48, 16, [3072, 2304]]);
+  // The shipped files must be the ones whose provenance is recorded.
+  for (const asset of [atlas, atlas.card]) {
+    const bytes = await readFile(new URL(`../public${asset.src}`, import.meta.url));
+    assert.deepEqual([bytes.length, createHash('sha256').update(bytes).digest('hex')], [asset.byteLength, asset.sha256], `${asset.src}: différent du manifeste`);
+  }
 }
 const keyframes = previewKeyframes();
 assert.equal(new Set(keyframes.slice(0, -1).map((f) => f.transform)).size, 48);

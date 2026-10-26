@@ -105,18 +105,14 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .preset { position: relative; flex: 1 0 94px; min-width: 44px; min-height: 44px; display: flex; flex-direction: column; align-items: stretch; text-align: left; padding: 0 0 6px; border: 1px solid transparent; border-radius: 6px; }
 .preset[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .preset:focus-visible { outline-offset: -2px; }
-.recipe-art { height: 40px; display: block; position: relative; overflow: hidden; border-radius: 4px 4px 0 0; background: radial-gradient(ellipse at 50% 90%, #4e2f16 0, #161315 65%); }
-.recipe-art > span { position: absolute; left: 43%; bottom: 3px; width: 17px; height: 28px; border-radius: 85% 15% 50% 45%; background: linear-gradient(20deg, #ffce85, #ef6c27 55%, #793b20); transform: rotate(9deg); }
-.recipe-art > i { position: absolute; left: 30%; right: 28%; bottom: 0; height: 4px; border-radius: 3px; background: #5a3522; transform: rotate(-7deg); }
-.recipe-art--bougie > span { left: 47%; width: 7px; height: 19px; bottom: 13px; }
-.recipe-art--bougie > i { left: 45%; right: 44%; height: 12px; background: #bbafa0; transform: none; }
-.recipe-art--bois > span { box-shadow: -9px 6px 0 -2px #d67d38, 10px 4px 0 -3px #af4b21; }
-.recipe-art--torche > span { bottom: 13px; height: 23px; width: 12px; }
-.recipe-art--torche > i { left: 47%; right: 49%; height: 16px; transform: none; }
-.recipe-art--brasier > span { width: 32px; height: 32px; left: 32%; box-shadow: -9px 7px 0 -1px #cb5a23, 13px 3px 0 -5px #c74516; }
-.recipe-art--lance > span { transform: rotate(65deg); left: 42%; width: 12px; height: 36px; }
-.recipe-art--fumee > span { background: #756960; filter: blur(4px); height: 37px; width: 30px; left: 35%; opacity: .6; }
-.recipe-art--fumee { background: radial-gradient(ellipse at 50% 100%, #38291e, #171517 70%); }
+/* Illustrative stills (scripts/fixtures/preparation-atlases.json), not simulation captures. */
+.recipe-art { height: 40px; display: block; overflow: hidden; border-radius: 4px 4px 0 0; background: #0b0b0e center / cover no-repeat; }
+.recipe-art--bougie { background-image: url('/effect-library/bougie-card.webp'); }
+.recipe-art--bois { background-image: url('/effect-library/bois-card.webp'); }
+.recipe-art--torche { background-image: url('/effect-library/torche-card.webp'); }
+.recipe-art--brasier { background-image: url('/effect-library/brasier-card.webp'); }
+.recipe-art--lance { background-image: url('/effect-library/lance-card.webp'); }
+.recipe-art--fumee { background-image: url('/effect-library/fumee-card.webp'); }
 .preset-name { padding: 7px 8px 0; font-size: 10px; white-space: nowrap; }
 .preset-index { position: absolute; top: 5px; left: 6px; color: #b9a99a; font: 8px ui-monospace, monospace; }
 .expert-drawer { position: fixed; inset: 12px 12px 12px auto; margin: 0; padding: 0; width: 380px; max-width: calc(100% - 24px); height: calc(100dvh - 24px); max-height: none; border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: #171619; box-shadow: 0 12px 80px rgb(0 0 0 / 50%); overflow: hidden; }

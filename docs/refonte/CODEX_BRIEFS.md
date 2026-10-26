@@ -869,7 +869,7 @@ Contexte : [plan de refactoring natif](./PLAN_REFONTE_NATIVE_2026_10_24.md). Deu
 4. **Démarrage** : campagne C22 (premier pixel) à froid et à chaud, appariée.
 5. **Taille** : graphe initial et chunks des deux modes.
 
-**Porte de bascule** (verdict à écrire tel quel) : six recettes dans les tolérances de parité ; GPU ≤ 1,03 × TSL en médiane appariée par recette ; premier pixel ≤ TSL ; tests navigateur verts en mode wasm. La bascule par défaut demande ensuite l'accord de l'utilisateur.
+**Porte de bascule** (verdict à écrire tel quel ; critère de parité amendé par C50 : règle d'ensemble C47 pour Bois, Torche et Brasier) : six recettes dans les tolérances de parité ; GPU ≤ 1,03 × TSL en médiane appariée par recette ; premier pixel ≤ TSL ; tests navigateur verts en mode wasm. La bascule par défaut demande ensuite l'accord de l'utilisateur.
 
 **Sortie.** Rapport de parité, mesures brutes dans `artifacts/refonte/C44/`, journal avec le verdict.
 
@@ -1039,6 +1039,42 @@ Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par l
 5. Le critère GPU de C44 n'est pas remesuré ici. Coût natif de A sur le Bois M en C48 : 1,0002.
 
 **Sortie.** Recette Bois modifiée et références renouvelées, avec un rollback clair (revenir le commit de recette et celui des références). [Journal](./journal/C49.md) avec commandes, horaires, résultats de parité et limites. Verrou GPU tenu, serveurs Portly arrêtés.
+
+## Lot C50 — Parité par ensembles dans la porte de bascule, GPU du Bois remesuré
+
+**Accord utilisateur (26/10, en chat).** « Adopt the C47 ensemble rule as the parity criterion for the wasm switch gate, and remeasure the Bois GPU cost against the 1.03 budget. »
+
+**Prérequis.** C49 fusionné dans `refonte/p0-socle` (`b5a690c`) : Bois avec porte de vorticité A, références C37 renouvelées, parité par ensembles mesurée.
+
+**Critère de parité de la porte, amendé.** Il remplace « six recettes dans les tolérances de parité » de la porte C44 :
+- **Bougie, Lance, Fumée** (non chaotiques, une trajectoire suffit) : `recipes:check -- --parity --engine wasm`, tolérances C44 inchangées.
+- **Bois, Torche, Brasier** (chaotiques, C46) : règle d'ensemble C47 (`C47-ensemble-parity-v1`) :
+  - ensemble S1 de huit membres, TSL contre wasm ;
+  - tolérance C44, ou recouvrement mutuel des médianes ;
+  - seuil binomial p₀ = 0,076, α = 0,05.
+- Aucun seuil n'est élargi. La règle C44 à une trajectoire reste publiée pour ces trois recettes, à titre informatif.
+- Les autres conditions de la porte ne changent pas : GPU ≤ 1,03 × TSL en médiane appariée par recette, premier pixel ≤ TSL, tests navigateur verts en mode wasm. La bascule par défaut demande ensuite l'accord de l'utilisateur.
+
+**Mesure GPU.**
+- Protocole C17 apparié de C44, inchangé (`npm run perf:core:trace -- --engine paired --rounds 10`) :
+  - build de production servi par Portly ;
+  - six recettes, dix paires par recette, ordres contrebalancés ;
+  - médiane des ratios appariés wasm/TSL.
+- La demande porte sur le Bois. Les six recettes sont mesurées dans la même campagne, parce que C46, C48 et C49 ont changé le rendu TSL, la compilation et la recette Bois depuis C44.
+
+**Verdict.** Il reprend les quatre conditions avec leurs données les plus récentes, et nomme le lot et la date de chacune :
+- **parité** : C49 ;
+- **GPU** : ce lot ;
+- **premier pixel et tests navigateur** : C44, non remesurés ici, à signaler comme tels.
+
+**Fichiers.**
+- `docs/refonte/journal/C50.md` ;
+- ce brief : note d'amendement sur la porte C44 ;
+- `MANIFEST.sha256`.
+
+Interdits : `src/**`, `crates/**`, `electron/**`, `scripts/**`, `baselines/**`, les règles et tolérances de C37, C44 et C47.
+
+**Sortie.** Porte de bascule réévaluée, avec la mesure brute dans `artifacts/refonte/C50/` et un journal avec commandes, horaires, conditions de la machine et limites. Verrou GPU tenu, serveurs Portly arrêtés. Le défaut reste TSL.
 
 ## Priorité 0 (24/10) — un socle propre
 
@@ -1273,6 +1309,6 @@ Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par l
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

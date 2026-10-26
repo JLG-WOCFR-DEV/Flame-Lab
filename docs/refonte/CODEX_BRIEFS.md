@@ -1120,6 +1120,58 @@ Un écart d'un seul pixel arrête le candidat.
 
 **Sortie.** Verdict de la porte de bascule mis à jour, avec les données de parité de C49, si les images restent identiques. Journal avec commandes, horaires, conditions, rollback (revenir les commits) et limites. Défaut TSL inchangé. [Journal](./journal/C51.md).
 
+## Lot C54 — Profil isolé des passes de rendu dans Chrome, TSL contre wasm
+
+**Accord utilisateur (26/10, en chat).** « ok, continue », en réponse au compte rendu de C51 qui proposait de profiler le raymarch wasm face à TSL dans Chrome.
+
+**Prérequis.** C51 fusionné (`270c180`). Porte de bascule en échec sur le GPU, campagne C17 sur machine calme : Bois 1,042, Brasier 1,039. La simulation wasm est plus rapide (0,79 à 0,89), le rendu plus cher.
+
+**Examen préalable** (26/10, avant toute mesure). Le WGSL que TSL génère pour le volume a été extrait dans Chrome 155 par `renderer.debug.getShaderAsync`, sur le Bois M.
+- **Par échantillon**, le travail est le même que dans `render.wgsl` :
+  - mêmes lectures et mêmes formats : scalaires rgba16float, masque r8unorm, bruit rgba8unorm, LUT rgba32float, cible du volume rgba16float à l'échelle 0,5 ;
+  - samplers linéaires équivalents.
+- **Différences de forme** :
+  - TSL lit le masque avant le bruit et les scalaires ;
+  - TSL fige en constantes la taille des cellules grossières, leurs dimensions et l'amplitude du détail ;
+  - TSL sort de la boucle le test uniforme du saut d'espace vide ; `render.wgsl` le refait à chaque itération ;
+  - TSL traduit les `select` vectoriels du saut par `all(...)`. Son saut n'avance donc que d'un pas dès qu'une composante de la direction est positive, ce qui pénalise TSL et pas wasm ;
+  - la LUT est lue par `textureSample` dans TSL, par `textureSampleLevel` dans `render.wgsl`.
+- **Sections du navigateur** : raymarch, temporel et bloom y ont des intervalles presque égaux. Elles se recouvrent et n'attribuent pas le surcoût de rendu, d'environ 1 ms sur le Bois.
+
+**But.** Attribuer l'écart de rendu passe par passe, dans Chrome, à champ identique. Ce lot mesure ; il ne change aucun rendu.
+
+**Méthode.**
+- **Champ identique** :
+  - une page TSL, dérivée du harnais C41 (`scripts/rust/render-tsl.mjs`), simule 8 s, exporte les scalaires et sauvegarde le WGSL du volume ;
+  - la page wasm (`Bench`, `crates/flame-wasm/src/lib.rs`) restaure ces scalaires (`restore_scalars`).
+
+  Les deux pages rendent sans scène, profondeur au plan lointain, comme en C41.
+- **Passes isolées** : occupation (réduction et dilatation), lumière, raymarch, temporel, bloom et composition.
+  - Chaque échantillon est soumis puis attendu (`onSubmittedWorkDone`), avec des timestamps par passe et l'union des intervalles par échantillon.
+  - 60 échantillons de chauffe, puis 300 mesurés.
+- **TSL** : appel des nœuds et passes existants (`updateBefore` des passes, `renderer.compute` des calculs), sans changer graphes ni shaders.
+- **wasm** : `Bench.profile_post(effect)` appelle `Render::encode_post_profile`. Les variantes `PostEffect` nécessaires sont ajoutées sans changer le flux de commandes de `encode` ; le banc natif `render_cost.rs` est aligné.
+- **Campagne** : `scripts/rust/profile-passes.mjs`, Chrome visible, verrou 47391, Portly, ordres alternés. Dix tours pour le Bois et le Brasier, trois pour les autres recettes.
+
+**Fichiers.**
+- `crates/flame-core/src/render.rs` : variantes de profil seulement ;
+- `crates/flame-bench/src/render_cost.rs`, `crates/flame-wasm/src/lib.rs` ;
+- `scripts/rust/profile-*.mjs` et un script npm ;
+- `docs/refonte/journal/C54.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
+
+Interdits : `src/**` (TSL), shaders, recettes, `baselines/**`, `electron/**`, règles et tolérances de C37, C44, C47 et C50.
+
+**Preuves.**
+- `validate:project` et `rust:check` verts, avec une cible cargo propre au lot (`FLAME_RUST_TARGET=artifacts/refonte/C54/target`).
+- Images natives `flame-bench --restore-fields` des six recettes **identiques au bit près** avant et après.
+
+**Mesure.** Chaîne détachée sur un Mac libre :
+- aucun autre lot Flame actif, verrou 47391 libre ;
+- aucune suite de tests étrangère, charge < 4 pendant trois minutes ;
+- fenêtre de mesure visible ; abandon après 12 h sans mesurer.
+
+**Sortie.** Tableau par passe et par recette (ms TSL, ms wasm, ratio), la ou les passes responsables, et des candidats exacts **proposés, non appliqués**. Journal avec commandes, horaires, conditions, rollback et limites. Défaut TSL inchangé.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.
@@ -1555,7 +1607,7 @@ Un dépassement se rapporte avec sa cause ; il n'arrête pas le lot.
 | 9 | C33 (abandonné) | Banc de couplage feu + eau, abandonné à la demande de l'utilisateur. |
 | P0 | C34, puis C37, puis C36 (C35 annulé) | Socle : legacy sorti (tag `legacy-final`), CI CPU, tests navigateur unifiés, banc de non-régression des recettes. Branche `refonte/p0-socle`. |
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
-| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50, puis C51 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
+| N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50, puis C51, puis C54 | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 | F1 | C52, puis C53 | Combustible solide : TSL et miroirs CPU seuls, six recettes inchangées au bit près. C53 attend l'accord de l'utilisateur sur le look de C52. Port WGSL à planifier ensuite. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

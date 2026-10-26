@@ -1014,9 +1014,9 @@ Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par l
 
 **Fichiers.**
 - **Recette** : `src/core/presets.ts`, flux du Bois seulement.
-- **Exports régénérés** : `crates/flame-core/assets/*.json` et `scripts/rust/*-cases.json`, si leurs hachages de sources changent.
+- **Exports régénérés** : `crates/flame-core/assets/*.json`, `crates/flame-core/src/scene/reference.json` (hachage de `presets.ts` seulement ; ajouté avant mesure) et `scripts/rust/*-cases.json`, si leurs hachages de sources changent.
 - **Références** : `baselines/**`.
-- **Tests** : `scripts/test-core-*.mjs` et `scripts/recipes/test.mjs`, seulement s'ils figent une valeur du Bois.
+- **Tests** : `scripts/test-core-*.mjs`, `scripts/recipes/test.mjs` et `crates/flame-core/tests/**` (ajouté avant mesure : `sim_parity` prenait le Bois comme recette neutre), seulement s'ils figent une valeur du Bois.
 - **Docs** : `docs/refonte/journal/C49.md`, `C34-closure.json` si la fermeture change, `MANIFEST.sha256`.
 - **Interdits** :
   - `src/core/sim/**`, `crates/**/src/**`, les shaders, le rendu ;
@@ -1038,7 +1038,7 @@ Le meilleur candidat robuste est mesuré aussi en wasm, et comparé à TSL par l
    - robustesse du nouveau nominal Bois dans les deux moteurs.
 5. Le critère GPU de C44 n'est pas remesuré ici. Coût natif de A sur le Bois M en C48 : 1,0002.
 
-**Sortie.** Recette Bois modifiée et références renouvelées, avec un rollback clair (revenir le commit de recette et celui des références). Journal avec commandes, horaires, résultats de parité et limites. Verrou GPU tenu, serveurs Portly arrêtés.
+**Sortie.** Recette Bois modifiée et références renouvelées, avec un rollback clair (revenir le commit de recette et celui des références). [Journal](./journal/C49.md) avec commandes, horaires, résultats de parité et limites. Verrou GPU tenu, serveurs Portly arrêtés.
 
 ## Priorité 0 (24/10) — un socle propre
 

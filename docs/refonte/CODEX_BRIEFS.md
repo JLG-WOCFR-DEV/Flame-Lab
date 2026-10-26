@@ -1118,7 +1118,7 @@ Un écart d'un seul pixel arrête le candidat.
 
   Une campagne interrompue par les garde-fous est exclue. Les deux campagnes C50 interrompues restent exclues.
 
-**Sortie.** Verdict de la porte de bascule mis à jour, avec les données de parité de C49, si les images restent identiques. Journal avec commandes, horaires, conditions, rollback (revenir les commits) et limites. Défaut TSL inchangé.
+**Sortie.** Verdict de la porte de bascule mis à jour, avec les données de parité de C49, si les images restent identiques. Journal avec commandes, horaires, conditions, rollback (revenir les commits) et limites. Défaut TSL inchangé. [Journal](./journal/C51.md).
 
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 

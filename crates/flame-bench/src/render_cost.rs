@@ -15,6 +15,7 @@ pub fn run(core: &mut Core, frames: u32, warmup: u32, out: &Path) -> Result<(), 
     }
     let mut summaries = vec![];
     for (name, effect) in [
+        ("raymarch", PostEffect::Raymarch),
         ("temporal", PostEffect::Temporal),
         ("bloom", PostEffect::Bloom),
     ] {

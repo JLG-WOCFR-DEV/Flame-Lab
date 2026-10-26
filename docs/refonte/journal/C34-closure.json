@@ -56,6 +56,7 @@
     "crates/flame-core/tests/cpu_parity.rs",
     "crates/flame-core/tests/engine_scene.rs",
     "crates/flame-core/tests/gpu_parity.rs",
+    "crates/flame-core/tests/raymarch_scissor.rs",
     "crates/flame-core/tests/render_gpu.rs",
     "crates/flame-core/tests/render_parity.rs",
     "crates/flame-core/tests/scene_gpu.rs",

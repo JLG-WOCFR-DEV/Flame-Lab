@@ -84,6 +84,45 @@ impl Camera {
         m[15] = -dot(f, e);
         m
     }
+    /// C51: pixel rectangle [x, y, width, height] of a `target` image holding
+    /// every pixel centre whose raymarch ray (same mapping as `ray`) can hit
+    /// the box, one pixel of margin. `None` when a corner is not in front of
+    /// the near plane: the whole target must then be marched.
+    pub fn box_scissor(&self, origin: V3, size: V3, target: [u32; 2]) -> Option<[u32; 4]> {
+        let [f, r, u] = self.basis();
+        let t = (self.pose.fov.to_radians() / 2.).tan();
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for corner in 0..8 {
+            let p: V3 = std::array::from_fn(|a| {
+                origin[a] + if (corner >> a) & 1 == 1 { size[a] } else { 0. }
+            });
+            let d = sub(p, self.pose.position);
+            let z = dot(d, f);
+            if z.is_nan() || z <= self.near {
+                return None;
+            }
+            let ndc = [
+                dot(d, r) / (z * t * self.aspect),
+                dot(d, u) / (z * t) + 2. * self.framing_offset,
+            ];
+            let pixel = [
+                (ndc[0] + 1.) / 2. * f64::from(target[0]),
+                (1. - ndc[1]) / 2. * f64::from(target[1]),
+            ];
+            for a in 0..2 {
+                lo[a] = lo[a].min(pixel[a]);
+                hi[a] = hi[a].max(pixel[a]);
+            }
+        }
+        let span = |a: usize| {
+            let max = f64::from(target[a]);
+            let start = (lo[a].floor() - 1.).clamp(0., max);
+            let end = (hi[a].ceil() + 1.).clamp(start, max);
+            (start as u32, (end - start) as u32)
+        };
+        let ((x, width), (y, height)) = (span(0), span(1));
+        Some([x, y, width, height])
+    }
     pub fn set_framing_offset(&mut self, value: f64) {
         self.framing_offset = if value.is_finite() {
             value.clamp(0., 0.4)

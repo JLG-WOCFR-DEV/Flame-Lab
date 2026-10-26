@@ -11,7 +11,8 @@ import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import { createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import { rasterizeSolids, type SolidShape } from './sim/solids.ts';
-import { getPreset, type FlamePreset, type PresetId } from './presets.ts';
+import { getPreset, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
+import { BUCHE, type PropModel } from './props/buche.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
@@ -23,6 +24,12 @@ export const MAX_SUBSTEPS = 2;
 
 import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, ToolAim } from './engine/FlameEngine.ts';
 export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, ToolAim } from './engine/FlameEngine.ts';
+
+/** C55: authored visual meshes for capsule props (Blender, scripts/props). Resolved at call
+ * time: a module-level table would capture BUCHE before its chunk initialises. */
+function propModel(id: PropModelId | undefined): PropModel | undefined {
+  return id === 'buche' ? BUCHE : undefined;
+}
 
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number };
@@ -533,7 +540,7 @@ export class FlameCore implements FlameEngine {
   private buildProps(preset: FlamePreset): void {
     this.clearProps();
     for (const prop of preset.props) {
-      const mesh = createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0);
+      const mesh = createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0, propModel(prop.model));
       this.propGroup.add(mesh);
     }
   }
@@ -663,7 +670,7 @@ export class FlameCore implements FlameEngine {
   }
 }
 
-function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number): THREE.Mesh {
+function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, model?: PropModel): THREE.Mesh {
   const material = new THREE.MeshStandardNodeMaterial({
     color: new THREE.Color(color),
     roughness: 0.85,
@@ -675,9 +682,23 @@ function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number):
     const a = new THREE.Vector3(...solid.a);
     const b = new THREE.Vector3(...solid.b);
     const length = a.distanceTo(b);
-    const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(solid.radius, length, 8, 24), material);
+    const mesh = new THREE.Mesh(model ? modelGeometry(model) : new THREE.CapsuleGeometry(solid.radius, length, 8, 24), material);
     mesh.position.copy(a).add(b).multiplyScalar(0.5);
     if (length > 1e-6) mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    if (model) {
+      // C55: unit log (radius 1, half-length 1 on +Y); its sawn ends stay inside the capsule caps.
+      // Vertex colours carry the albedo; a roll derived from the endpoints varies the three instances.
+      mesh.scale.set(solid.radius, (length + solid.radius) / 2, solid.radius);
+      mesh.rotateY((a.x * 13.7 + a.z * 7.3 + b.y * 3.1) % (2 * Math.PI));
+      material.color.set(0xffffff);
+      material.roughness = 0.95;
+      material.vertexColors = true;
+      // Glow concentrated in furrows and on the underside; the wasm scene reads the same weight from colour alpha.
+      const { attribute, vec3 } = THREE.TSL;
+      material.emissiveIntensity = emissiveHeat * model.emberGain;
+      const { r, g, b: blue } = material.emissive;
+      material.emissiveNode = vec3(r, g, blue).mul(material.emissiveIntensity).mul(attribute('ember', 'float'));
+    }
     return mesh;
   }
   if (solid.shape === 'sphere') {
@@ -688,4 +709,14 @@ function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number):
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(solid.b[0] * 2, solid.b[1] * 2, solid.b[2] * 2), material);
   mesh.position.set(...solid.a);
   return mesh;
+}
+
+function modelGeometry(model: PropModel): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(model.positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(model.normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(model.colors, 3));
+  geometry.setAttribute('ember', new THREE.Float32BufferAttribute(model.ember, 1));
+  geometry.setIndex([...model.indices]);
+  return geometry;
 }

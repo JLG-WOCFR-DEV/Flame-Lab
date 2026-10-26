@@ -1229,7 +1229,27 @@ La silhouette reste celle de l'obstacle simulé :
    - Ensuite, la parité wasm (C44, ensembles C47) est relancée pour le Bois.
 4. `validate:project`, `build`, `docs:check`, `scope:check` et `integrity:check`.
 
-**Sortie.** Journal avec images avant/après, budget de géométrie, commandes, horaires, rollback (revenir les commits) et limites.
+**Sortie.** Journal avec images avant/après, budget de géométrie, commandes, horaires, rollback (revenir les commits) et limites. [Journal](./journal/C55.md).
+
+**Amendements (26/10, avant les mesures de recettes).** Constat sur les premières captures : avec une émission uniforme, la lumière du feu et une couleur unie, les bûches restaient des tubes rouge orangé. L'écorce ne se lisait pas.
+- **Masque de braises.**
+  - La lueur du Bois (`emissiveHeat` 0,25, inchangé dans la recette) est pondérée par sommet :
+    - dans les sillons, surtout dessous ;
+    - au bord des coupes.
+  - Gain ×4 sur ce poids, de moyenne 0,2.
+  - **TSL** : attribut `ember` du matériau.
+  - **wasm** : alpha de la couleur de sommet. `crates/flame-core/shaders/scene.wgsl` multiplie l'émission par cet alpha, qui vaut 1 pour tout prop sans couleurs de sommet. Les décors glTF n'ont aucune émission.
+  - `crates/flame-core/src/scene/types.rs` accepte un alpha dans [0, 1], comme poids d'émission et non comme opacité.
+- **Rugosité** 0,95 sur le modèle.
+- **Façade wasm.** Le moteur wasm construit ses props en TypeScript (`src/core/wasm/WasmFlameEngine.ts`) et les transmet par `src/core/wasm/props.ts`. Ces deux fichiers suivent `FlameCore`.
+- **Paquet wasm isolé.**
+  - `scripts/rust/build-wasm.mjs` et `scripts/rust/wasm-plugin.mjs` acceptent `FLAME_WASM_PKG` et `FLAME_WASM_TARGET`. Les valeurs par défaut restent les chemins partagés de C43.
+  - C55 construit et sert son propre paquet (`artifacts/refonte/C55/wasm-pkg`), pour ne pas changer celui que mesure C54.
+- **Outillage.**
+  - `scripts/check-v2-scope.mjs` suit les scripts `.py` de l'outillage.
+  - Script npm `props:buche`.
+  - `scripts/rust/render-cases.json` régénéré : hachages seulement.
+
 
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 

@@ -44,10 +44,12 @@ export function snapshotProps(objects: readonly Object3D[]): PropMesh[] {
         const read = (a: typeof position, components: number) => Array.from({ length: a.count }, (_, i) =>
           [a.getX(i), a.getY(i), a.getZ(i), components === 4 ? (a.itemSize >= 4 ? a.getW(i) : 1) : 0].slice(0, components));
         const color = material.vertexColors ? g.getAttribute('color') : undefined;
+        // C55: an authored prop's ember mask rides in colour alpha (emission weight, not opacity).
+        const ember = color ? g.getAttribute('ember') : undefined;
         const triangles = Array.from({ length: end - start }, (_, i) => g.index?.getX(start + i) ?? start + i);
         if (material.side === BackSide) for (let i = 0; i < triangles.length; i += 3) [triangles[i + 1], triangles[i + 2]] = [triangles[i + 2], triangles[i + 1]];
         const prop: PropMesh = {
-          name: mesh.name, positions: read(position, 3), normals: read(normal, 3), colors: color ? read(color, 4) : [],
+          name: mesh.name, positions: read(position, 3), normals: read(normal, 3), colors: color ? read(color, 4).map((c, i) => ember ? [c[0], c[1], c[2], ember.getX(i)] : c) : [],
           indices: triangles, world: Array.from({ length: 4 }, (_, i) => mesh.matrixWorld.elements.slice(i * 4, i * 4 + 4)),
           material: { color: material.color.toArray(), roughness: material.roughness, metalness: material.metalness,
             emissive: material.emissive.toArray().map((v) => v * material.emissiveIntensity), doubleSided: material.side === DoubleSide },

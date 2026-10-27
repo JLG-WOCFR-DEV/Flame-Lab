@@ -18,6 +18,9 @@ export interface NativeEngine {
   reconfigure(preset: string, tier: string): void;
   set_pressure_cycles(cycles: number): void;
   set_submit_mode(mode: string): void;
+  read_scalars(): Promise<Uint8Array>;
+  read_occupancy(): Promise<Uint8Array>;
+  restore_scalars(bytes: Uint8Array, steps: number): void;
   set_render_params(json: string): void;
   set_simulation_params(json: string): void;
   set_tool_brushes(json: string): void;

@@ -13,6 +13,8 @@ export interface DiagnosticRange {
   startNs: string;
   endNs: string;
 }
+/** C57: bench field exchange. RGBA16F scalars and r32float dilated occupancy, rows unpadded. */
+export interface FieldReadback { scalars: Uint8Array; occupancy: Uint8Array }
 export interface EngineDiagnostics {
   readonly supported: boolean;
   reset(): void;
@@ -23,5 +25,9 @@ export interface EngineDiagnostics {
   resize(width: number, height: number, dpr: number): void;
   /** wasm only; dispose() restores `base`. */
   setSubmitMode?(mode: SubmitMode): void;
+  /** C57: bench only, outside any window; occupancy is the last rendered frame's. */
+  readField?(): Promise<FieldReadback>;
+  /** C57: bench only; the caller keeps the simulation paused. `simulationTime` in s. */
+  restoreField?(scalars: Uint8Array, simulationTime: number): void;
   dispose(): void;
 }

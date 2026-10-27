@@ -390,6 +390,10 @@ impl Render {
     pub fn bloom_field(&self) -> &Field {
         &self.post.horizontal[0]
     }
+    /// C57 bench readback only: the dilated r32float occupancy of the last encoded frame.
+    pub fn occupancy_field(&self) -> &Field {
+        &self.occupancy
+    }
     pub fn resolved_field(&self) -> &Field {
         if self.resolved_index == 0 {
             &self.post.volume

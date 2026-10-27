@@ -2,7 +2,7 @@
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { FlameCore } from '../core/FlameCore.ts';
 import type { QualityState, QualitySettings } from '../core/quality.ts';
-import { SUBMIT_MODES, TRACE_MAX_FRAMES, TRACE_SECTIONS, type EngineDiagnostics, type SubmitMode } from '../core/engine/diagnostics.ts';
+import { SUBMIT_MODES, TRACE_MAX_FRAMES, TRACE_SECTIONS, type EngineDiagnostics, type FieldReadback, type SubmitMode } from '../core/engine/diagnostics.ts';
 import { installTslDiagnostics } from './traceTsl.ts';
 import { gpuSample, type TraceFrame, type GpuSample } from './traceSamples.ts';
 export type { TraceFrame, GpuSample } from './traceSamples.ts';
@@ -12,6 +12,10 @@ export interface BenchTrace {
   reset(): Promise<void>;
   snapshot(): Promise<{ frames: TraceFrame[]; gpu: GpuSample[]; errors: string[]; droppedRecords: number;
     engine: string; readbacks: { outsideSnapshot: number; snapshot: number } }>;
+  /** C57: bench field exchange, refused while a window is open or being read. */
+  readField(): Promise<FieldReadback>;
+  /** C57: held field and time; requires tracePause=1 and leaves the simulation paused. */
+  restoreField(scalars: Uint8Array, simulationTime: number): void;
   dispose(): void;
 }
 declare global { interface Window { __FLAME_TRACE__?: BenchTrace } }
@@ -42,15 +46,17 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
     diagnostics.setSubmitMode(submitMode);
   }
   const frames: TraceFrame[] = [], gpu: GpuSample[] = [], errors: string[] = [];
+  // C57 field readbacks are explicit bench calls; they are counted apart, in the conditions.
   const readbacks = { outsideSnapshot: 0, snapshot: 0 };
-  let active = false, disposed = false, reading = false, pending: Promise<void> | undefined;
+  let fieldReadbacks = 0;
+  let active = false, disposed = false, reading = false, fieldReading = false, restoredAt: number | null = null, pending: Promise<void> | undefined;
   let sequence = 0, droppedRecords = 0, previousRaf: number | undefined, metadata: { substeps: number; simulationTime: number } | undefined;
   const oldFrame = seams.frame, oldQuality = Object.getOwnPropertyDescriptor(core, 'qualityState')!;
   const oldPaused = core.isPaused, oldParams = { ...core.renderParams }, oldStyle = canvas.getAttribute('style');
   const oldRatio = canvas.width / canvas.clientWidth, oldFraming = seams.framingOffset;
   const oldMap = GPUBuffer.prototype.mapAsync;
   GPUBuffer.prototype.mapAsync = function (...args) {
-    readbacks[reading ? 'snapshot' : 'outsideSnapshot']++;
+    if (fieldReading) fieldReadbacks++; else readbacks[reading ? 'snapshot' : 'outsideSnapshot']++;
     return oldMap.apply(this, args);
   };
   core.setRenderParams({ raySteps, renderScale, ...(bloomOff ? { bloomStrength: 0 } : {}) });
@@ -89,6 +95,8 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
       freeze, raySteps, renderScale, maxSubsteps, pressureCycles: core.quality.pressureCycles, dpr, width, height,
       framingOffset: 0, camera: core.getCameraPose(), simulationDt: 1 / 60, bloomOff, bloomPasses: 'complete', paused,
       ...(submitMode === null ? {} : { submitMode }),
+      ...(restoredAt === null ? {} : { restoredField: { simulationTime: restoredAt } }),
+      ...(fieldReadbacks ? { fieldReadbacks } : {}),
       bloomStrength: core.renderParams.bloomStrength, temporalBlend: core.renderParams.temporalBlend,
       sections: TRACE_SECTIONS, readback: 'snapshot only, after the explicit reset/snapshot window',
       timing: 'Union and span of timestamp ranges, NOT sum of overlapping passes. No presentation/compositor timings.',
@@ -124,6 +132,20 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
       }
       await pending;
       return structuredClone({ frames, gpu, errors, droppedRecords, engine: core.engineId!, readbacks });
+    },
+    async readField() {
+      if (disposed || active || pending) throw new Error('Champ illisible pendant une fenêtre de trace.');
+      if (!diagnostics.readField) throw new Error('Relecture de champ indisponible.');
+      fieldReading = true;
+      try { return await diagnostics.readField(); } finally { fieldReading = false; }
+    },
+    restoreField(scalars, simulationTime) {
+      if (disposed || active || pending) throw new Error('Champ non restaurable pendant une fenêtre de trace.');
+      if (!paused) throw new Error('restoreField exige tracePause=1.');
+      if (!diagnostics.restoreField || !Number.isFinite(simulationTime) || simulationTime < 0) throw new Error('Restauration de champ indisponible.');
+      core.setPaused(true);
+      diagnostics.restoreField(scalars, simulationTime);
+      restoredAt = simulationTime;
     },
     dispose() {
       if (disposed) return;

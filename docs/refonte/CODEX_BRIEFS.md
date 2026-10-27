@@ -1383,6 +1383,62 @@ Paquet wasm propre au lot : `FLAME_WASM_PKG=artifacts/refonte/C57/wasm-pkg`.
 
 **Résultat.** [Journal C57](journal/C57.md) : ni l'occupation ni le contenu du champ n'expliquent la queue wasm ; à champ identique sans simulation, wasm ne termine pas plus tard de façon cohérente ; l'écart vivant de C56 ne se reproduit pas (0,990 Bois, 1,020 Brasier), sous une charge plus élevée.
 
+## Lot C58 — Porte de calme tenue et porte GPU C44 vivante
+
+**Accord utilisateur (27/10, en chat).** « Oui : prépare le lot suivant. Porte de calme tenue pendant toute la campagne (pause tant que la charge ≥ 4 ou qu'une suite étrangère tourne), puis porte C44 vivante TSL/wasm sur au moins dix tours sur refonte/p0-socle. »
+
+**Prérequis.** C57 fusionné (`d02bbbb`). L'écart vivant wasm/TSL varie d'une campagne à l'autre plus que l'effet cherché :
+- porte C51 : Bois 1,042, Brasier 1,039 ;
+- C56 : 1,143 et 1,088 ;
+- C57 : 0,990 et 1,020.
+
+Pendant C57, la charge en début de tour allait de 4,9 à 8,7, et une suite étrangère s'est inscrite en cours de campagne. Aujourd'hui, la porte de calme n'est vérifiée qu'au départ, par la chaîne détachée.
+
+**But.** Tenir le calme pendant toute la mesure, puis repasser le critère GPU de la porte de bascule sur `refonte/p0-socle`. Ce lot mesure et outille le harnais. Il ne change ni le cœur, ni le rendu, ni les recettes, ni le défaut.
+
+**Porte de calme tenue.** C'est une option explicite `--hold-calm` de `npm run perf:core:trace -- --engine paired`, réservée à la trace. Sans l'option, le comportement est identique.
+- **Avant chaque page** : attente, relevée toutes les 15 s, tant que l'une de ces conditions tient :
+  - la charge sur une minute est ≥ 4 ;
+  - une suite étrangère tourne : `playwright test`, `chrome-headless-shell`, `validate:project`, `cargo … test` ou `rustc`, hors de l'arbre de processus de la campagne ;
+  - un autre lot Flame est actif (5199 excepté).
+
+  Chaque pause est consignée : début, durée et raisons.
+- **Pendant chaque page** : un relevé toutes les 5 s (charge, suites, lots Flame) est consigné avec la page.
+- **Paire écartée** : une paire est écartée entière, puis refaite, dans deux cas :
+  - une de ses pages a vu une suite étrangère ou un autre lot Flame ;
+  - elle a échoué sur la garde passagère « Horloge non déterministe ».
+
+  Au plus trois essais par paire. Les paires écartées sont gardées à part, avec leurs traces brutes, et n'entrent pas dans les ratios.
+- **Plafond** : au-delà de 12 h de pause cumulée, la campagne s'arrête incomplète.
+- **Inchangé** : protocole C17/C44 de chaque page, admission `admitTrace`, ordres AB/BA, appariement, seuil C50 (médiane appariée wasm/TSL ≤ 1,03 par recette), verrou 47391, serveur Portly de production.
+
+**Mesure.**
+- `npm run perf:core:trace -- --engine paired --rounds 10 --hold-calm`, six recettes × dix paires, sur le build de production de `refonte/p0-socle`.
+- Paquet wasm du lot : `FLAME_WASM_PKG=artifacts/refonte/C58/wasm-pkg`, construit sans changement de `crates/**`.
+- Chaîne détachée avec les portes de départ de C57, sur un Mac libre.
+
+**Verdict.** Il porte sur le seul critère GPU de la porte, recette par recette, rapporté avec les pauses, les paires écartées et la charge relevée pendant les pages. Il est comparé à C51, C56 et C57. Les autres conditions restent à leur dernière mesure : parité C49/C50, premier pixel et tests navigateur C44, signalés comme tels. Le défaut reste TSL ; toute bascule demande l'accord de l'utilisateur.
+
+**Fichiers.**
+- `scripts/refonte/calm-gate.mjs` (nouveau : verdict pur, table des processus, veille) ;
+- `scripts/refonte/engine-campaign.mjs` et `trace-campaign.mjs` (option) ;
+- `scripts/refonte/test-calm-gate.mjs`, ajouté à `perf:engines:check` ;
+- journal, fermeture v2, `MANIFEST.sha256`.
+
+**Interdits** : `src/**`, `crates/**`, `electron/**`, `baselines/**`, recettes, règles et tolérances de C37, C44, C47 et C50 (seuil, admission, appariement).
+
+**Preuves.**
+- `validate:project` avant (C57 `1471560`, arbre identique à `d02bbbb`) et après, cible cargo du lot.
+- Test hors GPU de la porte : verdict, exclusion de l'arbre de la campagne, écart et reprise d'une paire, plafond.
+- Fumée courte (Bois, deux paires, `--hold-calm`) : elle vérifie le déroulé et ne vaut pas mesure.
+- `perf:engines:check` vert.
+
+**Sortie.**
+- Tableau des ratios appariés par recette (médiane, étendue), verdict GPU face à 1,03.
+- Pauses (nombre, durée cumulée, raisons), paires écartées, charge pendant les pages.
+- Comparaison avec C51, C56 et C57 sur le Bois et le Brasier, avec les limites.
+- Aucune bascule appliquée.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

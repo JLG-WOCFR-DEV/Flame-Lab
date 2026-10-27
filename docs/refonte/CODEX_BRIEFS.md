@@ -1316,6 +1316,71 @@ Interdits : shaders, recettes, TSL du cœur (`src/core/*.ts` hors façade wasm),
 
 **Résultat.** [Journal C56](journal/C56.md) : la sérialisation est confirmée, mais aucune variante ne réduit l'union ; l'écart est dans le raymarch après la simulation.
 
+## Lot C57 — Occupation du champ et image complète sur champ restauré
+
+**Accord utilisateur (27/10, en chat).** « Lance C57 : comparer l'occupation du champ wasm et TSL au même instant simulé, puis l'image complète wasm avec le champ TSL restauré. »
+
+**Prérequis.** C56 fusionné (`d0f96d7`). Les modes de soumission ne réduisent pas l'union. L'écart wasm se trouve dans le travail qui suit la simulation : la fin du raymarch arrive 1,62 ms (Bois) et 1,44 ms (Brasier) après celle de TSL. Isolé, sur le champ restauré de C54, ce raymarch est au niveau de TSL. Une différence subsiste toutefois : en image complète, chaque moteur rend **son propre** champ. Or le coût du raymarch dépend de l'occupation, à cause du saut d'espace vide et de la sortie à transmission faible.
+
+**But.** Séparer trois causes de la queue wasm : le contenu du champ, le moteur de rendu, et le contexte de simulation. Ce lot mesure seulement ; rendu, recettes, défaut et look ne changent pas.
+
+**Phase A — champs au même instant simulé.**
+- **Protocole** : page de trace C17 (build de production, `core.html?trace=1`, M, 96 pas, échelle 0,5, sous-pas 1), horloge C37, recette et caméra de la campagne.
+- **Relevés** : à 8, 10, 12, 14, 16 et 18 s simulées, moteur arrêté et hors fenêtre de trace, relecture du champ scalaire RGBA16F et de l'occupation dilatée r32float de chaque moteur.
+- **Contrôle de déterminisme** : deux passages par moteur et par recette ; les SHA-256 doivent coïncider.
+- **Sorties** : fraction de cellules grossières occupées ; sommes et nombre de voxels non nuls de chaque canal (combustible, chaleur, suie, réaction).
+
+**Phase B — image complète, simulation en pause, champ restauré.**
+- **Croisement** : moteur (TSL, wasm) × source du champ (TSL, wasm), aux instants 12 et 16 s de la phase A.
+- **Déroulé de chaque page** :
+  1. chauffe identique au protocole jusqu'à 8 s ;
+  2. restauration du champ et du temps simulé, simulation en pause (`tracePause=1`) ;
+  3. 60 images de maintien ;
+  4. fenêtre de trace de 600 images au rythme du rAF ;
+  5. relecture de contrôle après la fenêtre : le champ est inchangé, et l'occupation de chaque moteur est relevée pour un même champ.
+- **Ancrage** : à chaque tour, deux bras vivants (TSL et wasm `base`, protocole C56 inchangé).
+- **Mesure** : Bois et Brasier, cinq tours, ordre des bras tourné à chaque tour, un Chrome visible et neuf par bras. Par image, l'union des passes et les fins de passe, rapportées au premier début.
+- **Lecture attendue** :
+  - si wasm sur champ TSL est au niveau de TSL sur champ TSL, l'écart ne vient pas du rendu en image complète ;
+  - si l'écart suit la source du champ, il vient du contenu simulé ;
+  - s'il n'apparaît qu'en bras vivant, il vient du contexte de simulation.
+
+**Surfaces de banc.**
+- **`EngineDiagnostics`** : `readField` et `restoreField`, optionnels.
+- **`BenchTrace`** : `readField()` et `restoreField(bytes, temps)`. Les deux sont refusés pendant une fenêtre ; la restauration exige `tracePause=1`.
+- **TSL** : dans `src/core-app/traceTsl.ts`, sur le device existant, sans toucher `src/core` TSL.
+- **wasm** : `Engine::read_scalars`, `read_occupancy` et `restore_scalars`, avec un helper de copie explicite de `Field` vers un tampon dans `flame-core` et l'accès en lecture à l'occupation de `Render`. Aucun appel depuis `frame` ou `encode`.
+
+**Preuves.**
+- `validate:project` avant (C56 `6c6330b`, arbre identique à `d0f96d7`) et après, cible cargo du lot.
+- Test GPU natif sous verrou : après une restauration, la relecture du champ est identique au bit près.
+- Images natives `flame-bench --restore-fields` des six recettes identiques au bit près avant et après.
+- Dans la campagne :
+  - le SHA-256 du champ restauré est vérifié par relecture dans chaque page ;
+  - une page tenue doit avoir 600 images sans sous-pas ni section simulation ;
+  - les bras vivants passent `admitTrace`.
+
+**Fichiers.**
+- `crates/flame-core/src/field.rs` et `render.rs` (copie explicite et accès en lecture seulement) ;
+- `crates/flame-core/tests/field_readback.rs` ;
+- `crates/flame-wasm/src/engine.rs` ;
+- `src/core/engine/diagnostics.ts` (types optionnels) ;
+- `src/core/wasm/bindings.ts` et `src/core/wasm/WasmFlameEngine.ts` (façade) ;
+- `src/core-app/trace.ts` et `src/core-app/traceTsl.ts` ;
+- `scripts/rust/frame-timeline.mjs` (chronologie sans simulation), `scripts/rust/field-campaign.mjs` et un script npm ;
+- journal, fermeture v2, `MANIFEST.sha256`.
+
+Paquet wasm propre au lot : `FLAME_WASM_PKG=artifacts/refonte/C57/wasm-pkg`.
+
+**Interdits** : shaders, recettes, TSL du cœur hors types de diagnostic, `baselines/**`, `electron/**`, outils de la porte C44 et règles de C37, C44, C47 et C50.
+
+**Mesure.** Chaîne détachée sur un Mac libre, avec les portes de C56 : aucun autre lot Flame, verrou 47391 libre, aucune suite étrangère, charge < 4 pendant trois minutes.
+
+**Sortie.**
+- Tableau de l'occupation par instant, par moteur et par recette.
+- Tableau des unions et des fins de raymarch pour les quatre croisements et les deux bras vivants, avec les ratios appariés.
+- Une attribution de la queue wasm, avec ses limites. Aucun changement de rendu n'est appliqué ; toute piste qui en découle est proposée à l'utilisateur.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

@@ -1381,6 +1381,8 @@ Paquet wasm propre au lot : `FLAME_WASM_PKG=artifacts/refonte/C57/wasm-pkg`.
 - Tableau des unions et des fins de raymarch pour les quatre croisements et les deux bras vivants, avec les ratios appariés.
 - Une attribution de la queue wasm, avec ses limites. Aucun changement de rendu n'est appliqué ; toute piste qui en découle est proposée à l'utilisateur.
 
+**Résultat.** [Journal C57](journal/C57.md) : ni l'occupation ni le contenu du champ n'expliquent la queue wasm ; à champ identique sans simulation, wasm ne termine pas plus tard de façon cohérente ; l'écart vivant de C56 ne se reproduit pas (0,990 Bois, 1,020 Brasier), sous une charge plus élevée.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

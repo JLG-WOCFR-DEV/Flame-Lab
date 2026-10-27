@@ -17,6 +17,7 @@ export interface NativeEngine {
   reset(): void;
   reconfigure(preset: string, tier: string): void;
   set_pressure_cycles(cycles: number): void;
+  set_submit_mode(mode: string): void;
   set_render_params(json: string): void;
   set_simulation_params(json: string): void;
   set_tool_brushes(json: string): void;

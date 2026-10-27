@@ -96,6 +96,7 @@
     "rust:profile:passes": "node scripts/rust/profile-passes.mjs",
     "rust:frame:campaign": "node scripts/rust/frame-campaign.mjs",
     "rust:frame:timeline": "node scripts/rust/frame-timeline.mjs",
+    "rust:field:campaign": "node scripts/rust/field-campaign.mjs",
     "rust:wasm:build": "node scripts/rust/build-wasm.mjs",
     "rust:wasm:dev": "node scripts/rust/studio-serve.mjs",
     "rust:engine:gpu": "node scripts/rust/engine-gpu.mjs",

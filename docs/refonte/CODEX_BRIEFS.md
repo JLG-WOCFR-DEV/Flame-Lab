@@ -1296,7 +1296,7 @@ La silhouette reste celle de l'obstacle simulé :
 **Fichiers.**
 - `crates/flame-core/src/sim.rs` : mode de soumission seulement ;
 - `crates/flame-core/tests/submit_modes.rs` ;
-- `crates/flame-wasm/src/engine.rs`, `src/core/wasm/WasmFlameEngine.ts` : passerelle de banc ;
+- `crates/flame-wasm/src/engine.rs`, `src/core/wasm/WasmFlameEngine.ts`, `src/core/wasm/bindings.ts` et `setSubmitMode` optionnel dans `src/core/engine/diagnostics.ts` : passerelle de banc ;
 - `src/core-app/trace.ts` : paramètre `traceSubmit` ;
 - `scripts/rust/frame-*.mjs` et un script npm ;
 - journal, fermeture v2, `MANIFEST.sha256`.
@@ -1313,6 +1313,8 @@ Interdits : shaders, recettes, TSL du cœur (`src/core/*.ts` hors façade wasm),
 **Sortie.**
 - Tableau par recette : union, simulation, queue, scène et fin de raymarch, pour chaque bras ; ratios appariés.
 - Une variante est **proposée** à l'adoption, sans être appliquée, si son union médiane baisse face à `base` et si ses images restent identiques. L'adoption et un nouveau passage de la porte C17 restent soumis à l'accord de l'utilisateur.
+
+**Résultat.** [Journal C56](journal/C56.md) : la sérialisation est confirmée, mais aucune variante ne réduit l'union ; l'écart est dans le raymarch après la simulation.
 
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 

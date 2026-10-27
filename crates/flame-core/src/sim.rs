@@ -14,6 +14,28 @@ pub const SIMULATION_DT: f64 = 1.0 / 60.0;
 pub const MAX_SUBSTEPS: u32 = 2;
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 900;
+/// C56 bench-only submission boundaries; every mode encodes the same commands in the same order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubmitMode {
+    /// Unchanged: frame() always writes `sim_uniform`; scene and volume share one submission.
+    #[default]
+    Base,
+    /// A frame without a step skips the `sim_uniform` write (only the simulation reads it,
+    /// and the next step rewrites the same bytes before its dispatch).
+    Uniform,
+    /// `Uniform`, and the scene (with the simulation when frame() steps) submits before the volume passes.
+    Split,
+}
+impl SubmitMode {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "base" => Ok(Self::Base),
+            "uniform" => Ok(Self::Uniform),
+            "split" => Ok(Self::Split),
+            other => Err(format!("Mode de soumission inconnu : {other}")),
+        }
+    }
+}
 pub struct Core {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -37,6 +59,7 @@ pub struct Core {
     disposed: bool,
     tool_brushes: Vec<Brush>,
     pressure_cycles: u32,
+    pub submit_mode: SubmitMode,
 }
 impl Core {
     pub fn new(
@@ -170,6 +193,7 @@ impl Core {
             step_count: 0,
             render_count: 0,
             disposed: false,
+            submit_mode: SubmitMode::Base,
         })
     }
     pub fn recipe_id(&self) -> &str {
@@ -238,6 +262,7 @@ impl Core {
                 .set_camera_pose(self.render.camera().pose.clone())?;
         }
         replacement.reset();
+        replacement.submit_mode = self.submit_mode;
         std::mem::swap(self, &mut replacement);
         Ok(())
     }
@@ -436,16 +461,18 @@ impl Core {
         assert!(query_frame.is_none_or(|f| f < MAX_FRAMES));
         let base = query_frame.map(|f| f * QUERIES_PER_FRAME);
         let dt = SIMULATION_DT as f32;
-        self.queue.write_buffer(
-            &self.sim_uniform,
-            0,
-            bytemuck::cast_slice(&[
-                self.step_count as f32 * dt,
-                dt,
-                self.grid.cell_size as f32,
-                0.0,
-            ]),
-        );
+        if step || self.submit_mode == SubmitMode::Base {
+            self.queue.write_buffer(
+                &self.sim_uniform,
+                0,
+                bytemuck::cast_slice(&[
+                    self.step_count as f32 * dt,
+                    dt,
+                    self.grid.cell_size as f32,
+                    0.0,
+                ]),
+            );
+        }
         if step {
             self.step_count += 1;
         }
@@ -468,6 +495,13 @@ impl Core {
                     query_frame,
                 )
                 .expect("validated scene inputs");
+        }
+        if self.submit_mode == SubmitMode::Split {
+            let head = std::mem::replace(
+                &mut encoder,
+                self.device.create_command_encoder(&Default::default()),
+            );
+            self.queue.submit([head.finish()]);
         }
         self.render.encode(
             &mut encoder,

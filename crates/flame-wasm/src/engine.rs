@@ -62,6 +62,12 @@ impl Engine {
         self.core_mut()?.reset();
         Ok(())
     }
+    /// C56 bench-only submission boundaries; the studio keeps `base`.
+    pub fn set_submit_mode(&mut self, mode: &str) -> Result<(), JsValue> {
+        let mode = flame_core::sim::SubmitMode::parse(mode).map_err(error)?;
+        self.core_mut()?.submit_mode = mode;
+        Ok(())
+    }
     pub fn set_pressure_cycles(&mut self, cycles: u32) -> Result<(), JsValue> {
         self.core_mut()?.set_pressure_cycles(cycles).map_err(error)
     }

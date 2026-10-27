@@ -2,7 +2,7 @@
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { FlameCore } from '../core/FlameCore.ts';
 import type { QualityState, QualitySettings } from '../core/quality.ts';
-import { TRACE_MAX_FRAMES, TRACE_SECTIONS, type EngineDiagnostics } from '../core/engine/diagnostics.ts';
+import { SUBMIT_MODES, TRACE_MAX_FRAMES, TRACE_SECTIONS, type EngineDiagnostics, type SubmitMode } from '../core/engine/diagnostics.ts';
 import { installTslDiagnostics } from './traceTsl.ts';
 import { gpuSample, type TraceFrame, type GpuSample } from './traceSamples.ts';
 export type { TraceFrame, GpuSample } from './traceSamples.ts';
@@ -34,6 +34,13 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
   const freeze = query.get('traceFreeze') === '1', bloomOff = query.get('traceBloom') === '0', paused = query.get('tracePause') === '1';
   const gpuRequested = query.get('traceGpu') !== '0';
   const diagnostics: EngineDiagnostics = core.diagnostics ?? installTslDiagnostics(core as FlameCore);
+  // C56: wasm submission boundaries only; absent means the unchanged default.
+  const submitMode = query.get('traceSubmit') as SubmitMode | null;
+  if (submitMode !== null) {
+    if (!SUBMIT_MODES.includes(submitMode)) throw new RangeError(`traceSubmit inconnu : ${submitMode}.`);
+    if (!diagnostics.setSubmitMode) throw new Error('traceSubmit réservé au moteur wasm.');
+    diagnostics.setSubmitMode(submitMode);
+  }
   const frames: TraceFrame[] = [], gpu: GpuSample[] = [], errors: string[] = [];
   const readbacks = { outsideSnapshot: 0, snapshot: 0 };
   let active = false, disposed = false, reading = false, pending: Promise<void> | undefined;
@@ -81,6 +88,7 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
       gpuRequested, gpuSupported: diagnostics.supported, gpuUnavailableReason: diagnostics.supported ? null : 'timestamp-query absent',
       freeze, raySteps, renderScale, maxSubsteps, pressureCycles: core.quality.pressureCycles, dpr, width, height,
       framingOffset: 0, camera: core.getCameraPose(), simulationDt: 1 / 60, bloomOff, bloomPasses: 'complete', paused,
+      ...(submitMode === null ? {} : { submitMode }),
       bloomStrength: core.renderParams.bloomStrength, temporalBlend: core.renderParams.temporalBlend,
       sections: TRACE_SECTIONS, readback: 'snapshot only, after the explicit reset/snapshot window',
       timing: 'Union and span of timestamp ranges, NOT sum of overlapping passes. No presentation/compositor timings.',

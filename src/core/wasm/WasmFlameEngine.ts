@@ -47,7 +47,8 @@ export class WasmFlameEngine implements FlameEngine {
       endFrame: () => this.native.trace_end_frame(),
       read: async () => JSON.parse(await this.native.trace_read()) as DiagnosticRange[],
       resize: (_width, _height, dpr) => { this.tracePixelRatio = dpr; this.resize(); },
-      dispose: () => { this.native.trace_cancel(); this.tracePixelRatio = undefined; },
+      setSubmitMode: mode => this.native.set_submit_mode(mode),
+      dispose: () => { this.native.trace_cancel(); this.native.set_submit_mode('base'); this.tracePixelRatio = undefined; },
     };
   }
   private readonly native: NativeEngine;

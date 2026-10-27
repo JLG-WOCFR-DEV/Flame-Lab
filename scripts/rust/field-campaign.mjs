@@ -110,13 +110,15 @@ async function withPage({ engine, recipe, paused }, body) {
     return result;
   } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
 }
-// One retry for the transient guards already seen under load (C50, C56); anything else stops the campaign.
+// Up to three attempts for the transient guards already seen under load or Mac use (C50, C56);
+// every failed attempt is recorded; anything else stops the campaign.
 async function retry(label, run) {
-  try { return await run(); } catch (error) {
-    if (!/Horloge non déterministe|Onglet masqué|Images tenues incomplètes/.test(String(error))) throw error;
-    report.retries.push({ label, error: String(error.message ?? error), at: new Date().toISOString() });
-    console.log(`[C57] nouvelle tentative ${label} : ${error.message}`);
-    return run();
+  for (let attempt = 1; ; attempt++) {
+    try { return await run(); } catch (error) {
+      if (attempt >= 3 || !/Horloge non déterministe|Onglet masqué|Images tenues incomplètes/.test(String(error))) throw error;
+      report.retries.push({ label, attempt, error: String(error.message ?? error).split('\n')[0], at: new Date().toISOString(), load: os.loadavg() });
+      console.log(`[C57] nouvelle tentative ${label} : ${String(error.message).split('\n')[0]}`);
+    }
   }
 }
 

@@ -33,11 +33,26 @@ export function frameTimeline(ranges) {
     compositionEnd: edge('composition', r => r.b, Math.max),
   };
 }
+/** C57: a frame without simulation (paused, held field). Origin: the frame's first pass start. */
+export const RENDER_METRICS = ['total', 'sceneEnd', 'lightEnd', 'raymarchStart', 'raymarchEnd', 'bloomEnd', 'compositionEnd'];
+export function renderTimeline(ranges) {
+  if (!ranges.length || ranges.some(r => r.section === 'simulation')) throw Error('Image tenue attendue : rendu sans simulation.');
+  const t0 = ranges.reduce((m, r) => (BigInt(r.startNs) < m ? BigInt(r.startNs) : m), BigInt(ranges[0].startNs));
+  const rs = ranges.map(r => ({ section: r.section, a: Number(BigInt(r.startNs) - t0) / 1e6, b: Number(BigInt(r.endNs) - t0) / 1e6 }));
+  const edge = (section, pick, f) => { const v = rs.filter(r => r.section === section).map(pick); return v.length ? f(...v) : null; };
+  return { total: union(rs.map(r => [r.a, r.b])), sceneEnd: edge('scene', r => r.b, Math.max), lightEnd: edge('light', r => r.b, Math.max),
+    raymarchStart: edge('raymarch', r => r.a, Math.min), raymarchEnd: edge('raymarch', r => r.b, Math.max),
+    bloomEnd: edge('bloom', r => r.b, Math.max), compositionEnd: edge('composition', r => r.b, Math.max) };
+}
 export const median = values => { const s = values.filter(Number.isFinite).toSorted((a, b) => a - b); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null; };
 /** Median of each metric over a page's frames. */
 export function pageTimeline(gpu) {
   const frames = gpu.map(g => frameTimeline(g.ranges));
   return Object.fromEntries(METRICS.map(k => [k, median(frames.map(f => f[k]))]));
+}
+export function pageRenderTimeline(gpu) {
+  const frames = gpu.map(g => renderTimeline(g.ranges));
+  return Object.fromEntries(RENDER_METRICS.map(k => [k, median(frames.map(f => f[k]))]));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

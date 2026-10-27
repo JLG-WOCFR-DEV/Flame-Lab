@@ -52,6 +52,63 @@ impl Field {
             size,
         );
     }
+    /// C57 bench readback: an explicit copy into a mappable buffer, rows padded to 256 bytes.
+    /// Never called from a frame; the caller maps `buffer`, then `unpad`s it.
+    pub fn copy_to_buffer(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bytes: u32,
+    ) -> Readback {
+        let size = self.texture.size();
+        let row = (size.width * bytes).div_ceil(256) * 256;
+        let rows = size.height * size.depth_or_array_layers;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("explicit field readback"),
+            size: u64::from(row * rows),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            self.texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(size.height),
+                },
+            },
+            size,
+        );
+        queue.submit([encoder.finish()]);
+        Readback {
+            buffer,
+            row,
+            tight: size.width * bytes,
+            rows,
+        }
+    }
+}
+
+/// A pending explicit field copy; owns no texture, so it can outlive a borrow of the field.
+pub struct Readback {
+    pub buffer: wgpu::Buffer,
+    row: u32,
+    tight: u32,
+    rows: u32,
+}
+impl Readback {
+    /// Drops the 256-byte row padding of the mapped copy.
+    pub fn unpad(&self, padded: &[u8]) -> Vec<u8> {
+        padded
+            .chunks_exact(self.row as usize)
+            .take(self.rows as usize)
+            .flat_map(|r| &r[..self.tight as usize])
+            .copied()
+            .collect()
+    }
 }
 
 /// Fixed-role pressure ping-pong at one level. A holds the completed V-cycle.

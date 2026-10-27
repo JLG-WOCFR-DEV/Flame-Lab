@@ -5,6 +5,15 @@ use flame_core::{grid::Tier, sim::Core};
 use std::sync::{Arc, Mutex};
 use wasm_bindgen::prelude::*;
 
+/// No Core borrow across await: the copy is submitted now, the future owns its buffer.
+fn readback(core: &Core, field: &flame_core::field::Field, bytes: u32) -> js_sys::Promise {
+    let copy = field.copy_to_buffer(&core.device, &core.queue, bytes);
+    wasm_bindgen_futures::future_to_promise(async move {
+        let padded = read(&copy.buffer, copy.buffer.size()).await?;
+        copy.buffer.destroy();
+        Ok(js_sys::Uint8Array::from(copy.unpad(&padded).as_slice()).into())
+    })
+}
 #[wasm_bindgen]
 pub struct Engine {
     core: Option<Core>,
@@ -66,6 +75,23 @@ impl Engine {
     pub fn set_submit_mode(&mut self, mode: &str) -> Result<(), JsValue> {
         let mode = flame_core::sim::SubmitMode::parse(mode).map_err(error)?;
         self.core_mut()?.submit_mode = mode;
+        Ok(())
+    }
+    /// C57 bench field exchange, outside any trace window: RGBA16F scalars, rows unpadded.
+    pub fn read_scalars(&self) -> Result<js_sys::Promise, JsValue> {
+        let core = self.core()?;
+        Ok(readback(core, &core.scalars, 8))
+    }
+    /// C57: dilated r32float occupancy of the last rendered frame.
+    pub fn read_occupancy(&self) -> Result<js_sys::Promise, JsValue> {
+        let core = self.core()?;
+        Ok(readback(core, core.render.occupancy_field(), 4))
+    }
+    /// C57: held RGBA16F field and its step count; the caller keeps the simulation paused.
+    pub fn restore_scalars(&mut self, bytes: &[u8], steps: u32) -> Result<(), JsValue> {
+        let core = self.core_mut()?;
+        core.upload_scalars(bytes).map_err(error)?;
+        core.step_count = steps;
         Ok(())
     }
     pub fn set_pressure_cycles(&mut self, cycles: u32) -> Result<(), JsValue> {

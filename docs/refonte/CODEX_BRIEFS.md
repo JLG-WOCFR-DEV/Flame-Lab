@@ -1254,6 +1254,66 @@ La silhouette reste celle de l'obstacle simulé :
   - `scripts/rust/render-cases.json` régénéré : hachages seulement.
 
 
+## Lot C56 — Profil de l'image complète et soumission wasm
+
+**Accord utilisateur (27/10, en chat).** « Lance C56 : profil des passes en contexte d'image complète, puis variante de soumission séparée de la simulation wasm. »
+
+**Prérequis.** C54 fusionné (`dba9906`) : isolées, les passes de rendu wasm coûtent autant que celles de TSL, ou moins (somme Bois 0,891). L'écart C51 (Bois 1,042, Brasier 1,039) naît donc dans l'image complète. Le paquet wasm partagé a été reconstruit sur `dba9906`.
+
+**Examen préalable** (27/10, hors ligne, sans GPU). Les 120 traces brutes de la campagne C51 (`artifacts/refonte/C51/gpu-paired-2`) gardent les intervalles exacts de chaque passe, image par image. Médianes appariées sur le Bois, en ms, avec pour origine la fin de la simulation :
+- **Union totale** : TSL 11,746, wasm 12,228. La simulation est plus courte en wasm (−0,40), mais la queue après simulation est plus longue (+0,78 à +0,89).
+- **Scène** :
+  - en TSL, elle démarre 3,3 ms **avant** la fin de la simulation et tourne en même temps qu'elle ;
+  - en wasm, elle démarre après la fin de la simulation (+0,004) ;
+  - elle ajoute ainsi environ 0,22 à 0,27 ms à l'union wasm.
+- **Raymarch** : il finit 0,99 ms plus tard en wasm (8,50 contre 7,57). Isolé, il est moins cher (5,48 contre 5,94). En image complète, il s'allonge d'environ 3,0 ms en wasm, contre 1,4 ms en TSL.
+- **Même schéma sur les six recettes** : queue wasm de +0,47 à +0,92 ms, scène sérialisée partout.
+- **Cause candidate de la sérialisation** : `Core::frame` réécrit `sim_uniform` (`queue.write_buffer`) même quand l'image ne fait pas de pas, ce qui est le cas du studio wasm, où `step()` soumet la simulation à part. Ce tampon n'est lu que par la simulation qui vient d'être soumise, et la prochaine `step()` le réécrit à l'identique : l'écriture est inutile, mais elle crée une dépendance entre le rendu et la simulation en cours. Par ailleurs, scène et passes de volume partagent un seul encodeur, alors que Three soumet à chaque passe.
+
+**But.** Attribuer la queue de l'image wasm et mesurer deux variantes exactes de soumission, dans l'image complète, contre TSL. Le look ne change pas, ni le défaut tant que l'utilisateur n'a pas tranché.
+
+**Variantes wasm** (`Core::set_submit_mode`, défaut `base` inchangé) :
+- `base` : flux actuel.
+- `uniform` : `frame` sans pas n'écrit plus `sim_uniform`.
+- `split` : `uniform`, et la scène (avec la simulation si `frame` fait un pas) part dans sa propre soumission avant les passes de volume. Mêmes commandes, dans le même ordre ; seules les frontières de soumission changent.
+
+**Méthode.**
+- **Analyse de chronologie** : `scripts/rust/frame-timeline.mjs` est commun à la campagne et à l'analyse hors ligne. Par image, il calcule :
+  - l'union, la simulation, la queue après simulation, le recouvrement avec la simulation ;
+  - les débuts et fins de chaque passe, rapportés à la fin de la simulation.
+- **Campagne** : `scripts/rust/frame-campaign.mjs` reprend le protocole C17/C44 de trace sans le modifier :
+  - build de production, `core.html?trace=1`, horloge C37, 600 images de 8 à 18 s, 96 pas, échelle 0,5, 1280×900, DPR 1 ;
+  - quatre bras par tour : TSL, wasm `base`, `uniform` et `split`, dans un ordre tourné à chaque tour ;
+  - Bois et Brasier, dix tours ;
+  - ratios appariés par tour, contre TSL et contre wasm `base`.
+- **Sélection de variante** : paramètre de banc `traceSubmit`, lu seulement par la trace et refusé hors wasm, puis consigné dans les conditions.
+
+**Preuves.**
+- `validate:project` et `rust:check` verts, avec la cible cargo du lot.
+- Test GPU natif `tests/submit_modes.rs`, sous verrou : images composées **identiques au bit près** entre les trois modes, chemin studio (`step` puis `frame` sans pas) et chemin natif (`frame` avec pas).
+- Images natives `flame-bench --restore-fields` des six recettes identiques au bit près avant et après.
+
+**Fichiers.**
+- `crates/flame-core/src/sim.rs` : mode de soumission seulement ;
+- `crates/flame-core/tests/submit_modes.rs` ;
+- `crates/flame-wasm/src/engine.rs`, `src/core/wasm/WasmFlameEngine.ts` : passerelle de banc ;
+- `src/core-app/trace.ts` : paramètre `traceSubmit` ;
+- `scripts/rust/frame-*.mjs` et un script npm ;
+- journal, fermeture v2, `MANIFEST.sha256`.
+
+Paquet wasm propre au lot (`FLAME_WASM_PKG=artifacts/refonte/C56/wasm-pkg`).
+
+Interdits : shaders, recettes, TSL du cœur (`src/core/*.ts` hors façade wasm), `baselines/**`, `electron/**`, règles de C37, C44, C47 et C50.
+
+**Mesure.** Chaîne détachée sur un Mac libre, avec les mêmes portes que C54 :
+- aucun autre lot Flame, verrou 47391 libre ;
+- aucune suite de tests étrangère, charge < 4 pendant trois minutes ;
+- onglet visible.
+
+**Sortie.**
+- Tableau par recette : union, simulation, queue, scène et fin de raymarch, pour chaque bras ; ratios appariés.
+- Une variante est **proposée** à l'adoption, sans être appliquée, si son union médiane baisse face à `base` et si ses images restent identiques. L'adoption et un nouveau passage de la porte C17 restent soumis à l'accord de l'utilisateur.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

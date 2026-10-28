@@ -7,6 +7,7 @@ l’unique produit depuis C34 ; le legacy reste consultable au tag
 
 ## Refonte
 
+- [Bilan de l'app et des bugs pour Claude au 28 octobre 2026](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) — état C58/C59, défaut de lifecycle reproduit, blocages et ordre de reprise.
 - [Bilan et architecture cible Flame Core v2](refonte/BILAN_ET_REFONTE_2026_10_17.md), complété par les [qualifications consolidées (§7)](refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25).
 - [Briefs des lots et conditions de bascule](refonte/CODEX_BRIEFS.md).
 - [Façade du cœur](../src/core/FlameCore.ts), [recettes](../src/core/presets.ts) et [qualité adaptative](../src/core/quality.ts).

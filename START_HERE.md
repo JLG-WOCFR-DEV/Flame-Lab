@@ -2,9 +2,9 @@
 
 Version **0.7.0-alpha.1** : Flame Core v2, effets **visuels**.
 
-1. Lire [README](README.md) pour installer avec `npm ci` et lancer un serveur Portly dédié.
+1. Lire [README](README.md) pour installer Node, Rust stable et la cible wasm, puis `npm ci`, `npm run rust:wasm:build`, et lancer un serveur Portly dédié.
 2. Ouvrir `/` pour le studio, `/core.html?preset=bois&tier=M` pour le banc. `next.html` conserve les anciens liens de partage du studio.
-3. Lire [l’architecture](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md), [les lots](docs/refonte/CODEX_BRIEFS.md), puis [AGENTS](AGENTS.md) avant modification.
+3. Lire [le bilan du 28 octobre](docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md) pour l'état courant, [l’architecture](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md), [les lots](docs/refonte/CODEX_BRIEFS.md), puis [AGENTS](AGENTS.md) avant modification.
 4. Exécuter `npm run validate:project` ; ajouter les parcours navigateur ou Electron natif nécessaires. Les tests CPU ne qualifient pas le GPU.
 5. Consigner les résultats réels et limites dans le journal du lot, régénérer et contrôler le manifeste.
 

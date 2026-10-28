@@ -10,7 +10,7 @@
     "userApproved": true,
     "scope": "Flame Core v2 default studio"
   },
-  "generatedAt": "2026-10-24",
+  "generatedAt": "2026-10-28",
   "status": "flame-core-v2-only",
   "backends": {
     "FlameCoreV2": {
@@ -21,13 +21,16 @@
       "compute": "Three.js TSL",
       "effects": "visual",
       "perFrameReadback": false,
-      "consolidatedOn": "2026-10-24",
+      "consolidatedOn": "2026-10-28",
       "integratedLots": [
         "C1-C32",
         "C34",
+        "C37-C51",
+        "C54-C58",
         "R1-R8"
       ],
-      "documentation": "docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25",
+      "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
+      "qualificationDocumentation": "docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25",
       "lotIndex": "docs/README.md#journaux-des-lots",
       "reviewPullRequest": {
         "number": 2,
@@ -42,7 +45,9 @@
       },
       "exitCriteriaStatus": "met-in-chrome-c21-c27-see-scope-and-pending-visual-review",
       "measurementScope": "Shared Apple M4, Chrome/WebGPU, visible 1280x900 DPR 1, normal governor. C21: six M recipes, 48/48 windows at 59.88 fps median and p95 17.4-18.7 ms. C22: 72/72 below 2 s before C25, operational image threshold (20% warm reference mask over three frames), not the exact first luminous pixel. C25: Bois/Torche 8/8 fluidity windows, Torche 325-655 ms; Bois missed C22. C27: Bois 12/12 below 2 s (1535-1792 ms after first rAF), 4/4 fluidity windows, p95 18.3-18.7 ms. C23/C25: user visual approval on 2026-10-19; Bois C27 not re-reviewed. C24: Electron deep links 19/19 natively in development only. C28: Edge and Playwright WebKit startup/rendering/fluidity qualified for Bois/Torche/Bougie M; Bois <2 s not guaranteed in Edge and exceeded in WebKit. Cold profiles/processes do not purge OS/driver caches. C31: packaged macOS app with ad hoc signature and LaunchServices, 19/19 historical cases; not requalified by C34.",
+      "measurementCurrency": "Historical: C21-C28 and C31 predate the C46 scene depth fix, the C49 Bois vorticity gate and the C55 Bois logs; the current render is not requalified for fluidity or startup. C55 checks recipe images 6/6 PASS.",
       "remainingQualification": [
+        "Current studio render after C46/C49/C55: fluidity and C22 startup not remeasured; C21-C28 figures are historical (docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md)",
         "Firefox Playwright and installed Firefox on this Mac: driver connection unavailable, no WebGPU/product verdict (docs/refonte/journal/C28.md)",
         "Real Safari: user must enable remote automation before a campaign; Playwright WebKit does not qualify Safari (docs/refonte/journal/C28.md)",
         "Bois C22 timing below 2 s across browsers: not guaranteed in Edge and exceeded in Playwright WebKit (docs/refonte/journal/C28.md)",
@@ -113,7 +118,82 @@
         },
         "withoutWebGPU": "clear-error-message-qualified-in-edge-on-insecure-origin; adapter-null-with-api-present-not-qualified"
       },
-      "repositoryScope": "Flame Core v2 only; C34"
+      "repositoryScope": "Flame Core v2 only; C34",
+      "engines": {
+        "default": "tsl",
+        "selection": "Before device creation: ?engine=wasm, else dev-only localStorage flame-core:engine, else TSL (src/core/engine/select.ts)",
+        "wasm": {
+          "status": "opt-in-switch-gate-failed",
+          "stack": "Rust/WGSL in crates/flame-core, wasm-bindgen facade crates/flame-wasm, TS facade src/core/wasm/WasmFlameEngine.ts",
+          "integratedBy": [
+            "C38",
+            "C40",
+            "C41",
+            "C42",
+            "C43",
+            "C45"
+          ],
+          "switchGate": "C44, parity criterion amended by C50: parity on six recipes, paired median GPU <= 1.03 x TSL per recipe, first pixel <= TSL, browser tests green in wasm mode; then user approval",
+          "parity": "PASS since C50 (single trajectory for Bougie/Lance/Fumee, C47 ensembles for Bois/Torche/Brasier); C55 PASS with the new logs",
+          "gpuGate": {
+            "measuredIn": "C58",
+            "date": "2026-10-28",
+            "conditions": "Shared Apple M4, Chrome 156.0.8078.48, tier M, 1280x900 DPR 1, frozen quality, ten pairs per recipe, held calm gate",
+            "pairedMedianRatio": {
+              "bougie": 0.889,
+              "bois": 1.064,
+              "torche": 1.05,
+              "brasier": 1.074,
+              "lance": 1.032,
+              "fumee": 0.998
+            },
+            "verdict": "fail-2-of-6",
+            "previous": "C51 2026-10-26: 4/6, Bois 1.042, Brasier 1.039; Chrome and code changed between C51 and C58"
+          },
+          "next": "C59 brief: C51 tree against current tree under the same Chrome, same day, C58 harness",
+          "sources": [
+            "docs/refonte/journal/C44.md",
+            "docs/refonte/journal/C50.md",
+            "docs/refonte/journal/C51.md",
+            "docs/refonte/journal/C54.md",
+            "docs/refonte/journal/C56.md",
+            "docs/refonte/journal/C57.md",
+            "docs/refonte/journal/C58.md"
+          ]
+        },
+        "nativeShell": "C39 retains GPUI for a future native shell on this Mac; prototype only, outside the main Cargo workspace, not a replacement of the Electron studio"
+      },
+      "lotsNotIntegrated": {
+        "C33": "abandoned",
+        "C35": "cancelled 2026-10-24: no GitHub Actions; checks stay local",
+        "C36": "brief only: npm run e2e not delivered",
+        "C52": "branch refonte/C52 (fixed cabin, solid fuel), not merged",
+        "C53": "brief only (erosion and collapses), not integrated",
+        "C59": "brief only, no result"
+      },
+      "knownIssues": [
+        {
+          "id": "wasm-sim-time-reset",
+          "severity": "P2",
+          "status": "open, cause unknown, not reproduced on 2026-10-28",
+          "summary": "Simulated wasm time returned to 0.0167 s during bench runs (C50, C56, C57)",
+          "source": "docs/refonte/journal/C57.md"
+        },
+        {
+          "id": "chrome-156-image-variants",
+          "severity": "P2",
+          "status": "open, unexplained",
+          "summary": "Two image variants of the same code under Chrome 156 (C55); do not widen tolerances",
+          "source": "docs/refonte/journal/C55.md"
+        },
+        {
+          "id": "tsl-scene-pass-dispose",
+          "severity": "P1",
+          "status": "fixed 2026-10-28 (CPU lifecycle; GPU memory not measured)",
+          "summary": "FlameVolumeRenderer did not dispose its scene pass on volume rebuild",
+          "source": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"
+        }
+      ]
     }
   },
   "legacyArchive": {
@@ -126,6 +206,21 @@
   },
   "validation": {
     "historicalEvidence": "docs/refonte/journal/",
-    "C34": "docs/refonte/journal/C34.md"
+    "C34": "docs/refonte/journal/C34.md",
+    "C58": "docs/refonte/journal/C58.md",
+    "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"
+  },
+  "build": {
+    "node": ">=22.12 (.nvmrc 22.16.0)",
+    "rust": "rustup toolchain stable (cargo +stable, edition 2024), clippy, rustfmt, target wasm32-unknown-unknown; 1.97.1 used on 2026-10-28, not pinned",
+    "wasmBindgen": "0.2.129, version-checked by scripts/rust/build-wasm.mjs",
+    "outputs": {
+      "FLAME_RUST_TARGET": "target/flame/native",
+      "FLAME_SCENE_TARGET": "target/flame/scene",
+      "FLAME_WASM_TARGET": "target/flame/wasm",
+      "FLAME_WASM_PKG": "target/flame/wasm-pkg"
+    },
+    "outputsScope": "Per checkout since 2026-10-28 (scripts/rust/paths.mjs); artifacts/ may be shared by worktrees",
+    "ci": "Existing .github workflows do not prepare Rust or the wasm target; GitHub Actions unused (C35 cancelled)"
   }
 }

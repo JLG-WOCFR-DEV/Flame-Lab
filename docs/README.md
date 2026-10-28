@@ -31,8 +31,9 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-C1–C28 et R1–R8 sont intégrés au 20 octobre. C1–C18 et R1–R8 formaient
-la base de C19 ; C19–C28 ont été intégrés ensuite. Chaque ligne conserve
+Au 28 octobre, `refonte/p0-socle` intègre C1–C32, C34, C37–C51, C54–C58 et
+R1–R8 ([état machine](../project-status.json)). C1–C28 et R1–R8 étaient intégrés
+au 20 octobre ; C1–C18 et R1–R8 formaient la base de C19. Chaque ligne conserve
 la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.
 Les lots sans journal dédié renvoient à une [synthèse rétrospective sourcée](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md),
 avec leurs rapports finaux locaux et leurs commits de fusion.
@@ -79,6 +80,48 @@ avec leurs rapports finaux locaux et leurs commits de fusion.
 - [C32](refonte/journal/C32.md) — Chargement initial différé.
 - [C34](refonte/journal/C34.md) — Dépôt limité à Flame Core v2, fermeture et retrait legacy.
 
+### Banc des recettes et portage Rust/wasm (C37–C58)
+
+TSL reste le moteur par défaut à chaque lot ; wasm ne s'active qu'avec
+`?engine=wasm`. Les ratios GPU valent pour le Mac M4 partagé et la version de
+Chrome indiquée dans chaque journal.
+
+- [C37](refonte/journal/C37.md) — Banc de non-régression des six recettes : six références, contrôle indépendant 6/6 et contrôle négatif C25 détecté ; aucun changement du cœur.
+- [C38](refonte/journal/C38.md) — Essai S1 du cœur Rust/WGSL, natif et web : réalisé ; porte S1 non franchie sur le premier démarrage web observé.
+- [C39](refonte/journal/C39.md) — Essai S2, GPUI contre eframe : GPUI retenu pour un futur shell natif sur ce Mac ; prototype synthétique, hors workspace principal.
+- [C40](refonte/journal/C40.md) — Fondation native du solveur visuel et miroirs CPU : livrée, dispatches comparés à la référence TS.
+- [C41](refonte/journal/C41.md) — Rendu complet en WGSL : livré, `rust:check` et `rust:render:gpu` PASS sur six recettes.
+- [C42](refonte/journal/C42.md) — Passe de scène et décors natifs, adaptateur glTF : livrés sans second device.
+- [C43](refonte/journal/C43.md) — Façade wasm dans le studio derrière `?engine=wasm` : livrée, parcours navigateur PASS en mode wasm.
+- [C44](refonte/journal/C44.md) — Parité et mesures du cœur Rust : porte de bascule **en échec** (parité 2/6, GPU Bois 1,038).
+- [C45](refonte/journal/C45.md) — Banc et trace GPU des deux moteurs : identité du moteur instancié vérifiée avant capture.
+- [C46](refonte/journal/C46.md) — Profondeur de scène TSL échantillonnée en coordonnées écran : découpes horizontales de fumée corrigées, références renouvelées.
+- [C47](refonte/journal/C47.md) — Parité par ensembles pour Bois, Torche et Brasier : PASS ; tolérances C44 inchangées.
+- [C48](refonte/journal/C48.md) — Stabilisateurs de simulation évalués par ensembles : candidat A retenu, non appliqué dans ce lot.
+- [C49](refonte/journal/C49.md) — Porte de vorticité A appliquée au Bois : croissance tardive corrigée, références renouvelées.
+- [C50](refonte/journal/C50.md) — Critère de parité amendé par l'utilisateur : parité PASS ; GPU mesuré sous charge en échec (Bois 1,056, Brasier 1,034).
+- [C51](refonte/journal/C51.md) — Raymarch WGSL borné à la boîte projetée, image identique au bit près : GPU 4/6, en échec (Bois 1,042, Brasier 1,039).
+- [C54](refonte/journal/C54.md) — Profil isolé des passes de rendu dans Chrome : les passes isolées n'expliquent pas l'écart de l'image complète.
+- [C55](refonte/journal/C55.md) — Bûches du Feu de bois modélisées dans Blender : contrôle final 6/6 PASS ; deux variantes d'image Chrome 156 inexpliquées.
+- [C56](refonte/journal/C56.md) — Profil de l'image complète et modes de soumission wasm : aucun gain robuste ; `base` reste le mode normal.
+- [C57](refonte/journal/C57.md) — Occupation et provenance du champ : pas d'explication cohérente ; retours du temps simulé wasm à zéro consignés.
+- [C58](refonte/journal/C58.md) — Porte de calme tenue, porte GPU C44 vivante : **en échec 2/6** (Bois 1,064, Torche 1,050, Brasier 1,074, Lance 1,032).
+
+### Lots non intégrés
+
+À ne pas présenter comme des fonctionnalités manquantes à réactiver
+automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
+
+- C33 — Couplage feu + eau sur un même GPU : abandonné.
+- C35 — CI GitHub Actions : annulé le 24 octobre, les contrôles restent locaux.
+- C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
+- C52 — Cabane fixe et combustible solide : branche `refonte/C52`, non fusionnée.
+- C53 — Érosion et effondrements : brief, non intégré.
+- C59 — Porte C44 vivante sur l'arbre C51 sous Chrome 156 : brief, sans résultat.
+
+Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,
+les défauts ouverts et l'ordre de reprise.
+
 [C29 — sources et contrôles de cette consolidation documentaire](refonte/journal/C29.md).
 Les R6/R7 ci-dessus sont des correctifs de refonte, distincts du couplage causal
 historique R6/R7 encore ouvert dans le legacy.
@@ -88,6 +131,7 @@ historique R6/R7 encore ouvert dans le legacy.
 - `core:check`, `app:check`, `typecheck` : contrôles CPU et typage strict.
 - `desktop:check` : protocole, navigation, menus, sandbox et provenance de build.
 - `validate:project` : suite v2 complète ; `scope:check` vérifie [la fermeture calculée](refonte/journal/C34-closure.json).
+- `rust:check` : export TS, fmt, tests du workspace, Clippy natif et wasm ; les tests GPU en sont exclus.
 - `docs:check` : versions, schémas v2, invariants et liens locaux ; preuves ignorées absentes signalées.
 - `integrity:write`, `integrity:check` : manifeste SHA-256 des sources.
 - Navigateur, Electron natif et paquet sont des campagnes séparées : [README](../README.md).

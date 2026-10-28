@@ -101,7 +101,7 @@
     "rust:engine:first-pixel": "node scripts/rust/engine-first-pixel.mjs",
     "perf:core:trace:browser": "node scripts/refonte/test-engine-trace-browser.mjs",
     "perf:engines": "node --experimental-vm-modules --disable-warning=ExperimentalWarning scripts/refonte/c44-campaign.mjs",
-    "perf:engines:check": "node scripts/refonte/test-engine-protocol.mjs"
+    "perf:engines:check": "node scripts/refonte/test-engine-protocol.mjs && node scripts/refonte/test-calm-gate.mjs"
   },
   "dependencies": {
     "react": "19.2.8",

@@ -21,6 +21,12 @@ if(['trace','studio','startup'].includes(c.kind)&&c.engines.length===1)lines.pus
 if(c.kind==='trace'){
  lines.push('\nGPU en ms : médianes par fenêtre de 600 images. Ratio formé dans chaque paire, puis médiane des ratios. Le total est l’union des intervalles GPU ; les sections peuvent se recouvrir et ne se somment pas au total. Les timestamps rAF simulés ne qualifient pas la cadence d’affichage.');
  lines.push(table(['Recette','TSL ms médiane [min–max]','wasm ms médiane [min–max]','Ratio apparié médian','Étendue des ratios','Dans ±3 %','Porte ≤1,03'],paired.map(p=>[p.preset,range(p.pairs.map(x=>x.tsl)),range(p.pairs.map(x=>x.wasm)),f(p.ratio.median),`${f(Math.min(...p.pairs.map(x=>x.ratio)))}–${f(Math.max(...p.pairs.map(x=>x.ratio)))}`,p.ratio.median>=.97&&p.ratio.median<=1.03?'oui':'non',p.qualifies?'PASS':'ÉCHEC'])));
+ if(c.calm){ // C58: held calm gate, pauses and discarded pairs
+  const loads=c.passes.map(p=>p.calmWatch?.maxLoad).filter(Number.isFinite);
+  lines.push('\n## Porte de calme tenue (C58)\n\n'+c.calm.rule);
+  lines.push(table(['Pauses','Pause cumulée','Raisons','Paires écartées','Charge max par page, médiane [min–max]'],[[c.calm.pauses.length,`${(c.calm.used/60000).toFixed(1)} min`,[...new Set(c.calm.pauses.flatMap(p=>p.reasons))].join(', ')||'—',c.calm.discarded.length,range(loads)]]));
+  if(c.calm.discarded.length)lines.push(table(['Paire','Recette','Essai','Raison'],c.calm.discarded.map(d=>[d.pair,d.preset,d.attempt,d.reason])));
+ }
  const sections=['simulation','light','scene','raymarch','temporal','bloom','composition'];
  lines.push('\n## Sections (médiane des médianes de fenêtre, ms)');
  lines.push(table(['Recette','Moteur',...sections],c.presets.flatMap(preset=>c.engines.map(engine=>[preset,engine,...sections.map(section=>f(median(c.passes.filter(p=>p.preset===preset&&p.engine===engine).map(p=>p.summary.gpu.sections[section].median))))]))));

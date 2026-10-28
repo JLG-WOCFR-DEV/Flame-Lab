@@ -1441,6 +1441,71 @@ Pendant C57, la charge en début de tour allait de 4,9 à 8,7, et une suite étr
 
 **Résultat.** [Journal C58](journal/C58.md) : calme tenu sans paire écartée (31 pauses, 14,5 min), mais porte GPU en échec 2/6 : Bois 1,064, Torche 1,050, Brasier 1,074, Lance 1,032 ; écart plus grand qu'en C51, avec Chrome 156 et le code non séparés. Aucune bascule.
 
+## Lot C59 — Porte C44 vivante sur l'arbre C51 sous Chrome 156
+
+**Accord utilisateur (28/10, en chat).** « Oui : prépare C59, porte C44 vivante avec --hold-calm sur l'arbre C51 (4cc2201) sous Chrome 156, pour séparer le navigateur du code. »
+
+**Prérequis.** C58 fusionné (`955ccd6`). La porte GPU vivante est passée de 4/6 en C51 à 2/6 en C58 :
+
+| Recette | C51 (26/10) | C58 (28/10) |
+| --- | ---: | ---: |
+| Bois | 1,042 | 1,064 |
+| Torche | 0,992 | 1,050 |
+| Brasier | 1,039 | 1,074 |
+| Lance | 0,978 | 1,032 |
+
+Entre ces deux campagnes, deux choses ont changé ensemble :
+- **Chrome** : 155.0.8059.86 en C51, 156.0.8078.48 depuis C56 ;
+- **le code** : bûche modélisée du Bois (C55), outils de banc C54, C56 et C57.
+
+C58 seul ne permet pas de les séparer.
+
+**But.** Mesurer le build de l'arbre C51 sous le Chrome actuel, avec la même porte de calme que C58. Si l'écart de l'arbre C51 grandit sous Chrome 156 comme en C58, la cause est le navigateur ; s'il reste au niveau de C51, ce sont les changements de code. Ce lot mesure. Il ne change ni le cœur, ni le rendu, ni les recettes, ni le défaut.
+
+**Deux bras, même jour, même harnais.**
+- **Bras C51** : worktree `C59-c51` sur la branche `refonte/C59-c51`, partie de `4cc2201`. Un seul commit y superpose le harnais de C58, sans toucher au runtime :
+  - `scripts/refonte/calm-gate.mjs`, `test-calm-gate.mjs`, `engine-campaign.mjs`, `engine-report.mjs`, `trace-campaign.mjs` ;
+  - `scripts/rust/build-wasm.mjs` et `wasm-plugin.mjs`, pour isoler le paquet wasm (C55) ;
+  - la ligne `perf:engines:check` de `package.json`.
+
+  Les autres modules importés par le harnais n'ont pas changé depuis `4cc2201`. Cette branche n'est jamais fusionnée. Paquet wasm construit depuis les `crates/**` de `4cc2201` dans `artifacts/refonte/C59/c51/wasm-pkg` ; son SHA-256 est comparé à celui servi en C51 (`9d1c8b03076d…`).
+- **Bras actuel** : worktree `C59` sur `refonte/C59`, partie de `refonte/p0-socle`. Il sert de témoin du même jour et répète C58. Paquet `artifacts/refonte/C59/actuel/wasm-pkg`, attendu identique à C58 (`6ae3fe46ed66…`).
+
+**Mesure.**
+- Pour chaque bras : `npm run perf:core:trace -- --engine paired --rounds 10 --hold-calm`, six recettes × dix paires, build de production servi par Portly sur un port libre ≥ 5200.
+- Chaîne détachée unique : bras C51 puis bras actuel, avec les portes de départ de C58. Fumée courte (Bois, deux paires) sur le bras C51 seulement.
+- **Navigateur** : version de Chrome relevée avant et après chaque bras. Si elle change, la chaîne s'arrête et la mesure est écartée.
+
+**Lecture.**
+- Ratio apparié wasm/TSL par recette, dans chaque bras, face à 1,03.
+- Différence entre les deux bras, recette par recette.
+- Temps de chaque moteur d'un bras à l'autre. Ces écarts ne sont pas appariés : ils sont donnés à titre indicatif.
+- Comparaison avec C51 et C58.
+
+**Verdict.**
+- Le seul critère GPU est remesuré, sur les deux arbres.
+- Les autres conditions de la porte de bascule restent à leur dernière mesure et sont signalées comme telles.
+- Le défaut reste TSL ; toute bascule demande l'accord de l'utilisateur.
+
+**Fichiers.** Sur `refonte/C59` : le journal, la ligne Résultat de ce brief et `MANIFEST.sha256`. Sur `refonte/C59-c51` : le commit de superposition seul.
+
+**Interdits** : `src/**`, `crates/**`, `electron/**`, `baselines/**`, recettes, et les règles et tolérances de C37, C44, C47, C50 et C58, sur les deux branches. Aucune fusion de `refonte/C59-c51`.
+
+**Preuves.**
+- `validate:project` avant (C58 `validate-final.log`, arbre identique à `955ccd6`) et après le journal, sur `refonte/C59`, avec la cible cargo du lot.
+- Bras C51 :
+  - `npm run build` ;
+  - `perf:engines:check` ;
+  - le diff de `refonte/C59-c51` contre `4cc2201` ne touche que les fichiers du harnais.
+- Versions de Chrome avant et après chaque bras.
+- Fumée : elle vérifie le déroulé et ne vaut pas mesure.
+
+**Sortie.**
+- Pour chaque bras : tableau des ratios appariés (médiane, étendue) et verdict face à 1,03.
+- Pauses, paires écartées, charge pendant les pages.
+- Attribution entre navigateur et code, recette par recette, avec ses limites.
+- Aucune bascule appliquée.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

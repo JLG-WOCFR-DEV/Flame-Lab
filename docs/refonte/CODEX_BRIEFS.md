@@ -1439,6 +1439,8 @@ Pendant C57, la charge en début de tour allait de 4,9 à 8,7, et une suite étr
 - Comparaison avec C51, C56 et C57 sur le Bois et le Brasier, avec les limites.
 - Aucune bascule appliquée.
 
+**Résultat.** [Journal C58](journal/C58.md) : calme tenu sans paire écartée (31 pauses, 14,5 min), mais porte GPU en échec 2/6 : Bois 1,064, Torche 1,050, Brasier 1,074, Lance 1,032 ; écart plus grand qu'en C51, avec Chrome 156 et le code non séparés. Aucune bascule.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

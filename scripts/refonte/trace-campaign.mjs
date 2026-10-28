@@ -26,7 +26,7 @@ const { values } = parseArgs({ options: {
   engine: { type: 'string' }, 'dev-port': { type: 'string' }, port: { type: 'string' },
   'base-url': { type: 'string', default: 'http://127.0.0.1:5237' }, out: { type: 'string' },
   presets: { type: 'string', default: 'bois' }, experiments: { type: 'string', default: Object.keys(EXPERIMENTS).join(',') },
-  rounds: { type: 'string', default: '2' }, help: { type: 'boolean' },
+  rounds: { type: 'string', default: '2' }, 'hold-calm': { type: 'boolean' }, help: { type: 'boolean' },
 } });
 const json = (value) => JSON.stringify(value, (_k, v) => typeof v === 'number' && !Number.isFinite(v) ? String(v) : v, 2) + '\n';
 function command(file, args) {
@@ -170,9 +170,9 @@ async function main() {
     console.log(`[C17] ${report.complete ? 'TERMINÉ' : 'INCOMPLET'} ${out}`);
   }
 }
-if (values.help) console.log('C44 : --engine paired|tsl|wasm (10 paires, six recettes ; --port 5346 --dev-port 5344).\n' + 'npm run perf:core:trace -- [--base-url http://127.0.0.1:5237] [--out nouveau-dossier] [--presets bois,lance] [--rounds 2] [--experiments baseline,ray48,scale50,scale75,bloomOff,tierS,dpr2,canvasHalf,max1,pause,gpuOff]');
+if (values.help) console.log('C44 : --engine paired|tsl|wasm (10 paires, six recettes ; --port 5346 --dev-port 5344 ; --hold-calm : porte de calme tenue, C58).\n' + 'npm run perf:core:trace -- [--base-url http://127.0.0.1:5237] [--out nouveau-dossier] [--presets bois,lance] [--rounds 2] [--experiments baseline,ray48,scale50,scale75,bloomOff,tierS,dpr2,canvasHalf,max1,pause,gpuOff]');
 else if (values.engine) {
   const { runEngineCampaign } = await import('./engine-campaign.mjs');
   await runEngineCampaign('trace', { ...values, rounds: process.argv.includes('--rounds') ? values.rounds : '10', presets: process.argv.includes('--presets') ? values.presets : undefined, });
 }
-else await main();
+else { assert.ok(!values['hold-calm'], '--hold-calm exige --engine.'); await main(); }

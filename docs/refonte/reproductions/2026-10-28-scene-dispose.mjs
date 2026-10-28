@@ -1,5 +1,6 @@
 // Audit CPU du lifecycle réel, sans device ni allocation GPU.
-// Sortie 1 attendue tant que la passe de scène n'est pas libérée par le renderer.
+// Sortie 1 avant le correctif du 28 octobre ; sortie 0 depuis que le renderer
+// possède et libère sa passe de scène (assertion reprise dans test-core-render).
 import assert from 'node:assert/strict';
 import * as THREE from 'three/webgpu';
 import { FlameVolumeRenderer } from '../../../src/core/render/FlameVolumeRenderer.ts';

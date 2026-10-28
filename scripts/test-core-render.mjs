@@ -175,7 +175,7 @@ test('cell exit handles signed, parallel, boundary and corner rays; lattice and 
   assert.equal(skippedSamples(0, 0.1, 1), 1);
 });
 
-test('renderer rollback dispatches only light; occupancy precedes light and disposes once', () => {
+test('renderer rollback dispatches only light; occupancy precedes light; owned passes dispose once', () => {
   const calls = [], owned = [];
   const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
     bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
@@ -187,6 +187,10 @@ test('renderer rollback dispatches only light; occupancy precedes light and disp
     assert.deepEqual([texture.format, texture.type, texture.minFilter], [THREE.RedFormat, THREE.FloatType, THREE.NearestFilter]);
     texture.addEventListener('dispose', () => owned.push(texture.name));
   }
+  // The scene pass feeds the depth clip and composite; RenderPipeline does not free it.
+  for (const [name, target] of [['scene', volume.scenePass.renderTarget], ['volume', volume.volumePass.renderTarget]]) {
+    target.addEventListener('dispose', () => owned.push(name));
+  }
   assert.equal(volume.params.emptySpaceSkip, 1);
   volume.render(1);
   assert.deepEqual(calls, ['core/occupancy-reduce', 'core/occupancy-dilate', 'core/light-volume', 'render']);
@@ -195,6 +199,6 @@ test('renderer rollback dispatches only light; occupancy precedes light and disp
   calls.length = 0; volume.setParams({ emptySpaceSkip: 1, detailAmplitude: 8 }); volume.render(1);
   assert.deepEqual(calls, ['core/light-volume', 'render']);
   volume.dispose(); volume.dispose(); calls.length = 0; volume.render(1);
-  assert.equal(owned.length, 2); assert.equal(calls.length, 0);
+  assert.deepEqual(owned.sort(), ['core/occupancy', 'core/occupancy-raw', 'scene', 'volume']); assert.equal(calls.length, 0);
   solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
 });

@@ -91,6 +91,8 @@ export class FlameVolumeRenderer {
   private readonly blackbodyLut: THREE.DataTexture;
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
+  // Owned: RenderPipeline.dispose() frees only its quad material, not passes.
+  private readonly scenePass: THREE.PassNode;
   private readonly volumePass: Node;
   private readonly temporalPass: TemporalVolumeNode;
   private readonly bloomPass: Node;
@@ -160,6 +162,7 @@ export class FlameVolumeRenderer {
 
     // The scene pass comes first: the raymarch clips rays by its depth.
     const scenePass = pass(options.scene, this.camera);
+    this.scenePass = scenePass;
     // Sample the scene depth at this fragment's screen position, not at the box UVs.
     this.sceneViewZ = perspectiveDepthToViewZ(scenePass.getTextureNode('depth').sample(screenUV), cameraNear, cameraFar);
     this.occupancyPass = this.buildOccupancyPass();
@@ -248,6 +251,7 @@ export class FlameVolumeRenderer {
     this.bloomPass.dispose?.();
     this.temporalPass.dispose();
     this.volumePass.dispose?.();
+    this.scenePass.dispose();
     this.pipeline.dispose?.();
     this.lightPass.dispose?.();
     this.occupancyPass.dispose?.();

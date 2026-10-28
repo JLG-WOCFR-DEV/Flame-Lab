@@ -96,6 +96,12 @@ la libérer exactement une fois et intégrer cette assertion à
 recette et de grille dans le navigateur. Ne pas annoncer une fuite GPU
 quantifiée sur la seule base de cette reproduction.
 
+**Suite, 28 octobre :** le renderer garde désormais `scenePass` en membre et
+le libère une fois dans `dispose()`. La reproduction sort 0 (3/3 cibles de
+scène libérées) et `scripts/test-core-render.mjs` vérifie la libération unique
+des passes de scène et de volume. Contrôle CPU seulement ; aucune mesure de
+mémoire GPU n'est déduite de ce correctif.
+
 Sources : [renderer](../../src/core/render/FlameVolumeRenderer.ts),
 [reconstruction](../../src/core/FlameCore.ts),
 [reproduction livrée](reproductions/2026-10-28-scene-dispose.mjs).

@@ -52,19 +52,44 @@ export async function installClock({ camera, overrides, stepsPerFrame = 1 }) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { state.hidden = true; fail('Onglet masqué pendant la capture.'); }
   });
+  // The campaign window is visible on a shared Mac: a real click on
+  // « Réinitialiser » or a recipe, a key on a focused control, or a drag on
+  // the canvas would reset or move the scene. Campaigns drive the façade
+  // only, so every trusted input is absorbed before the page sees it.
+  state.blockedInputs = 0; state.inputs = [];
+  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick',
+    'contextmenu', 'wheel', 'touchstart', 'keydown', 'keyup', 'keypress', 'input', 'change', 'submit']) {
+    window.addEventListener(type, (event) => {
+      if (!event.isTrusted) return;
+      event.stopImmediatePropagation(); event.preventDefault();
+      if (++state.blockedInputs <= 20) {
+        const target = event.target;
+        state.inputs.push({ type, target: target?.id || target?.textContent?.trim().slice(0, 32) || target?.tagName || null,
+          simulationTime: state.simulationTime, active });
+      }
+    }, { capture: true, passive: false });
+  }
   // Drain the callback queued before installing the timestamp wrapper.
   await new Promise((resolve) => raf(() => raf(resolve)));
   core.resetSimulation();
+  // Any later rebuild or reset is named in the clock failure below.
+  state.calls = {};
+  for (const name of ['resetSimulation', 'setPreset', 'setTier', 'warmup']) {
+    const original = core[name].bind(core);
+    core[name] = (...args) => { state.calls[name] = (state.calls[name] ?? 0) + 1; return original(...args); };
+  }
   core.onMetrics(({ simulationTime }) => {
     if (!active) return;
     if (!Number.isFinite(simulationTime) || Math.abs(simulationTime - state.simulationTime - frameSteps / 60) > 1e-7) {
-      fail(`Horloge non déterministe : ${state.simulationTime} → ${simulationTime}`); return;
+      const calls = Object.entries(state.calls).map(([name, count]) => `${name} ×${count}`).join(', ') || 'aucun';
+      fail(`Horloge non déterministe : ${state.simulationTime} → ${simulationTime} (appels de reconstruction : ${calls} ; entrées bloquées : ${state.blockedInputs})`);
+      return;
     }
     state.simulationTime = simulationTime;
     state.steps += frameSteps;
     if (simulationTime + 1e-8 >= target) {
       core.stop(); core.setPaused(true); active = false;
-      resolveStop({ simulationTime, steps: state.steps, visible: !document.hidden });
+      resolveStop({ simulationTime, steps: state.steps, visible: !document.hidden, blockedInputs: state.blockedInputs });
     }
   });
   state.advance = (seconds) => new Promise((resolve, reject) => {

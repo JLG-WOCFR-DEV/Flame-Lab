@@ -151,13 +151,20 @@ test('capture observes the façade clock without any private TSL/GPU field acces
 
 test('clock resumes at exact simulated stops despite slow wall rAF, and rejects hidden/invalid time', async () => {
   let queue = [], running = false, paused = false, time = 0, last = 1000, accumulator = 0, listener, injectNaN = false;
-  const events = {};
-  const window = { requestAnimationFrame: (callback) => { queue.push(callback); return queue.length; } };
+  const events = {}, captured = {};
+  const window = { requestAnimationFrame: (callback) => { queue.push(callback); return queue.length; },
+    addEventListener: (name, callback, options) => { assert.equal(options.capture, true); captured[name] = callback; } };
   const document = { hidden: false, addEventListener: (name, callback) => { events[name] = callback; } };
   window.__FLAME_CORE__ = {
     stop: () => { running = false; }, start: () => { running = true; last = 1000; },
     setPaused: (value) => { paused = value; accumulator = 0; }, setCameraPose() {}, setFramingOffset() {},
     applyOverrides() {}, resetSimulation: () => { time = 0; }, onMetrics: (callback) => { listener = callback; },
+    setPreset() {}, setTier() {}, warmup: async () => {},
+  };
+  const input = (type, isTrusted) => {
+    const event = { type, isTrusted, target: { textContent: 'Réinitialiser' }, stopped: false, prevented: false,
+      stopImmediatePropagation() { this.stopped = true; }, preventDefault() { this.prevented = true; } };
+    captured[type](event); return event;
   };
   const loop = (ms) => {
     window.requestAnimationFrame(loop);
@@ -178,6 +185,20 @@ test('clock resumes at exact simulated stops despite slow wall rAF, and rejects 
     assert.equal(got.steps, Math.round(target * 60)); assert.ok(Math.abs(got.simulationTime - target) < 1e-7);
   }
   await assert.rejects(window.__RECIPES__.advance(1));
+  // A real click on the visible campaign window is absorbed and logged; scripted events pass.
+  const pending = window.__RECIPES__.advance(2.5);
+  const trusted = input('click', true), keyboard = input('keydown', true), scripted = input('click', false);
+  assert.deepEqual([trusted.stopped, trusted.prevented, keyboard.stopped, scripted.stopped], [true, true, true, false]);
+  while (running) await pump();
+  assert.equal((await pending).blockedInputs, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(window.__RECIPES__.inputs.map((e) => [e.type, e.target, e.active]))),
+    [['click', 'Réinitialiser', true], ['keydown', 'Réinitialiser', true]]);
+  // A reset reaching the façade anyway is named in the clock failure.
+  const reset = assert.rejects(window.__RECIPES__.advance(3), /Horloge non déterministe : 2\.\d+ → 0\.0166\d* \(appels de reconstruction : resetSimulation ×1 ; entrées bloquées : 2\)/);
+  window.__FLAME_CORE__.resetSimulation();
+  while (running) await pump();
+  await reset;
+  window.__RECIPES__.error = null; time = 2.5;
   injectNaN = true;
   const rejection = assert.rejects(window.__RECIPES__.advance(3), /Horloge non déterministe/);
   await pump(); await rejection; assert.equal(running, false);
@@ -356,12 +377,13 @@ test('C47 CLI keeps ensembles apart from check/baseline and Bois candidates on B
 
 test('C47 clock grants two fixed steps per frame, stops exactly and never drops a step', async () => {
   let queue = [], running = false, paused = false, time = 0, last = 1000, accumulator = 0, listener, frames = 0, dropped = 0;
-  const window = { requestAnimationFrame: (callback) => { queue.push(callback); return queue.length; } };
+  const window = { requestAnimationFrame: (callback) => { queue.push(callback); return queue.length; }, addEventListener() {} };
   const document = { hidden: false, addEventListener() {} };
   window.__FLAME_CORE__ = {
     stop: () => { running = false; }, start: () => { running = true; last = 1000; },
     setPaused: (value) => { paused = value; accumulator = 0; }, setCameraPose() {}, setFramingOffset() {},
     applyOverrides() {}, resetSimulation: () => { time = 0; }, onMetrics: (callback) => { listener = callback; },
+    setPreset() {}, setTier() {}, warmup: async () => {},
   };
   // Mirror of FlameCore.frame(): 0.1 s clamp, budget of two substeps, remainder dropped.
   const loop = (ms) => {

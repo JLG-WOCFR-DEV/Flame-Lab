@@ -175,9 +175,9 @@
         {
           "id": "wasm-sim-time-reset",
           "severity": "P2",
-          "status": "open, cause unknown, not reproduced on 2026-10-28",
-          "summary": "Simulated wasm time returned to 0.0167 s during bench runs (C50, C56, C57)",
-          "source": "docs/refonte/journal/C57.md"
+          "status": "mitigated 2026-10-28: mechanism reproduced on the real bench (a click on Réinitialiser gives the exact x -> 0.0167 signature on TSL and wasm); installClock now absorbs and logs trusted input and names rebuild calls. Attribution of past incidents to human input remains a hypothesis",
+          "summary": "Simulated time returned to 0.0167 s during paired and field campaigns (C50, C56, C57), whose bench buttons stay visible",
+          "source": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"
         },
         {
           "id": "chrome-156-image-variants",

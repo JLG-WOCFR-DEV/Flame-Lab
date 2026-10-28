@@ -169,7 +169,30 @@ et l'identité d'instance ; arrêter et conserver la trace dès le premier
 recul de temps. Distinguer entrée utilisateur, reconstruction et reset
 natif avant de changer un kernel.
 
-Sources : [C57, essais écartés](journal/C57.md), [C56](journal/C56.md),
+**Suite, 28 octobre : mécanisme reproduit, cause historique probable.**
+Seuls `resetSimulation()` et les reconstructions (`setPreset`, `setTier`,
+`warmup`) remettent `step_count` à zéro ; `trace_reset` ne le touche pas.
+Les campagnes appariées et de champ (C50, C56, C57) laissent visibles les
+boutons du banc dans une fenêtre Chrome en (0, 0), tandis que les captures de
+recettes les masquent (`HIDE_UI`) et n'ont jamais eu l'incident. Sur le banc
+réel, TSL et wasm, un clic sur « Réinitialiser » à t ≈ 1 s produit exactement
+la signature consignée : `1,033 → 0,0167` (wasm) et `1,167 → 0,0167` (TSL).
+
+`installClock` absorbe désormais toute entrée réelle (souris, clavier, molette,
+toucher) pendant une capture et la consigne dans `__RECIPES__.inputs` ; un clic
+réel ne perturbe plus la capture (240 pas exacts, trois événements absorbés).
+La garde nomme aussi les appels de reconstruction et le nombre d'entrées
+absorbées : un futur retour à zéro sans entrée ni appel serait un autre défaut.
+L'attribution des incidents passés à une entrée humaine reste une hypothèse :
+aucune trace d'entrée n'a été conservée à l'époque.
+
+```sh
+APP_URL=http://127.0.0.1:<port>/ node docs/refonte/reproductions/2026-10-28-bench-input-reset.mjs
+```
+
+Sources : [reproduction](reproductions/2026-10-28-bench-input-reset.mjs),
+[horloge des captures](../../scripts/recipes/capture.mjs),
+[C57, essais écartés](journal/C57.md), [C56](journal/C56.md),
 [banc](../../src/core-app/bench.ts), [façade wasm](../../src/core/wasm/WasmFlameEngine.ts).
 
 ### P2 Deux variantes d'images ont été observées sous Chrome 156

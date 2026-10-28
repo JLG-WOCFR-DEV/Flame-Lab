@@ -7,7 +7,7 @@ export const MANIFEST_NAME = 'MANIFEST.sha256';
 // Root-relative policy, independent of Git availability and personal ignore files.
 const SOURCE_OUTPUT_ROOTS = new Set([
   '.git', 'node_modules', 'dist', 'release-electron', '.vite', '.shader-build',
-  'coverage', 'artifacts', 'output', '.playwright-cli', '.impeccable',
+  'coverage', 'artifacts', 'output', 'target', '.playwright-cli', '.impeccable',
 ]);
 
 function excluded(path, scope) {

@@ -3,6 +3,7 @@
  */
 import { spawn } from 'node:child_process';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
+import { rustTarget } from './paths.mjs';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -34,7 +35,7 @@ if (!process.argv.includes('--bench')) {
 if (process.argv.includes('--bench') || process.argv.includes('--all')) {
   await run(['build','-p','flame-bench','--release','--locked']);
   const root='artifacts/refonte/C41/regression-native';mkdirSync(root,{recursive:true});
-  const binary='artifacts/refonte/C41/target/release/flame-bench';
+  const binary=`${rustTarget}/release/flame-bench`;
   const machine={at:new Date().toISOString(),platform:os.platform(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,memory:os.totalmem(),load:os.loadavg(),binarySha256:createHash('sha256').update(readFileSync(binary)).digest('hex'),node:process.version};
   writeFileSync(`${root}/machine.json`,JSON.stringify(machine,null,2)+'\n');
   const rows=[];

@@ -4,13 +4,48 @@ Flame Lab est une app WebGPU pour créer et manipuler des flammes et de la fumé
 avec des recettes et des outils interactifs. Tous les effets sont **visuels**.
 La priorité produit est la refonte **Flame Core v2**, typée en TypeScript strict.
 
-## Lancer avec Portly
+## Installer
 
-Prérequis : Node.js ≥ 22.12, npm, Portly et un navigateur avec WebGPU sur localhost.
-Depuis la racine de cette copie :
+Prérequis : Node.js ≥ 22.12 (`.nvmrc` : 22.16.0), npm, Portly, un navigateur
+avec WebGPU sur localhost et Rust via rustup. Les scripts appellent
+`cargo +stable` : il faut la chaîne `stable` (édition 2024, donc Rust ≥ 1.85 ;
+1.97.1 au 28 octobre 2026), Clippy, rustfmt et la cible `wasm32-unknown-unknown`.
+`validate:project` lance `rust:check` ; `npm run build` et `desktop:build`
+construisent d'abord le paquet wasm. Depuis la racine de cette copie :
 
 ```bash
+rustup toolchain install stable --component clippy rustfmt
+rustup +stable target add wasm32-unknown-unknown
 npm ci
+npm run rust:wasm:build
+```
+
+`rust:wasm:build` épingle `wasm-bindgen-cli` 0.2.129. Il réutilise le binaire
+`artifacts/refonte/C38/target/tools/bin/wasm-bindgen` s'il existe, sinon il
+l'installe sous la cible wasm du checkout ; la version est contrôlée. Le plugin
+Vite exige ce paquet pour résoudre le moteur wasm : toujours au build, et en
+développement seulement pour `?engine=wasm`.
+
+Les sorties de compilation appartiennent au checkout, sous `target/flame/`
+(ignoré par git). `artifacts/` peut être un lien partagé entre worktrees ;
+`target/` ne l'est pas. Chaque chemin reste surchargeable :
+
+| Sortie | Défaut | Variable |
+| --- | --- | --- |
+| Cargo natif (`rust:check`, bancs, campagnes C41/C43) | `target/flame/native` | `FLAME_RUST_TARGET` |
+| Cargo des campagnes de scène C42 | `target/flame/scene` | `FLAME_SCENE_TARGET` |
+| Cargo wasm | `target/flame/wasm` | `FLAME_WASM_TARGET` |
+| Paquet wasm lu par Vite | `target/flame/wasm-pkg` | `FLAME_WASM_PKG` |
+
+Dans un checkout neuf, le premier `validate:project` et le premier build wasm
+recompilent tout (environ deux minutes pour le wasm sur le Mac M4). Les
+workflows `.github/` ne préparent ni la cible wasm ni une version de Rust
+épinglée, et GitHub Actions n'est pas utilisé ([C35](docs/refonte/CODEX_BRIEFS.md#lot-c35--ci-github-actions-sur-les-contrôles-cpu-annulé)
+annulé) : aucune reproductibilité CI n'est revendiquée.
+
+## Lancer avec Portly
+
+```bash
 portly status --json
 ```
 
@@ -108,9 +143,10 @@ npm run integrity:write
 npm run integrity:check
 ```
 
-`validate:project` couvre le périmètre v2 : typage, cœur, studio, audio, Electron
-simulé, fermeture des imports, politique npm, documentation, notices et tests
-d’intégrité. `test:core` et `check` restent des alias.
+`validate:project` couvre le périmètre v2 : typage, cœur, Rust (export, fmt,
+tests, Clippy natif et wasm), studio, audio, Electron simulé, fermeture des
+imports, politique npm, documentation, notices et tests d’intégrité. Les tests
+Rust qui demandent un GPU en sont exclus (`rust:gpu`, `rust:engine:gpu`). `test:core` et `check` restent des alias.
 La [liste calculée C34](docs/refonte/journal/C34-closure.json) inclut imports
 statiques, dynamiques et types, Worker, CSS, scripts indirects et assets glTF.
 `node scripts/check-v2-scope.mjs --write` la régénère ; `scope:check` la vérifie.

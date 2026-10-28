@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
+import { rustTarget } from './paths.mjs';
 const dir = 'artifacts/refonte/C43/native';
 await mkdir(dir,{recursive:true});
 let release;
@@ -9,7 +10,7 @@ while (!release) { try { release=await acquireCampaignLock('C43 composed native 
 try {
   await new Promise((resolve,reject)=>{
     const child=spawn(process.execPath,['scripts/rust/cargo.mjs','test','--release','-p','flame-core','--test','engine_scene','--','--ignored','--nocapture','--test-threads=1'],{
-      stdio:'inherit',env:{...process.env,FLAME_GPU_LOCK_HELD:'1',FLAME_RUST_TARGET:'artifacts/refonte/C43/target'},
+      stdio:'inherit',env:{...process.env,FLAME_GPU_LOCK_HELD:'1',FLAME_RUST_TARGET:rustTarget},
     }); child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error(`GPU exit ${code}`)));
   });
   const data=JSON.parse(await readFile(`${dir}/measurements.json`));

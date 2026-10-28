@@ -3,7 +3,8 @@ import {spawn,execFileSync} from 'node:child_process';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';import os from 'node:os';
 import {acquireCampaignLock} from '../refonte/flame-server-guard.mjs';
-const root='artifacts/refonte/C41',binary=root+'/target/release/flame-bench';await mkdir(root,{recursive:true});
+import {rustTarget} from './paths.mjs';
+const root='artifacts/refonte/C41',binary=rustTarget+'/release/flame-bench';await mkdir(root,{recursive:true});
 const child=(command,args)=>new Promise((resolve,reject)=>{const p=spawn(command,args,{stdio:'inherit',env:{...process.env,FLAME_GPU_LOCK_HELD:'1'}});p.once('error',reject);p.once('exit',code=>code===0?resolve():reject(Error(command+' exit '+code)));});
 const save=(path,data)=>writeFile(path,typeof data==='string'||Buffer.isBuffer(data)?data:JSON.stringify(data,null,2)+'\n');
 let release,browser;for(let i=0;!release;i++){try{release=await acquireCampaignLock('C41 full render images/native');}catch(error){if(i>=1800)throw error;if(i%60===0)console.log(error.message);await new Promise(r=>setTimeout(r,1000));}}
@@ -29,7 +30,7 @@ if(process.argv.includes('--images')){
   if(result.hidden||errors.length||result.errors.length)throw Error('Invalid visible/error-free capture '+recipe);
   await page.evaluate(()=>window.__C41__.dispose());await context.close();
   await child(binary,['--recipe',recipe,'--tier','M','--restore-fields',dir+'/scalars.rgba16','--out',dir]);
-  await child(root+'/target/release/image-diff',[dir+'/tsl.png',dir+'/rust.png',dir+'/diff.json']);const diff=JSON.parse(await readFile(dir+'/diff.json'));summary.push({recipe,...diff});await save(root+'/images/summary.json',summary);
+  await child(rustTarget+'/release/image-diff',[dir+'/tsl.png',dir+'/rust.png',dir+'/diff.json']);const diff=JSON.parse(await readFile(dir+'/diff.json'));summary.push({recipe,...diff});await save(root+'/images/summary.json',summary);
  }
  await browser.close();browser=undefined;
 }

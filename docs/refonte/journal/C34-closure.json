@@ -439,6 +439,7 @@
     "scripts/rust/frame-campaign.mjs",
     "scripts/rust/frame-timeline.mjs",
     "scripts/rust/gpu.mjs",
+    "scripts/rust/paths.mjs",
     "scripts/rust/profile-page.mjs",
     "scripts/rust/profile-passes.mjs",
     "scripts/rust/profile-serve.mjs",

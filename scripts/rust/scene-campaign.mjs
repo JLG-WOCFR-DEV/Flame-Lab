@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import os from 'node:os';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
+import { sceneTarget } from './paths.mjs';
 const root='artifacts/refonte/C42',url=process.env.SCENE_URL??'http://127.0.0.1:5342';
 let release;
 for(let attempt=0;!release;attempt++){try{release=await acquireCampaignLock('C42 scene parity');}catch(e){if(attempt>=1800)throw e;if(attempt%30===0)console.log(e.message);await new Promise(r=>setTimeout(r,1000));}}
@@ -14,7 +15,7 @@ try {
   const cases=['bougie','bois','torche','brasier','lance','fumee'].map(recipe=>({recipe,name:recipe})).concat([{recipe:'bois',decor:'piece',name:'piece-gltf'},{recipe:'bougie',decor:'bougie',name:'bougie-gltf'}]);
   if(!process.argv.includes('--web-only')) {
     await child(process.execPath,['scripts/rust/scene-cargo.mjs','build','-p','flame-bench','--bin','scene-bench','--release','--locked']);
-    for(const c of cases)await child(`${root}/target/release/scene-bench`,['--recipe',c.recipe,'--out',`${root}/native/${c.name}`,...(c.decor?['--gltf',c.decor]:[])]);
+    for(const c of cases)await child(`${sceneTarget}/release/scene-bench`,['--recipe',c.recipe,'--out',`${root}/native/${c.name}`,...(c.decor?['--gltf',c.decor]:[])]);
   }
   if(!process.argv.includes('--native-only')) {
     browser=await chromium.launch({channel:'chrome',headless:false,args:['--enable-unsafe-webgpu','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding']});

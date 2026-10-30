@@ -5,14 +5,18 @@
  * leaves it and no field is read back.
  */
 import * as THREE from 'three/webgpu';
-import { float, floor, ivec3, mix, normalWorld, positionWorld, smoothstep, texture3D, vec3 } from 'three/tsl';
+import {
+  cos, cross, float, floor, ivec3, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
+  select, sin, smoothstep, texture3D, varying, vec3, vec4,
+} from 'three/tsl';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FlameSolver, type WoodField } from './sim/FlameSolver.ts';
+import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import { createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
-import { woodBoxOf } from './sim/solidFuel.ts';
+import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
+import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
 import { getPreset, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
@@ -469,10 +473,15 @@ export class FlameCore implements FlameEngine {
     this.preset = preset;
     const grid = createGridSpec(this.tier, preset.worldHeight, preset.aspect);
     // C52: only recipes with combustible solids get a wood box (and its passes).
-    const woodBox = preset.solids.some((solid) => solid.combustible)
+    // C53: collapse groups bring their own layout, whose box includes the debris.
+    const layout = preset.solidFuel && preset.collapse
+      ? buildCollapseLayout(grid, preset.solids, preset.collapse, { ...DEFAULT_SOLID_FUEL, ...preset.solidFuel }.woodLoad)
+      : null;
+    const woodBox = layout ? layout.box : preset.solids.some((solid) => solid.combustible)
       ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids))
       : null;
-    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox });
+    const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
+    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse });
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow(preset.flow);
     if (preset.solidFuel) this.solver.setSolidFuel(preset.solidFuel);
@@ -548,14 +557,30 @@ export class FlameCore implements FlameEngine {
 
   private buildProps(preset: FlamePreset): void {
     this.clearProps();
-    // C52: one shared material reads the wood field for every combustible log.
+    // C52: one shared material reads the wood field for every combustible log;
+    // C53: one per collapse group for its members, one per group for its debris.
     const field = this.solver.woodField;
-    let logMaterial: THREE.MeshStandardNodeMaterial | undefined;
+    const view = this.solver.collapseView;
+    const groups = preset.collapse ?? [];
+    const materials = new Map<string, THREE.MeshStandardNodeMaterial>();
+    const logMaterial = (color: string, fall?: LogFall) => {
+      const key = fall ? `${fall.kind}:${fall.index}` : 'log';
+      let material = materials.get(key);
+      if (!material) { material = createLogMaterial(this.solver, field!, color, view, fall); materials.set(key, material); }
+      return material;
+    };
     for (const prop of preset.props) {
       if (field && prop.solid.combustible) {
-        logMaterial ??= createLogMaterial(this.solver, field, prop.color);
-        this.propGroup.add(createPropMesh(prop.solid, prop.color, 0, undefined, logMaterial));
+        const index = view ? groups.findIndex((group) => prop.solid.tag !== undefined && group.members.includes(prop.solid.tag)) : -1;
+        const fall = index >= 0 ? { kind: 'member' as const, index, group: groups[index] } : undefined;
+        this.propGroup.add(createPropMesh(prop.solid, prop.color, 0, undefined, logMaterial(prop.color, fall)));
       } else this.propGroup.add(createPropMesh(prop.solid, prop.color, prop.emissiveHeat ?? 0, propModel(prop.model)));
+    }
+    if (field && view) {
+      const color = preset.props.find((prop) => prop.solid.combustible)?.color ?? '#7a5a3a';
+      groups.forEach((group, index) => {
+        for (const solid of group.debris) this.propGroup.add(createPropMesh(solid, color, 0, undefined, logMaterial(color, { kind: 'debris', index, group })));
+      });
     }
   }
 
@@ -736,24 +761,40 @@ function modelGeometry(model: PropModel): THREE.BufferGeometry {
   return geometry;
 }
 
+/** C53: how a log takes part in a collapse group. */
+interface LogFall {
+  readonly kind: 'member' | 'debris';
+  readonly index: number;
+  readonly group: CollapseGroup;
+}
+
 /**
- * C52 log surface. Two texel loads (no filtering) just inside the surface:
- * the outer wood cell burns, the next one keeps the char once the outer one
- * is spent. Char tints wood toward charcoal; embers glow where wood is still
- * released, brightest along veins of the solver noise (cracks). No CPU work per frame.
+ * C52 log surface. Two texel loads (no filtering) just inside the surface, at
+ * the rest position: the outer wood cell burns, the next one keeps the char
+ * once the outer one is spent. Char tints wood toward charcoal; embers glow
+ * where wood is still released, brightest along veins of the solver noise.
+ * C53: fragments are cut where both sampled layers are eroded; members of a
+ * fallen group rotate and drop for COLLAPSE_FALL_SECONDS, then vanish, and
+ * debris appears at the end of the fall. No CPU work per frame.
  */
-function createLogMaterial(solver: FlameSolver, field: WoodField, color: string): THREE.MeshStandardNodeMaterial {
+function createLogMaterial(
+  solver: FlameSolver, field: WoodField, color: string, view: CollapseView | null, fall?: LogFall,
+): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   const h = solver.grid.cellSize;
   const { min } = solver.bounds;
   const last = vec3(...field.dims.map((d) => d - 1) as [number, number, number]);
-  const woodAt = (depth: number) => {
-    const p = positionWorld.sub(normalWorld.mul(h * depth));
-    const cell = floor(p.sub(vec3(min.x, min.y, min.z)).div(h)).sub(vec3(...field.offset));
-    return texture3D(field.texture).load(ivec3(cell.clamp(vec3(0), last))).level(float(0));
+  // Rest world position: the fragment varying samples the field where the log stood.
+  const restWorld = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xyz;
+  const rest = varying(restWorld);
+  const cellAt = (depth: number) => {
+    const p = rest.sub(normalWorld.mul(h * depth));
+    return ivec3(floor(p.sub(vec3(min.x, min.y, min.z)).div(h)).sub(vec3(...field.offset)).clamp(vec3(0), last));
   };
-  const outer = woodAt(0.35);
-  const inner = woodAt(1.1);
+  const outerCell = cellAt(0.35);
+  const innerCell = cellAt(1.1);
+  const outer = texture3D(field.texture).load(outerCell).level(float(0));
+  const inner = texture3D(field.texture).load(innerCell).level(float(0));
   const charred = smoothstep(0, 0.8, outer.w.max(inner.w));
   material.colorNode = mix(vec3(...new THREE.Color(color).toArray()), vec3(0.03, 0.026, 0.024), charred);
   // Embers follow the wood actually released (per open face, solidFuel.ts).
@@ -762,5 +803,34 @@ function createLogMaterial(solver: FlameSolver, field: WoodField, color: string)
   const cracks = float(1).sub(smoothstep(0.015, 0.07, vein));
   const glow = smoothstep(0, 0.0025, release).mul(charred).mul(float(0.25).add(cracks.mul(0.75)));
   material.emissiveNode = vec3(1, 0.27, 0.04).mul(glow).mul(0.9);
+  if (!view) return material;
+
+  // Erosion: cut where the outer layer and the one behind it are spent wood.
+  const initAt = (cell: typeof outerCell) => texture3D(field.init).load(cell).level(float(0)).r.greaterThan(0.5);
+  const outerGone = initAt(outerCell).and(outer.x.lessThanEqual(view.erosionThreshold));
+  const innerGone = initAt(innerCell).not().or(inner.x.lessThanEqual(view.erosionThreshold));
+  material.opacityNode = select(outerGone.and(innerGone), float(0), float(1));
+  material.alphaTest = 0.5;
+  if (!fall) return material;
+
+  // Fall (collapse.ts fallProgress): quadratic rotation around the pivot axis plus a drop.
+  const state = texture3D(view.state).load(ivec3(fall.index, 0, 0)).level(float(0));
+  const fallen = state.x.greaterThan(0.5);
+  const t = view.time.sub(state.y).div(COLLAPSE_FALL_SECONDS).clamp(0, 1);
+  const done = fallen.and(t.greaterThanEqual(1));
+  if (fall.kind === 'debris') {
+    material.positionNode = select(done, positionGeometry, vec3(0));
+    return material;
+  }
+  const { pivot, axis, angle, drop } = fall.group;
+  const length = Math.hypot(...axis) || 1;
+  const k = vec3(axis[0] / length, axis[1] / length, axis[2] / length);
+  const progress = t.mul(t);
+  const theta = progress.mul(angle);
+  const v = restWorld.sub(vec3(...pivot));
+  const rotated = v.mul(cos(theta)).add(cross(k, v).mul(sin(theta))).add(k.mul(k.dot(v)).mul(float(1).sub(cos(theta))))
+    .add(vec3(...pivot)).sub(vec3(0, progress.mul(drop), 0));
+  const moved = modelWorldMatrixInverse.mul(vec4(select(fallen, rotated, restWorld), 1)).xyz;
+  material.positionNode = select(done, vec3(0), moved);
   return material;
 }

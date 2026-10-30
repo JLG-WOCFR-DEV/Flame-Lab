@@ -12,6 +12,7 @@ import type { BoundaryFlags } from './sim/multigrid.ts';
 import type { SolidShape } from './sim/solids.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { SolidFuelParams } from './sim/solidFuel.ts';
+import type { CollapseGroup } from './sim/collapse.ts';
 
 export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane';
 /** C55: authored visual meshes for capsule props (src/core/props). */
@@ -38,6 +39,8 @@ export interface FlamePreset {
   readonly lightGain: number;
   /** C52 wood reserve of the combustible solids; TSL only, outside wasm parity. */
   readonly solidFuel?: Partial<SolidFuelParams>;
+  /** C53 groups that fall when their supports burn (tags of `solids`); needs solidFuel. */
+  readonly collapse?: readonly CollapseGroup[];
 }
 
 const OPEN: BoundaryFlags = { topOpen: 1, sidesOpen: 1 };
@@ -58,17 +61,19 @@ const LOG = 0.05;
  * (Ø 10 cm, ends crossing at the corners), a door in the front wall, a side
  * window, two gables, a roof of Ø 8 cm poles and a stone base that never burns.
  * A small log pile against the front wall is the ignition source.
+ * C53 tags name the logs used by the collapse groups (cabinCollapse).
  */
 function cabin(): SolidShape[] {
-  const wood = (a: Vec3, b: Vec3, radius = LOG): SolidShape => ({ shape: 'capsule', a, b, radius, combustible: true });
+  const wood = (a: Vec3, b: Vec3, radius = LOG, tag?: string): SolidShape => ({ shape: 'capsule', a, b, radius, combustible: true, tag });
   const shapes: SolidShape[] = [{ shape: 'box', a: [0, 0.025, 0], b: [0.55, 0.025, 0.45], radius: 0 }];
   const xEnd = 0.51, zEnd = 0.41;
   for (let i = 0; i < 6; i += 1) {
     const y = 0.1 + 0.1 * i;
     // Front wall (z = +0.4): door between x = ±0.15 up to the fourth log.
-    if (i < 4) shapes.push(wood([-xEnd, y, 0.4], [-0.2, y, 0.4]), wood([0.2, y, 0.4], [xEnd, y, 0.4]));
-    else shapes.push(wood([-xEnd, y, 0.4], [xEnd, y, 0.4]));
-    shapes.push(wood([-xEnd, y, -0.4], [xEnd, y, -0.4]));
+    const jamb = i >= 2 ? 'jambage' : undefined;
+    if (i < 4) shapes.push(wood([-xEnd, y, 0.4], [-0.2, y, 0.4], LOG, jamb), wood([0.2, y, 0.4], [xEnd, y, 0.4], LOG, jamb));
+    else shapes.push(wood([-xEnd, y, 0.4], [xEnd, y, 0.4], LOG, i === 4 ? 'linteau' : 'sabliere-avant'));
+    shapes.push(wood([-xEnd, y, -0.4], [xEnd, y, -0.4], LOG, i === 5 ? 'sabliere-arriere' : undefined));
     const yz = y + 0.05;
     shapes.push(wood([-0.5, yz, -zEnd], [-0.5, yz, zEnd]));
     // Right wall (x = +0.5): window between z = ±0.12 on the third and fourth logs.
@@ -76,18 +81,18 @@ function cabin(): SolidShape[] {
     else shapes.push(wood([0.5, yz, -zEnd], [0.5, yz, zEnd]));
   }
   // Gables under the two roof pans.
-  for (const [y, half] of [[0.75, 0.31], [0.85, 0.165]] as const) {
-    shapes.push(wood([-0.5, y, -half], [-0.5, y, half]), wood([0.5, y, -half], [0.5, y, half]));
+  for (const [y, half, tag] of [[0.75, 0.31, 'pignon-bas'], [0.85, 0.165, 'pignon-haut']] as const) {
+    shapes.push(wood([-0.5, y, -half], [-0.5, y, half], LOG, tag), wood([0.5, y, -half], [0.5, y, half], LOG, tag));
   }
   // Roof pans: poles along x from the eaves (z = ±0.55, y = 0.6) to the ridge.
   for (const side of [1, -1]) {
     for (let k = 0; k < 9; k += 1) {
       const t = k / 9;
       const z = side * (0.55 - 0.55 * t), y = 0.6 + 0.4 * t;
-      shapes.push(wood([-0.58, y, z], [0.58, y, z], 0.04));
+      shapes.push(wood([-0.58, y, z], [0.58, y, z], 0.04, side > 0 ? 'toit-avant' : 'toit-arriere'));
     }
   }
-  shapes.push(wood([-0.58, 1.0, 0], [0.58, 1.0, 0], 0.045));
+  shapes.push(wood([-0.58, 1.0, 0], [0.58, 1.0, 0], 0.045, 'faitage'));
   // Ignition pile against the front wall, left of the door.
   shapes.push(
     wood([-0.44, 0.04, 0.52], [-0.22, 0.04, 0.52], 0.035),
@@ -95,6 +100,28 @@ function cabin(): SolidShape[] {
     wood([-0.3, 0.1, 0.5], [-0.35, 0.1, 0.63], 0.03),
   );
   return shapes;
+}
+
+/**
+ * C53 collapse groups of the cabin. A group falls when the solid wood left in
+ * its supports drops below 35 % of the initial wood; the lintel takes the front
+ * top log with it, which then removes support from the front pan (cascade).
+ * Debris: latent logs on the floor, solid and pre-heated once fallen.
+ */
+function cabinCollapse(): CollapseGroup[] {
+  const debris = (a: Vec3, b: Vec3, radius = 0.04): SolidShape => ({ shape: 'capsule', a, b, radius, combustible: true });
+  const pan = (side: 1 | -1) => [0.12, 0.2, 0.28].map((z) => debris([-0.4, 0.09, side * z], [0.4, 0.09, side * z]));
+  return [
+    { id: 'toit-avant', members: ['toit-avant'], supports: ['sabliere-avant', 'pignon-bas', 'pignon-haut'], threshold: 0.35,
+      pivot: [0, 0.6, 0.55], axis: [-1, 0, 0], angle: Math.PI / 2, drop: 0.05, debris: pan(1) },
+    { id: 'toit-arriere', members: ['toit-arriere'], supports: ['sabliere-arriere', 'pignon-bas', 'pignon-haut'], threshold: 0.35,
+      pivot: [0, 0.6, -0.55], axis: [1, 0, 0], angle: Math.PI / 2, drop: 0.05, debris: pan(-1) },
+    { id: 'faitage', members: ['faitage'], supports: ['pignon-haut'], threshold: 0.35,
+      pivot: [0, 1, 0], axis: [1, 0, 0], angle: 0, drop: 0.9, debris: [debris([-0.42, 0.095, 0], [0.42, 0.095, 0], 0.045)] },
+    { id: 'linteau', members: ['linteau', 'sabliere-avant'], supports: ['jambage'], threshold: 0.35,
+      pivot: [0, 0.55, 0.4], axis: [0, 0, 1], angle: 0.3, drop: 0.45,
+      debris: [debris([-0.1, 0.085, 0.4], [0.1, 0.085, 0.4], 0.035), debris([-0.1, 0.085, 0.52], [0.3, 0.085, 0.52], 0.04)] },
+  ];
 }
 
 export const PRESETS: readonly FlamePreset[] = [
@@ -231,6 +258,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [1.95, 1.15, 2.45], target: [0, 0.55, 0], fov: 42 },
     lightGain: 26,
     solidFuel: {},
+    collapse: cabinCollapse(),
   },
 ];
 

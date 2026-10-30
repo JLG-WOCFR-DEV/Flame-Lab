@@ -27,6 +27,9 @@ import {
   CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, conductionWeight, heatWood, injectWoodCpu, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf, woodInjection,
 } from '../src/core/sim/solidFuel.ts';
 import { brushSignedDistance as solidDistance, createBrush as solidProbe } from '../src/core/sim/emitters.ts';
+import {
+  COLLAPSE_FALL_SECONDS, MAX_COLLAPSE_GROUPS, buildCollapseLayout, debrisHeat, decideCollapse, effectiveSolid, emptyGroupStates, fallProgress, supportSums,
+} from '../src/core/sim/collapse.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import {
   VISCOSITY_DIFFUSION_CAP, confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight,
@@ -388,6 +391,125 @@ for (const [label, dims, flags, solid] of [
   assert.ok(wet.ignited.some((t) => t === Infinity), 'water stops the front');
   // reset() mirror is exact.
   assert.deepEqual(resetWood(dry.box, dry.params, dry.domain.wood), resetWood(dry.box, dry.params));
+}
+
+// --- C53 erosion and collapses ----------------------------------------------
+{
+  // Two posts hold a beam; a log lies latent on the floor as its debris.
+  const grid = { tier: 'S', dims: [16, 24, 8], cellSize: 0.03, worldSize: [0.48, 0.72, 0.24], cellCount: 16 * 24 * 8 };
+  const wood = (a, b, tag, radius = 0.04) => ({ shape: 'capsule', a, b, radius, combustible: true, tag });
+  const solids = [wood([-0.15, 0.05, 0], [-0.15, 0.45, 0], 'post'), wood([0.15, 0.05, 0], [0.15, 0.45, 0], 'post'), wood([-0.18, 0.52, 0], [0.18, 0.52, 0], 'beam')];
+  const group = { id: 'poutre', members: ['beam'], supports: ['post'], threshold: 0.35, pivot: [0, 0.52, 0], axis: [0, 0, 1], angle: 0, drop: 0.4,
+    debris: [wood([-0.15, 0.05, 0.06], [0.15, 0.05, 0.06], undefined, 0.035)] };
+  const layout = buildCollapseLayout(grid, solids, [group], 1);
+  assert.ok(layout && layout.groupCount === 1);
+  const { box, groups } = layout;
+  const cells = box.occupancy.length;
+  let members = 0, supports = 0, debris = 0;
+  for (let i = 0; i < cells; i += 1) { if (groups[i * 4] === 1) members++; if (groups[i * 4 + 1] & 1) supports++; if (groups[i * 4 + 2] === 1) debris++; }
+  assert.ok(members > 0 && supports > 0 && debris > 0, 'members, supports and debris rasterised');
+  assert.ok(layout.initialSupport[0] > 0 && layout.initialSupport[1] === 0);
+  assert.throws(() => buildCollapseLayout(grid, solids, Array.from({ length: MAX_COLLAPSE_GROUPS + 1 }, () => group), 1));
+  // Initial effective solid: the occupancy, debris latent.
+  const w0 = new Float32Array(cells * 4);
+  for (let i = 0; i < cells; i += 1) if (box.occupancy[i] > 127) w0[i * 4] = box.occupancy[i] / 255;
+  let states = emptyGroupStates();
+  const initial = effectiveSolid(grid.dims, layout, w0, states, 0.02);
+  for (let i = 0; i < initial.length; i += 1) assert.equal(initial[i], Math.fround(layout.occupancy[i] / 255));
+  // Supports at 50 %: holds; at 30 %: falls once, at that time, and stays down.
+  const scaled = (k) => { const w = w0.slice(); for (let i = 0; i < cells; i += 1) if ((groups[i * 4 + 1] & 1) !== 0) w[i * 4] *= k; return w; };
+  const sum = (w) => supportSums(w, 4, box, groups, () => true);
+  states = decideCollapse(states, sum(scaled(0.5)), layout, [group], 10);
+  assert.equal(states[0].collapsed, 0);
+  states = decideCollapse(states, sum(scaled(0.3)), layout, [group], 11);
+  assert.deepEqual(states[0], { collapsed: 1, time: 11 });
+  states = decideCollapse(states, sum(w0), layout, [group], 12);
+  assert.deepEqual(states[0], { collapsed: 1, time: 11 }, 'monotone: a fallen group never rises');
+  for (let g = 1; g < MAX_COLLAPSE_GROUPS; g += 1) assert.equal(states[g].collapsed, 0, 'groups without supports never fall');
+  // After the fall: the beam leaves the solid, the debris enters it.
+  const fallen = effectiveSolid(grid.dims, layout, w0, states, 0.02);
+  const [nx, ny] = grid.dims;
+  for (let b = 0; b < cells; b += 1) {
+    const x = b % box.dims[0] + box.offset[0], y = Math.floor(b / box.dims[0]) % box.dims[1] + box.offset[1], z = Math.floor(b / (box.dims[0] * box.dims[1])) + box.offset[2];
+    const g = x + nx * (y + ny * z);
+    if (groups[b * 4] === 1) assert.equal(fallen[g], 0);
+    if (groups[b * 4 + 2] === 1) assert.ok(fallen[g] > 0.5);
+  }
+  // Erosion: a spent wood cell leaves the solid; stone (non-wood) never does.
+  const spent = w0.slice();
+  const post = [...Array(cells).keys()].find((i) => (groups[i * 4 + 1] & 1) && box.occupancy[i] > 127);
+  spent[post * 4] = 0.01;
+  const eroded = effectiveSolid(grid.dims, layout, spent, emptyGroupStates(), 0.02);
+  assert.equal(eroded.reduce((n, v, i) => n + (v !== initial[i] ? 1 : 0), 0), 1, 'exactly the spent cell erodes');
+  // Reset restores the initial solid.
+  assert.deepEqual(effectiveSolid(grid.dims, layout, w0, emptyGroupStates(), 0.02), initial);
+  // Fall progress and debris heat.
+  assert.equal(fallProgress(11, states[0]), 0);
+  assert.equal(fallProgress(11 + COLLAPSE_FALL_SECONDS, states[0]), 1);
+  assert.equal(fallProgress(20, { collapsed: 0, time: 0 }), 0);
+  assert.equal(debrisHeat(11, 11, 12), 1);
+  assert.ok(debrisHeat(23, 11, 12) < 0.37 && debrisHeat(23, 11, 12) > 0.36);
+}
+{
+  // Mirror: a wood wall burns and hollows; eroded cells leave the solid at
+  // ticks, which opens new faces deeper in the wood. Debris of a fallen group
+  // keeps a heat floor while outside the solid, and never emits.
+  const dims = [5, 20, 6], [nx, ny, nz] = dims, h = 0.03;
+  const idx = (x, y, z) => x + nx * (y + ny * z);
+  const occupancy = new Uint8Array(nx * ny * nz), wood = new Uint8Array(nx * ny * nz);
+  for (let y = 0; y < 14; y += 1) for (const z of [2, 3]) { occupancy[idx(2, y, z)] = 255; wood[idx(2, y, z)] = 255; }
+  const box = woodBoxOf(dims, wood);
+  const layout = { occupancy, box, groups: new Uint8Array(box.occupancy.length * 4), initialSupport: new Float32Array(MAX_COLLAPSE_GROUPS), groupCount: 0 };
+  const params = { ...DEFAULT_SOLID_FUEL };
+  const solid = new Uint8Array(nx * ny * nz);
+  const domain = { dims, h, solid, heat: new Float32Array(nx * ny * nz), fuel: new Float32Array(nx * ny * nz), box, wood: resetWood(box, params) };
+  const w0 = domain.wood.reduce((s, v, i) => (i % 4 === 0 ? s + v : s), 0);
+  const tick = () => { const e = effectiveSolid(dims, layout, domain.wood, emptyGroupStates(), params.erosionThreshold); for (let i = 0; i < e.length; i += 1) solid[i] = e[i] > 0.5 ? 1 : 0; };
+  tick();
+  const soot = new Float32Array(nx * ny * nz);
+  const context = { time: 0, debrisFall: () => -1 };
+  let injected = 0, erodedBefore = 0, innerEmitted = false;
+  const erodedCount = () => { let n = 0; for (let i = 0; i < solid.length; i += 1) if (wood[i] && !solid[i]) n++; return n; };
+  for (let step = 0; step < 60 * 400; step += 1) {
+    const t = step * dt;
+    context.time = t;
+    if (step > 0 && step % Math.round(params.erosionInterval / dt) === 0) {
+      tick();
+      const n = erodedCount();
+      assert.ok(n >= erodedBefore, 'erosion is monotone');
+      erodedBefore = n;
+    }
+    if (t < 4) domain.heat[idx(2, 0, 4)] = 1.2;
+    stepWoodCpu(domain, params, dt, () => 1, context);
+    injected += injectWoodCpu(domain, params, dt);
+    // The back column (z = 2) only opens once the front one (z = 3) erodes.
+    const back = ((2 - box.offset[0]) + box.dims[0] * ((6 - box.offset[1]) + box.dims[1] * (2 - box.offset[2]))) * 4;
+    if (domain.wood[back + 2] > 0 && solid[idx(2, 6, 3)] === 0) innerEmitted = true;
+    for (let i = 0; i < domain.heat.length; i += 1) {
+      if (solid[i]) continue;
+      const r = reactCell({ fuel: domain.fuel[i], heat: domain.heat[i], soot: soot[i], reaction: 0 }, p, dt);
+      domain.fuel[i] = r.fuel; domain.heat[i] = r.heat; soot[i] = r.soot;
+    }
+    const k = Math.min(1, 0.5 * dt / h);
+    for (let y = ny - 1; y > 0; y -= 1) for (let z = 0; z < nz; z += 1) for (let x = 0; x < nx; x += 1) {
+      const i = idx(x, y, z), j = idx(x, y - 1, z);
+      if (solid[i] || solid[j]) continue;
+      domain.heat[i] += k * (domain.heat[j] - domain.heat[i]);
+      domain.fuel[i] += k * (domain.fuel[j] - domain.fuel[i]);
+    }
+  }
+  const w1 = domain.wood.reduce((s, v, i) => (i % 4 === 0 ? s + v : s), 0);
+  assert.ok(erodedBefore > 14, `the wall hollows (${erodedBefore} eroded cells)`);
+  assert.ok(innerEmitted, 'eroded front cells expose the wood behind');
+  assert.ok(injected <= DEFAULT_SOLID_FUEL.fuelYield * w0 * (1 + 1e-5), 'fuel still bounded by the initial wood');
+  assert.ok(Math.abs(injected - DEFAULT_SOLID_FUEL.fuelYield * (w0 - w1)) <= 1e-4 * DEFAULT_SOLID_FUEL.fuelYield * w0);
+  // Debris outside the solid: heat floor, no emission; spent cells keep their char.
+  const latent = { dims: [3, 3, 3], h, solid: new Uint8Array(27), heat: new Float32Array(27), fuel: new Float32Array(27),
+    box: { offset: [0, 0, 0], dims: [3, 3, 3], occupancy: Uint8Array.from({ length: 27 }, (_, i) => (i === 13 ? 255 : 0)) }, wood: new Float32Array(27 * 4) };
+  latent.wood[13 * 4] = 1; latent.wood[13 * 4 + 3] = 0.4;
+  stepWoodCpu(latent, params, dt, () => 1, { time: 15, debrisFall: () => 11 });
+  assert.ok(Math.abs(latent.wood[13 * 4 + 1] - debrisHeat(15, 11, params.debrisCooling)) < 1e-6);
+  assert.deepEqual([latent.wood[13 * 4], latent.wood[13 * 4 + 2], latent.wood[13 * 4 + 3]], [1, 0, Math.fround(0.4)]);
 }
 
 console.log('core-sim: OK');

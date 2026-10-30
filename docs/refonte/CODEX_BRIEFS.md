@@ -1259,7 +1259,7 @@ Un dépassement se rapporte avec sa cause ; il n'arrête pas le lot.
 - champ de bois en RGBA32F, une perte de bois par pas disparaissant en demi-flottant ;
 - coût mesuré par clôtures de file sur des lots de pas, la trace C17 ne séparant pas les passes ;
 - `src/app/coreHost.ts`, `src/core-app/bench.ts`, les autres exports Rust et leurs fixtures, `scripts/refonte/c52-cabin-browser.mjs` et son script npm ajoutés au périmètre ;
-- `electron/deepLink.mjs` reste interdit : sa liste blanche n'admet pas `cabane`, et `desktop:check` échoue (blocage rapporté) ;
+- `electron/deepLink.mjs` : sa liste blanche n'admettait pas `cabane` (`desktop:check` en échec) ; `'cabane'` y est ajouté le 30/10, sur accord de l'utilisateur (« Oui, l'ajouter ») ;
 - tas d'allumage déplacé contre la façade, l'angle n'allumant pas les rondins en M.
 
 ## Lot C53 — Érosion du bois consumé et effondrements discrets

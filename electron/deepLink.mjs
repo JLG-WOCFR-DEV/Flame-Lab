@@ -4,7 +4,7 @@ export const MAX_DEEP_LINK_LENGTH = 16_384;
 // STUDIO_SCENES, PRESETS and GRID_TIERS; key order defines the canonical query.
 export const DEEP_LINK_QUERY_VALUES = Object.freeze({
   scene: Object.freeze(['piece', 'bougie']),
-  preset: Object.freeze(['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee']),
+  preset: Object.freeze(['bougie', 'bois', 'torche', 'brasier', 'lance', 'fumee', 'cabane']),
   tier: Object.freeze(['S', 'M', 'L', 'XL']),
 });
 

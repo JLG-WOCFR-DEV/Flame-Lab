@@ -3,7 +3,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three/webgpu';
-import { PRESETS } from '../../src/core/presets.ts';
+import { PRESETS as ALL_PRESETS } from '../../src/core/presets.ts';
+import { TSL_ONLY_PRESETS } from '../../src/core/engine/select.ts';
+// C52: TSL-only recipes stay out of the wasm parity exports.
+const PRESETS = ALL_PRESETS.filter((p) => !TSL_ONLY_PRESETS.has(p.id));
 import { DEFAULT_RENDER } from '../../src/core/render/flameShading.ts';
 import { estimateBrushPower } from '../../src/core/sim/emitters.ts';
 import { BUCHE } from '../../src/core/props/buche.ts';

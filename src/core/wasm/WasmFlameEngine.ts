@@ -23,6 +23,7 @@ export const MAX_SUBSTEPS = 2;
 import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, ToolAim } from '../engine/FlameEngine.ts';
 import { loadWasm } from 'virtual:flame-wasm';
 import type { EngineDiagnostics, DiagnosticRange } from '../engine/diagnostics.ts';
+import { assertWasmRecipe } from '../engine/select.ts';
 import type { NativeEngine, NativeSettings } from './bindings.ts';
 import { snapshotProps } from './props.ts';
 
@@ -103,6 +104,7 @@ export class WasmFlameEngine implements FlameEngine {
   static async create(options: FlameCoreOptions): Promise<WasmFlameEngine> {
     if (!('gpu' in navigator)) throw new Error('WebGPU indisponible dans ce navigateur.');
     options.signal?.throwIfAborted();
+    assertWasmRecipe(options.preset ?? 'bois');
     let native: NativeEngine | undefined;
     let core: WasmFlameEngine | undefined;
     const abort = () => core?.dispose();
@@ -315,6 +317,7 @@ export class WasmFlameEngine implements FlameEngine {
 
   /** Rebuild the solver for another recipe (domain size changes). */
   setPreset(id: PresetId): void {
+    assertWasmRecipe(id);
     this.build(getPreset(id), true);
   }
 

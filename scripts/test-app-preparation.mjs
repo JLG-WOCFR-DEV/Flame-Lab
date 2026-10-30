@@ -95,4 +95,15 @@ decodes.at(-1).resolve(); await tick(); paint(); paint();
 assert.equal(animations.at(-1).playState, 'paused');
 reduced.hide(); assert.equal(reduced.element.dataset.state, 'hidden', 'reduced motion skips the fade');
 reduced.dispose();
-console.log('[app:preparation] PASS · atlas contract, 48 frames, decode/two-rAF, reduced motion, visibility, stale decode/fade, missing image and idempotent disposal (CPU doubles).');
+// C52: the cabin has no generated preview yet; preparation shows none and never waits for one.
+assert.equal(PREVIEW_ATLAS.cabane, undefined);
+const decodesBefore = decodes.length;
+const cabin = createPreparationPreview(parent, 'cabane');
+assert.equal(cabin.element.dataset.state, 'unavailable');
+assert.equal(decodes.length, decodesBefore, 'no image request without an atlas');
+await cabin.painted;
+cabin.show('bois'); assert.equal(cabin.element.dataset.state, 'loading', 'a later recipe with an atlas still loads');
+cabin.show('cabane'); decodes.at(-1).resolve(); await tick(); paint(); paint();
+assert.equal(cabin.element.dataset.state, 'unavailable', 'a stale atlas decode cannot reveal the cabin');
+cabin.dispose();
+console.log('[app:preparation] PASS · atlas contract, 48 frames, decode/two-rAF, reduced motion, visibility, stale decode/fade, missing image, recipe without preview and idempotent disposal (CPU doubles).');

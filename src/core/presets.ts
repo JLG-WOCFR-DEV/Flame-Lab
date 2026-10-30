@@ -11,8 +11,9 @@ import type { FlowParams } from './sim/FlameSolver.ts';
 import type { BoundaryFlags } from './sim/multigrid.ts';
 import type { SolidShape } from './sim/solids.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
+import type { SolidFuelParams } from './sim/solidFuel.ts';
 
-export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee';
+export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane';
 /** C55: authored visual meshes for capsule props (src/core/props). */
 export type PropModelId = 'buche';
 
@@ -35,6 +36,8 @@ export interface FlamePreset {
   readonly camera: { position: Vec3; target: Vec3; fov: number };
   /** Scene light power per unit emitted fuel (CPU estimate, no readback). */
   readonly lightGain: number;
+  /** C52 wood reserve of the combustible solids; TSL only, outside wasm parity. */
+  readonly solidFuel?: Partial<SolidFuelParams>;
 }
 
 const OPEN: BoundaryFlags = { topOpen: 1, sidesOpen: 1 };
@@ -45,6 +48,53 @@ function logs(): SolidShape[] {
     { shape: 'capsule', a: [-0.28, 0.07, 0.16], b: [0.32, 0.07, -0.12], radius: 0.065 },
     { shape: 'capsule', a: [-0.05, 0.18, -0.3], b: [0.04, 0.17, 0.28], radius: 0.06 },
   ];
+}
+
+
+const LOG = 0.05;
+
+/**
+ * C52 log cabin, 1.0 × 0.8 m footprint, ridge at 1.0 m: interleaved wall logs
+ * (Ø 10 cm, ends crossing at the corners), a door in the front wall, a side
+ * window, two gables, a roof of Ø 8 cm poles and a stone base that never burns.
+ * A small log pile against the front wall is the ignition source.
+ */
+function cabin(): SolidShape[] {
+  const wood = (a: Vec3, b: Vec3, radius = LOG): SolidShape => ({ shape: 'capsule', a, b, radius, combustible: true });
+  const shapes: SolidShape[] = [{ shape: 'box', a: [0, 0.025, 0], b: [0.55, 0.025, 0.45], radius: 0 }];
+  const xEnd = 0.51, zEnd = 0.41;
+  for (let i = 0; i < 6; i += 1) {
+    const y = 0.1 + 0.1 * i;
+    // Front wall (z = +0.4): door between x = ±0.15 up to the fourth log.
+    if (i < 4) shapes.push(wood([-xEnd, y, 0.4], [-0.2, y, 0.4]), wood([0.2, y, 0.4], [xEnd, y, 0.4]));
+    else shapes.push(wood([-xEnd, y, 0.4], [xEnd, y, 0.4]));
+    shapes.push(wood([-xEnd, y, -0.4], [xEnd, y, -0.4]));
+    const yz = y + 0.05;
+    shapes.push(wood([-0.5, yz, -zEnd], [-0.5, yz, zEnd]));
+    // Right wall (x = +0.5): window between z = ±0.12 on the third and fourth logs.
+    if (i === 2 || i === 3) shapes.push(wood([0.5, yz, -zEnd], [0.5, yz, -0.17]), wood([0.5, yz, 0.17], [0.5, yz, zEnd]));
+    else shapes.push(wood([0.5, yz, -zEnd], [0.5, yz, zEnd]));
+  }
+  // Gables under the two roof pans.
+  for (const [y, half] of [[0.75, 0.31], [0.85, 0.165]] as const) {
+    shapes.push(wood([-0.5, y, -half], [-0.5, y, half]), wood([0.5, y, -half], [0.5, y, half]));
+  }
+  // Roof pans: poles along x from the eaves (z = ±0.55, y = 0.6) to the ridge.
+  for (const side of [1, -1]) {
+    for (let k = 0; k < 9; k += 1) {
+      const t = k / 9;
+      const z = side * (0.55 - 0.55 * t), y = 0.6 + 0.4 * t;
+      shapes.push(wood([-0.58, y, z], [0.58, y, z], 0.04));
+    }
+  }
+  shapes.push(wood([-0.58, 1.0, 0], [0.58, 1.0, 0], 0.045));
+  // Ignition pile against the front wall, left of the door.
+  shapes.push(
+    wood([-0.44, 0.04, 0.52], [-0.22, 0.04, 0.52], 0.035),
+    wood([-0.42, 0.04, 0.59], [-0.24, 0.04, 0.59], 0.035),
+    wood([-0.3, 0.1, 0.5], [-0.35, 0.1, 0.63], 0.03),
+  );
+  return shapes;
 }
 
 export const PRESETS: readonly FlamePreset[] = [
@@ -160,6 +210,27 @@ export const PRESETS: readonly FlamePreset[] = [
     props: [],
     camera: { position: [2.8, 1.6, 3.6], target: [0, 1.15, 0], fov: 44 },
     lightGain: 10,
+  },
+  {
+    id: 'cabane',
+    label: 'Cabane',
+    description: 'Cabane en rondins : le feu gagne les murs puis le toit, le bois noircit.',
+    // C52: 2.68 cm cells in M; the logs span 3–4 cells. Visual spread only.
+    worldHeight: 3,
+    aspect: [2, 3, 2],
+    boundary: OPEN,
+    combustion: { burnRate: 14, heatRelease: 2.2, sootYield: 0.45, sootDissipation: 0.6, linearCooling: 3, radiativeCooling: 1.2, fuelDissipation: 1 },
+    flow: {
+      buoyancy: 7, turbulence: 7, vorticity: 0.4, turbulenceScale: 3, drag: 0.8, sootWeight: 0.2,
+      confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05,
+    },
+    render: { exposure: 1.6, sootExtinction: 12, smokeAlbedo: 0.5, ambientColor: [0.03, 0.032, 0.04], renderScale: 0.5, bloomStrength: 0.45, bloomThreshold: 0.8 },
+    brushes: [createBrush('allumage', { kind: 'fuel', shape: 'sphere', a: [-0.32, 0.07, 0.55], radius: 0.08, softness: 0.05, fuelRate: 4, heat: 0.9, flicker: 0.6 })],
+    solids: cabin(),
+    props: cabin().map((solid) => ({ solid, color: solid.combustible ? '#7a5a3a' : '#5d5a55' })),
+    camera: { position: [1.95, 1.15, 2.45], target: [0, 0.55, 0], fov: 42 },
+    lightGain: 26,
+    solidFuel: {},
   },
 ];
 

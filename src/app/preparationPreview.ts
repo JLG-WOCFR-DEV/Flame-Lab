@@ -2,7 +2,8 @@ import type { PresetId } from '../core/presets.ts';
 
 // Generated stills animated into loops (scripts/fixtures/preparation-atlases.json):
 // illustrative visual previews, not snapshots of the Core simulation.
-export const PREVIEW_ATLAS: Readonly<Record<PresetId, string>> = {
+// C52: the cabin has no preview yet; its preparation shows none.
+export const PREVIEW_ATLAS: Readonly<Partial<Record<PresetId, string>>> = {
   bougie: 'bougie', bois: 'bois', torche: 'torche', brasier: 'brasier',
   lance: 'lance', fumee: 'fumee',
 };
@@ -86,6 +87,13 @@ export function createPreparationPreview(parent: HTMLElement, preset: PresetId, 
     element.style.visibility = 'visible';
     element.dataset.state = 'loading';
     element.dataset.preset = id;
+    sprite.style.visibility = 'hidden';
+    if (!PREVIEW_ATLAS[id]) {
+      image.removeAttribute('src');
+      element.dataset.state = 'unavailable';
+      resolvePaint();
+      return;
+    }
     image.src = `${import.meta.env?.BASE_URL ?? '/'}effect-library/${PREVIEW_ATLAS[id]}-atlas.webp`;
     // Hide the previous recipe until the new atlas is decoded.
     sprite.style.visibility = 'hidden';

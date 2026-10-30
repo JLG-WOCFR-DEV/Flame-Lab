@@ -4,7 +4,7 @@ import { ENGINE_PREFERENCE, selectEngine } from '../core/engine/select.ts';
 /** Select before creating either device. The wasm binding stays behind import(). */
 export async function createStudioEngine(options: FlameCoreOptions): Promise<FlameEngine> {
   options.signal?.throwIfAborted();
-  const engine = selectEngine(location.search, import.meta.env.DEV, () => localStorage.getItem(ENGINE_PREFERENCE));
+  const engine = selectEngine(location.search, import.meta.env.DEV, () => localStorage.getItem(ENGINE_PREFERENCE), options.preset ?? 'bois');
   const factory = engine === 'wasm'
     ? (await import('../core/wasm/WasmFlameEngine.ts')).WasmFlameEngine
     : (await import('../core/FlameCore.ts')).FlameCore;

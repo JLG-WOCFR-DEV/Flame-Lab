@@ -31,7 +31,7 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-Au 28 octobre, `refonte/p0-socle` intègre C1–C32, C34, C37–C51, C54–C58 et
+Au 30 octobre, `refonte/p0-socle` intègre C1–C32, C34, C37–C52, C54–C58 et
 R1–R8 ([état machine](../project-status.json)). C1–C28 et R1–R8 étaient intégrés
 au 20 octobre ; C1–C18 et R1–R8 formaient la base de C19. Chaque ligne conserve
 la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.
@@ -101,6 +101,7 @@ Chrome indiquée dans chaque journal.
 - [C49](refonte/journal/C49.md) — Porte de vorticité A appliquée au Bois : croissance tardive corrigée, références renouvelées.
 - [C50](refonte/journal/C50.md) — Critère de parité amendé par l'utilisateur : parité PASS ; GPU mesuré sous charge en échec (Bois 1,056, Brasier 1,034).
 - [C51](refonte/journal/C51.md) — Raymarch WGSL borné à la boîte projetée, image identique au bit près : GPU 4/6, en échec (Bois 1,042, Brasier 1,039).
+- [C52](refonte/journal/C52.md) — Combustible solide sur une cabane en rondins (TSL seul) : la cabane brûle de proche en proche, six recettes identiques au bit près ; look non jugé.
 - [C54](refonte/journal/C54.md) — Profil isolé des passes de rendu dans Chrome : les passes isolées n'expliquent pas l'écart de l'image complète.
 - [C55](refonte/journal/C55.md) — Bûches du Feu de bois modélisées dans Blender : contrôle final 6/6 PASS ; deux variantes d'image Chrome 156 inexpliquées.
 - [C56](refonte/journal/C56.md) — Profil de l'image complète et modes de soumission wasm : aucun gain robuste ; `base` reste le mode normal.

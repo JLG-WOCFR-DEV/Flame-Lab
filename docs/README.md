@@ -31,7 +31,7 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-Au 30 octobre, `refonte/p0-socle` intègre C1–C32, C34, C37–C52, C54–C58 et
+Au 30 octobre, `refonte/p0-socle` intègre C1–C32, C34, C37–C58 et
 R1–R8 ([état machine](../project-status.json)). C1–C28 et R1–R8 étaient intégrés
 au 20 octobre ; C1–C18 et R1–R8 formaient la base de C19. Chaque ligne conserve
 la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.
@@ -102,6 +102,7 @@ Chrome indiquée dans chaque journal.
 - [C50](refonte/journal/C50.md) — Critère de parité amendé par l'utilisateur : parité PASS ; GPU mesuré sous charge en échec (Bois 1,056, Brasier 1,034).
 - [C51](refonte/journal/C51.md) — Raymarch WGSL borné à la boîte projetée, image identique au bit près : GPU 4/6, en échec (Bois 1,042, Brasier 1,039).
 - [C52](refonte/journal/C52.md) — Combustible solide sur une cabane en rondins (TSL seul) : la cabane brûle de proche en proche, six recettes identiques au bit près ; look non jugé.
+- [C53](refonte/journal/C53.md) — Érosion du bois et effondrements discrets de la cabane (TSL seul) : quatre chutes en cascade décidées sur le GPU, tick conforme au miroir CPU ; look non jugé.
 - [C54](refonte/journal/C54.md) — Profil isolé des passes de rendu dans Chrome : les passes isolées n'expliquent pas l'écart de l'image complète.
 - [C55](refonte/journal/C55.md) — Bûches du Feu de bois modélisées dans Blender : contrôle final 6/6 PASS ; deux variantes d'image Chrome 156 inexpliquées.
 - [C56](refonte/journal/C56.md) — Profil de l'image complète et modes de soumission wasm : aucun gain robuste ; `base` reste le mode normal.
@@ -116,8 +117,6 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C33 — Couplage feu + eau sur un même GPU : abandonné.
 - C35 — CI GitHub Actions : annulé le 24 octobre, les contrôles restent locaux.
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
-- C52 — Cabane fixe et combustible solide : branche `refonte/C52`, non fusionnée.
-- C53 — Érosion et effondrements : brief, non intégré.
 - C59 — Porte C44 vivante sur l'arbre C51 sous Chrome 156 : brief, sans résultat.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

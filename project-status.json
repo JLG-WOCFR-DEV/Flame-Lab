@@ -25,8 +25,7 @@
       "integratedLots": [
         "C1-C32",
         "C34",
-        "C37-C52",
-        "C54-C58",
+        "C37-C58",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -167,8 +166,6 @@
         "C33": "abandoned",
         "C35": "cancelled 2026-10-24: no GitHub Actions; checks stay local",
         "C36": "brief only: npm run e2e not delivered",
-        "C52": "branch refonte/C52 (fixed cabin, solid fuel), not merged",
-        "C53": "brief only (erosion and collapses), not integrated",
         "C59": "brief only, no result"
       },
       "knownIssues": [

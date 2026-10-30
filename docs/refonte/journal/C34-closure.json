@@ -141,6 +141,7 @@
     "src/core/render/flameShading.ts",
     "src/core/render/temporalBlend.ts",
     "src/core/sim/FlameSolver.ts",
+    "src/core/sim/collapse.ts",
     "src/core/sim/combustion.ts",
     "src/core/sim/emitters.ts",
     "src/core/sim/gridSpec.ts",

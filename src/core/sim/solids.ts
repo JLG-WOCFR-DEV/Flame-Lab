@@ -13,6 +13,8 @@ export interface SolidShape {
   readonly radius: number;
   /** C52: wood reserve that heats, burns and chars (solidFuel.ts). */
   readonly combustible?: boolean;
+  /** C53: name used by collapse groups (members, supports). */
+  readonly tag?: string;
 }
 
 /**

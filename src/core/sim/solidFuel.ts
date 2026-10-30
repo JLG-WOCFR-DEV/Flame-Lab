@@ -53,6 +53,12 @@ export interface SolidFuelParams {
   /** Ember heat floor of fluid cells next to burning wood, reached at Σe = emberRate. */
   emberHeat: number;
   emberRate: number;
+  /** C53: wood at or below which a cell leaves the effective solid. */
+  erosionThreshold: number;
+  /** C53: simulated seconds between two erosion/collapse ticks. */
+  erosionInterval: number;
+  /** C53: cooling time (s) of the heat floor of fallen debris. */
+  debrisCooling: number;
 }
 
 export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
@@ -70,6 +76,9 @@ export const DEFAULT_SOLID_FUEL: SolidFuelParams = {
   charRate: 0.25,
   emberHeat: 0.9,
   emberRate: 0.001,
+  erosionThreshold: 0.02,
+  erosionInterval: 1,
+  debrisCooling: 12,
 };
 
 export interface WoodCell {
@@ -183,20 +192,40 @@ export function resetWood(box: WoodBox, params: SolidFuelParams, out = new Float
 }
 
 /**
+ * C53 erosion/collapse context of the CPU step: wood only counts while its
+ * cell is solid; a wood cell outside the solid keeps its wood and char, emits
+ * nothing, and fallen debris (`debrisFall` ≥ 0) keeps a decaying heat floor.
+ */
+export interface WoodCollapseContext {
+  readonly time: number;
+  /** Fall time of the debris group of a box cell, or −1 (no debris, or not fallen). */
+  readonly debrisFall: (bx: number, by: number, bz: number) => number;
+}
+
+/**
  * One `core/pyrolysis` + `core/wood-copy` step on the CPU. `quench(x, y, z)`
  * returns the brush quench factor of a grid cell (1 without water).
  */
 export function stepWoodCpu(
   domain: SolidFuelDomain, params: SolidFuelParams, dt: number,
   quench: (x: number, y: number, z: number) => number = () => 1,
+  collapse?: WoodCollapseContext,
 ): void {
   const [nx, ny, nz] = domain.dims;
   const { offset, dims: bd, occupancy } = domain.box;
   const prev = domain.wood.slice();
+  const solidAt = (x: number, y: number, z: number) => domain.solid[(x + offset[0]) + nx * ((y + offset[1]) + ny * (z + offset[2]))] !== 0;
   const isWood = (x: number, y: number, z: number) => x >= 0 && y >= 0 && z >= 0 && x < bd[0] && y < bd[1] && z < bd[2]
-    && occupancy[x + bd[0] * (y + bd[1] * z)] > 127;
+    && occupancy[x + bd[0] * (y + bd[1] * z)] > 127 && (!collapse || solidAt(x, y, z));
   for (let bz = 0; bz < bd[2]; bz += 1) for (let by = 0; by < bd[1]; by += 1) for (let bx = 0; bx < bd[0]; bx += 1) {
     const i = bx + bd[0] * (by + bd[1] * bz);
+    if (collapse && occupancy[i] > 127 && !solidAt(bx, by, bz)) {
+      const fall = collapse.debrisFall(bx, by, bz);
+      const floor = fall >= 0 ? Math.exp(-Math.max(0, collapse.time - fall) / Math.max(params.debrisCooling, 1e-6)) : 0;
+      domain.wood[i * 4 + 1] = Math.max(prev[i * 4 + 1], floor);
+      domain.wood[i * 4 + 2] = 0;
+      continue;
+    }
     if (!isWood(bx, by, bz)) { domain.wood.fill(0, i * 4, i * 4 + 4); continue; }
     const gx = bx + offset[0], gy = by + offset[1], gz = bz + offset[2];
     let neighbourHeat = 0, fluidFaces = 0, laplacian = 0;

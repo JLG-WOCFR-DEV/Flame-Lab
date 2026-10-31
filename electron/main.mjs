@@ -277,6 +277,10 @@ function studioMenuTemplate() {
           label: 'Ouvrir le studio',
           click: () => openAppEntry('index.html'),
         },
+        {
+          label: 'Ouvrir la flamme 2D',
+          click: () => openAppEntry('flamme2d.html'),
+        },
         { type: 'separator' },
         {
           label: 'Réinitialiser le studio…',

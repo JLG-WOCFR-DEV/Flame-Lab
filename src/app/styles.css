@@ -50,6 +50,10 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .tier-control select { min-height: 44px; padding: 0 28px 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .expert-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 8px; font-size: 12px; }
 .studio-audio { display: flex; align-items: center; gap: 8px; }
+.mode-switch { display: flex; gap: 2px; padding: 3px; border-radius: 8px; }
+.mode-switch a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 36px; border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 600; text-decoration: none; }
+.mode-switch a:hover { color: var(--text); background: rgb(255 255 255 / 6%); }
+.mode-switch a[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
 .sound-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: 12px; white-space: nowrap; }
 .sound-volume { width: 64px; min-height: 44px; margin: 0; accent-color: var(--accent); }
 @media (min-width: 641px) and (max-width: 900px) {
@@ -144,6 +148,7 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
   .studio-header { inset: max(12px, env(safe-area-inset-top)) 16px auto; gap: 8px; }
   .wordmark { font-size: 19px; gap: 7px; }
   .alpha-label, .tier-control > span { display: none; }
+  .wordmark > span { display: none; }
   .header-controls { gap: 8px; }
   .tier-control select { max-width: 106px; padding: 0 4px; font-size: 11px; }
   .expert-trigger { width: 44px; padding: 0; }

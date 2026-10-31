@@ -113,7 +113,7 @@ async function main() {
   }
   assert(actionBarSource.includes('useDesktopCommands('), 'Studio must subscribe to desktop menu commands');
   assert(!mainSource.includes('legacyMenuTemplate') && !mainSource.includes('Ouvrir le labo legacy'), 'Legacy menu must be absent');
-  assert(viteSource.includes("input: { index: 'index.html', core: 'core.html', next: 'next.html' }"), 'Only root-relative v2 entries may be built');
+  assert(viteSource.includes("input: { index: 'index.html', core: 'core.html', next: 'next.html', flamme2d: 'flamme2d.html' }"), 'Only root-relative v2 entries may be built');
 
   console.log('[desktop:check] secure protocol, validated desktop deep links, sandboxed renderer, WebGPU and macOS packaging contracts verified.');
 }

@@ -29,6 +29,7 @@ assert.deepEqual(Object.keys(status.backends), ['FlameCoreV2']);
 assert.equal(status.backends.FlameCoreV2.entry, 'index.html');
 assert.equal(status.backends.FlameCoreV2.bench, 'core.html');
 assert.equal(status.backends.FlameCoreV2.shareAlias, 'next.html');
+assert.equal(status.backends.FlameCoreV2.planar2dEntry, 'flamme2d.html');
 assert.equal(status.backends.FlameCoreV2.perFrameReadback, false);
 assert.equal(status.backends.FlameCoreV2.effects, 'visual');
 assert.equal(status.legacyArchive.tag, 'legacy-final');

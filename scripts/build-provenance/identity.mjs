@@ -9,7 +9,7 @@ export const BUILD_MANIFEST_METHOD = 'flame-lab-build-manifest-v1';
 export const BUILD_IDENTITY_METHOD = 'flame-lab-build-identity-v1';
 export const BUILD_ATTESTATION_METHOD = 'flame-lab-local-build-attestation-v1';
 export const RUNTIME_FINGERPRINT_TARGETS = Object.freeze([
-  'electron', 'index.html', 'core.html', 'next.html', 'package-lock.json', 'package.json', 'src',
+  'electron', 'index.html', 'core.html', 'next.html', 'flamme2d.html', 'package-lock.json', 'package.json', 'src',
   'tsconfig.json', 'vite.config.ts', 'public', 'scripts/build-provenance',
 ]);
 const MAX_FILES = 20_000;

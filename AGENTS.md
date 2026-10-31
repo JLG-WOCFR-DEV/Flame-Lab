@@ -4,6 +4,8 @@
 
 Flame Core v2 est l’unique produit : studio `index.html` (`src/app/main.tsx`),
 banc `core.html`, alias `next.html` conservant query et hash, app Electron.
+La flamme 2D Planar2D du legacy est restaurée telle quelle dans `flamme2d.html`
+(`src/planar2d/`, lot C60) ; elle ne partage ni code ni device avec le cœur.
 Version active : **0.7.0-alpha.1**. Tous les effets sont **visuels**.
 Le legacy est consultable au tag [legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final).
 Il ne fait plus partie des sources, builds ni gates actives (lot C34).

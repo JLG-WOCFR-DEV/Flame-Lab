@@ -108,6 +108,7 @@ Chrome indiquée dans chaque journal.
 - [C56](refonte/journal/C56.md) — Profil de l'image complète et modes de soumission wasm : aucun gain robuste ; `base` reste le mode normal.
 - [C57](refonte/journal/C57.md) — Occupation et provenance du champ : pas d'explication cohérente ; retours du temps simulé wasm à zéro consignés.
 - [C58](refonte/journal/C58.md) — Porte de calme tenue, porte GPU C44 vivante : **en échec 2/6** (Bois 1,064, Torche 1,050, Brasier 1,074, Lance 1,032).
+- [C60](refonte/journal/C60.md) — Flamme 2D Planar2D restaurée du legacy dans `flamme2d.html`, sélecteur 3D / 2D au studio et entrée du menu Electron ; cœur v2 inchangé.
 
 ### Lots non intégrés
 

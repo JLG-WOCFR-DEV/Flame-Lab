@@ -18,6 +18,7 @@
       "entry": "index.html",
       "bench": "core.html",
       "shareAlias": "next.html",
+    "planar2dEntry": "flamme2d.html",
       "compute": "Three.js TSL",
       "effects": "visual",
       "perFrameReadback": false,
@@ -205,6 +206,7 @@
     "historicalEvidence": "docs/refonte/journal/",
     "C34": "docs/refonte/journal/C34.md",
     "C58": "docs/refonte/journal/C58.md",
+    "C60": "docs/refonte/journal/C60.md",
     "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"
   },
   "build": {

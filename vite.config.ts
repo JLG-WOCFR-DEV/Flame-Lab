@@ -14,7 +14,7 @@ export default defineConfig({
     // every studio visit. Other addons follow their actual import boundaries.
     rollupOptions: {
       // Relative to config.root, including when the provenance tests supply a fixture root.
-      input: { index: 'index.html', core: 'core.html', next: 'next.html' },
+      input: { index: 'index.html', core: 'core.html', next: 'next.html', flamme2d: 'flamme2d.html' },
       output: {
         codeSplitting: {
           // Keep the concrete façade separate from shared CPU settings/helpers.

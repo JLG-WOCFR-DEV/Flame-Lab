@@ -107,3 +107,14 @@ dans `Cargo.lock`.
 Sources : [gltf-rs 1.4.1](https://docs.rs/gltf/1.4.1/gltf/),
 [base64 0.22.1](https://docs.rs/base64/0.22.1/base64/),
 [éclairage Three r185](https://github.com/mrdoob/three.js/tree/r185/src/nodes/functions).
+
+## Flamme 2D restaurée — C60
+
+`flamme2d.html` reprend le code Planar2D écrit pour Flame Lab au tag
+[legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final),
+copié sans modification sous `src/planar2d/`. Son panneau de réglages utilise
+**dialkit 1.4.3** (MIT, © 2026 Josh Puckett), qui tire **motion 13.1.1** (MIT,
+© 2024 Motion B.V.), **framer-motion 13.5.1**, **motion-dom 13.5.1**,
+**motion-utils 13.5.0** (MIT) et **tslib 2.8.1** (0BSD). Ces paquets ne sont
+chargés que par la page 2D. Leurs licences complètes sont livrées dans leurs
+paquets npm, et les versions sont verrouillées dans `package-lock.json`.

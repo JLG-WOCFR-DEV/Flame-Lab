@@ -104,6 +104,11 @@ for (const [env, args, expected] of [
   const file = menu.find((item) => item.label === 'Fichier');
   assert.ok(!file.submenu.some((item) => item.label === 'Ouvrir le labo legacy'));
   assert.equal((await packagedProtocol({ url: 'flame-lab://app/legacy.html' })).status, 404);
+  // C60: the 2D page replaces the studio in the same window, then the studio comes back.
+  assert.equal(await packagedProtocol({ url: 'flame-lab://app/flamme2d.html' }),
+    pathToFileURL(resolve('/fixture', 'dist', 'flamme2d.html')).href);
+  file.submenu.find((item) => item.label === 'Ouvrir la flamme 2D').click();
+  assert.equal(new URL(windows[0].url).pathname, '/flamme2d.html');
   file.submenu.find((item) => item.label === 'Ouvrir le studio').click();
   assert.equal(new URL(windows[0].url).pathname, '/index.html');
   assert.equal(windows.length, 1);

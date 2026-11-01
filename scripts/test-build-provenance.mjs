@@ -23,7 +23,7 @@ try {
     await writeFile(join(fixtureRoot, name), '{}');
   }
   await writeFile(join(fixtureRoot, 'vite.config.ts'), '// fixture config identity\n');
-  for (const entry of ['index.html', 'core.html', 'next.html']) {
+  for (const entry of ['index.html', 'core.html', 'next.html', 'flamme2d.html']) {
     await writeFile(join(fixtureRoot, entry), '<script type="module" src="/src/main.js"></script>');
   }
   await writeFile(join(fixtureRoot, 'src/main.js'),
@@ -45,7 +45,7 @@ try {
   const recipe = buildRecipe(await resolveConfig(options, 'build', 'production', 'production'));
   const verify = () => verifyBuildManifest(fixtureRoot, outDir, recipe);
   const manifest = await verify();
-  assert.deepEqual(recipe.entries, ['core.html', 'index.html', 'next.html']);
+  assert.deepEqual(recipe.entries, ['core.html', 'flamme2d.html', 'index.html', 'next.html']);
   for (const entry of recipe.entries) {
     assert.ok(manifest.source.targets.includes(entry));
     assert.ok(manifest.outputs.files.some((file) => file.path === entry));

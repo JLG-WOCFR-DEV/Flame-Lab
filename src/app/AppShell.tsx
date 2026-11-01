@@ -27,6 +27,10 @@ export function AppShell() {
     <header className="studio-header">
       <a className="wordmark" href="./" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
       <div className="header-controls">
+        <nav className="mode-switch surface" aria-label="Mode">
+          <a href="./" aria-current="page">3D</a>
+          <a href="./flamme2d.html">2D</a>
+        </nav>
         <button type="button" className="help-trigger surface" aria-label="Aide clavier" aria-haspopup="dialog" aria-expanded={helpOpen} aria-controls={helpOpen ? 'keyboard-help' : undefined} aria-keyshortcuts="Shift+/" onClick={() => setHelpOpen(true)}>?</button>
         <StudioAudioControl audio={audio} />
         <label className="tier-control"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>

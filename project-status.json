@@ -27,6 +27,7 @@
         "C1-C32",
         "C34",
         "C37-C58",
+        "C60",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",

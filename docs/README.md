@@ -31,7 +31,7 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-Au 30 octobre, `refonte/p0-socle` intègre C1–C32, C34, C37–C58 et
+Au 1er novembre, `refonte/p0-socle` intègre C1–C32, C34, C37–C58, C60 et
 R1–R8 ([état machine](../project-status.json)). C1–C28 et R1–R8 étaient intégrés
 au 20 octobre ; C1–C18 et R1–R8 formaient la base de C19. Chaque ligne conserve
 la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.

@@ -1506,6 +1506,8 @@ C58 seul ne permet pas de les séparer.
 - Attribution entre navigateur et code, recette par recette, avec ses limites.
 - Aucune bascule appliquée.
 
+**Résultat.** [Journal C59](journal/C59.md) : dans le même état de machine, arbres C51 et actuel équivalents à 0,022 près (Bois 1,029 et 1,029, Brasier 1,034 et 1,040) ; le code n'explique pas l'écart et la hausse de C58 ne se reproduit pas. Porte GPU en échec 5/6 sur les deux arbres ; un même arbre varie jusqu'à 0,075 selon l'état de la machine. Aucune bascule.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

@@ -152,7 +152,7 @@
             "machineState": "the same tree moves up to 0.075 between arms across unexplained GPU time plateaus that the calm gate does not see; one campaign does not judge the gate",
             "previous": "C58 2026-10-28: 2/6, Bois 1.064, Torche 1.05, Brasier 1.074, Lance 1.032 under Chrome 156.0.8078.48, not reproduced; C51 2026-10-26: 4/6, Bois 1.042, Brasier 1.039"
           },
-          "next": "No lot yet: add GPU occupancy to the calm gate, then repeat the current arm across machine states",
+          "next": "C61 brief: GPU occupancy in the calm gate, comparable arms, then three campaigns of the current tree; not started",
           "sources": [
             "docs/refonte/journal/C44.md",
             "docs/refonte/journal/C50.md",
@@ -169,7 +169,8 @@
       "lotsNotIntegrated": {
         "C33": "abandoned",
         "C35": "cancelled 2026-10-24: no GitHub Actions; checks stay local",
-        "C36": "brief only: npm run e2e not delivered"
+        "C36": "brief only: npm run e2e not delivered",
+        "C61": "brief only (GPU occupancy in the calm gate, comparable arms), not started"
       },
       "knownIssues": [
         {

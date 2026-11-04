@@ -1508,6 +1508,70 @@ C58 seul ne permet pas de les séparer.
 
 **Résultat.** [Journal C59](journal/C59.md) : dans le même état de machine, arbres C51 et actuel équivalents à 0,022 près (Bois 1,029 et 1,029, Brasier 1,034 et 1,040) ; le code n'explique pas l'écart et la hausse de C58 ne se reproduit pas. Porte GPU en échec 5/6 sur les deux arbres ; un même arbre varie jusqu'à 0,075 selon l'état de la machine. Aucune bascule.
 
+## Lot C61 — Occupation GPU dans la porte de calme et bras comparables
+
+**Accord utilisateur.** Brief demandé en chat après la fusion de C59 (« Oui, rédige-le », sur la question d'ajouter l'occupation GPU à la porte de calme). L'exécution attend un accord séparé.
+
+**Prérequis.** C59 fusionné (`d15c3cc`). Dans le même état de machine, les arbres C51 et actuel sont équivalents à 0,022 près. Mais un même arbre varie jusqu'à 0,075 d'un bras à l'autre, avec des paliers de temps GPU que la porte C58 ne voit pas :
+
+| Recette | C51-1 | Actuel-1 | C51-2 | Actuel-2 |
+| --- | ---: | ---: | ---: | ---: |
+| Bougie, TSL (ms) | 10,59 | 4,52 | 7,04 | 7,03 |
+| Brasier, TSL (ms) | 16,19 | 10,39 | 11,76 | 11,69 |
+
+Un seuil à 3 % ne peut pas être jugé tant que l'état de la machine déplace les ratios de 7 %. La cause de ces paliers n'est pas établie : l'occupation du GPU par d'autres processus est une hypothèse, pas un résultat.
+
+**But.** Voir l'état du GPU pendant une campagne, refuser de comparer deux bras faits dans des états différents, et ne bloquer une page sur l'occupation que si celle-ci explique bien les paliers. Ce lot outille et mesure. Il ne change ni le cœur, ni le rendu, ni les recettes, ni le défaut.
+
+**Source de l'occupation.** `ioreg -r -d 1 -w 0 -c IOAccelerator`, champ `Device Utilization %` de `PerformanceStatistics`. Essayé le 4 novembre sur le Mac M4 : sans `sudo`, environ 29 ms par lecture. Huit lectures à 1 s d'écart donnent de 21 à 80 %, machine occupée par d'autres travaux. Le chiffre couvre tout le GPU, sans attribution par processus, et compte la page mesurée elle-même : il ne sert de porte qu'**avant** une page. `powermetrics` demande `sudo` : exclu.
+
+**Partie A — Relevé, sans effet sur la mesure.**
+- `calm-gate.mjs` : `parseGpuUtilization(text)` pure, et `gpu` ajouté à `sample()`.
+- Champ absent ou `ioreg` en échec : `null`, jamais 0. La campagne continue et le rapport le dit.
+- Chaque relevé d'attente et de page porte `gpu`. Le rapport donne le minimum, la médiane et le maximum avant chaque page.
+- La charge de `ioreg` est vérifiée : au plus une lecture par relevé, soit 29 ms toutes les 5 s pendant une page.
+
+**Partie B — Bras comparables, sans GPU.**
+- Fonction pure `armsGap(a, b)` : plus grand écart relatif des médianes de temps, par recette et par moteur, entre deux `campaign.json`.
+- `node scripts/refonte/compare-arms.mjs <a> <b>` imprime l'écart, le verdict et les ratios appariés côte à côte. Il refuse de conclure sur un écart de ratios quand les bras ne sont pas comparables.
+- Tolérance proposée : **3 %**. Sur les données de C59 : C51-2/Actuel-2 **1,6 %**, Actuel-1/Actuel-2 38 %, C51-1/C51-2 66 %, C51-1/Actuel-1 134 %. Une seule paire comparable soutient ce chiffre : le journal le dit, et la tolérance est revue avec les nouvelles campagnes.
+- Tests sur les quatre `campaign.json` de C59 réduits à des médianes dans `test-calm-gate.mjs`, sans dépendre d'`artifacts/`.
+
+**Partie C — L'occupation explique-t-elle les paliers ?**
+1. **Sonde.** Bougie et Brasier, TSL seul, vingt pages, sur la machine telle qu'elle est, sans seuil GPU. Relever pour chaque page l'occupation juste avant et le temps GPU.
+2. **Si les paliers suivent l'occupation** : fixer le seuil depuis cette sonde et le consigner, puis ajouter `--hold-gpu`, qui exige `--hold-calm`. Avant chaque page, attendre trois lectures consécutives sous le seuil, à 5 s d'écart. Mêmes pauses, même plafond de 12 h. Aucun seuil n'est fixé à l'avance.
+3. **Sinon** : `--hold-gpu` n'est pas ajouté. Les parties A et B restent, et le journal rapporte ce qui a été écarté. Pistes à consigner sans les poursuivre : fréquence GPU, composition de la fenêtre, révision de Chrome.
+
+**Mesure finale.** Arbre courant de `refonte/p0-socle`, `npm run perf:core:trace -- --engine paired --rounds 10 --hold-calm`, plus `--hold-gpu` s'il existe. Trois campagnes en chaîne détachée sous `caffeinate -d -i`, environ 45 min chacune, Mac laissé sans y toucher.
+- Portes de départ de C59, version de Chrome avant et après chaque campagne.
+- `Flame Legacy`, Codex Computer Use et tout autre agent à l'écran arrêtés avant de lancer.
+- Port Portly libre ≥ 5200 vérifié par `portly port` avant la chaîne : C59 a perdu un bras sur un port encore réservé.
+- `compare-arms` sur chaque paire de campagnes.
+
+**Lecture.**
+- Écarts entre campagnes face à la tolérance, puis ratios par recette face à 1,03.
+- Si les trois campagnes sont comparables : médiane des médianes par recette et verdict du critère GPU.
+- Sinon : pas de verdict sur le seuil, seulement les états observés.
+- Toute modification des règles de la porte de bascule reste une proposition. Le défaut reste TSL ; toute bascule demande l'accord de l'utilisateur.
+
+**Fichiers.** `scripts/refonte/calm-gate.mjs`, `test-calm-gate.mjs`, `engine-campaign.mjs`, `engine-report.mjs`, `trace-campaign.mjs` (aide et option), `compare-arms.mjs` (nouveau), `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C61.md`, `docs/README.md`, `project-status.json`, la ligne Résultat de ce brief et `MANIFEST.sha256`.
+
+**Interdits** : `src/**`, `crates/**`, `electron/**`, `baselines/**`, recettes, et les règles et tolérances de C37, C44, C47, C50 et C58. Sans `--hold-gpu`, le protocole de `--hold-calm` reste celui de C58 ; seul le relevé `gpu` s'ajoute. Aucune action sur un processus étranger : la porte attend et consigne.
+
+**Preuves.**
+- `validate:project` avant et après ; `perf:engines:check` ; `docs:check`, `scope:check`, `integrity:check`.
+- Sonde et campagnes : rapports dans `artifacts/refonte/C61/`.
+- `compare-arms` rejoué sur les quatre bras de C59 : mêmes écarts que ce brief.
+- Versions de Chrome, pauses, paires écartées, occupation avant chaque page.
+
+**Sortie.**
+- Occupation GPU et temps par page : les paliers suivent-ils l'occupation, oui ou non, avec ses limites.
+- Pour chaque campagne : tableau des ratios appariés et écarts entre campagnes.
+- Verdict du critère GPU s'il est atteignable, sinon états observés.
+- Aucune bascule appliquée.
+
+**Rollback.** Revenir les commits du lot : seuls le harnais et sa documentation changent.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

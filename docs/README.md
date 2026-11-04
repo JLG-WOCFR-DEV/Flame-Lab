@@ -119,6 +119,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C33 — Couplage feu + eau sur un même GPU : abandonné.
 - C35 — CI GitHub Actions : annulé le 24 octobre, les contrôles restent locaux.
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
+- C61 — Occupation GPU dans la porte de calme et bras comparables : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,
 les défauts ouverts et l'ordre de reprise.

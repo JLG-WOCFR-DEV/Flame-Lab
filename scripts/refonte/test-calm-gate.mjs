@@ -1,6 +1,7 @@
-/** C58 calm gate held during a campaign: verdict, own tree, pair discard and redo, pause cap. */
+/** C58 calm gate held during a campaign: verdict, own tree, pair discard and redo, pause cap.
+ * C61: GPU occupancy reading and comparable arms. */
 import assert from 'node:assert/strict';
-import { parseProcesses, ownTree, foreignSuites, calmVerdict, pairDisturbance, waitCalm, heldPair, sample, MAX_ATTEMPTS, PAUSE_CAP_MS } from './calm-gate.mjs';
+import { parseProcesses, ownTree, foreignSuites, calmVerdict, pairDisturbance, waitCalm, heldPair, sample, parseGpuUtilization, readGpuUtilization, armsGap, ARM_TOLERANCE, MAX_ATTEMPTS, PAUSE_CAP_MS } from './calm-gate.mjs';
 
 // Process table: launchd(1) → app(10) → shell(20) → npm(30) → campaign(40) → chrome(50) → helper(60);
 // app(10) → sibling(70) running a foreign Playwright suite; a foreign rustc (80) under launchd.
@@ -57,7 +58,31 @@ await assert.rejects(heldPair(async pair => page(pair, { lots: ['Flame C52:5360'
 assert.equal(discarded.length, MAX_ATTEMPTS - 1);
 await assert.rejects(heldPair(async () => { throw Error('Moteur réellement instancié incorrect.'); }, discard), /Moteur réellement/, 'Any other failure stops the campaign at once.');
 
+// C61: occupancy reading; unknown is never reported as idle.
+assert.equal(parseGpuUtilization('"PerformanceStatistics" = {"Tiler Utilization %"=81,"Device Utilization %"=7,"Renderer Utilization %"=80}'), 7);
+assert.equal(parseGpuUtilization('"PerformanceStatistics" = {"recoveryCount"=0}'), null);
+assert.equal(readGpuUtilization(() => { throw Error('ioreg absent'); }), null);
+assert.equal(readGpuUtilization(() => '"Device Utilization %"=0'), 0, 'A real 0 stays 0.');
+assert.ok('gpu' in calmVerdict({ load: 1 }) === false && calmVerdict({ load: 1, gpu: 100 }).calm, 'Without --hold-gpu the C58 verdict ignores occupancy.');
+
+// C61: comparable arms, on the C59 medians (TSL, wasm in ms): C51-1, Actuel-1, C51-2, Actuel-2.
+const arm = medians => Object.entries(medians).map(([preset, [tsl, wasm]]) => ({ preset, pairs: [{ tsl, wasm }] }));
+const c511 = arm({ bougie: [10.59, 10.40], bois: [14.29, 13.81], torche: [11.64, 11.37], brasier: [16.19, 15.53], lance: [11.18, 11.05], fumee: [11.75, 11.39] });
+const actuel1 = arm({ bougie: [4.52, 4.46], bois: [8.78, 8.52], torche: [6.69, 6.70], brasier: [10.39, 10.71], lance: [6.37, 6.72], fumee: [6.70, 6.82] });
+const c512 = arm({ bougie: [7.04, 6.27], bois: [11.63, 11.89], torche: [10.47, 10.48], brasier: [11.76, 12.19], lance: [10.42, 10.45], fumee: [10.66, 10.57] });
+const actuel2 = arm({ bougie: [7.03, 6.28], bois: [11.45, 11.88], torche: [10.33, 10.45], brasier: [11.69, 12.30], lance: [10.32, 10.45], fumee: [10.74, 10.71] });
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.01, `${actual} ≠ ${expected}`);
+const same = armsGap(c512, actuel2);
+near(same.gap, 0.016); assert.ok(same.comparable && same.gap <= ARM_TOLERANCE);
+near(armsGap(actuel1, actuel2).gap, 0.383); assert.equal(armsGap(actuel1, actuel2).comparable, false);
+near(armsGap(c511, c512).gap, 0.658); assert.equal(armsGap(c511, c512).comparable, false);
+assert.equal(armsGap(c511, actuel1).key, 'bougie/tsl'); near(armsGap(c511, actuel1).gap, 1.343);
+assert.deepEqual(armsGap([{ preset: 'bois', pairs: [{ tsl: 10, wasm: 9 }, { tsl: 20, wasm: 9 }, { tsl: 12, wasm: 9 }] }], [{ preset: 'bois', pairs: [{ tsl: 12, wasm: 9 }] }]).gap, 0, 'Medians, not means.');
+assert.throws(() => armsGap(c511, c511.slice(1)), /mêmes recettes/);
+assert.throws(() => armsGap([], []), /mêmes recettes/);
+assert.equal(armsGap([{ preset: 'bois', pairs: [{ tsl: 10 }] }], [{ preset: 'bois', pairs: [{ tsl: 10 }] }]).gap, 0, 'A single-engine arm compares on its engine.');
+
 // Real reader on this machine: shape only, no verdict.
 const live = sample(() => []);
-assert.ok(Number.isFinite(live.load) && Array.isArray(live.suites) && Array.isArray(live.lots));
-console.log('[calm-gate] porte de calme : verdict, arbre propre, paires écartées et plafond vérifiés.');
+assert.ok(Number.isFinite(live.load) && Array.isArray(live.suites) && Array.isArray(live.lots) && (live.gpu === null || Number.isFinite(live.gpu)));
+console.log('[calm-gate] porte de calme : verdict, arbre propre, paires écartées, plafond, occupation GPU et bras comparables vérifiés.');

@@ -1,5 +1,7 @@
 /** C58: calm gate held during a GPU campaign. Pure verdict plus the process table it reads.
  * Never acts on foreign processes: it only waits, records and lets the caller discard a pair.
+ * C61: every sample also records the whole-GPU occupancy; it covers the measured page itself,
+ * so only the sample taken before a page says anything about other work on the GPU.
  */
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
@@ -14,6 +16,8 @@ export const SUITES = [
   ['Chrome headless', /chrome-headless-shell/],
   ['compilation/validation', /validate:project|cargo\b.*\btest\b|(^|\/)rustc\s/],
 ];
+/** C61: largest gap of median GPU times between two arms still read as the same machine state. */
+export const ARM_TOLERANCE = 0.03;
 /** Transient guards that discard and redo a pair instead of stopping the campaign. */
 export const TRANSIENT = /Horloge non déterministe/;
 
@@ -56,9 +60,18 @@ export function pairDisturbance(watches) {
   return [...seen];
 }
 
+/** `ioreg` IOAccelerator dump → whole-GPU occupancy in percent, null when the field is absent. */
+export function parseGpuUtilization(text) {
+  const match = text.match(/"Device Utilization %"\s*=\s*(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+/** Never 0 for an unreadable value: null keeps "unknown" apart from "idle". */
+export function readGpuUtilization(read = () => execFileSync('ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })) {
+  try { return parseGpuUtilization(read()); } catch { return null; }
+}
 export function sample(lots) {
   const processes = parseProcesses(execFileSync('ps', ['-Ao', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
-  return { at: new Date().toISOString(), load: os.loadavg()[0], suites: foreignSuites(processes, process.pid), lots: lots() };
+  return { at: new Date().toISOString(), load: os.loadavg()[0], gpu: readGpuUtilization(), suites: foreignSuites(processes, process.pid), lots: lots() };
 }
 /** Waits before a page until calm; returns the pause record (null if already calm). */
 export async function waitCalm(lots, { label, budget, delay, step = WAIT_STEP_MS, log = console.log, read = sample, now = Date.now }) {
@@ -73,6 +86,18 @@ export async function waitCalm(lots, { label, budget, delay, step = WAIT_STEP_MS
     log(`[C58 calme] ${label} : pause (${verdict.reasons.join(', ')})`);
     await delay(step);
   }
+}
+const median = values => { const sorted = [...values].sort((a, b) => a - b), mid = sorted.length >> 1; return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; };
+const armMedians = paired => new Map(paired.flatMap(({ preset, pairs }) => ['tsl', 'wasm'].filter(engine => pairs.some(p => Number.isFinite(p[engine])))
+  .map(engine => [`${preset}/${engine}`, median(pairs.map(p => p[engine]).filter(Number.isFinite))])));
+/** C61: largest relative gap of median GPU times between two arms (`campaign.json#paired`),
+ * by recipe and engine. A ratio gap only compares arms that share a machine state. */
+export function armsGap(a, b) {
+  const left = armMedians(a), right = armMedians(b);
+  if (!left.size || left.size !== right.size || [...left.keys()].some(key => !right.has(key))) throw Error('Bras sans les mêmes recettes et moteurs.');
+  const worst = [...left].map(([key, value]) => ({ key, a: value, b: right.get(key), gap: Math.abs(value / right.get(key) - 1) }))
+    .reduce((top, cell) => cell.gap > top.gap ? cell : top);
+  return { ...worst, comparable: worst.gap <= ARM_TOLERANCE };
 }
 /** Samples every 5 s during a page; stop() returns the samples. */
 export function watch(lots, step = WATCH_STEP_MS) {

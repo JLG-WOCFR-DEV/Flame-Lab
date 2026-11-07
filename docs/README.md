@@ -31,7 +31,7 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-Au 4 novembre, `refonte/p0-socle` intègre C1–C32, C34, C37–C60 et
+Au 7 novembre, `refonte/p0-socle` intègre C1–C32, C34, C37–C61 et
 R1–R8 ([état machine](../project-status.json)). C1–C28 et R1–R8 étaient intégrés
 au 20 octobre ; C1–C18 et R1–R8 formaient la base de C19. Chaque ligne conserve
 la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.
@@ -110,6 +110,7 @@ Chrome indiquée dans chaque journal.
 - [C58](refonte/journal/C58.md) — Porte de calme tenue, porte GPU C44 vivante : **en échec 2/6** (Bois 1,064, Torche 1,050, Brasier 1,074, Lance 1,032).
 - [C59](refonte/journal/C59.md) — Porte C44 vivante sur l'arbre C51 sous Chrome 156 : code hors de cause (arbres à 0,022 près), **en échec 5/6** (Brasier 1,034 et 1,040), hausse de C58 non reproduite, état de la machine ±0,075.
 - [C60](refonte/journal/C60.md) — Flamme 2D Planar2D restaurée du legacy dans `flamme2d.html`, sélecteur 3D / 2D au studio et entrée du menu Electron ; cœur v2 inchangé.
+- [C61](refonte/journal/C61.md) — Occupation GPU dans la porte de calme et bras comparables : occupation avant page sans lien avec le temps, `--hold-gpu` non ajouté ; trois campagnes, Brasier 1,034, 1,033 et 1,025, campagne 1 non comparable, **pas de verdict**.
 
 ### Lots non intégrés
 
@@ -119,7 +120,6 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C33 — Couplage feu + eau sur un même GPU : abandonné.
 - C35 — CI GitHub Actions : annulé le 24 octobre, les contrôles restent locaux.
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
-- C61 — Occupation GPU dans la porte de calme et bras comparables : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,
 les défauts ouverts et l'ordre de reprise.

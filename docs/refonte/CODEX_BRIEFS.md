@@ -1572,6 +1572,8 @@ Un seuil à 3 % ne peut pas être jugé tant que l'état de la machine déplace 
 
 **Rollback.** Revenir les commits du lot : seuls le harnais et sa documentation changent.
 
+**Résultat.** [Journal C61](journal/C61.md) : occupation avant page entre 0 et 12 % sur 400 pages, sans lien avec le temps GPU, `--hold-gpu` non ajouté. Trois campagnes de l'arbre courant, un seul état de machine, paliers de C59 non revus ; campagne 1 non comparable (4,6 % et 3,4 %), donc pas de verdict sur le seuil. Brasier 1,034, 1,033 et 1,025. Tolérance laissée à 3 %. Aucune bascule.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.

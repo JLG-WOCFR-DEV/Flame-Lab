@@ -25,6 +25,8 @@ if(c.kind==='trace'){
   const loads=c.passes.map(p=>p.calmWatch?.maxLoad).filter(Number.isFinite);
   lines.push('\n## Porte de calme tenue (C58)\n\n'+c.calm.rule);
   lines.push(table(['Pauses','Pause cumulée','Raisons','Paires écartées','Charge max par page, médiane [min–max]'],[[c.calm.pauses.length,`${(c.calm.used/60000).toFixed(1)} min`,[...new Set(c.calm.pauses.flatMap(p=>p.reasons))].join(', ')||'—',c.calm.discarded.length,range(loads)]]));
+  const gpus=c.passes.map(p=>p.calmWatch?.samples?.[0]?.gpu).filter(Number.isFinite); // C61: before the page, the page itself counts afterwards
+  lines.push(`\nOccupation GPU avant page (C61) : ${gpus.length?`médiane ${median(gpus)} % [${Math.min(...gpus)}–${Math.max(...gpus)}], ${gpus.length}/${c.passes.length} pages`:'non relevée'}.`);
   if(c.calm.discarded.length)lines.push(table(['Paire','Recette','Essai','Raison'],c.calm.discarded.map(d=>[d.pair,d.preset,d.attempt,d.reason])));
  }
  const sections=['simulation','light','scene','raymarch','temporal','bloom','composition'];

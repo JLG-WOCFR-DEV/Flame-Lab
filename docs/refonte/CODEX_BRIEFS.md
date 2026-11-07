@@ -1574,6 +1574,153 @@ Un seuil à 3 % ne peut pas être jugé tant que l'état de la machine déplace 
 
 **Résultat.** [Journal C61](journal/C61.md) : occupation avant page entre 0 et 12 % sur 400 pages, sans lien avec le temps GPU, `--hold-gpu` non ajouté. Trois campagnes de l'arbre courant, un seul état de machine, paliers de C59 non revus ; campagne 1 non comparable (4,6 % et 3,4 %), donc pas de verdict sur le seuil. Brasier 1,034, 1,033 et 1,025. Tolérance laissée à 3 %. Aucune bascule.
 
+## Festival pyrotechnique (7/11) : des flammes en cadence
+
+**Demande de l'utilisateur (7/11, en chat).** « est-ce qu'on peut imaginer un festival pyrotechnique de flammes animés ? avec une cadence et un peu de tous les effets (même des bolas) ? », puis « Oui, rédige-le » sur le découpage proposé. Ce brief ne lance rien : chaque lot attend un accord séparé.
+
+**But de la série.** Jouer un spectacle écrit à l'avance : des effets posés sur des temps musicaux, dans un seul volume, sur environ trois minutes. Le cœur sait déjà déplacer ses sources à chaque pas ; il lui manque une partition et son lecteur.
+- **C62** : partition, lecteur et recette `festival`, avec un premier tableau de bougies.
+- **C63** : bolas et lances en mouvement, mesure des délais de montée et de chute.
+- **C64** : spectacle complet en cinq tableaux, lecture dans le studio, mesure GPU.
+
+Tout reste **visuel** : ni la cadence, ni les trajectoires, ni l'extinction ne valident un comportement pyrotechnique réel.
+
+**Constats du code au 7/11.**
+- `setToolBrushes` ne convient pas : `advanceTools` réécrit `toolBrushes` à chaque pas simulé, donc des brosses posées de l'extérieur sautent au pas suivant. Le lecteur doit tourner dans cette boucle, comme la session d'outils.
+- `MAX_BRUSHES` vaut 8, partagé entre recette et outils. Une brosse se met à jour sans envoi de tampon ni nouveau pipeline.
+- `SIMULATION_DT` vaut 1/60 et `MAX_SUBSTEPS` 2 : au-delà, le temps est abandonné. La simulation peut donc prendre du retard sur l'horloge murale.
+- Grille M, hauteur 3 m, aspect 2 : 1,5 : 1,25 (celui de Lance) : 96 × 80 × 64 cellules de 3,75 cm, soit 3,6 m de large.
+- Une recette n'a qu'**une** combustion et un seul écoulement : tous les tableaux les partagent.
+- L'éclairage de scène additionne `estimateBrushPower` sur les brosses de recette et d'outils seulement.
+- Aucun système de particules trouvé dans le cœur : pas d'étincelles dans cette série.
+- `studioAudio` accompagne l'activité visuelle, avec quatre détonations au plus. Il n'y a ni musique ni horloge audio.
+
+**Règles de la série** (en plus des règles communes) :
+- **Moteur.** TSL seul. `festival` rejoint `TSL_ONLY_PRESETS` : le moteur wasm la refuse comme `cabane`, et la porte de bascule continue de ne porter que sur les six recettes de parité.
+- **Aucun kernel ne change.** Pas de nouvelle passe, pas de shader, pas de storage texture : le lecteur ne produit que des `FlameBrush`. S'il faut toucher à un kernel, arrêter et rapporter.
+- **Neutralité des recettes existantes.** Sans partition, `advanceTools` produit exactement les mêmes brosses. `recipes:check` 6/6 (deux passages sous Chrome 156), `dispatchesPerStep` inchangé.
+- **Déterminisme.** Le temps de la partition est un compteur entier de pas simulés, multiplié par `SIMULATION_DT`, jamais une somme de flottants ni l'horloge murale. L'état à un pas donné est une fonction pure de la partition et du pas.
+- **Invariants.** Aucun readback GPU → CPU dans la boucle ; aucune allocation par pas (emplacements réutilisés, comme `updateReused`) ; `reset()` repart du pas 0 ; `dispose()` reste idempotent. Une valeur non finie arrête le lot.
+- **Partition.** Elle vit dans la recette, comme `collapse` : ni sérialisée, ni éditable. Le document de scène reste v1 et accepte `festival` sans nouvelle clé. Pas de recherche dans le temps : un fluide ne se rembobine pas.
+- **Aucun personnage**, aucune marque, aucun spectacle existant reproduit.
+- **Branche** : `refonte/p0-socle`.
+
+## Lot C62 — Partition, lecteur et recette festival
+
+**Prérequis.** C61 fusionné (`94fc8c3`). Lot sans dépendance à la tolérance entre bras : il ne touche pas à la porte de bascule.
+
+**But.** Écrire une partition, la valider avant toute allocation GPU, et la jouer dans la boucle de simulation. Preuve par un tableau d'ouverture : six bougies qui s'allument une à une sur le temps, puis coupure au noir.
+
+**Partition (`src/core/show/score.ts`).**
+- Données pures et versionnées : `version`, `bpm`, `beatsPerBar`, `tableaux`, et des `cues` qui portent un temps en battements, une durée, une voix et les paramètres d'un effet.
+- `validateScore(score, domain)` lève en français avant toute allocation. Bornes : `bpm` de 40 à 200, durée totale au plus 300 s, 256 `cues` au plus, valeurs finies, positions dans le domaine.
+- **Polyphonie vérifiée statiquement** : jamais plus de `MAX_BRUSHES` brosses actives au même temps. Un dépassement est une erreur de partition, pas une troncature silencieuse.
+- Effets de ce lot : `flame` (source fixe avec enveloppe), `gust` (rafale `force`), `cut` (extinction `quench`).
+
+**Lecteur (`src/core/show/session.ts`).**
+- `createShowSession(score)`, puis `updateReused(step)` : fonction du pas, aucune allocation, enveloppes de montée et de chute.
+- Intégration dans `FlameCore` à côté de la session d'outils. La partition passe avant les outils : `room` devient `MAX_BRUSHES` moins recette moins brosses actives de la partition.
+- `estimateBrushPower` inclut les brosses de la partition, sinon le spectacle n'éclaire rien.
+- `metrics.show` : pas, battement, tableau, fini ou non. Sans partition, le champ vaut `null`.
+- `pause` arrête le compteur avec le temps simulé ; le temps abandonné par `MAX_SUBSTEPS` retarde la partition avec les flammes, jamais l'inverse. Le journal le relève.
+- En fin de partition, plus aucune brosse active, sans boucle. `reset()` rejoue.
+
+**Recette `festival`.** Hauteur 3 m, aspect 2 : 1,5 : 1,25, aucune brosse propre, caméra frontale. La combustion part de celle de Lance et s'ajuste dans le lot, avec la valeur retenue au journal.
+
+**Fichiers.** `src/core/show/**` (nouveau), `src/core/FlameCore.ts`, `src/core/presets.ts`, `src/core/engine/select.ts`, le typage de `metrics` dans `src/core/engine/FlameEngine.ts`, les listes de recettes de la persistance et de l'app si les tests l'exigent, `scripts/test-core-show.mjs` (nouveau), `package.json`, `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C62.md`, `docs/README.md`, `project-status.json`, la ligne Résultat de ce brief et `MANIFEST.sha256`.
+
+**Interdits** : kernels, `src/core/render/**`, `crates/**`, `electron/**`, `baselines/**`, les six recettes de parité et `cabane`, le moteur wasm hors refus de la recette, toute évolution du document de scène.
+
+**Preuves.**
+- `validate:project` avant et après ; `core:check`, `app:check`, `typecheck`, `build`, `docs:check`, `scope:check`, `integrity:check`.
+- CPU : même pas, mêmes brosses au bit près ; partitions invalides refusées ; polyphonie ; `reset` ; pause ; aucune nouvelle référence d'un pas à l'autre ; recettes existantes inchangées.
+- Navigateur, sous verrou GPU : le tableau se joue en entier sans erreur WebGPU ; `reset` rejoue ; `recipes:check` 6/6.
+- Une capture par temps fort, sans valeur de qualification.
+
+**Sortie.** La recette `festival` joue son ouverture à la demande. Ce que le lecteur coûte par pas côté CPU. Combustion retenue. Le look attend le jugement de l'utilisateur.
+
+**Rollback.** Revenir les commits du lot : aucune recette existante ne dépend du lecteur.
+
+## Lot C63 — Bolas, lances et délais de montée
+
+**Prérequis.** C62 fusionné, et accord de l'utilisateur sur le look de l'ouverture : la combustion partagée décide de tout le reste.
+
+**But.** Faire bouger le feu et savoir quand il répond. Une flamme réagit après la commande et s'éteint en traînant : une partition juste sur le papier sonne faux à l'image sans anticipation.
+
+**Partie A — Bolas.**
+- Effet `bolas` : deux têtes opposées autour d'un moyeu, soit deux brosses `fuel`. Rayon, plan, vitesse angulaire et phase sont donnés par la partition.
+- Angle en **forme fermée** du pas, accélérations comprises, pour rester une fonction pure.
+- **Capsule balayée** : `a` à la position du pas précédent, `b` à la position courante. À 2 tours/s sur 50 cm de rayon, une tête file à 6,3 m/s, soit 10 cm par pas, 2,8 cellules de grille M : une sphère laisserait des bouffées séparées.
+- Comparaison sphère contre capsule en captures, et contrôle de la régularité de l'arc. Le combustible déposé par cellule baisse avec la vitesse : l'ajustement reste dans les paramètres de l'effet et se consigne.
+- Figures : miroir, croisement par décalage de phase, accélération sur quatre mesures. Deux bolas, soit quatre brosses.
+- Rien de visible hors du feu : ni corde, ni acteur.
+
+**Partie B — Lances.** Effet `lance` : jet orientable par balayage en forme fermée, alternance gauche-droite sur le tempo, à partir de la buse de la recette Lance.
+
+**Partie C — Délais.**
+- Pour chaque effet à la grille M : temps entre la commande et 50 % de la luminance du pic, à la montée et à la chute.
+- Mesure sur séquences capturées à pas fixes, hors de la boucle de frame, trois répétitions au moins. Le protocole et la dispersion figurent au journal.
+- `lead` par effet, fixé depuis cette mesure : le lecteur devance la commande pour que le pic tombe sur le temps. La validation recalcule la polyphonie avec ce décalage.
+- Une `cut` se mesure à part : si la chute reste trop lente, le dire. Ne pas renforcer `quench`, ce serait toucher au kernel.
+
+**Fichiers.** `src/core/show/**`, la partition de `festival` dans `src/core/presets.ts`, `scripts/test-core-show.mjs`, un script de mesure des délais avec son entrée npm, `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C63.md`, `docs/README.md`, `project-status.json`, la ligne Résultat de ce brief et `MANIFEST.sha256`.
+
+**Interdits** : ceux de C62, plus `FlameCore.ts` hors correction de bug rapportée au journal.
+
+**Preuves.**
+- `validate:project` avant et après ; contrôles de C62.
+- CPU : trajectoires à la main sur quelques pas, capsule continue entre deux pas, têtes dans le domaine, aucune allocation.
+- Navigateur, sous verrou GPU : tableau complet sans erreur, `recipes:check` 6/6.
+- Délais : données brutes dans `artifacts/refonte/C63/`, avec le matériel et la grille.
+
+**Sortie.** Tableaux Bolas et Lances jouables. Table des délais par effet avec dispersion, et leurs limites : elle ne vaut que pour cette grille et cette combustion. Le look attend le jugement de l'utilisateur.
+
+**Rollback.** Revenir les commits du lot : `festival` retrouve l'ouverture de C62.
+
+## Lot C64 — Spectacle complet et lecture dans le studio
+
+**Prérequis.** C63 fusionné, et accord de l'utilisateur sur le look des bolas.
+
+**But.** Jouer les cinq tableaux de bout en bout, depuis le studio, et savoir ce que le bouquet coûte.
+
+**Partie A — Partition.**
+
+| Tableau | Effets | Temps fort |
+| --- | --- | --- |
+| Ouverture | bougies | allumage une à une, sur le temps |
+| Bolas | deux bolas en miroir | croisements, puis accélération |
+| Lances | jets en éventail | alternance gauche-droite |
+| Vent et fumée | rafales, foyer couvant | respiration, retombée lente |
+| Bouquet | brasier, lances, bolas | coupure nette, noir complet |
+
+La fumée et le brasier gardent la combustion unique de la recette. Si elle ne suffit pas, rapporter l'écart : changer la combustion en cours de spectacle est une décision à prendre, pas à glisser dans ce lot.
+
+**Partie B — Studio.**
+- Lecture et Recommencer quand `festival` est active, tableau courant affiché. Aucun éditeur.
+- Clavier, `aria-pressed`, largeur 375 px, comme le reste du studio.
+- Pas de nouvelle option Electron : le studio l'embarque tel quel.
+- `studioAudio` continue d'accompagner l'activité, sans musique. Vérifier qu'il tient sur la durée.
+
+**Partie C — Coût.**
+- Trois lectures complètes à la grille M, en production, onglet visible, sous `--hold-calm`, avec le temps GPU par tableau et le temps abandonné.
+- Si le bouquet dépasse le budget d'image, alléger la partition, jamais le cœur.
+- Mesure indicative sur le Mac M4 partagé, sans qualification d'un autre matériel.
+
+**Fichiers.** La partition, `src/app/**` limité à la lecture, les tests associés, un script de mesure, `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C64.md`, `docs/README.md`, `project-status.json`, la ligne Résultat de ce brief et `MANIFEST.sha256`.
+
+**Interdits** : ceux de C63, plus la persistance.
+
+**Preuves.**
+- `validate:project` avant et après ; contrôles de C62 et `desktop:check`.
+- Navigateur : lecture complète, Recommencer en plein bouquet, changement de recette pendant la lecture, aucun état fantôme.
+- Electron natif : une lecture, ou une limite écrite si elle n'a pas été faite.
+
+**Sortie.** Spectacle complet jouable. Temps GPU par tableau et temps abandonné. Ce qui manque le plus à l'effet pyrotechnique, à décider avec l'utilisateur.
+
+**Rollback.** Revenir les commits du lot : le studio perd la lecture, `festival` reste la recette de C63.
+
+**Hors série, à ne planifier que sur demande.** Étincelles et particules (nouvelle passe, donc hors de la règle « aucun kernel »), calage sur une musique, combustion variable par tableau, éditeur de partition.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.
@@ -2018,5 +2165,6 @@ Un dépassement se rapporte avec sa cause ; il n'arrête pas le lot.
 | N1 | C38 ∥ C39 | Refactoring natif, phase 1 : essai S1 (cœur wgpu natif et web) et essai S2 (GPUI contre eframe). Portes chiffrées avant tout portage. |
 | N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50, puis C51, puis C54, puis C55 (bûches, hors portage) | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 | F1 | C52, puis C53 | Combustible solide : TSL et miroirs CPU seuls, six recettes inchangées au bit près. C53 attend l'accord de l'utilisateur sur le look de C52. Port WGSL à planifier ensuite. |
+| F2 | C62, puis C63, puis C64 | Festival pyrotechnique : partition et lecteur, TSL seul, aucun kernel. Chaque lot attend l'accord de l'utilisateur sur le look du précédent. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

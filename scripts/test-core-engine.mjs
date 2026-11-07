@@ -21,7 +21,7 @@ assert.equal(selectEngine('?engine=unknown', true, ()=>'wasm'), 'tsl');
 assert.equal(selectEngine('', false, ()=>'wasm'), 'tsl'); assert.equal(selectEngine('', true, ()=>'wasm'), 'wasm');
 assert.equal(selectEngine('', true, ()=>{throw Error('private storage');}), 'tsl');
 // C52: combustible-solid recipes are TSL-only; wasm falls back to TSL with a message.
-assert.deepEqual([...TSL_ONLY_PRESETS], PRESETS.filter(p=>p.solidFuel).map(p=>p.id));
+assert.deepEqual([...TSL_ONLY_PRESETS], PRESETS.filter(p=>p.solidFuel||p.show).map(p=>p.id));
 { const info=console.info; const messages=[]; console.info=m=>messages.push(m);
   try { assert.equal(selectEngine('?engine=wasm', false, undefined, 'cabane'), 'tsl'); assert.equal(selectEngine('', true, ()=>'wasm', 'cabane'), 'tsl'); }
   finally { console.info=info; }

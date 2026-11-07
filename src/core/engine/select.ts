@@ -3,7 +3,7 @@ export type EngineId = 'tsl' | 'wasm';
 export const ENGINE_PREFERENCE = 'flame-core:engine';
 
 /** C52: recipes with combustible solids exist in TSL only (no WGSL port yet). */
-export const TSL_ONLY_PRESETS: ReadonlySet<string> = new Set(['cabane']);
+export const TSL_ONLY_PRESETS: ReadonlySet<string> = new Set(['cabane', 'festival']);
 
 /** Typed refusal of a recipe the wasm engine does not run. */
 export class EngineRecipeError extends Error {

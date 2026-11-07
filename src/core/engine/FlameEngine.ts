@@ -6,6 +6,7 @@ import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { GridSpec, GridTier } from '../sim/gridSpec.ts';
 import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
 import type { PresetId } from '../presets.ts';
+import type { ShowPosition } from '../show/session.ts';
 import type { FlameRenderParams } from '../render/flameShading.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
@@ -48,6 +49,8 @@ export interface FlameCoreMetrics {
    * with tools); `jet`: 1 while a fuel-projecting tool is held.
    */
   readonly activity: Readonly<{ fire: number; jet: number }>;
+  /** C62 score position; null without a score, absent on the wasm engine. */
+  readonly show?: Readonly<ShowPosition> | null;
 }
 
 /** Camera pose stored in scene documents. */

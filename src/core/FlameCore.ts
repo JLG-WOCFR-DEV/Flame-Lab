@@ -22,6 +22,8 @@ import { BUCHE, type PropModel } from './props/buche.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
+import { createShowSession, type ShowPosition, type ShowSession } from './show/session.ts';
+import { showDomain } from './show/score.ts';
 import { createToolSession, type ToolSession, type ToolSessionInput } from './tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
 
@@ -39,10 +41,12 @@ function propModel(id: PropModelId | undefined): PropModel | undefined {
 
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number };
+  show?: ShowPosition | null;
 };
 type MutableToolSessionInput = { -readonly [K in keyof ToolSessionInput]: ToolSessionInput[K] };
 const IDLE_POINT: Vec3 = [0, 0, 0];
 const IDLE_FORWARD: Vec3 = [0, 0, -1];
+const NO_BRUSHES: readonly FlameBrush[] = [];
 
 let instanceSequence = 0;
 
@@ -62,6 +66,9 @@ export class FlameCore implements FlameEngine {
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly stepBrushes: FlameBrush[] = [];
+  private readonly transientBrushes: FlameBrush[] = [];
+  private showSession: ShowSession | null = null;
+  private showStep = 0;
   private readonly toolStepInput: MutableToolSessionInput = {
     tool: 'none', active: false, point: IDLE_POINT, cameraForward: IDLE_FORWARD, domainHeight: 1, room: 0,
   };
@@ -352,6 +359,7 @@ export class FlameCore implements FlameEngine {
 
   resetSimulation(): void {
     this.solver.reset();
+    this.showStep = 0;
     if ((this.paused || !this.running) && !this.warming && !this.disposed) {
       this.solver.clearNow();
       if (!this.running) this.renderFrame();
@@ -467,11 +475,15 @@ export class FlameCore implements FlameEngine {
 
   private build(preset: FlamePreset, applyCamera = true): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
+    const grid = createGridSpec(this.tier, preset.worldHeight, preset.aspect);
+    // C62: an invalid score throws here, before anything is released or allocated.
+    const showSession = preset.show
+      ? createShowSession(preset.show, showDomain(grid.worldSize), MAX_BRUSHES - preset.brushes.length, SIMULATION_DT)
+      : null;
     this.warmupPromise = undefined;
     this.volume?.dispose();
     this.solver?.dispose();
     this.preset = preset;
-    const grid = createGridSpec(this.tier, preset.worldHeight, preset.aspect);
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
     const layout = preset.solidFuel && preset.collapse
@@ -500,6 +512,8 @@ export class FlameCore implements FlameEngine {
     this.applyQuality();
     this.toolBrushes = [];
     this.toolSession = createToolSession();
+    this.showSession = showSession;
+    this.showStep = 0;
     this.syncBrushes();
     this.extraProps.clear();
     this.buildProps(preset);
@@ -514,7 +528,7 @@ export class FlameCore implements FlameEngine {
       this.controls.update();
     }
     this.accumulator = 0;
-    this.metrics = { ...this.metrics, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
+    this.metrics = { ...this.metrics, show: showSession?.locate(0, { step: 0, beat: 0, tableau: '', ended: false }) ?? null, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
   }
 
   private advanceTools(dt: number): void {
@@ -525,19 +539,40 @@ export class FlameCore implements FlameEngine {
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
     input.domainHeight = this.preset.worldHeight;
-    input.room = MAX_BRUSHES - this.preset.brushes.length;
+    // C62: the score goes first; tools get what it leaves on this step.
+    const show = this.advanceShow();
+    input.room = MAX_BRUSHES - this.preset.brushes.length - show.length;
     // Remember the old count before the borrowed session buffer is overwritten:
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
     const brushes = this.toolSession.updateReused(dt, input);
-    if (brushes.length === 0 && previousCount === 0) return;
-    this.toolBrushes = brushes;
+    if (brushes.length === 0 && show.length === 0 && previousCount === 0) return;
+    let transient = brushes;
+    if (show.length > 0) {
+      // Light and activity read toolBrushes: the score counts as transient brushes.
+      const merged = this.transientBrushes;
+      let slot = 0;
+      for (let i = 0; i < show.length; i += 1) merged[slot++] = show[i];
+      for (let i = 0; i < brushes.length; i += 1) merged[slot++] = brushes[i];
+      merged.length = slot;
+      transient = merged;
+    }
+    this.toolBrushes = transient;
     const combined = this.stepBrushes;
     let count = 0;
     for (let i = 0; i < this.preset.brushes.length; i += 1) combined[count++] = this.preset.brushes[i];
-    for (let i = 0; i < brushes.length; i += 1) combined[count++] = brushes[i];
+    for (let i = 0; i < transient.length; i += 1) combined[count++] = transient[i];
     combined.length = count;
     this.solver.setBrushes(combined);
+  }
+
+  /** One score step, counted in simulated steps only. Pause and dropped time hold it back. */
+  private advanceShow(): readonly FlameBrush[] {
+    const session = this.showSession;
+    if (!session) return NO_BRUSHES;
+    const brushes = session.sample(this.showStep);
+    if (this.showStep < session.totalSteps) this.showStep += 1;
+    return brushes;
   }
 
   private syncBrushes(): void {
@@ -656,6 +691,7 @@ export class FlameCore implements FlameEngine {
     m.simulationTime = this.solver.simulationTime;
     m.dispatchesPerStep = this.solver.dispatchesPerStep;
     m.quality = this.qualityState;
+    if (this.showSession && m.show) this.showSession.locate(this.showStep, m.show);
     this.activity();
     m.fps = m.frameIntervalMs > 0 ? 1000 / m.frameIntervalMs : 0;
     for (const listener of this.listeners) listener(m);

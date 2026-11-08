@@ -1641,6 +1641,8 @@ Tout reste **visuel** : ni la cadence, ni les trajectoires, ni l'extinction ne v
 
 **Rollback.** Revenir les commits du lot : aucune recette existante ne dépend du lecteur.
 
+**Résultat.** [Journal C62](journal/C62.md) : l'ouverture se joue dans Chrome, six flammes allumées sur le temps, rafale, coupure au noir en moins de 0,34 s. Lecteur à 0,6 µs par pas. Six recettes inchangées : un passage 6/6 identique au bit près aux références, les autres écarts relevant des variantes de Chrome 156, témoin compris. `electron/deepLink.mjs` admet `festival` sur accord de l'utilisateur. Look non jugé.
+
 ## Lot C63 — Bolas, lances et délais de montée
 
 **Prérequis.** C62 fusionné, et accord de l'utilisateur sur le look de l'ouverture : la combustion partagée décide de tout le reste.

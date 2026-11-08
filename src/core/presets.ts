@@ -13,8 +13,10 @@ import type { SolidShape } from './sim/solids.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 import type { SolidFuelParams } from './sim/solidFuel.ts';
 import type { CollapseGroup } from './sim/collapse.ts';
+import { FESTIVAL_SCORE } from './show/festival.ts';
+import type { ShowScore } from './show/score.ts';
 
-export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane';
+export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival';
 /** C55: authored visual meshes for capsule props (src/core/props). */
 export type PropModelId = 'buche';
 
@@ -41,6 +43,8 @@ export interface FlamePreset {
   readonly solidFuel?: Partial<SolidFuelParams>;
   /** C53 groups that fall when their supports burn (tags of `solids`); needs solidFuel. */
   readonly collapse?: readonly CollapseGroup[];
+  /** C62 score played on simulated steps; TSL only, outside wasm parity. */
+  readonly show?: ShowScore;
 }
 
 const OPEN: BoundaryFlags = { topOpen: 1, sidesOpen: 1 };
@@ -259,6 +263,24 @@ export const PRESETS: readonly FlamePreset[] = [
     lightGain: 26,
     solidFuel: {},
     collapse: cabinCollapse(),
+  },
+  {
+    id: 'festival',
+    label: 'Festival',
+    description: 'Un spectacle de flammes écrit sur le temps. Effets visuels.',
+    // C62: Lance box, 3.75 cm cells in M. One combustion for every tableau.
+    worldHeight: 3,
+    aspect: [2, 1.5, 1.25],
+    boundary: OPEN,
+    combustion: { burnRate: 7, heatRelease: 2.6, sootYield: 0.2, ignitionHeat: 0.25, linearCooling: 3.2, radiativeCooling: 1.2, sootDissipation: 1.8, fuelDissipation: 0.6, expansion: 0.25 },
+    flow: { buoyancy: 5, turbulence: 9, vorticity: 0.6, turbulenceScale: 4, turbulenceRise: 0.5, drag: 1.1, sootWeight: 0.2 },
+    render: { exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.4 },
+    brushes: [],
+    solids: [],
+    props: [],
+    camera: { position: [0, 0.95, 4.6], target: [0, 0.8, 0], fov: 42 },
+    lightGain: 20,
+    show: FESTIVAL_SCORE,
   },
 ];
 

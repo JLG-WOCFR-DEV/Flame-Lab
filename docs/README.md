@@ -121,7 +121,8 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C33 — Couplage feu + eau sur un même GPU : abandonné.
 - C35 — CI GitHub Actions : annulé le 24 octobre, les contrôles restent locaux.
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
-- C63, C64 — Festival pyrotechnique : bolas et délais, spectacle complet : brief, non lancé.
+- [C63](refonte/journal/C63.md) — Bolas, lances et délais de montée : sur `refonte/C63`, non fusionné ; tableaux Bolas et Lances joués, avances mesurées, six recettes inchangées, look non jugé.
+- C64 — Festival pyrotechnique : spectacle complet et lecture dans le studio : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,
 les défauts ouverts et l'ordre de reprise.

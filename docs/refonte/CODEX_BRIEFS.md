@@ -1679,6 +1679,8 @@ Tout reste **visuel** : ni la cadence, ni les trajectoires, ni l'extinction ne v
 
 **Rollback.** Revenir les commits du lot : `festival` retrouve l'ouverture de C62.
 
+**Résultat.** [Journal C63](journal/C63.md) : tableaux Bolas et Lances jouables après l'ouverture, 88 temps sans erreur WebGPU. Délais mesurés à la grille M (montée / chute) : flamme 0,235 / 0,175 s, bolas 0,318 / 0,249 s, lance 0,149 / 0,119 s, coupure 0,048 s ; avec ces avances, chaque réponse tombe à moins de deux pas du temps. Répétitions identiques au bit près. Capsule balayée deux fois plus lumineuse que les sphères. `recipes:check` 6/6 deux fois, images identiques au bit près. Aucun fichier hors périmètre. Look non jugé.
+
 ## Lot C64 — Spectacle complet et lecture dans le studio
 
 **Prérequis.** C63 fusionné, et accord de l'utilisateur sur le look des bolas.

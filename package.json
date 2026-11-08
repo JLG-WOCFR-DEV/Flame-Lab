@@ -66,6 +66,7 @@
     "recipes:baseline": "node scripts/recipes/run.mjs baseline",
     "recipes:ensemble": "node scripts/recipes/ensemble.mjs",
     "festival:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c62-festival-browser.mjs",
+    "festival:delays": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c63-show-delays.mjs",
     "cabin:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c52-cabin-browser.mjs",
     "s1:export": "node scripts/s1/export-reference.mjs",
     "s1:check": "node scripts/s1/cargo.mjs test --workspace && node scripts/s1/cargo.mjs clippy --workspace --all-targets -- -D warnings && node scripts/s1/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown -- -D warnings",

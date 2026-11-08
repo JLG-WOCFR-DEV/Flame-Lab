@@ -26,7 +26,7 @@
       "integratedLots": [
         "C1-C32",
         "C34",
-        "C37-C62",
+        "C37-C63",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -171,7 +171,7 @@
         "C33": "abandoned",
         "C35": "cancelled 2026-10-24: no GitHub Actions; checks stay local",
         "C36": "brief only: npm run e2e not delivered",
-        "C63-C64": "brief only (pyrotechnic festival: bolas and timing, full show), not started"
+        "C64": "brief only (pyrotechnic festival: full show and studio playback), not started"
       },
       "knownIssues": [
         {
@@ -214,6 +214,7 @@
     "C60": "docs/refonte/journal/C60.md",
     "C61": "docs/refonte/journal/C61.md",
     "C62": "docs/refonte/journal/C62.md",
+    "C63": "docs/refonte/journal/C63.md",
     "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"
   },
   "build": {

@@ -31,7 +31,7 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-Au 8 novembre, `refonte/p0-socle` intègre C1–C32, C34, C37–C62 et
+Au 8 novembre, `refonte/p0-socle` intègre C1–C32, C34, C37–C63 et
 R1–R8 ([état machine](../project-status.json)). C1–C28 et R1–R8 étaient intégrés
 au 20 octobre ; C1–C18 et R1–R8 formaient la base de C19. Chaque ligne conserve
 la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.
@@ -112,6 +112,7 @@ Chrome indiquée dans chaque journal.
 - [C60](refonte/journal/C60.md) — Flamme 2D Planar2D restaurée du legacy dans `flamme2d.html`, sélecteur 3D / 2D au studio et entrée du menu Electron ; cœur v2 inchangé.
 - [C61](refonte/journal/C61.md) — Occupation GPU dans la porte de calme et bras comparables : occupation avant page sans lien avec le temps, `--hold-gpu` non ajouté ; trois campagnes, Brasier 1,034, 1,033 et 1,025, campagne 1 non comparable, **pas de verdict**.
 - [C62](refonte/journal/C62.md) — Partition, lecteur et recette `festival` (TSL seul) : ouverture jouée, six recettes inchangées, look non jugé.
+- [C63](refonte/journal/C63.md) — Bolas, lances et délais de montée : tableaux Bolas et Lances joués, avances mesurées par effet, six recettes inchangées au bit près, look non jugé.
 
 ### Lots non intégrés
 
@@ -121,7 +122,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C33 — Couplage feu + eau sur un même GPU : abandonné.
 - C35 — CI GitHub Actions : annulé le 24 octobre, les contrôles restent locaux.
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
-- C63, C64 — Festival pyrotechnique : bolas et délais, spectacle complet : brief, non lancé.
+- C64 — Festival pyrotechnique : spectacle complet et lecture dans le studio : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,
 les défauts ouverts et l'ordre de reprise.

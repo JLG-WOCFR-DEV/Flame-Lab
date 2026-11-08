@@ -171,7 +171,8 @@
         "C33": "abandoned",
         "C35": "cancelled 2026-10-24: no GitHub Actions; checks stay local",
         "C36": "brief only: npm run e2e not delivered",
-        "C62-C64": "brief only (pyrotechnic festival: score and player, bolas and timing, full show), not started"
+        "C62": "done on refonte/C62, not merged (score, player and festival recipe; look not judged)",
+        "C63-C64": "brief only (pyrotechnic festival: bolas and timing, full show), not started"
       },
       "knownIssues": [
         {

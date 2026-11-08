@@ -1,13 +1,15 @@
-// C62: show scores and player, CPU only. All effects are visual.
+// C62–C63: show scores and player, CPU only. All effects are visual.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PRESETS, getPreset } from '../src/core/presets.ts';
 import { TSL_ONLY_PRESETS, assertWasmRecipe, EngineRecipeError } from '../src/core/engine/select.ts';
 import { GRID_TIERS, createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { MAX_BRUSHES } from '../src/core/sim/emitters.ts';
-import { FESTIVAL_SCORE } from '../src/core/show/festival.ts';
-import { SHOW_LIMITS, SHOW_SCORE_VERSION, cueSteps, scoreSteps, showDomain, validateScore } from '../src/core/show/score.ts';
-import { createShowSession } from '../src/core/show/session.ts';
+import { FESTIVAL_LANCE, FESTIVAL_SCORE } from '../src/core/show/festival.ts';
+import {
+  PLANE_AXES, SHOW_LEADS, SHOW_LIMITS, SHOW_SCORE_VERSION, cueLead, cueSteps, scoreSteps, showDomain, validateScore,
+} from '../src/core/show/score.ts';
+import { bolasSpin, bolasTurns, createShowSession, lanceAngle } from '../src/core/show/session.ts';
 
 const dt = 1 / 60;
 const domain = { min: [-2, 0, -1], max: [2, 3, 1] };
@@ -15,8 +17,9 @@ const flame = (patch = {}) => ({
   effect: 'flame', voice: 'a', beat: 0, beats: 1, at: [0, 0.1, 0], radius: 0.1, softness: 0.02, fuelRate: 10, heat: 1,
   attack: 0, release: 0, ...patch,
 });
+// Played as written: lead tests opt in explicitly.
 const score = (patch = {}) => ({
-  version: SHOW_SCORE_VERSION, bpm: 120, beatsPerBar: 4, beats: 8,
+  version: SHOW_SCORE_VERSION, bpm: 120, beatsPerBar: 4, beats: 8, lead: false,
   tableaux: [{ id: 'un', label: 'Un', beat: 0 }], cues: [flame()], ...patch,
 });
 const check = (value, room = MAX_BRUSHES) => validateScore(value, domain, room, dt);
@@ -159,17 +162,173 @@ test('the festival score fits every tier and ends in silence', () => {
     }
     assert.ok(most <= MAX_BRUSHES, tier);
     assert.deepEqual([...seen].sort(), ['force', 'fuel', 'quench']);
+    assert.deepEqual(preset.show.tableaux.map((tableau) => tableau.id), ['ouverture', 'bolas', 'lances']);
+    const domainBox = showDomain(grid.worldSize);
+    for (let step = 0; step < session.totalSteps; step += 1) {
+      for (const brush of session.sample(step)) {
+        if (brush.kind !== 'fuel') continue;
+        for (const point of brush.shape === 'capsule' ? [brush.a, brush.b] : [brush.a]) {
+          for (let axis = 0; axis < 3; axis += 1) assert.ok(point[axis] >= domainBox.min[axis] && point[axis] <= domainBox.max[axis], `${tier} pas ${step}`);
+        }
+      }
+    }
     assert.deepEqual(session.sample(session.totalSteps), []);
   }
 });
 
-test('flames light up one by one on the beat', () => {
+test('flames light up one by one, each commanded its lead before the beat', () => {
   const session = createShowSession(FESTIVAL_SCORE, showDomain(createGridSpec('M', 3, [2, 1.5, 1.25]).worldSize), MAX_BRUSHES, dt);
-  const spb = 60 / FESTIVAL_SCORE.bpm / dt;
-  for (let beat = 0; beat < 6; beat += 1) {
-    const fuel = session.sample(Math.round(beat * spb)).filter((brush) => brush.kind === 'fuel');
-    assert.equal(fuel.length, beat + 1);
+  const flames = FESTIVAL_SCORE.cues.filter((cue) => cue.effect === 'flame');
+  assert.equal(flames.length, 6);
+  flames.forEach((cue, index) => {
+    const { start } = cueSteps(cue, FESTIVAL_SCORE.bpm, dt, SHOW_LEADS.flame);
+    assert.equal(start, Math.round(cue.beat * 60 / FESTIVAL_SCORE.bpm / dt) - Math.round(SHOW_LEADS.flame.rise / dt));
+    const fuel = (step) => session.sample(step).filter((brush) => brush.kind === 'fuel').length;
+    assert.equal(fuel(start), index + 1);
+    if (start > 0) assert.equal(fuel(start - 1), index);
+  });
+});
+
+// --- C63: bolas, lances and leads ------------------------------------------------
+
+const bolasCue = (patch = {}) => ({
+  effect: 'bolas', voice: 'b', beat: 0, beats: 4, at: [0, 1.5, 0], plane: 'xy', reach: 0.5, radius: 0.07, softness: 0.04,
+  fuelRate: 20, heat: 0.9, turns: 2, attack: 0, release: 0, ...patch,
+});
+const lanceCue = (patch = {}) => ({
+  effect: 'lance', voice: 'l', beat: 0, beats: 4, at: [0, 0.1, 0], direction: [0, 1, 0], length: 0.13, radius: 0.085,
+  softness: 0.04, fuelRate: 24, heat: 0.9, speed: 5, velocityResponse: 40, attack: 0, release: 0, ...patch,
+});
+const close = (actual, expected, label, tolerance = 1e-9) => {
+  for (let axis = 0; axis < 3; axis += 1) assert.ok(Math.abs(actual[axis] - expected[axis]) <= tolerance, `${label} : ${actual} ≠ ${expected}`);
+};
+
+test('bolas heads follow the closed form, worked by hand', () => {
+  const session = createShowSession(score({ cues: [bolasCue({ phase: 0.25 })] }), domain, MAX_BRUSHES, dt);
+  // Step 0: a quarter turn, head a straight above the hub, head b below.
+  let [a, b] = session.sample(0);
+  close(a.b, [0, 2, 0], 'tête a au pas 0');
+  close(b.b, [0, 1, 0], 'tête b au pas 0');
+  close(a.a, a.b, 'capsule nulle au départ');
+  // Step 15 at 2 turns/s: half a turn more, the heads have swapped.
+  [a, b] = session.sample(15);
+  close(a.b, [0, 1, 0], 'tête a au pas 15');
+  close(b.b, [0, 2, 0], 'tête b au pas 15');
+  // Tangent target velocity: zero without `follow`; with it, a share of 2π·2·0.5 m/s.
+  assert.equal(a.speed, 0);
+  const [moving] = createShowSession(score({ cues: [bolasCue({ follow: 0.5 })] }), domain, MAX_BRUSHES, dt).sample(0);
+  assert.ok(Math.abs(moving.speed - 0.5 * 2 * Math.PI * 2 * 0.5) < 1e-9);
+  close(moving.direction, [0, 1, 0], 'tangente à angle nul');
+  assert.equal(PLANE_AXES.xz[1][2], 1);
+});
+
+test('a swept head is a capsule from its previous position, continuous step to step', () => {
+  const session = createShowSession(score({ cues: [bolasCue({ turns: 3 })] }), domain, MAX_BRUSHES, dt);
+  let previous = session.sample(0).map((brush) => [...brush.b]);
+  for (let step = 1; step < 200; step += 1) {
+    const heads = session.sample(step);
+    heads.forEach((brush, index) => {
+      assert.equal(brush.shape, 'capsule');
+      close(brush.a, previous[index], `pas ${step}, tête ${index}`, 1e-12);
+      const radius = Math.hypot(brush.b[0], brush.b[1] - 1.5, brush.b[2]);
+      assert.ok(Math.abs(radius - 0.5) < 1e-12, 'tête sur le cercle');
+    });
+    previous = heads.map((brush) => [...brush.b]);
   }
+  const [sphere] = createShowSession(score({ cues: [bolasCue({ swept: false })] }), domain, MAX_BRUSHES, dt).sample(7);
+  assert.equal(sphere.shape, 'sphere');
+  close(sphere.a, sphere.b, 'sphère sans balayage');
+});
+
+test('bolas spin ramps over the held part, angle continuous at the end of the hold', () => {
+  const cue = bolasCue({ turns: 1, turnsEnd: 3, phase: 0.1 });
+  const hold = 2;
+  assert.equal(bolasSpin(cue, 0, hold), 1);
+  assert.equal(bolasSpin(cue, 1, hold), 2);
+  assert.equal(bolasSpin(cue, 5, hold), 3);
+  assert.ok(Math.abs(bolasTurns(cue, hold, hold) - (0.1 + 4)) < 1e-12);
+  assert.ok(Math.abs(bolasTurns(cue, hold + 1e-9, hold) - bolasTurns(cue, hold, hold)) < 1e-8);
+  // Derivative of the angle is the spin.
+  for (const t of [0.3, 1.1, 1.9, 2.5]) {
+    const slope = (bolasTurns(cue, t + 1e-6, hold) - bolasTurns(cue, t - 1e-6, hold)) / 2e-6;
+    assert.ok(Math.abs(slope - bolasSpin(cue, t, hold)) < 1e-5, `t = ${t}`);
+  }
+});
+
+test('lance aim sweeps about the camera axis, nozzle of fixed length', () => {
+  const cue = lanceCue({ sweep: 30, sweepBeats: 2 });
+  assert.ok(Math.abs(lanceAngle(cue, 0.25, 0.5) - Math.PI / 6) < 1e-12, 'quart de cycle : plein balayage');
+  const session = createShowSession(score({ cues: [cue] }), domain, MAX_BRUSHES, dt);
+  const [jet] = session.sample(15);
+  assert.deepEqual([jet.kind, jet.shape], ['fuel', 'capsule']);
+  close(jet.direction, [-Math.sin(Math.PI / 6), Math.cos(Math.PI / 6), 0], 'visée à 30°', 1e-12);
+  close(jet.a, [0, 0.1, 0], 'buse fixe');
+  close(jet.b, [jet.a[0] + 0.13 * jet.direction[0], jet.a[1] + 0.13 * jet.direction[1], 0], 'longueur', 1e-12);
+  const lance = getPreset('lance').brushes[0];
+  for (const key of ['radius', 'softness', 'fuelRate', 'heat', 'speed', 'velocityResponse', 'flicker']) assert.equal(FESTIVAL_LANCE[key], lance[key], key);
+  assert.ok(Math.abs(FESTIVAL_LANCE.length - Math.hypot(...lance.b.map((value, axis) => value - lance.a[axis]))) < 1e-12);
+});
+
+test('moving effects reuse their slots and vectors and leave the score untouched', () => {
+  const cues = [bolasCue(), lanceCue({ sweep: 20, sweepBeats: 1 })];
+  const before = JSON.stringify(cues);
+  const session = createShowSession(score({ cues }), domain, MAX_BRUSHES, dt);
+  const list = session.sample(3);
+  const refs = list.map((brush) => [brush, brush.a, brush.b, brush.direction]);
+  for (let step = 4; step < 120; step += 1) {
+    assert.equal(session.sample(step), list);
+    list.forEach((brush, index) => assert.deepEqual([brush, brush.a, brush.b, brush.direction], refs[index]));
+  }
+  assert.equal(JSON.stringify(cues), before);
+});
+
+test('moving effects are refused when they leave the domain or spin too fast', () => {
+  const bad = [
+    [bolasCue({ plane: 'xw' }), /plan inconnu/],
+    [bolasCue({ reach: 0 }), /bras/],
+    [bolasCue({ at: [1.8, 1.5, 0] }), /tête sort du domaine/],
+    [bolasCue({ at: [0, 0.3, 0] }), /tête sort du domaine/],
+    [bolasCue({ plane: 'xz', at: [0, 1.5, 0.7] }), /tête sort du domaine/],
+    [bolasCue({ turns: 5 }), /rotation au-delà de 4/],
+    [bolasCue({ turnsEnd: -4.5 }), /rotation finale/],
+    [bolasCue({ follow: 2 }), /entraînement/],
+    [bolasCue({ phase: Number.NaN }), /phase/],
+    [lanceCue({ direction: [0, 0, 1] }), /axe de la caméra/],
+    [lanceCue({ length: 0 }), /longueur/],
+    [lanceCue({ sweep: 91, sweepBeats: 1 }), /balayage au-delà/],
+    [lanceCue({ sweep: 10 }), /période du balayage/],
+    [lanceCue({ at: [0, 0.02, 0], direction: [1, 0.2, 0], sweep: 30, sweepBeats: 1 }), /buse sort du domaine/],
+    [lanceCue({ at: [1.95, 0.1, 0], direction: [1, 1, 0] }), /buse sort du domaine/],
+  ];
+  for (const [cue, pattern] of bad) assert.throws(() => check(score({ cues: [cue] })), (error) => error instanceof RangeError && pattern.test(error.message), String(pattern));
+  assert.doesNotThrow(() => check(score({ cues: [lanceCue({ at: [0, 0.05, 0], direction: [1, 1, 0], sweep: 30, sweepBeats: 1 })] })));
+});
+
+test('a bolas holds two slots in the polyphony', () => {
+  assert.doesNotThrow(() => check(score({ cues: [bolasCue(), bolasCue({ voice: 'c' })] }), 4));
+  assert.throws(() => check(score({ cues: [bolasCue(), bolasCue({ voice: 'c' })] }), 3), /4 brosses en même temps pour 3 places/);
+  assert.equal(createShowSession(score({ cues: [bolasCue()] }), domain, 2, dt).sample(0).length, 2);
+});
+
+test('leads command early, are counted in the polyphony and cannot start before the score', () => {
+  const lead = { rise: 0.1, fall: 0.05 };
+  assert.deepEqual(cueSteps(flame({ beat: 1, beats: 1, release: 0.1 }), 120, dt, lead), { start: 24, holdEnd: 57, stop: 63 });
+  assert.equal(cueLead(flame(), { lead: false }).rise, 0);
+  assert.equal(cueLead(flame(), {}), SHOW_LEADS.flame);
+  assert.equal(cueLead({ effect: 'gust' }, {}).rise, 0, 'une rafale ne se devance pas');
+  const led = (cues) => score({ lead: true, cues });
+  const late = flame({ beat: 1, beats: 1 });
+  assert.ok(SHOW_LEADS.flame.rise > 0 && SHOW_LEADS.bolas.rise > 0 && SHOW_LEADS.lance.rise > 0, 'avances mesurées');
+  assert.throws(() => check(led([flame({ beat: 0 })])), /démarre avant la partition/);
+  // Back-to-back on one slot as written; with leads, the second starts before the first stops.
+  const pair = [late, flame({ voice: 'b', beat: 2, beats: 1 })];
+  assert.doesNotThrow(() => check(score({ cues: pair }), 1));
+  assert.throws(() => check(led(pair), 1), /2 brosses/);
+  assert.doesNotThrow(() => check(led([late])));
+  // A cue may replace part of its lead, checked like an envelope.
+  assert.deepEqual(cueLead({ effect: 'flame', lead: { fall: 0.05 } }, {}), { rise: SHOW_LEADS.flame.rise, fall: 0.05 });
+  assert.throws(() => check(led([flame({ beat: 1, lead: { fall: -1 } })])), /avance de chute/);
+  assert.throws(() => check(led([flame({ beat: 1, lead: { rise: 6 } })])), /avance de montée/);
 });
 
 test('festival stays out of the wasm engine, existing recipes carry no score', () => {

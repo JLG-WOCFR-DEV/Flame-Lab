@@ -85,9 +85,10 @@ assert.deepEqual(settings(createQualityState('M', { raySteps: Infinity, renderSc
 
 // Use real frozen classes to verify the C1 bridge, and fake only the device.
 // This validates orchestration and cleanup, never shader compilation or pixels.
-function harness(compute = async () => {}, compile = async () => {}) {
+function harness(compute = async () => {}, compile = async () => {}, compileCompute = async () => {}) {
   const calls = [];
   const renderer = {
+    compileComputeAsync: async (nodes) => { calls.push(['compileComputeAsync', nodes]); await compileCompute(); },
     computeAsync: async (nodes) => { calls.push(['computeAsync', nodes]); await compute(); },
     compute: (nodes) => calls.push(['compute', nodes]),
     compileAsync: async (scene) => { calls.push(['compileAsync', scene]); await compile(scene); },
@@ -295,6 +296,10 @@ function harness(compute = async () => {}, compile = async () => {}) {
   assert.equal(core.warmup(), first, 'warmup is idempotent');
   const warmed = calls.find(([name]) => name === 'computeAsync')[1];
   for (const pass of Object.values(solver.passes).flat()) assert.ok(warmed.includes(pass), `missing ${pass.name}`);
+  // C65: every compute pipeline, light pass included, is compiled asynchronously before the warmup dispatches.
+  const compiled = calls.find(([name]) => name === 'compileComputeAsync')[1];
+  for (const pass of [...warmed, volume.lightComputePass]) assert.ok(compiled.includes(pass), `non compilé : ${pass.name}`);
+  assert.ok(calls.findIndex(([name]) => name === 'compileComputeAsync') < calls.findIndex(([name]) => name === 'computeAsync'));
   assert.deepEqual(calls.filter(([name]) => name === 'compileAsync').map(([, scene]) => scene), [core.scene, volume.volumeScene]);
   assert.equal(calls.filter(([name]) => name === 'render').length, 2, 'pipeline warmup then clean seed frame');
   assert.equal(solver.simulationTime, 1 / 60, 'warmup scratch does not advance live time');
@@ -380,8 +385,9 @@ function harness(compute = async () => {}, compile = async () => {}) {
   core.dispose();
 }
 {
+  // C65: the solver branch now waits first on its asynchronous pipeline compilation.
   let finishCompute;
-  const { core, solver, calls } = harness(() => new Promise((resolve) => { finishCompute = resolve; }));
+  const { core, solver, calls } = harness(undefined, undefined, () => new Promise((resolve) => { finishCompute = resolve; }));
   const pending = core.warmup();
   const warmingCalls = calls.length;
   core.resetSimulation();
@@ -406,7 +412,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
   const compute = deferred(), compile = deferred();
   const { core, calls } = harness(() => compute.promise, () => compile.promise);
   const pending = core.warmup();
-  assert.ok(calls.some(([name]) => name === 'computeAsync'));
+  assert.ok(calls.some(([name]) => name === 'compileComputeAsync'), 'C65: the compute branch starts with its pipeline compilation');
   assert.ok(calls.some(([name]) => name === 'compileAsync'), 'render compilation starts before compute finishes');
   assert.equal(calls.filter(([name]) => name === 'render').length, 0);
   compute.resolve();

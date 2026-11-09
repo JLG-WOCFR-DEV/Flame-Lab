@@ -198,7 +198,12 @@ export class FlameCore implements FlameEngine {
     // Drain BOTH branches even on failure before warmup releases resources.
     const prepared = await Promise.allSettled([
       this.measureStartup('solver-compute', async () => {
-        await this.renderer.computeAsync(this.solver.warmupPasses(SIMULATION_DT));
+        const passes = this.solver.warmupPasses(SIMULATION_DT);
+        // C65: compile every compute pipeline asynchronously and in parallel
+        // (createComputePipelineAsync), yielding to the page between frames;
+        // computeAsync then only encodes the warmup dispatches.
+        await this.renderer.compileComputeAsync([...passes, this.volume.lightComputePass] as unknown as Parameters<THREE.WebGPURenderer['compileComputeAsync']>[0]);
+        await this.renderer.computeAsync(passes);
         await this.waitForSubmission();
       }),
       (async () => {

@@ -16,7 +16,7 @@ interface EffectBuilder extends THREE.NodeBuilder {
   getSharedContext(): unknown;
 }
 
-export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
+export class TemporalVolumeNode extends THREE.Node<'vec4'> {
   static get type(): string { return 'TemporalVolumeNode'; }
   readonly inputNode: Node;
   private readonly output: Node;

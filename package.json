@@ -116,12 +116,12 @@
     "dialkit": "1.4.3",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "three": "0.185.1"
+    "three": "github:mrdoob/three.js#8389fc19a8380da3b87d2cd91b465fad227c6e17"
   },
   "devDependencies": {
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
-    "@types/three": "0.185.4",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-react": "6.1.1",
     "@webgpu/types": "0.1.72",
     "electron": "44.0.0",

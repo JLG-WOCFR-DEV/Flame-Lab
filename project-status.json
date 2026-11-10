@@ -171,7 +171,9 @@
         "C33": "abandoned",
         "C35": "cancelled 2026-10-24: no GitHub Actions; checks stay local",
         "C36": "brief only: npm run e2e not delivered",
-        "C64": "brief only (pyrotechnic festival: full show and studio playback), not started"
+        "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
+        "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
+        "C66-C71": "brief only (directed fire: carried flamethrower, spells, wooden house, optional sixteen brushes), not started"
       },
       "knownIssues": [
         {

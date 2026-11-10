@@ -1725,6 +1725,260 @@ La fumée et le brasier gardent la combustion unique de la recette. Si elle ne s
 
 **Hors série, à ne planifier que sur demande.** Étincelles et particules (nouvelle passe, donc hors de la règle « aucun kernel »), calage sur une musique, combustion variable par tableau, éditeur de partition.
 
+## Feu dirigé (10/11) : lance-flammes porté, sortilèges, maison en bois
+
+**Demande de l'utilisateur (10/11, en chat).** « écris un plan d'amélioration pour l'app que opus exécutera. On peut utiliser les flammes pour faire des sortilèges magiques aussi, mais respectant la physique des flammes, ou diriger un lance flamme comme dans alien, ou faire brûler de façon réaliste une maison en bois. » Ce plan ne lance rien : chaque lot attend un accord séparé. Exécution par Opus seulement, un lot par worktree.
+
+**But du plan.** Donner trois usages au même cœur, sans tricher sur le fluide :
+- **Lance-flammes porté** (C66) : la buse est dans la main, on vise en vue subjective dans un lieu clos.
+- **Sortilèges** (C67, C68) : des figures de feu lancées par un geste, faites des seules sources et forces du solveur.
+- **Maison en bois** (C69, C70) : une maison qui prend feu, se creuse et s'effondre, à partir du combustible solide de C52 et C53.
+
+Tout reste **visuel** : ni un jet, ni un sort, ni un incendie ne valident un comportement réel. L'outil de référence pour l'incendie réel est FDS (NIST), hors projet.
+
+**Ce que « respecter la physique des flammes » veut dire ici.** C'est la règle de tout le plan :
+- Un effet n'agit que par les quatre brosses du solveur : `fuel`, `heat`, `force`, `quench`. Le feu qu'on voit est celui que la combustion et l'écoulement produisent.
+- Aucun sprite, aucune particule, aucune texture animée, aucune écriture directe dans les champs, aucune flamme qui traverse un solide.
+- Un gaz froid ne brûle que s'il rencontre de la chaleur : une veilleuse, une étincelle ou une flamme voisine.
+- Chaque effet a un débit de combustible borné, écrit au journal. Un sort ne crée pas de chaleur gratuite au-delà de sa brosse d'allumage.
+
+**Constats du code au 10/11.**
+- L'outil `lance` pose sa brosse **au point visé dans le volume** (`tools.ts`), avec une direction tirée de la caméra. La buse n'est pas dans la main.
+- `pickWorld` vise un plan vertical passant par la cible de l'orbite. La caméra est en général **hors du domaine** : aucune recette ne se joue de l'intérieur.
+- `MAX_BRUSHES` vaut 8, partagés entre recette, partition et outils. Une brosse se met à jour sans nouveau pipeline.
+- Le lecteur de partition (C62, C63) sait jouer des effets en forme fermée du pas : flamme, rafale, coupure, bolas en capsule balayée, lance balayée. Un sort peut être une petite partition lancée à la demande.
+- Combustible solide (C52, C53) : réserve de bois par cellule, pyrolyse, carbonisation, érosion, 8 groupes d'effondrement au plus. `woodLoad` et les seuils sont **globaux à la recette**.
+- Limites connues de la cabane : le toit tombé ne brûle plus, la lumière de scène et l'audio ignorent le feu du bois, les rondins se trouent tard, look jamais jugé.
+- Moteur wasm : il ne porte ni `cabane` ni `festival` (`TSL_ONLY_PRESETS`). La porte de bascule ne porte que sur les six recettes de parité.
+
+**Leçons des lots récents, à appliquer.**
+- Toute modification de `presets.ts`, `FlameCore.ts` ou `sim/emitters.ts` fait dériver les empreintes des oracles Rust. Les lots qui y touchent listent donc ces fichiers d'empreintes dans leurs fichiers autorisés : `crates/flame-core/assets/{cpu-cases,recipes,sim-cases}.json`, `crates/flame-core/src/scene/reference.json`, `scripts/rust/render-cases.json`. **Seules les empreintes** peuvent y changer ; tout autre écart arrête le lot.
+- Une nouvelle recette doit entrer dans la liste blanche de `electron/deepLink.mjs`, sinon `desktop:check` échoue.
+- `recipes:check` se juge sur deux passages, avec témoin si un passage échoue (variantes d'image de Chrome 156).
+- Les mesures de cadence sont inutilisables quand la machine est chargée (C65). Mesurer sous la porte de calme, et relever la charge.
+
+**Ordre conseillé.**
+1. **C66, puis C67, puis C68** : aucun kernel ne change, aucune référence d'image n'est à refaire. Ils peuvent passer avant la mise à jour de three.
+2. **Mise à jour vers three r188** (reprise de C65, après le 25 novembre) : elle refait les références d'images et l'éclairage Rust.
+3. **C69, puis C70** : ils touchent aux kernels du bois. Les faire après r188 évite de refaire deux fois les références de la cabane.
+4. **C71** seulement si un lot bute sur les 8 brosses.
+
+C64 (spectacle complet) reste indépendant de ce plan.
+
+**Règles de la série** (en plus des règles communes) :
+- **Moteur.** TSL seul. Toute nouvelle recette rejoint `TSL_ONLY_PRESETS`.
+- **Neutralité des six recettes** : `recipes:check` 6/6 sur deux passages, `dispatchesPerStep` inchangé, même graphe TSL quand la recette n'utilise pas la nouveauté.
+- **Invariants.** Aucun readback GPU → CPU dans la boucle ; aucune allocation par pas ; quatre storage textures au plus par passe ; `reset()` restaure l'état initial ; `dispose()` idempotent. Une valeur non finie arrête le lot.
+- **Document de scène** : il reste v1. Une nouvelle recette y entre sans nouvelle clé.
+- **Aucune œuvre reprise** : ni film, ni jeu, ni personnage, ni décor, ni son reconnaissable. « Comme dans Alien » fixe une sensation (vue subjective, lieu clos, jet qui éclaire), pas un décor à copier.
+- **Accessibilité** : clavier, `aria`, largeur 375 px et mouvement réduit, comme le reste du studio.
+- **Branche** : `refonte/p0-socle`.
+
+## Lot C66 — Lance-flammes porté et recette couloir
+
+**Prérequis.** C63 fusionné. Aucun autre.
+
+**But.** Tenir le lance-flammes : la buse suit la caméra, le jet part de la main, s'allume à une veilleuse, s'écrase sur les parois et éclaire le lieu.
+
+**Partie A — Recette `couloir`.**
+- Un lieu clos, long et sombre : domaine d'environ 6 × 2,5 × 2,5 m, soit des cellules de 4 à 5 cm en M. Le journal donne la grille retenue.
+- Parois, sol, plafond et quelques obstacles en solides **non combustibles** : montants, conduites, une cloison à mi-longueur percée d'un passage.
+- Aucune brosse permanente. Lumière ambiante très basse : le jet est la source de lumière.
+- Bords : fermés sur les parois, ouverts aux deux bouts, pour que la fumée s'évacue. À ajuster, valeur retenue au journal.
+- Décor original, sans reprise d'un film.
+
+**Partie B — Vue subjective.**
+- Caméra **dans le domaine**, à hauteur d'épaule. On regarde au pointeur, on avance et on recule au clavier, sans sortir du domaine ni traverser un solide (test CPU contre les boîtes de la recette).
+- Mode réservé aux recettes qui le déclarent (`firstPerson` dans la recette) ; l'orbite reste le mode des autres.
+- Mouvement réduit : pas de balancement ni de recul.
+
+**Partie C — Outil porté.**
+- La buse est un point fixe du repère caméra : en bas à droite, à 40 cm devant l'œil. La brosse `fuel` est une capsule alignée sur la visée.
+- **Capsule balayée** quand la buse bouge, comme les têtes de bolas (C63) : pas de bouffées séparées quand on tourne vite.
+- **Veilleuse** : une petite brosse `heat` au bout de la buse, toujours allumée. Le jet sort **froid** (`heat` 0) et s'enflamme à la veilleuse. Si la veilleuse est éteinte, le gaz sort sans brûler : c'est le comportement attendu, pas un défaut.
+- **Gâchette** : le débit monte avec la durée d'appui, sur 0,3 s. Vitesse de sortie de 12 à 18 m/s, à régler pour une portée de 3 à 4 m.
+- **Réservoir visuel** : une jauge qui se vide et se recharge. Vide, le jet tombe à la veilleuse seule.
+- Objet au premier plan : une buse simple et originale, non combustible, rendue par la scène.
+- Deux places de brosse au plus (jet et veilleuse).
+
+**Partie D — Studio.** Entrée « Lance porté » dans `ToolDock` quand la recette le permet, jauge, aide clavier. L'audio existant suit déjà l'activité `jet`.
+
+**Fichiers.** `src/core/tools.ts`, `src/core/presets.ts`, `src/core/FlameCore.ts` (caméra dans le domaine, repère de la buse), `src/core/engine/FlameEngine.ts` et `select.ts`, `src/app/**` limité à l'outil, à la vue et à la jauge, `electron/deepLink.mjs` (liste blanche seulement), les tests `scripts/test-core-tools.mjs`, `scripts/test-app-*.mjs` concernés et un script navigateur avec son entrée npm, les fichiers d'empreintes Rust listés plus haut, `package.json`, `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C66.md`, `docs/README.md`, `project-status.json`, la ligne Résultat de ce brief et `MANIFEST.sha256`.
+
+**Interdits** : kernels, `src/core/render/**`, `crates/**` hors empreintes, `baselines/**`, les recettes existantes, l'outil `lance` actuel (il reste tel quel pour les autres recettes).
+
+**Preuves.**
+- `validate:project` avant et après ; `core:check`, `app:check`, `typecheck`, `build`, `desktop:check`, `docs:check`, `scope:check`, `integrity:check`.
+- CPU : la buse suit la caméra ; capsule continue d'un pas au suivant ; caméra bloquée par les solides ; gâchette et réservoir ; aucune allocation par pas ; sans veilleuse, aucune chaleur injectée.
+- Navigateur, sous verrou GPU : jet tenu 10 s en balayant le couloir, jet contre une paroi, jet coupé, veilleuse seule ; aucune erreur WebGPU, valeurs finies ; `recipes:check` 6/6.
+- Une planche de captures pour l'utilisateur, sans valeur de qualification.
+
+**Sortie.** Un couloir qu'on parcourt lance-flammes en main. Portée et débit retenus au journal. Limites à écrire : pas de gravité sur le jet (le combustible n'est pas un liquide), pas de combustible qui colle aux parois, cadence non qualifiée. Le look attend le jugement de l'utilisateur.
+
+**Rollback.** Revenir les commits du lot : aucune recette existante n'en dépend.
+
+## Lot C67 — Grimoire : des sorts faits de brosses
+
+**Prérequis.** C63 fusionné. Indépendant de C66.
+
+**But.** Lancer des figures de feu qui obéissent au fluide. Un sort est une **petite partition** (format de C62 et C63) jouée à la demande, placée dans le repère de la visée.
+
+**Mécanique (`src/core/spells/**`, nouveau).**
+- `castSpell(id, visée, pas)` instancie la partition du sort ; `sample(pas)` reste une fonction pure du pas depuis le lancer, sans allocation.
+- Le lecteur de sorts tourne dans `advanceTools`, après la partition de la recette et avant les outils. Il prend les places que la partition laisse.
+- **Pas assez de places** : le sort est refusé, avec un message. Jamais de troncature silencieuse.
+- Un temps de recharge par sort, et deux sorts actifs au plus.
+- Trajectoires et impacts calculés **sur CPU**, contre le sol, les bords du domaine et les solides déclarés de la recette. Aucun readback.
+
+**Sorts de ce lot.** Chaque ligne donne le mécanisme physique sur lequel le sort s'appuie.
+
+| Sort | Brosses | Ce que fait le fluide |
+| --- | --- | --- |
+| Boule de feu | 1 `fuel` en capsule balayée, puis l'explosion existante à l'impact | une poche de gaz enflammé avance à 8 m/s et laisse une traînée ; à l'impact, bouffée chaude et souffle radial |
+| Mur de flammes | 3 capsules `fuel` au sol, le long du tracé | un front de flammes de 2 à 3 m, tenu 6 s, puis relâché |
+| Cercle de feu | 2 têtes `fuel` tournant vite dans le plan du sol (bolas à plat) | la traînée ferme un anneau, comme mesuré en C63 à plus de 2 tours/s |
+| Tourbillon | 1 `fuel` au pied, 4 lobes `force` tangents qui tournent autour d'un axe vertical | la rotation étire la flamme en colonne : un tourbillon de feu existe dans la nature |
+| Souffle | 3 capsules `fuel` qui s'élargissent, plus 1 `force` | un cône court, allumé par une brosse `heat` à la bouche |
+| Étouffement | 1 `quench` en sphère, plus 1 `force` vers le centre | la flamme est aspirée et refroidie ; la fumée reste |
+
+- Le tourbillon tient 5 places : il n'est possible que si la recette en laisse assez. Sinon il est refusé.
+- Débit, durée et places de chaque sort dans une table du journal.
+- **Avances** : les délais de C63 valent pour le festival. Ici, un sort part au geste, sans temps à tenir ; aucune avance.
+
+**Fichiers.** `src/core/spells/**` (nouveau), `src/core/show/**` si le lecteur doit exposer une transformation de repère, `src/core/FlameCore.ts`, `src/core/engine/FlameEngine.ts`, `scripts/test-core-spells.mjs` (nouveau) et son ajout à `core:check`, un script navigateur avec son entrée npm, les fichiers d'empreintes Rust listés plus haut, `package.json`, `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C67.md`, `docs/README.md`, `project-status.json`, la ligne Résultat de ce brief et `MANIFEST.sha256`.
+
+**Interdits** : kernels, `src/core/render/**`, `crates/**` hors empreintes, `electron/**`, `baselines/**`, les recettes existantes, `src/app/**` (c'est C68).
+
+**Preuves.**
+- `validate:project` avant et après ; contrôles de C66.
+- CPU : même pas, mêmes brosses ; trajectoire et impact de la boule à la main ; lobes du tourbillon tangents et équilibrés (somme des forces nulle) ; refus quand les places manquent ; recharge ; `reset()` efface les sorts ; aucune allocation ; sans sort lancé, `advanceTools` produit les mêmes brosses qu'avant.
+- Navigateur, sous verrou GPU : chaque sort lancé depuis la façade sur le Brasier et sur une scène vide ; valeurs finies ; `recipes:check` 6/6.
+- Une capture par sort, sans valeur de qualification.
+
+**Sortie.** Six sorts jouables par l'API. Ce que le lecteur coûte par pas. Limites à écrire : pas de couleur magique (la couleur vient du corps noir), pas de sort qui flotte sans combustible, tourbillon dépendant des places libres. Le look attend le jugement de l'utilisateur.
+
+**Rollback.** Revenir les commits du lot.
+
+## Lot C68 — Gestes, studio et recette arène
+
+**Prérequis.** C67 fusionné, et accord de l'utilisateur sur le look des sorts.
+
+**But.** Lancer les sorts à la main, dans un lieu fait pour eux.
+
+**Partie A — Gestes.**
+- Reconnaissance sur CPU du tracé du pointeur, sans bibliothèque : appui maintenu puis relâché (boule de feu, chargée par la durée), trait (mur), boucle fermée (cercle), spirale (tourbillon), balayage court (souffle), double appui (étouffement).
+- Chaque geste a un **équivalent clavier** (touches 1 à 6, visée au pointeur ou aux flèches).
+- Un geste non reconnu ne lance rien et le dit.
+
+**Partie B — Studio.**
+- Un panneau « Grimoire » dans `ToolDock` : sorts, recharge, places libres. Le tracé du geste s'affiche pendant le dessin, en surimpression DOM, pas dans le volume.
+- Retour audio par l'activité existante ; aucune musique.
+
+**Partie C — Recette `arene`.** Une cour sombre : dalle, quatre piliers de pierre (solides non combustibles), deux braseros faibles pour l'éclairage et l'allumage. Brosses permanentes : 2 au plus, pour laisser 6 places aux sorts.
+
+**Fichiers.** `src/app/**` limité au grimoire et aux gestes, `src/core/presets.ts`, `src/core/engine/select.ts`, `electron/deepLink.mjs` (liste blanche seulement), les tests `scripts/test-app-*.mjs` concernés et un test des gestes, les fichiers d'empreintes Rust listés plus haut, `package.json`, `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C68.md`, `docs/README.md`, `project-status.json`, la ligne Résultat de ce brief et `MANIFEST.sha256`.
+
+**Interdits** : ceux de C67, plus `src/core/spells/**` hors correction de bug rapportée au journal.
+
+**Preuves.**
+- `validate:project` avant et après ; contrôles de C66.
+- CPU : chaque geste reconnu sur des tracés enregistrés, y compris bruités ; tracés ambigus refusés ; équivalents clavier.
+- Navigateur : les six sorts lancés au geste et au clavier dans l'arène ; changement de recette pendant un sort, aucun état fantôme ; largeur 375 px.
+- Electron natif : une séance, ou une limite écrite si elle n'a pas été faite.
+
+**Sortie.** Une arène où l'on lance six sorts à la main. Taux de reconnaissance sur les tracés de test. Le look attend le jugement de l'utilisateur.
+
+**Rollback.** Revenir les commits du lot.
+
+## Lot C69 — Maison en bois : structure et matériaux
+
+**Prérequis.** C53 fusionné, mise à jour de three terminée (ou décision écrite de l'utilisateur de ne pas l'attendre), et **jugement de l'utilisateur sur le look de la cabane**, jamais rendu : ce lot en hérite tous les réglages.
+
+**But.** Passer de la cabane en rondins à une maison : ossature, bardage, plancher, toit, ouvertures. Le feu y trouve des bois d'épaisseurs différentes et un tirage par les ouvertures.
+
+**Partie A — Recette `maison`.**
+- Une pièce et un comble, environ 4 × 3 × 3,5 m, porte et deux fenêtres ouvertes.
+- Ossature en poteaux et poutres, bardage en planches, plancher du comble, toit à deux pans.
+- **Épaisseur minimale : deux cellules.** En M, une planche fait donc 8 à 10 cm : c'est épais, et le journal le dit. Mesurer aussi en L, où la cellule tombe vers 4 cm, et donner le coût.
+- Allumage par une brosse **temporaire** (corrige la flamme permanente de la cabane), ou par un outil.
+
+**Partie B — Matériaux par solide.** Aujourd'hui `woodLoad` est global. Le rendre réglable par solide :
+- une **charge** par solide (bois épais ou mince), écrite dans la rasterisation de la réserve au chargement ;
+- une **humidité** par solide, qui retarde l'échauffement ;
+- kernels inchangés si la charge suffit ; si l'humidité exige un terme dans la pyrolyse, le changement porte son miroir CPU et son test.
+
+**Partie C — Tirage.** Vérifier ce que le solveur donne déjà : air aspiré par la porte, fumée sortant par le haut des fenêtres, couche chaude sous le plafond qui allume le plancher du comble. Ne rien scripter : si un de ces comportements manque, le rapporter avec une capture.
+
+**Fichiers.** `src/core/presets.ts`, `src/core/sim/solids.ts`, `src/core/sim/solidFuel.ts`, `src/core/sim/FlameSolver.ts` limité au combustible solide, `src/core/engine/select.ts`, `electron/deepLink.mjs` (liste blanche seulement), `scripts/test-core-sim.mjs` et les tests du bois, un script navigateur avec son entrée npm, les fichiers d'empreintes Rust listés plus haut, `package.json`, `docs/refonte/journal/C34-closure.json`, `docs/refonte/journal/C69.md`, `docs/README.md`, `project-status.json`, la ligne Résultat de ce brief et `MANIFEST.sha256`.
+
+**Interdits** : `src/core/render/**` hors lecture du champ de bois déjà en place, `crates/**` hors empreintes, `baselines/**`, les six recettes de parité, le studio.
+
+**Preuves.**
+- `validate:project` avant et après ; contrôles de C66.
+- CPU : charge et humidité par solide dans le miroir ; bilan de combustible de C52 tenu ; `reset()` exact ; `cabane` inchangée au bit près dans ses tests.
+- Navigateur, sous verrou GPU : 600 s simulées en M, relevés de bois restant et de chaleur hors boucle ; valeurs finies ; `recipes:check` 6/6 ; la cabane rejouée, sans écart.
+- Coût : temps par pas de la maison en M et en L, sous la porte de calme, charge relevée.
+- Une planche de captures (allumage, embrasement de la pièce, feu au comble).
+
+**Sortie.** Une maison qui prend feu de proche en proche. Durées relevées, sans valeur physique. Limites à écrire : épaisseurs imposées par la grille, pas de vitrage, pas de mobilier, rien ne tombe encore. Le look attend le jugement de l'utilisateur.
+
+**Rollback.** Revenir les commits du lot : `cabane` ne dépend pas des paramètres par solide tant qu'elle ne les déclare pas.
+
+## Lot C70 — Incendie complet : effondrements, braises et lumière du bois
+
+**Prérequis.** C69 fusionné, et accord de l'utilisateur sur le look de la maison.
+
+**But.** Aller jusqu'au bout de l'incendie : la maison se creuse, s'effondre par étapes, et les décombres finissent en braises.
+
+**Partie A — Effondrements.**
+- Groupes pour chaque pan de toit, le faîtage, le plancher du comble, les linteaux et deux pans de mur. La limite de 8 groupes passe à 16 si nécessaire ; le tampon de réduction grandit en proportion, et le journal donne le coût.
+- **Éboulis qui brûlent** : aujourd'hui le toit tombé ne brûle plus. Les éboulis reçoivent le bois restant de leur groupe, au lieu d'une charge fixe.
+- Toute la décision reste sur GPU, comme en C53 : aucun readback.
+
+**Partie B — Braises.** Un bois presque épuisé rougeoie longtemps sans flamme : émission faible tirée du champ de bois dans le rendu des solides, sans nouvelle passe de volume.
+
+**Partie C — Lumière du feu de bois.** La lumière de scène ignore le feu du bois. La calculer **sur GPU** : une réduction de la chaleur par région dans un petit tampon, lu par le matériau de scène. Aucune lecture CPU.
+
+**Partie D — Audio : décision à demander.** L'audio est piloté par le CPU, qui ne voit pas le feu du bois. Trois voies, à faire choisir par l'utilisateur avant de coder :
+1. laisser l'audio sur les brosses, et l'écrire comme limite ;
+2. estimer l'activité sur CPU avec le miroir du bois à très basse résolution ;
+3. autoriser une lecture asynchrone d'un tampon de 64 octets, hors de la boucle de frame, deux fois par seconde. C'est une **dérogation à un invariant** : elle exige un accord explicite.
+
+**Partie E — Tout ensemble.** Vérifier que le lance-flammes (outil existant, et outil porté si C66 est fusionné) et les sorts (si C67 est fusionné) allument le bois par la seule chaleur du gaz, et que l'eau éteint une paroi.
+
+**Fichiers.** Ceux de C69, plus `src/core/sim/collapse.ts`, la lecture du champ de bois dans le rendu des solides, la lumière de scène dans `FlameCore.ts`, `docs/refonte/journal/C70.md`.
+
+**Interdits** : ceux de C69, plus toute lecture GPU → CPU sans l'accord de la partie D.
+
+**Preuves.**
+- `validate:project` avant et après ; contrôles de C66.
+- CPU : miroirs des effondrements étendus ; éboulis chargés du bois restant ; bilan de combustible tenu d'un bout à l'autre.
+- Navigateur, sous verrou GPU : incendie complet en M, temps simulé de chaque effondrement relevé hors boucle ; aucune cellule fluide piégée ; valeurs finies ; `recipes:check` 6/6 ; `cabane` rejouée, écarts éventuels expliqués par les éboulis.
+- Coût : ticks et réductions à 3 % du pas au plus en moyenne ; pic au tick rapporté.
+- Une planche chronologique pour l'utilisateur.
+
+**Sortie.** Une maison qui brûle jusqu'aux braises. Limites à écrire : effondrement par seuil d'appui, sans mécanique ; groupes déclarés à la main ; aucune validation d'incendie réel.
+
+**Rollback.** Revenir les commits du lot : la maison retrouve l'état de C69.
+
+## Lot C71 — Seize brosses (optionnel)
+
+**Prérequis.** Un lot du plan a buté sur les 8 places, avec le cas écrit dans son journal, et l'utilisateur a demandé ce lot.
+
+**But.** Porter `MAX_BRUSHES` de 8 à 16, pour jouer un tourbillon pendant une partition ou plusieurs sorts à la fois.
+
+**Pourquoi c'est un lot à part.** Les brosses sont évaluées dans les kernels pour chaque cellule : le coût touche **toutes** les recettes, et le moteur wasm reproduit le même tableau.
+- TSL, miroirs CPU, Rust et WGSL changent ensemble.
+- Les oracles Rust sont régénérés, pas seulement leurs empreintes : `crates/**` est dans le périmètre.
+- Porte de neutralité : `recipes:check` 6/6 sur deux passages et images identiques au bit près ; temps GPU par pas des six recettes à moins de 2 % d'écart sous la porte de calme, sinon le lot s'arrête et le rapporte.
+- Voie de repli à évaluer d'abord : sauter les emplacements inactifs par un compteur de brosses actives.
+
+**Fichiers.** `src/core/sim/emitters.ts`, `src/core/sim/FlameSolver.ts`, `src/core/FlameCore.ts`, `crates/flame-core/**`, les oracles et leurs tests, `docs/refonte/journal/C71.md` et les fichiers de documentation habituels.
+
+**Sortie.** Seize places, six recettes inchangées, coût mesuré. Ou un arrêt motivé.
+
+**Rollback.** Revenir les commits du lot.
+
 ## Combustible solide (26/10) : une cabane en rondins qui brûle
 
 **Demande de l'utilisateur (26/10, en chat).** « Oui, rédige le brief du lot combustible solide sur une cabane en bois (étape 1 + étape 2), dans le format des briefs existants. » Ce brief est rédigé, mais aucun lot n'est lancé : chacun attend un accord explicite.
@@ -2170,5 +2424,6 @@ Un dépassement se rapporte avec sa cause ; il n'arrête pas le lot.
 | N2 | C40 ∥ C37, puis C41 ∥ C42, puis C43, puis C45, puis C44, puis C46, puis C47, puis C48, puis C49, puis C50, puis C51, puis C54, puis C55 (bûches, hors portage) | Phase 2, portage du cœur : fondation et oracle de parité en parallèle (C37 ne touche que `scripts/recipes/**`), rendu et scène en parallèle sur des modules disjoints, façade wasm, instrumentation du banc wasm (C45, ajouté après l'arrêt préalable de C44), puis parité. C36 se place quand le GPU est libre. C46 corrige la profondeur de scène TSL trouvée par C44 et renouvelle les références. C47 compare des ensembles de trajectoires perturbées pour les recettes chaotiques. |
 | F1 | C52, puis C53 | Combustible solide : TSL et miroirs CPU seuls, six recettes inchangées au bit près. C53 attend l'accord de l'utilisateur sur le look de C52. Port WGSL à planifier ensuite. |
 | F2 | C62, puis C63, puis C64 | Festival pyrotechnique : partition et lecteur, TSL seul, aucun kernel. Chaque lot attend l'accord de l'utilisateur sur le look du précédent. |
+| F3 | C66, puis C67, puis C68 ; three r188 ; puis C69, puis C70 ; C71 optionnel | Feu dirigé : lance-flammes porté, sortilèges, maison en bois. TSL seul. C66 à C68 ne touchent aucun kernel ; C69 et C70 touchent au bois et passent après la mise à jour de three. Chaque lot attend un accord séparé. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.

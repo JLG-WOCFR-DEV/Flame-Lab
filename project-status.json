@@ -173,7 +173,8 @@
         "C36": "brief only: npm run e2e not delivered",
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
-        "C66-C71": "brief only (directed fire: carried flamethrower, spells, wooden house, optional sixteen brushes), not started"
+        "C66": "on refonte/C66, not merged (carried flamethrower and corridor recipe: first-person view, cold jet lit by a pilot, 3.6 m reach in M; look not judged)",
+        "C67-C71": "brief only (directed fire: spells, wooden house, optional sixteen brushes), not started"
       },
       "knownIssues": [
         {

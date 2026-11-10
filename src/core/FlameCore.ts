@@ -400,6 +400,8 @@ export class FlameCore implements FlameEngine {
 
   resetSimulation(): void {
     this.solver.reset();
+    // C72: same jitter sequence after every reset (guarded: CPU harnesses have no renderer).
+    this.volume?.resetSequence?.();
     this.showStep = 0;
     this.carried?.reset();
     if ((this.paused || !this.running) && !this.warming && !this.disposed) {

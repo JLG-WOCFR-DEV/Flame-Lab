@@ -2,8 +2,8 @@
 export type EngineId = 'tsl' | 'wasm';
 export const ENGINE_PREFERENCE = 'flame-core:engine';
 
-/** C52: recipes with combustible solids exist in TSL only (no WGSL port yet); C62 score, C66 first-person view. */
-export const TSL_ONLY_PRESETS: ReadonlySet<string> = new Set(['cabane', 'festival', 'couloir']);
+/** C52: recipes with combustible solids exist in TSL only (no WGSL port yet); C62 score, C66 first-person view, C68 spell arena. */
+export const TSL_ONLY_PRESETS: ReadonlySet<string> = new Set(['cabane', 'festival', 'couloir', 'arene']);
 
 /** Typed refusal of a recipe the wasm engine does not run. */
 export class EngineRecipeError extends Error {

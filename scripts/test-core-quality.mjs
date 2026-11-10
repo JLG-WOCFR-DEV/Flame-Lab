@@ -438,4 +438,25 @@ for (const failed of ['compute', 'compile', 'abort']) {
   assert.equal(calls.filter(([name]) => name === 'dispose-renderer').length, 1);
   assert.equal(calls.filter(([name]) => name === 'render').length, 0);
 }
+{
+  // C72: a scene reset restarts the jitter sequence and drops the temporal history,
+  // whatever number of frames was rendered before it.
+  const run = async (framesBefore) => {
+    const { core } = harness();
+    await core.warmup();
+    core.motionPreference.matches = false;
+    for (let i = 0; i < framesBefore; i += 1) core.renderVolume();
+    let historyResets = 0;
+    const resetHistory = core.volume.temporalPass.resetHistory.bind(core.volume.temporalPass);
+    core.volume.temporalPass.resetHistory = () => { historyResets += 1; resetHistory(); };
+    core.resetSimulation();
+    const frame = core.volume.frame;
+    core.dispose();
+    return { frame, historyResets };
+  };
+  const few = await run(2), many = await run(37);
+  assert.deepEqual(few, many, 'frames rendered before a reset do not shift the jitter sequence');
+  assert.equal(few.frame, 1, 'the frame rendered by a stopped reset uses jitter frame 0');
+  assert.equal(few.historyResets, 1);
+}
 console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel preparation, drain on errors/cancellation; CPU only)');

@@ -213,6 +213,15 @@ export class FlameVolumeRenderer {
     return this.lightPass;
   }
 
+  /**
+   * C72: restart the jitter sequence and drop the temporal history, so the
+   * images after a scene reset do not depend on the frames rendered before it.
+   */
+  resetSequence(): void {
+    this.frame = 0;
+    this.temporalPass.resetHistory();
+  }
+
   /** Light volume + composited frame. Call once per animation frame. */
   render(time: number): void {
     if (this.disposed) return;

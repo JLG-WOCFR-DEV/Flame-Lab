@@ -6,8 +6,10 @@ const orbitPrimary: readonly ToolId[] = ['none', 'lance', 'souffle', 'eau'];
 // C66: in a first-person recipe the carried tool takes the flamethrower's place (8).
 const carriedPrimary: readonly ToolId[] = ['none', 'porte', 'souffle', 'eau'];
 
-export function ToolDock({ selected, disabled, onSelect, carried = false }: {
+export function ToolDock({ selected, disabled, onSelect, carried = false, grimoire = null }: {
   selected: ToolId; disabled: boolean; onSelect: (id: ToolId) => void; carried?: boolean;
+  /** C68: the grimoire entry (orbit recipes only); while open, it is the current tool. */
+  grimoire?: { open: boolean; onToggle: () => void } | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
@@ -33,14 +35,14 @@ export function ToolDock({ selected, disabled, onSelect, carried = false }: {
   }}>
     <div hidden={!expanded} id="extra-tools" className="extra-tools surface" role="group" aria-label="Autres outils visuels">
       {extras.map((entry) => <button key={entry.id} type="button"
-        disabled={disabled} aria-pressed={selected === entry.id} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
+        disabled={disabled} aria-pressed={!grimoire?.open && selected === entry.id} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
         onClick={() => { onSelect(entry.id); setExpanded(false); more.current?.focus(); }}>
         <Icon name={entry.id} /><span>{label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
     </div>
     <div className="tool-dock surface" role="group" aria-label="Outils visuels">
       {primary.map((id) => catalogue.find((entry) => entry.id === id)!).map((entry) => <button key={entry.id} type="button"
-        disabled={disabled} aria-pressed={selected === entry.id} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
+        disabled={disabled} aria-pressed={!grimoire?.open && selected === entry.id} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
         title={`${label(entry)} · ${catalogue.indexOf(entry) + 1} — ${hint(entry)}`} onClick={() => onSelect(entry.id)}>
         <Icon name={entry.id} /><span>{entry.id === 'lance' ? 'Lance' : label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
@@ -50,6 +52,10 @@ export function ToolDock({ selected, disabled, onSelect, carried = false }: {
         onClick={() => setExpanded(!expanded)} title={extras.map((entry) => `${label(entry)} · ${catalogue.indexOf(entry) + 1}`).join(', ')}>
         <Icon name={extra?.id ?? 'more'} /><span>{extra?.label ?? 'Plus'}</span>
       </button>
+      {grimoire && <button type="button" disabled={disabled} aria-pressed={grimoire.open} aria-keyshortcuts="G" aria-controls={grimoire.open ? 'grimoire-panel' : undefined}
+        title="Grimoire · G — lancer les sorts au geste ou aux touches 1 à 6" onClick={grimoire.onToggle}>
+        <Icon name="grimoire" /><span>Grimoire</span><kbd>G</kbd>
+      </button>}
     </div>
   </div>;
 }

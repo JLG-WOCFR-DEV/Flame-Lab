@@ -34,7 +34,7 @@ export function PresetBar({ selected, tier, disabled, onSelect }: {
         disabled={disabled} onClick={() => onSelect(preset.id)} onMouseEnter={() => setPreview(preset.id)} onFocus={() => setPreview(preset.id)}
         title={preset.description}>
         <span className={`recipe-art recipe-art--${preset.id}`} aria-hidden="true" />
-        <span className="preset-name">{preset.label}</span><span className="preset-index" aria-hidden="true">0{index + 1}</span>
+        <span className="preset-name">{preset.label}</span><span className="preset-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
       </button>)}
     </nav>
     </>}

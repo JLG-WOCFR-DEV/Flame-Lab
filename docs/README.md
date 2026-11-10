@@ -31,7 +31,7 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-Au 10 novembre, `refonte/p0-socle` intègre C1–C32, C34, C37–C63, C66, C67, C72 et
+Au 10 novembre, `refonte/p0-socle` intègre C1–C32, C34, C37–C63, C66–C68, C72 et
 R1–R8 ([état machine](../project-status.json)). C1–C28 et R1–R8 étaient intégrés
 au 20 octobre ; C1–C18 et R1–R8 formaient la base de C19. Chaque ligne conserve
 la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.
@@ -115,6 +115,7 @@ Chrome indiquée dans chaque journal.
 - [C63](refonte/journal/C63.md) — Bolas, lances et délais de montée : tableaux Bolas et Lances joués, avances mesurées par effet, six recettes inchangées au bit près, look non jugé.
 - [C66](refonte/journal/C66.md) — Lance-flammes porté et recette `couloir` : vue subjective, jet froid allumé à la veilleuse, portée 3,6 m en M ; `recipes:check` non reproductible sous Chrome 157 (base comprise), neutralité par construction seulement ; look non jugé.
 - [C67](refonte/journal/C67.md) — Grimoire : six sorts faits de brosses, joués par l'API (`castSpell`) ; `recipes:check` 6/6 deux fois, images identiques à C72 ; look non jugé.
+- [C68](refonte/journal/C68.md) — Gestes, studio et recette `arene` : six sorts lancés au geste et aux touches 1 à 6 (grimoire ouvert), panneau Grimoire, tracé en surimpression DOM ; reconnaissance 99,6 % sur tracés synthétiques ; `recipes:check` 6/6 deux fois, images identiques à C72 ; boule non chargée en puissance (API hors périmètre) ; look non jugé.
 - [C72](refonte/journal/C72.md) — Banc d'images reproductible : séquence de jitter relancée à chaque réinitialisation, 72 images identiques sur sept passages, références refaites sous Chrome 157.
 
 ### Lots non intégrés
@@ -127,7 +128,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
 - C64 — Festival pyrotechnique : spectacle complet et lecture dans le studio : brief, non lancé.
 - C65 — Essai de three r188dev : journal sur `refonte/C65`, non fusionné ; aucun gain mesuré, reprise à la publication de r188.
-- C68 à C71 — Feu dirigé : gestes et arène (C68), maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
+- C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,
 les défauts ouverts et l'ordre de reprise.

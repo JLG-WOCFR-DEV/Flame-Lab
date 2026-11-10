@@ -8,6 +8,8 @@ import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
 import { useToolInput } from './useToolInput.ts';
 import { useFirstPersonInput } from './useFirstPersonInput.ts';
+import { useGrimoireInput } from './useGrimoireInput.ts';
+import type { SpellId } from '../core/spells/grimoire.ts';
 import { parametersFromScene, readStudioScene, sceneWithParameter } from './sceneState.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
@@ -48,6 +50,9 @@ export function useFlameStudio() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
   const [toolNotice, setToolNotice] = useState('');
+  // C68: the grimoire is the current tool while open (orbit recipes only).
+  const [grimoireOpen, setGrimoireOpen] = useState(false);
+  const [grimoireNotice, setGrimoireNotice] = useState('');
   const values = parametersFromScene(sceneDocument);
   const [hud, setHud] = useState<{ fps: number; suggestedTier: GridTier | null }>({ fps: 0, suggestedTier: null });
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -175,10 +180,18 @@ export function useFlameStudio() {
     };
   }, [attempt, attachAudio]);
 
-  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice);
-  useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice);
   // C66: a first-person recipe hands the carried tool; leaving it puts the tool away.
   const firstPerson = preset.firstPerson !== undefined;
+  const grimoireActive = grimoireOpen && !firstPerson;
+  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive);
+  useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice);
+  const grimoireFeedback = useCallback((message: string) => { setToolNotice(message); setGrimoireNotice(message); }, []);
+  const grimoireCast = useGrimoireInput(canvasRef, coreRef, grimoireActive, ready, shortcutsEnabled, grimoireFeedback);
+  // C68: a new recipe starts with an empty grimoire message; a first-person recipe closes it.
+  useEffect(() => {
+    setGrimoireNotice('');
+    if (firstPerson) setGrimoireOpen(false);
+  }, [presetId, firstPerson]);
   useEffect(() => {
     if (firstPerson) setTool('porte');
     else setTool((current) => current === 'porte' ? 'none' : current);
@@ -187,10 +200,20 @@ export function useFlameStudio() {
 
   const selectTool = useCallback((nextTool: ToolId) => {
     coreRef.current?.setToolInput(null);
+    setGrimoireOpen(false);
     setTool(nextTool);
     const entry = nextTool === 'porte' ? CARRIED_TOOL : TOOLS.find((candidate) => candidate.id === nextTool);
     if (entry) setToolNotice(`Outil ${entry.label} sélectionné.`);
   }, []);
+  const toggleGrimoire = useCallback(() => {
+    if (firstPerson) return;
+    coreRef.current?.setToolInput(null);
+    const next = !grimoireOpen;
+    setGrimoireOpen(next);
+    if (next) setTool('none');
+    setToolNotice(next ? 'Grimoire ouvert : tracez un geste dans la scène ou appuyez sur 1 à 6.' : 'Grimoire fermé.');
+  }, [firstPerson, grimoireOpen]);
+  const castFromPanel = useCallback((id: SpellId) => { grimoireCast.current?.(id); }, [grimoireCast]);
   const togglePause = () => {
     const core = coreRef.current;
     if (!ready || !core) return;
@@ -205,6 +228,9 @@ export function useFlameStudio() {
       if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
       if (!ready || event.shiftKey) return;
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
+      if (event.key.toLowerCase() === 'g' && !firstPerson) { event.preventDefault(); toggleGrimoire(); return; }
+      // C68: in the grimoire, keys 1 to 6 cast spells (useGrimoireInput); the tool keys rest.
+      if (grimoireActive && /^[1-8]$/.test(event.key)) return;
       if (event.key === '8' && firstPerson) { event.preventDefault(); selectTool('porte'); return; }
       const entry = TOOLS[Number(event.key) - 1];
       if (!/^[1-7]$/.test(event.key) || !entry) return;
@@ -213,7 +239,7 @@ export function useFlameStudio() {
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [ready, shortcutsEnabled, selectTool, togglePause, firstPerson]);
+  }, [ready, shortcutsEnabled, selectTool, togglePause, firstPerson, grimoireActive, toggleGrimoire]);
 
   const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true) => {
     const host = hostRef.current;
@@ -297,6 +323,6 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectPreset, selectTool, changeParameter, closeExpert, openExpert, retry };
 }

@@ -17,7 +17,7 @@ import { FESTIVAL_SCORE } from './show/festival.ts';
 import type { ShowScore } from './show/score.ts';
 import type { FirstPersonParams } from './tools.ts';
 
-export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir';
+export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir' | 'arene';
 /** C55: authored visual meshes for capsule props (src/core/props). */
 export type PropModelId = 'buche';
 
@@ -163,6 +163,31 @@ function corridor(): { solid: SolidShape; color: string }[] {
     { solid: { shape: 'capsule', a: [1.9, 0, 0.7], b: [1.9, 0.62, 0.7], radius: 0.26 }, color: '#34433a' },
   ];
 }
+
+/**
+ * C68 arena, a dark courtyard 4.2 × 4.2 m for the spells: four stone pillars
+ * near the corners (2.4 m) and two stone braziers on the side axis (x = ±1.75).
+ * Nothing here burns. The centre is clear: a 2.5 m wall of flames, a 0.6 m
+ * ring and a whirl fit without touching a solid. The slab is a mesh just
+ * under the floor of the domain, not a solid: a solid slab would lift the
+ * ground of the spells. Original layout.
+ */
+function arena(): { solid: SolidShape; color: string; emissiveHeat?: number }[] {
+  const stone = '#4a4744', bowl = '#3e3a36';
+  const pillars = [[-1.45, -1.45], [1.45, -1.45], [-1.45, 1.45], [1.45, 1.45]].map(([x, z]) => ({
+    solid: { shape: 'box' as const, a: [x, 1.2, z] as Vec3, b: [0.16, 1.2, 0.16] as Vec3, radius: 0 }, color: stone,
+  }));
+  const braziers = [-1.75, 1.75].flatMap((x) => [
+    { solid: { shape: 'capsule' as const, a: [x, 0, 0] as Vec3, b: [x, 0.5, 0] as Vec3, radius: 0.07 }, color: stone },
+    { solid: { shape: 'box' as const, a: [x, 0.56, 0] as Vec3, b: [0.16, 0.05, 0.16] as Vec3, radius: 0 }, color: bowl, emissiveHeat: 0.2 },
+  ]);
+  return [...pillars, ...braziers];
+}
+
+/** C68: the two weak brazier fires, the arena's only permanent brushes (2 of 8: 6 slots stay for spells). */
+const ARENA_FIRES = [-1.75, 1.75].map((x, index) => createBrush(`brasero-${index}`, {
+  kind: 'fuel', shape: 'sphere', a: [x, 0.7, 0], radius: 0.07, softness: 0.04, fuelRate: 3, heat: 0.9, flicker: 0.6,
+}));
 
 export const PRESETS: readonly FlamePreset[] = [
   {
@@ -348,6 +373,32 @@ export const PRESETS: readonly FlamePreset[] = [
     lightGain: 160,
     sceneLight: { hemisphere: 0.03, key: 0.02 },
     firstPerson: { radius: 0.25, walkSpeed: 1.6, turnRate: 1.6, lookYaw: 1.2, lookPitch: 0.7 },
+  },
+  {
+    id: 'arene',
+    label: 'Arène',
+    description: 'Une cour sombre pour lancer les sorts du grimoire. Effets visuels.',
+    // C68: 4.375 cm cells in M (96 × 64 × 96), 4.2 × 2.8 × 4.2 m, the corridor's cell budget.
+    // Open top and sides: the smoke leaves the courtyard. Buoyancy 6.5 (the Brasier's) lets a
+    // whirl rise, where the corridor's 3 kept it at 0.71 m (journal C67).
+    worldHeight: 2.8,
+    aspect: [3, 2, 3],
+    boundary: OPEN,
+    combustion: { burnRate: 10, heatRelease: 2.4, sootYield: 0.3, ignitionHeat: 0.25, sootOxidation: 3, sootDissipation: 1, linearCooling: 3.2, radiativeCooling: 1.2, fuelDissipation: 0.8 },
+    flow: { buoyancy: 6.5, turbulence: 6, vorticity: 0.5, turbulenceScale: 3, drag: 0.6, sootWeight: 0.2 },
+    render: {
+      exposure: 2.4, sootExtinction: 12, smokeAlbedo: 0.45, gasGlow: 1, detailAmplitude: 0.9, detailScale: 6, bloomStrength: 0.45,
+      ambientColor: [0.008, 0.008, 0.011], lightColor: [0.1, 0.1, 0.12], renderScale: 0.5,
+    },
+    brushes: ARENA_FIRES,
+    solids: arena().map((prop) => prop.solid),
+    props: [
+      ...arena(),
+      { solid: { shape: 'box', a: [0, -0.04, 0], b: [2.4, 0.04, 2.4], radius: 0 }, color: '#2e2c2a' },
+    ],
+    camera: { position: [0, 2.3, 5.6], target: [0, 0.8, 0], fov: 42 },
+    lightGain: 80,
+    sceneLight: { hemisphere: 0.06, key: 0.05 },
   },
 ];
 

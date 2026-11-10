@@ -183,8 +183,11 @@ async function play(context, scene) {
     const flight = result.flight ? result.flight.steps * DT : 0;
     const shotAt = id === 'boule' ? flight + 0.1 : SHOT[id];
     const end = result.steps * DT;
-    const times = [...new Set([0.25, 0.5, 1, shotAt, end / 2, end, end + 1].filter((t) => t <= end + 1).map((t) => +t.toFixed(4)))].sort((a, b) => a - b);
-    for (const t of times) await sample(page, scene, id, start + t, t === shotAt ? `${scene}-${id}.png` : null);
+    // Whole steps only: the fixed clock stops on a step, never between two.
+    const steps = (t) => Math.round(t / DT);
+    const startStep = steps(start), shotStep = steps(shotAt);
+    const offsets = [...new Set([0.25, 0.5, 1, shotAt, end / 2, end, end + 1].filter((t) => t <= end + 1).map(steps))].sort((a, b) => a - b);
+    for (const k of offsets) await sample(page, scene, id, (startStep + k) * DT, k === shotStep ? `${scene}-${id}.png` : null);
     await checkObserver(page);
     if (scene === 'couloir' && id === 'etouffement') {
       report.reset = await page.evaluate(() => {

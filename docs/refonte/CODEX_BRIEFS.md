@@ -1861,6 +1861,8 @@ C64 (spectacle complet) reste indépendant de ce plan.
 
 **Rollback.** Revenir les commits du lot.
 
+**Résultat.** [Journal C67](journal/C67.md), fusionné le 10/11 : six sorts (`src/core/spells/`) joués par `castSpell(id, { origin, point })`, faits des seules brosses ; lecteur après la partition et avant l'outil porté et les outils, places réservées sur toute la durée du sort, deux sorts actifs, recharge, refus avec message ; trajectoire et impacts sur CPU. Coût du lecteur 2 à 3,5 µs par pas (CPU). Chaque sort lancé sur le Brasier et dans le couloir (scène vide), valeurs finies, aucune erreur WebGPU. `recipes:check` 6/6 deux fois, 72 images identiques à C72. Look non jugé.
+
 ## Lot C68 — Gestes, studio et recette arène
 
 **Prérequis.** C67 fusionné, et accord de l'utilisateur sur le look des sorts.

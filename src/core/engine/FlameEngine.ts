@@ -12,6 +12,8 @@ import type { CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
 import type { CarriedState, FirstPersonParams, ToolId } from '../tools.ts';
 import type { QualityState } from '../quality.ts';
+import type { SpellAim, SpellId } from '../spells/grimoire.ts';
+import type { SpellBookState, SpellCastResult } from '../spells/book.ts';
 
 export interface FlameCoreOptions {
   canvas: HTMLCanvasElement;
@@ -68,6 +70,8 @@ export interface FlameCoreMetrics {
   readonly show?: Readonly<ShowPosition> | null;
   /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
   readonly carried?: Readonly<CarriedState> | null;
+  /** C67 spell player (live, borrowed); absent on wasm. */
+  readonly spells?: Readonly<SpellBookState> | null;
 }
 
 /** Camera pose stored in scene documents. */
@@ -134,4 +138,9 @@ export interface FlameEngine {
   /** C66: light or put out the carried tool's pilot (lit by default). */
   setCarriedPilot?(lit: boolean): void;
   readonly carriedPilot?: boolean;
+  /**
+   * C67: cast a spell from the next simulated step (aim: caster and aimed
+   * point, world). A refusal carries a French message; absent on wasm.
+   */
+  castSpell?(id: SpellId, aim: SpellAim): SpellCastResult;
 }

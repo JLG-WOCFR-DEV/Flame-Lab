@@ -127,7 +127,8 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
 - C64 — Festival pyrotechnique : spectacle complet et lecture dans le studio : brief, non lancé.
 - C65 — Essai de three r188dev : journal sur `refonte/C65`, non fusionné ; aucun gain mesuré, reprise à la publication de r188.
-- C68 à C71 — Feu dirigé : gestes et arène (C68), maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
+- [C68](refonte/journal/C68.md) — Gestes, studio et recette `arene` : six sorts lancés au geste et aux touches 1 à 6 (grimoire ouvert), panneau Grimoire, tracé en surimpression DOM ; sur `refonte/C68`, non fusionné ; reconnaissance 99,6 % sur tracés synthétiques ; `recipes:check` 6/6 deux fois, images identiques à C72 ; boule non chargée en puissance (API hors périmètre) ; look non jugé.
+- C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,
 les défauts ouverts et l'ordre de reprise.

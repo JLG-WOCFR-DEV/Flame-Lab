@@ -176,7 +176,8 @@
         "C36": "brief only: npm run e2e not delivered",
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
-        "C68-C71": "brief only (directed fire: gestures and arena, wooden house, optional sixteen brushes), not started"
+        "C68": "on refonte/C68, not merged (gestures, studio Grimoire panel and arena recipe: six spells cast by gesture and keys 1-6; recognition 99.6% on synthetic traces; recipes:check 6/6 twice, images identical to C72; fireball not charged in power, castSpell has no charge parameter; look not judged)",
+        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started"
       },
       "knownIssues": [
         {
@@ -223,6 +224,7 @@
     "C66": "docs/refonte/journal/C66.md",
     "C72": "docs/refonte/journal/C72.md",
     "C67": "docs/refonte/journal/C67.md",
+    "C68": "docs/refonte/journal/C68.md",
     "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"
   },
   "build": {

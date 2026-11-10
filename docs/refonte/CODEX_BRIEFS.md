@@ -1894,6 +1894,8 @@ C64 (spectacle complet) reste indépendant de ce plan.
 
 **Rollback.** Revenir les commits du lot.
 
+**Résultat.** [Journal C68](journal/C68.md), sur `refonte/C68`, non fusionné : gestes reconnus sur CPU sans bibliothèque (`src/app/gestures.ts`), touches 1 à 6 actives quand le grimoire est l'outil courant (G l'ouvre), panneau Grimoire (sorts, recharge, places libres), tracé en surimpression DOM ; recette `arene` (4,2 × 2,8 × 4,2 m, 96 × 64 × 96 en M, quatre piliers, deux braseros, 2 brosses permanentes, poussée 6,5 : tourbillon jusqu'à 2,56 m), TSL seul. Reconnaissance 2 152/2 160 (99,6 %) sur tracés synthétiques, 15 tracés ambigus refusés. Navigateur : six sorts au geste et au clavier dans l'arène, réinitialisation lue avant tout lancer (0 sort actif), changement de recette sans état fantôme, 375 px sans débordement. `recipes:check` 6/6 deux fois, 72 images identiques à C72. Écarts : boule non chargée en puissance (`castSpell` sans charge, hors périmètre), Electron natif non essayé. Look non jugé.
+
 ## Lot C69 — Maison en bois : structure et matériaux
 
 **Prérequis.** C53 fusionné, mise à jour de three terminée (ou décision écrite de l'utilisateur de ne pas l'attendre), et **jugement de l'utilisateur sur le look de la cabane**, jamais rendu : ce lot en hérite tous les réglages.

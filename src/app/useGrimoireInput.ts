@@ -65,7 +65,7 @@ export function useGrimoireInput(canvasRef: RefObject<HTMLCanvasElement | null>,
       if (!target) { say(`${label} : visée hors de la scène, aucun sort lancé.`); return; }
       const result = core.castSpell!(id, target);
       if (typeof onCast === 'function') onCast(result);
-      say(result.ok ? `${label} lancé ${how} (${result.slots} ${result.slots > 1 ? 'places' : 'place'}).` : result.message);
+      say(result.ok ? `Sort lancé ${how} : ${label} (${result.slots} ${result.slots > 1 ? 'places' : 'place'}).` : result.message);
     };
 
     const draw = (state: 'drawing' | 'ok' | 'refused' | 'idle') => {

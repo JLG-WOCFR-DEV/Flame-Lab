@@ -416,7 +416,7 @@ function play(studio, strokes) {
     if (kind === 'double-appui') assert.equal(studio.timers.length > 0, true);
     assert.equal(studio.casts.length, before + 1, `${kind} : ${studio.feedback.at(-1)}`);
     assert.equal(studio.casts.at(-1).id, GESTURE_SPELL[kind]);
-    assert.match(studio.feedback.at(-1), new RegExp(`${spellInfo(GESTURE_SPELL[kind]).label} lancé par ${GESTURE_LABEL[kind]}`));
+    assert.equal(studio.feedback.at(-1), `Sort lancé par ${GESTURE_LABEL[kind]} : ${spellInfo(GESTURE_SPELL[kind]).label} (${spellInfo(GESTURE_SPELL[kind]).slots} ${spellInfo(GESTURE_SPELL[kind]).slots > 1 ? 'places' : 'place'}).`);
     assert.equal(studio.overlay.dataset.state, 'ok');
     assert.ok(studio.attributes.get('line.points').split(' ').length >= 1);
   }
@@ -487,7 +487,7 @@ function play(studio, strokes) {
 // The studio wiring (sources): dock entry, keys, panel and overlay.
 // ---------------------------------------------------------------------------
 {
-  const [dock, shell, studio, help, tools] = await Promise.all(['ToolDock.tsx', 'AppShell.tsx', 'useFlameStudio.ts', 'KeyboardHelp.tsx', 'useToolInput.ts'].map((file) => readFile(new URL(`../src/app/${file}`, import.meta.url), 'utf8')));
+  const [dock, shell, studio, help, tools, bar] = await Promise.all(['ToolDock.tsx', 'AppShell.tsx', 'useFlameStudio.ts', 'KeyboardHelp.tsx', 'useToolInput.ts', 'PresetBar.tsx'].map((file) => readFile(new URL(`../src/app/${file}`, import.meta.url), 'utf8')));
   assert.match(dock, /Grimoire/);
   assert.match(dock, /aria-keyshortcuts="G"/);
   assert.match(shell, /<GrimoirePanel/);
@@ -495,6 +495,8 @@ function play(studio, strokes) {
   assert.match(studio, /useGrimoireInput\(/);
   assert.match(help, /Grimoire/);
   assert.match(tools, /enabled === false/);
+  // Ten recipes: the index reads 10, not 010.
+  assert.match(bar, /String\(index \+ 1\)\.padStart\(2, '0'\)/);
 }
 
 const report = Object.entries(rates).map(([key, { hit, total }]) => `${key} ${hit}/${total}`).join(', ');

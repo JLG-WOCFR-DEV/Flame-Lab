@@ -15,8 +15,9 @@ import type { SolidFuelParams } from './sim/solidFuel.ts';
 import type { CollapseGroup } from './sim/collapse.ts';
 import { FESTIVAL_SCORE } from './show/festival.ts';
 import type { ShowScore } from './show/score.ts';
+import type { FirstPersonParams } from './tools.ts';
 
-export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival';
+export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir';
 /** C55: authored visual meshes for capsule props (src/core/props). */
 export type PropModelId = 'buche';
 
@@ -45,6 +46,14 @@ export interface FlamePreset {
   readonly collapse?: readonly CollapseGroup[];
   /** C62 score played on simulated steps; TSL only, outside wasm parity. */
   readonly show?: ShowScore;
+  /**
+   * C66 first-person view inside the domain, with the carried flamethrower
+   * (tool `porte`). `camera.position` is the eye; recipes without it orbit.
+   * TSL only, outside wasm parity.
+   */
+  readonly firstPerson?: FirstPersonParams;
+  /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */
+  readonly sceneLight?: { readonly hemisphere: number; readonly key: number };
 }
 
 const OPEN: BoundaryFlags = { topOpen: 1, sidesOpen: 1 };
@@ -125,6 +134,33 @@ function cabinCollapse(): CollapseGroup[] {
     { id: 'linteau', members: ['linteau', 'sabliere-avant'], supports: ['jambage'], threshold: 0.35,
       pivot: [0, 0.55, 0.4], axis: [0, 0, 1], angle: 0.3, drop: 0.45,
       debris: [debris([-0.1, 0.085, 0.4], [0.1, 0.085, 0.4], 0.035), debris([-0.1, 0.085, 0.52], [0.3, 0.085, 0.52], 0.04)] },
+  ];
+}
+
+/**
+ * C66 corridor, inner section 2.4 × 2.6 m, open at both ends (x): side walls,
+ * a partition at mid-length with a 1 × 2.05 m doorway, posts along the walls,
+ * two ceiling pipes, a crate and a drum. Nothing here burns. Original layout.
+ * The ceiling is the closed top of the domain (its mesh sits just above).
+ */
+function corridor(): { solid: SolidShape; color: string }[] {
+  const box = (a: Vec3, b: Vec3, color: string) => ({ solid: { shape: 'box' as const, a, b, radius: 0 }, color });
+  const pipe = (y: number, z: number, radius: number) => ({
+    solid: { shape: 'capsule' as const, a: [-3.2, y, z] as Vec3, b: [3.2, y, z] as Vec3, radius }, color: '#5a4636',
+  });
+  const wall = '#3b3d40', post = '#2c2f33';
+  return [
+    box([0, 1.3, 1.25], [3.2, 1.3, 0.05], wall),
+    box([0, 1.3, -1.25], [3.2, 1.3, 0.05], wall),
+    // Partition at x = 0.5, doorway z ∈ [−0.7, 0.3] up to 2.05 m.
+    box([0.5, 1.3, -0.95], [0.06, 1.3, 0.25], '#34373b'),
+    box([0.5, 1.3, 0.75], [0.06, 1.3, 0.45], '#34373b'),
+    box([0.5, 2.325, -0.2], [0.06, 0.275, 0.5], '#34373b'),
+    ...[-2.1, -1, 1.5, 2.5].flatMap((x) => [box([x, 1.3, 1.13], [0.07, 1.3, 0.07], post), box([x, 1.3, -1.13], [0.07, 1.3, 0.07], post)]),
+    pipe(2.32, 0.95, 0.08),
+    pipe(2.12, 0.72, 0.05),
+    box([-1.6, 0.35, -0.8], [0.35, 0.35, 0.35], '#4a4237'),
+    { solid: { shape: 'capsule', a: [1.9, 0, 0.7], b: [1.9, 0.62, 0.7], radius: 0.26 }, color: '#34433a' },
   ];
 }
 
@@ -281,6 +317,37 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0, 0.95, 4.6], target: [0, 0.8, 0], fov: 42 },
     lightGain: 20,
     show: FESTIVAL_SCORE,
+  },
+  {
+    id: 'couloir',
+    label: 'Couloir',
+    description: 'Un couloir sombre à parcourir, lance-flammes en main. Effets visuels.',
+    // C66: 4.06 cm cells in M (144 × 64 × 64), 5.85 × 2.6 × 2.6 m. Closed ceiling,
+    // walls as solids, both ends open so the smoke leaves. No permanent brush.
+    worldHeight: 2.6,
+    aspect: [6, 2.5, 2.5],
+    boundary: { topOpen: 0, sidesOpen: 1 },
+    // C66 browser tuning (journal C66): exit 18 m/s, burn rate 7, buoyancy 3, turbulence 3
+    // and drag 0.6 bring the burning cells of a straight jet 3 to 4 m out, in M.
+    combustion: { burnRate: 7, heatRelease: 2.6, sootYield: 0.4, ignitionHeat: 0.25, linearCooling: 3.2, radiativeCooling: 1.2, sootDissipation: 1.2, fuelDissipation: 0.6, expansion: 0.25 },
+    flow: { buoyancy: 3, turbulence: 3, vorticity: 0.6, turbulenceScale: 4, turbulenceRise: 0.5, drag: 0.6, sootWeight: 0.2 },
+    render: {
+      exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.45,
+      ambientColor: [0.004, 0.004, 0.005], lightColor: [0.05, 0.05, 0.06], renderScale: 0.5,
+    },
+    brushes: [],
+    solids: corridor().map((prop) => prop.solid),
+    props: [
+      ...corridor().map((prop, index) => index < 2
+        // Wall meshes run past the open ends of the domain.
+        ? { ...prop, solid: { ...prop.solid, b: [3.8, 1.3, 0.05] as Vec3 } }
+        : prop),
+      { solid: { shape: 'box', a: [0, 2.65, 0], b: [3.8, 0.05, 1.3], radius: 0 }, color: '#2a2b2d' },
+    ],
+    camera: { position: [-2.4, 1.5, -0.2], target: [-1.4, 1.45, -0.2], fov: 70 },
+    lightGain: 160,
+    sceneLight: { hemisphere: 0.03, key: 0.02 },
+    firstPerson: { radius: 0.25, walkSpeed: 1.6, turnRate: 1.6, lookYaw: 1.2, lookPitch: 0.7 },
   },
 ];
 

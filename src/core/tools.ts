@@ -32,9 +32,11 @@
  * Invalid dt, aim or domain height throws before changing session state;
  * a zero camera direction falls back to [0, 0, -1]. All effects are visual.
  */
-import { DEFAULT_BRUSH, MAX_BRUSHES, type FlameBrush, type Vec3 } from './sim/emitters.ts';
+import { DEFAULT_BRUSH, MAX_BRUSHES, brushSignedDistance, createBrush, type FlameBrush, type Vec3 } from './sim/emitters.ts';
+import type { SolidShape } from './sim/solids.ts';
 
-export type ToolId = 'none' | 'lance' | 'souffle' | 'eau' | 'etincelle' | 'explosion' | 'gaz';
+/** `porte` (C66) is the carried flamethrower of first-person recipes; it is not in TOOLS. */
+export type ToolId = 'none' | 'lance' | 'souffle' | 'eau' | 'etincelle' | 'explosion' | 'gaz' | 'porte';
 
 export const TOOLS: readonly { id: ToolId; label: string; hint: string }[] = [
   { id: 'none', label: 'Orbite', hint: 'Tourner autour de la scène.' },
@@ -315,6 +317,340 @@ export function createToolSession(): ToolSession {
       return updateReused(dt, input).map((brush) => ({
         ...brush, a: [...brush.a], b: [...brush.b], direction: [...brush.direction],
       }));
+    },
+  };
+}
+
+// -----------------------------------------------------------------------------
+// C66 first-person view and carried flamethrower. Pure CPU, no DOM/GPU.
+//
+// The view lives inside the domain: an eye (world), a heading and a pitch.
+// moveEye() walks the eye on the horizontal plane and never lets the body
+// (three spheres down from the eye) enter a recipe solid or leave the domain.
+// The carried tool is a fixed point of the camera frame (the nozzle); its jet
+// is a cold fuel capsule along the aim, swept back to the previous step's
+// nozzle, lit only by a small heat brush at the nozzle (the pilot). Two brush
+// slots at most. All effects are visual: no gravity on the jet (the fuel is a
+// gas field, not a liquid) and nothing sticks to the walls.
+// -----------------------------------------------------------------------------
+
+export const CARRIED_TOOL: { readonly id: 'porte'; readonly label: string; readonly hint: string } = {
+  id: 'porte', label: 'Lance porté',
+  hint: 'Maintenir pour projeter un gaz froid visuel qui s’allume à la veilleuse de la buse.',
+};
+
+export interface FirstPersonParams {
+  /** Body radius (m) kept clear of solids and of the domain sides. */
+  readonly radius: number;
+  /** Walking speed (m/s). */
+  readonly walkSpeed: number;
+  /** Keyboard turn rate (rad/s). */
+  readonly turnRate: number;
+  /** Largest pointer yaw offset from the heading (rad). */
+  readonly lookYaw: number;
+  /** Largest pitch, up or down (rad). */
+  readonly lookPitch: number;
+}
+
+export interface FirstPersonSpace {
+  readonly min: Vec3;
+  readonly max: Vec3;
+  readonly params: FirstPersonParams;
+  /** One probe per recipe solid, built once (same signed distances as the mask). */
+  readonly probes: readonly FlameBrush[];
+}
+
+/** Heights below the eye (m) whose spheres make up the body; the lowest stops at the knee. */
+const BODY_DROPS = [0, 0.55, 1.1] as const;
+
+export function createFirstPersonSpace(
+  bounds: { readonly min: Vec3; readonly max: Vec3 }, solids: readonly SolidShape[], params: FirstPersonParams,
+): FirstPersonSpace {
+  if (!(params.radius > 0) || !Number.isFinite(params.radius)) throw new RangeError('Rayon de vue subjective fini et positif requis.');
+  return {
+    min: [bounds.min[0], bounds.min[1], bounds.min[2]],
+    max: [bounds.max[0], bounds.max[1], bounds.max[2]],
+    params,
+    probes: solids.map((solid, index) => createBrush(`vue-solide-${index}`, { shape: solid.shape, a: solid.a, b: solid.b, radius: solid.radius })),
+  };
+}
+
+/** Signed distance from `p` to the nearest solid or domain face (positive inside the free space). */
+export function pointClearance(space: FirstPersonSpace, p: Vec3): number {
+  let d = Math.min(
+    p[0] - space.min[0], space.max[0] - p[0],
+    p[1] - space.min[1], space.max[1] - p[1],
+    p[2] - space.min[2], space.max[2] - p[2],
+  );
+  for (let i = 0; i < space.probes.length; i += 1) d = Math.min(d, brushSignedDistance(space.probes[i], p));
+  return d;
+}
+
+const bodyPoint: MutableVec3 = [0, 0, 0];
+/** Smallest clearance of the body spheres below the eye (floor excluded, the body stands on it). */
+export function eyeClearance(space: FirstPersonSpace, eye: Vec3): number {
+  let d = Infinity;
+  for (let i = 0; i < BODY_DROPS.length; i += 1) {
+    bodyPoint[0] = eye[0];
+    bodyPoint[1] = Math.max(space.min[1] + space.params.radius, eye[1] - BODY_DROPS[i]);
+    bodyPoint[2] = eye[2];
+    d = Math.min(d, pointClearance(space, bodyPoint));
+  }
+  return d;
+}
+
+const trial: MutableVec3 = [0, 0, 0];
+function tryEye(space: FirstPersonSpace, eye: MutableVec3, dx: number, dz: number): boolean {
+  trial[0] = eye[0] + dx; trial[1] = eye[1]; trial[2] = eye[2] + dz;
+  const after = eyeClearance(space, trial);
+  // An eye that starts too close may only move away from the obstacle.
+  if (after < space.params.radius && after <= eyeClearance(space, eye)) return false;
+  eye[0] = trial[0]; eye[2] = trial[2];
+  return true;
+}
+
+/**
+ * Walk the eye by (dx, dz) in place, in sub-moves of at most a quarter radius
+ * so a thin wall cannot be skipped. A blocked sub-move slides along x, then z.
+ * Height never changes. Non-finite moves are refused before any change.
+ */
+export function moveEye(space: FirstPersonSpace, eye: MutableVec3, dx: number, dz: number): void {
+  if (!Number.isFinite(dx) || !Number.isFinite(dz)) throw new RangeError('Déplacement de vue fini requis.');
+  const length = Math.hypot(dx, dz);
+  if (length === 0) return;
+  const count = Math.min(64, Math.ceil(length / (space.params.radius / 4)));
+  const sx = dx / count, sz = dz / count;
+  for (let i = 0; i < count; i += 1) {
+    if (tryEye(space, eye, sx, sz)) continue;
+    if (!tryEye(space, eye, sx, 0)) tryEye(space, eye, 0, sz);
+  }
+}
+
+/** View basis for a heading (about +y, 0 = +x) and a pitch; right-handed, up close to +y. */
+export function viewBasis(yaw: number, pitch: number, forward: MutableVec3, right: MutableVec3, up: MutableVec3): void {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  forward[0] = cp * cy; forward[1] = sp; forward[2] = cp * sy;
+  right[0] = -sy; right[1] = 0; right[2] = cy;
+  // up = right × forward
+  up[0] = right[1] * forward[2] - right[2] * forward[1];
+  up[1] = right[2] * forward[0] - right[0] * forward[2];
+  up[2] = right[0] * forward[1] - right[1] * forward[0];
+}
+
+export interface CarriedParams {
+  /** Nozzle tip in the camera frame (m): right, up, forward. */
+  readonly nozzle: Vec3;
+  /** The jet crosses the view axis this far ahead of the eye (m). */
+  readonly convergence: number;
+  /** Emission capsule length (m), radius and edge. */
+  readonly jetLength: number;
+  readonly jetRadius: number;
+  readonly jetSoftness: number;
+  /** Exit speed (m/s) and velocity response (1/s). */
+  readonly speed: number;
+  readonly velocityResponse: number;
+  /** Full fuel rate (fuel units / s per unit weight); the jet heat is always 0. */
+  readonly fuelRate: number;
+  readonly flicker: number;
+  /** Trigger ramp to full rate and release (s). */
+  readonly ramp: number;
+  readonly release: number;
+  /** Seconds of full jet in a full tank, seconds to refill it, refill level that ends a dry tank. */
+  readonly tankSeconds: number;
+  readonly refillSeconds: number;
+  readonly resume: number;
+  /** Pilot heat brush at the nozzle tip. */
+  readonly pilotRadius: number;
+  readonly pilotSoftness: number;
+  readonly pilotHeat: number;
+  /** Longest swept segment (m); beyond it (teleport) the capsule restarts at the nozzle. */
+  readonly maxSweep: number;
+  /** The CPU fire light sits this far along the aim from the nozzle (m), stopped `lightMargin` before a solid. */
+  readonly lightReach: number;
+  readonly lightMargin: number;
+  /** Nozzle tip closer than this to a solid or a domain face: no jet, no pilot (m). */
+  readonly clearance: number;
+}
+
+/** Settings retained in C66 for the corridor (grid M, 4.06 cm cells). Visual tuning only. */
+export const CARRIED: CarriedParams = {
+  nozzle: [0.17, -0.2, 0.4],
+  convergence: 3,
+  jetLength: 0.3,
+  jetRadius: 0.05,
+  jetSoftness: 0.04,
+  speed: 18,
+  velocityResponse: 40,
+  fuelRate: 60,
+  flicker: 0.25,
+  ramp: 0.3,
+  release: 0.1,
+  tankSeconds: 12,
+  refillSeconds: 6,
+  resume: 0.25,
+  pilotRadius: 0.035,
+  pilotSoftness: 0.03,
+  pilotHeat: 1,
+  maxSweep: 0.5,
+  lightReach: 1.6,
+  lightMargin: 0.2,
+  clearance: 0.04,
+};
+
+export interface CarriedFrame {
+  readonly eye: Vec3;
+  readonly forward: Vec3;
+  readonly right: Vec3;
+  readonly up: Vec3;
+}
+
+export interface CarriedInput extends CarriedFrame {
+  /** Trigger held. */
+  readonly trigger: boolean;
+  /** Pilot lit (the user can turn it off: the gas then leaves cold, as expected). */
+  readonly pilot: boolean;
+  /** Free slots for the carried tool (at most two are used). */
+  readonly room: number;
+}
+
+export interface CarriedState {
+  /** Visual tank 0…1. */
+  tank: number;
+  /** Trigger envelope 0…1 at the end of the last step. */
+  level: number;
+  /** Emptied tank: no jet until it refills to `resume`, trigger released. */
+  dry: boolean;
+  /** Pilot brush emitted on the last step. */
+  pilot: boolean;
+  /** Nozzle inside or against a solid on the last step: no jet, no pilot. */
+  blocked: boolean;
+  /** Jet brush emitted on the last step. */
+  firing: boolean;
+  /** Mean fuel rate of the last step (fuel units / s per unit weight). */
+  fuelRate: number;
+  readonly nozzle: MutableVec3;
+  readonly aim: MutableVec3;
+  readonly light: MutableVec3;
+}
+
+export interface CarriedSession {
+  /** Live state, updated in place by each step. */
+  readonly state: Readonly<CarriedState>;
+  /** The owned jet slot: a light estimate may recognise it by identity. */
+  readonly jet: FlameBrush;
+  /** Borrowed view (pilot first, then jet), invalidated by the next update. dt = 0 returns []. */
+  update(dt: number, input: CarriedInput): readonly FlameBrush[];
+  /** Full tank, trigger at rest, no sweep history. */
+  reset(): void;
+}
+
+/** Nozzle tip in world space for a camera frame. */
+export function carriedNozzle(out: MutableVec3, frame: CarriedFrame, params: CarriedParams = CARRIED): MutableVec3 {
+  const [r, u, f] = params.nozzle;
+  for (let axis = 0; axis < 3; axis += 1) {
+    out[axis] = frame.eye[axis] + r * frame.right[axis] + u * frame.up[axis] + f * frame.forward[axis];
+  }
+  return out;
+}
+
+/** Unit aim from the nozzle to the point `convergence` metres ahead of the eye. */
+export function carriedAim(out: MutableVec3, frame: CarriedFrame, nozzle: Vec3, params: CarriedParams = CARRIED): MutableVec3 {
+  normaliseInto(out,
+    frame.eye[0] + params.convergence * frame.forward[0] - nozzle[0],
+    frame.eye[1] + params.convergence * frame.forward[1] - nozzle[1],
+    frame.eye[2] + params.convergence * frame.forward[2] - nozzle[2]);
+  return out;
+}
+
+function checkFrame(frame: CarriedFrame): void {
+  // Unrolled: no array per step.
+  for (let i = 0; i < 3; i += 1) {
+    if (!worldValue(frame.eye[i]) || !worldValue(frame.forward[i]) || !worldValue(frame.right[i]) || !worldValue(frame.up[i])) {
+      throw new RangeError('Repère de caméra fini requis.');
+    }
+  }
+}
+
+/** A bounded carried flamethrower. `space` (optional) blocks a nozzle buried in a wall. */
+export function createCarriedSession(space: FirstPersonSpace | null = null, params: CarriedParams = CARRIED): CarriedSession {
+  const state: CarriedState = {
+    tank: 1, level: 0, dry: false, pilot: false, blocked: false, firing: false, fuelRate: 0,
+    nozzle: [0, 0, 0], aim: [1, 0, 0], light: [0, 0, 0],
+  };
+  const make = (id: string): MutableBrush => ({ ...DEFAULT_BRUSH, id, a: [0, 0, 0], b: [0, 0, 0], direction: [0, 1, 0] });
+  const jet = make('porte-jet');
+  jet.kind = 'fuel'; jet.shape = 'capsule'; jet.radius = params.jetRadius; jet.softness = params.jetSoftness;
+  jet.heat = 0; jet.strength = 0; jet.flicker = params.flicker; jet.speed = params.speed;
+  const pilot = make('porte-veilleuse');
+  pilot.kind = 'heat'; pilot.shape = 'sphere'; pilot.radius = params.pilotRadius; pilot.softness = params.pilotSoftness;
+  pilot.heat = params.pilotHeat; pilot.fuelRate = 0; pilot.strength = 0; pilot.speed = 0; pilot.velocityResponse = 0; pilot.flicker = 0;
+  const out: FlameBrush[] = [];
+  const previous: MutableVec3 = [0, 0, 0];
+  let swept = false;
+  const reset = () => {
+    state.tank = 1; state.level = 0; state.dry = false; state.pilot = false; state.blocked = false;
+    state.firing = false; state.fuelRate = 0; swept = false; out.length = 0;
+  };
+  return {
+    state,
+    jet,
+    reset,
+    update(dt, input) {
+      if (!Number.isFinite(dt) || dt < 0) throw new RangeError('Pas de temps fini et positif ou nul requis.');
+      checkFrame(input);
+      out.length = 0;
+      if (dt === 0) return out;
+      const room = slotCount(input.room);
+      const nozzle = carriedNozzle(state.nozzle, input, params);
+      const aim = carriedAim(state.aim, input, nozzle, params);
+      const blocked = space !== null && pointClearance(space, nozzle) < params.clearance;
+      // Trigger envelope: linear ramp over `ramp`, release over `release`, averaged over dt.
+      const target = input.trigger && !state.dry && !blocked ? 1 : 0;
+      const rising = target > state.level;
+      const duration = rising ? params.ramp : params.release;
+      const movingTime = Math.min(dt, Math.abs(target - state.level) * duration);
+      const end = rising ? Math.min(1, state.level + dt / duration)
+        : target < state.level ? Math.max(0, state.level - dt / duration) : state.level;
+      // A buried nozzle cuts the jet at once (no release tail inside a wall).
+      const gain = blocked ? 0 : ((state.level + end) * 0.5 * movingTime + target * (dt - movingTime)) / dt;
+      state.level = blocked ? 0 : end;
+      if (gain > 0) {
+        state.tank = Math.max(0, state.tank - gain * dt / params.tankSeconds);
+        if (state.tank === 0) state.dry = true;
+      } else if (!input.trigger) {
+        state.tank = Math.min(1, state.tank + dt / params.refillSeconds);
+        if (state.dry && state.tank >= params.resume) state.dry = false;
+      }
+      state.blocked = blocked;
+      state.pilot = input.pilot && !blocked && room >= 1;
+      if (state.pilot) {
+        copyInto(pilot.a, nozzle);
+        out.push(pilot);
+      }
+      state.firing = gain > 0 && room - out.length >= 1;
+      state.fuelRate = state.firing ? params.fuelRate * gain : 0;
+      if (state.firing) {
+        // Swept capsule: from the previous step's nozzle to the end of this step's emission zone.
+        const jump = Math.hypot(nozzle[0] - previous[0], nozzle[1] - previous[1], nozzle[2] - previous[2]);
+        copyInto(jet.a, swept && jump <= params.maxSweep ? previous : nozzle);
+        offsetInto(jet.b, nozzle, aim, params.jetLength);
+        copyInto(jet.direction, aim);
+        jet.fuelRate = state.fuelRate;
+        jet.velocityResponse = params.velocityResponse * gain;
+        out.push(jet);
+      }
+      // The light stays in front of the first solid along the aim (a wall is lit from the jet's side).
+      let reach = params.lightReach;
+      if (space !== null) {
+        for (let s = 0.1; s <= params.lightReach + 1e-9; s += 0.1) {
+          offsetInto(state.light, nozzle, aim, s);
+          if (pointClearance(space, state.light) < params.lightMargin) { reach = Math.max(0, s - params.lightMargin); break; }
+        }
+      }
+      offsetInto(state.light, nozzle, aim, reach);
+      copyInto(previous, nozzle);
+      swept = true;
+      return out;
     },
   };
 }

@@ -10,7 +10,7 @@ import type { ShowPosition } from '../show/session.ts';
 import type { FlameRenderParams } from '../render/flameShading.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
-import type { ToolId } from '../tools.ts';
+import type { CarriedState, FirstPersonParams, ToolId } from '../tools.ts';
 import type { QualityState } from '../quality.ts';
 
 export interface FlameCoreOptions {
@@ -21,6 +21,21 @@ export interface FlameCoreOptions {
   onDeviceLost?: (message: string) => void;
   /** Cancels initialization too; partially created resources are released. */
   signal?: AbortSignal;
+}
+
+/**
+ * C66 UI → core first-person view, read on every rendered frame (wall time).
+ * `yaw` and `pitch` are pointer offsets (rad) added to the core's heading and
+ * pitch; `move` walks along the view (−1…1), `turn` and `tilt` rotate the
+ * heading and the pitch at the recipe's turn rate (−1…1). Positive turn is
+ * to the right, positive tilt looks up.
+ */
+export interface FirstPersonInput {
+  yaw: number;
+  pitch: number;
+  move: number;
+  turn: number;
+  tilt: number;
 }
 
 /** UI → core tool state; `point` is a world position from pickWorld(). */
@@ -51,6 +66,8 @@ export interface FlameCoreMetrics {
   readonly activity: Readonly<{ fire: number; jet: number }>;
   /** C62 score position; null without a score, absent on the wasm engine. */
   readonly show?: Readonly<ShowPosition> | null;
+  /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
+  readonly carried?: Readonly<CarriedState> | null;
 }
 
 /** Camera pose stored in scene documents. */
@@ -110,4 +127,11 @@ export interface FlameEngine {
   setCombustion(patch: Partial<CombustionParams>): void;
   setFlow(patch: Partial<FlowParams>): void;
   pickWorld(ndcX: number, ndcY: number): Vec3 | null;
+  /** C66: view parameters of a first-person recipe, null otherwise; absent on wasm (orbit only). */
+  readonly firstPerson?: Readonly<FirstPersonParams> | null;
+  /** C66: first-person view input; ignored by orbiting recipes. */
+  setFirstPersonInput?(input: FirstPersonInput | null): void;
+  /** C66: light or put out the carried tool's pilot (lit by default). */
+  setCarriedPilot?(lit: boolean): void;
+  readonly carriedPilot?: boolean;
 }

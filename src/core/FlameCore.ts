@@ -24,6 +24,8 @@ import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
 import { createShowSession, type ShowPosition, type ShowSession } from './show/session.ts';
 import { showDomain } from './show/score.ts';
+import { createSpellSpace, type SpellAim, type SpellId } from './spells/grimoire.ts';
+import { createSpellBook, scoreOccupancy, type SpellBook, type SpellBookState, type SpellCastResult } from './spells/book.ts';
 import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
   createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
@@ -45,6 +47,7 @@ function propModel(id: PropModelId | undefined): PropModel | undefined {
 type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetrics[K] } & {
   activity: { fire: number; jet: number };
   show?: ShowPosition | null;
+  spells?: Readonly<SpellBookState> | null;
 };
 type MutableVec3 = [number, number, number];
 type MutableCarriedInput = { -readonly [K in keyof CarriedInput]: CarriedInput[K] };
@@ -100,6 +103,11 @@ export class FlameCore implements FlameEngine {
   private readonly transientBrushes: FlameBrush[] = [];
   private showSession: ShowSession | null = null;
   private showStep = 0;
+  /** C67: slots the score holds on each of its steps (computed once per recipe, from the score data). */
+  private showSlots: Uint8Array | null = null;
+  /** C67: spell player, after the score and before the tools; its own step counter. */
+  private spellBook: SpellBook | null = null;
+  private spellStep = 0;
   private readonly toolStepInput: MutableToolSessionInput = {
     tool: 'none', active: false, point: IDLE_POINT, cameraForward: IDLE_FORWARD, domainHeight: 1, room: 0,
   };
@@ -404,6 +412,9 @@ export class FlameCore implements FlameEngine {
     this.volume?.resetSequence?.();
     this.showStep = 0;
     this.carried?.reset();
+    // C67: a reset clears the spells and their cooldowns.
+    this.spellBook?.reset();
+    this.spellStep = 0;
     if ((this.paused || !this.running) && !this.warming && !this.disposed) {
       this.solver.clearNow();
       if (!this.running) this.renderFrame();
@@ -515,6 +526,27 @@ export class FlameCore implements FlameEngine {
   get flow(): Readonly<FlowParams> { return this.solver.flow; }
 
   /**
+   * C67: cast a spell of the grimoire from the next simulated step. The aim is
+   * the caster (camera or eye) and the aimed point, world space. Returns a
+   * refusal with a French message when the spell recharges, two spells are
+   * active, the slots left by the recipe and its score over the spell's life
+   * do not suffice, or the spell cannot fit there. Throws on a non-finite aim.
+   */
+  castSpell(id: SpellId, aim: SpellAim): SpellCastResult {
+    if (!this.spellBook) throw new Error('Sorts indisponibles avant la construction de la recette.');
+    return this.spellBook.cast(id, aim, this.spellStep, (steps) => MAX_BRUSHES - this.preset.brushes.length - this.showPeak(this.showStep, steps));
+  }
+
+  /** C67: most slots the score holds on steps [from, from + count). */
+  private showPeak(from: number, count: number): number {
+    const slots = this.showSlots;
+    if (!slots) return 0;
+    let peak = 0;
+    for (let step = from, end = Math.min(slots.length, from + count); step < end; step += 1) peak = Math.max(peak, slots[step]);
+    return peak;
+  }
+
+  /**
    * World point under a viewport position (normalised device coords) on the
    * vertical plane through the orbit target facing the camera; used to aim
    * tools. Returns null when the ray misses the domain.
@@ -581,6 +613,9 @@ export class FlameCore implements FlameEngine {
     this.toolSession = createToolSession();
     this.showSession = showSession;
     this.showStep = 0;
+    this.showSlots = preset.show ? scoreOccupancy(preset.show, SIMULATION_DT) : null;
+    this.spellBook = createSpellBook(createSpellSpace(showDomain(grid.worldSize), preset.solids), SIMULATION_DT);
+    this.spellStep = 0;
     this.syncBrushes();
     this.extraProps.clear();
     this.buildProps(preset);
@@ -619,7 +654,7 @@ export class FlameCore implements FlameEngine {
       this.poseView(this.view);
     } else if (wasFirstPerson) this.controls.enabled = true;
     this.accumulator = 0;
-    this.metrics = { ...this.metrics, carried: this.carried?.state ?? null, show: showSession?.locate(0, { step: 0, beat: 0, tableau: '', ended: false }) ?? null, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
+    this.metrics = { ...this.metrics, carried: this.carried?.state ?? null, spells: this.spellBook.state, show: showSession?.locate(0, { step: 0, beat: 0, tableau: '', ended: false }) ?? null, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
   }
 
   private advanceTools(dt: number): void {
@@ -632,20 +667,23 @@ export class FlameCore implements FlameEngine {
     input.domainHeight = this.preset.worldHeight;
     // C62: the score goes first; tools get what it leaves on this step.
     const show = this.advanceShow();
+    // C67: then the spells, in the slots the score leaves (reserved at cast time).
+    const spells = this.advanceSpells();
     // C66: then the carried tool (pilot, jet), only in first-person recipes.
-    const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length);
-    input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - carried.length;
+    const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length);
+    input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length;
     // Remember the old count before the borrowed session buffer is overwritten:
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
     const brushes = this.toolSession.updateReused(dt, input);
-    if (brushes.length === 0 && show.length === 0 && carried.length === 0 && previousCount === 0) return;
+    if (brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && previousCount === 0) return;
     let transient = brushes;
-    if (show.length > 0 || carried.length > 0) {
-      // Light and activity read toolBrushes: the score counts as transient brushes.
+    if (show.length > 0 || spells.length > 0 || carried.length > 0) {
+      // Light and activity read toolBrushes: the score and the spells count as transient brushes.
       const merged = this.transientBrushes;
       let slot = 0;
       for (let i = 0; i < show.length; i += 1) merged[slot++] = show[i];
+      for (let i = 0; i < spells.length; i += 1) merged[slot++] = spells[i];
       for (let i = 0; i < carried.length; i += 1) merged[slot++] = carried[i];
       for (let i = 0; i < brushes.length; i += 1) merged[slot++] = brushes[i];
       merged.length = slot;
@@ -737,6 +775,15 @@ export class FlameCore implements FlameEngine {
     if (!session) return NO_BRUSHES;
     const brushes = session.sample(this.showStep);
     if (this.showStep < session.totalSteps) this.showStep += 1;
+    return brushes;
+  }
+
+  /** C67: one spell step, counted in simulated steps only, like the score. */
+  private advanceSpells(): readonly FlameBrush[] {
+    const book = this.spellBook;
+    if (!book) return NO_BRUSHES;
+    const brushes = book.sample(this.spellStep);
+    this.spellStep += 1;
     return brushes;
   }
 

@@ -9,6 +9,7 @@ const paths: Record<IconName, string> = {
   etincelle: 'm13 2-8 12h6l-1 8 9-13h-7z',
   explosion: 'm12 2 2 6 6-3-3 6 5 2-6 2 3 6-6-3-2 4-1-6-6 3 3-6-5-2 6-2-3-6 6 3z',
   gaz: 'M8 21c-6-4 7-5 2-10S5 5 9 2m6 19c-6-4 7-5 2-10s-5-6-1-9',
+  porte: 'M3 15h10l2-1.5h2M6 15v4h3v-4m10-9c1.6 1.2 2 2.8 1 4.5M16.5 7c2.2 1.6 2.6 4.2 1.2 6.5',
   sliders: 'M4 7h3m6 0h7M4 17h9m6 0h1M7 4v6m6 4v6M7 7h6m0 10h6',
   close: 'm6 6 12 12M6 18 18 6',
   more: 'M5 11v2m7-2v2m7-2v2',

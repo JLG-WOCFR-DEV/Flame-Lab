@@ -3,12 +3,12 @@ import { Vector3 } from 'three/webgpu';
 import type { FlameEngine, ToolAim } from '../core/engine/FlameEngine.ts';
 import type { ToolId } from '../core/tools.ts';
 
-/** Pointer ownership + keyboard aiming. The core alone advances tool sessions. */
+/** Pointer ownership + keyboard aiming. The core alone advances tool sessions. C66: first-person recipes use useFirstPersonInput. */
 export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, tool: ToolId, ready: boolean, onFeedback?: (message: string) => void) {
   useEffect(() => {
     const canvas = canvasRef.current;
     const core = coreRef.current;
-    if (!canvas || !core || !ready) return;
+    if (!canvas || !core || !ready || core.firstPerson) return;
     let pointer: number | null = null;
     let keyHeld = false;
     let shotPending = false;

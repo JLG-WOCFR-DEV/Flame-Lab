@@ -24,14 +24,17 @@ import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
 import { createShowSession, type ShowPosition, type ShowSession } from './show/session.ts';
 import { showDomain } from './show/score.ts';
-import { createToolSession, type ToolSession, type ToolSessionInput } from './tools.ts';
+import {
+  carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
+  createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
+} from './tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
 
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
 
-import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, ToolAim } from './engine/FlameEngine.ts';
-export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, ToolAim } from './engine/FlameEngine.ts';
+import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
+export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
 
 /** C55: authored visual meshes for capsule props (Blender, scripts/props). Resolved at call
  * time: a module-level table would capture BUCHE before its chunk initialises. */
@@ -43,10 +46,26 @@ type MutableMetrics = { -readonly [K in keyof FlameCoreMetrics]: FlameCoreMetric
   activity: { fire: number; jet: number };
   show?: ShowPosition | null;
 };
+type MutableVec3 = [number, number, number];
+type MutableCarriedInput = { -readonly [K in keyof CarriedInput]: CarriedInput[K] };
+
+/** C66 first-person state: CPU only, owned vectors, no allocation per frame. */
+interface FirstPersonView {
+  readonly space: FirstPersonSpace;
+  readonly eye: MutableVec3;
+  heading: number;
+  pitch: number;
+  readonly forward: MutableVec3;
+  readonly right: MutableVec3;
+  readonly up: MutableVec3;
+  readonly input: FirstPersonInput;
+}
 type MutableToolSessionInput = { -readonly [K in keyof ToolSessionInput]: ToolSessionInput[K] };
 const IDLE_POINT: Vec3 = [0, 0, 0];
 const IDLE_FORWARD: Vec3 = [0, 0, -1];
 const NO_BRUSHES: readonly FlameBrush[] = [];
+/** C66: light power of a lit pilot, in the units of estimateBrushPower (a small fuel flame). */
+const PILOT_LIGHT_POWER = 0.004;
 
 let instanceSequence = 0;
 
@@ -64,6 +83,18 @@ export class FlameCore implements FlameEngine {
   private readonly extraProps = new THREE.Group();
   private readonly fireLight = new THREE.PointLight(0xff9a4a, 0, 0, 2);
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
+  private readonly hemisphereLight = new THREE.HemisphereLight(0x8899aa, 0x1a1410, 0.25);
+  /** C66: first-person view and carried tool, only for recipes with `firstPerson`. */
+  private view: FirstPersonView | null = null;
+  private carried: CarriedSession | null = null;
+  private carriedPilotLit = true;
+  private readonly carriedInput: MutableCarriedInput = {
+    eye: IDLE_POINT, forward: IDLE_FORWARD, right: IDLE_FORWARD, up: IDLE_FORWARD, trigger: false, pilot: false, room: 0,
+  };
+  private readonly nozzleProp = createNozzleProp();
+  private readonly propNozzle: MutableVec3 = [0, 0, 0];
+  private readonly propAim: MutableVec3 = [1, 0, 0];
+  private readonly lookPoint = new THREE.Vector3();
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly stepBrushes: FlameBrush[] = [];
   private readonly transientBrushes: FlameBrush[] = [];
@@ -157,7 +188,7 @@ export class FlameCore implements FlameEngine {
     floor.rotation.x = -Math.PI / 2;
     floor.name = 'core/floor';
     this.scene.add(floor);
-    this.scene.add(new THREE.HemisphereLight(0x8899aa, 0x1a1410, 0.25));
+    this.scene.add(this.hemisphereLight);
     this.scene.add(this.keyLight);
     this.scene.add(this.fireLight);
     this.scene.add(this.propGroup);
@@ -294,6 +325,16 @@ export class FlameCore implements FlameEngine {
       const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
       for (const entry of Array.isArray(material) ? material : material ? [material] : []) entry.dispose();
     });
+    // The nozzle mesh is detached outside first-person recipes: dispose it explicitly.
+    // (Guarded: CPU harnesses build a core without the constructor.)
+    if (this.nozzleProp) {
+      this.scene.remove(this.nozzleProp);
+      this.nozzleProp.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        mesh.geometry?.dispose?.();
+        (mesh.material as THREE.Material | undefined)?.dispose?.();
+      });
+    }
     this.listeners.clear();
     this.renderer.dispose();
   }
@@ -360,6 +401,7 @@ export class FlameCore implements FlameEngine {
   resetSimulation(): void {
     this.solver.reset();
     this.showStep = 0;
+    this.carried?.reset();
     if ((this.paused || !this.running) && !this.warming && !this.disposed) {
       this.solver.clearNow();
       if (!this.running) this.renderFrame();
@@ -372,7 +414,8 @@ export class FlameCore implements FlameEngine {
    */
   renderFrame(): void {
     if (this.disposed || this.warming) throw new Error('Rendu ponctuel indisponible pendant le préchauffage ou après destruction.');
-    this.controls.update();
+    if (this.view) this.placeView();
+    else this.controls.update();
     this.updateFireLight();
     this.renderVolume();
   }
@@ -388,8 +431,30 @@ export class FlameCore implements FlameEngine {
     this.controls.target.set(...pose.target);
     this.camera.fov = pose.fov;
     this.camera.updateProjectionMatrix();
-    this.controls.update();
+    // C66: a first-person pose moves the eye (kept clear of solids) and sets the view.
+    if (this.view) this.poseView(this.view);
+    else this.controls.update();
   }
+
+  /** C66: parameters of the first-person view, null for orbiting recipes. */
+  get firstPerson(): FlameEngine['firstPerson'] { return this.preset.firstPerson ?? null; }
+
+  /** C66: pointer offsets and keys of the first-person view; null stops walking and turning. */
+  setFirstPersonInput(input: FirstPersonInput | null): void {
+    const view = this.view;
+    if (!view) return;
+    const target = view.input;
+    const finite = (value: number | undefined, limit: number) => Number.isFinite(value) ? Math.max(-limit, Math.min(limit, value!)) : 0;
+    target.yaw = finite(input?.yaw, Math.PI);
+    target.pitch = finite(input?.pitch, Math.PI / 2);
+    target.move = finite(input?.move, 1);
+    target.turn = finite(input?.turn, 1);
+    target.tilt = finite(input?.tilt, 1);
+  }
+
+  /** C66: the pilot is lit by default; put out, the jet leaves cold and does not burn. */
+  setCarriedPilot(lit: boolean): void { this.carriedPilotLit = lit === true; }
+  get carriedPilot(): boolean { return this.carriedPilotLit; }
 
   /**
    * Apply explicit recipe overrides (scene document or Expert panel). Render
@@ -518,6 +583,14 @@ export class FlameCore implements FlameEngine {
     this.extraProps.clear();
     this.buildProps(preset);
     this.updateKeyLight();
+    // C66 scene lights per recipe (guarded: CPU harnesses build a core without the constructor).
+    if (this.hemisphereLight) this.hemisphereLight.intensity = preset.sceneLight?.hemisphere ?? 0.25;
+    this.keyLight.intensity = preset.sceneLight?.key ?? 0.35;
+    // C66: first-person recipes own the camera; orbit controls are idle there.
+    const wasFirstPerson = Boolean(this.view);
+    this.view = null;
+    this.carried = null;
+    if (this.nozzleProp) this.scene.remove(this.nozzleProp);
     if (applyCamera) {
       this.camera.position.set(...preset.camera.position);
       this.camera.fov = preset.camera.fov;
@@ -525,10 +598,26 @@ export class FlameCore implements FlameEngine {
       this.camera.near = preset.worldHeight / 200;
       this.camera.far = preset.worldHeight * 60;
       this.camera.updateProjectionMatrix();
-      this.controls.update();
+      if (!preset.firstPerson) this.controls.update();
     }
+    if (preset.firstPerson) {
+      const { min, size } = this.solver.bounds;
+      const space = createFirstPersonSpace({ min: [min.x, min.y, min.z], max: [min.x + size.x, min.y + size.y, min.z + size.z] }, preset.solids, preset.firstPerson);
+      const [ex, ey, ez] = preset.camera.position;
+      this.view = {
+        space, eye: [ex, ey, ez], heading: 0, pitch: 0, forward: [1, 0, 0], right: [0, 0, 1], up: [0, 1, 0],
+        input: { yaw: 0, pitch: 0, move: 0, turn: 0, tilt: 0 },
+      };
+      this.carried = createCarriedSession(space);
+      this.carriedPilotLit = true;
+      this.controls.enabled = false;
+      this.nozzleProp.visible = true;
+      this.scene.add(this.nozzleProp);
+      // Current pose (recipe camera, or the kept one on a tier change) becomes the eye.
+      this.poseView(this.view);
+    } else if (wasFirstPerson) this.controls.enabled = true;
     this.accumulator = 0;
-    this.metrics = { ...this.metrics, show: showSession?.locate(0, { step: 0, beat: 0, tableau: '', ended: false }) ?? null, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
+    this.metrics = { ...this.metrics, carried: this.carried?.state ?? null, show: showSession?.locate(0, { step: 0, beat: 0, tableau: '', ended: false }) ?? null, preset: preset.id, tier: this.tier, dims: grid.dims, dispatchesPerStep: this.solver.dispatchesPerStep, quality: this.qualityState };
   }
 
   private advanceTools(dt: number): void {
@@ -541,18 +630,21 @@ export class FlameCore implements FlameEngine {
     input.domainHeight = this.preset.worldHeight;
     // C62: the score goes first; tools get what it leaves on this step.
     const show = this.advanceShow();
-    input.room = MAX_BRUSHES - this.preset.brushes.length - show.length;
+    // C66: then the carried tool (pilot, jet), only in first-person recipes.
+    const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length);
+    input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - carried.length;
     // Remember the old count before the borrowed session buffer is overwritten:
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
     const brushes = this.toolSession.updateReused(dt, input);
-    if (brushes.length === 0 && show.length === 0 && previousCount === 0) return;
+    if (brushes.length === 0 && show.length === 0 && carried.length === 0 && previousCount === 0) return;
     let transient = brushes;
-    if (show.length > 0) {
+    if (show.length > 0 || carried.length > 0) {
       // Light and activity read toolBrushes: the score counts as transient brushes.
       const merged = this.transientBrushes;
       let slot = 0;
       for (let i = 0; i < show.length; i += 1) merged[slot++] = show[i];
+      for (let i = 0; i < carried.length; i += 1) merged[slot++] = carried[i];
       for (let i = 0; i < brushes.length; i += 1) merged[slot++] = brushes[i];
       merged.length = slot;
       transient = merged;
@@ -564,6 +656,77 @@ export class FlameCore implements FlameEngine {
     for (let i = 0; i < transient.length; i += 1) combined[count++] = transient[i];
     combined.length = count;
     this.solver.setBrushes(combined);
+  }
+
+  /** C66: one carried-tool step from the current view; held only while `porte` is the tool. */
+  private advanceCarried(dt: number, room: number): readonly FlameBrush[] {
+    const session = this.carried, view = this.view;
+    if (!session || !view) return NO_BRUSHES;
+    const aim = this.toolInput;
+    const holding = aim?.tool === 'porte';
+    const input = this.carriedInput;
+    input.eye = view.eye; input.forward = view.forward; input.right = view.right; input.up = view.up;
+    input.trigger = holding && aim.active;
+    input.pilot = holding && this.carriedPilotLit;
+    input.room = room;
+    return session.update(dt, input);
+  }
+
+  /** C66: eye and view from the camera's position and target (setCameraPose, build). */
+  private poseView(view: FirstPersonView): void {
+    const p = this.camera.position, t = this.controls.target;
+    const eye: MutableVec3 = [p.x, p.y, p.z];
+    // An eye outside the domain or inside a solid keeps the previous one.
+    if (eyeClearance(view.space, eye) >= view.space.params.radius) { view.eye[0] = eye[0]; view.eye[1] = eye[1]; view.eye[2] = eye[2]; }
+    const dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z;
+    const horizontal = Math.hypot(dx, dz);
+    const yaw = horizontal > 1e-9 ? Math.atan2(dz, dx) : view.heading + view.input.yaw;
+    const pitch = Math.atan2(dy, Math.max(1e-9, horizontal));
+    // The pointer offsets stay: the heading absorbs them so this exact pose is shown.
+    view.heading = yaw - view.input.yaw;
+    view.pitch = pitch - view.input.pitch;
+    this.placeView();
+  }
+
+  /** C66: wall-time walk and turn, then camera and nozzle mesh. Never enters a solid. */
+  private advanceView(seconds: number): void {
+    const view = this.view!;
+    const { input } = view;
+    const params = view.space.params;
+    view.heading += input.turn * params.turnRate * seconds;
+    view.pitch = Math.max(-params.lookPitch, Math.min(params.lookPitch, view.pitch + input.tilt * params.turnRate * 0.5 * seconds));
+    if (input.move !== 0) {
+      const yaw = view.heading + input.yaw;
+      const distance = input.move * params.walkSpeed * seconds;
+      moveEye(view.space, view.eye, Math.cos(yaw) * distance, Math.sin(yaw) * distance);
+    }
+    this.nozzleProp.visible = this.toolInput?.tool === 'porte';
+    this.placeView();
+  }
+
+  private placeView(): void {
+    const view = this.view!;
+    const params = view.space.params;
+    const pitch = Math.max(-params.lookPitch, Math.min(params.lookPitch, view.pitch + view.input.pitch));
+    viewBasis(view.heading + view.input.yaw, pitch, view.forward, view.right, view.up);
+    const [x, y, z] = view.eye;
+    this.camera.position.set(x, y, z);
+    this.lookPoint.set(x + view.forward[0], y + view.forward[1], z + view.forward[2]);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(this.lookPoint);
+    this.controls.target.copy(this.lookPoint);
+    this.camera.updateMatrixWorld();
+    // Nozzle mesh: tip at the carried tool's nozzle, barrel along its aim (same helpers as the brushes).
+    const nozzle = carriedNozzle(this.propNozzle, view);
+    const aim = carriedAim(this.propAim, view, nozzle);
+    const prop = this.nozzleProp;
+    prop.position.set(nozzle[0], nozzle[1], nozzle[2]);
+    this.lookPoint.set(nozzle[0] + aim[0], nozzle[1] + aim[1], nozzle[2] + aim[2]);
+    prop.lookAt(this.lookPoint);
+    prop.updateMatrixWorld();
+    // The pilot is a heat brush: no fuel, no light of its own in the volume. The tip ring glows instead.
+    const tip = (prop.children[2] as THREE.Mesh | undefined)?.material as THREE.MeshStandardNodeMaterial | undefined;
+    if (tip) tip.emissiveIntensity = this.carried?.state.pilot ? 2.5 : 0;
   }
 
   /** One score step, counted in simulated steps only. Pause and dropped time hold it back. */
@@ -665,6 +828,8 @@ export class FlameCore implements FlameEngine {
     // The governor may lower the catch-up budget to 1: the simulation then
     // runs slower than real time instead of locking the display at 30 fps.
     const substepBudget = Math.min(MAX_SUBSTEPS, this.qualityState.maxSubsteps);
+    // C66: the first-person view moves on wall time, before the steps read the nozzle.
+    if (this.view) this.advanceView(interval);
     while (this.accumulator >= SIMULATION_DT && substeps < substepBudget) {
       this.advanceTools(SIMULATION_DT);
       this.solver.step(SIMULATION_DT);
@@ -676,7 +841,7 @@ export class FlameCore implements FlameEngine {
       dropped = this.accumulator;
       this.accumulator %= SIMULATION_DT;
     }
-    this.controls.update();
+    if (!this.view) this.controls.update();
     this.updateFireLight();
     this.renderVolume();
 
@@ -713,7 +878,8 @@ export class FlameCore implements FlameEngine {
     for (let i = 0; i < this.preset.brushes.length; i += 1) rest += estimateBrushPower(this.preset.brushes[i]);
     for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
     const fire = rest > 0 ? Math.min(2, (rest + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
-    const held = this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz');
+    const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
+      || this.carried?.state.firing === true;
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
     this.metrics.activity.jet = held ? 1 : 0;
   }
@@ -723,15 +889,30 @@ export class FlameCore implements FlameEngine {
     let power = 0;
     let x = 0, y = 0, z = 0;
     const presetCount = this.preset.brushes.length;
+    const jet = this.carried?.jet;
     for (let i = 0; i < presetCount + this.toolBrushes.length; i += 1) {
       const brush = i < presetCount ? this.preset.brushes[i] : this.toolBrushes[i - presetCount];
       const p = estimateBrushPower(brush);
       if (p <= 0) continue;
       power += p;
+      if (brush === jet) {
+        // C66: the carried jet burns metres ahead of its emission capsule, and only when lit:
+        // cold gas (pilot out) gives no light.
+        if (!this.carried!.state.pilot) { power -= p; continue; }
+        const light = this.carried!.state.light;
+        x += p * light[0]; y += p * light[1]; z += p * light[2];
+        continue;
+      }
       const end = brush.shape === 'capsule' ? brush.b : brush.a;
       x += p * (brush.a[0] + end[0]) / 2;
       y += p * (brush.a[1] + end[1]) / 2;
       z += p * (brush.a[2] + end[2]) / 2;
+    }
+    // C66: a lit pilot is a faint light at the nozzle tip (CPU estimate, like the rest).
+    const carried = this.carried?.state;
+    if (carried?.pilot) {
+      power += PILOT_LIGHT_POWER;
+      x += PILOT_LIGHT_POWER * carried.nozzle[0]; y += PILOT_LIGHT_POWER * carried.nozzle[1]; z += PILOT_LIGHT_POWER * carried.nozzle[2];
     }
     if (power <= 0) {
       this.fireLight.intensity = 0;
@@ -785,6 +966,31 @@ function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, 
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(solid.b[0] * 2, solid.b[1] * 2, solid.b[2] * 2), material);
   mesh.position.set(...solid.a);
   return mesh;
+}
+
+/**
+ * C66 nozzle held in the view: a plain barrel with a perforated-looking shroud,
+ * a tip ring and a pilot tube under it. Original, non-combustible, never in the
+ * solver mask. Tip at the origin, barrel along −z (Object3D.lookAt aims +z).
+ */
+function createNozzleProp(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'core/carried-nozzle';
+  const metal = new THREE.MeshStandardNodeMaterial({ color: 0x5a5e63, roughness: 0.42, metalness: 0.75 });
+  const dark = new THREE.MeshStandardNodeMaterial({ color: 0x1d1f22, roughness: 0.7, metalness: 0.25 });
+  const along = (geometry: THREE.BufferGeometry, z: number, y = 0) => geometry.rotateX(Math.PI / 2).translate(0, y, z);
+  const parts: [THREE.BufferGeometry, THREE.Material][] = [
+    [along(new THREE.CylinderGeometry(0.017, 0.021, 0.36, 18), -0.2), metal],
+    [along(new THREE.CylinderGeometry(0.031, 0.031, 0.11, 20), -0.09), dark],
+    // Tip ring: its own material, which glows while the pilot is lit (placeView).
+    [new THREE.TorusGeometry(0.021, 0.006, 8, 22).translate(0, 0, -0.012),
+      new THREE.MeshStandardNodeMaterial({ color: 0x5a5e63, roughness: 0.42, metalness: 0.75, emissive: 0x4f8cff, emissiveIntensity: 0 })],
+    [along(new THREE.CylinderGeometry(0.005, 0.005, 0.2, 8), -0.12, -0.036), metal],
+    [new THREE.BoxGeometry(0.07, 0.09, 0.2).translate(0, -0.04, -0.42), dark],
+  ];
+  for (const [geometry, material] of parts) group.add(new THREE.Mesh(geometry, material));
+  group.children[2].name = 'core/carried-nozzle-tip';
+  return group;
 }
 
 function modelGeometry(model: PropModel): THREE.BufferGeometry {

@@ -27,6 +27,7 @@
         "C1-C32",
         "C34",
         "C37-C63",
+        "C66",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -173,7 +174,7 @@
         "C36": "brief only: npm run e2e not delivered",
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
-        "C66-C71": "brief only (directed fire: carried flamethrower, spells, wooden house, optional sixteen brushes), not started"
+        "C67-C71": "brief only (directed fire: spells, wooden house, optional sixteen brushes), not started"
       },
       "knownIssues": [
         {
@@ -217,6 +218,7 @@
     "C61": "docs/refonte/journal/C61.md",
     "C62": "docs/refonte/journal/C62.md",
     "C63": "docs/refonte/journal/C63.md",
+    "C66": "docs/refonte/journal/C66.md",
     "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"
   },
   "build": {

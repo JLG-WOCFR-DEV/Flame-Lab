@@ -1,16 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { TOOLS, type ToolId } from '../core/tools.ts';
+import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { Icon } from './Icon.tsx';
 
-const primary: readonly ToolId[] = ['none', 'lance', 'souffle', 'eau'];
+const orbitPrimary: readonly ToolId[] = ['none', 'lance', 'souffle', 'eau'];
+// C66: in a first-person recipe the carried tool takes the flamethrower's place (8).
+const carriedPrimary: readonly ToolId[] = ['none', 'porte', 'souffle', 'eau'];
 
-export function ToolDock({ selected, disabled, onSelect }: {
-  selected: ToolId; disabled: boolean; onSelect: (id: ToolId) => void;
+export function ToolDock({ selected, disabled, onSelect, carried = false }: {
+  selected: ToolId; disabled: boolean; onSelect: (id: ToolId) => void; carried?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const container = useRef<HTMLDivElement>(null);
-  const extra = TOOLS.find((entry) => !primary.includes(entry.id) && entry.id === selected);
+  const primary = carried ? carriedPrimary : orbitPrimary;
+  const catalogue = carried ? [...TOOLS, CARRIED_TOOL] : TOOLS;
+  const label = (entry: (typeof catalogue)[number]) => entry.id === 'none' && carried ? 'Regard' : entry.label;
+  const hint = (entry: (typeof catalogue)[number]) => entry.id === 'none' && carried ? 'Regarder et marcher sans outil.' : entry.hint;
+  const extras = catalogue.filter((entry) => !primary.includes(entry.id));
+  const extra = extras.find((entry) => entry.id === selected);
   useEffect(() => {
     if (!expanded) return;
     const outside = (event: PointerEvent) => {
@@ -25,22 +32,22 @@ export function ToolDock({ selected, disabled, onSelect }: {
     if (event.key === 'Escape' && expanded) { event.stopPropagation(); setExpanded(false); more.current?.focus(); }
   }}>
     <div hidden={!expanded} id="extra-tools" className="extra-tools surface" role="group" aria-label="Autres outils visuels">
-      {TOOLS.filter((entry) => !primary.includes(entry.id)).map((entry) => <button key={entry.id} type="button"
-        disabled={disabled} aria-pressed={selected === entry.id} aria-keyshortcuts={String(TOOLS.indexOf(entry) + 1)}
+      {extras.map((entry) => <button key={entry.id} type="button"
+        disabled={disabled} aria-pressed={selected === entry.id} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
         onClick={() => { onSelect(entry.id); setExpanded(false); more.current?.focus(); }}>
-        <Icon name={entry.id} /><span>{entry.label}</span><kbd>{TOOLS.indexOf(entry) + 1}</kbd>
+        <Icon name={entry.id} /><span>{label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
     </div>
     <div className="tool-dock surface" role="group" aria-label="Outils visuels">
-      {TOOLS.filter((entry) => primary.includes(entry.id)).map((entry) => <button key={entry.id} type="button"
-        disabled={disabled} aria-pressed={selected === entry.id} aria-keyshortcuts={String(TOOLS.indexOf(entry) + 1)}
-        title={`${entry.label} · ${TOOLS.indexOf(entry) + 1} — ${entry.hint}`} onClick={() => onSelect(entry.id)}>
-        <Icon name={entry.id} /><span>{entry.id === 'lance' ? 'Lance' : entry.label}</span><kbd>{TOOLS.indexOf(entry) + 1}</kbd>
+      {primary.map((id) => catalogue.find((entry) => entry.id === id)!).map((entry) => <button key={entry.id} type="button"
+        disabled={disabled} aria-pressed={selected === entry.id} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
+        title={`${label(entry)} · ${catalogue.indexOf(entry) + 1} — ${hint(entry)}`} onClick={() => onSelect(entry.id)}>
+        <Icon name={entry.id} /><span>{entry.id === 'lance' ? 'Lance' : label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
       <span className="dock-divider" aria-hidden="true" />
       <button type="button" ref={more} disabled={disabled} aria-expanded={expanded} aria-controls="extra-tools"
         aria-label={extra ? `Autres outils : ${extra.label} sélectionné` : 'Autres outils'} className={extra ? 'extra-selected' : ''}
-        onClick={() => setExpanded(!expanded)} title="Étincelle · 5, Explosion · 6, Gaz · 7">
+        onClick={() => setExpanded(!expanded)} title={extras.map((entry) => `${label(entry)} · ${catalogue.indexOf(entry) + 1}`).join(', ')}>
         <Icon name={extra?.id ?? 'more'} /><span>{extra?.label ?? 'Plus'}</span>
       </button>
     </div>

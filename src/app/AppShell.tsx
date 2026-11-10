@@ -1,6 +1,7 @@
 import { KeyboardHelp } from './KeyboardHelp.tsx';
 import { createGridSpec, GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
-import { TOOLS } from '../core/tools.ts';
+import { CARRIED_TOOL, TOOLS } from '../core/tools.ts';
+import { CarriedGauge } from './CarriedGauge.tsx';
 import { DeferredExpertDrawer } from './DeferredExpertDrawer.tsx';
 import { Icon } from './Icon.tsx';
 import { PresetBar } from './PresetBar.tsx';
@@ -15,11 +16,17 @@ const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équil
 export function AppShell() {
   const { shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectPreset, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
-  const activeTool = TOOLS.find((entry) => entry.id === tool)!;
+  const firstPerson = preset.firstPerson !== undefined;
+  const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
+  const toolHelp = tool === 'none' ? (firstPerson ? 'Pointez pour regarder · flèches ou ZQSD pour marcher' : 'Glissez pour explorer · pincez ou faites défiler pour zoomer')
+    : tool === 'porte' ? 'Lance porté · maintenez pour projeter · le gaz s’allume à la veilleuse'
+      : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'appuyez pour un tir visuel' : 'maintenez dans la scène'}`;
+  const keyHelp = firstPerson ? 'Clavier : 1–8 · flèches ou ZQSD pour marcher · Espace pour agir · V veilleuse'
+    : 'Clavier : 1–7 · Tab vers la scène · flèches pour viser · Espace pour agir';
   const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
   return <main className="studio" data-phase={phase}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
-    <canvas ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''}`}
+    <canvas ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
       role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. Outil ${activeTool.label}.`}
       aria-describedby="viewport-help" aria-busy={!ready} />
     <span className="keyboard-aim" aria-hidden="true" />
@@ -51,11 +58,12 @@ export function AppShell() {
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef}>
-      <p id="viewport-help" className="tool-help">{tool === 'none' ? 'Glissez pour explorer · pincez ou faites défiler pour zoomer' : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'appuyez pour un tir visuel' : 'maintenez dans la scène'}`}<span>Clavier : 1–7 · Tab vers la scène · flèches pour viser · Espace pour agir</span></p>
-      <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} />
+      {firstPerson && tool === 'porte' && <CarriedGauge coreRef={coreRef} ready={ready} />}
+      <p id="viewport-help" className="tool-help">{toolHelp}<span>{keyHelp}</span></p>
+      <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} />
       <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
     </div>
-    {helpOpen && <KeyboardHelp open shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
+    {helpOpen && <KeyboardHelp open firstPerson={firstPerson} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
     <DeferredExpertDrawer open={expertOpen} disabled={!ready} values={values} onChange={changeParameter} onClose={closeExpert} onReset={() => { void rebuild(presetId, tier, true); }} />
   </main>;
 }

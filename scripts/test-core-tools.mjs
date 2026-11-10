@@ -309,3 +309,298 @@ test('packed tool uniforms match the pre-C16 numerical trace exactly', () => {
   const sample = createToolBrushes('lance', aim);
   assert.notEqual(packBrushes(sample, dt), packBrushes(sample, dt), 'default API remains detached');
 });
+
+// --- C66 first-person view and carried flamethrower (CPU only, no look claim) ---
+
+const {
+  CARRIED, CARRIED_TOOL, carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye,
+  pointClearance, viewBasis,
+} = await import('../src/core/tools.ts');
+const { createGridSpec } = await import('../src/core/sim/gridSpec.ts');
+const { getPreset } = await import('../src/core/presets.ts');
+
+const couloir = getPreset('couloir');
+function couloirSpace(tier = 'M') {
+  const grid = createGridSpec(tier, couloir.worldHeight, couloir.aspect);
+  const [w, h, d] = grid.worldSize;
+  return createFirstPersonSpace({ min: [-w / 2, 0, -d / 2], max: [w / 2, h, d / 2] }, couloir.solids, couloir.firstPerson);
+}
+function frameOf(eye, yaw, pitch) {
+  const forward = [0, 0, 0], right = [0, 0, 0], up = [0, 0, 0];
+  viewBasis(yaw, pitch, forward, right, up);
+  return { eye: [...eye], forward, right, up };
+}
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+function segmentDistance(p, a, b) {
+  const ab = sub(b, a), ap = sub(p, a);
+  const t = Math.max(0, Math.min(1, dot(ap, ab) / Math.max(1e-12, dot(ab, ab))));
+  return Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t);
+}
+const carriedInput = (frame, patch = {}) => ({ ...frame, trigger: true, pilot: true, room: MAX_BRUSHES, ...patch });
+
+test('C66 couloir: first-person recipe, no permanent brush, eye clear of every solid on every tier', () => {
+  assert.equal(CARRIED_TOOL.id, 'porte');
+  assert.ok(!TOOLS.some(({ id }) => id === 'porte'), 'the carried tool stays out of the orbit catalogue');
+  assert.equal(couloir.brushes.length, 0);
+  assert.ok(couloir.solids.length > 0 && couloir.solids.every((solid) => !solid.combustible), 'non-combustible solids');
+  assert.deepEqual(couloir.boundary, { topOpen: 0, sidesOpen: 1 });
+  for (const preset of PRESETS) if (preset.id !== 'couloir') assert.equal(preset.firstPerson, undefined, preset.id);
+  for (const tier of ['S', 'M', 'L', 'XL']) {
+    const space = couloirSpace(tier);
+    assert.ok(eyeClearance(space, couloir.camera.position) >= couloir.firstPerson.radius, `${tier}: start eye clear`);
+  }
+  const grid = createGridSpec('M', couloir.worldHeight, couloir.aspect);
+  assert.deepEqual(grid.dims, [144, 64, 64]);
+  assert.ok(grid.cellSize > 0.04 && grid.cellSize < 0.05, `cell ${grid.cellSize}`);
+});
+
+test('C66 nozzle is a fixed point of the camera frame and the jet follows the aim', () => {
+  const space = couloirSpace();
+  const session = createCarriedSession(space);
+  for (const [yaw, pitch] of [[0, 0], [0.7, 0.2], [-1.3, -0.4], [Math.PI, 0.5], [2.2, -0.6]]) {
+    const frame = frameOf([-1.8, 1.5, 0.1], yaw, pitch);
+    const nozzle = carriedNozzle([0, 0, 0], frame);
+    const offset = sub(nozzle, frame.eye);
+    close(dot(offset, frame.right), CARRIED.nozzle[0], 'right');
+    close(dot(offset, frame.up), CARRIED.nozzle[1], 'up');
+    close(dot(offset, frame.forward), CARRIED.nozzle[2], 'forward');
+    assert.ok(CARRIED.nozzle[0] > 0 && CARRIED.nozzle[1] < 0, 'lower right of the view');
+    close(Math.hypot(...offset), Math.hypot(...CARRIED.nozzle), 'constant distance to the eye');
+    const brushes = session.update(dt, carriedInput(frame));
+    const jet = brushes.find((brush) => brush.kind === 'fuel');
+    assert.ok(jet && jet.shape === 'capsule');
+    const aim = carriedAim([0, 0, 0], frame, nozzle);
+    const axis = sub(jet.b, nozzle);
+    close(Math.hypot(...axis), CARRIED.jetLength, 'emission length');
+    close(dot(axis, aim) / CARRIED.jetLength, 1, 'capsule aligned on the aim');
+    close(dot(jet.direction, aim), 1, 'velocity along the aim');
+    // The aim crosses the view axis at the convergence distance.
+    const target = frame.eye.map((v, i) => v + CARRIED.convergence * frame.forward[i]);
+    const t = dot(sub(target, nozzle), aim);
+    assert.ok(Math.hypot(...sub(target, nozzle.map((v, i) => v + aim[i] * t))) < 1e-9, 'aim through the crosshair');
+    const pilot = brushes.find((brush) => brush.kind === 'heat');
+    assert.deepEqual(pilot.a, nozzle, 'pilot at the nozzle tip');
+  }
+  assert.equal(session.state.blocked, false);
+});
+
+test('C66 swept capsule is continuous from one step to the next', () => {
+  // Walking at 1.6 m/s: the previous far end stays inside the new capsule up to
+  // 120°/s, and inside its smooth support (radius + softness / 2) up to 180°/s.
+  for (const [degrees, reach] of [[120, CARRIED.jetRadius], [180, CARRIED.jetRadius + CARRIED.jetSoftness / 2]]) {
+  const session = createCarriedSession(couloirSpace());
+  let previous = null;
+  for (let step = 0; step < 90; step += 1) {
+    const yaw = -0.4 + degrees * Math.PI / 180 * step * dt;
+    const frame = frameOf([-2 + 1.6 * step * dt, 1.5, 0.1 * Math.sin(step / 9)], yaw, 0.15 * Math.sin(step / 13));
+    const nozzle = carriedNozzle([0, 0, 0], frame);
+    const jet = session.update(dt, carriedInput(frame)).find((brush) => brush.kind === 'fuel');
+    if (previous) {
+      assert.deepEqual(jet.a, previous.nozzle, 'capsule starts at the previous nozzle');
+      assert.ok(segmentDistance(previous.b, jet.a, jet.b) <= reach, `${degrees}°/s: far end covered at step ${step}`);
+    } else assert.deepEqual(jet.a, nozzle, 'first step starts at the nozzle');
+    previous = { nozzle, b: [...jet.b] };
+  }
+  }
+  const session = createCarriedSession(couloirSpace());
+  session.update(dt, carriedInput(frameOf([-2, 1.5, 0], 0, 0)));
+  // A teleport longer than maxSweep restarts the capsule at the nozzle.
+  const far = frameOf([2.2, 1.5, 0.2], 0, 0);
+  const jet = session.update(dt, carriedInput(far)).find((brush) => brush.kind === 'fuel');
+  assert.deepEqual(jet.a, carriedNozzle([0, 0, 0], far));
+});
+
+test('C66 camera stays in the domain and never enters a corridor solid', () => {
+  const space = couloirSpace();
+  const r = couloir.firstPerson.radius;
+  const eye = [-1.6, 1.5, -0.2];
+  // Into the side wall: stops a radius away from the post-free wall face (z = 1.2), within one move.
+  for (let i = 0; i < 200; i += 1) moveEye(space, eye, 0, 0.05);
+  assert.ok(eye[2] <= 1.2 - r + 1e-9 && eye[2] > 1.2 - r - 0.05 - 1e-9, `wall stop z=${eye[2]}`);
+  assert.ok(eyeClearance(space, eye) >= r - 1e-9);
+  // Along +x at z = 0.7 (clear of the posts): the partition (x = 0.44 face) stops the eye.
+  eye[0] = -1.5; eye[2] = 0.7;
+  for (let i = 0; i < 200; i += 1) moveEye(space, eye, 0.05, 0);
+  assert.ok(eye[0] <= 0.44 - r + 1e-9 && eye[0] > 0.44 - r - 0.05 - 1e-9, `partition stop x=${eye[0]}`);
+  // Through the doorway (z ∈ [−0.7, 0.3]) the eye reaches the far half.
+  eye[0] = -1.2; eye[2] = -0.2;
+  for (let i = 0; i < 100; i += 1) moveEye(space, eye, 0.05, 0);
+  assert.ok(eye[0] > 1.5, `doorway passage x=${eye[0]}`);
+  // An open end of the domain still bounds the eye.
+  for (let i = 0; i < 200; i += 1) moveEye(space, eye, 0.05, 0);
+  assert.ok(eye[0] <= space.max[0] - r + 1e-9);
+  // One big jump cannot tunnel through the partition.
+  const jumper = [-0.6, 1.5, 0.7];
+  moveEye(space, jumper, 3, 0);
+  assert.ok(jumper[0] < 0.44 - r + 1e-9, `no tunnelling x=${jumper[0]}`);
+  // Random walk: the body is always clear and the height never changes.
+  let seed = 7;
+  const random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const walker = [...couloir.camera.position];
+  for (let i = 0; i < 4000; i += 1) {
+    const angle = random() * 2 * Math.PI, length = random() * 0.12;
+    moveEye(space, walker, Math.cos(angle) * length, Math.sin(angle) * length);
+    assert.ok(eyeClearance(space, walker) >= r - 1e-9, `step ${i}: body clear`);
+    assert.equal(walker[1], couloir.camera.position[1]);
+  }
+  assert.throws(() => moveEye(space, walker, NaN, 0), RangeError);
+});
+
+test('C66 trigger ramps over 0.3 s, the tank empties and refills, dry falls back to the pilot', () => {
+  const frame = frameOf([-2, 1.5, 0], 0, 0);
+  const session = createCarriedSession(couloirSpace());
+  const rate = () => session.state.fuelRate;
+  session.update(dt, carriedInput(frame));
+  const first = rate();
+  close(first, CARRIED.fuelRate * (dt / CARRIED.ramp) / 2, 'first step: mean of the linear ramp');
+  for (let t = dt; t < 0.15 - 1e-9; t += dt) session.update(dt, carriedInput(frame));
+  assert.ok(Math.abs(rate() / CARRIED.fuelRate - 0.5) < 0.06, `half rate at 0.15 s (${rate()})`);
+  for (let t = 0.15; t < 0.3 + 1e-9; t += dt) session.update(dt, carriedInput(frame));
+  close(rate(), CARRIED.fuelRate, 'full rate after 0.3 s');
+  // Release over 0.1 s.
+  const releases = [];
+  for (let i = 0; i < 8; i += 1) { session.update(dt, carriedInput(frame, { trigger: false })); releases.push(rate()); }
+  assert.ok(releases[0] > 0 && releases[0] < CARRIED.fuelRate && releases.at(-1) === 0, 'release tail ends');
+  assert.ok(session.update(dt, carriedInput(frame, { trigger: false })).every((brush) => brush.kind === 'heat'), 'pilot only at rest');
+  // Hold until dry: about tankSeconds of full jet.
+  session.reset();
+  let held = 0;
+  while (!session.state.dry && held < 30) { session.update(dt, carriedInput(frame)); held += dt; }
+  assert.ok(Math.abs(held - (CARRIED.tankSeconds + CARRIED.ramp / 2)) < 0.05, `tank lasts ${held} s`);
+  assert.ok(held >= 10, 'a full tank holds a 10 s jet');
+  for (let i = 0; i < 12; i += 1) session.update(dt, carriedInput(frame));
+  const dry = session.update(dt, carriedInput(frame));
+  assert.equal(session.state.tank, 0);
+  assert.deepEqual(dry.map((brush) => brush.kind), ['heat'], 'empty tank: pilot alone while held');
+  // Released, the tank refills; the jet resumes from `resume`.
+  let wait = 0;
+  while (session.state.dry) { session.update(dt, carriedInput(frame, { trigger: false })); wait += dt; }
+  assert.ok(Math.abs(wait - CARRIED.resume * CARRIED.refillSeconds) < 2 * dt, `dry for ${wait} s`);
+  assert.ok(session.update(dt, carriedInput(frame)).some((brush) => brush.kind === 'fuel'), 'jet again');
+  session.reset();
+  assert.equal(session.state.tank, 1);
+  assert.equal(session.state.level, 0);
+});
+
+test('C66 without the pilot no heat is injected; the jet itself is always cold', () => {
+  const frame = frameOf([-2, 1.5, 0], 0.3, 0.1);
+  const session = createCarriedSession(couloirSpace());
+  for (let i = 0; i < 60; i += 1) {
+    const brushes = session.update(dt, carriedInput(frame, { pilot: false }));
+    assert.ok(brushes.every((brush) => brush.kind === 'fuel' && brush.heat === 0), 'cold gas only');
+    finite(brushes);
+  }
+  const lit = session.update(dt, carriedInput(frame));
+  assert.equal(lit.length, 2);
+  assert.ok(lit.length <= 2, 'two slots at most');
+  assert.equal(lit[0].kind, 'heat');
+  assert.ok(lit[0].heat > DEFAULT_COMBUSTION.ignitionHeat && lit[1].heat === 0, 'only the pilot is hot');
+  finite(lit);
+  // Room: one slot keeps the pilot, none keeps nothing.
+  assert.deepEqual(session.update(dt, carriedInput(frame, { room: 1 })).map((b) => b.kind), ['heat']);
+  assert.deepEqual(session.update(dt, carriedInput(frame, { room: 0 })), []);
+  assert.deepEqual(session.update(0, carriedInput(frame)), [], 'dt = 0 pauses');
+  assert.throws(() => session.update(dt, carriedInput({ ...frame, eye: [NaN, 0, 0] })), RangeError);
+});
+
+test('C66 nozzle against a wall: no jet, no pilot', () => {
+  const space = couloirSpace();
+  const session = createCarriedSession(space);
+  // Eye a radius from the side wall, looking at it: the nozzle tip is inside the wall.
+  const frame = frameOf([-1.6 + 0.6, 1.5, 1.2 - couloir.firstPerson.radius], Math.PI / 2, 0);
+  const nozzle = carriedNozzle([0, 0, 0], frame);
+  assert.ok(pointClearance(space, nozzle) < CARRIED.clearance);
+  assert.deepEqual(session.update(dt, carriedInput(frame)), []);
+  assert.equal(session.state.blocked, true);
+  // From 1.4 m, the CPU light stays on the jet's side of the wall.
+  const facing = frameOf([-1.6, 1.5, -0.2], Math.PI / 2, 0);
+  session.update(dt, carriedInput(facing));
+  assert.ok(session.state.light[2] < 1.2 - CARRIED.lightMargin + 0.1 + 1e-9, `light z=${session.state.light[2]}`);
+  // Down the corridor, nothing in the way: the full reach.
+  const along = frameOf([-2.4, 1.5, -0.2], 0, 0);
+  session.update(dt, carriedInput(along));
+  close(Math.hypot(...sub(session.state.light, session.state.nozzle)), CARRIED.lightReach, 'free light reach');
+});
+
+test('C66 a carried step reuses its slots and its output (no allocation per step)', () => {
+  const session = createCarriedSession(couloirSpace());
+  const frame = frameOf([-2, 1.5, 0], 0, 0);
+  const first = session.update(dt, carriedInput(frame));
+  const slots = [...first];
+  for (let i = 0; i < 240; i += 1) {
+    const yaw = Math.sin(i / 20);
+    viewBasis(yaw, 0, frame.forward, frame.right, frame.up);
+    const next = session.update(dt, carriedInput(frame));
+    assert.equal(next, first, 'same borrowed array');
+    assert.equal(next.length, 2);
+    next.forEach((brush, index) => assert.equal(brush, slots[index], 'same slot objects'));
+    assert.equal(next[1], session.jet);
+  }
+  assert.equal(session.state, session.state);
+});
+
+test('C66 FlameCore: the nozzle follows the camera, two slots, stable buffers (CPU harness, no GPU)', async () => {
+  const THREE = await import('three/webgpu');
+  const { FlameCore } = await import('../src/core/FlameCore.ts');
+  const space = couloirSpace();
+  const sent = [];
+  const solver = { setBrushes: (brushes) => sent.push(brushes), simulationTime: 0 };
+  const core = Object.assign(Object.create(FlameCore.prototype), {
+    preset: couloir, solver, camera: new THREE.PerspectiveCamera(), controls: { target: new THREE.Vector3() },
+    toolBrushes: [], stepBrushes: [], transientBrushes: [], toolSession: (await import('../src/core/tools.ts')).createToolSession(),
+    toolStepInput: { tool: 'none', active: false, point: [0, 0, 0], cameraForward: [0, 0, -1], domainHeight: 1, room: 0 },
+    showSession: null, showStep: 0, carriedPilotLit: true,
+    carriedInput: { eye: [0, 0, 0], forward: [0, 0, 0], right: [0, 0, 0], up: [0, 0, 0], trigger: false, pilot: false, room: 0 },
+    nozzleProp: new THREE.Group(), propNozzle: [0, 0, 0], propAim: [1, 0, 0], lookPoint: new THREE.Vector3(),
+    view: { space, eye: [...couloir.camera.position], heading: 0, pitch: 0, forward: [1, 0, 0], right: [0, 0, 1], up: [0, 1, 0],
+      input: { yaw: 0, pitch: 0, move: 0, turn: 0, tilt: 0 } },
+    carried: createCarriedSession(space),
+    metrics: { activity: { fire: 0, jet: 0 } },
+  });
+  core.setToolInput({ tool: 'porte', active: true, point: [0, 1, 0], cameraForward: [1, 0, 0] });
+  core.setFirstPersonInput({ yaw: 0.3, pitch: -0.1, move: 1, turn: 0.5, tilt: 0 });
+  let combined, clear = 0;
+  for (let i = 0; i < 120; i += 1) {
+    core.advanceView(dt);
+    core.advanceTools(dt);
+    const last = sent.at(-1);
+    if (i === 0) combined = last;
+    assert.equal(last, combined, 'same combined brush array every step');
+    if (core.carried.state.blocked) { assert.equal(last.length, 0, 'nozzle in a wall: nothing'); continue; }
+    clear += 1;
+    assert.deepEqual(last.map((brush) => brush.kind), ['heat', 'fuel']);
+    // The nozzle sits at its fixed camera-frame offset from the rendered camera.
+    const p = core.camera.position, e = core.camera.matrixWorld.elements;
+    const right = [e[0], e[1], e[2]], up = [e[4], e[5], e[6]], forward = [-e[8], -e[9], -e[10]];
+    const offset = sub(last[0].a, [p.x, p.y, p.z]);
+    close(dot(offset, right), CARRIED.nozzle[0], 'nozzle right of the camera');
+    close(dot(offset, up), CARRIED.nozzle[1], 'nozzle below the camera');
+    close(dot(offset, forward), CARRIED.nozzle[2], 'nozzle ahead of the camera');
+    assert.ok(eyeClearance(space, core.view.eye) >= couloir.firstPerson.radius - 1e-9, 'eye clear');
+    assert.equal(core.metrics.activity.jet, 0);
+  }
+  assert.ok(clear > 40, `${clear} unblocked steps`);
+  core.setFirstPersonInput({ yaw: 0, pitch: 0, move: 0, turn: 0, tilt: 0 });
+  core.setCameraPose({ position: [-2.4, 1.5, -0.2], target: [-1.4, 1.5, -0.2], fov: 70 });
+  for (let i = 0; i < 30; i += 1) core.advanceTools(dt);
+  assert.equal(core.carried.state.blocked, false);
+  core.activity();
+  assert.equal(core.metrics.activity.jet, 1, 'audio follows the carried jet');
+  const pose = core.getCameraPose();
+  assert.ok(Math.hypot(...sub(pose.target, pose.position)) - 1 < 1e-9, 'pose target one metre ahead');
+  // Pilot out: the next steps inject no heat at all.
+  core.setCarriedPilot(false);
+  core.advanceTools(dt);
+  assert.ok(sent.at(-1).every((brush) => brush.kind === 'fuel' && brush.heat === 0));
+  // Another tool: the carried tool is put away (release tail, then nothing).
+  core.setToolInput({ tool: 'eau', active: false, point: [0, 1, 0], cameraForward: [1, 0, 0] });
+  for (let i = 0; i < 12; i += 1) core.advanceTools(dt);
+  assert.equal(sent.at(-1).length, 0);
+  // Reset restores a full tank.
+  core.resetSimulation = FlameCore.prototype.resetSimulation;
+  core.solver.reset = () => {};
+  core.running = true;
+  core.resetSimulation();
+  assert.equal(core.carried.state.tank, 1);
+});

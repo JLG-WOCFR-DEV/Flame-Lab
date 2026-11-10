@@ -3,10 +3,11 @@ import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { getPreset, type PresetId } from '../core/presets.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
 import { clearAutosave, createSceneDocument, saveAutosave, validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
-import { TOOLS, type ToolId } from '../core/tools.ts';
+import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
 import { useToolInput } from './useToolInput.ts';
+import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { parametersFromScene, readStudioScene, sceneWithParameter } from './sceneState.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
@@ -175,12 +176,19 @@ export function useFlameStudio() {
   }, [attempt, attachAudio]);
 
   useToolInput(canvasRef, coreRef, tool, ready, setToolNotice);
+  useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice);
+  // C66: a first-person recipe hands the carried tool; leaving it puts the tool away.
+  const firstPerson = preset.firstPerson !== undefined;
+  useEffect(() => {
+    if (firstPerson) setTool('porte');
+    else setTool((current) => current === 'porte' ? 'none' : current);
+  }, [presetId, firstPerson]);
   useStudioFraming(bottomRef, canvasRef, coreRef, ready);
 
   const selectTool = useCallback((nextTool: ToolId) => {
     coreRef.current?.setToolInput(null);
     setTool(nextTool);
-    const entry = TOOLS.find((candidate) => candidate.id === nextTool);
+    const entry = nextTool === 'porte' ? CARRIED_TOOL : TOOLS.find((candidate) => candidate.id === nextTool);
     if (entry) setToolNotice(`Outil ${entry.label} sélectionné.`);
   }, []);
   const togglePause = () => {
@@ -197,6 +205,7 @@ export function useFlameStudio() {
       if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
       if (!ready || event.shiftKey) return;
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
+      if (event.key === '8' && firstPerson) { event.preventDefault(); selectTool('porte'); return; }
       const entry = TOOLS[Number(event.key) - 1];
       if (!/^[1-7]$/.test(event.key) || !entry) return;
       event.preventDefault();
@@ -204,7 +213,7 @@ export function useFlameStudio() {
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [ready, shortcutsEnabled, selectTool, togglePause]);
+  }, [ready, shortcutsEnabled, selectTool, togglePause, firstPerson]);
 
   const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true) => {
     const host = hostRef.current;

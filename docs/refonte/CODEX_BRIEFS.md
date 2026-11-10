@@ -1817,6 +1817,8 @@ C64 (spectacle complet) reste indépendant de ce plan.
 
 **Rollback.** Revenir les commits du lot : aucune recette existante n'en dépend.
 
+**Résultat.** [Journal C66](journal/C66.md), fusionné le 10/11 : recette `couloir` (144 × 64 × 64, 4,06 cm, TSL seul), vue subjective bloquée par les solides, lance porté (buse en bas à droite à 0,4 m, capsule balayée, veilleuse `heat`, jet froid, gâchette 0,3 s, réservoir 12 s), jauge et touche 8 au studio. Vitesse 18 m/s, débit 60, portée 3,6 m en M ; veilleuse éteinte, aucune chaleur. Aucune erreur WebGPU, valeurs finies. `recipes:check` non 6/6 sous Chrome 157, base comprise : neutralité par construction seulement. Look non jugé.
+
 ## Lot C67 — Grimoire : des sorts faits de brosses
 
 **Prérequis.** C63 fusionné. Indépendant de C66.

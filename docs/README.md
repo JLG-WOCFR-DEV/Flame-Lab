@@ -125,6 +125,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
 - C64 — Festival pyrotechnique : spectacle complet et lecture dans le studio : brief, non lancé.
 - C65 — Essai de three r188dev : journal sur `refonte/C65`, non fusionné ; aucun gain mesuré, reprise à la publication de r188.
+- C72 — Banc d'images reproductible : [journal](refonte/journal/C72.md) sur `refonte/C72`, non fusionné ; séquence de jitter relancée à chaque réinitialisation, 72 images identiques sur sept passages, références refaites sous Chrome 157.
 - C67 à C71 — Feu dirigé : sortilèges (C67, C68), maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

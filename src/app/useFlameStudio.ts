@@ -185,7 +185,8 @@ export function useFlameStudio() {
   const grimoireActive = grimoireOpen && !firstPerson;
   useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive);
   useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice);
-  const grimoireFeedback = useCallback((message: string) => { setToolNotice(message); setGrimoireNotice(message); }, []);
+  // C73: the panel shows refusals only; every message still reaches the live region.
+  const grimoireFeedback = useCallback((message: string, refused: boolean) => { setToolNotice(message); setGrimoireNotice(refused ? message : ''); }, []);
   const grimoireCast = useGrimoireInput(canvasRef, coreRef, grimoireActive, ready, shortcutsEnabled, grimoireFeedback);
   // C68: a new recipe starts with an empty grimoire message; a first-person recipe closes it.
   useEffect(() => {
@@ -211,7 +212,7 @@ export function useFlameStudio() {
     const next = !grimoireOpen;
     setGrimoireOpen(next);
     if (next) setTool('none');
-    setToolNotice(next ? 'Grimoire ouvert : tracez un geste dans la scène ou appuyez sur 1 à 6.' : 'Grimoire fermé.');
+    setToolNotice(next ? 'Sorts ouverts : six boutons, ou les touches 1 à 6.' : 'Sorts fermés.');
   }, [firstPerson, grimoireOpen]);
   const castFromPanel = useCallback((id: SpellId) => { grimoireCast.current?.(id); }, [grimoireCast]);
   const togglePause = () => {

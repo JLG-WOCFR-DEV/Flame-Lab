@@ -7,8 +7,10 @@
  *
  * Rules: two active spells at most; one cooldown per spell; a spell takes the
  * slots the recipe and its score leave (`room`, given by the caller for the
- * spell's whole life) minus those of the spells still active. Not enough room
- * refuses the cast with a message: never a silent truncation.
+ * spell's whole life). C73: when the active spells hold the entry or the slots
+ * it needs, the new spell replaces the oldest ones, which stop at once (the
+ * result says how many). Only a recipe that leaves too few slots by itself
+ * refuses the cast, with a message.
  */
 import { MAX_BRUSHES, DEFAULT_BRUSH, type FlameBrush } from '../sim/emitters.ts';
 import { cueBrushCount, cueLead, cueSteps, scoreSteps, type ShowScore } from '../show/score.ts';
@@ -18,10 +20,12 @@ import {
 
 export const MAX_ACTIVE_SPELLS = 2;
 
-export type SpellRefusal = 'places' | 'recharge' | 'actifs' | 'visee';
+export type SpellRefusal = 'places' | 'recharge' | 'visee';
 
 export type SpellCastResult =
-  | { readonly ok: true; readonly id: SpellId; readonly step: number; readonly slots: number; readonly steps: number; readonly spell: CompiledSpell }
+  | { readonly ok: true; readonly id: SpellId; readonly step: number; readonly slots: number; readonly steps: number; readonly spell: CompiledSpell;
+    /** C73: active spells stopped to make room for this one. */
+    readonly replaced: number }
   | { readonly ok: false; readonly id: SpellId; readonly step: number; readonly reason: SpellRefusal; readonly message: string };
 
 /** One playing spell; `id` null when the entry is free. */
@@ -108,14 +112,6 @@ export function createSpellBook(space: SpellSpace, dt: number): SpellBook {
         const seconds = (readyAt[id] - step) * dt;
         return refuse(id, step, 'recharge', `${info.label} se recharge encore ${seconds.toFixed(1).replace('.', ',')} s.`);
       }
-      // Entries whose spell is over (or not started yet after a rewind) are free.
-      let free = -1, busy = 0;
-      for (let i = 0; i < entries.length; i += 1) {
-        const entry = entries[i];
-        if (entry.id !== null && step >= entry.castStep && step < entry.endStep) busy += entry.slots;
-        else if (free < 0) free = i;
-      }
-      if (free < 0) return refuse(id, step, 'actifs', `Deux sorts sont déjà actifs : ${info.label} attend la fin de l’un d’eux.`);
       let spell: CompiledSpell;
       try { spell = compileSpell(id, aim, space, dt); }
       catch (error) {
@@ -123,14 +119,34 @@ export function createSpellBook(space: SpellSpace, dt: number): SpellBook {
         throw error;
       }
       const given = typeof room === 'function' ? room(spell.steps) : room;
-      const left = Math.max(0, Math.floor(Math.min(MAX_BRUSHES, given) - busy));
-      if (!Number.isFinite(left) || spell.slots > left) {
-        return refuse(id, step, 'places', `Pas assez de places : ${info.label} demande ${spell.slots} brosses, il en reste ${Number.isFinite(left) ? left : 0}.`);
+      const cap = Math.max(0, Math.floor(Math.min(MAX_BRUSHES, given)));
+      // Only a recipe (or its score) that leaves too few slots by itself refuses a spell.
+      if (!Number.isFinite(cap) || spell.slots > cap) {
+        return refuse(id, step, 'places', `${info.label} n’a pas la place dans cette recette pour l’instant.`);
+      }
+      // C73: a new spell never waits for room: it replaces the oldest active spells,
+      // which stop at once, until an entry and enough slots are free.
+      let free = -1, replaced = 0;
+      for (;;) {
+        let busy = 0, oldest = -1;
+        free = -1;
+        // Entries whose spell is over (or not started yet after a rewind) are free.
+        for (let i = 0; i < entries.length; i += 1) {
+          const entry = entries[i];
+          if (entry.id !== null && step >= entry.castStep && step < entry.endStep) {
+            busy += entry.slots;
+            if (oldest < 0 || entry.castStep < entries[oldest].castStep) oldest = i;
+          } else if (free < 0) free = i;
+        }
+        if ((free >= 0 && busy + spell.slots <= cap) || oldest < 0) break;
+        const gone = entries[oldest];
+        gone.id = null; gone.castStep = 0; gone.endStep = 0; gone.slots = 0; gone.spell = null;
+        replaced += 1;
       }
       const entry = entries[free];
       entry.id = id; entry.castStep = step; entry.endStep = step + spell.steps; entry.slots = spell.slots; entry.spell = spell;
       readyAt[id] = step + Math.round(info.cooldown / dt);
-      return { ok: true, id, step, slots: spell.slots, steps: spell.steps, spell };
+      return { ok: true, id, step, slots: spell.slots, steps: spell.steps, spell, replaced };
     },
     sample(step) {
       checkStep(step);

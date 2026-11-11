@@ -11,12 +11,13 @@
  *                  cast, resetSimulation() is called, and the active spells are
  *                  read BEFORE any new cast.
  *   --part studio  Studio index.html, real pointer and keyboard (Playwright,
- *                  trusted events), real time: choose « Arène », open the
- *                  Grimoire (G), cast the six spells by gesture then by keys 1
- *                  to 6 (a reset between two spells), an ambiguous trace, the
- *                  trace overlay while drawing, a recipe change during a spell
- *                  (no ghost state), reset during a spell, 1280 px and 375 px.
- *                  No scalar readback in this part.
+ *                  trusted events), real time. C73: the spells are six plain
+ *                  buttons. Open « Sorts » (G), click the six buttons in a row
+ *                  without waiting (never a refusal for room), keys 1 to 6, a
+ *                  click in the scene moves the target while a drag orbits,
+ *                  recipe change during a spell through the compact recipe
+ *                  button (no ghost state), reset during a spell, 1280 px and
+ *                  375 px. No scalar readback in this part.
  *
  * Cell counts are statistics of the visual heat field (grid M only). Nothing
  * here qualifies a look, a cadence or a physical behaviour. All effects are visual.
@@ -215,46 +216,24 @@ async function playArena(context) {
 // Part « studio »: real pointer and keys in the studio.
 // ---------------------------------------------------------------------------
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-/** Draws a polyline with the mouse, `interval` ms between moves. */
-async function stroke(page, points, interval = 12, { hold = 0, keepDown = false } = {}) {
-  await page.mouse.move(points[0][0], points[0][1]);
-  await page.mouse.down();
-  if (hold) await wait(hold);
-  for (const [x, y] of points.slice(1)) { await page.mouse.move(x, y); await wait(interval); }
-  if (!keepDown) await page.mouse.up();
-}
-const circlePoints = (cx, cy, r, turns, n, grow = 1) => Array.from({ length: n + 1 }, (_, i) => {
-  const u = i / n, radius = r * (1 + (grow - 1) * u), a = 2 * Math.PI * turns * u;
-  return [cx + radius * Math.cos(a), cy + radius * Math.sin(a)];
-});
-const linePoints = (x0, y0, x1, y1, n) => Array.from({ length: n + 1 }, (_, i) => [x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]);
-
-/** Gestures in a w × h viewport around (cx, cy); sizes in units of the smaller side. */
-function gestures(cx, cy, unit) {
-  return {
-    boule: async (page) => { await stroke(page, [[cx, cy]], 12, { hold: 600 }); },
-    mur: async (page) => { await stroke(page, linePoints(cx - 0.2 * unit, cy, cx + 0.2 * unit, cy, 24)); },
-    cercle: async (page) => { await stroke(page, circlePoints(cx, cy, 0.12 * unit, 1.05, 48)); },
-    tourbillon: async (page) => { await stroke(page, circlePoints(cx, cy, 0.03 * unit, 2.2, 90, 5)); },
-    souffle: async (page) => { await stroke(page, linePoints(cx - 0.06 * unit, cy, cx + 0.06 * unit, cy, 6), 10); },
-    etouffement: async (page) => {
-      await page.mouse.move(cx, cy); await page.mouse.down(); await wait(40); await page.mouse.up();
-      await wait(120);
-      await page.mouse.down(); await wait(40); await page.mouse.up();
-    },
-  };
-}
 const spellsState = (page) => page.evaluate(() => {
   const state = window.__FLAME_CORE__?.metrics?.spells;
   return state && { active: state.active, slots: state.slots, casts: state.casts.map((c) => c.id), preset: window.__FLAME_CORE__.presetId };
 });
-const message = (page) => page.locator('.grimoire-message').textContent();
+const message = (page) => page.evaluate(() => document.querySelector('.spells-message')?.textContent ?? '');
+const live = (page) => page.evaluate(() => document.querySelector('p.sr-only[role="status"]')?.textContent ?? '');
+const target = (page) => page.evaluate(() => { const m = document.querySelector('.spell-target'); return m && { on: m.hasAttribute('data-on'), left: m.style.left, top: m.style.top }; });
 async function resetCore(page) {
   await page.evaluate(() => window.__FLAME_CORE__.resetSimulation());
   await wait(150);
 }
 async function ready(page, preset) {
   await page.waitForFunction((preset) => document.querySelector('.studio')?.dataset.phase === 'ready' && window.__FLAME_CORE__?.presetId === preset, preset, { timeout: 240000 });
+}
+async function chooseRecipe(page, label, preset) {
+  await page.locator('.recipes-trigger').click();
+  await page.locator('#recipes-catalogue').getByRole('button', { name: label, exact: true }).click();
+  await ready(page, preset);
 }
 
 async function studio(context) {
@@ -263,144 +242,128 @@ async function studio(context) {
   await page.goto(`http://127.0.0.1:${PORT}/index.html`);
   await page.bringToFront();
   await page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 240000 });
-  await page.getByRole('button', { name: /^Arène/ }).click();
-  await ready(page, 'arene');
+  // Compact recipes: one button, the catalogue closed until asked.
+  report.studio = { catalogueHiddenAtStart: await page.locator('#recipes-catalogue').isHidden() };
+  assert.equal(report.studio.catalogueHiddenAtStart, true);
+  await chooseRecipe(page, 'Arène', 'arene');
+  report.studio.catalogueHiddenAfterChoice = await page.locator('#recipes-catalogue').isHidden();
+  assert.equal(report.studio.catalogueHiddenAfterChoice, true);
   await watchDevice(page);
-  report.studio = { engine: await page.evaluate(() => window.__FLAME_CORE__.engineId) };
-  // Open the grimoire with G (focus stays on the recipe button: not a field).
+  report.studio.engine = await page.evaluate(() => window.__FLAME_CORE__.engineId);
   await page.keyboard.press('g');
-  await page.getByRole('region', { name: 'Grimoire' }).waitFor({ timeout: 5000 });
-  report.studio.dock = await page.getByRole('button', { name: /^Grimoire/ }).getAttribute('aria-pressed');
-  await wait(1500);
-  await page.screenshot({ path: join(OUT, 'grimoire-1280.png') });
-  const box = await page.locator('#flame-viewport').boundingBox();
-  const unit = Math.min(box.width, box.height);
-  // The gestures are drawn in the middle band of the scene, clear of the header and the bottom bars.
-  const cx = box.x + box.width / 2, cy = box.y + box.height * 0.42;
-  const draw = gestures(cx, cy, unit);
-  report.studio.gestures = [];
-  for (const { id } of SPELLS) {
-    await resetCore(page);
-    await draw[id](page);
-    await wait(id === 'etouffement' ? 600 : 250);
-    const state = await spellsState(page), text = await message(page);
-    report.studio.gestures.push({ id, message: text, state });
-    console.log(`[C68] geste ${id} : ${text} · ${JSON.stringify(state)}`);
-    assert.ok(state.casts.includes(id), `${id} au geste : ${text}`);
-    if (id === 'tourbillon') { await wait(1500); await page.screenshot({ path: join(OUT, 'studio-geste-tourbillon.png') }); }
+  await page.getByRole('region', { name: 'Sorts' }).waitFor({ timeout: 5000 });
+  report.studio.dock = await page.getByRole('button', { name: /^Sorts/ }).getAttribute('aria-pressed');
+  report.studio.targetAtOpen = await target(page);
+  assert.deepEqual(report.studio.targetAtOpen, { on: true, left: '50%', top: '50%' });
+  await wait(1200);
+  await page.screenshot({ path: join(OUT, 'sorts-1280.png') });
+  const buttons = page.locator('.spells-row button');
+  assert.equal(await buttons.count(), 6);
+  // Six buttons in a row, no waiting: every spell is cast, none refused for room.
+  report.studio.row = [];
+  await resetCore(page);
+  for (const { id, label } of SPELLS) {
+    await buttons.filter({ hasText: label }).click();
+    await wait(120);
+    const entry = { id, live: await live(page), message: await message(page), state: await spellsState(page) };
+    report.studio.row.push(entry);
+    console.log(`[C73] bouton ${id} : ${entry.live} · ${JSON.stringify(entry.state)}`);
+    assert.equal(entry.live, `${label} lancé.`, id);
+    assert.equal(entry.message, '', `${id} : aucun message de refus`);
+    assert.ok(entry.state.casts.includes(id) && entry.state.active <= 2 && entry.state.slots <= 6, id);
   }
-  // The trace overlay while drawing (button held), then released.
-  await resetCore(page);
-  await stroke(page, circlePoints(cx, cy, 0.12 * unit, 1.05, 48), 12, { keepDown: true });
-  report.studio.overlayWhileDrawing = await page.evaluate(() => {
-    const svg = document.querySelector('.grimoire-trace');
-    return { state: svg?.dataset.state, points: svg?.querySelector('polyline')?.getAttribute('points')?.split(' ').length ?? 0, inVolume: false };
-  });
-  await page.screenshot({ path: join(OUT, 'trace-geste.png') });
-  await page.mouse.up();
-  await wait(200);
-  report.studio.overlayAfter = await page.evaluate(() => document.querySelector('.grimoire-trace')?.dataset.state);
-  // An ambiguous trace (two loops of the same radius) casts nothing and says so.
-  await resetCore(page);
-  await stroke(page, circlePoints(cx, cy, 0.12 * unit, 2, 80));
-  await wait(250);
-  report.studio.ambiguous = { message: await message(page), state: await spellsState(page) };
-  assert.deepEqual(report.studio.ambiguous.state.casts, [null, null], 'tracé ambigu : aucun sort');
-  assert.match(report.studio.ambiguous.message, /ambigu/);
-  // Keys 1 to 6 at the pointer (hover), a reset between two spells.
+  await wait(900);
+  await page.screenshot({ path: join(OUT, 'sorts-en-cours.png') });
+  // The same button again while it recharges: said on the button and in one short line, never « places ».
+  // (The recharging button is aria-disabled, which Playwright would wait on: a real pointer click is forced.)
+  await buttons.filter({ hasText: 'Étouffement' }).click({ force: true });
+  await wait(300);
+  report.studio.cooldown = { message: await message(page), wait: await page.locator('.spells-row button[data-wait]').count() };
+  assert.match(report.studio.cooldown.message, /se recharge/);
+  assert.ok(report.studio.cooldown.wait >= 1);
+  // Keys 1 to 6.
   report.studio.keys = [];
-  await page.mouse.move(cx, cy + 0.12 * unit);
-  for (const [index, { id }] of SPELLS.entries()) {
+  for (const [index, { id, label }] of SPELLS.entries()) {
     await resetCore(page);
     await page.keyboard.press(String(index + 1));
-    await wait(250);
-    const state = await spellsState(page), text = await message(page);
-    report.studio.keys.push({ key: index + 1, id, message: text, state });
-    console.log(`[C68] touche ${index + 1} (${id}) : ${text}`);
-    assert.ok(state.casts.includes(id), `${id} à la touche : ${text}`);
+    await wait(150);
+    const entry = { id, live: await live(page), state: await spellsState(page) };
+    report.studio.keys.push(entry);
+    assert.equal(entry.live, `${label} lancé.`, `touche ${index + 1}`);
   }
-  // Keyboard aim: focus the scene, move with the arrows, cast with 3.
-  await resetCore(page);
-  await page.locator('#flame-viewport').focus();
-  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('3');
-  await wait(250);
-  report.studio.arrows = { message: await message(page), state: await spellsState(page) };
-  assert.ok(report.studio.arrows.state.casts.includes('cercle'), report.studio.arrows.message);
-  // Refusal: the same spell again while it recharges.
-  await page.keyboard.press('3');
-  await wait(150);
-  report.studio.recharge = await message(page);
-  assert.match(report.studio.recharge, /se recharge/);
-  // Reset during a spell: read the active spells right after the reset, before any new cast.
+  // A click moves the target; a drag orbits the camera and leaves the target.
+  const box = await page.locator('#flame-viewport').boundingBox();
+  const px = box.x + box.width * 0.62, py = box.y + box.height * 0.36;
+  await page.mouse.click(px, py);
+  await wait(100);
+  report.studio.targetAfterClick = await target(page);
+  assert.ok(Math.abs(parseFloat(report.studio.targetAfterClick.left) - 62) < 1.5 && Math.abs(parseFloat(report.studio.targetAfterClick.top) - 36) < 1.5);
+  const cameraBefore = await page.evaluate(() => window.__FLAME_CORE__.camera.position.toArray());
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.34, { steps: 12 });
+  await page.mouse.up();
+  await wait(300);
+  const cameraAfter = await page.evaluate(() => window.__FLAME_CORE__.camera.position.toArray());
+  report.studio.drag = { target: await target(page), moved: Math.hypot(...cameraAfter.map((v, i) => v - cameraBefore[i])) };
+  assert.deepEqual(report.studio.drag.target, report.studio.targetAfterClick, 'un glissement ne déplace pas la cible');
+  assert.ok(report.studio.drag.moved > 0.05, 'un glissement fait tourner la vue');
+  // Reset during a spell: nothing left, read before any new cast.
   await resetCore(page);
   await page.keyboard.press('4');
-  await wait(300);
-  report.studio.resetDuring = await page.evaluate(() => {
-    const core = window.__FLAME_CORE__, state = core.metrics.spells;
-    const before = { active: state.active, casts: state.casts.map((c) => c.id) };
-    core.resetSimulation();
-    return { before, after: { active: state.active, slots: state.slots, casts: state.casts.map((c) => c.id) } };
-  });
-  console.log(`[C68] studio, réinitialisation pendant un sort : ${JSON.stringify(report.studio.resetDuring)}`);
-  assert.equal(report.studio.resetDuring.after.active, 0);
-  // Recipe change during a spell: the whirl is active, choose the Brasier, then come back.
+  await wait(400);
+  const duringReset = await spellsState(page);
+  await resetCore(page);
+  report.studio.reset = { during: duringReset, after: await spellsState(page) };
+  assert.equal(report.studio.reset.after.active, 0);
+  // Recipe change during a spell, through the compact button: no ghost state.
   await page.keyboard.press('4');
+  await wait(400);
+  const duringChange = await spellsState(page);
+  await chooseRecipe(page, 'Brasier', 'brasier');
   await wait(300);
-  const during = await spellsState(page);
-  assert.ok(during.casts.includes('tourbillon'));
-  await page.getByRole('button', { name: /^Brasier/ }).click();
-  await ready(page, 'brasier');
-  await wait(500);
-  report.studio.recipeChange = {
-    before: during, after: await spellsState(page), message: await page.locator('.grimoire-message').textContent().catch(() => null),
-    panel: await page.getByRole('region', { name: 'Grimoire' }).count(),
-    activityFire: await page.evaluate(() => window.__FLAME_CORE__.metrics.activity.fire),
-  };
-  console.log(`[C68] changement de recette pendant un sort : ${JSON.stringify(report.studio.recipeChange)}`);
-  assert.equal(report.studio.recipeChange.after.active, 0);
-  assert.deepEqual(report.studio.recipeChange.after.casts, [null, null]);
+  report.studio.change = { during: duringChange, after: await spellsState(page), message: await message(page) };
+  assert.equal(report.studio.change.after.active, 0);
+  assert.deepEqual(report.studio.change.after.casts, [null, null]);
   await page.screenshot({ path: join(OUT, 'changement-recette-brasier.png') });
-  await page.getByRole('button', { name: /^Arène/ }).click();
-  await ready(page, 'arene');
-  await wait(500);
-  report.studio.backToArena = await spellsState(page);
-  assert.equal(report.studio.backToArena.active, 0);
-  // 375 px: panel, dock and no horizontal overflow; a gesture and a key still cast.
+  await chooseRecipe(page, 'Arène', 'arene');
+  // 375 px: nothing overflows; buttons of 44 px at least; the catalogue fits.
   await page.setViewportSize({ width: 375, height: 812 });
-  await wait(1500);
-  if (await page.getByRole('region', { name: 'Grimoire' }).count() === 0) await page.getByRole('button', { name: /^Grimoire/ }).click();
-  await wait(500);
-  report.studio.narrow = await page.evaluate(() => {
-    const out = (el) => { const r = el.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < -0.5; };
+  await wait(600);
+  if (!(await page.locator('#grimoire-panel').isVisible())) await page.keyboard.press('g');
+  await wait(300);
+  const out = () => {
+    const off = (el) => { const r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5; };
     return {
-      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth || [...document.querySelectorAll('.grimoire, .grimoire button, .tool-dock')].some(out),
-      buttons: [...document.querySelectorAll('.grimoire-spells button')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }),
-      panel: (() => { const r = document.querySelector('.grimoire')?.getBoundingClientRect(); return r && [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })(),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth || [...document.querySelectorAll('.spells, .spells button, .tool-dock, .recipes-trigger, .recipes-catalogue:not([hidden])')].some(off),
+      buttons: [...document.querySelectorAll('.spells-row button')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }),
+      bottom: Math.round(document.querySelector('.studio-bottom').getBoundingClientRect().height),
     };
-  });
-  await page.screenshot({ path: join(OUT, 'grimoire-375.png') });
+  };
+  report.studio.narrow = await page.evaluate(out);
+  await page.screenshot({ path: join(OUT, 'sorts-375.png') });
   assert.equal(report.studio.narrow.overflow, false, 'débordement à 375 px');
-  const narrow = await page.locator('#flame-viewport').boundingBox();
-  const top = (await page.locator('.grimoire').boundingBox()).y;
-  const ncx = narrow.x + narrow.width / 2, ncy = Math.min(narrow.y + narrow.height * 0.3, top - 0.15 * narrow.width);
+  assert.ok(report.studio.narrow.buttons.every(([w, h]) => w >= 44 && h >= 44));
+  await page.locator('.recipes-trigger').click();
+  await wait(200);
+  report.studio.narrowCatalogue = await page.evaluate(out);
+  await page.screenshot({ path: join(OUT, 'recettes-375.png') });
+  assert.equal(report.studio.narrowCatalogue.overflow, false, 'catalogue : débordement à 375 px');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#recipes-catalogue').isHidden(), true, 'Échap ferme le catalogue');
+  // Keyboard-only use: focus a spell button, Enter casts.
   await resetCore(page);
-  await stroke(page, circlePoints(ncx, ncy, 0.12 * Math.min(narrow.width, narrow.height), 1.05, 48));
-  await wait(250);
-  report.studio.narrowGesture = { message: await message(page), state: await spellsState(page) };
-  await resetCore(page);
-  await page.mouse.move(ncx, ncy);
-  await page.keyboard.press('2');
-  await wait(250);
-  report.studio.narrowKey = { message: await message(page), state: await spellsState(page) };
-  console.log(`[C68] 375 px : ${JSON.stringify(report.studio.narrow)} · geste ${report.studio.narrowGesture.message} · touche ${report.studio.narrowKey.message}`);
-  // Keyboard-only use of the panel: Tab reaches a spell button, Enter casts.
-  await resetCore(page);
-  await page.getByRole('button', { name: /^Mur de flammes/ }).focus();
+  await buttons.filter({ hasText: 'Mur de flammes' }).focus();
   await page.keyboard.press('Enter');
   await wait(250);
-  report.studio.panelKeyboard = { message: await message(page), state: await spellsState(page) };
+  report.studio.panelKeyboard = { live: await live(page), state: await spellsState(page) };
+  assert.equal(report.studio.panelKeyboard.live, 'Mur de flammes lancé.');
   await page.setViewportSize({ width: 1280, height: 900 });
+  await wait(400);
+  await page.locator('.recipes-trigger').click();
+  await wait(200);
+  await page.screenshot({ path: join(OUT, 'recettes-1280.png') });
+  await page.keyboard.press('Escape');
   report.studio.gpuErrors = await page.evaluate(() => [...window.__C68_GPU_ERRORS__]);
   assert.deepEqual(report.studio.gpuErrors, []);
   await page.close();

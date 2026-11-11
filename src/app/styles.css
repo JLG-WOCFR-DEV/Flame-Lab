@@ -90,10 +90,10 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .share-fallback label { display: block; margin-bottom: 8px; font-size: 12px; }
 .share-fallback input { width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--border); border-radius: 5px; color: var(--text); background: var(--studio-bg); font-size: 16px; }
 .share-fallback button { min-height: 44px; margin-top: 4px; font-size: 12px; }
-.studio-bottom { position: absolute; z-index: 2; bottom: max(24px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(700px, calc(100% - 48px)); display: flex; flex-direction: column; align-items: center; gap: 18px; pointer-events: none; }
+.studio-bottom { position: absolute; z-index: 2; bottom: max(24px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(700px, calc(100% - 48px)); display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
 .studio-bottom button, .studio-bottom nav, .tool-dock-wrap { pointer-events: auto; }
 .tool-help { margin: 0; padding: 5px 12px; border-radius: 6px; background: rgb(11 11 14 / 82%); text-align: center; color: #d0c6bc; font-size: 11px; }
-.tool-help span { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.tool-help span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tool-dock-wrap { position: relative; }
 .tool-dock { display: flex; align-items: center; padding: 5px; border-radius: 12px; gap: 3px; }
 .tool-dock button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 64px; min-height: 59px; padding: 5px 9px; border-radius: 7px; font-size: 10px; }
@@ -231,27 +231,35 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
   .carried-gauge-status { min-width: 0; max-width: 9.5em; font-size: 10px; }
   .carried-gauge button kbd { display: none; }
 }
-/* C68 grimoire: the gesture's trace in the DOM over the scene, and the spells panel. */
-.grimoire-trace { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.grimoire-trace[data-state="idle"] { display: none; }
-.grimoire-trace polyline { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 2px #0b0b0e); }
-.grimoire-trace[data-state="refused"] polyline { stroke: #e58f7c; stroke-dasharray: 6 6; }
-.grimoire-trace circle { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 139; stroke-dashoffset: 139; }
-.grimoire-trace[data-state="drawing"] circle { animation: grimoire-charge .35s linear forwards; }
-@keyframes grimoire-charge { to { stroke-dashoffset: 0; } }
-.grimoire { width: 100%; max-width: 640px; padding: 8px 10px; border-radius: 10px; color: var(--text); pointer-events: auto; }
-.grimoire-header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.grimoire-header h2 { margin: 0; font-size: 12px; letter-spacing: .04em; }
-.grimoire-status { color: var(--muted); font-size: 10px; }
-.grimoire-spells { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
-.grimoire-spells button { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; min-height: 52px; padding: 6px 7px; border-radius: 7px; text-align: left; font-size: 11px; }
-.grimoire-spells kbd { position: absolute; right: 6px; top: 5px; font: 9px/1.2 ui-monospace, monospace; color: var(--muted); }
-.grimoire-name { padding-right: 10px; }
-.grimoire-meta { color: var(--muted); font-size: 9px; line-height: 1.3; }
-.grimoire-message { margin: 6px 0 0; min-height: 1.3em; color: #d0c6bc; font-size: 10px; overflow-wrap: anywhere; }
+/* C73 spells: six plain buttons and a target mark over the scene. */
+.spell-target { display: none; position: absolute; z-index: 1; left: 50%; top: 50%; width: 26px; height: 26px; border: 2px solid var(--accent); outline: 2px solid rgb(11 11 14 / 70%); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.spell-target::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--accent); }
+.spell-target[data-on] { display: block; }
+.spells { width: 100%; max-width: 640px; padding: 6px; border-radius: 12px; color: var(--text); pointer-events: auto; }
+.spells-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.spells-row button { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; padding: 6px 4px; border: 1px solid var(--border); border-radius: 8px; text-align: center; font-size: 12px; line-height: 1.2; }
+.spells-row button::before { content: ''; position: absolute; inset: 0; background: rgb(11 11 14 / 62%); transform-origin: left; transform: scaleX(var(--wait, 0)); pointer-events: none; }
+.spells-row button[data-wait] { color: var(--muted); cursor: default; }
+.spell-name, .spell-wait { position: relative; }
+.spell-wait { min-height: 1em; font: 10px/1 ui-monospace, monospace; color: var(--text); }
+.spell-wait:empty { display: none; }
+.spells-message { margin: 6px 4px 2px; color: #e9b8a8; font-size: 11px; overflow-wrap: anywhere; }
+/* C73: the dock and the recipe button share one row; the catalogue opens above the bottom stack. */
+.bottom-row { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center; gap: 8px; width: 100%; pointer-events: none; }
+.recipes { width: auto; display: flex; pointer-events: auto; }
+.recipes-trigger { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 5px 10px 5px 5px; border-radius: 12px; text-align: left; font-size: 12px; }
+.recipes-trigger .recipe-art { width: 46px; height: 46px; border-radius: 8px; flex-shrink: 0; }
+.recipes-current { display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
+.recipes-current small { color: var(--muted); font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
+.recipes-caret { color: var(--muted); font-size: 10px; }
+.recipes-catalogue { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); padding: 6px; border-radius: 12px; pointer-events: auto; }
+.recipes-catalogue[hidden] { display: none; }
+.recipes-catalogue .preset-bar { padding: 0; flex-wrap: wrap; overflow: visible; }
+.recipes-catalogue .preset { flex: 1 0 88px; max-width: 132px; }
 @media (max-width: 640px) {
-  .grimoire { padding: 6px; }
-  .grimoire-spells { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .grimoire-spells button { min-height: 44px; padding: 5px 6px; font-size: 10px; }
-  .grimoire-spells kbd { display: none; }
+  .spells-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .spells-row button { min-height: 44px; font-size: 11px; }
+  .recipes-trigger .recipe-art { width: 36px; height: 36px; }
+  .recipes-catalogue .preset { flex: 1 0 84px; }
+  .recipes-catalogue { max-height: 60dvh; overflow-y: auto; }
 }

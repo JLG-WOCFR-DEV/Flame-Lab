@@ -151,6 +151,8 @@ if (process.argv.includes('--browser')) {
       const renderBar = () => evaluate(bar, barFunction, { ...context, URLSearchParams, getStudioScene, STUDIO_SCENES,
         PRESETS, _jsx: jsx, _jsxs: jsx, _Fragment: 'fragment',
         useState: (initial) => [typeof initial === 'boolean' ? false : initial, () => {}],
+        // C73: the bar is a button and a catalogue; its refs and outside-click effect are inert here.
+        useRef: (initial) => ({ current: initial ?? null }), useEffect: () => {},
       })({ selected: context.presetId, tier: context.tier, disabled: false, onSelect: evaluate(shell, onSelect, context) });
       const recipeButton = () => find(renderBar(), (node) => node.type === 'button' && node.props?.className === 'preset'
         && node.props.children.some((child) => child.props?.className === `recipe-art recipe-art--${scene.preset}`));

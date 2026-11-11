@@ -219,26 +219,40 @@ test('ground spells: wall across the aim, ring flat on the ground, breath lit at
   assert.equal(smother.sample(40).every((brush) => brush.fuelRate === 0 && brush.heat === 0), true, 'no fuel, no heat');
 });
 
-test('refusals: slots, cooldown, two active spells, aim', () => {
+test('replacement (C73) and refusals: slots, cooldown, two active spells, aim', () => {
   const space = recipeSpace('brasier');
   const book = createSpellBook(space, dt);
   // Brasier: one recipe brush, seven slots left.
   let result = book.cast('tourbillon', BRASIER_AIM, 0, 7);
   assert.equal(result.ok, true);
+  assert.equal(result.replaced, 0);
+  // C73: five slots are missing for the breath: it replaces the whirl, which stops at once.
   result = book.cast('souffle', BRASIER_AIM, 10, 7);
-  assert.deepEqual([result.ok, result.reason], [false, 'places']);
-  assert.match(result.message, /Pas assez de places : Souffle demande 5 brosses, il en reste 2\./);
-  assert.equal(book.cast('cercle', BRASIER_AIM, 10, 7).ok, true, 'two slots left: the ring fits');
+  assert.deepEqual([result.ok, result.replaced], [true, 1]);
+  assert.deepEqual(book.sample(10).map((brush) => brush.id.split('-')[1]).filter((name, i, all) => all.indexOf(name) === i), ['souffle']);
+  result = book.cast('cercle', BRASIER_AIM, 10, 7);
+  assert.deepEqual([result.ok, result.replaced], [true, 0], 'two slots left: the ring fits beside the breath');
+  // Two spells active: a third replaces the oldest one only (the breath), the ring stays.
   result = book.cast('etouffement', BRASIER_AIM, 11, 7);
-  assert.deepEqual([result.ok, result.reason], [false, 'actifs']);
-  assert.match(result.message, /Deux sorts sont déjà actifs/);
+  assert.deepEqual([result.ok, result.replaced], [true, 1]);
+  book.sample(11);
+  assert.equal(book.state.active, 2);
+  assert.deepEqual(book.state.casts.map((entry) => entry.id).sort(), ['cercle', 'etouffement']);
+  // A five-slot spell over two small ones: both go if one is not enough.
+  const crowded = createSpellBook(space, dt);
+  crowded.cast('mur', BRASIER_AIM, 0, 7); crowded.cast('cercle', BRASIER_AIM, 1, 7);
+  result = crowded.cast('boule', BRASIER_AIM, 2, 7);
+  assert.deepEqual([result.ok, result.replaced], [true, 1], 'wall (3) gone, ring (2) + ball (5) fit in 7');
+  result = crowded.cast('souffle', BRASIER_AIM, 3, 7);
+  assert.deepEqual([result.ok, result.replaced], [true, 2], 'ring then ball replaced');
   result = book.cast('tourbillon', BRASIER_AIM, 20, 7);
   assert.deepEqual([result.ok, result.reason], [false, 'recharge']);
   assert.match(result.message, /Tourbillon se recharge encore 7,7 s\./);
   assert.equal(MAX_ACTIVE_SPELLS, 2);
-  // The whirl needs five slots: refused on a recipe that leaves four.
+  // The whirl needs five slots: refused only on a recipe that leaves four by itself.
   result = createSpellBook(space, dt).cast('tourbillon', BRASIER_AIM, 0, 4);
   assert.deepEqual([result.ok, result.reason], [false, 'places']);
+  assert.match(result.message, /Tourbillon n’a pas la place dans cette recette pour l’instant\./);
   // After the ring and the whirl end, and the cooldown, the whirl again.
   const ready = Math.round(spellInfo('tourbillon').cooldown / dt);
   assert.ok(compileSpell('tourbillon', BRASIER_AIM, space, dt).steps <= ready, 'the whirl is over when it is ready again');
@@ -368,8 +382,7 @@ test('FlameCore: castSpell plays after the recipe and the score, before the tool
   assert.deepEqual(last.map((brush) => brush.id), ['nappe', 'sort-tourbillon-foyer', ...[0, 1, 2, 3].map((i) => `sort-tourbillon-lobe-${i}`), 'outil-souffle']);
   // The light estimate reads the spells as transient brushes.
   assert.ok(core.toolBrushes.some((brush) => brush.id === 'sort-tourbillon-foyer'));
-  // Two slots left: a second whirl is refused with a message, a ring fits.
-  assert.equal(core.castSpell('souffle', BRASIER_AIM).reason, 'places');
+  // Two slots left: a ring fits beside the whirl.
   assert.equal(core.castSpell('cercle', BRASIER_AIM).ok, true);
   core.advanceTools(dt);
   last = sent.at(-1);

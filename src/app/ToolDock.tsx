@@ -53,8 +53,8 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
         <Icon name={extra?.id ?? 'more'} /><span>{extra?.label ?? 'Plus'}</span>
       </button>
       {grimoire && <button type="button" disabled={disabled} aria-pressed={grimoire.open} aria-keyshortcuts="G" aria-controls={grimoire.open ? 'grimoire-panel' : undefined}
-        title="Grimoire · G — lancer les sorts au geste ou aux touches 1 à 6" onClick={grimoire.onToggle}>
-        <Icon name="grimoire" /><span>Grimoire</span><kbd>G</kbd>
+        title="Sorts · G — six boutons de sorts" onClick={grimoire.onToggle}>
+        <Icon name="grimoire" /><span>Sorts</span><kbd>G</kbd>
       </button>}
     </div>
   </div>;

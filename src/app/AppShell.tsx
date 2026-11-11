@@ -19,22 +19,22 @@ export function AppShell() {
     snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectPreset, selectTool, changeParameter, closeExpert, openExpert, retry } = useFlameStudio();
   const firstPerson = preset.firstPerson !== undefined;
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
-  const toolHelp = grimoireOpen ? 'Grimoire · maintenez pour une boule, tracez un trait, une boucle, une spirale, balayez, ou touchez deux fois'
+  const toolHelp = grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'
     : tool === 'none' ? (firstPerson ? 'Pointez pour regarder · flèches ou ZQSD pour marcher' : 'Glissez pour explorer · pincez ou faites défiler pour zoomer')
     : tool === 'porte' ? 'Lance porté · maintenez pour projeter · le gaz s’allume à la veilleuse'
       : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'appuyez pour un tir visuel' : 'maintenez dans la scène'}`;
-  const keyHelp = grimoireOpen ? 'Clavier : 1–6 lancent les sorts · flèches pour viser · G ferme le grimoire'
+  const keyHelp = grimoireOpen ? 'Clavier : 1–6 lancent les sorts · flèches pour la cible · G ferme les sorts'
     : firstPerson ? 'Clavier : 1–8 · flèches ou ZQSD pour marcher · Espace pour agir · V veilleuse'
-    : 'Clavier : 1–7 · G grimoire · Tab vers la scène · flèches pour viser · Espace pour agir';
+    : 'Clavier : 1–7 · G sorts · Tab vers la scène · flèches pour viser · Espace pour agir';
   const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
   return <main className="studio" data-phase={phase}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
-    <canvas ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' || grimoireOpen ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
-      role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${grimoireOpen ? 'Grimoire ouvert' : `Outil ${activeTool.label}`}.`}
+    <canvas ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
+      role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${grimoireOpen ? 'Sorts ouverts' : `Outil ${activeTool.label}`}.`}
       aria-describedby="viewport-help" aria-busy={!ready} />
     <span className="keyboard-aim" aria-hidden="true" />
-    {/* C68: the gesture's trace, drawn in the DOM over the scene, never in the volume. */}
-    <svg className="grimoire-trace" aria-hidden="true" data-state="idle"><polyline points="" /><circle r="0" /></svg>
+    {/* C73: the spells' target, a DOM mark over the scene, never in the volume. */}
+    <span className="spell-target" aria-hidden="true" />
     <PreparationPreview preset={preparationPreset} ready={ready} failed={phase === 'error'} />
     <header className="studio-header">
       <a className="wordmark" href="./" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
@@ -64,11 +64,13 @@ export function AppShell() {
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef}>
       {firstPerson && tool === 'porte' && <CarriedGauge coreRef={coreRef} ready={ready} />}
-      {grimoireOpen && <GrimoirePanel coreRef={coreRef} ready={ready} presetId={presetId} message={grimoireNotice} onCast={castFromPanel} />}
+      {grimoireOpen && <GrimoirePanel coreRef={coreRef} ready={ready} message={grimoireNotice} onCast={castFromPanel} />}
       <p id="viewport-help" className="tool-help">{toolHelp}<span>{keyHelp}</span></p>
-      <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
-        grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null} />
-      <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
+      <div className="bottom-row">
+        <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
+          grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null} />
+        <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
+      </div>
     </div>
     {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
     <DeferredExpertDrawer open={expertOpen} disabled={!ready} values={values} onChange={changeParameter} onClose={closeExpert} onReset={() => { void rebuild(presetId, tier, true); }} />

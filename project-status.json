@@ -175,6 +175,7 @@
         "C36": "brief only: npm run e2e not delivered",
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
+        "C73": "on refonte/C73, not merged (spells as six plain buttons, no gestures; a new spell replaces the oldest instead of being refused; recipes and scenes behind one button)",
         "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started"
       },
       "knownIssues": [

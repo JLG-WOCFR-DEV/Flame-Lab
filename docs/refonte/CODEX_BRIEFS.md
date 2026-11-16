@@ -2433,3 +2433,30 @@ Un dépassement se rapporte avec sa cause ; il n'arrête pas le lot.
 | F3 | C66, puis C67, puis C68 ; three r188 ; puis C69, puis C70 ; C71 optionnel | Feu dirigé : lance-flammes porté, sortilèges, maison en bois. TSL seul. C66 à C68 ne touchent aucun kernel ; C69 et C70 touchent au bois et passent après la mise à jour de three. Chaque lot attend un accord séparé. |
 
 `package.json` est partagé (C1, C4 et C7 ajoutent des scripts). L'orchestrateur résout ces conflits mineurs à la fusion.
+
+## Lot C74 — Prototype brasero et palette 3D
+
+**Autorisation, 16 novembre 2026.** « vas-y, fais le prototype en 3D avec le
+brasero et la palette manipulable à la souris ». Entrée de développement dédiée
+`palette.html`, scène procédurale originale, simulation volumique TSL existante.
+
+**Périmètre.** `src/palette/**`, entrée HTML, option explicite d'obstacle mobile
+dans `FlameSolver.ts`, formules TSL et miroirs CPU `sim/movingObstacle*.ts`,
+tests CPU/navigateur, script npm, fermeture C34, documentation et manifeste.
+Les exports Rust `recipes.json` et `sim-cases.json` sont régénérés pour leur
+empreinte de `FlameSolver.ts` ; les données des recettes et cas restent identiques.
+La palette est une boîte orientée animée par uniformes : pas de voxelisation
+par frame, pas de nouveau stockage GPU ni de readback dans la boucle.
+Le solveur sans cette option garde ses graphes de shaders. Aucun changement de
+format de scène, de façade `FlameCore`, du studio, du moteur wasm ou d'Electron.
+
+**Vérification.** Géométrie et mouvement borné sur CPU ; convergence multigrille
+sur des obstacles inclinés ; Chrome visible pour souris, caméra, clavier,
+pause, comparaison avec/sans obstacle, champs échantillonnés finis, vitesse de
+paroi GPU/CPU et destruction du device. Les readbacks du banc sont faits à
+l'arrêt seulement. Contrôles du projet avant/après et build habituel.
+
+**Résultat et rollback.** Voir [C74](journal/C74.md). Effets visuels uniquement ;
+le manche est décoratif, la lame seule interagit. Supprimer l'option au constructeur
+retrouve le solveur ordinaire ; revenir le commit du lot retire le prototype et
+ses miroirs ensemble.

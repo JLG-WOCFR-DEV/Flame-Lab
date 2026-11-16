@@ -18,6 +18,15 @@
       "entry": "index.html",
       "bench": "core.html",
       "shareAlias": "next.html",
+      "experimentalPrototype": {
+        "lot": "C74",
+        "entry": "palette.html",
+        "status": "development-only",
+        "effects": "visual",
+        "description": "3D brazier and mouse-driven analytic paddle, opt-in TSL solver",
+        "documentation": "docs/refonte/journal/C74.md",
+        "qualification": "Chrome 157.0.8103.78 on shared Apple M4: pointer/keyboard, sampled GPU fields, moving wall CPU parity, single device disposal. No native Electron or package qualification."
+      },
     "planar2dEntry": "flamme2d.html",
       "compute": "Three.js TSL",
       "effects": "visual",
@@ -223,6 +232,7 @@
     "C66": "docs/refonte/journal/C66.md",
     "C72": "docs/refonte/journal/C72.md",
     "C73": "docs/refonte/journal/C73.md",
+    "C74": "docs/refonte/journal/C74.md",
     "C67": "docs/refonte/journal/C67.md",
     "C68": "docs/refonte/journal/C68.md",
     "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"

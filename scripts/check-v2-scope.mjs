@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const reportPath = resolve(root, 'docs/refonte/journal/C34-closure.json');
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
-const entries = ['index.html', 'core.html', 'next.html', 'flamme2d.html'];
+const entries = ['index.html', 'core.html', 'next.html', 'flamme2d.html', 'palette.html'];
 const compilerSupport = ['src/vite-env.d.ts', 'src/build-identity.d.ts', 'src/shared/version.ts',
   'scripts/build-provenance/vite-plugin.d.mts', 'scripts/rust/wasm-plugin.d.mts', 'src/core/wasm/binding.d.ts'];
 const file = (path) => existsSync(path) && statSync(path).isFile();

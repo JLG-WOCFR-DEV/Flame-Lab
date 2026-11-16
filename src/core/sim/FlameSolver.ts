@@ -61,6 +61,8 @@ import { DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, SOOT_MAX, SOOT_OXIDATION_GATE_W
 import { BRUSH_VEC4_COUNT, MAX_BRUSHES, packBrushes, type FlameBrush } from './emitters.ts';
 import { DEFAULT_VCYCLE, SOLID_CELL, coarseSweepsFor, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
 import type { GridSpec } from './gridSpec.ts';
+import { MovingObstacleNodes } from './movingObstacleNodes.ts';
+import type { MovingObstacle } from './movingObstacle.ts';
 import { NOISE_SIZE, createNoiseVolumeData } from '../noise.ts';
 import { SPONGE_TOP_SCALE, VISCOSITY_DIFFUSION_CAP } from './stabilizers.ts';
 import { CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, type SolidFuelParams, type WoodBox } from './solidFuel.ts';
@@ -132,6 +134,8 @@ const COMBUSTION_KEYS = Object.keys(DEFAULT_COMBUSTION) as (keyof CombustionPara
 const FLOW_SCALAR_KEYS = Object.keys(DEFAULT_FLOW).filter((key) => key !== 'wind') as Exclude<keyof FlowParams, 'wind'>[];
 
 export interface FlameSolverOptions {
+  /** C74 experimental analytic wall. False preserves the original shader graphs. */
+  movingObstacle?: boolean;
   renderer: THREE.WebGPURenderer;
   grid: GridSpec;
   /** World position of the domain floor centre. */
@@ -216,6 +220,7 @@ export class FlameSolver {
   simulationTime = 0;
 
   private readonly renderer: THREE.WebGPURenderer;
+  private readonly moving: MovingObstacleNodes | null;
   private readonly schedule: VCycleSchedule;
   private readonly owned: { dispose(): void }[] = [];
   private readonly velB: THREE.Storage3DTexture;
@@ -266,6 +271,8 @@ export class FlameSolver {
   private readonly woodPasses: { pyrolysis: Node; copy: Node } | null;
 
   constructor(options: FlameSolverOptions) {
+    if (options.movingObstacle && (options.woodBox || options.collapse)) throw new Error('Palette et bois combustible ne sont pas combinables dans ce prototype.');
+    this.moving = options.movingObstacle ? new MovingObstacleNodes() : null;
     this.renderer = options.renderer;
     this.grid = options.grid;
     this.schedule = options.schedule ?? DEFAULT_VCYCLE;
@@ -415,6 +422,12 @@ export class FlameSolver {
   /** World-space box of the simulation (min corner, size). */
   get bounds(): { min: THREE.Vector3; size: THREE.Vector3 } {
     return { min: this.uniforms.origin.value.clone(), size: this.uniforms.worldSize.value.clone() };
+  }
+
+  setMovingObstacle(body: MovingObstacle | null): void {
+    if (this.disposed) throw new Error('FlameSolver détruit.');
+    if (!this.moving) throw new Error('Option movingObstacle absente.');
+    this.moving.set(body, this.grid.cellSize);
   }
 
   setBrushes(brushes: readonly FlameBrush[]): void {
@@ -699,6 +712,22 @@ export class FlameSolver {
     return this.uniforms.origin.add(uvw.mul(this.uniforms.worldSize));
   }
 
+  /** Static masks stay unchanged. The moving box is evaluated directly at each
+   * level, with fractional coarse coverage; no voxelisation or hierarchy rebuild. */
+  private solidAt(level: LevelTextures, c: Node): Node {
+    const original = this.load(level.solid, c).r;
+    if (!this.moving) return original;
+    const h = this.uniforms.h.mul(level.level.spacingScale);
+    const p = this.uniforms.origin.add(vec3(c).add(0.5).mul(h));
+    return max(original, this.moving.coverage(p, h, level === this.pressure[0]));
+  }
+
+  private wallAt(c: Node): Node {
+    const p = this.worldOf(this.uvwOf(c, this.grid.dims));
+    // Static solids win at overlaps.
+    return select(this.load(this.pressure[0].solid, c).r.greaterThan(0.5), vec3(0), this.moving!.wallVelocity(p));
+  }
+
   /** Smooth brush weight for slot `slot` at world position `p` (see emitters.ts). */
   private brushWeight(slot: BrushSlot, p: Node): Node {
     const [, a, b] = slot.v;
@@ -791,7 +820,8 @@ export class FlameSolver {
   /** Back-traced position, kept in place if it lands inside an obstacle. */
   private safeBacktrace(uvw: Node): Node {
     const back = this.backtrace(uvw);
-    const solid = texture3D(this.solidMask, back, 0).r;
+    const original = texture3D(this.solidMask, back, 0).r;
+    const solid = this.moving ? max(original, this.moving.coverage(this.worldOf(back), this.uniforms.h, true)) : original;
     return select(solid.greaterThan(0.5), uvw, back);
   }
 
@@ -928,7 +958,7 @@ export class FlameSolver {
         sootOut.mulAssign(exp(f.spongeTop.mul(ramp).mul(dt).negate()));
       });
 
-      const fluid = float(1).sub(this.load(this.pressure[0].solid, c).r);
+      const fluid = float(1).sub(this.solidAt(this.pressure[0], c));
       const out = vec4(
         fuel.min(FUEL_MAX),
         heat.min(HEAT_MAX),
@@ -967,7 +997,7 @@ export class FlameSolver {
       const prev = this.load(texture, cb);
       const initWood = this.load(init, cb).r.greaterThan(0.5);
       // C53: wood only counts while its cell is in the effective solid.
-      const solidHere = this.load(this.pressure[0].solid, c).r.greaterThan(0.5);
+      const solidHere = this.solidAt(this.pressure[0], c).greaterThan(0.5);
       const isWood = this.collapseData ? initWood.and(solidHere) : initWood;
       const theta = prev.y;
       const dt = this.uniforms.dt;
@@ -976,7 +1006,7 @@ export class FlameSolver {
       const laplacian = float(0).toVar();
       for (const axis of [0, 1, 2] as const) for (const dir of [1, -1] as const) {
         const n = this.neighbour(c, axis, dir, dims);
-        const fluid = n.outside.not().and(this.load(this.pressure[0].solid, n.coord).r.lessThan(0.5));
+        const fluid = n.outside.not().and(this.solidAt(this.pressure[0], n.coord).lessThan(0.5));
         neighbourHeat.assign(max(neighbourHeat, select(fluid, this.load(this.scalars, n.coord).y, float(0))));
         faces.addAssign(select(fluid, float(1), float(0)));
         const nb = this.neighbour(cb, axis, dir, bd);
@@ -1164,8 +1194,8 @@ export class FlameSolver {
         let laplacian: Node = centre.mul(-6);
         for (const axis of [0, 1, 2] as const) for (const dir of [1, -1] as const) {
           const neighbour = this.neighbour(c, axis, dir, dims).coord;
-          const solid = this.load(this.pressure[0].solid, neighbour).r.greaterThan(0.5);
-          laplacian = laplacian.add(select(solid, vec3(0), this.load(this.velocity, neighbour).xyz));
+          const solid = this.solidAt(this.pressure[0], neighbour).greaterThan(0.5);
+          laplacian = laplacian.add(select(solid, this.moving ? this.wallAt(neighbour) : vec3(0), this.load(this.velocity, neighbour).xyz));
         }
         const nu = f.viscosity.mul(float(1).add(f.viscosityHeat.mul(heat.max(0))));
         v.addAssign(laplacian.mul(nu.mul(dt).div(h.mul(h)).min(VISCOSITY_DIFFUSION_CAP)));
@@ -1234,8 +1264,12 @@ export class FlameSolver {
         v.z.mulAssign(k);
       });
 
-      const fluid = float(1).sub(this.load(this.pressure[0].solid, c).r);
-      textureStore(this.velB, c, vec4(v.mul(fluid), 0)).toWriteOnly();
+      const fluid = float(1).sub(this.solidAt(this.pressure[0], c));
+      if (this.moving) {
+        const wall = this.wallAt(c);
+        v.assign(mix(v, wall, this.moving.dragWeight(p, h, dt)));
+        textureStore(this.velB, c, vec4(mix(wall, v, fluid), 0)).toWriteOnly();
+      } else textureStore(this.velB, c, vec4(v.mul(fluid), 0)).toWriteOnly();
     })().compute(this.grid.cellCount).setName('core/advect-velocity');
   }
 
@@ -1251,17 +1285,17 @@ export class FlameSolver {
         const side = (dir: 1 | -1) => {
           const n = this.neighbour(c, axis, dir, dims);
           const value = this.load(this.velB, n.coord)[component[axis]];
-          const solid = this.load(this.pressure[0].solid, n.coord).r.greaterThan(0.5);
+          const solid = this.solidAt(this.pressure[0], n.coord).greaterThan(0.5);
           // Outside: zero-gradient through open faces, mirrored through the floor.
           const mirror = axis === 1 && dir < 0;
           const outsideValue = mirror ? center.y.negate() : center[component[axis]];
-          return select(n.outside, outsideValue, select(solid, float(0), value));
+          return select(n.outside, outsideValue, select(solid, this.moving ? this.wallAt(n.coord)[component[axis]] : float(0), value));
         };
         div = div.add(side(1).sub(side(-1)));
       }
       const divergence = div.div(this.uniforms.h.mul(2));
       const source = this.combustionUniforms.expansion.mul(this.load(this.scalars, c).w);
-      const fluid = this.load(this.pressure[0].solid, c).r.lessThan(SOLID_CELL);
+      const fluid = this.solidAt(this.pressure[0], c).lessThan(SOLID_CELL);
       textureStore(rhs, c, vec4(select(fluid, divergence.sub(source), float(0)), 0, 0, 0)).toWriteOnly();
     })().compute(this.grid.cellCount).setName('core/divergence');
   }
@@ -1269,13 +1303,13 @@ export class FlameSolver {
   /** Σβq_n and D for one cell (multigrid.ts neighbourTerm mirror). */
   private stencil(level: LevelTextures, q: THREE.Storage3DTexture, c: Node): { sum: Node; diagonal: Node; solid: Node } {
     const dims = level.dims;
-    const sc = this.load(level.solid, c).r;
+    const sc = this.solidAt(level, c);
     let sum: Node = float(0);
     let diagonal: Node = float(0);
     for (const axis of [0, 1, 2] as const) {
       for (const dir of [1, -1] as const) {
         const n = this.neighbour(c, axis, dir, dims);
-        const beta = float(1).sub(max(this.load(level.solid, n.coord).r, sc));
+        const beta = float(1).sub(max(this.solidAt(level, n.coord), sc));
         diagonal = diagonal.add(select(n.outside, this.openFaceDiagonal(axis, dir), beta));
         sum = sum.add(select(n.outside, float(0), beta.mul(this.load(q, n.coord).r)));
       }
@@ -1361,7 +1395,7 @@ export class FlameSolver {
         mix(mix(tap(0, 0, 1), tap(1, 0, 1), f.x), mix(tap(0, 1, 1), tap(1, 1, 1), f.x), f.y),
         f.z,
       );
-      const solid = this.load(fine.solid, c).r.greaterThanEqual(SOLID_CELL);
+      const solid = this.solidAt(fine, c).greaterThanEqual(SOLID_CELL);
       textureStore(fine.b, c, vec4(select(solid, float(0), this.load(fine.a, c).r.add(e)), 0, 0, 0)).toWriteOnly();
     })().compute(fine.level.cellCount).setName('core/mg-prolong');
   }
@@ -1375,7 +1409,7 @@ export class FlameSolver {
       const qc = this.load(pressure, c).r;
       const q = (axis: 0 | 1 | 2, dir: 1 | -1) => {
         const n = this.neighbour(c, axis, dir, dims);
-        const solid = this.load(fine.solid, n.coord).r.greaterThan(0.5);
+        const solid = this.solidAt(fine, n.coord).greaterThan(0.5);
         const ghost = axis === 1 && dir < 0
           ? qc
           : (axis === 1 ? mix(qc, qc.negate(), this.uniforms.topOpen) : mix(qc, qc.negate(), this.uniforms.sidesOpen));
@@ -1386,8 +1420,18 @@ export class FlameSolver {
       const v = this.load(this.velB, c).xyz.sub(gradient).toVar();
       // Floor layer cannot pull gas through the ground.
       v.y.assign(select(c.y.equal(0), max(v.y, 0), v.y));
-      const fluid = float(1).sub(this.load(fine.solid, c).r);
-      textureStore(this.velocity, c, vec4(v.mul(fluid), 0)).toWriteOnly();
+      const fluid = float(1).sub(this.solidAt(fine, c));
+      if (this.moving) {
+        // No penetration at adjacent moving/static walls. Tangential components survive.
+        for (const axis of [0, 1, 2] as const) for (const dir of [-1, 1] as const) {
+          const n = this.neighbour(c, axis, dir, dims);
+          const solid = n.outside.not().and(this.solidAt(fine, n.coord).greaterThan(0.5));
+          const component = ['x', 'y', 'z'][axis];
+          const wall = this.wallAt(n.coord)[component];
+          v[component].assign(select(solid, dir > 0 ? min(v[component], wall) : max(v[component], wall), v[component]));
+        }
+        textureStore(this.velocity, c, vec4((mix as (...args: Node[]) => Node)(this.wallAt(c), v, fluid), 0)).toWriteOnly();
+      } else textureStore(this.velocity, c, vec4(v.mul(fluid), 0)).toWriteOnly();
     })().compute(this.grid.cellCount).setName('core/project');
   }
 }

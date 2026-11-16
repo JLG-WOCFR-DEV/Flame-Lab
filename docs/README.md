@@ -118,6 +118,7 @@ Chrome indiquée dans chaque journal.
 - [C68](refonte/journal/C68.md) — Gestes, studio et recette `arene` : six sorts lancés au geste et aux touches 1 à 6 (grimoire ouvert), panneau Grimoire, tracé en surimpression DOM ; reconnaissance 99,6 % sur tracés synthétiques ; `recipes:check` 6/6 deux fois, images identiques à C72 ; boule non chargée en puissance (API hors périmètre) ; look non jugé.
 - [C72](refonte/journal/C72.md) — Banc d'images reproductible : séquence de jitter relancée à chaque réinitialisation, 72 images identiques sur sept passages, références refaites sous Chrome 157.
 - [C73](refonte/journal/C73.md) — Sorts en simples boutons, sélecteur de recettes réduit : plus de gestes, un nouveau sort remplace le plus ancien au lieu d'être refusé, recettes et scènes derrière un seul bouton.
+- [C74](refonte/journal/C74.md) — Prototype de développement : brasero 3D, palette mobile à la souris, obstacle analytique TSL et miroirs CPU ; interactions et champs vérifiés dans Chrome/WebGPU. Hors studio et paquet Electron.
 
 ### Lots non intégrés
 

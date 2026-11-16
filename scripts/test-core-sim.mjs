@@ -38,6 +38,66 @@ import { DEFAULT_RENDER, blueIntensity, emissionIntensity, sampleEmission } from
 import { PRESETS } from '../src/core/presets.ts';
 import { createNoiseVolumeData } from '../src/core/noise.ts';
 import { TOOLS, createToolBrushes } from '../src/core/tools.ts';
+import { movingCoverage, movingDistance, movingDragWeight, movingVelocity, movingWallComponent, validateMovingObstacle } from '../src/core/sim/movingObstacle.ts';
+import { createPaddleMotion, stepPaddle } from '../src/palette/motion.ts';
+
+// C74: analytic moving wall, rejection, rotation, switch-off and bounded pointer motion.
+{
+  const h = 0.025;
+  const body = { center: [0, 1, 0], halfSize: [0.32, 0.045, 0.22], angle: 0, velocity: [0.4, 0.1, 0], angularVelocity: 1 };
+  validateMovingObstacle(body, h);
+  assert.ok(movingDistance(body, [0, 1, 0]) < 0);
+  assert.equal(movingCoverage(body, [0.4, 1, 0], h, true), 0);
+  assert.equal(movingCoverage(body, [0, 1.03, 0], h, true), 1);
+  assert.equal(movingCoverage({ ...body, angle: Math.PI / 2 }, [0, 1.25, 0], h, true), 1);
+  assert.equal(movingCoverage({ ...body, angle: Math.PI / 2 }, [0.25, 1, 0], h, true), 0);
+  assert.equal(movingCoverage(null, [0, 1, 0], h, true), 0);
+  assert.equal(movingCoverage(body, [0.32, 1, 0], h * 8, false), 0.5);
+  movingVelocity(body, [0.2, 1.1, 0]).forEach((v, i) => assert.ok(Math.abs(v - [0.3, 0.3, 0][i]) < 1e-12));
+  assert.deepEqual(movingVelocity(null, [1, 1, 1]), [0, 0, 0]);
+  const a = movingDragWeight(body, [0, 1.06, 0], h, 1 / 60);
+  assert.ok(a > 0 && a < 1);
+  assert.equal(movingDragWeight(body, [0, 2, 0], h, 1 / 60), 0);
+  assert.equal(movingDragWeight(null, [0, 1, 0], h, 1 / 60), 0);
+  assert.equal(movingWallComponent(3, 0.4, 1), 0.4);
+  assert.equal(movingWallComponent(-3, 0.4, 1), -3);
+  assert.equal(movingWallComponent(-3, -0.4, -1), -0.4);
+  for (const patch of [{ angle: NaN }, { velocity: [10, 0, 0] }, { center: [Infinity, 0, 0] }, { halfSize: [1, 0, 1] }, { angularVelocity: 3 }]) {
+    assert.throws(() => validateMovingObstacle({ ...body, ...patch }, h), RangeError);
+  }
+  const state = createPaddleMotion();
+  state.target = [-1e6, 1e6, 1e6]; state.targetAngle = 100;
+  for (let i = 0; i < 360; i++) {
+    const previous = [...state.center], angle = state.angle;
+    stepPaddle(state, 1 / 60, h);
+    const surfaceTravel = Math.hypot(...state.center.map((v, j) => v - previous[j])) + Math.abs(state.angle - angle) * Math.hypot(...state.halfSize);
+    assert.ok(surfaceTravel <= 0.8 * h + 1e-10, 'pointer teleport bounded per step');
+    validateMovingObstacle(state, h);
+  }
+  assert.deepEqual(state.center, [-0.57, 1.7, 0.55]);
+  assert.deepEqual(state.velocity, [0, 0, 0]);
+  assert.equal(state.angularVelocity, 0);
+  assert.throws(() => stepPaddle(state, 0, h), RangeError);
+  assert.throws(() => stepPaddle({ ...state, target: [NaN, 0, 0] }, 1 / 60, h), RangeError);
+
+  // The same analytic level occupancies feed the existing CPU pressure mirror.
+  // A tilted paddle must still converge, including when it moves between solves.
+  for (const angle of [0, 0.6]) {
+    const levels = createCpuHierarchy([16, 32, 16]);
+    const box = { ...body, center: [0.4, 0.8, 0.4], halfSize: [0.2, 0.05, 0.18], angle };
+    for (const { level, solid, rhs } of levels) {
+      const spacing = 0.05 * level.spacingScale, [nx, ny, nz] = level.dims;
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+        const i = x + nx * (y + ny * z);
+        solid[i] = movingCoverage(box, [(x + 0.5) * spacing, (y + 0.5) * spacing, (z + 0.5) * spacing], spacing, level.spacingScale === 1);
+        rhs[i] = solid[i] < 0.999 ? Math.sin(x + 2 * y + 3 * z) : 0;
+      }
+    }
+    const flags = { topOpen: 1, sidesOpen: 1 }, before = residualRms(levels, 0.05, flags);
+    for (let i = 0; i < 6; i++) vCycleCpu(levels, 0.05, flags);
+    assert.ok(residualRms(levels, 0.05, flags) < before * 0.1, 'pressure converges around analytic paddle');
+  }
+}
 
 const dt = 1 / 60;
 const p = DEFAULT_COMBUSTION;

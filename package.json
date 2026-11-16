@@ -113,7 +113,8 @@
     "perf:core:trace:browser": "node scripts/refonte/test-engine-trace-browser.mjs",
     "perf:engines": "node --experimental-vm-modules --disable-warning=ExperimentalWarning scripts/refonte/c44-campaign.mjs",
     "perf:arms": "node scripts/refonte/compare-arms.mjs",
-    "perf:engines:check": "node scripts/refonte/test-engine-protocol.mjs && node scripts/refonte/test-calm-gate.mjs"
+    "perf:engines:check": "node scripts/refonte/test-engine-protocol.mjs && node scripts/refonte/test-calm-gate.mjs",
+    "palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c74-palette-browser.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

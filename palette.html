@@ -23,6 +23,15 @@
         <p class="hint">Décochez pour comparer avec une palette purement visuelle.</p>
         <div class="actions"><button id="pause" type="button">Pause</button><button id="reset" type="button">Recommencer</button></div>
         <button id="center" type="button">Palette au centre</button>
+        <div class="quality">
+          <label for="quality">Qualité du rendu</label>
+          <select id="quality" aria-describedby="quality-help">
+            <option value="fluid">Fluide</option>
+            <option value="balanced" selected>Équilibré</option>
+            <option value="detailed">Détaillé</option>
+          </select>
+          <p id="quality-help">Le compromis du prototype : détails et réactivité.</p>
+        </div>
       </fieldset>
       <details><summary>Commandes au clavier</summary><p>Cliquez sur la scène : flèches pour déplacer, Q / E pour incliner, Page précédente / suivante pour la profondeur. Échap relâche la palette.</p></details>
     </aside>

@@ -32,6 +32,55 @@ try {
   await page.waitForFunction(() => window.__FLAME_CORE__?.ready || !document.querySelector('#status')?.textContent?.includes('Préparation'), null, { timeout: 120000 });
   assert.equal(await page.evaluate(() => !!window.__FLAME_CORE__?.ready), true, await page.locator('#status').innerText());
   report.checks.push('initialisation WebGPU');
+  if (process.env.PALETTE_QUALITY === '1') {
+    report.quality = [];
+    // Reverse the second order to expose shared-machine drift; no FPS gate.
+    for (const [run, profiles] of [['forward', ['fluid', 'balanced', 'detailed']], ['reverse', ['detailed', 'balanced', 'fluid']]]) {
+      for (const profile of profiles) {
+        await page.evaluate(() => {
+          const b = window.__FLAME_CORE__; b.stop(); b.reset();
+          window.qualityBefore = { solver: b.solver, device: b.renderer.backend.device, time: b.solver.simulationTime, pose: [...b.motion.center] };
+        });
+        await page.getByLabel('Qualité du rendu').selectOption(profile);
+        const state = await page.evaluate(() => {
+          const b = window.__FLAME_CORE__, old = window.qualityBefore;
+          return { quality: b.quality, solverSame: old.solver === b.solver, deviceSame: old.device === b.renderer.backend.device,
+            timeSame: old.time === b.solver.simulationTime, poseSame: JSON.stringify(old.pose) === JSON.stringify(b.motion.center),
+            renderScale: b.volume.params.renderScale, raySteps: b.volume.params.raySteps, pixelRatio: b.renderer.getPixelRatio() };
+        });
+        assert.equal(state.quality, profile);
+        assert.ok(state.solverSame && state.deviceSame && state.timeSame && state.poseSame);
+        for (let i = 0; i < 4; i++) await page.evaluate(() => window.__FLAME_CORE__.step(30));
+        await page.evaluate(() => { const b = window.__FLAME_CORE__; b.volume.resetSequence(); b.render(); });
+        if (run === 'forward') await page.screenshot({ path: `${out}/quality-${profile}.png` });
+        await page.evaluate(() => window.__FLAME_CORE__.start());
+        await page.waitForTimeout(3000);
+        const timing = await page.evaluate(() => new Promise(resolve => {
+          const times = []; let last = performance.now(); const start = last;
+          function tick(now) {
+            times.push(now - last); last = now;
+            if (now - start < 5000) requestAnimationFrame(tick);
+            else {
+              times.shift(); times.sort((a, b) => a - b);
+              resolve({ frames: times.length, medianMs: times[Math.floor(times.length / 2)], p95Ms: times[Math.floor(times.length * 0.95)] });
+            }
+          }
+          requestAnimationFrame(tick);
+        }));
+        report.quality.push({ run, profile, ...state, ...timing });
+        console.log('quality', run, profile, timing);
+      }
+    }
+    // Switching while paused must not resume or reset the simulation.
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    const pausedTime = await page.evaluate(() => window.__FLAME_CORE__.solver.simulationTime);
+    await page.getByLabel('Qualité du rendu').selectOption('balanced');
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => window.__FLAME_CORE__.solver.simulationTime), pausedTime);
+    await page.getByRole('button', { name: 'Reprendre', exact: true }).click();
+    await page.evaluate(() => window.__FLAME_CORE__.reset());
+    report.checks.push('trois qualités, aller-retour sans reset/device/pose modifiés, changement en pause');
+  }
   // Observed cadence on this shared machine only, after startup. Not a GPU timing.
   await page.waitForTimeout(3000);
   report.cadence = await page.evaluate(() => new Promise(resolve => {

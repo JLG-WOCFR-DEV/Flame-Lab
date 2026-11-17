@@ -74,6 +74,10 @@ par exemple), car `node_modules` est partagé. Arrêter son serveur avec
 - `next.html` redirige vers `/` en conservant query et hash, dont les partages C6.
 - [Prototype brasero et palette 3D](http://localhost:5207/palette.html) : entrée de développement C74. Saisir le métal à la souris, glisser dans le vide pour tourner la caméra ; profondeur et inclinaison dans le panneau. La case « Agir sur le feu » permet la comparaison. Voir [les mesures et limites](docs/refonte/journal/C74.md).
 
+Dans le prototype, « Qualité du rendu » propose Fluide, Équilibré (réglage initial)
+et Détaillé. Le changement conserve le feu en cours et la position de la palette ;
+le compteur d'images/s aide à choisir selon la machine.
+
 Adapter le port des liens au serveur choisi. Les pipelines peuvent demander
 plusieurs secondes de préparation ; mesurer la cadence dans un onglet visible.
 

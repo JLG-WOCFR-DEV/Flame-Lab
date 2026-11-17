@@ -9,6 +9,12 @@ import { rasterizeSolids, type SolidShape } from '../core/sim/solids.ts';
 import { createPaddleMotion, stepPaddle, type MutableVec3 } from './motion.ts';
 
 const DT = 1 / 60;
+export const PALETTE_QUALITY = {
+  fluid: { renderScale: 0.45, raySteps: 64, pixelRatio: 1, description: 'Image plus douce, priorité aux mouvements.' },
+  balanced: { renderScale: 0.65, raySteps: 96, pixelRatio: 1.5, description: 'Le compromis du prototype : détails et réactivité.' },
+  detailed: { renderScale: 1, raySteps: 144, pixelRatio: 1.5, description: 'Contours plus fins, plus exigeant pour le GPU.' },
+} as const;
+export type PaletteQuality = keyof typeof PALETTE_QUALITY;
 /** Dedicated C74 host: one renderer/device, no React, no persistent scene format. */
 export class PaletteBench {
   readonly scene = new THREE.Scene();
@@ -24,6 +30,7 @@ export class PaletteBench {
   ready = false;
   fps = 0;
   dragging = false;
+  quality: PaletteQuality = 'balanced';
   private readonly light = new THREE.PointLight(0xffa359, 3, 8, 2);
   private readonly resizeObserver: ResizeObserver;
   private readonly raycaster = new THREE.Raycaster();
@@ -78,7 +85,7 @@ export class PaletteBench {
 
   private constructor(private readonly canvas: HTMLCanvasElement, renderer: THREE.WebGPURenderer, private readonly onFailure: (message: string) => void) {
     this.renderer = renderer;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, PALETTE_QUALITY[this.quality].pixelRatio));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.setClearColor(0, 0);
     this.scene.background = new THREE.Color(0x0b0b0e);
@@ -234,6 +241,17 @@ export class PaletteBench {
   };
 
   setPaused(value: boolean): void { this.cancelDrag(); this.paused = value; this.accumulator = 0; }
+  /** Render-only presets: keep the live simulation, blade pose and fixed step. */
+  setQuality(value: PaletteQuality): void {
+    if (this.disposed) throw new Error('Prototype fermé.');
+    if (!Object.hasOwn(PALETTE_QUALITY, value)) throw new RangeError('Qualité inconnue.');
+    if (value === this.quality) return;
+    const profile = PALETTE_QUALITY[value];
+    this.volume.setParams({ renderScale: profile.renderScale, raySteps: profile.raySteps });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, profile.pixelRatio));
+    this.quality = value;
+    this.resize();
+  }
   setCoupled(value: boolean): void { this.coupled = value; this.solver.setMovingObstacle(value ? { ...this.motion, velocity: [0, 0, 0], angularVelocity: 0 } : null); }
   reset(): void {
     this.cancelDrag();

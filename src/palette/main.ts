@@ -1,5 +1,5 @@
 import './palette.css';
-import { PaletteBench } from './PaletteBench.ts';
+import { PaletteBench, PALETTE_QUALITY, type PaletteQuality } from './PaletteBench.ts';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#stage')!;
 const status = document.querySelector<HTMLDivElement>('#status')!;
@@ -8,6 +8,7 @@ const pause = document.querySelector<HTMLButtonElement>('#pause')!;
 const depth = document.querySelector<HTMLInputElement>('#depth')!;
 const angle = document.querySelector<HTMLInputElement>('#angle')!;
 const coupled = document.querySelector<HTMLInputElement>('#coupled')!;
+const quality = document.querySelector<HTMLSelectElement>('#quality')!;
 const controller = new AbortController();
 let bench: PaletteBench | undefined;
 let timer = 0;
@@ -32,6 +33,10 @@ try {
   depth.addEventListener('input', () => { bench!.motion.target[2] = Number(depth.value); sync(); }, options);
   angle.addEventListener('input', () => { bench!.motion.targetAngle = Number(angle.value) * Math.PI / 180; sync(); }, options);
   coupled.addEventListener('change', () => bench!.setCoupled(coupled.checked), options);
+  quality.addEventListener('change', () => {
+    bench!.setQuality(quality.value as PaletteQuality);
+    document.querySelector('#quality-help')!.textContent = PALETTE_QUALITY[bench!.quality].description;
+  }, options);
   pause.addEventListener('click', () => { bench!.setPaused(!bench!.paused); pause.textContent = bench!.paused ? 'Reprendre' : 'Pause'; sync(); }, options);
   document.querySelector('#reset')!.addEventListener('click', () => { bench!.reset(); sync(); }, options);
   document.querySelector('#center')!.addEventListener('click', () => { bench!.motion.target = [0, 0.85, 0]; bench!.motion.targetAngle = 0; sync(); }, options);

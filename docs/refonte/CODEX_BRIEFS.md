@@ -2460,3 +2460,12 @@ l'arrêt seulement. Contrôles du projet avant/après et build habituel.
 le manche est décoratif, la lame seule interagit. Supprimer l'option au constructeur
 retrouve le solveur ordinaire ; revenir le commit du lot retire le prototype et
 ses miroirs ensemble.
+
+**Suite C74, 17 novembre 2026.** Après validation utilisateur du prototype,
+demande de compromis réalisme/fluidité dans les options : trois profils de rendu
+dans `src/palette/`, sans changement de kernel, du pas de simulation ou de format
+sérialisé. Équilibré conserve les réglages initiaux ; Fluide baisse la résolution
+du rendu, le nombre de pas du raymarch et le plafond de densité de pixels ;
+Détaillé augmente résolution et échantillonnage. Contrôle natif accessible dans
+`palette.html`, campagne C74 étendue avec `PALETTE_QUALITY=1`, mesures aller/retour
+et conservation de la simulation/device/pose. Résultats dans le même journal.

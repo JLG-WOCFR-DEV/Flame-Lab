@@ -72,7 +72,7 @@ par exemple), car `node_modules` est partagé. Arrêter son serveur avec
 - [Studio par défaut](http://localhost:5207/) : `index.html`, shell React sur Flame Core v2.
 - [Banc du cœur](http://localhost:5207/core.html?preset=bois&tier=M) : `core.html`, console `window.__FLAME_CORE__` ; diagnostic ponctuel avec `trace=1`.
 - `next.html` redirige vers `/` en conservant query et hash, dont les partages C6.
-- [Prototype brasero et palette 3D](http://localhost:5207/palette.html) : entrée de développement C74. Saisir le métal à la souris, glisser dans le vide pour tourner la caméra ; profondeur et inclinaison dans le panneau. La case « Agir sur le feu » permet la comparaison. Voir [les mesures et limites](docs/refonte/journal/C74.md).
+- [Prototype brasero et palette 3D](http://localhost:5207/palette.html) : prototype C74 aussi disponible sur le Site. Saisir le métal à la souris, glisser dans le vide pour tourner la caméra ; profondeur et inclinaison dans le panneau. La case « Agir sur le feu » permet la comparaison. Voir [les mesures et limites](docs/refonte/journal/C74.md).
 
 Dans le prototype, « Qualité du rendu » propose Fluide, Équilibré (réglage initial)
 et Détaillé. Le changement conserve le feu en cours et la position de la palette ;
@@ -93,8 +93,9 @@ Le lot [C34](docs/refonte/journal/C34.md) retire les moteurs, scripts et documen
 legacy. Leur état intégral reste consultable au tag
 [legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final).
 `npm run build` et `npm run desktop:build` construisent `index`, `core`, `next`
-et `flamme2d`, relatifs à la racine Vite. Le prototype `palette.html` reste une
-entrée de développement. Electron ouvre le studio dans une fenêtre.
+et `flamme2d`, relatifs à la racine Vite. Pour le Site ChatGPT,
+`npm run build -- --mode sites` ajoute le prototype `palette.html`.
+Electron ouvre le studio dans une fenêtre.
 
 Dans le navigateur, **Partager** copie une URL HTTP avec le document dans
 `#flame-core-v1=…`. Dans l’app Electron empaquetée, il copie un lien profond

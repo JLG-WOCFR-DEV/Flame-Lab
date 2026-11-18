@@ -9,7 +9,7 @@ Version **0.7.0-alpha.1** : Flame Core v2, effets **visuels**.
 5. Consigner les résultats réels et limites dans le journal du lot, régénérer et contrôler le manifeste.
 
 Le [prototype C74](docs/refonte/journal/C74.md) s'ouvre sur `/palette.html` en
-développement : brasero 3D et palette qui dévie la flamme, manipulable à la souris.
+développement et sur le Site ChatGPT : brasero 3D et palette qui dévie la flamme, manipulable à la souris.
 
 Le legacy est archivé au tag [legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final).
 Il n’existe plus d’entrée `legacy.html` dans cette version du dépôt.

@@ -21,7 +21,7 @@
       "experimentalPrototype": {
         "lot": "C74",
         "entry": "palette.html",
-        "status": "development-only",
+        "status": "development-and-sites-build",
         "effects": "visual",
         "description": "3D brazier and mouse-driven analytic paddle, opt-in TSL solver",
         "documentation": "docs/refonte/journal/C74.md",

@@ -2469,3 +2469,229 @@ du rendu, le nombre de pas du raymarch et le plafond de densité de pixels ;
 Détaillé augmente résolution et échantillonnage. Contrôle natif accessible dans
 `palette.html`, campagne C74 étendue avec `PALETTE_QUALITY=1`, mesures aller/retour
 et conservation de la simulation/device/pose. Résultats dans le même journal.
+
+## Image et usage (25/11) : pistes tirées d'EmberGen
+
+**Autorisation, 25 novembre 2026.** Après lecture du
+[bilan du 25 novembre](BILAN_EMBERGEN_2026_11_25.md) : « Je prends tes conseils, tu
+fais valider par astra et tu codes avec Sol, Astra, Opus, et Fable selon les
+besoins. Commit push merge et mets à jour le site web ». Les conseils acceptés :
+lots C75 à C80 dans cet ordre, portage Rust/wasm gelé, rangement des branches.
+
+**Règles de la série** (en plus des règles communes et d'`AGENTS.md`) :
+- **Moteur.** TSL seul. Le wasm est gelé : aucune parité à tenir, aucune porte à
+  repasser. `npm run validate:project` reste vert ; les empreintes exportées vers
+  Rust sont régénérées (`npm run rust:export`) quand un fichier suivi change, et
+  le code Rust n'est touché que si cet export l'exige, ce que le journal consigne.
+- **Rollback par réglage.** Toute nouveauté d'image a une valeur neutre qui rend
+  l'image d'avant. Avec cette valeur, le lot prouve `recipes:check` 6/6 sur deux
+  passages contre les références de sa base, avant de régler les recettes.
+- **Références.** Un lot qui change l'image refait `baselines/recipes`
+  (`npm run recipes:baseline`) et livre, sous `artifacts/refonte/<lot>/`, des
+  paires avant/après aux mêmes instants simulés pour le Bois, le Brasier, la
+  Torche et la Fumée. Un lot qui ne doit pas changer l'image prouve
+  `recipes:check` 6/6 sur deux passages.
+- **Coût.** Temps GPU par passe mesuré avant et après, onglet visible, verrou de
+  campagne tenu (`acquireCampaignLock`, `scripts/refonte/flame-server-guard.mjs`),
+  charge de la machine consignée. Une mesure sous charge est dite telle.
+- **Invariants.** Aucun readback GPU → CPU dans la boucle ; aucune allocation
+  par pas ; quatre storage textures au plus par passe ; `reset()` restaure l'état
+  initial ; `dispose()` idempotent ; miroir CPU testé pour chaque formule.
+- **Document de scène** : il reste v1. Un nouveau réglage y entre comme
+  surcharge optionnelle bornée, neutre quand elle est absente (précédent C48).
+- **Studio** : des boutons et des curseurs simples, clavier, `aria`, largeur
+  375 px, mouvement réduit. Pas de geste à dessiner, pas de refus faute de place.
+- **Serveurs** : Portly, un port par lot (C75 5401, C76 5402, C77 5403, C78 5404,
+  C79 5405, C80 5406), cache Vite `node_modules/.vite-<lot>`, serveur arrêté en
+  fin de lot. Ne jamais toucher à `Flame Lab Volume` (5199).
+- **Branche d'intégration** : `refonte/p0-socle`. Chaque lot commite sur la
+  branche de son checkout, sans pousser ; l'orchestrateur fusionne et pousse.
+- **Relecture** : chaque lot est relu par Astra avant fusion, images comprises.
+
+**Réserves d'Astra retenues (relecture du plan, 25 novembre).**
+- **Contrat Rust.** `FlameRenderParams` côté Rust refuse les champs inconnus et
+  le catalogue exporté est embarqué dans le moteur wasm. Un réglage neuf ne
+  rejoint donc pas l'export : `scripts/rust/export.mjs` projette les recettes
+  sur le contrat gelé, ou le réglage reste interne au rendu TSL.
+- **Ordre de composition, commun à C77 et C79**, en HDR linéaire :
+  `scène × (1 − α du volume) + volume + braises`, puis halo, puis transformation
+  de sortie, une seule fois. Les braises sont atténuées par la fumée située
+  entre l'œil et elles, pas par celle qui est derrière.
+- **Références.** Le détecteur de fumée de `scripts/recipes/analysis.mjs` exige
+  une faible chromaticité : une fumée réchauffée peut sortir de `smokeArea`
+  sans perdre de densité. C75 ajoute un contrôle de couleur près du feu et
+  garde une zone haute témoin.
+- **Les images de référence sont rendues à l'échelle 0,5 et 96 pas** : une part
+  de la mollesse vient du sous-échantillonnage, à séparer du reste dans C76.
+
+## Lot C75 — Fumée éclairée par le feu, bords de domaine fondus
+
+**Prérequis.** Aucun.
+
+**But.** La fumée proche des flammes prend leur couleur, et le panache ne
+dessine plus la boîte de simulation.
+
+**Constat.** Dans `FlameVolumeRenderer.ts`, la diffusion ne reçoit que la
+lumière clé et l'ambiante ; le feu n'éclaire que le décor, par une lumière
+ponctuelle estimée sur CPU. Le volume de lumière RGBA16F en demi-résolution
+n'écrit que son canal R. Les éponges de C48 sont à 0 dans toutes les recettes.
+
+**Partie A — Lueur du feu dans la fumée.** Collecte directe dans la passe de
+lumière existante, sans historique d'une image à l'autre : par voxel de
+demi-résolution, une moyenne pondérée de l'émission chaude sur un petit
+voisinage symétrique fixe, écrite comme un scalaire dans le canal G. Les canaux
+B et A restent libres pour C76. Le raymarch ajoute
+`teinte du feu × G × σ_t × albédo` à la source. Réglages : intensité (0 = image
+d'avant) et rayon court en cellules. Les échantillons hors domaine valent
+zéro ; le masque des solides est contrôlé sur le trajet de chaque contribution,
+pas seulement à l'arrivée.
+
+**Partie B — Bords.** Un fondu **au rendu seulement**, avec son propre
+interrupteur : sur les faces ouvertes, l'extinction et les termes sources
+reviennent progressivement à zéro, et le calcul d'ombre applique la même
+densité visuelle. Le sol, le plafond fermé du Couloir et ses parois ne sont
+jamais fondus. Les éponges de C48 restent à 0 : elles changent la dynamique, et
+C48 a vu le Brasier sortir de ses seuils avec elles.
+
+**Isolement.** Comparer lueur seule, fondu seul, puis les deux.
+
+**Fichiers.** `src/core/render/**`, `src/core/presets.ts` pour les réglages des
+recettes, `src/core/persistence/sceneDocument.ts` pour les bornes,
+`src/app/parameters.ts` si un réglage est exposé, les tests du rendu, les
+références, les empreintes exportées, le journal, l'index, l'état et le manifeste.
+
+**Preuve.** Miroirs CPU dans `flameShading.ts` et tests ; neutralité à réglages
+nuls ; coût par passe ; paires avant/après ; nouvelles références.
+
+## Lot C76 — Netteté sous-voxel
+
+**Prérequis.** C75, sur la même branche de travail.
+
+**But.** Des langues de flamme et des volutes plus nettes, sans changer la
+simulation.
+
+**D'abord mesurer.** Sur un même champ, comparer l'échelle de rendu 0,5 et 1,
+puis le poids temporel 0 et 0,8, une variable à la fois : une part de la
+mollesse vient du sous-échantillonnage et se règle sans code.
+
+**Proposition.** La passe de lumière écrit en B et A la chaleur et la suie
+moyennées sur le bloc 2 × 2 × 2. Le raymarch lit ces basses fréquences à la
+même coordonnée déplacée que les scalaires fins et calcule
+`fin + gain × (fin − bas)`, borné en bas **et en haut**. Réglage de gain
+(0 = image d'avant). Le critère d'occupation du saut d'espace vide devient
+conservateur pour le gain retenu : comparer saut activé et désactivé.
+
+**Fichiers.** Ceux de C75.
+
+**Preuve.** Celle de C75, plus un contrôle du scintillement sur une séquence
+d'au moins soixante images consécutives, pas sur une image isolée.
+
+## Lot C77 — Braises
+
+**Prérequis.** Aucun pour le développement ; C76 fusionné avant d'activer les
+braises dans une recette de référence.
+
+**But.** Des braises qui montent avec l'air chaud au-dessus du bois.
+
+**Proposition.** Quelques milliers de particules au plus, tenues dans deux
+textures de stockage préallouées en ping-pong (état complet dans chacune),
+avancées à pas simulé fixe par une passe de calcul qui lit le champ de vitesse
+du solveur. Elles naissent de candidats proches des brosses de combustible,
+validés par la réaction locale, et du bois qui brûle quand la recette en a ;
+elles vivent quelques secondes et refroidissent. Redémarrage déterministe.
+
+**Dessin.** Des quads instanciés dans une passe HDR dédiée, testés contre la
+profondeur opaque de la scène, colorés par la table du corps noir, multipliés
+par la transmittance de la fumée entre l'entrée du volume et la braise (courte
+intégration de suie par braise). Leur radiance s'ajoute une seule fois, avant
+le halo, par une couture unique du rendu (`radiance supplémentaire`), que
+l'export de C79 reprendra. Débit par recette, 0 = aucune passe ajoutée et
+image identique.
+
+**Fichiers.** Un module neuf `src/core/embers/`, la couture dans
+`FlameVolumeRenderer.ts` limitée à la composition, le branchement dans
+`FlameCore.ts`, `presets.ts` pour le débit des recettes, tests, journal.
+
+**Preuve.** Miroir CPU de l'intégration ; `reset()` et `dispose()` testés, y
+compris après des changements répétés de recette ; neutralité à débit nul ;
+coût GPU ; une même braise devant, au milieu et derrière une couche de fumée,
+puis derrière une bûche opaque ; captures du Bois et de la Cabane.
+
+## Lot C78 — Cinq réglages simples
+
+**Prérequis.** Aucun.
+
+**But.** Régler un feu sans ouvrir quarante curseurs.
+
+**Proposition.** Cinq curseurs en tête du panneau de réglages : taille,
+nervosité, fumée, couleur, vent. Chacun pilote plusieurs réglages existants
+autour des valeurs de la recette ; au centre, la recette est inchangée. Chaque
+changement est calculé depuis une base stable et appliqué en une seule
+modification du document : déplacer puis ramener un curseur ne cumule aucun
+arrondi. Une retouche experte hors de la combinaison prévue reste possible et
+le curseur simple l'affiche comme « personnalisé ». « Taille » agit sur la
+taille apparente, par la combustion ; « vent » pilote le vecteur `flow.wind`,
+déjà admis par le document. Les quarante réglages restent dans le tiroir
+expert, à jour quand un curseur simple bouge. Aucun noyau, aucun shader, aucune
+clé nouvelle dans le document de scène.
+
+**Fichiers.** `src/app/**` et ses tests. Rien dans `src/core/`.
+
+**Preuve.** Tests CPU de la correspondance (centre neutre, bornes respectées,
+monotonie) ; contrôles navigateur du studio ; accessibilité ; `recipes:check`
+6/6 sur deux passages.
+
+## Lot C79 — Planche d'images en boucle
+
+**Prérequis.** Aucun.
+
+**But.** Sortir du studio une planche d'images utilisable dans un moteur de
+jeu ou un montage.
+
+**Proposition.** Un bouton « Planche » à côté de « Photo ». Choix simples :
+nombre d'images, durée, boucle ou non.
+
+**Horloge d'export.** La boucle interactive est suspendue, pas seulement mise
+en pause ; caméra et qualité sont figées ; chaque image exécute un nombre fixé
+de pas normaux, outils compris. Annulation possible, restauration en `finally`.
+La simulation visible a avancé à la fin de l'export : c'est dit à l'écran.
+
+**Rendu.** Une cible RGBA dédiée sur le renderer existant, sans décor ni sol.
+Pas de soustraction de deux images noir et blanc : ACES et l'encodage de
+sortie la faussent, et deux rendus avancent le jitter et l'historique.
+L'alpha est un **alpha visuel documenté**, qui couvre la suie, l'émission et
+le halo : une flamme sans suie n'a pas un alpha nul. Le fondu de boucle se
+fait en linéaire prémultiplié ; la transformation de sortie est appliquée une
+seule fois ; le PNG est encodé en alpha droit.
+
+**Fichiers.** `src/app/**`, un module d'assemblage pur testable, et dans le
+cœur le strict nécessaire : la cible d'export dans le rendu, l'horloge
+d'export dans la façade, sans changer l'image ordinaire.
+
+**Preuve.** Tests CPU de l'assemblage et du fondu ; contrôle navigateur d'une
+planche réelle : jointure dernière/première, flamme sans suie, halo, sur fond
+noir, blanc et damier ; `recipes:check` 6/6 sur deux passages.
+
+## Lot C80 — Sources moins géométriques
+
+**Prérequis.** C76 fusionné.
+
+**But.** Une base de feu irrégulière : le Brasier ne part plus d'une ligne droite.
+
+**Proposition.** Moduler le bord des brosses de combustible par le bruit et
+ajouter un gradient d'émission du centre vers le bord, horizontal (X/Z) pour
+la nappe mince du Brasier. Deux réglages par brosse, neutres par défaut. Le
+graphe TSL actuel et le paquet de cinq `vec4` sont conservés pour le cas
+désactivé ; la variante de réaction n'est construite que pour les recettes qui
+activent le profil. Le poids partagé des brosses n'est pas modifié : il sert
+aussi à la trempe du bois, au confinement et aux accélérations. Le miroir CPU
+reçoit le même bruit déterministe.
+
+**Fichiers.** `src/core/sim/emitters.ts`, `src/core/sim/FlameSolver.ts` limité
+aux brosses, `src/core/presets.ts`, les tests du cœur, les empreintes
+exportées, les références, le journal.
+
+**Preuve.** Tests de `emitters.ts` et de `test-core-sim.mjs` (centre, bord,
+extérieur, amplitude nulle) ; les 72 images à profil désactivé comparées au
+parent immédiat du lot ; nouvelles références pour les recettes réglées ;
+paires avant/après.

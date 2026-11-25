@@ -10,7 +10,7 @@
     "userApproved": true,
     "scope": "Flame Core v2 default studio"
   },
-  "generatedAt": "2026-10-28",
+  "generatedAt": "2026-11-25",
   "status": "flame-core-v2-only",
   "backends": {
     "FlameCoreV2": {
@@ -39,6 +39,7 @@
         "C66-C68",
         "C72",
         "C73",
+        "C74",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -135,7 +136,8 @@
         "default": "tsl",
         "selection": "Before device creation: ?engine=wasm, else dev-only localStorage flame-core:engine, else TSL (src/core/engine/select.ts)",
         "wasm": {
-          "status": "opt-in-switch-gate-failed",
+          "status": "opt-in-frozen-2026-11-25",
+          "frozen": "User decision of 2026-11-25: the Rust/WGSL/wasm code and ?engine=wasm are kept and must keep building, but the switch gate is no longer run and wasm parity is no longer required for lots C75 and later. From C75 on, the wasm image diverges from TSL by design (docs/refonte/BILAN_EMBERGEN_2026_11_25.md)",
           "stack": "Rust/WGSL in crates/flame-core, wasm-bindgen facade crates/flame-wasm, TS facade src/core/wasm/WasmFlameEngine.ts",
           "integratedBy": [
             "C38",
@@ -165,7 +167,7 @@
             "latestCampaigns": "C61 2026-11-06, tree after C60, Chrome 156.0.8078.80, three campaigns: brasier 1.034, 1.033, 1.025, other recipes under 1.03; campaign 1 not comparable (4.6% and 3.4%, tolerance 3%), so no verdict; this gate verdict stays C59",
             "previous": "C58 2026-10-28: 2/6, Bois 1.064, Torche 1.05, Brasier 1.074, Lance 1.032 under Chrome 156.0.8078.48, not reproduced; C51 2026-10-26: 4/6, Bois 1.042, Brasier 1.039"
           },
-          "next": "decide the arm tolerance before any new campaign; C61 gave no verdict, campaign 1 not comparable",
+          "next": "none while frozen; if resumed, decide the arm tolerance before any new campaign (C61 gave no verdict, campaign 1 not comparable) and port the TSL-only render changes of C75 and later",
           "sources": [
             "docs/refonte/journal/C44.md",
             "docs/refonte/journal/C50.md",
@@ -185,7 +187,8 @@
         "C36": "brief only: npm run e2e not delivered",
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
-        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started"
+        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started",
+        "C75-C80": "briefs of 2026-11-25 (image and use, inspired by EmberGen: fire-lit smoke and faded domain edges, sub-voxel sharpness, embers, five simple controls, looping flipbook, less geometric sources); each lot moves to integratedLots when merged"
       },
       "knownIssues": [
         {
@@ -198,9 +201,9 @@
         {
           "id": "chrome-156-image-variants",
           "severity": "P2",
-          "status": "open, unexplained",
-          "summary": "Two image variants of the same code under Chrome 156 (C55); do not widen tolerances",
-          "source": "docs/refonte/journal/C55.md"
+          "status": "fixed 2026-11-10 (C72): the render jitter counter was not reset by resetSimulation(), so images depended on the number of frames rendered at startup; references redone, recipes:check 6/6 twice",
+          "summary": "Two image variants of the same code under Chrome 156 (C55); Chrome was not the cause",
+          "source": "docs/refonte/journal/C72.md"
         },
         {
           "id": "tsl-scene-pass-dispose",
@@ -235,7 +238,8 @@
     "C74": "docs/refonte/journal/C74.md",
     "C67": "docs/refonte/journal/C67.md",
     "C68": "docs/refonte/journal/C68.md",
-    "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md"
+    "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
+    "review20261125": "docs/refonte/BILAN_EMBERGEN_2026_11_25.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

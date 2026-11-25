@@ -7,6 +7,9 @@ banc `core.html`, alias `next.html` conservant query et hash, app Electron.
 La flamme 2D Planar2D du legacy est restaurée telle quelle dans `flamme2d.html`
 (`src/planar2d/`, lot C60) ; elle ne partage ni code ni device avec le cœur.
 Version active : **0.7.0-alpha.1**. Tous les effets sont **visuels**.
+Le moteur par défaut est TSL. Le portage Rust/wasm (`?engine=wasm`) est **gelé**
+depuis le 25 novembre 2026 : il doit continuer à se construire et `rust:check`
+à passer, mais aucun lot n'a plus à tenir sa parité ni à repasser sa porte.
 Le legacy est consultable au tag [legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final).
 Il ne fait plus partie des sources, builds ni gates actives (lot C34).
 Les preuves et leurs limites restent dans `docs/refonte/journal/` ; les mesures

@@ -35,7 +35,8 @@ const arg = (name, fallback) => {
 const PORT = Number(arg('port', '5403'));
 const ONLY = arg('only', 'captures,miroir,masque,cycle,cout').split(',');
 const OUT = arg('out', 'artifacts/refonte/C77/browser');
-const BOIS = JSON.parse(arg('bois', '{"rate":36}'));
+// The Bois rate of the recipe once it has one; before that, the tuned one of the lot.
+const BOIS = JSON.parse(arg('bois', JSON.stringify(getPreset('bois').embers ?? { rate: 36 })));
 const TIMES = arg('times', '4,8,14').split(',').map(Number);
 const CABIN_TIMES = arg('cabin-times', '20,60,90').split(',').map(Number);
 const RECIPES = arg('recipes', 'bois,cabane,palette').split(',');

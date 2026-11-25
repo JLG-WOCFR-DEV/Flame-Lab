@@ -124,6 +124,14 @@ async function open(context, url) {
   page.on('pageerror', (e) => report.errors.push(String(e.stack ?? e)));
   page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && /webgpu|wgsl|validation/i.test(m.text()))) report.errors.push(m.text()); });
   await page.addInitScript(() => {
+    // Every text the sheet box shows (status line and buttons), in order.
+    window.c79Texts = [];
+    new MutationObserver(() => {
+      for (const el of document.querySelectorAll('.sheet-progress span, .sheet-body button, .sheet-choice small')) {
+        const text = el.textContent;
+        if (text && window.c79Texts.at(-1) !== text) window.c79Texts.push(text);
+      }
+    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
     window.c79Devices = 0;
     const request = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = async function (...args) {
@@ -152,13 +160,32 @@ const notice = (page) => page.locator('.action-notice').textContent();
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const settle = async (page, seconds) => { const { time } = await state(page); await page.waitForFunction((t) => window.__FLAME_CORE__.solver.simulationTime >= t, time + seconds, { timeout: 120000 }); };
 
-async function sheet(page, name, { count, seconds, loop, during }) {
+/** Per image: bounding box of the visible fire (alpha ≥ 8/255) as fractions of the image, and the share of the top row touched. */
+function fill(image, size, columns, count) {
+  const boxes = [];
+  for (let index = 0; index < count; index += 1) {
+    const { pixels } = tile(image, size, columns, index);
+    let x0 = size, x1 = -1, y0 = size, y1 = -1, top = 0;
+    for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) if (pixels[(y * size + x) * 4 + 3] >= 8) {
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); if (y === 0) top += 1;
+    }
+    boxes.push({ width: (x1 - x0 + 1) / size, height: (y1 - y0 + 1) / size, topRow: top / size });
+  }
+  const mean = (key) => boxes.reduce((s, b) => s + b[key], 0) / boxes.length;
+  return { width: mean('width'), height: mean('height'), area: boxes.reduce((s, b) => s + b.width * b.height, 0) / boxes.length,
+    topRowMax: Math.max(...boxes.map((b) => b.topRow)) };
+}
+
+async function sheet(page, name, { count, seconds, loop, framing = 'fit', during }) {
   await button(page, 'Planche').click();
   const dialog = page.getByRole('dialog', { name: 'Planche d’images' });
   await dialog.waitFor();
   await dialog.getByRole('button', { name: String(count), exact: true }).click();
   await dialog.getByRole('button', { name: `${seconds} s`, exact: true }).click();
   await dialog.getByRole('button', { name: loop ? 'Oui' : 'Non', exact: true }).click();
+  await dialog.getByRole('button', { name: framing === 'fit' ? 'Feu entier' : 'Vue actuelle', exact: true }).click();
+  const realDuration = await dialog.locator('.sheet-choice small').textContent().catch(() => null);
+  await page.evaluate(() => { window.c79Texts.length = 0; });
   const before = await state(page), started = Date.now();
   const downloading = page.waitForEvent('download', { timeout: 240000 });
   await dialog.getByRole('button', { name: 'Créer la planche' }).click();
@@ -172,6 +199,12 @@ async function sheet(page, name, { count, seconds, loop, during }) {
   const after = await state(page), message = await notice(page);
   const file = await readFile(join(OUT, `${name}.png`)), image = decodePng(file);
   const plan = planSheet(count, count <= 16 ? 512 : 256, seconds, loop);
+  const texts = await page.evaluate(() => [...window.c79Texts]);
+  // The box states the real playback when it differs from the button, and tells images from loop blends.
+  assert.equal(realDuration, Math.abs(plan.seconds - seconds) > 1e-9 ? `Lecture : ${String(plan.seconds).replace('.', ',')} s` : null);
+  assert.ok(texts.includes(`Image ${count} sur ${count}`), `${name} : ${texts.join(' | ')}`);
+  if (plan.overlap) assert.ok(texts.includes(`Fondu de boucle ${plan.overlap} sur ${plan.overlap}`), `${name} : ${texts.join(' | ')}`);
+  else assert.ok(!texts.some((t) => t.startsWith('Fondu')));
   assert.deepEqual([image.width, image.height], [plan.layout.width, plan.layout.height], name);
   // An independent decoder agrees on the size.
   assert.deepEqual(await page.evaluate(async (b64) => { const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob()); return [bitmap.width, bitmap.height]; }, file.toString('base64')), [image.width, image.height]);
@@ -190,9 +223,12 @@ async function sheet(page, name, { count, seconds, loop, during }) {
   assert.ok(after.time - before.time >= plan.advancedSeconds - 1e-6, `${name} : ${before.time} → ${after.time}`);
   assert.match(message, /Planche téléchargée/);
   assert.match(message, /Le feu a avancé de/);
-  const entry = { name, count, seconds, loop, plan, bytes: file.length, elapsedMs, message, alpha, loopJoin: join_, before, after };
+  assert.match(message, new RegExp(`${String(plan.seconds).replace('.', ',')} s de lecture`));
+  assert.deepEqual(after.pose, before.pose, 'la caméra du studio ne bouge pas');
+  const framed = fill(image, size, columns, count);
+  const entry = { name, count, seconds, loop, framing, plan, bytes: file.length, elapsedMs, message, realDuration, statuses: texts.slice(0, 6).concat(texts.slice(-4)), fill: framed, alpha, loopJoin: join_, before, after };
   report.sheets.push(entry);
-  console.log(`[C79] ${name} : ${image.width} × ${image.height}, ${(file.length / 1e6).toFixed(2)} Mo, ${elapsedMs} ms ; jointure ${join_.join.toFixed(2)}, écart médian ${join_.median.toFixed(2)}, maximum ${join_.max.toFixed(2)}`);
+  console.log(`[C79] ${name} : ${image.width} × ${image.height}, ${(file.length / 1e6).toFixed(2)} Mo, ${elapsedMs} ms ; jointure ${join_.join.toFixed(2)}, écart médian ${join_.median.toFixed(2)}, maximum ${join_.max.toFixed(2)} ; feu ${(framed.width * 100).toFixed(0)} × ${(framed.height * 100).toFixed(0)} % de la case, haut touché ${(framed.topRowMax * 100).toFixed(0)} %`);
   await compositions(name, image);
   await save();
   return { entry, image };
@@ -233,13 +269,15 @@ async function studio(context) {
   await dialog.waitFor();
   await page.keyboard.press('Escape');
   await sheet(page, 'bois-16-sans-boucle', { count: 16, seconds: 2, loop: false });
+  // Same paused field, the current view: framing comparison.
+  await sheet(page, 'bois-16-boucle-vue', { count: 16, seconds: 2, loop: true, framing: 'view' });
   const pausedAfter = await state(page);
   await wait(400);
   const pausedLater = await state(page);
   assert.deepEqual([pausedAfter.paused, pausedAfter.running], [true, true]);
-  assert.ok(Math.abs(pausedAfter.time - pausedBefore.time - 16 * 8 / 60) < 1e-6, 'nombre exact de pas');
+  assert.ok(Math.abs(pausedAfter.time - pausedBefore.time - (16 + 16 + 4) * 8 / 60) < 1e-6, 'nombre exact de pas');
   assert.equal(pausedLater.time, pausedAfter.time, 'la pause tient après la prise');
-  check('En pause : exactement 16 × 8 pas simulés, la pause tient après la prise');
+  check('En pause : exactement le nombre de pas prévu (16 × 8 puis 20 × 8), la pause tient après la prise');
   // 3. Cancel with the button, then with Escape: no download, everything restored.
   let downloads = 0;
   page.on('download', () => { downloads += 1; });
@@ -249,6 +287,7 @@ async function studio(context) {
     await dialog.getByRole('button', { name: '64', exact: true }).click();
     await dialog.getByRole('button', { name: '4 s', exact: true }).click();
     await dialog.getByRole('button', { name: 'Créer la planche' }).focus();
+    await page.evaluate(() => { window.c79Texts.length = 0; });
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => Number(document.querySelector('.sheet-progress progress')?.value) >= 3);
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Annuler', 'le focus va sur Annuler');
@@ -256,7 +295,9 @@ async function studio(context) {
     else await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     const after = await state(page);
-    assert.match(await notice(page), /Planche annulée\. Le feu a avancé\./);
+    assert.match(await notice(page), /Planche annulée\. Le feu a avancé de \d+(,\d)? s\./);
+    const texts = await page.evaluate(() => [...window.c79Texts]);
+    assert.ok(texts.includes('Annulation…'), `« Annulation… » jamais affiché : ${texts.join(' | ')}`);
     assert.deepEqual([after.running, after.paused, after.exporting, after.target], [true, true, false, true]);
     assert.ok(after.time > before.time);
     assert.deepEqual(after.quality, before.quality);
@@ -273,9 +314,17 @@ async function studio(context) {
   await settle(page, 4);
   await page.screenshot({ path: join(OUT, 'studio-torche-avant.png') });
   await sheet(page, 'torche-16-boucle', { count: 16, seconds: 2, loop: true });
+  await sheet(page, 'torche-16-boucle-vue', { count: 16, seconds: 2, loop: true, framing: 'view' });
   await sheet(page, 'torche-36-boucle', { count: 36, seconds: 1, loop: true });
   await sheet(page, 'torche-64-boucle', { count: 64, seconds: 2, loop: true });
   for (const { name, loop, loopJoin: j } of report.sheets) if (loop) assert.ok(j.join <= 1.25 * j.max, `${name} : jointure ${j.join} pour un maximum de ${j.max}`);
+  // « Feu entier » fills the image much more than the current view, and never cuts the plume at the top.
+  for (const recipe of ['bois', 'torche']) {
+    const [fit, view] = [`${recipe}-16-boucle`, `${recipe}-16-boucle-vue`].map((name) => report.sheets.find((s) => s.name === name).fill);
+    assert.ok(fit.area > 1.5 * view.area, `${recipe} : ${JSON.stringify({ fit, view })}`);
+  }
+  for (const entry of report.sheets.filter((s) => s.framing === 'fit')) assert.ok(entry.fill.topRowMax < 0.02, `${entry.name} : haut coupé ${entry.fill.topRowMax}`);
+  check('Cadrage « Feu entier » : la case est mieux remplie qu’avec la vue actuelle, le panache n’est plus coupé en haut ; caméra du studio inchangée');
   const [looped, plain] = ['bois-16-boucle', 'bois-16-sans-boucle'].map((name) => report.sheets.find((s) => s.name === name).loopJoin);
   assert.ok(looped.join / looped.median < plain.join / plain.median, 'le fondu rapproche la dernière image de la première');
   check('Jointure : au plus 1,25 fois le plus grand écart entre deux images voisines de la même planche ; plus faible qu’à Bois sans boucle');
@@ -310,6 +359,35 @@ async function studio(context) {
   report.gpuErrors = await page.evaluate(() => window.c79GpuErrors ?? []);
   assert.deepEqual(report.gpuErrors, []);
   report.textures = { initial: initial.textures };
+  // 7. The page is left while the PNG is compressed: no late download.
+  let late = 0;
+  page.on('download', () => { late += 1; });
+  await page.evaluate(() => {
+    const Native = window.CompressionStream;
+    window.CompressionStream = class extends Native {
+      constructor(format) {
+        super(format);
+        window.c79Compressing = true;
+        const readable = this.readable;
+        // Hold the compressed bytes 2 s: the page leaves meanwhile.
+        Object.defineProperty(this, 'readable', { get: () => readable.pipeThrough(new TransformStream({ async start() { await new Promise((r) => setTimeout(r, 2000)); } })) });
+      }
+    };
+  });
+  await button(page, 'Planche').click();
+  const sheetBox = page.getByRole('dialog', { name: 'Planche d’images' });
+  await sheetBox.getByRole('button', { name: '16', exact: true }).click();
+  await sheetBox.getByRole('button', { name: '1 s', exact: true }).click();
+  await sheetBox.getByRole('button', { name: 'Créer la planche' }).click();
+  await page.waitForFunction(() => window.c79Compressing === true, null, { timeout: 120000 });
+  const during = await page.evaluate(() => document.querySelector('.sheet-progress span')?.textContent);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+  await wait(4000);
+  report.pagehide = { statusWhenLeaving: during, downloads: late, dialogOpen: await page.evaluate(() => Boolean(document.querySelector('dialog.sheet-dialog[open]'))), notice: await notice(page) };
+  console.log(`[C79] fermeture pendant la compression : ${JSON.stringify(report.pagehide)}`);
+  assert.equal(report.pagehide.statusWhenLeaving, 'Assemblage du PNG…');
+  assert.equal(late, 0, 'aucun téléchargement après le départ de la page');
+  check('Page quittée pendant la compression du PNG : aucun téléchargement tardif');
   await page.close();
 }
 
@@ -426,6 +504,25 @@ async function core(context) {
   });
   assert.equal(report.tool.before, 0);
   assert.ok(report.tool.seen.every((count) => count > 0), JSON.stringify(report.tool));
+  // Width 17: rows come back padded by the GPU read; the façade hands them packed.
+  const [odd] = await rawFrames(page, { frames: 1, stepsPerFrame: 1, size: 17 });
+  report.oddWidth = { values: odd.length, finite: odd.every(Number.isFinite) };
+  assert.deepEqual(report.oddWidth, { values: 17 * 17 * 4, finite: true });
+  // Camera and look edited after the first image: the export keeps its own; the edits stay for afterwards.
+  report.frozen = await page.evaluate(async () => {
+    const core = window.__FLAME_CORE__, seen = [];
+    const pose = core.getCameraPose(), steps = core.renderParams.raySteps;
+    await core.exportFrames({ frames: 3, stepsPerFrame: 1, size: 64, framing: 'fit', onFrame: (_, i) => {
+      seen.push({ raySteps: core.volume.exportSettings.raySteps, lightSteps: core.volume.exportSettings.lightSteps });
+      if (i === 0) { core.setCameraPose({ ...pose, fov: 60 }); core.setRenderParams({ raySteps: 48, lightSteps: 8 }); }
+    } });
+    const after = { fov: core.getCameraPose().fov, raySteps: core.renderParams.raySteps, lightSteps: core.renderParams.lightSteps };
+    core.setCameraPose(pose); core.setRenderParams({ raySteps: steps, lightSteps: 16 });
+    return { seen, after, initialRaySteps: steps };
+  });
+  assert.ok(report.frozen.seen.every((v) => v.raySteps === report.frozen.initialRaySteps && v.lightSteps === 16), JSON.stringify(report.frozen));
+  assert.deepEqual(report.frozen.after, { fov: 60, raySteps: 48, lightSteps: 8 });
+  check('Largeur 17 lue sans remplissage ; caméra et qualité figées pendant la prise, nouveaux choix gardés pour après');
   const texturesBefore = (await state(page)).textures;
   for (let i = 0; i < 5; i += 1) await rawFrames(page, { frames: 1, stepsPerFrame: 1, size: 128 });
   const after = await state(page);
@@ -445,6 +542,29 @@ async function core(context) {
   report.gpuErrors = await page.evaluate(() => window.c79GpuErrors ?? []);
   assert.deepEqual(report.gpuErrors, []);
   await page.close();
+  // Device lost during an export: the export ends, its target goes, no new export on that device.
+  const lostPage = await open(context, `${base}?preset=torche&tier=M`);
+  await settle(lostPage, 1);
+  report.deviceLoss = await lostPage.evaluate(async () => {
+    const core = window.__FLAME_CORE__;
+    const outcome = await core.exportFrames({ frames: 30, stepsPerFrame: 2, size: 256, onFrame: (_, i) => { if (i === 1) {
+      // Three ignores a destroy() (reason « destroyed »): call its loss handler as a real loss would, then destroy.
+      core.renderer.onDeviceLost({ api: 'WebGPU', message: 'perte simulée', reason: 'unknown' });
+      core.renderer.backend.device.destroy();
+    } } })
+      .then(() => 'fini', (error) => `${error.name} : ${error.message}`);
+    await new Promise((r) => setTimeout(r, 500));
+    const again = await core.exportFrames({ frames: 1, stepsPerFrame: 1, size: 64, onFrame: () => {} }).then(() => 'fini', (error) => error.message);
+    return { outcome, again, target: core.volume.exportTarget === null, exporting: core.exportRun !== null, running: core.isRunning,
+      status: document.querySelector('.scene-status')?.textContent ?? '' };
+  });
+  console.log(`[C79] perte du device : ${JSON.stringify(report.deviceLoss)}`);
+  assert.match(report.deviceLoss.outcome, /GPU a été perdu/);
+  assert.match(report.deviceLoss.again, /GPU a été perdu/);
+  assert.deepEqual([report.deviceLoss.target, report.deviceLoss.exporting, report.deviceLoss.running], [true, false, false]);
+  check('Perte du device simulée pendant une prise (gestionnaire de Three appelé, device détruit) : prise annulée, cible libérée, nouvelle prise refusée');
+  report.errors = report.errors.filter((e) => !/destroyed|Device was lost|lost/i.test(e)); // the loss itself is expected here
+  await lostPage.close();
 }
 /** Playwright screenshots are RGB or RGBA 8 bits. */
 function decodeOpaque(buffer) {

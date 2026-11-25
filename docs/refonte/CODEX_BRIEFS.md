@@ -2672,6 +2672,14 @@ d'export dans la façade, sans changer l'image ordinaire.
 planche réelle : jointure dernière/première, flamme sans suie, halo, sur fond
 noir, blanc et damier ; `recipes:check` 6/6 sur deux passages.
 
+**Résultat.** [Journal C79](journal/C79.md), branche de lot non fusionnée :
+bouton « Planche » (16, 36 ou 64 images ; 1, 2 ou 4 s ; boucle), horloge
+d'export dans la façade (`exportFrames`, absente du wasm), cible RGBA du feu
+seul sur le renderer existant, construite sur la fonction commune
+`hdrBeforeHalo` que lit aussi l'image ordinaire ; alpha visuel
+`max(couverture de suie, ACES(L))`, PNG sRGB en alpha droit. Contrôles :
+voir le journal. Look non jugé.
+
 ## Lot C80 — Sources moins géométriques
 
 **Prérequis.** C76 fusionné.

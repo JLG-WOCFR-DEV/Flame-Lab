@@ -120,6 +120,7 @@ Chrome indiquée dans chaque journal.
 - [C72](refonte/journal/C72.md) — Banc d'images reproductible : séquence de jitter relancée à chaque réinitialisation, 72 images identiques sur sept passages, références refaites sous Chrome 157.
 - [C73](refonte/journal/C73.md) — Sorts en simples boutons, sélecteur de recettes réduit : plus de gestes, un nouveau sort remplace le plus ancien au lieu d'être refusé, recettes et scènes derrière un seul bouton.
 - [C74](refonte/journal/C74.md) — Prototype de développement : brasero 3D, palette mobile à la souris, obstacle analytique TSL et miroirs CPU ; interactions et champs vérifiés dans Chrome/WebGPU. Hors studio et paquet Electron.
+- [C79](refonte/journal/C79.md) — Planche d'images en boucle (branche de lot, non fusionnée) : bouton « Planche », horloge d'export qui suspend la boucle, cible RGBA du feu seul (halo compris) bâtie sur la même somme HDR que l'image ordinaire, alpha visuel `max(suie, lumière affichée)`, fondu de boucle en HDR linéaire prémultiplié ; look non jugé.
 
 ### Lots non intégrés
 

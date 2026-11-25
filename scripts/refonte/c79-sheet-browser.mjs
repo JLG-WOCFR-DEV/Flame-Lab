@@ -414,6 +414,18 @@ async function core(context) {
     return core.spellStep - step;
   });
   assert.ok(report.spells >= 10);
+  // A held tool (lance): brushes before, during and after the same export clock.
+  report.tool = await page.evaluate(async () => {
+    const core = window.__FLAME_CORE__;
+    core.setPaused(true);
+    const before = core.toolBrushes.length, seen = [];
+    core.setToolInput({ tool: 'lance', active: true, point: [0, 0.5, 0], cameraForward: [0, 0, -1] });
+    await core.exportFrames({ frames: 3, stepsPerFrame: 5, size: 64, onFrame: () => seen.push(core.toolBrushes.length) });
+    core.setToolInput(null);
+    return { before, seen };
+  });
+  assert.equal(report.tool.before, 0);
+  assert.ok(report.tool.seen.every((count) => count > 0), JSON.stringify(report.tool));
   const texturesBefore = (await state(page)).textures;
   for (let i = 0; i < 5; i += 1) await rawFrames(page, { frames: 1, stepsPerFrame: 1, size: 128 });
   const after = await state(page);

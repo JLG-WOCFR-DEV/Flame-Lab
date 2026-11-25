@@ -1038,16 +1038,6 @@ export class FlameCore implements FlameEngine {
   }
 }
 
-/** C79: one display frame (also a new renderer frame), or the abort reason. */
-function nextDisplayFrame(signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(signal.reason); return; }
-    const abort = () => { cancelAnimationFrame(handle); reject(signal.reason); };
-    const handle = requestAnimationFrame(() => { signal.removeEventListener('abort', abort); resolve(); });
-    signal.addEventListener('abort', abort, { once: true });
-  });
-}
-
 function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, model?: PropModel, shared?: THREE.MeshStandardNodeMaterial): THREE.Mesh {
   // C52: a shared log material is never combined with an authored model (C55).
   const material = shared ?? new THREE.MeshStandardNodeMaterial({
@@ -1197,4 +1187,14 @@ function createLogMaterial(
   const moved = modelWorldMatrixInverse.mul(vec4(select(fallen, rotated, restWorld), 1)).xyz;
   material.positionNode = select(done, vec3(0), moved);
   return material;
+}
+
+/** C79: one display frame (also a new renderer frame), or the abort reason. */
+function nextDisplayFrame(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return; }
+    const abort = () => { cancelAnimationFrame(handle); reject(signal.reason); };
+    const handle = requestAnimationFrame(() => { signal.removeEventListener('abort', abort); resolve(); });
+    signal.addEventListener('abort', abort, { once: true });
+  });
 }

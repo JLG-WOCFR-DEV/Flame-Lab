@@ -8,7 +8,8 @@ import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { readFileSync } from 'node:fs';
 import { uniform } from 'three/tsl';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
-  blackbodyLutCoordinate, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowSource, fireGlowTint, frozenRenderParams,
+  blackbodyLutCoordinate, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint, frozenRenderParams,
+  FIRE_GLOW_COOL_BAND,
 } from '../src/core/render/flameShading.ts';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../src/shared/blackbody.ts';
 import { SCENE_PARAMETER_LIMITS } from '../src/core/persistence/sceneDocument.ts';
@@ -201,7 +202,7 @@ test('renderer rollback dispatches only light; occupancy precedes light; owned p
   assert.equal(volume.params.emptySpaceSkip, 1);
   // C75: neutral by default, plain uniforms, tint from the recipe's colour temperature.
   assert.deepEqual([volume.params.fireGlow, volume.params.edgeFade], [0, 0]);
-  assert.deepEqual([volume.u.fireGlow.value, volume.u.fireGlowRadius.value, volume.u.edgeFade.value, volume.u.edgeFadeCells.value], [0, 8, 0, 8]);
+  assert.deepEqual([volume.u.fireGlow.value, volume.u.fireGlowRadius.value, volume.u.edgeFade.value, volume.u.edgeFadeCells.value], [0, 14, 0, 10]);
   volume.render(1);
   fireGlowTint(DEFAULT_RENDER).forEach((value, i) => near(volume.u.fireGlowTint.value.getComponent(i), value));
   volume.setParams({ fireGlow: 0.5, edgeFade: 1, kelvinPerHeat: 950 }); volume.render(1);
@@ -229,7 +230,7 @@ test('C75 defaults are neutral: no glow, no fade, and the Rust export keeps the 
   assert.deepEqual([DEFAULT_RENDER.fireGlow, DEFAULT_RENDER.edgeFade], [0, 0]);
   const hot = field(() => ({ heat: 3, soot: 0.5 }));
   assert.equal(fireGlowGather(hot, [8, 8, 8], DEFAULT_RENDER), 0);
-  assert.deepEqual(fireGlowSource(100, 1, DEFAULT_RENDER), [0, 0, 0]);
+  assert.deepEqual(fireGlowSource(100, 0, 1, DEFAULT_RENDER), [0, 0, 0]);
   for (const position of [[0, 0, 0], [32, 127.9, 32], [0.1, 64, 63.9]]) {
     assert.equal(edgeFadeFactor(position, [64, 128, 64], { topOpen: 1, sidesOpen: 1 }, DEFAULT_RENDER), 1);
   }
@@ -307,17 +308,25 @@ test('C75 solids block the glow along the path, not only at the arrival', () => 
   near(fireGlowGather(field((p) => ({ ...flame(p), solid: p[1] < 16 ? 1 : 0 })), [20, 26, 20], GLOW), open);
 });
 
-test('C75 glow source: recipe tint × gain × G × σ_t × albedo', () => {
+test('C75 glow source: recipe tint × gain × G × σ_t × albedo, received by cool smoke only', () => {
   const kelvin = BLACKBODY_TEMPERATURE_MIN_K + blackbodyLutCoordinate(FIRE_GLOW_TINT_HEAT, GLOW) * (BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K);
   const tint = blackbodyChromaticityRec709(kelvin);
   assert.deepEqual([...fireGlowTint(GLOW)], [...tint]);
   assert.ok(tint[0] > tint[1] && tint[1] > tint[2]); // warm
   const params = { ...GLOW, fireGlow: 0.4 };
-  const source = fireGlowSource(5, 0.3, params);
+  const source = fireGlowSource(5, 0, 0.3, params);
   tint.forEach((value, i) => near(source[i], value * 0.4 * 5 * params.sootExtinction * 0.3 * params.smokeAlbedo));
-  assert.deepEqual(fireGlowSource(5, 0, params), [0, 0, 0]);
-  assert.deepEqual(fireGlowSource(5, -1, params), [0, 0, 0]);
-  fireGlowSource(10, 0.3, params).forEach((value, i) => near(value, 2 * source[i]));
+  assert.deepEqual(fireGlowSource(5, 0, 0, params), [0, 0, 0]);
+  assert.deepEqual(fireGlowSource(5, 0, -1, params), [0, 0, 0]);
+  fireGlowSource(10, 0, 0.3, params).forEach((value, i) => near(value, 2 * source[i]));
+  // Receiver: full below the glow floor, none in the emitting body, smooth and monotone between.
+  const floor = params.heatFloor;
+  assert.equal(fireGlowReceiver(-1, params), 1); assert.equal(fireGlowReceiver(floor, params), 1);
+  near(fireGlowReceiver(floor + FIRE_GLOW_COOL_BAND / 2, params), 0.5);
+  assert.equal(fireGlowReceiver(floor + FIRE_GLOW_COOL_BAND, params), 0); assert.equal(fireGlowReceiver(4, params), 0);
+  fireGlowSource(5, floor, 0.3, params).forEach((value, i) => near(value, source[i]));
+  fireGlowSource(5, floor + FIRE_GLOW_COOL_BAND / 2, 0.3, params).forEach((value, i) => near(value, source[i] / 2));
+  assert.deepEqual(fireGlowSource(5, 2, 0.3, params), [0, 0, 0]);
 });
 
 test('C75 edge fade follows the boundary flags; floor, closed and walled faces never fade', () => {

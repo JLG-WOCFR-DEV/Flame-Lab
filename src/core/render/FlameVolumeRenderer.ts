@@ -58,7 +58,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
-import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_MAX, FIRE_GLOW_TAPS, fireGlowTint, type FlameRenderParams } from './flameShading.ts';
+import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX, FIRE_GLOW_TAPS, fireGlowTint, type FlameRenderParams } from './flameShading.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
   maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
@@ -479,9 +479,11 @@ export class FlameVolumeRenderer {
         const lightT = light.r;
         const scatter = u.lightColor.mul(lightT.mul(phase)).add(u.ambientColor).mul(sigmaT.mul(u.smokeAlbedo));
         const source = chroma.mul(intensity).add(blue).add(scatter).toVar();
-        // C75: fire glow scattered by smoke (mirror: fireGlowSource). Gain 0 leaves the source untouched.
+        // C75: fire glow scattered by cool smoke, not by the emitting flame body (mirror: fireGlowSource).
+        // Gain 0 leaves the source untouched.
         If(u.fireGlow.greaterThan(0), () => {
-          source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(u.smokeAlbedo)));
+          const cool = float(1).sub(smoothstep(u.heatFloor, u.heatFloor.add(FIRE_GLOW_COOL_BAND), heat));
+          source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(u.smokeAlbedo).mul(cool)));
         });
         // C75: every term is linear in the visual density, so fading σ_t and the source fades the medium.
         If(u.edgeFade.greaterThan(0.5), () => {

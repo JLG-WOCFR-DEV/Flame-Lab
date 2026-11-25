@@ -6,14 +6,14 @@
  *
  *   node scripts/recipes/look.mjs <spec.json> --out <new-dir> [--port 5401]
  *
- * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, scale?, steps? }],
+ * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, renderById?, scale?, steps? }],
  *         settle?, frames?, rounds?, tier?, drive?: { <id>: { camera?, tool?, view?, pilot? } } }
  *   images   one PNG per recipe × instant × variant, after `settle` frames on the held field.
  *   cost     GPU time per section (timestamp queries) per variant, held field, `frames` images,
  *            variants interleaved over `rounds` (A B … then reversed).
  *   sequence `frames` consecutive images of the running simulation per variant, from each instant.
  * `scale` / `steps` are bench quality settings (one page load per distinct pair); `render` is a
- * FlameRenderParams patch applied on top of the recipe.
+ * FlameRenderParams patch applied on top of the recipe; `renderById[id]` adds a per-recipe patch.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -154,7 +154,7 @@ async function main() {
           assert.ok(Math.abs(time - metadata.simulationTime) < 1e-7 && metadata.visible, 'Arrêt simulé incorrect.');
           if (mode === 'images') {
             for (const variant of variants) {
-              const params = await page.evaluate(applyVariant, { render: variant.render ?? {}, settle });
+              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle });
               const file = `${id}/${fileTime(time)}s-${variant.label}.png`;
               const bytes = await page.screenshot({ path: join(out, file), animations: 'allow' });
               run.frames.push({ time, variant: variant.label, file, sha256: hash(bytes), params });
@@ -164,7 +164,7 @@ async function main() {
             const order = [];
             for (let round = 1; round <= rounds; round++) order.push(...(round % 2 ? variants : [...variants].reverse()).map((v) => ({ round, variant: v })));
             for (const { round, variant } of order) {
-              const params = await page.evaluate(applyVariant, { render: variant.render ?? {}, settle });
+              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle });
               const load = os.loadavg();
               const raw = await page.evaluate(measureVariant, { frames });
               assert.deepEqual(raw.errors, [], raw.errors.join('\n'));
@@ -182,7 +182,7 @@ async function main() {
             // not possible on a held field, so the sequence runs once per variant in spec order.
             assert.equal(variants.length, 1, 'Séquence : une variante par qualité et par passage.');
             const variant = variants[0];
-            const params = await page.evaluate(applyVariant, { render: variant.render ?? {}, settle });
+            const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle });
             for (let frame = 1; frame <= frames; frame++) {
               const target = time + frame / 60;
               const step = await page.evaluate((t) => window.__RECIPES__.advance(t), target);

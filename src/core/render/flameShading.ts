@@ -9,7 +9,8 @@
  *   blue     = blueColour · blueStrength · reaction · (1 − smoothstep(0, blueSootCut, soot))
  *
  * C75, both neutral by default (fireGlow 0, edgeFade 0 give the image of before):
- *   glow     = tint · fireGlow · G · σ_s      G: mean emission around the sample (light volume, G channel)
+ *   glow     = tint · fireGlow · G · σ_s · cool(heat)   G: mean emission around the sample (light volume, G channel)
+ *              cool = 1 − smoothstep(heatFloor, heatFloor + FIRE_GLOW_COOL_BAND, heat): smoke is lit, the flame body is not
  *   fade     = Π ramp(distance to an open face)   applied to σ_t and to every source term
  */
 import {
@@ -106,9 +107,9 @@ export const DEFAULT_RENDER: FlameRenderParams = {
   bloomRadius: 0.45,
   bloomThreshold: 0.6,
   fireGlow: 0,
-  fireGlowRadius: 8,
+  fireGlowRadius: 14,
   edgeFade: 0,
-  edgeFadeCells: 8,
+  edgeFadeCells: 10,
 };
 
 /**
@@ -175,8 +176,14 @@ export function henyeyGreenstein(cosTheta: number, g: number): number {
 // ---------------------------------------------------------------------------
 // C75 — fire glow in smoke. Mirror of the gather in the light-volume pass.
 
-/** Heat whose display colour tints the glow: the bright body of a flame. */
-export const FIRE_GLOW_TINT_HEAT = 1.8;
+/** Heat whose display colour tints the glow: the deep orange of a flame, not its yellow pockets. */
+export const FIRE_GLOW_TINT_HEAT = 1.2;
+/**
+ * Heat band above `heatFloor` over which a sample stops receiving the glow.
+ * Incandescent soot emits; lighting it again would turn the flame body into a
+ * uniform bright volume (first tuning of 26 November 2026).
+ */
+export const FIRE_GLOW_COOL_BAND = 0.5;
 /** Radial samples per direction. */
 export const FIRE_GLOW_SHELLS = 3;
 /** Stored glow ceiling (half-float light volume). */
@@ -255,11 +262,16 @@ export function fireGlowTint(params: Pick<FlameRenderParams, 'kelvinBase' | 'kel
   return blackbodyChromaticityRec709(kelvin);
 }
 
+/** Share of the glow received by a sample: 1 in cool smoke, 0 in the emitting flame body. */
+export function fireGlowReceiver(heat: number, params: Pick<FlameRenderParams, 'heatFloor'>): number {
+  return 1 - smoothstep(params.heatFloor, params.heatFloor + FIRE_GLOW_COOL_BAND, heat);
+}
+
 /** Source radiance (per metre) added by the glow at a sample of the raymarch. */
-export function fireGlowSource(glow: number, soot: number, params: FlameRenderParams): [number, number, number] {
+export function fireGlowSource(glow: number, heat: number, soot: number, params: FlameRenderParams): [number, number, number] {
   if (!(params.fireGlow > 0)) return [0, 0, 0];
   const tint = fireGlowTint(params);
-  const scale = params.fireGlow * glow * params.sootExtinction * Math.max(soot, 0) * params.smokeAlbedo;
+  const scale = params.fireGlow * glow * params.sootExtinction * Math.max(soot, 0) * params.smokeAlbedo * fireGlowReceiver(heat, params);
   return [tint[0] * scale, tint[1] * scale, tint[2] * scale];
 }
 

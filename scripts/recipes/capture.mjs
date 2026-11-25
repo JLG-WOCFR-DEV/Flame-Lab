@@ -6,6 +6,7 @@ import { join, resolve, basename } from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
+import { tolerateLockProbes } from './lock.mjs';
 import { METHOD, TIMES, VIEWPORT, QUALITY, ENSEMBLE_QUALITY, RECIPES, C25, HIDE_UI, benchUrl } from './config.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
@@ -115,6 +116,7 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
   if (members) rounds = members.length;
   const quality = members ? ENSEMBLE_QUALITY : QUALITY;
   await mkdir(out, { recursive: false }); // Refuse existing proofs before acquiring any resource.
+  tolerateLockProbes();
   let release;
   while (!release) {
     try { release = await acquireCampaignLock('recettes C37'); }

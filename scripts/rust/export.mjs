@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { PRESETS as ALL_PRESETS } from '../../src/core/presets.ts';
 import { TSL_ONLY_PRESETS } from '../../src/core/engine/select.ts';
 // C52: TSL-only recipes stay out of the wasm parity exports.
-const PRESETS = ALL_PRESETS.filter((p) => !TSL_ONLY_PRESETS.has(p.id));
+// C77: embers are TSL only; the frozen Rust contract never sees them.
+const PRESETS = ALL_PRESETS.filter((p) => !TSL_ONLY_PRESETS.has(p.id)).map(({ embers: _embers, ...preset }) => preset);
 import { DEFAULT_COMBUSTION, reactCell, radiativeCool, integrateParcel } from '../../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW, FlameSolver } from '../../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER } from '../../src/core/render/flameShading.ts';

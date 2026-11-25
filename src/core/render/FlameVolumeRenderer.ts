@@ -10,6 +10,8 @@
  *    integration; ray clipped by the scene depth; early exit.
  *  - Temporal resolve: linear HDR + opacity, 3×3 neighbourhood clamp.
  *  - Composition: scene · (1 − α) + resolved volume, bloom, ACES output.
+ *    C77 seam: an optional extra radiance joins the resolved volume before the
+ *    bloom, once; without it the graph is unchanged.
  *
  * CPU mirrors: flameShading.ts, temporalBlend.ts. No readback, no React state.
  */
@@ -62,12 +64,21 @@ import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_E
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Node = any;
 
+/**
+ * C77 seam: builds, once, a linear HDR RGB node added to the resolved volume
+ * before the halo. `sceneViewZ` is the opaque scene's view z at the current
+ * fragment. The callee owns and disposes whatever the node reads, and does its
+ * own depth test and smoke attenuation: the composition only adds it.
+ */
+export type ExtraRadiance = (context: { camera: THREE.PerspectiveCamera; sceneViewZ: Node }) => Node;
+
 export interface FlameVolumeRendererOptions {
   renderer: THREE.WebGPURenderer;
   solver: FlameSolver;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   params?: Partial<FlameRenderParams>;
+  extraRadiance?: ExtraRadiance;
 }
 
 type UniformKey = Exclude<keyof FlameRenderParams, 'raySteps' | 'lightSteps' | 'renderScale' | 'temporalBlend' | 'bloomStrength' | 'bloomRadius' | 'bloomThreshold'>;
@@ -180,10 +191,11 @@ export class FlameVolumeRenderer {
     this.volumePass = pass(this.volumeScene, this.camera);
     this.volumePass.setResolutionScale(p.renderScale);
     this.temporalPass = temporalVolume(this.volumePass.getTextureNode(), this.camera, bounds.min, bounds.size);
-    this.bloomPass = bloom(this.temporalPass);
+    const extra = options.extraRadiance?.({ camera: this.camera, sceneViewZ: this.sceneViewZ });
+    const volume: Node = extra ? vec4((this.temporalPass as Node).rgb.add(extra), (this.temporalPass as Node).a) : this.temporalPass;
+    this.bloomPass = bloom(volume);
     this.bloomPass.setResolutionScale(0.5);
     this.applyBloom();
-    const volume = this.temporalPass;
     const composite = scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb).add(this.bloomPass.rgb);
     this.pipeline = new THREE.RenderPipeline(this.renderer);
     this.pipeline.outputNode = vec4(composite, 1);

@@ -8,9 +8,10 @@
 .sheet-body { display: flex; flex-direction: column; gap: 14px; padding: 0 20px 20px; }
 .sheet-body p { margin: 0; color: var(--muted); font-size: 12px; }
 .sheet-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.sheet-choice > span { font-size: 13px; }
+.sheet-choice > span { display: flex; flex-direction: column; font-size: 13px; }
+.sheet-choice > span small { color: var(--muted); font-size: 11px; }
 .sheet-choice > div { display: flex; gap: 4px; }
-.sheet-choice button { min-width: 56px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; }
+.sheet-choice button { min-width: 56px; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; }
 .sheet-create { background: var(--accent-soft); color: var(--accent); }
 .sheet-progress { display: flex; flex-direction: column; gap: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .sheet-progress progress { width: 100%; height: 8px; appearance: none; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: var(--studio-bg); }
@@ -18,6 +19,7 @@
 .sheet-progress progress::-webkit-progress-value { background: var(--accent); }
 .sheet-progress progress::-moz-progress-bar { background: var(--accent); }
 @media (max-width: 640px) {
+  .sheet-choice button { min-width: 48px; padding: 0 6px; font-size: 12px; }
   .scene-actions .action-bar { flex-wrap: nowrap; }
   .scene-actions .action-bar svg { display: none; }
   .scene-actions .action-bar button { padding: 0 5px; }

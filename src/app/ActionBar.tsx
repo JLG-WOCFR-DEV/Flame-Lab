@@ -117,7 +117,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       <input ref={field} id="scene-share-url" type="text" readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()} />
       <button type="button" onClick={() => { setShareUrl(''); shareTrigger.current?.focus(); }}>Fermer le lien</button>
     </div>}
-    <SheetDialog open={sheetOpen} coreRef={coreRef} preset={() => snapshotDocument().preset} onClose={() => setSheetOpen(false)}
+    <SheetDialog open={sheetOpen} coreRef={coreRef} preset={() => snapshotDocument().preset} firstPerson={Boolean(coreRef.current?.firstPerson)} onClose={() => setSheetOpen(false)}
       onMessage={(text) => { if (alive.current) setMessage(text); }} onDownload={download} />
   </aside>;
 }

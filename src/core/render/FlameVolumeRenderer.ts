@@ -10,6 +10,8 @@
  *    integration; ray clipped by the scene depth; early exit.
  *  - Temporal resolve: linear HDR + opacity, 3×3 neighbourhood clamp.
  *  - Composition: scene · (1 − α) + resolved volume, bloom, ACES output.
+ *  - C79 export target: the same HDR sum and halo, alone in a square RGBA
+ *    target, only while an export runs (VolumeExport below).
  *
  * CPU mirrors: flameShading.ts, temporalBlend.ts. No readback, no React state.
  */
@@ -70,6 +72,14 @@ export interface FlameVolumeRendererOptions {
   params?: Partial<FlameRenderParams>;
 }
 
+/** C79: jittered marches averaged per exported image. */
+export const EXPORT_JITTERS = 8;
+/** Halo resolution of an export: a fixed reference height, whatever the window and the image size. */
+const EXPORT_HALO_SIZE = 1024;
+/** No layer at all: nothing of the scene is drawn. */
+const EXPORT_LAYERS = new THREE.Layers();
+EXPORT_LAYERS.disableAll();
+
 type UniformKey = Exclude<keyof FlameRenderParams, 'raySteps' | 'lightSteps' | 'renderScale' | 'temporalBlend' | 'bloomStrength' | 'bloomRadius' | 'bloomThreshold'>;
 
 export class FlameVolumeRenderer {
@@ -101,6 +111,8 @@ export class FlameVolumeRenderer {
   };
   /** Scene depth (view z) behind the current fragment, wired into the raymarch. */
   private readonly sceneViewZ: Node;
+  /** C79: only between beginExport() and endExport(). */
+  private exportTarget: VolumeExport | null = null;
   private frame = 0;
   private disposed = false;
   /** Reduced motion: keep the raymarch jitter pattern fixed (frame 0). */
@@ -180,10 +192,10 @@ export class FlameVolumeRenderer {
     this.volumePass = pass(this.volumeScene, this.camera);
     this.volumePass.setResolutionScale(p.renderScale);
     this.temporalPass = temporalVolume(this.volumePass.getTextureNode(), this.camera, bounds.min, bounds.size);
-    this.bloomPass = bloom(this.temporalPass);
+    const volume = this.hdrBeforeHalo(this.temporalPass);
+    this.bloomPass = bloom(volume);
     this.bloomPass.setResolutionScale(0.5);
     this.applyBloom();
-    const volume = this.temporalPass;
     const composite = scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb).add(this.bloomPass.rgb);
     this.pipeline = new THREE.RenderPipeline(this.renderer);
     this.pipeline.outputNode = vec4(composite, 1);
@@ -225,6 +237,14 @@ export class FlameVolumeRenderer {
   /** Light volume + composited frame. Call once per animation frame. */
   render(time: number): void {
     if (this.disposed) return;
+    this.syncFrame(time, this.jitterFrozen ? 0 : this.frame++ % 4096);
+    this.temporalPass.prepare(time, this.params.temporalBlend, this.jitterFrozen);
+    this.computeFields();
+    this.pipeline.render();
+  }
+
+  /** Uniforms of one image: look, light, jitter index, time, camera. */
+  private syncFrame(time: number, jitter: number): void {
     const p = this.params;
     for (const key of Object.keys(this.u) as (keyof FlameVolumeRenderer['u'])[]) {
       if (!(key in p)) continue;
@@ -236,23 +256,90 @@ export class FlameVolumeRenderer {
     const light = new THREE.Vector3(...p.lightDirection).normalize();
     this.u.lightDirection.value.copy(light);
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
-    this.u.frame.value = this.jitterFrozen ? 0 : this.frame++ % 4096;
+    this.u.frame.value = jitter;
     this.u.time.value = time;
     // The fixed 3×3×3 halo cannot cover larger displacement. Fall back to
     // the original march (and no occupancy dispatches) for those look edits.
     this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(p.detailAmplitude) ? 1 : 0;
     this.camera.getWorldDirection(this.u.cameraForward.value);
-    this.temporalPass.prepare(time, p.temporalBlend, this.jitterFrozen);
+  }
+
+  private computeFields(): void {
     if (this.u.emptySpaceSkip.value === 1) {
       this.renderer.compute(this.occupancyPass);
       this.renderer.compute(this.dilationPass);
     }
     this.renderer.compute(this.lightPass);
-    this.pipeline.render();
+  }
+
+  // ---------------------------------------------------------------------------
+  // C79 export target (never on the ordinary path)
+  // ---------------------------------------------------------------------------
+
+  /** Allocate the square export target. The interactive loop must be suspended. */
+  beginExport(size: number): void {
+    if (this.disposed) throw new Error('Rendu détruit.');
+    this.endExport();
+    this.exportTarget = new VolumeExport(size, (volume) => this.hdrBeforeHalo(volume));
+  }
+
+  /**
+   * One exported image: the volume alone, EXPORT_JITTERS jittered marches of
+   * the same field averaged in linear HDR, the shared HDR sum, then the halo.
+   * No scene (floor, logs, decor), no temporal history, no tone mapping; the
+   * ordinary jitter counter does not move. Synchronous; one call per display
+   * frame (the halo and scene passes run once per renderer frame).
+   */
+  renderExport(time: number): void {
+    const target = this.exportTarget;
+    if (this.disposed || !target) return;
+    const { renderer, camera, scenePass } = this;
+    const aspect = camera.aspect, view = camera.view, viewEnabled = view?.enabled ?? false;
+    const state = THREE.RendererUtils.saveRendererState(renderer);
+    camera.aspect = 1;
+    if (view) view.enabled = false;
+    camera.updateProjectionMatrix();
+    // The depth that clips the rays comes from the scene pass: keep it empty.
+    scenePass.setLayers(EXPORT_LAYERS);
+    try {
+      this.syncFrame(time, 0);
+      this.computeFields();
+      renderer.setMRT(null);
+      renderer.setClearColor(0x000000, 0);
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputColorSpace = THREE.ColorManagement.workingColorSpace;
+      target.setHalo(this.params.bloomStrength, this.params.bloomRadius, this.params.bloomThreshold);
+      target.render(renderer, (index) => {
+        this.u.frame.value = index;
+        renderer.render(this.volumeScene, camera);
+      });
+    } finally {
+      scenePass.setLayers(null as unknown as THREE.Layers);
+      THREE.RendererUtils.restoreRendererState(renderer, state);
+      camera.aspect = aspect;
+      if (view) view.enabled = viewEnabled;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Explicit readback of the export target, outside the frame loop. */
+  async readExport(): Promise<Float32Array> {
+    const target = this.exportTarget;
+    if (this.disposed || !target) throw new Error('Cible d’export absente.');
+    return await this.renderer.readRenderTargetPixelsAsync(target.output, 0, 0, target.size, target.size) as Float32Array;
+  }
+
+  /** Idempotent. The next ordinary image starts a new temporal history. */
+  endExport(): void {
+    if (!this.exportTarget) return;
+    this.exportTarget.dispose();
+    this.exportTarget = null;
+    this.temporalPass.resetHistory();
   }
 
   dispose(): void {
     if (this.disposed) return;
+    this.endExport();
     this.disposed = true;
     this.volumeScene.remove(this.mesh);
     this.mesh.geometry.dispose();
@@ -272,6 +359,15 @@ export class FlameVolumeRenderer {
   }
 
   // ---------------------------------------------------------------------------
+
+  /**
+   * C79: the linear HDR sum the halo reads, as (radiance, opacity). The only
+   * place it is written: the ordinary image and the export both call it, so
+   * whatever joins the resolved volume here reaches the exported sheet too.
+   */
+  private hdrBeforeHalo(volume: Node): Node {
+    return volume;
+  }
 
   private applyBloom(): void {
     if (!this.bloomPass) return;
@@ -458,5 +554,88 @@ export class FlameVolumeRenderer {
     material.fog = false;
     material.toneMapped = false;
     return material;
+  }
+}
+
+/**
+ * C79 export graph, owned apart from the ordinary composition: the march at
+ * twice the image size (one bilinear tap then averages 2 × 2), the jitter
+ * average, the halo at a fixed size, and a float RGBA target for readback.
+ */
+class VolumeExport {
+  readonly size: number;
+  readonly output: THREE.RenderTarget;
+  private readonly march: THREE.RenderTarget;
+  private readonly average: THREE.RenderTarget;
+  private readonly averageMaterial = new THREE.NodeMaterial();
+  private readonly outputMaterial = new THREE.NodeMaterial();
+  private readonly averageQuad = new THREE.QuadMesh(this.averageMaterial);
+  private readonly outputQuad = new THREE.QuadMesh(this.outputMaterial);
+  private readonly halo: Node;
+  private disposed = false;
+
+  constructor(size: number, hdrBeforeHalo: (volume: Node) => Node) {
+    this.size = size;
+    const target = (name: string, side: number, type: THREE.TextureDataType) => {
+      const created = new THREE.RenderTarget(side, side, { type, depthBuffer: false });
+      created.texture.name = name;
+      created.texture.generateMipmaps = false;
+      return created;
+    };
+    this.march = target('core/export-march', size * 2, THREE.HalfFloatType);
+    this.average = target('core/export-average', size * 2, THREE.HalfFloatType);
+    this.output = target('core/export-output', size, THREE.FloatType);
+    this.output.texture.minFilter = this.output.texture.magFilter = THREE.NearestFilter;
+
+    const add = this.averageMaterial;
+    add.name = 'core/export-average';
+    add.depthTest = add.depthWrite = false;
+    add.transparent = true;
+    add.blending = THREE.CustomBlending;
+    add.blendEquation = add.blendEquationAlpha = THREE.AddEquation;
+    add.blendSrc = add.blendDst = add.blendSrcAlpha = add.blendDstAlpha = THREE.OneFactor;
+    add.fragmentNode = (texture(this.march.texture) as Node).div(EXPORT_JITTERS);
+
+    const hdr = hdrBeforeHalo(texture(this.average.texture));
+    this.halo = bloom(hdr);
+    this.halo.setResolutionScale(0.5);
+    // BloomNode sizes itself on the canvas: an exported halo must be square.
+    const setSize = this.halo.setSize;
+    this.halo.setSize = () => setSize.call(this.halo, EXPORT_HALO_SIZE, EXPORT_HALO_SIZE);
+    this.outputMaterial.name = 'core/export-output';
+    this.outputMaterial.depthTest = this.outputMaterial.depthWrite = false;
+    this.outputMaterial.blending = THREE.NoBlending;
+    this.outputMaterial.fragmentNode = vec4(hdr.rgb.add(this.halo.rgb), hdr.a);
+  }
+
+  setHalo(strength: number, radius: number, threshold: number): void {
+    this.halo.strength.value = strength;
+    this.halo.radius.value = radius;
+    this.halo.threshold.value = threshold;
+  }
+
+  render(renderer: THREE.WebGPURenderer, march: (index: number) => void): void {
+    for (let index = 0; index < EXPORT_JITTERS; index += 1) {
+      renderer.setRenderTarget(this.march);
+      renderer.autoClear = true;
+      march(index);
+      renderer.setRenderTarget(this.average);
+      renderer.autoClear = index === 0;
+      this.averageQuad.render(renderer);
+    }
+    renderer.setRenderTarget(this.output);
+    renderer.autoClear = true;
+    this.outputQuad.render(renderer);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.halo.dispose();
+    this.averageMaterial.dispose();
+    this.outputMaterial.dispose();
+    this.march.dispose();
+    this.average.dispose();
+    this.output.dispose();
   }
 }

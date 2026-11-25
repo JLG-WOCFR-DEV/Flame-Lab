@@ -35,7 +35,7 @@ import { createQualityState, resetQualityTiming, updateQuality, type QualityStat
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
 
-import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
+import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, ToolAim } from './engine/FlameEngine.ts';
 export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
 
 /** C55: authored visual meshes for capsule props (Blender, scripts/props). Resolved at call
@@ -115,6 +115,8 @@ export class FlameCore implements FlameEngine {
   private toolSession: ToolSession = createToolSession();
   private toolInput: ToolAim | null = null;
   private running = false;
+  /** C79: an export owns the clock; `resume` is whether the loop runs again afterwards. */
+  private exportRun: { resume: boolean; readonly abort: AbortController } | null = null;
   private paused = false;
   private accumulator = 0;
   private lastTime = 0;
@@ -287,6 +289,7 @@ export class FlameCore implements FlameEngine {
 
   start(): void {
     if (this.running || this.disposed || this.warming) return;
+    if (this.exportRun) { this.exportRun.resume = true; return; }
     this.running = true;
     this.qualityState = resetQualityTiming(this.qualityState);
     this.lastTime = performance.now();
@@ -294,6 +297,7 @@ export class FlameCore implements FlameEngine {
   }
 
   stop(): void {
+    if (this.exportRun) this.exportRun.resume = false;
     this.running = false;
     void this.renderer.setAnimationLoop(null);
   }
@@ -309,6 +313,7 @@ export class FlameCore implements FlameEngine {
   dispose(): void {
     if (this.disposed) return;
     this.stop();
+    this.cancelExport('Planche annulée : le studio se ferme.');
     this.disposed = true;
     // Async compilation still owns these resources until its last await.
     if (!this.warming) this.releaseResources();
@@ -407,6 +412,8 @@ export class FlameCore implements FlameEngine {
   }
 
   resetSimulation(): void {
+    const exporting = this.exportRun;
+    this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     this.solver.reset();
     // C72: same jitter sequence after every reset (guarded: CPU harnesses have no renderer).
     this.volume?.resetSequence?.();
@@ -417,8 +424,62 @@ export class FlameCore implements FlameEngine {
     this.spellStep = 0;
     if ((this.paused || !this.running) && !this.warming && !this.disposed) {
       this.solver.clearNow();
-      if (!this.running) this.renderFrame();
+      if (!this.running && !exporting) this.renderFrame();
     }
+  }
+
+  /**
+   * C79 export clock. The interactive loop is suspended, not just paused: no
+   * ordinary image, no governor, no view move until the end, so the camera and
+   * the quality stay as they are. Each exported frame runs `stepsPerFrame`
+   * normal steps (recipe, score, spells, tools), renders the fire alone in the
+   * export target and reads it back: an explicit user action, never part of
+   * the frame loop. A hidden tab waits. Abort, error, rebuild, reset and
+   * dispose all end in the same `finally`; the pause state never changes.
+   */
+  async exportFrames(request: FrameExportRequest): Promise<void> {
+    const { frames, stepsPerFrame, size, signal, onFrame } = request;
+    if (this.disposed || this.warming || this.exportRun) throw new Error('Planche indisponible pour le moment.');
+    for (const [value, max] of [[frames, 256], [stepsPerFrame, 60], [size, 512]]) {
+      if (!Number.isInteger(value) || value < 1 || value > max) throw new RangeError('Planche : demande hors bornes.');
+    }
+    signal?.throwIfAborted();
+    const { solver, volume } = this;
+    const resume = this.running;
+    this.stop();
+    const run = { resume, abort: new AbortController() };
+    this.exportRun = run;
+    const cancel = () => run.abort.abort(signal!.reason);
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      volume.beginExport(size);
+      for (let index = 0; index < frames; index += 1) {
+        await nextDisplayFrame(run.abort.signal);
+        for (let step = 0; step < stepsPerFrame; step += 1) {
+          this.advanceTools(SIMULATION_DT);
+          solver.step(SIMULATION_DT);
+        }
+        volume.renderExport(solver.simulationTime);
+        const pixels = await volume.readExport();
+        run.abort.signal.throwIfAborted();
+        onFrame(pixels, index);
+        run.abort.signal.throwIfAborted();
+      }
+    } catch (error) {
+      // A readback that fails because the export was cancelled says so.
+      run.abort.signal.throwIfAborted();
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      volume.endExport();
+      this.exportRun = null;
+      this.accumulator = 0;
+      if (run.resume) this.start();
+    }
+  }
+
+  private cancelExport(message: string): void {
+    this.exportRun?.abort.abort(new DOMException(message, 'AbortError'));
   }
 
   /**
@@ -427,6 +488,7 @@ export class FlameCore implements FlameEngine {
    */
   renderFrame(): void {
     if (this.disposed || this.warming) throw new Error('Rendu ponctuel indisponible pendant le préchauffage ou après destruction.');
+    if (this.exportRun) throw new Error('Rendu ponctuel indisponible pendant une planche.');
     if (this.view) this.placeView();
     else this.controls.update();
     this.updateFireLight();
@@ -579,6 +641,7 @@ export class FlameCore implements FlameEngine {
     const showSession = preset.show
       ? createShowSession(preset.show, showDomain(grid.worldSize), MAX_BRUSHES - preset.brushes.length, SIMULATION_DT)
       : null;
+    this.cancelExport('Planche annulée : la scène a changé.');
     this.warmupPromise = undefined;
     this.volume?.dispose();
     this.solver?.dispose();
@@ -973,6 +1036,16 @@ export class FlameCore implements FlameEngine {
     this.fireLight.position.set(x * inversePower, y * inversePower + this.preset.worldHeight * 0.12, z * inversePower);
     this.fireLight.intensity = power * this.preset.lightGain * flicker;
   }
+}
+
+/** C79: one display frame (also a new renderer frame), or the abort reason. */
+function nextDisplayFrame(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return; }
+    const abort = () => { cancelAnimationFrame(handle); reject(signal.reason); };
+    const handle = requestAnimationFrame(() => { signal.removeEventListener('abort', abort); resolve(); });
+    signal.addEventListener('abort', abort, { once: true });
+  });
 }
 
 function createPropMesh(solid: SolidShape, color: string, emissiveHeat: number, model?: PropModel, shared?: THREE.MeshStandardNodeMaterial): THREE.Mesh {

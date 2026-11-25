@@ -1,0 +1,474 @@
+/**
+ * C79 browser checks of the image sheet (visible Chrome, real WebGPU, grid M, TSL).
+ *
+ *   --part studio  Studio index.html, real pointer and keyboard: « Planche » on
+ *                  the Bois and the Torche, with and without a loop; state of
+ *                  the studio during and after (loop suspended then restored,
+ *                  quality, camera, pause); cancellation by button and Escape;
+ *                  375 px; one WebGPU device.
+ *   --part core    Façade exportFrames(): a soot-free Torche (sootYield 0), the
+ *                  halo, the ordinary image on a black scene against the
+ *                  exported one at the same simulated instant, textures freed.
+ *
+ * Every downloaded sheet is decoded here, composed over black, white and a
+ * checkerboard in linear light (and over black and white in encoded sRGB, the
+ * way browsers and image viewers do), and its loop join is measured.
+ * Look only; nothing here qualifies a cadence. All effects are visual.
+ *
+ * Usage: npm run sheet:browser -- --part studio|core [--port 5405] [--out dir]
+ * Requires the Portly server « Flame C79/studio » (scripts/refonte/c79-serve.mjs).
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
+import { chromium } from 'playwright';
+import { acquireCampaignLock } from './flame-server-guard.mjs';
+import { createSheetAssembler, planSheet, srgbDecode, srgbEncode } from '../../src/core/persistence/flipbook.ts';
+import { encodePng } from '../../src/core/persistence/png.ts';
+
+const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
+const PART = arg('part', 'studio');
+const PORT = Number(arg('port', '5405'));
+const OUT = arg('out', `artifacts/refonte/C79/${PART}`);
+assert.ok(['studio', 'core'].includes(PART), `partie inconnue : ${PART}`);
+const base = `http://127.0.0.1:${PORT}/index.html`;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+await mkdir(OUT, { recursive: true });
+let release;
+while (!release) {
+  try { release = await acquireCampaignLock(`planche C79 ${PART}`); }
+  catch (error) { if (!/déjà active/.test(error.message)) throw error; await wait(2000); }
+}
+const report = { part: PART, startedAt: new Date().toISOString(), tier: 'M', port: PORT, checks: [], sheets: [], errors: [],
+  host: { platform: os.platform(), release: os.release(), cpu: os.cpus()[0].model, sharedMachine: true,
+    uptimeBefore: execFileSync('uptime', { encoding: 'utf8' }).trim() } };
+const save = () => writeFile(join(OUT, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+const check = (text) => { report.checks.push(text); console.log(`[C79] ${text}`); };
+
+// --- Pixels -------------------------------------------------------------------
+function decodePng(buffer) {
+  const width = buffer.readUInt32BE(16), height = buffer.readUInt32BE(20);
+  assert.deepEqual([...buffer.subarray(24, 26)], [8, 6], 'PNG RGBA 8 bits');
+  const data = [];
+  for (let at = 8; at < buffer.length;) {
+    const length = buffer.readUInt32BE(at);
+    if (buffer.toString('latin1', at + 4, at + 8) === 'IDAT') data.push(buffer.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(data)), stride = width * 4, pixels = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x += 1) {
+      const value = raw[y * (stride + 1) + 1 + x];
+      const a = x >= 4 ? pixels[y * stride + x - 4] : 0, b = y > 0 ? pixels[(y - 1) * stride + x] : 0;
+      const c = x >= 4 && y > 0 ? pixels[(y - 1) * stride + x - 4] : 0;
+      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+      const predictor = [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter];
+      pixels[y * stride + x] = value + predictor;
+    }
+  }
+  return { width, height, pixels };
+}
+const decodeLut = Float64Array.from({ length: 256 }, (_, i) => srgbDecode(i / 255));
+const checker = (x, y) => ((x >> 5) + (y >> 5)) % 2 ? 0.75 : 0.35; // encoded grey
+const BACKGROUNDS = { noir: () => 0, blanc: () => 1, damier: checker };
+/** Straight alpha over a grey; `linear` = game engine / linear editing, otherwise encoded sRGB blending. */
+function compose({ width, height, pixels }, background, linear) {
+  const out = new Uint8Array(pixels.length);
+  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 4) {
+    const bg = background(x, y), a = pixels[i + 3] / 255;
+    for (let c = 0; c < 3; c += 1) {
+      const value = linear ? srgbEncode(decodeLut[pixels[i + c]] * a + srgbDecode(bg) * (1 - a)) : pixels[i + c] / 255 * a + bg * (1 - a);
+      out[i + c] = Math.round(value * 255);
+    }
+    out[i + 3] = 255;
+  }
+  return { width, height, pixels: out };
+}
+const writePng = async (file, image) => writeFile(join(OUT, file), await encodePng(image.width, image.height, image.pixels));
+async function compositions(name, image) {
+  for (const [label, background] of Object.entries(BACKGROUNDS)) await writePng(`${name}-sur-${label}.png`, compose(image, background, true));
+  for (const label of ['noir', 'blanc']) await writePng(`${name}-sur-${label}-srgb.png`, compose(image, BACKGROUNDS[label], false));
+}
+function tile(image, size, columns, index) {
+  const pixels = new Uint8Array(size * size * 4), left = (index % columns) * size, top = Math.floor(index / columns) * size;
+  for (let y = 0; y < size; y += 1) pixels.set(image.pixels.subarray(((top + y) * image.width + left) * 4, ((top + y) * image.width + left + size) * 4), y * size * 4);
+  return { width: size, height: size, pixels };
+}
+/** Mean absolute difference (encoded, over black) between consecutive images, and at the join last → first. */
+function loopJoin(image, size, columns, count) {
+  const tiles = Array.from({ length: count }, (_, i) => compose(tile(image, size, columns, i), BACKGROUNDS.noir, true).pixels);
+  const difference = (a, b) => { let sum = 0; for (let i = 0; i < a.length; i += 4) sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return sum / (a.length / 4 * 3); };
+  const steps = Array.from({ length: count - 1 }, (_, i) => difference(tiles[i], tiles[i + 1]));
+  return { join: difference(tiles[count - 1], tiles[0]), median: [...steps].sort((a, b) => a - b)[steps.length >> 1], max: Math.max(...steps), steps };
+}
+function alphaStats(image) {
+  let empty = 0, partial = 0, opaque = 0, litEmpty = 0;
+  for (let i = 0; i < image.pixels.length; i += 4) {
+    const a = image.pixels[i + 3];
+    if (a === 0) { empty += 1; if (image.pixels[i] || image.pixels[i + 1] || image.pixels[i + 2]) litEmpty += 1; } else if (a === 255) opaque += 1; else partial += 1;
+  }
+  const border = []; // corners must be empty: no floor, no decor, no background
+  for (const [x, y] of [[0, 0], [image.width - 1, 0], [0, image.height - 1], [image.width - 1, image.height - 1]]) border.push(image.pixels[(y * image.width + x) * 4 + 3]);
+  return { empty, partial, opaque, litEmpty, corners: border };
+}
+
+// --- Browser ------------------------------------------------------------------
+let browser;
+async function open(context, url) {
+  const page = await context.newPage();
+  page.on('pageerror', (e) => report.errors.push(String(e.stack ?? e)));
+  page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && /webgpu|wgsl|validation/i.test(m.text()))) report.errors.push(m.text()); });
+  await page.addInitScript(() => {
+    window.c79Devices = 0;
+    const request = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (...args) {
+      window.c79Devices += 1;
+      const device = await request.apply(this, args);
+      device.addEventListener('uncapturederror', (event) => { (window.c79GpuErrors ??= []).push(String(event.error?.message)); });
+      return device;
+    };
+  });
+  await page.goto(url);
+  await page.bringToFront();
+  await ready(page);
+  return page;
+}
+const ready = (page, preset) => page.waitForFunction((preset) => document.querySelector('.studio')?.dataset.phase === 'ready'
+  && (!preset || window.__FLAME_CORE__?.presetId === preset), preset ?? null, { timeout: 240000 });
+const state = (page) => page.evaluate(() => {
+  const core = window.__FLAME_CORE__;
+  return { running: core.isRunning, paused: core.isPaused, exporting: core.exportRun !== null,
+    // Decisions of the governor; its timing window restarts with the loop, as on any start().
+    quality: (({ tier, raySteps, renderScale, pressureCycles, maxSubsteps, ceiling }) => ({ tier, raySteps, renderScale, pressureCycles, maxSubsteps, ceiling }))(core.quality), params: { raySteps: core.renderParams.raySteps, renderScale: core.renderParams.renderScale },
+    pressureCycles: core.solver.pressureCycles, pose: core.getCameraPose(), aspect: core.camera.aspect, view: core.camera.view && { ...core.camera.view }, layers: core.volume.scenePass._layers,
+    time: core.solver.simulationTime, textures: core.renderer.info.memory.textures, jitter: core.volume.frame, target: core.volume.exportTarget === null };
+});
+const notice = (page) => page.locator('.action-notice').textContent();
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const settle = async (page, seconds) => { const { time } = await state(page); await page.waitForFunction((t) => window.__FLAME_CORE__.solver.simulationTime >= t, time + seconds, { timeout: 120000 }); };
+
+async function sheet(page, name, { count, seconds, loop, during }) {
+  await button(page, 'Planche').click();
+  const dialog = page.getByRole('dialog', { name: 'Planche d’images' });
+  await dialog.waitFor();
+  await dialog.getByRole('button', { name: String(count), exact: true }).click();
+  await dialog.getByRole('button', { name: `${seconds} s`, exact: true }).click();
+  await dialog.getByRole('button', { name: loop ? 'Oui' : 'Non', exact: true }).click();
+  const before = await state(page), started = Date.now();
+  const downloading = page.waitForEvent('download', { timeout: 240000 });
+  await dialog.getByRole('button', { name: 'Créer la planche' }).click();
+  await page.waitForFunction(() => window.__FLAME_CORE__.exportRun !== null);
+  if (during) await during();
+  const download = await downloading;
+  const elapsedMs = Date.now() - started;
+  assert.match(download.suggestedFilename(), /^flame-lab-planche-[a-z]+-\d+x\d+-.*\.png$/);
+  await download.saveAs(join(OUT, `${name}.png`));
+  await dialog.waitFor({ state: 'hidden' });
+  const after = await state(page), message = await notice(page);
+  const file = await readFile(join(OUT, `${name}.png`)), image = decodePng(file);
+  const plan = planSheet(count, count <= 16 ? 512 : 256, seconds, loop);
+  assert.deepEqual([image.width, image.height], [plan.layout.width, plan.layout.height], name);
+  // An independent decoder agrees on the size.
+  assert.deepEqual(await page.evaluate(async (b64) => { const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob()); return [bitmap.width, bitmap.height]; }, file.toString('base64')), [image.width, image.height]);
+  const { size, columns } = plan.layout;
+  const alpha = alphaStats(image), join_ = loopJoin(image, size, columns, count);
+  assert.equal(alpha.litEmpty, 0);
+  // No floor, no decor, no background: the bottom row of every image is empty.
+  for (let index = 0; index < count; index += 1) {
+    const { pixels } = tile(image, size, columns, index);
+    for (let x = 0; x < size; x += 1) assert.equal(pixels[((size - 1) * size + x) * 4 + 3], 0, `${name} : image ${index}, bas de l’image non vide`);
+  }
+  assert.ok(alpha.partial > 0 && alpha.empty > 0, `${name} : alpha ${JSON.stringify(alpha)}`);
+  assert.equal(after.exporting, false);
+  assert.deepEqual([after.quality, after.params, after.pressureCycles], [before.quality, before.params, before.pressureCycles], 'qualité inchangée');
+  assert.deepEqual([after.aspect, after.view, after.layers, after.target], [before.aspect, before.view, null, true]);
+  assert.ok(after.time - before.time >= plan.advancedSeconds - 1e-6, `${name} : ${before.time} → ${after.time}`);
+  assert.match(message, /Planche téléchargée/);
+  assert.match(message, /Le feu a avancé de/);
+  const entry = { name, count, seconds, loop, plan, bytes: file.length, elapsedMs, message, alpha, loopJoin: join_, before, after };
+  report.sheets.push(entry);
+  console.log(`[C79] ${name} : ${image.width} × ${image.height}, ${(file.length / 1e6).toFixed(2)} Mo, ${elapsedMs} ms ; jointure ${join_.join.toFixed(2)}, écart médian ${join_.median.toFixed(2)}, maximum ${join_.max.toFixed(2)}`);
+  await compositions(name, image);
+  await save();
+  return { entry, image };
+}
+
+async function studio(context) {
+  const page = await open(context, `${base}?preset=bois&tier=M`);
+  report.engine = await page.evaluate(() => window.__FLAME_CORE__.constructor.name);
+  await settle(page, 8);
+  await page.screenshot({ path: join(OUT, 'studio-bois-avant.png') });
+  // Texture census before any export.
+  const initial = await state(page);
+  // 1. Bois, loop, real pointer; the interactive loop is suspended meanwhile.
+  await button(page, 'Planche').click();
+  await page.screenshot({ path: join(OUT, 'boite-1280.png') });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Planche', 'Échap ferme la boîte et rend le focus');
+  const bois = await sheet(page, 'bois-16-boucle', { count: 16, seconds: 2, loop: true, during: async () => {
+    const first = await state(page);
+    const metrics = await page.evaluate(() => new Promise((resolve) => { let n = 0; const off = window.__FLAME_CORE__.onMetrics(() => { n += 1; }); setTimeout(() => { off(); resolve(n); }, 500); }));
+    const second = await state(page);
+    report.suspended = { running: first.running, metricsIn500ms: metrics, jitterFrozen: first.jitter === second.jitter };
+    assert.deepEqual(report.suspended, { running: false, metricsIn500ms: 0, jitterFrozen: true });
+    await page.screenshot({ path: join(OUT, 'boite-en-cours.png') });
+  } });
+  assert.equal(bois.entry.after.running, true);
+  assert.deepEqual(bois.entry.after.pose, bois.entry.before.pose, 'caméra inchangée');
+  await settle(page, 1);
+  check('Bois : boucle suspendue pendant la prise (aucune image ordinaire, compteur de jitter immobile), puis relancée ; qualité et caméra inchangées');
+  await button(page, 'Planche').focus();
+  // 2. Bois without loop, keyboard only, while paused: the pause stays.
+  await button(page, 'Mettre en pause').click();
+  await wait(300);
+  const pausedBefore = await state(page);
+  await button(page, 'Planche').focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Planche d’images' });
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await sheet(page, 'bois-16-sans-boucle', { count: 16, seconds: 2, loop: false });
+  const pausedAfter = await state(page);
+  await wait(400);
+  const pausedLater = await state(page);
+  assert.deepEqual([pausedAfter.paused, pausedAfter.running], [true, true]);
+  assert.ok(Math.abs(pausedAfter.time - pausedBefore.time - 16 * 8 / 60) < 1e-6, 'nombre exact de pas');
+  assert.equal(pausedLater.time, pausedAfter.time, 'la pause tient après la prise');
+  check('En pause : exactement 16 × 8 pas simulés, la pause tient après la prise');
+  // 3. Cancel with the button, then with Escape: no download, everything restored.
+  let downloads = 0;
+  page.on('download', () => { downloads += 1; });
+  for (const how of ['bouton', 'Échap']) {
+    const before = await state(page);
+    await button(page, 'Planche').click();
+    await dialog.getByRole('button', { name: '64', exact: true }).click();
+    await dialog.getByRole('button', { name: '4 s', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Créer la planche' }).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => Number(document.querySelector('.sheet-progress progress')?.value) >= 3);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Annuler', 'le focus va sur Annuler');
+    if (how === 'bouton') await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
+    else await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    const after = await state(page);
+    assert.match(await notice(page), /Planche annulée\. Le feu a avancé\./);
+    assert.deepEqual([after.running, after.paused, after.exporting, after.target], [true, true, false, true]);
+    assert.ok(after.time > before.time);
+    assert.deepEqual(after.quality, before.quality);
+  }
+  await wait(500);
+  assert.equal(downloads, 0);
+  check('Annulation par le bouton et par Échap : aucun téléchargement, boucle et pause restaurées, message court');
+  await button(page, 'Reprendre l’animation').click();
+  await settle(page, 1);
+  // 4. Torche, loop of 16, then 36 images.
+  await page.locator('.recipes-trigger').click();
+  await page.locator('#recipes-catalogue').getByRole('button', { name: 'Torche', exact: true }).click();
+  await ready(page, 'torche');
+  await settle(page, 4);
+  await page.screenshot({ path: join(OUT, 'studio-torche-avant.png') });
+  await sheet(page, 'torche-16-boucle', { count: 16, seconds: 2, loop: true });
+  await sheet(page, 'torche-36-boucle', { count: 36, seconds: 1, loop: true });
+  await sheet(page, 'torche-64-boucle', { count: 64, seconds: 2, loop: true });
+  for (const { name, loop, loopJoin: j } of report.sheets) if (loop) assert.ok(j.join <= 1.25 * j.max, `${name} : jointure ${j.join} pour un maximum de ${j.max}`);
+  const [looped, plain] = ['bois-16-boucle', 'bois-16-sans-boucle'].map((name) => report.sheets.find((s) => s.name === name).loopJoin);
+  assert.ok(looped.join / looped.median < plain.join / plain.median, 'le fondu rapproche la dernière image de la première');
+  check('Jointure : au plus 1,25 fois le plus grand écart entre deux images voisines de la même planche ; plus faible qu’à Bois sans boucle');
+  // 5. Ordinary actions still work after the exports; no texture left behind.
+  const photo = page.waitForEvent('download');
+  await button(page, 'Photo').click();
+  await (await photo).saveAs(join(OUT, 'photo-apres.png'));
+  // 6. 375 px.
+  for (const [width, height] of [[375, 812], [800, 600], [1280, 900]]) {
+    await page.setViewportSize({ width, height });
+    await wait(700);
+    const measure = () => page.evaluate(() => {
+      const boxes = (selector) => [...document.querySelectorAll(selector)].map((el) => { const r = el.getBoundingClientRect(); return { text: el.textContent, left: r.left, right: r.right, width: r.width, height: r.height, top: r.top }; });
+      return { overflow: document.documentElement.scrollWidth > innerWidth, bar: boxes('.action-bar button'), dialog: boxes('dialog:modal, dialog:modal button') };
+    });
+    const bar = await measure();
+    await page.screenshot({ path: join(OUT, `barre-${width}.png`) });
+    await button(page, 'Planche').click();
+    await wait(200);
+    const box = await measure();
+    await page.screenshot({ path: join(OUT, `boite-${width}.png`) });
+    await page.keyboard.press('Escape');
+    (report.layout ??= {})[width] = { bar, box };
+    assert.equal(bar.overflow || box.overflow, false);
+    assert.ok([...bar.bar, ...box.dialog].every((r) => r.left >= 0 && r.right <= width), `débordement à ${width} px`);
+    assert.ok([...bar.bar, ...box.dialog].every((r) => r.width >= 44 && r.height >= 44), `cible trop petite à ${width} px`);
+    assert.ok(box.dialog.length >= 9);
+  }
+  check('1280, 800 et 375 px : aucun débordement, boutons de 44 px au moins');
+  report.devices = await page.evaluate(() => window.c79Devices);
+  assert.equal(report.devices, 1, 'un seul device');
+  report.gpuErrors = await page.evaluate(() => window.c79GpuErrors ?? []);
+  assert.deepEqual(report.gpuErrors, []);
+  report.textures = { initial: initial.textures };
+  await page.close();
+}
+
+// --- Core ---------------------------------------------------------------------
+/** Raw frames through the façade; returns Float32Arrays in Node. */
+async function rawFrames(page, options) {
+  const frames = await page.evaluate(async (options) => {
+    const core = window.__FLAME_CORE__, out = [];
+    await core.exportFrames({ ...options, onFrame: (pixels) => {
+      const bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      out.push(btoa(text));
+    } });
+    return out;
+  }, options);
+  return frames.map((b64) => { const b = Buffer.from(b64, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); });
+}
+const single = (frame, size) => { const assembler = createSheetAssembler(planSheet(1, size, 1 / 60, false)); assembler.add(0, frame); return { width: size, height: size, pixels: assembler.finish() }; };
+const maxima = (frame) => { const m = [0, 0, 0, 0]; for (let i = 0; i < frame.length; i += 1) m[i & 3] = Math.max(m[i & 3], frame[i]); return m; };
+
+async function core(context) {
+  // 1. Same instant, black scene: ordinary composed image against the export.
+  for (const preset of ['bois', 'torche', 'fumee', 'brasier']) {
+    const page = await open(context, `${base}?preset=${preset}&tier=M`);
+    await settle(page, 6);
+    await page.evaluate(() => {
+      const core = window.__FLAME_CORE__;
+      core.setPaused(true);
+      core.setFramingOffset(0);
+      for (const child of core.scene.children) if (!child.isLight) child.visible = false;
+      core.scene.background.setRGB(0, 0, 0);
+      core.setRenderParams({ renderScale: 1 });
+    });
+    const size = 512;
+    const [frame] = await rawFrames(page, { frames: 1, stepsPerFrame: 1, size });
+    // Ordinary image of the same field, square canvas, converged temporal filter.
+    await page.setViewportSize({ width: 1024, height: 1024 });
+    await page.addStyleTag({ content: 'body *{visibility:hidden!important} #flame-viewport{visibility:visible!important}' });
+    // The studio re-applies its own framing offset on resize: clear it once that settled.
+    await wait(800);
+    await page.evaluate(() => { window.__FLAME_CORE__.setFramingOffset(0); });
+    await wait(1500);
+    assert.equal((await state(page)).view?.enabled ?? false, false, 'cadrage sans décalage');
+    const shot = decodeOpaque(await page.screenshot({ path: join(OUT, `${preset}-ordinaire-fond-noir.png`) }));
+    const exported = single(frame, size), seen = compose(exported, BACKGROUNDS.noir, true);
+    await writePng(`${preset}-export-fond-noir.png`, seen);
+    // Ordinary image averaged 2 × 2 in linear light to the export size.
+    let sum = 0, bright = 0, worst = 0, mean = [0, 0];
+    for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) for (let c = 0; c < 3; c += 1) {
+      const a = [[0, 0], [1, 0], [0, 1], [1, 1]].reduce((s, [dx, dy]) => s + decodeLut[shot.pixels[((y * 2 + dy) * shot.width + x * 2 + dx) * 4 + c]], 0) / 4;
+      const b = decodeLut[seen.pixels[(y * size + x) * 4 + c]];
+      const d = Math.abs(srgbEncode(a) - srgbEncode(b)) * 255;
+      sum += d; worst = Math.max(worst, d); mean[0] += a; mean[1] += b;
+      if (Math.max(a, b) > 0.02) bright += 1;
+    }
+    const values = size * size * 3;
+    const entry = { preset, meanAbsolute8bit: sum / values, worst8bit: worst, meanLinearOrdinary: mean[0] / values, meanLinearExport: mean[1] / values, litChannels: bright, maxima: maxima(frame), time: (await state(page)).time };
+    (report.reference ??= []).push(entry);
+    console.log(`[C79] ${preset} : écart moyen ${entry.meanAbsolute8bit.toFixed(2)}/255, lumière moyenne ${entry.meanLinearOrdinary.toFixed(5)} (image ordinaire) et ${entry.meanLinearExport.toFixed(5)} (export)`);
+    await compositions(`${preset}-seul`, exported);
+    await save();
+    await page.close();
+  }
+  for (const { preset, meanAbsolute8bit, meanLinearOrdinary: a, meanLinearExport: b } of report.reference) {
+    assert.ok(meanAbsolute8bit < 4, `${preset} : écart moyen ${meanAbsolute8bit}`);
+    assert.ok(Math.abs(a - b) / a < 0.08, `${preset} : lumière ${a} et ${b}`);
+  }
+  check('Même champ, scène noire : l’export composé sur noir rend l’image ordinaire (une seule transformation de sortie, halo compris)');
+  // 2. A flame without any soot: coverage nil, visual alpha not.
+  const page = await open(context, `${base}?preset=torche&tier=M`);
+  await page.evaluate(() => { const core = window.__FLAME_CORE__; core.setCombustion({ sootYield: 0 }); core.resetSimulation(); });
+  await settle(page, 4);
+  const before = await state(page);
+  const size = 512, [clean] = await rawFrames(page, { frames: 1, stepsPerFrame: 1, size });
+  const image = single(clean, size), peak = maxima(clean);
+  let flame = 0, halo = 0, minAlpha = 255;
+  for (let i = 0; i < clean.length; i += 4) {
+    const lum = Math.max(clean[i], clean[i + 1], clean[i + 2]);
+    if (lum > 0.5) { flame += 1; minAlpha = Math.min(minAlpha, image.pixels[i + 3]); }
+    if (lum > 0.002 && lum < 0.05 && image.pixels[i + 3] > 0) halo += 1;
+  }
+  report.sootFree = { peak, flamePixels: flame, minAlphaOnFlame: minAlpha, haloPixels: halo, alpha: alphaStats(image) };
+  console.log(`[C79] Torche sans suie : ${JSON.stringify(report.sootFree)}`);
+  assert.ok(peak[3] < 1e-3, `couverture de suie ${peak[3]}`);
+  assert.ok(flame > 200 && minAlpha > 80 && halo > 200);
+  await compositions('torche-sans-suie', image);
+  check('Torche sans suie : couverture nulle, alpha visuel non nul sur la flamme et dans le halo');
+  // 3. The halo is in the export: same field, halo off.
+  await page.evaluate(() => { const core = window.__FLAME_CORE__; core.setPaused(true); core.setRenderParams({ bloomStrength: 0 }); });
+  const [without] = await rawFrames(page, { frames: 1, stepsPerFrame: 1, size });
+  const total = (frame) => frame.reduce((s, v, i) => i % 4 < 3 ? s + v : s, 0);
+  report.halo = { with: total(clean), without: total(without) };
+  assert.ok(report.halo.with > report.halo.without * 1.05, JSON.stringify(report.halo));
+  check('Halo coupé : moins de lumière exportée');
+  // 4. Tools and spells play on the export clock; textures are freed; dispose during an export.
+  await page.evaluate(() => { const core = window.__FLAME_CORE__; core.setRenderParams({ bloomStrength: 0.4 }); core.setPaused(false); });
+  await settle(page, 0.3);
+  report.spells = await page.evaluate(async () => {
+    const core = window.__FLAME_CORE__, step = core.spellStep;
+    await core.exportFrames({ frames: 2, stepsPerFrame: 5, size: 64, onFrame: () => {} });
+    return core.spellStep - step;
+  });
+  assert.ok(report.spells >= 10);
+  const texturesBefore = (await state(page)).textures;
+  for (let i = 0; i < 5; i += 1) await rawFrames(page, { frames: 1, stepsPerFrame: 1, size: 128 });
+  const after = await state(page);
+  report.textures = { first: before.textures, before: texturesBefore, after: after.textures };
+  assert.equal(after.textures, texturesBefore, 'aucune texture laissée par cinq exports');
+  report.hidden = await page.evaluate(() => document.hidden);
+  report.dispose = await page.evaluate(async () => {
+    const core = window.__FLAME_CORE__;
+    const result = core.exportFrames({ frames: 30, stepsPerFrame: 2, size: 256, onFrame: (_, i) => { if (i === 2) core.dispose(); } }).then(() => 'fini', (error) => `${error.name} : ${error.message}`);
+    const message = await result;
+    core.dispose();
+    return { message, running: core.isRunning };
+  });
+  assert.match(report.dispose.message, /AbortError/);
+  assert.equal(report.dispose.running, false);
+  check('Pas d’outils et de sorts joués sur l’horloge d’export ; aucune texture laissée ; destruction pendant un export sans erreur');
+  report.gpuErrors = await page.evaluate(() => window.c79GpuErrors ?? []);
+  assert.deepEqual(report.gpuErrors, []);
+  await page.close();
+}
+/** Playwright screenshots are RGB or RGBA 8 bits. */
+function decodeOpaque(buffer) {
+  if (buffer[25] === 6) return decodePng(buffer);
+  assert.deepEqual([buffer[24], buffer[25]], [8, 2]);
+  const width = buffer.readUInt32BE(16), height = buffer.readUInt32BE(20), data = [];
+  for (let at = 8; at < buffer.length;) { const length = buffer.readUInt32BE(at); if (buffer.toString('latin1', at + 4, at + 8) === 'IDAT') data.push(buffer.subarray(at + 8, at + 8 + length)); at += 12 + length; }
+  const raw = inflateSync(Buffer.concat(data)), stride = width * 3, rgb = new Uint8Array(stride * height), pixels = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= 3 ? rgb[y * stride + x - 3] : 0, b = y > 0 ? rgb[(y - 1) * stride + x] : 0, c = x >= 3 && y > 0 ? rgb[(y - 1) * stride + x - 3] : 0;
+      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+      rgb[y * stride + x] = raw[y * (stride + 1) + 1 + x] + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter];
+    }
+  }
+  for (let i = 0; i < width * height; i += 1) { pixels.set(rgb.subarray(i * 3, i * 3 + 3), i * 4); pixels[i * 4 + 3] = 255; }
+  return { width, height, pixels };
+}
+
+try {
+  browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,1000'] });
+  report.browser = browser.version();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
+  if (PART === 'studio') await studio(context); else await core(context);
+  assert.deepEqual(report.errors, []);
+  report.pass = true;
+} catch (error) {
+  report.pass = false;
+  report.failure = String(error.stack ?? error);
+  process.exitCode = 1;
+} finally {
+  report.finishedAt = new Date().toISOString();
+  report.host.uptimeAfter = execFileSync('uptime', { encoding: 'utf8' }).trim();
+  await save();
+  await browser?.close();
+  release();
+}
+console.log(`[C79 ${PART}] ${report.pass ? 'PASS' : 'ÉCHEC'} ${report.failure ?? ''}`);

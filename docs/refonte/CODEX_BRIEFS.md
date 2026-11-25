@@ -2695,3 +2695,64 @@ exportées, les références, le journal.
 extérieur, amplitude nulle) ; les 72 images à profil désactivé comparées au
 parent immédiat du lot ; nouvelles références pour les recettes réglées ;
 paires avant/après.
+
+## Lot C81 — Combustion limitée par l'oxygène, suie de zone riche
+
+**Autorisation, 26 novembre 2026.** L'utilisateur envoie comme référence la
+vidéo de JangaFX « EmberGen 2 Physically Based Combustion R&D »
+(`https://youtu.be/cwTGnOiBN9A`, 22 s, publiée le 2 septembre 2026), sous-titrée
+« Soot & Oxygen Modelling ». Huit images extraites sont rangées sous
+`artifacts/refonte/reference-embergen2/` (hors dépôt, pour comparaison
+seulement, jamais publiées ni copiées dans le produit).
+
+**Ce que montre la référence.** Des flammes en nappes plissées et déchirées,
+pas un volume plein : la lumière vient de la frontière entre le combustible et
+l'air. Des voiles de suie sombres devant le cœur brillant. Un petit feu jaune
+vif, un grand feu plus haut, plus orange et plus sombre. Aucun halo, des bords
+nets. La description donne l'échelle : 364,5 millions de voxels actifs, 3 à
+5 images par seconde sur une RTX 6000, capture accélérée. Flame Lab simule
+0,5 à 4 millions de voxels en temps réel : on vise la structure, pas la finesse.
+
+**Prérequis.** C76 fusionné. Ce lot passe avant C80, qui touche le même noyau.
+
+**Constat.** Le noyau `react` brûle le combustible partout où il est chaud :
+le volume entier s'allume d'un bloc. La suie est produite en proportion de ce
+qui brûle, et son oxydation est coupée par un seuil de combustible
+(`sootOxidationFuelCut`) qui tient lieu d'oxygène.
+
+**Proposition.**
+- **Un déficit d'oxygène `D`** entre 0 (air frais) et 1 (air épuisé), rangé
+  dans le canal `w` des textures de vitesse, qui vaut 0 partout aujourd'hui.
+  Aucune texture ni passe ajoutée. Zéro vaut « air frais » : l'état initial,
+  les bords ouverts et les lectures hors domaine sont justes sans code de plus.
+  `D` est transporté par l'advection existante de la vitesse et conservé par la
+  projection, y compris sur le chemin de l'obstacle mobile de C74.
+- **Combustion bornée par l'air** : ce qui brûle en un pas ne dépasse pas
+  l'oxygène disponible, `(1 − D) / demande`, et augmente `D` d'autant. Le
+  retard d'un pas entre la réaction, qui lit `D`, et la passe de vitesse, qui
+  le met à jour, est admis et reproduit dans le miroir CPU.
+- **Suie de zone riche** : la suie se forme dans le gaz chaud, riche en
+  combustible et pauvre en oxygène, et s'oxyde selon l'oxygène disponible et
+  la chaleur, à la place du seuil de combustible quand le modèle est actif.
+- **Réglages** : demande d'oxygène (0 = modèle éteint, graphe TSL et image
+  d'aujourd'hui), mélange de sous-maille, formation de suie. Neutres par
+  défaut ; activés recette par recette après jugement sur images.
+
+**Ce qu'on attend à l'image.** Un cœur riche plus sombre, une flamme qui brûle
+sur son pourtour et se plisse, un Brasier plus haut et plus fumeux qu'une
+Torche, un feu qui s'étouffe dans un lieu clos (Couloir).
+
+**Fichiers.** `src/core/sim/combustion.ts`, `src/core/sim/FlameSolver.ts`
+(réaction, advection de la vitesse, projection, remise à zéro),
+`src/core/presets.ts`, `src/core/persistence/sceneDocument.ts` pour les
+bornes, `src/app/parameters.ts` si un réglage est exposé, les tests du cœur,
+`scripts/rust/export.mjs` et les empreintes exportées, les références, le
+journal.
+
+**Preuve.** Miroir CPU et tests : l'oxygène consommé égale la demande fois le
+combustible brûlé ; la combustion ne dépasse jamais l'oxygène disponible ;
+`D` reste dans [0, 1] ; une parcelle en boîte fermée s'éteint, une parcelle
+ventilée brûle. Modèle éteint : `recipes:check` 6/6 sur deux passages et même
+nombre de passes par pas. Coût GPU avant et après. Paires avant/après placées
+à côté de la planche de référence. Nouvelles références pour les recettes
+activées.

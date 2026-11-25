@@ -188,7 +188,7 @@
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
         "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started",
-        "C75-C80": "briefs of 2026-11-25 (image and use, inspired by EmberGen: fire-lit smoke and faded domain edges, sub-voxel sharpness, embers, five simple controls, looping flipbook, less geometric sources); each lot moves to integratedLots when merged"
+        "C75-C81": "briefs of 2026-11-25 (image and use, inspired by EmberGen: fire-lit smoke and faded domain edges, sub-voxel sharpness, embers, five simple controls, looping flipbook, less geometric sources) and brief C81 of 2026-11-26 (oxygen-limited combustion and fuel-rich soot, after the JangaFX reference video sent by the user); each lot moves to integratedLots when merged"
       },
       "knownIssues": [
         {

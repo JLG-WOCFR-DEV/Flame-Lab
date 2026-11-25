@@ -14,8 +14,12 @@ export const json = (value) => JSON.stringify(value, null, 2) + '\n';
 const command = (file, args) => execFileSync(file, args, { cwd: ROOT, encoding: 'utf8', timeout: 30000 }).trim();
 const status = () => JSON.parse(command('portly', ['status', '--json']));
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const PROJECT = `Flame ${basename(ROOT)}`, SERVER = `${PROJECT}/recipes`;
-const SERVER_COMMAND = 'node scripts/recipes/serve.mjs';
+// FLAME_LOT names the Portly project and the Vite cache when the checkout directory
+// is not the lot name (generated worktree paths). Default: the directory name.
+const LOT = process.env.FLAME_LOT ?? basename(ROOT);
+assert.match(LOT, /^[\w-]+$/, 'FLAME_LOT : lettres, chiffres, tirets.');
+const PROJECT = `Flame ${LOT}`, SERVER = `${PROJECT}/recipes`;
+const SERVER_COMMAND = LOT === basename(ROOT) ? 'node scripts/recipes/serve.mjs' : `node scripts/recipes/serve.mjs ${LOT}`;
 
 async function sourceHashes() {
   const files = command('git', ['ls-files', 'src', 'crates/flame-core', 'crates/flame-wasm', 'scripts/recipes', 'core.html', 'vite.config.ts', 'package-lock.json']).split('\n').filter(Boolean);

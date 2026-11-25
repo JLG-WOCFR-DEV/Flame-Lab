@@ -6,11 +6,13 @@ import {PRESETS as ALL_PRESETS} from '../../src/core/presets.ts';
 import {TSL_ONLY_PRESETS} from '../../src/core/engine/select.ts';
 // C52: TSL-only recipes stay out of the wasm parity exports.
 const PRESETS=ALL_PRESETS.filter(p=>!TSL_ONLY_PRESETS.has(p.id));
-import {DEFAULT_RENDER,sampleEmission,henyeyGreenstein,blackbodyLutCoordinate,blackbodyRadiance,emissionIntensity,blueIntensity} from '../../src/core/render/flameShading.ts';
+import {DEFAULT_RENDER as TSL_RENDER,frozenRenderParams,sampleEmission,henyeyGreenstein,blackbodyLutCoordinate,blackbodyRadiance,emissionIntensity,blueIntensity} from '../../src/core/render/flameShading.ts';
 import {TemporalHistory,resolveTemporalSample} from '../../src/core/render/temporalBlend.ts';
 import {buildOccupancy,dilateOccupancy,cellExitDistance,skippedSamples,cellVisible} from '../../src/core/render/emptySpace.ts';
+// C75: fixtures carry the frozen Rust contract; TSL-only keys never reach Rust.
+const DEFAULT_RENDER=frozenRenderParams(TSL_RENDER);
 const hashes={};for(const file of ['FlameCore.ts','render/FlameVolumeRenderer.ts','render/flameShading.ts','render/emptySpace.ts','render/temporalBlend.ts','render/TemporalVolumeNode.ts'])hashes[file]=createHash('sha256').update(readFileSync(new URL('../../src/core/'+file,import.meta.url))).digest('hex');
-const emission=[];for(const preset of PRESETS){const p={...DEFAULT_RENDER,...preset.render};for(const h of [-1,0,0.55,0.9,1.6,4,10])for(const s of [0,0.05,0.5])emission.push({params:p,heat:h,soot:s,reaction:3,expected:sampleEmission(h,s,3,p),coordinate:blackbodyLutCoordinate(h,p),radiance:blackbodyRadiance(h,p),intensity:emissionIntensity(h,s,p),blue:blueIntensity(3,s,p)});}
+const emission=[];for(const preset of PRESETS){const p=frozenRenderParams({...DEFAULT_RENDER,...preset.render});for(const h of [-1,0,0.55,0.9,1.6,4,10])for(const s of [0,0.05,0.5])emission.push({params:p,heat:h,soot:s,reaction:3,expected:sampleEmission(h,s,3,p),coordinate:blackbodyLutCoordinate(h,p),radiance:blackbodyRadiance(h,p),intensity:emissionIntensity(h,s,p),blue:blueIntensity(3,s,p)});}
 const phases=[-1,-0.3,0,0.7,1].flatMap(c=>[-0.95,0,0.35,0.95].map(g=>({c,g,expected:henyeyGreenstein(c,g)})));
 const temporal=[];for(const blend of [0,0.2,0.8,0.95,1])for(const [current,previous,neighbour] of [[[4,2,0.5,0.2],[8,4,1,0.6],[10,10,10,1]],[[2,4,6,0.3],[100,-100,50,1],[3,3,7,0.4]],[[0,0,0,0],[10,8,1,1],[0,0,0,0]]]){const taps=Array.from({length:9},()=>[...current]);taps[8]=neighbour;temporal.push({current,previous,taps,blend,expected:resolveTemporalSample(current,previous,taps,blend)});}
 const state=new TemporalHistory([-0.5,0,-0.5],[1,2,1]),identity=()=>new THREE.Matrix4().elements;

@@ -7,6 +7,10 @@
  *   σ_t      = sootExtinction · soot,  σ_a = (1 − albedo) · σ_t,  σ_s = albedo · σ_t
  *   emission = B · (σ_a + gasGlow)              (Kirchhoff: thick soot → radiance B)
  *   blue     = blueColour · blueStrength · reaction · (1 − smoothstep(0, blueSootCut, soot))
+ *
+ * C75, both neutral by default (fireGlow 0, edgeFade 0 give the image of before):
+ *   glow     = tint · fireGlow · G · σ_s      G: mean emission around the sample (light volume, G channel)
+ *   fade     = Π ramp(distance to an open face)   applied to σ_t and to every source term
  */
 import {
   BLACKBODY_TEMPERATURE_MAX_K,
@@ -14,6 +18,7 @@ import {
   blackbodyChromaticityRec709,
 } from '../../shared/blackbody.ts';
 import { smoothstep } from '../sim/combustion.ts';
+import type { BoundaryFlags } from '../sim/multigrid.ts';
 
 export const SHADING_MODEL_ID = 'flame-core-soot-blackbody-blue-v1' as const;
 
@@ -63,6 +68,14 @@ export interface FlameRenderParams {
   bloomStrength: number;
   bloomRadius: number;
   bloomThreshold: number;
+  /** C75: gain of the fire glow scattered by smoke; 0 restores the image of before. */
+  fireGlow: number;
+  /** C75: reach of the glow gather, in fine cells. */
+  fireGlowRadius: number;
+  /** C75: render-only fade of the visual density toward open domain faces; 0 = off. */
+  edgeFade: 0 | 1;
+  /** C75: width of the side fade in fine cells; the top fade is EDGE_FADE_TOP_SCALE times deeper. */
+  edgeFadeCells: number;
 }
 
 export const DEFAULT_RENDER: FlameRenderParams = {
@@ -92,7 +105,26 @@ export const DEFAULT_RENDER: FlameRenderParams = {
   bloomStrength: 0.6,
   bloomRadius: 0.45,
   bloomThreshold: 0.6,
+  fireGlow: 0,
+  fireGlowRadius: 8,
+  edgeFade: 0,
+  edgeFadeCells: 8,
 };
+
+/**
+ * Keys added after the Rust/wasm freeze (25 November 2026). The Rust contract
+ * (crates/flame-core/src/render/params.rs) refuses unknown fields, so the
+ * exports toward Rust carry `frozenRenderParams()` and these stay TSL only.
+ */
+export const TSL_ONLY_RENDER_KEYS = ['fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells'] as const;
+export type TslOnlyRenderKey = typeof TSL_ONLY_RENDER_KEYS[number];
+
+/** Projection on the frozen Rust contract: a copy without the TSL-only keys. */
+export function frozenRenderParams<T extends Partial<FlameRenderParams>>(params: T): Omit<T, TslOnlyRenderKey> {
+  const out: Record<string, unknown> = { ...params };
+  for (const key of TSL_ONLY_RENDER_KEYS) delete out[key];
+  return out as Omit<T, TslOnlyRenderKey>;
+}
 
 /** Normalised coordinate of the shared blackbody LUT for a heat value. */
 export function blackbodyLutCoordinate(heat: number, params: Pick<FlameRenderParams, 'kelvinBase' | 'kelvinPerHeat'>): number {
@@ -138,4 +170,132 @@ export function sampleEmission(
 export function henyeyGreenstein(cosTheta: number, g: number): number {
   const denominator = 1 + g * g - 2 * g * cosTheta;
   return (1 - g * g) / (4 * Math.PI * denominator ** 1.5);
+}
+
+// ---------------------------------------------------------------------------
+// C75 — fire glow in smoke. Mirror of the gather in the light-volume pass.
+
+/** Heat whose display colour tints the glow: the bright body of a flame. */
+export const FIRE_GLOW_TINT_HEAT = 1.8;
+/** Radial samples per direction. */
+export const FIRE_GLOW_SHELLS = 3;
+/** Stored glow ceiling (half-float light volume). */
+export const FIRE_GLOW_MAX = 60000;
+
+export interface FireGlowTap {
+  /** Unit direction; the set is point-symmetric. */
+  readonly direction: readonly [number, number, number];
+  /** Sample distances as fractions of the radius, increasing. */
+  readonly fractions: readonly number[];
+  /** Weight of each sample of this direction; all taps sum to 1. */
+  readonly weight: number;
+}
+
+/**
+ * Fixed symmetric neighbourhood: the 26 directions of the Lebedev rule of
+ * order 7 (6 faces 1/21, 12 edges 4/105, 8 corners 9/280), three samples
+ * each. The radial phase depends on the direction class, so the 78 samples
+ * sit on nine distinct radii instead of three shells.
+ */
+export const FIRE_GLOW_TAPS: readonly FireGlowTap[] = (() => {
+  const taps: FireGlowTap[] = [];
+  const lebedev = [0, 1 / 21, 4 / 105, 9 / 280];
+  for (let z = -1; z <= 1; z += 1) for (let y = -1; y <= 1; y += 1) for (let x = -1; x <= 1; x += 1) {
+    const order = Math.abs(x) + Math.abs(y) + Math.abs(z);
+    if (order === 0) continue;
+    const length = Math.sqrt(order);
+    taps.push({
+      direction: [x / length, y / length, z / length],
+      fractions: Array.from({ length: FIRE_GLOW_SHELLS }, (_, k) => (k + 1 - (order - 1) / 3) / FIRE_GLOW_SHELLS),
+      weight: lebedev[order] / FIRE_GLOW_SHELLS,
+    });
+  }
+  return taps;
+})();
+
+/** One sample of the fields at a position in fine cells; `inside` is false out of the domain. */
+export interface FireGlowSample { heat: number; soot: number; solid: number; inside: boolean }
+
+/**
+ * Mean emission seen from `origin` (fine cells) within `fireGlowRadius` cells.
+ * Out-of-domain samples count as zero. Solids are checked along the path of
+ * every contribution: at each sample and at the midpoint before it.
+ */
+export function fireGlowGather(
+  sample: (position: readonly [number, number, number]) => FireGlowSample,
+  origin: readonly [number, number, number],
+  params: FlameRenderParams,
+): number {
+  if (!(params.fireGlow > 0)) return 0;
+  const radius = params.fireGlowRadius;
+  let glow = 0;
+  for (const tap of FIRE_GLOW_TAPS) {
+    let visibility = 1, previous = 0;
+    for (const fraction of tap.fractions) {
+      const at = (f: number): [number, number, number] => [
+        origin[0] + tap.direction[0] * radius * f, origin[1] + tap.direction[1] * radius * f, origin[2] + tap.direction[2] * radius * f,
+      ];
+      const midway = sample(at((previous + fraction) / 2));
+      if (midway.inside) visibility *= 1 - Math.min(1, Math.max(0, midway.solid));
+      const s = sample(at(fraction));
+      if (s.inside) {
+        visibility *= 1 - Math.min(1, Math.max(0, s.solid));
+        glow += tap.weight * visibility * emissionIntensity(s.heat, s.soot, params);
+      }
+      previous = fraction;
+    }
+  }
+  return Math.min(glow, FIRE_GLOW_MAX);
+}
+
+/** Linear RGB tint of the glow: the recipe's display colour at FIRE_GLOW_TINT_HEAT. */
+export function fireGlowTint(params: Pick<FlameRenderParams, 'kelvinBase' | 'kelvinPerHeat'>): readonly [number, number, number] {
+  const kelvin = BLACKBODY_TEMPERATURE_MIN_K
+    + blackbodyLutCoordinate(FIRE_GLOW_TINT_HEAT, params) * (BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K);
+  return blackbodyChromaticityRec709(kelvin);
+}
+
+/** Source radiance (per metre) added by the glow at a sample of the raymarch. */
+export function fireGlowSource(glow: number, soot: number, params: FlameRenderParams): [number, number, number] {
+  if (!(params.fireGlow > 0)) return [0, 0, 0];
+  const tint = fireGlowTint(params);
+  const scale = params.fireGlow * glow * params.sootExtinction * Math.max(soot, 0) * params.smokeAlbedo;
+  return [tint[0] * scale, tint[1] * scale, tint[2] * scale];
+}
+
+// ---------------------------------------------------------------------------
+// C75 — edge fade. Mirror of the visual-density fade of the raymarch and of
+// the light march. Render only: the simulation is untouched.
+
+/** The top fade is twice as deep as the side fade (cells), like the C48 sponge. */
+export const EDGE_FADE_TOP_SCALE = 2;
+export type EdgeFace = 'top' | 'x-' | 'x+' | 'z-' | 'z+';
+
+/**
+ * Multiplier of the visual density at `position` (fine cells, 0 … dims).
+ * A face fades only when the recipe opens it (`topOpen`, `sidesOpen`) and its
+ * boundary cell is not solid: `blocked(face)` is the solid mask in the first
+ * cell layer behind the face, at the projection of the position (a walled
+ * face, like the sides of the corridor, never fades). The floor never fades.
+ */
+export function edgeFadeFactor(
+  position: readonly [number, number, number],
+  dims: readonly [number, number, number],
+  boundary: BoundaryFlags,
+  params: Pick<FlameRenderParams, 'edgeFade' | 'edgeFadeCells'>,
+  blocked: (face: EdgeFace) => number = () => 0,
+): number {
+  if (params.edgeFade !== 1 || !(params.edgeFadeCells > 0)) return 1;
+  const width = params.edgeFadeCells;
+  const face = (name: EdgeFace, distance: number, reach: number, open: number): number => {
+    if (!(open > 0.5) || !(distance < reach)) return 1;
+    const ramp = smoothstep(0, reach, distance);
+    const solid = Math.min(1, Math.max(0, blocked(name)));
+    return ramp + (1 - ramp) * solid;
+  };
+  return face('top', dims[1] - position[1], width * EDGE_FADE_TOP_SCALE, boundary.topOpen)
+    * face('x-', position[0], width, boundary.sidesOpen)
+    * face('x+', dims[0] - position[0], width, boundary.sidesOpen)
+    * face('z-', position[2], width, boundary.sidesOpen)
+    * face('z+', dims[2] - position[2], width, boundary.sidesOpen);
 }

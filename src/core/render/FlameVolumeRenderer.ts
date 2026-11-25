@@ -2,12 +2,15 @@
  * Flame Core v2 volume renderer.
  *
  *  - Light volume (compute, half resolution): transmittance toward the key
- *    light through soot and obstacles, once per frame. The raymarch reads one
- *    filtered texel per step instead of marching shadow rays per sample.
+ *    light through soot and obstacles (R), once per frame. The raymarch reads
+ *    one filtered texel per step instead of marching shadow rays per sample.
+ *    C75: fire glow (G), the mean emission of a fixed symmetric neighbourhood,
+ *    gathered in the same pass; B and A stay free.
  *  - Raymarch (fragment, own pass at `renderScale`): emission from the
  *    blackbody LUT and the reaction rate (blue zone), soot extinction,
  *    single scattering of the key light, ambient; analytic per-step
- *    integration; ray clipped by the scene depth; early exit.
+ *    integration; ray clipped by the scene depth; early exit. C75: fire glow
+ *    scattered by smoke, visual density faded toward the open domain faces.
  *  - Temporal resolve: linear HDR + opacity, 3×3 neighbourhood clamp.
  *  - Composition: scene · (1 − α) + resolved volume, bloom, ACES output.
  *
@@ -36,6 +39,7 @@ import {
   perspectiveDepthToViewZ,
   max,
   min,
+  mix,
   pass,
   positionWorld,
   pow,
@@ -54,7 +58,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
-import { DEFAULT_RENDER, type FlameRenderParams } from './flameShading.ts';
+import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_MAX, FIRE_GLOW_TAPS, fireGlowTint, type FlameRenderParams } from './flameShading.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
   maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
@@ -98,7 +102,11 @@ export class FlameVolumeRenderer {
   private readonly bloomPass: Node;
   private readonly u: Record<UniformKey, Node> & {
     frame: Node; time: Node; boxMin: Node; boxSize: Node; cameraForward: Node; raySteps: Node;
+    /** C75: linear RGB tint of the fire glow, from the recipe's colour temperature (CPU). */
+    fireGlowTint: Node;
   };
+  /** kelvinBase and kelvinPerHeat of the current tint: recomputed only when they change. */
+  private readonly tintKelvin: [number, number] = [NaN, NaN];
   /** Scene depth (view z) behind the current fragment, wired into the raymarch. */
   private readonly sceneViewZ: Node;
   private frame = 0;
@@ -158,6 +166,7 @@ export class FlameVolumeRenderer {
       boxSize: uniform(bounds.size),
       cameraForward: uniform(new THREE.Vector3(0, 0, -1)),
       raySteps: uniform(p.raySteps, 'int'),
+      fireGlowTint: uniform(new THREE.Vector3(1, 1, 1)),
     };
 
     // The scene pass comes first: the raymarch clips rays by its depth.
@@ -238,6 +247,11 @@ export class FlameVolumeRenderer {
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
     this.u.frame.value = this.jitterFrozen ? 0 : this.frame++ % 4096;
     this.u.time.value = time;
+    if (p.kelvinBase !== this.tintKelvin[0] || p.kelvinPerHeat !== this.tintKelvin[1]) {
+      this.tintKelvin[0] = p.kelvinBase; this.tintKelvin[1] = p.kelvinPerHeat;
+      const tint = fireGlowTint(p);
+      this.u.fireGlowTint.value.set(tint[0], tint[1], tint[2]);
+    }
     // The fixed 3×3×3 halo cannot cover larger displacement. Fall back to
     // the original march (and no occupancy dispatches) for those look edits.
     this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(p.detailAmplitude) ? 1 : 0;
@@ -289,10 +303,35 @@ export class FlameVolumeRenderer {
     return min(tMax.x, min(tMax.y, tMax.z)).max(0);
   }
 
+  /**
+   * C75 fade of the visual density toward the open faces, at a box coordinate.
+   * A face fades when the solver opens it and its boundary cell is not solid
+   * (one extra solid-mask read, only inside the band). The floor never fades.
+   * Mirror: edgeFadeFactor. Callers test the `edgeFade` switch first.
+   */
+  private edgeFadeAt(uvw: Node): Node {
+    const solver = this.solver, dims = solver.grid.dims;
+    const fade = float(1).toVar();
+    const face = (distance: Node, reach: Node, open: Node, boundaryUvw: Node) => {
+      If(open.greaterThan(0.5).and(distance.lessThan(reach)), () => {
+        const solid = texture3D(solver.solidMask, boundaryUvw, 0).r.clamp(0, 1);
+        fade.mulAssign(mix(smoothstep(0, reach, distance), float(1), solid));
+      });
+    };
+    const side = this.u.edgeFadeCells, { topOpen, sidesOpen } = solver.uniforms;
+    face(float(1).sub(uvw.y).mul(dims[1]), side.mul(EDGE_FADE_TOP_SCALE), topOpen, vec3(uvw.x, 1 - 0.5 / dims[1], uvw.z));
+    face(uvw.x.mul(dims[0]), side, sidesOpen, vec3(0.5 / dims[0], uvw.y, uvw.z));
+    face(float(1).sub(uvw.x).mul(dims[0]), side, sidesOpen, vec3(1 - 0.5 / dims[0], uvw.y, uvw.z));
+    face(uvw.z.mul(dims[2]), side, sidesOpen, vec3(uvw.x, uvw.y, 0.5 / dims[2]));
+    face(float(1).sub(uvw.z).mul(dims[2]), side, sidesOpen, vec3(uvw.x, uvw.y, 1 - 0.5 / dims[2]));
+    return fade;
+  }
+
   private buildLightPass(): Node {
     const dims = this.lightDims;
     const solver = this.solver;
     const steps = this.params.lightSteps;
+    const fine = solver.grid.dims;
     return Fn(() => {
       const index = instanceIndex;
       const c = ivec3(int(index.mod(dims[0])), int(index.div(dims[0]).mod(dims[1])), int(index.div(dims[0] * dims[1])));
@@ -305,11 +344,37 @@ export class FlameVolumeRenderer {
       for (let i = 0; i < steps; i += 1) {
         const position = origin.add(direction.mul(ds.mul(i + 0.5)));
         const sampleUvw = position.sub(this.u.boxMin).div(this.u.boxSize);
-        const soot = texture3D(solver.scalars, sampleUvw, 0).z;
+        const soot = texture3D(solver.scalars, sampleUvw, 0).z.toVar();
         const solid = texture3D(solver.solidMask, sampleUvw, 0).r;
+        // C75: the shadow sees the same faded density as the raymarch (solids are not faded).
+        If(this.u.edgeFade.greaterThan(0.5), () => { soot.mulAssign(this.edgeFadeAt(sampleUvw)); });
         depth.addAssign(soot.mul(this.u.sootExtinction).add(solid.mul(60)).mul(ds));
       }
-      textureStore(this.lightVolume, c, vec4(exp(depth.negate()), 0, 0, 1)).toWriteOnly();
+      // C75 fire glow (mirror: fireGlowGather): weighted mean of the emission over a
+      // fixed symmetric neighbourhood. No history; skipped entirely when the gain is 0.
+      const glow = float(0).toVar();
+      If(this.u.fireGlow.greaterThan(0), () => {
+        const u = this.u;
+        for (const tap of FIRE_GLOW_TAPS) {
+          const visibility = float(1).toVar();
+          let previous = 0;
+          for (const fraction of tap.fractions) {
+            const at = (f: number) => uvw.add(vec3(tap.direction[0] * f / fine[0], tap.direction[1] * f / fine[1], tap.direction[2] * f / fine[2]).mul(u.fireGlowRadius));
+            // A midpoint outside the box reads the clamped edge; the sample after it is outside too and counts zero.
+            visibility.mulAssign(float(1).sub(texture3D(solver.solidMask, at((previous + fraction) / 2), 0).r.clamp(0, 1)));
+            const position: Node = at(fraction);
+            visibility.mulAssign(float(1).sub(texture3D(solver.solidMask, position, 0).r.clamp(0, 1)));
+            const inside = min(position.x, min(position.y, position.z)).greaterThanEqual(0)
+              .and(max(position.x, max(position.y, position.z)).lessThanEqual(1));
+            const s = texture3D(solver.scalars, position, 0);
+            const emission = u.exposure.mul(pow(s.y.sub(u.heatFloor).max(0), u.emissionGamma))
+              .mul(u.sootExtinction.mul(s.z.max(0)).mul(float(1).sub(u.smokeAlbedo)).add(u.gasGlow));
+            glow.addAssign(select(inside, emission.mul(visibility).mul(tap.weight), float(0)));
+            previous = fraction;
+          }
+        }
+      });
+      textureStore(this.lightVolume, c, vec4(exp(depth.negate()), glow.min(FIRE_GLOW_MAX), 0, 1)).toWriteOnly();
     })().compute(dims[0] * dims[1] * dims[2]).setName('core/light-volume');
   }
 
@@ -406,13 +471,24 @@ export class FlameVolumeRenderer {
 
         const lut = u.kelvinBase.add(heat.max(0).mul(u.kelvinPerHeat)).sub(BLACKBODY_TEMPERATURE_MIN_K).div(kelvinRange).clamp(0, 1);
         const chroma = texture(this.blackbodyLut, vec2(lut, 0.5)).rgb;
-        const sigmaT = u.sootExtinction.mul(soot);
+        const sigmaT = u.sootExtinction.mul(soot).toVar();
         const radianceB = u.exposure.mul(pow(heat.sub(u.heatFloor).max(0), u.emissionGamma));
         const intensity = radianceB.mul(sigmaT.mul(float(1).sub(u.smokeAlbedo)).add(u.gasGlow));
         const blue = u.blueColor.mul(u.blueStrength.mul(reaction).mul(float(1).sub(smoothstep(0, u.blueSootCut, soot))));
-        const lightT = texture3D(this.lightVolume, uvw, 0).r;
+        const light = texture3D(this.lightVolume, uvw, 0);
+        const lightT = light.r;
         const scatter = u.lightColor.mul(lightT.mul(phase)).add(u.ambientColor).mul(sigmaT.mul(u.smokeAlbedo));
-        const source = chroma.mul(intensity).add(blue).add(scatter);
+        const source = chroma.mul(intensity).add(blue).add(scatter).toVar();
+        // C75: fire glow scattered by smoke (mirror: fireGlowSource). Gain 0 leaves the source untouched.
+        If(u.fireGlow.greaterThan(0), () => {
+          source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(u.smokeAlbedo)));
+        });
+        // C75: every term is linear in the visual density, so fading σ_t and the source fades the medium.
+        If(u.edgeFade.greaterThan(0.5), () => {
+          const fade = this.edgeFadeAt(uvw);
+          sigmaT.mulAssign(fade);
+          source.mulAssign(fade);
+        });
         const stepT = exp(sigmaT.mul(ds).negate());
         // ∫ T·S over the step for constant S: S·(1 − e^(−σ·ds))/σ, → S·ds as σ → 0.
         const weight = select(sigmaT.greaterThan(1e-4), float(1).sub(stepT).div(sigmaT), ds);

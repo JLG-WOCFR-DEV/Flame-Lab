@@ -41,6 +41,12 @@ const CABIN_TIMES = arg('cabin-times', '20,60,90').split(',').map(Number);
 const RECIPES = arg('recipes', 'bois,cabane,palette').split(',');
 
 await mkdir(OUT, { recursive: true });
+// The lock's listener (flame-server-guard.mjs) has no error handler on its sockets: a
+// campaign that probes the lock and hangs up resets one. That reset is not ours to fail on.
+process.on('uncaughtException', (error) => {
+  if (error?.code === 'ECONNRESET' && error.syscall === 'read') { console.log('[C77] sonde du verrou interrompue (ECONNRESET), ignorée'); return; }
+  throw error;
+});
 let release;
 while (!release) {
   try { release = await acquireCampaignLock('braises C77'); }

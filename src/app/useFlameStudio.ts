@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { getPreset, type PresetId } from '../core/presets.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
@@ -11,6 +11,7 @@ import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
 import { parametersFromScene, readStudioScene, sceneWithParameter } from './sceneState.ts';
+import { sceneWithSimplePatch, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
@@ -54,6 +55,7 @@ export function useFlameStudio() {
   const [grimoireOpen, setGrimoireOpen] = useState(false);
   const [grimoireNotice, setGrimoireNotice] = useState('');
   const values = parametersFromScene(sceneDocument);
+  const simplePositions = useMemo(() => simpleControlPositions(sceneDocument), [sceneDocument]);
   const [hud, setHud] = useState<{ fps: number; suggestedTier: GridTier | null }>({ fps: 0, suggestedTier: null });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const coreRef = useRef<FlameEngine | null>(null);
@@ -61,7 +63,6 @@ export function useFlameStudio() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const cameraWatchRef = useRef<ReturnType<typeof watchSceneCamera> | null>(null);
   const preparingRef = useRef(true);
-  const expertTrigger = useRef<HTMLButtonElement>(null);
   const preset = getPreset(presetId);
   const ready = phase === 'ready';
   const audio = useStudioAudio(ready);
@@ -311,6 +312,14 @@ export function useFlameStudio() {
     const bounded = applyParameter(core, descriptor, value);
     commitDocument(sceneWithParameter(documentRef.current, descriptor, bounded));
   };
+  const changeSimpleControl = (id: SimpleControlId, value: number) => {
+    const core = coreRef.current;
+    if (!core || !ready || preparingRef.current) return;
+    const document = documentRef.current;
+    const patch = simpleControlPatch(document.preset, id, value);
+    core.applyOverrides(patch);
+    commitDocument(sceneWithSimplePatch(document, patch));
+  };
   const closeExpert = () => setExpertOpen(false);
 
   const openExpert = () => setExpertOpen(true);
@@ -325,5 +334,5 @@ export function useFlameStudio() {
     return documentRef.current;
   };
   return { grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectPreset, selectTool, changeParameter, closeExpert, openExpert, retry };
+    snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions, changeSimpleControl, closeExpert, openExpert, retry };
 }

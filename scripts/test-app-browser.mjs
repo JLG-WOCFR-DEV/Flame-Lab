@@ -31,6 +31,15 @@ await page.addInitScript(() => {
   };
 });
 const ready = () => page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready');
+const recipeTrigger = page.locator('button[aria-controls="recipes-catalogue"]');
+const selectRecipe = async (label) => {
+  await recipeTrigger.click();
+  await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: label, exact: true }).click();
+  await ready();
+};
+const settings = page.getByRole('button', { name: 'Réglages', exact: true });
+const expert = page.getByRole('button', { name: 'Expert', exact: true });
+const openExpert = async () => { await settings.click(); await expert.click(); };
 try {
   await page.goto(`${base}?preset=bois&tier=M`);
   await page.bringToFront();
@@ -54,10 +63,9 @@ try {
   });
   for (const label of ['Bougie', 'Torche', 'Brasier', 'Lance-flammes', 'Fumée', 'Feu de bois']) {
     await page.evaluate(() => { window.appEvents = []; });
-    await page.getByRole('button', { name: label, exact: true }).click();
-    await ready();
+    await selectRecipe(label);
     assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setPreset', 'warmup', 'warmed', 'start', 'stop', 'start']);
-    assert.equal(await page.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.ok((await recipeTrigger.innerText()).includes(label));
   }
   report.checks.push('Six recipes: stop → setPreset → warmup → start, then stop → decor → start before ready');
   for (const tier of ['S', 'M']) {
@@ -98,7 +106,7 @@ try {
   report.checks.push('Seven shortcuts, world picking, held pointer, release aim, keyboard aiming and Space');
   // Recipe defaults come from the live core, so retuned recipes do not break the reset check.
   const recipeDefaults = await page.evaluate(() => ({ buoyancy: window.__FLAME_CORE__.flow.buoyancy, burnRate: window.__FLAME_CORE__.combustion.burnRate }));
-  await page.getByRole('button', { name: 'Expert', exact: true }).click();
+  await openExpert();
   // The C32 drawer chunk loads on demand, including with a fresh worktree cache.
   await page.getByRole('group', { name: 'Groupes de paramètres', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), true);
@@ -120,7 +128,8 @@ try {
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.burnRate), recipeDefaults.burnRate);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), false);
-  assert.equal(await page.getByRole('button', { name: 'Expert', exact: true }).evaluate((button) => button === document.activeElement), true);
+  assert.equal(await expert.evaluate((button) => button === document.activeElement), true);
+  await page.keyboard.press('Escape');
   report.checks.push('All Expert setters, reset, modal Escape and restored focus');
   await page.keyboard.press('1');
   await page.screenshot({ path: resolve(out, 'desktop-1280x900.png') });
@@ -130,13 +139,11 @@ try {
   await more.click();
   await page.getByRole('button', { name: 'Gaz 7', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: 'Autres outils : Gaz sélectionné' }).getAttribute('aria-expanded'), 'false');
-  await page.getByRole('button', { name: 'Fumée', exact: true }).click();
-  await ready();
-  await page.getByRole('button', { name: 'Feu de bois', exact: true }).click();
-  await ready();
+  await selectRecipe('Fumée');
+  await selectRecipe('Feu de bois');
   await page.keyboard.press('1');
   await page.screenshot({ path: resolve(out, 'mobile-375x812.png') });
-  await page.getByRole('button', { name: 'Expert', exact: true }).click();
+  await openExpert();
   const rect = await page.locator('dialog').boundingBox();
   assert.ok(rect.x >= 0 && rect.x + rect.width <= 375 && rect.y + rect.height <= 812);
   await page.screenshot({ path: resolve(out, 'mobile-expert-375x812.png') });
@@ -149,7 +156,8 @@ try {
   assert.equal(await page.evaluate(() => Boolean(window.__FLAME_CORE__)), false);
   report.checks.push('pagehide: device disposed and debug reference removed');
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-  await ready();
+  // A stale ready render can survive until React starts the asynchronous restore.
+  await page.waitForFunction(() => window.__FLAME_CORE__ && document.querySelector('.studio')?.dataset.phase === 'ready');
   assert.equal(await page.evaluate(() => window.appDeviceCounts.live), 1);
   assert.equal(await page.evaluate(() => window.appDeviceCounts.peak), 1);
   report.checks.push('BFCache pageshow: a single new device, no overlapping lifetime');

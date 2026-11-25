@@ -14,7 +14,7 @@ export function ExpertDrawer({ open, disabled, values, onChange, onClose, onRese
   const [group, setGroup] = useState<ParameterDescriptor['group']>('Combustion');
   return <dialog ref={dialog} id="expert-drawer" className="expert-drawer" aria-labelledby="expert-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
-    <header className="expert-header"><div><h2 id="expert-title">Réglages Expert</h2><p>Façonnez l’effet visuel.</p></div>
+    <header className="expert-header"><h2 id="expert-title">Réglages Expert</h2>
       <button type="button" className="icon-button" aria-label="Fermer les réglages Expert" onClick={onClose} autoFocus><Icon name="close" /></button>
     </header>
     <div className="parameter-groups" role="group" aria-label="Groupes de paramètres">
@@ -31,7 +31,7 @@ export function ExpertDrawer({ open, disabled, values, onChange, onClose, onRese
         </div>;
       })}
     </fieldset></div>
-    <footer className="expert-footer"><p>Les réglages s’appliquent à la recette courante. La qualité de rendu reste adaptative.</p>
+    <footer className="expert-footer">
       <button type="button" className="reset-button" disabled={disabled} onClick={onReset}><Icon name="reset" size={16} />Réinitialiser la recette</button>
     </footer>
   </dialog>;

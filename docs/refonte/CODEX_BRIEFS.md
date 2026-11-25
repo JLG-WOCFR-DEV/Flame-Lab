@@ -2641,6 +2641,11 @@ clé nouvelle dans le document de scène.
 monotonie) ; contrôles navigateur du studio ; accessibilité ; `recipes:check`
 6/6 sur deux passages.
 
+**Résultat.** Les cinq curseurs et leur réinitialisation sont en tête du panneau
+Réglages, devant le tiroir Expert. Les deux passages `recipes:check` valident
+6/6 recettes, avec 72 images identiques aux références par passage.
+[Journal et preuves](journal/C78.md).
+
 ## Lot C79 — Planche d'images en boucle
 
 **Prérequis.** Aucun.

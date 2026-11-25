@@ -1,0 +1,24 @@
+/* C79 sheet box, and room for a fifth button in the action bar. */
+.studio .scene-actions { width: min(440px, calc(100% - 36px)); }
+.scene-actions .action-bar svg { flex-shrink: 0; }
+.scene-actions .action-bar button { flex: 1 1 auto; }
+.sheet-dialog { color: var(--text); background: #171619; border: 1px solid var(--border); border-radius: 14px; width: min(340px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 0; }
+.sheet-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.sheet-dialog .expert-header { padding-bottom: 12px; }
+.sheet-body { display: flex; flex-direction: column; gap: 14px; padding: 0 20px 20px; }
+.sheet-body p { margin: 0; color: var(--muted); font-size: 12px; }
+.sheet-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sheet-choice > span { font-size: 13px; }
+.sheet-choice > div { display: flex; gap: 4px; }
+.sheet-choice button { min-width: 56px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; }
+.sheet-create { background: var(--accent-soft); color: var(--accent); }
+.sheet-progress { display: flex; flex-direction: column; gap: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sheet-progress progress { width: 100%; height: 8px; appearance: none; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: var(--studio-bg); }
+.sheet-progress progress::-webkit-progress-bar { background: var(--studio-bg); }
+.sheet-progress progress::-webkit-progress-value { background: var(--accent); }
+.sheet-progress progress::-moz-progress-bar { background: var(--accent); }
+@media (max-width: 640px) {
+  .scene-actions .action-bar { flex-wrap: nowrap; }
+  .scene-actions .action-bar svg { display: none; }
+  .scene-actions .action-bar button { padding: 0 5px; }
+}

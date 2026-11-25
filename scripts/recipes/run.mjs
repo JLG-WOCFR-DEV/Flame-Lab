@@ -48,7 +48,10 @@ Les deux commandes : --port 5277 ; --from <capture-complète> pour analyse hors 
 npm run recipes:check -- --self-test : tests CPU de l'oracle, sans serveur.
 node scripts/recipes/run.mjs capture : captures de calibration uniquement (aucun verdict).
 Baseline = 3 passages × 6 recettes ; check = 1 passage. Serveur Portly arrêté en finally.
-Le contrôle C25 doit ÉCHOUER (code 1) ; le rapport doit signaler croissance tardive et plafond.`);
+Le contrôle C25 doit ÉCHOUER (code 1) ; le rapport doit signaler croissance tardive et plafond.
+Hors verdict (C75) : node scripts/recipes/look.mjs <spec.json> --out <dossier> rend des variantes de rendu
+sur un même champ figé (images, coût GPU par passe, séquences) ; node scripts/recipes/sheet.mjs en fait une
+planche PNG ; node scripts/recipes/sharpness.mjs mesure netteté et scintillement de ces captures.`);
     return;
   }
   if (opts['self-test']) {

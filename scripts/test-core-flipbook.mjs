@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inflateSync, crc32 } from 'node:zlib';
 import * as THREE from 'three/webgpu';
-import { acesFilmic, createSheetAssembler, encodePixel, loopOverlap, loopWeight, planSheet, sheetLayout, srgbDecode, srgbEncode, visualAlpha }
+import { SHEET_STEPS_PER_SECOND, acesFilmic, createSheetAssembler, encodePixel, loopOverlap, loopWeight, planSheet, sheetLayout, srgbDecode, srgbEncode, unpadRows, visualAlpha }
   from '../src/core/persistence/flipbook.ts';
+import { SHEET_FRAME_MARGIN, fitBoxView, viewAxes } from '../src/core/persistence/sheetFraming.ts';
 import { encodePng } from '../src/core/persistence/png.ts';
 import { captureSheet, sheetImageSize } from '../src/core/persistence/captureSheet.ts';
-import { FlameCore } from '../src/core/FlameCore.ts';
+import { FlameCore, SIMULATION_DT } from '../src/core/FlameCore.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 
 const solid = (size, pixel) => Float32Array.from({ length: size * size * 4 }, (_, i) => pixel[i % 4]);
@@ -40,6 +41,59 @@ test('plan: whole steps, real playback rate, loop captures', () => {
   assert.equal(planSheet(16, 512, 2, false).captures, 16);
   assert.deepEqual([loopOverlap(1, true), loopOverlap(2, true), loopOverlap(16, false), loopOverlap(64, true)], [0, 1, 0, 16]);
   for (const seconds of [0, -1, NaN, Infinity]) assert.throws(() => planSheet(16, 8, seconds, true), RangeError);
+  // The rate belongs to the core's fixed clock, not to the caller.
+  assert.equal(SHEET_STEPS_PER_SECOND, 1 / SIMULATION_DT);
+  assert.equal(planSheet.length, 4);
+  const short = planSheet(36, 256, 1, true);
+  assert.deepEqual([short.stepsPerImage, short.seconds, short.advancedSeconds], [2, 1.2, 1.5]);
+});
+
+test('readback rows: padding to 256 bytes removed row by row (width 17), packed input kept', () => {
+  const width = 17, height = 17, row = width * 4, stride = 128; // 272 bytes → 512 bytes per row
+  const padded = new Float32Array((height - 1) * stride + row).fill(-1);
+  for (let y = 0; y < height; y += 1) for (let i = 0; i < row; i += 1) padded[y * stride + i] = y * 1000 + i;
+  assert.equal(padded.length, 2116);
+  const packed = unpadRows(padded, width, height);
+  assert.equal(packed.length, 1156);
+  for (let y = 0; y < height; y += 1) for (let i = 0; i < row; i += 1) assert.equal(packed[y * row + i], y * 1000 + i);
+  const full = new Float32Array(height * stride);
+  full.set(padded);
+  assert.deepEqual(unpadRows(full, width, height), packed, 'a padded last row is accepted too');
+  const aligned = new Float32Array(16 * 16 * 4);
+  assert.equal(unpadRows(aligned, 16, 16), aligned, 'aligned rows (256 and 512 px) pass unchanged');
+  assert.equal(unpadRows(new Float32Array(68), 17, 1).length, 68);
+  assert.throws(() => unpadRows(new Float32Array(2000), width, height), /Lecture GPU/);
+});
+
+test('framing « Feu entier »: same direction, whole box in the square with its margin, tight, near and far around it', () => {
+  const box = [[-0.9, 0, -0.45], [0.9, 1.8, 0.45]];
+  for (const [position, target] of [[[1.78, 0.92, 2.25], [0, 0.66, 0]], [[0, 0.5, 6], [0, 0.5, 0]], [[0.2, 9, 0.1], [0, 0, 0]], [[0, 5, 0], [0, 0, 0]]]) {
+    const forward = target.map((v, i) => v - position[i]);
+    const view = { position, forward, fov: 40, near: 0.009, far: 108 };
+    const fit = fitBoxView(view, ...box);
+    const axes = viewAxes(forward), f = axes.forward;
+    fit.forward.forEach((v, i) => assert.ok(Math.abs(v - f[i]) < 1e-12, 'direction kept'));
+    const slope = Math.tan(20 * Math.PI / 180);
+    let widest = 0;
+    for (let corner = 0; corner < 8; corner += 1) {
+      const p = [0, 1, 2].map((a) => box[(corner >> a) & 1][a] - fit.position[a]);
+      const along = (v) => p[0] * v[0] + p[1] * v[1] + p[2] * v[2];
+      const z = along(f);
+      assert.ok(z > fit.near && z < fit.far, 'corner between near and far');
+      const extent = Math.max(Math.abs(along(axes.right)), Math.abs(along(axes.up))) / (z * slope);
+      assert.ok(extent <= 1 - SHEET_FRAME_MARGIN + 1e-9, `corner outside: ${extent}`);
+      widest = Math.max(widest, extent);
+    }
+    assert.ok(Math.abs(widest - (1 - SHEET_FRAME_MARGIN)) < 1e-9, 'tight: one corner on the margin');
+    // Centred on the box: its centre lies on the view axis.
+    const centre = [0, 0.9, 0].map((v, i) => v - fit.position[i]);
+    const off = Math.hypot(...[axes.right, axes.up].map((v) => centre[0] * v[0] + centre[1] * v[1] + centre[2] * v[2]));
+    assert.ok(off < 1e-9);
+  }
+  for (const bad of [{ fov: 0 }, { fov: 180 }, { fov: NaN }, { forward: [0, 0, 0] }, { position: [Infinity, 0, 0] }]) {
+    assert.throws(() => fitBoxView({ position: [0, 0, 5], forward: [0, 0, -1], fov: 40, near: 0.01, far: 100, ...bad }, ...box), RangeError);
+  }
+  assert.throws(() => fitBoxView({ position: [0, 0, 5], forward: [0, 0, -1], fov: 40, near: 0.01, far: 100 }, [0, 0, 0], [1, 0, 1]), RangeError);
 });
 
 test('order: image k lands in its cell, row by row, without a loop', () => {
@@ -191,17 +245,21 @@ function harness({ running = true, paused = false, readExport } = {}) {
   const volume = {
     active: 0,
     beginExport(size) { this.active += 1; log.push(`begin:${size}`); },
-    renderExport(time) { log.push(`render:${time}`); },
+    views: [],
+    renderExport(time, view) { this.views.push(view); log.push(`render:${time}`); },
     readExport: readExport ?? (async () => new Float32Array(16)),
     endExport() { if (this.active > 0) { this.active = 0; log.push('end'); } },
     resetSequence() {},
   };
-  const solver = { simulationTime: 0, step(dt) { this.simulationTime = Math.round((this.simulationTime + dt) * 60) / 60; log.push('step'); }, reset() { log.push('reset'); }, clearNow() {} };
+  const solver = { simulationTime: 0, pressureCycles: 2, bounds: { min: new THREE.Vector3(-0.9, 0, -0.45), size: new THREE.Vector3(1.8, 1.8, 0.9) },
+    step(dt) { this.simulationTime = Math.round((this.simulationTime + dt) * 60) / 60; log.push('step'); }, reset() { log.push('reset'); }, clearNow() {} };
   const core = Object.assign(Object.create(FlameCore.prototype), {
     renderer: { setAnimationLoop: (callback) => { log.push(callback ? 'loop' : 'no-loop'); } },
+    camera: (() => { const c = new THREE.PerspectiveCamera(40, 1.4, 0.009, 108); c.position.set(1.78, 0.92, 2.25); c.lookAt(0, 0.66, 0); return c; })(),
+    controls: { target: new THREE.Vector3(0, 0.66, 0), update() {} },
     volume, solver, running, paused, disposed: false, warming: false, accumulator: 0.01, qualityState: { tier: 'M' }, spellBook: { reset() {} },
     advanceTools() { log.push('tools'); },
-    renderVolume() { log.push('ordinary'); }, updateFireLight() {}, controls: { update() {} }, releaseResources() { log.push('released'); },
+    renderVolume() { log.push('ordinary'); }, updateFireLight() {}, releaseResources() { log.push('released'); },
   });
   return { core, log, volume, solver };
 }
@@ -258,6 +316,62 @@ test('export clock: cancellation, failed readback and refused values restore the
   }
 });
 
+test('export clock: device loss cancels a pending readback (hidden tab, no answer) and refuses later exports', async () => {
+  const lost = harness({ readExport: () => new Promise(() => {}) });
+  const steps = [];
+  const pending = lost.core.exportFrames(request({ onSteps: (n) => steps.push(n) }));
+  await new Promise((r) => setTimeout(r, 20));
+  const notified = [];
+  lost.core.handleDeviceLost('injecté', (message) => notified.push(message));
+  await assert.rejects(pending, /GPU a été perdu/);
+  assert.deepEqual(notified, ['injecté']);
+  assert.deepEqual(steps, [1, 2], 'the steps of the first image were run');
+  assert.equal(lost.volume.active, 0, 'export target released');
+  assert.equal(lost.core.exportRun, null);
+  assert.equal(lost.core.isRunning, false, 'a lost device is not restarted');
+  await assert.rejects(lost.core.exportFrames(request()), /GPU a été perdu/);
+});
+
+test('export clock: view, quality and pressure cycles frozen; edits during the export kept for afterwards; framing', async () => {
+  const { core, volume, solver } = harness();
+  const cycles = [];
+  solver.step = function (dt) { cycles.push(this.pressureCycles); this.simulationTime += dt; };
+  await core.exportFrames(request({ frames: 3, framing: 'view', onFrame: (_, index) => {
+    if (index !== 0) return;
+    core.camera.position.set(9, 9, 9); core.camera.fov = 70; core.camera.lookAt(0, 0, 0);
+    solver.pressureCycles = 1;
+  } }));
+  assert.equal(volume.views.length, 3);
+  for (const view of volume.views) assert.deepEqual(view, volume.views[0], 'same export view for every image');
+  assert.deepEqual(volume.views[0].position, [1.78, 0.92, 2.25]);
+  assert.equal(volume.views[0].fov, 40);
+  assert.deepEqual(cycles, [2, 2, 2, 2, 2, 2], 'pressure cycles of the export');
+  assert.equal(solver.pressureCycles, 1, 'the new choice is kept for the interactive loop');
+  assert.equal(core.camera.fov, 70, 'the studio camera is never moved back');
+  const fit = harness();
+  await fit.core.exportFrames(request({ frames: 1, framing: 'fit' }));
+  const [view] = fit.volume.views;
+  assert.ok(Math.hypot(...view.position.map((v, i) => v - [1.78, 0.92, 2.25][i])) > 0.1, 'fit moves the export camera');
+  assert.deepEqual(fit.core.camera.position.toArray(), [1.78, 0.92, 2.25], 'not the studio camera');
+  const firstPerson = harness();
+  firstPerson.core.view = {};
+  await firstPerson.core.exportFrames(request({ frames: 1, framing: 'fit' }));
+  assert.deepEqual(firstPerson.volume.views[0].position, [1.78, 0.92, 2.25], 'first person keeps its view');
+  await assert.rejects(harness().core.exportFrames(request({ framing: 'tout' })), RangeError);
+});
+
+test('export clock: cancelled during the first readback, the executed steps are reported', async () => {
+  let release;
+  const { core } = harness({ readExport: () => new Promise((resolve) => { release = resolve; }) });
+  const controller = new AbortController(), steps = [];
+  const pending = core.exportFrames(request({ stepsPerFrame: 8, signal: controller.signal, onSteps: (n) => steps.push(n) }));
+  await new Promise((r) => setTimeout(r, 20));
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(steps.at(-1), 8);
+  release(new Float32Array(16));
+});
+
 test('export clock: one at a time; start, stop, photo, reset and dispose during an export', async () => {
   const { core, log } = harness();
   let nested;
@@ -300,8 +414,25 @@ test('captureSheet: plan to frames, progress, PNG; clear refusal without an expo
   const head = Buffer.from(await blob.arrayBuffer());
   assert.deepEqual([head.readUInt32BE(16), head.readUInt32BE(20)], [plan.layout.width, plan.layout.height]);
   await assert.rejects(captureSheet({}, { count: 16, seconds: 1, loop: false }), /pas disponible/);
+  // Framing defaults to the whole fire; steps are passed through.
+  let seen;
+  await captureSheet({ exportFrames: async (r) => { seen = r; r.onSteps?.(3); for (let i = 0; i < r.frames; i += 1) r.onFrame(solid(r.size, [0, 0, 0, 0]), i); } },
+    { count: 16, seconds: 1, loop: false, onSteps: (n) => { seen.steps = n; } });
+  assert.deepEqual([seen.framing, seen.steps], ['fit', 3]);
+  // Page left (or cancelled) while the PNG is compressed: no sheet comes out.
+  const late = new AbortController();
+  await assert.rejects(captureSheet({ exportFrames: async (r) => { for (let i = 0; i < r.frames; i += 1) r.onFrame(solid(r.size, [0, 0, 0, 0]), i); queueMicrotask(() => late.abort()); } },
+    { count: 16, seconds: 1, loop: false, signal: late.signal }), { name: 'AbortError' });
   const abort = new AbortController();
   await assert.rejects(captureSheet({ exportFrames: async () => abort.abort() }, { count: 16, seconds: 1, loop: false, signal: abort.signal }), { name: 'AbortError' });
+});
+
+test('sheet messages: steps actually run, also when cancelled during the first read', async () => {
+  const { sheetOutcome } = await import('../src/app/sheetMessages.ts');
+  assert.equal(sheetOutcome('cancelled', 0), 'Planche annulée.');
+  assert.equal(sheetOutcome('cancelled', 8), 'Planche annulée. Le feu a avancé de 0,1 s.');
+  assert.equal(sheetOutcome('done', 90, 'Planche téléchargée : 6 × 6 images, 1,2 s de lecture.'), 'Planche téléchargée : 6 × 6 images, 1,2 s de lecture. Le feu a avancé de 1,5 s.');
+  assert.equal(sheetOutcome('failed', 0, 'Erreur.'), 'Erreur.');
 });
 
 // --- Renderer seam ------------------------------------------------------------
@@ -337,4 +468,44 @@ test('renderer: ordinary image and export share one HDR sum; export target alloc
     FlameVolumeRenderer.prototype.hdrBeforeHalo = shared;
     solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
   }
+});
+
+test('renderer: look and quality frozen during an export, light pass rebuilt only at its end; padded readback packed', async () => {
+  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture() };
+  const width = 17, stride = 128;
+  const padded = new Float32Array(16 * stride + width * 4);
+  for (let y = 0; y < 17; y += 1) for (let i = 0; i < width * 4; i += 1) padded[y * stride + i] = y + i / 1000;
+  const asked = [];
+  const renderer = { readRenderTargetPixelsAsync: async (target, x, y, w, h) => { asked.push([target.width, x, y, w, h]); return padded; } };
+  const volume = new FlameVolumeRenderer({ renderer, solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
+  try {
+    volume.beginExport(17);
+    const frozen = structuredClone(volume.exportSettings);
+    const light = volume.lightComputePass;
+    volume.setParams({ raySteps: 48, lightSteps: 4, bloomStrength: 0 });
+    assert.deepEqual(volume.exportSettings, frozen, 'the export keeps its look and quality');
+    assert.equal(volume.params.raySteps, 48, 'the edit is kept for the interactive loop');
+    assert.equal(volume.lightComputePass, light, 'light pass of the export kept');
+    const pixels = await volume.readExport();
+    assert.deepEqual(asked, [[17, 0, 0, 17, 17]]);
+    assert.equal(pixels.length, 17 * 17 * 4);
+    for (let y = 0; y < 17; y += 1) assert.equal(pixels[y * width * 4], y, `row ${y}`);
+    volume.endExport();
+    assert.notEqual(volume.lightComputePass, light, 'rebuilt once the export ends');
+    assert.equal(volume.exportSettings, null);
+  } finally { volume.dispose(); solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose(); }
+});
+
+test('renderer seam: an optional extra radiance joins the shared HDR sum of both the ordinary image and the export', () => {
+  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture() };
+  const extraRadiance = THREE.TSL.vec3(0.1, 0.2, 0.3);
+  const volume = new FlameVolumeRenderer({ renderer: {}, solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), extraRadiance });
+  try {
+    assert.equal(volume.extraRadiance, extraRadiance, 'one node, built once by the caller');
+    assert.notEqual(volume.bloomPass.inputNode, volume.temporalPass, 'the halo reads the sum, not the bare volume');
+  } finally { volume.dispose(); solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose(); }
 });

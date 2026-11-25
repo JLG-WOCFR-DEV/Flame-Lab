@@ -98,8 +98,13 @@ export interface FrameExportRequest {
   frames: number;
   stepsPerFrame: number;
   size: number;
+  /** 'fit': the whole simulation box in the square, current direction; 'view' (default): the current view. */
+  framing?: 'fit' | 'view';
   signal?: AbortSignal;
+  /** Packed rows: exactly size × size × 4 floats. */
   onFrame: (pixels: Float32Array, index: number) => void;
+  /** Simulated steps run so far by this export, called after every step (also before a cancellation). */
+  onSteps?: (steps: number) => void;
 }
 
 export interface FlameEngine {

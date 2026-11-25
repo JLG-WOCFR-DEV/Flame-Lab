@@ -39,6 +39,8 @@ export interface SheetPlan {
 export const MAX_SHEET_COUNT = 64;
 export const MAX_SHEET_SIZE = 512;
 export const MAX_SHEET_STEPS = 60;
+/** Simulated steps per second of the core's fixed clock (1 / SIMULATION_DT). */
+export const SHEET_STEPS_PER_SECOND = 60;
 
 function integer(value: number, min: number, max: number, label: string): void {
   if (!Number.isInteger(value) || value < min || value > max) throw new RangeError(`Planche : ${label} hors bornes [${min}, ${max}].`);
@@ -58,7 +60,8 @@ export function loopOverlap(count: number, loop: boolean): number {
   return loop && count > 1 ? Math.max(1, Math.round(count / 4)) : 0;
 }
 
-export function planSheet(count: number, size: number, seconds: number, loop: boolean, stepsPerSecond = 60): SheetPlan {
+export function planSheet(count: number, size: number, seconds: number, loop: boolean): SheetPlan {
+  const stepsPerSecond = SHEET_STEPS_PER_SECOND;
   const layout = sheetLayout(count, size);
   if (!Number.isFinite(seconds) || seconds <= 0) throw new RangeError('Planche : durée invalide.');
   const stepsPerImage = Math.min(MAX_SHEET_STEPS, Math.max(1, Math.round(seconds * stepsPerSecond / count)));
@@ -175,6 +178,23 @@ export function createSheetAssembler(plan: SheetPlan, exposure = 1): SheetAssemb
       return pixels;
     },
   };
+}
+
+/**
+ * GPU readbacks pad every row but the last to 256 bytes. Returns the rows
+ * packed (`width × height × channels` floats), or the same array when no row
+ * is padded. Throws when the length matches neither layout.
+ */
+export function unpadRows(data: Float32Array, width: number, height: number, channels = 4): Float32Array {
+  const row = width * channels;
+  const stride = Math.ceil(row * 4 / 256) * 256 / 4;
+  if (data.length === row * height && (stride === row || height === 1)) return data;
+  if (data.length !== (height - 1) * stride + row && data.length !== height * stride) {
+    throw new RangeError(`Lecture GPU : ${data.length} valeurs pour ${width} × ${height}.`);
+  }
+  const packed = new Float32Array(row * height);
+  for (let y = 0; y < height; y += 1) packed.set(data.subarray(y * stride, y * stride + row), y * row);
+  return packed;
 }
 
 function clamp01(value: number): number { return value > 0 ? (value < 1 ? value : 1) : 0; }

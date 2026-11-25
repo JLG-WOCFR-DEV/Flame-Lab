@@ -2720,39 +2720,70 @@ le volume entier s'allume d'un bloc. La suie est produite en proportion de ce
 qui brûle, et son oxydation est coupée par un seuil de combustible
 (`sootOxidationFuelCut`) qui tient lieu d'oxygène.
 
-**Proposition.**
-- **Un déficit d'oxygène `D`** entre 0 (air frais) et 1 (air épuisé), rangé
-  dans le canal `w` des textures de vitesse, qui vaut 0 partout aujourd'hui.
-  Aucune texture ni passe ajoutée. Zéro vaut « air frais » : l'état initial,
-  les bords ouverts et les lectures hors domaine sont justes sans code de plus.
-  `D` est transporté par l'advection existante de la vitesse et conservé par la
-  projection, y compris sur le chemin de l'obstacle mobile de C74.
-- **Combustion bornée par l'air** : ce qui brûle en un pas ne dépasse pas
-  l'oxygène disponible, `(1 − D) / demande`, et augmente `D` d'autant. Le
-  retard d'un pas entre la réaction, qui lit `D`, et la passe de vitesse, qui
-  le met à jour, est admis et reproduit dans le miroir CPU.
-- **Suie de zone riche** : la suie se forme dans le gaz chaud, riche en
-  combustible et pauvre en oxygène, et s'oxyde selon l'oxygène disponible et
-  la chaleur, à la place du seuil de combustible quand le modèle est actif.
-- **Réglages** : demande d'oxygène (0 = modèle éteint, graphe TSL et image
-  d'aujourd'hui), mélange de sous-maille, formation de suie. Neutres par
-  défaut ; activés recette par recette après jugement sur images.
+**Proposition, corrigée après la relecture d'Astra du 26 novembre.**
+- **Un déficit d'oxygène `D`** entre 0 (air frais) et 1 (air épuisé), conservé
+  d'un pas à l'autre dans le canal `w` des textures de vitesse, qui vaut 0
+  partout aujourd'hui. Aucune texture ni passe ajoutée.
+- **Même parcelle pour brûler et pour débiter l'oxygène.** `D` est transporté
+  pendant l'advection des **scalaires**, vers `scalB.w` (l'ancien taux de
+  réaction qui s'y trouvait est ignoré, la réaction le recalcule) ; avec
+  MacCormack, `scalB.w` est recopié dans `scalC.w` sans correction. La réaction
+  et la passe de vitesse lisent ce même déficit stocké : pas de retard d'un pas,
+  pas de combustion au-delà de l'air disponible.
+- **Frontières.** Le hors-domaine répète le bord : l'air frais vient du masque
+  `enteredFromOutside`, déjà utilisé pour les scalaires. Au sol et aux faces
+  fermées, le bord est prolongé. Près des solides, l'interpolation ne mêle pas
+  les texels de mur : donneurs fluides renormalisés, repli sur la cellule de
+  départ. La projection recopie `velB.w` tel quel, sur les deux chemins de C74.
+- **Équations par pas**, dans l'ordre, pour une demande `q > 0` (`B` et `P` par
+  pas, `R` par seconde) :
+  1. `Dₐ` = déficit transporté, borné à [0, 1], 0 à l'entrée ouverte.
+  2. Brosses, trempe et bois comme aujourd'hui ; `g` = porte d'allumage,
+     `A = 1 − Dₐ`.
+  3. `B = min(F × (1 − exp(−burnRate × g × dt)), A / q)` ; `F₁ = F − B` ;
+     `H₁ = H + heatRelease × B` ; `D₁ = min(1, Dₐ + q × B)` ; `R = B / dt`.
+  4. Suie de zone riche, prise sur le combustible restant :
+     `P = F₁ × (1 − exp(−formation × g × D₁ × dt))` ; `F₂ = F₁ − P` ;
+     `S₁ = S + sootYield × P`. Ni chaleur ni réaction bleue pour cette part.
+  5. Refroidissement inchangé ; la suie s'oxyde selon `(1 − D₁)` et la porte de
+     chaleur existante, à la place du seuil de combustible.
+  6. Les scalaires sont écrits avec `R` ; la passe de vitesse écrit
+     `velB.w = clamp(Dₐ + q × dt × R, 0, 1)` depuis le même `scalB.w`.
+- **Réglages** : demande d'oxygène `q` (0 = modèle éteint) et formation de
+  suie. Pas de mélange de sous-maille au premier essai : le transport diffuse
+  déjà. La variante est **choisie en TypeScript** : à demande nulle, les graphes
+  historiques sont construits tels quels. Le solveur est créé avant
+  `setCombustion` et les surcharges de scène arrivent après : le passage
+  `0 → positif → 0` est traité, avec une règle écrite de remise à zéro de `D`.
+- **Avant de coder, un témoin de rendu seul** : à champ et caméra fixes, après
+  C76, comparer halo coupé, exposition, `gasGlow` et extinction. Ce qui relève
+  du contraste se règle là ; C81 doit montrer une différence dans le **champ
+  de réaction** (cœur riche, pourtour alimenté, reprise après ventilation).
 
 **Ce qu'on attend à l'image.** Un cœur riche plus sombre, une flamme qui brûle
 sur son pourtour et se plisse, un Brasier plus haut et plus fumeux qu'une
-Torche, un feu qui s'étouffe dans un lieu clos (Couloir).
+Torche, un feu qui s'étouffe dans une boîte fermée. La suie chaude émet
+aussi : le voile sombre attendu est une couche refroidie devant une zone plus
+brillante, pas simplement davantage de suie.
 
 **Fichiers.** `src/core/sim/combustion.ts`, `src/core/sim/FlameSolver.ts`
-(réaction, advection de la vitesse, projection, remise à zéro),
+(advection des scalaires, MacCormack, réaction, passe de vitesse, projection,
+remise à zéro), `src/core/FlameCore.ts` pour le choix de la variante,
 `src/core/presets.ts`, `src/core/persistence/sceneDocument.ts` pour les
 bornes, `src/app/parameters.ts` si un réglage est exposé, les tests du cœur,
-`scripts/rust/export.mjs` et les empreintes exportées, les références, le
-journal.
+`scripts/rust/export.mjs`, `scripts/s1/export-reference.mjs` et la façade wasm
+(les clés neuves sont projetées hors du contrat gelé), les empreintes exportées,
+les références, le journal.
 
 **Preuve.** Miroir CPU et tests : l'oxygène consommé égale la demande fois le
-combustible brûlé ; la combustion ne dépasse jamais l'oxygène disponible ;
-`D` reste dans [0, 1] ; une parcelle en boîte fermée s'éteint, une parcelle
-ventilée brûle. Modèle éteint : `recipes:check` 6/6 sur deux passages et même
-nombre de passes par pas. Coût GPU avant et après. Paires avant/après placées
-à côté de la planche de référence. Nouvelles références pour les recettes
-activées.
+combustible brûlé, y compris avec l'arrondi en demi-précision près de `D = 1` ;
+la combustion ne dépasse jamais l'oxygène de la parcelle qui arrive (cas
+d'Astra : `burnRate` 80, `D` amont 0,9) ; `D` reste dans [0, 1] ; la suie
+formée est bornée par le combustible ; une boîte **fermée et alimentée**
+s'étouffe, le Couloir (deux bouts ouverts) reste ventilé ; une paroi mince et
+les cellules libérées par la palette ne créent pas d'air. Modèle éteint : même
+nombre de passes par pas et **72 images identiques au bit près, sur deux
+passages, contre le parent immédiat du lot**, avant toute nouvelle référence.
+Coût GPU avant et après. Paires avant/après placées à côté de la planche de
+référence, avec une vue du champ de réaction. Nouvelles références pour les
+recettes activées.

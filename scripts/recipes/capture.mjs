@@ -122,7 +122,7 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
     try { release = await acquireCampaignLock('recettes C37'); }
     catch (error) {
       if (!error.message.startsWith('Campagne GPU déjà active')) throw error;
-      console.log(`[recipes] ${error.message} Nouvelle tentative dans 30 s.`); await delay(30000);
+      console.log(`[recipes] ${error.message} Nouvelle tentative dans 5 s.`); await delay(5000);
     }
   }
   const report = { method: METHOD, startedAt: new Date().toISOString(),

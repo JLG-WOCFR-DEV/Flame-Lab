@@ -131,7 +131,7 @@ async function open(context, url) {
         const text = el.textContent;
         if (text && window.c79Texts.at(-1) !== text) window.c79Texts.push(text);
       }
-    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+    }).observe(document, { subtree: true, childList: true, characterData: true });
     window.c79Devices = 0;
     const request = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = async function (...args) {

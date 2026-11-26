@@ -120,6 +120,8 @@ Chrome indiquée dans chaque journal.
 - [C72](refonte/journal/C72.md) — Banc d'images reproductible : séquence de jitter relancée à chaque réinitialisation, 72 images identiques sur sept passages, références refaites sous Chrome 157.
 - [C73](refonte/journal/C73.md) — Sorts en simples boutons, sélecteur de recettes réduit : plus de gestes, un nouveau sort remplace le plus ancien au lieu d'être refusé, recettes et scènes derrière un seul bouton.
 - [C74](refonte/journal/C74.md) — Prototype de développement : brasero 3D, palette mobile à la souris, obstacle analytique TSL et miroirs CPU ; interactions et champs vérifiés dans Chrome/WebGPU. Hors studio et paquet Electron.
+- [C75](refonte/journal/C75.md) — Fumée éclairée par le feu et bords de domaine fondus au rendu, neutres par défaut, réglés dans neuf recettes avec un halo réduit ; références refaites. Moteur TSL seul.
+- [C76](refonte/journal/C76.md) — Netteté sous-voxel de la chaleur et de la suie au rendu, neutre par défaut, gain 1 dans huit recettes et 0,5 au Brasier ; anciennes scènes lues sans lueur, fondu ni netteté ; références refaites. Moteur TSL seul.
 - [C78](refonte/journal/C78.md) — Cinq réglages simples autour des valeurs de chaque recette, avec reprise des ajustements sauvegardés et accès au tiroir Expert.
 - [C79](refonte/journal/C79.md) — Planche d'images en boucle (branche de lot, non fusionnée) : bouton « Planche », horloge d'export qui suspend la boucle, cible RGBA du feu seul (halo compris) bâtie sur la même somme HDR que l'image ordinaire, alpha visuel `max(suie, lumière affichée)`, fondu de boucle en HDR linéaire prémultiplié ; reprise du 26/11 (perte du device, valeurs figées, cadrage « Feu entier ») ; réunie avec C77 dans `t3/integrate-c77-c79-embers` (braises dans la planche, non fusionnée) ; look non jugé.
 
@@ -133,7 +135,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
 - C64 — Festival pyrotechnique : spectacle complet et lecture dans le studio : brief, non lancé.
 - C65 — Essai de three r188dev : journal sur `refonte/C65`, non fusionné ; aucun gain mesuré, reprise à la publication de r188.
-- [C77](refonte/journal/C77.md) — Braises (TSL seul) : particules en ping-pong qui suivent le gaz, dessinées dans une passe HDR dédiée et ajoutées avant le halo par la couture `extraRadiance` ; Cabane et palette activées, Bois dans un commit séparé ; six recettes identiques au bit près à débit nul ; branche du lot, non fusionnée, réunie avec C79 (sans le Bois) dans `t3/integrate-c77-c79-embers`, look non jugé.
+- [C77](refonte/journal/C77.md) — Braises (TSL seul) : particules en ping-pong qui suivent le gaz, dessinées dans une passe HDR dédiée et ajoutées avant le halo par la couture `extraRadiance` ; Cabane et palette activées, Bois dans un commit séparé ; six recettes identiques au bit près à débit nul ; branche du lot, non fusionnée, réunie avec C79 (sans le Bois) dans `t3/integrate-c77-c79-embers` ; braises du Bois activées après C75/C76 dans `t3/integrate-c75-c77-render` (références refaites, Bois seul changé), look non jugé.
 - C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

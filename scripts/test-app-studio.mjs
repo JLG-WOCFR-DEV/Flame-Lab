@@ -174,7 +174,7 @@ try {
 
   await selectRecipe('Feu de bois');
   const recipe = await scene();
-  assert.deepEqual(recipe.render, {}); assert.deepEqual(recipe.flow, {}); assert.equal(recipe.tier, 'M');
+  assert.deepEqual(recipe.render, { fireGlow: 0.25, fireGlowRadius: 14, edgeFade: 1, edgeFadeCells: 10, sharpen: 1 }); assert.deepEqual(recipe.flow, {}); assert.equal(recipe.tier, 'M');
   for (const [width, height] of [[1280, 900], [800, 600], [375, 812]]) {
     await page.setViewportSize({ width, height }); await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

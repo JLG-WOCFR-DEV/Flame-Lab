@@ -7,10 +7,21 @@ import { PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.
 import { GRID_TIERS, type GridTier } from '../sim/gridSpec.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
-import type { FlameRenderParams } from '../render/flameShading.ts';
+import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, type FlameRenderParams, type TslOnlyRenderKey } from '../render/flameShading.ts';
 
 export const SCENE_DOCUMENT_VERSION = 1 as const;
 export const MAX_SCENE_JSON_LENGTH = 16_384;
+
+/**
+ * Render keys added after scene documents existed (C75, C76). A key absent from a
+ * loaded document takes its neutral value (gains at 0, widths at the engine default),
+ * never the recipe value: an old scene keeps its image when a recipe adopts the key.
+ * A new scene carries the recipe's values explicitly (createSceneDocument), so the
+ * saved document reads back the same.
+ */
+export const SCENE_RENDER_NEUTRAL: Readonly<Pick<FlameRenderParams, TslOnlyRenderKey>> = Object.freeze({
+  fireGlow: 0, fireGlowRadius: DEFAULT_RENDER.fireGlowRadius, edgeFade: 0, edgeFadeCells: DEFAULT_RENDER.edgeFadeCells, sharpen: 0,
+});
 
 export interface SceneDocument {
   version: typeof SCENE_DOCUMENT_VERSION;
@@ -58,6 +69,10 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     lightDirection: v(-1, 1, true), lightColor: v(0, 10), ambientColor: v(0, 10),
     // Optional v1 override; documents predating temporal filtering remain valid.
     renderScale: n(0.5, 1), temporalBlend: n(0, 0.95), bloomStrength: n(0, 5), bloomRadius: n(0, 1), bloomThreshold: n(0, 10),
+    // C75, optional v1 overrides, neutral when absent (fireGlow 0, edgeFade 0). TSL only.
+    fireGlow: n(0, 4), fireGlowRadius: n(1, 24), edgeFade: n(0, 1, true), edgeFadeCells: n(1, 32),
+    // C76, optional v1 override, neutral when absent (sharpen 0). TSL only.
+    sharpen: n(0, 2),
   } satisfies ParameterLimits<FlameRenderParams>),
 });
 
@@ -116,19 +131,25 @@ function vector(value: unknown, limit: VectorLimit, path: string): [number, numb
   return out;
 }
 
-function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string): Partial<T> {
+function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, absent: Readonly<Record<string, number>> = {}): Partial<T> {
   const rules = limits as Record<string, Limit>;
   const source = record(value, path, Object.keys(rules));
   const out: Record<string, number | [number, number, number]> = {};
   // Rule order is stable, regardless of the input's property order.
   for (const [key, limit] of Object.entries(rules)) {
-    if (!Object.hasOwn(source, key)) continue;
+    if (!Object.hasOwn(source, key)) {
+      if (Object.hasOwn(absent, key)) out[key] = absent[key];
+      continue;
+    }
     out[key] = limit.kind === 'vec3' ? vector(source[key], limit, `${path}.${key}`) : number(source[key], limit, `${path}.${key}`);
   }
   return out as Partial<T>;
 }
 
-/** Validate unknown input and return a detached, canonical document. Never allocates GPU resources. */
+/**
+ * Validate unknown input and return a detached, canonical document. Never allocates GPU resources.
+ * Canonical: the render keys of SCENE_RENDER_NEUTRAL are always explicit (absent = neutral).
+ */
 export function validateSceneDocument(value: unknown): SceneDocument {
   const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
   const source = record(value, 'document', keys, keys);
@@ -148,15 +169,21 @@ export function validateSceneDocument(value: unknown): SceneDocument {
     version: SCENE_DOCUMENT_VERSION, preset: preset.id,
     combustion: patch<CombustionParams>(source.combustion, SCENE_PARAMETER_LIMITS.combustion, 'combustion'),
     flow: patch<FlowParams>(source.flow, SCENE_PARAMETER_LIMITS.flow, 'flow'),
-    render: patch<FlameRenderParams>(source.render, SCENE_PARAMETER_LIMITS.render, 'render'),
+    render: patch<FlameRenderParams>(source.render, SCENE_PARAMETER_LIMITS.render, 'render', SCENE_RENDER_NEUTRAL),
     camera: { position, target, fov }, tier: source.tier as GridTier,
   };
 }
 
-/** Empty overrides preserve the selected recipe. No GPU/core instance needed. */
+/**
+ * Empty overrides preserve the selected recipe. No GPU/core instance needed.
+ * The keys of SCENE_RENDER_NEUTRAL carry the recipe's values: a saved new scene
+ * reads back with the look it was made with.
+ */
 export function createSceneDocument(preset: PresetId = 'bois', tier: GridTier = 'M'): SceneDocument {
+  const recipe = getPreset(preset);
+  const look = { ...DEFAULT_RENDER, ...recipe.render };
   return validateSceneDocument({ version: SCENE_DOCUMENT_VERSION, preset, tier,
-    combustion: {}, flow: {}, render: {}, camera: getPreset(preset).camera });
+    combustion: {}, flow: {}, render: Object.fromEntries(TSL_ONLY_RENDER_KEYS.map((key) => [key, look[key]])), camera: recipe.camera });
 }
 
 export function parseSceneDocument(json: string): SceneDocument {

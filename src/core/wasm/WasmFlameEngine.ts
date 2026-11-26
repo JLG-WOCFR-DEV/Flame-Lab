@@ -11,7 +11,7 @@ import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from '../
 import type { SolidShape } from '../sim/solids.ts';
 import { getPreset, type FlamePreset, type PresetId, type PropModelId } from '../presets.ts';
 import { BUCHE, type PropModel } from '../props/buche.ts';
-import type { FlameRenderParams } from '../render/flameShading.ts';
+import { frozenRenderParams, type FlameRenderParams } from '../render/flameShading.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
 import { createToolSession, type ToolSession, type ToolSessionInput } from '../tools.ts';
@@ -741,7 +741,9 @@ class CpuVolume {
   params: FlameRenderParams;
   constructor(native: NativeEngine, settings: NativeSettings) { this.native = native; this.params = settings.render; }
   setParams(patch: Partial<FlameRenderParams>) {
-    this.native.set_render_params(JSON.stringify(patch));
-    this.params = { ...this.params, ...patch };
+    // C75/C76 keys are TSL only: the frozen Rust contract refuses them, and every scene document carries them.
+    const frozen = frozenRenderParams(patch);
+    this.native.set_render_params(JSON.stringify(frozen));
+    this.params = { ...this.params, ...frozen };
   }
 }

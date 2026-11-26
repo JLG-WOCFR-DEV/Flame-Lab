@@ -6,6 +6,7 @@ import { join, resolve, basename } from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
+import { tolerateLockProbes } from './lock.mjs';
 import { METHOD, TIMES, VIEWPORT, QUALITY, ENSEMBLE_QUALITY, RECIPES, C25, HIDE_UI, benchUrl } from './config.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
@@ -14,8 +15,12 @@ export const json = (value) => JSON.stringify(value, null, 2) + '\n';
 const command = (file, args) => execFileSync(file, args, { cwd: ROOT, encoding: 'utf8', timeout: 30000 }).trim();
 const status = () => JSON.parse(command('portly', ['status', '--json']));
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const PROJECT = `Flame ${basename(ROOT)}`, SERVER = `${PROJECT}/recipes`;
-const SERVER_COMMAND = 'node scripts/recipes/serve.mjs';
+// FLAME_LOT names the Portly project and the Vite cache when the checkout directory
+// is not the lot name (generated worktree paths). Default: the directory name.
+const LOT = process.env.FLAME_LOT ?? basename(ROOT);
+assert.match(LOT, /^[\w-]+$/, 'FLAME_LOT : lettres, chiffres, tirets.');
+const PROJECT = `Flame ${LOT}`, SERVER = `${PROJECT}/recipes`;
+const SERVER_COMMAND = LOT === basename(ROOT) ? 'node scripts/recipes/serve.mjs' : `node scripts/recipes/serve.mjs ${LOT}`;
 
 async function sourceHashes() {
   const files = command('git', ['ls-files', 'src', 'crates/flame-core', 'crates/flame-wasm', 'scripts/recipes', 'core.html', 'vite.config.ts', 'package-lock.json']).split('\n').filter(Boolean);
@@ -111,12 +116,13 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
   if (members) rounds = members.length;
   const quality = members ? ENSEMBLE_QUALITY : QUALITY;
   await mkdir(out, { recursive: false }); // Refuse existing proofs before acquiring any resource.
+  tolerateLockProbes();
   let release;
   while (!release) {
     try { release = await acquireCampaignLock('recettes C37'); }
     catch (error) {
       if (!error.message.startsWith('Campagne GPU déjà active')) throw error;
-      console.log(`[recipes] ${error.message} Nouvelle tentative dans 30 s.`); await delay(30000);
+      console.log(`[recipes] ${error.message} Nouvelle tentative dans 5 s.`); await delay(5000);
     }
   }
   const report = { method: METHOD, startedAt: new Date().toISOString(),

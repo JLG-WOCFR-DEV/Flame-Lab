@@ -1,6 +1,7 @@
 /** Pure CPU mirrors of the renderer's coarse occupancy and ray traversal.
  * Visual thresholds only; no solver state or GPU access.
  */
+import { sharpenOccupancyScale } from './flameShading.ts';
 export const OCCUPANCY_BLOCK = 4;
 export const SOOT_VISIBILITY_EPSILON = 1e-4;
 export const BLUE_VISIBILITY_EPSILON = 1e-4;
@@ -10,11 +11,13 @@ export const PARALLEL_EPSILON = 1e-8;
 // a cell for trilinear support: a single coarse halo covers up to 7 cells.
 export const MAX_SKIP_DETAIL_AMPLITUDE = 2 * OCCUPANCY_BLOCK - 1;
 type V3 = readonly [number, number, number];
-export interface VisibilityParams { sootExtinction: number; heatFloor: number; blueStrength: number }
+/** `sharpen` (C76, absent = 0): the criterion keeps the margin of the sharpened peak. */
+export interface VisibilityParams { sootExtinction: number; heatFloor: number; blueStrength: number; sharpen?: number }
 
 export function cellVisible(heat: number, soot: number, reaction: number, h: number, p: VisibilityParams): boolean {
-  return Math.max(0, soot) * p.sootExtinction * h > SOOT_VISIBILITY_EPSILON
-    || heat > p.heatFloor || Math.max(0, reaction) * p.blueStrength > BLUE_VISIBILITY_EPSILON;
+  const boost = sharpenOccupancyScale(p.sharpen ?? 0);
+  return Math.max(0, soot) * boost * p.sootExtinction * h > SOOT_VISIBILITY_EPSILON
+    || heat * boost > p.heatFloor || Math.max(0, reaction) * p.blueStrength > BLUE_VISIBILITY_EPSILON;
 }
 export function skipSupportsDetail(amplitude: number): boolean {
   return Number.isFinite(amplitude) && Math.abs(amplitude) <= MAX_SKIP_DETAIL_AMPLITUDE;

@@ -320,11 +320,17 @@ export class FlameVolumeRenderer {
       });
     };
     const side = this.u.edgeFadeCells, { topOpen, sidesOpen } = solver.uniforms;
-    face(float(1).sub(uvw.y).mul(dims[1]), side.mul(EDGE_FADE_TOP_SCALE), topOpen, vec3(uvw.x, 1 - 0.5 / dims[1], uvw.z));
-    face(uvw.x.mul(dims[0]), side, sidesOpen, vec3(0.5 / dims[0], uvw.y, uvw.z));
-    face(float(1).sub(uvw.x).mul(dims[0]), side, sidesOpen, vec3(1 - 0.5 / dims[0], uvw.y, uvw.z));
-    face(uvw.z.mul(dims[2]), side, sidesOpen, vec3(uvw.x, uvw.y, 0.5 / dims[2]));
-    face(float(1).sub(uvw.z).mul(dims[2]), side, sidesOpen, vec3(uvw.x, uvw.y, 1 - 0.5 / dims[2]));
+    const top = float(1).sub(uvw.y).mul(dims[1]);
+    const x0 = uvw.x.mul(dims[0]), x1 = float(1).sub(uvw.x).mul(dims[0]);
+    const z0 = uvw.z.mul(dims[2]), z1 = float(1).sub(uvw.z).mul(dims[2]);
+    // Most samples are far from every face: one test skips the five bands.
+    If(min(top.div(EDGE_FADE_TOP_SCALE), min(min(x0, x1), min(z0, z1))).lessThan(side), () => {
+      face(top, side.mul(EDGE_FADE_TOP_SCALE), topOpen, vec3(uvw.x, 1 - 0.5 / dims[1], uvw.z));
+      face(x0, side, sidesOpen, vec3(0.5 / dims[0], uvw.y, uvw.z));
+      face(x1, side, sidesOpen, vec3(1 - 0.5 / dims[0], uvw.y, uvw.z));
+      face(z0, side, sidesOpen, vec3(uvw.x, uvw.y, 0.5 / dims[2]));
+      face(z1, side, sidesOpen, vec3(uvw.x, uvw.y, 1 - 0.5 / dims[2]));
+    });
     return fade;
   }
 

@@ -2818,3 +2818,73 @@ passages, contre le parent immédiat du lot**, avant toute nouvelle référence.
 Coût GPU avant et après. Paires avant/après placées à côté de la planche de
 référence, avec une vue du champ de réaction. Nouvelles références pour les
 recettes activées.
+
+**Livré (26 novembre).** Mécanisme conforme, **éteint** (`oxygenDemand = 0`
+dans toutes les recettes) : à toutes les demandes essayées, flamme et fumée
+rapetissent, et la boîte fermée ne s'étouffe que sur CPU. Voir
+[journal C81](journal/C81.md). Suite : C81b et C82 ci-dessous.
+
+## Lot C81b — Mélange de sous-maille et transport conservatif de l'oxygène
+
+**Prérequis.** C81 fusionné (`236a27d`), C80 fusionné ; profil d'émission de
+C80 figé des deux côtés de chaque comparaison. Brief proposé par Astra à la
+relecture de C81.
+
+**Pourquoi.** Sans mélange de sous-maille, une parcelle riche ne rencontre
+jamais l'air : la suie ne naît que du cœur et la flamme rapetisse. Le
+transport actuel perd le déficit contre les parois (5 % de l'oxygène consommé
+encore compté au bout de quelques secondes dans le navigateur).
+
+**1. Mélange avec l'air disponible localement.** Pas de relaxation `D → 0`
+pilotée par `curl.w` : dans une boîte uniformément épuisée, un tourbillon
+recréerait de l'oxygène. Sur les six voisins de face :
+`uᵢ = clamp(|curlᵢ| / ωref, 0, 1)`,
+`aᵢⱼ = (1 − exp(−k·dt)) × min(uᵢ, uⱼ) / 6` sur chaque face fluide perméable,
+0 sur une paroi, puis `Dmixᵢ = Dᵢ + Σⱼ aᵢⱼ (Dⱼ − Dᵢ)` sur un même état source.
+Coefficients symétriques : la somme est conservée en enceinte fermée et
+`Σⱼ aᵢⱼ ≤ 1`. Les entrées d'air relèvent du transport aux faces ouvertes.
+Balayer `k = 0, 1, 4 s⁻¹` ; `ωref > 0` fixé d'après le champ de la grille
+testée. Une seule valeur mélangée et transportée écrite dans `scalB.w`
+(accord combustion / débit). Miroir CPU à six voisins ; tests : interface
+riche/fraîche, champ uniforme épuisé en rotation, paroi mince, `k = 0`,
+bornes, somme fermée. Coût des lectures voisines mesuré.
+
+**2. La part brûlée garde sa suie.** `S₁ = S + sootYield × (B + P)`, `P`
+prélevé sur `F − B` seulement ; seul `B` produit chaleur et réaction. Tester
+`formation = 0` pour isoler la part de `B`, puis balayer formation et mélange
+séparément.
+
+**3. Transport conservatif du déficit**, condition pour revendiquer
+l'étouffement au navigateur : flux amont partagé par face sur le seul canal
+`D`, nul aux faces imperméables, limite de Courant, bornes contrôlées.
+Commencer sans réaction (paquet de déficit contre une paroi), puis allumer et
+suivre sur des instantanés de banc `Δ(déficit intégré) − consommation + flux
+net sortant`. Erreur de demi-précision quantifiée à part.
+
+**4. Alignements.** Miroir CPU et GPU sur la division par `q` (`max(q, 1e-6)`
+des deux côtés, test `0 < q < 1e-6`) ; la convention « déficit non fini =
+épuisé » est garantie sur GPU ou retirée du journal.
+
+**Condition d'activation.** Même boîte alimentée et même source, sur CPU puis
+WebGPU, fermée puis ventilée : réaction résiduelle < 15 % du pic en boîte,
+> 85 % de la référence ventilée en couloir, fenêtre de mesure fixée avant
+l'essai. Image : Brasier contre son témoin **et** contre la Torche, caméra,
+rendu et temps simulé identiques ; hauteur du champ réactif, étendue du
+panache, cœur sombre et voile refroidi sur planches. Double contrôle neutre
+72/72 maintenu ; transport, mélange et pas complet chronométrés séparément
+avant d'activer une recette.
+
+## Lot C82 — Fuite des faces fermées et du sol
+
+**Constat (C81).** Les faces de domaine fermées et le sol laissent passer le
+flux ; la fuite précède C81 et touche aussi les scalaires historiques
+(combustible, chaleur, suie).
+
+**Proposition.** Lot solveur distinct, avant C81b ou avec lui. Isoler la fuite
+par un essai à `q = 0` avec traceur passif et mesure du flux normal sur chaque
+face ; corriger les conditions aux limites de l'advection et de la projection.
+Le document de scène ne change pas.
+
+**Preuve.** Traceur passif conservé dans une boîte fermée (CPU et WebGPU) ;
+flux normal nul sur les faces fermées ; Couloir et recettes ouvertes
+inchangés ou nouvelles références motivées ; coût mesuré.

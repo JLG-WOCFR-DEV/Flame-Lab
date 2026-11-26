@@ -614,6 +614,76 @@ test('renderer seam × export: with an extra radiance the scene depth stays for 
   }
 });
 
+test('renderer seam × export: the passes read by the extra radiance take the image size during an export, then their ordinary size, on every path', () => {
+  const view = { position: [0, 1, 4], forward: [0, 0, -1], fov: 40, near: 0.05, far: 100 };
+  const size = (pass) => [pass.renderTarget.width, pass.renderTarget.height];
+  for (const extra of [false, true]) {
+    const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+      bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+      scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture() };
+    const camera = new THREE.PerspectiveCamera();
+    // The embers' pass, registered by the radiance factory like FlameEmbers.radiance() does.
+    const embersPass = THREE.TSL.pass(new THREE.Scene(), camera);
+    let volume, fail = false, canvas = [1280, 900];
+    const seen = [];
+    // PassNode.updateBefore() sizes each pass on the drawing buffer before drawing it.
+    const drawPasses = () => { for (const pass of passes()) pass.setSize(...canvas); };
+    const passes = () => extra ? [volume.scenePass, embersPass] : [volume.scenePass];
+    const renderer = exportRenderer(() => {
+      drawPasses();
+      seen.push(passes().map(size));
+      if (fail) throw new Error('rendu interrompu');
+    });
+    let factoryCalls = 0;
+    volume = new FlameVolumeRenderer({ renderer, solver, scene: new THREE.Scene(), camera,
+      ...(extra ? { extraRadiance: (context) => { factoryCalls += 1; context.sizeWithExport(embersPass); return THREE.TSL.vec3(0.1); } } : {}) });
+    const label = extra ? 'avec braises' : 'sans braises';
+    const ordinary = () => passes().map(() => canvas);
+    try {
+      if (!extra) assert.equal(Object.hasOwn(volume.scenePass, 'setSize'), false, 'sans braises : passe de scène intacte');
+      else assert.equal(factoryCalls, 1, 'fabrique appelée une seule fois');
+      drawPasses();
+      assert.deepEqual(passes().map(size), ordinary(), `${label} : taille ordinaire`);
+      const square = (side) => passes().map(() => extra ? [side, side] : canvas);
+      // 1. Normal export of two images.
+      volume.beginExport(256);
+      volume.renderExport(0.5, view); volume.renderExport(0.6, view);
+      assert.ok(seen.length > 0 && seen.every((entry) => JSON.stringify(entry) === JSON.stringify(square(256))), `${label} : taille de l’image pendant l’export`);
+      volume.endExport();
+      assert.deepEqual(passes().map(size), ordinary(), `${label} : taille rétablie à la fin`);
+      drawPasses();
+      assert.deepEqual(passes().map(size), ordinary(), `${label} : image ordinaire suivante à la taille de la toile`);
+      // 2. A render that throws (lost device, pipeline error): the export ends through the same endExport().
+      volume.beginExport(128);
+      fail = true;
+      assert.throws(() => volume.renderExport(0.7, view), /interrompu/);
+      fail = false;
+      assert.deepEqual(seen.at(-1), square(128));
+      volume.endExport();
+      assert.deepEqual(passes().map(size), ordinary(), `${label} : taille rétablie après une erreur`);
+      // 3. Cancelled before any image: nothing drawn, nothing to undo.
+      seen.length = 0;
+      volume.beginExport(64); volume.endExport(); volume.endExport();
+      assert.equal(seen.length, 0);
+      assert.deepEqual(passes().map(size), ordinary(), `${label} : annulation`);
+      // 4. A new export replaces a running one; the window resized meanwhile.
+      volume.beginExport(64); volume.renderExport(0.8, view);
+      canvas = [1000, 700];
+      volume.beginExport(32); volume.renderExport(0.9, view);
+      assert.deepEqual(seen.at(-1), square(32));
+      volume.endExport();
+      drawPasses();
+      assert.deepEqual(passes().map(size), ordinary(), `${label} : nouvelle taille de toile reprise`);
+      // 5. Disposed during an export: released without being resized again.
+      volume.beginExport(16); volume.renderExport(1, view);
+      const resized = [];
+      for (const pass of passes()) pass.renderTarget.addEventListener('dispose', () => resized.push(pass));
+      volume.dispose();
+      assert.equal(resized.filter((pass) => pass === embersPass).length, 0, `${label} : passe des braises ni retaillée ni libérée par le rendu`);
+    } finally { volume.dispose(); embersPass.dispose(); solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose(); }
+  }
+});
+
 // --- Embers on the export clock (C77 × C79) -------------------------------------
 /** A core built by build() on a CPU renderer: real solver, volume and embers, no GPU. */
 function builtCore() {
@@ -656,6 +726,7 @@ test('embers seam: the radiance node is built once, by the constructor, and reus
     assert.ok(node, 'the node is kept by the renderer');
     assert.equal(volume.marchIgnoresScene?.value, 0, 'the export depth switch exists, off outside an export');
     assert.notEqual(volume.bloomPass.inputNode, volume.temporalPass, 'the ordinary halo reads volume + embers');
+    assert.deepEqual(volume.exportSized.map((entry) => entry.pass), [volume.scenePass, embers.scenePass], 'scene depth and ember pass take the image size during an export');
     // FlameEmbers.radiance() throws on a second call: two exports in a row must not call it again.
     for (let i = 0; i < 2; i += 1) { volume.beginExport(16); volume.endExport(); }
     assert.equal(volume.extraRadiance, node, 'same node for the exports');

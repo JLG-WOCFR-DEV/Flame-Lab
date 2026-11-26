@@ -77,7 +77,17 @@ type Node = any;
  * scene). The callee owns and disposes whatever the node reads, and does its
  * own depth test and smoke attenuation: the composition only adds it.
  */
-export type ExtraRadiance = (context: { camera: THREE.PerspectiveCamera; sceneViewZ: Node }) => Node;
+export interface ExtraRadianceContext {
+  camera: THREE.PerspectiveCamera;
+  sceneViewZ: Node;
+  /**
+   * C77×C79: a pass the extra radiance reads is drawn at the square size of
+   * the image while an export runs, then at its ordinary size again.
+   */
+  sizeWithExport(pass: THREE.PassNode): void;
+}
+
+export type ExtraRadiance = (context: ExtraRadianceContext) => Node;
 
 export interface FlameVolumeRendererOptions {
   renderer: THREE.WebGPURenderer;
@@ -146,6 +156,12 @@ export class FlameVolumeRenderer {
   private lightPassStale = false;
   /** C77/C79: the extra radiance node, built once by the constructor; null: none. */
   private readonly extraRadiance: Node | null;
+  /**
+   * C77×C79: passes drawn at the image size during an export (the scene depth
+   * and the passes the extra radiance registers), with the last ordinary size
+   * each one had. Empty without extra radiance.
+   */
+  private readonly exportSized: { pass: THREE.PassNode; setSize: (width: number, height: number) => void; ordinary: [number, number] | null }[] = [];
   private frame = 0;
   private disposed = false;
   /** Reduced motion: keep the raymarch jitter pattern fixed (frame 0). */
@@ -227,7 +243,10 @@ export class FlameVolumeRenderer {
     this.volumePass.setResolutionScale(p.renderScale);
     this.temporalPass = temporalVolume(this.volumePass.getTextureNode(), this.camera, bounds.min, bounds.size);
     // C77/C79: the extra radiance is built once, here, after the scene depth it reads.
-    this.extraRadiance = options.extraRadiance?.({ camera: this.camera, sceneViewZ: this.sceneViewZ }) ?? null;
+    if (options.extraRadiance) this.sizeWithExport(scenePass);
+    this.extraRadiance = options.extraRadiance?.({
+      camera: this.camera, sceneViewZ: this.sceneViewZ, sizeWithExport: (sized) => this.sizeWithExport(sized),
+    }) ?? null;
     const volume = this.hdrBeforeHalo(this.temporalPass);
     this.bloomPass = bloom(volume);
     this.bloomPass.setResolutionScale(0.5);
@@ -415,6 +434,8 @@ export class FlameVolumeRenderer {
     this.exportTarget.dispose();
     this.exportTarget = null;
     this.exportParams = null;
+    // C77×C79: the passes read by the extra radiance get their ordinary size back now.
+    for (const entry of this.exportSized) if (entry.ordinary) entry.setSize(...entry.ordinary);
     if (this.lightPassStale && !this.disposed) {
       this.lightPassStale = false;
       this.lightPass.dispose?.();
@@ -426,6 +447,8 @@ export class FlameVolumeRenderer {
   dispose(): void {
     if (this.disposed) return;
     this.lightPassStale = false;
+    // Released just after: no ordinary size to give back to these passes.
+    for (const entry of this.exportSized) entry.ordinary = null;
     this.endExport();
     this.disposed = true;
     this.volumeScene.remove(this.mesh);
@@ -455,6 +478,27 @@ export class FlameVolumeRenderer {
   private hdrBeforeHalo(volume: Node): Node {
     const extra = this.extraRadiance;
     return extra ? vec4(volume.rgb.add(extra), volume.a) : volume;
+  }
+
+  /**
+   * C77×C79: a pass sizes itself on the drawing buffer at each render. While
+   * an export target exists, it takes the square size of the image instead:
+   * read at that size, a distant ember of 1 to 2 px no longer falls between
+   * two samples. Outside an export the size asked for is passed through and
+   * remembered; endExport() gives it back. Only with extra radiance.
+   */
+  private sizeWithExport(pass: THREE.PassNode): void {
+    if (this.exportSized.some((entry) => entry.pass === pass)) return;
+    const setSize = pass.setSize.bind(pass);
+    const entry: (typeof this.exportSized)[number] = { pass, setSize, ordinary: null };
+    pass.setSize = (width: number, height: number) => {
+      const side = this.exportTarget?.size;
+      if (side === undefined) {
+        entry.ordinary = [width, height];
+        setSize(width, height);
+      } else setSize(side, side);
+    };
+    this.exportSized.push(entry);
   }
 
   private applyBloom(): void {

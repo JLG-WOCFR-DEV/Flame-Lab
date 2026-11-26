@@ -247,7 +247,8 @@ for (let slot = 0; slot < 512; slot += 1) {
   const extra = vec3(1, 2, 3);
   const lit = make((value) => { calls += 1; context = value; return extra; });
   assert.equal(calls, 1);
-  assert.deepEqual(Object.keys(context), ['camera', 'sceneViewZ']);
+  // C77×C79: the seam also lets the radiance size its pass on the exported image.
+  assert.deepEqual(Object.keys(context), ['camera', 'sceneViewZ', 'sizeWithExport']);
   assert.notEqual(lit.bloomPass.inputNode, lit.temporalPass);
   plain.dispose(); lit.dispose(); lit.dispose();
 }

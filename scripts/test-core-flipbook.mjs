@@ -10,6 +10,8 @@ import { encodePng } from '../src/core/persistence/png.ts';
 import { captureSheet, sheetImageSize } from '../src/core/persistence/captureSheet.ts';
 import { FlameCore, SIMULATION_DT } from '../src/core/FlameCore.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
+import { connect } from 'node:net';
+import { acquireCampaignLock } from './refonte/flame-server-guard.mjs';
 
 const solid = (size, pixel) => Float32Array.from({ length: size * size * 4 }, (_, i) => pixel[i % 4]);
 const pixelAt = (plan, pixels, image, x = 0, y = 0) => {
@@ -508,4 +510,16 @@ test('renderer seam: an optional extra radiance joins the shared HDR sum of both
     assert.equal(volume.extraRadiance, extraRadiance, 'one node, built once by the caller');
     assert.notEqual(volume.bloomPass.inputNode, volume.temporalPass, 'the halo reads the sum, not the bare volume');
   } finally { volume.dispose(); solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose(); }
+});
+
+test('campaign lock: abrupt probes (connect, then reset) never crash the holder; the holder still answers', async () => {
+  const port = 47000 + Math.floor(Math.random() * 900);
+  const release = await acquireCampaignLock('essai C79', port);
+  try {
+    for (let i = 0; i < 300; i += 1) {
+      await new Promise((resolve) => { const socket = connect({ host: '127.0.0.1', port }, () => { socket.on('error', () => {}); socket.destroy(); resolve(); }); socket.on('error', resolve); });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await assert.rejects(acquireCampaignLock('second', port), /essai C79/);
+  } finally { release(); }
 });

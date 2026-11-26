@@ -52,6 +52,8 @@ export interface FlameBrush {
   readonly fuelEdgeNoise?: number;
   /** Atténuation de l’émission du centre au bord (0…1). */
   readonly fuelFalloff?: number;
+  /** Compensation relative du débit par unité de gradient, réservée à la recette. */
+  readonly fuelFalloffCompensation?: number;
 }
 
 export const DEFAULT_BRUSH: Omit<FlameBrush, 'id'> = {
@@ -172,7 +174,7 @@ export function fuelFalloffAmount(brush: FlameBrush): number {
 }
 
 /** Retire le profil TSL des données transmises au moteur gelé. */
-export function withoutFuelProfile({ fuelEdgeNoise: _edge, fuelFalloff: _falloff, ...brush }: FlameBrush): FlameBrush {
+export function withoutFuelProfile({ fuelEdgeNoise: _edge, fuelFalloff: _falloff, fuelFalloffCompensation: _gain, ...brush }: FlameBrush): FlameBrush {
   return brush;
 }
 

@@ -258,7 +258,7 @@ export class FlameSolver {
   private readonly packedBrushes = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4);
   /** r185 compute() encodes/submits synchronously after renderer initialization. */
   private readonly stepBatch: Node[] = [];
-  private readonly fuelProfiles = Array.from({ length: MAX_BRUSHES }, () => uniform(new THREE.Vector2()));
+  private readonly fuelProfiles = Array.from({ length: MAX_BRUSHES }, () => uniform(new THREE.Vector3(0, 0, 1)));
   private profileActive = false;
   private readonly profileGraphs: { reactFromB: Node; reactFromC: Node }[] = [];
   private brushes: readonly FlameBrush[] = [];
@@ -453,7 +453,8 @@ export class FlameSolver {
       const active = brush?.enabled && brush.kind === 'fuel';
       const edge = active ? fuelEdgeAmplitude(brush) : 0;
       const falloff = active ? fuelFalloffAmount(brush) : 0;
-      this.fuelProfiles[i].value.set(edge, falloff);
+      const gain = 1 + falloff * (brush?.fuelFalloffCompensation ?? 0);
+      this.fuelProfiles[i].value.set(edge, falloff, gain);
       if (edge > 0 || falloff > 0) this.profileActive = true;
     }
     this.prepareProfileGraphs();
@@ -1018,7 +1019,7 @@ export class FlameSolver {
         if (edgeNoise) {
           If(isFuel.and(w.greaterThan(0)), () => {
             const fuelWeight = this.profiledFuelWeight(slot, this.fuelProfiles[i], p, edgeNoise, w);
-            fuel.addAssign(rates.x.mul(fuelWeight).mul(flicker).mul(dt));
+            fuel.addAssign(rates.x.mul(this.fuelProfiles[i].z).mul(fuelWeight).mul(flicker).mul(dt));
           });
         } else fuel.addAssign(select(isFuel, rates.x.mul(w).mul(flicker).mul(dt), float(0)));
         heat.assign(select(isFuel.or(isHeat), max(heat, rates.y.mul(w)), heat));

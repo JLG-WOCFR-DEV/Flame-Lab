@@ -267,7 +267,8 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 7, heatRelease: 2.1, sootYield: 0.55, sootOxidation: 3, sootDissipation: 0.7 },
     flow: { buoyancy: 6.5, turbulence: 9, vorticity: 0.5, turbulenceScale: 2, sootWeight: 0.3 },
-    render: { exposure: 1.5, sootExtinction: 14, smokeAlbedo: 0.45, ambientColor: [0.025, 0.028, 0.035], detailAmplitude: 1, bloomStrength: 0.2, fireGlow: 0.15, edgeFade: 1, sharpen: 1 },
+    // C76 reprise: sharpening at 0.5, its flicker grew faster than its sharpness at 1 and the base yellowed.
+    render: { exposure: 1.5, sootExtinction: 14, smokeAlbedo: 0.45, ambientColor: [0.025, 0.028, 0.035], detailAmplitude: 1, bloomStrength: 0.2, fireGlow: 0.15, edgeFade: 1, sharpen: 0.5 },
     brushes: [createBrush('nappe', { kind: 'fuel', shape: 'box', a: [0, 0.02, 0], b: [0.45, 0.015, 0.45], radius: 0.02, softness: 0.06, fuelRate: 9, heat: 0.8, flicker: 0.8 })],
     solids: [],
     props: [],

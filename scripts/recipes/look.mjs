@@ -7,7 +7,7 @@
  *   node scripts/recipes/look.mjs <spec.json> --out <new-dir> [--port 5401]
  *
  * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, renderById?, scale?, steps? }],
- *         settle?, frames?, rounds?, tier?, drive?: { <id>: { camera?, tool?, view?, pilot? } } }
+ *         settle?, frames?, rounds?, tier?, reducedMotion?, drive?: { <id>: { camera?, tool?, view?, pilot? } } }
  *   images   one PNG per recipe × instant × variant, after `settle` frames on the held field.
  *   cost     GPU time per section (timestamp queries) per variant, held field, `frames` images,
  *            variants interleaved over `rounds` (A B … then reversed).
@@ -125,7 +125,9 @@ async function main() {
     })).values()];
     for (const id of spec.ids) for (const quality of qualities) {
       const variants = spec.variants.filter((v) => (v.scale ?? QUALITY.renderScale) === quality.scale && (v.steps ?? QUALITY.raySteps) === quality.steps);
-      const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+      // reducedMotion (reprise C76): jitter held at frame 0 and no temporal history, so two variants
+      // sample the very same positions (comparison of the empty-space skip at identical phase).
+      const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: spec.reducedMotion ? 'reduce' : 'no-preference' });
       const page = await context.newPage();
       const run = { id, quality, url: url(port, id, tier, quality, mode), frames: [], errors: [], warnings: [] };
       report.runs.push(run);

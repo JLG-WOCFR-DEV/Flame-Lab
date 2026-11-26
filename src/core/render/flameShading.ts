@@ -221,6 +221,32 @@ export const FIRE_GLOW_TAPS: readonly FireGlowTap[] = (() => {
   return taps;
 })();
 
+/**
+ * Offsets (fine cells) of the eight trilinear reads that test whether a voxel
+ * of the light volume has smoke to light: each read is the mean of 2³ cells,
+ * together the 4³ cells its filtered texel can serve.
+ */
+export const FIRE_GLOW_RECEIVER_OFFSETS: readonly (readonly [number, number, number])[] = [-1, 1].flatMap((z) =>
+  [-1, 1].flatMap((y) => [-1, 1].map((x) => [x, y, z] as const)));
+
+/**
+ * Optical thickness per cell under which smoke is not worth lighting: a
+ * twenty-cell path of it is 2 % opaque. Far above the empty-space floor, which
+ * the faint soot spread by the advection passes almost everywhere.
+ */
+export const FIRE_GLOW_RECEIVER_FLOOR = 1e-3;
+
+/**
+ * The gather runs only where smoke can receive it: one of the eight 2³ blocks
+ * around the voxel (reads at FIRE_GLOW_RECEIVER_OFFSETS) must hold smoke of
+ * mean optical thickness per cell above FIRE_GLOW_RECEIVER_FLOOR.
+ */
+export function fireGlowNeeded(blockMeans: readonly number[], cellSize: number, sootExtinction: number): boolean {
+  let densest = 0;
+  for (const mean of blockMeans) densest = Math.max(densest, mean);
+  return densest * sootExtinction * cellSize > FIRE_GLOW_RECEIVER_FLOOR;
+}
+
 /** One sample of the fields at a position in fine cells; `inside` is false out of the domain. */
 export interface FireGlowSample { heat: number; soot: number; solid: number; inside: boolean }
 

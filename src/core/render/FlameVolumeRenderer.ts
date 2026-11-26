@@ -58,7 +58,8 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
-import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX, FIRE_GLOW_TAPS, fireGlowTint, type FlameRenderParams } from './flameShading.ts';
+import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, fireGlowTint,
+  type FlameRenderParams } from './flameShading.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
   maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
@@ -353,7 +354,14 @@ export class FlameVolumeRenderer {
       // C75 fire glow (mirror: fireGlowGather): weighted mean of the emission over a
       // fixed symmetric neighbourhood. No history; skipped entirely when the gain is 0.
       const glow = float(0).toVar();
+      // Only voxels whose filtered texel can serve smoke pay for the gather (mirror: fireGlowNeeded).
+      const nearSoot = float(0).toVar();
       If(this.u.fireGlow.greaterThan(0), () => {
+        for (const offset of FIRE_GLOW_RECEIVER_OFFSETS) {
+          nearSoot.assign(max(nearSoot, texture3D(solver.scalars, uvw.add(vec3(offset[0] / fine[0], offset[1] / fine[1], offset[2] / fine[2])), 0).z));
+        }
+      });
+      If(nearSoot.mul(solver.grid.cellSize).mul(this.u.sootExtinction).greaterThan(FIRE_GLOW_RECEIVER_FLOOR), () => {
         const u = this.u;
         for (const tap of FIRE_GLOW_TAPS) {
           const visibility = float(1).toVar();

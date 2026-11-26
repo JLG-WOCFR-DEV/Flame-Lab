@@ -33,11 +33,34 @@ test('Expert edits preserve explicit document values independently of adaptive r
   const original = createSceneDocument('bois', 'M');
   const descriptor = PARAMETERS.find((p) => p.section === 'render' && p.key === 'renderScale');
   const next = sceneWithParameter(original, descriptor, 0.9);
-  assert.deepEqual(original.render, {});
-  assert.deepEqual(next.render, { renderScale: 0.9 });
+  // C75/C76: a new scene carries the recipe's new render keys explicitly; nothing else.
+  const recipeKeys = { fireGlow: 0.25, fireGlowRadius: 14, edgeFade: 1, edgeFadeCells: 10, sharpen: 1 };
+  assert.deepEqual(original.render, recipeKeys);
+  assert.deepEqual(next.render, { renderScale: 0.9, ...recipeKeys });
   assert.equal(parametersFromScene(next)['render.renderScale'], 0.9);
   const shared = readStudioScene(createShareUrl(next, base), store(null)).document;
   assert.deepEqual(shared, next);
+});
+
+test('C75/C76: studio admission reads an old scene neutral, a new scene with the recipe, a saved scene identically', () => {
+  const neutral = { fireGlow: 0, fireGlowRadius: 14, edgeFade: 0, edgeFadeCells: 10, sharpen: 0 };
+  // Autosave and link written before C75 (render {}): the new keys are neutral, the recipe's others stay.
+  const old = JSON.stringify({ version: 1, preset: 'bois', tier: 'M', combustion: {}, flow: { drag: 0.4 }, render: {}, camera: createSceneDocument('bois').camera });
+  const fromAutosave = readStudioScene(base, { getItem: () => old }).document;
+  assert.deepEqual(fromAutosave.render, neutral);
+  assert.equal(fromAutosave.flow.drag, 0.4);
+  const fromLink = readStudioScene(`${base}#flame-core-v1=${Buffer.from(old).toString('base64url')}`, store(null)).document;
+  assert.deepEqual(fromLink, fromAutosave);
+  // An Expert edit then a save keep the neutral values explicit: the old scene stays neutral.
+  const edited = sceneWithParameter(fromAutosave, PARAMETERS.find((p) => p.section === 'render' && p.key === 'exposure'), 2);
+  assert.deepEqual(readStudioScene(base, store(edited)).document.render, { exposure: 2, ...neutral });
+  // No autosave: the default scene and a recipe from the query carry their recipe values.
+  assert.equal(readStudioScene(base, store(null)).document.render.sharpen, 1);
+  assert.deepEqual(readStudioScene(`${base}?preset=bougie`, store(null)).document.render, neutral);
+  const corridor = readStudioScene(`${base}?preset=couloir`, store(null)).document;
+  assert.deepEqual([corridor.render.edgeFade, corridor.render.edgeFadeCells], [1, 6]);
+  // Saved then reopened: the same document.
+  assert.deepEqual(readStudioScene(base, store(corridor)).document, corridor);
 });
 
 test('framing uses measured occupied height, with a finite 0–0.3 bound', () => {

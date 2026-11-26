@@ -11,7 +11,15 @@ Le document contient exactement `version: 1`, `preset`, `combustion`, `flow`,
 des surcharges partielles de la recette, `{}` conservant celle-ci. Aucun champ
 de simulation, outil transitoire ou asset n'est exporté.
 
-`createSceneDocument(preset = 'bois', tier = 'M')` crée le document initial.
+Exception (C75, C76) : les clés de rendu `fireGlow`, `fireGlowRadius`, `edgeFade`,
+`edgeFadeCells` et `sharpen` (`SCENE_RENDER_NEUTRAL`) sont toujours explicites
+dans un document validé. Absentes d'un document lu, elles prennent leur valeur
+neutre (gains à 0, largeurs par défaut du moteur), jamais celle de la recette :
+une scène enregistrée avant ces réglages garde son image. Le document reste v1.
+
+`createSceneDocument(preset = 'bois', tier = 'M')` crée le document initial ;
+il porte les valeurs de la recette pour ces cinq clés, si bien qu'une scène
+nouvelle enregistrée se relit à l'identique.
 `validateSceneDocument(unknown)` valide et copie le document ;
 `parseSceneDocument(json)` le lit et `serializeSceneDocument(unknown)` le valide
 puis le sérialise dans un ordre stable. Toute erreur de schéma lève un

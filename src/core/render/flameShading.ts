@@ -185,7 +185,7 @@ export const FIRE_GLOW_TINT_HEAT = 1.2;
  */
 export const FIRE_GLOW_COOL_BAND = 0.5;
 /** Radial samples per direction. */
-export const FIRE_GLOW_SHELLS = 3;
+export const FIRE_GLOW_SHELLS = 2;
 /** Stored glow ceiling (half-float light volume). */
 export const FIRE_GLOW_MAX = 60000;
 
@@ -199,26 +199,53 @@ export interface FireGlowTap {
 }
 
 /**
- * Fixed symmetric neighbourhood: the 26 directions of the Lebedev rule of
- * order 7 (6 faces 1/21, 12 edges 4/105, 8 corners 9/280), three samples
- * each. The radial phase depends on the direction class, so the 78 samples
- * sit on nine distinct radii instead of three shells.
+ * Fixed symmetric neighbourhood: the 14 directions of the Lebedev rule of
+ * order 5 (6 faces 1/15, 8 corners 3/40), two samples each. The radial phase
+ * depends on the direction class, so the 28 samples sit on four distinct radii
+ * (faces 1/2 and 1, corners 1/4 and 3/4). A first kernel of 26 directions and
+ * three samples cost 1.1 ms more per frame in grid M for the same image.
  */
 export const FIRE_GLOW_TAPS: readonly FireGlowTap[] = (() => {
   const taps: FireGlowTap[] = [];
-  const lebedev = [0, 1 / 21, 4 / 105, 9 / 280];
+  const lebedev = [0, 1 / 15, 0, 3 / 40];
   for (let z = -1; z <= 1; z += 1) for (let y = -1; y <= 1; y += 1) for (let x = -1; x <= 1; x += 1) {
     const order = Math.abs(x) + Math.abs(y) + Math.abs(z);
-    if (order === 0) continue;
+    if (order !== 1 && order !== 3) continue;
     const length = Math.sqrt(order);
     taps.push({
       direction: [x / length, y / length, z / length],
-      fractions: Array.from({ length: FIRE_GLOW_SHELLS }, (_, k) => (k + 1 - (order - 1) / 3) / FIRE_GLOW_SHELLS),
+      fractions: Array.from({ length: FIRE_GLOW_SHELLS }, (_, k) => (k + 1 - (order - 1) / 4) / FIRE_GLOW_SHELLS),
       weight: lebedev[order] / FIRE_GLOW_SHELLS,
     });
   }
   return taps;
 })();
+
+/**
+ * Offsets (fine cells) of the eight trilinear reads that test whether a voxel
+ * of the light volume has smoke to light: each read is the mean of 2³ cells,
+ * together the 4³ cells its filtered texel can serve.
+ */
+export const FIRE_GLOW_RECEIVER_OFFSETS: readonly (readonly [number, number, number])[] = [-1, 1].flatMap((z) =>
+  [-1, 1].flatMap((y) => [-1, 1].map((x) => [x, y, z] as const)));
+
+/**
+ * Optical thickness per cell under which smoke is not worth lighting: a
+ * twenty-cell path of it is 2 % opaque. Far above the empty-space floor, which
+ * the faint soot spread by the advection passes almost everywhere.
+ */
+export const FIRE_GLOW_RECEIVER_FLOOR = 1e-3;
+
+/**
+ * The gather runs only where smoke can receive it: one of the eight 2³ blocks
+ * around the voxel (reads at FIRE_GLOW_RECEIVER_OFFSETS) must hold smoke of
+ * mean optical thickness per cell above FIRE_GLOW_RECEIVER_FLOOR.
+ */
+export function fireGlowNeeded(blockMeans: readonly number[], cellSize: number, sootExtinction: number): boolean {
+  let densest = 0;
+  for (const mean of blockMeans) densest = Math.max(densest, mean);
+  return densest * sootExtinction * cellSize > FIRE_GLOW_RECEIVER_FLOOR;
+}
 
 /** One sample of the fields at a position in fine cells; `inside` is false out of the domain. */
 export interface FireGlowSample { heat: number; soot: number; solid: number; inside: boolean }

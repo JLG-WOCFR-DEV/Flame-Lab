@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { uniform } from 'three/tsl';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint, frozenRenderParams,
-  FIRE_GLOW_COOL_BAND,
+  FIRE_GLOW_COOL_BAND, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, fireGlowNeeded,
 } from '../src/core/render/flameShading.ts';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../src/shared/blackbody.ts';
 import { SCENE_PARAMETER_LIMITS } from '../src/core/persistence/sceneDocument.ts';
@@ -249,7 +249,7 @@ test('C75 defaults are neutral: no glow, no fade, and the Rust export keeps the 
 });
 
 test('C75 glow neighbourhood is fixed, point-symmetric and normalised', () => {
-  assert.equal(FIRE_GLOW_TAPS.length, 26);
+  assert.equal(FIRE_GLOW_TAPS.length, 14);
   let total = 0;
   const radii = new Set();
   for (const tap of FIRE_GLOW_TAPS) {
@@ -264,7 +264,7 @@ test('C75 glow neighbourhood is fixed, point-symmetric and normalised', () => {
     total += tap.weight * tap.fractions.length;
   }
   near(total, 1);
-  assert.equal(radii.size, 9);
+  assert.deepEqual([...radii].sort(), ['0.250000', '0.500000', '0.750000', '1.000000']);
   // First moment vanishes: no directional bias.
   for (let axis = 0; axis < 3; axis++) {
     near(FIRE_GLOW_TAPS.reduce((sum, tap) => sum + tap.weight * tap.direction[axis] * tap.fractions.reduce((a, b) => a + b, 0), 0), 0);
@@ -365,4 +365,30 @@ test('C75 edge fade follows the boundary flags; floor, closed and walled faces n
   assert.equal(edgeFadeFactor(centre(128), dims, openAll, { edgeFade: 0, edgeFadeCells: 8 }), 1);
   assert.equal(edgeFadeFactor(centre(128), dims, openAll, { edgeFade: 1, edgeFadeCells: 0 }), 1);
   near(edgeFadeFactor([2, 40, 32], dims, openAll, { edgeFade: 1, edgeFadeCells: 4 }), 0.5);
+});
+
+test('C75 the gather runs only where smoke is thick enough to be lit', () => {
+  // Eight reads at ±1 cell from a cell corner: each averages 2³ cells, together the 4³ block, every cell once.
+  assert.equal(FIRE_GLOW_RECEIVER_OFFSETS.length, 8);
+  const covered = new Map();
+  for (const [x, y, z] of FIRE_GLOW_RECEIVER_OFFSETS) {
+    for (const dz of [-1, 0]) for (const dy of [-1, 0]) for (const dx of [-1, 0]) {
+      const key = [x + dx, y + dy, z + dz].join(',');
+      covered.set(key, (covered.get(key) ?? 0) + 1);
+    }
+  }
+  assert.equal(covered.size, 64);
+  assert.ok([...covered.values()].every((count) => count === 1));
+  const h = 0.014, extinction = DEFAULT_RENDER.sootExtinction;
+  assert.equal(fireGlowNeeded(new Array(8).fill(0), h, extinction), false);
+  // The floor is an optical thickness per cell, well above the empty-space floor.
+  assert.ok(FIRE_GLOW_RECEIVER_FLOOR > SOOT_VISIBILITY_EPSILON);
+  const threshold = FIRE_GLOW_RECEIVER_FLOOR / (extinction * h);
+  for (const scale of [0.99, 1.01]) {
+    const means = new Array(8).fill(threshold * 0.5); means[3] = threshold * scale;
+    assert.equal(fireGlowNeeded(means, h, extinction), scale > 1);
+  }
+  // The densest block decides: negative overshoots elsewhere do not hide it, faint haze everywhere does not pass.
+  assert.equal(fireGlowNeeded([-1, -1, -1, threshold * 1.01, 0, 0, 0, 0], h, extinction), true);
+  assert.equal(fireGlowNeeded(new Array(8).fill(threshold * 0.9), h, extinction), false);
 });

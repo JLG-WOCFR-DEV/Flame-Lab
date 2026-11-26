@@ -5,12 +5,14 @@
  *    light through soot and obstacles (R), once per frame. The raymarch reads
  *    one filtered texel per step instead of marching shadow rays per sample.
  *    C75: fire glow (G), the mean emission of a fixed symmetric neighbourhood,
- *    gathered in the same pass; B and A stay free.
+ *    gathered in the same pass. C76: heat (B) and soot (A) averaged over the
+ *    2³ fine block, the low pass of the sub-voxel sharpening.
  *  - Raymarch (fragment, own pass at `renderScale`): emission from the
  *    blackbody LUT and the reaction rate (blue zone), soot extinction,
  *    single scattering of the key light, ambient; analytic per-step
  *    integration; ray clipped by the scene depth; early exit. C75: fire glow
  *    scattered by smoke, visual density faded toward the open domain faces.
+ *    C76: heat and soot sharpened against their low pass, bounded both ways.
  *  - Temporal resolve: linear HDR + opacity, 3×3 neighbourhood clamp.
  *  - Composition: scene · (1 − α) + resolved volume, bloom, ACES output.
  *
@@ -59,7 +61,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, fireGlowTint,
-  type FlameRenderParams } from './flameShading.ts';
+  SHARPEN_MAX_BOOST, type FlameRenderParams } from './flameShading.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
   maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
@@ -388,7 +390,11 @@ export class FlameVolumeRenderer {
           }
         }
       });
-      textureStore(this.lightVolume, c, vec4(exp(depth.negate()), glow.min(FIRE_GLOW_MAX), 0, 1)).toWriteOnly();
+      // C76 low pass (mirror: sharpenBlockMean): at the voxel centre, the shared corner of its
+      // 2³ fine cells, one trilinear read is their mean. Skipped when the gain is 0 (B, A unread).
+      const low = vec2(0, 0).toVar();
+      If(this.u.sharpen.greaterThan(0), () => { low.assign(texture3D(solver.scalars, uvw, 0).yz); });
+      textureStore(this.lightVolume, c, vec4(exp(depth.negate()), glow.min(FIRE_GLOW_MAX), low.x, low.y)).toWriteOnly();
     })().compute(dims[0] * dims[1] * dims[2]).setName('core/light-volume');
   }
 
@@ -400,13 +406,16 @@ export class FlameVolumeRenderer {
       const i = instanceIndex;
       const c: Node = ivec3(int(i.mod(d[0])), int(i.div(d[0]).mod(d[1])), int(i.div(d[0] * d[1])));
       const occupied = float(0).toVar();
+      // C76: a sharpened sample never exceeds fine · (1 + SHARPEN_MAX_BOOST); judge the block with
+      // that margin so the skip stays conservative (mirror: sharpenOccupancyScale). 1 at gain 0.
+      const boost = select(this.u.sharpen.greaterThan(0), float(1 + SHARPEN_MAX_BOOST), float(1));
       Loop({ start: int(0), end: int(64), type: 'int', condition: '<' }, ({ i: tap }: { i: Node }) => {
         const offset = ivec3(tap.mod(4), tap.div(4).mod(4), tap.div(16));
         const coord = c.mul(OCCUPANCY_BLOCK).add(offset).min(ivec3(fine[0] - 1, fine[1] - 1, fine[2] - 1));
         const s: Node = texture3D(this.solver.scalars).load(coord).level(float(0));
         const solid = texture3D(this.solver.solidMask).load(coord).level(float(0)).r;
-        const visible = s.z.max(0).mul(this.u.sootExtinction).mul(this.solver.grid.cellSize).greaterThan(SOOT_VISIBILITY_EPSILON)
-          .or(s.y.greaterThan(this.u.heatFloor))
+        const visible = s.z.max(0).mul(boost).mul(this.u.sootExtinction).mul(this.solver.grid.cellSize).greaterThan(SOOT_VISIBILITY_EPSILON)
+          .or(s.y.mul(boost).greaterThan(this.u.heatFloor))
           .or(s.w.max(0).mul(this.u.blueStrength).greaterThan(BLUE_VISIBILITY_EPSILON))
           .or(solid.greaterThan(0));
         occupied.assign(max(occupied, select(visible, float(1), float(0))));
@@ -475,8 +484,19 @@ export class FlameVolumeRenderer {
         const detail = texture3D(solver.noise, position.mul(u.detailScale).add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)), 0).xyz.sub(0.5);
         const warped = uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude));
         const s = texture3D(solver.scalars, warped, 0);
-        const heat = s.y;
-        const soot = s.z.max(0);
+        const heat = s.y.toVar();
+        const soot = s.z.max(0).toVar();
+        // C76 sub-voxel sharpening (mirror: sharpenScalar), low pass read at the same displaced
+        // coordinate: x + clamp(gain · (x − low), −x, SHARPEN_MAX_BOOST · x). Gain 0: untouched.
+        If(u.sharpen.greaterThan(0), () => {
+          const low = texture3D(this.lightVolume, warped, 0);
+          const sharpen = (fine: Node, blurred: Node) => {
+            const x = fine.max(0);
+            return x.add(u.sharpen.mul(x.sub(blurred.max(0))).clamp(x.negate(), x.mul(SHARPEN_MAX_BOOST)));
+          };
+          heat.assign(sharpen(heat, low.b));
+          soot.assign(sharpen(soot, low.a));
+        });
         const reaction = s.w.max(0);
         // Inside an obstacle: stop marching; the opaque prop behind is shaded by the scene pass.
         If(texture3D(solver.solidMask, uvw, 0).r.greaterThan(0.5), () => {

@@ -60,6 +60,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     renderScale: n(0.5, 1), temporalBlend: n(0, 0.95), bloomStrength: n(0, 5), bloomRadius: n(0, 1), bloomThreshold: n(0, 10),
     // C75, optional v1 overrides, neutral when absent (fireGlow 0, edgeFade 0). TSL only.
     fireGlow: n(0, 4), fireGlowRadius: n(1, 24), edgeFade: n(0, 1, true), edgeFadeCells: n(1, 32),
+    // C76, optional v1 override, neutral when absent (sharpen 0). TSL only.
+    sharpen: n(0, 2),
   } satisfies ParameterLimits<FlameRenderParams>),
 });
 

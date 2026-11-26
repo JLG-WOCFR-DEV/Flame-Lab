@@ -12,6 +12,10 @@
  *   glow     = tint · fireGlow · G · σ_s · cool(heat)   G: mean emission around the sample (light volume, G channel)
  *              cool = 1 − smoothstep(heatFloor, heatFloor + FIRE_GLOW_COOL_BAND, heat): smoke is lit, the flame body is not
  *   fade     = Π ramp(distance to an open face)   applied to σ_t and to every source term
+ *
+ * C76, neutral by default (sharpen 0 gives the image of before):
+ *   x'       = x + clamp(sharpen · (x − low), −x, SHARPEN_MAX_BOOST · x)   for heat and soot, x ≥ 0
+ *              low: 2³ block mean (light volume, B heat and A soot) read at the same displaced coordinate
  */
 import {
   BLACKBODY_TEMPERATURE_MAX_K,
@@ -77,6 +81,8 @@ export interface FlameRenderParams {
   edgeFade: 0 | 1;
   /** C75: width of the side fade in fine cells; the top fade is EDGE_FADE_TOP_SCALE times deeper. */
   edgeFadeCells: number;
+  /** C76: gain of the sub-voxel sharpening of heat and soot; 0 restores the image of before. */
+  sharpen: number;
 }
 
 export const DEFAULT_RENDER: FlameRenderParams = {
@@ -110,6 +116,7 @@ export const DEFAULT_RENDER: FlameRenderParams = {
   fireGlowRadius: 14,
   edgeFade: 0,
   edgeFadeCells: 10,
+  sharpen: 0,
 };
 
 /**
@@ -117,7 +124,7 @@ export const DEFAULT_RENDER: FlameRenderParams = {
  * (crates/flame-core/src/render/params.rs) refuses unknown fields, so the
  * exports toward Rust carry `frozenRenderParams()` and these stay TSL only.
  */
-export const TSL_ONLY_RENDER_KEYS = ['fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells'] as const;
+export const TSL_ONLY_RENDER_KEYS = ['fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells', 'sharpen'] as const;
 export type TslOnlyRenderKey = typeof TSL_ONLY_RENDER_KEYS[number];
 
 /** Projection on the frozen Rust contract: a copy without the TSL-only keys. */
@@ -337,4 +344,48 @@ export function edgeFadeFactor(
     * face('x+', dims[0] - position[0], width, boundary.sidesOpen)
     * face('z-', position[2], width, boundary.sidesOpen)
     * face('z+', dims[2] - position[2], width, boundary.sidesOpen);
+}
+
+// ---------------------------------------------------------------------------
+// C76 — sub-voxel sharpening. Mirror of the light-volume low pass (B, A) and of
+// the raymarch. Render only: the simulation is untouched.
+
+/**
+ * Upper bound of the sharpened value, as a share of the fine value: a peak is
+ * raised by half at most, whatever the gain. Heat enters the emission through
+ * a power near 3, so an unbounded overshoot would light isolated hot spots.
+ */
+export const SHARPEN_MAX_BOOST = 0.5;
+
+/**
+ * Sharpened value of a non-negative scalar from its fine sample and its low
+ * pass at the same coordinate. Bounded below (never under 0: an edge can be
+ * carved, not inverted) and above (fine · (1 + SHARPEN_MAX_BOOST)); empty stays
+ * empty. Gain 0 returns the fine sample untouched.
+ */
+export function sharpenScalar(fine: number, low: number, gain: number): number {
+  if (!(gain > 0)) return fine;
+  const x = Math.max(fine, 0);
+  const delta = gain * (x - Math.max(low, 0));
+  return x + Math.min(Math.max(delta, -x), SHARPEN_MAX_BOOST * x);
+}
+
+/**
+ * Factor applied to the fine values by the occupancy criterion of the empty-space
+ * skip: a sharpened sample never exceeds fine · (1 + SHARPEN_MAX_BOOST), so a
+ * block judged empty with this margin stays empty once sharpened.
+ */
+export function sharpenOccupancyScale(gain: number): number {
+  return gain > 0 ? 1 + SHARPEN_MAX_BOOST : 1;
+}
+
+/**
+ * Low pass written by the light pass: the mean of the 2³ fine cells of a
+ * half-resolution voxel, one trilinear read at the shared corner of the block.
+ * `cell(x, y, z)` returns the fine value; `c` is the light-volume voxel.
+ */
+export function sharpenBlockMean(cell: (x: number, y: number, z: number) => number, c: readonly [number, number, number]): number {
+  let sum = 0;
+  for (let z = 0; z < 2; z += 1) for (let y = 0; y < 2; y += 1) for (let x = 0; x < 2; x += 1) sum += cell(2 * c[0] + x, 2 * c[1] + y, 2 * c[2] + z);
+  return sum / 8;
 }

@@ -10,6 +10,7 @@ import { uniform } from 'three/tsl';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint, frozenRenderParams,
   FIRE_GLOW_COOL_BAND, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, fireGlowNeeded,
+  SHARPEN_MAX_BOOST, sharpenBlockMean, sharpenOccupancyScale, sharpenScalar,
 } from '../src/core/render/flameShading.ts';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../src/shared/blackbody.ts';
 import { SCENE_PARAMETER_LIMITS } from '../src/core/persistence/sceneDocument.ts';
@@ -391,4 +392,68 @@ test('C75 the gather runs only where smoke is thick enough to be lit', () => {
   // The densest block decides: negative overshoots elsewhere do not hide it, faint haze everywhere does not pass.
   assert.equal(fireGlowNeeded([-1, -1, -1, threshold * 1.01, 0, 0, 0, 0], h, extinction), true);
   assert.equal(fireGlowNeeded(new Array(8).fill(threshold * 0.9), h, extinction), false);
+});
+
+test('C76 sharpening is neutral at gain 0 and bounded both ways', () => {
+  assert.equal(DEFAULT_RENDER.sharpen, 0);
+  assert.ok(TSL_ONLY_RENDER_KEYS.includes('sharpen'));
+  // Gain 0 returns the fine sample untouched, negative overshoots included.
+  for (const [fine, low] of [[0.4, 0.1], [-0.02, 0.3], [0, 0], [2.5, 3]]) assert.equal(sharpenScalar(fine, low, 0), fine);
+  // fine + gain · (fine − low) inside the bounds.
+  near(sharpenScalar(1, 0.8, 1), 1.2);
+  near(sharpenScalar(0.8, 1, 0.5), 0.7);
+  // Lower bound: an edge is carved to 0, never inverted; empty stays empty.
+  assert.equal(sharpenScalar(0.2, 1, 2), 0);
+  assert.equal(sharpenScalar(0, 0.6, 1), 0);
+  assert.equal(sharpenScalar(-0.1, 0.6, 1), 0);
+  // Upper bound: a peak rises by SHARPEN_MAX_BOOST of itself at most, whatever the gain.
+  near(sharpenScalar(1, 0, 1), 1 + SHARPEN_MAX_BOOST);
+  near(sharpenScalar(1, 0.2, 2), 1 + SHARPEN_MAX_BOOST);
+  // A negative low pass (advection overshoot) counts as 0.
+  near(sharpenScalar(1, -0.5, 0.3), 1.3);
+  // Over a grid of values the result stays in [0, max(fine, 0) · (1 + boost)].
+  for (const fine of [-0.5, 0, 0.01, 0.3, 1, 4]) for (const low of [-0.5, 0, 0.2, 1, 6]) for (const gain of [0.1, 0.5, 1, 2]) {
+    const out = sharpenScalar(fine, low, gain);
+    assert.ok(out >= 0 && out <= Math.max(fine, 0) * sharpenOccupancyScale(gain) + 1e-12, `${fine} ${low} ${gain} → ${out}`);
+  }
+});
+
+test('C76 the low pass is the 2³ block mean read at the voxel centre', () => {
+  // Fine grid 8³, light volume 4³. Trilinear texture read at (c + 0.5) / 4 in fine texels.
+  const value = (x, y, z) => Math.sin(1.3 * x + 0.2) + 0.7 * Math.cos(0.9 * y) * (z + 1) + 0.1 * x * z;
+  const dims = 8, clampCell = (v) => Math.min(dims - 1, Math.max(0, v));
+  const trilinear = (u) => {
+    const t = u.map((c) => c * dims - 0.5), i = t.map(Math.floor), f = t.map((c, k) => c - i[k]);
+    let sum = 0;
+    for (let dz = 0; dz < 2; dz += 1) for (let dy = 0; dy < 2; dy += 1) for (let dx = 0; dx < 2; dx += 1) {
+      const w = (dx ? f[0] : 1 - f[0]) * (dy ? f[1] : 1 - f[1]) * (dz ? f[2] : 1 - f[2]);
+      sum += w * value(clampCell(i[0] + dx), clampCell(i[1] + dy), clampCell(i[2] + dz));
+    }
+    return sum;
+  };
+  for (const c of [[0, 0, 0], [1, 2, 3], [3, 3, 3]]) {
+    near(trilinear(c.map((k) => (k + 0.5) / 4)), sharpenBlockMean(value, c));
+  }
+});
+
+test('C76 the empty-space criterion keeps the margin of the sharpened peak', () => {
+  const h = 0.014, p = { ...DEFAULT_RENDER, sharpen: 1 };
+  assert.equal(sharpenOccupancyScale(0), 1);
+  assert.equal(sharpenOccupancyScale(1), 1 + SHARPEN_MAX_BOOST);
+  // A cell just under the floors is skipped at gain 0, kept once it can be sharpened above them.
+  const soot = SOOT_VISIBILITY_EPSILON / (p.sootExtinction * h) / (1 + SHARPEN_MAX_BOOST / 2);
+  assert.equal(cellVisible(0, soot, 0, h, DEFAULT_RENDER), false);
+  assert.equal(cellVisible(0, soot, 0, h, p), true);
+  const heat = p.heatFloor / (1 + SHARPEN_MAX_BOOST / 2);
+  assert.equal(cellVisible(heat, 0, 0, h, DEFAULT_RENDER), false);
+  assert.equal(cellVisible(heat, 0, 0, h, p), true);
+  // Every sharpened value of a cell judged empty with the margin stays under the floors.
+  const empty = SOOT_VISIBILITY_EPSILON / (p.sootExtinction * h) / (1 + SHARPEN_MAX_BOOST) * 0.999;
+  assert.equal(cellVisible(0, empty, 0, h, p), false);
+  for (const low of [0, 0.1 * empty, empty]) for (const gain of [0.5, 1, 2]) {
+    assert.ok(sharpenScalar(empty, low, gain) * p.sootExtinction * h <= SOOT_VISIBILITY_EPSILON);
+  }
+  // Absent key: the criterion of before.
+  const { sharpen: _s, ...legacy } = p;
+  assert.equal(cellVisible(0, soot, 0, h, legacy), false);
 });

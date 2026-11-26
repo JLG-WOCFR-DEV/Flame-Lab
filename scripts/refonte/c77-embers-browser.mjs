@@ -11,7 +11,9 @@
  *   masque     one ember in front of, inside and behind smoke, then behind a log
  *   planche    the same ember in the exported sheet (C79): in front of the log,
  *              behind it, behind it with the logs removed; the old export path
- *              (empty scene pass) emulated as a control; volume image unchanged
+ *              (empty scene pass) emulated as a control; volume image unchanged;
+ *              at 256 px from a 1280 × 900 canvas and at 512 px, against the
+ *              studio's own ember pass; pass sizes given back after the export
  *   cycle      reset replay, repeated recipe changes, textures released, dispose ×2
  *   cout       compute pass and drawing, batches between queue fences
  *
@@ -361,7 +363,12 @@ async function planche() {
       } finally {
         b.stepSimulation = keep.step; v.mesh.visible = keep.mesh; v.marchIgnoresScene = keep.ignores; b.propGroup.visible = keep.logs;
       }
-      return { pixels: Array.from(pixels), switchKept: v.marchIgnoresScene !== null && v.marchIgnoresScene.value === 0, layers: v.scenePass._layers };
+      // Sizes of the passes the embers read: given back by endExport(), then by the next ordinary image.
+      const sizes = () => [b.embers.scenePass.renderTarget, v.scenePass.renderTarget].map((t) => [t.width, t.height]);
+      const afterExport = sizes();
+      b.renderFrame(); await new Promise(requestAnimationFrame);
+      return { pixels: Array.from(pixels), switchKept: v.marchIgnoresScene !== null && v.marchIgnoresScene.value === 0, layers: v.scenePass._layers,
+        passSizes: { afterExport, afterOrdinary: sizes() } };
     }, { position, volume, legacy, logs, size: SIZE });
     const px = result.pixels;
     let sum = 0, best = 0, alphaMax = 0, finite = true, at = -1;
@@ -380,7 +387,7 @@ async function planche() {
     await writeFile(join(OUT, `planche-${name}.png`), await encodePng(SIZE, SIZE, rgba));
     const canvas = await page.evaluate(() => { const c = window.__FLAME_CORE__.renderer.domElement; return [c.width, c.height]; });
     const entry = { name, size: SIZE, canvas, position: position ?? null, volume, legacy, logs, sum, best, brightest: at < 0 ? null : [at % SIZE, Math.floor(at / SIZE)], alphaMax, finite,
-      switchKept: result.switchKept, layersAfter: result.layers };
+      switchKept: result.switchKept, layersAfter: result.layers, passSizes: result.passSizes };
     console.log('planche', JSON.stringify(entry));
     return { entry, pixels: px };
   };
@@ -392,11 +399,30 @@ async function planche() {
   // 2. The masque witness on an empty field.
   await installWitness(page, WITNESS_CAMERA, 0, [0, 0]);
   const behind = onRay(-0.35);
-  // Recorded, not asserted: the ember pass has the canvas size and the export reads it at SIZE points
-  // per side, so on a 1280 × 900 canvas a distant ember of 1 to 2 px can fall between two samples.
-  const coarse = await exportImage('derriere-buche-sans-buche-toile-large', { position: behind, logs: false });
-  // The witness proper: image of 512 px, four times the samples per side. The square window is
-  // asked for, but the bench canvas may keep its size: each entry records the canvas it had.
+  // The same ember in the studio's own ember pass (canvas size), logs removed: the reference the sheet must find.
+  const studio = await page.evaluate(async (position) => {
+    const b = window.__FLAME_CORE__;
+    window.c77Smoke(false); window.c77Place(position);
+    b.propGroup.visible = false;
+    for (let i = 0; i < 3; i++) { b.renderFrame(); await new Promise(requestAnimationFrame); }
+    const target = b.embers.scenePass.renderTarget;
+    const raw = await b.renderer.readRenderTargetPixelsAsync(target, 0, 0, target.width, target.height);
+    b.propGroup.visible = true;
+    const half = (n) => (n & 0x8000 ? -1 : 1) * ((n >> 10 & 31) === 0 ? (n & 1023) * 2 ** -24 : (1 + (n & 1023) / 1024) * 2 ** ((n >> 10 & 31) - 15));
+    let sum = 0, best = 0, lit = 0;
+    for (let i = 0; i < raw.length; i += 4) { const v = half(raw[i]) + half(raw[i + 1]) + half(raw[i + 2]); if (v > 0) { sum += v; best = Math.max(best, v); lit += 1; } }
+    return { sum, best, lit, size: [target.width, target.height] };
+  }, behind);
+  console.log('planche studio', JSON.stringify(studio));
+  // 256 px from the 1280 × 900 canvas: until the ember pass took the image size during an export,
+  // a distant ember of 1 to 2 px fell between two of the 256 samples per side (0 here, 25.5 in the studio).
+  const small = {};
+  for (const [name, options] of [['devant', { position: onRay(0.5) }], ['derriere-buche', { position: behind }],
+    ['derriere-buche-sans-buche', { position: behind, logs: false }], ['derriere-buche-ancien-chemin', { position: behind, legacy: true }], ['aucune', { position: null }]]) {
+    small[name] = await exportImage(`${name}-256`, options);
+  }
+  // Then at 512 px. The square window is asked for, but the bench canvas may keep its size:
+  // each entry records the canvas it had.
   await page.setViewportSize({ width: 512, height: 512 });
   await page.waitForFunction(() => { const c = window.__FLAME_CORE__.renderer.domElement; return c.width === 512 && c.height === 512; }, null, { timeout: 10000 })
     .catch(() => {});
@@ -412,15 +438,24 @@ async function planche() {
     volumeDiff = Math.max(volumeDiff, Math.abs(volumeNow.pixels[i] - volumeLegacy.pixels[i]));
     if (i % 4 === 3 && volumeNow.pixels[i] > 0) volumeLit += 1;
   }
-  report.planche = { camera: WITNESS_CAMERA, size: SIZE, framing: 'view', slot: 7, temperature: 1700, age: 0.3,
-    results: [front, back, uncovered, legacy, none, volumeNow, volumeLegacy, coarse].map((r) => r.entry), volume: { maxAbsDiff: volumeDiff, opaquePixels: volumeLit } };
+  report.planche = { camera: WITNESS_CAMERA, size: SIZE, framing: 'view', slot: 7, temperature: 1700, age: 0.3, studio,
+    results: [front, back, uncovered, legacy, none, volumeNow, volumeLegacy, ...Object.values(small)].map((r) => r.entry), volume: { maxAbsDiff: volumeDiff, opaquePixels: volumeLit } };
   console.log('planche volume', JSON.stringify(report.planche.volume));
   assert.deepEqual(errors, []);
-  for (const { entry } of [front, back, uncovered, legacy, none, volumeNow, volumeLegacy]) {
+  const all = [front, back, uncovered, legacy, none, volumeNow, volumeLegacy, ...Object.values(small)];
+  for (const { entry } of all) {
     assert.ok(entry.finite, `${entry.name} : valeurs non finies`);
     assert.ok(entry.switchKept && entry.layersAfter === null, `${entry.name} : état du renderer rétabli`);
+    for (const [when, sizes] of Object.entries(entry.passSizes)) {
+      for (const size of sizes) assert.deepEqual(size, entry.canvas, `${entry.name} : passes à la taille de la toile (${when})`);
+    }
   }
-  for (const { entry } of [front, back, uncovered, legacy, none]) assert.equal(entry.alphaMax, 0, `${entry.name} : les braises et la scène n’ajoutent aucune opacité`);
+  for (const { entry } of [front, back, uncovered, legacy, none, ...Object.values(small)]) assert.equal(entry.alphaMax, 0, `${entry.name} : les braises et la scène n’ajoutent aucune opacité`);
+  assert.ok(studio.sum > 1, 'studio : braise visible bûches retirées');
+  assert.ok(small['devant'].entry.sum > 0, '256 px, devant la bûche : visible');
+  assert.equal(small['derriere-buche'].entry.sum, 0, '256 px, derrière la bûche : cachée');
+  assert.ok(small['derriere-buche-sans-buche'].entry.sum > 0, '256 px, bûche retirée : retrouvée dans la planche');
+  assert.equal(small['aucune'].entry.sum, 0, '256 px, aucune braise');
   assert.equal(none.entry.sum, 0, 'aucune braise : la couleur de la scène n’entre pas dans la planche');
   assert.ok(front.entry.sum > 1, 'devant la bûche : visible');
   assert.equal(back.entry.sum, 0, 'derrière la bûche : cachée');

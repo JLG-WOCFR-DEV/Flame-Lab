@@ -9,13 +9,19 @@
  *   --part core    Façade exportFrames(): a soot-free Torche (sootYield 0), the
  *                  halo, the ordinary image on a black scene against the
  *                  exported one at the same simulated instant, textures freed.
+ *   --part braises C77 × C79 on the Cabane (embers on): two studio sheets in a
+ *                  row, a square then a rectangular window; the embers alone
+ *                  (volume hidden) exported through the façade, their lit
+ *                  pixels compared to the read-back ember positions projected
+ *                  in the export view, and followed from one image to the
+ *                  next; then the studio resumes.
  *
  * Every downloaded sheet is decoded here, composed over black, white and a
  * checkerboard in linear light (and over black and white in encoded sRGB, the
  * way browsers and image viewers do), and its loop join is measured.
  * Look only; nothing here qualifies a cadence. All effects are visual.
  *
- * Usage: npm run sheet:browser -- --part studio|core [--port 5405] [--out dir]
+ * Usage: npm run sheet:browser -- --part studio|core|braises [--port 5405] [--out dir]
  * Requires the Portly server « Flame C79/studio » (scripts/refonte/c79-serve.mjs).
  */
 import assert from 'node:assert/strict';
@@ -28,12 +34,13 @@ import { chromium } from 'playwright';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { createSheetAssembler, planSheet, srgbDecode, srgbEncode } from '../../src/core/persistence/flipbook.ts';
 import { encodePng } from '../../src/core/persistence/png.ts';
+import { EMBER_COLD_K } from '../../src/core/embers/emberModel.ts';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const PART = arg('part', 'studio');
 const PORT = Number(arg('port', '5405'));
 const OUT = arg('out', `artifacts/refonte/C79/${PART}`);
-assert.ok(['studio', 'core'].includes(PART), `partie inconnue : ${PART}`);
+assert.ok(['studio', 'core', 'braises'].includes(PART), `partie inconnue : ${PART}`);
 const base = `http://127.0.0.1:${PORT}/index.html`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const seconds1 = (value) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(value);
@@ -572,6 +579,175 @@ async function core(context) {
   report.errors = report.errors.filter((e) => !/destroyed|Device was lost|lost/i.test(e)); // the loss itself is expected here
   await lostPage.close();
 }
+// --- Embers (C77 × C79) ---------------------------------------------------------
+/** Alive, drawn embers of the current state, read back in the page (test only, outside the frame loop). */
+// Both copies are encoded and submitted before the first await, and the step count read then:
+// the state of this instant even if the loop steps again before the copies land.
+const EMBER_STATE = `async (core) => {
+  const e = core.embers, rows = e.capacity / 64, steps = e.steps;
+  const [a, v] = await Promise.all([0, 1].map((layer) => core.renderer.backend.copyTextureToBuffer(e.stateTexture, 0, 0, 64, rows, layer)));
+  return { a: Array.from(a), v: Array.from(v), steps };
+}`;
+function drawnEmbers({ a, v }) {
+  const out = [];
+  for (let i = 0; i < a.length / 4; i += 1) {
+    if (a[i * 4 + 3] >= 0 && v[i * 4 + 3] > EMBER_COLD_K) out.push({ slot: i, p: a.slice(i * 4, i * 4 + 3), v: v.slice(i * 4, i * 4 + 3), age: a[i * 4 + 3] });
+  }
+  return out;
+}
+const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => { const l = Math.hypot(...a); return a.map((x) => x / l); };
+/** Pixel (x right, y down) of a world point in the square export view; `aspect` ≠ 1 is the control of a wrong mapping. */
+function projector(view, size, aspect = 1) {
+  const forward = unit(view.forward), right = unit(cross(forward, [0, 1, 0])), up = cross(right, forward), t = Math.tan(view.fov * Math.PI / 360);
+  return (p) => {
+    const d = sub(p, view.position), z = dot(d, forward);
+    if (z <= view.near) return null;
+    return [(dot(d, right) / (z * t * aspect) + 1) / 2 * size, (1 - dot(d, up) / (z * t)) / 2 * size];
+  };
+}
+/** Distance from a pixel to the streak of an ember (centred on it, shutter 1/150 s), in pixels. */
+function streakDistance(project, ember, x, y) {
+  const shutter = 1 / 150, a = project(ember.p.map((c, i) => c - ember.v[i] * shutter / 2)), b = project(ember.p.map((c, i) => c + ember.v[i] * shutter / 2));
+  if (!a || !b) return Infinity;
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]], l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+}
+/** Brightest pixels of a frame (linear HDR, before straight alpha), at most `limit`, above a fiftieth of the maximum. */
+function litPixels(frame, size, limit = 300) {
+  const lum = new Float64Array(size * size);
+  let max = 0;
+  for (let i = 0; i < lum.length; i += 1) { lum[i] = frame[i * 4] + frame[i * 4 + 1] + frame[i * 4 + 2]; max = Math.max(max, lum[i]); }
+  const lit = [];
+  for (let i = 0; i < lum.length; i += 1) if (max > 0 && lum[i] >= max / 50) lit.push(i);
+  lit.sort((i, j) => lum[j] - lum[i]);
+  // Readback rows: the export target's first row is the top of the image (same as the sheet).
+  return { max, pixels: lit.slice(0, limit).map((i) => [i % size + 0.5, Math.floor(i / size) + 0.5]) };
+}
+
+/** The embers alone through the façade: volume hidden, ember state read at each delivered image. */
+async function embersAlone(page, label, { framing, frames = 6, stepsPerFrame = 4, size = 256 }) {
+  const result = await page.evaluate(async ({ framing, frames, stepsPerFrame, size, readState }) => {
+    const core = window.__FLAME_CORE__, read = eval(readState), states = [], images = [];
+    const view = core.exportView(framing);
+    const mesh = core.volume.mesh;
+    mesh.visible = false;
+    try {
+      await core.exportFrames({ frames, stepsPerFrame, size, framing, onFrame: (pixels) => {
+        // Queued before the next step: the state this image was drawn from.
+        states.push(read(core));
+        const bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+        let text = '';
+        for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        images.push(btoa(text));
+      } });
+    } finally { mesh.visible = true; }
+    return { view, states: await Promise.all(states), images, canvas: [core.renderer.domElement.width, core.renderer.domElement.height], aspect: core.camera.aspect };
+  }, { framing, frames, stepsPerFrame, size, readState: EMBER_STATE });
+  const frames_ = result.images.map((b64) => { const b = Buffer.from(b64, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); });
+  const canvasAspect = result.canvas[0] / result.canvas[1];
+  const project = projector(result.view, size), wrong = projector(result.view, size, canvasAspect);
+  const perImage = frames_.map((frame, index) => {
+    const embers = drawnEmbers(result.states[index]), { max, pixels } = litPixels(frame, size);
+    const near = (proj) => pixels.filter(([x, y]) => embers.some((e) => streakDistance(proj, e, x, y) <= 3)).length / Math.max(1, pixels.length);
+    const inside = embers.map((e) => project(e.p)).filter((q) => q && q[0] >= 0 && q[0] < size && q[1] >= 0 && q[1] < size);
+    const finite = Array.from(frame).every(Number.isFinite);
+    return { steps: result.states[index].steps, drawn: embers.length, inImage: inside.length, lit: pixels.length, maxLuminance: max, finite,
+      litNearEmbers: near(project), litNearWrongAspect: canvasAspect === 1 ? null : near(wrong), embers };
+  });
+  // Motion: same slots in consecutive images (age grown, not reborn), projected displacement; lit pixels changed.
+  const motion = perImage.slice(1).map((now, i) => {
+    const before = new Map(perImage[i].embers.map((e) => [e.slot, e]));
+    const moved = [];
+    for (const e of now.embers) {
+      const b = before.get(e.slot);
+      if (!b || e.age <= b.age) continue;
+      const [p, q] = [project(b.p), project(e.p)];
+      if (p && q) moved.push(Math.hypot(q[0] - p[0], q[1] - p[1]));
+    }
+    let difference = 0;
+    const [x, y] = [frames_[i], frames_[i + 1]];
+    for (let k = 0; k < x.length; k += 4) difference += Math.abs(x[k] - y[k]) + Math.abs(x[k + 1] - y[k + 1]) + Math.abs(x[k + 2] - y[k + 2]);
+    moved.sort((a, b) => a - b);
+    return { followed: moved.length, medianPixels: moved[moved.length >> 1] ?? 0, imageDifference: difference / (x.length / 4 * 3) };
+  });
+  for (const [index, frame] of frames_.entries()) if (index === 0 || index === frames_.length - 1) {
+    await compositions(`${label}-${index}`, single(frame, size));
+  }
+  const entry = { label, framing, size, stepsPerFrame, canvas: result.canvas, canvasAspect, cameraAspect: result.aspect, view: result.view,
+    images: perImage.map(({ embers, ...rest }) => rest), motion };
+  (report.embersAlone ??= []).push(entry);
+  console.log(`[C79×C77] ${label} : toile ${result.canvas.join(' × ')}, ${JSON.stringify(entry.images.map((i) => [i.steps, i.drawn, i.inImage, i.lit, i.litNearEmbers.toFixed(2), i.litNearWrongAspect?.toFixed(2)]))} ; mouvement ${JSON.stringify(motion.map((m) => [m.followed, m.medianPixels.toFixed(2), m.imageDifference.toExponential(2)]))}`);
+  for (const image of entry.images) {
+    assert.ok(image.finite, `${label} : valeurs non finies`);
+    assert.ok(image.drawn > 20 && image.inImage > 20 && image.lit > 20, `${label} : trop peu de braises ${JSON.stringify(image)}`);
+    assert.ok(image.litNearEmbers >= 0.9, `${label} : ${image.litNearEmbers} des pixels allumés près d’une braise projetée`);
+    if (image.litNearWrongAspect !== null) assert.ok(image.litNearWrongAspect < image.litNearEmbers - 0.2, `${label} : le témoin à l’aspect de la toile ne se distingue pas`);
+  }
+  const steps = entry.images.map((i) => i.steps);
+  assert.deepEqual(steps.slice(1).map((s, i) => s - steps[i]), Array(steps.length - 1).fill(stepsPerFrame), `${label} : pas des braises ${steps}`);
+  for (const m of motion) assert.ok(m.followed > 10 && m.medianPixels > 0.5 && m.imageDifference > 0, `${label} : braises immobiles ${JSON.stringify(m)}`);
+  return entry;
+}
+
+async function embers(context) {
+  const page = await open(context, `${base}?preset=cabane&tier=M`);
+  report.engine = await page.evaluate(() => window.__FLAME_CORE__.constructor.name);
+  report.seam = await page.evaluate(() => { const core = window.__FLAME_CORE__; return { embers: core.embers !== null, capacity: core.embers?.capacity, extraRadiance: core.volume.extraRadiance !== null }; });
+  assert.deepEqual([report.seam.embers, report.seam.extraRadiance], [true, true], 'Cabane : braises et couture');
+  // The cabin lights slowly: wait for embers in numbers.
+  await settle(page, 25);
+  const live = drawnEmbers(await page.evaluate(`(${EMBER_STATE})(window.__FLAME_CORE__)`));
+  report.embersBefore = live.length;
+  console.log(`[C79×C77] braises dessinées après la chauffe : ${live.length}`);
+  assert.ok(live.length > 50);
+  await page.screenshot({ path: join(OUT, 'studio-cabane-avant.png') });
+  // 1. Two studio sheets in a row: square window, then rectangular window.
+  await page.setViewportSize({ width: 900, height: 900 });
+  await wait(1000);
+  const square = await sheet(page, 'cabane-16-boucle-carre', { count: 16, seconds: 2, loop: true });
+  await settle(page, 1);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await wait(1000);
+  const wide = await sheet(page, 'cabane-16-boucle-vue', { count: 16, seconds: 2, loop: true, framing: 'view' });
+  for (const s of [square, wide]) {
+    assert.equal(s.entry.after.running, true, `${s.entry.name} : studio relancé`);
+    assert.ok(s.entry.loopJoin.median > 0, `${s.entry.name} : images toutes identiques`);
+  }
+  // The studio camera follows its canvas (bars excluded): record both, the second clearly not square.
+  report.studioAspects = { carre: square.entry.before.aspect, rectangle: wide.entry.before.aspect };
+  assert.ok(wide.entry.before.aspect > 1.2 && wide.entry.before.aspect > square.entry.before.aspect + 0.2, `aspects ${JSON.stringify(report.studioAspects)}`);
+  check('Cabane, braises actives : deux planches de suite par le studio (fenêtre carrée « Feu entier », fenêtre rectangulaire « Vue actuelle »), studio relancé, caméra et qualité inchangées');
+  // 2. The embers alone in the export view: where they are drawn, and that they move.
+  await embersAlone(page, 'braises-seules-rectangle-vue', { framing: 'view' });
+  await embersAlone(page, 'braises-seules-rectangle-entier', { framing: 'fit' });
+  await page.setViewportSize({ width: 900, height: 900 });
+  await wait(1000);
+  await embersAlone(page, 'braises-seules-carre-entier', { framing: 'fit' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await wait(1000);
+  check('Braises seules (volume caché) : pixels allumés à moins de 3 px de la traînée projetée des braises relues, sur fenêtre carrée et rectangulaire ; le témoin à l’aspect de la toile s’en écarte ; mêmes braises suivies d’une image à l’autre, pas des braises = pas de la planche');
+  // 3. The studio resumes: loop, ordinary images, embers stepping, sheet button usable.
+  const before = await state(page), stepsBefore = await page.evaluate(() => window.__FLAME_CORE__.embers.steps);
+  const metrics = await page.evaluate(() => new Promise((resolve) => { let n = 0; const off = window.__FLAME_CORE__.onMetrics(() => { n += 1; }); setTimeout(() => { off(); resolve(n); }, 1000); }));
+  await settle(page, 1);
+  const after = await state(page), stepsAfter = await page.evaluate(() => window.__FLAME_CORE__.embers.steps);
+  report.resume = { running: after.running, exporting: after.exporting, target: after.target, metricsIn1s: metrics, time: [before.time, after.time], emberSteps: [stepsBefore, stepsAfter],
+    volumeVisible: await page.evaluate(() => window.__FLAME_CORE__.volume.mesh.visible), sheetEnabled: await button(page, 'Planche').isEnabled() };
+  console.log(`[C79×C77] reprise : ${JSON.stringify(report.resume)}`);
+  assert.deepEqual([after.running, after.exporting, after.target, report.resume.volumeVisible, report.resume.sheetEnabled], [true, false, true, true, true]);
+  assert.ok(metrics > 10 && after.time > before.time && stepsAfter > stepsBefore);
+  await page.screenshot({ path: join(OUT, 'studio-cabane-apres.png') });
+  check('Reprise du studio : boucle, images ordinaires et pas des braises repartent ; volume visible ; bouton Planche disponible');
+  report.devices = await page.evaluate(() => window.c79Devices);
+  assert.equal(report.devices, 1, 'un seul device');
+  report.gpuErrors = await page.evaluate(() => window.c79GpuErrors ?? []);
+  assert.deepEqual(report.gpuErrors, []);
+  await page.close();
+}
+
 /** Playwright screenshots are RGB or RGBA 8 bits. */
 function decodeOpaque(buffer) {
   if (buffer[25] === 6) return decodePng(buffer);
@@ -595,7 +771,7 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: false, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,1000'] });
   report.browser = browser.version();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
-  if (PART === 'studio') await studio(context); else await core(context);
+  if (PART === 'studio') await studio(context); else if (PART === 'core') await core(context); else await embers(context);
   assert.deepEqual(report.errors, []);
   report.pass = true;
 } catch (error) {

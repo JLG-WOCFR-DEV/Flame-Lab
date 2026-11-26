@@ -5,7 +5,7 @@
  */
 import { PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.ts';
 import { GRID_TIERS, type GridTier } from '../sim/gridSpec.ts';
-import type { CombustionParams } from '../sim/combustion.ts';
+import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, type CombustionParams, type TslOnlyCombustionKey } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, type FlameRenderParams, type TslOnlyRenderKey } from '../render/flameShading.ts';
 
@@ -21,6 +21,14 @@ export const MAX_SCENE_JSON_LENGTH = 16_384;
  */
 export const SCENE_RENDER_NEUTRAL: Readonly<Pick<FlameRenderParams, TslOnlyRenderKey>> = Object.freeze({
   fireGlow: 0, fireGlowRadius: DEFAULT_RENDER.fireGlowRadius, edgeFade: 0, edgeFadeCells: DEFAULT_RENDER.edgeFadeCells, sharpen: 0,
+});
+
+/**
+ * C81 combustion keys, same rule as SCENE_RENDER_NEUTRAL: absent from a loaded
+ * document = the model off (oxygenDemand 0), never the recipe's value.
+ */
+export const SCENE_COMBUSTION_NEUTRAL: Readonly<Pick<CombustionParams, TslOnlyCombustionKey>> = Object.freeze({
+  oxygenDemand: 0, sootFormation: DEFAULT_COMBUSTION.sootFormation,
 });
 
 export interface SceneDocument {
@@ -49,6 +57,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     linearCooling: n(0, 20), sootOxidation: n(0, 100), sootOxidationHeat: n(0, 4),
     sootOxidationFuelCut: n(0.001, 4), sootDissipation: n(0, 20),
     fuelDissipation: n(0, 20), expansion: n(0, 10),
+    // C81, optional v1 overrides, neutral when absent (oxygenDemand 0 = model off). TSL only.
+    oxygenDemand: n(0, 8), sootFormation: n(0, 50),
   } satisfies ParameterLimits<CombustionParams>),
   flow: Object.freeze({
     buoyancy: n(0, 50), sootWeight: n(0, 10), vorticity: n(0, 5),
@@ -148,7 +158,8 @@ function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, abse
 
 /**
  * Validate unknown input and return a detached, canonical document. Never allocates GPU resources.
- * Canonical: the render keys of SCENE_RENDER_NEUTRAL are always explicit (absent = neutral).
+ * Canonical: the render keys of SCENE_RENDER_NEUTRAL and the combustion keys of
+ * SCENE_COMBUSTION_NEUTRAL are always explicit (absent = neutral).
  */
 export function validateSceneDocument(value: unknown): SceneDocument {
   const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
@@ -167,7 +178,7 @@ export function validateSceneDocument(value: unknown): SceneDocument {
   }
   return {
     version: SCENE_DOCUMENT_VERSION, preset: preset.id,
-    combustion: patch<CombustionParams>(source.combustion, SCENE_PARAMETER_LIMITS.combustion, 'combustion'),
+    combustion: patch<CombustionParams>(source.combustion, SCENE_PARAMETER_LIMITS.combustion, 'combustion', SCENE_COMBUSTION_NEUTRAL),
     flow: patch<FlowParams>(source.flow, SCENE_PARAMETER_LIMITS.flow, 'flow'),
     render: patch<FlameRenderParams>(source.render, SCENE_PARAMETER_LIMITS.render, 'render', SCENE_RENDER_NEUTRAL),
     camera: { position, target, fov }, tier: source.tier as GridTier,
@@ -176,14 +187,15 @@ export function validateSceneDocument(value: unknown): SceneDocument {
 
 /**
  * Empty overrides preserve the selected recipe. No GPU/core instance needed.
- * The keys of SCENE_RENDER_NEUTRAL carry the recipe's values: a saved new scene
- * reads back with the look it was made with.
+ * The keys of SCENE_RENDER_NEUTRAL and SCENE_COMBUSTION_NEUTRAL carry the
+ * recipe's values: a saved new scene reads back with the look it was made with.
  */
 export function createSceneDocument(preset: PresetId = 'bois', tier: GridTier = 'M'): SceneDocument {
   const recipe = getPreset(preset);
   const look = { ...DEFAULT_RENDER, ...recipe.render };
+  const burn = { ...DEFAULT_COMBUSTION, ...recipe.combustion };
   return validateSceneDocument({ version: SCENE_DOCUMENT_VERSION, preset, tier,
-    combustion: {}, flow: {}, render: Object.fromEntries(TSL_ONLY_RENDER_KEYS.map((key) => [key, look[key]])), camera: recipe.camera });
+    combustion: Object.fromEntries(TSL_ONLY_COMBUSTION_KEYS.map((key) => [key, burn[key]])), flow: {}, render: Object.fromEntries(TSL_ONLY_RENDER_KEYS.map((key) => [key, look[key]])), camera: recipe.camera });
 }
 
 export function parseSceneDocument(json: string): SceneDocument {

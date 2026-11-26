@@ -4,6 +4,15 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_COMBUSTION,
   FUEL_MAX,
+  SOOT_MAX,
+  TSL_ONLY_COMBUSTION_KEYS,
+  clampDeficit,
+  deficitAfterStep,
+  enteredFromOutside,
+  frozenCombustionParams,
+  oxygenModelActive,
+  sampleDeficit,
+  transportDeficit,
   HEAT_MAX,
   expansionSource,
   integrateParcel,
@@ -30,7 +39,7 @@ import { brushSignedDistance as solidDistance, createBrush as solidProbe } from 
 import {
   COLLAPSE_FALL_SECONDS, MAX_COLLAPSE_GROUPS, buildCollapseLayout, debrisHeat, decideCollapse, effectiveSolid, emptyGroupStates, fallProgress, supportSums,
 } from '../src/core/sim/collapse.ts';
-import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
+import { DEFAULT_FLOW, FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import {
   VISCOSITY_DIFFUSION_CAP, confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight,
 } from '../src/core/sim/stabilizers.ts';
@@ -570,6 +579,169 @@ for (const [label, dims, flags, solid] of [
   stepWoodCpu(latent, params, dt, () => 1, { time: 15, debrisFall: () => 11 });
   assert.ok(Math.abs(latent.wood[13 * 4 + 1] - debrisHeat(15, 11, params.debrisCooling)) < 1e-6);
   assert.deepEqual([latent.wood[13 * 4], latent.wood[13 * 4 + 2], latent.wood[13 * 4 + 3]], [1, 0, Math.fround(0.4)]);
+}
+
+{
+  // C81 variant choice in TypeScript: same dispatch count, the historic passes while q = 0,
+  // the oxygen variants (built once) while q > 0, and back again (0 → positive → 0).
+  for (const maccormack of [true, false]) {
+    const batches = [];
+    const renderer = { compute: (batch) => batches.push([...batch]) };
+    const grid = createGridSpec('S', 1, [1, 2, 1]);
+    const solver = new FlameSolver({ renderer, grid, maccormack });
+    const names = (batch) => batch.map((pass) => pass.name);
+    solver.step(dt); solver.step(dt);
+    const historic = names(batches[1]);
+    assert.ok(!historic.some((name) => name.endsWith('-o2')));
+    solver.setCombustion({ oxygenDemand: 2, sootFormation: 5 });
+    solver.step(dt);
+    const oxygen = names(batches[2]);
+    assert.equal(oxygen.length, historic.length, 'same dispatch count');
+    assert.equal(solver.dispatchesPerStep, historic.length);
+    const changed = oxygen.filter((name, i) => name !== historic[i]);
+    assert.deepEqual(changed, maccormack
+      ? ['core/advect-scalars-o2', 'core/maccormack-scalars-o2', 'core/react-c-o2', 'core/advect-velocity-o2', 'core/project-o2']
+      : ['core/advect-scalars-o2', 'core/react-b-o2', 'core/advect-velocity-o2', 'core/project-o2']);
+    solver.step(dt);
+    assert.ok(batches[3].every((pass, i) => pass === batches[2][i]), 'oxygen graphs built once');
+    solver.setCombustion({ oxygenDemand: 0 });
+    solver.step(dt);
+    assert.ok(batches[4].every((pass, i) => pass === batches[1][i]), 'q = 0: the historic graphs, as built');
+    assert.ok(!solver.warmupPasses(dt).some((pass) => pass.name.endsWith('-o2')), 'warmup: historic graphs only while off');
+    solver.setCombustion({ oxygenDemand: 1 });
+    const warm = solver.warmupPasses(dt).map((pass) => pass.name);
+    assert.ok(['core/advect-scalars-o2', 'core/react-b-o2', 'core/react-c-o2', 'core/project-o2'].every((name) => warm.includes(name)), 'warmup compiles the oxygen graphs when on');
+    solver.dispose(); solver.dispose();
+  }
+}
+
+// --- C81 oxygen-limited combustion, rich-zone soot ---------------------------
+{
+  const f16 = Math.f16round;
+  const q = 2.5;
+  const o2 = { ...DEFAULT_COMBUSTION, oxygenDemand: q, sootFormation: 6 };
+  const cells = [[1, 0, 0, 0], [1, 1.5, 0, 0], [2, 3, 0.4, 0], [0, 2, 1, 0], [4, 4, 4, 0], [-1, -2, -3, 0], [1e6, 1e6, 1e6, 0]]
+    .map(([fuel, heat, soot, reaction]) => ({ fuel, heat, soot, reaction }));
+  // Model off: the historic step for any deficit and any formation rate; the frozen projection drops the keys.
+  assert.equal(oxygenModelActive(DEFAULT_COMBUSTION), false);
+  assert.equal(oxygenModelActive(o2), true);
+  assert.deepEqual(Object.keys(frozenCombustionParams(o2)).filter((key) => TSL_ONLY_COMBUSTION_KEYS.includes(key)), []);
+  for (const cell of cells) for (const deficit of [0, 0.5, 1, -3, NaN]) for (const dt of [0, 1 / 60, 0.1]) {
+    const historic = reactCell(cell, frozenCombustionParams(DEFAULT_COMBUSTION), dt);
+    assert.deepEqual(reactCell(cell, { ...DEFAULT_COMBUSTION, sootFormation: 9 }, dt, deficit), historic);
+  }
+  // Astra's case: burnRate 80, upstream deficit 0.9 → the burn never exceeds the parcel's air.
+  {
+    const out = reactCell({ fuel: 2, heat: 2, soot: 0, reaction: 0 }, { ...o2, burnRate: 80 }, dt, 0.9);
+    const burned = out.reaction * dt;
+    assert.ok(burned <= 0.1 / q * (1 + 1e-12), 'burn bounded by the incoming air');
+    assert.ok(Math.abs(burned - 0.1 / q) < 1e-12, 'oxygen-limited here');
+    assert.equal(deficitAfterStep(0.9, out.reaction, q, dt), 1);
+  }
+  // Oxygen consumed = demand × fuel burned, with half-float storage of D and R (RGBA16F) near D = 1.
+  const halfUlp = (x) => { const e = Math.floor(Math.log2(Math.max(Math.abs(x), 2 ** -14))); return 2 ** (e - 10); };
+  for (const transported of [0, 0.3, 0.9, 0.99, 0.999, f16(1 - 2 ** -11), 1]) {
+    for (const fuel of [0.01, 0.3, 2, 4]) for (const burnRate of [5, 14, 80]) {
+      const D = f16(transported);
+      const out = reactCell({ fuel, heat: 1.5, soot: 0, reaction: 0 }, { ...o2, burnRate }, dt, D);
+      const burned = out.reaction * dt;
+      assert.ok(q * burned <= 1 - D + 1e-12, 'never beyond the parcel air');
+      const R = f16(out.reaction);
+      const stored = f16(deficitAfterStep(D, R, q, dt));
+      assert.ok(stored >= 0 && stored <= 1, 'D stays in [0, 1]');
+      const consumed = stored - D;
+      // Equal to q·B up to the half-float rounding of R, of the stored D, or the clamp at 1.
+      const tolerance = q * dt * halfUlp(out.reaction) + halfUlp(D + q * burned) + 1e-9;
+      assert.ok(Math.abs(consumed - Math.min(q * burned, 1 - D)) <= tolerance, `consumed ${consumed} vs q·B ${q * burned} at D ${D}`);
+    }
+  }
+  // D in [0, 1] whatever comes in; soot formed bounded by the fuel; fuel conserved without dissipation.
+  const closed = { ...o2, fuelDissipation: 0, sootDissipation: 0, sootOxidation: 0, sootYield: 1 };
+  for (const cell of cells) for (const deficit of [-1, 0, 0.4, 0.95, 1, 7, NaN, Infinity]) for (const dt of [1 / 240, 1 / 60, 0.5]) {
+    const out = reactCell(cell, closed, dt, deficit);
+    const after = deficitAfterStep(clampDeficit(deficit), out.reaction, q, dt);
+    assert.ok(after >= 0 && after <= 1 && Number.isFinite(after));
+    for (const v of Object.values(out)) assert.ok(Number.isFinite(v) && v >= 0);
+    const fuel = Math.max(0, cell.fuel), soot = Math.max(0, cell.soot);
+    if (fuel < FUEL_MAX && soot + fuel < SOOT_MAX) {
+      const formed = out.soot - soot;
+      assert.ok(formed >= -1e-12 && formed <= fuel - out.reaction * dt + 1e-9, 'soot formed ≤ fuel left after burning');
+      assert.ok(Math.abs(out.fuel + out.reaction * dt + formed - fuel) < 1e-9, 'fuel = left + burned + formed');
+    }
+  }
+  // Rich-zone soot only where the air is spent: fresh air and no burn form none; spent air does.
+  assert.equal(reactCell({ fuel: 1, heat: 0, soot: 0, reaction: 0 }, closed, dt, 0).soot, 0, 'cold fuel forms no soot');
+  assert.ok(reactCell({ fuel: 1, heat: 2, soot: 0, reaction: 0 }, closed, dt, 1).soot > 0, 'hot fuel without air forms soot');
+  assert.equal(reactCell({ fuel: 1, heat: 2, soot: 0, reaction: 0 }, closed, dt, 1).reaction, 0, 'no air, no burn');
+  // Oxidation follows the air left: a sooty parcel clears in fresh air, not in spent air.
+  const ox = { ...o2, sootOxidation: 20, sootDissipation: 0, burnRate: 0, sootFormation: 0 };
+  const fresh = reactCell({ fuel: 2, heat: 3, soot: 1, reaction: 0 }, ox, dt, 0).soot;
+  const spent = reactCell({ fuel: 2, heat: 3, soot: 1, reaction: 0 }, ox, dt, 1).soot;
+  assert.ok(fresh < 0.8 && spent === 1, 'oxidation with (1 − D₁), whatever the fuel');
+}
+{
+  // Transport mirror: renormalised fluid donors, prolonged closed faces, fresh air at open entries.
+  const dims = [4, 4, 1], n = 16, fluid = new Float32Array(n).fill(1), D = new Float32Array(n).fill(0.8);
+  // A thin wall (x = 1) whose stored value would be fresh air brings none.
+  for (let y = 0; y < 4; y += 1) { fluid[1 + 4 * y] = 0; D[1 + 4 * y] = 0; }
+  for (const x of [0.2, 0.3, 0.375, 0.45]) assert.ok(Math.abs(sampleDeficit(D, fluid, dims, [x, 0.5, 0.5], 0) - 0.8) < 1e-6, 'thin wall donates nothing');
+  // All donors solid: the starting cell's own value.
+  const walled = new Float32Array(n);
+  assert.equal(sampleDeficit(D, walled, dims, [0.5, 0.5, 0.5], 5), D[5]);
+  // A cell freed by a moving wall or erosion stored 1 (solid): never fresher than its fluid neighbours.
+  const freed = new Float32Array(n).fill(0.3); freed[5] = deficitAfterStep(0, 0, 2, 1 / 60, 0);
+  assert.equal(freed[5], 1);
+  assert.ok(sampleDeficit(freed, new Float32Array(n).fill(1), dims, [0.375, 0.375, 0.5], 5) >= 0.3, 'freed cells create no air');
+  // Closed faces prolong the edge; open faces bring fresh air (0), the floor never does.
+  const uniform = new Float32Array(n).fill(0.6), all = new Float32Array(n).fill(1);
+  assert.equal(transportDeficit(uniform, all, dims, [-0.4, 0.5, 0.5], 4, { topOpen: 0, sidesOpen: 0 }), Math.fround(0.6));
+  assert.equal(transportDeficit(uniform, all, dims, [-0.4, 0.5, 0.5], 4, { topOpen: 0, sidesOpen: 1 }), 0);
+  assert.equal(transportDeficit(uniform, all, dims, [0.5, 1.4, 0.5], 13, { topOpen: 1, sidesOpen: 0 }), 0);
+  assert.equal(transportDeficit(uniform, all, dims, [0.5, -0.4, 0.5], 1, { topOpen: 1, sidesOpen: 1 }), Math.fround(0.6));
+  assert.equal(enteredFromOutside([0.5, -3, 0.5], dims, { topOpen: 1, sidesOpen: 1 }), 0, 'the floor is never open');
+}
+{
+  // A fed burner in a closed box smothers; the Couloir (both ends open, closed top) stays ventilated.
+  // 32 × 32 cells, D transported (RGBA16F) by a fixed field, fuel and heat fed in place.
+  const f16 = Math.f16round;
+  const run = (kind) => {
+    const dims = [32, 32, 1], [nx, ny] = dims, n = nx * ny;
+    const params = { ...DEFAULT_COMBUSTION, oxygenDemand: 1.5, sootFormation: 4 };
+    const flags = kind === 'closed' ? { topOpen: 0, sidesOpen: 0 } : { topOpen: 0, sidesOpen: 1 };
+    // Closed: a vortex whose streamlines never leave the box. Couloir: a draught through both ends.
+    const velocity = (x, y) => (kind === 'closed'
+      ? [0.3 * Math.PI * Math.sin(Math.PI * x) * Math.cos(Math.PI * y), -0.3 * Math.PI * Math.cos(Math.PI * x) * Math.sin(Math.PI * y)]
+      : [0.3, 0]);
+    let deficit = new Float32Array(n);
+    const fluid = new Float32Array(n).fill(1), fuel = new Float32Array(n), heat = new Float32Array(n), soot = new Float32Array(n);
+    const burned = [];
+    for (let step = 0; step < 60 * 30; step += 1) {
+      const next = new Float32Array(n);
+      let total = 0;
+      for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+        const i = x + nx * y, uvw = [(x + 0.5) / nx, (y + 0.5) / ny, 0.5];
+        const v = velocity(uvw[0], uvw[1]);
+        const transported = f16(transportDeficit(deficit, fluid, dims, [uvw[0] - v[0] * dt, uvw[1] - v[1] * dt, 0.5], i, flags));
+        const cell = { fuel: fuel[i], heat: heat[i], soot: soot[i], reaction: 0 };
+        if (x >= 14 && x < 18 && y < 3) { cell.fuel += 3 * dt; cell.heat = Math.max(cell.heat, 1.2); }
+        const out = reactCell(cell, params, dt, transported);
+        fuel[i] = f16(out.fuel); heat[i] = f16(out.heat); soot[i] = f16(out.soot);
+        const reaction = f16(out.reaction);
+        total += reaction * dt;
+        next[i] = f16(deficitAfterStep(transported, reaction, params.oxygenDemand, dt));
+        assert.ok(next[i] >= 0 && next[i] <= 1);
+      }
+      deficit = next;
+      burned.push(total);
+    }
+    const seconds = (a, b) => burned.slice(a * 60, b * 60).reduce((sum, v) => sum + v, 0);
+    return { first: seconds(0, 2), last: seconds(28, 30), mean: deficit.reduce((sum, v) => sum + v, 0) / n };
+  };
+  const box = run('closed'), corridor = run('open');
+  assert.ok(box.last < 0.15 * box.first, `closed box smothers (${box.first.toFixed(2)} → ${box.last.toFixed(2)})`);
+  assert.ok(box.mean > 0.9, 'the closed box air is spent');
+  assert.ok(corridor.last > 0.85 * corridor.first, `the Couloir stays ventilated (${corridor.first.toFixed(2)} → ${corridor.last.toFixed(2)})`);
+  assert.ok(corridor.mean < 0.2);
 }
 
 console.log('core-sim: OK');

@@ -52,6 +52,29 @@ export interface CombustionParams {
   readonly fuelDissipation: number;
   /** Gas expansion: velocity divergence per unit reaction rate. */
   readonly expansion: number;
+  /**
+   * C81 oxygen demand q: deficit gained per unit of fuel burned. 0 turns the
+   * model off (historic graphs). TSL only, outside the frozen Rust contract.
+   */
+  readonly oxygenDemand: number;
+  /** C81 rich-zone soot formation rate (1/s), scaled by the deficit. TSL only. */
+  readonly sootFormation: number;
+}
+
+/** C81 keys outside the frozen Rust contract (wasm, exported recipes and oracles). */
+export const TSL_ONLY_COMBUSTION_KEYS = ['oxygenDemand', 'sootFormation'] as const;
+export type TslOnlyCombustionKey = typeof TSL_ONLY_COMBUSTION_KEYS[number];
+
+/** Projection on the frozen Rust contract: a copy without the TSL-only keys. */
+export function frozenCombustionParams<T extends Partial<CombustionParams>>(params: T): Omit<T, TslOnlyCombustionKey> {
+  const out: Record<string, unknown> = { ...params };
+  for (const key of TSL_ONLY_COMBUSTION_KEYS) delete out[key];
+  return out as Omit<T, TslOnlyCombustionKey>;
+}
+
+/** True when the C81 oxygen graphs are used (TypeScript choice, no shader branch). */
+export function oxygenModelActive(params: Pick<CombustionParams, 'oxygenDemand'> | Partial<CombustionParams>): boolean {
+  return (params.oxygenDemand ?? 0) > 0;
 }
 
 export interface CellScalars {
@@ -75,6 +98,8 @@ export const DEFAULT_COMBUSTION: CombustionParams = {
   sootDissipation: 0.12,
   fuelDissipation: 0.25,
   expansion: 1.2,
+  oxygenDemand: 0,
+  sootFormation: 0,
 };
 
 export const SOOT_OXIDATION_GATE_WIDTH = 0.4;
@@ -85,7 +110,7 @@ export function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /** Ignition gate g(T) in [0, 1]. Cold fuel never burns. */
-export function ignitionGate(heat: number, params: CombustionParams): number {
+export function ignitionGate(heat: number, params: Pick<CombustionParams, 'ignitionHeat' | 'ignitionWidth'>): number {
   return smoothstep(params.ignitionHeat, params.ignitionHeat + params.ignitionWidth, heat);
 }
 
@@ -98,8 +123,13 @@ export function radiativeCool(heat: number, c: number, dt: number): number {
   return heat / Math.cbrt(1 + 3 * c * heat * heat * heat * dt);
 }
 
-/** One reaction step for one cell. Pure; never mutates `cell`. */
-export function reactCell(cell: CellScalars, params: CombustionParams, dt: number): CellScalars {
+/**
+ * One reaction step for one cell. Pure; never mutates `cell`.
+ * `deficit` is the C81 transported deficit Dₐ (the GPU reads it from `scalB.w`);
+ * it is ignored, and the historic step runs, while `oxygenDemand` is 0 or absent.
+ */
+export function reactCell(cell: CellScalars, params: CombustionParams | Omit<CombustionParams, TslOnlyCombustionKey>, dt: number, deficit = 0): CellScalars {
+  if (oxygenModelActive(params)) return reactCellOxygen(cell, params as CombustionParams, dt, deficit);
   let fuel = Math.max(0, cell.fuel);
   let heat = Math.max(0, cell.heat);
   let soot = Math.max(0, cell.soot);
@@ -126,6 +156,112 @@ export function reactCell(cell: CellScalars, params: CombustionParams, dt: numbe
     soot: Math.min(SOOT_MAX, soot),
     reaction,
   };
+}
+
+/** Clamp to [0, 1]; non-finite values read as spent air (never as fresh air). */
+export function clampDeficit(value: number): number {
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1;
+}
+
+/**
+ * C81 step, in the brief's order (q = oxygenDemand > 0, B and P per step, R per second):
+ *   A = 1 − Dₐ;  B = min(F(1 − exp(−burnRate·g·dt)), A/q);  F₁ = F − B;  H₁ = H + heatRelease·B;
+ *   D₁ = min(1, Dₐ + qB);  R = B/dt;  P = F₁(1 − exp(−sootFormation·g·D₁·dt));  F₂ = F₁ − P;
+ *   S₁ = S + sootYield·P (no heat, no blue reaction for P); cooling unchanged; soot
+ *   oxidises with (1 − D₁) and the heat gate, in place of the fuel cut.
+ */
+export function reactCellOxygen(cell: CellScalars, params: CombustionParams, dt: number, deficit: number): CellScalars {
+  const q = params.oxygenDemand;
+  let fuel = Math.max(0, cell.fuel);
+  let heat = Math.max(0, cell.heat);
+  let soot = Math.max(0, cell.soot);
+  const transported = clampDeficit(deficit);
+
+  const gate = ignitionGate(heat, params);
+  const air = 1 - transported;
+  const burn = Math.min(fuel * (1 - Math.exp(-params.burnRate * gate * dt)), air / q);
+  fuel -= burn;
+  heat += params.heatRelease * burn;
+  const spent = Math.min(1, transported + q * burn);
+  const reaction = dt > 0 ? burn / dt : 0;
+
+  const formed = fuel * (1 - Math.exp(-params.sootFormation * gate * spent * dt));
+  fuel -= formed;
+  soot += params.sootYield * formed;
+
+  heat = radiativeCool(heat, params.radiativeCooling, dt);
+  heat *= Math.exp(-params.linearCooling * dt);
+
+  const oxidation = params.sootOxidation
+    * smoothstep(params.sootOxidationHeat, params.sootOxidationHeat + SOOT_OXIDATION_GATE_WIDTH, heat)
+    * (1 - spent);
+  soot *= Math.exp(-(params.sootDissipation + oxidation) * dt);
+  fuel *= Math.exp(-params.fuelDissipation * dt);
+
+  return {
+    fuel: Math.min(FUEL_MAX, fuel),
+    heat: Math.min(HEAT_MAX, heat),
+    soot: Math.min(SOOT_MAX, soot),
+    reaction,
+  };
+}
+
+/**
+ * C81 velocity pass: deficit written to `velB.w` from the transported deficit
+ * (`scalB.w`) and the stored reaction rate, clamp(Dₐ + q·dt·R, 0, 1). Solid
+ * cells store 1: a cell freed by a moving wall or by erosion brings no air.
+ */
+export function deficitAfterStep(transported: number, reaction: number, oxygenDemand: number, dt: number, fluid = 1): number {
+  const updated = clampDeficit(transported + oxygenDemand * dt * reaction);
+  return fluid * updated + (1 - fluid);
+}
+
+/**
+ * C81 transport of the deficit at a back-traced point (uvw), mirror of the
+ * scalar advection: trilinear weights over the eight texels around the point,
+ * coordinates clamped into the grid (closed faces and the floor prolong the
+ * edge), solid texels excluded and the fluid weights renormalised. With no
+ * fluid donor, the starting cell's own value. The open-face entry
+ * (`enteredFromOutside`) is applied by the caller: fresh air, D = 0.
+ */
+export function sampleDeficit(
+  deficit: ArrayLike<number>, fluid: ArrayLike<number>, dims: readonly [number, number, number],
+  uvw: readonly [number, number, number], start: number,
+): number {
+  const [nx, ny, nz] = dims;
+  const p = [uvw[0] * nx - 0.5, uvw[1] * ny - 0.5, uvw[2] * nz - 0.5];
+  const base = p.map(Math.floor);
+  const f = p.map((v, axis) => v - base[axis]);
+  let sum = 0, weight = 0;
+  for (let o = 0; o < 8; o += 1) {
+    const offset = [o & 1, (o >> 1) & 1, (o >> 2) & 1];
+    const tap = offset.map((d, axis) => Math.min(dims[axis] - 1, Math.max(0, base[axis] + d)));
+    const w = offset.reduce((product, d, axis) => product * (d ? f[axis] : 1 - f[axis]), 1);
+    const index = tap[0] + nx * (tap[1] + ny * tap[2]);
+    const wf = w * fluid[index];
+    sum += wf * deficit[index];
+    weight += wf;
+  }
+  return weight > DEFICIT_DONOR_EPSILON ? sum / weight : deficit[start];
+}
+
+/** Transported deficit Dₐ of one cell: the sample, clamped, and 0 (fresh air) after an open-face entry. */
+export function transportDeficit(
+  deficit: ArrayLike<number>, fluid: ArrayLike<number>, dims: readonly [number, number, number],
+  uvw: readonly [number, number, number], start: number, flags: { topOpen: number; sidesOpen: number },
+): number {
+  return clampDeficit(sampleDeficit(deficit, fluid, dims, uvw, start)) * (1 - enteredFromOutside(uvw, dims, flags));
+}
+
+/** Below this total fluid weight, the transport falls back to the starting cell. */
+export const DEFICIT_DONOR_EPSILON = 1e-4;
+
+/** Mirror of FlameSolver.enteredFromOutside: 1 when a back-traced point left through an open face. */
+export function enteredFromOutside(uvw: readonly [number, number, number], dims: readonly [number, number, number], flags: { topOpen: number; sidesOpen: number }): number {
+  const margin = 0.5 / Math.max(...dims);
+  const side = uvw[0] < -margin || uvw[0] > 1 + margin || uvw[2] < -margin || uvw[2] > 1 + margin;
+  const top = uvw[1] > 1 + margin;
+  return Math.max(side ? flags.sidesOpen : 0, top ? flags.topOpen : 0);
 }
 
 /** Divergence source S (1/s) fed to the pressure solve: ∇·u = S. */

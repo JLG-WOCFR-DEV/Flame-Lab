@@ -2617,6 +2617,19 @@ compris après des changements répétés de recette ; neutralité à débit nul
 coût GPU ; une même braise devant, au milieu et derrière une couche de fumée,
 puis derrière une bûche opaque ; captures du Bois et de la Cabane.
 
+**Résultat.** [Journal C77](journal/C77.md), branche du lot, non fusionnée : module
+`src/core/embers/` (deux textures RGBA32F en ping-pong, pas fixe après le solveur,
+naissances déterministes près des brosses validées par la réaction et dans le bois qui
+brûle), quads instanciés dans une passe HDR dédiée, testés contre `sceneViewZ` et
+atténués par 16 échantillons de suie. Couture `extraRadiance` ajoutée avant le halo,
+absente sans débit. Miroir GPU/CPU : 0 divergence sur 60 pas (3 344 comparaisons).
+Masquage : transmittance 1,000 / 0,597 / 0,342 contre un miroir à 1,000 / 0,597 / 0,341,
+0 derrière la bûche. Coût sous charge : pas 0,083 ms, passe 0,13 à 0,14 ms.
+`recipes:check` 6/6 deux fois à débit nul, 144 images identiques à la base. Cabane
+(débit 420) et `palette.html` (45) activées ; Bois (36) dans le dernier commit,
+références à refaire par l'orchestrateur. Écart : nom Portly imposé par
+`recipes:check`. Look non jugé.
+
 ## Lot C78 — Cinq réglages simples
 
 **Prérequis.** Aucun.

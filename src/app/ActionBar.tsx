@@ -3,6 +3,7 @@ import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { SceneDocument } from '../core/persistence/sceneDocument.ts';
 import { createShareUrl } from '../core/persistence/share.ts';
 import { Icon } from './Icon.tsx';
+import { SheetDialog } from './SheetDialog.tsx';
 import { useDesktopCommands } from './useDesktopCommands.ts';
 
 export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, paused, onTogglePause }: {
@@ -13,6 +14,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const [message, setMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
   const [capturing, setCapturing] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const shareTrigger = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
@@ -47,10 +49,25 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       if (alive.current) { setShareUrl(url); setMessage('Copie automatique indisponible. Sélectionnez et copiez le lien.'); }
     }
   };
+  const download = (blob: Blob, name: string) => {
+    if (!alive.current) return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    downloads.current.set(url, setTimeout(() => { URL.revokeObjectURL(url); downloads.current.delete(url); }, 10_000));
+  };
+  const openSheet = () => {
+    if (coreRef.current?.exportFrames) { setMessage(''); setSheetOpen(true); }
+    else setMessage('La planche n’est pas disponible avec ce moteur.');
+  };
   const photo = async () => {
     const canvas = canvasRef.current;
     const core = coreRef.current;
-    if (!canvas || !core || !ready || capturing) return;
+    if (!canvas || !core || !ready || capturing || sheetOpen) return;
     const preset = snapshotDocument().preset;
     setCapturing(true);
     try {
@@ -63,14 +80,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       }
       const blob = await captureStill({ canvas, renderFrame: () => core.renderFrame() });
       if (!alive.current) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `flame-lab-${preset}-${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      downloads.current.set(url, setTimeout(() => { URL.revokeObjectURL(url); downloads.current.delete(url); }, 10_000));
+      download(blob, `flame-lab-${preset}`);
       setMessage('Photo PNG téléchargée.');
     } catch (error) {
       if (alive.current) setMessage(error instanceof Error ? error.message : 'Photo impossible. Réessayez.');
@@ -79,8 +89,8 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   // Electron studio menu: same actions as the bar, plus pause and field reset.
   useDesktopCommands({
     capture: () => { void photo(); },
-    'new-scene': () => { if (ready && !capturing) { setShareUrl(''); setMessage(''); void onReset(); } },
-    'reset-runtime': () => { if (ready) coreRef.current?.resetSimulation(); },
+    'new-scene': () => { if (ready && !capturing && !sheetOpen) { setShareUrl(''); setMessage(''); void onReset(); } },
+    'reset-runtime': () => { if (ready && !sheetOpen) coreRef.current?.resetSimulation(); },
     'toggle-pause': () => {
       if (!ready) return;
       onTogglePause();
@@ -96,6 +106,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       <button type="button" disabled={!ready} aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}>{paused ? 'Reprendre' : 'Pause'}</button>
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
       <button type="button" disabled={!ready || capturing} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
+      <button type="button" disabled={!ready || capturing} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
       <button type="button" disabled={!ready || capturing} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
     </div>
     <p className="action-notice" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
@@ -106,5 +117,11 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       <input ref={field} id="scene-share-url" type="text" readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()} />
       <button type="button" onClick={() => { setShareUrl(''); shareTrigger.current?.focus(); }}>Fermer le lien</button>
     </div>}
+    <SheetDialog open={sheetOpen} coreRef={coreRef} preset={() => snapshotDocument().preset} firstPerson={Boolean(coreRef.current?.firstPerson)} onClose={() => setSheetOpen(false)}
+      onMessage={(text) => { if (alive.current) setMessage(text); }} onDownload={download} />
   </aside>;
+}
+
+function SheetIcon() {
+  return <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>;
 }

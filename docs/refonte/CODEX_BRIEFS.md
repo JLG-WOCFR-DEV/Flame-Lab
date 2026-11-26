@@ -2617,6 +2617,19 @@ compris après des changements répétés de recette ; neutralité à débit nul
 coût GPU ; une même braise devant, au milieu et derrière une couche de fumée,
 puis derrière une bûche opaque ; captures du Bois et de la Cabane.
 
+**Résultat.** [Journal C77](journal/C77.md), branche du lot, non fusionnée : module
+`src/core/embers/` (deux textures RGBA32F en ping-pong, pas fixe après le solveur,
+naissances déterministes près des brosses validées par la réaction et dans le bois qui
+brûle), quads instanciés dans une passe HDR dédiée, testés contre `sceneViewZ` et
+atténués par 16 échantillons de suie. Couture `extraRadiance` ajoutée avant le halo,
+absente sans débit. Miroir GPU/CPU : 0 divergence sur 60 pas (3 344 comparaisons).
+Masquage : transmittance 1,000 / 0,597 / 0,342 contre un miroir à 1,000 / 0,597 / 0,341,
+0 derrière la bûche. Coût sous charge : pas 0,083 ms, passe 0,13 à 0,14 ms.
+`recipes:check` 6/6 deux fois à débit nul, 144 images identiques à la base. Cabane
+(débit 420) et `palette.html` (45) activées ; Bois (36) dans le dernier commit,
+références à refaire par l'orchestrateur. Écart : nom Portly imposé par
+`recipes:check`. Look non jugé.
+
 ## Lot C78 — Cinq réglages simples
 
 **Prérequis.** Aucun.
@@ -2678,6 +2691,17 @@ d'export dans la façade, sans changer l'image ordinaire.
 **Preuve.** Tests CPU de l'assemblage et du fondu ; contrôle navigateur d'une
 planche réelle : jointure dernière/première, flamme sans suie, halo, sur fond
 noir, blanc et damier ; `recipes:check` 6/6 sur deux passages.
+
+**Résultat.** [Journal C79](journal/C79.md), branche de lot non fusionnée :
+bouton « Planche » (16, 36 ou 64 images ; 1, 2 ou 4 s ; boucle), horloge
+d'export dans la façade (`exportFrames`, absente du wasm), cible RGBA du feu
+seul sur le renderer existant, construite sur la fonction commune
+`hdrBeforeHalo` que lit aussi l'image ordinaire ; alpha visuel
+`max(couverture de suie, ACES(L))`, PNG sRGB en alpha droit. Reprise du 26/11
+après la relecture d'Astra : perte du device, vue et qualité figées, lignes de
+lecture, pas comptés à l'annulation, durée de lecture réelle, cadrage « Feu
+entier » par défaut ; coût GPU de l'image ordinaire sans écart mesurable ;
+`recipes:check` 6/6 deux fois, images identiques à C72. Look non jugé.
 
 ## Lot C80 — Sources moins géométriques
 

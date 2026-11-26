@@ -42,7 +42,7 @@
     "docs:check": "node scripts/check-doc-contracts.mjs",
     "notices:check": "node scripts/check-third-party-notices.mjs",
     "validate:static": "npm run desktop:check && npm run scope:check",
-    "core:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-render.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-tools.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-show.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-spells.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-quality.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-obstacles.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-persistence.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-engine.mjs && npm run perf:core:trace:check",
+    "core:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-render.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-embers.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-tools.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-show.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-spells.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-quality.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-obstacles.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-persistence.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-flipbook.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-engine.mjs && npm run perf:core:trace:check",
     "validate:project": "npm run typecheck && npm run core:check && npm run rust:check && npm run app:check && npm run fire-audio:behavior && npm run validate:static && npm run package:check && npm run docs:check && npm run notices:check && npm run integrity:behavior",
     "integrity:write": "node scripts/generate-manifest.mjs",
     "integrity:check": "node scripts/check-manifest.mjs",
@@ -70,6 +70,7 @@
     "couloir:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c66-carried-browser.mjs",
     "spells:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c67-spells-browser.mjs",
     "grimoire:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c68-grimoire-browser.mjs",
+    "embers:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c77-embers-browser.mjs",
     "cabin:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c52-cabin-browser.mjs",
     "s1:export": "node scripts/s1/export-reference.mjs",
     "s1:check": "node scripts/s1/cargo.mjs test --workspace && node scripts/s1/cargo.mjs clippy --workspace --all-targets -- -D warnings && node scripts/s1/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown -- -D warnings",
@@ -114,6 +115,8 @@
     "perf:engines": "node --experimental-vm-modules --disable-warning=ExperimentalWarning scripts/refonte/c44-campaign.mjs",
     "perf:arms": "node scripts/refonte/compare-arms.mjs",
     "perf:engines:check": "node scripts/refonte/test-engine-protocol.mjs && node scripts/refonte/test-calm-gate.mjs",
+    "sheet:dev": "node scripts/refonte/c79-serve.mjs",
+    "sheet:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c79-sheet-browser.mjs",
     "palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c74-palette-browser.mjs"
   },
   "dependencies": {

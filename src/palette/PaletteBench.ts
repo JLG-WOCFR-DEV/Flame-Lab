@@ -6,6 +6,9 @@ import { createGridSpec } from '../core/sim/gridSpec.ts';
 import { getPreset } from '../core/presets.ts';
 import { createBrush, type Vec3 } from '../core/sim/emitters.ts';
 import { rasterizeSolids, type SolidShape } from '../core/sim/solids.ts';
+import { FlameEmbers } from '../core/embers/FlameEmbers.ts';
+import { MovingObstacleNodes } from '../core/sim/movingObstacleNodes.ts';
+import type { MovingObstacle } from '../core/sim/movingObstacle.ts';
 import { createPaddleMotion, stepPaddle, type MutableVec3 } from './motion.ts';
 
 const DT = 1 / 60;
@@ -22,6 +25,9 @@ export class PaletteBench {
   readonly controls: OrbitControls;
   readonly solver: FlameSolver;
   readonly volume: FlameVolumeRenderer;
+  /** C77 embers of the brazier; they also meet the blade. */
+  readonly embers: FlameEmbers;
+  private readonly blade = new MovingObstacleNodes();
   readonly paddle = new THREE.Group();
   readonly motion = createPaddleMotion();
   readonly renderer: THREE.WebGPURenderer;
@@ -60,12 +66,15 @@ export class PaletteBench {
       bench = new PaletteBench(canvas, renderer, onFailure);
       renderer.onDeviceLost = info => { bench?.dispose(); onFailure(info.message || 'Connexion au GPU perdue. Rechargez la page.'); };
       signal.addEventListener('abort', abort, { once: true });
-      await renderer.computeAsync(bench.solver.warmupPasses(DT));
+      await renderer.computeAsync([...bench.solver.warmupPasses(DT), ...bench.embers.warmupPasses(DT)]);
       signal.throwIfAborted();
       await renderer.compileAsync(bench.scene, bench.camera);
       await renderer.compileAsync(bench.volume.volumeScene, bench.camera);
+      await renderer.compileAsync(bench.embers.scene, bench.camera);
       bench.solver.reset();
-      bench.solver.step(DT);
+      bench.embers.reset();
+      bench.advance();
+      bench.embers.setExtinction(bench.volume.params.sootExtinction);
       bench.volume.render(DT);
       await (renderer.backend as unknown as { device: GPUDevice }).device.queue.onSubmittedWorkDone();
       signal.throwIfAborted();
@@ -150,12 +159,15 @@ export class PaletteBench {
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow({ ...preset.flow, spongeSide: 3, spongeTop: 3 });
     this.solver.setSolidMask(rasterizeSolids(grid, [0, 0, 0], solids));
-    this.solver.setBrushes(logs.map((log, i) => createBrush(`brasero-${i}`, {
+    const brushes = logs.map((log, i) => createBrush(`brasero-${i}`, {
       kind: 'fuel', shape: 'capsule', a: log.a, b: log.b, radius: log.radius + 0.035,
       softness: 0.04, fuelRate: 6, heat: 0.9, flicker: 0.55,
-    })));
-    this.solver.setMovingObstacle(this.motion);
+    }));
+    this.solver.setBrushes(brushes);
+    this.setBlade(this.motion);
+    this.embers = new FlameEmbers({ renderer, solver: this.solver, brushes, params: { rate: 45 }, obstacle: this.blade });
     this.volume = new FlameVolumeRenderer({ renderer, solver: this.solver, scene: this.scene, camera: this.camera,
+      extraRadiance: (context) => this.embers.radiance(context),
       params: { ...preset.render, renderScale: 0.65, temporalBlend: 0, detailAmplitude: 0.35 } });
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
@@ -252,17 +264,24 @@ export class PaletteBench {
     this.quality = value;
     this.resize();
   }
-  setCoupled(value: boolean): void { this.coupled = value; this.solver.setMovingObstacle(value ? { ...this.motion, velocity: [0, 0, 0], angularVelocity: 0 } : null); }
+  setCoupled(value: boolean): void { this.coupled = value; this.setBlade(value ? { ...this.motion, velocity: [0, 0, 0], angularVelocity: 0 } : null); }
   reset(): void {
     this.cancelDrag();
     Object.assign(this.motion, createPaddleMotion());
     this.syncMesh();
-    this.solver.setMovingObstacle(this.coupled ? this.motion : null);
+    this.setBlade(this.coupled ? this.motion : null);
     this.solver.reset();
     this.solver.clearNow();
+    this.embers.clearNow();
     this.volume.resetSequence();
     this.accumulator = 0;
   }
+  /** Same wall for the gas and the embers. */
+  private setBlade(body: MovingObstacle | null): void {
+    this.solver.setMovingObstacle(body);
+    this.blade.set(body, this.solver.grid.cellSize);
+  }
+  private advance(): void { this.solver.step(DT); this.embers.step(DT); }
   private syncMesh(): void { this.paddle.position.set(...this.motion.center); this.paddle.rotation.z = this.motion.angle; this.paddle.updateMatrixWorld(true); }
 
   /** Exposed for deterministic bench checks; never reads GPU data. */
@@ -270,14 +289,15 @@ export class PaletteBench {
     if (!Number.isInteger(count) || count < 0 || count > 600) throw new RangeError('Nombre de pas hors bornes.');
     for (let i = 0; i < count; i++) {
       stepPaddle(this.motion, DT, this.solver.grid.cellSize);
-      this.solver.setMovingObstacle(this.coupled ? this.motion : null);
-      this.solver.step(DT);
+      this.setBlade(this.coupled ? this.motion : null);
+      this.advance();
     }
     this.syncMesh();
   }
   render(): void {
     this.controls.update();
     this.light.intensity = 3.5 + 0.4 * Math.sin(this.solver.simulationTime * 12.3);
+    this.embers.setExtinction(this.volume.params.sootExtinction);
     this.volume.render(this.solver.simulationTime);
   }
   stop(): void { cancelAnimationFrame(this.frameId); this.frameId = 0; this.previous = 0; this.accumulator = 0; }
@@ -319,6 +339,7 @@ export class PaletteBench {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.volume.dispose();
+    this.embers.dispose();
     this.solver.dispose();
     const materials = new Set<THREE.Material>();
     this.scene.traverse(object => {

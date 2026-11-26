@@ -58,7 +58,8 @@ function holderOf(port) {
 /** Takes the lock or rejects; resolves to an idempotent release function. Released at exit regardless. */
 export async function acquireCampaignLock(label, port = CAMPAIGN_LOCK_PORT) {
   const info = JSON.stringify({ pid: process.pid, label, at: new Date().toISOString() });
-  const server = createServer((socket) => socket.end(info));
+  // A probe that closes abruptly resets the socket: never let that crash the campaign holding the lock.
+  const server = createServer((socket) => { socket.on('error', () => {}); socket.end(info); });
   try {
     await new Promise((resolve, reject) => {
       server.once('error', reject);

@@ -12,6 +12,7 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
+import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
@@ -31,11 +32,12 @@ import {
   createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
+import { fitBoxView, type ExportView } from './persistence/sheetFraming.ts';
 
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
 
-import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
+import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, ToolAim } from './engine/FlameEngine.ts';
 export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
 
 /** C55: authored visual meshes for capsule props (Blender, scripts/props). Resolved at call
@@ -80,6 +82,8 @@ export class FlameCore implements FlameEngine {
 
   private solver!: FlameSolver;
   private volume!: FlameVolumeRenderer;
+  /** C77: only for recipes with an ember rate; null builds no pass at all. */
+  private embers: FlameEmbers | null = null;
   private preset!: FlamePreset;
   private tier: GridTier;
   private readonly propGroup = new THREE.Group();
@@ -115,6 +119,10 @@ export class FlameCore implements FlameEngine {
   private toolSession: ToolSession = createToolSession();
   private toolInput: ToolAim | null = null;
   private running = false;
+  /** C79: an export owns the clock; `resume` is whether the loop runs again afterwards. */
+  private exportRun: { resume: boolean; readonly abort: AbortController } | null = null;
+  /** C79: set once the device is lost; no export is started on it again. */
+  private deviceLost = false;
   private paused = false;
   private accumulator = 0;
   private lastTime = 0;
@@ -179,10 +187,7 @@ export class FlameCore implements FlameEngine {
     // Passes clear to transparent; the scene pass draws the background.
     renderer.setClearColor(0x000000, 0);
     const deviceLost = (renderer as unknown as { onDeviceLost?: (info: { message?: string }) => void });
-    deviceLost.onDeviceLost = (info) => {
-      this.stop();
-      options.onDeviceLost?.(info?.message ?? 'Device WebGPU perdu.');
-    };
+    deviceLost.onDeviceLost = (info) => this.handleDeviceLost(info?.message ?? 'Device WebGPU perdu.', options.onDeviceLost);
 
     this.scene.background = new THREE.Color(0x0b0b0e);
     this.controls = new OrbitControls(this.camera, options.canvas);
@@ -228,6 +233,14 @@ export class FlameCore implements FlameEngine {
     return this.warmupPromise;
   }
 
+  /** Device loss: stop, cancel a running export (a hidden tab would never tick again), remember it. */
+  private handleDeviceLost(message: string, notify?: (message: string) => void): void {
+    this.deviceLost = true;
+    this.stop();
+    this.cancelExport('Planche annulée : le GPU a été perdu.');
+    notify?.(message);
+  }
+
   private async preparePipelines(): Promise<void> {
     const preparationStart = performance.now();
     this.updateFireLight();
@@ -237,12 +250,15 @@ export class FlameCore implements FlameEngine {
     // Drain BOTH branches even on failure before warmup releases resources.
     const prepared = await Promise.allSettled([
       this.measureStartup('solver-compute', async () => {
-        await this.renderer.computeAsync(this.solver.warmupPasses(SIMULATION_DT));
+        await this.renderer.computeAsync(this.embers
+          ? [...this.solver.warmupPasses(SIMULATION_DT), ...this.embers.warmupPasses(SIMULATION_DT)]
+          : this.solver.warmupPasses(SIMULATION_DT));
         await this.waitForSubmission();
       }),
       (async () => {
         await this.measureStartup('scene-compile', () => this.renderer.compileAsync(this.scene, this.camera));
         await this.measureStartup('volume-compile', () => this.renderer.compileAsync(this.volume.volumeScene, this.camera));
+        if (this.embers) await this.measureStartup('embers-compile', () => this.renderer.compileAsync(this.embers!.scene, this.camera));
       })(),
     ]);
     for (const result of prepared) if (result.status === 'rejected') throw result.reason;
@@ -258,6 +274,8 @@ export class FlameCore implements FlameEngine {
     await this.measureStartup('seed-frame', async () => {
       this.solver.reset();
       this.solver.step(SIMULATION_DT);
+      this.embers?.reset();
+      this.embers?.step(SIMULATION_DT);
       this.renderVolume();
       await this.waitForSubmission();
     });
@@ -286,7 +304,9 @@ export class FlameCore implements FlameEngine {
   }
 
   start(): void {
-    if (this.running || this.disposed || this.warming) return;
+    // C79: a lost device never runs again, neither now nor at the end of an export.
+    if (this.running || this.disposed || this.warming || this.deviceLost) return;
+    if (this.exportRun) { this.exportRun.resume = true; return; }
     this.running = true;
     this.qualityState = resetQualityTiming(this.qualityState);
     this.lastTime = performance.now();
@@ -294,6 +314,7 @@ export class FlameCore implements FlameEngine {
   }
 
   stop(): void {
+    if (this.exportRun) this.exportRun.resume = false;
     this.running = false;
     void this.renderer.setAnimationLoop(null);
   }
@@ -309,6 +330,7 @@ export class FlameCore implements FlameEngine {
   dispose(): void {
     if (this.disposed) return;
     this.stop();
+    this.cancelExport('Planche annulée : le studio se ferme.');
     this.disposed = true;
     // Async compilation still owns these resources until its last await.
     if (!this.warming) this.releaseResources();
@@ -320,6 +342,8 @@ export class FlameCore implements FlameEngine {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.volume.dispose();
+    this.embers?.dispose();
+    this.embers = null;
     this.solver.dispose();
     this.clearProps();
     // Caller-owned decor is detached, never disposed here.
@@ -407,9 +431,12 @@ export class FlameCore implements FlameEngine {
   }
 
   resetSimulation(): void {
+    const exporting = this.exportRun;
+    this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     this.solver.reset();
     // C72: same jitter sequence after every reset (guarded: CPU harnesses have no renderer).
     this.volume?.resetSequence?.();
+    this.embers?.reset();
     this.showStep = 0;
     this.carried?.reset();
     // C67: a reset clears the spells and their cooldowns.
@@ -417,8 +444,104 @@ export class FlameCore implements FlameEngine {
     this.spellStep = 0;
     if ((this.paused || !this.running) && !this.warming && !this.disposed) {
       this.solver.clearNow();
-      if (!this.running) this.renderFrame();
+      this.embers?.clearNow();
+      if (!this.running && !exporting) this.renderFrame();
     }
+  }
+
+  /**
+   * C79 export clock. The interactive loop is suspended, not just paused: no
+   * ordinary image, no governor, no view move until the end. The export view
+   * (square, current direction; with `framing: 'fit'` the whole simulation
+   * box), the look, the quality and the pressure cycles are frozen when it
+   * starts: camera or render edits during an export are kept for the
+   * interactive loop and never change the sheet. Each exported frame runs
+   * `stepsPerFrame` normal steps (recipe, score, spells, tools), renders the
+   * fire alone in the export target and reads it back: an explicit user
+   * action, never part of the frame loop. A hidden tab waits. Abort, error,
+   * rebuild, reset, device loss and dispose all end in the same `finally`;
+   * the pause state never changes.
+   */
+  async exportFrames(request: FrameExportRequest): Promise<void> {
+    const { frames, stepsPerFrame, size, signal, onFrame, onSteps } = request;
+    if (this.deviceLost) throw new Error('Planche indisponible : le GPU a été perdu. Rechargez la page.');
+    if (this.disposed || this.warming || this.exportRun) throw new Error('Planche indisponible pour le moment.');
+    for (const [value, max] of [[frames, 256], [stepsPerFrame, 60], [size, 512]]) {
+      if (!Number.isInteger(value) || value < 1 || value > max) throw new RangeError('Planche : demande hors bornes.');
+    }
+    if (request.framing !== undefined && request.framing !== 'fit' && request.framing !== 'view') throw new RangeError('Planche : cadrage inconnu.');
+    signal?.throwIfAborted();
+    const { solver, volume } = this;
+    const view = this.exportView(request.framing ?? 'view');
+    const pressureCycles = solver.pressureCycles;
+    const resume = this.running;
+    this.stop();
+    const run = { resume, abort: new AbortController() };
+    this.exportRun = run;
+    const cancel = () => run.abort.abort(signal!.reason);
+    signal?.addEventListener('abort', cancel, { once: true });
+    let steps = 0;
+    try {
+      volume.beginExport(size);
+      for (let index = 0; index < frames; index += 1) {
+        await nextDisplayFrame(run.abort.signal);
+        const current = solver.pressureCycles;
+        solver.pressureCycles = pressureCycles;
+        try {
+          for (let step = 0; step < stepsPerFrame; step += 1) {
+            this.stepSimulation();
+            onSteps?.(++steps);
+            // Cancelled from a step: no other step, no image, no readback.
+            run.abort.signal.throwIfAborted();
+          }
+        } finally { solver.pressureCycles = current; }
+        // C77: renderExport() bypasses renderVolume(): the embers take the export's frozen smoke.
+        this.embers?.setExtinction(volume.exportSettings!.sootExtinction);
+        volume.renderExport(solver.simulationTime, view);
+        const pixels = await untilAborted(volume.readExport(), run.abort.signal);
+        onFrame(pixels, index);
+        run.abort.signal.throwIfAborted();
+      }
+    } catch (error) {
+      // A readback that fails because the export was cancelled says so.
+      run.abort.signal.throwIfAborted();
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      volume.endExport();
+      this.exportRun = null;
+      this.accumulator = 0;
+      if (run.resume) this.start();
+    }
+  }
+
+  /**
+   * C79: the square view of an export, from the current camera. First-person
+   * recipes keep their view: from outside, their walls would hide the fire.
+   */
+  private exportView(framing: 'fit' | 'view'): ExportView {
+    const camera = this.camera;
+    camera.updateMatrixWorld();
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    const view: ExportView = {
+      position: [camera.position.x, camera.position.y, camera.position.z], forward: [forward.x, forward.y, forward.z],
+      fov: camera.fov, near: camera.near, far: camera.far,
+    };
+    if (framing === 'view' || this.view) return view;
+    const { min, size } = this.solver.bounds;
+    return fitBoxView(view, [min.x, min.y, min.z], [min.x + size.x, min.y + size.y, min.z + size.z]);
+  }
+
+  /** One normal simulated step: recipe, score, spells and tools, then the solver. Interactive loop and export alike. */
+  private stepSimulation(): void {
+    this.advanceTools(SIMULATION_DT);
+    this.solver.step(SIMULATION_DT);
+    // C77: the embers follow the solver's step, on the interactive and the export clock alike.
+    this.embers?.step(SIMULATION_DT);
+  }
+
+  private cancelExport(message: string): void {
+    this.exportRun?.abort.abort(new DOMException(message, 'AbortError'));
   }
 
   /**
@@ -427,6 +550,7 @@ export class FlameCore implements FlameEngine {
    */
   renderFrame(): void {
     if (this.disposed || this.warming) throw new Error('Rendu ponctuel indisponible pendant le préchauffage ou après destruction.');
+    if (this.exportRun) throw new Error('Rendu ponctuel indisponible pendant une planche.');
     if (this.view) this.placeView();
     else this.controls.update();
     this.updateFireLight();
@@ -579,8 +703,11 @@ export class FlameCore implements FlameEngine {
     const showSession = preset.show
       ? createShowSession(preset.show, showDomain(grid.worldSize), MAX_BRUSHES - preset.brushes.length, SIMULATION_DT)
       : null;
+    this.cancelExport('Planche annulée : la scène a changé.');
     this.warmupPromise = undefined;
     this.volume?.dispose();
+    this.embers?.dispose();
+    this.embers = null;
     this.solver?.dispose();
     this.preset = preset;
     // C52: only recipes with combustible solids get a wood box (and its passes).
@@ -597,12 +724,17 @@ export class FlameCore implements FlameEngine {
     this.solver.setFlow(preset.flow);
     if (preset.solidFuel) this.solver.setSolidFuel(preset.solidFuel);
     this.solver.setSolidMask(rasterizeSolids(grid, [0, 0, 0], preset.solids));
+    const embers = preset.embers?.rate
+      ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.brushes, params: preset.embers })
+      : null;
+    this.embers = embers;
     this.volume = new FlameVolumeRenderer({
       renderer: this.renderer,
       solver: this.solver,
       scene: this.scene,
       camera: this.camera,
       params: preset.render,
+      ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
@@ -880,8 +1012,7 @@ export class FlameCore implements FlameEngine {
     // C66: the first-person view moves on wall time, before the steps read the nozzle.
     if (this.view) this.advanceView(interval);
     while (this.accumulator >= SIMULATION_DT && substeps < substepBudget) {
-      this.advanceTools(SIMULATION_DT);
-      this.solver.step(SIMULATION_DT);
+      this.stepSimulation();
       this.accumulator -= SIMULATION_DT;
       substeps += 1;
     }
@@ -919,6 +1050,7 @@ export class FlameCore implements FlameEngine {
 
   private renderVolume(): void {
     this.volume.jitterFrozen = this.motionPreference.matches;
+    this.embers?.setExtinction(this.volume.params.sootExtinction);
     this.volume.render(this.solver.simulationTime);
   }
 
@@ -1124,4 +1256,28 @@ function createLogMaterial(
   const moved = modelWorldMatrixInverse.mul(vec4(select(fallen, rotated, restWorld), 1)).xyz;
   material.positionNode = select(done, vec3(0), moved);
   return material;
+}
+
+/** C79: one display frame (also a new renderer frame), or the abort reason. */
+function nextDisplayFrame(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return; }
+    const abort = () => { cancelAnimationFrame(handle); reject(signal.reason); };
+    const handle = requestAnimationFrame(() => { signal.removeEventListener('abort', abort); resolve(); });
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+/**
+ * C79: a promise, or the abort reason as soon as the signal fires (a lost device may never answer).
+ * The promise is always handled, also when it fails after the abort: no rejection is left unhandled.
+ */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    promise.then((value) => { signal.removeEventListener('abort', abort); resolve(value); },
+      (error) => { signal.removeEventListener('abort', abort); reject(error); });
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
 }

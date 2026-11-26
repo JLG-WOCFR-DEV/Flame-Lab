@@ -17,6 +17,7 @@
  * C81: `combustion` / `combustionById[id]` is a simulation patch applied before the first step;
  * variants with different simulation patches get their own page load and simulation, advanced to
  * the same simulated instants (pairs « avant / après » of a kernel change).
+ * C80 : `fuelProfile: false` éteint les profils des brosses de la recette avant le premier pas.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -123,16 +124,17 @@ async function main() {
     report.browser = browser.version();
     // One page load per recipe, per distinct bench quality and per distinct simulation patch.
     const simulationOf = (v, id) => ({ ...v.combustion, ...v.combustionById?.[id] });
-    const keyOf = (v, id) => `${v.scale ?? QUALITY.renderScale}/${v.steps ?? QUALITY.raySteps}/${JSON.stringify(simulationOf(v, id))}`;
+    const keyOf = (v, id) => `${v.scale ?? QUALITY.renderScale}/${v.steps ?? QUALITY.raySteps}/${JSON.stringify(simulationOf(v, id))}/${v.fuelProfile !== false}`;
     for (const id of spec.ids) for (const key of [...new Set(spec.variants.map((v) => keyOf(v, id)))]) {
       const variants = spec.variants.filter((v) => keyOf(v, id) === key);
       const quality = { scale: variants[0].scale ?? QUALITY.renderScale, steps: variants[0].steps ?? QUALITY.raySteps };
       const combustion = simulationOf(variants[0], id);
+      const fuelProfile = variants[0].fuelProfile !== false;
       // reducedMotion (reprise C76): jitter held at frame 0 and no temporal history, so two variants
       // sample the very same positions (comparison of the empty-space skip at identical phase).
       const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: spec.reducedMotion ? 'reduce' : 'no-preference' });
       const page = await context.newPage();
-      const run = { id, quality, combustion, url: url(port, id, tier, quality, mode), frames: [], errors: [], warnings: [] };
+      const run = { id, quality, combustion, fuelProfile, url: url(port, id, tier, quality, mode), frames: [], errors: [], warnings: [] };
       report.runs.push(run);
       page.on('pageerror', (e) => run.errors.push(e.message));
       page.on('console', (e) => { if (e.type() === 'error') run.errors.push(e.text()); if (e.type() === 'warning') run.warnings.push(e.text()); });
@@ -147,6 +149,13 @@ async function main() {
         run.camera = camera;
         run.dims = await page.evaluate(() => window.__FLAME_CORE__.solverForTools.grid.dims);
         await page.evaluate(installClock, { camera, overrides: Object.keys(combustion).length ? { combustion } : null, stepsPerFrame: 1 });
+        if (!fuelProfile) {
+          await page.evaluate(async (recipe) => {
+            const { getPreset } = await import('/src/core/presets.ts');
+            const brushes = getPreset(recipe).brushes.map((brush) => ({ ...brush, fuelEdgeNoise: 0, fuelFalloff: 0 }));
+            window.__FLAME_CORE__.solverForTools.setBrushes(brushes);
+          }, id);
+        }
         // Optional held inputs (first-person recipes): public façade only, as in C66.
         await page.evaluate(({ tool, view, pilot }) => {
           const core = window.__FLAME_CORE__;

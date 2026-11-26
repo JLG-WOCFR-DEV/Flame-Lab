@@ -12,7 +12,7 @@ const DEFAULT_COMBUSTION = frozenCombustionParams(TSL_COMBUSTION);
 import { DEFAULT_FLOW, FlameSolver } from '../../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER, frozenRenderParams } from '../../src/core/render/flameShading.ts';
 import { createGridSpec, GRID_TIERS } from '../../src/core/sim/gridSpec.ts';
-import { createBrush, brushSignedDistance, brushWeight, estimateBrushPower, packBrushes } from '../../src/core/sim/emitters.ts';
+import { createBrush, brushSignedDistance, brushWeight, estimateBrushPower, packBrushes, withoutFuelProfile } from '../../src/core/sim/emitters.ts';
 import { rasterizeSolids } from '../../src/core/sim/solids.ts';
 import { confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight } from '../../src/core/sim/stabilizers.ts';
 import { createCpuHierarchy, vCycleCpu, residualRms, prolongSample } from '../../src/core/sim/multigrid.ts';
@@ -30,7 +30,7 @@ const hashes = {};
 for (const file of ['presets.ts', 'FlameCore.ts', 'sim/FlameSolver.ts', 'sim/gridSpec.ts', 'sim/combustion.ts', 'sim/multigrid.ts', 'sim/emitters.ts', 'sim/solids.ts', 'sim/stabilizers.ts']) {
   hashes[file] = createHash('sha256').update(await readFile(new URL(`src/core/${file}`, root))).digest('hex');
 }
-const recipes = PRESETS.map(p => ({ ...p, aspect: p.aspect ?? [1, 2, 1], combustion: frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...p.combustion }),
+const recipes = PRESETS.map(p => ({ ...p, brushes: p.brushes.map(withoutFuelProfile), aspect: p.aspect ?? [1, 2, 1], combustion: frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...p.combustion }),
   // C75: the Rust contract is frozen and refuses unknown fields; TSL-only render keys stay out of the export.
   flow: { ...DEFAULT_FLOW, ...p.flow }, render: frozenRenderParams({ ...DEFAULT_RENDER, ...p.render }) }));
 await write('recipes.json', { schema: 1, sourceHashes: hashes, recipes });

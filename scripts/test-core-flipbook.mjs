@@ -10,6 +10,7 @@ import { encodePng } from '../src/core/persistence/png.ts';
 import { captureSheet, sheetImageSize } from '../src/core/persistence/captureSheet.ts';
 import { FlameCore, SIMULATION_DT } from '../src/core/FlameCore.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
+import { getPreset } from '../src/core/presets.ts';
 import { connect } from 'node:net';
 import { acquireCampaignLock } from './refonte/flame-server-guard.mjs';
 
@@ -559,6 +560,91 @@ test('renderer seam: an optional extra radiance joins the shared HDR sum of both
     assert.equal(volume.extraRadiance, node, 'one node, built once by the constructor');
     assert.notEqual(volume.bloomPass.inputNode, volume.temporalPass, 'the halo reads the sum, not the bare volume');
   } finally { volume.dispose(); solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose(); }
+});
+
+// --- Embers on the export clock (C77 × C79) -------------------------------------
+/** A core built by build() on a CPU renderer: real solver, volume and embers, no GPU. */
+function builtCore() {
+  const computed = [];
+  return Object.assign(Object.create(FlameCore.prototype), {
+    // Names copied at dispatch: the embers reuse one batch array.
+    renderer: { compute: (batch) => computed.push((Array.isArray(batch) ? batch : [batch]).map((node) => node.name).join('+')) }, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
+    controls: { target: new THREE.Vector3(), update() {}, enabled: true }, tier: 'S', disposed: false, warming: false,
+    propGroup: new THREE.Group(), extraProps: new THREE.Group(), keyLight: new THREE.DirectionalLight(), hemisphereLight: new THREE.HemisphereLight(),
+    fireLight: new THREE.PointLight(), stepBrushes: [], transientBrushes: [], toolBrushes: [], metrics: {}, nozzleProp: new THREE.Group(), view: null, computed,
+  });
+}
+
+test('embers seam: no rate, no embers object and no extra radiance; ordinary and export graphs unchanged', () => {
+  const cabin = getPreset('cabane');
+  const core = builtCore();
+  const spy = FlameVolumeRenderer.prototype.hdrBeforeHalo;
+  for (const preset of [getPreset('bois'), { ...cabin, embers: { ...cabin.embers, rate: 0 } }]) {
+    core.build(preset);
+    assert.equal(core.embers, null, `${preset.id} : aucun objet braises`);
+    assert.equal(core.volume.extraRadiance, null, 'no extra radiance');
+    assert.equal(core.volume.bloomPass.inputNode, core.volume.temporalPass, 'ordinary halo reads the bare volume');
+    const input = core.volume.temporalPass;
+    assert.equal(spy.call(core.volume, input), input, 'the export sum is the bare volume too');
+  }
+  core.volume.dispose(); core.solver.dispose();
+});
+
+test('embers seam: the radiance node is built once, by the constructor, and reused by every export', () => {
+  const core = builtCore();
+  for (let round = 0; round < 2; round += 1) {
+    const previous = core.embers;
+    core.build(getPreset('cabane'));
+    const { embers, volume } = core;
+    assert.ok(embers && embers !== previous, 'one embers object per build');
+    if (previous) assert.equal(previous.scene.children.length, 0, 'the previous embers were released');
+    assert.equal(embers.scene.children.length, 1, 'one ember mesh: radiance() called once');
+    const node = volume.extraRadiance;
+    assert.ok(node, 'the node is kept by the renderer');
+    assert.notEqual(volume.bloomPass.inputNode, volume.temporalPass, 'the ordinary halo reads volume + embers');
+    // FlameEmbers.radiance() throws on a second call: two exports in a row must not call it again.
+    for (let i = 0; i < 2; i += 1) { volume.beginExport(16); volume.endExport(); }
+    assert.equal(volume.extraRadiance, node, 'same node for the exports');
+    assert.equal(embers.scene.children.length, 1);
+    assert.throws(() => embers.radiance({ camera: core.camera, sceneViewZ: THREE.TSL.float(0) }), /déjà construite/);
+  }
+  core.embers.dispose(); core.volume.dispose(); core.solver.dispose();
+});
+
+test('embers seam: the export clock steps the embers after the solver, with the frozen smoke of the export', async () => {
+  const { core, log, volume } = harness();
+  const extinction = [];
+  core.embers = { step(dt) { assert.equal(dt, SIMULATION_DT); log.push('embers'); }, setExtinction(value) { extinction.push(value); } };
+  volume.params = { sootExtinction: 9 };
+  volume.exportSettings = { sootExtinction: 5 };
+  await core.exportFrames(request({ onFrame: () => { volume.params.sootExtinction = 11; } }));
+  const image = (t) => ['tools', 'step', 'embers', 'tools', 'step', 'embers', `render:${t}`];
+  assert.deepEqual(log, ['no-loop', 'begin:2', ...image(2 / 60), ...image(4 / 60), ...image(6 / 60), 'end', 'loop']);
+  assert.deepEqual(extinction, [5, 5, 5], 'the export smoke, not the live one');
+  // Cancelled from the first step: the embers stepped once, like the solver.
+  const cancelled = harness(), controller = new AbortController();
+  cancelled.core.embers = { step() { cancelled.log.push('embers'); }, setExtinction() { cancelled.log.push('extinction'); } };
+  await assert.rejects(cancelled.core.exportFrames(request({ signal: controller.signal, onSteps: () => controller.abort() })), { name: 'AbortError' });
+  assert.deepEqual(cancelled.log.filter((e) => ['step', 'embers', 'extinction'].includes(e)), ['step', 'embers']);
+});
+
+test('embers seam: real embers advance once per export step, through stepSimulation()', async () => {
+  const core = builtCore();
+  core.build(getPreset('cabane'));
+  const { embers, solver, computed } = core;
+  globalThis.requestAnimationFrame = (callback) => { setImmediate(() => callback(0)); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  Object.assign(core, { running: false, paused: false, accumulator: 0, advanceTools() {} });
+  core.renderer.setAnimationLoop = () => {};
+  const seen = [];
+  core.volume.renderExport = () => { seen.push(embers.steps); };
+  core.volume.readExport = async () => new Float32Array(16 * 16 * 4);
+  solver.step = function (dt) { this.simulationTime += dt; };
+  computed.length = 0;
+  await core.exportFrames({ frames: 3, stepsPerFrame: 2, size: 16, framing: 'view', onFrame: () => {} });
+  assert.deepEqual(seen, [2, 4, 6], 'two ember steps before each image, none during it');
+  assert.deepEqual(computed, ['core/embers-reset+core/embers-step-ab', 'core/embers-step-ba', 'core/embers-step-ab', 'core/embers-step-ba', 'core/embers-step-ab', 'core/embers-step-ba']);
+  core.embers.dispose(); core.volume.dispose(); core.solver.dispose();
 });
 
 test('campaign lock: abrupt probes (connect, then reset) never crash the holder; the holder still answers', async () => {

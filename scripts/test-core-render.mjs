@@ -249,7 +249,7 @@ test('C75 defaults are neutral: no glow, no fade, and the Rust export keeps the 
 });
 
 test('C75 glow neighbourhood is fixed, point-symmetric and normalised', () => {
-  assert.equal(FIRE_GLOW_TAPS.length, 26);
+  assert.equal(FIRE_GLOW_TAPS.length, 14);
   let total = 0;
   const radii = new Set();
   for (const tap of FIRE_GLOW_TAPS) {
@@ -264,7 +264,7 @@ test('C75 glow neighbourhood is fixed, point-symmetric and normalised', () => {
     total += tap.weight * tap.fractions.length;
   }
   near(total, 1);
-  assert.equal(radii.size, 9);
+  assert.deepEqual([...radii].sort(), ['0.250000', '0.500000', '0.750000', '1.000000']);
   // First moment vanishes: no directional bias.
   for (let axis = 0; axis < 3; axis++) {
     near(FIRE_GLOW_TAPS.reduce((sum, tap) => sum + tap.weight * tap.direction[axis] * tap.fractions.reduce((a, b) => a + b, 0), 0), 0);

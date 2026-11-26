@@ -72,7 +72,7 @@ try {
   assert.equal(report.startup.tier, 'S');
   assert.equal(await page.getByRole('combobox', { name: 'Qualité de la grille' }).inputValue(), 'S');
   assert.equal(report.startup.devices.created, 1); assert.equal(report.startup.devices.peak, 1);
-  report.targets = await targets('.tool-dock button, .action-bar button, .preset-bar button, .scene-switch button, .expert-trigger, .tier-control select');
+  report.targets = await targets('.tool-dock button, .action-bar button, .recipes-trigger, .settings-trigger, .tier-control select');
   report.geometry = await noOverflow(); assert.equal(report.geometry.touchAction, 'none');
   await capture('mobile-startup-S-390x844.png');
   report.checks.push('Fresh mobile visit starts in S before the sole device is created; targets ≥44×44, no page overflow.');
@@ -140,19 +140,25 @@ try {
   await noOverflow(); await capture('mobile-pinch-zoom.png');
   report.checks.push('Real OrbitControls: one finger orbits at constant distance, two-finger spread zooms; page scroll and browser scale stay unchanged.');
 
-  const nav = await page.getByRole('navigation', { name: 'Choisir une recette' }).boundingBox();
-  await touch('touchStart', [[1, 320, nav.y + nav.height / 2]]);
-  for (let i = 1; i <= 8; i++) {
-    await touch('touchMove', [[1, 320 - i * 25, nav.y + nav.height / 2]]); await page.waitForTimeout(30);
-  }
-  await touch('touchEnd', []); await page.waitForTimeout(300);
-  assert.ok(await page.getByRole('navigation', { name: 'Choisir une recette' }).evaluate((n) => n.scrollLeft > 0));
+  const recipes = page.locator('.recipes-trigger');
+  const catalogue = page.getByRole('navigation', { name: 'Choisir une recette' });
+  await recipes.tap();
+  await targets('.preset-bar button, .scene-switch button');
+  await catalogue.getByRole('button', { name: 'Torche', exact: true }).tap();
+  await ready();
+  await recipes.tap();
+  const pressed = catalogue.getByRole('button', { pressed: true });
+  assert.equal(await pressed.count(), 1);
+  assert.equal(await pressed.and(catalogue.getByRole('button', { name: 'Torche', exact: true })).count(), 1);
   await noOverflow();
+  await page.getByRole('button', { name: 'Réglages', exact: true }).tap();
+  await targets('.simple-setting input, .settings-actions button');
   await page.getByRole('button', { name: 'Expert', exact: true }).tap();
+  await page.getByRole('group', { name: 'Groupes de paramètres' }).waitFor();
   await targets('.parameter-scroll fieldset:not([hidden]) input, .parameter-groups button, .icon-button, .reset-button');
   await capture('mobile-expert-touch.png');
   await page.getByRole('button', { name: 'Fermer les réglages' }).tap();
-  report.checks.push('Recipe strip scrolls horizontally by finger; Expert sliders/actions remain ≥44 px.');
+  report.checks.push('The touch catalogue selects exactly one recipe; the simple and Expert controls have targets ≥44 px.');
   report.pointers = await page.evaluate(() => c20.pointers);
   assert.ok(report.pointers.some((e) => e.name === 'pointerdown') && report.pointers.some((e) => e.name === 'pointermove')
     && report.pointers.some((e) => e.name === 'pointerup'));

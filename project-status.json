@@ -40,6 +40,7 @@
         "C72",
         "C73",
         "C74",
+        "C78",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -236,6 +237,7 @@
     "C72": "docs/refonte/journal/C72.md",
     "C73": "docs/refonte/journal/C73.md",
     "C74": "docs/refonte/journal/C74.md",
+    "C78": "docs/refonte/journal/C78.md",
     "C67": "docs/refonte/journal/C67.md",
     "C68": "docs/refonte/journal/C68.md",
     "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",

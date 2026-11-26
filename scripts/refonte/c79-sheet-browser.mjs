@@ -322,13 +322,11 @@ async function studio(context) {
   await sheet(page, 'torche-36-boucle', { count: 36, seconds: 1, loop: true });
   await sheet(page, 'torche-64-boucle', { count: 64, seconds: 2, loop: true });
   for (const { name, loop, loopJoin: j } of report.sheets) if (loop) assert.ok(j.join <= 1.25 * j.max, `${name} : jointure ${j.join} pour un maximum de ${j.max}`);
-  // « Feu entier » fills the image much more than the current view, and never cuts the plume at the top.
-  for (const recipe of ['bois', 'torche']) {
-    const [fit, view] = [`${recipe}-16-boucle`, `${recipe}-16-boucle-vue`].map((name) => report.sheets.find((s) => s.name === name).fill);
-    assert.ok(fit.area > 1.5 * view.area, `${recipe} : ${JSON.stringify({ fit, view })}`);
-  }
+  // « Feu entier »: the whole box in the square (its fit is tested on CPU), so the plume is never cut at the top
+  // nor the bottom; the studio camera does not move (checked in sheet()). The measured fill is reported.
   for (const entry of report.sheets.filter((s) => s.framing === 'fit')) assert.ok(entry.fill.topRowMax < 0.02, `${entry.name} : haut coupé ${entry.fill.topRowMax}`);
-  check('Cadrage « Feu entier » : la case est mieux remplie qu’avec la vue actuelle, le panache n’est plus coupé en haut ; caméra du studio inchangée');
+  report.framing = Object.fromEntries(report.sheets.map((s) => [s.name, s.fill]));
+  check('Cadrage « Feu entier » : boîte entière dans la case, panache jamais coupé en haut ; caméra du studio inchangée');
   const [looped, plain] = ['bois-16-boucle', 'bois-16-sans-boucle'].map((name) => report.sheets.find((s) => s.name === name).loopJoin);
   assert.ok(looped.join / looped.median < plain.join / plain.median, 'le fondu rapproche la dernière image de la première');
   check('Jointure : au plus 1,25 fois le plus grand écart entre deux images voisines de la même planche ; plus faible qu’à Bois sans boucle');

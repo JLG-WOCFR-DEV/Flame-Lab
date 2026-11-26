@@ -81,3 +81,24 @@ décodé en 1200×1193 (876 056 octets), après un seul `onMetrics` ponctuel
 demandé par clic, désabonné immédiatement. Aucun accès privé à la façade.
 Ce contrôle couvre l'encodage natif en animation ; photo en pause, raccordement
 au shell et restauration de `lightSteps` restent à qualifier lors de la fusion.
+
+## Planche d'images (C79)
+
+```ts
+const { blob, plan } = await captureSheet(core, { count: 16, seconds: 2, loop: true, signal, onProgress });
+```
+
+`captureSheet` demande des images à l'horloge d'export de la façade
+(`exportFrames`, absente du moteur wasm : message clair), les assemble et rend
+un PNG RGBA 8 bits en alpha droit, sRGB. `flipbook.ts` est pur et testé sur CPU :
+grille, nombre de pas, fondu de boucle en HDR linéaire prémultiplié,
+transformation de sortie (ACES puis sRGB) appliquée une fois, alpha visuel
+`max(couverture de suie, lumière affichée)`. `png.ts` encode sans passer par un
+canevas 2D, qui perdrait la teinte des halos faibles en prémultipliant sur 8 bits.
+La simulation visible a avancé de `plan.advancedSeconds` à la fin (`onSteps`
+donne les pas réellement exécutés, aussi en cas d'annulation). `sheetFraming.ts`
+(pur) calcule le cadrage « Feu entier » : boîte de simulation entière dans la
+case, direction de vue gardée.
+Définitions, limites et preuves : [journal C79](../../../docs/refonte/journal/C79.md).
+
+Tests : `node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-flipbook.mjs`.

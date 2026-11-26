@@ -88,6 +88,25 @@ export interface CoreOverrides {
   render?: Partial<FlameRenderParams>;
 }
 
+/**
+ * C79: frames on an export clock. Per frame: `stepsPerFrame` normal simulated
+ * steps (tools included), then the fire alone in a square RGBA target.
+ * `onFrame` borrows the pixels: linear HDR float RGBA, top row first, RGB
+ * premultiplied (volume + halo over black), A soot coverage.
+ */
+export interface FrameExportRequest {
+  frames: number;
+  stepsPerFrame: number;
+  size: number;
+  /** 'fit': the whole simulation box in the square, current direction; 'view' (default): the current view. */
+  framing?: 'fit' | 'view';
+  signal?: AbortSignal;
+  /** Packed rows: exactly size × size × 4 floats. */
+  onFrame: (pixels: Float32Array, index: number) => void;
+  /** Simulated steps run so far by this export, called after every step (also before a cancellation). */
+  onSteps?: (steps: number) => void;
+}
+
 export interface FlameEngine {
   /** Optional bench identity/capability; populated from the implementation, never the query. */
   readonly engineId?: EngineId;
@@ -143,4 +162,9 @@ export interface FlameEngine {
    * point, world). A refusal carries a French message; absent on wasm.
    */
   castSpell?(id: SpellId, aim: SpellAim): SpellCastResult;
+  /**
+   * C79: suspend the interactive loop, export frames, then restore it (also on
+   * abort or error). Simulated time has advanced afterwards. Absent on wasm.
+   */
+  exportFrames?(request: FrameExportRequest): Promise<void>;
 }

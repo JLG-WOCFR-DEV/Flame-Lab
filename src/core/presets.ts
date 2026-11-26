@@ -245,6 +245,8 @@ export const PRESETS: readonly FlamePreset[] = [
     props: logs().map((solid) => ({ solid, color: '#3b2a1f', emissiveHeat: 0.25, model: 'buche' as const })),
     camera: { position: [1.78, 0.92, 2.25], target: [0, 0.66, 0], fov: 40 },
     lightGain: 26,
+    // C77: rare, thin embers rising over the logs; born where the brushes react.
+    embers: { rate: 36 },
   },
   {
     id: 'torche',

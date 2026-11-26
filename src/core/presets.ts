@@ -234,7 +234,9 @@ export const PRESETS: readonly FlamePreset[] = [
       confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05,
     },
     // C17: paired 0.75 → 0.5 → 0.75 measurements isolate the volume pixel cost.
-    render: { renderScale: 0.5, bloomStrength: 0.45, bloomThreshold: 0.8 },
+    // C75: smoke lit by the fire, open faces faded at render; halo 0.45 → 0.2 (it veiled the edges).
+    // C76: heat and soot sharpened against their 2³ low pass (gain 1 in every recipe of C75).
+    render: { renderScale: 0.5, bloomStrength: 0.2, bloomThreshold: 0.8, fireGlow: 0.25, edgeFade: 1, sharpen: 1 },
     brushes: logs().map((log, index) => createBrush(`buche-${index}`, {
       kind: 'fuel', shape: 'capsule', a: log.a, b: log.b, radius: log.radius + 0.03, softness: 0.04,
       fuelRate: 5, heat: 0.9, flicker: 0.6,
@@ -253,7 +255,7 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 26, heatRelease: 2.4, sootYield: 0.25, sootOxidation: 5, sootOxidationFuelCut: 0.3, sootDissipation: 0.8, linearCooling: 4.5, radiativeCooling: 1.4 },
     flow: { buoyancy: 5, turbulence: 10, vorticity: 1, turbulenceScale: 14, drag: 0.3 },
-    render: { exposure: 3.2, emissionGamma: 2.8, blueStrength: 1.2, blueSootCut: 0.18, detailAmplitude: 1.6, detailScale: 26, detailRise: 1.4, gasGlow: 0.8, bloomStrength: 0.4 },
+    render: { exposure: 3.2, emissionGamma: 2.8, blueStrength: 1.2, blueSootCut: 0.18, detailAmplitude: 1.6, detailScale: 26, detailRise: 1.4, gasGlow: 0.8, bloomStrength: 0.2, fireGlow: 0.25, edgeFade: 1, sharpen: 1 },
     brushes: [createBrush('tete', { kind: 'fuel', shape: 'sphere', a: [0, 0.16, 0], radius: 0.05, softness: 0.02, fuelRate: 12, heat: 1, flicker: 0.7 })],
     solids: [{ shape: 'capsule', a: [0, 0, 0], b: [0, 0.12, 0], radius: 0.018 }],
     props: [{ solid: { shape: 'capsule', a: [0, -0.05, 0], b: [0, 0.12, 0], radius: 0.018 }, color: '#5a3d26' }],
@@ -268,7 +270,8 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 7, heatRelease: 2.1, sootYield: 0.55, sootOxidation: 3, sootDissipation: 0.7 },
     flow: { buoyancy: 6.5, turbulence: 9, vorticity: 0.5, turbulenceScale: 2, sootWeight: 0.3 },
-    render: { exposure: 1.5, sootExtinction: 14, smokeAlbedo: 0.45, ambientColor: [0.025, 0.028, 0.035], detailAmplitude: 1, bloomStrength: 0.45 },
+    // C76 reprise: sharpening at 0.5, its flicker grew faster than its sharpness at 1 and the base yellowed.
+    render: { exposure: 1.5, sootExtinction: 14, smokeAlbedo: 0.45, ambientColor: [0.025, 0.028, 0.035], detailAmplitude: 1, bloomStrength: 0.2, fireGlow: 0.15, edgeFade: 1, sharpen: 0.5 },
     brushes: [createBrush('nappe', { kind: 'fuel', shape: 'box', a: [0, 0.02, 0], b: [0.45, 0.015, 0.45], radius: 0.02, softness: 0.06, fuelRate: 9, heat: 0.8, flicker: 0.8 })],
     solids: [],
     props: [],
@@ -284,7 +287,7 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 12, heatRelease: 2.6, sootYield: 0.45, ignitionHeat: 0.25, linearCooling: 3.2, radiativeCooling: 1.2, sootDissipation: 1.8, fuelDissipation: 0.6, expansion: 0.25 },
     flow: { buoyancy: 5, turbulence: 9, vorticity: 0.6, turbulenceScale: 4, turbulenceRise: 0.5, drag: 1.1, sootWeight: 0.2 },
-    render: { exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.4 },
+    render: { exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.2, fireGlow: 0.2, edgeFade: 1, sharpen: 1 },
     brushes: [createBrush('buse', { kind: 'fuel', shape: 'capsule', a: [-1.15, 0.34, 0], b: [-1.02, 0.36, 0], radius: 0.085, softness: 0.04, fuelRate: 24, heat: 0.9, speed: 5, velocityResponse: 40, direction: [1, 0.12, 0], flicker: 0.45 })],
     solids: [],
     props: [],
@@ -299,7 +302,7 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 4, heatRelease: 1.4, sootYield: 1.6, sootOxidation: 0.4, sootDissipation: 0.45, linearCooling: 3 },
     flow: { buoyancy: 2, turbulence: 3.5, vorticity: 0.5, turbulenceScale: 2.5, sootWeight: 0.08, turbulenceRise: 0.45, drag: 0.45 },
-    render: { exposure: 1.2, sootExtinction: 8, smokeAlbedo: 0.65, ambientColor: [0.06, 0.065, 0.08], lightColor: [0.7, 0.73, 0.8], detailAmplitude: 0.8, detailScale: 5.5 },
+    render: { exposure: 1.2, sootExtinction: 8, smokeAlbedo: 0.65, ambientColor: [0.06, 0.065, 0.08], lightColor: [0.7, 0.73, 0.8], detailAmplitude: 0.8, detailScale: 5.5, fireGlow: 0.25, edgeFade: 1, sharpen: 1 },
     brushes: [createBrush('foyer', { kind: 'fuel', shape: 'sphere', a: [0, 0.08, 0], radius: 0.16, softness: 0.08, fuelRate: 3, heat: 0.7, flicker: 0.7 })],
     solids: [],
     props: [],
@@ -319,7 +322,7 @@ export const PRESETS: readonly FlamePreset[] = [
       buoyancy: 7, turbulence: 7, vorticity: 0.4, turbulenceScale: 3, drag: 0.8, sootWeight: 0.2,
       confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05,
     },
-    render: { exposure: 1.6, sootExtinction: 12, smokeAlbedo: 0.5, ambientColor: [0.03, 0.032, 0.04], renderScale: 0.5, bloomStrength: 0.45, bloomThreshold: 0.8 },
+    render: { exposure: 1.6, sootExtinction: 12, smokeAlbedo: 0.5, ambientColor: [0.03, 0.032, 0.04], renderScale: 0.5, bloomStrength: 0.2, bloomThreshold: 0.8, fireGlow: 0.2, edgeFade: 1, sharpen: 1 },
     brushes: [createBrush('allumage', { kind: 'fuel', shape: 'sphere', a: [-0.32, 0.07, 0.55], radius: 0.08, softness: 0.05, fuelRate: 4, heat: 0.9, flicker: 0.6 })],
     solids: cabin(),
     props: cabin().map((solid) => ({ solid, color: solid.combustible ? '#7a5a3a' : '#5d5a55' })),
@@ -341,7 +344,7 @@ export const PRESETS: readonly FlamePreset[] = [
     boundary: OPEN,
     combustion: { burnRate: 7, heatRelease: 2.6, sootYield: 0.2, ignitionHeat: 0.25, linearCooling: 3.2, radiativeCooling: 1.2, sootDissipation: 1.8, fuelDissipation: 0.6, expansion: 0.25 },
     flow: { buoyancy: 5, turbulence: 9, vorticity: 0.6, turbulenceScale: 4, turbulenceRise: 0.5, drag: 1.1, sootWeight: 0.2 },
-    render: { exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.4 },
+    render: { exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.2, fireGlow: 0.2, edgeFade: 1, sharpen: 1 },
     brushes: [],
     solids: [],
     props: [],
@@ -363,8 +366,11 @@ export const PRESETS: readonly FlamePreset[] = [
     combustion: { burnRate: 7, heatRelease: 2.6, sootYield: 0.4, ignitionHeat: 0.25, linearCooling: 3.2, radiativeCooling: 1.2, sootDissipation: 1.2, fuelDissipation: 0.6, expansion: 0.25 },
     flow: { buoyancy: 3, turbulence: 3, vorticity: 0.6, turbulenceScale: 4, turbulenceRise: 0.5, drag: 0.6, sootWeight: 0.2 },
     render: {
-      exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.45,
+      exposure: 3.2, sootExtinction: 12, gasGlow: 1.2, detailAmplitude: 0.9, detailScale: 7, bloomStrength: 0.2,
       ambientColor: [0.004, 0.004, 0.005], lightColor: [0.05, 0.05, 0.06], renderScale: 0.5,
+      // C75: only the two open ends fade (walled faces and the closed ceiling never do); a short
+      // band, the eye can stand 25 cm from an end.
+      fireGlow: 0.2, edgeFade: 1, edgeFadeCells: 6, sharpen: 1,
     },
     brushes: [],
     solids: corridor().map((prop) => prop.solid),
@@ -393,8 +399,8 @@ export const PRESETS: readonly FlamePreset[] = [
     combustion: { burnRate: 10, heatRelease: 2.4, sootYield: 0.3, ignitionHeat: 0.25, sootOxidation: 3, sootDissipation: 1, linearCooling: 3.2, radiativeCooling: 1.2, fuelDissipation: 0.8 },
     flow: { buoyancy: 6.5, turbulence: 6, vorticity: 0.5, turbulenceScale: 3, drag: 0.6, sootWeight: 0.2 },
     render: {
-      exposure: 2.4, sootExtinction: 12, smokeAlbedo: 0.45, gasGlow: 1, detailAmplitude: 0.9, detailScale: 6, bloomStrength: 0.45,
-      ambientColor: [0.008, 0.008, 0.011], lightColor: [0.1, 0.1, 0.12], renderScale: 0.5,
+      exposure: 2.4, sootExtinction: 12, smokeAlbedo: 0.45, gasGlow: 1, detailAmplitude: 0.9, detailScale: 6, bloomStrength: 0.2,
+      ambientColor: [0.008, 0.008, 0.011], lightColor: [0.1, 0.1, 0.12], renderScale: 0.5, fireGlow: 0.2, edgeFade: 1, sharpen: 1,
     },
     brushes: ARENA_FIRES,
     solids: arena().map((prop) => prop.solid),

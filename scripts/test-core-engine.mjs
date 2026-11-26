@@ -10,7 +10,8 @@ import { createToolSession } from '../src/core/tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality } from '../src/core/quality.ts';
 import { DEFAULT_COMBUSTION } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
-import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
+import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, frozenRenderParams } from '../src/core/render/flameShading.ts';
+import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
 import { snapshotProps } from '../src/core/wasm/props.ts';
 import { BUCHE } from '../src/core/props/buche.ts';
 import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, selectEngine } from '../src/core/engine/select.ts';
@@ -63,7 +64,7 @@ let creations=0, nextNative;
 const loadWasm=async()=>({create_engine:async()=>{creations++;return nextNative;}});
 const source=stripTypeScriptTypes(await readFile(new URL('../src/core/wasm/WasmFlameEngine.ts',import.meta.url),'utf8'))
   .replace(/^import .*;\n/gm,'').replaceAll('export ','');
-const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,BUCHE,assertWasmRecipe};
+const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,BUCHE,assertWasmRecipe,frozenRenderParams};
 const WasmFlameEngine=new Function(...Object.keys(names),source+'\nreturn WasmFlameEngine;')(...Object.values(names));
 try {
   const abort=new AbortController();abort.abort();
@@ -103,6 +104,13 @@ try {
     assert.deepEqual(tsl.fireLight.position.toArray(),wasm.fireLight.position.toArray());
     assert.equal(tsl.fireLight.intensity,wasm.fireLight.intensity);
   }
+  // C75/C76: every scene document carries the TSL-only render keys; the frozen Rust contract never sees them.
+  const sent=[];const forward=nextNative.set_render_params.bind(nextNative);
+  nextNative.set_render_params=(json)=>{sent.push(JSON.parse(json));forward(json);};
+  wasm.applyOverrides(createSceneDocument('bois'));wasm.applyOverrides({render:{exposure:2,sharpen:1}});
+  assert.equal(sent.length,2);assert.ok(sent.every(patch=>TSL_ONLY_RENDER_KEYS.every(key=>!(key in patch))));
+  assert.deepEqual(sent[1],{exposure:2});
+  delete nextNative.set_render_params;
   wasm.setPaused(true);wasm.resetSimulation();assert.equal(nextNative.steps,0);
   wasm.start();wasm.stop();assert.equal(wasm.isPaused,true);assert.ok(raf>0&&cancelled>0);
   assert.throws(()=>wasm.setPreset('cabane'), EngineRecipeError);assert.notEqual(wasm.presetId,'cabane');

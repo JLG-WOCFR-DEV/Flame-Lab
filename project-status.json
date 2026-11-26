@@ -10,7 +10,7 @@
     "userApproved": true,
     "scope": "Flame Core v2 default studio"
   },
-  "generatedAt": "2026-11-25",
+  "generatedAt": "2026-11-26",
   "status": "flame-core-v2-only",
   "backends": {
     "FlameCoreV2": {
@@ -27,7 +27,7 @@
         "documentation": "docs/refonte/journal/C74.md",
         "qualification": "Chrome 157.0.8103.78 on shared Apple M4: pointer/keyboard, sampled GPU fields, moving wall CPU parity, single device disposal. No native Electron or package qualification."
       },
-    "planar2dEntry": "flamme2d.html",
+      "planar2dEntry": "flamme2d.html",
       "compute": "Three.js TSL",
       "effects": "visual",
       "perFrameReadback": false,
@@ -40,7 +40,7 @@
         "C72",
         "C73",
         "C74",
-        "C78",
+        "C75-C81",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -189,7 +189,7 @@
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
         "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started",
-        "C75-C81": "briefs of 2026-11-25 (image and use, inspired by EmberGen: fire-lit smoke and faded domain edges, sub-voxel sharpness, embers, five simple controls, looping flipbook, less geometric sources) and brief C81 of 2026-11-26 (oxygen-limited combustion and fuel-rich soot, after the JangaFX reference video sent by the user); each lot moves to integratedLots when merged"
+        "C81b-C82": "briefs of 2026-11-26 (Astra, after C81): subgrid mixing and conservative transport of the oxygen deficit (C81b, before any recipe enables oxygenDemand); leak of closed domain faces and floor (C82, solver), not started"
       },
       "knownIssues": [
         {
@@ -243,7 +243,11 @@
     "C67": "docs/refonte/journal/C67.md",
     "C68": "docs/refonte/journal/C68.md",
     "audit": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
-    "review20261125": "docs/refonte/BILAN_EMBERGEN_2026_11_25.md"
+    "review20261125": "docs/refonte/BILAN_EMBERGEN_2026_11_25.md",
+    "C77": "docs/refonte/journal/C77.md",
+    "C79": "docs/refonte/journal/C79.md",
+    "C80": "docs/refonte/journal/C80.md",
+    "C81": "docs/refonte/journal/C81.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

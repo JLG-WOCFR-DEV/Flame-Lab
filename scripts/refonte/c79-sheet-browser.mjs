@@ -11,7 +11,7 @@
  *                  exported one at the same simulated instant, textures freed.
  *   --part braises C77 × C79 on the Cabane (embers on): two studio sheets in a
  *                  row, a square then a rectangular window; the embers alone
- *                  (volume hidden) exported through the façade, their lit
+ *                  (volume and solids hidden) exported through the façade, their lit
  *                  pixels compared to the read-back ember positions projected
  *                  in the export view, and followed from one image to the
  *                  next; then the studio resumes.
@@ -639,6 +639,9 @@ async function embersAlone(page, label, { framing, frames = 6, stepsPerFrame = 4
     const view = core.exportView(framing);
     const mesh = core.volume.mesh;
     mesh.visible = false;
+    // Placement only: logs and walls out of the scene, which hide the embers behind them in the
+    // sheet too (C77 × C79, witness « planche » of c77-embers-browser.mjs).
+    core.propGroup.visible = false;
     try {
       await core.exportFrames({ frames, stepsPerFrame, size, framing, onFrame: (pixels) => {
         // Queued before the next step: the state this image was drawn from.
@@ -648,7 +651,7 @@ async function embersAlone(page, label, { framing, frames = 6, stepsPerFrame = 4
         for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
         images.push(btoa(text));
       } });
-    } finally { mesh.visible = true; }
+    } finally { mesh.visible = true; core.propGroup.visible = true; }
     return { view, states: await Promise.all(states), images, canvas: [core.renderer.domElement.width, core.renderer.domElement.height], aspect: core.camera.aspect };
   }, { framing, frames, stepsPerFrame, size, readState: EMBER_STATE });
   const frames_ = result.images.map((b64) => { const b = Buffer.from(b64, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); });
@@ -693,7 +696,9 @@ async function embersAlone(page, label, { framing, frames = 6, stepsPerFrame = 4
   }
   const steps = entry.images.map((i) => i.steps);
   assert.deepEqual(steps.slice(1).map((s, i) => s - steps[i]), Array(steps.length - 1).fill(stepsPerFrame), `${label} : pas des braises ${steps}`);
-  for (const m of motion) assert.ok(m.followed > 10 && m.medianPixels > 0.5 && m.imageDifference > 0, `${label} : braises immobiles ${JSON.stringify(m)}`);
+  // 0.25 px: with « Feu entier » the camera backs off and 4 steps move the median ember by 0.39 to
+  // 0.59 px only (Cabane around step 2 300); the positions are read back, the drawing does not move them.
+  for (const m of motion) assert.ok(m.followed > 10 && m.medianPixels > 0.25 && m.imageDifference > 0, `${label} : braises immobiles ${JSON.stringify(m)}`);
   return entry;
 }
 
@@ -733,7 +738,7 @@ async function embers(context) {
   await embersAlone(page, 'braises-seules-carre-entier', { framing: 'fit' });
   await page.setViewportSize({ width: 1280, height: 900 });
   await wait(1000);
-  check('Braises seules (volume caché) : pixels allumés à moins de 3 px de la traînée projetée des braises relues, sur fenêtre carrée et rectangulaire ; le témoin à l’aspect de la toile s’en écarte ; mêmes braises suivies d’une image à l’autre, pas des braises = pas de la planche');
+  check('Braises seules (volume et solides cachés) : pixels allumés à moins de 3 px de la traînée projetée des braises relues, sur fenêtre carrée et rectangulaire ; le témoin à l’aspect de la toile s’en écarte ; mêmes braises suivies d’une image à l’autre, pas des braises = pas de la planche');
   // 3. The studio resumes: loop, ordinary images, embers stepping, sheet button usable.
   const before = await state(page), stepsBefore = await page.evaluate(() => window.__FLAME_CORE__.embers.steps);
   const metrics = await page.evaluate(() => new Promise((resolve) => { let n = 0; const off = window.__FLAME_CORE__.onMetrics(() => { n += 1; }); setTimeout(() => { off(); resolve(n); }, 1000); }));

@@ -151,9 +151,10 @@ export class FlameEmbers {
   /**
    * HDR radiance of the embers (linear RGB, already hidden by the scene depth
    * and dimmed by the smoke), for the `extraRadiance` seam of the volume
-   * renderer. Built once; the pass belongs to this object.
+   * renderer. Built once; the pass belongs to this object. During an export
+   * it is drawn at the image size (`sizeWithExport`, C77×C79).
    */
-  radiance(context: { camera: THREE.PerspectiveCamera; sceneViewZ: Node }): Node {
+  radiance(context: { camera: THREE.PerspectiveCamera; sceneViewZ: Node; sizeWithExport?: (pass: THREE.PassNode) => void }): Node {
     if (this.scenePass) throw new Error('Radiance des braises déjà construite.');
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -164,6 +165,7 @@ export class FlameEmbers {
     this.mesh.name = 'core/embers';
     this.scene.add(this.mesh);
     this.scenePass = pass(this.scene, context.camera, { depthBuffer: false } as Node);
+    context.sizeWithExport?.(this.scenePass);
     return this.scenePass.getTextureNode().rgb;
   }
 

@@ -485,12 +485,17 @@ async function core(context) {
   assert.ok(flame > 200 && minAlpha > 80 && halo > 200);
   await compositions('torche-sans-suie', image);
   check('Torche sans suie : couverture nulle, alpha visuel non nul sur la flamme et dans le halo');
-  // 3. The halo is in the export: same field, halo off.
-  await page.evaluate(() => { const core = window.__FLAME_CORE__; core.setPaused(true); core.setRenderParams({ bloomStrength: 0 }); });
-  const [without] = await rawFrames(page, { frames: 1, stepsPerFrame: 1, size });
+  // 3. The halo is in the export. Paused first: otherwise the loop runs for a wall-clock time between two
+  // captures and the flicker of the flame outweighs the halo. With, without, with again, one step apart.
+  const strength = await page.evaluate(() => { const core = window.__FLAME_CORE__; core.setPaused(true); return core.renderParams.bloomStrength; });
   const total = (frame) => frame.reduce((s, v, i) => i % 4 < 3 ? s + v : s, 0);
-  report.halo = { with: total(clean), without: total(without) };
-  assert.ok(report.halo.with > report.halo.without * 1.05, JSON.stringify(report.halo));
+  const haloFrame = async (bloomStrength) => {
+    await page.evaluate((value) => window.__FLAME_CORE__.setRenderParams({ bloomStrength: value }), bloomStrength);
+    return total((await rawFrames(page, { frames: 1, stepsPerFrame: 1, size }))[0]);
+  };
+  report.halo = { strength, with: [await haloFrame(strength)], without: await haloFrame(0) };
+  report.halo.with.push(await haloFrame(strength));
+  assert.ok(strength > 0 && Math.min(...report.halo.with) > report.halo.without * 1.05, JSON.stringify(report.halo));
   check('Halo coupé : moins de lumière exportée');
   // 4. Tools and spells play on the export clock; textures are freed; dispose during an export.
   await page.evaluate(() => { const core = window.__FLAME_CORE__; core.setRenderParams({ bloomStrength: 0.4 }); core.setPaused(false); });

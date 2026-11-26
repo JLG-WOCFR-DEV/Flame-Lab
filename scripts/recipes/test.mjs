@@ -45,6 +45,22 @@ test('smoke uses its clean upper zone, background subtraction and a contrast flo
   assert.equal(indicators(im, bg, 'bougie', RECIPES.bougie).smokeArea, 0);
 });
 
+test('C75 smoke lit by the fire is counted apart; the upper half keeps a neutral witness', () => {
+  const im = picture(), bg = picture();
+  rectangle(im, 600, 200, 610, 210, [40, 41, 44]); // neutral smoke, upper half of the zone
+  rectangle(im, 600, 400, 610, 410, [40, 41, 44]); // neutral smoke, lower half
+  rectangle(im, 620, 400, 630, 410, [70, 44, 30]); // warm smoke: too dim for flame, too coloured for neutral smoke
+  rectangle(im, 640, 400, 650, 410, [30, 44, 70]); // cold colour: neither
+  rectangle(im, 660, 400, 670, 410, [5, 2, 1]); // below the luminance floor
+  rectangle(im, 620, 500, 630, 510, [70, 44, 30]); // warm, below the smoke zone
+  const got = indicators(im, bg, 'bois', RECIPES.bois);
+  assert.equal(got.hotArea, 0);
+  assert.equal(got.smokeArea, 200); assert.equal(got.smokeAreaHigh, 100); assert.equal(got.warmSmokeArea, 100);
+  // The same warm patch already in the background is not smoke.
+  rectangle(bg, 620, 400, 630, 410, [70, 44, 30]);
+  assert.equal(indicators(im, bg, 'bois', RECIPES.bois).warmSmokeArea, 0);
+});
+
 test('zero-time warm accessories and their antialiased border are excluded from hot area', () => {
   const im = picture(), bg = picture();
   rectangle(bg, 610, 600, 620, 610, [255, 180, 20]);

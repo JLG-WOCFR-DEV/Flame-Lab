@@ -495,6 +495,8 @@ export class FlameCore implements FlameEngine {
             run.abort.signal.throwIfAborted();
           }
         } finally { solver.pressureCycles = current; }
+        // C77: renderExport() bypasses renderVolume(): the embers take the export's frozen smoke.
+        this.embers?.setExtinction(volume.exportSettings!.sootExtinction);
         volume.renderExport(solver.simulationTime, view);
         const pixels = await untilAborted(volume.readExport(), run.abort.signal);
         onFrame(pixels, index);

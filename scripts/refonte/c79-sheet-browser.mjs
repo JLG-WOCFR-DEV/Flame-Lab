@@ -203,9 +203,12 @@ async function sheet(page, name, { count, seconds, loop, framing = 'fit', during
   const texts = await page.evaluate(() => [...window.c79Texts]);
   // The box states the real playback when it differs from the button, and tells images from loop blends.
   assert.equal(realDuration, Math.abs(plan.seconds - seconds) > 1e-9 ? `Lecture : ${seconds1(plan.seconds)} s` : null);
-  assert.ok(texts.includes(`Image ${count} sur ${count}`), `${name} : ${texts.join(' | ')}`);
-  if (plan.overlap) assert.ok(texts.includes(`Fondu de boucle ${plan.overlap} sur ${plan.overlap}`), `${name} : ${texts.join(' | ')}`);
-  else assert.ok(!texts.some((t) => t.startsWith('Fondu')));
+  // Promised images first, then the loop blend captures, then the PNG (the last capture goes straight to it).
+  const said = texts.join(' | ');
+  assert.ok(texts.includes(`Image 1 sur ${count}`) && texts.includes(`Image ${count - 1} sur ${count}`) && texts.includes('Assemblage du PNG…'), `${name} : ${said}`);
+  assert.ok(!texts.some((t) => /^Image (\d+) sur/.test(t) && Number(t.split(' ')[1]) > count), said);
+  if (plan.overlap) assert.ok(texts.includes(`Fondu de boucle 1 sur ${plan.overlap}`) && texts.indexOf(`Fondu de boucle 1 sur ${plan.overlap}`) > texts.indexOf(`Image ${count - 1} sur ${count}`), said);
+  else assert.ok(!texts.some((t) => t.startsWith('Fondu')), said);
   assert.deepEqual([image.width, image.height], [plan.layout.width, plan.layout.height], name);
   // An independent decoder agrees on the size.
   assert.deepEqual(await page.evaluate(async (b64) => { const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob()); return [bitmap.width, bitmap.height]; }, file.toString('base64')), [image.width, image.height]);

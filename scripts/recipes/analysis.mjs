@@ -6,10 +6,14 @@ import { TIMES, VIEWPORT } from './config.mjs';
 export { PNG };
 export const DETECTION = { c22: { flame: detectorFor('bois'), fumee: detectorFor('fumee') },
   smokeContrast: 6, smokeChroma: 16, smokeLuminance: 4,
+  // C75: smoke lit by the fire leaves the neutral detector without losing density.
+  // warmSmokeArea counts it (warm ordering, same contrast and luminance floors);
+  // smokeAreaHigh keeps a neutral witness in the upper half of the smoke zone.
+  warmSmokeOrder: 'r>=g>=b', smokeHighFraction: 0.5,
   backgroundHotMaskRadius: 2,
   blueMinimum: 40, blueRedDifference: 12, blueGreenDifference: 8,
   bluePresencePixels: 3, topRowPixels: 3, ceilingMinRun: 12, ceilingFlatness: 2 };
-export const FRAME_KEYS = ['hotArea', 'flameTop', 'smokeArea', 'blueArea', 'bluePresent',
+export const FRAME_KEYS = ['hotArea', 'flameTop', 'smokeArea', 'warmSmokeArea', 'smokeAreaHigh', 'blueArea', 'bluePresent',
   'ceilingRun', 'ceilingHotRun', 'ceilingContact'];
 export const DERIVED_KEYS = ['timeToHalfArea', 'meanHotAreaLate', 'meanFlameTopLate',
   'hotAreaDrift', 'flameRise', 'smokeAreaDrift', 'ceilingFrames', 'ceilingHotFrames', 'blueFramesLate'];
@@ -53,7 +57,8 @@ export function indicators(image, background, id, calibration) {
   const { roi, smokeRoi, blueRoi, ceiling } = calibration;
   const hot = new Uint8Array(image.width * image.height), visible = new Uint8Array(hot.length);
   const rows = new Uint32Array(image.height);
-  let hotArea = 0, smokeArea = 0, blueArea = blueRoi ? 0 : null;
+  let hotArea = 0, smokeArea = 0, warmSmokeArea = 0, smokeAreaHigh = 0, blueArea = blueRoi ? 0 : null;
+  const highBottom = smokeRoi[1] + (smokeRoi[3] - smokeRoi[1]) * DETECTION.smokeHighFraction;
   const data = image.data, bg = background.data;
   // Static warm accessories are not flame. Dilate the zero-time C22 mask by
   // two pixels to include antialiased edges; blue is measured independently.
@@ -73,17 +78,21 @@ export function indicators(image, background, id, calibration) {
     const isBlue = blue(data, i);
     const contrast = Math.max(Math.abs(data[i] - bg[i]), Math.abs(data[i + 1] - bg[i + 1]), Math.abs(data[i + 2] - bg[i + 2]));
     const chroma = Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]);
-    const isSmoke = inRect(x, y, smokeRoi) && !isHot && !isBlue && contrast >= DETECTION.smokeContrast && chroma <= DETECTION.smokeChroma
+    const lit = inRect(x, y, smokeRoi) && !isHot && !isBlue && contrast >= DETECTION.smokeContrast
       && luminance(data, i) >= DETECTION.smokeLuminance;
+    const isSmoke = lit && chroma <= DETECTION.smokeChroma;
+    // C75: coloured, not flame, warm ordering: smoke lit by the fire (and the halo around it).
+    const isWarmSmoke = lit && !isSmoke && data[i] >= data[i + 1] && data[i + 1] >= data[i + 2];
     if (isHot) { hotArea++; rows[y]++; hot[p] = 1; }
-    if (isSmoke) smokeArea++;
-    if (isHot || isSmoke) visible[p] = 1;
+    if (isSmoke) { smokeArea++; if (y < highBottom) smokeAreaHigh++; }
+    if (isWarmSmoke) warmSmokeArea++;
+    if (isHot || isSmoke || isWarmSmoke) visible[p] = 1;
     if (blueRoi && inRect(x, y, blueRoi) && isBlue) blueArea++;
   }
   const top = rows.findIndex((count) => count >= DETECTION.topRowPixels);
   const ceilingRun = flatCeilingRun(visible, image.width, roi, ceiling);
   const ceilingHotRun = flatCeilingRun(hot, image.width, roi, ceiling);
-  return { hotArea, flameTop: top < 0 ? null : top, smokeArea, blueArea,
+  return { hotArea, flameTop: top < 0 ? null : top, smokeArea, warmSmokeArea, smokeAreaHigh, blueArea,
     bluePresent: blueArea === null ? null : Number(blueArea >= DETECTION.bluePresencePixels),
     ceilingRun, ceilingHotRun, ceilingContact: Number(ceilingRun >= DETECTION.ceilingMinRun) };
 }

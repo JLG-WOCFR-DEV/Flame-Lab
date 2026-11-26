@@ -5,9 +5,15 @@
  * are scene overrides applied before the first step. Readbacks happen with the animation
  * stopped, test-only; the frame loop never reads back.
  *
- *   boite     a fed recipe in its own domain (open) and in the same domain closed on every
- *             face: total reaction and deficit over time, images; the Couloir (both ends
- *             open, closed top) as the ventilated control
+ *   boite     the Torche fed in three domains: its own (open), a box of solid walls (two cells
+ *             thick on the six faces, obstacle mask) and a corridor of solid walls (floor,
+ *             ceiling and the two z faces solid, both x ends open; the Couloir recipe itself
+ *             only burns with the carried flamethrower). Solid walls, not closed domain faces:
+ *             the projection does not cancel the normal velocity at closed domain faces, and
+ *             the floor lets gas rise, so a parcel entering there copies the prolonged edge.
+ *             Expansion 0 in the three cases (a closed box cannot expand; its projection would
+ *             be incompatible). Total reaction and deficit over time, images; `--box-oxygen`
+ *             sets the demand used here
  *   bascule   0 → positive → 0: velocity.w is 0 under the historic graphs, D grows with the
  *             model, the next historic projection zeroes it, reset() clears it; D in [0, 1]
  *   champ     vertical slices of the deficit, the reaction and the soot (PNG), model off and on
@@ -57,7 +63,7 @@ const report = { startedAt: new Date().toISOString(), commit: execFileSync('git'
 let browser;
 
 /** Opens a recipe on the bench with the clock installed and `combustion` applied before the first step. */
-async function openRecipe(id, combustion, boundary = null) {
+async function openRecipe(id, combustion, boundary = null, shell = null) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
   const page = await context.newPage();
   const errors = [];
@@ -69,6 +75,19 @@ async function openRecipe(id, combustion, boundary = null) {
   await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && window.__FLAME_TRACE__, null, { timeout: 120000 });
   await page.evaluate(installClock, { camera: getPreset(id).camera, overrides: { combustion, render: { renderScale: 0.5, raySteps: 96 } }, stepsPerFrame: 2 });
   if (boundary) await page.evaluate((flags) => { window.__FLAME_CORE__.solverForTools.setBoundary(flags); window.__FLAME_CORE__.resetSimulation(); }, boundary);
+  if (shell) {
+    await page.evaluate((faces) => {
+      // Solid walls two cells thick on the chosen faces, merged with the recipe's solids.
+      const b = window.__FLAME_CORE__, [nx, ny, nz] = b.solverForTools.grid.dims, mask = new Uint8Array(nx * ny * nz);
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+        const wall = (faces.x && (x < 2 || x >= nx - 2)) || (faces.floor && y < 2) || (faces.top && y >= ny - 2) || (faces.z && (z < 2 || z >= nz - 2));
+        if (wall) mask[x + nx * (y + ny * z)] = 255;
+      }
+      b.setObstacleMask(mask); b.resetSimulation();
+    }, shell);
+  }
+  const cycles = Number(arg('cycles', '0'));
+  if (cycles > 0) await page.evaluate((n) => { const b = window.__FLAME_CORE__; b.solver.pressureCycles = n; }, cycles);
   return { page, context, errors };
 }
 
@@ -127,18 +146,22 @@ const sliceImage = async (page, file) => {
       }
     }
   });
-  await writeFile(file, encodePng(width, height, rgba));
+  await writeFile(file, await encodePng(width, height, rgba));
   return { max: Object.fromEntries(panels.map(([key, max]) => [key, max])) };
 };
 
 async function boite() {
   report.boite = [];
-  const cases = [['torche', 'ouverte', null], ['torche', 'fermee', { topOpen: 0, sidesOpen: 0 }], ['couloir', 'ouverte', null]];
-  for (const [id, label, boundary] of cases) {
-    const combustion = oxygenOf(id);
-    const { page, context, errors } = await openRecipe(id, combustion, boundary);
-    const run = { id, label, boundary: boundary ?? getPreset(id).boundary, combustion, samples: [], errors };
-    for (const t of [1, 3, 6, 10, 15, 20, 30]) {
+  const all = [['torche', 'ouverte', null, null],
+    ['torche', 'fermee', null, { x: true, floor: true, top: true, z: true }],
+    ['torche', 'couloir', null, { x: false, floor: true, top: true, z: true }]];
+  const cases = all.filter(([, label]) => arg('cases', 'ouverte,fermee,couloir').split(',').includes(label));
+  const boxOxygen = JSON.parse(arg('box-oxygen', 'null'));
+  for (const [id, label, boundary, shell] of cases) {
+    const combustion = { ...(boxOxygen ?? oxygenOf(id)), expansion: 0 };
+    const { page, context, errors } = await openRecipe(id, combustion, boundary, shell);
+    const run = { id, label, boundary: boundary ?? getPreset(id).boundary, shell, combustion, samples: [], errors };
+    for (const t of [1, 2, 4, 8, 15, 30, 45, 60, 90]) {
       await advance(page, t);
       const fields = await readFields(page);
       const file = join(OUT, `boite-${id}-${label}-${String(t).padStart(3, '0')}.png`);
@@ -151,8 +174,9 @@ async function boite() {
     assert.deepEqual(errors, []);
     await context.close();
   }
-  const torch = (label) => report.boite.find((r) => r.id === 'torche' && r.label === label).samples;
-  const open = torch('ouverte'), closed = torch('fermee'), corridor = report.boite.find((r) => r.id === 'couloir').samples;
+  const torch = (label) => report.boite.find((r) => r.id === 'torche' && r.label === label)?.samples;
+  const open = torch('ouverte'), closed = torch('fermee'), corridor = torch('couloir');
+  if (!open || !closed || !corridor) return;
   const peak = (s) => Math.max(...s.map((x) => x.reactionVolume));
   report.boiteVerdict = {
     closedLastOverPeak: closed.at(-1).reactionVolume / peak(closed),

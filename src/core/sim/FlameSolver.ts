@@ -815,10 +815,10 @@ export class FlameSolver {
     const planar = length(max(q.xz, 0)).add(min(max(q.x, q.z), 0)).sub(a.w);
     const d = select(box, planar, this.brushDistance(slot, p)).toVar();
     const extent = select(box, a.w.add(min(b.x, b.z)), a.w).max(1e-4);
-    const mask = select(profile.x.greaterThan(0),
-      float(1).sub(smoothstep(b.w.mul(-0.5), b.w.mul(0.5), d.add(profile.x.mul(noise)))), float(1));
+    const retreat = profile.x.mul(smoothstep(0.45, 0.75, noise));
+    const mask = float(1).sub(smoothstep(b.w.mul(-0.5), b.w.mul(0.5), d.add(retreat)));
     const gradient = float(1).sub(profile.y.mul(smoothstep(0, 1, float(1).add(d.div(extent)))));
-    return weight.mul(mask).mul(gradient);
+    return min(weight, mask).mul(gradient);
   }
 
   // --- passes ------------------------------------------------------------------

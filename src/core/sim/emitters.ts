@@ -176,7 +176,7 @@ export function withoutFuelProfile({ fuelEdgeNoise: _edge, fuelFalloff: _falloff
   return brush;
 }
 
-export const FUEL_NOISE_SCALE = 0.6;
+export const FUEL_NOISE_SCALE = 0.3;
 
 /** Miroir du canal alpha RGBA8 filtré, répété, à mip 0. */
 export function fuelProfileNoise(data: Uint8Array, size: number, p: Vec3): number {
@@ -210,6 +210,7 @@ export function fuelBrushWeight(brush: FlameBrush, p: Vec3, noise: number): numb
     return t * t * (3 - 2 * t);
   };
   const soft = Math.max(1e-4, brush.softness);
-  const mask = edge > 0 ? 1 - smooth(0.5 + (d + edge * noise) / soft) : 1;
-  return weight * mask * (1 - falloff * smooth(1 + d / Math.max(extent, 1e-4)));
+  const retreat = edge * smooth((noise - 0.45) / (0.75 - 0.45));
+  const mask = 1 - smooth(0.5 + (d + retreat) / soft);
+  return Math.min(weight, mask) * (1 - falloff * smooth(1 + d / Math.max(extent, 1e-4)));
 }

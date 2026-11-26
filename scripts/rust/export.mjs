@@ -6,7 +6,9 @@ import { TSL_ONLY_PRESETS } from '../../src/core/engine/select.ts';
 // C52: TSL-only recipes stay out of the wasm parity exports.
 // C77: embers are TSL only; the frozen Rust contract never sees them.
 const PRESETS = ALL_PRESETS.filter((p) => !TSL_ONLY_PRESETS.has(p.id)).map(({ embers: _embers, ...preset }) => preset);
-import { DEFAULT_COMBUSTION, reactCell, radiativeCool, integrateParcel } from '../../src/core/sim/combustion.ts';
+import { DEFAULT_COMBUSTION as TSL_COMBUSTION, frozenCombustionParams, reactCell, radiativeCool, integrateParcel } from '../../src/core/sim/combustion.ts';
+// C81: the oxygen keys are TSL only; the frozen Rust contract never sees them.
+const DEFAULT_COMBUSTION = frozenCombustionParams(TSL_COMBUSTION);
 import { DEFAULT_FLOW, FlameSolver } from '../../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER, frozenRenderParams } from '../../src/core/render/flameShading.ts';
 import { createGridSpec, GRID_TIERS } from '../../src/core/sim/gridSpec.ts';
@@ -28,7 +30,7 @@ const hashes = {};
 for (const file of ['presets.ts', 'FlameCore.ts', 'sim/FlameSolver.ts', 'sim/gridSpec.ts', 'sim/combustion.ts', 'sim/multigrid.ts', 'sim/emitters.ts', 'sim/solids.ts', 'sim/stabilizers.ts']) {
   hashes[file] = createHash('sha256').update(await readFile(new URL(`src/core/${file}`, root))).digest('hex');
 }
-const recipes = PRESETS.map(p => ({ ...p, aspect: p.aspect ?? [1, 2, 1], combustion: { ...DEFAULT_COMBUSTION, ...p.combustion },
+const recipes = PRESETS.map(p => ({ ...p, aspect: p.aspect ?? [1, 2, 1], combustion: frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...p.combustion }),
   // C75: the Rust contract is frozen and refuses unknown fields; TSL-only render keys stay out of the export.
   flow: { ...DEFAULT_FLOW, ...p.flow }, render: frozenRenderParams({ ...DEFAULT_RENDER, ...p.render }) }));
 await write('recipes.json', { schema: 1, sourceHashes: hashes, recipes });

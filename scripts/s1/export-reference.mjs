@@ -2,7 +2,7 @@
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { getPreset } from '../../src/core/presets.ts';
-import { DEFAULT_COMBUSTION, reactCell } from '../../src/core/sim/combustion.ts';
+import { DEFAULT_COMBUSTION, frozenCombustionParams, reactCell } from '../../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER, frozenRenderParams, sampleEmission, henyeyGreenstein } from '../../src/core/render/flameShading.ts';
 import { createCpuHierarchy, vCycleCpu, residualRms } from '../../src/core/sim/multigrid.ts';
@@ -15,7 +15,8 @@ import { generateBlackbodyLut } from '../../src/shared/blackbody.ts';
 const root = new URL('../../crates/flame-core/assets/', import.meta.url);
 await mkdir(root, { recursive: true });
 const preset = getPreset('bois'), grid = createGridSpec('M', preset.worldHeight);
-const combustion = { ...DEFAULT_COMBUSTION, ...preset.combustion };
+// C81: frozen Rust contract, without the TSL-only oxygen keys.
+const combustion = frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...preset.combustion });
 // C75: frozen Rust contract, without the TSL-only render keys.
 const render = frozenRenderParams({ ...DEFAULT_RENDER, ...preset.render, temporalBlend: 0, bloomStrength: 0 });
 const scene = { preset: preset.id, grid, combustion, flow: { ...DEFAULT_FLOW, ...preset.flow },

@@ -215,6 +215,29 @@ try {
     } finally { await bad.close(); }
   }
   report.checks.push('Corrupt URL/autosave: French notice, default document and working GPU scene');
+  for (const [id, preset, label] of [['piece', 'bois', 'Pièce avec cheminée'], ['bougie', 'bougie', 'Bougie sur table']]) {
+    const url = new URL(`?scene=${id}&preset=${preset}&tier=S`, base).href;
+    const settings = page.getByRole('button', { name: 'Réglages', exact: true });
+    const size = page.getByRole('slider', { name: 'Taille', exact: true });
+    await page.goto(url); await ready();
+    await settings.click();
+    await size.press('End');
+    assert.equal(await size.inputValue(), '100');
+    const saved = await scene();
+    assert.equal(await page.evaluate(() => history.state.studioSceneEdit.id), id);
+    assert.equal(page.url(), url);
+    await page.reload(); await ready();
+    await settings.click();
+    assert.equal(await size.inputValue(), '100');
+    assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.heatRelease), saved.combustion.heatRelease);
+    await page.keyboard.press('Escape');
+    await page.locator('.recipes-trigger').click();
+    await Promise.all([page.waitForEvent('domcontentloaded'), page.getByRole('link', { name: label, exact: true }).click()]);
+    await ready();
+    await settings.click();
+    assert.equal(await size.inputValue(), '0', 'an explicit catalogue selection resets even the same URL');
+  }
+  report.checks.push('Both decorated scenes resume the saved slider on reload; selecting the same decor again opens its defaults');
   assert.deepEqual(report.errors, []);
 } catch (error) {
   report.errors.push(error.stack ?? String(error)); process.exitCode = 1;

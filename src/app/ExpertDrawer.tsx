@@ -6,15 +6,20 @@ import { useStudioDialog } from './useStudioDialog.ts';
 
 const numberFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 });
 
-export function ExpertDrawer({ open, disabled, values, onChange, onClose, onReset }: {
+export function ExpertDrawer({ open, disabled, values, fps, dims, onChange, onClose, onReset }: {
   open: boolean; disabled: boolean; values: ParameterValues;
+  fps: number; dims: readonly number[];
   onChange: (descriptor: ParameterDescriptor, value: number) => void; onClose: () => void; onReset: () => void;
 }) {
   const dialog = useStudioDialog(open);
   const [group, setGroup] = useState<ParameterDescriptor['group']>('Combustion');
   return <dialog ref={dialog} id="expert-drawer" className="expert-drawer" aria-labelledby="expert-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
-    <header className="expert-header"><h2 id="expert-title">Réglages Expert</h2>
+    <header className="expert-header"><div><h2 id="expert-title">Réglages Expert</h2>
+      <p className="expert-performance" aria-label="Performances" aria-live="off">
+        {fps > 0 ? `${fps} fps` : '— fps'}{dims.length > 0 && ` · Grille ${dims.join(' × ')}`}
+      </p>
+    </div>
       <button type="button" className="icon-button" aria-label="Fermer les réglages Expert" onClick={onClose} autoFocus><Icon name="close" /></button>
     </header>
     <div className="parameter-groups" role="group" aria-label="Groupes de paramètres">

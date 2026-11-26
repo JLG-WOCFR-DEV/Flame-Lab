@@ -6,7 +6,7 @@ import { transformWithOxc } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { STUDIO_SCENES, admitStudioScene, getStudioScene, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
+import { STUDIO_SCENES, admitStudioScene, getStudioScene, studioSceneEditState, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { assembleDecor, disposeDecor } from '../src/app/scenes/decor.ts';
 import { createSceneSession } from '../src/app/scenes/session.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
@@ -69,6 +69,14 @@ if (process.argv.includes('--browser')) {
       assert.equal(new URL(url).searchParams.get('unrelated'), 'keep');
       const shared = { ...admitted.document, flow: { buoyancy: 2 } };
       assert.deepEqual(admitStudioScene(createShareUrl(shared, url), shared).document, shared);
+      const edited = { ...admitted.document, combustion: { expansion: 0.9 }, camera: { ...scene.camera, fov: 42 } };
+      const entry = studioSceneEditState(scene, edited);
+      assert.deepEqual(admitStudioScene(url, edited, entry).document, edited, `${scene.id}: reload the edited entry`);
+      assert.deepEqual(admitStudioScene(url, edited).document, admitted.document, `${scene.id}: new catalogue selection`);
+      assert.deepEqual(admitStudioScene(url, { ...edited, combustion: {} }, entry).document, admitted.document,
+        `${scene.id}: a different autosave with the same recipe cannot replace this decor's save`);
+      assert.deepEqual(admitStudioScene(url, edited, { studioSceneEdit: { ...entry.studioSceneEdit, id: scene.id === 'piece' ? 'bougie' : 'piece' } }).document,
+        admitted.document, `${scene.id}: another decor's history entry is ignored`);
       assert.equal(new URL(studioSceneUrl(url, null, scene.preset, 'S')).searchParams.has('scene'), false);
     }
     assert.equal(admitStudioScene(`${base}?scene=unknown`, fallback).scene, null);
@@ -126,7 +134,7 @@ if (process.argv.includes('--browser')) {
         mask: async (grid) => new Uint8Array(grid.cellCount).fill(255) });
       const navigations = [];
       const context = {
-        createSceneDocument, studioSceneUrl,
+        createSceneDocument, studioSceneEditState, studioSceneUrl, simplePreviewRef: { current: null },
         validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
         saveAutosave: (document) => saveAutosave(document, storage),
         documentRef: { current: expected }, studioSceneRef: { current: scene },

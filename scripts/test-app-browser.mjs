@@ -17,6 +17,12 @@ page.on('pageerror', (error) => report.errors.push(error.message));
 page.on('console', (message) => { if (message.type() === 'error') report.errors.push(message.text()); });
 await page.addInitScript(() => {
   window.appDeviceCounts = { created: 0, live: 0, peak: 0 };
+  window.appSceneWrites = 0;
+  const write = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    if (key === 'flame-core:scene:v1') window.appSceneWrites++;
+    return write.call(this, key, value);
+  };
   const request = GPUAdapter.prototype.requestDevice;
   GPUAdapter.prototype.requestDevice = async function (...args) {
     const device = await request.apply(this, args);
@@ -65,7 +71,11 @@ try {
     await page.evaluate(() => { window.appEvents = []; });
     await selectRecipe(label);
     assert.deepEqual(await page.evaluate(() => window.appEvents), ['stop', 'setPreset', 'warmup', 'warmed', 'start', 'stop', 'start']);
-    assert.ok((await recipeTrigger.innerText()).includes(label));
+    await recipeTrigger.click();
+    const pressed = page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { pressed: true });
+    assert.equal(await pressed.count(), 1);
+    assert.equal(await pressed.and(page.getByRole('button', { name: label, exact: true })).count(), 1);
+    await page.keyboard.press('Escape');
   }
   report.checks.push('Six recipes: stop → setPreset → warmup → start, then stop → decor → start before ready');
   for (const tier of ['S', 'M']) {
@@ -110,6 +120,8 @@ try {
   // The C32 drawer chunk loads on demand, including with a fresh worktree cache.
   await page.getByRole('group', { name: 'Groupes de paramètres', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('dialog').evaluate((dialog) => dialog.open), true);
+  await page.locator('.expert-performance').filter({ hasText: /\d+ fps · Grille \d+ × \d+ × \d+/ }).waitFor();
+  assert.equal(await page.locator('.expert-performance').isVisible(), true);
   await page.getByRole('button', { name: 'Flux', exact: true }).click();
   const buoyancy = page.getByRole('slider', { name: 'Élévation', exact: true });
   await buoyancy.fill('7');
@@ -131,6 +143,38 @@ try {
   assert.equal(await expert.evaluate((button) => button === document.activeElement), true);
   await page.keyboard.press('Escape');
   report.checks.push('All Expert setters, reset, modal Escape and restored focus');
+  await openExpert();
+  await page.getByRole('button', { name: 'Combustion', exact: true }).click();
+  await page.getByRole('slider', { name: 'Chaleur visuelle', exact: true }).fill('0.55');
+  await page.keyboard.press('Escape');
+  const size = page.getByRole('slider', { name: 'Taille', exact: true });
+  assert.equal(await size.getAttribute('aria-valuetext'), 'personnalisé');
+  const sizeRect = await size.boundingBox();
+  const sizeY = sizeRect.y + sizeRect.height / 2;
+  const sceneWrites = () => page.evaluate(() => window.appSceneWrites);
+  const beforePreview = await sceneWrites();
+  const dragSize = async () => {
+    await page.mouse.move(sizeRect.x + sizeRect.width / 2, sizeY);
+    await page.mouse.down();
+    await page.mouse.move(sizeRect.x + sizeRect.width * 0.9, sizeY, { steps: 9 });
+    await page.waitForFunction(() => window.__FLAME_CORE__.combustion.heatRelease > 2);
+  };
+  await dragSize();
+  assert.equal(await sceneWrites(), beforePreview, 'preview does not autosave');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.heatRelease), 0.55);
+  assert.equal(await sceneWrites(), beforePreview, 'cancel restores the Expert edit without an autosave');
+  await settings.click();
+  assert.equal(await size.getAttribute('aria-valuetext'), 'personnalisé');
+  await dragSize();
+  assert.equal(await sceneWrites(), beforePreview);
+  await page.mouse.up();
+  assert.equal(await sceneWrites(), beforePreview + 1);
+  await size.press('ArrowLeft');
+  assert.equal(await sceneWrites(), beforePreview + 2);
+  await page.keyboard.press('Escape');
+  report.checks.push('Range drag reaches the renderer before release; Escape restores the exact override, release saves once, and the keyboard saves once per step');
   await page.keyboard.press('1');
   await page.screenshot({ path: resolve(out, 'desktop-1280x900.png') });
   await page.setViewportSize({ width: 375, height: 812 });

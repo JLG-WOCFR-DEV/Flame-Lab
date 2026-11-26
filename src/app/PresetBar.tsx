@@ -44,7 +44,13 @@ export function PresetBar({ selected, tier, disabled, onSelect }: {
       {showScenes ? <nav className="preset-bar" aria-label="Choisir une scène">
         {STUDIO_SCENES.map((entry) => <a key={entry.id} className="preset scene-link" aria-current={scene?.id === entry.id ? 'page' : undefined}
           aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined}
-          onClick={(event) => { if (disabled) event.preventDefault(); }}
+          onClick={(event) => {
+            if (disabled) event.preventDefault();
+            else if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.currentTarget.href === location.href) {
+              // Une sélection explicite de la même URL ouvre les réglages du décor.
+              history.replaceState(null, '');
+            }
+          }}
           href={studioSceneUrl(location.href, entry, entry.preset, tier)} title={entry.description}>
           <span className={`recipe-art recipe-art--${entry.preset}`} aria-hidden="true" />
           <span className="preset-name">{entry.label}</span>

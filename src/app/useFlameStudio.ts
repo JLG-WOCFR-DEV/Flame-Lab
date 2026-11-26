@@ -11,11 +11,12 @@ import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
 import { parametersFromScene, readStudioScene, sceneWithParameter } from './sceneState.ts';
-import { sceneWithSimplePatch, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
+import { effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
+import { createSimpleControlPreview } from './simpleControlPreview.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
-import { admitStudioScene, studioSceneUrl } from './scenes/catalogue.ts';
+import { admitStudioScene, studioSceneEditState, studioSceneUrl } from './scenes/catalogue.ts';
 import { createSceneSession } from './scenes/session.ts';
 import { detectStartupTier, saveStartupTier } from './startupTier.ts';
 
@@ -28,7 +29,7 @@ type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
 export function useFlameStudio() {
   const [initial] = useState(() => {
     const saved = readStudioScene(location.href);
-    const admitted = admitStudioScene(location.href, saved.document);
+    const admitted = admitStudioScene(location.href, saved.document, history.state);
     return { ...admitted, startupTierEligible: saved.startupTierEligible, message: [saved.message, admitted.message].filter(Boolean).join(' ') };
   });
   const [sceneDocument, setSceneDocument] = useState(initial.document);
@@ -56,9 +57,10 @@ export function useFlameStudio() {
   const [grimoireNotice, setGrimoireNotice] = useState('');
   const values = parametersFromScene(sceneDocument);
   const simplePositions = useMemo(() => simpleControlPositions(sceneDocument), [sceneDocument]);
-  const [hud, setHud] = useState<{ fps: number; suggestedTier: GridTier | null }>({ fps: 0, suggestedTier: null });
+  const [hud, setHud] = useState<{ fps: number; dims: readonly number[]; suggestedTier: GridTier | null }>({ fps: 0, dims: [], suggestedTier: null });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const coreRef = useRef<FlameEngine | null>(null);
+  const simplePreviewRef = useRef<ReturnType<typeof createSimpleControlPreview> | null>(null);
   const hostRef = useRef<ReturnType<typeof createCoreHost<FlameEngine>> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const cameraWatchRef = useRef<ReturnType<typeof watchSceneCamera> | null>(null);
@@ -68,14 +70,16 @@ export function useFlameStudio() {
   const audio = useStudioAudio(ready);
   const { attachCore: attachAudio } = audio;
 
-  const commitDocument = (next: SceneDocument, persist = true) => {
+  const commitDocument = (next: SceneDocument, persist = true, url?: string) => {
     const document = validateSceneDocument(next);
     documentRef.current = document;
     setSceneDocument(document);
-    if (persist) {
-      const result = saveAutosave(document);
-      if (!result.ok) setNotice(result.message);
-      if (location.hash) history.replaceState(null, '', `${location.pathname}${location.search}`);
+    const result = persist ? saveAutosave(document) : null;
+    if (result && !result.ok) setNotice(result.message);
+    const scene = studioSceneRef.current;
+    if (url || (result?.ok && (scene || location.hash))) {
+      history.replaceState(studioSceneEditState(scene, result?.ok ? document : null), '',
+        url ?? `${location.pathname}${location.search}`);
     }
   };
 
@@ -88,6 +92,7 @@ export function useFlameStudio() {
     let alive = true;
     const fail = (failure: unknown) => {
       if (!alive) return;
+      simplePreviewRef.current?.discard();
       preparingRef.current = false;
       setError(failure instanceof Error ? failure.message : String(failure));
       setPhase('error');
@@ -148,13 +153,14 @@ export function useFlameStudio() {
           const now = performance.now();
           if (now - lastHudTime < 500) return;
           lastHudTime = now;
-          setHud({ fps: Math.round(metrics.fps), suggestedTier: metrics.quality.suggestedTier });
+          setHud({ fps: Math.round(metrics.fps), dims: metrics.dims, suggestedTier: metrics.quality.suggestedTier });
         });
         core.start();
       }, fail,
     );
     hostRef.current = host;
     const dispose = () => {
+      simplePreviewRef.current?.discard();
       cameraWatchRef.current?.flush();
       cameraWatchRef.current?.dispose();
       cameraWatchRef.current = null;
@@ -247,11 +253,12 @@ export function useFlameStudio() {
     const host = hostRef.current;
     if (!host?.current || preparingRef.current || phase === 'error') return false;
     const document = validateSceneDocument(next);
+    simplePreviewRef.current?.cancel();
     preparingRef.current = true;
     setPreparationPreset(document.preset);
     cameraWatchRef.current?.cancel();
     setPhase('warming');
-    setHud({ fps: 0, suggestedTier: null });
+    setHud({ fps: 0, dims: [], suggestedTier: null });
     decorReadyRef.current = false;
     decorRef.current?.clear();
     host.current.setToolInput(null);
@@ -277,9 +284,7 @@ export function useFlameStudio() {
       }
       if (hostRef.current !== host || !host.current) return false;
       studioSceneRef.current = scene;
-      commitDocument(document, persist);
-      // Once edited, the original shared fragment must not override the autosave.
-      history.replaceState(null, '', studioSceneUrl(location.href, scene, document.preset, document.tier));
+      commitDocument(document, persist, studioSceneUrl(location.href, scene, document.preset, document.tier));
       decorReadyRef.current = true;
       core.start();
     }
@@ -317,13 +322,24 @@ export function useFlameStudio() {
     if (!core || !ready || preparingRef.current) return;
     const document = documentRef.current;
     const patch = simpleControlPatch(document.preset, id, value);
-    core.applyOverrides(patch);
-    commitDocument(sceneWithSimplePatch(document, patch));
+    if (simplePreviewRef.current?.commit(core, id, value, patch)) {
+      commitDocument(sceneWithSimplePatch(document, patch));
+    }
   };
+  const previewSimpleControl = (id: SimpleControlId, value: number) => {
+    const core = coreRef.current;
+    if (!core || !ready || preparingRef.current) return;
+    const patch = simpleControlPatch(documentRef.current.preset, id, value);
+    (simplePreviewRef.current ??= createSimpleControlPreview()).input(core, id, value, patch, () => {
+      if (coreRef.current === core) core.applyOverrides(effectiveSimplePatch(documentRef.current, id));
+    });
+  };
+  const cancelSimpleControl = (id?: SimpleControlId) => simplePreviewRef.current?.cancel(id);
   const closeExpert = () => setExpertOpen(false);
 
   const openExpert = () => setExpertOpen(true);
   const retry = () => {
+    simplePreviewRef.current?.discard();
     preparingRef.current = true;
     setPhase('loading');
     setError('');
@@ -334,5 +350,6 @@ export function useFlameStudio() {
     return documentRef.current;
   };
   return { grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions, changeSimpleControl, closeExpert, openExpert, retry };
+    snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions,
+    changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

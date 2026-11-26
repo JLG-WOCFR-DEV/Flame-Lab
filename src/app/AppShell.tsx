@@ -17,7 +17,8 @@ const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équil
 
 export function AppShell() {
   const { grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions, changeSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
+    snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions,
+    changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const firstPerson = preset.firstPerson !== undefined;
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
   const toolHelp = grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'
@@ -50,7 +51,8 @@ export function AppShell() {
           {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
         </select></label>
         <SimpleSettings disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
-          onChange={changeSimpleControl} onReset={resetRecipe} onOpenExpert={openExpert} />
+          onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
+          onReset={resetRecipe} onOpenExpert={openExpert} />
       </div>
     </header>
     <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{toolNotice}</p>
@@ -73,6 +75,7 @@ export function AppShell() {
       </div>
     </div>
     {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
-    <DeferredExpertDrawer open={expertOpen} disabled={!ready} values={values} onChange={changeParameter} onClose={closeExpert} onReset={resetRecipe} />
+    <DeferredExpertDrawer open={expertOpen} disabled={!ready} values={values} fps={hud.fps} dims={hud.dims}
+      onChange={changeParameter} onClose={closeExpert} onReset={resetRecipe} />
   </main>;
 }

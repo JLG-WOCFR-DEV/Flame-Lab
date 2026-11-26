@@ -1,5 +1,5 @@
 import type { CameraPose } from '../../core/FlameCore.ts';
-import { createSceneDocument, validateSceneDocument, type SceneDocument } from '../../core/persistence/index.ts';
+import { createSceneDocument, serializeSceneDocument, validateSceneDocument, type SceneDocument } from '../../core/persistence/index.ts';
 import type { PresetId } from '../../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../../core/sim/gridSpec.ts';
 import type { Vec3 } from '../../core/sim/emitters.ts';
@@ -41,13 +41,26 @@ export function studioSceneUrl(baseUrl: string, scene: StudioScene | null, prese
   return url.href;
 }
 
-/** Explicit ?scene wins over autosave; a compatible shared C6 link keeps its overrides/camera. */
-export function admitStudioScene(url: string, fallback: SceneDocument): { document: SceneDocument; scene: StudioScene | null; message: string } {
+export function studioSceneEditState(scene: StudioScene | null, autosave: SceneDocument | null) {
+  return scene && autosave ? { studioSceneEdit: { id: scene.id, autosave: serializeSceneDocument(autosave) } } : null;
+}
+
+function ownsAutosave(state: unknown, scene: StudioScene, document: SceneDocument): boolean {
+  if (!state || typeof state !== 'object' || !('studioSceneEdit' in state)) return false;
+  const edit = state.studioSceneEdit;
+  return !!edit && typeof edit === 'object' && 'id' in edit && edit.id === scene.id
+    && 'autosave' in edit && edit.autosave === serializeSceneDocument(document);
+}
+
+/** A new catalogue entry uses its defaults. An edited entry may recover its own save. */
+export function admitStudioScene(url: string, fallback: SceneDocument, entryState?: unknown): { document: SceneDocument; scene: StudioScene | null; message: string } {
   const parsed = new URL(url);
   const id = parsed.searchParams.get('scene');
   const scene = getStudioScene(id);
   if (!scene) return { document: fallback, scene: null, message: id === null ? '' : 'Scène inconnue. Recette visuelle chargée.' };
-  if (parsed.hash && fallback.preset === scene.preset) return { document: fallback, scene, message: '' };
+  if (fallback.preset === scene.preset && (parsed.hash || ownsAutosave(entryState, scene, fallback))) {
+    return { document: fallback, scene, message: '' };
+  }
   const tier = GRID_TIERS.find((entry) => entry === parsed.searchParams.get('tier')) ?? fallback.tier;
   return { document: validateSceneDocument({ ...createSceneDocument(scene.preset, tier), camera: scene.camera }), scene, message: '' };
 }

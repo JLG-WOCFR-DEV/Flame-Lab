@@ -13,7 +13,7 @@ export const SIMPLE_CONTROLS = [
 
 export type SimpleControlId = typeof SIMPLE_CONTROLS[number]['id'];
 export type SimpleControlPositions = Record<SimpleControlId, number | null>;
-type SimplePatch = Partial<Pick<SceneDocument, 'combustion' | 'flow' | 'render'>>;
+export type SimplePatch = Partial<Pick<SceneDocument, 'combustion' | 'flow' | 'render'>>;
 type Endpoints = (base: number) => [low: number, high: number];
 
 export const SIMPLE_CONTROL_LIMIT = 100;
@@ -71,7 +71,9 @@ function patchFor(preset: FlamePreset, baseValues: ParameterValues, id: SimpleCo
     };
     case 'wind': {
       const [x, y, z] = preset.flow.wind ?? DEFAULT_FLOW.wind;
-      const amplitude = 2.5 * preset.worldHeight;
+      const scaled = Math.min(2.5 * preset.worldHeight, 0.5 * baseValues['flow.buoyancy']);
+      // Au-delà de ce plafond, le vent rabat la flamme du Brasier sur sa nappe.
+      const amplitude = preset.id === 'brasier' ? Math.min(scaled, 0.8) : scaled;
       return { flow: { wind: [
         fromRecipe(x, [x - amplitude, x + amplitude], position, SCENE_PARAMETER_LIMITS.flow.wind), y, z,
       ] } };
@@ -94,6 +96,22 @@ export function sceneWithSimplePatch(document: SceneDocument, patch: SimplePatch
   };
 }
 
+export function effectiveSimplePatch(document: SceneDocument, id: SimpleControlId): SimplePatch {
+  const center = simpleControlPatch(document.preset, id, 0);
+  return Object.fromEntries((['combustion', 'flow', 'render'] as const).flatMap((section) => {
+    if (!center[section]) return [];
+    const overrides: Record<string, unknown> = document[section];
+    const fields = Object.entries(center[section]).map(([key, base]) => [key, overrides[key] ?? base]);
+    return [[section, Object.fromEntries(fields)]];
+  }));
+}
+
+function sameNumber(expected: number, actual: unknown): boolean {
+  // Un aller-retour Expert peut arrondir le résultat à quelques ULP de la courbe.
+  return typeof actual === 'number'
+    && Math.abs(expected - actual) <= 4 * Number.EPSILON * Math.max(Math.abs(expected), Math.abs(actual));
+}
+
 function matches(document: SceneDocument, base: SimplePatch, candidate: SimplePatch): boolean {
   return (['combustion', 'flow', 'render'] as const).every((section) => {
     const overrides: Record<string, unknown> = document[section];
@@ -101,8 +119,8 @@ function matches(document: SceneDocument, base: SimplePatch, candidate: SimplePa
     return Object.entries(candidate[section] ?? {}).every(([key, value]) => {
       const actual = overrides[key] ?? defaults[key];
       return Array.isArray(value)
-        ? Array.isArray(actual) && value.every((coordinate, index) => coordinate === actual[index])
-        : actual === value;
+        ? Array.isArray(actual) && value.every((coordinate, index) => sameNumber(coordinate, actual[index]))
+        : sameNumber(value, actual);
     });
   });
 }

@@ -157,7 +157,11 @@ try {
     const recipeTrigger = page.locator('button[aria-controls="recipes-catalogue"]');
     await activate(recipeTrigger);
     await activate(button('Torche')); await ready();
-    assert.ok((await recipeTrigger.innerText()).includes('Torche'));
+    await activate(recipeTrigger);
+    const pressedRecipes = page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { pressed: true });
+    assert.equal(await pressedRecipes.count(), 1);
+    assert.equal(await pressedRecipes.and(button('Torche')).count(), 1);
+    await page.keyboard.press('Escape');
     check('Recette Torche chargée au clavier');
     for (const [i, tool] of ['none', 'lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'].entries()) {
       await page.keyboard.press(String(i + 1));

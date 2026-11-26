@@ -5,7 +5,9 @@ import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
 import { PRESETS } from '../src/core/presets.ts';
 import { createSceneDocument, parseSceneDocument, serializeSceneDocument, SCENE_PARAMETER_LIMITS, validateSceneDocument } from '../src/core/persistence/sceneDocument.ts';
-import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions } from '../src/app/simpleControls.ts';
+import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions } from '../src/app/simpleControls.ts';
+import { createSimpleControlPreview } from '../src/app/simpleControlPreview.ts';
+import { sceneWithParameter } from '../src/app/sceneState.ts';
 
 const sources = { combustion: DEFAULT_COMBUSTION, flow: DEFAULT_FLOW, render: DEFAULT_RENDER };
 assert.equal(new Set(PARAMETERS.map(parameterId)).size, PARAMETERS.length);
@@ -115,3 +117,53 @@ for (const preset of PRESETS) {
   }
 }
 console.log(`[app:simple-controls] PASS · cinq curseurs × 201 positions × ${PRESETS.length} recettes, centre exact, bornes, monotonie, inversion, aller-retour et reprise après retouche.`);
+
+assert.deepEqual(simpleControlPatch('bougie', 'wind', 100).flow.wind, [0.35, 0, 0]);
+assert.deepEqual(simpleControlPatch('brasier', 'wind', 100).flow.wind, [0.8, 0, 0]);
+assert.deepEqual(simpleControlPatch('bois', 'wind', 100).flow.wind, [4.5, 0, 0]);
+assert.equal(simpleControlPatch('fumee', 'smoke', 100).combustion.sootYield, 3);
+for (const [preset, id, position, key, expertValue, expertStep] of [
+  ['bois', 'size', -50, 'combustion.expansion', 0.9, 0.05],
+  ['bougie', 'liveliness', -100, 'flow.vorticity', 0.005, 0.005],
+]) {
+  const descriptor = expertLimits.get(key);
+  const initial = sceneWithSimplePatch(createSceneDocument(preset), simpleControlPatch(preset, id, position));
+  const expertEdit = (document, value) => sceneWithParameter(document, descriptor, applyParameter(target, descriptor, value));
+  const away = expertEdit(initial, expertValue + expertStep);
+  assert.equal(simpleControlPositions(away)[id], null, `${preset}: un cran Expert reste personnalisé`);
+  const back = expertEdit(away, expertValue);
+  assert.equal(back[descriptor.section][descriptor.key], expertValue);
+  assert.equal(simpleControlPositions(back)[id], position, `${preset}: le retour Expert retrouve le curseur simple`);
+}
+
+let nextFrame = 0;
+const frames = new Map();
+const preview = createSimpleControlPreview((tick) => { frames.set(++nextFrame, tick); return nextFrame; }, (frame) => frames.delete(frame));
+const patches = [];
+const core = { applyOverrides: (patch) => patches.push(patch) };
+const custom = sceneWithSimplePatch(createSceneDocument('bois'), { flow: { wind: [0.1, 2, 3], drag: 2 } });
+const restore = () => core.applyOverrides(effectiveSimplePatch(custom, 'wind'));
+const wind = (value) => simpleControlPatch('bois', 'wind', value);
+preview.input(core, 'wind', 1, wind(1), restore);
+preview.input(core, 'wind', 2, wind(2), restore);
+assert.equal(frames.size, 1);
+assert.deepEqual(patches, []);
+frames.get(1)(); frames.delete(1);
+assert.deepEqual(patches, [wind(2)]);
+preview.input(core, 'wind', 3, wind(3), restore);
+const stale = frames.get(2);
+preview.cancel('wind');
+assert.equal(frames.size, 0);
+stale();
+assert.deepEqual(patches.at(-1), { flow: { wind: [0.1, 2, 3] } });
+assert.equal(preview.commit(core, 'wind', 3, wind(3)), false);
+preview.input(core, 'wind', 4, wind(4), restore);
+assert.equal(preview.commit(core, 'wind', 4, wind(4)), true);
+assert.equal(frames.size, 0);
+assert.deepEqual(patches.at(-1), wind(4));
+preview.input(core, 'wind', 5, wind(5), restore);
+const oldRenderer = frames.get(4);
+preview.discard();
+oldRenderer();
+assert.deepEqual(patches, [wind(2), { flow: { wind: [0.1, 2, 3] } }, wind(4)]);
+console.log('[app:simple-preview] PASS · dernière entrée par image, annulation exacte et aucune application sur moteur remplacé.');

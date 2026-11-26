@@ -137,6 +137,7 @@ const context = {
     return core;
   },
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
+  simplePreviewRef: { current: null },
   documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { preset: 'bois' } },
   decorRef: { current: null }, decorReadyRef: { current: false }, cameraWatchRef: { current: null },
   preparingRef: { current: true }, pausedRef: { current: false }, paused: false,

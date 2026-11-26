@@ -110,6 +110,7 @@
     "src/app/scenes/disposeDecor.ts",
     "src/app/scenes/scenes.css",
     "src/app/scenes/session.ts",
+    "src/app/simpleControlPreview.ts",
     "src/app/simpleControls.ts",
     "src/app/spellAim.ts",
     "src/app/startupScene.ts",

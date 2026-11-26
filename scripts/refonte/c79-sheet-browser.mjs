@@ -36,6 +36,7 @@ const OUT = arg('out', `artifacts/refonte/C79/${PART}`);
 assert.ok(['studio', 'core'].includes(PART), `partie inconnue : ${PART}`);
 const base = `http://127.0.0.1:${PORT}/index.html`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const seconds1 = (value) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(value);
 
 await mkdir(OUT, { recursive: true });
 let release;
@@ -201,7 +202,7 @@ async function sheet(page, name, { count, seconds, loop, framing = 'fit', during
   const plan = planSheet(count, count <= 16 ? 512 : 256, seconds, loop);
   const texts = await page.evaluate(() => [...window.c79Texts]);
   // The box states the real playback when it differs from the button, and tells images from loop blends.
-  assert.equal(realDuration, Math.abs(plan.seconds - seconds) > 1e-9 ? `Lecture : ${String(plan.seconds).replace('.', ',')} s` : null);
+  assert.equal(realDuration, Math.abs(plan.seconds - seconds) > 1e-9 ? `Lecture : ${seconds1(plan.seconds)} s` : null);
   assert.ok(texts.includes(`Image ${count} sur ${count}`), `${name} : ${texts.join(' | ')}`);
   if (plan.overlap) assert.ok(texts.includes(`Fondu de boucle ${plan.overlap} sur ${plan.overlap}`), `${name} : ${texts.join(' | ')}`);
   else assert.ok(!texts.some((t) => t.startsWith('Fondu')));
@@ -223,7 +224,7 @@ async function sheet(page, name, { count, seconds, loop, framing = 'fit', during
   assert.ok(after.time - before.time >= plan.advancedSeconds - 1e-6, `${name} : ${before.time} → ${after.time}`);
   assert.match(message, /Planche téléchargée/);
   assert.match(message, /Le feu a avancé de/);
-  assert.match(message, new RegExp(`${String(plan.seconds).replace('.', ',')} s de lecture`));
+  assert.match(message, new RegExp(`${seconds1(plan.seconds)} s de lecture`));
   assert.deepEqual(after.pose, before.pose, 'la caméra du studio ne bouge pas');
   const framed = fill(image, size, columns, count);
   const entry = { name, count, seconds, loop, framing, plan, bytes: file.length, elapsedMs, message, realDuration, statuses: texts.slice(0, 6).concat(texts.slice(-4)), fill: framed, alpha, loopJoin: join_, before, after };

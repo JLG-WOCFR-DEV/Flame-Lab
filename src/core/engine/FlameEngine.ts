@@ -1,0 +1,170 @@
+/** Public CPU-facing contract. Implementations own their GPU lifecycle. */
+import type { EngineDiagnostics } from './diagnostics.ts';
+import type { EngineId } from './select.ts';
+import type * as THREE from 'three/webgpu';
+import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { GridSpec, GridTier } from '../sim/gridSpec.ts';
+import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
+import type { PresetId } from '../presets.ts';
+import type { ShowPosition } from '../show/session.ts';
+import type { FlameRenderParams } from '../render/flameShading.ts';
+import type { CombustionParams } from '../sim/combustion.ts';
+import type { FlowParams } from '../sim/FlameSolver.ts';
+import type { CarriedState, FirstPersonParams, ToolId } from '../tools.ts';
+import type { QualityState } from '../quality.ts';
+import type { SpellAim, SpellId } from '../spells/grimoire.ts';
+import type { SpellBookState, SpellCastResult } from '../spells/book.ts';
+
+export interface FlameCoreOptions {
+  canvas: HTMLCanvasElement;
+  tier?: GridTier;
+  preset?: PresetId;
+  maxPixelRatio?: number;
+  onDeviceLost?: (message: string) => void;
+  /** Cancels initialization too; partially created resources are released. */
+  signal?: AbortSignal;
+}
+
+/**
+ * C66 UI → core first-person view, read on every rendered frame (wall time).
+ * `yaw` and `pitch` are pointer offsets (rad) added to the core's heading and
+ * pitch; `move` walks along the view (−1…1), `turn` and `tilt` rotate the
+ * heading and the pitch at the recipe's turn rate (−1…1). Positive turn is
+ * to the right, positive tilt looks up.
+ */
+export interface FirstPersonInput {
+  yaw: number;
+  pitch: number;
+  move: number;
+  turn: number;
+  tilt: number;
+}
+
+/** UI → core tool state; `point` is a world position from pickWorld(). */
+export interface ToolAim {
+  tool: ToolId;
+  active: boolean;
+  point: Vec3;
+  cameraForward: Vec3;
+}
+
+export interface FlameCoreMetrics {
+  readonly fps: number;
+  readonly frameIntervalMs: number;
+  readonly cpuFrameMs: number;
+  readonly substeps: number;
+  readonly droppedSeconds: number;
+  readonly simulationTime: number;
+  readonly dispatchesPerStep: number;
+  readonly tier: GridTier;
+  readonly dims: readonly [number, number, number];
+  readonly preset: PresetId;
+  readonly quality: Readonly<QualityState>;
+  /**
+   * CPU activity estimate for audio/UI, no readback. `fire`: emitted fuel
+   * power relative to the recipe's own sources (1 = recipe at rest, up to 2
+   * with tools); `jet`: 1 while a fuel-projecting tool is held.
+   */
+  readonly activity: Readonly<{ fire: number; jet: number }>;
+  /** C62 score position; null without a score, absent on the wasm engine. */
+  readonly show?: Readonly<ShowPosition> | null;
+  /** C66 carried flamethrower (live, borrowed); null outside first-person recipes, absent on wasm. */
+  readonly carried?: Readonly<CarriedState> | null;
+  /** C67 spell player (live, borrowed); absent on wasm. */
+  readonly spells?: Readonly<SpellBookState> | null;
+}
+
+/** Camera pose stored in scene documents. */
+export interface CameraPose {
+  position: Vec3;
+  target: Vec3;
+  fov: number;
+}
+
+/** Explicit overrides of the active recipe (scene documents, Expert panel). */
+export interface CoreOverrides {
+  combustion?: Partial<CombustionParams>;
+  flow?: Partial<FlowParams>;
+  render?: Partial<FlameRenderParams>;
+}
+
+/**
+ * C79: frames on an export clock. Per frame: `stepsPerFrame` normal simulated
+ * steps (tools included), then the fire alone in a square RGBA target.
+ * `onFrame` borrows the pixels: linear HDR float RGBA, top row first, RGB
+ * premultiplied (volume + halo over black), A soot coverage.
+ */
+export interface FrameExportRequest {
+  frames: number;
+  stepsPerFrame: number;
+  size: number;
+  /** 'fit': the whole simulation box in the square, current direction; 'view' (default): the current view. */
+  framing?: 'fit' | 'view';
+  signal?: AbortSignal;
+  /** Packed rows: exactly size × size × 4 floats. */
+  onFrame: (pixels: Float32Array, index: number) => void;
+  /** Simulated steps run so far by this export, called after every step (also before a cancellation). */
+  onSteps?: (steps: number) => void;
+}
+
+export interface FlameEngine {
+  /** Optional bench identity/capability; populated from the implementation, never the query. */
+  readonly engineId?: EngineId;
+  readonly diagnostics?: EngineDiagnostics;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly controls: OrbitControls;
+  readonly scene: Pick<THREE.Scene, 'getObjectByName'>;
+  readonly startupTimings: Record<string, number>;
+  readonly startupPreparationMs: number;
+  readonly presetId: PresetId;
+  readonly gridTier: GridTier;
+  readonly isRunning: boolean;
+  readonly isPaused: boolean;
+  readonly quality: Readonly<QualityState>;
+  readonly solverForTools: {
+    readonly grid: GridSpec;
+    readonly bounds: { min: THREE.Vector3; size: THREE.Vector3 };
+  };
+  readonly renderParams: Readonly<FlameRenderParams>;
+  readonly combustion: Readonly<CombustionParams>;
+  readonly flow: Readonly<FlowParams>;
+  warmup(): Promise<void>;
+  start(): void;
+  stop(): void;
+  setPaused(paused: boolean): void;
+  dispose(): void;
+  onMetrics(listener: (metrics: FlameCoreMetrics) => void): () => void;
+  setObstacleMask(mask: Uint8Array | null): void;
+  setExtraProps(objects: readonly THREE.Object3D[]): void;
+  setPreset(id: PresetId): void;
+  setTier(tier: GridTier): void;
+  resetSimulation(): void;
+  renderFrame(): void;
+  getCameraPose(): CameraPose;
+  setCameraPose(pose: CameraPose): void;
+  applyOverrides(overrides: CoreOverrides): void;
+  setFramingOffset(fraction: number): void;
+  setToolInput(input: ToolAim | null): void;
+  setToolBrushes(brushes: readonly FlameBrush[]): void;
+  setRenderParams(patch: Partial<FlameRenderParams>): void;
+  setCombustion(patch: Partial<CombustionParams>): void;
+  setFlow(patch: Partial<FlowParams>): void;
+  pickWorld(ndcX: number, ndcY: number): Vec3 | null;
+  /** C66: view parameters of a first-person recipe, null otherwise; absent on wasm (orbit only). */
+  readonly firstPerson?: Readonly<FirstPersonParams> | null;
+  /** C66: first-person view input; ignored by orbiting recipes. */
+  setFirstPersonInput?(input: FirstPersonInput | null): void;
+  /** C66: light or put out the carried tool's pilot (lit by default). */
+  setCarriedPilot?(lit: boolean): void;
+  readonly carriedPilot?: boolean;
+  /**
+   * C67: cast a spell from the next simulated step (aim: caster and aimed
+   * point, world). A refusal carries a French message; absent on wasm.
+   */
+  castSpell?(id: SpellId, aim: SpellAim): SpellCastResult;
+  /**
+   * C79: suspend the interactive loop, export frames, then restore it (also on
+   * abort or error). Simulated time has advanced afterwards. Absent on wasm.
+   */
+  exportFrames?(request: FrameExportRequest): Promise<void>;
+}

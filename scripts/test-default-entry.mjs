@@ -6,12 +6,12 @@ import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
-const [studio, legacy, alias, bench, electronSource, appShell] = await Promise.all([
-  read('index.html'), read('legacy.html'), read('next.html'), read('core.html'), read('electron/main.mjs'),
+const [studio, alias, bench, electronSource, appShell] = await Promise.all([
+  read('index.html'), read('next.html'), read('core.html'), read('electron/main.mjs'),
   read('src/app/AppShell.tsx'),
 ]);
 assert.match(studio, /src="\/src\/app\/main\.tsx"/);
-assert.match(legacy, /src="\/src\/main\.tsx"/);
+
 assert.match(bench, /src="\/src\/core-app\/main\.ts"/);
 const firstFrameModule = bench.match(/<script\b[^>]*\bsrc="([^"]*firstFrameMark\.ts)"[^>]*>/)?.[1];
 assert.equal(firstFrameModule, './src/core-app/firstFrameMark.ts');
@@ -61,9 +61,9 @@ for (const base of ['http://localhost:5199/', 'http://localhost:5199/studio/', '
 const executable = electronSource.replace(/import[\s\S]*?from ['"][^'"]+['"];\n/g, '');
 for (const [env, args, expected] of [
   [{}, [], 'flame-lab://app/index.html'],
-  [{}, ['--entry=legacy.html'], 'flame-lab://app/legacy.html'],
+  [{}, ['--entry=legacy.html'], 'flame-lab://app/index.html'],
   [{ FLAME_LAB_DEV_SERVER_URL: 'http://127.0.0.1:5208/?preset=bois' }, [], 'http://127.0.0.1:5208/?preset=bois'],
-  [{ FLAME_LAB_DEV_SERVER_URL: 'http://127.0.0.1:5208/?quality=safe' }, ['--entry=legacy.html'], 'http://127.0.0.1:5208/legacy.html?quality=safe'],
+  [{ FLAME_LAB_DEV_SERVER_URL: 'http://127.0.0.1:5208/?quality=safe' }, ['--entry=legacy.html'], 'http://127.0.0.1:5208/?quality=safe'],
   [{ FLAME_LAB_DEV_SERVER_URL: 'https://untrusted.example' }, [], 'flame-lab://app/index.html'],
 ]) {
   const windows = [];
@@ -93,7 +93,7 @@ for (const [env, args, expected] of [
     net: { fetch: async (url) => url },
     session: { defaultSession: { setPermissionCheckHandler() {}, setPermissionRequestHandler() {}, webRequest: { onHeadersReceived() {} } } },
     process: { argv: args, env, platform: 'darwin' },
-    isAbsolute, relative, resolve, pathToFileURL, URL, console,
+    isAbsolute, relative, resolve, pathToFileURL, URL, Response, console,
   });
   assert.equal(windows.length, 1);
   assert.equal(windows[0].url, expected);
@@ -102,9 +102,13 @@ for (const [env, args, expected] of [
       pathToFileURL(resolve('/fixture', 'dist', 'index.html')).href, 'Les deux URL studio doivent servir dist/index.html');
   }
   const file = menu.find((item) => item.label === 'Fichier');
-  file.submenu.find((item) => item.label === 'Ouvrir le labo legacy').click();
-  assert.equal(new URL(windows[0].url).pathname, '/legacy.html');
-  assert.equal(new URL(windows[0].url).search, '');
+  assert.ok(!file.submenu.some((item) => item.label === 'Ouvrir le labo legacy'));
+  assert.equal((await packagedProtocol({ url: 'flame-lab://app/legacy.html' })).status, 404);
+  // C60: the 2D page replaces the studio in the same window, then the studio comes back.
+  assert.equal(await packagedProtocol({ url: 'flame-lab://app/flamme2d.html' }),
+    pathToFileURL(resolve('/fixture', 'dist', 'flamme2d.html')).href);
+  file.submenu.find((item) => item.label === 'Ouvrir la flamme 2D').click();
+  assert.equal(new URL(windows[0].url).pathname, '/flamme2d.html');
   file.submenu.find((item) => item.label === 'Ouvrir le studio').click();
   assert.equal(new URL(windows[0].url).pathname, '/index.html');
   assert.equal(windows.length, 1);
@@ -137,16 +141,6 @@ assert.equal(smoke.runtime.ready, true);
 assert.equal(smoke.runtime.backend, 'FlameCoreV2');
 assert.equal(unsubscribed, 1);
 
-for (const name of await readdir(new URL('.', import.meta.url))) {
-  if (!/^(run-|capture-|probe-).*\.mjs$/.test(name)) continue;
-  const source = await read(`scripts/${name}`);
-  assert.doesNotMatch(source, /flame-lab:\/\/app\/index\.html/, `${name}: cible Electron legacy implicite`);
-  assert.doesNotMatch(source, /http:\/\/(?:127\.0\.0\.1|localhost):\d+\/(?:index\.html)?\?(?:quality|autorun|flameBaseline|flameCampaign)=/,
-    `${name}: cible navigateur legacy implicite`);
-  if (source.includes('electron.launch')) {
-    assert.match(source, /args\s*:\s*\[\s*'\.', '--entry=legacy\.html'/, `${name}: URL initiale legacy explicite requise`);
-  }
-}
 // Electron's CSP requires external scripts on every root page it can serve.
 for (const name of (await readdir(new URL('../', import.meta.url))).filter((name) => name.endsWith('.html'))) {
   for (const [, attributes, body] of (await read(name)).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {

@@ -1,3 +1,11 @@
+## 24 octobre 2026 — C34 : dépôt Flame Core v2 uniquement
+
+Retire les sources, ressources et tests legacy, consultables au tag `legacy-final`.
+Conserve les trois entrées v2, déplace les modules partagés dans `src/shared`,
+retire le menu legacy d’Electron et contrôle la fermeture transitive des imports.
+Réduit les dépendances, la documentation et la validation au produit v2.
+Voir [C34](docs/refonte/journal/C34.md) pour les chiffres et vérifications.
+
 ## 20 octobre 2026 — vague 8 : accessibilité, app empaquetée, premier chargement
 
 - [C30](docs/refonte/journal/C30.md) : studio utilisable au clavier et annoncé
@@ -184,7 +192,7 @@ Les sidecars décrivent la scène froide réelle par émetteur, avec provenance
 versionnée 1, sans modifier document 8/bundle 2 ni ajouter de lecture GPU.
 Checkpoint des quatre recettes sur cinq profils, quatre séquences longues Safe,
 jet/fumée natifs, lecteurs et imports Blender PASS ; régressions défaut/forces
-PASS. Voir la [qualification R5b](docs/PROVENANCE_SOURCES_BAKE_R5B_2026_10_11.md).
+PASS. Voir la [qualification R5b](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/PROVENANCE_SOURCES_BAKE_R5B_2026_10_11.md).
 
 ## 11 octobre 2026 — sources directionnelles R5a
 
@@ -192,7 +200,7 @@ Quatre recettes natives (jet animé, vortex, impulsion, fumée soufflée), origi
 et direction locales, propulsion et balayage en temps simulé. Writer/autosave 8,
 lecteurs 1–7 ; forces 7 préservées, bundle 2 inchangé. CPU/GPU local et native
 PASS, 40 PNG reçus ; exports/forces par défaut rejoués. Matrice finale, cinq
-profils et Windows/NVIDIA restent ouverts. Voir le [dossier de preuve](docs/SOURCES_DIRECTIONNELLES_R5A_2026_10_11.md).
+profils et Windows/NVIDIA restent ouverts. Voir le [dossier de preuve](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/SOURCES_DIRECTIONNELLES_R5A_2026_10_11.md).
 
 ## 2026-10-11 — Forces R5a
 
@@ -1244,7 +1252,7 @@ profils et Windows/NVIDIA restent ouverts. Voir le [dossier de preuve](docs/SOUR
 ### Changé
 
 - CSS DialKit extrait dans `src/styles/dialkit-host.css`. Vendor + chrome + hôte se chargent une fois depuis `main.tsx` (plus d’import dupliqué sur les panneaux).
-- Doc : [`docs/DIALKIT_HOST.md`](docs/DIALKIT_HOST.md). Commentaires d’invariants sur les bridges et `DialKitAccessibleSliderLayer`.
+- Doc : [`docs/DIALKIT_HOST.md`](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/DIALKIT_HOST.md). Commentaires d’invariants sur les bridges et `DialKitAccessibleSliderLayer`.
 - Contrats `controls:check` / `responsive-layout:check` lisent les deux feuilles. Rollback : réinjecter dans `styles.css`.
 
 ### Note
@@ -1642,7 +1650,7 @@ profils et Windows/NVIDIA restent ouverts. Voir le [dossier de preuve](docs/SOUR
 - HUD : chip bottleneck, bloc conseils, compteurs **émission frame**
   (`emittedSampleWork`, slots, resolve) ;
 - `getRuntimeHealth` **v3** et `getPerformanceSnapshot` **v2** embarquent `advice` ;
-- doc **état de l’art** [`docs/STATE_OF_THE_ART_VOLUME_FIRE.md`](docs/STATE_OF_THE_ART_VOLUME_FIRE.md)
+- doc **état de l’art** [`docs/STATE_OF_THE_ART_VOLUME_FIRE.md`](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/STATE_OF_THE_ART_VOLUME_FIRE.md)
   (fluide GPU, raymarch, Houdini look, sparse, neural, roadmap optim).
 
 ### Changé
@@ -1937,7 +1945,7 @@ Artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/`.
 
 ### Ajouté
 
-- [`docs/WINDOWS_NVIDIA_GATE_HANDOFF.md`](docs/WINDOWS_NVIDIA_GATE_HANDOFF.md) :
+- [`docs/WINDOWS_NVIDIA_GATE_HANDOFF.md`](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/WINDOWS_NVIDIA_GATE_HANDOFF.md) :
   quoi lancer sur le PC, quoi zipper, **Electron hors gate** ;
 - `npm run windows-nvidia:pack` → `MANIFEST.windows-nvidia.json` (refuse Apple/Metal
   comme preuve NVIDIA) ;
@@ -2127,7 +2135,7 @@ Artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/`.
 
 - `package-lock.json` généré sur macOS Apple Silicon (npm 12) ;
 - `npm install`, `npm run typecheck` et `npx vite build` exécutés avec succès ;
-- runbook macOS de campagne rigide : [`docs/RUNBOOK_MACOS_RIGID_MOTION_CAMPAIGN.md`](docs/RUNBOOK_MACOS_RIGID_MOTION_CAMPAIGN.md) ;
+- runbook macOS de campagne rigide : [`docs/RUNBOOK_MACOS_RIGID_MOTION_CAMPAIGN.md`](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/RUNBOOK_MACOS_RIGID_MOTION_CAMPAIGN.md) ;
 - dossier d’archivage `validation-artifacts/` + script `scripts/summarize-rigid-motion-artifacts.mjs`.
 
 ### Ajouté
@@ -2174,7 +2182,7 @@ Artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/`.
 - classification `provisional-relative-wall-thresholds-v1` en GO, GO conditionnel ou NO-GO ;
 - rapport autonome `schemaVersion: 1`, rapport runtime `schemaVersion: 25` et API navigateur `apiVersion: 10` ;
 - scripts `rigid-motion-trajectory:behavior`, `rigid-motion-campaign:check` et `rigid-motion-campaign:behavior` ;
-- documentation [`docs/RIGID_MOTION_VALIDATION_CAMPAIGN.md`](docs/RIGID_MOTION_VALIDATION_CAMPAIGN.md).
+- documentation [`docs/RIGID_MOTION_VALIDATION_CAMPAIGN.md`](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/RIGID_MOTION_VALIDATION_CAMPAIGN.md).
 
 ### Durci
 
@@ -2211,7 +2219,7 @@ Artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/`.
 - rapport runtime passé à `schemaVersion: 24` ;
 - API navigateur passée à `apiVersion: 8` ;
 - scripts `rigid-motion-diagnostic:check` et `rigid-motion-diagnostic:behavior` ;
-- documentation [`docs/RIGID_MOVING_WALL_DIAGNOSTICS.md`](docs/RIGID_MOVING_WALL_DIAGNOSTICS.md).
+- documentation [`docs/RIGID_MOVING_WALL_DIAGNOSTICS.md`](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/RIGID_MOVING_WALL_DIAGNOSTICS.md).
 
 ### Durci
 
@@ -2286,7 +2294,7 @@ Artefacts : `validation-artifacts/macos-m4-interactive-perf-20260805/`.
 - rapport runtime passé à `schemaVersion: 22` ;
 - API navigateur passée à `apiVersion: 7` ;
 - commandes `pressure-convergence:check` et `pressure-convergence:behavior` ;
-- documentation [`docs/PRESSURE_CONVERGENCE_DIAGNOSTICS.md`](docs/PRESSURE_CONVERGENCE_DIAGNOSTICS.md).
+- documentation [`docs/PRESSURE_CONVERGENCE_DIAGNOSTICS.md`](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/docs/PRESSURE_CONVERGENCE_DIAGNOSTICS.md).
 
 ### Durci
 

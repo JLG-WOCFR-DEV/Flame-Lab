@@ -2,14 +2,26 @@
  * Flame Core v2 volume renderer.
  *
  *  - Light volume (compute, half resolution): transmittance toward the key
- *    light through soot and obstacles, once per frame. The raymarch reads one
- *    filtered texel per step instead of marching shadow rays per sample.
+ *    light through soot and obstacles (R), once per frame. The raymarch reads
+ *    one filtered texel per step instead of marching shadow rays per sample.
+ *    C75: fire glow (G), the mean emission of a fixed symmetric neighbourhood,
+ *    gathered in the same pass, occluded by solids read block by block.
+ *    C76: heat (B) and soot (A) averaged over the 2³ fine block, the low pass
+ *    of the sub-voxel sharpening.
  *  - Raymarch (fragment, own pass at `renderScale`): emission from the
  *    blackbody LUT and the reaction rate (blue zone), soot extinction,
  *    single scattering of the key light, ambient; analytic per-step
- *    integration; ray clipped by the scene depth; early exit.
+ *    integration; ray clipped by the scene depth; early exit. C75: fire glow
+ *    scattered by smoke, visual density faded toward the open domain faces.
+ *    C76: heat and soot sharpened against their low pass, bounded both ways.
  *  - Temporal resolve: linear HDR + opacity, 3×3 neighbourhood clamp.
  *  - Composition: scene · (1 − α) + resolved volume, bloom, ACES output.
+ *    C77 seam: an optional extra radiance joins the resolved volume before the
+ *    bloom, once; without it the graph is unchanged.
+ *  - C79 export target: the same HDR sum and halo, alone in a square RGBA
+ *    target, only while an export runs (VolumeExport below). With an extra
+ *    radiance, the export keeps the scene depth for it alone: the march
+ *    ignores it and its colour never reaches the export.
  *
  * CPU mirrors: flameShading.ts, temporalBlend.ts. No readback, no React state.
  */
@@ -20,6 +32,8 @@ import {
   Fn,
   If,
   Loop,
+  cameraFar,
+  cameraNear,
   cameraPosition,
   ceil,
   dot,
@@ -31,12 +45,15 @@ import {
   int,
   interleavedGradientNoise,
   ivec3,
+  perspectiveDepthToViewZ,
   max,
   min,
+  mix,
   pass,
   positionWorld,
   pow,
   screenCoordinate,
+  screenUV,
   select,
   smoothstep,
   texture,
@@ -48,9 +65,12 @@ import {
   vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../volume/blackbody.ts';
+import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
-import { DEFAULT_RENDER, type FlameRenderParams } from './flameShading.ts';
+import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, fireGlowTint,
+  SHARPEN_MAX_BOOST, type FlameRenderParams } from './flameShading.ts';
+import { unpadRows } from '../persistence/flipbook.ts';
+import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
   maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
@@ -58,13 +78,47 @@ import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_E
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Node = any;
 
+/**
+ * C77 seam: builds, once, a linear HDR RGB node added to the resolved volume
+ * before the halo. `sceneViewZ` is the opaque scene's view z at the current
+ * fragment, in the ordinary image as in the export (whose PNG still draws no
+ * scene). The callee owns and disposes whatever the node reads, and does its
+ * own depth test and smoke attenuation: the composition only adds it.
+ */
+export interface ExtraRadianceContext {
+  camera: THREE.PerspectiveCamera;
+  sceneViewZ: Node;
+  /**
+   * C77×C79: a pass the extra radiance reads is drawn at the square size of
+   * the image while an export runs, then at its ordinary size again.
+   */
+  sizeWithExport(pass: THREE.PassNode): void;
+}
+
+export type ExtraRadiance = (context: ExtraRadianceContext) => Node;
+
 export interface FlameVolumeRendererOptions {
   renderer: THREE.WebGPURenderer;
   solver: FlameSolver;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   params?: Partial<FlameRenderParams>;
+  /**
+   * C77/C79 seam: called once, in the constructor; the node it returns is
+   * read by both the ordinary image and the export (hdrBeforeHalo).
+   */
+  extraRadiance?: ExtraRadiance;
 }
+
+/** C79: jittered marches averaged per exported image. */
+export const EXPORT_JITTERS = 8;
+/** Halo resolution of an export: a fixed reference height, whatever the window and the image size. */
+const EXPORT_HALO_SIZE = 1024;
+const EXPORT_LOOK = new THREE.Vector3();
+const EXPORT_FORWARD = new THREE.Vector3();
+/** No layer at all: nothing of the scene is drawn. */
+const EXPORT_LAYERS = new THREE.Layers();
+EXPORT_LAYERS.disableAll();
 
 type UniformKey = Exclude<keyof FlameRenderParams, 'raySteps' | 'lightSteps' | 'renderScale' | 'temporalBlend' | 'bloomStrength' | 'bloomRadius' | 'bloomThreshold'>;
 
@@ -87,14 +141,39 @@ export class FlameVolumeRenderer {
   private readonly blackbodyLut: THREE.DataTexture;
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
+  // Owned: RenderPipeline.dispose() frees only its quad material, not passes.
+  private readonly scenePass: THREE.PassNode;
   private readonly volumePass: Node;
   private readonly temporalPass: TemporalVolumeNode;
   private readonly bloomPass: Node;
   private readonly u: Record<UniformKey, Node> & {
     frame: Node; time: Node; boxMin: Node; boxSize: Node; cameraForward: Node; raySteps: Node;
+    /** C75: linear RGB tint of the fire glow, from the recipe's colour temperature (CPU). */
+    fireGlowTint: Node;
   };
+  /** kelvinBase and kelvinPerHeat of the current tint: recomputed only when they change. */
+  private readonly tintKelvin: [number, number] = [NaN, NaN];
   /** Scene depth (view z) behind the current fragment, wired into the raymarch. */
   private readonly sceneViewZ: Node;
+  /**
+   * C77×C79: 1 while an export with extra radiance runs; the march then
+   * ignores the scene depth, kept for the embers' visibility test. Built only
+   * with an extra radiance: without it, the raymarch graph is unchanged.
+   */
+  private readonly marchIgnoresScene: Node | null;
+  /** C79: only between beginExport() and endExport(). */
+  private exportTarget: VolumeExport | null = null;
+  /** C79: look and quality frozen for the whole export; edits wait for its end. */
+  private exportParams: FlameRenderParams | null = null;
+  private lightPassStale = false;
+  /** C77/C79: the extra radiance node, built once by the constructor; null: none. */
+  private readonly extraRadiance: Node | null;
+  /**
+   * C77×C79: passes drawn at the image size during an export (the scene depth
+   * and the passes the extra radiance registers), with the last ordinary size
+   * each one had. Empty without extra radiance.
+   */
+  private readonly exportSized: { pass: THREE.PassNode; setSize: (width: number, height: number) => void; ordinary: [number, number] | null }[] = [];
   private frame = 0;
   private disposed = false;
   /** Reduced motion: keep the raymarch jitter pattern fixed (frame 0). */
@@ -152,11 +231,15 @@ export class FlameVolumeRenderer {
       boxSize: uniform(bounds.size),
       cameraForward: uniform(new THREE.Vector3(0, 0, -1)),
       raySteps: uniform(p.raySteps, 'int'),
+      fireGlowTint: uniform(new THREE.Vector3(1, 1, 1)),
     };
 
     // The scene pass comes first: the raymarch clips rays by its depth.
     const scenePass = pass(options.scene, this.camera);
-    this.sceneViewZ = scenePass.getViewZNode();
+    this.scenePass = scenePass;
+    // Sample the scene depth at this fragment's screen position, not at the box UVs.
+    this.sceneViewZ = perspectiveDepthToViewZ(scenePass.getTextureNode('depth').sample(screenUV), cameraNear, cameraFar);
+    this.marchIgnoresScene = options.extraRadiance ? uniform(0) : null;
     this.occupancyPass = this.buildOccupancyPass();
     this.dilationPass = this.buildDilationPass();
     this.lightPass = this.buildLightPass();
@@ -172,10 +255,15 @@ export class FlameVolumeRenderer {
     this.volumePass = pass(this.volumeScene, this.camera);
     this.volumePass.setResolutionScale(p.renderScale);
     this.temporalPass = temporalVolume(this.volumePass.getTextureNode(), this.camera, bounds.min, bounds.size);
-    this.bloomPass = bloom(this.temporalPass);
+    // C77/C79: the extra radiance is built once, here, after the scene depth it reads.
+    if (options.extraRadiance) this.sizeWithExport(scenePass);
+    this.extraRadiance = options.extraRadiance?.({
+      camera: this.camera, sceneViewZ: this.sceneViewZ, sizeWithExport: (sized) => this.sizeWithExport(sized),
+    }) ?? null;
+    const volume = this.hdrBeforeHalo(this.temporalPass);
+    this.bloomPass = bloom(volume);
     this.bloomPass.setResolutionScale(0.5);
     this.applyBloom();
-    const volume = this.temporalPass;
     const composite = scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb).add(this.bloomPass.rgb);
     this.pipeline = new THREE.RenderPipeline(this.renderer);
     this.pipeline.outputNode = vec4(composite, 1);
@@ -194,8 +282,12 @@ export class FlameVolumeRenderer {
     const lightSteps = Math.max(1, Math.round(this.params.lightSteps));
     if (lightSteps !== previousLightSteps) {
       this.params.lightSteps = lightSteps;
-      this.lightPass.dispose?.();
-      this.lightPass = this.buildLightPass();
+      // C79: an export keeps its light pass; the new one is built at its end.
+      if (this.exportParams) this.lightPassStale = true;
+      else {
+        this.lightPass.dispose?.();
+        this.lightPass = this.buildLightPass();
+      }
     }
     this.applyBloom();
   }
@@ -205,10 +297,26 @@ export class FlameVolumeRenderer {
     return this.lightPass;
   }
 
+  /**
+   * C72: restart the jitter sequence and drop the temporal history, so the
+   * images after a scene reset do not depend on the frames rendered before it.
+   */
+  resetSequence(): void {
+    this.frame = 0;
+    this.temporalPass.resetHistory();
+  }
+
   /** Light volume + composited frame. Call once per animation frame. */
   render(time: number): void {
     if (this.disposed) return;
-    const p = this.params;
+    this.syncFrame(time, this.jitterFrozen ? 0 : this.frame++ % 4096);
+    this.temporalPass.prepare(time, this.params.temporalBlend, this.jitterFrozen);
+    this.computeFields();
+    this.pipeline.render();
+  }
+
+  /** Uniforms of one image: look, light, jitter index, time, camera. */
+  private syncFrame(time: number, jitter: number, p: FlameRenderParams = this.params): void {
     for (const key of Object.keys(this.u) as (keyof FlameVolumeRenderer['u'])[]) {
       if (!(key in p)) continue;
       const value = p[key as keyof FlameRenderParams];
@@ -219,23 +327,147 @@ export class FlameVolumeRenderer {
     const light = new THREE.Vector3(...p.lightDirection).normalize();
     this.u.lightDirection.value.copy(light);
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
-    this.u.frame.value = this.jitterFrozen ? 0 : this.frame++ % 4096;
+    this.u.frame.value = jitter;
     this.u.time.value = time;
+    if (p.kelvinBase !== this.tintKelvin[0] || p.kelvinPerHeat !== this.tintKelvin[1]) {
+      this.tintKelvin[0] = p.kelvinBase; this.tintKelvin[1] = p.kelvinPerHeat;
+      const tint = fireGlowTint(p);
+      this.u.fireGlowTint.value.set(tint[0], tint[1], tint[2]);
+    }
     // The fixed 3×3×3 halo cannot cover larger displacement. Fall back to
     // the original march (and no occupancy dispatches) for those look edits.
     this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(p.detailAmplitude) ? 1 : 0;
     this.camera.getWorldDirection(this.u.cameraForward.value);
-    this.temporalPass.prepare(time, p.temporalBlend, this.jitterFrozen);
+  }
+
+  private computeFields(): void {
     if (this.u.emptySpaceSkip.value === 1) {
       this.renderer.compute(this.occupancyPass);
       this.renderer.compute(this.dilationPass);
     }
     this.renderer.compute(this.lightPass);
-    this.pipeline.render();
+  }
+
+  // ---------------------------------------------------------------------------
+  // C79 export target (never on the ordinary path)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Allocate the square export target and freeze the look and quality used by
+   * every image of this export. The interactive loop must be suspended.
+   */
+  beginExport(size: number): void {
+    if (this.disposed) throw new Error('Rendu détruit.');
+    this.endExport();
+    this.exportTarget = new VolumeExport(size, (volume) => this.hdrBeforeHalo(volume));
+    this.exportParams = structuredClone(this.params);
+  }
+
+  /** Look and quality of the running export (a frozen copy), or null. */
+  get exportSettings(): Readonly<FlameRenderParams> | null { return this.exportParams; }
+
+  /**
+   * One exported image: the volume alone, EXPORT_JITTERS jittered marches of
+   * the same field averaged in linear HDR, the shared HDR sum, then the halo.
+   * No scene colour (floor, logs, decor), no temporal history, no tone mapping; the
+   * ordinary jitter counter does not move. Synchronous; one call per display
+   * frame (the halo and scene passes run once per renderer frame).
+   *
+   * The shared camera takes the frozen export view (square, no framing offset)
+   * for this call only, so every pass that reads it sees the same view; the
+   * user's camera is restored before returning.
+   */
+  renderExport(time: number, exportView: ExportView): void {
+    const target = this.exportTarget, p = this.exportParams;
+    if (this.disposed || !target || !p) return;
+    const { renderer, camera, scenePass } = this;
+    const saved = {
+      position: camera.position.clone(), quaternion: camera.quaternion.clone(), up: camera.up.clone(),
+      fov: camera.fov, near: camera.near, far: camera.far, aspect: camera.aspect, zoom: camera.zoom,
+      viewEnabled: camera.view?.enabled ?? false,
+    };
+    const state = THREE.RendererUtils.saveRendererState(renderer);
+    camera.position.set(...exportView.position);
+    camera.up.set(0, 1, 0);
+    EXPORT_LOOK.set(...exportView.position).add(EXPORT_FORWARD.set(...exportView.forward));
+    camera.lookAt(EXPORT_LOOK);
+    camera.fov = exportView.fov;
+    camera.near = exportView.near;
+    camera.far = exportView.far;
+    camera.aspect = 1;
+    camera.zoom = 1;
+    if (camera.view) camera.view.enabled = false;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    // The depth that clips the rays comes from the scene pass. Without extra
+    // radiance it stays empty. With it (C77 embers), the pass keeps the
+    // studio's solids so that a log still hides the embers behind it; the
+    // march ignores that depth (it still stops at the solid mask), and the
+    // scene colour is read by nothing of the export.
+    const sceneDepthForExtra = this.marchIgnoresScene;
+    if (sceneDepthForExtra) sceneDepthForExtra.value = 1;
+    else scenePass.setLayers(EXPORT_LAYERS);
+    try {
+      this.syncFrame(time, 0, p);
+      this.computeFields();
+      renderer.setMRT(null);
+      renderer.setClearColor(0x000000, 0);
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.outputColorSpace = THREE.ColorManagement.workingColorSpace;
+      target.setHalo(p.bloomStrength, p.bloomRadius, p.bloomThreshold);
+      target.render(renderer, (index) => {
+        this.u.frame.value = index;
+        renderer.render(this.volumeScene, camera);
+      });
+    } finally {
+      if (sceneDepthForExtra) sceneDepthForExtra.value = 0;
+      else scenePass.setLayers(null as unknown as THREE.Layers);
+      THREE.RendererUtils.restoreRendererState(renderer, state);
+      camera.position.copy(saved.position);
+      camera.quaternion.copy(saved.quaternion);
+      camera.up.copy(saved.up);
+      camera.fov = saved.fov;
+      camera.near = saved.near;
+      camera.far = saved.far;
+      camera.aspect = saved.aspect;
+      camera.zoom = saved.zoom;
+      if (camera.view) camera.view.enabled = saved.viewEnabled;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+    }
+  }
+
+  /** Explicit readback of the export target, outside the frame loop. */
+  async readExport(): Promise<Float32Array> {
+    const target = this.exportTarget;
+    if (this.disposed || !target) throw new Error('Cible d’export absente.');
+    const raw = await this.renderer.readRenderTargetPixelsAsync(target.output, 0, 0, target.size, target.size) as Float32Array;
+    // Rows come back padded to 256 bytes (Three r185 returns the padding): pack them.
+    return unpadRows(raw, target.size, target.size);
+  }
+
+  /** Idempotent. The next ordinary image starts a new temporal history. */
+  endExport(): void {
+    if (!this.exportTarget) return;
+    this.exportTarget.dispose();
+    this.exportTarget = null;
+    this.exportParams = null;
+    // C77×C79: the passes read by the extra radiance get their ordinary size back now.
+    for (const entry of this.exportSized) if (entry.ordinary) entry.setSize(...entry.ordinary);
+    if (this.lightPassStale && !this.disposed) {
+      this.lightPassStale = false;
+      this.lightPass.dispose?.();
+      this.lightPass = this.buildLightPass();
+    }
+    this.temporalPass.resetHistory();
   }
 
   dispose(): void {
     if (this.disposed) return;
+    this.lightPassStale = false;
+    // Released just after: no ordinary size to give back to these passes.
+    for (const entry of this.exportSized) entry.ordinary = null;
+    this.endExport();
     this.disposed = true;
     this.volumeScene.remove(this.mesh);
     this.mesh.geometry.dispose();
@@ -243,6 +475,7 @@ export class FlameVolumeRenderer {
     this.bloomPass.dispose?.();
     this.temporalPass.dispose();
     this.volumePass.dispose?.();
+    this.scenePass.dispose();
     this.pipeline.dispose?.();
     this.lightPass.dispose?.();
     this.occupancyPass.dispose?.();
@@ -254,6 +487,37 @@ export class FlameVolumeRenderer {
   }
 
   // ---------------------------------------------------------------------------
+
+  /**
+   * C79: the linear HDR sum the halo reads, as (radiance, opacity). The only
+   * place it is written: the ordinary image and the export both call it, so
+   * whatever joins the resolved volume here reaches the exported sheet too.
+   */
+  private hdrBeforeHalo(volume: Node): Node {
+    const extra = this.extraRadiance;
+    return extra ? vec4(volume.rgb.add(extra), volume.a) : volume;
+  }
+
+  /**
+   * C77×C79: a pass sizes itself on the drawing buffer at each render. While
+   * an export target exists, it takes the square size of the image instead:
+   * read at that size, a distant ember of 1 to 2 px no longer falls between
+   * two samples. Outside an export the size asked for is passed through and
+   * remembered; endExport() gives it back. Only with extra radiance.
+   */
+  private sizeWithExport(pass: THREE.PassNode): void {
+    if (this.exportSized.some((entry) => entry.pass === pass)) return;
+    const setSize = pass.setSize.bind(pass);
+    const entry: (typeof this.exportSized)[number] = { pass, setSize, ordinary: null };
+    pass.setSize = (width: number, height: number) => {
+      const side = this.exportTarget?.size;
+      if (side === undefined) {
+        entry.ordinary = [width, height];
+        setSize(width, height);
+      } else setSize(side, side);
+    };
+    this.exportSized.push(entry);
+  }
 
   private applyBloom(): void {
     if (!this.bloomPass) return;
@@ -271,10 +535,41 @@ export class FlameVolumeRenderer {
     return min(tMax.x, min(tMax.y, tMax.z)).max(0);
   }
 
+  /**
+   * C75 fade of the visual density toward the open faces, at a box coordinate.
+   * A face fades when the solver opens it and its boundary cell is not solid
+   * (one extra solid-mask read, only inside the band). The floor never fades.
+   * Mirror: edgeFadeFactor. Callers test the `edgeFade` switch first.
+   */
+  private edgeFadeAt(uvw: Node): Node {
+    const solver = this.solver, dims = solver.grid.dims;
+    const fade = float(1).toVar();
+    const face = (distance: Node, reach: Node, open: Node, boundaryUvw: Node) => {
+      If(open.greaterThan(0.5).and(distance.lessThan(reach)), () => {
+        const solid = texture3D(solver.solidMask, boundaryUvw, 0).r.clamp(0, 1);
+        fade.mulAssign(mix(smoothstep(0, reach, distance), float(1), solid));
+      });
+    };
+    const side = this.u.edgeFadeCells, { topOpen, sidesOpen } = solver.uniforms;
+    const top = float(1).sub(uvw.y).mul(dims[1]);
+    const x0 = uvw.x.mul(dims[0]), x1 = float(1).sub(uvw.x).mul(dims[0]);
+    const z0 = uvw.z.mul(dims[2]), z1 = float(1).sub(uvw.z).mul(dims[2]);
+    // Most samples are far from every face: one test skips the five bands.
+    If(min(top.div(EDGE_FADE_TOP_SCALE), min(min(x0, x1), min(z0, z1))).lessThan(side), () => {
+      face(top, side.mul(EDGE_FADE_TOP_SCALE), topOpen, vec3(uvw.x, 1 - 0.5 / dims[1], uvw.z));
+      face(x0, side, sidesOpen, vec3(0.5 / dims[0], uvw.y, uvw.z));
+      face(x1, side, sidesOpen, vec3(1 - 0.5 / dims[0], uvw.y, uvw.z));
+      face(z0, side, sidesOpen, vec3(uvw.x, uvw.y, 0.5 / dims[2]));
+      face(z1, side, sidesOpen, vec3(uvw.x, uvw.y, 1 - 0.5 / dims[2]));
+    });
+    return fade;
+  }
+
   private buildLightPass(): Node {
     const dims = this.lightDims;
     const solver = this.solver;
     const steps = this.params.lightSteps;
+    const fine = solver.grid.dims;
     return Fn(() => {
       const index = instanceIndex;
       const c = ivec3(int(index.mod(dims[0])), int(index.div(dims[0]).mod(dims[1])), int(index.div(dims[0] * dims[1])));
@@ -287,11 +582,60 @@ export class FlameVolumeRenderer {
       for (let i = 0; i < steps; i += 1) {
         const position = origin.add(direction.mul(ds.mul(i + 0.5)));
         const sampleUvw = position.sub(this.u.boxMin).div(this.u.boxSize);
-        const soot = texture3D(solver.scalars, sampleUvw, 0).z;
+        const soot = texture3D(solver.scalars, sampleUvw, 0).z.toVar();
         const solid = texture3D(solver.solidMask, sampleUvw, 0).r;
+        // C75: the shadow sees the same faded density as the raymarch (solids are not faded).
+        If(this.u.edgeFade.greaterThan(0.5), () => { soot.mulAssign(this.edgeFadeAt(sampleUvw)); });
         depth.addAssign(soot.mul(this.u.sootExtinction).add(solid.mul(60)).mul(ds));
       }
-      textureStore(this.lightVolume, c, vec4(exp(depth.negate()), 0, 0, 1)).toWriteOnly();
+      // C75 fire glow (mirror: fireGlowGather): weighted mean of the emission over a
+      // fixed symmetric neighbourhood. No history; skipped entirely when the gain is 0.
+      const glow = float(0).toVar();
+      // Only voxels whose filtered texel can serve smoke pay for the gather (mirror: fireGlowNeeded).
+      const nearSoot = float(0).toVar();
+      If(this.u.fireGlow.greaterThan(0), () => {
+        for (const offset of FIRE_GLOW_RECEIVER_OFFSETS) {
+          nearSoot.assign(max(nearSoot, texture3D(solver.scalars, uvw.add(vec3(offset[0] / fine[0], offset[1] / fine[1], offset[2] / fine[2])), 0).z));
+        }
+      });
+      If(nearSoot.mul(solver.grid.cellSize).mul(this.u.sootExtinction).greaterThan(FIRE_GLOW_RECEIVER_FLOOR), () => {
+        const u = this.u;
+        const fineDims = vec3(fine[0], fine[1], fine[2]);
+        const receiver = uvw.mul(fineDims);
+        const ownBlock = floor(receiver.div(FIRE_GLOW_BLOCK));
+        for (const tap of FIRE_GLOW_TAPS) {
+          const visibility = float(1).toVar();
+          const direction = vec3(...tap.direction).mul(u.fireGlowRadius);
+          let previous = 0;
+          for (const fraction of tap.fractions) {
+            const at = (f: number) => uvw.add(vec3(tap.direction[0] * f / fine[0], tap.direction[1] * f / fine[1], tap.direction[2] * f / fine[2]).mul(u.fireGlowRadius));
+            // Path occlusion (mirror: fireGlowGather): blocks of the light volume read less than one
+            // block apart, so no one-cell wall is stepped over; the receiver's own block is not read.
+            // A read past the box reads the clamped edge; the sample there is outside and counts zero.
+            const span = fraction - previous, start = previous;
+            const reads = int(floor(u.fireGlowRadius.mul(span / FIRE_GLOW_BLOCK))).add(1);
+            Loop({ start: int(1), end: reads, type: 'int', condition: '<=' }, ({ i }: { i: Node }) => {
+              const block = floor(receiver.add(direction.mul(float(i).div(float(reads)).mul(span).add(start))).div(FIRE_GLOW_BLOCK));
+              const meanSolid = texture3D(solver.solidMask, block.add(0.5).mul(FIRE_GLOW_BLOCK).div(fineDims), 0).r;
+              const away = dot(block.sub(ownBlock).abs(), vec3(1)).greaterThan(0.5);
+              visibility.mulAssign(select(away, float(1).sub(meanSolid.mul(FIRE_GLOW_BLOCK ** 3).clamp(0, 1)), float(1)));
+            });
+            const position: Node = at(fraction);
+            const inside = min(position.x, min(position.y, position.z)).greaterThanEqual(0)
+              .and(max(position.x, max(position.y, position.z)).lessThanEqual(1));
+            const s = texture3D(solver.scalars, position, 0);
+            const emission = u.exposure.mul(pow(s.y.sub(u.heatFloor).max(0), u.emissionGamma))
+              .mul(u.sootExtinction.mul(s.z.max(0)).mul(float(1).sub(u.smokeAlbedo)).add(u.gasGlow));
+            glow.addAssign(select(inside, emission.mul(visibility).mul(tap.weight), float(0)));
+            previous = fraction;
+          }
+        }
+      });
+      // C76 low pass (mirror: sharpenBlockMean): at the voxel centre, the shared corner of its
+      // 2³ fine cells, one trilinear read is their mean. Skipped when the gain is 0 (B, A unread).
+      const low = vec2(0, 0).toVar();
+      If(this.u.sharpen.greaterThan(0), () => { low.assign(texture3D(solver.scalars, uvw, 0).yz); });
+      textureStore(this.lightVolume, c, vec4(exp(depth.negate()), glow.min(FIRE_GLOW_MAX), low.x, low.y)).toWriteOnly();
     })().compute(dims[0] * dims[1] * dims[2]).setName('core/light-volume');
   }
 
@@ -303,13 +647,16 @@ export class FlameVolumeRenderer {
       const i = instanceIndex;
       const c: Node = ivec3(int(i.mod(d[0])), int(i.div(d[0]).mod(d[1])), int(i.div(d[0] * d[1])));
       const occupied = float(0).toVar();
+      // C76: a sharpened sample never exceeds fine · (1 + SHARPEN_MAX_BOOST); judge the block with
+      // that margin so the skip stays conservative (mirror: sharpenOccupancyScale). 1 at gain 0.
+      const boost = select(this.u.sharpen.greaterThan(0), float(1 + SHARPEN_MAX_BOOST), float(1));
       Loop({ start: int(0), end: int(64), type: 'int', condition: '<' }, ({ i: tap }: { i: Node }) => {
         const offset = ivec3(tap.mod(4), tap.div(4).mod(4), tap.div(16));
         const coord = c.mul(OCCUPANCY_BLOCK).add(offset).min(ivec3(fine[0] - 1, fine[1] - 1, fine[2] - 1));
         const s: Node = texture3D(this.solver.scalars).load(coord).level(float(0));
         const solid = texture3D(this.solver.solidMask).load(coord).level(float(0)).r;
-        const visible = s.z.max(0).mul(this.u.sootExtinction).mul(this.solver.grid.cellSize).greaterThan(SOOT_VISIBILITY_EPSILON)
-          .or(s.y.greaterThan(this.u.heatFloor))
+        const visible = s.z.max(0).mul(boost).mul(this.u.sootExtinction).mul(this.solver.grid.cellSize).greaterThan(SOOT_VISIBILITY_EPSILON)
+          .or(s.y.mul(boost).greaterThan(this.u.heatFloor))
           .or(s.w.max(0).mul(this.u.blueStrength).greaterThan(BLUE_VISIBILITY_EPSILON))
           .or(solid.greaterThan(0));
         occupied.assign(max(occupied, select(visible, float(1), float(0))));
@@ -360,7 +707,10 @@ export class FlameVolumeRenderer {
       // Clip by the opaque scene: view z → distance along this ray.
       const viewZ = this.sceneViewZ;
       const tScene = viewZ.negate().div(max(dot(direction, u.cameraForward), 1e-4));
-      const tFar = min(tBox, tScene);
+      const clipped = min(tBox, tScene);
+      // C77×C79: in an export with embers, the scene depth is theirs alone.
+      const ignores = this.marchIgnoresScene;
+      const tFar = ignores ? select(ignores.greaterThan(0.5), tBox, clipped) : clipped;
       const steps = u.raySteps;
       const ds = tFar.sub(tNear).max(0).div(float(steps));
       const jitter = fract(interleavedGradientNoise(screenCoordinate.xy.add(vec2(float(u.frame).mul(5.588238), float(u.frame).mul(3.1416)))));
@@ -378,8 +728,19 @@ export class FlameVolumeRenderer {
         const detail = texture3D(solver.noise, position.mul(u.detailScale).add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)), 0).xyz.sub(0.5);
         const warped = uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude));
         const s = texture3D(solver.scalars, warped, 0);
-        const heat = s.y;
-        const soot = s.z.max(0);
+        const heat = s.y.toVar();
+        const soot = s.z.max(0).toVar();
+        // C76 sub-voxel sharpening (mirror: sharpenScalar), low pass read at the same displaced
+        // coordinate: x + clamp(gain · (x − low), −x, SHARPEN_MAX_BOOST · x). Gain 0: untouched.
+        If(u.sharpen.greaterThan(0), () => {
+          const low = texture3D(this.lightVolume, warped, 0);
+          const sharpen = (fine: Node, blurred: Node) => {
+            const x = fine.max(0);
+            return x.add(u.sharpen.mul(x.sub(blurred.max(0))).clamp(x.negate(), x.mul(SHARPEN_MAX_BOOST)));
+          };
+          heat.assign(sharpen(heat, low.b));
+          soot.assign(sharpen(soot, low.a));
+        });
         const reaction = s.w.max(0);
         // Inside an obstacle: stop marching; the opaque prop behind is shaded by the scene pass.
         If(texture3D(solver.solidMask, uvw, 0).r.greaterThan(0.5), () => {
@@ -388,13 +749,26 @@ export class FlameVolumeRenderer {
 
         const lut = u.kelvinBase.add(heat.max(0).mul(u.kelvinPerHeat)).sub(BLACKBODY_TEMPERATURE_MIN_K).div(kelvinRange).clamp(0, 1);
         const chroma = texture(this.blackbodyLut, vec2(lut, 0.5)).rgb;
-        const sigmaT = u.sootExtinction.mul(soot);
+        const sigmaT = u.sootExtinction.mul(soot).toVar();
         const radianceB = u.exposure.mul(pow(heat.sub(u.heatFloor).max(0), u.emissionGamma));
         const intensity = radianceB.mul(sigmaT.mul(float(1).sub(u.smokeAlbedo)).add(u.gasGlow));
         const blue = u.blueColor.mul(u.blueStrength.mul(reaction).mul(float(1).sub(smoothstep(0, u.blueSootCut, soot))));
-        const lightT = texture3D(this.lightVolume, uvw, 0).r;
+        const light = texture3D(this.lightVolume, uvw, 0);
+        const lightT = light.r;
         const scatter = u.lightColor.mul(lightT.mul(phase)).add(u.ambientColor).mul(sigmaT.mul(u.smokeAlbedo));
-        const source = chroma.mul(intensity).add(blue).add(scatter);
+        const source = chroma.mul(intensity).add(blue).add(scatter).toVar();
+        // C75: fire glow scattered by cool smoke, not by the emitting flame body (mirror: fireGlowSource).
+        // Gain 0 leaves the source untouched.
+        If(u.fireGlow.greaterThan(0), () => {
+          const cool = float(1).sub(smoothstep(u.heatFloor, u.heatFloor.add(FIRE_GLOW_COOL_BAND), heat));
+          source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(u.smokeAlbedo).mul(cool)));
+        });
+        // C75: every term is linear in the visual density, so fading σ_t and the source fades the medium.
+        If(u.edgeFade.greaterThan(0.5), () => {
+          const fade = this.edgeFadeAt(uvw);
+          sigmaT.mulAssign(fade);
+          source.mulAssign(fade);
+        });
         const stepT = exp(sigmaT.mul(ds).negate());
         // ∫ T·S over the step for constant S: S·(1 − e^(−σ·ds))/σ, → S·ds as σ → 0.
         const weight = select(sigmaT.greaterThan(1e-4), float(1).sub(stepT).div(sigmaT), ds);
@@ -440,5 +814,88 @@ export class FlameVolumeRenderer {
     material.fog = false;
     material.toneMapped = false;
     return material;
+  }
+}
+
+/**
+ * C79 export graph, owned apart from the ordinary composition: the march at
+ * twice the image size (one bilinear tap then averages 2 × 2), the jitter
+ * average, the halo at a fixed size, and a float RGBA target for readback.
+ */
+class VolumeExport {
+  readonly size: number;
+  readonly output: THREE.RenderTarget;
+  private readonly march: THREE.RenderTarget;
+  private readonly average: THREE.RenderTarget;
+  private readonly averageMaterial = new THREE.NodeMaterial();
+  private readonly outputMaterial = new THREE.NodeMaterial();
+  private readonly averageQuad = new THREE.QuadMesh(this.averageMaterial);
+  private readonly outputQuad = new THREE.QuadMesh(this.outputMaterial);
+  private readonly halo: Node;
+  private disposed = false;
+
+  constructor(size: number, hdrBeforeHalo: (volume: Node) => Node) {
+    this.size = size;
+    const target = (name: string, side: number, type: THREE.TextureDataType) => {
+      const created = new THREE.RenderTarget(side, side, { type, depthBuffer: false });
+      created.texture.name = name;
+      created.texture.generateMipmaps = false;
+      return created;
+    };
+    this.march = target('core/export-march', size * 2, THREE.HalfFloatType);
+    this.average = target('core/export-average', size * 2, THREE.HalfFloatType);
+    this.output = target('core/export-output', size, THREE.FloatType);
+    this.output.texture.minFilter = this.output.texture.magFilter = THREE.NearestFilter;
+
+    const add = this.averageMaterial;
+    add.name = 'core/export-average';
+    add.depthTest = add.depthWrite = false;
+    add.transparent = true;
+    add.blending = THREE.CustomBlending;
+    add.blendEquation = add.blendEquationAlpha = THREE.AddEquation;
+    add.blendSrc = add.blendDst = add.blendSrcAlpha = add.blendDstAlpha = THREE.OneFactor;
+    add.fragmentNode = (texture(this.march.texture) as Node).div(EXPORT_JITTERS);
+
+    const hdr = hdrBeforeHalo(texture(this.average.texture));
+    this.halo = bloom(hdr);
+    this.halo.setResolutionScale(0.5);
+    // BloomNode sizes itself on the canvas: an exported halo must be square.
+    const setSize = this.halo.setSize;
+    this.halo.setSize = () => setSize.call(this.halo, EXPORT_HALO_SIZE, EXPORT_HALO_SIZE);
+    this.outputMaterial.name = 'core/export-output';
+    this.outputMaterial.depthTest = this.outputMaterial.depthWrite = false;
+    this.outputMaterial.blending = THREE.NoBlending;
+    this.outputMaterial.fragmentNode = vec4(hdr.rgb.add(this.halo.rgb), hdr.a);
+  }
+
+  setHalo(strength: number, radius: number, threshold: number): void {
+    this.halo.strength.value = strength;
+    this.halo.radius.value = radius;
+    this.halo.threshold.value = threshold;
+  }
+
+  render(renderer: THREE.WebGPURenderer, march: (index: number) => void): void {
+    for (let index = 0; index < EXPORT_JITTERS; index += 1) {
+      renderer.setRenderTarget(this.march);
+      renderer.autoClear = true;
+      march(index);
+      renderer.setRenderTarget(this.average);
+      renderer.autoClear = index === 0;
+      this.averageQuad.render(renderer);
+    }
+    renderer.setRenderTarget(this.output);
+    renderer.autoClear = true;
+    this.outputQuad.render(renderer);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.halo.dispose();
+    this.averageMaterial.dispose();
+    this.outputMaterial.dispose();
+    this.march.dispose();
+    this.average.dispose();
+    this.output.dispose();
   }
 }

@@ -6,7 +6,7 @@ import { createSceneDocument, readSceneFromUrl, AUTOSAVE_KEY } from '../src/core
 
 // Native WebGPU check. Start the worktree server through Portly beforehand.
 const base = process.env.APP_URL ?? 'http://localhost:5209/';
-const out = resolve('artifacts/refonte/C9');
+const out = resolve(process.env.APP_ARTIFACT_DIR ?? 'artifacts/refonte/C9');
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: false,
   args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
@@ -18,6 +18,11 @@ page.setDefaultTimeout(120_000);
 page.on('pageerror', (error) => report.errors.push(error.message));
 page.on('console', (message) => { if (message.type() === 'error') report.errors.push(message.text()); });
 const ready = () => page.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready');
+const selectRecipe = async (label) => {
+  await page.locator('button[aria-controls="recipes-catalogue"]').click();
+  await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: label, exact: true }).click();
+  await ready();
+};
 const scene = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), AUTOSAVE_KEY);
 const closeCamera = (actual, expected, tolerance = 1e-8) => {
   assert.equal(actual.fov, expected.fov);
@@ -74,11 +79,13 @@ try {
   assert.equal(await page.evaluate(() => window.c9Writes), 0, 'metrics never save');
   report.checks.push('Autosave admitted before core creation; recipe, grid, overrides, structural lightSteps and camera restored; zero idle saves');
 
+  await page.getByRole('button', { name: 'Réglages', exact: true }).click();
   await page.getByRole('button', { name: 'Expert', exact: true }).click();
   await page.getByRole('button', { name: 'Rendu', exact: true }).click();
   await page.getByRole('slider', { name: 'Luminosité', exact: true }).fill('3.25');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog').open);
+  await page.keyboard.press('Escape');
   await page.mouse.move(640, 360); await page.mouse.down();
   await page.mouse.move(710, 385, { steps: 12 }); await page.mouse.up();
   await page.waitForFunction(({ key, position }) => {
@@ -133,13 +140,13 @@ try {
   let raceDownloads = 0; const countDownload = () => { raceDownloads++; }; page.on('download', countDownload);
   await page.getByRole('button', { name: 'Photo', exact: true }).click();
   await photoChunkHeld;
-  await page.getByRole('button', { name: 'Feu de bois', exact: true }).click(); await ready();
+  await selectRecipe('Feu de bois');
   releasePhotoChunk();
   await page.getByRole('status').filter({ hasText: 'Photo annulée' }).waitFor();
   await page.waitForTimeout(1000);
   assert.equal(raceDownloads, 0, 'no stale photo after a recipe change');
   page.off('download', countDownload); await page.unroute(/\/sceneActions(-[\w-]+)?\.(ts|js)(\?|$)/);
-  await page.getByRole('button', { name: 'Torche', exact: true }).click(); await ready();
+  await selectRecipe('Torche');
   report.checks.push('Photo cancelled when the recipe changes while its chunk loads');
 
   const downloadEvent = page.waitForEvent('download');
@@ -165,9 +172,9 @@ try {
   report.photo = { file: download.suggestedFilename(), bytes: png.length, ...pixels };
   report.checks.push('User Photo downloads a decodable nonempty PNG from the existing renderer');
 
-  await page.getByRole('button', { name: 'Feu de bois', exact: true }).click(); await ready();
+  await selectRecipe('Feu de bois');
   const recipe = await scene();
-  assert.deepEqual(recipe.render, {}); assert.deepEqual(recipe.flow, {}); assert.equal(recipe.tier, 'M');
+  assert.deepEqual(recipe.render, { fireGlow: 0.25, fireGlowRadius: 14, edgeFade: 1, edgeFadeCells: 10, sharpen: 1 }); assert.deepEqual(recipe.flow, {}); assert.equal(recipe.tier, 'M');
   for (const [width, height] of [[1280, 900], [800, 600], [375, 812]]) {
     await page.setViewportSize({ width, height }); await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -208,6 +215,29 @@ try {
     } finally { await bad.close(); }
   }
   report.checks.push('Corrupt URL/autosave: French notice, default document and working GPU scene');
+  for (const [id, preset, label] of [['piece', 'bois', 'Pièce avec cheminée'], ['bougie', 'bougie', 'Bougie sur table']]) {
+    const url = new URL(`?scene=${id}&preset=${preset}&tier=S`, base).href;
+    const settings = page.getByRole('button', { name: 'Réglages', exact: true });
+    const size = page.getByRole('slider', { name: 'Taille', exact: true });
+    await page.goto(url); await ready();
+    await settings.click();
+    await size.press('End');
+    assert.equal(await size.inputValue(), '100');
+    const saved = await scene();
+    assert.equal(await page.evaluate(() => history.state.studioSceneEdit.id), id);
+    assert.equal(page.url(), url);
+    await page.reload(); await ready();
+    await settings.click();
+    assert.equal(await size.inputValue(), '100');
+    assert.equal(await page.evaluate(() => window.__FLAME_CORE__.combustion.heatRelease), saved.combustion.heatRelease);
+    await page.keyboard.press('Escape');
+    await page.locator('.recipes-trigger').click();
+    await Promise.all([page.waitForEvent('domcontentloaded'), page.getByRole('link', { name: label, exact: true }).click()]);
+    await ready();
+    await settings.click();
+    assert.equal(await size.inputValue(), '0', 'an explicit catalogue selection resets even the same URL');
+  }
+  report.checks.push('Both decorated scenes resume the saved slider on reload; selecting the same decor again opens its defaults');
   assert.deepEqual(report.errors, []);
 } catch (error) {
   report.errors.push(error.stack ?? String(error)); process.exitCode = 1;

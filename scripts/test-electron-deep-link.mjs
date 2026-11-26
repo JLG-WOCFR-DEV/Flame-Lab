@@ -84,7 +84,8 @@ test('accept actual studioSceneUrl/createShareUrl links for recipes and decorate
         const document = {
           ...createSceneDocument(preset, 'M'),
           ...(scene ? { camera: scene.camera } : {}),
-          flow: { wind: [0.2, 0.1, -0.3] }, render: { exposure: 3 },
+          // C75/C76: a document always carries the new render keys (here the recipe's).
+          flow: { wind: [0.2, 0.1, -0.3] }, render: { ...createSceneDocument(preset, 'M').render, exposure: 3 },
         };
         const studioUrl = studioSceneUrl(entry, scene, preset, 'M');
         const sharedUrl = createShareUrl(document, studioUrl);

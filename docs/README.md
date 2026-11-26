@@ -2,11 +2,13 @@
 
 Point d'entrée documentaire du dépôt. Le [README racine](../README.md) décrit
 le lancement Portly et les commandes courantes. La refonte Flame Core v2 est
-la priorité produit ; les documents legacy conservent leurs chemins pour les
-scripts d'archivage et leurs propres contrats de validation.
+l’unique produit depuis C34 ; le legacy reste consultable au tag
+[legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final).
 
 ## Refonte
 
+- [Bilan au 25 novembre 2026 et pistes tirées d'EmberGen](refonte/BILAN_EMBERGEN_2026_11_25.md) — état de l'image, comparaison, six lots proposés (C75 à C80), décisions attendues.
+- [Bilan de l'app et des bugs pour Claude au 28 octobre 2026](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) — état C58/C59, défaut de lifecycle reproduit, blocages et ordre de reprise.
 - [Bilan et architecture cible Flame Core v2](refonte/BILAN_ET_REFONTE_2026_10_17.md), complété par les [qualifications consolidées (§7)](refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25).
 - [Briefs des lots et conditions de bascule](refonte/CODEX_BRIEFS.md).
 - [Façade du cœur](../src/core/FlameCore.ts), [recettes](../src/core/presets.ts) et [qualité adaptative](../src/core/quality.ts).
@@ -30,8 +32,9 @@ aucun readback dans la boucle de frame et `dispose()` idempotent : voir les
 
 ## Journaux des lots
 
-C1–C28 et R1–R8 sont intégrés au 20 octobre. C1–C18 et R1–R8 formaient
-la base de C19 ; C19–C28 ont été intégrés ensuite. Chaque ligne conserve
+Au 11 novembre, `refonte/p0-socle` intègre C1–C32, C34, C37–C63, C66–C68, C72, C73 et
+R1–R8 ([état machine](../project-status.json)). C1–C28 et R1–R8 étaient intégrés
+au 20 octobre ; C1–C18 et R1–R8 formaient la base de C19. Chaque ligne conserve
 la portée vérifiée dans son lot ; les qualifications ultérieures sont au §7 du bilan.
 Les lots sans journal dédié renvoient à une [synthèse rétrospective sourcée](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md),
 avec leurs rapports finaux locaux et leurs commits de fusion.
@@ -73,46 +76,87 @@ avec leurs rapports finaux locaux et leurs commits de fusion.
 - [R7](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r7) — Alias, logo et banc sous CSP Electron : corrigés, build et navigation Electron PASS.
 - [R8](refonte/journal/LOTS_SANS_JOURNAL_2026_10_19.md#r8) — Liens profonds en développement : corrigés, routage simulé PASS ; Electron natif non lancé.
 
+- [C30](refonte/journal/C30.md) — Accessibilité du studio.
+- [C31](refonte/journal/C31.md) — Paquet macOS et LaunchServices.
+- [C32](refonte/journal/C32.md) — Chargement initial différé.
+- [C34](refonte/journal/C34.md) — Dépôt limité à Flame Core v2, fermeture et retrait legacy.
+
+### Banc des recettes et portage Rust/wasm (C37–C58)
+
+TSL reste le moteur par défaut à chaque lot ; wasm ne s'active qu'avec
+`?engine=wasm`. Les ratios GPU valent pour le Mac M4 partagé et la version de
+Chrome indiquée dans chaque journal.
+
+- [C37](refonte/journal/C37.md) — Banc de non-régression des six recettes : six références, contrôle indépendant 6/6 et contrôle négatif C25 détecté ; aucun changement du cœur.
+- [C38](refonte/journal/C38.md) — Essai S1 du cœur Rust/WGSL, natif et web : réalisé ; porte S1 non franchie sur le premier démarrage web observé.
+- [C39](refonte/journal/C39.md) — Essai S2, GPUI contre eframe : GPUI retenu pour un futur shell natif sur ce Mac ; prototype synthétique, hors workspace principal.
+- [C40](refonte/journal/C40.md) — Fondation native du solveur visuel et miroirs CPU : livrée, dispatches comparés à la référence TS.
+- [C41](refonte/journal/C41.md) — Rendu complet en WGSL : livré, `rust:check` et `rust:render:gpu` PASS sur six recettes.
+- [C42](refonte/journal/C42.md) — Passe de scène et décors natifs, adaptateur glTF : livrés sans second device.
+- [C43](refonte/journal/C43.md) — Façade wasm dans le studio derrière `?engine=wasm` : livrée, parcours navigateur PASS en mode wasm.
+- [C44](refonte/journal/C44.md) — Parité et mesures du cœur Rust : porte de bascule **en échec** (parité 2/6, GPU Bois 1,038).
+- [C45](refonte/journal/C45.md) — Banc et trace GPU des deux moteurs : identité du moteur instancié vérifiée avant capture.
+- [C46](refonte/journal/C46.md) — Profondeur de scène TSL échantillonnée en coordonnées écran : découpes horizontales de fumée corrigées, références renouvelées.
+- [C47](refonte/journal/C47.md) — Parité par ensembles pour Bois, Torche et Brasier : PASS ; tolérances C44 inchangées.
+- [C48](refonte/journal/C48.md) — Stabilisateurs de simulation évalués par ensembles : candidat A retenu, non appliqué dans ce lot.
+- [C49](refonte/journal/C49.md) — Porte de vorticité A appliquée au Bois : croissance tardive corrigée, références renouvelées.
+- [C50](refonte/journal/C50.md) — Critère de parité amendé par l'utilisateur : parité PASS ; GPU mesuré sous charge en échec (Bois 1,056, Brasier 1,034).
+- [C51](refonte/journal/C51.md) — Raymarch WGSL borné à la boîte projetée, image identique au bit près : GPU 4/6, en échec (Bois 1,042, Brasier 1,039).
+- [C52](refonte/journal/C52.md) — Combustible solide sur une cabane en rondins (TSL seul) : la cabane brûle de proche en proche, six recettes identiques au bit près ; look non jugé.
+- [C53](refonte/journal/C53.md) — Érosion du bois et effondrements discrets de la cabane (TSL seul) : quatre chutes en cascade décidées sur le GPU, tick conforme au miroir CPU ; look non jugé.
+- [C54](refonte/journal/C54.md) — Profil isolé des passes de rendu dans Chrome : les passes isolées n'expliquent pas l'écart de l'image complète.
+- [C55](refonte/journal/C55.md) — Bûches du Feu de bois modélisées dans Blender : contrôle final 6/6 PASS ; deux variantes d'image Chrome 156 inexpliquées.
+- [C56](refonte/journal/C56.md) — Profil de l'image complète et modes de soumission wasm : aucun gain robuste ; `base` reste le mode normal.
+- [C57](refonte/journal/C57.md) — Occupation et provenance du champ : pas d'explication cohérente ; retours du temps simulé wasm à zéro consignés.
+- [C58](refonte/journal/C58.md) — Porte de calme tenue, porte GPU C44 vivante : **en échec 2/6** (Bois 1,064, Torche 1,050, Brasier 1,074, Lance 1,032).
+- [C59](refonte/journal/C59.md) — Porte C44 vivante sur l'arbre C51 sous Chrome 156 : code hors de cause (arbres à 0,022 près), **en échec 5/6** (Brasier 1,034 et 1,040), hausse de C58 non reproduite, état de la machine ±0,075.
+- [C60](refonte/journal/C60.md) — Flamme 2D Planar2D restaurée du legacy dans `flamme2d.html`, sélecteur 3D / 2D au studio et entrée du menu Electron ; cœur v2 inchangé.
+- [C61](refonte/journal/C61.md) — Occupation GPU dans la porte de calme et bras comparables : occupation avant page sans lien avec le temps, `--hold-gpu` non ajouté ; trois campagnes, Brasier 1,034, 1,033 et 1,025, campagne 1 non comparable, **pas de verdict**.
+- [C62](refonte/journal/C62.md) — Partition, lecteur et recette `festival` (TSL seul) : ouverture jouée, six recettes inchangées, look non jugé.
+- [C63](refonte/journal/C63.md) — Bolas, lances et délais de montée : tableaux Bolas et Lances joués, avances mesurées par effet, six recettes inchangées au bit près, look non jugé.
+- [C66](refonte/journal/C66.md) — Lance-flammes porté et recette `couloir` : vue subjective, jet froid allumé à la veilleuse, portée 3,6 m en M ; `recipes:check` non reproductible sous Chrome 157 (base comprise), neutralité par construction seulement ; look non jugé.
+- [C67](refonte/journal/C67.md) — Grimoire : six sorts faits de brosses, joués par l'API (`castSpell`) ; `recipes:check` 6/6 deux fois, images identiques à C72 ; look non jugé.
+- [C68](refonte/journal/C68.md) — Gestes, studio et recette `arene` : six sorts lancés au geste et aux touches 1 à 6 (grimoire ouvert), panneau Grimoire, tracé en surimpression DOM ; reconnaissance 99,6 % sur tracés synthétiques ; `recipes:check` 6/6 deux fois, images identiques à C72 ; boule non chargée en puissance (API hors périmètre) ; look non jugé.
+- [C72](refonte/journal/C72.md) — Banc d'images reproductible : séquence de jitter relancée à chaque réinitialisation, 72 images identiques sur sept passages, références refaites sous Chrome 157.
+- [C73](refonte/journal/C73.md) — Sorts en simples boutons, sélecteur de recettes réduit : plus de gestes, un nouveau sort remplace le plus ancien au lieu d'être refusé, recettes et scènes derrière un seul bouton.
+- [C74](refonte/journal/C74.md) — Prototype de développement : brasero 3D, palette mobile à la souris, obstacle analytique TSL et miroirs CPU ; interactions et champs vérifiés dans Chrome/WebGPU. Hors studio et paquet Electron.
+- [C75](refonte/journal/C75.md) — Fumée éclairée par le feu et bords de domaine fondus au rendu, neutres par défaut, réglés dans neuf recettes avec un halo réduit ; références refaites. Moteur TSL seul.
+- [C76](refonte/journal/C76.md) — Netteté sous-voxel de la chaleur et de la suie au rendu, neutre par défaut, gain 1 dans huit recettes et 0,5 au Brasier ; anciennes scènes lues sans lueur, fondu ni netteté ; références refaites. Moteur TSL seul.
+- [C78](refonte/journal/C78.md) — Cinq réglages simples autour des valeurs de chaque recette, avec reprise des ajustements sauvegardés et accès au tiroir Expert.
+- [C79](refonte/journal/C79.md) — Planche d'images en boucle (branche de lot, non fusionnée) : bouton « Planche », horloge d'export qui suspend la boucle, cible RGBA du feu seul (halo compris) bâtie sur la même somme HDR que l'image ordinaire, alpha visuel `max(suie, lumière affichée)`, fondu de boucle en HDR linéaire prémultiplié ; reprise du 26/11 (perte du device, valeurs figées, cadrage « Feu entier ») ; réunie avec C77 dans `t3/integrate-c77-c79-embers` (braises dans la planche, non fusionnée) ; look non jugé.
+
+### Lots non intégrés
+
+À ne pas présenter comme des fonctionnalités manquantes à réactiver
+automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
+
+- C33 — Couplage feu + eau sur un même GPU : abandonné.
+- C35 — CI GitHub Actions : annulé le 24 octobre, les contrôles restent locaux.
+- C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
+- C64 — Festival pyrotechnique : spectacle complet et lecture dans le studio : brief, non lancé.
+- C65 — Essai de three r188dev : journal sur `refonte/C65`, non fusionné ; aucun gain mesuré, reprise à la publication de r188.
+- [C77](refonte/journal/C77.md) — Braises (TSL seul) : particules en ping-pong qui suivent le gaz, dessinées dans une passe HDR dédiée et ajoutées avant le halo par la couture `extraRadiance` ; Cabane et palette activées, Bois dans un commit séparé ; six recettes identiques au bit près à débit nul ; branche du lot, non fusionnée, réunie avec C79 (sans le Bois) dans `t3/integrate-c77-c79-embers` ; braises du Bois activées après C75/C76 dans `t3/integrate-c75-c77-render` (références refaites, Bois seul changé), look non jugé.
+- [C80](refonte/journal/C80.md) — Profil des sources de combustible dans le Brasier, retrait irrégulier du bord et gradient horizontal d'émission. Neutralité vérifiée bit à bit, interaction avec C81 testée sur CPU et dans Chrome.
+- [C81](refonte/journal/C81.md) — Combustion limitée par l'oxygène et suie de zone riche (TSL seul) : déficit dans `velocity.w`, variantes choisies en TypeScript, éteintes à demande nulle (72/72 images identiques au bit près, deux passages) ; aucune recette activée, le modèle sans mélange rapetisse flamme et fumée ; boîte fermée étouffée sur CPU, pas dans le navigateur (transport non conservatif près des parois) ; branche du lot, non fusionnée.
+- C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
+
+Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,
+les défauts ouverts et l'ordre de reprise.
+
 [C29 — sources et contrôles de cette consolidation documentaire](refonte/journal/C29.md).
 Les R6/R7 ci-dessus sont des correctifs de refonte, distincts du couplage causal
 historique R6/R7 encore ouvert dans le legacy.
 
-## Cœur legacy
+## Validation v2
 
-Ces références décrivent Volume3D, Planar2D et les études gelées sous [legacy.html](../legacy.html). Leurs
-gates restent distinctes des critères de sortie de la refonte.
+- `core:check`, `app:check`, `typecheck` : contrôles CPU et typage strict.
+- `desktop:check` : protocole, navigation, menus, sandbox et provenance de build.
+- `validate:project` : suite v2 complète ; `scope:check` vérifie [la fermeture calculée](refonte/journal/C34-closure.json).
+- `rust:check` : export TS, fmt, tests du workspace, Clippy natif et wasm ; les tests GPU en sont exclus.
+- `docs:check` : versions, schémas v2, invariants et liens locaux ; preuves ignorées absentes signalées.
+- `integrity:write`, `integrity:check` : manifeste SHA-256 des sources.
+- Navigateur, Electron natif et paquet sont des campagnes séparées : [README](../README.md).
 
-- [État machine](../project-status.json), [jalon 0.6](MILESTONE_0_6_ALPHA.md) et [roadmap legacy](ROADMAP_ACTIVE.md).
-- [Runtime Volume3D](VOLUME3D_RUNTIME.md), [carte détaillée du legacy](REPOSITORY_MAP.md) et [domaine et métriques](VOLUME_DOMAIN_AND_METRICS.md).
-- [Émetteurs et timeline](MULTI_EMITTER_TIMELINE.md), [import GLTF](GLTF_IMPORT_AND_SURFACE_EMITTER.md) et [collisions](SOLID_VOXELIZATION_AND_COLLISIONS.md).
-- [Apertures partagées](SHARED_FACE_APERTURE_FIELDS.md), [quadrature contour](GEOMETRIC_CONTOUR_SOLVER_APERTURES.md), [volumes géométriques](GEOMETRIC_CELL_VOLUME_FRACTIONS.md) et [référence indépendante](GEOMETRIC_FACE_FRACTIONS_REFERENCE.md).
-- [Projection de pression](FACE_APERTURE_PRESSURE_PROJECTION.md), [calibration et oracle CPU](APERTURE_CALIBRATION_AND_CPU_ORACLE.md) et [clipping de référence](FACE_TRIANGLE_CLIPPING_REFERENCE.md).
-- [Redistribution RHS GPU](SMALL_CELL_GPU_RHS_REDISTRIBUTION.md), [diagnostic RHS](SMALL_CELL_GPU_RHS_RUNTIME_DIAGNOSTICS.md), [convergence de pression](PRESSURE_CONVERGENCE_DIAGNOSTICS.md) et [oracle de redistribution d'état](SMALL_CELL_STATE_REDISTRIBUTION_REFERENCE.md).
-- [Solide rigide sélectionné](RIGID_MOVING_SOLIDS.md), [diagnostic de paroi mobile](RIGID_MOVING_WALL_DIAGNOSTICS.md) et [campagne scriptée](RIGID_MOTION_VALIDATION_CAMPAIGN.md).
-- [Scènes et migrations](SCENE_SERIALIZATION_AND_PROFILE_MIGRATION.md), [bundles](SCENE_BUNDLE_FORMAT.md), [remapping conservatif](CONSERVATIVE_FIELD_MIGRATION.md) et [historique et assets](SCENE_HISTORY_AND_ASSET_GC.md).
-- [Roadmap Planar2D et liquides](ROADMAP_FLAME_LAB_2D_2026_09_25.md) et [oracles CPU liquides](../scripts/liquids/reference/README.md).
-
-## Études historiques
-
-Les résultats datés gardent la portée, les limites et l'identité de leur source.
-Ils ne constituent pas une validation du nouveau cœur.
-
-- [Ancien README intégral et liens des études d'octobre](history/README_ETUDES_2026_10.md).
-- [État détaillé avant la synthèse du 17 octobre](history/ETAT_PROJET_AVANT_SYNTHESE_2026_10_17.md).
-- [Bilan de recherche du 14 octobre](BILAN_RECHERCHE_ET_ROADMAP_2026_10_14.md).
-- [Plan fun et réalisme du 16 octobre](PLAN_CODEX_FUN_REALISME_2026_10_16.md) et [baseline du 17 octobre](BASELINE_FUN_REALISME_2026_10_17.md).
-- [Anciens handoffs archivés](../archive/README.md) et [références tierces](../references/README.md).
-
-## Validation
-
-- `npm run test:core` → `core:check` : tests CPU du cœur, des outils, de la qualité, des obstacles et de la persistance.
-- `npm run typecheck` : contrôle TypeScript ; `npm run docs:check` : contrats documentaires et liens locaux.
-- `npm run check` → `validate:project` : chaîne complète conservée, cœur et legacy ; voir les [scripts npm](../package.json).
-- [Protocole global](../VALIDATION.md), [validation legacy 0.6](VALIDATION_0_6_ALPHA.md) et [guide du jalon legacy](../START_HERE.md).
-- [Baseline navigateur legacy](BROWSER_BASELINE_AUTOMATION.md), [reproductibilité](REPRODUCIBILITY.md), [provenance de build](BUILD_PROVENANCE.md) et [politique CI](CI_POLICY.md).
-- [Changelog](../CHANGELOG.md) et [notices tierces](../THIRD_PARTY_NOTICES.md).
-
-Les preuves dans `artifacts/` et `output/` sont locales et ignorées par git.
-Dans les worktrees de refonte, ces dossiers sont des liens vers la copie
-principale. Un artefact absent doit être signalé sans retirer son contrat.
-Les mesures navigateur et GPU doivent être exécutées et rapportées séparément.
+Le [changelog](../CHANGELOG.md), les [notices](../THIRD_PARTY_NOTICES.md) et
+[l’état machine](../project-status.json) suivent v2. Les journaux anciens restent
+datés ; leurs liens vers des fichiers retirés visent `legacy-final`.

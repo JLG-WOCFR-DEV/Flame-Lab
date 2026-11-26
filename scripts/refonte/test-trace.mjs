@@ -1,140 +1,121 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installBenchTrace } from '../../src/core-app/trace.ts';
+import { gpuSample } from '../../src/core-app/traceSamples.ts';
 import { rangeTiming } from '../../src/core-app/traceTiming.ts';
 import { stats, correlation, summarize } from './trace-analysis.mjs';
 
 globalThis.document = { hidden: false };
-function fixture(supported = true, substeps = 1) {
-  let loop, ratio = 1, resolves = 0, paused = false;
-  const listeners = new Set(), pendingEntries = { compute: new Map(), render: new Map() };
-  const pool = () => ({ timestamps: new Map(), queryOffsets: new Map(), resultBuffer: { data: new ArrayBuffer(0), getMappedRange() { return this.data; } } });
-  let lastUid;
-  const backend = { trackTimestamp: false,
-    timestampQueryPool: { compute: pool(), render: pool() },
-    getTimestampUID: () => lastUid };
-  const timestamp = (type, uid, ms) => {
-    const pool = backend.timestampQueryPool[type];
-    pool.queryOffsets.set(uid, pool.queryOffsets.size * 2);
-    pendingEntries[type].set(uid, ms);
-  };
-  const renderer = { backend, info: { frame: 100, compute: { frameCalls: 0 }, render: { frameCalls: 0 } },
-    hasFeature: () => supported,
-    getPixelRatio: () => ratio, setPixelRatio: (v) => { ratio = v; },
-    domElement: { clientWidth: 1280, clientHeight: 900, style: {}, getAttribute: () => null, removeAttribute() {}, setAttribute() {} },
-    setAnimationLoop: async (cb) => { loop = cb; },
-    compute(nodes) {
-      this.info.compute.frameCalls++;
-      lastUid = `${Array.isArray(nodes) && !nodes.isComputeNode ? 'r:0' : `c:${this.info.compute.frameCalls}`}:undefined:f${this.info.frame}`;
-      if (backend.trackTimestamp) timestamp('compute', backend.getTimestampUID(), Array.isArray(nodes) ? 2 : 0.5);
-    },
-    async resolveTimestampsAsync(type) {
-      assert.equal(backend.trackTimestamp, true);
-      resolves++;
-      const entries = new Map(pendingEntries[type]);
-      pendingEntries[type].clear();
-      backend.timestampQueryPool[type].queryOffsets.clear();
-      await Promise.resolve();
-      const times = new BigUint64Array(entries.size * 2);
-      let cursor = 1000000n, i = 0;
-      for (const ms of entries.values()) { times[i++] = cursor; cursor += BigInt(ms * 1e6); times[i++] = cursor; }
-      backend.timestampQueryPool[type].resultBuffer.data = times.buffer;
-      backend.timestampQueryPool[type].resultBuffer.getMappedRange();
-      backend.timestampQueryPool[type].timestamps = entries;
-      return 999; // Deliberately unrelated: must use UID durations, not this.
+globalThis.window = { devicePixelRatio: 1 };
+globalThis.GPUBufferUsage = { QUERY_RESOLVE: 1, COPY_SRC: 2, MAP_READ: 4, COPY_DST: 8 };
+globalThis.GPUMapMode = { READ: 1 };
+let maps = 0, resolves = 0;
+globalThis.GPUBuffer = class {
+  constructor({ size }) { this.data = new ArrayBuffer(size); }
+  async mapAsync() { maps++; }
+  getMappedRange(offset = 0, size = this.data.byteLength) { return this.data.slice(offset, offset + size); }
+  unmap() {} destroy() {}
+};
+const canvas = () => ({ width: 1280, height: 900, clientWidth: 1280, clientHeight: 900, style: {},
+  getAttribute: () => null, removeAttribute() {}, setAttribute() {} });
+function fixture(engineId, supported = true, steps = 2) {
+  let tick = 1000000n, active = -1, nativeRanges = [], paused = false, time = 5;
+  const device = { features: new Set(supported ? ['timestamp-query'] : []),
+    queue: { submit() {}, async onSubmittedWorkDone() {} },
+    createBuffer: d => new GPUBuffer(d),
+    createQuerySet: ({ count }) => ({ ticks: Array(count).fill(0n), destroy() {} }),
+    createCommandEncoder() {
+      const pass = (d = {}) => {
+        if (d.timestampWrites) {
+          const { querySet, beginningOfPassWriteIndex: a, endOfPassWriteIndex: b } = d.timestampWrites;
+          querySet.ticks[a] = tick; tick += 1000000n; querySet.ticks[b] = tick;
+        }
+        return { end() {} };
+      };
+      return { beginComputePass: pass, beginRenderPass: pass,
+        resolveQuerySet(q, start, count, target, at) { resolves++; new BigUint64Array(target.data, at, count).set(q.ticks.slice(start, start + count)); },
+        copyBufferToBuffer(src, a, dst, b, size) { new Uint8Array(dst.data, b, size).set(new Uint8Array(src.data, a, size)); }, finish() {} };
     },
   };
-  const core = { renderer, renderParams: { raySteps: 96, renderScale: 0.75, bloomStrength: 0.6 },
-    qualityState: { raySteps: 96, renderScale: 0.75, pressureCycles: 1, maxSubsteps: 2, ceiling: {} },
+  const listeners = new Set();
+  const core = { engineId, canvas: canvas(), framingOffset: 0, scene: { name: 'scene' }, volume: { volumeScene: { name: 'volume' } },
+    camera: { aspect: 1 }, setFramingOffset(value) { this.framingOffset = value; }, getCameraPose: () => ({ position: [1,1,1], target: [0,0,0], fov: 40 }),
+    renderParams: { raySteps: 96, renderScale: 0.5, bloomStrength: 0.45 },
+    qualityState: { raySteps: 96, renderScale: 0.5, pressureCycles: 1, maxSubsteps: 2, ceiling: {} },
     get quality() { return this.qualityState; }, get isPaused() { return paused; },
-    setPaused(v) { paused = v; }, setRenderParams(patch) { Object.assign(this.renderParams, patch); },
-    volume: { bloomPass: { updateBefore() {}, strength: { value: 0.6 } } },
+    setPaused(v) { paused = v; }, setRenderParams(p) { Object.assign(this.renderParams, p); },
     onMetrics(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+    frame() {
+      if (!paused) for (let i = 0; i < steps; i++) { this.renderer.compute([{}]); time += 1 / 60; }
+      this.renderer.compute({});
+      for (const object of [this.scene, this.volume.volumeScene, { name: 'core/temporal-volume' }, { name: 'Bloom [ High Pass ]' }, { name: 'output' }]) this.renderer.render(object);
+      for (const cb of listeners) cb({ substeps: paused ? 0 : steps, simulationTime: time });
+    },
   };
-  const run = (t) => {
-    renderer.info.frame++;
-    renderer.info.compute.frameCalls = renderer.info.render.frameCalls = 0;
-    loop?.(t);
+  const nativePass = (section, kind) => {
+    if (active < 0) return;
+    nativeRanges.push({ frameIndex: active, section, kind, uid: `${section}:${nativeRanges.length}`, startNs: String(tick), endNs: String(tick + 1000000n) }); tick += 1000000n;
   };
-  const batch = [{}];
-  const callback = () => {
-    if (!paused) for (let i = 0; i < substeps; i++) renderer.compute(batch);
-    renderer.compute({});
-    renderer.info.render.frameCalls = 2;
-    if (backend.trackTimestamp) for (let n = 0; n < 2; n++) timestamp('render', `r:${n}:id:f${renderer.info.frame}`, 0.25);
-    for (const cb of listeners) cb({ substeps: paused ? 0 : substeps, simulationTime: 5 });
+  core.renderer = { backend: { device, trackTimestamp: false },
+    setPixelRatio() {}, setSize() {},
+    compute(nodes) { device.createCommandEncoder().beginComputePass({}).end(); nativePass(Array.isArray(nodes) ? 'simulation' : 'light', 'compute'); },
+    render(object) { device.createCommandEncoder().beginRenderPass({ colorAttachments: [] }).end();
+      nativePass(object === core.scene ? 'scene' : object === core.volume.volumeScene ? 'raymarch' : object.name.startsWith('Bloom') ? 'bloom' : object.name.startsWith('core/temporal') ? 'temporal' : 'composition', 'render'); },
   };
-  return { core, renderer, backend, run, callback, resolves: () => resolves };
+  if (engineId === 'wasm') core.diagnostics = { supported, reset() { nativeRanges = []; }, beginFrame(i) { active = i; }, endFrame() { active = -1; },
+    async read() { await new GPUBuffer({size: 8}).mapAsync(); return nativeRanges; }, resize() {}, dispose() {} };
+  return core;
 }
-
-assert.throws(() => installBenchTrace(fixture().core, new URLSearchParams()));
-assert.throws(() => installBenchTrace(fixture().core, new URLSearchParams('trace=1&traceRaySteps=NaN')));
-const f = fixture(), oldCompute = f.renderer.compute, oldLoop = f.renderer.setAnimationLoop;
-const trace = installBenchTrace(f.core, new URLSearchParams('trace=1&traceFreeze=1&traceMaxSubsteps=1'));
-await f.renderer.setAnimationLoop(f.callback);
-f.run(1000);
-assert.equal(f.backend.trackTimestamp, false, 'No timestamps left enabled between frames.');
-assert.equal(f.resolves(), 2);
-f.run(1510); // A pending resolve suppresses a second sample, even after 500 ms.
-assert.equal(f.resolves(), 2);
-await trace.snapshot();
-f.run(1520);
-const raw = await trace.snapshot();
-assert.equal(f.resolves(), 4);
-assert.deepEqual(raw.gpu.map((s) => [s.computeMs, s.renderMs, s.simulationMs, s.lightMs]), [[2.5, 0.5, 2, 0.5], [2.5, 0.5, 2, 0.5]]);
-assert.deepEqual(raw.gpu.map((s) => s.frameId), [1, 3]);
-assert.equal(raw.errors.length, 0);
-assert.equal(raw.gpu[0].ranges.length, 4, 'Bounds copied from the existing mapping, with no additional resolve.');
-const double = fixture(true, 2);
-const doubleTrace = installBenchTrace(double.core, new URLSearchParams('trace=1'));
-await double.renderer.setAnimationLoop(double.callback);
-double.run(1000);
-const doubleRaw = await doubleTrace.snapshot();
-assert.equal(doubleRaw.errors.length, 0);
-assert.equal(doubleRaw.gpu[0].simulationMs, 4, 'Both substeps retain distinct r185 array UIDs.');
-doubleTrace.dispose();
-assert.deepEqual(rangeTiming([{ uid: 'a', startNs: '0', endNs: '2000000' }, { uid: 'b', startNs: '1000000', endNs: '3000000' },
-  { uid: 'c', startNs: '4000000', endNs: '5000000' }]), { unionMs: 4, spanMs: 5 });
-assert.throws(() => rangeTiming([{ uid: 'a', startNs: '2', endNs: '1' }]));
-assert.equal(raw.frames[0].threeFrame, 101);
-f.core.qualityState = { ...f.core.quality, maxSubsteps: 2, raySteps: 48, elapsedMs: 700 };
-assert.equal(f.core.quality.maxSubsteps, 1);
-assert.equal(f.core.quality.raySteps, 96);
-assert.equal(f.core.quality.elapsedMs, 700, 'Governor timing preserved while settings are held.');
-globalThis.document.hidden = true;
-f.run(2200);
-assert.equal(f.resolves(), 4);
-globalThis.document.hidden = false;
-await trace.reset();
-assert.equal((await trace.snapshot()).frames.length, 0);
-trace.dispose(); trace.dispose();
-assert.equal(f.renderer.compute, oldCompute);
-assert.equal(f.renderer.setAnimationLoop, oldLoop);
-f.run(3000);
-assert.equal(f.resolves(), 4, 'Disposed wrapper must not resolve more timestamps.');
-
-for (const query of ['trace=1&traceGpu=0', 'trace=1']) {
-  const f = fixture(query.includes('traceGpu'));
-  const t = installBenchTrace(f.core, new URLSearchParams(query));
-  await f.renderer.setAnimationLoop(f.callback);
-  f.run(1000); f.run(2000);
-  assert.equal(f.resolves(), 0, 'Disabled/unsupported timing never reads back.');
-  t.dispose();
+assert.throws(() => installBenchTrace(fixture('tsl'), new URLSearchParams()));
+assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trace=1&traceRaySteps=NaN')));
+let raw;
+for (const engine of ['tsl', 'wasm']) {
+  const core = fixture(engine), original = core.frame;
+  const trace = installBenchTrace(core, new URLSearchParams('trace=1&traceFreeze=1&traceMaxSubsteps=1'));
+  assert.equal(trace.conditions.engine, engine);
+  core.frame(0); assert.equal((await trace.snapshot()).frames.length, 0, 'No implicit window');
+  const before = maps, beforeResolves = resolves;
+  await trace.reset();
+  core.frame(1000); core.frame(1017);
+  assert.equal(maps, before); assert.equal(resolves, beforeResolves, 'No resolve while rendering');
+  const reading = trace.snapshot();
+  await assert.rejects(trace.reset(), /en cours/);
+  raw = await reading;
+  assert.equal(raw.frames.length, 2); assert.equal(raw.gpu.length, 2); assert.deepEqual(raw.errors, []);
+  assert.equal(raw.gpu[0].simulationMs, 2, 'Both substeps retained');
+  for (const s of Object.values(raw.gpu[0].sections)) assert.equal(s.status, 'present');
+  assert.equal(raw.readbacks.outsideSnapshot, 0); assert.equal(raw.readbacks.snapshot, 1);
+  assert.deepEqual(await trace.snapshot(), raw, 'Repeated snapshot never maps twice');
+  core.qualityState = { ...core.quality, maxSubsteps: 2, raySteps: 48, elapsedMs: 700 };
+  assert.equal(core.quality.maxSubsteps, 1); assert.equal(core.quality.raySteps, 96); assert.equal(core.quality.elapsedMs, 700);
+  await trace.reset(); core.setPaused(true); core.frame(2000);
+  const paused = await trace.snapshot();
+  assert.deepEqual(paused.gpu[0].sections.simulation, {status:'absent', ms:null});
+  assert.equal(paused.gpu[0].simulationMs, null);
+  await trace.reset(); document.hidden = true; core.frame(3000); document.hidden = false;
+  assert.match((await trace.snapshot()).errors[0], /masqué/);
+  await trace.reset();
+  for (let i = 0; i <= trace.conditions.maxFrames; i++) core.frame(4000 + i * 17);
+  const bounded = await trace.snapshot();
+  assert.equal(bounded.frames.length, 600); assert.equal(bounded.gpu.length, 600);
+  assert.equal(bounded.droppedRecords, 1); assert.deepEqual(bounded.errors, []);
+  trace.dispose(); trace.dispose(); assert.equal(core.frame, original);
+  for (const [supported, requested] of [[false,true],[true,false]]) {
+    const f = fixture(engine, supported), t = installBenchTrace(f, new URLSearchParams(`trace=1&traceGpu=${requested ? 1 : 0}`));
+    const n = maps; await t.reset(); f.frame(4000); const r = await t.snapshot();
+    assert.equal(maps, n); assert.deepEqual(r.gpu, []); assert.equal(t.conditions.gpuSupported, supported);
+    await t.reset(); f.frame(4017); assert.equal((await t.snapshot()).frames.length, 1);
+    assert.equal(maps, n); t.dispose();
+  }
 }
-const pausedFixture = fixture();
-const pausedTrace = installBenchTrace(pausedFixture.core, new URLSearchParams('trace=1&tracePause=1'));
-assert.equal(pausedFixture.core.isPaused, false, 'Common warmup precedes pause.');
-await pausedTrace.reset();
-assert.equal(pausedFixture.core.isPaused, true);
-pausedTrace.dispose();
-assert.equal(pausedFixture.core.isPaused, false);
-assert.equal(stats([1, 2, 3, 4]).median, 2.5);
-assert.equal(stats(Array.from({ length: 20 }, (_, i) => i + 1)).p95, 19);
-assert.equal(correlation([1, 2, 3], [2, 4, 6]), 1);
-assert.equal(correlation([1, 1, 1], [2, 4, 6]), null);
-const summary = summarize({ ...raw, rafTimestampsMs: [1000, 1510, 1520, 1536.7] });
-assert.equal(summary.joined[0].nextIntervalMs, 510, 'GPU work of frame N compared with following rAF, not only previous rAF.');
-assert.equal(summary.histogram.above39, 1);
-const bench = readFileSync(new URL('../../src/core-app/bench.ts', import.meta.url), 'utf8');
-assert.match(bench, /if \(query\.get\('trace'\) === '1'\)\s*\{\s*const \{ installBenchTrace \} = await import/);
-console.log('trace: PASS (sparse reads, pending/hidden/off/unsupported/dispose, UID frame association, held settings, warmed pause, statistics). CPU doubles only; real GPU campaign separate.');
+const overlap = [{ uid:'a', startNs:'1000000', endNs:'3000000' }, { uid:'b', startNs:'2000000', endNs:'4000000' }, { uid:'c', startNs:'5000000', endNs:'6000000' }];
+assert.deepEqual(rangeTiming(overlap), {unionMs:4,spanMs:5});
+const s = gpuSample(raw.frames[0], overlap.map(r => ({...r, frameIndex:0, section:'bloom', kind:'render'})), 42);
+assert.equal(s.totalMs,4); assert.equal(s.renderPassSumMs,5); assert.equal(s.sections.scene.ms,null);
+assert.throws(() => gpuSample(raw.frames[0],[{...overlap[0],section:'scene',kind:'render',startNs:'0'}],42),/invalides/);
+assert.equal(stats([1,2,3,4]).median,2.5); assert.equal(correlation([1,2,3],[2,4,6]),1);
+assert.equal(summarize({...raw,rafTimestampsMs:[1000,1017,1034]}).joined.length,2);
+const wasm = readFileSync('crates/flame-wasm/src/engine.rs','utf8');
+assert.ok(wasm.indexOf('timestamps.resolve(') > wasm.indexOf('pub fn trace_read('));
+assert.doesNotMatch(wasm.slice(wasm.indexOf('pub fn render('),wasm.indexOf('pub fn trace_supported(')), /map_async|resolve_query_set/);
+console.log('trace: PASS — TSL and wasm CPU doubles, explicit windows, both substeps, absent sections, union, no frame resolve/map, repeated snapshot, disposal.');

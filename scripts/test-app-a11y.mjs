@@ -33,7 +33,11 @@ async function tabTo(locator, reverse = false) {
 }
 async function activate(locator) { await tabTo(locator); await page.keyboard.press('Enter'); }
 // Expert is imported on first open: wait for the real drawer, not its loading fallback.
-async function openExpert() { await activate(button('Expert')); await page.locator('#expert-drawer input').first().waitFor(); }
+async function openExpert() {
+  if (!await button('Expert').isVisible()) await activate(button('Réglages'));
+  await activate(button('Expert'));
+  await page.locator('#expert-drawer input').first().waitFor();
+}
 async function audit(label, minimum = 24, enforce = !auditOnly) {
   await page.waitForFunction(() => [...document.querySelectorAll('dialog:modal')].every((el) => getComputedStyle(el).opacity === '1'));
   const result = await page.evaluate(({ label, minimum }) => {
@@ -150,8 +154,14 @@ try {
         window.a11yAnnouncements.push([...document.querySelectorAll('[role="status"], [role="alert"]')].map((el) => el.textContent).join(' '));
       }).observe(document.querySelector('.studio'), { subtree: true, childList: true, characterData: true });
     });
+    const recipeTrigger = page.locator('button[aria-controls="recipes-catalogue"]');
+    await activate(recipeTrigger);
     await activate(button('Torche')); await ready();
-    assert.equal(await button('Torche').getAttribute('aria-pressed'), 'true');
+    await activate(recipeTrigger);
+    const pressedRecipes = page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { pressed: true });
+    assert.equal(await pressedRecipes.count(), 1);
+    assert.equal(await pressedRecipes.and(button('Torche')).count(), 1);
+    await page.keyboard.press('Escape');
     check('Recette Torche chargée au clavier');
     for (const [i, tool] of ['none', 'lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'].entries()) {
       await page.keyboard.press(String(i + 1));
@@ -180,6 +190,15 @@ try {
     await audit('Outils supplémentaires');
     await tabTo(button('Étincelle 5'), true); await page.keyboard.press('Enter');
     assert.equal(await button('Autres outils : Étincelle sélectionné').getAttribute('aria-expanded'), 'false');
+    await activate(button('Réglages'));
+    await audit('Réglages simples');
+    const simple = page.getByRole('slider', { name: 'Taille', exact: true });
+    await tabTo(simple);
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await simple.getAttribute('aria-valuetext'), '+1\u00a0%');
+    await page.keyboard.press('Escape');
+    assert.ok(await button('Réglages').evaluate((el) => el === document.activeElement));
+    check('Réglages simples : curseur au clavier, valeur annoncée, Échap et retour du focus');
     await openExpert();
     await audit('Expert');
     assert.ok(await page.locator('#expert-drawer').evaluate((el) => el.contains(document.activeElement)));
@@ -199,6 +218,7 @@ try {
     await activate(button('Expert')); await activate(button('Fermer les réglages Expert'));
     assert.ok(await button('Expert').evaluate((el) => el === document.activeElement));
     check('Expert : groupes, réglages, confinement, Échap et retour du focus (deux fermetures)');
+    await page.keyboard.press('Escape');
     await activate(button('Aide clavier'));
     await audit('Aide');
     await activate(button('Raccourcis à une touche'));
@@ -267,6 +287,7 @@ try {
     await page.keyboard.press('Escape');
     assert.ok(await button('Partager').evaluate((el) => el === document.activeElement));
     check('Partager : copie, champ de secours sélectionné, Échap et retour du focus');
+    await activate(recipeTrigger);
     await activate(button('Scènes')); await audit('Catalogue scènes');
     await tabTo(page.locator('.scene-link').first()); await page.keyboard.press('Enter'); await ready();
     assert.equal(await page.locator('.scene-link[aria-current="page"]').count(), 1);
@@ -286,6 +307,7 @@ try {
     const desktop = page; page = mobile;
     await audit('Pointeur grossier 390 px', 44);
     await page.screenshot({ path: resolve(out, 'grossier-defaut.png') });
+    await activate(button('Réglages')); await audit('Réglages simples pointeur grossier', 44);
     await openExpert(); await audit('Expert pointeur grossier', 44);
     await page.screenshot({ path: resolve(out, 'grossier-expert.png') });
     check('Cibles 44 px sur pointeur grossier émulé, studio et Expert');
@@ -306,6 +328,7 @@ try {
     const fallbackPage = await refused.newPage(); await fallbackPage.goto(`${base}?preset=torche&tier=S`);
     await fallbackPage.waitForFunction(() => document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 120000 });
     const studioPage = page; page = fallbackPage;
+    await activate(button('Réglages'));
     await activate(button('Expert'));
     await page.getByText('Réglages indisponibles.', { exact: true }).waitFor();
     assert.equal(await page.locator('#expert-drawer').evaluate((el) => el.matches('dialog:modal')), true);

@@ -4,6 +4,15 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_COMBUSTION,
   FUEL_MAX,
+  SOOT_MAX,
+  TSL_ONLY_COMBUSTION_KEYS,
+  clampDeficit,
+  deficitAfterStep,
+  enteredFromOutside,
+  frozenCombustionParams,
+  oxygenModelActive,
+  sampleDeficit,
+  transportDeficit,
   HEAT_MAX,
   expansionSource,
   integrateParcel,
@@ -21,12 +30,83 @@ import {
   coarseSweepsFor,
 } from '../src/core/sim/multigrid.ts';
 import { GRID_TIERS, GRID_TIER_DIMS, createGridSpec, estimateSolverBytes } from '../src/core/sim/gridSpec.ts';
-import { MAX_BRUSHES, BRUSH_VEC4_COUNT, brushWeight, createBrush, estimateBrushPower, packBrushes } from '../src/core/sim/emitters.ts';
-import { rasterizeSolids } from '../src/core/sim/solids.ts';
+import { MAX_BRUSHES, BRUSH_VEC4_COUNT, FUEL_NOISE_SCALE, brushWeight, createBrush, estimateBrushPower, fuelBrushWeight, fuelProfileNoise, packBrushes } from '../src/core/sim/emitters.ts';
+import { rasterizeCombustible, rasterizeSolids } from '../src/core/sim/solids.ts';
+import {
+  CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, conductionWeight, heatWood, injectWoodCpu, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf, woodInjection,
+} from '../src/core/sim/solidFuel.ts';
+import { brushSignedDistance as solidDistance, createBrush as solidProbe } from '../src/core/sim/emitters.ts';
+import {
+  COLLAPSE_FALL_SECONDS, MAX_COLLAPSE_GROUPS, buildCollapseLayout, debrisHeat, decideCollapse, effectiveSolid, emptyGroupStates, fallProgress, supportSums,
+} from '../src/core/sim/collapse.ts';
+import { DEFAULT_FLOW, FlameSolver } from '../src/core/sim/FlameSolver.ts';
+import {
+  VISCOSITY_DIFFUSION_CAP, confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight,
+} from '../src/core/sim/stabilizers.ts';
 import { DEFAULT_RENDER, blueIntensity, emissionIntensity, sampleEmission } from '../src/core/render/flameShading.ts';
 import { PRESETS } from '../src/core/presets.ts';
-import { createNoiseVolumeData } from '../src/core/noise.ts';
+import { createNoiseVolumeData, NOISE_SIZE } from '../src/core/noise.ts';
 import { TOOLS, createToolBrushes } from '../src/core/tools.ts';
+import { movingCoverage, movingDistance, movingDragWeight, movingVelocity, movingWallComponent, validateMovingObstacle } from '../src/core/sim/movingObstacle.ts';
+import { createPaddleMotion, stepPaddle } from '../src/palette/motion.ts';
+
+// C74: analytic moving wall, rejection, rotation, switch-off and bounded pointer motion.
+{
+  const h = 0.025;
+  const body = { center: [0, 1, 0], halfSize: [0.32, 0.045, 0.22], angle: 0, velocity: [0.4, 0.1, 0], angularVelocity: 1 };
+  validateMovingObstacle(body, h);
+  assert.ok(movingDistance(body, [0, 1, 0]) < 0);
+  assert.equal(movingCoverage(body, [0.4, 1, 0], h, true), 0);
+  assert.equal(movingCoverage(body, [0, 1.03, 0], h, true), 1);
+  assert.equal(movingCoverage({ ...body, angle: Math.PI / 2 }, [0, 1.25, 0], h, true), 1);
+  assert.equal(movingCoverage({ ...body, angle: Math.PI / 2 }, [0.25, 1, 0], h, true), 0);
+  assert.equal(movingCoverage(null, [0, 1, 0], h, true), 0);
+  assert.equal(movingCoverage(body, [0.32, 1, 0], h * 8, false), 0.5);
+  movingVelocity(body, [0.2, 1.1, 0]).forEach((v, i) => assert.ok(Math.abs(v - [0.3, 0.3, 0][i]) < 1e-12));
+  assert.deepEqual(movingVelocity(null, [1, 1, 1]), [0, 0, 0]);
+  const a = movingDragWeight(body, [0, 1.06, 0], h, 1 / 60);
+  assert.ok(a > 0 && a < 1);
+  assert.equal(movingDragWeight(body, [0, 2, 0], h, 1 / 60), 0);
+  assert.equal(movingDragWeight(null, [0, 1, 0], h, 1 / 60), 0);
+  assert.equal(movingWallComponent(3, 0.4, 1), 0.4);
+  assert.equal(movingWallComponent(-3, 0.4, 1), -3);
+  assert.equal(movingWallComponent(-3, -0.4, -1), -0.4);
+  for (const patch of [{ angle: NaN }, { velocity: [10, 0, 0] }, { center: [Infinity, 0, 0] }, { halfSize: [1, 0, 1] }, { angularVelocity: 3 }]) {
+    assert.throws(() => validateMovingObstacle({ ...body, ...patch }, h), RangeError);
+  }
+  const state = createPaddleMotion();
+  state.target = [-1e6, 1e6, 1e6]; state.targetAngle = 100;
+  for (let i = 0; i < 360; i++) {
+    const previous = [...state.center], angle = state.angle;
+    stepPaddle(state, 1 / 60, h);
+    const surfaceTravel = Math.hypot(...state.center.map((v, j) => v - previous[j])) + Math.abs(state.angle - angle) * Math.hypot(...state.halfSize);
+    assert.ok(surfaceTravel <= 0.8 * h + 1e-10, 'pointer teleport bounded per step');
+    validateMovingObstacle(state, h);
+  }
+  assert.deepEqual(state.center, [-0.57, 1.7, 0.55]);
+  assert.deepEqual(state.velocity, [0, 0, 0]);
+  assert.equal(state.angularVelocity, 0);
+  assert.throws(() => stepPaddle(state, 0, h), RangeError);
+  assert.throws(() => stepPaddle({ ...state, target: [NaN, 0, 0] }, 1 / 60, h), RangeError);
+
+  // The same analytic level occupancies feed the existing CPU pressure mirror.
+  // A tilted paddle must still converge, including when it moves between solves.
+  for (const angle of [0, 0.6]) {
+    const levels = createCpuHierarchy([16, 32, 16]);
+    const box = { ...body, center: [0.4, 0.8, 0.4], halfSize: [0.2, 0.05, 0.18], angle };
+    for (const { level, solid, rhs } of levels) {
+      const spacing = 0.05 * level.spacingScale, [nx, ny, nz] = level.dims;
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+        const i = x + nx * (y + ny * z);
+        solid[i] = movingCoverage(box, [(x + 0.5) * spacing, (y + 0.5) * spacing, (z + 0.5) * spacing], spacing, level.spacingScale === 1);
+        rhs[i] = solid[i] < 0.999 ? Math.sin(x + 2 * y + 3 * z) : 0;
+      }
+    }
+    const flags = { topOpen: 1, sidesOpen: 1 }, before = residualRms(levels, 0.05, flags);
+    for (let i = 0; i < 6; i++) vCycleCpu(levels, 0.05, flags);
+    assert.ok(residualRms(levels, 0.05, flags) < before * 0.1, 'pressure converges around analytic paddle');
+  }
+}
 
 const dt = 1 / 60;
 const p = DEFAULT_COMBUSTION;
@@ -94,6 +174,59 @@ const p = DEFAULT_COMBUSTION;
   const lean = reactCell({ fuel: 0, heat: 2, soot: 1, reaction: 0 }, { ...p, burnRate: 0, sootDissipation: 0 }, dt);
   assert.ok(Math.abs(rich.soot - 1) < 1e-9, 'fuel-rich hot soot survives');
   assert.ok(lean.soot < 0.99, 'fuel-lean hot soot oxidises');
+}
+
+// C80 : profil horizontal, bruit filtré et injection avant les deux combustions.
+{
+  const box = createBrush('nappe', {
+    shape: 'box', a: [0, 0, 0], b: [0.45, 0.015, 0.45], radius: 0.02, softness: 0.06,
+  });
+  const profiled = { ...box, fuelEdgeNoise: 0.14, fuelFalloff: 0.15 };
+  const noise = createNoiseVolumeData();
+  const center = [0, 0, 0], edge = [0.47, 0, 0], outside = [1, 0, 0];
+  const n = fuelProfileNoise(noise, NOISE_SIZE, edge);
+  assert.ok(n > 0 && n < 1);
+  assert.equal(n, fuelProfileNoise(createNoiseVolumeData(), NOISE_SIZE, edge));
+  assert.ok(Math.abs(n - fuelProfileNoise(noise, NOISE_SIZE, [edge[0] - 1 / FUEL_NOISE_SCALE, 0, 0])) < 1e-12);
+  const texel = [1, 2, 3];
+  const texelCenter = texel.map((v) => (v + 0.5) / (FUEL_NOISE_SCALE * NOISE_SIZE));
+  assert.ok(Math.abs(fuelProfileNoise(noise, NOISE_SIZE, texelCenter) -
+    noise[4 * (1 + NOISE_SIZE * (2 + NOISE_SIZE * 3)) + 3] / 255) < 1e-12);
+  assert.equal(fuelBrushWeight(profiled, center, n), 1);
+  assert.equal(fuelBrushWeight(profiled, [0, 0.01, 0], n), brushWeight(box, [0, 0.01, 0]));
+  assert.equal(fuelBrushWeight(profiled, outside, n), 0);
+  assert.equal(fuelBrushWeight({ ...profiled, kind: 'quench' }, center, n), 0);
+  assert.equal(fuelBrushWeight({ ...profiled, enabled: false }, center, n), 0);
+  const noiseOnly = { ...profiled, fuelFalloff: 0 };
+  const zero = fuelBrushWeight({ ...noiseOnly, fuelEdgeNoise: 0 }, edge, 0.8);
+  const epsilon = fuelBrushWeight({ ...noiseOnly, fuelEdgeNoise: 1e-6 }, edge, 0.8);
+  const nominal = fuelBrushWeight(noiseOnly, edge, 0.8);
+  assert.ok(Math.abs(zero - 0.5) < 1e-12);
+  assert.ok(Math.abs(epsilon - zero) < 3e-5);
+  assert.ok(nominal < epsilon);
+  const gradientOnly = { ...profiled, fuelEdgeNoise: 0 };
+  assert.ok(fuelBrushWeight(noiseOnly, edge, 0.3) > fuelBrushWeight(noiseOnly, edge, 0.6));
+  assert.equal(fuelBrushWeight(gradientOnly, edge, 0), fuelBrushWeight(gradientOnly, edge, 1));
+  assert.ok(fuelBrushWeight(gradientOnly, edge, 0) < brushWeight(box, edge));
+  for (const shape of ['sphere', 'capsule']) {
+    const radial = { ...profiled, shape, radius: 0.2, b: [0, 1, 0] };
+    assert.equal(fuelBrushWeight(radial, center, n), 1);
+    assert.ok(fuelBrushWeight(radial, [0.16, 0, 0], n) < brushWeight(radial, [0.16, 0, 0]));
+    assert.equal(fuelBrushWeight(radial, outside, n), 0);
+  }
+  assert.deepEqual(packBrushes([box], dt), packBrushes([profiled], dt));
+  for (const oxygenDemand of [0, 2]) {
+    const params = { ...DEFAULT_COMBUSTION, oxygenDemand };
+    const heat = 1.5;
+    const fuel = box.fuelRate * dt * brushWeight(box, edge);
+    const weight = fuelBrushWeight(profiled, edge, 0.65);
+    assert.equal(fuelBrushWeight({ ...profiled, fuelEdgeNoise: 0, fuelFalloff: 0 }, edge, n), brushWeight(box, edge));
+    assert.equal(brushWeight(profiled, edge), brushWeight(box, edge));
+    assert.ok(weight < brushWeight(box, edge));
+    const before = reactCell({ fuel, heat, soot: 0, reaction: 0 }, params, dt, 0);
+    const after = reactCell({ fuel: box.fuelRate * dt * weight, heat, soot: 0, reaction: 0 }, params, dt, 0);
+    assert.ok(after.reaction < before.reaction);
+  }
 }
 
 // --- brushes, solids, shading, presets, noise ----------------------------------
@@ -228,6 +361,440 @@ for (const [label, dims, flags, solid] of [
   console.log(`${label}: residual ${result.r0.toExponential(2)} → ${result.final.toExponential(2)}, factors ${result.factors.map((f) => f.toFixed(3)).join(' ')}`);
   assert.ok(worst < 0.35, `${label}: V-cycle convergence factor ${worst.toFixed(3)} must stay < 0.35`);
   assert.ok(result.final < result.r0 * 1e-2, `${label}: two orders of magnitude in six cycles`);
+}
+
+// C48 stabilizers: neutral defaults, gate pieces, capped viscosity, step-independent sponges.
+{
+  const neutral = { ...DEFAULT_FLOW };
+  assert.equal(confinementGateActive(neutral), false);
+  for (const heat of [0, 0.5, 3]) assert.equal(confinementGate(heat, 1, 0, neutral), 1);
+  assert.equal(viscosityWeight(2, neutral, 1 / 60, 0.01), 0);
+  const gated = { ...neutral, confinementHeatMin: 0.3, confinementHeatMax: 1.2, confinementSourceCut: 1, confinementFloor: 0.05 };
+  assert.equal(confinementGateActive(gated), true);
+  assert.equal(confinementGate(0.2, 0, 1, gated), 0, 'below the heat band');
+  assert.equal(confinementGate(2, 0, 1, gated), 1, 'above the band, away from sources and floor');
+  assert.equal(confinementGate(2, 1, 1, gated), 0, 'cut at a full fuel source');
+  assert.equal(confinementGate(2, 0, 0, gated), 0, 'cut at the floor');
+  assert.ok(Math.abs(confinementGate(0.75, 0.5, 0.025, gated) - 0.5 * 0.5 * 0.5) < 1e-12, 'mid-band, half source, mid-ramp');
+  assert.equal(confinementGate(2, 0, 1, { ...neutral, confinementHeatMin: 1, confinementHeatMax: 1 }), 1, 'empty band is inactive');
+  const viscous = { ...neutral, viscosity: 2e-4, viscosityHeat: 2 };
+  assert.ok(Math.abs(viscosityWeight(1, viscous, 1 / 60, 0.0225) - 2e-4 * 3 / 60 / 0.0225 ** 2) < 1e-15);
+  assert.equal(viscosityWeight(-5, viscous, 1 / 60, 0.0225), viscosityWeight(0, viscous, 1 / 60, 0.0225), 'negative heat clamps');
+  assert.equal(viscosityWeight(4, { ...viscous, viscosity: 1 }, 1, 0.01), VISCOSITY_DIFFUSION_CAP);
+  assert.ok(VISCOSITY_DIFFUSION_CAP < 1 / 6, 'explicit 3D diffusion stability');
+  assert.equal(spongeRamp(0, 5), 1); assert.equal(spongeRamp(5, 5), 0); assert.equal(spongeRamp(1, 0), 0);
+  // Two half steps equal one full step: the relaxation is a per-second rate.
+  assert.ok(Math.abs(spongeFactor(6, 0.7, 1 / 120) ** 2 - spongeFactor(6, 0.7, 1 / 60)) < 1e-15);
+  assert.equal(spongeFactor(0, 1, 1 / 60), 1);
+  assert.equal(sideDistance([0, 3, 4], [8, 16, 8]), 0.5); assert.equal(sideDistance([3, 0, 4], [8, 16, 8]), 3.5);
+  assert.equal(topDistance([1, 15, 1], [8, 16, 8]), 0.5);
+}
+
+// --- C52 solid fuel ---------------------------------------------------------
+{
+  // Bounds-culled rasterisation equals the exhaustive one, bit for bit.
+  const exhaustive = (grid, solids) => {
+    const [nx, ny, nz] = grid.dims, h = grid.cellSize, out = new Uint8Array(grid.cellCount);
+    const probes = solids.map((solid, i) => solidProbe(`s-${i}`, { ...solid, softness: h }));
+    for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+      const p = [-grid.worldSize[0] / 2 + (x + 0.5) * h, (y + 0.5) * h, -grid.worldSize[2] / 2 + (z + 0.5) * h];
+      let d = Infinity; for (const probe of probes) d = Math.min(d, solidDistance(probe, p));
+      out[x + nx * (y + ny * z)] = Math.round(Math.min(1, Math.max(0, 0.5 - d / h)) * 255);
+    }
+    return out;
+  };
+  for (const preset of PRESETS.filter((p) => p.solids.length > 0)) {
+    const grid = createGridSpec('S', preset.worldHeight, preset.aspect);
+    assert.deepEqual(rasterizeSolids(grid, [0, 0, 0], preset.solids), exhaustive(grid, preset.solids), `${preset.id}: culled rasterisation`);
+  }
+}
+{
+  const cabin = PRESETS.find((p) => p.id === 'cabane');
+  assert.ok(cabin && cabin.solidFuel, 'cabane recipe with solid fuel');
+  assert.ok(cabin.solids.length <= 64, 'at most 64 cabin shapes');
+  assert.ok(cabin.solids.some((s) => !s.combustible), 'non-combustible stone base');
+  for (const preset of PRESETS) if (preset.id !== 'cabane') assert.ok(!preset.solidFuel && preset.solids.every((s) => !s.combustible), `${preset.id} has no wood`);
+  for (const tier of GRID_TIERS) {
+    const grid = createGridSpec(tier, cabin.worldHeight, cabin.aspect);
+    const all = rasterizeSolids(grid, [0, 0, 0], cabin.solids);
+    const wood = rasterizeCombustible(grid, [0, 0, 0], cabin.solids);
+    for (let i = 0; i < wood.length; i += 1) assert.ok(wood[i] <= all[i], 'wood ⊂ solids');
+    const box = woodBoxOf(grid.dims, wood);
+    assert.ok(box, `${tier}: wood box`);
+    for (let a = 0; a < 3; a += 1) assert.ok(box.offset[a] >= 0 && box.offset[a] + box.dims[a] <= grid.dims[a]);
+    let woodCells = 0; for (const v of wood) if (v > 127) woodCells += 1;
+    let boxCells = 0; for (const v of box.occupancy) if (v > 127) boxCells += 1;
+    assert.equal(boxCells, woodCells, `${tier}: every wood cell inside the box`);
+    // Everything inside the domain, below the lid.
+    assert.ok(cabin.solids.every((s) => Math.max(Math.abs(s.a[0]), Math.abs(s.b[0])) + s.radius < grid.worldSize[0] / 2), `${tier}: cabin fits the domain width`);
+  }
+  assert.equal(woodBoxOf([4, 4, 4], new Uint8Array(64)), null, 'no wood, no box');
+  const single = new Uint8Array(64); single[0] = 255;
+  assert.deepEqual(woodBoxOf([4, 4, 4], single), { offset: [0, 0, 0], dims: [2, 2, 2], occupancy: new Uint8Array([255, 0, 0, 0, 0, 0, 0, 0]) }, 'grown by one, clamped');
+}
+{
+  const q = DEFAULT_SOLID_FUEL, h = 0.0268;
+  // Heating: toward 1 next to hot gas, cooling next to cold gas, bounded, finite.
+  assert.ok(heatWood(0.2, 1.2, 0, 1, q, dt, h) > 0.2);
+  assert.ok(heatWood(0.6, 0, 0, 1, q, dt, h) < 0.6);
+  assert.equal(heatWood(1, 4, 0, 1, q, dt, h), 1);
+  assert.equal(heatWood(0, 0, -5, 1, q, dt, h), 0);
+  assert.ok(heatWood(0.8, 1.2, 0, Math.exp(-8 * dt), q, dt, h) < heatWood(0.8, 1.2, 0, 1, q, dt, h), 'water cools wood');
+  for (const v of [heatWood(0.5, Infinity, 0, 1, q, dt, h), heatWood(0.5, 1e9, 1e9, 1, q, 1, 1e-6)]) assert.ok(Number.isFinite(v) && v >= 0 && v <= 1);
+  assert.equal(conductionWeight({ ...q, conduction: 10 }, dt, h), CONDUCTION_DIFFUSION_CAP);
+  assert.equal(conductionWeight({ ...q, conduction: -1 }, dt, h), 0);
+  // Pyrolysis: nothing without an open face or below the onset; never below zero; char monotone.
+  assert.deepEqual(pyrolyseWood(1, 1, 0.2, 0, q, dt), { wood: 1, theta: 1, emission: 0, char: Math.min(1, 0.2 + q.charRate * dt) });
+  assert.equal(pyrolyseWood(1, q.pyrolysisOnset, 0, 3, q, dt).emission, 0);
+  const burning = pyrolyseWood(1, 1, 0, 4, q, dt);
+  assert.ok(burning.wood < 1 && burning.emission > 0);
+  assert.ok(Math.abs(burning.emission * 4 * dt - (1 - burning.wood)) < 1e-12, 'emission per face × faces × dt = released wood');
+  assert.ok(pyrolyseWood(1e-9, 1, 0, 1, q, 10).wood >= 0);
+  assert.equal(pyrolyseWood(0.5, 1, 1, 2, q, dt).char, 1);
+  const injection = woodInjection(q.emberRate, q, dt);
+  assert.equal(injection.fuel, q.fuelYield * q.emberRate * dt);
+  assert.equal(injection.emberHeat, q.emberHeat);
+  assert.equal(woodInjection(0, q, dt).emberHeat, 0);
+}
+{
+  // CPU mirror on a wall: a wood column (stone behind), lit at its foot,
+  // with a crude upward gas transport standing in for the plume.
+  const run = (water) => {
+    const dims = [5, 20, 5], [nx, ny, nz] = dims, h = 0.03;
+    const idx = (x, y, z) => x + nx * (y + ny * z);
+    const solid = new Uint8Array(nx * ny * nz), wood = new Uint8Array(nx * ny * nz);
+    for (let y = 0; y < 16; y += 1) { solid[idx(2, y, 2)] = 1; wood[idx(2, y, 2)] = 255; solid[idx(2, y, 1)] = 1; }
+    const box = woodBoxOf(dims, wood);
+    const params = { ...DEFAULT_SOLID_FUEL };
+    const domain = { dims, h, solid, heat: new Float32Array(nx * ny * nz), fuel: new Float32Array(nx * ny * nz), box, wood: resetWood(box, params) };
+    const soot = new Float32Array(nx * ny * nz);
+    const at = (y) => ((2 - box.offset[0]) + box.dims[0] * ((y - box.offset[1]) + box.dims[1] * (2 - box.offset[2]))) * 4;
+    const stoneEmission = () => domain.wood[((2 - box.offset[0]) + box.dims[0] * ((5 - box.offset[1]) + box.dims[1] * (1 - box.offset[2]))) * 4 + 2];
+    const initial = domain.wood.slice();
+    const ignited = new Array(16).fill(Infinity);
+    let injected = 0, char = 0, stone = 0;
+    for (let step = 0; step < 60 * 120; step += 1) {
+      const t = step * dt;
+      if (t < 4) domain.heat[idx(2, 0, 3)] = 1.2;
+      stepWoodCpu(domain, params, dt, water && t > 3 ? () => Math.exp(-8 * dt) : () => 1);
+      injected += injectWoodCpu(domain, params, dt);
+      for (let i = 0; i < domain.heat.length; i += 1) {
+        if (solid[i]) continue;
+        const r = reactCell({ fuel: domain.fuel[i], heat: domain.heat[i], soot: soot[i], reaction: 0 }, p, dt);
+        domain.fuel[i] = r.fuel; domain.heat[i] = r.heat; soot[i] = r.soot;
+      }
+      const k = Math.min(1, 0.5 * dt / h);
+      for (let y = ny - 1; y > 0; y -= 1) for (let z = 0; z < nz; z += 1) for (let x = 0; x < nx; x += 1) {
+        const i = idx(x, y, z), j = idx(x, y - 1, z);
+        if (solid[i] || solid[j]) continue;
+        domain.heat[i] += k * (domain.heat[j] - domain.heat[i]);
+        domain.fuel[i] += k * (domain.fuel[j] - domain.fuel[i]);
+      }
+      for (let y = 0; y < 16; y += 1) if (ignited[y] === Infinity && domain.wood[at(y) + 1] >= params.pyrolysisOnset) ignited[y] = t;
+      // Char never decreases.
+      let total = 0; for (let y = 0; y < 16; y += 1) total += domain.wood[at(y) + 3];
+      assert.ok(total >= char - 1e-6); char = total;
+      stone = Math.max(stone, stoneEmission());
+      if (step % 600 === 0) for (const v of domain.wood) assert.ok(Number.isFinite(v));
+    }
+    let w0 = 0, w1 = 0; for (let i = 0; i < initial.length; i += 4) { w0 += initial[i]; w1 += domain.wood[i]; }
+    return { ignited, injected, w0, w1, stone, domain, params, box };
+  };
+  const dry = run(false);
+  assert.ok(dry.ignited.every(Number.isFinite), 'the front climbs the whole wall');
+  for (let y = 1; y < 16; y += 1) assert.ok(dry.ignited[y] >= dry.ignited[y - 1], 'monotone ignition front');
+  assert.ok(dry.ignited[15] > dry.ignited[0] + 1, 'the front takes time to climb');
+  assert.equal(dry.stone, 0, 'stone never emits');
+  assert.ok(dry.injected <= DEFAULT_SOLID_FUEL.fuelYield * dry.w0 * (1 + 1e-5), 'fuel bounded by the initial wood');
+  assert.ok(Math.abs(dry.injected - DEFAULT_SOLID_FUEL.fuelYield * (dry.w0 - dry.w1)) <= 1e-4 * DEFAULT_SOLID_FUEL.fuelYield * dry.w0, 'released wood becomes fuel');
+  assert.ok(dry.w1 < 0.5 * dry.w0, 'the wall burns down');
+  const wet = run(true);
+  assert.ok(wet.w1 > 0.9 * wet.w0, 'water stops the fire');
+  assert.ok(wet.ignited.some((t) => t === Infinity), 'water stops the front');
+  // reset() mirror is exact.
+  assert.deepEqual(resetWood(dry.box, dry.params, dry.domain.wood), resetWood(dry.box, dry.params));
+}
+
+// --- C53 erosion and collapses ----------------------------------------------
+{
+  // Two posts hold a beam; a log lies latent on the floor as its debris.
+  const grid = { tier: 'S', dims: [16, 24, 8], cellSize: 0.03, worldSize: [0.48, 0.72, 0.24], cellCount: 16 * 24 * 8 };
+  const wood = (a, b, tag, radius = 0.04) => ({ shape: 'capsule', a, b, radius, combustible: true, tag });
+  const solids = [wood([-0.15, 0.05, 0], [-0.15, 0.45, 0], 'post'), wood([0.15, 0.05, 0], [0.15, 0.45, 0], 'post'), wood([-0.18, 0.52, 0], [0.18, 0.52, 0], 'beam')];
+  const group = { id: 'poutre', members: ['beam'], supports: ['post'], threshold: 0.35, pivot: [0, 0.52, 0], axis: [0, 0, 1], angle: 0, drop: 0.4,
+    debris: [wood([-0.15, 0.05, 0.06], [0.15, 0.05, 0.06], undefined, 0.035)] };
+  const layout = buildCollapseLayout(grid, solids, [group], 1);
+  assert.ok(layout && layout.groupCount === 1);
+  const { box, groups } = layout;
+  const cells = box.occupancy.length;
+  let members = 0, supports = 0, debris = 0;
+  for (let i = 0; i < cells; i += 1) { if (groups[i * 4] === 1) members++; if (groups[i * 4 + 1] & 1) supports++; if (groups[i * 4 + 2] === 1) debris++; }
+  assert.ok(members > 0 && supports > 0 && debris > 0, 'members, supports and debris rasterised');
+  assert.ok(layout.initialSupport[0] > 0 && layout.initialSupport[1] === 0);
+  assert.throws(() => buildCollapseLayout(grid, solids, Array.from({ length: MAX_COLLAPSE_GROUPS + 1 }, () => group), 1));
+  // Initial effective solid: the occupancy, debris latent.
+  const w0 = new Float32Array(cells * 4);
+  for (let i = 0; i < cells; i += 1) if (box.occupancy[i] > 127) w0[i * 4] = box.occupancy[i] / 255;
+  let states = emptyGroupStates();
+  const initial = effectiveSolid(grid.dims, layout, w0, states, 0.02);
+  for (let i = 0; i < initial.length; i += 1) assert.equal(initial[i], Math.fround(layout.occupancy[i] / 255));
+  // Supports at 50 %: holds; at 30 %: falls once, at that time, and stays down.
+  const scaled = (k) => { const w = w0.slice(); for (let i = 0; i < cells; i += 1) if ((groups[i * 4 + 1] & 1) !== 0) w[i * 4] *= k; return w; };
+  const sum = (w) => supportSums(w, 4, box, groups, () => true);
+  states = decideCollapse(states, sum(scaled(0.5)), layout, [group], 10);
+  assert.equal(states[0].collapsed, 0);
+  states = decideCollapse(states, sum(scaled(0.3)), layout, [group], 11);
+  assert.deepEqual(states[0], { collapsed: 1, time: 11 });
+  states = decideCollapse(states, sum(w0), layout, [group], 12);
+  assert.deepEqual(states[0], { collapsed: 1, time: 11 }, 'monotone: a fallen group never rises');
+  for (let g = 1; g < MAX_COLLAPSE_GROUPS; g += 1) assert.equal(states[g].collapsed, 0, 'groups without supports never fall');
+  // After the fall: the beam leaves the solid, the debris enters it.
+  const fallen = effectiveSolid(grid.dims, layout, w0, states, 0.02);
+  const [nx, ny] = grid.dims;
+  for (let b = 0; b < cells; b += 1) {
+    const x = b % box.dims[0] + box.offset[0], y = Math.floor(b / box.dims[0]) % box.dims[1] + box.offset[1], z = Math.floor(b / (box.dims[0] * box.dims[1])) + box.offset[2];
+    const g = x + nx * (y + ny * z);
+    if (groups[b * 4] === 1) assert.equal(fallen[g], 0);
+    if (groups[b * 4 + 2] === 1) assert.ok(fallen[g] > 0.5);
+  }
+  // Erosion: a spent wood cell leaves the solid; stone (non-wood) never does.
+  const spent = w0.slice();
+  const post = [...Array(cells).keys()].find((i) => (groups[i * 4 + 1] & 1) && box.occupancy[i] > 127);
+  spent[post * 4] = 0.01;
+  const eroded = effectiveSolid(grid.dims, layout, spent, emptyGroupStates(), 0.02);
+  assert.equal(eroded.reduce((n, v, i) => n + (v !== initial[i] ? 1 : 0), 0), 1, 'exactly the spent cell erodes');
+  // Reset restores the initial solid.
+  assert.deepEqual(effectiveSolid(grid.dims, layout, w0, emptyGroupStates(), 0.02), initial);
+  // Fall progress and debris heat.
+  assert.equal(fallProgress(11, states[0]), 0);
+  assert.equal(fallProgress(11 + COLLAPSE_FALL_SECONDS, states[0]), 1);
+  assert.equal(fallProgress(20, { collapsed: 0, time: 0 }), 0);
+  assert.equal(debrisHeat(11, 11, 12), 1);
+  assert.ok(debrisHeat(23, 11, 12) < 0.37 && debrisHeat(23, 11, 12) > 0.36);
+}
+{
+  // Mirror: a wood wall burns and hollows; eroded cells leave the solid at
+  // ticks, which opens new faces deeper in the wood. Debris of a fallen group
+  // keeps a heat floor while outside the solid, and never emits.
+  const dims = [5, 20, 6], [nx, ny, nz] = dims, h = 0.03;
+  const idx = (x, y, z) => x + nx * (y + ny * z);
+  const occupancy = new Uint8Array(nx * ny * nz), wood = new Uint8Array(nx * ny * nz);
+  for (let y = 0; y < 14; y += 1) for (const z of [2, 3]) { occupancy[idx(2, y, z)] = 255; wood[idx(2, y, z)] = 255; }
+  const box = woodBoxOf(dims, wood);
+  const layout = { occupancy, box, groups: new Uint8Array(box.occupancy.length * 4), initialSupport: new Float32Array(MAX_COLLAPSE_GROUPS), groupCount: 0 };
+  const params = { ...DEFAULT_SOLID_FUEL };
+  const solid = new Uint8Array(nx * ny * nz);
+  const domain = { dims, h, solid, heat: new Float32Array(nx * ny * nz), fuel: new Float32Array(nx * ny * nz), box, wood: resetWood(box, params) };
+  const w0 = domain.wood.reduce((s, v, i) => (i % 4 === 0 ? s + v : s), 0);
+  const tick = () => { const e = effectiveSolid(dims, layout, domain.wood, emptyGroupStates(), params.erosionThreshold); for (let i = 0; i < e.length; i += 1) solid[i] = e[i] > 0.5 ? 1 : 0; };
+  tick();
+  const soot = new Float32Array(nx * ny * nz);
+  const context = { time: 0, debrisFall: () => -1 };
+  let injected = 0, erodedBefore = 0, innerEmitted = false;
+  const erodedCount = () => { let n = 0; for (let i = 0; i < solid.length; i += 1) if (wood[i] && !solid[i]) n++; return n; };
+  for (let step = 0; step < 60 * 400; step += 1) {
+    const t = step * dt;
+    context.time = t;
+    if (step > 0 && step % Math.round(params.erosionInterval / dt) === 0) {
+      tick();
+      const n = erodedCount();
+      assert.ok(n >= erodedBefore, 'erosion is monotone');
+      erodedBefore = n;
+    }
+    if (t < 4) domain.heat[idx(2, 0, 4)] = 1.2;
+    stepWoodCpu(domain, params, dt, () => 1, context);
+    injected += injectWoodCpu(domain, params, dt);
+    // The back column (z = 2) only opens once the front one (z = 3) erodes.
+    const back = ((2 - box.offset[0]) + box.dims[0] * ((6 - box.offset[1]) + box.dims[1] * (2 - box.offset[2]))) * 4;
+    if (domain.wood[back + 2] > 0 && solid[idx(2, 6, 3)] === 0) innerEmitted = true;
+    for (let i = 0; i < domain.heat.length; i += 1) {
+      if (solid[i]) continue;
+      const r = reactCell({ fuel: domain.fuel[i], heat: domain.heat[i], soot: soot[i], reaction: 0 }, p, dt);
+      domain.fuel[i] = r.fuel; domain.heat[i] = r.heat; soot[i] = r.soot;
+    }
+    const k = Math.min(1, 0.5 * dt / h);
+    for (let y = ny - 1; y > 0; y -= 1) for (let z = 0; z < nz; z += 1) for (let x = 0; x < nx; x += 1) {
+      const i = idx(x, y, z), j = idx(x, y - 1, z);
+      if (solid[i] || solid[j]) continue;
+      domain.heat[i] += k * (domain.heat[j] - domain.heat[i]);
+      domain.fuel[i] += k * (domain.fuel[j] - domain.fuel[i]);
+    }
+  }
+  const w1 = domain.wood.reduce((s, v, i) => (i % 4 === 0 ? s + v : s), 0);
+  assert.ok(erodedBefore > 14, `the wall hollows (${erodedBefore} eroded cells)`);
+  assert.ok(innerEmitted, 'eroded front cells expose the wood behind');
+  assert.ok(injected <= DEFAULT_SOLID_FUEL.fuelYield * w0 * (1 + 1e-5), 'fuel still bounded by the initial wood');
+  assert.ok(Math.abs(injected - DEFAULT_SOLID_FUEL.fuelYield * (w0 - w1)) <= 1e-4 * DEFAULT_SOLID_FUEL.fuelYield * w0);
+  // Debris outside the solid: heat floor, no emission; spent cells keep their char.
+  const latent = { dims: [3, 3, 3], h, solid: new Uint8Array(27), heat: new Float32Array(27), fuel: new Float32Array(27),
+    box: { offset: [0, 0, 0], dims: [3, 3, 3], occupancy: Uint8Array.from({ length: 27 }, (_, i) => (i === 13 ? 255 : 0)) }, wood: new Float32Array(27 * 4) };
+  latent.wood[13 * 4] = 1; latent.wood[13 * 4 + 3] = 0.4;
+  stepWoodCpu(latent, params, dt, () => 1, { time: 15, debrisFall: () => 11 });
+  assert.ok(Math.abs(latent.wood[13 * 4 + 1] - debrisHeat(15, 11, params.debrisCooling)) < 1e-6);
+  assert.deepEqual([latent.wood[13 * 4], latent.wood[13 * 4 + 2], latent.wood[13 * 4 + 3]], [1, 0, Math.fround(0.4)]);
+}
+
+{
+  // C81 variant choice in TypeScript: same dispatch count, the historic passes while q = 0,
+  // the oxygen variants (built once) while q > 0, and back again (0 → positive → 0).
+  for (const maccormack of [true, false]) {
+    const batches = [];
+    const renderer = { compute: (batch) => batches.push([...batch]) };
+    const grid = createGridSpec('S', 1, [1, 2, 1]);
+    const solver = new FlameSolver({ renderer, grid, maccormack });
+    const names = (batch) => batch.map((pass) => pass.name);
+    solver.step(dt); solver.step(dt);
+    const historic = names(batches[1]);
+    assert.ok(!historic.some((name) => name.endsWith('-o2')));
+    solver.setCombustion({ oxygenDemand: 2, sootFormation: 5 });
+    solver.step(dt);
+    const oxygen = names(batches[2]);
+    assert.equal(oxygen.length, historic.length, 'same dispatch count');
+    assert.equal(solver.dispatchesPerStep, historic.length);
+    const changed = oxygen.filter((name, i) => name !== historic[i]);
+    assert.deepEqual(changed, maccormack
+      ? ['core/advect-scalars-o2', 'core/maccormack-scalars-o2', 'core/react-c-o2', 'core/advect-velocity-o2', 'core/project-o2']
+      : ['core/advect-scalars-o2', 'core/react-b-o2', 'core/advect-velocity-o2', 'core/project-o2']);
+    solver.step(dt);
+    assert.ok(batches[3].every((pass, i) => pass === batches[2][i]), 'oxygen graphs built once');
+    solver.setCombustion({ oxygenDemand: 0 });
+    solver.step(dt);
+    assert.ok(batches[4].every((pass, i) => pass === batches[1][i]), 'q = 0: the historic graphs, as built');
+    assert.ok(!solver.warmupPasses(dt).some((pass) => pass.name.endsWith('-o2')), 'warmup: historic graphs only while off');
+    solver.setCombustion({ oxygenDemand: 1 });
+    const warm = solver.warmupPasses(dt).map((pass) => pass.name);
+    assert.ok(['core/advect-scalars-o2', 'core/react-b-o2', 'core/react-c-o2', 'core/project-o2'].every((name) => warm.includes(name)), 'warmup compiles the oxygen graphs when on');
+    solver.dispose(); solver.dispose();
+  }
+}
+
+// --- C81 oxygen-limited combustion, rich-zone soot ---------------------------
+{
+  const f16 = Math.f16round;
+  const q = 2.5;
+  const o2 = { ...DEFAULT_COMBUSTION, oxygenDemand: q, sootFormation: 6 };
+  const cells = [[1, 0, 0, 0], [1, 1.5, 0, 0], [2, 3, 0.4, 0], [0, 2, 1, 0], [4, 4, 4, 0], [-1, -2, -3, 0], [1e6, 1e6, 1e6, 0]]
+    .map(([fuel, heat, soot, reaction]) => ({ fuel, heat, soot, reaction }));
+  // Model off: the historic step for any deficit and any formation rate; the frozen projection drops the keys.
+  assert.equal(oxygenModelActive(DEFAULT_COMBUSTION), false);
+  assert.equal(oxygenModelActive(o2), true);
+  assert.deepEqual(Object.keys(frozenCombustionParams(o2)).filter((key) => TSL_ONLY_COMBUSTION_KEYS.includes(key)), []);
+  for (const cell of cells) for (const deficit of [0, 0.5, 1, -3, NaN]) for (const dt of [0, 1 / 60, 0.1]) {
+    const historic = reactCell(cell, frozenCombustionParams(DEFAULT_COMBUSTION), dt);
+    assert.deepEqual(reactCell(cell, { ...DEFAULT_COMBUSTION, sootFormation: 9 }, dt, deficit), historic);
+  }
+  // Astra's case: burnRate 80, upstream deficit 0.9 → the burn never exceeds the parcel's air.
+  {
+    const out = reactCell({ fuel: 2, heat: 2, soot: 0, reaction: 0 }, { ...o2, burnRate: 80 }, dt, 0.9);
+    const burned = out.reaction * dt;
+    assert.ok(burned <= 0.1 / q * (1 + 1e-12), 'burn bounded by the incoming air');
+    assert.ok(Math.abs(burned - 0.1 / q) < 1e-12, 'oxygen-limited here');
+    assert.equal(deficitAfterStep(0.9, out.reaction, q, dt), 1);
+  }
+  // Oxygen consumed = demand × fuel burned, with half-float storage of D and R (RGBA16F) near D = 1.
+  const halfUlp = (x) => { const e = Math.floor(Math.log2(Math.max(Math.abs(x), 2 ** -14))); return 2 ** (e - 10); };
+  for (const transported of [0, 0.3, 0.9, 0.99, 0.999, f16(1 - 2 ** -11), 1]) {
+    for (const fuel of [0.01, 0.3, 2, 4]) for (const burnRate of [5, 14, 80]) {
+      const D = f16(transported);
+      const out = reactCell({ fuel, heat: 1.5, soot: 0, reaction: 0 }, { ...o2, burnRate }, dt, D);
+      const burned = out.reaction * dt;
+      assert.ok(q * burned <= 1 - D + 1e-12, 'never beyond the parcel air');
+      const R = f16(out.reaction);
+      const stored = f16(deficitAfterStep(D, R, q, dt));
+      assert.ok(stored >= 0 && stored <= 1, 'D stays in [0, 1]');
+      const consumed = stored - D;
+      // Equal to q·B up to the half-float rounding of R, of the stored D, or the clamp at 1.
+      const tolerance = q * dt * halfUlp(out.reaction) + halfUlp(D + q * burned) + 1e-9;
+      assert.ok(Math.abs(consumed - Math.min(q * burned, 1 - D)) <= tolerance, `consumed ${consumed} vs q·B ${q * burned} at D ${D}`);
+    }
+  }
+  // D in [0, 1] whatever comes in; soot formed bounded by the fuel; fuel conserved without dissipation.
+  const closed = { ...o2, fuelDissipation: 0, sootDissipation: 0, sootOxidation: 0, sootYield: 1 };
+  for (const cell of cells) for (const deficit of [-1, 0, 0.4, 0.95, 1, 7, NaN, Infinity]) for (const dt of [1 / 240, 1 / 60, 0.5]) {
+    const out = reactCell(cell, closed, dt, deficit);
+    const after = deficitAfterStep(clampDeficit(deficit), out.reaction, q, dt);
+    assert.ok(after >= 0 && after <= 1 && Number.isFinite(after));
+    for (const v of Object.values(out)) assert.ok(Number.isFinite(v) && v >= 0);
+    const fuel = Math.max(0, cell.fuel), soot = Math.max(0, cell.soot);
+    if (fuel < FUEL_MAX && soot + fuel < SOOT_MAX) {
+      const formed = out.soot - soot;
+      assert.ok(formed >= -1e-12 && formed <= fuel - out.reaction * dt + 1e-9, 'soot formed ≤ fuel left after burning');
+      assert.ok(Math.abs(out.fuel + out.reaction * dt + formed - fuel) < 1e-9, 'fuel = left + burned + formed');
+    }
+  }
+  // Rich-zone soot only where the air is spent: fresh air and no burn form none; spent air does.
+  assert.equal(reactCell({ fuel: 1, heat: 0, soot: 0, reaction: 0 }, closed, dt, 0).soot, 0, 'cold fuel forms no soot');
+  assert.ok(reactCell({ fuel: 1, heat: 2, soot: 0, reaction: 0 }, closed, dt, 1).soot > 0, 'hot fuel without air forms soot');
+  assert.equal(reactCell({ fuel: 1, heat: 2, soot: 0, reaction: 0 }, closed, dt, 1).reaction, 0, 'no air, no burn');
+  // Oxidation follows the air left: a sooty parcel clears in fresh air, not in spent air.
+  const ox = { ...o2, sootOxidation: 20, sootDissipation: 0, burnRate: 0, sootFormation: 0 };
+  const fresh = reactCell({ fuel: 2, heat: 3, soot: 1, reaction: 0 }, ox, dt, 0).soot;
+  const spent = reactCell({ fuel: 2, heat: 3, soot: 1, reaction: 0 }, ox, dt, 1).soot;
+  assert.ok(fresh < 0.8 && spent === 1, 'oxidation with (1 − D₁), whatever the fuel');
+}
+{
+  // Transport mirror: renormalised fluid donors, prolonged closed faces, fresh air at open entries.
+  const dims = [4, 4, 1], n = 16, fluid = new Float32Array(n).fill(1), D = new Float32Array(n).fill(0.8);
+  // A thin wall (x = 1) whose stored value would be fresh air brings none.
+  for (let y = 0; y < 4; y += 1) { fluid[1 + 4 * y] = 0; D[1 + 4 * y] = 0; }
+  for (const x of [0.2, 0.3, 0.375, 0.45]) assert.ok(Math.abs(sampleDeficit(D, fluid, dims, [x, 0.5, 0.5], 0) - 0.8) < 1e-6, 'thin wall donates nothing');
+  // All donors solid: the starting cell's own value.
+  const walled = new Float32Array(n);
+  assert.equal(sampleDeficit(D, walled, dims, [0.5, 0.5, 0.5], 5), D[5]);
+  // A cell freed by a moving wall or erosion stored 1 (solid): never fresher than its fluid neighbours.
+  const freed = new Float32Array(n).fill(0.3); freed[5] = deficitAfterStep(0, 0, 2, 1 / 60, 0);
+  assert.equal(freed[5], 1);
+  assert.ok(sampleDeficit(freed, new Float32Array(n).fill(1), dims, [0.375, 0.375, 0.5], 5) >= 0.3, 'freed cells create no air');
+  // Closed faces prolong the edge; open faces bring fresh air (0), the floor never does.
+  const uniform = new Float32Array(n).fill(0.6), all = new Float32Array(n).fill(1);
+  assert.equal(transportDeficit(uniform, all, dims, [-0.4, 0.5, 0.5], 4, { topOpen: 0, sidesOpen: 0 }), Math.fround(0.6));
+  assert.equal(transportDeficit(uniform, all, dims, [-0.4, 0.5, 0.5], 4, { topOpen: 0, sidesOpen: 1 }), 0);
+  assert.equal(transportDeficit(uniform, all, dims, [0.5, 1.4, 0.5], 13, { topOpen: 1, sidesOpen: 0 }), 0);
+  assert.equal(transportDeficit(uniform, all, dims, [0.5, -0.4, 0.5], 1, { topOpen: 1, sidesOpen: 1 }), Math.fround(0.6));
+  assert.equal(enteredFromOutside([0.5, -3, 0.5], dims, { topOpen: 1, sidesOpen: 1 }), 0, 'the floor is never open');
+}
+{
+  // A fed burner in a closed box smothers; the Couloir (both ends open, closed top) stays ventilated.
+  // 32 × 32 cells, D transported (RGBA16F) by a fixed field, fuel and heat fed in place.
+  const f16 = Math.f16round;
+  const run = (kind) => {
+    const dims = [32, 32, 1], [nx, ny] = dims, n = nx * ny;
+    const params = { ...DEFAULT_COMBUSTION, oxygenDemand: 1.5, sootFormation: 4 };
+    const flags = kind === 'closed' ? { topOpen: 0, sidesOpen: 0 } : { topOpen: 0, sidesOpen: 1 };
+    // Closed: a vortex whose streamlines never leave the box. Couloir: a draught through both ends.
+    const velocity = (x, y) => (kind === 'closed'
+      ? [0.3 * Math.PI * Math.sin(Math.PI * x) * Math.cos(Math.PI * y), -0.3 * Math.PI * Math.cos(Math.PI * x) * Math.sin(Math.PI * y)]
+      : [0.3, 0]);
+    let deficit = new Float32Array(n);
+    const fluid = new Float32Array(n).fill(1), fuel = new Float32Array(n), heat = new Float32Array(n), soot = new Float32Array(n);
+    const burned = [];
+    for (let step = 0; step < 60 * 30; step += 1) {
+      const next = new Float32Array(n);
+      let total = 0;
+      for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+        const i = x + nx * y, uvw = [(x + 0.5) / nx, (y + 0.5) / ny, 0.5];
+        const v = velocity(uvw[0], uvw[1]);
+        const transported = f16(transportDeficit(deficit, fluid, dims, [uvw[0] - v[0] * dt, uvw[1] - v[1] * dt, 0.5], i, flags));
+        const cell = { fuel: fuel[i], heat: heat[i], soot: soot[i], reaction: 0 };
+        if (x >= 14 && x < 18 && y < 3) { cell.fuel += 3 * dt; cell.heat = Math.max(cell.heat, 1.2); }
+        const out = reactCell(cell, params, dt, transported);
+        fuel[i] = f16(out.fuel); heat[i] = f16(out.heat); soot[i] = f16(out.soot);
+        const reaction = f16(out.reaction);
+        total += reaction * dt;
+        next[i] = f16(deficitAfterStep(transported, reaction, params.oxygenDemand, dt));
+        assert.ok(next[i] >= 0 && next[i] <= 1);
+      }
+      deficit = next;
+      burned.push(total);
+    }
+    const seconds = (a, b) => burned.slice(a * 60, b * 60).reduce((sum, v) => sum + v, 0);
+    return { first: seconds(0, 2), last: seconds(28, 30), mean: deficit.reduce((sum, v) => sum + v, 0) / n };
+  };
+  const box = run('closed'), corridor = run('open');
+  assert.ok(box.last < 0.15 * box.first, `closed box smothers (${box.first.toFixed(2)} → ${box.last.toFixed(2)})`);
+  assert.ok(box.mean > 0.9, 'the closed box air is spent');
+  assert.ok(corridor.last > 0.85 * corridor.first, `the Couloir stays ventilated (${corridor.first.toFixed(2)} → ${corridor.last.toFixed(2)})`);
+  assert.ok(corridor.mean < 0.2);
 }
 
 console.log('core-sim: OK');

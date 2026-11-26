@@ -1,30 +1,35 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlameCore } from '../core/FlameCore.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { getPreset, type PresetId } from '../core/presets.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
 import { clearAutosave, createSceneDocument, saveAutosave, validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
-import { TOOLS, type ToolId } from '../core/tools.ts';
-import { createCoreHost } from './coreHost.ts';
+import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
+import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
 import { useToolInput } from './useToolInput.ts';
+import { useFirstPersonInput } from './useFirstPersonInput.ts';
+import { useGrimoireInput } from './useGrimoireInput.ts';
+import type { SpellId } from '../core/spells/grimoire.ts';
 import { parametersFromScene, readStudioScene, sceneWithParameter } from './sceneState.ts';
+import { effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
+import { createSimpleControlPreview } from './simpleControlPreview.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
-import { admitStudioScene, studioSceneUrl } from './scenes/catalogue.ts';
+import { admitStudioScene, studioSceneEditState, studioSceneUrl } from './scenes/catalogue.ts';
 import { createSceneSession } from './scenes/session.ts';
 import { detectStartupTier, saveStartupTier } from './startupTier.ts';
 
 import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
-type CoreWindow = Window & { __FLAME_CORE__?: FlameCore };
+type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
 
 /** React owns UI values; the effect and refs own the GPU lifetime. */
 export function useFlameStudio() {
   const [initial] = useState(() => {
     const saved = readStudioScene(location.href);
-    const admitted = admitStudioScene(location.href, saved.document);
+    const admitted = admitStudioScene(location.href, saved.document, history.state);
     return { ...admitted, startupTierEligible: saved.startupTierEligible, message: [saved.message, admitted.message].filter(Boolean).join(' ') };
   });
   const [sceneDocument, setSceneDocument] = useState(initial.document);
@@ -47,28 +52,34 @@ export function useFlameStudio() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
   const [toolNotice, setToolNotice] = useState('');
+  // C68: the grimoire is the current tool while open (orbit recipes only).
+  const [grimoireOpen, setGrimoireOpen] = useState(false);
+  const [grimoireNotice, setGrimoireNotice] = useState('');
   const values = parametersFromScene(sceneDocument);
-  const [hud, setHud] = useState<{ fps: number; suggestedTier: GridTier | null }>({ fps: 0, suggestedTier: null });
+  const simplePositions = useMemo(() => simpleControlPositions(sceneDocument), [sceneDocument]);
+  const [hud, setHud] = useState<{ fps: number; dims: readonly number[]; suggestedTier: GridTier | null }>({ fps: 0, dims: [], suggestedTier: null });
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const coreRef = useRef<FlameCore | null>(null);
-  const hostRef = useRef<ReturnType<typeof createCoreHost<FlameCore>> | null>(null);
+  const coreRef = useRef<FlameEngine | null>(null);
+  const simplePreviewRef = useRef<ReturnType<typeof createSimpleControlPreview> | null>(null);
+  const hostRef = useRef<ReturnType<typeof createCoreHost<FlameEngine>> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const cameraWatchRef = useRef<ReturnType<typeof watchSceneCamera> | null>(null);
   const preparingRef = useRef(true);
-  const expertTrigger = useRef<HTMLButtonElement>(null);
   const preset = getPreset(presetId);
   const ready = phase === 'ready';
   const audio = useStudioAudio(ready);
   const { attachCore: attachAudio } = audio;
 
-  const commitDocument = (next: SceneDocument, persist = true) => {
+  const commitDocument = (next: SceneDocument, persist = true, url?: string) => {
     const document = validateSceneDocument(next);
     documentRef.current = document;
     setSceneDocument(document);
-    if (persist) {
-      const result = saveAutosave(document);
-      if (!result.ok) setNotice(result.message);
-      if (location.hash) history.replaceState(null, '', `${location.pathname}${location.search}`);
+    const result = persist ? saveAutosave(document) : null;
+    if (result && !result.ok) setNotice(result.message);
+    const scene = studioSceneRef.current;
+    if (url || (result?.ok && (scene || location.hash))) {
+      history.replaceState(studioSceneEditState(scene, result?.ok ? document : null), '',
+        url ?? `${location.pathname}${location.search}`);
     }
   };
 
@@ -81,6 +92,7 @@ export function useFlameStudio() {
     let alive = true;
     const fail = (failure: unknown) => {
       if (!alive) return;
+      simplePreviewRef.current?.discard();
       preparingRef.current = false;
       setError(failure instanceof Error ? failure.message : String(failure));
       setPhase('error');
@@ -100,7 +112,7 @@ export function useFlameStudio() {
           saveStartupTier(startupTier);
           commitDocument({ ...documentRef.current, tier: startupTier }, false);
         }
-        const core = await FlameCore.create({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
+        const core = await createStudioEngine({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
           signal, onDeviceLost: (message) => fail(new Error(message)) });
         if (pausedRef.current) core.setPaused(true);
         const decor = createSceneSession(core);
@@ -141,13 +153,14 @@ export function useFlameStudio() {
           const now = performance.now();
           if (now - lastHudTime < 500) return;
           lastHudTime = now;
-          setHud({ fps: Math.round(metrics.fps), suggestedTier: metrics.quality.suggestedTier });
+          setHud({ fps: Math.round(metrics.fps), dims: metrics.dims, suggestedTier: metrics.quality.suggestedTier });
         });
         core.start();
       }, fail,
     );
     hostRef.current = host;
     const dispose = () => {
+      simplePreviewRef.current?.discard();
       cameraWatchRef.current?.flush();
       cameraWatchRef.current?.dispose();
       cameraWatchRef.current = null;
@@ -174,15 +187,41 @@ export function useFlameStudio() {
     };
   }, [attempt, attachAudio]);
 
-  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice);
+  // C66: a first-person recipe hands the carried tool; leaving it puts the tool away.
+  const firstPerson = preset.firstPerson !== undefined;
+  const grimoireActive = grimoireOpen && !firstPerson;
+  useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive);
+  useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice);
+  // C73: the panel shows refusals only; every message still reaches the live region.
+  const grimoireFeedback = useCallback((message: string, refused: boolean) => { setToolNotice(message); setGrimoireNotice(refused ? message : ''); }, []);
+  const grimoireCast = useGrimoireInput(canvasRef, coreRef, grimoireActive, ready, shortcutsEnabled, grimoireFeedback);
+  // C68: a new recipe starts with an empty grimoire message; a first-person recipe closes it.
+  useEffect(() => {
+    setGrimoireNotice('');
+    if (firstPerson) setGrimoireOpen(false);
+  }, [presetId, firstPerson]);
+  useEffect(() => {
+    if (firstPerson) setTool('porte');
+    else setTool((current) => current === 'porte' ? 'none' : current);
+  }, [presetId, firstPerson]);
   useStudioFraming(bottomRef, canvasRef, coreRef, ready);
 
   const selectTool = useCallback((nextTool: ToolId) => {
     coreRef.current?.setToolInput(null);
+    setGrimoireOpen(false);
     setTool(nextTool);
-    const entry = TOOLS.find((candidate) => candidate.id === nextTool);
+    const entry = nextTool === 'porte' ? CARRIED_TOOL : TOOLS.find((candidate) => candidate.id === nextTool);
     if (entry) setToolNotice(`Outil ${entry.label} sélectionné.`);
   }, []);
+  const toggleGrimoire = useCallback(() => {
+    if (firstPerson) return;
+    coreRef.current?.setToolInput(null);
+    const next = !grimoireOpen;
+    setGrimoireOpen(next);
+    if (next) setTool('none');
+    setToolNotice(next ? 'Sorts ouverts : six boutons, ou les touches 1 à 6.' : 'Sorts fermés.');
+  }, [firstPerson, grimoireOpen]);
+  const castFromPanel = useCallback((id: SpellId) => { grimoireCast.current?.(id); }, [grimoireCast]);
   const togglePause = () => {
     const core = coreRef.current;
     if (!ready || !core) return;
@@ -197,6 +236,10 @@ export function useFlameStudio() {
       if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
       if (!ready || event.shiftKey) return;
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
+      if (event.key.toLowerCase() === 'g' && !firstPerson) { event.preventDefault(); toggleGrimoire(); return; }
+      // C68: in the grimoire, keys 1 to 6 cast spells (useGrimoireInput); the tool keys rest.
+      if (grimoireActive && /^[1-8]$/.test(event.key)) return;
+      if (event.key === '8' && firstPerson) { event.preventDefault(); selectTool('porte'); return; }
       const entry = TOOLS[Number(event.key) - 1];
       if (!/^[1-7]$/.test(event.key) || !entry) return;
       event.preventDefault();
@@ -204,17 +247,18 @@ export function useFlameStudio() {
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [ready, shortcutsEnabled, selectTool, togglePause]);
+  }, [ready, shortcutsEnabled, selectTool, togglePause, firstPerson, grimoireActive, toggleGrimoire]);
 
   const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true) => {
     const host = hostRef.current;
     if (!host?.current || preparingRef.current || phase === 'error') return false;
     const document = validateSceneDocument(next);
+    simplePreviewRef.current?.cancel();
     preparingRef.current = true;
     setPreparationPreset(document.preset);
     cameraWatchRef.current?.cancel();
     setPhase('warming');
-    setHud({ fps: 0, suggestedTier: null });
+    setHud({ fps: 0, dims: [], suggestedTier: null });
     decorReadyRef.current = false;
     decorRef.current?.clear();
     host.current.setToolInput(null);
@@ -240,9 +284,7 @@ export function useFlameStudio() {
       }
       if (hostRef.current !== host || !host.current) return false;
       studioSceneRef.current = scene;
-      commitDocument(document, persist);
-      // Once edited, the original shared fragment must not override the autosave.
-      history.replaceState(null, '', studioSceneUrl(location.href, scene, document.preset, document.tier));
+      commitDocument(document, persist, studioSceneUrl(location.href, scene, document.preset, document.tier));
       decorReadyRef.current = true;
       core.start();
     }
@@ -275,10 +317,29 @@ export function useFlameStudio() {
     const bounded = applyParameter(core, descriptor, value);
     commitDocument(sceneWithParameter(documentRef.current, descriptor, bounded));
   };
+  const changeSimpleControl = (id: SimpleControlId, value: number) => {
+    const core = coreRef.current;
+    if (!core || !ready || preparingRef.current) return;
+    const document = documentRef.current;
+    const patch = simpleControlPatch(document.preset, id, value);
+    if (simplePreviewRef.current?.commit(core, id, value, patch)) {
+      commitDocument(sceneWithSimplePatch(document, patch));
+    }
+  };
+  const previewSimpleControl = (id: SimpleControlId, value: number) => {
+    const core = coreRef.current;
+    if (!core || !ready || preparingRef.current) return;
+    const patch = simpleControlPatch(documentRef.current.preset, id, value);
+    (simplePreviewRef.current ??= createSimpleControlPreview()).input(core, id, value, patch, () => {
+      if (coreRef.current === core) core.applyOverrides(effectiveSimplePatch(documentRef.current, id));
+    });
+  };
+  const cancelSimpleControl = (id?: SimpleControlId) => simplePreviewRef.current?.cancel(id);
   const closeExpert = () => setExpertOpen(false);
 
   const openExpert = () => setExpertOpen(true);
   const retry = () => {
+    simplePreviewRef.current?.discard();
     preparingRef.current = true;
     setPhase('loading');
     setError('');
@@ -288,6 +349,7 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    snapshotDocument, resetStudio, expertTrigger, ready, preset, rebuild, selectPreset, selectTool, changeParameter, closeExpert, openExpert, retry };
+  return { grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+    snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions,
+    changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

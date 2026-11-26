@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
-import {FireAudioPlayer,fireAudioSuppressed,readFireAudioActivity,fireNoise,loadFireAudioPreferences,saveFireAudioPreferences,FIRE_AUDIO_KEY} from '../src/audio/fireAudio.ts';
+import {FireAudioPlayer,fireAudioSuppressed,fireNoise,loadFireAudioPreferences,saveFireAudioPreferences,FIRE_AUDIO_KEY} from '../src/shared/fireAudio.ts';
 const defaults={muted:false,volume:.3};assert.deepEqual(loadFireAudioPreferences(undefined),defaults);
 for(const data of['{','null','{"muted":true,"volume":2}','{"muted":"yes","volume":0.3}'])assert.deepEqual(loadFireAudioPreferences({getItem:()=>data}),defaults);
 assert.deepEqual(loadFireAudioPreferences({getItem:()=>'{"muted":true,"volume":0.65}'}),{muted:true,volume:.65});
 saveFireAudioPreferences({setItem:(key,data)=>{assert.equal(key,FIRE_AUDIO_KEY);assert.deepEqual(JSON.parse(data),defaults);}},defaults);saveFireAudioPreferences({setItem:()=>{throw Error('private');}},defaults);
 for(const search of['?flameRigidCampaign=combined','?autorun=1','?browserBaseline=1','?campagne=0'])assert(fireAudioSuppressed(search));assert(!fireAudioSuppressed('?quality=safe'));
-const host={controlsSnapshot:{emissionEnabled:true,paused:false,fireIntensity:1},simulationTime:.15,flamethrowerGesture:null,emitters:new Map([['a',{envelope:.8,settings:{temperature:1}}],['cold',{envelope:1,settings:{temperature:0}}],['wood',{envelope:1,uEnvelope:{value:.2},settings:{temperature:2,woodVfxSource:{}}}]])};
-assert.deepEqual(readFireAudioActivity(host),{fire:1,jet:0});host.controlsSnapshot.paused=true;assert.deepEqual(readFireAudioActivity(host),{fire:0,jet:0});host.controlsSnapshot.paused=false;host.controlsSnapshot.emissionEnabled=false;assert.equal(readFireAudioActivity(host).fire,0);
-host.controlsSnapshot.emissionEnabled=true;host.controlsSnapshot.fireIntensity=0;assert.equal(readFireAudioActivity(host).fire,0,'Positive-temperature cold smoke with fire disabled stays quiet');host.controlsSnapshot.fireIntensity=1;
-host.flamethrowerGesture={startedAt:0,startGain:0,releasedAt:null,releaseGain:0};assert.equal(readFireAudioActivity(host).jet,1);host.flamethrowerGesture.releasedAt=.15;host.flamethrowerGesture.releaseGain=1;host.simulationTime=.45;assert.equal(readFireAudioActivity(host).jet,0);
 const pink=fireNoise(96000,true),white=fireNoise(96000,false);assert.deepEqual(pink,fireNoise(96000,true));
 function stats(data){let sum=0,sq=0,adj=0,peak=0;for(let i=0;i<data.length;i++){sum+=data[i];sq+=data[i]**2;peak=Math.max(peak,Math.abs(data[i]));if(i)adj+=data[i]*data[i-1];}return{mean:sum/data.length,rms:Math.sqrt(sq/data.length),correlation:adj/sq,peak};}
 for(const data of[pink,white]){const s=stats(data);assert(Math.abs(s.mean)<1e-6);assert(s.rms>.05&&s.peak<=1);assert(data.every(Number.isFinite));}assert(stats(pink).correlation>stats(white).correlation+.3);
@@ -24,4 +20,4 @@ player.setPreferences({muted:true,volume:.3});assert.equal(ctx.state,'suspended'
 player.dispose();player.dispose();assert.equal(ctx.closed,1);assert(ctx.nodes.every(n=>n.disconnected));
 const late=new Context();let finish;late.resumePromise=new Promise(r=>{finish=r;});const stale=new FireAudioPlayer(()=>{},()=>late);stale.setAllowed(true);const pending=stale.activate();stale.dispose();finish();await pending;assert.equal(late.state,'closed');assert.equal(late.closed,1);
 const unavailable=[];const broken=new FireAudioPlayer(s=>unavailable.push(s),()=>{throw Error('missing AudioContext');});broken.setAllowed(true);await broken.activate();broken.setPreferences(defaults);assert.equal(unavailable.at(-1),'unavailable');broken.dispose();
-console.log('[fire-audio] PASS CPU envelopes/cold/paused/jet, procedural spectra, preference corruption/private storage, campaign guard, lazy one-context lifecycle, eight-pop cap and stale resume cleanup. CPU only; browser rendering checked separately.');
+console.log('[fire-audio] PASS procedural spectra, preference corruption/private storage, campaign guard, lazy one-context lifecycle, eight-pop cap and stale resume cleanup. CPU only; browser rendering checked separately.');

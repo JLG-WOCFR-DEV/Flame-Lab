@@ -1,0 +1,496 @@
+use super::*;
+use wgpu::util::DeviceExt;
+pub const SCENE_SHADER: &str = include_str!("../../shaders/scene.wgsl");
+pub const DISPLAY_SHADER: &str = include_str!("../../shaders/scene_display.wgsl");
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Vertex {
+    position: [f32; 3],
+    normal: [f32; 3],
+    color: [f32; 4],
+}
+struct Mesh {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    count: u32,
+    double_sided: bool,
+}
+impl Drop for Mesh {
+    fn drop(&mut self) {
+        self.vertices.destroy();
+        self.indices.destroy();
+        self.uniform.destroy();
+    }
+}
+/// Output is linear Rgba16Float, depth is Depth32Float in WebGPU [0,1].
+/// Resize replaces both views: consumers must rebuild their bindings afterwards.
+/// dispose destroys only owned resources, never the shared device or queue.
+pub struct ScenePass {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    color: wgpu::Texture,
+    color_view: wgpu::TextureView,
+    depth: wgpu::Texture,
+    depth_view: wgpu::TextureView,
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    dfg: wgpu::Texture,
+    pipeline: wgpu::RenderPipeline,
+    double_pipeline: wgpu::RenderPipeline,
+    material_layout: wgpu::BindGroupLayout,
+    meshes: Vec<Mesh>,
+    disposed: bool,
+}
+fn texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let t = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("C42 scene attachment"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let v = t.create_view(&Default::default());
+    (t, v)
+}
+fn size_valid(device: &wgpu::Device, w: u32, h: u32) -> Result<(), String> {
+    let max = device.limits().max_texture_dimension_2d;
+    if w == 0 || h == 0 || w > max || h > max || u64::from(w) * u64::from(h) > 33_554_432 {
+        Err("Résolution scène hors bornes".into())
+    } else {
+        Ok(())
+    }
+}
+impl ScenePass {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
+        size_valid(device, width, height)?;
+        let reference = reference();
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("C42 frame"),
+            size: 240,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("scene frame"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("scene material"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let dfg = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Three r185 DFG LUT"),
+            size: wgpu::Extent3d {
+                width: 16,
+                height: 16,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rg16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            dfg.as_image_copy(),
+            bytemuck::cast_slice(&reference.dfg),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(64),
+                rows_per_image: Some(16),
+            },
+            dfg.size(),
+        );
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scene frame"),
+            layout: &frame_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &dfg.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("C42 scene"),
+            source: wgpu::ShaderSource::Wgsl(SCENE_SHADER.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("C42 scene"),
+            bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
+            immediate_size: 0,
+        });
+        let make = |cull| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("C42 scene"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("scene_vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 40,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: cull,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("scene_fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = make(Some(wgpu::Face::Back));
+        let double_pipeline = make(None);
+        let (color, color_view) = texture(device, width, height, wgpu::TextureFormat::Rgba16Float);
+        let (depth, depth_view) = texture(device, width, height, wgpu::TextureFormat::Depth32Float);
+        Ok(Self {
+            device: device.clone(),
+            queue: queue.clone(),
+            color,
+            color_view,
+            depth,
+            depth_view,
+            uniform,
+            group,
+            dfg,
+            pipeline,
+            double_pipeline,
+            material_layout,
+            meshes: vec![],
+            disposed: false,
+        })
+    }
+    pub fn color_view(&self) -> &wgpu::TextureView {
+        &self.color_view
+    }
+    pub fn depth_view(&self) -> &wgpu::TextureView {
+        &self.depth_view
+    }
+    /// For explicit bench exports only, never frame-loop readbacks.
+    pub fn color_texture(&self) -> &wgpu::Texture {
+        &self.color
+    }
+    pub fn depth_texture(&self) -> &wgpu::Texture {
+        &self.depth
+    }
+    pub fn mesh_count(&self) -> usize {
+        self.meshes.len()
+    }
+    /// Atomic replacement after complete CPU validation; structural upload only.
+    /// Includes the floor and recipe meshes if desired; [] explicitly clears all.
+    pub fn set_props(&mut self, props: &[PropMesh]) -> Result<(), String> {
+        if self.disposed {
+            return Err("Passe scène détruite".into());
+        }
+        validate_props(props)?;
+        let prepared = props
+            .iter()
+            .map(|p| {
+                let normal = normal_matrix(p.world)?;
+                let vertices = p
+                    .positions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, pos)| Vertex {
+                        position: transform(p.world, *pos, 1.),
+                        normal: cpu::normalize(transform(normal, p.normals[i], 0.).map(f64::from))
+                            .map(|v| v as f32),
+                        color: p.colors.get(i).copied().unwrap_or([1.; 4]),
+                    })
+                    .collect::<Vec<_>>();
+                if vertices
+                    .iter()
+                    .any(|v| v.position.iter().chain(&v.normal).any(|x| !x.is_finite()))
+                {
+                    return Err("Transformation scène non représentable".into());
+                }
+                let mut indices = p.indices.clone();
+                if determinant(p.world) < 0. {
+                    for t in indices.chunks_exact_mut(3) {
+                        t.swap(1, 2);
+                    }
+                }
+                Ok((vertices, indices))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let meshes = props
+            .iter()
+            .zip(prepared)
+            .map(|(p, (vertices, indices))| {
+                let buffer = |label, bytes, usage| {
+                    self.device
+                        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some(label),
+                            contents: bytes,
+                            usage,
+                        })
+                };
+                let m = &p.material;
+                let u = [
+                    m.color[0],
+                    m.color[1],
+                    m.color[2],
+                    1.,
+                    m.emissive[0],
+                    m.emissive[1],
+                    m.emissive[2],
+                    0.,
+                    m.roughness,
+                    m.metalness,
+                    0.,
+                    0.,
+                ];
+                let uniform = buffer(
+                    "scene material",
+                    bytemuck::cast_slice(&u),
+                    wgpu::BufferUsages::UNIFORM,
+                );
+                let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("scene material"),
+                    layout: &self.material_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform.as_entire_binding(),
+                    }],
+                });
+                Mesh {
+                    vertices: buffer(
+                        &p.name,
+                        bytemuck::cast_slice(&vertices),
+                        wgpu::BufferUsages::VERTEX,
+                    ),
+                    indices: buffer(
+                        &p.name,
+                        bytemuck::cast_slice(&indices),
+                        wgpu::BufferUsages::INDEX,
+                    ),
+                    uniform,
+                    group,
+                    count: indices.len() as u32,
+                    double_sided: m.double_sided,
+                }
+            })
+            .collect();
+        self.meshes = meshes;
+        Ok(())
+    }
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
+        if self.disposed {
+            return Err("Passe scène détruite".into());
+        }
+        size_valid(&self.device, width, height)?;
+        if self.color.width() == width && self.color.height() == height {
+            return Ok(());
+        }
+        let (color, view) = texture(
+            &self.device,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba16Float,
+        );
+        let (depth, depth_view) = texture(
+            &self.device,
+            width,
+            height,
+            wgpu::TextureFormat::Depth32Float,
+        );
+        self.color.destroy();
+        self.depth.destroy();
+        self.color = color;
+        self.color_view = view;
+        self.depth = depth;
+        self.depth_view = depth_view;
+        Ok(())
+    }
+    /// Upload CPU state before encoding/submitting one frame. No map or fence.
+    pub fn update(
+        &self,
+        camera: SceneCamera,
+        key: [f32; 3],
+        fire: cpu::FireLight,
+    ) -> Result<(), String> {
+        if self.disposed {
+            return Err("Passe scène détruite".into());
+        }
+        let mut u = Vec::with_capacity(60);
+        u.extend(camera.view.into_iter().flatten());
+        u.extend(camera.projection.into_iter().flatten());
+        let mut push = |v: [f64; 3], w: f64| {
+            u.extend(v.map(|x| x as f32));
+            u.push(w as f32);
+        };
+        push(camera.position.map(f64::from), 0.);
+        push(key.map(f64::from), 0.);
+        push(fire.position, fire.intensity);
+        push(cpu::color(0xff9a4a), 0.);
+        push(cpu::color(0x8899aa).map(|v| v * 0.25), 0.);
+        push(cpu::color(0x1a1410).map(|v| v * 0.25), 0.);
+        push(cpu::color(0xfff1e0).map(|v| v * 0.35), 0.);
+        if u.iter().any(|v| !v.is_finite())
+            || fire.intensity < 0.
+            || cpu::dot(key.map(f64::from), key.map(f64::from)) < 1e-12
+        {
+            return Err("Uniformes scène invalides".into());
+        }
+        self.queue
+            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
+        Ok(())
+    }
+    pub fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) -> Result<(), String> {
+        if self.disposed {
+            return Err("Passe scène détruite".into());
+        }
+        let c = cpu::color(0x0b0b0e);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("scene"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: c[0],
+                        g: c[1],
+                        b: c[2],
+                        a: 1.,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: timestamps,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.group, &[]);
+        for m in &self.meshes {
+            pass.set_pipeline(if m.double_sided {
+                &self.double_pipeline
+            } else {
+                &self.pipeline
+            });
+            pass.set_bind_group(1, &m.group, &[]);
+            pass.set_vertex_buffer(0, m.vertices.slice(..));
+            pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..m.count, 0, 0..1);
+        }
+        Ok(())
+    }
+    pub fn dispose(&mut self) {
+        if self.disposed {
+            return;
+        }
+        self.disposed = true;
+        self.meshes.clear();
+        self.color.destroy();
+        self.depth.destroy();
+        self.uniform.destroy();
+        self.dfg.destroy();
+    }
+}
+impl Drop for ScenePass {
+    fn drop(&mut self) {
+        self.dispose();
+    }
+}

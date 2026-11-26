@@ -1,0 +1,40 @@
+/** Query wins; the development preference is deliberately outside scene v1. */
+export type EngineId = 'tsl' | 'wasm';
+export const ENGINE_PREFERENCE = 'flame-core:engine';
+
+/** C52: recipes with combustible solids exist in TSL only (no WGSL port yet); C62 score, C66 first-person view, C68 spell arena. */
+export const TSL_ONLY_PRESETS: ReadonlySet<string> = new Set(['cabane', 'festival', 'couloir', 'arene']);
+
+/** Typed refusal of a recipe the wasm engine does not run. */
+export class EngineRecipeError extends Error {
+  readonly preset: string;
+  constructor(preset: string) {
+    super(`Recette « ${preset} » non portée dans le moteur wasm : utiliser le moteur TSL.`);
+    this.name = 'EngineRecipeError';
+    this.preset = preset;
+  }
+}
+
+/** The wasm engine calls this before any device or recipe work. */
+export function assertWasmRecipe(preset: string): void {
+  if (TSL_ONLY_PRESETS.has(preset)) throw new EngineRecipeError(preset);
+}
+
+export function selectEngine(search: string, development = false, preference?: () => string | null, preset?: string): EngineId {
+  const wanted = requestedEngine(search, development, preference);
+  // A TSL-only recipe falls back to TSL instead of failing at startup.
+  if (wanted === 'wasm' && preset !== undefined && TSL_ONLY_PRESETS.has(preset)) {
+    console.info(new EngineRecipeError(preset).message);
+    return 'tsl';
+  }
+  return wanted;
+}
+
+function requestedEngine(search: string, development: boolean, preference?: () => string | null): EngineId {
+  const query = new URLSearchParams(search).get('engine');
+  if (query !== null) return query === 'wasm' ? 'wasm' : 'tsl';
+  if (development) {
+    try { if (preference?.() === 'wasm') return 'wasm'; } catch { /* Private storage: TSL default. */ }
+  }
+  return 'tsl';
+}

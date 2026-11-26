@@ -11,7 +11,15 @@ Le document contient exactement `version: 1`, `preset`, `combustion`, `flow`,
 des surcharges partielles de la recette, `{}` conservant celle-ci. Aucun champ
 de simulation, outil transitoire ou asset n'est exporté.
 
-`createSceneDocument(preset = 'bois', tier = 'M')` crée le document initial.
+Exception (C75, C76) : les clés de rendu `fireGlow`, `fireGlowRadius`, `edgeFade`,
+`edgeFadeCells` et `sharpen` (`SCENE_RENDER_NEUTRAL`) sont toujours explicites
+dans un document validé. Absentes d'un document lu, elles prennent leur valeur
+neutre (gains à 0, largeurs par défaut du moteur), jamais celle de la recette :
+une scène enregistrée avant ces réglages garde son image. Le document reste v1.
+
+`createSceneDocument(preset = 'bois', tier = 'M')` crée le document initial ;
+il porte les valeurs de la recette pour ces cinq clés, si bien qu'une scène
+nouvelle enregistrée se relit à l'identique.
 `validateSceneDocument(unknown)` valide et copie le document ;
 `parseSceneDocument(json)` le lit et `serializeSceneDocument(unknown)` le valide
 puis le sérialise dans un ordre stable. Toute erreur de schéma lève un
@@ -81,3 +89,24 @@ décodé en 1200×1193 (876 056 octets), après un seul `onMetrics` ponctuel
 demandé par clic, désabonné immédiatement. Aucun accès privé à la façade.
 Ce contrôle couvre l'encodage natif en animation ; photo en pause, raccordement
 au shell et restauration de `lightSteps` restent à qualifier lors de la fusion.
+
+## Planche d'images (C79)
+
+```ts
+const { blob, plan } = await captureSheet(core, { count: 16, seconds: 2, loop: true, signal, onProgress });
+```
+
+`captureSheet` demande des images à l'horloge d'export de la façade
+(`exportFrames`, absente du moteur wasm : message clair), les assemble et rend
+un PNG RGBA 8 bits en alpha droit, sRGB. `flipbook.ts` est pur et testé sur CPU :
+grille, nombre de pas, fondu de boucle en HDR linéaire prémultiplié,
+transformation de sortie (ACES puis sRGB) appliquée une fois, alpha visuel
+`max(couverture de suie, lumière affichée)`. `png.ts` encode sans passer par un
+canevas 2D, qui perdrait la teinte des halos faibles en prémultipliant sur 8 bits.
+La simulation visible a avancé de `plan.advancedSeconds` à la fin (`onSteps`
+donne les pas réellement exécutés, aussi en cas d'annulation). `sheetFraming.ts`
+(pur) calcule le cadrage « Feu entier » : boîte de simulation entière dans la
+case, direction de vue gardée.
+Définitions, limites et preuves : [journal C79](../../../docs/refonte/journal/C79.md).
+
+Tests : `node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-flipbook.mjs`.

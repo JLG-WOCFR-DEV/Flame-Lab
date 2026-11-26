@@ -30,7 +30,7 @@ await test('source scope is deterministic and works without Git or installed dep
   for (const path of [
     'release-electron/app.bin', 'validation-artifacts/run.json', '.playwright-cli/trace.yml',
     '.impeccable/audit.md', 'output/shot.png', 'dist/index.html', 'node_modules/package/index.js',
-    '.git/config', '.vite/cache', '.shader-build/out.wgsl', 'coverage/report.json', 'artifacts/capture.png',
+    '.git/config', '.vite/cache', '.shader-build/out.wgsl', 'coverage/report.json', 'artifacts/capture.png', 'target/flame/native/debug/flame-bench',
     'session.log', 'tsconfig.tsbuildinfo', 'docs/.DS_Store',
     'references/upstream/threejs-r185/.source.tmp-test/download',
   ]) await put(path);

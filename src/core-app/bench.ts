@@ -3,7 +3,8 @@
  * live metrics. Deliberately framework-free; the product shell lives in
  * src/app (Codex lot). Query: ?preset=bougie&tier=L
  */
-import { FlameCore } from '../core/FlameCore.ts';
+import type { FlameEngine } from '../core/engine/FlameEngine.ts';
+import { ENGINE_PREFERENCE, selectEngine } from '../core/engine/select.ts';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
@@ -17,7 +18,7 @@ const toolBar = document.getElementById('tools') as HTMLElement;
 const hud = document.getElementById('hud') as HTMLDivElement;
 const preview = document.getElementById('preview') as HTMLDivElement;
 const startup = new AbortController();
-let activeCore: FlameCore | undefined;
+let activeCore: FlameEngine | undefined;
 let trace: BenchTrace | undefined;
 window.addEventListener('pagehide', () => { trace?.dispose(); startup.abort(); activeCore?.dispose(); }, { once: true });
 
@@ -26,9 +27,13 @@ const initialPreset = (PRESETS.some((p) => p.id === query.get('preset')) ? query
 const initialTier = (GRID_TIERS.includes(query.get('tier') as GridTier) ? query.get('tier') : 'M') as GridTier;
 
 export async function main(): Promise<void> {
-  let core: FlameCore;
+  let core: FlameEngine;
   try {
-    core = await FlameCore.create({
+    const selected = selectEngine(location.search, import.meta.env.DEV, () => localStorage.getItem(ENGINE_PREFERENCE), initialPreset);
+    const factory = selected === 'wasm'
+      ? (await import('../core/wasm/WasmFlameEngine.ts')).WasmFlameEngine
+      : (await import('../core/FlameCore.ts')).FlameCore;
+    core = await factory.create({
       canvas,
       preset: initialPreset,
       tier: initialTier,
@@ -36,6 +41,11 @@ export async function main(): Promise<void> {
       onDeviceLost: (message) => { status.textContent = `GPU perdu : ${message}`; status.hidden = false; },
     });
     activeCore = core;
+    if (!core.engineId) {
+      const { FlameCore } = await import('../core/FlameCore.ts');
+      if (!(core instanceof FlameCore)) throw new Error('Moteur du banc non identifié.');
+      Object.defineProperty(core, 'engineId', { value: 'tsl', enumerable: true });
+    }
     if (query.get('trace') === '1') {
       const { installBenchTrace } = await import('./trace.ts');
       trace = installBenchTrace(core, query);
@@ -50,7 +60,7 @@ export async function main(): Promise<void> {
     return;
   }
   activeCore = core;
-  (window as unknown as { __FLAME_CORE__?: FlameCore }).__FLAME_CORE__ = core;
+  (window as unknown as { __FLAME_CORE__?: FlameEngine }).__FLAME_CORE__ = core;
 
   let preparing = false;
   const rebuild = async (change: () => void) => {
@@ -157,6 +167,7 @@ export async function main(): Promise<void> {
     }
     if ((hudFrame++ & 15) !== 0) return;
     const q = m.quality;
+    const preparation = [core.startupTimings['renderer-init'], core.startupTimings['scene-setup'], core.startupPreparationMs];
     hud.textContent = [
       `${m.fps.toFixed(0)} fps · ${m.frameIntervalMs.toFixed(1)} ms`,
       `CPU ${m.cpuFrameMs.toFixed(2)} ms · ${m.substeps} pas`,
@@ -164,7 +175,7 @@ export async function main(): Promise<void> {
       `${m.dispatchesPerStep} dispatches/pas`,
       `${q.raySteps} pas de rayon · volume ${(q.renderScale * 100).toFixed(0)} % · pression ×${q.pressureCycles}`,
       q.suggestedTier ? `Grille ${q.suggestedTier} conseillée (choix manuel)` : 'Qualité visuelle adaptative',
-      `préparation ${((core.startupTimings['renderer-init'] + core.startupTimings['scene-setup'] + core.startupPreparationMs) / 1000).toFixed(2)} s`,
+      preparation.every(Number.isFinite) ? `préparation ${(preparation.reduce((a, b) => a + b, 0) / 1000).toFixed(2)} s` : 'préparation non mesurée',
       `t = ${m.simulationTime.toFixed(1)} s`,
     ].join('\n');
   });

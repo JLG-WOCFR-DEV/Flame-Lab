@@ -23,7 +23,7 @@ function surface() {
     listeners,
   };
 }
-function setup(tool) {
+function setup(tool, enabled = true) {
   const inputs = [], metrics = new Set(), captures = new Set();
   const canvas = Object.assign(surface(), {
     focus() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
@@ -40,10 +40,18 @@ function setup(tool) {
   };
   const window = surface(), document = surface();
   const cleanup = runInNewContext(`(${code.slice(effect.start, effect.end)})`, {
-    canvasRef: { current: canvas }, coreRef: { current: core }, tool, ready: true, Vector3, window, document,
+    canvasRef: { current: canvas }, coreRef: { current: core }, tool, ready: true, enabled, Vector3, window, document,
   })();
   const step = (substeps) => { for (const callback of metrics) callback({ substeps }); };
   return { canvas, core, window, document, inputs, captures, metrics, cleanup, step };
+}
+
+// C68: while the grimoire owns the pointer, the tool hook attaches nothing.
+{
+  const off = setup('eau', false);
+  assert.equal(off.cleanup, undefined);
+  assert.equal(off.canvas.listeners.size, 0);
+  assert.deepEqual(off.inputs, []);
 }
 
 const held = setup('eau');

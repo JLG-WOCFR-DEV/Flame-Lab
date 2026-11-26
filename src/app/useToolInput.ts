@@ -1,14 +1,17 @@
 import { useEffect, type RefObject } from 'react';
 import { Vector3 } from 'three/webgpu';
-import type { FlameCore, ToolAim } from '../core/FlameCore.ts';
+import type { FlameEngine, ToolAim } from '../core/engine/FlameEngine.ts';
 import type { ToolId } from '../core/tools.ts';
 
-/** Pointer ownership + keyboard aiming. The core alone advances tool sessions. */
-export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameCore | null>, tool: ToolId, ready: boolean, onFeedback?: (message: string) => void) {
+/**
+ * Pointer ownership + keyboard aiming. The core alone advances tool sessions. C66: first-person recipes use useFirstPersonInput.
+ * C68: `enabled` false while the grimoire owns the pointer (useGrimoireInput).
+ */
+export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, tool: ToolId, ready: boolean, onFeedback?: (message: string) => void, enabled = true) {
   useEffect(() => {
     const canvas = canvasRef.current;
     const core = coreRef.current;
-    if (!canvas || !core || !ready) return;
+    if (!canvas || !core || !ready || core.firstPerson || enabled === false) return;
     let pointer: number | null = null;
     let keyHeld = false;
     let shotPending = false;
@@ -148,5 +151,5 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       core.setToolInput(null);
       core.controls.stopListenToKeyEvents();
     };
-  }, [canvasRef, coreRef, tool, ready, onFeedback]);
+  }, [canvasRef, coreRef, tool, ready, onFeedback, enabled]);
 }

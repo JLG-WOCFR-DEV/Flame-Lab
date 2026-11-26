@@ -9,7 +9,7 @@ export const BUILD_MANIFEST_METHOD = 'flame-lab-build-manifest-v1';
 export const BUILD_IDENTITY_METHOD = 'flame-lab-build-identity-v1';
 export const BUILD_ATTESTATION_METHOD = 'flame-lab-local-build-attestation-v1';
 export const RUNTIME_FINGERPRINT_TARGETS = Object.freeze([
-  'electron', 'index.html', 'legacy.html', 'core.html', 'next.html', 'package-lock.json', 'package.json', 'src',
+  'electron', 'index.html', 'core.html', 'next.html', 'flamme2d.html', 'package-lock.json', 'package.json', 'src',
   'tsconfig.json', 'vite.config.ts', 'public', 'scripts/build-provenance',
 ]);
 const MAX_FILES = 20_000;
@@ -77,9 +77,7 @@ export function fingerprintBuildOutputs(outDir) {
 
 /** Only public, explicitly supported build options enter the manifest. */
 export function buildRecipe(config) {
-  const unknownFlags = Object.keys(config.env).filter((key) => (
-    key.startsWith('VITE_') && key !== 'VITE_INTERACTIVE_MATERIALS'
-  ));
+  const unknownFlags = Object.keys(config.env).filter((key) => key.startsWith('VITE_'));
   assert.equal(unknownFlags.length, 0,
     'Flag VITE non déclaré dans le contrat de provenance ; ajouter une règle explicite sans exposer de secret.');
   assert.ok(!config.build.ssr && !config.build.lib && !config.build.watch,
@@ -101,7 +99,7 @@ export function buildRecipe(config) {
           'Entrée de build hors de la racine Vite.');
         return path;
       }).sort(),
-    flags: { interactiveMaterialsEnabled: config.env.VITE_INTERACTIVE_MATERIALS !== '0' },
+    flags: {},
     tools: { node: process.version, vite: viteVersion },
   };
 }

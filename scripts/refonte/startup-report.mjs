@@ -13,7 +13,7 @@ for (const variant of process.argv.slice(2).length ? process.argv.slice(2) : ['b
   function visit(file) { if (closure.has(file)) return; closure.add(file); for (const f of chunks.get(file)?.imports ?? []) visit(f); }
   visit(entry.file); visit(mount.file);
   const modules = [...closure].flatMap((f) => chunks.get(f)?.modules ?? []).map((m) => m.id);
-  const categories = { audio: modules.filter((m) => /src\/audio\/|src\/app\/audio\/studioAudio\.ts/.test(m)),
+  const categories = { audio: modules.filter((m) => /src\/(audio|shared)\/fireAudio\.ts|src\/app\/audio\/studioAudio\.ts/.test(m)),
     glb: modules.filter((m) => /GLTFLoader|src\/app\/scenes\/(decor|chimney)\.ts/.test(m)),
     expert: modules.filter((m) => /\/ExpertDrawer\.tsx/.test(m)), photo: modules.filter((m) => /captureStill/.test(m)),
     legacy: modules.filter((m) => /^src\/(volume|simulation|components|hooks|liquids)\//.test(m)),
@@ -26,7 +26,7 @@ for (const variant of process.argv.slice(2).length ? process.argv.slice(2) : ['b
     htmlModulepreload: preload, dynamicPreload: 'Vite preloads mountStudio and its static imports at import(); optional imports have their own dependency lists.' };
   if (variant !== 'before') {
     for (const key of ['audio', 'glb', 'expert', 'photo', 'interactions']) assert.deepEqual(categories[key], [], `${variant}: ${key} still in startup closure`);
-    assert.deepEqual(categories.legacy, ['src/volume/blackbody.ts'], 'Only the existing core LUT may be shared with legacy.');
+    assert.deepEqual(categories.legacy, [], 'No legacy module may remain in startup.');
   }
   reports.push(summary);
   const lines = ['| Morceau JS/CSS | Brut (octets) | Gzip (octets, zlib défaut) |', '| --- | ---: | ---: |',

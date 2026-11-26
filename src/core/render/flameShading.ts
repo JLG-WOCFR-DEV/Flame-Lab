@@ -7,13 +7,23 @@
  *   σ_t      = sootExtinction · soot,  σ_a = (1 − albedo) · σ_t,  σ_s = albedo · σ_t
  *   emission = B · (σ_a + gasGlow)              (Kirchhoff: thick soot → radiance B)
  *   blue     = blueColour · blueStrength · reaction · (1 − smoothstep(0, blueSootCut, soot))
+ *
+ * C75, both neutral by default (fireGlow 0, edgeFade 0 give the image of before):
+ *   glow     = tint · fireGlow · G · σ_s · cool(heat)   G: mean emission around the sample (light volume, G channel)
+ *              cool = 1 − smoothstep(heatFloor, heatFloor + FIRE_GLOW_COOL_BAND, heat): smoke is lit, the flame body is not
+ *   fade     = Π ramp(distance to an open face)   applied to σ_t and to every source term
+ *
+ * C76, neutral by default (sharpen 0 gives the image of before):
+ *   x'       = x + clamp(sharpen · (x − low), −x, SHARPEN_MAX_BOOST · x)   for heat and soot, x ≥ 0
+ *              low: 2³ block mean (light volume, B heat and A soot) read at the same displaced coordinate
  */
 import {
   BLACKBODY_TEMPERATURE_MAX_K,
   BLACKBODY_TEMPERATURE_MIN_K,
   blackbodyChromaticityRec709,
-} from '../../volume/blackbody.ts';
+} from '../../shared/blackbody.ts';
 import { smoothstep } from '../sim/combustion.ts';
+import type { BoundaryFlags } from '../sim/multigrid.ts';
 
 export const SHADING_MODEL_ID = 'flame-core-soot-blackbody-blue-v1' as const;
 
@@ -63,6 +73,16 @@ export interface FlameRenderParams {
   bloomStrength: number;
   bloomRadius: number;
   bloomThreshold: number;
+  /** C75: gain of the fire glow scattered by smoke; 0 restores the image of before. */
+  fireGlow: number;
+  /** C75: reach of the glow gather, in fine cells. */
+  fireGlowRadius: number;
+  /** C75: render-only fade of the visual density toward open domain faces; 0 = off. */
+  edgeFade: 0 | 1;
+  /** C75: width of the side fade in fine cells; the top fade is EDGE_FADE_TOP_SCALE times deeper. */
+  edgeFadeCells: number;
+  /** C76: gain of the sub-voxel sharpening of heat and soot; 0 restores the image of before. */
+  sharpen: number;
 }
 
 export const DEFAULT_RENDER: FlameRenderParams = {
@@ -92,7 +112,27 @@ export const DEFAULT_RENDER: FlameRenderParams = {
   bloomStrength: 0.6,
   bloomRadius: 0.45,
   bloomThreshold: 0.6,
+  fireGlow: 0,
+  fireGlowRadius: 14,
+  edgeFade: 0,
+  edgeFadeCells: 10,
+  sharpen: 0,
 };
+
+/**
+ * Keys added after the Rust/wasm freeze (25 November 2026). The Rust contract
+ * (crates/flame-core/src/render/params.rs) refuses unknown fields, so the
+ * exports toward Rust carry `frozenRenderParams()` and these stay TSL only.
+ */
+export const TSL_ONLY_RENDER_KEYS = ['fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells', 'sharpen'] as const;
+export type TslOnlyRenderKey = typeof TSL_ONLY_RENDER_KEYS[number];
+
+/** Projection on the frozen Rust contract: a copy without the TSL-only keys. */
+export function frozenRenderParams<T extends Partial<FlameRenderParams>>(params: T): Omit<T, TslOnlyRenderKey> {
+  const out: Record<string, unknown> = { ...params };
+  for (const key of TSL_ONLY_RENDER_KEYS) delete out[key];
+  return out as Omit<T, TslOnlyRenderKey>;
+}
 
 /** Normalised coordinate of the shared blackbody LUT for a heat value. */
 export function blackbodyLutCoordinate(heat: number, params: Pick<FlameRenderParams, 'kelvinBase' | 'kelvinPerHeat'>): number {
@@ -138,4 +178,246 @@ export function sampleEmission(
 export function henyeyGreenstein(cosTheta: number, g: number): number {
   const denominator = 1 + g * g - 2 * g * cosTheta;
   return (1 - g * g) / (4 * Math.PI * denominator ** 1.5);
+}
+
+// ---------------------------------------------------------------------------
+// C75 — fire glow in smoke. Mirror of the gather in the light-volume pass.
+
+/** Heat whose display colour tints the glow: the deep orange of a flame, not its yellow pockets. */
+export const FIRE_GLOW_TINT_HEAT = 1.2;
+/**
+ * Heat band above `heatFloor` over which a sample stops receiving the glow.
+ * Incandescent soot emits; lighting it again would turn the flame body into a
+ * uniform bright volume (first tuning of 26 November 2026).
+ */
+export const FIRE_GLOW_COOL_BAND = 0.5;
+/** Radial samples per direction. */
+export const FIRE_GLOW_SHELLS = 2;
+/** Stored glow ceiling (half-float light volume). */
+export const FIRE_GLOW_MAX = 60000;
+
+export interface FireGlowTap {
+  /** Unit direction; the set is point-symmetric. */
+  readonly direction: readonly [number, number, number];
+  /** Sample distances as fractions of the radius, increasing. */
+  readonly fractions: readonly number[];
+  /** Weight of each sample of this direction; all taps sum to 1. */
+  readonly weight: number;
+}
+
+/**
+ * Fixed symmetric neighbourhood: the 14 directions of the Lebedev rule of
+ * order 5 (6 faces 1/15, 8 corners 3/40), two samples each. The radial phase
+ * depends on the direction class, so the 28 samples sit on four distinct radii
+ * (faces 1/2 and 1, corners 1/4 and 3/4). A first kernel of 26 directions and
+ * three samples cost 1.1 ms more per frame in grid M for the same image.
+ */
+export const FIRE_GLOW_TAPS: readonly FireGlowTap[] = (() => {
+  const taps: FireGlowTap[] = [];
+  const lebedev = [0, 1 / 15, 0, 3 / 40];
+  for (let z = -1; z <= 1; z += 1) for (let y = -1; y <= 1; y += 1) for (let x = -1; x <= 1; x += 1) {
+    const order = Math.abs(x) + Math.abs(y) + Math.abs(z);
+    if (order !== 1 && order !== 3) continue;
+    const length = Math.sqrt(order);
+    taps.push({
+      direction: [x / length, y / length, z / length],
+      fractions: Array.from({ length: FIRE_GLOW_SHELLS }, (_, k) => (k + 1 - (order - 1) / 4) / FIRE_GLOW_SHELLS),
+      weight: lebedev[order] / FIRE_GLOW_SHELLS,
+    });
+  }
+  return taps;
+})();
+
+/**
+ * Offsets (fine cells) of the eight trilinear reads that test whether a voxel
+ * of the light volume has smoke to light: each read is the mean of 2³ cells,
+ * together the 4³ cells its filtered texel can serve.
+ */
+export const FIRE_GLOW_RECEIVER_OFFSETS: readonly (readonly [number, number, number])[] = [-1, 1].flatMap((z) =>
+  [-1, 1].flatMap((y) => [-1, 1].map((x) => [x, y, z] as const)));
+
+/**
+ * Optical thickness per cell under which smoke is not worth lighting: a
+ * twenty-cell path of it is 2 % opaque. Far above the empty-space floor, which
+ * the faint soot spread by the advection passes almost everywhere.
+ */
+export const FIRE_GLOW_RECEIVER_FLOOR = 1e-3;
+
+/**
+ * The gather runs only where smoke can receive it: one of the eight 2³ blocks
+ * around the voxel (reads at FIRE_GLOW_RECEIVER_OFFSETS) must hold smoke of
+ * mean optical thickness per cell above FIRE_GLOW_RECEIVER_FLOOR.
+ */
+export function fireGlowNeeded(blockMeans: readonly number[], cellSize: number, sootExtinction: number): boolean {
+  let densest = 0;
+  for (const mean of blockMeans) densest = Math.max(densest, mean);
+  return densest * sootExtinction * cellSize > FIRE_GLOW_RECEIVER_FLOOR;
+}
+
+/** One sample of the fields at a position in fine cells; `inside` is false out of the domain. */
+export interface FireGlowSample { heat: number; soot: number; inside: boolean }
+
+/**
+ * Occlusion of the glow by solids (reprise C75, 26 November 2026). The path from the
+ * receiver to each sample is read at the resolution of the light volume: blocks of
+ * FIRE_GLOW_BLOCK³ fine cells, each read once as the mean of the solid mask (one
+ * trilinear read at the block centre, their shared corner). A block blocks as much
+ * as the sum of its cells' solid, so one solid cell is enough. The reads are spaced
+ * less than one block apart (FIRE_GLOW_BLOCK / stride, see fireGlowPathReads), so the
+ * march cannot step over a block: no wall one cell thick between the receiver and a
+ * sample is crossed. The receiver's own block is not read (a voxel touching a wall
+ * still sees the open side); a sample in a block with a solid cell is hidden.
+ */
+export const FIRE_GLOW_BLOCK = 2;
+
+/** Reads of one path segment of `length` fine cells: spacing strictly under one block. */
+export function fireGlowPathReads(length: number): number {
+  return Math.floor(Math.max(length, 0) / FIRE_GLOW_BLOCK) + 1;
+}
+
+/** Centre (fine cells) of the light-volume block that contains `position`. */
+export function fireGlowBlockCentre(position: readonly [number, number, number]): [number, number, number] {
+  const centre = (x: number) => (Math.floor(x / FIRE_GLOW_BLOCK) + 0.5) * FIRE_GLOW_BLOCK;
+  return [centre(position[0]), centre(position[1]), centre(position[2])];
+}
+
+/** Share of the light a block lets through, from the mean solid of its FIRE_GLOW_BLOCK³ cells. */
+export function fireGlowBlockTransmission(meanSolid: number): number {
+  return 1 - Math.min(1, Math.max(0, meanSolid * FIRE_GLOW_BLOCK ** 3));
+}
+
+/**
+ * Mean emission seen from `origin` (fine cells, a light-volume voxel centre) within
+ * `fireGlowRadius` cells. Out-of-domain samples count as zero. `solidBlock(centre)`
+ * is the mean solid of the block centred at `centre` (fine cells); see FIRE_GLOW_BLOCK.
+ */
+export function fireGlowGather(
+  sample: (position: readonly [number, number, number]) => FireGlowSample,
+  origin: readonly [number, number, number],
+  params: FlameRenderParams,
+  solidBlock: (centre: readonly [number, number, number]) => number = () => 0,
+): number {
+  if (!(params.fireGlow > 0)) return 0;
+  const radius = params.fireGlowRadius;
+  const own = fireGlowBlockCentre(origin);
+  let glow = 0;
+  for (const tap of FIRE_GLOW_TAPS) {
+    let visibility = 1, previous = 0;
+    const at = (f: number): [number, number, number] => [
+      origin[0] + tap.direction[0] * radius * f, origin[1] + tap.direction[1] * radius * f, origin[2] + tap.direction[2] * radius * f,
+    ];
+    for (const fraction of tap.fractions) {
+      const reads = fireGlowPathReads((fraction - previous) * radius);
+      for (let k = 1; k <= reads; k += 1) {
+        const block = fireGlowBlockCentre(at(previous + (fraction - previous) * k / reads));
+        if (block[0] === own[0] && block[1] === own[1] && block[2] === own[2]) continue;
+        visibility *= fireGlowBlockTransmission(solidBlock(block));
+      }
+      const s = sample(at(fraction));
+      if (s.inside) glow += tap.weight * visibility * emissionIntensity(s.heat, s.soot, params);
+      previous = fraction;
+    }
+  }
+  return Math.min(glow, FIRE_GLOW_MAX);
+}
+
+/** Linear RGB tint of the glow: the recipe's display colour at FIRE_GLOW_TINT_HEAT. */
+export function fireGlowTint(params: Pick<FlameRenderParams, 'kelvinBase' | 'kelvinPerHeat'>): readonly [number, number, number] {
+  const kelvin = BLACKBODY_TEMPERATURE_MIN_K
+    + blackbodyLutCoordinate(FIRE_GLOW_TINT_HEAT, params) * (BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K);
+  return blackbodyChromaticityRec709(kelvin);
+}
+
+/** Share of the glow received by a sample: 1 in cool smoke, 0 in the emitting flame body. */
+export function fireGlowReceiver(heat: number, params: Pick<FlameRenderParams, 'heatFloor'>): number {
+  return 1 - smoothstep(params.heatFloor, params.heatFloor + FIRE_GLOW_COOL_BAND, heat);
+}
+
+/** Source radiance (per metre) added by the glow at a sample of the raymarch. */
+export function fireGlowSource(glow: number, heat: number, soot: number, params: FlameRenderParams): [number, number, number] {
+  if (!(params.fireGlow > 0)) return [0, 0, 0];
+  const tint = fireGlowTint(params);
+  const scale = params.fireGlow * glow * params.sootExtinction * Math.max(soot, 0) * params.smokeAlbedo * fireGlowReceiver(heat, params);
+  return [tint[0] * scale, tint[1] * scale, tint[2] * scale];
+}
+
+// ---------------------------------------------------------------------------
+// C75 — edge fade. Mirror of the visual-density fade of the raymarch and of
+// the light march. Render only: the simulation is untouched.
+
+/** The top fade is twice as deep as the side fade (cells), like the C48 sponge. */
+export const EDGE_FADE_TOP_SCALE = 2;
+export type EdgeFace = 'top' | 'x-' | 'x+' | 'z-' | 'z+';
+
+/**
+ * Multiplier of the visual density at `position` (fine cells, 0 … dims).
+ * A face fades only when the recipe opens it (`topOpen`, `sidesOpen`) and its
+ * boundary cell is not solid: `blocked(face)` is the solid mask in the first
+ * cell layer behind the face, at the projection of the position (a walled
+ * face, like the sides of the corridor, never fades). The floor never fades.
+ */
+export function edgeFadeFactor(
+  position: readonly [number, number, number],
+  dims: readonly [number, number, number],
+  boundary: BoundaryFlags,
+  params: Pick<FlameRenderParams, 'edgeFade' | 'edgeFadeCells'>,
+  blocked: (face: EdgeFace) => number = () => 0,
+): number {
+  if (params.edgeFade !== 1 || !(params.edgeFadeCells > 0)) return 1;
+  const width = params.edgeFadeCells;
+  const face = (name: EdgeFace, distance: number, reach: number, open: number): number => {
+    if (!(open > 0.5) || !(distance < reach)) return 1;
+    const ramp = smoothstep(0, reach, distance);
+    const solid = Math.min(1, Math.max(0, blocked(name)));
+    return ramp + (1 - ramp) * solid;
+  };
+  return face('top', dims[1] - position[1], width * EDGE_FADE_TOP_SCALE, boundary.topOpen)
+    * face('x-', position[0], width, boundary.sidesOpen)
+    * face('x+', dims[0] - position[0], width, boundary.sidesOpen)
+    * face('z-', position[2], width, boundary.sidesOpen)
+    * face('z+', dims[2] - position[2], width, boundary.sidesOpen);
+}
+
+// ---------------------------------------------------------------------------
+// C76 — sub-voxel sharpening. Mirror of the light-volume low pass (B, A) and of
+// the raymarch. Render only: the simulation is untouched.
+
+/**
+ * Upper bound of the sharpened value, as a share of the fine value: a peak is
+ * raised by half at most, whatever the gain. Heat enters the emission through
+ * a power near 3, so an unbounded overshoot would light isolated hot spots.
+ */
+export const SHARPEN_MAX_BOOST = 0.5;
+
+/**
+ * Sharpened value of a non-negative scalar from its fine sample and its low
+ * pass at the same coordinate. Bounded below (never under 0: an edge can be
+ * carved, not inverted) and above (fine · (1 + SHARPEN_MAX_BOOST)); empty stays
+ * empty. Gain 0 returns the fine sample untouched.
+ */
+export function sharpenScalar(fine: number, low: number, gain: number): number {
+  if (!(gain > 0)) return fine;
+  const x = Math.max(fine, 0);
+  const delta = gain * (x - Math.max(low, 0));
+  return x + Math.min(Math.max(delta, -x), SHARPEN_MAX_BOOST * x);
+}
+
+/**
+ * Factor applied to the fine values by the occupancy criterion of the empty-space
+ * skip: a sharpened sample never exceeds fine · (1 + SHARPEN_MAX_BOOST), so a
+ * block judged empty with this margin stays empty once sharpened.
+ */
+export function sharpenOccupancyScale(gain: number): number {
+  return gain > 0 ? 1 + SHARPEN_MAX_BOOST : 1;
+}
+
+/**
+ * Low pass written by the light pass: the mean of the 2³ fine cells of a
+ * half-resolution voxel, one trilinear read at the shared corner of the block.
+ * `cell(x, y, z)` returns the fine value; `c` is the light-volume voxel.
+ */
+export function sharpenBlockMean(cell: (x: number, y: number, z: number) => number, c: readonly [number, number, number]): number {
+  let sum = 0;
+  for (let z = 0; z < 2; z += 1) for (let y = 0; y < 2; y += 1) for (let x = 0; x < 2; x += 1) sum += cell(2 * c[0] + x, 2 * c[1] + y, 2 * c[2] + z);
+  return sum / 8;
 }

@@ -1,3 +1,17 @@
+import type { FlameEngine, FlameCoreOptions } from '../core/engine/FlameEngine.ts';
+import { ENGINE_PREFERENCE, selectEngine } from '../core/engine/select.ts';
+
+/** Select before creating either device. The wasm binding stays behind import(). */
+export async function createStudioEngine(options: FlameCoreOptions): Promise<FlameEngine> {
+  options.signal?.throwIfAborted();
+  const engine = selectEngine(location.search, import.meta.env.DEV, () => localStorage.getItem(ENGINE_PREFERENCE), options.preset ?? 'bois');
+  const factory = engine === 'wasm'
+    ? (await import('../core/wasm/WasmFlameEngine.ts')).WasmFlameEngine
+    : (await import('../core/FlameCore.ts')).FlameCore;
+  options.signal?.throwIfAborted();
+  return factory.create(options);
+}
+
 /** Serialise full GPU lifetimes, including cancelled async creation in StrictMode. */
 export interface HostedCore {
   start(): void;

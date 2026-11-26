@@ -20,7 +20,7 @@ body:
     id: environment
     attributes:
       label: Environnement
-      description: OS, CPU, RAM, GPU/pilote, navigateur, Node/npm, slangc.
+      description: OS, CPU, RAM, GPU/pilote, navigateur, Node/npm, version de Three.js.
     validations:
       required: true
   - type: textarea

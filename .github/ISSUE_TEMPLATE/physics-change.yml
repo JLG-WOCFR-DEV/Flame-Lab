@@ -1,6 +1,6 @@
-name: Physics / numerics change
+name: Effets visuels / numérique
 description: Proposition de modification d’équation, discrétisation ou modèle.
-title: "[Physics] "
+title: "[Numérique] "
 labels: [physics]
 body:
   - type: textarea
@@ -40,5 +40,5 @@ body:
       options:
         - label: Le changement numérique est séparé d’une refonte UI/architecture.
           required: true
-        - label: Les revendications physiques restent limitées aux preuves.
+        - label: Les effets restent décrits comme visuels ; les limites des preuves sont explicites.
           required: true

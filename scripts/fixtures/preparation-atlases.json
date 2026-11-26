@@ -1,0 +1,443 @@
+{
+  "method": "generated-still-warp-loop-v1",
+  "generatedOn": "2026-10-26",
+  "note": "Illustrative visual previews only: not captures of the Core simulation.",
+  "still": {
+    "tool": "OpenAI Codex CLI 0.162.1, built-in image_gen tool",
+    "size": [
+      1254,
+      1254
+    ],
+    "prompts": "docs/refonte/apercus/prompts/"
+  },
+  "animation": {
+    "generator": "docs/refonte/apercus/build_atlas.py",
+    "parameters": "docs/refonte/apercus/presets.json",
+    "encoder": "cwebp -q 80 -m 6 -sharp_yuv",
+    "description": "Looping domain warp travelling along the flow, weighted by a luminous-gas mask and distance from the source, plus a brightness flicker; every temporal frequency is an integer number of cycles per 48 frames."
+  },
+  "entries": [
+    {
+      "id": "bougie",
+      "src": "/effect-library/bougie-atlas.webp",
+      "byteLength": 138664,
+      "sha256": "a33cb2ea04a20b19d4f6ebec13736074ccb12c07cfb89dd80d0ac91292ef7f08",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "seam": "integer-cycle-loop",
+      "prompt": "docs/refonte/apercus/prompts/bougie.txt",
+      "animation": {
+        "origin": [
+          0.5,
+          0.47
+        ],
+        "length": 0.28,
+        "amp": 7,
+        "freeze": [
+          0.33,
+          0.47,
+          0.67,
+          0.92
+        ],
+        "waves": [
+          [
+            2,
+            2,
+            1
+          ],
+          [
+            3.5,
+            3,
+            0.6
+          ],
+          [
+            6,
+            5,
+            0.3
+          ]
+        ],
+        "stretch": 0.5,
+        "flicker": [
+          [
+            2,
+            0.04
+          ],
+          [
+            5,
+            0.025
+          ],
+          [
+            9,
+            0.012
+          ]
+        ],
+        "zoom": 0.95,
+        "shift": [
+          0,
+          0.03
+        ],
+        "card": [
+          0.5,
+          0.36,
+          1.2
+        ]
+      },
+      "card": {
+        "src": "/effect-library/bougie-card.webp",
+        "byteLength": 2078,
+        "sha256": "25ae646167c310718bddd7805e618c0a0f1cd4d9b8401350f0c1019ff1fbafb7",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "bois",
+      "src": "/effect-library/bois-atlas.webp",
+      "byteLength": 707144,
+      "sha256": "5472569aa308b0fdc671c4de8f95ed4be67f9a5f9e58e7ec3ab8536f03d57b71",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "seam": "integer-cycle-loop",
+      "prompt": "docs/refonte/apercus/prompts/bois.txt",
+      "animation": {
+        "origin": [
+          0.5,
+          0.72
+        ],
+        "length": 0.55,
+        "amp": 15,
+        "waves": [
+          [
+            2.5,
+            3,
+            1
+          ],
+          [
+            4,
+            4,
+            0.6
+          ],
+          [
+            7,
+            7,
+            0.35
+          ]
+        ],
+        "lumLo": 0.18,
+        "zoom": 0.92,
+        "card": [
+          0.5,
+          0.55,
+          1
+        ]
+      },
+      "card": {
+        "src": "/effect-library/bois-card.webp",
+        "byteLength": 12348,
+        "sha256": "2d341c46abea36874ed1af4a3816c994560754b238777714599f0dce7a78c193",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "torche",
+      "src": "/effect-library/torche-atlas.webp",
+      "byteLength": 209512,
+      "sha256": "81185b26e4ca371f3d79e2db7553215b957d8cf07de8509c5898fb01dea27459",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "seam": "integer-cycle-loop",
+      "prompt": "docs/refonte/apercus/prompts/torche.txt",
+      "animation": {
+        "origin": [
+          0.5,
+          0.43
+        ],
+        "length": 0.4,
+        "amp": 13,
+        "freeze": [
+          0.42,
+          0.42,
+          0.58,
+          1
+        ],
+        "waves": [
+          [
+            2.5,
+            3,
+            1
+          ],
+          [
+            4.5,
+            5,
+            0.6
+          ],
+          [
+            8,
+            7,
+            0.3
+          ]
+        ],
+        "zoom": 0.74,
+        "shift": [
+          0,
+          0.05
+        ],
+        "card": [
+          0.5,
+          0.3,
+          1.15
+        ]
+      },
+      "card": {
+        "src": "/effect-library/torche-card.webp",
+        "byteLength": 4884,
+        "sha256": "02bbbf584e15b7bcebf20476dfeda99e4b0c7c10365f27b5a400e146779d9147",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "brasier",
+      "src": "/effect-library/brasier-atlas.webp",
+      "byteLength": 503444,
+      "sha256": "9930b9b7954f98671e81683e605e91d878b2774a89e067f9666e700d1f4d9c3c",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "seam": "integer-cycle-loop",
+      "prompt": "docs/refonte/apercus/prompts/brasier.txt",
+      "animation": {
+        "origin": [
+          0.5,
+          0.74
+        ],
+        "length": 0.6,
+        "amp": 16,
+        "mask": "smoke",
+        "lumLo": 0.02,
+        "lumHi": 0.12,
+        "waves": [
+          [
+            2,
+            2,
+            1
+          ],
+          [
+            3.5,
+            3,
+            0.6
+          ],
+          [
+            6,
+            5,
+            0.35
+          ]
+        ],
+        "zoom": 0.92,
+        "shift": [
+          0,
+          -0.02
+        ],
+        "card": [
+          0.5,
+          0.58,
+          1
+        ]
+      },
+      "card": {
+        "src": "/effect-library/brasier-card.webp",
+        "byteLength": 13128,
+        "sha256": "be707f46a9d5a384595550da32ca545a63ba721e2ddc5c5030e3e421a7130ac0",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "lance",
+      "src": "/effect-library/lance-atlas.webp",
+      "byteLength": 391234,
+      "sha256": "a192bd29c26d395f6bdd761add134f2fb15be9cf63d061956c33138c069b0a54",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "seam": "integer-cycle-loop",
+      "prompt": "docs/refonte/apercus/prompts/lance.txt",
+      "animation": {
+        "origin": [
+          0.18,
+          0.53
+        ],
+        "length": 0.55,
+        "amp": 13,
+        "flow": [
+          1,
+          -0.15
+        ],
+        "freeze": [
+          0.14,
+          0.5,
+          0.21,
+          0.56
+        ],
+        "waves": [
+          [
+            2.5,
+            3,
+            1
+          ],
+          [
+            4.5,
+            5,
+            0.6
+          ],
+          [
+            8,
+            8,
+            0.3
+          ]
+        ],
+        "zoom": 0.92,
+        "shift": [
+          0.02,
+          -0.03
+        ],
+        "card": [
+          0.52,
+          0.52,
+          1
+        ]
+      },
+      "card": {
+        "src": "/effect-library/lance-card.webp",
+        "byteLength": 12110,
+        "sha256": "578e2f826b5cf3205b636302c818a5f3f383d78ef5f4b557d9ee9562aecb8afc",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "fumee",
+      "src": "/effect-library/fumee-atlas.webp",
+      "byteLength": 323362,
+      "sha256": "aad3091f74a898a4303ef6f763b3cc2f6b75cf1c961a306f3f0e7db8f30ed9c9",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "seam": "integer-cycle-loop",
+      "prompt": "docs/refonte/apercus/prompts/fumee.txt",
+      "animation": {
+        "origin": [
+          0.5,
+          0.86
+        ],
+        "length": 0.7,
+        "amp": 20,
+        "mask": "smoke",
+        "lumLo": 0.03,
+        "lumHi": 0.15,
+        "waves": [
+          [
+            1.5,
+            1,
+            1
+          ],
+          [
+            2.5,
+            2,
+            0.6
+          ],
+          [
+            4,
+            3,
+            0.35
+          ]
+        ],
+        "stretch": 0.25,
+        "flicker": [
+          [
+            2,
+            0.03
+          ],
+          [
+            5,
+            0.02
+          ]
+        ],
+        "zoom": 0.84,
+        "shift": [
+          0,
+          -0.02
+        ],
+        "card": [
+          0.5,
+          0.7,
+          1
+        ]
+      },
+      "card": {
+        "src": "/effect-library/fumee-card.webp",
+        "byteLength": 7752,
+        "sha256": "580a395bdb1db5e3b47540a4dc0b47fc930e459acf16056625b73a1192c4bec0",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    }
+  ],
+  "card": {
+    "generator": "docs/refonte/apercus/build_card.py",
+    "encoder": "cwebp -q 78 -m 6 -sharp_yuv",
+    "use": "recipe and scene cards (src/app/styles.css)"
+  }
+}

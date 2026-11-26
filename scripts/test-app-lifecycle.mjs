@@ -121,7 +121,7 @@ const context = {
   saveStartupTier: (tier) => { savedStartupTiers.push(tier); },
   // Normalise VM-realm object prototypes before the strict document validator.
   validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
-  FlameCore: { create: async (options) => {
+  createStudioEngine: async (options) => {
     assert.equal(options.tier, context.documentRef.current.tier);
     if (!instances.length) assert.equal(options.tier, 'S', 'choose the startup tier before GPU creation');
     const core = fake(`studio-${instances.length}`);
@@ -135,8 +135,9 @@ const context = {
     });
     instances.push(core);
     return core;
-  } },
+  },
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
+  simplePreviewRef: { current: null },
   documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { preset: 'bois' } },
   decorRef: { current: null }, decorReadyRef: { current: false }, cameraWatchRef: { current: null },
   preparingRef: { current: true }, pausedRef: { current: false }, paused: false,

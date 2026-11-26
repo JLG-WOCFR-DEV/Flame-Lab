@@ -5,7 +5,16 @@ import * as THREE from 'three/webgpu';
 import { boundedTemporalBlend, resolveTemporalSample, TemporalHistory } from '../src/core/render/temporalBlend.ts';
 import { TemporalVolumeNode } from '../src/core/render/TemporalVolumeNode.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
-import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
+import { readFileSync } from 'node:fs';
+import { uniform } from 'three/tsl';
+import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
+  blackbodyLutCoordinate, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint, frozenRenderParams,
+  FIRE_GLOW_COOL_BAND, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, fireGlowNeeded,
+  FIRE_GLOW_BLOCK, fireGlowBlockCentre, fireGlowBlockTransmission, fireGlowPathReads,
+  SHARPEN_MAX_BOOST, sharpenBlockMean, sharpenOccupancyScale, sharpenScalar,
+} from '../src/core/render/flameShading.ts';
+import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../src/shared/blackbody.ts';
+import { SCENE_PARAMETER_LIMITS } from '../src/core/persistence/sceneDocument.ts';
 import { BLUE_VISIBILITY_EPSILON, SOOT_VISIBILITY_EPSILON, OCCUPANCY_BLOCK,
   buildOccupancy, cellVisible, dilateOccupancy, cellExitDistance, maxCoarseCrossings,
   occupancyDims, skippedSamples, skipSupportsDetail } from '../src/core/render/emptySpace.ts';
@@ -175,11 +184,12 @@ test('cell exit handles signed, parallel, boundary and corner rays; lattice and 
   assert.equal(skippedSamples(0, 0.1, 1), 1);
 });
 
-test('renderer rollback dispatches only light; occupancy precedes light and disposes once', () => {
+test('renderer rollback dispatches only light; occupancy precedes light; owned passes dispose once', () => {
   const calls = [], owned = [];
   const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
     bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
-    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture() };
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+    uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } };
   const volume = new FlameVolumeRenderer({ renderer: { compute: (pass) => calls.push(pass.name) },
     solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
   volume.pipeline.render = () => calls.push('render');
@@ -187,7 +197,20 @@ test('renderer rollback dispatches only light; occupancy precedes light and disp
     assert.deepEqual([texture.format, texture.type, texture.minFilter], [THREE.RedFormat, THREE.FloatType, THREE.NearestFilter]);
     texture.addEventListener('dispose', () => owned.push(texture.name));
   }
+  // The scene pass feeds the depth clip and composite; RenderPipeline does not free it.
+  for (const [name, target] of [['scene', volume.scenePass.renderTarget], ['volume', volume.volumePass.renderTarget]]) {
+    target.addEventListener('dispose', () => owned.push(name));
+  }
   assert.equal(volume.params.emptySpaceSkip, 1);
+  // C75: neutral by default, plain uniforms, tint from the recipe's colour temperature.
+  assert.deepEqual([volume.params.fireGlow, volume.params.edgeFade], [0, 0]);
+  assert.deepEqual([volume.u.fireGlow.value, volume.u.fireGlowRadius.value, volume.u.edgeFade.value, volume.u.edgeFadeCells.value], [0, 14, 0, 10]);
+  volume.render(1);
+  fireGlowTint(DEFAULT_RENDER).forEach((value, i) => near(volume.u.fireGlowTint.value.getComponent(i), value));
+  volume.setParams({ fireGlow: 0.5, edgeFade: 1, kelvinPerHeat: 950 }); volume.render(1);
+  assert.deepEqual([volume.u.fireGlow.value, volume.u.edgeFade.value], [0.5, 1]);
+  fireGlowTint({ ...DEFAULT_RENDER, kelvinPerHeat: 950 }).forEach((value, i) => near(volume.u.fireGlowTint.value.getComponent(i), value));
+  volume.setParams({ fireGlow: 0, edgeFade: 0, kelvinPerHeat: DEFAULT_RENDER.kelvinPerHeat }); calls.length = 0;
   volume.render(1);
   assert.deepEqual(calls, ['core/occupancy-reduce', 'core/occupancy-dilate', 'core/light-volume', 'render']);
   calls.length = 0; volume.setParams({ emptySpaceSkip: 0 }); volume.render(1);
@@ -195,6 +218,286 @@ test('renderer rollback dispatches only light; occupancy precedes light and disp
   calls.length = 0; volume.setParams({ emptySpaceSkip: 1, detailAmplitude: 8 }); volume.render(1);
   assert.deepEqual(calls, ['core/light-volume', 'render']);
   volume.dispose(); volume.dispose(); calls.length = 0; volume.render(1);
-  assert.equal(owned.length, 2); assert.equal(calls.length, 0);
+  assert.deepEqual(owned.sort(), ['core/occupancy', 'core/occupancy-raw', 'scene', 'volume']); assert.equal(calls.length, 0);
   solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
+});
+
+// ---------------------------------------------------------------------------
+// C75 — fire glow and edge fade mirrors.
+
+const GLOW = { ...DEFAULT_RENDER, fireGlow: 1, fireGlowRadius: 6 };
+const field = (fn) => (p) => ({ heat: 0, soot: 0, inside: true, ...fn(p) });
+
+test('C75 defaults are neutral: no glow, no fade, and the Rust export keeps the frozen contract', () => {
+  assert.deepEqual([DEFAULT_RENDER.fireGlow, DEFAULT_RENDER.edgeFade], [0, 0]);
+  const hot = field(() => ({ heat: 3, soot: 0.5 }));
+  assert.equal(fireGlowGather(hot, [8, 8, 8], DEFAULT_RENDER), 0);
+  assert.deepEqual(fireGlowSource(100, 0, 1, DEFAULT_RENDER), [0, 0, 0]);
+  for (const position of [[0, 0, 0], [32, 127.9, 32], [0.1, 64, 63.9]]) {
+    assert.equal(edgeFadeFactor(position, [64, 128, 64], { topOpen: 1, sidesOpen: 1 }, DEFAULT_RENDER), 1);
+  }
+  // The projection carries exactly the fields of the Rust struct, in any order.
+  const rust = readFileSync(new URL('../crates/flame-core/src/render/params.rs', import.meta.url), 'utf8');
+  const struct = rust.slice(rust.indexOf('pub struct FlameRenderParams'), rust.indexOf('impl FlameRenderParams'));
+  const fields = [...struct.matchAll(/pub (\w+):/g)].map((m) => m[1].replace(/_(\w)/g, (_, c) => c.toUpperCase()));
+  const frozen = frozenRenderParams(DEFAULT_RENDER);
+  assert.deepEqual(Object.keys(frozen).sort(), fields.sort());
+  assert.deepEqual(Object.keys(DEFAULT_RENDER).filter((key) => !(key in frozen)).sort(), [...TSL_ONLY_RENDER_KEYS].sort());
+  assert.equal('fireGlow' in DEFAULT_RENDER, true); // the input is not mutated
+  for (const key of TSL_ONLY_RENDER_KEYS) {
+    const limit = SCENE_PARAMETER_LIMITS.render[key];
+    assert.ok(DEFAULT_RENDER[key] >= limit.min && DEFAULT_RENDER[key] <= limit.max, key);
+  }
+});
+
+test('C75 glow neighbourhood is fixed, point-symmetric and normalised', () => {
+  assert.equal(FIRE_GLOW_TAPS.length, 14);
+  let total = 0;
+  const radii = new Set();
+  for (const tap of FIRE_GLOW_TAPS) {
+    near(Math.hypot(...tap.direction), 1);
+    assert.ok(FIRE_GLOW_TAPS.some((other) => other.direction.every((value, i) => Math.abs(value + tap.direction[i]) < 1e-12)
+      && other.weight === tap.weight && other.fractions.every((value, i) => value === tap.fractions[i])));
+    assert.equal(tap.fractions.length, FIRE_GLOW_SHELLS);
+    tap.fractions.forEach((fraction, i) => {
+      assert.ok(fraction > 0 && fraction <= 1 && (i === 0 || fraction > tap.fractions[i - 1]));
+      radii.add(fraction.toFixed(6));
+    });
+    total += tap.weight * tap.fractions.length;
+  }
+  near(total, 1);
+  assert.deepEqual([...radii].sort(), ['0.250000', '0.500000', '0.750000', '1.000000']);
+  // First moment vanishes: no directional bias.
+  for (let axis = 0; axis < 3; axis++) {
+    near(FIRE_GLOW_TAPS.reduce((sum, tap) => sum + tap.weight * tap.direction[axis] * tap.fractions.reduce((a, b) => a + b, 0), 0), 0);
+  }
+});
+
+test('C75 glow is the mean emission; outside the domain counts zero; gain and radius behave', () => {
+  const uniformField = field(() => ({ heat: 1.6, soot: 0.3 }));
+  near(fireGlowGather(uniformField, [20, 20, 20], GLOW), emissionIntensity(1.6, 0.3, GLOW));
+  // Cold or sub-floor heat gives nothing.
+  assert.equal(fireGlowGather(field(() => ({ heat: DEFAULT_RENDER.heatFloor, soot: 1 })), [20, 20, 20], GLOW), 0);
+  // Half-space outside (x < 0): exactly the weights of the samples that stay inside.
+  const halfSpace = (p) => ({ heat: 1.6, soot: 0.3, inside: p[0] >= 0 });
+  const insideWeight = FIRE_GLOW_TAPS.reduce((sum, tap) => sum + (tap.direction[0] >= 0 ? tap.weight * FIRE_GLOW_SHELLS : 0), 0);
+  near(fireGlowGather(halfSpace, [0, 20, 20], GLOW), insideWeight * emissionIntensity(1.6, 0.3, GLOW));
+  assert.ok(insideWeight > 0.5 && insideWeight < 1);
+  // A compact flame: seen within the radius, unseen beyond it; the mean dilutes with the radius.
+  const flame = field((p) => (Math.hypot(p[0] - 20, p[1] - 20, p[2] - 20) < 2.5 ? { heat: 2, soot: 0.2 } : {}));
+  const nearby = fireGlowGather(flame, [20, 24, 20], GLOW);
+  assert.ok(nearby > 0);
+  assert.equal(fireGlowGather(flame, [20, 30, 20], GLOW), 0);
+  assert.ok(fireGlowGather(flame, [20, 30, 20], { ...GLOW, fireGlowRadius: 12 }) > 0);
+  // The stored glow does not depend on the gain; the gain scales the source.
+  near(fireGlowGather(flame, [20, 24, 20], { ...GLOW, fireGlow: 3 }), nearby);
+});
+
+// Block reads of a cell-wise solid mask (fine cells), as the GPU trilinear read at a block centre.
+const blocks = (solidCell) => (centre) => {
+  let sum = 0;
+  for (const dz of [-0.5, 0.5]) for (const dy of [-0.5, 0.5]) for (const dx of [-0.5, 0.5]) {
+    sum += solidCell(Math.floor(centre[0] + dx), Math.floor(centre[1] + dy), Math.floor(centre[2] + dz));
+  }
+  return sum / 8;
+};
+
+test('C75 solids block the glow along the path, not only at the arrival', () => {
+  const flame = (p) => Math.hypot(p[0] - 20, p[1] - 20, p[2] - 20) < 2.5 ? { heat: 2, soot: 0.2 } : {};
+  const origin = [21, 27, 21]; // a light-volume voxel centre: odd fine coordinates
+  const open = fireGlowGather(field(flame), origin, GLOW);
+  assert.ok(open > 0);
+  near(fireGlowGather(field(flame), origin, GLOW, blocks(() => 0)), open);
+  // A slab between the origin and the flame (cells y 23 and 24) hides it completely.
+  assert.equal(fireGlowGather(field(flame), origin, GLOW, blocks((x, y) => (y === 23 || y === 24 ? 1 : 0))), 0);
+  // A sparse partial solid (one cell at 0.5 per block) attenuates instead of cutting.
+  const veiled = fireGlowGather(field(flame), origin, GLOW, blocks((x, y, z) => (y === 24 && x % 2 === 0 && z % 2 === 0 ? 0.5 : 0)));
+  assert.ok(veiled > 0 && veiled < open);
+  // An emitter inside a solid gives nothing; a solid behind the emitter changes nothing.
+  const flameCells = (x, y, z) => (Object.keys(flame([x + 0.5, y + 0.5, z + 0.5])).length ? 1 : 0);
+  assert.equal(fireGlowGather(field(flame), origin, GLOW, blocks(flameCells)), 0);
+  near(fireGlowGather(field(flame), origin, GLOW, blocks((x, y) => (y < 14 ? 1 : 0))), open);
+  // The receiver's own block is not read: a voxel touching a wall keeps the open side.
+  assert.ok(fireGlowGather(field(flame), origin, GLOW, blocks((x, y) => (y === 27 ? 1 : 0))) > 0.9 * open);
+});
+
+test('reprise C75: no one-cell wall between the receiver and a sample is crossed, any direction, radius or position', () => {
+  const axes = [0, 1, 2];
+  let cases = 0, leaks = 0;
+  for (let radius = 1; radius <= SCENE_PARAMETER_LIMITS.render.fireGlowRadius.max; radius += 1) {
+    const params = { ...DEFAULT_RENDER, fireGlow: 1, fireGlowRadius: radius };
+    const reach = radius + 2;
+    // Receivers at two voxel centres (odd fine coordinates), far from the box faces.
+    for (const origin of [[41, 41, 41], [43, 45, 47]]) for (const axis of axes) for (const sign of [-1, 1]) {
+      // Wall: one cell thick, every cell of the plane `axis = wall`, from the first cell outside the
+      // receiver's own block to the farthest sample. Emission only strictly behind the wall.
+      const own = Math.floor(origin[axis] / 2) * 2;
+      const first = sign > 0 ? own + 2 : own - 1;
+      for (let step = 0; step <= reach; step += 1) {
+        const wall = first + sign * step;
+        const behind = (p) => (sign > 0 ? p[axis] >= wall + 1 : p[axis] < wall);
+        const emitters = (p) => ({ heat: behind(p) ? 2 : 0, soot: behind(p) ? 0.2 : 0, inside: true });
+        // Only the cases where a sample lies behind the wall (seen without it) say anything.
+        if (!(fireGlowGather(emitters, origin, params) > 0)) continue;
+        cases += 1;
+        if (fireGlowGather(emitters, origin, params, blocks((...cell) => (cell[axis] === wall ? 1 : 0))) !== 0) leaks += 1;
+      }
+    }
+  }
+  assert.equal(leaks, 0, `${leaks} fuites sur ${cases} cas`);
+  assert.ok(cases > 1000, `${cases} cas`);
+  // The march never steps over a block: read spacing below one block for every segment length.
+  for (let length = 0; length <= 48; length += 0.125) assert.ok(length / fireGlowPathReads(length) < FIRE_GLOW_BLOCK);
+  assert.deepEqual(fireGlowBlockCentre([2.9, 3, -0.1]), [3, 3, -1]);
+  assert.equal(fireGlowBlockTransmission(1 / 8), 0); assert.equal(fireGlowBlockTransmission(0), 1);
+  near(fireGlowBlockTransmission(1 / 16), 0.5);
+});
+
+test('C75 glow source: recipe tint × gain × G × σ_t × albedo, received by cool smoke only', () => {
+  const kelvin = BLACKBODY_TEMPERATURE_MIN_K + blackbodyLutCoordinate(FIRE_GLOW_TINT_HEAT, GLOW) * (BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K);
+  const tint = blackbodyChromaticityRec709(kelvin);
+  assert.deepEqual([...fireGlowTint(GLOW)], [...tint]);
+  assert.ok(tint[0] > tint[1] && tint[1] > tint[2]); // warm
+  const params = { ...GLOW, fireGlow: 0.4 };
+  const source = fireGlowSource(5, 0, 0.3, params);
+  tint.forEach((value, i) => near(source[i], value * 0.4 * 5 * params.sootExtinction * 0.3 * params.smokeAlbedo));
+  assert.deepEqual(fireGlowSource(5, 0, 0, params), [0, 0, 0]);
+  assert.deepEqual(fireGlowSource(5, 0, -1, params), [0, 0, 0]);
+  fireGlowSource(10, 0, 0.3, params).forEach((value, i) => near(value, 2 * source[i]));
+  // Receiver: full below the glow floor, none in the emitting body, smooth and monotone between.
+  const floor = params.heatFloor;
+  assert.equal(fireGlowReceiver(-1, params), 1); assert.equal(fireGlowReceiver(floor, params), 1);
+  near(fireGlowReceiver(floor + FIRE_GLOW_COOL_BAND / 2, params), 0.5);
+  assert.equal(fireGlowReceiver(floor + FIRE_GLOW_COOL_BAND, params), 0); assert.equal(fireGlowReceiver(4, params), 0);
+  fireGlowSource(5, floor, 0.3, params).forEach((value, i) => near(value, source[i]));
+  fireGlowSource(5, floor + FIRE_GLOW_COOL_BAND / 2, 0.3, params).forEach((value, i) => near(value, source[i] / 2));
+  assert.deepEqual(fireGlowSource(5, 2, 0.3, params), [0, 0, 0]);
+});
+
+test('C75 edge fade follows the boundary flags; floor, closed and walled faces never fade', () => {
+  const dims = [64, 128, 64], openAll = { topOpen: 1, sidesOpen: 1 };
+  const fade = { edgeFade: 1, edgeFadeCells: 8 };
+  const centre = (y) => [32, y, 32];
+  // Floor: never.
+  assert.equal(edgeFadeFactor(centre(0), dims, openAll, fade), 1);
+  assert.equal(edgeFadeFactor(centre(0.5), dims, openAll, fade), 1);
+  // Top: 0 on the face, 1 from EDGE_FADE_TOP_SCALE × width cells below, smooth and monotone between.
+  assert.equal(edgeFadeFactor(centre(128), dims, openAll, fade), 0);
+  assert.equal(edgeFadeFactor(centre(128 - 8 * EDGE_FADE_TOP_SCALE), dims, openAll, fade), 1);
+  near(edgeFadeFactor(centre(128 - 8), dims, openAll, fade), 0.5);
+  let previous = 0;
+  for (let y = 128; y >= 100; y -= 0.5) {
+    const value = edgeFadeFactor(centre(y), dims, openAll, fade);
+    assert.ok(value >= previous && value >= 0 && value <= 1); previous = value;
+  }
+  // Sides: each of the four faces, width in cells; corners multiply.
+  for (const position of [[0, 40, 32], [64, 40, 32], [32, 40, 0], [32, 40, 64]]) assert.equal(edgeFadeFactor(position, dims, openAll, fade), 0);
+  for (const position of [[8, 40, 32], [56, 40, 32], [32, 40, 8], [32, 40, 56]]) assert.equal(edgeFadeFactor(position, dims, openAll, fade), 1);
+  near(edgeFadeFactor([4, 40, 32], dims, openAll, fade), 0.5);
+  near(edgeFadeFactor([4, 40, 60], dims, openAll, fade), 0.25);
+  near(edgeFadeFactor([4, 120, 60], dims, openAll, fade), 0.125);
+  // Corridor flags: closed ceiling never fades, open sides do.
+  const corridor = { topOpen: 0, sidesOpen: 1 };
+  assert.equal(edgeFadeFactor(centre(128), dims, corridor, fade), 1);
+  assert.equal(edgeFadeFactor([0, 40, 32], dims, corridor, fade), 0);
+  assert.equal(edgeFadeFactor([0, 40, 32], dims, { topOpen: 1, sidesOpen: 0 }, fade), 1);
+  // Walled face (solid boundary cell): no fade from that face; partial solid blends.
+  const walledZ = (face) => (face === 'z-' || face === 'z+' ? 1 : 0);
+  assert.equal(edgeFadeFactor([32, 40, 1], dims, corridor, fade, walledZ), 1);
+  assert.equal(edgeFadeFactor([0, 40, 1], dims, corridor, fade, walledZ), 0); // the open end still fades
+  near(edgeFadeFactor([32, 40, 4], dims, openAll, fade, (face) => (face === 'z-' ? 0.5 : 0)), 0.75);
+  // Switch and width.
+  assert.equal(edgeFadeFactor(centre(128), dims, openAll, { edgeFade: 0, edgeFadeCells: 8 }), 1);
+  assert.equal(edgeFadeFactor(centre(128), dims, openAll, { edgeFade: 1, edgeFadeCells: 0 }), 1);
+  near(edgeFadeFactor([2, 40, 32], dims, openAll, { edgeFade: 1, edgeFadeCells: 4 }), 0.5);
+});
+
+test('C75 the gather runs only where smoke is thick enough to be lit', () => {
+  // Eight reads at ±1 cell from a cell corner: each averages 2³ cells, together the 4³ block, every cell once.
+  assert.equal(FIRE_GLOW_RECEIVER_OFFSETS.length, 8);
+  const covered = new Map();
+  for (const [x, y, z] of FIRE_GLOW_RECEIVER_OFFSETS) {
+    for (const dz of [-1, 0]) for (const dy of [-1, 0]) for (const dx of [-1, 0]) {
+      const key = [x + dx, y + dy, z + dz].join(',');
+      covered.set(key, (covered.get(key) ?? 0) + 1);
+    }
+  }
+  assert.equal(covered.size, 64);
+  assert.ok([...covered.values()].every((count) => count === 1));
+  const h = 0.014, extinction = DEFAULT_RENDER.sootExtinction;
+  assert.equal(fireGlowNeeded(new Array(8).fill(0), h, extinction), false);
+  // The floor is an optical thickness per cell, well above the empty-space floor.
+  assert.ok(FIRE_GLOW_RECEIVER_FLOOR > SOOT_VISIBILITY_EPSILON);
+  const threshold = FIRE_GLOW_RECEIVER_FLOOR / (extinction * h);
+  for (const scale of [0.99, 1.01]) {
+    const means = new Array(8).fill(threshold * 0.5); means[3] = threshold * scale;
+    assert.equal(fireGlowNeeded(means, h, extinction), scale > 1);
+  }
+  // The densest block decides: negative overshoots elsewhere do not hide it, faint haze everywhere does not pass.
+  assert.equal(fireGlowNeeded([-1, -1, -1, threshold * 1.01, 0, 0, 0, 0], h, extinction), true);
+  assert.equal(fireGlowNeeded(new Array(8).fill(threshold * 0.9), h, extinction), false);
+});
+
+test('C76 sharpening is neutral at gain 0 and bounded both ways', () => {
+  assert.equal(DEFAULT_RENDER.sharpen, 0);
+  assert.ok(TSL_ONLY_RENDER_KEYS.includes('sharpen'));
+  // Gain 0 returns the fine sample untouched, negative overshoots included.
+  for (const [fine, low] of [[0.4, 0.1], [-0.02, 0.3], [0, 0], [2.5, 3]]) assert.equal(sharpenScalar(fine, low, 0), fine);
+  // fine + gain · (fine − low) inside the bounds.
+  near(sharpenScalar(1, 0.8, 1), 1.2);
+  near(sharpenScalar(0.8, 1, 0.5), 0.7);
+  // Lower bound: an edge is carved to 0, never inverted; empty stays empty.
+  assert.equal(sharpenScalar(0.2, 1, 2), 0);
+  assert.equal(sharpenScalar(0, 0.6, 1), 0);
+  assert.equal(sharpenScalar(-0.1, 0.6, 1), 0);
+  // Upper bound: a peak rises by SHARPEN_MAX_BOOST of itself at most, whatever the gain.
+  near(sharpenScalar(1, 0, 1), 1 + SHARPEN_MAX_BOOST);
+  near(sharpenScalar(1, 0.2, 2), 1 + SHARPEN_MAX_BOOST);
+  // A negative low pass (advection overshoot) counts as 0.
+  near(sharpenScalar(1, -0.5, 0.3), 1.3);
+  // Over a grid of values the result stays in [0, max(fine, 0) · (1 + boost)].
+  for (const fine of [-0.5, 0, 0.01, 0.3, 1, 4]) for (const low of [-0.5, 0, 0.2, 1, 6]) for (const gain of [0.1, 0.5, 1, 2]) {
+    const out = sharpenScalar(fine, low, gain);
+    assert.ok(out >= 0 && out <= Math.max(fine, 0) * sharpenOccupancyScale(gain) + 1e-12, `${fine} ${low} ${gain} → ${out}`);
+  }
+});
+
+test('C76 the low pass is the 2³ block mean read at the voxel centre', () => {
+  // Fine grid 8³, light volume 4³. Trilinear texture read at (c + 0.5) / 4 in fine texels.
+  const value = (x, y, z) => Math.sin(1.3 * x + 0.2) + 0.7 * Math.cos(0.9 * y) * (z + 1) + 0.1 * x * z;
+  const dims = 8, clampCell = (v) => Math.min(dims - 1, Math.max(0, v));
+  const trilinear = (u) => {
+    const t = u.map((c) => c * dims - 0.5), i = t.map(Math.floor), f = t.map((c, k) => c - i[k]);
+    let sum = 0;
+    for (let dz = 0; dz < 2; dz += 1) for (let dy = 0; dy < 2; dy += 1) for (let dx = 0; dx < 2; dx += 1) {
+      const w = (dx ? f[0] : 1 - f[0]) * (dy ? f[1] : 1 - f[1]) * (dz ? f[2] : 1 - f[2]);
+      sum += w * value(clampCell(i[0] + dx), clampCell(i[1] + dy), clampCell(i[2] + dz));
+    }
+    return sum;
+  };
+  for (const c of [[0, 0, 0], [1, 2, 3], [3, 3, 3]]) {
+    near(trilinear(c.map((k) => (k + 0.5) / 4)), sharpenBlockMean(value, c));
+  }
+});
+
+test('C76 the empty-space criterion keeps the margin of the sharpened peak', () => {
+  const h = 0.014, p = { ...DEFAULT_RENDER, sharpen: 1 };
+  assert.equal(sharpenOccupancyScale(0), 1);
+  assert.equal(sharpenOccupancyScale(1), 1 + SHARPEN_MAX_BOOST);
+  // A cell just under the floors is skipped at gain 0, kept once it can be sharpened above them.
+  const soot = SOOT_VISIBILITY_EPSILON / (p.sootExtinction * h) / (1 + SHARPEN_MAX_BOOST / 2);
+  assert.equal(cellVisible(0, soot, 0, h, DEFAULT_RENDER), false);
+  assert.equal(cellVisible(0, soot, 0, h, p), true);
+  const heat = p.heatFloor / (1 + SHARPEN_MAX_BOOST / 2);
+  assert.equal(cellVisible(heat, 0, 0, h, DEFAULT_RENDER), false);
+  assert.equal(cellVisible(heat, 0, 0, h, p), true);
+  // Every sharpened value of a cell judged empty with the margin stays under the floors.
+  const empty = SOOT_VISIBILITY_EPSILON / (p.sootExtinction * h) / (1 + SHARPEN_MAX_BOOST) * 0.999;
+  assert.equal(cellVisible(0, empty, 0, h, p), false);
+  for (const low of [0, 0.1 * empty, empty]) for (const gain of [0.5, 1, 2]) {
+    assert.ok(sharpenScalar(empty, low, gain) * p.sootExtinction * h <= SOOT_VISIBILITY_EPSILON);
+  }
+  // Absent key: the criterion of before.
+  const { sharpen: _s, ...legacy } = p;
+  assert.equal(cellVisible(0, soot, 0, h, legacy), false);
 });

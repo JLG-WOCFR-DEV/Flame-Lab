@@ -14,8 +14,7 @@ import { parseDeepLinkUrl } from './deepLink.mjs';
 
 const APP_SCHEME = 'flame-lab';
 const APP_HOST = 'app';
-// Explicit URL selector for the frozen legacy campaign launchers.
-const APP_ENTRY = process.argv.includes('--entry=legacy.html') ? 'legacy.html' : 'index.html';
+const APP_ENTRY = 'index.html';
 const APP_URL = `${APP_SCHEME}://${APP_HOST}/${APP_ENTRY}`;
 const developmentUrl = isAllowedDevelopmentUrl(process.env.FLAME_LAB_DEV_SERVER_URL)
   ? process.env.FLAME_LAB_DEV_SERVER_URL
@@ -24,19 +23,9 @@ const SMOKE_TEST = process.argv.includes('--smoke-test');
 const DESKTOP_COMMAND_CHANNEL = 'flame-lab:command';
 const DESKTOP_COMMANDS = new Set([
   'capture',
-  'export-scene',
-  'export-scene-fields',
-  'look-60hz',
-  'mode-creation',
-  'mode-lab',
   'new-scene',
-  'open-help',
-  'open-palette',
   'reset-runtime',
-  'restore-scene-local',
-  'save-scene-local',
   'toggle-pause',
-  'toggle-profiler',
 ]);
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -192,6 +181,7 @@ function resolvePackagedAsset(rawUrl) {
   const relativeRequestPath = decodedPath === '/'
     ? 'index.html'
     : decodedPath.replace(/^\/+/, '');
+  if (relativeRequestPath === 'legacy.html') return null;
   const distRoot = resolve(app.getAppPath(), 'dist');
   const assetPath = resolve(distRoot, relativeRequestPath);
   const relativeAssetPath = relative(distRoot, assetPath);
@@ -259,23 +249,9 @@ function openAppEntry(entry) {
   void window.loadURL(url.href);
 }
 
-/** True when a URL shows the frozen legacy app (legacy.html). */
-function isLegacyEntryUrl(rawUrl) {
-  try {
-    return new URL(rawUrl).pathname.endsWith('/legacy.html');
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The default studio (Flame Core v2) handles only the commands it implements;
- * legacy-only entries (local save/restore, exports, palette, modes,
- * profiler, guide) appear only while legacy.html is shown. Rebuilt on every
- * navigation so the menu always matches the page that will receive it.
- */
-function installApplicationMenu(legacy = APP_ENTRY === 'legacy.html') {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(legacy ? legacyMenuTemplate() : studioMenuTemplate()));
+/** The only application menu targets commands implemented by the studio. */
+function installApplicationMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(studioMenuTemplate()));
 }
 
 function studioMenuTemplate() {
@@ -302,8 +278,8 @@ function studioMenuTemplate() {
           click: () => openAppEntry('index.html'),
         },
         {
-          label: 'Ouvrir le labo legacy',
-          click: () => openAppEntry('legacy.html'),
+          label: 'Ouvrir la flamme 2D',
+          click: () => openAppEntry('flamme2d.html'),
         },
         { type: 'separator' },
         {
@@ -342,128 +318,6 @@ function studioMenuTemplate() {
   ];
 }
 
-function legacyMenuTemplate() {
-  return [
-    {
-      label: 'Flame Lab',
-      submenu: [
-        { role: 'about' },
-        { type: 'separator' },
-        {
-          label: 'Comprendre Flame Lab…',
-          click: () => sendDesktopCommand('open-help'),
-        },
-        { type: 'separator' },
-        { role: 'services' },
-        { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
-        { type: 'separator' },
-        { role: 'quit' },
-      ],
-    },
-    {
-      label: 'Fichier',
-      submenu: [
-        {
-          label: 'Ouvrir le studio',
-          click: () => openAppEntry('index.html'),
-        },
-        {
-          label: 'Ouvrir le labo legacy',
-          click: () => openAppEntry('legacy.html'),
-        },
-        { type: 'separator' },
-        {
-          label: 'Nouvelle scène',
-          accelerator: 'CmdOrCtrl+N',
-          click: () => sendDesktopCommand('new-scene'),
-        },
-        { type: 'separator' },
-        {
-          label: 'Sauvegarder dans Flame Lab',
-          accelerator: 'CmdOrCtrl+S',
-          click: () => sendDesktopCommand('save-scene-local'),
-        },
-        {
-          label: 'Restaurer la sauvegarde locale',
-          click: () => sendDesktopCommand('restore-scene-local'),
-        },
-        { type: 'separator' },
-        {
-          label: 'Exporter la scène…',
-          accelerator: 'CmdOrCtrl+Shift+S',
-          click: () => sendDesktopCommand('export-scene'),
-        },
-        {
-          label: 'Exporter la scène avec les champs…',
-          click: () => sendDesktopCommand('export-scene-fields'),
-        },
-        { type: 'separator' },
-        { role: 'close' },
-      ],
-    },
-    { role: 'editMenu' },
-    {
-      label: 'Simulation',
-      submenu: [
-        {
-          label: 'Pause / Reprendre',
-          click: () => sendDesktopCommand('toggle-pause'),
-        },
-        {
-          label: 'Appliquer le preset 60 Hz',
-          click: () => sendDesktopCommand('look-60hz'),
-        },
-        {
-          label: 'Réinitialiser les champs',
-          click: () => sendDesktopCommand('reset-runtime'),
-        },
-        { type: 'separator' },
-        {
-          label: 'Capture haute qualité…',
-          click: () => sendDesktopCommand('capture'),
-        },
-      ],
-    },
-    {
-      label: 'Présentation',
-      submenu: [
-        {
-          label: 'Palette de commandes…',
-          accelerator: 'CmdOrCtrl+K',
-          click: () => sendDesktopCommand('open-palette'),
-        },
-        {
-          label: 'Mode Création',
-          click: () => sendDesktopCommand('mode-creation'),
-        },
-        {
-          label: 'Mode Labo',
-          click: () => sendDesktopCommand('mode-lab'),
-        },
-        {
-          label: 'Afficher / masquer le profiler',
-          click: () => sendDesktopCommand('toggle-profiler'),
-        },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-      ],
-    },
-    { role: 'windowMenu' },
-    {
-      role: 'help',
-      submenu: [
-        {
-          label: 'Guide de l’application et des flammes',
-          click: () => sendDesktopCommand('open-help'),
-        },
-      ],
-    },
-  ];
-}
-
 function installNavigationGuards(window, developmentUrl) {
   const isAllowedNavigation = (rawUrl) => (
     isTrustedAppUrl(rawUrl)
@@ -495,17 +349,16 @@ async function runSmokeTest(window) {
 
   try {
     const report = await window.webContents.executeJavaScript(`(async () => {
-      const legacy = location.pathname.endsWith('/legacy.html');
-      const selector = legacy ? '.app-shell' : '.studio';
+      const selector = '.studio';
       for (let index = 0; index < 80 && !document.querySelector(selector); index += 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
       let runtime = null;
-      for (let index = 0; index < 500 && !(legacy ? window.__FLAME_LAB_TEST_API__ : window.__FLAME_CORE__); index += 1) {
+      for (let index = 0; index < 500 && !window.__FLAME_CORE__; index += 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      if (!legacy && window.__FLAME_CORE__) {
+      if (window.__FLAME_CORE__) {
         const core = window.__FLAME_CORE__;
         runtime = await new Promise((resolve) => {
           const unsubscribe = core.onMetrics((metrics) => {
@@ -518,22 +371,6 @@ async function runSmokeTest(window) {
             });
           });
         });
-      } else if (window.__FLAME_LAB_TEST_API__) {
-        await window.__FLAME_LAB_TEST_API__.waitUntilReady(40_000);
-        await new Promise((resolve) => setTimeout(resolve, 1_200));
-        const health = window.__FLAME_LAB_TEST_API__.getRuntimeHealth();
-        runtime = {
-          ready: health.ready,
-          backend: health.backend,
-          quality: health.quality,
-          fps: health.fps,
-          frameCpuP95Ms: health.frameCpuP95Ms,
-          gpuComputeP95Ms: health.gpuComputeP95Ms,
-          gpuRenderP95Ms: health.gpuRenderP95Ms,
-          gpuTimingStatus: health.gpuTimingStatus,
-          bottleneck: health.bottleneck,
-          deviceLost: health.deviceLost,
-        };
       }
       return {
         url: location.href,
@@ -594,8 +431,6 @@ function createMainWindow() {
 
   window.setWindowButtonPosition({ x: 14, y: 16 });
   installNavigationGuards(window, developmentUrl);
-  // Studio and legacy accept different desktop commands: keep the menu in sync.
-  window.webContents.on('did-navigate', (_event, url) => installApplicationMenu(isLegacyEntryUrl(url)));
   // A hash-only loadURL keeps React mounted. Reload so C6 runs before a fresh core.
   window.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
     if (isMainFrame && parseDeepLinkNavigationUrl(url, developmentUrl) !== null) {
@@ -659,7 +494,6 @@ function createMainWindow() {
     void window.loadURL(deepLinkLoadUrl(target, developmentUrl));
   } else if (developmentUrl) {
     const url = new URL(developmentUrl);
-    if (APP_ENTRY === 'legacy.html') url.pathname = '/legacy.html';
     void window.loadURL(url.href);
     if (process.env.FLAME_LAB_ELECTRON_DEVTOOLS === '1') {
       window.webContents.openDevTools({ mode: 'detach' });

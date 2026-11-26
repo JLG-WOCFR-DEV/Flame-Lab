@@ -1,0 +1,22 @@
+[package]
+name = "flame-shell-egui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = ["app"]
+app = ["dep:eframe", "dep:egui-wgpu"]
+
+[[bin]]
+name = "flame-shell-egui"
+path = "src/main.rs"
+required-features = ["app"]
+
+[dependencies]
+wgpu = { version = "=30.0.0", default-features = false, features = ["std", "metal", "wgsl", "webgpu"] }
+bytemuck = { version = "1.24", features = ["derive"] }
+serde_json = "1"
+web-time = "1"
+eframe = { version = "=0.36.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit"], optional = true }
+egui-wgpu = { version = "=0.36.0", default-features = false, optional = true }

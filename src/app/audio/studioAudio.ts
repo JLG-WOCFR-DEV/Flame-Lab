@@ -1,6 +1,6 @@
 /** CPU accompaniment of visual activity. No fields, renderer or readback. */
-import { FireAudioPlayer, fireNoise, type FireAudioActivity, type FireAudioPreferences, type FireAudioStatus } from '../../audio/fireAudio.ts';
-import type { FlameCore, FlameCoreMetrics, ToolAim } from '../../core/FlameCore.ts';
+import { FireAudioPlayer, fireNoise, type FireAudioActivity, type FireAudioPreferences, type FireAudioStatus } from '../../shared/fireAudio.ts';
+import type { FlameEngine, FlameCoreMetrics, ToolAim } from '../../core/engine/FlameEngine.ts';
 
 export const AUDIO_SAMPLE_MS = 100;
 export const AUDIO_STALE_MS = 250;
@@ -172,7 +172,7 @@ export class StudioAudioAdapter {
 }
 
 /** Reversible observation of the public UI entry points; no core edits. */
-export function attachStudioAudio(core: Pick<FlameCore, 'setToolInput' | 'setPaused' | 'isPaused' | 'stop' | 'onMetrics'>, audio: StudioAudioAdapter,
+export function attachStudioAudio(core: Pick<FlameEngine, 'setToolInput' | 'setPaused' | 'isPaused' | 'stop' | 'onMetrics'>, audio: StudioAudioAdapter,
   now: () => number = () => performance.now()): () => void {
   const originalInput = core.setToolInput;
   const originalStop = core.stop;

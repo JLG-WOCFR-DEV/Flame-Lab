@@ -4,13 +4,48 @@ Flame Lab est une app WebGPU pour créer et manipuler des flammes et de la fumé
 avec des recettes et des outils interactifs. Tous les effets sont **visuels**.
 La priorité produit est la refonte **Flame Core v2**, typée en TypeScript strict.
 
-## Lancer avec Portly
+## Installer
 
-Prérequis : Node.js ≥ 22.12, npm, Portly et un navigateur avec WebGPU sur localhost.
-Depuis la racine de cette copie :
+Prérequis : Node.js ≥ 22.12 (`.nvmrc` : 22.16.0), npm, Portly, un navigateur
+avec WebGPU sur localhost et Rust via rustup. Les scripts appellent
+`cargo +stable` : il faut la chaîne `stable` (édition 2024, donc Rust ≥ 1.85 ;
+1.97.1 au 28 octobre 2026), Clippy, rustfmt et la cible `wasm32-unknown-unknown`.
+`validate:project` lance `rust:check` ; `npm run build` et `desktop:build`
+construisent d'abord le paquet wasm. Depuis la racine de cette copie :
 
 ```bash
+rustup toolchain install stable --component clippy rustfmt
+rustup +stable target add wasm32-unknown-unknown
 npm ci
+npm run rust:wasm:build
+```
+
+`rust:wasm:build` épingle `wasm-bindgen-cli` 0.2.129. Il réutilise le binaire
+`artifacts/refonte/C38/target/tools/bin/wasm-bindgen` s'il existe, sinon il
+l'installe sous la cible wasm du checkout ; la version est contrôlée. Le plugin
+Vite exige ce paquet pour résoudre le moteur wasm : toujours au build, et en
+développement seulement pour `?engine=wasm`.
+
+Les sorties de compilation appartiennent au checkout, sous `target/flame/`
+(ignoré par git). `artifacts/` peut être un lien partagé entre worktrees ;
+`target/` ne l'est pas. Chaque chemin reste surchargeable :
+
+| Sortie | Défaut | Variable |
+| --- | --- | --- |
+| Cargo natif (`rust:check`, bancs, campagnes C41/C43) | `target/flame/native` | `FLAME_RUST_TARGET` |
+| Cargo des campagnes de scène C42 | `target/flame/scene` | `FLAME_SCENE_TARGET` |
+| Cargo wasm | `target/flame/wasm` | `FLAME_WASM_TARGET` |
+| Paquet wasm lu par Vite | `target/flame/wasm-pkg` | `FLAME_WASM_PKG` |
+
+Dans un checkout neuf, le premier `validate:project` et le premier build wasm
+recompilent tout (environ deux minutes pour le wasm sur le Mac M4). Les
+workflows `.github/` ne préparent ni la cible wasm ni une version de Rust
+épinglée, et GitHub Actions n'est pas utilisé ([C35](docs/refonte/CODEX_BRIEFS.md#lot-c35--ci-github-actions-sur-les-contrôles-cpu-annulé)
+annulé) : aucune reproductibilité CI n'est revendiquée.
+
+## Lancer avec Portly
+
+```bash
 portly status --json
 ```
 
@@ -36,36 +71,31 @@ par exemple), car `node_modules` est partagé. Arrêter son serveur avec
 
 - [Studio par défaut](http://localhost:5207/) : `index.html`, shell React sur Flame Core v2.
 - [Banc du cœur](http://localhost:5207/core.html?preset=bois&tier=M) : `core.html`, console `window.__FLAME_CORE__` ; diagnostic ponctuel avec `trace=1`.
-- [Labo legacy](http://localhost:5207/legacy.html) : Volume3D et Planar2D gelés.
 - `next.html` redirige vers `/` en conservant query et hash, dont les partages C6.
+- [Prototype brasero et palette 3D](http://localhost:5207/palette.html) : prototype C74 aussi disponible sur le Site. Saisir le métal à la souris, glisser dans le vide pour tourner la caméra ; profondeur et inclinaison dans le panneau. La case « Agir sur le feu » permet la comparaison. Voir [les mesures et limites](docs/refonte/journal/C74.md).
+
+Dans le prototype, « Qualité du rendu » propose Fluide, Équilibré (réglage initial)
+et Détaillé. Le changement conserve le feu en cours et la position de la palette ;
+le compteur d'images/s aide à choisir selon la machine.
 
 Adapter le port des liens au serveur choisi. Les pipelines peuvent demander
 plusieurs secondes de préparation ; mesurer la cadence dans un onglet visible.
 
-## Nouveau cœur et legacy
+## Flame Core v2
 
-[`src/core/`](src/core/) regroupe la façade `FlameCore`, le solveur TSL avec
-multigrille, le rendu volumique, six recettes, les outils et les helpers de
-persistance et d'obstacles. [`src/core-app/`](src/core-app/) porte le banc ;
-[`src/app/`](src/app/) porte le studio React.
+[`src/core/`](src/core/) porte la simulation et le rendu visuels, les six recettes,
+les outils, les obstacles statiques et la persistance. [`src/app/`](src/app/)
+porte le studio React, [`src/core-app/`](src/core-app/) le banc et
+[`src/shared/`](src/shared/) les modules partagés (audio, couleur, identité, version).
+Version active : **0.7.0-alpha.1**, après accord utilisateur ([C26](docs/refonte/journal/C26.md)).
 
-Le legacy (`src/volume`, `src/simulation`, `src/components`…) reste gelé et
-conserve Volume3D, Planar2D et les études de liquides sous `legacy.html`.
-Le studio est désormais le défaut, après accord utilisateur et fusion de C13.
-Version active : `0.7.0-alpha.1` depuis le 19 octobre 2026, après accord utilisateur
-([C26](docs/refonte/journal/C26.md)).
-Les lots C1–C28 et R1–R8 sont intégrés ([index et états](docs/README.md#journaux-des-lots)).
-La [PR #1](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/1) est fusionnée
-depuis le 18 octobre 2026 ([C19](docs/refonte/journal/C19.md)).
-La [PR #2](https://github.com/JLG-WOCFR-DEV/Flame-Lab/pull/2) est **fusionnée**
-depuis le 20 octobre à 06:41:02 UTC (`b9aed89`), sur accord de l’utilisateur.
-La gate legacy reste `0.6.6-browser-scripted-rigid-motion-campaign-validation` ;
-elle ne bloque plus le produit Flame Core v2.
-
-`npm run build` et `npm run desktop:build` construisent le studio, le legacy,
-le banc et l’alias de partage. Electron ouvre le studio ; le menu Fichier permet
-d’ouvrir le labo legacy puis de revenir au studio dans la même fenêtre.
-Les lanceurs de campagne Electron sélectionnent `--entry=legacy.html`.
+Le lot [C34](docs/refonte/journal/C34.md) retire les moteurs, scripts et documents
+legacy. Leur état intégral reste consultable au tag
+[legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final).
+`npm run build` et `npm run desktop:build` construisent `index`, `core`, `next`
+et `flamme2d`, relatifs à la racine Vite. Pour le Site ChatGPT,
+`npm run build -- --mode sites` ajoute le prototype `palette.html`.
+Electron ouvre le studio dans une fenêtre.
 
 Dans le navigateur, **Partager** copie une URL HTTP avec le document dans
 `#flame-core-v1=…`. Dans l’app Electron empaquetée, il copie un lien profond
@@ -73,8 +103,9 @@ Dans le navigateur, **Partager** copie une URL HTTP avec le document dans
 Les queries strictes `scene`, `preset` et `tier` sont admises ; en développement,
 un lien profond reçu est traduit vers l’origine locale autorisée en conservant
 query et fragment. [C24](docs/refonte/journal/C24.md) vérifie les liens et menus
-dans Electron natif en développement ; LaunchServices macOS et l’app empaquetée
-signée restent non qualifiés.
+dans Electron natif en développement ; [C31](docs/refonte/journal/C31.md) couvre
+LaunchServices macOS et le paquet local à signature ad hoc. La signature
+Developer ID, la notarisation et la distribution restent non qualifiées.
 
 ## Performances mesurées
 
@@ -105,20 +136,36 @@ couvre l’émulation tactile sur le GPU du Mac.
 Le [bilan §7](docs/refonte/BILAN_ET_REFONTE_2026_10_17.md#7-qualification-du-19-octobre-vague-6-et-c25)
 reprend les critères, leurs sources et les qualifications restantes.
 
-## Valider
+## Vérifier et contribuer
 
 ```bash
-npm run test:core
 npm run typecheck
+npm run build
+npm run core:check
+npm run app:check
+npm run desktop:check
+npm run validate:project
 npm run docs:check
-npm run check
+npm run integrity:write
+npm run integrity:check
 ```
 
-`test:core` est l'alias de `core:check` ; `check` appelle `validate:project`,
-qui conserve les contrôles du cœur et du legacy. Les tests CPU ne certifient
-ni les shaders exécutés ni le rendu GPU. `docs:check` vérifie aussi des liens
-vers les preuves locales dans `artifacts/` et `output/` ; signaler toute absence.
+`validate:project` couvre le périmètre v2 : typage, cœur, Rust (export, fmt,
+tests, Clippy natif et wasm), studio, audio, Electron simulé, fermeture des
+imports, politique npm, documentation, notices et tests d’intégrité. Les tests
+Rust qui demandent un GPU en sont exclus (`rust:gpu`, `rust:engine:gpu`). `test:core` et `check` restent des alias.
+La [liste calculée C34](docs/refonte/journal/C34-closure.json) inclut imports
+statiques, dynamiques et types, Worker, CSS, scripts indirects et assets glTF.
+`node scripts/check-v2-scope.mjs --write` la régénère ; `scope:check` la vérifie.
 
-La documentation se parcourt depuis l'[index unique](docs/README.md).
-Les paragraphes d'études et anciens résultats du README sont conservés dans
-l'[archive d'octobre 2026](docs/history/README_ETUDES_2026_10.md).
+Sur un serveur Portly dédié, lancer séparément `app:browser`, `app:studio`,
+`app:a11y` et `perf:studio:check`. Les campagnes existantes gardent leurs variables :
+`APP_URL` pour browser/studio/a11y et `APP_ARTIFACT_DIR` pour leurs preuves. `perf:studio:check`
+est un test CPU du protocole de mesure, pas une mesure FPS.
+`desktop:native` exerce Electron réel ; `desktop:packaged` exerce le paquet
+macOS et LaunchServices préparés selon [C31](docs/refonte/journal/C31.md).
+
+Voir [START_HERE](START_HERE.md), [l’index documentaire](docs/README.md),
+[les invariants](AGENTS.md) et [les notices](THIRD_PARTY_NOTICES.md).
+Les journaux conservent leurs qualifications datées ; les preuves locales
+`artifacts/` et `output/` sont ignorées par git et peuvent manquer sur un clone.

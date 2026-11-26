@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+import * as THREE from 'three/webgpu';
+import { FlameCore } from '../src/core/FlameCore.ts';
+import { createGridSpec } from '../src/core/sim/gridSpec.ts';
+import { getPreset } from '../src/core/presets.ts';
+import { MAX_BRUSHES, estimateBrushPower } from '../src/core/sim/emitters.ts';
+import { createToolSession } from '../src/core/tools.ts';
+import { createQualityState, resetQualityTiming, updateQuality } from '../src/core/quality.ts';
+import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, frozenCombustionParams } from '../src/core/sim/combustion.ts';
+import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
+import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, frozenRenderParams } from '../src/core/render/flameShading.ts';
+import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
+import { snapshotProps } from '../src/core/wasm/props.ts';
+import { BUCHE } from '../src/core/props/buche.ts';
+import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, selectEngine } from '../src/core/engine/select.ts';
+import { PRESETS } from '../src/core/presets.ts';
+
+assert.equal(selectEngine(''), 'tsl'); assert.equal(selectEngine('?engine=wasm'), 'wasm');
+assert.equal(selectEngine('?engine=unknown', true, ()=>'wasm'), 'tsl');
+assert.equal(selectEngine('', false, ()=>'wasm'), 'tsl'); assert.equal(selectEngine('', true, ()=>'wasm'), 'wasm');
+assert.equal(selectEngine('', true, ()=>{throw Error('private storage');}), 'tsl');
+// C52: combustible-solid recipes are TSL-only; wasm falls back to TSL with a message.
+// C68: the spell arena is TSL-only too (spells are absent from the wasm engine).
+assert.deepEqual([...TSL_ONLY_PRESETS], PRESETS.filter(p=>p.solidFuel||p.show||p.firstPerson||p.id==='arene').map(p=>p.id));
+{ const info=console.info; const messages=[]; console.info=m=>messages.push(m);
+  try { assert.equal(selectEngine('?engine=wasm', false, undefined, 'cabane'), 'tsl'); assert.equal(selectEngine('', true, ()=>'wasm', 'cabane'), 'tsl'); }
+  finally { console.info=info; }
+  assert.equal(messages.length, 2); assert.match(messages[0], /cabane/); }
+assert.equal(selectEngine('?engine=wasm', false, undefined, 'bois'), 'wasm');
+assert.throws(()=>assertWasmRecipe('cabane'), EngineRecipeError); assert.doesNotThrow(()=>assertWasmRecipe('bois'));
+const globals = new Map(['window','document','navigator','ResizeObserver','requestAnimationFrame','cancelAnimationFrame'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+let raf=0, cancelled=0, disconnected=0;
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{gpu:{}}});
+globalThis.window={devicePixelRatio:1,matchMedia:()=>({matches:false})};globalThis.document={hidden:false};
+globalThis.ResizeObserver=class { observe() {} disconnect() { disconnected++; } };
+globalThis.requestAnimationFrame=()=>++raf;globalThis.cancelAnimationFrame=()=>cancelled++;
+const canvas={clientWidth:640,clientHeight:480,width:640,height:480};
+class Controls {
+  target=new THREE.Vector3();
+  constructor(camera) { this.camera=camera; }
+  update() { this.camera.lookAt(this.target);this.camera.updateMatrixWorld(); }
+  dispose() {}
+}
+const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return{promise,resolve};};
+class Native {
+  loss = deferred();
+  device_lost() { return this.loss.promise; }
+  steps=0; disposed=0; freed=0; renders=0; brushes=[]; fences=[];
+  constructor(preset='bois') { this.reconfigure(preset); }
+  reconfigure(preset) { const p=getPreset(preset);this.state={combustion:{...DEFAULT_COMBUSTION,...p.combustion},flow:{...DEFAULT_FLOW,...p.flow},render:{...DEFAULT_RENDER,...p.render}};this.steps=0; }
+  settings() { return JSON.stringify(this.state); }
+  simulation_time() { return this.steps/60; } dispatches() { return 49; }
+  step() { this.steps++; } reset() { this.steps=0; }
+  set_pressure_cycles() {} set_render_params(patch) { Object.assign(this.state.render,JSON.parse(patch)); }
+  set_simulation_params(patch) { for(const [k,v] of Object.entries(JSON.parse(patch)))Object.assign(this.state[k],v); }
+  set_tool_brushes(json) {this.brushes=JSON.parse(json);} set_obstacle_mask(mask) {this.mask=mask.slice();}
+  set_props(json) {this.props=JSON.parse(json);} set_view(values) {this.view=values.slice();} resize() {}
+  render() {this.renders++;} finish() {return this.fences.shift() ?? Promise.resolve();}
+  dispose() {this.disposed++;} free() {this.freed++;}
+}
+let creations=0, nextNative;
+const loadWasm=async()=>({create_engine:async()=>{creations++;return nextNative;}});
+const source=stripTypeScriptTypes(await readFile(new URL('../src/core/wasm/WasmFlameEngine.ts',import.meta.url),'utf8'))
+  .replace(/^import .*;\n/gm,'').replaceAll('export ','');
+const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,BUCHE,assertWasmRecipe,frozenRenderParams,frozenCombustionParams};
+const WasmFlameEngine=new Function(...Object.keys(names),source+'\nreturn WasmFlameEngine;')(...Object.values(names));
+try {
+  const abort=new AbortController();abort.abort();
+  await assert.rejects(WasmFlameEngine.create({canvas,signal:abort.signal}));assert.equal(creations,0);
+  await assert.rejects(WasmFlameEngine.create({canvas,preset:'cabane'}), EngineRecipeError);assert.equal(creations,0,'refused before any wasm device');
+  nextNative=new Native();const wasm=await WasmFlameEngine.create({canvas});
+  assert.equal(nextNative.steps,1,'warmup scratch is discarded before exactly one seed');
+  const warm=wasm.warmup();assert.equal(wasm.warmup(),warm);await warm;assert.equal(nextNative.steps,1);
+  // C55: the Bois logs reach Rust as the authored model, ember mask in colour alpha (emission weight).
+  const logs=nextNative.props.filter(p=>p.positions.length===BUCHE.positions.length/3);
+  assert.equal(logs.length,3);
+  assert.ok(logs.every(p=>p.colors.length===p.positions.length&&p.colors.some(c=>c[3]>0&&c[3]<1)&&p.colors.every(c=>c[3]>=0&&c[3]<=1)));
+  assert.ok(nextNative.props.filter(p=>!logs.includes(p)).every(p=>p.colors.every(c=>c[3]===1)));
+  // Shared public contract, exercised on the two real prototypes with CPU-only dependencies.
+  const tsl=Object.assign(Object.create(FlameCore.prototype),{
+    camera:new THREE.PerspectiveCamera(),controls:new Controls(new THREE.PerspectiveCamera()),
+    solver:{grid:createGridSpec('M',getPreset('bois').worldHeight),simulationTime:1,
+      bounds:{min:new THREE.Vector3(-1,0,-1),size:new THREE.Vector3(2,2,2)}},
+    running:false,paused:false,disposed:false,qualityState:createQualityState('M'),accumulator:0,
+    preset:getPreset('bois'),toolBrushes:[],fireLight:new THREE.PointLight(),listeners:new Set(),
+  });
+  tsl.controls.camera=tsl.camera;
+  for(const core of [tsl,wasm]) {
+    core.setPaused(true);assert.equal(core.isPaused,true);core.setPaused(false);assert.equal(core.isPaused,false);
+    const input={tool:'lance',active:true,point:[0,0.3,0],cameraForward:[0,0,-1]};
+    core.setToolInput(input);input.point[1]=9;assert.equal(core.toolInput.point[1],0.3,'borrowed aims are detached');
+    core.setToolInput(null);assert.equal(core.toolInput,null);
+    core.setCameraPose({position:[1,0.8,2],target:[0,0.4,0],fov:43});
+    assert.equal(core.getCameraPose().fov,43);assert.ok(core.pickWorld(0,0).every(Number.isFinite));
+    const listener=()=>{};const off=core.onMetrics(listener);assert.equal(core.listeners.has(listener),true);off();off();assert.equal(core.listeners.has(listener),false);
+  }
+  // The CPU light calculation must stay identical, including zero-power persistence.
+  for(const id of ['bois','bougie','torche','brasier','lance','fumee']) {
+    tsl.preset=wasm.preset=getPreset(id);
+    tsl.solver.simulationTime=nextNative.steps/60;
+    tsl.updateFireLight();wasm.updateFireLight();
+    assert.deepEqual(tsl.fireLight.position.toArray(),wasm.fireLight.position.toArray());
+    assert.equal(tsl.fireLight.intensity,wasm.fireLight.intensity);
+  }
+  // C75/C76: every scene document carries the TSL-only render keys; the frozen Rust contract never sees them.
+  const sent=[];const forward=nextNative.set_render_params.bind(nextNative);
+  nextNative.set_render_params=(json)=>{sent.push(JSON.parse(json));forward(json);};
+  wasm.applyOverrides(createSceneDocument('bois'));wasm.applyOverrides({render:{exposure:2,sharpen:1}});
+  assert.equal(sent.length,2);assert.ok(sent.every(patch=>TSL_ONLY_RENDER_KEYS.every(key=>!(key in patch))));
+  assert.deepEqual(sent[1],{exposure:2});
+  delete nextNative.set_render_params;
+  // C81: every scene document carries the TSL-only oxygen keys; the frozen Rust contract never sees them.
+  const simulation=[];const forwardSimulation=nextNative.set_simulation_params?.bind(nextNative);
+  nextNative.set_simulation_params=(json)=>{simulation.push(JSON.parse(json));forwardSimulation?.(json);};
+  wasm.applyOverrides({combustion:{...createSceneDocument('bois').combustion,oxygenDemand:2,sootFormation:3}});wasm.applyOverrides({combustion:{burnRate:12,oxygenDemand:1}});
+  assert.equal(simulation.length,2);assert.ok(simulation.every(patch=>TSL_ONLY_COMBUSTION_KEYS.every(key=>!(key in patch.combustion))));
+  assert.deepEqual(simulation[1],{combustion:{burnRate:12}});
+  assert.ok(wasm.combustion.oxygenDemand!==1&&wasm.combustion.oxygenDemand!==2,'the facade never records a key the engine refused');
+  delete nextNative.set_simulation_params;
+  wasm.setPaused(true);wasm.resetSimulation();assert.equal(nextNative.steps,0);
+  wasm.start();wasm.stop();assert.equal(wasm.isPaused,true);assert.ok(raf>0&&cancelled>0);
+  assert.throws(()=>wasm.setPreset('cabane'), EngineRecipeError);assert.notEqual(wasm.presetId,'cabane');
+  wasm.setPreset('bougie');await wasm.warmup();assert.equal(wasm.isPaused,true);
+  assert.throws(()=>wasm.setObstacleMask(new Uint8Array(1)),/Masque/);
+  wasm.dispose();wasm.dispose();assert.equal(nextNative.disposed,1);assert.equal(nextNative.freed,1);
+  await assert.rejects(wasm.warmup(),/détruit/);
+  // Abort while a GPU fence is pending: release once, only after the await drains.
+  nextNative=new Native();const fence=deferred();nextNative.fences=[fence.promise];
+  const controller=new AbortController();const pending=WasmFlameEngine.create({canvas,signal:controller.signal});
+  await new Promise(r=>setImmediate(r));controller.abort();assert.equal(nextNative.disposed,0);
+  fence.resolve();await assert.rejects(pending);assert.equal(nextNative.disposed,1);assert.equal(nextNative.freed,1);
+  assert.ok(disconnected>=2);
+  // Device loss must notify even with the animation loop stopped; once only.
+  nextNative=new Native();const failures=[];
+  const lostCore=await WasmFlameEngine.create({canvas,onDeviceLost:message=>{
+    failures.push(message);
+    // Same ordering as the real scene session and host after a device loss.
+    lostCore.setExtraProps([]);lostCore.setObstacleMask(null);lostCore.dispose();
+  }});
+  lostCore.stop();nextNative.loss.resolve('injected device loss');await Promise.resolve();
+  lostCore.reportFailure('duplicate');assert.deepEqual(failures,['injected device loss']);
+  lostCore.dispose();lostCore.reportFailure('after dispose');assert.equal(failures.length,1);
+  // Geometry snapshot: parents, interleaved-capable accessors, material groups, visibility and no ownership transfer.
+  const parent=new THREE.Group(),mesh=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:0x804020}));
+  parent.position.set(1,2,3);parent.add(mesh);const snapshot=snapshotProps([parent]);
+  assert.equal(snapshot.length,1);assert.deepEqual(snapshot[0].world[3],[1,2,3,1]);assert.equal(mesh.parent,parent);
+  assert.deepEqual(snapshot[0].material.color,mesh.material.color.toArray());
+  mesh.material.side=THREE.BackSide;
+  const back=snapshotProps([parent])[0];
+  assert.deepEqual(back.normals,snapshot[0].normals.map(normal=>normal.map(value=>-value)));
+  assert.deepEqual(back.indices.slice(0,3),[snapshot[0].indices[0],snapshot[0].indices[2],snapshot[0].indices[1]]);
+  mesh.visible=false;assert.deepEqual(snapshotProps([parent]),[]);mesh.visible=true;
+  mesh.geometry.attributes.position.setX(0,NaN);assert.throws(()=>snapshotProps([parent]),/non finie/);
+  mesh.geometry.dispose();mesh.material.dispose();
+  console.log('core-engine: PASS — selection, shared public CPU contract, light equivalence, seed/pause/reset, cancellation and ownership. No GPU qualification.');
+} finally {
+  for(const [key,descriptor] of globals) {if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}
+}

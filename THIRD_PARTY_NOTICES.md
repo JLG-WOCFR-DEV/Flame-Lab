@@ -1,122 +1,43 @@
-# Third-party notices
+# Third-party notices — Flame Core v2
 
-## Three.js et exemple volumétrique
+Three.js (`three@0.185.1`, tag r185, commit `2431a09f46f34c560bc8e44b33be0e567723d5b9`)
+est distribué sous licence MIT. Copyright © 2010-2026 three.js authors.
+Les imports de TSL, WebGPU, OrbitControls, BloomNode et GLTFLoader utilisent
+le paquet épinglé. `src/core/render/TemporalVolumeNode.ts` reprend le lifecycle
+ping-pong et la sauvegarde/restauration du renderer des nodes Three.js ; le
+clamp de voisinage et l’invalidation sont propres à Flame Lab.
 
-- Project: three.js
-- Repository: https://github.com/mrdoob/three.js
-- Package declared: `three@0.185.1`
-- Tag: `r185`
-- Commit: `2431a09f46f34c560bc8e44b33be0e567723d5b9`
-- Source file: `examples/webgpu_volume_fire.html`
-- Source Git blob SHA-1: `a5000018b4959053493463d3da197a41a141271e`
-- License source file: `LICENSE`
-- License Git blob SHA-1: `8ada2a5f982916b0ba4b7a0aa7de347587e745d7`
-- License: MIT
-- Local license copy: `references/upstream/threejs-r185/LICENSE.threejs`
-- Local derived file: `src/volume/VolumeFireEngine.ts`
-- Local provenance: `references/upstream/threejs-r185/PROVENANCE.md`
-- Local delta: `references/upstream/threejs-r185/UPSTREAM_DELTA.md`
+`src/shared/blackbody.ts` conserve la LUT Planck → XYZ → Rec.709 originale du
+projet, avec les ajustements analytiques des fonctions CIE de Wyman/Sloan/Shirley
+(2013). Il s’agit de couleur visuelle, sans calibration de température.
+`src/shared/fireAudio.ts` contient la synthèse procédurale originale de Flame Lab,
+sans enregistrement ni fichier audio tiers.
 
-`VolumeFireEngine.ts` est une adaptation locale des mécanismes de l’exemple officiel. Les modifications principales sont l’intégration React, le device WebGPU partagé, les profils de qualité, le lifecycle async, l’arrêt d’émission, le reset par compute clear, les diagnostics, les timestamps GPU, l’import GLTF/GLB, l’échantillonnage surfacique pondéré par aire, l’accumulation atomique en point fixe, la voxelisation CPU, la distance euclidienne sur grille, les normales SDF et les conditions de collision sous-voxel. `GLTFLoader`, `MeshoptDecoder`, `DragControls`, `StorageBufferAttribute`, `RoomEnvironment` et `PMREMGenerator` proviennent également du paquet Three.js épinglé.
+`public/scene-library/piece-v2.gltf` et `public/scene-library/bougie-v1.gltf` sont
+des décors originaux générés avec les primitives Three.js ; aucun modèle ou
+texture tiers téléchargé. Les générateurs historiques et leurs notices sont
+consultables au tag [legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final).
+La voxelisation SAT du cœur adapte le voxeliseur original de Flame Lab,
+également archivé à ce tag. Aucun code de solveur legacy n’est embarqué.
 
-Le module local `src/volume/studioSurfaceLighting.ts` règle l’appoint
-artistique des deux lumières de surface existantes sans IBL. Ses palettes
-sont propres à Flame Lab ; il utilise les classes de lumière Three.js et
-ne modifie pas leur implémentation upstream.
+Les six `public/effect-library/*-atlas.webp` des aperçus de préparation du
+studio partent d’images fixes générées le 26 octobre 2026 avec l’outil
+`image_gen` intégré à OpenAI Codex CLI, sur des prompts originaux, puis animées
+en boucle par un générateur local. Prompts, générateur, paramètres et empreintes
+sont versionnés dans [`docs/refonte/apercus/`](docs/refonte/apercus/prompts/bougie.txt)
+et `scripts/fixtures/preparation-atlases.json`. Ce sont des illustrations, pas
+des captures de la simulation. L’ancienne provenance des captures retirées
+reste dans `docs/refonte/apercus/preparation-previews-c34.json`.
 
-La fenêtre `artistic-blackbody-cooling-window-v1` de `src/volume/blackbody.ts`
-et son intégration TSL sont des réglages artistiques locaux. La LUT de
-chromaticité Planck/CIE existante est conservée. Les explications de PBRT
-sur la distinction spectre/couleur/radiance sont une référence documentaire,
-sans copie de code ni calibration de la température du modèle. La
-restauration locale reconstruit aussi la grille d’occupation avec la passe
-TSL existante avant d’afficher les champs sauvegardés en pause.
+React et React DOM (MIT) restent des dépendances runtime. Les licences des
+outils de développement sont livrées dans leurs paquets npm ; aucune nouvelle
+dépendance n’est introduite par C34. Les notices complètes du legacy restent
+[archivées](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/legacy-final/THIRD_PARTY_NOTICES.md).
 
-Les trois familles de décors de `public/scene-library/` sont créées pour Flame Lab par
-`scripts/generate-scene-library.mjs`, avec les primitives géométriques du même
-paquet Three.js MIT. Géométrie, couleurs de sommets et emballage glTF sont
-générés localement ; aucun modèle ou texture tiers téléchargé n’est ajouté.
-Le catalogue conserve la taille, le nombre de triangles et le SHA-256 de
-chaque fichier. Ces décors illustrent des effets VFX, sans données de
-combustion mesurées.
-Le repère `torche-v1.gltf` est généré localement par
-`scripts/generate-torch-reference.mjs` avec quatre primitives Three.js ; son
-manche ne contribue pas à l’émission, seul le disque de mèche est sélectionné.
-Le même générateur produit `bougie-v1.gltf` avec un socle, un cylindre de
-cire, une mèche sombre et son petit disque de sélection (232 triangles).
-Ces primitives originales ne contiennent aucune image de la vidéo fournie.
-Le générateur reprend l’emballage glTF du générateur de décors du dépôt.
-Le décor de pièce v2 ajoute quatre boîtes de paroi/plafond, dont l’alpha
-glTF est nul pour la coupe visuelle. Le v1 est conservé ; aucune provenance
-externe ni texture supplémentaire n’est introduite.
+## Licence Three.js
 
-## Fork du VolumetricLightingModel Three.js
-
-Référence complémentaire pour l’expérience optique :
-[Fire Pro de Daniel Greenheck](https://github.com/dgreenheck/threejs-fire-pro/tree/c284f0b13ed2234752087b8dce24f0cb38854147),
-licence MIT, copyright 2026 Daniel Greenheck. Le masque de durée de vie et
-la séparation émission/absorption ont été étudiés dans ses shaders. Les
-nodes TSL et l’oracle de segment homogène ajoutés ici sont des implémentations
-locales ; aucun fichier WGSL de Fire Pro n’est incorporé. Les coefficients
-restent artistiques. Voir l’[audit](docs/AUDIT_FIRE_PRO_2026_10_10.md).
-Le [cache de lampes R2d](docs/PROTOTYPE_ECLAIRAGE_R2D_2026_10_10.md) est une
-implémentation locale en TSL de la mesure/réduction et du partage RGB par
-`PointLight.colorNode`. L’étude de Fire Pro inspire la priorité produit ;
-aucun shader ou mécanisme de readback automatique de Fire Pro n’est adapté.
-La reconstruction quadratique optionnelle est également implémentée en
-TSL local : 27 lectures explicites R32F, oracle CPU indépendant et aucun
-copié-collé du shader WGSL de reconstruction Fire Pro. Sa qualification de
-coût refuse la promotion sur Safe après correction des passes cachées et des
-timestamps internes : marqueurs de queue indépendants, ratios 1,972 / 1,517 /
-1,472. Elle reste expérimentale et la référence linéaire reste le défaut.
-
-- Project: three.js (mêmes tag, commit et licence que ci-dessus)
-- Source files: `src/nodes/functions/VolumetricLightingModel.js`, `src/materials/nodes/NodeMaterial.js`
-- Local derived file: `src/volume/render/FlameVolumetricLightingModel.ts`
-- QA-only derived file: `scripts/fixtures/RayPairLightingModel.ts`, generated from the local fork for two ordered sample sites and homogeneous half-segment composition. It is not imported by the production runtime; the same Three.js MIT notice applies.
-- QA-only derived file: `scripts/fixtures/AdaptiveRayLightingModel.ts`, generated from the same local fork for midpoint activity detection and selected half-segment refinement, with synthetic diagnostic counters. It is not imported by the production runtime; the same Three.js MIT notice applies.
-- QA-only subclass: `scripts/fixtures/TemporalMeanNode.mjs`, using the pinned Three.js AfterImage infrastructure (MIT) with a convex mean and explicit history reset. It is not imported by production; the same Three.js MIT notice applies.
-- License: MIT
-
-L’adaptation `setupLighting` du 12 octobre reprend le contexte et la queue
-emissive de `NodeMaterial` r185 via les exports publics TSL, uniquement pour
-transmittance sans lampes. Elle retire le guard vide qui empêchait émission
-et extinction ; legacy reste inchangé, avec rollback interne. Voir
-[le diagnostic](docs/VOLUME_SANS_LAMPE_R2_2026_10_12.md).
-
-`FlameVolumetricLightingModel.ts` est un fork ligne-à-ligne du lighting model
-volumétrique de three r185 avec des ajouts gardés par
-`material.flameCompositeMode === 'transmittance'` : export de la transmittance
-Beer–Lambert dans l’alpha du fragment (`diffuseColor.a`) et terminaison du
-raymarch front-to-back à la profondeur de scène (`material.depthNode`).
-Le rendu transmittance utilise aussi la densité pour l’extinction (coefficient
-artistique 0,25 par unité monde), indépendante de la puissance des lampes,
-et arrête les rayons opaques ; le sample détaillé est partagé entre les termes.
-La variante couleur du 16 octobre ajoute un gain d’extinction artistique de
-suie fourni par le matériau, seulement en transmittance. Elle reste distincte
-du graphe neutre (gamma/bleu/suie 1/0/0), pour conserver ses arrondis exacts ;
-aucun échantillon volumique supplémentaire ou calcul chimique n’est ajouté.
-Le sélecteur interne de détail visuel du 16 octobre étend uniquement la clé
-de variante shader du matériau : à zéro, le sample historique est conservé ;
-actif, un sample R8 de bruit original Flame Lab remplace le détail procédural
-dans le sample partagé. Il ne modifie aucun champ ni opérateur du solveur.
-Le clip `domain-slab-segment-v1` borne le segment de raymarch à la boîte du
-domaine en mode transmittance, avant la boucle d’échantillonnage ; il utilise
-les uniformes existants. La recette slab et ses cas géométriques sont propres
-à Flame Lab. Le mode classique conserve le segment upstream.
-Ces adaptations ne modifient ni le solveur ni la chimie et ne constituent pas
-une calibration physique.
-L’expérience `lifetime-emission-absorption-v1` ajoute un échantillon R32F
-partagé, une extinction artistique de flamme et le poids analytique d’un
-intervalle homogène, avec limite transparente protégée. Ces ajouts sont
-désactivés par défaut et ne relisent pas le GPU dans la boucle de rendu.
-`directRectArea()` est omis (`LTC_Evaluate_Volume` n’est pas exporté
-publiquement ; aucune rect-area light dans Flame Lab). Le mode `'legacy'`
-compile le graphe upstream inchangé.
-
-Le snapshot HTML upstream complet n’est pas embarqué dans ce paquet, car son téléchargement vérifié a échoué dans l’environnement de génération. Le lock `references/upstream/threejs-r185/source.lock.json` permet de le récupérer ultérieurement avec `npm run upstream:fetch:three-fire` et de vérifier le Git blob. La copie locale de la licence MIT est incluse.
-
-### Licence Three.js
+Copie [locale](references/upstream/threejs-r185/LICENSE.threejs), Git blob SHA-1
+`8ada2a5f982916b0ba4b7a0aa7de347587e745d7`, contrôlée par `notices:check`.
 
 ```text
 The MIT License
@@ -142,79 +63,58 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## Dépendances npm
+## Fondation Rust / WGSL — C40
 
-React, ReactDOM, Three.js, Vite, TypeScript et leurs paquets de types restent distribués selon leurs licences propres. Un inventaire exact doit être généré après une installation npm réussie et la création du lockfile.
+Les shaders et miroirs Rust sont des ports des sources internes de Flame Core
+v2 (`src/core/sim`, `presets.ts`, `noise.ts` et rendu S1). Le TypeScript reste
+leur référence ; aucun solveur tiers ni modèle externe n'est ajouté.
 
-## Shell desktop macOS
+Dépendances directes du workspace, épinglées dans Cargo : wgpu et Naga
+**30.0.1** (MIT ou Apache-2.0), serde **1.0.229** et serde_json **1.0.154**
+(MIT ou Apache-2.0), bytemuck **1.25.2** (Zlib, Apache-2.0 ou MIT),
+pollster **0.4.0** et png **0.18.1** (MIT ou Apache-2.0), wasm-bindgen
+**0.2.129** (MIT ou Apache-2.0). Les liaisons web associées et la résolution
+transitive sont verrouillées dans `Cargo.lock`.
 
-- Electron `44.0.0` — licence MIT, runtime Chromium/Node.js embarqué ;
-- electron-builder `26.15.7` — licence MIT, utilisé uniquement pour assembler les artefacts macOS.
+C40 déclare directement **half 2.7.1**, déjà présent transitivement dans le
+verrou, sous licence MIT ou Apache-2.0 ; auteur déclaré dans Cargo : Kathryn Long.
+Il sert uniquement à reproduire les stores IEEE binary16 des champs RGBA16F
+pour les miroirs et comparaisons ; aucun calcul du shader n'est changé par
+cette dépendance. Aucun nouveau paquet transitif ni téléchargement d'asset.
 
-Le renderer Flame Lab reste sandboxé, sans intégration Node. Le code applicatif local
-est servi par le protocole sécurisé `flame-lab://` et aucune API IPC privilégiée
-n’est exposée par le preload.
+## Passe de scène Rust / WGSL — C42
 
-## Projets étudiés mais non incorporés
+`crates/flame-core/shaders/scene.wgsl`, `scene_display.wgsl` et
+`src/cpu/scene.rs` (dans cette crate) adaptent les équations de
+`MeshStandardNodeMaterial` : GGX, visibilité Smith corrélée, Fresnel Schlick,
+Lambert, compensation multi-diffusion et ACES de **Three.js r185 / 0.185.1**.
+La LUT DFG half-float 16 × 16 de `DFGLUT.js` est conservée dans
+`crates/flame-core/src/scene/reference.json`. La licence MIT intégrale ci-dessus
+s'applique à ces adaptations et données (Copyright © 2010-2026 three.js authors).
+Les géométries de recettes sont exportées des primitives Three du moteur TS ;
+les deux décors glTF gardent la provenance originale décrite plus haut.
 
-Aucun code des projets suivants n’est copié dans le runtime actif :
+Le chargeur natif utilise **gltf 1.4.1** (MIT ou Apache-2.0), avec seulement les
+features `utils` et `names`, et **base64 0.22.1** (MIT ou Apache-2.0) pour les
+buffers embarqués. Ces deux dépendances directes sont épinglées exactement et
+exclues de wasm. Aucun codec d'image, chargeur réseau ou nouvel asset tiers.
+La résolution ajoute `gltf-json 1.4.1`, `gltf-derive 1.4.1` (MIT ou Apache-2.0),
+`inflections 1.1.1` (MIT), `byteorder 1.5.0` (MIT retenue parmi MIT/Unlicense)
+et `lazy_static 1.5.1` (MIT ou Apache-2.0). Leurs licences complètes sont fournies
+dans les paquets Cargo correspondants ; versions et checksums sont verrouillés
+dans `Cargo.lock`.
 
-- `three-fluid-fx` ;
-- `@wolffo/three-fire` ;
-- Plume ;
-- Incendium ;
-- Roquefort ;
-- Andrew Chan fire simulation ;
-- Cantera ;
-- FDS ;
-- PeleLMeX.
+Sources : [gltf-rs 1.4.1](https://docs.rs/gltf/1.4.1/gltf/),
+[base64 0.22.1](https://docs.rs/base64/0.22.1/base64/),
+[éclairage Three r185](https://github.com/mrdoob/three.js/tree/r185/src/nodes/functions).
 
-### Foyer de bois VFX (3 octobre 2026)
+## Flamme 2D restaurée — C60
 
-Le modèle CPU de réserve prescrite et son guide sont du code original Flame
-Lab. La présentation clone les matériaux standards Three.js r185 et restaure
-leurs références au retrait. Le shader d’émission existant reçoit un gain
-par primitive et une dose VFX bornée ; la version historique conserve un
-gain et une dose unitaires. Aucun code de solveur bois externe, texture ou
-asset tiers ajouté, et aucune modification du code Three.js vendored.
-
-### Préparation et présentation de la nappe (3 octobre 2026)
-
-L’atténuation basse `hot-film-bounded-floor-sponge-v1` adapte le graphe de
-vitesse issu de l’exemple Three.js r185. La formule et son activation par le
-masque CPU du film chaud sont propres à Flame Lab ; les fichiers Three.js
-vendored restent intacts. Aucun code ou asset tiers supplémentaire. Ce
-réglage VFX n’est pas une condition de paroi imperméable ou une certification
-de transport thermique.
-
-Le pic artistique de couleur de la recette Nappe (2600) est un réglage original
-Flame Lab de la LUT existante ; il ne modifie ni son générateur ni Three.js.
-Aucun asset ou code tiers supplémentaire, ni calibration thermique implicite.
-
-Le lot de brillance utilise `MeshPhysicalNodeMaterial` et `bumpMap` de Three.js
-r185, sans modification de ces sources. Le packing stock/chaleur/eau/couverture,
-la palette et les deux lobes de reflet de studio sont originaux Flame Lab.
-Le contexte d’échantillonnage du reflet est celui d’`EnvironmentNode` r185 ;
-aucune carte externe ni asset tiers supplémentaire. Il s’agit d’un look VFX,
-sans qualification optique ou physique.
-
-Les brouillons de recette et la mesure CPU de réserve sont du code original
-Flame Lab. Le support fixe utilise PlaneGeometry et les matériaux node
-de Three.js r185 avec la texture de présentation existante ; les références
-des matériaux sélectionnés sont restaurées au retrait. Aucun asset, texture
-tiers ou code de solveur externe ajouté ; le code Three.js vendored est intact.
-
-## Moyenne temporelle du volume (16 octobre 2026)
-
-`src/volume/render/VolumeTemporalMeanNode.ts` reprend le lifecycle ping-pong
-d’`AfterImageNode` de Three.js r185, sous licence MIT déjà reproduite ci-dessus,
-et le prototype QA local `scripts/fixtures/TemporalMeanNode.mjs`. La moyenne
-convexe RGBA, l’invalidation caméra et le dimensionnement sur le volume sont
-propres à Flame Lab ; les fichiers Three.js vendored restent intacts.
-
-## Format ZIP de la séquence PNG
-
-`src/volume/pngSequenceArchive.ts` est un writer local original, utilisant
-le mode ZIP stored et CRC32, sans nouvelle bibliothèque ou code tiers copié.
-La référence de format est [PKWARE APPNOTE 6.3.10](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT).
-La documentation est citée par lien, sans être reproduite dans le dépôt.
+`flamme2d.html` reprend le code Planar2D écrit pour Flame Lab au tag
+[legacy-final](https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final),
+copié sans modification sous `src/planar2d/`. Son panneau de réglages utilise
+**dialkit 1.4.3** (MIT, © 2026 Josh Puckett), qui tire **motion 13.1.1** (MIT,
+© 2024 Motion B.V.), **framer-motion 13.5.1**, **motion-dom 13.5.1**,
+**motion-utils 13.5.0** (MIT) et **tslib 2.8.1** (0BSD). Ces paquets ne sont
+chargés que par la page 2D. Leurs licences complètes sont livrées dans leurs
+paquets npm, et les versions sont verrouillées dans `package-lock.json`.

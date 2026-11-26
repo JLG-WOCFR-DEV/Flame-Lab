@@ -4,7 +4,7 @@ import { readStudioScene } from './startupScene.ts';
 import { admitStudioScene } from './scenes/catalogue.ts';
 import './preparationPreview.css';
 
-const initial = admitStudioScene(location.href, readStudioScene(location.href).document);
+const initial = admitStudioScene(location.href, readStudioScene(location.href).document, history.state);
 const preview = mountInitialPreview(initial.document.preset);
 let active = true;
 let mounted = false;

@@ -1,0 +1,503 @@
+//! Pure mirrors of the render kernels and temporal admission, in JS/f64 arithmetic.
+use crate::{
+    grid::Grid,
+    render::{FlameRenderParams, camera::*},
+};
+pub fn bounded_blend(v: f64) -> f64 {
+    if v.is_finite() { v.clamp(0., 0.95) } else { 0. }
+}
+pub fn temporal(current: [f64; 4], history: [f64; 4], taps: &[[f64; 4]], blend: f64) -> [f64; 4] {
+    let w = bounded_blend(blend);
+    if w == 0. {
+        return current;
+    }
+    assert_eq!(taps.len(), 9);
+    std::array::from_fn(|i| {
+        let lo = taps.iter().fold(current[i], |a, v| a.min(v[i]));
+        let hi = taps.iter().fold(current[i], |a, v| a.max(v[i]));
+        current[i] + (history[i].clamp(lo, hi) - current[i]) * w
+    })
+}
+#[derive(Default)]
+pub struct TemporalHistory {
+    valid: bool,
+    size: [u32; 2],
+    time: f64,
+    anchor: [f64; 16],
+}
+impl TemporalHistory {
+    pub fn reset(&mut self) {
+        self.valid = false;
+    }
+    pub fn update(
+        &mut self,
+        m: [f64; 16],
+        size: [u32; 2],
+        time: f64,
+        blend: f64,
+        reduced: bool,
+        grid: &Grid,
+    ) -> f64 {
+        let weight = if reduced { 0. } else { bounded_blend(blend) };
+        let moved = (0..8).any(|corner| {
+            let origin = grid.origin();
+            let p: V3 = std::array::from_fn(|i| {
+                origin[i]
+                    + if corner & (1 << i) != 0 {
+                        grid.world_size[i]
+                    } else {
+                        0.
+                    }
+            });
+            let project = |a: &[f64; 16], row: usize| {
+                a[row] * p[0] + a[4 + row] * p[1] + a[8 + row] * p[2] + a[12 + row]
+            };
+            let old = project(&self.anchor, 3);
+            let new = project(&m, 3);
+            let dx =
+                (project(&m, 0) / new - project(&self.anchor, 0) / old) * f64::from(size[0]) / 2.;
+            let dy =
+                (project(&m, 1) / new - project(&self.anchor, 1) / old) * f64::from(size[1]) / 2.;
+            old * new <= 0.
+                || !(old + new).is_finite()
+                || !(dx + dy).is_finite()
+                || dx.hypot(dy) > 0.75
+        });
+        let reset = !self.valid || weight == 0. || size != self.size || time < self.time || moved;
+        if reset {
+            self.anchor = m;
+        }
+        self.size = size;
+        self.time = time;
+        self.valid = weight > 0.;
+        if reset { 0. } else { weight }
+    }
+}
+pub fn visible(heat: f64, soot: f64, reaction: f64, h: f64, p: &FlameRenderParams) -> bool {
+    soot.max(0.) * p.soot_extinction * h > 1e-4
+        || heat > p.heat_floor
+        || reaction.max(0.) * p.blue_strength > 1e-4
+}
+pub fn occupancy(
+    s: &[[f64; 4]],
+    solid: &[u8],
+    d: [usize; 3],
+    h: f64,
+    p: &FlameRenderParams,
+) -> Vec<f64> {
+    let cd = d.map(|v| v.div_ceil(4));
+    let mut out = vec![0.; cd.iter().product()];
+    for z in 0..d[2] {
+        for y in 0..d[1] {
+            for x in 0..d[0] {
+                let i = x + d[0] * (y + d[1] * z);
+                let v = s[i];
+                if solid[i] > 0 || visible(v[1], v[2], v[3], h, p) {
+                    out[x / 4 + cd[0] * (y / 4 + cd[1] * (z / 4))] = 1.;
+                }
+            }
+        }
+    }
+    out
+}
+pub fn dilate(input: &[f64], d: [usize; 3]) -> Vec<f64> {
+    let mut out = vec![0.; input.len()];
+    for z in 0..d[2] {
+        for y in 0..d[1] {
+            for x in 0..d[0] {
+                let mut v: f64 = 0.;
+                for dz in -1..=1 {
+                    for dy in -1..=1 {
+                        for dx in -1..=1 {
+                            let c = [x, y, z]
+                                .into_iter()
+                                .zip([dx, dy, dz])
+                                .enumerate()
+                                .map(|(i, (v, o))| {
+                                    (v as i32 + o).clamp(0, d[i] as i32 - 1) as usize
+                                })
+                                .collect::<Vec<_>>();
+                            v = v.max(input[c[0] + d[0] * (c[1] + d[1] * c[2])]);
+                        }
+                    }
+                }
+                out[x + d[0] * (y + d[1] * z)] = v;
+            }
+        }
+    }
+    out
+}
+pub fn cell_exit(p: V3, d: V3) -> f64 {
+    (0..3)
+        .map(|i| {
+            if d[i].abs() < 1e-8 {
+                1e30
+            } else {
+                (p[i].floor() + if d[i] > 0. { 1. } else { 0. } - p[i]) / d[i]
+            }
+        })
+        .fold(1e30, f64::min)
+        .max(0.)
+}
+pub fn skipped_samples(distance: f64, ds: f64, coarse_size: f64) -> u32 {
+    ((distance + 1e-5 * coarse_size) / ds.max(1e-12))
+        .ceil()
+        .max(1.) as u32
+}
+pub fn high_pass(v: [f64; 4], threshold: f64) -> [f64; 4] {
+    let w = crate::cpu::smoothstep(
+        threshold,
+        threshold + 0.01,
+        dot([v[0], v[1], v[2]], [0.2126, 0.7152, 0.0722]),
+    );
+    v.map(|x| x * w)
+}
+pub fn gaussian(radius: usize) -> Vec<f64> {
+    let sigma = radius as f64 / 3.;
+    (0..radius)
+        .map(|i| 0.39894 * (-0.5 * (i * i) as f64 / (sigma * sigma)).exp() / sigma)
+        .collect()
+}
+pub fn bloom_sum(mips: [[f64; 4]; 5], radius: f64, strength: f64) -> [f64; 4] {
+    std::array::from_fn(|c| {
+        mips.iter()
+            .zip([1., 0.8, 0.6, 0.4, 0.2])
+            .map(|(m, f)| m[c] * (f + (1.2 - 2. * f) * radius))
+            .sum::<f64>()
+            * strength
+    })
+}
+pub fn aces(color: V3) -> V3 {
+    let m = [
+        [0.59719, 0.35458, 0.04823],
+        [0.076, 0.90834, 0.01566],
+        [0.0284, 0.13383, 0.83777],
+    ];
+    let v = m
+        .map(|r| dot(r, color) / 0.6)
+        .map(|v| (v * (v + 0.0245786) - 0.000090537) / (v * (v + 0.4329510) * 0.983729 + 0.238081));
+    [
+        [1.60475, -0.53108, -0.07367],
+        [-0.10208, 1.10813, -0.00605],
+        [-0.00327, -0.07276, 1.07602],
+    ]
+    .map(|r| dot(r, v).clamp(0., 1.))
+}
+pub fn srgb(v: f64) -> f64 {
+    if v <= 0.0031308 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1. / 2.4) - 0.055
+    }
+}
+pub fn composite(scene: V3, volume: [f64; 4], bloom: V3) -> V3 {
+    aces(std::array::from_fn(|i| {
+        scene[i] * (1. - volume[3]) + volume[i] + bloom[i]
+    }))
+    .map(srgb)
+}
+/// Homogeneous analytic step, identical to Kirchhoff integration in raymarch.
+pub fn integrate(radiance: V3, transmission: f64, source: V3, sigma: f64, ds: f64) -> (V3, f64) {
+    let step = (-sigma * ds).exp();
+    let w = if sigma > 1e-4 {
+        (1. - step) / sigma
+    } else {
+        ds
+    };
+    (
+        std::array::from_fn(|i| radiance[i] + source[i] * w * transmission),
+        transmission * step,
+    )
+}
+
+pub type V4 = [f64; 4];
+/// Texel-centred trilinear sampling, independent of GPU samplers.
+pub fn sample(data: &[V4], d: [usize; 3], uv: V3, repeat: bool) -> V4 {
+    let p: V3 = std::array::from_fn(|i| uv[i] * d[i] as f64 - 0.5);
+    let f = p.map(|v| v - v.floor());
+    let mut out = [0.; 4];
+    for o in 0..8 {
+        let mut weight = 1.;
+        let c: [usize; 3] = std::array::from_fn(|i| {
+            let bit = (o >> i) & 1;
+            weight *= if bit == 0 { 1. - f[i] } else { f[i] };
+            let a = p[i].floor() as i64 + bit as i64;
+            if repeat {
+                a.rem_euclid(d[i] as i64) as usize
+            } else {
+                a.clamp(0, d[i] as i64 - 1) as usize
+            }
+        });
+        let v = data[c[0] + d[0] * (c[1] + d[1] * c[2])];
+        for i in 0..4 {
+            out[i] += v[i] * weight;
+        }
+    }
+    out
+}
+pub fn box_intersection(origin: V3, direction: V3, grid: &Grid) -> [f64; 2] {
+    let min = grid.origin();
+    let mut near: f64 = 0.;
+    let mut far: f64 = 1e30;
+    for i in 0..3 {
+        let inverse = 1.
+            / if direction[i].abs() < 1e-6 {
+                1e-6
+            } else {
+                direction[i]
+            };
+        let a = (min[i] - origin[i]) * inverse;
+        let b = (min[i] + grid.world_size[i] - origin[i]) * inverse;
+        near = near.max(a.min(b));
+        far = far.min(a.max(b));
+    }
+    [near, far]
+}
+pub struct RenderFields {
+    pub grid: Grid,
+    pub params: FlameRenderParams,
+    pub scalars: Vec<V4>,
+    pub mask: Vec<V4>,
+    pub light: Vec<V4>,
+    pub occupancy: Vec<f64>,
+    pub noise: Vec<V4>,
+    pub lut: Vec<V4>,
+}
+impl RenderFields {
+    pub fn new(grid: Grid, params: FlameRenderParams, scalars: Vec<V4>, mask: &[u8]) -> Self {
+        let occupancy = dilate(
+            &occupancy(
+                &scalars,
+                mask,
+                grid.dims.map(|v| v as usize),
+                grid.cell_size,
+                &params,
+            ),
+            grid.dims.map(|v| v.div_ceil(4) as usize),
+        );
+        let mask = mask
+            .iter()
+            .map(|v| [f64::from(*v) / 255., 0., 0., 1.])
+            .collect();
+        let noise = crate::cpu::noise_volume()
+            .chunks_exact(4)
+            .map(|v| std::array::from_fn(|i| f64::from(v[i]) / 255.))
+            .collect();
+        let lut = crate::cpu::blackbody_lut()
+            .chunks_exact(4)
+            .map(|v| std::array::from_fn(|i| f64::from(v[i])))
+            .collect();
+        let mut result = Self {
+            grid,
+            params,
+            scalars,
+            mask,
+            light: vec![],
+            occupancy,
+            noise,
+            lut,
+        };
+        result.light = result.light_volume();
+        result
+    }
+    pub fn light_volume(&self) -> Vec<V4> {
+        let d = self.grid.dims.map(|v| v.div_ceil(2) as usize);
+        let direction = normalize(self.params.light_direction);
+        let origin = self.grid.origin();
+        (0..d.iter().product())
+            .map(|i| {
+                let c = [i % d[0], i / d[0] % d[1], i / (d[0] * d[1])];
+                let p: V3 = std::array::from_fn(|a| {
+                    origin[a] + (c[a] as f64 + 0.5) / d[a] as f64 * self.grid.world_size[a]
+                });
+                let ds = box_intersection(p, direction, &self.grid)[1].max(0.)
+                    / f64::from(self.params.light_steps());
+                let mut depth = 0.;
+                for k in 0..self.params.light_steps() {
+                    let uv = std::array::from_fn(|a| {
+                        (p[a] + direction[a] * ds * (f64::from(k) + 0.5) - origin[a])
+                            / self.grid.world_size[a]
+                    });
+                    depth += (sample(&self.scalars, self.grid.dims.map(|v| v as usize), uv, false)
+                        [2]
+                        * self.params.soot_extinction
+                        + sample(&self.mask, self.grid.dims.map(|v| v as usize), uv, false)[0]
+                            * 60.)
+                        * ds;
+                }
+                crate::cpu::solver::half_store([(-depth).exp(), 0., 0., 1.])
+            })
+            .collect()
+    }
+    pub fn raymarch(
+        &self,
+        camera: &Camera,
+        pixel: [f64; 2],
+        size: [u32; 2],
+        time: f64,
+        frame: u32,
+    ) -> V4 {
+        let p = &self.params;
+        let dir = camera.ray([
+            pixel[0] / f64::from(size[0]) * 2. - 1.,
+            1. - pixel[1] / f64::from(size[1]) * 2.,
+        ]);
+        let eye = camera.pose.position;
+        let [near, far] = box_intersection(eye, dir, &self.grid);
+        let far = far.min(camera.far / dot(dir, camera.basis()[0]).max(1e-4));
+        if far <= near {
+            return [0.; 4];
+        }
+        let ds = (far - near) / f64::from(p.ray_steps());
+        // Exact visual jitter constant from TS, deliberately not mathematical pi.
+        #[allow(clippy::approx_constant)]
+        let screen = [
+            pixel[0] as f32 + (frame % 4096) as f32 * 5.588238,
+            pixel[1] as f32 + (frame % 4096) as f32 * 3.1416,
+        ];
+        let jitter =
+            (52.982_918_f32 * (screen[0] * 0.06711056 + screen[1] * 0.00583715).fract()).fract();
+        let mut t = near + ds * f64::from(jitter);
+        let mut radiance = [0.; 3];
+        let mut transmission = 1.;
+        let phase = crate::cpu::phase(dot(dir, normalize(p.light_direction)), p.anisotropy);
+        let d = self.grid.dims.map(|v| v as usize);
+        let cd = d.map(|v| v.div_ceil(4));
+        let min = self.grid.origin();
+        let coarse_size = self.grid.cell_size * 4.;
+        let mut index = 0;
+        while index < p.ray_steps() {
+            let position: V3 = std::array::from_fn(|i| eye[i] + dir[i] * t);
+            let cp: V3 = std::array::from_fn(|i| (position[i] - min[i]) / coarse_size);
+            let c: [usize; 3] =
+                std::array::from_fn(|i| (cp[i].floor() as i32).clamp(0, cd[i] as i32 - 1) as usize);
+            if p.skip() && self.occupancy[c[0] + cd[0] * (c[1] + cd[1] * c[2])] < 0.5 {
+                let count =
+                    skipped_samples(cell_exit(cp, dir.map(|v| v / coarse_size)), ds, coarse_size);
+                t += f64::from(count) * ds;
+                index += count;
+                continue;
+            }
+            let uv: V3 = std::array::from_fn(|i| (position[i] - min[i]) / self.grid.world_size[i]);
+            if sample(&self.mask, d, uv, false)[0] > 0.5 {
+                break;
+            }
+            let mut noise_uv = position.map(|v| v * p.detail_scale);
+            noise_uv[1] -= time * p.detail_rise * p.detail_scale;
+            let noise = sample(&self.noise, [64; 3], noise_uv, true);
+            let warped = std::array::from_fn(|i| {
+                uv[i]
+                    + (noise[i] - 0.5) * self.grid.cell_size / self.grid.world_size[i]
+                        * p.detail_amplitude
+            });
+            let s = sample(&self.scalars, d, warped, false);
+            let soot = s[2].max(0.);
+            let sigma = p.soot_extinction * soot;
+            let coord =
+                ((p.kelvin_base + s[1].max(0.) * p.kelvin_per_heat - 800.) / 5700.).clamp(0., 1.);
+            let chroma = sample(&self.lut, [256, 1, 1], [coord, 0.5, 0.5], false);
+            let intensity = p.exposure
+                * (s[1] - p.heat_floor).max(0.).powf(p.emission_gamma)
+                * (sigma * (1. - p.smoke_albedo) + p.gas_glow);
+            let blue = p.blue_strength
+                * s[3].max(0.)
+                * (1. - crate::cpu::smoothstep(0., p.blue_soot_cut, soot));
+            let light = sample(&self.light, d.map(|v| v.div_ceil(2)), uv, false)[0];
+            let source = std::array::from_fn(|i| {
+                chroma[i] * intensity
+                    + p.blue_color[i] * blue
+                    + (p.light_color[i] * light * phase + p.ambient_color[i])
+                        * sigma
+                        * p.smoke_albedo
+            });
+            (radiance, transmission) = integrate(radiance, transmission, source, sigma, ds);
+            t += ds;
+            index += 1;
+            if transmission < 0.01 {
+                break;
+            }
+        }
+        crate::cpu::solver::half_store([radiance[0], radiance[1], radiance[2], 1. - transmission])
+    }
+}
+/// Full CPU bloom pyramid, with half stores and bilinear sampling between levels.
+pub fn bloom_image(
+    input: &[V4],
+    input_size: [usize; 2],
+    output_size: [usize; 2],
+    p: &FlameRenderParams,
+) -> (Vec<V4>, [usize; 2]) {
+    let base = output_size.map(|v| (v / 2).max(1));
+    let mut dims = base;
+    let mut source = (0..dims[0] * dims[1])
+        .map(|i| {
+            crate::cpu::solver::half_store(high_pass(
+                sample(
+                    input,
+                    [input_size[0], input_size[1], 1],
+                    [
+                        (i % dims[0]) as f64 / dims[0] as f64 + 0.5 / dims[0] as f64,
+                        (i / dims[0]) as f64 / dims[1] as f64 + 0.5 / dims[1] as f64,
+                        0.5,
+                    ],
+                    false,
+                ),
+                p.bloom_threshold,
+            ))
+        })
+        .collect::<Vec<_>>();
+    let mut source_size = dims;
+    let mut mips = vec![];
+    for radius in [6, 10, 14, 18, 22] {
+        let weights = gaussian(radius);
+        for axis in 0..2 {
+            let dest = (0..dims[0] * dims[1])
+                .map(|i| {
+                    let uv = [
+                        (i % dims[0]) as f64 / dims[0] as f64 + 0.5 / dims[0] as f64,
+                        (i / dims[0]) as f64 / dims[1] as f64 + 0.5 / dims[1] as f64,
+                        0.5,
+                    ];
+                    let mut sum = sample(&source, [source_size[0], source_size[1], 1], uv, false)
+                        .map(|v| v * weights[0]);
+                    for (k, w) in weights.iter().enumerate().skip(1) {
+                        for sign in [-1., 1.] {
+                            let mut tap = uv;
+                            tap[axis] += sign * k as f64 / dims[axis] as f64;
+                            let c =
+                                sample(&source, [source_size[0], source_size[1], 1], tap, false);
+                            for a in 0..3 {
+                                sum[a] += c[a] * w;
+                            }
+                        }
+                    }
+                    sum[3] = 1.;
+                    crate::cpu::solver::half_store(sum)
+                })
+                .collect();
+            source = dest;
+            source_size = dims;
+        }
+        mips.push((source.clone(), dims));
+        dims = dims.map(|v| (v / 2).max(1));
+    }
+    (
+        (0..base[0] * base[1])
+            .map(|i| {
+                let uv = [
+                    (i % base[0]) as f64 / base[0] as f64 + 0.5 / base[0] as f64,
+                    (i / base[0]) as f64 / base[1] as f64 + 0.5 / base[1] as f64,
+                    0.5,
+                ];
+                crate::cpu::solver::half_store(bloom_sum(
+                    std::array::from_fn(|m| {
+                        sample(&mips[m].0, [mips[m].1[0], mips[m].1[1], 1], uv, false)
+                    }),
+                    p.bloom_radius,
+                    p.bloom_strength,
+                ))
+            })
+            .collect(),
+        base,
+    )
+}

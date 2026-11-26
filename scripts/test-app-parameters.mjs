@@ -4,6 +4,10 @@ import { DEFAULT_COMBUSTION } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
 import { PRESETS } from '../src/core/presets.ts';
+import { createSceneDocument, parseSceneDocument, serializeSceneDocument, SCENE_PARAMETER_LIMITS, validateSceneDocument } from '../src/core/persistence/sceneDocument.ts';
+import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions } from '../src/app/simpleControls.ts';
+import { createSimpleControlPreview } from '../src/app/simpleControlPreview.ts';
+import { sceneWithParameter } from '../src/app/sceneState.ts';
 
 const sources = { combustion: DEFAULT_COMBUSTION, flow: DEFAULT_FLOW, render: DEFAULT_RENDER };
 assert.equal(new Set(PARAMETERS.map(parameterId)).size, PARAMETERS.length);
@@ -43,3 +47,127 @@ for (const input of [null, [], {}, { ...valid, alien: 1 }, { ...valid, 'render.e
 for (const json of ['{', 'null', '[]', '{"version":2,"values":{}}', '{"version":1,"values":{}}']) assert.throws(() => deserializeParameters(json));
 assert.ok(!PARAMETERS.some((d) => d.key === 'lightSteps'), 'compiled light kernel is not advertised as a live control');
 console.log(`[app:parameters] PASS · ${PARAMETERS.length} descriptors, ${PRESETS.length} recipes, bounds, exact round trips, corrupt input and setter routing.`);
+
+const expertLimits = new Map(PARAMETERS.map((descriptor) => [parameterId(descriptor), descriptor]));
+const sections = ['combustion', 'flow', 'render'];
+const neutral = Object.fromEntries(SIMPLE_CONTROLS.map(({ id }) => [id, 0]));
+const patchEntries = (patch) => sections.flatMap((section) => Object.entries(patch[section] ?? {})
+  .map(([key, value]) => ({ section, key, value })));
+const components = (patch) => patchEntries(patch).flatMap(({ value }) => [value].flat());
+for (const preset of PRESETS) {
+  const original = createSceneDocument(preset.id);
+  assert.deepEqual(simpleControlPositions(original), neutral);
+  const allKeys = new Set();
+  let combined = original;
+  const mixedPositions = { size: 27, liveliness: -18, smoke: 34, color: -56, wind: 61 };
+  for (const { id } of SIMPLE_CONTROLS) {
+    const patch = (position) => simpleControlPatch(preset.id, id, position);
+    const center = patch(0);
+    for (const { section, key, value } of patchEntries(center)) {
+      const path = `${section}.${key}`;
+      assert.ok(!allKeys.has(path), `Commandes indépendantes : ${path}`);
+      allKeys.add(path);
+      assert.deepEqual(value, preset[section][key] ?? sources[section][key], `${preset.id} / ${path} au centre`);
+    }
+    const low = components(patch(-SIMPLE_CONTROL_LIMIT));
+    const high = components(patch(SIMPLE_CONTROL_LIMIT));
+    let previous = low;
+    for (let position = -SIMPLE_CONTROL_LIMIT; position <= SIMPLE_CONTROL_LIMIT; position++) {
+      const current = patch(position);
+      const label = `${preset.id} / ${id} / ${position}`;
+      const saved = parseSceneDocument(serializeSceneDocument(sceneWithSimplePatch(original, current)));
+      assert.deepEqual(simpleControlPositions(saved), { ...neutral, [id]: position }, label);
+      for (const { section, key, value } of patchEntries(current)) {
+        const sceneLimit = SCENE_PARAMETER_LIMITS[section][key];
+        const expertLimit = expertLimits.get(`${section}.${key}`);
+        assert.ok(expertLimit || (section === 'flow' && key === 'wind'));
+        for (const component of [value].flat()) {
+          assert.ok(Number.isFinite(component) && component >= sceneLimit.min && component <= sceneLimit.max, label);
+          if (expertLimit) assert.ok(component >= expertLimit.min && component <= expertLimit.max, label);
+        }
+      }
+      const next = components(current);
+      next.forEach((value, index) => {
+        assert.ok(high[index] >= low[index] ? value >= previous[index] : value <= previous[index], label);
+      });
+      previous = next;
+      const restored = validateSceneDocument(sceneWithSimplePatch(saved, center));
+      assert.deepEqual(simpleControlPositions(restored), neutral, label);
+      assert.deepEqual(restored, validateSceneDocument(sceneWithSimplePatch(original, center)), label);
+    }
+    assert.deepEqual(patch(-999), patch(-SIMPLE_CONTROL_LIMIT));
+    assert.deepEqual(patch(999), patch(SIMPLE_CONTROL_LIMIT));
+    assert.throws(() => patch(NaN), RangeError);
+    combined = sceneWithSimplePatch(combined, patch(mixedPositions[id]));
+  }
+  combined = validateSceneDocument({ ...combined, render: { ...combined.render, exposure: 4.25 } });
+  assert.deepEqual(simpleControlPositions(combined), mixedPositions);
+  const customEdits = {
+    size: { combustion: { heatRelease: 0.51 } },
+    liveliness: { flow: { vorticity: 0 } },
+    smoke: { render: { sootExtinction: 60 } },
+    color: { render: { kelvinBase: 305 } },
+    wind: { flow: { wind: [1, 2, 3] } },
+  };
+  for (const { id } of SIMPLE_CONTROLS) {
+    const custom = validateSceneDocument(sceneWithSimplePatch(combined, customEdits[id]));
+    assert.deepEqual(simpleControlPositions(custom), { ...mixedPositions, [id]: null }, preset.id);
+    const recovered = validateSceneDocument(sceneWithSimplePatch(custom, simpleControlPatch(preset.id, id, mixedPositions[id])));
+    assert.deepEqual(recovered, combined, preset.id);
+  }
+}
+console.log(`[app:simple-controls] PASS · cinq curseurs × 201 positions × ${PRESETS.length} recettes, centre exact, bornes, monotonie, inversion, aller-retour et reprise après retouche.`);
+
+assert.deepEqual(simpleControlPatch('bougie', 'wind', 100).flow.wind, [0.35, 0, 0]);
+assert.deepEqual(simpleControlPatch('brasier', 'wind', 100).flow.wind, [0.8, 0, 0]);
+assert.deepEqual(simpleControlPatch('bois', 'wind', 100).flow.wind, [4.5, 0, 0]);
+// Both ends are announced as symmetric: halving only the negative side must fail (Astra, C78 re-check).
+assert.deepEqual(simpleControlPatch('bougie', 'wind', -100).flow.wind, [-0.35, 0, 0]);
+assert.deepEqual(simpleControlPatch('brasier', 'wind', -100).flow.wind, [-0.8, 0, 0]);
+assert.deepEqual(simpleControlPatch('bois', 'wind', -100).flow.wind, [-4.5, 0, 0]);
+assert.equal(simpleControlPatch('fumee', 'smoke', 100).combustion.sootYield, 3);
+for (const [preset, id, position, key, expertValue, expertStep] of [
+  ['bois', 'size', -50, 'combustion.expansion', 0.9, 0.05],
+  ['bougie', 'liveliness', -100, 'flow.vorticity', 0.005, 0.005],
+]) {
+  const descriptor = expertLimits.get(key);
+  const initial = sceneWithSimplePatch(createSceneDocument(preset), simpleControlPatch(preset, id, position));
+  const expertEdit = (document, value) => sceneWithParameter(document, descriptor, applyParameter(target, descriptor, value));
+  const away = expertEdit(initial, expertValue + expertStep);
+  assert.equal(simpleControlPositions(away)[id], null, `${preset}: un cran Expert reste personnalisé`);
+  const back = expertEdit(away, expertValue);
+  assert.equal(back[descriptor.section][descriptor.key], expertValue);
+  assert.equal(simpleControlPositions(back)[id], position, `${preset}: le retour Expert retrouve le curseur simple`);
+}
+
+let nextFrame = 0;
+const frames = new Map();
+const preview = createSimpleControlPreview((tick) => { frames.set(++nextFrame, tick); return nextFrame; }, (frame) => frames.delete(frame));
+const patches = [];
+const core = { applyOverrides: (patch) => patches.push(patch) };
+const custom = sceneWithSimplePatch(createSceneDocument('bois'), { flow: { wind: [0.1, 2, 3], drag: 2 } });
+const restore = () => core.applyOverrides(effectiveSimplePatch(custom, 'wind'));
+const wind = (value) => simpleControlPatch('bois', 'wind', value);
+preview.input(core, 'wind', 1, wind(1), restore);
+preview.input(core, 'wind', 2, wind(2), restore);
+assert.equal(frames.size, 1);
+assert.deepEqual(patches, []);
+frames.get(1)(); frames.delete(1);
+assert.deepEqual(patches, [wind(2)]);
+preview.input(core, 'wind', 3, wind(3), restore);
+const stale = frames.get(2);
+preview.cancel('wind');
+assert.equal(frames.size, 0);
+stale();
+assert.deepEqual(patches.at(-1), { flow: { wind: [0.1, 2, 3] } });
+assert.equal(preview.commit(core, 'wind', 3, wind(3)), false);
+preview.input(core, 'wind', 4, wind(4), restore);
+assert.equal(preview.commit(core, 'wind', 4, wind(4)), true);
+assert.equal(frames.size, 0);
+assert.deepEqual(patches.at(-1), wind(4));
+preview.input(core, 'wind', 5, wind(5), restore);
+const oldRenderer = frames.get(4);
+preview.discard();
+oldRenderer();
+assert.deepEqual(patches, [wind(2), { flow: { wind: [0.1, 2, 3] } }, wind(4)]);
+console.log('[app:simple-preview] PASS · dernière entrée par image, annulation exacte et aucune application sur moteur remplacé.');

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** C17: explicit bench-only, sparse GPU timestamps and one-variable A/Bs. */
+/** C17: explicit bench-only, bounded v2 GPU timestamps and one-variable A/Bs. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -23,9 +23,10 @@ const EXPERIMENTS = {
   adaptive: { traceFreeze: '0' },
 };
 const { values } = parseArgs({ options: {
+  engine: { type: 'string' }, 'dev-port': { type: 'string' }, port: { type: 'string' },
   'base-url': { type: 'string', default: 'http://127.0.0.1:5237' }, out: { type: 'string' },
   presets: { type: 'string', default: 'bois' }, experiments: { type: 'string', default: Object.keys(EXPERIMENTS).join(',') },
-  rounds: { type: 'string', default: '2' }, help: { type: 'boolean' },
+  rounds: { type: 'string', default: '2' }, 'hold-calm': { type: 'boolean' }, help: { type: 'boolean' },
 } });
 const json = (value) => JSON.stringify(value, (_k, v) => typeof v === 'number' && !Number.isFinite(v) ? String(v) : v, 2) + '\n';
 function command(file, args) {
@@ -52,6 +53,7 @@ async function measure(page) {
   return page.evaluate(async () => {
     const core = window.__FLAME_CORE__, trace = window.__FLAME_TRACE__;
     if (!core || !trace) throw new Error(document.querySelector('#status')?.textContent ?? 'Trace absente.');
+    if(core.engineId!=='tsl'||trace.conditions.engine!=='tsl') throw Error('Moteur TSL réel requis.');
     const visibility = [...window.__C17_VISIBILITY__];
     const record = () => visibility.push({ atMs: performance.now(), state: document.visibilityState, focus: document.hasFocus() });
     document.addEventListener('visibilitychange', record);
@@ -64,24 +66,22 @@ async function measure(page) {
       await waitRaf(5_000);
       await trace.reset();
       const start = { quality: structuredClone(core.quality), simulationTime: core.solverForTools.simulationTime };
-      const rafTimestampsMs = [];
-      await waitRaf(10_000, rafTimestampsMs);
-      core.stop();
+      await new Promise(done => { let count=0; const off=core.onMetrics(()=>{if(++count===600){core.stop();off();done();}}); });
       const raw = await trace.snapshot();
       return { conditions: trace.conditions, preset: core.presetId, tier: core.gridTier,
         dims: core.solverForTools.grid.dims, viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
-        canvas: { width: core.renderer.domElement.width, height: core.renderer.domElement.height,
-          cssWidth: core.renderer.domElement.clientWidth, cssHeight: core.renderer.domElement.clientHeight },
+        canvas: { width: core.canvas.width, height: core.canvas.height,
+          cssWidth: core.canvas.clientWidth, cssHeight: core.canvas.clientHeight },
         start, endQuality: structuredClone(core.quality), visibility, visibleAtEnd: document.visibilityState,
-        raw: { ...raw, rafTimestampsMs } };
+        raw: { ...raw, rafTimestampsMs: raw.frames.map(f=>f.rafMs) } };
     } finally { document.removeEventListener('visibilitychange', record); }
   });
 }
 function markdown(report) {
   const lines = ['| Recette | Tour | Variante | p95 rAF ms | >20 ms % | CPU p95 ms | GPU calcul moyen ms | GPU rendu moyen ms | Échantillons GPU | Valide |',
     '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |'];
-  const f = (v) => v === undefined ? '—' : v.toFixed(2);
-  for (const p of report.passes) lines.push(`| ${p.preset} | ${p.round} | ${p.experiment} | ${f(p.summary?.raf.p95)} | ${f(p.summary?.over20Percent)} | ${f(p.summary?.cpu.p95)} | ${f(p.summary?.gpu?.compute.mean)} | ${f(p.summary?.gpu?.render.mean)} | ${p.summary?.gpu?.total.count ?? 0} | ${p.valid ? 'oui' : 'NON'} |`);
+  const f = (v) => v == null ? '—' : v.toFixed(2);
+  for (const p of report.passes) lines.push(`| ${p.preset} | ${p.round} | ${p.experiment} | ${f(p.summary?.raf.p95)} | ${f(p.summary?.over20Percent)} | ${f(p.summary?.cpu.p95)} | ${f(p.summary?.gpu?.compute?.mean)} | ${f(p.summary?.gpu?.render?.mean)} | ${p.summary?.gpu?.total.count ?? 0} | ${p.valid ? 'oui' : 'NON'} |`);
   return lines.join('\n') + '\n';
 }
 async function main() {
@@ -93,7 +93,7 @@ async function main() {
   const out = resolve(ROOT, values.out ?? `artifacts/refonte/C17/trace-${Date.now()}`);
   await mkdir(out); // Never overwrite evidence.
   const report = { method: 'flame-core-trace-campaign-v1', startedAt: new Date().toISOString(), sourceBefore: await source(),
-    conditions: { viewport: VIEWPORT, warmupMs: 5000, measureMs: 10000, rounds, experiments,
+    conditions: { viewport: VIEWPORT, warmupMs: 5000, measureFrames: 600, rounds, experiments,
       protocol: 'Same Chromium profile/process; page navigation per case. Held quality settings, reverse order on even rounds, baseline at round end. No OS/driver cache purge.',
       machine: { cpu: os.cpus()[0].model, cpus: os.cpus().length, ram: os.totalmem(), version: os.version() } }, passes: [], errors: [] };
   const save = async () => { await writeFile(join(out, 'campaign.json'), json(report)); await writeFile(join(out, 'summary.md'), markdown(report)); };
@@ -133,7 +133,7 @@ async function main() {
         url.search = new URLSearchParams({ preset, tier: 'M', trace: '1', traceFreeze: '1', ...EXPERIMENTS[experiment] }).toString();
         browserErrors = [];
         const pass = { preset, round, experiment, url: url.href, before: conditions() };
-        console.log(`[C17] ${preset}/${round}/${experiment}: chauffe 5 s, mesure 10 s`);
+        console.log(`[C17] ${preset}/${round}/${experiment}: chauffe 5 s, mesure 600 images`);
         try {
           await page.bringToFront();
           await page.goto(url.href, { waitUntil: 'domcontentloaded' });
@@ -146,7 +146,8 @@ async function main() {
           if (pass.browserErrors.length || pass.raw.errors.length || pass.raw.droppedRecords) pass.invalidReasons.push('Erreur ou enregistrement tronqué.');
           if (!pass.conditions.gpuSupported) pass.invalidReasons.push('timestamp-query indisponible.');
           if (experiment !== 'gpuOff' && pass.summary.gpu?.total.count < 15) pass.invalidReasons.push('Couverture GPU insuffisante.');
-          if (pass.raw.rafTimestampsMs.at(-1) - pass.raw.rafTimestampsMs[0] < 9900) pass.invalidReasons.push('Fenêtre trop courte.');
+          if (pass.raw.frames.length !== 600) pass.invalidReasons.push('Fenêtre incomplète.');
+          if(pass.raw.engine!=='tsl'||pass.raw.readbacks.outsideSnapshot!==0) pass.invalidReasons.push('Moteur ou lecture GPU incorrect.');
           if (pass.raw.frames.some((f) => f.substeps === null)) pass.invalidReasons.push('Frame sans métriques du cœur.');
           pass.valid = pass.invalidReasons.length === 0;
           console.log(`[C17] ${pass.valid ? 'valide' : 'INVALIDE'} p95=${pass.summary.raf.p95.toFixed(2)}, GPU=${pass.summary.gpu?.total.mean.toFixed(2) ?? 'off'} ms`);
@@ -169,5 +170,9 @@ async function main() {
     console.log(`[C17] ${report.complete ? 'TERMINÉ' : 'INCOMPLET'} ${out}`);
   }
 }
-if (values.help) console.log('npm run perf:core:trace -- [--base-url http://127.0.0.1:5237] [--out nouveau-dossier] [--presets bois,lance] [--rounds 2] [--experiments baseline,ray48,scale50,scale75,bloomOff,tierS,dpr2,canvasHalf,max1,pause,gpuOff]');
-else await main();
+if (values.help) console.log('C44 : --engine paired|tsl|wasm (10 paires, six recettes ; --port 5346 --dev-port 5344 ; --hold-calm : porte de calme tenue, C58).\n' + 'npm run perf:core:trace -- [--base-url http://127.0.0.1:5237] [--out nouveau-dossier] [--presets bois,lance] [--rounds 2] [--experiments baseline,ray48,scale50,scale75,bloomOff,tierS,dpr2,canvasHalf,max1,pause,gpuOff]');
+else if (values.engine) {
+  const { runEngineCampaign } = await import('./engine-campaign.mjs');
+  await runEngineCampaign('trace', { ...values, rounds: process.argv.includes('--rounds') ? values.rounds : '10', presets: process.argv.includes('--presets') ? values.presets : undefined, });
+}
+else { assert.ok(!values['hold-calm'], '--hold-calm exige --engine.'); await main(); }

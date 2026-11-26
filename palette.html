@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0b0e" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23f0b16f' d='M12 2c2 6 7 7 7 13a7 7 0 0 1-14 0c0-3 2-6 4-8 0 4 2 5 2 5s3-3 1-10Z'/%3E%3C/svg%3E" />
+    <title>Brasero & palette · Flame Lab</title>
+  </head>
+  <body>
+    <canvas id="stage" tabindex="0" aria-label="Brasero 3D. Déplacez la palette avec les flèches, inclinez avec Q et E. Page précédente et suivante changent la profondeur." aria-describedby="help"></canvas>
+    <header><a href="./">Flame Lab</a><span>Prototype 3D</span><h1>Brasero & palette</h1></header>
+    <aside aria-label="Réglages de la palette">
+      <p class="intro">Passez la palette dans le feu.</p>
+      <p id="help">Attrapez le métal pour dévier les flammes. Glissez dans le vide pour tourner autour.</p>
+      <fieldset id="settings" disabled>
+        <legend>Palette</legend>
+        <label for="depth">Profondeur <output id="depth-value">0,00 m</output></label>
+        <input id="depth" type="range" min="-0.55" max="0.55" step="0.01" value="0" />
+        <label for="angle">Inclinaison <output id="angle-value">0°</output></label>
+        <input id="angle" type="range" min="-60" max="60" step="1" value="0" />
+        <label class="check"><input id="coupled" type="checkbox" checked /> Agir sur le feu</label>
+        <p class="hint">Décochez pour comparer avec une palette purement visuelle.</p>
+        <div class="actions"><button id="pause" type="button">Pause</button><button id="reset" type="button">Recommencer</button></div>
+        <button id="center" type="button">Palette au centre</button>
+        <div class="quality">
+          <label for="quality">Qualité du rendu</label>
+          <select id="quality" aria-describedby="quality-help">
+            <option value="fluid">Fluide</option>
+            <option value="balanced" selected>Équilibré</option>
+            <option value="detailed">Détaillé</option>
+          </select>
+          <p id="quality-help">Le compromis du prototype : détails et réactivité.</p>
+        </div>
+      </fieldset>
+      <details><summary>Commandes au clavier</summary><p>Cliquez sur la scène : flèches pour déplacer, Q / E pour incliner, Page précédente / suivante pour la profondeur. Échap relâche la palette.</p></details>
+    </aside>
+    <footer><span>Effets visuels · expérimental</span><span id="metrics"></span></footer>
+    <div id="status" role="status">Préparation du brasero…</div>
+    <script type="module" src="/src/palette/main.ts"></script>
+  </body>
+</html>

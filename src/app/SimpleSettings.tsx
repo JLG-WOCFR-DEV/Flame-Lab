@@ -1,0 +1,110 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Icon } from './Icon.tsx';
+import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, type SimpleControlId, type SimpleControlPositions } from './simpleControls.ts';
+
+const signedPercent = new Intl.NumberFormat('fr-FR', { style: 'percent', signDisplay: 'exceptZero' });
+
+type SliderActions = {
+  onChange: (id: SimpleControlId, value: number) => void;
+  onPreview: (id: SimpleControlId, value: number) => void;
+  onCancel: (id?: SimpleControlId) => void;
+};
+
+function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: SliderActions & {
+  id: SimpleControlId; label: string; position: number | null;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const edited = useRef(false);
+  const [draft, setDraft] = useState<number | null>(null);
+  const cancel = () => {
+    if (!edited.current) return;
+    edited.current = false;
+    onCancel(id);
+    setDraft(null);
+  };
+  const cancelOnWindowBlur = useEffectEvent(cancel);
+  const commit = useEffectEvent((value: number) => {
+    if (!edited.current) return;
+    edited.current = false;
+    onChange(id, value);
+    setDraft(null);
+  });
+  useEffect(() => {
+    const range = input.current;
+    if (!range) return;
+    // Native change fires when the pointer releases or a keyboard step is applied.
+    const change = () => commit(range.valueAsNumber);
+    const blur = () => cancelOnWindowBlur();
+    range.addEventListener('change', change);
+    window.addEventListener('blur', blur);
+    return () => {
+      range.removeEventListener('change', change);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
+
+  const value = draft ?? position;
+  const valueText = value === null ? 'personnalisé' : signedPercent.format(value / SIMPLE_CONTROL_LIMIT);
+  const inputId = `simple-${id}`;
+  return <div className="simple-setting">
+    <label htmlFor={inputId}>{label}</label>
+    <input ref={input} type="range" id={inputId} min={-SIMPLE_CONTROL_LIMIT} max={SIMPLE_CONTROL_LIMIT} step={1}
+      data-custom={value === null || undefined} aria-valuetext={valueText} value={value ?? 0}
+      onInput={(event) => {
+        const position = event.currentTarget.valueAsNumber;
+        edited.current = true;
+        setDraft(position);
+        onPreview(id, position);
+      }}
+      onBlur={cancel} onPointerCancel={cancel} />
+    <span aria-hidden="true">{valueText}</span>
+  </div>;
+}
+
+export function SimpleSettings({ disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  disabled: boolean; positions: SimpleControlPositions; expertOpen: boolean;
+  onReset: () => void; onOpenExpert: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    onCancel();
+    setOpen(false);
+  };
+  const closeOnOutsideClick = useEffectEvent(close);
+  useEffect(() => {
+    if (!open || expertOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) closeOnOutsideClick();
+    };
+    window.addEventListener('pointerdown', outside);
+    return () => window.removeEventListener('pointerdown', outside);
+  }, [open, expertOpen]);
+
+  return <div ref={container} onBlur={(event) => {
+    if (open && !expertOpen && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) close();
+  }} onKeyDown={(event) => {
+    if (event.key === 'Escape' && open) {
+      event.stopPropagation();
+      close();
+      trigger.current?.focus();
+    }
+  }}>
+    <button ref={trigger} type="button" className="settings-trigger surface" aria-label="Réglages"
+      aria-expanded={open} aria-controls="simple-settings" onClick={open ? close : () => setOpen(true)}>
+      <Icon name="sliders" size={18} /><span>Réglages</span>
+    </button>
+    <section id="simple-settings" className="simple-settings surface" aria-label="Réglages" hidden={!open}>
+      {open && <fieldset disabled={disabled}>
+        <legend className="sr-only">Réglages simples</legend>
+        {SIMPLE_CONTROLS.map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}
+          position={positions[id]} onCancel={onCancel} {...sliderActions} />)}
+      </fieldset>}
+      <div className="settings-actions">
+        <button type="button" disabled={disabled} onClick={onReset}><Icon name="reset" size={16} />Remettre la recette</button>
+        <button type="button" aria-haspopup="dialog" aria-expanded={expertOpen} aria-controls="expert-drawer" onClick={onOpenExpert}>Expert</button>
+      </div>
+    </section>
+  </div>;
+}

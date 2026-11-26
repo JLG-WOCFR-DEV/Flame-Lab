@@ -121,7 +121,7 @@ Chrome indiquée dans chaque journal.
 - [C73](refonte/journal/C73.md) — Sorts en simples boutons, sélecteur de recettes réduit : plus de gestes, un nouveau sort remplace le plus ancien au lieu d'être refusé, recettes et scènes derrière un seul bouton.
 - [C74](refonte/journal/C74.md) — Prototype de développement : brasero 3D, palette mobile à la souris, obstacle analytique TSL et miroirs CPU ; interactions et champs vérifiés dans Chrome/WebGPU. Hors studio et paquet Electron.
 - [C75](refonte/journal/C75.md) — Fumée éclairée par le feu et bords de domaine fondus au rendu, neutres par défaut, réglés dans neuf recettes avec un halo réduit ; références refaites. Moteur TSL seul.
-- [C76](refonte/journal/C76.md) — Netteté sous-voxel de la chaleur et de la suie au rendu, neutre par défaut, gain 1 dans neuf recettes ; références refaites. Moteur TSL seul.
+- [C76](refonte/journal/C76.md) — Netteté sous-voxel de la chaleur et de la suie au rendu, neutre par défaut, gain 1 dans huit recettes et 0,5 au Brasier ; anciennes scènes lues sans lueur, fondu ni netteté ; références refaites. Moteur TSL seul.
 - [C78](refonte/journal/C78.md) — Cinq réglages simples autour des valeurs de chaque recette, avec reprise des ajustements sauvegardés et accès au tiroir Expert.
 
 ### Lots non intégrés

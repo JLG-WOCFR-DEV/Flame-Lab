@@ -478,6 +478,8 @@ export class FlameCore implements FlameEngine {
           for (let step = 0; step < stepsPerFrame; step += 1) {
             this.stepSimulation();
             onSteps?.(++steps);
+            // Cancelled from a step: no other step, no image, no readback.
+            run.abort.signal.throwIfAborted();
           }
         } finally { solver.pressureCycles = current; }
         volume.renderExport(solver.simulationTime, view);
@@ -1241,13 +1243,16 @@ function nextDisplayFrame(signal: AbortSignal): Promise<void> {
   });
 }
 
-/** C79: a promise, or the abort reason as soon as the signal fires (a lost device may never answer). */
+/**
+ * C79: a promise, or the abort reason as soon as the signal fires (a lost device may never answer).
+ * The promise is always handled, also when it fails after the abort: no rejection is left unhandled.
+ */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
-    signal.addEventListener('abort', abort, { once: true });
     promise.then((value) => { signal.removeEventListener('abort', abort); resolve(value); },
       (error) => { signal.removeEventListener('abort', abort); reject(error); });
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
   });
 }

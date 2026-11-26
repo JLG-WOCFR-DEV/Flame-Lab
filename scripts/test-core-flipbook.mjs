@@ -374,6 +374,35 @@ test('export clock: cancelled during the first readback, the executed steps are 
   release(new Float32Array(16));
 });
 
+test('export clock: cancelled from the first step of eight, exactly one step, no image, no readback', async () => {
+  let reads = 0;
+  const { core, log, volume } = harness({ readExport: async () => { reads += 1; return new Float32Array(16); } });
+  const controller = new AbortController(), steps = [];
+  await assert.rejects(core.exportFrames(request({ stepsPerFrame: 8, signal: controller.signal,
+    onSteps: (n) => { steps.push(n); controller.abort(); } })), { name: 'AbortError' });
+  assert.deepEqual(steps, [1]);
+  assert.equal(log.filter((e) => e === 'step').length, 1, 'the remaining steps are skipped');
+  assert.equal(volume.views.length, 0, 'no export image');
+  assert.equal(reads, 0, 'no readback');
+  assert.deepEqual(log.slice(-2), ['end', 'loop']);
+});
+
+test('export clock: a readback that fails after the cancellation is handled, never left unhandled', async () => {
+  const unhandled = [];
+  const listener = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', listener);
+  try {
+    const controller = new AbortController();
+    const { core, volume } = harness({ readExport: () => Promise.reject(new Error('lecture perdue')) });
+    // Cancelled between the image and its readback: the read already started fails afterwards.
+    const render = volume.renderExport;
+    volume.renderExport = function (...args) { render.apply(this, args); controller.abort(); };
+    await assert.rejects(core.exportFrames(request({ signal: controller.signal })), { name: 'AbortError' });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(unhandled, []);
+  } finally { process.off('unhandledRejection', listener); }
+});
+
 test('export clock: one at a time; start, stop, photo, reset and dispose during an export', async () => {
   const { core, log } = harness();
   let nested;

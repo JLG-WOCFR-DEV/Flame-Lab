@@ -3,22 +3,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { PRESETS } from '../src/core/presets.ts';
-import { DEFAULT_COMBUSTION } from '../src/core/sim/combustion.ts';
+import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS } from '../src/core/render/flameShading.ts';
 import { GRID_TIERS } from '../src/core/sim/gridSpec.ts';
 import {
   AUTOSAVE_KEY, SCENE_HASH_PREFIX, SCENE_PARAMETER_LIMITS, MAX_SCENE_JSON_LENGTH, MAX_SCENE_HASH_LENGTH,
-  SCENE_RENDER_NEUTRAL, SceneDocumentError, createSceneDocument, validateSceneDocument, parseSceneDocument, serializeSceneDocument,
+  SCENE_RENDER_NEUTRAL, SCENE_COMBUSTION_NEUTRAL, SceneDocumentError, createSceneDocument, validateSceneDocument, parseSceneDocument, serializeSceneDocument,
   saveAutosave, loadAutosave, clearAutosave, encodeSceneHash, decodeSceneHash, createShareUrl, readSceneFromUrl,
   captureStill,
 } from '../src/core/persistence/index.ts';
 
 const clone = (value) => structuredClone(value);
-// Canonical document: the C75/C76 render keys are always explicit (here at their neutral values).
+// Canonical document: the C75/C76 render keys and the C81 combustion keys are always explicit (here neutral).
 const scene = () => ({
   ...createSceneDocument('bois', 'M'),
-  combustion: { burnRate: 20, ignitionWidth: 0.1 },
+  combustion: { burnRate: 20, ignitionWidth: 0.1, ...SCENE_COMBUSTION_NEUTRAL },
   flow: { wind: [-2, 0.25, 3], drag: 0.4 },
   render: { exposure: 4, blueColor: [0.1, 0.2, 1], lightDirection: [-0.4, 0.8, 0.4], raySteps: 128, ...SCENE_RENDER_NEUTRAL },
 });
@@ -32,7 +32,8 @@ const invalid = (value, message) => assert.throws(() => validateSceneDocument(va
 test('six recipes/four tiers and all current defaults/overrides fit the versioned schema', () => {
   for (const preset of PRESETS) for (const tier of GRID_TIERS) {
     const document = createSceneDocument(preset.id, tier);
-    assert.deepEqual(document.combustion, {});
+    const burn = { ...DEFAULT_COMBUSTION, ...preset.combustion };
+    assert.deepEqual(document.combustion, Object.fromEntries(TSL_ONLY_COMBUSTION_KEYS.map((key) => [key, burn[key]])));
     assert.deepEqual(document.camera, preset.camera);
     assert.notEqual(document.camera.position, preset.camera.position);
     const full = { ...document,
@@ -127,6 +128,32 @@ test('C75/C76 keys: absent from a loaded document = neutral, new scene = recipe,
   for (const [key, value] of [['fireGlow', -0.1], ['fireGlow', 4.1], ['fireGlowRadius', 0], ['fireGlowRadius', 25], ['edgeFade', 0.5],
     ['edgeFade', 2], ['edgeFadeCells', 0.5], ['edgeFadeCells', 33], ['sharpen', -1], ['sharpen', 2.1], ['sharpen', NaN], ['fireGlow', '0.2'], ['sharpen', null]]) {
     invalid({ ...scene(), render: { [key]: value } }, new RegExp(key));
+  }
+});
+
+test('C81 keys: absent from a loaded document = model off, new scene = recipe, saved scene reads back the same', () => {
+  assert.deepEqual(Object.keys(SCENE_COMBUSTION_NEUTRAL).sort(), [...TSL_ONLY_COMBUSTION_KEYS].sort());
+  assert.equal(SCENE_COMBUSTION_NEUTRAL.oxygenDemand, 0, 'neutral = model off');
+  for (const key of TSL_ONLY_COMBUSTION_KEYS) {
+    const limit = SCENE_PARAMETER_LIMITS.combustion[key];
+    assert.ok(SCENE_COMBUSTION_NEUTRAL[key] >= limit.min && SCENE_COMBUSTION_NEUTRAL[key] <= limit.max, key);
+  }
+  for (const preset of PRESETS) {
+    const burn = { ...DEFAULT_COMBUSTION, ...preset.combustion };
+    const old = { version: 1, preset: preset.id, tier: 'M', combustion: { burnRate: 9 }, flow: {}, render: {}, camera: preset.camera };
+    const json = JSON.stringify(old);
+    const storage = { getItem: () => json, setItem() {}, removeItem() {} };
+    for (const loaded of [validateSceneDocument(old), parseSceneDocument(json), loadAutosave(storage).value,
+      decodeSceneHash(`${SCENE_HASH_PREFIX}${Buffer.from(json).toString('base64url')}`)]) {
+      assert.deepEqual(loaded.combustion, { burnRate: 9, ...SCENE_COMBUSTION_NEUTRAL }, `${preset.id}: old document keeps the model off`);
+    }
+    const created = createSceneDocument(preset.id, 'M');
+    assert.deepEqual(created.combustion, Object.fromEntries(TSL_ONLY_COMBUSTION_KEYS.map((key) => [key, burn[key]])), `${preset.id}: new scene = recipe`);
+    assert.deepEqual(parseSceneDocument(serializeSceneDocument(created)), created);
+    assert.deepEqual(decodeSceneHash(encodeSceneHash(created)), created);
+  }
+  for (const [key, value] of [['oxygenDemand', -0.1], ['oxygenDemand', 8.1], ['oxygenDemand', NaN], ['sootFormation', -1], ['sootFormation', 51], ['sootFormation', '2'], ['oxygenDemand', null]]) {
+    invalid({ ...scene(), combustion: { [key]: value } }, new RegExp(key));
   }
 });
 

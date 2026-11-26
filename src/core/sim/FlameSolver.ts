@@ -11,6 +11,15 @@
  *   V-cycle(s) on pressure          → q₀ in pA₀        (warm-started)
  *   project(velB, pA₀)              → velA
  * Every field ends a step where it started; no ping-pong bookkeeping on CPU.
+ * C81, only while combustion.oxygenDemand > 0 (a TypeScript choice, no shader
+ * branch): the same passes in their oxygen variant (combustion.ts). The
+ * deficit D rides in velocity.w: advectScalars writes the transported Dₐ to
+ * scalB.w (maccormack copies it to scalC.w), react burns within 1 − Dₐ,
+ * advectVelocity writes clamp(Dₐ + q·dt·R) to velB.w and project copies it.
+ * Rule for D across switches: the historic graphs leave velocity.w at 0
+ * (fresh air), so turning the model on starts from fresh air, and turning it
+ * off zeroes D at the next projection; reset() also clears it. The oxygen
+ * graphs are built once, on first use; the dispatch count is unchanged.
  * C52, recipes with combustible solids only (solidFuel.ts), first in the step:
  *   pyrolysis(woodA, scalA)          → woodB            (heating, wood release, char)
  *   woodCopy(woodB)                  → woodA
@@ -57,7 +66,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, SOOT_MAX, SOOT_OXIDATION_GATE_WIDTH, type CombustionParams } from './combustion.ts';
+import { DEFICIT_DONOR_EPSILON, DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, SOOT_MAX, SOOT_OXIDATION_GATE_WIDTH, oxygenModelActive, type CombustionParams } from './combustion.ts';
 import { BRUSH_VEC4_COUNT, MAX_BRUSHES, packBrushes, type FlameBrush } from './emitters.ts';
 import { DEFAULT_VCYCLE, SOLID_CELL, coarseSweepsFor, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
 import type { GridSpec } from './gridSpec.ts';
@@ -267,6 +276,8 @@ export class FlameSolver {
     vCycle: Node[];
     project: Node;
   };
+  /** C81 oxygen variants of the per-step passes, built on first use (never per step). */
+  private oxygenPasses: Pick<FlameSolver['passes'], 'advectScalars' | 'maccormack' | 'reactFromB' | 'reactFromC' | 'advectVelocity' | 'project'> | null = null;
   /** C52 wood passes (the reset pass also joins `passes.clear`); null without wood. */
   private readonly woodPasses: { pyrolysis: Node; copy: Node } | null;
 
@@ -489,11 +500,27 @@ export class FlameSolver {
   warmupPasses(dt: number): Node[] {
     this.syncUniforms(dt);
     const p = this.passes;
+    // C81: the oxygen variants join only when the model is on at warmup time.
+    const o = oxygenModelActive(this.combustion) ? this.oxygenGraphs() : null;
     return [
       ...p.clear, ...p.solid, ...(this.collapsePasses?.tick.slice(0, 3) ?? []),
       ...(this.woodPasses ? [this.woodPasses.pyrolysis, this.woodPasses.copy] : []), p.curl, p.advectScalars, p.maccormack,
       p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
+      ...(o ? [o.advectScalars, o.maccormack, o.reactFromB, o.reactFromC, o.advectVelocity, o.project] : []),
     ];
+  }
+
+  /** C81 oxygen variants, built once on first use. */
+  private oxygenGraphs(): NonNullable<FlameSolver['oxygenPasses']> {
+    this.oxygenPasses ??= {
+      advectScalars: this.advectScalarsPass(true),
+      maccormack: this.maccormackPass(true),
+      reactFromB: this.reactPass(this.scalB, 'core/react-b-o2', true),
+      reactFromC: this.reactPass(this.scalC, 'core/react-c-o2', true),
+      advectVelocity: this.advectVelocityPass(true),
+      project: this.projectPass(this.pressure[0].a, true),
+    };
+    return this.oxygenPasses;
   }
 
   /** Number of compute dispatches one step encodes with current options. */
@@ -525,18 +552,20 @@ export class FlameSolver {
       batch[count++] = this.woodPasses.pyrolysis;
       batch[count++] = this.woodPasses.copy;
     }
+    // C81: oxygen variants while oxygenDemand > 0, the historic passes otherwise.
+    const p = oxygenModelActive(this.combustion) ? this.oxygenGraphs() : this.passes;
     batch[count++] = this.passes.curl;
-    batch[count++] = this.passes.advectScalars;
+    batch[count++] = p.advectScalars;
     if (this.maccormack) {
-      batch[count++] = this.passes.maccormack;
-      batch[count++] = this.passes.reactFromC;
-    } else batch[count++] = this.passes.reactFromB;
-    batch[count++] = this.passes.advectVelocity;
+      batch[count++] = p.maccormack;
+      batch[count++] = p.reactFromC;
+    } else batch[count++] = p.reactFromB;
+    batch[count++] = p.advectVelocity;
     batch[count++] = this.passes.divergence;
     for (let cycle = 0; cycle < this.pressureCycles; cycle += 1) {
       for (let i = 0; i < this.passes.vCycle.length; i += 1) batch[count++] = this.passes.vCycle[i];
     }
-    batch[count++] = this.passes.project;
+    batch[count++] = p.project;
     batch.length = count;
     this.renderer.compute(batch);
     this.simulationTime += dt;
@@ -838,21 +867,51 @@ export class FlameSolver {
     return select(side, this.uniforms.sidesOpen, float(0)).max(select(top, this.uniforms.topOpen, float(0)));
   }
 
-  private advectScalarsPass(): Node {
+  private advectScalarsPass(oxygen = false): Node {
     const dims = this.grid.dims;
     return Fn(() => {
       const c = this.cell(dims);
       const back = this.safeBacktrace(this.uvwOf(c, dims));
       const inside = float(1).sub(this.enteredFromOutside(back));
-      textureStore(this.scalB, c, texture3D(this.scalars, back, 0).mul(inside)).toWriteOnly();
-    })().compute(this.grid.cellCount).setName('core/advect-scalars');
+      if (oxygen) {
+        // C81: the deficit replaces the stale reaction rate in w; fresh air (0) at an open entry.
+        const scalars = texture3D(this.scalars, back, 0).mul(inside);
+        const deficit = this.deficitAt(back, c).clamp(0, 1).mul(inside);
+        textureStore(this.scalB, c, vec4(scalars.xyz, deficit)).toWriteOnly();
+      } else textureStore(this.scalB, c, texture3D(this.scalars, back, 0).mul(inside)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName(oxygen ? 'core/advect-scalars-o2' : 'core/advect-scalars');
+  }
+
+  /**
+   * C81 deficit at a back-traced point (combustion.ts sampleDeficit): trilinear
+   * weights over the eight texels, clamped into the grid (closed faces and the
+   * floor prolong the edge), solid texels excluded and the fluid weights
+   * renormalised; no fluid donor → the starting cell's own deficit.
+   */
+  private deficitAt(back: Node, start: Node): Node {
+    const dims = this.grid.dims;
+    const p = back.mul(vec3(dims[0], dims[1], dims[2])).sub(0.5);
+    const base: Node = ivec3(floor(p) as Node);
+    const f = p.sub(floor(p)).toVar();
+    const sum = float(0).toVar();
+    const weight = float(0).toVar();
+    for (let o = 0; o < 8; o += 1) {
+      const tap = base.add(ivec3(o & 1, (o >> 1) & 1, (o >> 2) & 1)).clamp(ivec3(0), ivec3(dims[0] - 1, dims[1] - 1, dims[2] - 1));
+      const wx = o & 1 ? f.x : float(1).sub(f.x);
+      const wy = (o >> 1) & 1 ? f.y : float(1).sub(f.y);
+      const wz = (o >> 2) & 1 ? f.z : float(1).sub(f.z);
+      const w = wx.mul(wy).mul(wz).mul(float(1).sub(this.solidAt(this.pressure[0], tap)));
+      sum.addAssign(w.mul(this.load(this.velocity, tap).w));
+      weight.addAssign(w);
+    }
+    return select(weight.greaterThan(DEFICIT_DONOR_EPSILON), sum.div(weight.max(DEFICIT_DONOR_EPSILON)), this.load(this.velocity, start).w);
   }
 
   /**
    * Bounded MacCormack: φ = φ̂ + ½(φⁿ − φ̂ⁿ) with φ̂ⁿ the reverse advection of
    * the forward result, clamped to the eight source texels (Selle et al. 2008).
    */
-  private maccormackPass(): Node {
+  private maccormackPass(oxygen = false): Node {
     const dims = this.grid.dims;
     return Fn(() => {
       const c = this.cell(dims);
@@ -875,12 +934,15 @@ export class FlameSolver {
         hi.assign(max(hi, value));
       }
       const inside = float(1).sub(this.enteredFromOutside(back));
-      textureStore(this.scalC, c, corrected.clamp(lo, hi).mul(inside)).toWriteOnly();
-    })().compute(this.grid.cellCount).setName('core/maccormack-scalars');
+      if (oxygen) {
+        // C81: the transported deficit is copied without correction.
+        textureStore(this.scalC, c, vec4(corrected.clamp(lo, hi).mul(inside).xyz, forward.w)).toWriteOnly();
+      } else textureStore(this.scalC, c, corrected.clamp(lo, hi).mul(inside)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName(oxygen ? 'core/maccormack-scalars-o2' : 'core/maccormack-scalars');
   }
 
   /** Sources + combustion + cooling. Mirror of combustion.ts reactCell(). */
-  private reactPass(source: THREE.Storage3DTexture, name: string): Node {
+  private reactPass(source: THREE.Storage3DTexture, name: string, oxygen = false): Node {
     const dims = this.grid.dims;
     const k = this.combustionUniforms;
     return Fn(() => {
@@ -931,20 +993,39 @@ export class FlameSolver {
       }
 
       // Combustion (combustion.ts, same order).
-      const gate = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), heat);
-      const burn = fuel.mul(float(1).sub(exp(k.burnRate.mul(gate).mul(dt).negate())));
-      fuel.subAssign(burn);
-      heat.addAssign(k.heatRelease.mul(burn));
-      soot.addAssign(k.sootYield.mul(burn));
-      const reaction = burn.div(max(dt, 1e-6));
+      let reaction: Node;
+      let oxygenFactor: Node | null = null;
+      if (oxygen) {
+        // C81 (combustion.ts reactCellOxygen): burn within the parcel's air, rich-zone soot.
+        const transported = s.w.clamp(0, 1).toVar();
+        const gate = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), heat).toVar();
+        const air = float(1).sub(transported);
+        const burn = min(fuel.mul(float(1).sub(exp(k.burnRate.mul(gate).mul(dt).negate()))), air.div(k.oxygenDemand.max(1e-6))).toVar();
+        fuel.subAssign(burn);
+        heat.addAssign(k.heatRelease.mul(burn));
+        const spent = min(transported.add(k.oxygenDemand.mul(burn)), 1).toVar();
+        reaction = burn.div(max(dt, 1e-6));
+        const formed = fuel.mul(float(1).sub(exp(k.sootFormation.mul(gate).mul(spent).mul(dt).negate()))).toVar();
+        fuel.subAssign(formed);
+        soot.addAssign(k.sootYield.mul(formed));
+        oxygenFactor = float(1).sub(spent);
+      } else {
+        const gate = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), heat);
+        const burn = fuel.mul(float(1).sub(exp(k.burnRate.mul(gate).mul(dt).negate())));
+        fuel.subAssign(burn);
+        heat.addAssign(k.heatRelease.mul(burn));
+        soot.addAssign(k.sootYield.mul(burn));
+        reaction = burn.div(max(dt, 1e-6));
+      }
 
       // Exact radiative cooling then linear cooling.
       heat.assign(heat.div(pow(float(1).add(k.radiativeCooling.mul(3).mul(heat).mul(heat).mul(heat).mul(dt)), 1 / 3)));
       heat.mulAssign(exp(k.linearCooling.mul(dt).negate()));
 
+      // C81: soot oxidises with the air left (1 − D₁) instead of the fuel cut.
       const oxidation = k.sootOxidation
         .mul(smoothstep(k.sootOxidationHeat, k.sootOxidationHeat.add(SOOT_OXIDATION_GATE_WIDTH), heat))
-        .mul(float(1).sub(smoothstep(0, k.sootOxidationFuelCut, fuel)));
+        .mul(oxygenFactor ?? float(1).sub(smoothstep(0, k.sootOxidationFuelCut, fuel)));
       soot.mulAssign(exp(k.sootDissipation.add(oxidation).mul(dt).negate()));
       fuel.mulAssign(exp(k.fuelDissipation.mul(dt).negate()));
 
@@ -1169,7 +1250,7 @@ export class FlameSolver {
     })().compute(bd[0] * bd[1] * bd[2]).setName('core/wood-copy');
   }
 
-  private advectVelocityPass(): Node {
+  private advectVelocityPass(oxygen = false): Node {
     const dims = this.grid.dims;
     const f = this.flowUniforms;
     return Fn(() => {
@@ -1265,12 +1346,18 @@ export class FlameSolver {
       });
 
       const fluid = float(1).sub(this.solidAt(this.pressure[0], c));
+      // C81 (combustion.ts deficitAfterStep): clamp(Dₐ + q·dt·R) from scalB.w and the
+      // reaction just written; solids store 1, so a freed cell brings no air.
+      const deficit: Node = oxygen
+        ? float(1).sub(fluid).add(fluid.mul(this.load(this.scalB, c).w.add(
+          this.combustionUniforms.oxygenDemand.mul(dt).mul(this.load(this.scalars, c).w)).clamp(0, 1)))
+        : float(0);
       if (this.moving) {
         const wall = this.wallAt(c);
         v.assign(mix(v, wall, this.moving.dragWeight(p, h, dt)));
-        textureStore(this.velB, c, vec4(mix(wall, v, fluid), 0)).toWriteOnly();
-      } else textureStore(this.velB, c, vec4(v.mul(fluid), 0)).toWriteOnly();
-    })().compute(this.grid.cellCount).setName('core/advect-velocity');
+        textureStore(this.velB, c, vec4(mix(wall, v, fluid), deficit)).toWriteOnly();
+      } else textureStore(this.velB, c, vec4(v.mul(fluid), deficit)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName(oxygen ? 'core/advect-velocity-o2' : 'core/advect-velocity');
   }
 
   /** rhs = ∇·u* − expansion·reaction (approximate collocated projection). */
@@ -1401,7 +1488,7 @@ export class FlameSolver {
   }
 
   /** u = u* − ∇q, ghosts: −q through open faces, +q through walls and solids. */
-  private projectPass(pressure: THREE.Storage3DTexture): Node {
+  private projectPass(pressure: THREE.Storage3DTexture, oxygen = false): Node {
     const dims = this.grid.dims;
     const fine = this.pressure[0];
     return Fn(() => {
@@ -1421,6 +1508,8 @@ export class FlameSolver {
       // Floor layer cannot pull gas through the ground.
       v.y.assign(select(c.y.equal(0), max(v.y, 0), v.y));
       const fluid = float(1).sub(this.solidAt(fine, c));
+      // C81: velB.w (the deficit) is copied as is, on both paths.
+      const deficit: Node = oxygen ? this.load(this.velB, c).w : float(0);
       if (this.moving) {
         // No penetration at adjacent moving/static walls. Tangential components survive.
         for (const axis of [0, 1, 2] as const) for (const dir of [-1, 1] as const) {
@@ -1430,8 +1519,8 @@ export class FlameSolver {
           const wall = this.wallAt(n.coord)[component];
           v[component].assign(select(solid, dir > 0 ? min(v[component], wall) : max(v[component], wall), v[component]));
         }
-        textureStore(this.velocity, c, vec4((mix as (...args: Node[]) => Node)(this.wallAt(c), v, fluid), 0)).toWriteOnly();
-      } else textureStore(this.velocity, c, vec4(v.mul(fluid), 0)).toWriteOnly();
-    })().compute(this.grid.cellCount).setName('core/project');
+        textureStore(this.velocity, c, vec4((mix as (...args: Node[]) => Node)(this.wallAt(c), v, fluid), deficit)).toWriteOnly();
+      } else textureStore(this.velocity, c, vec4(v.mul(fluid), deficit)).toWriteOnly();
+    })().compute(this.grid.cellCount).setName(oxygen ? 'core/project-o2' : 'core/project');
   }
 }

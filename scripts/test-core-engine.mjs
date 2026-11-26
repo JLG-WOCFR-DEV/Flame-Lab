@@ -8,7 +8,7 @@ import { getPreset } from '../src/core/presets.ts';
 import { MAX_BRUSHES, estimateBrushPower } from '../src/core/sim/emitters.ts';
 import { createToolSession } from '../src/core/tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality } from '../src/core/quality.ts';
-import { DEFAULT_COMBUSTION } from '../src/core/sim/combustion.ts';
+import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, frozenCombustionParams } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, frozenRenderParams } from '../src/core/render/flameShading.ts';
 import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
@@ -64,7 +64,7 @@ let creations=0, nextNative;
 const loadWasm=async()=>({create_engine:async()=>{creations++;return nextNative;}});
 const source=stripTypeScriptTypes(await readFile(new URL('../src/core/wasm/WasmFlameEngine.ts',import.meta.url),'utf8'))
   .replace(/^import .*;\n/gm,'').replaceAll('export ','');
-const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,BUCHE,assertWasmRecipe,frozenRenderParams};
+const names={THREE,OrbitControls:Controls,createGridSpec,getPreset,MAX_BRUSHES,estimateBrushPower,createToolSession,createQualityState,resetQualityTiming,updateQuality,loadWasm,snapshotProps,BUCHE,assertWasmRecipe,frozenRenderParams,frozenCombustionParams};
 const WasmFlameEngine=new Function(...Object.keys(names),source+'\nreturn WasmFlameEngine;')(...Object.values(names));
 try {
   const abort=new AbortController();abort.abort();
@@ -111,6 +111,14 @@ try {
   assert.equal(sent.length,2);assert.ok(sent.every(patch=>TSL_ONLY_RENDER_KEYS.every(key=>!(key in patch))));
   assert.deepEqual(sent[1],{exposure:2});
   delete nextNative.set_render_params;
+  // C81: every scene document carries the TSL-only oxygen keys; the frozen Rust contract never sees them.
+  const simulation=[];const forwardSimulation=nextNative.set_simulation_params?.bind(nextNative);
+  nextNative.set_simulation_params=(json)=>{simulation.push(JSON.parse(json));forwardSimulation?.(json);};
+  wasm.applyOverrides({combustion:{...createSceneDocument('bois').combustion,oxygenDemand:2,sootFormation:3}});wasm.applyOverrides({combustion:{burnRate:12,oxygenDemand:1}});
+  assert.equal(simulation.length,2);assert.ok(simulation.every(patch=>TSL_ONLY_COMBUSTION_KEYS.every(key=>!(key in patch.combustion))));
+  assert.deepEqual(simulation[1],{combustion:{burnRate:12}});
+  assert.ok(wasm.combustion.oxygenDemand!==1&&wasm.combustion.oxygenDemand!==2,'the facade never records a key the engine refused');
+  delete nextNative.set_simulation_params;
   wasm.setPaused(true);wasm.resetSimulation();assert.equal(nextNative.steps,0);
   wasm.start();wasm.stop();assert.equal(wasm.isPaused,true);assert.ok(raf>0&&cancelled>0);
   assert.throws(()=>wasm.setPreset('cabane'), EngineRecipeError);assert.notEqual(wasm.presetId,'cabane');

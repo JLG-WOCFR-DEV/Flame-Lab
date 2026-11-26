@@ -12,7 +12,7 @@ import type { SolidShape } from '../sim/solids.ts';
 import { getPreset, type FlamePreset, type PresetId, type PropModelId } from '../presets.ts';
 import { BUCHE, type PropModel } from '../props/buche.ts';
 import { frozenRenderParams, type FlameRenderParams } from '../render/flameShading.ts';
-import type { CombustionParams } from '../sim/combustion.ts';
+import { frozenCombustionParams, type CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
 import { createToolSession, type ToolSession, type ToolSessionInput } from '../tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from '../quality.ts';
@@ -728,8 +728,10 @@ class CpuSimulation {
   step(_dt: number) { this.native.step(); }
   reset() { this.native.reset(); }
   setCombustion(patch: Partial<CombustionParams>) {
-    this.native.set_simulation_params(JSON.stringify({ combustion: patch }));
-    this.combustion = { ...this.combustion, ...patch };
+    // C81 keys are TSL only: the frozen Rust contract refuses them, and every scene document carries them.
+    const frozen = frozenCombustionParams(patch);
+    this.native.set_simulation_params(JSON.stringify({ combustion: frozen }));
+    this.combustion = { ...this.combustion, ...frozen };
   }
   setFlow(patch: Partial<FlowParams>) {
     this.native.set_simulation_params(JSON.stringify({ flow: patch }));

@@ -6,7 +6,7 @@
  *
  *   node scripts/recipes/look.mjs <spec.json> --out <new-dir> [--port 5401]
  *
- * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, renderById?, scale?, steps? }],
+ * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, renderById?, scale?, steps?, combustion?, combustionById? }],
  *         settle?, frames?, rounds?, tier?, reducedMotion?, drive?: { <id>: { camera?, tool?, view?, pilot? } } }
  *   images   one PNG per recipe × instant × variant, after `settle` frames on the held field.
  *   cost     GPU time per section (timestamp queries) per variant, held field, `frames` images,
@@ -14,6 +14,9 @@
  *   sequence `frames` consecutive images of the running simulation per variant, from each instant.
  * `scale` / `steps` are bench quality settings (one page load per distinct pair); `render` is a
  * FlameRenderParams patch applied on top of the recipe; `renderById[id]` adds a per-recipe patch.
+ * C81: `combustion` / `combustionById[id]` is a simulation patch applied before the first step;
+ * variants with different simulation patches get their own page load and simulation, advanced to
+ * the same simulated instants (pairs « avant / après » of a kernel change).
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -118,18 +121,18 @@ async function main() {
     browser = await chromium.launch({ channel: 'chrome', headless: false,
       args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
     report.browser = browser.version();
-    // One page load per recipe and per distinct bench quality.
-    const qualities = [...new Map(spec.variants.map((v) => {
-      const quality = { scale: v.scale ?? QUALITY.renderScale, steps: v.steps ?? QUALITY.raySteps };
-      return [`${quality.scale}/${quality.steps}`, quality];
-    })).values()];
-    for (const id of spec.ids) for (const quality of qualities) {
-      const variants = spec.variants.filter((v) => (v.scale ?? QUALITY.renderScale) === quality.scale && (v.steps ?? QUALITY.raySteps) === quality.steps);
+    // One page load per recipe, per distinct bench quality and per distinct simulation patch.
+    const simulationOf = (v, id) => ({ ...v.combustion, ...v.combustionById?.[id] });
+    const keyOf = (v, id) => `${v.scale ?? QUALITY.renderScale}/${v.steps ?? QUALITY.raySteps}/${JSON.stringify(simulationOf(v, id))}`;
+    for (const id of spec.ids) for (const key of [...new Set(spec.variants.map((v) => keyOf(v, id)))]) {
+      const variants = spec.variants.filter((v) => keyOf(v, id) === key);
+      const quality = { scale: variants[0].scale ?? QUALITY.renderScale, steps: variants[0].steps ?? QUALITY.raySteps };
+      const combustion = simulationOf(variants[0], id);
       // reducedMotion (reprise C76): jitter held at frame 0 and no temporal history, so two variants
       // sample the very same positions (comparison of the empty-space skip at identical phase).
       const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: spec.reducedMotion ? 'reduce' : 'no-preference' });
       const page = await context.newPage();
-      const run = { id, quality, url: url(port, id, tier, quality, mode), frames: [], errors: [], warnings: [] };
+      const run = { id, quality, combustion, url: url(port, id, tier, quality, mode), frames: [], errors: [], warnings: [] };
       report.runs.push(run);
       page.on('pageerror', (e) => run.errors.push(e.message));
       page.on('console', (e) => { if (e.type() === 'error') run.errors.push(e.text()); if (e.type() === 'warning') run.warnings.push(e.text()); });
@@ -143,7 +146,7 @@ async function main() {
         const camera = drive.camera ?? RECIPES[id]?.camera ?? await page.evaluate(() => window.__FLAME_CORE__.getCameraPose());
         run.camera = camera;
         run.dims = await page.evaluate(() => window.__FLAME_CORE__.solverForTools.grid.dims);
-        await page.evaluate(installClock, { camera, overrides: null, stepsPerFrame: 1 });
+        await page.evaluate(installClock, { camera, overrides: Object.keys(combustion).length ? { combustion } : null, stepsPerFrame: 1 });
         // Optional held inputs (first-person recipes): public façade only, as in C66.
         await page.evaluate(({ tool, view, pilot }) => {
           const core = window.__FLAME_CORE__;

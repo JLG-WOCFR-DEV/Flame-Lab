@@ -120,6 +120,7 @@ Chrome indiquée dans chaque journal.
 - [C72](refonte/journal/C72.md) — Banc d'images reproductible : séquence de jitter relancée à chaque réinitialisation, 72 images identiques sur sept passages, références refaites sous Chrome 157.
 - [C73](refonte/journal/C73.md) — Sorts en simples boutons, sélecteur de recettes réduit : plus de gestes, un nouveau sort remplace le plus ancien au lieu d'être refusé, recettes et scènes derrière un seul bouton.
 - [C74](refonte/journal/C74.md) — Prototype de développement : brasero 3D, palette mobile à la souris, obstacle analytique TSL et miroirs CPU ; interactions et champs vérifiés dans Chrome/WebGPU. Hors studio et paquet Electron.
+- [C75](refonte/journal/C75.md) — Fumée éclairée par le feu et bords de domaine fondus au rendu, neutres par défaut, réglés dans neuf recettes avec un halo réduit ; références refaites. Moteur TSL seul.
 - [C78](refonte/journal/C78.md) — Cinq réglages simples autour des valeurs de chaque recette, avec reprise des ajustements sauvegardés et accès au tiroir Expert.
 
 ### Lots non intégrés

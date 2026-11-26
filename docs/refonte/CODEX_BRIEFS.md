@@ -2677,8 +2677,11 @@ bouton « Planche » (16, 36 ou 64 images ; 1, 2 ou 4 s ; boucle), horloge
 d'export dans la façade (`exportFrames`, absente du wasm), cible RGBA du feu
 seul sur le renderer existant, construite sur la fonction commune
 `hdrBeforeHalo` que lit aussi l'image ordinaire ; alpha visuel
-`max(couverture de suie, ACES(L))`, PNG sRGB en alpha droit. Contrôles :
-voir le journal. Look non jugé.
+`max(couverture de suie, ACES(L))`, PNG sRGB en alpha droit. Reprise du 26/11
+après la relecture d'Astra : perte du device, vue et qualité figées, lignes de
+lecture, pas comptés à l'annulation, durée de lecture réelle, cadrage « Feu
+entier » par défaut ; coût GPU de l'image ordinaire sans écart mesurable ;
+`recipes:check` 6/6 deux fois, images identiques à C72. Look non jugé.
 
 ## Lot C80 — Sources moins géométriques
 

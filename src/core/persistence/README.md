@@ -95,7 +95,10 @@ grille, nombre de pas, fondu de boucle en HDR linéaire prémultiplié,
 transformation de sortie (ACES puis sRGB) appliquée une fois, alpha visuel
 `max(couverture de suie, lumière affichée)`. `png.ts` encode sans passer par un
 canevas 2D, qui perdrait la teinte des halos faibles en prémultipliant sur 8 bits.
-La simulation visible a avancé de `plan.advancedSeconds` à la fin.
+La simulation visible a avancé de `plan.advancedSeconds` à la fin (`onSteps`
+donne les pas réellement exécutés, aussi en cas d'annulation). `sheetFraming.ts`
+(pur) calcule le cadrage « Feu entier » : boîte de simulation entière dans la
+case, direction de vue gardée.
 Définitions, limites et preuves : [journal C79](../../../docs/refonte/journal/C79.md).
 
 Tests : `node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-flipbook.mjs`.

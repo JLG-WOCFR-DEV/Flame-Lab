@@ -181,7 +181,7 @@ const p = DEFAULT_COMBUSTION;
   const box = createBrush('nappe', {
     shape: 'box', a: [0, 0, 0], b: [0.45, 0.015, 0.45], radius: 0.02, softness: 0.06,
   });
-  const profiled = { ...box, fuelEdgeNoise: 0.12, fuelFalloff: 0.65 };
+  const profiled = { ...box, fuelEdgeNoise: 0.14, fuelFalloff: 0.15 };
   const noise = createNoiseVolumeData();
   const center = [0, 0, 0], edge = [0.47, 0, 0], outside = [1, 0, 0];
   const n = fuelProfileNoise(noise, NOISE_SIZE, edge);

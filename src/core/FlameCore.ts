@@ -12,6 +12,7 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
+import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
@@ -81,6 +82,8 @@ export class FlameCore implements FlameEngine {
 
   private solver!: FlameSolver;
   private volume!: FlameVolumeRenderer;
+  /** C77: only for recipes with an ember rate; null builds no pass at all. */
+  private embers: FlameEmbers | null = null;
   private preset!: FlamePreset;
   private tier: GridTier;
   private readonly propGroup = new THREE.Group();
@@ -247,12 +250,15 @@ export class FlameCore implements FlameEngine {
     // Drain BOTH branches even on failure before warmup releases resources.
     const prepared = await Promise.allSettled([
       this.measureStartup('solver-compute', async () => {
-        await this.renderer.computeAsync(this.solver.warmupPasses(SIMULATION_DT));
+        await this.renderer.computeAsync(this.embers
+          ? [...this.solver.warmupPasses(SIMULATION_DT), ...this.embers.warmupPasses(SIMULATION_DT)]
+          : this.solver.warmupPasses(SIMULATION_DT));
         await this.waitForSubmission();
       }),
       (async () => {
         await this.measureStartup('scene-compile', () => this.renderer.compileAsync(this.scene, this.camera));
         await this.measureStartup('volume-compile', () => this.renderer.compileAsync(this.volume.volumeScene, this.camera));
+        if (this.embers) await this.measureStartup('embers-compile', () => this.renderer.compileAsync(this.embers!.scene, this.camera));
       })(),
     ]);
     for (const result of prepared) if (result.status === 'rejected') throw result.reason;
@@ -268,6 +274,8 @@ export class FlameCore implements FlameEngine {
     await this.measureStartup('seed-frame', async () => {
       this.solver.reset();
       this.solver.step(SIMULATION_DT);
+      this.embers?.reset();
+      this.embers?.step(SIMULATION_DT);
       this.renderVolume();
       await this.waitForSubmission();
     });
@@ -334,6 +342,8 @@ export class FlameCore implements FlameEngine {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.volume.dispose();
+    this.embers?.dispose();
+    this.embers = null;
     this.solver.dispose();
     this.clearProps();
     // Caller-owned decor is detached, never disposed here.
@@ -426,6 +436,7 @@ export class FlameCore implements FlameEngine {
     this.solver.reset();
     // C72: same jitter sequence after every reset (guarded: CPU harnesses have no renderer).
     this.volume?.resetSequence?.();
+    this.embers?.reset();
     this.showStep = 0;
     this.carried?.reset();
     // C67: a reset clears the spells and their cooldowns.
@@ -433,6 +444,7 @@ export class FlameCore implements FlameEngine {
     this.spellStep = 0;
     if ((this.paused || !this.running) && !this.warming && !this.disposed) {
       this.solver.clearNow();
+      this.embers?.clearNow();
       if (!this.running && !exporting) this.renderFrame();
     }
   }
@@ -522,6 +534,8 @@ export class FlameCore implements FlameEngine {
   private stepSimulation(): void {
     this.advanceTools(SIMULATION_DT);
     this.solver.step(SIMULATION_DT);
+    // C77: the embers follow the solver's step, on the interactive and the export clock alike.
+    this.embers?.step(SIMULATION_DT);
   }
 
   private cancelExport(message: string): void {
@@ -690,6 +704,8 @@ export class FlameCore implements FlameEngine {
     this.cancelExport('Planche annulée : la scène a changé.');
     this.warmupPromise = undefined;
     this.volume?.dispose();
+    this.embers?.dispose();
+    this.embers = null;
     this.solver?.dispose();
     this.preset = preset;
     // C52: only recipes with combustible solids get a wood box (and its passes).
@@ -706,12 +722,17 @@ export class FlameCore implements FlameEngine {
     this.solver.setFlow(preset.flow);
     if (preset.solidFuel) this.solver.setSolidFuel(preset.solidFuel);
     this.solver.setSolidMask(rasterizeSolids(grid, [0, 0, 0], preset.solids));
+    const embers = preset.embers?.rate
+      ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.brushes, params: preset.embers })
+      : null;
+    this.embers = embers;
     this.volume = new FlameVolumeRenderer({
       renderer: this.renderer,
       solver: this.solver,
       scene: this.scene,
       camera: this.camera,
       params: preset.render,
+      ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
@@ -1027,6 +1048,7 @@ export class FlameCore implements FlameEngine {
 
   private renderVolume(): void {
     this.volume.jitterFrozen = this.motionPreference.matches;
+    this.embers?.setExtinction(this.volume.params.sootExtinction);
     this.volume.render(this.solver.simulationTime);
   }
 

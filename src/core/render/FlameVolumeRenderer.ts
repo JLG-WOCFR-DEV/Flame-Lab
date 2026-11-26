@@ -10,6 +10,8 @@
  *    integration; ray clipped by the scene depth; early exit.
  *  - Temporal resolve: linear HDR + opacity, 3×3 neighbourhood clamp.
  *  - Composition: scene · (1 − α) + resolved volume, bloom, ACES output.
+ *    C77 seam: an optional extra radiance joins the resolved volume before the
+ *    bloom, once; without it the graph is unchanged.
  *  - C79 export target: the same HDR sum and halo, alone in a square RGBA
  *    target, only while an export runs (VolumeExport below).
  *
@@ -66,6 +68,14 @@ import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_E
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Node = any;
 
+/**
+ * C77 seam: builds, once, a linear HDR RGB node added to the resolved volume
+ * before the halo. `sceneViewZ` is the opaque scene's view z at the current
+ * fragment. The callee owns and disposes whatever the node reads, and does its
+ * own depth test and smoke attenuation: the composition only adds it.
+ */
+export type ExtraRadiance = (context: { camera: THREE.PerspectiveCamera; sceneViewZ: Node }) => Node;
+
 export interface FlameVolumeRendererOptions {
   renderer: THREE.WebGPURenderer;
   solver: FlameSolver;
@@ -73,11 +83,10 @@ export interface FlameVolumeRendererOptions {
   camera: THREE.PerspectiveCamera;
   params?: Partial<FlameRenderParams>;
   /**
-   * C79/C77 seam: optional linear HDR radiance (vec3 node, sampled in screen
-   * UV) added to the resolved volume before the halo. Built once by the
-   * caller; the ordinary image and the export both read this same node.
+   * C77/C79 seam: called once, in the constructor; the node it returns is
+   * read by both the ordinary image and the export (hdrBeforeHalo).
    */
-  extraRadiance?: Node;
+  extraRadiance?: ExtraRadiance;
 }
 
 /** C79: jittered marches averaged per exported image. */
@@ -126,6 +135,7 @@ export class FlameVolumeRenderer {
   /** C79: look and quality frozen for the whole export; edits wait for its end. */
   private exportParams: FlameRenderParams | null = null;
   private lightPassStale = false;
+  /** C77/C79: the extra radiance node, built once by the constructor; null: none. */
   private readonly extraRadiance: Node | null;
   private frame = 0;
   private disposed = false;
@@ -137,7 +147,6 @@ export class FlameVolumeRenderer {
     this.solver = options.solver;
     this.camera = options.camera;
     this.params = { ...DEFAULT_RENDER, ...options.params };
-    this.extraRadiance = options.extraRadiance ?? null;
 
     const dims = this.solver.grid.dims;
     this.coarseDims = occupancyDims(dims);
@@ -207,6 +216,8 @@ export class FlameVolumeRenderer {
     this.volumePass = pass(this.volumeScene, this.camera);
     this.volumePass.setResolutionScale(p.renderScale);
     this.temporalPass = temporalVolume(this.volumePass.getTextureNode(), this.camera, bounds.min, bounds.size);
+    // C77/C79: the extra radiance is built once, here, after the scene depth it reads.
+    this.extraRadiance = options.extraRadiance?.({ camera: this.camera, sceneViewZ: this.sceneViewZ }) ?? null;
     const volume = this.hdrBeforeHalo(this.temporalPass);
     this.bloomPass = bloom(volume);
     this.bloomPass.setResolutionScale(0.5);

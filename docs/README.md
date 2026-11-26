@@ -133,6 +133,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - C36 — Tests navigateur unifiés (`npm run e2e`) : brief, non livré.
 - C64 — Festival pyrotechnique : spectacle complet et lecture dans le studio : brief, non lancé.
 - C65 — Essai de three r188dev : journal sur `refonte/C65`, non fusionné ; aucun gain mesuré, reprise à la publication de r188.
+- [C77](refonte/journal/C77.md) — Braises (TSL seul) : particules en ping-pong qui suivent le gaz, dessinées dans une passe HDR dédiée et ajoutées avant le halo par la couture `extraRadiance` ; Cabane et palette activées, Bois dans un commit séparé ; six recettes identiques au bit près à débit nul ; branche du lot, non fusionnée, look non jugé.
 - C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

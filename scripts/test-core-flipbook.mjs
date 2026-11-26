@@ -553,10 +553,10 @@ test('renderer seam: an optional extra radiance joins the shared HDR sum of both
   const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
     bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
     scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture() };
-  const extraRadiance = THREE.TSL.vec3(0.1, 0.2, 0.3);
-  const volume = new FlameVolumeRenderer({ renderer: {}, solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), extraRadiance });
+  const node = THREE.TSL.vec3(0.1, 0.2, 0.3);
+  const volume = new FlameVolumeRenderer({ renderer: {}, solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), extraRadiance: () => node });
   try {
-    assert.equal(volume.extraRadiance, extraRadiance, 'one node, built once by the caller');
+    assert.equal(volume.extraRadiance, node, 'one node, built once by the constructor');
     assert.notEqual(volume.bloomPass.inputNode, volume.temporalPass, 'the halo reads the sum, not the bare volume');
   } finally { volume.dispose(); solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose(); }
 });

@@ -16,6 +16,7 @@ import type { CollapseGroup } from './sim/collapse.ts';
 import { FESTIVAL_SCORE } from './show/festival.ts';
 import type { ShowScore } from './show/score.ts';
 import type { FirstPersonParams } from './tools.ts';
+import type { EmberParams } from './embers/emberModel.ts';
 
 export type PresetId = 'bougie' | 'bois' | 'torche' | 'brasier' | 'lance' | 'fumee' | 'cabane' | 'festival' | 'couloir' | 'arene';
 /** C55: authored visual meshes for capsule props (src/core/props). */
@@ -52,6 +53,8 @@ export interface FlamePreset {
    * TSL only, outside wasm parity.
    */
   readonly firstPerson?: FirstPersonParams;
+  /** C77 embers; absent or rate 0 adds no pass. Recipe data only: outside the scene document and wasm parity. */
+  readonly embers?: Partial<EmberParams>;
   /** C66 scene light intensities; default hemisphere 0.25 and key 0.35. */
   readonly sceneLight?: { readonly hemisphere: number; readonly key: number };
 }
@@ -324,6 +327,9 @@ export const PRESETS: readonly FlamePreset[] = [
     lightGain: 26,
     solidFuel: {},
     collapse: cabinCollapse(),
+    // Candidates mostly drawn in the burning wood: more fire, more embers.
+    // A slow draught and thick smoke: longer, brighter lives than the open fire's.
+    embers: { rate: 420, lifeMin: 1.4, lifeMax: 4, cooling: 0.3, kick: 1.3, fall: 0.18, intensity: 30, radius: 0.0022 },
   },
   {
     id: 'festival',

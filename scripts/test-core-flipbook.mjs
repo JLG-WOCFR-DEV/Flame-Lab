@@ -704,8 +704,9 @@ test('embers seam: no rate, no embers object and no extra radiance; ordinary and
   // A recipe without the key (the Bois carries embers since C77, after C75/C76) and the Cabane at rate 0.
   for (const preset of [getPreset('torche'), { ...cabin, embers: { ...cabin.embers, rate: 0 } }]) {
     core.build(preset);
-    assert.equal(core.embers, null, `${preset.id} : aucun objet braises`);
-    assert.equal(core.volume.extraRadiance, null, 'no extra radiance');
+    // A boolean assertion: on failure, node:assert would otherwise format the whole Three.js graph of the embers.
+    assert.ok(core.embers === null, `${preset.id} : aucun objet braises`);
+    assert.ok(core.volume.extraRadiance === null, 'no extra radiance');
     assert.equal(core.volume.marchIgnoresScene, null, 'no export depth switch in the raymarch');
     assert.equal(core.volume.bloomPass.inputNode, core.volume.temporalPass, 'ordinary halo reads the bare volume');
     const input = core.volume.temporalPass;

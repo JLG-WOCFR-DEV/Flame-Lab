@@ -553,9 +553,13 @@ async function core(context) {
       // Three ignores a destroy() (reason « destroyed »): call its loss handler as a real loss would, then destroy.
       core.renderer.onDeviceLost({ api: 'WebGPU', message: 'perte simulée', reason: 'unknown' });
       core.renderer.backend.device.destroy();
+      // Studio resuming while the export ends: no loop at its end on the lost renderer.
+      core.start();
     } } })
       .then(() => 'fini', (error) => `${error.name} : ${error.message}`);
     await new Promise((r) => setTimeout(r, 500));
+    // Nor afterwards.
+    core.start();
     const again = await core.exportFrames({ frames: 1, stepsPerFrame: 1, size: 64, onFrame: () => {} }).then(() => 'fini', (error) => error.message);
     return { outcome, again, target: core.volume.exportTarget === null, exporting: core.exportRun !== null, running: core.isRunning,
       status: document.querySelector('.scene-status')?.textContent ?? '' };
@@ -564,7 +568,7 @@ async function core(context) {
   assert.match(report.deviceLoss.outcome, /GPU a été perdu/);
   assert.match(report.deviceLoss.again, /GPU a été perdu/);
   assert.deepEqual([report.deviceLoss.target, report.deviceLoss.exporting, report.deviceLoss.running], [true, false, false]);
-  check('Perte du device simulée pendant une prise (gestionnaire de Three appelé, device détruit) : prise annulée, cible libérée, nouvelle prise refusée');
+  check('Perte du device simulée pendant une prise (gestionnaire de Three appelé, device détruit) : prise annulée, cible libérée, start() sans effet pendant et après, nouvelle prise refusée');
   report.errors = report.errors.filter((e) => !/destroyed|Device was lost|lost/i.test(e)); // the loss itself is expected here
   await lostPage.close();
 }

@@ -296,7 +296,8 @@ export class FlameCore implements FlameEngine {
   }
 
   start(): void {
-    if (this.running || this.disposed || this.warming) return;
+    // C79: a lost device never runs again, neither now nor at the end of an export.
+    if (this.running || this.disposed || this.warming || this.deviceLost) return;
     if (this.exportRun) { this.exportRun.resume = true; return; }
     this.running = true;
     this.qualityState = resetQualityTiming(this.qualityState);

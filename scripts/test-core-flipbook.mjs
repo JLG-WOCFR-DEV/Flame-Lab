@@ -403,6 +403,26 @@ test('export clock: a readback that fails after the cancellation is handled, nev
   } finally { process.off('unhandledRejection', listener); }
 });
 
+test('export clock: start() after a device loss never restarts the loop, also while the export is being cleaned up', async () => {
+  const lost = harness({ readExport: () => new Promise(() => {}) });
+  const pending = lost.core.exportFrames(request());
+  await new Promise((r) => setTimeout(r, 20));
+  lost.core.handleDeviceLost('injecté');
+  // The export is still ending: start() must not ask for the loop at its end.
+  assert.notEqual(lost.core.exportRun, null);
+  lost.core.start();
+  await assert.rejects(pending, /GPU a été perdu/);
+  lost.core.start();
+  assert.equal(lost.core.isRunning, false);
+  assert.equal(lost.log.filter((e) => e === 'loop').length, 0, 'no loop installed on the lost renderer');
+  // Outside any export too.
+  const idle = harness({ running: false });
+  idle.core.handleDeviceLost('injecté');
+  idle.core.start();
+  assert.equal(idle.core.isRunning, false);
+  assert.ok(!idle.log.includes('loop'));
+});
+
 test('export clock: one at a time; start, stop, photo, reset and dispose during an export', async () => {
   const { core, log } = harness();
   let nested;

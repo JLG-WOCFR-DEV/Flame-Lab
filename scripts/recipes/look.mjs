@@ -92,7 +92,7 @@ async function main() {
     try { release = await acquireCampaignLock(`${LOT} look ${mode}`); }
     catch (error) {
       if (!error.message.startsWith('Campagne GPU déjà active')) throw error;
-      console.log(`[look] ${error.message} Nouvelle tentative dans 10 s.`); await delay(10000);
+      console.log(`[look] ${error.message} Nouvelle tentative dans 5 s.`); await delay(5000);
     }
   }
   const report = { method: 'C75-look-held-field-v1', mode, startedAt: new Date().toISOString(), spec, settle, frames, rounds, tier,

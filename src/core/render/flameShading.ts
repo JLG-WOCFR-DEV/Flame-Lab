@@ -255,34 +255,66 @@ export function fireGlowNeeded(blockMeans: readonly number[], cellSize: number, 
 }
 
 /** One sample of the fields at a position in fine cells; `inside` is false out of the domain. */
-export interface FireGlowSample { heat: number; soot: number; solid: number; inside: boolean }
+export interface FireGlowSample { heat: number; soot: number; inside: boolean }
 
 /**
- * Mean emission seen from `origin` (fine cells) within `fireGlowRadius` cells.
- * Out-of-domain samples count as zero. Solids are checked along the path of
- * every contribution: at each sample and at the midpoint before it.
+ * Occlusion of the glow by solids (reprise C75, 26 November 2026). The path from the
+ * receiver to each sample is read at the resolution of the light volume: blocks of
+ * FIRE_GLOW_BLOCK³ fine cells, each read once as the mean of the solid mask (one
+ * trilinear read at the block centre, their shared corner). A block blocks as much
+ * as the sum of its cells' solid, so one solid cell is enough. The reads are spaced
+ * less than one block apart (FIRE_GLOW_BLOCK / stride, see fireGlowPathReads), so the
+ * march cannot step over a block: no wall one cell thick between the receiver and a
+ * sample is crossed. The receiver's own block is not read (a voxel touching a wall
+ * still sees the open side); a sample in a block with a solid cell is hidden.
+ */
+export const FIRE_GLOW_BLOCK = 2;
+
+/** Reads of one path segment of `length` fine cells: spacing strictly under one block. */
+export function fireGlowPathReads(length: number): number {
+  return Math.floor(Math.max(length, 0) / FIRE_GLOW_BLOCK) + 1;
+}
+
+/** Centre (fine cells) of the light-volume block that contains `position`. */
+export function fireGlowBlockCentre(position: readonly [number, number, number]): [number, number, number] {
+  const centre = (x: number) => (Math.floor(x / FIRE_GLOW_BLOCK) + 0.5) * FIRE_GLOW_BLOCK;
+  return [centre(position[0]), centre(position[1]), centre(position[2])];
+}
+
+/** Share of the light a block lets through, from the mean solid of its FIRE_GLOW_BLOCK³ cells. */
+export function fireGlowBlockTransmission(meanSolid: number): number {
+  return 1 - Math.min(1, Math.max(0, meanSolid * FIRE_GLOW_BLOCK ** 3));
+}
+
+/**
+ * Mean emission seen from `origin` (fine cells, a light-volume voxel centre) within
+ * `fireGlowRadius` cells. Out-of-domain samples count as zero. `solidBlock(centre)`
+ * is the mean solid of the block centred at `centre` (fine cells); see FIRE_GLOW_BLOCK.
  */
 export function fireGlowGather(
   sample: (position: readonly [number, number, number]) => FireGlowSample,
   origin: readonly [number, number, number],
   params: FlameRenderParams,
+  solidBlock: (centre: readonly [number, number, number]) => number = () => 0,
 ): number {
   if (!(params.fireGlow > 0)) return 0;
   const radius = params.fireGlowRadius;
+  const own = fireGlowBlockCentre(origin);
   let glow = 0;
   for (const tap of FIRE_GLOW_TAPS) {
     let visibility = 1, previous = 0;
+    const at = (f: number): [number, number, number] => [
+      origin[0] + tap.direction[0] * radius * f, origin[1] + tap.direction[1] * radius * f, origin[2] + tap.direction[2] * radius * f,
+    ];
     for (const fraction of tap.fractions) {
-      const at = (f: number): [number, number, number] => [
-        origin[0] + tap.direction[0] * radius * f, origin[1] + tap.direction[1] * radius * f, origin[2] + tap.direction[2] * radius * f,
-      ];
-      const midway = sample(at((previous + fraction) / 2));
-      if (midway.inside) visibility *= 1 - Math.min(1, Math.max(0, midway.solid));
-      const s = sample(at(fraction));
-      if (s.inside) {
-        visibility *= 1 - Math.min(1, Math.max(0, s.solid));
-        glow += tap.weight * visibility * emissionIntensity(s.heat, s.soot, params);
+      const reads = fireGlowPathReads((fraction - previous) * radius);
+      for (let k = 1; k <= reads; k += 1) {
+        const block = fireGlowBlockCentre(at(previous + (fraction - previous) * k / reads));
+        if (block[0] === own[0] && block[1] === own[1] && block[2] === own[2]) continue;
+        visibility *= fireGlowBlockTransmission(solidBlock(block));
       }
+      const s = sample(at(fraction));
+      if (s.inside) glow += tap.weight * visibility * emissionIntensity(s.heat, s.soot, params);
       previous = fraction;
     }
   }

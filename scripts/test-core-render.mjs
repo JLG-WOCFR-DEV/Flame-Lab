@@ -10,6 +10,7 @@ import { uniform } from 'three/tsl';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint, frozenRenderParams,
   FIRE_GLOW_COOL_BAND, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, fireGlowNeeded,
+  FIRE_GLOW_BLOCK, fireGlowBlockCentre, fireGlowBlockTransmission, fireGlowPathReads,
   SHARPEN_MAX_BOOST, sharpenBlockMean, sharpenOccupancyScale, sharpenScalar,
 } from '../src/core/render/flameShading.ts';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../src/shared/blackbody.ts';
@@ -225,7 +226,7 @@ test('renderer rollback dispatches only light; occupancy precedes light; owned p
 // C75 — fire glow and edge fade mirrors.
 
 const GLOW = { ...DEFAULT_RENDER, fireGlow: 1, fireGlowRadius: 6 };
-const field = (fn) => (p) => ({ heat: 0, soot: 0, solid: 0, inside: true, ...fn(p) });
+const field = (fn) => (p) => ({ heat: 0, soot: 0, inside: true, ...fn(p) });
 
 test('C75 defaults are neutral: no glow, no fade, and the Rust export keeps the frozen contract', () => {
   assert.deepEqual([DEFAULT_RENDER.fireGlow, DEFAULT_RENDER.edgeFade], [0, 0]);
@@ -278,7 +279,7 @@ test('C75 glow is the mean emission; outside the domain counts zero; gain and ra
   // Cold or sub-floor heat gives nothing.
   assert.equal(fireGlowGather(field(() => ({ heat: DEFAULT_RENDER.heatFloor, soot: 1 })), [20, 20, 20], GLOW), 0);
   // Half-space outside (x < 0): exactly the weights of the samples that stay inside.
-  const halfSpace = (p) => ({ heat: 1.6, soot: 0.3, solid: 0, inside: p[0] >= 0 });
+  const halfSpace = (p) => ({ heat: 1.6, soot: 0.3, inside: p[0] >= 0 });
   const insideWeight = FIRE_GLOW_TAPS.reduce((sum, tap) => sum + (tap.direction[0] >= 0 ? tap.weight * FIRE_GLOW_SHELLS : 0), 0);
   near(fireGlowGather(halfSpace, [0, 20, 20], GLOW), insideWeight * emissionIntensity(1.6, 0.3, GLOW));
   assert.ok(insideWeight > 0.5 && insideWeight < 1);
@@ -292,21 +293,64 @@ test('C75 glow is the mean emission; outside the domain counts zero; gain and ra
   near(fireGlowGather(flame, [20, 24, 20], { ...GLOW, fireGlow: 3 }), nearby);
 });
 
+// Block reads of a cell-wise solid mask (fine cells), as the GPU trilinear read at a block centre.
+const blocks = (solidCell) => (centre) => {
+  let sum = 0;
+  for (const dz of [-0.5, 0.5]) for (const dy of [-0.5, 0.5]) for (const dx of [-0.5, 0.5]) {
+    sum += solidCell(Math.floor(centre[0] + dx), Math.floor(centre[1] + dy), Math.floor(centre[2] + dz));
+  }
+  return sum / 8;
+};
+
 test('C75 solids block the glow along the path, not only at the arrival', () => {
   const flame = (p) => Math.hypot(p[0] - 20, p[1] - 20, p[2] - 20) < 2.5 ? { heat: 2, soot: 0.2 } : {};
-  const open = fireGlowGather(field(flame), [20, 26, 20], GLOW);
+  const origin = [21, 27, 21]; // a light-volume voxel centre: odd fine coordinates
+  const open = fireGlowGather(field(flame), origin, GLOW);
   assert.ok(open > 0);
-  // A slab between the origin and the flame (y in [22.6, 25.4]) hides it completely: the
-  // samples behind it are empty of solid, the path is not.
-  const slab = field((p) => ({ ...flame(p), solid: p[1] > 22.6 && p[1] < 25.4 ? 1 : 0 }));
-  assert.equal(fireGlowGather(slab, [20, 26, 20], GLOW), 0);
-  // Half-solid cells attenuate instead of cutting.
-  const veil = field((p) => ({ ...flame(p), solid: p[1] > 22.6 && p[1] < 25.4 ? 0.5 : 0 }));
-  const veiled = fireGlowGather(veil, [20, 26, 20], GLOW);
+  near(fireGlowGather(field(flame), origin, GLOW, blocks(() => 0)), open);
+  // A slab between the origin and the flame (cells y 23 and 24) hides it completely.
+  assert.equal(fireGlowGather(field(flame), origin, GLOW, blocks((x, y) => (y === 23 || y === 24 ? 1 : 0))), 0);
+  // A sparse partial solid (one cell at 0.5 per block) attenuates instead of cutting.
+  const veiled = fireGlowGather(field(flame), origin, GLOW, blocks((x, y, z) => (y === 24 && x % 2 === 0 && z % 2 === 0 ? 0.5 : 0)));
   assert.ok(veiled > 0 && veiled < open);
   // An emitter inside a solid gives nothing; a solid behind the emitter changes nothing.
-  assert.equal(fireGlowGather(field((p) => ({ ...flame(p), solid: Object.keys(flame(p)).length ? 1 : 0 })), [20, 26, 20], GLOW), 0);
-  near(fireGlowGather(field((p) => ({ ...flame(p), solid: p[1] < 16 ? 1 : 0 })), [20, 26, 20], GLOW), open);
+  const flameCells = (x, y, z) => (Object.keys(flame([x + 0.5, y + 0.5, z + 0.5])).length ? 1 : 0);
+  assert.equal(fireGlowGather(field(flame), origin, GLOW, blocks(flameCells)), 0);
+  near(fireGlowGather(field(flame), origin, GLOW, blocks((x, y) => (y < 14 ? 1 : 0))), open);
+  // The receiver's own block is not read: a voxel touching a wall keeps the open side.
+  assert.ok(fireGlowGather(field(flame), origin, GLOW, blocks((x, y) => (y === 27 ? 1 : 0))) > 0.9 * open);
+});
+
+test('reprise C75: no one-cell wall between the receiver and a sample is crossed, any direction, radius or position', () => {
+  const axes = [0, 1, 2];
+  let cases = 0, leaks = 0;
+  for (let radius = 1; radius <= SCENE_PARAMETER_LIMITS.render.fireGlowRadius.max; radius += 1) {
+    const params = { ...DEFAULT_RENDER, fireGlow: 1, fireGlowRadius: radius };
+    const reach = radius + 2;
+    // Receivers at two voxel centres (odd fine coordinates), far from the box faces.
+    for (const origin of [[41, 41, 41], [43, 45, 47]]) for (const axis of axes) for (const sign of [-1, 1]) {
+      // Wall: one cell thick, every cell of the plane `axis = wall`, from the first cell outside the
+      // receiver's own block to the farthest sample. Emission only strictly behind the wall.
+      const own = Math.floor(origin[axis] / 2) * 2;
+      const first = sign > 0 ? own + 2 : own - 1;
+      for (let step = 0; step <= reach; step += 1) {
+        const wall = first + sign * step;
+        const behind = (p) => (sign > 0 ? p[axis] >= wall + 1 : p[axis] < wall);
+        const emitters = (p) => ({ heat: behind(p) ? 2 : 0, soot: behind(p) ? 0.2 : 0, inside: true });
+        // Only the cases where a sample lies behind the wall (seen without it) say anything.
+        if (!(fireGlowGather(emitters, origin, params) > 0)) continue;
+        cases += 1;
+        if (fireGlowGather(emitters, origin, params, blocks((...cell) => (cell[axis] === wall ? 1 : 0))) !== 0) leaks += 1;
+      }
+    }
+  }
+  assert.equal(leaks, 0, `${leaks} fuites sur ${cases} cas`);
+  assert.ok(cases > 1000, `${cases} cas`);
+  // The march never steps over a block: read spacing below one block for every segment length.
+  for (let length = 0; length <= 48; length += 0.125) assert.ok(length / fireGlowPathReads(length) < FIRE_GLOW_BLOCK);
+  assert.deepEqual(fireGlowBlockCentre([2.9, 3, -0.1]), [3, 3, -1]);
+  assert.equal(fireGlowBlockTransmission(1 / 8), 0); assert.equal(fireGlowBlockTransmission(0), 1);
+  near(fireGlowBlockTransmission(1 / 16), 0.5);
 });
 
 test('C75 glow source: recipe tint × gain × G × σ_t × albedo, received by cool smoke only', () => {

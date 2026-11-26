@@ -5,8 +5,9 @@
  *    light through soot and obstacles (R), once per frame. The raymarch reads
  *    one filtered texel per step instead of marching shadow rays per sample.
  *    C75: fire glow (G), the mean emission of a fixed symmetric neighbourhood,
- *    gathered in the same pass. C76: heat (B) and soot (A) averaged over the
- *    2³ fine block, the low pass of the sub-voxel sharpening.
+ *    gathered in the same pass, occluded by solids read block by block.
+ *    C76: heat (B) and soot (A) averaged over the 2³ fine block, the low pass
+ *    of the sub-voxel sharpening.
  *  - Raymarch (fragment, own pass at `renderScale`): emission from the
  *    blackbody LUT and the reaction rate (blue zone), soot extinction,
  *    single scattering of the key light, ambient; analytic per-step
@@ -60,7 +61,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
-import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, fireGlowTint,
+import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, fireGlowTint,
   SHARPEN_MAX_BOOST, type FlameRenderParams } from './flameShading.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
@@ -371,15 +372,27 @@ export class FlameVolumeRenderer {
       });
       If(nearSoot.mul(solver.grid.cellSize).mul(this.u.sootExtinction).greaterThan(FIRE_GLOW_RECEIVER_FLOOR), () => {
         const u = this.u;
+        const fineDims = vec3(fine[0], fine[1], fine[2]);
+        const receiver = uvw.mul(fineDims);
+        const ownBlock = floor(receiver.div(FIRE_GLOW_BLOCK));
         for (const tap of FIRE_GLOW_TAPS) {
           const visibility = float(1).toVar();
+          const direction = vec3(...tap.direction).mul(u.fireGlowRadius);
           let previous = 0;
           for (const fraction of tap.fractions) {
             const at = (f: number) => uvw.add(vec3(tap.direction[0] * f / fine[0], tap.direction[1] * f / fine[1], tap.direction[2] * f / fine[2]).mul(u.fireGlowRadius));
-            // A midpoint outside the box reads the clamped edge; the sample after it is outside too and counts zero.
-            visibility.mulAssign(float(1).sub(texture3D(solver.solidMask, at((previous + fraction) / 2), 0).r.clamp(0, 1)));
+            // Path occlusion (mirror: fireGlowGather): blocks of the light volume read less than one
+            // block apart, so no one-cell wall is stepped over; the receiver's own block is not read.
+            // A read past the box reads the clamped edge; the sample there is outside and counts zero.
+            const span = fraction - previous, start = previous;
+            const reads = int(floor(u.fireGlowRadius.mul(span / FIRE_GLOW_BLOCK))).add(1);
+            Loop({ start: int(1), end: reads, type: 'int', condition: '<=' }, ({ i }: { i: Node }) => {
+              const block = floor(receiver.add(direction.mul(float(i).div(float(reads)).mul(span).add(start))).div(FIRE_GLOW_BLOCK));
+              const meanSolid = texture3D(solver.solidMask, block.add(0.5).mul(FIRE_GLOW_BLOCK).div(fineDims), 0).r;
+              const away = dot(block.sub(ownBlock).abs(), vec3(1)).greaterThan(0.5);
+              visibility.mulAssign(select(away, float(1).sub(meanSolid.mul(FIRE_GLOW_BLOCK ** 3).clamp(0, 1)), float(1)));
+            });
             const position: Node = at(fraction);
-            visibility.mulAssign(float(1).sub(texture3D(solver.solidMask, position, 0).r.clamp(0, 1)));
             const inside = min(position.x, min(position.y, position.z)).greaterThanEqual(0)
               .and(max(position.x, max(position.y, position.z)).lessThanEqual(1));
             const s = texture3D(solver.scalars, position, 0);

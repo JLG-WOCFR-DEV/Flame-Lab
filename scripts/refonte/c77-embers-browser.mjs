@@ -9,6 +9,9 @@
  *   captures   Bois, Cabane (avant/après) and the palette prototype
  *   miroir     one GPU ember step against emberModel.ts, on the fields read back
  *   masque     one ember in front of, inside and behind smoke, then behind a log
+ *   planche    the same ember in the exported sheet (C79): in front of the log,
+ *              behind it, behind it with the logs removed; the old export path
+ *              (empty scene pass) emulated as a control; volume image unchanged
  *   cycle      reset replay, repeated recipe changes, textures released, dispose ×2
  *   cout       compute pass and drawing, batches between queue fences
  *
@@ -27,13 +30,15 @@ import { HIDE_UI, QUALITY, benchUrl } from '../recipes/config.mjs';
 import { getPreset } from '../../src/core/presets.ts';
 import { birthEmber, birthWindow, emberCapacity, emberRadiance, emberTraits, emberTransmittance, packEmberSources, resolveEmbers, stepEmber } from '../../src/core/embers/emberModel.ts';
 import { createNoiseVolumeData, NOISE_SIZE } from '../../src/core/noise.ts';
+import { srgbEncode } from '../../src/core/persistence/flipbook.ts';
+import { encodePng } from '../../src/core/persistence/png.ts';
 
 const arg = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`);
   return index > 0 ? process.argv[index + 1] : fallback;
 };
 const PORT = Number(arg('port', '5403'));
-const ONLY = arg('only', 'captures,miroir,masque,cycle,cout').split(',');
+const ONLY = arg('only', 'captures,miroir,masque,cycle,cout').split(',');  // planche: on request only
 const OUT = arg('out', 'artifacts/refonte/C77/browser');
 // The Bois rate of the recipe once it has one; before that, the tuned one of the lot.
 const BOIS = JSON.parse(arg('bois', JSON.stringify(getPreset('bois').embers ?? { rate: 36 })));
@@ -246,14 +251,17 @@ async function miroir() {
   await context.close();
 }
 
-async function masque() {
-  const { page, context, errors } = await openRecipe('bois', { ...BOIS });
-  const camera = { position: [-0.2, 0.15, 2.4], target: [-0.2, 0.084, 0.1], fov: 22 };
-  // A slab of soot (z 0.28–0.40 m) written in an otherwise empty field; nothing is simulated.
-  const soot = 1.2, slab = [0.28, 0.4];
-  const eye = camera.position, target = [-0.2, 0.07, -0.35];
-  const onRay = (z) => { const k = (z - eye[2]) / (target[2] - eye[2]); return [0, 1, 2].map((a) => eye[a] + (target[a] - eye[a]) * k); };
-  await page.evaluate(({ camera, soot, slab }) => {
+// Witness of masque and planche: the camera looks through a log at `target`; one ember is placed on that ray.
+const WITNESS_CAMERA = { position: [-0.2, 0.15, 2.4], target: [-0.2, 0.084, 0.1], fov: 22 };
+const WITNESS_TARGET = [-0.2, 0.07, -0.35];
+const onRay = (z) => {
+  const eye = WITNESS_CAMERA.position, target = WITNESS_TARGET, k = (z - eye[2]) / (target[2] - eye[2]);
+  return [0, 1, 2].map((a) => eye[a] + (target[a] - eye[a]) * k);
+};
+
+/** Stops the bench on an empty field and installs c77Smoke(on) and c77Place(position) (test-only texture writes). */
+function installWitness(page, camera, soot, slab) {
+  return page.evaluate(({ camera, soot, slab }) => {
     const b = window.__FLAME_CORE__, s = b.solverForTools, [nx, ny, nz] = s.grid.dims;
     b.stop(); b.resetSimulation(); b.setCameraPose(camera);
     window.c77Half = (v) => { const f = new Float32Array([v]), u = new Uint32Array(f.buffer)[0]; if (v === 0) return 0; return (u >> 16 & 0x8000) | (((u >> 23 & 255) - 112) << 10) | (u >> 13 & 1023); };
@@ -275,6 +283,14 @@ async function masque() {
       device.queue.writeTexture({ texture: b.renderer.backend.get(e.stateTexture).texture }, data, { bytesPerRow: 64 * 16, rowsPerImage: rows }, [64, rows, 2]);
     };
   }, { camera, soot, slab });
+}
+
+async function masque() {
+  const { page, context, errors } = await openRecipe('bois', { ...BOIS });
+  const camera = WITNESS_CAMERA, eye = camera.position;
+  // A slab of soot (z 0.28–0.40 m) written in an otherwise empty field; nothing is simulated.
+  const soot = 1.2, slab = [0.28, 0.4];
+  await installWitness(page, camera, soot, slab);
   const params = resolveEmbers(BOIS), extinction = 8;
   const domain = await page.evaluate(() => { const s = window.__FLAME_CORE__.solverForTools; return { min: s.bounds.min.toArray(), size: s.bounds.size.toArray(), h: s.grid.cellSize, dims: s.grid.dims }; });
   // The written slab is a cell function: the mirror reads it like the GPU (trilinear along z).
@@ -317,6 +333,101 @@ async function masque() {
   assert.ok(front.transmittance > 0.99 && middle.transmittance < 0.7 && back.transmittance < middle.transmittance - 0.1, 'ordre devant > milieu > derrière');
   assert.equal(log.sansFumee, 0, 'bûche opaque');
   assert.ok(uncovered.sum > 1, 'témoin sans bûche');
+  await context.close();
+}
+
+/**
+ * C77 × C79: the masque witness in the exported sheet. One image through the
+ * façade, nothing simulated (stepSimulation stubbed: the placed ember stays
+ * put), linear HDR read back. `legacy` emulates 94cda53 (empty scene pass in
+ * the export) by clearing the renderer's export depth switch for this image.
+ */
+async function planche() {
+  const { page, context, errors } = await openRecipe('bois', { ...BOIS });
+  let SIZE = 256;
+  const exportImage = async (name, { position, volume = false, legacy = false, logs = true }) => {
+    const result = await page.evaluate(async ({ position, volume, legacy, logs, size }) => {
+      const b = window.__FLAME_CORE__, v = b.volume;
+      // undefined: keep the field and the ember state as they are.
+      if (position !== undefined) { window.c77Smoke(false); window.c77Place(position); }
+      const keep = { step: b.stepSimulation, mesh: v.mesh.visible, ignores: v.marchIgnoresScene, logs: b.propGroup.visible };
+      b.stepSimulation = () => {};
+      v.mesh.visible = volume;
+      b.propGroup.visible = logs;
+      if (legacy) v.marchIgnoresScene = null;
+      let pixels = null;
+      try {
+        await b.exportFrames({ frames: 1, stepsPerFrame: 1, size, framing: 'view', onFrame: (p) => { pixels = Float32Array.from(p); } });
+      } finally {
+        b.stepSimulation = keep.step; v.mesh.visible = keep.mesh; v.marchIgnoresScene = keep.ignores; b.propGroup.visible = keep.logs;
+      }
+      return { pixels: Array.from(pixels), switchKept: v.marchIgnoresScene !== null && v.marchIgnoresScene.value === 0, layers: v.scenePass._layers };
+    }, { position, volume, legacy, logs, size: SIZE });
+    const px = result.pixels;
+    let sum = 0, best = 0, alphaMax = 0, finite = true, at = -1;
+    for (let i = 0; i < px.length; i += 4) {
+      const value = px[i] + px[i + 1] + px[i + 2];
+      if (!Number.isFinite(value) || !Number.isFinite(px[i + 3])) finite = false;
+      if (value > best) { best = value; at = i / 4; }
+      sum += value; alphaMax = Math.max(alphaMax, px[i + 3]);
+    }
+    // Viewable copy: exposure ×4, sRGB, opaque (the measure is the linear read-back, not this file).
+    const rgba = new Uint8Array(SIZE * SIZE * 4);
+    for (let i = 0; i < SIZE * SIZE; i += 1) {
+      for (let c = 0; c < 3; c += 1) rgba[i * 4 + c] = Math.round(255 * Math.min(1, srgbEncode(Math.max(0, px[i * 4 + c] * 4))));
+      rgba[i * 4 + 3] = 255;
+    }
+    await writeFile(join(OUT, `planche-${name}.png`), await encodePng(SIZE, SIZE, rgba));
+    const canvas = await page.evaluate(() => { const c = window.__FLAME_CORE__.renderer.domElement; return [c.width, c.height]; });
+    const entry = { name, size: SIZE, canvas, position: position ?? null, volume, legacy, logs, sum, best, brightest: at < 0 ? null : [at % SIZE, Math.floor(at / SIZE)], alphaMax, finite,
+      switchKept: result.switchKept, layersAfter: result.layers };
+    console.log('planche', JSON.stringify(entry));
+    return { entry, pixels: px };
+  };
+  // 1. Volume visible on a live Bois field, embers emptied: the march must not see the scene depth now kept for the embers.
+  await advance(page, 4);
+  await page.evaluate(() => window.__FLAME_CORE__.embers.clearNow());
+  const volumeNow = await exportImage('volume', { volume: true });
+  const volumeLegacy = await exportImage('volume-ancien-chemin', { volume: true, legacy: true });
+  // 2. The masque witness on an empty field.
+  await installWitness(page, WITNESS_CAMERA, 0, [0, 0]);
+  const behind = onRay(-0.35);
+  // Recorded, not asserted: the ember pass has the canvas size and the export reads it at SIZE points
+  // per side, so on a 1280 × 900 canvas a distant ember of 1 to 2 px can fall between two samples.
+  const coarse = await exportImage('derriere-buche-sans-buche-toile-large', { position: behind, logs: false });
+  // The witness proper: image of 512 px, four times the samples per side. The square window is
+  // asked for, but the bench canvas may keep its size: each entry records the canvas it had.
+  await page.setViewportSize({ width: 512, height: 512 });
+  await page.waitForFunction(() => { const c = window.__FLAME_CORE__.renderer.domElement; return c.width === 512 && c.height === 512; }, null, { timeout: 10000 })
+    .catch(() => {});
+  await new Promise((r) => setTimeout(r, 500));
+  SIZE = 512;
+  const front = await exportImage('devant', { position: onRay(0.5) });
+  const back = await exportImage('derriere-buche', { position: behind });
+  const uncovered = await exportImage('derriere-buche-sans-buche', { position: behind, logs: false });
+  const legacy = await exportImage('derriere-buche-ancien-chemin', { position: behind, legacy: true });
+  const none = await exportImage('aucune', { position: null });
+  let volumeDiff = 0, volumeLit = 0;
+  for (let i = 0; i < volumeNow.pixels.length; i += 1) {
+    volumeDiff = Math.max(volumeDiff, Math.abs(volumeNow.pixels[i] - volumeLegacy.pixels[i]));
+    if (i % 4 === 3 && volumeNow.pixels[i] > 0) volumeLit += 1;
+  }
+  report.planche = { camera: WITNESS_CAMERA, size: SIZE, framing: 'view', slot: 7, temperature: 1700, age: 0.3,
+    results: [front, back, uncovered, legacy, none, volumeNow, volumeLegacy, coarse].map((r) => r.entry), volume: { maxAbsDiff: volumeDiff, opaquePixels: volumeLit } };
+  console.log('planche volume', JSON.stringify(report.planche.volume));
+  assert.deepEqual(errors, []);
+  for (const { entry } of [front, back, uncovered, legacy, none, volumeNow, volumeLegacy]) {
+    assert.ok(entry.finite, `${entry.name} : valeurs non finies`);
+    assert.ok(entry.switchKept && entry.layersAfter === null, `${entry.name} : état du renderer rétabli`);
+  }
+  for (const { entry } of [front, back, uncovered, legacy, none]) assert.equal(entry.alphaMax, 0, `${entry.name} : les braises et la scène n’ajoutent aucune opacité`);
+  assert.equal(none.entry.sum, 0, 'aucune braise : la couleur de la scène n’entre pas dans la planche');
+  assert.ok(front.entry.sum > 1, 'devant la bûche : visible');
+  assert.equal(back.entry.sum, 0, 'derrière la bûche : cachée');
+  assert.ok(uncovered.entry.sum > 1, 'bûche retirée : visible');
+  assert.ok(legacy.entry.sum > 1, 'ancien chemin émulé : le défaut est reproduit');
+  assert.ok(volumeLit > 100, 'volume présent');
+  assert.equal(volumeDiff, 0, 'volume identique au bit près avec et sans profondeur des braises');
   await context.close();
 }
 
@@ -396,7 +507,7 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: false,
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
   report.browser = browser.version();
-  for (const [name, run] of Object.entries({ captures, miroir, masque, cycle, cout })) if (ONLY.includes(name)) await run();
+  for (const [name, run] of Object.entries({ captures, miroir, masque, planche, cycle, cout })) if (ONLY.includes(name)) await run();
 } catch (error) {
   report.errors.push(String(error.stack ?? error));
   console.error(error);

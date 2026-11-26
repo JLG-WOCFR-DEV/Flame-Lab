@@ -9,7 +9,7 @@ import { SHEET_FRAME_MARGIN, fitBoxView, viewAxes } from '../src/core/persistenc
 import { encodePng } from '../src/core/persistence/png.ts';
 import { captureSheet, sheetImageSize } from '../src/core/persistence/captureSheet.ts';
 import { FlameCore, SIMULATION_DT } from '../src/core/FlameCore.ts';
-import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
+import { EXPORT_JITTERS, FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { connect } from 'node:net';
 import { acquireCampaignLock } from './refonte/flame-server-guard.mjs';
@@ -562,6 +562,58 @@ test('renderer seam: an optional extra radiance joins the shared HDR sum of both
   } finally { volume.dispose(); solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose(); }
 });
 
+/** CPU renderer for renderExport(): records each render, answers the state getters. */
+function exportRenderer(onRender) {
+  const base = { autoClear: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1, outputColorSpace: THREE.SRGBColorSpace,
+    compute() {}, render: onRender, getClearColor: (color) => color, getClearAlpha: () => 0, getPixelRatio: () => 1 };
+  return new Proxy(base, { get: (target, key) => key in target ? target[key] : typeof key === 'string' && /^(get|set)/.test(key) ? () => null : undefined });
+}
+
+test('renderer seam × export: with an extra radiance the scene depth stays for it alone; without, the export scene pass stays empty', () => {
+  const view = { position: [0, 1, 4], forward: [0, 0, -1], fov: 40, near: 0.05, far: 100 };
+  for (const extra of [false, true]) {
+    const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+      bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+      scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture() };
+    const seen = [];
+    let volume, fail = false;
+    const renderer = exportRenderer((scene) => {
+      seen.push({ scene, layers: volume.scenePass.getLayers(), ignores: volume.marchIgnoresScene?.value ?? null });
+      if (fail) throw new Error('rendu interrompu');
+    });
+    volume = new FlameVolumeRenderer({ renderer, solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
+      ...(extra ? { extraRadiance: () => THREE.TSL.vec3(0.1) } : {}) });
+    try {
+      const label = extra ? 'avec braises' : 'sans braises';
+      // Without extra radiance, no uniform at all: the raymarch graph is the one of C79.
+      assert.equal(volume.marchIgnoresScene === null, !extra, `${label} : uniforme seulement avec la radiance ajoutée`);
+      if (extra) assert.equal(volume.marchIgnoresScene.value, 0, 'the ordinary march clips by the scene depth');
+      volume.beginExport(8);
+      volume.renderExport(0.5, view);
+      assert.equal(seen.filter((entry) => entry.scene === volume.volumeScene).length, EXPORT_JITTERS);
+      for (const entry of seen) {
+        if (extra) {
+          // The scene pass keeps the studio's layers: its depth hides the embers behind the logs.
+          assert.equal(entry.layers, null, 'export scene pass keeps the ordinary layers');
+          assert.equal(entry.ignores, 1, 'the march ignores the scene depth during the export');
+        } else {
+          assert.equal(entry.layers?.mask, 0, 'export scene pass draws nothing (no depth pass added)');
+          assert.equal(entry.ignores, null);
+        }
+      }
+      // Restored after the image, also when a render throws.
+      for (const run of [false, true]) {
+        fail = run;
+        if (run) assert.throws(() => volume.renderExport(0.6, view), /interrompu/);
+        assert.equal(volume.scenePass.getLayers(), null, `${label} : couches rétablies`);
+        if (extra) assert.equal(volume.marchIgnoresScene.value, 0, `${label} : la marche ordinaire recoupe la scène`);
+      }
+      fail = false;
+      volume.endExport();
+    } finally { volume.dispose(); volume.dispose(); solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose(); }
+  }
+});
+
 // --- Embers on the export clock (C77 × C79) -------------------------------------
 /** A core built by build() on a CPU renderer: real solver, volume and embers, no GPU. */
 function builtCore() {
@@ -583,6 +635,7 @@ test('embers seam: no rate, no embers object and no extra radiance; ordinary and
     core.build(preset);
     assert.equal(core.embers, null, `${preset.id} : aucun objet braises`);
     assert.equal(core.volume.extraRadiance, null, 'no extra radiance');
+    assert.equal(core.volume.marchIgnoresScene, null, 'no export depth switch in the raymarch');
     assert.equal(core.volume.bloomPass.inputNode, core.volume.temporalPass, 'ordinary halo reads the bare volume');
     const input = core.volume.temporalPass;
     assert.equal(spy.call(core.volume, input), input, 'the export sum is the bare volume too');
@@ -601,6 +654,7 @@ test('embers seam: the radiance node is built once, by the constructor, and reus
     assert.equal(embers.scene.children.length, 1, 'one ember mesh: radiance() called once');
     const node = volume.extraRadiance;
     assert.ok(node, 'the node is kept by the renderer');
+    assert.equal(volume.marchIgnoresScene?.value, 0, 'the export depth switch exists, off outside an export');
     assert.notEqual(volume.bloomPass.inputNode, volume.temporalPass, 'the ordinary halo reads volume + embers');
     // FlameEmbers.radiance() throws on a second call: two exports in a row must not call it again.
     for (let i = 0; i < 2; i += 1) { volume.beginExport(16); volume.endExport(); }

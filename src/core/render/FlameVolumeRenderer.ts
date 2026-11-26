@@ -13,7 +13,9 @@
  *    C77 seam: an optional extra radiance joins the resolved volume before the
  *    bloom, once; without it the graph is unchanged.
  *  - C79 export target: the same HDR sum and halo, alone in a square RGBA
- *    target, only while an export runs (VolumeExport below).
+ *    target, only while an export runs (VolumeExport below). With an extra
+ *    radiance, the export keeps the scene depth for it alone: the march
+ *    ignores it and its colour never reaches the export.
  *
  * CPU mirrors: flameShading.ts, temporalBlend.ts. No readback, no React state.
  */
@@ -71,7 +73,8 @@ type Node = any;
 /**
  * C77 seam: builds, once, a linear HDR RGB node added to the resolved volume
  * before the halo. `sceneViewZ` is the opaque scene's view z at the current
- * fragment. The callee owns and disposes whatever the node reads, and does its
+ * fragment, in the ordinary image as in the export (whose PNG still draws no
+ * scene). The callee owns and disposes whatever the node reads, and does its
  * own depth test and smoke attenuation: the composition only adds it.
  */
 export type ExtraRadiance = (context: { camera: THREE.PerspectiveCamera; sceneViewZ: Node }) => Node;
@@ -130,6 +133,12 @@ export class FlameVolumeRenderer {
   };
   /** Scene depth (view z) behind the current fragment, wired into the raymarch. */
   private readonly sceneViewZ: Node;
+  /**
+   * C77×C79: 1 while an export with extra radiance runs; the march then
+   * ignores the scene depth, kept for the embers' visibility test. Built only
+   * with an extra radiance: without it, the raymarch graph is unchanged.
+   */
+  private readonly marchIgnoresScene: Node | null;
   /** C79: only between beginExport() and endExport(). */
   private exportTarget: VolumeExport | null = null;
   /** C79: look and quality frozen for the whole export; edits wait for its end. */
@@ -201,6 +210,7 @@ export class FlameVolumeRenderer {
     this.scenePass = scenePass;
     // Sample the scene depth at this fragment's screen position, not at the box UVs.
     this.sceneViewZ = perspectiveDepthToViewZ(scenePass.getTextureNode('depth').sample(screenUV), cameraNear, cameraFar);
+    this.marchIgnoresScene = options.extraRadiance ? uniform(0) : null;
     this.occupancyPass = this.buildOccupancyPass();
     this.dilationPass = this.buildDilationPass();
     this.lightPass = this.buildLightPass();
@@ -322,7 +332,7 @@ export class FlameVolumeRenderer {
   /**
    * One exported image: the volume alone, EXPORT_JITTERS jittered marches of
    * the same field averaged in linear HDR, the shared HDR sum, then the halo.
-   * No scene (floor, logs, decor), no temporal history, no tone mapping; the
+   * No scene colour (floor, logs, decor), no temporal history, no tone mapping; the
    * ordinary jitter counter does not move. Synchronous; one call per display
    * frame (the halo and scene passes run once per renderer frame).
    *
@@ -352,8 +362,14 @@ export class FlameVolumeRenderer {
     if (camera.view) camera.view.enabled = false;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
-    // The depth that clips the rays comes from the scene pass: keep it empty.
-    scenePass.setLayers(EXPORT_LAYERS);
+    // The depth that clips the rays comes from the scene pass. Without extra
+    // radiance it stays empty. With it (C77 embers), the pass keeps the
+    // studio's solids so that a log still hides the embers behind it; the
+    // march ignores that depth (it still stops at the solid mask), and the
+    // scene colour is read by nothing of the export.
+    const sceneDepthForExtra = this.marchIgnoresScene;
+    if (sceneDepthForExtra) sceneDepthForExtra.value = 1;
+    else scenePass.setLayers(EXPORT_LAYERS);
     try {
       this.syncFrame(time, 0, p);
       this.computeFields();
@@ -367,7 +383,8 @@ export class FlameVolumeRenderer {
         renderer.render(this.volumeScene, camera);
       });
     } finally {
-      scenePass.setLayers(null as unknown as THREE.Layers);
+      if (sceneDepthForExtra) sceneDepthForExtra.value = 0;
+      else scenePass.setLayers(null as unknown as THREE.Layers);
       THREE.RendererUtils.restoreRendererState(renderer, state);
       camera.position.copy(saved.position);
       camera.quaternion.copy(saved.quaternion);
@@ -545,7 +562,10 @@ export class FlameVolumeRenderer {
       // Clip by the opaque scene: view z → distance along this ray.
       const viewZ = this.sceneViewZ;
       const tScene = viewZ.negate().div(max(dot(direction, u.cameraForward), 1e-4));
-      const tFar = min(tBox, tScene);
+      const clipped = min(tBox, tScene);
+      // C77×C79: in an export with embers, the scene depth is theirs alone.
+      const ignores = this.marchIgnoresScene;
+      const tFar = ignores ? select(ignores.greaterThan(0.5), tBox, clipped) : clipped;
       const steps = u.raySteps;
       const ds = tFar.sub(tNear).max(0).div(float(steps));
       const jitter = fract(interleavedGradientNoise(screenCoordinate.xy.add(vec2(float(u.frame).mul(5.588238), float(u.frame).mul(3.1416)))));

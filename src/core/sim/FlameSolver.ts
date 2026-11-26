@@ -67,7 +67,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { DEFICIT_DONOR_EPSILON, DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, SOOT_MAX, SOOT_OXIDATION_GATE_WIDTH, oxygenModelActive, type CombustionParams } from './combustion.ts';
-import { BRUSH_VEC4_COUNT, MAX_BRUSHES, packBrushes, type FlameBrush } from './emitters.ts';
+import { BRUSH_VEC4_COUNT, MAX_BRUSHES, FUEL_NOISE_SCALE, fuelEdgeAmplitude, fuelFalloffAmount, packBrushes, type FlameBrush } from './emitters.ts';
 import { DEFAULT_VCYCLE, SOLID_CELL, coarseSweepsFor, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
 import type { GridSpec } from './gridSpec.ts';
 import { MovingObstacleNodes } from './movingObstacleNodes.ts';
@@ -258,6 +258,9 @@ export class FlameSolver {
   private readonly packedBrushes = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4);
   /** r185 compute() encodes/submits synchronously after renderer initialization. */
   private readonly stepBatch: Node[] = [];
+  private readonly fuelProfiles = Array.from({ length: MAX_BRUSHES }, () => uniform(new THREE.Vector3(0, 0, 1)));
+  private profileActive = false;
+  private readonly profileGraphs: { reactFromB: Node; reactFromC: Node }[] = [];
   private brushes: readonly FlameBrush[] = [];
   private solidDirty = true;
   private clearPending = true;
@@ -444,10 +447,22 @@ export class FlameSolver {
   setBrushes(brushes: readonly FlameBrush[]): void {
     if (brushes.length > MAX_BRUSHES) throw new RangeError(`Au plus ${MAX_BRUSHES} brosses.`);
     this.brushes = brushes;
+    this.profileActive = false;
+    for (let i = 0; i < MAX_BRUSHES; i += 1) {
+      const brush = brushes[i];
+      const active = brush?.enabled && brush.kind === 'fuel';
+      const edge = active ? fuelEdgeAmplitude(brush) : 0;
+      const falloff = active ? fuelFalloffAmount(brush) : 0;
+      const gain = 1 + falloff * (brush?.fuelFalloffCompensation ?? 0);
+      this.fuelProfiles[i].value.set(edge, falloff, gain);
+      if (edge > 0 || falloff > 0) this.profileActive = true;
+    }
+    this.prepareProfileGraphs();
   }
 
   setCombustion(patch: Partial<CombustionParams>): void {
     this.combustion = { ...this.combustion, ...patch };
+    this.prepareProfileGraphs();
   }
 
   setSolidFuel(patch: Partial<SolidFuelParams>): void {
@@ -502,11 +517,13 @@ export class FlameSolver {
     const p = this.passes;
     // C81: the oxygen variants join only when the model is on at warmup time.
     const o = oxygenModelActive(this.combustion) ? this.oxygenGraphs() : null;
+    const profile = this.profileActive ? this.profileGraphs[Number(o !== null)] : null;
     return [
       ...p.clear, ...p.solid, ...(this.collapsePasses?.tick.slice(0, 3) ?? []),
       ...(this.woodPasses ? [this.woodPasses.pyrolysis, this.woodPasses.copy] : []), p.curl, p.advectScalars, p.maccormack,
       p.reactFromB, p.reactFromC, p.advectVelocity, p.divergence, ...p.vCycle, p.project,
       ...(o ? [o.advectScalars, o.maccormack, o.reactFromB, o.reactFromC, o.advectVelocity, o.project] : []),
+      ...(profile ? [profile.reactFromB, profile.reactFromC] : []),
     ];
   }
 
@@ -521,6 +538,18 @@ export class FlameSolver {
       project: this.projectPass(this.pressure[0].a, true),
     };
     return this.oxygenPasses;
+  }
+
+  private prepareProfileGraphs(): void {
+    if (!this.profileActive) return;
+    const oxygen = oxygenModelActive(this.combustion);
+    const index = Number(oxygen);
+    if (this.profileGraphs[index]) return;
+    const suffix = oxygen ? 'profil-o2' : 'profil';
+    const reactFromB = this.reactPass(this.scalB, `core/react-b-${suffix}`, oxygen, true);
+    const reactFromC = this.reactPass(this.scalC, `core/react-c-${suffix}`, oxygen, true);
+    this.profileGraphs[index] = { reactFromB, reactFromC };
+    this.owned.push(reactFromB, reactFromC);
   }
 
   /** Number of compute dispatches one step encodes with current options. */
@@ -553,13 +582,15 @@ export class FlameSolver {
       batch[count++] = this.woodPasses.copy;
     }
     // C81: oxygen variants while oxygenDemand > 0, the historic passes otherwise.
-    const p = oxygenModelActive(this.combustion) ? this.oxygenGraphs() : this.passes;
+    const oxygen = oxygenModelActive(this.combustion);
+    const p = oxygen ? this.oxygenGraphs() : this.passes;
+    const reaction = this.profileActive ? this.profileGraphs[Number(oxygen)] : p;
     batch[count++] = this.passes.curl;
     batch[count++] = p.advectScalars;
     if (this.maccormack) {
       batch[count++] = p.maccormack;
-      batch[count++] = p.reactFromC;
-    } else batch[count++] = p.reactFromB;
+      batch[count++] = reaction.reactFromC;
+    } else batch[count++] = reaction.reactFromB;
     batch[count++] = p.advectVelocity;
     batch[count++] = this.passes.divergence;
     for (let cycle = 0; cycle < this.pressureCycles; cycle += 1) {
@@ -759,9 +790,13 @@ export class FlameSolver {
 
   /** Smooth brush weight for slot `slot` at world position `p` (see emitters.ts). */
   private brushWeight(slot: BrushSlot, p: Node): Node {
+    const soft = slot.v[2].w;
+    return float(1).sub(smoothstep(soft.mul(-0.5), soft.mul(0.5), this.brushDistance(slot, p)));
+  }
+
+  private brushDistance(slot: BrushSlot, p: Node): Node {
     const [, a, b] = slot.v;
     const radius = a.w;
-    const soft = b.w;
     const dSphere = length(p.sub(a.xyz)).sub(radius);
     const pa = p.sub(a.xyz);
     const ba = b.xyz.sub(a.xyz);
@@ -770,8 +805,21 @@ export class FlameSolver {
     const q: Node = abs(p.sub(a.xyz)).sub(b.xyz);
     const dBox = length(max(q, vec3(0)) as Node).add(min(max(q.x, max(q.y, q.z)), 0)).sub(radius);
     const shape = slot.v[0].y;
-    const d = select(shape.lessThan(0.5), dSphere, select(shape.lessThan(1.5), dCapsule, dBox));
-    return float(1).sub(smoothstep(soft.mul(-0.5), soft.mul(0.5), d));
+    return select(shape.lessThan(0.5), dSphere, select(shape.lessThan(1.5), dCapsule, dBox));
+  }
+
+  /** Profil réservé au combustible. Une boîte est modulée dans le plan X/Z. */
+  private profiledFuelWeight(slot: BrushSlot, profile: Node, p: Node, noise: Node, weight: Node): Node {
+    const [meta, a, b] = slot.v;
+    const box = meta.y.greaterThan(1.5);
+    const q: Node = abs(p.sub(a.xyz)).sub(b.xyz);
+    const planar = length(max(q.xz, 0)).add(min(max(q.x, q.z), 0)).sub(a.w);
+    const d = select(box, planar, this.brushDistance(slot, p)).toVar();
+    const extent = select(box, a.w.add(min(b.x, b.z)), a.w).max(1e-4);
+    const retreat = profile.x.mul(smoothstep(0.45, 0.75, noise));
+    const mask = float(1).sub(smoothstep(b.w.mul(-0.5), b.w.mul(0.5), d.add(retreat)));
+    const gradient = float(1).sub(profile.y.mul(smoothstep(0, 1, float(1).add(d.div(extent)))));
+    return min(weight, mask).mul(gradient);
   }
 
   // --- passes ------------------------------------------------------------------
@@ -942,7 +990,7 @@ export class FlameSolver {
   }
 
   /** Sources + combustion + cooling. Mirror of combustion.ts reactCell(). */
-  private reactPass(source: THREE.Storage3DTexture, name: string, oxygen = false): Node {
+  private reactPass(source: THREE.Storage3DTexture, name: string, oxygen = false, profile = false): Node {
     const dims = this.grid.dims;
     const k = this.combustionUniforms;
     return Fn(() => {
@@ -957,7 +1005,9 @@ export class FlameSolver {
 
       // Brushes: fuel injection with flicker, pilot heat, quench.
       const flickerNoise = texture3D(this.noise, p.mul(2.5).add(vec3(0, this.uniforms.time.mul(-1.7), 0)), 0).x.mul(2).sub(1);
-      for (const slot of this.brushSlots) {
+      const edgeNoise = profile ? texture3D(this.noise, p.mul(FUEL_NOISE_SCALE), 0).w : null;
+      for (let i = 0; i < this.brushSlots.length; i += 1) {
+        const slot = this.brushSlots[i];
         const [meta, , , , rates] = slot.v;
         const active = meta.z.greaterThan(0.5);
         const w = select(active, this.brushWeight(slot, p), float(0));
@@ -966,7 +1016,12 @@ export class FlameSolver {
         const isQuench = kind.greaterThan(1.5).and(kind.lessThan(2.5));
         const isHeat = kind.greaterThan(2.5);
         const flicker = float(1).add(flickerNoise.mul(meta.w)).max(0);
-        fuel.addAssign(select(isFuel, rates.x.mul(w).mul(flicker).mul(dt), float(0)));
+        if (edgeNoise) {
+          If(isFuel.and(w.greaterThan(0)), () => {
+            const fuelWeight = this.profiledFuelWeight(slot, this.fuelProfiles[i], p, edgeNoise, w);
+            fuel.addAssign(rates.x.mul(this.fuelProfiles[i].z).mul(fuelWeight).mul(flicker).mul(dt));
+          });
+        } else fuel.addAssign(select(isFuel, rates.x.mul(w).mul(flicker).mul(dt), float(0)));
         heat.assign(select(isFuel.or(isHeat), max(heat, rates.y.mul(w)), heat));
         const quench = select(isQuench, exp(rates.z.mul(w).mul(dt).negate()), float(1));
         heat.mulAssign(quench);

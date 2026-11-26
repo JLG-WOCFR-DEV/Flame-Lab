@@ -30,7 +30,7 @@ import {
   coarseSweepsFor,
 } from '../src/core/sim/multigrid.ts';
 import { GRID_TIERS, GRID_TIER_DIMS, createGridSpec, estimateSolverBytes } from '../src/core/sim/gridSpec.ts';
-import { MAX_BRUSHES, BRUSH_VEC4_COUNT, brushWeight, createBrush, estimateBrushPower, packBrushes } from '../src/core/sim/emitters.ts';
+import { MAX_BRUSHES, BRUSH_VEC4_COUNT, FUEL_NOISE_SCALE, brushWeight, createBrush, estimateBrushPower, fuelBrushWeight, fuelProfileNoise, packBrushes } from '../src/core/sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids } from '../src/core/sim/solids.ts';
 import {
   CONDUCTION_DIFFUSION_CAP, DEFAULT_SOLID_FUEL, conductionWeight, heatWood, injectWoodCpu, pyrolyseWood, resetWood, stepWoodCpu, woodBoxOf, woodInjection,
@@ -45,7 +45,7 @@ import {
 } from '../src/core/sim/stabilizers.ts';
 import { DEFAULT_RENDER, blueIntensity, emissionIntensity, sampleEmission } from '../src/core/render/flameShading.ts';
 import { PRESETS } from '../src/core/presets.ts';
-import { createNoiseVolumeData } from '../src/core/noise.ts';
+import { createNoiseVolumeData, NOISE_SIZE } from '../src/core/noise.ts';
 import { TOOLS, createToolBrushes } from '../src/core/tools.ts';
 import { movingCoverage, movingDistance, movingDragWeight, movingVelocity, movingWallComponent, validateMovingObstacle } from '../src/core/sim/movingObstacle.ts';
 import { createPaddleMotion, stepPaddle } from '../src/palette/motion.ts';
@@ -174,6 +174,59 @@ const p = DEFAULT_COMBUSTION;
   const lean = reactCell({ fuel: 0, heat: 2, soot: 1, reaction: 0 }, { ...p, burnRate: 0, sootDissipation: 0 }, dt);
   assert.ok(Math.abs(rich.soot - 1) < 1e-9, 'fuel-rich hot soot survives');
   assert.ok(lean.soot < 0.99, 'fuel-lean hot soot oxidises');
+}
+
+// C80 : profil horizontal, bruit filtré et injection avant les deux combustions.
+{
+  const box = createBrush('nappe', {
+    shape: 'box', a: [0, 0, 0], b: [0.45, 0.015, 0.45], radius: 0.02, softness: 0.06,
+  });
+  const profiled = { ...box, fuelEdgeNoise: 0.14, fuelFalloff: 0.15 };
+  const noise = createNoiseVolumeData();
+  const center = [0, 0, 0], edge = [0.47, 0, 0], outside = [1, 0, 0];
+  const n = fuelProfileNoise(noise, NOISE_SIZE, edge);
+  assert.ok(n > 0 && n < 1);
+  assert.equal(n, fuelProfileNoise(createNoiseVolumeData(), NOISE_SIZE, edge));
+  assert.ok(Math.abs(n - fuelProfileNoise(noise, NOISE_SIZE, [edge[0] - 1 / FUEL_NOISE_SCALE, 0, 0])) < 1e-12);
+  const texel = [1, 2, 3];
+  const texelCenter = texel.map((v) => (v + 0.5) / (FUEL_NOISE_SCALE * NOISE_SIZE));
+  assert.ok(Math.abs(fuelProfileNoise(noise, NOISE_SIZE, texelCenter) -
+    noise[4 * (1 + NOISE_SIZE * (2 + NOISE_SIZE * 3)) + 3] / 255) < 1e-12);
+  assert.equal(fuelBrushWeight(profiled, center, n), 1);
+  assert.equal(fuelBrushWeight(profiled, [0, 0.01, 0], n), brushWeight(box, [0, 0.01, 0]));
+  assert.equal(fuelBrushWeight(profiled, outside, n), 0);
+  assert.equal(fuelBrushWeight({ ...profiled, kind: 'quench' }, center, n), 0);
+  assert.equal(fuelBrushWeight({ ...profiled, enabled: false }, center, n), 0);
+  const noiseOnly = { ...profiled, fuelFalloff: 0 };
+  const zero = fuelBrushWeight({ ...noiseOnly, fuelEdgeNoise: 0 }, edge, 0.8);
+  const epsilon = fuelBrushWeight({ ...noiseOnly, fuelEdgeNoise: 1e-6 }, edge, 0.8);
+  const nominal = fuelBrushWeight(noiseOnly, edge, 0.8);
+  assert.ok(Math.abs(zero - 0.5) < 1e-12);
+  assert.ok(Math.abs(epsilon - zero) < 3e-5);
+  assert.ok(nominal < epsilon);
+  const gradientOnly = { ...profiled, fuelEdgeNoise: 0 };
+  assert.ok(fuelBrushWeight(noiseOnly, edge, 0.3) > fuelBrushWeight(noiseOnly, edge, 0.6));
+  assert.equal(fuelBrushWeight(gradientOnly, edge, 0), fuelBrushWeight(gradientOnly, edge, 1));
+  assert.ok(fuelBrushWeight(gradientOnly, edge, 0) < brushWeight(box, edge));
+  for (const shape of ['sphere', 'capsule']) {
+    const radial = { ...profiled, shape, radius: 0.2, b: [0, 1, 0] };
+    assert.equal(fuelBrushWeight(radial, center, n), 1);
+    assert.ok(fuelBrushWeight(radial, [0.16, 0, 0], n) < brushWeight(radial, [0.16, 0, 0]));
+    assert.equal(fuelBrushWeight(radial, outside, n), 0);
+  }
+  assert.deepEqual(packBrushes([box], dt), packBrushes([profiled], dt));
+  for (const oxygenDemand of [0, 2]) {
+    const params = { ...DEFAULT_COMBUSTION, oxygenDemand };
+    const heat = 1.5;
+    const fuel = box.fuelRate * dt * brushWeight(box, edge);
+    const weight = fuelBrushWeight(profiled, edge, 0.65);
+    assert.equal(fuelBrushWeight({ ...profiled, fuelEdgeNoise: 0, fuelFalloff: 0 }, edge, n), brushWeight(box, edge));
+    assert.equal(brushWeight(profiled, edge), brushWeight(box, edge));
+    assert.ok(weight < brushWeight(box, edge));
+    const before = reactCell({ fuel, heat, soot: 0, reaction: 0 }, params, dt, 0);
+    const after = reactCell({ fuel: box.fuelRate * dt * weight, heat, soot: 0, reaction: 0 }, params, dt, 0);
+    assert.ok(after.reaction < before.reaction);
+  }
 }
 
 // --- brushes, solids, shading, presets, noise ----------------------------------

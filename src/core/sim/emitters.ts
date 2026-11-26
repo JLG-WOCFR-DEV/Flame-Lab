@@ -48,6 +48,12 @@ export interface FlameBrush {
   readonly strength: number;
   /** Source flicker amplitude 0…1 driven by the noise volume. */
   readonly flicker: number;
+  /** Amplitude du retrait irrégulier du bord, en mètres (0…0,5). */
+  readonly fuelEdgeNoise?: number;
+  /** Atténuation de l’émission du centre au bord (0…1). */
+  readonly fuelFalloff?: number;
+  /** Compensation relative du débit par unité de gradient, réservée à la recette. */
+  readonly fuelFalloffCompensation?: number;
 }
 
 export const DEFAULT_BRUSH: Omit<FlameBrush, 'id'> = {
@@ -157,4 +163,56 @@ export function estimateBrushPower(brush: FlameBrush): number {
     volume = Math.PI * brush.radius ** 2 * length + (4 / 3) * Math.PI * brush.radius ** 3;
   } else volume = 8 * Math.max(0, brush.b[0]) * Math.max(0, brush.b[1]) * Math.max(0, brush.b[2]);
   return brush.fuelRate * volume;
+}
+
+export function fuelEdgeAmplitude(brush: FlameBrush): number {
+  return Math.min(0.5, Math.max(0, finite(brush.fuelEdgeNoise ?? 0)));
+}
+
+export function fuelFalloffAmount(brush: FlameBrush): number {
+  return Math.min(1, Math.max(0, finite(brush.fuelFalloff ?? 0)));
+}
+
+/** Retire le profil TSL des données transmises au moteur gelé. */
+export function withoutFuelProfile({ fuelEdgeNoise: _edge, fuelFalloff: _falloff, fuelFalloffCompensation: _gain, ...brush }: FlameBrush): FlameBrush {
+  return brush;
+}
+
+export const FUEL_NOISE_SCALE = 0.3;
+
+/** Miroir du canal alpha RGBA8 filtré, répété, à mip 0. */
+export function fuelProfileNoise(data: Uint8Array, size: number, p: Vec3): number {
+  const coords = p.map((v) => v * FUEL_NOISE_SCALE * size - 0.5);
+  const [x, y, z] = coords.map(Math.floor);
+  const [fx, fy, fz] = coords.map((v) => v - Math.floor(v));
+  const wrap = (v: number) => ((v % size) + size) % size;
+  const at = (i: number, j: number, k: number) =>
+    data[4 * (wrap(i) + size * (wrap(j) + size * wrap(k))) + 3] / 255;
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  const row = (j: number, k: number) => mix(at(x, j, k), at(x + 1, j, k), fx);
+  return mix(mix(row(y, z), row(y + 1, z), fy), mix(row(y, z + 1), row(y + 1, z + 1), fy), fz);
+}
+
+/** Poids de l’apport de combustible. Le pilote et la vitesse gardent brushWeight. */
+export function fuelBrushWeight(brush: FlameBrush, p: Vec3, noise: number): number {
+  const weight = brushWeight(brush, p);
+  const edge = fuelEdgeAmplitude(brush), falloff = fuelFalloffAmount(brush);
+  if (!brush.enabled || brush.kind !== 'fuel') return 0;
+  if (edge === 0 && falloff === 0) return weight;
+  let d = brushSignedDistance(brush, p);
+  let extent = brush.radius;
+  if (brush.shape === 'box') {
+    const x = Math.abs(p[0] - brush.a[0]) - brush.b[0];
+    const z = Math.abs(p[2] - brush.a[2]) - brush.b[2];
+    d = Math.hypot(Math.max(x, 0), Math.max(z, 0)) + Math.min(Math.max(x, z), 0) - brush.radius;
+    extent += Math.min(brush.b[0], brush.b[2]);
+  }
+  const smooth = (x: number) => {
+    const t = Math.min(1, Math.max(0, x));
+    return t * t * (3 - 2 * t);
+  };
+  const soft = Math.max(1e-4, brush.softness);
+  const retreat = edge * smooth((noise - 0.45) / (0.75 - 0.45));
+  const mask = 1 - smooth(0.5 + (d + retreat) / soft);
+  return Math.min(weight, mask) * (1 - falloff * smooth(1 + d / Math.max(extent, 1e-4)));
 }

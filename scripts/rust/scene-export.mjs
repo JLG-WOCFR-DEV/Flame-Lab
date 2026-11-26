@@ -8,7 +8,7 @@ import { TSL_ONLY_PRESETS } from '../../src/core/engine/select.ts';
 // C52: TSL-only recipes stay out of the wasm parity exports.
 const PRESETS = ALL_PRESETS.filter((p) => !TSL_ONLY_PRESETS.has(p.id));
 import { DEFAULT_RENDER } from '../../src/core/render/flameShading.ts';
-import { estimateBrushPower } from '../../src/core/sim/emitters.ts';
+import { estimateBrushPower, withoutFuelProfile } from '../../src/core/sim/emitters.ts';
 import { BUCHE } from '../../src/core/props/buche.ts';
 const root = new URL('../../', import.meta.url);
 const read = p => readFileSync(new URL(p, root), 'utf8');
@@ -30,7 +30,8 @@ export function meshSnapshot(mesh) {
 const floorSource=source.slice(source.indexOf('    const floor ='),source.indexOf('    this.scene.add(floor);'));
 const floor=new Function('THREE',compile(floorSource)+'\nreturn floor;')(THREE);
 const lightCases=[];
-const recipes=PRESETS.map(p=>{
+const recipes=PRESETS.map(preset=>{
+  const p = { ...preset, brushes: preset.brushes.map(withoutFuelProfile) };
   for(const time of [0,0.1,1,8,27.5]) for(const tools of [[],[{...p.brushes[0],a:[0.3,0.6,-0.2],b:[0.5,0.8,-0.3]}]]) {
     const probe=new Probe();probe.preset=p;probe.toolBrushes=tools;probe.solver={simulationTime:time};probe.fireLight=new THREE.PointLight();probe.updateFireLight();
     lightCases.push({recipe:p.id,time,tools,position:probe.fireLight.position.toArray(),intensity:probe.fireLight.intensity});

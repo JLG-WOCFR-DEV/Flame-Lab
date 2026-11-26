@@ -72,6 +72,8 @@ export class WasmFlameEngine implements FlameEngine {
   private readonly extraProps = new THREE.Group();
   private readonly fireLight = new THREE.PointLight(0xff9a4a, 0, 0, 2);
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
+  private readonly filterToolBrushProfile = (key: string, value: unknown) =>
+    key === 'fuelEdgeNoise' || key === 'fuelFalloff' || key === 'fuelFalloffCompensation' ? undefined : value;
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly toolStepInput: MutableToolSessionInput = {
     tool: 'none', active: false, point: IDLE_POINT, cameraForward: IDLE_FORWARD, domainHeight: 1, room: 0,
@@ -492,11 +494,11 @@ export class WasmFlameEngine implements FlameEngine {
     const brushes = this.toolSession.updateReused(dt, input);
     if (brushes.length === 0 && previousCount === 0) return;
     this.toolBrushes = brushes;
-    this.native.set_tool_brushes(JSON.stringify(brushes));
+    this.native.set_tool_brushes(JSON.stringify(brushes, this.filterToolBrushProfile));
   }
 
   private syncBrushes(): void {
-    this.native.set_tool_brushes(JSON.stringify(this.toolBrushes));
+    this.native.set_tool_brushes(JSON.stringify(this.toolBrushes, this.filterToolBrushProfile));
   }
 
   private clearProps(): void {

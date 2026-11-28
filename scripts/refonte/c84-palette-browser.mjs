@@ -1,4 +1,4 @@
-/** Visible studio Chrome: physical input, one device, stationary blade against an uncoupled control. */
+/** Studio Chrome: physical input, one device, stationary blade against an uncoupled control. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -21,7 +21,7 @@ const report = { revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding
 const unlock = await acquireCampaignLock('C84 palette du studio');
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: false,
+  browser = await chromium.launch({ channel: 'chrome', headless: true,
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
   report.browser = browser.version();
 

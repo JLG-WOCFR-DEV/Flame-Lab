@@ -168,9 +168,9 @@ try {
   const fluidPatch = resolveProfileRenderPatch('fluid', DEFAULT_RENDER);
   assert.equal(fluidPatch.detailOctaves, 0); assert.equal(fluidPatch.lightUpdateStride, 2); assert.equal(fluidPatch.renderScale, 0.45);
   const ultraPatch = resolveProfileRenderPatch('ultra', DEFAULT_RENDER);
-  assert.equal(ultraPatch.detailOctaves, 1); assert.ok(ultraPatch.multiScatter > 0.5); assert.equal(ultraPatch.renderScale, 1); assert.equal(ultraPatch.raySteps, 128);
-  // C83: the second detail octave left the profiles (55–60 % of the raymarch, no measurable image gain).
-  for (const id of RENDER_PROFILE_IDS) assert.ok(RENDER_PROFILES[id].detailOctaves <= 1, id);
+  assert.equal(ultraPatch.detailOctaves, 2); assert.ok(ultraPatch.multiScatter > 0.5); assert.equal(ultraPatch.renderScale, 1); assert.equal(ultraPatch.raySteps, 128);
+  // C83: only Ultra keeps a second detail octave, governed (dropped under overload, quality.ts).
+  for (const id of RENDER_PROFILE_IDS) assert.ok(RENDER_PROFILES[id].detailOctaves <= (id === 'ultra' ? 2 : 1), id);
   // Deterministic PRNG and blackbody sRGB mapping.
   assert.deepEqual(nextApproxRandom(42), nextApproxRandom(42));
   const rgb = approxFlameRgb(1.5, DEFAULT_RENDER);

@@ -66,10 +66,15 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
   core.camera.aspect = width / height;
   core.setFramingOffset(0);
   if (freeze) {
-    const held: QualitySettings = { raySteps, renderScale, pressureCycles: core.quality.pressureCycles, maxSubsteps: maxSubsteps as 1 | 2 };
-    let state = { ...core.quality, ...held, ceiling: held };
+    const held: Omit<QualitySettings, 'detailOctaves'> = { raySteps, renderScale, pressureCycles: core.quality.pressureCycles, maxSubsteps: maxSubsteps as 1 | 2 };
+    // C83: detail octaves are held at the requested ceiling (a look patch), never governed.
+    const hold = (next: QualityState): QualityState => {
+      const detailOctaves = next.ceiling?.detailOctaves ?? next.detailOctaves;
+      return { ...next, ...held, detailOctaves, ceiling: { ...held, detailOctaves } };
+    };
+    let state = hold(core.quality);
     Object.defineProperty(core, 'qualityState', { configurable: true, enumerable: true, get: () => state,
-      set: (next: QualityState) => { state = { ...next, ...held, ceiling: held }; } });
+      set: (next: QualityState) => { state = hold(next); } });
     // C83: setRenderParams() rebuilds the governor with its default 128-step ceiling; once held,
     // the same call keeps the requested budget (192 for Ultra) instead of clamping it.
     if (raySteps > 128) core.setRenderParams({ raySteps, renderScale });

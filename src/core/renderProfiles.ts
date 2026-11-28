@@ -131,8 +131,8 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     bloomFactor: 1,
     fireGlowFactor: 1.1,
     sharpenFactor: 1.05,
-    // C83: one octave. The second cost 55–60 % of the raymarch for a held image within
-    // 0.03/255 on average and sharpness and flicker within 1 % (journal C83).
+    // C83: one octave. The second cost about half of the raymarch (49–67 %) for an image
+    // within 0.025/255 on average and sharpness and flicker within 1 % (journal C83).
     detailOctaves: 1,
     multiScatter: 0.35,
     lightUpdateStride: 1,
@@ -144,11 +144,11 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     id: 'ultra',
     label: 'Ultra · Grosse config',
     shortLabel: 'Ultra',
-    description: 'Qualité maximale : résolution native, 128 pas, diffusion multiple poussée.',
+    description: 'Qualité maximale : résolution native, 128 pas, 2 octaves de détail tant que le budget tient, diffusion multiple poussée.',
     approximated: false,
     recommendedTier: 'XL',
     renderScale: 1,
-    // C83: 128 steps. 192 cost a third more raymarch for a held image within 0.006/255 on
+    // C83: 128 steps. 192 cost a third more raymarch for an image within 0.006/255 on
     // average and the same sharpness to 0.1 % (journal C83).
     raySteps: 128,
     lightSteps: 28,
@@ -157,9 +157,9 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     bloomFactor: 1.1,
     fireGlowFactor: 1.2,
     sharpenFactor: 1.15,
-    // C83: one octave. The second cost 55–60 % of the raymarch for a held image within
-    // 0.03/255 on average and sharpness and flicker within 1 % (journal C83).
-    detailOctaves: 1,
+    // C83: two octaves while the budget holds. The governor drops the second one under
+    // overload, before any render-scale step, and retries it with a backoff (quality.ts).
+    detailOctaves: 2,
     multiScatter: 0.65,
     lightUpdateStride: 1,
     floorShadow: 0.75,

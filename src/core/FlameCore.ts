@@ -423,6 +423,7 @@ export class FlameCore implements FlameEngine {
       raySteps: this.volume.params.raySteps,
       renderScale: this.volume.params.renderScale,
       pressureCycles: spec.pressureCycles,
+      detailOctaves: this.volume.params.detailOctaves,
     }, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
     const dprCap = this.maxPixelRatioOption !== undefined ? Math.min(this.maxPixelRatioOption, spec.maxPixelRatio) : spec.maxPixelRatio;
     this.renderer.setPixelRatio?.(Math.min(window.devicePixelRatio || 1, dprCap));
@@ -673,11 +674,12 @@ export class FlameCore implements FlameEngine {
 
   setRenderParams(patch: Partial<FlameRenderParams>): void {
     this.volume.setParams(patch);
-    if (patch.raySteps !== undefined || patch.renderScale !== undefined) {
+    if (patch.raySteps !== undefined || patch.renderScale !== undefined || patch.detailOctaves !== undefined) {
       this.qualityState = createQualityState(this.tier, {
         ...this.qualityState.ceiling,
         raySteps: patch.raySteps ?? this.qualityState.ceiling.raySteps,
         renderScale: patch.renderScale ?? this.qualityState.ceiling.renderScale,
+        detailOctaves: patch.detailOctaves ?? this.qualityState.ceiling.detailOctaves,
       });
       this.applyQuality();
     }
@@ -790,7 +792,7 @@ export class FlameCore implements FlameEngine {
     const profileBounds = this.renderProfileId !== 'balanced' ? { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 } : undefined;
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
-      pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1,
+      pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,
     }, profileBounds);
     this.applyQuality();
     this.toolBrushes = [];
@@ -1070,7 +1072,8 @@ export class FlameCore implements FlameEngine {
     this.qualityState = updateQuality(previousQuality, this.frameIntervals);
     if (previousQuality.raySteps !== this.qualityState.raySteps
       || previousQuality.renderScale !== this.qualityState.renderScale
-      || previousQuality.pressureCycles !== this.qualityState.pressureCycles) this.applyQuality();
+      || previousQuality.pressureCycles !== this.qualityState.pressureCycles
+      || previousQuality.detailOctaves !== this.qualityState.detailOctaves) this.applyQuality();
     // A paused frame still renders and feeds the governor, but accumulates
     // no simulation debt and never advances the solver or tool session.
     this.accumulator = this.paused ? 0 : this.accumulator + interval;
@@ -1112,8 +1115,9 @@ export class FlameCore implements FlameEngine {
   }
 
   private applyQuality(): void {
-    const { raySteps, renderScale, pressureCycles } = this.qualityState;
-    this.volume.setParams({ raySteps, renderScale });
+    const { raySteps, renderScale, pressureCycles, detailOctaves } = this.qualityState;
+    // C83: detailOctaves is governed too (Ultra drops its second octave before any pixel).
+    this.volume.setParams({ raySteps, renderScale, detailOctaves });
     this.solver.pressureCycles = pressureCycles;
   }
 

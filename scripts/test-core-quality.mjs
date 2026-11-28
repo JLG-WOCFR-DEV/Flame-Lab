@@ -105,7 +105,7 @@ function closedLoop(state, cost, durationMs) {
     const ms = cost(state);
     const next = updateQuality(state, [ms]);
     t += ms;
-    if (next.lastChangeMs !== state.lastChangeMs) changes.push({ at: next.elapsedMs, ...settings(next) });
+    if (next.lastChangeMs !== state.lastChangeMs) changes.push({ at: next.elapsedMs, ...settings(next), detailOctaves: next.detailOctaves });
     state = next;
   }
   return { state, changes };
@@ -129,12 +129,44 @@ function closedLoop(state, cost, durationMs) {
   assert.equal(balancedScales[0], 0.55, 'proportional first drop');
   const afterClimb = balancedScales.slice(balancedScales.indexOf(0.75));
   assert.ok(afterClimb.length > 2 && afterClimb.every((scale) => scale === 0.65 || scale === 0.75), `Équilibré: ${afterClimb}`);
+  assert.ok(loop.changes.every((c) => c.detailOctaves === 1), 'a one-octave ceiling is never governed');
   // A slowdown long after a recovery (load change) is a fresh overload: normal step, memory cleared.
   let held = updateQuality(updateQuality(updateQuality(profile, series(1000 / 30, 2600)), series(1000 / 60, 3100)), series(1000 / 60, 10000));
   assert.equal(held.renderScale, 1); assert.equal(held.lastDirection, 1);
   held = updateQuality(held, series(1000 / 30, 2600));
   assert.equal(held.renderScale, 0.7, 'outside the revert window the proportional step applies');
   assert.equal(held.failed, null);
+}
+
+// C83 review: Ultra keeps its second detail octave while the budget holds and drops it under
+// overload, after the sub-steps and the pressure cycles and before any pixel. Recovery restores
+// it before the pressure cycles; an unaffordable octave is retried with the same backoff.
+{
+  const ultra = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2 }, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+  assert.equal(ultra.detailOctaves, 2);
+  assert.equal(updateQuality(ultra, series(1000 / 60, 30000)).detailOctaves, 2, 'held budget keeps two octaves');
+  let state = updateQuality(ultra, series(1000 / 30, 2600));
+  assert.deepEqual([state.maxSubsteps, state.pressureCycles, state.detailOctaves], [1, 2, 2]);
+  state = updateQuality(state, series(1000 / 30, 2600));
+  assert.deepEqual([state.pressureCycles, state.detailOctaves], [1, 2]);
+  state = updateQuality(state, series(1000 / 30, 2600));
+  assert.deepEqual([state.detailOctaves, state.renderScale], [1, 1], 'octave before resolution');
+  state = updateQuality(state, series(1000 / 30, 2600));
+  assert.deepEqual([state.detailOctaves, state.renderScale], [1, 0.7]);
+  state = updateQuality(state, series(1000 / 60, 3100));
+  assert.equal(state.renderScale, 0.8);
+  // Closed loop: two octaves cost 33.3 ms, one octave holds 60 fps at the ceiling.
+  const start = updateQuality(updateQuality(updateQuality(ultra, series(1000 / 30, 2600)), series(1000 / 30, 2600)), series(1000 / 30, 2600));
+  assert.equal(start.detailOctaves, 1);
+  const { changes, state: end } = closedLoop(start, (q) => q.detailOctaves >= 2 ? 1000 / 30 : 1000 / 60, 120000);
+  assert.ok(changes.every((c) => c.renderScale === 1), 'the octave fallback costs no pixel');
+  const restores = changes.filter((c) => c.detailOctaves === 2).map((c) => c.at);
+  assert.ok(restores.length >= 3 && restores.length <= 10, `octave retries: ${restores.length}`);
+  assert.ok(restores.slice(2).every((at, i) => at - restores[i + 1] >= 8000), 'octave retries back off');
+  assert.ok(end.pressureCycles === 2 || end.detailOctaves === 1);
+  // Inert defaults: no ceiling given means one octave, never changed (wasm, approx engines).
+  assert.equal(createQualityState('M').detailOctaves, 1);
+  assert.equal(createQualityState('M', { detailOctaves: 0 }).detailOctaves, 0);
 }
 
 // Invalid samples and background gaps break a trend instead of lowering quality.
@@ -523,5 +555,28 @@ for (const failed of ['compute', 'compile', 'abort']) {
   assert.deepEqual(few, many, 'frames rendered before a reset do not shift the jitter sequence');
   assert.equal(few.frame, 1, 'the frame rendered by a stopped reset uses jitter frame 0');
   assert.equal(few.historyResets, 1);
+}
+{
+  // C83 review: the frame loop applies the governed octave to the raymarch, and a look patch
+  // (setRenderParams) sets the octave ceiling instead of being overridden by the governor.
+  const previousDocument = globalThis.document;
+  globalThis.document = { hidden: false };
+  const { core, volume } = harness();
+  try {
+    core.setRenderParams({ detailOctaves: 2, raySteps: 128, renderScale: 1 });
+    assert.equal(core.quality.ceiling.detailOctaves, 2);
+    assert.equal(volume.params.detailOctaves, 2);
+    core.setRenderParams({ raySteps: 112 });
+    assert.equal(core.quality.ceiling.detailOctaves, 2, 'a step patch keeps the octave ceiling');
+    await core.warmup();
+    core.start();
+    let now = core.lastTime;
+    // 33 ms frames: sub-steps, then the octave go before any pixel.
+    for (let i = 0; i < 200 && volume.params.detailOctaves === 2; i++) core.renderer.animationLoop(now += 1000 / 30);
+    assert.equal(volume.params.detailOctaves, 1, 'governed octave reaches the raymarch');
+    assert.equal(volume.params.renderScale, 1);
+    for (let i = 0; i < 400 && volume.params.detailOctaves === 1; i++) core.renderer.animationLoop(now += 1000 / 60);
+    assert.equal(volume.params.detailOctaves, 2, 'recovered octave reaches the raymarch');
+  } finally { core.dispose(); globalThis.document = previousDocument; }
 }
 console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel preparation, drain on errors/cancellation; CPU only)');

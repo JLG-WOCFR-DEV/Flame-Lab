@@ -8,14 +8,15 @@
  * Degradation order: simulation sub-steps 2 → 1 first (a late frame no longer
  * triggers a double step, which locked overloaded scenes at 30 fps; the
  * simulation may then run slightly slower than real time), then pressure
- * cycles, render scale, ray steps. Recovery restores in the reverse order.
+ * cycles, the second detail octave (C83, Ultra), render scale, ray steps.
+ * Recovery restores in the reverse order.
  *
  * C83: a degradation that immediately follows a recovery returns to the level
  * the recovery left, which held the cadence, instead of taking a new (possibly
  * proportional) step; the level that failed is then retried only after a hold
  * that doubles on each failure (4 s up to 16 s), so a recovery into an
- * unaffordable level does not oscillate faster or wider than the 0.1
- * render-scale steps of before.
+ * unaffordable level (the second octave of Ultra) does not oscillate faster or
+ * wider than the 0.1 render-scale steps of before.
  */
 import { lowerGridTier, type GridTier } from './sim/gridSpec.ts';
 
@@ -25,6 +26,11 @@ export interface QualitySettings {
   readonly pressureCycles: 1 | 2;
   /** Fixed simulation steps allowed per frame (catch-up budget). */
   readonly maxSubsteps: 1 | 2;
+  /**
+   * C83: detail-noise octaves of the raymarch. The governor only ever drops 2 → 1;
+   * a ceiling of 0 or 1 is never changed. Absent, the ceiling is 1 (inert).
+   */
+  readonly detailOctaves: 0 | 1 | 2;
 }
 
 export interface QualityBounds {
@@ -91,6 +97,7 @@ export function createQualityState(
     renderScale: bounded(settings.renderScale, 0.75, minRenderScale, 1),
     pressureCycles: bounded(settings.pressureCycles, 1, 1, 2) >= 2 ? 2 : 1,
     maxSubsteps: bounded(settings.maxSubsteps, 2, 1, 2) >= 2 ? 2 : 1,
+    detailOctaves: Math.round(bounded(settings.detailOctaves, 1, 0, 2)) as 0 | 1 | 2,
   };
   return {
     ...ceiling, ceiling, bounds, tier, suggestedTier: null, medianIntervalMs: 0,
@@ -105,12 +112,12 @@ export function resetQualityTiming(state: QualityState): QualityState {
 }
 
 function settingsOf(q: QualitySettings): QualitySettings {
-  return { raySteps: q.raySteps, renderScale: q.renderScale, pressureCycles: q.pressureCycles, maxSubsteps: q.maxSubsteps };
+  return { raySteps: q.raySteps, renderScale: q.renderScale, pressureCycles: q.pressureCycles, maxSubsteps: q.maxSubsteps, detailOctaves: q.detailOctaves };
 }
 
 function sameSettings(a: QualitySettings, b: QualitySettings): boolean {
   return a.raySteps === b.raySteps && a.renderScale === b.renderScale && a.pressureCycles === b.pressureCycles
-    && a.maxSubsteps === b.maxSubsteps;
+    && a.maxSubsteps === b.maxSubsteps && a.detailOctaves === b.detailOctaves;
 }
 
 function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
@@ -119,6 +126,7 @@ function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
   if (direction === -1) {
     if (q.maxSubsteps > 1) return { ...q, maxSubsteps: 1 };
     if (q.pressureCycles > 1) return { ...q, pressureCycles: 1 };
+    if (q.detailOctaves > 1) return { ...q, detailOctaves: 1 };
     if (q.renderScale > bounds.minRenderScale) {
       return { ...q, renderScale: Math.max(bounds.minRenderScale, Math.round((q.renderScale - renderScaleDrop(state)) * 100) / 100) };
     }
@@ -126,6 +134,7 @@ function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
   }
   if (q.raySteps < ceiling.raySteps) return { ...q, raySteps: Math.min(ceiling.raySteps, q.raySteps + 16) };
   if (q.renderScale < ceiling.renderScale) return { ...q, renderScale: Math.min(ceiling.renderScale, Math.round((q.renderScale + 0.1) * 100) / 100) };
+  if (q.detailOctaves < ceiling.detailOctaves) return { ...q, detailOctaves: ceiling.detailOctaves };
   if (q.pressureCycles < ceiling.pressureCycles) return { ...q, pressureCycles: ceiling.pressureCycles };
   return { ...q, maxSubsteps: ceiling.maxSubsteps };
 }
@@ -176,7 +185,7 @@ function advance(state: QualityState, interval: number): QualityState {
   const settings = revert ? state.stable! : adjusted(next, trend);
   if (trend === 1 && state.failed && sameSettings(settings, state.failed) && elapsedMs < state.retryAtMs) return next;
   const floor = (q: QualitySettings) => q.raySteps === state.bounds.minRaySteps && q.renderScale === state.bounds.minRenderScale
-    && q.pressureCycles === 1 && q.maxSubsteps === 1;
+    && q.pressureCycles === 1 && q.maxSubsteps === 1 && q.detailOctaves <= 1;
   const atFloor = floor(settings);
   // Suggest only after the floor itself has been observed for a full window.
   const alreadyAtFloor = floor(state);

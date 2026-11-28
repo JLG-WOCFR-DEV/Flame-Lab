@@ -476,8 +476,8 @@ export class FlameCore implements FlameEngine {
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     this.solver.reset();
-    // C83: a reset re-arms the second-octave retries of the governor.
-    this.qualityState = rearmQualityRetries(this.qualityState);
+    // C83: a reset re-arms the second-octave retries of the governor (guarded: CPU harnesses).
+    if (this.qualityState) this.qualityState = rearmQualityRetries(this.qualityState);
     // C72: same jitter sequence after every reset (guarded: CPU harnesses have no renderer).
     this.volume?.resetSequence?.();
     this.embers?.reset();

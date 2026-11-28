@@ -296,17 +296,23 @@ export function useFlameStudio() {
         if (!core) return false;
       } else if (core) {
         studioSceneRef.current = scene;
+        let canSaveReplacement = true;
+        let message = '';
         if (enablePaddle && !presetSupportsPaddle(getPreset(previous.preset))) {
+          const label = getPreset(previous.preset).label;
           displacedScenesRef.current.set(previous.preset, previous);
-          saveDisplacedScene(previous.preset, previous);
+          canSaveReplacement = saveDisplacedScene(previous.preset, previous);
+          message = `Brasier remplace ${label} pour utiliser la palette. Vos réglages de ${label} sont gardés${canSaveReplacement ? '' : ' pour cette session'}.`;
+        } else if (wantPaddle && !enablePaddle) {
+          message = `Palette rangée pour ouvrir ${getPreset(document.preset).label}. Activez-la pour passer à Brasier.`;
         }
+        // Leave the old autosave intact if storing the displaced copy failed.
         // A paddle-only edit never rewrites the scene, the share link or autosave.
         if (next !== previous || scene !== previousScene) {
-          commitDocument(document, persist, studioSceneUrl(location.href, scene, document.preset, document.tier));
+          commitDocument(document, persist && canSaveReplacement, studioSceneUrl(location.href, scene, document.preset, document.tier));
         }
         setPaddleActive(enablePaddle);
-        setPaddleNotice(wantPaddle && !enablePaddle
-          ? `Palette rangée pour ouvrir ${getPreset(document.preset).label}. Activez-la pour passer à Brasier.` : '');
+        setPaddleNotice(message);
       }
       if (!core) return false;
       decorReadyRef.current = true;
@@ -349,14 +355,11 @@ export function useFlameStudio() {
     setPaddleChange(enabled ? 'adding' : 'removing');
     try {
       if (!await rebuildDocument(next, true, !replacement, enabled, request.signal)) return false;
-      const label = getPreset(current.preset).label;
-      const message = replacement ? `Brasier remplace ${label} pour utiliser la palette. Vos réglages de ${label} sont gardés.` : '';
-      if (message) setPaddleNotice(message);
       if (enabled) {
         setTool('none');
         setGrimoireOpen(false);
       }
-      setToolNotice(message || (enabled ? 'Palette ajoutée.' : 'Palette rangée.'));
+      setToolNotice(enabled ? 'Palette ajoutée.' : 'Palette rangée.');
       return true;
     } finally {
       if (paddleRequestRef.current === request) {

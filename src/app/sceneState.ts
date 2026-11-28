@@ -21,15 +21,17 @@ export function loadDisplacedScene(preset: PresetId, storage?: SceneStorage): Sc
 }
 
 /** An extra v1 document, independent of the active scene's existing autosave. */
-export function saveDisplacedScene(preset: PresetId, document: SceneDocument | null, storage?: SceneStorage): void {
-  if (presetSupportsPaddle(getPreset(preset))) return;
+export function saveDisplacedScene(preset: PresetId, document: SceneDocument | null, storage?: SceneStorage): boolean {
+  if (presetSupportsPaddle(getPreset(preset)) || (document && document.preset !== preset)) return false;
   try {
     const local = storage ?? localStorage;
     const key = displacedSceneKey(preset);
-    if (document?.preset === preset) local.setItem(key, serializeSceneDocument(document));
-    else if (!document) local.removeItem(key);
+    if (document) local.setItem(key, serializeSceneDocument(document));
+    else local.removeItem(key);
+    return true;
   } catch {
     // The studio keeps its in-memory copy when local storage is unavailable.
+    return false;
   }
 }
 

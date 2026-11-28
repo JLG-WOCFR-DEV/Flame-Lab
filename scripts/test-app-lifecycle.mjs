@@ -298,7 +298,7 @@ Object.assign(studioCore, {
   const localStorage = {
     getItem: (key) => records.get(key) ?? null,
     setItem(key, value) {
-      if (unavailable) throw new Error('quota');
+      if (unavailable && key.startsWith('flame-studio:palette:')) throw new Error('quota');
       records.set(key, value);
     },
     removeItem: (key) => records.delete(key),
@@ -329,6 +329,9 @@ Object.assign(studioCore, {
     if (id === 'couloir') {
       assert.equal(loadAutosave(localStorage).value.preset, 'brasier');
       context.displacedScenesRef.current.clear(); // New mount can recover the saved copy.
+    } else {
+      assert.deepEqual(loadAutosave(localStorage).value, next, 'a failed backup leaves the original autosave intact');
+      assert.match(context.paddleNotice, /pour cette session/);
     }
     unavailable = false;
     assert.equal(await invoke(callbacks.get('selectPreset'), id), true);

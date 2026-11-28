@@ -5,15 +5,10 @@
  * are scene overrides applied before the first step. Readbacks happen with the animation
  * stopped, test-only; the frame loop never reads back.
  *
- *   boite     the Torche fed in three domains: its own (open), a box of solid walls (two cells
- *             thick on the six faces, obstacle mask) and a corridor of solid walls (floor,
- *             ceiling and the two z faces solid, both x ends open; the Couloir recipe itself
- *             only burns with the carried flamethrower). Solid walls, not closed domain faces:
- *             the projection does not cancel the normal velocity at closed domain faces, and
- *             the floor lets gas rise, so a parcel entering there copies the prolonged edge.
- *             Expansion 0 in the three cases (a closed box cannot expand; its projection would
- *             be incompatible). Total reaction and deficit over time, images; `--box-oxygen`
- *             sets the demand used here
+ *   transport a passive saturated packet in a converging velocity field, one GPU pass
+ *   boite     the same fed Torche in its open domain, a domain closed by flags only,
+ *             and a corridor bounded in z with a closed ceiling and both x ends open.
+ *             Expansion is zero in every case. --box-oxygen sets the same demand and mixing.
  *   bascule   0 → positive → 0: velocity.w is 0 under the historic graphs, D grows with the
  *             model, the next historic projection zeroes it, reset() clears it; D in [0, 1]
  *   champ     vertical slices of the deficit, the reaction and the soot (PNG), model off and on
@@ -50,6 +45,8 @@ const oxygenOf = (id) => {
   return OXYGEN[id] ?? (recipe.oxygenDemand ? { oxygenDemand: recipe.oxygenDemand, sootFormation: recipe.sootFormation ?? 0 } : { oxygenDemand: 2, sootFormation: 4 });
 };
 const OFF = { oxygenDemand: 0 };
+const boxWind = Number(arg('box-wind', '0'));
+assert.ok(Number.isFinite(boxWind));
 
 await mkdir(OUT, { recursive: true });
 let release;
@@ -110,17 +107,25 @@ const readFields = (page) => page.evaluate(async () => {
   // Summaries in the page: the arrays stay there unless a slice is asked for.
   const n = nx * ny * nz;
   let fluid = 0, sumD = 0, maxD = 0, minD = Infinity, reaction = 0, soot = 0, outside = 0, finite = true, nonZeroW = 0, solidD = Infinity;
+  const outward = [0, 0, 0, 0, 0, 0];
   for (let i = 0; i < n; i++) {
     const d = velocity[i * 4 + 3];
     if (!Number.isFinite(d) || !Number.isFinite(scalars[i * 4 + 3])) finite = false;
     if (d !== 0) nonZeroW++;
     if (d < 0 || d > 1) outside++;
     if (mask && mask[i] > 127) { solidD = Math.min(solidD, d); continue; }
+    const x = i % nx, y = Math.floor(i / nx) % ny, z = Math.floor(i / (nx * ny));
+    if (x === 0) outward[0] = Math.max(outward[0], -velocity[i * 4]);
+    if (x === nx - 1) outward[1] = Math.max(outward[1], velocity[i * 4]);
+    if (y === 0) outward[2] = Math.max(outward[2], -velocity[i * 4 + 1]);
+    if (y === ny - 1) outward[3] = Math.max(outward[3], velocity[i * 4 + 1]);
+    if (z === 0) outward[4] = Math.max(outward[4], -velocity[i * 4 + 2]);
+    if (z === nz - 1) outward[5] = Math.max(outward[5], velocity[i * 4 + 2]);
     fluid++; sumD += d; maxD = Math.max(maxD, d); minD = Math.min(minD, d);
     reaction += scalars[i * 4 + 3]; soot += scalars[i * 4 + 2];
   }
   window.__C81_FIELDS__ = { velocity, scalars, dims: [nx, ny, nz] };
-  return { dims: [nx, ny, nz], h: s.grid.cellSize, fluid, meanD: sumD / fluid, maxD, minD, outside, finite, nonZeroW,
+  return { dims: [nx, ny, nz], outward, h: s.grid.cellSize, fluid, meanD: sumD / fluid, maxD, minD, outside, finite, nonZeroW,
     solidD: solidD === Infinity ? null : solidD, reactionVolume: reaction * s.grid.cellSize ** 3, sootVolume: soot * s.grid.cellSize ** 3,
     simulationTime: s.simulationTime };
 });
@@ -150,17 +155,42 @@ const sliceImage = async (page, file) => {
   return { max: Object.fromEntries(panels.map(([key, max]) => [key, max])) };
 };
 
+async function transport() {
+  const { page, context, errors } = await openRecipe('torche', { oxygenDemand: 1, oxygenMix: 0 }, { topOpen: 0, sidesOpen: 0 });
+  try {
+    report.transport = await page.evaluate(async () => {
+      const core = window.__FLAME_CORE__, solver = core.solverForTools;
+      const backend = core.renderer.backend, [nx, ny, nz] = solver.grid.dims;
+      const x = Math.floor(nx / 2), y = Math.floor(ny / 2), z = Math.floor(nz / 2);
+      // Three full cells in the fluid interior, velocities (+1, 0, −1) toward the middle.
+      // RGBA16F encodings of ±1 are exact. The test-only pass stops before reaction.
+      const packet = new Uint16Array([0x3c00, 0, 0, 0x3c00, 0, 0, 0, 0x3c00, 0xbc00, 0, 0, 0x3c00]);
+      backend.device.queue.writeTexture({ texture: backend.get(solver.velocity).texture, origin: [x - 1, y, z] },
+        packet, {}, [3, 1, 1]);
+      solver.uniforms.dt.value = 1 / 60;
+      core.renderer.compute(solver.oxygenGraphs().advectScalars);
+      const raw = await backend.copyTextureToBuffer(solver.scalB, x - 1, y, 3, 1, z);
+      const values = new Float16Array(raw.buffer, raw.byteOffset, 12);
+      return { before: [1, 1, 1], after: [values[3], values[7], values[11]] };
+    });
+    console.log('transport', report.transport);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(report.transport.after, report.transport.before, 'passive saturated packet conserves its deficit');
+  } finally { await context.close(); }
+}
+
 async function boite() {
   report.boite = [];
   const all = [['torche', 'ouverte', null, null],
-    ['torche', 'fermee', null, { x: true, floor: true, top: true, z: true }],
-    ['torche', 'couloir', null, { x: false, floor: true, top: true, z: true }]];
+    ['torche', 'fermee', { topOpen: 0, sidesOpen: 0 }, null],
+    ['torche', 'couloir', { topOpen: 0, sidesOpen: 1 }, { z: true }]];
   const cases = all.filter(([, label]) => arg('cases', 'ouverte,fermee,couloir').split(',').includes(label));
   const boxOxygen = JSON.parse(arg('box-oxygen', 'null'));
   for (const [id, label, boundary, shell] of cases) {
     const combustion = { ...(boxOxygen ?? oxygenOf(id)), expansion: 0 };
     const { page, context, errors } = await openRecipe(id, combustion, boundary, shell);
-    const run = { id, label, boundary: boundary ?? getPreset(id).boundary, shell, combustion, samples: [], errors };
+    await page.evaluate((x) => window.__FLAME_CORE__.setFlow({ wind: [x, 0, 0] }), boxWind);
+    const run = { id, label, wind: [boxWind, 0, 0], boundary: boundary ?? getPreset(id).boundary, shell, combustion, samples: [], errors };
     for (const t of [1, 2, 4, 8, 15, 30, 45, 60, 90]) {
       await advance(page, t);
       const fields = await readFields(page);
@@ -168,6 +198,7 @@ async function boite() {
       await page.screenshot({ path: file });
       run.samples.push({ t, file, ...fields });
       console.log('boite', id, label, t, JSON.stringify({ meanD: fields.meanD, maxD: fields.maxD, reaction: fields.reactionVolume, soot: fields.sootVolume }));
+      if (label === 'fermee') assert.deepEqual(fields.outward, [0, 0, 0, 0, 0, 0], 'non-pénétration C82');
       assert.ok(fields.finite && fields.outside === 0, 'D fini, dans [0, 1]');
     }
     report.boite.push(run);
@@ -179,6 +210,9 @@ async function boite() {
   if (!open || !closed || !corridor) return;
   const peak = (s) => Math.max(...s.map((x) => x.reactionVolume));
   report.boiteVerdict = {
+    closedLastOverInitial: closed.at(-1).reactionVolume / closed[0].reactionVolume,
+    corridorLastOverInitial: corridor.at(-1).reactionVolume / corridor[0].reactionVolume,
+    corridorLastOverOpen: corridor.at(-1).reactionVolume / open.at(-1).reactionVolume,
     closedLastOverPeak: closed.at(-1).reactionVolume / peak(closed),
     openLastOverPeak: open.at(-1).reactionVolume / peak(open),
     corridorLastOverPeak: corridor.at(-1).reactionVolume / peak(corridor),
@@ -275,7 +309,7 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: false,
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
   report.browser = browser.version();
-  for (const [name, run] of Object.entries({ boite, bascule, champ, cout })) if (ONLY.includes(name)) await run();
+  for (const [name, run] of Object.entries({ transport, boite, bascule, champ, cout })) if (ONLY.includes(name)) await run();
 } catch (error) {
   report.errors.push(String(error.stack ?? error));
   console.error(error);

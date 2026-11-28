@@ -792,6 +792,15 @@ for (const [label, dims, flags, solid] of [
     const out = transportDeficitConservative(uniform, vel, curl, fluid, dims, [x, y, z], dt, h, 4, closed);
     assert.ok(Math.abs(out - 1) < 1e-6, `uniform depleted field stayed ~1 under swirl, got ${out}`);
   }
+  // A saturated receiver in a converging field used to discard both incoming fluxes.
+  for (const centre of [0, 0.95, 1]) {
+    const source = [1, centre, 1], velocities = [1, 0, 0, 0, 0, 0, -1, 0, 0];
+    const next = source.map((_, x) => transportDeficitConservative(source, velocities, [8, 8, 8],
+      [1, 1, 1], [3, 1, 1], [x, 0, 0], dt, 0.01, 4, closed));
+    assert.ok(Math.abs(next.reduce((a, b) => a + b) - (2 + centre)) < 1e-12);
+    if (centre < 1) assert.ok(next[1] > centre && next[1] <= 1);
+    else assert.deepEqual(next, source);
+  }
   // 2. Packet pushed against closed walls + curl mixing: exact sum conservation and [0, 1] bounds over 40 steps.
   let packet = new Float32Array(n);
   for (let z = 1; z < 3; z += 1) for (let y = 0; y < 3; y += 1) for (let x = 0; x < 3; x += 1) packet[idx(x, y, z)] = 0.9;

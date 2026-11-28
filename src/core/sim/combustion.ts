@@ -330,7 +330,11 @@ export function transportDeficitConservative(
       const dn = clampDeficit(deficit[j]);
       const vFace = 0.5 * (vc[axis] + velocity[j * 3 + axis]) * dir;
       const cfl = Math.min(cflCap, Math.max(-cflCap, vFace * invH));
-      const flux = cfl > 0 ? cfl * dc : cfl * dn;
+      // Each face owns one share of the receiving cell’s free capacity.
+      // Without this limit, converging flows overfill a cell and the final clamp destroys D.
+      const flux = cfl > 0
+        ? Math.min(cfl * dc, cflCap * (1 - dn))
+        : -Math.min(-cfl * dn, cflCap * (1 - dc));
       delta -= flux;
       if (mixShare > 0) {
         const un = Math.min(1, Math.max(0, (Number.isFinite(curlMag[j]) ? curlMag[j] : 0) / OXYGEN_MIX_CURL_REF));

@@ -973,7 +973,10 @@ export class FlameSolver {
         // Open boundary: outward vents dc, inward brings fresh air (0). Closed boundary: 0.
         const boundDelta: Node = select(openFace.greaterThan(0.5).and(cflOut.greaterThan(0)), cflOut.mul(dc).negate(), float(0));
         // Interior fluid face: antisymmetric upwind flux + symmetric curl mixing.
-        const intFlux: Node = select(cflInt.greaterThan(0), cflInt.mul(dc), cflInt.mul(dn));
+        // Share the receiver's free capacity across faces before either cell applies the flux.
+        const forward = min(cflInt.mul(dc), cflCap.mul(float(1).sub(dn)));
+        const reverse = min(cflInt.negate().mul(dn), cflCap.mul(float(1).sub(dc)));
+        const intFlux: Node = select(cflInt.greaterThan(0), forward, reverse.negate());
         const un = this.load(this.curl, n.coord).w.div(OXYGEN_MIX_CURL_REF).clamp(0, 1);
         const aij = mixShare.mul(min(uc, un));
         const intDelta: Node = intFlux.negate().add(aij.mul(dn.sub(dc)));

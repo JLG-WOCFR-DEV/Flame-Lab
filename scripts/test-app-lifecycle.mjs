@@ -296,7 +296,7 @@ const bar = parseAst(barCode).body.map((node) => node.declaration ?? node).find(
 const declarations = bar.body.body.filter((node) => node.type === 'VariableDeclaration').flatMap((node) => node.declarations);
 const source = (name) => { const init = declarations.find((node) => node.id.name === name).init; return barCode.slice(init.start, init.end); };
 const notice = (paused, ready = true) => runInNewContext(`(() => { const runState = ${source('runState')}; return ${source('statusMessage')}; })()`,
-  { notice: '', message: 'Photo PNG téléchargée.', paused, ready });
+  { notice: '', message: 'Photo PNG téléchargée.', clipBusy: false, paused, ready });
 assert.match(notice(true), /Simulation en pause\./);
 assert.doesNotMatch(notice(false), /Simulation en pause\./);
 assert.match(notice(false), /Simulation en cours\./);

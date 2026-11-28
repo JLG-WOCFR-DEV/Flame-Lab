@@ -1,3 +1,5 @@
+import { recordClip } from '../src/app/useClipRecording.ts';
+import { captureStudioPhoto } from '../src/app/sceneActions.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SCENE_RENDER_NEUTRAL, createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
@@ -129,4 +131,60 @@ test('camera comparison ignores spherical round-off and retains real orbit/zoom/
   for (const changed of [{ ...pose, fov: pose.fov + 1 }, { ...pose, position: [x + 0.01, y, z] }, { ...pose, target: [tx, ty + 0.01, tz] }]) {
     assert.equal(cameraPosesEqual(pose, changed), false);
   }
+});
+
+test('Photo HD snapshots the larger fluid canvas, restores immediately, also on error', async () => {
+  const events = [];
+  let encode;
+  const canvas = { width: 960, height: 540, toBlob(callback) { events.push('snapshot'); encode = callback; } };
+  const core = { renderProfile: 'fluid', renderFrame() { events.push('draw'); },
+    renderer: { getPixelRatio: () => 1, setPixelRatio: (value) => events.push(value) } };
+  const photo = captureStudioPhoto(canvas, core);
+  assert.deepEqual(events, [2, 'draw', 'snapshot', 1]);
+  encode(new Blob(['png'])); assert.equal((await photo).size, 3);
+  core.renderFrame = () => { throw new Error('lost'); };
+  events.length = 0;
+  await assert.rejects(captureStudioPhoto(canvas, core), /rendu/);
+  assert.deepEqual(events, [2, 1]);
+  core.renderProfile = 'balanced';
+  events.length = 0;
+  await assert.rejects(captureStudioPhoto(canvas, core), /rendu/);
+  assert.deepEqual(events, []);
+});
+
+test('WebM waits for final data, releases tracks on stop, cancellation, codec refusal and error', async (t) => {
+  let recorder, stops = 0, constructorFails = false, startFails = false;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'MediaRecorder');
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'MediaRecorder', original); else delete globalThis.MediaRecorder; });
+  globalThis.MediaRecorder = class {
+    state = 'inactive';
+    constructor(_stream, { mimeType }) {
+      assert.equal(mimeType, 'video/webm');
+      if (constructorFails) throw Error('codec');
+      recorder = this;
+    }
+    start() { if (startFails) throw Error('start'); this.state = 'recording'; }
+    stop() { this.state = 'inactive'; }
+  };
+  const canvas = { captureStream(fps) { assert.equal(fps, 30); return { getTracks: () => [{ stop() { stops++; } }] }; } };
+  const completed = [], errors = [];
+  const start = (signal = new AbortController().signal) => recordClip(canvas, 'video/webm', signal,
+    (blob) => completed.push(blob), (error) => errors.push(error));
+  const stop = start();
+  recorder.ondataavailable({ data: new Blob(['first']) });
+  stop(); stop(); assert.equal(completed.length, 0);
+  recorder.ondataavailable({ data: new Blob(['last']) });
+  recorder.onstop();
+  assert.equal(await completed[0].text(), 'firstlast');
+  assert.equal(completed[0].type, 'video/webm');
+  const abort = new AbortController();
+  start(abort.signal); abort.abort(); abort.abort();
+  assert.equal(recorder.onstop, null);
+  start(); recorder.onerror();
+  start()(); recorder.onstop();
+  assert.equal(errors.length, 2);
+  constructorFails = true; assert.throws(() => start(), /codec/);
+  constructorFails = false; startFails = true; assert.throws(() => start(), /start/);
+  assert.equal(stops, 6);
+  assert.equal(completed.length, 1);
 });

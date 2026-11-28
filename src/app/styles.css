@@ -95,9 +95,11 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .scene-status--error p { width: 100%; margin: 5px 0; overflow-wrap: anywhere; }
 .scene-status--error button { min-height: 44px; margin-top: 8px; padding: 0 20px; border-radius: 6px; }
 .quality-suggestion { position: absolute; top: 248px; right: 32px; max-width: 245px; padding: 12px; border-radius: 6px; font-size: 11px; }
-.scene-actions { position: absolute; z-index: 2; top: 142px; right: 32px; width: min(340px, calc(100% - 36px)); }
+.scene-actions { position: absolute; z-index: 2; top: 142px; right: 32px; width: min(480px, calc(100% - 36px)); }
 .action-bar { display: flex; border-radius: 8px; padding: 3px; }
 .action-bar button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; min-height: 44px; padding: 0 10px; border-radius: 5px; font-size: 11px; }
+.clip-button::before { content: ''; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; }
+.clip-button[aria-pressed="true"]::before { border-radius: 1px; background: currentColor; }
 .action-notice { margin: 8px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .action-notice:empty { display: none; }
 .share-fallback { margin-top: 10px; padding: 12px; border-radius: 8px; }

@@ -6,6 +6,8 @@ import { Icon } from './Icon.tsx';
 import { SheetDialog } from './SheetDialog.tsx';
 import { useDesktopCommands } from './useDesktopCommands.ts';
 
+import { useClipRecording } from './useClipRecording.ts';
+
 export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, paused, onTogglePause }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
@@ -49,16 +51,26 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       if (alive.current) { setShareUrl(url); setMessage('Copie automatique indisponible. Sélectionnez et copiez le lien.'); }
     }
   };
-  const download = (blob: Blob, name: string) => {
+  const download = (blob: Blob, name: string, extension = 'png') => {
     if (!alive.current) return;
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
+    link.download = `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.${extension}`;
     document.body.append(link);
     link.click();
     link.remove();
     downloads.current.set(url, setTimeout(() => { URL.revokeObjectURL(url); downloads.current.delete(url); }, 10_000));
+  };
+  const clip = useClipRecording(ready, setMessage);
+  const clipBusy = clip.busy;
+  const canCapture = ready && !capturing && !sheetOpen;
+  const canExport = canCapture && !clipBusy;
+  const toggleClip = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !canCapture) return;
+    const preset = snapshotDocument().preset;
+    clip.toggle(canvas, (blob) => download(blob, `flame-lab-${preset}`, 'webm'));
   };
   const openSheet = () => {
     if (coreRef.current?.exportFrames) { setMessage(''); setSheetOpen(true); }
@@ -67,18 +79,18 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const photo = async () => {
     const canvas = canvasRef.current;
     const core = coreRef.current;
-    if (!canvas || !core || !ready || capturing || sheetOpen) return;
+    if (!canvas || !core || !canExport) return;
     const preset = snapshotDocument().preset;
     setCapturing(true);
     try {
-      const { captureStill } = await import('./sceneActions.ts');
+      const { captureStudioPhoto } = await import('./sceneActions.ts');
       if (!alive.current) return;
       // A recipe, quality or scene change may have started while the chunk loaded.
       if (!readyNow.current || coreRef.current !== core || snapshotDocument().preset !== preset) {
         setMessage('Photo annulée : la scène a changé pendant sa préparation.');
         return;
       }
-      const blob = await captureStill({ canvas, renderFrame: () => core.renderFrame() });
+      const blob = await captureStudioPhoto(canvas, core);
       if (!alive.current) return;
       download(blob, `flame-lab-${preset}`);
       setMessage('Photo PNG téléchargée.');
@@ -89,7 +101,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   // Electron studio menu: same actions as the bar, plus pause and field reset.
   useDesktopCommands({
     capture: () => { void photo(); },
-    'new-scene': () => { if (ready && !capturing && !sheetOpen) { setShareUrl(''); setMessage(''); void onReset(); } },
+    'new-scene': () => { if (canExport) { setShareUrl(''); setMessage(''); void onReset(); } },
     'reset-runtime': () => { if (ready && !sheetOpen) coreRef.current?.resetSimulation(); },
     'toggle-pause': () => {
       if (!ready) return;
@@ -100,14 +112,15 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   // The running/paused state is only true once the core is ready; before that,
   // or after a startup failure, the preparation status or error speaks alone.
   const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
-  const statusMessage = [notice, runState, message].filter(Boolean).join(' ');
+  const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
   return <aside className="scene-actions" aria-label="Actions de la scène">
     <div className="action-bar surface" role="group" aria-label="Partager et sauvegarder">
       <button type="button" disabled={!ready} aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}>{paused ? 'Reprendre' : 'Pause'}</button>
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
-      <button type="button" disabled={!ready || capturing} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
-      <button type="button" disabled={!ready || capturing} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
-      <button type="button" disabled={!ready || capturing} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
+      <button type="button" disabled={!canExport} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
+      <ClipButton clip={clip} disabled={!canCapture} onClick={toggleClip} />
+      <button type="button" disabled={!canExport} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
+      <button type="button" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
     </div>
     <p className="action-notice" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
     {shareUrl && <div className="share-fallback surface" onKeyDown={(event) => {
@@ -120,6 +133,13 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
     <SheetDialog open={sheetOpen} coreRef={coreRef} preset={() => snapshotDocument().preset} firstPerson={Boolean(coreRef.current?.firstPerson)} onClose={() => setSheetOpen(false)}
       onMessage={(text) => { if (alive.current) setMessage(text); }} onDownload={download} />
   </aside>;
+}
+
+function ClipButton({ clip, disabled, onClick }: { clip: ReturnType<typeof useClipRecording>; disabled: boolean; onClick: () => void }) {
+  return <button type="button" className="clip-button" disabled={disabled || !clip.available || clip.stopping}
+        aria-label={clip.busy ? 'Arrêter le clip' : 'Enregistrer un clip WebM'} aria-pressed={clip.busy}
+        title={clip.available ? 'Enregistrer le canevas en WebM' : 'Enregistrement WebM indisponible sur ce navigateur'}
+        onClick={onClick}>{clip.busy ? 'Arrêter' : 'Clip'}</button>;
 }
 
 function SheetIcon() {

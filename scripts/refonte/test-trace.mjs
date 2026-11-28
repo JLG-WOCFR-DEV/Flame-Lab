@@ -4,6 +4,7 @@ import { installBenchTrace } from '../../src/core-app/trace.ts';
 import { gpuSample } from '../../src/core-app/traceSamples.ts';
 import { rangeTiming } from '../../src/core-app/traceTiming.ts';
 import { stats, correlation, summarize } from './trace-analysis.mjs';
+import { frameBudget, roundOrder, summarizeBudget, withTimeout } from './render-budget-analysis.mjs';
 
 globalThis.document = { hidden: false };
 globalThis.window = { devicePixelRatio: 1 };
@@ -96,6 +97,31 @@ assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trac
     assert.throws(() => installBenchTrace(governed(), new URLSearchParams(`trace=1&traceRaySteps=${steps}`)), /exige traceFreeze=1/);
   }
   assert.throws(() => installBenchTrace(governed(), new URLSearchParams('trace=1&traceFreeze=1&traceRaySteps=257')), /hors bornes/);
+}
+// C83 review: the render-budget total is the union of nested/overlapping passes.
+{
+  const ns = (ms) => String(BigInt(Math.round(ms * 1e6)));
+  const r = (uid, start, end, extra = {}) => ({ uid, startNs: ns(start), endNs: ns(end), ...extra });
+  const nested = frameBudget([r('render:0', 0, 10), r('render:1', 2, 5)]);
+  assert.equal(nested.unionMs, 10, 'outer [0,10] + inner [2,5] is 10 ms, not 3 + 5 = 8');
+  assert.equal(nested.sumMs, 13);
+  assert.equal(frameBudget([r('c:0', 0, 3), r('c:1', 5, 6)]).unionMs, 4);
+  assert.equal(frameBudget([r('c:0', 0, 4), r('c:1', 3, 7), r('c:2', 6, 8)]).unionMs, 8);
+  const ranges = [
+    r('raymarch:1', 2, 9, { frameIndex: 0, kind: 'render', section: 'raymarch' }), r('composition:0', 0, 10, { frameIndex: 0, kind: 'render', section: 'composition' }),
+    r('simulation:2', 11, 14, { frameIndex: 0, kind: 'compute', section: 'simulation' }),
+    r('raymarch:4', 102, 107, { frameIndex: 1, kind: 'render', section: 'raymarch' }), r('composition:3', 100, 110, { frameIndex: 1, kind: 'render', section: 'composition' }),
+    r('simulation:5', 111, 113, { frameIndex: 1, kind: 'compute', section: 'simulation' }),
+  ];
+  const calls = [0, 1].flatMap((f) => [{ f, kind: 'render', label: 'Render Pipeline' }, { f, kind: 'render', label: 'Scene' }, { f, kind: 'compute', label: 'array[49]' }]);
+  const summary = summarizeBudget(ranges, calls);
+  assert.equal(summary.frames, 2); assert.equal(summary.mismatches, 0);
+  assert.deepEqual([summary.unionMedianMs, summary.marchMedianMs], [13, 7]);
+  assert.equal(summary.durationMedianByLabel['composition/Render Pipeline'], 10);
+  assert.deepEqual(roundOrder(['base', 'a', 'b'], 0), ['base', 'a', 'b']);
+  assert.deepEqual(roundOrder(['base', 'a', 'b'], 1), ['b', 'a', 'base'], 'B/A: the witness goes last');
+  await assert.rejects(withTimeout(new Promise(() => {}), 10, 'bloquée'), /bloquée/);
+  assert.equal(await withTimeout(Promise.resolve(3), 1000, 'x'), 3);
 }
 let raw;
 for (const engine of ['tsl', 'wasm']) {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { chooseStartupTier, detectStartupTier, loadStartupTier, saveStartupTier, startupRenderProfile, STARTUP_TIER_KEY } from '../src/app/startupTier.ts';
 import { canDetectStudioProfile, saveStudioProfile } from '../src/app/studioProfiles.ts';
 import { readStudioScene } from '../src/app/startupScene.ts';
-import { createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
+import { AUTOSAVE_KEY, createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
 
 const desktop = { coarsePointer: false, screen: { width: 1920, height: 1080 }, deviceMemory: 8 };
 const cases = [
@@ -44,7 +44,7 @@ test('automatic tier applies only without a link, autosave or explicit tier quer
   for (const tier of ['S', 'M', 'L', 'XL', '', 'unknown']) {
     assert.equal(readStudioScene(`${base}?tier=${tier}`, empty).startupTierEligible, false);
   }
-  const autosave = readStudioScene(base, { getItem: () => serializeSceneDocument(saved) });
+  const autosave = readStudioScene(base, { getItem: (key) => key === AUTOSAVE_KEY ? serializeSceneDocument(saved) : null });
   assert.equal(autosave.startupTierEligible, false);
   assert.deepEqual(autosave.document, saved);
   const link = readStudioScene(createShareUrl(saved, base), empty);

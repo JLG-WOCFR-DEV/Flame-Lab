@@ -2,23 +2,26 @@ import { recordClip } from '../src/app/useClipRecording.ts';
 import { captureStudioPhoto } from '../src/app/sceneActions.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SCENE_RENDER_NEUTRAL, createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
+import { AUTOSAVE_KEY, SCENE_RENDER_NEUTRAL, createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
 import { framingOffset, parametersFromScene, readStudioScene, sceneWithParameter } from '../src/app/sceneState.ts';
 import { PARAMETERS } from '../src/app/parameters.ts';
+import { createSceneSaves } from '../src/app/sceneSaves.ts';
+import { STUDIO_SCENES, studioSceneEditState } from '../src/app/scenes/catalogue.ts';
 import { cameraPosesEqual, watchSceneCamera } from '../src/app/sceneCamera.ts';
 
 const base = 'http://localhost:5209/next.html';
-const store = (document) => ({ getItem: () => document === null ? null : serializeSceneDocument(document) });
+const store = (document) => ({ getItem: (key) => key === AUTOSAVE_KEY && document ? serializeSceneDocument(document) : null });
 
 test('scene admission: link > autosave > default, before GPU creation', () => {
   const saved = createSceneDocument('torche', 'S');
   const linked = createSceneDocument('bougie', 'L');
   linked.flow.buoyancy = 2;
   linked.render.lightSteps = 8;
-  assert.deepEqual(readStudioScene(createShareUrl(linked, base), { getItem: () => assert.fail('link must take precedence') }), { document: linked, message: '', startupTierEligible: false });
-  assert.deepEqual(readStudioScene(`${base}?preset=bois&tier=M`, store(saved)), { document: saved, message: '', startupTierEligible: false });
-  assert.deepEqual(readStudioScene(base, store(null)), { document: createSceneDocument(), message: '', startupTierEligible: true });
-  assert.equal(readStudioScene(`${base}?preset=torche&tier=S`, store(null)).document.preset, 'torche');
+  assert.deepEqual(readStudioScene(createShareUrl(linked, base), { getItem: () => assert.fail('link must take precedence') }), { document: linked, scene: null, message: '', startupTierEligible: false });
+  assert.deepEqual(readStudioScene(base, store(saved)), { document: saved, scene: null, message: '', startupTierEligible: false });
+  assert.deepEqual(readStudioScene(base, store(null)), { document: createSceneDocument(), scene: null, message: '', startupTierEligible: true });
+  assert.deepEqual(readStudioScene(`${base}?preset=torche&tier=S`, store(saved)).document, saved);
+  assert.deepEqual(readStudioScene(`${base}?preset=bois&tier=M`, store(saved)).document, createSceneDocument());
 });
 
 test('corrupt link, corrupt autosave and blocked storage recover with a French nonblocking notice', () => {
@@ -29,6 +32,56 @@ test('corrupt link, corrupt autosave and blocked storage recover with a French n
     assert.match(result.message, /Scène par défaut chargée/);
     assert.match(result.message, /invalide|corrompu|impossible/);
   }
+});
+
+test('C84: versioned slots reject a corrupt envelope and fall back to their own legacy document', () => {
+  const document = { ...createSceneDocument('cabane', 'S'), render: { exposure: 3.5 } };
+  const original = serializeSceneDocument(document);
+  const key = 'flame-studio:scene:v1:preset:cabane';
+  const records = new Map([[AUTOSAVE_KEY, original]]);
+  const storage = { getItem: (key) => records.get(key) ?? null };
+  const entry = { version: 1, revision: { time: 1, tab: 'e'.repeat(32) }, document };
+  for (const invalid of [null, { ...entry, version: 2 }, { ...entry, unknown: true }, { ...entry, revision: { ...entry.revision, time: -1 } },
+    { ...entry, revision: { ...entry.revision, tab: 'bad' } }, { ...entry, document: { ...document, render: { exposure: 100 } } }]) {
+    const raw = JSON.stringify(invalid);
+    records.set(key, raw);
+    assert.equal(readStudioScene(`${base}?preset=cabane`, storage).document.render.exposure, 3.5);
+    assert.equal(records.get(AUTOSAVE_KEY), original);
+    assert.equal(records.get(key), raw);
+    assert.equal(readStudioScene(`${base}?preset=bois`, storage).document.preset, 'bois');
+  }
+});
+
+test('C84: catalogue saves and recipe saves stay independent, including a legacy catalogue edit', () => {
+  const scene = STUDIO_SCENES[0];
+  const url = `${base}?scene=${scene.id}&tier=S`;
+  const authored = { ...createSceneDocument(scene.preset, 'S'), camera: { ...scene.camera, fov: 42 } };
+  const original = serializeSceneDocument(authored);
+  const entryState = studioSceneEditState(scene, authored);
+  const records = new Map([[AUTOSAVE_KEY, original]]);
+  const storage = {
+    getItem: (key) => records.get(key) ?? null,
+    setItem(key, value) { records.set(key, value); },
+    removeItem(key) { records.delete(key); },
+  };
+  const saves = createSceneSaves(storage, entryState);
+  assert.deepEqual(readStudioScene(url, storage, { saves }).document, authored);
+  assert.equal(records.size, 1, 'reading the migration does not write');
+  const edited = { ...authored, camera: { ...scene.camera, fov: 38 } };
+  assert.equal(saves.save(edited, scene).status, 'saved');
+  assert.throws(() => saves.save(createSceneDocument('cabane'), scene), /ne correspond pas au décor/);
+  assert.throws(() => saves.save({ ...edited, render: { exposure: 100 } }, scene), /render.exposure/);
+  assert.deepEqual(readStudioScene(url, storage).document, edited);
+  assert.deepEqual(readStudioScene(base, storage).document, authored);
+  const plain = createSceneSaves(storage);
+  assert.deepEqual(plain.open(scene.preset).document, authored);
+  assert.equal(plain.save({ ...authored, tier: 'M' }).status, 'saved');
+  assert.equal(readStudioScene(base, storage).document.tier, 'M');
+  assert.equal(readStudioScene(url, storage).document.tier, 'S');
+  assert.deepEqual(readStudioScene(createShareUrl(authored, url), storage).document, authored);
+  records.set('unrelated', 'keep');
+  assert.equal(saves.clear(), true);
+  assert.deepEqual([...records], [['unrelated', 'keep']]);
 });
 
 test('Expert edits preserve explicit document values independently of adaptive render settings', () => {
@@ -48,7 +101,7 @@ test('C75/C76: studio admission reads an old scene neutral, a new scene with the
   const neutral = { ...SCENE_RENDER_NEUTRAL };
   // Autosave and link written before C75 (render {}): the new keys are neutral, the recipe's others stay.
   const old = JSON.stringify({ version: 1, preset: 'bois', tier: 'M', combustion: {}, flow: { drag: 0.4 }, render: {}, camera: createSceneDocument('bois').camera });
-  const fromAutosave = readStudioScene(base, { getItem: () => old }).document;
+  const fromAutosave = readStudioScene(base, { getItem: (key) => key === AUTOSAVE_KEY ? old : null }).document;
   assert.deepEqual(fromAutosave.render, neutral);
   assert.equal(fromAutosave.flow.drag, 0.4);
   const fromLink = readStudioScene(`${base}#flame-core-v1=${Buffer.from(old).toString('base64url')}`, store(null)).document;

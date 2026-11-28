@@ -1,51 +1,11 @@
-import { parseSceneDocument, serializeSceneDocument, validateSceneDocument, type SceneDocument, type SceneStorage } from '../core/persistence/index.ts';
+import { validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { DEFAULT_RENDER } from '../core/render/flameShading.ts';
 import { resolveProfileRenderPatch } from '../core/renderProfiles.ts';
-import { getPreset, presetSupportsPaddle, type PresetId } from '../core/presets.ts';
+import { getPreset } from '../core/presets.ts';
 import { parameterId, parametersFromPreset, PARAMETERS, type ParameterDescriptor } from './parameters.ts';
 
 export { readStudioScene } from './startupScene.ts';
-
-const displacedSceneKey = (preset: PresetId) => `flame-studio:palette:scene:v1:${preset}`;
-
-export function loadDisplacedScene(preset: PresetId, storage?: SceneStorage) {
-  if (presetSupportsPaddle(getPreset(preset))) return null;
-  try {
-    const json = (storage ?? localStorage).getItem(displacedSceneKey(preset));
-    if (json === null) return null;
-    const document = parseSceneDocument(json);
-    return document.preset === preset ? { document, snapshot: json } : null;
-  } catch {
-    return null;
-  }
-}
-
-/** An extra v1 document, independent of the active scene's existing autosave. */
-export function saveDisplacedScene(preset: PresetId, document: SceneDocument | null, storage?: SceneStorage): boolean {
-  if (presetSupportsPaddle(getPreset(preset)) || (document && document.preset !== preset)) return false;
-  try {
-    const local = storage ?? localStorage;
-    const key = displacedSceneKey(preset);
-    if (document) local.setItem(key, serializeSceneDocument(document));
-    else local.removeItem(key);
-    return true;
-  } catch {
-    // The studio keeps its in-memory copy when local storage is unavailable.
-    return false;
-  }
-}
-
-/** Consume the exact stored value read before rebuilding the scene. */
-export function clearRestoredDisplacedScene(preset: PresetId, snapshot: string, storage?: SceneStorage): void {
-  try {
-    const local = storage ?? localStorage;
-    const key = displacedSceneKey(preset);
-    if (local.getItem(key) === snapshot) local.removeItem(key);
-  } catch {
-    // A failed cleanup leaves the displaced copy available for a later restore.
-  }
-}
 
 export function parametersFromScene(document: SceneDocument) {
   const values = { ...parametersFromPreset(getPreset(document.preset)) };

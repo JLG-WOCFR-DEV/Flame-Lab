@@ -45,7 +45,7 @@ export function studioSceneEditState(scene: StudioScene | null, autosave: SceneD
   return scene && autosave ? { studioSceneEdit: { id: scene.id, autosave: serializeSceneDocument(autosave) } } : null;
 }
 
-function ownsAutosave(state: unknown, scene: StudioScene, document: SceneDocument): boolean {
+export function ownsAutosave(state: unknown, scene: StudioScene, document: SceneDocument): boolean {
   if (!state || typeof state !== 'object' || !('studioSceneEdit' in state)) return false;
   const edit = state.studioSceneEdit;
   return !!edit && typeof edit === 'object' && 'id' in edit && edit.id === scene.id

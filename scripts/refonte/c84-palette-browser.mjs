@@ -13,7 +13,8 @@ import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs'
 
 const port = Number(process.argv[2]), out = process.argv[3];
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535 && out,
-  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--performance | --framing | --framing-reference]');
+  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--persistence | --performance | --framing | --framing-reference]');
+const persistenceOnly = process.argv.includes('--persistence');
 const performanceOnly = process.argv.includes('--performance');
 const framingReference = process.argv.includes('--framing-reference');
 const framingOnly = framingReference || process.argv.includes('--framing');
@@ -61,7 +62,9 @@ try {
     return { page, context };
   };
 
-  if (framingOnly) {
+  if (persistenceOnly) {
+    await checkSharedSaves(browser, port, report);
+  } else if (framingOnly) {
     await checkParkedFraming(openStudio, report, framingReference);
   } else if (performanceOnly) {
     // Two orders on fresh contexts, the normal governor, same C82 cadence sampler.
@@ -398,6 +401,105 @@ try {
   await browser?.close();
   unlock?.();
   await writeFile(join(out, performanceOnly ? 'cadence.json' : 'report.json'), JSON.stringify(report, null, 2) + '\n');
+}
+
+async function checkSharedSaves(browser, port, report) {
+  const failures = [];
+  for (const scenario of ['a', 'a-warmup', 'c']) {
+    let step = 'ouverture';
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      const open = async () => {
+        const page = await context.newPage();
+        page.on('pageerror', (error) => report.errors.push(error.message));
+        await page.goto(`http://127.0.0.1:${port}/?preset=bois&tier=S`);
+        await foregroundReady(page, 'bois');
+        await page.getByRole('button', { name: 'Mettre en pause' }).click();
+        return page;
+      };
+      const foregroundReady = async (page, preset, active = false) => {
+        await page.bringToFront();
+        await ready(page, preset, active);
+      };
+      const chooseCabin = async (page, wait = true) => {
+        await page.bringToFront();
+        await page.locator('.recipes-trigger').click();
+        await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: 'Cabane', exact: true }).click();
+        if (wait) await ready(page, 'cabane', false);
+      };
+      const palette = async (page) => {
+        await page.bringToFront();
+        await toggle(page).click();
+        await ready(page, 'brasier', true);
+      };
+      const exposure = async (page, value) => {
+        await page.bringToFront();
+        await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+        await page.getByRole('button', { name: 'Expert', exact: true }).click();
+        await page.getByLabel('Rechercher un paramètre').fill('Luminosité');
+        const slider = page.getByRole('slider', { name: 'Luminosité', exact: true });
+        if (value !== undefined) await slider.fill(String(value));
+        const current = Number(await slider.inputValue());
+        await page.getByRole('button', { name: 'Fermer les réglages Expert' }).click();
+        await page.locator('.recipes-trigger').focus();
+        return current;
+      };
+      const savedCabin = (page) => page.evaluate(() => localStorage.getItem('flame-studio:scene:v1:preset:cabane'));
+      const expectStored = async (page, value) => {
+        const stored = await savedCabin(page);
+        assert.equal(JSON.parse(stored)?.document.render.exposure, value);
+        return stored;
+      };
+      const a = await open(), b = await open();
+      step = 'A règle Cabane';
+      await chooseCabin(a);
+      assert.equal(await exposure(a, 2.5), 2.5);
+      if (scenario === 'a') {
+        step = 'B règle et garde Cabane ouverte';
+        await palette(a);
+        await chooseCabin(b);
+        assert.equal(await exposure(b, 3.5), 3.5);
+        const stored = await expectStored(b, 3.5);
+        step = 'A retrouve Cabane';
+        await chooseCabin(a);
+        assert.equal(await exposure(a), 3.5);
+        assert.equal(await savedCabin(a), stored);
+      } else if (scenario === 'a-warmup') {
+        await palette(a);
+        step = 'A ouvre Cabane avec préchauffage suspendu';
+        await holdWarmup(a);
+        await chooseCabin(a, false);
+        await a.waitForFunction(() => typeof window.releaseC84Warmup === 'function');
+        step = 'B règle Cabane pendant le préchauffage de A';
+        await chooseCabin(b);
+        assert.equal(await exposure(b, 3.5), 3.5);
+        const stored = await expectStored(b, 3.5);
+        step = 'A termine le préchauffage';
+        await a.bringToFront();
+        await a.evaluate(() => window.releaseC84Warmup());
+        await ready(a, 'cabane', false);
+        assert.equal(await exposure(a), 3.5);
+        assert.equal(await savedCabin(a), stored);
+      } else {
+        step = 'B règle Cabane puis passe à Brasier';
+        await chooseCabin(b);
+        assert.equal(await exposure(b, 4.5), 4.5);
+        await palette(b);
+        const stored = await expectStored(b, 4.5);
+        step = 'Palette dans A puis retour à Cabane';
+        await palette(a);
+        await chooseCabin(a);
+        assert.equal(await exposure(a), 4.5);
+        assert.equal(await savedCabin(a), stored);
+      }
+      report.checks.push(`sauvegarde ${scenario} : deux onglets Chrome sur le même stockage`);
+    } catch (error) {
+      failures.push(`${scenario}, ${step} : ${error.message}`);
+    } finally {
+      await context.close();
+    }
+  }
+  assert.deepEqual(failures, []);
 }
 
 // Force pending warmup without changing what the actual GPU builds.

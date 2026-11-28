@@ -1,10 +1,9 @@
 // Keep the first visible flame independent of the React/Three import graph.
 import { mountInitialPreview, disposeInitialPreview } from './preparationPreview.ts';
 import { readStudioScene } from './startupScene.ts';
-import { admitStudioScene } from './scenes/catalogue.ts';
 import './preparationPreview.css';
 
-const initial = admitStudioScene(location.href, readStudioScene(location.href).document, history.state);
+const initial = readStudioScene(location.href, undefined, { entryState: history.state });
 const preview = mountInitialPreview(initial.document.preset);
 let active = true;
 let mounted = false;

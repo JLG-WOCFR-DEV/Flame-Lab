@@ -167,11 +167,11 @@ try {
   // User tier edit persists. Remove the query so reload tests autosave alone.
   await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption('M'); await ready();
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('flame-core:scene:v1')).tier), 'M');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem(`flame-studio:scene:v1:preset:${window.__FLAME_CORE__.presetId}`)).document.tier), 'M');
   await page.evaluate(() => history.replaceState(null, '', '/'));
   await page.reload(); await ready();
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
-  await page.evaluate(() => localStorage.removeItem('flame-core:scene:v1'));
+  await page.evaluate(() => localStorage.removeItem(`flame-studio:scene:v1:preset:${window.__FLAME_CORE__.presetId}`));
   await page.goto(new URL('?tier=M', base).href); await ready();
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
   const linked = createSceneDocument('torche', 'M');

@@ -12,10 +12,11 @@ import { createSceneSession } from '../src/app/scenes/session.ts';
 import { applyStudioScene } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { readStudioScene } from '../src/app/sceneState.ts';
+import { createSceneSaves } from '../src/app/sceneSaves.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { getPreset, PRESETS, presetSupportsPaddle } from '../src/core/presets.ts';
 import { voxelizeObstacles } from '../src/core/obstacles/voxelize.ts';
-import { createSceneDocument, createShareUrl, saveAutosave, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
+import { AUTOSAVE_KEY, createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
 
 const base = 'http://localhost:5213/next.html';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -110,17 +111,20 @@ if (process.argv.includes('--browser')) {
     const evaluate = (source, node, context) => runInNewContext(`(${source.code.slice(node.start, node.end)})`, context);
 
     for (const scene of STUDIO_SCENES) for (const variant of ['immediate', 'shared', 'blocked-storage']) {
-      let saved = serializeSceneDocument(createSceneDocument('torche', 'L'));
-      const storage = { getItem: () => saved, setItem: (_key, value) => {
-        if (variant === 'blocked-storage') throw new Error('quota');
-        saved = value;
-      } };
+      const oldAutosave = serializeSceneDocument(createSceneDocument('torche', 'L'));
+      const storage = {
+        getItem(key) {
+          if (variant === 'blocked-storage' && key !== AUTOSAVE_KEY) throw new Error('blocked');
+          return key === AUTOSAVE_KEY ? oldAutosave : null;
+        },
+        setItem() { assert.fail('Leaving a decor without an edit must not write to storage'); },
+      };
       const url = studioSceneUrl(`${base}?unrelated=keep`, scene, scene.preset, 'S');
       const admitted = admitStudioScene(url, readStudioScene(url, storage).document);
       let address = new URL(variant === 'shared' ? createShareUrl({ ...admitted.document,
         flow: { buoyancy: 2 }, render: { lightSteps: 8 }, camera: { ...scene.camera, fov: 42 } }, url) : url);
       const expected = admitStudioScene(address.href, readStudioScene(address.href, storage).document).document;
-      assert.equal(readStudioScene(base, storage).document.preset, 'torche', 'scene has not autosaved yet');
+      assert.equal(storage.getItem(AUTOSAVE_KEY), oldAutosave, 'the legacy save is untouched');
       const core = Object.assign(fakeCore(), {
         presetId: scene.preset, gridTier: 'S', warmups: 0,
         start() {}, stop() {}, dispose() {}, async warmup() { this.warmups++; }, setToolInput() {},
@@ -136,18 +140,17 @@ if (process.argv.includes('--browser')) {
       const navigations = [];
       const context = {
         applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, getPreset, presetSupportsPaddle,
-        displacedScenesRef: { current: new Map() }, displacedRestoreRef: { current: null },
-        loadDisplacedScene: () => null, saveDisplacedScene() {},
+        saves: createSceneSaves(storage),
         simplePreviewRef: { current: null },
         validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
-        saveAutosave: (document) => saveAutosave(document, storage),
+        serializeSceneDocument: (document) => serializeSceneDocument(structuredClone(document)),
         documentRef: { current: expected }, studioSceneRef: { current: scene },
         hostRef: { current: host }, decorRef: { current: session }, decorReadyRef: { current: true },
         cameraWatchRef: { current: { flush() { flushes++; }, cancel() {} } },
         preparingRef: { current: false }, presetId: expected.preset, tier: expected.tier, phase: 'ready',
         setPreparationPreset() {}, setPhase() {}, setHud() {}, setPaddleActive() {}, setPaddleNotice() {}, setError(failure) { assert.fail(failure); },
         setSceneDocument(document) { context.presetId = document.preset; context.tier = document.tier; },
-        setNotice(message) { context.notice = message; },
+        setSaveNotice(message) { context.notice = message; },
         history: { replaceState(_state, _title, url) { address = new URL(url, address); } },
         location: { get href() { return address.href; }, get search() { return address.search; },
           get pathname() { return address.pathname; }, get hash() { return address.hash; },
@@ -191,8 +194,9 @@ if (process.argv.includes('--browser')) {
         assert.equal(recipeButton().props['aria-pressed'], true);
         recipeButton().props.onClick();
         assert.equal(core.warmups, 1, 'reselecting a plain recipe remains a no-op');
-        if (variant === 'blocked-storage') assert.match(context.notice, /Sauvegarde locale impossible/);
-        else assert.deepEqual(readStudioScene(address.href, storage).document, expected, 'reload also restores the selected recipe');
+        if (variant === 'blocked-storage') assert.match(context.notice, /Lecture de la sauvegarde locale impossible/);
+        else assert.deepEqual(readStudioScene(address.href, storage).document, createSceneDocument(scene.preset, expected.tier),
+          'reload opens the plain recipe without writing the departed decor into it');
       } finally {
         session.dispose(); host.dispose(); await host.settled;
       }

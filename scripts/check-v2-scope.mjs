@@ -84,12 +84,14 @@ function closure(roots, { tooling = false } = {}) {
   for (const path of roots) visit(path);
   if (seen.has(resolve(root, 'src/app/preparationPreview.ts'))) {
     const preview = readFileSync(resolve(root, 'src/app/preparationPreview.ts'), 'utf8');
-    assert.ok(preview.includes('effect-library/${PREVIEW_ATLAS[id]}-atlas.webp'), 'Template des aperçus modifié : adapter le parcours');
+    assert.ok(preview.includes('effect-library/${atlas}-atlas.webp'), 'Template des aperçus modifié : adapter le parcours');
     const table = preview.match(/export const PREVIEW_ATLAS[^=]*= \{([\s\S]*?)\};/)?.[1];
     assert.ok(table, 'Table des aperçus littérale requise');
     const names = [...table.matchAll(/\w+:\s*'([a-z-]+)'/g)].map((m) => m[1]);
-    assert.equal(names.length, 6, 'Les six recettes doivent avoir un aperçu');
-    for (const name of new Set(names)) publicAsset(`public/effect-library/${name}-atlas.webp`);
+    const scenes = preview.match(/export const PREVIEW_SCENE_ATLAS = \{([\s\S]*?)\};/)?.[1];
+    assert.ok(scenes, 'Table des aperçus de scènes littérale requise');
+    const sceneNames = [...scenes.matchAll(/atlas:\s*'([a-z-]+)'/g)].map((m) => m[1]);
+    for (const name of new Set([...names, ...sceneNames])) publicAsset(`public/effect-library/${name}-atlas.webp`);
   }
   return { files: [...seen].map((p) => relative(root, p)).sort(), public: [...publicFiles].sort(), packages: [...packages].sort() };
 }

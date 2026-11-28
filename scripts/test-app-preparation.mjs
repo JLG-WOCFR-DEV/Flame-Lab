@@ -1,6 +1,8 @@
 // C15: preview lifecycle/races using CPU DOM doubles, not browser/pixel evidence.
 import assert from 'node:assert/strict';
-import { createPreparationPreview, PREVIEW_ATLAS, previewKeyframes } from '../src/app/preparationPreview.ts';
+import { createPreparationPreview, PREVIEW_ATLAS, PREVIEW_SCENE_ATLAS, previewKeyframes } from '../src/app/preparationPreview.ts';
+import { STUDIO_SCENES } from '../src/app/scenes/catalogue.ts';
+import { PRESETS } from '../src/core/presets.ts';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
@@ -34,13 +36,24 @@ const element = (tag) => ({
 globalThis.document = Object.assign(new EventTarget(), { hidden: false, createElement: element });
 const parent = element('div');
 const sidecar = JSON.parse(await readFile(new URL('./fixtures/preparation-atlases.json', import.meta.url), 'utf8'));
-for (const id of Object.values(PREVIEW_ATLAS)) {
-  const atlas = sidecar.entries.find((e) => e.id === id);
-  assert.deepEqual([atlas?.columns, atlas?.rows, atlas?.frameCount, atlas?.fps, atlas?.dimensions], [8, 6, 48, 16, [3072, 2304]]);
+assert.equal(sidecar.method, 'flame-core-tsl-studio-capture-v1');
+assert.deepEqual(Object.keys(PREVIEW_ATLAS).sort(), PRESETS.map(({ id }) => id).sort());
+assert.deepEqual(Object.keys(PREVIEW_SCENE_ATLAS).sort(), STUDIO_SCENES.map(({ id }) => id).sort());
+for (const { id, preset } of STUDIO_SCENES) assert.equal(PREVIEW_SCENE_ATLAS[id].preset, preset);
+const atlases = [...Object.values(PREVIEW_ATLAS), ...Object.values(PREVIEW_SCENE_ATLAS).map(({ atlas }) => atlas)];
+assert.deepEqual(sidecar.entries.map(({ id }) => id).sort(), atlases.sort());
+for (const atlas of sidecar.entries) {
+  assert.deepEqual([atlas.columns, atlas.rows, atlas.tileSize, atlas.frameCount, atlas.fps, atlas.dimensions], [8, 6, 384, 48, 16, [3072, 2304]]);
+  assert.deepEqual(atlas.card.dimensions, [480, 160]);
+  assert.equal(atlas.src, `/effect-library/${atlas.id}-atlas.webp`);
+  assert.equal(atlas.card.src, `/effect-library/${atlas.id}-card.webp`);
   // The shipped files must be the ones whose provenance is recorded.
   for (const asset of [atlas, atlas.card]) {
     const bytes = await readFile(new URL(`../public${asset.src}`, import.meta.url));
     assert.deepEqual([bytes.length, createHash('sha256').update(bytes).digest('hex')], [asset.byteLength, asset.sha256], `${asset.src}: différent du manifeste`);
+    // cwebp produces opaque, lossy WebP. Verify the dimensions in its VP8 header.
+    assert.equal(bytes.toString('ascii', 8, 16), 'WEBPVP8 ');
+    assert.deepEqual([bytes.readUInt16LE(26) & 0x3fff, bytes.readUInt16LE(28) & 0x3fff], asset.dimensions, asset.src);
   }
 }
 const keyframes = previewKeyframes();
@@ -95,15 +108,17 @@ decodes.at(-1).resolve(); await tick(); paint(); paint();
 assert.equal(animations.at(-1).playState, 'paused');
 reduced.hide(); assert.equal(reduced.element.dataset.state, 'hidden', 'reduced motion skips the fade');
 reduced.dispose();
-// C52: the cabin has no generated preview yet; preparation shows none and never waits for one.
-assert.equal(PREVIEW_ATLAS.cabane, undefined);
-const decodesBefore = decodes.length;
 const cabin = createPreparationPreview(parent, 'cabane');
-assert.equal(cabin.element.dataset.state, 'unavailable');
-assert.equal(decodes.length, decodesBefore, 'no image request without an atlas');
+assert.equal(cabin.element.children[0].children[0].src, '/effect-library/cabane-atlas.webp');
+decodes.at(-1).resolve(); await tick(); paint(); paint();
 await cabin.painted;
-cabin.show('bois'); assert.equal(cabin.element.dataset.state, 'loading', 'a later recipe with an atlas still loads');
-cabin.show('cabane'); decodes.at(-1).resolve(); await tick(); paint(); paint();
-assert.equal(cabin.element.dataset.state, 'unavailable', 'a stale atlas decode cannot reveal the cabin');
+assert.equal(cabin.element.dataset.state, 'visible');
 cabin.dispose();
-console.log('[app:preparation] PASS · atlas contract, 48 frames, decode/two-rAF, reduced motion, visibility, stale decode/fade, missing image, recipe without preview and idempotent disposal (CPU doubles).');
+const scene = createPreparationPreview(parent, 'bois', true, 'piece');
+const sceneImage = scene.element.children[0].children[0];
+assert.equal(sceneImage.src, '/effect-library/scene-piece-atlas.webp');
+assert.equal(scene.element.children[1].textContent, 'Capture du studio · préparation…');
+scene.show('bois');
+assert.equal(sceneImage.src, '/effect-library/bois-atlas.webp', 'a recipe change uses its own atlas');
+scene.dispose();
+console.log('[app:preparation] PASS · 12 cartes et atlas, dimensions, empreintes, démarrage d’un décor et cycle de vie (doubles DOM CPU).');

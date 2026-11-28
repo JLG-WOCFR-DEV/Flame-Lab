@@ -10,6 +10,7 @@
     "dev": "vite",
     "dev:core": "npm run dev -- --open /core.html",
     "perf:studio": "node scripts/refonte/studio-campaign.mjs",
+    "perf:studio:profiles": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/studio-profile-campaign.mjs",
     "perf:studio:check": "node scripts/refonte/test-studio.mjs",
     "perf:studio:startup:build": "node scripts/refonte/startup-build.mjs",
     "perf:studio:startup": "node scripts/refonte/startup-campaign.mjs",

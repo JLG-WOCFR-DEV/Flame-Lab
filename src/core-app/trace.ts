@@ -28,7 +28,8 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
   if (query.get('trace') !== '1') throw new Error('Diagnostic réservé à trace=1.');
   if (core.engineId !== 'tsl' && core.engineId !== 'wasm') throw new Error('Moteur du banc non identifié.');
   const seams = core as unknown as BenchSeams, canvas = seams.canvas;
-  const raySteps = number(query, 'traceRaySteps', core.renderParams.raySteps, 48, 128);
+  // C83: up to 256 steps (Ultra marches 192), held only with traceFreeze=1 (below).
+  const raySteps = number(query, 'traceRaySteps', core.renderParams.raySteps, 48, 256);
   const renderScale = number(query, 'traceRenderScale', core.renderParams.renderScale, 0.5, 1);
   const maxSubsteps = number(query, 'traceMaxSubsteps', 2, 1, 2);
   const dpr = number(query, 'traceDpr', Math.min(window.devicePixelRatio || 1, 1.5), 0.5, 2);
@@ -69,6 +70,9 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
     let state = { ...core.quality, ...held, ceiling: held };
     Object.defineProperty(core, 'qualityState', { configurable: true, enumerable: true, get: () => state,
       set: (next: QualityState) => { state = { ...next, ...held, ceiling: held }; } });
+    // C83: setRenderParams() rebuilds the governor with its default 128-step ceiling; once held,
+    // the same call keeps the requested budget (192 for Ultra) instead of clamping it.
+    if (raySteps > 128) core.setRenderParams({ raySteps, renderScale });
   }
   const unsubscribe = core.onMetrics(m => { metadata = { substeps: m.substeps, simulationTime: m.simulationTime }; });
   seams.frame = function (rafMs) {

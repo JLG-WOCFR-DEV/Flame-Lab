@@ -17,10 +17,12 @@ const report = { commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 
 const release = await acquireCampaignLock('Profils du studio');
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: false, args: [
+  browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADLESS === '1', // C83: FLAME_HEADLESS=1, no window
+    args: [
     '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900',
   ] });
   report.browser = browser.version();
+  report.headless = process.env.FLAME_HEADLESS === '1';
   for (const preset of ['bois', 'brasier']) for (const profile of RENDER_PROFILE_IDS) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
     try {

@@ -119,7 +119,7 @@ async function main() {
       if (!healthy) await delay(500);
     }
     assert.ok(healthy, 'Serveur Portly non sain.');
-    browser = await chromium.launch({ channel: 'chrome', headless: false,
+    browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADLESS === '1', // C83: FLAME_HEADLESS=1, no window
       args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
     report.browser = browser.version();
     // One page load per recipe, per distinct bench quality and per distinct simulation patch.

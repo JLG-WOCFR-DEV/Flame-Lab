@@ -163,7 +163,7 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
     assert.ok(report.server?.healthy, 'Serveur Portly non sain.');
     assert.equal((await fetch(`http://127.0.0.1:${port}/core.html`)).status, 200);
     report.serverLogs = command('portly', ['logs', SERVER, '--tail', '20', '--json']);
-    browser = await chromium.launch({ channel: 'chrome', headless: false,
+    browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADLESS === '1', // C83: FLAME_HEADLESS=1, no window
       args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
     report.browser = browser.version();
     for (let round = 1; round <= rounds; round++) for (const id of ids) {

@@ -165,17 +165,27 @@ async function transport() {
       // Three full cells in the fluid interior, velocities (+1, 0, −1) toward the middle.
       // RGBA16F encodings of ±1 are exact. The test-only pass stops before reaction.
       const packet = new Uint16Array([0x3c00, 0, 0, 0x3c00, 0, 0, 0, 0x3c00, 0xbc00, 0, 0, 0x3c00]);
-      backend.device.queue.writeTexture({ texture: backend.get(solver.velocity).texture, origin: [x - 1, y, z] },
-        packet, {}, [3, 1, 1]);
       solver.uniforms.dt.value = 1 / 60;
-      core.renderer.compute(solver.oxygenGraphs().advectScalars);
-      const raw = await backend.copyTextureToBuffer(solver.scalB, x - 1, y, 3, 1, z);
-      const values = new Float16Array(raw.buffer, raw.byteOffset, 12);
-      return { before: [1, 1, 1], after: [values[3], values[7], values[11]] };
+      const run = async (centreBits) => {
+        packet[7] = centreBits;
+        backend.device.queue.writeTexture({ texture: backend.get(solver.velocity).texture, origin: [x - 1, y, z] },
+          packet, {}, [3, 1, 1]);
+        core.renderer.compute(solver.oxygenGraphs().advectScalars);
+        const raw = await backend.copyTextureToBuffer(solver.scalB, x - 1, y, 3, 1, z);
+        const values = new Float16Array(raw.buffer, raw.byteOffset, 12);
+        return [values[3], values[7], values[11]];
+      };
+      return { full: await run(0x3c00), half: await run(0x3800), h: solver.grid.cellSize };
     });
     console.log('transport', report.transport);
     assert.deepEqual(errors, []);
-    assert.deepEqual(report.transport.after, report.transport.before, 'passive saturated packet conserves its deficit');
+    assert.deepEqual(report.transport.full, [1, 1, 1], 'passive saturated packet conserves its deficit');
+    // At k=0, each full donor sends min(face Courant, free capacity / 6).
+    const transfer = Math.min(0.5 / (60 * report.transport.h), 0.5 / 6);
+    const expected = [1 - transfer, 0.5 + 2 * transfer, 1 - transfer];
+    for (const [i, value] of report.transport.half.entries()) {
+      assert.ok(Math.abs(value - expected[i]) <= 2 ** -11, 'nonzero transfer within one local RGBA16F spacing');
+    }
   } finally { await context.close(); }
 }
 

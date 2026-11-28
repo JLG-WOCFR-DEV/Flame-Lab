@@ -19,6 +19,13 @@ export function createPaddleMesh(halfSize: Vec3, handleMaterial = new THREE.Mesh
   return paddle;
 }
 
+export interface PaddlePose {
+  readonly center: Vec3;
+  readonly angle: number;
+  readonly target: Vec3;
+  readonly targetAngle: number;
+}
+
 /** The CPU pose is shared by the scene mesh and C74's analytic wall at each fixed step. */
 export class ScenePaddle {
   readonly mesh: ReturnType<typeof createPaddleMesh>;
@@ -26,7 +33,7 @@ export class ScenePaddle {
   private readonly cellSize: number;
   readonly depthLimit: number;
 
-  constructor(grid: GridSpec) {
+  constructor(grid: GridSpec, pose?: PaddlePose) {
     this.cellSize = grid.cellSize;
     const [width, height, depth] = grid.worldSize;
     // Scale C74 to the studio's differently sized domains, including Bougie.
@@ -38,13 +45,19 @@ export class ScenePaddle {
     const x = width / 2 - radius, z = depth / 2 - halfSize[2];
     this.depthLimit = z;
     this.motion.limits = { min: [-x, Math.max(radius, height * 0.24), -z], max: [x, height - radius, z] };
-    this.setTarget([x * 0.58, height * 0.32, 0], 0);
+    this.setTarget(pose?.center ?? [x * 0.58, height * 0.32, 0], pose?.angle ?? 0);
     this.motion.center = [...this.motion.target];
+    this.motion.angle = this.motion.targetAngle;
+    if (pose) this.setTarget(pose.target, pose.targetAngle);
     this.mesh = createPaddleMesh(halfSize);
     this.syncMesh();
   }
 
   get body() { return this.motion; }
+  get pose(): PaddlePose {
+    return { center: [...this.motion.center], angle: this.motion.angle,
+      target: [...this.motion.target], targetAngle: this.motion.targetAngle };
+  }
   get target(): Vec3 { return this.motion.target; }
   get targetAngle(): number { return this.motion.targetAngle; }
 

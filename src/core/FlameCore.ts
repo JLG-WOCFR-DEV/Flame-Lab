@@ -19,7 +19,7 @@ import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/so
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
 import { getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
-import { ScenePaddle } from './ScenePaddle.ts';
+import { ScenePaddle, type PaddlePose } from './ScenePaddle.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
@@ -477,12 +477,12 @@ export class FlameCore implements FlameEngine {
 
   get paddle(): FlameEngine['paddle'] { return this.scenePaddle; }
 
-  configurePaddle(id: PresetId, tier: GridTier, enabled: boolean): void {
+  configurePaddle(id: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
     const preset = getPreset(id);
     if (enabled && !presetSupportsPaddle(preset)) throw new Error('Choisir une recette compatible avec la palette.');
     this.tier = tier;
-    this.build(preset, id !== this.presetId, enabled);
+    this.build(preset, id !== this.presetId, enabled, pose);
   }
 
   resetSimulation(): void {
@@ -753,7 +753,7 @@ export class FlameCore implements FlameEngine {
   // Internals
   // ---------------------------------------------------------------------------
 
-  private build(preset: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(preset)): void {
+  private build(preset: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(preset), paddlePose?: PaddlePose): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
     const grid = createGridSpec(this.tier, preset.worldHeight, preset.aspect);
     // C62: an invalid score throws here, before anything is released or allocated.
@@ -780,7 +780,7 @@ export class FlameCore implements FlameEngine {
     const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
     this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse, movingObstacle: paddleEnabled });
     if (paddleEnabled) {
-      this.scenePaddle = new ScenePaddle(grid);
+      this.scenePaddle = new ScenePaddle(grid, paddlePose);
       this.scene.add(this.scenePaddle.mesh);
       this.solver.setMovingObstacle(this.scenePaddle.body);
     }

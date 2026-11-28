@@ -6,6 +6,8 @@ import { parseAst } from 'rolldown/parseAst';
 import { applyStudioScene, initialStudioProfile, saveStudioProfile, studioEngineForProfile, studioRenderOverrides } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { createSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
+import { ScenePaddle } from '../src/core/ScenePaddle.ts';
+import { createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { getPreset, presetSupportsPaddle } from '../src/core/presets.ts';
 
 const deferred = () => {
@@ -241,6 +243,52 @@ assert.equal(await invoke(callbacks.get('rebuild'), 'bois', 'M'), true);
 assert.equal(studioCore.isRunning, true, 'decor loading also resumes a previously running core');
 studioCore.emitMetrics();
 assert.equal(context.phase, 'ready');
+// Exercise the real recipe and palette callbacks on a stopped/rebuilt CPU core.
+Object.assign(context, {
+  AbortController, setTool() {}, setToolNotice() {}, setGrimoireOpen() {},
+  setPaddleNotice(value) { context.paddleNotice = value; },
+  changePaddle: (...args) => invoke(callbacks.get('changePaddle'), ...args),
+});
+Object.assign(studioCore, {
+  presetId: 'bois',
+  setPreset(id) { this.presetId = id; },
+  configurePaddle(id, tier, enabled, pose) {
+    this.presetId = id; this.gridTier = tier;
+    this.paddle?.dispose();
+    const preset = getPreset(id);
+    this.paddle = enabled ? new ScenePaddle(createGridSpec(tier, preset.worldHeight, preset.aspect), pose) : null;
+  },
+});
+{
+  assert.equal(await context.rebuildDocument(createSceneDocument('bois', 'M')), true);
+  studioCore.emitMetrics();
+  assert.equal(await context.changePaddle(true), true);
+  studioCore.emitMetrics();
+  studioCore.paddle.setTarget([0, 0.6, 0.12], Math.PI / 6);
+  for (let i = 0; i < 60; i++) studioCore.paddle.step(1 / 60);
+  studioCore.paddle.setTarget([0.1, 0.7, 0.16], Math.PI / 4);
+  const snapshot = (paddle) => [paddle.mesh.position.toArray(), paddle.mesh.rotation.z, paddle.target, paddle.targetAngle];
+  const expected = structuredClone(snapshot(studioCore.paddle));
+  const warmup = studioCore.warmup;
+  const gate = deferred();
+  let atWarmup;
+  studioCore.warmup = () => {
+    if (!studioCore.paddle) return gate.promise;
+    atWarmup = snapshot(studioCore.paddle);
+    return warmup();
+  };
+  const removal = context.changePaddle(false);
+  assert.equal(studioCore.paddle, null);
+  invoke(callbacks.get('togglePaddle'));
+  gate.resolve();
+  assert.equal(await removal, false);
+  studioCore.warmup = warmup;
+  studioCore.emitMetrics();
+  assert.equal(context.paddleActive, true);
+  assert.deepEqual(atWarmup, expected, 'pose and destination are restored before the first warmup step');
+  assert.equal(await context.changePaddle(false), true);
+  studioCore.emitMetrics();
+}
 // Exercise the global keyboard handler with the same eligibility gate as the other shortcuts.
 const keyboardEffect = hook.body.body.map((node) => node.expression)
     .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('const shortcut =')).arguments[0];

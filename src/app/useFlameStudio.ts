@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PaddlePose } from '../core/ScenePaddle.ts';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { getPreset, presetSupportsPaddle, type PresetId } from '../core/presets.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
@@ -249,6 +250,7 @@ export function useFlameStudio() {
     const document = validateSceneDocument(next);
     const previous = documentRef.current;
     const previousPaddle = Boolean(host.current.paddle);
+    const previousPaddlePose = cancel ? host.current.paddle?.pose : undefined;
     const previousScene = studioSceneRef.current;
     const scene = retainDecor && previousScene?.preset === document.preset ? previousScene : null;
     const wantPaddle = paddle ?? previousPaddle;
@@ -262,9 +264,9 @@ export function useFlameStudio() {
     decorReadyRef.current = false;
     decor.clear();
     host.current.setToolInput(null);
-    const prepare = async (target: SceneDocument, newScene: typeof scene, withPaddle: boolean, signal?: AbortSignal) => {
+    const prepare = async (target: SceneDocument, newScene: typeof scene, withPaddle: boolean, signal?: AbortSignal, pose?: PaddlePose) => {
       const built = await host.rebuild((core) => {
-        if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle);
+        if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle, pose);
         else {
           if (target.preset !== core.presetId || target.tier === core.gridTier) core.setPreset(target.preset);
           if (target.tier !== core.gridTier) core.setTier(target.tier);
@@ -282,7 +284,7 @@ export function useFlameStudio() {
       if (!host.current || hostRef.current !== host) return false;
       if (cancel?.aborted) {
         setPreparationPreset(previous.preset);
-        core = await prepare(previous, previousScene, previousPaddle);
+        core = await prepare(previous, previousScene, previousPaddle, undefined, previousPaddlePose);
         if (!core) return false;
       } else if (core) {
         studioSceneRef.current = scene;

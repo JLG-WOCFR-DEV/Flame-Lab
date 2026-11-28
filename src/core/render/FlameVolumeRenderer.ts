@@ -763,8 +763,12 @@ export class FlameVolumeRenderer {
         const uvw = position.sub(u.boxMin).div(u.boxSize);
         const warped = uvw.toVar();
         If(u.detailOctaves.greaterThan(0.5), () => {
-          const drift = vec3(u.detailWind.x, u.detailRise.add(u.detailWind.y), u.detailWind.z).mul(u.time).mul(u.detailScale).negate();
-          const detailCoord = position.mul(u.detailScale).add(drift);
+          // Keep the original vertical scroll and its rounding on windless recipes.
+          const detailCoord = position.mul(u.detailScale)
+            .add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)).toVar();
+          If(dot(u.detailWind, u.detailWind).greaterThan(0), () => {
+            detailCoord.subAssign(u.detailWind.mul(u.time).mul(u.detailScale));
+          });
           const detail = texture3D(solver.noise, detailCoord, 0).xyz.sub(0.5).toVar();
           If(u.detailOctaves.greaterThan(1.5), () => {
             const hiCoord = detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(0.37, 0.19, 0.73));

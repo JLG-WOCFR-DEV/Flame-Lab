@@ -18,10 +18,10 @@ import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { admitStudioScene, studioSceneEditState, studioSceneUrl } from './scenes/catalogue.ts';
 import { createSceneSession } from './scenes/session.ts';
-import { detectStartupTier, saveStartupTier } from './startupTier.ts';
+import { detectStartupTier, saveStartupTier, startupRenderProfile } from './startupTier.ts';
 
 import type { RenderProfileId } from '../core/renderProfiles.ts';
-import { applyStudioScene, initialStudioProfile, requestedStudioEngine, saveStudioProfile, studioRenderOverrides } from './studioProfiles.ts';
+import { applyStudioScene, canDetectStudioProfile, initialStudioProfile, requestedStudioEngine, saveStudioProfile, studioRenderOverrides } from './studioProfiles.ts';
 import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
@@ -118,6 +118,12 @@ export function useFlameStudio() {
           signal.throwIfAborted();
           startupTierPending.current = false;
           // Separate marker rather than an autosave: an unedited first visit stays a default scene.
+          if (canDetectStudioProfile(requestedStudioEngine(documentRef.current.preset), new URL(location.href))) {
+            const detected = startupRenderProfile(startupTier, 'gpu' in navigator);
+            profileRef.current = detected;
+            setProfile(detected);
+            saveStudioProfile(detected, location.href);
+          }
           saveStartupTier(startupTier);
           commitDocument({ ...documentRef.current, tier: startupTier }, false);
         }

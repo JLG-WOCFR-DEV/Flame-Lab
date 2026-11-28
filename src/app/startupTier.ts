@@ -44,6 +44,11 @@ export function chooseStartupTier(signals: StartupSignals = {}): Extract<GridTie
     || signals.coarsePointer === true || smallScreen ? 'S' : 'M';
 }
 
+/** A light TSL profile keeps the studio’s WebGPU error and manual approximate option accessible. */
+export function startupRenderProfile(tier: 'S' | 'M', hasWebGpu: boolean): 'fluid' | 'balanced' {
+  return tier === 'S' || !hasWebGpu ? 'fluid' : 'balanced';
+}
+
 /** Metadata only: no device, renderer, GPU allocation or field readback. */
 export async function detectStartupTier(signal: AbortSignal): Promise<'S' | 'M'> {
   signal.throwIfAborted();

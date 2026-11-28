@@ -11,14 +11,24 @@ export function requestedStudioEngine(preset: string) {
   return selectEngine(location.search, import.meta.env?.DEV, () => localStorage.getItem(ENGINE_PREFERENCE), preset);
 }
 
+function storedStudioProfile(): RenderProfileId | null {
+  try {
+    const saved = localStorage.getItem(PROFILE_KEY);
+    return isRenderProfileId(saved) ? saved : null;
+  } catch { return null; }
+}
+
+/** Only an unpinned first visit with the default engine can acquire a profile preference. */
+export function canDetectStudioProfile(engine: EngineId, url: URL): boolean {
+  return engine === 'tsl' && !url.search && !url.hash && storedStudioProfile() === null;
+}
+
 export function initialStudioProfile(engine: EngineId, search: string): RenderProfileId {
   const pinned = new URLSearchParams(search).has('engine');
   if (pinned && engine === 'approx') return 'approx';
   if (pinned && engine === 'wasm') return 'balanced';
-  try {
-    const saved = localStorage.getItem(PROFILE_KEY);
-    if (isRenderProfileId(saved) && !(pinned && saved === 'approx')) return saved;
-  } catch { /* Storage may be unavailable. */ }
+  const saved = storedStudioProfile();
+  if (saved && !(pinned && saved === 'approx')) return saved;
   return engine === 'approx' ? 'approx' : 'balanced';
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseStartupTier, detectStartupTier, loadStartupTier, saveStartupTier, STARTUP_TIER_KEY } from '../src/app/startupTier.ts';
+import { chooseStartupTier, detectStartupTier, loadStartupTier, saveStartupTier, startupRenderProfile, STARTUP_TIER_KEY } from '../src/app/startupTier.ts';
+import { canDetectStudioProfile, saveStudioProfile } from '../src/app/studioProfiles.ts';
 import { readStudioScene } from '../src/app/startupScene.ts';
 import { createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
 
@@ -105,5 +106,28 @@ test('metadata detection: no device, absent/rejected/slow adapter, cancellation'
   } finally {
     if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator); else delete globalThis.navigator;
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow); else delete globalThis.window;
+  }
+});
+
+test('render profile uses the same first-visit probe, with precedence for explicit settings', (t) => {
+  for (const [name, signals, tier] of cases) {
+    assert.equal(startupRenderProfile(chooseStartupTier(signals), true), tier === 'S' ? 'fluid' : 'balanced', name);
+  }
+  assert.equal(startupRenderProfile('M', false), 'fluid', 'keep the normal WebGPU error path');
+  const values = new Map();
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value),
+  } });
+  t.after(() => { if (old) Object.defineProperty(globalThis, 'localStorage', old); else delete globalThis.localStorage; });
+  const base = new URL('http://localhost/');
+  assert.equal(canDetectStudioProfile('tsl', base), true);
+  for (const suffix of ['?preset=bois', '?engine=tsl', '?tier=S', '?scene=test', '#flame-core-v1=test']) {
+    assert.equal(canDetectStudioProfile('tsl', new URL(suffix, base)), false);
+  }
+  for (const engine of ['approx', 'wasm']) assert.equal(canDetectStudioProfile(engine, base), false);
+  for (const id of ['approx', 'fluid', 'balanced', 'detailed', 'ultra']) {
+    saveStudioProfile(id, base.href);
+    assert.equal(canDetectStudioProfile('tsl', base), false);
   }
 });

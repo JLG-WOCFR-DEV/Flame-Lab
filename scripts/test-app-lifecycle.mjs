@@ -119,6 +119,8 @@ const savedStartupTiers = [];
 const context = {
   createCoreHost, createSceneDocument, applyStudioScene, studioRenderOverrides, saveStudioProfile,
   profileRef: { current: 'balanced' }, setProfile() {},
+  canDetectStudioProfile: () => true, requestedStudioEngine: () => 'tsl',
+  startupRenderProfile: () => 'fluid', navigator: { gpu: {} }, URL,
   detectStartupTier: async () => { startupSelections++; return 'S'; },
   saveStartupTier: (tier) => { savedStartupTiers.push(tier); },
   // Normalise VM-realm object prototypes before the strict document validator.
@@ -173,6 +175,7 @@ let studioCore = instances.at(-1);
 assert.equal(context.documentRef.current.tier, 'S', 'first-visit tier chosen before creating the core');
 assert.equal(startupSelections, 1);
 assert.deepEqual(savedStartupTiers, ['S'], 'first-visit choice recorded apart from the autosave');
+assert.equal(studioCore.renderProfile, 'fluid', 'use the detected render profile before engine creation');
 assert.equal(studioCore.isRunning, true, 'initial startup runs by default');
 assert.equal(studioCore.isPaused, false);
 studioCore.emitMetrics(0.1);
@@ -256,11 +259,11 @@ const storage = new Map();
 globalThis.localStorage = { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) };
 events.length = 0;
 const sceneBefore = context.documentRef.current;
-for (const profile of ['fluid', 'detailed', 'ultra', 'balanced']) {
+for (const profile of ['balanced', 'fluid', 'detailed', 'ultra', 'balanced']) {
   selectProfile(profile);
   assert.equal(initialStudioProfile('tsl', ''), profile);
 }
-assert.deepEqual(events, ['profile:fluid', 'profile:detailed', 'profile:ultra', 'profile:balanced']);
+assert.deepEqual(events, ['profile:balanced', 'profile:fluid', 'profile:detailed', 'profile:ultra', 'profile:balanced']);
 assert.equal(context.coreRef.current, studioCore);
 assert.equal(context.documentRef.current, sceneBefore);
 assert.equal(initialStudioProfile('approx', '?engine=approx'), 'approx');

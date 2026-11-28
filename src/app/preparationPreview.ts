@@ -28,7 +28,7 @@ export interface PreparationPreview {
   readonly element: HTMLDivElement;
   /** Decoded image and two rAF: one opportunity to paint before GPU work. */
   readonly painted: Promise<void>;
-  show(preset: PresetId): void;
+  show(preset: PresetId, sceneId?: string | null): void;
   hide(): void;
   freeze(): void;
   dispose(): void;
@@ -90,6 +90,7 @@ export function createPreparationPreview(parent: HTMLElement, preset: PresetId, 
     element.style.visibility = 'visible';
     element.dataset.state = 'loading';
     element.dataset.preset = id;
+    element.dataset.sceneId = sceneId ?? '';
     sprite.style.visibility = 'hidden';
     const scene = sceneId && Object.hasOwn(PREVIEW_SCENE_ATLAS, sceneId)
       ? PREVIEW_SCENE_ATLAS[sceneId as keyof typeof PREVIEW_SCENE_ATLAS] : null;
@@ -171,13 +172,13 @@ export function mountInitialPreview(preset: PresetId): PreparationPreview {
   return initialPreview;
 }
 
-export function adoptInitialPreview(parent: HTMLElement, preset: PresetId): PreparationPreview {
+export function adoptInitialPreview(parent: HTMLElement, preset: PresetId, sceneId: string | null): PreparationPreview {
   const preview = initialPreview;
   initialPreview = undefined;
-  if (!preview) return createPreparationPreview(parent, preset, false, new URLSearchParams(location.search).get('scene'));
+  if (!preview) return createPreparationPreview(parent, preset, false, sceneId);
   parent.append(preview.element);
   preview.element.querySelector('.preparation-preview__caption')?.remove();
-  if (preview.element.dataset.preset !== preset) preview.show(preset);
+  if (preview.element.dataset.preset !== preset || preview.element.dataset.sceneId !== (sceneId ?? '')) preview.show(preset, sceneId);
   return preview;
 }
 

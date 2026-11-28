@@ -45,6 +45,10 @@ assert.deepEqual(sidecar.entries.map(({ id }) => id).sort(), atlases.sort());
 for (const atlas of sidecar.entries) {
   assert.deepEqual([atlas.columns, atlas.rows, atlas.tileSize, atlas.frameCount, atlas.fps, atlas.dimensions], [8, 6, 384, 48, 16, [3072, 2304]]);
   assert.deepEqual(atlas.card.dimensions, [480, 160]);
+  const [x, y, width, height = width / 3] = atlas.cardCrop;
+  assert.ok(width > 0 && height >= width / 3
+    && x - width / 2 >= 0 && x + width / 2 <= 1
+    && y - height / 2 >= 0 && y + height / 2 <= 1, `${atlas.id}: recadrage dans l’image source`);
   assert.equal(atlas.src, `/effect-library/${atlas.id}-atlas.webp`);
   assert.equal(atlas.card.src, `/effect-library/${atlas.id}-card.webp`);
   // The shipped files must be the ones whose provenance is recorded.
@@ -114,11 +118,18 @@ decodes.at(-1).resolve(); await tick(); paint(); paint();
 await cabin.painted;
 assert.equal(cabin.element.dataset.state, 'visible');
 cabin.dispose();
-const scene = createPreparationPreview(parent, 'bois', true, 'piece');
-const sceneImage = scene.element.children[0].children[0];
-assert.equal(sceneImage.src, '/effect-library/scene-piece-atlas.webp');
-assert.equal(scene.element.children[1].textContent, 'Capture du studio · préparation…');
-scene.show('bois');
-assert.equal(sceneImage.src, '/effect-library/bois-atlas.webp', 'a recipe change uses its own atlas');
-scene.dispose();
-console.log('[app:preparation] PASS · 12 cartes et atlas, dimensions, empreintes, démarrage d’un décor et cycle de vie (doubles DOM CPU).');
+for (const { id, preset } of STUDIO_SCENES) {
+  const scene = createPreparationPreview(parent, preset, true, id);
+  const sceneImage = scene.element.children[0].children[0];
+  assert.equal(sceneImage.src, `/effect-library/scene-${id}-atlas.webp`);
+  assert.equal(scene.element.children[1].textContent, 'Capture du studio · préparation…');
+  scene.hide();
+  scene.show(preset, id);
+  assert.equal(scene.element.dataset.sceneId, id);
+  assert.equal(sceneImage.src, `/effect-library/scene-${id}-atlas.webp`, 'a rebuild retains the scene atlas');
+  scene.show(preset, null);
+  assert.equal(scene.element.dataset.sceneId, '');
+  assert.equal(sceneImage.src, `/effect-library/${preset}-atlas.webp`, 'leaving a scene restores the atlas of the same preset');
+  scene.dispose();
+}
+console.log('[app:preparation] PASS · 12 cartes et atlas, dimensions, empreintes, entrée et sortie des décors, cycle de vie (doubles DOM CPU).');

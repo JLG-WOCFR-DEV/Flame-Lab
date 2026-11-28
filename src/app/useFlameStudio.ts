@@ -38,7 +38,7 @@ export function useFlameStudio() {
   const profileRef = useRef(profile);
   const [showHud, setShowHud] = useState(false);
   const [sceneDocument, setSceneDocument] = useState(initial.document);
-  const [preparationPreset, setPreparationPreset] = useState(initial.document.preset);
+  const [preparationTarget, setPreparationTarget] = useState({ preset: initial.document.preset, sceneId: initial.scene?.id ?? null });
   const [notice, setNotice] = useState(initial.message);
   const documentRef = useRef(sceneDocument);
   const startupTierPending = useRef(initial.startupTierEligible);
@@ -277,7 +277,8 @@ export function useFlameStudio() {
     const document = validateSceneDocument(next);
     simplePreviewRef.current?.cancel();
     preparingRef.current = true;
-    setPreparationPreset(document.preset);
+    const scene = retainDecor && studioSceneRef.current?.preset === document.preset ? studioSceneRef.current : null;
+    setPreparationTarget({ preset: document.preset, sceneId: scene?.id ?? null });
     cameraWatchRef.current?.cancel();
     setPhase('warming');
     setHud({ fps: 0, dims: [], suggestedTier: null });
@@ -291,7 +292,6 @@ export function useFlameStudio() {
       applyStudioScene(core, document);
     });
     if (result) {
-      const scene = retainDecor && studioSceneRef.current?.preset === document.preset ? studioSceneRef.current : null;
       const core = host.current;
       if (!core) return false;
       core.stop();
@@ -367,6 +367,7 @@ export function useFlameStudio() {
   const retry = () => {
     simplePreviewRef.current?.discard();
     preparingRef.current = true;
+    setPreparationTarget({ preset: documentRef.current.preset, sceneId: studioSceneRef.current?.id ?? null });
     setPhase('loading');
     setError('');
     setAttempt((value) => value + 1);
@@ -380,7 +381,6 @@ export function useFlameStudio() {
       core.setRenderParams(studioRenderOverrides(documentRef.current, next));
     } else {
       cameraWatchRef.current?.flush();
-      setPreparationPreset(documentRef.current.preset);
       retry();
     }
     profileRef.current = next;
@@ -392,7 +392,7 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

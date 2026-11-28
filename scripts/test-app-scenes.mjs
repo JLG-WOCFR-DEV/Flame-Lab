@@ -142,7 +142,8 @@ if (process.argv.includes('--browser')) {
         hostRef: { current: host }, decorRef: { current: session }, decorReadyRef: { current: true },
         cameraWatchRef: { current: { flush() { flushes++; }, cancel() {} } },
         preparingRef: { current: false }, presetId: expected.preset, tier: expected.tier, phase: 'ready',
-        setPreparationPreset() {}, setPhase() {}, setHud() {}, setError(failure) { assert.fail(failure); },
+        setPreparationTarget(target) { context.preparationTarget = structuredClone(target); },
+        setPhase() {}, setHud() {}, setError(failure) { assert.fail(failure); },
         setSceneDocument(document) { context.presetId = document.preset; context.tier = document.tier; },
         setNotice(message) { context.notice = message; },
         history: { replaceState(_state, _title, url) { address = new URL(url, address); } },
@@ -168,6 +169,7 @@ if (process.argv.includes('--browser')) {
       try {
         assert.equal(await session.load(scene), true);
         recipeButton().props.onClick();
+        assert.deepEqual(context.preparationTarget, { preset: scene.preset, sceneId: null });
         if (pending) assert.equal(await pending, true);
         assert.equal(context.documentRef.current.preset, expected.preset, `${scene.id}/${variant}: selected recipe survives foreign autosave`);
         assert.deepEqual(context.documentRef.current, expected, 'all explicit settings and camera survive');

@@ -114,6 +114,28 @@ async function verify(page, viewport, entry, { port, out, fixture, baseline }) {
       startup.recipeChange = 'cabane';
     }
   }
+  if (!baseline && entry.scene) {
+    const grid = page.getByRole('combobox', { name: 'Qualité de la grille' });
+    const recipe = fixture.entries.find(({ id }) => id === entry.preset);
+    const verifyRebuild = async (action, expected) => {
+      await page.evaluate(() => { window.previewSeen = null; });
+      await action();
+      await page.waitForFunction(() => window.previewSeen !== null, null, { timeout: 120_000 });
+      const path = await page.evaluate(() => window.previewSeen.path);
+      assert.equal(path, expected.src, `Aperçu de préparation : ${expected.id}`);
+      await page.waitForFunction(() => document.querySelector('[data-flame-preview]')?.dataset.state === 'hidden'
+        && document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 120_000 });
+      assert.equal(new URL(page.url()).searchParams.get('scene'), expected.scene);
+      assert.equal(await grid.inputValue(), 'S');
+      assert.equal(await page.evaluate(() => window.__FLAME_CORE__.presetId), entry.preset);
+      return path;
+    };
+    const retained = await verifyRebuild(() => grid.selectOption('S'), entry);
+    await page.locator('.recipes-trigger').click();
+    await page.getByRole('button', { name: 'Recettes', exact: true }).click();
+    const exited = await verifyRebuild(() => page.getByRole('button', { name: recipe.label, exact: true }).click(), recipe);
+    startup.sceneRebuild = { retained, exited };
+  }
   assert.deepEqual(errors, []);
   return { viewport, entry: entry.id, ...startup, consoleErrors: errors.length };
 }
@@ -135,6 +157,7 @@ try {
         results.push(result);
         const bytes = result.artwork.reduce((total, asset) => total + asset.encodedBodySize, 0);
         console.log(`[app:preparation:browser] PASS · ${build.baseline ? 'avant' : 'après'} · ${viewport.width}px · ${entry.id} · ${bytes} octets d'images · 0 erreur console`);
+        if (result.sceneRebuild) console.log(`  Grille S : ${result.sceneRebuild.retained} · sortie du décor : ${result.sceneRebuild.exited}`);
       } finally {
         await page.close();
       }

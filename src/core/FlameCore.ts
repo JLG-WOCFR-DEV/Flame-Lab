@@ -31,7 +31,7 @@ import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
   createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
-import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
+import { createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
 import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
 import { fitBoxView, type ExportView } from './persistence/sheetFraming.ts';
 
@@ -476,6 +476,8 @@ export class FlameCore implements FlameEngine {
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     this.solver.reset();
+    // C83: a reset re-arms the second-octave retries of the governor.
+    this.qualityState = rearmQualityRetries(this.qualityState);
     // C72: same jitter sequence after every reset (guarded: CPU harnesses have no renderer).
     this.volume?.resetSequence?.();
     this.embers?.reset();

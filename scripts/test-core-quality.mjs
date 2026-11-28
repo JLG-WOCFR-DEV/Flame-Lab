@@ -5,7 +5,7 @@ import { FlameCore } from '../src/core/FlameCore.ts';
 import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
-import { createQualityState, renderScaleDrop, resetQualityTiming, updateQuality, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
+import { createQualityState, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { createToolSession } from '../src/core/tools.ts';
 
@@ -578,5 +578,61 @@ for (const failed of ['compute', 'compile', 'abort']) {
     for (let i = 0; i < 400 && volume.params.detailOctaves === 1; i++) core.renderer.animationLoop(now += 1000 / 60);
     assert.equal(volume.params.detailOctaves, 2, 'recovered octave reaches the raymarch');
   } finally { core.dispose(); globalThis.document = previousDocument; }
+}
+{
+  // C83 second review: 30 fps with two octaves, 60 with one. Ultra used to retry the second
+  // octave forever (≈ 2.5 s of overloaded frames every 18.5 s, ~14 % of the time). After three
+  // consecutive failures for the same scene and profile, the octave is no longer retried, while
+  // the other settings still recover; a reset (or a new recipe, grid or profile) re-arms it.
+  const profileBounds = { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 };
+  const ultra = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2 }, profileBounds);
+  const cost = (q) => q.detailOctaves >= 2 ? 1000 / 30 : 1000 / 60;
+  const { changes, state } = closedLoop(ultra, cost, 600000);
+  const restores = changes.filter((c, i) => i > 0 && c.detailOctaves === 2 && changes[i - 1].detailOctaves === 1);
+  assert.equal(restores.length, QUALITY_OCTAVE_MAX_FAILURES, `octave retried ${restores.length} times in 600 s`);
+  assert.equal(state.octaveFailures, QUALITY_OCTAVE_MAX_FAILURES);
+  const lastRestore = restores.at(-1).at;
+  const overloaded = changes.filter((c) => c.at > lastRestore + 10000 && c.detailOctaves === 2);
+  assert.deepEqual(overloaded, [], 'no overloaded retry after the third failure');
+  assert.deepEqual([state.detailOctaves, state.renderScale, state.raySteps, state.pressureCycles, state.maxSubsteps], [1, 1, 128, 2, 2],
+    'the other settings recover to their ceiling');
+  assert.ok(changes.every((c) => c.renderScale === 1), 'the octave fallback costs no pixel');
+  // A load spike while the octave is suspended: scale drops, then everything but the octave recovers.
+  let spiked = updateQuality(state, series(1000 / 20, 9000));
+  assert.ok(spiked.renderScale < 1);
+  spiked = closedLoop(spiked, cost, 120000).state;
+  assert.deepEqual([spiked.detailOctaves, spiked.renderScale, spiked.raySteps, spiked.pressureCycles, spiked.maxSubsteps], [1, 1, 128, 2, 2]);
+  // Re-armed: the octave is tried again.
+  const rearmed = rearmQualityRetries(spiked);
+  assert.equal(rearmed.octaveFailures, 0);
+  assert.equal(updateQuality(rearmed, series(1000 / 60, 3100)).detailOctaves, 2, 're-armed octave retried');
+  // Consecutive failures only: an octave that held between two failures restarts the count.
+  let phase = 'fail';
+  let held = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2 }, profileBounds);
+  let failures = 0, t = 0, heldOnce = false;
+  while (t < 900000) {
+    const ms = held.detailOctaves >= 2 && phase === 'fail' ? 1000 / 30 : 1000 / 60;
+    const next = updateQuality(held, [ms]);
+    t += ms;
+    if (next.octaveFailures > held.octaveFailures) failures += 1;
+    if (failures === 2 && !heldOnce) { phase = 'hold'; }
+    if (phase === 'hold' && next.octaveFailures === 0 && held.octaveFailures === 2) { heldOnce = true; phase = 'fail'; }
+    held = next;
+  }
+  assert.ok(heldOnce, 'the held octave reset the failure count');
+  assert.equal(failures, 2 + QUALITY_OCTAVE_MAX_FAILURES, 'after a held octave, three new consecutive failures are needed');
+  assert.equal(held.octaveFailures, QUALITY_OCTAVE_MAX_FAILURES);
+  // Inert for a one-octave ceiling (Équilibré, Détaillé, wasm, approx).
+  assert.equal(closedLoop(createQualityState('M', { raySteps: 96, renderScale: 0.75 }), cost, 60000).state.octaveFailures, 0);
+}
+{
+  // The real FlameCore reset re-arms the octave retries.
+  const { core } = harness();
+  try {
+    core.qualityState = { ...createQualityState('M', { detailOctaves: 2 }), detailOctaves: 1, octaveFailures: QUALITY_OCTAVE_MAX_FAILURES };
+    core.resetSimulation();
+    assert.equal(core.quality.octaveFailures, 0, 'resetSimulation re-arms the octave');
+    assert.equal(core.quality.detailOctaves, 1, 'a reset keeps the governed values');
+  } finally { core.dispose(); }
 }
 console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel preparation, drain on errors/cancellation; CPU only)');

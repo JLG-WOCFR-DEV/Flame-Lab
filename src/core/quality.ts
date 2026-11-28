@@ -17,6 +17,10 @@
  * that doubles on each failure (4 s up to 16 s), so a recovery into an
  * unaffordable level (the second octave of Ultra) does not oscillate faster or
  * wider than the 0.1 render-scale steps of before.
+ *
+ * C83 second review: after three consecutive failed retries of the second octave,
+ * that octave is no longer retried for the scene (other settings still recover);
+ * `rearmQualityRetries` (scene reset) or a new state (recipe, grid, profile) re-arms it.
  */
 import { lowerGridTier, type GridTier } from './sim/gridSpec.ts';
 
@@ -64,6 +68,8 @@ export interface QualityState extends QualitySettings {
   readonly failed: QualitySettings | null;
   readonly retryAtMs: number;
   readonly retryHoldMs: number;
+  /** C83: consecutive failed retries of the second octave; at the maximum it is no longer retried. */
+  readonly octaveFailures: number;
 }
 
 export const QUALITY_HYSTERESIS_MS = 2000;
@@ -73,6 +79,8 @@ export const QUALITY_RETRY_MIN_MS = 4000;
 export const QUALITY_RETRY_MAX_MS = 16000;
 /** C83: a slowdown this soon after a recovery is blamed on that recovery. */
 export const QUALITY_REVERT_WINDOW_MS = 2 * QUALITY_HYSTERESIS_MS;
+/** C83: consecutive failed retries after which the second octave is no longer retried. */
+export const QUALITY_OCTAVE_MAX_FAILURES = 3;
 const WINDOW_MS = 500;
 const MAX_SAMPLES = 512;
 const SLOW_MS = 1000 / 55;
@@ -102,8 +110,13 @@ export function createQualityState(
   return {
     ...ceiling, ceiling, bounds, tier, suggestedTier: null, medianIntervalMs: 0,
     elapsedMs: 0, lastChangeMs: -Infinity, trend: 0, trendMs: 0, samples: [],
-    lastDirection: 0, stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0,
+    lastDirection: 0, stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0, octaveFailures: 0,
   };
+}
+
+/** C83: a scene reset re-arms the second-octave retries; governed values are kept. */
+export function rearmQualityRetries(state: QualityState): QualityState {
+  return state.octaveFailures === 0 ? state : { ...state, octaveFailures: 0 };
 }
 
 /** Preserve quality, discard pause/stall history (also used on stop/start). */
@@ -134,7 +147,7 @@ function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
   }
   if (q.raySteps < ceiling.raySteps) return { ...q, raySteps: Math.min(ceiling.raySteps, q.raySteps + 16) };
   if (q.renderScale < ceiling.renderScale) return { ...q, renderScale: Math.min(ceiling.renderScale, Math.round((q.renderScale + 0.1) * 100) / 100) };
-  if (q.detailOctaves < ceiling.detailOctaves) return { ...q, detailOctaves: ceiling.detailOctaves };
+  if (q.detailOctaves < ceiling.detailOctaves && state.octaveFailures < QUALITY_OCTAVE_MAX_FAILURES) return { ...q, detailOctaves: ceiling.detailOctaves };
   if (q.pressureCycles < ceiling.pressureCycles) return { ...q, pressureCycles: ceiling.pressureCycles };
   return { ...q, maxSubsteps: ceiling.maxSubsteps };
 }
@@ -193,10 +206,14 @@ function advance(state: QualityState, interval: number): QualityState {
   const suggestedTier = trend === -1 && atFloor && alreadyAtFloor && lowerTier !== state.tier ? lowerTier : null;
   if (sameSettings(settings, state) && suggestedTier === state.suggestedTier) return next;
   const retryHoldMs = revert ? Math.min(QUALITY_RETRY_MAX_MS, Math.max(QUALITY_RETRY_MIN_MS, state.retryHoldMs * 2)) : state.retryHoldMs;
+  // C83: the last change restored the second octave. Reverted, it is one more consecutive
+  // failure; followed by any other change, it held, and the count starts over.
+  const octaveRetried = state.lastDirection === 1 && state.stable !== null && state.detailOctaves > state.stable.detailOctaves;
+  const octaveFailures = octaveRetried ? (revert ? state.octaveFailures + 1 : 0) : state.octaveFailures;
   const memory = trend === 1
     ? { stable: settingsOf(state), failed: state.failed, retryAtMs: state.retryAtMs, retryHoldMs }
     : revert
       ? { stable: null, failed: settingsOf(state), retryAtMs: elapsedMs + retryHoldMs, retryHoldMs }
       : { stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0 };
-  return { ...next, ...settings, suggestedTier, lastChangeMs: elapsedMs, samples: [], trend: 0, trendMs: 0, lastDirection: trend, ...memory };
+  return { ...next, ...settings, suggestedTier, lastChangeMs: elapsedMs, samples: [], trend: 0, trendMs: 0, lastDirection: trend, ...memory, octaveFailures };
 }

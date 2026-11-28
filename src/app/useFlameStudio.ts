@@ -10,7 +10,7 @@ import { useToolInput } from './useToolInput.ts';
 import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
-import { parametersFromScene, readStudioScene, sceneWithParameter } from './sceneState.ts';
+import { parametersFromScene, readStudioScene, resetSceneParameter, sceneWithParameter } from './sceneState.ts';
 import { effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
 import { createSimpleControlPreview } from './simpleControlPreview.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
@@ -333,6 +333,10 @@ export function useFlameStudio() {
     const bounded = applyParameter(core, descriptor, value);
     commitDocument(sceneWithParameter(documentRef.current, descriptor, bounded));
   };
+  const resetParameter = (descriptor: ParameterDescriptor) => {
+    const core = coreRef.current;
+    if (core && ready) commitDocument(resetSceneParameter(core, documentRef.current, descriptor));
+  };
   const changeSimpleControl = (id: SimpleControlId, value: number) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
@@ -382,6 +386,6 @@ export function useFlameStudio() {
     return documentRef.current;
   };
   return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions,
+    snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

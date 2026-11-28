@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { PARAMETERS, applyParameter, boundParameter, deserializeParameters, parameterId, parametersFromPreset, serializeParameters } from '../src/app/parameters.ts';
+import { PARAMETERS, filterParameters, applyParameter, boundParameter, deserializeParameters, parameterId, parametersFromPreset, serializeParameters } from '../src/app/parameters.ts';
 import { DEFAULT_COMBUSTION } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
@@ -7,7 +7,7 @@ import { PRESETS } from '../src/core/presets.ts';
 import { createSceneDocument, parseSceneDocument, serializeSceneDocument, SCENE_PARAMETER_LIMITS, validateSceneDocument } from '../src/core/persistence/sceneDocument.ts';
 import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions } from '../src/app/simpleControls.ts';
 import { createSimpleControlPreview } from '../src/app/simpleControlPreview.ts';
-import { sceneWithParameter } from '../src/app/sceneState.ts';
+import { resetSceneParameter, parametersFromScene, sceneWithParameter } from '../src/app/sceneState.ts';
 
 const sources = { combustion: DEFAULT_COMBUSTION, flow: DEFAULT_FLOW, render: DEFAULT_RENDER };
 assert.equal(new Set(PARAMETERS.map(parameterId)).size, PARAMETERS.length);
@@ -171,3 +171,23 @@ preview.discard();
 oldRenderer();
 assert.deepEqual(patches, [wind(2), { flow: { wind: [0.1, 2, 3] } }, wind(4)]);
 console.log('[app:simple-preview] PASS · dernière entrée par image, annulation exacte et aucune application sur moteur remplacé.');
+
+assert.deepEqual(filterParameters('Combustion', '  elevation ').map((d) => d.key), ['buoyancy']);
+assert.deepEqual(filterParameters('Flux', 'RENDU'), PARAMETERS.filter((d) => d.group === 'Rendu'));
+assert.deepEqual(filterParameters('Flux', '  '), PARAMETERS.filter((d) => d.group === 'Flux'));
+assert.deepEqual(filterParameters('Flux', 'zzz'), []);
+for (const preset of PRESETS) {
+  const defaults = parametersFromPreset(preset);
+  const original = createSceneDocument(preset.id);
+  for (const d of PARAMETERS) {
+    const other = PARAMETERS.find((entry) => entry.section === d.section && entry.key !== d.key);
+    const before = sceneWithParameter(original, other, other.max);
+    const edited = sceneWithParameter(before, d, d.min);
+    const applied = [];
+    const reset = resetSceneParameter({ applyOverrides: (patch) => applied.push(patch) }, edited, d);
+    assert.deepEqual(reset, before);
+    assert.deepEqual(applied, [{ [d.section]: { [d.key]: defaults[parameterId(d)] } }]);
+    assert.equal(parametersFromScene(reset)[parameterId(d)], defaults[parameterId(d)]);
+  }
+}
+console.log('[app:expert] PASS · recherche intergroupes et restauration exacte des 40 réglages pour chaque recette.');

@@ -66,6 +66,13 @@ export type ParameterId = `${ParameterDescriptor['section']}.${ParameterDescript
 export type ParameterValues = Readonly<Record<string, number>>;
 export const parameterId = (descriptor: ParameterDescriptor): ParameterId => `${descriptor.section}.${descriptor.key}`;
 
+const searchText = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+export function filterParameters(group: ParameterDescriptor['group'], query: string) {
+  const text = searchText(query);
+  return PARAMETERS.filter((entry) => text ? searchText(`${entry.group} ${entry.label}`).includes(text) : entry.group === group);
+}
+
 export function boundParameter(descriptor: ParameterDescriptor, value: number): number {
   if (!Number.isFinite(value)) throw new RangeError('Valeur finie requise.');
   const clamped = Math.max(descriptor.min, Math.min(descriptor.max, value));

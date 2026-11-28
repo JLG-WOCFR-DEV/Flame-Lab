@@ -36,7 +36,7 @@ async function activate(locator) { await tabTo(locator); await page.keyboard.pre
 async function openExpert() {
   if (!await button('Expert').isVisible()) await activate(button('Réglages'));
   await activate(button('Expert'));
-  await page.locator('#expert-drawer input').first().waitFor();
+  await page.locator('#expert-drawer input[type="range"]').first().waitFor();
 }
 async function audit(label, minimum = 24, enforce = !auditOnly) {
   await page.waitForFunction(() => [...document.querySelectorAll('dialog:modal')].every((el) => getComputedStyle(el).opacity === '1'));
@@ -209,7 +209,7 @@ try {
     }
     for (const group of ['Flux', 'Rendu', 'Combustion']) {
       await activate(button(group)); await audit(`Expert ${group}`);
-      const slider = page.locator('#expert-drawer input').first();
+      const slider = page.locator('#expert-drawer input[type="range"]').first();
       await tabTo(slider); await page.keyboard.press('ArrowRight');
     }
     await page.screenshot({ path: resolve(out, 'expert-clavier.png') });

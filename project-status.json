@@ -10,7 +10,7 @@
     "userApproved": true,
     "scope": "Flame Core v2 default studio"
   },
-  "generatedAt": "2026-11-26",
+  "generatedAt": "2026-11-28",
   "status": "flame-core-v2-only",
   "backends": {
     "FlameCoreV2": {
@@ -32,7 +32,8 @@
         "entry": "index.html",
         "engine": "tsl",
         "persistence": "session only",
-        "documentation": "docs/refonte/journal/C84.md"
+        "documentation": "docs/refonte/journal/C84.md",
+        "qualification": "Chrome 158.0.8127.38 on shared Apple M4: native pointer, keyboard, 390 px layout, sampled GPU fields, simulated device-loss notification and single-device lifecycle."
       },
       "planar2dEntry": "flamme2d.html",
       "compute": "Three.js TSL",

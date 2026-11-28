@@ -31,6 +31,7 @@ export class ScenePaddle {
   readonly mesh: ReturnType<typeof createPaddleMesh>;
   private readonly motion = createPaddleMotion();
   private readonly cellSize: number;
+  private disposed = false;
   readonly depthLimit: number;
 
   constructor(grid: GridSpec, pose?: PaddlePose) {
@@ -81,6 +82,8 @@ export class ScenePaddle {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.mesh.removeFromParent();
     for (const piece of this.mesh.children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]) {
       piece.geometry.dispose();

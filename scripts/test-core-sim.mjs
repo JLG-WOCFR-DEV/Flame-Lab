@@ -80,6 +80,20 @@ import { ScenePaddle } from '../src/core/ScenePaddle.ts';
   }
 }
 
+// A repeated release must not notify Three's geometry and material listeners again.
+{
+  const paddle = new ScenePaddle(createGridSpec('M', 1.8));
+  const releases = { geometry: 0, material: 0 };
+  for (const piece of paddle.mesh.children) {
+    piece.geometry.addEventListener('dispose', () => releases.geometry++);
+    piece.material.addEventListener('dispose', () => releases.material++);
+  }
+  paddle.dispose();
+  assert.deepEqual(releases, { geometry: 2, material: 2 });
+  paddle.dispose();
+  assert.deepEqual(releases, { geometry: 2, material: 2 }, 'ScenePaddle.dispose() is idempotent');
+}
+
 // C74: analytic moving wall, rejection, rotation, switch-off and bounded pointer motion.
 {
   const h = 0.025;

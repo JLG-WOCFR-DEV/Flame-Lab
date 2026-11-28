@@ -5,7 +5,7 @@ import { FlameCore } from '../src/core/FlameCore.ts';
 import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
-import { createQualityState, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
+import { createQualityState, octaveProbeHoldMs, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { createToolSession } from '../src/core/tools.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
@@ -103,14 +103,16 @@ for (const tier of GRID_TIERS) {
 // failed level is retried after 4, 8 then 16 s instead of every 3 s.
 function closedLoop(state, cost, durationMs) {
   const changes = [];
+  let overloadedMs = 0;
   for (let t = 0; t < durationMs;) {
-    const ms = cost(state);
+    const ms = cost(state, t);
     const next = updateQuality(state, [ms]);
     t += ms;
+    if (ms > 1000 / 55) overloadedMs += ms;
     if (next.lastChangeMs !== state.lastChangeMs) changes.push({ at: next.elapsedMs, ...settings(next), detailOctaves: next.detailOctaves });
     state = next;
   }
-  return { state, changes };
+  return { state, changes, overloadedMs };
 }
 {
   const profile = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 1, maxSubsteps: 1 }, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
@@ -633,21 +635,38 @@ for (const failed of ['compute', 'compile', 'abort']) {
   const profileBounds = { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 };
   const ultra = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2 }, profileBounds);
   const cost = (q) => q.detailOctaves >= 2 ? 1000 / 30 : 1000 / 60;
+  // C83 third review: once suspended, the octave is probed after 60, 120, 240 s… of a cadence
+  // held without degradation, which keeps a permanent overload near 0 % of the time.
   const { changes, state } = closedLoop(ultra, cost, 600000);
   const restores = changes.filter((c, i) => i > 0 && c.detailOctaves === 2 && changes[i - 1].detailOctaves === 1);
-  assert.equal(restores.length, QUALITY_OCTAVE_MAX_FAILURES, `octave retried ${restores.length} times in 600 s`);
-  assert.equal(state.octaveFailures, QUALITY_OCTAVE_MAX_FAILURES);
-  const lastRestore = restores.at(-1).at;
-  const overloaded = changes.filter((c) => c.at > lastRestore + 10000 && c.detailOctaves === 2);
-  assert.deepEqual(overloaded, [], 'no overloaded retry after the third failure');
+  const drops = changes.filter((c, i) => i > 0 && c.detailOctaves === 1 && changes[i - 1].detailOctaves === 2);
+  const early = restores.slice(0, QUALITY_OCTAVE_MAX_FAILURES), probes = restores.slice(QUALITY_OCTAVE_MAX_FAILURES);
+  assert.ok(early.at(-1).at < 40000, `three quick retries first: ${early.map((c) => c.at)}`);
+  assert.equal(probes.length, 3, `probes after the suspension in 600 s: ${probes.map((c) => c.at)}`);
+  probes.forEach((probe, i) => {
+    const lastDrop = drops[QUALITY_OCTAVE_MAX_FAILURES + i].at; // drops[0] is the first degradation, then one per failure
+    const hold = QUALITY_OCTAVE_PROBE_MS * 2 ** i;
+    assert.ok(probe.at - lastDrop >= hold && probe.at - lastDrop < hold + 3000, `probe ${i + 1} after ${probe.at - lastDrop} ms of stable cadence (${hold} expected)`);
+  });
+  assert.equal(state.octaveFailures, QUALITY_OCTAVE_MAX_FAILURES + probes.length, 'each failed probe doubles the next hold');
+  const late = closedLoop(ultra, cost, 120000).overloadedMs, all = closedLoop(ultra, cost, 600000).overloadedMs;
+  const share = (all - late) / 480000;
+  assert.ok(share < 0.015, `overloaded after the first 120 s: ${(share * 100).toFixed(2)} % (75c122e: 13.7 %)`);
+  console.log(`core-quality: permanent overload, 600 s: ${(all / 1000).toFixed(1)} s overloaded, ${((all - late) / 1000).toFixed(2)} s after 120 s (${(share * 100).toFixed(2)} %), probes at ${probes.map((c) => (c.at / 1000).toFixed(1)).join(', ')} s`);
   assert.deepEqual([state.detailOctaves, state.renderScale, state.raySteps, state.pressureCycles, state.maxSubsteps], [1, 1, 128, 2, 2],
     'the other settings recover to their ceiling');
   assert.ok(changes.every((c) => c.renderScale === 1), 'the octave fallback costs no pixel');
-  // A load spike while the octave is suspended: scale drops, then everything but the octave recovers.
+  assert.equal(octaveProbeHoldMs(QUALITY_OCTAVE_MAX_FAILURES + 20), QUALITY_OCTAVE_PROBE_MAX_MS, 'probe hold capped');
+  assert.equal(octaveProbeHoldMs(QUALITY_OCTAVE_MAX_FAILURES - 1), 0);
+  // A load spike while the octave is suspended: scale drops, then everything but the octave
+  // recovers, and a degradation restarts the stable hold.
   let spiked = updateQuality(state, series(1000 / 20, 9000));
   assert.ok(spiked.renderScale < 1);
-  spiked = closedLoop(spiked, cost, 120000).state;
+  const spikeHold = octaveProbeHoldMs(spiked.octaveFailures);
+  const recovered = closedLoop(spiked, cost, spikeHold - 5000);
+  spiked = recovered.state;
   assert.deepEqual([spiked.detailOctaves, spiked.renderScale, spiked.raySteps, spiked.pressureCycles, spiked.maxSubsteps], [1, 1, 128, 2, 2]);
+  assert.ok(recovered.changes.every((c) => c.detailOctaves === 1), 'no probe before a full stable hold after the spike');
   // Re-armed: the octave is tried again.
   const rearmed = rearmQualityRetries(spiked);
   assert.equal(rearmed.octaveFailures, 0);
@@ -656,7 +675,7 @@ for (const failed of ['compute', 'compile', 'abort']) {
   let phase = 'fail';
   let held = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2 }, profileBounds);
   let failures = 0, t = 0, heldOnce = false;
-  while (t < 900000) {
+  while (t < 900000 && !(heldOnce && held.octaveFailures === QUALITY_OCTAVE_MAX_FAILURES)) {
     const ms = held.detailOctaves >= 2 && phase === 'fail' ? 1000 / 30 : 1000 / 60;
     const next = updateQuality(held, [ms]);
     t += ms;
@@ -670,6 +689,21 @@ for (const failed of ['compute', 'compile', 'abort']) {
   assert.equal(held.octaveFailures, QUALITY_OCTAVE_MAX_FAILURES);
   // Inert for a one-octave ceiling (Équilibré, Détaillé, wasm, approx).
   assert.equal(closedLoop(createQualityState('M', { raySteps: 96, renderScale: 0.75 }), cost, 60000).state.octaveFailures, 0);
+}
+{
+  // C83 third review: a transient overload. Two octaves cost 33 ms until 40 s, then the machine
+  // holds them. The third retry fails at 29.7 s; 75c122e retried for ever, the second review
+  // stayed at one octave until 600 s. The suspended octave is now probed after 60 s of stable
+  // cadence and kept.
+  const ultra = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2 }, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+  const transient = (q, t) => q.detailOctaves >= 2 && t < 40000 ? 1000 / 30 : 1000 / 60;
+  const { changes, state } = closedLoop(ultra, transient, 600000);
+  const octaves = changes.filter((c, i) => i === 0 || c.detailOctaves !== changes[i - 1].detailOctaves);
+  const back = octaves.findLast((c) => c.detailOctaves === 2);
+  assert.ok(back && back.at > 40000 && back.at < 40000 + QUALITY_OCTAVE_PROBE_MS + 30000, `two octaves back at ${back?.at} ms`);
+  assert.ok(changes.filter((c) => c.at > back.at).every((c) => c.detailOctaves === 2), 'kept once the machine holds it');
+  assert.deepEqual([state.detailOctaves, state.renderScale, state.raySteps, state.pressureCycles, state.maxSubsteps], [2, 1, 128, 2, 2]);
+  console.log(`core-quality: transient overload until 40 s: two octaves back at ${(back.at / 1000).toFixed(1)} s and kept to 600 s`);
 }
 {
   // The real FlameCore reset re-arms the octave retries.

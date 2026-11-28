@@ -21,6 +21,10 @@
  * C83 second review: after three consecutive failed retries of the second octave,
  * that octave is no longer retried for the scene (other settings still recover);
  * `rearmQualityRetries` (scene reset) or a new state (recipe, grid, profile) re-arms it.
+ * C83 third review: a suspended octave is probed again once the cadence has held without
+ * any degradation for 60 s, then 120, 240 s… after each failed probe (capped at 16 min),
+ * so an overload that passes (another tab, a compilation) no longer costs it for good,
+ * while a GPU that never holds it pays one short overload per doubling hold.
  * `withOctaveCeiling` changes the octave ceiling alone, keeping the governed values.
  */
 import { lowerGridTier, type GridTier } from './sim/gridSpec.ts';
@@ -71,6 +75,8 @@ export interface QualityState extends QualitySettings {
   readonly retryHoldMs: number;
   /** C83: consecutive failed retries of the second octave; at the maximum it is no longer retried. */
   readonly octaveFailures: number;
+  /** C83 third review: time of the last degradation; a suspended octave is probed after a long stable hold. */
+  readonly lastDropMs: number;
 }
 
 export const QUALITY_HYSTERESIS_MS = 2000;
@@ -82,6 +88,9 @@ export const QUALITY_RETRY_MAX_MS = 16000;
 export const QUALITY_REVERT_WINDOW_MS = 2 * QUALITY_HYSTERESIS_MS;
 /** C83: consecutive failed retries after which the second octave is no longer retried. */
 export const QUALITY_OCTAVE_MAX_FAILURES = 3;
+/** C83 third review: stable hold before probing a suspended octave, doubled on each failed probe, and its cap. */
+export const QUALITY_OCTAVE_PROBE_MS = 60000;
+export const QUALITY_OCTAVE_PROBE_MAX_MS = 960000;
 const WINDOW_MS = 500;
 const MAX_SAMPLES = 512;
 const SLOW_MS = 1000 / 55;
@@ -111,7 +120,7 @@ export function createQualityState(
   return {
     ...ceiling, ceiling, bounds, tier, suggestedTier: null, medianIntervalMs: 0,
     elapsedMs: 0, lastChangeMs: -Infinity, trend: 0, trendMs: 0, samples: [],
-    lastDirection: 0, stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0, octaveFailures: 0,
+    lastDirection: 0, stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0, octaveFailures: 0, lastDropMs: 0,
   };
 }
 
@@ -147,6 +156,19 @@ function sameSettings(a: QualitySettings, b: QualitySettings): boolean {
     && a.maxSubsteps === b.maxSubsteps && a.detailOctaves === b.detailOctaves;
 }
 
+/**
+ * C83 third review: the second octave may be restored while it is not suspended, or, once
+ * suspended, after the cadence has held without degradation for 60 s · 2^(failures − 3).
+ */
+export function octaveProbeHoldMs(octaveFailures: number): number {
+  if (octaveFailures < QUALITY_OCTAVE_MAX_FAILURES) return 0;
+  return Math.min(QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS * 2 ** (octaveFailures - QUALITY_OCTAVE_MAX_FAILURES));
+}
+
+function octaveRetryAllowed(state: QualityState): boolean {
+  return state.octaveFailures < QUALITY_OCTAVE_MAX_FAILURES || state.elapsedMs - state.lastDropMs >= octaveProbeHoldMs(state.octaveFailures);
+}
+
 function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
   const { ceiling, bounds } = state;
   const q = settingsOf(state);
@@ -161,7 +183,7 @@ function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
   }
   if (q.raySteps < ceiling.raySteps) return { ...q, raySteps: Math.min(ceiling.raySteps, q.raySteps + 16) };
   if (q.renderScale < ceiling.renderScale) return { ...q, renderScale: Math.min(ceiling.renderScale, Math.round((q.renderScale + 0.1) * 100) / 100) };
-  if (q.detailOctaves < ceiling.detailOctaves && state.octaveFailures < QUALITY_OCTAVE_MAX_FAILURES) return { ...q, detailOctaves: ceiling.detailOctaves };
+  if (q.detailOctaves < ceiling.detailOctaves && octaveRetryAllowed(state)) return { ...q, detailOctaves: ceiling.detailOctaves };
   if (q.pressureCycles < ceiling.pressureCycles) return { ...q, pressureCycles: ceiling.pressureCycles };
   return { ...q, maxSubsteps: ceiling.maxSubsteps };
 }
@@ -229,5 +251,6 @@ function advance(state: QualityState, interval: number): QualityState {
     : revert
       ? { stable: null, failed: settingsOf(state), retryAtMs: elapsedMs + retryHoldMs, retryHoldMs }
       : { stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0 };
-  return { ...next, ...settings, suggestedTier, lastChangeMs: elapsedMs, samples: [], trend: 0, trendMs: 0, lastDirection: trend, ...memory, octaveFailures };
+  return { ...next, ...settings, suggestedTier, lastChangeMs: elapsedMs, samples: [], trend: 0, trendMs: 0, lastDirection: trend, ...memory, octaveFailures,
+    lastDropMs: trend === -1 ? elapsedMs : state.lastDropMs };
 }

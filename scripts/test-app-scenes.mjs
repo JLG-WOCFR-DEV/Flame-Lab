@@ -136,7 +136,7 @@ if (process.argv.includes('--browser')) {
       const navigations = [];
       const context = {
         applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, getPreset, presetSupportsPaddle,
-        displacedScenesRef: { current: new Map() },
+        displacedScenesRef: { current: new Map() }, displacedRestoreRef: { current: null },
         loadDisplacedScene: () => null, saveDisplacedScene() {},
         simplePreviewRef: { current: null },
         validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),

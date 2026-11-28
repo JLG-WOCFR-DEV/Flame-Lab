@@ -9,12 +9,13 @@ export { readStudioScene } from './startupScene.ts';
 
 const displacedSceneKey = (preset: PresetId) => `flame-studio:palette:scene:v1:${preset}`;
 
-export function loadDisplacedScene(preset: PresetId, storage?: SceneStorage): SceneDocument | null {
+export function loadDisplacedScene(preset: PresetId, storage?: SceneStorage) {
   if (presetSupportsPaddle(getPreset(preset))) return null;
   try {
     const json = (storage ?? localStorage).getItem(displacedSceneKey(preset));
-    const document = json === null ? null : parseSceneDocument(json);
-    return document?.preset === preset ? document : null;
+    if (json === null) return null;
+    const document = parseSceneDocument(json);
+    return document.preset === preset ? { document, snapshot: json } : null;
   } catch {
     return null;
   }
@@ -32,6 +33,17 @@ export function saveDisplacedScene(preset: PresetId, document: SceneDocument | n
   } catch {
     // The studio keeps its in-memory copy when local storage is unavailable.
     return false;
+  }
+}
+
+/** Consume the exact stored value read before rebuilding the scene. */
+export function clearRestoredDisplacedScene(preset: PresetId, snapshot: string, storage?: SceneStorage): void {
+  try {
+    const local = storage ?? localStorage;
+    const key = displacedSceneKey(preset);
+    if (local.getItem(key) === snapshot) local.removeItem(key);
+  } catch {
+    // A failed cleanup leaves the displaced copy available for a later restore.
   }
 }
 

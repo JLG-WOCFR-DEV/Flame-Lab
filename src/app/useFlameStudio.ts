@@ -11,7 +11,7 @@ import { useToolInput } from './useToolInput.ts';
 import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
-import { loadDisplacedScene, parametersFromScene, readStudioScene, resetSceneParameter, saveDisplacedScene, sceneWithParameter } from './sceneState.ts';
+import { clearRestoredDisplacedScene, loadDisplacedScene, parametersFromScene, readStudioScene, resetSceneParameter, saveDisplacedScene, sceneWithParameter } from './sceneState.ts';
 import { effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
 import { createSimpleControlPreview } from './simpleControlPreview.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
@@ -28,6 +28,8 @@ import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
 type PaddleChange = 'adding' | 'removing' | 'cancelling';
+type DisplacedRestore = { preset: PresetId; snapshot: string | null };
+type RebuildOptions = { paddle?: boolean; cancel?: AbortSignal; restored?: DisplacedRestore };
 
 /** React owns UI values; the effect and refs own the GPU lifetime. */
 export function useFlameStudio() {
@@ -67,6 +69,7 @@ export function useFlameStudio() {
   const [paddleChange, setPaddleChange] = useState<PaddleChange | null>(null);
   const [paddleNotice, setPaddleNotice] = useState('');
   const displacedScenesRef = useRef(new Map<PresetId, SceneDocument>());
+  const displacedRestoreRef = useRef<DisplacedRestore | null>(null);
   const paddleRequestRef = useRef<AbortController | null>(null);
   const values = parametersFromScene(sceneDocument);
   const simplePositions = useMemo(() => simpleControlPositions(sceneDocument), [sceneDocument]);
@@ -91,9 +94,11 @@ export function useFlameStudio() {
     setSceneDocument(document);
     const result = persist ? saveAutosave(document) : null;
     if (result && !result.ok) setNotice(result.message);
-    if (result?.ok && !presetSupportsPaddle(getPreset(document.preset))) {
+    const restored = displacedRestoreRef.current;
+    if (result?.ok && restored?.preset === document.preset) {
       displacedScenesRef.current.delete(document.preset);
-      saveDisplacedScene(document.preset, null);
+      if (restored.snapshot !== null) clearRestoredDisplacedScene(document.preset, restored.snapshot);
+      displacedRestoreRef.current = null;
     }
     const scene = studioSceneRef.current;
     if (url || (result?.ok && (scene || location.hash))) {
@@ -248,7 +253,7 @@ export function useFlameStudio() {
     setPaused(core.isPaused);
   };
 
-  const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true, paddle?: boolean, cancel?: AbortSignal) => {
+  const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true, { paddle, cancel, restored }: RebuildOptions = {}) => {
     const host = hostRef.current;
     const decor = decorRef.current;
     if (!host?.current || !decor || preparingRef.current || phase === 'error') return false;
@@ -300,8 +305,9 @@ export function useFlameStudio() {
         let message = '';
         if (enablePaddle && !presetSupportsPaddle(getPreset(previous.preset))) {
           const label = getPreset(previous.preset).label;
-          displacedScenesRef.current.set(previous.preset, previous);
           canSaveReplacement = saveDisplacedScene(previous.preset, previous);
+          if (canSaveReplacement) displacedScenesRef.current.delete(previous.preset);
+          else displacedScenesRef.current.set(previous.preset, previous);
           message = `Brasier remplace ${label} pour utiliser la palette. Vos réglages de ${label} sont gardés${canSaveReplacement ? '' : ' pour cette session'}.`;
         } else if (wantPaddle && !enablePaddle) {
           message = `Palette rangée pour ouvrir ${getPreset(document.preset).label}. Activez-la pour passer à Brasier.`;
@@ -309,6 +315,7 @@ export function useFlameStudio() {
         // Leave the old autosave intact if storing the displaced copy failed.
         // A paddle-only edit never rewrites the scene, the share link or autosave.
         if (next !== previous || scene !== previousScene) {
+          if (previous.preset !== document.preset) displacedRestoreRef.current = restored ?? null;
           commitDocument(document, persist && canSaveReplacement, studioSceneUrl(location.href, scene, document.preset, document.tier));
         }
         setPaddleActive(enablePaddle);
@@ -340,9 +347,11 @@ export function useFlameStudio() {
     if (nextPreset === presetId && !studioSceneRef.current) return;
     cameraWatchRef.current?.flush();
     // Leaving decor keeps the current document, including pending camera edits.
-    const next = nextPreset === presetId ? documentRef.current
-      : displacedScenesRef.current.get(nextPreset) ?? loadDisplacedScene(nextPreset) ?? createSceneDocument(nextPreset, tier);
-    return rebuildDocument(next, true, false);
+    if (nextPreset === presetId) return rebuildDocument(documentRef.current, true, false);
+    const saved = loadDisplacedScene(nextPreset);
+    const copy = saved?.document ?? displacedScenesRef.current.get(nextPreset);
+    const restored = copy ? { preset: nextPreset, snapshot: saved?.snapshot ?? null } : undefined;
+    return rebuildDocument(copy ?? createSceneDocument(nextPreset, tier), true, false, { restored });
   };
   const changePaddle = async (enabled: boolean) => {
     if (!ready || !coreRef.current?.configurePaddle || preparingRef.current || paddleRequestRef.current) return false;
@@ -354,7 +363,7 @@ export function useFlameStudio() {
     paddleRequestRef.current = request;
     setPaddleChange(enabled ? 'adding' : 'removing');
     try {
-      if (!await rebuildDocument(next, true, !replacement, enabled, request.signal)) return false;
+      if (!await rebuildDocument(next, true, !replacement, { paddle: enabled, cancel: request.signal })) return false;
       if (enabled) {
         setTool('none');
         setGrimoireOpen(false);
@@ -420,9 +429,10 @@ export function useFlameStudio() {
   });
   const resetStudio = async () => {
     if (!ready || !window.confirm('Réinitialiser le studio et supprimer la sauvegarde locale ?')) return;
-    if (await rebuildDocument(createSceneDocument(), false, false, false)) {
+    if (await rebuildDocument(createSceneDocument(), false, false, { paddle: false })) {
       const result = clearAutosave();
       displacedScenesRef.current.clear();
+      displacedRestoreRef.current = null;
       for (const { id } of PRESETS) saveDisplacedScene(id, null);
       setNotice(result.ok ? 'Studio réinitialisé. Sauvegarde locale supprimée.' : result.message);
     }

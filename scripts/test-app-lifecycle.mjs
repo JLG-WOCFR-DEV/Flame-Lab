@@ -6,7 +6,7 @@ import { parseAst } from 'rolldown/parseAst';
 import { applyStudioScene, initialStudioProfile, saveStudioProfile, studioEngineForProfile, studioRenderOverrides } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { createSceneDocument, loadAutosave, saveAutosave, validateSceneDocument } from '../src/core/persistence/index.ts';
-import { loadDisplacedScene, saveDisplacedScene } from '../src/app/sceneState.ts';
+import { clearRestoredDisplacedScene, loadDisplacedScene, saveDisplacedScene } from '../src/app/sceneState.ts';
 import { studioSceneEditState, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
@@ -149,6 +149,7 @@ const context = {
   },
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
   simplePreviewRef: { current: null },
+  displacedRestoreRef: { current: null },
   paddleActive: false, paddleRequestRef: { current: null },
   setPaddleActive(value) { context.paddleActive = value; }, setPaddleChange() {}, setPaddleNotice() {},
   documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { preset: 'bois' } },
@@ -294,11 +295,12 @@ Object.assign(studioCore, {
 // The active autosave may become Brasier, but the whole displaced v1 document survives.
 {
   const records = new Map();
-  let unavailable = false;
+  let unavailable = false, autosaveUnavailable = false;
   const localStorage = {
     getItem: (key) => records.get(key) ?? null,
     setItem(key, value) {
       if (unavailable && key.startsWith('flame-studio:palette:')) throw new Error('quota');
+      if (autosaveUnavailable && key === 'flame-core:scene:v1') throw new Error('quota');
       records.set(key, value);
     },
     removeItem: (key) => records.delete(key),
@@ -307,6 +309,7 @@ Object.assign(studioCore, {
   Object.assign(context, {
     studioSceneUrl, studioSceneEditState,
     saveAutosave: (document) => saveAutosave(document, localStorage),
+    clearRestoredDisplacedScene: (preset, snapshot) => clearRestoredDisplacedScene(preset, snapshot, localStorage),
     saveDisplacedScene: (preset, document) => saveDisplacedScene(preset, document, localStorage),
     loadDisplacedScene: (preset) => loadDisplacedScene(preset, localStorage),
     displacedScenesRef: { current: new Map() },
@@ -340,6 +343,111 @@ Object.assign(studioCore, {
     assert.deepEqual(loadAutosave(localStorage).value, next);
     assert.equal(loadDisplacedScene(id, localStorage), null);
     assert.equal(studioCore.paddle, null);
+  }
+  // Two independent studio instances share just localStorage. Each rebuild
+  // runs the production callbacks, with a gate to interleave the two tabs.
+  async function openTab(name) {
+    const moduleUrl = new URL('../src/app/coreHost.ts', import.meta.url);
+    moduleUrl.searchParams.set('tab', name); // Each tab has a separate module lifetime.
+    const { createCoreHost } = await import(moduleUrl.href);
+    const core = {
+      presetId: 'bois', gridTier: 'S', paddle: null,
+      configurePaddle: studioCore.configurePaddle, setPreset: studioCore.setPreset,
+      setTier: studioCore.setTier, setCameraPose() {}, applyOverrides() {}, setToolInput() {},
+      warmup: async () => {}, start() {}, stop() {}, dispose() { this.paddle?.dispose(); },
+    };
+    const host = createCoreHost(async () => core, () => {}, (error) => { throw error; });
+    await tick();
+    const tab = {
+      ...context,
+      documentRef: { current: createSceneDocument('bois', 'S') },
+      studioSceneRef: { current: null },
+      displacedScenesRef: { current: new Map() }, displacedRestoreRef: { current: null },
+      coreRef: { current: core }, hostRef: { current: host },
+      decorRef: { current: { clear() {}, dispose() {}, async load() { return true; } } },
+      cameraWatchRef: { current: null }, simplePreviewRef: { current: null },
+      preparingRef: { current: false }, decorReadyRef: { current: true }, paddleRequestRef: { current: null },
+      location: new URL('http://localhost/'), presetId: 'bois', tier: 'S',
+      setPhase(phase) { tab.phase = phase; tab.ready = phase === 'ready'; },
+      setPaddleActive(value) { tab.paddleActive = value; },
+      setPaddleNotice() {}, setPreparationPreset() {},
+      setError(message) { assert.fail(message); },
+      setSceneDocument(document) { tab.presetId = document.preset; tab.tier = document.tier; },
+      history: { replaceState(_state, _title, url) { tab.location = new URL(url, tab.location); } },
+    };
+    const call = (name, ...args) => {
+      const node = callbacks.get(name);
+      return runInNewContext(`(${code.slice(node.start, node.end)})`, tab)(...args);
+    };
+    tab.commitDocument = (...args) => call('commitDocument', ...args);
+    tab.rebuildDocument = (...args) => call('rebuildDocument', ...args);
+    return { core, host, tab,
+      select: () => call('selectPreset', 'cabane'),
+      expose: (exposure) => tab.commitDocument({ ...tab.documentRef.current, render: { exposure } }),
+      addPaddle: () => call('changePaddle', true),
+      ready() { tab.preparingRef.current = false; tab.setPhase('ready'); },
+    };
+  }
+  const a = await openTab('a'), b = await openTab('b');
+  try {
+    assert.equal(await a.select(), true);
+    a.ready();
+    a.expose(2.5);
+    assert.equal(await a.addPaddle(), true);
+    a.ready();
+
+    assert.equal(await b.select(), true);
+    b.ready();
+    assert.equal(b.tab.documentRef.current.render.exposure, 2.5);
+    b.expose(3.5);
+    assert.equal(await b.addPaddle(), true);
+    b.ready();
+    assert.equal(loadDisplacedScene('cabane', localStorage).document.render.exposure, 3.5);
+
+    assert.equal(await a.select(), true);
+    a.ready();
+    assert.equal(a.tab.documentRef.current.render.exposure, 3.5, 'a tab restores the latest shared copy');
+    assert.equal(loadAutosave(localStorage).value.render.exposure, 3.5);
+    assert.equal(loadDisplacedScene('cabane', localStorage), null, 'the restored copy is consumed');
+
+    a.expose(4);
+    assert.equal(await a.addPaddle(), true);
+    a.ready();
+    // The second tab consumes and replaces the copy while the first rebuilds.
+    const gate = deferred();
+    a.core.warmup = () => gate.promise;
+    const restoring = a.select();
+    try {
+      assert.equal(await b.select(), true);
+      b.ready();
+      assert.equal(b.tab.documentRef.current.render.exposure, 4);
+      b.expose(4.5);
+      assert.equal(await b.addPaddle(), true);
+      b.ready();
+    } finally {
+      gate.resolve();
+    }
+    assert.equal(await restoring, true);
+    a.ready();
+    assert.equal(a.tab.documentRef.current.render.exposure, 4);
+    assert.equal(loadDisplacedScene('cabane', localStorage)?.document.render.exposure, 4.5, 'keep a newer copy created during warmup');
+    a.expose(4.25);
+    assert.equal(loadDisplacedScene('cabane', localStorage)?.document.render.exposure, 4.5, 'ordinary edits cannot consume another tab’s copy');
+
+    autosaveUnavailable = true;
+    assert.equal(await b.select(), true);
+    b.ready();
+    assert.equal(b.tab.documentRef.current.render.exposure, 4.5);
+    assert.equal(loadDisplacedScene('cabane', localStorage)?.document.render.exposure, 4.5, 'keep the copy on autosave failure');
+    autosaveUnavailable = false;
+    b.expose(5);
+    assert.equal(loadAutosave(localStorage).value.render.exposure, 5);
+    assert.equal(loadDisplacedScene('cabane', localStorage), null, 'a later successful save consumes the restored copy');
+    console.log('[app:palette] PASS · stockage partagé, copie remplacée pendant la reconstruction et reprise après échec de sauvegarde.');
+  } finally {
+    a.host.dispose();
+    b.host.dispose();
+    await Promise.all([a.host.settled, b.host.settled]);
   }
   records.set('flame-studio:palette:scene:v1:cabane', 'corrompu');
   records.set('flame-studio:palette:scene:v1:couloir', JSON.stringify(createSceneDocument('bois', 'M')));

@@ -6,8 +6,9 @@ import { transformWithOxc } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
 import { applyStudioScene, initialStudioProfile, saveStudioProfile, studioEngineForProfile, studioRenderOverrides } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
-import { AUTOSAVE_KEY, createSceneDocument, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
-import { sceneWithParameter } from '../src/app/sceneState.ts';
+import { AUTOSAVE_KEY, createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
+import { readStudioScene, sceneWithParameter } from '../src/app/sceneState.ts';
+import { cameraPosesEqual } from '../src/app/sceneCamera.ts';
 import { applyParameter, PARAMETERS } from '../src/app/parameters.ts';
 import { createSceneSaves } from '../src/app/sceneSaves.ts';
 import { studioSceneUrl } from '../src/app/scenes/catalogue.ts';
@@ -154,7 +155,11 @@ const context = {
   },
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
   simplePreviewRef: { current: null },
-  saves: { open: () => ({ document: null }), save: () => ({ status: 'saved', message: '' }) },
+  saves: {
+    inspect: () => ({ document: null }), matchesLoaded: () => true, accept() {},
+    save: () => ({ status: 'saved', view: { message: '' } }),
+  },
+  initialSlotRef: { current: undefined }, setCanRecoverDraft() {},
   paddleActive: false, paddleRequestRef: { current: null },
   setPaddleActive(value) { context.paddleActive = value; }, setPaddleChange() {}, setPaddleNotice() {},
   documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { preset: 'bois' } },
@@ -169,7 +174,7 @@ const context = {
   setAttempt(update) { context.attempt = update(context.attempt); },
   commitDocument(document) { context.documentRef.current = document; context.presetId = document.preset; context.tier = document.tier; },
   attachAudio: () => () => {},
-  watchSceneCamera: () => ({ flush() {}, cancel() {}, dispose() {} }),
+  watchSceneCamera: () => ({ flush() {}, take() {}, cancel() {}, dispose() {} }),
   createSceneSession: () => ({ clear() {}, dispose() {}, reattach: () => false, load: async () => {
     events.push('decor:load');
     if (failDecor) { failDecor = false; throw new Error('Décor indisponible'); }
@@ -182,7 +187,7 @@ const context = {
 };
 context.rebuildDocument = (...args) => invoke(callbacks.get('rebuildDocument'), ...args);
 context.retry = () => invoke(callbacks.get('retry'));
-for (const name of ['defaultSceneDocument', 'saveDocument', 'selectPreset']) context[name] = (...args) => invoke(callbacks.get(name), ...args);
+for (const name of ['defaultSceneDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'selectPreset']) context[name] = (...args) => invoke(callbacks.get(name), ...args);
 context.defaultSceneDocument = (...args) => structuredClone(invoke(callbacks.get('defaultSceneDocument'), ...args));
 let cleanup = invoke(effect);
 await tick();
@@ -339,7 +344,9 @@ async function withStudioTabs(run) {
     const tab = {
       ...context,
       saves, window,
-      applyParameter, sceneWithParameter, queueMicrotask,
+      profileRef: { current: 'balanced' }, setProfile() {}, saveStudioProfile: () => null,
+      setAttempt(update) { tab.attempt = update(tab.attempt); }, setError(failure) { if (failure) assert.fail(failure); },
+      applyParameter, sceneWithParameter, queueMicrotask, cameraPosesEqual,
       documentRef: { current: createSceneDocument('bois', 'S') },
       studioSceneRef: { current: null },
       coreRef: { current: core }, hostRef: { current: host },
@@ -347,20 +354,22 @@ async function withStudioTabs(run) {
       cameraWatchRef: { current: null }, simplePreviewRef: { current: null },
       preparingRef: { current: false }, decorReadyRef: { current: true }, paddleRequestRef: { current: null },
       location: new URL('http://localhost/'), presetId: 'bois', tier: 'S',
-      studioSceneUrl,
+      studioSceneUrl, createShareUrl,
       setPhase(phase) { tab.phase = phase; tab.ready = phase === 'ready'; },
       setPaddleActive(value) { tab.paddleActive = value; },
       setPaddleNotice() {}, setPreparationPreset() {},
-      setError(message) { assert.fail(message); },
       setSaveNotice(notice) { instance.notice = notice; },
+      setPaddleNotice(notice) { instance.paddleNotice = notice; },
+      setCanRecoverDraft(value) { instance.canRecoverDraft = value; },
       setSceneDocument(document) { tab.presetId = document.preset; tab.tier = document.tier; },
       history: { replaceState(_state, _title, url) { tab.location = new URL(url, tab.location); } },
     };
     const call = (name, ...args) => {
-      const node = callbacks.get(name);
+      const init = callbacks.get(name);
+      const node = name === 'editCamera' ? init.arguments[0] : init;
       return runInNewContext(`(${code.slice(node.start, node.end)})`, tab)(...args);
     };
-    const names = ['commitDocument', 'saveDocument', 'editDocument', 'rebuildDocument'];
+    const names = ['commitDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'rebuildDocument', 'retry'];
     for (const name of names) tab[name] = (...args) => call(name, ...args);
     tab.defaultSceneDocument = (...args) => structuredClone(call('defaultSceneDocument', ...args));
     const subscription = hook.body.body.map((node) => node.expression)
@@ -370,6 +379,25 @@ async function withStudioTabs(run) {
     instance.unsubscribe = unsubscribe;
     const ready = () => { tab.preparingRef.current = false; tab.setPhase('ready'); };
     Object.assign(instance, { tab, storage, ready,
+      link(document) {
+        tab.location = new URL(createShareUrl(document, tab.location.href));
+        const initial = readStudioScene(tab.location.href, storage, { saves });
+        if (initial.slot) saves.accept(initial.slot);
+        tab.studioSceneRef.current = initial.scene;
+        tab.commitDocument(initial.document);
+      },
+      camera: (camera) => call('editCamera', camera),
+      queueCamera(camera) {
+        let pending = camera;
+        tab.cameraWatchRef.current = {
+          flush() { if (pending) instance.camera(this.take()); },
+          take() { const pose = pending; pending = undefined; return pose; },
+          cancel() { pending = undefined; },
+        };
+      },
+      profile: (profile) => call('selectProfile', profile),
+      grid: async (tier) => { const result = await call('rebuild', tab.presetId, tier); ready(); return result; },
+      recover: async () => { await call('recoverDraft'); ready(); },
       select: async (preset = 'cabane') => { await call('selectPreset', preset); ready(); },
       expose: (exposure) => call('changeParameter', PARAMETERS.find((item) => item.section === 'render' && item.key === 'exposure'), exposure),
       palette: async (enabled = true) => { assert.equal(await call('changePaddle', enabled), true); ready(); },
@@ -508,6 +536,145 @@ await test('C84 : une seule écriture par modification, migration v1 au premier 
   assert.equal(a.exposure(), 3.5);
   assert.equal(writes.length, 1);
 }));
+
+await test('C84 : vider la caméra avant la grille ne réécrit pas une exposition périmée', () => withStudioTabs(async ({
+  a, b, cabinKey, records, flushStorageEvents,
+}) => {
+  await a.select();
+  a.expose(2.5);
+  await b.select();
+  b.expose(4.5);
+  flushStorageEvents();
+  const camera = { ...a.tab.documentRef.current.camera, fov: 40 };
+  a.queueCamera(camera);
+  await a.grid('M');
+  const stored = JSON.parse(records.get(cabinKey)).document;
+  assert.equal(stored.render.exposure, 4.5);
+  assert.equal(stored.tier, 'M');
+  assert.equal(a.exposure(), 4.5);
+  assert.equal(a.tab.tier, 'M');
+  assert.notEqual(stored.camera.fov, camera.fov);
+  assert.match(a.notice, /Caméra non enregistrée/);
+}));
+
+await test('C84 : un nouveau stockage pendant le changement de grille annule la modification et recharge la révision', () => withStudioTabs(async ({
+  a, b, cabinKey, records, flushStorageEvents,
+}) => {
+  await a.select();
+  a.expose(2.5);
+  await b.select();
+  const warmup = deferred();
+  a.core.warmup = () => warmup.promise;
+  const changing = a.grid('M');
+  b.expose(4.5);
+  flushStorageEvents();
+  warmup.resolve();
+  assert.equal(await changing, false);
+  assert.equal(a.exposure(), 4.5);
+  assert.equal(a.tab.tier, 'S');
+  assert.equal(JSON.parse(records.get(cabinKey)).document.tier, 'S');
+  assert.match(a.notice, /Changement de grille annulé/);
+}));
+
+await test('C84 : Palette restitue le lien de Cabane en mémoire tant que sa révision reste la même', () => withStudioTabs(async ({
+  a, b, cabin, cabinKey, records, writes, flushStorageEvents,
+}) => {
+  a.link(cabin(3.5));
+  const fragment = a.tab.location.hash;
+  await a.palette();
+  assert.match(a.paddleNotice, /réglages de Cabane sont gardés/);
+  assert.equal(a.tab.location.hash, '');
+  await a.select();
+  assert.equal(a.exposure(), 3.5);
+  assert.equal(a.tab.location.hash, fragment);
+  assert.equal(records.has(cabinKey), false);
+  assert.equal(writes.length, 0);
+  await a.palette();
+  await b.select();
+  b.expose(4.5);
+  flushStorageEvents();
+  await a.select();
+  assert.equal(a.exposure(), 4.5);
+  assert.equal(a.tab.location.hash, '');
+  assert.equal(writes.length, 1);
+}));
+
+await test('C84 : un brouillon de quota supplanté reste récupérable après un aller-retour', () => withStudioTabs(async ({
+  a, b, flushStorageEvents, savedExposure, writes,
+}) => {
+  await a.select();
+  a.expose(2.5);
+  a.refuseCabin = true;
+  a.expose(3.5);
+  await a.palette();
+  await b.select();
+  b.expose(4.5);
+  flushStorageEvents();
+  await a.select();
+  assert.equal(a.exposure(), 4.5);
+  assert.match(a.notice, /version plus récente.*brouillon/i);
+  assert.equal(a.canRecoverDraft, true);
+  assert.equal(writes.length, 2);
+  a.refuseCabin = false;
+  await a.recover();
+  assert.equal(a.exposure(), 3.5);
+  assert.equal(savedExposure(), 3.5);
+  assert.equal(a.canRecoverDraft, false);
+}));
+
+await test('C84 : une enveloppe de version future reste intacte au premier réglage', () => withStudioTabs(async ({
+  a, b, cabinKey, records, cabin, flushStorageEvents, writes,
+}) => {
+  const future = JSON.stringify({ version: 2, document: cabin(2.5) });
+  b.storage.setItem(cabinKey, future);
+  flushStorageEvents();
+  await a.select();
+  assert.match(a.notice, /lecture seule/i);
+  a.expose(3.5);
+  assert.equal(a.exposure(), 3.5);
+  assert.equal(records.get(cabinKey), future);
+  assert.match(a.notice, /lecture seule/i);
+  assert.equal(writes.length, 1);
+}));
+
+await test('C84 : caméra et grille sont enregistrées ensemble sur une révision inchangée', () => withStudioTabs(async ({
+  a, b, records, cabinKey, writes, flushStorageEvents,
+}) => {
+  await a.select();
+  a.expose(2.5);
+  await b.select();
+  a.queueCamera({ ...a.tab.documentRef.current.camera, fov: 40 });
+  assert.equal(await a.grid('M'), true);
+  flushStorageEvents();
+  assert.equal(writes.length, 2, 'one record for the pending camera and new grid');
+  assert.equal(JSON.parse(records.get(cabinKey)).document.camera.fov, 40);
+  assert.equal(a.tab.documentRef.current.camera.fov, 40);
+  assert.equal(a.tab.tier, 'M');
+}));
+
+for (const profile of ['fluid', 'approx']) {
+  await test(`C84 : une caméra en conflit reporte le changement du profil ${profile}`, () => withStudioTabs(async ({
+    a, b, records, cabinKey, writes, flushStorageEvents,
+  }) => {
+    await a.select();
+    a.expose(2.5);
+    await b.select();
+    b.expose(4.5);
+    flushStorageEvents();
+    a.core.setRenderProfile = () => assert.fail('profile change must wait for the conflict to reload');
+    a.queueCamera({ ...a.tab.documentRef.current.camera, fov: 40 });
+    const attempt = a.tab.attempt;
+    a.profile(profile);
+    await tick();
+    a.ready();
+    assert.equal(a.tab.profileRef.current, 'balanced');
+    assert.equal(a.tab.attempt, attempt, 'no engine retry');
+    assert.equal(a.exposure(), 4.5);
+    assert.equal(JSON.parse(records.get(cabinKey)).document.render.exposure, 4.5);
+    assert.equal(writes.length, 2);
+    assert.match(a.notice, /Changement de profil annulé/);
+  }));
+}
 
 // Exercise the global keyboard handler with the same eligibility gate as the other shortcuts.
 const keyboardEffect = hook.body.body.map((node) => node.expression)

@@ -405,7 +405,7 @@ try {
 
 async function checkSharedSaves(browser, port, report) {
   const failures = [];
-  for (const scenario of ['a', 'a-warmup', 'c']) {
+  for (const scenario of ['a', 'a-warmup', 'c', 'camera-grid']) {
     let step = 'ouverture';
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
@@ -480,7 +480,7 @@ async function checkSharedSaves(browser, port, report) {
         await ready(a, 'cabane', false);
         assert.equal(await exposure(a), 3.5);
         assert.equal(await savedCabin(a), stored);
-      } else {
+      } else if (scenario === 'c') {
         step = 'B règle Cabane puis passe à Brasier';
         await chooseCabin(b);
         assert.equal(await exposure(b, 4.5), 4.5);
@@ -491,6 +491,34 @@ async function checkSharedSaves(browser, port, report) {
         await chooseCabin(a);
         assert.equal(await exposure(a), 4.5);
         assert.equal(await savedCabin(a), stored);
+      } else {
+        step = 'B enregistre une exposition plus récente';
+        await chooseCabin(b);
+        assert.equal(await exposure(b, 4.5), 4.5);
+        const stored = JSON.parse(await expectStored(b, 4.5));
+        step = 'A zoome puis change S en M avant la sauvegarde de la caméra';
+        await a.bringToFront();
+        const zoom = await a.evaluate(() => {
+          const core = window.__FLAME_CORE__;
+          const canvas = document.querySelector('#flame-viewport');
+          const grid = document.querySelector('[aria-label="Qualité de la grille"]');
+          canvas.focus();
+          const before = core.getCameraPose().position;
+          canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true, cancelable: true }));
+          const after = core.getCameraPose().position;
+          // Dispatch both in the same task to stay below the camera debounce.
+          grid.value = 'M';
+          grid.dispatchEvent(new Event('change', { bubbles: true }));
+          return { before, after };
+        });
+        assert.notDeepEqual(zoom.after, zoom.before);
+        await a.waitForFunction(() => window.__FLAME_CORE__?.gridTier === 'M', null, { timeout: 90000 });
+        await ready(a, 'cabane', false);
+        assert.equal(await exposure(a), 4.5);
+        const after = JSON.parse(await expectStored(a, 4.5));
+        assert.deepEqual(after.document, { ...stored.document, tier: 'M' });
+        assert.match(await a.locator('.action-notice').innerText(), /Caméra non enregistrée/);
+        report.cameraGrid = { exposure: after.document.render.exposure, tier: after.document.tier, revision: after.revision };
       }
       report.checks.push(`sauvegarde ${scenario} : deux onglets Chrome sur le même stockage`);
     } catch (error) {

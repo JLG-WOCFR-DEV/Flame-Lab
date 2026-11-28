@@ -13,15 +13,22 @@ const slotKey = (preset: PresetId, scene?: StudioScene | null) =>
 const unreadable = 'Lecture de la sauvegarde locale impossible : stockage indisponible.';
 const corrupt = 'Sauvegarde locale corrompue.';
 const sessionOnly = 'Sauvegarde locale impossible. Réglages gardés pour cet onglet.';
-const conflict = 'La sauvegarde a changé dans un autre onglet. Scène rechargée.';
+const readOnly = 'Sauvegarde locale de version plus récente en lecture seule.';
+const draftReplaced = 'Une version plus récente a remplacé votre brouillon, récupérable dans cet onglet.';
 
 type Revision = { time: number; tab: string };
 type Saved = { document: SceneDocument; revision: Revision | null; legacy: string };
-type Slot = { saved: Saved | null; message: string };
-type Draft = { document: SceneDocument; origin: Saved | null };
-type OpenSlot = { loaded: Saved | null; latest: Saved | null; draft?: Draft };
-type SaveResult = { status: 'saved' | 'session'; message: string } |
-  { status: 'conflict'; message: string; document: SceneDocument | null };
+type Slot = { saved: Saved | null; message: string; future?: string };
+type Draft = { document: SceneDocument; origin: Slot };
+type OpenSlot = { loaded?: Slot; latest: Slot; draft?: Draft; linked?: Draft; recovery?: SceneDocument };
+export type SceneSaveView = {
+  key: string; slot: Slot; document: SceneDocument | null; message: string;
+  linked: boolean; recoverableDraft?: SceneDocument;
+};
+
+function sameSlot(a: Slot | undefined, b: Slot): boolean {
+  return a?.future === b.future && sameRevision(a?.saved ?? null, b.saved);
+}
 
 function compare(a: Revision, b: Revision): number {
   return a.time - b.time || (a.tab < b.tab ? -1 : a.tab > b.tab ? 1 : 0);
@@ -40,9 +47,7 @@ function newer(saved: Saved | null, origin: Saved | null): boolean {
   return !sameRevision(saved, origin);
 }
 
-function parseSlot(json: string, preset: PresetId): Saved {
-  if (json.length > MAX_SCENE_JSON_LENGTH + 160) throw new Error(corrupt);
-  const entry = JSON.parse(json);
+function parseSlot(entry: ReturnType<typeof JSON.parse>, preset: PresetId): Saved {
   if (!entry || entry.version !== 1 || Object.keys(entry).length !== 3
     || !entry.revision || Object.keys(entry.revision).length !== 2
     || !Number.isSafeInteger(entry.revision.time) || entry.revision.time <= 0
@@ -61,8 +66,12 @@ function legacyDocument(document: SceneDocument, key: string): Saved {
 function readCanonical(storage: SceneStorage, preset: PresetId, scene?: StudioScene | null): Slot {
   const json = storage.getItem(slotKey(preset, scene));
   if (json === null) return { saved: null, message: '' };
-  try { return { saved: parseSlot(json, preset), message: '' }; }
-  catch { return { saved: null, message: corrupt }; }
+  try {
+    const entry = JSON.parse(json);
+    if (Number.isInteger(entry?.version) && entry.version > 1) return { saved: null, message: readOnly, future: json };
+    if (json.length > MAX_SCENE_JSON_LENGTH + 160) throw new Error(corrupt);
+    return { saved: parseSlot(entry, preset), message: '' };
+  } catch { return { saved: null, message: corrupt }; }
 }
 
 function readSlot(storage: SceneStorage, preset: PresetId, scene?: StudioScene | null, entryState?: unknown): Slot {
@@ -70,7 +79,7 @@ function readSlot(storage: SceneStorage, preset: PresetId, scene?: StudioScene |
   if (current.saved) return current;
   const legacy = loadAutosave(storage);
   if (legacy.ok && legacy.value?.preset === preset && (!scene || ownsAutosave(entryState, scene, legacy.value))) {
-    return { saved: legacyDocument(legacy.value, AUTOSAVE_KEY), message: '' };
+    return { ...current, saved: legacyDocument(legacy.value, AUTOSAVE_KEY), message: current.future ? readOnly : '' };
   }
   if (!scene) {
     const key = legacyCopyKey(preset);
@@ -78,12 +87,12 @@ function readSlot(storage: SceneStorage, preset: PresetId, scene?: StudioScene |
     if (json !== null) {
       try {
         const document = parseSceneDocument(json);
-        if (document.preset === preset) return { saved: legacyDocument(document, key), message: '' };
+        if (document.preset === preset) return { ...current, saved: legacyDocument(document, key), message: current.future ? readOnly : '' };
       } catch { /* A malformed C84 copy cannot hide a usable v1 autosave. */ }
-      return { saved: null, message: current.message || corrupt };
+      return { ...current, message: current.message || corrupt };
     }
   }
-  return { saved: null, message: current.message || (!legacy.ok ? legacy.message : '') };
+  return { ...current, message: current.message || (!legacy.ok ? legacy.message : '') };
 }
 
 /** One instance per open studio. Legacy entries are projected on read until an authored edit. */
@@ -93,84 +102,111 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
   let lastTime = 0;
   let tab: string | undefined;
 
-  const read = (preset: PresetId, scene?: StudioScene | null) => {
+  const read = (preset: PresetId, scene?: StudioScene | null): Slot => {
     try { return readSlot(local(), preset, scene, entryState); }
     catch { return { saved: null, message: unreadable }; }
   };
-  const observe = (state: OpenSlot, saved: Saved | null) => {
-    state.latest = saved;
-    if (state.draft && newer(saved, state.draft.origin)) state.draft = undefined;
-  };
-  const remember = (key: string, { saved, message }: Slot) => {
-    const state = opened.get(key) ?? { loaded: null, latest: null };
-    observe(state, saved);
-    state.loaded = state.latest;
+  const observe = (key: string, slot: Slot) => {
+    const state = opened.get(key) ?? { latest: slot };
+    // Observing storage never acknowledges that its document has been applied.
+    if (slot.message !== unreadable) {
+      state.latest = slot;
+      if (state.linked && !sameSlot(state.linked.origin, slot)) state.linked = undefined;
+      if (state.draft && newer(slot.saved, state.draft.origin.saved)) {
+        state.recovery ??= state.draft.document;
+        state.draft = undefined;
+      }
+    }
     opened.set(key, state);
-    return { document: state.draft?.document ?? saved?.document ?? null, message: state.draft ? sessionOnly : message };
+    return state;
+  };
+  const viewOf = (key: string, state: OpenSlot, message = state.latest.message): SceneSaveView => ({
+    key, slot: state.latest,
+    document: state.draft?.document ?? state.linked?.document ?? state.latest.saved?.document ?? null,
+    message: [state.latest.future ? readOnly : state.draft ? sessionOnly : message, state.recovery && draftReplaced].filter(Boolean).join(' '),
+    linked: !state.draft && Boolean(state.linked),
+    recoverableDraft: state.recovery,
+  });
+  const inspect = (preset: PresetId, scene?: StudioScene | null, linked?: SceneDocument) => {
+    const key = slotKey(preset, scene);
+    const slot = read(preset, scene);
+    const state = observe(key, slot);
+    if (linked) state.linked = { document: linked, origin: state.latest };
+    return viewOf(key, state, slot.message);
   };
 
   return {
-    open(preset: PresetId, scene?: StudioScene | null) {
-      const recipe = scene?.preset ?? preset;
-      return remember(slotKey(recipe, scene), read(recipe, scene));
-    },
-    openLatest() {
+    inspect,
+    inspectLatest() {
       try {
         const store = local();
-        let latest: Saved | null = null;
+        let latest: Slot | undefined;
         let message = '';
         for (const { id } of PRESETS) {
           const slot = readCanonical(store, id);
-          if (slot.saved?.revision && (!latest?.revision || compare(slot.saved.revision, latest.revision) > 0)) latest = slot.saved;
+          if (slot.saved?.revision && (!latest?.saved?.revision || compare(slot.saved.revision, latest.saved.revision) > 0)) latest = slot;
           message ||= slot.message;
         }
-        if (latest) return remember(slotKey(latest.document.preset), { saved: latest, message: '' });
+        if (latest?.saved) {
+          const key = slotKey(latest.saved.document.preset);
+          return viewOf(key, observe(key, latest));
+        }
         const legacy = loadAutosave(store);
         const preset = legacy.ok ? legacy.value?.preset ?? 'bois' : 'bois';
-        const slot = readSlot(store, preset);
-        return remember(slotKey(preset), { ...slot, message: slot.saved ? '' : slot.message || message });
+        const slot = inspect(preset);
+        return { ...slot, message: slot.message || (!slot.document ? message : '') };
       } catch {
-        return remember(slotKey('bois'), { saved: null, message: unreadable });
+        const key = slotKey('bois'), slot = { saved: null, message: unreadable };
+        return viewOf(key, observe(key, slot));
       }
+    },
+    accept(view: SceneSaveView) {
+      const state = opened.get(view.key);
+      if (state) state.loaded = view.slot;
+    },
+    matchesLoaded(view: SceneSaveView) {
+      return sameSlot(opened.get(view.key)?.loaded, view.slot);
     },
     onStorage(event: StorageEvent) {
       try { if (event.storageArea !== local()) return; }
       catch { return; }
-      for (const [key, state] of opened) {
+      for (const key of opened.keys()) {
         const scene = STUDIO_SCENES.find((scene) => key === slotKey(scene.preset, scene));
         const preset = scene?.preset ?? PRESETS.find(({ id }) => key === slotKey(id))?.id;
         if (preset && (event.key === null || event.key === key || event.key === AUTOSAVE_KEY || event.key === legacyCopyKey(preset))) {
-          observe(state, read(preset, scene).saved);
+          observe(key, read(preset, scene));
         }
       }
     },
-    save(next: SceneDocument, scene?: StudioScene | null): SaveResult {
+    save(next: SceneDocument, scene?: StudioScene | null, basis?: SceneSaveView, recover = false):
+      { status: 'saved' | 'session' | 'conflict'; view: SceneSaveView } {
       const document = validateSceneDocument(next);
       const preset = document.preset;
       if (scene && scene.preset !== preset) throw new Error('La recette du document ne correspond pas au décor.');
 
       const key = slotKey(preset, scene);
       const current = read(preset, scene);
-      const state = opened.get(key) ?? { loaded: null, latest: null };
-      observe(state, current.saved);
-      opened.set(key, state);
-      if (current.message !== unreadable && !sameRevision(state.loaded, state.latest)) {
-        state.loaded = state.latest;
-        return { status: 'conflict', message: conflict, document: state.draft?.document ?? state.latest?.document ?? null };
+      const state = observe(key, current);
+      if (basis && basis.key !== key) throw new Error('L’emplacement de base ne correspond pas au document.');
+      if (current.message !== unreadable && !sameSlot(basis?.slot ?? state.loaded, current)) {
+        return { status: 'conflict', view: viewOf(key, state) };
       }
       try {
-        if (current.message === unreadable) throw new Error(unreadable);
+        if (current.message === unreadable || current.future) throw new Error(current.message);
         tab ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-        lastTime = Math.max(Date.now(), lastTime + 1, (state.latest?.revision?.time ?? 0) + 1);
+        lastTime = Math.max(Date.now(), lastTime + 1, (current.saved?.revision?.time ?? 0) + 1);
         if (!Number.isSafeInteger(lastTime)) throw new Error(corrupt);
         const revision = { time: lastTime, tab };
         local().setItem(key, JSON.stringify({ version: 1, revision, document }));
-        state.loaded = state.latest = { revision, document, legacy: '' };
+        state.latest = { saved: { revision, document, legacy: '' }, message: '' };
         state.draft = undefined;
-        return { status: 'saved', message: '' };
+        state.linked = undefined;
+        if (recover) state.recovery = undefined;
+        return { status: 'saved', view: viewOf(key, state) };
       } catch {
-        state.draft = { document, origin: state.draft?.origin ?? state.loaded };
-        return { status: 'session', message: sessionOnly };
+        state.draft = { document, origin: state.latest };
+        if (recover) state.recovery = undefined;
+        return { status: 'session', view: viewOf(key, state) };
       }
     },
     clear() {

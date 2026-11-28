@@ -65,7 +65,9 @@ test('C84: catalogue saves and recipe saves stay independent, including a legacy
     removeItem(key) { records.delete(key); },
   };
   const saves = createSceneSaves(storage, entryState);
-  assert.deepEqual(readStudioScene(url, storage, { saves }).document, authored);
+  const initial = readStudioScene(url, storage, { saves });
+  assert.deepEqual(initial.document, authored);
+  saves.accept(initial.slot);
   assert.equal(records.size, 1, 'reading the migration does not write');
   const edited = { ...authored, camera: { ...scene.camera, fov: 38 } };
   assert.equal(saves.save(edited, scene).status, 'saved');
@@ -74,7 +76,9 @@ test('C84: catalogue saves and recipe saves stay independent, including a legacy
   assert.deepEqual(readStudioScene(url, storage).document, edited);
   assert.deepEqual(readStudioScene(base, storage).document, authored);
   const plain = createSceneSaves(storage);
-  assert.deepEqual(plain.open(scene.preset).document, authored);
+  const view = plain.inspect(scene.preset);
+  assert.deepEqual(view.document, authored);
+  plain.accept(view);
   assert.equal(plain.save({ ...authored, tier: 'M' }).status, 'saved');
   assert.equal(readStudioScene(base, storage).document.tier, 'M');
   assert.equal(readStudioScene(url, storage).document.tier, 'S');

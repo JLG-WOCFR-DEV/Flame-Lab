@@ -29,7 +29,7 @@ export const SCENE_RENDER_NEUTRAL: Readonly<Pick<FlameRenderParams, TslOnlyRende
  * document = the model off (oxygenDemand 0), never the recipe's value.
  */
 export const SCENE_COMBUSTION_NEUTRAL: Readonly<Pick<CombustionParams, TslOnlyCombustionKey>> = Object.freeze({
-  oxygenDemand: 0, sootFormation: DEFAULT_COMBUSTION.sootFormation,
+  oxygenDemand: 0, sootFormation: DEFAULT_COMBUSTION.sootFormation, oxygenMix: 0,
 });
 
 export interface SceneDocument {
@@ -58,8 +58,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     linearCooling: n(0, 20), sootOxidation: n(0, 100), sootOxidationHeat: n(0, 4),
     sootOxidationFuelCut: n(0.001, 4), sootDissipation: n(0, 20),
     fuelDissipation: n(0, 20), expansion: n(0, 10),
-    // C81, optional v1 overrides, neutral when absent (oxygenDemand 0 = model off). TSL only.
-    oxygenDemand: n(0, 8), sootFormation: n(0, 50),
+    // C81/C81b, optional v1 overrides, neutral when absent (oxygenDemand 0 = model off). TSL only.
+    oxygenDemand: n(0, 8), sootFormation: n(0, 50), oxygenMix: n(0, 20),
   } satisfies ParameterLimits<CombustionParams>),
   flow: Object.freeze({
     buoyancy: n(0, 50), sootWeight: n(0, 10), vorticity: n(0, 5),

@@ -66,7 +66,10 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
-import { DEFICIT_DONOR_EPSILON, DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, SOOT_MAX, SOOT_OXIDATION_GATE_WIDTH, oxygenModelActive, type CombustionParams } from './combustion.ts';
+import {
+  DEFAULT_COMBUSTION, FUEL_MAX, HEAT_MAX, OXYGEN_MIX_CURL_REF, OXYGEN_MIX_FACE_CAP, OXYGEN_Q_EPSILON, SOOT_MAX,
+  SOOT_OXIDATION_GATE_WIDTH, oxygenModelActive, type CombustionParams,
+} from './combustion.ts';
 import { BRUSH_VEC4_COUNT, MAX_BRUSHES, FUEL_NOISE_SCALE, fuelEdgeAmplitude, fuelFalloffAmount, packBrushes, type FlameBrush } from './emitters.ts';
 import { DEFAULT_VCYCLE, SOLID_CELL, coarseSweepsFor, planMultigridLevels, validateSchedule, type BoundaryFlags, type MultigridLevel, type VCycleSchedule } from './multigrid.ts';
 import type { GridSpec } from './gridSpec.ts';
@@ -915,6 +918,12 @@ export class FlameSolver {
     return select(side, this.uniforms.sidesOpen, float(0)).max(select(top, this.uniforms.topOpen, float(0)));
   }
 
+  /** Clamp deficit to [0, 1] on GPU, mapping NaN/non-finite to 1 (spent air, never fresh air). */
+  private clampDeficitGpu(value: Node): Node {
+    const finite = value.equal(value); // IEEE-754: NaN != NaN
+    return select(finite, value.clamp(0, 1), float(1));
+  }
+
   private advectScalarsPass(oxygen = false): Node {
     const dims = this.grid.dims;
     return Fn(() => {
@@ -922,37 +931,57 @@ export class FlameSolver {
       const back = this.safeBacktrace(this.uvwOf(c, dims));
       const inside = float(1).sub(this.enteredFromOutside(back));
       if (oxygen) {
-        // C81: the deficit replaces the stale reaction rate in w; fresh air (0) at an open entry.
+        // C81b: conservative face-upwind transport + curl-driven subgrid mixing for deficit D.
         const scalars = texture3D(this.scalars, back, 0).mul(inside);
-        const deficit = this.deficitAt(back, c).clamp(0, 1).mul(inside);
+        const deficit = this.conservativeDeficitAt(c);
         textureStore(this.scalB, c, vec4(scalars.xyz, deficit)).toWriteOnly();
       } else textureStore(this.scalB, c, texture3D(this.scalars, back, 0).mul(inside)).toWriteOnly();
     })().compute(this.grid.cellCount).setName(oxygen ? 'core/advect-scalars-o2' : 'core/advect-scalars');
   }
 
   /**
-   * C81 deficit at a back-traced point (combustion.ts sampleDeficit): trilinear
-   * weights over the eight texels, clamped into the grid (closed faces and the
-   * floor prolong the edge), solid texels excluded and the fluid weights
-   * renormalised; no fluid donor → the starting cell's own deficit.
+   * C81b conservative deficit transport + curl-driven subgrid mixing
+   * (mirror: combustion.ts transportDeficitConservative). Shared antisymmetric
+   * face upwind flux + symmetric 6-neighbour curl mixing; zero flux across
+   * solid walls, floor and closed domain faces.
    */
-  private deficitAt(back: Node, start: Node): Node {
+  private conservativeDeficitAt(c: Node): Node {
     const dims = this.grid.dims;
-    const p = back.mul(vec3(dims[0], dims[1], dims[2])).sub(0.5);
-    const base: Node = ivec3(floor(p) as Node);
-    const f = p.sub(floor(p)).toVar();
-    const sum = float(0).toVar();
-    const weight = float(0).toVar();
-    for (let o = 0; o < 8; o += 1) {
-      const tap = base.add(ivec3(o & 1, (o >> 1) & 1, (o >> 2) & 1)).clamp(ivec3(0), ivec3(dims[0] - 1, dims[1] - 1, dims[2] - 1));
-      const wx = o & 1 ? f.x : float(1).sub(f.x);
-      const wy = (o >> 1) & 1 ? f.y : float(1).sub(f.y);
-      const wz = (o >> 2) & 1 ? f.z : float(1).sub(f.z);
-      const w = wx.mul(wy).mul(wz).mul(float(1).sub(this.solidAt(this.pressure[0], tap)));
-      sum.addAssign(w.mul(this.load(this.velocity, tap).w));
-      weight.addAssign(w);
+    const fine = this.pressure[0];
+    const selfFluid = this.solidAt(fine, c).lessThan(0.5);
+    const velC = this.load(this.velocity, c);
+    const dc = this.clampDeficitGpu(velC.w);
+    const uc = this.load(this.curl, c).w.div(OXYGEN_MIX_CURL_REF).clamp(0, 1);
+    const dt = this.uniforms.dt;
+    const invH = dt.div(this.uniforms.h.max(1e-8));
+    const mixShare = float(1).sub(exp(this.combustionUniforms.oxygenMix.max(0).mul(dt).negate())).div(6).min(OXYGEN_MIX_FACE_CAP);
+    const cflCap = float(1 / 6).sub(mixShare);
+    const delta = float(0).toVar();
+    const component = ['x', 'y', 'z'] as const;
+
+    for (const axis of [0, 1, 2] as const) {
+      for (const dir of [-1, 1] as const) {
+        const n = this.neighbour(c, axis, dir, dims);
+        const openFace: Node = axis === 1 && dir < 0 ? float(0) : axis === 1 ? this.uniforms.topOpen : this.uniforms.sidesOpen;
+        const nFluid = n.outside.not().and(this.solidAt(fine, n.coord).lessThan(0.5));
+        const velN = this.load(this.velocity, n.coord);
+        const dn = this.clampDeficitGpu(velN.w);
+        const vOut = velC[component[axis]].mul(dir);
+        const vFace = velC[component[axis]].add(velN[component[axis]]).mul(0.5 * dir);
+        const cflOut = vOut.mul(invH).clamp(cflCap.negate(), cflCap);
+        const cflInt = vFace.mul(invH).clamp(cflCap.negate(), cflCap);
+        // Open boundary: outward vents dc, inward brings fresh air (0). Closed boundary: 0.
+        const boundDelta: Node = select(openFace.greaterThan(0.5).and(cflOut.greaterThan(0)), cflOut.mul(dc).negate(), float(0));
+        // Interior fluid face: antisymmetric upwind flux + symmetric curl mixing.
+        const intFlux: Node = select(cflInt.greaterThan(0), cflInt.mul(dc), cflInt.mul(dn));
+        const un = this.load(this.curl, n.coord).w.div(OXYGEN_MIX_CURL_REF).clamp(0, 1);
+        const aij = mixShare.mul(min(uc, un));
+        const intDelta: Node = intFlux.negate().add(aij.mul(dn.sub(dc)));
+        const faceDelta: Node = select(n.outside, boundDelta, select(nFluid, intDelta, float(0)));
+        delta.addAssign(faceDelta);
+      }
     }
-    return select(weight.greaterThan(DEFICIT_DONOR_EPSILON), sum.div(weight.max(DEFICIT_DONOR_EPSILON)), this.load(this.velocity, start).w);
+    return select(selfFluid, this.clampDeficitGpu(dc.add(delta)), float(1));
   }
 
   /**
@@ -1051,18 +1080,19 @@ export class FlameSolver {
       let reaction: Node;
       let oxygenFactor: Node | null = null;
       if (oxygen) {
-        // C81 (combustion.ts reactCellOxygen): burn within the parcel's air, rich-zone soot.
-        const transported = s.w.clamp(0, 1).toVar();
+        // C81/C81b (combustion.ts reactCellOxygen): burn within the parcel's air, burned fuel keeps its soot, rich-zone soot added.
+        const transported = this.clampDeficitGpu(s.w).toVar();
         const gate = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), heat).toVar();
         const air = float(1).sub(transported);
-        const burn = min(fuel.mul(float(1).sub(exp(k.burnRate.mul(gate).mul(dt).negate()))), air.div(k.oxygenDemand.max(1e-6))).toVar();
+        const q = k.oxygenDemand.max(OXYGEN_Q_EPSILON);
+        const burn = min(fuel.mul(float(1).sub(exp(k.burnRate.mul(gate).mul(dt).negate()))), air.div(q)).toVar();
         fuel.subAssign(burn);
         heat.addAssign(k.heatRelease.mul(burn));
-        const spent = min(transported.add(k.oxygenDemand.mul(burn)), 1).toVar();
+        const spent = min(transported.add(q.mul(burn)), 1).toVar();
         reaction = burn.div(max(dt, 1e-6));
         const formed = fuel.mul(float(1).sub(exp(k.sootFormation.mul(gate).mul(spent).mul(dt).negate()))).toVar();
         fuel.subAssign(formed);
-        soot.addAssign(k.sootYield.mul(formed));
+        soot.addAssign(k.sootYield.mul(burn.add(formed)));
         oxygenFactor = float(1).sub(spent);
       } else {
         const gate = smoothstep(k.ignitionHeat, k.ignitionHeat.add(k.ignitionWidth), heat);
@@ -1401,11 +1431,11 @@ export class FlameSolver {
       });
 
       const fluid = float(1).sub(this.solidAt(this.pressure[0], c));
-      // C81 (combustion.ts deficitAfterStep): clamp(Dₐ + q·dt·R) from scalB.w and the
+      // C81/C81b (combustion.ts deficitAfterStep): clamp(Dₐ + q·dt·R) from scalB.w and the
       // reaction just written; solids store 1, so a freed cell brings no air.
       const deficit: Node = oxygen
-        ? float(1).sub(fluid).add(fluid.mul(this.load(this.scalB, c).w.add(
-          this.combustionUniforms.oxygenDemand.mul(dt).mul(this.load(this.scalars, c).w)).clamp(0, 1)))
+        ? float(1).sub(fluid).add(fluid.mul(this.clampDeficitGpu(this.load(this.scalB, c).w.add(
+          this.combustionUniforms.oxygenDemand.mul(dt).mul(this.load(this.scalars, c).w)))))
         : float(0);
       if (this.moving) {
         const wall = this.wallAt(c);
@@ -1428,9 +1458,11 @@ export class FlameSolver {
           const n = this.neighbour(c, axis, dir, dims);
           const value = this.load(this.velB, n.coord)[component[axis]];
           const solid = this.solidAt(this.pressure[0], n.coord).greaterThan(0.5);
-          // Outside: zero-gradient through open faces, mirrored through the floor.
-          const mirror = axis === 1 && dir < 0;
-          const outsideValue = mirror ? center.y.negate() : center[component[axis]];
+          // C82 (multigrid.ts boundaryGhostVelocity): mirror on floor and closed faces, zero-gradient on open faces.
+          const comp = center[component[axis]];
+          const outsideValue = axis === 1 && dir < 0
+            ? comp.negate()
+            : mix(comp.negate(), comp, axis === 1 ? this.uniforms.topOpen : this.uniforms.sidesOpen);
           return select(n.outside, outsideValue, select(solid, this.moving ? this.wallAt(n.coord)[component[axis]] : float(0), value));
         };
         div = div.add(side(1).sub(side(-1)));
@@ -1560,8 +1592,15 @@ export class FlameSolver {
       const gradient = vec3(q(0, 1).sub(q(0, -1)), q(1, 1).sub(q(1, -1)), q(2, 1).sub(q(2, -1)))
         .div(this.uniforms.h.mul(2));
       const v = this.load(this.velB, c).xyz.sub(gradient).toVar();
-      // Floor layer cannot pull gas through the ground.
-      v.y.assign(select(c.y.equal(0), max(v.y, 0), v.y));
+      // C82 (multigrid.ts clampBoundaryVelocity): non-penetration on floor and closed domain faces.
+      v.y.assign(select(c.y.equal(int(0)), max(v.y, 0), v.y));
+      const topClosed = this.uniforms.topOpen.lessThan(0.5);
+      v.y.assign(select(topClosed.and(c.y.equal(int(dims[1] - 1))), min(v.y, 0), v.y));
+      const sidesClosed = this.uniforms.sidesOpen.lessThan(0.5);
+      v.x.assign(select(sidesClosed.and(c.x.equal(int(0))), max(v.x, 0), v.x));
+      v.x.assign(select(sidesClosed.and(c.x.equal(int(dims[0] - 1))), min(v.x, 0), v.x));
+      v.z.assign(select(sidesClosed.and(c.z.equal(int(0))), max(v.z, 0), v.z));
+      v.z.assign(select(sidesClosed.and(c.z.equal(int(dims[2] - 1))), min(v.z, 0), v.z));
       const fluid = float(1).sub(this.solidAt(fine, c));
       // C81: velB.w (the deficit) is copied as is, on both paths.
       const deficit: Node = oxygen ? this.load(this.velB, c).w : float(0);

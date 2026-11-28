@@ -152,7 +152,7 @@ test('C81 keys: absent from a loaded document = model off, new scene = recipe, s
     assert.deepEqual(parseSceneDocument(serializeSceneDocument(created)), created);
     assert.deepEqual(decodeSceneHash(encodeSceneHash(created)), created);
   }
-  for (const [key, value] of [['oxygenDemand', -0.1], ['oxygenDemand', 8.1], ['oxygenDemand', NaN], ['sootFormation', -1], ['sootFormation', 51], ['sootFormation', '2'], ['oxygenDemand', null]]) {
+  for (const [key, value] of [['oxygenDemand', -0.1], ['oxygenDemand', 8.1], ['oxygenDemand', NaN], ['sootFormation', -1], ['sootFormation', 51], ['sootFormation', '2'], ['oxygenDemand', null], ['oxygenMix', -0.1], ['oxygenMix', 21], ['oxygenMix', NaN]]) {
     invalid({ ...scene(), combustion: { [key]: value } }, new RegExp(key));
   }
 });

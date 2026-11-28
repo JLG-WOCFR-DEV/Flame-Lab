@@ -327,3 +327,38 @@ export function residualRms(states: CpuLevelState[], h0: number, flags: Boundary
   }
   return Math.sqrt(sum / Math.max(1, count));
 }
+
+/**
+ * C82 mirror of divergencePass boundary velocity ghost along `axis` (0=x, 1=y, 2=z)
+ * in direction `dir` (+1 or -1): impermeable walls (floor, closed ceiling, closed
+ * sides) mirror the normal component (`-v`) so the face velocity is zero; open
+ * faces use zero-gradient (`+v`).
+ */
+export function boundaryGhostVelocity(centerComponent: number, axis: 0 | 1 | 2, dir: 1 | -1, flags: BoundaryFlags): number {
+  if (axis === 1 && dir < 0) return -centerComponent;
+  const open = axis === 1 ? flags.topOpen : flags.sidesOpen;
+  return -centerComponent + 2 * open * centerComponent;
+}
+
+/**
+ * C82 mirror of projectPass boundary non-penetration clamp on domain faces:
+ * enforces zero outward flux across the floor and any closed ceiling/side face,
+ * while leaving open faces untouched.
+ */
+export function clampBoundaryVelocity(
+  velocity: readonly [number, number, number],
+  cell: readonly [number, number, number],
+  dims: Dims,
+  flags: BoundaryFlags,
+): [number, number, number] {
+  let [vx, vy, vz] = velocity;
+  if (cell[1] === 0) vy = Math.max(vy, 0);
+  if (flags.topOpen < 0.5 && cell[1] === dims[1] - 1) vy = Math.min(vy, 0);
+  if (flags.sidesOpen < 0.5) {
+    if (cell[0] === 0) vx = Math.max(vx, 0);
+    if (cell[0] === dims[0] - 1) vx = Math.min(vx, 0);
+    if (cell[2] === 0) vz = Math.max(vz, 0);
+    if (cell[2] === dims[2] - 1) vz = Math.min(vz, 0);
+  }
+  return [vx, vy, vz];
+}

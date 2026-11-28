@@ -4,15 +4,18 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_COMBUSTION,
   FUEL_MAX,
+  OXYGEN_Q_EPSILON,
   SOOT_MAX,
   TSL_ONLY_COMBUSTION_KEYS,
   clampDeficit,
+  conservativeDeficitCaps,
   deficitAfterStep,
   enteredFromOutside,
   frozenCombustionParams,
   oxygenModelActive,
   sampleDeficit,
   transportDeficit,
+  transportDeficitConservative,
   HEAT_MAX,
   expansionSource,
   integrateParcel,
@@ -21,6 +24,8 @@ import {
 } from '../src/core/sim/combustion.ts';
 import {
   DEFAULT_VCYCLE,
+  boundaryGhostVelocity,
+  clampBoundaryVelocity,
   createCpuHierarchy,
   planMultigridLevels,
   residualRms,
@@ -717,10 +722,21 @@ for (const [label, dims, flags, solid] of [
     for (const v of Object.values(out)) assert.ok(Number.isFinite(v) && v >= 0);
     const fuel = Math.max(0, cell.fuel), soot = Math.max(0, cell.soot);
     if (fuel < FUEL_MAX && soot + fuel < SOOT_MAX) {
-      const formed = out.soot - soot;
-      assert.ok(formed >= -1e-12 && formed <= fuel - out.reaction * dt + 1e-9, 'soot formed ≤ fuel left after burning');
-      assert.ok(Math.abs(out.fuel + out.reaction * dt + formed - fuel) < 1e-9, 'fuel = left + burned + formed');
+      const burned = out.reaction * dt;
+      // C81b: burned fuel keeps its soot (S1 = S + sootYield * (B + P), with sootYield = 1 here).
+      const formed = out.soot - soot - burned;
+      assert.ok(formed >= -1e-9 && formed <= fuel - burned + 1e-9, 'rich-zone soot formed ≤ fuel left after burning');
+      assert.ok(Math.abs(out.fuel + burned + formed - fuel) < 1e-9, 'fuel = left + burned + formed');
     }
+  }
+  // C81b: formation = 0 isolates the soot produced by the burned share B alone.
+  {
+    const noForm = { ...closed, sootFormation: 0 };
+    const out = reactCell({ fuel: 1, heat: 2, soot: 0, reaction: 0 }, noForm, dt, 0);
+    assert.ok(out.reaction > 0 && Math.abs(out.soot - out.reaction * dt) < 1e-12, 'burned share keeps its soot at sootFormation = 0');
+    // Tiny positive q < OXYGEN_Q_EPSILON aligns CPU and GPU via max(q, 1e-6).
+    const tiny = reactCell({ fuel: 1, heat: 2, soot: 0, reaction: 0 }, { ...noForm, oxygenDemand: 1e-9 }, dt, 0);
+    assert.ok(Number.isFinite(tiny.reaction) && tiny.reaction * dt <= 1 / OXYGEN_Q_EPSILON);
   }
   // Rich-zone soot only where the air is spent: fresh air and no burn form none; spent air does.
   assert.equal(reactCell({ fuel: 1, heat: 0, soot: 0, reaction: 0 }, closed, dt, 0).soot, 0, 'cold fuel forms no soot');
@@ -731,6 +747,82 @@ for (const [label, dims, flags, solid] of [
   const fresh = reactCell({ fuel: 2, heat: 3, soot: 1, reaction: 0 }, ox, dt, 0).soot;
   const spent = reactCell({ fuel: 2, heat: 3, soot: 1, reaction: 0 }, ox, dt, 1).soot;
   assert.ok(fresh < 0.8 && spent === 1, 'oxidation with (1 − D₁), whatever the fuel');
+}
+
+// --- C82 closed-boundary mirrors & C81b conservative transport + curl mixing --
+{
+  const open = { topOpen: 1, sidesOpen: 1 };
+  const closed = { topOpen: 0, sidesOpen: 0 };
+  const corridor = { topOpen: 0, sidesOpen: 1 };
+  // C82 ghost velocity in divergence: floor always mirrors, open faces keep +v, closed faces mirror -v.
+  assert.equal(boundaryGhostVelocity(2.5, 1, -1, open), -2.5);
+  assert.equal(boundaryGhostVelocity(2.5, 1, 1, open), 2.5);
+  assert.equal(boundaryGhostVelocity(2.5, 1, 1, closed), -2.5);
+  assert.equal(boundaryGhostVelocity(2.5, 0, 1, open), 2.5);
+  assert.equal(boundaryGhostVelocity(2.5, 0, 1, closed), -2.5);
+  assert.equal(boundaryGhostVelocity(2.5, 2, -1, corridor), 2.5);
+  // C82 projection clamp: non-penetration on floor and closed faces; open faces untouched.
+  assert.deepEqual(clampBoundaryVelocity([1, -2, -1], [0, 0, 0], [8, 8, 8], open), [1, 0, -1]);
+  assert.deepEqual(clampBoundaryVelocity([-1, 3, -2], [0, 7, 0], [8, 8, 8], closed), [0, 0, 0]);
+  assert.deepEqual(clampBoundaryVelocity([2, 3, 4], [7, 7, 7], [8, 8, 8], closed), [0, 0, 0]);
+  assert.deepEqual(clampBoundaryVelocity([2, 3, 4], [7, 7, 7], [8, 8, 8], corridor), [2, 0, 4]);
+}
+{
+  // C81b conservative transport + curl-driven subgrid mixing mirrors.
+  const dims = [6, 6, 4], [nx, ny, nz] = dims, n = nx * ny * nz, h = 0.05;
+  const idx = (x, y, z) => x + nx * (y + ny * z);
+  const closed = { topOpen: 0, sidesOpen: 0 };
+  const fluid = new Float32Array(n).fill(1);
+  const vel = new Float32Array(n * 3);
+  const curl = new Float32Array(n);
+  for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+    const i = idx(x, y, z);
+    const fx = (x + 0.5) / nx, fy = (y + 0.5) / ny;
+    vel[i * 3] = 0.4 * Math.sin(Math.PI * fx) * Math.cos(Math.PI * fy);
+    vel[i * 3 + 1] = -0.4 * Math.cos(Math.PI * fx) * Math.sin(Math.PI * fy);
+    curl[i] = 6 + 4 * fx;
+  }
+  const caps = conservativeDeficitCaps(4, dt);
+  assert.ok(caps.mixShare > 0 && caps.cflCap > 0 && Math.abs(caps.mixShare + caps.cflCap - 1 / 6) < 1e-12);
+  // 1. Uniform depleted field in rotation: curl mixing creates zero fresh air (exact at zero velocity, within f32 discrete div with swirl).
+  const uniform = new Float32Array(n).fill(1);
+  const zeroVel = new Float32Array(n * 3);
+  for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+    assert.equal(transportDeficitConservative(uniform, zeroVel, curl, fluid, dims, [x, y, z], dt, h, 4, closed), 1, 'curl mixing never creates air');
+    const out = transportDeficitConservative(uniform, vel, curl, fluid, dims, [x, y, z], dt, h, 4, closed);
+    assert.ok(Math.abs(out - 1) < 1e-6, `uniform depleted field stayed ~1 under swirl, got ${out}`);
+  }
+  // 2. Packet pushed against closed walls + curl mixing: exact sum conservation and [0, 1] bounds over 40 steps.
+  let packet = new Float32Array(n);
+  for (let z = 1; z < 3; z += 1) for (let y = 0; y < 3; y += 1) for (let x = 0; x < 3; x += 1) packet[idx(x, y, z)] = 0.9;
+  const initialSum = packet.reduce((s, v) => s + v, 0);
+  for (let step = 0; step < 40; step += 1) {
+    const next = new Float32Array(n);
+    for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < nx; x += 1) {
+      const v = transportDeficitConservative(packet, vel, curl, fluid, dims, [x, y, z], dt, h, 4, closed);
+      assert.ok(v >= 0 && v <= 1 && Number.isFinite(v));
+      next[idx(x, y, z)] = v;
+    }
+    packet = next;
+  }
+  const finalSum = packet.reduce((s, v) => s + v, 0);
+  assert.ok(Math.abs(finalSum - initialSum) < 1e-5, `closed-box conservative sum drifted: ${initialSum} → ${finalSum}`);
+  // 3. Thin wall (1 cell at x = 2): zero deficit or air crosses the wall.
+  const walledFluid = new Float32Array(n).fill(1);
+  const walledDeficit = new Float32Array(n);
+  for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) {
+    walledFluid[idx(2, y, z)] = 0;
+    for (let x = 0; x < 2; x += 1) walledDeficit[idx(x, y, z)] = 0.8;
+  }
+  const rightCell = transportDeficitConservative(walledDeficit, vel, curl, walledFluid, dims, [3, 2, 1], dt, h, 10, closed);
+  assert.equal(rightCell, 0, 'thin solid wall blocks both flux and curl mixing');
+  // 4. Rich/fresh interface with k = 0 vs k = 4 at zero velocity.
+  const still = new Float32Array(n * 3);
+  const half = new Float32Array(n);
+  for (let z = 0; z < nz; z += 1) for (let y = 0; y < ny; y += 1) for (let x = 0; x < 3; x += 1) half[idx(x, y, z)] = 1;
+  assert.equal(transportDeficitConservative(half, still, curl, fluid, dims, [2, 2, 1], dt, h, 0, closed), 1, 'k = 0: no mixing');
+  const mixed = transportDeficitConservative(half, still, curl, fluid, dims, [2, 2, 1], dt, h, 4, closed);
+  assert.ok(mixed < 1 && mixed > 0.9, `k = 4 mixes rich/fresh interface (${mixed})`);
 }
 {
   // Transport mirror: renormalised fluid donors, prolonged closed faces, fresh air at open entries.

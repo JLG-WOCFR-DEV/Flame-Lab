@@ -59,11 +59,20 @@ export interface CombustionParams {
   readonly oxygenDemand: number;
   /** C81 rich-zone soot formation rate (1/s), scaled by the deficit. TSL only. */
   readonly sootFormation: number;
+  /** C81b subgrid curl-driven oxygen mixing rate k (1/s); 0 = off. TSL only. */
+  readonly oxygenMix: number;
 }
 
-/** C81 keys outside the frozen Rust contract (wasm, exported recipes and oracles). */
-export const TSL_ONLY_COMBUSTION_KEYS = ['oxygenDemand', 'sootFormation'] as const;
+/** C81/C81b keys outside the frozen Rust contract (wasm, exported recipes and oracles). */
+export const TSL_ONLY_COMBUSTION_KEYS = ['oxygenDemand', 'sootFormation', 'oxygenMix'] as const;
 export type TslOnlyCombustionKey = typeof TSL_ONLY_COMBUSTION_KEYS[number];
+
+/** Lower bound for oxygenDemand division shared by CPU mirror and GPU kernel (C81b). */
+export const OXYGEN_Q_EPSILON = 1e-6;
+/** Reference vorticity magnitude ωref (1/s) scaling subgrid oxygen mixing (C81b). */
+export const OXYGEN_MIX_CURL_REF = 8;
+/** Maximum per-face mixing share (ensures 6 · (cflCap + mixShare) ≤ 1). */
+export const OXYGEN_MIX_FACE_CAP = 1 / 12;
 
 /** Projection on the frozen Rust contract: a copy without the TSL-only keys. */
 export function frozenCombustionParams<T extends Partial<CombustionParams>>(params: T): Omit<T, TslOnlyCombustionKey> {
@@ -100,6 +109,7 @@ export const DEFAULT_COMBUSTION: CombustionParams = {
   expansion: 1.2,
   oxygenDemand: 0,
   sootFormation: 0,
+  oxygenMix: 0,
 };
 
 export const SOOT_OXIDATION_GATE_WIDTH = 0.4;
@@ -164,14 +174,14 @@ export function clampDeficit(value: number): number {
 }
 
 /**
- * C81 step, in the brief's order (q = oxygenDemand > 0, B and P per step, R per second):
+ * C81/C81b step, in the brief's order (q = max(oxygenDemand, 1e-6), B and P per step, R per second):
  *   A = 1 − Dₐ;  B = min(F(1 − exp(−burnRate·g·dt)), A/q);  F₁ = F − B;  H₁ = H + heatRelease·B;
  *   D₁ = min(1, Dₐ + qB);  R = B/dt;  P = F₁(1 − exp(−sootFormation·g·D₁·dt));  F₂ = F₁ − P;
- *   S₁ = S + sootYield·P (no heat, no blue reaction for P); cooling unchanged; soot
- *   oxidises with (1 − D₁) and the heat gate, in place of the fuel cut.
+ *   S₁ = S + sootYield·(B + P) (C81b: burned fuel keeps its soot; no heat/blue reaction for P);
+ *   cooling unchanged; soot oxidises with (1 − D₁) and the heat gate, in place of the fuel cut.
  */
 export function reactCellOxygen(cell: CellScalars, params: CombustionParams, dt: number, deficit: number): CellScalars {
-  const q = params.oxygenDemand;
+  const q = Math.max(params.oxygenDemand, OXYGEN_Q_EPSILON);
   let fuel = Math.max(0, cell.fuel);
   let heat = Math.max(0, cell.heat);
   let soot = Math.max(0, cell.soot);
@@ -187,7 +197,7 @@ export function reactCellOxygen(cell: CellScalars, params: CombustionParams, dt:
 
   const formed = fuel * (1 - Math.exp(-params.sootFormation * gate * spent * dt));
   fuel -= formed;
-  soot += params.sootYield * formed;
+  soot += params.sootYield * (burn + formed);
 
   heat = radiativeCool(heat, params.radiativeCooling, dt);
   heat *= Math.exp(-params.linearCooling * dt);
@@ -255,6 +265,82 @@ export function transportDeficit(
 
 /** Below this total fluid weight, the transport falls back to the starting cell. */
 export const DEFICIT_DONOR_EPSILON = 1e-4;
+
+/**
+ * C81b per-face mixing coefficient cap and paired conservative Courant cap:
+ *   mixShare = min((1 − exp(−max(oxygenMix, 0)·dt)) / 6, 1/12)
+ *   cflCap   = 1/6 − mixShare
+ * Both are uniform across the grid so fluxes are strictly antisymmetric and
+ * mixing coefficients are strictly symmetric, guaranteeing exact sum
+ * conservation in closed enclosures and strict [0, 1] monotonicity.
+ */
+export function conservativeDeficitCaps(oxygenMix: number, dt: number): { readonly mixShare: number; readonly cflCap: number } {
+  const k = Math.max(0, Number.isFinite(oxygenMix) ? oxygenMix : 0);
+  const step = Math.max(0, Number.isFinite(dt) ? dt : 0);
+  const mixShare = Math.min((1 - Math.exp(-k * step)) / 6, OXYGEN_MIX_FACE_CAP);
+  return { mixShare, cflCap: 1 / 6 - mixShare };
+}
+
+/**
+ * C81b CPU mirror of conservative face-upwind deficit transport + curl-driven
+ * subgrid mixing across the 6 cell faces. Zero flux across solid walls, the
+ * floor, and closed domain faces; open domain faces vent D_i outward and admit
+ * fresh air (D = 0) inward.
+ */
+export function transportDeficitConservative(
+  deficit: ArrayLike<number>,
+  velocity: ArrayLike<number>,
+  curlMag: ArrayLike<number>,
+  fluid: ArrayLike<number>,
+  dims: readonly [number, number, number],
+  cell: readonly [number, number, number],
+  dt: number,
+  h: number,
+  oxygenMix: number,
+  flags: { topOpen: number; sidesOpen: number },
+): number {
+  const [nx, ny] = dims;
+  const idx = (x: number, y: number, z: number) => x + nx * (y + ny * z);
+  const i = idx(cell[0], cell[1], cell[2]);
+  if (!(fluid[i] > 0.5)) return 1;
+  const dc = clampDeficit(deficit[i]);
+  const vc = [velocity[i * 3], velocity[i * 3 + 1], velocity[i * 3 + 2]];
+  const uc = Math.min(1, Math.max(0, (Number.isFinite(curlMag[i]) ? curlMag[i] : 0) / OXYGEN_MIX_CURL_REF));
+  const { mixShare, cflCap } = conservativeDeficitCaps(oxygenMix, dt);
+  const invH = h > 1e-8 ? dt / h : 0;
+  let delta = 0;
+
+  for (let axis = 0; axis < 3; axis += 1) {
+    for (const dir of [-1, 1] as const) {
+      const nCoord: [number, number, number] = [cell[0], cell[1], cell[2]];
+      nCoord[axis] += dir;
+      const outside = nCoord[axis] < 0 || nCoord[axis] >= dims[axis];
+      if (outside) {
+        const open = axis === 1 && dir < 0 ? 0 : axis === 1 ? flags.topOpen : flags.sidesOpen;
+        if (open > 0.5) {
+          const vOut = vc[axis] * dir;
+          const cfl = Math.min(cflCap, Math.max(-cflCap, vOut * invH));
+          // Outward flow carries dc out; inward flow brings fresh air (0).
+          if (cfl > 0) delta -= cfl * dc;
+        }
+        continue;
+      }
+      const j = idx(nCoord[0], nCoord[1], nCoord[2]);
+      if (!(fluid[j] > 0.5)) continue;
+      const dn = clampDeficit(deficit[j]);
+      const vFace = 0.5 * (vc[axis] + velocity[j * 3 + axis]) * dir;
+      const cfl = Math.min(cflCap, Math.max(-cflCap, vFace * invH));
+      const flux = cfl > 0 ? cfl * dc : cfl * dn;
+      delta -= flux;
+      if (mixShare > 0) {
+        const un = Math.min(1, Math.max(0, (Number.isFinite(curlMag[j]) ? curlMag[j] : 0) / OXYGEN_MIX_CURL_REF));
+        const aij = mixShare * Math.min(uc, un);
+        delta += aij * (dn - dc);
+      }
+    }
+  }
+  return clampDeficit(dc + delta);
+}
 
 /** Mirror of FlameSolver.enteredFromOutside: 1 when a back-traced point left through an open face. */
 export function enteredFromOutside(uvw: readonly [number, number, number], dims: readonly [number, number, number], flags: { topOpen: number; sidesOpen: number }): number {

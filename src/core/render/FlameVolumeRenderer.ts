@@ -153,6 +153,8 @@ export class FlameVolumeRenderer {
     frame: Node; time: Node; boxMin: Node; boxSize: Node; cameraForward: Node; raySteps: Node;
     /** C75: linear RGB tint of the fire glow, from the recipe's colour temperature (CPU). */
     fireGlowTint: Node;
+    /** Wind drift advecting render-time detail noise (zero when wind is zero). */
+    detailWind: Node;
   };
   /** kelvinBase and kelvinPerHeat of the current tint: recomputed only when they change. */
   private readonly tintKelvin: [number, number] = [NaN, NaN];
@@ -238,6 +240,7 @@ export class FlameVolumeRenderer {
       cameraForward: uniform(new THREE.Vector3(0, 0, -1)),
       raySteps: uniform(p.raySteps, 'int'),
       fireGlowTint: uniform(new THREE.Vector3(1, 1, 1)),
+      detailWind: uniform(new THREE.Vector3(0, 0, 0)),
     };
 
     // The scene pass comes first: the raymarch clips rays by its depth.
@@ -349,6 +352,9 @@ export class FlameVolumeRenderer {
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
     this.u.frame.value = jitter;
     this.u.time.value = time;
+    const wind = this.solver.flow?.wind;
+    if (wind) this.u.detailWind.value.set(wind[0], wind[1], wind[2]);
+    else this.u.detailWind.value.set(0, 0, 0);
     if (p.kelvinBase !== this.tintKelvin[0] || p.kelvinPerHeat !== this.tintKelvin[1]) {
       this.tintKelvin[0] = p.kelvinBase; this.tintKelvin[1] = p.kelvinPerHeat;
       const tint = fireGlowTint(p);
@@ -757,7 +763,8 @@ export class FlameVolumeRenderer {
         const uvw = position.sub(u.boxMin).div(u.boxSize);
         const warped = uvw.toVar();
         If(u.detailOctaves.greaterThan(0.5), () => {
-          const detailCoord = position.mul(u.detailScale).add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0));
+          const drift = vec3(u.detailWind.x, u.detailRise.add(u.detailWind.y), u.detailWind.z).mul(u.time).mul(u.detailScale).negate();
+          const detailCoord = position.mul(u.detailScale).add(drift);
           const detail = texture3D(solver.noise, detailCoord, 0).xyz.sub(0.5).toVar();
           If(u.detailOctaves.greaterThan(1.5), () => {
             const hiCoord = detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(0.37, 0.19, 0.73));

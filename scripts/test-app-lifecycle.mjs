@@ -264,6 +264,12 @@ assert.deepEqual(events, ['profile:fluid', 'profile:detailed', 'profile:ultra', 
 assert.equal(context.coreRef.current, studioCore);
 assert.equal(context.documentRef.current, sceneBefore);
 assert.equal(initialStudioProfile('approx', '?engine=approx'), 'approx');
+assert.equal(initialStudioProfile('approx', ''), 'balanced', 'studio preference supersedes the old development hint');
+assert.equal(saveStudioProfile('fluid', 'https://studio.example/?engine=approx&tier=M#scene'),
+  'https://studio.example/?engine=tsl&tier=M#scene');
+assert.equal(saveStudioProfile('approx', 'https://studio.example/?engine=tsl'), 'https://studio.example/?engine=approx');
+assert.equal(initialStudioProfile('tsl', '?engine=tsl'), 'balanced');
+assert.equal(initialStudioProfile('tsl', ''), 'approx');
 const ultraOverrides = studioRenderOverrides(sceneBefore, 'ultra');
 assert.equal(ultraOverrides.multiScatter, undefined, 'neutral v1 fields must not overwrite Ultra');
 assert.equal(studioRenderOverrides({ ...sceneBefore, render: { exposure: 3, sharpen: 0 } }, 'ultra').sharpen, 0);

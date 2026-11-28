@@ -379,7 +379,8 @@ export function useFlameStudio() {
     }
     profileRef.current = next;
     setProfile(next);
-    saveStudioProfile(next);
+    const url = saveStudioProfile(next, location.href);
+    if (url) history.replaceState(history.state, '', url);
   };
   const snapshotDocument = () => {
     cameraWatchRef.current?.flush();

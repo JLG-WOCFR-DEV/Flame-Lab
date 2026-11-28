@@ -12,17 +12,26 @@ export function requestedStudioEngine(preset: string) {
 }
 
 export function initialStudioProfile(engine: EngineId, search: string): RenderProfileId {
-  if (engine === 'approx') return 'approx';
+  const pinned = new URLSearchParams(search).has('engine');
+  if (pinned && engine === 'approx') return 'approx';
+  if (pinned && engine === 'wasm') return 'balanced';
   try {
     const saved = localStorage.getItem(PROFILE_KEY);
-    if (isRenderProfileId(saved) && (saved !== 'approx' || !new URLSearchParams(search).has('engine'))
-      && (engine !== 'wasm' || saved === 'approx')) return saved;
+    if (isRenderProfileId(saved) && !(pinned && saved === 'approx')) return saved;
   } catch { /* Storage may be unavailable. */ }
-  return 'balanced';
+  return engine === 'approx' ? 'approx' : 'balanced';
 }
 
-export function saveStudioProfile(profile: RenderProfileId) {
+export function saveStudioProfile(profile: RenderProfileId, href: string) {
   try { localStorage.setItem(PROFILE_KEY, profile); } catch { /* Keep the session selection. */ }
+  const url = new URL(href);
+  const pinned = url.searchParams.get('engine');
+  const selected = studioEngineForProfile(pinned === 'wasm' ? 'wasm' : 'tsl', profile);
+  if (pinned !== null && selected !== pinned) {
+    url.searchParams.set('engine', selected);
+    return url.href;
+  }
+  return null;
 }
 
 /** An explicit Studio selection can leave a pinned approximate or frozen wasm engine. */

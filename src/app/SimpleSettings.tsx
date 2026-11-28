@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { RENDER_PROFILES, RENDER_PROFILE_IDS, type RenderProfileId } from '../core/renderProfiles.ts';
 import { Icon } from './Icon.tsx';
 import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, type SimpleControlId, type SimpleControlPositions } from './simpleControls.ts';
 
@@ -61,7 +62,8 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
   </div>;
 }
 
-export function SimpleSettings({ disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+export function SimpleSettings({ profile, onProfile, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  profile: RenderProfileId; onProfile: (profile: RenderProfileId) => void; showHud: boolean; onShowHud: (show: boolean) => void;
   disabled: boolean; positions: SimpleControlPositions; expertOpen: boolean;
   onReset: () => void; onOpenExpert: () => void;
 }) {
@@ -96,6 +98,12 @@ export function SimpleSettings({ disabled, positions, expertOpen, onReset, onOpe
       <Icon name="sliders" size={18} /><span>Réglages</span>
     </button>
     <section id="simple-settings" className="simple-settings surface" aria-label="Réglages" hidden={!open}>
+      <label className="profile-setting">Profil de rendu
+        <select value={profile} disabled={disabled} onChange={(event) => onProfile(event.currentTarget.value as RenderProfileId)}>
+          {RENDER_PROFILE_IDS.map((id) => <option key={id} value={id}>{id === 'approx' ? RENDER_PROFILES[id].label : RENDER_PROFILES[id].shortLabel}</option>)}
+        </select>
+      </label>
+      <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={(event) => onShowHud(event.currentTarget.checked)} />Afficher les FPS et le profil</label>
       {open && <fieldset disabled={disabled}>
         <legend className="sr-only">Réglages simples</legend>
         {SIMPLE_CONTROLS.map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}

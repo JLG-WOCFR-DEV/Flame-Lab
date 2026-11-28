@@ -20,6 +20,8 @@ import { admitStudioScene, studioSceneEditState, studioSceneUrl } from './scenes
 import { createSceneSession } from './scenes/session.ts';
 import { detectStartupTier, saveStartupTier } from './startupTier.ts';
 
+import type { RenderProfileId } from '../core/renderProfiles.ts';
+import { applyStudioScene, initialStudioProfile, requestedStudioEngine, saveStudioProfile, studioRenderOverrides } from './studioProfiles.ts';
 import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
@@ -32,6 +34,9 @@ export function useFlameStudio() {
     const admitted = admitStudioScene(location.href, saved.document, history.state);
     return { ...admitted, startupTierEligible: saved.startupTierEligible, message: [saved.message, admitted.message].filter(Boolean).join(' ') };
   });
+  const [profile, setProfile] = useState(() => initialStudioProfile(requestedStudioEngine(initial.document.preset), location.search));
+  const profileRef = useRef(profile);
+  const [showHud, setShowHud] = useState(false);
   const [sceneDocument, setSceneDocument] = useState(initial.document);
   const [preparationPreset, setPreparationPreset] = useState(initial.document.preset);
   const [notice, setNotice] = useState(initial.message);
@@ -104,6 +109,7 @@ export function useFlameStudio() {
     // and in-flight rebuilds before a subsequent StrictMode mount can create.
     const host = createCoreHost(
       async (signal) => {
+        if (profileRef.current === 'approx') startupTierPending.current = false;
         if (startupTierPending.current) {
           const startupTier = await detectStartupTier(signal);
           signal.throwIfAborted();
@@ -112,14 +118,14 @@ export function useFlameStudio() {
           saveStartupTier(startupTier);
           commitDocument({ ...documentRef.current, tier: startupTier }, false);
         }
-        const core = await createStudioEngine({ canvas, preset: documentRef.current.preset, tier: documentRef.current.tier,
+        const core = await createStudioEngine({ canvas, renderProfile: profileRef.current, preset: documentRef.current.preset, tier: documentRef.current.tier,
           signal, onDeviceLost: (message) => fail(new Error(message)) });
         if (pausedRef.current) core.setPaused(true);
         const decor = createSceneSession(core);
         decorRef.current = decor;
         try {
           decorReadyRef.current = false;
-          await decor.load(studioSceneRef.current, signal);
+          await decor.load(core.engineId === 'approx' ? null : studioSceneRef.current, signal);
           signal.throwIfAborted();
           decorReadyRef.current = true;
           return core;
@@ -131,7 +137,7 @@ export function useFlameStudio() {
       },
       (core) => {
         core.setCameraPose(documentRef.current.camera);
-        core.applyOverrides(documentRef.current);
+        applyStudioScene(core, documentRef.current);
         coreRef.current = core;
         detachAudio = attachAudio(core);
         (window as CoreWindow).__FLAME_CORE__ = core;
@@ -266,7 +272,7 @@ export function useFlameStudio() {
       if (document.preset !== documentRef.current.preset || document.tier === documentRef.current.tier) core.setPreset(document.preset);
       if (document.tier !== core.gridTier) core.setTier(document.tier);
       core.setCameraPose(document.camera);
-      core.applyOverrides(document);
+      applyStudioScene(core, document);
     });
     if (result) {
       const scene = retainDecor && studioSceneRef.current?.preset === document.preset ? studioSceneRef.current : null;
@@ -274,7 +280,7 @@ export function useFlameStudio() {
       if (!core) return false;
       core.stop();
       try {
-        if (!await decorRef.current?.load(scene)) return false;
+        if (!await decorRef.current?.load(core.engineId === 'approx' ? null : scene)) return false;
       } catch (failure) {
         setError(failure instanceof Error ? failure.message : String(failure));
         setPhase('error');
@@ -345,11 +351,27 @@ export function useFlameStudio() {
     setError('');
     setAttempt((value) => value + 1);
   };
+  const selectProfile = (next: RenderProfileId) => {
+    const previous = profileRef.current;
+    if (next === previous || (!ready && phase !== 'error')) return;
+    const core = hostRef.current?.current;
+    if (ready && core?.setRenderProfile && previous !== 'approx' && next !== 'approx') {
+      core.setRenderProfile(next);
+      core.setRenderParams(studioRenderOverrides(documentRef.current, next));
+    } else {
+      cameraWatchRef.current?.flush();
+      setPreparationPreset(documentRef.current.preset);
+      retry();
+    }
+    profileRef.current = next;
+    setProfile(next);
+    saveStudioProfile(next);
+  };
   const snapshotDocument = () => {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { attempt, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

@@ -51,6 +51,12 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .settings-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 8px; font-size: 12px; }
 .settings-trigger[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 .simple-settings { position: absolute; top: calc(100% + 8px); right: 0; width: min(340px, 100%); max-height: calc(100dvh - 90px); padding: 8px 12px; border-radius: 10px; overflow-y: auto; overscroll-behavior: contain; }
+.profile-setting, .hud-setting { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.profile-setting { justify-content: space-between; }
+.profile-setting select { min-height: 44px; padding-inline: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.hud-setting { color: var(--muted); cursor: pointer; }
+.hud-setting input { accent-color: var(--accent); }
+.hud { position: absolute; top: 80px; left: 32px; padding: 4px 8px; border-radius: 6px; background: var(--studio-bg); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .simple-settings fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .simple-setting { display: grid; grid-template-columns: 70px minmax(0, 1fr) 75px; align-items: center; column-gap: 8px; }
 .simple-setting input[type="range"] { width: 100%; min-height: 44px; margin: 0; background: transparent; cursor: ew-resize; }

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { transformWithOxc } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
+import { applyStudioScene, initialStudioProfile, saveStudioProfile, studioEngineForProfile, studioRenderOverrides } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { createSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
 
@@ -116,7 +117,8 @@ let failDecor = false;
 let startupSelections = 0;
 const savedStartupTiers = [];
 const context = {
-  createCoreHost, createSceneDocument,
+  createCoreHost, createSceneDocument, applyStudioScene, studioRenderOverrides, saveStudioProfile,
+  profileRef: { current: 'balanced' }, setProfile() {},
   detectStartupTier: async () => { startupSelections++; return 'S'; },
   saveStartupTier: (tier) => { savedStartupTiers.push(tier); },
   // Normalise VM-realm object prototypes before the strict document validator.
@@ -127,7 +129,9 @@ const context = {
     const core = fake(`studio-${instances.length}`);
     const listeners = new Set();
     Object.assign(core, {
-      gridTier: 'M',
+      gridTier: 'M', renderProfile: options.renderProfile,
+      setRenderProfile(profile) { core.renderProfile = profile; events.push(`profile:${profile}`); },
+      setRenderParams() {},
       setPreset() {}, setCameraPose() {}, applyOverrides() {}, setToolInput() {},
       setTier(tier) { core.gridTier = tier; },
       onMetrics(listener) { listeners.add(listener); return () => listeners.delete(listener); },
@@ -162,6 +166,7 @@ const context = {
   performance: { now: () => 1000 },
 };
 context.rebuildDocument = (...args) => invoke(callbacks.get('rebuildDocument'), ...args);
+context.retry = () => invoke(callbacks.get('retry'));
 let cleanup = invoke(effect);
 await tick();
 let studioCore = instances.at(-1);
@@ -230,6 +235,39 @@ assert.equal(await invoke(callbacks.get('rebuild'), 'bois', 'M'), true);
 assert.equal(studioCore.isRunning, true, 'decor loading also resumes a previously running core');
 studioCore.emitMetrics();
 assert.equal(context.phase, 'ready');
+const selectProfile = (profile) => invoke(callbacks.get('selectProfile'), profile);
+const storage = new Map();
+globalThis.localStorage = { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) };
+events.length = 0;
+const sceneBefore = context.documentRef.current;
+for (const profile of ['fluid', 'detailed', 'ultra', 'balanced']) {
+  selectProfile(profile);
+  assert.equal(initialStudioProfile('tsl', ''), profile);
+}
+assert.deepEqual(events, ['profile:fluid', 'profile:detailed', 'profile:ultra', 'profile:balanced']);
+assert.equal(context.coreRef.current, studioCore);
+assert.equal(context.documentRef.current, sceneBefore);
+assert.equal(initialStudioProfile('approx', '?engine=approx'), 'approx');
+const ultraOverrides = studioRenderOverrides(sceneBefore, 'ultra');
+assert.equal(ultraOverrides.multiScatter, undefined, 'neutral v1 fields must not overwrite Ultra');
+assert.equal(studioRenderOverrides({ ...sceneBefore, render: { exposure: 3, sharpen: 0 } }, 'ultra').sharpen, 0);
+
+for (const [phase, next] of [['error', 'approx'], ['ready', 'fluid']]) {
+  context.setPhase(phase);
+  const old = context.hostRef.current;
+  selectProfile(next);
+  assert.equal(context.phase, 'loading');
+  cleanup();
+  cleanup = invoke(effect);
+  await old.settled; await tick();
+  assert.equal(instances.at(-1).renderProfile, next);
+  assert.equal(context.documentRef.current, sceneBefore);
+  instances.at(-1).emitMetrics();
+}
+assert.equal(studioEngineForProfile('approx', 'fluid'), 'tsl');
+assert.equal(studioEngineForProfile('tsl', 'approx'), 'approx');
+assert.equal(studioEngineForProfile('wasm', 'balanced'), 'wasm');
+assert.equal(peak, 1);
 const studioHost = context.hostRef.current;
 cleanup();
 await studioHost.settled;

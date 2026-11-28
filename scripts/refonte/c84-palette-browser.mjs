@@ -1,0 +1,346 @@
+/** Visible studio Chrome: physical input, one device, stationary blade against an uncoupled control. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import os from 'node:os';
+import { chromium } from 'playwright';
+import { movingCoverage, movingVelocity } from '../../src/core/sim/movingObstacle.ts';
+import { acquireCampaignLock } from './flame-server-guard.mjs';
+import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs';
+
+const port = Number(process.argv[2]), out = process.argv[3];
+assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535 && out,
+  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--performance]');
+const performanceOnly = process.argv.includes('--performance');
+await mkdir(out, { recursive: true });
+const report = { revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30,
+  errors: [], checks: [], fields: [], runs: [] };
+const unlock = await acquireCampaignLock('C84 palette du studio');
+let browser;
+try {
+  browser = await chromium.launch({ channel: 'chrome', headless: false,
+    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
+  report.browser = browser.version();
+
+  const openStudio = async (preset = 'bois', query = '') => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+    await context.addInitScript(() => {
+      window.studioDevices = { created: 0, live: 0, peak: 0 };
+      if (!('GPUAdapter' in window)) return;
+      const request = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (...args) {
+        const device = await request.apply(this, args);
+        const counts = window.studioDevices;
+        counts.created++;
+        counts.live++;
+        counts.peak = Math.max(counts.peak, counts.live);
+        const destroy = device.destroy.bind(device);
+        let destroyed = false;
+        device.destroy = () => { if (!destroyed) { counts.live--; destroyed = true; } destroy(); };
+        // Inject a loss notification through the real Three backend. Explicit destroy is ignored by Three.
+        Object.defineProperty(device, 'lost', { value: Promise.race([device.lost, new Promise((resolve) => {
+          window.loseStudioDevice = () => resolve({ reason: 'unknown', message: 'Perte simulée C84' });
+        })]) });
+        return device;
+      };
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (err) => report.errors.push(err.message));
+    page.on('console', (msg) => { if (msg.type() === 'error') report.errors.push(msg.text()); });
+    const base = 'http://127.0.0.1:' + port;
+    await page.goto(`${base}/?tier=M&preset=${preset}${query}`);
+    await page.bringToFront();
+    await ready(page, preset, false);
+    return { page, context };
+  };
+
+  if (performanceOnly) {
+    // Two orders on fresh contexts, the normal governor, same C82 cadence sampler.
+    for (const [preset, arms] of [['bois', [false, true]], ['brasier', [true, false]]]) for (const active of arms) {
+      const { page, context } = await openStudio(preset, '&measure=1');
+      try {
+        if (active) { await toggle(page).click(); await ready(page, preset, true); }
+        const conditions = await page.evaluate(() => {
+          const core = window.__FLAME_CORE__;
+          return { profile: core.renderProfile, tier: core.gridTier, dims: core.solverForTools.grid.dims,
+            backend: core.renderer.backend.isWebGPUBackend, viewport: [innerWidth, innerHeight], dpr: devicePixelRatio };
+        });
+        assert.deepEqual(conditions, { profile: 'balanced', tier: 'M', dims: [64, 128, 64],
+          backend: true, viewport: [1280, 900], dpr: 1 });
+        assert.ok(await page.evaluate(installStudioSampler));
+        const loadBefore = os.loadavg();
+        const raw = await page.evaluate(() => {
+          window.__C21_MEASURE__.begin({ warmupMs: 5000, measureMs: 15000 });
+          return window.__C21_MEASURE__.result();
+        });
+        const summary = summarizeStudio(raw);
+        assert.ok(summary.valid, summary.invalidReasons.join(', '));
+        const run = { preset, active, ...conditions, loadBefore, loadAfter: os.loadavg(), ...summary };
+        report.runs.push(run);
+        await writeFile(join(out, `${preset}-${active ? 'palette' : 'temoin'}.json`), JSON.stringify(raw));
+        console.log(preset, active ? 'palette' : 'témoin', summary.statistics, summary.finalSettings);
+      } finally { await context.close(); }
+    }
+  } else {
+    const { page, context } = await openStudio();
+    const canvas = page.locator('#flame-viewport');
+    const sameHardware = () => page.evaluate(() => {
+      const c = window.__FLAME_CORE__;
+      return c === window.originalCore && c.renderer.backend.device === window.originalDevice;
+    });
+    await page.evaluate(() => {
+      const c = window.__FLAME_CORE__;
+      window.originalCore = c;
+      window.originalDevice = c.renderer.backend.device;
+    });
+
+    // Force a pending warmup without changing what the actual GPU builds.
+    await page.evaluate(() => {
+      const c = window.__FLAME_CORE__, warm = c.warmup.bind(c);
+      c.warmup = async () => {
+        const gate = new Promise((resolve) => { window.releaseC84Warmup = resolve; });
+        c.warmup = warm;
+        await warm();
+        await gate;
+      };
+    });
+    await toggle(page).click();
+    await page.getByRole('button', { name: 'Annuler l’ajout de la palette' }).click();
+    await page.evaluate(() => window.releaseC84Warmup());
+    await ready(page, 'bois', false);
+    assert.ok(await sameHardware());
+    report.checks.push('annulation pendant le préchauffage, même renderer et même device');
+
+    const saved = () => page.evaluate(() => ({ url: location.href, storage: Object.entries(localStorage).sort() }));
+    const before = await saved();
+    await toggle(page).click();
+    await ready(page, 'bois', true);
+    assert.deepEqual(await saved(), before, 'palette activation leaves scene persistence unchanged');
+    const blade = () => page.evaluate(() => {
+      const c = window.__FLAME_CORE__, p = c.paddle.mesh.position.clone().project(c.camera);
+      return { xy: [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2], center: c.paddle.mesh.position.toArray(),
+        camera: c.camera.position.toArray() };
+    });
+    const start = await blade();
+    await page.mouse.move(...start.xy);
+    await page.mouse.down();
+    assert.equal(await canvas.getAttribute('data-paddle-grab'), 'held');
+    await page.mouse.move(start.xy[0] - 100, start.xy[1] + 20, { steps: 12 });
+    await page.waitForFunction((p) => window.__FLAME_CORE__.paddle.mesh.position.distanceTo(
+      window.__FLAME_CORE__.paddle.mesh.position.clone().fromArray(p)) > 0.07, start.center);
+    assert.deepEqual((await blade()).camera, start.camera);
+    await page.mouse.up();
+    assert.ok(await page.evaluate(() => window.__FLAME_CORE__.controls.enabled));
+    const again = await blade();
+    await page.mouse.move(...again.xy);
+    await page.mouse.down();
+    assert.equal(await canvas.getAttribute('data-paddle-grab'), 'held');
+    await page.keyboard.press('Escape');
+    assert.equal(await canvas.getAttribute('data-paddle-grab'), null);
+    await page.mouse.up();
+    assert.ok(await page.evaluate(() => window.__FLAME_CORE__.controls.enabled));
+    const orbitBefore = (await blade()).camera;
+    await page.mouse.move(230, 390);
+    await page.mouse.down();
+    await page.mouse.move(330, 395, { steps: 8 });
+    await page.mouse.up();
+    assert.notDeepEqual((await blade()).camera, orbitBefore);
+    report.checks.push('saisie native, glisser, appareil immobile, relâchement, Échap, orbite hors palette');
+
+    await page.getByLabel('Inclinaison').fill('30');
+    await page.getByLabel('Profondeur').fill('35');
+    await page.waitForFunction(() => {
+      const p = window.__FLAME_CORE__.paddle;
+      return Math.abs(p.mesh.rotation.z - Math.PI / 6) < 1e-6 && Math.abs(p.mesh.position.z - 0.35 * p.depthLimit) < 1e-6;
+    });
+    await canvas.focus();
+    const keyboardBefore = await page.evaluate(() => window.__FLAME_CORE__.paddle.target);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('PageUp');
+    await page.keyboard.press('q');
+    assert.equal(await page.getByLabel('Inclinaison').inputValue(), '35');
+    const keyboardAfter = await page.evaluate(() => window.__FLAME_CORE__.paddle.target);
+    assert.ok(keyboardAfter[1] > keyboardBefore[1] && keyboardAfter[2] < keyboardBefore[2]);
+    await page.getByRole('button', { name: 'Mettre en pause' }).click();
+    assert.ok(await page.getByLabel('Inclinaison').isDisabled());
+    await page.getByRole('button', { name: 'Reprendre l’animation' }).click();
+    report.checks.push('profondeur, inclinaison, clavier et pause');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const bounds = await page.locator('.tool-dock, #paddle-panel, .recipes-trigger').evaluateAll((nodes) =>
+      nodes.map((node) => [node.getBoundingClientRect().left, node.getBoundingClientRect().right]));
+    assert.ok(bounds.every(([left, right]) => left >= 0 && right <= 390), JSON.stringify(bounds));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: join(out, 'mobile.png') });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    report.checks.push('mise en page à 390 px');
+
+    const choose = async (label) => {
+      await page.locator('.recipes-trigger').click();
+      await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: label, exact: true }).click();
+    };
+    await choose('Cabane');
+    await ready(page, 'cabane', false);
+    assert.match(await page.locator('.action-notice').innerText(), /Palette rangée pour ouvrir Cabane/);
+    await toggle(page).click();
+    await ready(page, 'brasier', true);
+    assert.match(await page.locator('.action-notice').innerText(), /Brasier remplace Cabane/);
+    await choose('Feu de bois');
+    await ready(page, 'bois', true);
+    assert.ok(await sameHardware());
+    report.checks.push('Cabane ouvre sans palette, activation ouvre Brasier, retour à Feu de bois avec palette');
+
+    // Same pose and fixed simulated time in both arms. With the wall disabled,
+    // keep its mesh as an identical occlusion control, as in C74.
+    let valuesBefore, position;
+    for (const active of [true, false]) {
+      if (!active) { await toggle(page).click(); await ready(page, 'bois', false); }
+      position ??= await page.evaluate(async () => {
+        const c = window.__FLAME_CORE__;
+        c.stop();
+        c.paddle.setTarget([0, 0.44, 0], 0);
+        for (let i = 0; i < 50; i++) c.stepSimulation();
+        await c.renderer.backend.device.queue.onSubmittedWorkDone();
+        return structuredClone(c.scenePaddle.body);
+      });
+      await page.evaluate(async ({ active, position }) => {
+        const c = window.__FLAME_CORE__;
+        c.stop();
+        c.solver.pressureCycles = 2;
+        c.resetSimulation();
+        if (!active) {
+          const { createPaddleMesh } = await import('/src/core/ScenePaddle.ts');
+          const mesh = createPaddleMesh(position.halfSize);
+          mesh.position.fromArray(position.center);
+          c.setExtraProps([mesh]);
+          window.c84ControlMesh = mesh;
+        }
+      }, { active, position });
+      for (let batch = 0; batch < 6; batch++) await page.evaluate(async () => {
+        const c = window.__FLAME_CORE__;
+        for (let i = 0; i < 30; i++) c.stepSimulation();
+        await c.renderer.backend.device.queue.onSubmittedWorkDone();
+      });
+      const sample = await page.evaluate(readSlice);
+      await page.evaluate(() => {
+        const c = window.__FLAME_CORE__;
+        c.volume.resetSequence();
+        c.renderFrame();
+      });
+      assert.ok(sample.heat.every(Number.isFinite) && sample.velocity.every((v) => v.every(Number.isFinite)));
+      let inside = 0, maxHeat = 0, maxSpeed = 0;
+      for (let y = 0; y < sample.ny; y++) for (let x = 0; x < sample.nx; x++) {
+        const cell = cellCenter(sample, x, y);
+        if (!movingCoverage(position, cell, sample.h, true)) continue;
+        inside++;
+        const index = y * sample.nx + x;
+        maxHeat = Math.max(maxHeat, sample.heat[index]);
+        maxSpeed = Math.max(maxSpeed, Math.hypot(...sample.velocity[index]));
+      }
+      report.fields.push({ active, inside, maxHeat, maxSpeed, time: sample.time });
+      assert.ok(inside > 20);
+      if (active) {
+        assert.equal(maxHeat, 0);
+        assert.equal(maxSpeed, 0);
+        valuesBefore = sample.heat;
+      } else {
+        assert.ok(maxHeat > 0.01, 'témoin : le feu traverse la lame décorative');
+        report.fieldDifference = sample.heat.reduce((sum, v, i) => sum + Math.abs(v - valuesBefore[i]), 0);
+        assert.ok(report.fieldDifference > 1);
+      }
+      await page.screenshot({ path: join(out, active ? 'obstacle.png' : 'temoin.png') });
+      if (active) {
+        const body = await page.evaluate(() => {
+          const c = window.__FLAME_CORE__, p = c.paddle;
+          p.setTarget([p.target[0] + 0.1, p.target[1], p.target[2]], 0.3);
+          c.stepSimulation();
+          return structuredClone(c.scenePaddle.body);
+        });
+        const moving = await page.evaluate(readSlice);
+        let matched = 0, maxError = 0;
+        assert.ok(body.velocity[0] > 0 && body.angularVelocity > 0, 'vitesse et rotation de la lame non nulles');
+        for (let y = 0; y < moving.ny; y++) for (let x = 0; x < moving.nx; x++) {
+          const cell = cellCenter(moving, x, y);
+          if (!movingCoverage(body, cell, moving.h, true)) continue;
+          const expected = movingVelocity(body, cell);
+          const actual = moving.velocity[x + moving.nx * y];
+          for (let axis = 0; axis < 3; axis++) maxError = Math.max(maxError, Math.abs(actual[axis] - expected[axis]));
+          matched++;
+        }
+        assert.ok(matched > 20 && maxError < 0.001, JSON.stringify({ matched, maxError }));
+        report.movingWall = { matched, maxError };
+      }
+      await page.evaluate(() => {
+        const c = window.__FLAME_CORE__, mesh = window.c84ControlMesh;
+        if (mesh) {
+          c.setExtraProps([]);
+          for (const piece of mesh.children) { piece.geometry.dispose(); piece.material.dispose(); }
+          delete window.c84ControlMesh;
+        }
+        c.start();
+      });
+    }
+    report.checks.push('champ scalaire et vitesse, témoin avec mesh identique, vitesse de paroi mobile comparée au miroir CPU');
+    assert.ok(await sameHardware());
+    await toggle(page).click();
+    await ready(page, 'bois', true);
+    await page.mouse.move(...(await blade()).xy);
+    await page.mouse.down();
+    assert.equal(await canvas.getAttribute('data-paddle-grab'), 'held');
+    await page.evaluate(() => window.loseStudioDevice());
+    await page.getByRole('alert').getByText('Perte simulée C84').waitFor();
+    await page.mouse.up();
+    assert.equal(await canvas.getAttribute('data-paddle-grab'), null);
+    assert.deepEqual(await page.evaluate(() => window.studioDevices), { created: 1, live: 0, peak: 1 });
+    await page.getByRole('button', { name: 'Réessayer', exact: true }).click();
+    await ready(page, 'bois', false);
+    await page.evaluate(() => { const c = window.__FLAME_CORE__; c.dispose(); c.dispose(); });
+    report.devices = await page.evaluate(() => window.studioDevices);
+    assert.deepEqual(report.devices, { created: 2, live: 0, peak: 1 });
+    await context.close();
+    report.checks.push('perte de device simulée pendant une prise, relâchement, relance, double dispose');
+
+    const basic = await openStudio('bois', '&engine=approx');
+    assert.equal(await toggle(basic.page).count(), 0);
+    assert.deepEqual(await basic.page.evaluate(() => window.studioDevices), { created: 0, live: 0, peak: 0 });
+    await basic.context.close();
+    report.checks.push('Basique sans palette et sans device GPU');
+  }
+  assert.deepEqual(report.errors, []);
+  report.pass = true;
+} catch (error) {
+  report.failure = String(error.stack ?? error);
+  throw error;
+} finally {
+  await browser?.close();
+  unlock();
+  await writeFile(join(out, performanceOnly ? 'cadence.json' : 'report.json'), JSON.stringify(report, null, 2) + '\n');
+}
+
+function toggle(page) { return page.locator('[data-paddle-toggle]'); }
+function cellCenter(sample, x, y) {
+  return [x, y, sample.z].map((q, i) => sample.origin[i] + (q + 0.5) * sample.h);
+}
+async function readSlice() {
+  const c = window.__FLAME_CORE__, s = c.solver, [nx, ny, nz] = s.grid.dims;
+  const z = Math.floor(nz / 2), stride = Math.ceil(nx * 8 / 256) * 256 / 2;
+  const { DataUtils } = await import('/node_modules/three/build/three.webgpu.js');
+  const read = (tex) => c.renderer.backend.copyTextureToBuffer(tex, 0, 0, nx, ny, z);
+  const scalars = await read(s.scalars), velocities = await read(s.velocity);
+  const heat = [], velocity = [];
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    const i = y * stride + x * 4;
+    heat.push(DataUtils.fromHalfFloat(scalars[i + 1]));
+    velocity.push([0, 1, 2].map((axis) => DataUtils.fromHalfFloat(velocities[i + axis])));
+  }
+  return { heat, velocity, nx, ny, z, h: s.grid.cellSize, origin: s.bounds.min.toArray(), time: s.simulationTime };
+}
+function ready(page, preset, active) {
+  return page.waitForFunction(({ preset, active }) => {
+    const core = window.__FLAME_CORE__;
+    return core?.isRunning && core.presetId === preset && Boolean(core.paddle) === active
+      && document.querySelector('.studio')?.dataset.phase === 'ready';
+  }, { preset, active }, { timeout: 90000 });
+}

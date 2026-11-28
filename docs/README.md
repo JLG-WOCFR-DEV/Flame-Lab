@@ -139,6 +139,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C80](refonte/journal/C80.md) — Profil des sources de combustible dans le Brasier, retrait irrégulier du bord et gradient horizontal d'émission. Neutralité vérifiée bit à bit, interaction avec C81 testée sur CPU et dans Chrome.
 - [C81](refonte/journal/C81.md) — Combustion limitée par l'oxygène et suie de zone riche (TSL seul) : déficit dans `velocity.w`, variantes choisies en TypeScript, éteintes à demande nulle (72/72 images identiques au bit près, deux passages) ; aucune recette activée, le modèle sans mélange rapetisse flamme et fumée ; boîte fermée étouffée sur CPU, pas dans le navigateur (transport non conservatif près des parois) ; branche du lot, non fusionnée.
 - [C81b et C82](refonte/journal/C82.md) — Flux de déficit borné en boîte fermée, essai ventilé, neutralité des recettes et cadence Chrome des cinq profils du studio.
+- [C84](refonte/journal/C84.md) — Palette manipulable dans le studio TSL, reconstruction sur le même device et comparaison de champs WebGPU.
 - C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

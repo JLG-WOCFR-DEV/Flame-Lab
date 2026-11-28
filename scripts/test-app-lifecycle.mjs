@@ -6,6 +6,7 @@ import { parseAst } from 'rolldown/parseAst';
 import { applyStudioScene, initialStudioProfile, saveStudioProfile, studioEngineForProfile, studioRenderOverrides } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { createSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
+import { getPreset, presetSupportsPaddle } from '../src/core/presets.ts';
 
 const deferred = () => {
   let resolve;
@@ -117,7 +118,7 @@ let failDecor = false;
 let startupSelections = 0;
 const savedStartupTiers = [];
 const context = {
-  createCoreHost, createSceneDocument, applyStudioScene, studioRenderOverrides, saveStudioProfile,
+  createCoreHost, createSceneDocument, applyStudioScene, studioRenderOverrides, saveStudioProfile, getPreset, presetSupportsPaddle,
   profileRef: { current: 'balanced' }, setProfile() {},
   canDetectStudioProfile: () => true, requestedStudioEngine: () => 'tsl',
   startupRenderProfile: () => 'fluid', navigator: { gpu: {} }, URL,
@@ -144,6 +145,8 @@ const context = {
   },
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
   simplePreviewRef: { current: null },
+  paddleActive: false, paddleRequestRef: { current: null },
+  setPaddleActive(value) { context.paddleActive = value; }, setPaddleChange() {}, setPaddleNotice() {},
   documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { preset: 'bois' } },
   decorRef: { current: null }, decorReadyRef: { current: false }, cameraWatchRef: { current: null },
   preparingRef: { current: true }, pausedRef: { current: false }, paused: false,

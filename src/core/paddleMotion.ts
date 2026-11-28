@@ -1,7 +1,9 @@
-import { PADDLE_MAX_SPEED, PADDLE_MAX_SPIN, type MovingObstacle } from '../core/sim/movingObstacle.ts';
+import { PADDLE_MAX_SPEED, PADDLE_MAX_SPIN, type MovingObstacle } from './sim/movingObstacle.ts';
 
 export type MutableVec3 = [number, number, number];
 export const PADDLE_HALF_SIZE: MutableVec3 = [0.32, 0.045, 0.22];
+export const PADDLE_ANGLE_LIMIT = Math.PI / 3;
+const PROTOTYPE_LIMITS = { min: [-0.57, 0.7, -0.55], max: [0.57, 1.7, 0.55] };
 export interface PaddleMotion {
   center: MutableVec3;
   target: MutableVec3;
@@ -10,16 +12,16 @@ export interface PaddleMotion {
   targetAngle: number;
   angularVelocity: number;
   halfSize: MutableVec3;
+  limits?: { min: MutableVec3; max: MutableVec3 };
 }
 export function createPaddleMotion(): PaddleMotion {
   return { center: [0.45, 0.9, 0], target: [0.45, 0.9, 0], velocity: [0, 0, 0],
     angle: 0, targetAngle: 0, angularVelocity: 0, halfSize: [...PADDLE_HALF_SIZE] };
 }
 export function clampPaddleTarget(state: PaddleMotion): void {
-  state.target[0] = Math.max(-0.57, Math.min(0.57, state.target[0]));
-  state.target[1] = Math.max(0.7, Math.min(1.7, state.target[1]));
-  state.target[2] = Math.max(-0.55, Math.min(0.55, state.target[2]));
-  state.targetAngle = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, state.targetAngle));
+  const { min, max } = state.limits ?? PROTOTYPE_LIMITS;
+  for (let axis = 0; axis < 3; axis++) state.target[axis] = Math.max(min[axis], Math.min(max[axis], state.target[axis]));
+  state.targetAngle = Math.max(-PADDLE_ANGLE_LIMIT, Math.min(PADDLE_ANGLE_LIMIT, state.targetAngle));
 }
 /** Limit surface travel to < 0.8 cell/step (translation + rotation), even on coarse grids.
  * Pointer events set targets only; actual mesh and obstacle share this fixed-step pose. */

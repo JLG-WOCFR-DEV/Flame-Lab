@@ -9,7 +9,8 @@ import { rasterizeSolids, type SolidShape } from '../core/sim/solids.ts';
 import { FlameEmbers } from '../core/embers/FlameEmbers.ts';
 import { MovingObstacleNodes } from '../core/sim/movingObstacleNodes.ts';
 import type { MovingObstacle } from '../core/sim/movingObstacle.ts';
-import { createPaddleMotion, stepPaddle, type MutableVec3 } from './motion.ts';
+import { createPaddleMotion, stepPaddle, type MutableVec3 } from '../core/paddleMotion.ts';
+import { createPaddleMesh } from '../core/ScenePaddle.ts';
 
 const DT = 1 / 60;
 export const PALETTE_QUALITY = {
@@ -28,7 +29,7 @@ export class PaletteBench {
   /** C77 embers of the brazier; they also meet the blade. */
   readonly embers: FlameEmbers;
   private readonly blade = new MovingObstacleNodes();
-  readonly paddle = new THREE.Group();
+  readonly paddle: ReturnType<typeof createPaddleMesh>;
   readonly motion = createPaddleMotion();
   readonly renderer: THREE.WebGPURenderer;
   paused = false;
@@ -143,14 +144,7 @@ export class PaletteBench {
     const wood = new THREE.MeshStandardNodeMaterial({ color: 0x38251c, roughness: 0.96, emissive: 0xff3608, emissiveIntensity: 0.16 });
     for (const log of logs) { this.scene.add(shapeMesh(log, wood)); solids.push(log); }
 
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(...this.motion.halfSize.map(v => v * 2) as MutableVec3),
-      new THREE.MeshStandardNodeMaterial({ color: 0xb0b1b5, metalness: 0.25, roughness: 0.4 }));
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.62, 12), dark);
-    handle.rotation.z = Math.PI / 2;
-    handle.position.x = 0.61;
-    // The handle is visual only; the bounded box is the interacting blade.
-    this.paddle.add(plate, handle);
-    this.paddle.name = 'palette';
+    this.paddle = createPaddleMesh(this.motion.halfSize, dark);
     this.scene.add(this.paddle);
     this.syncMesh();
 

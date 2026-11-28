@@ -142,7 +142,7 @@ if (process.argv.includes('--browser')) {
         hostRef: { current: host }, decorRef: { current: session }, decorReadyRef: { current: true },
         cameraWatchRef: { current: { flush() { flushes++; }, cancel() {} } },
         preparingRef: { current: false }, presetId: expected.preset, tier: expected.tier, phase: 'ready',
-        setPreparationPreset() {}, setPhase() {}, setHud() {}, setError(failure) { assert.fail(failure); },
+        setPreparationPreset() {}, setPhase() {}, setHud() {}, setPaddleActive() {}, setPaddleNotice() {}, setError(failure) { assert.fail(failure); },
         setSceneDocument(document) { context.presetId = document.preset; context.tier = document.tier; },
         setNotice(message) { context.notice = message; },
         history: { replaceState(_state, _title, url) { address = new URL(url, address); } },

@@ -27,6 +27,13 @@
         "documentation": "docs/refonte/journal/C74.md",
         "qualification": "Chrome 157.0.8103.78 on shared Apple M4: pointer/keyboard, sampled GPU fields, moving wall CPU parity, single device disposal. No native Electron or package qualification."
       },
+      "studioPaddle": {
+        "lot": "C84",
+        "entry": "index.html",
+        "engine": "tsl",
+        "persistence": "session only",
+        "documentation": "docs/refonte/journal/C84.md"
+      },
       "planar2dEntry": "flamme2d.html",
       "compute": "Three.js TSL",
       "effects": "visual",
@@ -42,6 +49,7 @@
         "C74",
         "C75-C81",
         "C81b-C82",
+        "C84",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -248,7 +256,8 @@
     "C79": "docs/refonte/journal/C79.md",
     "C80": "docs/refonte/journal/C80.md",
     "C81": "docs/refonte/journal/C81.md",
-    "C82": "docs/refonte/journal/C82.md"
+    "C82": "docs/refonte/journal/C82.md",
+    "C84": "docs/refonte/journal/C84.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

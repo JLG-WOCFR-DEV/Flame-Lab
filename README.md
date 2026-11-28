@@ -70,6 +70,7 @@ par exemple), car `node_modules` est partagé. Arrêter son serveur avec
 `portly stop "Flame Lab Core/core" --json` en fin de lot.
 
 - [Studio par défaut](http://localhost:5207/) : `index.html`, shell React sur Flame Core v2.
+- Dans le studio TSL, **Palette** ajoute ou range la lame. Saisissez le métal pour pousser le feu. Deux curseurs règlent la profondeur et l’inclinaison. [Commandes et compatibilité](docs/refonte/journal/C84.md).
 - [Banc du cœur](http://localhost:5207/core.html?preset=bois&tier=M) : `core.html`, console `window.__FLAME_CORE__` ; diagnostic ponctuel avec `trace=1`.
 - `next.html` redirige vers `/` en conservant query et hash, dont les partages C6.
 - [Prototype brasero et palette 3D](http://localhost:5207/palette.html) : prototype C74 aussi disponible sur le Site. Saisir le métal à la souris, glisser dans le vide pour tourner la caméra ; profondeur et inclinaison dans le panneau. La case « Agir sur le feu » permet la comparaison. Voir [les mesures et limites](docs/refonte/journal/C74.md).

@@ -13,27 +13,32 @@ import { useFlameStudio } from './useFlameStudio.ts';
 import { ActionBar } from './ActionBar.tsx';
 import { StudioAudioControl } from './audio/StudioAudioControl.tsx';
 import { PreparationPreview } from './PreparationPreview.tsx';
+import { PaddlePanel } from './PaddlePanel.tsx';
 
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
   const { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+    paddleActive, paddleChange, togglePaddle,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const firstPerson = preset.firstPerson !== undefined;
+  const core = coreRef.current;
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
-  const toolHelp = grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'
+  const toolHelp = paddleActive ? 'Saisissez la palette et glissez-la dans le feu'
+    : grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'
     : tool === 'none' ? (firstPerson ? 'Pointez pour regarder · flèches ou ZQSD pour marcher' : 'Glissez pour explorer · pincez ou faites défiler pour zoomer')
     : tool === 'porte' ? 'Lance porté · maintenez pour projeter · le gaz s’allume à la veilleuse'
       : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'appuyez pour un tir visuel' : 'maintenez dans la scène'}`;
-  const keyHelp = grimoireOpen ? 'Clavier : 1–6 lancent les sorts · flèches pour la cible · G ferme les sorts'
+  const keyHelp = paddleActive ? 'Clavier · flèches pour déplacer · Page haut/bas pour la profondeur · Q/E pour incliner · Échap pour lâcher'
+    : grimoireOpen ? 'Clavier : 1–6 lancent les sorts · flèches pour la cible · G ferme les sorts'
     : firstPerson ? 'Clavier : 1–8 · flèches ou ZQSD pour marcher · Espace pour agir · V veilleuse'
     : 'Clavier : 1–7 · G sorts · Tab vers la scène · flèches pour viser · Espace pour agir';
   const resetRecipe = () => { void rebuild(presetId, tier, true); };
   return <main className="studio" data-phase={phase} data-cinema={cinema || undefined}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
     <canvas key={attempt} ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
-      role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${grimoireOpen ? 'Sorts ouverts' : `Outil ${activeTool.label}`}.`}
+      role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${paddleActive ? 'Outil Palette' : grimoireOpen ? 'Sorts ouverts' : `Outil ${activeTool.label}`}.`}
       aria-describedby="viewport-help" aria-busy={!ready} />
     <span className="keyboard-aim" aria-hidden="true" />
     {/* C73: the spells' target, a DOM mark over the scene, never in the volume. */}
@@ -76,10 +81,14 @@ export function AppShell() {
     <div className="studio-bottom" ref={bottomRef}>
       {firstPerson && tool === 'porte' && <CarriedGauge coreRef={coreRef} ready={ready} />}
       {grimoireOpen && <GrimoirePanel coreRef={coreRef} ready={ready} message={grimoireNotice} onCast={castFromPanel} />}
+      {ready && paddleActive && core?.paddle && <PaddlePanel canvasRef={canvasRef} core={core} paddle={core.paddle}
+        paused={paused} shortcutsEnabled={shortcutsEnabled} />}
       <p id="viewport-help" className="tool-help">{toolHelp}<span>{keyHelp}</span></p>
       <div className="bottom-row">
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
-          grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null} />
+          grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}
+          paddle={profile !== 'approx' && core?.configurePaddle && phase !== 'error'
+            ? { active: paddleActive, change: paddleChange, onToggle: togglePaddle } : null} />
         <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
       </div>
     </div>

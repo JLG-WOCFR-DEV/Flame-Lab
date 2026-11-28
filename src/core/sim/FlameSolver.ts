@@ -447,6 +447,9 @@ export class FlameSolver {
     this.moving.set(body, this.grid.cellSize);
   }
 
+  /** Share the analytic occupancy with the optional ember pass. */
+  get movingObstacleCoverage(): Pick<MovingObstacleNodes, 'coverage'> | undefined { return this.moving ?? undefined; }
+
   setBrushes(brushes: readonly FlameBrush[]): void {
     if (brushes.length > MAX_BRUSHES) throw new RangeError(`Au plus ${MAX_BRUSHES} brosses.`);
     this.brushes = brushes;

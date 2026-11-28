@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
-import { getPreset, type PresetId } from '../core/presets.ts';
+import { getPreset, presetSupportsPaddle, type PresetId } from '../core/presets.ts';
 import type { GridTier } from '../core/sim/gridSpec.ts';
 import { clearAutosave, createSceneDocument, saveAutosave, validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
 import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
@@ -26,6 +26,7 @@ import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
+type PaddleChange = 'adding' | 'removing' | 'cancelling';
 
 /** React owns UI values; the effect and refs own the GPU lifetime. */
 export function useFlameStudio() {
@@ -61,6 +62,10 @@ export function useFlameStudio() {
   // C68: the grimoire is the current tool while open (orbit recipes only).
   const [grimoireOpen, setGrimoireOpen] = useState(false);
   const [grimoireNotice, setGrimoireNotice] = useState('');
+  const [paddleActive, setPaddleActive] = useState(false);
+  const [paddleChange, setPaddleChange] = useState<PaddleChange | null>(null);
+  const [paddleNotice, setPaddleNotice] = useState('');
+  const paddleRequestRef = useRef<AbortController | null>(null);
   const values = parametersFromScene(sceneDocument);
   const simplePositions = useMemo(() => simpleControlPositions(sceneDocument), [sceneDocument]);
   const [hud, setHud] = useState<{ fps: number; dims: readonly number[]; suggestedTier: GridTier | null }>({ fps: 0, dims: [], suggestedTier: null });
@@ -100,13 +105,12 @@ export function useFlameStudio() {
     let alive = true;
     const fail = (failure: unknown) => {
       if (!alive) return;
-      simplePreviewRef.current?.discard();
-      preparingRef.current = false;
+      setPaddleChange(null);
+      setPaddleActive(false);
+      preparingRef.current = true;
+      dispose();
       setError(failure instanceof Error ? failure.message : String(failure));
       setPhase('error');
-      decorRef.current?.dispose();
-      decorRef.current = null;
-      hostRef.current?.dispose();
     };
     // create() includes warmup; the host waits for cancelled initializations
     // and in-flight rebuilds before a subsequent StrictMode mount can create.
@@ -175,6 +179,8 @@ export function useFlameStudio() {
     );
     hostRef.current = host;
     const dispose = () => {
+      paddleRequestRef.current?.abort();
+      paddleRequestRef.current = null;
       simplePreviewRef.current?.discard();
       cameraWatchRef.current?.flush();
       cameraWatchRef.current?.dispose();
@@ -190,7 +196,13 @@ export function useFlameStudio() {
       host.dispose();
     };
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) { preparingRef.current = true; setPhase('loading'); setAttempt((value) => value + 1); }
+      if (event.persisted) {
+        setPaddleActive(false);
+        setPaddleChange(null);
+        preparingRef.current = true;
+        setPhase('loading');
+        setAttempt((value) => value + 1);
+      }
     };
     window.addEventListener('pagehide', dispose);
     window.addEventListener('pageshow', restore);
@@ -221,21 +233,6 @@ export function useFlameStudio() {
   }, [presetId, firstPerson]);
   useStudioFraming(bottomRef, canvasRef, coreRef, ready);
 
-  const selectTool = useCallback((nextTool: ToolId) => {
-    coreRef.current?.setToolInput(null);
-    setGrimoireOpen(false);
-    setTool(nextTool);
-    const entry = nextTool === 'porte' ? CARRIED_TOOL : TOOLS.find((candidate) => candidate.id === nextTool);
-    if (entry) setToolNotice(`Outil ${entry.label} sélectionné.`);
-  }, []);
-  const toggleGrimoire = useCallback(() => {
-    if (firstPerson) return;
-    coreRef.current?.setToolInput(null);
-    const next = !grimoireOpen;
-    setGrimoireOpen(next);
-    if (next) setTool('none');
-    setToolNotice(next ? 'Sorts ouverts : six boutons, ou les touches 1 à 6.' : 'Sorts fermés.');
-  }, [firstPerson, grimoireOpen]);
   const castFromPanel = useCallback((id: SpellId) => { grimoireCast.current?.(id); }, [grimoireCast]);
   const togglePause = () => {
     const core = coreRef.current;
@@ -245,36 +242,17 @@ export function useFlameStudio() {
     setPaused(core.isPaused);
   };
 
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if (!shortcutsEnabled || !acceptsStudioShortcut(event)) return;
-      if (ready && !event.shiftKey && event.key.toLowerCase() === 'h') {
-        event.preventDefault();
-        canvasRef.current?.focus({ preventScroll: true });
-        toggleCinema();
-        return;
-      }
-      if (cinema && event.key === '?') return;
-      if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
-      if (!ready || event.shiftKey) return;
-      if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
-      if (event.key.toLowerCase() === 'g' && !firstPerson) { event.preventDefault(); toggleGrimoire(); return; }
-      // C68: in the grimoire, keys 1 to 6 cast spells (useGrimoireInput); the tool keys rest.
-      if (grimoireActive && /^[1-8]$/.test(event.key)) return;
-      if (event.key === '8' && firstPerson) { event.preventDefault(); selectTool('porte'); return; }
-      const entry = TOOLS[Number(event.key) - 1];
-      if (!/^[1-7]$/.test(event.key) || !entry) return;
-      event.preventDefault();
-      selectTool(entry.id);
-    };
-    window.addEventListener('keydown', shortcut);
-    return () => window.removeEventListener('keydown', shortcut);
-  }, [ready, cinema, toggleCinema, shortcutsEnabled, selectTool, togglePause, firstPerson, grimoireActive, toggleGrimoire]);
-
-  const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true) => {
+  const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true, paddle?: boolean, cancel?: AbortSignal) => {
     const host = hostRef.current;
-    if (!host?.current || preparingRef.current || phase === 'error') return false;
+    const decor = decorRef.current;
+    if (!host?.current || !decor || preparingRef.current || phase === 'error') return false;
     const document = validateSceneDocument(next);
+    const previous = documentRef.current;
+    const previousPaddle = Boolean(host.current.paddle);
+    const previousScene = studioSceneRef.current;
+    const scene = retainDecor && previousScene?.preset === document.preset ? previousScene : null;
+    const wantPaddle = paddle ?? previousPaddle;
+    const enablePaddle = wantPaddle && presetSupportsPaddle(getPreset(document.preset));
     simplePreviewRef.current?.cancel();
     preparingRef.current = true;
     setPreparationPreset(document.preset);
@@ -282,35 +260,54 @@ export function useFlameStudio() {
     setPhase('warming');
     setHud({ fps: 0, dims: [], suggestedTier: null });
     decorReadyRef.current = false;
-    decorRef.current?.clear();
+    decor.clear();
     host.current.setToolInput(null);
-    const result = await host.rebuild((core) => {
-      if (document.preset !== documentRef.current.preset || document.tier === documentRef.current.tier) core.setPreset(document.preset);
-      if (document.tier !== core.gridTier) core.setTier(document.tier);
-      core.setCameraPose(document.camera);
-      applyStudioScene(core, document);
-    });
-    if (result) {
-      const scene = retainDecor && studioSceneRef.current?.preset === document.preset ? studioSceneRef.current : null;
+    const prepare = async (target: SceneDocument, newScene: typeof scene, withPaddle: boolean, signal?: AbortSignal) => {
+      const built = await host.rebuild((core) => {
+        if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle);
+        else {
+          if (target.preset !== core.presetId || target.tier === core.gridTier) core.setPreset(target.preset);
+          if (target.tier !== core.gridTier) core.setTier(target.tier);
+        }
+        core.setCameraPose(target.camera);
+        applyStudioScene(core, target);
+      }, false);
       const core = host.current;
-      if (!core) return false;
-      core.stop();
-      try {
-        if (!await decorRef.current?.load(core.engineId === 'approx' ? null : scene)) return false;
-      } catch (failure) {
-        setError(failure instanceof Error ? failure.message : String(failure));
-        setPhase('error');
-        decorRef.current?.dispose();
-        host.dispose();
-        return false;
+      if (!built || !core || signal?.aborted || hostRef.current !== host) return null;
+      const loaded = await decor.load(core.engineId === 'approx' ? null : newScene, signal);
+      return loaded && !signal?.aborted && hostRef.current === host && host.current === core ? core : null;
+    };
+    try {
+      let core = await prepare(document, scene, enablePaddle, cancel);
+      if (!host.current || hostRef.current !== host) return false;
+      if (cancel?.aborted) {
+        setPreparationPreset(previous.preset);
+        core = await prepare(previous, previousScene, previousPaddle);
+        if (!core) return false;
+      } else if (core) {
+        studioSceneRef.current = scene;
+        // A paddle-only edit never rewrites the scene, the share link or autosave.
+        if (next !== previous || scene !== previousScene) {
+          commitDocument(document, persist, studioSceneUrl(location.href, scene, document.preset, document.tier));
+        }
+        setPaddleActive(enablePaddle);
+        setPaddleNotice(wantPaddle && !enablePaddle
+          ? `Palette rangée pour ouvrir ${getPreset(document.preset).label}. Activez-la pour passer à Brasier.` : '');
       }
-      if (hostRef.current !== host || !host.current) return false;
-      studioSceneRef.current = scene;
-      commitDocument(document, persist, studioSceneUrl(location.href, scene, document.preset, document.tier));
+      if (!core) return false;
       decorReadyRef.current = true;
       core.start();
+      return !cancel?.aborted;
+    } catch (failure) {
+      if (hostRef.current === host && host.current) {
+        setError(failure instanceof Error ? failure.message : String(failure));
+        setPhase('error');
+        setPaddleActive(false);
+        decor.dispose();
+        host.dispose();
+      }
+      return false;
     }
-    return result;
   };
   const rebuild = (nextPreset: PresetId, nextTier: GridTier, reset = false) => {
     cameraWatchRef.current?.flush();
@@ -326,9 +323,84 @@ export function useFlameStudio() {
     const next = nextPreset === presetId ? documentRef.current : createSceneDocument(nextPreset, tier);
     return rebuildDocument(next, true, false);
   };
+  const changePaddle = async (enabled: boolean) => {
+    if (!ready || !coreRef.current?.configurePaddle || preparingRef.current || paddleRequestRef.current) return false;
+    cameraWatchRef.current?.flush();
+    const current = documentRef.current;
+    const replacement = enabled && !presetSupportsPaddle(getPreset(current.preset));
+    const next = replacement ? createSceneDocument('brasier', current.tier) : current;
+    const request = new AbortController();
+    paddleRequestRef.current = request;
+    setPaddleChange(enabled ? 'adding' : 'removing');
+    try {
+      if (!await rebuildDocument(next, true, !replacement, enabled, request.signal)) return false;
+      if (replacement) setPaddleNotice(`Brasier remplace ${getPreset(current.preset).label} pour utiliser la palette.`);
+      if (enabled) {
+        setTool('none');
+        setGrimoireOpen(false);
+      }
+      setToolNotice(enabled ? 'Palette ajoutée.' : 'Palette rangée.');
+      return true;
+    } finally {
+      if (paddleRequestRef.current === request) {
+        paddleRequestRef.current = null;
+        setPaddleChange(null);
+      }
+    }
+  };
+  const togglePaddle = () => {
+    const pending = paddleRequestRef.current;
+    if (pending) {
+      pending.abort();
+      setPaddleChange('cancelling');
+      return;
+    }
+    void changePaddle(!paddleActive);
+  };
+  const selectTool = async (nextTool: ToolId) => {
+    if (paddleActive && !await changePaddle(false)) return;
+    coreRef.current?.setToolInput(null);
+    setGrimoireOpen(false);
+    setTool(nextTool);
+    const entry = nextTool === 'porte' ? CARRIED_TOOL : TOOLS.find((candidate) => candidate.id === nextTool);
+    if (entry) setToolNotice(`Outil ${entry.label} sélectionné.`);
+  };
+  const toggleGrimoire = async () => {
+    if (firstPerson || (paddleActive && !await changePaddle(false))) return;
+    coreRef.current?.setToolInput(null);
+    const next = !grimoireOpen;
+    setGrimoireOpen(next);
+    if (next) setTool('none');
+    setToolNotice(next ? 'Sorts ouverts : six boutons, ou les touches 1 à 6.' : 'Sorts fermés.');
+  };
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!shortcutsEnabled || !acceptsStudioShortcut(event)) return;
+      if (ready && !event.shiftKey && event.key.toLowerCase() === 'h') {
+        event.preventDefault();
+        canvasRef.current?.focus({ preventScroll: true });
+        toggleCinema();
+        return;
+      }
+      if (cinema && event.key === '?') return;
+      if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
+      if (!ready || event.shiftKey) return;
+      if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
+      if (event.key.toLowerCase() === 'g' && !firstPerson) { event.preventDefault(); void toggleGrimoire(); return; }
+      // C68: in the grimoire, keys 1 to 6 cast spells (useGrimoireInput); the tool keys rest.
+      if (grimoireActive && /^[1-8]$/.test(event.key)) return;
+      if (event.key === '8' && firstPerson) { event.preventDefault(); void selectTool('porte'); return; }
+      const entry = TOOLS[Number(event.key) - 1];
+      if (!/^[1-7]$/.test(event.key) || !entry) return;
+      event.preventDefault();
+      void selectTool(entry.id);
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  });
   const resetStudio = async () => {
     if (!ready || !window.confirm('Réinitialiser le studio et supprimer la sauvegarde locale ?')) return;
-    if (await rebuildDocument(createSceneDocument(), false, false)) {
+    if (await rebuildDocument(createSceneDocument(), false, false, false)) {
       const result = clearAutosave();
       setNotice(result.ok ? 'Studio réinitialisé. Sauvegarde locale supprimée.' : result.message);
     }
@@ -381,6 +453,7 @@ export function useFlameStudio() {
     } else {
       cameraWatchRef.current?.flush();
       setPreparationPreset(documentRef.current.preset);
+      setPaddleActive(false);
       retry();
     }
     profileRef.current = next;
@@ -392,7 +465,8 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice: [notice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+    paddleActive, paddleChange, togglePaddle,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

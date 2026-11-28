@@ -49,11 +49,36 @@ import {
   VISCOSITY_DIFFUSION_CAP, confinementGate, confinementGateActive, sideDistance, spongeFactor, spongeRamp, topDistance, viscosityWeight,
 } from '../src/core/sim/stabilizers.ts';
 import { DEFAULT_RENDER, blueIntensity, emissionIntensity, sampleEmission } from '../src/core/render/flameShading.ts';
-import { PRESETS } from '../src/core/presets.ts';
+import { PRESETS, presetSupportsPaddle } from '../src/core/presets.ts';
 import { createNoiseVolumeData, NOISE_SIZE } from '../src/core/noise.ts';
 import { TOOLS, createToolBrushes } from '../src/core/tools.ts';
 import { movingCoverage, movingDistance, movingDragWeight, movingVelocity, movingWallComponent, validateMovingObstacle } from '../src/core/sim/movingObstacle.ts';
-import { createPaddleMotion, stepPaddle } from '../src/palette/motion.ts';
+import { createPaddleMotion, stepPaddle } from '../src/core/paddleMotion.ts';
+import { ScenePaddle } from '../src/core/ScenePaddle.ts';
+
+// C84: every advertised recipe and tier fits the analytic blade, including at full tilt.
+{
+  assert.deepEqual(PRESETS.filter((preset) => !presetSupportsPaddle(preset)).map((preset) => preset.id), ['cabane', 'couloir']);
+  for (const preset of PRESETS.filter(presetSupportsPaddle)) for (const tier of ['S', 'M', 'L', 'XL']) {
+    const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
+    const paddle = new ScenePaddle(grid);
+    for (const sign of [-1, 1]) {
+      paddle.setTarget([sign * 1000, sign * 1000, sign * 1000], sign * Math.PI / 3);
+      for (let step = 0; step < 1600; step++) paddle.step(1 / 60);
+      const { center, halfSize, angle } = paddle.body;
+      assert.deepEqual(center, paddle.target);
+      assert.deepEqual(paddle.mesh.position.toArray(), center);
+      assert.equal(paddle.mesh.rotation.z, angle);
+      validateMovingObstacle(paddle.body, grid.cellSize);
+      const [w, h, d] = grid.worldSize;
+      const xy = Math.hypot(halfSize[0], halfSize[1]);
+      assert.ok(Math.abs(center[0]) + xy <= w / 2 + 1e-12);
+      assert.ok(center[1] >= xy && center[1] + xy <= h + 1e-12);
+      assert.ok(Math.abs(center[2]) + halfSize[2] <= d / 2 + 1e-12);
+    }
+    paddle.dispose();
+  }
+}
 
 // C74: analytic moving wall, rejection, rotation, switch-off and bounded pointer motion.
 {

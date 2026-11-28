@@ -163,9 +163,9 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
     assert.ok(report.server?.healthy, 'Serveur Portly non sain.');
     assert.equal((await fetch(`http://127.0.0.1:${port}/core.html`)).status, 200);
     report.serverLogs = command('portly', ['logs', SERVER, '--tail', '20', '--json']);
-    browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADLESS === '1', // C83: FLAME_HEADLESS=1, no window
+    browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADED !== '1', // C83: no window unless FLAME_HEADED=1 is asked
       args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
-    report.browser = browser.version();
+    report.browser = browser.version(); report.headless = process.env.FLAME_HEADED !== '1';
     for (let round = 1; round <= rounds; round++) for (const id of ids) {
       assert.equal(report.errors.length, 0, 'Campagne interrompue.');
       const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' });

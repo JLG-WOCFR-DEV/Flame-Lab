@@ -162,7 +162,15 @@ test('capture observes the façade clock without any private TSL/GPU field acces
   const source = readFileSync(new URL('./capture.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /\.(?:solver|solverForTools|renderer|volume|qualityState|readRenderTargetPixels|readBuffer|scalars)\b/);
   assert.match(source, /acquireCampaignLock\('recettes C37'\)/);
-  assert.match(source, /headless: process\.env\.FLAME_HEADLESS === '1'/, 'visible by default, headless on request (C83)');
+  assert.match(source, /headless: process\.env\.FLAME_HEADED !== '1'/, 'headless by default, a window only on explicit request (C83)');
+});
+
+test('look and studio campaigns open no window unless FLAME_HEADED=1 (C83)', () => {
+  for (const file of ['./look.mjs', '../refonte/studio-profile-campaign.mjs', '../refonte/render-budget-campaign.mjs']) {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /headless: false|FLAME_HEADLESS/, file);
+    assert.match(source, /headless: (?:process\.env\.FLAME_HEADED !== '1'|true)/, file);
+  }
 });
 
 test('clock resumes at exact simulated stops despite slow wall rAF, and rejects hidden/invalid time', async () => {

@@ -8,6 +8,8 @@ import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
 import { createQualityState, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { createToolSession } from '../src/core/tools.ts';
+import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
+import { studioRenderOverrides } from '../src/app/studioProfiles.ts';
 
 const series = (ms, duration) => Array.from({ length: Math.ceil(duration / ms) }, () => ms);
 const settings = ({ raySteps, renderScale, pressureCycles, maxSubsteps }) => ({ raySteps, renderScale, pressureCycles, maxSubsteps });
@@ -678,5 +680,64 @@ for (const failed of ['compute', 'compile', 'abort']) {
     assert.equal(core.quality.octaveFailures, 0, 'resetSimulation re-arms the octave');
     assert.equal(core.quality.detailOctaves, 1, 'a reset keeps the governed values');
   } finally { core.dispose(); }
+}
+{
+  // C83 third review: Brasier, the studio's default document, at 30 fps. A direct load of
+  // Équilibré settles at its default floor (0.5 / 48 steps). Through Ultra or Détaillé and
+  // back, setRenderProfile() kept the profile bounds (floor 0.35 / 32): it must apply the
+  // bounds build() gives the destination profile, and reach the same state as a direct load.
+  // Real build(), setRenderProfile(), setRenderParams() and frame loop, as the studio calls them.
+  const previousDocument = globalThis.document, previousWindow = globalThis.window;
+  globalThis.document = { hidden: false };
+  globalThis.window = { devicePixelRatio: 1 };
+  const brasier = getPreset('brasier');
+  const sceneDocument = { preset: 'brasier', render: { ...DEFAULT_RENDER, ...brasier.render } };
+  const load = async () => {
+    const built = harness();
+    const { core } = built;
+    core.resize = () => {};
+    core.renderProfileId = 'balanced';
+    core.build(brasier, false);
+    core.volume.render = () => {};
+    core.setRenderParams(studioRenderOverrides(sceneDocument, 'balanced'));
+    await core.warmup();
+    core.start();
+    let now = core.lastTime;
+    built.run = (ms, n) => { for (let i = 0; i < n; i++) core.renderer.animationLoop(now += ms); };
+    return built;
+  };
+  const select = (core, profile) => {
+    core.setRenderProfile(profile);
+    core.setRenderParams(studioRenderOverrides(sceneDocument, profile));
+  };
+  const snapshot = (core) => {
+    const q = core.quality;
+    return {
+      settings: [q.renderScale, q.raySteps, q.pressureCycles, q.maxSubsteps, q.detailOctaves], ceiling: q.ceiling, bounds: q.bounds,
+      suggestedTier: q.suggestedTier, octaveFailures: q.octaveFailures, render: { ...core.volume.params },
+      solver: [core.solver.maccormack, core.solver.pressureCycles], bloomScale: core.volume.bloomPass.getResolutionScale(),
+    };
+  };
+  const direct = await load();
+  try {
+    const loaded = snapshot(direct.core);
+    assert.deepEqual(loaded.bounds, { minRaySteps: 48, maxRaySteps: 128, minRenderScale: 0.5 }, 'direct load: default bounds');
+    direct.run(1000 / 30, 1800);
+    const settled = snapshot(direct.core);
+    assert.deepEqual(settled.settings.slice(0, 2), [0.5, 48], 'direct load settles at 0.5 / 48 steps');
+    for (const via of ['ultra', 'detailed']) {
+      const trip = await load();
+      try {
+        trip.run(1000 / 30, 300);
+        select(trip.core, via);
+        trip.run(1000 / 30, 900);
+        assert.deepEqual(trip.core.quality.bounds, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 }, `${via}: profile bounds`);
+        select(trip.core, 'balanced');
+        assert.deepEqual(snapshot(trip.core), loaded, `Équilibré → ${via} → Équilibré: same bounds and state as a direct load`);
+        trip.run(1000 / 30, 1800);
+        assert.deepEqual(snapshot(trip.core), settled, `Équilibré → ${via} → Équilibré settles like a direct load (0.5 / 48)`);
+      } finally { trip.core.dispose(); }
+    }
+  } finally { direct.core.dispose(); globalThis.document = previousDocument; globalThis.window = previousWindow; }
 }
 console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel preparation, drain on errors/cancellation; CPU only)');

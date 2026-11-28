@@ -1,6 +1,6 @@
 import type { ToolId } from '../core/tools.ts';
 
-export type IconName = ToolId | 'grimoire' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo';
+export type IconName = ToolId | 'grimoire' | 'paddle' | 'sliders' | 'close' | 'more' | 'reset' | 'flame' | 'share' | 'photo';
 const paths: Record<IconName, string> = {
   none: 'M12 3a9 9 0 1 0 9 9M12 3v5m0-5 4 3M8 12a4 4 0 1 0 4-4',
   lance: 'm3 16 5-5 5 5-5 5zm6-6 3-3m2 6 3-3m-3-7c4 0 2 4 6 4-3 1-1 5-5 5',
@@ -12,6 +12,7 @@ const paths: Record<IconName, string> = {
   porte: 'M3 15h10l2-1.5h2M6 15v4h3v-4m10-9c1.6 1.2 2 2.8 1 4.5M16.5 7c2.2 1.6 2.6 4.2 1.2 6.5',
   // C68: an open book with a small spiral (original).
   grimoire: 'M12 6C10 4.5 6 4 3 5v14c3-1 7-.5 9 1 2-1.5 6-2 9-1V5c-3-1-7-.5-9 1Zm0 0v14M17 10a1.5 1.5 0 1 1-1.5-1.5A3 3 0 1 1 13 11.5',
+  paddle: 'm3 13 6-6 6 6-6 6zM12 10l6-6a1.4 1.4 0 0 1 2 2l-6 6',
   sliders: 'M4 7h3m6 0h7M4 17h9m6 0h1M7 4v6m6 4v6M7 7h6m0 10h6',
   close: 'm6 6 12 12M6 18 18 6',
   more: 'M5 11v2m7-2v2m7-2v2',

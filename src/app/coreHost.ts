@@ -57,7 +57,7 @@ export function createCoreHost<C extends HostedCore>(
     get current(): C | null { return abort.signal.aborted ? null : core; },
     settled,
     /** No rebuild can overlap another warmup or start after unmount. */
-    rebuild(change: (current: C) => void): Promise<boolean> {
+    rebuild(change: (current: C) => void, resume = true): Promise<boolean> {
       const current = core;
       if (!current || busy || abort.signal.aborted) return Promise.resolve(false);
       busy = true;
@@ -65,7 +65,7 @@ export function createCoreHost<C extends HostedCore>(
         current.stop();
         change(current);
         await current.warmup();
-        if (!abort.signal.aborted) current.start();
+        if (resume && !abort.signal.aborted) current.start();
       })();
       return transition.then(() => !abort.signal.aborted).catch((error: unknown) => {
         current.dispose();

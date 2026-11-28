@@ -1,15 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { Icon } from './Icon.tsx';
 
 const orbitPrimary: readonly ToolId[] = ['none', 'lance', 'souffle', 'eau'];
 // C66: in a first-person recipe the carried tool takes the flamethrower's place (8).
 const carriedPrimary: readonly ToolId[] = ['none', 'porte', 'souffle', 'eau'];
+type PaddleButtonProps = {
+  active: boolean;
+  change: 'adding' | 'removing' | 'cancelling' | null;
+  onToggle: () => void;
+};
+const paddleLabels = {
+  adding: 'Annuler l’ajout de la palette',
+  removing: 'Annuler le retrait de la palette',
+  cancelling: 'Annulation en cours',
+};
 
-export function ToolDock({ selected, disabled, onSelect, carried = false, grimoire = null }: {
+function PaddleButton({ active, change, onToggle, disabled }: PaddleButtonProps & { disabled: boolean }) {
+  return <button type="button" data-paddle-toggle
+    disabled={change === 'cancelling' || (disabled && !change)}
+    aria-pressed={active} aria-controls={active && !disabled ? 'paddle-panel' : undefined}
+    aria-label={change ? paddleLabels[change] : 'Palette'}
+    title={active ? 'Ranger la palette' : 'Ajouter une palette pour pousser le feu'} onClick={onToggle}>
+    <Icon name="paddle" /><span>{change ? 'Annuler' : 'Palette'}</span>
+  </button>;
+}
+
+export function ToolDock({ selected, disabled, onSelect, carried = false, grimoire = null, paddle = null }: {
   selected: ToolId; disabled: boolean; onSelect: (id: ToolId) => void; carried?: boolean;
   /** C68: the grimoire entry (orbit recipes only); while open, it is the current tool. */
   grimoire?: { open: boolean; onToggle: () => void } | null;
+  paddle?: PaddleButtonProps | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
@@ -20,6 +41,45 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
   const hint = (entry: (typeof catalogue)[number]) => entry.id === 'none' && carried ? 'Regarder et marcher sans outil.' : entry.hint;
   const extras = catalogue.filter((entry) => !primary.includes(entry.id));
   const extra = extras.find((entry) => entry.id === selected);
+  const isSelected = (id: ToolId) => !grimoire?.open && !paddle?.active && selected === id;
+  const hasPaddle = paddle !== null;
+  useLayoutEffect(() => {
+    const wrap = container.current;
+    const row = wrap?.parentElement;
+    const dock = wrap?.querySelector('.tool-dock');
+    const recipes = row?.querySelector('.recipes');
+    const button = dock?.querySelector<HTMLButtonElement>('[data-paddle-toggle]');
+    const menuButton = wrap?.querySelector('.extra-tools [data-paddle-toggle]');
+    if (!hasPaddle || !wrap || !row || !dock || !recipes || !button) return;
+
+    const update = () => {
+      const buttonWidth = button.getBoundingClientRect().width;
+      if (!buttonWidth) return;
+      const inDock = wrap.hasAttribute('data-paddle-in-dock');
+      // In Plus, the dock's copy stays measurable outside the flex layout.
+      const dockWidth = dock.getBoundingClientRect().width
+        + (inDock ? 0 : buttonWidth + parseFloat(getComputedStyle(dock).columnGap));
+      const required = dockWidth + recipes.getBoundingClientRect().width + parseFloat(getComputedStyle(row).columnGap);
+      const fits = required <= row.getBoundingClientRect().width;
+      if (fits === inDock) return;
+      const focused = document.activeElement;
+      wrap.toggleAttribute('data-paddle-in-dock', fits);
+      if (fits && focused === menuButton) button.focus({ preventScroll: true });
+      if (!fits && focused === button) more.current?.focus({ preventScroll: true });
+    };
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    });
+    for (const element of [row, dock, recipes, button]) observer.observe(element);
+    update();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      wrap.removeAttribute('data-paddle-in-dock');
+    };
+  }, [hasPaddle]);
   useEffect(() => {
     if (!expanded) return;
     const outside = (event: PointerEvent) => {
@@ -35,19 +95,20 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
   }}>
     <div hidden={!expanded} id="extra-tools" className="extra-tools surface" role="group" aria-label="Autres outils visuels">
       {extras.map((entry) => <button key={entry.id} type="button"
-        disabled={disabled} aria-pressed={!grimoire?.open && selected === entry.id} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
+        disabled={disabled} aria-pressed={isSelected(entry.id)} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
         onClick={() => { onSelect(entry.id); setExpanded(false); more.current?.focus(); }}>
         <Icon name={entry.id} /><span>{label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
+      {paddle && <PaddleButton {...paddle} disabled={disabled} />}
     </div>
     <div className="tool-dock surface" role="group" aria-label="Outils visuels">
       {primary.map((id) => catalogue.find((entry) => entry.id === id)!).map((entry) => <button key={entry.id} type="button"
-        disabled={disabled} aria-pressed={!grimoire?.open && selected === entry.id} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
+        disabled={disabled} aria-pressed={isSelected(entry.id)} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
         title={`${label(entry)} · ${catalogue.indexOf(entry) + 1} — ${hint(entry)}`} onClick={() => onSelect(entry.id)}>
         <Icon name={entry.id} /><span>{entry.id === 'lance' ? 'Lance' : label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
       <span className="dock-divider" aria-hidden="true" />
-      <button type="button" ref={more} disabled={disabled} aria-expanded={expanded} aria-controls="extra-tools"
+      <button type="button" ref={more} disabled={disabled && !paddle?.change} aria-expanded={expanded} aria-controls="extra-tools"
         aria-label={extra ? `Autres outils : ${extra.label} sélectionné` : 'Autres outils'} className={extra ? 'extra-selected' : ''}
         onClick={() => setExpanded(!expanded)} title={extras.map((entry) => `${label(entry)} · ${catalogue.indexOf(entry) + 1}`).join(', ')}>
         <Icon name={extra?.id ?? 'more'} /><span>{extra?.label ?? 'Plus'}</span>
@@ -56,6 +117,7 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
         title="Sorts · G — six boutons de sorts" onClick={grimoire.onToggle}>
         <Icon name="grimoire" /><span>Sorts</span><kbd>G</kbd>
       </button>}
+      {paddle && <PaddleButton {...paddle} disabled={disabled} />}
     </div>
   </div>;
 }

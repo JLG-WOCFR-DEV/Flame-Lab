@@ -59,6 +59,10 @@ export interface FlamePreset {
   readonly sceneLight?: { readonly hemisphere: number; readonly key: number };
 }
 
+export function presetSupportsPaddle(preset: FlamePreset): boolean {
+  return !preset.firstPerson && !preset.collapse && !preset.solids.some((solid) => solid.combustible);
+}
+
 const OPEN: BoundaryFlags = { topOpen: 1, sidesOpen: 1 };
 
 function logs(): SolidShape[] {

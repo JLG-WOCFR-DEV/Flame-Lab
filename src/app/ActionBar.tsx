@@ -8,15 +8,17 @@ import { useDesktopCommands } from './useDesktopCommands.ts';
 
 import { useClipRecording } from './useClipRecording.ts';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, paused, onTogglePause }: {
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
+  canRecoverDraft: boolean; onRecoverDraft: () => void;
   paused: boolean; onTogglePause: () => void;
 }) {
   const [message, setMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
   const [capturing, setCapturing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const shareTrigger = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
@@ -122,7 +124,11 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
       <button type="button" disabled={!canExport} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
       <button type="button" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
     </div>
-    <p className="action-notice" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
+    <p ref={status} className="action-notice" role="status" aria-live="polite" aria-atomic="true" tabIndex={-1}>{statusMessage}</p>
+    {canRecoverDraft && <button type="button" className="recover-draft surface" disabled={!ready} onClick={() => {
+      status.current?.focus({ preventScroll: true });
+      onRecoverDraft();
+    }}>Réappliquer le brouillon</button>}
     {shareUrl && <div className="share-fallback surface" onKeyDown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); setShareUrl(''); shareTrigger.current?.focus(); }
     }}>

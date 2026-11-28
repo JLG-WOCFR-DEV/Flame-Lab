@@ -36,7 +36,7 @@ export function createSceneSession(core: SceneCore, dependencies: SceneDependenc
   let revision = 0;
   let disposed = false;
   let controller: AbortController | undefined;
-  let decor: Group | undefined;
+  let active: { scene: StudioScene; grid: GridSpec; decor: Group; mask: Uint8Array } | undefined;
   let restoreFloor: (() => void) | undefined;
   const clear = () => {
     revision++;
@@ -44,10 +44,30 @@ export function createSceneSession(core: SceneCore, dependencies: SceneDependenc
     core.setExtraProps([]);
     core.setObstacleMask(null);
     restoreFloor?.(); restoreFloor = undefined;
-    if (decor) disposeDecor(decor);
-    decor = undefined;
+    if (active) disposeDecor(active.decor);
+    active = undefined;
+  };
+  const attach = (decor: Group, mask: Uint8Array) => {
+    core.setObstacleMask(mask);
+    core.setExtraProps([decor]);
+    restoreFloor?.();
+    restoreFloor = undefined;
+    const floor = core.scene.getObjectByName('core/floor');
+    if (floor) {
+      const visible = floor.visible;
+      floor.visible = false;
+      restoreFloor = () => { floor.visible = visible; };
+    }
   };
   return {
+    /** Rebind the current decor to a newly built solver without fetching or voxelizing it again. */
+    reattach(scene: StudioScene): boolean {
+      if (disposed || active?.scene !== scene || core.presetId !== scene.preset) return false;
+      const grid = core.solverForTools.grid;
+      if (active.grid.cellSize !== grid.cellSize || !active.grid.dims.every((dim, axis) => dim === grid.dims[axis])) return false;
+      attach(active.decor, active.mask);
+      return true;
+    },
     clear: () => { if (!disposed) clear(); },
     async load(scene: StudioScene | null, signal?: AbortSignal): Promise<boolean> {
       if (disposed) return false;
@@ -72,11 +92,8 @@ export function createSceneSession(core: SceneCore, dependencies: SceneDependenc
         pending = assembled.root;
         const mask = await dependencies.mask(grid, [0, 0, 0], assembled.meshes, request.signal);
         if (!current()) return false;
-        core.setObstacleMask(mask);
-        core.setExtraProps([pending]);
-        const floor = core.scene.getObjectByName('core/floor');
-        if (floor) { const visible = floor.visible; floor.visible = false; restoreFloor = () => { floor.visible = visible; }; }
-        decor = pending;
+        attach(pending, mask);
+        active = { scene, grid, decor: pending, mask };
         pending = undefined;
         return true;
       } catch (error) {

@@ -119,7 +119,8 @@
     "perf:engines:check": "node scripts/refonte/test-engine-protocol.mjs && node scripts/refonte/test-calm-gate.mjs",
     "sheet:dev": "node scripts/refonte/c79-serve.mjs",
     "sheet:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c79-sheet-browser.mjs",
-    "palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c74-palette-browser.mjs"
+    "palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c74-palette-browser.mjs",
+    "studio:palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c84-palette-browser.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

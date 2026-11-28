@@ -23,12 +23,17 @@ export function watchSceneCamera(core: CameraSource, commit: (pose: CameraPose) 
   let dirty = false;
   let tracking = false;
   const cancel = () => { clearTimeout(timer); timer = undefined; };
-  const flush = () => {
+  const take = () => {
     cancel();
     if (!dirty) return;
     dirty = false;
     tracking = false;
-    commit(core.getCameraPose());
+    gesturing = false;
+    return core.getCameraPose();
+  };
+  const flush = () => {
+    const pose = take();
+    if (pose) commit(pose);
   };
   const schedule = () => { cancel(); if (!gesturing && dirty) timer = setTimeout(flush, 500); };
   const start = () => { tracking = true; gesturing = true; cancel(); };
@@ -54,7 +59,7 @@ export function watchSceneCamera(core: CameraSource, commit: (pose: CameraPose) 
   core.controls.addEventListener('end', end);
   canvas?.addEventListener('keydown', key);
   return {
-    flush,
+    flush, take, peek: () => dirty ? core.getCameraPose() : undefined,
     cancel: () => { cancel(); dirty = false; tracking = false; gesturing = false; },
     dispose: () => {
       cancel();

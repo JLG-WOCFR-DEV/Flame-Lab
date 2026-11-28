@@ -20,7 +20,7 @@ await page.addInitScript(() => {
   window.appSceneWrites = 0;
   const write = Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) {
-    if (key === 'flame-core:scene:v1') window.appSceneWrites++;
+    if (key.startsWith('flame-studio:scene:v1:')) window.appSceneWrites++;
     return write.call(this, key, value);
   };
   const request = GPUAdapter.prototype.requestDevice;

@@ -18,7 +18,8 @@ import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from './s
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
-import { getPreset, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
+import { getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
+import { ScenePaddle, type PaddlePose } from './ScenePaddle.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
@@ -85,6 +86,7 @@ export class FlameCore implements FlameEngine {
   private volume!: FlameVolumeRenderer;
   /** C77: only for recipes with an ember rate; null builds no pass at all. */
   private embers: FlameEmbers | null = null;
+  private scenePaddle: ScenePaddle | null = null;
   private preset!: FlamePreset;
   private tier: GridTier;
   private readonly propGroup = new THREE.Group();
@@ -359,6 +361,8 @@ export class FlameCore implements FlameEngine {
     this.embers?.dispose();
     this.embers = null;
     this.solver.dispose();
+    this.scenePaddle?.dispose();
+    this.scenePaddle = null;
     this.clearProps();
     // Caller-owned decor is detached, never disposed here.
     if (this.extraProps) {
@@ -471,6 +475,16 @@ export class FlameCore implements FlameEngine {
     this.build(this.preset, false);
   }
 
+  get paddle(): FlameEngine['paddle'] { return this.scenePaddle; }
+
+  configurePaddle(id: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose): void {
+    if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
+    const preset = getPreset(id);
+    if (enabled && !presetSupportsPaddle(preset)) throw new Error('Choisir une recette compatible avec la palette.');
+    this.tier = tier;
+    this.build(preset, id !== this.presetId, enabled, pose);
+  }
+
   resetSimulation(): void {
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
@@ -576,6 +590,7 @@ export class FlameCore implements FlameEngine {
   /** One normal simulated step: recipe, score, spells and tools, then the solver. Interactive loop and export alike. */
   private stepSimulation(): void {
     this.advanceTools(SIMULATION_DT);
+    if (this.scenePaddle) this.solver.setMovingObstacle(this.scenePaddle.step(SIMULATION_DT));
     this.solver.step(SIMULATION_DT);
     // C77: the embers follow the solver's step, on the interactive and the export clock alike.
     this.embers?.step(SIMULATION_DT);
@@ -593,7 +608,7 @@ export class FlameCore implements FlameEngine {
     if (this.disposed || this.warming) throw new Error('Rendu ponctuel indisponible pendant le préchauffage ou après destruction.');
     if (this.exportRun) throw new Error('Rendu ponctuel indisponible pendant une planche.');
     if (this.view) this.placeView();
-    else this.controls.update();
+    else if (!this.scenePaddle || this.controls.enabled) this.controls.update();
     this.updateFireLight();
     this.renderVolume();
   }
@@ -738,7 +753,7 @@ export class FlameCore implements FlameEngine {
   // Internals
   // ---------------------------------------------------------------------------
 
-  private build(preset: FlamePreset, applyCamera = true): void {
+  private build(preset: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(preset), paddlePose?: PaddlePose): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
     const grid = createGridSpec(this.tier, preset.worldHeight, preset.aspect);
     // C62: an invalid score throws here, before anything is released or allocated.
@@ -751,6 +766,8 @@ export class FlameCore implements FlameEngine {
     this.embers?.dispose();
     this.embers = null;
     this.solver?.dispose();
+    this.scenePaddle?.dispose();
+    this.scenePaddle = null;
     this.preset = preset;
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
@@ -761,13 +778,19 @@ export class FlameCore implements FlameEngine {
       ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids))
       : null;
     const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
-    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse });
+    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse, movingObstacle: paddleEnabled });
+    if (paddleEnabled) {
+      this.scenePaddle = new ScenePaddle(grid, paddlePose);
+      this.scene.add(this.scenePaddle.mesh);
+      this.solver.setMovingObstacle(this.scenePaddle.body);
+    }
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow(preset.flow);
     if (preset.solidFuel) this.solver.setSolidFuel(preset.solidFuel);
     this.solver.setSolidMask(rasterizeSolids(grid, [0, 0, 0], preset.solids));
     const embers = preset.embers?.rate
-      ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.brushes, params: preset.embers })
+      ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.brushes, params: preset.embers,
+        obstacle: this.solver.movingObstacleCoverage })
       : null;
     this.embers = embers;
     this.volume = new FlameVolumeRenderer({
@@ -1090,7 +1113,7 @@ export class FlameCore implements FlameEngine {
       dropped = this.accumulator;
       this.accumulator %= SIMULATION_DT;
     }
-    if (!this.view) this.controls.update();
+    if (!this.view && (!this.scenePaddle || this.controls.enabled)) this.controls.update();
     this.updateFireLight();
     this.renderVolume();
 

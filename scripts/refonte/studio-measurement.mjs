@@ -7,7 +7,8 @@ export function installStudioSampler() {
   let raw, previousQuality, done;
   const quality = () => structuredClone(core.quality);
   const settings = () => ({ maxSubsteps: core.quality.maxSubsteps, pressureCycles: core.quality.pressureCycles,
-    renderScale: core.renderParams.renderScale, raySteps: core.renderParams.raySteps, suggestedTier: core.quality.suggestedTier });
+    renderScale: core.renderParams.renderScale, raySteps: core.renderParams.raySteps, detailOctaves: core.renderParams.detailOctaves,
+    suggestedTier: core.quality.suggestedTier });
   const event = (e) => raw?.events.push({ type: e.type, atMs: performance.now(),
     state: document.visibilityState, focused: document.hasFocus(), target: e.target?.id,
     button: e.button, key: e.key, trusted: e.isTrusted, x: e.clientX, y: e.clientY });
@@ -91,7 +92,12 @@ export function summarizeStudio(raw, from = raw.rafTimestampsMs[0], to = raw.raf
     meetsCriterion: !invalidReasons.length && statistics.medianFps >= 55 && statistics.p95IntervalMs <= 20,
     substeps: Object.fromEntries([0, 1, 2].map((n) => [n, frames.filter((f) => f.substeps === n).length])),
     finalSettings: last && { substeps: last.substeps, maxSubsteps: last.maxSubsteps, pressureCycles: last.pressureCycles,
-      renderScale: last.renderScale, raySteps: last.raySteps, suggestedTier: last.suggestedTier },
+      renderScale: last.renderScale, raySteps: last.raySteps, detailOctaves: last.detailOctaves, suggestedTier: last.suggestedTier },
+    // C83: the range the governor held over the window, beside the final values.
+    windowSettings: frames.length ? Object.fromEntries(['renderScale', 'raySteps', 'detailOctaves'].map((key) => {
+      const values = frames.map((f) => f[key]).filter((v) => v !== undefined);
+      return [key, values.length ? [Math.min(...values), Math.max(...values)] : null];
+    })) : null,
     simulationSeconds: last && first ? last.simulationTime - first.simulationTime : null,
     droppedSeconds: last && first ? last.droppedSeconds - first.droppedSeconds : null };
 }

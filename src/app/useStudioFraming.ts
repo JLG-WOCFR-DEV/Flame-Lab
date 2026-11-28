@@ -10,7 +10,8 @@ export function useStudioFraming(bottomRef: RefObject<HTMLDivElement | null>, ca
     if (!bottom || !canvas || !core || !ready) return;
     const update = () => {
       const viewport = canvas.getBoundingClientRect();
-      core.setFramingOffset(framingOffset(viewport.height, bottom.getBoundingClientRect().top - viewport.top));
+      const dock = bottom.getBoundingClientRect();
+      core.setFramingOffset(dock.height ? framingOffset(viewport.height, dock.top - viewport.top) : 0);
     };
     const observer = new ResizeObserver(update);
     observer.observe(bottom);

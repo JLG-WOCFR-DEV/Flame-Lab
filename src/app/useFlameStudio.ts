@@ -54,6 +54,7 @@ export function useFlameStudio() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [expertOpen, setExpertOpen] = useState(false);
+  const [cinemaEnabled, setCinemaEnabled] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
   const [toolNotice, setToolNotice] = useState('');
@@ -72,6 +73,8 @@ export function useFlameStudio() {
   const preparingRef = useRef(true);
   const preset = getPreset(presetId);
   const ready = phase === 'ready';
+  const cinema = ready && cinemaEnabled;
+  const toggleCinema = useCallback(() => setCinemaEnabled((enabled) => !enabled), []);
   const audio = useStudioAudio(ready);
   const { attachCore: attachAudio } = audio;
 
@@ -239,6 +242,13 @@ export function useFlameStudio() {
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!shortcutsEnabled || !acceptsStudioShortcut(event)) return;
+      if (ready && !event.shiftKey && event.key.toLowerCase() === 'h') {
+        event.preventDefault();
+        canvasRef.current?.focus({ preventScroll: true });
+        toggleCinema();
+        return;
+      }
+      if (cinema && event.key === '?') return;
       if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
       if (!ready || event.shiftKey) return;
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
@@ -253,7 +263,7 @@ export function useFlameStudio() {
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [ready, shortcutsEnabled, selectTool, togglePause, firstPerson, grimoireActive, toggleGrimoire]);
+  }, [ready, cinema, toggleCinema, shortcutsEnabled, selectTool, togglePause, firstPerson, grimoireActive, toggleGrimoire]);
 
   const rebuildDocument = async (next: SceneDocument, persist = true, retainDecor = true) => {
     const host = hostRef.current;
@@ -371,7 +381,7 @@ export function useFlameStudio() {
     cameraWatchRef.current?.flush();
     return documentRef.current;
   };
-  return { attempt, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

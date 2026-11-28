@@ -56,7 +56,7 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .profile-setting select { min-height: 44px; padding-inline: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .hud-setting { color: var(--muted); cursor: pointer; }
 .hud-setting input { accent-color: var(--accent); }
-.hud { position: absolute; top: 80px; left: 32px; padding: 4px 8px; border-radius: 6px; background: var(--studio-bg); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.hud { grid-column: 1 / -1; padding: 4px 8px; border-radius: 6px; background: var(--studio-bg); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .simple-settings fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .simple-setting { display: grid; grid-template-columns: 70px minmax(0, 1fr) 75px; align-items: center; column-gap: 8px; }
 .simple-setting input[type="range"] { width: 100%; min-height: 44px; margin: 0; background: transparent; cursor: ew-resize; }
@@ -81,7 +81,10 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
   .sound-toggle { width: 44px; padding: 0; }
   .sound-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-.scene-heading { position: absolute; top: 118px; left: 34px; pointer-events: none; }
+.cinema-toggle { pointer-events: auto; color: var(--muted); border-radius: 6px; padding-inline: 10px; font-size: 12px; }
+.studio[data-cinema] .scene-heading { top: max(12px, env(safe-area-inset-top)); left: auto; right: max(12px, env(safe-area-inset-right)); }
+.studio[data-cinema] :is(.keyboard-aim, .spell-target, .skip-link, .preparation-slot) { display: none; }
+.scene-heading { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 8px; position: absolute; top: 118px; left: 34px; pointer-events: none; }
 .scene-heading h1 { margin: 0; font-size: clamp(22px, 2.4vw, 32px); font-weight: 450; line-height: 1.2; letter-spacing: -.04em; }
 .scene-status { position: absolute; top: 67%; left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; width: min(440px, calc(100% - 48px)); color: var(--muted); font-size: 12px; text-align: center; pointer-events: none; }
 .scene-status small { flex-basis: 100%; font-size: 10px; color: var(--muted); }

@@ -17,7 +17,7 @@ import { PreparationPreview } from './PreparationPreview.tsx';
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { attempt, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  const { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const firstPerson = preset.firstPerson !== undefined;
@@ -30,7 +30,7 @@ export function AppShell() {
     : firstPerson ? 'Clavier : 1–8 · flèches ou ZQSD pour marcher · Espace pour agir · V veilleuse'
     : 'Clavier : 1–7 · G sorts · Tab vers la scène · flèches pour viser · Espace pour agir';
   const resetRecipe = () => { void rebuild(presetId, tier, true); };
-  return <main className="studio" data-phase={phase}>
+  return <main className="studio" data-phase={phase} data-cinema={cinema || undefined}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
     <canvas key={attempt} ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
       role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${grimoireOpen ? 'Sorts ouverts' : `Outil ${activeTool.label}`}.`}
@@ -39,6 +39,16 @@ export function AppShell() {
     {/* C73: the spells' target, a DOM mark over the scene, never in the volume. */}
     <span className="spell-target" aria-hidden="true" />
     <PreparationPreview preset={preparationPreset} ready={ready} failed={phase === 'error'} />
+    <div className="scene-heading">
+      <h1 hidden={cinema}>{preset.label}</h1>
+      {ready && <button type="button" className="cinema-toggle" aria-pressed={cinema} aria-keyshortcuts="H"
+        title={cinema ? 'Afficher l’interface (H)' : 'Masquer l’interface (H)'} onClick={toggleCinema}>
+        {cinema ? 'Afficher l’interface' : 'Cinéma'}
+      </button>}
+      {/* Electron reads the frame rate here even when the indicator is hidden. */}
+      <div className="hud" hidden={!showHud || cinema}>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'} · {RENDER_PROFILES[profile].shortLabel}</div>
+    </div>
+    <div hidden={cinema}>
     <header className="studio-header">
       <a className="wordmark" href="./" aria-label="Flame Lab, accueil du studio"><Icon name="flame" size={23} /><span>Flame<span className="wordmark-light"> lab</span></span><span className="alpha-label">Core v2</span></a>
       <div className="header-controls">
@@ -58,9 +68,6 @@ export function AppShell() {
     </header>
     <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{toolNotice}</p>
     <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} paused={paused} onTogglePause={togglePause} />
-    <div className="scene-heading"><h1>{preset.label}</h1></div>
-    {/* Le contrôle Electron natif lit cet indicateur de mise en route. */}
-    <div className="hud" hidden={!showHud}>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'} · {RENDER_PROFILES[profile].shortLabel}</div>
     <div className={`scene-status ${phase === 'error' ? 'scene-status--error' : ''}`} role={phase === 'error' ? 'alert' : 'status'} aria-live={phase === 'error' ? 'assertive' : 'polite'} aria-atomic="true">
       {phase === 'error' ? <><strong>Le studio n’a pas pu démarrer</strong><p>{error}</p><button type="button" className="surface" onClick={retry}>Réessayer</button>
         {profile !== 'approx' && <button type="button" className="surface" onClick={() => selectProfile('approx')}>Lancer en mode Basique (approximé)</button>}</> : !ready ? <><span className="preparation-mark" aria-hidden="true" /><span>{phase === 'warming' ? 'Préparation de la recette…' : 'Préparation du studio…'}</span><small>Aperçu visuel · la scène arrive</small></> : <span className="sr-only">{preset.label}, scène prête.</span>}
@@ -79,5 +86,6 @@ export function AppShell() {
     {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
     <DeferredExpertDrawer open={expertOpen} disabled={!ready} values={values} fps={hud.fps} dims={hud.dims}
       onChange={changeParameter} onClose={closeExpert} onReset={resetRecipe} />
+    </div>
   </main>;
 }

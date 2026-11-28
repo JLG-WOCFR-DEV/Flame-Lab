@@ -19,7 +19,7 @@ export function KeyboardHelp({ open, onClose, shortcutsEnabled, onShortcutsChang
         <p>Un sort qui se recharge l’indique sur son bouton. Un nouveau sort remplace le plus ancien quand la place manque.</p></>}
       <p>{firstPerson ? 'Hors vue subjective, les' : 'Dans la scène, les'} <kbd>flèches</kbd> déplacent la visée. Maintenez <kbd>Espace</kbd> pour agir, puis relâchez pour arrêter l’outil. Étincelle et Explosion produisent un tir visuel par appui.</p>
       <p>Avec Orbite, les <kbd>flèches</kbd> déplacent la caméra ; <kbd>Maj + flèches</kbd> la font tourner. <kbd>+</kbd> et <kbd>−</kbd> permettent de zoomer.</p>
-      <p><kbd>P</kbd> met en pause ou reprend l’animation. <kbd>?</kbd> ouvre cette aide. <kbd>Échap</kbd> ferme un dialogue, les outils supplémentaires ou le lien de partage.</p>
+      <p><kbd>H</kbd> masque ou affiche les panneaux du studio. <kbd>P</kbd> met en pause ou reprend l’animation. <kbd>?</kbd> ouvre cette aide. <kbd>Échap</kbd> ferme un dialogue, les outils supplémentaires ou le lien de partage.</p>
       <p>Les raccourcis du studio sont inactifs pendant la saisie et dans les dialogues. Les réglages utilisent les flèches de leurs curseurs.</p>
       <button type="button" className="reset-button" aria-label="Raccourcis à une touche" aria-pressed={shortcutsEnabled} onClick={() => onShortcutsChange(!shortcutsEnabled)}>{shortcutsEnabled ? 'Désactiver les raccourcis à une touche' : 'Activer les raccourcis à une touche'}</button>
       <p>Tous les effets sont visuels. La visée est annoncée en pourcentage de la scène.</p>

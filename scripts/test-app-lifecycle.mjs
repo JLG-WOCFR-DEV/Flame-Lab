@@ -235,6 +235,22 @@ assert.equal(await invoke(callbacks.get('rebuild'), 'bois', 'M'), true);
 assert.equal(studioCore.isRunning, true, 'decor loading also resumes a previously running core');
 studioCore.emitMetrics();
 assert.equal(context.phase, 'ready');
+// Exercise the global keyboard handler with the same eligibility gate as the other shortcuts.
+const keyboardEffect = hook.body.body.map((node) => node.expression)
+    .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('const shortcut =')).arguments[0];
+let keydown;
+context.window.addEventListener = (type, handler) => { if (type === 'keydown') keydown = handler; };
+Object.assign(context, { shortcutsEnabled: true, cinema: false, acceptsStudioShortcut: (event) => !event.editing,
+  toggleCinema() { context.cinema = !context.cinema; } });
+context.canvasRef.current.focus = () => {};
+const detachKeyboard = invoke(keyboardEffect);
+const pressH = (extra = {}) => keydown({ key: 'h', preventDefault() {}, ...extra });
+pressH(); assert.equal(context.cinema, true);
+pressH(); assert.equal(context.cinema, false);
+pressH({ editing: true }); pressH({ shiftKey: true }); assert.equal(context.cinema, false);
+context.shortcutsEnabled = false;
+pressH(); assert.equal(context.cinema, false);
+detachKeyboard();
 const selectProfile = (profile) => invoke(callbacks.get('selectProfile'), profile);
 const storage = new Map();
 globalThis.localStorage = { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) };

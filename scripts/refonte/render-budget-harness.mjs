@@ -37,7 +37,9 @@ export async function installPageHarness(bloomScale, inject) {
     return { render: { raySteps: p.raySteps, renderScale: p.renderScale, lightSteps: p.lightSteps, fireGlow: p.fireGlow,
       multiScatter: p.multiScatter, detailOctaves: p.detailOctaves, floorShadow: p.floorShadow, sharpen: p.sharpen,
       emptySpaceSkip: p.emptySpaceSkip, lightUpdateStride: p.lightUpdateStride },
-    solver: { maccormack: core.solver.maccormack, pressureCycles: core.solver.pressureCycles } };
+    solver: { maccormack: core.solver.maccormack, pressureCycles: core.solver.pressureCycles },
+    // C83 third review: bloom resolution too (variant bloom50), read from the bloom pass itself.
+    bloomScale: core.volume.bloomPass?.getResolutionScale?.() ?? null };
   };
   const oldFrame = core.frame;
   // mode: 'idle' (free running, before the first window), 'hold' (no frame runs: nothing
@@ -117,7 +119,7 @@ export async function installPageHarness(bloomScale, inject) {
       }
       const params = compileOnly ? applied : win.last;
       return { ranges, calls: calls.slice(), raf, substeps, field: fieldInfo, startTime, visibility: document.visibilityState,
-        steps: { warm, start: win.startSteps, end: win.endSteps, afterRead }, params: params.render, solver: params.solver,
+        steps: { warm, start: win.startSteps, end: win.endSteps, afterRead }, params: params.render, solver: params.solver, bloomScale: params.bloomScale,
         canvas: [core.canvas.width, core.canvas.height], simulationTime: win.endSteps === null ? null : win.endSteps / 60 };
     },
   };

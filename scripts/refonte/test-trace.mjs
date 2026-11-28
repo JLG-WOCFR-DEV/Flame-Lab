@@ -139,7 +139,8 @@ assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trac
     isRunning: true, deviceLost: false, accumulator: 0, lastTime: 0,
     qualityState: { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2, ceiling: {} },
     get quality() { return this.qualityState; },
-    volume: { params: { ...params }, setParams(p) { Object.assign(this.params, p); }, setBloomScale() {} },
+    volume: { params: { ...params }, setParams(p) { Object.assign(this.params, p); },
+      bloomPass: { scale: 0.5, getResolutionScale() { return this.scale; } }, setBloomScale(scale) { this.bloomPass.scale = scale; } },
     solver, solverForTools: solver,
     resetSimulation() { solver.simulationTime = 0; this.accumulator = 0; },
     frame(t) {
@@ -162,7 +163,7 @@ assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trac
     const meta = await installPageHarness(0.75, { diag });
     assert.equal(meta.supported, true);
     const runs = [];
-    for (const v of [{}, { solver: { pressureCycles: 1 } }, { render: { detailOctaves: 1 } }]) {
+    for (const v of [{}, { solver: { pressureCycles: 1 } }, { render: { detailOctaves: 1 } }, { bloomScale: 0.5 }]) {
       await sleep(20); // free-running frames between windows
       runs.push(await window.__C83__.run({ v, frames: 40, warm: 30 }));
     }
@@ -177,6 +178,9 @@ assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trac
     assert.deepEqual([runs[0].solver.pressureCycles, runs[1].solver.pressureCycles, runs[2].solver.pressureCycles], [2, 1, 2]);
     assert.deepEqual([runs[0].params.detailOctaves, runs[2].params.detailOctaves], [2, 1]);
     assert.deepEqual([core.solver.pressureCycles, core.volume.params.detailOctaves], [2, 2], 'restored after the window');
+    // C83 third review: the bloom resolution is part of the effective settings (variant bloom50).
+    assert.deepEqual(runs.map((run) => run.bloomScale), [0.75, 0.75, 0.75, 0.5], 'bloom scale published from the window');
+    assert.equal(core.volume.bloomPass.getResolutionScale(), 0.75, 'bloom scale restored after the window');
     // Held between windows: no frame advances the field.
     const held = solver.simulationTime;
     await sleep(40);

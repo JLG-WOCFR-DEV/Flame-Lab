@@ -123,6 +123,12 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .extra-tools { position: absolute; bottom: calc(100% + 10px); right: 0; padding: 6px; width: 210px; border-radius: 10px; }
 .extra-tools button { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 6px; text-align: left; }
 .extra-tools kbd { margin-left: auto; color: var(--muted); font: 10px ui-monospace, monospace; }
+.extra-tools [data-paddle-toggle] { display: none; }
+/* Leave the dock and recipe trigger their original space on narrow rows. */
+@media (max-width: 720px) {
+  .tool-dock [data-paddle-toggle] { display: none; }
+  .extra-tools [data-paddle-toggle] { display: flex; }
+}
 .recipes { width: 100%; }
 .recipe-caption { display: flex; justify-content: space-between; gap: 16px; min-height: 23px; padding: 0 4px 8px; font-size: 10px; color: var(--muted); }
 .recipe-caption span:first-child { color: var(--text); }
@@ -187,7 +193,6 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
   .tool-dock { padding: 4px; gap: 1px; }
   .tool-dock button { min-width: clamp(44px, 14vw, 56px); min-height: 57px; padding: 4px 6px; }
   .tool-dock button kbd { display: none; }
-  .tool-dock[data-paddle-tool] button { min-width: clamp(44px, 12vw, 54px); padding-inline: 4px; }
   .recipe-caption { padding-left: 5px; padding-right: 5px; }
   .recipe-caption span:last-child { max-width: 245px; text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .preset-bar { padding: 5px; gap: 3px; }

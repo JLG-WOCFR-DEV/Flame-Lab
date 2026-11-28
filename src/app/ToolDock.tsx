@@ -61,15 +61,16 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
         onClick={() => { onSelect(entry.id); setExpanded(false); more.current?.focus(); }}>
         <Icon name={entry.id} /><span>{label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
+      {paddle && <PaddleButton {...paddle} disabled={disabled} />}
     </div>
-    <div className="tool-dock surface" data-paddle-tool={Boolean(paddle) || undefined} role="group" aria-label="Outils visuels">
+    <div className="tool-dock surface" role="group" aria-label="Outils visuels">
       {primary.map((id) => catalogue.find((entry) => entry.id === id)!).map((entry) => <button key={entry.id} type="button"
         disabled={disabled} aria-pressed={isSelected(entry.id)} aria-keyshortcuts={String(catalogue.indexOf(entry) + 1)}
         title={`${label(entry)} · ${catalogue.indexOf(entry) + 1} — ${hint(entry)}`} onClick={() => onSelect(entry.id)}>
         <Icon name={entry.id} /><span>{entry.id === 'lance' ? 'Lance' : label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
       <span className="dock-divider" aria-hidden="true" />
-      <button type="button" ref={more} disabled={disabled} aria-expanded={expanded} aria-controls="extra-tools"
+      <button type="button" ref={more} disabled={disabled && !paddle?.change} aria-expanded={expanded} aria-controls="extra-tools"
         aria-label={extra ? `Autres outils : ${extra.label} sélectionné` : 'Autres outils'} className={extra ? 'extra-selected' : ''}
         onClick={() => setExpanded(!expanded)} title={extras.map((entry) => `${label(entry)} · ${catalogue.indexOf(entry) + 1}`).join(', ')}>
         <Icon name={extra?.id ?? 'more'} /><span>{extra?.label ?? 'Plus'}</span>

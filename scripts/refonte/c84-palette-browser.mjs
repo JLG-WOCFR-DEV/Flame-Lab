@@ -11,8 +11,9 @@ import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs'
 
 const port = Number(process.argv[2]), out = process.argv[3];
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535 && out,
-  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--performance]');
+  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--performance | --framing]');
 const performanceOnly = process.argv.includes('--performance');
+const framingOnly = process.argv.includes('--framing');
 await mkdir(out, { recursive: true });
 const report = { revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30,
@@ -56,7 +57,11 @@ try {
     return { page, context };
   };
 
-  if (performanceOnly) {
+  if (framingOnly) {
+    const { page, context } = await openStudio();
+    try { await checkParkedFraming(page, report); }
+    finally { await context.close(); }
+  } else if (performanceOnly) {
     // Two orders on fresh contexts, the normal governor, same C82 cadence sampler.
     for (const [preset, arms] of [['bois', [false, true]], ['brasier', [true, false]]]) for (const active of arms) {
       const { page, context } = await openStudio(preset, '&measure=1');
@@ -85,6 +90,7 @@ try {
     }
   } else {
     const { page, context } = await openStudio();
+    await checkParkedFraming(page, report);
     const canvas = page.locator('#flame-viewport');
     const sameHardware = () => page.evaluate(() => {
       const c = window.__FLAME_CORE__;
@@ -319,7 +325,44 @@ try {
   await writeFile(join(out, performanceOnly ? 'cadence.json' : 'report.json'), JSON.stringify(report, null, 2) + '\n');
 }
 
-function toggle(page) { return page.locator('[data-paddle-toggle]'); }
+async function checkParkedFraming(page, report) {
+  const measure = () => page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const dock = document.querySelector('.tool-dock').getBoundingClientRect();
+    const bottom = document.querySelector('.studio-bottom').getBoundingClientRect();
+    const recipes = document.querySelector('.recipes-trigger').getBoundingClientRect();
+    return { offset: window.__FLAME_CORE__.framingOffset, bottomTop: bottom.top,
+      dock: [dock.left, dock.right], oneRow: recipes.top === dock.top };
+  });
+  report.framing = [];
+  for (const width of [320, 390, 650, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const current = await measure();
+    assert.equal(await toggle(page).count(), width > 720 ? 1 : 0);
+    if (width <= 720) {
+      const more = page.getByRole('button', { name: 'Autres outils', exact: true });
+      await more.click();
+      assert.equal(await page.locator('.extra-tools').getByRole('button', { name: 'Palette', exact: true }).count(), 1);
+      await page.keyboard.press('Escape');
+      assert.equal(await more.evaluate((button) => document.activeElement === button), true);
+    }
+    // The measured eb71060 layout is reproduced by removing the inset palette
+    // command. The menu is absolutely positioned above the dock.
+    await page.locator('.tool-dock [data-paddle-toggle]').evaluate((button) => { button.style.display = 'none'; });
+    const baseline = await measure();
+    await page.locator('.tool-dock [data-paddle-toggle]').evaluate((button) => { button.style.removeProperty('display'); });
+    report.framing.push({ width, baseline, current });
+  }
+  for (const { width, current, baseline } of report.framing) {
+    assert.equal(current.offset, baseline.offset, `${width} px: offset agrees with eb71060`);
+    assert.equal(current.bottomTop, baseline.bottomTop, `${width} px: bottom stack agrees with eb71060`);
+    assert.equal(current.oneRow, baseline.oneRow, `${width} px: recipes retain their row`);
+    assert.ok(current.dock[0] >= 0 && current.dock[1] <= width, `${width} px: ${current.dock}`);
+  }
+  report.checks.push('cadrage palette rangée et largeur de la barre à 320, 390, 650 et 1280 px');
+}
+
+function toggle(page) { return page.locator('[data-paddle-toggle]:visible'); }
 function cellCenter(sample, x, y) {
   return [x, y, sample.z].map((q, i) => sample.origin[i] + (q + 0.5) * sample.h);
 }

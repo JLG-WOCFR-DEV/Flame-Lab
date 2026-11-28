@@ -102,16 +102,7 @@ try {
       window.originalDevice = c.renderer.backend.device;
     });
 
-    // Force a pending warmup without changing what the actual GPU builds.
-    await page.evaluate(() => {
-      const c = window.__FLAME_CORE__, warm = c.warmup.bind(c);
-      c.warmup = async () => {
-        const gate = new Promise((resolve) => { window.releaseC84Warmup = resolve; });
-        c.warmup = warm;
-        await warm();
-        await gate;
-      };
-    });
+    await holdWarmup(page);
     await toggle(page).click();
     await page.getByRole('button', { name: 'Annuler l’ajout de la palette' }).click();
     await page.evaluate(() => window.releaseC84Warmup());
@@ -162,6 +153,19 @@ try {
       return Math.abs(p.mesh.rotation.z - Math.PI / 6) < 1e-6 && Math.abs(p.mesh.position.z - 0.35 * p.depthLimit) < 1e-6;
     });
     await canvas.focus();
+    const shifted = await page.evaluate(() => {
+      const { paddle, camera } = window.__FLAME_CORE__;
+      return { target: [...paddle.target], camera: camera.position.toArray() };
+    });
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.waitForFunction((before) => window.__FLAME_CORE__.camera.position.toArray().some((value, axis) =>
+      Math.abs(value - before[axis]) > 1e-5), shifted.camera);
+    assert.deepEqual(await page.evaluate(() => window.__FLAME_CORE__.paddle.target), shifted.target);
+    await page.getByRole('button', { name: 'Aide clavier' }).click();
+    const help = page.getByRole('dialog', { name: 'Utiliser le studio au clavier' });
+    assert.match(await help.getByText('Palette active,', { exact: false }).innerText(), /profondeur.*Maj \+ flèches/s);
+    await page.keyboard.press('Escape');
+    await canvas.focus();
     const keyboardBefore = await page.evaluate(() => window.__FLAME_CORE__.paddle.target);
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('PageUp');
@@ -173,6 +177,24 @@ try {
     assert.ok(await page.getByLabel('Inclinaison').isDisabled());
     await page.getByRole('button', { name: 'Reprendre l’animation' }).click();
     report.checks.push('profondeur, inclinaison, clavier et pause');
+
+    await page.getByLabel('Inclinaison').fill('30');
+    await page.waitForFunction(() => Math.abs(window.__FLAME_CORE__.paddle.mesh.rotation.z - Math.PI / 6) < 1e-6);
+    await page.getByRole('button', { name: 'Mettre en pause' }).click();
+    const poseBefore = await page.evaluate(() => window.__FLAME_CORE__.paddle.pose);
+    await holdWarmup(page);
+    await page.setViewportSize({ width: 650, height: 900 });
+    const more = page.getByRole('button', { name: 'Autres outils', exact: true });
+    await more.click();
+    await toggle(page).click();
+    await page.getByRole('button', { name: 'Annuler le retrait de la palette' }).click();
+    await page.evaluate(() => window.releaseC84Warmup());
+    await ready(page, 'bois', true);
+    assert.deepEqual(await page.evaluate(() => window.__FLAME_CORE__.paddle.pose), poseBefore);
+    assert.equal(await page.getByLabel('Inclinaison').inputValue(), '30');
+    assert.ok(await sameHardware());
+    await page.getByRole('button', { name: 'Reprendre l’animation' }).click();
+    report.checks.push('annulation du retrait depuis Plus à 650 px : position, angle à 30°, cible, pause et device conservés');
 
     await page.setViewportSize({ width: 390, height: 844 });
     const bounds = await page.locator('.tool-dock, #paddle-panel, .recipes-trigger').evaluateAll((nodes) =>
@@ -187,16 +209,35 @@ try {
       await page.locator('.recipes-trigger').click();
       await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: label, exact: true }).click();
     };
-    await choose('Cabane');
-    await ready(page, 'cabane', false);
-    assert.match(await page.locator('.action-notice').innerText(), /Palette rangée pour ouvrir Cabane/);
-    await toggle(page).click();
-    await ready(page, 'brasier', true);
-    assert.match(await page.locator('.action-notice').innerText(), /Brasier remplace Cabane/);
+    const exposure = async (value) => {
+      await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+      await page.getByRole('button', { name: 'Expert', exact: true }).click();
+      await page.getByLabel('Rechercher un paramètre').fill('Luminosité');
+      const slider = page.getByRole('slider', { name: 'Luminosité', exact: true });
+      if (value !== undefined) await slider.fill(String(value));
+      const current = Number(await slider.inputValue());
+      await page.getByRole('button', { name: 'Fermer les réglages Expert' }).click();
+      await page.locator('.recipes-trigger').focus(); // Close the settings popover if still open.
+      return current;
+    };
+    for (const [label, id] of [['Cabane', 'cabane'], ['Couloir', 'couloir']]) {
+      await choose(label);
+      await ready(page, id, false);
+      if (id === 'cabane') assert.match(await page.locator('.action-notice').innerText(), /Palette rangée pour ouvrir Cabane/);
+      assert.equal(await exposure(2.5), 2.5);
+      await toggle(page).click();
+      await ready(page, 'brasier', true);
+      assert.match(await page.locator('.action-notice').innerText(), new RegExp(`Brasier remplace ${label}.*réglages de ${label} sont gardés`));
+      await choose(label);
+      await ready(page, id, false);
+      assert.equal(await exposure(), 2.5);
+    }
     await choose('Feu de bois');
+    await ready(page, 'bois', false);
+    await toggle(page).click();
     await ready(page, 'bois', true);
     assert.ok(await sameHardware());
-    report.checks.push('Cabane ouvre sans palette, activation ouvre Brasier, retour à Feu de bois avec palette');
+    report.checks.push('réglages Expert de Cabane et Couloir restaurés après passage à Brasier');
 
     // Same pose and fixed simulated time in both arms. With the wall disabled,
     // keep its mesh as an identical occlusion control, as in C74.
@@ -308,6 +349,38 @@ try {
     await context.close();
     report.checks.push('perte de device simulée pendant une prise, relâchement, relance, double dispose');
 
+    const room = await openStudio('bois', '&scene=piece');
+    try {
+      let reloads = 0, workers = 0;
+      room.page.on('worker', () => workers++);
+      await room.page.route('**/scene-library/piece-v2.gltf', (route) => {
+        reloads++;
+        return route.abort();
+      });
+      await room.page.evaluate(() => {
+        const core = window.__FLAME_CORE__, setMask = core.setObstacleMask.bind(core);
+        window.c84Decor = { model: core.scene.getObjectByName('studio-scene/piece'), masks: [], core, device: core.renderer.backend.device };
+        core.setObstacleMask = (mask) => { window.c84Decor.masks.push(mask); setMask(mask); };
+      });
+      for (const active of [true, false]) {
+        await toggle(room.page).click();
+        await ready(room.page, 'bois', active);
+        assert.deepEqual(await room.page.evaluate(() => {
+          const core = window.__FLAME_CORE__, saved = window.c84Decor;
+          return { model: core.scene.getObjectByName('studio-scene/piece') === saved.model,
+            floor: core.scene.getObjectByName('core/floor').visible,
+            device: core === saved.core && core.renderer.backend.device === saved.device };
+        }), { model: true, floor: false, device: true });
+      }
+      assert.deepEqual(await room.page.evaluate(() => {
+        const { masks } = window.c84Decor;
+        return { count: masks.length, same: masks.every((mask) => mask === masks[0]), nonempty: masks[0]?.some(Boolean) };
+      }), { count: 2, same: true, nonempty: true });
+      assert.equal(reloads, 0);
+      assert.equal(workers, 0);
+      report.checks.push('Pièce avec cheminée : deux bascules, même glTF, même masque, aucun nouveau Worker ni device');
+    } finally { await room.context.close(); }
+
     const basic = await openStudio('bois', '&engine=approx');
     assert.equal(await toggle(basic.page).count(), 0);
     assert.deepEqual(await basic.page.evaluate(() => window.studioDevices), { created: 0, live: 0, peak: 0 });
@@ -323,6 +396,19 @@ try {
   await browser?.close();
   unlock();
   await writeFile(join(out, performanceOnly ? 'cadence.json' : 'report.json'), JSON.stringify(report, null, 2) + '\n');
+}
+
+// Force pending warmup without changing what the actual GPU builds.
+function holdWarmup(page) {
+  return page.evaluate(() => {
+    const core = window.__FLAME_CORE__, warmup = core.warmup.bind(core);
+    core.warmup = async () => {
+      const gate = new Promise((resolve) => { window.releaseC84Warmup = resolve; });
+      core.warmup = warmup;
+      await warmup();
+      await gate;
+    };
+  });
 }
 
 async function checkParkedFraming(page, report) {

@@ -41,6 +41,7 @@
         "C73",
         "C74",
         "C75-C81",
+        "C81b-C82",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -188,8 +189,7 @@
         "C36": "brief only: npm run e2e not delivered",
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
-        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started",
-        "C81b-C82": "briefs of 2026-11-26 (Astra, after C81): subgrid mixing and conservative transport of the oxygen deficit (C81b, before any recipe enables oxygenDemand); leak of closed domain faces and floor (C82, solver), not started"
+        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started"
       },
       "knownIssues": [
         {
@@ -247,7 +247,8 @@
     "C77": "docs/refonte/journal/C77.md",
     "C79": "docs/refonte/journal/C79.md",
     "C80": "docs/refonte/journal/C80.md",
-    "C81": "docs/refonte/journal/C81.md"
+    "C81": "docs/refonte/journal/C81.md",
+    "C82": "docs/refonte/journal/C82.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

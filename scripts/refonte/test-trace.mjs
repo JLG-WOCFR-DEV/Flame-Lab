@@ -68,6 +68,35 @@ function fixture(engineId, supported = true, steps = 2) {
 }
 assert.throws(() => installBenchTrace(fixture('tsl'), new URLSearchParams()));
 assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trace=1&traceRaySteps=NaN')));
+// C83: the governor caps an unheld march at 128 steps. 129–256 are honoured only held
+// (traceFreeze=1), and the conditions publish the requested and the effective budgets.
+{
+  const governed = () => {
+    const core = fixture('tsl');
+    core.setRenderParams = function (p) {
+      Object.assign(this.renderParams, p);
+      if (p.raySteps !== undefined) {
+        this.qualityState = { ...this.qualityState, raySteps: Math.min(128, p.raySteps), ceiling: { detailOctaves: 2 } };
+        this.renderParams.raySteps = this.qualityState.raySteps;
+      }
+    };
+    return core;
+  };
+  for (const steps of [128, 192, 256]) {
+    const core = governed(), trace = installBenchTrace(core, new URLSearchParams(`trace=1&traceFreeze=1&traceRaySteps=${steps}`));
+    assert.equal(trace.conditions.raySteps, steps);
+    assert.equal(trace.conditions.effectiveRaySteps, steps, `${steps} pas tenus sous gel`);
+    assert.equal(core.quality.raySteps, steps);
+    assert.equal(core.quality.detailOctaves, 2, 'octaves held at the requested ceiling');
+    trace.dispose();
+  }
+  const unheld = installBenchTrace(governed(), new URLSearchParams('trace=1&traceRaySteps=128'));
+  assert.equal(unheld.conditions.effectiveRaySteps, 128); unheld.dispose();
+  for (const steps of [129, 192, 256]) {
+    assert.throws(() => installBenchTrace(governed(), new URLSearchParams(`trace=1&traceRaySteps=${steps}`)), /exige traceFreeze=1/);
+  }
+  assert.throws(() => installBenchTrace(governed(), new URLSearchParams('trace=1&traceFreeze=1&traceRaySteps=257')), /hors bornes/);
+}
 let raw;
 for (const engine of ['tsl', 'wasm']) {
   const core = fixture(engine), original = core.frame;

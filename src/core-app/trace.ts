@@ -28,15 +28,18 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
   if (query.get('trace') !== '1') throw new Error('Diagnostic réservé à trace=1.');
   if (core.engineId !== 'tsl' && core.engineId !== 'wasm') throw new Error('Moteur du banc non identifié.');
   const seams = core as unknown as BenchSeams, canvas = seams.canvas;
-  // C83: up to 256 steps (Ultra marches 192), held only with traceFreeze=1 (below).
+  const freeze = query.get('traceFreeze') === '1';
+  // C83: up to 256 steps (old Ultra marched 192). Beyond 128 only the held budget of
+  // traceFreeze=1 is honoured: the governor otherwise caps the march at 128 steps.
   const raySteps = number(query, 'traceRaySteps', core.renderParams.raySteps, 48, 256);
+  if (raySteps > 128 && !freeze) throw new RangeError('traceRaySteps au-delà de 128 exige traceFreeze=1.');
   const renderScale = number(query, 'traceRenderScale', core.renderParams.renderScale, 0.5, 1);
   const maxSubsteps = number(query, 'traceMaxSubsteps', 2, 1, 2);
   const dpr = number(query, 'traceDpr', Math.min(window.devicePixelRatio || 1, 1.5), 0.5, 2);
   const width = number(query, 'traceWidth', canvas.clientWidth, 320, 2560);
   const height = number(query, 'traceHeight', canvas.clientHeight, 240, 1440);
   if (![raySteps, maxSubsteps, width, height].every(Number.isInteger)) throw new RangeError('Budgets et dimensions entiers requis.');
-  const freeze = query.get('traceFreeze') === '1', bloomOff = query.get('traceBloom') === '0', paused = query.get('tracePause') === '1';
+  const bloomOff = query.get('traceBloom') === '0', paused = query.get('tracePause') === '1';
   const gpuRequested = query.get('traceGpu') !== '0';
   const diagnostics: EngineDiagnostics = core.diagnostics ?? installTslDiagnostics(core as FlameCore);
   // C56: wasm submission boundaries only; absent means the unchanged default.
@@ -101,7 +104,7 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
   return {
     get conditions() { return { method: 'flame-core-window-gpu-trace-v2', engine: core.engineId, intervalMs: 0, maxFrames: TRACE_MAX_FRAMES,
       gpuRequested, gpuSupported: diagnostics.supported, gpuUnavailableReason: diagnostics.supported ? null : 'timestamp-query absent',
-      freeze, raySteps, renderScale, maxSubsteps, pressureCycles: core.quality.pressureCycles, dpr, width, height,
+      freeze, raySteps, effectiveRaySteps: core.quality.raySteps, renderScale, maxSubsteps, pressureCycles: core.quality.pressureCycles, dpr, width, height,
       framingOffset: 0, camera: core.getCameraPose(), simulationDt: 1 / 60, bloomOff, bloomPasses: 'complete', paused,
       ...(submitMode === null ? {} : { submitMode }),
       ...(restoredAt === null ? {} : { restoredField: { simulationTime: restoredAt } }),

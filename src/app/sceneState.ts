@@ -1,11 +1,37 @@
-import { validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
+import { parseSceneDocument, serializeSceneDocument, validateSceneDocument, type SceneDocument, type SceneStorage } from '../core/persistence/index.ts';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { DEFAULT_RENDER } from '../core/render/flameShading.ts';
 import { resolveProfileRenderPatch } from '../core/renderProfiles.ts';
-import { getPreset } from '../core/presets.ts';
+import { getPreset, presetSupportsPaddle, type PresetId } from '../core/presets.ts';
 import { parameterId, parametersFromPreset, PARAMETERS, type ParameterDescriptor } from './parameters.ts';
 
 export { readStudioScene } from './startupScene.ts';
+
+const displacedSceneKey = (preset: PresetId) => `flame-studio:palette:scene:v1:${preset}`;
+
+export function loadDisplacedScene(preset: PresetId, storage?: SceneStorage): SceneDocument | null {
+  if (presetSupportsPaddle(getPreset(preset))) return null;
+  try {
+    const json = (storage ?? localStorage).getItem(displacedSceneKey(preset));
+    const document = json === null ? null : parseSceneDocument(json);
+    return document?.preset === preset ? document : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An extra v1 document, independent of the active scene's existing autosave. */
+export function saveDisplacedScene(preset: PresetId, document: SceneDocument | null, storage?: SceneStorage): void {
+  if (presetSupportsPaddle(getPreset(preset))) return;
+  try {
+    const local = storage ?? localStorage;
+    const key = displacedSceneKey(preset);
+    if (document?.preset === preset) local.setItem(key, serializeSceneDocument(document));
+    else if (!document) local.removeItem(key);
+  } catch {
+    // The studio keeps its in-memory copy when local storage is unavailable.
+  }
+}
 
 export function parametersFromScene(document: SceneDocument) {
   const values = { ...parametersFromPreset(getPreset(document.preset)) };

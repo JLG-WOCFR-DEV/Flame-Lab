@@ -5,7 +5,9 @@ import { transformWithOxc } from 'vite';
 import { parseAst } from 'rolldown/parseAst';
 import { applyStudioScene, initialStudioProfile, saveStudioProfile, studioEngineForProfile, studioRenderOverrides } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
-import { createSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
+import { createSceneDocument, loadAutosave, saveAutosave, validateSceneDocument } from '../src/core/persistence/index.ts';
+import { loadDisplacedScene, saveDisplacedScene } from '../src/app/sceneState.ts';
+import { studioSceneEditState, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
 import { getPreset, presetSupportsPaddle } from '../src/core/presets.ts';
@@ -288,6 +290,59 @@ Object.assign(studioCore, {
   assert.deepEqual(atWarmup, expected, 'pose and destination are restored before the first warmup step');
   assert.equal(await context.changePaddle(false), true);
   studioCore.emitMetrics();
+}
+// The active autosave may become Brasier, but the whole displaced v1 document survives.
+{
+  const records = new Map();
+  let unavailable = false;
+  const localStorage = {
+    getItem: (key) => records.get(key) ?? null,
+    setItem(key, value) {
+      if (unavailable) throw new Error('quota');
+      records.set(key, value);
+    },
+    removeItem: (key) => records.delete(key),
+  };
+  const mockCommit = context.commitDocument;
+  Object.assign(context, {
+    studioSceneUrl, studioSceneEditState,
+    saveAutosave: (document) => saveAutosave(document, localStorage),
+    saveDisplacedScene: (preset, document) => saveDisplacedScene(preset, document, localStorage),
+    loadDisplacedScene: (preset) => loadDisplacedScene(preset, localStorage),
+    displacedScenesRef: { current: new Map() },
+    setSceneDocument(document) { context.presetId = document.preset; context.tier = document.tier; },
+    commitDocument: (...args) => invoke(callbacks.get('commitDocument'), ...args),
+    location: new URL('http://localhost/'),
+    history: { replaceState(_state, _title, url) { context.location = new URL(url, context.location); } },
+  });
+  for (const id of ['cabane', 'couloir']) {
+    const next = validateSceneDocument({ ...createSceneDocument(id, 'S'), render: { exposure: 2.5 },
+      flow: { buoyancy: 2 }, camera: { ...getPreset(id).camera, fov: 42 } });
+    assert.equal(await context.rebuildDocument(next), true);
+    studioCore.emitMetrics();
+    unavailable = id === 'cabane';
+    assert.equal(await context.changePaddle(true), true);
+    studioCore.emitMetrics();
+    assert.equal(context.documentRef.current.preset, 'brasier');
+    assert.equal(context.location.searchParams.get('preset'), 'brasier');
+    assert.match(context.paddleNotice, new RegExp(`réglages de ${getPreset(id).label} sont gardés`));
+    if (id === 'couloir') {
+      assert.equal(loadAutosave(localStorage).value.preset, 'brasier');
+      context.displacedScenesRef.current.clear(); // New mount can recover the saved copy.
+    }
+    unavailable = false;
+    assert.equal(await invoke(callbacks.get('selectPreset'), id), true);
+    studioCore.emitMetrics();
+    assert.deepEqual(context.documentRef.current, next);
+    assert.deepEqual(loadAutosave(localStorage).value, next);
+    assert.equal(loadDisplacedScene(id, localStorage), null);
+    assert.equal(studioCore.paddle, null);
+  }
+  records.set('flame-studio:palette:scene:v1:cabane', 'corrompu');
+  records.set('flame-studio:palette:scene:v1:couloir', JSON.stringify(createSceneDocument('bois', 'M')));
+  assert.equal(loadDisplacedScene('cabane', localStorage), null);
+  assert.equal(loadDisplacedScene('couloir', localStorage), null);
+  context.commitDocument = mockCommit;
 }
 // Exercise the global keyboard handler with the same eligibility gate as the other shortcuts.
 const keyboardEffect = hook.body.body.map((node) => node.expression)

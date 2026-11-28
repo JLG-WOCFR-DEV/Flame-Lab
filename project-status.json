@@ -248,7 +248,8 @@
     "C79": "docs/refonte/journal/C79.md",
     "C80": "docs/refonte/journal/C80.md",
     "C81": "docs/refonte/journal/C81.md",
-    "C82": "docs/refonte/journal/C82.md"
+    "C82": "docs/refonte/journal/C82.md",
+    "C83": "docs/refonte/journal/C83.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

@@ -97,7 +97,7 @@ export function PaddlePanel({ canvasRef, core, paddle, paused, shortcutsEnabled 
         cancel();
         return;
       }
-      if (!shortcutsEnabled) return;
+      if (!shortcutsEnabled || event.shiftKey) return;
       const target: [number, number, number] = [...paddle.target];
       const step = core.solverForTools.grid.worldSize[1] * 0.025;
       let angle = paddle.targetAngle;

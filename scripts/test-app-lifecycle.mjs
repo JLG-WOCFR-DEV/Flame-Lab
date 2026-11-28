@@ -405,6 +405,37 @@ await studioHost.settled;
 assert.equal(devices, 0);
 assert.equal(peak, 1);
 
+// The canvas capture handler must let modified arrows reach OrbitControls.
+{
+  const { code } = await transformWithOxc(await readFile(new URL('../src/app/PaddlePanel.tsx', import.meta.url), 'utf8'), 'PaddlePanel.tsx');
+  const { Plane, Raycaster, Vector2, Vector3 } = await import('three/webgpu');
+  const panel = parseAst(code).body.map((node) => node.declaration ?? node)
+    .find((node) => node.type === 'FunctionDeclaration' && node.id?.name === 'PaddlePanel');
+  const effect = panel.body.body.map((node) => node.expression)
+    .find((node) => node?.callee?.name === 'useEffect').arguments[0];
+  const canvas = new EventTarget();
+  const paddle = new ScenePaddle(createGridSpec('M', 1.8));
+  let cameraArrows = 0;
+  const effectContext = {
+    canvasRef: { current: canvas }, paused: false, shortcutsEnabled: true, AbortController, Plane, Raycaster, Vector2, Vector3,
+    paddle, core: { solverForTools: { grid: createGridSpec('M', 1.8) } },
+    window: new EventTarget(), document: new EventTarget(), setDepth() {}, setAngle() {}, DEGREES: 180 / Math.PI,
+  };
+  canvas.dataset = {};
+  const cleanup = runInNewContext(`(${code.slice(effect.start, effect.end)})`, effectContext)();
+  canvas.addEventListener('keydown', () => cameraArrows++);
+  const press = (key, modifiers = {}) => canvas.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key, ...modifiers }));
+  const initial = [...paddle.target];
+  try {
+    assert.equal(press('ArrowRight', { shiftKey: true }), true);
+    assert.equal(cameraArrows, 1);
+    assert.deepEqual(paddle.target, initial);
+    assert.equal(press('ArrowRight'), false);
+    assert.equal(cameraArrows, 1);
+    assert.ok(paddle.target[0] > initial[0]);
+  } finally { cleanup(); paddle.dispose(); }
+}
+
 // The bar derives the pause notice from playback state, independently of other messages.
 const { code: barCode } = await transformWithOxc(await readFile(new URL('../src/app/ActionBar.tsx', import.meta.url), 'utf8'), 'ActionBar.tsx');
 const bar = parseAst(barCode).body.map((node) => node.declaration ?? node).find((node) => node.id?.name === 'ActionBar');

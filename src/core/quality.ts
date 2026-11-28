@@ -9,6 +9,13 @@
  * triggers a double step, which locked overloaded scenes at 30 fps; the
  * simulation may then run slightly slower than real time), then pressure
  * cycles, render scale, ray steps. Recovery restores in the reverse order.
+ *
+ * C83: a degradation that immediately follows a recovery returns to the level
+ * the recovery left, which held the cadence, instead of taking a new (possibly
+ * proportional) step; the level that failed is then retried only after a hold
+ * that doubles on each failure (4 s up to 16 s), so a recovery into an
+ * unaffordable level does not oscillate faster or wider than the 0.1
+ * render-scale steps of before.
  */
 import { lowerGridTier, type GridTier } from './sim/gridSpec.ts';
 
@@ -43,10 +50,23 @@ export interface QualityState extends QualitySettings {
   readonly trend: -1 | 0 | 1;
   readonly trendMs: number;
   readonly samples: readonly number[];
+  /** C83: direction of the last change (0 before any). */
+  readonly lastDirection: -1 | 0 | 1;
+  /** C83: settings the last recovery left, which held the cadence. */
+  readonly stable: QualitySettings | null;
+  /** C83: level a recovery reached and had to leave, retried after `retryAtMs`. */
+  readonly failed: QualitySettings | null;
+  readonly retryAtMs: number;
+  readonly retryHoldMs: number;
 }
 
 export const QUALITY_HYSTERESIS_MS = 2000;
 export const QUALITY_CHANGE_INTERVAL_MS = 1000;
+/** C83: first and longest hold before retrying a level that failed right after a recovery. */
+export const QUALITY_RETRY_MIN_MS = 4000;
+export const QUALITY_RETRY_MAX_MS = 16000;
+/** C83: a slowdown this soon after a recovery is blamed on that recovery. */
+export const QUALITY_REVERT_WINDOW_MS = 2 * QUALITY_HYSTERESIS_MS;
 const WINDOW_MS = 500;
 const MAX_SAMPLES = 512;
 const SLOW_MS = 1000 / 55;
@@ -75,6 +95,7 @@ export function createQualityState(
   return {
     ...ceiling, ceiling, bounds, tier, suggestedTier: null, medianIntervalMs: 0,
     elapsedMs: 0, lastChangeMs: -Infinity, trend: 0, trendMs: 0, samples: [],
+    lastDirection: 0, stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0,
   };
 }
 
@@ -83,20 +104,30 @@ export function resetQualityTiming(state: QualityState): QualityState {
   return { ...state, samples: [], trend: 0, trendMs: 0, medianIntervalMs: 0 };
 }
 
+function settingsOf(q: QualitySettings): QualitySettings {
+  return { raySteps: q.raySteps, renderScale: q.renderScale, pressureCycles: q.pressureCycles, maxSubsteps: q.maxSubsteps };
+}
+
+function sameSettings(a: QualitySettings, b: QualitySettings): boolean {
+  return a.raySteps === b.raySteps && a.renderScale === b.renderScale && a.pressureCycles === b.pressureCycles
+    && a.maxSubsteps === b.maxSubsteps;
+}
+
 function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
-  const { raySteps, renderScale, pressureCycles, maxSubsteps, ceiling, bounds } = state;
+  const { ceiling, bounds } = state;
+  const q = settingsOf(state);
   if (direction === -1) {
-    if (maxSubsteps > 1) return { raySteps, renderScale, pressureCycles, maxSubsteps: 1 };
-    if (pressureCycles > 1) return { raySteps, renderScale, pressureCycles: 1, maxSubsteps };
-    if (renderScale > bounds.minRenderScale) {
-      return { raySteps, renderScale: Math.max(bounds.minRenderScale, Math.round((renderScale - renderScaleDrop(state)) * 100) / 100), pressureCycles, maxSubsteps };
+    if (q.maxSubsteps > 1) return { ...q, maxSubsteps: 1 };
+    if (q.pressureCycles > 1) return { ...q, pressureCycles: 1 };
+    if (q.renderScale > bounds.minRenderScale) {
+      return { ...q, renderScale: Math.max(bounds.minRenderScale, Math.round((q.renderScale - renderScaleDrop(state)) * 100) / 100) };
     }
-    return { raySteps: Math.max(bounds.minRaySteps, raySteps - 16), renderScale, pressureCycles, maxSubsteps };
+    return { ...q, raySteps: Math.max(bounds.minRaySteps, q.raySteps - 16) };
   }
-  if (raySteps < ceiling.raySteps) return { raySteps: Math.min(ceiling.raySteps, raySteps + 16), renderScale, pressureCycles, maxSubsteps };
-  if (renderScale < ceiling.renderScale) return { raySteps, renderScale: Math.min(ceiling.renderScale, Math.round((renderScale + 0.1) * 100) / 100), pressureCycles, maxSubsteps };
-  if (pressureCycles < ceiling.pressureCycles) return { raySteps, renderScale, pressureCycles: ceiling.pressureCycles, maxSubsteps };
-  return { raySteps, renderScale, pressureCycles, maxSubsteps: ceiling.maxSubsteps };
+  if (q.raySteps < ceiling.raySteps) return { ...q, raySteps: Math.min(ceiling.raySteps, q.raySteps + 16) };
+  if (q.renderScale < ceiling.renderScale) return { ...q, renderScale: Math.min(ceiling.renderScale, Math.round((q.renderScale + 0.1) * 100) / 100) };
+  if (q.pressureCycles < ceiling.pressureCycles) return { ...q, pressureCycles: ceiling.pressureCycles };
+  return { ...q, maxSubsteps: ceiling.maxSubsteps };
 }
 
 /**
@@ -138,7 +169,12 @@ function advance(state: QualityState, interval: number): QualityState {
   const next: QualityState = { ...state, samples, medianIntervalMs, trend, trendMs, elapsedMs };
   if (trend === 0 || trendMs < QUALITY_HYSTERESIS_MS || elapsedMs - state.lastChangeMs < QUALITY_CHANGE_INTERVAL_MS) return next;
 
-  const settings = adjusted(next, trend);
+  // C83: a slowdown right after a recovery returns to the level that held, and that
+  // recovery is retried after a doubling hold; any other slowdown clears the memory.
+  const revert = trend === -1 && state.lastDirection === 1 && state.stable !== null
+    && elapsedMs - state.lastChangeMs <= QUALITY_REVERT_WINDOW_MS;
+  const settings = revert ? state.stable! : adjusted(next, trend);
+  if (trend === 1 && state.failed && sameSettings(settings, state.failed) && elapsedMs < state.retryAtMs) return next;
   const floor = (q: QualitySettings) => q.raySteps === state.bounds.minRaySteps && q.renderScale === state.bounds.minRenderScale
     && q.pressureCycles === 1 && q.maxSubsteps === 1;
   const atFloor = floor(settings);
@@ -146,8 +182,12 @@ function advance(state: QualityState, interval: number): QualityState {
   const alreadyAtFloor = floor(state);
   const lowerTier = lowerGridTier(state.tier);
   const suggestedTier = trend === -1 && atFloor && alreadyAtFloor && lowerTier !== state.tier ? lowerTier : null;
-  if (settings.raySteps === state.raySteps && settings.renderScale === state.renderScale
-    && settings.pressureCycles === state.pressureCycles && settings.maxSubsteps === state.maxSubsteps
-    && suggestedTier === state.suggestedTier) return next;
-  return { ...next, ...settings, suggestedTier, lastChangeMs: elapsedMs, samples: [], trend: 0, trendMs: 0 };
+  if (sameSettings(settings, state) && suggestedTier === state.suggestedTier) return next;
+  const retryHoldMs = revert ? Math.min(QUALITY_RETRY_MAX_MS, Math.max(QUALITY_RETRY_MIN_MS, state.retryHoldMs * 2)) : state.retryHoldMs;
+  const memory = trend === 1
+    ? { stable: settingsOf(state), failed: state.failed, retryAtMs: state.retryAtMs, retryHoldMs }
+    : revert
+      ? { stable: null, failed: settingsOf(state), retryAtMs: elapsedMs + retryHoldMs, retryHoldMs }
+      : { stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0 };
+  return { ...next, ...settings, suggestedTier, lastChangeMs: elapsedMs, samples: [], trend: 0, trendMs: 0, lastDirection: trend, ...memory };
 }

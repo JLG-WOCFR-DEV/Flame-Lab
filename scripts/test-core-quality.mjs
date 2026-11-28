@@ -94,6 +94,49 @@ for (const tier of GRID_TIERS) {
   assert.equal(recovered.renderScale, 0.8, 'recovery climbs by 0.1');
 }
 
+// C83 review: closed loop with a step cost, 33.3 ms at the ceiling and 16.7 ms just under it
+// (sub-steps and pressure already at 1). The pre-C83 governor alternated 1 → 0.9 → 1 every
+// ~3 s. The first proportional drop may overshoot once (1 → 0.7), but a slowdown right after
+// a recovery must return to the level that held: no later swing wider than 0.1, and the
+// failed level is retried after 4, 8 then 16 s instead of every 3 s.
+function closedLoop(state, cost, durationMs) {
+  const changes = [];
+  for (let t = 0; t < durationMs;) {
+    const ms = cost(state);
+    const next = updateQuality(state, [ms]);
+    t += ms;
+    if (next.lastChangeMs !== state.lastChangeMs) changes.push({ at: next.elapsedMs, ...settings(next) });
+    state = next;
+  }
+  return { state, changes };
+}
+{
+  const profile = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 1, maxSubsteps: 1 }, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+  const { changes } = closedLoop(profile, (q) => q.renderScale >= 1 ? 1000 / 30 : 1000 / 60, 120000);
+  const scales = changes.map((c) => c.renderScale);
+  assert.deepEqual(scales.slice(0, 5), [0.7, 0.8, 0.9, 1, 0.9], 'one proportional overshoot, then back to the level that held');
+  const later = scales.slice(4);
+  assert.ok(later.every((scale) => scale === 0.9 || scale === 1), `no swing wider than the reference: ${later}`);
+  const retries = changes.filter((c) => c.renderScale === 1).map((c) => c.at).slice(1);
+  const gaps = retries.slice(1).map((at, i) => at - retries[i]);
+  assert.ok(gaps.length >= 3 && gaps.every((gap, i) => i === 0 || gap >= gaps[i - 1] - 50), `retries back off: ${gaps}`);
+  assert.ok(gaps.at(-1) >= 16000, 'retry hold capped at 16 s');
+  assert.ok(changes.filter((c) => c.renderScale === 1).length <= 10, 'fewer overloaded retries than the reference (≈ 40 in 120 s)');
+  // Same for Équilibré (default bounds, recipe ceiling 0.75) under overload.
+  const balanced = createQualityState('M', { raySteps: 96, renderScale: 0.75, pressureCycles: 1, maxSubsteps: 1 });
+  const loop = closedLoop(balanced, (q) => q.renderScale >= 0.75 ? 1000 / 30 : 1000 / 60, 120000);
+  const balancedScales = loop.changes.map((c) => c.renderScale);
+  assert.equal(balancedScales[0], 0.55, 'proportional first drop');
+  const afterClimb = balancedScales.slice(balancedScales.indexOf(0.75));
+  assert.ok(afterClimb.length > 2 && afterClimb.every((scale) => scale === 0.65 || scale === 0.75), `Équilibré: ${afterClimb}`);
+  // A slowdown long after a recovery (load change) is a fresh overload: normal step, memory cleared.
+  let held = updateQuality(updateQuality(updateQuality(profile, series(1000 / 30, 2600)), series(1000 / 60, 3100)), series(1000 / 60, 10000));
+  assert.equal(held.renderScale, 1); assert.equal(held.lastDirection, 1);
+  held = updateQuality(held, series(1000 / 30, 2600));
+  assert.equal(held.renderScale, 0.7, 'outside the revert window the proportional step applies');
+  assert.equal(held.failed, null);
+}
+
 // Invalid samples and background gaps break a trend instead of lowering quality.
 for (const gap of [NaN, Infinity, -1, 0, 1000]) {
   const state = updateQuality(initial, [...series(30, 1800), gap, ...series(30, 1800)]);

@@ -164,7 +164,7 @@ const context = {
   commitDocument(document) { context.documentRef.current = document; context.presetId = document.preset; context.tier = document.tier; },
   attachAudio: () => () => {},
   watchSceneCamera: () => ({ flush() {}, cancel() {}, dispose() {} }),
-  createSceneSession: () => ({ clear() {}, dispose() {}, load: async () => {
+  createSceneSession: () => ({ clear() {}, dispose() {}, reattach: () => false, load: async () => {
     events.push('decor:load');
     if (failDecor) { failDecor = false; throw new Error('Décor indisponible'); }
     return true;

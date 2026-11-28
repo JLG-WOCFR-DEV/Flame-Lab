@@ -13,7 +13,7 @@ import { applyStudioScene } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { readStudioScene } from '../src/app/sceneState.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
-import { PRESETS } from '../src/core/presets.ts';
+import { getPreset, PRESETS, presetSupportsPaddle } from '../src/core/presets.ts';
 import { voxelizeObstacles } from '../src/core/obstacles/voxelize.ts';
 import { createSceneDocument, createShareUrl, saveAutosave, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
 
@@ -135,7 +135,10 @@ if (process.argv.includes('--browser')) {
         mask: async (grid) => new Uint8Array(grid.cellCount).fill(255) });
       const navigations = [];
       const context = {
-        applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, simplePreviewRef: { current: null },
+        applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, getPreset, presetSupportsPaddle,
+        displacedScenesRef: { current: new Map() },
+        loadDisplacedScene: () => null, saveDisplacedScene() {},
+        simplePreviewRef: { current: null },
         validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
         saveAutosave: (document) => saveAutosave(document, storage),
         documentRef: { current: expected }, studioSceneRef: { current: scene },
@@ -293,6 +296,34 @@ if (process.argv.includes('--browser')) {
       assert.deepEqual(count, { geometry: 1, material: 1 });
       session.dispose();
     }
+  });
+
+  test('retains the loaded model and mask on a structurally identical solver rebuild', async () => {
+    const scene = STUDIO_SCENES[0], core = fakeCore(), root = model(), releases = releaseCount(root);
+    const grid = core.solverForTools.grid;
+    const mask = new Uint8Array(grid.cellCount).fill(255);
+    let loads = 0, builds = 0;
+    const session = createSceneSession(core, {
+      load: async () => { assert.equal(++loads, 1, 'no second glTF request'); return root; },
+      mask: async () => { builds++; return mask; },
+    });
+    try {
+      assert.equal(await session.load(scene), true);
+      const decor = core.props[0];
+      core.solverForTools = { grid: createGridSpec('M', 1.8) };
+      core.props = []; core.mask = null;
+      assert.equal(session.reattach(scene), true);
+      assert.equal(core.props[0], decor);
+      assert.equal(core.mask, mask);
+      assert.equal(builds, 1);
+      core.solverForTools = { grid: createGridSpec('M', 2) };
+      assert.equal(session.reattach(scene), false, 'cell dimensions alone are insufficient');
+      core.solverForTools = { grid: createGridSpec('S', 1.8) };
+      assert.equal(session.reattach(scene), false, 'a different tier needs a new mask');
+      assert.deepEqual(releases, { geometry: 0, material: 0 });
+    } finally { session.dispose(); }
+    assert.deepEqual(releases, { geometry: 1, material: 1 });
+    assert.equal(core.scene.getObjectByName('core/floor').visible, true);
   });
 
   test('load/Worker errors clear stale masks, and retry is possible', async () => {

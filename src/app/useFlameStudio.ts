@@ -258,6 +258,7 @@ export function useFlameStudio() {
     const previousPaddlePose = cancel ? host.current.paddle?.pose : undefined;
     const previousScene = studioSceneRef.current;
     const scene = retainDecor && previousScene?.preset === document.preset ? previousScene : null;
+    const reuseDecor = paddle !== undefined && Boolean(scene) && scene === previousScene && next === previous;
     const wantPaddle = paddle ?? previousPaddle;
     const enablePaddle = wantPaddle && presetSupportsPaddle(getPreset(document.preset));
     simplePreviewRef.current?.cancel();
@@ -267,9 +268,10 @@ export function useFlameStudio() {
     setPhase('warming');
     setHud({ fps: 0, dims: [], suggestedTier: null });
     decorReadyRef.current = false;
-    decor.clear();
+    if (!reuseDecor) decor.clear();
     host.current.setToolInput(null);
     const prepare = async (target: SceneDocument, newScene: typeof scene, withPaddle: boolean, signal?: AbortSignal, pose?: PaddlePose) => {
+      let reattached = false;
       const built = await host.rebuild((core) => {
         if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle, pose);
         else {
@@ -278,10 +280,11 @@ export function useFlameStudio() {
         }
         core.setCameraPose(target.camera);
         applyStudioScene(core, target);
+        if (reuseDecor && newScene) reattached = decor.reattach(newScene);
       }, false);
       const core = host.current;
       if (!built || !core || signal?.aborted || hostRef.current !== host) return null;
-      const loaded = await decor.load(core.engineId === 'approx' ? null : newScene, signal);
+      const loaded = reattached || await decor.load(core.engineId === 'approx' ? null : newScene, signal);
       return loaded && !signal?.aborted && hostRef.current === host && host.current === core ? core : null;
     };
     try {

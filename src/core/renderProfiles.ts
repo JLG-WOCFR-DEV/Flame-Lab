@@ -144,11 +144,13 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     id: 'ultra',
     label: 'Ultra · Grosse config',
     shortLabel: 'Ultra',
-    description: 'Qualité maximale : résolution native, 192 pas, diffusion multiple poussée.',
+    description: 'Qualité maximale : résolution native, 128 pas, diffusion multiple poussée.',
     approximated: false,
     recommendedTier: 'XL',
     renderScale: 1,
-    raySteps: 192,
+    // C83: 128 steps. 192 cost a third more raymarch for a held image within 0.006/255 on
+    // average and the same sharpness to 0.1 % (journal C83).
+    raySteps: 128,
     lightSteps: 28,
     maxPixelRatio: 2,
     bloomScale: 0.75,

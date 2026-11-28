@@ -123,11 +123,12 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .extra-tools { position: absolute; bottom: calc(100% + 10px); right: 0; padding: 6px; width: 210px; border-radius: 10px; }
 .extra-tools button { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 6px; text-align: left; }
 .extra-tools kbd { margin-left: auto; color: var(--muted); font: 10px ui-monospace, monospace; }
-.extra-tools [data-paddle-toggle] { display: none; }
-/* Leave the dock and recipe trigger their original space on narrow rows. */
-@media (max-width: 720px) {
-  .tool-dock [data-paddle-toggle] { display: none; }
-  .extra-tools [data-paddle-toggle] { display: flex; }
+.tool-dock-wrap[data-paddle-in-dock] .extra-tools [data-paddle-toggle] { display: none; }
+.tool-dock-wrap:not([data-paddle-in-dock]) .tool-dock [data-paddle-toggle] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  inline-size: max-content;
+  visibility: hidden;
 }
 .recipes { width: 100%; }
 .recipe-caption { display: flex; justify-content: space-between; gap: 16px; min-height: 23px; padding: 0 4px 8px; font-size: 10px; color: var(--muted); }

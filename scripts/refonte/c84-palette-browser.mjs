@@ -5,27 +5,31 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright';
+import { PRESETS } from '../../src/core/presets.ts';
+import { STUDIO_SCENES } from '../../src/app/scenes/catalogue.ts';
 import { movingCoverage, movingVelocity } from '../../src/core/sim/movingObstacle.ts';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs';
 
 const port = Number(process.argv[2]), out = process.argv[3];
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535 && out,
-  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--performance | --framing]');
+  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--performance | --framing | --framing-reference]');
 const performanceOnly = process.argv.includes('--performance');
-const framingOnly = process.argv.includes('--framing');
+const framingReference = process.argv.includes('--framing-reference');
+const framingOnly = framingReference || process.argv.includes('--framing');
 await mkdir(out, { recursive: true });
-const report = { revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+const report = { revision: execFileSync('git', ['rev-parse', framingReference ? 'eb71060' : 'HEAD'], { encoding: 'utf8' }).trim(),
   host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30,
   errors: [], checks: [], fields: [], runs: [] };
-const unlock = await acquireCampaignLock('C84 palette du studio');
+const unlock = framingReference ? null : await acquireCampaignLock('C84 palette du studio');
 let browser;
 try {
   browser = await chromium.launch({ channel: 'chrome', headless: true,
-    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
+    args: framingReference ? ['--disable-gpu'] : ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist',
+      '--window-position=0,0', '--window-size=1280,900'] });
   report.browser = browser.version();
 
-  const openStudio = async (preset = 'bois', query = '') => {
+  const openStudio = async (preset = 'bois', query = '', tier = 'M') => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
     await context.addInitScript(() => {
       window.studioDevices = { created: 0, live: 0, peak: 0 };
@@ -51,16 +55,14 @@ try {
     page.on('pageerror', (err) => report.errors.push(err.message));
     page.on('console', (msg) => { if (msg.type() === 'error') report.errors.push(msg.text()); });
     const base = 'http://127.0.0.1:' + port;
-    await page.goto(`${base}/?tier=M&preset=${preset}${query}`);
+    await page.goto(`${base}/?tier=${tier}&preset=${preset}${query}`);
     await page.bringToFront();
     await ready(page, preset, false);
     return { page, context };
   };
 
   if (framingOnly) {
-    const { page, context } = await openStudio();
-    try { await checkParkedFraming(page, report); }
-    finally { await context.close(); }
+    await checkParkedFraming(openStudio, report, framingReference);
   } else if (performanceOnly) {
     // Two orders on fresh contexts, the normal governor, same C82 cadence sampler.
     for (const [preset, arms] of [['bois', [false, true]], ['brasier', [true, false]]]) for (const active of arms) {
@@ -89,8 +91,8 @@ try {
       } finally { await context.close(); }
     }
   } else {
+    await checkParkedFraming(openStudio, report, false);
     const { page, context } = await openStudio();
-    await checkParkedFraming(page, report);
     const canvas = page.locator('#flame-viewport');
     const sameHardware = () => page.evaluate(() => {
       const c = window.__FLAME_CORE__;
@@ -394,7 +396,7 @@ try {
   throw error;
 } finally {
   await browser?.close();
-  unlock();
+  unlock?.();
   await writeFile(join(out, performanceOnly ? 'cadence.json' : 'report.json'), JSON.stringify(report, null, 2) + '\n');
 }
 
@@ -411,41 +413,90 @@ function holdWarmup(page) {
   });
 }
 
-async function checkParkedFraming(page, report) {
-  const measure = () => page.evaluate(async () => {
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+async function checkParkedFraming(openStudio, report, reference) {
+  const measure = (page) => page.evaluate(async () => {
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
     const dock = document.querySelector('.tool-dock').getBoundingClientRect();
     const bottom = document.querySelector('.studio-bottom').getBoundingClientRect();
     const recipes = document.querySelector('.recipes-trigger').getBoundingClientRect();
     return { offset: window.__FLAME_CORE__.framingOffset, bottomTop: bottom.top,
       dock: [dock.left, dock.right], oneRow: recipes.top === dock.top };
   });
+  const entries = [
+    ...PRESETS.map(({ id, label }) => ({ preset: id, query: '', label })),
+    ...STUDIO_SCENES.map(({ id, preset, label }) => ({ preset, query: `&scene=${id}`, label })),
+  ];
+  const errors = [];
+  report.framingEngine = reference ? 'approx' : 'tsl';
   report.framing = [];
-  for (const width of [320, 390, 650, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
-    const current = await measure();
-    assert.equal(await toggle(page).count(), width > 720 ? 1 : 0);
-    if (width <= 720) {
-      const more = page.getByRole('button', { name: 'Autres outils', exact: true });
-      await more.click();
-      assert.equal(await page.locator('.extra-tools').getByRole('button', { name: 'Palette', exact: true }).count(), 1);
-      await page.keyboard.press('Escape');
-      assert.equal(await more.evaluate((button) => document.activeElement === button), true);
-    }
-    // The measured eb71060 layout is reproduced by removing the inset palette
-    // command. The menu is absolutely positioned above the dock.
-    await page.locator('.tool-dock [data-paddle-toggle]').evaluate((button) => { button.style.display = 'none'; });
-    const baseline = await measure();
-    await page.locator('.tool-dock [data-paddle-toggle]').evaluate((button) => { button.style.removeProperty('display'); });
-    report.framing.push({ width, baseline, current });
+  for (const { preset, query, label } of entries) {
+    // The eb71060 controls are identical in Basique, and share useStudioFraming.
+    // The reference layout can be measured without holding the WebGPU lock.
+    const { page, context } = await openStudio(preset, reference ? query + '&engine=approx' : query, 'S');
+    try {
+      if (reference) assert.equal(await page.evaluate(() => window.__FLAME_CORE__.engineId), 'approx');
+      else assert.equal(await page.evaluate(() => window.__FLAME_CORE__.renderer.backend.isWebGPUBackend), true);
+      assert.equal(await page.locator('.recipes-current').evaluate((current) => current.lastChild.textContent), label);
+      for (const width of [1280, 721, 650, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        const current = await measure(page);
+        if (reference) {
+          assert.equal(await page.locator('[data-paddle-toggle]').count(), 0);
+          report.framing.push({ label, width, current });
+          continue;
+        }
+
+        // The only parked layout addition to eb71060 is the in-flow Palette
+        // command. Plus and its absolutely positioned menu keep their sizes.
+        const command = page.locator('.tool-dock [data-paddle-toggle]');
+        const inDock = await command.isVisible();
+        await command.evaluate((button) => { button.style.display = 'none'; });
+        const baseline = await measure(page);
+        await command.evaluate((button) => { button.style.removeProperty('display'); });
+        await measure(page);
+        report.framing.push({ label, width, baseline, current, inDock });
+
+        const name = `${label} à ${width} px`;
+        for (const property of ['offset', 'bottomTop', 'oneRow']) {
+          if (current[property] !== baseline[property]) {
+            errors.push(`${name} · ${property} : ${current[property]} au lieu de ${baseline[property]}`);
+          }
+        }
+        assert.ok(current.dock[0] >= 0 && current.dock[1] <= width, `${name} : ${current.dock}`);
+        if (label === 'Feu de bois') {
+          assert.equal(inDock, width >= 721, `placement de Palette · ${name}`);
+          const more = page.getByRole('button', { name: 'Autres outils', exact: true });
+          if (width === 1280) {
+            // Change the available space without crossing a viewport breakpoint.
+            await command.focus();
+            const row = page.locator('.bottom-row');
+            await row.evaluate((node) => {
+              const childrenWidth = [...node.children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
+              node.style.maxWidth = `${childrenWidth + parseFloat(getComputedStyle(node).columnGap) - 1}px`;
+            });
+            assert.equal((await measure(page)).offset, baseline.offset);
+            assert.equal(await command.isVisible(), false);
+            assert.equal(await more.evaluate((button) => document.activeElement === button), true);
+            await more.click();
+            await page.locator('.extra-tools [data-paddle-toggle]').focus();
+            await row.evaluate((node) => { node.style.removeProperty('max-width'); });
+            await measure(page);
+            assert.equal(await command.isVisible(), true);
+            assert.equal(await command.evaluate((button) => document.activeElement === button), true);
+            await page.keyboard.press('Escape');
+          }
+          if (inDock) continue;
+          await more.click();
+          assert.equal(await toggle(page).count(), 1);
+          assert.ok(await page.locator('.extra-tools [data-paddle-toggle]').isVisible());
+          await page.keyboard.press('Escape');
+          assert.equal(await more.evaluate((button) => document.activeElement === button), true);
+        }
+      }
+    } finally { await context.close(); }
   }
-  for (const { width, current, baseline } of report.framing) {
-    assert.equal(current.offset, baseline.offset, `${width} px: offset agrees with eb71060`);
-    assert.equal(current.bottomTop, baseline.bottomTop, `${width} px: bottom stack agrees with eb71060`);
-    assert.equal(current.oneRow, baseline.oneRow, `${width} px: recipes retain their row`);
-    assert.ok(current.dock[0] >= 0 && current.dock[1] <= width, `${width} px: ${current.dock}`);
-  }
-  report.checks.push('cadrage palette rangée et largeur de la barre à 320, 390, 650 et 1280 px');
+  assert.deepEqual(errors, [], 'cadrage de chaque entrée du sélecteur, palette rangée');
+  report.checks.push(`${entries.length} recettes et scènes, cadrage à 320, 390, 650, 721 et 1280 px`);
 }
 
 function toggle(page) { return page.locator('[data-paddle-toggle]:visible'); }

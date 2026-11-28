@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { Icon } from './Icon.tsx';
 
@@ -42,6 +42,44 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
   const extras = catalogue.filter((entry) => !primary.includes(entry.id));
   const extra = extras.find((entry) => entry.id === selected);
   const isSelected = (id: ToolId) => !grimoire?.open && !paddle?.active && selected === id;
+  const hasPaddle = paddle !== null;
+  useLayoutEffect(() => {
+    const wrap = container.current;
+    const row = wrap?.parentElement;
+    const dock = wrap?.querySelector('.tool-dock');
+    const recipes = row?.querySelector('.recipes');
+    const button = dock?.querySelector<HTMLButtonElement>('[data-paddle-toggle]');
+    const menuButton = wrap?.querySelector('.extra-tools [data-paddle-toggle]');
+    if (!hasPaddle || !wrap || !row || !dock || !recipes || !button) return;
+
+    const update = () => {
+      const buttonWidth = button.getBoundingClientRect().width;
+      if (!buttonWidth) return;
+      const inDock = wrap.hasAttribute('data-paddle-in-dock');
+      // In Plus, the dock's copy stays measurable outside the flex layout.
+      const dockWidth = dock.getBoundingClientRect().width
+        + (inDock ? 0 : buttonWidth + parseFloat(getComputedStyle(dock).columnGap));
+      const required = dockWidth + recipes.getBoundingClientRect().width + parseFloat(getComputedStyle(row).columnGap);
+      const fits = required <= row.getBoundingClientRect().width;
+      if (fits === inDock) return;
+      const focused = document.activeElement;
+      wrap.toggleAttribute('data-paddle-in-dock', fits);
+      if (fits && focused === menuButton) button.focus({ preventScroll: true });
+      if (!fits && focused === button) more.current?.focus({ preventScroll: true });
+    };
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    });
+    for (const element of [row, dock, recipes, button]) observer.observe(element);
+    update();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      wrap.removeAttribute('data-paddle-in-dock');
+    };
+  }, [hasPaddle]);
   useEffect(() => {
     if (!expanded) return;
     const outside = (event: PointerEvent) => {

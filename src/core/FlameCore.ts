@@ -31,7 +31,7 @@ import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
   createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
-import { createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
+import { createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityState } from './quality.ts';
 import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
 import { fitBoxView, type ExportView } from './persistence/sheetFraming.ts';
 
@@ -676,13 +676,18 @@ export class FlameCore implements FlameEngine {
 
   setRenderParams(patch: Partial<FlameRenderParams>): void {
     this.volume.setParams(patch);
-    if (patch.raySteps !== undefined || patch.renderScale !== undefined || patch.detailOctaves !== undefined) {
+    // C83: a new step or scale ceiling restarts the governor from it, within the profile
+    // bounds; an octave-only patch moves the octave ceiling and keeps the governed values.
+    if (patch.raySteps !== undefined || patch.renderScale !== undefined) {
       this.qualityState = createQualityState(this.tier, {
         ...this.qualityState.ceiling,
         raySteps: patch.raySteps ?? this.qualityState.ceiling.raySteps,
         renderScale: patch.renderScale ?? this.qualityState.ceiling.renderScale,
         detailOctaves: patch.detailOctaves ?? this.qualityState.ceiling.detailOctaves,
-      });
+      }, this.qualityState.bounds);
+      this.applyQuality();
+    } else if (patch.detailOctaves !== undefined) {
+      this.qualityState = withOctaveCeiling(this.qualityState, patch.detailOctaves);
       this.applyQuality();
     }
     if (patch.lightDirection) this.updateKeyLight();

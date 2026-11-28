@@ -580,6 +580,50 @@ for (const failed of ['compute', 'compile', 'abort']) {
   } finally { core.dispose(); globalThis.document = previousDocument; }
 }
 {
+  // C83 second review: on an Ultra settled under overload, an octave-only look patch keeps the
+  // governor's current values (scale, steps, sub-steps, pressure) and the profile bounds; it
+  // only moves the octave ceiling. On 0c270a9 it rebuilt the governor: 0.35 → 1, 32 → 128 steps,
+  // 1 → 2 sub-steps and cycles, floor 0.35 → 0.5.
+  const previousDocument = globalThis.document;
+  globalThis.document = { hidden: false };
+  const { core, volume, solver } = harness();
+  try {
+    const profileBounds = { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 };
+    core.qualityState = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2 }, profileBounds);
+    core.applyQuality();
+    await core.warmup();
+    core.start();
+    let now = core.lastTime;
+    for (let i = 0; i < 2000 && !(core.quality.renderScale === 0.35 && core.quality.raySteps === 32); i++) core.renderer.animationLoop(now += 200);
+    const settled = core.quality;
+    assert.deepEqual([settled.renderScale, settled.raySteps, settled.maxSubsteps, settled.pressureCycles, settled.detailOctaves], [0.35, 32, 1, 1, 1]);
+    core.setRenderParams({ detailOctaves: 1 });
+    const kept = core.quality;
+    assert.deepEqual([kept.renderScale, kept.raySteps, kept.maxSubsteps, kept.pressureCycles, kept.detailOctaves], [0.35, 32, 1, 1, 1],
+      'an octave patch keeps the governed values');
+    assert.deepEqual(kept.bounds, profileBounds, 'an octave patch keeps the profile bounds');
+    assert.equal(kept.ceiling.detailOctaves, 1);
+    assert.deepEqual([kept.ceiling.renderScale, kept.ceiling.raySteps, kept.ceiling.pressureCycles, kept.ceiling.maxSubsteps], [1, 128, 2, 2]);
+    assert.deepEqual([volume.params.renderScale, volume.params.raySteps, volume.params.detailOctaves, solver.pressureCycles], [0.35, 32, 1, 1]);
+    // Raising the octave ceiling applies it at once and keeps the rest; no stale memory restores
+    // an octave above a lowered ceiling.
+    core.setRenderParams({ detailOctaves: 2 });
+    assert.deepEqual([core.quality.renderScale, core.quality.raySteps, core.quality.detailOctaves, core.quality.ceiling.detailOctaves], [0.35, 32, 2, 2]);
+    assert.equal(core.quality.stable, null);
+    core.setRenderParams({ detailOctaves: 1 });
+    for (let i = 0; i < 600; i++) core.renderer.animationLoop(now += i % 2 ? 1000 / 60 : 1000 / 30);
+    assert.ok(core.quality.detailOctaves <= 1 && volume.params.detailOctaves <= 1, 'the governor never exceeds the octave ceiling');
+    // A new step or scale ceiling restarts from it but keeps the profile bounds (floor 0.35).
+    core.setRenderParams({ raySteps: 112 });
+    assert.deepEqual([core.quality.raySteps, core.quality.renderScale], [112, 1]);
+    assert.deepEqual(core.quality.bounds, profileBounds, 'a step patch keeps the profile bounds');
+    // Look patches the governor does not depend on leave it untouched.
+    const before = core.quality;
+    core.setRenderParams({ lightSteps: 12, fireGlow: 0.5 });
+    assert.equal(core.quality, before);
+  } finally { core.dispose(); globalThis.document = previousDocument; }
+}
+{
   // C83 second review: 30 fps with two octaves, 60 with one. Ultra used to retry the second
   // octave forever (≈ 2.5 s of overloaded frames every 18.5 s, ~14 % of the time). After three
   // consecutive failures for the same scene and profile, the octave is no longer retried, while

@@ -21,6 +21,7 @@
  * C83 second review: after three consecutive failed retries of the second octave,
  * that octave is no longer retried for the scene (other settings still recover);
  * `rearmQualityRetries` (scene reset) or a new state (recipe, grid, profile) re-arms it.
+ * `withOctaveCeiling` changes the octave ceiling alone, keeping the governed values.
  */
 import { lowerGridTier, type GridTier } from './sim/gridSpec.ts';
 
@@ -117,6 +118,19 @@ export function createQualityState(
 /** C83: a scene reset re-arms the second-octave retries; governed values are kept. */
 export function rearmQualityRetries(state: QualityState): QualityState {
   return state.octaveFailures === 0 ? state : { ...state, octaveFailures: 0 };
+}
+
+/**
+ * C83: a new octave ceiling alone (look patch). The governed scale, steps, sub-steps,
+ * pressure and the bounds are kept; the octave is set to the new ceiling at once. The
+ * recovery memory, which records octave levels, is cleared and the retries re-armed.
+ */
+export function withOctaveCeiling(state: QualityState, detailOctaves: number): QualityState {
+  const octaves = Math.round(bounded(detailOctaves, state.ceiling.detailOctaves, 0, 2)) as 0 | 1 | 2;
+  return {
+    ...state, detailOctaves: octaves, ceiling: { ...state.ceiling, detailOctaves: octaves },
+    stable: null, failed: null, retryAtMs: -Infinity, retryHoldMs: 0, octaveFailures: 0,
+  };
 }
 
 /** Preserve quality, discard pause/stall history (also used on stop/start). */

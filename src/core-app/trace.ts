@@ -78,8 +78,8 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
     let state = hold(core.quality);
     Object.defineProperty(core, 'qualityState', { configurable: true, enumerable: true, get: () => state,
       set: (next: QualityState) => { state = hold(next); } });
-    // C83: setRenderParams() rebuilds the governor with its default 128-step ceiling; once held,
-    // the same call keeps the requested budget (192 for Ultra) instead of clamping it.
+    // C83: setRenderParams() rebuilds the governor within its current bounds (128 steps at most
+    // for Équilibré); once held, the same call keeps the requested budget (192 for Ultra).
     if (raySteps > 128) core.setRenderParams({ raySteps, renderScale });
   }
   const unsubscribe = core.onMetrics(m => { metadata = { substeps: m.substeps, simulationTime: m.simulationTime }; });

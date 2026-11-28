@@ -113,7 +113,8 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
       state.latest = slot;
       if (state.linked && !sameSlot(state.linked.origin, slot)) state.linked = undefined;
       if (state.draft && newer(slot.saved, state.draft.origin.saved)) {
-        state.recovery ??= state.draft.document;
+        // A draft is always newer than an earlier recovered one: keep the latest local edit.
+        state.recovery = state.draft.document;
         state.draft = undefined;
       }
     }

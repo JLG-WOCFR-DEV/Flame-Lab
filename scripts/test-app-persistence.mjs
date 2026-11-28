@@ -88,6 +88,25 @@ test('C84: catalogue saves and recipe saves stay independent, including a legacy
   assert.deepEqual([...records], [['unrelated', 'keep']]);
 });
 
+test('C84: two successive quota drafts superseded by another tab keep the latest one recoverable', () => {
+  const records = new Map();
+  const shared = { getItem: (key) => records.get(key) ?? null, removeItem: (key) => { records.delete(key); } };
+  const full = { ...shared, setItem() { throw new DOMException('quota', 'QuotaExceededError'); } };
+  const open = { ...shared, setItem: (key, value) => { records.set(key, value); } };
+  const a = createSceneSaves(full);
+  const b = createSceneSaves(open);
+  const withExposure = (exposure) => ({ ...createSceneDocument('cabane', 'S'), render: { ...createSceneDocument('cabane', 'S').render, exposure } });
+  const edit = (saves, exposure) => { saves.accept(saves.inspect('cabane')); return saves.save(withExposure(exposure)).status; };
+  assert.equal(edit(a, 3.5), 'session');
+  assert.equal(edit(b, 4.5), 'saved');
+  assert.equal(a.inspect('cabane').recoverableDraft?.render.exposure, 3.5);
+  assert.equal(edit(a, 3.8), 'session');
+  assert.equal(edit(b, 4.8), 'saved');
+  const view = a.inspect('cabane');
+  assert.equal(view.document?.render.exposure, 4.8);
+  assert.equal(view.recoverableDraft?.render.exposure, 3.8, 'the newest local draft must stay recoverable');
+});
+
 test('Expert edits preserve explicit document values independently of adaptive render settings', () => {
   const original = createSceneDocument('bois', 'M');
   const descriptor = PARAMETERS.find((p) => p.section === 'render' && p.key === 'renderScale');

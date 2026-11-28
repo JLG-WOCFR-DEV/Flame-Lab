@@ -13,8 +13,9 @@ import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs'
 
 const port = Number(process.argv[2]), out = process.argv[3];
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535 && out,
-  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--persistence | --performance | --framing | --framing-reference]');
-const persistenceOnly = process.argv.includes('--persistence');
+  'Usage : c84-palette-browser.mjs <port Portly> <dossier> [--persistence | --persistence-grid | --performance | --framing | --framing-reference]');
+const persistenceGrid = process.argv.includes('--persistence-grid');
+const persistenceOnly = persistenceGrid || process.argv.includes('--persistence');
 const performanceOnly = process.argv.includes('--performance');
 const framingReference = process.argv.includes('--framing-reference');
 const framingOnly = framingReference || process.argv.includes('--framing');
@@ -63,7 +64,7 @@ try {
   };
 
   if (persistenceOnly) {
-    await checkSharedSaves(browser, port, report);
+    await checkSharedSaves(browser, port, report, persistenceGrid ? ['camera-grid'] : ['a', 'a-warmup', 'c', 'camera-grid']);
   } else if (framingOnly) {
     await checkParkedFraming(openStudio, report, framingReference);
   } else if (performanceOnly) {
@@ -403,9 +404,9 @@ try {
   await writeFile(join(out, performanceOnly ? 'cadence.json' : 'report.json'), JSON.stringify(report, null, 2) + '\n');
 }
 
-async function checkSharedSaves(browser, port, report) {
+async function checkSharedSaves(browser, port, report, scenarios) {
   const failures = [];
-  for (const scenario of ['a', 'a-warmup', 'c', 'camera-grid']) {
+  for (const scenario of scenarios) {
     let step = 'ouverture';
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
@@ -493,11 +494,18 @@ async function checkSharedSaves(browser, port, report) {
         assert.equal(await savedCabin(a), stored);
       } else {
         step = 'B enregistre une exposition plus récente';
+        await a.evaluate(() => {
+          addEventListener('storage', (event) => {
+            if (event.key === 'flame-studio:scene:v1:preset:cabane') window.c84CabinStorageEvent = event.newValue;
+          });
+        });
         await chooseCabin(b);
         assert.equal(await exposure(b, 4.5), 4.5);
-        const stored = JSON.parse(await expectStored(b, 4.5));
-        step = 'A zoome puis change S en M avant la sauvegarde de la caméra';
+        const storedRaw = await expectStored(b, 4.5);
+        const stored = JSON.parse(storedRaw);
         await a.bringToFront();
+        await a.waitForFunction((expected) => window.c84CabinStorageEvent === expected, storedRaw);
+        step = 'A zoome puis change S en M avant la sauvegarde de la caméra';
         const zoom = await a.evaluate(() => {
           const core = window.__FLAME_CORE__;
           const canvas = document.querySelector('#flame-viewport');
@@ -519,6 +527,7 @@ async function checkSharedSaves(browser, port, report) {
         assert.deepEqual(after.document, { ...stored.document, tier: 'M' });
         assert.match(await a.locator('.action-notice').innerText(), /Caméra non enregistrée/);
         report.cameraGrid = { exposure: after.document.render.exposure, tier: after.document.tier, revision: after.revision };
+        console.log(`[C84 caméra/grille] OK · exposition ${report.cameraGrid.exposure}, grille ${report.cameraGrid.tier}`);
       }
       report.checks.push(`sauvegarde ${scenario} : deux onglets Chrome sur le même stockage`);
     } catch (error) {

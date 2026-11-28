@@ -369,7 +369,7 @@ try {
         core.setObstacleMask = (mask) => { window.c84Decor.masks.push(mask); setMask(mask); };
       });
       for (const active of [true, false]) {
-        await toggle(room.page).click();
+        await pressToggle(room.page);
         await ready(room.page, 'bois', active);
         assert.deepEqual(await room.page.evaluate(() => {
           const core = window.__FLAME_CORE__, saved = window.c84Decor;
@@ -639,6 +639,11 @@ async function checkParkedFraming(openStudio, report, reference) {
 }
 
 function toggle(page) { return page.locator('[data-paddle-toggle]:visible'); }
+// A long recipe label moves Palette into « Autres outils » (C84 framing fix): open it first when needed.
+async function pressToggle(page) {
+  if (await toggle(page).count() === 0) await page.getByRole('button', { name: 'Autres outils', exact: true }).click();
+  await toggle(page).click();
+}
 function cellCenter(sample, x, y) {
   return [x, y, sample.z].map((q, i) => sample.origin[i] + (q + 0.5) * sample.h);
 }

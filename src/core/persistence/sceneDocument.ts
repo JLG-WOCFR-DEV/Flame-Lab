@@ -21,6 +21,7 @@ export const MAX_SCENE_JSON_LENGTH = 16_384;
  */
 export const SCENE_RENDER_NEUTRAL: Readonly<Pick<FlameRenderParams, TslOnlyRenderKey>> = Object.freeze({
   fireGlow: 0, fireGlowRadius: DEFAULT_RENDER.fireGlowRadius, edgeFade: 0, edgeFadeCells: DEFAULT_RENDER.edgeFadeCells, sharpen: 0,
+  multiScatter: 0, detailOctaves: DEFAULT_RENDER.detailOctaves, lightUpdateStride: DEFAULT_RENDER.lightUpdateStride, floorShadow: 0,
 });
 
 /**
@@ -83,6 +84,8 @@ export const SCENE_PARAMETER_LIMITS = Object.freeze({
     fireGlow: n(0, 4), fireGlowRadius: n(1, 24), edgeFade: n(0, 1, true), edgeFadeCells: n(1, 32),
     // C76, optional v1 override, neutral when absent (sharpen 0). TSL only.
     sharpen: n(0, 2),
+    // Hardware-scaling & high-end render keys, neutral when absent. TSL only.
+    multiScatter: n(0, 1), detailOctaves: n(0, 2, true), lightUpdateStride: n(1, 4, true), floorShadow: n(0, 1),
   } satisfies ParameterLimits<FlameRenderParams>),
 });
 

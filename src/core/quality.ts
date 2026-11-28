@@ -20,9 +20,22 @@ export interface QualitySettings {
   readonly maxSubsteps: 1 | 2;
 }
 
+export interface QualityBounds {
+  readonly minRaySteps: number;
+  readonly maxRaySteps: number;
+  readonly minRenderScale: number;
+}
+
+export const DEFAULT_QUALITY_BOUNDS: QualityBounds = Object.freeze({
+  minRaySteps: 48,
+  maxRaySteps: 128,
+  minRenderScale: 0.5,
+});
+
 export interface QualityState extends QualitySettings {
   readonly tier: GridTier;
   readonly ceiling: QualitySettings;
+  readonly bounds: QualityBounds;
   readonly suggestedTier: GridTier | null;
   readonly medianIntervalMs: number;
   readonly elapsedMs: number;
@@ -43,15 +56,23 @@ function bounded(value: number | undefined, fallback: number, min: number, max: 
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value!)) : fallback;
 }
 
-export function createQualityState(tier: GridTier, settings: Partial<QualitySettings> = {}): QualityState {
+export function createQualityState(
+  tier: GridTier,
+  settings: Partial<QualitySettings> = {},
+  boundsOverride: Partial<QualityBounds> = {},
+): QualityState {
+  const minRaySteps = Math.round(bounded(boundsOverride.minRaySteps, DEFAULT_QUALITY_BOUNDS.minRaySteps, 16, 128));
+  const maxRaySteps = Math.round(bounded(boundsOverride.maxRaySteps, DEFAULT_QUALITY_BOUNDS.maxRaySteps, minRaySteps, 256));
+  const minRenderScale = bounded(boundsOverride.minRenderScale, DEFAULT_QUALITY_BOUNDS.minRenderScale, 0.25, 1);
+  const bounds: QualityBounds = { minRaySteps, maxRaySteps, minRenderScale };
   const ceiling: QualitySettings = {
-    raySteps: Math.round(bounded(settings.raySteps, 96, 48, 128)),
-    renderScale: bounded(settings.renderScale, 0.75, 0.5, 1),
+    raySteps: Math.round(bounded(settings.raySteps, 96, minRaySteps, maxRaySteps)),
+    renderScale: bounded(settings.renderScale, 0.75, minRenderScale, 1),
     pressureCycles: bounded(settings.pressureCycles, 1, 1, 2) >= 2 ? 2 : 1,
     maxSubsteps: bounded(settings.maxSubsteps, 2, 1, 2) >= 2 ? 2 : 1,
   };
   return {
-    ...ceiling, ceiling, tier, suggestedTier: null, medianIntervalMs: 0,
+    ...ceiling, ceiling, bounds, tier, suggestedTier: null, medianIntervalMs: 0,
     elapsedMs: 0, lastChangeMs: -Infinity, trend: 0, trendMs: 0, samples: [],
   };
 }
@@ -62,12 +83,14 @@ export function resetQualityTiming(state: QualityState): QualityState {
 }
 
 function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
-  const { raySteps, renderScale, pressureCycles, maxSubsteps, ceiling } = state;
+  const { raySteps, renderScale, pressureCycles, maxSubsteps, ceiling, bounds } = state;
   if (direction === -1) {
     if (maxSubsteps > 1) return { raySteps, renderScale, pressureCycles, maxSubsteps: 1 };
     if (pressureCycles > 1) return { raySteps, renderScale, pressureCycles: 1, maxSubsteps };
-    if (renderScale > 0.5) return { raySteps, renderScale: Math.max(0.5, Math.round((renderScale - 0.1) * 100) / 100), pressureCycles, maxSubsteps };
-    return { raySteps: Math.max(48, raySteps - 16), renderScale, pressureCycles, maxSubsteps };
+    if (renderScale > bounds.minRenderScale) {
+      return { raySteps, renderScale: Math.max(bounds.minRenderScale, Math.round((renderScale - 0.1) * 100) / 100), pressureCycles, maxSubsteps };
+    }
+    return { raySteps: Math.max(bounds.minRaySteps, raySteps - 16), renderScale, pressureCycles, maxSubsteps };
   }
   if (raySteps < ceiling.raySteps) return { raySteps: Math.min(ceiling.raySteps, raySteps + 16), renderScale, pressureCycles, maxSubsteps };
   if (renderScale < ceiling.renderScale) return { raySteps, renderScale: Math.min(ceiling.renderScale, Math.round((renderScale + 0.1) * 100) / 100), pressureCycles, maxSubsteps };
@@ -99,7 +122,8 @@ function advance(state: QualityState, interval: number): QualityState {
   if (trend === 0 || trendMs < QUALITY_HYSTERESIS_MS || elapsedMs - state.lastChangeMs < QUALITY_CHANGE_INTERVAL_MS) return next;
 
   const settings = adjusted(next, trend);
-  const floor = (q: QualitySettings) => q.raySteps === 48 && q.renderScale === 0.5 && q.pressureCycles === 1 && q.maxSubsteps === 1;
+  const floor = (q: QualitySettings) => q.raySteps === state.bounds.minRaySteps && q.renderScale === state.bounds.minRenderScale
+    && q.pressureCycles === 1 && q.maxSubsteps === 1;
   const atFloor = floor(settings);
   // Suggest only after the floor itself has been observed for a full window.
   const alreadyAtFloor = floor(state);

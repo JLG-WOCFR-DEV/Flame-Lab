@@ -95,7 +95,7 @@ test('C75/C76 keys: absent from a loaded document = neutral, new scene = recipe,
     const limit = SCENE_PARAMETER_LIMITS.render[key];
     assert.ok(SCENE_RENDER_NEUTRAL[key] >= limit.min && SCENE_RENDER_NEUTRAL[key] <= limit.max, key);
   }
-  const zero = { fireGlow: 0, fireGlowRadius: DEFAULT_RENDER.fireGlowRadius, edgeFade: 0, edgeFadeCells: DEFAULT_RENDER.edgeFadeCells, sharpen: 0 };
+  const zero = { ...SCENE_RENDER_NEUTRAL };
   for (const preset of PRESETS) {
     const look = { ...DEFAULT_RENDER, ...preset.render };
     // An old document (written before C75: no new key) loads neutral, through every reader.

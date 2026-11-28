@@ -83,6 +83,14 @@ export interface FlameRenderParams {
   edgeFadeCells: number;
   /** C76: gain of the sub-voxel sharpening of heat and soot; 0 restores the image of before. */
   sharpen: number;
+  /** Multi-scattering approximation in smoke (0 = single scattering, up to 1 on high-end profiles). */
+  multiScatter: number;
+  /** Detail noise octaves in raymarch: 0 = off (low-end), 1 = standard, 2 = 2-octave FBM (high-end). */
+  detailOctaves: 0 | 1 | 2;
+  /** Light-volume refresh stride in frames (1 = every frame, 2–4 = amortized on low-end GPUs). */
+  lightUpdateStride: number;
+  /** Volumetric smoke shadow projected onto the studio floor (0 = off, up to 1). */
+  floorShadow: number;
 }
 
 export const DEFAULT_RENDER: FlameRenderParams = {
@@ -117,6 +125,10 @@ export const DEFAULT_RENDER: FlameRenderParams = {
   edgeFade: 0,
   edgeFadeCells: 10,
   sharpen: 0,
+  multiScatter: 0,
+  detailOctaves: 1,
+  lightUpdateStride: 1,
+  floorShadow: 0,
 };
 
 /**
@@ -124,7 +136,10 @@ export const DEFAULT_RENDER: FlameRenderParams = {
  * (crates/flame-core/src/render/params.rs) refuses unknown fields, so the
  * exports toward Rust carry `frozenRenderParams()` and these stay TSL only.
  */
-export const TSL_ONLY_RENDER_KEYS = ['fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells', 'sharpen'] as const;
+export const TSL_ONLY_RENDER_KEYS = [
+  'fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells', 'sharpen',
+  'multiScatter', 'detailOctaves', 'lightUpdateStride', 'floorShadow',
+] as const;
 export type TslOnlyRenderKey = typeof TSL_ONLY_RENDER_KEYS[number];
 
 /** Projection on the frozen Rust contract: a copy without the TSL-only keys. */
@@ -178,6 +193,52 @@ export function sampleEmission(
 export function henyeyGreenstein(cosTheta: number, g: number): number {
   const denominator = 1 + g * g - 2 * g * cosTheta;
   return (1 - g * g) / (4 * Math.PI * denominator ** 1.5);
+}
+
+/**
+ * Multi-scattering approximation (high-end profiles, neutral at multiScatter = 0):
+ * combines single-scattering direct transmittance with a softer reduced-extinction
+ * octave (`lightT^0.35`) and a dual-lobe back-scattering phase (`-0.35·g`).
+ */
+export const MULTI_SCATTER_BACK_FACTOR = -0.35;
+export const MULTI_SCATTER_BACK_WEIGHT = 0.32;
+export const MULTI_SCATTER_OCTAVE_EXP = 0.35;
+export const MULTI_SCATTER_OCTAVE_GAIN = 0.45;
+export const DETAIL_OCTAVE2_FREQ = 2.13;
+export const DETAIL_OCTAVE2_WEIGHT = 0.38;
+
+export function multiScatterTerm(lightT: number, cosTheta: number, g: number, multiScatter: number): number {
+  const clampedT = Math.min(1, Math.max(0, lightT));
+  const primary = clampedT * henyeyGreenstein(cosTheta, g);
+  const ms = Math.min(1, Math.max(0, multiScatter));
+  if (!(ms > 0)) return primary;
+  const backPhase = henyeyGreenstein(cosTheta, g * MULTI_SCATTER_BACK_FACTOR);
+  const dualPhase = (1 - MULTI_SCATTER_BACK_WEIGHT) * henyeyGreenstein(cosTheta, g) + MULTI_SCATTER_BACK_WEIGHT * backPhase;
+  const octaveT = clampedT > 0 ? clampedT ** MULTI_SCATTER_OCTAVE_EXP : 0;
+  return primary + ms * MULTI_SCATTER_OCTAVE_GAIN * octaveT * dualPhase;
+}
+
+/** CPU mirror of multi-octave detail displacement (0 = none, 1 = low, 2 = low + high octave). */
+export function combineDetailOctaves(
+  low: readonly [number, number, number],
+  high: readonly [number, number, number],
+  octaves: number,
+): [number, number, number] {
+  if (octaves <= 0) return [0, 0, 0];
+  if (octaves < 2) return [low[0], low[1], low[2]];
+  return [
+    low[0] + high[0] * DETAIL_OCTAVE2_WEIGHT,
+    low[1] + high[1] * DETAIL_OCTAVE2_WEIGHT,
+    low[2] + high[2] * DETAIL_OCTAVE2_WEIGHT,
+  ];
+}
+
+/** CPU mirror of volumetric floor shadow factor from light-volume transmittance `lightT`. */
+export function floorShadowFactor(lightT: number, floorShadow: number, insideBox: boolean): number {
+  if (!insideBox || !(floorShadow > 0)) return 1;
+  const t = Math.min(1, Math.max(0, lightT));
+  const strength = Math.min(1, Math.max(0, floorShadow));
+  return 1 - strength * (1 - t);
 }
 
 // ---------------------------------------------------------------------------

@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three/webgpu';
-import { boundedTemporalBlend, resolveTemporalSample, TemporalHistory } from '../src/core/render/temporalBlend.ts';
+import { boundedTemporalBlend, reprojectVolumeUv, reprojectedTemporalWeight, resolveTemporalSample, TemporalHistory } from '../src/core/render/temporalBlend.ts';
 import { TemporalVolumeNode } from '../src/core/render/TemporalVolumeNode.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { readFileSync } from 'node:fs';
 import { uniform } from 'three/tsl';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
-  blackbodyLutCoordinate, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint, frozenRenderParams,
+  blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
+  floorShadowFactor, frozenRenderParams, henyeyGreenstein, multiScatterTerm,
   FIRE_GLOW_COOL_BAND, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, fireGlowNeeded,
   FIRE_GLOW_BLOCK, fireGlowBlockCentre, fireGlowBlockTransmission, fireGlowPathReads,
   SHARPEN_MAX_BOOST, sharpenBlockMean, sharpenOccupancyScale, sharpenScalar,
@@ -500,4 +501,102 @@ test('C76 the empty-space criterion keeps the margin of the sharpened peak', () 
   // Absent key: the criterion of before.
   const { sharpen: _s, ...legacy } = p;
   assert.equal(cellVisible(0, soot, 0, h, legacy), false);
+});
+
+// ---------------------------------------------------------------------------
+// Hardware scaling & temporal reprojection mirrors.
+
+test('multi-scattering, detail octaves and floor shadow are neutral by default and bounded', () => {
+  assert.equal(DEFAULT_RENDER.multiScatter, 0);
+  assert.equal(DEFAULT_RENDER.detailOctaves, 1);
+  assert.equal(DEFAULT_RENDER.lightUpdateStride, 1);
+  assert.equal(DEFAULT_RENDER.floorShadow, 0);
+  // Multi-scattering at 0 matches single scattering exactly.
+  for (const lightT of [0, 0.2, 0.7, 1]) for (const cosTheta of [-0.8, 0, 0.8]) {
+    near(multiScatterTerm(lightT, cosTheta, 0.35, 0), lightT * henyeyGreenstein(cosTheta, 0.35));
+  }
+  // Positive multiScatter boosts partially occluded smoke lighting.
+  assert.ok(multiScatterTerm(0.2, -0.5, 0.35, 0.65) > multiScatterTerm(0.2, -0.5, 0.35, 0));
+  assert.equal(multiScatterTerm(0, 0.5, 0.35, 1), 0);
+  // Detail octaves: 0 skips noise, 1 keeps low octave, 2 adds high octave.
+  assert.deepEqual(combineDetailOctaves([0.4, -0.2, 0.1], [0.5, 0.5, -0.5], 0), [0, 0, 0]);
+  assert.deepEqual(combineDetailOctaves([0.4, -0.2, 0.1], [0.5, 0.5, -0.5], 1), [0.4, -0.2, 0.1]);
+  const oct2 = combineDetailOctaves([0.4, -0.2, 0.1], [0.5, 0.5, -0.5], 2);
+  near(oct2[0], 0.4 + 0.5 * 0.38);
+  // Floor shadow: neutral outside box or at strength 0, darkens inside with opaque smoke.
+  assert.equal(floorShadowFactor(0.1, 0, true), 1);
+  assert.equal(floorShadowFactor(0.1, 0.8, false), 1);
+  assert.equal(floorShadowFactor(1, 0.8, true), 1);
+  near(floorShadowFactor(0.2, 0.5, true), 0.6);
+});
+
+test('3D volume-midpoint camera reprojection preserves static UVs and tracks smooth orbit motion', () => {
+  const cam1 = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 50);
+  cam1.position.set(0, 1, 3); cam1.lookAt(0, 1, 0); cam1.updateMatrixWorld(); cam1.updateProjectionMatrix();
+  const vp1 = new THREE.Matrix4().multiplyMatrices(cam1.projectionMatrix, cam1.matrixWorldInverse);
+  const inv1 = vp1.clone().invert();
+  const boxMin = [-0.5, 0, -0.5], boxSize = [1, 2, 1];
+  // Static camera: exact UV identity across the viewport.
+  for (const [u, v] of [[0.5, 0.5], [0.4, 0.45], [0.6, 0.55]]) {
+    const sample = reprojectVolumeUv(u, v, inv1.elements, vp1.elements, boxMin, boxSize);
+    assert.equal(sample.valid, true);
+    assert.ok(Math.abs(sample.u - u) < 1e-6 && Math.abs(sample.v - v) < 1e-6, `${u},${v} -> ${sample.u},${sample.v}`);
+  }
+  // Orbit camera slightly right: previous screen position of the volume shifts right (prevU > u).
+  const cam2 = cam1.clone();
+  cam2.position.set(0.12, 1, 3); cam2.lookAt(0, 1, 0); cam2.updateMatrixWorld(); cam2.updateProjectionMatrix();
+  const vp2 = new THREE.Matrix4().multiplyMatrices(cam2.projectionMatrix, cam2.matrixWorldInverse);
+  const inv2 = vp2.clone().invert();
+  const shifted = reprojectVolumeUv(0.5, 0.5, inv2.elements, vp1.elements, boxMin, boxSize);
+  assert.equal(shifted.valid, true);
+  assert.ok(Math.abs(shifted.u - 0.5) < 0.05 && Math.abs(shifted.v - 0.5) < 1e-4);
+
+  // TemporalHistory.updateWithReprojection: static stays exact, moderate orbit enables reprojection, jump resets.
+  const h = new TemporalHistory(boxMin, boxSize);
+  const s0 = h.updateWithReprojection(vp1.elements, 640, 360, 1, 0.8, false);
+  h.commitViewProjection(vp1.elements);
+  assert.deepEqual([s0.weight, s0.reproject], [0, false]);
+  const s1 = h.updateWithReprojection(vp1.elements, 640, 360, 1.016, 0.8, false);
+  h.commitViewProjection(vp1.elements);
+  assert.deepEqual([s1.weight, s1.reproject], [0.8, false]);
+  // Gentle camera pan (~6 px): reprojection activates with smoothly attenuated weight instead of dropping to 0.
+  const cam3 = cam1.clone();
+  cam3.position.set(0.04, 1, 3); cam3.lookAt(0, 1, 0); cam3.updateMatrixWorld(); cam3.updateProjectionMatrix();
+  const vp3 = new THREE.Matrix4().multiplyMatrices(cam3.projectionMatrix, cam3.matrixWorldInverse);
+  const s2 = h.updateWithReprojection(vp3.elements, 640, 360, 1.033, 0.8, false);
+  h.commitViewProjection(vp3.elements);
+  assert.equal(s2.reproject, true);
+  assert.ok(s2.weight > 0.25 && s2.weight <= 0.8, `expected attenuated reprojection weight, got ${s2.weight}`);
+  // Large teleport: hard reset to 0.
+  const camFar = cam1.clone();
+  camFar.position.set(8, 5, -6); camFar.lookAt(0, 1, 0); camFar.updateMatrixWorld(); camFar.updateProjectionMatrix();
+  const vpFar = new THREE.Matrix4().multiplyMatrices(camFar.projectionMatrix, camFar.matrixWorldInverse);
+  const s3 = h.updateWithReprojection(vpFar.elements, 640, 360, 1.05, 0.8, false);
+  assert.deepEqual([s3.weight, s3.reproject], [0, false]);
+  // Pure weight curve checks.
+  assert.equal(reprojectedTemporalWeight(0.8, 0.5), 0.8);
+  assert.equal(reprojectedTemporalWeight(0.8, 100), 0);
+  assert.ok(reprojectedTemporalWeight(0.8, 12) < 0.8 && reprojectedTemporalWeight(0.8, 12) > 0.25);
+});
+
+test('lightUpdateStride amortizes light-volume dispatches and forces refresh on edits or reset', () => {
+  const calls = [];
+  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+    uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } };
+  const volume = new FlameVolumeRenderer({ renderer: { compute: (pass) => calls.push(pass.name) },
+    solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), params: { emptySpaceSkip: 0, lightUpdateStride: 2 } });
+  volume.pipeline.render = () => calls.push('render');
+  volume.render(1); // frame 0: dirty -> computes light
+  volume.render(2); // frame 1: skipped
+  volume.render(3); // frame 2: computed
+  volume.render(4); // frame 3: skipped
+  assert.equal(calls.filter((c) => c === 'core/light-volume').length, 2);
+  volume.setParams({ exposure: 3 }); // marks dirty -> next frame must compute
+  calls.length = 0;
+  volume.render(5);
+  assert.equal(calls.filter((c) => c === 'core/light-volume').length, 1);
+  volume.dispose();
+  solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
 });

@@ -1,13 +1,17 @@
 import type { FlameEngine, FlameCoreOptions } from '../core/engine/FlameEngine.ts';
 import { ENGINE_PREFERENCE, selectEngine } from '../core/engine/select.ts';
 
-/** Select before creating either device. The wasm binding stays behind import(). */
+/** Select before creating either device. Non-default engines stay behind import(). */
 export async function createStudioEngine(options: FlameCoreOptions): Promise<FlameEngine> {
   options.signal?.throwIfAborted();
-  const engine = selectEngine(location.search, import.meta.env.DEV, () => localStorage.getItem(ENGINE_PREFERENCE), options.preset ?? 'bois');
-  const factory = engine === 'wasm'
-    ? (await import('../core/wasm/WasmFlameEngine.ts')).WasmFlameEngine
-    : (await import('../core/FlameCore.ts')).FlameCore;
+  const requested = options.renderProfile === 'approx'
+    ? 'approx'
+    : selectEngine(location.search, import.meta.env.DEV, () => localStorage.getItem(ENGINE_PREFERENCE), options.preset ?? 'bois');
+  const factory = requested === 'approx'
+    ? (await import('../core/approx/ApproxFlameEngine.ts')).ApproxFlameEngine
+    : requested === 'wasm'
+      ? (await import('../core/wasm/WasmFlameEngine.ts')).WasmFlameEngine
+      : (await import('../core/FlameCore.ts')).FlameCore;
   options.signal?.throwIfAborted();
   return factory.create(options);
 }

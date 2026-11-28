@@ -1,9 +1,14 @@
 /** Linear HDR volume resolve, before bloom/composition. One fragment pass,
  * two RGBA16F ping-pong targets at the exact size of the source volume pass.
+ * Static camera: exact integer texel load (bit-identical).
+ * Moving camera: 3D volume-midpoint camera reprojection into previous frame
+ * with bilinear lookup and 3×3 neighbourhood clamp (eliminates orbit shimmer).
  * No scene colour in history, no readback, no compute/storage bindings.
  */
 import * as THREE from 'three/webgpu';
-import { Fn, If, NodeUpdateType, ivec2, max, min, mix, nodeObject, passTexture, texture, uniform, uv } from 'three/tsl';
+import {
+  Fn, If, NodeUpdateType, dot, float, ivec2, length, max, min, mix, nodeObject, passTexture, select, texture, uniform, uv, vec2, vec3, vec4,
+} from 'three/tsl';
 import { boundedTemporalBlend, TemporalHistory } from './temporalBlend.ts';
 
 // r185 TSL's dynamic node API stays confined to this alias.
@@ -22,7 +27,12 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
   private readonly output: Node;
   private readonly previous: Node;
   private readonly weight = uniform(0);
+  private readonly reprojectActive = uniform(0);
   private readonly size = uniform(new THREE.Vector2(1, 1));
+  private readonly invViewProjection = uniform(new THREE.Matrix4());
+  private readonly prevViewProjection = uniform(new THREE.Matrix4());
+  private readonly boxMin: Node;
+  private readonly boxSize: Node;
   private readonly targets = [0, 1].map((index) => {
     const target = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     target.texture.name = `core/temporal-volume-${index}`;
@@ -31,6 +41,7 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
   private readonly material = new THREE.NodeMaterial();
   private readonly quad = new THREE.QuadMesh(this.material);
   private readonly viewProjection = new THREE.Matrix4();
+  private readonly invMatrix = new THREE.Matrix4();
   private readonly history: TemporalHistory;
   private writeIndex = 0;
   private blend = 0.8;
@@ -44,6 +55,8 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
     super('vec4');
     this.camera = camera;
     this.inputNode = input;
+    this.boxMin = uniform(boxMin.clone());
+    this.boxSize = uniform(boxSize.clone());
     this.history = new TemporalHistory(boxMin.toArray(), boxSize.toArray());
     this.previous = texture(this.targets[1].texture);
     // PassTextureNode accepts an effect node at runtime, as in r185 BloomNode.
@@ -71,7 +84,8 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
     this.material.fragmentNode = Fn(() => {
       // Exact texel loads: no bilinear widening of the 3×3 bounds. uv() also
       // keeps WebGL/WebGPU texture orientation consistent with PassNode.
-      const c: Node = ivec2(uv().mul(this.size));
+      const fragUv: Node = uv();
+      const c: Node = ivec2(fragUv.mul(this.size));
       const last = ivec2(this.size).sub(1);
       const current = this.inputNode.load(c).toVar();
       const resolved = current.toVar();
@@ -84,8 +98,43 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
           lo.assign(min(lo, tap));
           hi.assign(max(hi, tap));
         }
-        const previous = this.previous.load(c).clamp(lo, hi);
-        resolved.assign(mix(current, previous, this.weight));
+        const historySample = current.toVar();
+        const sampleWeight = this.weight.toVar();
+        If(this.reprojectActive.lessThan(0.5), () => {
+          // Static camera: exact integer load (bit-identical to pre-reprojection).
+          historySample.assign(this.previous.load(c));
+        }).Else(() => {
+          // Moving camera: 3D volume-midpoint reprojection into previous frame UV.
+          const ndc = vec2(fragUv.x.mul(2).sub(1), float(1).sub(fragUv.y.mul(2)));
+          const nearClip = this.invViewProjection.mul(vec4(ndc.x, ndc.y, 0, 1));
+          const farClip = this.invViewProjection.mul(vec4(ndc.x, ndc.y, 1, 1));
+          const origin = nearClip.xyz.div(select(nearClip.w.abs().lessThan(1e-6), float(1), nearClip.w));
+          const farPoint = farClip.xyz.div(select(farClip.w.abs().lessThan(1e-6), float(1), farClip.w));
+          const delta = farPoint.sub(origin);
+          const direction = delta.div(length(delta).max(1e-6));
+          const invDir = vec3(1).div(select(direction.abs().lessThan(vec3(1e-6)) as Node, vec3(1e-6), direction));
+          const t0 = this.boxMin.sub(origin).mul(invDir);
+          const t1 = this.boxMin.add(this.boxSize).sub(origin).mul(invDir);
+          const tMin: Node = min(t0, t1);
+          const tMax: Node = max(t0, t1);
+          const tNear = max(max(tMin.x, tMin.y), tMin.z).max(0);
+          const tFar = min(min(tMax.x, tMax.y), tMax.z);
+          const centreOffset = this.boxMin.add(this.boxSize.mul(0.5)).sub(origin);
+          const tFallback = dot(centreOffset, direction).max(1e-3);
+          const tMid = select(tFar.greaterThan(tNear), tNear.add(tFar).mul(0.5), tFallback);
+          const worldPoint = origin.add(direction.mul(tMid));
+          const prevClip = this.prevViewProjection.mul(vec4(worldPoint, 1));
+          const validW = prevClip.w.greaterThan(1e-5);
+          const prevNdc = prevClip.xy.div(select(validW, prevClip.w, float(1)));
+          const prevUv = vec2(prevNdc.x.mul(0.5).add(0.5), float(0.5).sub(prevNdc.y.mul(0.5)));
+          const inBounds = validW
+            .and(prevUv.x.greaterThanEqual(0)).and(prevUv.x.lessThanEqual(1))
+            .and(prevUv.y.greaterThanEqual(0)).and(prevUv.y.lessThanEqual(1));
+          historySample.assign(this.previous.sample(prevUv.clamp(vec2(0), vec2(1))));
+          sampleWeight.assign(select(inBounds, this.weight, float(0)));
+        });
+        const clamped = historySample.clamp(lo, hi);
+        resolved.assign(mix(current, clamped, sampleWeight));
       });
       return resolved;
     })().context(effectBuilder.getSharedContext());
@@ -100,13 +149,24 @@ export class TemporalVolumeNode extends THREE.TempNode<'vec4'> {
     if (this.blend === 0 || this.reducedMotion) {
       this.history.reset();
       this.weight.value = 0;
+      this.reprojectActive.value = 0;
       this.output.value = source;
       return; // Rollback has no resolve draw or history copy.
     }
     const { width, height } = source.image as { width: number; height: number };
     this.camera.updateWorldMatrix(true, false);
     this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
-    this.weight.value = this.history.update(this.viewProjection.elements, width, height, this.time, this.blend, this.reducedMotion);
+    const step = this.history.updateWithReprojection(this.viewProjection.elements, width, height, this.time, this.blend, this.reducedMotion);
+    this.weight.value = step.weight;
+    if (step.reproject) {
+      this.invMatrix.copy(this.viewProjection).invert();
+      this.invViewProjection.value.copy(this.invMatrix);
+      this.prevViewProjection.value.fromArray(this.history.previousViewProjection);
+      this.reprojectActive.value = 1;
+    } else {
+      this.reprojectActive.value = 0;
+    }
+    this.history.commitViewProjection(this.viewProjection.elements);
     for (const target of this.targets) target.setSize(width, height);
     this.size.value.set(width, height);
     const write = this.targets[this.writeIndex];

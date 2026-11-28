@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
+import { SCENE_RENDER_NEUTRAL, createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
 import { framingOffset, parametersFromScene, readStudioScene, sceneWithParameter } from '../src/app/sceneState.ts';
 import { PARAMETERS } from '../src/app/parameters.ts';
 import { cameraPosesEqual, watchSceneCamera } from '../src/app/sceneCamera.ts';
@@ -33,8 +33,8 @@ test('Expert edits preserve explicit document values independently of adaptive r
   const original = createSceneDocument('bois', 'M');
   const descriptor = PARAMETERS.find((p) => p.section === 'render' && p.key === 'renderScale');
   const next = sceneWithParameter(original, descriptor, 0.9);
-  // C75/C76: a new scene carries the recipe's new render keys explicitly; nothing else.
-  const recipeKeys = { fireGlow: 0.25, fireGlowRadius: 14, edgeFade: 1, edgeFadeCells: 10, sharpen: 1 };
+  // C75/C76 + scaling keys: a new scene carries the recipe's TSL-only render keys explicitly; nothing else.
+  const recipeKeys = { ...SCENE_RENDER_NEUTRAL, fireGlow: 0.25, fireGlowRadius: 14, edgeFade: 1, edgeFadeCells: 10, sharpen: 1 };
   assert.deepEqual(original.render, recipeKeys);
   assert.deepEqual(next.render, { renderScale: 0.9, ...recipeKeys });
   assert.equal(parametersFromScene(next)['render.renderScale'], 0.9);
@@ -43,7 +43,7 @@ test('Expert edits preserve explicit document values independently of adaptive r
 });
 
 test('C75/C76: studio admission reads an old scene neutral, a new scene with the recipe, a saved scene identically', () => {
-  const neutral = { fireGlow: 0, fireGlowRadius: 14, edgeFade: 0, edgeFadeCells: 10, sharpen: 0 };
+  const neutral = { ...SCENE_RENDER_NEUTRAL };
   // Autosave and link written before C75 (render {}): the new keys are neutral, the recipe's others stay.
   const old = JSON.stringify({ version: 1, preset: 'bois', tier: 'M', combustion: {}, flow: { drag: 0.4 }, render: {}, camera: createSceneDocument('bois').camera });
   const fromAutosave = readStudioScene(base, { getItem: () => old }).document;

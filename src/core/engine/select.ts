@@ -1,5 +1,5 @@
 /** Query wins; the development preference is deliberately outside scene v1. */
-export type EngineId = 'tsl' | 'wasm';
+export type EngineId = 'tsl' | 'wasm' | 'approx';
 export const ENGINE_PREFERENCE = 'flame-core:engine';
 
 /** C52: recipes with combustible solids exist in TSL only (no WGSL port yet); C62 score, C66 first-person view, C68 spell arena. */
@@ -32,9 +32,17 @@ export function selectEngine(search: string, development = false, preference?: (
 
 function requestedEngine(search: string, development: boolean, preference?: () => string | null): EngineId {
   const query = new URLSearchParams(search).get('engine');
-  if (query !== null) return query === 'wasm' ? 'wasm' : 'tsl';
+  if (query !== null) {
+    if (query === 'wasm') return 'wasm';
+    if (query === 'approx') return 'approx';
+    return 'tsl';
+  }
   if (development) {
-    try { if (preference?.() === 'wasm') return 'wasm'; } catch { /* Private storage: TSL default. */ }
+    try {
+      const saved = preference?.();
+      if (saved === 'wasm') return 'wasm';
+      if (saved === 'approx') return 'approx';
+    } catch { /* Private storage: TSL default. */ }
   }
   return 'tsl';
 }

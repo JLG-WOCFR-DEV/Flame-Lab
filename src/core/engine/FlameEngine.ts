@@ -12,6 +12,7 @@ import type { CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
 import type { CarriedState, FirstPersonParams, ToolId } from '../tools.ts';
 import type { QualityState } from '../quality.ts';
+import type { RenderProfileId } from '../renderProfiles.ts';
 import type { SpellAim, SpellId } from '../spells/grimoire.ts';
 import type { SpellBookState, SpellCastResult } from '../spells/book.ts';
 
@@ -19,6 +20,7 @@ export interface FlameCoreOptions {
   canvas: HTMLCanvasElement;
   tier?: GridTier;
   preset?: PresetId;
+  renderProfile?: RenderProfileId;
   maxPixelRatio?: number;
   onDeviceLost?: (message: string) => void;
   /** Cancels initialization too; partially created resources are released. */
@@ -162,6 +164,9 @@ export interface FlameEngine {
    * point, world). A refusal carries a French message; absent on wasm.
    */
   castSpell?(id: SpellId, aim: SpellAim): SpellCastResult;
+  /** Hot-swappable hardware render profile (fluid / balanced / detailed / ultra / approx). */
+  readonly renderProfile?: RenderProfileId;
+  setRenderProfile?(profile: RenderProfileId): void;
   /**
    * C79: suspend the interactive loop, export frames, then restore it (also on
    * abort or error). Simulated time has advanced afterwards. Absent on wasm.

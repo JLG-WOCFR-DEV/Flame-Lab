@@ -15,9 +15,14 @@ import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
 import { snapshotProps } from '../src/core/wasm/props.ts';
 import { BUCHE } from '../src/core/props/buche.ts';
 import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, selectEngine } from '../src/core/engine/select.ts';
+import { ApproxFlameEngine, approxFlameRgb, nextApproxRandom } from '../src/core/approx/ApproxFlameEngine.ts';
+import { RENDER_PROFILES, RENDER_PROFILE_IDS, lowerRenderProfile, resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
 import { PRESETS } from '../src/core/presets.ts';
 
 assert.equal(selectEngine(''), 'tsl'); assert.equal(selectEngine('?engine=wasm'), 'wasm');
+assert.equal(selectEngine('?engine=approx'), 'approx');
+assert.equal(selectEngine('', true, () => 'approx'), 'approx');
+assert.equal(selectEngine('', false, () => 'approx'), 'tsl');
 assert.equal(selectEngine('?engine=unknown', true, ()=>'wasm'), 'tsl');
 assert.equal(selectEngine('', false, ()=>'wasm'), 'tsl'); assert.equal(selectEngine('', true, ()=>'wasm'), 'wasm');
 assert.equal(selectEngine('', true, ()=>{throw Error('private storage');}), 'tsl');
@@ -154,7 +159,50 @@ try {
   mesh.visible=false;assert.deepEqual(snapshotProps([parent]),[]);mesh.visible=true;
   mesh.geometry.attributes.position.setX(0,NaN);assert.throws(()=>snapshotProps([parent]),/non finie/);
   mesh.geometry.dispose();mesh.material.dispose();
-  console.log('core-engine: PASS — selection, shared public CPU contract, light equivalence, seed/pause/reset, cancellation and ownership. No GPU qualification.');
+  // Render profiles & zero-WebGPU ApproxFlameEngine contract.
+  assert.deepEqual(RENDER_PROFILE_IDS, ['approx', 'fluid', 'balanced', 'detailed', 'ultra']);
+  assert.equal(lowerRenderProfile('ultra'), 'detailed');
+  assert.equal(lowerRenderProfile('approx'), null);
+  const balancedPatch = resolveProfileRenderPatch('balanced', DEFAULT_RENDER);
+  assert.equal(balancedPatch.detailOctaves, 1); assert.equal(balancedPatch.multiScatter, 0); assert.equal(balancedPatch.lightUpdateStride, 1);
+  const fluidPatch = resolveProfileRenderPatch('fluid', DEFAULT_RENDER);
+  assert.equal(fluidPatch.detailOctaves, 0); assert.equal(fluidPatch.lightUpdateStride, 2); assert.equal(fluidPatch.renderScale, 0.45);
+  const ultraPatch = resolveProfileRenderPatch('ultra', DEFAULT_RENDER);
+  assert.equal(ultraPatch.detailOctaves, 2); assert.ok(ultraPatch.multiScatter > 0.5); assert.equal(ultraPatch.renderScale, 1); assert.equal(ultraPatch.raySteps, 192);
+  // Deterministic PRNG and blackbody sRGB mapping.
+  assert.deepEqual(nextApproxRandom(42), nextApproxRandom(42));
+  const rgb = approxFlameRgb(1.5, DEFAULT_RENDER);
+  assert.ok(rgb.every((c) => Number.isInteger(c) && c >= 0 && c <= 255) && rgb[0] >= rgb[1]);
+  // ApproxFlameEngine runs without navigator.gpu and satisfies the FlameEngine contract across orbit & first-person recipes.
+  const prevNav = navigator;
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
+  try {
+    const docStub = { addEventListener() {}, removeEventListener() {} };
+    const approxCanvas = {
+      clientWidth: 640, clientHeight: 480, width: 640, height: 480,
+      getContext: () => null, addEventListener() {}, removeEventListener() {},
+      setPointerCapture() {}, releasePointerCapture() {}, getRootNode: () => docStub,
+      ownerDocument: docStub, style: {},
+    };
+    const approx = await ApproxFlameEngine.create({ canvas: approxCanvas, preset: 'bois', tier: 'S' });
+    assert.equal(approx.engineId, 'approx');
+    assert.equal(approx.presetId, 'bois');
+    assert.equal(approx.gridTier, 'S');
+    assert.ok(approx.pickWorld(0, 0).every(Number.isFinite));
+    approx.setToolInput({ tool: 'eau', active: true, point: [0, 0.3, 0], cameraForward: [0, 0, -1] });
+    approx.setPaused(true); assert.equal(approx.isPaused, true);
+    approx.setPaused(false); assert.equal(approx.isPaused, false);
+    approx.setPreset('couloir'); assert.ok(approx.firstPerson !== null);
+    approx.setPreset('arene'); assert.equal(approx.firstPerson, null);
+    const spellRes = approx.castSpell('cercle', { origin: [0, 1.5, 3], point: [0, 0.4, 0] });
+    assert.equal(typeof spellRes.ok, 'boolean');
+    approx.resetSimulation();
+    approx.renderFrame();
+    approx.dispose(); approx.dispose();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
+  }
+  console.log('core-engine: PASS — selection, shared public CPU contract, light equivalence, render profiles, ApproxFlameEngine, seed/pause/reset, cancellation and ownership. No GPU qualification.');
 } finally {
   for(const [key,descriptor] of globals) {if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];}
 }

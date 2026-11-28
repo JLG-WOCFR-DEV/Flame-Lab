@@ -20,7 +20,7 @@ import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
 import { getPreset, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
-import type { FlameRenderParams } from './render/flameShading.ts';
+import { DEFAULT_RENDER, type FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
 import type { FlowParams } from './sim/FlameSolver.ts';
 import { createShowSession, type ShowPosition, type ShowSession } from './show/session.ts';
@@ -32,6 +32,7 @@ import {
   createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
+import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
 import { fitBoxView, type ExportView } from './persistence/sheetFraming.ts';
 
 export const SIMULATION_DT = 1 / 60;
@@ -141,7 +142,16 @@ export class FlameCore implements FlameEngine {
   private metrics: MutableMetrics;
   private readonly resizeObserver: ResizeObserver;
   private readonly canvas: HTMLCanvasElement;
+  private readonly floorMesh: THREE.Mesh;
+  private readonly maxPixelRatioOption?: number;
+  private renderProfileId: RenderProfileId = 'balanced';
   private framingOffset = 0;
+  private pickRaycaster?: THREE.Raycaster;
+  private pickNdc?: THREE.Vector2;
+  private pickNormal?: THREE.Vector3;
+  private pickPlane?: THREE.Plane;
+  private pickHit?: THREE.Vector3;
+  private pickMax?: THREE.Vector3;
 
   static async create(options: FlameCoreOptions): Promise<FlameCore> {
     if (!('gpu' in navigator)) throw new Error('WebGPU indisponible dans ce navigateur.');
@@ -179,8 +189,11 @@ export class FlameCore implements FlameEngine {
     this.renderer = renderer;
     this.canvas = options.canvas;
     this.tier = options.tier ?? 'M';
+    this.maxPixelRatioOption = options.maxPixelRatio;
+    this.renderProfileId = options.renderProfile && isRenderProfileId(options.renderProfile) ? options.renderProfile : 'balanced';
     this.qualityState = createQualityState(this.tier);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, options.maxPixelRatio ?? 1.5));
+    const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialDprCap));
     // ACES keeps saturated fire oranges; AgX drifted them toward salmon.
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1;
@@ -200,6 +213,7 @@ export class FlameCore implements FlameEngine {
     );
     floor.rotation.x = -Math.PI / 2;
     floor.name = 'core/floor';
+    this.floorMesh = floor;
     this.scene.add(floor);
     this.scene.add(this.hemisphereLight);
     this.scene.add(this.keyLight);
@@ -386,8 +400,35 @@ export class FlameCore implements FlameEngine {
   get isRunning(): boolean { return this.running; }
   get isPaused(): boolean { return this.paused; }
   get gridTier(): GridTier { return this.tier; }
+  get renderProfile(): RenderProfileId { return this.renderProfileId; }
   get quality(): Readonly<QualityState> { return this.qualityState; }
   get solverForTools(): Pick<FlameSolver, 'bounds' | 'grid'> { return this.solver; }
+
+  /**
+   * Hot-swap hardware rendering profile (`fluid` / `balanced` / `detailed` /
+   * `ultra`) without rebuilding the grid or resetting the live simulation.
+   */
+  setRenderProfile(profile: RenderProfileId): void {
+    if (this.disposed) throw new Error('FlameCore détruit.');
+    if (!isRenderProfileId(profile)) throw new RangeError(`Profil de rendu inconnu : ${String(profile)}`);
+    this.renderProfileId = profile;
+    const spec = RENDER_PROFILES[profile];
+    const baseRender: FlameRenderParams = { ...DEFAULT_RENDER, ...this.preset.render };
+    const patch = resolveProfileRenderPatch(profile, baseRender);
+    this.solver.maccormack = spec.maccormack;
+    this.solver.pressureCycles = spec.pressureCycles;
+    this.volume.setBloomScale(spec.bloomScale);
+    this.volume.setParams(patch);
+    this.qualityState = createQualityState(this.tier, {
+      raySteps: this.volume.params.raySteps,
+      renderScale: this.volume.params.renderScale,
+      pressureCycles: spec.pressureCycles,
+    }, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+    const dprCap = this.maxPixelRatioOption !== undefined ? Math.min(this.maxPixelRatioOption, spec.maxPixelRatio) : spec.maxPixelRatio;
+    this.renderer.setPixelRatio?.(Math.min(window.devicePixelRatio || 1, dprCap));
+    this.resize?.();
+    this.applyQuality();
+  }
 
   /**
    * Replace the obstacle occupancy with an external mask (e.g. from
@@ -676,18 +717,19 @@ export class FlameCore implements FlameEngine {
    * tools. Returns null when the ray misses the domain.
    */
   pickWorld(ndcX: number, ndcY: number): Vec3 | null {
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
-    const normal = new THREE.Vector3();
+    const raycaster = (this.pickRaycaster ??= new THREE.Raycaster());
+    const ndc = (this.pickNdc ??= new THREE.Vector2()).set(ndcX, ndcY);
+    raycaster.setFromCamera(ndc, this.camera);
+    const normal = (this.pickNormal ??= new THREE.Vector3());
     this.camera.getWorldDirection(normal);
     normal.y = 0;
     if (normal.lengthSq() < 1e-8) normal.set(0, 0, -1);
     normal.normalize();
-    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, this.controls.target);
-    const hit = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    const plane = (this.pickPlane ??= new THREE.Plane()).setFromNormalAndCoplanarPoint(normal, this.controls.target);
+    const hit = raycaster.ray.intersectPlane(plane, (this.pickHit ??= new THREE.Vector3()));
     if (!hit) return null;
     const { min, size } = this.solver.bounds;
-    const max = min.clone().add(size);
+    const max = (this.pickMax ??= new THREE.Vector3()).copy(min).add(size);
     hit.clamp(min, max);
     return [hit.x, hit.y, hit.z];
   }
@@ -736,10 +778,20 @@ export class FlameCore implements FlameEngine {
       params: preset.render,
       ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
+    if (this.floorMesh) this.bindFloorShadow();
+    if (this.renderProfileId && this.renderProfileId !== 'balanced') {
+      const spec = RENDER_PROFILES[this.renderProfileId];
+      const baseRender: FlameRenderParams = { ...DEFAULT_RENDER, ...preset.render };
+      this.solver.maccormack = spec.maccormack;
+      this.solver.pressureCycles = spec.pressureCycles;
+      this.volume.setBloomScale(spec.bloomScale);
+      this.volume.setParams(resolveProfileRenderPatch(this.renderProfileId, baseRender));
+    }
+    const profileBounds = this.renderProfileId !== 'balanced' ? { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 } : undefined;
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1,
-    });
+    }, profileBounds);
     this.applyQuality();
     this.toolBrushes = [];
     this.toolSession = createToolSession();
@@ -961,6 +1013,24 @@ export class FlameCore implements FlameEngine {
         for (const solid of group.debris) this.propGroup.add(createPropMesh(solid, color, 0, undefined, logMaterial(color, { kind: 'debris', index, group })));
       });
     }
+  }
+
+  /**
+   * Wire volumetric smoke shadow from the half-resolution light volume onto the
+   * studio floor (mirror: floorShadowFactor). Neutral at floorShadow = 0.
+   */
+  private bindFloorShadow(): void {
+    const material = this.floorMesh.material as THREE.MeshStandardNodeMaterial;
+    const { min, size } = this.solver.bounds;
+    const base = vec3(0x1d / 255, 0x1a / 255, 0x18 / 255);
+    const uvw = positionWorld.sub(vec3(min.x, min.y, min.z)).div(vec3(size.x, size.y, size.z));
+    const inside = uvw.x.greaterThanEqual(0).and(uvw.x.lessThanEqual(1))
+      .and(uvw.z.greaterThanEqual(0)).and(uvw.z.lessThanEqual(1));
+    const sampleUvw = vec3(uvw.x.clamp(0, 1), float(0.02), uvw.z.clamp(0, 1));
+    const lightT = texture3D(this.volume.lightVolumeTexture, sampleUvw, 0).r.clamp(0, 1);
+    const shadow = select(inside, float(1).sub(this.volume.floorShadowUniform.clamp(0, 1).mul(float(1).sub(lightT))), float(1));
+    material.colorNode = base.mul(shadow);
+    material.needsUpdate = true;
   }
 
   private updateKeyLight(): void {

@@ -67,8 +67,11 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
-import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX, FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, fireGlowTint,
-  SHARPEN_MAX_BOOST, type FlameRenderParams } from './flameShading.ts';
+import {
+  DEFAULT_RENDER, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_WEIGHT, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX,
+  FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, MULTI_SCATTER_BACK_FACTOR, MULTI_SCATTER_BACK_WEIGHT,
+  MULTI_SCATTER_OCTAVE_EXP, MULTI_SCATTER_OCTAVE_GAIN, SHARPEN_MAX_BOOST, fireGlowTint, type FlameRenderParams,
+} from './flameShading.ts';
 import { unpadRows } from '../persistence/flipbook.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
@@ -120,7 +123,7 @@ const EXPORT_FORWARD = new THREE.Vector3();
 const EXPORT_LAYERS = new THREE.Layers();
 EXPORT_LAYERS.disableAll();
 
-type UniformKey = Exclude<keyof FlameRenderParams, 'raySteps' | 'lightSteps' | 'renderScale' | 'temporalBlend' | 'bloomStrength' | 'bloomRadius' | 'bloomThreshold'>;
+type UniformKey = Exclude<keyof FlameRenderParams, 'raySteps' | 'lightSteps' | 'renderScale' | 'temporalBlend' | 'bloomStrength' | 'bloomRadius' | 'bloomThreshold' | 'lightUpdateStride'>;
 
 export class FlameVolumeRenderer {
   readonly pipeline: THREE.RenderPipeline;
@@ -175,6 +178,9 @@ export class FlameVolumeRenderer {
    */
   private readonly exportSized: { pass: THREE.PassNode; setSize: (width: number, height: number) => void; ordinary: [number, number] | null }[] = [];
   private frame = 0;
+  private lightFrame = 0;
+  private lightDirty = true;
+  private readonly tmpLightDir = new THREE.Vector3();
   private disposed = false;
   /** Reduced motion: keep the raymarch jitter pattern fixed (frame 0). */
   jitterFrozen = false;
@@ -220,7 +226,7 @@ export class FlameVolumeRenderer {
     const scalarUniforms = {} as Record<UniformKey, Node>;
     for (const key of Object.keys(p) as (keyof FlameRenderParams)[]) {
       const value = p[key];
-      if (key === 'raySteps' || key === 'lightSteps' || key === 'renderScale' || key === 'temporalBlend' || key.startsWith('bloom')) continue;
+      if (key === 'raySteps' || key === 'lightSteps' || key === 'renderScale' || key === 'temporalBlend' || key === 'lightUpdateStride' || key.startsWith('bloom')) continue;
       scalarUniforms[key as UniformKey] = Array.isArray(value) ? uniform(new THREE.Vector3(...value)) : uniform(value as number);
     }
     this.u = {
@@ -274,6 +280,7 @@ export class FlameVolumeRenderer {
     // Explicit look edits invalidate history; governor no-op patches do not.
     if ((Object.keys(patch) as (keyof FlameRenderParams)[]).some((key) => patch[key] !== this.params[key])) {
       this.temporalPass.resetHistory();
+      this.lightDirty = true;
     }
     this.params = { ...this.params, ...patch };
     if (patch.renderScale !== undefined) this.volumePass.setResolutionScale(this.params.renderScale);
@@ -292,6 +299,17 @@ export class FlameVolumeRenderer {
     this.applyBloom();
   }
 
+  /** Adjust bloom pass resolution scale at runtime (e.g., 0.35 on fluid, 0.75 on ultra). */
+  setBloomScale(scale: number): void {
+    if (!this.bloomPass || !Number.isFinite(scale)) return;
+    this.bloomPass.setResolutionScale(Math.min(1, Math.max(0.25, scale)));
+  }
+
+  /** Half-resolution light volume (R = key transmittance), exposed for studio floor shadow. */
+  get lightVolumeTexture(): THREE.Storage3DTexture { return this.lightVolume; }
+  /** Uniform controlling volumetric smoke shadow strength on the floor (0 = off). */
+  get floorShadowUniform(): Node { return this.u.floorShadow; }
+
   /** Light-volume compute pass, exposed for pipeline warm-up. */
   get lightComputePass(): Node {
     return this.lightPass;
@@ -303,6 +321,8 @@ export class FlameVolumeRenderer {
    */
   resetSequence(): void {
     this.frame = 0;
+    this.lightFrame = 0;
+    this.lightDirty = true;
     this.temporalPass.resetHistory();
   }
 
@@ -311,7 +331,7 @@ export class FlameVolumeRenderer {
     if (this.disposed) return;
     this.syncFrame(time, this.jitterFrozen ? 0 : this.frame++ % 4096);
     this.temporalPass.prepare(time, this.params.temporalBlend, this.jitterFrozen);
-    this.computeFields();
+    this.computeFields(false);
     this.pipeline.render();
   }
 
@@ -324,8 +344,8 @@ export class FlameVolumeRenderer {
       if (Array.isArray(value)) node.value.set(value[0], value[1], value[2]);
       else node.value = value;
     }
-    const light = new THREE.Vector3(...p.lightDirection).normalize();
-    this.u.lightDirection.value.copy(light);
+    this.tmpLightDir.set(p.lightDirection[0], p.lightDirection[1], p.lightDirection[2]).normalize();
+    this.u.lightDirection.value.copy(this.tmpLightDir);
     this.u.raySteps.value = Math.max(8, Math.round(p.raySteps));
     this.u.frame.value = jitter;
     this.u.time.value = time;
@@ -336,16 +356,23 @@ export class FlameVolumeRenderer {
     }
     // The fixed 3×3×3 halo cannot cover larger displacement. Fall back to
     // the original march (and no occupancy dispatches) for those look edits.
-    this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(p.detailAmplitude) ? 1 : 0;
+    const detailReach = p.detailOctaves === 0 ? 0 : p.detailOctaves >= 2 ? p.detailAmplitude * (1 + DETAIL_OCTAVE2_WEIGHT) : p.detailAmplitude;
+    this.u.emptySpaceSkip.value = p.emptySpaceSkip === 1 && skipSupportsDetail(detailReach) ? 1 : 0;
     this.camera.getWorldDirection(this.u.cameraForward.value);
   }
 
-  private computeFields(): void {
+  private computeFields(forceLight = true): void {
     if (this.u.emptySpaceSkip.value === 1) {
       this.renderer.compute(this.occupancyPass);
       this.renderer.compute(this.dilationPass);
     }
-    this.renderer.compute(this.lightPass);
+    const stride = Math.max(1, Math.round(this.params.lightUpdateStride));
+    const shouldComputeLight = forceLight || this.lightDirty || stride <= 1 || this.lightFrame % stride === 0;
+    this.lightFrame += 1;
+    if (shouldComputeLight) {
+      this.lightDirty = false;
+      this.renderer.compute(this.lightPass);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -720,13 +747,24 @@ export class FlameVolumeRenderer {
       const cosTheta = dot(direction, u.lightDirection);
       const g = u.anisotropy;
       const phase = float(1).sub(g.mul(g)).div(pow(float(1).add(g.mul(g)).sub(g.mul(2).mul(cosTheta)), 1.5).mul(4 * Math.PI));
+      const gBack = g.mul(MULTI_SCATTER_BACK_FACTOR);
+      const backPhase = float(1).sub(gBack.mul(gBack)).div(pow(float(1).add(gBack.mul(gBack)).sub(gBack.mul(2).mul(cosTheta)), 1.5).mul(4 * Math.PI));
+      const dualPhase = mix(phase, backPhase, MULTI_SCATTER_BACK_WEIGHT);
       const cellUvw = vec3(solver.grid.cellSize).div(u.boxSize);
 
       const shadeStep = () => {
         const position = origin.add(direction.mul(t));
         const uvw = position.sub(u.boxMin).div(u.boxSize);
-        const detail = texture3D(solver.noise, position.mul(u.detailScale).add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)), 0).xyz.sub(0.5);
-        const warped = uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude));
+        const warped = uvw.toVar();
+        If(u.detailOctaves.greaterThan(0.5), () => {
+          const detailCoord = position.mul(u.detailScale).add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0));
+          const detail = texture3D(solver.noise, detailCoord, 0).xyz.sub(0.5).toVar();
+          If(u.detailOctaves.greaterThan(1.5), () => {
+            const hiCoord = detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(0.37, 0.19, 0.73));
+            detail.addAssign(texture3D(solver.noise, hiCoord, 0).xyz.sub(0.5).mul(DETAIL_OCTAVE2_WEIGHT));
+          });
+          warped.assign(uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude)));
+        });
         const s = texture3D(solver.scalars, warped, 0);
         const heat = s.y.toVar();
         const soot = s.z.max(0).toVar();
@@ -755,7 +793,12 @@ export class FlameVolumeRenderer {
         const blue = u.blueColor.mul(u.blueStrength.mul(reaction).mul(float(1).sub(smoothstep(0, u.blueSootCut, soot))));
         const light = texture3D(this.lightVolume, uvw, 0);
         const lightT = light.r;
-        const scatter = u.lightColor.mul(lightT.mul(phase)).add(u.ambientColor).mul(sigmaT.mul(u.smokeAlbedo));
+        const scatterWeight = lightT.mul(phase).toVar();
+        If(u.multiScatter.greaterThan(0), () => {
+          const octaveT = pow(lightT.max(0), MULTI_SCATTER_OCTAVE_EXP);
+          scatterWeight.addAssign(u.multiScatter.mul(MULTI_SCATTER_OCTAVE_GAIN).mul(octaveT).mul(dualPhase));
+        });
+        const scatter = u.lightColor.mul(scatterWeight).add(u.ambientColor).mul(sigmaT.mul(u.smokeAlbedo));
         const source = chroma.mul(intensity).add(blue).add(scatter).toVar();
         // C75: fire glow scattered by cool smoke, not by the emitting flame body (mirror: fireGlowSource).
         // Gain 0 leaves the source untouched.

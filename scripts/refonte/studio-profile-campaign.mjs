@@ -1,4 +1,4 @@
-// Visible Chrome, normal studio entry point, fixed grid and adaptive rendering (C21 sampler).
+// Headless Chrome by default (FLAME_HEADED=1 for a window), normal studio entry point, fixed grid and adaptive rendering (C21 sampler).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -17,10 +17,12 @@ const report = { commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 
 const release = await acquireCampaignLock('Profils du studio');
 let browser;
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: false, args: [
+  browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADED !== '1', // C83: no window unless FLAME_HEADED=1 is asked
+    args: [
     '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900',
   ] });
   report.browser = browser.version();
+  report.headless = process.env.FLAME_HEADED !== '1';
   for (const preset of ['bois', 'brasier']) for (const profile of RENDER_PROFILE_IDS) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
     try {

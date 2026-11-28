@@ -32,9 +32,19 @@ import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
   createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
-import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from './quality.ts';
+import { createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityBounds, type QualityState } from './quality.ts';
 import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
 import { fitBoxView, type ExportView } from './persistence/sheetFraming.ts';
+
+/**
+ * C82: governor bounds of the non-default profiles. Équilibré keeps the default bounds
+ * (floor 0.5 / 48 steps). C83 third review: shared by a load and a hot profile swap, so a
+ * return to Équilibré gets the same floor as loading it directly.
+ */
+const PROFILE_QUALITY_BOUNDS: QualityBounds = Object.freeze({ minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+function profileQualityBounds(profile: RenderProfileId): QualityBounds | undefined {
+  return profile === 'balanced' ? undefined : PROFILE_QUALITY_BOUNDS;
+}
 
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
@@ -427,7 +437,8 @@ export class FlameCore implements FlameEngine {
       raySteps: this.volume.params.raySteps,
       renderScale: this.volume.params.renderScale,
       pressureCycles: spec.pressureCycles,
-    }, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+      detailOctaves: this.volume.params.detailOctaves,
+    }, profileQualityBounds(profile));
     const dprCap = this.maxPixelRatioOption !== undefined ? Math.min(this.maxPixelRatioOption, spec.maxPixelRatio) : spec.maxPixelRatio;
     this.renderer.setPixelRatio?.(Math.min(window.devicePixelRatio || 1, dprCap));
     this.resize?.();
@@ -489,6 +500,8 @@ export class FlameCore implements FlameEngine {
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     this.solver.reset();
+    // C83: a reset re-arms the second-octave retries of the governor (guarded: CPU harnesses).
+    if (this.qualityState) this.qualityState = rearmQualityRetries(this.qualityState);
     // C72: same jitter sequence after every reset (guarded: CPU harnesses have no renderer).
     this.volume?.resetSequence?.();
     this.embers?.reset();
@@ -688,12 +701,18 @@ export class FlameCore implements FlameEngine {
 
   setRenderParams(patch: Partial<FlameRenderParams>): void {
     this.volume.setParams(patch);
+    // C83: a new step or scale ceiling restarts the governor from it, within the profile
+    // bounds; an octave-only patch moves the octave ceiling and keeps the governed values.
     if (patch.raySteps !== undefined || patch.renderScale !== undefined) {
       this.qualityState = createQualityState(this.tier, {
         ...this.qualityState.ceiling,
         raySteps: patch.raySteps ?? this.qualityState.ceiling.raySteps,
         renderScale: patch.renderScale ?? this.qualityState.ceiling.renderScale,
-      });
+        detailOctaves: patch.detailOctaves ?? this.qualityState.ceiling.detailOctaves,
+      }, this.qualityState.bounds);
+      this.applyQuality();
+    } else if (patch.detailOctaves !== undefined) {
+      this.qualityState = withOctaveCeiling(this.qualityState, patch.detailOctaves);
       this.applyQuality();
     }
     if (patch.lightDirection) this.updateKeyLight();
@@ -810,11 +829,10 @@ export class FlameCore implements FlameEngine {
       this.volume.setBloomScale(spec.bloomScale);
       this.volume.setParams(resolveProfileRenderPatch(this.renderProfileId, baseRender));
     }
-    const profileBounds = this.renderProfileId !== 'balanced' ? { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 } : undefined;
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
-      pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1,
-    }, profileBounds);
+      pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,
+    }, profileQualityBounds(this.renderProfileId));
     this.applyQuality();
     this.toolBrushes = [];
     this.toolSession = createToolSession();
@@ -1093,7 +1111,8 @@ export class FlameCore implements FlameEngine {
     this.qualityState = updateQuality(previousQuality, this.frameIntervals);
     if (previousQuality.raySteps !== this.qualityState.raySteps
       || previousQuality.renderScale !== this.qualityState.renderScale
-      || previousQuality.pressureCycles !== this.qualityState.pressureCycles) this.applyQuality();
+      || previousQuality.pressureCycles !== this.qualityState.pressureCycles
+      || previousQuality.detailOctaves !== this.qualityState.detailOctaves) this.applyQuality();
     // A paused frame still renders and feeds the governor, but accumulates
     // no simulation debt and never advances the solver or tool session.
     this.accumulator = this.paused ? 0 : this.accumulator + interval;
@@ -1135,8 +1154,9 @@ export class FlameCore implements FlameEngine {
   }
 
   private applyQuality(): void {
-    const { raySteps, renderScale, pressureCycles } = this.qualityState;
-    this.volume.setParams({ raySteps, renderScale });
+    const { raySteps, renderScale, pressureCycles, detailOctaves } = this.qualityState;
+    // C83: detailOctaves is governed too (Ultra drops its second octave before any pixel).
+    this.volume.setParams({ raySteps, renderScale, detailOctaves });
     this.solver.pressureCycles = pressureCycles;
   }
 

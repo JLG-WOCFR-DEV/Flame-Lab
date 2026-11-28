@@ -28,14 +28,18 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
   if (query.get('trace') !== '1') throw new Error('Diagnostic réservé à trace=1.');
   if (core.engineId !== 'tsl' && core.engineId !== 'wasm') throw new Error('Moteur du banc non identifié.');
   const seams = core as unknown as BenchSeams, canvas = seams.canvas;
-  const raySteps = number(query, 'traceRaySteps', core.renderParams.raySteps, 48, 128);
+  const freeze = query.get('traceFreeze') === '1';
+  // C83: up to 256 steps (old Ultra marched 192). Beyond 128 only the held budget of
+  // traceFreeze=1 is honoured: the governor otherwise caps the march at 128 steps.
+  const raySteps = number(query, 'traceRaySteps', core.renderParams.raySteps, 48, 256);
+  if (raySteps > 128 && !freeze) throw new RangeError('traceRaySteps au-delà de 128 exige traceFreeze=1.');
   const renderScale = number(query, 'traceRenderScale', core.renderParams.renderScale, 0.5, 1);
   const maxSubsteps = number(query, 'traceMaxSubsteps', 2, 1, 2);
   const dpr = number(query, 'traceDpr', Math.min(window.devicePixelRatio || 1, 1.5), 0.5, 2);
   const width = number(query, 'traceWidth', canvas.clientWidth, 320, 2560);
   const height = number(query, 'traceHeight', canvas.clientHeight, 240, 1440);
   if (![raySteps, maxSubsteps, width, height].every(Number.isInteger)) throw new RangeError('Budgets et dimensions entiers requis.');
-  const freeze = query.get('traceFreeze') === '1', bloomOff = query.get('traceBloom') === '0', paused = query.get('tracePause') === '1';
+  const bloomOff = query.get('traceBloom') === '0', paused = query.get('tracePause') === '1';
   const gpuRequested = query.get('traceGpu') !== '0';
   const diagnostics: EngineDiagnostics = core.diagnostics ?? installTslDiagnostics(core as FlameCore);
   // C56: wasm submission boundaries only; absent means the unchanged default.
@@ -65,10 +69,18 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
   core.camera.aspect = width / height;
   core.setFramingOffset(0);
   if (freeze) {
-    const held: QualitySettings = { raySteps, renderScale, pressureCycles: core.quality.pressureCycles, maxSubsteps: maxSubsteps as 1 | 2 };
-    let state = { ...core.quality, ...held, ceiling: held };
+    const held: Omit<QualitySettings, 'detailOctaves'> = { raySteps, renderScale, pressureCycles: core.quality.pressureCycles, maxSubsteps: maxSubsteps as 1 | 2 };
+    // C83: detail octaves are held at the requested ceiling (a look patch), never governed.
+    const hold = (next: QualityState): QualityState => {
+      const detailOctaves = next.ceiling?.detailOctaves ?? next.detailOctaves;
+      return { ...next, ...held, detailOctaves, ceiling: { ...held, detailOctaves } };
+    };
+    let state = hold(core.quality);
     Object.defineProperty(core, 'qualityState', { configurable: true, enumerable: true, get: () => state,
-      set: (next: QualityState) => { state = { ...next, ...held, ceiling: held }; } });
+      set: (next: QualityState) => { state = hold(next); } });
+    // C83: setRenderParams() rebuilds the governor within its current bounds (128 steps at most
+    // for Équilibré); once held, the same call keeps the requested budget (192 for Ultra).
+    if (raySteps > 128) core.setRenderParams({ raySteps, renderScale });
   }
   const unsubscribe = core.onMetrics(m => { metadata = { substeps: m.substeps, simulationTime: m.simulationTime }; });
   seams.frame = function (rafMs) {
@@ -92,7 +104,7 @@ export function installBenchTrace(core: FlameEngine, query: URLSearchParams): Be
   return {
     get conditions() { return { method: 'flame-core-window-gpu-trace-v2', engine: core.engineId, intervalMs: 0, maxFrames: TRACE_MAX_FRAMES,
       gpuRequested, gpuSupported: diagnostics.supported, gpuUnavailableReason: diagnostics.supported ? null : 'timestamp-query absent',
-      freeze, raySteps, renderScale, maxSubsteps, pressureCycles: core.quality.pressureCycles, dpr, width, height,
+      freeze, raySteps, effectiveRaySteps: core.quality.raySteps, renderScale, maxSubsteps, pressureCycles: core.quality.pressureCycles, dpr, width, height,
       framingOffset: 0, camera: core.getCameraPose(), simulationDt: 1 / 60, bloomOff, bloomPasses: 'complete', paused,
       ...(submitMode === null ? {} : { submitMode }),
       ...(restoredAt === null ? {} : { restoredField: { simulationTime: restoredAt } }),

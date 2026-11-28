@@ -6,7 +6,7 @@
  *
  *   node scripts/recipes/look.mjs <spec.json> --out <new-dir> [--port 5401]
  *
- * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, renderById?, scale?, steps?, combustion?, combustionById? }],
+ * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, renderById?, scale?, steps?, lightSteps?, bloomScale?, combustion?, combustionById? }],
  *         settle?, frames?, rounds?, tier?, reducedMotion?, drive?: { <id>: { camera?, tool?, view?, pilot? } } }
  *   images   one PNG per recipe × instant × variant, after `settle` frames on the held field.
  *   cost     GPU time per section (timestamp queries) per variant, held field, `frames` images,
@@ -14,6 +14,9 @@
  *   sequence `frames` consecutive images of the running simulation per variant, from each instant.
  * `scale` / `steps` are bench quality settings (one page load per distinct pair); `render` is a
  * FlameRenderParams patch applied on top of the recipe; `renderById[id]` adds a per-recipe patch.
+ * C83: `lightSteps` (light-pass rebuild) and `bloomScale` (bloom resolution) complete a profile's
+ * settings; absent, the recipe's light steps and the page's bloom scale are kept (16 and 0.5 in
+ * Équilibré), as before.
  * C81: `combustion` / `combustionById[id]` is a simulation patch applied before the first step;
  * variants with different simulation patches get their own page load and simulation, advanced to
  * the same simulated instants (pairs « avant / après » of a kernel change).
@@ -51,19 +54,25 @@ function url(port, id, tier, quality, mode) {
 }
 
 /** Page side: apply a render patch on top of the recipe look, then render `settle` held frames. */
-async function applyVariant({ render, settle }) {
+async function applyVariant({ render, settle, lightSteps, bloomScale }) {
   const core = window.__FLAME_CORE__;
   window.__LOOK_BASE__ ??= structuredClone({ ...core.renderParams });
   const base = window.__LOOK_BASE__;
-  // Quality keys are held by the bench (traceFreeze); never patch them here.
+  const bloom = core.volume.bloomPass;
+  window.__LOOK_BLOOM__ ??= bloom?.getResolutionScale?.() ?? null;
+  // Quality keys are held by the bench (traceFreeze); never patch them here. Light steps only
+  // through the explicit variant setting (C83), the recipe's otherwise.
   const { raySteps: _r, renderScale: _s, lightSteps: _l, ...look } = { ...base, ...render };
-  core.setRenderParams(look);
+  const steps = lightSteps ?? base.lightSteps;
+  core.setRenderParams(steps === core.renderParams.lightSteps ? look : { ...look, lightSteps: steps });
+  const scale = bloomScale ?? window.__LOOK_BLOOM__;
+  if (scale !== null && scale !== bloom?.getResolutionScale?.()) core.volume.setBloomScale(scale);
   for (let i = 0; i < settle; i += 1) {
     await new Promise((done) => requestAnimationFrame(done));
     core.renderFrame();
   }
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  return { ...core.renderParams };
+  return { ...core.renderParams, bloomScale: bloom?.getResolutionScale?.() ?? null };
 }
 
 /** Page side: `frames` paused frames of the live loop under GPU timestamps. */
@@ -119,9 +128,9 @@ async function main() {
       if (!healthy) await delay(500);
     }
     assert.ok(healthy, 'Serveur Portly non sain.');
-    browser = await chromium.launch({ channel: 'chrome', headless: false,
+    browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADED !== '1', // C83: no window unless FLAME_HEADED=1 is asked
       args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
-    report.browser = browser.version();
+    report.browser = browser.version(); report.headless = process.env.FLAME_HEADED !== '1';
     // One page load per recipe, per distinct bench quality and per distinct simulation patch.
     const simulationOf = (v, id) => ({ ...v.combustion, ...v.combustionById?.[id] });
     const keyOf = (v, id) => `${v.scale ?? QUALITY.renderScale}/${v.steps ?? QUALITY.raySteps}/${JSON.stringify(simulationOf(v, id))}/${v.fuelProfile !== false}`;
@@ -168,7 +177,7 @@ async function main() {
           assert.ok(Math.abs(time - metadata.simulationTime) < 1e-7 && metadata.visible, 'Arrêt simulé incorrect.');
           if (mode === 'images') {
             for (const variant of variants) {
-              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle });
+              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale });
               const file = `${id}/${fileTime(time)}s-${variant.label}.png`;
               const bytes = await page.screenshot({ path: join(out, file), animations: 'allow' });
               run.frames.push({ time, variant: variant.label, file, sha256: hash(bytes), params });
@@ -178,7 +187,7 @@ async function main() {
             const order = [];
             for (let round = 1; round <= rounds; round++) order.push(...(round % 2 ? variants : [...variants].reverse()).map((v) => ({ round, variant: v })));
             for (const { round, variant } of order) {
-              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle });
+              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale });
               const load = os.loadavg();
               const raw = await page.evaluate(measureVariant, { frames });
               assert.deepEqual(raw.errors, [], raw.errors.join('\n'));
@@ -196,7 +205,7 @@ async function main() {
             // not possible on a held field, so the sequence runs once per variant in spec order.
             assert.equal(variants.length, 1, 'Séquence : une variante par qualité et par passage.');
             const variant = variants[0];
-            const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle });
+            const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale });
             for (let frame = 1; frame <= frames; frame++) {
               const target = time + frame / 60;
               const step = await page.evaluate((t) => window.__RECIPES__.advance(t), target);

@@ -82,8 +82,9 @@
       },
       "cardCrop": [
         0.5,
-        0.5,
-        0.76
+        0.65,
+        1,
+        0.56
       ],
       "firstStep": 300,
       "lastStep": 506,
@@ -102,8 +103,8 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/bougie-card.webp",
-        "byteLength": 974,
-        "sha256": "3afcb5e2024d7236cf6bcb72d6791ac9ff24045329972eaac1b6446f4233cd0d",
+        "byteLength": 804,
+        "sha256": "ed6d2d6dc3a66e17fee975332efad54e931a0f4740e6e2cc8c92d26534750fad",
         "dimensions": [
           480,
           160
@@ -210,8 +211,9 @@
       },
       "cardCrop": [
         0.5,
-        0.65,
-        0.76
+        0.6,
+        1,
+        0.48
       ],
       "firstStep": 300,
       "lastStep": 506,
@@ -230,8 +232,8 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/torche-card.webp",
-        "byteLength": 1194,
-        "sha256": "5e6271c0941e9619aaf464497ed2cc50e08cd10e92c8bd368797a53a822cfe32",
+        "byteLength": 956,
+        "sha256": "b87224844e203300928ffe050744d3ef51e6812dd3e88232fe81a51b3b0e8743",
         "dimensions": [
           480,
           160
@@ -402,8 +404,9 @@
       },
       "cardCrop": [
         0.5,
-        0.63,
-        0.96
+        0.53,
+        1,
+        0.62
       ],
       "firstStep": 300,
       "lastStep": 506,
@@ -422,8 +425,8 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/fumee-card.webp",
-        "byteLength": 630,
-        "sha256": "f7067ebfb0268f91b516d481f802925e0d22488483c3907359ea52b651475584",
+        "byteLength": 574,
+        "sha256": "a36c71aa65825aa2cb241b41820f121386bebaf6d9cbdcc15c319253e011a279",
         "dimensions": [
           480,
           160
@@ -530,8 +533,9 @@
       },
       "cardCrop": [
         0.5,
-        0.58,
-        1
+        0.46,
+        1,
+        0.64
       ],
       "firstStep": 300,
       "lastStep": 506,
@@ -550,8 +554,8 @@
       "fps": 16,
       "card": {
         "src": "/effect-library/festival-card.webp",
-        "byteLength": 4138,
-        "sha256": "6e05e262fdccd8e1ce385a060153848b0549dbe842ca12abcc2d9dad88272eb7",
+        "byteLength": 3090,
+        "sha256": "29af5ce9be8ccd856699ad059fa073165396c46567a2ec7c96856a606db4144a",
         "dimensions": [
           480,
           160

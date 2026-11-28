@@ -25,6 +25,7 @@ assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535, 'Portly : por
 const out = resolve(root, values.out);
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 const commit = git('rev-parse', 'HEAD').toString().trim();
+// La comparaison choisit les illustrations de gauche. Le moteur est celui du checkout servi.
 const compareRef = values['compare-ref'] && git('rev-parse', '--verify', '--end-of-options', values['compare-ref'] + '^{commit}').toString().trim();
 assert.equal(git('status', '--porcelain', '--', 'src/core', 'src/app/scenes', 'public/scene-library').length, 0,
   'Commiter les sources de simulation, de rendu et de décors avant de les capturer.');
@@ -37,12 +38,12 @@ const blendFrames = 8;
 const cardSize = [480, 160];
 const simulationHz = 60;
 const chromeArgs = ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'];
-// Centre x/y et largeur, en fractions du rendu carré. Le recadrage de la
-// carte conserve le ratio 3:1 et la position de la caméra.
+// Centre x/y, largeur et hauteur facultative, en fractions du rendu carré.
+// Les recadrages plus hauts sont centrés dans la carte 3:1 avec des marges noires.
 const cardCrops = {
-  bougie: [0.5, 0.50, 0.76], bois: [0.5, 0.64, 0.90], torche: [0.5, 0.65, 0.76],
-  brasier: [0.5, 0.69, 1], lance: [0.43, 0.59, 0.85], fumee: [0.5, 0.63, 0.96],
-  cabane: [0.43, 0.63, 0.85], festival: [0.5, 0.58, 1], couloir: [0.5, 0.62, 1],
+  bougie: [0.5, 0.65, 1, 0.56], bois: [0.5, 0.64, 0.90], torche: [0.5, 0.60, 1, 0.48],
+  brasier: [0.5, 0.69, 1], lance: [0.43, 0.59, 0.85], fumee: [0.5, 0.53, 1, 0.62],
+  cabane: [0.43, 0.63, 0.85], festival: [0.5, 0.46, 1, 0.64], couloir: [0.5, 0.62, 1],
   arene: [0.5, 0.58, 1], 'scene-piece': [0.5, 0.56, 1], 'scene-bougie': [0.5, 0.49, 0.82],
 };
 const targets = [
@@ -126,12 +127,13 @@ async function capture(page, { id, label, preset, scene, cardCrop, warmupSeconds
         tile.drawImage(source, 0, 0, atlas.tileSize, atlas.tileSize);
         samples.push(tile.canvas);
         if (samples.length === blendFrames + atlas.frameCount / 2) {
-          const [x, y, widthFraction] = cardCrop;
+          const [x, y, widthFraction, heightFraction = widthFraction / 3] = cardCrop;
           const width = sourceSize * widthFraction;
-          const height = width * cardSize[1] / cardSize[0];
+          const height = sourceSize * heightFraction;
+          const cardWidth = Math.min(cardSize[0], cardSize[1] * width / height);
           card.imageSmoothingQuality = 'high';
           card.drawImage(source, sourceSize * x - width / 2, sourceSize * y - height / 2,
-            width, height, 0, 0, ...cardSize);
+            width, height, (cardSize[0] - cardWidth) / 2, 0, cardWidth, cardSize[1]);
         }
       }
       if (step % 8 === 0) {

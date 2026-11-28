@@ -50,6 +50,7 @@ export const QUALITY_CHANGE_INTERVAL_MS = 1000;
 const WINDOW_MS = 500;
 const MAX_SAMPLES = 512;
 const SLOW_MS = 1000 / 55;
+const BUDGET_MS = 1000 / 60;
 const FAST_MS = 1000 / 59;
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
@@ -88,7 +89,7 @@ function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
     if (maxSubsteps > 1) return { raySteps, renderScale, pressureCycles, maxSubsteps: 1 };
     if (pressureCycles > 1) return { raySteps, renderScale, pressureCycles: 1, maxSubsteps };
     if (renderScale > bounds.minRenderScale) {
-      return { raySteps, renderScale: Math.max(bounds.minRenderScale, Math.round((renderScale - 0.1) * 100) / 100), pressureCycles, maxSubsteps };
+      return { raySteps, renderScale: Math.max(bounds.minRenderScale, Math.round((renderScale - renderScaleDrop(state)) * 100) / 100), pressureCycles, maxSubsteps };
     }
     return { raySteps: Math.max(bounds.minRaySteps, raySteps - 16), renderScale, pressureCycles, maxSubsteps };
   }
@@ -96,6 +97,22 @@ function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
   if (renderScale < ceiling.renderScale) return { raySteps, renderScale: Math.min(ceiling.renderScale, Math.round((renderScale + 0.1) * 100) / 100), pressureCycles, maxSubsteps };
   if (pressureCycles < ceiling.pressureCycles) return { raySteps, renderScale, pressureCycles: ceiling.pressureCycles, maxSubsteps };
   return { raySteps, renderScale, pressureCycles, maxSubsteps: ceiling.maxSubsteps };
+}
+
+/**
+ * C83: render-scale step of one degradation. 0.1 near the budget, as before; under
+ * a heavy overload the pixel count is cut in proportion to it, the raymarch being
+ * roughly linear in pixels: scale · (1 − √(budget / mean)), rounded to 0.05 and
+ * bounded to [0.1, 0.3]. Same hysteresis and 1 Hz limit; recovery stays at +0.1.
+ */
+export const RENDER_SCALE_STEP = 0.1;
+export const RENDER_SCALE_MAX_STEP = 0.3;
+export function renderScaleDrop(state: Pick<QualityState, 'renderScale' | 'samples'>): number {
+  const span = state.samples.reduce((sum, value) => sum + value, 0);
+  const mean = state.samples.length ? span / state.samples.length : 0;
+  if (!(mean > SLOW_MS)) return RENDER_SCALE_STEP;
+  const proportional = Math.round(state.renderScale * (1 - Math.sqrt(BUDGET_MS / mean)) * 20) / 20;
+  return Math.min(RENDER_SCALE_MAX_STEP, Math.max(RENDER_SCALE_STEP, proportional));
 }
 
 /** Consume a series, or one interval per call; chunking has no effect. */

@@ -5,7 +5,7 @@ import { FlameCore } from '../src/core/FlameCore.ts';
 import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
-import { createQualityState, resetQualityTiming, updateQuality } from '../src/core/quality.ts';
+import { createQualityState, renderScaleDrop, resetQualityTiming, updateQuality, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { createToolSession } from '../src/core/tools.ts';
 
@@ -70,6 +70,28 @@ for (const tier of GRID_TIERS) {
   const recovered = updateQuality(state, series(1000 / 60, 60000));
   assert.deepEqual(settings(recovered), settings(initial), 'sustained headroom restores ceiling');
   assert.equal(recovered.suggestedTier, null);
+}
+
+// C83: the render-scale step follows the overload. Near the budget it stays 0.1; at a
+// mean of 2× the budget it cuts about 29 % of the scale, never more than 0.3, with the
+// same hysteresis and 1 Hz limit. Recovery still climbs by 0.1.
+{
+  assert.equal(renderScaleDrop({ renderScale: 1, samples: [] }), RENDER_SCALE_STEP);
+  assert.equal(renderScaleDrop({ renderScale: 1, samples: series(18.5, 500) }), RENDER_SCALE_STEP, 'neutral band');
+  assert.equal(renderScaleDrop({ renderScale: 1, samples: series(1000 / 30, 500) }), 0.3);
+  assert.equal(renderScaleDrop({ renderScale: 0.85, samples: series(25, 500) }), 0.15);
+  assert.equal(renderScaleDrop({ renderScale: 0.4, samples: series(1000 / 30, 500) }), RENDER_SCALE_STEP, 'never under one step');
+  assert.equal(renderScaleDrop({ renderScale: 1, samples: series(100, 500) }), RENDER_SCALE_MAX_STEP, 'bounded');
+  const heavy = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 1 });
+  let state = updateQuality(heavy, series(1000 / 30, 2600));
+  assert.equal(state.maxSubsteps, 1);
+  assert.equal(state.renderScale, 1, 'the double step still goes first');
+  state = updateQuality(state, series(1000 / 30, 2600));
+  assert.equal(state.renderScale, 0.7, 'one proportional step instead of three');
+  const mild = updateQuality(updateQuality(heavy, series(20, 2600)), series(20, 2600));
+  assert.equal(mild.renderScale, 0.9, 'a mild overload keeps the step of before');
+  const recovered = updateQuality(state, series(1000 / 60, 3100));
+  assert.equal(recovered.renderScale, 0.8, 'recovery climbs by 0.1');
 }
 
 // Invalid samples and background gaps break a trend instead of lowering quality.

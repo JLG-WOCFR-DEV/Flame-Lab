@@ -162,7 +162,7 @@ const context = {
   initialSlotRef: { current: undefined }, setCanRecoverDraft() {},
   paddleActive: false, paddleRequestRef: { current: null },
   setPaddleActive(value) { context.paddleActive = value; }, setPaddleChange() {}, setPaddleNotice() {},
-  documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { preset: 'bois' } },
+  documentRef: { current: createSceneDocument('bois', 'M') }, studioSceneRef: { current: { id: 'piece', preset: 'bois' } },
   decorRef: { current: null }, decorReadyRef: { current: false }, cameraWatchRef: { current: null },
   preparingRef: { current: true }, pausedRef: { current: false }, paused: false,
   startupTierPending: { current: true },
@@ -170,7 +170,7 @@ const context = {
   setPaused(value) { context.paused = value; },
   setPhase(value) { context.phase = value; context.ready = value === 'ready'; },
   setError(value) { context.error = value; }, setHud() {}, setNotice() {},
-  setPreparationPreset(value) { context.preparationPreset = value; },
+  setPreparationTarget(value) { context.preparationTarget = structuredClone(value); },
   setAttempt(update) { context.attempt = update(context.attempt); },
   commitDocument(document) { context.documentRef.current = document; context.presetId = document.preset; context.tier = document.tier; },
   attachAudio: () => () => {},
@@ -210,7 +210,9 @@ assert.deepEqual(events, [`${studioCore.name}:pause`], 'menu pause only changes 
 assert.equal(context.paused, true);
 for (const args of [['bois', 'S'], ['torche', 'S'], ['torche', 'S', true]]) {
   events.length = 0;
-  assert.equal(await invoke(callbacks.get('rebuild'), ...args), true);
+  const rebuild = invoke(callbacks.get('rebuild'), ...args);
+  assert.deepEqual(context.preparationTarget, { preset: args[0], sceneId: args[0] === 'bois' ? 'piece' : null });
+  assert.equal(await rebuild, true);
   assert.equal(studioCore.isRunning, true, 'quality, recipe and recipe reset restart rendering');
   assert.equal(studioCore.isPaused, true, 'quality, recipe and recipe reset preserve simulation pause');
   assert.equal(context.paused, true);
@@ -357,7 +359,7 @@ async function withStudioTabs(run) {
       studioSceneUrl, createShareUrl,
       setPhase(phase) { tab.phase = phase; tab.ready = phase === 'ready'; },
       setPaddleActive(value) { tab.paddleActive = value; },
-      setPaddleNotice() {}, setPreparationPreset() {},
+      setPaddleNotice() {}, setPreparationTarget() {},
       setSaveNotice(notice) { instance.notice = notice; },
       setPaddleNotice(notice) { instance.paddleNotice = notice; },
       setCanRecoverDraft(value) { instance.canRecoverDraft = value; },

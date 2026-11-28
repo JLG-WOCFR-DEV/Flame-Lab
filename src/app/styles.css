@@ -138,7 +138,7 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .preset { position: relative; flex: 1 0 94px; min-width: 44px; min-height: 44px; display: flex; flex-direction: column; align-items: stretch; text-align: left; padding: 0 0 6px; border: 1px solid transparent; border-radius: 6px; }
 .preset[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .preset:focus-visible { outline-offset: -2px; }
-/* Illustrative stills (scripts/fixtures/preparation-atlases.json), not simulation captures. */
+/* Captures du studio TSL (scripts/fixtures/preparation-atlases.json). */
 .recipe-art { height: 40px; display: block; overflow: hidden; border-radius: 4px 4px 0 0; background: #0b0b0e center / cover no-repeat; }
 .recipe-art--bougie { background-image: url('/effect-library/bougie-card.webp'); }
 .recipe-art--bois { background-image: url('/effect-library/bois-card.webp'); }
@@ -146,6 +146,12 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .recipe-art--brasier { background-image: url('/effect-library/brasier-card.webp'); }
 .recipe-art--lance { background-image: url('/effect-library/lance-card.webp'); }
 .recipe-art--fumee { background-image: url('/effect-library/fumee-card.webp'); }
+.recipe-art--cabane { background-image: url('/effect-library/cabane-card.webp'); }
+.recipe-art--festival { background-image: url('/effect-library/festival-card.webp'); }
+.recipe-art--couloir { background-image: url('/effect-library/couloir-card.webp'); }
+.recipe-art--arene { background-image: url('/effect-library/arene-card.webp'); }
+.scene-link[href*='scene=piece'] > .recipe-art--bois { background-image: url('/effect-library/scene-piece-card.webp'); }
+.scene-link[href*='scene=bougie'] > .recipe-art--bougie { background-image: url('/effect-library/scene-bougie-card.webp'); }
 .preset-name { padding: 7px 8px 0; font-size: 10px; white-space: nowrap; }
 .preset-index { position: absolute; top: 5px; left: 6px; color: #b9a99a; font: 8px ui-monospace, monospace; }
 .expert-drawer { position: fixed; inset: 12px 12px 12px auto; margin: 0; padding: 0; width: 380px; max-width: calc(100% - 24px); height: calc(100dvh - 24px); max-height: none; border: 1px solid var(--border); border-radius: 14px; color: var(--text); background: #171619; box-shadow: 0 12px 80px rgb(0 0 0 / 50%); overflow: hidden; }

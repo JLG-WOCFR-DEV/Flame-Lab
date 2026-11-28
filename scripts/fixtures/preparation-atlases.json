@@ -1,27 +1,97 @@
 {
-  "method": "generated-still-warp-loop-v1",
-  "generatedOn": "2026-10-26",
-  "note": "Illustrative visual previews only: not captures of the Core simulation.",
-  "still": {
-    "tool": "OpenAI Codex CLI 0.162.1, built-in image_gen tool",
-    "size": [
-      1254,
-      1254
-    ],
-    "prompts": "docs/refonte/apercus/prompts/"
+  "method": "flame-core-tsl-studio-capture-v1",
+  "capturedOn": "2026-11-28",
+  "version": "0.7.0-alpha.1",
+  "commit": "eb71060c9d822c598f82127bb56be2a05837ceeb",
+  "browser": {
+    "name": "Chrome",
+    "version": "158.0.8127.38",
+    "headless": true,
+    "args": [
+      "--enable-unsafe-webgpu",
+      "--ignore-gpu-blocklist"
+    ]
+  },
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Version 27.0.1 (Build 26A434))",
+  "profile": {
+    "id": "balanced",
+    "label": "Équilibré",
+    "tier": "M"
+  },
+  "viewport": [
+    768,
+    768
+  ],
+  "deviceScaleFactor": 1,
+  "camera": "Pose par défaut de la recette ou du décor du studio, sans décalage de projection lié au dock.",
+  "simulation": {
+    "hz": 60,
+    "noiseSeed": 1337,
+    "reset": "FlameCore.resetSimulation : solveur, séquences de jitter et de braises, outils scénarisés."
   },
   "animation": {
-    "generator": "docs/refonte/apercus/build_atlas.py",
-    "parameters": "docs/refonte/apercus/presets.json",
-    "encoder": "cwebp -q 80 -m 6 -sharp_yuv",
-    "description": "Looping domain warp travelling along the flow, weighted by a luminous-gas mask and distance from the source, plus a brightness flicker; every temporal frequency is an integer number of cycles per 48 frames."
+    "tileSize": 384,
+    "columns": 8,
+    "rows": 6,
+    "frameCount": 48,
+    "fps": 16,
+    "sourceFrames": 56,
+    "blendFrames": 8,
+    "sampling": "Pas fixe à 60 Hz, instant le plus proche de chaque image à 16 i/s.",
+    "seam": "Les 8 dernières images sont fondues vers les 8 premières captures non affichées, par smoothstep. La dernière image et la première sont consécutives."
+  },
+  "encoding": {
+    "cwebp": "1.6.0 / libsharpyuv: 0.4.2",
+    "args": "-m 6 -sharp_yuv -q 78",
+    "atlasTarget": "-size 145000 -pass 8 -qrange 55 78 si le premier encodage dépasse 145000 octets"
   },
   "entries": [
     {
       "id": "bougie",
+      "label": "Bougie",
+      "preset": "bougie",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          0.19999999999999998,
+          0.10499999999999998,
+          0.27
+        ],
+        "target": [
+          0,
+          0.074,
+          0
+        ],
+        "fov": 32
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 128,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.65,
+        1,
+        0.56
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
       "src": "/effect-library/bougie-atlas.webp",
-      "byteLength": 138664,
-      "sha256": "a33cb2ea04a20b19d4f6ebec13736074ccb12c07cfb89dd80d0ac91292ef7f08",
+      "byteLength": 48718,
+      "sha256": "6f2178bd4035edeba47f12a423a5245496ad69fbac57189b261c65ec5862445b",
       "dimensions": [
         3072,
         2304
@@ -31,68 +101,10 @@
       "rows": 6,
       "frameCount": 48,
       "fps": 16,
-      "seam": "integer-cycle-loop",
-      "prompt": "docs/refonte/apercus/prompts/bougie.txt",
-      "animation": {
-        "origin": [
-          0.5,
-          0.47
-        ],
-        "length": 0.28,
-        "amp": 7,
-        "freeze": [
-          0.33,
-          0.47,
-          0.67,
-          0.92
-        ],
-        "waves": [
-          [
-            2,
-            2,
-            1
-          ],
-          [
-            3.5,
-            3,
-            0.6
-          ],
-          [
-            6,
-            5,
-            0.3
-          ]
-        ],
-        "stretch": 0.5,
-        "flicker": [
-          [
-            2,
-            0.04
-          ],
-          [
-            5,
-            0.025
-          ],
-          [
-            9,
-            0.012
-          ]
-        ],
-        "zoom": 0.95,
-        "shift": [
-          0,
-          0.03
-        ],
-        "card": [
-          0.5,
-          0.36,
-          1.2
-        ]
-      },
       "card": {
         "src": "/effect-library/bougie-card.webp",
-        "byteLength": 2078,
-        "sha256": "25ae646167c310718bddd7805e618c0a0f1cd4d9b8401350f0c1019ff1fbafb7",
+        "byteLength": 804,
+        "sha256": "ed6d2d6dc3a66e17fee975332efad54e931a0f4740e6e2cc8c92d26534750fad",
         "dimensions": [
           480,
           160
@@ -101,9 +113,49 @@
     },
     {
       "id": "bois",
+      "label": "Feu de bois",
+      "preset": "bois",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          1.7799999999999998,
+          0.9199999999999999,
+          2.2500000000000004
+        ],
+        "target": [
+          0,
+          0.66,
+          0
+        ],
+        "fov": 40
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.5,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.64,
+        0.9
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
       "src": "/effect-library/bois-atlas.webp",
-      "byteLength": 707144,
-      "sha256": "5472569aa308b0fdc671c4de8f95ed4be67f9a5f9e58e7ec3ab8536f03d57b71",
+      "byteLength": 142406,
+      "sha256": "86c3f746a15872a01435a1fa350447f1742368e5cde43bc047717876df88c779",
       "dimensions": [
         3072,
         2304
@@ -113,44 +165,10 @@
       "rows": 6,
       "frameCount": 48,
       "fps": 16,
-      "seam": "integer-cycle-loop",
-      "prompt": "docs/refonte/apercus/prompts/bois.txt",
-      "animation": {
-        "origin": [
-          0.5,
-          0.72
-        ],
-        "length": 0.55,
-        "amp": 15,
-        "waves": [
-          [
-            2.5,
-            3,
-            1
-          ],
-          [
-            4,
-            4,
-            0.6
-          ],
-          [
-            7,
-            7,
-            0.35
-          ]
-        ],
-        "lumLo": 0.18,
-        "zoom": 0.92,
-        "card": [
-          0.5,
-          0.55,
-          1
-        ]
-      },
       "card": {
         "src": "/effect-library/bois-card.webp",
-        "byteLength": 12348,
-        "sha256": "2d341c46abea36874ed1af4a3816c994560754b238777714599f0dce7a78c193",
+        "byteLength": 3106,
+        "sha256": "9083d995a1c79cc751c7c1e2ebcb479bb170f27bdb8ac53689179fa062ffb5dc",
         "dimensions": [
           480,
           160
@@ -159,9 +177,50 @@
     },
     {
       "id": "torche",
+      "label": "Torche",
+      "preset": "torche",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          1.15,
+          0.5800000000000001,
+          1.4999999999999998
+        ],
+        "target": [
+          0,
+          0.43,
+          0
+        ],
+        "fov": 40
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.6,
+        1,
+        0.48
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
       "src": "/effect-library/torche-atlas.webp",
-      "byteLength": 209512,
-      "sha256": "81185b26e4ca371f3d79e2db7553215b957d8cf07de8509c5898fb01dea27459",
+      "byteLength": 60066,
+      "sha256": "a4cf54f82777c23c1161ce775ba9548f97fcfaecf5d875dcbccc9359930c58ea",
       "dimensions": [
         3072,
         2304
@@ -171,53 +230,10 @@
       "rows": 6,
       "frameCount": 48,
       "fps": 16,
-      "seam": "integer-cycle-loop",
-      "prompt": "docs/refonte/apercus/prompts/torche.txt",
-      "animation": {
-        "origin": [
-          0.5,
-          0.43
-        ],
-        "length": 0.4,
-        "amp": 13,
-        "freeze": [
-          0.42,
-          0.42,
-          0.58,
-          1
-        ],
-        "waves": [
-          [
-            2.5,
-            3,
-            1
-          ],
-          [
-            4.5,
-            5,
-            0.6
-          ],
-          [
-            8,
-            7,
-            0.3
-          ]
-        ],
-        "zoom": 0.74,
-        "shift": [
-          0,
-          0.05
-        ],
-        "card": [
-          0.5,
-          0.3,
-          1.15
-        ]
-      },
       "card": {
         "src": "/effect-library/torche-card.webp",
-        "byteLength": 4884,
-        "sha256": "02bbbf584e15b7bcebf20476dfeda99e4b0c7c10365f27b5a400e146779d9147",
+        "byteLength": 956,
+        "sha256": "b87224844e203300928ffe050744d3ef51e6812dd3e88232fe81a51b3b0e8743",
         "dimensions": [
           480,
           160
@@ -226,9 +242,49 @@
     },
     {
       "id": "brasier",
+      "label": "Brasier",
+      "preset": "brasier",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          3.299999999999999,
+          1.7000000000000002,
+          3.999999999999999
+        ],
+        "target": [
+          0,
+          1.25,
+          0
+        ],
+        "fov": 42
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.69,
+        1
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
       "src": "/effect-library/brasier-atlas.webp",
-      "byteLength": 503444,
-      "sha256": "9930b9b7954f98671e81683e605e91d878b2774a89e067f9666e700d1f4d9c3c",
+      "byteLength": 102064,
+      "sha256": "59a27cc274755c05fd911fe4182f5029eaddda81dc6b9ef26b74540e32878061",
       "dimensions": [
         3072,
         2304
@@ -238,50 +294,10 @@
       "rows": 6,
       "frameCount": 48,
       "fps": 16,
-      "seam": "integer-cycle-loop",
-      "prompt": "docs/refonte/apercus/prompts/brasier.txt",
-      "animation": {
-        "origin": [
-          0.5,
-          0.74
-        ],
-        "length": 0.6,
-        "amp": 16,
-        "mask": "smoke",
-        "lumLo": 0.02,
-        "lumHi": 0.12,
-        "waves": [
-          [
-            2,
-            2,
-            1
-          ],
-          [
-            3.5,
-            3,
-            0.6
-          ],
-          [
-            6,
-            5,
-            0.35
-          ]
-        ],
-        "zoom": 0.92,
-        "shift": [
-          0,
-          -0.02
-        ],
-        "card": [
-          0.5,
-          0.58,
-          1
-        ]
-      },
       "card": {
         "src": "/effect-library/brasier-card.webp",
-        "byteLength": 13128,
-        "sha256": "be707f46a9d5a384595550da32ca545a63ba721e2ddc5c5030e3e421a7130ac0",
+        "byteLength": 2004,
+        "sha256": "eb8a2041440f6011a7239e2d01718ac98ecc6f74e45b3493284d1bec86a7c349",
         "dimensions": [
           480,
           160
@@ -290,9 +306,49 @@
     },
     {
       "id": "lance",
+      "label": "Lance-flammes",
+      "preset": "lance",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          0.5000000000000002,
+          1.4000000000000001,
+          4.8
+        ],
+        "target": [
+          0.05,
+          1.05,
+          0
+        ],
+        "fov": 42
+      },
+      "grid": [
+        96,
+        80,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.43,
+        0.59,
+        0.85
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
       "src": "/effect-library/lance-atlas.webp",
-      "byteLength": 391234,
-      "sha256": "a192bd29c26d395f6bdd761add134f2fb15be9cf63d061956c33138c069b0a54",
+      "byteLength": 82910,
+      "sha256": "d7ce4dba39707f28bc406d36c8fe19f759c0c814028464928f4dbd4c066baccd",
       "dimensions": [
         3072,
         2304
@@ -302,57 +358,10 @@
       "rows": 6,
       "frameCount": 48,
       "fps": 16,
-      "seam": "integer-cycle-loop",
-      "prompt": "docs/refonte/apercus/prompts/lance.txt",
-      "animation": {
-        "origin": [
-          0.18,
-          0.53
-        ],
-        "length": 0.55,
-        "amp": 13,
-        "flow": [
-          1,
-          -0.15
-        ],
-        "freeze": [
-          0.14,
-          0.5,
-          0.21,
-          0.56
-        ],
-        "waves": [
-          [
-            2.5,
-            3,
-            1
-          ],
-          [
-            4.5,
-            5,
-            0.6
-          ],
-          [
-            8,
-            8,
-            0.3
-          ]
-        ],
-        "zoom": 0.92,
-        "shift": [
-          0.02,
-          -0.03
-        ],
-        "card": [
-          0.52,
-          0.52,
-          1
-        ]
-      },
       "card": {
         "src": "/effect-library/lance-card.webp",
-        "byteLength": 12110,
-        "sha256": "578e2f826b5cf3205b636302c818a5f3f383d78ef5f4b557d9ee9562aecb8afc",
+        "byteLength": 1812,
+        "sha256": "cbcee9ceb3a79ff6171c30889796c4bee78f76d8cc0cf74d48a0e5468d6f1705",
         "dimensions": [
           480,
           160
@@ -361,9 +370,50 @@
     },
     {
       "id": "fumee",
+      "label": "Fumée",
+      "preset": "fumee",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          2.7999999999999994,
+          1.5999999999999999,
+          3.5999999999999996
+        ],
+        "target": [
+          0,
+          1.15,
+          0
+        ],
+        "fov": 44
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.53,
+        1,
+        0.62
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
       "src": "/effect-library/fumee-atlas.webp",
-      "byteLength": 323362,
-      "sha256": "aad3091f74a898a4303ef6f763b3cc2f6b75cf1c961a306f3f0e7db8f30ed9c9",
+      "byteLength": 39936,
+      "sha256": "9085234c765d1517bd22f8db8189128ac085fe9e336a0235bb78bff281803b16",
       "dimensions": [
         3072,
         2304
@@ -373,71 +423,422 @@
       "rows": 6,
       "frameCount": 48,
       "fps": 16,
-      "seam": "integer-cycle-loop",
-      "prompt": "docs/refonte/apercus/prompts/fumee.txt",
-      "animation": {
-        "origin": [
-          0.5,
-          0.86
-        ],
-        "length": 0.7,
-        "amp": 20,
-        "mask": "smoke",
-        "lumLo": 0.03,
-        "lumHi": 0.15,
-        "waves": [
-          [
-            1.5,
-            1,
-            1
-          ],
-          [
-            2.5,
-            2,
-            0.6
-          ],
-          [
-            4,
-            3,
-            0.35
-          ]
-        ],
-        "stretch": 0.25,
-        "flicker": [
-          [
-            2,
-            0.03
-          ],
-          [
-            5,
-            0.02
-          ]
-        ],
-        "zoom": 0.84,
-        "shift": [
-          0,
-          -0.02
-        ],
-        "card": [
-          0.5,
-          0.7,
-          1
-        ]
-      },
       "card": {
         "src": "/effect-library/fumee-card.webp",
-        "byteLength": 7752,
-        "sha256": "580a395bdb1db5e3b47540a4dc0b47fc930e459acf16056625b73a1192c4bec0",
+        "byteLength": 574,
+        "sha256": "a36c71aa65825aa2cb241b41820f121386bebaf6d9cbdcc15c319253e011a279",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "cabane",
+      "label": "Cabane",
+      "preset": "cabane",
+      "scene": null,
+      "warmupSeconds": 8,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          1.9499999999999995,
+          1.15,
+          2.4499999999999993
+        ],
+        "target": [
+          0,
+          0.55,
+          0
+        ],
+        "fov": 42
+      },
+      "grid": [
+        64,
+        112,
+        64
+      ],
+      "renderScale": 0.5,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.43,
+        0.63,
+        0.85
+      ],
+      "firstStep": 480,
+      "lastStep": 686,
+      "cardStep": 596,
+      "src": "/effect-library/cabane-atlas.webp",
+      "byteLength": 142368,
+      "sha256": "4283477f21be9154556e4d77b9fb636aab370f9709eda6d8710e120a12b41f55",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/cabane-card.webp",
+        "byteLength": 4240,
+        "sha256": "c752e576a90aacbfa583a69ed8b0d0c73cca8dffe9b840ffa67b509b0035e955",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "festival",
+      "label": "Festival",
+      "preset": "festival",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          0,
+          0.95,
+          4.6
+        ],
+        "target": [
+          0,
+          0.8,
+          0
+        ],
+        "fov": 42
+      },
+      "grid": [
+        96,
+        80,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.46,
+        1,
+        0.64
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
+      "src": "/effect-library/festival-atlas.webp",
+      "byteLength": 181176,
+      "sha256": "1d160302517f43792c5bfd16cf2036c34639cc76529082ff512d49ddb26f1df3",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/festival-card.webp",
+        "byteLength": 3090,
+        "sha256": "29af5ce9be8ccd856699ad059fa073165396c46567a2ec7c96856a606db4144a",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "couloir",
+      "label": "Couloir",
+      "preset": "couloir",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": {
+        "tool": "porte",
+        "active": true,
+        "point": [
+          0,
+          1.5,
+          0
+        ],
+        "cameraForward": [
+          1,
+          0,
+          0
+        ]
+      },
+      "camera": {
+        "position": [
+          -2.4,
+          1.5,
+          -0.2
+        ],
+        "target": [
+          -1.4012476611221554,
+          1.4500623830561077,
+          -0.2
+        ],
+        "fov": 70
+      },
+      "grid": [
+        144,
+        64,
+        64
+      ],
+      "renderScale": 0.5,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.62,
+        1
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
+      "src": "/effect-library/couloir-atlas.webp",
+      "byteLength": 158436,
+      "sha256": "fbe8b2532202a9d610236e975abb50867f0b626bb955cc41d122c6b86fe7cc3f",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/couloir-card.webp",
+        "byteLength": 2338,
+        "sha256": "d6bc84617ee5808493e359355ddbe781eafdc19f54e809871125c0791c038a81",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "arene",
+      "label": "Arène",
+      "preset": "arene",
+      "scene": null,
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "spell": {
+        "id": "tourbillon",
+        "atSeconds": 4,
+        "point": [
+          0,
+          0,
+          0
+        ]
+      },
+      "camera": {
+        "position": [
+          0,
+          2.2999999999999994,
+          5.6
+        ],
+        "target": [
+          0,
+          0.8,
+          0
+        ],
+        "fov": 42
+      },
+      "grid": [
+        96,
+        64,
+        96
+      ],
+      "renderScale": 0.5,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.58,
+        1
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
+      "src": "/effect-library/arene-atlas.webp",
+      "byteLength": 141978,
+      "sha256": "2597ed4369bec1c2b183d90dd25cad8c18871467a9178bc1baf1ac3a4cc8fec6",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/arene-card.webp",
+        "byteLength": 2962,
+        "sha256": "ef5f4d7b07f0f3ce2cd034d1c0487d909a1d4e7663e6afeeda49c7abefe7107e",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "scene-piece",
+      "label": "Pièce avec cheminée",
+      "preset": "bois",
+      "scene": "piece",
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          0.6500000000000001,
+          1.1999999999999997,
+          3.3
+        ],
+        "target": [
+          -0.45,
+          0.58,
+          0.25
+        ],
+        "fov": 48
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.5,
+      "raySteps": 96,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.56,
+        1
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
+      "src": "/effect-library/scene-piece-atlas.webp",
+      "byteLength": 167354,
+      "sha256": "aa67473fb1a73630e3b892ad18e8feb1f2ee2bcaed721d822f68988b42c83bda",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/scene-piece-card.webp",
+        "byteLength": 3772,
+        "sha256": "fc4e33a29ceed26968cfadae089716365e36a16c8c3fad50a7b1b16ff29dea56",
+        "dimensions": [
+          480,
+          160
+        ]
+      }
+    },
+    {
+      "id": "scene-bougie",
+      "label": "Bougie sur table",
+      "preset": "bougie",
+      "scene": "bougie",
+      "warmupSeconds": 5,
+      "toolInput": null,
+      "camera": {
+        "position": [
+          0.20999999999999996,
+          0.14,
+          0.3
+        ],
+        "target": [
+          0,
+          0.055,
+          0
+        ],
+        "fov": 38
+      },
+      "grid": [
+        64,
+        128,
+        64
+      ],
+      "renderScale": 0.75,
+      "raySteps": 128,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": "",
+        "isFallbackAdapter": false
+      },
+      "cardCrop": [
+        0.5,
+        0.49,
+        0.82
+      ],
+      "firstStep": 300,
+      "lastStep": 506,
+      "cardStep": 416,
+      "src": "/effect-library/scene-bougie-atlas.webp",
+      "byteLength": 63612,
+      "sha256": "b770cbd1e8292d27a6b4cd48a6eaea624e5970c21de29cb07349ba4e88fc02cb",
+      "dimensions": [
+        3072,
+        2304
+      ],
+      "tileSize": 384,
+      "columns": 8,
+      "rows": 6,
+      "frameCount": 48,
+      "fps": 16,
+      "card": {
+        "src": "/effect-library/scene-bougie-card.webp",
+        "byteLength": 1228,
+        "sha256": "bd27774ed39520534dc3846dac4645d052250e87ffdad69744415e52c87acd17",
         "dimensions": [
           480,
           160
         ]
       }
     }
-  ],
-  "card": {
-    "generator": "docs/refonte/apercus/build_card.py",
-    "encoder": "cwebp -q 78 -m 6 -sharp_yuv",
-    "use": "recipe and scene cards (src/app/styles.css)"
-  }
+  ]
 }

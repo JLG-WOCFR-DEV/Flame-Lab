@@ -18,7 +18,7 @@ import { PaddlePanel } from './PaddlePanel.tsx';
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  const { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
@@ -44,7 +44,7 @@ export function AppShell() {
     <span className="keyboard-aim" aria-hidden="true" />
     {/* C73: the spells' target, a DOM mark over the scene, never in the volume. */}
     <span className="spell-target" aria-hidden="true" />
-    <PreparationPreview preset={preparationPreset} ready={ready} failed={phase === 'error'} />
+    <PreparationPreview {...preparationTarget} ready={ready} failed={phase === 'error'} />
     <div className="scene-heading">
       <h1 hidden={cinema}>{preset.label}</h1>
       {ready && <button type="button" className="cinema-toggle" aria-pressed={cinema} aria-keyshortcuts="H"

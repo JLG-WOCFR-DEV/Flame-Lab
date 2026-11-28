@@ -1,11 +1,14 @@
 import type { PresetId } from '../core/presets.ts';
 
-// Generated stills animated into loops (scripts/fixtures/preparation-atlases.json):
-// illustrative visual previews, not snapshots of the Core simulation.
-// C52: the cabin has no preview yet; its preparation shows none.
-export const PREVIEW_ATLAS: Readonly<Partial<Record<PresetId, string>>> = {
+// Captures du studio TSL à pas fixe (scripts/fixtures/preparation-atlases.json).
+export const PREVIEW_ATLAS: Readonly<Record<PresetId, string>> = {
   bougie: 'bougie', bois: 'bois', torche: 'torche', brasier: 'brasier',
-  lance: 'lance', fumee: 'fumee',
+  lance: 'lance', fumee: 'fumee', cabane: 'cabane', festival: 'festival',
+  couloir: 'couloir', arene: 'arene',
+};
+export const PREVIEW_SCENE_ATLAS = {
+  piece: { preset: 'bois', atlas: 'scene-piece' },
+  bougie: { preset: 'bougie', atlas: 'scene-bougie' },
 };
 export const PREVIEW_COLUMNS = 8;
 export const PREVIEW_ROWS = 6;
@@ -25,13 +28,13 @@ export interface PreparationPreview {
   readonly element: HTMLDivElement;
   /** Decoded image and two rAF: one opportunity to paint before GPU work. */
   readonly painted: Promise<void>;
-  show(preset: PresetId): void;
+  show(preset: PresetId, sceneId?: string | null): void;
   hide(): void;
   freeze(): void;
   dispose(): void;
 }
 
-export function createPreparationPreview(parent: HTMLElement, preset: PresetId, caption = false): PreparationPreview {
+export function createPreparationPreview(parent: HTMLElement, preset: PresetId, caption = false, initialScene?: string | null): PreparationPreview {
   const element = document.createElement('div');
   element.className = 'preparation-preview';
   element.setAttribute('aria-hidden', 'true');
@@ -49,7 +52,7 @@ export function createPreparationPreview(parent: HTMLElement, preset: PresetId, 
   if (caption) {
     const label = document.createElement('p');
     label.className = 'preparation-preview__caption';
-    label.textContent = 'Aperçu visuel · préparation du studio…';
+    label.textContent = 'Capture du studio · préparation…';
     element.append(label);
   }
   parent.append(element);
@@ -76,7 +79,7 @@ export function createPreparationPreview(parent: HTMLElement, preset: PresetId, 
   motion.addEventListener('change', syncMotion);
   document.addEventListener('visibilitychange', syncMotion);
 
-  const show = (id: PresetId) => {
+  const show = (id: PresetId, sceneId?: string | null) => {
     if (disposed) return;
     const current = ++revision;
     frozen = false;
@@ -87,14 +90,18 @@ export function createPreparationPreview(parent: HTMLElement, preset: PresetId, 
     element.style.visibility = 'visible';
     element.dataset.state = 'loading';
     element.dataset.preset = id;
+    element.dataset.sceneId = sceneId ?? '';
     sprite.style.visibility = 'hidden';
-    if (!PREVIEW_ATLAS[id]) {
+    const scene = sceneId && Object.hasOwn(PREVIEW_SCENE_ATLAS, sceneId)
+      ? PREVIEW_SCENE_ATLAS[sceneId as keyof typeof PREVIEW_SCENE_ATLAS] : null;
+    const atlas = scene && scene.preset === id ? scene.atlas : PREVIEW_ATLAS[id];
+    if (!atlas) {
       image.removeAttribute('src');
       element.dataset.state = 'unavailable';
       resolvePaint();
       return;
     }
-    image.src = `${import.meta.env?.BASE_URL ?? '/'}effect-library/${PREVIEW_ATLAS[id]}-atlas.webp`;
+    image.src = `${import.meta.env?.BASE_URL ?? '/'}effect-library/${atlas}-atlas.webp`;
     // Hide the previous recipe until the new atlas is decoded.
     sprite.style.visibility = 'hidden';
     void image.decode().then(() => {
@@ -119,7 +126,7 @@ export function createPreparationPreview(parent: HTMLElement, preset: PresetId, 
       resolvePaint();
     });
   };
-  show(preset);
+  show(preset, initialScene);
   return {
     element, painted, show,
     hide() {
@@ -161,17 +168,17 @@ let initialPreview: PreparationPreview | undefined;
 /** Bootstrap before importing React/Three; the shell then adopts this same DOM. */
 export function mountInitialPreview(preset: PresetId): PreparationPreview {
   initialPreview?.dispose();
-  initialPreview = createPreparationPreview(document.body, preset, true);
+  initialPreview = createPreparationPreview(document.body, preset, true, new URLSearchParams(location.search).get('scene'));
   return initialPreview;
 }
 
-export function adoptInitialPreview(parent: HTMLElement, preset: PresetId): PreparationPreview {
+export function adoptInitialPreview(parent: HTMLElement, preset: PresetId, sceneId: string | null): PreparationPreview {
   const preview = initialPreview;
   initialPreview = undefined;
-  if (!preview) return createPreparationPreview(parent, preset);
+  if (!preview) return createPreparationPreview(parent, preset, false, sceneId);
   parent.append(preview.element);
   preview.element.querySelector('.preparation-preview__caption')?.remove();
-  if (preview.element.dataset.preset !== preset) preview.show(preset);
+  if (preview.element.dataset.preset !== preset || preview.element.dataset.sceneId !== (sceneId ?? '')) preview.show(preset, sceneId);
   return preview;
 }
 

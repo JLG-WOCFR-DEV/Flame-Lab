@@ -46,7 +46,7 @@ export function useFlameStudio() {
   const profileRef = useRef(profile);
   const [showHud, setShowHud] = useState(false);
   const [sceneDocument, setSceneDocument] = useState(initial.document);
-  const [preparationPreset, setPreparationPreset] = useState(initial.document.preset);
+  const [preparationTarget, setPreparationTarget] = useState({ preset: initial.document.preset, sceneId: initial.scene?.id ?? null });
   const [notice, setNotice] = useState(initial.message);
   const [saveNotice, setSaveNotice] = useState(initial.slot?.message ?? '');
   const [canRecoverDraft, setCanRecoverDraft] = useState(Boolean(initial.slot?.recoverableDraft));
@@ -311,7 +311,7 @@ export function useFlameStudio() {
     const enablePaddle = wantPaddle && presetSupportsPaddle(getPreset(document.preset));
     simplePreviewRef.current?.cancel();
     preparingRef.current = true;
-    setPreparationPreset(document.preset);
+    setPreparationTarget({ preset: document.preset, sceneId: scene?.id ?? null });
     cameraWatchRef.current?.cancel();
     setPhase('warming');
     setHud({ fps: 0, dims: [], suggestedTier: null });
@@ -360,7 +360,7 @@ export function useFlameStudio() {
       }
       if (!host.current || hostRef.current !== host) return false;
       if (cancel?.aborted) {
-        setPreparationPreset(previous.preset);
+        setPreparationTarget({ preset: previous.preset, sceneId: previousScene?.id ?? null });
         core = await prepare(previous, previousScene, previousPaddle, undefined, previousPaddlePose);
         if (!core) return false;
       } else if (core) {
@@ -556,6 +556,7 @@ export function useFlameStudio() {
   const retry = () => {
     simplePreviewRef.current?.discard();
     preparingRef.current = true;
+    setPreparationTarget({ preset: documentRef.current.preset, sceneId: studioSceneRef.current?.id ?? null });
     setPhase('loading');
     setError('');
     setAttempt((value) => value + 1);
@@ -569,7 +570,6 @@ export function useFlameStudio() {
       core.setRenderProfile(next);
       core.setRenderParams(studioRenderOverrides(documentRef.current, next));
     } else {
-      setPreparationPreset(documentRef.current.preset);
       setPaddleActive(false);
       retry();
     }
@@ -579,7 +579,7 @@ export function useFlameStudio() {
     if (url) history.replaceState(history.state, '', url);
   };
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
-  return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationPreset, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };

@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  cos, cross, float, floor, ivec3, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
+  cos, cross, float, floor, ivec3, materialColor, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
   select, sin, smoothstep, texture3D, varying, vec3, vec4,
 } from 'three/tsl';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -1022,14 +1022,13 @@ export class FlameCore implements FlameEngine {
   private bindFloorShadow(): void {
     const material = this.floorMesh.material as THREE.MeshStandardNodeMaterial;
     const { min, size } = this.solver.bounds;
-    const base = vec3(0x1d / 255, 0x1a / 255, 0x18 / 255);
     const uvw = positionWorld.sub(vec3(min.x, min.y, min.z)).div(vec3(size.x, size.y, size.z));
     const inside = uvw.x.greaterThanEqual(0).and(uvw.x.lessThanEqual(1))
       .and(uvw.z.greaterThanEqual(0)).and(uvw.z.lessThanEqual(1));
     const sampleUvw = vec3(uvw.x.clamp(0, 1), float(0.02), uvw.z.clamp(0, 1));
     const lightT = texture3D(this.volume.lightVolumeTexture, sampleUvw, 0).r.clamp(0, 1);
     const shadow = select(inside, float(1).sub(this.volume.floorShadowUniform.clamp(0, 1).mul(float(1).sub(lightT))), float(1));
-    material.colorNode = base.mul(shadow);
+    material.colorNode = materialColor.mul(shadow);
     material.needsUpdate = true;
   }
 

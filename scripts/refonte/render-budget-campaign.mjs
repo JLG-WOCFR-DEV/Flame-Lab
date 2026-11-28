@@ -14,7 +14,7 @@
 // C83 second review: the frame loop is held between the warm-up, the field hash and the
 // window, and after it (render-budget-harness.mjs); the real step counts at the window's
 // first and last frame and its effective parameters are recorded, and a divergence rejects
-// the window (retried once).
+// the window (retried once). The lock wait and the page set-up calls are bounded.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
-import { roundOrder, summarizeBudget, withTimeout } from './render-budget-analysis.mjs';
+import { roundOrder, summarizeBudget, waitForCampaignLock, withTimeout } from './render-budget-analysis.mjs';
 import { installPageHarness } from './render-budget-harness.mjs';
 
 // render: FlameRenderParams patch; solver: maccormack / pressureCycles; bloomScale.
@@ -55,13 +55,14 @@ async function main() {
     presets: { type: 'string', default: 'bois,brasier' }, profiles: { type: 'string', default: 'balanced,detailed,ultra' },
     variants: { type: 'string', default: 'base,oct1,oct2,steps192' }, rounds: { type: 'string', default: '2' },
     frames: { type: 'string', default: '120' }, warm: { type: 'string', default: '150' },
+    'lock-wait': { type: 'string', default: '1800' },
   } });
   const port = Number(values.port), out = values.out;
   assert.ok(Number.isInteger(port) && port >= 5200 && out, 'Usage: render-budget-campaign.mjs --port <Portly> --out <dossier>');
   const presets = values.presets.split(','), profiles = values.profiles.split(','), variants = values.variants.split(',');
-  const rounds = Number(values.rounds), frames = Number(values.frames), warmFrames = Number(values.warm);
+  const rounds = Number(values.rounds), frames = Number(values.frames), warmFrames = Number(values.warm), lockWaitS = Number(values['lock-wait']);
   assert.ok(variants.every((v) => v in VARIANTS) && variants[0] === 'base');
-  assert.ok(frames >= 30 && frames <= 590 && warmFrames >= 30 && rounds >= 1);
+  assert.ok(frames >= 30 && frames <= 590 && warmFrames >= 30 && rounds >= 1 && lockWaitS > 0);
   await mkdir(join(out, 'raw'), { recursive: true });
   const report = { method: 'flame-core-c83-render-budget-v2', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     dirty: execFileSync('git', ['status', '--porcelain', 'src'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean),
@@ -70,17 +71,13 @@ async function main() {
       replay: 'resetSimulation + warm frames of exactly one step, base solver; frame loop held from the warm-up to the window and after it; field hash, window start/end steps and window parameters checked',
       held: 'profile ceiling, maxSubsteps 1, one step per frame, governor frozen', total: 'union of GPU ranges per frame (rangeTiming)',
       viewport: '1280x900 DPR 1', headless: true }, runs: [], rejected: [] };
-  // One GPU campaign at a time on this machine: wait for the lock instead of measuring under contention.
-  let release;
-  while (!release) {
-    try { release = await acquireCampaignLock('C83 budget de rendu'); }
-    catch (error) { if (!error.message.startsWith('Campagne GPU déjà active')) throw error; console.log(error.message); await new Promise((r) => setTimeout(r, 10000)); }
-  }
-  let browser;
+  let browser, release;
   const save = () => writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   const stop = (signal) => { report.interrupted = signal; browser?.close().catch(() => {}).finally(() => { release?.(); save().finally(() => process.exit(130)); }); };
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   try {
+    // One GPU campaign at a time on this machine: wait for the lock, within a bound, instead of measuring under contention.
+    release = await waitForCampaignLock(() => acquireCampaignLock('C83 budget de rendu'), { timeoutMs: lockWaitS * 1000, log: console.log });
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: [
       '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-webgpu-developer-features', '--window-position=0,0', '--window-size=1280,900',
     ] });
@@ -96,15 +93,16 @@ async function main() {
         const base = 'http://127.0.0.1:' + port;
         await page.route(base + '/seed-profile', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Profil</title>' }));
         await page.goto(base + '/seed-profile');
-        await page.evaluate(async (id) => {
+        await withTimeout(page.evaluate(async (id) => {
           const { saveStudioProfile } = await import('/src/app/studioProfiles.ts');
           saveStudioProfile(id, location.href);
-        }, profile);
+        }, profile), 60000, `Profil ${profile} non semé en 60 s (serveur Vite ?).`);
         await page.goto(base + '/?tier=M&preset=' + preset);
         await page.bringToFront();
         await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready',
           null, { timeout: 120000 });
-        const meta = await page.evaluate(installPageHarness, RENDER_PROFILES[profile].bloomScale);
+        const meta = await withTimeout(page.evaluate(installPageHarness, RENDER_PROFILES[profile].bloomScale),
+          60000, `Harnais non installé en 60 s (${preset}/${profile}).`);
         assert.equal(meta.supported, true, 'timestamp-query absent');
         assert.deepEqual([meta.preset, meta.profile, meta.tier, meta.visibility], [preset, profile, 'M', 'visible']);
         const call = (name, args) => withTimeout(page.evaluate(({ n, a }) => window.__C83__[n](a), { n: name, a: args }),
@@ -149,12 +147,12 @@ async function main() {
           }
         }
         assert.deepEqual(errors, []);
-      } finally { await context.close(); }
+      } finally { await withTimeout(context.close(), 30000, 'Contexte Chrome non fermé en 30 s.').catch((error) => console.log(error.message)); }
     }
   } finally {
     process.off('SIGINT', stop); process.off('SIGTERM', stop);
-    try { await browser?.close(); } catch {}
-    release();
+    try { await withTimeout(browser?.close() ?? Promise.resolve(), 30000, 'Chrome non fermé en 30 s.'); } catch (error) { console.log(error.message); }
+    release?.();
     report.endedAt = new Date().toISOString();
     await save();
   }

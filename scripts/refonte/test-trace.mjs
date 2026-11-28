@@ -4,7 +4,7 @@ import { installBenchTrace } from '../../src/core-app/trace.ts';
 import { gpuSample } from '../../src/core-app/traceSamples.ts';
 import { rangeTiming } from '../../src/core-app/traceTiming.ts';
 import { stats, correlation, summarize } from './trace-analysis.mjs';
-import { frameBudget, roundOrder, summarizeBudget, withTimeout } from './render-budget-analysis.mjs';
+import { frameBudget, roundOrder, summarizeBudget, waitForCampaignLock, withTimeout } from './render-budget-analysis.mjs';
 import { installPageHarness } from './render-budget-harness.mjs';
 
 globalThis.document = { hidden: false };
@@ -194,6 +194,16 @@ assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trac
     pumping = false; await pump;
     globalThis.window = previousWindow; globalThis.document = previousDocument;
   }
+}
+// The lock wait is bounded with a clear message; other lock errors pass through.
+{
+  let tries = 0;
+  const busy = async () => { tries += 1; throw new Error('Campagne GPU déjà active : autre (pid 1).'); };
+  await assert.rejects(waitForCampaignLock(busy, { timeoutMs: 30, pollMs: 10 }), /Verrou GPU toujours tenu après 0 s : campagne abandonnée/);
+  assert.ok(tries >= 2);
+  await assert.rejects(waitForCampaignLock(async () => { throw new Error('EACCES'); }, { timeoutMs: 1000, pollMs: 10 }), /EACCES/);
+  let free = 0;
+  assert.equal(await waitForCampaignLock(async () => { if (free++ < 2) throw new Error('Campagne GPU déjà active'); return 'release'; }, { timeoutMs: 1000, pollMs: 5 }), 'release');
 }
 let raw;
 for (const engine of ['tsl', 'wasm']) {

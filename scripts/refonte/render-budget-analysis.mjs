@@ -80,3 +80,23 @@ export function withTimeout(promise, ms, message) {
   return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })])
     .finally(() => clearTimeout(timer));
 }
+
+/**
+ * C83 second review: wait for the machine-wide GPU campaign lock, but not forever. `acquire`
+ * throws « Campagne GPU déjà active… » while another campaign holds it; any other error, or
+ * the deadline, rejects with a clear message.
+ */
+export async function waitForCampaignLock(acquire, { timeoutMs, pollMs = 10000, log = () => {} }) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try { return await acquire(); }
+    catch (error) {
+      if (!String(error?.message).startsWith('Campagne GPU déjà active')) throw error;
+      if (Date.now() + pollMs > deadline) {
+        throw new Error(`Verrou GPU toujours tenu après ${Math.round(timeoutMs / 1000)} s : campagne abandonnée (${error.message})`);
+      }
+      log(error.message);
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
+  }
+}

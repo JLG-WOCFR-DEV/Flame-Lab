@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { STUDIO_SCENES, admitStudioScene, getStudioScene, studioSceneEditState, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { assembleDecor, disposeDecor } from '../src/app/scenes/decor.ts';
 import { createSceneSession } from '../src/app/scenes/session.ts';
+import { applyStudioScene } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { readStudioScene } from '../src/app/sceneState.ts';
 import { createGridSpec } from '../src/core/sim/gridSpec.ts';
@@ -134,7 +135,7 @@ if (process.argv.includes('--browser')) {
         mask: async (grid) => new Uint8Array(grid.cellCount).fill(255) });
       const navigations = [];
       const context = {
-        createSceneDocument, studioSceneEditState, studioSceneUrl, simplePreviewRef: { current: null },
+        applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, simplePreviewRef: { current: null },
         validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
         saveAutosave: (document) => saveAutosave(document, storage),
         documentRef: { current: expected }, studioSceneRef: { current: scene },

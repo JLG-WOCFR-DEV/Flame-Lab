@@ -120,7 +120,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     id: 'detailed',
     label: 'Détaillé · GPU dédié',
     shortLabel: 'Détaillé',
-    description: 'Haute netteté : 2 octaves de détail, diffusion multiple et ombres au sol.',
+    description: 'Haute netteté : résolution 0,85, 128 pas, diffusion multiple et ombres au sol.',
     approximated: false,
     recommendedTier: 'L',
     renderScale: 0.85,
@@ -131,7 +131,9 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     bloomFactor: 1,
     fireGlowFactor: 1.1,
     sharpenFactor: 1.05,
-    detailOctaves: 2,
+    // C83: one octave. The second cost 55–60 % of the raymarch for a held image within
+    // 0.03/255 on average and sharpness and flicker within 1 % (journal C83).
+    detailOctaves: 1,
     multiScatter: 0.35,
     lightUpdateStride: 1,
     floorShadow: 0.5,
@@ -153,7 +155,9 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     bloomFactor: 1.1,
     fireGlowFactor: 1.2,
     sharpenFactor: 1.15,
-    detailOctaves: 2,
+    // C83: one octave. The second cost 55–60 % of the raymarch for a held image within
+    // 0.03/255 on average and sharpness and flicker within 1 % (journal C83).
+    detailOctaves: 1,
     multiScatter: 0.65,
     lightUpdateStride: 1,
     floorShadow: 0.75,

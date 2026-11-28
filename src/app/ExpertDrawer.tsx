@@ -29,7 +29,10 @@ export function ExpertDrawer({ preset, onResetParameter, open, disabled, values,
       <button type="button" className="icon-button" aria-label="Fermer les réglages Expert" onClick={onClose} autoFocus><Icon name="close" /></button>
     </header>
     <label className="parameter-search">Rechercher un paramètre
-      <input type="search" value={query} placeholder="Nom ou groupe" onChange={(event) => setQuery(event.currentTarget.value)} />
+      <input type="search" value={query} placeholder="Nom ou groupe" onChange={(event) => setQuery(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); onClose(); }
+        }} />
     </label>
     <div hidden={searching} className="parameter-groups" role="group" aria-label="Groupes de paramètres">
       {(['Combustion', 'Flux', 'Rendu'] as const).map((entry) => <button type="button" key={entry} aria-pressed={group === entry} onClick={() => setGroup(entry)}>{entry}</button>)}

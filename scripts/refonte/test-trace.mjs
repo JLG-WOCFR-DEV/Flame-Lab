@@ -5,6 +5,7 @@ import { gpuSample } from '../../src/core-app/traceSamples.ts';
 import { rangeTiming } from '../../src/core-app/traceTiming.ts';
 import { stats, correlation, summarize } from './trace-analysis.mjs';
 import { frameBudget, roundOrder, summarizeBudget, withTimeout } from './render-budget-analysis.mjs';
+import { installPageHarness } from './render-budget-harness.mjs';
 
 globalThis.document = { hidden: false };
 globalThis.window = { devicePixelRatio: 1 };
@@ -122,6 +123,77 @@ assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trac
   assert.deepEqual(roundOrder(['base', 'a', 'b'], 1), ['b', 'a', 'base'], 'B/A: the witness goes last');
   await assert.rejects(withTimeout(new Promise(() => {}), 10, 'bloquée'), /bloquée/);
   assert.equal(await withTimeout(Promise.resolve(3), 1000, 'x'), 3);
+}
+// C83 second review: the budget harness never lets the field advance between the warm-up,
+// the field hash and the window, nor after it. CPU double of the studio frame loop: a
+// free-running frame takes up to two steps; the display keeps calling frame() during the
+// asynchronous field and timestamp reads (on 75c122e the window then opened at step 32 or 34
+// after a hash taken at step 30, and covered 121 to 139 steps for 120 recorded).
+{
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const params = { raySteps: 128, renderScale: 1, lightSteps: 28, fireGlow: 1, multiScatter: 1, detailOctaves: 2, floorShadow: 1, sharpen: 0.3,
+    emptySpaceSkip: 1, lightUpdateStride: 1 };
+  const solver = { maccormack: true, pressureCycles: 2, simulationTime: 0, grid: { dims: [8, 8, 8] } };
+  const core = {
+    renderer: { compute() {}, render() {} }, canvas: { width: 1280, height: 900 }, renderProfile: 'ultra', presetId: 'bois', gridTier: 'M',
+    isRunning: true, deviceLost: false, accumulator: 0, lastTime: 0,
+    qualityState: { raySteps: 128, renderScale: 1, pressureCycles: 2, maxSubsteps: 2, detailOctaves: 2, ceiling: {} },
+    get quality() { return this.qualityState; },
+    volume: { params: { ...params }, setParams(p) { Object.assign(this.params, p); }, setBloomScale() {} },
+    solver, solverForTools: solver,
+    resetSimulation() { solver.simulationTime = 0; this.accumulator = 0; },
+    frame(t) {
+      const interval = Math.min(0.1, (t - this.lastTime) / 1000); this.lastTime = t;
+      if (this.stallOnce) { this.stallOnce = false; return; } // a stalled frame: no step
+      this.qualityState = this.qualityState;
+      this.accumulator += interval;
+      for (let n = 0; this.accumulator >= 1 / 60 && n < this.qualityState.maxSubsteps; n++) { solver.simulationTime += 1 / 60; this.accumulator -= 1 / 60; }
+      if (this.accumulator >= 1 / 60) this.accumulator %= 1 / 60;
+    },
+  };
+  const field = () => new Uint8Array(64).fill(Math.round(solver.simulationTime * 60) % 251);
+  const diag = { supported: true, beginFrame() {}, endFrame() {}, reset() {},
+    async readField() { await sleep(30); return { scalars: field() }; }, async read() { await sleep(30); return []; } };
+  const previousWindow = globalThis.window, previousDocument = globalThis.document;
+  globalThis.window = { __FLAME_CORE__: core }; globalThis.document = { visibilityState: 'visible' };
+  let now = 0, pumping = true;
+  const pump = (async () => { while (pumping) { core.frame(now += 1000 / 30); await sleep(1); } })();
+  try {
+    const meta = await installPageHarness(0.75, { diag });
+    assert.equal(meta.supported, true);
+    const runs = [];
+    for (const v of [{}, { solver: { pressureCycles: 1 } }, { render: { detailOctaves: 1 } }]) {
+      await sleep(20); // free-running frames between windows
+      runs.push(await window.__C83__.run({ v, frames: 40, warm: 30 }));
+    }
+    for (const run of runs) {
+      assert.deepEqual(run.steps, { warm: 30, start: 30, end: 70, afterRead: 70 }, 'window opens at the hashed step and nothing advances after it');
+      assert.equal(run.field.steps, 30);
+      assert.ok(run.substeps.length === 40 && run.substeps.every((n) => n === 1));
+      assert.equal(run.simulationTime * 60, 70);
+    }
+    assert.equal(new Set(runs.map((run) => run.field.hash)).size, 1, 'same field for every variant');
+    // Parameters are read inside the window, before the solver and look are restored.
+    assert.deepEqual([runs[0].solver.pressureCycles, runs[1].solver.pressureCycles, runs[2].solver.pressureCycles], [2, 1, 2]);
+    assert.deepEqual([runs[0].params.detailOctaves, runs[2].params.detailOctaves], [2, 1]);
+    assert.deepEqual([core.solver.pressureCycles, core.volume.params.detailOctaves], [2, 2], 'restored after the window');
+    // Held between windows: no frame advances the field.
+    const held = solver.simulationTime;
+    await sleep(40);
+    assert.equal(solver.simulationTime, held);
+    // A divergence rejects the window: a frame that takes no step, a field that moves while hashed.
+    core.stallOnce = false;
+    diag.reset = () => { core.stallOnce = true; };
+    await assert.rejects(window.__C83__.run({ v: {}, frames: 40, warm: 30 }), /Divergence : fenêtre close au pas 69 au lieu de 70/);
+    diag.reset = () => {};
+    const stepNow = diag.readField;
+    diag.readField = async () => { solver.simulationTime += 1 / 60; return stepNow(); };
+    await assert.rejects(window.__C83__.run({ v: {}, frames: 40, warm: 30 }), /Divergence : le champ a avancé/);
+    diag.readField = stepNow;
+  } finally {
+    pumping = false; await pump;
+    globalThis.window = previousWindow; globalThis.document = previousDocument;
+  }
 }
 let raw;
 for (const engine of ['tsl', 'wasm']) {

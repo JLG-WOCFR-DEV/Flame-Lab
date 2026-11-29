@@ -32,7 +32,7 @@ import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
   createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
-import { createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityBounds, type QualityState } from './quality.ts';
+import { BRASIER_60_POLICY, createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityBounds, type QualityState } from './quality.ts';
 import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
 import { fitBoxView, type ExportView } from './persistence/sheetFraming.ts';
 
@@ -1108,7 +1108,9 @@ export class FlameCore implements FlameEngine {
     const interval = Math.min(0.1, Math.max(0, rawIntervalMs / 1000));
     const previousQuality = this.qualityState;
     this.frameIntervals[0] = rawIntervalMs;
-    this.qualityState = updateQuality(previousQuality, this.frameIntervals);
+    const highQualityBrasier = this.preset.id === 'brasier'
+      && (this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
+    this.qualityState = updateQuality(previousQuality, this.frameIntervals, highQualityBrasier ? BRASIER_60_POLICY : undefined);
     if (previousQuality.raySteps !== this.qualityState.raySteps
       || previousQuality.renderScale !== this.qualityState.renderScale
       || previousQuality.pressureCycles !== this.qualityState.pressureCycles

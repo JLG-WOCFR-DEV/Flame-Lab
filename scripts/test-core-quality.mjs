@@ -5,7 +5,7 @@ import { FlameCore } from '../src/core/FlameCore.ts';
 import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
-import { createQualityState, octaveProbeHoldMs, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
+import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { createToolSession } from '../src/core/tools.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
@@ -49,6 +49,22 @@ const frozen = structuredClone(initial);
 assert.deepEqual(updateQuality(initial, [30, 30]), updateQuality(updateQuality(initial, [30]), [30]));
 assert.deepEqual(initial, frozen, 'input state is immutable');
 const input = Object.freeze(series(30, 20000));
+// A 57 Hz plateau is slow for the high-quality Brasier. Its normal governor
+// recovers all ceilings on a fast adapter and ignores a single missed frame.
+{
+  const start = createQualityState('M', { raySteps: 96, renderScale: 1, pressureCycles: 2, detailOctaves: 2 });
+  const update = (state, ms, duration) => updateQuality(state, series(ms, duration), BRASIER_60_POLICY);
+  assert.deepEqual(settings(updateQuality(start, [50], BRASIER_60_POLICY)), settings(start));
+  const slow = update(start, 1000 / 57, 6000);
+  assert.ok(slow.renderScale < start.renderScale);
+  const settled = update(slow, 1000 / 60, 1000);
+  assert.deepEqual(settings(update(settled, 1000 / 60, 7000)), settings(settled));
+  const floor = update(start, 40, 30000);
+  assert.deepEqual([floor.raySteps, floor.renderScale, floor.detailOctaves, floor.suggestedTier], [48, 0.5, 0, 'S']);
+  const recovered = update(floor, 1000 / 60, 240000);
+  assert.deepEqual(settings(recovered), settings(start));
+  assert.equal(recovered.detailOctaves, 2);
+}
 assert.deepEqual(updateQuality(initial, input), input.reduce((state, ms) => updateQuality(state, [ms]), initial), 'series chunking is irrelevant');
 
 for (const tier of GRID_TIERS) {
@@ -101,12 +117,12 @@ for (const tier of GRID_TIERS) {
 // ~3 s. The first proportional drop may overshoot once (1 → 0.7), but a slowdown right after
 // a recovery must return to the level that held: no later swing wider than 0.1, and the
 // failed level is retried after 4, 8 then 16 s instead of every 3 s.
-function closedLoop(state, cost, durationMs) {
+function closedLoop(state, cost, durationMs, policy) {
   const changes = [];
   let overloadedMs = 0;
   for (let t = 0; t < durationMs;) {
     const ms = cost(state, t);
-    const next = updateQuality(state, [ms]);
+    const next = updateQuality(state, [ms], policy);
     t += ms;
     if (ms > 1000 / 55) overloadedMs += ms;
     if (next.lastChangeMs !== state.lastChangeMs) changes.push({ at: next.elapsedMs, ...settings(next), detailOctaves: next.detailOctaves });
@@ -116,6 +132,10 @@ function closedLoop(state, cost, durationMs) {
 }
 {
   const profile = createQualityState('M', { raySteps: 128, renderScale: 1, pressureCycles: 1, maxSubsteps: 1 }, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 });
+  const missedVsync = (q) => q.renderScale > 0.65 ? 1000 / 30 : 1000 / 60;
+  const reference = closedLoop(profile, missedVsync, 60000);
+  const brasier = closedLoop(profile, missedVsync, 60000, BRASIER_60_POLICY);
+  assert.ok(brasier.overloadedMs < reference.overloadedMs / 2, 'fewer missed refreshes when a lower scale sustains 60 Hz');
   const { changes } = closedLoop(profile, (q) => q.renderScale >= 1 ? 1000 / 30 : 1000 / 60, 120000);
   const scales = changes.map((c) => c.renderScale);
   assert.deepEqual(scales.slice(0, 5), [0.7, 0.8, 0.9, 1, 0.9], 'one proportional overshoot, then back to the level that held');

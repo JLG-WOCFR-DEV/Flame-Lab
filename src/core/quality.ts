@@ -2,7 +2,7 @@
  * Frame-interval governor, in milliseconds. Pure immutable state: no DOM,
  * wall clock, GPU timing or tier mutation. Feed visible rAF intervals only.
  * A 500 ms mean tracks the frame budget, including regularly missed frames;
- * a direction must persist for 2 s. The median is exposed for the HUD.
+ * the default hold is 2 s. The median is exposed for the HUD.
  * Recipe/user settings are ceilings, restored gradually when headroom returns.
  *
  * Degradation order: simulation sub-steps 2 → 1 first (a late frame no longer
@@ -37,7 +37,7 @@ export interface QualitySettings {
   readonly maxSubsteps: 1 | 2;
   /**
    * C83: detail-noise octaves of the raymarch. The governor only ever drops 2 → 1;
-   * a ceiling of 0 or 1 is never changed. Absent, the ceiling is 1 (inert).
+   * Brasier can shed its last octave at the floor. The default ceiling is 1.
    */
   readonly detailOctaves: 0 | 1 | 2;
 }
@@ -96,6 +96,14 @@ const MAX_SAMPLES = 512;
 const SLOW_MS = 1000 / 55;
 const BUDGET_MS = 1000 / 60;
 const FAST_MS = 1000 / 59;
+
+// A vsynced 60 Hz screen gives no timing headroom signal at 60 fps. For the
+// expensive Brasier profiles, retreat promptly but probe a higher level only
+// after a longer uninterrupted run at refresh rate.
+const DEFAULT_QUALITY_POLICY = {
+  slowMs: SLOW_MS, dropMs: QUALITY_HYSTERESIS_MS, recoverMs: QUALITY_HYSTERESIS_MS, minDetailOctaves: 1,
+};
+export const BRASIER_60_POLICY = { slowMs: 1000 / 58.5, dropMs: 500, recoverMs: 10000, minDetailOctaves: 0 } as const;
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value!)) : fallback;
@@ -169,7 +177,7 @@ function octaveRetryAllowed(state: QualityState): boolean {
   return state.octaveFailures < QUALITY_OCTAVE_MAX_FAILURES || state.elapsedMs - state.lastDropMs >= octaveProbeHoldMs(state.octaveFailures);
 }
 
-function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
+function adjusted(state: QualityState, direction: -1 | 1, minDetailOctaves: number): QualitySettings {
   const { ceiling, bounds } = state;
   const q = settingsOf(state);
   if (direction === -1) {
@@ -179,8 +187,11 @@ function adjusted(state: QualityState, direction: -1 | 1): QualitySettings {
     if (q.renderScale > bounds.minRenderScale) {
       return { ...q, renderScale: Math.max(bounds.minRenderScale, Math.round((q.renderScale - renderScaleDrop(state)) * 100) / 100) };
     }
-    return { ...q, raySteps: Math.max(bounds.minRaySteps, q.raySteps - 16) };
+    if (q.raySteps > bounds.minRaySteps) return { ...q, raySteps: Math.max(bounds.minRaySteps, q.raySteps - 16) };
+    if (minDetailOctaves === 0 && q.detailOctaves === 1) return { ...q, detailOctaves: 0 };
+    return q;
   }
+  if (q.detailOctaves === 0 && ceiling.detailOctaves > 0) return { ...q, detailOctaves: 1 };
   if (q.raySteps < ceiling.raySteps) return { ...q, raySteps: Math.min(ceiling.raySteps, q.raySteps + 16) };
   if (q.renderScale < ceiling.renderScale) return { ...q, renderScale: Math.min(ceiling.renderScale, Math.round((q.renderScale + 0.1) * 100) / 100) };
   if (q.detailOctaves < ceiling.detailOctaves && octaveRetryAllowed(state)) return { ...q, detailOctaves: ceiling.detailOctaves };
@@ -205,13 +216,13 @@ export function renderScaleDrop(state: Pick<QualityState, 'renderScale' | 'sampl
 }
 
 /** Consume a series, or one interval per call; chunking has no effect. */
-export function updateQuality(state: QualityState, intervalsMs: readonly number[]): QualityState {
+export function updateQuality(state: QualityState, intervalsMs: readonly number[], policy = DEFAULT_QUALITY_POLICY): QualityState {
   let next = state;
-  for (const interval of intervalsMs) next = advance(next, interval);
+  for (const interval of intervalsMs) next = advance(next, interval, policy);
   return next;
 }
 
-function advance(state: QualityState, interval: number): QualityState {
+function advance(state: QualityState, interval: number, policy: typeof DEFAULT_QUALITY_POLICY): QualityState {
   // Long gaps are visibility/suspension events, never performance evidence.
   if (!Number.isFinite(interval) || interval <= 0 || interval > 250) return resetQualityTiming(state);
   const samples = [...state.samples, interval].slice(-MAX_SAMPLES);
@@ -221,20 +232,21 @@ function advance(state: QualityState, interval: number): QualityState {
   const middle = Math.floor(sorted.length / 2);
   const medianIntervalMs = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
   const meanIntervalMs = span / samples.length;
-  const trend = span < WINDOW_MS ? 0 : meanIntervalMs > SLOW_MS ? -1 : meanIntervalMs < FAST_MS ? 1 : 0;
+  const trend = span < WINDOW_MS ? 0 : meanIntervalMs > policy.slowMs ? -1 : meanIntervalMs < FAST_MS ? 1 : 0;
   const trendMs = trend === 0 ? 0 : trend === state.trend ? state.trendMs + interval : interval;
   const elapsedMs = state.elapsedMs + interval;
   const next: QualityState = { ...state, samples, medianIntervalMs, trend, trendMs, elapsedMs };
-  if (trend === 0 || trendMs < QUALITY_HYSTERESIS_MS || elapsedMs - state.lastChangeMs < QUALITY_CHANGE_INTERVAL_MS) return next;
+  const holdMs = trend < 0 ? policy.dropMs : policy.recoverMs;
+  if (trend === 0 || trendMs < holdMs || elapsedMs - state.lastChangeMs < QUALITY_CHANGE_INTERVAL_MS) return next;
 
   // C83: a slowdown right after a recovery returns to the level that held, and that
   // recovery is retried after a doubling hold; any other slowdown clears the memory.
   const revert = trend === -1 && state.lastDirection === 1 && state.stable !== null
     && elapsedMs - state.lastChangeMs <= QUALITY_REVERT_WINDOW_MS;
-  const settings = revert ? state.stable! : adjusted(next, trend);
+  const settings = revert ? state.stable! : adjusted(next, trend, policy.minDetailOctaves);
   if (trend === 1 && state.failed && sameSettings(settings, state.failed) && elapsedMs < state.retryAtMs) return next;
   const floor = (q: QualitySettings) => q.raySteps === state.bounds.minRaySteps && q.renderScale === state.bounds.minRenderScale
-    && q.pressureCycles === 1 && q.maxSubsteps === 1 && q.detailOctaves <= 1;
+    && q.pressureCycles === 1 && q.maxSubsteps === 1 && q.detailOctaves <= policy.minDetailOctaves;
   const atFloor = floor(settings);
   // Suggest only after the floor itself has been observed for a full window.
   const alreadyAtFloor = floor(state);
@@ -244,7 +256,7 @@ function advance(state: QualityState, interval: number): QualityState {
   const retryHoldMs = revert ? Math.min(QUALITY_RETRY_MAX_MS, Math.max(QUALITY_RETRY_MIN_MS, state.retryHoldMs * 2)) : state.retryHoldMs;
   // C83: the last change restored the second octave. Reverted, it is one more consecutive
   // failure; followed by any other change, it held, and the count starts over.
-  const octaveRetried = state.lastDirection === 1 && state.stable !== null && state.detailOctaves > state.stable.detailOctaves;
+  const octaveRetried = state.lastDirection === 1 && state.stable !== null && state.detailOctaves === 2 && state.stable.detailOctaves === 1;
   const octaveFailures = octaveRetried ? (revert ? state.octaveFailures + 1 : 0) : state.octaveFailures;
   const memory = trend === 1
     ? { stable: settingsOf(state), failed: state.failed, retryAtMs: state.retryAtMs, retryHoldMs }

@@ -6,8 +6,8 @@ n'installent ni timer, ni écouteur, ni sauvegarde dans la boucle de frame.
 
 ## Document v1 et admission
 
-Le document contient exactement `version: 1`, `preset`, `combustion`, `flow`,
-`render`, `camera: { position, target, fov }` et `tier`. Les trois groupes sont
+Le document contient `version: 1`, `preset`, `combustion`, `flow`,
+`render`, `camera: { position, target, fov }` et `tier`. Le champ facultatif `domainScale` multiplie les trois dimensions physiques de la recette. Les valeurs acceptées sont 1, 1.15, 1.3, 1.5 et 2. Le format canonique omet la valeur 1, également utilisée pour les anciennes scènes. Les trois groupes sont
 des surcharges partielles de la recette, `{}` conservant celle-ci. Aucun champ
 de simulation, outil transitoire ou asset n'est exporté.
 
@@ -34,7 +34,7 @@ caractères. Ce document n'est pas un bundle legacy `.flame-scene`.
 
 **Ordre d'intégration :** lire/valider le lien, sinon l'autosave, sinon créer le
 document par défaut ; traiter les erreurs ; ensuite seulement appeler
-`FlameCore.create({ canvas, preset: document.preset, tier: document.tier })`.
+`FlameCore.create({ canvas, preset: document.preset, tier: document.tier, domainScale: document.domainScale })`.
 Conserver le document logique côté UI et ses surcharges explicites, plutôt que
 les valeurs de rendu temporairement abaissées par le gouverneur de qualité.
 Un document corrompu n'est jamais transmis à un constructeur GPU.

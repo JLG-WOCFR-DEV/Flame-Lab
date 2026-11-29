@@ -20,6 +20,7 @@ import type { MetalShape, PaddlePose, ScenePaddle } from '../ScenePaddle.ts';
 export interface FlameCoreOptions {
   canvas: HTMLCanvasElement;
   tier?: GridTier;
+  domainScale?: number;
   preset?: PresetId;
   renderProfile?: RenderProfileId;
   maxPixelRatio?: number;
@@ -139,11 +140,12 @@ export interface FlameEngine {
   onMetrics(listener: (metrics: FlameCoreMetrics) => void): () => void;
   setObstacleMask(mask: Uint8Array | null): void;
   setExtraProps(objects: readonly THREE.Object3D[]): void;
-  setPreset(id: PresetId): void;
+  readonly domainScale?: number;
+  setPreset(id: PresetId, domainScale?: number): void;
   setTier(tier: GridTier): void;
   /** C84: TSL only. Rebuild once on the current renderer, then call warmup(). */
   setMetalShape?(shape: MetalShape): void;
-  configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose): void;
+  configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose, domainScale?: number): void;
   readonly paddle?: Pick<ScenePaddle, 'mesh' | 'pose' | 'target' | 'targetAngle' | 'depthLimit' | 'setTarget'> | null;
   resetSimulation(): void;
   renderFrame(): void;

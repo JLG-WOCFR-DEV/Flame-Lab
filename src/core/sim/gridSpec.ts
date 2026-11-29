@@ -18,6 +18,13 @@ export interface GridSpec {
   readonly cellCount: number;
 }
 
+/** Uniform world scale. Cell counts and the selected grid tier stay independent. */
+export const DOMAIN_SCALES = [1, 1.15, 1.3, 1.5, 2] as const;
+export function validateDomainScale(value: unknown): number {
+  if (!DOMAIN_SCALES.some(scale => scale === value)) throw new RangeError('Taille du domaine inconnue.');
+  return value as number;
+}
+
 /** Horizontal cell count of a tier for the reference aspect 1 : 2 : 1. */
 export const GRID_TIER_BASE: Readonly<Record<GridTier, number>> = { S: 48, M: 64, L: 96, XL: 128 };
 

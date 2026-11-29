@@ -29,6 +29,14 @@ const invalid = (value, message) => assert.throws(() => validateSceneDocument(va
   return true;
 });
 
+test('domain size is optional in v1, bounded and round-trips through a shared scene', () => {
+  const original = scene();
+  assert.equal(serializeSceneDocument({...original,domainScale:1}),serializeSceneDocument(original));
+  const larger = {...original,domainScale:1.5};
+  assert.equal(decodeSceneHash(encodeSceneHash(larger)).domainScale,1.5);
+  for (const bad of [null,0,-1,20,'1.5',NaN]) invalid({...original,domainScale:bad},/domainScale/);
+});
+
 test('six recipes/four tiers and all current defaults/overrides fit the versioned schema', () => {
   for (const preset of PRESETS) for (const tier of GRID_TIERS) {
     const document = createSceneDocument(preset.id, tier);

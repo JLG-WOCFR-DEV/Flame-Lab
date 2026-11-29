@@ -38,21 +38,25 @@ export class ScenePaddle {
   depthLimit: number;
   shape: MetalShape = 'palette';
   private readonly grid: GridSpec;
+  private readonly pieceScale: number;
+  private readonly referenceHeight: number;
 
-  constructor(grid: GridSpec, pose?: PaddlePose) {
+  constructor(grid: GridSpec, pose?: PaddlePose, domainScale = 1) {
     this.grid = grid;
     this.cellSize = grid.cellSize;
     const [width, height, depth] = grid.worldSize;
     // Scale C74 to the studio's differently sized domains, including Bougie.
-    const scale = Math.min(height / 2.4, width / 1.65, depth / 1.25);
+    const scale = Math.min(height / 2.4, width / 1.65, depth / 1.25) / domainScale;
+    this.pieceScale = scale;
+    this.referenceHeight = height/domainScale;
     const halfSize: MutableVec3 = [PADDLE_HALF_SIZE[0] * scale,
       Math.max(this.cellSize, PADDLE_HALF_SIZE[1] * scale), PADDLE_HALF_SIZE[2] * scale];
     this.motion.halfSize = halfSize;
     const radius = Math.hypot(halfSize[0], halfSize[1]);
     const x = width / 2 - radius, z = depth / 2 - halfSize[2];
     this.depthLimit = z;
-    this.motion.limits = { min: [-x, Math.max(radius, height * 0.24), -z], max: [x, height - radius, z] };
-    this.setTarget(pose?.center ?? [x * 0.58, height * 0.32, 0], pose?.angle ?? 0);
+    this.motion.limits = { min: [-x, Math.max(radius, this.referenceHeight * 0.24), -z], max: [x, height - radius, z] };
+    this.setTarget(pose?.center ?? [x * 0.58, this.referenceHeight * 0.32, 0], pose?.angle ?? 0);
     this.motion.center = [...this.motion.target];
     this.motion.angle = this.motion.targetAngle;
     if (pose) this.setTarget(pose.target, pose.targetAngle);
@@ -64,7 +68,7 @@ export class ScenePaddle {
   setShape(shape: MetalShape) {
     if (shape === this.shape) return;
     const [width,height,depth] = this.grid.worldSize;
-    const scale = Math.min(height / 2.4, width / 1.65, depth / 1.25);
+    const scale = this.pieceScale;
     const bar = shape === 'barre';
     const hx = bar ? Math.min(0.69*scale, width*0.44, 2) : PADDLE_HALF_SIZE[0]*scale;
     const hy = Math.max(this.cellSize, (bar ? 0.038 : PADDLE_HALF_SIZE[1])*scale);
@@ -78,7 +82,7 @@ export class ScenePaddle {
     this.motion.halfSize = [hx,hy,hz];
     const radius = Math.hypot(hx,hy);
     this.depthLimit = depth/2-hz;
-    this.motion.limits = {min:[-width/2+radius,Math.max(radius,height*0.24),-this.depthLimit],
+    this.motion.limits = {min:[-width/2+radius,Math.max(radius,this.referenceHeight*0.24),-this.depthLimit],
       max:[width/2-radius,height-radius,this.depthLimit]};
     const target = this.motion.target;
     this.setTarget(this.motion.center);

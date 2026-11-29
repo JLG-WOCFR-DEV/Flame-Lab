@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, type RenderProfileId } from '../core/renderProfiles.ts';
+import { DOMAIN_SCALES } from '../core/sim/gridSpec.ts';
 import { Icon } from './Icon.tsx';
 import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, type SimpleControlId, type SimpleControlPositions } from './simpleControls.ts';
 
@@ -62,7 +63,8 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
   </div>;
 }
 
-export function SimpleSettings({ profile, onProfile, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+export function SimpleSettings({ profile, onProfile, domainSize, domainScale, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  domainSize?: readonly number[]; domainScale?: number; onDomainScale?: (scale: number) => void;
   showGrid?: boolean; onShowGrid?: (show: boolean) => void;
   profile: RenderProfileId; onProfile: (profile: RenderProfileId) => void; showHud: boolean; onShowHud: (show: boolean) => void;
   disabled: boolean; positions: SimpleControlPositions; expertOpen: boolean;
@@ -104,6 +106,13 @@ export function SimpleSettings({ profile, onProfile, showGrid, onShowGrid, showH
           {RENDER_PROFILE_IDS.map((id) => <option key={id} value={id}>{id === 'approx' ? RENDER_PROFILES[id].label : RENDER_PROFILES[id].shortLabel}</option>)}
         </select>
       </label>
+      {domainScale !== undefined && domainSize && <label className="profile-setting">Taille du domaine
+        <select value={domainScale} disabled={disabled} onChange={event => onDomainScale?.(Number(event.target.value))}>
+          {DOMAIN_SCALES.map(scale => <option key={scale} value={scale}>
+            {Math.round(scale*100)} % · {domainSize.map(n => (n*scale/domainScale).toLocaleString('fr-FR',{maximumFractionDigits:2})).join(' × ')} m
+          </option>)}
+        </select>
+      </label>}
       <label className="hud-setting"><input type="checkbox" checked={showGrid ?? false} onChange={event => onShowGrid?.(event.currentTarget.checked)} />Grille et limites du domaine</label>
       <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={(event) => onShowHud(event.currentTarget.checked)} />Afficher les FPS et le profil</label>
       {open && <fieldset disabled={disabled}>

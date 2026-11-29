@@ -175,7 +175,7 @@ export function useFlameStudio() {
           saveStartupTier(startupTier);
           commitDocument({ ...documentRef.current, tier: startupTier });
         }
-        const core = await createStudioEngine({ canvas, renderProfile: profileRef.current, preset: documentRef.current.preset, tier: documentRef.current.tier,
+        const core = await createStudioEngine({ canvas, renderProfile: profileRef.current, preset: documentRef.current.preset, tier: documentRef.current.tier, domainScale: documentRef.current.domainScale,
           signal, onDeviceLost: (message) => fail(new Error(message)) });
         if (pausedRef.current) core.setPaused(true);
         const decor = createSceneSession(core);
@@ -321,9 +321,9 @@ export function useFlameStudio() {
     const prepare = async (target: SceneDocument, newScene: typeof scene, withPaddle: boolean, signal?: AbortSignal, pose?: PaddlePose) => {
       let reattached = false;
       const built = await host.rebuild((core) => {
-        if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle, pose);
+        if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle, pose, target.domainScale ?? 1);
         else {
-          if (target.preset !== core.presetId || target.tier === core.gridTier) core.setPreset(target.preset);
+          if (target.preset !== core.presetId || target.tier === core.gridTier || (core.domainScale ?? 1) !== (target.domainScale ?? 1)) core.setPreset(target.preset, target.domainScale ?? 1);
           if (target.tier !== core.gridTier) core.setTier(target.tier);
         }
         core.setCameraPose(target.camera);
@@ -400,7 +400,7 @@ export function useFlameStudio() {
       return false;
     }
   };
-  const rebuild = (nextPreset: PresetId, nextTier: GridTier, reset = false) => {
+  const rebuild = (nextPreset: PresetId, nextTier: GridTier, reset = false, domainScale?: number) => {
     if (preparingRef.current) return false;
     if (nextPreset !== presetId) return selectPreset(nextPreset);
     const previous = documentRef.current;
@@ -414,12 +414,12 @@ export function useFlameStudio() {
     // A grid edit changes only the tier of the latest source. A camera gesture belongs to the view where it began.
     const source = stale ? basis.document ?? fallback : previous;
     const next = reset ? defaultSceneDocument(nextPreset, nextTier)
-      : { ...documentWithCamera(source, stale ? undefined : camera), tier: nextTier };
+      : { ...documentWithCamera(source, stale ? undefined : camera), tier: nextTier, ...(domainScale === undefined ? {} : { domainScale }) };
     const message = stale && camera ? 'Caméra non enregistrée. La sauvegarde a changé dans un autre onglet.' : '';
     if (serializeSceneDocument(next) === serializeSceneDocument(source)) {
       return rebuildDocument(stale ? fallback : previous, { restore: stale, message });
     }
-    return rebuildDocument(next, { edit: { basis, action: reset ? 'Retour aux réglages initiaux' : 'Changement de grille' }, message });
+    return rebuildDocument(next, { edit: { basis, action: reset ? 'Retour aux réglages initiaux' : domainScale !== undefined ? 'Taille du domaine' : 'Changement de grille' }, message });
   };
   const recoverDraft = () => {
     if (!ready || preparingRef.current) return;

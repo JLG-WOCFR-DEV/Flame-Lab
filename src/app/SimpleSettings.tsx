@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import type { WindGust } from '../core/sim/windGust.ts';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, type RenderProfileId } from '../core/renderProfiles.ts';
@@ -202,8 +203,36 @@ export function SimpleSettings({ profile, onProfile, fps, qualityControl, toolSe
 
 type WindValues = Record<'bearing' | 'elevation' | 'strength' | 'frequency' | 'intensity' | 'spread' | 'variation' | 'durationVariation' | 'gapVariation', number>;
 
-export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, disabled }: {
-  gust?: WindGust; supportsGust: boolean;
+function WindArrow({ bearing, onChange }: { bearing: number; onChange: (angle: number) => void }) {
+  function aim(event: React.PointerEvent<HTMLButtonElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - box.left - box.width / 2;
+    const z = event.clientY - box.top - box.height / 2;
+    if (Math.hypot(x, z) > 5) onChange((Math.round(Math.atan2(z, x) * 180 / Math.PI) + 360) % 360);
+  }
+  return <button type="button" role="slider" className="wind-arrow" aria-label="Direction du vent dans la scène"
+    aria-valuemin={0} aria-valuemax={360} aria-valuenow={bearing} aria-valuetext={`${bearing} degrés`}
+    title="Glissez pour orienter le vent · vue de dessus"
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      aim(event);
+    }}
+    onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) aim(event); }}
+    onKeyDown={event => {
+      const delta = { ArrowLeft: -1, ArrowUp: 1, ArrowRight: 1, ArrowDown: -1 }[event.key];
+      if (delta === undefined && event.key !== 'Home' && event.key !== 'End') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onChange(delta === undefined ? (event.key === 'Home' ? 0 : 360) : (bearing + delta + 360) % 360);
+    }}>
+    <span className="wind-axis-x" aria-hidden="true">+X</span><span className="wind-axis-z" aria-hidden="true">+Z</span>
+    <span className="wind-needle" aria-hidden="true" style={{ transform: `rotate(${bearing}deg)` }}>➜</span>
+  </button>;
+}
+
+export function WindSettings({ mount, wind, gust, supportsGust, onApply, show, onShow, disabled }: {
+  mount: HTMLDivElement | null; gust?: WindGust; supportsGust: boolean;
   wind: readonly [number, number, number]; onApply: (wind: [number, number, number], gust?: WindGust) => void;
   show: boolean; onShow: (value: boolean) => void; disabled: boolean;
 }) {
@@ -232,12 +261,17 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
       magnitude * Math.cos(elevation) * Math.cos(bearing), magnitude * Math.sin(elevation),
       magnitude * Math.cos(elevation) * Math.sin(bearing),
     ];
-    const steady = vector(next.strength);
+    const rotate = ([x, y, z]: readonly number[]): [number, number, number] => {
+      const radius = Math.hypot(x, z);
+      return [radius * Math.cos(bearing), y, radius * Math.sin(bearing)];
+    };
+    const steady = name === 'bearing' ? rotate(wind) : vector(next.strength);
     if (steady.some(component => Math.abs(component) > 50)) return;
-    const gust = supportsGust && next.intensity > 0 ? { frequency: next.frequency, peak: vector(next.intensity),
+    const peak = name === 'bearing' && gust ? rotate(gust.peak) : vector(next.intensity);
+    const updatedGust = supportsGust && next.intensity > 0 ? { frequency: next.frequency, peak,
       spread: next.spread, variation: next.variation, durationVariation: next.durationVariation, gapVariation: next.gapVariation } : undefined;
-    onApply(steady, gust);
-    setDraft({ signature: JSON.stringify([steady, gust]), values: next });
+    onApply(steady, updatedGust);
+    setDraft({ signature: JSON.stringify([steady, updatedGust]), values: next });
   }
   function slider(name: keyof WindValues, label: string, unit: string, min: number, max: number, step: number) {
     return <div className="wind-slider">
@@ -248,6 +282,7 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
     </div>;
   }
   return <div className="wind-settings">
+    {mount && show && !disabled && createPortal(<WindArrow bearing={values.bearing} onChange={angle => change('bearing', angle)} />, mount)}
       <fieldset disabled={disabled}>
         {slider('bearing', 'Direction', '°', 0, 360, 1)}
         <small>0° vers +X · 90° vers +Z</small>

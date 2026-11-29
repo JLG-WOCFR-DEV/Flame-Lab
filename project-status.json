@@ -76,6 +76,7 @@
         "C109",
         "C110",
         "C111",
+        "C112",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -310,7 +311,8 @@
     "C108": "docs/refonte/journal/C108.md",
     "C109": "docs/refonte/journal/C109.md",
     "C110": "docs/refonte/journal/C110.md",
-    "C111": "docs/refonte/journal/C111.md"
+    "C111": "docs/refonte/journal/C111.md",
+    "C112": "docs/refonte/journal/C112.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

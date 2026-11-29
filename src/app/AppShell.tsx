@@ -26,6 +26,7 @@ export function AppShell() {
   const [showGrid,setShowGrid] = useState(false);
   const [wire, setWire] = useState(false);
   const [wind, setWind] = useState(false);
+  const [windMount, setWindMount] = useState<HTMLDivElement | null>(null);
   const [field, setField] = useState<0 | 1 | 2>(0);
   const firstPerson = preset.firstPerson !== undefined;
   const core = coreRef.current;
@@ -62,7 +63,8 @@ export function AppShell() {
         title={cinema ? 'Afficher l’interface (H)' : 'Masquer l’interface (H)'} onClick={toggleCinema}>
         {cinema ? 'Afficher l’interface' : 'Cinéma'}
       </button>}
-      {wind && ready && effectiveWind && !cinema && <output className="wind-indicator"><span aria-hidden="true" style={{ display: 'inline-block', transform: `rotate(${Math.atan2(effectiveWind[2], effectiveWind[0])}rad)` }}>{Math.hypot(effectiveWind[0], effectiveWind[2]) > 0 ? '➜' : '·'}</span> Vent · {Math.hypot(...effectiveWind).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m/s² · XYZ ({effectiveWind.map(n => n.toFixed(2)).join(' / ')})</output>}
+      {wind && ready && !cinema && <div className="wind-mount" ref={setWindMount} />}
+      {wind && ready && effectiveWind && !cinema && <output className="wind-indicator"> Vent · {Math.hypot(...effectiveWind).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m/s² · XYZ ({effectiveWind.map(n => n.toFixed(2)).join(' / ')})</output>}
       {ready && core?.setDebugField && field !== 0 && !cinema && <span className="wind-indicator">{field === 1 ? 'Chaleur relative · bleu → rouge' : 'Suie · clair = dense'}</span>}
     </div>
     <div hidden={cinema}>
@@ -101,7 +103,7 @@ export function AppShell() {
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert}
-          windPanel={core && <WindSettings key={presetId} wind={core.flow.wind} gust={gust} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
+          windPanel={core && <WindSettings mount={windMount} key={presetId} wind={core.flow.wind} gust={gust} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
           wireControl={<label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>}
           debugField={core?.setDebugField && <label className="profile-setting">Champ du volume
               <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>

@@ -355,3 +355,10 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
   .header-controls { gap: 2px; }
   .wind-slider input { min-height: 40px; }
 }
+.wind-mount { grid-column: 1 / -1; }
+.wind-arrow { position: relative; display: grid; place-items: center; width: 82px; height: 82px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); touch-action: none; pointer-events: auto; user-select: none; cursor: grab; }
+.wind-arrow:active { cursor: grabbing; }
+.wind-axis-x, .wind-axis-z { position: absolute; font-size: 10px; color: var(--muted); }
+.wind-axis-x { right: 3px; }
+.wind-axis-z { bottom: 2px; }
+.wind-needle { color: var(--accent); font-size: 29px; line-height: 1; }

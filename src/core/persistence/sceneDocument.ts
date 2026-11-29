@@ -4,7 +4,7 @@
  * Bounds are the persistence contract for visual settings, not a calibration.
  */
 import { PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.ts';
-import { validateDomainScale, GRID_TIERS, type GridTier } from '../sim/gridSpec.ts';
+import { DEFAULT_DOMAIN_STEPS, type DomainSteps, validateDomainSteps, validateDomainScale, GRID_TIERS, type GridTier } from '../sim/gridSpec.ts';
 import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, type CombustionParams, type TslOnlyCombustionKey } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, type FlameRenderParams, type TslOnlyRenderKey } from '../render/flameShading.ts';
@@ -42,6 +42,7 @@ export interface SceneDocument {
   camera: FlamePreset['camera'];
   tier: GridTier;
   domainScale?: number;
+  domainSteps?: DomainSteps;
 }
 
 interface NumberLimit { readonly kind: 'number'; readonly min: number; readonly max: number; readonly integer?: boolean }
@@ -167,10 +168,15 @@ function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, abse
  */
 export function validateSceneDocument(value: unknown): SceneDocument {
   const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
-  const source = record(value, 'document', [...keys, 'domainScale'], keys);
+  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps'], keys);
   if (source.version !== SCENE_DOCUMENT_VERSION) fail('version', 'version inconnue ; version 1 attendue.');
   if (typeof source.preset !== 'string' || !PRESETS.some((preset) => preset.id === source.preset)) fail('preset', 'recette inconnue.');
   if (!GRID_TIERS.includes(source.tier as GridTier)) fail('tier', 'qualité inconnue ; S, M, L ou XL attendu.');
+  let steps = DEFAULT_DOMAIN_STEPS;
+  if ('domainSteps' in source) {
+    try { steps = validateDomainSteps(source.domainSteps); }
+    catch { fail('domainSteps', 'dimensions du domaine inconnues.'); }
+  }
   let scale = 1;
   if ('domainScale' in source) {
     try { scale = validateDomainScale(source.domainScale); }
@@ -191,6 +197,7 @@ export function validateSceneDocument(value: unknown): SceneDocument {
     flow: patch<FlowParams>(source.flow, SCENE_PARAMETER_LIMITS.flow, 'flow'),
     render: patch<FlameRenderParams>(source.render, SCENE_PARAMETER_LIMITS.render, 'render', SCENE_RENDER_NEUTRAL),
     camera: { position, target, fov }, tier: source.tier as GridTier,
+    ...(steps.some(step => step !== 0) ? { domainSteps: steps } : {}),
     ...(scale === 1 ? {} : { domainScale: scale }),
   };
 }

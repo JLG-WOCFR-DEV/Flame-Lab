@@ -17,7 +17,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
-import { validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
+import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
@@ -105,6 +105,7 @@ export class FlameCore implements FlameEngine {
   private paddleHeat?: ReturnType<typeof createPaddleHeat>;
   private scenePaddle: ScenePaddle | null = null;
   domainScale = 1;
+  domainSteps = DEFAULT_DOMAIN_STEPS;
   private preset!: FlamePreset;
   private tier: GridTier;
   private fireSteam?: ReturnType<typeof createFireSteam>;
@@ -213,6 +214,7 @@ export class FlameCore implements FlameEngine {
     this.renderer = renderer;
     this.canvas = options.canvas;
     this.domainScale = validateDomainScale(options.domainScale ?? 1);
+    this.domainSteps = validateDomainSteps(options.domainSteps ?? DEFAULT_DOMAIN_STEPS);
     this.tier = options.tier ?? 'M';
     this.maxPixelRatioOption = options.maxPixelRatio;
     this.renderProfileId = options.renderProfile && isRenderProfileId(options.renderProfile) ? options.renderProfile : 'balanced';
@@ -496,8 +498,9 @@ export class FlameCore implements FlameEngine {
   }
 
   /** Rebuild the solver for another recipe (domain size changes). */
-  setPreset(id: PresetId, domainScale = 1): void {
+  setPreset(id: PresetId, domainScale = 1, steps = DEFAULT_DOMAIN_STEPS): void {
     this.domainScale = validateDomainScale(domainScale);
+    this.domainSteps = validateDomainSteps(steps);
     this.build(getPreset(id), true);
   }
 
@@ -529,11 +532,12 @@ export class FlameCore implements FlameEngine {
     paddle.mesh.add(this.paddleHeat.steam);
   }
 
-  configurePaddle(id: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose, domainScale = this.domainScale): void {
+  configurePaddle(id: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose, domainScale = this.domainScale, steps = this.domainSteps): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
     const preset = getPreset(id);
     if (enabled && !presetSupportsPaddle(preset)) throw new Error('Choisir une recette compatible avec la palette.');
     this.domainScale = validateDomainScale(domainScale);
+    this.domainSteps = validateDomainSteps(steps);
     this.tier = tier;
     this.build(preset, id !== this.presetId, enabled, pose ?? (enabled ? this.scenePaddle?.pose : undefined));
   }
@@ -831,7 +835,7 @@ export class FlameCore implements FlameEngine {
 
   private build(preset: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(preset), paddlePose?: PaddlePose): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
-    const grid = createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect);
+    const grid = createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
     // C62: an invalid score throws here, before anything is released or allocated.
     const showSession = preset.show
       ? createShowSession(preset.show, showDomain(grid.worldSize), MAX_BRUSHES - preset.brushes.length, SIMULATION_DT)
@@ -871,7 +875,7 @@ export class FlameCore implements FlameEngine {
     this.solver.setEmptyPressureEnabled(this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
     if (paddleEnabled) {
       this.runoff = new PaddleRunoff();
-      this.scenePaddle = new ScenePaddle(grid, paddlePose, this.domainScale);
+      this.scenePaddle = new ScenePaddle(grid, paddlePose, createGridSpec(this.tier, preset.worldHeight, preset.aspect).worldSize);
       this.bindMetalHeat(this.scenePaddle);
       this.scene.add(this.scenePaddle.mesh);
       this.solver.setMovingObstacle(this.scenePaddle.body);

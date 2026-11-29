@@ -41,14 +41,14 @@ export class ScenePaddle {
   private readonly pieceScale: number;
   private readonly referenceHeight: number;
 
-  constructor(grid: GridSpec, pose?: PaddlePose, domainScale = 1) {
+  constructor(grid: GridSpec, pose?: PaddlePose, referenceSize = grid.worldSize) {
     this.grid = grid;
     this.cellSize = grid.cellSize;
     const [width, height, depth] = grid.worldSize;
     // Scale C74 to the studio's differently sized domains, including Bougie.
-    const scale = Math.min(height / 2.4, width / 1.65, depth / 1.25) / domainScale;
+    const scale = Math.min(referenceSize[1] / 2.4, referenceSize[0] / 1.65, referenceSize[2] / 1.25);
     this.pieceScale = scale;
-    this.referenceHeight = height/domainScale;
+    this.referenceHeight = referenceSize[1];
     const halfSize: MutableVec3 = [PADDLE_HALF_SIZE[0] * scale,
       Math.max(this.cellSize, PADDLE_HALF_SIZE[1] * scale), PADDLE_HALF_SIZE[2] * scale];
     this.motion.halfSize = halfSize;

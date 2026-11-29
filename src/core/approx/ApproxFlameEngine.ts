@@ -11,7 +11,7 @@ import { steamImage, steamPose, drawWateringCan, fillWaterSpray, waterSprayVerti
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../../shared/blackbody.ts';
-import { validateDomainScale, createGridSpec, type GridSpec, type GridTier } from '../sim/gridSpec.ts';
+import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridSpec, type GridTier } from '../sim/gridSpec.ts';
 import { DEFAULT_COMBUSTION, type CombustionParams } from '../sim/combustion.ts';
 import { DEFAULT_FLOW, type FlowParams } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, blackbodyLutCoordinate, type FlameRenderParams } from '../render/flameShading.ts';
@@ -87,6 +87,7 @@ export class ApproxFlameEngine implements FlameEngine {
   private readonly listeners = new Set<(metrics: FlameCoreMetrics) => void>();
 
   domainScale = 1;
+  domainSteps = DEFAULT_DOMAIN_STEPS;
   private preset!: FlamePreset;
   private tier: GridTier;
   private grid!: GridSpec;
@@ -192,6 +193,7 @@ export class ApproxFlameEngine implements FlameEngine {
     this.canvas = options.canvas;
     this.ctx = typeof options.canvas.getContext === 'function' ? options.canvas.getContext('2d') : null;
     this.domainScale = validateDomainScale(options.domainScale ?? 1);
+    this.domainSteps = validateDomainSteps(options.domainSteps ?? DEFAULT_DOMAIN_STEPS);
     this.tier = options.tier ?? 'S';
     this.qualityState = createQualityState(this.tier, { raySteps: 48, renderScale: 0.5, pressureCycles: 1, maxSubsteps: 1 });
     this.controls = new OrbitControls(this.camera, options.canvas);
@@ -283,8 +285,9 @@ export class ApproxFlameEngine implements FlameEngine {
   setObstacleMask(_mask: Uint8Array | null): void { /* Approximated engine uses analytic props only. */ }
   setExtraProps(_objects: readonly THREE.Object3D[]): void { /* No 3D GLB rasterisation in Canvas 2D mode. */ }
 
-  setPreset(id: PresetId, domainScale = 1): void {
+  setPreset(id: PresetId, domainScale = 1, steps = DEFAULT_DOMAIN_STEPS): void {
     this.domainScale = validateDomainScale(domainScale);
+    this.domainSteps = validateDomainSteps(steps);
     if (this.disposed) throw new Error('ApproxFlameEngine détruit.');
     this.build(getPreset(id), true);
   }
@@ -413,7 +416,7 @@ export class ApproxFlameEngine implements FlameEngine {
     this.wetFuel = undefined;
     this.coals = preset.id === 'brasier' ? coalLayout(preset.brushes[0]) : [];
     this.preset = preset;
-    this.grid = createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect);
+    this.grid = createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
     const [wx, wy, wz] = this.grid.worldSize;
     this.boundsMin.set(-wx / 2, 0, -wz / 2);
     this.boundsSize.set(wx, wy, wz);

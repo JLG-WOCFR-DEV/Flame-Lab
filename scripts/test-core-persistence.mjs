@@ -6,7 +6,7 @@ import { PRESETS } from '../src/core/presets.ts';
 import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS } from '../src/core/render/flameShading.ts';
-import { GRID_TIERS } from '../src/core/sim/gridSpec.ts';
+import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
 import {
   AUTOSAVE_KEY, SCENE_HASH_PREFIX, SCENE_PARAMETER_LIMITS, MAX_SCENE_JSON_LENGTH, MAX_SCENE_HASH_LENGTH,
   SCENE_RENDER_NEUTRAL, SCENE_COMBUSTION_NEUTRAL, SceneDocumentError, createSceneDocument, validateSceneDocument, parseSceneDocument, serializeSceneDocument,
@@ -35,6 +35,27 @@ test('domain size is optional in v1, bounded and round-trips through a shared sc
   const larger = {...original,domainScale:1.5};
   assert.equal(decodeSceneHash(encodeSceneHash(larger)).domainScale,1.5);
   for (const bad of [null,0,-1,20,'1.5',NaN]) invalid({...original,domainScale:bad},/domainScale/);
+});
+
+test('axis edits preserve the other extents and round-trip in a shared scene', () => {
+  const original = scene();
+  assert.equal(serializeSceneDocument({...original, domainSteps: [0, 0, 0]}), serializeSceneDocument(original));
+  const edited = {...original, domainSteps: [2, 0, 1], domainScale: 1.5};
+  assert.deepEqual(decodeSceneHash(encodeSceneHash(edited)).domainSteps, edited.domainSteps);
+  for (const bad of [null, [], [0, 1], [0, 0, 0, 0], [3, 0, 0], [0, -1, 0], [0, 0.5, 0], ['1', 0, 0]]) {
+    invalid({...original, domainSteps: bad}, /domainSteps/);
+  }
+  for (const preset of PRESETS) for (const tier of GRID_TIERS) {
+    const base = createGridSpec(tier, preset.worldHeight, preset.aspect);
+    for (const axis of [0, 1, 2]) {
+      const steps = [0, 0, 0];
+      steps[axis] = 2;
+      const grid = createGridSpec(tier, preset.worldHeight, preset.aspect, steps);
+      assert.equal(grid.cellSize, base.cellSize);
+      assert.deepEqual(grid.worldSize, base.dims.map((n, i) => (n + (i === axis ? 32 : 0)) * base.cellSize));
+      assert.equal(grid.cellCount, grid.dims.reduce((a, b) => a * b));
+    }
+  }
 });
 
 test('six recipes/four tiers and all current defaults/overrides fit the versioned schema', () => {

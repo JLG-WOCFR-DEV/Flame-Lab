@@ -19,6 +19,19 @@ export interface GridSpec {
 }
 
 /** Uniform world scale. Cell counts and the selected grid tier stay independent. */
+export type DomainSteps = readonly [number, number, number];
+export const DEFAULT_DOMAIN_STEPS: DomainSteps = [0, 0, 0];
+export const DOMAIN_STEP_OPTIONS = [0, 1, 2] as const;
+export const DOMAIN_BLOCK_CELLS = 16;
+
+export function validateDomainSteps(value: unknown): DomainSteps {
+  if (!Array.isArray(value) || value.length !== 3 ||
+      ![0, 1, 2].every(axis => DOMAIN_STEP_OPTIONS.some(step => step === value[axis]))) {
+    throw new RangeError('Dimensions du domaine inconnues.');
+  }
+  return [value[0], value[1], value[2]];
+}
+
 export const DOMAIN_SCALES = [1, 1.15, 1.3, 1.5, 2] as const;
 export function validateDomainScale(value: unknown): number {
   if (!DOMAIN_SCALES.some(scale => scale === value)) throw new RangeError('Taille du domaine inconnue.');
@@ -55,6 +68,7 @@ export function createGridSpec(
   tier: GridTier,
   worldHeight: number,
   aspect: readonly [number, number, number] = DEFAULT_ASPECT,
+  steps: DomainSteps = DEFAULT_DOMAIN_STEPS,
 ): GridSpec {
   if (!Number.isFinite(worldHeight) || worldHeight <= 0) {
     throw new RangeError(`Hauteur de domaine invalide : ${worldHeight}`);
@@ -71,6 +85,7 @@ export function createGridSpec(
     roundToSixteen(scale * aspect[2]),
   ];
   const cellSize = worldHeight / dims[1];
+  for (const axis of [0, 1, 2] as const) dims[axis] += steps[axis] * DOMAIN_BLOCK_CELLS;
   return {
     tier,
     dims,

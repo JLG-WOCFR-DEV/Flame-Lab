@@ -74,7 +74,8 @@ export function AppShell() {
         <label className="tier-control"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
           {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
         </select></label>
-        <SimpleSettings domainScale={core?.domainScale} domainSize={core?.solverForTools.grid.worldSize}
+        <SimpleSettings domainSteps={core?.domainSteps} cellSize={core?.solverForTools.grid.cellSize}
+          onDomainAxis={(axis, step) => { void rebuild(presetId, tier, false, undefined, { axis, step }); }} domainScale={core?.domainScale} domainSize={core?.solverForTools.grid.worldSize}
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert} />

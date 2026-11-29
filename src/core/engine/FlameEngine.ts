@@ -3,7 +3,7 @@ import type { EngineDiagnostics } from './diagnostics.ts';
 import type { EngineId } from './select.ts';
 import type * as THREE from 'three/webgpu';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { GridSpec, GridTier } from '../sim/gridSpec.ts';
+import type { DomainSteps, GridSpec, GridTier } from '../sim/gridSpec.ts';
 import type { FlameBrush, Vec3 } from '../sim/emitters.ts';
 import type { PresetId } from '../presets.ts';
 import type { ShowPosition } from '../show/session.ts';
@@ -21,6 +21,7 @@ export interface FlameCoreOptions {
   canvas: HTMLCanvasElement;
   tier?: GridTier;
   domainScale?: number;
+  domainSteps?: DomainSteps;
   preset?: PresetId;
   renderProfile?: RenderProfileId;
   maxPixelRatio?: number;
@@ -141,11 +142,12 @@ export interface FlameEngine {
   setObstacleMask(mask: Uint8Array | null): void;
   setExtraProps(objects: readonly THREE.Object3D[]): void;
   readonly domainScale?: number;
-  setPreset(id: PresetId, domainScale?: number): void;
+  readonly domainSteps?: DomainSteps;
+  setPreset(id: PresetId, domainScale?: number, steps?: DomainSteps): void;
   setTier(tier: GridTier): void;
   /** C84: TSL only. Rebuild once on the current renderer, then call warmup(). */
   setMetalShape?(shape: MetalShape): void;
-  configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose, domainScale?: number): void;
+  configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose, domainScale?: number, steps?: DomainSteps): void;
   readonly paddle?: Pick<ScenePaddle, 'mesh' | 'pose' | 'target' | 'targetAngle' | 'depthLimit' | 'setTarget'> | null;
   resetSimulation(): void;
   renderFrame(): void;

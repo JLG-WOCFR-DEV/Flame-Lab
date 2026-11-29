@@ -13,7 +13,7 @@ import { applyStudioScene } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { readStudioScene } from '../src/app/sceneState.ts';
 import { createSceneSaves } from '../src/app/sceneSaves.ts';
-import { createGridSpec } from '../src/core/sim/gridSpec.ts';
+import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
 import { getPreset, PRESETS, presetSupportsPaddle } from '../src/core/presets.ts';
 import { voxelizeObstacles } from '../src/core/obstacles/voxelize.ts';
 import { AUTOSAVE_KEY, createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
@@ -139,6 +139,7 @@ if (process.argv.includes('--browser')) {
         mask: async (grid) => new Uint8Array(grid.cellCount).fill(255) });
       const navigations = [];
       const context = {
+        DEFAULT_DOMAIN_STEPS,
         applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, getPreset, presetSupportsPaddle,
         saves: createSceneSaves(storage),
         simplePreviewRef: { current: null },

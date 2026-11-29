@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, type RenderProfileId } from '../core/renderProfiles.ts';
-import { DOMAIN_SCALES } from '../core/sim/gridSpec.ts';
+import { type DomainSteps, DOMAIN_STEP_OPTIONS, DOMAIN_BLOCK_CELLS, DOMAIN_SCALES } from '../core/sim/gridSpec.ts';
 import { Icon } from './Icon.tsx';
 import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, type SimpleControlId, type SimpleControlPositions } from './simpleControls.ts';
 
@@ -63,7 +63,8 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
   </div>;
 }
 
-export function SimpleSettings({ profile, onProfile, domainSize, domainScale, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+export function SimpleSettings({ profile, onProfile, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  domainSteps?: DomainSteps; cellSize?: number; onDomainAxis?: (axis: number, step: number) => void;
   domainSize?: readonly number[]; domainScale?: number; onDomainScale?: (scale: number) => void;
   showGrid?: boolean; onShowGrid?: (show: boolean) => void;
   profile: RenderProfileId; onProfile: (profile: RenderProfileId) => void; showHud: boolean; onShowHud: (show: boolean) => void;
@@ -113,6 +114,14 @@ export function SimpleSettings({ profile, onProfile, domainSize, domainScale, on
           </option>)}
         </select>
       </label>}
+      {domainSize && domainSteps && cellSize && ['Largeur', 'Hauteur', 'Profondeur'].map((label, axis) =>
+        <label className="profile-setting" key={label}>{label}
+          <select value={domainSteps[axis]} disabled={disabled} onChange={event => onDomainAxis?.(axis, Number(event.target.value))}>
+            {DOMAIN_STEP_OPTIONS.map(step => <option key={step} value={step}>
+              {(domainSize[axis] + (step - domainSteps[axis]) * DOMAIN_BLOCK_CELLS * cellSize).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m
+            </option>)}
+          </select>
+        </label>)}
       <label className="hud-setting"><input type="checkbox" checked={showGrid ?? false} onChange={event => onShowGrid?.(event.currentTarget.checked)} />Grille et limites du domaine</label>
       <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={(event) => onShowHud(event.currentTarget.checked)} />Afficher les FPS et le profil</label>
       {open && <fieldset disabled={disabled}>

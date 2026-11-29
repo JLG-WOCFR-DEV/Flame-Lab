@@ -13,7 +13,7 @@ import { applyParameter, PARAMETERS } from '../src/app/parameters.ts';
 import { createSceneSaves } from '../src/app/sceneSaves.ts';
 import { studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
-import { createGridSpec } from '../src/core/sim/gridSpec.ts';
+import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
 import { getPreset, presetSupportsPaddle } from '../src/core/presets.ts';
 
 const deferred = () => {
@@ -126,6 +126,7 @@ let failDecor = false;
 let startupSelections = 0;
 const savedStartupTiers = [];
 const context = {
+  DEFAULT_DOMAIN_STEPS,
   createCoreHost, createSceneDocument, applyStudioScene, studioRenderOverrides, saveStudioProfile, getPreset, presetSupportsPaddle,
   profileRef: { current: 'balanced' }, setProfile() {},
   canDetectStudioProfile: () => true, requestedStudioEngine: () => 'tsl',

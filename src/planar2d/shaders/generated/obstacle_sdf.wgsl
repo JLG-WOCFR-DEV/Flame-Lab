@@ -23,8 +23,9 @@ fn rotatePoint(p: vec2<f32>, angle: f32) -> vec2<f32> {
 }
 
 fn roundedBoxSdf(p: vec2<f32>, halfSize: vec2<f32>, radius: f32) -> f32 {
-  let q = abs(p) - max(halfSize - vec2<f32>(radius), vec2<f32>(0.0));
-  return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+  let r = min(radius, min(halfSize.x, halfSize.y));
+  let q = abs(p) - (halfSize - vec2<f32>(r));
+  return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
 fn sceneSdf(uv: vec2<f32>) -> f32 {

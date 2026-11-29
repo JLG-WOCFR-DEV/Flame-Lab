@@ -125,7 +125,7 @@ function createPlanarViewController(
   const applyTextureRoi = () => {
     const texture = getTexture();
     if (!texture) return;
-    roi = applyPlanarRoiToDisplayTexture(texture, roi, getSolverResolution());
+    applyPlanarRoiToDisplayTexture(texture, DEFAULT_PLANAR_ROI, getSolverResolution());
   };
 
   const applyCamera = () => {
@@ -151,8 +151,9 @@ function createPlanarViewController(
   /** Map client pixel → domain UV under the current ROI. */
   const clientToDomainUv = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
-    const nx = (clientX - rect.left) / Math.max(1, rect.width);
-    const ny = 1 - (clientY - rect.top) / Math.max(1, rect.height);
+    const side = Math.max(1, Math.min(rect.width, rect.height));
+    const nx = 0.5 + (clientX - rect.left - rect.width / 2) / side;
+    const ny = 0.5 - (clientY - rect.top - rect.height / 2) / side;
     const r = clampPlanarRoi(roi);
     const span = planarRoiSpan(r.scale);
     return {
@@ -219,8 +220,9 @@ function createPlanarViewController(
   const onPointerMove = (event: PointerEvent) => {
     if (!dragging) return;
     const span = planarRoiSpan(roi.scale);
-    const dU = -(event.clientX - lastClientX) / Math.max(1, canvas.clientWidth) * span;
-    const dV = (event.clientY - lastClientY) / Math.max(1, canvas.clientHeight) * span;
+    const side = Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
+    const dU = -(event.clientX - lastClientX) / side * span;
+    const dV = (event.clientY - lastClientY) / side * span;
     lastClientX = event.clientX;
     lastClientY = event.clientY;
     roi = panPlanarRoi(roi, dU, dV);
@@ -566,7 +568,7 @@ function usePlanarRuntime(
 
       const scheduleFocusRebuild = (desired: number) => {
         if (!isPlanarMacDensifyEnabled()) return;
-        if (scope.isDisposed || desired === sim.resolution) return;
+        if (scope.isDisposed) return;
         // Always remember the latest target so mid-rebuild zoom is not dropped.
         pendingFocusResolution = desired;
         if (focusRebuildBusy) return;
@@ -585,6 +587,7 @@ function usePlanarRuntime(
         () => sim.texture,
         () => sim.resolution,
         (view) => {
+          sim.solver.viewRoi = view.roi;
           // Always the live MAC after rebuild — never the would-be densify target.
           onViewChangeRef.current?.({
             zoom: view.zoom,
@@ -695,6 +698,8 @@ function usePlanarRuntime(
             return;
           }
 
+          nextSolver.viewRoi = viewController.getRoi();
+          nextSolver.compose(controlsRef.current, 0, backgroundRgbRef.current);
           sim.solver = nextSolver;
           sim.resolution = usedResolution;
           requestedSimulationSeconds = 0;
@@ -841,7 +846,7 @@ function usePlanarRuntime(
         const currentControls = controlsRef.current;
         renderer.toneMappingExposure = currentControls.exposure;
 
-        if (resetTokenRef.current !== appliedResetToken) {
+        if (!focusRebuildBusy && resetTokenRef.current !== appliedResetToken) {
           sim.solver.reset(currentControls, backgroundRgbRef.current);
           appliedResetToken = resetTokenRef.current;
           accumulator = 0;

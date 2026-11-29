@@ -48,7 +48,7 @@ fn sdfCell(c: vec2<i32>) -> f32 {
 fn facePosition(c: vec2<i32>, axis: u32) -> vec2<f32> { if(axis==0u){return vec2<f32>(f32(c.x),f32(c.y)+0.5);} return vec2<f32>(f32(c.x)+0.5,f32(c.y)); }
 fn fieldCoordinate(p: vec2<f32>, axis: u32) -> vec2<f32> { if(axis==0u){return p-vec2<f32>(0.0,0.5);} return p-vec2<f32>(0.5,0.0); }
 fn faceSolidFromSdf(a: f32, b: f32) -> bool {
-  return 0.5 * (a + b) < 0.0;
+  return min(a, b) < 0.0;
 }
 fn faceBlocked(c: vec2<i32>, axis: u32) -> bool {
   let w=i32(params.grid.x); let h=i32(params.grid.y);

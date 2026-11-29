@@ -192,10 +192,12 @@ export function PlanarControlPanel({
                 <Slider label="Position X" value={controls.obstacleX} min={0.1} max={0.9} step={0.01} onChange={(value) => onChange('obstacleX', value)} />
                 <Slider label="Position Y" value={controls.obstacleY} min={0.18} max={0.82} step={0.01} onChange={(value) => onChange('obstacleY', value)} />
                 <Slider label="Taille" value={controls.obstacleSize} min={0.02} max={0.16} step={0.005} onChange={(value) => onChange('obstacleSize', value)} />
+                {controls.obstacleMode !== 'disc' && (
+                    <Slider label="Angle" value={controls.obstacleAngle} min={-90} max={90} step={1} unit="°" digits={0} onChange={(value) => onChange('obstacleAngle', value)} />
+                )}
                 {!creation && (
                   <>
                     <Slider label="Rapport d’aspect" value={controls.obstacleAspect} min={0.15} max={2.2} step={0.05} onChange={(value) => onChange('obstacleAspect', value)} />
-                    <Slider label="Angle" value={controls.obstacleAngle} min={-90} max={90} step={1} unit="°" digits={0} onChange={(value) => onChange('obstacleAngle', value)} />
                     <Slider label="Arrondi" value={controls.obstacleRoundness} min={0} max={0.9} step={0.02} onChange={(value) => onChange('obstacleRoundness', value)} />
                   </>
                 )}

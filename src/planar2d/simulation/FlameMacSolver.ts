@@ -42,7 +42,7 @@ import {
 } from './gpuTextures';
 import { sanitizePlanarObstacleFields } from './planarObstacle';
 
-const PARAMETER_FLOAT_COUNT = 44;
+const PARAMETER_FLOAT_COUNT = 48;
 const PARAMETER_BUFFER_SIZE =
   PARAMETER_FLOAT_COUNT * Float32Array.BYTES_PER_ELEMENT;
 if (PARAMETER_BUFFER_SIZE > PLANAR_UNIFORM_SLOT_STRIDE) {
@@ -268,6 +268,7 @@ export class FlameMacSolver {
   private scalarIndex = 0;
   private parameterSlot = 0;
   private nextParameterSlot = 0;
+  viewRoi = { centerU: 0.5, centerV: 0.5, scale: 1 };
   private obstacleKey = '';
   private disposed = false;
 
@@ -1339,6 +1340,7 @@ export class FlameMacSolver {
       clampNumber(backgroundColor[1], 0, 1),
       clampNumber(backgroundColor[2], 0, 1),
       1,
+      this.viewRoi.centerU, this.viewRoi.centerV, 1 / this.viewRoi.scale, 0,
     ]);
     this.device.queue.writeBuffer(
       this.parameterBuffer,

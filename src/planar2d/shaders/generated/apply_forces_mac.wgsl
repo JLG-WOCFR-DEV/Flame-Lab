@@ -29,7 +29,7 @@ fn bilinearScalar(tex:texture_2d<f32>,q:vec2<f32>)->vec4<f32>{let b=vec2<i32>(fl
 fn scalarAt(p:vec2<f32>)->vec4<f32>{return bilinearScalar(inputScalars,p-vec2<f32>(0.5));}
 fn curlAt(p:vec2<f32>)->f32{return bilinearScalar(inputCurl,p-vec2<f32>(0.5)).x;}
 fn sdfCell(c:vec2<i32>)->f32{let size=vec2<i32>(textureDimensions(inputSdf));if(any(c<vec2<i32>(0))||any(c>=size)){return 1.0;}return textureLoad(inputSdf,c,0).x;}
-fn faceSolidFromSdf(a:f32,b:f32)->bool{return 0.5*(a+b)<0.0;}
+fn faceSolidFromSdf(a:f32,b:f32)->bool{return min(a,b)<0.0;}
 fn blockedU(c:vec2<i32>)->bool{let w=i32(params.grid.x);let h=i32(params.grid.y);if(c.x<=0||c.x>=w||c.y<0||c.y>=h){return true;}return faceSolidFromSdf(sdfCell(vec2<i32>(c.x-1,c.y)),sdfCell(vec2<i32>(c.x,c.y)));}
 fn blockedV(c:vec2<i32>)->bool{let w=i32(params.grid.x);let h=i32(params.grid.y);if(c.x<0||c.x>=w||c.y<=0){return true;}if(c.y>=h){return sdfCell(vec2<i32>(c.x,h-1))<0.0;}return faceSolidFromSdf(sdfCell(vec2<i32>(c.x,c.y-1)),sdfCell(vec2<i32>(c.x,c.y)));}
 fn confinement(p:vec2<f32>)->vec2<f32>{let w=curlAt(p);let gx=abs(curlAt(p+vec2<f32>(1.0,0.0)))-abs(curlAt(p-vec2<f32>(1.0,0.0)));let gy=abs(curlAt(p+vec2<f32>(0.0,1.0)))-abs(curlAt(p-vec2<f32>(0.0,1.0)));let g=0.5*vec2<f32>(gx,gy);let n=g/max(length(g),1e-5);return vec2<f32>(n.y,-n.x)*w*params.flow.y;}

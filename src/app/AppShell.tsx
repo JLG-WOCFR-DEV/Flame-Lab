@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DomainGrid } from './DomainGrid.tsx';
 import { KeyboardHelp } from './KeyboardHelp.tsx';
-import { RENDER_PROFILES } from '../core/renderProfiles.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { CARRIED_TOOL, TOOLS } from '../core/tools.ts';
 import { CarriedGauge } from './CarriedGauge.tsx';
@@ -65,8 +64,6 @@ export function AppShell() {
       </button>}
       {wind && ready && effectiveWind && !cinema && <output className="wind-indicator"><span aria-hidden="true" style={{ display: 'inline-block', transform: `rotate(${Math.atan2(effectiveWind[2], effectiveWind[0])}rad)` }}>{Math.hypot(effectiveWind[0], effectiveWind[2]) > 0 ? '➜' : '·'}</span> Vent · {Math.hypot(...effectiveWind).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m/s² · XYZ ({effectiveWind.map(n => n.toFixed(2)).join(' / ')})</output>}
       {ready && core?.setDebugField && field !== 0 && !cinema && <span className="wind-indicator">{field === 1 ? 'Chaleur relative · bleu → rouge' : 'Suie · clair = dense'}</span>}
-      {/* Electron reads the frame rate here even when the indicator is hidden. */}
-      <div className="hud" hidden={!showHud || cinema}>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'} · {RENDER_PROFILES[profile].shortLabel}</div>
     </div>
     <div hidden={cinema}>
     <header className="studio-header">
@@ -78,10 +75,9 @@ export function AppShell() {
         </nav>
         <button type="button" className="help-trigger surface" aria-label="Aide clavier" aria-haspopup="dialog" aria-expanded={helpOpen} aria-controls={helpOpen ? 'keyboard-help' : undefined} aria-keyshortcuts="Shift+/" onClick={() => setHelpOpen(true)}>?</button>
         <StudioAudioControl audio={audio} />
-        <label className="tier-control"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
+        <SimpleSettings fps={ready ? hud.fps : 0} qualityControl={<label className="profile-setting"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
           {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
-        </select></label>
-        <SimpleSettings toolSelection={toolSelection} toolPanel={<>
+        </select></label>} toolSelection={toolSelection} toolPanel={<>
           <strong>{grimoireOpen ? 'Sorts' : movingPaddle ? 'Palette' : tool === 'none' ? (firstPerson ? 'Regard' : 'Sans outil') : activeTool.label}</strong>
           <p className="tool-inspector-hint">{toolHelp}</p>
           {!grimoireOpen && tool !== 'none' && tool !== 'porte' && core?.toolRadiusScales && <label className="profile-setting">Rayon d’action
@@ -115,7 +111,7 @@ export function AppShell() {
       </div>
     </header>
     <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{toolNotice}</p>
-    <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} />
+
     <div className={`scene-status ${phase === 'error' ? 'scene-status--error' : ''}`} role={phase === 'error' ? 'alert' : 'status'} aria-live={phase === 'error' ? 'assertive' : 'polite'} aria-atomic="true">
       {phase === 'error' ? <><strong>Le studio n’a pas pu démarrer</strong><p>{error}</p><button type="button" className="surface" onClick={retry}>Réessayer</button>
         {profile !== 'approx' && <button type="button" className="surface" onClick={() => selectProfile('approx')}>Lancer en mode Basique (approximé)</button>}</> : !ready ? <><span className="preparation-mark" aria-hidden="true" /><span>{phase === 'warming' ? 'Préparation de la recette…' : 'Préparation du studio…'}</span><small>Aperçu visuel · la scène arrive</small></> : <span className="sr-only">{preset.label}, scène prête.</span>}
@@ -123,6 +119,7 @@ export function AppShell() {
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef}>
       <p id="viewport-help" className="tool-help">{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
+      <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} />
       <div className="bottom-row">
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}

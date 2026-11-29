@@ -64,11 +64,11 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
   </div>;
 }
 
-const sections = ['Rendu', 'Domaine', 'Vent', 'Diagnostic', 'Outil'] as const;
+const sections = ['Rendu', 'Domaine', 'Vent', 'Outil'] as const;
 type InspectorSection = typeof sections[number];
 
-export function SimpleSettings({ profile, onProfile, toolSelection, toolPanel, windPanel, wireControl, debugField, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
-  toolSelection: number; toolPanel: React.ReactNode;
+export function SimpleSettings({ profile, onProfile, fps, qualityControl, toolSelection, toolPanel, windPanel, wireControl, debugField, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  fps: number; qualityControl: React.ReactNode; toolSelection: number; toolPanel: React.ReactNode;
   windPanel: React.ReactNode; wireControl: React.ReactNode; debugField: React.ReactNode; allowShrink?: boolean;
   domainSteps?: DomainSteps; cellSize?: number; onDomainAxis?: (axis: number, step: number) => void;
   domainSize?: readonly number[]; domainScale?: number; onDomainScale?: (scale: number) => void;
@@ -97,11 +97,20 @@ export function SimpleSettings({ profile, onProfile, toolSelection, toolPanel, w
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !container.current?.contains(event.target)) closeOnOutsideClick();
     };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      closeOnOutsideClick();
+      trigger.current?.focus();
+    };
     window.addEventListener('pointerdown', outside);
-    return () => window.removeEventListener('pointerdown', outside);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('keydown', escape);
+    };
   }, [open, expertOpen]);
 
-  return <div ref={container} onBlur={(event) => {
+  return <div className="inspector-launchers" ref={container} onBlur={(event) => {
     if (open && !expertOpen && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) close();
   }} onKeyDown={(event) => {
     if (event.key === 'Escape' && open) {
@@ -110,6 +119,14 @@ export function SimpleSettings({ profile, onProfile, toolSelection, toolPanel, w
       trigger.current?.focus();
     }
   }}>
+    <button type="button" className="hud surface" hidden={!showHud} title="Rendu, qualité et diagnostic" aria-label="FPS, rendu, qualité et diagnostic"
+      aria-expanded={open && section === 'Rendu'} aria-controls="simple-settings" onClick={() => { onCancel(); setSection('Rendu'); setOpen(!(open && section === 'Rendu')); }}>
+      {fps > 0 ? fps : '—'} fps
+    </button>
+    <button type="button" className="wind-trigger surface" aria-label="Réglages du vent" title="Vent et rafales"
+      aria-expanded={open && section === 'Vent'} aria-controls="simple-settings" onClick={() => { onCancel(); setSection('Vent'); setOpen(!(open && section === 'Vent')); }}>
+      <Icon name="souffle" size={20} />
+    </button>
     <button ref={trigger} type="button" className="settings-trigger surface" aria-label="Inspecteur"
       aria-expanded={open} aria-controls="simple-settings" onClick={open ? close : () => setOpen(true)}>
       <Icon name="sliders" size={18} /><span>Inspecteur</span>
@@ -138,6 +155,11 @@ export function SimpleSettings({ profile, onProfile, toolSelection, toolPanel, w
             {RENDER_PROFILE_IDS.map((id) => <option key={id} value={id}>{id === 'approx' ? RENDER_PROFILES[id].label : RENDER_PROFILES[id].shortLabel}</option>)}
           </select>
         </label>
+        {qualityControl}
+        <fieldset className="render-diagnostics"><legend>Diagnostic</legend>
+          {debugField}
+          <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={event => onShowHud(event.currentTarget.checked)} />Afficher les FPS</label>
+        </fieldset>
         {open && section === 'Rendu' && <fieldset disabled={disabled}>
           <legend className="sr-only">Réglages simples</legend>
           {SIMPLE_CONTROLS.filter(control => control.id !== 'wind').map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}
@@ -166,10 +188,7 @@ export function SimpleSettings({ profile, onProfile, toolSelection, toolPanel, w
       <div className="inspector-body" role="tabpanel" id="panel-Vent" aria-labelledby="tab-Vent" hidden={section !== 'Vent'}>
         {windPanel}
       </div>
-      <div className="inspector-body" role="tabpanel" id="panel-Diagnostic" aria-labelledby="tab-Diagnostic" hidden={section !== 'Diagnostic'}>
-        <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={(event) => onShowHud(event.currentTarget.checked)} />Afficher les FPS et le profil</label>
-        {debugField}
-      </div>
+
       <div className="inspector-body" role="tabpanel" id="panel-Outil" aria-labelledby="tab-Outil" hidden={section !== 'Outil'}>
         {toolPanel}
       </div>
@@ -178,6 +197,19 @@ export function SimpleSettings({ profile, onProfile, toolSelection, toolPanel, w
         <button type="button" aria-haspopup="dialog" aria-expanded={expertOpen} aria-controls="expert-drawer" onClick={onOpenExpert}>Expert</button>
       </div>
     </section>
+  </div>;
+}
+
+function WindSlider({name, label, unit, initial, min = 0, max, step}: {
+  name: string; label: string; unit: string; initial: number; min?: number; max: number; step: number;
+}) {
+  const [value, setValue] = useState(initial);
+  return <div className="wind-slider">
+    <label htmlFor={`wind-${name}`}>{label}</label>
+    <output htmlFor={`wind-${name}`}>{value.toLocaleString('fr-FR', {maximumFractionDigits: 2})} {unit}</output>
+    <input type="hidden" name={name} value={value} />
+    <input id={`wind-${name}`} type="range" min={min} max={Math.max(initial, max)} step={step} value={value}
+      onChange={event => setValue(event.currentTarget.valueAsNumber)} />
   </div>;
 }
 
@@ -200,7 +232,7 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
       const flat = magnitude * Math.cos(elevation);
       const vector: [number, number, number] = [flat * Math.cos(bearing), magnitude * Math.sin(elevation), flat * Math.sin(bearing)];
       if (vector.some(n => !Number.isFinite(n) || Math.abs(n) > 50)) {
-        const input = event.currentTarget.elements.namedItem('strength') as HTMLInputElement;
+        const input = event.currentTarget.querySelector<HTMLInputElement>('#wind-strength')!;
         input.setCustomValidity('Réduisez la force pour rester dans la limite de 50 m/s² par axe.');
         input.reportValidity();
         return;
@@ -211,27 +243,21 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
         spread: Number(inputs.get('spread')), variation: Number(inputs.get('variation')),
         durationVariation: Number(inputs.get('durationVariation')), gapVariation: Number(inputs.get('gapVariation')) } : undefined);
     }} onInput={event => {
-      (event.currentTarget.elements.namedItem('strength') as HTMLInputElement).setCustomValidity('');
+      (event.currentTarget.querySelector<HTMLInputElement>('#wind-strength')!).setCustomValidity('');
     }}>
       <fieldset disabled={disabled}>
-        <label>Direction (°)<input name="bearing" type="number" required min="0" max="360" step="any"
-          defaultValue={Math.round((Math.atan2(z, x) * degrees + 360) % 360 * 100) / 100} /></label>
+        <WindSlider name="bearing" label="Direction" unit="°" initial={Math.round((Math.atan2(z, x) * degrees + 360) % 360)} max={360} step={1} />
         <small>0° vers +X · 90° vers +Z</small>
-        <label>Inclinaison (°)<input name="elevation" type="number" required min="-90" max="90" step="any"
-          defaultValue={Math.round(Math.atan2(y, horizontal) * degrees * 100) / 100} /></label>
-        <small>−90° vers le sol · +90° vers le haut</small>
-        <label>Force (m/s²)<input name="strength" type="number" required min="0" step="any"
-          defaultValue={Number(strength.toFixed(5))} /></label>
+        <WindSlider name="elevation" label="Inclinaison" unit="°" initial={Math.round(Math.atan2(y, horizontal) * degrees)} min={-90} max={90} step={1} />
+        <WindSlider name="strength" label="Force" unit="m/s²" initial={Number(strength.toFixed(5))} max={5} step={0.05} />
         {supportsGust && <>
-          <label>Rafales par minute<input name="frequency" type="number" min="1" max="120" step="any" required defaultValue={gust?.frequency ?? 12} /></label>
-          <label>Intensité des rafales (m/s²)<input name="intensity" type="number" min="0" max="50" step="any" required defaultValue={gust ? Number(Math.hypot(...gust.peak).toFixed(5)) : 0} /></label>
-          <small>Accélération maximale ajoutée au pic. 0 désactive les rafales.</small>
-          <label>Écart de direction (°)<input name="spread" type="number" min="0" max="180" step="any" required defaultValue={gust?.spread ?? 0} /></label>
-          <label>Variation d’intensité (%)<input name="variation" type="number" min="0" max="100" step="any" required defaultValue={gust?.variation ?? 0} /></label>
-          <small>À 50 %, chaque pic varie entre la moitié et la totalité de l’intensité choisie.</small>
-          <label>Variation de durée (%)<input name="durationVariation" type="number" min="0" max="90" step="any" required defaultValue={gust?.durationVariation ?? 0} /></label>
-          <label>Variation de l’accalmie (%)<input name="gapVariation" type="number" min="0" max="90" step="any" required defaultValue={gust?.gapVariation ?? 0} /></label>
-          <small>Avec un rythme variable, le souffle et l’accalmie occupent chacun la moitié du cycle en moyenne.</small>
+          <WindSlider name="frequency" label="Rafales par minute" unit="/min" initial={gust?.frequency ?? 12} min={1} max={60} step={1} />
+          <WindSlider name="intensity" label="Intensité des rafales" unit="m/s²" initial={gust ? Number(Math.hypot(...gust.peak).toFixed(5)) : 0} max={10} step={0.1} />
+          <small>Accélération ajoutée au pic. 0 désactive les rafales.</small>
+          <WindSlider name="spread" label="Écart de direction" unit="°" initial={gust?.spread ?? 0} max={180} step={1} />
+          <WindSlider name="variation" label="Variation d’intensité" unit="%" initial={gust?.variation ?? 0} max={100} step={1} />
+          <WindSlider name="durationVariation" label="Variation de durée" unit="%" initial={gust?.durationVariation ?? 0} max={90} step={1} />
+          <WindSlider name="gapVariation" label="Variation de l’accalmie" unit="%" initial={gust?.gapVariation ?? 0} max={90} step={1} />
         </>}
         <button className="surface" type="submit">Appliquer le vent</button>
       </fieldset>

@@ -154,6 +154,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C96](refonte/journal/C96.md) — Braises sous la cendre et reprise au soufflet.
 - [C97](refonte/journal/C97.md) — Conduction dans une barre de métal.
 - [C98](refonte/journal/C98.md) — Arrosoir et domaine du brasier.
+- [C110](refonte/journal/C110.md) — Curseurs de vent, compteur FPS et commandes de lecture.
 - [C109](refonte/journal/C109.md) — Outil actif et navigation à la souris.
 - [C108](refonte/journal/C108.md) — Réglages des outils dans le document de scène.
 - [C107](refonte/journal/C107.md) — Inspection automatique de l’outil actif.

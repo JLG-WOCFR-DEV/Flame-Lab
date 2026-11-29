@@ -116,15 +116,16 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
   const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
   return <aside className="scene-actions" aria-label="Actions de la scène">
-    <div className="action-bar surface" role="group" aria-label="Partager et sauvegarder">
-      <button type="button" disabled={!ready} aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}>{paused ? 'Reprendre' : 'Pause'}</button>
+    <div className="action-bar surface" role="group" aria-label="Lecture et actions de scène">
+      <button type="button" disabled={!ready} className="playback-toggle" aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}><span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>{paused ? 'Lecture' : 'Pause'}</button>
+      <button type="button" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
       <details className="export-menu"><summary>Exporter</summary><div className="export-items surface">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
       <button type="button" disabled={!canExport} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
       <ClipButton clip={clip} disabled={!canCapture} onClick={toggleClip} />
       <button type="button" disabled={!canExport || !coreRef.current?.exportFrames} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
       </div></details>
-      <button type="button" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
+
     </div>
     <p ref={status} className="action-notice" role="status" aria-live="polite" aria-atomic="true" tabIndex={-1}>{statusMessage}</p>
     {canRecoverDraft && <button type="button" className="recover-draft surface" disabled={!ready} onClick={() => {

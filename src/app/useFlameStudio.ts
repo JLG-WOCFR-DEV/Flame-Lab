@@ -45,7 +45,7 @@ export function useFlameStudio() {
   });
   const [profile, setProfile] = useState(() => initialStudioProfile(requestedStudioEngine(initial.document.preset), location.search));
   const profileRef = useRef(profile);
-  const [showHud, setShowHud] = useState(false);
+  const [showHud, setShowHud] = useState(true);
   const [sceneDocument, setSceneDocument] = useState(initial.document);
   const [preparationTarget, setPreparationTarget] = useState({ preset: initial.document.preset, sceneId: initial.scene?.id ?? null });
   const [notice, setNotice] = useState(initial.message);

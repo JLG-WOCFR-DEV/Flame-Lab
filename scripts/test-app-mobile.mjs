@@ -70,7 +70,9 @@ try {
     deviceMemory: navigator.deviceMemory, devices: { created: c20.created, live: c20.live, peak: c20.peak } }));
   assert.equal(report.startup.coarse, true);
   assert.equal(report.startup.tier, 'S');
+  if (!await page.locator('#panel-Rendu').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
   assert.equal(await page.getByRole('combobox', { name: 'Qualité de la grille' }).inputValue(), 'S');
+  await page.keyboard.press('Escape');
   assert.equal(report.startup.devices.created, 1); assert.equal(report.startup.devices.peak, 1);
   report.targets = await targets('.tool-dock button, .action-bar button, .recipes-trigger, .settings-trigger, .tier-control select');
   report.geometry = await noOverflow(); assert.equal(report.geometry.touchAction, 'none');
@@ -166,6 +168,7 @@ try {
   assert.ok(report.pointers.every((e) => e.type === 'touch' && e.trusted));
 
   // User tier edit persists. Remove the query so reload tests autosave alone.
+  if (!await page.locator('#panel-Rendu').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
   await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption('M'); await ready();
   assert.equal(await page.evaluate(() => window.__FLAME_CORE__.gridTier), 'M');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem(`flame-studio:scene:v1:preset:${window.__FLAME_CORE__.presetId}`)).document.tier), 'M');

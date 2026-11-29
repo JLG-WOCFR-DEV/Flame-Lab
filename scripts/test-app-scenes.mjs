@@ -450,6 +450,7 @@ async function browserChecks() {
     const smoke = await smokeSnapshot(); report.smokeTransport.push(smoke);
     for (const region of smoke.regions) assert.ok(region.smokeCells > 0 && region.maxSoot > 0.0001, `M: smoke enters ${region.name}`);
     report.checks.push('M: explicit paused GPU plane contains smoke in hood and flue below/above ceiling at 18 simulated seconds');
+    if (!await page.locator('#panel-Rendu').isVisible()) await page.getByRole('button', { name: 'FPS, rendu, qualité et diagnostic' }).click();
     await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption('S'); await ready();
     const rebuilt = await inspect();
     assert.equal(rebuilt.tier, 'S'); assert.deepEqual(rebuilt.decor, ['studio-scene/piece']);

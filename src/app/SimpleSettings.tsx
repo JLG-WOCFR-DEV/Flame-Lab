@@ -64,8 +64,11 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
   </div>;
 }
 
-export function SimpleSettings({ profile, onProfile, children, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
-  children?: React.ReactNode; allowShrink?: boolean;
+const sections = ['Rendu', 'Domaine', 'Vent', 'Diagnostic'] as const;
+type InspectorSection = typeof sections[number];
+
+export function SimpleSettings({ profile, onProfile, windPanel, wireControl, debugField, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  windPanel: React.ReactNode; wireControl: React.ReactNode; debugField: React.ReactNode; allowShrink?: boolean;
   domainSteps?: DomainSteps; cellSize?: number; onDomainAxis?: (axis: number, step: number) => void;
   domainSize?: readonly number[]; domainScale?: number; onDomainScale?: (scale: number) => void;
   showGrid?: boolean; onShowGrid?: (show: boolean) => void;
@@ -74,6 +77,7 @@ export function SimpleSettings({ profile, onProfile, children, allowShrink, doma
   onReset: () => void; onOpenExpert: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [section, setSection] = useState<InspectorSection>('Rendu');
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -99,39 +103,66 @@ export function SimpleSettings({ profile, onProfile, children, allowShrink, doma
       trigger.current?.focus();
     }
   }}>
-    <button ref={trigger} type="button" className="settings-trigger surface" aria-label="Réglages"
+    <button ref={trigger} type="button" className="settings-trigger surface" aria-label="Inspecteur"
       aria-expanded={open} aria-controls="simple-settings" onClick={open ? close : () => setOpen(true)}>
-      <Icon name="sliders" size={18} /><span>Réglages</span>
+      <Icon name="sliders" size={18} /><span>Inspecteur</span>
     </button>
-    <section id="simple-settings" className="simple-settings surface" aria-label="Réglages" hidden={!open}>
-      <label className="profile-setting">Profil de rendu
-        <select value={profile} disabled={disabled} onChange={(event) => onProfile(event.currentTarget.value as RenderProfileId)}>
-          {RENDER_PROFILE_IDS.map((id) => <option key={id} value={id}>{id === 'approx' ? RENDER_PROFILES[id].label : RENDER_PROFILES[id].shortLabel}</option>)}
-        </select>
-      </label>
-      {domainScale !== undefined && domainSize && <label className="profile-setting">Taille du domaine
-        <select value={domainScale} disabled={disabled} onChange={event => onDomainScale?.(Number(event.target.value))}>
-          {DOMAIN_SCALES.map(scale => <option key={scale} value={scale}>
-            {Math.round(scale*100)} % · {domainSize.map(n => (n*scale/domainScale).toLocaleString('fr-FR',{maximumFractionDigits:2})).join(' × ')} m
-          </option>)}
-        </select>
-      </label>}
-      {domainSize && domainSteps && cellSize && ['Largeur', 'Hauteur', 'Profondeur'].map((label, axis) =>
-        <label className="profile-setting" key={label}>{label}
-          <select value={domainSteps[axis]} disabled={disabled} onChange={event => onDomainAxis?.(axis, Number(event.target.value))}>
-            {DOMAIN_STEP_OPTIONS.filter(step => allowShrink || step >= 0).map(step => <option key={step} value={step}>
-              {(domainSize[axis] + (step - domainSteps[axis]) * DOMAIN_BLOCK_CELLS * cellSize).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m
+    <section id="simple-settings" className="simple-settings surface" aria-label="Inspecteur" hidden={!open}>
+      <div className="inspector-heading"><strong>Inspecteur</strong>
+        <button type="button" aria-label="Fermer l’inspecteur" onClick={() => { close(); trigger.current?.focus(); }}>×</button>
+      </div>
+      <div role="tablist" aria-label="Propriétés de la scène" className="inspector-tabs">
+        {sections.map((name, i) => <button key={name} type="button" role="tab" id={`tab-${name}`}
+          aria-selected={section === name} tabIndex={section === name ? 0 : -1} aria-controls={`panel-${name}`}
+          onClick={() => { onCancel(); setSection(name); }}
+          onKeyDown={event => {
+            const offset = { ArrowLeft: -1, ArrowRight: 1, Home: -i, End: sections.length - 1 - i }[event.key];
+            if (offset === undefined) return;
+            event.preventDefault();
+            const next = sections[(i + offset + sections.length) % sections.length];
+            onCancel();
+            setSection(next);
+            document.getElementById(`tab-${next}`)?.focus();
+          }}>{name}</button>)}
+      </div>
+      <div className="inspector-body" role="tabpanel" id="panel-Rendu" aria-labelledby="tab-Rendu" hidden={section !== 'Rendu'}>
+        <label className="profile-setting">Profil de rendu
+          <select value={profile} disabled={disabled} onChange={(event) => onProfile(event.currentTarget.value as RenderProfileId)}>
+            {RENDER_PROFILE_IDS.map((id) => <option key={id} value={id}>{id === 'approx' ? RENDER_PROFILES[id].label : RENDER_PROFILES[id].shortLabel}</option>)}
+          </select>
+        </label>
+        {open && section === 'Rendu' && <fieldset disabled={disabled}>
+          <legend className="sr-only">Réglages simples</legend>
+          {SIMPLE_CONTROLS.filter(control => control.id !== 'wind').map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}
+            position={positions[id]} onCancel={onCancel} {...sliderActions} />)}
+        </fieldset>}
+      </div>
+      <div className="inspector-body" role="tabpanel" id="panel-Domaine" aria-labelledby="tab-Domaine" hidden={section !== 'Domaine'}>
+        {domainScale !== undefined && domainSize && <label className="profile-setting">Taille du domaine
+          <select value={domainScale} disabled={disabled} onChange={event => onDomainScale?.(Number(event.target.value))}>
+            {DOMAIN_SCALES.map(scale => <option key={scale} value={scale}>
+              {Math.round(scale*100)} % · {domainSize.map(n => (n*scale/domainScale).toLocaleString('fr-FR',{maximumFractionDigits:2})).join(' × ')} m
             </option>)}
           </select>
-        </label>)}
-      <label className="hud-setting"><input type="checkbox" checked={showGrid ?? false} onChange={event => onShowGrid?.(event.currentTarget.checked)} />Grille et limites du domaine</label>
-      <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={(event) => onShowHud(event.currentTarget.checked)} />Afficher les FPS et le profil</label>
-      {children}
-      {open && <fieldset disabled={disabled}>
-        <legend className="sr-only">Réglages simples</legend>
-        {SIMPLE_CONTROLS.filter(control => control.id !== 'wind').map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}
-          position={positions[id]} onCancel={onCancel} {...sliderActions} />)}
-      </fieldset>}
+        </label>}
+        {domainSize && domainSteps && cellSize && ['Largeur', 'Hauteur', 'Profondeur'].map((label, axis) =>
+          <label className="profile-setting" key={label}>{label}
+            <select value={domainSteps[axis]} disabled={disabled} onChange={event => onDomainAxis?.(axis, Number(event.target.value))}>
+              {DOMAIN_STEP_OPTIONS.filter(step => allowShrink || step >= 0).map(step => <option key={step} value={step}>
+                {(domainSize[axis] + (step - domainSteps[axis]) * DOMAIN_BLOCK_CELLS * cellSize).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m
+              </option>)}
+            </select>
+          </label>)}
+        <label className="hud-setting"><input type="checkbox" checked={showGrid ?? false} onChange={event => onShowGrid?.(event.currentTarget.checked)} />Grille et limites du domaine</label>
+        {wireControl}
+      </div>
+      <div className="inspector-body" role="tabpanel" id="panel-Vent" aria-labelledby="tab-Vent" hidden={section !== 'Vent'}>
+        {windPanel}
+      </div>
+      <div className="inspector-body" role="tabpanel" id="panel-Diagnostic" aria-labelledby="tab-Diagnostic" hidden={section !== 'Diagnostic'}>
+        <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={(event) => onShowHud(event.currentTarget.checked)} />Afficher les FPS et le profil</label>
+        {debugField}
+      </div>
       <div className="settings-actions">
         <button type="button" disabled={disabled} onClick={onReset}><Icon name="reset" size={16} />Remettre la recette</button>
         <button type="button" aria-haspopup="dialog" aria-expanded={expertOpen} aria-controls="expert-drawer" onClick={onOpenExpert}>Expert</button>
@@ -149,7 +180,7 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
   const degrees = 180 / Math.PI;
   const horizontal = Math.hypot(x, z);
   const strength = Math.hypot(...wind);
-  return <details className="wind-settings"><summary>Vent</summary>
+  return <div className="wind-settings">
     <form key={JSON.stringify([wind, gust])} onSubmit={event => {
       event.preventDefault();
       const inputs = new FormData(event.currentTarget);
@@ -196,5 +227,5 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
       </fieldset>
     </form>
     <label className="hud-setting"><input type="checkbox" checked={show} onChange={e => onShow(e.target.checked)} />Direction et force du vent</label>
-  </details>;
+  </div>;
 }

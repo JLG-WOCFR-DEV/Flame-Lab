@@ -216,7 +216,7 @@ try {
       await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: label, exact: true }).click();
     };
     const exposure = async (value) => {
-      await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+      await page.getByRole('button', { name: 'Inspecteur', exact: true }).click();
       await page.getByRole('button', { name: 'Expert', exact: true }).click();
       await page.getByLabel('Rechercher un paramètre').fill('Luminosité');
       const slider = page.getByRole('slider', { name: 'Luminosité', exact: true });
@@ -435,7 +435,7 @@ async function checkSharedSaves(browser, port, report, scenarios) {
       };
       const exposure = async (page, value) => {
         await page.bringToFront();
-        await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+        await page.getByRole('button', { name: 'Inspecteur', exact: true }).click();
         await page.getByRole('button', { name: 'Expert', exact: true }).click();
         await page.getByLabel('Rechercher un paramètre').fill('Luminosité');
         const slider = page.getByRole('slider', { name: 'Luminosité', exact: true });

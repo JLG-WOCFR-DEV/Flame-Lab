@@ -79,7 +79,7 @@ try {
   assert.equal(await page.evaluate(() => window.c9Writes), 0, 'metrics never save');
   report.checks.push('Autosave admitted before core creation; recipe, grid, overrides, structural lightSteps and camera restored; zero idle saves');
 
-  await page.getByRole('button', { name: 'Réglages', exact: true }).click();
+  await page.getByRole('button', { name: 'Inspecteur', exact: true }).click();
   await page.getByRole('button', { name: 'Expert', exact: true }).click();
   await page.getByRole('button', { name: 'Rendu', exact: true }).click();
   await page.getByRole('slider', { name: 'Luminosité', exact: true }).fill('3.25');
@@ -217,7 +217,7 @@ try {
   report.checks.push('Corrupt URL/autosave: French notice, default document and working GPU scene');
   for (const [id, preset, label] of [['piece', 'bois', 'Pièce avec cheminée'], ['bougie', 'bougie', 'Bougie sur table']]) {
     const url = new URL(`?scene=${id}&preset=${preset}&tier=S`, base).href;
-    const settings = page.getByRole('button', { name: 'Réglages', exact: true });
+    const settings = page.getByRole('button', { name: 'Inspecteur', exact: true });
     const size = page.getByRole('slider', { name: 'Taille', exact: true });
     await page.goto(url); await ready();
     await settings.click();

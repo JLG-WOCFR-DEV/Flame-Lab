@@ -85,16 +85,14 @@ export function AppShell() {
           onDomainAxis={(axis, step) => { void rebuild(presetId, tier, false, undefined, { axis, step }); }} domainScale={core?.domainScale} domainSize={core?.solverForTools.grid.worldSize}
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
-          onReset={resetRecipe} onOpenExpert={openExpert}>
-          {core && <WindSettings key={presetId} wind={core.flow.wind} gust={gust} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
-          <details><summary>Débogage et visualisation</summary>
-            <label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>
-            {core?.setDebugField && <label className="profile-setting">Champ du volume
+          onReset={resetRecipe} onOpenExpert={openExpert}
+          windPanel={core && <WindSettings key={presetId} wind={core.flow.wind} gust={gust} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
+          wireControl={<label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>}
+          debugField={core?.setDebugField && <label className="profile-setting">Champ du volume
               <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>
                 <option value={0}>Rendu normal</option><option value={1}>Température relative</option><option value={2}>Densité de suie</option>
               </select></label>}
-          </details>
-        </SimpleSettings>
+        />
       </div>
     </header>
     <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{toolNotice}</p>

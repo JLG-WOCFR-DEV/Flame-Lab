@@ -151,7 +151,7 @@ try {
   assert.equal(await pressed.count(), 1);
   assert.equal(await pressed.and(catalogue.getByRole('button', { name: 'Torche', exact: true })).count(), 1);
   await noOverflow();
-  await page.getByRole('button', { name: 'Réglages', exact: true }).tap();
+  await page.getByRole('button', { name: 'Inspecteur', exact: true }).tap();
   await targets('.simple-setting input, .settings-actions button');
   await page.getByRole('button', { name: 'Expert', exact: true }).tap();
   await page.getByRole('group', { name: 'Groupes de paramètres' }).waitFor();

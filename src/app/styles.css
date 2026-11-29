@@ -316,9 +316,17 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
   .tool-dock-wrap[data-paddle-in-dock] .dock-divider { margin-inline: 1px; }
 }
 
-.wind-settings summary { cursor: pointer; padding-block: 10px; }
 .wind-settings fieldset { display: grid; gap: 6px; }
 .wind-settings form label { display: flex; align-items: center; justify-content: space-between; }
 .wind-settings input[type=number] { width: 7em; padding: 6px; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; }
 .wind-settings small { color: var(--muted); }
 .wind-settings button { padding: 8px; }
+
+.simple-settings { width: min(380px, 100%); padding: 0; }
+.inspector-heading, .inspector-tabs { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
+.inspector-heading { justify-content: space-between; padding-left: 14px; font-size: 14px; }
+.inspector-heading button { width: 44px; height: 44px; font-size: 20px; }
+.inspector-tabs button { flex: 1; min-height: 44px; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
+.inspector-tabs button[aria-selected=true] { color: var(--text); border-color: var(--accent); }
+.inspector-body, .simple-settings .settings-actions { padding: 10px 14px; }
+.inspector-body .wind-settings fieldset { gap: 9px; }

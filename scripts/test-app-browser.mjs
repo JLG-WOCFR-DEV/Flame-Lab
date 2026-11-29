@@ -43,7 +43,7 @@ const selectRecipe = async (label) => {
   await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: label, exact: true }).click();
   await ready();
 };
-const settings = page.getByRole('button', { name: 'Réglages', exact: true });
+const settings = page.getByRole('button', { name: 'Inspecteur', exact: true });
 const expert = page.getByRole('button', { name: 'Expert', exact: true });
 const openExpert = async () => { await settings.click(); await expert.click(); };
 try {

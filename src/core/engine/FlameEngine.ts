@@ -150,6 +150,7 @@ export interface FlameEngine {
   configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose, domainScale?: number, steps?: DomainSteps): void;
   readonly paddle?: Pick<ScenePaddle, 'mesh' | 'pose' | 'target' | 'targetAngle' | 'depthLimit' | 'setTarget'> | null;
   resetSimulation(): void;
+  setDebugField?(field: 0 | 1 | 2): void;
   renderFrame(): void;
   getCameraPose(): CameraPose;
   setCameraPose(pose: CameraPose): void;

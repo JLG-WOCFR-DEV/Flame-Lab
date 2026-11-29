@@ -7,7 +7,7 @@ n'installent ni timer, ni écouteur, ni sauvegarde dans la boucle de frame.
 ## Document v1 et admission
 
 Le document contient `version: 1`, `preset`, `combustion`, `flow`,
-`render`, `camera: { position, target, fov }` et `tier`. Le champ facultatif `domainScale` multiplie les trois dimensions physiques de la recette. Les valeurs acceptées sont 1, 1.15, 1.3, 1.5 et 2. Le format canonique omet la valeur 1, également utilisée pour les anciennes scènes. Le triplet facultatif `domainSteps` ajoute 0, 1 ou 2 blocs de 16 cellules en largeur, hauteur et profondeur. Le format canonique omet le triplet nul. Les trois groupes sont
+`render`, `camera: { position, target, fov }` et `tier`. Le champ facultatif `domainScale` multiplie les trois dimensions physiques de la recette. Les valeurs acceptées sont 1, 1.15, 1.3, 1.5 et 2. Le format canonique omet la valeur 1, également utilisée pour les anciennes scènes. Le triplet facultatif `domainSteps` applique de −0,5 à 2 blocs de 16 cellules par quarts de bloc en largeur, hauteur et profondeur. Le format canonique omet le triplet nul. Les trois groupes sont
 des surcharges partielles de la recette, `{}` conservant celle-ci. Aucun champ
 de simulation, outil transitoire ou asset n'est exporté.
 

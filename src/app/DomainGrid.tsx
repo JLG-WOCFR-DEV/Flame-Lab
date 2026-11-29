@@ -3,7 +3,7 @@ import { Matrix4, Vector3 } from 'three/webgpu';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 
 /** Floor subdivisions and the twelve edges of the simulation domain, in camera space. */
-export function DomainGrid({core}: {core: FlameEngine}) {
+export function DomainGrid({core, wire}: {core: FlameEngine; wire: boolean}) {
   const path = useRef<SVGPathElement>(null);
   useEffect(() => {
     const a = new Vector3(), b = new Vector3();
@@ -31,10 +31,18 @@ export function DomainGrid({core}: {core: FlameEngine}) {
       };
       for (let i=0;i<=8;i++) {line(i/8,0,0,i/8,0,1);line(0,0,i/8,1,0,i/8);}
       for (const i of [0,1]) {line(i,1,0,i,1,1);line(0,1,i,1,1,i);line(i,0,0,i,1,0);line(i,0,1,i,1,1);}
+      if (wire) for (let i = 1; i < 8; i++) {
+        const t = i / 8;
+        for (const side of [0, 1]) {
+          line(side,t,0,side,t,1); line(side,0,t,side,1,t);
+          line(0,t,side,1,t,side); line(t,0,side,t,1,side);
+        }
+        line(t,1,0,t,1,1); line(0,1,t,1,1,t);
+      }
       path.current?.setAttribute('d',d);
     };
     draw();
     return core.onMetrics(draw);
-  },[core]);
+  },[core, wire]);
   return <svg aria-hidden="true" className="domain-grid" viewBox="0 0 100 100" preserveAspectRatio="none"><path ref={path} vectorEffect="non-scaling-stroke" fill="none" stroke="currentColor" /></svg>;
 }

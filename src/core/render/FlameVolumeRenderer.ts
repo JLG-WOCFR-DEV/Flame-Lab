@@ -142,6 +142,7 @@ export class FlameVolumeRenderer {
   private readonly occupancyPass: Node;
   private readonly dilationPass: Node;
   private readonly blackbodyLut: THREE.DataTexture;
+  readonly debugField = uniform(0);
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
   // Owned: RenderPipeline.dispose() frees only its quad material, not passes.
@@ -816,6 +817,13 @@ export class FlameVolumeRenderer {
         If(u.fireGlow.greaterThan(0), () => {
           const cool = float(1).sub(smoothstep(u.heatFloor, u.heatFloor.add(FIRE_GLOW_COOL_BAND), heat));
           source.addAssign(u.fireGlowTint.mul(u.fireGlow.mul(light.g).mul(sigmaT).mul(u.smokeAlbedo).mul(cool)));
+        });
+        If(this.debugField.greaterThan(0), () => {
+          const thermal = this.debugField.lessThan(1.5);
+          const amount = select(thermal, s.y, s.z).max(0);
+          sigmaT.assign(amount.mul(3));
+          const hot = mix(vec3(0.08, 0.18, 1), vec3(1, 0.16, 0), smoothstep(0, 1, amount));
+          source.assign(select(thermal, hot, vec3(0.7, 0.9, 1)).mul(sigmaT).mul(2));
         });
         // C75: every term is linear in the visual density, so fading σ_t and the source fades the medium.
         If(u.edgeFade.greaterThan(0.5), () => {

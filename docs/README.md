@@ -154,6 +154,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C96](refonte/journal/C96.md) — Braises sous la cendre et reprise au soufflet.
 - [C97](refonte/journal/C97.md) — Conduction dans une barre de métal.
 - [C98](refonte/journal/C98.md) — Arrosoir et domaine du brasier.
+- [C101](refonte/journal/C101.md) — Dimensions fines, diagnostics et menu Exporter.
 - [C100](refonte/journal/C100.md) — Largeur, hauteur et profondeur indépendantes.
 - [C99](refonte/journal/C99.md) — Taille du domaine réglable dans le studio.
 - C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.

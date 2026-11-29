@@ -118,10 +118,12 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   return <aside className="scene-actions" aria-label="Actions de la scène">
     <div className="action-bar surface" role="group" aria-label="Partager et sauvegarder">
       <button type="button" disabled={!ready} aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}>{paused ? 'Reprendre' : 'Pause'}</button>
+      <details className="export-menu"><summary>Exporter</summary><div className="export-items surface">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
       <button type="button" disabled={!canExport} aria-busy={capturing} onClick={() => { void photo(); }}><Icon name="photo" size={16} />{capturing ? 'Photo…' : 'Photo'}</button>
       <ClipButton clip={clip} disabled={!canCapture} onClick={toggleClip} />
-      <button type="button" disabled={!canExport} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
+      <button type="button" disabled={!canExport || !coreRef.current?.exportFrames} aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={openSheet}><SheetIcon />Planche</button>
+      </div></details>
       <button type="button" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
     </div>
     <p ref={status} className="action-notice" role="status" aria-live="polite" aria-atomic="true" tabIndex={-1}>{statusMessage}</p>

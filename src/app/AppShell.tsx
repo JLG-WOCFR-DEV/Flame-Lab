@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DomainGrid } from './DomainGrid.tsx';
 import { KeyboardHelp } from './KeyboardHelp.tsx';
 import { RENDER_PROFILES } from '../core/renderProfiles.ts';
@@ -25,8 +25,12 @@ export function AppShell() {
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const [showGrid,setShowGrid] = useState(false);
+  const [wire, setWire] = useState(false);
+  const [wind, setWind] = useState(false);
+  const [field, setField] = useState<0 | 1 | 2>(0);
   const firstPerson = preset.firstPerson !== undefined;
   const core = coreRef.current;
+  useEffect(() => { if (ready) core?.setDebugField?.(field); }, [core, ready, field]);
   const paddleAvailable = profile !== 'approx' && Boolean(core?.configurePaddle) && phase !== 'error';
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
   const movingPaddle = paddleActive && tool === 'none';
@@ -47,7 +51,7 @@ export function AppShell() {
     <canvas key={attempt} ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
       role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${movingPaddle ? 'Outil Palette' : grimoireOpen ? 'Sorts ouverts' : `Outil ${activeTool.label}`}.`}
       aria-describedby="viewport-help" aria-busy={!ready} />
-    {showGrid && ready && core && !cinema && <DomainGrid core={core} />}
+    {(showGrid || wire) && ready && core && !cinema && <DomainGrid core={core} wire={wire} />}
     <span className="keyboard-aim" aria-hidden="true" />
     {/* C73: the spells' target, a DOM mark over the scene, never in the volume. */}
     <span className="spell-target" aria-hidden="true" />
@@ -58,6 +62,8 @@ export function AppShell() {
         title={cinema ? 'Afficher l’interface (H)' : 'Masquer l’interface (H)'} onClick={toggleCinema}>
         {cinema ? 'Afficher l’interface' : 'Cinéma'}
       </button>}
+      {wind && ready && core && !cinema && <output className="wind-indicator"><span aria-hidden="true" style={{ display: 'inline-block', transform: `rotate(${Math.atan2(core.flow.wind[2], core.flow.wind[0])}rad)` }}>{Math.hypot(core.flow.wind[0], core.flow.wind[2]) > 0 ? '➜' : '·'}</span> Vent · {Math.hypot(...core.flow.wind).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m/s² · XYZ ({core.flow.wind.map(n => n.toFixed(2)).join(' / ')})</output>}
+      {ready && core?.setDebugField && field !== 0 && !cinema && <span className="wind-indicator">{field === 1 ? 'Chaleur relative · bleu → rouge' : 'Suie · clair = dense'}</span>}
       {/* Electron reads the frame rate here even when the indicator is hidden. */}
       <div className="hud" hidden={!showHud || cinema}>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'} · {RENDER_PROFILES[profile].shortLabel}</div>
     </div>
@@ -74,11 +80,20 @@ export function AppShell() {
         <label className="tier-control"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
           {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
         </select></label>
-        <SimpleSettings domainSteps={core?.domainSteps} cellSize={core?.solverForTools.grid.cellSize}
+        <SimpleSettings allowShrink={!preset.show} domainSteps={core?.domainSteps} cellSize={core?.solverForTools.grid.cellSize}
           onDomainAxis={(axis, step) => { void rebuild(presetId, tier, false, undefined, { axis, step }); }} domainScale={core?.domainScale} domainSize={core?.solverForTools.grid.worldSize}
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
-          onReset={resetRecipe} onOpenExpert={openExpert} />
+          onReset={resetRecipe} onOpenExpert={openExpert}>
+          <details><summary>Débogage et visualisation</summary>
+            <label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>
+            <label className="hud-setting"><input type="checkbox" checked={wind} onChange={e => setWind(e.target.checked)} />Direction et force du vent</label>
+            {core?.setDebugField && <label className="profile-setting">Champ du volume
+              <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>
+                <option value={0}>Rendu normal</option><option value={1}>Température relative</option><option value={2}>Densité de suie</option>
+              </select></label>}
+          </details>
+        </SimpleSettings>
       </div>
     </header>
     <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{toolNotice}</p>

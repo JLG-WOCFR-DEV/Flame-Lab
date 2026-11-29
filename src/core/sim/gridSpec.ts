@@ -1,7 +1,7 @@
 /**
  * Flame Core v2 grid tiers. Cells are cubic (one spacing `h` on every axis):
  * the solver, the multigrid hierarchy and the renderer all rely on it.
- * Every tier dimension is a multiple of 16 so at least four multigrid levels
+ * Base tier dimensions are multiples of 16 so at least four multigrid levels
  * exist and compute dispatch counts stay multiples of the 64-wide workgroup.
  */
 
@@ -21,7 +21,7 @@ export interface GridSpec {
 /** Uniform world scale. Cell counts and the selected grid tier stay independent. */
 export type DomainSteps = readonly [number, number, number];
 export const DEFAULT_DOMAIN_STEPS: DomainSteps = [0, 0, 0];
-export const DOMAIN_STEP_OPTIONS = [0, 1, 2] as const;
+export const DOMAIN_STEP_OPTIONS = [-0.5, -0.25, 0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 export const DOMAIN_BLOCK_CELLS = 16;
 
 export function validateDomainSteps(value: unknown): DomainSteps {

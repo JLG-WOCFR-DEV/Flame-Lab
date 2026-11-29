@@ -40,19 +40,19 @@ test('domain size is optional in v1, bounded and round-trips through a shared sc
 test('axis edits preserve the other extents and round-trip in a shared scene', () => {
   const original = scene();
   assert.equal(serializeSceneDocument({...original, domainSteps: [0, 0, 0]}), serializeSceneDocument(original));
-  const edited = {...original, domainSteps: [2, 0, 1], domainScale: 1.5};
+  const edited = {...original, domainSteps: [-0.5, 0.25, 1], domainScale: 1.5};
   assert.deepEqual(decodeSceneHash(encodeSceneHash(edited)).domainSteps, edited.domainSteps);
-  for (const bad of [null, [], [0, 1], [0, 0, 0, 0], [3, 0, 0], [0, -1, 0], [0, 0.5, 0], ['1', 0, 0]]) {
+  for (const bad of [null, [], [0, 1], [0, 0, 0, 0], [3, 0, 0], [0, -1, 0], [0, 0.3, 0], ['1', 0, 0]]) {
     invalid({...original, domainSteps: bad}, /domainSteps/);
   }
   for (const preset of PRESETS) for (const tier of GRID_TIERS) {
     const base = createGridSpec(tier, preset.worldHeight, preset.aspect);
     for (const axis of [0, 1, 2]) {
       const steps = [0, 0, 0];
-      steps[axis] = 2;
+      steps[axis] = -0.25;
       const grid = createGridSpec(tier, preset.worldHeight, preset.aspect, steps);
       assert.equal(grid.cellSize, base.cellSize);
-      assert.deepEqual(grid.worldSize, base.dims.map((n, i) => (n + (i === axis ? 32 : 0)) * base.cellSize));
+      assert.deepEqual(grid.worldSize, base.dims.map((n, i) => (n + (i === axis ? -4 : 0)) * base.cellSize));
       assert.equal(grid.cellCount, grid.dims.reduce((a, b) => a * b));
     }
   }

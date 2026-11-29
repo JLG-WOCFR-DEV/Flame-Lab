@@ -667,6 +667,11 @@ export class FlameCore implements FlameEngine {
    * Render one composed frame now (photo, paused view). Advances nothing;
    * call after warmup(). Used with persistence/captureStill().
    */
+  setDebugField(field: 0 | 1 | 2): void {
+    this.volume.debugField.value = field;
+    if (this.paused) this.renderFrame();
+  }
+
   renderFrame(): void {
     if (this.disposed || this.warming) throw new Error('Rendu ponctuel indisponible pendant le préchauffage ou après destruction.');
     if (this.exportRun) throw new Error('Rendu ponctuel indisponible pendant une planche.');

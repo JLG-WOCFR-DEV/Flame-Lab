@@ -63,7 +63,8 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
   </div>;
 }
 
-export function SimpleSettings({ profile, onProfile, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+export function SimpleSettings({ profile, onProfile, children, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  children?: React.ReactNode; allowShrink?: boolean;
   domainSteps?: DomainSteps; cellSize?: number; onDomainAxis?: (axis: number, step: number) => void;
   domainSize?: readonly number[]; domainScale?: number; onDomainScale?: (scale: number) => void;
   showGrid?: boolean; onShowGrid?: (show: boolean) => void;
@@ -117,13 +118,14 @@ export function SimpleSettings({ profile, onProfile, domainSize, domainScale, do
       {domainSize && domainSteps && cellSize && ['Largeur', 'Hauteur', 'Profondeur'].map((label, axis) =>
         <label className="profile-setting" key={label}>{label}
           <select value={domainSteps[axis]} disabled={disabled} onChange={event => onDomainAxis?.(axis, Number(event.target.value))}>
-            {DOMAIN_STEP_OPTIONS.map(step => <option key={step} value={step}>
+            {DOMAIN_STEP_OPTIONS.filter(step => allowShrink || step >= 0).map(step => <option key={step} value={step}>
               {(domainSize[axis] + (step - domainSteps[axis]) * DOMAIN_BLOCK_CELLS * cellSize).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m
             </option>)}
           </select>
         </label>)}
       <label className="hud-setting"><input type="checkbox" checked={showGrid ?? false} onChange={event => onShowGrid?.(event.currentTarget.checked)} />Grille et limites du domaine</label>
       <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={(event) => onShowHud(event.currentTarget.checked)} />Afficher les FPS et le profil</label>
+      {children}
       {open && <fieldset disabled={disabled}>
         <legend className="sr-only">Réglages simples</legend>
         {SIMPLE_CONTROLS.map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}

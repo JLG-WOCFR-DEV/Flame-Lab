@@ -182,6 +182,9 @@ export function validateSceneDocument(value: unknown): SceneDocument {
     try { scale = validateDomainScale(source.domainScale); }
     catch { fail('domainScale', 'taille du domaine inconnue.'); }
   }
+  if (getPreset(source.preset as PresetId).show && steps.some(step => step < 0)) {
+    fail('domainSteps', 'le spectacle requiert les dimensions minimales de sa recette.');
+  }
   const camera = record(source.camera, 'camera', ['position', 'target', 'fov'], ['position', 'target', 'fov']);
   const position = vector(camera.position, SCENE_CAMERA_LIMITS.coordinate, 'camera.position');
   const target = vector(camera.target, SCENE_CAMERA_LIMITS.coordinate, 'camera.target');

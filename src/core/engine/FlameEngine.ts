@@ -149,7 +149,7 @@ export interface FlameEngine {
   setTier(tier: GridTier): void;
   /** C84: TSL only. Rebuild once on the current renderer, then call warmup(). */
   setMetalShape?(shape: MetalShape): void;
-  configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose, domainScale?: number, steps?: DomainSteps): void;
+  configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose | null, domainScale?: number, steps?: DomainSteps): void;
   readonly paddle?: Pick<ScenePaddle, 'mesh' | 'pose' | 'target' | 'targetAngle' | 'depthLimit' | 'setTarget'> | null;
   resetSimulation(): void;
   setDebugField?(field: 0 | 1 | 2): void;

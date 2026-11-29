@@ -534,14 +534,14 @@ export class FlameCore implements FlameEngine {
     paddle.mesh.add(this.paddleHeat.steam);
   }
 
-  configurePaddle(id: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose, domainScale = this.domainScale, steps = this.domainSteps): void {
+  configurePaddle(id: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose | null, domainScale = this.domainScale, steps = this.domainSteps): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
     const preset = getPreset(id);
     if (enabled && !presetSupportsPaddle(preset)) throw new Error('Choisir une recette compatible avec la palette.');
     this.domainScale = validateDomainScale(domainScale);
     this.domainSteps = validateDomainSteps(steps);
     this.tier = tier;
-    this.build(preset, id !== this.presetId, enabled, pose ?? (enabled ? this.scenePaddle?.pose : undefined));
+    this.build(preset, id !== this.presetId, enabled, pose === null ? undefined : pose ?? (enabled ? this.scenePaddle?.pose : undefined));
   }
 
   resetSimulation(): void {

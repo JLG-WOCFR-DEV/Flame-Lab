@@ -7,7 +7,7 @@ import type { FlameEngine } from '../core/engine/FlameEngine.ts';
  * readback); the accessible value and the status change at most four times a
  * second. All effects are visual.
  */
-export function CarriedGauge({ coreRef, ready }: { coreRef: RefObject<FlameEngine | null>; ready: boolean }) {
+export function CarriedGauge({ coreRef, ready, onEdit }: { coreRef: RefObject<FlameEngine | null>; ready: boolean; onEdit: (lit: boolean) => void }) {
   const fill = useRef<HTMLSpanElement>(null);
   const meter = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState('Veilleuse allumée');
@@ -44,6 +44,7 @@ export function CarriedGauge({ coreRef, ready }: { coreRef: RefObject<FlameEngin
     const next = !(core.carriedPilot ?? true);
     core.setCarriedPilot(next);
     setLit(next);
+    onEdit(next);
   };
   return <div className="carried-gauge surface" role="group" aria-label="Lance porté">
     <div ref={meter} className="carried-gauge-meter" role="meter" aria-label="Réservoir visuel" aria-valuemin={0} aria-valuemax={100} aria-valuenow={100} aria-valuetext="100 %">

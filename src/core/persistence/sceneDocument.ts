@@ -1,3 +1,4 @@
+import type { ToolId } from '../tools.ts';
 import type { WindGust } from '../sim/windGust.ts';
 /**
  * Logical scene v1, CPU only. Validate BEFORE FlameCore.create()/setPreset()
@@ -42,6 +43,10 @@ export interface SceneDocument {
   render: Partial<FlameRenderParams>;
   camera: FlamePreset['camera'];
   tier: GridTier;
+  toolRadii?: Partial<Record<ToolId, number>>;
+  carriedPilot?: boolean;
+  shortcutsEnabled?: boolean;
+  paddleSettings?: { shape: 'barre' | 'palette'; target: [number, number, number]; angle: number };
   gust?: WindGust;
   domainScale?: number;
   domainSteps?: DomainSteps;
@@ -170,10 +175,37 @@ function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, abse
  */
 export function validateSceneDocument(value: unknown): SceneDocument {
   const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
-  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust'], keys);
+  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust', 'toolRadii', 'carriedPilot', 'paddleSettings', 'shortcutsEnabled'], keys);
   if (source.version !== SCENE_DOCUMENT_VERSION) fail('version', 'version inconnue ; version 1 attendue.');
   if (typeof source.preset !== 'string' || !PRESETS.some((preset) => preset.id === source.preset)) fail('preset', 'recette inconnue.');
   if (!GRID_TIERS.includes(source.tier as GridTier)) fail('tier', 'qualité inconnue ; S, M, L ou XL attendu.');
+  const tools: Pick<SceneDocument, 'toolRadii' | 'carriedPilot' | 'paddleSettings' | 'shortcutsEnabled'> = {};
+  if ('toolRadii' in source) {
+    const keys = ['lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'] as const;
+    const radii = record(source.toolRadii, 'toolRadii', keys);
+    for (const key of keys) {
+      if (!(key in radii)) continue;
+      const radius = number(radii[key], n(0.5, 2), 'toolRadii.' + key);
+      if (![0.5, 0.75, 1, 1.5, 2].includes(radius)) fail('toolRadii', 'rayon inconnu.');
+      if (radius !== 1) (tools.toolRadii ??= {})[key] = radius;
+    }
+  }
+  if ('carriedPilot' in source) {
+    if (typeof source.carriedPilot !== 'boolean') fail('carriedPilot', 'booléen attendu.');
+    if (!source.carriedPilot) tools.carriedPilot = false;
+  }
+  if ('shortcutsEnabled' in source) {
+    if (typeof source.shortcutsEnabled !== 'boolean') fail('shortcutsEnabled', 'booléen attendu.');
+    if (!source.shortcutsEnabled) tools.shortcutsEnabled = false;
+  }
+  if ('paddleSettings' in source) {
+    const keys = ['shape', 'target', 'angle'];
+    const data = record(source.paddleSettings, 'paddleSettings', keys, keys);
+    if (data.shape !== 'palette' && data.shape !== 'barre') fail('paddleSettings.shape', 'pièce inconnue.');
+    tools.paddleSettings = { shape: data.shape as 'palette' | 'barre',
+      target: vector(data.target, SCENE_CAMERA_LIMITS.coordinate, 'paddleSettings.target'),
+      angle: number(data.angle, n(-Math.PI / 3, Math.PI / 3), 'paddleSettings.angle') };
+  }
   let gust: WindGust | undefined;
   if ('gust' in source) {
     const data = record(source.gust, 'gust', ['frequency', 'peak', 'spread', 'variation', 'durationVariation', 'gapVariation'], ['frequency', 'peak']);
@@ -215,6 +247,7 @@ export function validateSceneDocument(value: unknown): SceneDocument {
     flow: patch<FlowParams>(source.flow, SCENE_PARAMETER_LIMITS.flow, 'flow'),
     render: patch<FlameRenderParams>(source.render, SCENE_PARAMETER_LIMITS.render, 'render', SCENE_RENDER_NEUTRAL),
     camera: { position, target, fov }, tier: source.tier as GridTier,
+    ...tools,
     ...(gust ? { gust } : {}),
     ...(steps.some(step => step !== 0) ? { domainSteps: steps } : {}),
     ...(scale === 1 ? {} : { domainScale: scale }),

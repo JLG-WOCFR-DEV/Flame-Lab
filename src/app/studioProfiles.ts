@@ -64,6 +64,8 @@ export function studioRenderOverrides(document: SceneDocument, profile: RenderPr
 }
 
 export function applyStudioScene(core: FlameEngine, document: SceneDocument) {
+  if (core.toolRadiusScales) core.toolRadiusScales = { ...document.toolRadii };
+  core.setCarriedPilot?.(document.carriedPilot ?? true);
   core.setGust?.(document.gust);
   core.applyOverrides({ ...document, render: studioRenderOverrides(document, core.renderProfile ?? 'balanced') });
 }

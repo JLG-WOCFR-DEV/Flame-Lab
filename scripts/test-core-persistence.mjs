@@ -89,6 +89,16 @@ test('variable timing changes active and calm intervals independently at a fixed
   }
 });
 
+test('tool preferences round-trip, reject corrupt settings and leave old scene defaults canonical', () => {
+  const original = scene();
+  const settings = {toolRadii: {eau: 1.5, gaz: 0.75}, paddleSettings: {shape: 'barre', target: [0, 1, 0.3], angle: 0.4}, carriedPilot: false, shortcutsEnabled: false};
+  const shared = decodeSceneHash(encodeSceneHash({...original, ...settings}));
+  for (const [key, value] of Object.entries(settings)) assert.deepEqual(shared[key], value);
+  assert.equal(serializeSceneDocument(original), serializeSceneDocument({...original, toolRadii: {eau: 1}, carriedPilot: true, shortcutsEnabled: true}));
+  for (const bad of [{toolRadii:{eau:2.5}}, {toolRadii:{porte:1}}, {toolRadii:{gaz:0.8}}, {carriedPilot:0}, {shortcutsEnabled:null},
+    {paddleSettings:{...settings.paddleSettings, target:[NaN,0,0]}}, {paddleSettings:{...settings.paddleSettings, shape:'x'}}]) invalid({...original, ...bad});
+});
+
 test('domain size is optional in v1, bounded and round-trips through a shared scene', () => {
   const original = scene();
   assert.equal(serializeSceneDocument({...original,domainScale:1}),serializeSceneDocument(original));

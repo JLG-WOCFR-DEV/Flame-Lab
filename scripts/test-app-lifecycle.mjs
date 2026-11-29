@@ -752,6 +752,7 @@ assert.equal(peak, 1);
   const paddle = new ScenePaddle(createGridSpec('M', 1.8));
   let cameraArrows = 0;
   const effectContext = {
+    savePose() {},
     canvasRef: { current: canvas }, paused: false, allowDrag: true, shortcutsEnabled: true, AbortController, Plane, Raycaster, Vector2, Vector3,
     paddle, core: { solverForTools: { grid: createGridSpec('M', 1.8) } },
     window: new EventTarget(), document: new EventTarget(), setDepth() {}, setAngle() {}, DEGREES: 180 / Math.PI,

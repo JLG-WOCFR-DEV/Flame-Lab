@@ -16,7 +16,7 @@ const VIEW_KEYS = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, ...UP, ...DOW
  * out the carried tool's pilot. The core walks on its own clock and keeps the
  * eye out of the solids; this hook only forwards intents. No GPU access.
  */
-export function useFirstPersonInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, tool: ToolId, ready: boolean, onFeedback?: (message: string) => void) {
+export function useFirstPersonInput(canvasRef: RefObject<HTMLCanvasElement | null>, coreRef: RefObject<FlameEngine | null>, tool: ToolId, ready: boolean, onFeedback?: (message: string) => void, onPilotEdit?: (lit: boolean) => void) {
   useEffect(() => {
     const canvas = canvasRef.current;
     const core = coreRef.current;
@@ -99,6 +99,7 @@ export function useFirstPersonInput(canvasRef: RefObject<HTMLCanvasElement | nul
         event.preventDefault();
         const lit = !core.carriedPilot;
         core.setCarriedPilot(lit);
+        onPilotEdit?.(lit);
         onFeedback?.(lit ? 'Veilleuse allumée.' : 'Veilleuse éteinte : le gaz sort sans brûler.');
       }
     };

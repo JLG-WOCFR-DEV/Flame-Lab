@@ -116,3 +116,5 @@ Le champ v1 facultatif `gust` contient la fréquence (1 à 120 rafales par minut
 Les options de rafale `spread` (demi-angle du cône en degrés, 0 à 180) et `variation` (réduction maximale du pic en pourcentage, 0 à 100) valent zéro par défaut et sont alors omises.
 
 Les champs facultatifs de rafale `durationVariation` et `gapVariation` règlent les écarts de durée du souffle et de l’accalmie (0 à 90 %). Les valeurs nulles sont omises.
+
+Les champs facultatifs `toolRadii`, `paddleSettings`, `carriedPilot` et `shortcutsEnabled` décrivent les réglages des outils. Les rayons neutres (1), la veilleuse allumée et les raccourcis activés sont omis. La cible de palette est en mètres et son angle en radians.

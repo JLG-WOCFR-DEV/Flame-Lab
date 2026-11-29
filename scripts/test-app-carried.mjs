@@ -47,7 +47,7 @@ function setup(tool, firstPerson = PARAMS) {
   const window = surface(), document = Object.assign(surface(), { hidden: false });
   const cleanup = runInNewContext(`${constants}\n(${code.slice(effect.start, effect.end)})`, {
     canvasRef: { current: canvas }, coreRef: { current: core }, tool, ready: true, Vector3, window, document,
-    onFeedback: (message) => feedback.push(message),
+    onPilotEdit: undefined, onFeedback: (message) => feedback.push(message),
   })();
   return { canvas, core, window, document, views, tools, pilots, feedback, captures, cleanup };
 }

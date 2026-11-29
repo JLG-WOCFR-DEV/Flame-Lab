@@ -20,7 +20,7 @@ import { PaddlePanel } from './PaddlePanel.tsx';
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  const { saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
@@ -28,13 +28,9 @@ export function AppShell() {
   const [wire, setWire] = useState(false);
   const [wind, setWind] = useState(false);
   const [field, setField] = useState<0 | 1 | 2>(0);
-  const [toolRadii, setToolRadii] = useState<Partial<Record<typeof tool, number>>>({});
   const firstPerson = preset.firstPerson !== undefined;
   const core = coreRef.current;
   useEffect(() => { if (ready) core?.setDebugField?.(field); }, [core, ready, field]);
-  useEffect(() => {
-    if (core?.toolRadiusScales) core.toolRadiusScales = toolRadii;
-  }, [core, toolRadii]);
   const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
   const paddleAvailable = profile !== 'approx' && Boolean(core?.configurePaddle) && phase !== 'error';
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
@@ -89,17 +85,20 @@ export function AppShell() {
           <strong>{grimoireOpen ? 'Sorts' : movingPaddle ? 'Palette' : firstPerson && tool === 'none' ? 'Regard' : activeTool.label}</strong>
           <p className="tool-inspector-hint">{toolHelp}</p>
           {!grimoireOpen && tool !== 'none' && tool !== 'porte' && core?.toolRadiusScales && <label className="profile-setting">Rayon d’action
-            <select value={toolRadii[tool] ?? 1} disabled={!ready} onChange={event => {
+            <select value={toolRadii?.[tool] ?? 1} disabled={!ready} onChange={event => {
               const radius = Number(event.target.value);
-              setToolRadii(previous => ({ ...previous, [tool]: radius }));
+              saveToolSettings({ toolRadii: { ...toolRadii, [tool]: radius } });
             }}>
               {[0.5, 0.75, 1, 1.5, 2].map(radius => <option key={radius} value={radius}>{radius * 100} %</option>)}
             </select>
           </label>}
           {tool === 'none' && !movingPaddle && !grimoireOpen && <label className="hud-setting"><input type="checkbox" checked={shortcutsEnabled} onChange={e => setShortcutsEnabled(e.target.checked)} />Raccourcis clavier du studio</label>}
-          {firstPerson && tool === 'porte' && <CarriedGauge coreRef={coreRef} ready={ready} />}
+          {firstPerson && tool === 'porte' && <CarriedGauge onEdit={lit => saveToolSettings({ carriedPilot: lit })} coreRef={coreRef} ready={ready} />}
           {grimoireOpen && <GrimoirePanel coreRef={coreRef} ready={ready} message={grimoireNotice} onCast={castFromPanel} />}
-          {ready && movingPaddle && core?.paddle && <PaddlePanel canvasRef={canvasRef} core={core} paddle={core.paddle}
+          {ready && movingPaddle && core?.paddle && <PaddlePanel onEdit={() => {
+            const paddle = core.paddle;
+            if (paddle) saveToolSettings({ paddleSettings: { shape: paddle.pose.shape ?? 'palette', angle: paddle.targetAngle, target: [...paddle.target] } });
+          }} canvasRef={canvasRef} core={core} paddle={core.paddle}
             paused={paused} allowDrag={movingPaddle} shortcutsEnabled={shortcutsEnabled} />}
         </>} allowShrink={!preset.show} domainSteps={core?.domainSteps} cellSize={core?.solverForTools.grid.cellSize}
           onDomainAxis={(axis, step) => { void rebuild(presetId, tier, false, undefined, { axis, step }); }} domainScale={core?.domainScale} domainSize={core?.solverForTools.grid.worldSize}

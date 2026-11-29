@@ -69,7 +69,8 @@ export function useFlameStudio() {
   const [expertOpen, setExpertOpen] = useState(false);
   const [cinemaEnabled, setCinemaEnabled] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
+  const shortcutsEnabled = sceneDocument.shortcutsEnabled ?? true;
+  const setShortcutsEnabled = (enabled: boolean) => saveToolSettings({ shortcutsEnabled: enabled });
   const [toolNotice, setToolNotice] = useState('');
   // C68: the grimoire is the current tool while open (orbit recipes only).
   const [grimoireOpen, setGrimoireOpen] = useState(false);
@@ -268,7 +269,8 @@ export function useFlameStudio() {
   const firstPerson = preset.firstPerson !== undefined;
   const grimoireActive = grimoireOpen && !firstPerson;
   useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive);
-  useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice);
+  const savePilot = useEffectEvent((lit: boolean) => saveToolSettings({ carriedPilot: lit }));
+  useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice, savePilot);
   // C73: the panel shows refusals only; every message still reaches the live region.
   const grimoireFeedback = useCallback((message: string, refused: boolean) => { setToolNotice(message); setGrimoireNotice(refused ? message : ''); }, []);
   const grimoireCast = useGrimoireInput(canvasRef, coreRef, grimoireActive, ready, shortcutsEnabled, grimoireFeedback);
@@ -323,7 +325,9 @@ export function useFlameStudio() {
     const prepare = async (target: SceneDocument, newScene: typeof scene, withPaddle: boolean, signal?: AbortSignal, pose?: PaddlePose) => {
       let reattached = false;
       const built = await host.rebuild((core) => {
-        if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle, pose, target.domainScale ?? 1, target.domainSteps ?? DEFAULT_DOMAIN_STEPS);
+        const saved = target.paddleSettings;
+        const savedPose = saved && { shape: saved.shape, target: saved.target, center: saved.target, targetAngle: saved.angle, angle: saved.angle };
+        if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle, pose ?? savedPose ?? null, target.domainScale ?? 1, target.domainSteps ?? DEFAULT_DOMAIN_STEPS);
         else {
           const steps = target.domainSteps ?? DEFAULT_DOMAIN_STEPS;
           const resized = (core.domainScale ?? 1) !== (target.domainScale ?? 1) ||
@@ -534,6 +538,12 @@ export function useFlameStudio() {
       setNotice(saves.clear() ? 'Studio réinitialisé. Sauvegardes locales supprimées.' : 'Suppression des sauvegardes locales impossible.');
     }
   };
+  function saveToolSettings(patch: Pick<SceneDocument, 'toolRadii' | 'carriedPilot' | 'paddleSettings' | 'shortcutsEnabled'>) {
+    if (!ready || preparingRef.current) return;
+    const next = validateSceneDocument({ ...documentRef.current, ...patch });
+    editDocument(next);
+    if (patch.toolRadii && coreRef.current?.toolRadiusScales) coreRef.current.toolRadiusScales = { ...next.toolRadii };
+  }
   const changeWind = (wind: [number, number, number], gust?: WindGust) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
@@ -602,7 +612,7 @@ export function useFlameStudio() {
     if (url) history.replaceState(history.state, '', url);
   };
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
-  return { toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };

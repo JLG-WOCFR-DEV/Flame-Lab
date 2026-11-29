@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
 import { Plane, Raycaster, Vector2, Vector3 } from 'three/webgpu';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { Vec3 } from '../core/sim/emitters.ts';
@@ -7,10 +7,12 @@ import { toNdc } from './spellAim.ts';
 type Paddle = NonNullable<FlameEngine['paddle']>;
 const DEGREES = 180 / Math.PI;
 
-export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortcutsEnabled }: {
+export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortcutsEnabled, onEdit }: {
+  onEdit: () => void;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   core: FlameEngine; paddle: Paddle; paused: boolean; allowDrag: boolean; shortcutsEnabled: boolean;
 }) {
+  const savePose = useEffectEvent(onEdit);
   const [depth, setDepth] = useState(() => Math.round(100 * paddle.target[2] / paddle.depthLimit));
   const [angle, setAngle] = useState(() => Math.round(paddle.targetAngle * DEGREES));
 
@@ -82,7 +84,7 @@ export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortc
     const up = (event: PointerEvent) => {
       if (held === null) return;
       event.stopImmediatePropagation();
-      if (event.pointerId === held) release();
+      if (event.pointerId === held) { release(); savePose(); }
     };
     const interrupted = (event: PointerEvent) => {
       if (event.pointerId === held) cancel();
@@ -115,6 +117,7 @@ export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortc
       event.preventDefault();
       event.stopImmediatePropagation();
       paddle.setTarget(target, angle);
+      savePose();
       syncControls();
     };
     canvas.addEventListener('pointerdown', down, capture);
@@ -138,7 +141,7 @@ export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortc
     <legend className="sr-only">Réglages de la palette</legend>
     {core.setMetalShape && <label>Pièce métallique
       <select key={paddle.mesh.uuid} defaultValue={paddle.pose.shape ?? 'palette'}
-        onChange={event => core.setMetalShape?.(event.target.value === 'barre' ? 'barre' : 'palette')}>
+        onChange={event => { core.setMetalShape?.(event.target.value === 'barre' ? 'barre' : 'palette'); onEdit(); }}>
         <option value="palette">Palette</option><option value="barre">Barre de métal</option>
       </select>
     </label>}
@@ -149,6 +152,7 @@ export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortc
           const point: Vec3 = [paddle.target[0], paddle.target[1], value * paddle.depthLimit / 100];
           paddle.setTarget(point);
           setDepth(value);
+          onEdit();
         }} />
     </label>
     <label>Inclinaison
@@ -157,6 +161,7 @@ export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortc
           const value = event.currentTarget.valueAsNumber;
           paddle.setTarget(paddle.target, value / DEGREES);
           setAngle(value);
+          onEdit();
         }} />
     </label>
   </fieldset>;

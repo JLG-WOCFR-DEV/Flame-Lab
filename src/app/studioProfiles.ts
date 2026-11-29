@@ -64,5 +64,6 @@ export function studioRenderOverrides(document: SceneDocument, profile: RenderPr
 }
 
 export function applyStudioScene(core: FlameEngine, document: SceneDocument) {
+  core.setGust?.(document.gust);
   core.applyOverrides({ ...document, render: studioRenderOverrides(document, core.renderProfile ?? 'balanced') });
 }

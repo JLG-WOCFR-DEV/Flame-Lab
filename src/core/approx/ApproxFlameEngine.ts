@@ -1,3 +1,4 @@
+import { windAtTime, type WindGust } from '../sim/windGust.ts';
 /**
  * Approximated zero-WebGPU fallback & low-end engine (Canvas 2D + CPU 3D projection).
  * Implements the public FlameEngine contract so modest GPUs, software adapters,
@@ -101,6 +102,9 @@ export class ApproxFlameEngine implements FlameEngine {
 
   private qualityState: QualityState;
   private metrics: MutableMetrics;
+  private gust?: WindGust;
+  setGust(gust?: WindGust) { this.gust = gust; }
+  get effectiveWind() { return windAtTime(this._flow.wind, this.gust, this.simulationTime); }
   private simulationTime = 0;
   private running = false;
   private paused = false;
@@ -614,6 +618,7 @@ export class ApproxFlameEngine implements FlameEngine {
     const linearCool = Math.exp(-Math.max(0.2, comb.linearCooling * 0.45) * dt);
     const sootDecay = Math.exp(-Math.max(0.1, comb.sootDissipation * 0.6) * dt);
     const t = this.simulationTime;
+    const wind = this.effectiveWind;
     const maxY = this.boundsMin.y + this.boundsSize.y;
 
     for (let i = 0; i < MAX_PUFFS; i += 1) {
@@ -629,9 +634,9 @@ export class ApproxFlameEngine implements FlameEngine {
       // Analytic swirl turbulence.
       const freq = Math.max(0.5, flow.turbulenceScale * 0.45);
       const turb = flow.turbulence * 0.14 * hScale * 0.45;
-      const ax = flow.wind[0] + Math.sin(py * freq - t * 4.2 + i * 0.7) * turb;
-      const ay = flow.wind[1] + heat * flow.buoyancy * 0.32 - soot * flow.sootWeight * 0.2;
-      const az = flow.wind[2] + Math.cos(py * freq - t * 3.7 + i * 1.1) * turb;
+      const ax = wind[0] + Math.sin(py * freq - t * 4.2 + i * 0.7) * turb;
+      const ay = wind[1] + heat * flow.buoyancy * 0.32 - soot * flow.sootWeight * 0.2;
+      const az = wind[2] + Math.cos(py * freq - t * 3.7 + i * 1.1) * turb;
 
       vx = (vx + ax * dt) * dragFactor;
       vy = (vy + ay * dt) * dragFactor;
@@ -680,9 +685,9 @@ export class ApproxFlameEngine implements FlameEngine {
       const age = this.emberAge[i] + dt;
       if (age >= this.emberMaxAge[i]) { this.emberActive[i] = 0; continue; }
       this.emberAge[i] = age;
-      this.emberVx[i] += (flow.wind[0] + Math.sin(t * 9 + i) * flow.turbulence * 0.12) * dt;
+      this.emberVx[i] += (wind[0] + Math.sin(t * 9 + i) * flow.turbulence * 0.12) * dt;
       this.emberVy[i] += (flow.buoyancy * 0.14 - 0.18) * dt;
-      this.emberVz[i] += (flow.wind[2] + Math.cos(t * 8.3 + i) * flow.turbulence * 0.12) * dt;
+      this.emberVz[i] += (wind[2] + Math.cos(t * 8.3 + i) * flow.turbulence * 0.12) * dt;
       this.emberX[i] += this.emberVx[i] * dt;
       this.emberY[i] += this.emberVy[i] * dt;
       this.emberZ[i] += this.emberVz[i] * dt;

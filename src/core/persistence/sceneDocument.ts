@@ -1,3 +1,4 @@
+import type { WindGust } from '../sim/windGust.ts';
 /**
  * Logical scene v1, CPU only. Validate BEFORE FlameCore.create()/setPreset()
  * or any GPU allocation. No fields, brushes, assets or GPU state are stored.
@@ -41,6 +42,7 @@ export interface SceneDocument {
   render: Partial<FlameRenderParams>;
   camera: FlamePreset['camera'];
   tier: GridTier;
+  gust?: WindGust;
   domainScale?: number;
   domainSteps?: DomainSteps;
 }
@@ -168,10 +170,18 @@ function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, abse
  */
 export function validateSceneDocument(value: unknown): SceneDocument {
   const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
-  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps'], keys);
+  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust'], keys);
   if (source.version !== SCENE_DOCUMENT_VERSION) fail('version', 'version inconnue ; version 1 attendue.');
   if (typeof source.preset !== 'string' || !PRESETS.some((preset) => preset.id === source.preset)) fail('preset', 'recette inconnue.');
   if (!GRID_TIERS.includes(source.tier as GridTier)) fail('tier', 'qualité inconnue ; S, M, L ou XL attendu.');
+  let gust: WindGust | undefined;
+  if ('gust' in source) {
+    const data = record(source.gust, 'gust', ['frequency', 'peak'], ['frequency', 'peak']);
+    const frequency = number(data.frequency, n(1, 120), 'gust.frequency');
+    const peak = vector(data.peak, v(-50, 50), 'gust.peak');
+    if (Math.hypot(...peak) > 50 + 1e-10) fail('gust.peak', 'intensité maximale de 50 m/s².');
+    if (peak.some(component => component !== 0)) gust = { frequency, peak };
+  }
   let steps = DEFAULT_DOMAIN_STEPS;
   if ('domainSteps' in source) {
     try { steps = validateDomainSteps(source.domainSteps); }
@@ -200,6 +210,7 @@ export function validateSceneDocument(value: unknown): SceneDocument {
     flow: patch<FlowParams>(source.flow, SCENE_PARAMETER_LIMITS.flow, 'flow'),
     render: patch<FlameRenderParams>(source.render, SCENE_PARAMETER_LIMITS.render, 'render', SCENE_RENDER_NEUTRAL),
     camera: { position, target, fov }, tier: source.tier as GridTier,
+    ...(gust ? { gust } : {}),
     ...(steps.some(step => step !== 0) ? { domainSteps: steps } : {}),
     ...(scale === 1 ? {} : { domainScale: scale }),
   };

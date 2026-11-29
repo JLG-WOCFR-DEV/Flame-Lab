@@ -20,7 +20,7 @@ import { PaddlePanel } from './PaddlePanel.tsx';
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  const { gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
@@ -31,6 +31,7 @@ export function AppShell() {
   const firstPerson = preset.firstPerson !== undefined;
   const core = coreRef.current;
   useEffect(() => { if (ready) core?.setDebugField?.(field); }, [core, ready, field]);
+  const effectiveWind = core?.effectiveWind ?? core?.flow.wind;
   const paddleAvailable = profile !== 'approx' && Boolean(core?.configurePaddle) && phase !== 'error';
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
   const movingPaddle = paddleActive && tool === 'none';
@@ -62,7 +63,7 @@ export function AppShell() {
         title={cinema ? 'Afficher l’interface (H)' : 'Masquer l’interface (H)'} onClick={toggleCinema}>
         {cinema ? 'Afficher l’interface' : 'Cinéma'}
       </button>}
-      {wind && ready && core && !cinema && <output className="wind-indicator"><span aria-hidden="true" style={{ display: 'inline-block', transform: `rotate(${Math.atan2(core.flow.wind[2], core.flow.wind[0])}rad)` }}>{Math.hypot(core.flow.wind[0], core.flow.wind[2]) > 0 ? '➜' : '·'}</span> Vent · {Math.hypot(...core.flow.wind).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m/s² · XYZ ({core.flow.wind.map(n => n.toFixed(2)).join(' / ')})</output>}
+      {wind && ready && effectiveWind && !cinema && <output className="wind-indicator"><span aria-hidden="true" style={{ display: 'inline-block', transform: `rotate(${Math.atan2(effectiveWind[2], effectiveWind[0])}rad)` }}>{Math.hypot(effectiveWind[0], effectiveWind[2]) > 0 ? '➜' : '·'}</span> Vent · {Math.hypot(...effectiveWind).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m/s² · XYZ ({effectiveWind.map(n => n.toFixed(2)).join(' / ')})</output>}
       {ready && core?.setDebugField && field !== 0 && !cinema && <span className="wind-indicator">{field === 1 ? 'Chaleur relative · bleu → rouge' : 'Suie · clair = dense'}</span>}
       {/* Electron reads the frame rate here even when the indicator is hidden. */}
       <div className="hud" hidden={!showHud || cinema}>{ready && hud.fps > 0 ? `${hud.fps} fps` : '— fps'} · {RENDER_PROFILES[profile].shortLabel}</div>
@@ -85,7 +86,7 @@ export function AppShell() {
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert}>
-          {core && <WindSettings key={presetId} wind={core.flow.wind} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
+          {core && <WindSettings key={presetId} wind={core.flow.wind} gust={gust} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
           <details><summary>Débogage et visualisation</summary>
             <label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>
             {core?.setDebugField && <label className="profile-setting">Champ du volume

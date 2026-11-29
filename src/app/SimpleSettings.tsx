@@ -1,3 +1,4 @@
+import type { WindGust } from '../core/sim/windGust.ts';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, type RenderProfileId } from '../core/renderProfiles.ts';
 import { type DomainSteps, DOMAIN_STEP_OPTIONS, DOMAIN_BLOCK_CELLS, DOMAIN_SCALES } from '../core/sim/gridSpec.ts';
@@ -139,16 +140,17 @@ export function SimpleSettings({ profile, onProfile, children, allowShrink, doma
   </div>;
 }
 
-export function WindSettings({ wind, onApply, show, onShow, disabled }: {
-  wind: readonly [number, number, number]; onApply: (wind: [number, number, number]) => void;
+export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, disabled }: {
+  gust?: WindGust; supportsGust: boolean;
+  wind: readonly [number, number, number]; onApply: (wind: [number, number, number], gust?: WindGust) => void;
   show: boolean; onShow: (value: boolean) => void; disabled: boolean;
 }) {
-  const [x, y, z] = wind;
+  const [x, y, z] = Math.hypot(...wind) === 0 && gust ? gust.peak : wind;
   const degrees = 180 / Math.PI;
   const horizontal = Math.hypot(x, z);
-  const strength = Math.hypot(horizontal, y);
+  const strength = Math.hypot(...wind);
   return <details className="wind-settings"><summary>Vent</summary>
-    <form key={wind.join(',')} onSubmit={event => {
+    <form key={JSON.stringify([wind, gust])} onSubmit={event => {
       event.preventDefault();
       const inputs = new FormData(event.currentTarget);
       const magnitude = Number(inputs.get('strength'));
@@ -162,7 +164,9 @@ export function WindSettings({ wind, onApply, show, onShow, disabled }: {
         input.reportValidity();
         return;
       }
-      onApply(vector);
+      const intensity = Number(inputs.get('intensity'));
+      const peak: [number, number, number] = [intensity * Math.cos(elevation) * Math.cos(bearing), intensity * Math.sin(elevation), intensity * Math.cos(elevation) * Math.sin(bearing)];
+      onApply(vector, supportsGust && intensity > 0 ? { frequency: Number(inputs.get('frequency')), peak } : undefined);
     }} onInput={event => {
       (event.currentTarget.elements.namedItem('strength') as HTMLInputElement).setCustomValidity('');
     }}>
@@ -175,6 +179,11 @@ export function WindSettings({ wind, onApply, show, onShow, disabled }: {
         <small>−90° vers le sol · +90° vers le haut</small>
         <label>Force (m/s²)<input name="strength" type="number" required min="0" step="any"
           defaultValue={Number(strength.toFixed(5))} /></label>
+        {supportsGust && <>
+          <label>Rafales par minute<input name="frequency" type="number" min="1" max="120" step="any" required defaultValue={gust?.frequency ?? 12} /></label>
+          <label>Intensité des rafales (m/s²)<input name="intensity" type="number" min="0" max="50" step="any" required defaultValue={gust ? Number(Math.hypot(...gust.peak).toFixed(5)) : 0} /></label>
+          <small>Accélération ajoutée au pic. 0 désactive les rafales.</small>
+        </>}
         <button className="surface" type="submit">Appliquer le vent</button>
       </fieldset>
     </form>

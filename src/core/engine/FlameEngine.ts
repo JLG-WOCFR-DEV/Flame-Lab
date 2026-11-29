@@ -1,3 +1,4 @@
+import type { WindGust } from '../sim/windGust.ts';
 /** Public CPU-facing contract. Implementations own their GPU lifecycle. */
 import type { EngineDiagnostics } from './diagnostics.ts';
 import type { EngineId } from './select.ts';
@@ -160,6 +161,8 @@ export interface FlameEngine {
   setToolBrushes(brushes: readonly FlameBrush[]): void;
   setRenderParams(patch: Partial<FlameRenderParams>): void;
   setCombustion(patch: Partial<CombustionParams>): void;
+  setGust?(gust?: WindGust): void;
+  readonly effectiveWind?: [number, number, number];
   setFlow(patch: Partial<FlowParams>): void;
   pickWorld(ndcX: number, ndcY: number, water?: boolean, bellows?: boolean): Vec3 | null;
   /** C66: view parameters of a first-person recipe, null otherwise; absent on wasm (orbit only). */

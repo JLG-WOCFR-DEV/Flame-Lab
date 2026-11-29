@@ -110,3 +110,5 @@ case, direction de vue gardée.
 Définitions, limites et preuves : [journal C79](../../../docs/refonte/journal/C79.md).
 
 Tests : `node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-flipbook.mjs`.
+
+Le champ v1 facultatif `gust` contient la fréquence (1 à 120 rafales par minute simulée) et le vecteur d’accélération supplémentaire au pic (norme maximale 50 m/s²). Une scène sans ce champ conserve son vent continu.

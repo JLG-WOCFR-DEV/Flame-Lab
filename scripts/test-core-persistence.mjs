@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { windAtTime } from '../src/core/sim/windGust.ts';
 import { PRESETS } from '../src/core/presets.ts';
 import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS } from '../src/core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
@@ -27,6 +28,19 @@ const invalid = (value, message) => assert.throws(() => validateSceneDocument(va
   assert.match(error.message, /^Scène invalide/);
   if (message) assert.match(error.message, message);
   return true;
+});
+
+test('gusts peak and recede on simulation time, including in still air and shared scenes', () => {
+  const base = [0, 0, 0];
+  const gust = { frequency: 30, peak: [0, 0, -3] };
+  assert.deepEqual(windAtTime(base, gust, 0), base);
+  assert.deepEqual(windAtTime(base, gust, 1), gust.peak);
+  assert.deepEqual(windAtTime(base, gust, 2), base);
+  assert.deepEqual(windAtTime([1, 0, 0], gust, 1), [1, 0, -3]);
+  assert.deepEqual(decodeSceneHash(encodeSceneHash({...scene(), gust})).gust, gust);
+  for (const bad of [null, {}, {...gust, frequency: 0}, {...gust, frequency: 121}, {...gust, peak: [40, 40, 0]}]) {
+    invalid({...scene(), gust: bad}, /gust/);
+  }
 });
 
 test('domain size is optional in v1, bounded and round-trips through a shared scene', () => {

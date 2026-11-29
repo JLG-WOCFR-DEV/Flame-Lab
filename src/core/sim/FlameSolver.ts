@@ -1,3 +1,4 @@
+import { windAtTime, type WindGust } from './windGust.ts';
 /**
  * Flame Core v2 GPU solver (Three.js r185 TSL compute).
  *
@@ -206,6 +207,8 @@ interface BrushSlot {
 }
 
 export class FlameSolver {
+  gust?: WindGust;
+  get effectiveWind() { return windAtTime(this.flow.wind, this.gust, this.simulationTime); }
   readonly grid: GridSpec;
   readonly levels: readonly MultigridLevel[];
 
@@ -687,7 +690,7 @@ export class FlameSolver {
       const key = FLOW_SCALAR_KEYS[i];
       this.flowUniforms[key].value = this.flow[key];
     }
-    const wind = this.flow.wind;
+    const wind = this.effectiveWind;
     this.flowUniforms.wind.value.set(wind[0], wind[1], wind[2]);
     if (this.woodField) {
       for (const key of Object.keys(this.solidFuelUniforms) as (keyof SolidFuelParams)[]) this.solidFuelUniforms[key].value = this.solidFuel[key];

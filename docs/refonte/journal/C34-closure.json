@@ -188,6 +188,7 @@
     "src/core/sim/solidFuel.ts",
     "src/core/sim/solids.ts",
     "src/core/sim/stabilizers.ts",
+    "src/core/sim/windGust.ts",
     "src/core/spells/book.ts",
     "src/core/spells/grimoire.ts",
     "src/core/tools.ts",

@@ -1,3 +1,4 @@
+import type { WindGust } from './sim/windGust.ts';
 /**
  * Flame Core v2 façade: one WebGPU renderer, a fixed-step clock, the solver,
  * the volume renderer, a minimal studio scene and a CPU-driven fire light.
@@ -774,6 +775,8 @@ export class FlameCore implements FlameEngine {
   }
 
   setCombustion(patch: Partial<CombustionParams>): void { this.solver.setCombustion(patch); }
+  setGust(gust?: WindGust) { this.solver.gust = gust; }
+  get effectiveWind() { return this.solver.effectiveWind; }
   setFlow(patch: Partial<FlowParams>): void { this.solver.setFlow(patch); }
   get renderParams(): Readonly<FlameRenderParams> { return this.volume.params; }
   get combustion(): Readonly<CombustionParams> { return this.solver.combustion; }

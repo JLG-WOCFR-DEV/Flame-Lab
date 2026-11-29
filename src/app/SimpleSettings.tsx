@@ -200,18 +200,7 @@ export function SimpleSettings({ profile, onProfile, fps, qualityControl, toolSe
   </div>;
 }
 
-function WindSlider({name, label, unit, initial, min = 0, max, step}: {
-  name: string; label: string; unit: string; initial: number; min?: number; max: number; step: number;
-}) {
-  const [value, setValue] = useState(initial);
-  return <div className="wind-slider">
-    <label htmlFor={`wind-${name}`}>{label}</label>
-    <output htmlFor={`wind-${name}`}>{value.toLocaleString('fr-FR', {maximumFractionDigits: 2})} {unit}</output>
-    <input type="hidden" name={name} value={value} />
-    <input id={`wind-${name}`} type="range" min={min} max={Math.max(initial, max)} step={step} value={value}
-      onChange={event => setValue(event.currentTarget.valueAsNumber)} />
-  </div>;
-}
+type WindValues = Record<'bearing' | 'elevation' | 'strength' | 'frequency' | 'intensity' | 'spread' | 'variation' | 'durationVariation' | 'gapVariation', number>;
 
 export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, disabled }: {
   gust?: WindGust; supportsGust: boolean;
@@ -222,46 +211,58 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
   const degrees = 180 / Math.PI;
   const horizontal = Math.hypot(x, z);
   const strength = Math.hypot(...wind);
+  const signature = JSON.stringify([wind, gust]);
+  const [draft, setDraft] = useState<{signature: string; values: WindValues}>();
+  const values: WindValues = draft?.signature === signature ? draft.values : {
+    bearing: Math.round((Math.atan2(z, x) * degrees + 360) % 360),
+    elevation: Math.round(Math.atan2(y, horizontal) * degrees),
+    strength: Number(strength.toFixed(5)),
+    frequency: gust?.frequency ?? 12,
+    intensity: gust ? Number(Math.hypot(...gust.peak).toFixed(5)) : 0,
+    spread: gust?.spread ?? 0,
+    variation: gust?.variation ?? 0,
+    durationVariation: gust?.durationVariation ?? 0,
+    gapVariation: gust?.gapVariation ?? 0,
+  };
+  function change(name: keyof WindValues, value: number) {
+    const next = { ...values, [name]: value };
+    const bearing = next.bearing / degrees;
+    const elevation = next.elevation / degrees;
+    const vector = (magnitude: number): [number, number, number] => [
+      magnitude * Math.cos(elevation) * Math.cos(bearing), magnitude * Math.sin(elevation),
+      magnitude * Math.cos(elevation) * Math.sin(bearing),
+    ];
+    const steady = vector(next.strength);
+    if (steady.some(component => Math.abs(component) > 50)) return;
+    const gust = supportsGust && next.intensity > 0 ? { frequency: next.frequency, peak: vector(next.intensity),
+      spread: next.spread, variation: next.variation, durationVariation: next.durationVariation, gapVariation: next.gapVariation } : undefined;
+    onApply(steady, gust);
+    setDraft({ signature: JSON.stringify([steady, gust]), values: next });
+  }
+  function slider(name: keyof WindValues, label: string, unit: string, min: number, max: number, step: number) {
+    return <div className="wind-slider">
+      <label htmlFor={`wind-${name}`}>{label}</label>
+      <output htmlFor={`wind-${name}`}>{values[name].toLocaleString('fr-FR', {maximumFractionDigits: 2})} {unit}</output>
+      <input id={`wind-${name}`} type="range" min={min} max={Math.max(values[name], max)} step={step}
+        value={values[name]} onChange={event => change(name, event.currentTarget.valueAsNumber)} />
+    </div>;
+  }
   return <div className="wind-settings">
-    <form key={JSON.stringify([wind, gust])} onSubmit={event => {
-      event.preventDefault();
-      const inputs = new FormData(event.currentTarget);
-      const magnitude = Number(inputs.get('strength'));
-      const bearing = Number(inputs.get('bearing')) / degrees;
-      const elevation = Number(inputs.get('elevation')) / degrees;
-      const flat = magnitude * Math.cos(elevation);
-      const vector: [number, number, number] = [flat * Math.cos(bearing), magnitude * Math.sin(elevation), flat * Math.sin(bearing)];
-      if (vector.some(n => !Number.isFinite(n) || Math.abs(n) > 50)) {
-        const input = event.currentTarget.querySelector<HTMLInputElement>('#wind-strength')!;
-        input.setCustomValidity('Réduisez la force pour rester dans la limite de 50 m/s² par axe.');
-        input.reportValidity();
-        return;
-      }
-      const intensity = Number(inputs.get('intensity'));
-      const peak: [number, number, number] = [intensity * Math.cos(elevation) * Math.cos(bearing), intensity * Math.sin(elevation), intensity * Math.cos(elevation) * Math.sin(bearing)];
-      onApply(vector, supportsGust && intensity > 0 ? { frequency: Number(inputs.get('frequency')), peak,
-        spread: Number(inputs.get('spread')), variation: Number(inputs.get('variation')),
-        durationVariation: Number(inputs.get('durationVariation')), gapVariation: Number(inputs.get('gapVariation')) } : undefined);
-    }} onInput={event => {
-      (event.currentTarget.querySelector<HTMLInputElement>('#wind-strength')!).setCustomValidity('');
-    }}>
       <fieldset disabled={disabled}>
-        <WindSlider name="bearing" label="Direction" unit="°" initial={Math.round((Math.atan2(z, x) * degrees + 360) % 360)} max={360} step={1} />
+        {slider('bearing', 'Direction', '°', 0, 360, 1)}
         <small>0° vers +X · 90° vers +Z</small>
-        <WindSlider name="elevation" label="Inclinaison" unit="°" initial={Math.round(Math.atan2(y, horizontal) * degrees)} min={-90} max={90} step={1} />
-        <WindSlider name="strength" label="Force" unit="m/s²" initial={Number(strength.toFixed(5))} max={5} step={0.05} />
+        {slider('elevation', 'Inclinaison', '°', -90, 90, 1)}
+        {slider('strength', 'Force', 'm/s²', 0, 5, 0.05)}
         {supportsGust && <>
-          <WindSlider name="frequency" label="Rafales par minute" unit="/min" initial={gust?.frequency ?? 12} min={1} max={60} step={1} />
-          <WindSlider name="intensity" label="Intensité des rafales" unit="m/s²" initial={gust ? Number(Math.hypot(...gust.peak).toFixed(5)) : 0} max={10} step={0.1} />
+          {slider('frequency', 'Rafales par minute', '/min', 1, 60, 1)}
+          {slider('intensity', 'Intensité des rafales', 'm/s²', 0, 10, 0.1)}
           <small>Accélération ajoutée au pic. 0 désactive les rafales.</small>
-          <WindSlider name="spread" label="Écart de direction" unit="°" initial={gust?.spread ?? 0} max={180} step={1} />
-          <WindSlider name="variation" label="Variation d’intensité" unit="%" initial={gust?.variation ?? 0} max={100} step={1} />
-          <WindSlider name="durationVariation" label="Variation de durée" unit="%" initial={gust?.durationVariation ?? 0} max={90} step={1} />
-          <WindSlider name="gapVariation" label="Variation de l’accalmie" unit="%" initial={gust?.gapVariation ?? 0} max={90} step={1} />
+          {slider('spread', 'Écart de direction', '°', 0, 180, 1)}
+          {slider('variation', 'Variation d’intensité', '%', 0, 100, 1)}
+          {slider('durationVariation', 'Variation de durée', '%', 0, 90, 1)}
+          {slider('gapVariation', 'Variation de l’accalmie', '%', 0, 90, 1)}
         </>}
-        <button className="surface" type="submit">Appliquer le vent</button>
       </fieldset>
-    </form>
     <label className="hud-setting"><input type="checkbox" checked={show} onChange={e => onShow(e.target.checked)} />Direction et force du vent</label>
   </div>;
 }

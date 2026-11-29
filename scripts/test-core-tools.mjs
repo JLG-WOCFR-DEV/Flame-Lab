@@ -53,24 +53,18 @@ test('all tools produce finite brushes for different domains and camera directio
   }
 });
 
-test('water widens along the complete camera direction, including vertical aim', () => {
-  for (const cameraForward of [[0, 0, -3], [0, -2, 0], [3, 4, 0]]) {
-    const brushes = createToolBrushes('eau', { ...aim, cameraForward }, MAX_BRUSHES);
-    assert.equal(brushes.length, 4);
-    const length = Math.hypot(...cameraForward);
-    const direction = cameraForward.map((v) => v / length);
-    brushes.forEach((brush, index) => {
-      assert.equal(brush.kind, 'quench');
-      assert.equal(brush.shape, 'capsule');
-      for (let axis = 0; axis < 3; axis += 1) {
-        close(brush.a[axis], aim.point[axis] + direction[axis] * aim.domainHeight * 0.3 * index / 4, 'cone start');
-        close(brush.b[axis], aim.point[axis] + direction[axis] * aim.domainHeight * 0.3 * (index + 1) / 4, 'cone end');
-      }
-      if (index > 0) assert.ok(brush.radius > brushes[index - 1].radius);
-    });
-    const behind = aim.point.map((v, i) => v - direction[i] * aim.domainHeight * 0.2);
-    assert.ok(brushes.every((brush) => brushWeight(brush, behind) === 0), 'no backwards cone');
+test('a watering can drenches the aimed patch regardless of camera direction and empties on hold', () => {
+  for (const cameraForward of [[0,0,-1],[0,-1,0],[1,0,0]]) {
+    const [brush] = createToolBrushes('eau', {...aim,cameraForward}, MAX_BRUSHES);
+    assert.deepEqual(brush.a,aim.point);
+    assert.ok(brush.b[1]>brush.a[1] && brush.b[0]===brush.a[0] && brush.b[2]===brush.a[2]);
+    assert.equal(brushWeight(brush,aim.point),1);
   }
+  const session = createToolSession();
+  for(let i=0;i<240;i++) session.update(1/60,input('eau'));
+  assert.equal(session.update(dt,input('eau')).length,0);
+  session.update(dt,input('none'));
+  assert.ok(session.update(dt,input('eau')).length);
 });
 
 test('blast lobes balance at the centre and point outwards on a spherical set of probes', () => {
@@ -282,7 +276,7 @@ test('borrowed tool buffers reuse all eight brush/vector slots across switching 
   assert.equal(session.updateReused(dt, state).length, 0, 'no stale release slots');
 });
 
-test('packed tool uniforms match the pre-C16 numerical trace exactly', () => {
+test('packed tool uniforms match the trace with the C98 watering can', () => {
   // Reference from the pre-C16 HEAD: 7560 updates,
   // all slot budgets, shots, held tools, tails, zero/variable dt and aims.
   const hash = createHash('sha256');
@@ -301,7 +295,7 @@ test('packed tool uniforms match the pre-C16 numerical trace exactly', () => {
   }
   // Hash the Float32 uniforms consumed by the kernels, rather than JSON of
   // intermediate doubles (Math.hypot may round differently across engines).
-  assert.equal(hash.digest('hex'), 'ccdd8fd06c343f185d80de670377bf08738bc168279da54673d90b5679c906a2');
+  assert.equal(hash.digest('hex'), '00e235588d54f39f4ac23ad8eed9eb14b94f57fe7991193a5ff2a5fff92e187e');
   packed.fill(123);
   assert.equal(packBrushes([], dt, packed), packed);
   assert.ok(packed.every((v) => v === 0), 'all inactive slots are cleared');

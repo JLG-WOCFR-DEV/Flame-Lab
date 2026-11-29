@@ -4,7 +4,7 @@
  * API (world units, seconds of simulated time):
  *   createToolBrushes(tool, aim, room = 1) returns a stateless held sample.
  *     The default preserves the original single-slot API. Pass more room for
- *     the composed water cone / radial blast; this helper has no duration.
+ *     the radial blast; this helper has no duration.
  *   const session = createToolSession();
  *   session.update(dt, { tool, active, point, cameraForward, domainHeight,
  *     room: MAX_BRUSHES - preset.brushes.length }) returns FlameBrush[].
@@ -23,7 +23,7 @@
  * room is floored/clamped to [0, MAX_BRUSHES]; non-finite room means zero.
  * Shots take priority, then the held tool, then release tails. Timers keep
  * advancing when room is exhausted; there is no queue of deferred shots.
- * The water cone uses up to four widening capsules along cameraForward.
+ * The watering can wets one vertical capsule at the aim point until empty.
  * The radial force is a spherical-lobe approximation: six balanced axis
  * lobes with >= 7 slots, four tetrahedral lobes with >= 5, two opposite
  * lobes with >= 3 (axial fallback). One slot always reserves the hot puff;
@@ -42,14 +42,14 @@ export const TOOLS: readonly { id: ToolId; label: string; hint: string }[] = [
   { id: 'none', label: 'Orbite', hint: 'Tourner autour de la scène.' },
   { id: 'lance', label: 'Lance-flammes', hint: 'Maintenir pour projeter du combustible enflammé visuel.' },
   { id: 'souffle', label: 'Souffle', hint: 'Pousser les flammes et la fumée. Viser les braises rouges du brasier pour les raviver.' },
-  { id: 'eau', label: 'Eau', hint: 'Maintenir le jet à la base pour éteindre le feu, ou viser la palette chaude pour la refroidir.' },
+  { id: 'eau', label: 'Arrosoir', hint: 'Maintenir pour arroser en pluie. Relâcher pour remplir l’arrosoir.' },
   { id: 'etincelle', label: 'Étincelle', hint: 'Allumer visuellement un combustible froid.' },
   { id: 'explosion', label: 'Explosion', hint: 'Une bouffée chaude et un souffle radial visuels par appui.' },
   { id: 'gaz', label: 'Gaz', hint: 'Fuite froide visuelle à allumer avec une flamme ou une étincelle.' },
 ];
 
 export interface ToolInput {
-  /** Aimed world point inside the domain; water starts its cone here. */
+  /** Aimed world point inside the domain; the watering can lands here. */
   readonly point: Vec3;
   /** Camera forward direction (world); need not be normalised. */
   readonly cameraForward: Vec3;
@@ -136,7 +136,7 @@ const TETRAHEDRON: readonly Vec3[] = ([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1,
   normaliseInto(v, v[0], v[1], v[2]);
   return v;
 });
-const WATER_IDS = ['outil-eau', 'outil-eau-1', 'outil-eau-2', 'outil-eau-3'] as const;
+const WATERING_SECONDS = 3.2;
 const BLAST_IDS = ['outil-explosion-force-0', 'outil-explosion-force-1', 'outil-explosion-force-2', 'outil-explosion-force-3', 'outil-explosion-force-4', 'outil-explosion-force-5'] as const;
 
 /** Stateless sample; use a session for ramps, press edges and finite shots. */
@@ -201,16 +201,13 @@ class ToolBrushBuffer {
         break;
       }
       case 'eau': {
-        const count = Math.min(4, slots);
-        for (let index = 0; index < count; index += 1) {
-          const start = index / count, end = (index + 1) / count;
-          const b = this.next(WATER_IDS[index], point);
-          b.kind = 'quench'; b.shape = 'capsule';
-          offsetInto(b.a, point, forward, h * 0.3 * start);
-          offsetInto(b.b, point, forward, h * 0.3 * end);
-          b.radius = h * (0.015 + 0.085 * (start + end) / 2); b.softness = h * 0.025;
-          copyInto(b.direction, forward); b.strength = count === 1 ? 14 : 7;
-        }
+        const b = this.next('outil-eau', point);
+        b.kind = 'quench'; b.shape = 'capsule';
+        copyInto(b.b,point);
+        b.b[1] += h * 0.065;
+        b.radius = h * 0.087; b.softness = h * 0.035;
+        copyInto(b.direction,forward);
+        b.strength = 14;
         break;
       }
       case 'etincelle': {
@@ -266,6 +263,7 @@ export function createToolSession(): ToolSession {
   ];
   const buffer = new ToolBrushBuffer();
   let pressed: ToolId = 'none';
+  let waterRemaining = WATERING_SECONDS;
   const updateReused = (dt: number, input: ToolSessionInput): readonly FlameBrush[] => {
     if (!Number.isFinite(dt) || dt < 0) throw new RangeError('Pas de temps fini et positif ou nul requis.');
     checkAim(input);
@@ -280,6 +278,7 @@ export function createToolSession(): ToolSession {
       captureAim(shots[0].aim, input);
       shots[0].age = 0;
     }
+    if (tool !== 'eau') waterRemaining = WATERING_SECONDS;
     pressed = tool;
     for (let i = 0; i < shots.length; i += 1) {
       const shot = shots[i];
@@ -306,7 +305,13 @@ export function createToolSession(): ToolSession {
       const movingTime = Math.min(dt, Math.abs(target - state.level) * duration);
       const end = active ? Math.min(1, state.level + dt / duration) : Math.max(0, state.level - dt / duration);
       const gain = ((state.level + end) * 0.5 * movingTime + target * (dt - movingTime)) / dt;
-      buffer.append(id, state.aim, gain, room - buffer.length);
+      if (id === 'eau' && active) {
+        const available = Math.min(dt, waterRemaining);
+        const fullness = Math.min(1, waterRemaining / 0.35);
+        buffer.append(id, state.aim, gain * fullness * available / dt, room - buffer.length);
+        waterRemaining -= available;
+        if (waterRemaining === 0) { state.level = 0; continue; }
+      } else buffer.append(id, state.aim, gain, room - buffer.length);
       state.level = end;
     }
     return buffer.finish();

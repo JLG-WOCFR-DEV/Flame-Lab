@@ -7,7 +7,7 @@
  * All effects are visual. Zero per-frame heap allocations in the simulation/draw loop.
  */
 import { coalLayout } from '../render/coalBed.ts';
-import { steamImage, steamPose, fillWaterSpray, waterSprayVertices } from '../render/waterSpray.ts';
+import { steamImage, steamPose, drawWateringCan, fillWaterSpray, waterSprayVertices } from '../render/waterSpray.ts';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../../shared/blackbody.ts';
@@ -955,6 +955,11 @@ export class ApproxFlameEngine implements FlameEngine {
         ctx.lineTo((b.x + 1)*w/2, (1-b.y)*h/2);
       }
       ctx.stroke();
+      const rose = this.projVec.set(water.a[0],water.a[1]+this.preset.worldHeight*0.31,water.a[2]);
+      const depth = -this.projVec2.copy(rose).applyMatrix4(this.camera.matrixWorldInverse).z;
+      rose.project(this.camera);
+      if (depth>0 && Math.abs(rose.z)<=1) drawWateringCan(ctx,(rose.x+1)*w/2,(1-rose.y)*h/2,
+        this.preset.worldHeight*focalPx/depth,water.strength/14);
     }
   }
 

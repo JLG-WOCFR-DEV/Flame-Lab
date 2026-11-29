@@ -30,7 +30,7 @@ export function AppShell() {
   const paddleAvailable = profile !== 'approx' && Boolean(core?.configurePaddle) && phase !== 'error';
   const activeTool = tool === 'porte' ? CARRIED_TOOL : TOOLS.find((entry) => entry.id === tool)!;
   const movingPaddle = paddleActive && tool === 'none';
-  const toolHelp = tool === 'eau' ? 'Maintenez le jet à la base du feu pour l’éteindre ou sur la palette chaude pour la refroidir'
+  const toolHelp = tool === 'eau' ? 'Maintenez pour arroser le foyer ou le métal chaud · relâchez pour remplir l’arrosoir'
     : tool === 'souffle' && preset.id === 'brasier' ? 'Maintenez le souffle sur les braises encore rouges pour raviver le foyer'
     : movingPaddle ? 'Saisissez la palette et glissez-la dans le feu'
     : grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'

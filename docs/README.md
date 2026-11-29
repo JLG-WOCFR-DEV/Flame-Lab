@@ -154,6 +154,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C96](refonte/journal/C96.md) — Braises sous la cendre et reprise au soufflet.
 - [C97](refonte/journal/C97.md) — Conduction dans une barre de métal.
 - [C98](refonte/journal/C98.md) — Arrosoir et domaine du brasier.
+- [C107](refonte/journal/C107.md) — Inspection automatique de l’outil actif.
 - [C106](refonte/journal/C106.md) — Inspecteur contextuel du studio 3D.
 - [C105](refonte/journal/C105.md) — Durées de souffle et d’accalmie variables.
 - [C104](refonte/journal/C104.md) — Variation aléatoire des rafales.

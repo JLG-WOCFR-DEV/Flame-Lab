@@ -58,6 +58,7 @@ export function useFlameStudio() {
   const decorRef = useRef<ReturnType<typeof createSceneSession> | null>(null);
   const decorReadyRef = useRef(false);
   const { preset: presetId, tier } = sceneDocument;
+  const [toolSelection, setToolSelection] = useState(0);
   const [tool, setTool] = useState<ToolId>('none');
   const [phase, setPhase] = useState<Phase>('loading');
   const [paused, setPaused] = useState(false);
@@ -480,7 +481,7 @@ export function useFlameStudio() {
       setPaddleChange('cancelling');
       return;
     }
-    void changePaddle(!paddleActive);
+    void changePaddle(!paddleActive).then(changed => { if (changed) setToolSelection(n => n + 1); });
   };
   const selectTool = async (nextTool: ToolId) => {
     const keepBlade = nextTool === 'eau' || nextTool === 'souffle' || ((tool === 'eau' || tool === 'souffle') && nextTool === 'none');
@@ -488,6 +489,7 @@ export function useFlameStudio() {
     coreRef.current?.setToolInput(null);
     setGrimoireOpen(false);
     setTool(nextTool);
+    setToolSelection(n => n + 1);
     const entry = nextTool === 'porte' ? CARRIED_TOOL : TOOLS.find((candidate) => candidate.id === nextTool);
     if (entry) setToolNotice(`Outil ${entry.label} sélectionné.`);
   };
@@ -496,6 +498,7 @@ export function useFlameStudio() {
     coreRef.current?.setToolInput(null);
     const next = !grimoireOpen;
     setGrimoireOpen(next);
+    setToolSelection(n => n + 1);
     if (next) setTool('none');
     setToolNotice(next ? 'Sorts ouverts : six boutons, ou les touches 1 à 6.' : 'Sorts fermés.');
   };
@@ -599,7 +602,7 @@ export function useFlameStudio() {
     if (url) history.replaceState(history.state, '', url);
   };
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
-  return { gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };

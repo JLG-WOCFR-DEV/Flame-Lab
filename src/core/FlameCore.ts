@@ -139,6 +139,7 @@ export class FlameCore implements FlameEngine {
   /** C67: spell player, after the score and before the tools; its own step counter. */
   private spellBook: SpellBook | null = null;
   private spellStep = 0;
+  toolRadiusScales: Partial<Record<ToolSessionInput['tool'], number>> = {};
   private readonly toolStepInput: MutableToolSessionInput = {
     tool: 'none', active: false, point: IDLE_POINT, cameraForward: IDLE_FORWARD, domainHeight: 1, room: 0,
   };
@@ -971,6 +972,7 @@ export class FlameCore implements FlameEngine {
     const aim = this.toolInput;
     const input = this.toolStepInput;
     input.tool = aim?.tool ?? 'none';
+    input.radiusScale = this.toolRadiusScales?.[input.tool];
     input.active = aim?.active ?? false;
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;

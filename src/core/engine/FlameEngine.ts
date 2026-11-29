@@ -114,6 +114,7 @@ export interface FrameExportRequest {
 }
 
 export interface FlameEngine {
+  toolRadiusScales?: Partial<Record<ToolId, number>>;
   /** Optional bench identity/capability; populated from the implementation, never the query. */
   readonly engineId?: EngineId;
   readonly diagnostics?: EngineDiagnostics;

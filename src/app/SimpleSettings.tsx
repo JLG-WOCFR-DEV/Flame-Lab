@@ -64,10 +64,11 @@ function SimpleSlider({ id, label, position, onChange, onPreview, onCancel }: Sl
   </div>;
 }
 
-const sections = ['Rendu', 'Domaine', 'Vent', 'Diagnostic'] as const;
+const sections = ['Rendu', 'Domaine', 'Vent', 'Diagnostic', 'Outil'] as const;
 type InspectorSection = typeof sections[number];
 
-export function SimpleSettings({ profile, onProfile, windPanel, wireControl, debugField, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+export function SimpleSettings({ profile, onProfile, toolSelection, toolPanel, windPanel, wireControl, debugField, allowShrink, domainSize, domainScale, domainSteps, cellSize, onDomainAxis, onDomainScale, showGrid, onShowGrid, showHud, onShowHud, disabled, positions, expertOpen, onReset, onOpenExpert, onCancel, ...sliderActions }: SliderActions & {
+  toolSelection: number; toolPanel: React.ReactNode;
   windPanel: React.ReactNode; wireControl: React.ReactNode; debugField: React.ReactNode; allowShrink?: boolean;
   domainSteps?: DomainSteps; cellSize?: number; onDomainAxis?: (axis: number, step: number) => void;
   domainSize?: readonly number[]; domainScale?: number; onDomainScale?: (scale: number) => void;
@@ -78,6 +79,12 @@ export function SimpleSettings({ profile, onProfile, windPanel, wireControl, deb
 }) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<InspectorSection>('Rendu');
+  useEffect(() => {
+    if (toolSelection > 0) {
+      setSection('Outil');
+      setOpen(true);
+    }
+  }, [toolSelection]);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -162,6 +169,9 @@ export function SimpleSettings({ profile, onProfile, windPanel, wireControl, deb
       <div className="inspector-body" role="tabpanel" id="panel-Diagnostic" aria-labelledby="tab-Diagnostic" hidden={section !== 'Diagnostic'}>
         <label className="hud-setting"><input type="checkbox" checked={showHud} onChange={(event) => onShowHud(event.currentTarget.checked)} />Afficher les FPS et le profil</label>
         {debugField}
+      </div>
+      <div className="inspector-body" role="tabpanel" id="panel-Outil" aria-labelledby="tab-Outil" hidden={section !== 'Outil'}>
+        {toolPanel}
       </div>
       <div className="settings-actions">
         <button type="button" disabled={disabled} onClick={onReset}><Icon name="reset" size={16} />Remettre la recette</button>

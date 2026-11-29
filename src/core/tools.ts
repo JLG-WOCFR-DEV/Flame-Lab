@@ -49,6 +49,7 @@ export const TOOLS: readonly { id: ToolId; label: string; hint: string }[] = [
 ];
 
 export interface ToolInput {
+  readonly radiusScale?: number;
   /** Aimed world point inside the domain; the watering can lands here. */
   readonly point: Vec3;
   /** Camera forward direction (world); need not be normalised. */
@@ -85,7 +86,7 @@ interface HeldEffect { aim: MutableAim; level: number }
 interface ShotEffect { tool: ShotTool; aim: MutableAim; age: number }
 
 type MutableVec3 = [number, number, number];
-interface MutableAim { point: MutableVec3; cameraForward: MutableVec3; domainHeight: number }
+interface MutableAim { radiusScale?: number; point: MutableVec3; cameraForward: MutableVec3; domainHeight: number }
 type MutableBrush = { -readonly [K in keyof FlameBrush]: FlameBrush[K] } & {
   a: MutableVec3; b: MutableVec3; direction: MutableVec3;
 };
@@ -110,6 +111,9 @@ function offsetInto(out: MutableVec3, p: Vec3, d: Vec3, length: number): void {
 }
 
 function checkAim(input: ToolInput): void {
+  if (input.radiusScale !== undefined && !(input.radiusScale >= 0.5 && input.radiusScale <= 2)) {
+    throw new RangeError('Rayon d’action hors limites.');
+  }
   // Leave ample arithmetic headroom for world offsets and packed Float32 rates.
   if (input.domainHeight <= 0 || !worldValue(input.domainHeight)) {
     throw new RangeError('Visée et hauteur de domaine finies et représentables requises.');
@@ -129,6 +133,7 @@ function captureAim(out: MutableAim, input: ToolInput): void {
   copyInto(out.point, input.point);
   normaliseInto(out.cameraForward, input.cameraForward[0], input.cameraForward[1], input.cameraForward[2]);
   out.domainHeight = input.domainHeight;
+  out.radiusScale = input.radiusScale;
 }
 
 const AXES: readonly Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -238,6 +243,8 @@ class ToolBrushBuffer {
     }
     for (let index = first; index < this.count; index += 1) {
       const b = this.pool[index];
+      const scale = input.radiusScale ?? 1;
+      b.radius *= scale; b.softness *= scale;
       b.fuelRate *= gain; b.heat *= gain; b.strength *= gain; b.velocityResponse *= gain;
     }
   }

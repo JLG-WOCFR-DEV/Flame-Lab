@@ -37,6 +37,15 @@ test('catalogue preserves the five ids/order and the stateless single-slot API',
   assert.deepEqual(createToolSession().update(dt, input('none')), []);
 });
 
+test('tool radius scales every brush of the selected effect, including shot lobes', () => {
+  for (const {id} of TOOLS.filter(tool => tool.id !== 'none')) {
+    const base = createToolSession().update(dt, input(id));
+    const wide = createToolSession().update(dt, input(id, { radiusScale: 1.5 }));
+    assert.deepEqual(wide.map(b => b.radius), base.map(b => b.radius * 1.5));
+  }
+  assert.throws(() => createToolBrushes('eau', {...aim, radiusScale: NaN}), /Rayon/);
+});
+
 test('all tools produce finite brushes for different domains and camera directions', () => {
   for (const domainHeight of [1e-4, 0.32, 1.8, 100]) {
     for (const cameraForward of [[0, 0, 0], [0, 1, 0], [0, -1, 0], [3, -4, 5], [1e308, 1e308, -1e308]]) {

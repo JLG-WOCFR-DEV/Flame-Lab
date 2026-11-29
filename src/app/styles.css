@@ -330,3 +330,7 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 .inspector-tabs button[aria-selected=true] { color: var(--text); border-color: var(--accent); }
 .inspector-body, .simple-settings .settings-actions { padding: 10px 14px; }
 .inspector-body .wind-settings fieldset { gap: 9px; }
+
+.tool-inspector-hint { margin: 6px 0 12px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.inspector-body .paddle-panel, .inspector-body .carried-gauge, .inspector-body .spells { position: static; max-width: 100%; }
+.inspector-body .spells-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }

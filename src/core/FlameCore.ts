@@ -508,7 +508,7 @@ export class FlameCore implements FlameEngine {
   resetSimulation(): void {
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
-    if (this.wetFuel) { this.wetFuel = undefined; this.syncBrushes(); }
+    if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
     this.solver.reset();
     this.paddleHeat?.reset();
     // C83: a reset re-arms the second-octave retries of the governor (guarded: CPU harnesses).
@@ -770,6 +770,13 @@ export class FlameCore implements FlameEngine {
       const blade = raycaster.intersectObject(this.scenePaddle.mesh.children[0], false)[0];
       if (blade) return [blade.point.x, blade.point.y, blade.point.z];
     }
+    const bed = this.preset?.brushes[0];
+    if (water && bed?.id === 'nappe') {
+      const { origin, direction } = raycaster.ray;
+      const t = (bed.a[1] - origin.y) / direction.y;
+      const x = origin.x + direction.x*t, z = origin.z + direction.z*t;
+      if (t >= 0 && Math.abs(x-bed.a[0]) <= bed.b[0] && Math.abs(z-bed.a[2]) <= bed.b[2]) return [x, bed.a[1], z];
+    }
     const normal = (this.pickNormal ??= new THREE.Vector3());
     this.camera.getWorldDirection(normal);
     normal.y = 0;
@@ -947,6 +954,7 @@ export class FlameCore implements FlameEngine {
     }
     for (let i = 0; i < transient.length; i += 1) combined[count++] = transient[i];
     combined.length = count;
+    if (this.wetFuel?.revision) this.solver.setWetBed(this.wetFuel);
     this.solver.setBrushes(combined);
   }
 
@@ -1040,7 +1048,7 @@ export class FlameCore implements FlameEngine {
   }
 
   private syncBrushes(): void {
-    this.solver.setBrushes([...this.preset.brushes.map(b => this.wetFuel?.effective(b) ?? b), ...this.toolBrushes]);
+    this.solver.setBrushes([...this.preset.brushes.map(b => b.id === 'nappe' ? b : this.wetFuel?.effective(b) ?? b), ...this.toolBrushes]);
   }
 
   private clearProps(): void {

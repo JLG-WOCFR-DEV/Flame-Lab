@@ -218,7 +218,41 @@ export function fuelBrushWeight(brush: FlameBrush, p: Vec3, noise: number): numb
 }
 
 /** Persistent visual suppression of a recipe source, measured in simulated seconds. */
+export const BED_SIZE = 16;
+
 export class WetFuel {
+  readonly bed = new Uint8Array(BED_SIZE ** 2).fill(255);
+  private readonly doses = new Float32Array(BED_SIZE ** 2);
+  revision = 0;
+
+  private waterBed(source: FlameBrush, jets: readonly FlameBrush[], height: number, dt: number) {
+    let changed = false;
+    for (const jet of jets) {
+      if (jet.kind !== 'quench' || !jet.enabled || !jet.strength) continue;
+      const [ax, ay, az] = jet.a;
+      const dx = jet.b[0] - ax, dz = jet.b[2] - az;
+      const length2 = Math.max(1e-9, dx * dx + dz * dz);
+      const radius = jet.radius + jet.softness;
+      for (let i = 0; i < this.bed.length; i++) {
+        const x = source.a[0] + ((i % BED_SIZE + 0.5) / BED_SIZE * 2 - 1) * source.b[0] - ax;
+        const z = source.a[2] + ((Math.floor(i / BED_SIZE) + 0.5) / BED_SIZE * 2 - 1) * source.b[2] - az;
+        const t = Math.min(1, Math.max(0, (x * dx + z * dz) / length2));
+        const dy = ay + t * (jet.b[1] - ay) - source.a[1];
+        if (dy > height * 0.22 + radius || dy < -radius) continue;
+        const coverage = Math.max(0, 1 - ((x - dx*t)**2 + (z - dz*t)**2) / (radius*radius));
+        this.doses[i] = Math.min(1, this.doses[i] + coverage * jet.strength * dt / 10);
+        const dry = Math.round(255 * (1 - this.doses[i]));
+        if (this.bed[i] !== dry) { this.bed[i] = dry; changed = true; }
+      }
+    }
+    if (changed) {
+      this.revision++;
+      const dry = this.bed.reduce((sum, n) => sum + n, 0) / (255 * this.bed.length);
+      this.sources.set(source.id, { dose: 1 - dry, brush: { ...source, enabled: dry > 0, fuelRate: source.fuelRate * dry, heat: source.heat * dry } });
+    }
+    return this.effective(source).enabled ? source : this.effective(source);
+  }
+
   private readonly sources = new Map<string, { dose: number; brush: FlameBrush }>();
 
   effective(source: FlameBrush): FlameBrush {
@@ -226,6 +260,7 @@ export class WetFuel {
   }
 
   apply(source: FlameBrush, jets: readonly FlameBrush[], height: number, dt: number): FlameBrush {
+    if (source.id === 'nappe' && source.shape === 'box') return this.waterBed(source, jets, height, dt);
     const previous = this.sources.get(source.id);
     if (!source.enabled || source.kind !== 'fuel' || previous?.dose === 1) return this.effective(source);
     let flow = 0;

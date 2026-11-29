@@ -13,7 +13,7 @@ import { stepMetalHeat } from '../src/core/render/heatedMetal.ts';
 }
 import { WetFuel, createBrush as waterTestBrush } from '../src/core/sim/emitters.ts';
 {
-  const bed = waterTestBrush('nappe', { shape: 'box', b: [0.45, 0.015, 0.45] });
+  const bed = waterTestBrush('foyer', { shape: 'box', b: [0.45, 0.015, 0.45] });
   const water = waterTestBrush('outil-eau', { kind: 'quench', shape: 'capsule', strength: 7,
     a: [0, 0.3, 0], b: [0, 0.3, -0.1] });
   const wet = new WetFuel();
@@ -24,6 +24,11 @@ import { WetFuel, createBrush as waterTestBrush } from '../src/core/sim/emitters
   for (let i = 0; i < 120; i++) wet.apply(bed, [water], 3.2, 1 / 60);
   assert.equal(wet.apply(bed, [], 3.2, 1).enabled, false);
   assert.equal(wet.effective(bed).fuelRate, 0);
+  const pool = { ...bed, id: 'nappe' };
+  wet.apply(pool, [water], 3.2, 3);
+  assert.equal(wet.bed[8*16+8], 0);
+  assert.equal(wet.bed[0], 255);
+  assert.ok(wet.effective(pool).enabled);
   assert.equal(bed.enabled, true);
   assert.ok(stepMetalHeat(0.8, 1, 0.35, 1) < 0.3);
   assert.equal(stepMetalHeat(0, 0, 1, 1), 0);

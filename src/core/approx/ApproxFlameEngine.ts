@@ -14,7 +14,7 @@ import { createGridSpec, type GridSpec, type GridTier } from '../sim/gridSpec.ts
 import { DEFAULT_COMBUSTION, type CombustionParams } from '../sim/combustion.ts';
 import { DEFAULT_FLOW, type FlowParams } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, blackbodyLutCoordinate, type FlameRenderParams } from '../render/flameShading.ts';
-import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from '../sim/emitters.ts';
+import { BED_SIZE, MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from '../sim/emitters.ts';
 import { getPreset, type FlamePreset, type PresetId } from '../presets.ts';
 import { createShowSession, type ShowPosition, type ShowSession } from '../show/session.ts';
 import { showDomain } from '../show/score.ts';
@@ -371,9 +371,16 @@ export class ApproxFlameEngine implements FlameEngine {
     return this.spellBook.cast(id, aim, this.spellStep, (steps) => MAX_BRUSHES - this.preset.brushes.length - this.showPeak(this.showStep, steps));
   }
 
-  pickWorld(ndcX: number, ndcY: number): Vec3 | null {
+  pickWorld(ndcX: number, ndcY: number, water = false): Vec3 | null {
     this.pickNdc.set(ndcX, ndcY);
     this.pickRaycaster.setFromCamera(this.pickNdc, this.camera);
+    const bed = this.preset?.brushes[0];
+    if (water && bed?.id === 'nappe') {
+      const { origin, direction } = this.pickRaycaster.ray;
+      const t = (bed.a[1] - origin.y) / direction.y;
+      const x = origin.x + direction.x*t, z = origin.z + direction.z*t;
+      if (t >= 0 && Math.abs(x-bed.a[0]) <= bed.b[0] && Math.abs(z-bed.a[2]) <= bed.b[2]) return [x, bed.a[1], z];
+    }
     this.camera.getWorldDirection(this.pickNormal);
     this.pickNormal.y = 0;
     if (this.pickNormal.lengthSq() < 1e-8) this.pickNormal.set(0, 0, -1);
@@ -689,6 +696,11 @@ export class ApproxFlameEngine implements FlameEngine {
       y += (this.rand() * 2 - 1) * brush.b[1];
       z += (this.rand() * 2 - 1) * brush.b[2];
     }
+    if (brush.id === 'nappe' && this.wetFuel?.revision) {
+      const cell = (value: number, axis: 0 | 2) => Math.min(BED_SIZE - 1, Math.max(0,
+        Math.floor(((value - brush.a[axis]) / brush.b[axis] + 1) * BED_SIZE / 2)));
+      if (this.rand() * 255 >= this.wetFuel.bed[cell(z, 2) * BED_SIZE + cell(x, 0)]) return;
+    }
     const spread = Math.max(brush.radius, hScale * 0.015);
     x += (this.rand() * 2 - 1) * spread;
     y += (this.rand() - 0.3) * spread * 0.6;
@@ -903,8 +915,8 @@ export class ApproxFlameEngine implements FlameEngine {
     const water = this.toolBrushes.find(brush => brush.id === 'outil-eau');
     if (water) {
       fillWaterSpray(this.sprayPositions, water, this.preset.worldHeight, this.simulationTime);
-      ctx.strokeStyle = '#96dcff';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(198,222,233,0.48)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
       for (let i = 0; i < this.sprayPositions.length; i += 6) {
         const a = this.projVec.fromArray(this.sprayPositions, i).project(this.camera);

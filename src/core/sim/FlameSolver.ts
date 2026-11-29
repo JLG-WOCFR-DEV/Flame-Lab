@@ -38,6 +38,7 @@
  * Invariants: no GPU→CPU readback, no allocation per step, explicit
  * dispose(), all toggles are uniforms or CPU dispatch choices.
  */
+import { BED_SIZE, type WetFuel } from './emitters.ts';
 import * as THREE from 'three/webgpu';
 import {
   Fn,
@@ -59,6 +60,7 @@ import {
   pow,
   select,
   smoothstep,
+  texture,
   texture3D,
   textureStore,
   uint,
@@ -262,6 +264,16 @@ export class FlameSolver {
   private readonly packedBrushes = new Float32Array(MAX_BRUSHES * BRUSH_VEC4_COUNT * 4);
   /** r185 compute() encodes/submits synchronously after renderer initialization. */
   private readonly stepBatch: Node[] = [];
+  private readonly dryBed = new THREE.DataTexture(new Uint8Array(BED_SIZE ** 2).fill(255), BED_SIZE, BED_SIZE, THREE.RedFormat);
+  private bedRevision = 0;
+  setWetBed(wet?: WetFuel) {
+    const revision = wet?.revision ?? 0;
+    if (revision === this.bedRevision) return;
+    this.bedRevision = revision;
+    if (wet) this.dryBed.image.data!.set(wet.bed);
+    else this.dryBed.image.data!.fill(255);
+    this.dryBed.needsUpdate = true;
+  }
   private readonly fuelProfiles = Array.from({ length: MAX_BRUSHES }, () => uniform(new THREE.Vector3(0, 0, 1)));
   private profileActive = false;
   private readonly profileGraphs: { reactFromB: Node; reactFromC: Node }[] = [];
@@ -292,6 +304,9 @@ export class FlameSolver {
   private readonly woodPasses: { pyrolysis: Node; copy: Node } | null;
 
   constructor(options: FlameSolverOptions) {
+    this.dryBed.minFilter = this.dryBed.magFilter = THREE.LinearFilter;
+    this.dryBed.needsUpdate = true;
+    this.owned.push(this.dryBed);
     if (options.movingObstacle && (options.woodBox || options.collapse)) throw new Error('Palette et bois combustible ne sont pas combinables dans ce prototype.');
     this.moving = options.movingObstacle ? new MovingObstacleNodes() : null;
     this.emptyPressureDomain = options.emptyPressureDomain && !options.movingObstacle && !options.collapse ? uniform(0) : null;
@@ -1060,7 +1075,10 @@ export class FlameSolver {
         const slot = this.brushSlots[i];
         const [meta, , , , rates] = slot.v;
         const active = meta.z.greaterThan(0.5);
-        const w = select(active, this.brushWeight(slot, p), float(0));
+        const weight = select(active, this.brushWeight(slot, p), float(0));
+        const dry = profile && i === 0 ? texture(this.dryBed,
+          p.xz.sub(slot.v[1].xz).div(slot.v[2].xz.max(1e-5).mul(2)).add(0.5)).level(float(0)).r : float(1);
+        const w = weight.mul(dry);
         const kind = meta.x;
         const isFuel = kind.lessThan(0.5);
         const isQuench = kind.greaterThan(1.5).and(kind.lessThan(2.5));
@@ -1068,7 +1086,7 @@ export class FlameSolver {
         const flicker = float(1).add(flickerNoise.mul(meta.w)).max(0);
         if (edgeNoise) {
           If(isFuel.and(w.greaterThan(0)), () => {
-            const fuelWeight = this.profiledFuelWeight(slot, this.fuelProfiles[i], p, edgeNoise, w);
+            const fuelWeight = this.profiledFuelWeight(slot, this.fuelProfiles[i], p, edgeNoise, weight).mul(dry);
             fuel.addAssign(rates.x.mul(this.fuelProfiles[i].z).mul(fuelWeight).mul(flicker).mul(dt));
           });
         } else fuel.addAssign(select(isFuel, rates.x.mul(w).mul(flicker).mul(dt), float(0)));

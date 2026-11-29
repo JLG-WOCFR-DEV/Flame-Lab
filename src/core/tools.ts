@@ -41,7 +41,7 @@ export type ToolId = 'none' | 'lance' | 'souffle' | 'eau' | 'etincelle' | 'explo
 export const TOOLS: readonly { id: ToolId; label: string; hint: string }[] = [
   { id: 'none', label: 'Orbite', hint: 'Tourner autour de la scène.' },
   { id: 'lance', label: 'Lance-flammes', hint: 'Maintenir pour projeter du combustible enflammé visuel.' },
-  { id: 'souffle', label: 'Souffle', hint: 'Pousser visuellement les flammes et la fumée.' },
+  { id: 'souffle', label: 'Souffle', hint: 'Pousser les flammes et la fumée. Viser les braises rouges du brasier pour les raviver.' },
   { id: 'eau', label: 'Eau', hint: 'Maintenir le jet à la base pour éteindre le feu, ou viser la palette chaude pour la refroidir.' },
   { id: 'etincelle', label: 'Étincelle', hint: 'Allumer visuellement un combustible froid.' },
   { id: 'explosion', label: 'Explosion', hint: 'Une bouffée chaude et un souffle radial visuels par appui.' },

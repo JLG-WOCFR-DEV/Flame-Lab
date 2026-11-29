@@ -56,6 +56,22 @@ import { WetFuel, createBrush as waterTestBrush } from '../src/core/sim/emitters
   const lastBirth = Math.max(...local.steam.map(p => p.born));
   local.apply(pool,[miss],3.2,1,12);
   assert.equal(Math.max(...local.steam.map(p => p.born)),lastBirth);
+  const bellows = waterTestBrush('outil-souffle', {kind:'force',a:left.a,radius:0.15,softness:0.02,strength:80});
+  const bank = new WetFuel(), cold = new WetFuel();
+  const cell = 8*16+3;
+  for (let i=0;i<150;i++) {
+    bank.apply(pool,[left],3.2,1/60,i/60);
+    cold.apply(pool,[left],3.2,1/60,i/60);
+  }
+  const banked = bank.heatAt(cell,2.5);
+  assert.equal(bank.bed[cell],0);
+  assert.ok(banked>0.1 && banked<1);
+  for (let i=0;i<120;i++) {
+    bank.apply(pool,[bellows],3.2,1/60,2.5+i/60);
+    cold.apply(pool,[bellows],3.2,1/60,120+i/60);
+  }
+  assert.ok(bank.bed[cell]>240 && bank.heatAt(cell,4.5)>banked);
+  assert.equal(cold.bed[cell],0);
   assert.equal(bed.enabled, true);
   assert.ok(stepMetalHeat(0.8, 1, 0.35, 1) < 0.3);
   assert.equal(stepMetalHeat(0, 0, 1, 1), 0);

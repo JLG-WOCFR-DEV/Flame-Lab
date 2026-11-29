@@ -241,11 +241,38 @@ export class WetFuel {
   readonly bed = new Uint8Array(BED_SIZE ** 2).fill(255);
   private readonly doses = new Float32Array(BED_SIZE ** 2);
   revision = 0;
+  private readonly emberHeat = new Float32Array(BED_SIZE ** 2).fill(1);
+  private readonly emberTime = new Float64Array(BED_SIZE ** 2);
+
+  /** The bed cools toward local flame activity on the simulation clock. */
+  heatAt(i: number, time: number) {
+    const burning = this.bed[i] / 255;
+    return burning + (this.emberHeat[i] - burning) * Math.exp(-Math.max(0, time - this.emberTime[i]) / 14);
+  }
+
 
   private waterBed(source: FlameBrush, jets: readonly FlameBrush[], height: number, dt: number, time: number) {
     let delta = 0, sumX = 0, sumZ = 0;
     let changed = false;
     for (const jet of jets) {
+      if (jet.id === 'outil-souffle' && jet.enabled && jet.strength > 0) {
+        for (let i = 0; i < this.bed.length; i++) {
+          const x = source.a[0] + ((i % BED_SIZE + 0.5) / BED_SIZE * 2 - 1) * source.b[0];
+          const z = source.a[2] + ((Math.floor(i / BED_SIZE) + 0.5) / BED_SIZE * 2 - 1) * source.b[2];
+          const heat = this.heatAt(i,time);
+          if (heat < 0.10 || (heat >= 1 && this.bed[i] === 255)) continue;
+          const flow = brushWeight(jet,[x,source.a[1],z]) * Math.min(1,jet.strength/(height*25));
+          if (flow <= 0) continue;
+          const boosted = Math.min(1, heat + flow*dt*0.85);
+          this.emberHeat[i] = boosted;
+          this.emberTime[i] = time;
+          if (boosted < 0.48) continue;
+          this.doses[i] = Math.max(0,this.doses[i]-flow*dt*0.78);
+          const dry = Math.round(255*(1-this.doses[i]));
+          if (dry !== this.bed[i]) { this.bed[i] = dry; changed = true; }
+        }
+        continue;
+      }
       if (jet.kind !== 'quench' || !jet.enabled || !jet.strength) continue;
       const [ax, ay, az] = jet.a;
       const dx = jet.b[0] - ax, dz = jet.b[2] - az;
@@ -258,7 +285,11 @@ export class WetFuel {
         const dy = ay + t * (jet.b[1] - ay) - source.a[1];
         if (dy > height * 0.22 + radius || dy < -radius) continue;
         const coverage = Math.max(0, 1 - ((x - dx*t)**2 + (z - dz*t)**2) / (radius*radius));
-        this.doses[i] = Math.min(1, this.doses[i] + coverage * jet.strength * dt / 10);
+        const dose = coverage * jet.strength * dt / 10;
+        if (dose <= 0) continue;
+        this.emberHeat[i] = this.heatAt(i,time)*Math.exp(-dose*0.42);
+        this.emberTime[i] = time;
+        this.doses[i] = Math.min(1, this.doses[i] + dose);
         const dry = Math.round(255 * (1 - this.doses[i]));
         if (this.bed[i] !== dry) {
           const loss = this.bed[i] - dry;
@@ -271,7 +302,7 @@ export class WetFuel {
       }
     }
     if (changed) {
-      this.emitSteam(source.id, sumX / delta, source.a[1] + source.b[1], sumZ / delta, height, time);
+      if (delta > 0) this.emitSteam(source.id, sumX / delta, source.a[1] + source.b[1], sumZ / delta, height, time);
       this.revision++;
       const dry = this.bed.reduce((sum, n) => sum + n, 0) / (255 * this.bed.length);
       this.sources.set(source.id, { dose: 1 - dry, brush: { ...source, enabled: dry > 0, fuelRate: source.fuelRate * dry, heat: source.heat * dry } });

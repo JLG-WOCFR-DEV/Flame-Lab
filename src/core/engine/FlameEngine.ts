@@ -155,7 +155,7 @@ export interface FlameEngine {
   setRenderParams(patch: Partial<FlameRenderParams>): void;
   setCombustion(patch: Partial<CombustionParams>): void;
   setFlow(patch: Partial<FlowParams>): void;
-  pickWorld(ndcX: number, ndcY: number, water?: boolean): Vec3 | null;
+  pickWorld(ndcX: number, ndcY: number, water?: boolean, bellows?: boolean): Vec3 | null;
   /** C66: view parameters of a first-person recipe, null otherwise; absent on wasm (orbit only). */
   readonly firstPerson?: Readonly<FirstPersonParams> | null;
   /** C66: first-person view input; ignored by orbiting recipes. */

@@ -6,6 +6,7 @@
  *
  * All effects are visual. Zero per-frame heap allocations in the simulation/draw loop.
  */
+import { coalLayout } from '../render/coalBed.ts';
 import { steamImage, steamPose, fillWaterSpray, waterSprayVertices } from '../render/waterSpray.ts';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -156,6 +157,7 @@ export class ApproxFlameEngine implements FlameEngine {
   private readonly carriedInput: MutableCarriedInput = {
     eye: IDLE_POINT, forward: IDLE_FORWARD, right: IDLE_FORWARD, up: IDLE_FORWARD, trigger: false, pilot: false, room: 0,
   };
+  private coals: ReturnType<typeof coalLayout> = [];
   private wetFuel?: WetFuel;
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly stepBrushes: FlameBrush[] = [];
@@ -372,11 +374,11 @@ export class ApproxFlameEngine implements FlameEngine {
     return this.spellBook.cast(id, aim, this.spellStep, (steps) => MAX_BRUSHES - this.preset.brushes.length - this.showPeak(this.showStep, steps));
   }
 
-  pickWorld(ndcX: number, ndcY: number, water = false): Vec3 | null {
+  pickWorld(ndcX: number, ndcY: number, water = false, bellows = false): Vec3 | null {
     this.pickNdc.set(ndcX, ndcY);
     this.pickRaycaster.setFromCamera(this.pickNdc, this.camera);
     const bed = this.preset?.brushes[0];
-    if (water && bed?.id === 'nappe') {
+    if ((water || bellows) && bed?.id === 'nappe') {
       const { origin, direction } = this.pickRaycaster.ray;
       const t = (bed.a[1] - origin.y) / direction.y;
       const x = origin.x + direction.x*t, z = origin.z + direction.z*t;
@@ -406,6 +408,7 @@ export class ApproxFlameEngine implements FlameEngine {
 
   private build(preset: FlamePreset, applyCamera: boolean): void {
     this.wetFuel = undefined;
+    this.coals = preset.id === 'brasier' ? coalLayout(preset.brushes[0]) : [];
     this.preset = preset;
     this.grid = createGridSpec(this.tier, preset.worldHeight, preset.aspect);
     const [wx, wy, wz] = this.grid.worldSize;
@@ -768,6 +771,19 @@ export class ApproxFlameEngine implements FlameEngine {
       grad.addColorStop(1, 'rgba(11, 11, 14, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
+    }
+
+    for (const [i,coal] of this.coals.entries()) {
+      const point = this.projVec.set(coal.x,coal.y,coal.z);
+      const depth = -this.projVec2.copy(point).applyMatrix4(this.camera.matrixWorldInverse).z;
+      point.project(this.camera);
+      if (depth <= 0 || Math.abs(point.z)>1) continue;
+      const x=(point.x+1)*w/2, y=(1-point.y)*h/2, radius=coal.size*focalPx/depth;
+      const heat=this.wetFuel?.heatAt(i,this.simulationTime) ?? 1;
+      ctx.fillStyle = `rgb(${Math.round(35+215*heat)},${Math.round(22+75*heat**3)},20)`;
+      ctx.beginPath(); ctx.ellipse(x,y,radius*1.3,radius*0.8,0,0,2*Math.PI); ctx.fill();
+      ctx.fillStyle = coal.ash>0.7 ? '#56514b' : '#423d39';
+      ctx.beginPath(); ctx.ellipse(x,y-radius*0.25,radius*coal.ash,radius*coal.ash*0.7,0,0,2*Math.PI); ctx.fill();
     }
 
     // 2. Draw recipe props (simplified 3D-projected capsules/boxes).

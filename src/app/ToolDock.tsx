@@ -42,7 +42,7 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
   const hint = (entry: (typeof catalogue)[number]) => entry.id === 'none' && carried ? 'Regarder et marcher sans outil.' : entry.hint;
   const extras = catalogue.filter((entry) => !primary.includes(entry.id));
   const extra = extras.find((entry) => entry.id === selected);
-  const isSelected = (id: ToolId) => !grimoire?.open && (!paddle?.active || id === 'eau') && selected === id;
+  const isSelected = (id: ToolId) => !grimoire?.open && (!paddle?.active || id === 'eau' || id === 'souffle') && selected === id;
   const hasPaddle = paddle !== null;
   useLayoutEffect(() => {
     const wrap = container.current;

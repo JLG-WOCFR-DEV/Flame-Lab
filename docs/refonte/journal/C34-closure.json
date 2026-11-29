@@ -167,6 +167,7 @@
     "src/core/quality.ts",
     "src/core/render/FlameVolumeRenderer.ts",
     "src/core/render/TemporalVolumeNode.ts",
+    "src/core/render/coalBed.ts",
     "src/core/render/emptySpace.ts",
     "src/core/render/flameShading.ts",
     "src/core/render/heatedMetal.ts",

@@ -10,6 +10,7 @@ import {
   select, sin, smoothstep, texture3D, varying, vec3, vec4,
 } from 'three/tsl';
 import { createPaddleHeat } from './render/heatedMetal.ts';
+import { createCoalBed } from './render/coalBed.ts';
 import { PaddleRunoff } from './paddleRunoff.ts';
 import { createRunoffMesh, createFireSteam, createWaterSpray } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -123,6 +124,7 @@ export class FlameCore implements FlameEngine {
   private readonly propNozzle: MutableVec3 = [0, 0, 0];
   private readonly propAim: MutableVec3 = [1, 0, 0];
   private readonly lookPoint = new THREE.Vector3();
+  private coalBed?: ReturnType<typeof createCoalBed>;
   private wetFuel?: WetFuel;
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly stepBrushes: FlameBrush[] = [];
@@ -376,6 +378,7 @@ export class FlameCore implements FlameEngine {
     this.released = true;
     this.resizeObserver.disconnect();
     this.controls.dispose();
+    this.coalBed?.dispose();
     this.fireSteam?.dispose();
     this.waterSpray?.mesh.dispose();
     this.volume.dispose();
@@ -771,7 +774,7 @@ export class FlameCore implements FlameEngine {
    * vertical plane through the orbit target facing the camera; used to aim
    * tools. Returns null when the ray misses the domain.
    */
-  pickWorld(ndcX: number, ndcY: number, water = false): Vec3 | null {
+  pickWorld(ndcX: number, ndcY: number, water = false, bellows = false): Vec3 | null {
     const raycaster = (this.pickRaycaster ??= new THREE.Raycaster());
     const ndc = (this.pickNdc ??= new THREE.Vector2()).set(ndcX, ndcY);
     raycaster.setFromCamera(ndc, this.camera);
@@ -780,7 +783,7 @@ export class FlameCore implements FlameEngine {
       if (blade) return [blade.point.x, blade.point.y, blade.point.z];
     }
     const bed = this.preset?.brushes[0];
-    if (water && bed?.id === 'nappe') {
+    if ((water || bellows) && bed?.id === 'nappe') {
       const { origin, direction } = raycaster.ray;
       const t = (bed.a[1] - origin.y) / direction.y;
       const x = origin.x + direction.x*t, z = origin.z + direction.z*t;
@@ -825,6 +828,12 @@ export class FlameCore implements FlameEngine {
     this.scenePaddle?.dispose();
     this.scenePaddle = null;
     this.wetFuel = undefined;
+    this.coalBed?.dispose();
+    this.coalBed = preset.id === 'brasier' ? createCoalBed(preset.brushes[0]) : undefined;
+    if (this.coalBed) {
+      this.coalBed.update(undefined,0);
+      this.scene.add(this.coalBed.mesh);
+    }
     this.preset = preset;
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
@@ -1218,6 +1227,7 @@ export class FlameCore implements FlameEngine {
   }
 
   private renderVolume(): void {
+    this.coalBed?.update(this.wetFuel,this.solver.simulationTime);
     if (this.runoff?.drops.length && !this.runoffMesh) {
       this.runoffMesh = createRunoffMesh();
       this.scene.add(this.runoffMesh.mesh);

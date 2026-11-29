@@ -152,6 +152,7 @@
     "src/core/obstacles/obstacle.worker.ts",
     "src/core/obstacles/voxelize.ts",
     "src/core/paddleMotion.ts",
+    "src/core/paddleRunoff.ts",
     "src/core/persistence/autosave.ts",
     "src/core/persistence/captureSheet.ts",
     "src/core/persistence/captureStill.ts",

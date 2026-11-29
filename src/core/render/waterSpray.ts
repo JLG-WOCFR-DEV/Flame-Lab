@@ -141,3 +141,25 @@ export function createFireSteam() {
     map.dispose();
   }};
 }
+
+export function createRunoffMesh() {
+  const geometry = new SphereGeometry(1,8,5);
+  const material = new MeshPhongMaterial({color:0xaccad6, emissive:0x465b64, specular:0xffffff, shininess:110, transparent:true, opacity:0.72, depthWrite:false});
+  const mesh = new InstancedMesh(geometry,material,96);
+  mesh.name = 'Ruissellement';
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  const bead = new Object3D();
+  return { mesh, update(drops: readonly {x:number;y:number;z:number;falling:boolean;vx:number;vy:number}[], h:number) {
+    mesh.count = drops.length;
+    mesh.visible = mesh.count > 0;
+    drops.forEach((drop,i) => {
+      bead.position.set(drop.x,drop.y,drop.z);
+      bead.rotation.z = Math.atan2(drop.vy,drop.vx);
+      bead.scale.set(h*(drop.falling ? 0.009 : 0.016),h*0.0035,h*0.004);
+      bead.updateMatrix();
+      mesh.setMatrixAt(i,bead.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  }, dispose() { mesh.removeFromParent(); mesh.dispose(); geometry.dispose(); material.dispose(); }};
+}

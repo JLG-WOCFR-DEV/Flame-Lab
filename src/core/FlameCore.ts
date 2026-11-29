@@ -10,7 +10,8 @@ import {
   select, sin, smoothstep, texture3D, varying, vec3, vec4,
 } from 'three/tsl';
 import { createPaddleHeat } from './render/heatedMetal.ts';
-import { createFireSteam, createWaterSpray } from './render/waterSpray.ts';
+import { PaddleRunoff } from './paddleRunoff.ts';
+import { createRunoffMesh, createFireSteam, createWaterSpray } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
@@ -98,6 +99,8 @@ export class FlameCore implements FlameEngine {
   private volume!: FlameVolumeRenderer;
   /** C77: only for recipes with an ember rate; null builds no pass at all. */
   private embers: FlameEmbers | null = null;
+  private runoff?: PaddleRunoff;
+  private runoffMesh?: ReturnType<typeof createRunoffMesh>;
   private paddleHeat?: ReturnType<typeof createPaddleHeat>;
   private scenePaddle: ScenePaddle | null = null;
   private preset!: FlamePreset;
@@ -379,6 +382,9 @@ export class FlameCore implements FlameEngine {
     this.embers?.dispose();
     this.embers = null;
     this.solver.dispose();
+    this.runoffMesh?.dispose();
+    this.runoffMesh = undefined;
+    this.runoff = undefined;
     this.paddleHeat?.dispose();
     this.paddleHeat = undefined;
     this.scenePaddle?.dispose();
@@ -512,6 +518,7 @@ export class FlameCore implements FlameEngine {
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
     this.solver.reset();
+    if (this.runoff) this.runoff = new PaddleRunoff();
     this.paddleHeat?.reset();
     // C83: a reset re-arms the second-octave retries of the governor (guarded: CPU harnesses).
     if (this.qualityState) this.qualityState = rearmQualityRetries(this.qualityState);
@@ -615,8 +622,8 @@ export class FlameCore implements FlameEngine {
 
   /** One normal simulated step: recipe, score, spells and tools, then the solver. Interactive loop and export alike. */
   private stepSimulation(): void {
-    this.advanceTools(SIMULATION_DT);
     if (this.scenePaddle) this.solver.setMovingObstacle(this.scenePaddle.step(SIMULATION_DT));
+    this.advanceTools(SIMULATION_DT);
     this.solver.step(SIMULATION_DT);
     this.paddleHeat?.step(this.toolBrushes);
     // C77: the embers follow the solver's step, on the interactive and the export clock alike.
@@ -810,6 +817,9 @@ export class FlameCore implements FlameEngine {
     this.embers?.dispose();
     this.embers = null;
     this.solver?.dispose();
+    this.runoffMesh?.dispose();
+    this.runoffMesh = undefined;
+    this.runoff = undefined;
     this.paddleHeat?.dispose();
     this.paddleHeat = undefined;
     this.scenePaddle?.dispose();
@@ -829,6 +839,7 @@ export class FlameCore implements FlameEngine {
       emptyPressureDomain: preset.id === 'brasier' && this.tier === 'M' });
     this.solver.setEmptyPressureEnabled(this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
     if (paddleEnabled) {
+      this.runoff = new PaddleRunoff();
       this.scenePaddle = new ScenePaddle(grid, paddlePose);
       const blade = this.scenePaddle.mesh.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
       this.paddleHeat = createPaddleHeat(blade.material, this.solver, this.renderer, this.scenePaddle.body, SIMULATION_DT);
@@ -934,7 +945,9 @@ export class FlameCore implements FlameEngine {
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
     const brushes = this.toolSession.updateReused(dt, input);
-    if (brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && previousCount === 0) return;
+    const runoff = this.runoff;
+    if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
+    if (!runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && previousCount === 0) return;
     let transient = brushes;
     if (show.length > 0 || spells.length > 0 || carried.length > 0) {
       // Light and activity read toolBrushes: the score and the spells count as transient brushes.
@@ -951,10 +964,15 @@ export class FlameCore implements FlameEngine {
     const combined = this.stepBrushes;
     let count = 0;
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
+    const reachingFire = runoff?.intercepted ? NO_BRUSHES : brushes;
+    const water = runoff?.impacts.length ? [...reachingFire, ...runoff.impacts] : reachingFire;
     for (const source of this.preset.brushes) {
-      combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt, this.solver.simulationTime) ?? source;
+      combined[count++] = this.wetFuel?.apply(source, water, this.preset.worldHeight, dt, this.solver.simulationTime) ?? source;
     }
-    for (let i = 0; i < transient.length; i += 1) combined[count++] = transient[i];
+    for (const brush of transient) {
+      if (runoff?.intercepted && brush.id.startsWith('outil-eau')) continue;
+      combined[count++] = brush;
+    }
     combined.length = count;
     if (this.wetFuel?.revision) this.solver.setWetBed(this.wetFuel);
     this.solver.setBrushes(combined);
@@ -1200,6 +1218,11 @@ export class FlameCore implements FlameEngine {
   }
 
   private renderVolume(): void {
+    if (this.runoff?.drops.length && !this.runoffMesh) {
+      this.runoffMesh = createRunoffMesh();
+      this.scene.add(this.runoffMesh.mesh);
+    }
+    this.runoffMesh?.update(this.runoff?.drops ?? [], this.preset.worldHeight);
     const puffs = this.wetFuel?.steam;
     if (puffs?.length && !this.fireSteam) {
       this.fireSteam = createFireSteam();

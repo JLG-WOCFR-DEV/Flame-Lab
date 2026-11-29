@@ -88,14 +88,14 @@ export function AppShell() {
     <div className="studio-bottom" ref={bottomRef}>
       {firstPerson && tool === 'porte' && <CarriedGauge coreRef={coreRef} ready={ready} />}
       {grimoireOpen && <GrimoirePanel coreRef={coreRef} ready={ready} message={grimoireNotice} onCast={castFromPanel} />}
-      {ready && movingPaddle && core?.paddle && <PaddlePanel canvasRef={canvasRef} core={core} paddle={core.paddle}
-        paused={paused} shortcutsEnabled={shortcutsEnabled} />}
+      {ready && paddleActive && core?.paddle && <PaddlePanel canvasRef={canvasRef} core={core} paddle={core.paddle}
+        paused={paused} allowDrag={movingPaddle} shortcutsEnabled={shortcutsEnabled} />}
       <p id="viewport-help" className="tool-help">{toolHelp}<span>{keyHelp}</span></p>
       <div className="bottom-row">
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}
           paddle={paddleAvailable
-            ? { active: paddleActive, panelOpen: movingPaddle, change: paddleChange, onToggle: togglePaddle } : null} />
+            ? { active: paddleActive, panelOpen: paddleActive, change: paddleChange, onToggle: togglePaddle } : null} />
         <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
       </div>
     </div>

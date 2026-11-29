@@ -11,6 +11,24 @@ import { stepMetalHeat } from '../src/core/render/heatedMetal.ts';
   for (let i = 0; i < 300; i++) heat = stepMetalHeat(heat, 0, 1/60);
   assert.ok(Math.abs(heat - hot / Math.E) < 1e-12);
 }
+import { PaddleRunoff } from '../src/core/paddleRunoff.ts';
+{
+  for (const tilt of [-0.5,0.5]) {
+    const pose = createPaddleMotion();
+    pose.angle = tilt;
+    pose.center = [0,1,0];
+    const flow = new PaddleRunoff();
+    const jet = waterTestBrush('outil-eau', { a:pose.center, strength:7 });
+    const hits = [];
+    for (let i=0;i<180;i++) {
+      flow.step(pose,i<30 ? jet : undefined,1/60,3.2);
+      for (const hit of flow.impacts) hits.push(hit.a[0]);
+      if (i<30) assert.equal(hits.length,0);
+    }
+    assert.ok(hits.length>0 && hits.every(x => x*tilt<0));
+    assert.equal(flow.drops.length,0);
+  }
+}
 import { WetFuel, createBrush as waterTestBrush } from '../src/core/sim/emitters.ts';
 {
   const bed = waterTestBrush('foyer', { shape: 'box', b: [0.45, 0.015, 0.45] });

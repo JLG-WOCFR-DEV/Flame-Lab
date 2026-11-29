@@ -7,16 +7,16 @@ import { toNdc } from './spellAim.ts';
 type Paddle = NonNullable<FlameEngine['paddle']>;
 const DEGREES = 180 / Math.PI;
 
-export function PaddlePanel({ canvasRef, core, paddle, paused, shortcutsEnabled }: {
+export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortcutsEnabled }: {
   canvasRef: RefObject<HTMLCanvasElement | null>;
-  core: FlameEngine; paddle: Paddle; paused: boolean; shortcutsEnabled: boolean;
+  core: FlameEngine; paddle: Paddle; paused: boolean; allowDrag: boolean; shortcutsEnabled: boolean;
 }) {
   const [depth, setDepth] = useState(() => Math.round(100 * paddle.target[2] / paddle.depthLimit));
   const [angle, setAngle] = useState(() => Math.round(paddle.targetAngle * DEGREES));
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || paused) return;
+    if (!canvas || paused || !allowDrag) return;
     const events = new AbortController();
     const capture = { capture: true, signal: events.signal };
     const ray = new Raycaster();
@@ -132,7 +132,7 @@ export function PaddlePanel({ canvasRef, core, paddle, paused, shortcutsEnabled 
       cancel();
       delete canvas.dataset.paddleGrab;
     };
-  }, [canvasRef, core, paddle, paused, shortcutsEnabled]);
+  }, [canvasRef, core, paddle, paused, allowDrag, shortcutsEnabled]);
 
   return <fieldset className="paddle-panel surface" id="paddle-panel" disabled={paused}>
     <legend className="sr-only">Réglages de la palette</legend>

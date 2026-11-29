@@ -154,6 +154,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C96](refonte/journal/C96.md) — Braises sous la cendre et reprise au soufflet.
 - [C97](refonte/journal/C97.md) — Conduction dans une barre de métal.
 - [C98](refonte/journal/C98.md) — Arrosoir et domaine du brasier.
+- [C113](refonte/journal/C113.md) — Force du vent sur la flèche.
 - [C112](refonte/journal/C112.md) — Flèche de direction du vent.
 - [C111](refonte/journal/C111.md) — Vent et rafales en direct.
 - [C110](refonte/journal/C110.md) — Curseurs de vent, compteur FPS et commandes de lecture.

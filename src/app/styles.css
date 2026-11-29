@@ -361,4 +361,5 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 .wind-axis-x, .wind-axis-z { position: absolute; font-size: 10px; color: var(--muted); }
 .wind-axis-x { right: 3px; }
 .wind-axis-z { bottom: 2px; }
-.wind-needle { color: var(--accent); font-size: 29px; line-height: 1; }
+.wind-needle { position: absolute; left: 50%; top: calc(50% - 1px); height: 2px; background: var(--accent); transform-origin: left center; pointer-events: none; }
+.wind-needle::after { content: ''; position: absolute; right: 0; top: -3px; width: 7px; height: 7px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); transform: rotate(45deg); }

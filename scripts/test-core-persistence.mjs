@@ -43,6 +43,28 @@ test('gusts peak and recede on simulation time, including in still air and share
   }
 });
 
+test('gust peaks vary independently inside the requested cone and strength range', () => {
+  const base = [0, 0, 0];
+  for (const peak of [[0,3,0], [1,2,2]]) {
+    const gust = {frequency: 60, peak, spread: 35, variation: 40};
+    assert.deepEqual(decodeSceneHash(encodeSceneHash({...scene(), gust})).gust, gust);
+    const samples = Array.from({length: 40}, (_, i) => {
+      const t = i + 0.5;
+      const sample = windAtTime(base, gust, t);
+      assert.deepEqual(sample, windAtTime(base, gust, t));
+      const norm = Math.hypot(...sample);
+      assert.ok(norm >= 1.8 && norm <= 3);
+      const cosine = sample.reduce((sum, n, axis) => sum + n * peak[axis], 0) / (3 * norm);
+      assert.ok(cosine >= Math.cos(35 * Math.PI / 180) - 1e-12);
+      assert.ok(Math.abs(Math.hypot(...windAtTime(base, {...gust, variation: 0}, t)) - 3) < 1e-12);
+      assert.ok(windAtTime(base, {...gust, spread: 0}, t).every((n, axis) => Math.abs(n - peak[axis]*norm/3) < 1e-12));
+      return [norm, cosine];
+    });
+    for (const axis of [0,1]) assert.ok(new Set(samples.map(s => s[axis])).size > 30);
+    for (const bad of [{spread: -1}, {spread: 181}, {variation: 101}, {variation: '10'}]) invalid({...scene(), gust: {...gust, ...bad}}, /gust/);
+  }
+});
+
 test('domain size is optional in v1, bounded and round-trips through a shared scene', () => {
   const original = scene();
   assert.equal(serializeSceneDocument({...original,domainScale:1}),serializeSceneDocument(original));

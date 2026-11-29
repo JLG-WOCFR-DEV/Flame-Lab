@@ -176,11 +176,13 @@ export function validateSceneDocument(value: unknown): SceneDocument {
   if (!GRID_TIERS.includes(source.tier as GridTier)) fail('tier', 'qualité inconnue ; S, M, L ou XL attendu.');
   let gust: WindGust | undefined;
   if ('gust' in source) {
-    const data = record(source.gust, 'gust', ['frequency', 'peak'], ['frequency', 'peak']);
+    const data = record(source.gust, 'gust', ['frequency', 'peak', 'spread', 'variation'], ['frequency', 'peak']);
     const frequency = number(data.frequency, n(1, 120), 'gust.frequency');
     const peak = vector(data.peak, v(-50, 50), 'gust.peak');
     if (Math.hypot(...peak) > 50 + 1e-10) fail('gust.peak', 'intensité maximale de 50 m/s².');
-    if (peak.some(component => component !== 0)) gust = { frequency, peak };
+    const spread = 'spread' in data ? number(data.spread, n(0, 180), 'gust.spread') : 0;
+    const variation = 'variation' in data ? number(data.variation, n(0, 100), 'gust.variation') : 0;
+    if (peak.some(component => component !== 0)) gust = { frequency, peak, ...(spread ? { spread } : {}), ...(variation ? { variation } : {}) };
   }
   let steps = DEFAULT_DOMAIN_STEPS;
   if ('domainSteps' in source) {

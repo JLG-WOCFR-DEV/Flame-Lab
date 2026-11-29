@@ -166,7 +166,8 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
       }
       const intensity = Number(inputs.get('intensity'));
       const peak: [number, number, number] = [intensity * Math.cos(elevation) * Math.cos(bearing), intensity * Math.sin(elevation), intensity * Math.cos(elevation) * Math.sin(bearing)];
-      onApply(vector, supportsGust && intensity > 0 ? { frequency: Number(inputs.get('frequency')), peak } : undefined);
+      onApply(vector, supportsGust && intensity > 0 ? { frequency: Number(inputs.get('frequency')), peak,
+        spread: Number(inputs.get('spread')), variation: Number(inputs.get('variation')) } : undefined);
     }} onInput={event => {
       (event.currentTarget.elements.namedItem('strength') as HTMLInputElement).setCustomValidity('');
     }}>
@@ -182,7 +183,10 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
         {supportsGust && <>
           <label>Rafales par minute<input name="frequency" type="number" min="1" max="120" step="any" required defaultValue={gust?.frequency ?? 12} /></label>
           <label>Intensité des rafales (m/s²)<input name="intensity" type="number" min="0" max="50" step="any" required defaultValue={gust ? Number(Math.hypot(...gust.peak).toFixed(5)) : 0} /></label>
-          <small>Accélération ajoutée au pic. 0 désactive les rafales.</small>
+          <small>Accélération maximale ajoutée au pic. 0 désactive les rafales.</small>
+          <label>Écart de direction (°)<input name="spread" type="number" min="0" max="180" step="any" required defaultValue={gust?.spread ?? 0} /></label>
+          <label>Variation d’intensité (%)<input name="variation" type="number" min="0" max="100" step="any" required defaultValue={gust?.variation ?? 0} /></label>
+          <small>À 50 %, chaque pic varie entre la moitié et la totalité de l’intensité choisie.</small>
         </>}
         <button className="surface" type="submit">Appliquer le vent</button>
       </fieldset>

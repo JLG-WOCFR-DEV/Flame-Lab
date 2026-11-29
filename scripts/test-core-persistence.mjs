@@ -65,6 +65,30 @@ test('gust peaks vary independently inside the requested cone and strength range
   }
 });
 
+test('variable timing changes active and calm intervals independently at a fixed mean frequency', () => {
+  for (const [durationVariation, gapVariation] of [[80, 0], [0, 80], [80, 80]]) {
+    const gust = {frequency: 60, peak: [1, 0, 0], durationVariation, gapVariation};
+    const restored = decodeSceneHash(encodeSceneHash({...scene(), gust})).gust;
+    const runs = [[], []];
+    let previous = true, start = 0;
+    for (let i = 0; i <= 8000; i++) {
+      const active = windAtTime([0,0,0], restored, (i + 0.5) / 1000)[0] > 0;
+      if (active !== previous) {
+        runs[Number(previous)].push(i - start);
+        start = i;
+        previous = active;
+      }
+    }
+    for (const [active, variation] of [[0, gapVariation], [1, durationVariation]]) {
+      const lengths = runs[active];
+      assert.equal(lengths.length, 8);
+      assert.ok(Math.abs(lengths.reduce((a,b) => a+b) - 4000) <= 4);
+      assert.equal(Math.max(...lengths) - Math.min(...lengths) > 2, variation > 0);
+    }
+    for (const bad of [{durationVariation: 100}, {gapVariation: -1}, {gapVariation: null}]) invalid({...scene(), gust: {...gust, ...bad}}, /gust/);
+  }
+});
+
 test('domain size is optional in v1, bounded and round-trips through a shared scene', () => {
   const original = scene();
   assert.equal(serializeSceneDocument({...original,domainScale:1}),serializeSceneDocument(original));

@@ -167,7 +167,8 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
       const intensity = Number(inputs.get('intensity'));
       const peak: [number, number, number] = [intensity * Math.cos(elevation) * Math.cos(bearing), intensity * Math.sin(elevation), intensity * Math.cos(elevation) * Math.sin(bearing)];
       onApply(vector, supportsGust && intensity > 0 ? { frequency: Number(inputs.get('frequency')), peak,
-        spread: Number(inputs.get('spread')), variation: Number(inputs.get('variation')) } : undefined);
+        spread: Number(inputs.get('spread')), variation: Number(inputs.get('variation')),
+        durationVariation: Number(inputs.get('durationVariation')), gapVariation: Number(inputs.get('gapVariation')) } : undefined);
     }} onInput={event => {
       (event.currentTarget.elements.namedItem('strength') as HTMLInputElement).setCustomValidity('');
     }}>
@@ -187,6 +188,9 @@ export function WindSettings({ wind, gust, supportsGust, onApply, show, onShow, 
           <label>Écart de direction (°)<input name="spread" type="number" min="0" max="180" step="any" required defaultValue={gust?.spread ?? 0} /></label>
           <label>Variation d’intensité (%)<input name="variation" type="number" min="0" max="100" step="any" required defaultValue={gust?.variation ?? 0} /></label>
           <small>À 50 %, chaque pic varie entre la moitié et la totalité de l’intensité choisie.</small>
+          <label>Variation de durée (%)<input name="durationVariation" type="number" min="0" max="90" step="any" required defaultValue={gust?.durationVariation ?? 0} /></label>
+          <label>Variation de l’accalmie (%)<input name="gapVariation" type="number" min="0" max="90" step="any" required defaultValue={gust?.gapVariation ?? 0} /></label>
+          <small>Avec un rythme variable, le souffle et l’accalmie occupent chacun la moitié du cycle en moyenne.</small>
         </>}
         <button className="surface" type="submit">Appliquer le vent</button>
       </fieldset>

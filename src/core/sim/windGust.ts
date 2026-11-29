@@ -1,6 +1,8 @@
 export interface WindGust {
   spread?: number; // maximum angular deviation in degrees
   variation?: number; // maximum reduction of the peak, in percent
+  durationVariation?: number; // deviation from the nominal active duration, percent
+  gapVariation?: number; // deviation from the nominal calm duration, percent
   frequency: number; // pulses per simulated minute
   peak: [number, number, number]; // additional acceleration at the crest
 }
@@ -36,8 +38,25 @@ function pulsePeak(gust: WindGust, index: number): [number, number, number] {
 
 export function windAtTime(base: [number, number, number], gust: WindGust | undefined, seconds: number): [number, number, number] {
   if (!gust) return base;
-  const phase = seconds * gust.frequency / 60;
+  let phase = seconds * gust.frequency / 60;
+  let index = Math.floor(phase);
+  if (gust.durationVariation || gust.gapVariation) {
+    // Two pulses per block. Complementary durations keep the mean frequency exact
+    // and allow constant-time lookup even when seeking far into a recording.
+    const pair = Math.floor(phase / 2);
+    let elapsed = phase - 2 * pair;
+    let duration = 0.5 + (sample(pair, 56911) - 0.5) * (gust.durationVariation ?? 0) / 100;
+    const gap = 0.5 + (sample(pair, 39119) - 0.5) * (gust.gapVariation ?? 0) / 100;
+    index = 2 * pair;
+    if (elapsed >= duration + gap) {
+      elapsed -= duration + gap;
+      duration = 1 - duration;
+      index++;
+    }
+    if (elapsed >= duration) return base;
+    phase = elapsed / duration;
+  }
   const pulse = (0.5 - 0.5 * Math.cos(2 * Math.PI * phase)) ** 3;
-  const peak = gust.spread || gust.variation ? pulsePeak(gust, Math.floor(phase)) : gust.peak;
+  const peak = gust.spread || gust.variation ? pulsePeak(gust, index) : gust.peak;
   return [base[0] + peak[0] * pulse, base[1] + peak[1] * pulse, base[2] + peak[2] * pulse];
 }

@@ -55,7 +55,7 @@ export function studioEngineForProfile(requested: EngineId, profile?: RenderProf
 export function studioRenderOverrides(document: SceneDocument, profile: RenderProfileId) {
   if (profile === 'balanced' || profile === 'approx') return document.render;
   const base = { ...DEFAULT_RENDER, ...getPreset(document.preset).render };
-  const managed = resolveProfileRenderPatch(profile, base);
+  const managed = resolveProfileRenderPatch(profile, base, document.preset);
   const overrides = { ...document.render };
   for (const key of Object.keys(managed) as (keyof typeof managed)[]) {
     if (overrides[key] === base[key]) delete overrides[key];

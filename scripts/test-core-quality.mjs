@@ -764,6 +764,7 @@ for (const failed of ['compute', 'compile', 'abort']) {
       try {
         trip.run(1000 / 30, 300);
         select(trip.core, via);
+        assert.equal(trip.core.quality.ceiling.raySteps, 96, `Brasier / ${via} after a profile switch`);
         trip.run(1000 / 30, 900);
         assert.deepEqual(trip.core.quality.bounds, { minRaySteps: 32, maxRaySteps: 256, minRenderScale: 0.35 }, `${via}: profile bounds`);
         select(trip.core, 'balanced');

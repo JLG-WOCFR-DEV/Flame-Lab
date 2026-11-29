@@ -428,7 +428,7 @@ export class FlameCore implements FlameEngine {
     this.renderProfileId = profile;
     const spec = RENDER_PROFILES[profile];
     const baseRender: FlameRenderParams = { ...DEFAULT_RENDER, ...this.preset.render };
-    const patch = resolveProfileRenderPatch(profile, baseRender);
+    const patch = resolveProfileRenderPatch(profile, baseRender, this.preset.id);
     this.solver.maccormack = spec.maccormack;
     this.solver.pressureCycles = spec.pressureCycles;
     this.volume.setBloomScale(spec.bloomScale);
@@ -827,7 +827,7 @@ export class FlameCore implements FlameEngine {
       this.solver.maccormack = spec.maccormack;
       this.solver.pressureCycles = spec.pressureCycles;
       this.volume.setBloomScale(spec.bloomScale);
-      this.volume.setParams(resolveProfileRenderPatch(this.renderProfileId, baseRender));
+      this.volume.setParams(resolveProfileRenderPatch(this.renderProfileId, baseRender, preset.id));
     }
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,

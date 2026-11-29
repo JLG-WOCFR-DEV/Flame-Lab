@@ -3,6 +3,7 @@
  * multi-scattered ultra rendering). Switching between WebGPU profiles happens
  * hot without rebuilding the grid or resetting the live simulation.
  */
+import type { PresetId } from './presets.ts';
 import type { GridTier } from './sim/gridSpec.ts';
 import type { FlameRenderParams } from './render/flameShading.ts';
 
@@ -120,7 +121,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     id: 'detailed',
     label: 'Détaillé · GPU dédié',
     shortLabel: 'Détaillé',
-    description: 'Haute netteté : résolution 0,85, 128 pas, diffusion multiple et ombres au sol.',
+    description: 'Haute netteté : résolution 0,85, jusqu’à 128 pas, diffusion multiple et ombres au sol.',
     approximated: false,
     recommendedTier: 'L',
     renderScale: 0.85,
@@ -144,7 +145,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     id: 'ultra',
     label: 'Ultra · Grosse config',
     shortLabel: 'Ultra',
-    description: 'Qualité maximale : résolution native, 128 pas, 2 octaves de détail tant que le budget tient, diffusion multiple poussée.',
+    description: 'Qualité maximale : résolution native, jusqu’à 128 pas, 2 octaves de détail tant que le budget tient, diffusion multiple poussée.',
     approximated: false,
     recommendedTier: 'XL',
     renderScale: 1,
@@ -179,11 +180,14 @@ export function isRenderProfileId(value: unknown): value is RenderProfileId {
 export function resolveProfileRenderPatch(
   profileId: RenderProfileId,
   baseRender: Readonly<FlameRenderParams>,
+  presetId?: PresetId,
 ): Partial<FlameRenderParams> {
   const spec = RENDER_PROFILES[profileId];
+  // C86: 96 samples resolve the broad Brasier plume at both high-profile scales.
+  const brasierHighQuality = presetId === 'brasier' && (profileId === 'detailed' || profileId === 'ultra');
   return {
     renderScale: spec.renderScale ?? baseRender.renderScale,
-    raySteps: spec.raySteps ?? baseRender.raySteps,
+    raySteps: brasierHighQuality ? 96 : spec.raySteps ?? baseRender.raySteps,
     lightSteps: spec.lightSteps ?? baseRender.lightSteps,
     bloomStrength: Math.min(5, Math.max(0, baseRender.bloomStrength * spec.bloomFactor)),
     fireGlow: Math.min(4, Math.max(0, baseRender.fireGlow * spec.fireGlowFactor)),

@@ -169,6 +169,12 @@ try {
   assert.equal(fluidPatch.detailOctaves, 0); assert.equal(fluidPatch.lightUpdateStride, 2); assert.equal(fluidPatch.renderScale, 0.45);
   const ultraPatch = resolveProfileRenderPatch('ultra', DEFAULT_RENDER);
   assert.equal(ultraPatch.detailOctaves, 2); assert.ok(ultraPatch.multiScatter > 0.5); assert.equal(ultraPatch.renderScale, 1); assert.equal(ultraPatch.raySteps, 128);
+  for (const profile of RENDER_PROFILE_IDS) {
+    const reference = resolveProfileRenderPatch(profile, DEFAULT_RENDER, 'bois');
+    const brasier = resolveProfileRenderPatch(profile, DEFAULT_RENDER, 'brasier');
+    const raySteps = profile === 'detailed' || profile === 'ultra' ? 96 : reference.raySteps;
+    assert.deepEqual(brasier, { ...reference, raySteps });
+  }
   // C83: only Ultra keeps a second detail octave, governed (dropped under overload, quality.ts).
   for (const id of RENDER_PROFILE_IDS) assert.ok(RENDER_PROFILES[id].detailOctaves <= (id === 'ultra' ? 2 : 1), id);
   // Deterministic PRNG and blackbody sRGB mapping.

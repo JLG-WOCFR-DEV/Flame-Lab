@@ -141,6 +141,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C81b et C82](refonte/journal/C82.md) — Flux de déficit borné en boîte fermée, essai ventilé, neutralité des recettes et cadence Chrome des cinq profils du studio.
 - [C83](refonte/journal/C83.md) — Budget GPU par passe des profils, corrigé après relecture (union des plages, champ rejoué, A/B puis B/A) : la seconde octave de détail coûte 54 à 61 % de la marche (champ immobile hors fenêtre, deuxième relecture) ; Détaillé à une octave ; Ultra à 128 pas et deux octaves tant que la cadence tient, repli d'octave par le gouverneur avant toute baisse de résolution ; gouverneur proportionnel qui revient au niveau tenu ; écarts d'image mesurés (dix fois plus grands en gros plan), look non jugé ; Équilibré 72/72 identique ; cadences headless (réf. et tête) avec échelle, pas et octaves finales ; branche du lot, non fusionnée.
 - [C84](refonte/journal/C84.md) — Palette manipulable dans le studio TSL, reconstruction sur le même device et comparaison de champs WebGPU.
+- [C86](refonte/journal/C86.md) — Coût et netteté du Brasier à 96 pas en Détaillé et Ultra.
 - C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

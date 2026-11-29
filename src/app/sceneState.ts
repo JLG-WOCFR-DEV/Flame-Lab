@@ -30,7 +30,7 @@ export function resetSceneParameter(core: FlameEngine, document: SceneDocument, 
   const preset = getPreset(next.preset);
   let value = parametersFromPreset(preset)[parameterId(descriptor)];
   if (descriptor.section === 'render' && core.renderProfile && core.renderProfile !== 'approx' && core.renderProfile !== 'balanced') {
-    const patch = resolveProfileRenderPatch(core.renderProfile, { ...DEFAULT_RENDER, ...preset.render });
+    const patch = resolveProfileRenderPatch(core.renderProfile, { ...DEFAULT_RENDER, ...preset.render }, preset.id);
     value = patch[descriptor.key] ?? value;
   }
   core.applyOverrides({ [descriptor.section]: { [descriptor.key]: value } });

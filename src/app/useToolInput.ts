@@ -20,7 +20,7 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     let ndc = { x: 0, y: 0 };
     const forward = new Vector3();
     core.setToolInput(null);
-    core.controls.enabled = tool === 'none';
+    core.controls.enabled = true;
     if (tool === 'none') core.controls.listenToKeyEvents(canvas);
     const aim = (active: boolean) => {
       const point = core.pickWorld(ndc.x, ndc.y, tool === 'eau', tool === 'souffle');
@@ -56,7 +56,9 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
       ndc = { x: (event.clientX - rect.left) / rect.width * 2 - 1, y: 1 - (event.clientY - rect.top) / rect.height * 2 };
     };
     const down = (event: PointerEvent) => {
-      if (tool === 'none' || event.button !== 0 || pointer !== null || !event.isPrimary) return;
+      if (tool === 'none' || event.button !== 0) return;
+      event.stopImmediatePropagation();
+      if (pointer !== null || !event.isPrimary) return;
       event.preventDefault();
       canvas.focus({ preventScroll: true });
       pointer = event.pointerId;
@@ -124,7 +126,7 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     const indicator = canvas.parentElement?.querySelector<HTMLElement>('.keyboard-aim');
     indicator?.style.setProperty('left', '50%');
     indicator?.style.setProperty('top', '50%');
-    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointerdown', down, true);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', cancel);
@@ -137,7 +139,7 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     document.addEventListener('visibilitychange', visibility);
     return () => {
       release();
-      canvas.removeEventListener('pointerdown', down);
+      canvas.removeEventListener('pointerdown', down, true);
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
       canvas.removeEventListener('pointercancel', cancel);

@@ -2,7 +2,7 @@ import type { FlameEngine, FlameCoreOptions } from '../core/engine/FlameEngine.t
 import { requestedStudioEngine, studioEngineForProfile } from './studioProfiles.ts';
 
 /** Select before creating either device. Non-default engines stay behind import(). */
-export async function createStudioEngine(options: FlameCoreOptions): Promise<FlameEngine> {
+export async function createStudioEngine(options: FlameCoreOptions, document?: import('../core/persistence/sceneDocument.ts').SceneDocument): Promise<FlameEngine> {
   options.signal?.throwIfAborted();
   const requested = studioEngineForProfile(requestedStudioEngine(options.preset ?? 'bois'), options.renderProfile);
   const factory = requested === 'approx'
@@ -11,7 +11,22 @@ export async function createStudioEngine(options: FlameCoreOptions): Promise<Fla
       ? (await import('../core/wasm/WasmFlameEngine.ts')).WasmFlameEngine
       : (await import('../core/FlameCore.ts')).FlameCore;
   options.signal?.throwIfAborted();
-  return factory.create(options);
+  const core: FlameEngine = await factory.create(options);
+  try {
+    const buttons = core.controls.mouseButtons;
+    core.controls.mouseButtons = { LEFT: null, RIGHT: buttons.LEFT, MIDDLE: buttons.RIGHT };
+    if (document && (document.selectedTool === 'palette' || document.paddleEquipped) && core.configurePaddle) {
+      const saved = document.paddleSettings;
+      const pose = saved && { ...saved, center: saved.target, targetAngle: saved.angle };
+      core.configurePaddle(document.preset, document.tier, true, pose, document.domainScale, document.domainSteps);
+      await core.warmup();
+      options.signal?.throwIfAborted();
+    }
+    return core;
+  } catch (error) {
+    core.dispose();
+    throw error;
+  }
 }
 
 /** Serialise full GPU lifetimes, including cancelled async creation in StrictMode. */

@@ -118,3 +118,5 @@ Les options de rafale `spread` (demi-angle du cône en degrés, 0 à 180) et `va
 Les champs facultatifs de rafale `durationVariation` et `gapVariation` règlent les écarts de durée du souffle et de l’accalmie (0 à 90 %). Les valeurs nulles sont omises.
 
 Les champs facultatifs `toolRadii`, `paddleSettings`, `carriedPilot` et `shortcutsEnabled` décrivent les réglages des outils. Les rayons neutres (1), la veilleuse allumée et les raccourcis activés sont omis. La cible de palette est en mètres et son angle en radians.
+
+Le champ facultatif `selectedTool` inclut les outils, la palette et les sorts selon la recette. `paddleEquipped` indique une palette associée à l’arrosoir ou au souffle.

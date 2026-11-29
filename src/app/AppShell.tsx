@@ -39,7 +39,7 @@ export function AppShell() {
     : tool === 'souffle' && preset.id === 'brasier' ? 'Maintenez le souffle sur les braises encore rouges pour raviver le foyer'
     : movingPaddle ? 'Saisissez la palette et glissez-la dans le feu'
     : grimoireOpen ? 'Choisissez un sort · cliquez dans la scène pour déplacer la cible'
-    : tool === 'none' ? (firstPerson ? 'Pointez pour regarder · flèches ou ZQSD pour marcher' : 'Glissez pour explorer · pincez ou faites défiler pour zoomer')
+    : tool === 'none' ? (firstPerson ? 'Pointez pour regarder · flèches ou ZQSD pour marcher' : 'Sans outil · au toucher, glissez pour tourner ou pincez pour zoomer')
     : tool === 'porte' ? 'Lance porté · maintenez pour projeter · le gaz s’allume à la veilleuse'
       : `${activeTool.label} · ${tool === 'explosion' || tool === 'etincelle' ? 'appuyez pour un tir visuel' : 'maintenez dans la scène'}`;
   const keyHelp = movingPaddle ? 'Clavier · flèches pour déplacer · Page haut/bas pour la profondeur · Q/E pour incliner · Échap pour lâcher'
@@ -50,7 +50,7 @@ export function AppShell() {
   return <main className="studio" data-phase={phase} data-cinema={cinema || undefined}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
     <canvas key={attempt} ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
-      role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${movingPaddle ? 'Outil Palette' : grimoireOpen ? 'Sorts ouverts' : `Outil ${activeTool.label}`}.`}
+      role="application" aria-roledescription="scène interactive" tabIndex={ready ? 0 : -1} aria-label={`Scène ${preset.label}. ${movingPaddle ? 'Outil Palette' : grimoireOpen ? 'Sorts ouverts' : tool === 'none' ? 'Sans outil' : `Outil ${activeTool.label}`}.`}
       aria-describedby="viewport-help" aria-busy={!ready} />
     {(showGrid || wire) && ready && core && !cinema && <DomainGrid core={core} wire={wire} />}
     <span className="keyboard-aim" aria-hidden="true" />
@@ -82,7 +82,7 @@ export function AppShell() {
           {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
         </select></label>
         <SimpleSettings toolSelection={toolSelection} toolPanel={<>
-          <strong>{grimoireOpen ? 'Sorts' : movingPaddle ? 'Palette' : firstPerson && tool === 'none' ? 'Regard' : activeTool.label}</strong>
+          <strong>{grimoireOpen ? 'Sorts' : movingPaddle ? 'Palette' : tool === 'none' ? (firstPerson ? 'Regard' : 'Sans outil') : activeTool.label}</strong>
           <p className="tool-inspector-hint">{toolHelp}</p>
           {!grimoireOpen && tool !== 'none' && tool !== 'porte' && core?.toolRadiusScales && <label className="profile-setting">Rayon d’action
             <select value={toolRadii?.[tool] ?? 1} disabled={!ready} onChange={event => {
@@ -122,7 +122,7 @@ export function AppShell() {
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef}>
-      <p id="viewport-help" className="tool-help">{toolHelp}<span>{keyHelp}</span></p>
+      <p id="viewport-help" className="tool-help">{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
       <div className="bottom-row">
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}

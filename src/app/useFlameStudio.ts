@@ -179,7 +179,7 @@ export function useFlameStudio() {
           commitDocument({ ...documentRef.current, tier: startupTier });
         }
         const core = await createStudioEngine({ canvas, renderProfile: profileRef.current, preset: documentRef.current.preset, tier: documentRef.current.tier, domainScale: documentRef.current.domainScale, domainSteps: documentRef.current.domainSteps,
-          signal, onDeviceLost: (message) => fail(new Error(message)) });
+          signal, onDeviceLost: (message) => fail(new Error(message)) }, documentRef.current);
         if (pausedRef.current) core.setPaused(true);
         const decor = createSceneSession(core);
         decorRef.current = decor;
@@ -199,6 +199,7 @@ export function useFlameStudio() {
         core.setCameraPose(documentRef.current.camera);
         applyStudioScene(core, documentRef.current);
         coreRef.current = core;
+        if (core.paddle) setPaddleActive(true);
         if (initialSlotRef.current) {
           saves.accept(initialSlotRef.current);
           initialSlotRef.current = undefined;
@@ -280,9 +281,10 @@ export function useFlameStudio() {
     if (firstPerson) setGrimoireOpen(false);
   }, [presetId, firstPerson]);
   useEffect(() => {
-    if (firstPerson) setTool('porte');
-    else setTool((current) => current === 'porte' ? 'none' : current);
-  }, [presetId, firstPerson]);
+    const selected = sceneDocument.selectedTool ?? (firstPerson ? 'porte' : 'none');
+    setTool(selected === 'palette' || selected === 'sorts' ? 'none' : selected);
+    setGrimoireOpen(selected === 'sorts');
+  }, [presetId, firstPerson, sceneDocument.selectedTool]);
   useStudioFraming(bottomRef, canvasRef, coreRef, ready);
 
   const castFromPanel = useCallback((id: SpellId) => { grimoireCast.current?.(id); }, [grimoireCast]);
@@ -311,8 +313,9 @@ export function useFlameStudio() {
     let view = restore ? saves.inspect(next.preset, scene) : undefined;
     let document = validateSceneDocument(view?.document ?? next);
     const reuseDecor = paddle !== undefined && Boolean(scene) && scene === previousScene && next === previous;
-    const wantPaddle = paddle ?? previousPaddle;
-    const enablePaddle = wantPaddle && presetSupportsPaddle(getPreset(document.preset));
+    const wantPaddle = paddle ?? (restore || document.selectedTool !== undefined
+      ? document.selectedTool === 'palette' || Boolean(document.paddleEquipped) : previousPaddle);
+    let enablePaddle = Boolean(host.current.configurePaddle) && wantPaddle && presetSupportsPaddle(getPreset(document.preset));
     simplePreviewRef.current?.cancel();
     preparingRef.current = true;
     setPreparationTarget({ preset: document.preset, sceneId: scene?.id ?? null });
@@ -366,6 +369,8 @@ export function useFlameStudio() {
         }
         if (updated && serializeSceneDocument(updated) !== serializeSceneDocument(document)) {
           document = validateSceneDocument(updated);
+          enablePaddle = Boolean(core.configurePaddle) && presetSupportsPaddle(getPreset(document.preset)) &&
+            (paddle ?? (document.selectedTool === 'palette' || Boolean(document.paddleEquipped)));
           core = await prepare(document, scene, enablePaddle, cancel);
         }
       }
@@ -478,6 +483,12 @@ export function useFlameStudio() {
       }
     }
   };
+  const rememberTool = (selectedTool: NonNullable<SceneDocument['selectedTool']>, equipped = false) => {
+    const next = { ...documentRef.current, selectedTool };
+    if (equipped) next.paddleEquipped = true;
+    else delete next.paddleEquipped;
+    editDocument(next);
+  };
   const togglePaddle = () => {
     const pending = paddleRequestRef.current;
     if (pending) {
@@ -485,22 +496,29 @@ export function useFlameStudio() {
       setPaddleChange('cancelling');
       return;
     }
-    void changePaddle(!paddleActive).then(changed => { if (changed) setToolSelection(n => n + 1); });
+    void changePaddle(!paddleActive).then(changed => {
+      if (!changed) return;
+      rememberTool(paddleActive ? tool : 'palette');
+      setToolSelection(n => n + 1);
+    });
   };
   const selectTool = async (nextTool: ToolId) => {
     const keepBlade = nextTool === 'eau' || nextTool === 'souffle' || ((tool === 'eau' || tool === 'souffle') && nextTool === 'none');
     if (paddleActive && !keepBlade && !await changePaddle(false)) return;
     coreRef.current?.setToolInput(null);
     setGrimoireOpen(false);
+    rememberTool(paddleActive && keepBlade && nextTool === 'none' ? 'palette' : nextTool,
+      paddleActive && keepBlade && (nextTool === 'souffle' || nextTool === 'eau'));
     setTool(nextTool);
     setToolSelection(n => n + 1);
     const entry = nextTool === 'porte' ? CARRIED_TOOL : TOOLS.find((candidate) => candidate.id === nextTool);
-    if (entry) setToolNotice(`Outil ${entry.label} sélectionné.`);
+    if (entry) setToolNotice(nextTool === 'none' ? 'Aucun outil actif.' : `Outil ${entry.label} sélectionné.`);
   };
   const toggleGrimoire = async () => {
     if (firstPerson || (paddleActive && !await changePaddle(false))) return;
     coreRef.current?.setToolInput(null);
     const next = !grimoireOpen;
+    rememberTool(next ? 'sorts' : 'none');
     setGrimoireOpen(next);
     setToolSelection(n => n + 1);
     if (next) setTool('none');

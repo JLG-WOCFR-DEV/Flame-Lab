@@ -100,7 +100,7 @@ try {
   await capture('mobile-explosion-touch.png');
   report.checks.push('Trusted short touch tap triggers the visual explosion through public input and simulated CPU activity, then releases.');
 
-  await page.getByRole('button', { name: /^Eau/ }).tap();
+  await page.getByRole('button', { name: /^Arrosoir/ }).tap();
   const beforeTool = await pose();
   await touch('touchStart', [[1, 180, 350]]);
   await page.waitForFunction(() => c20.inputs.at(-1)?.tool === 'eau' && c20.inputs.at(-1).active);
@@ -115,7 +115,8 @@ try {
   await noOverflow();
   report.checks.push('Held touch tool: down/move/stationary hold/up update world aim without moving the camera.');
 
-  await page.getByRole('button', { name: /^Orbite/ }).tap();
+  await page.locator('.tool-dock button[aria-controls="extra-tools"]').tap();
+  await page.getByRole('button', { name: /^Sans outil/ }).tap();
   const beforeOrbit = await pose();
   await touch('touchStart', [[1, 150, 350]]);
   for (let i = 1; i <= 8; i++) {

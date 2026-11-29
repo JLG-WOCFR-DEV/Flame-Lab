@@ -99,6 +99,18 @@ test('tool preferences round-trip, reject corrupt settings and leave old scene d
     {paddleSettings:{...settings.paddleSettings, target:[NaN,0,0]}}, {paddleSettings:{...settings.paddleSettings, shape:'x'}}]) invalid({...original, ...bad});
 });
 
+test('active tools round-trip and incompatible selections are rejected', () => {
+  for (const selectedTool of ['none','eau','souffle','lance','gaz','etincelle','explosion','sorts','palette']) {
+    const doc = {...createSceneDocument('brasier'), selectedTool};
+    assert.equal(decodeSceneHash(encodeSceneHash(doc)).selectedTool, selectedTool);
+  }
+  const combined = {...createSceneDocument('brasier'), selectedTool:'eau', paddleEquipped:true};
+  assert.equal(decodeSceneHash(encodeSceneHash(combined)).paddleEquipped,true);
+  invalid({...combined, selectedTool:'porte'}, /selectedTool/);
+  invalid({...combined, selectedTool:'gaz'}, /paddleEquipped/);
+  invalid({...createSceneDocument('couloir'), selectedTool:'sorts'}, /selectedTool/);
+});
+
 test('domain size is optional in v1, bounded and round-trips through a shared scene', () => {
   const original = scene();
   assert.equal(serializeSceneDocument({...original,domainScale:1}),serializeSceneDocument(original));

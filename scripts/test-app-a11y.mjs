@@ -166,7 +166,7 @@ try {
     for (const [i, tool] of ['none', 'lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'].entries()) {
       await page.keyboard.press(String(i + 1));
       await tabTo(page.locator('canvas'));
-      assert.match(await page.locator('canvas').getAttribute('aria-label'), new RegExp(['Orbite', 'Lance-flammes', 'Souffle', 'Eau', 'Étincelle', 'Explosion', 'Gaz'][i]));
+      assert.match(await page.locator('canvas').getAttribute('aria-label'), new RegExp(['Sans outil', 'Lance-flammes', 'Souffle', 'Arrosoir', 'Étincelle', 'Explosion', 'Gaz'][i]));
       const before = await page.evaluate(() => window.__FLAME_CORE__.getCameraPose());
       await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowUp');
       if (tool === 'none') {

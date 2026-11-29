@@ -16,7 +16,7 @@ function surface() {
     removeEventListener: (name, callback) => { assert.equal(listeners.get(name), callback); listeners.delete(name); },
     emit(name, values = {}) {
       const event = { pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0, clientX: 195, clientY: 400,
-        preventDefault() { this.prevented = true; }, ...values };
+        stopImmediatePropagation() {}, preventDefault() { this.prevented = true; }, ...values };
       listeners.get(name)?.(event);
       return event;
     },
@@ -55,7 +55,7 @@ function setup(tool, enabled = true) {
 }
 
 const held = setup('eau');
-assert.equal(held.core.controls.enabled, false);
+assert.equal(held.core.controls.enabled, true);
 assert.equal(held.canvas.emit('pointerdown').prevented, true);
 assert.equal(held.inputs.at(-1).active, true);
 assert.equal(held.captures.size, 1);

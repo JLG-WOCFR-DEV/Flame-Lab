@@ -1,11 +1,11 @@
-import type { ToolId } from '../tools.ts';
+import { TOOLS, type ToolId } from '../tools.ts';
 import type { WindGust } from '../sim/windGust.ts';
 /**
  * Logical scene v1, CPU only. Validate BEFORE FlameCore.create()/setPreset()
  * or any GPU allocation. No fields, brushes, assets or GPU state are stored.
  * Bounds are the persistence contract for visual settings, not a calibration.
  */
-import { PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.ts';
+import { presetSupportsPaddle, PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.ts';
 import { DEFAULT_DOMAIN_STEPS, type DomainSteps, validateDomainSteps, validateDomainScale, GRID_TIERS, type GridTier } from '../sim/gridSpec.ts';
 import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, type CombustionParams, type TslOnlyCombustionKey } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
@@ -43,6 +43,8 @@ export interface SceneDocument {
   render: Partial<FlameRenderParams>;
   camera: FlamePreset['camera'];
   tier: GridTier;
+  selectedTool?: ToolId | 'palette' | 'sorts';
+  paddleEquipped?: boolean;
   toolRadii?: Partial<Record<ToolId, number>>;
   carriedPilot?: boolean;
   shortcutsEnabled?: boolean;
@@ -175,11 +177,27 @@ function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, abse
  */
 export function validateSceneDocument(value: unknown): SceneDocument {
   const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
-  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust', 'toolRadii', 'carriedPilot', 'paddleSettings', 'shortcutsEnabled'], keys);
+  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust', 'toolRadii', 'carriedPilot', 'paddleSettings', 'shortcutsEnabled', 'selectedTool', 'paddleEquipped'], keys);
   if (source.version !== SCENE_DOCUMENT_VERSION) fail('version', 'version inconnue ; version 1 attendue.');
   if (typeof source.preset !== 'string' || !PRESETS.some((preset) => preset.id === source.preset)) fail('preset', 'recette inconnue.');
   if (!GRID_TIERS.includes(source.tier as GridTier)) fail('tier', 'qualité inconnue ; S, M, L ou XL attendu.');
-  const tools: Pick<SceneDocument, 'toolRadii' | 'carriedPilot' | 'paddleSettings' | 'shortcutsEnabled'> = {};
+  const tools: Pick<SceneDocument, 'toolRadii' | 'carriedPilot' | 'paddleSettings' | 'shortcutsEnabled' | 'selectedTool' | 'paddleEquipped'> = {};
+  const recipe = getPreset(source.preset as PresetId);
+  if ('selectedTool' in source) {
+    const id = source.selectedTool;
+    if (!(TOOLS.some(tool => tool.id === id) || id === 'porte' && recipe.firstPerson ||
+        id === 'sorts' && !recipe.firstPerson || id === 'palette' && presetSupportsPaddle(recipe))) {
+      fail('selectedTool', 'outil indisponible pour cette recette.');
+    }
+    tools.selectedTool = id as SceneDocument['selectedTool'];
+  }
+  if ('paddleEquipped' in source) {
+    if (typeof source.paddleEquipped !== 'boolean' || (source.paddleEquipped &&
+        (!presetSupportsPaddle(recipe) || !['souffle', 'eau'].includes(String(source.selectedTool))))) {
+      fail('paddleEquipped', 'combinaison d’outils inconnue.');
+    }
+    if (source.paddleEquipped) tools.paddleEquipped = true;
+  }
   if ('toolRadii' in source) {
     const keys = ['lance', 'souffle', 'eau', 'etincelle', 'explosion', 'gaz'] as const;
     const radii = record(source.toolRadii, 'toolRadii', keys);

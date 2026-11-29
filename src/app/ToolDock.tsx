@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { Icon } from './Icon.tsx';
 
-const orbitPrimary: readonly ToolId[] = ['none', 'lance', 'souffle', 'eau'];
+const orbitPrimary: readonly ToolId[] = ['lance', 'souffle', 'eau'];
 // C66: in a first-person recipe the carried tool takes the flamethrower's place (8).
 const carriedPrimary: readonly ToolId[] = ['none', 'porte', 'souffle', 'eau'];
 type PaddleButtonProps = {
@@ -38,10 +38,10 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
   const container = useRef<HTMLDivElement>(null);
   const primary = carried ? carriedPrimary : orbitPrimary;
   const catalogue = carried ? [...TOOLS, CARRIED_TOOL] : TOOLS;
-  const label = (entry: (typeof catalogue)[number]) => entry.id === 'none' && carried ? 'Regard' : entry.label;
-  const hint = (entry: (typeof catalogue)[number]) => entry.id === 'none' && carried ? 'Regarder et marcher sans outil.' : entry.hint;
+  const label = (entry: (typeof catalogue)[number]) => entry.id === 'none' ? (carried ? 'Regard' : 'Sans outil') : entry.label;
+  const hint = (entry: (typeof catalogue)[number]) => entry.id === 'none' ? (carried ? 'Regarder et marcher sans outil.' : 'Libérer le clic gauche et naviguer au toucher.') : entry.hint;
   const extras = catalogue.filter((entry) => !primary.includes(entry.id));
-  const extra = extras.find((entry) => entry.id === selected);
+  const extra = extras.find((entry) => entry.id === selected && entry.id !== 'none');
   const isSelected = (id: ToolId) => !grimoire?.open && (!paddle?.active || id === 'eau' || id === 'souffle') && selected === id;
   const hasPaddle = paddle !== null;
   useLayoutEffect(() => {

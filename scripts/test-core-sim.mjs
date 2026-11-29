@@ -1,6 +1,16 @@
 // Flame Core v2 — CPU mirrors of the solver: combustion and multigrid.
 // Run: node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs
 import assert from 'node:assert/strict';
+import { stepMetalHeat } from '../src/core/render/heatedMetal.ts';
+{
+  let heat = 0;
+  for (let i = 0; i < 90; i++) heat = stepMetalHeat(heat, 1, 1/60);
+  assert.ok(Math.abs(heat - (1 - Math.exp(-1))) < 1e-12);
+  assert.equal(stepMetalHeat(heat, 0, 0), heat);
+  const hot = heat;
+  for (let i = 0; i < 300; i++) heat = stepMetalHeat(heat, 0, 1/60);
+  assert.ok(Math.abs(heat - hot / Math.E) < 1e-12);
+}
 import {
   DEFAULT_COMBUSTION,
   FUEL_MAX,

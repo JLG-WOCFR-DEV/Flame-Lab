@@ -10,7 +10,7 @@ import { FlameEmbers } from '../core/embers/FlameEmbers.ts';
 import { MovingObstacleNodes } from '../core/sim/movingObstacleNodes.ts';
 import type { MovingObstacle } from '../core/sim/movingObstacle.ts';
 import { createPaddleMotion, stepPaddle, type MutableVec3 } from '../core/paddleMotion.ts';
-import { bindHeatedMetal } from '../core/render/heatedMetal.ts';
+import { bindHeatedMetal, createPaddleHeat } from '../core/render/heatedMetal.ts';
 import { createPaddleMesh } from '../core/ScenePaddle.ts';
 
 const DT = 1 / 60;
@@ -30,6 +30,7 @@ export class PaletteBench {
   /** C77 embers of the brazier; they also meet the blade. */
   readonly embers: FlameEmbers;
   private readonly blade = new MovingObstacleNodes();
+  private readonly paddleHeat: ReturnType<typeof createPaddleHeat>;
   readonly paddle: ReturnType<typeof createPaddleMesh>;
   readonly motion = createPaddleMotion();
   readonly renderer: THREE.WebGPURenderer;
@@ -155,7 +156,7 @@ export class PaletteBench {
     bindHeatedMetal(bowl.material, this.solver);
     bindHeatedMetal(metal, this.solver);
     const blade = this.paddle.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
-    bindHeatedMetal(blade.material, this.solver);
+    this.paddleHeat = createPaddleHeat(blade.material, this.solver, renderer, this.motion, DT);
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow({ ...preset.flow, spongeSide: 3, spongeTop: 3 });
     this.solver.setSolidMask(rasterizeSolids(grid, [0, 0, 0], solids));
@@ -272,6 +273,7 @@ export class PaletteBench {
     this.setBlade(this.coupled ? this.motion : null);
     this.solver.reset();
     this.solver.clearNow();
+    this.paddleHeat.reset();
     this.embers.clearNow();
     this.volume.resetSequence();
     this.accumulator = 0;
@@ -281,7 +283,7 @@ export class PaletteBench {
     this.solver.setMovingObstacle(body);
     this.blade.set(body, this.solver.grid.cellSize);
   }
-  private advance(): void { this.solver.step(DT); this.embers.step(DT); }
+  private advance(): void { this.solver.step(DT); this.paddleHeat.step(); this.embers.step(DT); }
   private syncMesh(): void { this.paddle.position.set(...this.motion.center); this.paddle.rotation.z = this.motion.angle; this.paddle.updateMatrixWorld(true); }
 
   /** Exposed for deterministic bench checks; never reads GPU data. */
@@ -340,6 +342,7 @@ export class PaletteBench {
     this.controls.dispose();
     this.volume.dispose();
     this.embers.dispose();
+    this.paddleHeat.dispose();
     this.solver.dispose();
     const materials = new Set<THREE.Material>();
     this.scene.traverse(object => {

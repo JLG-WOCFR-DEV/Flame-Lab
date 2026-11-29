@@ -1,9 +1,10 @@
 import {
-  Fn, cos, instanceIndex, int, ivec2, mix, normalWorld, positionGeometry, positionWorld, select, sin,
-  smoothstep, texture, texture3D, textureLoad, textureStore, uint, uniform, vec2, vec3, vec4,
+  Fn, materialOpacity, cos, instanceIndex, int, ivec2, mix, normalWorld, positionGeometry, positionWorld, select, sin,
+  uv as spriteUv, smoothstep, texture, texture3D, textureLoad, textureStore, uint, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
+import type { FlameBrush } from '../sim/emitters.ts';
 import type { PaddleMotion } from '../paddleMotion.ts';
-import { HalfFloatType, LinearFilter, StorageTexture, Vector3, type WebGPURenderer, type MeshStandardNodeMaterial } from 'three/webgpu';
+import { Group, Sprite, SpriteNodeMaterial, HalfFloatType, LinearFilter, StorageTexture, Vector3, type WebGPURenderer, type MeshStandardNodeMaterial } from 'three/webgpu';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
 
 /** Solid cells contain no gas. Sample the fluid just outside either face of the sheet. */
@@ -22,9 +23,14 @@ export function bindHeatedMetal(material: MeshStandardNodeMaterial, solver: Flam
 const WARM_SECONDS = 1.5;
 const COOL_SECONDS = 5;
 
-export function stepMetalHeat(previous: number, target: number, dt: number): number {
+const WATER_COOL_SECONDS = 0.35;
+const STEAM_SECONDS = 0.45;
+
+export function stepMetalHeat(previous: number, dryTarget: number, dt: number, wet = 0): number {
+  const target = dryTarget * (1 - wet);
   const seconds = target > previous ? WARM_SECONDS : COOL_SECONDS;
-  return previous + (target - previous) * -Math.expm1(-dt / seconds);
+  const gain = -Math.expm1(-dt / seconds) * (1 - wet) - Math.expm1(-dt / WATER_COOL_SECONDS) * wet;
+  return previous + (target - previous) * gain;
 }
 
 /** A small thermal field in blade-local XZ. Moving the tool carries its hot spots with it. */
@@ -38,6 +44,9 @@ export function createPaddleHeat(material: MeshStandardNodeMaterial, solver: Fla
   scratch.type = HalfFloatType;
   const center = uniform(new Vector3());
   const angle = uniform(0);
+  const jetStart = uniform(new Vector3()), jetEnd = uniform(new Vector3());
+  const radiusStart = uniform(0), radiusEnd = uniform(0), flow = uniform(0);
+  let steamTail = 0, elapsed = 0;
   const { min, size } = solver.bounds;
   const origin = vec3(min.x, min.y, min.z), extent = vec3(size.x, size.y, size.z);
   const [hx, hy, hz] = pose.halfSize;
@@ -51,10 +60,19 @@ export function createPaddleHeat(material: MeshStandardNodeMaterial, solver: Fla
     const normal = vec3(sin(angle).negate(), cos(angle), 0).mul(face);
     const gas = (side: number) => texture3D(solver.scalars,
       middle.add(normal.mul(side)).sub(origin).div(extent).clamp(0, 1), 0).y;
-    const target = smoothstep(0.1, 1.25, gas(1).max(gas(-1)));
-    const previous = textureLoad(field, at).r;
+    const dryTarget = smoothstep(0.1, 1.25, gas(1).max(gas(-1)));
+    const axis = jetEnd.sub(jetStart);
+    const along = middle.sub(jetStart).dot(axis).div(axis.dot(axis).max(1e-8)).clamp(0, 1);
+    const distance = middle.sub(jetStart.add(axis.mul(along))).length();
+    const reach = mix(radiusStart, radiusEnd, along).add(hy);
+    const wet = smoothstep(reach.mul(0.5), reach, distance).oneMinus().mul(flow);
+    const old = textureLoad(field, at);
+    const previous = old.r;
+    const target = dryTarget.mul(wet.oneMinus());
     const gain = select(target.greaterThan(previous), stepMetalHeat(0, 1, dt), 1 - stepMetalHeat(1, 0, dt));
-    textureStore(scratch, at, vec4(mix(previous, target, gain), 0, 0, 1)).toWriteOnly();
+    const cooled = mix(previous, target, mix(gain, -Math.expm1(-dt / WATER_COOL_SECONDS), wet));
+    const vapour = old.g.mul(Math.exp(-dt / STEAM_SECONDS)).max(smoothstep(0.06, 0.55, previous).mul(wet));
+    textureStore(scratch, at, vec4(cooled, vapour, 0, 1)).toWriteOnly();
   })().compute(width * depth).setName('palette/chauffe');
   const publish = Fn(() => {
     textureStore(field, cell(), textureLoad(scratch, cell())).toWriteOnly();
@@ -63,16 +81,53 @@ export function createPaddleHeat(material: MeshStandardNodeMaterial, solver: Fla
   const uv = positionGeometry.xz.div(vec2(2 * hx, 2 * hz)).add(0.5);
   const heat = texture(field, uv).r;
   material.emissiveNode = vec3(heat.mul(2.5), heat.pow(3).mul(0.43), heat.pow(5).mul(0.035));
+  const steam = new Group();
+  steam.name = 'Vapeur de la palette';
+  steam.visible = false;
+  const wisps: Sprite[] = [];
+  for (let i = 0; i < 15; i++) {
+    const u = ((i % 5) + 0.5) / 5, v = (Math.floor(i / 5) + 0.5) / 3;
+    const mat = new SpriteNodeMaterial({ transparent: true, depthWrite: false, color: 0xe3edf2 });
+    const radial = spriteUv().sub(0.5).length();
+    mat.opacityNode = smoothstep(0.05, 0.5, radial).oneMinus()
+      .mul(texture(field, vec2(u, v)).g).mul(materialOpacity).mul(0.52);
+    const puff = new Sprite(mat);
+    puff.raycast = () => {}; // Vapour must never intercept a grab aimed at the blade.
+    puff.position.set((2 * u - 1) * hx, hy, (2 * v - 1) * hz);
+    steam.add(puff);
+    wisps.push(puff);
+  }
   const passes = [integrate, publish];
   return {
-    field,
-    step() {
+    field, steam,
+    step(brushes: readonly FlameBrush[] = []) {
+      const first = brushes.find(b => b.id === 'outil-eau' && b.enabled);
+      flow.value = first ? Math.min(1, first.strength / 7) : 0;
+      if (first) {
+        let last = first;
+        for (const brush of brushes) if (brush.enabled && brush.id.startsWith('outil-eau-')) last = brush;
+        jetStart.value.set(...first.a);
+        jetEnd.value.set(...last.b);
+        radiusStart.value = first.radius + first.softness;
+        radiusEnd.value = last.radius + last.softness;
+      }
+      steamTail = first ? 1.5 : Math.max(0, steamTail - dt);
+      steam.visible = steamTail > 0;
+      elapsed += dt;
+      if (steam.visible) wisps.forEach((puff, i) => {
+        const phase = (elapsed * 1.4 + i * 0.618) % 1;
+        puff.center.set(0.5 + 0.12 * Math.sin(i + elapsed * 3), -phase * 1.1);
+        puff.scale.setScalar(hx * (0.34 + 0.65 * phase));
+        puff.material.opacity = Math.sin(Math.PI * phase);
+      });
       center.value.set(...pose.center);
       angle.value = pose.angle;
       renderer.compute(passes);
     },
-    reset() { renderer.compute(clear); },
+    reset() { steam.visible = false; steamTail = elapsed = 0; renderer.compute(clear); },
     dispose() {
+      steam.removeFromParent();
+      for (const puff of wisps) puff.material.dispose();
       integrate.dispose();
       publish.dispose();
       clear.dispose();

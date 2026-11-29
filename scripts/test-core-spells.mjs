@@ -353,11 +353,11 @@ function referenceStepper(preset) {
   };
 }
 
-test('FlameCore: without a spell, advanceTools sends the same brushes as before (festival and Brasier, tools held)', async () => {
+test('FlameCore: without a spell, advanceTools preserves brush order and values for off-target water and explosions', async () => {
   for (const id of ['festival', 'brasier']) {
     const { core, sent, preset } = await harness(id);
     const reference = referenceStepper(preset);
-    const aims = (i) => i < 60 ? null : i < 200 ? { tool: 'eau', active: true, point: [0.1, 0.8, 0], cameraForward: [0, -0.2, -1] }
+    const aims = (i) => i < 60 ? null : i < 200 ? { tool: 'eau', active: true, point: [0.1, 2.8, 0], cameraForward: [0, -0.2, -1] }
       : i < 260 ? { tool: 'explosion', active: true, point: [0, 1, 0], cameraForward: [0, 0, -1] } : null;
     for (let i = 0; i < 900; i += 1) {
       const aim = aims(i);

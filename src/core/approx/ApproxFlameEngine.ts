@@ -14,7 +14,7 @@ import { createGridSpec, type GridSpec, type GridTier } from '../sim/gridSpec.ts
 import { DEFAULT_COMBUSTION, type CombustionParams } from '../sim/combustion.ts';
 import { DEFAULT_FLOW, type FlowParams } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, blackbodyLutCoordinate, type FlameRenderParams } from '../render/flameShading.ts';
-import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from '../sim/emitters.ts';
+import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from '../sim/emitters.ts';
 import { getPreset, type FlamePreset, type PresetId } from '../presets.ts';
 import { createShowSession, type ShowPosition, type ShowSession } from '../show/session.ts';
 import { showDomain } from '../show/score.ts';
@@ -156,6 +156,7 @@ export class ApproxFlameEngine implements FlameEngine {
   private readonly carriedInput: MutableCarriedInput = {
     eye: IDLE_POINT, forward: IDLE_FORWARD, right: IDLE_FORWARD, up: IDLE_FORWARD, trigger: false, pilot: false, room: 0,
   };
+  private wetFuel?: WetFuel;
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly stepBrushes: FlameBrush[] = [];
   private readonly transientBrushes: FlameBrush[] = [];
@@ -294,6 +295,7 @@ export class ApproxFlameEngine implements FlameEngine {
   }
 
   resetSimulation(): void {
+    this.wetFuel = undefined;
     this.clearParticles();
     this.simulationTime = 0;
     this.rngState = 0x5eed1234;
@@ -395,6 +397,7 @@ export class ApproxFlameEngine implements FlameEngine {
   // ---------------------------------------------------------------------------
 
   private build(preset: FlamePreset, applyCamera: boolean): void {
+    this.wetFuel = undefined;
     this.preset = preset;
     this.grid = createGridSpec(this.tier, preset.worldHeight, preset.aspect);
     const [wx, wy, wz] = this.grid.worldSize;
@@ -549,7 +552,10 @@ export class ApproxFlameEngine implements FlameEngine {
     this.toolBrushes = merged;
     const combined = this.stepBrushes;
     let count = 0;
-    for (let i = 0; i < this.preset.brushes.length; i += 1) combined[count++] = this.preset.brushes[i];
+    if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
+    for (const source of this.preset.brushes) {
+      combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt) ?? source;
+    }
     for (let i = 0; i < merged.length; i += 1) combined[count++] = merged[i];
     combined.length = count;
     return combined;
@@ -973,7 +979,9 @@ export class ApproxFlameEngine implements FlameEngine {
     let rest = 0, tools = 0;
     for (let i = 0; i < this.preset.brushes.length; i += 1) rest += estimateBrushPower(this.preset.brushes[i]);
     for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
-    const fire = rest > 0 ? Math.min(2, (rest + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
+    const burning = this.wetFuel ? this.preset.brushes.reduce((sum, b) =>
+      sum + estimateBrushPower(this.wetFuel!.effective(b)), 0) : rest;
+    const fire = rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
       || this.carried?.state.firing === true;
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;

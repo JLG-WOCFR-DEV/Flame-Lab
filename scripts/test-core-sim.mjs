@@ -11,6 +11,23 @@ import { stepMetalHeat } from '../src/core/render/heatedMetal.ts';
   for (let i = 0; i < 300; i++) heat = stepMetalHeat(heat, 0, 1/60);
   assert.ok(Math.abs(heat - hot / Math.E) < 1e-12);
 }
+import { WetFuel, createBrush as waterTestBrush } from '../src/core/sim/emitters.ts';
+{
+  const bed = waterTestBrush('nappe', { shape: 'box', b: [0.45, 0.015, 0.45] });
+  const water = waterTestBrush('outil-eau', { kind: 'quench', shape: 'capsule', strength: 7,
+    a: [0, 0.3, 0], b: [0, 0.3, -0.1] });
+  const wet = new WetFuel();
+  const miss = { ...water, a: [2, 0.3, 0], b: [2, 0.3, -0.1] };
+  assert.equal(wet.apply(bed, [miss], 3.2, 3), bed);
+  const partial = wet.apply(bed, [water], 3.2, 0.5);
+  assert.ok(partial.enabled && partial.fuelRate < bed.fuelRate && partial.heat < bed.heat);
+  for (let i = 0; i < 120; i++) wet.apply(bed, [water], 3.2, 1 / 60);
+  assert.equal(wet.apply(bed, [], 3.2, 1).enabled, false);
+  assert.equal(wet.effective(bed).fuelRate, 0);
+  assert.equal(bed.enabled, true);
+  assert.ok(stepMetalHeat(0.8, 1, 0.35, 1) < 0.3);
+  assert.equal(stepMetalHeat(0, 0, 1, 1), 0);
+}
 import {
   DEFAULT_COMBUSTION,
   FUEL_MAX,

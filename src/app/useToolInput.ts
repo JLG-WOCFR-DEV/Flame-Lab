@@ -23,7 +23,7 @@ export function useToolInput(canvasRef: RefObject<HTMLCanvasElement | null>, cor
     core.controls.enabled = tool === 'none';
     if (tool === 'none') core.controls.listenToKeyEvents(canvas);
     const aim = (active: boolean) => {
-      const point = core.pickWorld(ndc.x, ndc.y);
+      const point = core.pickWorld(ndc.x, ndc.y, tool === 'eau');
       if (!point) return;
       core.camera.getWorldDirection(forward);
       lastAim = { tool, active, point, cameraForward: [forward.x, forward.y, forward.z] };

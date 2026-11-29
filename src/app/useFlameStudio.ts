@@ -475,7 +475,8 @@ export function useFlameStudio() {
     void changePaddle(!paddleActive);
   };
   const selectTool = async (nextTool: ToolId) => {
-    if (paddleActive && !await changePaddle(false)) return;
+    const keepBlade = nextTool === 'eau' || (tool === 'eau' && nextTool === 'none');
+    if (paddleActive && !keepBlade && !await changePaddle(false)) return;
     coreRef.current?.setToolInput(null);
     setGrimoireOpen(false);
     setTool(nextTool);

@@ -56,6 +56,7 @@
         "C88",
         "C90",
         "C91",
+        "C92",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -270,7 +271,8 @@
     "C88": "docs/refonte/journal/C88.md",
     "C89": "docs/refonte/journal/C89.md",
     "C90": "docs/refonte/journal/C90.md",
-    "C91": "docs/refonte/journal/C91.md"
+    "C91": "docs/refonte/journal/C91.md",
+    "C92": "docs/refonte/journal/C92.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

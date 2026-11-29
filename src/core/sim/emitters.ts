@@ -216,3 +216,34 @@ export function fuelBrushWeight(brush: FlameBrush, p: Vec3, noise: number): numb
   const mask = 1 - smooth(0.5 + (d + retreat) / soft);
   return Math.min(weight, mask) * (1 - falloff * smooth(1 + d / Math.max(extent, 1e-4)));
 }
+
+/** Persistent visual suppression of a recipe source, measured in simulated seconds. */
+export class WetFuel {
+  private readonly sources = new Map<string, { dose: number; brush: FlameBrush }>();
+
+  effective(source: FlameBrush): FlameBrush {
+    return this.sources.get(source.id)?.brush ?? source;
+  }
+
+  apply(source: FlameBrush, jets: readonly FlameBrush[], height: number, dt: number): FlameBrush {
+    const previous = this.sources.get(source.id);
+    if (!source.enabled || source.kind !== 'fuel' || previous?.dose === 1) return this.effective(source);
+    let flow = 0;
+    for (const jet of jets) {
+      if (jet.kind !== 'quench' || !jet.enabled) continue;
+      // The cone segments are short. Also allow runoff immediately above the fuel bed.
+      for (const end of [jet.a, jet.b]) {
+        const drop = Math.min(height * 0.22, Math.max(0, end[1] - source.a[1]));
+        const distance = brushSignedDistance(source, [end[0], end[1] - drop, end[2]]);
+        const reach = jet.radius + jet.softness;
+        const coverage = Math.max(0, Math.min(1, 1 - distance / Math.max(1e-5, reach)));
+        flow = Math.max(flow, coverage * jet.strength / 7);
+      }
+    }
+    if (!flow) return this.effective(source);
+    const dose = Math.min(1, (previous?.dose ?? 0) + flow * dt / 1.8);
+    const brush = { ...source, enabled: dose < 1, fuelRate: source.fuelRate * (1 - dose), heat: source.heat * (1 - dose) };
+    this.sources.set(source.id, { dose, brush });
+    return brush;
+  }
+}

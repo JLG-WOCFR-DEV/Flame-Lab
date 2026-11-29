@@ -7,6 +7,7 @@ const orbitPrimary: readonly ToolId[] = ['none', 'lance', 'souffle', 'eau'];
 const carriedPrimary: readonly ToolId[] = ['none', 'porte', 'souffle', 'eau'];
 type PaddleButtonProps = {
   active: boolean;
+  panelOpen?: boolean;
   change: 'adding' | 'removing' | 'cancelling' | null;
   onToggle: () => void;
 };
@@ -16,10 +17,10 @@ const paddleLabels = {
   cancelling: 'Annulation en cours',
 };
 
-function PaddleButton({ active, change, onToggle, disabled }: PaddleButtonProps & { disabled: boolean }) {
+function PaddleButton({ active, panelOpen, change, onToggle, disabled }: PaddleButtonProps & { disabled: boolean }) {
   return <button type="button" data-paddle-toggle
     disabled={change === 'cancelling' || (disabled && !change)}
-    aria-pressed={active} aria-controls={active && !disabled ? 'paddle-panel' : undefined}
+    aria-pressed={active} aria-controls={panelOpen && !disabled ? 'paddle-panel' : undefined}
     aria-label={change ? paddleLabels[change] : 'Palette'}
     title={active ? 'Ranger la palette' : 'Ajouter une palette pour pousser le feu'} onClick={onToggle}>
     <Icon name="paddle" /><span>{change ? 'Annuler' : 'Palette'}</span>
@@ -41,7 +42,7 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
   const hint = (entry: (typeof catalogue)[number]) => entry.id === 'none' && carried ? 'Regarder et marcher sans outil.' : entry.hint;
   const extras = catalogue.filter((entry) => !primary.includes(entry.id));
   const extra = extras.find((entry) => entry.id === selected);
-  const isSelected = (id: ToolId) => !grimoire?.open && !paddle?.active && selected === id;
+  const isSelected = (id: ToolId) => !grimoire?.open && (!paddle?.active || id === 'eau') && selected === id;
   const hasPaddle = paddle !== null;
   useLayoutEffect(() => {
     const wrap = container.current;

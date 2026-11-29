@@ -16,7 +16,7 @@ import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolve
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { createGridSpec, type GridTier } from './sim/gridSpec.ts';
-import { MAX_BRUSHES, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
+import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
@@ -119,6 +119,7 @@ export class FlameCore implements FlameEngine {
   private readonly propNozzle: MutableVec3 = [0, 0, 0];
   private readonly propAim: MutableVec3 = [1, 0, 0];
   private readonly lookPoint = new THREE.Vector3();
+  private wetFuel?: WetFuel;
   private toolBrushes: readonly FlameBrush[] = [];
   private readonly stepBrushes: FlameBrush[] = [];
   private readonly transientBrushes: FlameBrush[] = [];
@@ -507,6 +508,7 @@ export class FlameCore implements FlameEngine {
   resetSimulation(): void {
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
+    if (this.wetFuel) { this.wetFuel = undefined; this.syncBrushes(); }
     this.solver.reset();
     this.paddleHeat?.reset();
     // C83: a reset re-arms the second-octave retries of the governor (guarded: CPU harnesses).
@@ -614,7 +616,7 @@ export class FlameCore implements FlameEngine {
     this.advanceTools(SIMULATION_DT);
     if (this.scenePaddle) this.solver.setMovingObstacle(this.scenePaddle.step(SIMULATION_DT));
     this.solver.step(SIMULATION_DT);
-    this.paddleHeat?.step();
+    this.paddleHeat?.step(this.toolBrushes);
     // C77: the embers follow the solver's step, on the interactive and the export clock alike.
     this.embers?.step(SIMULATION_DT);
   }
@@ -760,10 +762,14 @@ export class FlameCore implements FlameEngine {
    * vertical plane through the orbit target facing the camera; used to aim
    * tools. Returns null when the ray misses the domain.
    */
-  pickWorld(ndcX: number, ndcY: number): Vec3 | null {
+  pickWorld(ndcX: number, ndcY: number, water = false): Vec3 | null {
     const raycaster = (this.pickRaycaster ??= new THREE.Raycaster());
     const ndc = (this.pickNdc ??= new THREE.Vector2()).set(ndcX, ndcY);
     raycaster.setFromCamera(ndc, this.camera);
+    if (water && this.scenePaddle) {
+      const blade = raycaster.intersectObject(this.scenePaddle.mesh.children[0], false)[0];
+      if (blade) return [blade.point.x, blade.point.y, blade.point.z];
+    }
     const normal = (this.pickNormal ??= new THREE.Vector3());
     this.camera.getWorldDirection(normal);
     normal.y = 0;
@@ -799,6 +805,7 @@ export class FlameCore implements FlameEngine {
     this.paddleHeat = undefined;
     this.scenePaddle?.dispose();
     this.scenePaddle = null;
+    this.wetFuel = undefined;
     this.preset = preset;
     // C52: only recipes with combustible solids get a wood box (and its passes).
     // C53: collapse groups bring their own layout, whose box includes the debris.
@@ -816,6 +823,7 @@ export class FlameCore implements FlameEngine {
       this.scenePaddle = new ScenePaddle(grid, paddlePose);
       const blade = this.scenePaddle.mesh.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
       this.paddleHeat = createPaddleHeat(blade.material, this.solver, this.renderer, this.scenePaddle.body, SIMULATION_DT);
+      this.scenePaddle.mesh.add(this.paddleHeat.steam);
       this.scene.add(this.scenePaddle.mesh);
       this.solver.setMovingObstacle(this.scenePaddle.body);
     }
@@ -933,7 +941,10 @@ export class FlameCore implements FlameEngine {
     this.toolBrushes = transient;
     const combined = this.stepBrushes;
     let count = 0;
-    for (let i = 0; i < this.preset.brushes.length; i += 1) combined[count++] = this.preset.brushes[i];
+    if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
+    for (const source of this.preset.brushes) {
+      combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt) ?? source;
+    }
     for (let i = 0; i < transient.length; i += 1) combined[count++] = transient[i];
     combined.length = count;
     this.solver.setBrushes(combined);
@@ -1029,7 +1040,7 @@ export class FlameCore implements FlameEngine {
   }
 
   private syncBrushes(): void {
-    this.solver.setBrushes([...this.preset.brushes, ...this.toolBrushes]);
+    this.solver.setBrushes([...this.preset.brushes.map(b => this.wetFuel?.effective(b) ?? b), ...this.toolBrushes]);
   }
 
   private clearProps(): void {
@@ -1197,7 +1208,9 @@ export class FlameCore implements FlameEngine {
     let rest = 0, tools = 0;
     for (let i = 0; i < this.preset.brushes.length; i += 1) rest += estimateBrushPower(this.preset.brushes[i]);
     for (let i = 0; i < this.toolBrushes.length; i += 1) tools += estimateBrushPower(this.toolBrushes[i]);
-    const fire = rest > 0 ? Math.min(2, (rest + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
+    const burning = this.wetFuel ? this.preset.brushes.reduce((sum, b) =>
+      sum + estimateBrushPower(this.wetFuel!.effective(b)), 0) : rest;
+    const fire = rest > 0 ? Math.min(2, (burning + tools) / rest) : Math.min(2, tools > 0 ? 1 : 0);
     const held = (this.toolInput?.active === true && (this.toolInput.tool === 'lance' || this.toolInput.tool === 'gaz'))
       || this.carried?.state.firing === true;
     this.metrics.activity.fire = Number.isFinite(fire) ? fire : 0;
@@ -1211,7 +1224,7 @@ export class FlameCore implements FlameEngine {
     const presetCount = this.preset.brushes.length;
     const jet = this.carried?.jet;
     for (let i = 0; i < presetCount + this.toolBrushes.length; i += 1) {
-      const brush = i < presetCount ? this.preset.brushes[i] : this.toolBrushes[i - presetCount];
+      const brush = i < presetCount ? (this.wetFuel?.effective(this.preset.brushes[i]) ?? this.preset.brushes[i]) : this.toolBrushes[i - presetCount];
       const p = estimateBrushPower(brush);
       if (p <= 0) continue;
       power += p;

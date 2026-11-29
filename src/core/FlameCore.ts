@@ -429,6 +429,7 @@ export class FlameCore implements FlameEngine {
     const spec = RENDER_PROFILES[profile];
     const baseRender: FlameRenderParams = { ...DEFAULT_RENDER, ...this.preset.render };
     const patch = resolveProfileRenderPatch(profile, baseRender, this.preset.id);
+    this.solver.setEmptyPressureEnabled(profile === 'detailed' || profile === 'ultra');
     this.solver.maccormack = spec.maccormack;
     this.solver.pressureCycles = spec.pressureCycles;
     this.volume.setBloomScale(spec.bloomScale);
@@ -797,7 +798,9 @@ export class FlameCore implements FlameEngine {
       ? woodBoxOf(grid.dims, rasterizeCombustible(grid, [0, 0, 0], preset.solids))
       : null;
     const collapse = layout && preset.collapse ? { layout, groups: preset.collapse } : null;
-    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse, movingObstacle: paddleEnabled });
+    this.solver = new FlameSolver({ renderer: this.renderer, grid, boundary: preset.boundary, woodBox, collapse, movingObstacle: paddleEnabled,
+      emptyPressureDomain: preset.id === 'brasier' && this.tier === 'M' });
+    this.solver.setEmptyPressureEnabled(this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
     if (paddleEnabled) {
       this.scenePaddle = new ScenePaddle(grid, paddlePose);
       this.scene.add(this.scenePaddle.mesh);

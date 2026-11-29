@@ -29,6 +29,8 @@ import {
   createCpuHierarchy,
   planMultigridLevels,
   residualRms,
+  residualCpu,
+  smoothCpu,
   vCycleCpu,
   vCycleDispatchCount,
   validateSchedule,
@@ -150,6 +152,44 @@ import { ScenePaddle } from '../src/core/ScenePaddle.ts';
     for (let i = 0; i < 6; i++) vCycleCpu(levels, 0.05, flags);
     assert.ok(residualRms(levels, 0.05, flags) < before * 0.1, 'pressure converges around analytic paddle');
   }
+}
+
+// The empty pressure stencil keeps the six face contributions, including on
+// a coarsest 1×2×1 domain where opposite neighbours clamp to the same cell.
+for (const dims of [[4, 8, 4], [1, 2, 1]]) {
+  const [state] = createCpuHierarchy(dims);
+  for (let i = 0; i < state.a.length; i++) {
+    state.a[i] = Math.sin(i + 1);
+    state.rhs[i] = Math.cos(3 * i);
+  }
+  for (const topOpen of [0, 1]) for (const sidesOpen of [0, 1]) {
+    const flags = { topOpen, sidesOpen };
+    const masked = new Float32Array(state.a.length), empty = new Float32Array(state.a.length);
+    smoothCpu(state, state.a, masked, 0.05, DEFAULT_VCYCLE.omega, flags);
+    smoothCpu(state, state.a, empty, 0.05, DEFAULT_VCYCLE.omega, flags, true);
+    assert.deepEqual(empty, masked);
+    residualCpu(state, state.a, masked, 0.05, flags);
+    residualCpu(state, state.a, empty, 0.05, flags, true);
+    assert.deepEqual(empty, masked);
+  }
+}
+
+{
+  const grid = createGridSpec('S', 1);
+  const solver = new FlameSolver({ renderer: {}, grid, emptyPressureDomain: true });
+  const mask = new Uint8Array(grid.cellCount);
+  solver.setEmptyPressureEnabled(true);
+  assert.equal(solver.emptyPressureDomain.value, 1);
+  mask[mask.length - 1] = 1;
+  solver.setSolidMask(mask);
+  assert.equal(solver.emptyPressureDomain.value, 0, 'even partial occupancy uses the masked stencil');
+  solver.setEmptyPressureEnabled(false);
+  mask.fill(0);
+  solver.setSolidMask(mask);
+  assert.equal(solver.emptyPressureDomain.value, 0, 'removing an obstacle respects the profile');
+  solver.setEmptyPressureEnabled(true);
+  assert.equal(solver.emptyPressureDomain.value, 1);
+  solver.dispose();
 }
 
 const dt = 1 / 60;

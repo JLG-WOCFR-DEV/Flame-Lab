@@ -148,6 +148,7 @@ const FLOW_SCALAR_KEYS = Object.keys(DEFAULT_FLOW).filter((key) => key !== 'wind
 export interface FlameSolverOptions {
   /** C74 experimental analytic wall. False preserves the original shader graphs. */
   movingObstacle?: boolean;
+  emptyPressureDomain?: boolean;
   renderer: THREE.WebGPURenderer;
   grid: GridSpec;
   /** World position of the domain floor centre. */
@@ -265,6 +266,9 @@ export class FlameSolver {
   private profileActive = false;
   private readonly profileGraphs: { reactFromB: Node; reactFromC: Node }[] = [];
   private brushes: readonly FlameBrush[] = [];
+  private readonly emptyPressureDomain: Node | null;
+  private maskIsEmpty = true;
+  private useEmptyPressure = false;
   private solidDirty = true;
   private clearPending = true;
   private disposed = false;
@@ -290,6 +294,7 @@ export class FlameSolver {
   constructor(options: FlameSolverOptions) {
     if (options.movingObstacle && (options.woodBox || options.collapse)) throw new Error('Palette et bois combustible ne sont pas combinables dans ce prototype.');
     this.moving = options.movingObstacle ? new MovingObstacleNodes() : null;
+    this.emptyPressureDomain = options.emptyPressureDomain && !options.movingObstacle && !options.collapse ? uniform(0) : null;
     this.renderer = options.renderer;
     this.grid = options.grid;
     this.schedule = options.schedule ?? DEFAULT_VCYCLE;
@@ -484,6 +489,12 @@ export class FlameSolver {
     this.uniforms.sidesOpen.value = flags.sidesOpen;
   }
 
+  /** Switch the pressure stencil on a hot profile change without rebuilding the grid. */
+  setEmptyPressureEnabled(enabled: boolean): void {
+    this.useEmptyPressure = enabled;
+    if (this.emptyPressureDomain) this.emptyPressureDomain.value = Number(enabled && this.maskIsEmpty);
+  }
+
   /**
    * Replace the obstacle occupancy (x-fastest, 0…255). The multigrid solid
    * hierarchy is rebuilt on the next step, never per frame otherwise.
@@ -494,6 +505,10 @@ export class FlameSolver {
     }
     (this.solidSource.image.data as Uint8Array).set(data);
     this.solidSource.needsUpdate = true;
+    if (this.emptyPressureDomain) {
+      this.maskIsEmpty = !data.some(value => value !== 0);
+      this.setEmptyPressureEnabled(this.useEmptyPressure);
+    }
     this.solidDirty = true;
   }
 
@@ -1482,14 +1497,25 @@ export class FlameSolver {
 
   /** Σβq_n and D for one cell (multigrid.ts neighbourTerm mirror). */
   private stencil(level: LevelTextures, q: THREE.Storage3DTexture, c: Node): { sum: Node; diagonal: Node; solid: Node } {
+    if (!this.emptyPressureDomain) return this.pressureTerms(level, q, c, false);
+    const terms = vec3(0).toVar();
+    const write = (empty: boolean) => {
+      const { sum, diagonal, solid } = this.pressureTerms(level, q, c, empty);
+      terms.assign(vec3(sum, diagonal, solid));
+    };
+    If(this.emptyPressureDomain.greaterThan(0.5), () => write(true)).Else(() => write(false));
+    return { sum: terms.x, diagonal: terms.y, solid: terms.z };
+  }
+
+  private pressureTerms(level: LevelTextures, q: THREE.Storage3DTexture, c: Node, empty: boolean): { sum: Node; diagonal: Node; solid: Node } {
     const dims = level.dims;
-    const sc = this.solidAt(level, c);
+    const sc = empty ? float(0) : this.solidAt(level, c);
     let sum: Node = float(0);
     let diagonal: Node = float(0);
     for (const axis of [0, 1, 2] as const) {
       for (const dir of [1, -1] as const) {
         const n = this.neighbour(c, axis, dir, dims);
-        const beta = float(1).sub(max(this.solidAt(level, n.coord), sc));
+        const beta = empty ? float(1) : float(1).sub(max(this.solidAt(level, n.coord), sc));
         diagonal = diagonal.add(select(n.outside, this.openFaceDiagonal(axis, dir), beta));
         sum = sum.add(select(n.outside, float(0), beta.mul(this.load(q, n.coord).r)));
       }

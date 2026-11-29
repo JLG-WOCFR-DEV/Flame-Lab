@@ -127,6 +127,7 @@ function neighbourTerm(
   dy: number,
   dz: number,
   flags: BoundaryFlags,
+  emptyDomain = false,
 ): { diagonal: number; sum: number } {
   const { dims } = state.level;
   const nx = x + dx;
@@ -139,7 +140,7 @@ function neighbourTerm(
   // Face coefficient: fluid fraction of the more solid side. Binary on the
   // fine level, fractional on coarse levels (child mean) so the coarse
   // operator sees partially blocked faces instead of a thresholded shape.
-  const beta = 1 - Math.max(state.solid[n], state.solid[index3(dims, x, y, z)]);
+  const beta = emptyDomain ? 1 : 1 - Math.max(state.solid[n], state.solid[index3(dims, x, y, z)]);
   return { diagonal: beta, sum: beta * q[n] };
 }
 
@@ -176,6 +177,7 @@ export function smoothCpu(
   h: number,
   omega: number,
   flags: BoundaryFlags,
+  emptyDomain = false,
 ): void {
   const [nx, ny, nz] = state.level.dims;
   const h2 = h * h;
@@ -185,7 +187,7 @@ export function smoothCpu(
     let sum = 0;
     let diagonal = 0;
     for (const [dx, dy, dz] of NEIGHBOURS) {
-      const term = neighbourTerm(state, src, x, y, z, dx, dy, dz, flags);
+      const term = neighbourTerm(state, src, x, y, z, dx, dy, dz, flags, emptyDomain);
       sum += term.sum;
       diagonal += term.diagonal;
     }
@@ -202,6 +204,7 @@ export function residualCpu(
   out: Float32Array,
   h: number,
   flags: BoundaryFlags,
+  emptyDomain = false,
 ): void {
   const [nx, ny, nz] = state.level.dims;
   const inverseH2 = 1 / (h * h);
@@ -211,7 +214,7 @@ export function residualCpu(
     let sum = 0;
     let diagonal = 0;
     for (const [dx, dy, dz] of NEIGHBOURS) {
-      const term = neighbourTerm(state, q, x, y, z, dx, dy, dz, flags);
+      const term = neighbourTerm(state, q, x, y, z, dx, dy, dz, flags, emptyDomain);
       sum += term.sum;
       diagonal += term.diagonal;
     }

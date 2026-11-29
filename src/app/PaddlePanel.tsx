@@ -136,6 +136,12 @@ export function PaddlePanel({ canvasRef, core, paddle, paused, allowDrag, shortc
 
   return <fieldset className="paddle-panel surface" id="paddle-panel" disabled={paused}>
     <legend className="sr-only">Réglages de la palette</legend>
+    {core.setMetalShape && <label>Pièce métallique
+      <select key={paddle.mesh.uuid} defaultValue={paddle.pose.shape ?? 'palette'}
+        onChange={event => core.setMetalShape?.(event.target.value === 'barre' ? 'barre' : 'palette')}>
+        <option value="palette">Palette</option><option value="barre">Barre de métal</option>
+      </select>
+    </label>}
     <label>Profondeur
       <input type="range" min={-100} max={100} value={depth} aria-valuetext={`${depth} %`}
         onChange={(event) => {

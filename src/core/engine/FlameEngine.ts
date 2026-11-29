@@ -15,7 +15,7 @@ import type { QualityState } from '../quality.ts';
 import type { RenderProfileId } from '../renderProfiles.ts';
 import type { SpellAim, SpellId } from '../spells/grimoire.ts';
 import type { SpellBookState, SpellCastResult } from '../spells/book.ts';
-import type { PaddlePose, ScenePaddle } from '../ScenePaddle.ts';
+import type { MetalShape, PaddlePose, ScenePaddle } from '../ScenePaddle.ts';
 
 export interface FlameCoreOptions {
   canvas: HTMLCanvasElement;
@@ -142,6 +142,7 @@ export interface FlameEngine {
   setPreset(id: PresetId): void;
   setTier(tier: GridTier): void;
   /** C84: TSL only. Rebuild once on the current renderer, then call warmup(). */
+  setMetalShape?(shape: MetalShape): void;
   configurePaddle?(preset: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose): void;
   readonly paddle?: Pick<ScenePaddle, 'mesh' | 'pose' | 'target' | 'targetAngle' | 'depthLimit' | 'setTarget'> | null;
   resetSimulation(): void;

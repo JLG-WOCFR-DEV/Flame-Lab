@@ -19,7 +19,10 @@ export function createPaddleMesh(halfSize: Vec3, handleMaterial = new THREE.Mesh
   return paddle;
 }
 
+export type MetalShape = 'palette' | 'barre';
+
 export interface PaddlePose {
+  readonly shape?: MetalShape;
   readonly center: Vec3;
   readonly angle: number;
   readonly target: Vec3;
@@ -32,9 +35,12 @@ export class ScenePaddle {
   private readonly motion = createPaddleMotion();
   private readonly cellSize: number;
   private disposed = false;
-  readonly depthLimit: number;
+  depthLimit: number;
+  shape: MetalShape = 'palette';
+  private readonly grid: GridSpec;
 
   constructor(grid: GridSpec, pose?: PaddlePose) {
+    this.grid = grid;
     this.cellSize = grid.cellSize;
     const [width, height, depth] = grid.worldSize;
     // Scale C74 to the studio's differently sized domains, including Bougie.
@@ -51,12 +57,40 @@ export class ScenePaddle {
     this.motion.angle = this.motion.targetAngle;
     if (pose) this.setTarget(pose.target, pose.targetAngle);
     this.mesh = createPaddleMesh(halfSize);
+    if (pose?.shape) this.setShape(pose.shape);
+    this.syncMesh();
+  }
+
+  setShape(shape: MetalShape) {
+    if (shape === this.shape) return;
+    const [width,height,depth] = this.grid.worldSize;
+    const scale = Math.min(height / 2.4, width / 1.65, depth / 1.25);
+    const bar = shape === 'barre';
+    const hx = bar ? Math.min(0.69*scale, width*0.44, 2) : PADDLE_HALF_SIZE[0]*scale;
+    const hy = Math.max(this.cellSize, (bar ? 0.038 : PADDLE_HALF_SIZE[1])*scale);
+    const hz = bar ? hy : PADDLE_HALF_SIZE[2]*scale;
+    const blade = this.mesh.children[0] as THREE.Mesh<THREE.BoxGeometry>;
+    blade.geometry.dispose();
+    blade.geometry = new THREE.BoxGeometry(2*hx,2*hy,2*hz);
+    const handle = this.mesh.children[1] as THREE.Mesh;
+    handle.visible = !bar;
+    handle.raycast = bar ? () => {} : THREE.Mesh.prototype.raycast;
+    this.motion.halfSize = [hx,hy,hz];
+    const radius = Math.hypot(hx,hy);
+    this.depthLimit = depth/2-hz;
+    this.motion.limits = {min:[-width/2+radius,Math.max(radius,height*0.24),-this.depthLimit],
+      max:[width/2-radius,height-radius,this.depthLimit]};
+    const target = this.motion.target;
+    this.setTarget(this.motion.center);
+    this.motion.center = [...this.motion.target];
+    this.setTarget(target);
+    this.shape = shape;
     this.syncMesh();
   }
 
   get body() { return this.motion; }
   get pose(): PaddlePose {
-    return { center: [...this.motion.center], angle: this.motion.angle,
+    return { ...(this.shape === 'barre' ? {shape:this.shape} : {}), center: [...this.motion.center], angle: this.motion.angle,
       target: [...this.motion.target], targetAngle: this.motion.targetAngle };
   }
   get target(): Vec3 { return this.motion.target; }

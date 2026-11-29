@@ -1,5 +1,5 @@
 import {
-  Fn, materialOpacity, cos, instanceIndex, int, ivec2, mix, normalWorld, positionGeometry, positionWorld, select, sin,
+  Fn, float, materialOpacity, cos, instanceIndex, int, ivec2, mix, normalWorld, positionGeometry, positionWorld, select, sin,
   uv as spriteUv, smoothstep, texture, texture3D, textureLoad, textureStore, uint, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { FlameBrush } from '../sim/emitters.ts';
@@ -33,10 +33,16 @@ export function stepMetalHeat(previous: number, dryTarget: number, dt: number, w
   return previous + (target - previous) * gain;
 }
 
+/** Explicit 1D diffusion, using insulated ends and a stable convex stencil. */
+export function barConductionGain(dt: number) { return Math.min(0.48, 16 * dt); }
+export function conductBarCell(left: number, middle: number, right: number, dt: number) {
+  return middle + barConductionGain(dt) * (left + right - 2 * middle);
+}
+
 /** A small thermal field in blade-local XZ. Moving the tool carries its hot spots with it. */
 export function createPaddleHeat(material: MeshStandardNodeMaterial, solver: FlameSolver,
-  renderer: WebGPURenderer, pose: PaddleMotion, dt: number) {
-  const width = 24, depth = 16;
+  renderer: WebGPURenderer, pose: PaddleMotion, dt: number, bar = false) {
+  const width = 24, depth = bar ? 1 : 16;
   const field = new StorageTexture(width, depth);
   field.type = HalfFloatType;
   field.minFilter = field.magFilter = LinearFilter;
@@ -67,9 +73,14 @@ export function createPaddleHeat(material: MeshStandardNodeMaterial, solver: Fla
     const reach = mix(radiusStart, radiusEnd, along).add(hy);
     const wet = smoothstep(reach.mul(0.5), reach, distance).oneMinus().mul(flow);
     const old = textureLoad(field, at);
-    const previous = old.r;
+    let previous = old.r;
+    if (bar) {
+      const left = textureLoad(field, ivec2(int(float(at.x).sub(1).max(0)), at.y)).r;
+      const right = textureLoad(field, ivec2(int(float(at.x).add(1).min(width-1)), at.y)).r;
+      previous = old.r.add(left.add(right).sub(old.r.mul(2)).mul(barConductionGain(dt)));
+    }
     const target = dryTarget.mul(wet.oneMinus());
-    const gain = select(target.greaterThan(previous), stepMetalHeat(0, 1, dt), 1 - stepMetalHeat(1, 0, dt));
+    const gain = select(target.greaterThan(previous), stepMetalHeat(0, 1, dt), bar ? -Math.expm1(-dt / 16) : 1 - stepMetalHeat(1, 0, dt));
     const cooled = mix(previous, target, mix(gain, -Math.expm1(-dt / WATER_COOL_SECONDS), wet));
     const vapour = old.g.mul(Math.exp(-dt / STEAM_SECONDS)).max(smoothstep(0.06, 0.55, previous).mul(wet));
     textureStore(scratch, at, vec4(cooled, vapour, 0, 1)).toWriteOnly();
@@ -117,7 +128,7 @@ export function createPaddleHeat(material: MeshStandardNodeMaterial, solver: Fla
       if (steam.visible) wisps.forEach((puff, i) => {
         const phase = (elapsed * 1.4 + i * 0.618) % 1;
         puff.center.set(0.5 + 0.12 * Math.sin(i + elapsed * 3), -phase * 1.1);
-        puff.scale.setScalar(hx * (0.34 + 0.65 * phase));
+        puff.scale.setScalar(hx * (bar ? 0.45 : 1) * (0.34 + 0.65 * phase));
         puff.material.opacity = Math.sin(Math.PI * phase);
       });
       center.value.set(...pose.center);

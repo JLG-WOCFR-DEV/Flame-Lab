@@ -1,7 +1,7 @@
 // Flame Core v2 — CPU mirrors of the solver: combustion and multigrid.
 // Run: node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs
 import assert from 'node:assert/strict';
-import { stepMetalHeat } from '../src/core/render/heatedMetal.ts';
+import { conductBarCell, stepMetalHeat } from '../src/core/render/heatedMetal.ts';
 {
   let heat = 0;
   for (let i = 0; i < 90; i++) heat = stepMetalHeat(heat, 1, 1/60);
@@ -10,6 +10,16 @@ import { stepMetalHeat } from '../src/core/render/heatedMetal.ts';
   const hot = heat;
   for (let i = 0; i < 300; i++) heat = stepMetalHeat(heat, 0, 1/60);
   assert.ok(Math.abs(heat - hot / Math.E) < 1e-12);
+}
+{
+  let heat = [1,0,0,0];
+  const step = () => heat.map((v,i) => conductBarCell(heat[i-1] ?? v,v,heat[i+1] ?? v,1/60));
+  heat = step();
+  assert.ok(heat[1]>0 && heat[2]===0);
+  heat = step();
+  assert.ok(heat[2]>0 && heat[3]===0);
+  assert.ok(Math.abs(heat.reduce((sum,v)=>sum+v,0)-1)<1e-12);
+  assert.equal(conductBarCell(0.6,0.6,0.6,1/60),0.6);
 }
 import { PaddleRunoff } from '../src/core/paddleRunoff.ts';
 {

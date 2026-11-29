@@ -23,7 +23,7 @@ import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/so
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
 import { getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
-import { ScenePaddle, type PaddlePose } from './ScenePaddle.ts';
+import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './render/flameShading.ts';
 import type { CombustionParams } from './sim/combustion.ts';
@@ -508,12 +508,30 @@ export class FlameCore implements FlameEngine {
 
   get paddle(): FlameEngine['paddle'] { return this.scenePaddle; }
 
+  setMetalShape(shape: MetalShape) {
+    const paddle = this.scenePaddle;
+    if (!paddle || paddle.shape === shape || this.warming || this.disposed) return;
+    this.paddleHeat?.dispose();
+    paddle.setShape(shape);
+    this.runoff = new PaddleRunoff();
+    this.bindMetalHeat(paddle);
+    this.solver.setMovingObstacle(paddle.body);
+    if (!this.running || this.paused) this.renderFrame();
+  }
+
+  private bindMetalHeat(paddle: ScenePaddle) {
+    const blade = paddle.mesh.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
+    this.paddleHeat = createPaddleHeat(blade.material, this.solver, this.renderer, paddle.body, SIMULATION_DT, paddle.shape === 'barre');
+    blade.material.needsUpdate = true;
+    paddle.mesh.add(this.paddleHeat.steam);
+  }
+
   configurePaddle(id: PresetId, tier: GridTier, enabled: boolean, pose?: PaddlePose): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
     const preset = getPreset(id);
     if (enabled && !presetSupportsPaddle(preset)) throw new Error('Choisir une recette compatible avec la palette.');
     this.tier = tier;
-    this.build(preset, id !== this.presetId, enabled, pose);
+    this.build(preset, id !== this.presetId, enabled, pose ?? (enabled ? this.scenePaddle?.pose : undefined));
   }
 
   resetSimulation(): void {
@@ -850,9 +868,7 @@ export class FlameCore implements FlameEngine {
     if (paddleEnabled) {
       this.runoff = new PaddleRunoff();
       this.scenePaddle = new ScenePaddle(grid, paddlePose);
-      const blade = this.scenePaddle.mesh.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
-      this.paddleHeat = createPaddleHeat(blade.material, this.solver, this.renderer, this.scenePaddle.body, SIMULATION_DT);
-      this.scenePaddle.mesh.add(this.paddleHeat.steam);
+      this.bindMetalHeat(this.scenePaddle);
       this.scene.add(this.scenePaddle.mesh);
       this.solver.setMovingObstacle(this.scenePaddle.body);
     }

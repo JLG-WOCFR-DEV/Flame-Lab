@@ -152,6 +152,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C94](refonte/journal/C94.md) — Vapeur au contact du foyer arrosé.
 - [C95](refonte/journal/C95.md) — Ruissellement sur la palette.
 - [C96](refonte/journal/C96.md) — Braises sous la cendre et reprise au soufflet.
+- [C97](refonte/journal/C97.md) — Conduction dans une barre de métal.
 - C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

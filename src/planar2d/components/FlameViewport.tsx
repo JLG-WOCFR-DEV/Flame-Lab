@@ -77,6 +77,7 @@ export interface FlameViewportHandle {
 }
 
 export interface FlameViewportProps {
+  showGrid?: boolean;
   controls: FlameControls;
   backgroundColor: string;
   resetToken: number;
@@ -286,7 +287,7 @@ function usePlanarRuntime(
   {
     controls,
     backgroundColor,
-    resetToken,
+    resetToken, showGrid = false,
     onStatus,
     onMetrics,
     onViewChange,
@@ -294,6 +295,8 @@ function usePlanarRuntime(
   handleRef: Ref<FlameViewportHandle | null>,
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gridRef = useRef(showGrid);
+  useEffect(() => { gridRef.current = showGrid; }, [showGrid]);
   const controlsRef = useRef(controls);
   const backgroundRgbRef = useRef<ReturnType<typeof viewportColorToLinearRgb>>(
     INITIAL_BACKGROUND_RGB,
@@ -843,6 +846,7 @@ function usePlanarRuntime(
       renderer.setAnimationLoop((timeMilliseconds: number) => {
         if (scope.isDisposed) return;
         const frameCpuStart = performance.now();
+        sim.solver.showGrid = gridRef.current;
         const currentControls = controlsRef.current;
         renderer.toneMappingExposure = currentControls.exposure;
 

@@ -9,6 +9,8 @@ import {
   cos, cross, float, floor, ivec3, materialColor, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionWorld,
   select, sin, smoothstep, texture3D, varying, vec3, vec4,
 } from 'three/tsl';
+import { bindHeatedMetal } from './render/heatedMetal.ts';
+import { createWaterSpray } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
@@ -99,6 +101,7 @@ export class FlameCore implements FlameEngine {
   private scenePaddle: ScenePaddle | null = null;
   private preset!: FlamePreset;
   private tier: GridTier;
+  private waterSpray?: ReturnType<typeof createWaterSpray>;
   private readonly propGroup = new THREE.Group();
   private readonly extraProps = new THREE.Group();
   private readonly fireLight = new THREE.PointLight(0xff9a4a, 0, 0, 2);
@@ -367,6 +370,7 @@ export class FlameCore implements FlameEngine {
     this.released = true;
     this.resizeObserver.disconnect();
     this.controls.dispose();
+    this.waterSpray?.mesh.dispose();
     this.volume.dispose();
     this.embers?.dispose();
     this.embers = null;
@@ -803,6 +807,8 @@ export class FlameCore implements FlameEngine {
     this.solver.setEmptyPressureEnabled(this.renderProfileId === 'detailed' || this.renderProfileId === 'ultra');
     if (paddleEnabled) {
       this.scenePaddle = new ScenePaddle(grid, paddlePose);
+      const blade = this.scenePaddle.mesh.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
+      bindHeatedMetal(blade.material, this.solver);
       this.scene.add(this.scenePaddle.mesh);
       this.solver.setMovingObstacle(this.scenePaddle.body);
     }
@@ -1166,6 +1172,15 @@ export class FlameCore implements FlameEngine {
   }
 
   private renderVolume(): void {
+    const water = this.toolBrushes?.find(brush => brush.id === 'outil-eau');
+    if (water) {
+      if (!this.waterSpray) {
+        this.waterSpray = createWaterSpray();
+        this.scene.add(this.waterSpray.mesh);
+      }
+      this.waterSpray.update(water, this.preset.worldHeight, this.solver.simulationTime);
+    }
+    if (this.waterSpray) this.waterSpray.mesh.visible = Boolean(water);
     this.volume.jitterFrozen = this.motionPreference.matches;
     this.embers?.setExtinction(this.volume.params.sootExtinction);
     this.volume.render(this.solver.simulationTime);

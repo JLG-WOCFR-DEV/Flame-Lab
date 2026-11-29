@@ -6,6 +6,7 @@
  *
  * All effects are visual. Zero per-frame heap allocations in the simulation/draw loop.
  */
+import { fillWaterSpray, waterSprayVertices } from '../render/waterSpray.ts';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../../shared/blackbody.ts';
@@ -168,6 +169,7 @@ export class ApproxFlameEngine implements FlameEngine {
   };
   private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
+  private readonly sprayPositions = waterSprayVertices();
   private toolInput: ToolAim | null = null;
 
   static async create(options: FlameCoreOptions): Promise<ApproxFlameEngine> {
@@ -892,6 +894,21 @@ export class ApproxFlameEngine implements FlameEngine {
       ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
+    const water = this.toolBrushes.find(brush => brush.id === 'outil-eau');
+    if (water) {
+      fillWaterSpray(this.sprayPositions, water, this.preset.worldHeight, this.simulationTime);
+      ctx.strokeStyle = '#96dcff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < this.sprayPositions.length; i += 6) {
+        const a = this.projVec.fromArray(this.sprayPositions, i).project(this.camera);
+        const b = this.projVec2.fromArray(this.sprayPositions, i + 3).project(this.camera);
+        if (Math.abs(a.z) > 1 || Math.abs(b.z) > 1) continue;
+        ctx.moveTo((a.x + 1)*w/2, (1-a.y)*h/2);
+        ctx.lineTo((b.x + 1)*w/2, (1-b.y)*h/2);
+      }
+      ctx.stroke();
+    }
   }
 
   private resize(): void {

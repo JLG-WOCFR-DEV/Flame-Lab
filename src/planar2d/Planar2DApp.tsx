@@ -15,6 +15,7 @@ export function Planar2DApp() {
   const [resetToken, setResetToken] = useState(0);
   const [status, setStatus] = useState<RuntimeStatus>({ phase: 'initializing', message: 'Préparation de la flamme 2D…' });
   const [metrics, setMetrics] = useState<SimulationMetrics>(EMPTY_PLANAR_METRICS);
+  const [grid,setGrid] = useState(false);
   const [appearance, setAppearance] = useState<ViewportAppearance>(loadViewportAppearance);
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export function Planar2DApp() {
           </nav>
         </div>
         <div className="workbench-app-bar__cluster">
+          <button type="button" className="workbench-app-bar__action" aria-pressed={grid} onClick={() => setGrid(!grid)}>Grille</button>
           <button type="button" className="workbench-app-bar__action" aria-pressed={controls.paused} aria-keyshortcuts="Space"
             onClick={() => updateControl('paused', !controls.paused)}>
             <span className="workbench-app-bar__label">{controls.paused ? 'Play' : 'Pause'}</span>
@@ -54,7 +56,7 @@ export function Planar2DApp() {
       </header>
       <div className="app-shell__body">
         <section className="viewport-shell" data-background-pattern={appearance.pattern} style={viewportStyle}>
-          <FlameViewport
+          <FlameViewport showGrid={grid}
             controls={controls}
             backgroundColor={appearance.color}
             resetToken={resetToken}

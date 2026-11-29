@@ -10,6 +10,7 @@ import { FlameEmbers } from '../core/embers/FlameEmbers.ts';
 import { MovingObstacleNodes } from '../core/sim/movingObstacleNodes.ts';
 import type { MovingObstacle } from '../core/sim/movingObstacle.ts';
 import { createPaddleMotion, stepPaddle, type MutableVec3 } from '../core/paddleMotion.ts';
+import { bindHeatedMetal } from '../core/render/heatedMetal.ts';
 import { createPaddleMesh } from '../core/ScenePaddle.ts';
 
 const DT = 1 / 60;
@@ -150,6 +151,11 @@ export class PaletteBench {
 
     const grid = createGridSpec('M', 2.4, [1, 1.2, 1]);
     this.solver = new FlameSolver({ renderer, grid, movingObstacle: true });
+    bowl.material = dark.clone();
+    bindHeatedMetal(bowl.material, this.solver);
+    bindHeatedMetal(metal, this.solver);
+    const blade = this.paddle.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
+    bindHeatedMetal(blade.material, this.solver);
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow({ ...preset.flow, spongeSide: 3, spongeTop: 3 });
     this.solver.setSolidMask(rasterizeSolids(grid, [0, 0, 0], solids));

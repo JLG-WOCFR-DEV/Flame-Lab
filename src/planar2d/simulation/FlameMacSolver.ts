@@ -268,6 +268,7 @@ export class FlameMacSolver {
   private scalarIndex = 0;
   private parameterSlot = 0;
   private nextParameterSlot = 0;
+  showGrid = false;
   viewRoi = { centerU: 0.5, centerV: 0.5, scale: 1 };
   private obstacleKey = '';
   private disposed = false;
@@ -1340,7 +1341,7 @@ export class FlameMacSolver {
       clampNumber(backgroundColor[1], 0, 1),
       clampNumber(backgroundColor[2], 0, 1),
       1,
-      this.viewRoi.centerU, this.viewRoi.centerV, 1 / this.viewRoi.scale, 0,
+      this.viewRoi.centerU, this.viewRoi.centerV, 1 / this.viewRoi.scale, Number(this.showGrid),
     ]);
     this.device.queue.writeBuffer(
       this.parameterBuffer,

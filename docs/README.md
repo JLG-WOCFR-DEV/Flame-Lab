@@ -145,6 +145,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C87](refonte/journal/C87.md) — Adaptation du Brasier à la cadence de rafraîchissement en Détaillé et Ultra.
 - [C88](refonte/journal/C88.md) — Calcul de pression du Brasier sans obstacle en grille M.
 - [C89](refonte/journal/C89.md) — Zoom et déflecteur de la flamme 2D.
+- [C90](refonte/journal/C90.md) — Netteté à fort zoom, limites du domaine et effets du studio.
 - C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

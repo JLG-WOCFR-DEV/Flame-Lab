@@ -12,7 +12,7 @@ export interface PlanarRoi {
 }
 
 export const PLANAR_ROI_MIN_SCALE = 1;
-export const PLANAR_ROI_MAX_SCALE = 4;
+export const PLANAR_ROI_MAX_SCALE = 8;
 export const PLANAR_BASE_RESOLUTION = 768;
 export const PLANAR_FOCUS_RESOLUTION = 1024;
 /** Max densify when focused. Higher (1280/1536) risks GPU OOM on rebuild. */

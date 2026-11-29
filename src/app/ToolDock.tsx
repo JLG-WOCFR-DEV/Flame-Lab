@@ -107,11 +107,14 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
         title={`${label(entry)} · ${catalogue.indexOf(entry) + 1} — ${hint(entry)}`} onClick={() => onSelect(entry.id)}>
         <Icon name={entry.id} /><span>{entry.id === 'lance' ? 'Lance' : label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
+      {extras.map(entry => <button key={entry.id} className="extra-inline" style={expanded ? {visibility: 'hidden'} : undefined} type="button" disabled={disabled}
+        aria-pressed={isSelected(entry.id)} title={hint(entry)} onClick={() => onSelect(entry.id)}>
+        <Icon name={entry.id} /><span>{label(entry)}</span></button>)}
       <span className="dock-divider" aria-hidden="true" />
       <button type="button" ref={more} disabled={disabled && !paddle?.change} aria-expanded={expanded} aria-controls="extra-tools"
         aria-label={extra ? `Autres outils : ${extra.label} sélectionné` : 'Autres outils'} className={extra ? 'extra-selected' : ''}
         onClick={() => setExpanded(!expanded)} title={extras.map((entry) => `${label(entry)} · ${catalogue.indexOf(entry) + 1}`).join(', ')}>
-        <Icon name={extra?.id ?? 'more'} /><span>{extra?.label ?? 'Plus'}</span>
+        <Icon name={extra?.id ?? 'more'} /><span>{extra?.label ?? 'Effets'}</span>
       </button>
       {grimoire && <button type="button" disabled={disabled} aria-pressed={grimoire.open} aria-keyshortcuts="G" aria-controls={grimoire.open ? 'grimoire-panel' : undefined}
         title="Sorts · G — six boutons de sorts" onClick={grimoire.onToggle}>

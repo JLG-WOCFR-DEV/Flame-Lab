@@ -7,7 +7,7 @@ import { CARRIED_TOOL, TOOLS } from '../core/tools.ts';
 import { CarriedGauge } from './CarriedGauge.tsx';
 import { GrimoirePanel } from './GrimoirePanel.tsx';
 import { DeferredExpertDrawer } from './DeferredExpertDrawer.tsx';
-import { SimpleSettings } from './SimpleSettings.tsx';
+import { SimpleSettings, WindSettings } from './SimpleSettings.tsx';
 import { Icon } from './Icon.tsx';
 import { PresetBar } from './PresetBar.tsx';
 import { ToolDock } from './ToolDock.tsx';
@@ -23,7 +23,7 @@ export function AppShell() {
   const { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
-    changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
+    changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const [showGrid,setShowGrid] = useState(false);
   const [wire, setWire] = useState(false);
   const [wind, setWind] = useState(false);
@@ -85,9 +85,9 @@ export function AppShell() {
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert}>
+          {core && <WindSettings key={presetId} wind={core.flow.wind} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
           <details><summary>Débogage et visualisation</summary>
             <label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>
-            <label className="hud-setting"><input type="checkbox" checked={wind} onChange={e => setWind(e.target.checked)} />Direction et force du vent</label>
             {core?.setDebugField && <label className="profile-setting">Champ du volume
               <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>
                 <option value={0}>Rendu normal</option><option value={1}>Température relative</option><option value={2}>Densité de suie</option>

@@ -530,6 +530,13 @@ export function useFlameStudio() {
       setNotice(saves.clear() ? 'Studio réinitialisé. Sauvegardes locales supprimées.' : 'Suppression des sauvegardes locales impossible.');
     }
   };
+  const changeWind = (wind: [number, number, number]) => {
+    const core = coreRef.current;
+    if (!core || !ready || preparingRef.current) return;
+    const patch = { flow: { wind } };
+    core.applyOverrides(patch);
+    editDocument(sceneWithSimplePatch(documentRef.current, patch));
+  };
   const changeParameter = (descriptor: ParameterDescriptor, value: number) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
@@ -590,5 +597,5 @@ export function useFlameStudio() {
   return { attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
-    changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
+    changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

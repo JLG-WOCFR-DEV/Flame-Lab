@@ -154,6 +154,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C96](refonte/journal/C96.md) — Braises sous la cendre et reprise au soufflet.
 - [C97](refonte/journal/C97.md) — Conduction dans une barre de métal.
 - [C98](refonte/journal/C98.md) — Arrosoir et domaine du brasier.
+- [C102](refonte/journal/C102.md) — Réglage du vent en trois dimensions.
 - [C101](refonte/journal/C101.md) — Dimensions fines, diagnostics et menu Exporter.
 - [C100](refonte/journal/C100.md) — Largeur, hauteur et profondeur indépendantes.
 - [C99](refonte/journal/C99.md) — Taille du domaine réglable dans le studio.

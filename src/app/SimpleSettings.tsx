@@ -128,7 +128,7 @@ export function SimpleSettings({ profile, onProfile, children, allowShrink, doma
       {children}
       {open && <fieldset disabled={disabled}>
         <legend className="sr-only">Réglages simples</legend>
-        {SIMPLE_CONTROLS.map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}
+        {SIMPLE_CONTROLS.filter(control => control.id !== 'wind').map(({ id, label }) => <SimpleSlider key={`${id}-${disabled}`} id={id} label={label}
           position={positions[id]} onCancel={onCancel} {...sliderActions} />)}
       </fieldset>}
       <div className="settings-actions">
@@ -137,4 +137,47 @@ export function SimpleSettings({ profile, onProfile, children, allowShrink, doma
       </div>
     </section>
   </div>;
+}
+
+export function WindSettings({ wind, onApply, show, onShow, disabled }: {
+  wind: readonly [number, number, number]; onApply: (wind: [number, number, number]) => void;
+  show: boolean; onShow: (value: boolean) => void; disabled: boolean;
+}) {
+  const [x, y, z] = wind;
+  const degrees = 180 / Math.PI;
+  const horizontal = Math.hypot(x, z);
+  const strength = Math.hypot(horizontal, y);
+  return <details className="wind-settings"><summary>Vent</summary>
+    <form key={wind.join(',')} onSubmit={event => {
+      event.preventDefault();
+      const inputs = new FormData(event.currentTarget);
+      const magnitude = Number(inputs.get('strength'));
+      const bearing = Number(inputs.get('bearing')) / degrees;
+      const elevation = Number(inputs.get('elevation')) / degrees;
+      const flat = magnitude * Math.cos(elevation);
+      const vector: [number, number, number] = [flat * Math.cos(bearing), magnitude * Math.sin(elevation), flat * Math.sin(bearing)];
+      if (vector.some(n => !Number.isFinite(n) || Math.abs(n) > 50)) {
+        const input = event.currentTarget.elements.namedItem('strength') as HTMLInputElement;
+        input.setCustomValidity('Réduisez la force pour rester dans la limite de 50 m/s² par axe.');
+        input.reportValidity();
+        return;
+      }
+      onApply(vector);
+    }} onInput={event => {
+      (event.currentTarget.elements.namedItem('strength') as HTMLInputElement).setCustomValidity('');
+    }}>
+      <fieldset disabled={disabled}>
+        <label>Direction (°)<input name="bearing" type="number" required min="0" max="360" step="any"
+          defaultValue={Math.round((Math.atan2(z, x) * degrees + 360) % 360 * 100) / 100} /></label>
+        <small>0° vers +X · 90° vers +Z</small>
+        <label>Inclinaison (°)<input name="elevation" type="number" required min="-90" max="90" step="any"
+          defaultValue={Math.round(Math.atan2(y, horizontal) * degrees * 100) / 100} /></label>
+        <small>−90° vers le sol · +90° vers le haut</small>
+        <label>Force (m/s²)<input name="strength" type="number" required min="0" step="any"
+          defaultValue={Number(strength.toFixed(5))} /></label>
+        <button className="surface" type="submit">Appliquer le vent</button>
+      </fieldset>
+    </form>
+    <label className="hud-setting"><input type="checkbox" checked={show} onChange={e => onShow(e.target.checked)} />Direction et force du vent</label>
+  </details>;
 }

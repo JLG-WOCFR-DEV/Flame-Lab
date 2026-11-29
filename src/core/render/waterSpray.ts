@@ -1,5 +1,5 @@
-import { BufferGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial, DoubleSide, DynamicDrawUsage, SphereGeometry, InstancedMesh, MeshPhongMaterial, Object3D } from 'three/webgpu';
-import type { FlameBrush } from '../sim/emitters.ts';
+import { CanvasTexture, Group, Sprite, SpriteMaterial, BufferGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial, DoubleSide, DynamicDrawUsage, SphereGeometry, InstancedMesh, MeshPhongMaterial, Object3D } from 'three/webgpu';
+import { STEAM_LIFETIME, type SteamPuff, type FlameBrush } from '../sim/emitters.ts';
 
 const count = 192;
 export function fillWaterSpray(vertices: Float32Array, brush: FlameBrush, height: number, time: number) {
@@ -85,5 +85,59 @@ export function createWaterSpray() {
       mesh.setMatrixAt(i, drop.matrix);
     }
     mesh.instanceMatrix.needsUpdate = true;
+  }};
+}
+
+/** A cluster of soft overlapping droplets, shared by both renderers. */
+export function steamImage() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  for (let i = 0; i < 9; i++) {
+    const x = 32 + Math.sin(i*2.4)*12, y = 32 + Math.cos(i*2.4)*10;
+    const gradient = ctx.createRadialGradient(x,y,0,x,y,19);
+    gradient.addColorStop(0, 'rgba(235,239,241,0.52)');
+    gradient.addColorStop(1, 'rgba(220,228,232,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0,0,64,64);
+  }
+  return canvas;
+}
+
+export function steamPose(p: SteamPuff, time: number) {
+  const t = Math.min(1, Math.max(0, (time-p.born)/STEAM_LIFETIME));
+  return {
+    x: p.x + p.height*t*0.055*Math.sin(p.phase+t*2),
+    y: p.y + p.height*(0.025+0.38*t),
+    z: p.z + p.height*t*0.04*Math.cos(p.phase+t*2),
+    size: p.height*(0.065+0.23*t), opacity: Math.min(1,t*12)*(1-t)**1.5*0.72,
+  };
+}
+
+export function createFireSteam() {
+  const group = new Group();
+  group.name = 'Vapeur d’extinction';
+  const map = new CanvasTexture(steamImage());
+  const sprites: Sprite[] = [];
+  return { group, update(puffs: readonly SteamPuff[], time: number) {
+    for (let i=0; i<Math.max(sprites.length,puffs.length); i++) {
+      const p = puffs[i];
+      let sprite = sprites[i];
+      if (!p || time-p.born >= STEAM_LIFETIME) { if (sprite) sprite.visible = false; continue; }
+      if (!sprite) {
+        sprite = new Sprite(new SpriteMaterial({map, transparent:true, depthWrite:false}));
+        sprites[i] = sprite; group.add(sprite);
+      }
+      const pose = steamPose(p,time);
+      sprite.visible = true;
+      sprite.position.set(pose.x,pose.y,pose.z);
+      sprite.scale.setScalar(pose.size);
+      sprite.material.opacity = pose.opacity;
+      sprite.material.rotation = p.phase;
+    }
+  }, dispose() {
+    group.removeFromParent();
+    sprites.forEach(s => s.material.dispose());
+    map.dispose();
   }};
 }

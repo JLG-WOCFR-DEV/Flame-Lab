@@ -149,6 +149,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C91](refonte/journal/C91.md) — Chauffe progressive et refroidissement de la palette.
 - [C92](refonte/journal/C92.md) — Extinction du foyer et vapeur de trempe.
 - [C93](refonte/journal/C93.md) — Arrosage local du brasier.
+- [C94](refonte/journal/C94.md) — Vapeur au contact du foyer arrosé.
 - C69 à C71 — Feu dirigé : maison en bois (C69, C70), seize brosses (C71, optionnel) : brief, non lancé.
 
 Le [bilan du 28 octobre](refonte/BILAN_POUR_CLAUDE_2026_10_28.md) reprend l'état,

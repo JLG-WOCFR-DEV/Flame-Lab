@@ -220,12 +220,30 @@ export function fuelBrushWeight(brush: FlameBrush, p: Vec3, noise: number): numb
 /** Persistent visual suppression of a recipe source, measured in simulated seconds. */
 export const BED_SIZE = 16;
 
+export interface SteamPuff {
+  x: number; y: number; z: number; born: number; height: number; phase: number;
+}
+
+export const STEAM_LIFETIME = 1.35;
+
 export class WetFuel {
+  readonly steam: SteamPuff[] = [];
+  private births = 0;
+  private nextSteam = new Map<string, number>();
+
+  private emitSteam(id: string, x: number, y: number, z: number, height: number, time: number) {
+    if (time < (this.nextSteam.get(id) ?? 0)) return;
+    this.nextSteam.set(id, time + 0.09);
+    const index = this.births++ % 24;
+    this.steam[index] = { x, y, z, height, born: time, phase: this.births * 2.39996 };
+  }
+
   readonly bed = new Uint8Array(BED_SIZE ** 2).fill(255);
   private readonly doses = new Float32Array(BED_SIZE ** 2);
   revision = 0;
 
-  private waterBed(source: FlameBrush, jets: readonly FlameBrush[], height: number, dt: number) {
+  private waterBed(source: FlameBrush, jets: readonly FlameBrush[], height: number, dt: number, time: number) {
+    let delta = 0, sumX = 0, sumZ = 0;
     let changed = false;
     for (const jet of jets) {
       if (jet.kind !== 'quench' || !jet.enabled || !jet.strength) continue;
@@ -242,10 +260,18 @@ export class WetFuel {
         const coverage = Math.max(0, 1 - ((x - dx*t)**2 + (z - dz*t)**2) / (radius*radius));
         this.doses[i] = Math.min(1, this.doses[i] + coverage * jet.strength * dt / 10);
         const dry = Math.round(255 * (1 - this.doses[i]));
-        if (this.bed[i] !== dry) { this.bed[i] = dry; changed = true; }
+        if (this.bed[i] !== dry) {
+          const loss = this.bed[i] - dry;
+          sumX += (ax + x) * loss;
+          sumZ += (az + z) * loss;
+          delta += loss;
+          this.bed[i] = dry;
+          changed = true;
+        }
       }
     }
     if (changed) {
+      this.emitSteam(source.id, sumX / delta, source.a[1] + source.b[1], sumZ / delta, height, time);
       this.revision++;
       const dry = this.bed.reduce((sum, n) => sum + n, 0) / (255 * this.bed.length);
       this.sources.set(source.id, { dose: 1 - dry, brush: { ...source, enabled: dry > 0, fuelRate: source.fuelRate * dry, heat: source.heat * dry } });
@@ -259,11 +285,12 @@ export class WetFuel {
     return this.sources.get(source.id)?.brush ?? source;
   }
 
-  apply(source: FlameBrush, jets: readonly FlameBrush[], height: number, dt: number): FlameBrush {
-    if (source.id === 'nappe' && source.shape === 'box') return this.waterBed(source, jets, height, dt);
+  apply(source: FlameBrush, jets: readonly FlameBrush[], height: number, dt: number, time = 0): FlameBrush {
+    if (source.id === 'nappe' && source.shape === 'box') return this.waterBed(source, jets, height, dt, time);
     const previous = this.sources.get(source.id);
     if (!source.enabled || source.kind !== 'fuel' || previous?.dose === 1) return this.effective(source);
     let flow = 0;
+    let impact = source.a;
     for (const jet of jets) {
       if (jet.kind !== 'quench' || !jet.enabled) continue;
       // The cone segments are short. Also allow runoff immediately above the fuel bed.
@@ -272,11 +299,13 @@ export class WetFuel {
         const distance = brushSignedDistance(source, [end[0], end[1] - drop, end[2]]);
         const reach = jet.radius + jet.softness;
         const coverage = Math.max(0, Math.min(1, 1 - distance / Math.max(1e-5, reach)));
-        flow = Math.max(flow, coverage * jet.strength / 7);
+        const localFlow = coverage * jet.strength / 7;
+        if (localFlow > flow) { flow = localFlow; impact = end; }
       }
     }
     if (!flow) return this.effective(source);
     const dose = Math.min(1, (previous?.dose ?? 0) + flow * dt / 1.8);
+    this.emitSteam(source.id, impact[0], source.a[1], impact[2], height, time);
     const brush = { ...source, enabled: dose < 1, fuelRate: source.fuelRate * (1 - dose), heat: source.heat * (1 - dose) };
     this.sources.set(source.id, { dose, brush });
     return brush;

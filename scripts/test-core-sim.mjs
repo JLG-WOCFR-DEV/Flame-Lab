@@ -19,6 +19,7 @@ import { WetFuel, createBrush as waterTestBrush } from '../src/core/sim/emitters
   const wet = new WetFuel();
   const miss = { ...water, a: [2, 0.3, 0], b: [2, 0.3, -0.1] };
   assert.equal(wet.apply(bed, [miss], 3.2, 3), bed);
+  assert.equal(wet.steam.length, 0);
   const partial = wet.apply(bed, [water], 3.2, 0.5);
   assert.ok(partial.enabled && partial.fuelRate < bed.fuelRate && partial.heat < bed.heat);
   for (let i = 0; i < 120; i++) wet.apply(bed, [water], 3.2, 1 / 60);
@@ -29,6 +30,14 @@ import { WetFuel, createBrush as waterTestBrush } from '../src/core/sim/emitters
   assert.equal(wet.bed[8*16+8], 0);
   assert.equal(wet.bed[0], 255);
   assert.ok(wet.effective(pool).enabled);
+  const local = new WetFuel();
+  const left = { ...water, a: [-0.28,0.06,0], b: [-0.28,0.06,-0.1] };
+  for (let step=0; step<600; step++) local.apply(pool,[left],3.2,1/60,step/60);
+  assert.ok(local.steam.length > 0 && local.steam.length <= 24);
+  assert.ok(local.steam.every(p => Math.abs(p.x+0.28)<0.12));
+  const lastBirth = Math.max(...local.steam.map(p => p.born));
+  local.apply(pool,[miss],3.2,1,12);
+  assert.equal(Math.max(...local.steam.map(p => p.born)),lastBirth);
   assert.equal(bed.enabled, true);
   assert.ok(stepMetalHeat(0.8, 1, 0.35, 1) < 0.3);
   assert.equal(stepMetalHeat(0, 0, 1, 1), 0);

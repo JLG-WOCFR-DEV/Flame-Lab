@@ -10,7 +10,7 @@ import {
   select, sin, smoothstep, texture3D, varying, vec3, vec4,
 } from 'three/tsl';
 import { createPaddleHeat } from './render/heatedMetal.ts';
-import { createWaterSpray } from './render/waterSpray.ts';
+import { createFireSteam, createWaterSpray } from './render/waterSpray.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
@@ -102,6 +102,7 @@ export class FlameCore implements FlameEngine {
   private scenePaddle: ScenePaddle | null = null;
   private preset!: FlamePreset;
   private tier: GridTier;
+  private fireSteam?: ReturnType<typeof createFireSteam>;
   private waterSpray?: ReturnType<typeof createWaterSpray>;
   private readonly propGroup = new THREE.Group();
   private readonly extraProps = new THREE.Group();
@@ -372,6 +373,7 @@ export class FlameCore implements FlameEngine {
     this.released = true;
     this.resizeObserver.disconnect();
     this.controls.dispose();
+    this.fireSteam?.dispose();
     this.waterSpray?.mesh.dispose();
     this.volume.dispose();
     this.embers?.dispose();
@@ -950,7 +952,7 @@ export class FlameCore implements FlameEngine {
     let count = 0;
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
     for (const source of this.preset.brushes) {
-      combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt) ?? source;
+      combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt, this.solver.simulationTime) ?? source;
     }
     for (let i = 0; i < transient.length; i += 1) combined[count++] = transient[i];
     combined.length = count;
@@ -1198,6 +1200,12 @@ export class FlameCore implements FlameEngine {
   }
 
   private renderVolume(): void {
+    const puffs = this.wetFuel?.steam;
+    if (puffs?.length && !this.fireSteam) {
+      this.fireSteam = createFireSteam();
+      this.scene.add(this.fireSteam.group);
+    }
+    this.fireSteam?.update(puffs ?? [], this.solver.simulationTime);
     const water = this.toolBrushes?.find(brush => brush.id === 'outil-eau');
     if (water) {
       if (!this.waterSpray) {

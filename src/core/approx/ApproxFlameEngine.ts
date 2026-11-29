@@ -6,7 +6,7 @@
  *
  * All effects are visual. Zero per-frame heap allocations in the simulation/draw loop.
  */
-import { fillWaterSpray, waterSprayVertices } from '../render/waterSpray.ts';
+import { steamImage, steamPose, fillWaterSpray, waterSprayVertices } from '../render/waterSpray.ts';
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../../shared/blackbody.ts';
@@ -14,7 +14,7 @@ import { createGridSpec, type GridSpec, type GridTier } from '../sim/gridSpec.ts
 import { DEFAULT_COMBUSTION, type CombustionParams } from '../sim/combustion.ts';
 import { DEFAULT_FLOW, type FlowParams } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, blackbodyLutCoordinate, type FlameRenderParams } from '../render/flameShading.ts';
-import { BED_SIZE, MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from '../sim/emitters.ts';
+import { STEAM_LIFETIME, BED_SIZE, MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from '../sim/emitters.ts';
 import { getPreset, type FlamePreset, type PresetId } from '../presets.ts';
 import { createShowSession, type ShowPosition, type ShowSession } from '../show/session.ts';
 import { showDomain } from '../show/score.ts';
@@ -170,6 +170,7 @@ export class ApproxFlameEngine implements FlameEngine {
   };
   private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
+  private steamImage?: HTMLCanvasElement;
   private readonly sprayPositions = waterSprayVertices();
   private toolInput: ToolAim | null = null;
 
@@ -561,7 +562,7 @@ export class ApproxFlameEngine implements FlameEngine {
     let count = 0;
     if (!this.wetFuel && brushes.some(b => b.kind === 'quench')) this.wetFuel = new WetFuel();
     for (const source of this.preset.brushes) {
-      combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt) ?? source;
+      combined[count++] = this.wetFuel?.apply(source, brushes, this.preset.worldHeight, dt, this.simulationTime) ?? source;
     }
     for (let i = 0; i < merged.length; i += 1) combined[count++] = merged[i];
     combined.length = count;
@@ -912,6 +913,18 @@ export class ApproxFlameEngine implements FlameEngine {
       ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
+    for (const puff of this.wetFuel?.steam ?? []) {
+      if (this.simulationTime-puff.born >= STEAM_LIFETIME) continue;
+      const pose = steamPose(puff, this.simulationTime);
+      const point = this.projVec.set(pose.x,pose.y,pose.z);
+      const distance = -this.projVec2.copy(point).applyMatrix4(this.camera.matrixWorldInverse).z;
+      point.project(this.camera);
+      if (distance <= 0 || Math.abs(point.z)>1) continue;
+      const size = pose.size*h*this.camera.projectionMatrix.elements[5]/(2*distance);
+      ctx.globalAlpha = pose.opacity;
+      ctx.drawImage(this.steamImage ??= steamImage(), (point.x+1)*w/2-size/2,(1-point.y)*h/2-size/2,size,size);
+    }
+    ctx.globalAlpha = 1;
     const water = this.toolBrushes.find(brush => brush.id === 'outil-eau');
     if (water) {
       fillWaterSpray(this.sprayPositions, water, this.preset.worldHeight, this.simulationTime);

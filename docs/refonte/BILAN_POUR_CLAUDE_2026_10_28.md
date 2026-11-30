@@ -245,7 +245,7 @@ Sources : [état machine](../../project-status.json), [README](../../README.md),
 [index](../README.md), [Cargo](../../scripts/rust/cargo.mjs),
 [build wasm](../../scripts/rust/build-wasm.mjs),
 [plugin wasm](../../scripts/rust/wasm-plugin.mjs),
-[CI build](../../.github/workflows/reproducible-build.yml), [C51](journal/C51.md).
+[CI de l’époque](https://github.com/JLG-WOCFR-DEV/Flame-Lab/blob/b8d90905a6880bf945981ef5255e5602941b45aa/.github/workflows/reproducible-build.yml), [C51](journal/C51.md).
 
 ## Ce qui a déjà été corrigé
 

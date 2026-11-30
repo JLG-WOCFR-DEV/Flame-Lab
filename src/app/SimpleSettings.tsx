@@ -207,28 +207,40 @@ type WindValues = Record<'bearing' | 'elevation' | 'strength' | 'frequency' | 'i
 const WIND_FORCE_MAX = 5;
 const WIND_FORCE_STEP = 0.05;
 const WIND_CENTER = 6;
+const GUST_SPREAD_MAX = 180;
 
 function needleWidth(force: number, scale: number) {
   const reach = Math.min(1, force / scale);
   return `calc(${reach * 50}% + ${WIND_CENTER * (1 - 2 * reach)}px)`;
 }
 
-function WindArrow({ core, gust, canEditGust, intensity, onIntensity, frequency, onFrequency, bearing, strength, elevation, onTilt, onChange }: {
+function WindArrow({ core, gust, canEditGust, intensity, onIntensity, frequency, onFrequency, spread, onSpread, bearing, strength, elevation, onTilt, onChange }: {
   core: FlameEngine; gust?: WindGust; canEditGust: boolean; intensity: number; onIntensity: (value: number) => void;
   frequency: number; onFrequency: (value: number) => void;
+  spread: number; onSpread: (degrees: number) => void;
   elevation: number; onTilt: (degrees: number) => void;
   bearing: number; strength: number; onChange: (angle: number, force?: number) => void;
 }) {
   const [tilting, setTilting] = useState(false);
-  const [gustMode, setGustMode] = useState<'intensity' | 'frequency' | null>(null);
+  const [gustMode, setGustMode] = useState<'intensity' | 'frequency' | 'spread' | null>(null);
+  const [spreadSide, setSpreadSide] = useState(1);
   const [draggingPeak, setDraggingPeak] = useState(false);
   const editingGust = gustMode !== null || draggingPeak;
   const tuningFrequency = gustMode === 'frequency';
-  const setting = tuningFrequency
-    ? { label: 'Fréquence des rafales', value: frequency, min: 1, max: Math.max(60, frequency), step: 1, unit: '/min', change: onFrequency }
-    : { label: 'Intensité des rafales', value: intensity, min: 0, max: Math.max(10, intensity), step: 0.1, unit: 'm/s²', change: onIntensity };
+  const tuningSpread = gustMode === 'spread';
+  const sideView = tilting && !tuningSpread;
+  const [gustX, , gustZ] = gust?.peak ?? [0, 0, 0];
+  const gustBearing = Math.hypot(gustX, gustZ) > 1e-8 ? Math.atan2(gustZ, gustX) * 180 / Math.PI : bearing;
+  const setting = {
+    frequency: { label: 'Fréquence des rafales', value: frequency, min: 1, max: Math.max(60, frequency), step: 1, unit: '/min', change: onFrequency },
+    intensity: { label: 'Intensité des rafales', value: intensity, min: 0, max: Math.max(10, intensity), step: 0.1, unit: 'm/s²', change: onIntensity },
+    spread: { label: 'Écart de direction des rafales', value: spread, min: 0, max: GUST_SPREAD_MAX, step: 1, unit: '°', change: onSpread },
+  }[gustMode ?? 'intensity'];
   const { value, min, max, step } = setting;
+  const editWidth = tuningSpread ? needleWidth(1, 1) : needleWidth(value - min, max - min);
+  const editAngle = tuningSpread ? gustBearing + spreadSide * spread : sideView ? -elevation : bearing;
   const start = useRef({ y: 0, angle: 0 });
+  const dial = useRef<HTMLButtonElement>(null);
   const liveNeedle = useRef<HTMLSpanElement>(null);
   const scale = gust ? Math.max(strength, WIND_FORCE_MAX) + Math.hypot(...gust.peak) : WIND_FORCE_MAX;
   useEffect(() => {
@@ -236,8 +248,8 @@ function WindArrow({ core, gust, canEditGust, intensity, onIntensity, frequency,
     if (!needle) return;
     if (editingGust) {
       needle.hidden = false;
-      needle.style.width = needleWidth(value - min, max - min);
-      needle.style.transform = `rotate(${tilting ? -elevation : bearing}deg)`;
+      needle.style.width = editWidth;
+      needle.style.transform = `rotate(${editAngle}deg)`;
       return;
     }
     if (!gust) return;
@@ -245,14 +257,14 @@ function WindArrow({ core, gust, canEditGust, intensity, onIntensity, frequency,
       const [x, y, z] = core.effectiveWind ?? core.flow.wind;
       const magnitude = Math.hypot(x, y, z);
       const horizontal = Math.hypot(x, z);
-      const angle = tilting ? -Math.atan2(y, horizontal) : Math.atan2(z, x);
-      needle.hidden = magnitude < 1e-8 || (!tilting && horizontal < 1e-8);
+      const angle = sideView ? -Math.atan2(y, horizontal) : Math.atan2(z, x);
+      needle.hidden = magnitude < 1e-8 || (!sideView && horizontal < 1e-8);
       needle.style.width = needleWidth(magnitude, scale);
       needle.style.transform = `rotate(${angle}rad)`;
     };
     draw();
     return core.onMetrics(draw);
-  }, [core, gust, scale, tilting, editingGust, value, min, max, elevation, bearing]);
+  }, [core, gust, scale, sideView, editingGust, editWidth, editAngle]);
   function aim(event: React.PointerEvent<HTMLButtonElement>) {
     if (tilting && !editingGust) {
       onTilt(Math.max(-90, Math.min(90, Math.round(start.current.angle + start.current.y - event.clientY))));
@@ -262,6 +274,14 @@ function WindArrow({ core, gust, canEditGust, intensity, onIntensity, frequency,
     const x = event.clientX - box.left - box.width / 2;
     const z = event.clientY - box.top - box.height / 2;
     const radius = Math.hypot(x, z);
+    if (tuningSpread) {
+      if (radius <= WIND_CENTER) return;
+      const angle = Math.atan2(z, x) * 180 / Math.PI;
+      const offset = ((angle - gustBearing + 540) % 360) - 180;
+      setSpreadSide(offset < 0 ? -1 : 1);
+      onSpread(Math.round(Math.abs(offset)));
+      return;
+    }
     const fraction = Math.max(0, Math.min(1, (radius - WIND_CENTER) / (box.width / 2 - 2 * WIND_CENTER)));
     if (editingGust) {
       setting.change(Math.min(max, Number((min + Math.round(fraction * (max - min) / step) * step).toFixed(1))));
@@ -270,10 +290,10 @@ function WindArrow({ core, gust, canEditGust, intensity, onIntensity, frequency,
     const force = Math.min(WIND_FORCE_MAX, Math.round(fraction * scale / WIND_FORCE_STEP) * WIND_FORCE_STEP);
     onChange(radius <= WIND_CENTER ? bearing : (Math.round(Math.atan2(z, x) * 180 / Math.PI) + 360) % 360, Number(force.toFixed(2)));
   }
-  return <div className="wind-dial"><button type="button" role="slider" className="wind-arrow"
+  return <div className="wind-dial"><button ref={dial} type="button" role="slider" className="wind-arrow"
     aria-label={editingGust ? `${setting.label} dans la scène` : tilting ? 'Inclinaison du vent dans la scène' : 'Direction du vent dans la scène'}
     aria-valuemin={editingGust ? min : tilting ? -90 : 0} aria-valuemax={editingGust ? max : tilting ? 90 : 360} aria-valuenow={editingGust ? value : tilting ? elevation : bearing} aria-valuetext={editingGust ? `${value} ${setting.unit}` : `${tilting ? elevation : bearing} degrés, ${strength} m/s²`}
-    title={editingGust ? `Tirez la flèche bleue · ${setting.label}` : tilting ? "Glissez vers le haut ou le bas pour incliner le vent" : "Tirez pour renforcer le vent, ramenez au centre pour le calmer · Page haut/bas pour la force"}
+    title={tuningSpread ? 'Faites pivoter la flèche bleue pour régler l’écart maximal' : editingGust ? `Tirez la flèche bleue · ${setting.label}` : tilting ? "Glissez vers le haut ou le bas pour incliner le vent" : "Tirez pour renforcer le vent, ramenez au centre pour le calmer · Page haut/bas pour la force"}
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return;
       start.current = { y: event.clientY, angle: elevation };
@@ -313,9 +333,17 @@ function WindArrow({ core, gust, canEditGust, intensity, onIntensity, frequency,
       }
       onChange(delta === undefined ? (event.key === 'Home' ? 0 : 360) : (bearing + delta + 360) % 360);
     }}>
-    <span className="wind-axis-x" aria-hidden="true">{tilting ? '0°' : '+X'}</span><span className="wind-axis-z" aria-hidden="true">{tilting ? '−90°' : '+Z'}</span>
-    <span className="wind-needle" aria-hidden="true" style={{ width: tilting && !gust ? '32%' : needleWidth(strength, scale), transform: `rotate(${tilting ? -elevation : bearing}deg)` }} />
-    {(gust || editingGust) && <span ref={liveNeedle} aria-hidden="true" className="wind-needle wind-live"><span className="wind-tip" title={tuningFrequency ? "Tirer pour régler la fréquence des rafales" : "Tirer pour régler l’intensité des rafales"} /></span>}
+    {tuningSpread && <span className="wind-spread-sector" aria-hidden="true" style={{
+      background: `conic-gradient(from ${gustBearing - spread + 90}deg, #8ed8ee33 ${2 * spread}deg, transparent 0deg)`,
+    }} />}
+    <span className="wind-axis-x" aria-hidden="true">{sideView ? '0°' : '+X'}</span><span className="wind-axis-z" aria-hidden="true">{sideView ? '−90°' : '+Z'}</span>
+    <span className="wind-needle" aria-hidden="true" style={{
+      width: tuningSpread ? needleWidth(1, 1) : sideView && !gust ? '32%' : needleWidth(strength, scale),
+      transform: `rotate(${tuningSpread ? gustBearing : sideView ? -elevation : bearing}deg)`,
+    }} />
+    {(gust || editingGust) && <span ref={liveNeedle} aria-hidden="true" className="wind-needle wind-live">
+      <span className="wind-tip" title={tuningSpread ? 'Pivoter pour régler l’écart maximal' : `Tirer pour régler · ${setting.label}`} />
+    </span>}
   </button>
     <button type="button" className="wind-tilt-toggle" aria-label="Incliner la flèche du vent" aria-pressed={tilting}
       onClick={() => { setGustMode(null); setTilting(!tilting); }}>Incliner · {elevation}°</button>
@@ -323,6 +351,11 @@ function WindArrow({ core, gust, canEditGust, intensity, onIntensity, frequency,
       onClick={() => setGustMode(gustMode === 'intensity' ? null : 'intensity')}>Rafales · {intensity.toLocaleString('fr-FR')} m/s²</button>}
     {canEditGust && <button type="button" className="wind-live-key wind-tilt-toggle" aria-label="Régler la fréquence des rafales" aria-pressed={tuningFrequency}
       onClick={() => setGustMode(tuningFrequency ? null : 'frequency')}>Fréquence · {frequency}/min</button>}
+    {canEditGust && <button type="button" className="wind-live-key wind-tilt-toggle" aria-pressed={tuningSpread}
+      onClick={() => {
+        setGustMode(tuningSpread ? null : 'spread');
+        if (!tuningSpread) dial.current?.focus();
+      }}>Écart de direction · {spread}°</button>}
   </div>;
 }
 
@@ -368,7 +401,7 @@ export function WindSettings({ mount, core, gust, supportsGust, onApply, show, o
       for (let axis = 0; axis < 3; axis++) steady[axis] = steady[axis] / strength * force;
     }
     let peak = name === 'elevation' && gust ? tilt(gust.peak) : name === 'bearing' && gust ? rotate(gust.peak) : vector(next.intensity);
-    if (name === 'frequency') {
+    if (name === 'frequency' || name === 'spread') {
       steady = [...wind];
       if (gust) peak = [...gust.peak];
     }
@@ -395,7 +428,14 @@ export function WindSettings({ mount, core, gust, supportsGust, onApply, show, o
     </div>;
   }
   return <div className="wind-settings">
-    {mount && show && !disabled && createPortal(<WindArrow core={core} gust={gust} canEditGust={supportsGust} frequency={values.frequency} onFrequency={value => change('frequency', value)} intensity={values.intensity} onIntensity={value => change('intensity', value)} bearing={values.bearing} strength={values.strength} elevation={values.elevation} onTilt={angle => change('elevation', angle)} onChange={(angle, force) => change('bearing', angle, force)} />, mount)}
+    {mount && show && !disabled && createPortal(<WindArrow
+      core={core} gust={gust} canEditGust={supportsGust}
+      frequency={values.frequency} onFrequency={value => change('frequency', value)}
+      intensity={values.intensity} onIntensity={value => change('intensity', value)}
+      spread={values.spread} onSpread={value => change('spread', value)}
+      bearing={values.bearing} strength={values.strength} elevation={values.elevation}
+      onTilt={angle => change('elevation', angle)} onChange={(angle, force) => change('bearing', angle, force)}
+    />, mount)}
       <fieldset disabled={disabled}>
         {slider('bearing', 'Direction', '°', 0, 360, 1)}
         <small>0° vers +X · 90° vers +Z</small>
@@ -405,7 +445,7 @@ export function WindSettings({ mount, core, gust, supportsGust, onApply, show, o
           {slider('frequency', 'Rafales par minute', '/min', 1, 60, 1)}
           {slider('intensity', 'Intensité des rafales', 'm/s²', 0, 10, 0.1)}
           <small>Accélération ajoutée au pic. 0 désactive les rafales.</small>
-          {slider('spread', 'Écart de direction', '°', 0, 180, 1)}
+          {slider('spread', 'Écart de direction', '°', 0, GUST_SPREAD_MAX, 1)}
           {slider('variation', 'Variation d’intensité', '%', 0, 100, 1)}
           {slider('durationVariation', 'Variation de durée', '%', 0, 90, 1)}
           {slider('gapVariation', 'Variation de l’accalmie', '%', 0, 90, 1)}

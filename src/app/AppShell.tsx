@@ -103,7 +103,7 @@ export function AppShell() {
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert}
-          windPanel={core && <WindSettings mount={windMount} key={presetId} wind={core.flow.wind} gust={gust} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
+          windPanel={core && <WindSettings mount={windMount} key={presetId} core={core} gust={gust} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
           wireControl={<label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>}
           debugField={core?.setDebugField && <label className="profile-setting">Champ du volume
               <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>

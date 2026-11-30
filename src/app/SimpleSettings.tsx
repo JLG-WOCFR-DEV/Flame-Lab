@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import type { WindGust } from '../core/sim/windGust.ts';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, type RenderProfileId } from '../core/renderProfiles.ts';
@@ -207,13 +208,35 @@ const WIND_FORCE_MAX = 5;
 const WIND_FORCE_STEP = 0.05;
 const WIND_CENTER = 6;
 
-function WindArrow({ bearing, strength, elevation, onTilt, onChange }: {
+function needleWidth(force: number, scale: number) {
+  const reach = Math.min(1, force / scale);
+  return `calc(${reach * 50}% + ${WIND_CENTER * (1 - 2 * reach)}px)`;
+}
+
+function WindArrow({ core, gust, bearing, strength, elevation, onTilt, onChange }: {
+  core: FlameEngine; gust?: WindGust;
   elevation: number; onTilt: (degrees: number) => void;
   bearing: number; strength: number; onChange: (angle: number, force?: number) => void;
 }) {
   const [tilting, setTilting] = useState(false);
   const start = useRef({ y: 0, angle: 0 });
-  const reach = Math.min(1, strength / WIND_FORCE_MAX);
+  const liveNeedle = useRef<HTMLSpanElement>(null);
+  const scale = gust ? Math.max(strength, WIND_FORCE_MAX) + Math.hypot(...gust.peak) : WIND_FORCE_MAX;
+  useEffect(() => {
+    const needle = liveNeedle.current;
+    if (!needle || !gust) return;
+    const draw = () => {
+      const [x, y, z] = core.effectiveWind ?? core.flow.wind;
+      const magnitude = Math.hypot(x, y, z);
+      const horizontal = Math.hypot(x, z);
+      const angle = tilting ? -Math.atan2(y, horizontal) : Math.atan2(z, x);
+      needle.hidden = magnitude < 1e-8 || (!tilting && horizontal < 1e-8);
+      needle.style.width = needleWidth(magnitude, scale);
+      needle.style.transform = `rotate(${angle}rad)`;
+    };
+    draw();
+    return core.onMetrics(draw);
+  }, [core, gust, scale, tilting]);
   function aim(event: React.PointerEvent<HTMLButtonElement>) {
     if (tilting) {
       onTilt(Math.max(-90, Math.min(90, Math.round(start.current.angle + start.current.y - event.clientY))));
@@ -224,7 +247,7 @@ function WindArrow({ bearing, strength, elevation, onTilt, onChange }: {
     const z = event.clientY - box.top - box.height / 2;
     const radius = Math.hypot(x, z);
     const fraction = Math.max(0, Math.min(1, (radius - WIND_CENTER) / (box.width / 2 - 2 * WIND_CENTER)));
-    const force = Math.round(fraction * WIND_FORCE_MAX / WIND_FORCE_STEP) * WIND_FORCE_STEP;
+    const force = Math.min(WIND_FORCE_MAX, Math.round(fraction * scale / WIND_FORCE_STEP) * WIND_FORCE_STEP);
     onChange(radius <= WIND_CENTER ? bearing : (Math.round(Math.atan2(z, x) * 180 / Math.PI) + 360) % 360, Number(force.toFixed(2)));
   }
   return <div className="wind-dial"><button type="button" role="slider" className="wind-arrow"
@@ -258,18 +281,21 @@ function WindArrow({ bearing, strength, elevation, onTilt, onChange }: {
       onChange(delta === undefined ? (event.key === 'Home' ? 0 : 360) : (bearing + delta + 360) % 360);
     }}>
     <span className="wind-axis-x" aria-hidden="true">{tilting ? '0°' : '+X'}</span><span className="wind-axis-z" aria-hidden="true">{tilting ? '−90°' : '+Z'}</span>
-    <span className="wind-needle" aria-hidden="true" style={{ width: tilting ? '32%' : `calc(${reach * 50}% + ${WIND_CENTER * (1 - 2 * reach)}px)`, transform: `rotate(${tilting ? -elevation : bearing}deg)` }} />
+    <span className="wind-needle" aria-hidden="true" style={{ width: tilting && !gust ? '32%' : needleWidth(strength, scale), transform: `rotate(${tilting ? -elevation : bearing}deg)` }} />
+    {gust && <span ref={liveNeedle} aria-hidden="true" className="wind-needle wind-live" />}
   </button>
     <button type="button" className="wind-tilt-toggle" aria-label="Incliner la flèche du vent" aria-pressed={tilting}
       onClick={() => setTilting(!tilting)}>Incliner · {elevation}°</button>
+    {gust && <span className="wind-live-key">Vent avec rafales</span>}
   </div>;
 }
 
-export function WindSettings({ mount, wind, gust, supportsGust, onApply, show, onShow, disabled }: {
+export function WindSettings({ mount, core, gust, supportsGust, onApply, show, onShow, disabled }: {
   mount: HTMLDivElement | null; gust?: WindGust; supportsGust: boolean;
-  wind: readonly [number, number, number]; onApply: (wind: [number, number, number], gust?: WindGust) => void;
+  core: FlameEngine; onApply: (wind: [number, number, number], gust?: WindGust) => void;
   show: boolean; onShow: (value: boolean) => void; disabled: boolean;
 }) {
+  const wind = core.flow.wind;
   const [x, y, z] = Math.hypot(...wind) === 0 && gust ? gust.peak : wind;
   const degrees = 180 / Math.PI;
   const horizontal = Math.hypot(x, z);
@@ -321,7 +347,7 @@ export function WindSettings({ mount, wind, gust, supportsGust, onApply, show, o
     </div>;
   }
   return <div className="wind-settings">
-    {mount && show && !disabled && createPortal(<WindArrow bearing={values.bearing} strength={values.strength} elevation={values.elevation} onTilt={angle => change('elevation', angle)} onChange={(angle, force) => change('bearing', angle, force)} />, mount)}
+    {mount && show && !disabled && createPortal(<WindArrow core={core} gust={gust} bearing={values.bearing} strength={values.strength} elevation={values.elevation} onTilt={angle => change('elevation', angle)} onChange={(angle, force) => change('bearing', angle, force)} />, mount)}
       <fieldset disabled={disabled}>
         {slider('bearing', 'Direction', '°', 0, 360, 1)}
         <small>0° vers +X · 90° vers +Z</small>

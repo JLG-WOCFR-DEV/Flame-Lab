@@ -207,11 +207,18 @@ const WIND_FORCE_MAX = 5;
 const WIND_FORCE_STEP = 0.05;
 const WIND_CENTER = 6;
 
-function WindArrow({ bearing, strength, onChange }: {
+function WindArrow({ bearing, strength, elevation, onTilt, onChange }: {
+  elevation: number; onTilt: (degrees: number) => void;
   bearing: number; strength: number; onChange: (angle: number, force?: number) => void;
 }) {
+  const [tilting, setTilting] = useState(false);
+  const start = useRef({ y: 0, angle: 0 });
   const reach = Math.min(1, strength / WIND_FORCE_MAX);
   function aim(event: React.PointerEvent<HTMLButtonElement>) {
+    if (tilting) {
+      onTilt(Math.max(-90, Math.min(90, Math.round(start.current.angle + start.current.y - event.clientY))));
+      return;
+    }
     const box = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - box.left - box.width / 2;
     const z = event.clientY - box.top - box.height / 2;
@@ -220,11 +227,13 @@ function WindArrow({ bearing, strength, onChange }: {
     const force = Math.round(fraction * WIND_FORCE_MAX / WIND_FORCE_STEP) * WIND_FORCE_STEP;
     onChange(radius <= WIND_CENTER ? bearing : (Math.round(Math.atan2(z, x) * 180 / Math.PI) + 360) % 360, Number(force.toFixed(2)));
   }
-  return <button type="button" role="slider" className="wind-arrow" aria-label="Direction du vent dans la scène"
-    aria-valuemin={0} aria-valuemax={360} aria-valuenow={bearing} aria-valuetext={`${bearing} degrés, ${strength} m/s²`}
-    title="Tirez pour renforcer le vent, ramenez au centre pour le calmer · Page haut/bas pour la force"
+  return <div className="wind-dial"><button type="button" role="slider" className="wind-arrow"
+    aria-label={tilting ? 'Inclinaison du vent dans la scène' : 'Direction du vent dans la scène'}
+    aria-valuemin={tilting ? -90 : 0} aria-valuemax={tilting ? 90 : 360} aria-valuenow={tilting ? elevation : bearing} aria-valuetext={`${tilting ? elevation : bearing} degrés, ${strength} m/s²`}
+    title={tilting ? "Glissez vers le haut ou le bas pour incliner le vent" : "Tirez pour renforcer le vent, ramenez au centre pour le calmer · Page haut/bas pour la force"}
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return;
+      start.current = { y: event.clientY, angle: elevation };
       event.currentTarget.setPointerCapture(event.pointerId);
       aim(event);
     }}
@@ -242,11 +251,18 @@ function WindArrow({ bearing, strength, onChange }: {
       if (delta === undefined && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
       event.stopPropagation();
+      if (tilting) {
+        onTilt(delta === undefined ? (event.key === 'Home' ? -90 : 90) : Math.max(-90, Math.min(90, elevation + delta)));
+        return;
+      }
       onChange(delta === undefined ? (event.key === 'Home' ? 0 : 360) : (bearing + delta + 360) % 360);
     }}>
-    <span className="wind-axis-x" aria-hidden="true">+X</span><span className="wind-axis-z" aria-hidden="true">+Z</span>
-    <span className="wind-needle" aria-hidden="true" style={{ width: `calc(${reach * 50}% + ${WIND_CENTER * (1 - 2 * reach)}px)`, transform: `rotate(${bearing}deg)` }} />
-  </button>;
+    <span className="wind-axis-x" aria-hidden="true">{tilting ? '0°' : '+X'}</span><span className="wind-axis-z" aria-hidden="true">{tilting ? '−90°' : '+Z'}</span>
+    <span className="wind-needle" aria-hidden="true" style={{ width: tilting ? '32%' : `calc(${reach * 50}% + ${WIND_CENTER * (1 - 2 * reach)}px)`, transform: `rotate(${tilting ? -elevation : bearing}deg)` }} />
+  </button>
+    <button type="button" className="wind-tilt-toggle" aria-label="Incliner la flèche du vent" aria-pressed={tilting}
+      onClick={() => setTilting(!tilting)}>Incliner · {elevation}°</button>
+  </div>;
 }
 
 export function WindSettings({ mount, wind, gust, supportsGust, onApply, show, onShow, disabled }: {
@@ -276,20 +292,21 @@ export function WindSettings({ mount, wind, gust, supportsGust, onApply, show, o
     if (force !== undefined) next.strength = force;
     const bearing = next.bearing / degrees;
     const elevation = next.elevation / degrees;
-    const vector = (magnitude: number): [number, number, number] => [
-      magnitude * Math.cos(elevation) * Math.cos(bearing), magnitude * Math.sin(elevation),
-      magnitude * Math.cos(elevation) * Math.sin(bearing),
+    const vector = (magnitude: number, heading = bearing): [number, number, number] => [
+      magnitude * Math.cos(elevation) * Math.cos(heading), magnitude * Math.sin(elevation),
+      magnitude * Math.cos(elevation) * Math.sin(heading),
     ];
     const rotate = ([x, y, z]: readonly number[]): [number, number, number] => {
       const radius = Math.hypot(x, z);
       return [radius * Math.cos(bearing), y, radius * Math.sin(bearing)];
     };
-    const steady = name === 'bearing' && strength > 0 ? rotate(wind) : vector(next.strength);
+    const tilt = ([x, y, z]: readonly number[]) => vector(Math.hypot(x, y, z), x || z ? Math.atan2(z, x) : bearing);
+    const steady = name === 'elevation' ? tilt(wind) : name === 'bearing' && strength > 0 ? rotate(wind) : vector(next.strength);
     if (force !== undefined && strength > 0) {
       for (let axis = 0; axis < 3; axis++) steady[axis] = steady[axis] / strength * force;
     }
     if (steady.some(component => Math.abs(component) > 50)) return;
-    const peak = name === 'bearing' && gust ? rotate(gust.peak) : vector(next.intensity);
+    const peak = name === 'elevation' && gust ? tilt(gust.peak) : name === 'bearing' && gust ? rotate(gust.peak) : vector(next.intensity);
     const updatedGust = supportsGust && next.intensity > 0 ? { frequency: next.frequency, peak,
       spread: next.spread, variation: next.variation, durationVariation: next.durationVariation, gapVariation: next.gapVariation } : undefined;
     onApply(steady, updatedGust);
@@ -304,7 +321,7 @@ export function WindSettings({ mount, wind, gust, supportsGust, onApply, show, o
     </div>;
   }
   return <div className="wind-settings">
-    {mount && show && !disabled && createPortal(<WindArrow bearing={values.bearing} strength={values.strength} onChange={(angle, force) => change('bearing', angle, force)} />, mount)}
+    {mount && show && !disabled && createPortal(<WindArrow bearing={values.bearing} strength={values.strength} elevation={values.elevation} onTilt={angle => change('elevation', angle)} onChange={(angle, force) => change('bearing', angle, force)} />, mount)}
       <fieldset disabled={disabled}>
         {slider('bearing', 'Direction', '°', 0, 360, 1)}
         <small>0° vers +X · 90° vers +Z</small>

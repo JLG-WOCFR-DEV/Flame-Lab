@@ -25,7 +25,8 @@ import { HAZE_AIR_REFRACTIVITY, HAZE_AMBIENT, HAZE_CONTACT_CELLS, HAZE_EDGE_BAND
   hazeBoxSpan, hazeContactWeight, hazeDepthGuard, hazeEdgeFade, hazeGridSampler, hazeIndex, hazeLookup, hazeMarch, hazeOffset, hazePixels } from '../src/core/render/heatHaze.ts';
 import { HEAT_HAZE_PASS_NAME, HeatHazeField } from '../src/core/render/HeatHazeField.ts';
 import { ACTIVE_SHARE, compareHaze, hazeRays } from './refonte/c126-heat-haze-verdict.mjs';
-import { compareField as compareDecorField } from './refonte/c125-decor-light-verdict.mjs';
+import { LUT_FILTER_STEP, blackbodyLutSample, compareField as compareDecorField, decorEmissionStored } from './refonte/c125-decor-light-verdict.mjs';
+import { generateBlackbodyLut } from '../src/shared/blackbody.ts';
 import { SCENE_PARAMETER_LIMITS } from '../src/core/persistence/sceneDocument.ts';
 import { BLUE_VISIBILITY_EPSILON, SOOT_VISIBILITY_EPSILON, OCCUPANCY_BLOCK,
   buildOccupancy, cellVisible, dilateOccupancy, cellExitDistance, maxCoarseCrossings,
@@ -1409,7 +1410,6 @@ test('C126 parity verdict: corrupted readbacks fail (zeroed field, shrunk mask, 
   refused(compareHaze(corrupt(readback, (copy) => { copy.heat.values.fill(0); copy.field.values.fill(0); })), /aucune déviation dans le miroir/);
 });
 
-test('C126 parity verdict: a haze of a few dozen pixels cannot hide behind the size of the image', () => {
 test('C126 parity verdict: the raw depth moment and the bench cosine are judged everywhere, not only where the weight is large', () => {
   const readback = hazeReadback(), pixels = readback.field.size[0] * readback.field.size[1];
   const weightMax = readback.field.values.reduce((max, value, i) => (i % 4 === 3 ? Math.max(max, value) : max), 0);
@@ -1449,6 +1449,7 @@ test('C126 parity verdict: the scene distance, taken from the pass, is bounded w
   refused(compareHaze(corrupt(readback, (copy) => { delete copy.scene; })), /la distance de scène ne peut pas être bornée/);
 });
 
+test('C126 parity verdict: a haze of a few dozen pixels cannot hide behind the size of the image', () => {
   // A thin plume: its haze covers under 3 % of the image.
   const readback = hazeReadback({ plumeWidth: 0.2, size: [160, 112] });
   const result = compareHaze(readback), pixels = readback.field.size[0] * readback.field.size[1];
@@ -1472,49 +1473,112 @@ test('C126 parity verdict: the scene distance, taken from the pass, is bounded w
 // C125 — verdict of the decor light field's parity check (scripts/refonte/c125-decor-light-verdict.mjs),
 // hardened at the C126 review: the same mirror-built readback and corrupted copies, on CPU.
 
-/** The seven textures of a small field, built by the mirrors and rounded to half floats: two fires, a wall between them. */
-function decorReadback() {
-  const cellDims = [8, 8, 8], block = 4, cellSize = 0.02, n = DECOR_LIGHT_CLUSTER, clusterDims = decorClusterDims(cellDims), cells = 512, r = Math.f16round;
-  const emission = new Array(cells * 3).fill(0), cover = new Array(cells).fill(0);
-  const at = (x, y, z) => (z * 8 + y) * 8 + x;
-  for (const [x, y, z, rgb] of [[1, 1, 1, [9, 4, 1]], [2, 1, 1, [6, 3, 0.5]], [6, 6, 6, [3, 1.5, 0.25]], [5, 6, 6, [1, 0.5, 0.1]]]) rgb.forEach((v, a) => { emission[at(x, y, z) * 3 + a] = r(v); });
-  for (let z = 0; z < 8; z += 1) for (let y = 0; y < 6; y += 1) cover[at(4, y, z)] = 0.5;
-  const emissionAt = (x, y, z) => (x < 8 && y < 8 && z < 8 ? [0, 1, 2].map((a) => emission[at(x, y, z) * 3 + a]) : null);
-  const solid = (x, y, z) => cover[at(x, y, z)];
+/**
+ * Everything downstream of the emission, rebuilt by the mirrors from `readback.emission` and `readback.cover`
+ * and rounded to half floats: clusters, list, visibility, gather. `recolour` edits the stored clusters first.
+ */
+function decorDownstream(readback, recolour = () => {}) {
+  const { cellDims, block, cellSize } = readback, n = DECOR_LIGHT_CLUSTER, clusterDims = decorClusterDims(cellDims), r = Math.f16round;
+  const [e0, e1, e2] = cellDims, cells = e0 * e1 * e2, at = (x, y, z) => (z * e1 + y) * e0 + x;
+  const emissionAt = (x, y, z) => (x < e0 && y < e1 && z < e2 ? [0, 1, 2].map((a) => readback.emission[at(x, y, z) * 3 + a]) : null);
+  const solid = (x, y, z) => readback.cover[at(x, y, z)];
   const count = clusterDims[0] * clusterDims[1] * clusterDims[2];
   const origin = (index) => [index % clusterDims[0], Math.floor(index / clusterDims[0]) % clusterDims[1], Math.floor(index / (clusterDims[0] * clusterDims[1]))];
-  const power = [], centre = [], stored = [];
+  const stored = [];
   for (let index = 0; index < count; index += 1) {
     const o = origin(index), c = decorCluster((x, y, z) => emissionAt(o[0] * n + x, o[1] * n + y, o[2] * n + z));
-    const kept = { rgb: c.rgb.map(r), luma: r(c.luma), centre: c.centre.map(r) };
-    stored.push(kept); power.push(...kept.rgb, kept.luma); centre.push(...kept.centre);
+    stored.push({ rgb: c.rgb.map(r), luma: r(c.luma), centre: c.centre.map(r) });
   }
+  recolour(stored);
   const listed = decorLightList(count, (index) => stored[index]);
   const list = new Array(DECOR_LIGHT_LIST + 1).fill(0); list[0] = listed.length; listed.forEach((index, slot) => { list[1 + slot] = index; });
   const visibility = new Array(cells * DECOR_LIGHT_LIST).fill(0), irradiance = [], direction = [];
   listed.forEach((index, slot) => {
     const o = origin(index), to = o.map((v, a) => (v + stored[index].centre[a]) * n);
-    for (let z = 0; z < 8; z += 1) for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) {
-      visibility[((z + slot * 8) * 8 + y) * 8 + x] = r(decorVisibility(solid, [x + 0.5, y + 0.5, z + 0.5], to, cellDims, block));
+    for (let z = 0; z < e2; z += 1) for (let y = 0; y < e1; y += 1) for (let x = 0; x < e0; x += 1) {
+      visibility[((z + slot * e2) * e1 + y) * e0 + x] = r(decorVisibility(solid, [x + 0.5, y + 0.5, z + 0.5], to, cellDims, block));
     }
   });
-  for (let z = 0; z < 8; z += 1) for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) {
+  for (let z = 0; z < e2; z += 1) for (let y = 0; y < e1; y += 1) for (let x = 0; x < e0; x += 1) {
     const g = decorGather([x, y, z], cellDims, block, cellSize, (index) => stored[index], solid, listed);
     irradiance.push(...g.fluence.map(r), r(g.distance)); direction.push(...g.direction.map(r));
   }
-  return { block, cellDims, clusterDims, cellSize, emission, cover, power, centre, list, visibility, irradiance, direction };
+  Object.assign(readback, { clusterDims, power: stored.flatMap((c) => [...c.rgb, c.luma]), centre: stored.flatMap((c) => c.centre), list, visibility, irradiance, direction });
+  return readback;
+}
+
+/**
+ * What the light-field parity campaign reads back, built on CPU from solver fields: two fires of different
+ * heat (a deep red one, a yellow one), smoke over the first, a faint ember, a wall between the fires. Half floats throughout.
+ */
+function decorReadback() {
+  const cellDims = [8, 8, 8], block = 4, cellSize = 0.02, dims = [32, 32, 32], r = Math.f16round, fineCells = 32 ** 3;
+  const heat = new Array(fineCells).fill(0), soot = new Array(fineCells).fill(0), solid = new Array(fineCells).fill(0);
+  const fine = (x, y, z) => (z * 32 + y) * 32 + x;
+  const blob = ([cx, cy, cz], radius, peak, smoke) => {
+    for (let z = 0; z < 32; z += 1) for (let y = 0; y < 32; y += 1) for (let x = 0; x < 32; x += 1) {
+      const d2 = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 + (z + 0.5 - cz) ** 2, w = Math.exp(-d2 / (2 * radius * radius));
+      heat[fine(x, y, z)] = r(Math.max(heat[fine(x, y, z)], peak * w)); soot[fine(x, y, z)] = r(soot[fine(x, y, z)] + smoke * w);
+    }
+  };
+  blob([7, 6, 6], 3, 1.1, 0.6); blob([25, 26, 25], 2.5, 2.4, 0.05);
+  // A third, barely glowing: a cluster under 1e-3 of luminance, the level the first verdicts stopped at.
+  blob([24, 6, 8], 1.2, 0.85, 0);
+  // A wall one fine cell thick at x = 16, open above y = 24.
+  for (let z = 0; z < 32; z += 1) for (let y = 0; y < 24; y += 1) solid[fine(16, y, z)] = 1;
+  const params = { ...DEFAULT_RENDER };
+  const emission = [], cover = [];
+  for (let z = 0; z < 8; z += 1) for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) {
+    const cells = [];
+    for (let k = 0; k < 4; k += 1) for (let j = 0; j < 4; j += 1) for (let i = 0; i < 4; i += 1) { const at = fine(x * 4 + i, y * 4 + j, z * 4 + k); cells.push({ heat: heat[at], soot: soot[at], solid: solid[at] }); }
+    const cell = decorEmissionStored(cells, block * cellSize, params);
+    emission.push(...cell.rgb.map(r)); cover.push(r(cell.solid));
+  }
+  return decorDownstream({ block, cellDims, cellSize, fine: { dims, heat, soot, solid }, params, emission, cover });
 }
 
 test('C125 parity verdict: a mirror-built field passes; direction, distance and every texture\'s finiteness are part of it', () => {
   const readback = decorReadback(), result = compareDecorField(readback);
   assert.deepEqual(result.failures, []); assert.equal(result.pass, true);
-  assert.equal(result.list.listed, 2); assert.equal(result.list.same, true);
-  assert.equal(result.visibility.pairs, 1024);
+  assert.ok(result.list.listed >= 2 && result.list.same === true, `${result.list.listed} lights`);
+  assert.equal(result.visibility.pairs, 512 * result.list.listed);
   assert.ok(result.visibility.hidden > 50 && result.visibility.lit > 500 && result.visibility.differing === 0);
-  assert.ok(result.gather.lit === 512 && result.gather.fluenceOver1Percent === 0 && result.gather.directionOver === 0 && result.gather.distanceOver === 0);
+  // The emission kernel is part of the check: every emitting cell against the mirror fed with the solver's fields,
+  // and the three colour components of every cluster, bright or faint.
+  assert.ok(result.emission.emitting > 20 && result.emission.differing === 0 && result.emission.coverDiffering === 0, JSON.stringify(result.emission));
+  assert.ok(result.clusters.differing === 0 && result.clusters.bright >= 2 && result.clusters.colourWorstRelative < 2e-3);
+  assert.ok(result.gather.lit === 512 && result.gather.fluenceDiffering === 0 && result.gather.directionOver === 0 && result.gather.distanceOver === 0);
+  assert.ok(result.gather.fluenceWorstRelative < 2e-3, `${result.gather.fluenceWorstRelative}`);
   // Half-float storage: direction within 2⁻¹⁰, distance within 2 · 2⁻¹⁰ relative.
   assert.ok(result.gather.directionWorst < 1e-3 && result.gather.distanceWorstRelative < 2e-3, `${result.gather.directionWorst} ${result.gather.distanceWorstRelative}`);
-  assert.ok(Object.values(result.finiteBy).every(Boolean) && Object.keys(result.finiteBy).length === 8);
+  assert.ok(Object.values(result.finiteBy).every(Boolean) && Object.keys(result.finiteBy).length === 11);
+});
+
+test('C125 emission mirror as stored: the scale of decorEmissionCell, the colour of the table the kernel reads', () => {
+  // The table read at its texel centres returns its entries; between two, their mean; outside, the edge.
+  const lut = generateBlackbodyLut();
+  for (const index of [0, 1, 97, 255]) blackbodyLutSample((index + 0.5) / 256).forEach((value, a) => close(value, lut[index * 4 + a], 1e-12));
+  blackbodyLutSample(98 / 256).forEach((value, a) => close(value, (lut[97 * 4 + a] + lut[98 * 4 + a]) / 2, 1e-12));
+  assert.deepEqual(blackbodyLutSample(-1), blackbodyLutSample(0)); assert.deepEqual(blackbodyLutSample(2), blackbodyLutSample(1));
+  // Every read has a luminance of 1, like the blackbody itself: the luminance of a cell is its scale.
+  for (let k = 0; k <= 50; k += 1) close(decorLuma(blackbodyLutSample(k / 50)), 1, 1e-6);
+  const blockWorld = 0.08;
+  let worst = [0, 0, 0];
+  for (const heatValue of [0.6, 0.8, 1.1, 1.6, 2.4, 4]) for (const sootValue of [0, 0.3, 2]) {
+    const cells = [{ heat: heatValue, soot: sootValue, solid: 0 }, { heat: heatValue * 0.8, soot: sootValue, solid: 0.25 }, { heat: 0.2, soot: 1, solid: 1 }];
+    const exact = decorEmissionCell(cells, blockWorld, DEFAULT_RENDER), stored = decorEmissionStored(cells, blockWorld, DEFAULT_RENDER);
+    // Same solid cover, same luminance (the escape and the emission are those of the mirror of src)…
+    assert.equal(stored.solid, exact.solid);
+    close(decorLuma(stored.rgb), decorLuma(exact.rgb), 1e-6);
+    // …and a colour that differs only as the table differs from the blackbody: the table is read half a texel off
+    // (u · 256 − 0.5 where its entries sit at u · 255), 11 K at most.
+    const scale = decorLuma(exact.rgb);
+    worst = worst.map((value, a) => Math.max(value, Math.abs(stored.rgb[a] - exact.rgb[a]) / scale));
+  }
+  assert.ok(worst[0] < 0.035 && worst[1] < 0.01 && worst[2] < 0.002, `${worst}`);
+  // Nothing emits: both are black; the filter step of the table is small against any colour but the faintest blue.
+  assert.deepEqual(decorEmissionStored([{ heat: 0.1, soot: 3, solid: 0 }], blockWorld, DEFAULT_RENDER).rgb, [0, 0, 0]);
+  assert.ok(LUT_FILTER_STEP[0] < 3e-4 && LUT_FILTER_STEP[1] < 1e-4 && LUT_FILTER_STEP[2] < 3e-5 && LUT_FILTER_STEP.every((step) => step > 0));
 });
 
 test('C125 parity verdict: corrupted fields fail (non-finite inputs, wrong direction or distance, lost occlusion, short list)', () => {
@@ -1523,6 +1587,10 @@ test('C125 parity verdict: corrupted fields fail (non-finite inputs, wrong direc
   for (const [name, index] of [['emission', 3 * 300], ['cover', 7], ['power', 4 * 3 + 3], ['centre', 5], ['list', 20], ['visibility', cells * 5], ['irradiance', 9], ['direction', 4]]) {
     refused(compareDecorField(corrupt(readback, (copy) => { copy[name][index] = NaN; })), new RegExp(`valeurs non finies : .*${name}`));
   }
+  // …and in the solver fields the emission is recomputed from; without them, nothing can be judged.
+  for (const name of ['heat', 'soot', 'solid']) refused(compareDecorField(corrupt(readback, (copy) => { copy.fine[name][12345] = NaN; })), new RegExp(`valeurs non finies : .*${name}`));
+  refused(compareDecorField(corrupt(readback, (copy) => { delete copy.fine; })), /champs du solveur absents/);
+  refused(compareDecorField(corrupt(readback, (copy) => { delete copy.params; })), /champs du solveur absents/);
   // The direction of the light mirrored, its distance stretched by a twentieth: neither was judged before.
   refused(compareDecorField(corrupt(readback, (copy) => { copy.direction = copy.direction.map((v) => -v); })), /direction/);
   refused(compareDecorField(corrupt(readback, (copy) => { for (let i = 0; i < cells; i += 1) copy.irradiance[i * 4 + 3] *= 1.05; })), /distance/);
@@ -1532,5 +1600,38 @@ test('C125 parity verdict: corrupted fields fail (non-finite inputs, wrong direc
   refused(compareDecorField(corrupt(readback, (copy) => { copy.list[0] = 1; })), /liste des lumières/);
   refused(compareDecorField(corrupt(readback, (copy) => { copy.direction.length -= 3; })), /tailles incohérentes/);
   // A cluster the mirror finds dark, stored bright: it would enter the list of a wrong field.
-  refused(compareDecorField(corrupt(readback, (copy) => { copy.power[4 * 3 + 3] = 5; })), /amas sombres|liste des lumières/);
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.power[4 * 3 + 3] = 5; })), /amas en désaccord/);
+});
+
+test('C125 parity verdict: nothing stored is its own reference (cluster colours, faint clusters, emission, solid cover)', () => {
+  const readback = decorReadback();
+  const swap = (values, stride) => { for (let i = 0; i < values.length; i += stride) [values[i], values[i + 2]] = [values[i + 2], values[i]]; };
+  // Second review: red and blue exchanged at the output of the clusters, then the light received recomputed
+  // from those clusters. Luminance, centres, list, visibility and gather all agree with one another.
+  const recoloured = decorDownstream(structuredClone(readback), (clusters) => { for (const cluster of clusters) [cluster.rgb[0], cluster.rgb[2]] = [cluster.rgb[2], cluster.rgb[0]]; });
+  assert.ok(recoloured.irradiance[0] < recoloured.irradiance[2] && readback.irradiance[0] > readback.irradiance[2], 'the light received turned from orange to blue');
+  refused(compareDecorField(recoloured), /amas en désaccord/);
+  // The same one stage earlier: the emission itself recoloured, everything downstream rebuilt from it.
+  const emission = decorDownstream(corrupt(readback, (copy) => { swap(copy.emission, 3); }));
+  assert.deepEqual(compareDecorField(emission).clusters.differing, 0, 'the clusters agree with the recoloured emission');
+  refused(compareDecorField(emission), /émission : \d+ cellules en désaccord/);
+  // The emission dimmed by a tenth, or computed with another look (a higher heat floor): downstream consistent, refused.
+  refused(compareDecorField(decorDownstream(corrupt(readback, (copy) => { copy.emission = copy.emission.map((v) => Math.f16round(v * 0.9)); }))), /émission/);
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.params.heatFloor += 0.1; })), /émission/);
+  // The wall forgotten by the stored cover, the visibility and the gather rebuilt without it.
+  const open = decorDownstream(corrupt(readback, (copy) => { copy.cover.fill(0); }));
+  assert.deepEqual(compareDecorField(open).visibility.differing, 0);
+  refused(compareDecorField(open), /couverture solide/);
+  // A faint cluster (under the 1e-3 of luminance the first verdicts stopped at): its colour and its centre are judged too.
+  const count = readback.power.length / 4, faint = [];
+  for (let index = 0; index < count; index += 1) if (readback.power[index * 4 + 3] > 0 && readback.power[index * 4 + 3] < 1e-3) faint.push(index);
+  assert.ok(faint.length > 0, 'the fixture has faint clusters');
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.centre[faint[0] * 3] = Math.f16round(copy.centre[faint[0] * 3] > 0.5 ? 0.1 : 0.9); })), /amas en désaccord/);
+  // (Its red: the blue of so faint a deep red is under the resolution of a half float, where nothing can be told apart.)
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.power[faint[0] * 4] *= 1.5; })), /amas en désaccord/);
+  // The fluence off by 0.8 %: under the 1 % the first verdicts allowed, eight times what half floats explain.
+  refused(compareDecorField(corrupt(readback, (copy) => { for (let i = 0; i < copy.irradiance.length; i += 4) for (let a = 0; a < 3; a += 1) copy.irradiance[i + a] *= 1.008; })), /fluence/);
+  // The list stored with a fractional count or index: it is compared as stored, not rounded.
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.list[0] += 0.25; })), /liste des lumières/);
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.list[1] += 0.25; })), /liste des lumières/);
 });

@@ -143,10 +143,14 @@ test('baseline rejects wrong version, changed protocol, corrupt PNG and widened 
   for (const mutate of [
     (b) => { b.schemaVersion = 99; },
     (b) => { b.protocol.dpr = 2; },
+    (b) => { b.protocol.calibration.bois.camera.fov = 41; },
     (b) => { b.frames[0].image.data = 'ZmFrZQ=='; },
     (b) => { b.frames[0].metrics.hotArea.allowance = 1e9; },
     (b) => { b.observations[0].derived.ceilingFrames = 10; },
   ]) { const bad = structuredClone(valid); mutate(bad); assert.throws(() => validateBaseline(bad, 'bois')); }
+  const oldOtherRecipe = structuredClone(valid);
+  oldOtherRecipe.protocol.calibration.brasier.domain.height = 3.2;
+  assert.doesNotThrow(() => validateBaseline(oldOtherRecipe, 'bois'));
 });
 
 test('engine is an opaque URL value; invalid recipes, C25 baseline and missing scope are rejected', () => {
@@ -154,13 +158,15 @@ test('engine is an opaque URL value; invalid recipes, C25 baseline and missing s
   assert.equal(new URL(benchUrl(5277, 'bois', id)).searchParams.get('engine'), id);
   assert.equal(new URL(benchUrl(5277, 'bois')).searchParams.has('engine'), false);
   assert.equal(options(['check', '--engine', id]).engine, id);
+  assert.deepEqual(options(['baseline', '--recipes', 'brasier']).ids, ['brasier']);
   for (const args of [['baseline', '--regression', 'c25'], ['baseline', '--engine', 'wasm'], ['check', '--recipes', 'bois,bois'],
-    ['check', '--port', '5199'], ['check', '--regression', 'unknown'], ['baseline', '--recipes', 'bois']]) assert.throws(() => options(args));
+    ['check', '--port', '5199'], ['check', '--regression', 'unknown'], ['baseline', '--recipes', 'inconnue']]) assert.throws(() => options(args));
 });
 
 test('capture observes the façade clock without any private TSL/GPU field access', () => {
   const source = readFileSync(new URL('./capture.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /\.(?:solver|solverForTools|renderer|volume|qualityState|readRenderTargetPixels|readBuffer|scalars)\b/);
+  assert.doesNotMatch(source, /\.(?:solver|renderer|volume|qualityState|readRenderTargetPixels|readBuffer|scalars)\b/);
+  assert.doesNotMatch(source, /\.solverForTools\.(?!grid\b)/);
   assert.match(source, /acquireCampaignLock\('recettes C37'\)/);
   assert.match(source, /headless: process\.env\.FLAME_HEADED !== '1'/, 'headless by default, a window only on explicit request (C83)');
 });

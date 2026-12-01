@@ -26,7 +26,6 @@ export function options(args) {
   assert.ok(ids.length > 0 && new Set(ids).size === ids.length && ids.every((id) => IDS.includes(id)), 'Recettes absentes, dupliquées ou inconnues.');
   if (values.regression) assert.deepEqual(ids, ['bois'], 'La surcharge C25 concerne uniquement Bois.');
   if (mode === 'baseline') {
-    assert.deepEqual(ids, IDS, 'Les six recettes sont requises.');
     assert.equal(values.engine, undefined, 'Références TSL uniquement.');
     assert.equal(values.regression, undefined, 'Une régression ne peut pas devenir référence.');
   }
@@ -42,12 +41,12 @@ export function options(args) {
 async function main() {
   const opts = options(process.argv.slice(2));
   if (opts.help) {
-    console.log(`npm run recipes:baseline -- [--out artifacts/refonte/C37/<nouveau-dossier>]
+    console.log(`npm run recipes:baseline -- [--recipes brasier] [--out artifacts/refonte/C37/<nouveau-dossier>]
 npm run recipes:check -- [--parity --engine wasm | --engine <id>] [--recipes bois,torche] [--regression c25] [--out <nouveau-dossier>]
 Les deux commandes : --port 5277 ; --from <capture-complète> pour analyse hors GPU.
 npm run recipes:check -- --self-test : tests CPU de l'oracle, sans serveur.
 node scripts/recipes/run.mjs capture : captures de calibration uniquement (aucun verdict).
-Baseline = 3 passages × 6 recettes ; check = 1 passage. Serveur Portly arrêté en finally.
+Baseline = 3 passages par recette sélectionnée ; check = 1 passage. Serveur Portly arrêté en finally.
 Le contrôle C25 doit ÉCHOUER (code 1) ; le rapport doit signaler croissance tardive et plafond.
 Hors verdict (C75) : node scripts/recipes/look.mjs <spec.json> --out <dossier> rend des variantes de rendu
 sur un même champ figé (images, coût GPU par passe, séquences) ; node scripts/recipes/sheet.mjs en fait une

@@ -7,7 +7,8 @@ import os from 'node:os';
 import { chromium } from 'playwright';
 import { acquireCampaignLock } from '../refonte/flame-server-guard.mjs';
 import { tolerateLockProbes } from './lock.mjs';
-import { METHOD, TIMES, VIEWPORT, QUALITY, ENSEMBLE_QUALITY, RECIPES, C25, HIDE_UI, benchUrl } from './config.mjs';
+import { METHOD, TIMES, VIEWPORT, FRAMING_OFFSET, QUALITY, ENSEMBLE_QUALITY, RECIPES, C25, HIDE_UI, benchUrl } from './config.mjs';
+import { assertGridCalibration, gridGeometry } from './geometry.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -55,7 +56,10 @@ const SERVER_COMMAND = LOT === basename(ROOT) ? 'node scripts/recipes/serve.mjs'
 // C125: tracked files AND new files not yet committed (never the ignored ones). The first C125
 // references were captured before its three new source files were committed: their list of
 // fingerprints did not hold them.
-export const SOURCE_PATHS = ['src', 'crates/flame-core', 'crates/flame-wasm', 'scripts/recipes', 'core.html', 'vite.config.ts', 'package-lock.json'];
+export const SOURCE_PATHS = ['src', 'public', 'crates/flame-core', 'crates/flame-wasm', 'scripts/recipes',
+  'scripts/refonte/first-pixel-analysis.mjs', 'scripts/refonte/flame-server-guard.mjs',
+  'scripts/build-provenance', 'scripts/rust/wasm-plugin.mjs', 'scripts/rust/paths.mjs',
+  'core.html', 'vite.config.ts', 'package.json', 'package-lock.json'];
 export const sourceFilesCommand = () => ['ls-files', '--cached', '--others', '--exclude-standard', ...SOURCE_PATHS];
 async function sourceHashes() {
   const files = [...new Set(command('git', sourceFilesCommand()).split('\n').filter(Boolean))].sort();
@@ -65,12 +69,12 @@ async function sourceHashes() {
 // Injected only in a dedicated browser context. All control uses the exposed
 // façade; observations use onMetrics.simulationTime and DOM screenshots only.
 // No solver, TSL field, renderer, GPU buffer/texture or readback access here.
-export async function installClock({ camera, overrides, stepsPerFrame = 1 }) {
+export async function installClock({ camera, framingOffset = 0, overrides, stepsPerFrame = 1 }) {
   const core = window.__FLAME_CORE__;
   core.stop();
   core.setPaused(true);
   core.setCameraPose(camera);
-  core.setFramingOffset(0);
+  core.setFramingOffset(framingOffset);
   if (overrides) core.applyOverrides(overrides);
   const raf = window.requestAnimationFrame.bind(window);
   let syntheticMs = 0, active = false, target = 0, frameSteps = 1, resolveStop, rejectStop;
@@ -161,7 +165,7 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
     }
   }
   const report = { method: METHOD, startedAt: new Date().toISOString(),
-    viewport: VIEWPORT, dpr: 1, quality, engineQuery: engine ?? null, regression,
+    viewport: VIEWPORT, dpr: 1, framingOffset: FRAMING_OFFSET, quality, engineQuery: engine ?? null, regression,
     injectedOverrides: regression ? C25 : null, ensemble,
     times, ids, rounds, calibration: RECIPES,
     host: { platform: os.platform(), release: os.release(), cpu: os.cpus()[0].model }, runs: [], errors: [] };
@@ -175,6 +179,7 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
   };
   process.on('SIGINT', interrupted); process.on('SIGTERM', interrupted);
   try {
+    report.uptimeBefore = command('uptime', []);
     report.commit = command('git', ['rev-parse', 'HEAD']);
     report.sourceBefore = await sourceHashes();
     const initial = status();
@@ -203,6 +208,13 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
     browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADED !== '1', // C83: no window unless FLAME_HEADED=1 is asked
       args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
     report.browser = browser.version(); report.headless = process.env.FLAME_HEADED !== '1';
+    const cdp = await browser.newBrowserCDPSession();
+    const { gpu } = await cdp.send('SystemInfo.getInfo');
+    await cdp.detach();
+    report.gpu = { devices: gpu.devices, renderer: gpu.auxAttributes?.glRenderer, webgpu: gpu.featureStatus?.webgpu };
+    assert.ok(report.gpu.devices[0]?.deviceString &&
+      !/swiftshader|software renderer|llvmpipe/i.test(report.gpu.devices[0].deviceString),
+    'GPU matériel requis.');
     for (let round = 1; round <= rounds; round++) for (const id of ids) {
       assert.equal(report.errors.length, 0, 'Campagne interrompue.');
       const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
@@ -228,7 +240,19 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
         assert.equal(run.conditions.engine, run.engine, 'La trace doit identifier la même instance.');
         assert.equal(run.conditions.freeze, true); assert.equal(run.conditions.gpuRequested, false);
         assert.deepEqual(run.conditions.viewport, [1280, 900, 1]); assert.equal(run.conditions.visibility, 'visible');
-        await page.evaluate(installClock, { camera: RECIPES[id].camera, overrides, stepsPerFrame: quality.maxSubsteps });
+        await page.evaluate(installClock, { camera: RECIPES[id].camera, framingOffset: FRAMING_OFFSET,
+          overrides, stepsPerFrame: quality.maxSubsteps });
+        const geometry = await page.evaluate(() => {
+          const core = window.__FLAME_CORE__;
+          return { grid: core.solverForTools.grid, camera: core.getCameraPose(), profile: core.renderProfile };
+        });
+        run.grid = gridGeometry(geometry.grid);
+        run.camera = geometry.camera;
+        run.profile = geometry.profile;
+        if (run.engine === 'tsl') {
+          assert.equal(geometry.profile, 'balanced');
+          assertGridCalibration(id, run.grid);
+        }
         const snapshot = async (time, metadata) => {
           const file = `${directory}/${String(time).replace('.', '_')}s.png`;
           const bytes = await page.screenshot({ path: join(out, file), animations: 'allow' });
@@ -270,6 +294,8 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
       report.sourceAfter = await sourceHashes();
       report.sourceUnchanged = JSON.stringify(report.sourceBefore) === JSON.stringify(report.sourceAfter);
     } catch (error) { report.errors.push(`Empreintes finales : ${error.message}`); }
+    try { report.uptimeAfter = command('uptime', []); }
+    catch (error) { report.errors.push(`Charge finale : ${error.message}`); }
     report.complete = !report.errors.length && report.sourceUnchanged && report.serverAfter?.state === 'stopped'
       && report.runs.length === ids.length * rounds && report.runs.every((r) => r.frames.length === times.length && !r.errors.length);
     report.finishedAt = new Date().toISOString();

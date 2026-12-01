@@ -44,6 +44,8 @@ export const SCENES = {
       { name: 'rafale', label: 'sous rafale (4 m/s² vers la droite)', steps: 150, flow: { wind: [4, 0, 0] } },
       { name: 'accalmie', steps: 240, flow: { wind: [0, 0, 0] }, capture: false },
       { name: 'arrosage', label: 'sous arrosage (0,5 s)', steps: 30, tool: { ...WATER, cameraForward: [-0.6, -0.1, -0.79] } },
+      // The same watering held: the fire goes out, and the haze with the heat that is left.
+      { name: 'eteint', label: 'après 3 s d’arrosage', steps: 150, tool: { ...WATER, cameraForward: [-0.6, -0.1, -0.79] } },
     ],
   },
   brasier: {
@@ -62,6 +64,7 @@ export const SCENES = {
       { name: 'rafale', label: 'sous rafale (2 m/s² vers la droite)', steps: 120, flow: { wind: [2, 0, 0] } },
       { name: 'accalmie', steps: 240, flow: { wind: [0, 0, 0] }, capture: false },
       { name: 'arrosage', label: 'sous arrosage (0,5 s)', steps: 30, tool: { ...WATER, cameraForward: [-0.2, -0.2, -0.96] } },
+      { name: 'eteint', label: 'après 3 s d’arrosage', steps: 150, tool: { ...WATER, cameraForward: [-0.2, -0.2, -0.96] } },
     ],
   },
   bougie: {

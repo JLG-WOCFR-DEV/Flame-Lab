@@ -9,12 +9,15 @@ import { useDesktopCommands } from './useDesktopCommands.ts';
 import { useClipRecording } from './useClipRecording.ts';
 import type { HistoryView } from './sceneHistory.ts';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo }: {
+import { SpectacleButton, type SpectacleAction } from './SpectacleButton.tsx';
+
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
   canRecoverDraft: boolean; onRecoverDraft: () => void;
   paused: boolean; onTogglePause: () => void;
   history: HistoryView; onUndo: () => void; onRedo: () => void;
+  spectacle?: SpectacleAction;
 }) {
   const [message, setMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
@@ -118,6 +121,7 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
   const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
   return <aside className="scene-actions" aria-label="Actions de la scène">
+    <SpectacleButton action={spectacle} disabled={!canCapture} className="action-spectacle surface" />
     <div className="action-bar surface" role="group" aria-label="Lecture et actions de scène">
       <button type="button" disabled={!ready} className="playback-toggle" aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}><span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>{paused ? 'Lecture' : 'Pause'}</button>
       <HistoryButton kind="undo" ready={ready} enabled={history.canUndo} label={history.undoLabel} onClick={onUndo} />

@@ -146,6 +146,7 @@ if (process.argv.includes('--browser')) {
         // C123: leaving a decor only refocuses the undo history.
         settingsHistory: createSceneHistory(), sceneSlotKey, slotRevision, setHistoryNotice() {},
         simplePreviewRef: { current: null },
+        stopSpectacle() {},
         validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
         serializeSceneDocument: (document) => serializeSceneDocument(structuredClone(document)),
         documentRef: { current: expected }, studioSceneRef: { current: scene },

@@ -437,12 +437,11 @@ function WindArrow({
   </div>;
 }
 
-export function WindSettings({ mount, core, gust, orientation, supportsGust, onApply, show, onShow, disabled }: {
+export function WindSettings({ mount, core, wind, gust, orientation, supportsGust, onApply, show, onShow, disabled }: {
   mount: HTMLDivElement | null; gust?: WindGust; orientation?: WindOrientation; supportsGust: boolean;
-  core: FlameEngine; onApply: (wind: WindGust['peak'], gust?: WindGust, orientation?: WindOrientation) => void;
+  core: FlameEngine; wind: WindGust['peak']; onApply: (wind: WindGust['peak'], gust?: WindGust, orientation?: WindOrientation) => void;
   show: boolean; onShow: (value: boolean) => void; disabled: boolean;
 }) {
-  const wind = core.flow.wind;
   const strength = Math.hypot(...wind);
   const intensity = gust ? Math.hypot(...gust.peak) : 0;
   const signature = JSON.stringify([wind, gust, orientation]);

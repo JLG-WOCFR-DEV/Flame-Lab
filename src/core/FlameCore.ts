@@ -54,7 +54,7 @@ function profileQualityBounds(profile: RenderProfileId): QualityBounds | undefin
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
 
-import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, ToolAim } from './engine/FlameEngine.ts';
+import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, SimulationPlayback, ToolAim } from './engine/FlameEngine.ts';
 export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
 
 /** C55: authored visual meshes for capsule props (Blender, scripts/props). Resolved at call
@@ -145,6 +145,8 @@ export class FlameCore implements FlameEngine {
   };
   private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
+  private sessionBrushes: readonly FlameBrush[] = NO_BRUSHES;
+  private playback: SimulationPlayback | null = null;
   private toolInput: ToolAim | null = null;
   private running = false;
   /** C79: an export owns the clock; `resume` is whether the loop runs again afterwards. */
@@ -279,6 +281,7 @@ export class FlameCore implements FlameEngine {
   /** Device loss: stop, cancel a running export (a hidden tab would never tick again), remember it. */
   private handleDeviceLost(message: string, notify?: (message: string) => void): void {
     this.deviceLost = true;
+    this.playback?.stop();
     this.stop();
     this.cancelExport('Planche annulée : le GPU a été perdu.');
     notify?.(message);
@@ -372,6 +375,7 @@ export class FlameCore implements FlameEngine {
 
   dispose(): void {
     if (this.disposed) return;
+    this.playback?.stop();
     this.stop();
     this.cancelExport('Planche annulée : le studio se ferme.');
     this.disposed = true;
@@ -545,6 +549,7 @@ export class FlameCore implements FlameEngine {
   }
 
   resetSimulation(): void {
+    this.playback?.stop();
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
@@ -749,9 +754,27 @@ export class FlameCore implements FlameEngine {
     this.toolInput = input ? { ...input, point: [...input.point], cameraForward: [...input.cameraForward] } : null;
   }
 
+  setSimulationPlayback(playback: SimulationPlayback | null): void {
+    if (playback === this.playback) return;
+    this.playback = playback;
+    if (playback) {
+      // Discard any manual release tail or one-shot still buffered at takeover. A tool the
+      // user still holds keeps its input: it starts again, as a new press, after the show.
+      this.toolSession = createToolSession();
+    }
+    if (this.sessionBrushes.length === 0) return;
+    const previous = this.sessionBrushes;
+    this.sessionBrushes = NO_BRUSHES;
+    const keep = (brush: FlameBrush) => !previous.includes(brush);
+    this.toolBrushes = this.toolBrushes.filter(keep);
+    this.stepBrushes.splice(0, this.stepBrushes.length, ...this.stepBrushes.filter(keep));
+    this.solver.setBrushes(this.stepBrushes);
+  }
+
   /** Transient brushes from tools (lance-flammes, eau, souffle…), replaced as a set. */
   setToolBrushes(brushes: readonly FlameBrush[]): void {
     const room = MAX_BRUSHES - this.preset.brushes.length;
+    this.sessionBrushes = NO_BRUSHES;
     this.toolBrushes = brushes.slice(0, Math.max(0, room));
     this.syncBrushes();
   }
@@ -849,6 +872,7 @@ export class FlameCore implements FlameEngine {
     const showSession = preset.show
       ? createShowSession(preset.show, showDomain(grid.worldSize), MAX_BRUSHES - preset.brushes.length, SIMULATION_DT)
       : null;
+    this.playback?.stop();
     this.cancelExport('Planche annulée : la scène a changé.');
     this.warmupPromise = undefined;
     this.volume?.dispose();
@@ -922,6 +946,7 @@ export class FlameCore implements FlameEngine {
     this.applyQuality();
     this.toolBrushes = [];
     this.toolSession = createToolSession();
+    this.sessionBrushes = NO_BRUSHES;
     this.showSession = showSession;
     this.showStep = 0;
     this.showSlots = preset.show ? scoreOccupancy(preset.show, SIMULATION_DT) : null;
@@ -969,10 +994,13 @@ export class FlameCore implements FlameEngine {
   }
 
   private advanceTools(dt: number): void {
-    const aim = this.toolInput;
+    const scriptedAim = this.playback?.sample(dt);
+    // The sample may end playback. Resume manual inputs on that same step.
+    const playback = this.playback;
+    const aim = playback ? scriptedAim : this.toolInput;
     const input = this.toolStepInput;
     input.tool = aim?.tool ?? 'none';
-    input.radiusScale = this.toolRadiusScales?.[input.tool];
+    input.radiusScale = playback ? undefined : this.toolRadiusScales?.[input.tool];
     input.active = aim?.active ?? false;
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
@@ -987,7 +1015,8 @@ export class FlameCore implements FlameEngine {
     // Remember the old count before the borrowed session buffer is overwritten:
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
-    const brushes = this.toolSession.updateReused(dt, input);
+    const brushes = (playback?.tools ?? this.toolSession).updateReused(dt, input);
+    this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
     if (!runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && previousCount === 0) return;

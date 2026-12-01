@@ -118,16 +118,20 @@ try {
       return Math.hypot(...effectiveWind.map((component, axis) => component - flow.wind[axis])) > 0.05;
     });
     await input('bearing').press('ArrowRight');
-    assert.deepEqual(await pressed(), [], 'direction retouchée au clavier');
+    assert.deepEqual(await pressed(), ['Tempête'], 'direction retouchée au clavier');
+    await input('elevation').press('ArrowUp');
+    assert.deepEqual(await pressed(), ['Tempête'], 'inclinaison retouchée au clavier');
     await button('Calme').focus();
     await page.keyboard.press('Tab');
     assert.ok(await button('Brise').evaluate(element => element === document.activeElement && element.matches(':focus-visible')));
     await page.keyboard.press('Space');
     assert.deepEqual(await pressed(), ['Brise']);
     assert.equal(Number(await input('bearing').inputValue()), 38);
-    assert.equal(Number(await input('elevation').inputValue()), 19);
+    assert.equal(Number(await input('elevation').inputValue()), 20);
     await input('strength').press('ArrowRight');
     assert.deepEqual(await pressed(), [], 'force retouchée au clavier');
+    await input('strength').press('ArrowLeft');
+    assert.deepEqual(await pressed(), ['Brise'], 'force ramenée à celle du profil');
     if (engine === 'approx' && recipe === 'brasier') {
       const bearing = 135;
       const elevation = 30;

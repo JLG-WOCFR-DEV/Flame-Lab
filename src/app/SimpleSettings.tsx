@@ -243,12 +243,12 @@ function windValuesFromOrientation({ bearing, elevation }: WindOrientation, stre
   };
 }
 
-function WindPresetButtons({ recipe, current, manual, supportsGust, onSelect }: {
-  recipe: FlameEngine['presetId']; current: WindPresetValues; manual?: boolean; supportsGust: boolean;
+function WindPresetButtons({ recipe, current, supportsGust, onSelect }: {
+  recipe: FlameEngine['presetId']; current: WindPresetValues; supportsGust: boolean;
   onSelect: (preset: WindPresetValues) => void;
 }) {
   const presets = windPresetsFor(getPreset(recipe));
-  const active = manual ? undefined : presets.find(preset => matchesWindPreset(preset, current, supportsGust))?.label;
+  const active = presets.find(preset => matchesWindPreset(preset, current, supportsGust))?.label;
   return <div className="wind-presets" role="group" aria-label="Préréglages de vent">
     {presets.map(({ label, ...preset }) => <button key={label} type="button" aria-pressed={active === label}
       onClick={() => { if (active !== label) onSelect(preset); }}>{label}</button>)}
@@ -447,7 +447,7 @@ export function WindSettings({ mount, core, gust, orientation, supportsGust, onA
   const intensity = gust ? Math.hypot(...gust.peak) : 0;
   const signature = JSON.stringify([wind, gust, orientation]);
   const [draft, setDraft] = useState<{
-    signature: string; values: WindValues; manual: boolean;
+    signature: string; values: WindValues;
   }>();
   const currentDraft = draft?.signature === signature ? draft : undefined;
   const stillOrientation = strength === 0 ? orientation : undefined;
@@ -457,12 +457,12 @@ export function WindSettings({ mount, core, gust, orientation, supportsGust, onA
   const currentOrientation = stillOrientation ?? windOrientationFromVector(direction);
   const values = currentDraft?.values ?? windValuesFromOrientation(currentOrientation, strength, intensity, gust);
 
-  function apply(next: WindValues, steady: WindGust['peak'], updatedGust: WindGust | undefined, angles: WindOrientation, manual: boolean) {
+  function apply(next: WindValues, steady: WindGust['peak'], updatedGust: WindGust | undefined, angles: WindOrientation) {
     const still = steady.every(component => component === 0);
     const wind: WindGust['peak'] = still ? [0, 0, 0] : steady;
     const orientation = still ? angles : undefined;
     onApply(wind, updatedGust, orientation);
-    setDraft({ signature: JSON.stringify([wind, updatedGust, orientation]), values: next, manual });
+    setDraft({ signature: JSON.stringify([wind, updatedGust, orientation]), values: next });
   }
 
   function change(name: keyof WindValues, value: number, force?: number) {
@@ -498,7 +498,7 @@ export function WindSettings({ mount, core, gust, orientation, supportsGust, onA
     const updatedGust = supportsGust && next.intensity > 0 ? { frequency: next.frequency, peak,
       spread: next.spread, variation: next.variation, durationVariation: next.durationVariation, gapVariation: next.gapVariation } : undefined;
     const orientation = name === 'bearing' || name === 'elevation' ? { ...currentOrientation, [name]: value } : currentOrientation;
-    apply(next, steady, updatedGust, orientation, true);
+    apply(next, steady, updatedGust, orientation);
   }
   function slider(name: keyof WindValues, label: string, unit: string, min: number, max: number, step: number) {
     return <div className="wind-slider">
@@ -521,10 +521,10 @@ export function WindSettings({ mount, core, gust, orientation, supportsGust, onA
       onTilt={angle => change('elevation', angle)} onChange={(angle, force) => change('bearing', angle, force)}
     />, mount)}
       <fieldset disabled={disabled}>
-        <WindPresetButtons recipe={core.presetId} current={{ ...values, strength, intensity }} manual={currentDraft?.manual}
+        <WindPresetButtons recipe={core.presetId} current={{ ...values, strength, intensity }}
           supportsGust={supportsGust} onSelect={preset => {
             const { wind, gust } = windPresetPatch(preset, direction, supportsGust);
-            apply({ ...values, ...preset }, wind, gust, currentOrientation, false);
+            apply({ ...values, ...preset }, wind, gust, currentOrientation);
           }} />
         {slider('bearing', 'Direction', '°', 0, 360, 1)}
         <small>0° vers +X · 90° vers +Z</small>

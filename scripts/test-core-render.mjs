@@ -1182,7 +1182,7 @@ test('C126 displaced lookup: nothing in front of the haze moves, and nothing in 
   assert.deepEqual(hazeLookup({ deviation: [0, 0], weight: 0, depthMoment: 0 }, 2, projection, uv, () => 4, contact), uv);
 });
 
-test('C126 the renderer builds the haze on first use, swaps one output node, and gives the output of before back at gain 0', () => {
+test('C126 the renderer builds the haze when its gain leaves 0, and releases it with the output of before when it returns to 0', () => {
   const calls = [];
   const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
     bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
@@ -1231,15 +1231,8 @@ test('C126 the renderer builds the haze on first use, swaps one output node, and
   // Back to 0: the very output node of before, so the image of before and no deviation pass in the graph.
   volume.setHeatHaze(0);
   assert.equal(volume.pipeline.outputNode, plain); assert.equal(volume.pipeline.needsUpdate, true); assert.equal(volume.heatHazeGain, 0);
-  // On again: the pass built the first time is reused.
-  volume.setHeatHaze(1);
-  assert.equal(volume.pipeline.outputNode, hazed); assert.equal(volume.heatHazeField, haze);
-  // Lifecycle: disposed with the renderer, once; nothing is built afterwards.
-  const disposed = [];
-  mesh.geometry.addEventListener('dispose', () => disposed.push('geometry'));
-  mesh.material.addEventListener('dispose', () => disposed.push('material'));
-  volume.dispose(); volume.dispose(); haze.dispose();
-  assert.deepEqual(disposed.sort(), ['geometry', 'material']);
+  assert.equal(volume.heatHazeField, null);
+  assert.deepEqual(released.sort(), ['geometry', 'material', 'target']);
   assert.equal(haze.scene.children.length, 0);
   volume.setHeatHaze(2);
   assert.equal(volume.heatHazeGain, 1, 'a disposed renderer ignores the call');
@@ -1252,6 +1245,38 @@ test('C126 an export never reads the haze: its graph is built from the resolved 
   assert.ok(!/haze/i.test(exportClass), 'VolumeExport holds no reference to the haze');
   const renderExport = source.slice(source.indexOf('renderExport(time'), source.indexOf('async readExport'));
   assert.ok(!/haze|pipeline\.render/i.test(renderExport), 'renderExport draws neither the haze nor the composition');
+  // Nothing more at 0, and a render without haze touches no haze state.
+  volume.pipeline.needsUpdate = false; volume.setHeatHaze(0); volume.render(1);
+  assert.deepEqual([volume.pipeline.needsUpdate, volume.heatHazeField, released.length], [false, null, 3]);
+  // On again: a new pass and a new composition, at the same size and name.
+  volume.setHeatHaze(1);
+  const second = volume.heatHazeField;
+  assert.ok(second instanceof HeatHazeField && second !== haze);
+  assert.notEqual(volume.pipeline.outputNode, plain); assert.notEqual(volume.pipeline.outputNode, hazed); assert.equal(volume.pipeline.needsUpdate, true);
+  assert.equal(second.pass.getResolutionScale(), HAZE_RESOLUTION_SCALE); assert.equal(second.scene.name, HEAT_HAZE_PASS_NAME);
+  volume.render(1);
+  second.cameraRight.value.toArray().forEach((value, i) => close(value, [0, 0, -1][i], 1e-12));
+  // Forty switches (Détaillé ↔ Équilibré): every pass built is released exactly once, never two alive.
+  const built = [second], log = [];
+  watch(second, log);
+  for (let k = 0; k < 40; k += 1) {
+    volume.setHeatHaze(0);
+    assert.equal(volume.heatHazeField, null);
+    assert.equal(log.length, 3 * built.length, `switch ${k}: ${built.length} passes built, ${log.length / 3} released`);
+    volume.setHeatHaze(2);
+    assert.ok(!built.includes(volume.heatHazeField));
+    built.push(volume.heatHazeField); watch(volume.heatHazeField, log);
+    volume.render(1);
+  }
+  assert.equal(built.length, 41);
+  assert.deepEqual([log.filter((kind) => kind === 'target').length, log.filter((kind) => kind === 'material').length, log.filter((kind) => kind === 'geometry').length], [40, 40, 40]);
+  for (const field of built.slice(0, -1)) assert.equal(field.scene.children.length, 0);
+  // Lifecycle: the live pass is disposed with the renderer, once; nothing is built afterwards.
+  const last = built.at(-1), disposed = [];
+  watch(last, disposed);
+  volume.dispose(); volume.dispose(); last.dispose();
+  assert.deepEqual(disposed.sort(), ['geometry', 'geometry', 'material', 'material', 'target', 'target'].filter((_, i) => i % 2 === 0));
+  assert.equal(last.scene.children.length, 0);
 });
 
 test('C126 profiles and recipes: haze in Détaillé and Ultra only; a candle barely, a brazier clearly', () => {

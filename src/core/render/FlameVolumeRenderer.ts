@@ -169,8 +169,9 @@ export class FlameVolumeRenderer {
   /** Simulated time of the fields the decor light was last computed from. */
   private decorLightTime = Number.NaN;
   /**
-   * C126: deviation pass of the heat haze and the composition that reads it,
-   * built by the first setHeatHaze() with a positive gain; null before.
+   * C126: deviation pass of the heat haze and the composition that reads it.
+   * Built when setHeatHaze() takes the gain from 0 to a positive value, released
+   * (pass, target, material, geometry) when it returns to 0: null without haze.
    */
   private heatHaze: HeatHazeField | null = null;
   private hazedOutput: Node | null = null;
@@ -392,17 +393,26 @@ export class FlameVolumeRenderer {
   /**
    * C126: gain of the heat haze (recipe × profile; 1 is the refractivity of
    * real air). 0, the default, restores the composition of before: the same
-   * output graph, no deviation pass. The first positive gain builds the pass;
-   * crossing 0 either way swaps the output node (one composition shader).
+   * output graph, no deviation pass, nothing allocated. A gain that leaves 0
+   * builds the pass and its composition; a gain that returns to 0 releases
+   * them (the pass, its target, its material and geometry). Crossing 0 either
+   * way swaps the output node: one composition shader, and on the way up the
+   * shader of the pass (a profile switch, measured in journal C126).
    */
   setHeatHaze(gain: number): void {
     if (this.disposed) return;
     const next = Number.isFinite(gain) ? Math.max(0, gain) : 0;
     const on = next > 0;
-    if (on && !this.hazedOutput) this.hazedOutput = this.buildHazedOutput();
-    if (on !== this.hazeGain.value > 0) {
+    if (on !== (this.hazedOutput !== null)) {
+      if (on) this.hazedOutput = this.buildHazedOutput();
       this.pipeline.outputNode = on ? this.hazedOutput : this.plainOutput;
       this.pipeline.needsUpdate = true;
+      if (!on) {
+        // The pipeline rebuilds its output from the plain node before it draws again: nothing reads the pass any more.
+        this.heatHaze?.dispose();
+        this.heatHaze = null;
+        this.hazedOutput = null;
+      }
     }
     this.hazeGain.value = next;
   }
@@ -410,7 +420,7 @@ export class FlameVolumeRenderer {
   /** C126: gain in force; 0 when the haze is neither computed nor read. */
   get heatHazeGain(): number { return this.hazeGain.value as number; }
 
-  /** C126: the deviation pass, once built (benches and parity checks); null before. */
+  /** C126: the deviation pass while the haze is drawn (benches and parity checks); null otherwise. */
   get heatHazeField(): HeatHazeField | null { return this.heatHaze; }
 
   /** Light-volume compute pass, exposed for pipeline warm-up. */

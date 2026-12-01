@@ -14,7 +14,7 @@ async function main() {
   assert(packageJson.version === '0.7.0-alpha.1', 'unexpected active milestone version');
   assert(packageJson.private === true, 'package.json must remain private during active development');
   assert(packageJson.type === 'module', 'package.json type must be module');
-  assert(packageJson.engines?.node === '>=22.12', 'Node engine policy must remain >=22.12');
+  assert(packageJson.engines?.node === '>=24', 'Node engine policy must remain >=24');
 
   for (const section of ['dependencies', 'devDependencies']) {
     for (const [name, version] of Object.entries(packageJson[section] ?? {})) {
@@ -48,7 +48,7 @@ async function main() {
   );
 
   const nvmrc = (await readFile(join(rootDir, '.nvmrc'), 'utf8')).trim();
-  assert(/^22\./.test(nvmrc), `.nvmrc must pin Node 22, got ${nvmrc}`);
+  assert(/^24\./.test(nvmrc), `.nvmrc must pin Node 24, got ${nvmrc}`);
 
   const lockPresent = await exists(join(rootDir, 'package-lock.json'));
   console.log(`[package:check] active v0.7.0 alpha.1 policy verified; lockfile ${lockPresent ? 'present' : 'absent (network validation still required)'}.`);

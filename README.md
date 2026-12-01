@@ -6,7 +6,7 @@ La priorité produit est la refonte **Flame Core v2**, typée en TypeScript stri
 
 ## Installer
 
-Prérequis : Node.js ≥ 22.12 (`.nvmrc` : 22.16.0), npm, Portly, un navigateur
+Prérequis : Node.js ≥ 24 (`.nvmrc` : 24.22.1), npm, Portly, un navigateur
 avec WebGPU sur localhost et Rust via rustup. Les scripts appellent
 `cargo +stable` : il faut la chaîne `stable` (édition 2024, donc Rust ≥ 1.85 ;
 1.97.1 au 28 octobre 2026), Clippy, rustfmt et la cible `wasm32-unknown-unknown`.

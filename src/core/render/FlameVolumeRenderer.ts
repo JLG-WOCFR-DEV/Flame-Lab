@@ -25,8 +25,13 @@
  *  - C125 decor light field (DecorLightField): five small dispatches in one
  *    compute pass that turn the emission into the light the scene's decor
  *    receives, run after the light volume and only while that model is in use.
+ *  - C126 heat haze (HeatHazeField): a small pass integrates the gradient of the
+ *    simulated heat along the view rays; the composition reads the scene and
+ *    the resolved volume at the lookup it displaces. Built on first use; with a
+ *    gain of 0 the composition is the graph of before and the pass is not drawn.
+ *    Never in the export target (C79), which stays the fire alone.
  *
- * CPU mirrors: flameShading.ts, temporalBlend.ts, decorLight.ts. No readback, no React state.
+ * CPU mirrors: flameShading.ts, temporalBlend.ts, decorLight.ts, heatHaze.ts. No readback, no React state.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -48,6 +53,7 @@ import {
   int,
   interleavedGradientNoise,
   ivec3,
+  length,
   perspectiveDepthToViewZ,
   max,
   min,
@@ -55,6 +61,7 @@ import {
   pass,
   positionWorld,
   pow,
+  replaceDefaultUV,
   screenCoordinate,
   screenUV,
   select,
@@ -79,6 +86,8 @@ import { unpadRows } from '../persistence/flipbook.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { DecorLightField } from './DecorLightField.ts';
+import { HeatHazeField } from './HeatHazeField.ts';
+import { HAZE_AIR_REFRACTIVITY, HAZE_EDGE_BAND, HAZE_MAX_OFFSET, HAZE_WEIGHT_EPSILON } from './heatHaze.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
   maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
 
@@ -159,6 +168,20 @@ export class FlameVolumeRenderer {
   private decorLightDirty = true;
   /** Simulated time of the fields the decor light was last computed from. */
   private decorLightTime = Number.NaN;
+  /**
+   * C126: deviation pass of the heat haze and the composition that reads it,
+   * built by the first setHeatHaze() with a positive gain; null before.
+   */
+  private heatHaze: HeatHazeField | null = null;
+  private hazedOutput: Node | null = null;
+  /** The composition of before C126: the output while the haze gain is 0. */
+  private readonly plainOutput: Node;
+  /** C126: gain of the haze (1: the refractivity of real air); 0 when the plain output is in place. */
+  private readonly hazeGain = uniform(0);
+  /** C126: elements [0][0] and [1][1] of the camera projection (deviation angle → screen). */
+  private readonly hazeProjection = uniform(new THREE.Vector2(1, 1));
+  /** The resolved volume (radiance, opacity) and the halo, kept for the hazed composition. */
+  private readonly resolved: Node;
   readonly debugField = uniform(0);
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
@@ -290,12 +313,14 @@ export class FlameVolumeRenderer {
       camera: this.camera, sceneViewZ: this.sceneViewZ, sizeWithExport: (sized) => this.sizeWithExport(sized),
     }) ?? null;
     const volume = this.hdrBeforeHalo(this.temporalPass);
+    this.resolved = volume;
     this.bloomPass = bloom(volume);
     this.bloomPass.setResolutionScale(0.5);
     this.applyBloom();
     const composite = scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb).add(this.bloomPass.rgb);
     this.pipeline = new THREE.RenderPipeline(this.renderer);
-    this.pipeline.outputNode = vec4(composite, 1);
+    this.plainOutput = vec4(composite, 1);
+    this.pipeline.outputNode = this.plainOutput;
   }
 
   setParams(patch: Partial<FlameRenderParams>): void {
@@ -359,6 +384,30 @@ export class FlameVolumeRenderer {
   /** C125: whether the decor light field is refreshed with the frames. */
   get decorLightEnabled(): boolean { return this.decorLightOn; }
 
+  /**
+   * C126: gain of the heat haze (recipe × profile; 1 is the refractivity of
+   * real air). 0, the default, restores the composition of before: the same
+   * output graph, no deviation pass. The first positive gain builds the pass;
+   * crossing 0 either way swaps the output node (one composition shader).
+   */
+  setHeatHaze(gain: number): void {
+    if (this.disposed) return;
+    const next = Number.isFinite(gain) ? Math.max(0, gain) : 0;
+    const on = next > 0;
+    if (on && !this.hazedOutput) this.hazedOutput = this.buildHazedOutput();
+    if (on !== this.hazeGain.value > 0) {
+      this.pipeline.outputNode = on ? this.hazedOutput : this.plainOutput;
+      this.pipeline.needsUpdate = true;
+    }
+    this.hazeGain.value = next;
+  }
+
+  /** C126: gain in force; 0 when the haze is neither computed nor read. */
+  get heatHazeGain(): number { return this.hazeGain.value as number; }
+
+  /** C126: the deviation pass, once built (benches and parity checks); null before. */
+  get heatHazeField(): HeatHazeField | null { return this.heatHaze; }
+
   /** Light-volume compute pass, exposed for pipeline warm-up. */
   get lightComputePass(): Node {
     return this.lightPass;
@@ -397,6 +446,12 @@ export class FlameVolumeRenderer {
         this.decorLight.compute(this.renderer);
       }
       this.decorLightFrame += 1;
+    }
+    // C126: the camera axes and projection the deviation is integrated and projected with.
+    if (this.heatHaze && this.hazeGain.value > 0) {
+      this.heatHaze.sync();
+      const projection = this.camera.projectionMatrix.elements;
+      this.hazeProjection.value.set(projection[0], projection[5]);
     }
     this.pipeline.render();
   }
@@ -582,6 +637,7 @@ export class FlameVolumeRenderer {
     this.occupancy.dispose();
     this.lightVolume.dispose();
     this.decorLight.dispose();
+    this.heatHaze?.dispose();
     this.blackbodyLut.dispose();
   }
 
@@ -595,6 +651,41 @@ export class FlameVolumeRenderer {
   private hdrBeforeHalo(volume: Node): Node {
     const extra = this.extraRadiance;
     return extra ? vec4(volume.rgb.add(extra), volume.a) : volume;
+  }
+
+  /**
+   * C126: the composition with the heat haze (mirror: hazeLookup). The scene and
+   * the resolved volume (with any extra radiance) are read at one displaced
+   * lookup per pixel; the halo, already blurred, is added undisplaced. The
+   * lookup is bounded, fades toward the borders of the image, and is refused
+   * where the surface under the pixel, or under the displaced lookup, stands in
+   * front of the haze: nothing in front of the fire moves or bleeds behind it.
+   */
+  private buildHazedOutput(): Node {
+    const haze = new HeatHazeField({ solver: this.solver, camera: this.camera, sceneViewZ: this.sceneViewZ, uniforms: this.u });
+    this.heatHaze = haze;
+    const scenePass = this.scenePass as Node, volume = this.resolved;
+    const depth = scenePass.getTextureNode('depth');
+    // Explicit coordinates everywhere here: these reads must not follow the displaced lookup.
+    const sceneDepth = (uv: Node): Node => perspectiveDepthToViewZ(depth.sample(uv), cameraNear, cameraFar).negate();
+    return Fn(() => {
+      const field = haze.pass.getTextureNode().sample(screenUV).toVar();
+      const k = this.hazeGain.mul(-HAZE_AIR_REFRACTIVITY);
+      const projection = this.hazeProjection;
+      const raw = vec2(field.r.mul(k).mul(projection.x).mul(0.5), field.g.mul(k).mul(projection.y).mul(-0.5));
+      // Bounded in shares of the image height: the horizontal uv is `aspect` times shorter.
+      const reach = length(vec2(raw.x.mul(projection.y.div(projection.x)), raw.y));
+      const bound = min(float(1), float(HAZE_MAX_OFFSET).div(reach.max(1e-9)));
+      const border = min(min(screenUV.x, float(1).sub(screenUV.x)), min(screenUV.y, float(1).sub(screenUV.y)));
+      const offset = raw.mul(bound).mul(smoothstep(0, HAZE_EDGE_BAND, border)).toVar();
+      const hazeDepth = field.b.div(field.a.max(HAZE_WEIGHT_EPSILON));
+      const guard = (sceneAt: Node): Node => sceneAt.sub(hazeDepth).div(haze.contact).add(1).clamp(0, 1);
+      const own = guard(sceneDepth(screenUV)).toVar();
+      const landed = own.mul(guard(sceneDepth(screenUV.add(offset.mul(own)))));
+      const lookup: Node = screenUV.add(offset.mul(landed)).toVar();
+      const displaced: Node = replaceDefaultUV((() => lookup) as Node, scenePass.rgb.mul(float(1).sub(volume.a)).add(volume.rgb));
+      return vec4(displaced.add(this.bloomPass.rgb), 1);
+    })();
   }
 
   /**

@@ -48,6 +48,13 @@ export interface FlamePreset {
    * above. Recipe data only: outside the scene document and wasm parity.
    */
   readonly decorLight?: number;
+  /**
+   * C126 gain of the heat haze: 1 bends the view rays as real air at the
+   * simulated temperatures would (n − 1 = 2.9e-4 at ambient); 0 draws none.
+   * Default DEFAULT_HEAT_HAZE. Multiplied by the render profile (Détaillé and
+   * Ultra only). Recipe data only: outside the scene document and wasm parity.
+   */
+  readonly heatHaze?: number;
   /** C52 wood reserve of the combustible solids; TSL only, outside wasm parity. */
   readonly solidFuel?: Partial<SolidFuelParams>;
   /** C53 groups that fall when their supports burn (tags of `solids`); needs solidFuel. */
@@ -68,6 +75,9 @@ export interface FlamePreset {
 
 /** C125: gain of the light field for a recipe that sets none. */
 export const DEFAULT_DECOR_LIGHT = 1;
+
+/** C126: gain of the heat haze for a recipe that sets none (real air). */
+export const DEFAULT_HEAT_HAZE = 1;
 
 export function presetSupportsPaddle(preset: FlamePreset): boolean {
   return !preset.firstPerson && !preset.collapse && !preset.solids.some((solid) => solid.combustible);
@@ -231,6 +241,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0.2, 0.105, 0.27], target: [0, 0.074, 0], fov: 32 },
     lightGain: 1200,
     decorLight: 10,
+    heatHaze: 0.5,
   },
   {
     id: 'bois',
@@ -261,6 +272,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [1.78, 0.92, 2.25], target: [0, 0.66, 0], fov: 40 },
     lightGain: 26,
     decorLight: 140,
+    heatHaze: 1.5,
     // C77: rare, thin embers rising over the logs; born where the brushes react.
     embers: { rate: 36 },
   },
@@ -280,6 +292,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [1.15, 0.58, 1.5], target: [0, 0.43, 0], fov: 40 },
     lightGain: 160,
     decorLight: 30,
+    heatHaze: 1,
   },
   {
     id: 'brasier',
@@ -298,6 +311,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [3.3, 1.7, 4], target: [0, 1.25, 0], fov: 42 },
     lightGain: 8,
     decorLight: 1,
+    heatHaze: 2.5,
   },
   {
     id: 'lance',
@@ -315,6 +329,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0.5, 1.4, 4.8], target: [0.05, 1.05, 0], fov: 42 },
     lightGain: 20,
     decorLight: 1.5,
+    heatHaze: 1.5,
   },
   {
     id: 'fumee',
@@ -331,6 +346,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [2.8, 1.6, 3.6], target: [0, 1.15, 0], fov: 44 },
     lightGain: 10,
     decorLight: 10,
+    heatHaze: 1,
   },
   {
     id: 'cabane',
@@ -352,6 +368,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [1.95, 1.15, 2.45], target: [0, 0.55, 0], fov: 42 },
     lightGain: 26,
     decorLight: 28,
+    heatHaze: 2,
     solidFuel: {},
     collapse: cabinCollapse(),
     // Candidates mostly drawn in the burning wood: more fire, more embers.
@@ -375,6 +392,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0, 0.95, 4.6], target: [0, 0.8, 0], fov: 42 },
     lightGain: 20,
     decorLight: 1.5,
+    heatHaze: 1.5,
     show: FESTIVAL_SCORE,
   },
   {
@@ -409,6 +427,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [-2.4, 1.5, -0.2], target: [-1.4, 1.45, -0.2], fov: 70 },
     lightGain: 160,
     decorLight: 60,
+    heatHaze: 1,
     sceneLight: { hemisphere: 0.03, key: 0.02 },
     firstPerson: { radius: 0.25, walkSpeed: 1.6, turnRate: 1.6, lookYaw: 1.2, lookPitch: 0.7 },
   },
@@ -437,6 +456,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0, 2.3, 5.6], target: [0, 0.8, 0], fov: 42 },
     lightGain: 80,
     decorLight: 100,
+    heatHaze: 1.5,
     sceneLight: { hemisphere: 0.06, key: 0.05 },
   },
 ];

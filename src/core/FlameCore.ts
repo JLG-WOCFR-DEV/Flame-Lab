@@ -26,7 +26,7 @@ import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } 
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
-import { DEFAULT_DECOR_LIGHT, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
+import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './render/flameShading.ts';
@@ -93,6 +93,8 @@ const NO_BRUSHES: readonly FlameBrush[] = [];
 const PILOT_LIGHT_POWER = 0.004;
 /** C125: which light the fire casts on the scene. */
 export type FireLightModel = 'point' | 'field';
+/** C126: forced state of the heat haze. */
+export type HeatHazeMode = 'off' | 'on';
 
 let instanceSequence = 0;
 
@@ -127,6 +129,10 @@ export class FlameCore implements FlameEngine {
   /** C125: forced model (bench, rollback); null lets the profile and the recipe decide. */
   private fireLightOverride: FireLightModel | null = null;
   private fireModel: FireLightModel = 'point';
+  /** C126: forced haze (bench, comparison); null lets the profile and the recipe decide. */
+  private heatHazeOverride: HeatHazeMode | null = null;
+  /** C126: reduced motion at the last rendered image; the haze is motion and stays off under it. */
+  private hazeStill = false;
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
   private readonly hemisphereLight = new THREE.HemisphereLight(0x8899aa, 0x1a1410, 0.25);
   /** C66: first-person view and carried tool, only for recipes with `firstPerson`. */
@@ -237,6 +243,9 @@ export class FlameCore implements FlameEngine {
     this.renderProfileId = options.renderProfile && isRenderProfileId(options.renderProfile) ? options.renderProfile : 'balanced';
     // C125: `?fireLight=` (engine/select.ts); the first build already uses the forced model.
     this.fireLightOverride = options.fireLight === 'point' || options.fireLight === 'field' ? options.fireLight : null;
+    // C126: `?heatHaze=`, likewise.
+    this.heatHazeOverride = options.heatHaze === 'off' || options.heatHaze === 'on' ? options.heatHaze : null;
+    this.hazeStill = this.motionPreference.matches;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialDprCap));
@@ -321,6 +330,9 @@ export class FlameCore implements FlameEngine {
         await this.measureStartup('scene-compile', () => this.renderer.compileAsync(this.scene, this.camera));
         await this.measureStartup('volume-compile', () => this.renderer.compileAsync(this.volume.volumeScene, this.camera));
         if (this.embers) await this.measureStartup('embers-compile', () => this.renderer.compileAsync(this.embers!.scene, this.camera));
+        // C126: the deviation pass, when this build draws the heat haze.
+        const haze = this.volume.heatHazeField;
+        if (haze && this.volume.heatHazeGain > 0) await this.measureStartup('haze-compile', () => this.renderer.compileAsync(haze.scene, this.camera));
       })(),
     ]);
     for (const result of prepared) if (result.status === 'rejected') throw result.reason;
@@ -485,6 +497,7 @@ export class FlameCore implements FlameEngine {
     this.volume.setBloomScale(spec.bloomScale);
     this.volume.setParams(patch);
     this.applyFireLightModel();
+    this.applyHeatHaze();
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps,
       renderScale: this.volume.params.renderScale,
@@ -562,6 +575,34 @@ export class FlameCore implements FlameEngine {
     field.intensity = gain;
     this.fireLight.visible = !on || Boolean(this.preset.firstPerson);
     this.volume.setDecorLight(on, spec.decorLightStride, SIMULATION_DT);
+  }
+
+  /** C126: gain of the heat haze in force; 0 when it is neither computed nor read. */
+  get heatHazeGain(): number { return this.volume.heatHazeGain; }
+
+  /**
+   * C126: force the heat haze off or on, or give the choice back to the render
+   * profile and the recipe with null. 'off' is the image of before this lot
+   * (rollback, A/B benches); 'on' also shows it in the profiles that have none.
+   */
+  setHeatHazeMode(mode: HeatHazeMode | null): void {
+    if (mode !== null && mode !== 'off' && mode !== 'on') throw new RangeError(`Mode de distorsion inconnu : ${String(mode)}`);
+    this.heatHazeOverride = mode;
+    this.applyHeatHaze();
+    if (!this.disposed && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
+  }
+
+  /**
+   * C126: gain = recipe × profile (Détaillé and Ultra; 0 elsewhere, which keeps
+   * the composition of before). A forced 'on' gives the profiles without haze
+   * the factor 1. Reduced motion draws none: the haze is nothing but motion.
+   */
+  private applyHeatHaze(): void {
+    // (Guarded: CPU harnesses build a core without the constructor, so without a profile.)
+    const spec = RENDER_PROFILES[this.renderProfileId ?? 'balanced'];
+    const recipe = this.preset.heatHaze ?? DEFAULT_HEAT_HAZE;
+    const profile = this.heatHazeOverride === 'off' ? 0 : this.heatHazeOverride === 'on' ? Math.max(spec.heatHaze, 1) : spec.heatHaze;
+    this.volume.setHeatHaze?.(this.hazeStill ? 0 : recipe * profile);
   }
 
   /** Rebuild the solver for another recipe (domain size changes). */
@@ -1007,6 +1048,7 @@ export class FlameCore implements FlameEngine {
       this.volume.setParams(resolveProfileRenderPatch(this.renderProfileId, baseRender, preset.id));
     }
     this.applyFireLightModel();
+    this.applyHeatHaze();
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,
@@ -1380,6 +1422,11 @@ export class FlameCore implements FlameEngine {
     }
     if (this.waterSpray) this.waterSpray.mesh.visible = Boolean(water);
     this.volume.jitterFrozen = this.motionPreference.matches;
+    // C126: reduced motion, read with the jitter: the haze leaves or returns with it.
+    if (this.motionPreference.matches !== this.hazeStill) {
+      this.hazeStill = this.motionPreference.matches;
+      this.applyHeatHaze();
+    }
     this.embers?.setExtinction(this.volume.params.sootExtinction);
     this.volume.render(this.solver.simulationTime);
   }

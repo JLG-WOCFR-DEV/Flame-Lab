@@ -20,7 +20,10 @@ import { DECOR_LIGHT_BOUNCE, DECOR_LIGHT_BOUNCE_REACH, DECOR_LIGHT_CLUSTER, DECO
   decorEntryPoint, decorFieldRead, decorLightList, decorLuma, decorSurfaceLight, decorVirtualSource, decorVisibility } from '../src/core/render/decorLight.ts';
 import { DecorLightField } from '../src/core/render/DecorLightField.ts';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
-import { DEFAULT_DECOR_LIGHT, PRESETS } from '../src/core/presets.ts';
+import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, PRESETS, getPreset } from '../src/core/presets.ts';
+import { HAZE_AIR_REFRACTIVITY, HAZE_AMBIENT, HAZE_CONTACT_CELLS, HAZE_EDGE_BAND, HAZE_MAX_OFFSET, HAZE_RESOLUTION_SCALE, HAZE_STEPS,
+  hazeBoxSpan, hazeContactWeight, hazeDepthGuard, hazeEdgeFade, hazeIndex, hazeLookup, hazeMarch, hazeOffset, hazePixels } from '../src/core/render/heatHaze.ts';
+import { HEAT_HAZE_PASS_NAME, HeatHazeField } from '../src/core/render/HeatHazeField.ts';
 import { SCENE_PARAMETER_LIMITS } from '../src/core/persistence/sceneDocument.ts';
 import { BLUE_VISIBILITY_EPSILON, SOOT_VISIBILITY_EPSILON, OCCUPANCY_BLOCK,
   buildOccupancy, cellVisible, dilateOccupancy, cellExitDistance, maxCoarseCrossings,
@@ -1031,4 +1034,231 @@ test('C125 the decor light is never older than its stride: a jump of simulated t
   assert.equal(refreshed(99), false);
   volume.dispose();
   solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
+});
+
+// ---------------------------------------------------------------------------
+// C126 — heat haze. Mirror of the deviation march (HeatHazeField) and of the
+// displaced lookup of the composition.
+
+/** A view ray of the test camera: at the origin side of a 1 × 2 × 1 box, looking down −z. */
+const hazeRay = (x, y, extra = {}) => ({
+  origin: [x, y, 3], direction: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], forward: [0, 0, -1],
+  boxMin: [-0.5, 0, -0.5], boxSize: [1, 2, 1], cellSize: 1 / 64, sceneT: 100, ...extra,
+});
+/** Heat whose index contrast ν is `nu`: the inverse of hazeIndex. */
+const heatOf = (nu) => nu * HAZE_AMBIENT / (1 - nu);
+
+test('C126 index contrast: 1 − T₀/T of the simulated heat, 0 in cold air, bounded under 1', () => {
+  assert.equal(hazeIndex(0), 0);
+  assert.equal(hazeIndex(-3), 0);
+  // 1 unit of heat is +1000 K over 293 K: T₀/T = 293 / 1293.
+  close(hazeIndex(1), 1 - 293 / 1293);
+  close(hazeIndex(HAZE_AMBIENT), 0.5);
+  let previous = 0;
+  for (const heat of [0.05, 0.3, 1, 2.5, 8]) { const nu = hazeIndex(heat); assert.ok(nu > previous && nu < 1); previous = nu; }
+  // Most of the contrast is in the warm air, not in the flame: the first 300 K give half of it.
+  assert.ok(hazeIndex(0.3) > 0.5 && hazeIndex(3) - hazeIndex(1.5) < 0.1);
+  for (const nu of [0.1, 0.5, 0.8]) close(hazeIndex(heatOf(nu)), nu);
+});
+
+test('C126 deviation march: the integral of the index gradient across the ray, zero without a gradient', () => {
+  // Cold air, then uniformly hot air: nothing to bend the ray.
+  assert.deepEqual(hazeMarch(() => 0, hazeRay(0.1, 1)), { deviation: [0, 0], weight: 0, depthMoment: 0 });
+  const uniform_ = hazeMarch(() => 1.2, hazeRay(0.1, 1));
+  close(uniform_.deviation[0], 0); close(uniform_.deviation[1], 0); close(uniform_.weight, 0);
+  // ν linear across the box (0.2 → 0.6 over 1 m along x): the central difference is exact, the
+  // deviation is slope × path, on the right axis only.
+  const ramp = (uvw) => heatOf(0.2 + 0.4 * Math.min(1, Math.max(0, uvw[0])));
+  const across = hazeMarch(ramp, hazeRay(0, 1));
+  close(across.deviation[0], 0.4 * 1, 1e-9); close(across.deviation[1], 0, 1e-12);
+  close(across.weight, 0.4, 1e-9);
+  // Mean view depth of the haze: the middle of the box (3 m from the eye).
+  close(across.depthMoment / across.weight, 3, 1e-9);
+  // Along y instead: the up axis.
+  const rise = hazeMarch((uvw) => heatOf(0.1 + 0.3 * uvw[1]), hazeRay(0, 1));
+  close(rise.deviation[0], 0, 1e-12); close(rise.deviation[1], 0.3 / 2 * 1, 1e-9);
+  // A ray that misses the box, or a box wholly behind the scene, gives nothing.
+  assert.deepEqual(hazeMarch(ramp, hazeRay(2, 1)).deviation, [0, 0]);
+  assert.deepEqual(hazeMarch(ramp, hazeRay(0, 1, { sceneT: 2 })).deviation, [0, 0]);
+  assert.equal(HAZE_STEPS, 24);
+});
+
+test('C126 a hot column bends the rays away from its axis, symmetrically, and the same at every scale', () => {
+  const column = (scale) => (uvw) => {
+    const x = (uvw[0] - 0.5) * scale, z = (uvw[2] - 0.5) * scale;
+    return 1.4 * Math.exp(-(x * x + z * z) / (2 * (0.12 * scale) ** 2));
+  };
+  const left = hazeMarch(column(1), hazeRay(-0.15, 1)), right = hazeMarch(column(1), hazeRay(0.15, 1)), axis = hazeMarch(column(1), hazeRay(0, 1));
+  // ν grows toward the axis: +x on the left, −x on the right, nothing on the axis or vertically.
+  assert.ok(left.deviation[0] > 0.5 && right.deviation[0] < -0.5);
+  close(left.deviation[0], -right.deviation[0], 1e-9);
+  close(axis.deviation[0], 0, 1e-9); close(left.deviation[1], 0, 1e-12);
+  // Far from the column the air is cold: no deviation.
+  assert.ok(Math.abs(hazeMarch(column(1), hazeRay(-0.48, 1)).deviation[0]) < 0.02 * left.deviation[0]);
+  // Dimensionless: a candle and a bonfire of the same shape bend the rays by the same angle.
+  const s = 0.1;
+  const small = hazeMarch(column(s), { ...hazeRay(-0.15 * s, 1 * s), origin: [-0.15 * s, 1 * s, 3 * s], boxMin: [-0.5 * s, 0, -0.5 * s], boxSize: [s, 2 * s, s], cellSize: s / 64 });
+  close(small.deviation[0], left.deviation[0], 1e-9);
+  // Less heat (a watered fire), less deviation; a plume laid over by the wind takes the deviation with it.
+  const watered = hazeMarch((uvw) => column(1)(uvw) * 0.25, hazeRay(-0.15, 1));
+  assert.ok(watered.deviation[0] > 0 && watered.deviation[0] < left.deviation[0] * 0.7);
+  const leaning = (uvw) => column(1)([uvw[0] - 0.2 * uvw[1], uvw[1], uvw[2]]);
+  const centre = (field, y) => { let sum = 0, moment = 0; for (let x = -0.45; x <= 0.45; x += 0.05) { const m = Math.abs(hazeMarch(field, hazeRay(x, y)).deviation[0]); sum += m; moment += m * x; } return moment / sum; };
+  close(centre(column(1), 1.5), 0, 1e-9);
+  close(centre(leaning, 1.5), 0.2 * 0.75, 0.02); // the plume leans by 0.2 box widths per box height: 15 cm at this height
+});
+
+test('C126 the march stops at the scene depth and fades at the contact of the surface seen through it', () => {
+  const ramp = (uvw) => heatOf(0.2 + 0.4 * Math.min(1, Math.max(0, uvw[0])));
+  const contact = HAZE_CONTACT_CELLS / 64;
+  assert.equal(hazeContactWeight(1, 1, contact), 0);
+  close(hazeContactWeight(1, 1 + contact / 2, contact), 0.5);
+  assert.equal(hazeContactWeight(1, 1 + 2 * contact, contact), 1);
+  assert.equal(hazeContactWeight(2, 1, contact), 0);
+  const free = hazeMarch(ramp, hazeRay(0, 1)).deviation[0];
+  // A surface in front of the box: nothing. Behind it, beyond the contact depth: everything.
+  assert.equal(hazeMarch(ramp, hazeRay(0, 1, { sceneT: 2.4 })).deviation[0], 0);
+  close(hazeMarch(ramp, hazeRay(0, 1, { sceneT: 3.5 + contact + 1e-9 })).deviation[0], free, 1e-9);
+  // A surface inside the gas: only the gas in front of it counts, and what touches it is faded.
+  const half = hazeMarch(ramp, hazeRay(0, 1, { sceneT: 3 })).deviation[0];
+  assert.ok(half > 0 && half < free * 0.5, `${half}`);
+  // No step when the surface enters the gas: continuous from zero.
+  let previous = 0;
+  for (let sceneT = 2.5; sceneT <= 3.7; sceneT += 0.01) {
+    const now = hazeMarch(ramp, hazeRay(0, 1, { sceneT })).deviation[0];
+    assert.ok(now >= previous - 1e-12 && now - previous < 0.4 * 0.011, `step at ${sceneT}: ${previous} → ${now}`);
+    previous = now;
+  }
+  // The box span of an axis-parallel ray is finite (near-zero components take 1e-6).
+  const span = hazeBoxSpan(hazeRay(0, 1));
+  close(span.near, 2.5); close(span.far, 3.5);
+});
+
+test('C126 screen offset: toward the cold side, bounded, faded to zero on the borders of the image', () => {
+  const projection = [1 / Math.tan(Math.PI / 9) * 900 / 1280, 1 / Math.tan(Math.PI / 9)], centre = [0.5, 0.5];
+  // ν grows to the right and upward: the ray turns left and down, so the lookup moves left (−u) and down (+v).
+  const offset = hazeOffset([2, 1], 1, projection, centre);
+  close(offset[0], -0.5 * HAZE_AIR_REFRACTIVITY * 2 * projection[0]);
+  close(offset[1], 0.5 * HAZE_AIR_REFRACTIVITY * 1 * projection[1]);
+  // Linear in the gain and in the deviation while under the bound.
+  const doubled = hazeOffset([2, 1], 2, projection, centre);
+  close(doubled[0], 2 * offset[0]); close(doubled[1], 2 * offset[1]);
+  assert.deepEqual(hazeOffset([2, 1], 0, projection, centre).map(Math.abs), [0, 0]);
+  // Bounded to HAZE_MAX_OFFSET of the image height, direction kept.
+  const huge = hazeOffset([300, -400], 3, projection, centre);
+  close(hazePixels(huge, 1280, 900), HAZE_MAX_OFFSET * 900, 1e-9);
+  close(huge[0] * 1280 / (huge[1] * 900), (300 * projection[0] * 1280) / (400 * projection[1] * 900), 1e-9);
+  // Borders: nothing on the border itself, everything past the band, monotone in between.
+  for (const border of [[0, 0.5], [1, 0.5], [0.5, 0], [0.5, 1], [0, 0]]) assert.equal(hazeEdgeFade(border), 0);
+  assert.equal(hazeEdgeFade([HAZE_EDGE_BAND, 0.5]), 1); assert.equal(hazeEdgeFade(centre), 1);
+  close(hazeEdgeFade([HAZE_EDGE_BAND / 2, 0.5]), 0.5);
+  assert.deepEqual(hazeOffset([300, -400], 3, projection, [0.5, 0]).map(Math.abs), [0, 0]);
+  const fade = [0.01, 0.02, 0.03, 0.04].map((u) => hazePixels(hazeOffset([2, 1], 1, projection, [u, 0.5]), 1280, 900));
+  for (let i = 1; i < fade.length; i += 1) assert.ok(fade[i] > fade[i - 1]);
+  // Real air (gain 1) on a real plume (deviation of order 1): about a pixel at 900 px, not tens.
+  const pixels = hazePixels(hazeOffset([4, 0], 1, projection, centre), 1280, 900);
+  assert.ok(pixels > 0.5 && pixels < 3, `${pixels}`);
+});
+
+test('C126 displaced lookup: nothing in front of the haze moves, and nothing in front is pulled behind', () => {
+  const projection = [2, 2.75], uv = [0.5, 0.5], contact = 0.1;
+  const sample = { deviation: [3, 0], weight: 1, depthMoment: 3 }; // haze 3 m away
+  const offset = hazeOffset(sample.deviation, 2, projection, uv);
+  assert.ok(offset[0] < 0);
+  // A wall behind the haze: the full offset.
+  const behind = hazeLookup(sample, 2, projection, uv, () => 4, contact);
+  close(behind[0], uv[0] + offset[0]); close(behind[1], uv[1]);
+  // A gain of 0 is the lookup of before.
+  assert.deepEqual(hazeLookup(sample, 0, projection, uv, () => 4, contact), uv);
+  // The pixel shows an object in front of the fire (2 m): not displaced.
+  assert.deepEqual(hazeLookup(sample, 2, projection, uv, () => 2, contact), uv);
+  // The pixel shows the wall, but its displaced lookup would land on an object in front: refused.
+  const foreground = (at) => (at[0] < uv[0] + offset[0] / 2 ? 2 : 4);
+  assert.deepEqual(hazeLookup(sample, 2, projection, uv, foreground, contact), uv);
+  // The guard ramps over the contact depth in front of the haze.
+  assert.equal(hazeDepthGuard(3, 3, contact), 1); assert.equal(hazeDepthGuard(2.9, 3, contact), 0);
+  close(hazeDepthGuard(2.95, 3, contact), 0.5); assert.equal(hazeDepthGuard(50, 3, contact), 1);
+  // A pixel without haze has no mean depth: its lookup is its own coordinate.
+  assert.deepEqual(hazeLookup({ deviation: [0, 0], weight: 0, depthMoment: 0 }, 2, projection, uv, () => 4, contact), uv);
+});
+
+test('C126 the renderer builds the haze on first use, swaps one output node, and gives the output of before back at gain 0', () => {
+  const calls = [];
+  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+    uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } };
+  const camera = new THREE.PerspectiveCamera(40, 1280 / 900, 0.01, 100);
+  camera.position.set(0, 1, 4); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+  const volume = new FlameVolumeRenderer({ renderer: { compute: (pass) => calls.push(...(Array.isArray(pass) ? pass : [pass]).map((node) => node.name)) },
+    solver, scene: new THREE.Scene(), camera });
+  volume.pipeline.render = () => calls.push('render');
+  const plain = volume.pipeline.outputNode;
+  // Off by default: no pass, no target, no material; the output graph is the one the constructor built.
+  assert.equal(volume.heatHazeField, null); assert.equal(volume.heatHazeGain, 0);
+  volume.pipeline.needsUpdate = false;
+  volume.setHeatHaze(0); volume.setHeatHaze(NaN); volume.setHeatHaze(-2);
+  assert.equal(volume.heatHazeField, null); assert.equal(volume.pipeline.outputNode, plain); assert.equal(volume.pipeline.needsUpdate, false);
+  volume.render(1);
+  // On: the pass exists, at a quarter of the image per axis, and the output node changed once.
+  volume.setHeatHaze(1.5);
+  const haze = volume.heatHazeField;
+  assert.ok(haze instanceof HeatHazeField);
+  assert.equal(volume.heatHazeGain, 1.5);
+  assert.notEqual(volume.pipeline.outputNode, plain); assert.equal(volume.pipeline.needsUpdate, true);
+  assert.equal(haze.pass.getResolutionScale(), HAZE_RESOLUTION_SCALE);
+  assert.equal(haze.scene.name, HEAT_HAZE_PASS_NAME);
+  close(haze.contact, HAZE_CONTACT_CELLS * 0.1);
+  const mesh = haze.scene.children[0];
+  assert.deepEqual([mesh.material.blending, mesh.material.depthTest, mesh.material.depthWrite, mesh.material.side], [THREE.NoBlending, false, false, THREE.BackSide]);
+  // No compute dispatch of its own (a render pass, no storage texture), and the camera axes follow the camera.
+  calls.length = 0; volume.render(1);
+  assert.deepEqual(calls, ['core/occupancy-reduce', 'core/occupancy-dilate', 'core/light-volume', 'render']);
+  assert.deepEqual(haze.cameraRight.value.toArray(), [1, 0, 0]); assert.deepEqual(haze.cameraUp.value.toArray(), [0, 1, 0]);
+  camera.rotation.set(0, Math.PI / 2, 0); camera.updateMatrixWorld(); volume.render(1);
+  haze.cameraRight.value.toArray().forEach((value, i) => close(value, [0, 0, -1][i], 1e-12));
+  close(volume.hazeProjection.value.y, 1 / Math.tan(Math.PI / 9), 1e-6);
+  // A new gain is a uniform: no rebuild, no new output.
+  const hazed = volume.pipeline.outputNode; volume.pipeline.needsUpdate = false;
+  volume.setHeatHaze(3);
+  assert.equal(volume.pipeline.outputNode, hazed); assert.equal(volume.pipeline.needsUpdate, false); assert.equal(volume.heatHazeField, haze);
+  // Back to 0: the very output node of before, so the image of before and no deviation pass in the graph.
+  volume.setHeatHaze(0);
+  assert.equal(volume.pipeline.outputNode, plain); assert.equal(volume.pipeline.needsUpdate, true); assert.equal(volume.heatHazeGain, 0);
+  // On again: the pass built the first time is reused.
+  volume.setHeatHaze(1);
+  assert.equal(volume.pipeline.outputNode, hazed); assert.equal(volume.heatHazeField, haze);
+  // Lifecycle: disposed with the renderer, once; nothing is built afterwards.
+  const disposed = [];
+  mesh.geometry.addEventListener('dispose', () => disposed.push('geometry'));
+  mesh.material.addEventListener('dispose', () => disposed.push('material'));
+  volume.dispose(); volume.dispose(); haze.dispose();
+  assert.deepEqual(disposed.sort(), ['geometry', 'material']);
+  assert.equal(haze.scene.children.length, 0);
+  volume.setHeatHaze(2);
+  assert.equal(volume.heatHazeGain, 1, 'a disposed renderer ignores the call');
+  solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
+});
+
+test('C126 an export never reads the haze: its graph is built from the resolved volume alone', () => {
+  const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  const exportClass = source.slice(source.indexOf('class VolumeExport'));
+  assert.ok(!/haze/i.test(exportClass), 'VolumeExport holds no reference to the haze');
+  const renderExport = source.slice(source.indexOf('renderExport(time'), source.indexOf('async readExport'));
+  assert.ok(!/haze|pipeline\.render/i.test(renderExport), 'renderExport draws neither the haze nor the composition');
+});
+
+test('C126 profiles and recipes: haze in Détaillé and Ultra only; a candle barely, a brazier clearly', () => {
+  assert.deepEqual(RENDER_PROFILE_IDS.map((id) => [id, RENDER_PROFILES[id].heatHaze]),
+    [['approx', 0], ['fluid', 0], ['balanced', 0], ['detailed', 1], ['ultra', 1]]);
+  // Not a render parameter: nothing of it in the profile patch, the scene document or the Rust export.
+  for (const id of RENDER_PROFILE_IDS) assert.ok(!Object.keys(resolveProfileRenderPatch(id, DEFAULT_RENDER)).some((key) => /haze/i.test(key)));
+  assert.ok(!Object.keys(DEFAULT_RENDER).some((key) => /haze/i.test(key)));
+  assert.ok(!Object.keys(SCENE_PARAMETER_LIMITS.render).some((key) => /haze/i.test(key)));
+  for (const preset of PRESETS) {
+    const gain = preset.heatHaze ?? DEFAULT_HEAT_HAZE;
+    assert.ok(Number.isFinite(gain) && gain >= 0 && gain <= 8, preset.id);
+  }
+  assert.equal(DEFAULT_HEAT_HAZE, 1);
+  assert.ok(getPreset('bougie').heatHaze < getPreset('bois').heatHaze && getPreset('bois').heatHaze < getPreset('brasier').heatHaze);
 });

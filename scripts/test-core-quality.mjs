@@ -864,3 +864,44 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   Object.create(FlameCore.prototype).applyFireLightModel();
   console.log('core-quality C125: OK (light model per profile and recipe, forced models, pilot light; CPU only)');
 }
+
+// C126: the heat haze is the recipe's gain in Détaillé and Ultra, nothing elsewhere; `off` is the rollback.
+{
+  const gains = [];
+  const make = (preset, profile, extra = {}) => Object.assign(Object.create(FlameCore.prototype), {
+    preset: typeof preset === 'string' ? getPreset(preset) : preset, renderProfileId: profile, heatHazeOverride: null, hazeStill: false,
+    volume: { setHeatHaze: (gain) => gains.push(gain), get heatHazeGain() { return gains.at(-1) ?? 0; } },
+    running: true, paused: false, disposed: false, warming: false, exportRun: null, ...extra,
+  });
+  const applied = (core) => { core.applyHeatHaze(); return gains.pop(); };
+  // Basique, Fluide, Équilibré: gain 0, so the composition of before and no deviation pass.
+  for (const profile of ['approx', 'fluid', 'balanced']) assert.equal(applied(make('brasier', profile)), 0, profile);
+  // Détaillé and Ultra: the recipe's gain.
+  for (const profile of ['detailed', 'ultra']) {
+    assert.equal(applied(make('bois', profile)), getPreset('bois').heatHaze, profile);
+    assert.equal(applied(make('bougie', profile)), getPreset('bougie').heatHaze, profile);
+    assert.equal(applied(make('brasier', profile)), getPreset('brasier').heatHaze, profile);
+  }
+  // A recipe without a gain takes the default; a gain of 0 draws none in any profile.
+  assert.equal(applied(make({ ...getPreset('bois'), heatHaze: undefined }, 'ultra')), 1);
+  assert.equal(applied(make({ ...getPreset('bois'), heatHaze: 0 }, 'ultra')), 0);
+  // Forced: 'off' wins over every profile, 'on' shows it in the profiles that have none, null gives the choice back.
+  const forced = make('bois', 'detailed');
+  forced.setHeatHazeMode('off'); assert.equal(gains.pop(), 0);
+  forced.setHeatHazeMode(null); assert.equal(gains.pop(), getPreset('bois').heatHaze);
+  const balanced = make('bois', 'balanced');
+  balanced.setHeatHazeMode('on'); assert.equal(gains.pop(), getPreset('bois').heatHaze);
+  balanced.setHeatHazeMode(null); assert.equal(gains.pop(), 0);
+  assert.throws(() => balanced.setHeatHazeMode('brume'), /Mode de distorsion inconnu/);
+  // Forced at creation (`?heatHaze=`): an ordinary override, held across profiles until null.
+  const born = make('bois', 'ultra', { heatHazeOverride: 'off' });
+  assert.equal(applied(born), 0);
+  born.renderProfileId = 'detailed'; assert.equal(applied(born), 0);
+  // Reduced motion: no haze, even forced on.
+  assert.equal(applied(make('bois', 'ultra', { hazeStill: true })), 0);
+  assert.equal(applied(make('bois', 'balanced', { hazeStill: true, heatHazeOverride: 'on' })), 0);
+  assert.equal(make('bois', 'ultra').heatHazeGain, 0);
+  // A core built without its constructor and without a haze-capable volume (CPU harnesses): nothing to apply.
+  Object.assign(Object.create(FlameCore.prototype), { preset: getPreset('bois'), volume: {} }).applyHeatHaze();
+  console.log('core-quality C126: OK (heat haze per profile and recipe, forced modes, reduced motion; CPU only)');
+}

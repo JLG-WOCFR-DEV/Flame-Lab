@@ -1,5 +1,5 @@
 import type { FlameEngine, FlameCoreOptions } from '../core/engine/FlameEngine.ts';
-import { requestedFireLight } from '../core/engine/select.ts';
+import { requestedFireLight, requestedHeatHaze } from '../core/engine/select.ts';
 import { requestedStudioEngine, studioEngineForProfile } from './studioProfiles.ts';
 
 /** Select before creating either device. Non-default engines stay behind import(). */
@@ -14,7 +14,9 @@ export async function createStudioEngine(options: FlameCoreOptions, document?: i
   options.signal?.throwIfAborted();
   // C125: `?fireLight=point|field` compares the two lights of the fire without any interface.
   const fireLight = requestedFireLight(location.search);
-  const core: FlameEngine = await factory.create(fireLight ? { ...options, fireLight } : options);
+  // C126: `?heatHaze=off|on`, likewise.
+  const heatHaze = requestedHeatHaze(location.search);
+  const core: FlameEngine = await factory.create({ ...options, ...(fireLight ? { fireLight } : {}), ...(heatHaze ? { heatHaze } : {}) });
   try {
     const buttons = core.controls.mouseButtons;
     core.controls.mouseButtons = { LEFT: null, RIGHT: buttons.LEFT, MIDDLE: buttons.RIGHT };

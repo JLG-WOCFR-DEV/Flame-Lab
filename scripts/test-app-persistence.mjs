@@ -120,6 +120,16 @@ test('C125: a shared link drops the comparison-only fireLight query and keeps th
   assert.equal(new URL(createShareUrl(document, `${base}?fireLight=field`)).search, '');
 });
 
+test('C126: a shared link drops the comparison-only heatHaze query too', () => {
+  const document = createSceneDocument('bois', 'M');
+  const shared = new URL(createShareUrl(document, `${base}?preset=bois&heatHaze=off&tier=M&fireLight=point`));
+  assert.deepEqual([shared.searchParams.has('heatHaze'), shared.searchParams.has('fireLight')], [false, false]);
+  assert.equal(shared.search, '?preset=bois&tier=M');
+  assert.deepEqual(readStudioScene(shared.href, store(null)).document, document);
+  assert.equal(createShareUrl(document, `${base}?preset=bois`), createShareUrl(document, `${base}?preset=bois&heatHaze=on`));
+  assert.equal(new URL(createShareUrl(document, `${base}?heatHaze=on`)).search, '');
+});
+
 test('Expert edits preserve explicit document values independently of adaptive render settings', () => {
   const original = createSceneDocument('bois', 'M');
   const descriptor = PARAMETERS.find((p) => p.section === 'render' && p.key === 'renderScale');

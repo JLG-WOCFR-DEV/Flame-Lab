@@ -44,6 +44,20 @@ export function requestedFireLight(search: string): FireLightChoice | null {
   return query === 'point' || query === 'field' ? query : null;
 }
 
+/** C126: forced state of the heat haze (FlameCore.setHeatHazeMode). */
+export type HeatHazeChoice = 'off' | 'on';
+
+/**
+ * C126: `?heatHaze=off` draws no heat haze, `?heatHaze=on` forces it in the
+ * profiles that have none (Fluide, Équilibré); anything else, or no parameter,
+ * leaves the choice to the render profile and the recipe. Read once, when the
+ * engine is created; no interface, not saved in a scene, dropped from shared links.
+ */
+export function requestedHeatHaze(search: string): HeatHazeChoice | null {
+  const query = new URLSearchParams(search).get('heatHaze');
+  return query === 'off' || query === 'on' ? query : null;
+}
+
 function requestedEngine(search: string, development: boolean, preference?: () => string | null): EngineId {
   const query = new URLSearchParams(search).get('engine');
   if (query !== null) {

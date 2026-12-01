@@ -39,11 +39,11 @@ function sceneUrl(value: string): URL {
 }
 
 /** Query keys that only compare renderings in this tab; a shared link never carries them. */
-const LOCAL_QUERY_KEYS = ['fireLight'];
+const LOCAL_QUERY_KEYS = ['fireLight', 'heatHaze'];
 
 /**
  * Keeps path and existing query untouched, except the comparison-only keys of this
- * tab (C125 `?fireLight=`); the scene lives ONLY in the hash.
+ * tab (C125 `?fireLight=`, C126 `?heatHaze=`); the scene lives ONLY in the hash.
  */
 export function createShareUrl(document: unknown, baseUrl: string = globalThis.location.href): string {
   const hash = encodeSceneHash(document);

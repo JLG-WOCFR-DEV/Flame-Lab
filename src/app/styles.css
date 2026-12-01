@@ -326,6 +326,10 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 .wind-settings input[type=number] { width: 7em; padding: 6px; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; }
 .wind-settings small { color: var(--muted); }
 .wind-settings button { padding: 8px; }
+.wind-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.wind-presets button { min-width: 0; padding: 2px 3px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.wind-presets button[aria-pressed=true] { border-color: var(--accent); }
+.wind-presets button:focus-visible { outline-offset: -4px; }
 
 .simple-settings { width: min(380px, 100%); padding: 0; }
 .inspector-heading, .inspector-tabs { display: flex; align-items: center; border-bottom: 1px solid var(--border); }

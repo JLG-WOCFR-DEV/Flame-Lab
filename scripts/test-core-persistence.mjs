@@ -1,5 +1,6 @@
 // C6: logical scene/transport contracts and photo orchestration, no GPU claims.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { windAtTime } from '../src/core/sim/windGust.ts';
@@ -28,6 +29,29 @@ const invalid = (value, message) => assert.throws(() => validateSceneDocument(va
   assert.match(error.message, /^Scène invalide/);
   if (message) assert.match(error.message, message);
   return true;
+});
+
+test('C122: still wind orientation round-trips and legacy share bytes are stable', () => {
+  const calm = createSceneDocument('brasier', 'S');
+  calm.flow.wind = [0, 0, 0];
+  const legacy = encodeSceneHash(calm);
+  assert.equal(createHash('sha256').update(legacy).digest('hex'), 'c96b9754a98c02c5d0df8fc7b76de2fe3aa846c48ee082bb5273dfe7be87f07e');
+  assert.deepEqual(decodeSceneHash(legacy), calm);
+  assert.equal(Object.hasOwn(decodeSceneHash(legacy), 'windOrientation'), false);
+
+  for (const [bearing, elevation] of [[135.5, 30], [0, -90], [360, 90]]) {
+    const windOrientation = { bearing, elevation };
+    const oriented = { ...calm, windOrientation };
+    const restored = decodeSceneHash(encodeSceneHash(oriented));
+    assert.deepEqual(restored, oriented);
+    assert.notEqual(validateSceneDocument(oriented).windOrientation, windOrientation);
+  }
+  for (const windOrientation of [null, [], {}, { bearing: 135 }, { elevation: 30 }, { bearing: -1, elevation: 30 },
+    { bearing: 361, elevation: 30 }, { bearing: 135, elevation: -91 }, { bearing: 135, elevation: 91 },
+    { bearing: NaN, elevation: 30 }, { bearing: 135, elevation: Infinity },
+    { bearing: '135', elevation: 30 }, { bearing: 135, elevation: 30, roll: 0 }]) {
+    invalid({ ...calm, windOrientation }, /windOrientation/);
+  }
 });
 
 test('gusts peak and recede on simulation time, including in still air and shared scenes', () => {

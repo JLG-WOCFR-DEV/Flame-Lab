@@ -14,6 +14,8 @@ import * as savesModule from '../src/app/sceneSaves.ts';
 import { createSceneHistory, settingsNeedRebuild } from '../src/app/sceneHistory.ts';
 
 const { createSceneSaves } = savesModule;
+// C122 wind presets (sceneWithWind is called by changeWind); absent before the C122 merge.
+const windPresets = await import('../src/app/windPresets.ts').catch(() => ({}));
 import { applySceneDelta } from '../src/app/sceneState.ts';
 import { sceneWithSimplePatch, SIMPLE_CONTROLS } from '../src/app/simpleControls.ts';
 import { studioHistoryShortcut } from '../src/app/keyboardShortcuts.ts';
@@ -145,7 +147,7 @@ const context = {
   setSaveNotice() {},
   // C123: the real history, keyed like the save slots.
   // Every sceneSaves export (sceneSlotKey, slotRevision…) is available to the hook callbacks.
-  ...savesModule, settingsHistory: createSceneHistory(), settingsNeedRebuild, applySceneDelta, studioHistoryShortcut,
+  ...savesModule, ...windPresets, settingsHistory: createSceneHistory(), settingsNeedRebuild, applySceneDelta, studioHistoryShortcut,
   setHistoryNotice(value) { context.historyNotice = value; },
   createStudioEngine: async (options) => {
     assert.equal(options.tier, context.documentRef.current.tier);
@@ -421,7 +423,9 @@ async function withStudioTabs(run) {
       // C123: one authored edit per task, well apart unless `grouped`.
       // C123: one authored edit per gesture (a click or a pointer press), unless `grouped` (one drag).
       async edit(run, grouped = false) { await tick(); instance.clock += grouped ? 16 : 5000; if (!grouped) tab.settingsHistory.endGesture?.(); run(); },
-      wind: (wind, gust) => call('changeWind', wind, gust),
+      wind: (wind, gust, orientation) => call('changeWind', wind, gust, orientation),
+      // A button click 50 ms after the previous one: the click ends the gesture.
+      async click(run) { await tick(); instance.clock += 50; tab.settingsHistory.endGesture?.(); run(); },
       buoyancy: (value) => call('changeParameter', PARAMETERS.find((item) => item.section === 'flow' && item.key === 'buoyancy'), value),
       undo: async () => { const done = await call('moveHistory', 'undo'); ready(); return done; },
       redo: async () => { const done = await call('moveHistory', 'redo'); ready(); return done; },
@@ -942,6 +946,47 @@ await test('C123 relecture n°6 : deux révisions pendant l’annulation de gril
   // The accepted revision is the latest: A’s next edit is not refused as a conflict.
   await a.edit(() => a.expose(5));
   assert.equal(savedExposure(), 5);
+}));
+
+await test('C123 relecture n°8 : deux clics de vent à 50 ms forment deux pas', () => withStudioTabs(async ({ a }) => {
+  await a.select();
+  const original = a.tab.documentRef.current;
+  await a.click(() => a.wind([0.3, 0, 0]));
+  const first = a.tab.documentRef.current;
+  await a.click(() => a.wind([2, 0, 0]));
+  assert.equal(await a.undo(), true);
+  assert.deepEqual(a.tab.documentRef.current, first, 'one undo returns to the first click');
+  assert.equal(await a.undo(), true);
+  assert.deepEqual(a.tab.documentRef.current, original);
+}));
+
+await test('C122 × C123 : Tempête puis un Annuler restaure fond, rafales et orientation à l’octet près ; Brise puis Tempête = deux pas', () => withStudioTabs(async ({
+  a, records, cabinKey,
+}) => {
+  assert.ok(windPresets.windPresetPatch, 'C122 is merged');
+  await a.select();
+  const presets = Object.fromEntries(windPresets.windPresetsFor(getPreset('cabane')).map(({ label, ...values }) => [label, values]));
+  // A custom wind first: steady wind, gust and an explicit orientation.
+  const custom = { frequency: 20, peak: [0, 0.4, 1.2], spread: 10, variation: 15, durationVariation: 5, gapVariation: 0 };
+  await a.click(() => a.wind([0, 0.2, 0.6], custom, { bearing: 90, elevation: 18 }));
+  const before = serializeSceneDocument(a.tab.documentRef.current);
+  const stored = records.get(cabinKey);
+  const press = (label, orientation) => {
+    const { wind, gust } = windPresets.windPresetPatch(presets[label], [1, 0, 0], true);
+    a.wind(wind, gust, orientation);
+  };
+  await a.click(() => press('Tempête', { bearing: 0, elevation: 0 }));
+  assert.notEqual(serializeSceneDocument(a.tab.documentRef.current), before);
+  assert.equal(await a.undo(), true);
+  assert.equal(serializeSceneDocument(a.tab.documentRef.current), before, 'steady wind, gust and orientation, byte for byte');
+  assert.equal(JSON.stringify(JSON.parse(records.get(cabinKey)).document), JSON.stringify(JSON.parse(stored).document));
+  await a.click(() => press('Brise', { bearing: 0, elevation: 0 }));
+  const breeze = serializeSceneDocument(a.tab.documentRef.current);
+  await a.click(() => press('Tempête', { bearing: 0, elevation: 0 }));
+  assert.equal(await a.undo(), true);
+  assert.equal(serializeSceneDocument(a.tab.documentRef.current), breeze, 'Brise then Tempête close together are two steps');
+  assert.equal(await a.undo(), true);
+  assert.equal(serializeSceneDocument(a.tab.documentRef.current), before);
 }));
 
 // Exercise the global keyboard handler with the same eligibility gate as the other shortcuts.

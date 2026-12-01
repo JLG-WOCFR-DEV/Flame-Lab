@@ -5,7 +5,7 @@ import type { PaddlePose } from '../core/ScenePaddle.ts';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
 import { getPreset, presetSupportsPaddle, type PresetId } from '../core/presets.ts';
 import { DEFAULT_DOMAIN_STEPS, type GridTier } from '../core/sim/gridSpec.ts';
-import { createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
+import { createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument, type SceneDocument, type WindOrientation } from '../core/persistence/index.ts';
 import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
@@ -16,6 +16,7 @@ import type { SpellId } from '../core/spells/grimoire.ts';
 import { applySceneDelta, parametersFromScene, readStudioScene, resetSceneParameter, sceneWithParameter } from './sceneState.ts';
 import { effectiveSimplePatch, sceneWithSimplePatch, SIMPLE_CONTROLS, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
 import { createSimpleControlPreview } from './simpleControlPreview.ts';
+import { sceneWithWind } from './windPresets.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
@@ -710,16 +711,13 @@ export function useFlameStudio() {
       : name === 'paddleSettings' ? false : { label: 'Rayon d’action', group: 'toolRadii', discrete: true });
     if (patch.toolRadii && coreRef.current?.toolRadiusScales) coreRef.current.toolRadiusScales = { ...next.toolRadii };
   }
-  const changeWind = (wind: [number, number, number], gust?: WindGust) => {
+  const changeWind = (wind: [number, number, number], gust?: WindGust, windOrientation?: WindOrientation) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
     const patch = { flow: { wind } };
     core.applyOverrides(patch);
     core.setGust?.(gust);
-    const next = sceneWithSimplePatch(documentRef.current, patch);
-    if (gust) next.gust = gust;
-    else delete next.gust;
-    editDocument(next, true, undefined, { label: 'Vent', group: 'wind' });
+    editDocument(sceneWithWind(documentRef.current, wind, gust, windOrientation), true, undefined, { label: 'Vent', group: 'wind' });
   };
   const changeParameter = (descriptor: ParameterDescriptor, value: number) => {
     const core = coreRef.current;
@@ -783,5 +781,5 @@ export function useFlameStudio() {
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     history: historyView, undo: () => { void moveHistory('undo'); }, redo: () => { void moveHistory('redo'); },
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
-    changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
+    windOrientation: sceneDocument.windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

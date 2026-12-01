@@ -13,7 +13,7 @@ try {
   else {
     const moduleUrl='/artifacts/refonte/C38/target/wasm-pkg/flame_wasm.js';let start=performance.now();const mod=await import(/* @vite-ignore */ moduleUrl);trace.mark('import',start);start=performance.now();await mod.default();trace.mark('wasmInstantiation',start);
     const wasm=await mod.create(canvas);
-    bench={startupMs:wasm.startup_ms(),info:{wgpu:'30.0.1'},frame:(...a)=>wasm.frame(...a),reset:()=>wasm.reset(),finish:()=>wasm.finish(),timestamps:async n=>JSON.parse(await wasm.timestamps(n)),restore:(b,n)=>wasm.restore_scalars(b,n),dispose:()=>wasm.dispose()};
+    bench={startupMs:wasm.startup_ms(),info:{wgpu:'30.0.2'},frame:(...a)=>wasm.frame(...a),reset:()=>wasm.reset(),finish:()=>wasm.finish(),timestamps:async n=>JSON.parse(await wasm.timestamps(n)),restore:(b,n)=>wasm.restore_scalars(b,n),dispose:()=>wasm.dispose()};
   }
   const readyMs=performance.now()-loaded;trace.complete();
   const raf=()=>new Promise(resolve=>requestAnimationFrame(resolve));

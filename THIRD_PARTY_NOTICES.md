@@ -68,10 +68,10 @@ v2 (`src/core/sim`, `presets.ts`, `noise.ts` et rendu S1). Le TypeScript reste
 leur référence ; aucun solveur tiers ni modèle externe n'est ajouté.
 
 Dépendances directes du workspace, épinglées dans Cargo : wgpu et Naga
-**30.0.1** (MIT ou Apache-2.0), serde **1.0.229** et serde_json **1.0.154**
+**30.0.2** (MIT ou Apache-2.0), serde **1.0.229** et serde_json **1.0.154**
 (MIT ou Apache-2.0), bytemuck **1.25.2** (Zlib, Apache-2.0 ou MIT),
 pollster **0.4.0** et png **0.18.1** (MIT ou Apache-2.0), wasm-bindgen
-**0.2.129** (MIT ou Apache-2.0). Les liaisons web associées et la résolution
+**0.2.130** (MIT ou Apache-2.0). Les liaisons web associées et la résolution
 transitive sont verrouillées dans `Cargo.lock`.
 
 C40 déclare directement **half 2.7.1**, déjà présent transitivement dans le

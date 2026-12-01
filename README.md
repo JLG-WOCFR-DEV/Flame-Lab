@@ -20,8 +20,8 @@ npm ci
 npm run rust:wasm:build
 ```
 
-`rust:wasm:build` épingle `wasm-bindgen-cli` 0.2.129. Il réutilise le binaire
-`artifacts/refonte/C38/target/tools/bin/wasm-bindgen` s'il existe, sinon il
+`rust:wasm:build` épingle `wasm-bindgen-cli` 0.2.130. Il réutilise le binaire
+`artifacts/refonte/C38/target/tools/bin/wasm-bindgen` s'il existe à cette version, sinon il
 l'installe sous la cible wasm du checkout ; la version est contrôlée. Le plugin
 Vite exige ce paquet pour résoudre le moteur wasm : toujours au build, et en
 développement seulement pour `?engine=wasm`.

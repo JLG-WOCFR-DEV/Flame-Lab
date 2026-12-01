@@ -6,6 +6,9 @@ import { boundedTemporalBlend, reprojectVolumeUv, reprojectedTemporalWeight, res
 import { TemporalVolumeNode } from '../src/core/render/TemporalVolumeNode.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, detailOctave2Coordinate } from '../src/core/render/flameShading.ts';
+import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData, createNoiseVolumeData, latticeFade, latticeLookup, sampleNoiseLattices, sampleNoiseTexture } from '../src/core/noise.ts';
 import { uniform } from 'three/tsl';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
@@ -1638,4 +1641,170 @@ test('C125 parity verdict: nothing stored is its own reference (cluster colours,
   // The list stored with a fractional count or index: it is compared as stored, not rounded.
   refused(compareDecorField(corrupt(readback, (copy) => { copy.list[0] += 0.25; })), /liste des lumières/);
   refused(compareDecorField(corrupt(readback, (copy) => { copy.list[1] += 0.25; })), /liste des lumières/);
+});
+
+// ---------------------------------------------------------------------------
+// C127 — detail noise read in its lattices. The kernel of the raymarch (latticeDetail) is mirrored by
+// sampleNoiseLattices; the read it replaces (the 64³ volume through the sampler) by sampleNoiseTexture.
+
+/** Deterministic coordinates: inside the period, far outside it, and negative. */
+function noiseCoordinates(count) {
+  let state = 20261201;
+  const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
+  return Array.from({ length: count }, (_, i) => {
+    const span = i % 3 === 0 ? 1 : i % 3 === 1 ? 40 : 900;
+    return [(random() - 0.5) * 2 * span, (random() - 0.5) * 2 * span, (random() - 0.5) * 2 * span];
+  });
+}
+
+/** Largest difference, over the three channels, between a candidate read and the read of the volume. */
+function noiseDeviation(read, volume, coordinates) {
+  let max = 0;
+  for (const uvw of coordinates) {
+    const a = read(uvw), b = sampleNoiseTexture(volume, NOISE_SIZE, uvw);
+    for (let c = 0; c < 3; c += 1) max = Math.max(max, Math.abs(a[c] - b[c]));
+  }
+  return max;
+}
+
+test('C127: the lattices are those of the noise volume, and their mirror reads what the volume holds', () => {
+  const volume = createNoiseVolumeData(), lattices = createNoiseLatticeData();
+  assert.deepEqual([...NOISE_FBM_PERIODS], [8, 16]); near(NOISE_FBM_WEIGHTS[0] + NOISE_FBM_WEIGHTS[1], 1);
+  assert.equal(lattices.low.length, 8 ** 3 * 4); assert.equal(lattices.high.length, 16 ** 3 * 4);
+  assert.deepEqual(createNoiseLatticeData(), lattices, 'deterministic');
+  assert.notDeepEqual(createNoiseLatticeData(7).low, lattices.low, 'another seed, other lattices');
+  // The volume itself did not change with the lot: same bytes as before (fingerprint of 37b3ca0).
+  assert.equal(createHash('sha256').update(volume).digest('hex'), '6470ffcf7ca05d4662c8a2111315603282caf4965bdebbe4a33bbba314086d9e');
+  // One 8-bit rounding of the volume and one of the lattices (convex combinations): 1/255 at most, everywhere.
+  const rounding = 1 / 255 + 1e-9;
+  // At every texel centre of the volume the sampler returns the texel: the mirror of the lattices must give it.
+  let atTexels = 0;
+  for (let z = 0; z < NOISE_SIZE; z += 1) for (let y = 0; y < NOISE_SIZE; y += 1) for (let x = 0; x < NOISE_SIZE; x += 1) {
+    const value = sampleNoiseLattices(lattices, [(x + 0.5) / NOISE_SIZE, (y + 0.5) / NOISE_SIZE, (z + 0.5) / NOISE_SIZE]);
+    const texel = 4 * (x + NOISE_SIZE * (y + NOISE_SIZE * z));
+    for (let c = 0; c < 3; c += 1) atTexels = Math.max(atTexels, Math.abs(value[c] - volume[texel + c] / 255));
+  }
+  assert.ok(atTexels <= rounding, `texel centres: ${atTexels * 255}/255`);
+  // Between the texels, where the sampler interpolates: still the same value, at 30 000 coordinates in and out of the period.
+  const coordinates = noiseCoordinates(30000);
+  const between = noiseDeviation((uvw) => sampleNoiseLattices(lattices, uvw), volume, coordinates);
+  assert.ok(between <= rounding, `between texels: ${between * 255}/255`);
+  // The mirror of the sampler returns the texel at its centre and tiles with the texture.
+  const centre = [(5 + 0.5) / NOISE_SIZE, (9 + 0.5) / NOISE_SIZE, (60 + 0.5) / NOISE_SIZE], texel = 4 * (5 + NOISE_SIZE * (9 + NOISE_SIZE * 60));
+  for (let c = 0; c < 3; c += 1) near(sampleNoiseTexture(volume, NOISE_SIZE, centre)[c], volume[texel + c] / 255);
+  for (const uvw of coordinates.slice(0, 200)) {
+    const moved = [uvw[0] + 3, uvw[1] - 2, uvw[2] + 7], a = sampleNoiseLattices(lattices, uvw), b = sampleNoiseLattices(lattices, moved);
+    for (let c = 0; c < 3; c += 1) assert.ok(Math.abs(a[c] - b[c]) < 1e-6, 'the lattice read tiles like the volume');
+  }
+
+  // Negative controls: the bound is not loose. Each wrong kernel is the mirror with one thing changed.
+  const kernel = ({ fade = latticeFade, shift = 0.5 / NOISE_SIZE, weights = NOISE_FBM_WEIGHTS }) => (uvw) => {
+    const out = [0, 0, 0];
+    [lattices.low, lattices.high].forEach((data, band) => {
+      const period = NOISE_FBM_PERIODS[band];
+      const at = uvw.map((coordinate) => {
+        const x = (coordinate - shift - Math.floor(coordinate - shift)) * period, cell = Math.floor(x);
+        return (cell + fade(x - cell, period) + 0.5) / period;
+      });
+      const value = sampleNoiseTexture(data, period, at);
+      for (let c = 0; c < 3; c += 1) out[c] += weights[band] * value[c];
+    });
+    return out;
+  };
+  const sample = coordinates.slice(0, 6000);
+  assert.ok(noiseDeviation(kernel({}), volume, sample) <= rounding, 'the control kernel is the mirror');
+  const quintic = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const wrong = {
+    'the smooth quintic instead of the volume\'s piecewise one': kernel({ fade: quintic }),
+    'no fade (the sampler\'s plain linear filter)': kernel({ fade: (t) => t }),
+    'the volume\'s half texel forgotten': kernel({ shift: 0 }),
+    'a half texel of the lattice instead': kernel({ shift: 0.5 / 16 }),
+    'the weights of the two bands exchanged': kernel({ weights: [NOISE_FBM_WEIGHTS[1], NOISE_FBM_WEIGHTS[0]] }),
+  };
+  for (const [name, read] of Object.entries(wrong)) {
+    const deviation = noiseDeviation(read, volume, sample);
+    assert.ok(deviation > 3 * rounding, `${name}: ${(deviation * 255).toFixed(2)}/255 must exceed the bound`);
+  }
+  // Lattices of another seed: another noise altogether.
+  const other = createNoiseLatticeData(7);
+  assert.ok(noiseDeviation((uvw) => sampleNoiseLattices(other, uvw), volume, sample) > 0.2);
+});
+
+test('C127: the fade and the lookup of the lattice kernel', () => {
+  const quintic = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  for (const period of NOISE_FBM_PERIODS) {
+    const samples = NOISE_SIZE / period;
+    // The volume holds the quintic at `samples` points per cell, and a line between two of them.
+    for (let k = 0; k <= samples; k += 1) near(latticeFade(Math.min(k / samples, 1 - 1e-12), period), quintic(k / samples), 1e-9);
+    for (let k = 0; k < samples; k += 1) {
+      const a = k / samples, b = (k + 1) / samples;
+      near(latticeFade((a + b) / 2, period), (quintic(a) + quintic(b)) / 2, 1e-12);
+      near(latticeFade(a + 0.25 / samples, period), 0.75 * quintic(a) + 0.25 * quintic(b), 1e-12);
+    }
+    // Not the smooth quintic: the two differ inside a segment.
+    assert.ok(Math.abs(latticeFade(0.5 / samples, period) - quintic(0.5 / samples)) > 1e-3);
+    // The lookup stays between the centres of the two texels of its cell, and wraps with the period.
+    for (const coordinate of [0, 0.013, 0.49, 0.999, -0.3, 17.25, -812.6]) {
+      const lookup = latticeLookup(coordinate, period), x = (coordinate - 0.5 / NOISE_SIZE - Math.floor(coordinate - 0.5 / NOISE_SIZE)) * period, cell = Math.floor(x);
+      assert.ok(lookup >= (cell + 0.5) / period - 1e-12 && lookup <= (cell + 1.5) / period + 1e-12);
+      near(latticeLookup(coordinate + 5, period), lookup, 1e-9);
+    }
+    // At a texel centre of the volume that is a lattice point, the lookup is the centre of the lattice texel.
+    near(latticeLookup((3 * samples + 0.5) / NOISE_SIZE, period), (3 + 0.5) / period, 1e-12);
+  }
+  // The second octave is read at the coordinate the kernel builds (frequency and offset), in either source.
+  assert.deepEqual(detailOctave2Coordinate([0, 0, 0]), [...DETAIL_OCTAVE2_OFFSET]);
+  near(detailOctave2Coordinate([1, -2, 0.5])[1], -2 * DETAIL_OCTAVE2_FREQ + DETAIL_OCTAVE2_OFFSET[1]);
+  // Both octaves through the mirrors: the displacement of the lookup is the same from the lattices and from the volume.
+  const volume = createNoiseVolumeData(), lattices = createNoiseLatticeData();
+  let displacement = 0;
+  for (const uvw of noiseCoordinates(3000)) {
+    const hi = detailOctave2Coordinate(uvw);
+    const centred = (v) => [v[0] - 0.5, v[1] - 0.5, v[2] - 0.5];
+    const fromLattices = combineDetailOctaves(centred(sampleNoiseLattices(lattices, uvw)), centred(sampleNoiseLattices(lattices, hi)), 2);
+    const fromVolume = combineDetailOctaves(centred(sampleNoiseTexture(volume, NOISE_SIZE, uvw)), centred(sampleNoiseTexture(volume, NOISE_SIZE, hi)), 2);
+    for (let c = 0; c < 3; c += 1) displacement = Math.max(displacement, Math.abs(fromLattices[c] - fromVolume[c]));
+  }
+  assert.ok(displacement <= (1 + DETAIL_OCTAVE2_WEIGHT) / 255 + 1e-9, `displacement: ${displacement * 255}/255 of a cell at amplitude 1`);
+});
+
+test('C127: the renderer reads the volume by default and switches to the lattices without a rebuild', () => {
+  const calls = [];
+  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+    uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } };
+  const camera = new THREE.PerspectiveCamera(40, 1280 / 900, 0.01, 100);
+  const volume = new FlameVolumeRenderer({ renderer: { compute: (pass) => calls.push(pass.name) }, solver, scene: new THREE.Scene(), camera });
+  let histories = 0;
+  const reset = volume.temporalPass.resetHistory.bind(volume.temporalPass);
+  volume.temporalPass.resetHistory = () => { histories += 1; reset(); };
+  const material = volume.mesh.material, output = volume.pipeline.outputNode;
+  // Off by default: the recipes' read. The lattices exist (18 KiB), one texel per lattice cell, filtered, repeated.
+  assert.equal(volume.detailLattice, false);
+  assert.deepEqual(volume.detailLattices.map((t) => [t.image.width, t.image.height, t.image.depth]), [[8, 8, 8], [16, 16, 16]]);
+  for (const lattice of volume.detailLattices) {
+    assert.deepEqual([lattice.magFilter, lattice.minFilter, lattice.wrapS, lattice.wrapT, lattice.wrapR],
+      [THREE.LinearFilter, THREE.LinearFilter, THREE.RepeatWrapping, THREE.RepeatWrapping, THREE.RepeatWrapping]);
+    assert.equal(lattice.generateMipmaps, false);
+  }
+  assert.deepEqual(volume.detailLattices[0].image.data, createNoiseLatticeData().low);
+  assert.deepEqual(volume.detailLattices[1].image.data, createNoiseLatticeData().high);
+  // A switch is a uniform: same material, same output graph, a new temporal history; a repeat is a no-op.
+  volume.setDetailLattice(false); assert.equal(histories, 0);
+  volume.setDetailLattice(true); assert.equal(volume.detailLattice, true); assert.equal(histories, 1);
+  volume.setDetailLattice(true); assert.equal(histories, 1);
+  volume.setDetailLattice(false); assert.equal(volume.detailLattice, false); assert.equal(histories, 2);
+  assert.equal(volume.mesh.material, material); assert.equal(volume.pipeline.outputNode, output);
+  // The march keeps both reads: the lattices under the switch, the volume otherwise (the recipes' image, the rollback).
+  const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  const march = source.slice(source.indexOf('const shadeStep = () => {'), source.indexOf('const s = texture3D(solver.scalars, warped, 0);'));
+  assert.equal(march.match(/this\.latticeDetail\(/g).length, 2); assert.equal(march.match(/texture3D\(solver\.noise,/g).length, 2);
+  assert.ok(march.indexOf('this.detailLatticeOn.greaterThan(0.5)') < march.indexOf('this.latticeDetail(') && march.indexOf('this.latticeDetail(') < march.indexOf('texture3D(solver.noise,'));
+  // Released with the renderer; nothing switches after.
+  let disposed = 0;
+  for (const lattice of volume.detailLattices) lattice.addEventListener('dispose', () => { disposed += 1; });
+  volume.dispose(); volume.dispose();
+  assert.equal(disposed, 2);
+  volume.setDetailLattice(true); assert.equal(volume.detailLattice, false);
 });

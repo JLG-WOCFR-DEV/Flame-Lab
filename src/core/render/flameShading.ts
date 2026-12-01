@@ -206,6 +206,17 @@ export const MULTI_SCATTER_OCTAVE_EXP = 0.35;
 export const MULTI_SCATTER_OCTAVE_GAIN = 0.45;
 export const DETAIL_OCTAVE2_FREQ = 2.13;
 export const DETAIL_OCTAVE2_WEIGHT = 0.38;
+/** Offset of the second octave in noise coordinates: it must not line up with the first. */
+export const DETAIL_OCTAVE2_OFFSET = [0.37, 0.19, 0.73] as const;
+
+/** Noise coordinate of the second detail octave for the coordinate of the first (mirror of the raymarch). */
+export function detailOctave2Coordinate(coordinate: readonly [number, number, number]): [number, number, number] {
+  return [
+    coordinate[0] * DETAIL_OCTAVE2_FREQ + DETAIL_OCTAVE2_OFFSET[0],
+    coordinate[1] * DETAIL_OCTAVE2_FREQ + DETAIL_OCTAVE2_OFFSET[1],
+    coordinate[2] * DETAIL_OCTAVE2_FREQ + DETAIL_OCTAVE2_OFFSET[2],
+  ];
+}
 
 export function multiScatterTerm(lightT: number, cosTheta: number, g: number, multiScatter: number): number {
   const clampedT = Math.min(1, Math.max(0, lightT));

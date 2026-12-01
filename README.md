@@ -6,7 +6,7 @@ La priorité produit est la refonte **Flame Core v2**, typée en TypeScript stri
 
 ## Installer
 
-Prérequis : Node.js ≥ 22.12 (`.nvmrc` : 22.16.0), npm, Portly, un navigateur
+Prérequis : Node.js ≥ 24 (`.nvmrc` : 24.22.1), npm, Portly, un navigateur
 avec WebGPU sur localhost et Rust via rustup. Les scripts appellent
 `cargo +stable` : il faut la chaîne `stable` (édition 2024, donc Rust ≥ 1.85 ;
 1.97.1 au 28 octobre 2026), Clippy, rustfmt et la cible `wasm32-unknown-unknown`.
@@ -20,8 +20,8 @@ npm ci
 npm run rust:wasm:build
 ```
 
-`rust:wasm:build` épingle `wasm-bindgen-cli` 0.2.129. Il réutilise le binaire
-`artifacts/refonte/C38/target/tools/bin/wasm-bindgen` s'il existe, sinon il
+`rust:wasm:build` épingle `wasm-bindgen-cli` 0.2.130. Il réutilise le binaire
+`artifacts/refonte/C38/target/tools/bin/wasm-bindgen` s'il existe à cette version, sinon il
 l'installe sous la cible wasm du checkout ; la version est contrôlée. Le plugin
 Vite exige ce paquet pour résoudre le moteur wasm : toujours au build, et en
 développement seulement pour `?engine=wasm`.

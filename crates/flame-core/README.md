@@ -1,6 +1,6 @@
 # Flame Core — fondation native C40
 
-Six recettes visuelles, quatre tiers, Rust stable et wgpu 30.0.1. Le moteur
+Six recettes visuelles, quatre tiers, Rust stable et wgpu 30.0.2. Le moteur
 TypeScript reste la référence et le studio par défaut. Le rendu demeure celui
 de S1 : fond constant, occupation, lumière, raymarch et composition ACES,
 sans décor, bloom ni accumulation temporelle. Sa parité complète relève de C41–C44.

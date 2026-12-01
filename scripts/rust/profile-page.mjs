@@ -67,7 +67,7 @@ async function wasm(){
   const bench=await mod.create(canvas,undefined,recipe,JSON.stringify(RENDER));
   const hold=async()=>{for(let i=0;i<32;i++){await raf();watch();bench.frame(-1,false,false);await bench.finish();}};
   return {
-    info:{engine,recipe,wgpu:'30.0.1',...JSON.parse(bench.profile_info())},
+    info:{engine,recipe,wgpu:'30.0.2',...JSON.parse(bench.profile_info())},
     async restore(){const bytes=await field();bench.restore_scalars(bytes,STEPS);await hold();return {sha256:await sha256(bytes)};},
     async profile(pass,warmup,frames){
       for(let i=0;i<warmup+frames;i++){watch();bench.profile_post(pass,i>=warmup?i-warmup:-1);await bench.finish();}

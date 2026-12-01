@@ -131,7 +131,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(
         out.join("measurements.json"),
         serde_json::to_string_pretty(
-            &json!({"singleInFlight":single_in_flight,"schema":1,"recipe":recipe,"tier":tier,"grid":core.grid,"dispatchesPerStep":core.dispatches_per_step(),"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.1","startupMs":startup,"warmup":warmup,"frames":frames,"timestampStride":flame_core::context::TIMESTAMP_STRIDE,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
+            &json!({"singleInFlight":single_in_flight,"schema":1,"recipe":recipe,"tier":tier,"grid":core.grid,"dispatchesPerStep":core.dispatches_per_step(),"engine":"wgpu-native","adapter":format!("{info:?}"),"wgpu":"30.0.2","startupMs":startup,"warmup":warmup,"frames":frames,"timestampStride":flame_core::context::TIMESTAMP_STRIDE,"sections":SECTIONS,"rowsMs":rows,"ticks":ticks,"timestampPeriodNs":core.queue.get_timestamp_period(),"wallMs":wall_ms,"resolution":[WIDTH,HEIGHT],"dt":1.0/60.0,"readback":"after campaign only"}),
         )?,
     )?;
     if frames > 2 && !args.iter().any(|arg| arg == "--no-image") {

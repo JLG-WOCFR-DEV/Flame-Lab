@@ -139,24 +139,24 @@
   },
   "dependencies": {
     "dialkit": "1.4.3",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "three": "0.185.1"
   },
   "devDependencies": {
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@types/three": "0.185.4",
-    "@vitejs/plugin-react": "6.1.1",
+    "@vitejs/plugin-react": "6.3.0",
     "@webgpu/types": "0.1.72",
-    "electron": "44.0.0",
+    "electron": "45.5.0",
     "electron-builder": "26.15.7",
     "playwright": "1.62.1",
     "typescript": "7.0.2",
-    "vite": "8.2.2"
+    "vite": "8.4.0"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": ">=24"
   },
   "build": {
     "appId": "fr.flamelab.desktop",

@@ -192,7 +192,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let mut sorted = rows.clone();
     sorted.sort_by(f64::total_cmp);
-    let report = json!({"schema":1,"recipe":id,"decor":decor,"adapter":format!("{:?}",adapter.get_info()),"wgpu":"30.0.1","resolution":[1280,900],"warmup":120,"frames":frames,"singleInFlight":true,"medianMs":sorted[sorted.len()/2],"p95Ms":sorted[(sorted.len() as f64*0.95).ceil() as usize-1],"rowsMs":rows,"ticks":ticks.iter().map(ToString::to_string).collect::<Vec<_>>(),"timestampPeriodNs":queue.get_timestamp_period(),"meshCount":scene.mesh_count(),"readback":"after campaign only","timeImage":8});
+    let report = json!({"schema":1,"recipe":id,"decor":decor,"adapter":format!("{:?}",adapter.get_info()),"wgpu":"30.0.2","resolution":[1280,900],"warmup":120,"frames":frames,"singleInFlight":true,"medianMs":sorted[sorted.len()/2],"p95Ms":sorted[(sorted.len() as f64*0.95).ceil() as usize-1],"rowsMs":rows,"ticks":ticks.iter().map(ToString::to_string).collect::<Vec<_>>(),"timestampPeriodNs":queue.get_timestamp_period(),"meshCount":scene.mesh_count(),"readback":"after campaign only","timeImage":8});
     fs::write(
         out.join("measurements.json"),
         serde_json::to_string_pretty(&report)?,

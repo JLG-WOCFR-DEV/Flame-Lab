@@ -169,6 +169,12 @@ export class FlameVolumeRenderer {
    */
   private detailLattices: DetailLattices | null = null;
   /**
+   * C127: the source last asked for (setDetailLattice). The march follows it at once, except
+   * during an export (C79), whose every image is drawn with the material it started with: the
+   * choice then waits for endExport().
+   */
+  private detailLatticeAsked = false;
+  /**
    * C125: light of the fire on the decor, read by FireFieldLight. Allocated with
    * the renderer (a few hundred kilobytes), computed only after setDecorLight(true).
    */
@@ -442,8 +448,19 @@ export class FlameVolumeRenderer {
    * 8-bit rounding of the textures. The first request builds the lattices and the march material
    * that reads them (one render pipeline, compiled on its first image); a return to the volume
    * releases both. A change starts a new temporal history.
+   *
+   * During an export (C79) nothing changes: the planche keeps the material it began with, the
+   * request is remembered and applied by endExport(), whether the export ended or was cancelled.
    */
   setDetailLattice(on: boolean): void {
+    if (this.disposed) return;
+    this.detailLatticeAsked = on;
+    if (!this.exportTarget) this.applyDetailLattice();
+  }
+
+  /** Give the mesh the march material of the source last asked for, building or releasing the lattice one. */
+  private applyDetailLattice(): void {
+    const on = this.detailLatticeAsked;
     if (this.disposed || this.detailLattice === on) return;
     if (on) {
       this.detailLattices = createDetailLattices();
@@ -464,7 +481,7 @@ export class FlameVolumeRenderer {
     this.detailLattices = null;
   }
 
-  /** C127: whether the raymarch reads the detail noise in the lattices. */
+  /** C127: whether the raymarch reads the detail noise in the lattices at present (an export keeps its own). */
   get detailLattice(): boolean { return this.marchMaterials.lattice !== null && this.mesh.material === this.marchMaterials.lattice; }
 
   /** C126: gain in force; 0 when the haze is neither computed nor read. */
@@ -679,6 +696,8 @@ export class FlameVolumeRenderer {
     this.temporalPass.resetHistory();
     // C125: the export ran its own steps: the first ordinary image lights the decor from them.
     this.decorLightDirty = true;
+    // C127: the source of the detail noise asked for during the export, if any, takes effect now.
+    this.applyDetailLattice();
   }
 
   dispose(): void {
@@ -686,6 +705,8 @@ export class FlameVolumeRenderer {
     this.lightPassStale = false;
     // Released just after: no ordinary size to give back to these passes.
     for (const entry of this.exportSized) entry.ordinary = null;
+    // No material is built for a renderer that is being released: a request made during an export is dropped.
+    this.detailLatticeAsked = this.detailLattice;
     this.endExport();
     this.disposed = true;
     this.volumeScene.remove(this.mesh);

@@ -1886,6 +1886,49 @@ test('C127: a profile that reads the volume allocates nothing; the lattices and 
   volume.setDetailLattice(true); assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
 });
 
+test('C127: an export keeps the march material it began with; the request made meanwhile applies at its end', () => {
+  // Asked for the lattices during an export from the volume: nothing changes until the export ends.
+  const volume = c127Volume(), before = volume.mesh.material;
+  volume.beginExport(16);
+  volume.setDetailLattice(true);
+  assert.equal(volume.mesh.material, before); assert.equal(volume.detailLattice, false);
+  assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+  volume.endExport();
+  assert.equal(volume.detailLattice, true); assert.equal(volume.mesh.material, volume.marchMaterials.lattice);
+  // The other way, and the last request wins: lattices, then volume, then lattices again during one export.
+  const lattice = volume.mesh.material;
+  volume.beginExport(16);
+  volume.setDetailLattice(false);
+  assert.equal(volume.mesh.material, lattice); assert.equal(volume.detailLattice, true);
+  volume.setDetailLattice(true); volume.setDetailLattice(false);
+  assert.equal(volume.mesh.material, lattice);
+  volume.endExport(); volume.endExport();
+  assert.equal(volume.mesh.material, before); assert.equal(volume.detailLattice, false); assert.equal(volume.marchMaterials.lattice, null);
+  // A request that returns to the source of the export changes nothing at its end.
+  volume.beginExport(16);
+  volume.setDetailLattice(true); volume.setDetailLattice(false);
+  volume.endExport();
+  assert.equal(volume.mesh.material, before); assert.equal(volume.marchMaterials.lattice, null);
+  // A new export while one runs ends the first: the pending request applies before the new one begins, then holds.
+  volume.beginExport(16);
+  volume.setDetailLattice(true);
+  volume.beginExport(16);
+  const held = volume.mesh.material;
+  assert.equal(volume.detailLattice, true);
+  volume.setDetailLattice(false);
+  assert.equal(volume.mesh.material, held);
+  // Released during an export with a request pending: nothing is built for a renderer that goes away.
+  volume.setDetailLattice(true); volume.setDetailLattice(false);
+  const fresh = c127Volume();
+  fresh.beginExport(16); fresh.setDetailLattice(true);
+  fresh.dispose();
+  assert.equal(fresh.marchMaterials.lattice, null); assert.equal(fresh.detailLattices, null);
+  volume.dispose();
+  // The source guard: the request is only applied outside an export, and endExport() applies it.
+  const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  assert.match(source, /if \(!this\.exportTarget\) this\.applyDetailLattice\(\);/);
+});
+
 test('C127: image differences and the equivalence verdict', () => {
   const image = (pixels) => ({ width: pixels.length, height: 1, data: Uint8Array.from(pixels.flatMap((p) => [...p, 255])) });
   const a = image([[0, 0, 0], [100, 100, 100], [200, 50, 10], [3, 3, 3]]);

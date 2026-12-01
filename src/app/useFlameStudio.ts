@@ -16,6 +16,7 @@ import type { SpellId } from '../core/spells/grimoire.ts';
 import { parametersFromScene, readStudioScene, resetSceneParameter, sceneWithParameter } from './sceneState.ts';
 import { effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
 import { createSimpleControlPreview } from './simpleControlPreview.ts';
+import { sceneWithWind } from './windPresets.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
@@ -568,10 +569,7 @@ export function useFlameStudio() {
     const patch = { flow: { wind } };
     core.applyOverrides(patch);
     core.setGust?.(gust);
-    const next = sceneWithSimplePatch(documentRef.current, patch);
-    if (gust) next.gust = gust;
-    else delete next.gust;
-    editDocument(next);
+    editDocument(sceneWithWind(documentRef.current, wind, gust));
   };
   const changeParameter = (descriptor: ParameterDescriptor, value: number) => {
     const core = coreRef.current;

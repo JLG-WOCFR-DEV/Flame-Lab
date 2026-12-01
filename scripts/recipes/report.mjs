@@ -2,7 +2,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PNG } from './analysis.mjs';
 import { PARITY } from './parity.mjs';
-import { RECIPES } from './config.mjs';
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const format = (value) => value === null ? 'absent' : Number.isInteger(value) ? String(value) : value.toFixed(4);
 function scaledInto(source, target, offset) {
@@ -74,7 +73,7 @@ export async function writeCalibration(directory, report) {
   const sections = [];
   for (const id of report.ids) {
     const run = report.runs.find((r) => r.id === id && r.round === Math.min(2, report.rounds));
-    const zones = RECIPES[id], frame = run.frames.find((f) => f.time === 40);
+    const zones = report.calibration[id], frame = run.frames.find((f) => f.time === 40);
     const image = PNG.sync.read(await readFile(join(directory, frame.file)));
     outline(image, zones.roi, [255, 160, 40]); outline(image, zones.smokeRoi, [80, 230, 130]);
     if (zones.blueRoi) outline(image, zones.blueRoi, [0, 180, 255]);

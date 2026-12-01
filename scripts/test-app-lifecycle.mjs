@@ -10,7 +10,11 @@ import { AUTOSAVE_KEY, createSceneDocument, createShareUrl, serializeSceneDocume
 import { readStudioScene, sceneWithParameter } from '../src/app/sceneState.ts';
 import { cameraPosesEqual } from '../src/app/sceneCamera.ts';
 import { applyParameter, PARAMETERS } from '../src/app/parameters.ts';
-import { createSceneSaves } from '../src/app/sceneSaves.ts';
+import { createSceneSaves, sceneSlotKey } from '../src/app/sceneSaves.ts';
+import { createSceneHistory, settingsNeedRebuild } from '../src/app/sceneHistory.ts';
+import { applySceneDelta } from '../src/app/sceneState.ts';
+import { sceneWithSimplePatch, SIMPLE_CONTROLS } from '../src/app/simpleControls.ts';
+import { studioHistoryShortcut } from '../src/app/keyboardShortcuts.ts';
 import { studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
 import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
@@ -137,6 +141,9 @@ const context = {
   validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
   serializeSceneDocument: (document) => serializeSceneDocument(structuredClone(document)),
   setSaveNotice() {},
+  // C123: the real history, keyed like the save slots.
+  settingsHistory: createSceneHistory(), sceneSlotKey, settingsNeedRebuild, applySceneDelta, studioHistoryShortcut,
+  setHistoryNotice(value) { context.historyNotice = value; },
   createStudioEngine: async (options) => {
     assert.equal(options.tier, context.documentRef.current.tier);
     if (!instances.length) assert.equal(options.tier, 'S', 'choose the startup tier before GPU creation');
@@ -188,7 +195,7 @@ const context = {
 };
 context.rebuildDocument = (...args) => invoke(callbacks.get('rebuildDocument'), ...args);
 context.retry = () => invoke(callbacks.get('retry'));
-for (const name of ['defaultSceneDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'selectPreset']) context[name] = (...args) => invoke(callbacks.get(name), ...args);
+for (const name of ['defaultSceneDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'selectPreset', 'dropHistory', 'recordHistory']) context[name] = (...args) => invoke(callbacks.get(name), ...args);
 context.defaultSceneDocument = (...args) => structuredClone(invoke(callbacks.get('defaultSceneDocument'), ...args));
 let cleanup = invoke(effect);
 await tick();
@@ -323,12 +330,12 @@ async function withStudioTabs(run) {
     const core = {
       presetId: 'bois', gridTier: 'S', paddle: null,
       configurePaddle: studioCore.configurePaddle, setPreset: studioCore.setPreset,
-      setTier: studioCore.setTier, setCameraPose() {}, applyOverrides() {}, setToolInput() {}, setRenderParams() {},
+      setTier: studioCore.setTier, setCameraPose() {}, applyOverrides() {}, setToolInput() {}, setRenderParams() {}, setFlow() {}, setCombustion() {},
       warmup: async () => {}, start() {}, stop() {}, dispose() { this.paddle?.dispose(); },
     };
     const host = createCoreHost(async () => core, () => {}, (error) => { throw error; });
     await tick();
-    const instance = { core, host, refuseCabin: false };
+    const instance = { core, host, refuseCabin: false, clock: 0 };
     const storage = {
       getItem: (key) => records.get(key) ?? null,
       setItem(key, newValue) {
@@ -346,10 +353,12 @@ async function withStudioTabs(run) {
     const window = new EventTarget();
     const tab = {
       ...context,
-      saves, window,
+      saves, window, settingsHistory: createSceneHistory({ now: () => instance.clock }),
+      setHistoryNotice(notice) { instance.historyNotice = notice; },
+      setToolNotice(notice) { instance.toolNotice = notice; },
       profileRef: { current: 'balanced' }, setProfile() {}, saveStudioProfile: () => null,
       setAttempt(update) { tab.attempt = update(tab.attempt); }, setError(failure) { if (failure) assert.fail(failure); },
-      applyParameter, sceneWithParameter, queueMicrotask, cameraPosesEqual,
+      applyParameter, sceneWithParameter, queueMicrotask, cameraPosesEqual, sceneWithSimplePatch, SIMPLE_CONTROLS,
       documentRef: { current: createSceneDocument('bois', 'S') },
       studioSceneRef: { current: null },
       coreRef: { current: core }, hostRef: { current: host },
@@ -369,10 +378,11 @@ async function withStudioTabs(run) {
     };
     const call = (name, ...args) => {
       const init = callbacks.get(name);
-      const node = name === 'editCamera' ? init.arguments[0] : init;
+      const node = init.callee?.name === 'useEffectEvent' ? init.arguments[0] : init;
       return runInNewContext(`(${code.slice(node.start, node.end)})`, tab)(...args);
     };
-    const names = ['commitDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'rebuildDocument', 'retry'];
+    const names = ['commitDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'rebuildDocument', 'retry',
+      'dropHistory', 'recordHistory', 'noteForeignSave', 'moveHistory'];
     for (const name of names) tab[name] = (...args) => call(name, ...args);
     tab.defaultSceneDocument = (...args) => structuredClone(call('defaultSceneDocument', ...args));
     const subscription = hook.body.body.map((node) => node.expression)
@@ -405,6 +415,13 @@ async function withStudioTabs(run) {
       expose: (exposure) => call('changeParameter', PARAMETERS.find((item) => item.section === 'render' && item.key === 'exposure'), exposure),
       palette: async (enabled = true) => { assert.equal(await call('changePaddle', enabled), true); ready(); },
       exposure: () => tab.documentRef.current.render.exposure,
+      // C123: one authored edit per task, well apart unless `grouped`.
+      async edit(run, grouped = false) { await tick(); instance.clock += grouped ? 16 : 5000; run(); },
+      wind: (wind) => call('changeWind', wind),
+      buoyancy: (value) => call('changeParameter', PARAMETERS.find((item) => item.section === 'flow' && item.key === 'buoyancy'), value),
+      undo: async () => { const done = await call('moveHistory', 'undo'); ready(); return done; },
+      redo: async () => { const done = await call('moveHistory', 'redo'); ready(); return done; },
+      history: () => tab.settingsHistory.view(),
     });
     ready();
     tabs.push(instance);
@@ -678,6 +695,164 @@ for (const profile of ['fluid', 'approx']) {
     assert.match(a.notice, /Changement de profil annulé/);
   }));
 }
+
+await test('C123 : annuler et rétablir sont des écritures révisionnées comme les autres réglages', () => withStudioTabs(async ({
+  a, records, writes, cabinKey,
+}) => {
+  await a.select();
+  const original = structuredClone(a.tab.documentRef.current);
+  const applied = [];
+  a.core.applyOverrides = (patch) => applied.push(structuredClone(patch));
+  await a.edit(() => a.expose(2.5));
+  await a.edit(() => a.wind([2, 0, 0]));
+  for (let i = 1; i <= 20; i++) await a.edit(() => a.wind([2, 0, i / 10]), true);
+  await a.edit(() => a.buoyancy(3));
+  assert.equal(writes.length, 23, 'every edit is saved');
+  assert.deepEqual(a.history(), { canUndo: true, canRedo: false, undoLabel: 'Élévation', redoLabel: '' });
+  applied.length = 0;
+  assert.equal(await a.undo(), true);
+  assert.equal(a.tab.documentRef.current.flow.buoyancy, original.flow.buoyancy);
+  assert.equal(a.toolNotice, 'Annulé : Élévation.');
+  assert.ok(applied.some((patch) => patch.flow && 'buoyancy' in patch.flow), 'the core receives the restored value');
+  assert.equal(a.history().undoLabel, 'Vent');
+  assert.equal(await a.undo(), true, 'a whole arrow drag is one step');
+  assert.equal(a.tab.documentRef.current.flow.wind, undefined);
+  assert.equal(await a.undo(), true);
+  assert.deepEqual(a.tab.documentRef.current, original);
+  assert.equal(a.history().canUndo, false);
+  assert.equal(await a.undo(), false);
+  assert.equal(await a.redo(), true);
+  assert.equal(a.exposure(), 2.5);
+  const stored = JSON.parse(records.get(cabinKey));
+  assert.equal(stored.document.render.exposure, 2.5);
+  assert.equal(stored.document.flow.wind, undefined);
+  assert.equal(writes.length, 27, 'one revisioned write per undo or redo');
+  assert.deepEqual(a.history(), { canUndo: true, canRedo: true, undoLabel: 'Luminosité', redoLabel: 'Vent' });
+  await a.edit(() => a.expose(3));
+  assert.equal(a.history().canRedo, false);
+}));
+
+await test('C123 : une sauvegarde plus récente d’un autre onglet invalide l’historique sans écraser sa version', () => withStudioTabs(async ({
+  a, b, flushStorageEvents, savedExposure, writes,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  await a.edit(() => a.expose(3));
+  await b.select();
+  await b.edit(() => b.expose(4.5));
+  // Storage event not yet delivered: the undo itself detects the newer revision.
+  assert.equal(await a.undo(), false);
+  assert.equal(savedExposure(), 4.5);
+  assert.equal(a.exposure(), 4.5, 'A reloads the newer version');
+  assert.equal(a.history().canUndo, false);
+  assert.match(a.historyNotice, /Historique d’annulation effacé/);
+  assert.match(a.notice, /Retour en arrière annulé\. La sauvegarde a changé dans un autre onglet/);
+  await a.edit(() => a.expose(5));
+  await b.select('bois');
+  await b.select();
+  const count = writes.length;
+  await b.edit(() => b.expose(6));
+  flushStorageEvents();
+  assert.equal(a.history().canUndo, false, 'the storage event invalidates at once');
+  assert.match(a.historyNotice, /enregistrée dans un autre onglet/);
+  assert.equal(await a.undo(), false);
+  assert.equal(savedExposure(), 6);
+  assert.equal(writes.length, count + 1, 'no write from the refused undo');
+  // Another slot saved elsewhere leaves this history alone.
+  await a.select('bois');
+  await a.select();
+  assert.equal(a.exposure(), 6);
+  await a.edit(() => a.expose(5.5));
+  await b.select('torche');
+  await b.edit(() => b.expose(1));
+  flushStorageEvents();
+  assert.equal(a.history().canUndo, true);
+  assert.equal(await a.undo(), true);
+  assert.equal(savedExposure(), 6);
+}));
+
+await test('C123 : annuler la grille passe par la reconstruction, refusé pendant une préparation', () => withStudioTabs(async ({
+  a, b, cabinKey, records, flushStorageEvents,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  await tick();
+  {
+    const warmup = deferred();
+    a.core.warmup = () => warmup.promise;
+    const changing = a.grid('M');
+    assert.equal(await a.tab.moveHistory('undo'), false, 'refused while the grid rebuilds');
+    assert.match(a.historyNotice, /impossible pendant la préparation/);
+    warmup.resolve();
+    assert.equal(await changing, true);
+    a.core.warmup = async () => {};
+  }
+  assert.equal(a.tab.tier, 'M');
+  assert.equal(a.history().undoLabel, 'Grille');
+  assert.equal(await a.undo(), true);
+  assert.equal(a.tab.tier, 'S');
+  assert.equal(a.core.gridTier, 'S');
+  assert.equal(JSON.parse(records.get(cabinKey)).document.tier, 'S');
+  assert.equal(a.exposure(), 2.5, 'the grid step leaves the exposure');
+  assert.equal(await a.redo(), true);
+  assert.equal(a.tab.tier, 'M');
+  // A newer revision arriving during the undo rebuild cancels it entirely.
+  await b.select();
+  const warmup = deferred();
+  a.core.warmup = () => warmup.promise;
+  const undoing = a.undo();
+  b.expose(4.5);
+  flushStorageEvents();
+  warmup.resolve();
+  assert.equal(await undoing, false);
+  const stored = JSON.parse(records.get(cabinKey)).document;
+  assert.equal(stored.render.exposure, 4.5);
+  assert.equal(stored.tier, 'M', 'never half applied');
+  assert.equal(a.exposure(), 4.5);
+  assert.equal(a.tab.tier, 'M');
+  assert.equal(a.history().canUndo, false);
+}));
+
+await test('C123 : une annulation refusée par le quota reste dans l’onglet comme brouillon', () => withStudioTabs(async ({
+  a, savedExposure,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  await a.edit(() => a.expose(3.5));
+  a.refuseCabin = true;
+  assert.equal(await a.undo(), true);
+  assert.equal(a.exposure(), 2.5);
+  assert.equal(savedExposure(), 3.5);
+  assert.match(a.notice, /gardés pour cet onglet/);
+  a.refuseCabin = false;
+  assert.equal(await a.redo(), true);
+  assert.equal(savedExposure(), 3.5);
+  assert.equal(a.exposure(), 3.5);
+}));
+
+await test('C123 : les historiques de deux recettes ne se mélangent pas ; la caméra posée est un pas', () => withStudioTabs(async ({ a }) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  await a.select('bois');
+  assert.equal(a.history().canUndo, false, 'Bois starts with its own empty history');
+  await a.edit(() => a.expose(1.5));
+  const poses = [];
+  a.core.setCameraPose = (pose) => poses.push(pose);
+  const fov = a.tab.documentRef.current.camera.fov;
+  await a.edit(() => a.camera({ ...a.tab.documentRef.current.camera, fov: fov + 3 }));
+  assert.equal(a.tab.documentRef.current.camera.fov, fov + 3);
+  assert.equal(a.history().undoLabel, 'Caméra');
+  assert.equal(await a.undo(), true);
+  assert.equal(a.tab.documentRef.current.camera.fov, fov);
+  assert.equal(poses.at(-1).fov, a.tab.documentRef.current.camera.fov);
+  assert.equal(await a.undo(), true);
+  assert.equal(a.history().canUndo, false);
+  await a.select();
+  assert.equal(a.exposure(), 2.5);
+  assert.equal(a.history().undoLabel, 'Luminosité');
+  assert.equal(await a.undo(), true);
+  assert.notEqual(a.exposure(), 2.5);
+}));
 
 // Exercise the global keyboard handler with the same eligibility gate as the other shortcuts.
 const keyboardEffect = hook.body.body.map((node) => node.expression)

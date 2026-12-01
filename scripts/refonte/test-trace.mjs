@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { installBenchTrace } from '../../src/core-app/trace.ts';
 import { gpuSample } from '../../src/core-app/traceSamples.ts';
 import { rangeTiming } from '../../src/core-app/traceTiming.ts';
+import { computeSection } from '../../src/core-app/traceTsl.ts';
 import { stats, correlation, summarize } from './trace-analysis.mjs';
 import { frameBudget, roundOrder, summarizeBudget, waitForCampaignLock, withTimeout } from './render-budget-analysis.mjs';
 import { installPageHarness } from './render-budget-harness.mjs';
@@ -50,6 +51,9 @@ function fixture(engineId, supported = true, steps = 2) {
     frame() {
       if (!paused) for (let i = 0; i < steps; i++) { this.renderer.compute([{}]); time += 1 / 60; }
       this.renderer.compute({});
+      // C125: the decor light field is one array of passes, like a solver step, but it is light:
+      // it runs on paused frames too (TSL engine only).
+      if (engineId === 'tsl') this.renderer.compute(['emission', 'clusters', 'lights', 'visibility', 'irradiance'].map((name) => ({ name: `core/decor-${name}` })));
       for (const object of [this.scene, this.volume.volumeScene, { name: 'core/temporal-volume' }, { name: 'Bloom [ High Pass ]' }, { name: 'output' }]) this.renderer.render(object);
       for (const cb of listeners) cb({ substeps: paused ? 0 : steps, simulationTime: time });
     },
@@ -209,6 +213,19 @@ assert.throws(() => installBenchTrace(fixture('wasm'), new URLSearchParams('trac
   let free = 0;
   assert.equal(await waitForCampaignLock(async () => { if (free++ < 2) throw new Error('Campagne GPU déjà active'); return 'release'; }, { timeoutMs: 1000, pollMs: 5 }), 'release');
 }
+// C125: section of a compute submission. Solver steps are arrays of passes; the light volume and
+// the occupancy are single passes; the decor light field is an array of `core/decor-*` passes.
+{
+  const decor = ['emission', 'clusters', 'lights', 'visibility', 'irradiance'].map((name) => ({ name: `core/decor-${name}` }));
+  assert.equal(computeSection(decor), 'light');
+  assert.equal(computeSection({ name: 'core/light-volume' }), 'light');
+  assert.equal(computeSection([{ name: 'core/advect' }, { name: 'core/pressure' }]), 'simulation');
+  assert.equal(computeSection([{}]), 'simulation');
+  assert.equal(computeSection([]), 'simulation');
+  // A mixed array is not the field: never hide solver work under light.
+  assert.equal(computeSection([...decor, { name: 'core/advect' }]), 'simulation');
+  assert.equal(computeSection([null, undefined]), 'simulation');
+}
 let raw;
 for (const engine of ['tsl', 'wasm']) {
   const core = fixture(engine), original = core.frame;
@@ -233,6 +250,9 @@ for (const engine of ['tsl', 'wasm']) {
   const paused = await trace.snapshot();
   assert.deepEqual(paused.gpu[0].sections.simulation, {status:'absent', ms:null});
   assert.equal(paused.gpu[0].simulationMs, null);
+  // C125: a paused frame still refreshes the decor light; that time is light, never simulation.
+  assert.deepEqual(paused.gpu[0].compute.map((pass) => pass.name), engine === 'tsl' ? ['light', 'light'] : ['light']);
+  assert.equal(paused.gpu[0].lightMs, engine === 'tsl' ? 2 : 1);
   await trace.reset(); document.hidden = true; core.frame(3000); document.hidden = false;
   assert.match((await trace.snapshot()).errors[0], /masqué/);
   await trace.reset();

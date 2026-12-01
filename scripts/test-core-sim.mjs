@@ -1,6 +1,7 @@
 // Flame Core v2 — CPU mirrors of the solver: combustion and multigrid.
 // Run: node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs
 import assert from 'node:assert/strict';
+import { decorVisibility } from '../src/core/render/decorLight.ts';
 import { conductBarCell, stepMetalHeat } from '../src/core/render/heatedMetal.ts';
 {
   let heat = 0;
@@ -1060,6 +1061,65 @@ for (const [label, dims, flags, solid] of [
   assert.ok(box.mean > 0.9, 'the closed box air is spent');
   assert.ok(corridor.last > 0.85 * corridor.first, `the Couloir stays ventilated (${corridor.first.toFixed(2)} → ${corridor.last.toFixed(2)})`);
   assert.ok(corridor.mean < 0.2);
+}
+
+// C125 — the fire's light does not cross a thin wall. Mirror of the kernel core/decor-visibility
+// (decorVisibility): every emission block the segment crosses is read, so no opaque block is
+// stepped over, whatever the direction.
+{
+  const block = 4, dims = [8, 8, 4], fine = dims.map((v) => v * block);
+  /** Mean solid cover per block of a fine-grid wall; `inWall(x, y, z)` on fine cells. */
+  const coverOf = (inWall) => {
+    const cover = new Float64Array(dims[0] * dims[1] * dims[2]);
+    for (let z = 0; z < fine[2]; z += 1) for (let y = 0; y < fine[1]; y += 1) for (let x = 0; x < fine[0]; x += 1) {
+      if (inWall(x, y, z)) cover[(Math.floor(z / block) * dims[1] + Math.floor(y / block)) * dims[0] + Math.floor(x / block)] += 1 / block ** 3;
+    }
+    return (x, y, z) => cover[(z * dims[1] + y) * dims[0] + x];
+  };
+  // Review of 1 December 2026: a diagonal wall one voxel thick (x = y), blocks of 4 cells. The
+  // segment passed between two samples of the first kernel and the light was seen in full.
+  const diagonal = (offset, thickness) => coverOf((x, y) => x - y - offset >= 0 && x - y - offset < thickness);
+  assert.equal(decorVisibility(diagonal(0, 1), [3.5, 1.5, 2.5], [1.5, 5.5, 2.5], dims, block), 0, 'thin diagonal wall of the review');
+  assert.equal(decorVisibility(diagonal(0, 1), [1.5, 5.5, 2.5], [3.5, 1.5, 2.5], dims, block), 0);
+  // An axis-aligned wall one fine cell thick, anywhere inside a block, on each axis: never crossed.
+  for (let axis = 0; axis < 2; axis += 1) for (let plane = 13; plane <= 18; plane += 1) {
+    const solid = coverOf((x, y) => (axis === 0 ? x : y) === plane);
+    const wallBlock = Math.floor(plane / block);
+    for (let a = 0; a < wallBlock; a += 1) for (let b = wallBlock + 1; b < 8; b += 1) for (let u = 0; u < 8; u += 3) for (let v = 0; v < 8; v += 2) {
+      const from = axis === 0 ? [a + 0.5, u + 0.5, 0.5] : [u + 0.5, a + 0.5, 0.5];
+      const to = axis === 0 ? [b + 0.3, v + 0.7, 3.2] : [v + 0.7, b + 0.3, 3.2];
+      assert.equal(decorVisibility(solid, from, to, dims, block), 0, `plane ${axis}=${plane}: ${from} → ${to}`);
+      assert.equal(decorVisibility(solid, to.map((value) => Math.floor(value) + 0.5), from, dims, block), 0);
+    }
+  }
+  // Walls at 45°, at every offset of the wall in the blocks, receiver and light at least one
+  // block away from it on either side. Two voxels along an axis (1.4 across): never crossed.
+  // One voxel: where the wall splits its cover between two blocks, a quarter gets through at most.
+  const worst = (thickness) => {
+    let seen = 0, pairs = 0;
+    for (let offset = -3; offset <= 3; offset += 1) {
+      const solid = diagonal(offset, thickness);
+      for (let ay = 0; ay < 8; ay += 1) for (let ax = 0; ax < 8; ax += 1) for (let by = 0; by < 8; by += 1) for (let bx = 0; bx < 8; bx += 1) {
+        const sideA = (ax + 0.5) * block - (ay + 0.5) * block - offset, sideB = (bx + 0.5) * block - (by + 0.5) * block - offset;
+        if (!(sideA > thickness + 5 && sideB < -6) && !(sideB > thickness + 5 && sideA < -6)) continue;
+        for (const [ox, oy] of [[0.5, 0.5], [0.1, 0.9], [0.9, 0.1], [0.3, 0.6]]) {
+          seen = Math.max(seen, decorVisibility(solid, [ax + 0.5, ay + 0.5, 1.5], [bx + ox, by + oy, 1.5 + (ox - 0.5)], dims, block));
+          pairs += 1;
+        }
+      }
+    }
+    assert.ok(pairs > 10000);
+    return seen;
+  };
+  assert.equal(worst(2), 0, 'a 45° wall two voxels thick along an axis is never crossed');
+  assert.equal(worst(3), 0);
+  assert.ok(worst(1) <= 0.25 + 1e-12, 'a 45° wall one voxel thick lets a quarter through at most');
+  // Open space, the light's own block, the receiver's own block: as before.
+  assert.equal(decorVisibility(() => 0, [0.5, 0.5, 0.5], [7.2, 6.9, 3.1], dims, block), 1);
+  assert.equal(decorVisibility((x, y, z) => (x === 6 && y === 3 && z === 2 ? 1 : 0), [2.5, 3.5, 2.5], [6.5, 3.5, 2.5], dims, block), 1);
+  assert.equal(decorVisibility((x, y, z) => (x === 2 && y === 3 && z === 2 ? 1 : 0), [2.5, 3.5, 2.5], [6.5, 3.5, 2.5], dims, block), 0);
+  // A light outside the grid is clamped to it; the walk ends, whatever the direction.
+  assert.equal(decorVisibility(() => 0, [0.5, 0.5, 0.5], [-3, 40, 20], dims, block), 1);
 }
 
 console.log('core-sim: OK');

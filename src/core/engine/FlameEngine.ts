@@ -27,6 +27,12 @@ export interface FlameCoreOptions {
   renderProfile?: RenderProfileId;
   maxPixelRatio?: number;
   onDeviceLost?: (message: string) => void;
+  /**
+   * C125: forced light model of the fire on the scene (`?fireLight=`, see
+   * engine/select.ts). Absent: the render profile and the recipe decide.
+   * Engines without the light field ignore it.
+   */
+  fireLight?: 'point' | 'field';
   /** Cancels initialization too; partially created resources are released. */
   signal?: AbortSignal;
 }
@@ -187,6 +193,9 @@ export interface FlameEngine {
    * point, world). A refusal carries a French message; absent on wasm.
    */
   castSpell?(id: SpellId, aim: SpellAim): SpellCastResult;
+  /** C125 (TSL engine): light model in force, and the hot switch; null gives the choice back to profile and recipe. */
+  readonly fireLightModel?: 'point' | 'field';
+  setFireLightModel?(model: 'point' | 'field' | null): void;
   /** Hot-swappable hardware render profile (fluid / balanced / detailed / ultra / approx). */
   readonly renderProfile?: RenderProfileId;
   setRenderProfile?(profile: RenderProfileId): void;

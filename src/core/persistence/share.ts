@@ -38,10 +38,23 @@ function sceneUrl(value: string): URL {
   catch { corrupt('URL absolue attendue.'); }
 }
 
-/** Keeps path and existing query untouched; the scene lives ONLY in the hash. */
+/** Query keys that only compare renderings in this tab; a shared link never carries them. */
+const LOCAL_QUERY_KEYS = ['fireLight'];
+
+/**
+ * Keeps path and existing query untouched, except the comparison-only keys of this
+ * tab (C125 `?fireLight=`); the scene lives ONLY in the hash.
+ */
 export function createShareUrl(document: unknown, baseUrl: string = globalThis.location.href): string {
   const hash = encodeSceneHash(document);
   const url = sceneUrl(baseUrl);
+  // Dropped textually: `searchParams.delete` would re-encode the pairs it keeps.
+  const kept = url.search.slice(1).split('&').filter((pair) => {
+    let key = pair.split('=', 1)[0];
+    try { key = decodeURIComponent(key.replace(/\+/g, ' ')); } catch { /* an undecodable key is not ours */ }
+    return !LOCAL_QUERY_KEYS.includes(key);
+  });
+  if (kept.length !== url.search.slice(1).split('&').length) url.search = kept.join('&');
   url.hash = hash;
   return url.href;
 }

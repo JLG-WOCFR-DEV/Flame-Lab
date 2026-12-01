@@ -44,6 +44,13 @@ export interface RenderProfileSpec {
   readonly lightUpdateStride: number;
   /** Volumetric smoke shadow projected onto the studio floor (0..1). */
   readonly floorShadow: number;
+  /**
+   * C125: multiplier of the recipe's decor light gain. 0 keeps the CPU point
+   * light of before (no field pass, no field read in the scene materials).
+   */
+  readonly decorLight: number;
+  /** C125: frames between two refreshes of the decor light field (1 = every frame). */
+  readonly decorLightStride: number;
   /** Enable bounded MacCormack scalar correction. */
   readonly maccormack: boolean;
   /** Pressure V-cycles per step. */
@@ -70,6 +77,8 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     multiScatter: 0,
     lightUpdateStride: 2,
     floorShadow: 0,
+    decorLight: 0,
+    decorLightStride: 1,
     maccormack: false,
     pressureCycles: 1,
   }),
@@ -92,6 +101,8 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     multiScatter: 0,
     lightUpdateStride: 2,
     floorShadow: 0,
+    decorLight: 0,
+    decorLightStride: 1,
     maccormack: false,
     pressureCycles: 1,
   }),
@@ -114,6 +125,9 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     multiScatter: 0,
     lightUpdateStride: 1,
     floorShadow: 0,
+    decorLight: 1,
+    // C125: the light on the decor follows a flicker of a few hertz: refreshed every other frame here.
+    decorLightStride: 2,
     maccormack: true,
     pressureCycles: 1,
   }),
@@ -138,6 +152,8 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     multiScatter: 0.35,
     lightUpdateStride: 1,
     floorShadow: 0.5,
+    decorLight: 1,
+    decorLightStride: 1,
     maccormack: true,
     pressureCycles: 1,
   }),
@@ -164,6 +180,8 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     multiScatter: 0.65,
     lightUpdateStride: 1,
     floorShadow: 0.75,
+    decorLight: 1,
+    decorLightStride: 1,
     maccormack: true,
     pressureCycles: 2,
   }),

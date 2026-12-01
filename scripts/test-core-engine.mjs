@@ -14,11 +14,15 @@ import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, frozenRenderParams } from '../src
 import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
 import { snapshotProps } from '../src/core/wasm/props.ts';
 import { BUCHE } from '../src/core/props/buche.ts';
-import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, selectEngine } from '../src/core/engine/select.ts';
+import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, requestedFireLight, selectEngine } from '../src/core/engine/select.ts';
 import { ApproxFlameEngine, approxFlameRgb, nextApproxRandom } from '../src/core/approx/ApproxFlameEngine.ts';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, lowerRenderProfile, resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
 import { PRESETS } from '../src/core/presets.ts';
 
+// C125: `?fireLight=` picks the light of the fire on the scene; anything else leaves the profile decide.
+assert.equal(requestedFireLight(''), null); assert.equal(requestedFireLight('?preset=bois'), null);
+assert.equal(requestedFireLight('?fireLight=point'), 'point'); assert.equal(requestedFireLight('?scene=piece&fireLight=field&tier=M'), 'field');
+for (const other of ['?fireLight=', '?fireLight=Point', '?fireLight=soleil', '?firelight=point', '?fireLight=point%20']) assert.equal(requestedFireLight(other), null, other);
 assert.equal(selectEngine(''), 'tsl'); assert.equal(selectEngine('?engine=wasm'), 'wasm');
 assert.equal(selectEngine('?engine=approx'), 'approx');
 assert.equal(selectEngine('', true, () => 'approx'), 'approx');

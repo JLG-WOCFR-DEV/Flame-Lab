@@ -22,8 +22,11 @@
  *    target, only while an export runs (VolumeExport below). With an extra
  *    radiance, the export keeps the scene depth for it alone: the march
  *    ignores it and its colour never reaches the export.
+ *  - C125 decor light field (DecorLightField): five small dispatches in one
+ *    compute pass that turn the emission into the light the scene's decor
+ *    receives, run after the light volume and only while that model is in use.
  *
- * CPU mirrors: flameShading.ts, temporalBlend.ts. No readback, no React state.
+ * CPU mirrors: flameShading.ts, temporalBlend.ts, decorLight.ts. No readback, no React state.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -75,6 +78,7 @@ import {
 import { unpadRows } from '../persistence/flipbook.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
+import { DecorLightField } from './DecorLightField.ts';
 import { BLUE_VISIBILITY_EPSILON, CELL_EXIT_EPSILON, OCCUPANCY_BLOCK, PARALLEL_EPSILON, SOOT_VISIBILITY_EPSILON,
   maxCoarseCrossings, occupancyDims, skipSupportsDetail } from './emptySpace.ts';
 
@@ -142,6 +146,19 @@ export class FlameVolumeRenderer {
   private readonly occupancyPass: Node;
   private readonly dilationPass: Node;
   private readonly blackbodyLut: THREE.DataTexture;
+  /**
+   * C125: light of the fire on the decor, read by FireFieldLight. Allocated with
+   * the renderer (a few hundred kilobytes), computed only after setDecorLight(true).
+   */
+  readonly decorLight: DecorLightField;
+  private decorLightOn = false;
+  private decorLightStride = 1;
+  /** Simulated seconds per step: with the stride, how old the field may be. */
+  private decorLightStep = 1 / 60;
+  private decorLightFrame = 0;
+  private decorLightDirty = true;
+  /** Simulated time of the fields the decor light was last computed from. */
+  private decorLightTime = Number.NaN;
   readonly debugField = uniform(0);
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
@@ -244,6 +261,8 @@ export class FlameVolumeRenderer {
       detailWind: uniform(new THREE.Vector3(0, 0, 0)),
     };
 
+    this.decorLight = new DecorLightField({ solver: this.solver, uniforms: this.u, blackbodyLut: this.blackbodyLut });
+
     // The scene pass comes first: the raymarch clips rays by its depth.
     const scenePass = pass(options.scene, this.camera);
     this.scenePass = scenePass;
@@ -285,6 +304,8 @@ export class FlameVolumeRenderer {
     if ((Object.keys(patch) as (keyof FlameRenderParams)[]).some((key) => patch[key] !== this.params[key])) {
       this.temporalPass.resetHistory();
       this.lightDirty = true;
+      // C125: the decor light is computed with the same emission settings.
+      this.decorLightDirty = true;
     }
     this.params = { ...this.params, ...patch };
     if (patch.renderScale !== undefined) this.volumePass.setResolutionScale(this.params.renderScale);
@@ -314,6 +335,30 @@ export class FlameVolumeRenderer {
   /** Uniform controlling volumetric smoke shadow strength on the floor (0 = off). */
   get floorShadowUniform(): Node { return this.u.floorShadow; }
 
+  /**
+   * C125: run the decor light field with each rendered frame (every `stride`
+   * frames), or stop. Off by default: no dispatch, the frame of before.
+   * `step` is the simulated time of one step: a frame the stride would skip is
+   * refreshed all the same when the fields are more than `stride` steps away
+   * from those the field was computed from (render()).
+   */
+  setDecorLight(enabled: boolean, stride = 1, step = 1 / 60): void {
+    const next = Number.isFinite(stride) ? Math.min(4, Math.max(1, Math.round(stride))) : 1;
+    if (enabled && !this.decorLightOn) this.decorLightDirty = true;
+    this.decorLightOn = enabled;
+    this.decorLightStride = next;
+    if (Number.isFinite(step) && step > 0) this.decorLightStep = step;
+  }
+
+  /**
+   * C125: what the decor light reads changed without the simulated time moving
+   * (a new obstacle mask): the next rendered frame refreshes it.
+   */
+  invalidateDecorLight(): void { this.decorLightDirty = true; }
+
+  /** C125: whether the decor light field is refreshed with the frames. */
+  get decorLightEnabled(): boolean { return this.decorLightOn; }
+
   /** Light-volume compute pass, exposed for pipeline warm-up. */
   get lightComputePass(): Node {
     return this.lightPass;
@@ -327,6 +372,8 @@ export class FlameVolumeRenderer {
     this.frame = 0;
     this.lightFrame = 0;
     this.lightDirty = true;
+    this.decorLightFrame = 0;
+    this.decorLightDirty = true;
     this.temporalPass.resetHistory();
   }
 
@@ -336,6 +383,21 @@ export class FlameVolumeRenderer {
     this.syncFrame(time, this.jitterFrozen ? 0 : this.frame++ % 4096);
     this.temporalPass.prepare(time, this.params.temporalBlend, this.jitterFrozen);
     this.computeFields(false);
+    // C125: the decor's light, from the fields of this frame, before the scene pass reads it.
+    // Refreshed every `stride` frames, and at once when it is out of date: asked for
+    // (reset, end of an export, look edit, new mask), or computed from fields that are no
+    // longer within `stride` steps of this image (an export or steps played without an image
+    // moved the simulated time; a restore moved it back). NaN: never computed.
+    if (this.decorLightOn) {
+      const away = time - this.decorLightTime;
+      const outdated = !(away >= 0) || away > this.decorLightStride * this.decorLightStep * (1 + 1e-6);
+      if (this.decorLightDirty || outdated || this.decorLightFrame % this.decorLightStride === 0) {
+        this.decorLightDirty = false;
+        this.decorLightTime = time;
+        this.decorLight.compute(this.renderer);
+      }
+      this.decorLightFrame += 1;
+    }
     this.pipeline.render();
   }
 
@@ -494,6 +556,8 @@ export class FlameVolumeRenderer {
       this.lightPass = this.buildLightPass();
     }
     this.temporalPass.resetHistory();
+    // C125: the export ran its own steps: the first ordinary image lights the decor from them.
+    this.decorLightDirty = true;
   }
 
   dispose(): void {
@@ -517,6 +581,7 @@ export class FlameVolumeRenderer {
     this.occupancyRaw.dispose();
     this.occupancy.dispose();
     this.lightVolume.dispose();
+    this.decorLight.dispose();
     this.blackbodyLut.dispose();
   }
 

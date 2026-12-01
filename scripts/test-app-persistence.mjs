@@ -109,6 +109,17 @@ test('C84: two successive quota drafts superseded by another tab keep the latest
   assert.equal(view.recoverableDraft?.render.exposure, 3.8, 'the newest local draft must stay recoverable');
 });
 
+test('C125: a shared link drops the comparison-only fireLight query and keeps the rest', () => {
+  const document = createSceneDocument('bois', 'M');
+  const shared = new URL(createShareUrl(document, `${base}?preset=bois&fireLight=field&tier=M`));
+  assert.equal(shared.searchParams.has('fireLight'), false);
+  assert.deepEqual([shared.searchParams.get('preset'), shared.searchParams.get('tier')], ['bois', 'M']);
+  assert.deepEqual(readStudioScene(shared.href, store(null)).document, document);
+  assert.equal(createShareUrl(document, `${base}?preset=bois`), createShareUrl(document, `${base}?preset=bois&fireLight=point`));
+  assert.equal(new URL(createShareUrl(document, `${base}?fireLight=point&label=feu%20visuel&x=a+b`)).search, '?label=feu%20visuel&x=a+b', 'kept pairs are not re-encoded');
+  assert.equal(new URL(createShareUrl(document, `${base}?fireLight=field`)).search, '');
+});
+
 test('Expert edits preserve explicit document values independently of adaptive render settings', () => {
   const original = createSceneDocument('bois', 'M');
   const descriptor = PARAMETERS.find((p) => p.section === 'render' && p.key === 'renderScale');

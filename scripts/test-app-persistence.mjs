@@ -8,6 +8,8 @@ import { PARAMETERS } from '../src/app/parameters.ts';
 import { createSceneSaves } from '../src/app/sceneSaves.ts';
 import { STUDIO_SCENES, studioSceneEditState } from '../src/app/scenes/catalogue.ts';
 import { cameraPosesEqual, watchSceneCamera } from '../src/app/sceneCamera.ts';
+import { PRESETS } from '../src/core/presets.ts';
+import { matchesWindPreset, sceneWithWind, windPresetPatch, windPresetsFor } from '../src/app/windPresets.ts';
 
 const base = 'http://localhost:5209/next.html';
 const store = (document) => ({ getItem: (key) => key === AUTOSAVE_KEY && document ? serializeSceneDocument(document) : null });
@@ -263,4 +265,70 @@ test('WebM waits for final data, releases tracks on stop, cancellation, codec re
   constructorFails = false; startFails = true; assert.throws(() => start(), /start/);
   assert.equal(stops, 6);
   assert.equal(completed.length, 1);
+});
+
+test('C122: les préréglages couvrent les dix recettes et respectent l’orientation', () => {
+  const expected = {
+    bougie: [[0.05, 0], [0.1, 0.3], [0.35, 0.5]],
+    bois: [[0.6, 0], [1, 3], [4, 6]],
+    torche: [[0.4, 0], [0.65, 1.9], [2.5, 3.8]],
+    brasier: [[0.5, 0], [0.8, 2.4], [3.25, 4.9]],
+    lance: [[0.4, 0], [0.65, 1.9], [2.5, 3.8]],
+    fumee: [[0.15, 0], [0.25, 0.8], [1, 1.5]],
+    cabane: [[0.55, 0], [0.9, 2.6], [3.5, 5.3]],
+    festival: [[0.4, 0], [0.65, 1.9], [2.5, 3.8]],
+    couloir: [[0.25, 0], [0.4, 1.1], [1.5, 2.3]],
+    arene: [[0.5, 0], [0.8, 2.4], [3.25, 4.9]],
+  };
+  const reference = [2, -3, 5];
+  const closeTo = (actual, value) => assert.ok(Math.abs(actual - value) < 1e-8, `${actual} ≠ ${value}`);
+  for (const recipe of PRESETS) {
+    const profiles = windPresetsFor(recipe);
+    assert.deepEqual(profiles.map(profile => profile.label), ['Calme', 'Brise', 'Rafales', 'Tempête']);
+    assert.deepEqual(profiles.map(({ strength, intensity }) => [strength, intensity]), [[0, 0], ...expected[recipe.id]]);
+    for (const [index, profile] of profiles.entries()) {
+      const { wind, gust } = windPresetPatch(profile, reference, true);
+      closeTo(Math.hypot(...wind), profile.strength);
+      wind.forEach((value, axis) => closeTo(value, reference[axis] / Math.hypot(...reference) * profile.strength));
+      if (index < 2) assert.equal(gust, undefined);
+      else {
+        gust.peak.forEach((value, axis) => closeTo(value, reference[axis] / Math.hypot(...reference) * profile.intensity));
+        const { peak, ...timing } = gust;
+        assert.deepEqual(timing, index === 2
+          ? { frequency: 18, spread: 20, variation: 35, durationVariation: 25, gapVariation: 35 }
+          : { frequency: 38, spread: 40, variation: 45, durationVariation: 55, gapVariation: 60 });
+      }
+      assert.deepEqual(windPresetPatch(profile, reference, false), { wind, gust: undefined });
+      assert.deepEqual(profiles.filter(candidate => matchesWindPreset(candidate, {
+        ...profile, strength: Math.hypot(...wind), intensity: gust ? Math.hypot(...gust.peak) : 0,
+      }, true)), [profile]);
+      for (const key of ['strength', 'intensity', 'frequency', 'spread', 'variation', 'durationVariation', 'gapVariation']) {
+        assert.equal(matchesWindPreset(profile, { ...profile, [key]: profile[key] + 1 }, true), false, key);
+      }
+      assert.equal(matchesWindPreset(profile, { ...profile, frequency: profile.frequency + 1 }, false), true);
+    }
+  }
+});
+
+test('C122: un préréglage produit une seule écriture v1 contenant le vent et les rafales', () => {
+  const profile = windPresetsFor(PRESETS.find(recipe => recipe.id === 'brasier')).at(-1);
+  const original = createSceneDocument('brasier', 'S');
+  original.flow = { drag: 0.2, wind: [0, -2, 0] };
+  const { wind, gust } = windPresetPatch(profile, original.flow.wind, true);
+  let saved;
+  const writes = [];
+  const storage = {
+    getItem: key => key === 'flame-studio:scene:v1:preset:brasier' ? saved ?? null : null,
+    setItem(key, value) { writes.push(key); saved = value; },
+  };
+  const saves = createSceneSaves(storage);
+  saves.accept(saves.inspect('brasier'));
+  const next = sceneWithWind(original, wind, gust);
+  assert.equal(saves.save(next).status, 'saved');
+  assert.deepEqual(writes, ['flame-studio:scene:v1:preset:brasier']);
+  assert.deepEqual(saves.inspect('brasier').document, next);
+  assert.deepEqual(JSON.parse(saved).document, { ...original, flow: { drag: 0.2, wind }, gust });
+  assert.deepEqual(original.flow.wind, [0, -2, 0]);
+  assert.deepEqual(wind, [0, -3.25, 0]);
+  assert.deepEqual(sceneWithWind(next, [0, 0, 0]), { ...original, flow: { drag: 0.2, wind: [0, 0, 0] } });
 });

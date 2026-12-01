@@ -12,21 +12,28 @@
 // Not covered here: the displaced lookup of the composition (mirror hazeLookup, CPU tests only).
 //
 // Storage is half-float (11 bits): the scene distance the mirror receives is rounded to about 5e-4 of
-// its value, which moves the contact fade, and the sampler filters with fixed-point weights. Pixels are
-// compared on the deviation vector, against the largest deviation of the image.
+// its value, which moves the contact fade, and the sampler filters with fixed-point weights.
+//
+// The verdict is a pure function (c126-heat-haze-verdict.mjs, tested on CPU with corrupted fields): the
+// mirror decides alone which rays cross the box, every value read back must be finite, and the budgets
+// are shares of the mirror's active pixels. What was read back is saved (raw-<scène>.json) so that the
+// verdict can be replayed without a GPU.
 //
 //   node scripts/refonte/c126-heat-haze-parity.mjs --port <Portly> --out <dossier> [--scenes bois,piece,brasier,bougie]
+//   node scripts/refonte/c126-heat-haze-parity.mjs --from <dossier>      (no GPU: judges the saved readbacks again)
+//   node scripts/refonte/c126-heat-haze-parity.mjs --from <dossier> --corruptions   (and four corrupted copies of each, which must be refused)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium } from 'playwright';
-import * as THREE from 'three';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { tolerateLockProbes } from '../recipes/lock.mjs';
-import { hazeBoxSpan, hazeGridSampler, hazeMarch } from '../../src/core/render/heatHaze.ts';
+import * as verdict from './c126-heat-haze-verdict.mjs';
+
+const { compareHaze } = verdict;
+const TOLERANCES = Object.fromEntries(Object.entries(verdict).filter(([, value]) => typeof value === 'number'));
 
 export const SCENES = {
   bois: { url: '/?tier=M&preset=bois', steps: 480 },
@@ -34,13 +41,6 @@ export const SCENES = {
   brasier: { url: '/?tier=M&preset=brasier', steps: 480 },
   bougie: { url: '/?scene=bougie&preset=bougie&tier=M', steps: 300, decor: true },
 };
-/** A pixel agrees when its deviation is within this share of the image's largest deviation… */
-export const ABSOLUTE_SHARE = 0.01;
-/** …or within this share of its own. */
-export const RELATIVE = 0.03;
-/** Largest share of pixels allowed to disagree (silhouette of the box, contact band at half-float depth). */
-export const DISAGREEING_SHARE = 2e-3;
-
 /** Page side (serialized): advance, render with the haze, copy the target, its bench mode and the heat back. */
 async function readHaze(steps) {
   const core = window.__FLAME_CORE__;
@@ -87,76 +87,63 @@ async function readHaze(steps) {
     canvas: [core.canvas.width, core.canvas.height] };
 }
 
-/** Recompute every pixel of the deviation target and count the disagreements. */
-export function compareHaze(out) {
-  const [w, h] = out.field.size, [nx, ny, nz] = out.dims;
-  assert.deepEqual(out.heat.size, [nx, ny, nz]);
-  const heat = hazeGridSampler((x, y, z) => out.heat.values[(z * ny + y) * nx + x], out.dims);
-  const world = new THREE.Matrix4().fromArray(out.camera.world), inverseProjection = new THREE.Matrix4().fromArray(out.camera.projection).invert();
-  const axis = (column) => new THREE.Vector3().setFromMatrixColumn(world, column).normalize().toArray();
-  const right = axis(0), up = axis(1), forward = axis(2).map((v) => -v);
-  const origin = new THREE.Vector3().setFromMatrixPosition(world);
-  const point = new THREE.Vector3();
-  const result = { size: [w, h], pixels: w * h, inBox: 0, withHaze: 0, deviationMax: 0, disagreeing: 0, worst: 0, worstRelative: 0, spanDisagreeing: 0, examples: [],
-    depth: { compared: 0, worst: 0 }, weight: { worstRelative: 0 } };
-  const cpu = new Array(w * h);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-    const i = y * w + x;
-    // The ray through the pixel centre, as the rasterised box gives it to the pass.
-    point.set(((x + 0.5) / w) * 2 - 1, 1 - ((y + 0.5) / h) * 2, 0.5).applyMatrix4(inverseProjection).applyMatrix4(world).sub(origin).normalize();
-    const direction = point.toArray();
-    const ray = { origin: origin.toArray(), direction, right, up, forward, boxMin: out.boxMin, boxSize: out.boxSize, cellSize: out.cellSize, sceneT: out.march.values[i * 4] };
-    const span = hazeBoxSpan(ray), drawn = out.march.values[i * 4 + 3] !== 0;
-    if (drawn) {
-      result.inBox += 1;
-      // The pass's own box entry and exit, at half-float precision.
-      const near = out.march.values[i * 4 + 1], far = out.march.values[i * 4 + 2];
-      if (Math.abs(near - span.near) > 2e-3 * Math.max(1, span.near) || Math.abs(far - span.far) > 2e-3 * Math.max(1, span.far)) result.spanDisagreeing += 1;
+const line = (id, time, result, errors) => `[parité] ${id} t=${time.toFixed(1)} s : ${result.size.join(' × ')}, ${result.inBox} rayons dans la boîte (${result.coverageDisagreeing} en désaccord), `
+  + `${result.active} pixels actifs, déviation max ${result.deviationMax.toFixed(3)}, ${result.disagreeing} en désaccord (budget ${result.budget}, pire relatif ailleurs ${(result.worstRelative * 100).toFixed(2)} %), `
+  + `moments ${result.moments.disagreeing} en désaccord sur ${result.moments.weighted} (budget ${result.moments.budget}, profondeur à ${result.moments.depthWorstCells.toFixed(2)} cellule près), `
+  + `${result.pass && !errors.length ? 'PASS' : `ÉCHEC : ${[...result.failures, ...errors].join(' ; ')}`}`;
+
+/**
+ * Corruptions of a real readback that the verdict must refuse (C126 review). Each returns nothing and
+ * edits the copy it is given.
+ */
+export const CORRUPTIONS = {
+  // The whole deviation zeroed, one ray kept in the bench output.
+  'déviation annulée, un rayon gardé au banc': (raw) => {
+    let kept = false;
+    for (let i = 0; i < raw.field.values.length / 4; i += 1) {
+      raw.field.values[i * 4] = raw.field.values[i * 4 + 1] = 0;
+      if (raw.march.values[i * 4 + 3] !== 0 && !kept) { kept = true; continue; }
+      for (let k = 0; k < 4; k += 1) raw.march.values[i * 4 + k] = 0;
     }
-    cpu[i] = drawn ? hazeMarch(heat, ray) : { deviation: [0, 0], weight: 0, depthMoment: 0 };
-    result.deviationMax = Math.max(result.deviationMax, Math.hypot(...cpu[i].deviation));
-  }
-  const finite = out.field.values.every(Number.isFinite) && out.march.values.every(Number.isFinite);
-  // The bench mode must have been drawn: where the box is drawn, the fourth channel is the cosine of the
-  // ray to the view axis (never under 0.5 at these fields of view) and the exit lies beyond the entry.
-  let bench = result.inBox > 0;
-  for (let i = 0; i < w * h && bench; i += 1) {
-    const [, near, far, cosine] = out.march.values.slice(i * 4, i * 4 + 4);
-    if (cosine !== 0 && !(cosine > 0.5 && cosine <= 1.001 && far >= near)) bench = false;
-  }
-  result.benchModeDrawn = bench;
-  for (let i = 0; i < w * h; i += 1) {
-    const gpu = out.field.values.slice(i * 4, i * 4 + 4), mirror = cpu[i];
-    const difference = Math.hypot(gpu[0] - mirror.deviation[0], gpu[1] - mirror.deviation[1]);
-    const size = Math.max(Math.hypot(gpu[0], gpu[1]), Math.hypot(...mirror.deviation));
-    if (size > ABSOLUTE_SHARE * result.deviationMax) result.withHaze += 1;
-    result.worst = Math.max(result.worst, difference);
-    if (difference > ABSOLUTE_SHARE * result.deviationMax && difference > RELATIVE * size) {
-      result.disagreeing += 1;
-      if (result.examples.length < 6) result.examples.push({ pixel: [i % w, Math.floor(i / w)], gpu: gpu.slice(0, 2).map((v) => +v.toFixed(4)), cpu: mirror.deviation.map((v) => +v.toFixed(4)), sceneT: out.march.values[i * 4] });
-    } else if (size > 0.1 * result.deviationMax) result.worstRelative = Math.max(result.worstRelative, difference / size);
-    // Mean depth of the haze and its weight, where there is haze to speak of.
-    if (mirror.weight > 0.05 * result.deviationMax) {
-      result.depth.compared += 1;
-      result.depth.worst = Math.max(result.depth.worst, Math.abs(gpu[2] / gpu[3] - mirror.depthMoment / mirror.weight));
-      result.weight.worstRelative = Math.max(result.weight.worstRelative, Math.abs(gpu[3] - mirror.weight) / mirror.weight);
+  },
+  'déviation annulée, banc intact': (raw) => { for (let i = 0; i < raw.field.values.length / 4; i += 1) raw.field.values[i * 4] = raw.field.values[i * 4 + 1] = 0; },
+  // The last cell of the grid: a top corner of the box.
+  'NaN dans une cellule de chaleur': (raw) => { raw.heat.values[raw.heat.values.length - 1] = NaN; },
+  'signe des deux moments inversé': (raw) => { for (let i = 0; i < raw.field.values.length / 4; i += 1) { raw.field.values[i * 4 + 2] *= -1; raw.field.values[i * 4 + 3] *= -1; } },
+};
+
+/** Judges the readbacks saved by a campaign again, without a GPU; with `corruptions`, each corrupted copy too. */
+async function replay(directory, corruptions) {
+  const report = JSON.parse(await readFile(join(directory, 'report.json'), 'utf8'));
+  let pass = true;
+  for (const scene of report.scenes) {
+    const text = await readFile(join(directory, `raw-${scene.id}.json`), 'utf8');
+    const result = compareHaze(JSON.parse(text));
+    console.log(line(scene.id, scene.simulationTime, result, scene.errors ?? []));
+    pass &&= result.pass && !(scene.errors ?? []).length;
+    if (!corruptions) continue;
+    for (const [name, change] of Object.entries(CORRUPTIONS)) {
+      // (JSON has no NaN: a copy is parsed afresh for each corruption.)
+      const copy = JSON.parse(text); change(copy);
+      const corrupted = compareHaze(copy);
+      console.log(`[parité]   ${scene.id}, ${name} : ${corrupted.pass ? 'ACCEPTÉ À TORT' : `refusé (${corrupted.failures.join(' ; ')})`}`);
+      pass &&= !corrupted.pass;
     }
   }
-  result.finite = finite;
-  result.pass = finite && bench && result.deviationMax > 0 && result.disagreeing <= Math.ceil(result.pixels * DISAGREEING_SHARE)
-    && result.spanDisagreeing <= Math.ceil(result.pixels * DISAGREEING_SHARE) && result.depth.worst < 0.05;
-  return result;
+  if (!pass) process.exitCode = 1;
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { port: { type: 'string' }, out: { type: 'string' }, scenes: { type: 'string', default: Object.keys(SCENES).join(',') } } });
+  const { values } = parseArgs({ options: { port: { type: 'string' }, out: { type: 'string' }, scenes: { type: 'string', default: Object.keys(SCENES).join(',') }, from: { type: 'string' }, corruptions: { type: 'boolean' } } });
+  if (values.from) { await replay(values.from, values.corruptions === true); return; }
+  const { chromium } = await import('playwright');
   const port = Number(values.port), out = values.out, ids = values.scenes.split(',');
   assert.ok(Number.isInteger(port) && port >= 5200 && port !== 5199 && out && ids.every((id) => id in SCENES), 'Usage : c126-heat-haze-parity.mjs --port <Portly> --out <dossier>');
   await mkdir(out, { recursive: true });
   tolerateLockProbes();
-  const report = { method: 'flame-core-c126-heat-haze-parity-v1', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  const report = { method: 'flame-core-c126-heat-haze-parity-v2', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     dirty: execFileSync('git', ['status', '--porcelain', 'src'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean),
-    host: os.cpus()[0].model, startedAt: new Date().toISOString(), tolerances: { ABSOLUTE_SHARE, RELATIVE, DISAGREEING_SHARE }, scenes: [] };
+    host: os.cpus()[0].model, startedAt: new Date().toISOString(), tolerances: TOLERANCES, scenes: [] };
   let release, browser;
   while (!release) {
     try { release = await acquireCampaignLock('C126 parité de la distorsion de chaleur'); }
@@ -175,11 +162,11 @@ async function main() {
         await page.waitForFunction((decor) => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready'
           && (!decor || window.__FLAME_CORE__.extraProps?.children.length > 0), scene.decor === true, { timeout: 240000 });
         const field = await page.evaluate(readHaze, scene.steps);
+        // What was read back, kept as read: the verdict can be replayed (--from) and corrupted copies judged on CPU.
+        await writeFile(join(out, `raw-${id}.json`), JSON.stringify(field));
         const result = { id, preset: field.preset, profile: field.profile, gain: field.gain, simulationTime: field.simulationTime, dims: field.dims, ...compareHaze(field), errors };
         report.scenes.push(result);
-        console.log(`[parité] ${id} t=${field.simulationTime.toFixed(1)} s : ${result.size.join(' × ')}, ${result.withHaze} pixels avec distorsion, déviation max ${result.deviationMax.toFixed(3)}, `
-          + `${result.disagreeing} en désaccord (pire écart ${result.worst.toExponential(2)}, pire relatif ailleurs ${(result.worstRelative * 100).toFixed(2)} %), `
-          + `profondeur moyenne à ${result.depth.worst.toExponential(2)} m près, ${result.pass && !errors.length ? 'PASS' : 'ÉCHEC'}`);
+        console.log(line(id, field.simulationTime, result, errors));
       } finally { await page.close().catch(() => {}); }
       await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
     }

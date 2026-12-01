@@ -22,8 +22,10 @@ import { DecorLightField } from '../src/core/render/DecorLightField.ts';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
 import { DEFAULT_DECOR_LIGHT, DEFAULT_HEAT_HAZE, PRESETS, getPreset } from '../src/core/presets.ts';
 import { HAZE_AIR_REFRACTIVITY, HAZE_AMBIENT, HAZE_CONTACT_CELLS, HAZE_EDGE_BAND, HAZE_MAX_OFFSET, HAZE_RESOLUTION_SCALE, HAZE_STEPS,
-  hazeBoxSpan, hazeContactWeight, hazeDepthGuard, hazeEdgeFade, hazeIndex, hazeLookup, hazeMarch, hazeOffset, hazePixels } from '../src/core/render/heatHaze.ts';
+  hazeBoxSpan, hazeContactWeight, hazeDepthGuard, hazeEdgeFade, hazeGridSampler, hazeIndex, hazeLookup, hazeMarch, hazeOffset, hazePixels } from '../src/core/render/heatHaze.ts';
 import { HEAT_HAZE_PASS_NAME, HeatHazeField } from '../src/core/render/HeatHazeField.ts';
+import { ACTIVE_SHARE, compareHaze, hazeRays } from './refonte/c126-heat-haze-verdict.mjs';
+import { compareField as compareDecorField } from './refonte/c125-decor-light-verdict.mjs';
 import { SCENE_PARAMETER_LIMITS } from '../src/core/persistence/sceneDocument.ts';
 import { BLUE_VISIBILITY_EPSILON, SOOT_VISIBILITY_EPSILON, OCCUPANCY_BLOCK,
   buildOccupancy, cellVisible, dilateOccupancy, cellExitDistance, maxCoarseCrossings,
@@ -1228,23 +1230,21 @@ test('C126 the renderer builds the haze when its gain leaves 0, and releases it 
   const hazed = volume.pipeline.outputNode; volume.pipeline.needsUpdate = false;
   volume.setHeatHaze(3);
   assert.equal(volume.pipeline.outputNode, hazed); assert.equal(volume.pipeline.needsUpdate, false); assert.equal(volume.heatHazeField, haze);
-  // Back to 0: the very output node of before, so the image of before and no deviation pass in the graph.
+  // Back to 0: the very output node of before, so the image of before, and the pass is released at once:
+  // its target, its material and its geometry, each once (Détaillé → Équilibré leaves nothing allocated).
+  const released = [];
+  const watch = (field, log) => {
+    const [box] = field.scene.children;
+    box.geometry.addEventListener('dispose', () => log.push('geometry'));
+    box.material.addEventListener('dispose', () => log.push('material'));
+    field.pass.renderTarget.addEventListener('dispose', () => log.push('target'));
+  };
+  watch(haze, released);
   volume.setHeatHaze(0);
   assert.equal(volume.pipeline.outputNode, plain); assert.equal(volume.pipeline.needsUpdate, true); assert.equal(volume.heatHazeGain, 0);
   assert.equal(volume.heatHazeField, null);
   assert.deepEqual(released.sort(), ['geometry', 'material', 'target']);
   assert.equal(haze.scene.children.length, 0);
-  volume.setHeatHaze(2);
-  assert.equal(volume.heatHazeGain, 1, 'a disposed renderer ignores the call');
-  solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
-});
-
-test('C126 an export never reads the haze: its graph is built from the resolved volume alone', () => {
-  const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
-  const exportClass = source.slice(source.indexOf('class VolumeExport'));
-  assert.ok(!/haze/i.test(exportClass), 'VolumeExport holds no reference to the haze');
-  const renderExport = source.slice(source.indexOf('renderExport(time'), source.indexOf('async readExport'));
-  assert.ok(!/haze|pipeline\.render/i.test(renderExport), 'renderExport draws neither the haze nor the composition');
   // Nothing more at 0, and a render without haze touches no haze state.
   volume.pipeline.needsUpdate = false; volume.setHeatHaze(0); volume.render(1);
   assert.deepEqual([volume.pipeline.needsUpdate, volume.heatHazeField, released.length], [false, null, 3]);
@@ -1277,6 +1277,17 @@ test('C126 an export never reads the haze: its graph is built from the resolved 
   volume.dispose(); volume.dispose(); last.dispose();
   assert.deepEqual(disposed.sort(), ['geometry', 'geometry', 'material', 'material', 'target', 'target'].filter((_, i) => i % 2 === 0));
   assert.equal(last.scene.children.length, 0);
+  volume.setHeatHaze(2);
+  assert.equal(volume.heatHazeGain, 2, 'a disposed renderer ignores the call');
+  solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
+});
+
+test('C126 an export never reads the haze: its graph is built from the resolved volume alone', () => {
+  const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  const exportClass = source.slice(source.indexOf('class VolumeExport'));
+  assert.ok(!/haze/i.test(exportClass), 'VolumeExport holds no reference to the haze');
+  const renderExport = source.slice(source.indexOf('renderExport(time'), source.indexOf('async readExport'));
+  assert.ok(!/haze|pipeline\.render/i.test(renderExport), 'renderExport draws neither the haze nor the composition');
 });
 
 test('C126 profiles and recipes: haze in Détaillé and Ultra only; a candle barely, a brazier clearly', () => {
@@ -1292,4 +1303,192 @@ test('C126 profiles and recipes: haze in Détaillé and Ultra only; a candle bar
   }
   assert.equal(DEFAULT_HEAT_HAZE, 1);
   assert.ok(getPreset('bougie').heatHaze < getPreset('bois').heatHaze && getPreset('bois').heatHaze < getPreset('brasier').heatHaze);
+});
+
+// ---------------------------------------------------------------------------
+// C126 — verdict of the GPU/mirror parity check (scripts/refonte/c126-heat-haze-verdict.mjs).
+// A readback built by the mirror itself, rounded to half floats like the real one, must pass;
+// every corruption of it must fail. No browser: the verdict is a pure function.
+
+/** What the parity campaign reads back, built on CPU: a plume in a 1 × 2 × 1 box, a wall cutting the gas on the lower rows. */
+function hazeReadback({ plumeWidth = 3, size = [80, 56] } = {}) {
+  const dims = [24, 48, 24], cellSize = 1 / 24, boxMin = [-0.5, 0, -0.5], boxSize = [1, 2, 1], [w, h] = size;
+  const heat = new Array(dims[0] * dims[1] * dims[2]);
+  for (let z = 0; z < dims[2]; z += 1) for (let y = 0; y < dims[1]; y += 1) for (let x = 0; x < dims[0]; x += 1) {
+    const height = (y + 0.5) / dims[1], width = plumeWidth * (0.6 + height), dx = x + 0.5 - dims[0] / 2, dz = z + 0.5 - dims[2] / 2;
+    heat[(z * dims[1] + y) * dims[0] + x] = Math.f16round(1.5 * (1 - 0.6 * height) * Math.exp(-(dx * dx + dz * dz) / (2 * width * width)));
+  }
+  const camera = new THREE.PerspectiveCamera(40, w / h, 0.01, 100);
+  camera.position.set(0.3, 1.1, 4); camera.lookAt(0, 1, 0); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+  const view = { world: camera.matrixWorld.toArray(), projection: camera.projectionMatrix.toArray() };
+  const { origin, right, up, forward, directions } = hazeRays(view, w, h);
+  const sample = hazeGridSampler((x, y, z) => heat[(z * dims[1] + y) * dims[0] + x], dims);
+  const field = new Array(w * h * 4).fill(0), march = new Array(w * h * 4).fill(0);
+  for (let i = 0; i < w * h; i += 1) {
+    const direction = [directions[i * 3], directions[i * 3 + 1], directions[i * 3 + 2]];
+    // A wall at z = −0.1 on the lower half of the image: the march is cut inside the gas there.
+    const sceneT = Math.f16round(Math.floor(i / w) >= h / 2 ? (-0.1 - origin[2]) / direction[2] : 100);
+    const ray = { origin, direction, right, up, forward, boxMin, boxSize, cellSize, sceneT };
+    const span = hazeBoxSpan(ray);
+    if (!(span.far > span.near)) continue;
+    const cosine = direction[0] * forward[0] + direction[1] * forward[1] + direction[2] * forward[2];
+    [sceneT, span.near, span.far, cosine].forEach((value, k) => { march[i * 4 + k] = Math.f16round(value); });
+    const m = hazeMarch(sample, ray);
+    [m.deviation[0], m.deviation[1], m.depthMoment, m.weight].forEach((value, k) => { field[i * 4 + k] = Math.f16round(value); });
+  }
+  return { field: { size: [w, h, 1], values: field }, march: { size: [w, h, 1], values: march }, heat: { size: [...dims, 1].slice(0, 3), values: heat },
+    dims, cellSize, boxMin, boxSize, camera: view, simulationTime: 8 };
+}
+const corrupt = (readback, change) => { const copy = structuredClone(readback); change(copy); return copy; };
+const refused = (result, reason) => { assert.equal(result.pass, false, `accepted: ${JSON.stringify(result.failures)}`); assert.ok(result.failures.some((failure) => reason.test(failure)), `${result.failures.join(' ; ')} ≠ ${reason}`); };
+
+test('C126 parity verdict: a mirror-built readback passes, with budgets taken on the mirror\'s active pixels', () => {
+  const readback = hazeReadback(), result = compareHaze(readback);
+  assert.deepEqual(result.failures, []); assert.equal(result.pass, true);
+  // The mirror alone counts the rays in the box, and it agrees with the drawn mask.
+  assert.ok(result.inBox > 500 && result.inBox === result.drawn && result.coverageDisagreeing === 0 && result.spanDisagreeing === 0);
+  assert.ok(result.active > 300 && result.active < result.inBox && result.deviationMax > 0.5);
+  assert.equal(result.budget, Math.ceil(result.active * ACTIVE_SHARE));
+  assert.ok(result.moments.weighted > 200 && result.moments.disagreeing === 0 && result.moments.depthWorstCells < 0.1);
+  assert.deepEqual(result.finite, { heat: true, field: true, march: true });
+  // Half-float storage alone: a handful of the pixels cut by the wall at most, far under the budget.
+  assert.ok(result.disagreeing <= 2 && result.worstRelative < 0.02, `${result.disagreeing} ${result.worstRelative}`);
+  // A budget that follows the active pixels: one wrong pixel too many fails, the budget itself passes.
+  const actives = [];
+  for (let i = 0; i < result.pixels && actives.length <= result.budget; i += 1) {
+    if (Math.hypot(readback.field.values[i * 4], readback.field.values[i * 4 + 1]) > 0.2 * result.deviationMax) actives.push(i);
+  }
+  const spoil = (count) => corrupt(readback, (copy) => { for (const i of actives.slice(0, count)) copy.field.values[i * 4] *= -1; });
+  assert.ok(result.budget - result.disagreeing >= 2);
+  assert.equal(compareHaze(spoil(result.budget - result.disagreeing)).pass, true);
+  refused(compareHaze(spoil(result.budget + 1)), /déviations en désaccord/);
+});
+
+test('C126 parity verdict: corrupted readbacks fail (zeroed field, shrunk mask, non-finite, inverted or scaled moments)', () => {
+  const readback = hazeReadback(), pixels = readback.field.size[0] * readback.field.size[1];
+  const drawn = (copy, i) => copy.march.values[i * 4 + 3] !== 0;
+  // The review's case: the whole deviation zeroed, one ray kept in the bench output.
+  refused(compareHaze(corrupt(readback, (copy) => {
+    let kept = false;
+    for (let i = 0; i < pixels; i += 1) {
+      copy.field.values[i * 4] = copy.field.values[i * 4 + 1] = 0;
+      if (drawn(copy, i) && !kept) { kept = true; continue; }
+      for (let k = 0; k < 4; k += 1) copy.march.values[i * 4 + k] = 0;
+    }
+  })), /rayons en désaccord sur la boîte/);
+  // The deviation zeroed, the bench output left intact.
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.field.values[i * 4] = copy.field.values[i * 4 + 1] = 0; })), /déviations en désaccord/);
+  // The mask shrunk to the upper half of the image, field and bench output alike.
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = pixels / 2; i < pixels; i += 1) for (let k = 0; k < 4; k += 1) copy.field.values[i * 4 + k] = copy.march.values[i * 4 + k] = 0; })),
+    /rayons en désaccord sur la boîte/);
+  // One non-finite value anywhere: a heat cell no ray samples (a bottom corner), the target outside the box, the bench output.
+  for (const value of [NaN, Infinity]) {
+    refused(compareHaze(corrupt(readback, (copy) => { copy.heat.values[0] = value; })), /chaleur non finie/);
+    refused(compareHaze(corrupt(readback, (copy) => { copy.field.values[1] = value; })), /cible de déviation non finie/);
+    refused(compareHaze(corrupt(readback, (copy) => { copy.march.values[2] = value; })), /sortie de banc non finie/);
+  }
+  assert.equal(readback.march.values[3], 0, 'pixel 0 lies outside the box in this fixture');
+  // Both moments negated: their ratio, the mean depth, is unchanged.
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) { copy.field.values[i * 4 + 2] *= -1; copy.field.values[i * 4 + 3] *= -1; } })), /moment négatif/);
+  // Both moments halved (ratio kept), the depth moment alone scaled (mean depth wrong).
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) { copy.field.values[i * 4 + 2] *= 0.5; copy.field.values[i * 4 + 3] *= 0.5; } })), /moments en désaccord/);
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.field.values[i * 4 + 2] *= 1.5; })), /moments en désaccord/);
+  // The deviation scaled by a tenth, mirrored, or with its two axes exchanged.
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) { copy.field.values[i * 4] *= 1.1; copy.field.values[i * 4 + 1] *= 1.1; } })), /déviations en désaccord/);
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.field.values[i * 4] *= -1; })), /déviations en désaccord/);
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) [copy.field.values[i * 4], copy.field.values[i * 4 + 1]] = [copy.field.values[i * 4 + 1], copy.field.values[i * 4]]; })), /déviations en désaccord/);
+  // The box entry moved by a twentieth; the bench output not drawn (the deviation target read in its place).
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.march.values[i * 4 + 1] *= 1.05; })), /entrées ou sorties de boîte/);
+  refused(compareHaze(corrupt(readback, (copy) => { copy.march.values = copy.field.values.slice(); })), /mode de banc non dessiné|rayons en désaccord/);
+  // A truncated readback, an empty one.
+  refused(compareHaze(corrupt(readback, (copy) => { copy.field.values.length -= 4; })), /tailles incohérentes/);
+  refused(compareHaze(corrupt(readback, (copy) => { copy.heat.values.pop(); })), /tailles incohérentes/);
+  refused(compareHaze(corrupt(readback, (copy) => { copy.heat.values.fill(0); copy.field.values.fill(0); })), /aucune déviation dans le miroir/);
+});
+
+test('C126 parity verdict: a haze of a few dozen pixels cannot hide behind the size of the image', () => {
+  // A thin plume: its haze covers under 3 % of the image.
+  const readback = hazeReadback({ plumeWidth: 0.2, size: [160, 112] });
+  const result = compareHaze(readback), pixels = readback.field.size[0] * readback.field.size[1];
+  assert.equal(result.pass, true, result.failures.join(' ; '));
+  assert.ok(result.active > 100 && result.active < 0.03 * pixels, `${result.active}`);
+  // The first verdict allowed 0.2 % of the IMAGE to disagree: 36 pixels here. The budget is now 2 % of the active pixels.
+  const former = Math.ceil(pixels * 2e-3);
+  assert.ok(result.budget < former / 3, `${result.budget} against ${former}`);
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.field.values[i * 4] = copy.field.values[i * 4 + 1] = 0; })), /déviations en désaccord/);
+  // As many wrong pixels as the first verdict accepted, among the active ones: refused now.
+  refused(compareHaze(corrupt(readback, (copy) => {
+    let spoiled = 0;
+    for (let i = 0; i < pixels && spoiled < former; i += 1) {
+      if (Math.hypot(copy.field.values[i * 4], copy.field.values[i * 4 + 1]) > 0.2 * result.deviationMax) { copy.field.values[i * 4] *= -1; copy.field.values[i * 4 + 1] *= -1; spoiled += 1; }
+    }
+    assert.equal(spoiled, former);
+  })), /déviations en désaccord/);
+});
+
+// ---------------------------------------------------------------------------
+// C125 — verdict of the decor light field's parity check (scripts/refonte/c125-decor-light-verdict.mjs),
+// hardened at the C126 review: the same mirror-built readback and corrupted copies, on CPU.
+
+/** The seven textures of a small field, built by the mirrors and rounded to half floats: two fires, a wall between them. */
+function decorReadback() {
+  const cellDims = [8, 8, 8], block = 4, cellSize = 0.02, n = DECOR_LIGHT_CLUSTER, clusterDims = decorClusterDims(cellDims), cells = 512, r = Math.f16round;
+  const emission = new Array(cells * 3).fill(0), cover = new Array(cells).fill(0);
+  const at = (x, y, z) => (z * 8 + y) * 8 + x;
+  for (const [x, y, z, rgb] of [[1, 1, 1, [9, 4, 1]], [2, 1, 1, [6, 3, 0.5]], [6, 6, 6, [3, 1.5, 0.25]], [5, 6, 6, [1, 0.5, 0.1]]]) rgb.forEach((v, a) => { emission[at(x, y, z) * 3 + a] = r(v); });
+  for (let z = 0; z < 8; z += 1) for (let y = 0; y < 6; y += 1) cover[at(4, y, z)] = 0.5;
+  const emissionAt = (x, y, z) => (x < 8 && y < 8 && z < 8 ? [0, 1, 2].map((a) => emission[at(x, y, z) * 3 + a]) : null);
+  const solid = (x, y, z) => cover[at(x, y, z)];
+  const count = clusterDims[0] * clusterDims[1] * clusterDims[2];
+  const origin = (index) => [index % clusterDims[0], Math.floor(index / clusterDims[0]) % clusterDims[1], Math.floor(index / (clusterDims[0] * clusterDims[1]))];
+  const power = [], centre = [], stored = [];
+  for (let index = 0; index < count; index += 1) {
+    const o = origin(index), c = decorCluster((x, y, z) => emissionAt(o[0] * n + x, o[1] * n + y, o[2] * n + z));
+    const kept = { rgb: c.rgb.map(r), luma: r(c.luma), centre: c.centre.map(r) };
+    stored.push(kept); power.push(...kept.rgb, kept.luma); centre.push(...kept.centre);
+  }
+  const listed = decorLightList(count, (index) => stored[index]);
+  const list = new Array(DECOR_LIGHT_LIST + 1).fill(0); list[0] = listed.length; listed.forEach((index, slot) => { list[1 + slot] = index; });
+  const visibility = new Array(cells * DECOR_LIGHT_LIST).fill(0), irradiance = [], direction = [];
+  listed.forEach((index, slot) => {
+    const o = origin(index), to = o.map((v, a) => (v + stored[index].centre[a]) * n);
+    for (let z = 0; z < 8; z += 1) for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) {
+      visibility[((z + slot * 8) * 8 + y) * 8 + x] = r(decorVisibility(solid, [x + 0.5, y + 0.5, z + 0.5], to, cellDims, block));
+    }
+  });
+  for (let z = 0; z < 8; z += 1) for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) {
+    const g = decorGather([x, y, z], cellDims, block, cellSize, (index) => stored[index], solid, listed);
+    irradiance.push(...g.fluence.map(r), r(g.distance)); direction.push(...g.direction.map(r));
+  }
+  return { block, cellDims, clusterDims, cellSize, emission, cover, power, centre, list, visibility, irradiance, direction };
+}
+
+test('C125 parity verdict: a mirror-built field passes; direction, distance and every texture\'s finiteness are part of it', () => {
+  const readback = decorReadback(), result = compareDecorField(readback);
+  assert.deepEqual(result.failures, []); assert.equal(result.pass, true);
+  assert.equal(result.list.listed, 2); assert.equal(result.list.same, true);
+  assert.equal(result.visibility.pairs, 1024);
+  assert.ok(result.visibility.hidden > 50 && result.visibility.lit > 500 && result.visibility.differing === 0);
+  assert.ok(result.gather.lit === 512 && result.gather.fluenceOver1Percent === 0 && result.gather.directionOver === 0 && result.gather.distanceOver === 0);
+  // Half-float storage: direction within 2⁻¹⁰, distance within 2 · 2⁻¹⁰ relative.
+  assert.ok(result.gather.directionWorst < 1e-3 && result.gather.distanceWorstRelative < 2e-3, `${result.gather.directionWorst} ${result.gather.distanceWorstRelative}`);
+  assert.ok(Object.values(result.finiteBy).every(Boolean) && Object.keys(result.finiteBy).length === 8);
+});
+
+test('C125 parity verdict: corrupted fields fail (non-finite inputs, wrong direction or distance, lost occlusion, short list)', () => {
+  const readback = decorReadback(), cells = 512;
+  // One non-finite value in any of the textures: the first verdict only looked at three of them.
+  for (const [name, index] of [['emission', 3 * 300], ['cover', 7], ['power', 4 * 3 + 3], ['centre', 5], ['list', 20], ['visibility', cells * 5], ['irradiance', 9], ['direction', 4]]) {
+    refused(compareDecorField(corrupt(readback, (copy) => { copy[name][index] = NaN; })), new RegExp(`valeurs non finies : .*${name}`));
+  }
+  // The direction of the light mirrored, its distance stretched by a twentieth: neither was judged before.
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.direction = copy.direction.map((v) => -v); })), /direction/);
+  refused(compareDecorField(corrupt(readback, (copy) => { for (let i = 0; i < cells; i += 1) copy.irradiance[i * 4 + 3] *= 1.05; })), /distance/);
+  // The fluence zeroed; the wall forgotten by the visibility; the list cut to its first light; a truncated texture.
+  refused(compareDecorField(corrupt(readback, (copy) => { for (let i = 0; i < cells; i += 1) copy.irradiance[i * 4] = copy.irradiance[i * 4 + 1] = copy.irradiance[i * 4 + 2] = 0; })), /fluence/);
+  refused(compareDecorField(corrupt(readback, (copy) => { for (let i = 0; i < cells * 2; i += 1) copy.visibility[i] = 1; })), /visibilité/);
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.list[0] = 1; })), /liste des lumières/);
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.direction.length -= 3; })), /tailles incohérentes/);
+  // A cluster the mirror finds dark, stored bright: it would enter the list of a wrong field.
+  refused(compareDecorField(corrupt(readback, (copy) => { copy.power[4 * 3 + 3] = 5; })), /amas sombres|liste des lumières/);
 });

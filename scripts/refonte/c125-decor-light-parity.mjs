@@ -22,10 +22,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium } from 'playwright';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { tolerateLockProbes } from '../recipes/lock.mjs';
-import { decorCluster, decorGather, decorLightList, decorVisibility, DECOR_LIGHT_CLUSTER } from '../../src/core/render/decorLight.ts';
+// The verdict is a pure function, tested on CPU with corrupted fields (scripts/test-core-render.mjs).
+import { DIRECTION_TOLERANCE, DISTANCE_RELATIVE, TIE_SHARE, compareField } from './c125-decor-light-verdict.mjs';
 
 export const SCENES = {
   bois: { url: '/?tier=M&preset=bois', steps: 480 },
@@ -33,11 +33,6 @@ export const SCENES = {
   cabane: { url: '/?tier=M&preset=cabane', steps: 1200 },
   brasier: { url: '/?tier=M&preset=brasier', steps: 480 },
 };
-/** Largest share of (receiver, light) pairs and of receivers allowed to differ (exact ties on a cell face). */
-export const TIE_SHARE = 1e-4;
-/** Step of a subnormal half float (2⁻²⁴). */
-export const HALF_FLOAT_STEP = 2 ** -24;
-
 /** Page side (serialized): advance, refresh the field once, copy its textures back. */
 async function readField(steps) {
   const core = window.__FLAME_CORE__;
@@ -74,70 +69,16 @@ async function readField(steps) {
     irradiance: await read(field.irradiance, [0, 1, 2, 3]), direction: await read(field.direction, [0, 1, 2]) };
 }
 
-/** Recompute every kernel from the textures it reads and count the disagreements. */
-export function compareField(out) {
-  const [e0, e1, e2] = out.cellDims, [c0, c1, c2] = out.clusterDims, clusters = c0 * c1 * c2, n = DECOR_LIGHT_CLUSTER;
-  const solid = (x, y, z) => out.cover[(z * e1 + y) * e0 + x];
-  const relative = (a, b) => Math.abs(a - b) / Math.max(1e-6, Math.abs(a), Math.abs(b));
-  const emissionAt = (x, y, z) => (x < e0 && y < e1 && z < e2 ? [0, 1, 2].map((a) => out.emission[((z * e1 + y) * e0 + x) * 3 + a]) : null);
-  const origin = (index) => [index % c0, Math.floor(index / c0) % c1, Math.floor(index / (c0 * c1))];
-  const gpuClusters = Array.from({ length: clusters }, (_, index) => ({ rgb: [0, 1, 2].map((a) => out.power[index * 4 + a]), luma: out.power[index * 4 + 3],
-    centre: [0, 1, 2].map((a) => out.centre[index * 3 + a]) }));
-  const result = { clusters: { count: clusters, lumaWorstRelative: 0, centreWorst: 0 } };
-  for (let index = 0; index < clusters; index += 1) {
-    const o = origin(index), mirror = decorCluster((x, y, z) => emissionAt(o[0] * n + x, o[1] * n + y, o[2] * n + z));
-    // Faint clusters are sums of half-float values near their resolution: compared above 1e-3 only.
-    if (mirror.luma > 1e-3) {
-      result.clusters.lumaWorstRelative = Math.max(result.clusters.lumaWorstRelative, relative(gpuClusters[index].luma, mirror.luma));
-      for (let a = 0; a < 3; a += 1) result.clusters.centreWorst = Math.max(result.clusters.centreWorst, Math.abs(gpuClusters[index].centre[a] - mirror.centre[a]));
-    }
-  }
-  const listed = Math.round(out.list[0]), gpuList = out.list.slice(1, 1 + listed).map((v) => Math.round(v));
-  result.list = { listed, same: JSON.stringify(gpuList) === JSON.stringify(decorLightList(clusters, (index) => gpuClusters[index])) };
-  const visibility = { pairs: 0, hidden: 0, partial: 0, differing: 0, worst: 0, examples: [] };
-  for (let slot = 0; slot < listed; slot += 1) {
-    const o = origin(gpuList[slot]), to = o.map((v, a) => (v + gpuClusters[gpuList[slot]].centre[a]) * n);
-    for (let z = 0; z < e2; z += 1) for (let y = 0; y < e1; y += 1) for (let x = 0; x < e0; x += 1) {
-      const gpu = out.visibility[((z + slot * e2) * e1 + y) * e0 + x];
-      const cpu = decorVisibility(solid, [x + 0.5, y + 0.5, z + 0.5], to, out.cellDims, out.block);
-      const difference = Math.abs(gpu - cpu);
-      visibility.pairs += 1; visibility.worst = Math.max(visibility.worst, difference);
-      if (cpu === 0) visibility.hidden += 1; else if (cpu < 1) visibility.partial += 1;
-      if (difference > 2e-3) { visibility.differing += 1; if (visibility.examples.length < 6) visibility.examples.push({ slot, cell: [x, y, z], to: to.map((v) => +v.toFixed(4)), gpu: +gpu.toFixed(4), cpu: +cpu.toFixed(4) }); }
-    }
-  }
-  result.visibility = visibility;
-  // A stored fluence under 6.1e-5 is a subnormal half float, in steps of 6e-8: two of those steps are
-  // not a disagreement (a faint fire seen from far away, the Cabane at its start).
-  const gather = { receivers: 0, fluenceOver1Percent: 0, fluenceWorstRelative: 0, fluenceBrightest: 0, directionWorst: 0, distanceWorstRelative: 0 };
-  for (let z = 0; z < e2; z += 1) for (let y = 0; y < e1; y += 1) for (let x = 0; x < e0; x += 1) {
-    const i = (z * e1 + y) * e0 + x;
-    const mirror = decorGather([x, y, z], out.cellDims, out.block, out.cellSize, (index) => gpuClusters[index], solid, gpuList);
-    const f = Math.max(...[0, 1, 2].map((a) => (Math.abs(out.irradiance[i * 4 + a] - mirror.fluence[a]) <= HALF_FLOAT_STEP * 2 ? 0 : relative(out.irradiance[i * 4 + a], mirror.fluence[a]))));
-    gather.receivers += 1; gather.fluenceWorstRelative = Math.max(gather.fluenceWorstRelative, f);
-    gather.fluenceBrightest = Math.max(gather.fluenceBrightest, mirror.fluence[0]);
-    if (f > 0.01) gather.fluenceOver1Percent += 1;
-    gather.distanceWorstRelative = Math.max(gather.distanceWorstRelative, relative(out.irradiance[i * 4 + 3], mirror.distance));
-    for (let a = 0; a < 3; a += 1) gather.directionWorst = Math.max(gather.directionWorst, Math.abs(out.direction[i * 3 + a] - mirror.direction[a]));
-  }
-  result.gather = gather;
-  // A non-finite value compares false everywhere above: it must fail, not pass unnoticed.
-  const finite = (values) => { for (let i = 0; i < values.length; i += 1) if (!Number.isFinite(values[i])) return false; return true; };
-  result.finite = finite(out.visibility) && finite(out.irradiance) && finite(out.direction);
-  result.pass = result.finite && result.list.same && result.clusters.lumaWorstRelative < 0.02 && result.clusters.centreWorst < 2e-3
-    && visibility.differing <= Math.ceil(visibility.pairs * TIE_SHARE) && gather.fluenceOver1Percent <= Math.ceil(gather.receivers * TIE_SHARE * 10);
-  return result;
-}
-
 async function main() {
   const { values } = parseArgs({ options: { port: { type: 'string' }, out: { type: 'string' }, scenes: { type: 'string', default: Object.keys(SCENES).join(',') } } });
+  const { chromium } = await import('playwright');
   const port = Number(values.port), out = values.out, ids = values.scenes.split(',');
   assert.ok(Number.isInteger(port) && port >= 5200 && port !== 5199 && out && ids.every((id) => id in SCENES), 'Usage : c125-decor-light-parity.mjs --port <Portly> --out <dossier>');
   await mkdir(out, { recursive: true });
   tolerateLockProbes();
-  const report = { method: 'flame-core-c125-decor-light-parity-v1', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  const report = { method: 'flame-core-c125-decor-light-parity-v2', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     dirty: execFileSync('git', ['status', '--porcelain', 'src'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean),
-    host: os.cpus()[0].model, startedAt: new Date().toISOString(), tieShare: TIE_SHARE, scenes: [] };
+    host: os.cpus()[0].model, startedAt: new Date().toISOString(), tieShare: TIE_SHARE, directionTolerance: DIRECTION_TOLERANCE, distanceRelative: DISTANCE_RELATIVE, scenes: [] };
   let release, browser;
   while (!release) {
     try { release = await acquireCampaignLock('C125 parité du champ de lumière'); }
@@ -159,7 +100,8 @@ async function main() {
         const result = { id, preset: field.preset, profile: field.profile, simulationTime: field.simulationTime, block: field.block, cellDims: field.cellDims, ...compareField(field), errors };
         report.scenes.push(result);
         console.log(`[parité] ${id} t=${field.simulationTime.toFixed(1)} s : ${result.list.listed} lumières, visibilité ${result.visibility.pairs - result.visibility.differing}/${result.visibility.pairs}, `
-          + `fluence > 1 % sur ${result.gather.fluenceOver1Percent}/${result.gather.receivers} récepteurs, ${result.pass && !errors.length ? 'PASS' : 'ÉCHEC'}`);
+          + `fluence > 1 % sur ${result.gather.fluenceOver1Percent}/${result.gather.receivers} récepteurs, direction hors tolérance sur ${result.gather.directionOver} (pire ailleurs ${result.gather.directionWorst.toExponential(1)}), `
+          + `distance sur ${result.gather.distanceOver} (pire ailleurs ${result.gather.distanceWorstRelative.toExponential(1)}), ${result.pass && !errors.length ? 'PASS' : `ÉCHEC : ${[...result.failures, ...errors].join(' ; ')}`}`);
       } finally { await page.close().catch(() => {}); }
       await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
     }

@@ -21,6 +21,7 @@ const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équil
 export function AppShell() {
   const { saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, history, undo, redo,
+    spectacleAvailable, spectacleCue, toggleSpectacle, authoredWind,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const [showGrid,setShowGrid] = useState(false);
@@ -103,7 +104,7 @@ export function AppShell() {
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert}
-          windPanel={core && <WindSettings mount={windMount} key={presetId} core={core} gust={gust} orientation={windOrientation} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
+          windPanel={core && <WindSettings mount={windMount} key={presetId} core={core} wind={authoredWind} gust={gust} orientation={windOrientation} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
           wireControl={<label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>}
           debugField={core?.setDebugField && <label className="profile-setting">Champ du volume
               <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>
@@ -120,9 +121,13 @@ export function AppShell() {
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
     <div className="studio-bottom" ref={bottomRef}>
-      <p id="viewport-help" className="tool-help">{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
+      <div className="studio-guidance" data-spectacle={Boolean(spectacleCue) || undefined}>
+        <p id="viewport-help" className="tool-help">{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
+        <p className="spectacle-status tool-help" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
+      </div>
       <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause}
-        history={history} onUndo={undo} onRedo={redo} />
+        history={history} onUndo={undo} onRedo={redo}
+        spectacle={spectacleAvailable ? { active: Boolean(spectacleCue), toggle: toggleSpectacle } : undefined} />
       <div className="bottom-row">
         <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}

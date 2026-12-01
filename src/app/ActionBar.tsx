@@ -9,12 +9,15 @@ import { useDesktopCommands } from './useDesktopCommands.ts';
 import { useClipRecording } from './useClipRecording.ts';
 import type { HistoryView } from './sceneHistory.ts';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo }: {
+type SpectacleAction = { active: boolean; toggle: () => void };
+
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
   canRecoverDraft: boolean; onRecoverDraft: () => void;
   paused: boolean; onTogglePause: () => void;
   history: HistoryView; onUndo: () => void; onRedo: () => void;
+  spectacle?: SpectacleAction;
 }) {
   const [message, setMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
@@ -118,8 +121,9 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
   const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
   return <aside className="scene-actions" aria-label="Actions de la scène">
-    <div className="action-bar surface" role="group" aria-label="Lecture et actions de scène">
+    <div className="action-bar surface" data-spectacle={Boolean(spectacle)} role="group" aria-label="Lecture et actions de scène">
       <button type="button" disabled={!ready} className="playback-toggle" aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}><span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>{paused ? 'Lecture' : 'Pause'}</button>
+      <SpectacleButton spectacle={spectacle} enabled={canCapture} />
       <HistoryButton kind="undo" ready={ready} enabled={history.canUndo} label={history.undoLabel} onClick={onUndo} />
       <HistoryButton kind="redo" ready={ready} enabled={history.canRedo} label={history.redoLabel} onClick={onRedo} />
       <button type="button" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
@@ -146,6 +150,13 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
     <SheetDialog open={sheetOpen} coreRef={coreRef} preset={() => snapshotDocument().preset} firstPerson={Boolean(coreRef.current?.firstPerson)} onClose={() => setSheetOpen(false)}
       onMessage={(text) => { if (alive.current) setMessage(text); }} onDownload={download} />
   </aside>;
+}
+
+function SpectacleButton({ spectacle, enabled }: { spectacle?: SpectacleAction; enabled: boolean }) {
+  if (!spectacle) return null;
+  return <button type="button" disabled={!enabled} data-spectacle-toggle
+    aria-pressed={spectacle.active} title={spectacle.active ? 'Arrêter le spectacle (Échap)' : 'Jouer le spectacle'}
+    onClick={spectacle.toggle}>Spectacle</button>;
 }
 
 function ClipButton({ clip, disabled, onClick }: { clip: ReturnType<typeof useClipRecording>; disabled: boolean; onClick: () => void }) {

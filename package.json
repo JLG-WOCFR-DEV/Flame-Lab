@@ -61,6 +61,7 @@
     "app:a11y": "node scripts/test-app-a11y.mjs",
     "app:browser": "node scripts/test-app-browser.mjs",
     "app:wind:browser": "node scripts/test-app-wind-presets-browser.mjs",
+    "app:spectacle:browser": "node scripts/test-app-spectacle-browser.mjs",
     "app:studio": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-studio.mjs",
     "app:explosion": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-explosion.mjs",
     "perf:core:first-pixel": "node scripts/refonte/first-pixel-campaign.mjs",

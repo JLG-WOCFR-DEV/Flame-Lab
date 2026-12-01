@@ -29,7 +29,7 @@ import {
 import { createQualityState, resetQualityTiming, updateQuality, type QualityState } from '../quality.ts';
 import type { RenderProfileId } from '../renderProfiles.ts';
 import type {
-  CameraPose, CoreOverrides, FirstPersonInput, FlameCoreMetrics, FlameCoreOptions, FlameEngine, ToolAim,
+  CameraPose, CoreOverrides, FirstPersonInput, FlameCoreMetrics, FlameCoreOptions, FlameEngine, SimulationPlayback, ToolAim,
 } from '../engine/FlameEngine.ts';
 
 const SIMULATION_DT = 1 / 60;
@@ -179,6 +179,7 @@ export class ApproxFlameEngine implements FlameEngine {
   };
   private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
+  private playback: SimulationPlayback | null = null;
   private steamImage?: HTMLCanvasElement;
   private readonly sprayPositions = waterSprayVertices();
   private toolInput: ToolAim | null = null;
@@ -256,6 +257,7 @@ export class ApproxFlameEngine implements FlameEngine {
 
   dispose(): void {
     if (this.disposed) return;
+    this.playback?.stop();
     this.stop();
     this.disposed = true;
     this.resizeObserver.disconnect();
@@ -309,6 +311,7 @@ export class ApproxFlameEngine implements FlameEngine {
   }
 
   resetSimulation(): void {
+    this.playback?.stop();
     this.wetFuel = undefined;
     this.clearParticles();
     this.simulationTime = 0;
@@ -362,6 +365,8 @@ export class ApproxFlameEngine implements FlameEngine {
   setToolInput(input: ToolAim | null): void {
     this.toolInput = input ? { ...input, point: [...input.point], cameraForward: [...input.cameraForward] } : null;
   }
+
+  setSimulationPlayback(playback: SimulationPlayback | null): void { this.playback = playback; }
 
   setToolBrushes(brushes: readonly FlameBrush[]): void {
     const room = MAX_BRUSHES - this.preset.brushes.length;
@@ -418,6 +423,7 @@ export class ApproxFlameEngine implements FlameEngine {
   // ---------------------------------------------------------------------------
 
   private build(preset: FlamePreset, applyCamera: boolean): void {
+    this.playback?.stop();
     this.wetFuel = undefined;
     this.coals = preset.id === 'brasier' ? coalLayout(preset.brushes[0]) : [];
     this.preset = preset;
@@ -551,10 +557,12 @@ export class ApproxFlameEngine implements FlameEngine {
   };
 
   private advanceTools(dt: number): readonly FlameBrush[] {
-    const aim = this.toolInput;
+    const scriptedAim = this.playback?.sample(dt);
+    const playback = this.playback;
+    const aim = playback ? scriptedAim : this.toolInput;
     const input = this.toolStepInput;
     input.tool = aim?.tool ?? 'none';
-    input.radiusScale = this.toolRadiusScales?.[input.tool];
+    input.radiusScale = playback ? undefined : this.toolRadiusScales?.[input.tool];
     input.active = aim?.active ?? false;
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
@@ -564,7 +572,7 @@ export class ApproxFlameEngine implements FlameEngine {
     const spells = this.spellBook ? this.spellBook.sample(this.spellStep++) : NO_BRUSHES;
     const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length);
     input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length;
-    const brushes = this.toolSession.updateReused(dt, input);
+    const brushes = (playback?.tools ?? this.toolSession).updateReused(dt, input);
     const merged = this.transientBrushes;
     let slot = 0;
     for (let i = 0; i < show.length; i += 1) merged[slot++] = show[i];

@@ -123,6 +123,10 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .studio-bottom button, .studio-bottom nav, .tool-dock-wrap { pointer-events: auto; }
 .tool-help { margin: 0; padding: 5px 12px; border-radius: 6px; background: rgb(11 11 14 / 82%); text-align: center; color: #d0c6bc; font-size: 11px; }
 .tool-help span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.studio-guidance { position: relative; max-width: 100%; }
+.studio-guidance[data-spectacle] #viewport-help { visibility: hidden; }
+.spectacle-status { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); white-space: nowrap; }
+.spectacle-status:empty { padding: 0; }
 .tool-dock-wrap { position: relative; }
 .tool-dock { display: flex; align-items: center; padding: 5px; border-radius: 12px; gap: 3px; }
 .tool-dock button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 64px; min-height: 59px; padding: 5px 9px; border-radius: 7px; font-size: 10px; }
@@ -359,6 +363,11 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; background: v
 .studio-bottom .export-items { top: auto; bottom: 100%; }
 .studio-bottom .action-notice { text-align: center; }
 .studio-bottom .scene-actions .share-fallback { position: absolute; bottom: 100%; right: 0; width: min(300px, 80vw); }
+@media (max-width: 640px) {
+  .studio-bottom .action-bar[data-spectacle="true"] { gap: 2px; }
+  .studio-bottom .action-bar[data-spectacle="true"] > button { padding-inline: 5px; gap: 4px; font-size: 11px; }
+  .studio-bottom .action-bar[data-spectacle="true"] summary { padding: 0 6px; font-size: 11px; line-height: 46px; }
+}
 @media (max-width: 540px) {
   .inspector-launchers { gap: 2px; }
   .header-controls { gap: 2px; }

@@ -11,7 +11,7 @@ import type { ShowPosition } from '../show/session.ts';
 import type { FlameRenderParams } from '../render/flameShading.ts';
 import type { CombustionParams } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
-import type { CarriedState, FirstPersonParams, ToolId } from '../tools.ts';
+import type { CarriedState, FirstPersonParams, ToolId, ToolSession } from '../tools.ts';
 import type { QualityState } from '../quality.ts';
 import type { RenderProfileId } from '../renderProfiles.ts';
 import type { SpellAim, SpellId } from '../spells/grimoire.ts';
@@ -52,6 +52,14 @@ export interface ToolAim {
   active: boolean;
   point: Vec3;
   cameraForward: Vec3;
+}
+
+/** Temporary simulated inputs with their own tool ramps and watering reserve. */
+export interface SimulationPlayback {
+  readonly tools: ToolSession;
+  /** Called before the current fixed step. Null means no held tool. */
+  sample(dt: number): ToolAim | null;
+  stop(): void;
 }
 
 export interface FlameCoreMetrics {
@@ -159,6 +167,7 @@ export interface FlameEngine {
   applyOverrides(overrides: CoreOverrides): void;
   setFramingOffset(fraction: number): void;
   setToolInput(input: ToolAim | null): void;
+  setSimulationPlayback?(playback: SimulationPlayback | null): void;
   setToolBrushes(brushes: readonly FlameBrush[]): void;
   setRenderParams(patch: Partial<FlameRenderParams>): void;
   setCombustion(patch: Partial<CombustionParams>): void;

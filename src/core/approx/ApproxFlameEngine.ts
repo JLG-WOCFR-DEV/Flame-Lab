@@ -179,6 +179,7 @@ export class ApproxFlameEngine implements FlameEngine {
   };
   private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
+  private sessionBrushes: readonly FlameBrush[] = NO_BRUSHES;
   private playback: SimulationPlayback | null = null;
   private steamImage?: HTMLCanvasElement;
   private readonly sprayPositions = waterSprayVertices();
@@ -366,10 +367,24 @@ export class ApproxFlameEngine implements FlameEngine {
     this.toolInput = input ? { ...input, point: [...input.point], cameraForward: [...input.cameraForward] } : null;
   }
 
-  setSimulationPlayback(playback: SimulationPlayback | null): void { this.playback = playback; }
+  setSimulationPlayback(playback: SimulationPlayback | null): void {
+    if (playback === this.playback) return;
+    this.playback = playback;
+    if (playback) {
+      this.toolSession = createToolSession();
+      if (this.toolInput?.active) this.toolInput = { ...this.toolInput, active: false };
+    }
+    if (this.sessionBrushes.length === 0) return;
+    const previous = this.sessionBrushes;
+    this.sessionBrushes = NO_BRUSHES;
+    const keep = (brush: FlameBrush) => !previous.includes(brush);
+    this.toolBrushes = this.toolBrushes.filter(keep);
+    this.stepBrushes.splice(0, this.stepBrushes.length, ...this.stepBrushes.filter(keep));
+  }
 
   setToolBrushes(brushes: readonly FlameBrush[]): void {
     const room = MAX_BRUSHES - this.preset.brushes.length;
+    this.sessionBrushes = NO_BRUSHES;
     this.toolBrushes = brushes.slice(0, Math.max(0, room));
   }
 
@@ -439,6 +454,7 @@ export class ApproxFlameEngine implements FlameEngine {
     this.rngState = 0x5eed1234;
     this.toolBrushes = [];
     this.toolSession = createToolSession();
+    this.sessionBrushes = NO_BRUSHES;
     this.showSession = preset.show
       ? createShowSession(preset.show, showDomain(this.grid.worldSize), MAX_BRUSHES - preset.brushes.length, SIMULATION_DT)
       : null;
@@ -573,6 +589,7 @@ export class ApproxFlameEngine implements FlameEngine {
     const carried = this.advanceCarried(dt, MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length);
     input.room = MAX_BRUSHES - this.preset.brushes.length - show.length - spells.length - carried.length;
     const brushes = (playback?.tools ?? this.toolSession).updateReused(dt, input);
+    this.sessionBrushes = brushes;
     const merged = this.transientBrushes;
     let slot = 0;
     for (let i = 0; i < show.length; i += 1) merged[slot++] = show[i];

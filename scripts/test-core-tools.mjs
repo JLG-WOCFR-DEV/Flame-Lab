@@ -607,3 +607,75 @@ test('C66 FlameCore: the nozzle follows the camera, two slots, stable buffers (C
   core.resetSimulation();
   assert.equal(core.carried.state.tank, 1);
 });
+
+async function spectacleHarness(engine) {
+  const { startStudioSpectacle } = await import('../src/app/studioSpectacle.ts');
+  const Core = engine === 'tsl' ? (await import('../src/core/FlameCore.ts')).FlameCore
+    : (await import('../src/core/approx/ApproxFlameEngine.ts')).ApproxFlameEngine;
+  const preset = PRESETS.find(({ id }) => id === 'brasier');
+  const other = { ...preset.brushes[0], id: 'sort-independant' };
+  const solver = {
+    simulationTime: 0, flow: { wind: [0, 0, 0] },
+    setFlow({ wind }) { this.flow.wind = wind; }, setBrushes(brushes) { this.brushes = [...brushes]; },
+    setWetBed() {}, reset() {}, clearNow() {},
+  };
+  const core = Object.assign(Object.create(Core.prototype), {
+    preset, solver, _flow: { wind: [0, 0, 0] }, simulationTime: 0,
+    paused: true, running: true, playback: null,
+    toolBrushes: [], stepBrushes: [], transientBrushes: [], sessionBrushes: [], toolSession: createToolSession(),
+    toolStepInput: input('none'), toolRadiusScales: { souffle: 1.5 },
+    spellBook: { sample: () => [other], reset() {} }, spellStep: 0,
+    clearParticles() {}, renderFrame() {},
+  });
+  const aim = (tool, active) => ({ tool, active, point: [-0.23, 0.02, 0], cameraForward: [0, -0.5, -1] });
+  const step = () => {
+    core.advanceTools(dt);
+    solver.simulationTime += dt;
+    core.simulationTime += dt;
+  };
+  const play = (tool, duration = 1) => startStudioSpectacle(core, preset, {
+    duration, cues: [{ at: 0, label: 'Essai', wind: 0, aim: tool ? aim(tool, true) : undefined }],
+  }, undefined, () => {}, () => {});
+  return { core, aim, step, play, combined: () => engine === 'tsl' ? solver.brushes : core.stepBrushes };
+}
+
+for (const engine of ['tsl', 'approx']) {
+  test(`C124 ${engine}: stopper en pause retire l’eau du rendu et des entrées au même instant`, async () => {
+    const { core, step, play, combined } = await spectacleHarness(engine);
+    const show = play('eau');
+    for (let i = 0; i < 30; i++) step();
+    assert.ok(core.toolBrushes.some(({ id }) => id === 'outil-eau'));
+    const wet = core.wetFuel;
+    assert.ok(wet.steam.length > 0);
+    const state = { bed: [...wet.bed], puffs: [...wet.steam], time: core.simulationTime };
+    show.stop();
+    assert.deepEqual(core.toolBrushes.map(({ id }) => id), ['sort-independant']);
+    assert.deepEqual(combined().map(({ id }) => id), ['nappe', 'sort-independant']);
+    assert.equal(core.wetFuel, wet);
+    assert.deepEqual({ bed: [...wet.bed], puffs: [...wet.steam], time: core.simulationTime }, state);
+    show.stop();
+    play('souffle');
+    step();
+    assert.ok(core.toolBrushes.some(({ id }) => id === 'outil-souffle'));
+    core.resetSimulation();
+    assert.equal(core.playback, null);
+    assert.ok(!core.toolBrushes.some(({ id }) => id === 'outil-souffle'));
+    assert.ok(!combined().some(({ id }) => id === 'outil-souffle'));
+  });
+
+  test(`C124 ${engine}: le relâchement manuel ne redémarre pas à la restitution`, async () => {
+    const { core, aim, step, play, combined } = await spectacleHarness(engine);
+    for (const [tool, brush] of [['souffle', 'outil-souffle'], ['etincelle', 'outil-etincelle']]) {
+      core.setToolInput(aim(tool, true));
+      step();
+      assert.ok(core.toolBrushes.some(({ id }) => id === brush));
+      core.setToolInput(aim(tool, false));
+      play(null, 3 * dt);
+      for (let i = 0; i < 4; i++) step();
+      assert.equal(core.playback, null);
+      assert.deepEqual(core.toolBrushes.map(({ id }) => id), ['sort-independant']);
+      assert.deepEqual(combined().map(({ id }) => id), ['nappe', 'sort-independant']);
+      assert.equal(core.toolRadiusScales.souffle, 1.5);
+    }
+  });
+}

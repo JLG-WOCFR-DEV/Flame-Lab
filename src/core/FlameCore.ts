@@ -145,6 +145,7 @@ export class FlameCore implements FlameEngine {
   };
   private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
+  private sessionBrushes: readonly FlameBrush[] = NO_BRUSHES;
   private playback: SimulationPlayback | null = null;
   private toolInput: ToolAim | null = null;
   private running = false;
@@ -753,11 +754,27 @@ export class FlameCore implements FlameEngine {
     this.toolInput = input ? { ...input, point: [...input.point], cameraForward: [...input.cameraForward] } : null;
   }
 
-  setSimulationPlayback(playback: SimulationPlayback | null): void { this.playback = playback; }
+  setSimulationPlayback(playback: SimulationPlayback | null): void {
+    if (playback === this.playback) return;
+    this.playback = playback;
+    if (playback) {
+      // Discard any manual release tail or one-shot still buffered at takeover.
+      this.toolSession = createToolSession();
+      if (this.toolInput?.active) this.toolInput = { ...this.toolInput, active: false };
+    }
+    if (this.sessionBrushes.length === 0) return;
+    const previous = this.sessionBrushes;
+    this.sessionBrushes = NO_BRUSHES;
+    const keep = (brush: FlameBrush) => !previous.includes(brush);
+    this.toolBrushes = this.toolBrushes.filter(keep);
+    this.stepBrushes.splice(0, this.stepBrushes.length, ...this.stepBrushes.filter(keep));
+    this.solver.setBrushes(this.stepBrushes);
+  }
 
   /** Transient brushes from tools (lance-flammes, eau, souffle…), replaced as a set. */
   setToolBrushes(brushes: readonly FlameBrush[]): void {
     const room = MAX_BRUSHES - this.preset.brushes.length;
+    this.sessionBrushes = NO_BRUSHES;
     this.toolBrushes = brushes.slice(0, Math.max(0, room));
     this.syncBrushes();
   }
@@ -929,6 +946,7 @@ export class FlameCore implements FlameEngine {
     this.applyQuality();
     this.toolBrushes = [];
     this.toolSession = createToolSession();
+    this.sessionBrushes = NO_BRUSHES;
     this.showSession = showSession;
     this.showStep = 0;
     this.showSlots = preset.show ? scoreOccupancy(preset.show, SIMULATION_DT) : null;
@@ -998,6 +1016,7 @@ export class FlameCore implements FlameEngine {
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
     const brushes = (playback?.tools ?? this.toolSession).updateReused(dt, input);
+    this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
     if (!runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && previousCount === 0) return;

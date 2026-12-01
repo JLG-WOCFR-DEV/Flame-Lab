@@ -78,6 +78,7 @@
     "embers:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c77-embers-browser.mjs",
     "oxygen:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c81-oxygen-browser.mjs",
     "decor-light:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c125-decor-light-browser.mjs",
+    "decor-light:parity": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c125-decor-light-parity.mjs",
     "cabin:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c52-cabin-browser.mjs",
     "s1:export": "node scripts/s1/export-reference.mjs",
     "s1:check": "node scripts/s1/cargo.mjs test --workspace && node scripts/s1/cargo.mjs clippy --workspace --all-targets -- -D warnings && node scripts/s1/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown -- -D warnings",

@@ -20,14 +20,14 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  Break, Fn, If, Loop, abs, ceil, dot, exp, float, floor, instanceIndex, int, ivec3, length, max, min, pow, select,
+  Break, Fn, If, Loop, abs, dot, exp, float, floor, instanceIndex, int, ivec3, length, max, min, mix, pow, select, sign, step as stepFunction,
   texture, texture3D, textureStore, vec2, vec3, vec4,
 } from 'three/tsl';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
 import {
   DECOR_LIGHT_BOUNCE, DECOR_LIGHT_BOUNCE_REACH, DECOR_LIGHT_CLUSTER, DECOR_LIGHT_CLUSTER_FLOOR, DECOR_LIGHT_LIST, DECOR_LIGHT_LUMA, DECOR_LIGHT_MAX, DECOR_LIGHT_MIN_DISTANCE, DECOR_LIGHT_NORMAL_BIAS,
-  DECOR_LIGHT_OPAQUE, DECOR_LIGHT_SHARE, decorClusterDims, decorLightBlock, decorLightDims,
+  DECOR_LIGHT_NEVER, DECOR_LIGHT_OPAQUE, DECOR_LIGHT_PARALLEL, DECOR_LIGHT_SHARE, decorClusterDims, decorLightBlock, decorLightDims,
 } from './decorLight.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -151,7 +151,10 @@ export class DecorLightField {
     const outside = dot(abs(coordinate.sub(at)) as Node, vec3(1)).greaterThan(0);
     If(outside.and(a.a.greaterThan(0)).and(length(m).greaterThan(1e-4)), () => {
       const toSource: Node = at.add(m.div(length(m)).mul(a.a.div(cell))).sub(coordinate);
-      const step: Node = select((abs(toSource) as Node).lessThan(vec3(1e-6)) as Node, vec3(1e-6), toSource);
+      // Per axis, without select() on a vector condition (see buildVisibilityPass): a component under
+      // 1e-6 is replaced by 1e-6, so a segment parallel to a face never divides by zero.
+      const tiny: Node = float(1).sub(stepFunction(vec3(1e-6), abs(toSource)));
+      const step: Node = mix(toSource, vec3(1e-6), tiny);
       const t0: Node = low.sub(coordinate).div(step), t1: Node = high.sub(coordinate).div(step);
       const near: Node = min(t0, t1), far: Node = max(t0, t1);
       const enter = max(near.x, max(near.y, near.z)), exit = min(far.x, min(far.y, far.z));
@@ -289,12 +292,15 @@ export class DecorLightField {
 
   /**
    * Mirror: decorVisibility. One invocation per (receiver, listed light): a
-   * march of at most one read per cell layer. Three sampled inputs, one
-   * storage output. Slots beyond the list are left as they are (never read).
+   * walk through every cell the segment crosses (grid traversal), at most the
+   * sum of the cell offsets on the three axes plus two steps. Three sampled
+   * inputs, one storage output. Slots beyond the list are left as they are
+   * (never read).
    */
   private buildVisibilityPass(): Node {
     const d = this.cellDims, s = this.block, receivers = d[0] * d[1] * d[2];
     const last = ivec3(d[0] - 1, d[1] - 1, d[2] - 1);
+    const axes: Node[] = [ivec3(1, 0, 0), ivec3(0, 1, 0), ivec3(0, 0, 1)];
     return Fn(() => {
       const c: Node = this.cellOf(instanceIndex.mod(receivers), d);
       const slot: Node = int(instanceIndex.div(receivers));
@@ -302,22 +308,44 @@ export class DecorLightField {
       If(slot.lessThan(listed), () => {
         const from = vec3(c).add(0.5);
         const { to } = this.lightAt(slot);
-        const delta = to.sub(from);
-        const steps: Node = (int(ceil(max(abs(delta.x), max(abs(delta.y), abs(delta.z))))) as Node).max(1);
-        const source: Node = (ivec3(floor(to) as Node) as Node).clamp(ivec3(0), last);
+        const delta: Node = to.sub(from);
+        // Everything the walk reuses is held in a variable BEFORE the loop. An expression first used
+        // inside one branch of the loop is only evaluated in that branch: the other branches then read
+        // it unset (first version of this walk: the cell stopped advancing, 41 000 of 196 000 pairs of
+        // the wood fire saw through logs; found by comparing this texture with the mirror).
+        const source: Node = (ivec3(floor(to) as Node) as Node).clamp(ivec3(0), last).toVar();
+        const cell: Node = (ivec3(c) as Node).toVar();
+        // Per-axis choices are written with step() and mix(), never select(): with a vector condition
+        // this TSL emits `if (all(condition))`, one choice for the three axes (second version of this
+        // walk: every segment whose components did not share a sign started from the wrong faces).
+        const moving: Node = stepFunction(vec3(DECOR_LIGHT_PARALLEL), abs(delta)); // 1 where the segment moves along the axis
+        const safe: Node = mix(vec3(1), delta, moving);
+        const step: Node = (ivec3(sign(delta) as Node) as Node).toVar();
+        // Parameter at which the segment leaves the current cell along each axis, and its increment per cell.
+        const ahead: Node = max(sign(delta) as Node, vec3(0)); // 1 toward +, 0 toward −
+        const next: Node = mix(vec3(DECOR_LIGHT_NEVER), vec3(c).add(ahead).sub(from).div(safe), moving).toVar();
+        const span: Node = mix(vec3(DECOR_LIGHT_NEVER), vec3(1).div(abs(safe)), moving).toVar();
+        const reach: Node = abs(source.sub(c));
+        const limit: Node = (int(reach.x.add(reach.y).add(reach.z).add(2)) as Node).toVar();
         const visibility = float(1).toVar();
-        Loop({ start: int(0), end: steps, type: 'int', condition: '<' }, ({ i: step }: { i: Node }) => {
-          const t = float(step).div(float(steps));
-          const cell: Node = (ivec3(floor(from.add(delta.mul(t))) as Node) as Node).clamp(ivec3(0), last);
-          // The cell that holds the light does not hide it.
-          If(dot(abs(vec3(cell.sub(source))), vec3(1)).greaterThan(0.5), () => {
-            const cover = texture3D(this.emission).load(cell).level(float(0)).a;
-            visibility.mulAssign(float(1).sub(cover.mul(s).clamp(0, 1)));
-          });
+        Loop({ start: int(0), end: limit, type: 'int', condition: '<' }, () => {
+          // The cell that holds the light does not hide it: the walk ends there.
+          If(dot(abs(vec3(cell.sub(source))), vec3(1)).lessThan(0.5), () => { Break(); });
+          const cover = texture3D(this.emission).load(cell).level(float(0)).a;
+          visibility.mulAssign(float(1).sub(cover.mul(s).clamp(0, 1)));
           If(visibility.lessThan(DECOR_LIGHT_OPAQUE), () => {
             visibility.assign(0);
             Break();
           });
+          // Enter the next cell through the nearest face (ties: x, then y, then z).
+          const advance = (axis: number, parameter: Node) => {
+            If(parameter.greaterThan(1), () => { Break(); }); // the segment ends inside this cell
+            cell.addAssign(step.mul(axes[axis]));
+            next.addAssign(span.mul(vec3(axes[axis])));
+          };
+          If(next.x.lessThanEqual(next.y).and(next.x.lessThanEqual(next.z)), () => { advance(0, next.x); })
+            .ElseIf(next.y.lessThanEqual(next.z), () => { advance(1, next.y); })
+            .Else(() => { advance(2, next.z); });
         });
         textureStore(this.visibility, ivec3(c.x, c.y, c.z.add(slot.mul(d[2]))), vec4(visibility, 0, 0, 0)).toWriteOnly();
       });

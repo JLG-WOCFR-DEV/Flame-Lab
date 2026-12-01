@@ -53,6 +53,10 @@ export const DECOR_LIGHT_LIST = 24;
 export const DECOR_LIGHT_SHARE = 0.01;
 /** A receiver is never closer to a light than this many emission cells (it may sit inside the flame). */
 export const DECOR_LIGHT_MIN_DISTANCE = 1;
+/** Component of a segment under which it is parallel to the cell faces of that axis (emission cells). */
+export const DECOR_LIGHT_PARALLEL = 1e-6;
+/** Parameter of a face that a parallel segment never reaches. */
+export const DECOR_LIGHT_NEVER = 1e30;
 /** Transmission under which the occlusion march stops. */
 export const DECOR_LIGHT_OPAQUE = 0.004;
 /**
@@ -210,26 +214,41 @@ export function decorCellTransmission(meanSolid: number, block: number): number 
 
 /**
  * Visibility of a light at `to` from a receiver at `from` (both in emission
- * cells). One read per cell layer along the dominant axis, from the receiver
- * (t = 0) toward the light, the last layer excluded; the receiver's own cell is
- * read (a cell that holds a wall is shaded by it), the cell that holds the
- * light is not (a flame hugging a log still lights). `solid(x, y, z)` is the
- * mean solid cover of an emission cell.
+ * cells). The walk visits EVERY cell the segment crosses, one after the other
+ * (a grid traversal: at each step it enters the next cell through the nearest
+ * face; ties go to x, then y, then z), so no opaque cell is stepped over,
+ * whatever the direction. The receiver's own cell is read (a cell that holds a
+ * wall is shaded by it), the cell that holds the light is not (a flame hugging
+ * a log still lights). `solid(x, y, z)` is the mean solid cover of a cell.
+ *
+ * What it guarantees (tests of scripts/test-core-sim.mjs, blocks of 4 cells):
+ * an axis-aligned wall one fine cell thick is never crossed; a wall at 45° is
+ * never crossed from two fine cells along an axis (1.4 across); at one fine
+ * cell, where it splits its cover between two blocks, at most a quarter of the
+ * light gets through. The first kernel read one cell per layer of the dominant
+ * axis and could pass between two samples: a 45° wall one cell thick let all
+ * the light through, and it took six cells to stop it everywhere.
  */
 export function decorVisibility(
   solid: (x: number, y: number, z: number) => number, from: Vec3, to: Vec3, cellDims: Dims, block: number,
 ): number {
-  const delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(delta[0]), Math.abs(delta[1]), Math.abs(delta[2]))));
   const cellOf = (p: readonly number[]) => p.map((v, axis) => Math.min(cellDims[axis] - 1, Math.max(0, Math.floor(v))));
-  const source = cellOf(to);
+  const cell = cellOf(from), source = cellOf(to);
+  const delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+  const step = delta.map((v) => Math.sign(v));
+  // Parameter (0 at the receiver, 1 at the light) at which the segment leaves the current cell along each axis.
+  const next = delta.map((v, axis) => (Math.abs(v) > DECOR_LIGHT_PARALLEL ? (cell[axis] + (v > 0 ? 1 : 0) - from[axis]) / v : DECOR_LIGHT_NEVER));
+  const span = delta.map((v) => (Math.abs(v) > DECOR_LIGHT_PARALLEL ? 1 / Math.abs(v) : DECOR_LIGHT_NEVER));
+  const limit = Math.abs(source[0] - cell[0]) + Math.abs(source[1] - cell[1]) + Math.abs(source[2] - cell[2]) + 2;
   let visibility = 1;
-  for (let i = 0; i < steps; i += 1) {
-    const t = i / steps;
-    const cell = cellOf([from[0] + delta[0] * t, from[1] + delta[1] * t, from[2] + delta[2] * t]);
-    if (cell[0] === source[0] && cell[1] === source[1] && cell[2] === source[2]) continue;
+  for (let i = 0; i < limit; i += 1) {
+    if (cell[0] === source[0] && cell[1] === source[1] && cell[2] === source[2]) break;
     visibility *= decorCellTransmission(solid(cell[0], cell[1], cell[2]), block);
     if (visibility < DECOR_LIGHT_OPAQUE) return 0;
+    const axis = next[0] <= next[1] && next[0] <= next[2] ? 0 : next[1] <= next[2] ? 1 : 2;
+    if (next[axis] > 1) break; // the segment ends inside this cell
+    cell[axis] += step[axis];
+    next[axis] += span[axis];
   }
   return visibility;
 }

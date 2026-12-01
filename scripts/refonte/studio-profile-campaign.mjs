@@ -15,12 +15,15 @@ const CASES = { bois: '/?measure=1&tier=M&preset=bois', brasier: '/?measure=1&ti
   piece: '/?measure=1&scene=piece&preset=bois&tier=M', cabane: '/?measure=1&tier=M&preset=cabane' };
 const cases = (process.env.FLAME_STUDIO_CASES ?? 'bois,brasier').split(',');
 const fireLight = process.env.FLAME_FIRE_LIGHT ?? null;
+// C126: FLAME_HEAT_HAZE=off draws no heat haze (A/B of the haze); `on` forces it in every WebGPU profile.
+const heatHaze = process.env.FLAME_HEAT_HAZE ?? null;
 assert.ok(cases.every((id) => id in CASES) && (fireLight === null || fireLight === 'point' || fireLight === 'field'));
+assert.ok(heatHaze === null || heatHaze === 'off' || heatHaze === 'on');
 const port = Number(process.argv[2]), out = process.argv[3];
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535 && out, 'Usage: studio-profile-campaign.mjs <port Portly> <dossier>');
 await mkdir(out, { recursive: true });
 const report = { commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-  host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, cases, fireLight, runs: [] };
+  host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, cases, fireLight, heatHaze, runs: [] };
 const release = await acquireCampaignLock('Profils du studio');
 let browser;
 try {
@@ -52,10 +55,11 @@ try {
         && (!decor || window.__FLAME_CORE__.extraProps === undefined || window.__FLAME_CORE__.extraProps.children.length > 0),
         id === 'piece', { timeout: 240000 });
       if (fireLight) await page.evaluate((model) => window.__FLAME_CORE__.setFireLightModel?.(model), fireLight);
+      if (heatHaze) await page.evaluate((mode) => window.__FLAME_CORE__.setHeatHazeMode?.(mode), heatHaze);
       const meta = await page.evaluate(() => {
         const c = window.__FLAME_CORE__, backend = c.renderer?.backend;
         const tsl = c.constructor.name === 'FlameCore' && backend?.isWebGPUBackend && backend.device;
-        return { fireLight: c.fireLightModel ?? null, decor: c.extraProps?.children.length ?? 0,
+        return { fireLight: c.fireLightModel ?? null, heatHaze: c.heatHazeGain ?? null, decor: c.extraProps?.children.length ?? 0,
           engine: c.engineId ?? (tsl ? 'tsl' : null), profile: c.renderProfile, preset: c.presetId, tier: c.gridTier, dims: c.solverForTools.grid.dims,
           viewport: [innerWidth, innerHeight], dpr: devicePixelRatio, backend: backend?.isWebGPUBackend ? 'WebGPU' : null,
           adapter: backend?.device?.adapterInfo?.description, visibility: document.visibilityState };
@@ -73,7 +77,7 @@ try {
       const row = { case: id, ...meta, loadBefore, loadAfter: os.loadavg(), ...summary, errors };
       report.runs.push(row);
       await writeFile(join(out, id + '-' + profile + '.json'), JSON.stringify(raw));
-      console.log(id, profile, meta.fireLight, JSON.stringify(summary.statistics), summary.invalidReasons);
+      console.log(id, profile, meta.fireLight, `haze ${meta.heatHaze}`, JSON.stringify(summary.statistics), summary.invalidReasons);
       assert.deepEqual(errors, []);
       assert.ok(summary.valid, summary.invalidReasons.join(', '));
     } finally { await context.close(); }

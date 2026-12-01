@@ -18,7 +18,9 @@ export async function installPageHarness(bloomScale, inject) {
   let frameIndex = -1;
   const oldCompute = renderer.compute, oldRender = renderer.render;
   renderer.compute = function (node, ...rest) {
-    if (frameIndex >= 0) calls.push({ f: frameIndex, kind: 'compute', label: Array.isArray(node) ? `array[${node.length}]` : (node.name || node.computeNode?.name || 'compute') });
+    // C125: the decor light field is one array of `core/decor-*` passes (section light, see traceTsl.ts).
+    const decorField = Array.isArray(node) && node.length > 0 && node.every((pass) => typeof pass?.name === 'string' && pass.name.startsWith('core/decor-'));
+    if (frameIndex >= 0) calls.push({ f: frameIndex, kind: 'compute', label: decorField ? 'core/decor-field' : Array.isArray(node) ? `array[${node.length}]` : (node.name || node.computeNode?.name || 'compute') });
     return oldCompute.call(renderer, node, ...rest);
   };
   renderer.render = function (object, ...rest) {

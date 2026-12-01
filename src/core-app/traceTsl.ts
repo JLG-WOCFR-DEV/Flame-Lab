@@ -4,6 +4,21 @@ import { TRACE_MAX_FRAMES, type EngineDiagnostics, type TraceSection } from '../
 
 const QUERIES = 64, PER_SET = 64, STRIDE = 512;
 interface Record { frameIndex: number; uid: string; section: TraceSection; kind: 'compute' | 'render'; offset: number }
+/** Name prefix of the passes of the decor light field (DecorLightField). */
+export const DECOR_LIGHT_PASS_PREFIX = 'core/decor-';
+/**
+ * Section of one compute submission. The solver submits its steps as arrays of
+ * passes; the light volume and the occupancy are single passes. C125: the
+ * decor light field is also submitted as one array, but it is light, and it
+ * runs on paused frames: it is recognised by the names of its passes. A mixed
+ * array is solver work.
+ */
+export function computeSection(target: unknown): TraceSection {
+  if (!Array.isArray(target)) return 'light';
+  const decor = target.length > 0 && target.every((pass) => typeof (pass as { name?: unknown } | null)?.name === 'string'
+    && (pass as { name: string }).name.startsWith(DECOR_LIGHT_PASS_PREFIX));
+  return decor ? 'light' : 'simulation';
+}
 export function installTslDiagnostics(core: FlameCore): EngineDiagnostics {
   const renderer = core.renderer;
   const backend = renderer.backend as unknown as { device: GPUDevice; trackTimestamp: boolean };
@@ -57,7 +72,7 @@ export function installTslDiagnostics(core: FlameCore): EngineDiagnostics {
   };
   renderer.compute = function (...args) {
     const previous = section;
-    section = Array.isArray(args[0]) ? 'simulation' : 'light';
+    section = computeSection(args[0]);
     try { return oldCompute.apply(renderer, args); } finally { section = previous; }
   };
   renderer.render = function (...args) {

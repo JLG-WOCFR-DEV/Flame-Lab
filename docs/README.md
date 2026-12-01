@@ -154,6 +154,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C96](refonte/journal/C96.md) — Braises sous la cendre et reprise au soufflet.
 - [C97](refonte/journal/C97.md) — Conduction dans une barre de métal.
 - [C98](refonte/journal/C98.md) — Arrosoir et domaine du brasier.
+- [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.
 - [C121](refonte/journal/C121.md) — Variation de l’accalmie sur la flèche bleue.
 - [C120](refonte/journal/C120.md) — Variation de durée des rafales sur la flèche bleue.
 - [C119](refonte/journal/C119.md) — Variation d’intensité des rafales sur la flèche bleue.

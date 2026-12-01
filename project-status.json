@@ -10,7 +10,7 @@
     "userApproved": true,
     "scope": "Flame Core v2 default studio"
   },
-  "generatedAt": "2026-11-29",
+  "generatedAt": "2026-12-01",
   "status": "flame-core-v2-only",
   "backends": {
     "FlameCoreV2": {
@@ -86,6 +86,7 @@
         "C119",
         "C120",
         "C121",
+        "C125",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -330,7 +331,8 @@
     "C118": "docs/refonte/journal/C118.md",
     "C119": "docs/refonte/journal/C119.md",
     "C120": "docs/refonte/journal/C120.md",
-    "C121": "docs/refonte/journal/C121.md"
+    "C121": "docs/refonte/journal/C121.md",
+    "C125": "docs/refonte/journal/C125.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

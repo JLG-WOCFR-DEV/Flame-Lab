@@ -796,3 +796,63 @@ for (const failed of ['compute', 'compile', 'abort']) {
   } finally { direct.core.dispose(); globalThis.document = previousDocument; globalThis.window = previousWindow; }
 }
 console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel preparation, drain on errors/cancellation; CPU only)');
+
+// C125: one light model of the fire at a time, chosen by the profile and the recipe; 'point' is the rollback.
+{
+  const calls = [];
+  const make = (preset, profile, extra = {}) => Object.assign(Object.create(FlameCore.prototype), {
+    preset: typeof preset === 'string' ? getPreset(preset) : preset, renderProfileId: profile, fireLightOverride: null, fireModel: 'point',
+    fireLight: new THREE.PointLight(), fireField: { visible: false, intensity: 0 },
+    volume: { setDecorLight: (on, stride) => calls.push([on, stride]) }, solver: { simulationTime: 1 },
+    running: true, paused: false, disposed: false, warming: false, exportRun: null, toolBrushes: [], carried: null, ...extra,
+  });
+  const state = (core) => [core.fireLightModel, core.fireField.visible, core.fireField.intensity, core.fireLight.visible];
+  // Équilibré, Détaillé, Ultra: the field, at the recipe's gain; the point light leaves the scene.
+  for (const profile of ['balanced', 'detailed', 'ultra']) {
+    const core = make('bois', profile);
+    core.applyFireLightModel();
+    assert.deepEqual(state(core), ['field', true, getPreset('bois').decorLight, false], profile);
+    assert.deepEqual(calls.pop(), [true, profile === 'balanced' ? 2 : 1]);
+    // In the field model the CPU estimate is idle: no point light, whatever the brushes.
+    core.fireLight.intensity = 5; core.updateFireLight();
+    assert.equal(core.fireLight.intensity, 0);
+  }
+  // Fluide (and the approximated profile): the CPU point light of before, no field pass.
+  for (const profile of ['fluid', 'approx']) {
+    const core = make('bois', profile);
+    core.applyFireLightModel();
+    assert.deepEqual(state(core), ['point', false, 0, true], profile);
+    assert.deepEqual(calls.pop(), [false, 1]);
+    core.updateFireLight();
+    assert.ok(core.fireLight.intensity > 0, 'the point light of before still follows the brushes');
+  }
+  // Forced models: 'point' wins over every profile, 'field' turns it on in Fluide, null gives the choice back.
+  const forced = make('bois', 'balanced');
+  forced.setFireLightModel('point');
+  assert.deepEqual(state(forced), ['point', false, 0, true]);
+  forced.setFireLightModel(null);
+  assert.deepEqual(state(forced), ['field', true, 140, false]);
+  const fluid = make('bois', 'fluid');
+  fluid.setFireLightModel('field');
+  assert.deepEqual(state(fluid), ['field', true, 140, false]);
+  assert.throws(() => fluid.setFireLightModel('soleil'), /Modèle de lumière inconnu/);
+  // A recipe gain of 0 keeps the point light; an absent one takes the default.
+  const off = make({ ...getPreset('bois'), decorLight: 0 }, 'ultra');
+  off.applyFireLightModel();
+  assert.deepEqual(state(off), ['point', false, 0, true]);
+  const plain = make({ ...getPreset('bois'), decorLight: undefined }, 'balanced');
+  plain.applyFireLightModel();
+  assert.deepEqual(state(plain), ['field', true, 1, false]);
+  // A carried tool keeps the point light for its pilot only (a heat brush: no flame in the volume).
+  const carried = make('couloir', 'balanced', { carried: { state: { pilot: true, nozzle: [1, 2, 3] }, jet: null } });
+  carried.applyFireLightModel();
+  assert.deepEqual(state(carried), ['field', true, 60, true]);
+  carried.updateFireLight();
+  assert.ok(carried.fireLight.intensity > 0 && carried.fireLight.intensity < 1);
+  assert.deepEqual(carried.fireLight.position.toArray(), [1, 2 + getPreset('couloir').worldHeight * 0.12, 3]);
+  carried.carried.state.pilot = false; carried.updateFireLight();
+  assert.equal(carried.fireLight.intensity, 0);
+  // A core built without its constructor (CPU harnesses) has no field light: nothing to apply.
+  Object.create(FlameCore.prototype).applyFireLightModel();
+  console.log('core-quality C125: OK (light model per profile and recipe, forced models, pilot light; CPU only)');
+}

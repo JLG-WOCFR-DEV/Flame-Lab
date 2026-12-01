@@ -1,11 +1,14 @@
 import { createPortal } from 'react-dom';
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
+import type { WindOrientation } from '../core/persistence/index.ts';
+import { getPreset } from '../core/presets.ts';
 import type { WindGust } from '../core/sim/windGust.ts';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, type RenderProfileId } from '../core/renderProfiles.ts';
 import { type DomainSteps, DOMAIN_STEP_OPTIONS, DOMAIN_BLOCK_CELLS, DOMAIN_SCALES } from '../core/sim/gridSpec.ts';
 import { Icon } from './Icon.tsx';
 import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, type SimpleControlId, type SimpleControlPositions } from './simpleControls.ts';
+import { matchesWindPreset, WIND_IDLE_FREQUENCY, windPresetPatch, windPresetsFor, type WindPresetState, type WindPresetValues } from './windPresets.ts';
 
 const signedPercent = new Intl.NumberFormat('fr-FR', { style: 'percent', signDisplay: 'exceptZero' });
 
@@ -202,7 +205,7 @@ export function SimpleSettings({ profile, onProfile, fps, qualityControl, toolSe
   </div>;
 }
 
-type WindValues = Record<'bearing' | 'elevation' | 'strength' | 'frequency' | 'intensity' | 'spread' | 'variation' | 'durationVariation' | 'gapVariation', number>;
+type WindValues = WindPresetValues & WindOrientation;
 
 const WIND_FORCE_MAX = 5;
 const WIND_FORCE_STEP = 0.05;
@@ -210,6 +213,47 @@ const WIND_CENTER = 6;
 const GUST_SPREAD_MAX = 180;
 const GUST_VARIATION_MAX = 100;
 const GUST_TIMING_VARIATION_MAX = 90;
+const DEGREES_PER_RADIAN = 180 / Math.PI;
+
+function windVector(heading: number, tilt: number, magnitude: number): WindGust['peak'] {
+  return [
+    magnitude * Math.cos(tilt) * Math.cos(heading), magnitude * Math.sin(tilt),
+    magnitude * Math.cos(tilt) * Math.sin(heading),
+  ];
+}
+
+function windOrientationFromVector([x, y, z]: WindGust['peak']): WindOrientation {
+  return {
+    bearing: (Math.atan2(z, x) * DEGREES_PER_RADIAN + 360) % 360,
+    elevation: Math.atan2(y, Math.hypot(x, z)) * DEGREES_PER_RADIAN,
+  };
+}
+
+function windValuesFromOrientation({ bearing, elevation }: WindOrientation, strength: number, intensity: number, gust?: WindGust): WindValues {
+  return {
+    bearing: Math.round(bearing),
+    elevation: Math.round(elevation),
+    strength: Number(strength.toFixed(5)),
+    intensity: Number(intensity.toFixed(5)),
+    frequency: gust?.frequency ?? WIND_IDLE_FREQUENCY,
+    spread: gust?.spread ?? 0,
+    variation: gust?.variation ?? 0,
+    durationVariation: gust?.durationVariation ?? 0,
+    gapVariation: gust?.gapVariation ?? 0,
+  };
+}
+
+function WindPresetButtons({ recipe, current, supportsGust, onSelect }: {
+  recipe: FlameEngine['presetId']; current: WindPresetState; supportsGust: boolean;
+  onSelect: (preset: WindPresetValues) => void;
+}) {
+  const presets = windPresetsFor(getPreset(recipe));
+  const active = presets.find(preset => matchesWindPreset(preset, current, supportsGust))?.label;
+  return <div className="wind-presets" role="group" aria-label="Préréglages de vent">
+    {presets.map(({ label, ...preset }) => <button key={label} type="button" aria-pressed={active === label}
+      onClick={() => { if (active !== label) onSelect(preset); }}>{label}</button>)}
+  </div>;
+}
 
 function needleWidth(force: number, scale: number) {
   const reach = Math.min(1, force / scale);
@@ -393,38 +437,41 @@ function WindArrow({
   </div>;
 }
 
-export function WindSettings({ mount, core, gust, supportsGust, onApply, show, onShow, disabled }: {
-  mount: HTMLDivElement | null; gust?: WindGust; supportsGust: boolean;
-  core: FlameEngine; onApply: (wind: [number, number, number], gust?: WindGust) => void;
+export function WindSettings({ mount, core, gust, orientation, supportsGust, onApply, show, onShow, disabled }: {
+  mount: HTMLDivElement | null; gust?: WindGust; orientation?: WindOrientation; supportsGust: boolean;
+  core: FlameEngine; onApply: (wind: WindGust['peak'], gust?: WindGust, orientation?: WindOrientation) => void;
   show: boolean; onShow: (value: boolean) => void; disabled: boolean;
 }) {
   const wind = core.flow.wind;
-  const [x, y, z] = Math.hypot(...wind) === 0 && gust ? gust.peak : wind;
-  const degrees = 180 / Math.PI;
-  const horizontal = Math.hypot(x, z);
   const strength = Math.hypot(...wind);
-  const signature = JSON.stringify([wind, gust]);
-  const [draft, setDraft] = useState<{signature: string; values: WindValues}>();
-  const values: WindValues = draft?.signature === signature ? draft.values : {
-    bearing: Math.round((Math.atan2(z, x) * degrees + 360) % 360),
-    elevation: Math.round(Math.atan2(y, horizontal) * degrees),
-    strength: Number(strength.toFixed(5)),
-    frequency: gust?.frequency ?? 12,
-    intensity: gust ? Number(Math.hypot(...gust.peak).toFixed(5)) : 0,
-    spread: gust?.spread ?? 0,
-    variation: gust?.variation ?? 0,
-    durationVariation: gust?.durationVariation ?? 0,
-    gapVariation: gust?.gapVariation ?? 0,
-  };
+  const intensity = gust ? Math.hypot(...gust.peak) : 0;
+  const signature = JSON.stringify([wind, gust, orientation]);
+  const [draft, setDraft] = useState<{
+    signature: string; values: WindValues;
+  }>();
+  const currentDraft = draft?.signature === signature ? draft : undefined;
+  const stillOrientation = strength === 0 ? orientation : undefined;
+  const direction = stillOrientation
+    ? windVector(stillOrientation.bearing / DEGREES_PER_RADIAN, stillOrientation.elevation / DEGREES_PER_RADIAN, 1)
+    : strength > 0 ? wind : gust?.peak ?? wind;
+  const currentOrientation = stillOrientation ?? windOrientationFromVector(direction);
+  const values = currentDraft?.values ?? windValuesFromOrientation(currentOrientation, strength, intensity, gust);
+
+  function apply(next: WindValues, steady: WindGust['peak'], updatedGust: WindGust | undefined, angles: WindOrientation) {
+    const still = steady.every(component => component === 0);
+    const wind: WindGust['peak'] = still ? [0, 0, 0] : steady;
+    const orientation = still ? angles : undefined;
+    onApply(wind, updatedGust, orientation);
+    setDraft({ signature: JSON.stringify([wind, updatedGust, orientation]), values: next });
+  }
+
   function change(name: keyof WindValues, value: number, force?: number) {
+    if (value === values[name] && (force === undefined || force === values.strength)) return;
     const next = { ...values, [name]: value };
     if (force !== undefined) next.strength = force;
-    const bearing = next.bearing / degrees;
-    const elevation = next.elevation / degrees;
-    const vector = (magnitude: number, heading = bearing): [number, number, number] => [
-      magnitude * Math.cos(elevation) * Math.cos(heading), magnitude * Math.sin(elevation),
-      magnitude * Math.cos(elevation) * Math.sin(heading),
-    ];
+    const bearing = next.bearing / DEGREES_PER_RADIAN;
+    const elevation = next.elevation / DEGREES_PER_RADIAN;
+    const vector = (magnitude: number, heading = bearing) => windVector(heading, elevation, magnitude);
     const rotate = ([x, y, z]: readonly number[]): [number, number, number] => {
       const radius = Math.hypot(x, z);
       return [radius * Math.cos(bearing), y, radius * Math.sin(bearing)];
@@ -450,8 +497,8 @@ export function WindSettings({ mount, core, gust, supportsGust, onApply, show, o
     if (steady.some(component => Math.abs(component) > 50)) return;
     const updatedGust = supportsGust && next.intensity > 0 ? { frequency: next.frequency, peak,
       spread: next.spread, variation: next.variation, durationVariation: next.durationVariation, gapVariation: next.gapVariation } : undefined;
-    onApply(steady, updatedGust);
-    setDraft({ signature: JSON.stringify([steady, updatedGust]), values: next });
+    const orientation = name === 'bearing' || name === 'elevation' ? { ...currentOrientation, [name]: value } : currentOrientation;
+    apply(next, steady, updatedGust, orientation);
   }
   function slider(name: keyof WindValues, label: string, unit: string, min: number, max: number, step: number) {
     return <div className="wind-slider">
@@ -474,6 +521,11 @@ export function WindSettings({ mount, core, gust, supportsGust, onApply, show, o
       onTilt={angle => change('elevation', angle)} onChange={(angle, force) => change('bearing', angle, force)}
     />, mount)}
       <fieldset disabled={disabled}>
+        <WindPresetButtons recipe={core.presetId} current={{ ...values, wind, peak: gust?.peak, strength, intensity }}
+          supportsGust={supportsGust} onSelect={preset => {
+            const { wind, gust } = windPresetPatch(preset, direction, supportsGust);
+            apply({ ...values, ...preset }, wind, gust, currentOrientation);
+          }} />
         {slider('bearing', 'Direction', '°', 0, 360, 1)}
         <small>0° vers +X · 90° vers +Z</small>
         {slider('elevation', 'Inclinaison', '°', -90, 90, 1)}

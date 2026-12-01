@@ -34,6 +34,11 @@ export const SCENE_COMBUSTION_NEUTRAL: Readonly<Pick<CombustionParams, TslOnlyCo
   oxygenDemand: 0, sootFormation: DEFAULT_COMBUSTION.sootFormation, oxygenMix: 0,
 });
 
+export interface WindOrientation {
+  bearing: number;
+  elevation: number;
+}
+
 export interface SceneDocument {
   version: typeof SCENE_DOCUMENT_VERSION;
   preset: PresetId;
@@ -50,6 +55,8 @@ export interface SceneDocument {
   shortcutsEnabled?: boolean;
   paddleSettings?: { shape: 'barre' | 'palette'; target: [number, number, number]; angle: number };
   gust?: WindGust;
+  /** Editor angles in degrees, used when the steady wind is zero. */
+  windOrientation?: WindOrientation;
   domainScale?: number;
   domainSteps?: DomainSteps;
 }
@@ -177,7 +184,7 @@ function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, abse
  */
 export function validateSceneDocument(value: unknown): SceneDocument {
   const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
-  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust', 'toolRadii', 'carriedPilot', 'paddleSettings', 'shortcutsEnabled', 'selectedTool', 'paddleEquipped'], keys);
+  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust', 'windOrientation', 'toolRadii', 'carriedPilot', 'paddleSettings', 'shortcutsEnabled', 'selectedTool', 'paddleEquipped'], keys);
   if (source.version !== SCENE_DOCUMENT_VERSION) fail('version', 'version inconnue ; version 1 attendue.');
   if (typeof source.preset !== 'string' || !PRESETS.some((preset) => preset.id === source.preset)) fail('preset', 'recette inconnue.');
   if (!GRID_TIERS.includes(source.tier as GridTier)) fail('tier', 'qualité inconnue ; S, M, L ou XL attendu.');
@@ -237,6 +244,15 @@ export function validateSceneDocument(value: unknown): SceneDocument {
     if (peak.some(component => component !== 0)) gust = { frequency, peak, ...(spread ? { spread } : {}), ...(variation ? { variation } : {}),
       ...(durationVariation ? { durationVariation } : {}), ...(gapVariation ? { gapVariation } : {}) };
   }
+  let windOrientation: WindOrientation | undefined;
+  if ('windOrientation' in source) {
+    const keys = ['bearing', 'elevation'];
+    const data = record(source.windOrientation, 'windOrientation', keys, keys);
+    windOrientation = {
+      bearing: number(data.bearing, n(0, 360), 'windOrientation.bearing'),
+      elevation: number(data.elevation, n(-90, 90), 'windOrientation.elevation'),
+    };
+  }
   let steps = DEFAULT_DOMAIN_STEPS;
   if ('domainSteps' in source) {
     try { steps = validateDomainSteps(source.domainSteps); }
@@ -267,6 +283,7 @@ export function validateSceneDocument(value: unknown): SceneDocument {
     camera: { position, target, fov }, tier: source.tier as GridTier,
     ...tools,
     ...(gust ? { gust } : {}),
+    ...(windOrientation ? { windOrientation } : {}),
     ...(steps.some(step => step !== 0) ? { domainSteps: steps } : {}),
     ...(scale === 1 ? {} : { domainScale: scale }),
   };

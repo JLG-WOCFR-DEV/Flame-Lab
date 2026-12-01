@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, detailOctave2Coordinate } from '../src/core/render/flameShading.ts';
 import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData, createNoiseVolumeData, latticeFade, latticeLookup, sampleNoiseLattices, sampleNoiseTexture } from '../src/core/noise.ts';
-import { EQUIVALENCE, compareImages, differenceImage, equivalenceVerdict } from './refonte/c127-image-diff.mjs';
+import { EQUIVALENCE, campaignVerdict, captureKey, compareImages, differenceImage, equivalenceVerdict } from './refonte/c127-image-diff.mjs';
+import { imageSpecNames, specs as lookSpecs } from './refonte/c127-look-specs.mjs';
 import { judgeDetailNoise, legacyNoiseLattices, mirrorReadback, sweepCoordinates } from './refonte/c127-detail-noise-verdict.mjs';
 import { CORRUPTIONS as DETAIL_NOISE_CORRUPTIONS } from './refonte/c127-detail-noise-parity.mjs';
 import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
@@ -1773,6 +1774,13 @@ test('C127: the fade and the lookup of the lattice kernel', () => {
   assert.ok(displacement <= (1 + DETAIL_OCTAVE2_WEIGHT) / 255 + 1e-9, `displacement: ${displacement * 255}/255 of a cell at amplitude 1`);
 });
 
+const c127Solver = () => ({ grid: { dims: [16, 32, 16], cellSize: 0.1 },
+  bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+  scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+  uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } });
+const c127Volume = () => new FlameVolumeRenderer({ renderer: { compute: () => {} }, solver: c127Solver(), scene: new THREE.Scene(),
+  camera: new THREE.PerspectiveCamera(40, 1280 / 900, 0.01, 100) });
+
 test('C127: in single precision the lattice kernel keeps the volume\'s half texel at any coordinate', () => {
   const volume = createNoiseVolumeData(), lattices = createNoiseLatticeData(), f = Math.fround;
   // The lookup, step by step in single precision: into the period first, the half texel after, wrapped again.
@@ -1832,13 +1840,6 @@ test('C127: the verdict of the GPU check of the detail noise', () => {
   const reported = judgeDetailNoise(drifting);
   assert.equal(reported.ok, true); assert.ok(reported.bands.at(-1).volumeVsMirror > 20);
 });
-
-const c127Solver = () => ({ grid: { dims: [16, 32, 16], cellSize: 0.1 },
-  bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
-  scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
-  uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } });
-const c127Volume = () => new FlameVolumeRenderer({ renderer: { compute: () => {} }, solver: c127Solver(), scene: new THREE.Scene(),
-  camera: new THREE.PerspectiveCamera(40, 1280 / 900, 0.01, 100) });
 
 test('C127: a profile that reads the volume allocates nothing; the lattices and their material live with the request', () => {
   const volume = c127Volume();
@@ -1945,25 +1946,44 @@ test('C127: image differences and the equivalence verdict', () => {
   assert.equal(differenceImage(a, b, 32).data[12], 255, 'clamped');
 
   // The verdict, on the shape of the tool's rows. Reference numbers: the close-up of the Brasier in Ultra.
-  const capture = (id, profile, candidate, { repeat = { max: 0, identical: true, litMean: 0, over2: 0 }, without = { litMean: 0.6153, max: 53, over2: 77461 } } = {}) => [
-    { id, time: 8, profile, against: 'volume-bis', ...repeat },
-    { id, time: 8, profile, against: 'treillis', ...candidate },
-    { id, time: 8, profile, against: '1oct', ...without },
+  const row = (id, profile, against, values, detailNoise, detailOctaves) => ({ id, time: 8, profile, against, ...values, detailNoise, detailOctaves });
+  const capture = (id, profile, candidate, { repeat = { max: 0, identical: true, litMean: 0, over2: 0 }, without = { litMean: 0.6153, max: 53, over2: 77461 },
+    candidateNoise = ['volume', 'lattice'], candidateOctaves = [2, 2] } = {}) => [
+    row(id, profile, 'volume-bis', repeat, ['volume', 'volume'], [2, 2]),
+    row(id, profile, 'treillis', candidate, candidateNoise, candidateOctaves),
+    row(id, profile, '1oct', without, ['volume', 'volume'], [2, 1]),
   ];
   const delivered = { litMean: 0.0254, max: 3, over2: 1 };
   const good = [...capture('bois', 'ultra', { litMean: 0.0201, max: 2, over2: 0 }), ...capture('brasier', 'ultra', delivered)];
-  assert.deepEqual(equivalenceVerdict(good), { ok: true, captures: 2, failures: [] });
-  assert.equal(equivalenceVerdict(good, { expected: 2 }).ok, true);
-  const refused = (rows, pattern, options) => {
-    const verdict = equivalenceVerdict(rows, options);
+  const both = ['bois 8 s ultra', 'brasier 8 s ultra'];
+  assert.equal(captureKey({ id: 'bois', time: 8, profile: 'ultra' }), both[0]);
+  assert.deepEqual(equivalenceVerdict(good, { expected: both }), { ok: true, captures: 2, failures: [] });
+  const refused = (rows, pattern, expected = [...new Set((rows ?? []).map(captureKey))]) => {
+    const verdict = equivalenceVerdict(rows, { expected });
     assert.equal(verdict.ok, false); assert.match(verdict.failures.join('\n'), pattern);
   };
+  // Review of C127: no verdict without the list of the captures expected, and none on a part of them.
+  assert.equal(equivalenceVerdict(good).ok, false); assert.match(equivalenceVerdict(good).failures.join(), /captures attendues absente/);
+  assert.equal(equivalenceVerdict(capture('bois', 'ultra', delivered)).ok, false, 'a single capture kept, nothing expected');
+  assert.equal(equivalenceVerdict(good, { expected: [] }).ok, false);
+  refused(capture('bois', 'ultra', delivered), /brasier 8 s ultra : capture attendue absente/, both);
+  refused(good, /brasier 8 s ultra : capture inattendue/, ['bois 8 s ultra']);
+  refused(good, /en double/, ['bois 8 s ultra', 'bois 8 s ultra', 'brasier 8 s ultra']);
+  refused([...good, ...capture('bois', 'ultra', delivered)], /en double/, both);
+  // Review of C127: a « candidate » that reads the volume again agrees to the bit; it is not the lattices.
+  refused(capture('bois', 'ultra', { litMean: 0, max: 0, over2: 0, identical: true }, { candidateNoise: ['volume', 'volume'] }), /« treillis » a lu \["volume","volume"\]/);
+  refused(capture('bois', 'ultra', delivered, { candidateNoise: null }), /« treillis » a lu null/);
+  refused(capture('bois', 'ultra', delivered, { candidateOctaves: [2, 1] }), /« treillis » a \[2,1\] octaves/);
+  refused(capture('bois', 'ultra', delivered).map((r) => r.against === '1oct' ? { ...r, detailOctaves: [2, 2] } : r), /« 1oct » a \[2,2\] octaves/);
+  refused(capture('bois', 'ultra', delivered).map((r) => r.against === 'volume-bis' ? { ...r, detailNoise: ['lattice', 'lattice'] } : r), /« volume-bis » a lu/);
+  refused(capture('bois', 'ultra', delivered).map((r) => ({ ...r, detailNoise: [r.detailNoise[0] === 'volume' ? 'lattice' : 'volume', r.detailNoise[1]] })), /a lu/);
   // What was measured for the kernels that were not kept (journal C127, « Pistes »): each is refused.
   refused(capture('brasier', 'ultra', { litMean: 0.0818, max: 10, over2: 544 }), /écart moyen|écart maximal/); // smooth quintic
   refused(capture('brasier', 'ultra', { litMean: 0.1907, max: 22, over2: 7113 }), /fois plus proche/); // linear 16³ copy
   refused(capture('brasier', 'ultra', { litMean: 0.5663, max: 52, over2: 66678 }), /fois plus proche/); // every other step
-  // The image without the second octave passed off as the candidate.
+  // The image without the second octave passed off as the candidate; the kernel first delivered an hour later (Torche, 30/255).
   refused(capture('brasier', 'ultra', { litMean: 0.6153, max: 53, over2: 77461 }), /fois plus proche/);
+  refused(capture('torche', 'detaille', { litMean: 0.03, max: 30, over2: 737 }), /écart maximal|canaux au-delà/);
   // Each bound alone.
   refused(capture('bois', 'ultra', { ...delivered, max: EQUIVALENCE.max + 1 }), /écart maximal/);
   refused(capture('bois', 'ultra', { ...delivered, over2: EQUIVALENCE.over2 + 1 }), /canaux au-delà/);
@@ -1973,30 +1993,60 @@ test('C127: image differences and the equivalence verdict', () => {
   refused(capture('bois', 'ultra', delivered, { repeat: { max: 1, identical: false, litMean: 0.001, over2: 0 } }), /ne se répète pas/);
   refused(capture('bois', 'ultra', delivered, { repeat: { max: 0, identical: false, litMean: 0, over2: 0 } }), /ne se répète pas/);
   refused(capture('bois', 'ultra', { litMean: 0.0001, max: 1, over2: 0 }, { without: { litMean: 0.01, max: 2, over2: 0 } }), /ne se voit pas/);
-  for (const missing of ['volume-bis', 'treillis', '1oct']) refused(good.filter((row) => !(row.id === 'bois' && row.against === missing)), /comparaison incomplète/);
+  for (const missing of ['volume-bis', 'treillis', '1oct']) refused(good.filter((r) => !(r.id === 'bois' && r.against === missing)), /comparaison incomplète/, both);
   refused(capture('bois', 'ultra', { litMean: NaN, max: 3, over2: 1 }), /non finie/);
-  refused([], /aucune capture/); refused(undefined, /aucune capture/);
-  refused(good, /2 captures comparées au lieu de 3/, { expected: 3 });
+  refused([], /aucune capture/, both); refused(undefined, /aucune capture/, both);
   // One bad capture among good ones is enough.
   refused([...good, ...capture('bois', 'detaille', { litMean: 0.2, max: 30, over2: 9000 })], /bois 8 s detaille/);
+
+  // The campaign: every specification, each with its verdict.
+  const ok = { ok: true, captures: 2, failures: [] };
+  assert.deepEqual(campaignVerdict({ a: ok, b: { ...ok, captures: 4 } }, ['a', 'b']), { ok: true, specifications: 2, captures: 6, failures: [] });
+  const campaignRefused = (perSpec, names, pattern) => { const v = campaignVerdict(perSpec, names); assert.equal(v.ok, false); assert.match(v.failures.join('\n'), pattern); };
+  campaignRefused({ a: ok }, ['a', 'b'], /b : captures absentes/);
+  campaignRefused({ a: ok, b: null }, ['a', 'b'], /b : captures absentes/);
+  campaignRefused({ a: ok, b: { ok: false, captures: 1, failures: ['x 8 s ultra : écart maximal 30/255 > 6'] } }, ['a', 'b'], /b : x 8 s ultra : écart maximal/);
+  campaignRefused({ a: ok, b: { captures: 1 } }, ['a', 'b'], /b : verdict absent/);
+  campaignRefused({ a: ok, c: ok }, ['a'], /c : spécification inattendue/);
+  campaignRefused({ a: ok }, [], /spécifications attendues absente/); campaignRefused({ a: ok }, undefined, /spécifications attendues absente/);
+  // The lot's own campaign: the four views of the first delivery and the three long-session ones.
+  assert.deepEqual(imageSpecNames().sort(), ['gros-plan-bois', 'gros-plan-brasier', 'phase-bois', 'phase-brasier', 'temps-long-bois', 'temps-long-brasier', 'temps-long-torche']);
+  for (const name of ['temps-long-bois', 'temps-long-brasier', 'temps-long-torche']) assert.ok(lookSpecs()[name].renderTimeOffset >= 3700, name);
 });
 
 test('C127: the fingerprints of a recipes check against those of another', () => {
   const frames = (hashes) => hashes.map((sha256, i) => ({ time: i + 1, sha256 }));
   const reference = { bois: { frames: frames(['a', 'b', 'c']).map((f) => ({ time: f.time, image: { sha256: f.sha256 } })) },
     fumee: { frames: [{ time: 1, image: { sha256: 'x' } }] } };
+  const ids = ['bois', 'fumee'];
   const same = [{ id: 'bois', round: 1, frames: frames(['a', 'b', 'c']) }, { id: 'fumee', round: 1, frames: frames(['x']) }];
-  assert.deepEqual(compareFingerprints(same, reference).totals, { references: 4, identical: 4, different: 0, missing: 0, unreferenced: 0 });
-  assert.equal(compareFingerprints(same, reference).ok, true);
+  const identical = compareFingerprints(same, reference, { expectedIds: ids });
+  assert.deepEqual(identical.totals, { references: 4, identical: 4, different: 0, missing: 0, unreferenced: 0 });
+  assert.deepEqual([identical.ok, identical.recipes, identical.failures], [true, 2, []]);
   // An image without a reference (the instant 0 s of a check) is counted apart and refuses nothing.
   const extra = [{ id: 'bois', round: 1, frames: [{ time: 0, sha256: 'z' }, ...frames(['a', 'b', 'c'])] }, same[1]];
-  assert.deepEqual([compareFingerprints(extra, reference).ok, compareFingerprints(extra, reference).totals.unreferenced], [true, 1]);
-  // One byte of one image, an image not captured, a recipe without reference, nothing captured: refused.
-  const changed = compareFingerprints([{ id: 'bois', round: 1, frames: frames(['a', 'B', 'c']) }, same[1]], reference);
+  assert.deepEqual([compareFingerprints(extra, reference, { expectedIds: ids }).ok, compareFingerprints(extra, reference, { expectedIds: ids }).totals.unreferenced], [true, 1]);
+  const refused = (runs, pattern, options = { expectedIds: ids }) => { const v = compareFingerprints(runs, reference, options); assert.equal(v.ok, false); assert.match(v.failures.join('\n'), pattern); };
+  // Review of C127: one recipe of the six, all its images identical, is not the control.
+  refused([same[0]], /fumee : 0 capture/);
+  assert.equal(compareFingerprints(same, reference).ok, false); assert.match(compareFingerprints([same[0]], reference).failures.join(), /recettes attendues absente/);
+  refused([...same, same[0]], /bois : 2 capture/);
+  refused([...same, { id: 'torche', round: 1, frames: frames(['a']) }], /torche : recette inattendue/);
+  refused(same, /torche : 0 capture/, { expectedIds: [...ids, 'torche'] });
+  // A recipe captured but without any reference image (a control compared with one that lacks it).
+  const lacking = compareFingerprints(same, { bois: reference.bois, fumee: { frames: [] } }, { expectedIds: ids });
+  assert.equal(lacking.ok, false); assert.match(lacking.failures.join(), /fumee : aucune image de référence/);
+  assert.equal(compareFingerprints(same, { bois: reference.bois }, { expectedIds: ids }).ok, false);
+  // One byte of one image, an image not captured, nothing captured.
+  const changed = compareFingerprints([{ id: 'bois', round: 1, frames: frames(['a', 'B', 'c']) }, same[1]], reference, { expectedIds: ids });
   assert.deepEqual([changed.ok, changed.totals.different, changed.rows[0].different], [false, 1, 1]);
-  assert.deepEqual([compareFingerprints([{ id: 'bois', round: 1, frames: frames(['a', 'b']) }], reference).ok, compareFingerprints([{ id: 'bois', round: 1, frames: frames(['a', 'b']) }], reference).totals.missing], [false, 1]);
-  assert.equal(compareFingerprints([{ id: 'torche', round: 1, frames: frames(['a']) }], reference).ok, false);
-  assert.equal(compareFingerprints([], reference).ok, false);
+  refused([{ id: 'bois', round: 1, frames: frames(['a', 'b']) }, same[1]], /non capturée/);
+  refused([], /0 capture/); refused(undefined, /0 capture/);
+  // A control that is incomplete, or whose sources moved, on either side.
+  refused(same, /contrôle incomplet/, { expectedIds: ids, complete: false });
+  refused(same, /sources modifiées pendant le contrôle/, { expectedIds: ids, sourceUnchanged: false });
+  refused(same, /comparaison incomplet/, { expectedIds: ids, against: { complete: false, sourceUnchanged: true } });
+  refused(same, /contrôle de comparaison/, { expectedIds: ids, against: { complete: true, sourceUnchanged: undefined } });
 });
 
 test('C127: the march that reads the volume is compared byte for byte with another checkout\'s', () => {

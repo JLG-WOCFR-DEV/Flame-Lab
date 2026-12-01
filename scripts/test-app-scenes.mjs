@@ -12,7 +12,8 @@ import { createSceneSession } from '../src/app/scenes/session.ts';
 import { applyStudioScene } from '../src/app/studioProfiles.ts';
 import { createCoreHost } from '../src/app/coreHost.ts';
 import { readStudioScene } from '../src/app/sceneState.ts';
-import { createSceneSaves } from '../src/app/sceneSaves.ts';
+import { createSceneSaves, sceneSlotKey, slotRevision } from '../src/app/sceneSaves.ts';
+import { createSceneHistory } from '../src/app/sceneHistory.ts';
 import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
 import { getPreset, PRESETS, presetSupportsPaddle } from '../src/core/presets.ts';
 import { voxelizeObstacles } from '../src/core/obstacles/voxelize.ts';
@@ -142,6 +143,8 @@ if (process.argv.includes('--browser')) {
         DEFAULT_DOMAIN_STEPS,
         applyStudioScene, createSceneDocument, studioSceneEditState, studioSceneUrl, getPreset, presetSupportsPaddle,
         saves: createSceneSaves(storage),
+        // C123: leaving a decor only refocuses the undo history.
+        settingsHistory: createSceneHistory(), sceneSlotKey, slotRevision, setHistoryNotice() {},
         simplePreviewRef: { current: null },
         validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
         serializeSceneDocument: (document) => serializeSceneDocument(structuredClone(document)),

@@ -105,6 +105,11 @@ button[aria-pressed="true"], button.extra-selected { color: var(--accent); backg
 .export-items button { width: 100%; }
 .action-bar { display: flex; border-radius: 8px; padding: 3px; }
 .action-bar button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; min-height: 44px; padding: 0 10px; border-radius: 5px; font-size: 11px; }
+/* C123: compact undo/redo, still 44 px targets; aria-disabled keeps them focusable. */
+.scene-actions .action-bar > .history-button { flex: none; min-width: 40px; padding: 0 8px; }
+.scene-actions .action-bar > .history-button[aria-disabled="true"] { opacity: .45; cursor: default; }
+/* Icon-only: keep the icon where narrow bars hide the others (sheet.css). */
+.scene-actions .action-bar > .history-button svg { display: block; }
 .clip-button::before { content: ''; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; }
 .clip-button[aria-pressed="true"]::before { border-radius: 1px; background: currentColor; }
 .action-notice { margin: 8px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }

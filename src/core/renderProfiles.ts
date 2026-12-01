@@ -53,7 +53,10 @@ export interface RenderProfileSpec {
   readonly decorLightStride: number;
   /**
    * C126: multiplier of the recipe's heat haze gain. 0 keeps the composition
-   * of before: no deviation pass, no displaced lookup.
+   * of before: no deviation pass, no displaced lookup. Not a step of the quality
+   * governor: it costs 0.1 to 0.3 ms per frame, and on a machine where the
+   * governor holds a scene below its ceiling for good (the Brasier on the
+   * reference Mac) a step taken before the resolution would remove it for good.
    */
   readonly heatHaze: number;
   /** Enable bounded MacCormack scalar correction. */

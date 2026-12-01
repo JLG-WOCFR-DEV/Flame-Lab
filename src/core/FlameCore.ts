@@ -40,7 +40,7 @@ import {
   carriedAim, carriedNozzle, createCarriedSession, createFirstPersonSpace, eyeClearance, moveEye, viewBasis,
   createToolSession, type CarriedInput, type CarriedSession, type FirstPersonSpace, type ToolSession, type ToolSessionInput,
 } from './tools.ts';
-import { BRASIER_60_POLICY, createQualityState, qualityDegraded, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityBounds, type QualityState } from './quality.ts';
+import { BRASIER_60_POLICY, createQualityState, rearmQualityRetries, resetQualityTiming, updateQuality, withOctaveCeiling, type QualityBounds, type QualityState } from './quality.ts';
 import { RENDER_PROFILES, isRenderProfileId, resolveProfileRenderPatch, type RenderProfileId } from './renderProfiles.ts';
 import { fitBoxView, type ExportView } from './persistence/sheetFraming.ts';
 
@@ -497,6 +497,7 @@ export class FlameCore implements FlameEngine {
     this.volume.setBloomScale(spec.bloomScale);
     this.volume.setParams(patch);
     this.applyFireLightModel();
+    this.applyHeatHaze();
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps,
       renderScale: this.volume.params.renderScale,
@@ -595,16 +596,13 @@ export class FlameCore implements FlameEngine {
    * C126: gain = recipe × profile (Détaillé and Ultra; 0 elsewhere, which keeps
    * the composition of before). A forced 'on' gives the profiles without haze
    * the factor 1. Reduced motion draws none: the haze is nothing but motion.
-   * While the governor holds anything under its ceiling the haze is suspended:
-   * it is the first thing given up, before any pixel (quality.ts, qualityDegraded).
    */
   private applyHeatHaze(): void {
-    // (Guarded: CPU harnesses build a core without the constructor, or with a bare volume.)
-    if (!this.volume?.setHeatHaze) return;
+    // (Guarded: CPU harnesses build a core without the constructor, so without a profile.)
     const spec = RENDER_PROFILES[this.renderProfileId ?? 'balanced'];
     const recipe = this.preset.heatHaze ?? DEFAULT_HEAT_HAZE;
     const profile = this.heatHazeOverride === 'off' ? 0 : this.heatHazeOverride === 'on' ? Math.max(spec.heatHaze, 1) : spec.heatHaze;
-    this.volume.setHeatHaze(this.hazeStill ? 0 : recipe * profile, qualityDegraded(this.qualityState));
+    this.volume.setHeatHaze?.(this.hazeStill ? 0 : recipe * profile);
   }
 
   /** Rebuild the solver for another recipe (domain size changes). */
@@ -1050,6 +1048,7 @@ export class FlameCore implements FlameEngine {
       this.volume.setParams(resolveProfileRenderPatch(this.renderProfileId, baseRender, preset.id));
     }
     this.applyFireLightModel();
+    this.applyHeatHaze();
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,
@@ -1353,8 +1352,6 @@ export class FlameCore implements FlameEngine {
       || previousQuality.renderScale !== this.qualityState.renderScale
       || previousQuality.pressureCycles !== this.qualityState.pressureCycles
       || previousQuality.detailOctaves !== this.qualityState.detailOctaves) this.applyQuality();
-    // C126: the sub-steps are the governor's first step and change no render setting: the haze follows them here.
-    else if (qualityDegraded(previousQuality) !== qualityDegraded(this.qualityState)) this.applyHeatHaze();
     // A paused frame still renders and feeds the governor, but accumulates
     // no simulation debt and never advances the solver or tool session.
     this.accumulator = this.paused ? 0 : this.accumulator + interval;
@@ -1400,8 +1397,6 @@ export class FlameCore implements FlameEngine {
     // C83: detailOctaves is governed too (Ultra drops its second octave before any pixel).
     this.volume.setParams({ raySteps, renderScale, detailOctaves });
     this.solver.pressureCycles = pressureCycles;
-    // C126: the haze is drawn only while nothing is degraded (also after a new recipe, profile or ceiling).
-    this.applyHeatHaze();
   }
 
   private renderVolume(): void {

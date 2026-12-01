@@ -1228,20 +1228,12 @@ test('C126 the renderer builds the haze on first use, swaps one output node, and
   const hazed = volume.pipeline.outputNode; volume.pipeline.needsUpdate = false;
   volume.setHeatHaze(3);
   assert.equal(volume.pipeline.outputNode, hazed); assert.equal(volume.pipeline.needsUpdate, false); assert.equal(volume.heatHazeField, haze);
-  // Suspended (the governor has degraded something): the same graph, gain 0, the pass draws nothing; no shader is rebuilt.
-  volume.pipeline.needsUpdate = false;
-  volume.setHeatHaze(3, true);
-  assert.deepEqual([volume.pipeline.outputNode === hazed, volume.pipeline.needsUpdate, volume.heatHazeGain, haze.drawn, mesh.visible], [true, false, 0, false, false]);
-  volume.setHeatHaze(3, false);
-  assert.deepEqual([volume.pipeline.outputNode === hazed, volume.pipeline.needsUpdate, volume.heatHazeGain, haze.drawn], [true, false, 3, true]);
   // Back to 0: the very output node of before, so the image of before and no deviation pass in the graph.
   volume.setHeatHaze(0);
   assert.equal(volume.pipeline.outputNode, plain); assert.equal(volume.pipeline.needsUpdate, true); assert.equal(volume.heatHazeGain, 0);
-  // Suspended at gain 0 stays the plain output; on again, the pass built the first time is reused.
-  volume.pipeline.needsUpdate = false; volume.setHeatHaze(0, true);
-  assert.deepEqual([volume.pipeline.outputNode === plain, volume.pipeline.needsUpdate, haze.drawn], [true, false, false]);
+  // On again: the pass built the first time is reused.
   volume.setHeatHaze(1);
-  assert.equal(volume.pipeline.outputNode, hazed); assert.equal(volume.heatHazeField, haze); assert.equal(haze.drawn, true);
+  assert.equal(volume.pipeline.outputNode, hazed); assert.equal(volume.heatHazeField, haze);
   // Lifecycle: disposed with the renderer, once; nothing is built afterwards.
   const disposed = [];
   mesh.geometry.addEventListener('dispose', () => disposed.push('geometry'));

@@ -371,8 +371,8 @@ export class ApproxFlameEngine implements FlameEngine {
     if (playback === this.playback) return;
     this.playback = playback;
     if (playback) {
+      // A tool the user still holds keeps its input and starts again after the show.
       this.toolSession = createToolSession();
-      if (this.toolInput?.active) this.toolInput = { ...this.toolInput, active: false };
     }
     if (this.sessionBrushes.length === 0) return;
     const previous = this.sessionBrushes;

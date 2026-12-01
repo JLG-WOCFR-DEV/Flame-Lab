@@ -758,9 +758,9 @@ export class FlameCore implements FlameEngine {
     if (playback === this.playback) return;
     this.playback = playback;
     if (playback) {
-      // Discard any manual release tail or one-shot still buffered at takeover.
+      // Discard any manual release tail or one-shot still buffered at takeover. A tool the
+      // user still holds keeps its input: it starts again, as a new press, after the show.
       this.toolSession = createToolSession();
-      if (this.toolInput?.active) this.toolInput = { ...this.toolInput, active: false };
     }
     if (this.sessionBrushes.length === 0) return;
     const previous = this.sessionBrushes;

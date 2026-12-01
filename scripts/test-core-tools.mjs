@@ -678,4 +678,18 @@ for (const engine of ['tsl', 'approx']) {
       assert.equal(core.toolRadiusScales.souffle, 1.5);
     }
   });
+
+  test(`C124 ${engine}: un souffle encore tenu au lancement reprend après le spectacle`, async () => {
+    const { core, aim, step, play } = await spectacleHarness(engine);
+    core.setToolInput(aim('souffle', true));
+    step();
+    assert.ok(core.toolBrushes.some(({ id }) => id === 'outil-souffle'));
+    play(null, 3 * dt);
+    step();
+    assert.ok(!core.toolBrushes.some(({ id }) => id === 'outil-souffle'), 'the show owns the tools while it plays');
+    for (let i = 0; i < 4; i++) step();
+    assert.equal(core.playback, null);
+    assert.equal(core.toolInput.active, true, 'the held input is kept');
+    assert.ok(core.toolBrushes.some(({ id }) => id === 'outil-souffle'), 'the held breath resumes');
+  });
 }

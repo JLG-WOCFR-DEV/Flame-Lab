@@ -51,6 +51,14 @@ export interface RenderProfileSpec {
   readonly decorLight: number;
   /** C125: frames between two refreshes of the decor light field (1 = every frame). */
   readonly decorLightStride: number;
+  /**
+   * C126: multiplier of the recipe's heat haze gain. 0 keeps the composition
+   * of before: no deviation pass, no displaced lookup. Not a step of the quality
+   * governor: it costs 0.1 to 0.3 ms per frame, and on a machine where the
+   * governor holds a scene below its ceiling for good (the Brasier on the
+   * reference Mac) a step taken before the resolution would remove it for good.
+   */
+  readonly heatHaze: number;
   /** Enable bounded MacCormack scalar correction. */
   readonly maccormack: boolean;
   /** Pressure V-cycles per step. */
@@ -79,6 +87,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     floorShadow: 0,
     decorLight: 0,
     decorLightStride: 1,
+    heatHaze: 0,
     maccormack: false,
     pressureCycles: 1,
   }),
@@ -103,6 +112,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     floorShadow: 0,
     decorLight: 0,
     decorLightStride: 1,
+    heatHaze: 0,
     maccormack: false,
     pressureCycles: 1,
   }),
@@ -128,6 +138,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     decorLight: 1,
     // C125: the light on the decor follows a flicker of a few hertz: refreshed every other frame here.
     decorLightStride: 2,
+    heatHaze: 0,
     maccormack: true,
     pressureCycles: 1,
   }),
@@ -154,6 +165,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     floorShadow: 0.5,
     decorLight: 1,
     decorLightStride: 1,
+    heatHaze: 1,
     maccormack: true,
     pressureCycles: 1,
   }),
@@ -182,6 +194,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     floorShadow: 0.75,
     decorLight: 1,
     decorLightStride: 1,
+    heatHaze: 1,
     maccormack: true,
     pressureCycles: 2,
   }),

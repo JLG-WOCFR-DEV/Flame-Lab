@@ -39,11 +39,11 @@ function sceneUrl(value: string): URL {
 }
 
 /** Query keys that only compare renderings in this tab; a shared link never carries them. */
-const LOCAL_QUERY_KEYS = ['fireLight'];
+const LOCAL_QUERY_KEYS = ['fireLight', 'heatHaze'];
 
 /**
  * Keeps path and existing query untouched, except the comparison-only keys of this
- * tab (C125 `?fireLight=`); the scene lives ONLY in the hash.
+ * tab (C125 `?fireLight=`, C126 `?heatHaze=`); the scene lives ONLY in the hash.
  */
 export function createShareUrl(document: unknown, baseUrl: string = globalThis.location.href): string {
   const hash = encodeSceneHash(document);
@@ -54,7 +54,8 @@ export function createShareUrl(document: unknown, baseUrl: string = globalThis.l
     try { key = decodeURIComponent(key.replace(/\+/g, ' ')); } catch { /* an undecodable key is not ours */ }
     return !LOCAL_QUERY_KEYS.includes(key);
   });
-  if (kept.length !== url.search.slice(1).split('&').length) url.search = kept.join('&');
+  // The setter swallows one leading `?`: prefix it, or a kept key that starts with a literal `?` loses it.
+  if (kept.length !== url.search.slice(1).split('&').length) url.search = kept.length ? `?${kept.join('&')}` : '';
   url.hash = hash;
   return url.href;
 }

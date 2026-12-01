@@ -2,6 +2,7 @@
 // Run: node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs
 import assert from 'node:assert/strict';
 import { decorVisibility } from '../src/core/render/decorLight.ts';
+import { HAZE_STEPS, hazeGridSampler, hazeIndex, hazeMarch } from '../src/core/render/heatHaze.ts';
 import { conductBarCell, stepMetalHeat } from '../src/core/render/heatedMetal.ts';
 {
   let heat = 0;
@@ -1120,6 +1121,57 @@ for (const [label, dims, flags, solid] of [
   assert.equal(decorVisibility((x, y, z) => (x === 2 && y === 3 && z === 2 ? 1 : 0), [2.5, 3.5, 2.5], [6.5, 3.5, 2.5], dims, block), 0);
   // A light outside the grid is clamped to it; the walk ends, whatever the direction.
   assert.equal(decorVisibility(() => 0, [0.5, 0.5, 0.5], [-3, 40, 20], dims, block), 1);
+}
+
+// C126: the heat haze reads the simulated heat, cell by cell. Its mirror on a heat grid cooled by
+// the combustion mirror: the deviation is where the warm air is, follows it, and dies with it.
+{
+  const dims = [32, 64, 32], cellSize = 1 / 32;
+  // A plume on a grid: a hot core over the hearth, widening and cooling with height.
+  const plume = (lean) => {
+    const grid = new Float32Array(dims[0] * dims[1] * dims[2]);
+    for (let z = 0; z < dims[2]; z += 1) for (let y = 0; y < dims[1]; y += 1) for (let x = 0; x < dims[0]; x += 1) {
+      const height = (y + 0.5) / dims[1], width = 2.5 + 4 * height;
+      const dx = x + 0.5 - dims[0] / 2 - lean * (y + 0.5), dz = z + 0.5 - dims[2] / 2;
+      grid[(z * dims[1] + y) * dims[0] + x] = 1.6 * (1 - 0.7 * height) * Math.exp(-(dx * dx + dz * dz) / (2 * width * width));
+    }
+    return grid;
+  };
+  const sampler = (grid) => hazeGridSampler((x, y, z) => grid[(z * dims[1] + y) * dims[0] + x], dims);
+  const ray = (x, y) => ({ origin: [x, y, 4], direction: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], forward: [0, 0, -1],
+    boxMin: [-0.5, 0, -0.5], boxSize: [1, 2, 1], cellSize, sceneT: 100 });
+  const row = (grid, y) => Array.from({ length: 39 }, (_, i) => hazeMarch(sampler(grid), ray(-0.475 + i * 0.025, y)));
+  const strength = (samples) => samples.reduce((sum, s) => sum + Math.hypot(...s.deviation), 0);
+  const centre = (samples) => samples.reduce((sum, s, i) => sum + Math.hypot(...s.deviation) * (-0.475 + i * 0.025), 0) / strength(samples);
+  const calm = plume(0);
+  // The grid sampler reads cell centres exactly and stays inside the faces.
+  assert.equal(sampler(calm)([0.5 / 32 + 15 / 32, 0.5 / 64 + 20 / 64, 0.5 / 32 + 15 / 32]), calm[(15 * 64 + 20) * 32 + 15]);
+  assert.equal(sampler(calm)([-1, 2, 0.5]), sampler(calm)([0, 1, 0.5]));
+  // Finite everywhere, antisymmetric about the plume axis, quiet in the cold air at the sides.
+  const low = row(calm, 0.6);
+  for (const s of low) assert.ok(Number.isFinite(s.deviation[0]) && Number.isFinite(s.deviation[1]) && Number.isFinite(s.depthMoment) && s.weight >= 0);
+  for (let i = 0; i < 19; i += 1) assert.ok(Math.abs(low[i].deviation[0] + low[38 - i].deviation[0]) < 1e-6);
+  assert.ok(low[10].deviation[0] > 0.3 && Math.abs(low[0].deviation[0]) < 0.05 * low[10].deviation[0]);
+  assert.ok(Math.abs(centre(low)) < 1e-6);
+  // The mean depth of the haze is the plume's: the middle of the box, 4 m from the eye.
+  assert.ok(Math.abs(low[10].depthMoment / low[10].weight - 4) < 0.02);
+  // A plume laid over by the wind takes the deviation with it: its axis, where the deviation changes
+  // sign, moves by 0.1 cell per cell of height (0.12 m at y = 1.2 m; rays every 2.5 cm).
+  const axis = (samples) => -0.475 + 0.025 * samples.findIndex((s, i) => i > 0 && s.deviation[0] < 0 && samples[i - 1].deviation[0] > 0);
+  assert.ok(Math.abs(axis(row(calm, 1.2)) - 0.0125) <= 0.0125 + 1e-9);
+  assert.ok(Math.abs(axis(row(plume(0.1), 1.2)) - 0.12) <= 0.025);
+  assert.ok(centre(row(plume(0.1), 1.2)) > 0.05);
+  // Cooling (combustion mirror, no source): the deviation falls with the heat that is left, to nothing.
+  let grid = calm, previous = strength(row(grid, 0.6));
+  for (let pass = 0; pass < 3; pass += 1) {
+    grid = grid.map((heat) => { let h = heat; for (let step = 0; step < 30; step += 1) h = radiativeCool(h, DEFAULT_COMBUSTION.radiativeCooling, 1 / 60) * Math.exp(-DEFAULT_COMBUSTION.linearCooling / 60); return h; });
+    const now = strength(row(grid, 0.6));
+    assert.ok(now < previous * 0.9, `cooling pass ${pass}: ${previous} → ${now}`);
+    previous = now;
+  }
+  assert.equal(strength(row(new Float32Array(grid.length), 0.6)), 0);
+  // The warm air above the flame still bends light when it no longer glows: half the contrast is reached at +293 K.
+  assert.ok(hazeIndex(0.293) === 0.5 && DEFAULT_RENDER.heatFloor > 0.293 && HAZE_STEPS >= 16);
 }
 
 console.log('core-sim: OK');

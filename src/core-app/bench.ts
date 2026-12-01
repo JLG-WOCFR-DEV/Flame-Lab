@@ -4,7 +4,7 @@
  * src/app (Codex lot). Query: ?preset=bougie&tier=L
  */
 import type { FlameEngine } from '../core/engine/FlameEngine.ts';
-import { ENGINE_PREFERENCE, requestedFireLight, selectEngine } from '../core/engine/select.ts';
+import { ENGINE_PREFERENCE, requestedFireLight, requestedHeatHaze, selectEngine } from '../core/engine/select.ts';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { GRID_TIERS, type GridTier } from '../core/sim/gridSpec.ts';
 import { TOOLS, type ToolId } from '../core/tools.ts';
@@ -41,6 +41,8 @@ export async function main(): Promise<void> {
       onDeviceLost: (message) => { status.textContent = `GPU perdu : ${message}`; status.hidden = false; },
       // C125: `?fireLight=point|field`, as in the studio.
       ...(requestedFireLight(location.search) ? { fireLight: requestedFireLight(location.search)! } : {}),
+      // C126: `?heatHaze=off|on`, likewise.
+      ...(requestedHeatHaze(location.search) ? { heatHaze: requestedHeatHaze(location.search)! } : {}),
     });
     activeCore = core;
     if (!core.engineId) {

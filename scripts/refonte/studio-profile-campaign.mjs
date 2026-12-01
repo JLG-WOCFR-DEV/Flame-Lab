@@ -8,6 +8,8 @@ import { chromium } from 'playwright';
 import { RENDER_PROFILE_IDS } from '../../src/core/renderProfiles.ts';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs';
+import { waitForCampaignLock } from './render-budget-analysis.mjs';
+import { tolerateLockProbes } from '../recipes/lock.mjs';
 
 // C125: FLAME_STUDIO_CASES=bois,brasier,piece picks the cases (piece: Bois in the room decor);
 // FLAME_FIRE_LIGHT=point forces the CPU point light of before (A/B of the decor light field).
@@ -24,7 +26,14 @@ assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535 && out, 'Usage
 await mkdir(out, { recursive: true });
 const report = { commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, cases, fireLight, heatHaze, runs: [] };
-const release = await acquireCampaignLock('Profils du studio');
+// C126: wait for the shared GPU lock within FLAME_LOCK_WAIT seconds (default: none, as before) instead of failing at once.
+tolerateLockProbes();
+const lockWaitS = Number(process.env.FLAME_LOCK_WAIT ?? 0);
+assert.ok(Number.isFinite(lockWaitS) && lockWaitS >= 0);
+const release = lockWaitS > 0
+  ? await waitForCampaignLock(() => acquireCampaignLock('Profils du studio'), { timeoutMs: lockWaitS * 1000,
+    ...(process.env.FLAME_LOCK_POLL_MS ? { pollMs: Number(process.env.FLAME_LOCK_POLL_MS) } : {}) })
+  : await acquireCampaignLock('Profils du studio');
 let browser;
 try {
   browser = await chromium.launch({ channel: 'chrome', headless: process.env.FLAME_HEADED !== '1', // C83: no window unless FLAME_HEADED=1 is asked

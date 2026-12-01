@@ -221,7 +221,7 @@ async function campaign(values) {
     try { release = await acquireCampaignLock('C126 distorsion de chaleur'); }
     catch (error) {
       if (!error.message.startsWith('Campagne GPU déjà active') || Date.now() > deadline) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 10000));
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }
   try {

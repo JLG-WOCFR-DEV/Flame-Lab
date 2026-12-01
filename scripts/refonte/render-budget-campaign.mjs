@@ -84,7 +84,9 @@ async function main() {
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   try {
     // One GPU campaign at a time on this machine: wait for the lock, within a bound, instead of measuring under contention.
-    release = await waitForCampaignLock(() => acquireCampaignLock('C83 budget de rendu'), { timeoutMs: lockWaitS * 1000, log: console.log });
+    release = await waitForCampaignLock(() => acquireCampaignLock('C83 budget de rendu'), { timeoutMs: lockWaitS * 1000, log: console.log,
+      // C126: a campaign that releases the lock between two recipes takes it back within a second.
+      ...(process.env.FLAME_LOCK_POLL_MS ? { pollMs: Number(process.env.FLAME_LOCK_POLL_MS) } : {}) });
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: [
       '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-webgpu-developer-features', '--window-position=0,0', '--window-size=1280,900',
     ] });

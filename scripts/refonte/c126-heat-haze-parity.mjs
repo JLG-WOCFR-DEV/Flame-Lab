@@ -150,7 +150,7 @@ async function main() {
   let release, browser;
   while (!release) {
     try { release = await acquireCampaignLock('C126 parité de la distorsion de chaleur'); }
-    catch (error) { if (!error.message.startsWith('Campagne GPU déjà active')) throw error; await new Promise((resolve) => setTimeout(resolve, 10000)); }
+    catch (error) { if (!error.message.startsWith('Campagne GPU déjà active')) throw error; await new Promise((resolve) => setTimeout(resolve, 500)); }
   }
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-size=1280,900'] });

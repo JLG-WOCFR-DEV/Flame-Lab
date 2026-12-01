@@ -26,6 +26,9 @@
  * so an overload that passes (another tab, a compilation) no longer costs it for good,
  * while a GPU that never holds it pays one short overload per doubling hold.
  * `withOctaveCeiling` changes the octave ceiling alone, keeping the governed values.
+ *
+ * C126: the heat haze is not a step. It is drawn only while every setting is at its ceiling
+ * (`qualityDegraded`), so the first degradation removes it and the last recovery restores it.
  */
 import { lowerGridTier, type GridTier } from './sim/gridSpec.ts';
 
@@ -162,6 +165,17 @@ function settingsOf(q: QualitySettings): QualitySettings {
 function sameSettings(a: QualitySettings, b: QualitySettings): boolean {
   return a.raySteps === b.raySteps && a.renderScale === b.renderScale && a.pressureCycles === b.pressureCycles
     && a.maxSubsteps === b.maxSubsteps && a.detailOctaves === b.detailOctaves;
+}
+
+/**
+ * C126: true while the governor holds any setting under its ceiling. The heat haze is drawn
+ * only at the ceiling: it leaves with the governor's first step (the sub-steps), so before any
+ * pixel or ray step is given up, and returns once everything is restored. Not a step of its
+ * own: its cost (0.1 to 0.2 ms, journal C126) buys no frame back, and a step delays the next
+ * one by the hold and the 1 Hz limit.
+ */
+export function qualityDegraded(state: Pick<QualityState, keyof QualitySettings | 'ceiling'>): boolean {
+  return !sameSettings(state, state.ceiling);
 }
 
 /**

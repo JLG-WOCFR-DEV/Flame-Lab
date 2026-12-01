@@ -5,7 +5,7 @@ import { FlameCore } from '../src/core/FlameCore.ts';
 import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
-import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
+import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, qualityDegraded, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { createToolSession } from '../src/core/tools.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
@@ -867,10 +867,13 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
 
 // C126: the heat haze is the recipe's gain in Détaillé and Ultra, nothing elsewhere; `off` is the rollback.
 {
-  const gains = [];
+  const gains = [], suspensions = [];
   const make = (preset, profile, extra = {}) => Object.assign(Object.create(FlameCore.prototype), {
     preset: typeof preset === 'string' ? getPreset(preset) : preset, renderProfileId: profile, heatHazeOverride: null, hazeStill: false,
-    volume: { setHeatHaze: (gain) => gains.push(gain), get heatHazeGain() { return gains.at(-1) ?? 0; } },
+    qualityState: createQualityState('M', { raySteps: 128, renderScale: 0.85 }),
+    volume: { setHeatHaze: (gain, suspended) => { gains.push(gain); suspensions.push(suspended); }, get heatHazeGain() { return gains.at(-1) ?? 0; },
+      params: {}, setParams() {} },
+    solver: { pressureCycles: 1 },
     running: true, paused: false, disposed: false, warming: false, exportRun: null, ...extra,
   });
   const applied = (core) => { core.applyHeatHaze(); return gains.pop(); };
@@ -903,5 +906,42 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   assert.equal(make('bois', 'ultra').heatHazeGain, 0);
   // A core built without its constructor and without a haze-capable volume (CPU harnesses): nothing to apply.
   Object.assign(Object.create(FlameCore.prototype), { preset: getPreset('bois'), volume: {} }).applyHeatHaze();
-  console.log('core-quality C126: OK (heat haze per profile and recipe, forced modes, reduced motion; CPU only)');
+  Object.create(FlameCore.prototype).applyHeatHaze();
+  // Governor: the haze is drawn only while every setting is at its ceiling. It is suspended at the
+  // governor's FIRST step (the sub-steps), so before any pixel is given up, and resumes at full recovery.
+  const fresh = createQualityState('M', { raySteps: 128, renderScale: 0.85, detailOctaves: 2, pressureCycles: 2 });
+  assert.equal(qualityDegraded(fresh), false);
+  for (const patch of [{ maxSubsteps: 1 }, { pressureCycles: 1 }, { detailOctaves: 1 }, { renderScale: 0.75 }, { raySteps: 112 }]) {
+    assert.equal(qualityDegraded({ ...fresh, ...patch }), true, JSON.stringify(patch));
+  }
+  // The real governor under a slow cadence: the first change is the sub-steps, and it already suspends the haze;
+  // the render scale only moves at a later change.
+  let slow = fresh, changes = 0, suspendedAt = null, scaleAt = null;
+  for (let i = 0; i < 2000 && scaleAt === null; i += 1) {
+    const next = updateQuality(slow, [1000 / 40]);
+    if (next.lastChangeMs !== slow.lastChangeMs) {
+      changes += 1;
+      if (suspendedAt === null && qualityDegraded(next)) suspendedAt = changes;
+      if (next.renderScale < fresh.renderScale) scaleAt = changes;
+    }
+    slow = next;
+  }
+  assert.equal(suspendedAt, 1, 'suspended at the first step of the governor');
+  assert.ok(scaleAt > suspendedAt, `the render scale drops later (change ${scaleAt})`);
+  // Back at the ceiling, it resumes: a fast cadence restores every setting, the sub-steps last.
+  let fast = slow, recoveredAfter = 0;
+  for (let i = 0; i < 20000 && qualityDegraded(fast); i += 1) { fast = updateQuality(fast, [1000 / 60]); recoveredAfter = i; }
+  assert.equal(qualityDegraded(fast), false, 'full recovery');
+  assert.ok(recoveredAfter > 100 && fast.maxSubsteps === 2 && fast.renderScale === fresh.renderScale);
+  // The core passes the suspension with the gain, from applyQuality (recipe, profile, ceiling) as from a governor step.
+  const governed = make('bois', 'detailed');
+  governed.applyQuality();
+  assert.deepEqual([gains.pop(), suspensions.pop()], [getPreset('bois').heatHaze, false]);
+  governed.qualityState = { ...governed.qualityState, maxSubsteps: 1 };
+  governed.applyHeatHaze();
+  assert.deepEqual([gains.pop(), suspensions.pop()], [getPreset('bois').heatHaze, true]);
+  governed.qualityState = { ...governed.qualityState, maxSubsteps: 2 };
+  governed.applyQuality();
+  assert.deepEqual([gains.pop(), suspensions.pop()], [getPreset('bois').heatHaze, false]);
+  console.log('core-quality C126: OK (heat haze per profile and recipe, forced modes, reduced motion, suspended by the governor; CPU only)');
 }

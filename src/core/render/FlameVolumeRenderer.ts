@@ -176,17 +176,19 @@ export class FlameVolumeRenderer {
   private hazedOutput: Node | null = null;
   /** The composition of before C126: the output while the haze gain is 0. */
   private readonly plainOutput: Node;
-  /** C126: gain of the haze (1: the refractivity of real air); 0 when the plain output is in place. */
+  /** C126: gain of the haze in force (1: the refractivity of real air); 0 without haze or while suspended. */
   private readonly hazeGain = uniform(0);
+  /** C126: whether the hazed composition is the output (a positive gain was asked, suspended or not). */
+  private hazeOn = false;
   /** C126: elements [0][0] and [1][1] of the camera projection (deviation angle → screen). */
   private readonly hazeProjection = uniform(new THREE.Vector2(1, 1));
-  /** The resolved volume (radiance, opacity) and the halo, kept for the hazed composition. */
-  private readonly resolved: Node;
   /**
    * C126: near and far planes of the scene camera. The composition is drawn by the
    * pipeline's own quad camera, so `cameraNear` and `cameraFar` are not the scene's there.
    */
   private readonly hazeClip = uniform(new THREE.Vector2(0.01, 100));
+  /** The resolved volume (radiance, opacity) and the halo, kept for the hazed composition. */
+  private readonly resolved: Node;
   readonly debugField = uniform(0);
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
@@ -394,20 +396,26 @@ export class FlameVolumeRenderer {
    * real air). 0, the default, restores the composition of before: the same
    * output graph, no deviation pass. The first positive gain builds the pass;
    * crossing 0 either way swaps the output node (one composition shader).
+   *
+   * `suspended` (the quality governor has degraded something) keeps the hazed
+   * composition in place with a gain of 0 and an empty deviation pass: nothing
+   * is marched or displaced, and neither suspending nor resuming compiles a shader.
    */
-  setHeatHaze(gain: number): void {
+  setHeatHaze(gain: number, suspended = false): void {
     if (this.disposed) return;
     const next = Number.isFinite(gain) ? Math.max(0, gain) : 0;
     const on = next > 0;
     if (on && !this.hazedOutput) this.hazedOutput = this.buildHazedOutput();
-    if (on !== this.hazeGain.value > 0) {
+    if (on !== this.hazeOn) {
+      this.hazeOn = on;
       this.pipeline.outputNode = on ? this.hazedOutput : this.plainOutput;
       this.pipeline.needsUpdate = true;
     }
-    this.hazeGain.value = next;
+    this.hazeGain.value = suspended ? 0 : next;
+    if (this.heatHaze) this.heatHaze.drawn = on && !suspended;
   }
 
-  /** C126: gain in force; 0 when the haze is neither computed nor read. */
+  /** C126: gain in force; 0 when the haze is not drawn (no haze, or suspended). */
   get heatHazeGain(): number { return this.hazeGain.value as number; }
 
   /** C126: the deviation pass, once built (benches and parity checks); null before. */
@@ -457,6 +465,7 @@ export class FlameVolumeRenderer {
       this.heatHaze.sync();
       const projection = this.camera.projectionMatrix.elements;
       this.hazeProjection.value.set(projection[0], projection[5]);
+      this.hazeClip.value.set(this.camera.near, this.camera.far);
     }
     this.pipeline.render();
   }
@@ -465,7 +474,6 @@ export class FlameVolumeRenderer {
   private syncFrame(time: number, jitter: number, p: FlameRenderParams = this.params): void {
     for (const key of Object.keys(this.u) as (keyof FlameVolumeRenderer['u'])[]) {
       if (!(key in p)) continue;
-      this.hazeClip.value.set(this.camera.near, this.camera.far);
       const value = p[key as keyof FlameRenderParams];
       const node = this.u[key];
       if (Array.isArray(value)) node.value.set(value[0], value[1], value[2]);

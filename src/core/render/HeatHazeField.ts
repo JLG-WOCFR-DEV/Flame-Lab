@@ -115,6 +115,13 @@ export class HeatHazeField {
   /** The deviation target, read at the default screen coordinate. */
   get texture(): Node { return this.pass.getTextureNode(); }
 
+  /**
+   * Suspended, the pass draws nothing (its target is cleared: no deviation) and keeps its
+   * place in the composition, so suspending and resuming compile no shader.
+   */
+  set drawn(value: boolean) { this.mesh.visible = value; }
+  get drawn(): boolean { return this.mesh.visible; }
+
   /** Camera axes of this image; call before the pipeline renders. */
   sync(): void {
     const e = this.camera.matrixWorld.elements;

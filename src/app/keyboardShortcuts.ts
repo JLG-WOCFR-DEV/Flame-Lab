@@ -15,12 +15,16 @@ const NON_TEXT_INPUTS = new Set(['range', 'checkbox', 'radio', 'button', 'submit
 /**
  * C123: Cmd/Ctrl+Z undoes a studio setting, Cmd/Ctrl+Shift+Z or Ctrl+Y redoes it.
  * Text editing keeps the browser's own undo; a slider or a select does not edit text.
+ * A modal dialog other than Expert (keyboard help, export sheet) disables it.
  */
 export function studioHistoryShortcut(event: KeyboardEvent): 'undo' | 'redo' | null {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey === event.ctrlKey) return null;
   const key = event.key.toLowerCase();
   const action = key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : key === 'y' && event.ctrlKey && !event.shiftKey ? 'redo' : null;
   if (!action) return null;
+  // Help and export dialogs hide the scene; Expert edits it, so its sliders keep undo.
+  const modal = document.querySelector('dialog:modal');
+  if (modal && modal.id !== 'expert-drawer') return null;
   const contexts = [event.target, document.activeElement, ...event.composedPath()];
   const editing = contexts.some((target) => target instanceof Element && (
     (target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type))

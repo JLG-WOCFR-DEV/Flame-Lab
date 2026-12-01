@@ -7,15 +7,15 @@ import { DEFAULT_DOMAIN_STEPS } from '../core/sim/gridSpec.ts';
  * the simulation (fire put out, water poured, live paddle pose) is never undone.
  */
 export const HISTORY_LIMIT = 100;
-/** Edits of one setting closer than this form one step (slider, arrow drag). */
-export const HISTORY_GROUP_MS = 1000;
+/** Presses of the same key closer than this stay in one keyboard gesture. */
+export const HISTORY_KEY_GROUP_MS = 500;
 
 type Section = 'combustion' | 'flow' | 'render';
 type Path = readonly [string] | readonly [Section, string];
 export type HistoryDirection = 'undo' | 'redo';
 export type HistoryStep = {
   label: string; group: string; before: SceneDocument; after: SceneDocument;
-  at: number; turn: number; sealed: boolean;
+  gesture: number; sealed: boolean;
 };
 export type HistoryMove = { key: string; direction: HistoryDirection; step: HistoryStep; document: SceneDocument };
 export type HistoryView = { canUndo: boolean; canRedo: boolean; undoLabel: string; redoLabel: string };
@@ -69,21 +69,14 @@ export function settingsNeedRebuild(a: SceneDocument, b: SceneDocument): boolean
     || !same(a.domainSteps ?? DEFAULT_DOMAIN_STEPS, b.domainSteps ?? DEFAULT_DOMAIN_STEPS);
 }
 
-export function createSceneHistory({ limit = HISTORY_LIMIT, groupMs = HISTORY_GROUP_MS, now = () => performance.now() } = {}) {
-  const stacks = new Map<string, { undo: HistoryStep[]; redo: HistoryStep[] }>();
+export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY_KEY_GROUP_MS, now = () => performance.now() } = {}) {
+  // `revision` is the save revision the pile describes (C84 slot token).
+  const stacks = new Map<string, { undo: HistoryStep[]; redo: HistoryStep[]; revision: string }>();
   const listeners = new Set<(view: HistoryView) => void>();
   let focused = '';
-  let turn = 0;
-  let turnOpen = false;
-  // Edits made in the same task (a grouped change through several edit calls) form one step.
-  const currentTurn = () => {
-    if (!turnOpen) {
-      turnOpen = true;
-      turn += 1;
-      queueMicrotask(() => { turnOpen = false; });
-    }
-    return turn;
-  };
+  let gesture = 0;
+  let lastKey: string | null = null;
+  let lastKeyAt = -Infinity;
   const view = (): HistoryView => {
     const stack = stacks.get(focused);
     if (!stack) return EMPTY;
@@ -101,6 +94,12 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, groupMs = HISTORY_GR
     shown = next;
     for (const listener of listeners) listener(next);
   };
+  const invalidate = (key: string) => {
+    const had = size(key) > 0;
+    stacks.delete(key);
+    emit();
+    return had;
+  };
 
   return {
     view,
@@ -115,25 +114,55 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, groupMs = HISTORY_GR
       emit();
     },
     size,
-    record(key: string, before: SceneDocument, after: SceneDocument, label: string, group = label) {
-      if (!changedSettings(before, after).length) return;
+    keys: () => [...stacks.keys()],
+    /** A pointer press, release or click ends the current gesture: the next edit opens a step. */
+    endGesture() {
+      gesture += 1;
+      lastKey = null;
+    },
+    /**
+     * Key presses: repeats of a held key, or presses of the same key closer than
+     * `keyGroupMs`, stay in the gesture; any other key press ends it.
+     */
+    keyGesture(key: string, repeat: boolean) {
+      const at = now();
+      if (!repeat && (key !== lastKey || at - lastKeyAt > keyGroupMs)) gesture += 1;
+      lastKey = key;
+      lastKeyAt = at;
+    },
+    /**
+     * Continuous edits of one setting in one gesture form one step; a discrete
+     * edit (button, preset, list, box, grid, camera) is always its own step.
+     */
+    record(key: string, before: SceneDocument, after: SceneDocument, label: string, { group = label, discrete = false, revision = '' } = {}) {
       let stack = stacks.get(key);
-      if (!stack) stacks.set(key, stack = { undo: [], redo: [] });
-      const at = now(), current = currentTurn();
+      if (stack) stack.revision = revision;
+      if (!changedSettings(before, after).length) return;
+      if (!stack) stacks.set(key, stack = { undo: [], redo: [], revision });
       const top = stack.undo.at(-1);
       stack.redo.length = 0;
-      if (top && !top.sealed && !changedSettings(top.after, before).length
-        && (top.turn === current || (top.group === group && at - top.at <= groupMs))) {
-        if (top.group !== group) top.label = 'Plusieurs réglages';
+      if (!discrete && top && !top.sealed && top.gesture === gesture && top.group === group
+        && !changedSettings(top.after, before).length) {
         top.after = after;
-        top.at = at;
-        top.turn = current;
         if (!changedSettings(top.before, top.after).length) stack.undo.pop();
       } else {
-        stack.undo.push({ label, group, before, after, at, turn: current, sealed: false });
+        stack.undo.push({ label, group, before, after, gesture, sealed: discrete });
         if (stack.undo.length > limit) stack.undo.splice(0, stack.undo.length - limit);
       }
       emit();
+    },
+    /** This tab saved the slot again without an undoable change (tool selection, live paddle). */
+    retoken(key: string, revision: string) {
+      const stack = stacks.get(key);
+      if (stack) stack.revision = revision;
+    },
+    /**
+     * Drop the pile when the slot revision is not the one it was built on (another
+     * tab saved, even the same values). Returns true when a pile was dropped.
+     */
+    validate(key: string, revision: string) {
+      const stack = stacks.get(key);
+      return Boolean(stack) && stack!.revision !== revision && invalidate(key);
     },
     /**
      * The document to apply for one step, or 'stale' when the shown document
@@ -150,8 +179,8 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, groupMs = HISTORY_GR
       for (const path of paths) document = write(document, path, read(to, path));
       return { key, direction, step, document };
     },
-    /** Confirm a move once applied. An invalidated or superseded step is ignored. */
-    commit(move: HistoryMove) {
+    /** Confirm a move once applied (its save already set the revision). An invalidated or superseded step is ignored. */
+    commit(move: HistoryMove, revision?: string) {
       const stack = stacks.get(move.key);
       const [source, target] = move.direction === 'undo' ? [stack?.undo, stack?.redo] : [stack?.redo, stack?.undo];
       if (!stack || !source || !target || source.at(-1) !== move.step) return false;
@@ -160,17 +189,12 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, groupMs = HISTORY_GR
       move.step.sealed = true;
       const below = stack.undo.at(-1);
       if (below) below.sealed = true;
-      if (stack.undo.length > limit) stack.undo.splice(0, stack.undo.length - limit);
+      if (revision !== undefined) stack.revision = revision;
       emit();
       return true;
     },
     /** Another tab saved this slot, or the document changed outside history. */
-    invalidate(key: string) {
-      const had = size(key) > 0;
-      stacks.delete(key);
-      emit();
-      return had;
-    },
+    invalidate,
     clear() {
       stacks.clear();
       emit();

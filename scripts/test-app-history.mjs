@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PerspectiveCamera } from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createSceneDocument, validateSceneDocument } from '../src/core/persistence/index.ts';
-import { HISTORY_GROUP_MS, HISTORY_LIMIT, changedSettings, createSceneHistory, settingsNeedRebuild } from '../src/app/sceneHistory.ts';
+import * as historyModule from '../src/app/sceneHistory.ts';
 import { applySceneDelta } from '../src/app/sceneState.ts';
+import { PARAMETERS } from '../src/app/parameters.ts';
 import { getPreset } from '../src/core/presets.ts';
+import { resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
 import { DEFAULT_FLOW } from '../src/core/sim/FlameSolver.ts';
 import { DEFAULT_RENDER } from '../src/core/render/flameShading.ts';
 
-const turn = () => new Promise((resolve) => setImmediate(resolve));
+const { HISTORY_LIMIT, changedSettings, createSceneHistory, settingsNeedRebuild } = historyModule;
 const base = createSceneDocument('cabane', 'S');
 const exposed = (document, exposure) => validateSceneDocument({ ...document, render: { ...document.render, exposure } });
 const windy = (document, wind) => validateSceneDocument({ ...document, flow: { ...document.flow, wind } });
@@ -16,23 +20,22 @@ const clockedHistory = (options = {}) => {
   return { clock, history: createSceneHistory({ now: () => clock.t, ...options }) };
 };
 
-test('C123 : pile annuler/rétablir, une modification efface le rétablissement', async () => {
-  const { clock, history } = clockedHistory();
+test('C123 : pile annuler/rétablir, une modification efface le rétablissement', () => {
+  const { history } = clockedHistory();
   history.focus('cabane');
   const views = [];
   const unsubscribe = history.subscribe((view) => views.push(view));
   const one = exposed(base, 2.5);
-  history.record('cabane', base, one, 'Exposition', 'render.exposure');
-  clock.t += 2 * HISTORY_GROUP_MS;
-  await turn();
+  history.record('cabane', base, one, 'Luminosité', { group: 'render.exposure' });
+  history.endGesture();
   const two = windy(one, [1, 0, 0]);
-  history.record('cabane', one, two, 'Vent', 'wind');
+  history.record('cabane', one, two, 'Vent', { group: 'wind' });
   assert.deepEqual(history.view(), { canUndo: true, canRedo: false, undoLabel: 'Vent', redoLabel: '' });
   const undoWind = history.prepare('cabane', 'undo', two);
   assert.deepEqual(undoWind.document, one);
   assert.equal(history.commit(undoWind), true);
   assert.equal(history.commit(undoWind), false, 'a step is applied once');
-  assert.deepEqual(history.view(), { canUndo: true, canRedo: true, undoLabel: 'Exposition', redoLabel: 'Vent' });
+  assert.deepEqual(history.view(), { canUndo: true, canRedo: true, undoLabel: 'Luminosité', redoLabel: 'Vent' });
   const undoExposure = history.prepare('cabane', 'undo', one);
   assert.deepEqual(undoExposure.document, base);
   history.commit(undoExposure);
@@ -40,76 +43,77 @@ test('C123 : pile annuler/rétablir, une modification efface le rétablissement'
   const redo = history.prepare('cabane', 'redo', base);
   assert.deepEqual(redo.document, one);
   history.commit(redo);
-  history.record('cabane', one, exposed(one, 4), 'Exposition', 'render.exposure');
+  history.record('cabane', one, exposed(one, 4), 'Luminosité', { group: 'render.exposure' });
   assert.equal(history.view().canRedo, false, 'a new edit clears the redo stack');
-  assert.equal(history.view().undoLabel, 'Exposition');
   assert.ok(views.length >= 5 && views.every((view) => typeof view.canUndo === 'boolean'));
   unsubscribe();
 });
 
-test('C123 : regroupement par réglage dans la fenêtre, par tâche pour un changement groupé', async () => {
+test('C123 relecture n°8 : un pas par geste ; chaque action discrète a le sien', () => {
   const { clock, history } = clockedHistory();
-  history.focus('cabane');
-  // A wind arrow drag: one edit per pointer move, a few ms apart.
+  // A wind arrow drag: pointerdown, one edit per move, pointerup.
+  history.endGesture();
   let document = base;
   for (let i = 1; i <= 40; i++) {
-    await turn();
     clock.t += 16;
     const next = windy(document, [i / 4, 0, 0]);
-    history.record('cabane', document, next, 'Vent', 'wind');
+    history.record('cabane', document, next, 'Vent', { group: 'wind' });
     document = next;
   }
+  history.endGesture();
   assert.equal(history.size('cabane'), 1, 'one drag, one step');
-  assert.deepEqual(history.prepare('cabane', 'undo', document).document, base);
-  // Another setting, or the same one after the window, opens a new step.
-  clock.t += 10;
-  await turn();
-  const exposure = exposed(document, 3);
-  history.record('cabane', document, exposure, 'Exposition', 'render.exposure');
-  assert.equal(history.size('cabane'), 2);
-  clock.t += HISTORY_GROUP_MS + 1;
-  await turn();
-  const later = exposed(exposure, 3.5);
-  history.record('cabane', exposure, later, 'Exposition', 'render.exposure');
-  assert.equal(history.size('cabane'), 3);
-  // A grouped change (C122 wind preset) through several edit calls in one task.
-  await turn();
-  clock.t += 5000;
-  const gusty = windy(later, [0, 0, 2]);
-  history.record('cabane', later, gusty, 'Vent', 'wind');
-  const both = exposed(gusty, 1);
-  history.record('cabane', gusty, both, 'Exposition', 'render.exposure');
-  assert.equal(history.size('cabane'), 4);
-  assert.equal(history.view().undoLabel, 'Plusieurs réglages');
-  assert.deepEqual(history.prepare('cabane', 'undo', both).document, later);
-  // Returning a slider to its value cancels the step instead of recording a no-op.
-  await turn();
-  clock.t += 5000;
-  const moved = exposed(both, 9);
-  history.record('cabane', both, moved, 'Exposition', 'render.exposure');
+  // Two preset clicks 50 ms apart (Brise then Tempête): each click is its own step.
   clock.t += 50;
-  history.record('cabane', moved, both, 'Exposition', 'render.exposure');
-  assert.equal(history.size('cabane'), 4);
-  // An undo seals the step below: a later edit never merges into it.
-  const undo = history.prepare('cabane', 'undo', both);
+  history.endGesture();
+  const breeze = windy(document, [0.3, 0, 0]);
+  history.record('cabane', document, breeze, 'Vent', { group: 'wind' });
+  clock.t += 50;
+  history.endGesture();
+  const storm = windy(breeze, [2, 0, 0]);
+  history.record('cabane', breeze, storm, 'Vent', { group: 'wind' });
+  assert.equal(history.size('cabane'), 3);
+  assert.deepEqual(history.prepare('cabane', 'undo', storm).document, breeze, 'undo returns to Brise, not before it');
+  // A discrete edit never merges, even inside one gesture.
+  const radius = validateSceneDocument({ ...storm, toolRadii: { eau: 1.5 } });
+  history.record('cabane', storm, radius, 'Rayon d’action', { group: 'toolRadii', discrete: true });
+  const radius2 = validateSceneDocument({ ...storm, toolRadii: { eau: 2 } });
+  history.record('cabane', radius, radius2, 'Rayon d’action', { group: 'toolRadii', discrete: true });
+  assert.equal(history.size('cabane'), 5);
+  // Keyboard on a slider: a held key (repeats) and quick presses of the same key group;
+  // the same key after the delay, or another key, opens a new step.
+  document = radius2;
+  const press = (key, repeat = false) => { history.keyGesture(key, repeat); const next = exposed(document, (document.render.exposure ?? 1) + 0.05); history.record('cabane', document, next, 'Luminosité', { group: 'render.exposure' }); document = next; };
+  press('ArrowRight'); clock.t += 30; press('ArrowRight', true); clock.t += 30; press('ArrowRight', true);
+  clock.t += 200; press('ArrowRight');
+  assert.equal(history.size('cabane'), 6, 'held then quickly pressed again: one step');
+  clock.t += historyModule.HISTORY_KEY_GROUP_MS + 1; press('ArrowRight');
+  assert.equal(history.size('cabane'), 7);
+  clock.t += 10; press('ArrowLeft');
+  assert.equal(history.size('cabane'), 8);
+  // Returning a slider to its start within the gesture cancels the step.
+  const back = exposed(document, 9);
+  history.record('cabane', document, back, 'Luminosité', { group: 'render.exposure' });
+  history.record('cabane', back, document, 'Luminosité', { group: 'render.exposure' });
+  assert.equal(history.size('cabane'), 8);
+  // An undo seals the step below: a later edit in the same gesture does not merge into it.
+  const undo = history.prepare('cabane', 'undo', document);
   history.commit(undo);
-  history.record('cabane', later, exposed(later, 3.6), 'Exposition', 'render.exposure');
-  assert.equal(history.size('cabane'), 4, 'redo cleared, new step after the sealed one');
-  assert.deepEqual(history.prepare('cabane', 'undo', exposed(later, 3.6)).document, later);
+  const again = exposed(undo.document, 3.3);
+  history.record('cabane', undo.document, again, 'Luminosité', { group: 'render.exposure' });
+  assert.deepEqual(history.prepare('cabane', 'undo', again).document, undo.document);
 });
 
-test('C123 : historique borné à 100 pas, indépendant par emplacement', async () => {
-  const { clock, history } = clockedHistory();
+test('C123 : historique borné à 100 pas, indépendant par emplacement', () => {
+  const { history } = clockedHistory();
   let document = base;
   for (let i = 1; i <= HISTORY_LIMIT + 5; i++) {
-    clock.t += 2 * HISTORY_GROUP_MS;
-    await turn();
+    history.endGesture();
     const next = exposed(document, i / 10);
-    history.record('cabane', document, next, 'Exposition', 'render.exposure');
+    history.record('cabane', document, next, 'Luminosité', { group: 'render.exposure' });
     document = next;
   }
   assert.equal(history.size('cabane'), HISTORY_LIMIT);
-  history.record('bois', createSceneDocument('bois', 'S'), exposed(createSceneDocument('bois', 'S'), 7), 'Exposition');
+  history.record('bois', createSceneDocument('bois', 'S'), exposed(createSceneDocument('bois', 'S'), 7), 'Luminosité');
   history.focus('bois');
   assert.equal(history.view().canUndo, true);
   let undone = 0;
@@ -125,10 +129,21 @@ test('C123 : historique borné à 100 pas, indépendant par emplacement', async 
   assert.equal(history.view().canUndo, false);
 });
 
+test('C123 relecture n°1 : une pile ne vit que sur la révision où elle a été construite', () => {
+  const { history } = clockedHistory();
+  history.record('cabane', base, exposed(base, 2.5), 'Luminosité', { revision: '10:a' });
+  assert.equal(history.validate('cabane', '10:a'), false);
+  history.retoken('cabane', '11:a');
+  assert.equal(history.validate('cabane', '11:a'), false, 'this tab saved again without an undoable change');
+  assert.equal(history.validate('cabane', '12:b'), true, 'another revision, even with equal values');
+  assert.equal(history.size('cabane'), 0);
+  assert.equal(history.validate('bois', 'x'), false, 'no pile, nothing to drop');
+});
+
 test('C123 : un document modifié hors de l’historique rend le pas périmé ; la sélection d’outil n’en fait pas partie', () => {
   const { history } = clockedHistory();
   const edited = exposed(base, 2.5);
-  history.record('cabane', base, edited, 'Exposition');
+  history.record('cabane', base, edited, 'Luminosité');
   const withTool = validateSceneDocument({ ...edited, selectedTool: 'eau', paddleSettings: { shape: 'barre', target: [0, 0.5, 0], angle: 0.2 } });
   const move = history.prepare('cabane', 'undo', withTool);
   assert.equal(move.document.render.exposure, base.render.exposure);
@@ -165,7 +180,59 @@ test('C123 : appliquer un pas ne change que ses réglages et rend la valeur de r
   assert.equal(calls.some(([kind]) => kind === 'pilot'), false);
 });
 
-test('C123 : Cmd/Ctrl+Z hors des champs de texte, sans conflit avec les autres raccourcis', async () => {
+test('C123 relecture n°3 : une surcharge Expert égale à la recette est appliquée telle quelle sous un profil', () => {
+  const recipe = { ...DEFAULT_RENDER, ...getPreset('cabane').render };
+  for (const profile of ['fluid', 'detailed', 'ultra']) {
+    const managed = resolveProfileRenderPatch(profile, recipe, 'cabane');
+    // Every Expert render setting the profile manages (Halo, lueur, netteté…).
+    for (const descriptor of PARAMETERS.filter((item) => item.section === 'render' && item.key in managed)) {
+      const key = descriptor.key;
+      const value = recipe[key];
+      const other = Math.min(descriptor.max, value + descriptor.step * 4) === value ? value - descriptor.step * 4 : Math.min(descriptor.max, value + descriptor.step * 4);
+      const authored = validateSceneDocument({ ...base, render: { ...base.render, [key]: value } });
+      const moved = validateSceneDocument({ ...base, render: { ...base.render, [key]: other } });
+      const patches = [];
+      const core = { renderProfile: profile, applyOverrides: (patch) => patches.push(patch), setCameraPose() {} };
+      applySceneDelta(core, moved, authored);
+      assert.equal(patches[0]?.render?.[key], value, `${profile} ${descriptor.label}: the saved value reaches the engine`);
+      // An absent key still falls back to the profile value.
+      const absent = structuredClone(authored);
+      delete absent.render[key];
+      patches.length = 0;
+      applySceneDelta(core, moved, validateSceneDocument(absent));
+      if (!(key in validateSceneDocument(absent).render)) assert.equal(patches[0]?.render?.[key], managed[key] ?? value);
+    }
+  }
+});
+
+test('C123 relecture n°2 : la caméra restaurée ne poursuit pas l’inertie de l’orbite', () => {
+  const camera = new PerspectiveCamera(42, 1, 0.01, 100);
+  const controls = new OrbitControls(camera);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  const setPose = (pose) => {
+    camera.position.set(...pose.position);
+    controls.target.set(...pose.target);
+    camera.fov = pose.fov;
+    camera.updateProjectionMatrix();
+    controls.update();
+  };
+  const before = { position: [0, 1, 4], target: [0, 1, 0], fov: 42 };
+  setPose(before);
+  // A right-button orbit leaves angular velocity that damping spends over many frames.
+  controls._sphericalDelta.theta = 0.6;
+  controls._panOffset.set(0.2, 0, 0);
+  for (let i = 0; i < 3; i++) controls.update();
+  const moved = { position: camera.position.toArray(), target: controls.target.toArray(), fov: 42 };
+  const core = { controls, setCameraPose: setPose, applyOverrides() {} };
+  applySceneDelta(core, validateSceneDocument({ ...base, camera: moved }), validateSceneDocument({ ...base, camera: before }));
+  for (let frame = 0; frame < 60; frame++) controls.update();
+  const distance = Math.hypot(...camera.position.toArray().map((value, axis) => value - before.position[axis]));
+  assert.ok(distance < 1e-6, `camera ${distance.toFixed(4)} away from the restored pose after 60 frames`);
+  assert.equal(controls.enableDamping, true, 'damping stays enabled for the next orbit');
+});
+
+test('C123 : Cmd/Ctrl+Z hors des champs de texte et des dialogues d’aide, sans conflit avec les autres raccourcis', async () => {
   // Minimal DOM doubles: closest() walks a parent chain by tag, role and contenteditable.
   class Element {
     constructor(tag, attributes = {}, parent = null) { Object.assign(this, { tag, attributes, parent }); }
@@ -181,7 +248,8 @@ test('C123 : Cmd/Ctrl+Z hors des champs de texte, sans conflit avec les autres r
     closest(selector) { for (let node = this; node; node = node.parent) if (node.matches(selector)) return node; return null; }
   }
   class HTMLInputElement extends Element { constructor(type, parent) { super('input', {}, parent); this.type = type; } }
-  Object.assign(globalThis, { Element, HTMLInputElement, document: { activeElement: null } });
+  let modal = null;
+  Object.assign(globalThis, { Element, HTMLInputElement, document: { activeElement: null, querySelector: (selector) => selector === 'dialog:modal' ? modal : null } });
   const { studioHistoryShortcut, acceptsStudioShortcut } = await import('../src/app/keyboardShortcuts.ts');
   const body = new Element('body');
   const key = (init, target = body) => ({ key: 'z', target, composedPath: () => [target], defaultPrevented: false, isComposing: false,
@@ -204,8 +272,14 @@ test('C123 : Cmd/Ctrl+Z hors des champs de texte, sans conflit avec les autres r
   for (const target of [new HTMLInputElement('range', body), new HTMLInputElement('checkbox', body), new Element('select', {}, body), new Element('button', {}, body)]) {
     assert.equal(studioHistoryShortcut(key({ ctrlKey: true }, target)), 'undo', `a slider or a select is not text editing (${target.tag})`);
   }
-  globalThis.document.querySelector = () => null;
   assert.equal(acceptsStudioShortcut(key({ metaKey: true })), false, 'modified keys never reach the one-key shortcuts');
+  // C123 relecture n°7: the keyboard help and the export sheet cover the scene.
+  for (const id of ['keyboard-help', 'sheet-dialog']) {
+    modal = { id };
+    assert.equal(studioHistoryShortcut(key({ metaKey: true })), null, `no undo behind the ${id} dialog`);
+  }
+  modal = { id: 'expert-drawer' };
+  assert.equal(studioHistoryShortcut(key({ metaKey: true }, new HTMLInputElement('range', body))), 'undo', 'Expert sliders keep undo');
 });
 
-console.log('[app:history] PASS · pile, regroupement, changement groupé, bornes, emplacements, pas périmé, application partielle (CPU).');
+console.log('[app:history] PASS · pile, gestes, actions discrètes, bornes, emplacements, révision de pile, pas périmé, application partielle, surcharges sous profil, inertie de caméra, clavier et dialogues (CPU).');

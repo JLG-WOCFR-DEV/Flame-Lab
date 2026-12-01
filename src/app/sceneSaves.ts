@@ -27,6 +27,14 @@ export type SceneSaveView = {
   linked: boolean; recoverableDraft?: SceneDocument;
 };
 
+/** C123: identity of the save a view shows (revision, legacy record or future envelope). */
+export function slotRevision(view: { slot: Slot }): string {
+  const { saved, future } = view.slot;
+  if (future) return `future:${future}`;
+  if (!saved) return 'empty';
+  return saved.revision ? `${saved.revision.time}:${saved.revision.tab}` : `legacy:${saved.legacy}`;
+}
+
 function sameSlot(a: Slot | undefined, b: Slot): boolean {
   return a?.future === b.future && sameRevision(a?.saved ?? null, b.saved);
 }
@@ -165,6 +173,11 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
     accept(view: SceneSaveView) {
       const state = opened.get(view.key);
       if (state) state.loaded = view.slot;
+    },
+    /** C123: latest revision observed for an opened slot, without reading storage. */
+    observedRevision(key: string) {
+      const state = opened.get(key);
+      return state ? slotRevision({ slot: state.latest }) : undefined;
     },
     matchesLoaded(view: SceneSaveView) {
       return sameSlot(opened.get(view.key)?.loaded, view.slot);

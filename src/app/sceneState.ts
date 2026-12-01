@@ -6,8 +6,7 @@ import { getPreset } from '../core/presets.ts';
 import { parameterId, parametersFromPreset, PARAMETERS, type ParameterDescriptor } from './parameters.ts';
 import { DEFAULT_COMBUSTION } from '../core/sim/combustion.ts';
 import { DEFAULT_FLOW } from '../core/sim/FlameSolver.ts';
-import { studioRenderOverrides } from './studioProfiles.ts';
-import { cameraPosesEqual } from './sceneCamera.ts';
+import { cameraPosesEqual, stopCameraInertia } from './sceneCamera.ts';
 
 export { readStudioScene } from './startupScene.ts';
 
@@ -43,8 +42,10 @@ export function resetSceneParameter(core: FlameEngine, document: SceneDocument, 
 
 /**
  * C123: apply to a live core only the settings that differ between two
- * documents of the same recipe (undo/redo). An absent override returns to the
- * recipe value, or to the render profile value like resetSceneParameter.
+ * documents of the same recipe (undo/redo). A value present in the document is
+ * applied as is, like the edit that wrote it, even when it equals the recipe
+ * value under a render profile; only an absent key returns to the recipe value,
+ * or to the profile value like resetSceneParameter.
  */
 export function applySceneDelta(core: FlameEngine, from: SceneDocument, to: SceneDocument) {
   const preset = getPreset(to.preset);
@@ -54,14 +55,13 @@ export function applySceneDelta(core: FlameEngine, from: SceneDocument, to: Scen
     combustion: { ...DEFAULT_COMBUSTION, ...preset.combustion }, flow: { ...DEFAULT_FLOW, ...preset.flow },
     render: profile === 'balanced' || profile === 'approx' ? look : { ...look, ...resolveProfileRenderPatch(profile, look, preset.id) },
   };
-  const target = { combustion: to.combustion, flow: to.flow, render: studioRenderOverrides(to, profile) } as Record<string, Record<string, unknown>>;
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const patch: Record<string, Record<string, unknown>> = {};
   for (const section of ['combustion', 'flow', 'render'] as const) {
     const before = from[section] as Record<string, unknown>, after = to[section] as Record<string, unknown>;
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
       if (same(before[key], after[key])) continue;
-      const value = target[section][key] ?? base[section][key];
+      const value = after[key] ?? base[section][key];
       if (value !== undefined) (patch[section] ??= {})[key] = value;
     }
   }
@@ -69,7 +69,10 @@ export function applySceneDelta(core: FlameEngine, from: SceneDocument, to: Scen
   if (!same(from.gust, to.gust)) core.setGust?.(to.gust);
   if (!same(from.toolRadii, to.toolRadii) && core.toolRadiusScales) core.toolRadiusScales = { ...to.toolRadii };
   if ((from.carriedPilot ?? true) !== (to.carriedPilot ?? true)) core.setCarriedPilot?.(to.carriedPilot ?? true);
-  if (!cameraPosesEqual(from.camera, to.camera)) core.setCameraPose(to.camera);
+  if (!cameraPosesEqual(from.camera, to.camera)) {
+    stopCameraInertia(core.controls);
+    core.setCameraPose(to.camera);
+  }
 }
 
 /** Centre the remaining usable area; include the dock's bottom inset/gaps. */

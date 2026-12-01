@@ -20,7 +20,7 @@ import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { studioSceneUrl } from './scenes/catalogue.ts';
-import { createSceneSaves, sceneSlotKey, type SceneSaveView } from './sceneSaves.ts';
+import { createSceneSaves, sceneSlotKey, slotRevision, type SceneSaveView } from './sceneSaves.ts';
 import { createSceneHistory, settingsNeedRebuild, type HistoryDirection } from './sceneHistory.ts';
 import { createSceneSession } from './scenes/session.ts';
 import { detectStartupTier, saveStartupTier, startupRenderProfile } from './startupTier.ts';
@@ -32,8 +32,12 @@ import { acceptsStudioShortcut, studioHistoryShortcut } from './keyboardShortcut
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
 type PaddleChange = 'adding' | 'removing' | 'cancelling';
-/** C123: the undo step an edit records (false: selection or an undo/redo itself). */
-type HistoryEntry = { label: string; group?: string; before?: SceneDocument } | false;
+/**
+ * C123: the undo step an edit records (false: selection or an undo/redo itself).
+ * `discrete` edits are steps of their own; `cameraFrom` splits a pending camera
+ * written together with a grid change into its own step.
+ */
+type HistoryEntry = { label: string; group?: string; discrete?: boolean; before?: SceneDocument; cameraFrom?: SceneDocument } | false;
 type RebuildOptions = {
   paddle?: boolean; cancel?: AbortSignal; retainDecor?: boolean; restore?: boolean; message?: string;
   edit?: { basis: SceneSaveView; action: string; recover?: boolean; history?: HistoryEntry };
@@ -114,18 +118,32 @@ export function useFlameStudio() {
   const dropHistory = (key: string, message = 'Historique d’annulation effacé : la scène a été enregistrée dans un autre onglet.') => {
     if (settingsHistory.invalidate(key)) setHistoryNotice(message);
   };
-  const recordHistory = (key: string, before: SceneDocument, after: SceneDocument, entry: HistoryEntry = { label: 'Réglage' }) => {
-    if (!entry) return;
-    settingsHistory.record(key, entry.before ?? before, after, entry.label, entry.group);
+  /** After a successful save: the pile follows the revision this tab just wrote. */
+  const recordHistory = (view: SceneSaveView, before: SceneDocument, after: SceneDocument, entry: HistoryEntry = { label: 'Réglage' }) => {
+    const revision = slotRevision(view);
+    if (!entry) { settingsHistory.retoken(view.key, revision); return; }
+    const start = entry.before ?? before;
+    if (entry.cameraFrom) settingsHistory.record(view.key, entry.cameraFrom, start, 'Caméra', { group: 'camera', discrete: true, revision });
+    settingsHistory.record(view.key, start, after, entry.label, { group: entry.group, discrete: entry.discrete, revision });
     setHistoryNotice('');
+  };
+  /** Before accepting a reloaded revision: a pile built on another one is dropped, even with equal values. */
+  const checkHistory = (view: SceneSaveView, message?: string) => {
+    if (settingsHistory.validate(view.key, slotRevision(view))) {
+      setHistoryNotice(message ?? 'Historique d’annulation effacé : la scène a été enregistrée dans un autre onglet.');
+      return true;
+    }
+    return false;
   };
   const showSaveFeedback = (view?: SceneSaveView, message = '') => {
     setSaveNotice([message, view?.message].filter(Boolean).join(' '));
     setCanRecoverDraft(Boolean(view?.recoverableDraft));
   };
-  const editDocument = (next: SceneDocument, reload = true, action = 'Enregistrement du réglage', entry?: HistoryEntry) => {
+  const editDocument = (edited: SceneDocument, reload = true, action = 'Enregistrement du réglage', entry?: HistoryEntry) => {
     const previous = documentRef.current;
-    if (next === previous || serializeSceneDocument(next) === serializeSceneDocument(previous)) return 'unchanged';
+    if (edited === previous || serializeSceneDocument(edited) === serializeSceneDocument(previous)) return 'unchanged';
+    // The shown document and the pile keep the canonical form that saves.save writes.
+    const next = validateSceneDocument(edited);
     const scene = studioSceneRef.current;
     const result = saves.save(next, scene);
     if (result.status === 'conflict') {
@@ -138,7 +156,7 @@ export function useFlameStudio() {
     commitDocument(next, location.hash ? studioSceneUrl(location.href, scene, next.preset, next.tier) : undefined);
     saves.accept(result.view);
     showSaveFeedback(result.view);
-    recordHistory(result.view.key, previous, next, entry);
+    recordHistory(result.view, previous, next, entry);
     return result.status;
   };
 
@@ -151,21 +169,37 @@ export function useFlameStudio() {
     }
   };
   const editCamera = useEffectEvent((camera: CameraPose, reload = true) => {
-    if (!preparingRef.current) editDocument(documentWithCamera(documentRef.current, camera), reload, undefined, { label: 'Caméra', group: 'camera' });
+    if (!preparingRef.current) editDocument(documentWithCamera(documentRef.current, camera), reload, undefined, { label: 'Caméra', group: 'camera', discrete: true });
   });
   const flushCameraBefore = (action: string) => {
     const document = documentRef.current;
-    editDocument(documentWithCamera(document, cameraWatchRef.current?.take()), true, action, { label: 'Caméra', group: 'camera' });
+    editDocument(documentWithCamera(document, cameraWatchRef.current?.take()), true, action, { label: 'Caméra', group: 'camera', discrete: true });
     return !preparingRef.current;
   };
-  // A newer save of the shown slot from another tab invalidates its local history.
+  // A newer save from another tab invalidates the pile of its slot, shown or not.
   const noteForeignSave = useEffectEvent(() => {
-    const document = documentRef.current, scene = studioSceneRef.current;
-    const key = sceneSlotKey(document.preset, scene);
-    if (settingsHistory.size(key) && !saves.matchesLoaded(saves.inspect(document.preset, scene))) dropHistory(key);
+    let dropped = false;
+    for (const key of settingsHistory.keys()) {
+      const revision = saves.observedRevision(key);
+      if (revision !== undefined && settingsHistory.validate(key, revision)) dropped = true;
+    }
+    if (dropped) setHistoryNotice('Historique d’annulation effacé : la scène a été enregistrée dans un autre onglet.');
   });
 
   useEffect(() => settingsHistory.subscribe(setHistoryView), [settingsHistory]);
+  // Gesture ends seal the open step: a slider drag or an arrow drag is one step until
+  // its release; each click or new key is a new step (held or quickly repeated keys group).
+  useEffect(() => {
+    const end = () => settingsHistory.endGesture();
+    const key = (event: KeyboardEvent) => settingsHistory.keyGesture(event.key, event.repeat);
+    const options = { capture: true, passive: true };
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click'] as const) window.addEventListener(type, end, options);
+    window.addEventListener('keydown', key, options);
+    return () => {
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click'] as const) window.removeEventListener(type, end, options);
+      window.removeEventListener('keydown', key, options);
+    };
+  }, [settingsHistory]);
   useEffect(() => {
     const listener = (event: StorageEvent) => {
       saves.onStorage(event);
@@ -387,6 +421,7 @@ export function useFlameStudio() {
       let editCancelled = false;
       if (core && !cancel?.aborted) {
         let updated: SceneDocument | undefined;
+        let fallback = next;
         if (restore) {
           // Another tab can change the destination while its first warmup runs.
           view = saves.inspect(document.preset, scene);
@@ -398,14 +433,25 @@ export function useFlameStudio() {
             editCancelled = true;
             dropHistory(view.key, 'Historique d’annulation effacé.');
             message = [`${edit.action} annulé. La sauvegarde a changé dans un autre onglet.`, message].filter(Boolean).join(' ');
-            updated = view.document ?? defaultSceneDocument(document.preset, previous.tier);
+            fallback = defaultSceneDocument(document.preset, previous.tier);
+            updated = view.document ?? fallback;
           }
         }
-        if (updated && serializeSceneDocument(updated) !== serializeSceneDocument(document)) {
+        // C123: each further warmup can see a newer revision again. Prepare it in
+        // turn (bounded); never show or accept an older one than storage holds.
+        for (let attempt = 1; core && !cancel?.aborted && updated && serializeSceneDocument(updated) !== serializeSceneDocument(document); attempt++) {
           document = validateSceneDocument(updated);
           enablePaddle = Boolean(core.configurePaddle) && presetSupportsPaddle(getPreset(document.preset)) &&
             (paddle ?? (document.selectedTool === 'palette' || Boolean(document.paddleEquipped)));
           core = await prepare(document, scene, enablePaddle, cancel);
+          updated = undefined;
+          if (core && !cancel?.aborted && view && attempt < 4) {
+            const latest = saves.inspect(document.preset, scene);
+            if (slotRevision(latest) !== slotRevision(view)) {
+              view = latest;
+              updated = latest.document ?? fallback;
+            }
+          }
         }
       }
       if (!host.current || hostRef.current !== host) return false;
@@ -430,8 +476,10 @@ export function useFlameStudio() {
           const url = studioSceneUrl(location.href, scene, document.preset, document.tier);
           commitDocument(document, view?.linked ? createShareUrl(document, url) : url);
         }
+        // A reloaded revision first drops a pile built on another one, then is accepted.
+        if (view && !(edit && !editCancelled)) checkHistory(view, editCancelled ? 'Historique d’annulation effacé.' : undefined);
         if (view) saves.accept(view);
-        if (view && edit && !editCancelled) recordHistory(view.key, previous, document, edit.history ?? { label: edit.action });
+        if (view && edit && !editCancelled) recordHistory(view, previous, document, edit.history ?? { label: edit.action, discrete: true });
         if (view || message) showSaveFeedback(view, message);
         setPaddleActive(enablePaddle);
         setPaddleNotice(paddleMessage);
@@ -467,8 +515,9 @@ export function useFlameStudio() {
     const source = stale ? basis.document ?? fallback : previous;
     const steps: [number, number, number] = [...(source.domainSteps ?? DEFAULT_DOMAIN_STEPS)];
     if (axisEdit) steps[axisEdit.axis] = axisEdit.step;
+    const withCamera = documentWithCamera(source, stale ? undefined : camera);
     const next = reset ? defaultSceneDocument(nextPreset, nextTier)
-      : { ...documentWithCamera(source, stale ? undefined : camera), tier: nextTier, ...(axisEdit ? { domainSteps: steps } : {}), ...(domainScale === undefined ? {} : { domainScale }) };
+      : { ...withCamera, tier: nextTier, ...(axisEdit ? { domainSteps: steps } : {}), ...(domainScale === undefined ? {} : { domainScale }) };
     const message = stale && camera ? 'Caméra non enregistrée. La sauvegarde a changé dans un autre onglet.' : '';
     if (serializeSceneDocument(next) === serializeSceneDocument(source)) {
       return rebuildDocument(stale ? fallback : previous, { restore: stale, message });
@@ -476,7 +525,8 @@ export function useFlameStudio() {
     const label = reset ? 'Réglages initiaux' : domainScale !== undefined || axisEdit ? 'Taille du domaine' : 'Grille';
     return rebuildDocument(next, { edit: {
       basis, action: reset ? 'Retour aux réglages initiaux' : domainScale !== undefined || axisEdit ? 'Taille du domaine' : 'Changement de grille',
-      history: { label, before: source },
+      // One C84 write, two undo steps: the pending camera, then the grid or domain.
+      history: { label, discrete: true, before: withCamera, cameraFrom: withCamera === source ? undefined : source },
     }, message });
   };
   const recoverDraft = () => {
@@ -490,7 +540,7 @@ export function useFlameStudio() {
         restore: true, message: 'La sauvegarde a changé dans un autre onglet. Réessayez de réappliquer le brouillon.',
       });
     }
-    return rebuildDocument(basis.recoverableDraft, { edit: { basis, action: 'Rétablissement du brouillon', recover: true, history: { label: 'Brouillon' } } });
+    return rebuildDocument(basis.recoverableDraft, { edit: { basis, action: 'Rétablissement du brouillon', recover: true, history: { label: 'Brouillon', discrete: true } } });
   };
   /**
    * C123: undo and redo are ordinary authored edits of the shown slot: same
@@ -519,6 +569,7 @@ export function useFlameStudio() {
       });
       return false;
     }
+    if (checkHistory(basis)) return false;
     const move = settingsHistory.prepare(basis.key, direction, current);
     if (!move) return false;
     if (move === 'stale') {
@@ -655,8 +706,8 @@ export function useFlameStudio() {
     if (!ready || preparingRef.current) return;
     const next = validateSceneDocument({ ...documentRef.current, ...patch });
     const [name] = Object.keys(patch);
-    editDocument(next, true, undefined, name === 'shortcutsEnabled' ? { label: 'Raccourcis' } : name === 'carriedPilot' ? { label: 'Veilleuse' }
-      : name === 'paddleSettings' ? false : { label: 'Rayon d’action', group: 'toolRadii' });
+    editDocument(next, true, undefined, name === 'shortcutsEnabled' ? { label: 'Raccourcis', discrete: true } : name === 'carriedPilot' ? { label: 'Veilleuse', discrete: true }
+      : name === 'paddleSettings' ? false : { label: 'Rayon d’action', group: 'toolRadii', discrete: true });
     if (patch.toolRadii && coreRef.current?.toolRadiusScales) coreRef.current.toolRadiusScales = { ...next.toolRadii };
   }
   const changeWind = (wind: [number, number, number], gust?: WindGust) => {
@@ -678,7 +729,7 @@ export function useFlameStudio() {
   };
   const resetParameter = (descriptor: ParameterDescriptor) => {
     const core = coreRef.current;
-    if (core && ready && !preparingRef.current) editDocument(resetSceneParameter(core, documentRef.current, descriptor), true, undefined, { label: descriptor.label, group: `reset:${descriptor.section}.${descriptor.key}` });
+    if (core && ready && !preparingRef.current) editDocument(resetSceneParameter(core, documentRef.current, descriptor), true, undefined, { label: descriptor.label, discrete: true });
   };
   const changeSimpleControl = (id: SimpleControlId, value: number) => {
     const core = coreRef.current;

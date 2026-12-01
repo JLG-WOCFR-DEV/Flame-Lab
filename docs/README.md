@@ -157,6 +157,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C126](refonte/journal/C126.md) — Distorsion de chaleur : l’air chaud simulé dévie ce qu’on voit à travers lui, en Détaillé et Ultra.
 - [C127](refonte/journal/C127.md) — Coût de la seconde octave du bruit de détail : la lecture du volume 64³ sortait du cache de textures ; Détaillé et Ultra lisent le même bruit dans ses treillis (8³ et 16³), deux octaves pour moins que l’ancienne octave unique ; Détaillé retrouve ses deux octaves.
 - [C128](refonte/journal/C128.md) — Bissection du Brasier C37, recalage à 3,6 m, nouvelle référence et contrôle CPU du domaine et du cadrage.
+- [C131](refonte/journal/C131.md) — Protocole commun C130 à trois bras et vrai Bois natif dans GPUI : raccord fait (même `MTLDevice`, aucune copie CPU) ; cadence native non mesurée (session verrouillée) ; web headless 60 i/s, GPU inconclusif ; recommandation B sous condition ; branche du lot, non fusionnée.
 - [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.
 - [C124](refonte/journal/C124.md) — Spectacle en temps simulé.
 - [C123](refonte/journal/C123.md) — Annuler et rétablir les réglages du studio.

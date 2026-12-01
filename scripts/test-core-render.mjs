@@ -1341,7 +1341,7 @@ function hazeReadback({ plumeWidth = 3, size = [80, 56], ignoreScene = false } =
   return { field: { size: [w, h, 1], values: field }, march: { size: [w, h, 1], values: march }, heat: { size: [...dims, 1].slice(0, 3), values: heat },
     dims, cellSize, boxMin, boxSize, camera: view, simulationTime: 8,
     // The camera's planes and a floor far below: what the scene distance is bounded with.
-    scene: { near: camera.near, far: camera.far, floorY: -5, floorRadius: 50 } };
+    scene: { near: camera.near, far: camera.far, floorY: -5, floorRadius: 50, floorVisible: true } };
 }
 const corrupt = (readback, change) => { const copy = structuredClone(readback); change(copy); return copy; };
 const refused = (result, reason) => { assert.equal(result.pass, false, `accepted: ${JSON.stringify(result.failures)}`); assert.ok(result.failures.some((failure) => reason.test(failure)), `${result.failures.join(' ; ')} ≠ ${reason}`); };
@@ -1444,6 +1444,10 @@ test('C126 parity verdict: the scene distance, taken from the pass, is bounded w
   const floored = compareHaze(corrupt(readback, (copy) => { copy.scene.floorY = 0; }));
   assert.ok(floored.scene.raysOverFloor > 100);
   refused(floored, /au-delà du sol/);
+  // A decor scene that hides the studio floor (the candle on its table) is bounded by the planes alone.
+  const hidden = compareHaze(corrupt(readback, (copy) => { copy.scene.floorY = 0; copy.scene.floorVisible = false; }));
+  assert.deepEqual([hidden.pass, hidden.scene.floorDrawn, hidden.scene.raysOverFloor], [true, false, 0]);
+  refused(compareHaze(corrupt(readback, (copy) => { delete copy.scene.floorVisible; })), /la distance de scène ne peut pas être bornée/);
   // A scene distance in front of the near plane; no planes or floor at all.
   refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < copy.march.values.length / 4; i += 1) if (copy.march.values[i * 4 + 3] !== 0) copy.march.values[i * 4] = 0.001; })), /distances de scène hors/);
   refused(compareHaze(corrupt(readback, (copy) => { delete copy.scene; })), /la distance de scène ne peut pas être bornée/);

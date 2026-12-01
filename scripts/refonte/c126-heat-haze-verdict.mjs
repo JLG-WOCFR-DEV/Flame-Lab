@@ -9,8 +9,9 @@
 // The mirror decides alone which rays cross the box (camera matrices and box only) and what each one
 // must hold; the pass's own mask is compared with it, never used to choose what is recomputed. The
 // scene distance is the one input taken from the pass: it comes from the scene depth, which this check
-// does not reproduce. It is BOUNDED independently, not verified: between the camera's planes, and never
-// beyond the studio floor under the ray (the floor is always drawn; anything else can only be nearer).
+// does not reproduce. It is BOUNDED independently, not verified: between the camera's planes, and, in
+// the scenes that draw the studio floor, never beyond it under the ray (anything else can only be
+// nearer). A decor scene that hides the floor (the candle on its table) keeps the planes alone.
 //
 // Budgets are shares of what the mirror finds active, not of the image: a scene whose haze covers a
 // thousand pixels may not hide a hundred wrong ones.
@@ -70,7 +71,8 @@ export function compareHaze(out) {
   if (out.heat.values.length !== cells || out.field.values.length !== pixels * 4 || out.march.values.length !== pixels * 4
     || out.march.size[0] !== w || out.march.size[1] !== h) { fail('tailles incohérentes'); result.pass = false; return result; }
   const scene = out.scene;
-  if (!scene || !(scene.near > 0) || !(scene.far > scene.near) || !Number.isFinite(scene.floorY) || !(scene.floorRadius > 0)) {
+  if (!scene || !(scene.near > 0) || !(scene.far > scene.near) || typeof scene.floorVisible !== 'boolean'
+    || (scene.floorVisible && (!Number.isFinite(scene.floorY) || !(scene.floorRadius > 0)))) {
     fail('plans de la caméra ou sol absents : la distance de scène ne peut pas être bornée'); result.pass = false; return result;
   }
   // Every value read back, sampled by a ray or not.
@@ -111,7 +113,7 @@ export function compareHaze(out) {
     if (drawn) {
       const depth = sceneT * mirrorCosine;
       let bounded = depth >= scene.near * (1 - SCENE_RELATIVE) && depth <= scene.far * (1 + SCENE_RELATIVE);
-      if (direction[1] < 0 && origin[1] > scene.floorY) {
+      if (scene.floorVisible && direction[1] < 0 && origin[1] > scene.floorY) {
         const floorT = (scene.floorY - origin[1]) / direction[1];
         if (Math.hypot(origin[0] + direction[0] * floorT, origin[2] + direction[2] * floorT) < scene.floorRadius) {
           floorSeen += 1;
@@ -126,7 +128,7 @@ export function compareHaze(out) {
     momentMax = Math.max(momentMax, cpu[i].depthMoment);
   }
   Object.assign(result, { inBox, drawn: drawnCount, coverageDisagreeing: coverage, spanDisagreeing: span, benchModeDrawn: benchDrawn && drawnCount > 0, deviationMax, weightMax, momentMax,
-    scene: { outOfBounds: sceneOut, raysOverFloor: floorSeen } });
+    scene: { outOfBounds: sceneOut, floorDrawn: scene.floorVisible, raysOverFloor: floorSeen } });
   if (sceneOut > 0) fail(`${sceneOut} distances de scène hors des plans de la caméra ou au-delà du sol`);
   if (!result.benchModeDrawn) fail('mode de banc non dessiné');
   if (coverage > 0) fail(`${coverage} rayons en désaccord sur la boîte`);

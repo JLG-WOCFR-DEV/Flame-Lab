@@ -81,10 +81,13 @@ async function readHaze(steps) {
   haze.debug.value = 0; core.renderFrame(); await frame();
   const heat = await read(core.solver.scalars, [1]);
   const camera = core.camera, bounds = core.solver.bounds;
-  // The studio floor (always drawn) and the camera's planes: what the scene distance is bounded with.
+  // The camera's planes and the studio floor, when this scene draws it (a decor scene may hide it): what
+  // the scene distance is bounded with.
   const floor = core.floorMesh, floorShape = floor.geometry.parameters;
+  let floorVisible = true, node = floor;
+  while (node && node !== core.scene) { floorVisible &&= node.visible; node = node.parent; }
   const scene = { near: camera.near, far: camera.far, floorY: floor.getWorldPosition(camera.position.clone()).y,
-    floorRadius: floorShape.radius * Math.cos(Math.PI / floorShape.segments), floorVisible: floor.visible && floor.parent === core.scene };
+    floorRadius: floorShape.radius * Math.cos(Math.PI / floorShape.segments), floorVisible: floorVisible && node === core.scene && core.scene.visible };
   return { field, march, heat, scene, gain: core.heatHazeGain, preset: core.presetId, profile: core.renderProfile, simulationTime: core.solver.simulationTime,
     cellSize: core.solver.grid.cellSize, dims: core.solver.grid.dims, boxMin: bounds.min.toArray(), boxSize: bounds.size.toArray(),
     camera: { world: camera.matrixWorld.toArray(), projection: camera.projectionMatrix.toArray(), position: camera.position.toArray() },
@@ -94,7 +97,7 @@ async function readHaze(steps) {
 const line = (id, time, result, errors) => `[parité] ${id} t=${time.toFixed(1)} s : ${result.size.join(' × ')}, ${result.inBox} rayons dans la boîte (${result.coverageDisagreeing} en désaccord), `
   + `${result.active} pixels actifs, déviation max ${result.deviationMax.toFixed(3)}, ${result.disagreeing} en désaccord (budget ${result.budget}, pire relatif ailleurs ${(result.worstRelative * 100).toFixed(2)} %), `
   + `moments ${result.moments.disagreeing} en désaccord sur ${result.moments.weighted} (budget ${result.moments.budget}, profondeur à ${result.moments.depthWorstCells.toFixed(2)} cellule près), `
-  + `distance de scène hors bornes sur ${result.scene.outOfBounds} (${result.scene.raysOverFloor} rayons vers le sol), `
+  + `distance de scène hors bornes sur ${result.scene.outOfBounds} (${result.scene.floorDrawn ? `${result.scene.raysOverFloor} rayons vers le sol` : 'sol masqué : plans de la caméra seuls'}), `
   + `${result.pass && !errors.length ? 'PASS' : `ÉCHEC : ${[...result.failures, ...errors].join(' ; ')}`}`;
 
 /**

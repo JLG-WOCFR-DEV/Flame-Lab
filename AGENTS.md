@@ -46,7 +46,7 @@ historiques sur le Mac M4 partagé ne qualifient pas d’autres matériels.
 7. `scope:check` vérifie la fermeture des entrées, des scripts npm et des ressources publiques ; régénérer sa liste avec `node scripts/check-v2-scope.mjs --write` si elle change légitimement.
 8. Ne jamais inventer de build, mesure, capture ou qualification GPU. Distinguer tests CPU, navigateur, Electron natif et paquet.
 9. Régénérer `MANIFEST.sha256` (`npm run integrity:write`), puis `npm run integrity:check` avant livraison.
-10. Tout lot qui change l’image d’une recette C37 doit rejouer `npm run recipes:check` sur GPU. Pour une évolution voulue qui sort des tolérances, mettre à jour le cadrage si nécessaire, renouveler la recette avec `npm run recipes:baseline -- --recipes <id>`, puis rejouer le contrôle complet.
+10. Tout lot qui change l’image d’une recette C37 rejoue `npm run recipes:check`.
 
 ## Conditions d’arrêt
 

@@ -1925,6 +1925,19 @@ test('C127: an export keeps the march material it began with; the request made m
   fresh.dispose();
   assert.equal(fresh.marchMaterials.lattice, null); assert.equal(fresh.detailLattices, null);
   volume.dispose();
+  // Final review: the device is lost during an export with a request pending. Nothing is built for it, the
+  // march keeps its material; an ordinary cancellation (above) still applies its request.
+  const lost = c127Volume(), kept = lost.mesh.material;
+  lost.beginExport(16); lost.setDetailLattice(true);
+  lost.endExport(true);
+  assert.equal(lost.mesh.material, kept); assert.equal(lost.detailLattice, false);
+  assert.equal(lost.marchMaterials.lattice, null); assert.equal(lost.detailLattices, null);
+  // The dropped request does not come back at the next export either.
+  lost.beginExport(16); lost.endExport();
+  assert.equal(lost.marchMaterials.lattice, null); assert.equal(lost.detailLattices, null);
+  lost.dispose();
+  const core = readFileSync(new URL('../src/core/FlameCore.ts', import.meta.url), 'utf8');
+  assert.match(core, /volume\.endExport\(this\.deviceLost\);/);
   // The source guard: the request is only applied outside an export, and endExport() applies it.
   const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
   assert.match(source, /if \(!this\.exportTarget\) this\.applyDetailLattice\(\);/);

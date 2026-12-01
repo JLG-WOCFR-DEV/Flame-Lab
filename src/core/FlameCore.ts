@@ -772,7 +772,8 @@ export class FlameCore implements FlameEngine {
       throw error;
     } finally {
       signal?.removeEventListener('abort', cancel);
-      volume.endExport();
+      // C127: after a device loss nothing is built for a request made during the export.
+      volume.endExport(this.deviceLost);
       this.exportRun = null;
       this.accumulator = 0;
       if (run.resume) this.start();

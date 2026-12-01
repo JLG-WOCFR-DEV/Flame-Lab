@@ -680,9 +680,14 @@ export class FlameVolumeRenderer {
     return unpadRows(raw, target.size, target.size);
   }
 
-  /** Idempotent. The next ordinary image starts a new temporal history. */
-  endExport(): void {
+  /**
+   * Idempotent. The next ordinary image starts a new temporal history. `dropRequest`: the device
+   * was lost during the export, so the detail noise source asked for meanwhile is forgotten and
+   * nothing is built for it; a cancelled export keeps its request.
+   */
+  endExport(dropRequest = false): void {
     if (!this.exportTarget) return;
+    if (dropRequest) this.detailLatticeAsked = this.detailLattice;
     this.exportTarget.dispose();
     this.exportTarget = null;
     this.exportParams = null;

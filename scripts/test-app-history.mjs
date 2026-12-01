@@ -128,6 +128,30 @@ test('C123 contrôle n°8 : seule la fin du geste qui a ouvert le pas le ferme',
   assert.equal(history.size('cabane'), 7);
 });
 
+test('C123 contrôle final n°8 : un relâchement perdu ne garde pas le geste ouvert', () => {
+  const { clock, history } = clockedHistory();
+  let document = base;
+  const edit = () => { const next = windy(document, [(document.flow.wind?.[0] ?? 0) + 0.1, 0, 0]); history.record('cabane', document, next, 'Vent', { group: 'wind' }); document = next; };
+  // A drag whose release never reaches the page, a key two seconds later, then another pointer.
+  history.pointerStart(1, true); edit(); clock.t += 100; edit();
+  clock.t += 2000; history.keyGesture('ArrowRight', false); edit();
+  clock.t += 2000; history.pointerStart(5, true); edit();
+  assert.equal(history.size('cabane'), 3, 'three gestures give three steps');
+  // A live drag keeps absorbing its own edits and a second finger, however long it lasts.
+  history.pointerEnd(5);
+  history.pointerStart(1, true);
+  for (let i = 0; i < 6; i += 1) { clock.t += 1000; edit(); }
+  history.pointerStart(3, true); edit();
+  assert.equal(history.size('cabane'), 4);
+  // Two presses of the same key exactly `keyGroupMs` apart are two steps; closer, one.
+  history.pointerEnd(1);
+  history.keyGesture('ArrowRight', false); edit();
+  clock.t += 499; history.keyGesture('ArrowRight', false); edit();
+  assert.equal(history.size('cabane'), 5);
+  clock.t += 500; history.keyGesture('ArrowRight', false); edit();
+  assert.equal(history.size('cabane'), 6);
+});
+
 test('C123 : historique borné à 100 pas, indépendant par emplacement', () => {
   const { history } = clockedHistory();
   let document = base;

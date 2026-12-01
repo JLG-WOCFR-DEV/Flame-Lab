@@ -426,6 +426,7 @@ async function withStudioTabs(run) {
       gestures() {
         const effect = hook.body.body.map((node) => node.expression)
           .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('pointerup'));
+        tab.document ??= Object.assign(new EventTarget(), { visibilityState: 'visible' });
         return runInNewContext(`(${code.slice(effect.arguments[0].start, effect.arguments[0].end)})`, tab)();
       },
       fire(type, init = {}, target = null) {
@@ -1068,6 +1069,26 @@ await test('C123 contrôle n°8 : un pointeur étranger ne coupe pas le geste en
     a.fire('pointerdown', { pointerId: 1 }, setting); a.fire('pointerup', { pointerId: 1 }, setting); a.fire('click', {}, setting); a.wind([4, 0, 0]);
     assert.equal(await a.undo(), true);
     assert.deepEqual(a.tab.documentRef.current, keyed);
+    // A drag interrupted by the window losing focus (its release never arrives) is closed there.
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.wind([5, 0, 0]);
+    const dragged = a.tab.documentRef.current;
+    a.tab.window.dispatchEvent(new Event('blur'));
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([6, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, dragged, 'the key press after the blur is its own step');
+    // Likewise when the tab is hidden, or the pointer capture is lost.
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.wind([7, 0, 0]);
+    const hiddenAt = a.tab.documentRef.current;
+    a.tab.document.visibilityState = 'hidden'; a.tab.document.dispatchEvent(new Event('visibilitychange')); a.tab.document.visibilityState = 'visible';
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([8, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, hiddenAt);
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.wind([9, 0, 0]);
+    const captured = a.tab.documentRef.current;
+    a.fire('lostpointercapture', { pointerId: 1 }, setting);
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([10, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, captured);
   } finally { detach(); }
 }));
 

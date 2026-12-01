@@ -201,12 +201,21 @@ export function useFlameStudio() {
     window.addEventListener('pointerdown', start, options);
     window.addEventListener('pointerup', end, options);
     window.addEventListener('pointercancel', end, options);
+    // A release the page never sees: lost capture, or the window or tab left mid-gesture.
+    window.addEventListener('lostpointercapture', end, options);
+    const leave = () => settingsHistory.endGesture();
+    const hidden = () => { if (document.visibilityState === 'hidden') leave(); };
+    window.addEventListener('blur', leave);
+    document.addEventListener('visibilitychange', hidden);
     window.addEventListener('click', click, options);
     window.addEventListener('keydown', key, options);
     return () => {
       window.removeEventListener('pointerdown', start, options);
       window.removeEventListener('pointerup', end, options);
       window.removeEventListener('pointercancel', end, options);
+      window.removeEventListener('lostpointercapture', end, options);
+      window.removeEventListener('blur', leave);
+      document.removeEventListener('visibilitychange', hidden);
       window.removeEventListener('click', click, options);
       window.removeEventListener('keydown', key, options);
     };

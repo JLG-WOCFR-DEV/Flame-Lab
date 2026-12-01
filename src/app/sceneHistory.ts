@@ -9,6 +9,8 @@ import { DEFAULT_DOMAIN_STEPS } from '../core/sim/gridSpec.ts';
 export const HISTORY_LIMIT = 100;
 /** Presses of the same key closer than this stay in one keyboard gesture. */
 export const HISTORY_KEY_GROUP_MS = 500;
+/** A pointer gesture with no edit for this long has lost its release (capture, window or tab change). */
+export const HISTORY_POINTER_STALE_MS = 1500;
 
 type Section = 'combustion' | 'flow' | 'render';
 type Path = readonly [string] | readonly [Section, string];
@@ -69,7 +71,7 @@ export function settingsNeedRebuild(a: SceneDocument, b: SceneDocument): boolean
     || !same(a.domainSteps ?? DEFAULT_DOMAIN_STEPS, b.domainSteps ?? DEFAULT_DOMAIN_STEPS);
 }
 
-export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY_KEY_GROUP_MS, now = () => performance.now() } = {}) {
+export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY_KEY_GROUP_MS, pointerStaleMs = HISTORY_POINTER_STALE_MS, now = () => performance.now() } = {}) {
   // `revision` is the save revision the pile describes (C84 slot token).
   const stacks = new Map<string, { undo: HistoryStep[]; redo: HistoryStep[]; revision: string }>();
   const listeners = new Set<(view: HistoryView) => void>();
@@ -78,6 +80,15 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY
   // The input that opened the current gesture; only its own end closes it.
   let owner: { pointer: number } | { key: string } | null = null;
   let lastKeyAt = -Infinity;
+  let lastPointerAt = -Infinity;
+  // A drag whose release never reached the page (lost capture, another window) must not
+  // absorb later gestures: without an edit for `pointerStaleMs`, it is closed.
+  const dropStalePointer = () => {
+    if (owner && 'pointer' in owner && now() - lastPointerAt >= pointerStaleMs) {
+      gesture += 1;
+      owner = null;
+    }
+  };
   const view = (): HistoryView => {
     const stack = stacks.get(focused);
     if (!stack) return EMPTY;
@@ -126,10 +137,12 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY
      * elsewhere (scene, second finger) or of another pointer during a drag is foreign.
      */
     pointerStart(pointer: number, onSetting: boolean) {
+      dropStalePointer();
       // A new press of the same pointer also recovers from a release the page missed.
       if (!onSetting || (owner && 'pointer' in owner && owner.pointer !== pointer)) return;
       gesture += 1;
       owner = { pointer };
+      lastPointerAt = now();
     },
     /** Only the release of the pointer that opened the drag closes it. */
     pointerEnd(pointer: number) {
@@ -149,9 +162,10 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY
      * Keys pressed during a pointer drag belong to it.
      */
     keyGesture(key: string, repeat: boolean) {
+      dropStalePointer();
       if (owner && 'pointer' in owner) return;
       const at = now();
-      if (!repeat && (!owner || owner.key !== key || at - lastKeyAt > keyGroupMs)) gesture += 1;
+      if (!repeat && (!owner || owner.key !== key || at - lastKeyAt >= keyGroupMs)) gesture += 1;
       owner = { key };
       lastKeyAt = at;
     },
@@ -163,6 +177,7 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY
       let stack = stacks.get(key);
       if (stack) stack.revision = revision;
       if (!changedSettings(before, after).length) return;
+      if (owner && 'pointer' in owner) lastPointerAt = now();
       if (!stack) stacks.set(key, stack = { undo: [], redo: [], revision });
       const top = stack.undo.at(-1);
       stack.redo.length = 0;

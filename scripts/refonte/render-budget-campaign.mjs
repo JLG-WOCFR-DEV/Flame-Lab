@@ -47,6 +47,8 @@ export const VARIANTS = {
   scale70: { render: { renderScale: 0.7 } },
   bloom50: { bloomScale: 0.5 },
   stride2: { render: { lightUpdateStride: 2 } },
+  // C125: the CPU point light of before instead of the light field (no field pass, no field read).
+  point: { fireLight: 'point' },
 };
 
 async function main() {
@@ -56,6 +58,8 @@ async function main() {
     variants: { type: 'string', default: 'base,oct1,oct2,steps192' }, rounds: { type: 'string', default: '2' },
     frames: { type: 'string', default: '120' }, warm: { type: 'string', default: '150' },
     'lock-wait': { type: 'string', default: '1800' },
+    // C125: a studio decor scene (?scene=piece with --presets bois): the decor fills the scene pass.
+    scene: { type: 'string' },
   } });
   const port = Number(values.port), out = values.out;
   assert.ok(Number.isInteger(port) && port >= 5200 && out, 'Usage: render-budget-campaign.mjs --port <Portly> --out <dossier>');
@@ -66,7 +70,7 @@ async function main() {
   await mkdir(join(out, 'raw'), { recursive: true });
   const report = { method: 'flame-core-c83-render-budget-v2', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     dirty: execFileSync('git', ['status', '--porcelain', 'src'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean),
-    host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, startedAt: new Date().toISOString(),
+    host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, startedAt: new Date().toISOString(), scene: values.scene ?? null,
     protocol: { frames, warmFrames, rounds, variants, order: 'A/B then B/A',
       replay: 'resetSimulation + warm frames of exactly one step, base solver; frame loop held from the warm-up to the window and after it; field hash, window start/end steps and window parameters checked',
       held: 'profile ceiling, maxSubsteps 1, one step per frame, governor frozen', total: 'union of GPU ranges per frame (rangeTiming)',
@@ -97,10 +101,10 @@ async function main() {
           const { saveStudioProfile } = await import('/src/app/studioProfiles.ts');
           saveStudioProfile(id, location.href);
         }, profile), 60000, `Profil ${profile} non semé en 60 s (serveur Vite ?).`);
-        await page.goto(base + '/?tier=M&preset=' + preset);
+        await page.goto(base + '/?tier=M&preset=' + preset + (values.scene ? '&scene=' + values.scene : ''));
         await page.bringToFront();
-        await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready',
-          null, { timeout: 120000 });
+        await page.waitForFunction((decor) => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready'
+          && (!decor || window.__FLAME_CORE__.extraProps?.children.length > 0), Boolean(values.scene), { timeout: 240000 });
         const meta = await withTimeout(page.evaluate(installPageHarness, RENDER_PROFILES[profile].bloomScale),
           60000, `Harnais non installé en 60 s (${preset}/${profile}).`);
         assert.equal(meta.supported, true, 'timestamp-query absent');
@@ -136,7 +140,7 @@ async function main() {
               field: raw.field, sameField: raw.field.hash === fieldHash, startTime: raw.startTime, endTime: raw.simulationTime, steps: raw.steps,
               oneStepPerFrame: steps.length === raw.raf.length && steps.every((s) => s === 1),
               gpu: summary, fps: iv.length * 1000 / (raw.raf.at(-1) - raw.raf[0]), medianIntervalMs: median(iv),
-              params: raw.params, solver: raw.solver, bloomScale: raw.bloomScale, canvas: raw.canvas, visibility: raw.visibility, errors: errors.slice() };
+              params: raw.params, solver: raw.solver, bloomScale: raw.bloomScale, fireLight: raw.fireLight, canvas: raw.canvas, visibility: raw.visibility, errors: errors.slice() };
             report.runs.push(row);
             const file = `raw/${preset}-${profile}-${round}-${name}.json`;
             await writeFile(join(out, file), JSON.stringify({ ranges: raw.ranges, calls: raw.calls, raf: raw.raf, substeps: raw.substeps }));

@@ -39,7 +39,9 @@ export async function installPageHarness(bloomScale, inject) {
       emptySpaceSkip: p.emptySpaceSkip, lightUpdateStride: p.lightUpdateStride },
     solver: { maccormack: core.solver.maccormack, pressureCycles: core.solver.pressureCycles },
     // C83 third review: bloom resolution too (variant bloom50), read from the bloom pass itself.
-    bloomScale: core.volume.bloomPass?.getResolutionScale?.() ?? null };
+    bloomScale: core.volume.bloomPass?.getResolutionScale?.() ?? null,
+    // C125: light model of the fire on the decor (variant point: the CPU point light of before).
+    fireLight: core.fireLightModel ?? 'point' };
   };
   const oldFrame = core.frame;
   // mode: 'idle' (free running, before the first window), 'hold' (no frame runs: nothing
@@ -82,6 +84,8 @@ export async function installPageHarness(bloomScale, inject) {
   const apply = (v, withSolver) => {
     core.volume.setParams({ ...original.render, ...(v.render ?? {}) });
     core.volume.setBloomScale(v.bloomScale ?? bloomScale);
+    // C125: null gives the choice back to the profile and the recipe. The loop is held or running: no extra render.
+    if (typeof core.setFireLightModel === 'function') core.setFireLightModel(v.fireLight ?? null);
     core.solver.maccormack = withSolver ? v.solver?.maccormack ?? original.maccormack : original.maccormack;
     core.solver.pressureCycles = withSolver ? v.solver?.pressureCycles ?? original.pressureCycles : original.pressureCycles;
     Object.assign(held, { raySteps: core.volume.params.raySteps, renderScale: core.volume.params.renderScale,
@@ -119,7 +123,7 @@ export async function installPageHarness(bloomScale, inject) {
       }
       const params = compileOnly ? applied : win.last;
       return { ranges, calls: calls.slice(), raf, substeps, field: fieldInfo, startTime, visibility: document.visibilityState,
-        steps: { warm, start: win.startSteps, end: win.endSteps, afterRead }, params: params.render, solver: params.solver, bloomScale: params.bloomScale,
+        steps: { warm, start: win.startSteps, end: win.endSteps, afterRead }, params: params.render, solver: params.solver, bloomScale: params.bloomScale, fireLight: params.fireLight,
         canvas: [core.canvas.width, core.canvas.height], simulationTime: win.endSteps === null ? null : win.endSteps / 60 };
     },
   };

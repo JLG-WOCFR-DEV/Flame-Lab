@@ -16,6 +16,7 @@
 //   node scripts/refonte/c126-heat-haze-browser.mjs --port <Portly> --out <dossier>
 //     [--scenes bois,brasier,piece,bougie] [--profile detailed]
 //   node scripts/refonte/c126-heat-haze-browser.mjs --sheet <dossier> [--sheet-out <png>]   (no GPU: lays the captures out)
+//   node scripts/refonte/c126-heat-haze-browser.mjs --port <Portly> --out <dossier> --toggles 40   (haze off and on again: time and resources)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -109,6 +110,19 @@ async function installDriver() {
       const volume = core.volume;
       for (let k = 0; k < 2; k += 1) { volume.jitterFrozen = true; volume.render(core.solver.simulationTime); await frame(); }
       await frame();
+    },
+    /**
+     * The same deterministic image with the hazed composition in place and its gain at exactly 0:
+     * what the composition itself changes when it has nothing to displace.
+     */
+    async zero() {
+      core.setHeatHazeMode(null);
+      const volume = core.volume, gain = volume.hazeGain.value;
+      if (!(gain > 0)) return false;
+      for (let k = 0; k < 2; k += 1) { volume.hazeGain.value = 0; volume.jitterFrozen = true; volume.render(core.solver.simulationTime); await frame(); }
+      await frame();
+      volume.hazeGain.value = gain;
+      return true;
     },
     /** Explicit bench readback of the deviation target (never inside a frame). RG only. */
     async field() {
@@ -296,6 +310,12 @@ async function campaign(values) {
           await page.evaluate(() => window.__C126__.fixed(false));
           const hazed = await shoot(null);
           entry.effect = { ...imageDifference(hazed, plain, box), repeat: imageDifference(plainAgain, plain, box).max, file: `${id}-${shot.name}-ecart.png` };
+          entry.effect.differingPixels = Math.round(entry.effect.differingShare * plain.width * plain.height);
+          // The hazed composition with a gain of exactly 0 against the plain one: the composition alone.
+          if (await page.evaluate(() => window.__C126__.zero())) {
+            const zero = imageDifference(await shoot(null), plain, box);
+            entry.zeroGain = { differingPixels: Math.round(zero.differingShare * plain.width * plain.height), max: zero.max };
+          }
           await writeFile(join(out, entry.effect.file), differenceImage(hazed, plain));
           // A haze that displaces lookups by more than a pixel somewhere must change the image; the same mode twice must not.
           assert.equal(entry.effect.repeat, 0, 'image sans tramage non répétable');
@@ -314,8 +334,9 @@ async function campaign(values) {
           }
           run.shots.push(entry);
           const d = entry.displacement;
-          console.log(`[c126] ${id} ${shot.name} t=${state.simulationTime.toFixed(2)} s gain ${entry.gain} : déplacement max ${d?.maxPx.toFixed(2)} px, moyen ${d?.meanPx.toFixed(2)} px sur ${((d?.coverage ?? 0) * 100).toFixed(1)} % ; `
-            + `image à image sans ${entry.still.sans.frameToFrameInBox?.toFixed(3)} avec ${entry.still.avec.frameToFrameInBox?.toFixed(3)} ; écart seul ${entry.effect.mean.toFixed(3)} (max ${entry.effect.max.toFixed(1)}, répétition ${entry.effect.repeat})`
+          console.log(`[c126] ${id} ${shot.name} t=${state.simulationTime.toFixed(2)} s gain ${entry.gain} : déplacement max ${d?.maxPx.toFixed(5)} px, moyen ${d?.meanPx.toFixed(2)} px sur ${((d?.coverage ?? 0) * 100).toFixed(1)} % ; `
+            + `image à image sans ${entry.still.sans.frameToFrameInBox?.toFixed(3)} avec ${entry.still.avec.frameToFrameInBox?.toFixed(3)} ; écart seul ${entry.effect.mean.toFixed(3)} (max ${entry.effect.max.toFixed(1)}, ${entry.effect.differingPixels} pixels, répétition ${entry.effect.repeat}) ; `
+            + `composition à gain nul : ${entry.zeroGain ? `${entry.zeroGain.differingPixels} pixels` : 'non mesurée'}`
             + (entry.moving ? ` ; en mouvement Δ ${entry.moving.meanChangePx.toFixed(3)} px/image pour ${entry.moving.meanPx.toFixed(3)} px` : ''));
           await save();
         }
@@ -332,6 +353,86 @@ async function campaign(values) {
     await save();
   }
   if (!report.complete) process.exitCode = 1;
+}
+
+/**
+ * Page side (serialized): turn the haze off and on again `count` times on a frozen field and time
+ * each first image (wall time until the GPU has finished it: shader builds and pipeline creation
+ * included). The renderer's own resource counters before and after say whether anything leaks.
+ */
+async function toggleBench(count) {
+  const core = window.__FLAME_CORE__;
+  core.stop(); core.start = () => {};
+  core.setFramingOffset(0);
+  core.setRenderProfile(core.renderProfile);
+  core.resetSimulation();
+  const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  const device = core.renderer.backend.device;
+  for (let i = 0; i < 240; i += 1) { core.stepSimulation(); core.renderFrame(); await frame(); }
+  const state = () => { const target = core.volume.heatHazeField?.pass.renderTarget;
+    return { memory: { ...core.renderer.info.memory }, gain: core.heatHazeGain, field: Boolean(core.volume.heatHazeField), target: target ? [target.width, target.height] : null }; };
+  const timed = async (mode) => {
+    await frame();
+    const start = performance.now();
+    core.setHeatHazeMode(mode); // the loop is stopped: this renders one image
+    await device.queue.onSubmittedWorkDone();
+    return performance.now() - start;
+  };
+  // A plain image re-rendered, as the yardstick of one image on this field.
+  const plain = [];
+  for (let k = 0; k < 8; k += 1) { await frame(); const start = performance.now(); core.renderFrame(); await device.queue.onSubmittedWorkDone(); plain.push(performance.now() - start); }
+  const before = state(), off = [], on = [];
+  let whileOff = null;
+  for (let k = 0; k < count; k += 1) {
+    off.push(await timed('off'));
+    if (k === count - 1) { await frame(); core.renderFrame(); await frame(); whileOff = state(); }
+    on.push(await timed(null));
+  }
+  await frame(); core.renderFrame(); await frame();
+  return { profile: core.renderProfile, preset: core.presetId, count, plain, off, on, before, whileOff, after: state(), visibility: document.visibilityState };
+}
+
+async function toggles(values) {
+  const port = Number(values.port), out = values.out, count = Number(values.toggles);
+  assert.ok(Number.isInteger(port) && port >= 5200 && port !== 5199 && out && Number.isInteger(count) && count >= 1 && count <= 200);
+  await mkdir(out, { recursive: true });
+  tolerateLockProbes();
+  const report = { method: 'flame-core-c126-heat-haze-toggles-v1', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    dirty: execFileSync('git', ['status', '--porcelain', 'src'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean),
+    host: os.cpus()[0].model, startedAt: new Date().toISOString(), profile: values.profile, loadBefore: os.loadavg() };
+  let release, browser;
+  while (!release) {
+    try { release = await acquireCampaignLock('C126 bascules de la distorsion'); }
+    catch (error) { if (!error.message.startsWith('Campagne GPU déjà active')) throw error; await new Promise((resolve) => setTimeout(resolve, 500)); }
+  }
+  try {
+    browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--window-position=0,0', '--window-size=1280,900'] });
+    report.browser = browser.version();
+    const base = 'http://127.0.0.1:' + port, errors = [];
+    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.route(base + '/seed-profile', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Profil</title>' }));
+    await page.goto(base + '/seed-profile');
+    await page.evaluate(async (profile) => { const { saveStudioProfile } = await import('/src/app/studioProfiles.ts'); saveStudioProfile(profile, location.href); }, values.profile);
+    await page.goto(base + '/?tier=M&preset=bois');
+    await page.bringToFront();
+    await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready', null, { timeout: 240000 });
+    const raw = await page.evaluate(toggleBench, count);
+    const stats = (values_) => { const sorted = [...values_].sort((a, b) => a - b); return { median: sorted[Math.floor(sorted.length / 2)], max: sorted.at(-1), first: values_[0] }; };
+    Object.assign(report, raw, { errors, loadAfter: os.loadavg(), summary: { plainMs: stats(raw.plain), offMs: stats(raw.off), onMs: stats(raw.on) } });
+    console.log(`[c126] ${count} bascules (${raw.profile}) : image ordinaire ${report.summary.plainMs.median.toFixed(1)} ms ; arrêt ${report.summary.offMs.median.toFixed(1)} ms (max ${report.summary.offMs.max.toFixed(1)}) ; `
+      + `reprise ${report.summary.onMs.median.toFixed(1)} ms (max ${report.summary.onMs.max.toFixed(1)}) ; textures ${raw.before.memory.textures} → ${raw.whileOff.memory.textures} (arrêt) → ${raw.after.memory.textures}, `
+      + `cibles ${raw.before.memory.renderTargets} → ${raw.whileOff.memory.renderTargets} → ${raw.after.memory.renderTargets}, programmes ${raw.before.memory.programs} → ${raw.after.memory.programs}, passe à l’arrêt : ${raw.whileOff.field ? 'présente' : 'libérée'}`);
+    await context.close();
+  } finally {
+    await browser?.close().catch(() => {});
+    release?.();
+    report.endedAt = new Date().toISOString();
+    await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  }
+  if (report.errors?.length) process.exitCode = 1;
 }
 
 /** Lays the captures of a campaign out in one PNG (headless page, no GPU work). */
@@ -362,8 +463,10 @@ figure{margin:0}img{display:block;width:640px;height:450px}figcaption{color:#999
 
 async function main() {
   const { values } = parseArgs({ options: { port: { type: 'string' }, out: { type: 'string' }, scenes: { type: 'string', default: 'bois,brasier,piece,bougie' },
-    profile: { type: 'string', default: 'detailed' }, 'lock-wait': { type: 'string', default: '7200' }, sheet: { type: 'string' }, 'sheet-out': { type: 'string' } } });
+    profile: { type: 'string', default: 'detailed' }, 'lock-wait': { type: 'string', default: '7200' }, sheet: { type: 'string' }, 'sheet-out': { type: 'string' },
+    toggles: { type: 'string' } } });
   if (values.sheet) await sheet(values.sheet, values['sheet-out'] ?? join(values.sheet, 'planche-avant-apres.png'));
+  else if (values.toggles) await toggles(values);
   else await campaign(values);
 }
 

@@ -9,11 +9,18 @@ import { RENDER_PROFILE_IDS } from '../../src/core/renderProfiles.ts';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { installStudioSampler, summarizeStudio } from './studio-measurement.mjs';
 
+// C125: FLAME_STUDIO_CASES=bois,brasier,piece picks the cases (piece: Bois in the room decor);
+// FLAME_FIRE_LIGHT=point forces the CPU point light of before (A/B of the decor light field).
+const CASES = { bois: '/?measure=1&tier=M&preset=bois', brasier: '/?measure=1&tier=M&preset=brasier',
+  piece: '/?measure=1&scene=piece&preset=bois&tier=M', cabane: '/?measure=1&tier=M&preset=cabane' };
+const cases = (process.env.FLAME_STUDIO_CASES ?? 'bois,brasier').split(',');
+const fireLight = process.env.FLAME_FIRE_LIGHT ?? null;
+assert.ok(cases.every((id) => id in CASES) && (fireLight === null || fireLight === 'point' || fireLight === 'field'));
 const port = Number(process.argv[2]), out = process.argv[3];
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535 && out, 'Usage: studio-profile-campaign.mjs <port Portly> <dossier>');
 await mkdir(out, { recursive: true });
 const report = { commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-  host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, runs: [] };
+  host: os.cpus()[0].model, cores: os.cpus().length, memoryGiB: os.totalmem() / 2 ** 30, cases, fireLight, runs: [] };
 const release = await acquireCampaignLock('Profils du studio');
 let browser;
 try {
@@ -23,7 +30,8 @@ try {
   ] });
   report.browser = browser.version();
   report.headless = process.env.FLAME_HEADED !== '1';
-  for (const preset of ['bois', 'brasier']) for (const profile of RENDER_PROFILE_IDS) {
+  for (const id of cases) for (const profile of RENDER_PROFILE_IDS) {
+    const preset = id === 'piece' ? 'bois' : id;
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
     try {
       const page = await context.newPage(), errors = [];
@@ -37,14 +45,18 @@ try {
         const { saveStudioProfile } = await import('/src/app/studioProfiles.ts');
         saveStudioProfile(id, location.href);
       }, profile);
-      await page.goto(base + '/?measure=1&tier=M&preset=' + preset);
+      await page.goto(base + CASES[id]);
       await page.bringToFront();
-      await page.waitForFunction(() => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready',
-        null, { timeout: 120000 });
+      // The approximated engine draws no decor: the page being ready is enough there.
+      await page.waitForFunction((decor) => window.__FLAME_CORE__?.isRunning && document.querySelector('.studio')?.dataset.phase === 'ready'
+        && (!decor || window.__FLAME_CORE__.extraProps === undefined || window.__FLAME_CORE__.extraProps.children.length > 0),
+        id === 'piece', { timeout: 240000 });
+      if (fireLight) await page.evaluate((model) => window.__FLAME_CORE__.setFireLightModel?.(model), fireLight);
       const meta = await page.evaluate(() => {
         const c = window.__FLAME_CORE__, backend = c.renderer?.backend;
         const tsl = c.constructor.name === 'FlameCore' && backend?.isWebGPUBackend && backend.device;
-        return { engine: c.engineId ?? (tsl ? 'tsl' : null), profile: c.renderProfile, preset: c.presetId, tier: c.gridTier, dims: c.solverForTools.grid.dims,
+        return { fireLight: c.fireLightModel ?? null, decor: c.extraProps?.children.length ?? 0,
+          engine: c.engineId ?? (tsl ? 'tsl' : null), profile: c.renderProfile, preset: c.presetId, tier: c.gridTier, dims: c.solverForTools.grid.dims,
           viewport: [innerWidth, innerHeight], dpr: devicePixelRatio, backend: backend?.isWebGPUBackend ? 'WebGPU' : null,
           adapter: backend?.device?.adapterInfo?.description, visibility: document.visibilityState };
       });
@@ -58,10 +70,10 @@ try {
         return window.__C21_MEASURE__.result();
       });
       const summary = summarizeStudio(raw);
-      const row = { ...meta, loadBefore, loadAfter: os.loadavg(), ...summary, errors };
+      const row = { case: id, ...meta, loadBefore, loadAfter: os.loadavg(), ...summary, errors };
       report.runs.push(row);
-      await writeFile(join(out, preset + '-' + profile + '.json'), JSON.stringify(raw));
-      console.log(preset, profile, JSON.stringify(summary.statistics), summary.invalidReasons);
+      await writeFile(join(out, id + '-' + profile + '.json'), JSON.stringify(raw));
+      console.log(id, profile, meta.fireLight, JSON.stringify(summary.statistics), summary.invalidReasons);
       assert.deepEqual(errors, []);
       assert.ok(summary.valid, summary.invalidReasons.join(', '));
     } finally { await context.close(); }

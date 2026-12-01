@@ -7,7 +7,7 @@ import { PNG, FRAME_KEYS, DERIVED_KEYS, indicators, derived, tolerance, compareR
 import { TIMES, RECIPES, QUALITY as QUALITY_FOR_TEST, benchUrl } from './config.mjs';
 import { PROTOCOL, validateBaseline } from './baseline.mjs';
 import { options } from './run.mjs';
-import { installClock } from './capture.mjs';
+import { installClock, portlyHolds, registerOnce, sourceFilesCommand } from './capture.mjs';
 import { regressionDetection } from './report.mjs';
 const picture = () => { const im = new PNG({ width: 1280, height: 900 }); im.data.fill(0); for (let i = 3; i < im.data.length; i += 4) im.data[i] = 255; return im; };
 const rectangle = (im, x0, y0, x1, y1, rgb) => {
@@ -434,4 +434,32 @@ test('C47 clock grants two fixed steps per frame, stops exactly and never drops 
   }
   assert.equal(dropped, 0);
   assert.equal(new URL(benchUrl(5352, 'bois', 'wasm', { ...QUALITY_FOR_TEST, maxSubsteps: 2 })).searchParams.get('traceMaxSubsteps'), '2');
+});
+
+test('C125 a Portly registration whose answer was lost is done when Portly holds exactly what was asked', () => {
+  const state = { projects: [{ name: 'Flame C125r', root: '/w', servers: [{ name: 'recipes', port: 5526, command: 'node scripts/recipes/serve.mjs C125r' }] }] };
+  const wanted = { project: 'Flame C125r', root: '/w', server: 'recipes', port: 5526, serverCommand: 'node scripts/recipes/serve.mjs C125r' };
+  assert.equal(portlyHolds(state, { project: 'Flame C125r', root: '/w' }), true);
+  assert.equal(portlyHolds(state, wanted), true);
+  // Another worktree, another port, another command, another name, an empty or missing state: not ours.
+  assert.equal(portlyHolds(state, { ...wanted, root: '/other' }), false);
+  assert.equal(portlyHolds(state, { ...wanted, port: 5527 }), false);
+  assert.equal(portlyHolds(state, { ...wanted, serverCommand: 'node scripts/recipes/serve.mjs' }), false);
+  assert.equal(portlyHolds(state, { ...wanted, server: 'studio' }), false);
+  assert.equal(portlyHolds({ projects: [] }, wanted), false);
+  assert.equal(portlyHolds(null, wanted), false);
+  // The duplicate error of a retry is a success only if the registration is really there.
+  const duplicate = () => { throw new Error('A server named recipes already exists'); };
+  assert.doesNotThrow(() => registerOnce(duplicate, () => portlyHolds(state, wanted)));
+  assert.throws(() => registerOnce(duplicate, () => portlyHolds({ projects: [] }, wanted)), /already exists/);
+  assert.throws(() => registerOnce(duplicate, () => portlyHolds(state, { ...wanted, port: 5527 })), /already exists/);
+  let ran = 0, asked = 0;
+  registerOnce(() => { ran += 1; }, () => { asked += 1; return false; });
+  assert.deepEqual([ran, asked], [1, 0], 'a registration that succeeds is not checked again');
+});
+
+test('C125 the source fingerprints of a campaign cover new files that are not committed yet', () => {
+  const args = sourceFilesCommand();
+  assert.deepEqual(args.slice(0, 4), ['ls-files', '--cached', '--others', '--exclude-standard']);
+  for (const path of ['src', 'scripts/recipes', 'core.html']) assert.ok(args.includes(path), path);
 });

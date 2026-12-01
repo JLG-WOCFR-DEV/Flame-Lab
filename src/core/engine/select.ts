@@ -30,6 +30,20 @@ export function selectEngine(search: string, development = false, preference?: (
   return wanted;
 }
 
+/** C125: which light the fire casts on the scene (FlameCore.setFireLightModel). */
+export type FireLightChoice = 'point' | 'field';
+
+/**
+ * C125: `?fireLight=point` asks for the CPU point light of before the light
+ * field, `?fireLight=field` forces the field (also in Fluide); anything else,
+ * or no parameter, leaves the choice to the render profile and the recipe.
+ * Read once, when the engine is created; no interface, not saved in a scene.
+ */
+export function requestedFireLight(search: string): FireLightChoice | null {
+  const query = new URLSearchParams(search).get('fireLight');
+  return query === 'point' || query === 'field' ? query : null;
+}
+
 function requestedEngine(search: string, development: boolean, preference?: () => string | null): EngineId {
   const query = new URLSearchParams(search).get('engine');
   if (query !== null) {

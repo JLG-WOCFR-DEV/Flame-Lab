@@ -15,6 +15,12 @@ import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, 
   SHARPEN_MAX_BOOST, sharpenBlockMean, sharpenOccupancyScale, sharpenScalar,
 } from '../src/core/render/flameShading.ts';
 import { BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, blackbodyChromaticityRec709 } from '../src/shared/blackbody.ts';
+import { DECOR_LIGHT_BOUNCE, DECOR_LIGHT_BOUNCE_REACH, DECOR_LIGHT_CLUSTER, DECOR_LIGHT_CLUSTER_FLOOR, DECOR_LIGHT_LIST, DECOR_LIGHT_SHARE, DECOR_LIGHT_MAX, DECOR_LIGHT_MAX_CELLS, DECOR_LIGHT_MIN_DISTANCE, DECOR_LIGHT_NORMAL_BIAS,
+  decorCellTransmission, decorCluster, decorClusterDims, decorEmissionCell, decorEscape, decorGather, decorIrradiance, decorLightBlock, decorLightDims,
+  decorEntryPoint, decorFieldRead, decorLightList, decorLuma, decorSurfaceLight, decorVirtualSource, decorVisibility } from '../src/core/render/decorLight.ts';
+import { DecorLightField } from '../src/core/render/DecorLightField.ts';
+import { RENDER_PROFILES, RENDER_PROFILE_IDS, resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
+import { DEFAULT_DECOR_LIGHT, PRESETS } from '../src/core/presets.ts';
 import { SCENE_PARAMETER_LIMITS } from '../src/core/persistence/sceneDocument.ts';
 import { BLUE_VISIBILITY_EPSILON, SOOT_VISIBILITY_EPSILON, OCCUPANCY_BLOCK,
   buildOccupancy, cellVisible, dilateOccupancy, cellExitDistance, maxCoarseCrossings,
@@ -597,6 +603,432 @@ test('lightUpdateStride amortizes light-volume dispatches and forces refresh on 
   calls.length = 0;
   volume.render(5);
   assert.equal(calls.filter((c) => c === 'core/light-volume').length, 1);
+  volume.dispose();
+  solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
+});
+
+// ---------------------------------------------------------------------------
+// C125 — the fire lights its decor. Mirrors of DecorLightField and FireFieldLight.
+
+const DECOR = { ...DEFAULT_RENDER };
+const close = (actual, expected, tolerance = 1e-9) => assert.ok(Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected)), `${actual} ≠ ${expected}`);
+/** One lit cluster at `clusterIndex` (mean emission `rgb`, centre in the cluster), the others dark. */
+const oneCluster = (clusterIndex, rgb, centre = [0.5, 0.5, 0.5]) => (index) => index === clusterIndex
+  ? { rgb, luma: decorLuma(rgb), centre } : { rgb: [0, 0, 0], luma: 0, centre: [0.5, 0.5, 0.5] };
+const open = () => 0;
+
+test('C125 the light grid follows the box, not the tier: at most 32 cells on the longest axis', () => {
+  assert.deepEqual([[48, 96, 48], [64, 128, 64], [96, 192, 96], [128, 256, 128], [144, 64, 64], [16, 16, 16]].map((dims) => decorLightBlock(dims)), [3, 4, 6, 8, 5, 2]);
+  assert.deepEqual(decorLightDims([64, 128, 64]), [16, 32, 16]);
+  assert.deepEqual(decorLightDims([144, 64, 64]), [29, 13, 13]); // partial last cells
+  assert.deepEqual(decorClusterDims([16, 32, 16]), [4, 8, 4]);
+  assert.deepEqual(decorClusterDims([29, 13, 13]), [8, 4, 4]);
+  for (const tier of [[48, 96, 48], [64, 128, 64], [96, 192, 96], [128, 256, 128], [144, 64, 64], [96, 64, 96]]) {
+    const cells = decorLightDims(tier), clusters = decorClusterDims(cells);
+    assert.ok(Math.max(...cells) <= DECOR_LIGHT_MAX_CELLS && clusters[0] * clusters[1] * clusters[2] <= 512, String(tier));
+  }
+});
+
+test('C125 emission of a block: mean of the raymarch emission, one colour look-up, solids dark, thick soot escapes less', () => {
+  const blockWorld = 0.1;
+  assert.deepEqual(decorEmissionCell([], blockWorld, DECOR), { rgb: [0, 0, 0], solid: 0 });
+  // Cold cells emit nothing, whatever their soot; the solid cover is the mean of the mask.
+  const cold = decorEmissionCell([{ heat: DECOR.heatFloor, soot: 2, solid: 0 }, { heat: 0, soot: 0, solid: 1 }], blockWorld, DECOR);
+  assert.deepEqual(cold, { rgb: [0, 0, 0], solid: 0.5 });
+  // Soot-free hot gas: optically thin, escape 1, the exact mean of emissionIntensity.
+  const gas = [{ heat: 1.4, soot: 0, solid: 0 }, { heat: 0.2, soot: 0, solid: 0 }, { heat: 1.4, soot: 0, solid: 0 }, { heat: 0.2, soot: 0, solid: 0 }];
+  const lit = decorEmissionCell(gas, blockWorld, DECOR);
+  const kelvin = BLACKBODY_TEMPERATURE_MIN_K + blackbodyLutCoordinate(1.4, DECOR) * (BLACKBODY_TEMPERATURE_MAX_K - BLACKBODY_TEMPERATURE_MIN_K);
+  blackbodyChromaticityRec709(kelvin).forEach((chroma, i) => close(lit.rgb[i], chroma * emissionIntensity(1.4, 0, DECOR) / 2));
+  // A solid cell does not emit, a half-solid one emits half.
+  const half = decorEmissionCell([{ heat: 1.4, soot: 0, solid: 0.5 }], blockWorld, DECOR);
+  const full = decorEmissionCell([{ heat: 1.4, soot: 0, solid: 0 }], blockWorld, DECOR);
+  close(half.rgb[0], full.rgb[0] / 2); assert.equal(half.solid, 0.5);
+  assert.deepEqual(decorEmissionCell([{ heat: 3, soot: 1, solid: 1 }], blockWorld, DECOR).rgb, [0, 0, 0]);
+  // Escape: 1 when thin, (1 − e^−τ)/τ, continuous at the switch, → 1/τ when thick.
+  close(decorEscape(0), 1); close(decorEscape(-1), 1); close(decorEscape(2), (1 - Math.exp(-2)) / 2);
+  assert.ok(Math.abs(decorEscape(1e-3) - decorEscape(1.0001e-3)) < 1e-6);
+  const sooty = decorEmissionCell([{ heat: 1.4, soot: 1, solid: 0 }], 0.5, DECOR);
+  const tau = DECOR.sootExtinction * 0.5;
+  blackbodyChromaticityRec709(kelvin).forEach((chroma, i) => close(sooty.rgb[i], chroma * emissionIntensity(1.4, 1, DECOR) * decorEscape(tau)));
+  // Stored ceiling of the half-float texture; finite on absurd inputs.
+  const huge = decorEmissionCell([{ heat: 1e6, soot: 0, solid: 0 }], 1e-3, DECOR);
+  assert.ok(huge.rgb.every((value) => Number.isFinite(value) && value <= DECOR_LIGHT_MAX));
+});
+
+test('C125 cluster: mean over its 4³ cells and luminance centre; cells outside the grid count zero', () => {
+  const dark = decorCluster(() => [0, 0, 0]);
+  assert.deepEqual(dark, { rgb: [0, 0, 0], luma: 0, centre: [0.5, 0.5, 0.5] });
+  const one = decorCluster((x, y, z) => (x === 3 && y === 0 && z === 1 ? [64, 32, 0] : [0, 0, 0]));
+  assert.deepEqual(one.rgb, [1, 0.5, 0]);
+  close(one.luma, decorLuma([1, 0.5, 0]));
+  [3.5 / 4, 0.5 / 4, 1.5 / 4].forEach((value, i) => close(one.centre[i], value));
+  // Two equal cells: the centre is between them. A partial cluster ignores the missing cells.
+  const two = decorCluster((x, y, z) => (y === 1 && z === 1 && (x === 0 || x === 3) ? [8, 8, 8] : [0, 0, 0]));
+  close(two.centre[0], 0.5);
+  const partial = decorCluster((x, y, z) => (x >= 2 ? null : [64, 64, 64]));
+  close(partial.rgb[0], 32); close(partial.centre[0], 0.25);
+  assert.equal(DECOR_LIGHT_CLUSTER, 4);
+});
+
+test('C125 occlusion: a wall one fine cell thick across a block is opaque; the light\'s own cell never hides it', () => {
+  const dims = [16, 32, 16], block = 4;
+  assert.equal(decorCellTransmission(0, block), 1);
+  assert.equal(decorCellTransmission(1 / block, block), 0);
+  close(decorCellTransmission(0.1, block), 0.6);
+  assert.equal(decorCellTransmission(5, block), 0);
+  assert.equal(decorVisibility(open, [2.5, 2.5, 2.5], [12.5, 20.5, 9.5], dims, block), 1);
+  // A wall plane at x = 8 (one fine cell thick: mean cover 1/4 of each emission cell it crosses).
+  const wall = (x) => (x === 8 ? 1 / block : 0);
+  for (const [from, to] of [[[2.5, 3.5, 3.5], [13.2, 3.9, 3.1]], [[2.5, 1.5, 14.5], [15.7, 30.2, 0.4]], [[7.5, 16.5, 8.5], [9.1, 16.5, 8.5]],
+    [[13.5, 4.5, 4.5], [2.2, 28.9, 12.1]], [[0.5, 0.5, 0.5], [15.5, 31.5, 15.5]]]) {
+    assert.equal(decorVisibility(wall, from, to, dims, block), 0, `${from} → ${to}`);
+    assert.equal(decorVisibility(wall, to.map((v) => Math.floor(v) + 0.5), from, dims, block), 0, `${to} → ${from}`);
+  }
+  // Same side of the wall: visible.
+  assert.equal(decorVisibility(wall, [2.5, 3.5, 3.5], [6.2, 20.1, 9.9], dims, block), 1);
+  // The receiver's own cell shades it; the cell that holds the light does not.
+  assert.equal(decorVisibility((x, y, z) => (x === 2 && y === 3 && z === 3 ? 1 : 0), [2.5, 3.5, 3.5], [6.5, 3.5, 3.5], dims, block), 0);
+  assert.equal(decorVisibility((x, y, z) => (x === 6 && y === 3 && z === 3 ? 1 : 0), [2.5, 3.5, 3.5], [6.5, 3.5, 3.5], dims, block), 1);
+  // Partial covers multiply; a light in the receiver's own cell is always seen through that cell only.
+  close(decorVisibility((x) => (x === 4 || x === 5 ? 0.1 : 0), [2.5, 3.5, 3.5], [8.5, 3.5, 3.5], dims, block), 0.36);
+  assert.equal(decorVisibility(() => 1, [2.5, 3.5, 3.5], [2.7, 3.6, 3.4], dims, block), 1);
+  // Reads outside the grid are clamped, never undefined.
+  assert.equal(decorVisibility(open, [0.5, 0.5, 0.5], [-3, 40, 20], dims, block), 1);
+});
+
+test('C125 gather: one source in free space is a point light, ε̄ · V / r² with a unit direction', () => {
+  const dims = [16, 32, 16], block = 4, cellSize = 0.02, blockWorld = block * cellSize;
+  const rgb = [10, 4, 1];
+  // Cluster (1, 2, 1) of 4 × 8 × 4, centre in the middle: emission cell coordinate (6, 10, 6).
+  const clusterIndex = 1 + 4 * 2 + 32 * 1, source = [6, 10, 6];
+  for (const cell of [[1, 1, 1], [14, 30, 2], [6, 20, 6], [10, 10, 6]]) {
+    const receiver = decorGather(cell, dims, block, cellSize, oneCluster(clusterIndex, rgb), open);
+    const d = source.map((v, axis) => v - (cell[axis] + 0.5)), r = Math.hypot(...d);
+    const volume = (DECOR_LIGHT_CLUSTER * blockWorld) ** 3;
+    rgb.forEach((value, i) => close(receiver.fluence[i], value * volume / (r * blockWorld) ** 2));
+    d.forEach((value, i) => close(receiver.direction[i], value / r));
+    close(receiver.distance, r * blockWorld);
+  }
+  // Inside the flame the distance is floored at one cell: finite, never a singularity.
+  const inside = decorGather([5, 9, 5], dims, block, cellSize, oneCluster(clusterIndex, rgb), open);
+  close(Math.hypot(...inside.direction), 1);
+  const floorCase = decorGather([6, 10, 6], dims, block, cellSize, oneCluster(clusterIndex, rgb, [0.5 + 0.5 / 4, 0.5 + 0.5 / 4, 0.5 + 0.5 / 4]), open);
+  close(floorCase.fluence[0], rgb[0] * DECOR_LIGHT_CLUSTER ** 3 * blockWorld / DECOR_LIGHT_MIN_DISTANCE ** 2);
+  assert.deepEqual(floorCase.direction, [0, 0, 0]); // light at the receiver itself: no direction, k = 0
+  // Nothing burns: nothing at all.
+  assert.deepEqual(decorGather([1, 1, 1], dims, block, cellSize, oneCluster(-1, rgb), open), { fluence: [0, 0, 0], direction: [0, 0, 0], distance: 0 });
+  // A cluster under the floor is never listed.
+  assert.deepEqual(decorGather([1, 1, 1], dims, block, cellSize, oneCluster(clusterIndex, [DECOR_LIGHT_CLUSTER_FLOOR / 2, 0, 0]), open).fluence, [0, 0, 0]);
+  // An explicit list is what the gather reads, nothing else.
+  assert.deepEqual(decorGather([1, 1, 1], dims, block, cellSize, oneCluster(clusterIndex, rgb), open, []).fluence, [0, 0, 0]);
+  assert.deepEqual(decorGather([1, 1, 1], dims, block, cellSize, oneCluster(clusterIndex, rgb), open, [clusterIndex]),
+    decorGather([1, 1, 1], dims, block, cellSize, oneCluster(clusterIndex, rgb), open));
+});
+
+test('C125 gather: two fires add up, the mean direction shortens between them; a wall stops the light', () => {
+  const dims = [16, 32, 16], block = 4, cellSize = 0.02;
+  const a = 0 + 4 * 2 + 32 * 1, b = 3 + 4 * 2 + 32 * 1; // clusters at x = 2 and x = 14, same y and z
+  const both = (index) => (index === a || index === b ? { rgb: [5, 5, 5], luma: 5, centre: [0.5, 0.5, 0.5] } : { rgb: [0, 0, 0], luma: 0, centre: [0.5, 0.5, 0.5] });
+  const single = decorGather([7, 10, 5], dims, block, cellSize, oneCluster(a, [5, 5, 5]), open);
+  const twin = decorGather([7, 10, 5], dims, block, cellSize, both, open);
+  assert.ok(twin.fluence[0] > single.fluence[0]);
+  const k = Math.hypot(...twin.direction);
+  assert.ok(k < 0.5 && k >= 0, `k = ${k}`); // lit from both sides: nearly isotropic
+  // A wall at x = 8 between the fire (cluster a) and the receivers: no direct light on the far side,
+  // anywhere. What is left is the bounce share of the hidden light, and it has no direction (k = 0).
+  const wall = (x) => (x === 8 ? 1 / block : 0);
+  assert.equal(DECOR_LIGHT_BOUNCE, 0.2);
+  for (let y = 0; y < 32; y += 3) for (let z = 0; z < 16; z += 3) for (let x = 9; x < 16; x += 2) {
+    const hidden = decorGather([x, y, z], dims, block, cellSize, oneCluster(a, [5, 5, 5]), wall);
+    const free = decorGather([x, y, z], dims, block, cellSize, oneCluster(a, [5, 5, 5]), open);
+    // (as if the light were DECOR_LIGHT_BOUNCE_REACH cells away at least)
+    const r = Math.hypot(2 - (x + 0.5), 10 - (y + 0.5), 6 - (z + 0.5)), far = Math.max(r, DECOR_LIGHT_BOUNCE_REACH);
+    const bounce = DECOR_LIGHT_BOUNCE * (r / far) ** 2;
+    close(hidden.fluence[0], bounce * free.fluence[0]);
+    assert.deepEqual(hidden.direction, [0, 0, 0], `${x},${y},${z}`);
+    close(hidden.distance, free.distance);
+    // On any normal, a twentieth of what the same surface would get facing the fire with no wall.
+    const shaded = decorIrradiance(decorSurfaceLight(hidden, [0, 0, 0], [0, 0, 0], 1), [1, 0, 0]);
+    close(shaded[0], free.fluence[0] * bounce / 4);
+    assert.ok(bounce <= DECOR_LIGHT_BOUNCE);
+  }
+  // The near side keeps its full light and direction; a cell of the wall itself is shaded by it; a full solid receives nothing.
+  const nearSide = decorGather([5, 10, 5], dims, block, cellSize, oneCluster(a, [5, 5, 5]), wall);
+  assert.deepEqual(nearSide, decorGather([5, 10, 5], dims, block, cellSize, oneCluster(a, [5, 5, 5]), open));
+  close(Math.hypot(...nearSide.direction), 1);
+  assert.deepEqual(decorGather([8, 10, 5], dims, block, cellSize, oneCluster(a, [5, 5, 5]), wall).direction, [0, 0, 0]);
+  // Half-hidden (a cell half transparent on the way): direct and bounce add up, k between 0 and 1.
+  const veil = decorGather([12, 10, 5], dims, block, cellSize, oneCluster(a, [5, 5, 5]), (x) => (x === 8 ? 0.5 / block : 0));
+  const clear = decorGather([12, 10, 5], dims, block, cellSize, oneCluster(a, [5, 5, 5]), open);
+  const veilBounce = DECOR_LIGHT_BOUNCE * (Math.hypot(10.5, 0.5, 0.5) / DECOR_LIGHT_BOUNCE_REACH) ** 2; // light 10.5 cells away: counted at 12
+  close(veil.fluence[0], clear.fluence[0] * (0.5 + veilBounce * 0.5));
+  close(Math.hypot(...veil.direction), 0.5 / (0.5 + veilBounce * 0.5));
+  // A receiver inside a solid is hidden by its own cell: the bounced share only, never a black hole.
+  const buried = decorGather([5, 10, 5], dims, block, cellSize, oneCluster(a, [5, 5, 5]), (x, y, z) => (x === 5 && y === 10 && z === 5 ? 1 : 0));
+  assert.ok(buried.fluence[0] > 0 && buried.fluence[0] <= DECOR_LIGHT_BOUNCE * nearSide.fluence[0]);
+  assert.deepEqual(buried.direction, [0, 0, 0]);
+  // Stored ceiling.
+  const blinding = decorGather([2, 10, 5], dims, block, 10, oneCluster(a, [DECOR_LIGHT_MAX, DECOR_LIGHT_MAX, DECOR_LIGHT_MAX]), open);
+  assert.ok(blinding.fluence.every((value) => value === DECOR_LIGHT_MAX));
+});
+
+test('C125 surface: Lambert under a point light inside the box, the same light continued outside it', () => {
+  // A source of intensity P at s; the field at q is what the gather stores for one source.
+  const P = 3, s = [0.1, 0.4, -0.05];
+  const at = (q) => {
+    const d = s.map((v, i) => v - q[i]), r = Math.hypot(...d);
+    return { fluence: [P / r ** 2, 0.5 * P / r ** 2, 0], direction: d.map((v) => v / r), distance: r };
+  };
+  // Inside: read at the point itself.
+  const p = [0.3, 0.1, 0.2];
+  const inside = decorSurfaceLight(at(p), p, p, 1);
+  const d = s.map((v, i) => v - p[i]), r = Math.hypot(...d);
+  d.forEach((v, i) => close(inside.toLight[i], v / r));
+  close(inside.direct[0], P / r ** 2); assert.ok(inside.ambient.every((value) => Math.abs(value) < 1e-12));
+  const facing = decorIrradiance(inside, d.map((v) => v / r));
+  close(facing[0], P / r ** 2); close(facing[1], 0.5 * P / r ** 2);
+  assert.ok(decorIrradiance(inside, d.map((v) => -v / r)).every((value) => Math.abs(value) < 1e-12)); // back face: dark
+  close(decorIrradiance(inside, [0, 1, 0])[0], P / r ** 2 * Math.max(0, d[1] / r));
+  // Outside: the field is read at the nearest point of the box; the result is the same point light, exactly.
+  for (const [outside, nearest] of [[[2.5, 0.1, 0.2], [0.45, 0.1, 0.2]], [[-3, 0, 4], [-0.45, 0, 0.45]], [[0.2, -1, 0.1], [0.2, 0, 0.1]]]) {
+    const light = decorSurfaceLight(at(nearest), outside, nearest, 1);
+    const v = s.map((value, i) => value - outside[i]), far = Math.hypot(...v);
+    close(light.direct[0], P / far ** 2);
+    v.forEach((value, i) => close(light.toLight[i], value / far));
+  }
+  // Continuous across a face of the box: a hair outside equals the face.
+  const face = [0.45, 0.2, 0.1];
+  const on = decorSurfaceLight(at(face), face, face, 1), off = decorSurfaceLight(at(face), [0.45 + 1e-7, 0.2, 0.1], face, 1);
+  assert.ok(Math.abs(on.direct[0] - off.direct[0]) < 1e-5 * on.direct[0]);
+  // Farther outside never gets brighter than the face.
+  assert.ok(decorSurfaceLight(at(face), [3, 0.2, 0.1], face, 1).direct[0] < on.direct[0]);
+  // The gain scales everything; 0 or a negative gain is dark.
+  close(decorSurfaceLight(at(p), p, p, 2.5).direct[0], 2.5 * P / r ** 2);
+  assert.deepEqual(decorSurfaceLight(at(p), p, p, 0).direct, [0, 0, 0]);
+  assert.deepEqual(decorSurfaceLight(at(p), p, p, -1).direct, [0, 0, 0]);
+  // Lit evenly from everywhere (k = 0): the irradiance of an isotropic radiance, F / 4, on any normal.
+  const even = decorSurfaceLight({ fluence: [8, 8, 8], direction: [0, 0, 0], distance: 1 }, p, p, 1);
+  assert.deepEqual(even.direct, [0, 0, 0]);
+  for (const normal of [[0, 1, 0], [1, 0, 0], [0, 0, -1]]) assert.deepEqual(decorIrradiance(even, normal), [2, 2, 2]);
+  // In between: a linear blend, never more than the fluence.
+  const mixed = decorSurfaceLight({ fluence: [8, 8, 8], direction: [0, 0.5, 0], distance: 1 }, p, p, 1);
+  close(decorIrradiance(mixed, [0, 1, 0])[0], 8 * (0.5 / 4 + 0.5));
+  close(decorIrradiance(mixed, [0, -1, 0])[0], 8 * 0.5 / 4);
+  // An empty field gives finite zeros (no NaN from the missing direction).
+  const empty = decorSurfaceLight({ fluence: [0, 0, 0], direction: [0, 0, 0], distance: 0 }, [5, 5, 5], [0.45, 1.8, 0.45], 1);
+  assert.ok([...empty.direct, ...empty.ambient, ...empty.toLight].every(Number.isFinite));
+  assert.deepEqual(empty.direct, [0, 0, 0]);
+  assert.equal(DECOR_LIGHT_NORMAL_BIAS, 1.5);
+});
+
+test('C125 the field owns seven textures and five dispatches of at most two storage outputs, disposed once', () => {
+  const solver = { grid: { dims: [144, 64, 64], cellSize: 0.04 },
+    bounds: { min: new THREE.Vector3(-2.88, 0, -1.28), size: new THREE.Vector3(5.76, 2.56, 2.56) },
+    scalars: new THREE.Storage3DTexture(144, 64, 64), solidMask: new THREE.Data3DTexture() };
+  const u = Object.fromEntries(['exposure', 'heatFloor', 'emissionGamma', 'sootExtinction', 'smokeAlbedo', 'gasGlow', 'kelvinBase', 'kelvinPerHeat']
+    .map((key) => [key, uniform(DEFAULT_RENDER[key])]));
+  const lut = new THREE.DataTexture(new Float32Array(4), 1, 1);
+  const field = new DecorLightField({ solver, uniforms: u, blackbodyLut: lut });
+  assert.deepEqual([field.block, field.cellDims, field.clusterDims], [5, [29, 13, 13], [8, 4, 4]]);
+  close(field.blockWorld, 0.2);
+  const names = ['core/decor-emission', 'core/decor-clusters', 'core/decor-lights', 'core/decor-visibility', 'core/decor-irradiance'];
+  assert.deepEqual(field.passes.map((pass) => pass.name), names);
+  // Wide and shallow: one invocation per block, per cluster, per (receiver, listed light), per receiver.
+  assert.deepEqual(field.passes.map((pass) => pass.count), [29 * 13 * 13, 8 * 4 * 4, 8 * 4 * 4, 29 * 13 * 13 * DECOR_LIGHT_LIST, 29 * 13 * 13]);
+  const textures = [field.emission, field.clusterPower, field.clusterCentre, field.lightList, field.visibility, field.irradiance, field.direction];
+  assert.deepEqual(textures.map((texture) => [texture.image.width, texture.image.height, texture.image.depth]),
+    [[29, 13, 13], [8, 4, 4], [8, 4, 4], [DECOR_LIGHT_LIST + 1, 1, 1], [29, 13, 13 * DECOR_LIGHT_LIST], [29, 13, 13], [29, 13, 13]]);
+  for (const texture of textures) assert.deepEqual([texture.format, texture.type], [THREE.RGBAFormat, THREE.HalfFloatType]);
+  // The decor reads the two receiver textures with filtering; the kernels load the others texel by texel.
+  assert.deepEqual(textures.map((texture) => texture.magFilter),
+    [THREE.NearestFilter, THREE.NearestFilter, THREE.NearestFilter, THREE.NearestFilter, THREE.NearestFilter, THREE.LinearFilter, THREE.LinearFilter]);
+  const disposed = [], dispatched = [];
+  for (const texture of textures) texture.addEventListener('dispose', () => disposed.push(texture.name));
+  // One compute pass for the four dispatches (an array, like a solver step).
+  field.compute({ compute: (passes) => { assert.ok(Array.isArray(passes)); dispatched.push(...passes.map((pass) => pass.name)); } });
+  assert.deepEqual(dispatched, names);
+  field.dispose(); field.dispose();
+  assert.deepEqual(disposed.sort(), ['core/decor-cluster-centre', 'core/decor-cluster-power', 'core/decor-direction', 'core/decor-emission', 'core/decor-irradiance', 'core/decor-light-list', 'core/decor-visibility']);
+  dispatched.length = 0; field.compute({ compute: (passes) => dispatched.push(...passes) });
+  assert.equal(dispatched.length, 0); // nothing after dispose
+  lut.dispose(); solver.scalars.dispose(); solver.solidMask.dispose();
+});
+
+test('C125 the renderer refreshes the decor light only when asked, after the light volume, at its stride, never for an export', () => {
+  const calls = [], owned = [];
+  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+    uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } };
+  const volume = new FlameVolumeRenderer({ renderer: { compute: (pass) => calls.push(...(Array.isArray(pass) ? pass : [pass]).map((node) => node.name)) },
+    solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
+  volume.pipeline.render = () => calls.push('render');
+  const decor = ['core/decor-emission', 'core/decor-clusters', 'core/decor-lights', 'core/decor-visibility', 'core/decor-irradiance'];
+  const frame = ['core/occupancy-reduce', 'core/occupancy-dilate', 'core/light-volume'];
+  for (const texture of [volume.decorLight.irradiance, volume.decorLight.direction]) texture.addEventListener('dispose', () => owned.push(texture.name));
+  // Off by default: the dispatches of before, nothing else.
+  assert.equal(volume.decorLightEnabled, false);
+  volume.render(1); volume.render(1);
+  assert.deepEqual(calls, [...frame, 'render', ...frame, 'render']);
+  // On: the five dispatches, in order, between the light volume and the image, every frame.
+  volume.setDecorLight(true); calls.length = 0;
+  volume.render(1); volume.render(1);
+  assert.deepEqual(calls, [...frame, ...decor, 'render', ...frame, ...decor, 'render']);
+  // The same emission uniforms as the raymarch: one look, one light.
+  assert.equal(volume.decorLight.options.uniforms.exposure, volume.u.exposure);
+  // Stride 2: every other frame; a reset of the sequence refreshes at once (C72: same images after a reset).
+  volume.setDecorLight(true, 2); volume.resetSequence(); calls.length = 0;
+  for (let i = 0; i < 4; i += 1) volume.render(1);
+  assert.deepEqual(calls.filter((name) => name === 'core/decor-irradiance').length, 2);
+  assert.deepEqual(calls.slice(0, 9), [...frame, ...decor, 'render']);
+  assert.deepEqual(calls.slice(9, 13), [...frame, 'render']);
+  volume.resetSequence(); calls.length = 0; volume.render(1);
+  assert.ok(calls.includes('core/decor-irradiance'));
+  // Out-of-range strides are bounded; turned on again after a stop, the field is refreshed at once.
+  volume.setDecorLight(false); calls.length = 0; volume.render(1);
+  assert.deepEqual(calls, [...frame, 'render']);
+  volume.setDecorLight(true, 99); calls.length = 0; volume.render(1); volume.render(1);
+  assert.deepEqual(calls.filter((name) => name === 'core/decor-irradiance').length, 1);
+  volume.setDecorLight(true, NaN); calls.length = 0; volume.render(1); volume.render(1);
+  assert.deepEqual(calls.filter((name) => name === 'core/decor-irradiance').length, 2);
+  // An export renders the fire alone: no decor light dispatch (computeFields is its only compute path).
+  calls.length = 0; volume.computeFields();
+  assert.deepEqual(calls, frame);
+  volume.dispose(); volume.dispose(); calls.length = 0; volume.render(1);
+  assert.deepEqual(owned.sort(), ['core/decor-direction', 'core/decor-irradiance']); assert.equal(calls.length, 0);
+  solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
+});
+
+test('C125 profiles: Basique and Fluide keep the point light; Équilibré refreshes the field every other frame, Détaillé and Ultra every frame', () => {
+  assert.deepEqual(RENDER_PROFILE_IDS.map((id) => [id, RENDER_PROFILES[id].decorLight, RENDER_PROFILES[id].decorLightStride]),
+    [['approx', 0, 1], ['fluid', 0, 1], ['balanced', 1, 2], ['detailed', 1, 1], ['ultra', 1, 1]]);
+  // Not a render parameter: nothing of it in the profile patch, the scene document or the Rust export.
+  for (const id of RENDER_PROFILE_IDS) assert.ok(!Object.keys(resolveProfileRenderPatch(id, DEFAULT_RENDER)).some((key) => /decor/i.test(key)));
+  assert.ok(!Object.keys(DEFAULT_RENDER).some((key) => /decor/i.test(key)));
+  assert.ok(!Object.keys(SCENE_PARAMETER_LIMITS.render).some((key) => /decor/i.test(key)));
+  // Every recipe has a finite, non-negative gain (its own or the default).
+  for (const preset of PRESETS) {
+    const gain = preset.decorLight ?? DEFAULT_DECOR_LIGHT;
+    assert.ok(Number.isFinite(gain) && gain >= 0, preset.id);
+  }
+});
+
+test('C125 outside the box, the field is read where the ray to the fire leaves it, not at the nearest corner', () => {
+  const min = [-0.4, 0.05, -0.4], max = [0.4, 1.75, 0.4];
+  // Entry point of a segment: on the face it crosses, between the two ends.
+  [0.4, 0.24, 0].forEach((value, i) => close(decorEntryPoint([2, 0, 0], [0, 0.3, 0], min, max, [0.4, 0.05, 0])[i], value));
+  const entry = decorEntryPoint([2, 0.1, 0.1], [0, 0.5, 0], min, max, [0.4, 0.1, 0.1]);
+  close(entry[0], 0.4); close(entry[1], 0.1 + 0.4 * 0.8); close(entry[2], 0.1 - 0.1 * 0.8);
+  // From above, from a corner direction, and along an axis (zero components).
+  close(decorEntryPoint([0.1, 5, 0.1], [0.1, 0.5, 0.1], min, max, [0.1, 1.75, 0.1])[1], 1.75);
+  const corner = decorEntryPoint([3, 0.2, 3], [0, 0.2, 0], min, max, [0.4, 0.2, 0.4]);
+  close(corner[0], 0.4); close(corner[2], 0.4);
+  // A segment that misses the box, or stops before it, keeps the nearest point.
+  assert.deepEqual(decorEntryPoint([2, 0.5, 0], [2, 3, 0], min, max, [0.4, 0.5, 0]), [0.4, 0.5, 0]);
+  assert.deepEqual(decorEntryPoint([2, 0.5, 0], [1.5, 0.5, 0], min, max, [0.4, 0.5, 0]), [0.4, 0.5, 0]);
+  // No light, no direction: no virtual source.
+  assert.equal(decorVirtualSource({ fluence: [0, 0, 0], direction: [0, 0, 0], distance: 0 }, [0, 0, 0]), null);
+  assert.deepEqual(decorVirtualSource({ fluence: [1, 1, 1], direction: [0, 0.5, 0], distance: 2 }, [1, 1, 1]), [1, 3, 1]);
+
+  // A fire at s above a log that hides it from the low receivers of the box (y < 0.2): they are dark.
+  const s = [0, 0.4, 0], P = 2;
+  const read = (q) => {
+    const d = s.map((v, i) => v - q[i]), r = Math.hypot(...d);
+    const lit = q[1] >= 0.2 ? 1 : 0;
+    return { fluence: [P * lit / r ** 2, 0, 0], direction: d.map((v) => v / r * lit), distance: r * lit };
+  };
+  // Inside the box: the field at the point itself.
+  const inside = decorFieldRead([0.2, 0.5, 0.1], min, max, read);
+  assert.deepEqual(inside.at, [0.2, 0.5, 0.1]);
+  // Far on the floor: the nearest point of the box is in the shadow of the log, so the first read is
+  // dark and has no source to aim at; the surface stays dark (its nearest corner is all it knows).
+  const far = [3, 0, 0];
+  assert.deepEqual(decorFieldRead(far, min, max, read).sample.fluence, [0, 0, 0]);
+  // With a dim view of the fire from that corner (a source to aim at), the second read is taken where
+  // the ray leaves the box, above the log: full light, and the exact point light at the far point.
+  const dim = (q) => {
+    const d = s.map((v, i) => v - q[i]), r = Math.hypot(...d);
+    const lit = q[1] >= 0.2 ? 1 : 0.01;
+    return { fluence: [P * lit / r ** 2, 0, 0], direction: d.map((v) => v / r), distance: r };
+  };
+  const exit = decorFieldRead(far, min, max, dim);
+  assert.ok(exit.at[1] > 0.2 && Math.abs(exit.at[0] - 0.4) < 1e-12, String(exit.at));
+  const light = decorSurfaceLight(exit.sample, far, exit.at, 1);
+  close(light.direct[0], P / (3 ** 2 + 0.4 ** 2));
+  // The nearest-corner read alone would have given the shadowed value, a hundred times less.
+  const nearest = [0.4, 0.05, 0];
+  assert.ok(decorSurfaceLight(dim(nearest), far, nearest, 1).direct[0] < light.direct[0] / 50);
+  // Continuity at the face: a point a hair outside reads a hair away from itself.
+  const hair = decorFieldRead([0.4 + 1e-9, 0.6, 0.1], min, max, dim);
+  assert.ok(Math.hypot(hair.at[0] - 0.4, hair.at[1] - 0.6, hair.at[2] - 0.1) < 1e-8);
+});
+
+test('C125 light list: the brightest clusters first, a bounded number, the faint ones left out', () => {
+  const clusters = (lumas) => (index) => ({ rgb: [lumas[index], lumas[index], lumas[index]], luma: lumas[index], centre: [0.5, 0.5, 0.5] });
+  // Nothing burns: nothing listed. Everything under the absolute floor: nothing either.
+  assert.deepEqual(decorLightList(8, clusters([0, 0, 0, 0, 0, 0, 0, 0])), []);
+  assert.deepEqual(decorLightList(3, clusters([DECOR_LIGHT_CLUSTER_FLOOR, DECOR_LIGHT_CLUSTER_FLOOR / 2, 0])), []);
+  // Decreasing luminance; equal clusters keep their index order; a cluster at or under the share of the brightest is out.
+  assert.deepEqual(decorLightList(7, clusters([0.2, 5, 0, 5, 1, 5 * DECOR_LIGHT_SHARE, 5 * DECOR_LIGHT_SHARE * 1.01])), [1, 3, 4, 0, 6]);
+  // More bright clusters than slots: the DECOR_LIGHT_LIST brightest, never an arbitrary subset.
+  const many = Array.from({ length: 100 }, (_, index) => 1 + ((index * 37) % 100));
+  const list = decorLightList(100, clusters(many));
+  assert.equal(list.length, DECOR_LIGHT_LIST);
+  assert.deepEqual(list.map((index) => many[index]), Array.from({ length: DECOR_LIGHT_LIST }, (_, k) => 100 - k));
+  assert.equal(new Set(list).size, list.length);
+  // All equal (a wide, even fire): the first indices, each once.
+  assert.deepEqual(decorLightList(40, clusters(Array(40).fill(2))), Array.from({ length: DECOR_LIGHT_LIST }, (_, k) => k));
+  // What the list leaves out is small: each dropped cluster is under 1 % of the brightest.
+  assert.ok(DECOR_LIGHT_SHARE <= 0.01 && DECOR_LIGHT_LIST >= 16 && DECOR_LIGHT_LIST <= 32);
+});
+
+test('C125 the decor light is never older than its stride: a jump of simulated time, the end of an export, a look edit, a new mask refresh it at once', () => {
+  const calls = [];
+  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+    uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } };
+  const volume = new FlameVolumeRenderer({ renderer: { compute: (pass) => calls.push(...(Array.isArray(pass) ? pass : [pass]).map((node) => node.name)) },
+    solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
+  volume.pipeline.render = () => {};
+  let frames = 0;
+  // One rendered frame at simulated time `time`; true when the field was refreshed for it.
+  const refreshed = (time) => { calls.length = 0; volume.render(time); frames += 1; return calls.includes('core/decor-irradiance'); };
+  // Renders at `time` until the next frame is one the stride alone would skip.
+  const beforeSkippedFrame = (time) => { while (frames % 2 !== 1) refreshed(time); };
+  volume.setDecorLight(true, 2, 1 / 60);
+  // Ordinary loop, one step per frame: every other frame, as before.
+  assert.deepEqual([0, 1, 2, 3].map((k) => refreshed(8 + k / 60)), [true, false, true, false]);
+  // Simulated time jumped (an export ran its steps, steps were played without an image):
+  // the frame the stride would skip is refreshed. Review: rendered at 8 s, asked again at 28 s.
+  beforeSkippedFrame(8.05);
+  assert.equal(refreshed(28), true, 'a jump of simulated time refreshes the field');
+  // Simulated time went back (bench restore, reset without resetSequence): refreshed.
+  beforeSkippedFrame(28);
+  assert.equal(refreshed(3), true, 'a rewind refreshes the field');
+  // Paused (same simulated time): still every other frame, so a change that does not move time is picked up…
+  beforeSkippedFrame(3);
+  assert.deepEqual([refreshed(3), refreshed(3), refreshed(3)], [false, true, false]);
+  // …and at once when it is announced: end of an export, look edit, new obstacle mask.
+  beforeSkippedFrame(3);
+  volume.beginExport(16); volume.endExport();
+  assert.equal(refreshed(3), true, 'the first frame after an export refreshes the field');
+  beforeSkippedFrame(3);
+  volume.setParams({ exposure: volume.params.exposure + 1 });
+  assert.equal(refreshed(3), true, 'a look edit refreshes the field');
+  beforeSkippedFrame(3);
+  volume.setParams({ exposure: volume.params.exposure }); // a no-op patch (governor) does not
+  assert.equal(refreshed(3), false);
+  beforeSkippedFrame(3);
+  volume.invalidateDecorLight();
+  assert.equal(refreshed(3), true, 'a new obstacle mask refreshes the field');
+  // Two steps per frame (catch-up): still one frame out of two, never two frames old.
+  beforeSkippedFrame(3);
+  assert.deepEqual([1, 2, 3, 4].map((k) => refreshed(3 + 2 * k / 60)), [false, true, false, true]);
+  // Off: nothing is refreshed, whatever happened.
+  volume.setDecorLight(false); volume.invalidateDecorLight();
+  assert.equal(refreshed(99), false);
   volume.dispose();
   solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
 });

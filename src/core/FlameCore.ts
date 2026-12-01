@@ -1,7 +1,9 @@
 import type { WindGust } from './sim/windGust.ts';
 /**
  * Flame Core v2 façade: one WebGPU renderer, a fixed-step clock, the solver,
- * the volume renderer, a minimal studio scene and a CPU-driven fire light.
+ * the volume renderer, a minimal studio scene and the fire's light on it:
+ * C125, a light field computed on the GPU from the emission (FireFieldLight),
+ * or the CPU-driven point light of before (profiles Fluide, rollback).
  * UI layers (React or not) talk only to this class; no GPU resource ever
  * leaves it and no field is read back.
  */
@@ -17,13 +19,14 @@ import { createRunoffMesh, createFireSteam, createWaterSpray } from './render/wa
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FlameSolver, type CollapseView, type WoodField } from './sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from './render/FlameVolumeRenderer.ts';
+import { FireFieldLight, registerFireFieldLight } from './render/FireFieldLight.ts';
 import { FlameEmbers } from './embers/FlameEmbers.ts';
 import { DEFAULT_DOMAIN_STEPS, validateDomainSteps, validateDomainScale, createGridSpec, type GridTier } from './sim/gridSpec.ts';
 import { MAX_BRUSHES, WetFuel, estimateBrushPower, type FlameBrush, type Vec3 } from './sim/emitters.ts';
 import { rasterizeCombustible, rasterizeSolids, type SolidShape } from './sim/solids.ts';
 import { DEFAULT_SOLID_FUEL, woodBoxOf } from './sim/solidFuel.ts';
 import { COLLAPSE_FALL_SECONDS, buildCollapseLayout, type CollapseGroup } from './sim/collapse.ts';
-import { getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
+import { DEFAULT_DECOR_LIGHT, getPreset, presetSupportsPaddle, type FlamePreset, type PresetId, type PropModelId } from './presets.ts';
 import { ScenePaddle, type MetalShape, type PaddlePose } from './ScenePaddle.ts';
 import { BUCHE, type PropModel } from './props/buche.ts';
 import { DEFAULT_RENDER, type FlameRenderParams } from './render/flameShading.ts';
@@ -54,7 +57,7 @@ function profileQualityBounds(profile: RenderProfileId): QualityBounds | undefin
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
 
-import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, ToolAim } from './engine/FlameEngine.ts';
+import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, SimulationPlayback, ToolAim } from './engine/FlameEngine.ts';
 export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
 
 /** C55: authored visual meshes for capsule props (Blender, scripts/props). Resolved at call
@@ -88,6 +91,8 @@ const IDLE_FORWARD: Vec3 = [0, 0, -1];
 const NO_BRUSHES: readonly FlameBrush[] = [];
 /** C66: light power of a lit pilot, in the units of estimateBrushPower (a small fuel flame). */
 const PILOT_LIGHT_POWER = 0.004;
+/** C125: which light the fire casts on the scene. */
+export type FireLightModel = 'point' | 'field';
 
 let instanceSequence = 0;
 
@@ -114,6 +119,14 @@ export class FlameCore implements FlameEngine {
   private readonly propGroup = new THREE.Group();
   private readonly extraProps = new THREE.Group();
   private readonly fireLight = new THREE.PointLight(0xff9a4a, 0, 0, 2);
+  /**
+   * C125: the light field of the current recipe build, as a scene light. One
+   * per build (its field belongs to the volume renderer); null before the first.
+   */
+  private fireField: FireFieldLight | null = null;
+  /** C125: forced model (bench, rollback); null lets the profile and the recipe decide. */
+  private fireLightOverride: FireLightModel | null = null;
+  private fireModel: FireLightModel = 'point';
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
   private readonly hemisphereLight = new THREE.HemisphereLight(0x8899aa, 0x1a1410, 0.25);
   /** C66: first-person view and carried tool, only for recipes with `firstPerson`. */
@@ -145,6 +158,8 @@ export class FlameCore implements FlameEngine {
   };
   private readonly frameIntervals = [0];
   private toolSession: ToolSession = createToolSession();
+  private sessionBrushes: readonly FlameBrush[] = NO_BRUSHES;
+  private playback: SimulationPlayback | null = null;
   private toolInput: ToolAim | null = null;
   private running = false;
   /** C79: an export owns the clock; `resume` is whether the loop runs again afterwards. */
@@ -220,6 +235,8 @@ export class FlameCore implements FlameEngine {
     this.tier = options.tier ?? 'M';
     this.maxPixelRatioOption = options.maxPixelRatio;
     this.renderProfileId = options.renderProfile && isRenderProfileId(options.renderProfile) ? options.renderProfile : 'balanced';
+    // C125: `?fireLight=` (engine/select.ts); the first build already uses the forced model.
+    this.fireLightOverride = options.fireLight === 'point' || options.fireLight === 'field' ? options.fireLight : null;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialDprCap));
@@ -248,6 +265,7 @@ export class FlameCore implements FlameEngine {
     this.scene.add(this.keyLight);
     this.scene.add(this.fireLight);
     this.scene.add(this.propGroup);
+    registerFireFieldLight(renderer);
 
     this.metrics = {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
@@ -279,6 +297,7 @@ export class FlameCore implements FlameEngine {
   /** Device loss: stop, cancel a running export (a hidden tab would never tick again), remember it. */
   private handleDeviceLost(message: string, notify?: (message: string) => void): void {
     this.deviceLost = true;
+    this.playback?.stop();
     this.stop();
     this.cancelExport('Planche annulée : le GPU a été perdu.');
     notify?.(message);
@@ -309,6 +328,8 @@ export class FlameCore implements FlameEngine {
     performance.measure(`${this.performancePrefix}:parallel-preparation`, { start: preparationStart, end: performance.now() });
     await this.measureStartup('render-pipeline', async () => {
       await this.renderer.computeAsync(this.volume.lightComputePass);
+      // C125: the dispatches of the decor light, when this build uses them.
+      if (this.volume.decorLightEnabled) await this.renderer.computeAsync([...this.volume.decorLight.passes]);
       this.renderVolume();
       await this.waitForSubmission();
     });
@@ -372,6 +393,7 @@ export class FlameCore implements FlameEngine {
 
   dispose(): void {
     if (this.disposed) return;
+    this.playback?.stop();
     this.stop();
     this.cancelExport('Planche annulée : le studio se ferme.');
     this.disposed = true;
@@ -388,6 +410,9 @@ export class FlameCore implements FlameEngine {
     this.fireSteam?.dispose();
     this.waterSpray?.mesh.dispose();
     this.volume.dispose();
+    // C125: the field light holds no GPU resource of its own (its field went with the volume).
+    if (this.fireField) this.scene.remove(this.fireField);
+    this.fireField = null;
     this.embers?.dispose();
     this.embers = null;
     this.solver.dispose();
@@ -459,6 +484,7 @@ export class FlameCore implements FlameEngine {
     this.solver.pressureCycles = spec.pressureCycles;
     this.volume.setBloomScale(spec.bloomScale);
     this.volume.setParams(patch);
+    this.applyFireLightModel();
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps,
       renderScale: this.volume.params.renderScale,
@@ -486,6 +512,8 @@ export class FlameCore implements FlameEngine {
       for (let i = 0; i < base.length; i += 1) base[i] = Math.max(base[i], mask[i]);
     }
     this.solver.setSolidMask(base);
+    // C125: the decor light is occluded by this mask (guarded: CPU harnesses without a volume).
+    this.volume?.invalidateDecorLight?.();
   }
 
   /**
@@ -497,6 +525,43 @@ export class FlameCore implements FlameEngine {
     this.extraProps.clear();
     for (const object of objects) this.extraProps.add(object);
     this.scene.add(this.extraProps);
+  }
+
+  /** C125: the light model in force: the GPU light field, or the CPU point light. */
+  get fireLightModel(): FireLightModel { return this.fireModel; }
+
+  /**
+   * C125: force the fire's light model, or give the choice back to the render
+   * profile and the recipe with null. 'point' is the light of before this lot
+   * (rollback, A/B benches): the field is then neither computed nor read.
+   */
+  setFireLightModel(model: FireLightModel | null): void {
+    if (model !== null && model !== 'point' && model !== 'field') throw new RangeError(`Modèle de lumière inconnu : ${String(model)}`);
+    this.fireLightOverride = model;
+    this.applyFireLightModel();
+    if (!this.disposed && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
+  }
+
+  /**
+   * C125: one light model at a time. Field: gain = recipe × profile; the point
+   * light leaves the scene, except for the pilot of a carried tool, which is not
+   * a flame of the volume. Point: the field light leaves the scene and its
+   * passes stop. A light that enters or leaves recompiles the scene materials.
+   */
+  private applyFireLightModel(): void {
+    const field = this.fireField;
+    if (!field) return;
+    // (Guarded: CPU harnesses build a core without the constructor, so without a profile.)
+    const spec = RENDER_PROFILES[this.renderProfileId ?? 'balanced'];
+    const recipe = this.preset.decorLight ?? DEFAULT_DECOR_LIGHT;
+    const gain = this.fireLightOverride === 'point' ? 0
+      : recipe * (this.fireLightOverride === 'field' ? Math.max(spec.decorLight, 1) : spec.decorLight);
+    const on = gain > 0;
+    this.fireModel = on ? 'field' : 'point';
+    field.visible = on;
+    field.intensity = gain;
+    this.fireLight.visible = !on || Boolean(this.preset.firstPerson);
+    this.volume.setDecorLight(on, spec.decorLightStride, SIMULATION_DT);
   }
 
   /** Rebuild the solver for another recipe (domain size changes). */
@@ -545,6 +610,7 @@ export class FlameCore implements FlameEngine {
   }
 
   resetSimulation(): void {
+    this.playback?.stop();
     const exporting = this.exportRun;
     this.cancelExport('Planche annulée : la scène a été réinitialisée.');
     if (this.wetFuel) { this.wetFuel = undefined; this.solver.setWetBed(); this.syncBrushes(); }
@@ -749,9 +815,27 @@ export class FlameCore implements FlameEngine {
     this.toolInput = input ? { ...input, point: [...input.point], cameraForward: [...input.cameraForward] } : null;
   }
 
+  setSimulationPlayback(playback: SimulationPlayback | null): void {
+    if (playback === this.playback) return;
+    this.playback = playback;
+    if (playback) {
+      // Discard any manual release tail or one-shot still buffered at takeover. A tool the
+      // user still holds keeps its input: it starts again, as a new press, after the show.
+      this.toolSession = createToolSession();
+    }
+    if (this.sessionBrushes.length === 0) return;
+    const previous = this.sessionBrushes;
+    this.sessionBrushes = NO_BRUSHES;
+    const keep = (brush: FlameBrush) => !previous.includes(brush);
+    this.toolBrushes = this.toolBrushes.filter(keep);
+    this.stepBrushes.splice(0, this.stepBrushes.length, ...this.stepBrushes.filter(keep));
+    this.solver.setBrushes(this.stepBrushes);
+  }
+
   /** Transient brushes from tools (lance-flammes, eau, souffle…), replaced as a set. */
   setToolBrushes(brushes: readonly FlameBrush[]): void {
     const room = MAX_BRUSHES - this.preset.brushes.length;
+    this.sessionBrushes = NO_BRUSHES;
     this.toolBrushes = brushes.slice(0, Math.max(0, room));
     this.syncBrushes();
   }
@@ -849,6 +933,7 @@ export class FlameCore implements FlameEngine {
     const showSession = preset.show
       ? createShowSession(preset.show, showDomain(grid.worldSize), MAX_BRUSHES - preset.brushes.length, SIMULATION_DT)
       : null;
+    this.playback?.stop();
     this.cancelExport('Planche annulée : la scène a changé.');
     this.warmupPromise = undefined;
     this.volume?.dispose();
@@ -907,6 +992,12 @@ export class FlameCore implements FlameEngine {
       ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
     if (this.floorMesh) this.bindFloorShadow();
+    // C125: a new field, so a new light (guarded: CPU harnesses build a core without the constructor).
+    if (this.fireLight) {
+      if (this.fireField) this.scene.remove(this.fireField);
+      this.fireField = new FireFieldLight(this.volume.decorLight);
+      this.scene.add(this.fireField);
+    }
     if (this.renderProfileId && this.renderProfileId !== 'balanced') {
       const spec = RENDER_PROFILES[this.renderProfileId];
       const baseRender: FlameRenderParams = { ...DEFAULT_RENDER, ...preset.render };
@@ -915,6 +1006,7 @@ export class FlameCore implements FlameEngine {
       this.volume.setBloomScale(spec.bloomScale);
       this.volume.setParams(resolveProfileRenderPatch(this.renderProfileId, baseRender, preset.id));
     }
+    this.applyFireLightModel();
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,
@@ -922,6 +1014,7 @@ export class FlameCore implements FlameEngine {
     this.applyQuality();
     this.toolBrushes = [];
     this.toolSession = createToolSession();
+    this.sessionBrushes = NO_BRUSHES;
     this.showSession = showSession;
     this.showStep = 0;
     this.showSlots = preset.show ? scoreOccupancy(preset.show, SIMULATION_DT) : null;
@@ -969,10 +1062,13 @@ export class FlameCore implements FlameEngine {
   }
 
   private advanceTools(dt: number): void {
-    const aim = this.toolInput;
+    const scriptedAim = this.playback?.sample(dt);
+    // The sample may end playback. Resume manual inputs on that same step.
+    const playback = this.playback;
+    const aim = playback ? scriptedAim : this.toolInput;
     const input = this.toolStepInput;
     input.tool = aim?.tool ?? 'none';
-    input.radiusScale = this.toolRadiusScales?.[input.tool];
+    input.radiusScale = playback ? undefined : this.toolRadiusScales?.[input.tool];
     input.active = aim?.active ?? false;
     input.point = aim?.point ?? IDLE_POINT;
     input.cameraForward = aim?.cameraForward ?? IDLE_FORWARD;
@@ -987,7 +1083,8 @@ export class FlameCore implements FlameEngine {
     // Remember the old count before the borrowed session buffer is overwritten:
     // the last release step must remove stale tool slots from the solver too.
     const previousCount = this.toolBrushes.length;
-    const brushes = this.toolSession.updateReused(dt, input);
+    const brushes = (playback?.tools ?? this.toolSession).updateReused(dt, input);
+    this.sessionBrushes = brushes;
     const runoff = this.runoff;
     if (runoff && this.scenePaddle) runoff.step(this.scenePaddle.body, brushes.find(b => b.id === 'outil-eau'), dt, input.domainHeight);
     if (!runoff?.impacts.length && brushes.length === 0 && show.length === 0 && spells.length === 0 && carried.length === 0 && previousCount === 0) return;
@@ -1300,8 +1397,22 @@ export class FlameCore implements FlameEngine {
     this.metrics.activity.jet = held ? 1 : 0;
   }
 
-  /** CPU estimate: emitted fuel power × gain × flicker. No readback. */
+  /**
+   * CPU estimate: emitted fuel power × gain × flicker. No readback.
+   * C125: with the light field, the flames of the volume light the scene by
+   * themselves; only the pilot of a carried tool (a heat brush, no flame in the
+   * volume) keeps this point light, with the estimate it always had.
+   */
   private updateFireLight(): void {
+    if (this.fireModel === 'field') {
+      const pilot = this.carried?.state;
+      if (!pilot?.pilot) { this.fireLight.intensity = 0; return; }
+      const time = this.solver.simulationTime;
+      const waver = 0.82 + 0.1 * Math.sin(time * 11.3) + 0.06 * Math.sin(time * 23.7 + 1.3) + 0.04 * Math.sin(time * 5.1 + 0.4);
+      this.fireLight.position.set(pilot.nozzle[0], pilot.nozzle[1] + this.preset.worldHeight * 0.12, pilot.nozzle[2]);
+      this.fireLight.intensity = PILOT_LIGHT_POWER * this.preset.lightGain * waver;
+      return;
+    }
     let power = 0;
     let x = 0, y = 0, z = 0;
     const presetCount = this.preset.brushes.length;

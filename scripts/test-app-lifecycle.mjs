@@ -25,6 +25,8 @@ import { studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
 import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
 import { getPreset, presetSupportsPaddle } from '../src/core/presets.ts';
+import { spectacleScore, startStudioSpectacle } from '../src/app/studioSpectacle.ts';
+import { WetFuel, STEAM_LIFETIME } from '../src/core/sim/emitters.ts';
 
 const deferred = () => {
   let resolve;
@@ -170,6 +172,7 @@ const context = {
   },
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
   simplePreviewRef: { current: null },
+  stopSpectacle() {},
   saves: {
     inspect: () => ({ key: 'stub', slot: { saved: null, message: '' }, document: null }), matchesLoaded: () => true, accept() {},
     save: () => ({ status: 'saved', view: { key: 'stub', slot: { saved: null, message: '' }, message: '' } }),
@@ -337,7 +340,13 @@ async function withStudioTabs(run) {
     const core = {
       presetId: 'bois', gridTier: 'S', paddle: null,
       configurePaddle: studioCore.configurePaddle, setPreset: studioCore.setPreset,
-      setTier: studioCore.setTier, setCameraPose() {}, applyOverrides() {}, setToolInput() {}, setRenderParams() {}, setFlow() {}, setCombustion() {},
+      setTier: studioCore.setTier, setCameraPose() {}, applyOverrides({ flow }) { if (flow) this.setFlow(flow); },
+      setToolInput() {}, setRenderParams() {}, setCombustion() {},
+      flow: { wind: [0, 0, 0] },
+      setFlow({ wind }) { if (wind) this.flow.wind = [...wind]; },
+      setGust(gust) { this.gust = gust; },
+      setSimulationPlayback(playback) { this.playback = playback; },
+      isPaused: false, setPaused(paused) { this.isPaused = paused; },
       warmup: async () => {}, start() {}, stop() {}, dispose() { this.paddle?.dispose(); },
     };
     const host = createCoreHost(async () => core, () => {}, (error) => { throw error; });
@@ -372,6 +381,10 @@ async function withStudioTabs(run) {
       decorRef: { current: { clear() {}, dispose() {}, async load() { return true; } } },
       cameraWatchRef: { current: null }, simplePreviewRef: { current: null },
       preparingRef: { current: false }, decorReadyRef: { current: true }, paddleRequestRef: { current: null },
+      spectacleRef: { current: null }, startStudioSpectacle,
+      setSpectacleCue(cue) { instance.cue = cue; },
+      stopSpectacle() { tab.spectacleRef.current?.stop(); },
+      pausedRef: { current: false }, setPaused() {},
       location: new URL('http://localhost/'), presetId: 'bois', tier: 'S',
       studioSceneUrl, createShareUrl,
       setPhase(phase) { tab.phase = phase; tab.ready = phase === 'ready'; },
@@ -444,6 +457,13 @@ async function withStudioTabs(run) {
       undo: async () => { const done = await call('moveHistory', 'undo'); ready(); return done; },
       redo: async () => { const done = await call('moveHistory', 'redo'); ready(); return done; },
       history: () => tab.settingsHistory.view(),
+      spectacle() {
+        tab.preset = getPreset(tab.presetId);
+        tab.score = spectacleScore(tab.presetId, tab.paddleActive);
+        call('toggleSpectacle');
+      },
+      pause: () => call('togglePause'),
+      step: () => !core.isPaused && core.playback?.sample(1 / 60),
     });
     ready();
     tabs.push(instance);
@@ -1200,3 +1220,123 @@ assert.doesNotMatch(notice(false, false), /Simulation en/);
 assert.match(notice(false, false), /Photo PNG téléchargée\./);
 await import('./test-app-preparation.mjs');
 console.log('[app:lifecycle] PASS · cancelled creation, StrictMode serialization, single device, running/paused rebuilds, decor, readiness, retry, pause notice, warmup lock, unmount and error cleanup (CPU doubles).');
+
+test('C124 : le spectacle rejoue aux mêmes pas, restaure le vent et ne crée aucune édition', () => withStudioTabs(async ({ a, writes }) => {
+  await a.select('brasier');
+  const wind = [0.3, 0.1, -0.2];
+  const gust = { peak: [1, 0, 0], frequency: 19, spread: 10 };
+  a.wind(wind, gust);
+  const snapshot = () => ({
+    document: serializeSceneDocument(a.tab.documentRef.current), history: a.history(),
+    historySize: a.tab.settingsHistory.size(savesModule.sceneSlotKey(a.tab.documentRef.current.preset, a.tab.studioSceneRef.current)),
+    writes: structuredClone(writes),
+  });
+  const initial = snapshot();
+  const score = spectacleScore('brasier', false);
+  const stepCount = score.duration * 60;
+  const play = () => {
+    a.spectacle();
+    const samples = Array.from({ length: stepCount }, () => {
+      const aim = a.step();
+      return [a.cue, a.core.flow.wind, aim?.tool];
+    });
+    a.step();
+    assert.equal(a.cue, '');
+    assert.deepEqual(a.core.flow.wind, wind);
+    assert.deepEqual(a.core.gust, gust);
+    assert.deepEqual(snapshot(), initial);
+    return samples;
+  };
+  const first = play();
+  assert.deepEqual(play(), first);
+  for (const [index, cue] of score.cues.entries()) {
+    assert.equal(first[cue.at * 60][0], cue.label);
+    assert.equal(first[cue.at * 60][2], cue.aim?.tool);
+    if (index) assert.equal(first[cue.at * 60 - 1][0], score.cues[index - 1].label);
+    a.spectacle();
+    for (let step = 0; step <= cue.at * 60 + 30; step++) a.step();
+    const playback = a.core.playback;
+    a.spectacle();
+    playback.stop();
+    assert.equal(playback.sample(1 / 60), null);
+    assert.equal(a.core.playback, null);
+    assert.equal(a.cue, '');
+    assert.deepEqual(a.core.flow.wind, wind);
+    assert.deepEqual(a.core.gust, gust);
+    assert.deepEqual(snapshot(), initial);
+  }
+  a.spectacle();
+  for (let i = 0; i < 300; i++) a.step();
+  a.pause();
+  for (let i = 0; i < 1000; i++) a.step();
+  assert.equal(a.cue, 'Feu établi');
+  a.pause();
+  a.step();
+  assert.equal(a.cue, 'Brise');
+  const stale = a.core.playback;
+  await a.select('bois');
+  assert.equal(a.cue, '');
+  assert.deepEqual(writes, initial.writes);
+  a.spectacle();
+  stale.stop();
+  assert.equal(a.cue, 'Feu établi', 'un ancien lecteur ne retire pas le nouveau');
+  for (let i = 0; i <= 25 * 60; i++) a.step();
+  assert.equal(a.cue, 'Soufflet');
+  a.spectacle();
+  await a.select('brasier');
+  assert.deepEqual(snapshot(), initial);
+}));
+
+test('C124 : la partition sollicite la vapeur, une braise chaude et la reprise locale', () => {
+  const recipe = getPreset('brasier');
+  const core = { flow: { wind: [0, 0, 0] }, setFlow({ wind }) { this.flow.wind = wind; }, setGust() {}, setSimulationPlayback() {} };
+  const score = spectacleScore('brasier', false);
+  const playback = startStudioSpectacle(core, recipe, score, undefined, () => {}, () => {});
+  const wet = new WetFuel();
+  const dt = 1 / 60;
+  const bed = 8 * 16 + 3;
+  const source = recipe.brushes[0];
+  let peakSteam = 0;
+  for (let i = 0; i < score.duration * 60; i++) {
+    const time = i * dt;
+    const aim = playback.sample(dt);
+    const brushes = playback.tools.updateReused(dt, {
+      tool: aim?.tool ?? 'none', active: aim?.active ?? false, point: aim?.point ?? [0, 0, 0],
+      cameraForward: aim?.cameraForward ?? [0, 0, -1], room: 7, domainHeight: recipe.worldHeight,
+    });
+    wet.apply(source, brushes, recipe.worldHeight, dt, time);
+    if (time >= 25 && time < 26.6) peakSteam = Math.max(peakSteam, wet.steam.filter(puff => time - puff.born < STEAM_LIFETIME).length);
+    if (time === 28) {
+      assert.equal(wet.bed[bed], 0);
+      assert.equal(wet.bed[8 * 16 + 15], 255);
+      assert.ok(wet.heatAt(bed, time) > 0.3);
+    }
+    if (time === 31) assert.equal(wet.bed[bed], 255);
+  }
+  assert.ok(peakSteam > 0);
+  assert.ok(wet.bed.every(value => value === 255));
+});
+
+test('C124 : H et ? interrompent le spectacle comme les boutons Cinéma et Aide', () => withStudioTabs(async ({ a }) => {
+  const { tab } = a;
+  tab.shortcutsEnabled = true;
+  tab.acceptsStudioShortcut = () => true;
+  tab.setCinemaEnabled = (change) => { tab.cinema = change(Boolean(tab.cinema)); };
+  tab.setHelpOpen = (open) => { tab.helpOpen = open; };
+  const command = (node) => runInNewContext(`(${code.slice(node.start, node.end)})`, tab);
+  tab.toggleCinema = command(callbacks.get('toggleCinema').arguments[0]);
+  if (callbacks.has('openHelp')) tab.openHelp = command(callbacks.get('openHelp'));
+  const shortcutEffect = hook.body.body.map((node) => node.expression)
+    .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('const move = studioHistoryShortcut'));
+  const unsubscribe = command(shortcutEffect.arguments[0])();
+  try {
+    for (const [key, state] of [['h', 'cinema'], ['?', 'helpOpen']]) {
+      a.spectacle();
+      a.step();
+      a.fire('keydown', { key });
+      assert.equal(tab[state], true);
+      assert.equal(a.cue, '', key);
+      tab[state] = false;
+    }
+  } finally { unsubscribe(); }
+}));

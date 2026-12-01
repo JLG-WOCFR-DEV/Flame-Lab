@@ -785,3 +785,40 @@ test('campaign lock: abrupt probes (connect, then reset) never crash the holder;
     await assert.rejects(acquireCampaignLock('second', port), /essai C79/);
   } finally { release(); }
 });
+
+// --- C125 × C124: light field and show playback across a rebuild --------------------
+test('C125 × C124: a rebuild stops the show on the solver still alive, then the new volume gets its own field light', () => {
+  const core = builtCore();
+  core.build(getPreset('bois'));
+  const lights = () => core.scene.children.filter((object) => object.isFireFieldLight === true);
+  const firstLight = core.fireField, firstVolume = core.volume, firstSolver = core.solver;
+  assert.ok(firstLight.isFireFieldLight && firstLight.field === firstVolume.decorLight, 'the light reads the field of its volume');
+  assert.deepEqual(lights(), [firstLight]);
+  assert.deepEqual([core.fireLightModel, firstLight.visible, firstVolume.decorLightEnabled], ['field', true, true]);
+  // A show in progress: stopping it removes its brushes and restores the wind, on the solver of the show.
+  const order = [];
+  const disposeSolver = firstSolver.dispose.bind(firstSolver), disposeVolume = firstVolume.dispose.bind(firstVolume);
+  firstSolver.dispose = () => { order.push('solver released'); disposeSolver(); };
+  firstVolume.dispose = () => { order.push('volume released'); disposeVolume(); };
+  core.playback = { stop() {
+    order.push(`show stopped on ${core.solver === firstSolver ? 'the old solver' : 'another solver'}`);
+    core.solver.setFlow({ wind: [0, 0, 0] });
+    core.solver.setBrushes([]);
+    core.playback = null;
+  } };
+  core.build(getPreset('torche'));
+  assert.deepEqual(order, ['show stopped on the old solver', 'volume released', 'solver released']);
+  assert.notEqual(core.solver, firstSolver);
+  // One light per build: the old one left the scene, the new one reads the new volume's field.
+  assert.notEqual(core.fireField, firstLight);
+  assert.equal(core.fireField.field, core.volume.decorLight);
+  assert.deepEqual(lights(), [core.fireField]);
+  assert.deepEqual([core.fireLightModel, core.fireField.visible, core.fireField.intensity, core.volume.decorLightEnabled],
+    ['field', true, getPreset('torche').decorLight, true]);
+  // A forced model survives the rebuild (`?fireLight=point`).
+  core.fireLightOverride = 'point';
+  core.build(getPreset('bois'));
+  assert.deepEqual([core.fireLightModel, core.fireField.visible, core.fireLight.visible, core.volume.decorLightEnabled], ['point', false, true, false]);
+  assert.equal(lights().length, 1);
+  core.volume.dispose(); core.solver.dispose();
+});

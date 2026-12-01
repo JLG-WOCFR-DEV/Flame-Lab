@@ -1218,6 +1218,12 @@ test('C126 the renderer builds the haze on first use, swaps one output node, and
   camera.rotation.set(0, Math.PI / 2, 0); camera.updateMatrixWorld(); volume.render(1);
   haze.cameraRight.value.toArray().forEach((value, i) => close(value, [0, 0, -1][i], 1e-12));
   close(volume.hazeProjection.value.y, 1 / Math.tan(Math.PI / 9), 1e-6);
+  // The composition runs under the pipeline's quad camera: the scene depth is decoded with the scene camera's own planes.
+  assert.deepEqual(volume.hazeClip.value.toArray(), [camera.near, camera.far]);
+  const hazedSource = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  const composition = hazedSource.slice(hazedSource.indexOf('private buildHazedOutput'), hazedSource.indexOf('C77×C79: a pass sizes itself'));
+  assert.ok(/hazeClip\.x, this\.hazeClip\.y/.test(composition) && !/cameraNear|cameraFar|this\.sceneViewZ\b(?!,)/.test(composition.replace(/sceneViewZ: this\.sceneViewZ/, '')),
+    'the hazed composition never decodes the depth with the quad camera');
   // A new gain is a uniform: no rebuild, no new output.
   const hazed = volume.pipeline.outputNode; volume.pipeline.needsUpdate = false;
   volume.setHeatHaze(3);

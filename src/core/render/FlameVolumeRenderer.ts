@@ -182,6 +182,11 @@ export class FlameVolumeRenderer {
   private readonly hazeProjection = uniform(new THREE.Vector2(1, 1));
   /** The resolved volume (radiance, opacity) and the halo, kept for the hazed composition. */
   private readonly resolved: Node;
+  /**
+   * C126: near and far planes of the scene camera. The composition is drawn by the
+   * pipeline's own quad camera, so `cameraNear` and `cameraFar` are not the scene's there.
+   */
+  private readonly hazeClip = uniform(new THREE.Vector2(0.01, 100));
   readonly debugField = uniform(0);
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
@@ -460,6 +465,7 @@ export class FlameVolumeRenderer {
   private syncFrame(time: number, jitter: number, p: FlameRenderParams = this.params): void {
     for (const key of Object.keys(this.u) as (keyof FlameVolumeRenderer['u'])[]) {
       if (!(key in p)) continue;
+      this.hazeClip.value.set(this.camera.near, this.camera.far);
       const value = p[key as keyof FlameRenderParams];
       const node = this.u[key];
       if (Array.isArray(value)) node.value.set(value[0], value[1], value[2]);
@@ -667,7 +673,8 @@ export class FlameVolumeRenderer {
     const scenePass = this.scenePass as Node, volume = this.resolved;
     const depth = scenePass.getTextureNode('depth');
     // Explicit coordinates everywhere here: these reads must not follow the displaced lookup.
-    const sceneDepth = (uv: Node): Node => perspectiveDepthToViewZ(depth.sample(uv), cameraNear, cameraFar).negate();
+    // The planes are the scene camera's (hazeClip): this graph runs under the quad camera of the pipeline.
+    const sceneDepth = (uv: Node): Node => perspectiveDepthToViewZ(depth.sample(uv), this.hazeClip.x, this.hazeClip.y).negate();
     return Fn(() => {
       const field = haze.pass.getTextureNode().sample(screenUV).toVar();
       const k = this.hazeGain.mul(-HAZE_AIR_REFRACTIVITY);

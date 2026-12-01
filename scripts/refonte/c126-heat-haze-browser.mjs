@@ -294,6 +294,9 @@ async function campaign(values) {
           const hazed = await shoot(null);
           entry.effect = { ...imageDifference(hazed, plain, box), repeat: imageDifference(plainAgain, plain, box).max, file: `${id}-${shot.name}-ecart.png` };
           await writeFile(join(out, entry.effect.file), differenceImage(hazed, plain));
+          // A haze that displaces lookups by more than a pixel somewhere must change the image; the same mode twice must not.
+          assert.equal(entry.effect.repeat, 0, 'image sans tramage non répétable');
+          if (entry.displacement && entry.displacement.maxPx > 1) assert.ok(entry.effect.max > 0, 'la distorsion ne change aucun pixel');
           await page.evaluate(() => window.__C126__.mode(false, 4));
           if (shot.moving) {
             // The simulation advances: how fast the displacement itself changes from an image to the next.

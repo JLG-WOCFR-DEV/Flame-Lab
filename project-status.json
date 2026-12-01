@@ -90,6 +90,7 @@
         "C123",
         "C124",
         "C125",
+        "C126",
         "C128",
         "R1-R8"
       ],
@@ -340,6 +341,7 @@
     "C123": "docs/refonte/journal/C123.md",
     "C124": "docs/refonte/journal/C124.md",
     "C125": "docs/refonte/journal/C125.md",
+    "C126": "docs/refonte/journal/C126.md",
     "C128": "docs/refonte/journal/C128.md"
   },
   "build": {

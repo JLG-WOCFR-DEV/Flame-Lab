@@ -6,7 +6,7 @@
  *
  *   node scripts/recipes/look.mjs <spec.json> --out <new-dir> [--port 5401]
  *
- * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, renderById?, scale?, steps?, lightSteps?, bloomScale?, combustion?, combustionById? }],
+ * spec: { mode: 'images' | 'cost' | 'sequence', ids, times, variants: [{ label, render?, renderById?, scale?, steps?, lightSteps?, bloomScale?, detailNoise?, combustion?, combustionById? }],
  *         settle?, frames?, rounds?, tier?, reducedMotion?, drive?: { <id>: { camera?, tool?, view?, pilot? } } }
  *   images   one PNG per recipe × instant × variant, after `settle` frames on the held field.
  *   cost     GPU time per section (timestamp queries) per variant, held field, `frames` images,
@@ -14,6 +14,7 @@
  *   sequence `frames` consecutive images of the running simulation per variant, from each instant.
  * `scale` / `steps` are bench quality settings (one page load per distinct pair); `render` is a
  * FlameRenderParams patch applied on top of the recipe; `renderById[id]` adds a per-recipe patch.
+ * C127: `detailNoise` ('volume' | 'lattice') forces where the raymarch reads its detail noise.
  * C83: `lightSteps` (light-pass rebuild) and `bloomScale` (bloom resolution) complete a profile's
  * settings; absent, the recipe's light steps and the page's bloom scale are kept (16 and 0.5 in
  * Équilibré), as before.
@@ -54,8 +55,10 @@ function url(port, id, tier, quality, mode) {
 }
 
 /** Page side: apply a render patch on top of the recipe look, then render `settle` held frames. */
-async function applyVariant({ render, settle, lightSteps, bloomScale }) {
+async function applyVariant({ render, settle, lightSteps, bloomScale, detailNoise }) {
   const core = window.__FLAME_CORE__;
+  // C127: source of the detail noise of the raymarch ('volume', 'lattice'); absent, the profile's choice.
+  core.setDetailNoise?.(detailNoise ?? null);
   window.__LOOK_BASE__ ??= structuredClone({ ...core.renderParams });
   const base = window.__LOOK_BASE__;
   const bloom = core.volume.bloomPass;
@@ -72,7 +75,7 @@ async function applyVariant({ render, settle, lightSteps, bloomScale }) {
     core.renderFrame();
   }
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  return { ...core.renderParams, bloomScale: bloom?.getResolutionScale?.() ?? null };
+  return { ...core.renderParams, bloomScale: bloom?.getResolutionScale?.() ?? null, detailNoise: core.detailNoise ?? 'volume' };
 }
 
 /** Page side: `frames` paused frames of the live loop under GPU timestamps. */
@@ -177,7 +180,7 @@ async function main() {
           assert.ok(Math.abs(time - metadata.simulationTime) < 1e-7 && metadata.visible, 'Arrêt simulé incorrect.');
           if (mode === 'images') {
             for (const variant of variants) {
-              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale });
+              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise });
               const file = `${id}/${fileTime(time)}s-${variant.label}.png`;
               const bytes = await page.screenshot({ path: join(out, file), animations: 'allow' });
               run.frames.push({ time, variant: variant.label, file, sha256: hash(bytes), params });
@@ -187,7 +190,7 @@ async function main() {
             const order = [];
             for (let round = 1; round <= rounds; round++) order.push(...(round % 2 ? variants : [...variants].reverse()).map((v) => ({ round, variant: v })));
             for (const { round, variant } of order) {
-              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale });
+              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise });
               const load = os.loadavg();
               const raw = await page.evaluate(measureVariant, { frames });
               assert.deepEqual(raw.errors, [], raw.errors.join('\n'));
@@ -205,7 +208,7 @@ async function main() {
             // not possible on a held field, so the sequence runs once per variant in spec order.
             assert.equal(variants.length, 1, 'Séquence : une variante par qualité et par passage.');
             const variant = variants[0];
-            const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale });
+            const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise });
             for (let frame = 1; frame <= frames; frame++) {
               const target = time + frame / 60;
               const step = await page.evaluate((t) => window.__RECIPES__.advance(t), target);

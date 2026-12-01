@@ -31,6 +31,7 @@ export const VARIANTS = {
   base: {},
   glow0: { render: { fireGlow: 0 } },
   ms0: { render: { multiScatter: 0 } },
+  oct0: { render: { detailOctaves: 0 } },
   oct1: { render: { detailOctaves: 1 } },
   oct2: { render: { detailOctaves: 2 } },
   floor0: { render: { floorShadow: 0 } },
@@ -52,6 +53,11 @@ export const VARIANTS = {
   // C126: no heat haze (the composition of before, no deviation pass); hazeOn forces it in the profiles without.
   haze0: { heatHaze: 'off' },
   hazeOn: { heatHaze: 'on' },
+  // C127: where the detail noise is read (the 64³ volume of before, or its lattices) and how many octaves.
+  vol1: { detailNoise: 'volume', render: { detailOctaves: 1 } },
+  vol2: { detailNoise: 'volume', render: { detailOctaves: 2 } },
+  lat1: { detailNoise: 'lattice', render: { detailOctaves: 1 } },
+  lat2: { detailNoise: 'lattice', render: { detailOctaves: 2 } },
 };
 
 async function main() {
@@ -145,7 +151,7 @@ async function main() {
               field: raw.field, sameField: raw.field.hash === fieldHash, startTime: raw.startTime, endTime: raw.simulationTime, steps: raw.steps,
               oneStepPerFrame: steps.length === raw.raf.length && steps.every((s) => s === 1),
               gpu: summary, fps: iv.length * 1000 / (raw.raf.at(-1) - raw.raf[0]), medianIntervalMs: median(iv),
-              params: raw.params, solver: raw.solver, bloomScale: raw.bloomScale, fireLight: raw.fireLight, heatHaze: raw.heatHaze, canvas: raw.canvas, visibility: raw.visibility, errors: errors.slice() };
+              params: raw.params, solver: raw.solver, bloomScale: raw.bloomScale, fireLight: raw.fireLight, heatHaze: raw.heatHaze, detailNoise: raw.detailNoise, canvas: raw.canvas, visibility: raw.visibility, errors: errors.slice() };
             report.runs.push(row);
             const file = `raw/${preset}-${profile}-${round}-${name}.json`;
             await writeFile(join(out, file), JSON.stringify({ ranges: raw.ranges, calls: raw.calls, raf: raw.raf, substeps: raw.substeps }));

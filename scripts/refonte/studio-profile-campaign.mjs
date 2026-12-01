@@ -68,7 +68,7 @@ try {
       const meta = await page.evaluate(() => {
         const c = window.__FLAME_CORE__, backend = c.renderer?.backend;
         const tsl = c.constructor.name === 'FlameCore' && backend?.isWebGPUBackend && backend.device;
-        return { fireLight: c.fireLightModel ?? null, heatHaze: c.heatHazeGain ?? null, decor: c.extraProps?.children.length ?? 0,
+        return { fireLight: c.fireLightModel ?? null, heatHaze: c.heatHazeGain ?? null, detailNoise: c.detailNoise ?? null, decor: c.extraProps?.children.length ?? 0,
           engine: c.engineId ?? (tsl ? 'tsl' : null), profile: c.renderProfile, preset: c.presetId, tier: c.gridTier, dims: c.solverForTools.grid.dims,
           viewport: [innerWidth, innerHeight], dpr: devicePixelRatio, backend: backend?.isWebGPUBackend ? 'WebGPU' : null,
           adapter: backend?.device?.adapterInfo?.description, visibility: document.visibilityState };

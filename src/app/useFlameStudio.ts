@@ -28,7 +28,7 @@ import { detectStartupTier, saveStartupTier, startupRenderProfile } from './star
 
 import type { RenderProfileId } from '../core/renderProfiles.ts';
 import { applyStudioScene, canDetectStudioProfile, initialStudioProfile, requestedStudioEngine, saveStudioProfile, studioRenderOverrides } from './studioProfiles.ts';
-import { acceptsStudioShortcut, studioHistoryShortcut } from './keyboardShortcuts.ts';
+import { acceptsStudioShortcut, isSettingControl, studioHistoryShortcut } from './keyboardShortcuts.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
@@ -188,16 +188,26 @@ export function useFlameStudio() {
   });
 
   useEffect(() => settingsHistory.subscribe(setHistoryView), [settingsHistory]);
-  // Gesture ends seal the open step: a slider drag or an arrow drag is one step until
-  // its release; each click or new key is a new step (held or quickly repeated keys group).
+  // Gesture ends seal the open step, but only the end of the gesture that opened it:
+  // a slider or arrow drag is one step until its own pointer is released, a held or
+  // quickly repeated key is one step; a click on another setting opens a new step.
+  // Pointers outside the settings (scene, second finger) never cut a gesture.
   useEffect(() => {
-    const end = () => settingsHistory.endGesture();
+    const start = (event: PointerEvent) => settingsHistory.pointerStart(event.pointerId, isSettingControl(event.target));
+    const end = (event: PointerEvent) => settingsHistory.pointerEnd(event.pointerId);
+    const click = (event: MouseEvent) => settingsHistory.click(isSettingControl(event.target));
     const key = (event: KeyboardEvent) => settingsHistory.keyGesture(event.key, event.repeat);
     const options = { capture: true, passive: true };
-    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click'] as const) window.addEventListener(type, end, options);
+    window.addEventListener('pointerdown', start, options);
+    window.addEventListener('pointerup', end, options);
+    window.addEventListener('pointercancel', end, options);
+    window.addEventListener('click', click, options);
     window.addEventListener('keydown', key, options);
     return () => {
-      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click'] as const) window.removeEventListener(type, end, options);
+      window.removeEventListener('pointerdown', start, options);
+      window.removeEventListener('pointerup', end, options);
+      window.removeEventListener('pointercancel', end, options);
+      window.removeEventListener('click', click, options);
       window.removeEventListener('keydown', key, options);
     };
   }, [settingsHistory]);
@@ -420,9 +430,13 @@ export function useFlameStudio() {
     try {
       let core = await prepare(document, scene, enablePaddle, cancel);
       let editCancelled = false;
+      // The shown document is older than storage and no revision is marked loaded:
+      // the next edit or undo meets the usual revision check and reloads.
+      let unsynced = false;
       if (core && !cancel?.aborted) {
         let updated: SceneDocument | undefined;
         let fallback = next;
+        unsynced = false;
         if (restore) {
           // Another tab can change the destination while its first warmup runs.
           view = saves.inspect(document.preset, scene);
@@ -439,19 +453,22 @@ export function useFlameStudio() {
           }
         }
         // C123: each further warmup can see a newer revision again. Prepare it in
-        // turn (bounded); never show or accept an older one than storage holds.
+        // turn, at most four times. After the last warmup the revision is still
+        // checked: a newer one is not accepted as loaded (see `unsynced`).
         for (let attempt = 1; core && !cancel?.aborted && updated && serializeSceneDocument(updated) !== serializeSceneDocument(document); attempt++) {
           document = validateSceneDocument(updated);
           enablePaddle = Boolean(core.configurePaddle) && presetSupportsPaddle(getPreset(document.preset)) &&
             (paddle ?? (document.selectedTool === 'palette' || Boolean(document.paddleEquipped)));
           core = await prepare(document, scene, enablePaddle, cancel);
           updated = undefined;
-          if (core && !cancel?.aborted && view && attempt < 4) {
+          if (core && !cancel?.aborted && view) {
             const latest = saves.inspect(document.preset, scene);
-            if (slotRevision(latest) !== slotRevision(view)) {
+            if (slotRevision(latest) === slotRevision(view)) continue;
+            const candidate = latest.document ?? fallback;
+            if (attempt < 4 || serializeSceneDocument(candidate) === serializeSceneDocument(document)) {
               view = latest;
-              updated = latest.document ?? fallback;
-            }
+              updated = candidate;
+            } else unsynced = true;
           }
         }
       }
@@ -478,8 +495,14 @@ export function useFlameStudio() {
           commitDocument(document, view?.linked ? createShareUrl(document, url) : url);
         }
         // A reloaded revision first drops a pile built on another one, then is accepted.
-        if (view && !(edit && !editCancelled)) checkHistory(view, editCancelled ? 'Historique d’annulation effacé.' : undefined);
-        if (view) saves.accept(view);
+        if (view && unsynced) {
+          dropHistory(view.key, 'Historique d’annulation effacé.');
+          saves.release(view.key);
+          message = [message, 'La sauvegarde change encore dans un autre onglet ; elle sera rechargée au prochain réglage.'].filter(Boolean).join(' ');
+        } else if (view) {
+          if (!(edit && !editCancelled)) checkHistory(view, editCancelled ? 'Historique d’annulation effacé.' : undefined);
+          saves.accept(view);
+        }
         if (view && edit && !editCancelled) recordHistory(view, previous, document, edit.history ?? { label: edit.action, discrete: true });
         if (view || message) showSaveFeedback(view, message);
         setPaddleActive(enablePaddle);

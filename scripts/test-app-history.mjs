@@ -103,6 +103,31 @@ test('C123 relecture n°8 : un pas par geste ; chaque action discrète a le sien
   assert.deepEqual(history.prepare('cabane', 'undo', again).document, undo.document);
 });
 
+test('C123 contrôle n°8 : seule la fin du geste qui a ouvert le pas le ferme', () => {
+  const { clock, history } = clockedHistory();
+  let document = base;
+  const edit = () => { const next = windy(document, [(document.flow.wind?.[0] ?? 0) + 0.1, 0, 0]); history.record('cabane', document, next, 'Vent', { group: 'wind' }); document = next; };
+  // Held arrow key: a foreign touch (scene) pressed, released and clicked meanwhile.
+  history.keyGesture('ArrowRight', false); edit();
+  history.pointerStart(7, false); history.pointerEnd(7); history.click(false);
+  clock.t += 30; history.keyGesture('ArrowRight', true); edit();
+  assert.equal(history.size('cabane'), 1);
+  // A drag: another pointer released does not close it; its own release does.
+  history.pointerStart(1, true); edit();
+  history.pointerStart(2, false); history.pointerStart(3, true); history.pointerEnd(2); history.pointerEnd(3); edit();
+  history.pointerEnd(1); history.click(true);
+  assert.equal(history.size('cabane'), 2);
+  edit();
+  assert.equal(history.size('cabane'), 3, 'after its own release the next edit opens a step');
+  // A click on another setting after keys opens a new step; a missed release is recovered by the next press.
+  history.keyGesture('ArrowRight', false); edit();
+  history.click(true); edit();
+  assert.equal(history.size('cabane'), 5);
+  history.pointerStart(1, true); edit();
+  history.pointerStart(1, true); edit();
+  assert.equal(history.size('cabane'), 7);
+});
+
 test('C123 : historique borné à 100 pas, indépendant par emplacement', () => {
   const { history } = clockedHistory();
   let document = base;

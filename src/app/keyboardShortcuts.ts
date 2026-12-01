@@ -33,3 +33,10 @@ export function studioHistoryShortcut(event: KeyboardEvent): 'undo' | 'redo' | n
   ));
   return editing ? null : action;
 }
+
+/** C123: a studio setting (slider, wind arrow, button, list, box), not the scene canvas. */
+export function isSettingControl(target: EventTarget | null): boolean {
+  const element = target as Element | null;
+  if (typeof element?.closest !== 'function' || element.closest('canvas')) return false;
+  return Boolean(element.closest('input, select, textarea, button, label, [role="slider"], [role="tab"], [role="checkbox"], [role="switch"]'));
+}

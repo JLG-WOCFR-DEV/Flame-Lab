@@ -18,7 +18,9 @@ const { createSceneSaves } = savesModule;
 const windPresets = await import('../src/app/windPresets.ts').catch(() => ({}));
 import { applySceneDelta } from '../src/app/sceneState.ts';
 import { sceneWithSimplePatch, SIMPLE_CONTROLS } from '../src/app/simpleControls.ts';
-import { studioHistoryShortcut } from '../src/app/keyboardShortcuts.ts';
+import * as shortcutsModule from '../src/app/keyboardShortcuts.ts';
+
+const { studioHistoryShortcut } = shortcutsModule;
 import { studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
 import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
@@ -147,7 +149,7 @@ const context = {
   setSaveNotice() {},
   // C123: the real history, keyed like the save slots.
   // Every sceneSaves export (sceneSlotKey, slotRevision…) is available to the hook callbacks.
-  ...savesModule, ...windPresets, settingsHistory: createSceneHistory(), settingsNeedRebuild, applySceneDelta, studioHistoryShortcut,
+  ...savesModule, ...windPresets, ...shortcutsModule, settingsHistory: createSceneHistory(), settingsNeedRebuild, applySceneDelta, studioHistoryShortcut,
   setHistoryNotice(value) { context.historyNotice = value; },
   createStudioEngine: async (options) => {
     assert.equal(options.tier, context.documentRef.current.tier);
@@ -420,6 +422,17 @@ async function withStudioTabs(run) {
       expose: (exposure) => call('changeParameter', PARAMETERS.find((item) => item.section === 'render' && item.key === 'exposure'), exposure),
       palette: async (enabled = true) => { assert.equal(await call('changePaddle', enabled), true); ready(); },
       exposure: () => tab.documentRef.current.render.exposure,
+      // C123: run the hook's real gesture listener on this tab's window.
+      gestures() {
+        const effect = hook.body.body.map((node) => node.expression)
+          .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('pointerup'));
+        return runInNewContext(`(${code.slice(effect.arguments[0].start, effect.arguments[0].end)})`, tab)();
+      },
+      fire(type, init = {}, target = null) {
+        const event = Object.assign(new Event(type), init);
+        if (target) Object.defineProperty(event, 'target', { value: target });
+        tab.window.dispatchEvent(event);
+      },
       // C123: one authored edit per task, well apart unless `grouped`.
       // C123: one authored edit per gesture (a click or a pointer press), unless `grouped` (one drag).
       async edit(run, grouped = false) { await tick(); instance.clock += grouped ? 16 : 5000; if (!grouped) tab.settingsHistory.endGesture?.(); run(); },
@@ -987,6 +1000,75 @@ await test('C122 × C123 : Tempête puis un Annuler restaure fond, rafales et or
   assert.equal(serializeSceneDocument(a.tab.documentRef.current), breeze, 'Brise then Tempête close together are two steps');
   assert.equal(await a.undo(), true);
   assert.equal(serializeSceneDocument(a.tab.documentRef.current), before);
+}));
+
+await test('C123 contrôle n°1 : cinq révisions pendant l’annulation de grille, aucune écriture sur une base dépassée', () => withStudioTabs(async ({
+  a, b, flushStorageEvents, savedExposure, writes,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  assert.equal(await a.grid('M'), true);
+  await b.select();
+  const gates = Array.from({ length: 5 }, deferred);
+  let warmups = 0;
+  a.core.warmup = () => (gates[warmups++]?.promise ?? Promise.resolve());
+  const undoing = a.undo();
+  // B saves 3, 4, 5, 6 then 7, once during each warmup of A.
+  for (const [index, exposure] of [3, 4, 5, 6, 7].entries()) {
+    for (let i = 0; i < 50 && warmups < index + 1; i++) await tick();
+    assert.equal(warmups, index + 1, `warmup ${index + 1}`);
+    b.expose(exposure);
+    flushStorageEvents();
+    gates[index].resolve();
+  }
+  assert.equal(await undoing, false);
+  assert.equal(savedExposure(), 7);
+  const view = a.tab.saves.inspect('cabane', null);
+  assert.equal(a.exposure(), 6, 'A shows the document it prepared last');
+  assert.equal(a.tab.saves.matchesLoaded(view), false);
+  // An empty slot matches only when no revision at all is marked loaded:
+  // revision 6, older than storage, must not count as A’s loaded revision.
+  assert.equal(a.tab.saves.matchesLoaded({ key: view.key, slot: { saved: null, message: '' } }), true,
+    'no revision older than storage is marked loaded');
+  assert.match(a.notice, /rechargée au prochain réglage/);
+  const count = writes.length;
+  a.expose(8);
+  await tick();
+  a.ready();
+  assert.equal(savedExposure(), 7, 'never written over 7 from a base of 6');
+  assert.equal(writes.length, count);
+  assert.equal(a.exposure(), 7, 'the edit meets the conflict and reloads 7');
+  a.expose(8);
+  assert.equal(savedExposure(), 8, 'then edits save normally');
+}));
+
+await test('C123 contrôle n°8 : un pointeur étranger ne coupe pas le geste en cours', () => withStudioTabs(async ({ a }) => {
+  await a.select();
+  const detach = a.gestures();
+  const setting = { closest: (selector) => (selector === 'canvas' ? null : {}) };
+  const scene = { closest: (selector) => (selector === 'canvas' ? {} : null) };
+  const original = a.tab.documentRef.current;
+  try {
+    // Arrow held on the wind force slider; a touch tapped on the scene meanwhile.
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([1, 0, 0]);
+    a.fire('keydown', { key: 'ArrowRight', repeat: true }, setting); a.wind([1.1, 0, 0]);
+    a.fire('pointerdown', { pointerId: 7 }, scene); a.fire('pointerup', { pointerId: 7 }, scene); a.fire('click', {}, scene);
+    a.fire('keydown', { key: 'ArrowRight', repeat: true }, setting); a.wind([1.2, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, original, 'the held arrow is one step');
+    // A drag on the arrow; a second finger pressed and released elsewhere.
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.wind([2, 0, 0]);
+    a.fire('pointerdown', { pointerId: 2 }, scene); a.fire('pointerup', { pointerId: 2 }, scene); a.wind([2.1, 0, 0]);
+    a.fire('pointerup', { pointerId: 1 }, setting); a.fire('click', {}, setting);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, original, 'the drag is one step');
+    // A click on another setting (a preset) after the arrow keys is a new step.
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([3, 0, 0]);
+    const keyed = a.tab.documentRef.current;
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.fire('pointerup', { pointerId: 1 }, setting); a.fire('click', {}, setting); a.wind([4, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, keyed);
+  } finally { detach(); }
 }));
 
 // Exercise the global keyboard handler with the same eligibility gate as the other shortcuts.

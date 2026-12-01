@@ -179,6 +179,11 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
       const state = opened.get(key);
       return state ? slotRevision({ slot: state.latest }) : undefined;
     },
+    /** C123: no revision of this slot counts as loaded; the next save meets a conflict. */
+    release(key: string) {
+      const state = opened.get(key);
+      if (state) state.loaded = undefined;
+    },
     matchesLoaded(view: SceneSaveView) {
       return sameSlot(opened.get(view.key)?.loaded, view.slot);
     },

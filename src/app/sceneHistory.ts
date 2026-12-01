@@ -75,7 +75,8 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY
   const listeners = new Set<(view: HistoryView) => void>();
   let focused = '';
   let gesture = 0;
-  let lastKey: string | null = null;
+  // The input that opened the current gesture; only its own end closes it.
+  let owner: { pointer: number } | { key: string } | null = null;
   let lastKeyAt = -Infinity;
   const view = (): HistoryView => {
     const stack = stacks.get(focused);
@@ -115,19 +116,43 @@ export function createSceneHistory({ limit = HISTORY_LIMIT, keyGroupMs = HISTORY
     },
     size,
     keys: () => [...stacks.keys()],
-    /** A pointer press, release or click ends the current gesture: the next edit opens a step. */
+    /** A discrete activation (a click on a setting): the next edit opens a step. */
     endGesture() {
       gesture += 1;
-      lastKey = null;
+      owner = null;
+    },
+    /**
+     * A press on a setting opens a pointer gesture (slider or arrow drag). A press
+     * elsewhere (scene, second finger) or of another pointer during a drag is foreign.
+     */
+    pointerStart(pointer: number, onSetting: boolean) {
+      // A new press of the same pointer also recovers from a release the page missed.
+      if (!onSetting || (owner && 'pointer' in owner && owner.pointer !== pointer)) return;
+      gesture += 1;
+      owner = { pointer };
+    },
+    /** Only the release of the pointer that opened the drag closes it. */
+    pointerEnd(pointer: number) {
+      if (!owner || !('pointer' in owner) || owner.pointer !== pointer) return;
+      gesture += 1;
+      owner = null;
+    },
+    /** A click on a setting is a new step, except the click ending a drag on it. */
+    click(onSetting: boolean) {
+      if (!onSetting || (owner && 'pointer' in owner)) return;
+      gesture += 1;
+      owner = null;
     },
     /**
      * Key presses: repeats of a held key, or presses of the same key closer than
-     * `keyGroupMs`, stay in the gesture; any other key press ends it.
+     * `keyGroupMs`, stay in the gesture; any other key press opens a new one.
+     * Keys pressed during a pointer drag belong to it.
      */
     keyGesture(key: string, repeat: boolean) {
+      if (owner && 'pointer' in owner) return;
       const at = now();
-      if (!repeat && (key !== lastKey || at - lastKeyAt > keyGroupMs)) gesture += 1;
-      lastKey = key;
+      if (!repeat && (!owner || owner.key !== key || at - lastKeyAt > keyGroupMs)) gesture += 1;
+      owner = { key };
       lastKeyAt = at;
     },
     /**

@@ -81,7 +81,11 @@ async function readHaze(steps) {
   haze.debug.value = 0; core.renderFrame(); await frame();
   const heat = await read(core.solver.scalars, [1]);
   const camera = core.camera, bounds = core.solver.bounds;
-  return { field, march, heat, gain: core.heatHazeGain, preset: core.presetId, profile: core.renderProfile, simulationTime: core.solver.simulationTime,
+  // The studio floor (always drawn) and the camera's planes: what the scene distance is bounded with.
+  const floor = core.floorMesh, floorShape = floor.geometry.parameters;
+  const scene = { near: camera.near, far: camera.far, floorY: floor.getWorldPosition(camera.position.clone()).y,
+    floorRadius: floorShape.radius * Math.cos(Math.PI / floorShape.segments), floorVisible: floor.visible && floor.parent === core.scene };
+  return { field, march, heat, scene, gain: core.heatHazeGain, preset: core.presetId, profile: core.renderProfile, simulationTime: core.solver.simulationTime,
     cellSize: core.solver.grid.cellSize, dims: core.solver.grid.dims, boxMin: bounds.min.toArray(), boxSize: bounds.size.toArray(),
     camera: { world: camera.matrixWorld.toArray(), projection: camera.projectionMatrix.toArray(), position: camera.position.toArray() },
     canvas: [core.canvas.width, core.canvas.height] };
@@ -90,6 +94,7 @@ async function readHaze(steps) {
 const line = (id, time, result, errors) => `[parité] ${id} t=${time.toFixed(1)} s : ${result.size.join(' × ')}, ${result.inBox} rayons dans la boîte (${result.coverageDisagreeing} en désaccord), `
   + `${result.active} pixels actifs, déviation max ${result.deviationMax.toFixed(3)}, ${result.disagreeing} en désaccord (budget ${result.budget}, pire relatif ailleurs ${(result.worstRelative * 100).toFixed(2)} %), `
   + `moments ${result.moments.disagreeing} en désaccord sur ${result.moments.weighted} (budget ${result.moments.budget}, profondeur à ${result.moments.depthWorstCells.toFixed(2)} cellule près), `
+  + `distance de scène hors bornes sur ${result.scene.outOfBounds} (${result.scene.raysOverFloor} rayons vers le sol), `
   + `${result.pass && !errors.length ? 'PASS' : `ÉCHEC : ${[...result.failures, ...errors].join(' ; ')}`}`;
 
 /**
@@ -110,6 +115,14 @@ export const CORRUPTIONS = {
   // The last cell of the grid: a top corner of the box.
   'NaN dans une cellule de chaleur': (raw) => { raw.heat.values[raw.heat.values.length - 1] = NaN; },
   'signe des deux moments inversé': (raw) => { for (let i = 0; i < raw.field.values.length / 4; i += 1) { raw.field.values[i * 4 + 2] *= -1; raw.field.values[i * 4 + 3] *= -1; } },
+  // Second review: the depth moment replaced where the weight is positive but under 5 % of its maximum.
+  'moment de profondeur à 1024 sous 5 % du poids': (raw) => {
+    let max = 0;
+    for (let i = 0; i < raw.field.values.length / 4; i += 1) max = Math.max(max, raw.field.values[i * 4 + 3]);
+    for (let i = 0; i < raw.field.values.length / 4; i += 1) if (raw.field.values[i * 4 + 3] > 0 && raw.field.values[i * 4 + 3] < 0.05 * max) raw.field.values[i * 4 + 2] = 1024;
+  },
+  // A pass that would ignore the scene: every scene distance pushed far beyond the floor and the far plane.
+  'distance de scène à 10 000 m': (raw) => { for (let i = 0; i < raw.march.values.length / 4; i += 1) if (raw.march.values[i * 4 + 3] !== 0) raw.march.values[i * 4] = 10000; },
 };
 
 /** Judges the readbacks saved by a campaign again, without a GPU; with `corruptions`, each corrupted copy too. */
@@ -119,6 +132,7 @@ async function replay(directory, corruptions) {
   for (const scene of report.scenes) {
     const text = await readFile(join(directory, `raw-${scene.id}.json`), 'utf8');
     const result = compareHaze(JSON.parse(text));
+    if (!result.scene) { console.log(`[parité] ${scene.id} : ÉCHEC : ${result.failures.join(' ; ')}`); pass = false; continue; }
     console.log(line(scene.id, scene.simulationTime, result, scene.errors ?? []));
     pass &&= result.pass && !(scene.errors ?? []).length;
     if (!corruptions) continue;
@@ -141,7 +155,7 @@ async function main() {
   assert.ok(Number.isInteger(port) && port >= 5200 && port !== 5199 && out && ids.every((id) => id in SCENES), 'Usage : c126-heat-haze-parity.mjs --port <Portly> --out <dossier>');
   await mkdir(out, { recursive: true });
   tolerateLockProbes();
-  const report = { method: 'flame-core-c126-heat-haze-parity-v2', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  const report = { method: 'flame-core-c126-heat-haze-parity-v3', commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
     dirty: execFileSync('git', ['status', '--porcelain', 'src'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean),
     host: os.cpus()[0].model, startedAt: new Date().toISOString(), tolerances: TOLERANCES, scenes: [] };
   let release, browser;
@@ -166,7 +180,7 @@ async function main() {
         await writeFile(join(out, `raw-${id}.json`), JSON.stringify(field));
         const result = { id, preset: field.preset, profile: field.profile, gain: field.gain, simulationTime: field.simulationTime, dims: field.dims, ...compareHaze(field), errors };
         report.scenes.push(result);
-        console.log(line(id, field.simulationTime, result, errors));
+        console.log(result.scene ? line(id, field.simulationTime, result, errors) : `[parité] ${id} : ÉCHEC : ${result.failures.join(' ; ')}`);
       } finally { await page.close().catch(() => {}); }
       await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
     }

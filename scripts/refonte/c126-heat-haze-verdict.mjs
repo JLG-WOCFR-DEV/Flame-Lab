@@ -9,7 +9,8 @@
 // The mirror decides alone which rays cross the box (camera matrices and box only) and what each one
 // must hold; the pass's own mask is compared with it, never used to choose what is recomputed. The
 // scene distance is the one input taken from the pass: it comes from the scene depth, which this check
-// does not reproduce.
+// does not reproduce. It is BOUNDED independently, not verified: between the camera's planes, and never
+// beyond the studio floor under the ray (the floor is always drawn; anything else can only be nearer).
 //
 // Budgets are shares of what the mirror finds active, not of the image: a scene whose haze covers a
 // thousand pixels may not hide a hundred wrong ones.
@@ -27,14 +28,23 @@ export const RELATIVE = 0.03;
 export const ACTIVE_SHARE = 0.02;
 /** A ray whose path in the box is shorter than this many cells may be drawn or not (silhouette of the box). */
 export const COVERAGE_CELLS = 1;
-/** Box entry and exit agree within this share of their value (half-float storage). */
+/** Box entry and exit agree within this share of their value, the cosine within this much (four half-float steps). */
 export const SPAN_RELATIVE = 2e-3;
-/** The weight agrees within this share of the mirror's largest weight, or this share of its own. */
+/**
+ * The weight and the raw depth moment each agree within this share of the mirror's largest one, or this
+ * share of their own. Both are judged on every pixel, whatever the weight: half floats store them to
+ * 5e-4 of their value, the rest is the contact fade moved by the half-float scene distance.
+ */
 export const WEIGHT_ABSOLUTE_SHARE = 0.01;
 export const WEIGHT_RELATIVE = 0.05;
-/** The mean depth of the haze agrees within this many cells, where the weight is above WEIGHT_FLOOR of its maximum. */
+/**
+ * The mean depth of the haze (moment over weight) agrees within this many cells where the weight is above
+ * WEIGHT_FLOOR of its maximum: a finer check than the two above, only where the division means something.
+ */
 export const DEPTH_CELLS = 3;
 export const WEIGHT_FLOOR = 0.05;
+/** The scene distance stays within the camera's planes and before the floor, to this share (depth buffer and half float). */
+export const SCENE_RELATIVE = 4e-3;
 
 const finiteAll = (values) => { for (let i = 0; i < values.length; i += 1) if (!Number.isFinite(values[i])) return false; return true; };
 
@@ -59,6 +69,10 @@ export function compareHaze(out) {
   // Shapes first: a truncated readback is not a field.
   if (out.heat.values.length !== cells || out.field.values.length !== pixels * 4 || out.march.values.length !== pixels * 4
     || out.march.size[0] !== w || out.march.size[1] !== h) { fail('tailles incohérentes'); result.pass = false; return result; }
+  const scene = out.scene;
+  if (!scene || !(scene.near > 0) || !(scene.far > scene.near) || !Number.isFinite(scene.floorY) || !(scene.floorRadius > 0)) {
+    fail('plans de la caméra ou sol absents : la distance de scène ne peut pas être bornée'); result.pass = false; return result;
+  }
   // Every value read back, sampled by a ray or not.
   result.finite = { heat: finiteAll(out.heat.values), field: finiteAll(out.field.values), march: finiteAll(out.march.values) };
   if (!result.finite.heat) fail('chaleur non finie');
@@ -74,7 +88,7 @@ export function compareHaze(out) {
   const { origin, right, up, forward, directions } = hazeRays(out.camera, w, h);
   const shortPath = COVERAGE_CELLS * out.cellSize;
   const cpu = new Array(pixels);
-  let inBox = 0, drawnCount = 0, coverage = 0, span = 0, benchDrawn = true, deviationMax = 0, weightMax = 0;
+  let inBox = 0, drawnCount = 0, coverage = 0, span = 0, benchDrawn = true, deviationMax = 0, weightMax = 0, momentMax = 0, sceneOut = 0, floorSeen = 0;
   for (let i = 0; i < pixels; i += 1) {
     const direction = [directions[i * 3], directions[i * 3 + 1], directions[i * 3 + 2]];
     const [sceneT, near, far, cosine] = [out.march.values[i * 4], out.march.values[i * 4 + 1], out.march.values[i * 4 + 2], out.march.values[i * 4 + 3]];
@@ -89,16 +103,35 @@ export function compareHaze(out) {
     }
     // A clear disagreement on the box: the path is longer than a silhouette graze.
     if (crosses !== drawn && Math.abs(box.far - box.near) >= shortPath) coverage += 1;
-    if (crosses && drawn && (Math.abs(near - box.near) > SPAN_RELATIVE * Math.max(1, box.near) || Math.abs(far - box.far) > SPAN_RELATIVE * Math.max(1, box.far))) span += 1;
+    // What the bench mode says it marched with, against the mirror's own geometry: entry, exit and cosine.
+    const mirrorCosine = direction[0] * forward[0] + direction[1] * forward[1] + direction[2] * forward[2];
+    if (crosses && drawn && !(Math.abs(near - box.near) <= SPAN_RELATIVE * Math.max(1, box.near) && Math.abs(far - box.far) <= SPAN_RELATIVE * Math.max(1, box.far)
+      && Math.abs(cosine - mirrorCosine) <= SPAN_RELATIVE)) span += 1;
+    // The scene distance the pass marched with: an input of the mirror, bounded here without the pass.
+    if (drawn) {
+      const depth = sceneT * mirrorCosine;
+      let bounded = depth >= scene.near * (1 - SCENE_RELATIVE) && depth <= scene.far * (1 + SCENE_RELATIVE);
+      if (direction[1] < 0 && origin[1] > scene.floorY) {
+        const floorT = (scene.floorY - origin[1]) / direction[1];
+        if (Math.hypot(origin[0] + direction[0] * floorT, origin[2] + direction[2] * floorT) < scene.floorRadius) {
+          floorSeen += 1;
+          if (!(sceneT <= floorT * (1 + SCENE_RELATIVE))) bounded = false;
+        }
+      }
+      if (!bounded) sceneOut += 1;
+    }
     cpu[i] = crosses ? hazeMarch(heat, ray) : { deviation: [0, 0], weight: 0, depthMoment: 0 };
     deviationMax = Math.max(deviationMax, Math.hypot(cpu[i].deviation[0], cpu[i].deviation[1]));
     weightMax = Math.max(weightMax, cpu[i].weight);
+    momentMax = Math.max(momentMax, cpu[i].depthMoment);
   }
-  Object.assign(result, { inBox, drawn: drawnCount, coverageDisagreeing: coverage, spanDisagreeing: span, benchModeDrawn: benchDrawn && drawnCount > 0, deviationMax, weightMax });
+  Object.assign(result, { inBox, drawn: drawnCount, coverageDisagreeing: coverage, spanDisagreeing: span, benchModeDrawn: benchDrawn && drawnCount > 0, deviationMax, weightMax, momentMax,
+    scene: { outOfBounds: sceneOut, raysOverFloor: floorSeen } });
+  if (sceneOut > 0) fail(`${sceneOut} distances de scène hors des plans de la caméra ou au-delà du sol`);
   if (!result.benchModeDrawn) fail('mode de banc non dessiné');
   if (coverage > 0) fail(`${coverage} rayons en désaccord sur la boîte`);
   const spanBudget = Math.ceil(inBox * SPAN_RELATIVE);
-  if (span > spanBudget) fail(`${span} entrées ou sorties de boîte en désaccord (budget ${spanBudget})`);
+  if (span > spanBudget) fail(`${span} sorties de banc en désaccord : entrée, sortie de boîte ou cosinus (budget ${spanBudget})`);
 
   // Deviation: every pixel of the image, judged against the mirror's own scale and support.
   let active = 0, disagreeing = 0, worst = 0, worstRelative = 0, weighted = 0, momentDisagreeing = 0, depthWorst = 0, weightWorstRelative = 0;
@@ -115,9 +148,11 @@ export function compareHaze(out) {
       disagreeing += 1;
       if (examples.length < 6) examples.push({ pixel: [i % w, Math.floor(i / w)], gpu: gpu.slice(0, 2).map((v) => +v.toFixed(4)), cpu: mirror.deviation.map((v) => +v.toFixed(4)), sceneT: out.march.values[i * 4] });
     } else if (size > 0.1 * deviationMax) worstRelative = Math.max(worstRelative, difference / size);
-    // Moments: the weight everywhere, the mean depth where there is weight to divide by.
-    const weightDifference = Math.abs(gpu[3] - mirror.weight);
-    let wrong = !(weightDifference <= WEIGHT_ABSOLUTE_SHARE * weightMax || weightDifference <= WEIGHT_RELATIVE * Math.max(gpu[3], mirror.weight));
+    // Moments: the weight AND the raw depth moment on every pixel (no division: a faint weight hides nothing),
+    // then the mean depth where there is weight to divide by.
+    const weightDifference = Math.abs(gpu[3] - mirror.weight), momentDifference = Math.abs(gpu[2] - mirror.depthMoment);
+    let wrong = !(weightDifference <= WEIGHT_ABSOLUTE_SHARE * weightMax || weightDifference <= WEIGHT_RELATIVE * Math.max(gpu[3], mirror.weight))
+      || !(momentDifference <= WEIGHT_ABSOLUTE_SHARE * momentMax || momentDifference <= WEIGHT_RELATIVE * Math.max(gpu[2], mirror.depthMoment));
     if (mirror.weight > WEIGHT_FLOOR * weightMax) {
       weighted += 1;
       const depth = Math.abs(gpu[2] / gpu[3] - mirror.depthMoment / mirror.weight);

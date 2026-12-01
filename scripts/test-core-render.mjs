@@ -1311,7 +1311,7 @@ test('C126 profiles and recipes: haze in Détaillé and Ultra only; a candle bar
 // every corruption of it must fail. No browser: the verdict is a pure function.
 
 /** What the parity campaign reads back, built on CPU: a plume in a 1 × 2 × 1 box, a wall cutting the gas on the lower rows. */
-function hazeReadback({ plumeWidth = 3, size = [80, 56] } = {}) {
+function hazeReadback({ plumeWidth = 3, size = [80, 56], ignoreScene = false } = {}) {
   const dims = [24, 48, 24], cellSize = 1 / 24, boxMin = [-0.5, 0, -0.5], boxSize = [1, 2, 1], [w, h] = size;
   const heat = new Array(dims[0] * dims[1] * dims[2]);
   for (let z = 0; z < dims[2]; z += 1) for (let y = 0; y < dims[1]; y += 1) for (let x = 0; x < dims[0]; x += 1) {
@@ -1327,7 +1327,8 @@ function hazeReadback({ plumeWidth = 3, size = [80, 56] } = {}) {
   for (let i = 0; i < w * h; i += 1) {
     const direction = [directions[i * 3], directions[i * 3 + 1], directions[i * 3 + 2]];
     // A wall at z = −0.1 on the lower half of the image: the march is cut inside the gas there.
-    const sceneT = Math.f16round(Math.floor(i / w) >= h / 2 ? (-0.1 - origin[2]) / direction[2] : 100);
+    // (`ignoreScene`: a pass that would march through everything, consistently with its own bench output.)
+    const sceneT = Math.f16round(ignoreScene ? 10000 : Math.floor(i / w) >= h / 2 ? (-0.1 - origin[2]) / direction[2] : 100);
     const ray = { origin, direction, right, up, forward, boxMin, boxSize, cellSize, sceneT };
     const span = hazeBoxSpan(ray);
     if (!(span.far > span.near)) continue;
@@ -1337,7 +1338,9 @@ function hazeReadback({ plumeWidth = 3, size = [80, 56] } = {}) {
     [m.deviation[0], m.deviation[1], m.depthMoment, m.weight].forEach((value, k) => { field[i * 4 + k] = Math.f16round(value); });
   }
   return { field: { size: [w, h, 1], values: field }, march: { size: [w, h, 1], values: march }, heat: { size: [...dims, 1].slice(0, 3), values: heat },
-    dims, cellSize, boxMin, boxSize, camera: view, simulationTime: 8 };
+    dims, cellSize, boxMin, boxSize, camera: view, simulationTime: 8,
+    // The camera's planes and a floor far below: what the scene distance is bounded with.
+    scene: { near: camera.near, far: camera.far, floorY: -5, floorRadius: 50 } };
 }
 const corrupt = (readback, change) => { const copy = structuredClone(readback); change(copy); return copy; };
 const refused = (result, reason) => { assert.equal(result.pass, false, `accepted: ${JSON.stringify(result.failures)}`); assert.ok(result.failures.some((failure) => reason.test(failure)), `${result.failures.join(' ; ')} ≠ ${reason}`); };
@@ -1398,7 +1401,7 @@ test('C126 parity verdict: corrupted readbacks fail (zeroed field, shrunk mask, 
   refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.field.values[i * 4] *= -1; })), /déviations en désaccord/);
   refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) [copy.field.values[i * 4], copy.field.values[i * 4 + 1]] = [copy.field.values[i * 4 + 1], copy.field.values[i * 4]]; })), /déviations en désaccord/);
   // The box entry moved by a twentieth; the bench output not drawn (the deviation target read in its place).
-  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.march.values[i * 4 + 1] *= 1.05; })), /entrées ou sorties de boîte/);
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.march.values[i * 4 + 1] *= 1.05; })), /sorties de banc en désaccord/);
   refused(compareHaze(corrupt(readback, (copy) => { copy.march.values = copy.field.values.slice(); })), /mode de banc non dessiné|rayons en désaccord/);
   // A truncated readback, an empty one.
   refused(compareHaze(corrupt(readback, (copy) => { copy.field.values.length -= 4; })), /tailles incohérentes/);
@@ -1407,6 +1410,45 @@ test('C126 parity verdict: corrupted readbacks fail (zeroed field, shrunk mask, 
 });
 
 test('C126 parity verdict: a haze of a few dozen pixels cannot hide behind the size of the image', () => {
+test('C126 parity verdict: the raw depth moment and the bench cosine are judged everywhere, not only where the weight is large', () => {
+  const readback = hazeReadback(), pixels = readback.field.size[0] * readback.field.size[1];
+  const weightMax = readback.field.values.reduce((max, value, i) => (i % 4 === 3 ? Math.max(max, value) : max), 0);
+  // Second review: the depth moment replaced by 1024 wherever the weight is positive but under 5 % of its
+  // maximum. The first hardened verdict only divided B by A above that floor, and let this pass.
+  let faint = 0;
+  const spoiled = corrupt(readback, (copy) => {
+    for (let i = 0; i < pixels; i += 1) {
+      const weight = copy.field.values[i * 4 + 3];
+      if (weight > 0 && weight < 0.05 * weightMax) { copy.field.values[i * 4 + 2] = 1024; faint += 1; }
+    }
+  });
+  assert.ok(faint > 50, `${faint} faint pixels`);
+  refused(compareHaze(spoiled), /moments en désaccord/);
+  // The same on pixels of zero weight inside the box, and a moment merely doubled on the faint ones.
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) if (copy.march.values[i * 4 + 3] !== 0 && copy.field.values[i * 4 + 3] === 0) copy.field.values[i * 4 + 2] = 1024; })),
+    /moments en désaccord|aucun pixel/);
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) if (copy.field.values[i * 4 + 3] < 0.05 * weightMax) copy.field.values[i * 4 + 2] *= 2; })), /moments en désaccord/);
+  // The cosine of the bench output, wrong by a tenth but still a plausible cosine.
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < pixels; i += 1) copy.march.values[i * 4 + 3] *= 0.9; })), /sorties de banc en désaccord/);
+});
+
+test('C126 parity verdict: the scene distance, taken from the pass, is bounded without it (camera planes, studio floor)', () => {
+  const readback = hazeReadback(), result = compareHaze(readback);
+  assert.equal(result.pass, true); assert.equal(result.scene.outOfBounds, 0);
+  // A pass that ignores the scene, in full agreement with itself: field, moments and bench output all say 10 km.
+  const blind = hazeReadback({ ignoreScene: true });
+  const judged = compareHaze(blind);
+  assert.deepEqual([judged.disagreeing, judged.moments.disagreeing, judged.coverageDisagreeing, judged.spanDisagreeing], [0, 0, 0, 0], 'nothing else can tell');
+  refused(judged, /distances de scène hors des plans de la caméra ou au-delà du sol/);
+  // The studio floor at y = 0: the lower rows of this fixture claim a wall beyond it.
+  const floored = compareHaze(corrupt(readback, (copy) => { copy.scene.floorY = 0; }));
+  assert.ok(floored.scene.raysOverFloor > 100);
+  refused(floored, /au-delà du sol/);
+  // A scene distance in front of the near plane; no planes or floor at all.
+  refused(compareHaze(corrupt(readback, (copy) => { for (let i = 0; i < copy.march.values.length / 4; i += 1) if (copy.march.values[i * 4 + 3] !== 0) copy.march.values[i * 4] = 0.001; })), /distances de scène hors/);
+  refused(compareHaze(corrupt(readback, (copy) => { delete copy.scene; })), /la distance de scène ne peut pas être bornée/);
+});
+
   // A thin plume: its haze covers under 3 % of the image.
   const readback = hazeReadback({ plumeWidth: 0.2, size: [160, 112] });
   const result = compareHaze(readback), pixels = readback.field.size[0] * readback.field.size[1];

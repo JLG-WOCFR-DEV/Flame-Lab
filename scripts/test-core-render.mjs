@@ -10,7 +10,8 @@ import { createHash } from 'node:crypto';
 import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, detailOctave2Coordinate } from '../src/core/render/flameShading.ts';
 import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData, createNoiseVolumeData, latticeFade, latticeLookup, sampleNoiseLattices, sampleNoiseTexture } from '../src/core/noise.ts';
 import { EQUIVALENCE, compareImages, differenceImage, equivalenceVerdict } from './refonte/c127-image-diff.mjs';
-import { legacyNoiseLattices, sweepCoordinates } from './refonte/c127-detail-noise-verdict.mjs';
+import { judgeDetailNoise, legacyNoiseLattices, mirrorReadback, sweepCoordinates } from './refonte/c127-detail-noise-verdict.mjs';
+import { CORRUPTIONS as DETAIL_NOISE_CORRUPTIONS } from './refonte/c127-detail-noise-parity.mjs';
 import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
 import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
@@ -1800,6 +1801,36 @@ test('C127: in single precision the lattice kernel keeps the volume\'s half texe
   assert.doesNotMatch(kernel, /fract\(coordinate\.sub\(/);
   const renderer = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
   assert.match(renderer, /lattice \? latticeDetailNode\(this\.detailLattices!?, coordinate\) : texture3D\(solver\.noise, coordinate, 0\)\.xyz\.sub\(0\.5\)/);
+});
+
+test('C127: the verdict of the GPU check of the detail noise', () => {
+  const readback = mirrorReadback();
+  const judged = judgeDetailNoise(readback);
+  assert.deepEqual([judged.ok, judged.failures, judged.coordinates, judged.near >= 200, judged.large >= 200], [true, [], 2048, true, true]);
+  assert.equal(judged.bands.length, 8);
+  // The control is caught only where it must be: fine up to 2¹⁷, wrong beyond.
+  assert.ok(judged.bands.slice(0, 6).every((band) => band.legacyVsVolumeNoise < 1.5) && judged.bands.slice(6).every((band) => band.legacyVsVolumeNoise > 20));
+  const refused = (corrupted, pattern) => {
+    const verdict = judgeDetailNoise(corrupted);
+    assert.equal(verdict.ok, false); assert.match(verdict.failures.join('\n'), pattern);
+  };
+  // The corruptions the bench applies to what the GPU returned, on the mirror's readback: all refused.
+  const patterns = [/treillis : .* au bruit du volume/, /treillis/, /treillis/, /non finie/, /grandes coordonnées/, /témoin/, /relevé douteux/];
+  Object.values(DETAIL_NOISE_CORRUPTIONS).forEach((corrupt, i) => refused(corrupt(structuredClone(readback)), patterns[i]));
+  assert.equal(Object.keys(DETAIL_NOISE_CORRUPTIONS).length, patterns.length);
+  // More: a list of the wrong length, nothing at all, large coordinates of one sign, a coordinate that is not single precision.
+  refused({ ...readback, lattice: readback.lattice.slice(3) }, /valeurs pour/);
+  refused({}, /valeurs pour|absentes/); refused(undefined, /valeurs pour|absentes/);
+  const positive = mirrorReadback(readback.coordinates.map((c) => Math.abs(c)));
+  refused(positive, /un seul signe/);
+  refused({ ...readback, coordinates: readback.coordinates.map((c, i) => i === 0 ? c + 1e-12 : c) }, /hors simple précision/);
+  // A lattice kernel off by 1.2/255 everywhere is caught by its own mirror, whatever the volume's rounding hides.
+  refused({ ...readback, lattice: readback.lattice.map((v) => v + 1.2 / 255) }, /miroir en simple précision/);
+  // The volume read is measured, not judged, at large coordinates: a drift there is reported, the kernel stays accepted.
+  const drifting = structuredClone(readback);
+  for (let i = 0; i < drifting.coordinates.length / 3; i += 1) if (Math.abs(drifting.coordinates[3 * i]) >= 2 ** 17) drifting.volume[3 * i] += 0.1;
+  const reported = judgeDetailNoise(drifting);
+  assert.equal(reported.ok, true); assert.ok(reported.bands.at(-1).volumeVsMirror > 20);
 });
 
 test('C127: the renderer keeps the march material of before and builds the lattice one on demand', () => {

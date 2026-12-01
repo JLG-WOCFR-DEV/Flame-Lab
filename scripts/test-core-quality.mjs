@@ -803,7 +803,7 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   const make = (preset, profile, extra = {}) => Object.assign(Object.create(FlameCore.prototype), {
     preset: typeof preset === 'string' ? getPreset(preset) : preset, renderProfileId: profile, fireLightOverride: null, fireModel: 'point',
     fireLight: new THREE.PointLight(), fireField: { visible: false, intensity: 0 },
-    volume: { setDecorLight: (on, stride) => calls.push([on, stride]) }, solver: { simulationTime: 1 },
+    volume: { setDecorLight: (on, stride, step) => { assert.equal(step, 1 / 60); calls.push([on, stride]); } }, solver: { simulationTime: 1 },
     running: true, paused: false, disposed: false, warming: false, exportRun: null, toolBrushes: [], carried: null, ...extra,
   });
   const state = (core) => [core.fireLightModel, core.fireField.visible, core.fireField.intensity, core.fireLight.visible];

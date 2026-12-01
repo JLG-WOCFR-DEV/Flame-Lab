@@ -153,8 +153,12 @@ export class FlameVolumeRenderer {
   readonly decorLight: DecorLightField;
   private decorLightOn = false;
   private decorLightStride = 1;
+  /** Simulated seconds per step: with the stride, how old the field may be. */
+  private decorLightStep = 1 / 60;
   private decorLightFrame = 0;
   private decorLightDirty = true;
+  /** Simulated time of the fields the decor light was last computed from. */
+  private decorLightTime = Number.NaN;
   readonly debugField = uniform(0);
   private readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshBasicNodeMaterial;
@@ -300,6 +304,8 @@ export class FlameVolumeRenderer {
     if ((Object.keys(patch) as (keyof FlameRenderParams)[]).some((key) => patch[key] !== this.params[key])) {
       this.temporalPass.resetHistory();
       this.lightDirty = true;
+      // C125: the decor light is computed with the same emission settings.
+      this.decorLightDirty = true;
     }
     this.params = { ...this.params, ...patch };
     if (patch.renderScale !== undefined) this.volumePass.setResolutionScale(this.params.renderScale);
@@ -332,13 +338,23 @@ export class FlameVolumeRenderer {
   /**
    * C125: run the decor light field with each rendered frame (every `stride`
    * frames), or stop. Off by default: no dispatch, the frame of before.
+   * `step` is the simulated time of one step: a frame the stride would skip is
+   * refreshed all the same when the fields are more than `stride` steps away
+   * from those the field was computed from (render()).
    */
-  setDecorLight(enabled: boolean, stride = 1): void {
+  setDecorLight(enabled: boolean, stride = 1, step = 1 / 60): void {
     const next = Number.isFinite(stride) ? Math.min(4, Math.max(1, Math.round(stride))) : 1;
     if (enabled && !this.decorLightOn) this.decorLightDirty = true;
     this.decorLightOn = enabled;
     this.decorLightStride = next;
+    if (Number.isFinite(step) && step > 0) this.decorLightStep = step;
   }
+
+  /**
+   * C125: what the decor light reads changed without the simulated time moving
+   * (a new obstacle mask): the next rendered frame refreshes it.
+   */
+  invalidateDecorLight(): void { this.decorLightDirty = true; }
 
   /** C125: whether the decor light field is refreshed with the frames. */
   get decorLightEnabled(): boolean { return this.decorLightOn; }
@@ -368,9 +384,16 @@ export class FlameVolumeRenderer {
     this.temporalPass.prepare(time, this.params.temporalBlend, this.jitterFrozen);
     this.computeFields(false);
     // C125: the decor's light, from the fields of this frame, before the scene pass reads it.
+    // Refreshed every `stride` frames, and at once when it is out of date: asked for
+    // (reset, end of an export, look edit, new mask), or computed from fields that are no
+    // longer within `stride` steps of this image (an export or steps played without an image
+    // moved the simulated time; a restore moved it back). NaN: never computed.
     if (this.decorLightOn) {
-      if (this.decorLightDirty || this.decorLightFrame % this.decorLightStride === 0) {
+      const away = time - this.decorLightTime;
+      const outdated = !(away >= 0) || away > this.decorLightStride * this.decorLightStep * (1 + 1e-6);
+      if (this.decorLightDirty || outdated || this.decorLightFrame % this.decorLightStride === 0) {
         this.decorLightDirty = false;
+        this.decorLightTime = time;
         this.decorLight.compute(this.renderer);
       }
       this.decorLightFrame += 1;
@@ -533,6 +556,8 @@ export class FlameVolumeRenderer {
       this.lightPass = this.buildLightPass();
     }
     this.temporalPass.resetHistory();
+    // C125: the export ran its own steps: the first ordinary image lights the decor from them.
+    this.decorLightDirty = true;
   }
 
   dispose(): void {

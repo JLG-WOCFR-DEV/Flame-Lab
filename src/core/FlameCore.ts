@@ -506,6 +506,8 @@ export class FlameCore implements FlameEngine {
       for (let i = 0; i < base.length; i += 1) base[i] = Math.max(base[i], mask[i]);
     }
     this.solver.setSolidMask(base);
+    // C125: the decor light is occluded by this mask (guarded: CPU harnesses without a volume).
+    this.volume?.invalidateDecorLight?.();
   }
 
   /**
@@ -553,7 +555,7 @@ export class FlameCore implements FlameEngine {
     field.visible = on;
     field.intensity = gain;
     this.fireLight.visible = !on || Boolean(this.preset.firstPerson);
-    this.volume.setDecorLight(on, spec.decorLightStride);
+    this.volume.setDecorLight(on, spec.decorLightStride, SIMULATION_DT);
   }
 
   /** Rebuild the solver for another recipe (domain size changes). */

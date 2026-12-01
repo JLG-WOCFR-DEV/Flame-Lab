@@ -982,3 +982,53 @@ test('C125 light list: the brightest clusters first, a bounded number, the faint
   // What the list leaves out is small: each dropped cluster is under 1 % of the brightest.
   assert.ok(DECOR_LIGHT_SHARE <= 0.01 && DECOR_LIGHT_LIST >= 16 && DECOR_LIGHT_LIST <= 32);
 });
+
+test('C125 the decor light is never older than its stride: a jump of simulated time, the end of an export, a look edit, a new mask refresh it at once', () => {
+  const calls = [];
+  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
+    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+    uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } };
+  const volume = new FlameVolumeRenderer({ renderer: { compute: (pass) => calls.push(...(Array.isArray(pass) ? pass : [pass]).map((node) => node.name)) },
+    solver, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
+  volume.pipeline.render = () => {};
+  let frames = 0;
+  // One rendered frame at simulated time `time`; true when the field was refreshed for it.
+  const refreshed = (time) => { calls.length = 0; volume.render(time); frames += 1; return calls.includes('core/decor-irradiance'); };
+  // Renders at `time` until the next frame is one the stride alone would skip.
+  const beforeSkippedFrame = (time) => { while (frames % 2 !== 1) refreshed(time); };
+  volume.setDecorLight(true, 2, 1 / 60);
+  // Ordinary loop, one step per frame: every other frame, as before.
+  assert.deepEqual([0, 1, 2, 3].map((k) => refreshed(8 + k / 60)), [true, false, true, false]);
+  // Simulated time jumped (an export ran its steps, steps were played without an image):
+  // the frame the stride would skip is refreshed. Review: rendered at 8 s, asked again at 28 s.
+  beforeSkippedFrame(8.05);
+  assert.equal(refreshed(28), true, 'a jump of simulated time refreshes the field');
+  // Simulated time went back (bench restore, reset without resetSequence): refreshed.
+  beforeSkippedFrame(28);
+  assert.equal(refreshed(3), true, 'a rewind refreshes the field');
+  // Paused (same simulated time): still every other frame, so a change that does not move time is picked up…
+  beforeSkippedFrame(3);
+  assert.deepEqual([refreshed(3), refreshed(3), refreshed(3)], [false, true, false]);
+  // …and at once when it is announced: end of an export, look edit, new obstacle mask.
+  beforeSkippedFrame(3);
+  volume.beginExport(16); volume.endExport();
+  assert.equal(refreshed(3), true, 'the first frame after an export refreshes the field');
+  beforeSkippedFrame(3);
+  volume.setParams({ exposure: volume.params.exposure + 1 });
+  assert.equal(refreshed(3), true, 'a look edit refreshes the field');
+  beforeSkippedFrame(3);
+  volume.setParams({ exposure: volume.params.exposure }); // a no-op patch (governor) does not
+  assert.equal(refreshed(3), false);
+  beforeSkippedFrame(3);
+  volume.invalidateDecorLight();
+  assert.equal(refreshed(3), true, 'a new obstacle mask refreshes the field');
+  // Two steps per frame (catch-up): still one frame out of two, never two frames old.
+  beforeSkippedFrame(3);
+  assert.deepEqual([1, 2, 3, 4].map((k) => refreshed(3 + 2 * k / 60)), [false, true, false, true]);
+  // Off: nothing is refreshed, whatever happened.
+  volume.setDecorLight(false); volume.invalidateDecorLight();
+  assert.equal(refreshed(99), false);
+  volume.dispose();
+  solver.scalars.dispose(); solver.solidMask.dispose(); solver.noise.dispose();
+});

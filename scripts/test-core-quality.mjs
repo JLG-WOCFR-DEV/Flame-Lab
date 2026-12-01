@@ -5,6 +5,7 @@ import { FlameCore } from '../src/core/FlameCore.ts';
 import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
+import { RENDER_PROFILES } from '../src/core/renderProfiles.ts';
 import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { createToolSession } from '../src/core/tools.ts';
@@ -937,5 +938,17 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   born.renderProfileId = 'balanced'; born.detailNoiseOverride = 'lattice'; assert.equal(applied(born), true);
   // A core built without its constructor and without a lattice-capable volume (CPU harnesses): nothing to apply.
   Object.assign(Object.create(FlameCore.prototype), { preset: getPreset('bois'), volume: {} }).applyDetailNoise();
-  console.log('core-quality C127: OK (detail noise source per profile, forced sources; CPU only)');
+  // Détaillé now has a second octave to govern: dropped first under overload, before any pixel, like Ultra's.
+  let quality = createQualityState('L', { raySteps: 128, renderScale: 0.85, pressureCycles: 1, detailOctaves: RENDER_PROFILES.detailed.detailOctaves });
+  assert.equal(quality.detailOctaves, 2);
+  const order = [];
+  for (let frame = 0; frame < 600 && quality.renderScale === 0.85; frame += 1) {
+    const next = updateQuality(quality, [33.3]);
+    if (next.maxSubsteps !== quality.maxSubsteps) order.push('sub-steps');
+    if (next.detailOctaves !== quality.detailOctaves) order.push(`octaves ${next.detailOctaves}`);
+    if (next.renderScale !== quality.renderScale) order.push('scale');
+    quality = next;
+  }
+  assert.deepEqual(order, ['sub-steps', 'octaves 1', 'scale']);
+  console.log('core-quality C127: OK (detail noise source per profile, forced sources, second octave of Détaillé governed; CPU only)');
 }

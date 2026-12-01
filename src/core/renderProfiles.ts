@@ -156,7 +156,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     id: 'detailed',
     label: 'Détaillé · GPU dédié',
     shortLabel: 'Détaillé',
-    description: 'Haute netteté : résolution 0,85, jusqu’à 128 pas, diffusion multiple et ombres au sol.',
+    description: 'Haute netteté : résolution 0,85, jusqu’à 128 pas, 2 octaves de détail, diffusion multiple et ombres au sol.',
     approximated: false,
     recommendedTier: 'L',
     renderScale: 0.85,
@@ -167,9 +167,9 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     bloomFactor: 1,
     fireGlowFactor: 1.1,
     sharpenFactor: 1.05,
-    // C83: one octave. The second cost about half of the raymarch (49–67 %) for an image
-    // within 0.025/255 on average and sharpness and flicker within 1 % (journal C83).
-    detailOctaves: 1,
+    // C127: two octaves again. Read in the lattices they cost less than the single octave C83
+    // had left here, read in the volume (journal C127); the governor drops the second first.
+    detailOctaves: 2,
     detailLattice: 1,
     multiScatter: 0.35,
     lightUpdateStride: 1,

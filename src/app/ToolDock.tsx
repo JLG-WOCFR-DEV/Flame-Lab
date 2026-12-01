@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { Icon } from './Icon.tsx';
+import { SpectacleButton, type SpectacleAction } from './SpectacleButton.tsx';
 
 const orbitPrimary: readonly ToolId[] = ['lance', 'souffle', 'eau'];
 // C66: in a first-person recipe the carried tool takes the flamethrower's place (8).
@@ -27,11 +28,12 @@ function PaddleButton({ active, panelOpen, change, onToggle, disabled }: PaddleB
   </button>;
 }
 
-export function ToolDock({ selected, disabled, onSelect, carried = false, grimoire = null, paddle = null }: {
+export function ToolDock({ selected, disabled, onSelect, carried = false, grimoire = null, paddle = null, spectacle }: {
   selected: ToolId; disabled: boolean; onSelect: (id: ToolId) => void; carried?: boolean;
   /** C68: the grimoire entry (orbit recipes only); while open, it is the current tool. */
   grimoire?: { open: boolean; onToggle: () => void } | null;
   paddle?: PaddleButtonProps | null;
+  spectacle?: SpectacleAction;
 }) {
   const [expanded, setExpanded] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
@@ -101,6 +103,11 @@ export function ToolDock({ selected, disabled, onSelect, carried = false, grimoi
         <Icon name={entry.id} /><span>{label(entry)}</span><kbd>{catalogue.indexOf(entry) + 1}</kbd>
       </button>)}
       {paddle && <PaddleButton {...paddle} disabled={disabled} />}
+      {spectacle && <SpectacleButton action={{ active: spectacle.active, toggle: () => {
+        spectacle.toggle();
+        setExpanded(false);
+        more.current?.focus();
+      } }} disabled={disabled} className="extra-spectacle" />}
     </div>
     <div className="tool-dock surface" role="group" aria-label="Outils visuels">
       {primary.map((id) => catalogue.find((entry) => entry.id === id)!).map((entry) => <button key={entry.id} type="button"

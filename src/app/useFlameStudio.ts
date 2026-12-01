@@ -111,7 +111,15 @@ export function useFlameStudio() {
   const preset = getPreset(presetId);
   const ready = phase === 'ready';
   const cinema = ready && cinemaEnabled;
-  const toggleCinema = useCallback(() => setCinemaEnabled((enabled) => !enabled), []);
+  const toggleCinema = useCallback(() => {
+    stopSpectacle();
+    setCinemaEnabled((enabled) => !enabled);
+  }, [stopSpectacle]);
+  const openHelp = () => {
+    stopSpectacle();
+    setHelpOpen(true);
+  };
+  const closeHelp = () => setHelpOpen(false);
   const audio = useStudioAudio(ready);
   const { attachCore: attachAudio } = audio;
 
@@ -381,7 +389,7 @@ export function useFlameStudio() {
     const interact = (event: Event) => {
       if (!spectacleRef.current || !(event.target instanceof Element)) return;
       const target = event.target;
-      if (target.closest('[data-spectacle-toggle], .playback-toggle')) return;
+      if (target.closest('[data-spectacle-toggle], .playback-toggle, [aria-controls="extra-tools"]')) return;
       if (target === canvas || isSettingControl(target) || target.closest('summary')) stopSpectacle();
     };
     const key = (event: KeyboardEvent) => {
@@ -765,7 +773,7 @@ export function useFlameStudio() {
         return;
       }
       if (cinema && event.key === '?') return;
-      if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
+      if (event.key === '?') { event.preventDefault(); openHelp(); return; }
       if (!ready || event.shiftKey) return;
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
       if (event.key.toLowerCase() === 'g' && !firstPerson) { event.preventDefault(); void toggleGrimoire(); return; }
@@ -866,7 +874,7 @@ export function useFlameStudio() {
     if (url) history.replaceState(history.state, '', url);
   };
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
-  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     spectacleAvailable, spectacleCue, toggleSpectacle, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     history: historyView, undo: () => { void moveHistory('undo'); }, redo: () => { void moveHistory('redo'); },

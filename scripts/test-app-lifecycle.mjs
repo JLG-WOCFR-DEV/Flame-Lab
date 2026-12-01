@@ -1316,3 +1316,27 @@ test('C124 : la partition sollicite la vapeur, une braise chaude et la reprise l
   assert.ok(peakSteam > 0);
   assert.ok(wet.bed.every(value => value === 255));
 });
+
+test('C124 : H et ? interrompent le spectacle comme les boutons Cinéma et Aide', () => withStudioTabs(async ({ a }) => {
+  const { tab } = a;
+  tab.shortcutsEnabled = true;
+  tab.acceptsStudioShortcut = () => true;
+  tab.setCinemaEnabled = (change) => { tab.cinema = change(Boolean(tab.cinema)); };
+  tab.setHelpOpen = (open) => { tab.helpOpen = open; };
+  const command = (node) => runInNewContext(`(${code.slice(node.start, node.end)})`, tab);
+  tab.toggleCinema = command(callbacks.get('toggleCinema').arguments[0]);
+  if (callbacks.has('openHelp')) tab.openHelp = command(callbacks.get('openHelp'));
+  const shortcutEffect = hook.body.body.map((node) => node.expression)
+    .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('const move = studioHistoryShortcut'));
+  const unsubscribe = command(shortcutEffect.arguments[0])();
+  try {
+    for (const [key, state] of [['h', 'cinema'], ['?', 'helpOpen']]) {
+      a.spectacle();
+      a.step();
+      a.fire('keydown', { key });
+      assert.equal(tab[state], true);
+      assert.equal(a.cue, '', key);
+      tab[state] = false;
+    }
+  } finally { unsubscribe(); }
+}));

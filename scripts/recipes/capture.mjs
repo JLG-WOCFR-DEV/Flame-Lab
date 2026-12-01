@@ -28,6 +28,22 @@ const command = (file, args) => {
   }
 };
 const status = () => JSON.parse(command('portly', ['status', '--json']));
+
+/** True when Portly holds the project at this root and, when a server is named, that server with this port and command. */
+export function portlyHolds(state, { project, root, server = null, port = null, serverCommand = null }) {
+  const found = state?.projects?.find((p) => p.name === project && p.root === root);
+  if (!found) return false;
+  return server === null || found.servers.some((s) => s.name === server && s.port === port && s.command === serverCommand);
+}
+
+/**
+ * Run a Portly registration. A first attempt may succeed while its answer is lost (the CLI loses its
+ * app for a few seconds); the retry then fails on a duplicate. If Portly holds exactly what was asked,
+ * the registration is done; otherwise the error stands.
+ */
+export function registerOnce(run, holds) {
+  try { run(); } catch (error) { if (!holds()) throw error; }
+}
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // FLAME_LOT names the Portly project and the Vite cache when the checkout directory
 // is not the lot name (generated worktree paths). Default: the directory name.
@@ -36,8 +52,13 @@ assert.match(LOT, /^[\w-]+$/, 'FLAME_LOT : lettres, chiffres, tirets.');
 const PROJECT = `Flame ${LOT}`, SERVER = `${PROJECT}/recipes`;
 const SERVER_COMMAND = LOT === basename(ROOT) ? 'node scripts/recipes/serve.mjs' : `node scripts/recipes/serve.mjs ${LOT}`;
 
+// C125: tracked files AND new files not yet committed (never the ignored ones). The first C125
+// references were captured before its three new source files were committed: their list of
+// fingerprints did not hold them.
+export const SOURCE_PATHS = ['src', 'crates/flame-core', 'crates/flame-wasm', 'scripts/recipes', 'core.html', 'vite.config.ts', 'package-lock.json'];
+export const sourceFilesCommand = () => ['ls-files', '--cached', '--others', '--exclude-standard', ...SOURCE_PATHS];
 async function sourceHashes() {
-  const files = command('git', ['ls-files', 'src', 'crates/flame-core', 'crates/flame-wasm', 'scripts/recipes', 'core.html', 'vite.config.ts', 'package-lock.json']).split('\n').filter(Boolean);
+  const files = [...new Set(command('git', sourceFilesCommand()).split('\n').filter(Boolean))].sort();
   return Object.fromEntries(await Promise.all(files.map(async (file) => [file, hash(await readFile(join(ROOT, file)))])));
 }
 
@@ -159,13 +180,15 @@ export async function captureCampaign({ out, ids, rounds, port, engine, regressi
     const initial = status();
     const project = initial.projects.find((p) => p.name === PROJECT);
     if (project) assert.equal(project.root, ROOT, 'Projet Portly rattaché à un autre worktree.');
-    else command('portly', ['add-project', '--name', PROJECT, '--path', ROOT, '--json']);
+    else registerOnce(() => command('portly', ['add-project', '--name', PROJECT, '--path', ROOT, '--json']),
+      () => portlyHolds(status(), { project: PROJECT, root: ROOT }));
     const registered = project?.servers.find((s) => s.name === 'recipes');
     if (registered) {
       assert.equal(registered.port, port); assert.equal(registered.command, SERVER_COMMAND);
     } else {
       report.portBefore = JSON.parse(command('portly', ['port', String(port), '--json']));
-      command('portly', ['add-server', '--project', PROJECT, '--name', 'recipes', '--command', SERVER_COMMAND, '--port', String(port), '--json']);
+      registerOnce(() => command('portly', ['add-server', '--project', PROJECT, '--name', 'recipes', '--command', SERVER_COMMAND, '--port', String(port), '--json']),
+        () => portlyHolds(status(), { project: PROJECT, root: ROOT, server: 'recipes', port, serverCommand: SERVER_COMMAND }));
     }
     serverOwned = true;
     if (registered?.state !== 'running') command('portly', ['start', SERVER, '--json']);

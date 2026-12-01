@@ -128,6 +128,36 @@ try {
     assert.equal(Number(await input('elevation').inputValue()), 19);
     await input('strength').press('ArrowRight');
     assert.deepEqual(await pressed(), [], 'force retouchée au clavier');
+    if (engine === 'approx' && recipe === 'brasier') {
+      const bearing = 135;
+      const elevation = 30;
+      await input('bearing').fill(String(bearing));
+      await input('elevation').fill(String(elevation));
+      async function checkStillReload(stop) {
+        const writesBefore = (await read()).writes.length;
+        await stop();
+        const still = await read();
+        assert.deepEqual(still.effectiveWind, [0, 0, 0]);
+        assert.deepEqual(still.wind, [0, 0, 0]);
+        assert.equal(still.writes.length, writesBefore + 1);
+        await page.reload();
+        await ready.waitFor({ timeout: 90000 });
+        await page.getByRole('button', { name: 'Mettre en pause' }).click();
+        await menu.click();
+        await button('Brise').click();
+        await checkValues({ bearing, elevation, strength: 0.5 });
+        angles((await read()).wind).forEach((actual, index) => closeTo(actual, [bearing, elevation][index]));
+        const savedOrientation = still.writes.at(-1).windOrientation;
+        closeTo(savedOrientation.bearing, bearing);
+        closeTo(savedOrientation.elevation, elevation);
+        assert.equal((await read()).writes.at(-1).windOrientation, undefined);
+      }
+
+      await button('Tempête').click();
+      await checkStillReload(() => button('Calme').click());
+      await checkStillReload(() => input('strength').fill('0'));
+      console.log('Brasier · Calme et curseur après rechargement');
+    }
     assert.deepEqual(errors, [], 'erreurs de page et console');
     console.log(`${engine} ${width}px ${recipe} · 4/4 préréglages, 1 écriture/clic, cadrage, clavier, rechargement, 0 erreur`);
     await page.close();

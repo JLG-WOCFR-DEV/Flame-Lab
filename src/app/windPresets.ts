@@ -1,4 +1,4 @@
-import type { SceneDocument } from '../core/persistence/index.ts';
+import type { SceneDocument, WindOrientation } from '../core/persistence/index.ts';
 import type { FlamePreset } from '../core/presets.ts';
 import { DEFAULT_FLOW } from '../core/sim/FlameSolver.ts';
 import type { WindGust } from '../core/sim/windGust.ts';
@@ -47,9 +47,11 @@ export function matchesWindPreset(preset: WindPresetValues, current: WindPresetV
   ));
 }
 
-export function sceneWithWind(document: SceneDocument, wind: WindVector, gust?: WindGust): SceneDocument {
+export function sceneWithWind(document: SceneDocument, wind: WindVector, gust?: WindGust, windOrientation?: WindOrientation): SceneDocument {
   const next = sceneWithSimplePatch(document, { flow: { wind } });
   if (gust) next.gust = gust;
   else delete next.gust;
+  if (windOrientation) next.windOrientation = windOrientation;
+  else delete next.windOrientation;
   return next;
 }

@@ -1770,7 +1770,7 @@ test('C127: the fade and the lookup of the lattice kernel', () => {
   assert.ok(displacement <= (1 + DETAIL_OCTAVE2_WEIGHT) / 255 + 1e-9, `displacement: ${displacement * 255}/255 of a cell at amplitude 1`);
 });
 
-test('C127: the renderer reads the volume by default and switches to the lattices without a rebuild', () => {
+test('C127: the renderer keeps the march material of before and builds the lattice one on demand', () => {
   const calls = [];
   const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
     bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
@@ -1781,9 +1781,11 @@ test('C127: the renderer reads the volume by default and switches to the lattice
   let histories = 0;
   const reset = volume.temporalPass.resetHistory.bind(volume.temporalPass);
   volume.temporalPass.resetHistory = () => { histories += 1; reset(); };
-  const material = volume.mesh.material, output = volume.pipeline.outputNode;
-  // Off by default: the recipes' read. The lattices exist (18 KiB), one texel per lattice cell, filtered, repeated.
+  const before = volume.mesh.material, output = volume.pipeline.outputNode;
+  // By default the mesh draws the material of before, and no other exists: the recipes' shader is untouched.
   assert.equal(volume.detailLattice, false);
+  assert.equal(before, volume.marchMaterials.volume); assert.equal(before.name, 'core/flame-volume'); assert.equal(volume.marchMaterials.lattice, null);
+  // The lattices exist (18 KiB), one texel per lattice cell, filtered, repeated; nothing reads them yet.
   assert.deepEqual(volume.detailLattices.map((t) => [t.image.width, t.image.height, t.image.depth]), [[8, 8, 8], [16, 16, 16]]);
   for (const lattice of volume.detailLattices) {
     assert.deepEqual([lattice.magFilter, lattice.minFilter, lattice.wrapS, lattice.wrapT, lattice.wrapR],
@@ -1792,23 +1794,36 @@ test('C127: the renderer reads the volume by default and switches to the lattice
   }
   assert.deepEqual(volume.detailLattices[0].image.data, createNoiseLatticeData().low);
   assert.deepEqual(volume.detailLattices[1].image.data, createNoiseLatticeData().high);
-  // A switch is a uniform: same material, same output graph, a new temporal history; a repeat is a no-op.
-  volume.setDetailLattice(false); assert.equal(histories, 0);
-  volume.setDetailLattice(true); assert.equal(volume.detailLattice, true); assert.equal(histories, 1);
-  volume.setDetailLattice(true); assert.equal(histories, 1);
-  volume.setDetailLattice(false); assert.equal(volume.detailLattice, false); assert.equal(histories, 2);
-  assert.equal(volume.mesh.material, material); assert.equal(volume.pipeline.outputNode, output);
-  // The march keeps both reads: the lattices under the switch, the volume otherwise (the recipes' image, the rollback).
+  // Asking for the volume again is a no-op.
+  volume.setDetailLattice(false); assert.equal(histories, 0); assert.equal(volume.marchMaterials.lattice, null);
+  // The first switch builds the lattice material and gives it to the mesh; a new temporal history; a repeat is a no-op.
+  volume.setDetailLattice(true);
+  const lattice = volume.marchMaterials.lattice;
+  assert.ok(lattice && lattice !== before); assert.equal(volume.mesh.material, lattice); assert.equal(lattice.name, 'core/flame-volume-lattice');
+  assert.equal(volume.detailLattice, true); assert.equal(histories, 1);
+  volume.setDetailLattice(true); assert.equal(histories, 1); assert.equal(volume.marchMaterials.lattice, lattice);
+  // Same blending and culling as the material of before: only the read of the noise differs.
+  for (const key of ['side', 'transparent', 'depthWrite', 'depthTest', 'blending', 'blendSrc', 'blendDst', 'blendSrcAlpha', 'blendDstAlpha', 'fog', 'toneMapped']) assert.equal(lattice[key], before[key], key);
+  // Back: the very material of before, not a rebuilt one; and forth again: the lattice material is kept, not rebuilt.
+  volume.setDetailLattice(false);
+  assert.equal(volume.mesh.material, before); assert.equal(volume.detailLattice, false); assert.equal(histories, 2);
+  volume.setDetailLattice(true); assert.equal(volume.mesh.material, lattice); assert.equal(histories, 3);
+  assert.equal(volume.pipeline.outputNode, output, 'the composition does not change');
+  // One read of the noise per octave in the march, chosen when the material is built: no branch on a uniform.
   const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
   const march = source.slice(source.indexOf('const shadeStep = () => {'), source.indexOf('const s = texture3D(solver.scalars, warped, 0);'));
-  assert.equal(march.match(/this\.latticeDetail\(/g).length, 2); assert.equal(march.match(/texture3D\(solver\.noise,/g).length, 2);
-  assert.ok(march.indexOf('this.detailLatticeOn.greaterThan(0.5)') < march.indexOf('this.latticeDetail(') && march.indexOf('this.latticeDetail(') < march.indexOf('texture3D(solver.noise,'));
-  // Released with the renderer; nothing switches after.
+  assert.match(march, /lattice \? this\.latticeDetail\(coordinate\) : texture3D\(solver\.noise, coordinate, 0\)\.xyz\.sub\(0\.5\)/);
+  assert.equal(march.match(/this\.latticeDetail\(/g).length, 1); assert.equal(march.match(/texture3D\(solver\.noise,/g).length, 1);
+  assert.equal(march.match(/read\(detailCoord\)|read\(hiCoord\)/g).length, 2);
+  // Both released with the renderer, with the lattices; nothing switches after.
   let disposed = 0;
-  for (const lattice of volume.detailLattices) lattice.addEventListener('dispose', () => { disposed += 1; });
+  for (const owned of [before, lattice, ...volume.detailLattices]) owned.addEventListener('dispose', () => { disposed += 1; });
   volume.dispose(); volume.dispose();
-  assert.equal(disposed, 2);
-  volume.setDetailLattice(true); assert.equal(volume.detailLattice, false);
+  assert.equal(disposed, 4);
+  volume.setDetailLattice(false); assert.equal(volume.mesh.material, lattice);
+  // A renderer that never asked for the lattices releases one material.
+  const plain = new FlameVolumeRenderer({ renderer: { compute: () => {} }, solver, scene: new THREE.Scene(), camera });
+  plain.dispose(); assert.equal(plain.marchMaterials.lattice, null);
 });
 
 test('C127: image differences and the equivalence verdict', () => {

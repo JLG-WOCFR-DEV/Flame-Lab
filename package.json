@@ -139,7 +139,7 @@
     "@types/three": "0.185.4",
     "@vitejs/plugin-react": "6.3.0",
     "@webgpu/types": "0.1.72",
-    "electron": "44.0.0",
+    "electron": "45.5.0",
     "electron-builder": "26.15.7",
     "playwright": "1.62.1",
     "typescript": "7.0.2",

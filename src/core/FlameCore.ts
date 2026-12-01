@@ -233,6 +233,8 @@ export class FlameCore implements FlameEngine {
     this.tier = options.tier ?? 'M';
     this.maxPixelRatioOption = options.maxPixelRatio;
     this.renderProfileId = options.renderProfile && isRenderProfileId(options.renderProfile) ? options.renderProfile : 'balanced';
+    // C125: `?fireLight=` (engine/select.ts); the first build already uses the forced model.
+    this.fireLightOverride = options.fireLight === 'point' || options.fireLight === 'field' ? options.fireLight : null;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialDprCap));

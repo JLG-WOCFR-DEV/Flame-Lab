@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { PRESETS } from '../../src/core/presets.ts';
+import { runInNewContext } from 'node:vm';
+import { getPreset } from '../../src/core/presets.ts';
 import { createGridSpec } from '../../src/core/sim/gridSpec.ts';
-import { FRAMING_OFFSET, RECIPES, TIER, VIEWPORT } from './config.mjs';
+import { brasierCalibration, TIER, VIEWPORT } from './config.mjs';
 import { assertGridCalibration, gridGeometry } from './geometry.mjs';
+import { prepareRecipeCapture } from './clock.mjs';
 
 // C72/C82 and C125 references predate the observed grid field. Pin the grid
 // from their capture commits to the original capture IDs, without editing the images.
@@ -18,19 +20,45 @@ const legacyReferences = {
 };
 
 export function currentGrid(id) {
-  const preset = PRESETS.find((entry) => entry.id === id);
-  assert.ok(preset, `${id} : preset C37 absent.`);
+  const preset = getPreset(id);
   return gridGeometry(createGridSpec(TIER, preset.worldHeight, preset.aspect));
 }
 
-export function checkReferenceGeometry(id, reference, grid = currentGrid(id)) {
+/** Only the bench façade and the RAF queue are needed to run the real capture setup on CPU. */
+function captureProbe(grid) {
+  let pose;
+  const view = { enabled: false, offsetY: 0, fullHeight: VIEWPORT.height };
+  const core = {
+    camera: { view }, solverForTools: { grid }, renderProfile: 'balanced',
+    getCameraPose: () => pose, setCameraPose: (camera) => { pose = camera; },
+    setFramingOffset(fraction) {
+      view.enabled = fraction !== 0;
+      view.offsetY = fraction * view.fullHeight;
+    },
+    stop() {}, setPaused() {}, resetSimulation() {}, onMetrics() {}, setPreset() {}, setTier() {}, warmup() {},
+  };
+  const window = { __FLAME_CORE__: core, addEventListener() {},
+    requestAnimationFrame: (fn) => queueMicrotask(() => fn(0)) };
+  const document = { addEventListener() {} };
+  return {
+    async evaluate(fn, args) {
+      return structuredClone(await runInNewContext(`(${fn})(args)`, { window, document, args }));
+    },
+  };
+}
+
+export async function checkReferenceGeometry(id, reference, grid = currentGrid(id), prepare = prepareRecipeCapture) {
   try {
     assert.equal(reference.id, id, 'identifiant de référence incohérent');
     assertGridCalibration(id, grid);
-    assert.deepEqual(reference.protocol.calibration[id], RECIPES[id], 'cadrage ou zones de mesure modifiés');
+    const framing = await prepare(captureProbe(grid), id);
+    if (id === 'brasier') assert.deepEqual(framing.calibration, brasierCalibration(getPreset(id), grid),
+      'calibration de capture différente du preset et de la grille courants');
+    assert.deepEqual(reference.protocol.calibration[id], framing.calibration, 'cadrage ou zones de mesure modifiés');
+    assert.deepEqual(reference.protocol.calibration[id].camera, framing.camera, 'pose appliquée différente de la référence');
     assert.deepEqual(reference.protocol.viewport, VIEWPORT, 'dimensions de capture modifiées');
     assert.equal(reference.protocol.dpr, 1, 'DPR de capture modifié');
-    assert.equal(reference.protocol.framingOffset ?? 0, FRAMING_OFFSET, 'décalage de cadrage modifié');
+    assert.equal(reference.protocol.framingOffset ?? 0, framing.framingOffset, 'décalage appliqué différent de la référence');
     let capturedGrid = reference.grid;
     if (capturedGrid === undefined) {
       const legacy = legacyReferences[id];

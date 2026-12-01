@@ -555,6 +555,7 @@
     "scripts/recipes/baseline.mjs",
     "scripts/recipes/capture.mjs",
     "scripts/recipes/check-geometry.mjs",
+    "scripts/recipes/clock.mjs",
     "scripts/recipes/config.mjs",
     "scripts/recipes/ensemble.mjs",
     "scripts/recipes/geometry.mjs",

@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { captureCampaign, ROOT } from './capture.mjs';
 import { IDS } from './config.mjs';
 import { compareRun } from './analysis.mjs';
-import { readCapture, writeBaselines, readBaseline } from './baseline.mjs';
+import { readCapture, writeBaselines, readBaseline, checkObservedCamera } from './baseline.mjs';
 import { writeReport, writeCalibration } from './report.mjs';
 
 export function options(args) {
@@ -80,6 +80,7 @@ planche PNG ; node scripts/recipes/sharpness.mjs mesure netteté et scintillemen
   } else if (opts.mode === 'check') {
     const comparisons = report.runs.map((run) => {
       const baseline = references.find((b) => b.id === run.id);
+      checkObservedCamera(run, baseline);
       return { run, baseline, differences: compareRun(run, baseline, { parity: opts.parity }) };
     });
     const summary = await writeReport(out, comparisons, report);

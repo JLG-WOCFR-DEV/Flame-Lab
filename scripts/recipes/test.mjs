@@ -165,8 +165,11 @@ test('engine is an opaque URL value; invalid recipes, C25 baseline and missing s
 
 test('capture observes the façade clock without any private TSL/GPU field access', () => {
   const source = readFileSync(new URL('./capture.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /\.(?:solver|renderer|volume|qualityState|readRenderTargetPixels|readBuffer|scalars)\b/);
-  assert.doesNotMatch(source, /\.solverForTools\.(?!grid\b)/);
+  const clock = readFileSync(new URL('./clock.mjs', import.meta.url), 'utf8');
+  for (const code of [source, clock]) {
+    assert.doesNotMatch(code, /\.(?:solver|renderer|volume|qualityState|readRenderTargetPixels|readBuffer|scalars)\b/);
+    assert.doesNotMatch(code, /\.solverForTools\.(?!grid\b)/);
+  }
   assert.match(source, /acquireCampaignLock\('recettes C37'\)/);
   assert.match(source, /headless: process\.env\.FLAME_HEADED !== '1'/, 'headless by default, a window only on explicit request (C83)');
 });
@@ -401,7 +404,7 @@ test('C47 CLI keeps ensembles apart from check/baseline and Bois candidates on B
   }
   assert.match(readFileSync(new URL('./run.mjs', import.meta.url), 'utf8'), /assert\.equal\(report\.ensemble \?\? null, null/);
   const capture = readFileSync(new URL('./capture.mjs', import.meta.url), 'utf8');
-  assert.match(capture, /core\.applyOverrides\(overrides\)/);
+  assert.match(readFileSync(new URL('./clock.mjs', import.meta.url), 'utf8'), /core\.applyOverrides\(overrides\)/);
   assert.match(capture, /Ensemble et régression C25 sont exclusifs/);
 });
 

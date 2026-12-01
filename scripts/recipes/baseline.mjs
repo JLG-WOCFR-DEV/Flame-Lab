@@ -40,6 +40,7 @@ export async function readCapture(directory) {
     assert.ok(!seen.has(key), `Passage dupliqué : ${key}`); seen.add(key);
     assert.equal(run.engine, report.engineQuery ?? 'tsl', 'Identité du moteur réellement instancié requise.');
     assert.equal(run.conditions.engine, run.engine, 'Identité de trace incohérente.');
+    if (run.engine === 'tsl' && run.framingOffset !== undefined) assert.equal(run.framingOffset, FRAMING_OFFSET);
     // Each run carries the override it really received (C47); older captures had none.
     if (ensemble) {
       assert.equal(run.member, memberLabel(ensemble.set, run.round - 1));
@@ -67,7 +68,7 @@ export async function readCapture(directory) {
       assert.ok(Number.isFinite(frame.simulationTime) && Math.abs(frame.time - frame.simulationTime) < 1e-7);
       assert.equal(frame.steps, Math.round(frame.time * 60)); assert.equal(frame.visible, true);
       const { image } = await decode(frame);
-      frame.metrics = indicators(image, background.image, run.id, RECIPES[run.id]);
+      frame.metrics = indicators(image, background.image, run.id, report.calibration[run.id]);
     }
     run.derived = derived(run.frames);
   }
@@ -86,12 +87,12 @@ export async function writeBaselines(report, directory, baselineDirectory) {
     const grid = runs[0].grid;
     for (const run of runs) assert.deepEqual(run.grid, grid, `${id} : domaine traversé par la campagne.`);
     assertGridCalibration(id, grid);
-    const baseline = { schemaVersion: 1, id, protocol: { ...PROTOCOL, calibration: { [id]: RECIPES[id] } }, grid,
+    const baseline = { schemaVersion: 1, id, protocol: { ...PROTOCOL, calibration: { [id]: report.calibration[id] } }, grid,
       provenance: { startedAt: report.startedAt, finishedAt: report.finishedAt, commit: report.commit,
         browser: report.browser, headless: report.headless, gpu: report.gpu, host: report.host, sourceHashes: report.sourceBefore,
         captureSha256: hash(await readFile(join(directory, 'capture.json'))),
         note: 'Trois passages ; référence illustrée = passage 2. Tolérance = max(résolution, 2 × étendue mesurée). Matériel local uniquement.' },
-      frames: [], derived: {}, observations: runs.map((r) => ({ round: r.round, camera: r.camera, profile: r.profile,
+      frames: [], derived: {}, observations: runs.map((r) => ({ round: r.round, camera: r.camera, framingOffset: r.framingOffset, profile: r.profile,
         background: r.background, frames: r.frames, derived: r.derived })) };
     for (let i = 0; i < TIMES.length; i++) {
       const sample = runs[1].frames[i], bytes = await readFile(join(directory, sample.file));
@@ -139,4 +140,13 @@ export function validateBaseline(baseline, id) {
 
 export async function readBaseline(directory, id) {
   return validateBaseline(JSON.parse(await readFile(join(directory, `${id}.json`), 'utf8')), id);
+}
+
+export function checkObservedCamera(run, baseline) {
+  const expected = baseline.observations[0].camera;
+  if (run.engine !== 'tsl' || !run.camera || !expected) return;
+  const { position, target, fov } = run.camera;
+  const wanted = [...expected.position, ...expected.target, expected.fov];
+  assert.ok([...position, ...target, fov].every((value, i) => Math.abs(value - wanted[i]) < 1e-7),
+    `${run.id} : pose observée différente de la référence. Vérifier le cadrage C37.`);
 }

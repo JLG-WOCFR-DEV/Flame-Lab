@@ -241,7 +241,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0.2, 0.105, 0.27], target: [0, 0.074, 0], fov: 32 },
     lightGain: 1200,
     decorLight: 10,
-    heatHaze: 0.5,
+    heatHaze: 1,
   },
   {
     id: 'bois',
@@ -272,7 +272,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [1.78, 0.92, 2.25], target: [0, 0.66, 0], fov: 40 },
     lightGain: 26,
     decorLight: 140,
-    heatHaze: 1.5,
+    heatHaze: 2,
     // C77: rare, thin embers rising over the logs; born where the brushes react.
     embers: { rate: 36 },
   },
@@ -292,7 +292,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [1.15, 0.58, 1.5], target: [0, 0.43, 0], fov: 40 },
     lightGain: 160,
     decorLight: 30,
-    heatHaze: 1,
+    heatHaze: 1.5,
   },
   {
     id: 'brasier',
@@ -311,7 +311,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [3.3, 1.7, 4], target: [0, 1.25, 0], fov: 42 },
     lightGain: 8,
     decorLight: 1,
-    heatHaze: 2.5,
+    heatHaze: 3,
   },
   {
     id: 'lance',
@@ -329,7 +329,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0.5, 1.4, 4.8], target: [0.05, 1.05, 0], fov: 42 },
     lightGain: 20,
     decorLight: 1.5,
-    heatHaze: 1.5,
+    heatHaze: 2,
   },
   {
     id: 'fumee',
@@ -392,7 +392,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0, 0.95, 4.6], target: [0, 0.8, 0], fov: 42 },
     lightGain: 20,
     decorLight: 1.5,
-    heatHaze: 1.5,
+    heatHaze: 2,
     show: FESTIVAL_SCORE,
   },
   {
@@ -427,7 +427,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [-2.4, 1.5, -0.2], target: [-1.4, 1.45, -0.2], fov: 70 },
     lightGain: 160,
     decorLight: 60,
-    heatHaze: 1,
+    heatHaze: 1.5,
     sceneLight: { hemisphere: 0.03, key: 0.02 },
     firstPerson: { radius: 0.25, walkSpeed: 1.6, turnRate: 1.6, lookYaw: 1.2, lookPitch: 0.7 },
   },
@@ -456,7 +456,7 @@ export const PRESETS: readonly FlamePreset[] = [
     camera: { position: [0, 2.3, 5.6], target: [0, 0.8, 0], fov: 42 },
     lightGain: 80,
     decorLight: 100,
-    heatHaze: 1.5,
+    heatHaze: 2,
     sceneLight: { hemisphere: 0.06, key: 0.05 },
   },
 ];

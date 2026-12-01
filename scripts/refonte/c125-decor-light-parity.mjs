@@ -121,7 +121,10 @@ export function compareField(out) {
     for (let a = 0; a < 3; a += 1) gather.directionWorst = Math.max(gather.directionWorst, Math.abs(out.direction[i * 3 + a] - mirror.direction[a]));
   }
   result.gather = gather;
-  result.pass = result.list.same && result.clusters.lumaWorstRelative < 0.02 && result.clusters.centreWorst < 2e-3
+  // A non-finite value compares false everywhere above: it must fail, not pass unnoticed.
+  const finite = (values) => { for (let i = 0; i < values.length; i += 1) if (!Number.isFinite(values[i])) return false; return true; };
+  result.finite = finite(out.visibility) && finite(out.irradiance) && finite(out.direction);
+  result.pass = result.finite && result.list.same && result.clusters.lumaWorstRelative < 0.02 && result.clusters.centreWorst < 2e-3
     && visibility.differing <= Math.ceil(visibility.pairs * TIE_SHARE) && gather.fluenceOver1Percent <= Math.ceil(gather.receivers * TIE_SHARE * 10);
   return result;
 }

@@ -7,7 +7,8 @@ import { STUDIO_SCENES, ownsAutosave, type StudioScene } from './scenes/catalogu
 
 const prefix = 'flame-studio:scene:v1:';
 const legacyCopyKey = (preset: PresetId) => `flame-studio:palette:scene:v1:${preset}`;
-const slotKey = (preset: PresetId, scene?: StudioScene | null) =>
+/** One save slot per recipe or catalogue decor (C84); also the undo history key (C123). */
+export const sceneSlotKey = (preset: PresetId, scene?: Pick<StudioScene, 'id'> | null) =>
   prefix + (scene ? `scene:${scene.id}` : `preset:${preset}`);
 
 const unreadable = 'Lecture de la sauvegarde locale impossible : stockage indisponible.';
@@ -64,7 +65,7 @@ function legacyDocument(document: SceneDocument, key: string): Saved {
 }
 
 function readCanonical(storage: SceneStorage, preset: PresetId, scene?: StudioScene | null): Slot {
-  const json = storage.getItem(slotKey(preset, scene));
+  const json = storage.getItem(sceneSlotKey(preset, scene));
   if (json === null) return { saved: null, message: '' };
   try {
     const entry = JSON.parse(json);
@@ -129,7 +130,7 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
     recoverableDraft: state.recovery,
   });
   const inspect = (preset: PresetId, scene?: StudioScene | null, linked?: SceneDocument) => {
-    const key = slotKey(preset, scene);
+    const key = sceneSlotKey(preset, scene);
     const slot = read(preset, scene);
     const state = observe(key, slot);
     if (linked) state.linked = { document: linked, origin: state.latest };
@@ -149,7 +150,7 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
           message ||= slot.message;
         }
         if (latest?.saved) {
-          const key = slotKey(latest.saved.document.preset);
+          const key = sceneSlotKey(latest.saved.document.preset);
           return viewOf(key, observe(key, latest));
         }
         const legacy = loadAutosave(store);
@@ -157,7 +158,7 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
         const slot = inspect(preset);
         return { ...slot, message: slot.message || (!slot.document ? message : '') };
       } catch {
-        const key = slotKey('bois'), slot = { saved: null, message: unreadable };
+        const key = sceneSlotKey('bois'), slot = { saved: null, message: unreadable };
         return viewOf(key, observe(key, slot));
       }
     },
@@ -172,8 +173,8 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
       try { if (event.storageArea !== local()) return; }
       catch { return; }
       for (const key of opened.keys()) {
-        const scene = STUDIO_SCENES.find((scene) => key === slotKey(scene.preset, scene));
-        const preset = scene?.preset ?? PRESETS.find(({ id }) => key === slotKey(id))?.id;
+        const scene = STUDIO_SCENES.find((scene) => key === sceneSlotKey(scene.preset, scene));
+        const preset = scene?.preset ?? PRESETS.find(({ id }) => key === sceneSlotKey(id))?.id;
         if (preset && (event.key === null || event.key === key || event.key === AUTOSAVE_KEY || event.key === legacyCopyKey(preset))) {
           observe(key, read(preset, scene));
         }
@@ -185,7 +186,7 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
       const preset = document.preset;
       if (scene && scene.preset !== preset) throw new Error('La recette du document ne correspond pas au décor.');
 
-      const key = slotKey(preset, scene);
+      const key = sceneSlotKey(preset, scene);
       const current = read(preset, scene);
       const state = observe(key, current);
       if (basis && basis.key !== key) throw new Error('L’emplacement de base ne correspond pas au document.');
@@ -213,8 +214,8 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
     clear() {
       opened.clear();
       let cleared = true;
-      const keys = [AUTOSAVE_KEY, ...PRESETS.flatMap(({ id }) => [slotKey(id), legacyCopyKey(id)]),
-        ...STUDIO_SCENES.map((scene) => slotKey(scene.preset, scene))];
+      const keys = [AUTOSAVE_KEY, ...PRESETS.flatMap(({ id }) => [sceneSlotKey(id), legacyCopyKey(id)]),
+        ...STUDIO_SCENES.map((scene) => sceneSlotKey(scene.preset, scene))];
       for (const key of keys) {
         try { local().removeItem(key); }
         catch { cleared = false; }

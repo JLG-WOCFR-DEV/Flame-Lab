@@ -9,3 +9,23 @@ export function acceptsStudioShortcut(event: KeyboardEvent): boolean {
     || target.closest('[contenteditable]:not([contenteditable="false"])')
   ));
 }
+
+const NON_TEXT_INPUTS = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'image']);
+
+/**
+ * C123: Cmd/Ctrl+Z undoes a studio setting, Cmd/Ctrl+Shift+Z or Ctrl+Y redoes it.
+ * Text editing keeps the browser's own undo; a slider or a select does not edit text.
+ */
+export function studioHistoryShortcut(event: KeyboardEvent): 'undo' | 'redo' | null {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.metaKey === event.ctrlKey) return null;
+  const key = event.key.toLowerCase();
+  const action = key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : key === 'y' && event.ctrlKey && !event.shiftKey ? 'redo' : null;
+  if (!action) return null;
+  const contexts = [event.target, document.activeElement, ...event.composedPath()];
+  const editing = contexts.some((target) => target instanceof Element && (
+    (target instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(target.type))
+    || target.closest('textarea, [role="textbox"], [role="combobox"]')
+    || target.closest('[contenteditable]:not([contenteditable="false"])')
+  ));
+  return editing ? null : action;
+}

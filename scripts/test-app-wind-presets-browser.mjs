@@ -132,6 +132,7 @@ try {
     assert.deepEqual(await pressed(), [], 'force retouchée au clavier');
     await input('strength').press('ArrowLeft');
     assert.deepEqual(await pressed(), ['Brise'], 'force ramenée à celle du profil');
+
     if (engine === 'approx' && recipe === 'brasier') {
       const bearing = 135;
       const elevation = 30;
@@ -148,6 +149,8 @@ try {
         await ready.waitFor({ timeout: 90000 });
         await page.getByRole('button', { name: 'Mettre en pause' }).click();
         await menu.click();
+        await checkValues({ bearing, elevation, strength: 0 });
+        assert.deepEqual((await read()).effectiveWind, [0, 0, 0]);
         await button('Brise').click();
         await checkValues({ bearing, elevation, strength: 0.5 });
         angles((await read()).wind).forEach((actual, index) => closeTo(actual, [bearing, elevation][index]));
@@ -160,7 +163,52 @@ try {
       await button('Tempête').click();
       await checkStillReload(() => button('Calme').click());
       await checkStillReload(() => input('strength').fill('0'));
-      console.log('Brasier · Calme et curseur après rechargement');
+
+      await button('Tempête').click();
+      const storm = (await read()).writes.at(-1);
+      await page.getByRole('tab', { name: 'Rendu' }).click();
+      await page.getByRole('combobox', { name: 'Qualité de la grille' }).selectOption('M');
+      await ready.waitFor({ timeout: 90000 });
+      await menu.click();
+      assert.deepEqual(await pressed(), ['Tempête'], 'profil conservé après changement de grille');
+      await checkValues({ ...profiles[3][1], bearing, elevation });
+      const regridded = (await read()).writes.at(-1);
+      assert.equal(regridded.tier, 'M');
+      assert.deepEqual(regridded.flow.wind, storm.flow.wind);
+      assert.deepEqual(regridded.gust, storm.gust);
+
+      async function changeRecipe(label) {
+        await menu.click();
+        await page.locator('.recipes-trigger').click();
+        await page.getByRole('navigation', { name: 'Choisir une recette' }).getByRole('button', { name: label, exact: true }).click();
+        await ready.waitFor({ timeout: 90000 });
+        assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), label);
+        await menu.click();
+      }
+      await changeRecipe('Bougie');
+      await checkValues({ bearing: 0, elevation: 0 });
+      await button('Tempête').click();
+      await checkValues({ ...profiles[3][2], bearing: 0, elevation: 0 });
+      assert.deepEqual(await pressed(), ['Tempête']);
+      await changeRecipe('Brasier');
+      await checkValues({ ...profiles[3][1], bearing, elevation });
+      assert.deepEqual(await pressed(), ['Tempête']);
+
+      const custom = { ...storm, flow: { ...storm.flow, wind: [3.25, 0, 0] }, gust: { ...storm.gust, peak: [0, 0, 4.9] } };
+      const shared = new URL(url.href);
+      shared.hash = '#flame-core-v1=' + Buffer.from(JSON.stringify(custom)).toString('base64url');
+      await page.goto(shared.href);
+      await ready.waitFor({ timeout: 90000 });
+      await menu.click();
+      assert.deepEqual(await pressed(), [], 'pics importés hors de l’axe du vent de fond');
+      await button('Tempête').click();
+      assert.deepEqual(await pressed(), ['Tempête']);
+      const { writes } = await read();
+      assert.equal(writes.length, 1, 'application de Tempête sur la scène importée');
+      const [repaired] = writes;
+      assert.deepEqual(repaired.flow.wind, custom.flow.wind);
+      assert.deepEqual(repaired.gust.peak, [4.9, 0, 0]);
+      console.log('Brasier · Calme et curseur après rechargement, grille, recettes et réalignement d’une scène importée');
     }
     assert.deepEqual(errors, [], 'erreurs de page et console');
     console.log(`${engine} ${width}px ${recipe} · 4/4 préréglages, 1 écriture/clic, cadrage, clavier, rechargement, 0 erreur`);

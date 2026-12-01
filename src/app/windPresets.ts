@@ -6,6 +6,7 @@ import { sceneWithSimplePatch } from './simpleControls.ts';
 
 export type WindPresetValues = Required<Omit<WindGust, 'peak'>> & { strength: number; intensity: number };
 type WindVector = WindGust['peak'];
+export type WindPresetState = WindPresetValues & { wind: WindVector; peak?: WindVector };
 
 export const WIND_IDLE_FREQUENCY = 12;
 const steady = { frequency: WIND_IDLE_FREQUENCY, intensity: 0, spread: 0, variation: 0, durationVariation: 0, gapVariation: 0 };
@@ -38,12 +39,16 @@ export function windPresetPatch(values: WindPresetValues, direction: WindVector,
   return { wind: scaled(strength), gust };
 }
 
-export function matchesWindPreset(preset: WindPresetValues, current: WindPresetValues, supportsGust: boolean): boolean {
+export function matchesWindPreset(preset: WindPresetValues, current: WindPresetState, supportsGust: boolean): boolean {
   // The stored vectors may add a floating-point rounding error to the magnitude.
-  return Math.abs(preset.strength - current.strength) < 1e-8 && (!supportsGust || (
-    Math.abs(preset.intensity - current.intensity) < 1e-8 && preset.frequency === current.frequency
+  const tolerance = 1e-8;
+  const { wind, peak, strength, intensity } = current;
+  return Math.abs(preset.strength - strength) < tolerance && (!supportsGust || (
+    Math.abs(preset.intensity - intensity) < tolerance && preset.frequency === current.frequency
     && preset.spread === current.spread && preset.variation === current.variation
     && preset.durationVariation === current.durationVariation && preset.gapVariation === current.gapVariation
+    && (preset.intensity === 0 || peak !== undefined &&
+      Math.hypot(...wind.map((component, axis) => component / strength - peak[axis] / intensity)) < tolerance)
   ));
 }
 

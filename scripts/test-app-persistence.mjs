@@ -299,15 +299,23 @@ test('C122: les préréglages couvrent les dix recettes et respectent l’orient
           : { frequency: 38, spread: 40, variation: 45, durationVariation: 55, gapVariation: 60 });
       }
       assert.deepEqual(windPresetPatch(profile, reference, false), { wind, gust: undefined });
-      assert.deepEqual(profiles.filter(candidate => matchesWindPreset(candidate, {
-        ...profile, strength: Math.hypot(...wind), intensity: gust ? Math.hypot(...gust.peak) : 0,
-      }, true)), [profile]);
+      const current = { ...profile, wind, peak: gust?.peak, strength: Math.hypot(...wind), intensity: gust ? Math.hypot(...gust.peak) : 0 };
+      assert.deepEqual(profiles.filter(candidate => matchesWindPreset(candidate, current, true)), [profile]);
       for (const key of ['strength', 'intensity', 'frequency', 'spread', 'variation', 'durationVariation', 'gapVariation']) {
-        assert.equal(matchesWindPreset(profile, { ...profile, [key]: profile[key] + 1 }, true), false, key);
+        assert.equal(matchesWindPreset(profile, { ...current, [key]: profile[key] + 1 }, true), false, key);
       }
-      assert.equal(matchesWindPreset(profile, { ...profile, frequency: profile.frequency + 1 }, false), true);
+      assert.equal(matchesWindPreset(profile, { ...current, frequency: profile.frequency + 1 }, false), true);
     }
   }
+});
+
+test('C122: le pic de Tempête doit suivre le vent de fond', () => {
+  const profile = windPresetsFor(PRESETS.find(recipe => recipe.id === 'brasier')).at(-1);
+  const current = { ...profile, wind: [3.25, 0, 0] };
+  assert.equal(matchesWindPreset(profile, { ...current, peak: [0, 0, 4.9] }, true), false, 'pic orthogonal');
+  assert.equal(matchesWindPreset(profile, { ...current, peak: [-4.9, 0, 0] }, true), false, 'pic opposé');
+  assert.equal(matchesWindPreset(profile, { ...current, peak: [4.9, 1e-10, 0] }, true), true, 'écart numérique');
+  assert.equal(matchesWindPreset(profile, { ...current, wind: [0, -3.25, 0], peak: [0, -4.9, 0] }, true), true, 'rotation commune');
 });
 
 test('C122: un préréglage produit une seule écriture v1 contenant le vent et les rafales', () => {

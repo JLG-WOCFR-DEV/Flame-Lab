@@ -8,7 +8,7 @@ import { RENDER_PROFILES, RENDER_PROFILE_IDS, type RenderProfileId } from '../co
 import { type DomainSteps, DOMAIN_STEP_OPTIONS, DOMAIN_BLOCK_CELLS, DOMAIN_SCALES } from '../core/sim/gridSpec.ts';
 import { Icon } from './Icon.tsx';
 import { SIMPLE_CONTROLS, SIMPLE_CONTROL_LIMIT, type SimpleControlId, type SimpleControlPositions } from './simpleControls.ts';
-import { matchesWindPreset, WIND_IDLE_FREQUENCY, windPresetPatch, windPresetsFor, type WindPresetValues } from './windPresets.ts';
+import { matchesWindPreset, WIND_IDLE_FREQUENCY, windPresetPatch, windPresetsFor, type WindPresetState, type WindPresetValues } from './windPresets.ts';
 
 const signedPercent = new Intl.NumberFormat('fr-FR', { style: 'percent', signDisplay: 'exceptZero' });
 
@@ -244,7 +244,7 @@ function windValuesFromOrientation({ bearing, elevation }: WindOrientation, stre
 }
 
 function WindPresetButtons({ recipe, current, supportsGust, onSelect }: {
-  recipe: FlameEngine['presetId']; current: WindPresetValues; supportsGust: boolean;
+  recipe: FlameEngine['presetId']; current: WindPresetState; supportsGust: boolean;
   onSelect: (preset: WindPresetValues) => void;
 }) {
   const presets = windPresetsFor(getPreset(recipe));
@@ -521,7 +521,7 @@ export function WindSettings({ mount, core, gust, orientation, supportsGust, onA
       onTilt={angle => change('elevation', angle)} onChange={(angle, force) => change('bearing', angle, force)}
     />, mount)}
       <fieldset disabled={disabled}>
-        <WindPresetButtons recipe={core.presetId} current={{ ...values, strength, intensity }}
+        <WindPresetButtons recipe={core.presetId} current={{ ...values, wind, peak: gust?.peak, strength, intensity }}
           supportsGust={supportsGust} onSelect={preset => {
             const { wind, gust } = windPresetPatch(preset, direction, supportsGust);
             apply({ ...values, ...preset }, wind, gust, currentOrientation);

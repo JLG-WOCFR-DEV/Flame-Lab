@@ -45,7 +45,9 @@ export async function installPageHarness(bloomScale, inject) {
     // C125: light model of the fire on the decor (variant point: the CPU point light of before).
     fireLight: core.fireLightModel ?? 'point',
     // C126: gain of the heat haze in force (variant haze0: none, the composition of before).
-    heatHaze: core.heatHazeGain ?? 0 };
+    heatHaze: core.heatHazeGain ?? 0,
+    // C127: where the raymarch reads its detail noise (variants vol*, lat*: forced; otherwise the profile's choice).
+    detailNoise: core.detailNoise ?? 'volume' };
   };
   const oldFrame = core.frame;
   // mode: 'idle' (free running, before the first window), 'hold' (no frame runs: nothing
@@ -92,6 +94,8 @@ export async function installPageHarness(bloomScale, inject) {
     if (typeof core.setFireLightModel === 'function') core.setFireLightModel(v.fireLight ?? null);
     // C126: likewise for the heat haze ('off', 'on', or the profile's choice).
     if (typeof core.setHeatHazeMode === 'function') core.setHeatHazeMode(v.heatHaze ?? null);
+    // C127: likewise for the source of the detail noise ('volume', 'lattice', or the profile's choice).
+    if (typeof core.setDetailNoise === 'function') core.setDetailNoise(v.detailNoise ?? null);
     core.solver.maccormack = withSolver ? v.solver?.maccormack ?? original.maccormack : original.maccormack;
     core.solver.pressureCycles = withSolver ? v.solver?.pressureCycles ?? original.pressureCycles : original.pressureCycles;
     Object.assign(held, { raySteps: core.volume.params.raySteps, renderScale: core.volume.params.renderScale,
@@ -129,7 +133,7 @@ export async function installPageHarness(bloomScale, inject) {
       }
       const params = compileOnly ? applied : win.last;
       return { ranges, calls: calls.slice(), raf, substeps, field: fieldInfo, startTime, visibility: document.visibilityState,
-        steps: { warm, start: win.startSteps, end: win.endSteps, afterRead }, params: params.render, solver: params.solver, bloomScale: params.bloomScale, fireLight: params.fireLight, heatHaze: params.heatHaze,
+        steps: { warm, start: win.startSteps, end: win.endSteps, afterRead }, params: params.render, solver: params.solver, bloomScale: params.bloomScale, fireLight: params.fireLight, heatHaze: params.heatHaze, detailNoise: params.detailNoise,
         canvas: [core.canvas.width, core.canvas.height], simulationTime: win.endSteps === null ? null : win.endSteps / 60 };
     },
   };

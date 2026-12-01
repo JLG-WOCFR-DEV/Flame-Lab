@@ -5,6 +5,7 @@ import { FlameCore } from '../src/core/FlameCore.ts';
 import { FlameSolver } from '../src/core/sim/FlameSolver.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { createGridSpec, GRID_TIERS } from '../src/core/sim/gridSpec.ts';
+import { RENDER_PROFILES } from '../src/core/renderProfiles.ts';
 import { BRASIER_60_POLICY, createQualityState, octaveProbeHoldMs, rearmQualityRetries, renderScaleDrop, resetQualityTiming, updateQuality, QUALITY_OCTAVE_MAX_FAILURES, QUALITY_OCTAVE_PROBE_MAX_MS, QUALITY_OCTAVE_PROBE_MS, RENDER_SCALE_MAX_STEP, RENDER_SCALE_STEP } from '../src/core/quality.ts';
 import { getPreset } from '../src/core/presets.ts';
 import { createToolSession } from '../src/core/tools.ts';
@@ -908,4 +909,71 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   const held = createQualityState('M', { raySteps: 96, renderScale: 0.85 });
   assert.equal(applied(make('brasier', 'detailed', { qualityState: { ...held, renderScale: 0.75, maxSubsteps: 1 } })), getPreset('brasier').heatHaze);
   console.log('core-quality C126: OK (heat haze per profile and recipe, forced modes, reduced motion, not governed; CPU only)');
+}
+
+// C127: the detail noise is read in its lattices in Détaillé and Ultra, in the 64³ volume elsewhere; 'volume' is the rollback.
+{
+  const sources = [];
+  const make = (profile, extra = {}) => Object.assign(Object.create(FlameCore.prototype), {
+    preset: getPreset('bois'), renderProfileId: profile, detailNoiseOverride: null,
+    volume: { setDetailLattice: (on) => sources.push(on), get detailLattice() { return sources.at(-1) ?? false; } },
+    running: true, paused: false, disposed: false, warming: false, exportRun: null, ...extra,
+  });
+  const applied = (core) => { core.applyDetailNoise(); return sources.pop(); };
+  // Basique, Fluide, Équilibré: the volume, so the recipes' kernel and image; Détaillé and Ultra: the lattices.
+  for (const profile of ['approx', 'fluid', 'balanced']) assert.equal(applied(make(profile)), false, profile);
+  for (const profile of ['detailed', 'ultra']) assert.equal(applied(make(profile)), true, profile);
+  // Forced: 'volume' wins over every profile, 'lattice' reads the lattices in the profiles that do not, null gives the choice back.
+  const forced = make('ultra');
+  forced.setDetailNoise('volume'); assert.equal(sources.at(-1), false); assert.equal(forced.detailNoise, 'volume');
+  forced.setDetailNoise(null); assert.equal(sources.at(-1), true); assert.equal(forced.detailNoise, 'lattice');
+  const balanced = make('balanced');
+  balanced.setDetailNoise('lattice'); assert.equal(sources.at(-1), true);
+  balanced.setDetailNoise(null); assert.equal(sources.at(-1), false);
+  assert.throws(() => balanced.setDetailNoise('texture'), /Source du bruit de détail inconnue/);
+  // Forced at creation (`?detailNoise=`): an ordinary override, held across profiles until null.
+  const born = make('ultra', { detailNoiseOverride: 'volume' });
+  assert.equal(applied(born), false);
+  born.renderProfileId = 'detailed'; assert.equal(applied(born), false);
+  born.renderProfileId = 'balanced'; born.detailNoiseOverride = 'lattice'; assert.equal(applied(born), true);
+  // A core built without its constructor and without a lattice-capable volume (CPU harnesses): nothing to apply.
+  Object.assign(Object.create(FlameCore.prototype), { preset: getPreset('bois'), volume: {} }).applyDetailNoise();
+  // Review of C127. A still scene is redrawn only when its march really changed: asking for the source already in
+  // force draws nothing (a redraw moves the jitter of a stopped scene).
+  let drawn = 0;
+  const still = (profile, extra = {}) => make(profile, { running: false, renderFrame: () => { drawn += 1; }, ...extra });
+  const stopped = still('ultra');
+  stopped.applyDetailNoise(); const applied0 = sources.length;
+  stopped.setDetailNoise('lattice'); assert.equal(drawn, 0, 'already the lattices: no redraw');
+  stopped.setDetailNoise(null); assert.equal(drawn, 0);
+  stopped.setDetailNoise('volume'); assert.equal(drawn, 1); assert.equal(stopped.detailNoise, 'volume');
+  stopped.setDetailNoise('volume'); assert.equal(drawn, 1, 'a repeat draws nothing');
+  stopped.setDetailNoise(null); assert.equal(drawn, 2); assert.equal(stopped.detailNoise, 'lattice');
+  assert.ok(sources.length > applied0);
+  // Paused counts as still; running does not draw by itself; an export and a warm-up never do.
+  const paused = make('ultra', { running: true, paused: true, renderFrame: () => { drawn += 1; } });
+  paused.applyDetailNoise(); paused.setDetailNoise('volume'); assert.equal(drawn, 3);
+  for (const extra of [{ running: true }, { exportRun: {} }, { warming: true }, { disposed: true }]) {
+    const core = still('ultra', extra); core.applyDetailNoise(); core.setDetailNoise('volume'); assert.equal(drawn, 3, JSON.stringify(extra));
+  }
+  // After a device loss nothing is built, nothing is given to the mesh, nothing is drawn: the choice is only remembered.
+  const lost = still('ultra', { deviceLost: true });
+  const count = sources.length;
+  lost.setDetailNoise('volume'); lost.setDetailNoise('lattice'); lost.setDetailNoise(null); lost.applyDetailNoise();
+  assert.equal(sources.length, count, 'no material asked of a lost device'); assert.equal(drawn, 3);
+  lost.setDetailNoise('volume'); assert.equal(lost.detailNoiseOverride, 'volume');
+  assert.throws(() => lost.setDetailNoise('texture'), /Source du bruit de détail inconnue/);
+  // Détaillé now has a second octave to govern: dropped first under overload, before any pixel, like Ultra's.
+  let quality = createQualityState('L', { raySteps: 128, renderScale: 0.85, pressureCycles: 1, detailOctaves: RENDER_PROFILES.detailed.detailOctaves });
+  assert.equal(quality.detailOctaves, 2);
+  const order = [];
+  for (let frame = 0; frame < 600 && quality.renderScale === 0.85; frame += 1) {
+    const next = updateQuality(quality, [33.3]);
+    if (next.maxSubsteps !== quality.maxSubsteps) order.push('sub-steps');
+    if (next.detailOctaves !== quality.detailOctaves) order.push(`octaves ${next.detailOctaves}`);
+    if (next.renderScale !== quality.renderScale) order.push('scale');
+    quality = next;
+  }
+  assert.deepEqual(order, ['sub-steps', 'octaves 1', 'scale']);
+  console.log('core-quality C127: OK (detail noise source per profile, forced sources, redraw only on a change, device loss, second octave of Détaillé governed; CPU only)');
 }

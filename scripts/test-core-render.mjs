@@ -6,6 +6,15 @@ import { boundedTemporalBlend, reprojectVolumeUv, reprojectedTemporalWeight, res
 import { TemporalVolumeNode } from '../src/core/render/TemporalVolumeNode.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, detailOctave2Coordinate } from '../src/core/render/flameShading.ts';
+import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData, createNoiseVolumeData, latticeFade, latticeLookup, sampleNoiseLattices, sampleNoiseTexture } from '../src/core/noise.ts';
+import { EQUIVALENCE, campaignVerdict, captureKey, compareImages, differenceImage, equivalenceVerdict } from './refonte/c127-image-diff.mjs';
+import { imageSpecNames, specs as lookSpecs } from './refonte/c127-look-specs.mjs';
+import { judgeDetailNoise, legacyNoiseLattices, mirrorReadback, sweepCoordinates } from './refonte/c127-detail-noise-verdict.mjs';
+import { CORRUPTIONS as DETAIL_NOISE_CORRUPTIONS } from './refonte/c127-detail-noise-parity.mjs';
+import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
+import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
@@ -1638,4 +1647,429 @@ test('C125 parity verdict: nothing stored is its own reference (cluster colours,
   // The list stored with a fractional count or index: it is compared as stored, not rounded.
   refused(compareDecorField(corrupt(readback, (copy) => { copy.list[0] += 0.25; })), /liste des lumières/);
   refused(compareDecorField(corrupt(readback, (copy) => { copy.list[1] += 0.25; })), /liste des lumières/);
+});
+
+// ---------------------------------------------------------------------------
+// C127 — detail noise read in its lattices. The kernel of the raymarch (latticeDetail) is mirrored by
+// sampleNoiseLattices; the read it replaces (the 64³ volume through the sampler) by sampleNoiseTexture.
+
+/** Deterministic coordinates: inside the period, far outside it, and negative. */
+function noiseCoordinates(count) {
+  let state = 20261201;
+  const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
+  return Array.from({ length: count }, (_, i) => {
+    const span = i % 3 === 0 ? 1 : i % 3 === 1 ? 40 : 900;
+    return [(random() - 0.5) * 2 * span, (random() - 0.5) * 2 * span, (random() - 0.5) * 2 * span];
+  });
+}
+
+/** Largest difference, over the three channels, between a candidate read and the read of the volume. */
+function noiseDeviation(read, volume, coordinates) {
+  let max = 0;
+  for (const uvw of coordinates) {
+    const a = read(uvw), b = sampleNoiseTexture(volume, NOISE_SIZE, uvw);
+    for (let c = 0; c < 3; c += 1) max = Math.max(max, Math.abs(a[c] - b[c]));
+  }
+  return max;
+}
+
+test('C127: the lattices are those of the noise volume, and their mirror reads what the volume holds', () => {
+  const volume = createNoiseVolumeData(), lattices = createNoiseLatticeData();
+  assert.deepEqual([...NOISE_FBM_PERIODS], [8, 16]); near(NOISE_FBM_WEIGHTS[0] + NOISE_FBM_WEIGHTS[1], 1);
+  assert.equal(lattices.low.length, 8 ** 3 * 4); assert.equal(lattices.high.length, 16 ** 3 * 4);
+  assert.deepEqual(createNoiseLatticeData(), lattices, 'deterministic');
+  assert.notDeepEqual(createNoiseLatticeData(7).low, lattices.low, 'another seed, other lattices');
+  // The volume itself did not change with the lot: same bytes as before (fingerprint of 37b3ca0).
+  assert.equal(createHash('sha256').update(volume).digest('hex'), '6470ffcf7ca05d4662c8a2111315603282caf4965bdebbe4a33bbba314086d9e');
+  // One 8-bit rounding of the volume and one of the lattices (convex combinations): 1/255 at most, everywhere.
+  const rounding = 1 / 255 + 1e-9;
+  // At every texel centre of the volume the sampler returns the texel: the mirror of the lattices must give it.
+  let atTexels = 0;
+  for (let z = 0; z < NOISE_SIZE; z += 1) for (let y = 0; y < NOISE_SIZE; y += 1) for (let x = 0; x < NOISE_SIZE; x += 1) {
+    const value = sampleNoiseLattices(lattices, [(x + 0.5) / NOISE_SIZE, (y + 0.5) / NOISE_SIZE, (z + 0.5) / NOISE_SIZE]);
+    const texel = 4 * (x + NOISE_SIZE * (y + NOISE_SIZE * z));
+    for (let c = 0; c < 3; c += 1) atTexels = Math.max(atTexels, Math.abs(value[c] - volume[texel + c] / 255));
+  }
+  assert.ok(atTexels <= rounding, `texel centres: ${atTexels * 255}/255`);
+  // Between the texels, where the sampler interpolates: still the same value, at 30 000 coordinates in and out of the period.
+  const coordinates = noiseCoordinates(30000);
+  const between = noiseDeviation((uvw) => sampleNoiseLattices(lattices, uvw), volume, coordinates);
+  assert.ok(between <= rounding, `between texels: ${between * 255}/255`);
+  // The mirror of the sampler returns the texel at its centre and tiles with the texture.
+  const centre = [(5 + 0.5) / NOISE_SIZE, (9 + 0.5) / NOISE_SIZE, (60 + 0.5) / NOISE_SIZE], texel = 4 * (5 + NOISE_SIZE * (9 + NOISE_SIZE * 60));
+  for (let c = 0; c < 3; c += 1) near(sampleNoiseTexture(volume, NOISE_SIZE, centre)[c], volume[texel + c] / 255);
+  for (const uvw of coordinates.slice(0, 200)) {
+    const moved = [uvw[0] + 3, uvw[1] - 2, uvw[2] + 7], a = sampleNoiseLattices(lattices, uvw), b = sampleNoiseLattices(lattices, moved);
+    for (let c = 0; c < 3; c += 1) assert.ok(Math.abs(a[c] - b[c]) < 1e-6, 'the lattice read tiles like the volume');
+  }
+
+  // Negative controls: the bound is not loose. Each wrong kernel is the mirror with one thing changed.
+  const kernel = ({ fade = latticeFade, shift = 0.5 / NOISE_SIZE, weights = NOISE_FBM_WEIGHTS }) => (uvw) => {
+    const out = [0, 0, 0];
+    [lattices.low, lattices.high].forEach((data, band) => {
+      const period = NOISE_FBM_PERIODS[band];
+      const at = uvw.map((coordinate) => {
+        const x = (coordinate - shift - Math.floor(coordinate - shift)) * period, cell = Math.floor(x);
+        return (cell + fade(x - cell, period) + 0.5) / period;
+      });
+      const value = sampleNoiseTexture(data, period, at);
+      for (let c = 0; c < 3; c += 1) out[c] += weights[band] * value[c];
+    });
+    return out;
+  };
+  const sample = coordinates.slice(0, 6000);
+  assert.ok(noiseDeviation(kernel({}), volume, sample) <= rounding, 'the control kernel is the mirror');
+  const quintic = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const wrong = {
+    'the smooth quintic instead of the volume\'s piecewise one': kernel({ fade: quintic }),
+    'no fade (the sampler\'s plain linear filter)': kernel({ fade: (t) => t }),
+    'the volume\'s half texel forgotten': kernel({ shift: 0 }),
+    'a half texel of the lattice instead': kernel({ shift: 0.5 / 16 }),
+    'the weights of the two bands exchanged': kernel({ weights: [NOISE_FBM_WEIGHTS[1], NOISE_FBM_WEIGHTS[0]] }),
+  };
+  for (const [name, read] of Object.entries(wrong)) {
+    const deviation = noiseDeviation(read, volume, sample);
+    assert.ok(deviation > 3 * rounding, `${name}: ${(deviation * 255).toFixed(2)}/255 must exceed the bound`);
+  }
+  // Lattices of another seed: another noise altogether.
+  const other = createNoiseLatticeData(7);
+  assert.ok(noiseDeviation((uvw) => sampleNoiseLattices(other, uvw), volume, sample) > 0.2);
+});
+
+test('C127: the fade and the lookup of the lattice kernel', () => {
+  const quintic = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  for (const period of NOISE_FBM_PERIODS) {
+    const samples = NOISE_SIZE / period;
+    // The volume holds the quintic at `samples` points per cell, and a line between two of them.
+    for (let k = 0; k <= samples; k += 1) near(latticeFade(Math.min(k / samples, 1 - 1e-12), period), quintic(k / samples), 1e-9);
+    for (let k = 0; k < samples; k += 1) {
+      const a = k / samples, b = (k + 1) / samples;
+      near(latticeFade((a + b) / 2, period), (quintic(a) + quintic(b)) / 2, 1e-12);
+      near(latticeFade(a + 0.25 / samples, period), 0.75 * quintic(a) + 0.25 * quintic(b), 1e-12);
+    }
+    // Not the smooth quintic: the two differ inside a segment.
+    assert.ok(Math.abs(latticeFade(0.5 / samples, period) - quintic(0.5 / samples)) > 1e-3);
+    // The lookup stays between the centres of the two texels of its cell, and wraps with the period.
+    for (const coordinate of [0, 0.013, 0.49, 0.999, -0.3, 17.25, -812.6]) {
+      const lookup = latticeLookup(coordinate, period), x = (coordinate - 0.5 / NOISE_SIZE - Math.floor(coordinate - 0.5 / NOISE_SIZE)) * period, cell = Math.floor(x);
+      assert.ok(lookup >= (cell + 0.5) / period - 1e-12 && lookup <= (cell + 1.5) / period + 1e-12);
+      near(latticeLookup(coordinate + 5, period), lookup, 1e-9);
+    }
+    // At a texel centre of the volume that is a lattice point, the lookup is the centre of the lattice texel.
+    near(latticeLookup((3 * samples + 0.5) / NOISE_SIZE, period), (3 + 0.5) / period, 1e-12);
+  }
+  // The second octave is read at the coordinate the kernel builds (frequency and offset), in either source.
+  assert.deepEqual(detailOctave2Coordinate([0, 0, 0]), [...DETAIL_OCTAVE2_OFFSET]);
+  near(detailOctave2Coordinate([1, -2, 0.5])[1], -2 * DETAIL_OCTAVE2_FREQ + DETAIL_OCTAVE2_OFFSET[1]);
+  // Both octaves through the mirrors: the displacement of the lookup is the same from the lattices and from the volume.
+  const volume = createNoiseVolumeData(), lattices = createNoiseLatticeData();
+  let displacement = 0;
+  for (const uvw of noiseCoordinates(3000)) {
+    const hi = detailOctave2Coordinate(uvw);
+    const centred = (v) => [v[0] - 0.5, v[1] - 0.5, v[2] - 0.5];
+    const fromLattices = combineDetailOctaves(centred(sampleNoiseLattices(lattices, uvw)), centred(sampleNoiseLattices(lattices, hi)), 2);
+    const fromVolume = combineDetailOctaves(centred(sampleNoiseTexture(volume, NOISE_SIZE, uvw)), centred(sampleNoiseTexture(volume, NOISE_SIZE, hi)), 2);
+    for (let c = 0; c < 3; c += 1) displacement = Math.max(displacement, Math.abs(fromLattices[c] - fromVolume[c]));
+  }
+  assert.ok(displacement <= (1 + DETAIL_OCTAVE2_WEIGHT) / 255 + 1e-9, `displacement: ${displacement * 255}/255 of a cell at amplitude 1`);
+});
+
+const c127Solver = () => ({ grid: { dims: [16, 32, 16], cellSize: 0.1 },
+  bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+  scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+  uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } });
+const c127Volume = () => new FlameVolumeRenderer({ renderer: { compute: () => {} }, solver: c127Solver(), scene: new THREE.Scene(),
+  camera: new THREE.PerspectiveCamera(40, 1280 / 900, 0.01, 100) });
+
+test('C127: in single precision the lattice kernel keeps the volume\'s half texel at any coordinate', () => {
+  const volume = createNoiseVolumeData(), lattices = createNoiseLatticeData(), f = Math.fround;
+  // The lookup, step by step in single precision: into the period first, the half texel after, wrapped again.
+  const expected = (coordinate, period) => {
+    const inPeriod = f(coordinate) - Math.floor(f(coordinate)), shifted = f(inPeriod - f(0.5 / NOISE_SIZE));
+    const x = f(f(shifted - Math.floor(shifted)) * period), cell = Math.floor(x);
+    return f(f(cell + latticeFade(f(x - cell), period, NOISE_SIZE, f) + 0.5) / period);
+  };
+  for (const period of NOISE_FBM_PERIODS) for (const coordinate of [0.3, -812.6, 2 ** 17 + 0.296875, -(2 ** 18) - 0.4375, 2 ** 19 + 0.8125]) {
+    assert.equal(latticeLookup(coordinate, period, NOISE_SIZE, f), expected(coordinate, period), `period ${period}, coordinate ${coordinate}`);
+  }
+  // Signed coordinates up to 2¹⁹ (the sweep of the GPU check): the mirror in single precision still gives the volume's noise.
+  const sweep = sweepCoordinates(96), triples = Array.from({ length: sweep.length / 3 }, (_, i) => sweep.slice(3 * i, 3 * i + 3));
+  assert.ok(triples.some((uvw) => Math.max(...uvw.map(Math.abs)) > 2 ** 18) && triples.some((uvw) => uvw.some((c) => c < -(2 ** 17))));
+  const rounding = 1 / 255 + 1e-6;
+  const single = noiseDeviation((uvw) => sampleNoiseLattices(lattices, uvw, NOISE_SIZE, f), volume, triples);
+  assert.ok(single <= rounding, `single precision, up to 2^19: ${(single * 255).toFixed(2)}/255`);
+  // The order first delivered (half texel subtracted before the wrap) loses it from 2¹⁷ on: caught here, fine below.
+  const large = triples.filter((uvw) => Math.max(...uvw.map(Math.abs)) >= 2 ** 17), small = triples.filter((uvw) => Math.max(...uvw.map(Math.abs)) < 2 ** 16);
+  assert.ok(noiseDeviation((uvw) => legacyNoiseLattices(lattices, uvw), volume, large) > 20 / 255);
+  assert.ok(noiseDeviation((uvw) => legacyNoiseLattices(lattices, uvw), volume, small) <= rounding);
+  // The kernel itself wraps before it subtracts (the GPU check measures it; this guards the text).
+  const kernel = readFileSync(new URL('../src/core/render/detailLattice.ts', import.meta.url), 'utf8');
+  assert.match(kernel, /const inPeriod = fract\(coordinate\)\.toVar\(\);/);
+  assert.match(kernel, /fract\(inPeriod\.sub\(0\.5 \/ NOISE_SIZE\)\)\.mul\(period\)/);
+  assert.doesNotMatch(kernel, /fract\(coordinate\.sub\(/);
+  const renderer = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  assert.match(renderer, /lattice \? latticeDetailNode\(this\.detailLattices!?, coordinate\) : texture3D\(solver\.noise, coordinate, 0\)\.xyz\.sub\(0\.5\)/);
+});
+
+test('C127: the verdict of the GPU check of the detail noise', () => {
+  const readback = mirrorReadback();
+  const judged = judgeDetailNoise(readback);
+  assert.deepEqual([judged.ok, judged.failures, judged.coordinates, judged.near >= 200, judged.large >= 200], [true, [], 2048, true, true]);
+  assert.equal(judged.bands.length, 8);
+  // The control is caught only where it must be: fine up to 2¹⁷, wrong beyond.
+  assert.ok(judged.bands.slice(0, 6).every((band) => band.legacyVsVolumeNoise < 1.5) && judged.bands.slice(6).every((band) => band.legacyVsVolumeNoise > 20));
+  const refused = (corrupted, pattern) => {
+    const verdict = judgeDetailNoise(corrupted);
+    assert.equal(verdict.ok, false); assert.match(verdict.failures.join('\n'), pattern);
+  };
+  // The corruptions the bench applies to what the GPU returned, on the mirror's readback: all refused.
+  const patterns = [/treillis : .* au bruit du volume/, /treillis/, /treillis/, /non finie/, /grandes coordonnées/, /témoin/, /relevé douteux/];
+  Object.values(DETAIL_NOISE_CORRUPTIONS).forEach((corrupt, i) => refused(corrupt(structuredClone(readback)), patterns[i]));
+  assert.equal(Object.keys(DETAIL_NOISE_CORRUPTIONS).length, patterns.length);
+  // More: a list of the wrong length, nothing at all, large coordinates of one sign, a coordinate that is not single precision.
+  refused({ ...readback, lattice: readback.lattice.slice(3) }, /valeurs pour/);
+  refused({}, /valeurs pour|absentes/); refused(undefined, /valeurs pour|absentes/);
+  const positive = mirrorReadback(readback.coordinates.map((c) => Math.abs(c)));
+  refused(positive, /un seul signe/);
+  refused({ ...readback, coordinates: readback.coordinates.map((c, i) => i === 0 ? c + 1e-12 : c) }, /hors simple précision/);
+  // A lattice kernel off by 1.2/255 everywhere is caught by its own mirror, whatever the volume's rounding hides.
+  refused({ ...readback, lattice: readback.lattice.map((v) => v + 1.2 / 255) }, /miroir en simple précision/);
+  // The volume read is measured, not judged, at large coordinates: a drift there is reported, the kernel stays accepted.
+  const drifting = structuredClone(readback);
+  for (let i = 0; i < drifting.coordinates.length / 3; i += 1) if (Math.abs(drifting.coordinates[3 * i]) >= 2 ** 17) drifting.volume[3 * i] += 0.1;
+  const reported = judgeDetailNoise(drifting);
+  assert.equal(reported.ok, true); assert.ok(reported.bands.at(-1).volumeVsMirror > 20);
+});
+
+test('C127: a profile that reads the volume allocates nothing; the lattices and their material live with the request', () => {
+  const volume = c127Volume();
+  let histories = 0;
+  const reset = volume.temporalPass.resetHistory.bind(volume.temporalPass);
+  volume.temporalPass.resetHistory = () => { histories += 1; reset(); };
+  const before = volume.mesh.material, output = volume.pipeline.outputNode;
+  // By default the mesh draws the material of before; neither lattices nor a second material exist.
+  assert.equal(volume.detailLattice, false);
+  assert.equal(before, volume.marchMaterials.volume); assert.equal(before.name, 'core/flame-volume');
+  assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+  // What the neutral profiles ask (the volume) allocates nothing either, as often as they ask.
+  volume.setDetailLattice(false); volume.setDetailLattice(false);
+  assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null); assert.equal(histories, 0);
+  // The first request for the lattices builds them and the material that reads them; a repeat is a no-op.
+  volume.setDetailLattice(true);
+  const lattice = volume.marchMaterials.lattice, textures = volume.detailLattices;
+  assert.ok(lattice && lattice !== before); assert.equal(volume.mesh.material, lattice); assert.equal(lattice.name, 'core/flame-volume-lattice');
+  assert.equal(volume.detailLattice, true); assert.equal(histories, 1);
+  assert.deepEqual(textures.map((t) => [t.image.width, t.image.height, t.image.depth]), [[8, 8, 8], [16, 16, 16]]);
+  for (const texture of textures) {
+    assert.deepEqual([texture.magFilter, texture.minFilter, texture.wrapS, texture.wrapT, texture.wrapR],
+      [THREE.LinearFilter, THREE.LinearFilter, THREE.RepeatWrapping, THREE.RepeatWrapping, THREE.RepeatWrapping]);
+    assert.equal(texture.generateMipmaps, false);
+  }
+  assert.deepEqual(textures[0].image.data, createNoiseLatticeData().low); assert.deepEqual(textures[1].image.data, createNoiseLatticeData().high);
+  volume.setDetailLattice(true); assert.equal(histories, 1); assert.equal(volume.marchMaterials.lattice, lattice); assert.equal(volume.detailLattices, textures);
+  // Same blending and culling as the material of before: only the read of the noise differs.
+  for (const key of ['side', 'transparent', 'depthWrite', 'depthTest', 'blending', 'blendSrc', 'blendDst', 'blendSrcAlpha', 'blendDstAlpha', 'fog', 'toneMapped']) assert.equal(lattice[key], before[key], key);
+  // Back to the volume: the very material of before, and the lattice material and its two textures are released.
+  let released = 0;
+  for (const owned of [lattice, ...textures]) owned.addEventListener('dispose', () => { released += 1; });
+  volume.setDetailLattice(false);
+  assert.equal(volume.mesh.material, before); assert.equal(volume.detailLattice, false); assert.equal(histories, 2);
+  assert.equal(released, 3); assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+  // Asked again: new ones; the composition never changes.
+  volume.setDetailLattice(true);
+  assert.ok(volume.marchMaterials.lattice && volume.marchMaterials.lattice !== lattice); assert.notEqual(volume.detailLattices, textures); assert.equal(histories, 3);
+  assert.equal(volume.pipeline.outputNode, output, 'the composition does not change');
+  // Released with the renderer; nothing switches after.
+  let disposed = 0;
+  for (const owned of [before, volume.marchMaterials.lattice, ...volume.detailLattices]) owned.addEventListener('dispose', () => { disposed += 1; });
+  volume.dispose(); volume.dispose();
+  assert.equal(disposed, 4); assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+  volume.setDetailLattice(true); assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+});
+
+test('C127: an export keeps the march material it began with; the request made meanwhile applies at its end', () => {
+  // Asked for the lattices during an export from the volume: nothing changes until the export ends.
+  const volume = c127Volume(), before = volume.mesh.material;
+  volume.beginExport(16);
+  volume.setDetailLattice(true);
+  assert.equal(volume.mesh.material, before); assert.equal(volume.detailLattice, false);
+  assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+  volume.endExport();
+  assert.equal(volume.detailLattice, true); assert.equal(volume.mesh.material, volume.marchMaterials.lattice);
+  // The other way, and the last request wins: lattices, then volume, then lattices again during one export.
+  const lattice = volume.mesh.material;
+  volume.beginExport(16);
+  volume.setDetailLattice(false);
+  assert.equal(volume.mesh.material, lattice); assert.equal(volume.detailLattice, true);
+  volume.setDetailLattice(true); volume.setDetailLattice(false);
+  assert.equal(volume.mesh.material, lattice);
+  volume.endExport(); volume.endExport();
+  assert.equal(volume.mesh.material, before); assert.equal(volume.detailLattice, false); assert.equal(volume.marchMaterials.lattice, null);
+  // A request that returns to the source of the export changes nothing at its end.
+  volume.beginExport(16);
+  volume.setDetailLattice(true); volume.setDetailLattice(false);
+  volume.endExport();
+  assert.equal(volume.mesh.material, before); assert.equal(volume.marchMaterials.lattice, null);
+  // A new export while one runs ends the first: the pending request applies before the new one begins, then holds.
+  volume.beginExport(16);
+  volume.setDetailLattice(true);
+  volume.beginExport(16);
+  const held = volume.mesh.material;
+  assert.equal(volume.detailLattice, true);
+  volume.setDetailLattice(false);
+  assert.equal(volume.mesh.material, held);
+  // Released during an export with a request pending: nothing is built for a renderer that goes away.
+  volume.setDetailLattice(true); volume.setDetailLattice(false);
+  const fresh = c127Volume();
+  fresh.beginExport(16); fresh.setDetailLattice(true);
+  fresh.dispose();
+  assert.equal(fresh.marchMaterials.lattice, null); assert.equal(fresh.detailLattices, null);
+  volume.dispose();
+  // Final review: the device is lost during an export with a request pending. Nothing is built for it, the
+  // march keeps its material; an ordinary cancellation (above) still applies its request.
+  const lost = c127Volume(), kept = lost.mesh.material;
+  lost.beginExport(16); lost.setDetailLattice(true);
+  lost.endExport(true);
+  assert.equal(lost.mesh.material, kept); assert.equal(lost.detailLattice, false);
+  assert.equal(lost.marchMaterials.lattice, null); assert.equal(lost.detailLattices, null);
+  // The dropped request does not come back at the next export either.
+  lost.beginExport(16); lost.endExport();
+  assert.equal(lost.marchMaterials.lattice, null); assert.equal(lost.detailLattices, null);
+  lost.dispose();
+  const core = readFileSync(new URL('../src/core/FlameCore.ts', import.meta.url), 'utf8');
+  assert.match(core, /volume\.endExport\(this\.deviceLost\);/);
+  // The source guard: the request is only applied outside an export, and endExport() applies it.
+  const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  assert.match(source, /if \(!this\.exportTarget\) this\.applyDetailLattice\(\);/);
+});
+
+test('C127: image differences and the equivalence verdict', () => {
+  const image = (pixels) => ({ width: pixels.length, height: 1, data: Uint8Array.from(pixels.flatMap((p) => [...p, 255])) });
+  const a = image([[0, 0, 0], [100, 100, 100], [200, 50, 10], [3, 3, 3]]);
+  const same = compareImages(a, a);
+  assert.deepEqual([same.mean, same.litMean, same.over2, same.max, same.channels, same.litChannels], [0, 0, 0, 0, 12, 6]);
+  // One lit channel 3 apart, one dark channel 1 apart, one dark pixel lit in the other image only.
+  const b = image([[1, 0, 0], [100, 103, 100], [200, 50, 10], [40, 40, 40]]);
+  const d = compareImages(a, b);
+  assert.deepEqual([d.max, d.over2, d.litOver2, d.channels, d.litChannels], [37, 4, 4, 12, 9]);
+  near(d.mean, (1 + 3 + 3 * 37) / 12); near(d.litMean, (3 + 3 * 37) / 9);
+  assert.deepEqual(compareImages(b, a), d, 'symmetric');
+  assert.throws(() => compareImages(a, image([[0, 0, 0]])), /tailles différentes/);
+  assert.deepEqual([...differenceImage(a, b, 32).data.slice(0, 8)], [32, 0, 0, 255, 0, 96, 0, 255]);
+  assert.equal(differenceImage(a, b, 32).data[12], 255, 'clamped');
+
+  // The verdict, on the shape of the tool's rows. Reference numbers: the close-up of the Brasier in Ultra.
+  const row = (id, profile, against, values, detailNoise, detailOctaves) => ({ id, time: 8, profile, against, ...values, detailNoise, detailOctaves });
+  const capture = (id, profile, candidate, { repeat = { max: 0, identical: true, litMean: 0, over2: 0 }, without = { litMean: 0.6153, max: 53, over2: 77461 },
+    candidateNoise = ['volume', 'lattice'], candidateOctaves = [2, 2] } = {}) => [
+    row(id, profile, 'volume-bis', repeat, ['volume', 'volume'], [2, 2]),
+    row(id, profile, 'treillis', candidate, candidateNoise, candidateOctaves),
+    row(id, profile, '1oct', without, ['volume', 'volume'], [2, 1]),
+  ];
+  const delivered = { litMean: 0.0254, max: 3, over2: 1 };
+  const good = [...capture('bois', 'ultra', { litMean: 0.0201, max: 2, over2: 0 }), ...capture('brasier', 'ultra', delivered)];
+  const both = ['bois 8 s ultra', 'brasier 8 s ultra'];
+  assert.equal(captureKey({ id: 'bois', time: 8, profile: 'ultra' }), both[0]);
+  assert.deepEqual(equivalenceVerdict(good, { expected: both }), { ok: true, captures: 2, failures: [] });
+  const refused = (rows, pattern, expected = [...new Set((rows ?? []).map(captureKey))]) => {
+    const verdict = equivalenceVerdict(rows, { expected });
+    assert.equal(verdict.ok, false); assert.match(verdict.failures.join('\n'), pattern);
+  };
+  // Review of C127: no verdict without the list of the captures expected, and none on a part of them.
+  assert.equal(equivalenceVerdict(good).ok, false); assert.match(equivalenceVerdict(good).failures.join(), /captures attendues absente/);
+  assert.equal(equivalenceVerdict(capture('bois', 'ultra', delivered)).ok, false, 'a single capture kept, nothing expected');
+  assert.equal(equivalenceVerdict(good, { expected: [] }).ok, false);
+  refused(capture('bois', 'ultra', delivered), /brasier 8 s ultra : capture attendue absente/, both);
+  refused(good, /brasier 8 s ultra : capture inattendue/, ['bois 8 s ultra']);
+  refused(good, /en double/, ['bois 8 s ultra', 'bois 8 s ultra', 'brasier 8 s ultra']);
+  refused([...good, ...capture('bois', 'ultra', delivered)], /en double/, both);
+  // Review of C127: a « candidate » that reads the volume again agrees to the bit; it is not the lattices.
+  refused(capture('bois', 'ultra', { litMean: 0, max: 0, over2: 0, identical: true }, { candidateNoise: ['volume', 'volume'] }), /« treillis » a lu \["volume","volume"\]/);
+  refused(capture('bois', 'ultra', delivered, { candidateNoise: null }), /« treillis » a lu null/);
+  refused(capture('bois', 'ultra', delivered, { candidateOctaves: [2, 1] }), /« treillis » a \[2,1\] octaves/);
+  refused(capture('bois', 'ultra', delivered).map((r) => r.against === '1oct' ? { ...r, detailOctaves: [2, 2] } : r), /« 1oct » a \[2,2\] octaves/);
+  refused(capture('bois', 'ultra', delivered).map((r) => r.against === 'volume-bis' ? { ...r, detailNoise: ['lattice', 'lattice'] } : r), /« volume-bis » a lu/);
+  refused(capture('bois', 'ultra', delivered).map((r) => ({ ...r, detailNoise: [r.detailNoise[0] === 'volume' ? 'lattice' : 'volume', r.detailNoise[1]] })), /a lu/);
+  // What was measured for the kernels that were not kept (journal C127, « Pistes »): each is refused.
+  refused(capture('brasier', 'ultra', { litMean: 0.0818, max: 10, over2: 544 }), /écart moyen|écart maximal/); // smooth quintic
+  refused(capture('brasier', 'ultra', { litMean: 0.1907, max: 22, over2: 7113 }), /fois plus proche/); // linear 16³ copy
+  refused(capture('brasier', 'ultra', { litMean: 0.5663, max: 52, over2: 66678 }), /fois plus proche/); // every other step
+  // The image without the second octave passed off as the candidate; the kernel first delivered an hour later (Torche, 30/255).
+  refused(capture('brasier', 'ultra', { litMean: 0.6153, max: 53, over2: 77461 }), /fois plus proche/);
+  refused(capture('torche', 'detaille', { litMean: 0.03, max: 30, over2: 737 }), /écart maximal|canaux au-delà/);
+  // Each bound alone.
+  refused(capture('bois', 'ultra', { ...delivered, max: EQUIVALENCE.max + 1 }), /écart maximal/);
+  refused(capture('bois', 'ultra', { ...delivered, over2: EQUIVALENCE.over2 + 1 }), /canaux au-delà/);
+  refused(capture('bois', 'ultra', { ...delivered, litMean: EQUIVALENCE.litMean + 0.001 }), /écart moyen/);
+  refused(capture('bois', 'ultra', { litMean: 0.04, max: 3, over2: 1 }, { without: { litMean: 0.3, max: 30, over2: 9000 } }), /fois plus proche/);
+  // A capture that does not repeat, one that shows no second octave, missing rows, non-finite values, nothing at all.
+  refused(capture('bois', 'ultra', delivered, { repeat: { max: 1, identical: false, litMean: 0.001, over2: 0 } }), /ne se répète pas/);
+  refused(capture('bois', 'ultra', delivered, { repeat: { max: 0, identical: false, litMean: 0, over2: 0 } }), /ne se répète pas/);
+  refused(capture('bois', 'ultra', { litMean: 0.0001, max: 1, over2: 0 }, { without: { litMean: 0.01, max: 2, over2: 0 } }), /ne se voit pas/);
+  for (const missing of ['volume-bis', 'treillis', '1oct']) refused(good.filter((r) => !(r.id === 'bois' && r.against === missing)), /comparaison incomplète/, both);
+  refused(capture('bois', 'ultra', { litMean: NaN, max: 3, over2: 1 }), /non finie/);
+  refused([], /aucune capture/, both); refused(undefined, /aucune capture/, both);
+  // One bad capture among good ones is enough.
+  refused([...good, ...capture('bois', 'detaille', { litMean: 0.2, max: 30, over2: 9000 })], /bois 8 s detaille/);
+
+  // The campaign: every specification, each with its verdict.
+  const ok = { ok: true, captures: 2, failures: [] };
+  assert.deepEqual(campaignVerdict({ a: ok, b: { ...ok, captures: 4 } }, ['a', 'b']), { ok: true, specifications: 2, captures: 6, failures: [] });
+  const campaignRefused = (perSpec, names, pattern) => { const v = campaignVerdict(perSpec, names); assert.equal(v.ok, false); assert.match(v.failures.join('\n'), pattern); };
+  campaignRefused({ a: ok }, ['a', 'b'], /b : captures absentes/);
+  campaignRefused({ a: ok, b: null }, ['a', 'b'], /b : captures absentes/);
+  campaignRefused({ a: ok, b: { ok: false, captures: 1, failures: ['x 8 s ultra : écart maximal 30/255 > 6'] } }, ['a', 'b'], /b : x 8 s ultra : écart maximal/);
+  campaignRefused({ a: ok, b: { captures: 1 } }, ['a', 'b'], /b : verdict absent/);
+  campaignRefused({ a: ok, c: ok }, ['a'], /c : spécification inattendue/);
+  campaignRefused({ a: ok }, [], /spécifications attendues absente/); campaignRefused({ a: ok }, undefined, /spécifications attendues absente/);
+  // The lot's own campaign: the four views of the first delivery and the three long-session ones.
+  assert.deepEqual(imageSpecNames().sort(), ['gros-plan-bois', 'gros-plan-brasier', 'phase-bois', 'phase-brasier', 'temps-long-bois', 'temps-long-brasier', 'temps-long-torche']);
+  for (const name of ['temps-long-bois', 'temps-long-brasier', 'temps-long-torche']) assert.ok(lookSpecs()[name].renderTimeOffset >= 3700, name);
+});
+
+test('C127: the fingerprints of a recipes check against those of another', () => {
+  const frames = (hashes) => hashes.map((sha256, i) => ({ time: i + 1, sha256 }));
+  const reference = { bois: { frames: frames(['a', 'b', 'c']).map((f) => ({ time: f.time, image: { sha256: f.sha256 } })) },
+    fumee: { frames: [{ time: 1, image: { sha256: 'x' } }] } };
+  const ids = ['bois', 'fumee'];
+  const same = [{ id: 'bois', round: 1, frames: frames(['a', 'b', 'c']) }, { id: 'fumee', round: 1, frames: frames(['x']) }];
+  const identical = compareFingerprints(same, reference, { expectedIds: ids });
+  assert.deepEqual(identical.totals, { references: 4, identical: 4, different: 0, missing: 0, unreferenced: 0 });
+  assert.deepEqual([identical.ok, identical.recipes, identical.failures], [true, 2, []]);
+  // An image without a reference (the instant 0 s of a check) is counted apart and refuses nothing.
+  const extra = [{ id: 'bois', round: 1, frames: [{ time: 0, sha256: 'z' }, ...frames(['a', 'b', 'c'])] }, same[1]];
+  assert.deepEqual([compareFingerprints(extra, reference, { expectedIds: ids }).ok, compareFingerprints(extra, reference, { expectedIds: ids }).totals.unreferenced], [true, 1]);
+  const refused = (runs, pattern, options = { expectedIds: ids }) => { const v = compareFingerprints(runs, reference, options); assert.equal(v.ok, false); assert.match(v.failures.join('\n'), pattern); };
+  // Review of C127: one recipe of the six, all its images identical, is not the control.
+  refused([same[0]], /fumee : 0 capture/);
+  assert.equal(compareFingerprints(same, reference).ok, false); assert.match(compareFingerprints([same[0]], reference).failures.join(), /recettes attendues absente/);
+  refused([...same, same[0]], /bois : 2 capture/);
+  refused([...same, { id: 'torche', round: 1, frames: frames(['a']) }], /torche : recette inattendue/);
+  refused(same, /torche : 0 capture/, { expectedIds: [...ids, 'torche'] });
+  // A recipe captured but without any reference image (a control compared with one that lacks it).
+  const lacking = compareFingerprints(same, { bois: reference.bois, fumee: { frames: [] } }, { expectedIds: ids });
+  assert.equal(lacking.ok, false); assert.match(lacking.failures.join(), /fumee : aucune image de référence/);
+  assert.equal(compareFingerprints(same, { bois: reference.bois }, { expectedIds: ids }).ok, false);
+  // One byte of one image, an image not captured, nothing captured.
+  const changed = compareFingerprints([{ id: 'bois', round: 1, frames: frames(['a', 'B', 'c']) }, same[1]], reference, { expectedIds: ids });
+  assert.deepEqual([changed.ok, changed.totals.different, changed.rows[0].different], [false, 1, 1]);
+  refused([{ id: 'bois', round: 1, frames: frames(['a', 'b']) }, same[1]], /non capturée/);
+  refused([], /0 capture/); refused(undefined, /0 capture/);
+  // A control that is incomplete, or whose sources moved, on either side.
+  refused(same, /contrôle incomplet/, { expectedIds: ids, complete: false });
+  refused(same, /sources modifiées pendant le contrôle/, { expectedIds: ids, sourceUnchanged: false });
+  refused(same, /comparaison incomplet/, { expectedIds: ids, against: { complete: false, sourceUnchanged: true } });
+  refused(same, /contrôle de comparaison/, { expectedIds: ids, against: { complete: true, sourceUnchanged: undefined } });
+});
+
+test('C127: the march that reads the volume is compared byte for byte with another checkout\'s', () => {
+  const code = (fragment, vertex = 'fn main() {}') => ({ volume: { material: 'core/flame-volume', fragment, vertex } });
+  const fragment = 'let detail = textureSampleLevel( noise, sampler, coord, 0.0 ).xyz - 0.5;';
+  assert.deepEqual(sameMarch(code(fragment), code(fragment)), { ok: true, failures: [] });
+  // One character, in either stage; a code that is absent; one that reads no texture at all.
+  assert.match(sameMarch(code(fragment), code(fragment.replace('0.5', '0.50'))).failures.join(), /fragment de la marche du volume différent/);
+  assert.match(sameMarch(code(fragment), code(fragment, 'fn main() { }')).failures.join(), /vertex de la marche du volume différent/);
+  assert.equal(sameMarch(code(''), code('')).ok, false);
+  assert.equal(sameMarch({}, code(fragment)).ok, false); assert.equal(sameMarch(code(fragment), {}).ok, false); assert.equal(sameMarch(undefined, undefined).ok, false);
+  assert.match(sameMarch(code('let x = 1.0;'), code('let x = 1.0;')).failures.join(), /aucune lecture de texture/);
 });

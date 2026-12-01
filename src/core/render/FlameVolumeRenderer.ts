@@ -30,8 +30,14 @@
  *    the resolved volume at the lookup it displaces. Built on first use; with a
  *    gain of 0 the composition is the graph of before and the pass is not drawn.
  *    Never in the export target (C79), which stays the fire alone.
+ *  - C127 detail lattices: after setDetailLattice(true), the raymarch reads the detail noise in the two
+ *    lattices of the noise volume (8³ and 16³ texels) and does the volume's interpolation itself.
+ *    The 64³ volume left the texture cache at every step; the second octave cost 54 to 61 % of the
+ *    march (C83). A second march material, built with the lattices when asked for and released when
+ *    the march returns to the volume: off, the default, the mesh keeps the material of before, whose
+ *    shader is untouched, and nothing else is allocated.
  *
- * CPU mirrors: flameShading.ts, temporalBlend.ts, decorLight.ts, heatHaze.ts. No readback, no React state.
+ * CPU mirrors: flameShading.ts, temporalBlend.ts, decorLight.ts, heatHaze.ts, noise.ts (lattices, kernel in detailLattice.ts). No readback, no React state.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -78,11 +84,12 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
 import {
-  DEFAULT_RENDER, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_WEIGHT, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX,
+  DEFAULT_RENDER, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX,
   FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, MULTI_SCATTER_BACK_FACTOR, MULTI_SCATTER_BACK_WEIGHT,
   MULTI_SCATTER_OCTAVE_EXP, MULTI_SCATTER_OCTAVE_GAIN, SHARPEN_MAX_BOOST, fireGlowTint, type FlameRenderParams,
 } from './flameShading.ts';
 import { unpadRows } from '../persistence/flipbook.ts';
+import { createDetailLattices, latticeDetailNode, type DetailLattices } from './detailLattice.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { DecorLightField } from './DecorLightField.ts';
@@ -156,6 +163,18 @@ export class FlameVolumeRenderer {
   private readonly dilationPass: Node;
   private readonly blackbodyLut: THREE.DataTexture;
   /**
+   * C127: lattices of the detail noise (low band 8³, high band 16³), read by the lattice march
+   * material. Created with that material by the first setDetailLattice(true), released with it
+   * when the march returns to the volume: null in the profiles that never ask for them.
+   */
+  private detailLattices: DetailLattices | null = null;
+  /**
+   * C127: the source last asked for (setDetailLattice). The march follows it at once, except
+   * during an export (C79), whose every image is drawn with the material it started with: the
+   * choice then waits for endExport().
+   */
+  private detailLatticeAsked = false;
+  /**
    * C125: light of the fire on the decor, read by FireFieldLight. Allocated with
    * the renderer (a few hundred kilobytes), computed only after setDecorLight(true).
    */
@@ -190,7 +209,13 @@ export class FlameVolumeRenderer {
   private readonly hazeClip = uniform(new THREE.Vector2(0.01, 100));
   readonly debugField = uniform(0);
   private readonly mesh: THREE.Mesh;
-  private readonly material: THREE.MeshBasicNodeMaterial;
+  /**
+   * The march materials. `volume` reads the detail noise in the 64³ volume: the shader of before
+   * C127, the one the recipes are drawn with. `lattice` (C127) reads it in the lattices: built,
+   * with the lattices, when the march is asked to read them, released when it returns to the
+   * volume. Null in a renderer whose profile reads the volume.
+   */
+  private readonly marchMaterials: { readonly volume: THREE.MeshBasicNodeMaterial; lattice: THREE.MeshBasicNodeMaterial | null };
   // Owned: RenderPipeline.dispose() frees only its quad material, not passes.
   private readonly scenePass: THREE.PassNode;
   private readonly volumePass: Node;
@@ -301,10 +326,10 @@ export class FlameVolumeRenderer {
     this.occupancyPass = this.buildOccupancyPass();
     this.dilationPass = this.buildDilationPass();
     this.lightPass = this.buildLightPass();
-    this.material = this.buildMaterial();
+    this.marchMaterials = { volume: this.buildMaterial(false), lattice: null };
 
     const box = new THREE.BoxGeometry(bounds.size.x, bounds.size.y, bounds.size.z);
-    this.mesh = new THREE.Mesh(box, this.material);
+    this.mesh = new THREE.Mesh(box, this.marchMaterials.volume);
     this.mesh.position.copy(bounds.min).addScaledVector(bounds.size, 0.5);
     this.mesh.frustumCulled = false;
     this.volumeScene.add(this.mesh);
@@ -416,6 +441,48 @@ export class FlameVolumeRenderer {
     }
     this.hazeGain.value = next;
   }
+
+  /**
+   * C127: read the detail noise of the raymarch in its lattices (true) or in the 64³ volume
+   * (false, the default: the material of before and the recipes' image). The same noise to the
+   * 8-bit rounding of the textures. The first request builds the lattices and the march material
+   * that reads them (one render pipeline, compiled on its first image); a return to the volume
+   * releases both. A change starts a new temporal history.
+   *
+   * During an export (C79) nothing changes: the planche keeps the material it began with, the
+   * request is remembered and applied by endExport(), whether the export ended or was cancelled.
+   */
+  setDetailLattice(on: boolean): void {
+    if (this.disposed) return;
+    this.detailLatticeAsked = on;
+    if (!this.exportTarget) this.applyDetailLattice();
+  }
+
+  /** Give the mesh the march material of the source last asked for, building or releasing the lattice one. */
+  private applyDetailLattice(): void {
+    const on = this.detailLatticeAsked;
+    if (this.disposed || this.detailLattice === on) return;
+    if (on) {
+      this.detailLattices = createDetailLattices();
+      this.marchMaterials.lattice = this.buildMaterial(true);
+      this.mesh.material = this.marchMaterials.lattice;
+    } else {
+      this.mesh.material = this.marchMaterials.volume;
+      this.releaseDetailLattice();
+    }
+    this.temporalPass.resetHistory();
+  }
+
+  /** The lattice march material and its lattices; nothing reads them any more. */
+  private releaseDetailLattice(): void {
+    this.marchMaterials.lattice?.dispose();
+    this.marchMaterials.lattice = null;
+    for (const lattice of this.detailLattices ?? []) lattice.dispose();
+    this.detailLattices = null;
+  }
+
+  /** C127: whether the raymarch reads the detail noise in the lattices at present (an export keeps its own). */
+  get detailLattice(): boolean { return this.marchMaterials.lattice !== null && this.mesh.material === this.marchMaterials.lattice; }
 
   /** C126: gain in force; 0 when the haze is neither computed nor read. */
   get heatHazeGain(): number { return this.hazeGain.value as number; }
@@ -613,9 +680,14 @@ export class FlameVolumeRenderer {
     return unpadRows(raw, target.size, target.size);
   }
 
-  /** Idempotent. The next ordinary image starts a new temporal history. */
-  endExport(): void {
+  /**
+   * Idempotent. The next ordinary image starts a new temporal history. `dropRequest`: the device
+   * was lost during the export, so the detail noise source asked for meanwhile is forgotten and
+   * nothing is built for it; a cancelled export keeps its request.
+   */
+  endExport(dropRequest = false): void {
     if (!this.exportTarget) return;
+    if (dropRequest) this.detailLatticeAsked = this.detailLattice;
     this.exportTarget.dispose();
     this.exportTarget = null;
     this.exportParams = null;
@@ -629,6 +701,8 @@ export class FlameVolumeRenderer {
     this.temporalPass.resetHistory();
     // C125: the export ran its own steps: the first ordinary image lights the decor from them.
     this.decorLightDirty = true;
+    // C127: the source of the detail noise asked for during the export, if any, takes effect now.
+    this.applyDetailLattice();
   }
 
   dispose(): void {
@@ -636,11 +710,14 @@ export class FlameVolumeRenderer {
     this.lightPassStale = false;
     // Released just after: no ordinary size to give back to these passes.
     for (const entry of this.exportSized) entry.ordinary = null;
+    // No material is built for a renderer that is being released: a request made during an export is dropped.
+    this.detailLatticeAsked = this.detailLattice;
     this.endExport();
     this.disposed = true;
     this.volumeScene.remove(this.mesh);
     this.mesh.geometry.dispose();
-    this.material.dispose();
+    this.marchMaterials.volume.dispose();
+    this.releaseDetailLattice();
     this.bloomPass.dispose?.();
     this.temporalPass.dispose();
     this.volumePass.dispose?.();
@@ -887,11 +964,12 @@ export class FlameVolumeRenderer {
     })().compute(d[0] * d[1] * d[2]).setName('core/occupancy-dilate');
   }
 
-  private buildMaterial(): THREE.MeshBasicNodeMaterial {
+  /** `lattice` (C127): the detail noise read in its lattices instead of the 64³ volume; nothing else differs. */
+  private buildMaterial(lattice: boolean): THREE.MeshBasicNodeMaterial {
     const solver = this.solver;
     const u = this.u;
     const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false });
-    material.name = 'core/flame-volume';
+    material.name = lattice ? 'core/flame-volume-lattice' : 'core/flame-volume';
     material.blending = THREE.CustomBlending;
     material.blendEquation = THREE.AddEquation;
     material.blendSrc = THREE.OneFactor;
@@ -943,10 +1021,13 @@ export class FlameVolumeRenderer {
           If(dot(u.detailWind, u.detailWind).greaterThan(0), () => {
             detailCoord.subAssign(u.detailWind.mul(u.time).mul(u.detailScale));
           });
-          const detail = texture3D(solver.noise, detailCoord, 0).xyz.sub(0.5).toVar();
+          // C127: the lattice material reads the same noise in its lattices, a few kilobytes that stay
+          // in the texture cache; the other keeps the reads of before in the 64³ volume (the recipes' image).
+          const read = (coordinate: Node): Node => (lattice ? latticeDetailNode(this.detailLattices!, coordinate) : texture3D(solver.noise, coordinate, 0).xyz.sub(0.5));
+          const detail = read(detailCoord).toVar();
           If(u.detailOctaves.greaterThan(1.5), () => {
-            const hiCoord = detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(0.37, 0.19, 0.73));
-            detail.addAssign(texture3D(solver.noise, hiCoord, 0).xyz.sub(0.5).mul(DETAIL_OCTAVE2_WEIGHT));
+            const hiCoord = detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET));
+            detail.addAssign(read(hiCoord).mul(DETAIL_OCTAVE2_WEIGHT));
           });
           warped.assign(uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude)));
         });

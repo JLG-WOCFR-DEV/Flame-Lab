@@ -38,6 +38,12 @@ export interface RenderProfileSpec {
   readonly sharpenFactor: number;
   /** Detail noise octaves (0 = off, 1 = standard, 2 = 2-octave FBM). */
   readonly detailOctaves: 0 | 1 | 2;
+  /**
+   * C127: detail noise read in its two lattices (1) instead of the 64³ volume (0, the recipes' own
+   * read). Same noise to the 8-bit rounding; two octaves then cost less than one did in the volume.
+   * A setting of the profile, like the bloom scale: not a render parameter, not saved in a scene.
+   */
+  readonly detailLattice: 0 | 1;
   /** Smoke multi-scattering approximation weight (0..1). */
   readonly multiScatter: number;
   /** Light-volume refresh stride in frames (1 = every frame, 2 = half-rate). */
@@ -82,6 +88,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     fireGlowFactor: 0,
     sharpenFactor: 0,
     detailOctaves: 0,
+    detailLattice: 0,
     multiScatter: 0,
     lightUpdateStride: 2,
     floorShadow: 0,
@@ -107,6 +114,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     fireGlowFactor: 0.5,
     sharpenFactor: 0,
     detailOctaves: 0,
+    detailLattice: 0,
     multiScatter: 0,
     lightUpdateStride: 2,
     floorShadow: 0,
@@ -132,6 +140,8 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     fireGlowFactor: 1,
     sharpenFactor: 1,
     detailOctaves: 1,
+    // C127: the recipes keep the read of the 64³ volume, and with it their exact image (C37).
+    detailLattice: 0,
     multiScatter: 0,
     lightUpdateStride: 1,
     floorShadow: 0,
@@ -146,7 +156,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     id: 'detailed',
     label: 'Détaillé · GPU dédié',
     shortLabel: 'Détaillé',
-    description: 'Haute netteté : résolution 0,85, jusqu’à 128 pas, diffusion multiple et ombres au sol.',
+    description: 'Haute netteté : résolution 0,85, jusqu’à 128 pas, 2 octaves de détail, diffusion multiple et ombres au sol.',
     approximated: false,
     recommendedTier: 'L',
     renderScale: 0.85,
@@ -157,9 +167,10 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     bloomFactor: 1,
     fireGlowFactor: 1.1,
     sharpenFactor: 1.05,
-    // C83: one octave. The second cost about half of the raymarch (49–67 %) for an image
-    // within 0.025/255 on average and sharpness and flicker within 1 % (journal C83).
-    detailOctaves: 1,
+    // C127: two octaves again. Read in the lattices they cost less than the single octave C83
+    // had left here, read in the volume (journal C127); the governor drops the second first.
+    detailOctaves: 2,
+    detailLattice: 1,
     multiScatter: 0.35,
     lightUpdateStride: 1,
     floorShadow: 0.5,
@@ -189,6 +200,7 @@ export const RENDER_PROFILES: Readonly<Record<RenderProfileId, RenderProfileSpec
     // C83: two octaves while the budget holds. The governor drops the second one under
     // overload, before any render-scale step, and retries it with a backoff (quality.ts).
     detailOctaves: 2,
+    detailLattice: 1,
     multiScatter: 0.65,
     lightUpdateStride: 1,
     floorShadow: 0.75,

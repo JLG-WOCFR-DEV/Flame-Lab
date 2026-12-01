@@ -95,6 +95,8 @@ const PILOT_LIGHT_POWER = 0.004;
 export type FireLightModel = 'point' | 'field';
 /** C126: forced state of the heat haze. */
 export type HeatHazeMode = 'off' | 'on';
+/** C127: where the raymarch reads its detail noise: the 64³ volume of before, or its lattices. */
+export type DetailNoiseSource = 'volume' | 'lattice';
 
 let instanceSequence = 0;
 
@@ -131,6 +133,8 @@ export class FlameCore implements FlameEngine {
   private fireModel: FireLightModel = 'point';
   /** C126: forced haze (bench, comparison); null lets the profile and the recipe decide. */
   private heatHazeOverride: HeatHazeMode | null = null;
+  /** C127: forced source of the detail noise; null: the render profile decides. */
+  private detailNoiseOverride: DetailNoiseSource | null = null;
   /** C126: reduced motion at the last rendered image; the haze is motion and stays off under it. */
   private hazeStill = false;
   private readonly keyLight = new THREE.DirectionalLight(0xfff1e0, 0.35);
@@ -245,6 +249,8 @@ export class FlameCore implements FlameEngine {
     this.fireLightOverride = options.fireLight === 'point' || options.fireLight === 'field' ? options.fireLight : null;
     // C126: `?heatHaze=`, likewise.
     this.heatHazeOverride = options.heatHaze === 'off' || options.heatHaze === 'on' ? options.heatHaze : null;
+    // C127: `?detailNoise=`, likewise.
+    this.detailNoiseOverride = options.detailNoise === 'volume' || options.detailNoise === 'lattice' ? options.detailNoise : null;
     this.hazeStill = this.motionPreference.matches;
     this.qualityState = createQualityState(this.tier);
     const initialDprCap = options.maxPixelRatio ?? RENDER_PROFILES[this.renderProfileId].maxPixelRatio;
@@ -498,6 +504,7 @@ export class FlameCore implements FlameEngine {
     this.volume.setParams(patch);
     this.applyFireLightModel();
     this.applyHeatHaze();
+    this.applyDetailNoise();
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps,
       renderScale: this.volume.params.renderScale,
@@ -603,6 +610,37 @@ export class FlameCore implements FlameEngine {
     const recipe = this.preset.heatHaze ?? DEFAULT_HEAT_HAZE;
     const profile = this.heatHazeOverride === 'off' ? 0 : this.heatHazeOverride === 'on' ? Math.max(spec.heatHaze, 1) : spec.heatHaze;
     this.volume.setHeatHaze?.(this.hazeStill ? 0 : recipe * profile);
+  }
+
+  /** C127: where the raymarch reads its detail noise at present. */
+  get detailNoise(): DetailNoiseSource { return this.volume.detailLattice ? 'lattice' : 'volume'; }
+
+  /**
+   * C127: force the source of the detail noise, or give the choice back to the
+   * render profile with null. 'volume' is the kernel of before this lot (rollback,
+   * A/B benches); 'lattice' reads the lattices in the profiles that do not.
+   * During an export the planche keeps its march (C79): the change takes effect
+   * when the export ends, completed or cancelled.
+   */
+  setDetailNoise(source: DetailNoiseSource | null): void {
+    if (source !== null && source !== 'volume' && source !== 'lattice') throw new RangeError(`Source du bruit de détail inconnue : ${String(source)}`);
+    this.detailNoiseOverride = source;
+    const before = this.volume.detailLattice;
+    this.applyDetailNoise();
+    // Redraw a still scene only when its march really changed: a request for the source already in
+    // force draws nothing (a redraw would move the jitter of a stopped scene), nor does one made
+    // during an export (applied at its end) or after the device was lost.
+    const changed = this.volume.detailLattice !== before;
+    if (changed && !this.disposed && !this.deviceLost && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
+  }
+
+  /** C127: the profile's choice (Détaillé and Ultra read the lattices), unless one is forced. */
+  private applyDetailNoise(): void {
+    // After a device loss nothing is built nor given to the mesh: the choice is kept for the record only.
+    if (this.deviceLost) return;
+    // (Guarded: CPU harnesses build a core without the constructor, so without a profile.)
+    const spec = RENDER_PROFILES[this.renderProfileId ?? 'balanced'];
+    this.volume.setDetailLattice?.(this.detailNoiseOverride ? this.detailNoiseOverride === 'lattice' : spec.detailLattice === 1);
   }
 
   /** Rebuild the solver for another recipe (domain size changes). */
@@ -734,7 +772,8 @@ export class FlameCore implements FlameEngine {
       throw error;
     } finally {
       signal?.removeEventListener('abort', cancel);
-      volume.endExport();
+      // C127: after a device loss nothing is built for a request made during the export.
+      volume.endExport(this.deviceLost);
       this.exportRun = null;
       this.accumulator = 0;
       if (run.resume) this.start();
@@ -1049,6 +1088,7 @@ export class FlameCore implements FlameEngine {
     }
     this.applyFireLightModel();
     this.applyHeatHaze();
+    this.applyDetailNoise();
     this.qualityState = createQualityState(this.tier, {
       raySteps: this.volume.params.raySteps, renderScale: this.volume.params.renderScale,
       pressureCycles: this.solver.pressureCycles >= 2 ? 2 : 1, detailOctaves: this.volume.params.detailOctaves,

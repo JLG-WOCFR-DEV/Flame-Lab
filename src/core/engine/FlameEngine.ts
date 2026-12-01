@@ -39,6 +39,11 @@ export interface FlameCoreOptions {
    * haze ignore it.
    */
   heatHaze?: 'off' | 'on';
+  /**
+   * C127: forced source of the detail noise of the raymarch (`?detailNoise=`, see
+   * engine/select.ts). Absent: the render profile decides. Other engines ignore it.
+   */
+  detailNoise?: 'volume' | 'lattice';
   /** Cancels initialization too; partially created resources are released. */
   signal?: AbortSignal;
 }
@@ -205,6 +210,9 @@ export interface FlameEngine {
   /** C126 (TSL engine): gain of the heat haze in force (0: none), and the hot switch; null gives the choice back to profile and recipe. */
   readonly heatHazeGain?: number;
   setHeatHazeMode?(mode: 'off' | 'on' | null): void;
+  /** C127 (TSL engine): where the raymarch reads its detail noise, and the hot switch; null gives the choice back to the profile. */
+  readonly detailNoise?: 'volume' | 'lattice';
+  setDetailNoise?(source: 'volume' | 'lattice' | null): void;
   /** Hot-swappable hardware render profile (fluid / balanced / detailed / ultra / approx). */
   readonly renderProfile?: RenderProfileId;
   setRenderProfile?(profile: RenderProfileId): void;

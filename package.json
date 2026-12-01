@@ -86,6 +86,7 @@
     "detail-noise:specs": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c127-look-specs.mjs",
     "detail-noise:images": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c127-image-diff.mjs",
     "detail-noise:c37": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c127-recipes-identity.mjs",
+    "detail-noise:shader": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c127-march-shader.mjs",
     "cabin:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c52-cabin-browser.mjs",
     "s1:export": "node scripts/s1/export-reference.mjs",
     "s1:check": "node scripts/s1/cargo.mjs test --workspace && node scripts/s1/cargo.mjs clippy --workspace --all-targets -- -D warnings && node scripts/s1/cargo.mjs clippy -p flame-wasm --target wasm32-unknown-unknown -- -D warnings",

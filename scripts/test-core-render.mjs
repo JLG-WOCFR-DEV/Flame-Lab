@@ -11,6 +11,7 @@ import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, deta
 import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData, createNoiseVolumeData, latticeFade, latticeLookup, sampleNoiseLattices, sampleNoiseTexture } from '../src/core/noise.ts';
 import { EQUIVALENCE, compareImages, differenceImage, equivalenceVerdict } from './refonte/c127-image-diff.mjs';
 import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
+import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
 import { DEFAULT_RENDER, EDGE_FADE_TOP_SCALE, FIRE_GLOW_SHELLS, FIRE_GLOW_TAPS, FIRE_GLOW_TINT_HEAT, TSL_ONLY_RENDER_KEYS,
   blackbodyLutCoordinate, combineDetailOctaves, edgeFadeFactor, emissionIntensity, fireGlowGather, fireGlowReceiver, fireGlowSource, fireGlowTint,
@@ -1894,4 +1895,16 @@ test('C127: the fingerprints of a recipes check against those of another', () =>
   assert.deepEqual([compareFingerprints([{ id: 'bois', round: 1, frames: frames(['a', 'b']) }], reference).ok, compareFingerprints([{ id: 'bois', round: 1, frames: frames(['a', 'b']) }], reference).totals.missing], [false, 1]);
   assert.equal(compareFingerprints([{ id: 'torche', round: 1, frames: frames(['a']) }], reference).ok, false);
   assert.equal(compareFingerprints([], reference).ok, false);
+});
+
+test('C127: the march that reads the volume is compared byte for byte with another checkout\'s', () => {
+  const code = (fragment, vertex = 'fn main() {}') => ({ volume: { material: 'core/flame-volume', fragment, vertex } });
+  const fragment = 'let detail = textureSampleLevel( noise, sampler, coord, 0.0 ).xyz - 0.5;';
+  assert.deepEqual(sameMarch(code(fragment), code(fragment)), { ok: true, failures: [] });
+  // One character, in either stage; a code that is absent; one that reads no texture at all.
+  assert.match(sameMarch(code(fragment), code(fragment.replace('0.5', '0.50'))).failures.join(), /fragment de la marche du volume différent/);
+  assert.match(sameMarch(code(fragment), code(fragment, 'fn main() { }')).failures.join(), /vertex de la marche du volume différent/);
+  assert.equal(sameMarch(code(''), code('')).ok, false);
+  assert.equal(sameMarch({}, code(fragment)).ok, false); assert.equal(sameMarch(code(fragment), {}).ok, false); assert.equal(sameMarch(undefined, undefined).ok, false);
+  assert.match(sameMarch(code('let x = 1.0;'), code('let x = 1.0;')).failures.join(), /aucune lecture de texture/);
 });

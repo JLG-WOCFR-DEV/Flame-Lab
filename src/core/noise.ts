@@ -112,28 +112,35 @@ export function createNoiseLatticeData(seed = 1337): NoiseLattices {
   return { low, high };
 }
 
-const fract = (x: number) => x - Math.floor(x);
+/** Rounding of every intermediate value of the kernel: the identity (exact mirror), or Math.fround to follow the GPU's single precision. */
+export type NoiseRounding = (value: number) => number;
+const exact: NoiseRounding = (value) => value;
 
 /**
  * The quintic fade as the `size`³ volume holds it for a lattice of `period` cells: the volume
  * samples it size / period times per cell and its sampler interpolates linearly in between.
  * Reading the lattices with this fade gives what the volume gives; the smooth quintic would not.
  */
-export function latticeFade(f: number, period: number, size = NOISE_SIZE): number {
-  const n = size / period, a = f * n, k = Math.floor(a);
-  const from = fade(k / n);
-  return from + (fade((k + 1) / n) - from) * (a - k);
+export function latticeFade(f: number, period: number, size = NOISE_SIZE, round: NoiseRounding = exact): number {
+  const n = size / period, a = round(f * n), k = Math.floor(a);
+  const from = round(fade(k / n)), to = round(fade((k + 1) / n));
+  return round(from + round(round(to - from) * round(a - k)));
 }
 
 /**
  * Coordinate, along one axis, at which the lattice texture of `period` texels is read for the
  * volume coordinate `coordinate` (mirror of the kernel): the cell, plus the fade as the position
  * inside it, so that the sampler's linear filter does the interpolation between two lattice values.
+ * As in the kernel, the coordinate is brought into its period first, the volume's half texel is
+ * subtracted after and the result wrapped again: in single precision (`round` = Math.fround) the
+ * half texel then survives at any coordinate.
  */
-export function latticeLookup(coordinate: number, period: number, size = NOISE_SIZE): number {
-  const x = fract(coordinate - 0.5 / size) * period;
+export function latticeLookup(coordinate: number, period: number, size = NOISE_SIZE, round: NoiseRounding = exact): number {
+  const inPeriod = round(coordinate) - Math.floor(round(coordinate));
+  const shifted = round(inPeriod - round(0.5 / size));
+  const x = round(round(shifted - Math.floor(shifted)) * period);
   const cell = Math.floor(x);
-  return (cell + latticeFade(x - cell, period, size) + 0.5) / period;
+  return round(round(cell + latticeFade(round(x - cell), period, size, round) + 0.5) / period);
 }
 
 /** Mirror of the sampler: linear filter, repeat wrap, of an RGBA8 `size`³ texture at `uvw`; r, g, b in [0, 1]. */
@@ -158,13 +165,16 @@ export function sampleNoiseTexture(data: ArrayLike<number>, size: number, uvw: r
  * Mirror of the lattice kernel of the raymarch: the fBm channels at the volume coordinate `uvw`,
  * from two reads of the lattices at latticeLookup(). Equal to sampleNoiseTexture() of the volume
  * to the 8-bit rounding of the volume and of the lattices (tested in test-core-render.mjs).
+ * With `round` = Math.fround the lookups are computed as the GPU computes them, in single
+ * precision (the sampler's own filter stays exact here): what the GPU check compares with.
  */
-export function sampleNoiseLattices(lattices: NoiseLattices, uvw: readonly [number, number, number], size = NOISE_SIZE): [number, number, number] {
+export function sampleNoiseLattices(lattices: NoiseLattices, uvw: readonly [number, number, number], size = NOISE_SIZE,
+  round: NoiseRounding = exact): [number, number, number] {
   const out: [number, number, number] = [0, 0, 0];
   const bands = [lattices.low, lattices.high];
   for (let band = 0; band < 2; band += 1) {
     const period = NOISE_FBM_PERIODS[band];
-    const at = uvw.map((c) => latticeLookup(c, period, size)) as [number, number, number];
+    const at = uvw.map((c) => latticeLookup(c, period, size, round)) as [number, number, number];
     const value = sampleNoiseTexture(bands[band], period, at);
     for (let channel = 0; channel < 3; channel += 1) out[channel] += NOISE_FBM_WEIGHTS[band] * value[channel];
   }

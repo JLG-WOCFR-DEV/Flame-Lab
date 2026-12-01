@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, detailOctave2Coordinate } from '../src/core/render/flameShading.ts';
 import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData, createNoiseVolumeData, latticeFade, latticeLookup, sampleNoiseLattices, sampleNoiseTexture } from '../src/core/noise.ts';
 import { EQUIVALENCE, compareImages, differenceImage, equivalenceVerdict } from './refonte/c127-image-diff.mjs';
+import { legacyNoiseLattices, sweepCoordinates } from './refonte/c127-detail-noise-verdict.mjs';
 import { compareFingerprints } from './refonte/c127-recipes-identity.mjs';
 import { sameMarch } from './refonte/c127-march-shader.mjs';
 import { uniform } from 'three/tsl';
@@ -1771,6 +1772,36 @@ test('C127: the fade and the lookup of the lattice kernel', () => {
   assert.ok(displacement <= (1 + DETAIL_OCTAVE2_WEIGHT) / 255 + 1e-9, `displacement: ${displacement * 255}/255 of a cell at amplitude 1`);
 });
 
+test('C127: in single precision the lattice kernel keeps the volume\'s half texel at any coordinate', () => {
+  const volume = createNoiseVolumeData(), lattices = createNoiseLatticeData(), f = Math.fround;
+  // The lookup, step by step in single precision: into the period first, the half texel after, wrapped again.
+  const expected = (coordinate, period) => {
+    const inPeriod = f(coordinate) - Math.floor(f(coordinate)), shifted = f(inPeriod - f(0.5 / NOISE_SIZE));
+    const x = f(f(shifted - Math.floor(shifted)) * period), cell = Math.floor(x);
+    return f(f(cell + latticeFade(f(x - cell), period, NOISE_SIZE, f) + 0.5) / period);
+  };
+  for (const period of NOISE_FBM_PERIODS) for (const coordinate of [0.3, -812.6, 2 ** 17 + 0.296875, -(2 ** 18) - 0.4375, 2 ** 19 + 0.8125]) {
+    assert.equal(latticeLookup(coordinate, period, NOISE_SIZE, f), expected(coordinate, period), `period ${period}, coordinate ${coordinate}`);
+  }
+  // Signed coordinates up to 2¹⁹ (the sweep of the GPU check): the mirror in single precision still gives the volume's noise.
+  const sweep = sweepCoordinates(96), triples = Array.from({ length: sweep.length / 3 }, (_, i) => sweep.slice(3 * i, 3 * i + 3));
+  assert.ok(triples.some((uvw) => Math.max(...uvw.map(Math.abs)) > 2 ** 18) && triples.some((uvw) => uvw.some((c) => c < -(2 ** 17))));
+  const rounding = 1 / 255 + 1e-6;
+  const single = noiseDeviation((uvw) => sampleNoiseLattices(lattices, uvw, NOISE_SIZE, f), volume, triples);
+  assert.ok(single <= rounding, `single precision, up to 2^19: ${(single * 255).toFixed(2)}/255`);
+  // The order first delivered (half texel subtracted before the wrap) loses it from 2¹⁷ on: caught here, fine below.
+  const large = triples.filter((uvw) => Math.max(...uvw.map(Math.abs)) >= 2 ** 17), small = triples.filter((uvw) => Math.max(...uvw.map(Math.abs)) < 2 ** 16);
+  assert.ok(noiseDeviation((uvw) => legacyNoiseLattices(lattices, uvw), volume, large) > 20 / 255);
+  assert.ok(noiseDeviation((uvw) => legacyNoiseLattices(lattices, uvw), volume, small) <= rounding);
+  // The kernel itself wraps before it subtracts (the GPU check measures it; this guards the text).
+  const kernel = readFileSync(new URL('../src/core/render/detailLattice.ts', import.meta.url), 'utf8');
+  assert.match(kernel, /const inPeriod = fract\(coordinate\)\.toVar\(\);/);
+  assert.match(kernel, /fract\(inPeriod\.sub\(0\.5 \/ NOISE_SIZE\)\)\.mul\(period\)/);
+  assert.doesNotMatch(kernel, /fract\(coordinate\.sub\(/);
+  const renderer = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
+  assert.match(renderer, /lattice \? latticeDetailNode\(this\.detailLattices!?, coordinate\) : texture3D\(solver\.noise, coordinate, 0\)\.xyz\.sub\(0\.5\)/);
+});
+
 test('C127: the renderer keeps the march material of before and builds the lattice one on demand', () => {
   const calls = [];
   const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
@@ -1813,8 +1844,8 @@ test('C127: the renderer keeps the march material of before and builds the latti
   // One read of the noise per octave in the march, chosen when the material is built: no branch on a uniform.
   const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
   const march = source.slice(source.indexOf('const shadeStep = () => {'), source.indexOf('const s = texture3D(solver.scalars, warped, 0);'));
-  assert.match(march, /lattice \? this\.latticeDetail\(coordinate\) : texture3D\(solver\.noise, coordinate, 0\)\.xyz\.sub\(0\.5\)/);
-  assert.equal(march.match(/this\.latticeDetail\(/g).length, 1); assert.equal(march.match(/texture3D\(solver\.noise,/g).length, 1);
+  assert.match(march, /lattice \? latticeDetailNode\(this\.detailLattices, coordinate\) : texture3D\(solver\.noise, coordinate, 0\)\.xyz\.sub\(0\.5\)/);
+  assert.equal(march.match(/latticeDetailNode\(/g).length, 1); assert.equal(march.match(/texture3D\(solver\.noise,/g).length, 1);
   assert.equal(march.match(/read\(detailCoord\)|read\(hiCoord\)/g).length, 2);
   // Both released with the renderer, with the lattices; nothing switches after.
   let disposed = 0;

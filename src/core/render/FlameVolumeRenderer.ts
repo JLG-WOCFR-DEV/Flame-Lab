@@ -36,7 +36,7 @@
  *    march (C83). A second march material, built on first use: off, the default, the mesh keeps the
  *    material of before, whose shader is untouched.
  *
- * CPU mirrors: flameShading.ts, temporalBlend.ts, decorLight.ts, heatHaze.ts, noise.ts (lattices). No readback, no React state.
+ * CPU mirrors: flameShading.ts, temporalBlend.ts, decorLight.ts, heatHaze.ts, noise.ts (lattices, kernel in detailLattice.ts). No readback, no React state.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -88,7 +88,7 @@ import {
   MULTI_SCATTER_OCTAVE_EXP, MULTI_SCATTER_OCTAVE_GAIN, SHARPEN_MAX_BOOST, fireGlowTint, type FlameRenderParams,
 } from './flameShading.ts';
 import { unpadRows } from '../persistence/flipbook.ts';
-import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData } from '../noise.ts';
+import { createDetailLattices, latticeDetailNode, type DetailLattices } from './detailLattice.ts';
 import type { ExportView } from '../persistence/sheetFraming.ts';
 import { temporalVolume, type TemporalVolumeNode } from './TemporalVolumeNode.ts';
 import { DecorLightField } from './DecorLightField.ts';
@@ -162,7 +162,7 @@ export class FlameVolumeRenderer {
   private readonly dilationPass: Node;
   private readonly blackbodyLut: THREE.DataTexture;
   /** C127: lattices of the detail noise (low band 8³, high band 16³), read by the lattice march material. */
-  private readonly detailLattices: readonly [THREE.Data3DTexture, THREE.Data3DTexture];
+  private readonly detailLattices: DetailLattices;
   /**
    * C125: light of the fire on the decor, read by FireFieldLight. Allocated with
    * the renderer (a few hundred kilobytes), computed only after setDecorLight(true).
@@ -283,18 +283,7 @@ export class FlameVolumeRenderer {
     this.blackbodyLut.generateMipmaps = false;
     this.blackbodyLut.needsUpdate = true;
 
-    const lattices = createNoiseLatticeData();
-    this.detailLattices = [lattices.low, lattices.high].map((data, band) => {
-      const period = NOISE_FBM_PERIODS[band];
-      const lattice = new THREE.Data3DTexture(data, period, period, period);
-      lattice.name = `core/noise-lattice-${period}`;
-      lattice.format = THREE.RGBAFormat;
-      lattice.type = THREE.UnsignedByteType;
-      lattice.minFilter = lattice.magFilter = THREE.LinearFilter;
-      lattice.wrapS = lattice.wrapT = lattice.wrapR = THREE.RepeatWrapping;
-      lattice.needsUpdate = true;
-      return lattice;
-    }) as [THREE.Data3DTexture, THREE.Data3DTexture];
+    this.detailLattices = createDetailLattices();
 
     const bounds = this.solver.bounds;
     const p = this.params;
@@ -817,28 +806,6 @@ export class FlameVolumeRenderer {
     return fade;
   }
 
-  /**
-   * C127: the detail noise at a coordinate of the noise volume, minus 0.5, read in the lattices
-   * (mirror: sampleNoiseLattices). Each band is one filtered read of its lattice, one texel per
-   * cell: the lookup sits in the cell at the fade of the position (latticeLookup), so the sampler's
-   * linear filter interpolates between the lattice values. The fade is the quintic as the 64³
-   * volume holds it, sampled 64 / period times per cell and linear in between (latticeFade): the
-   * result is the volume's own value, to the 8-bit rounding of the two textures.
-   */
-  private latticeDetail(coordinate: Node): Node {
-    const quintic = (t: Node): Node => t.mul(t).mul(t).mul(t.mul(t.mul(6).sub(15)).add(10));
-    const band = (index: 0 | 1): Node => {
-      const period = NOISE_FBM_PERIODS[index], samples = NOISE_SIZE / period;
-      const x = fract(coordinate.sub(0.5 / NOISE_SIZE)).mul(period).toVar();
-      const cell = floor(x).toVar();
-      const a = x.sub(cell).mul(samples).toVar();
-      const k = floor(a).toVar();
-      const fade = mix(quintic(k.div(samples)), quintic(k.add(1).div(samples)), a.sub(k));
-      return texture3D(this.detailLattices[index], cell.add(fade).add(0.5).div(period), 0).xyz.mul(NOISE_FBM_WEIGHTS[index]);
-    };
-    return band(0).add(band(1)).sub(0.5);
-  }
-
   private buildLightPass(): Node {
     const dims = this.lightDims;
     const solver = this.solver;
@@ -1013,7 +980,7 @@ export class FlameVolumeRenderer {
           });
           // C127: the lattice material reads the same noise in its lattices, a few kilobytes that stay
           // in the texture cache; the other keeps the reads of before in the 64³ volume (the recipes' image).
-          const read = (coordinate: Node): Node => (lattice ? this.latticeDetail(coordinate) : texture3D(solver.noise, coordinate, 0).xyz.sub(0.5));
+          const read = (coordinate: Node): Node => (lattice ? latticeDetailNode(this.detailLattices, coordinate) : texture3D(solver.noise, coordinate, 0).xyz.sub(0.5));
           const detail = read(detailCoord).toVar();
           If(u.detailOctaves.greaterThan(1.5), () => {
             const hiCoord = detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET));

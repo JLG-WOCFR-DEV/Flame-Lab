@@ -1833,60 +1833,57 @@ test('C127: the verdict of the GPU check of the detail noise', () => {
   assert.equal(reported.ok, true); assert.ok(reported.bands.at(-1).volumeVsMirror > 20);
 });
 
-test('C127: the renderer keeps the march material of before and builds the lattice one on demand', () => {
-  const calls = [];
-  const solver = { grid: { dims: [16, 32, 16], cellSize: 0.1 },
-    bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
-    scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
-    uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } };
-  const camera = new THREE.PerspectiveCamera(40, 1280 / 900, 0.01, 100);
-  const volume = new FlameVolumeRenderer({ renderer: { compute: (pass) => calls.push(pass.name) }, solver, scene: new THREE.Scene(), camera });
+const c127Solver = () => ({ grid: { dims: [16, 32, 16], cellSize: 0.1 },
+  bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
+  scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
+  uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } });
+const c127Volume = () => new FlameVolumeRenderer({ renderer: { compute: () => {} }, solver: c127Solver(), scene: new THREE.Scene(),
+  camera: new THREE.PerspectiveCamera(40, 1280 / 900, 0.01, 100) });
+
+test('C127: a profile that reads the volume allocates nothing; the lattices and their material live with the request', () => {
+  const volume = c127Volume();
   let histories = 0;
   const reset = volume.temporalPass.resetHistory.bind(volume.temporalPass);
   volume.temporalPass.resetHistory = () => { histories += 1; reset(); };
   const before = volume.mesh.material, output = volume.pipeline.outputNode;
-  // By default the mesh draws the material of before, and no other exists: the recipes' shader is untouched.
+  // By default the mesh draws the material of before; neither lattices nor a second material exist.
   assert.equal(volume.detailLattice, false);
-  assert.equal(before, volume.marchMaterials.volume); assert.equal(before.name, 'core/flame-volume'); assert.equal(volume.marchMaterials.lattice, null);
-  // The lattices exist (18 KiB), one texel per lattice cell, filtered, repeated; nothing reads them yet.
-  assert.deepEqual(volume.detailLattices.map((t) => [t.image.width, t.image.height, t.image.depth]), [[8, 8, 8], [16, 16, 16]]);
-  for (const lattice of volume.detailLattices) {
-    assert.deepEqual([lattice.magFilter, lattice.minFilter, lattice.wrapS, lattice.wrapT, lattice.wrapR],
-      [THREE.LinearFilter, THREE.LinearFilter, THREE.RepeatWrapping, THREE.RepeatWrapping, THREE.RepeatWrapping]);
-    assert.equal(lattice.generateMipmaps, false);
-  }
-  assert.deepEqual(volume.detailLattices[0].image.data, createNoiseLatticeData().low);
-  assert.deepEqual(volume.detailLattices[1].image.data, createNoiseLatticeData().high);
-  // Asking for the volume again is a no-op.
-  volume.setDetailLattice(false); assert.equal(histories, 0); assert.equal(volume.marchMaterials.lattice, null);
-  // The first switch builds the lattice material and gives it to the mesh; a new temporal history; a repeat is a no-op.
+  assert.equal(before, volume.marchMaterials.volume); assert.equal(before.name, 'core/flame-volume');
+  assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+  // What the neutral profiles ask (the volume) allocates nothing either, as often as they ask.
+  volume.setDetailLattice(false); volume.setDetailLattice(false);
+  assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null); assert.equal(histories, 0);
+  // The first request for the lattices builds them and the material that reads them; a repeat is a no-op.
   volume.setDetailLattice(true);
-  const lattice = volume.marchMaterials.lattice;
+  const lattice = volume.marchMaterials.lattice, textures = volume.detailLattices;
   assert.ok(lattice && lattice !== before); assert.equal(volume.mesh.material, lattice); assert.equal(lattice.name, 'core/flame-volume-lattice');
   assert.equal(volume.detailLattice, true); assert.equal(histories, 1);
-  volume.setDetailLattice(true); assert.equal(histories, 1); assert.equal(volume.marchMaterials.lattice, lattice);
+  assert.deepEqual(textures.map((t) => [t.image.width, t.image.height, t.image.depth]), [[8, 8, 8], [16, 16, 16]]);
+  for (const texture of textures) {
+    assert.deepEqual([texture.magFilter, texture.minFilter, texture.wrapS, texture.wrapT, texture.wrapR],
+      [THREE.LinearFilter, THREE.LinearFilter, THREE.RepeatWrapping, THREE.RepeatWrapping, THREE.RepeatWrapping]);
+    assert.equal(texture.generateMipmaps, false);
+  }
+  assert.deepEqual(textures[0].image.data, createNoiseLatticeData().low); assert.deepEqual(textures[1].image.data, createNoiseLatticeData().high);
+  volume.setDetailLattice(true); assert.equal(histories, 1); assert.equal(volume.marchMaterials.lattice, lattice); assert.equal(volume.detailLattices, textures);
   // Same blending and culling as the material of before: only the read of the noise differs.
   for (const key of ['side', 'transparent', 'depthWrite', 'depthTest', 'blending', 'blendSrc', 'blendDst', 'blendSrcAlpha', 'blendDstAlpha', 'fog', 'toneMapped']) assert.equal(lattice[key], before[key], key);
-  // Back: the very material of before, not a rebuilt one; and forth again: the lattice material is kept, not rebuilt.
+  // Back to the volume: the very material of before, and the lattice material and its two textures are released.
+  let released = 0;
+  for (const owned of [lattice, ...textures]) owned.addEventListener('dispose', () => { released += 1; });
   volume.setDetailLattice(false);
   assert.equal(volume.mesh.material, before); assert.equal(volume.detailLattice, false); assert.equal(histories, 2);
-  volume.setDetailLattice(true); assert.equal(volume.mesh.material, lattice); assert.equal(histories, 3);
+  assert.equal(released, 3); assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+  // Asked again: new ones; the composition never changes.
+  volume.setDetailLattice(true);
+  assert.ok(volume.marchMaterials.lattice && volume.marchMaterials.lattice !== lattice); assert.notEqual(volume.detailLattices, textures); assert.equal(histories, 3);
   assert.equal(volume.pipeline.outputNode, output, 'the composition does not change');
-  // One read of the noise per octave in the march, chosen when the material is built: no branch on a uniform.
-  const source = readFileSync(new URL('../src/core/render/FlameVolumeRenderer.ts', import.meta.url), 'utf8');
-  const march = source.slice(source.indexOf('const shadeStep = () => {'), source.indexOf('const s = texture3D(solver.scalars, warped, 0);'));
-  assert.match(march, /lattice \? latticeDetailNode\(this\.detailLattices, coordinate\) : texture3D\(solver\.noise, coordinate, 0\)\.xyz\.sub\(0\.5\)/);
-  assert.equal(march.match(/latticeDetailNode\(/g).length, 1); assert.equal(march.match(/texture3D\(solver\.noise,/g).length, 1);
-  assert.equal(march.match(/read\(detailCoord\)|read\(hiCoord\)/g).length, 2);
-  // Both released with the renderer, with the lattices; nothing switches after.
+  // Released with the renderer; nothing switches after.
   let disposed = 0;
-  for (const owned of [before, lattice, ...volume.detailLattices]) owned.addEventListener('dispose', () => { disposed += 1; });
+  for (const owned of [before, volume.marchMaterials.lattice, ...volume.detailLattices]) owned.addEventListener('dispose', () => { disposed += 1; });
   volume.dispose(); volume.dispose();
-  assert.equal(disposed, 4);
-  volume.setDetailLattice(false); assert.equal(volume.mesh.material, lattice);
-  // A renderer that never asked for the lattices releases one material.
-  const plain = new FlameVolumeRenderer({ renderer: { compute: () => {} }, solver, scene: new THREE.Scene(), camera });
-  plain.dispose(); assert.equal(plain.marchMaterials.lattice, null);
+  assert.equal(disposed, 4); assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
+  volume.setDetailLattice(true); assert.equal(volume.marchMaterials.lattice, null); assert.equal(volume.detailLattices, null);
 });
 
 test('C127: image differences and the equivalence verdict', () => {

@@ -1,38 +1,81 @@
-//! macOS fallback: a sibling NSView BELOW GPUI's transparent view. Both use the
-//! exact same retained MTLDevice; wgpu owns its own queue. No image crosses CPU.
+//! macOS viewport: a sibling NSView BELOW GPUI's transparent view, with its own
+//! CAMetalLayer. C39 proved the layer path with a synthetic scene; C131 renders
+//! the real Flame Core (Bois) in it. Both views use the exact same retained
+//! MTLDevice; wgpu owns its own queue. No image crosses the CPU: the core's
+//! composite pass writes straight into the drawable.
 //! This is deliberately not described as the unavailable gpui_wgpu callback.
-use flame_shell_egui::{
-    metrics::Campaign,
-    scene::{Params, Scene},
-};
+use crate::bench::{Bench, Clock, Trace};
+use flame_core::{grid::Tier, render::CameraPose, sim::Core};
 use gpui::Window;
-use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained};
-use objc2_app_kit::{NSView, NSWindowOrderingMode};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, rc::Retained};
+use objc2_app_kit::{NSApplication, NSView, NSWindowOrderingMode};
 use objc2_foundation::NSObjectProtocol;
 use objc2_metal::MTLDevice;
 use objc2_quartz_core::CAMetalLayer;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
+use web_time::Instant;
+
+pub const RECIPE: &str = "bois";
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
+
+/// Orbit around the recipe's own target; the initial pose is the core's.
+#[derive(Clone, Copy, Debug)]
+pub struct Orbit {
+    pub yaw: f64,
+    pub pitch: f64,
+    pub distance: f64,
+}
 
 pub struct NativeViewport {
+    // Field order matters for Drop: the core and its GPU resources go before
+    // the surface, the surface before the layer and view it renders into.
+    pub core: Core,
     surface: wgpu::Surface<'static>,
     view: Retained<NSView>,
     layer: Retained<CAMetalLayer>,
-    pub device: wgpu::Device,
-    pub queue: wgpu::Queue,
-    pub scene: Scene,
-    pub campaign: Campaign,
     config: wgpu::SurfaceConfiguration,
+    pub tier: Tier,
+    pub paused: bool,
+    pub clock: Clock,
+    pub bench: Bench,
+    trace: Option<Trace>,
+    home: CameraPose,
+    pub orbit: Orbit,
+    pub lost: Arc<AtomicU32>,
+    pub errors: Arc<AtomicU32>,
     pub adapter_name: String,
     pub same_metal_device: bool,
     pub skipped: u64,
+    pub skip_status: std::collections::BTreeMap<String, u64>,
+    pub presented: u64,
+    pub last_present: Instant,
+    pub frames: u64,
+    pub active_frames: u64,
+    pub first_fire_reported: bool,
+    last: Option<Instant>,
 }
+
+fn orbit_of(pose: &CameraPose) -> Orbit {
+    let d = [0, 1, 2].map(|i| pose.position[i] - pose.target[i]);
+    let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    Orbit {
+        yaw: d[0].atan2(d[2]),
+        pitch: (d[1] / distance).clamp(-1., 1.).asin(),
+        distance,
+    }
+}
+
 impl NativeViewport {
-    pub fn new(window: &Window) -> Self {
+    pub fn new(window: &Window, tier: Tier, bench: Bench) -> Self {
         let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window)
             .expect("window handle")
             .as_raw()
         else {
-            panic!("C39 native fallback requires macOS");
+            panic!("C131 native viewport requires macOS");
         };
         // SAFETY: GPUI supplies its live NSView, on the AppKit main thread. We
         // only borrow it during construction; the retained sibling owns our layer.
@@ -75,15 +118,22 @@ impl NativeViewport {
             ..Default::default()
         }))
         .expect("Metal adapter");
-        let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        // Same requirements as flame_core::context::request_device: filterable
+        // float32 is mandatory; timestamps only when the adapter offers them.
+        let required = wgpu::Features::FLOAT32_FILTERABLE;
+        assert!(
+            adapter.features().contains(required),
+            "float32-filterable is required"
+        );
+        let features = required | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY);
         let desc = wgpu::DeviceDescriptor {
-            label: Some("C39 GPUI borrowed MTLDevice"),
+            label: Some("C131 GPUI borrowed MTLDevice"),
             required_features: features,
+            required_limits: wgpu::Limits::default(),
             ..Default::default()
         };
         // SAFETY: verify adapter identity before wrapping GPUI's device. No new
-        // MTLDevice is allocated. Queue created on exactly this MTLDevice; native
-        // Metal timestamps use nanoseconds. Features/limits come from the adapter.
+        // MTLDevice is allocated. Queue created on exactly this MTLDevice.
         let raw_adapter = unsafe { adapter.as_hal::<wgpu::hal::api::Metal>() }.unwrap();
         assert_eq!(
             raw_adapter.raw_device().registryID(),
@@ -121,105 +171,258 @@ impl NativeViewport {
             .map(|hal| Retained::as_ptr(hal.raw_device()) == Retained::as_ptr(&metal_device))
             .unwrap_or(false);
         assert!(same_metal_device);
+        let lost = Arc::new(AtomicU32::new(0));
+        let errors = Arc::new(AtomicU32::new(0));
+        {
+            let lost = lost.clone();
+            device.set_device_lost_callback(move |reason, message| {
+                lost.fetch_add(1, Ordering::SeqCst);
+                eprintln!("C131_DEVICE_LOST {reason:?} {message}");
+            });
+            let errors = errors.clone();
+            device.on_uncaptured_error(Arc::new(move |error| {
+                errors.fetch_add(1, Ordering::SeqCst);
+                eprintln!("C131_GPU_ERROR {error}");
+            }));
+        }
+        let size = window.viewport_size();
+        let scale = window.scale_factor();
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: wgpu::TextureFormat::Bgra8Unorm,
-            width: 1280,
-            height: 800,
+            format: FORMAT,
+            width: ((f32::from(size.width) * scale) as u32).max(1),
+            height: ((f32::from(size.height) * scale) as u32).max(1),
             present_mode: wgpu::PresentMode::Fifo,
+            // One image in flight: the next acquisition waits for the drawable.
             desired_maximum_frame_latency: 1,
             alpha_mode: wgpu::CompositeAlphaMode::Opaque,
             view_formats: vec![],
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&device, &config);
-        let mut campaign = Campaign::new();
-        let scene = Scene::new(&device, config.format, campaign.output.is_some());
-        campaign.start = web_time::Instant::now();
+        let mut core =
+            Core::for_recipe(device, queue, FORMAT, RECIPE, tier).expect("Flame Core Bois");
+        core.resize(config.width, config.height).expect("resize");
+        core.reset();
+        let home = core.get_camera_pose();
+        let orbit = orbit_of(&home);
         Self {
+            core,
             surface,
             view,
             layer,
-            device,
-            queue,
-            scene,
-            campaign,
             config,
+            tier,
+            paused: false,
+            clock: Clock::default(),
+            bench,
+            trace: None,
+            home,
+            orbit,
+            lost,
+            errors,
             adapter_name: adapter.get_info().name,
             same_metal_device,
             skipped: 0,
+            skip_status: Default::default(),
+            presented: 0,
+            last_present: Instant::now(),
+            frames: 0,
+            active_frames: 0,
+            first_fire_reported: false,
+            last: None,
         }
     }
-    pub fn render(&mut self, window: &Window, params: Params) {
+    pub fn set_orbit(&mut self, orbit: Orbit) {
+        self.orbit = Orbit {
+            yaw: orbit.yaw,
+            pitch: orbit.pitch.clamp(-1.2, 1.2),
+            distance: orbit.distance.clamp(0.3, 20.),
+        };
+        let t = self.home.target;
+        let (cp, sp) = (self.orbit.pitch.cos(), self.orbit.pitch.sin());
+        let pose = CameraPose {
+            position: [
+                t[0] + self.orbit.distance * cp * self.orbit.yaw.sin(),
+                t[1] + self.orbit.distance * sp,
+                t[2] + self.orbit.distance * cp * self.orbit.yaw.cos(),
+            ],
+            target: t,
+            fov: self.home.fov,
+        };
+        if let Err(error) = self.core.set_camera_pose(pose) {
+            eprintln!("C131 camera refused: {error}");
+        }
+    }
+    pub fn home(&mut self) {
+        let home = self.home.clone();
+        self.core.set_camera_pose(home).expect("home pose");
+        self.orbit = orbit_of(&self.home);
+    }
+    pub fn reset(&mut self) {
+        self.core.reset();
+        self.clock = Clock::default();
+    }
+    /// Same device and surface; a new grid for the same recipe.
+    pub fn set_tier(&mut self, tier: Tier) -> Result<(), String> {
+        if tier == self.tier {
+            return Ok(());
+        }
+        self.core.reconfigure(RECIPE, tier)?;
+        self.tier = tier;
+        self.clock = Clock::default();
+        Ok(())
+    }
+    pub fn render(&mut self, window: &Window) {
+        let entry = Instant::now();
+        let interval = self.last.map(|last| (entry - last).as_secs_f64());
+        self.last = Some(entry);
+        self.frames += 1;
+        // SAFETY: GPUI calls render on the AppKit main thread.
+        let mtm = MainThreadMarker::new().expect("AppKit main thread");
+        let app_active = NSApplication::sharedApplication(mtm).isActive();
+        if app_active {
+            self.active_frames += 1;
+        }
         let size = window.viewport_size();
         let width = f32::from(size.width).max(1.);
         let height = f32::from(size.height).max(1.);
         let scale = window.scale_factor();
-        let w = (width * scale) as u32;
-        let h = (height * scale) as u32;
-        self.view
-            .setFrameSize(objc2_foundation::NSSize::new(width as f64, height as f64));
-        self.layer.setContentsScale(scale as f64);
+        let w = ((width * scale) as u32).max(1);
+        let h = ((height * scale) as u32).max(1);
         if w != self.config.width || h != self.config.height {
+            self.view
+                .setFrameSize(objc2_foundation::NSSize::new(width as f64, height as f64));
+            self.layer.setContentsScale(scale as f64);
             self.config.width = w;
             self.config.height = h;
-            self.surface.configure(&self.device, &self.config);
+            self.surface.configure(&self.core.device, &self.config);
+            self.core.resize(w, h).expect("resize");
         }
+        // Fixed 1/60 s steps from the measured interval (FlameCore.ts clock).
+        let steps = if self.paused {
+            0
+        } else {
+            self.clock.advance(interval.unwrap_or(0.))
+        };
+        let tracing = self.bench.tracing();
+        if tracing && self.trace.is_none() {
+            self.trace = Some(Trace::new(&self.core.device));
+        }
+        let sample = if tracing {
+            self.trace.as_mut().unwrap().begin(&mut self.core)
+        } else {
+            None
+        };
+        let encode_start = Instant::now();
+        for s in 0..steps {
+            let writes = sample.map(|index| self.trace.as_ref().unwrap().step_writes(index, s));
+            self.core.step_with_timestamps(writes);
+        }
+        let acquire_start = Instant::now();
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
-                self.surface.configure(&self.device, &self.config);
-                self.skipped += 1;
-                return;
-            }
             status => {
-                eprintln!("C39 surface skipped: {status:?}");
+                let name = format!("{status:?}");
+                if matches!(
+                    status,
+                    wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated
+                ) {
+                    self.surface.configure(&self.core.device, &self.config);
+                }
+                if !self.skip_status.contains_key(&name) {
+                    eprintln!("C131 surface skipped: {name}");
+                }
+                *self.skip_status.entry(name).or_default() += 1;
                 self.skipped += 1;
+                self.end_trace_frame(sample);
                 return;
             }
         };
-        self.campaign.frame(params.steps);
+        let acquire = acquire_start.elapsed().as_secs_f64() * 1000.;
         let view = frame.texture.create_view(&Default::default());
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.scene
-            .encode(&self.queue, &mut encoder, params, self.campaign.measuring());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("C39 native GPU composition"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            self.scene.paint(&mut pass);
+        if let Some(index) = sample {
+            self.trace.as_mut().unwrap().mark(index, steps, &self.core);
         }
-        self.queue.submit([encoder.finish()]);
-        self.queue.present(frame);
+        self.core.frame(sample, false, false, Some(&view));
+        self.core.queue.present(frame);
+        self.presented += 1;
+        self.last_present = Instant::now();
+        self.end_trace_frame(sample);
+        if tracing && self.trace.as_ref().is_some_and(Trace::full) {
+            self.bench.trace_complete();
+        }
+        let end = Instant::now();
+        let cpu = (end - encode_start).as_secs_f64() * 1000. - acquire;
+        if steps > 0 && !self.first_fire_reported {
+            self.first_fire_reported = true;
+            self.bench.first_fire();
+        }
+        self.bench.frame(
+            entry,
+            interval,
+            steps,
+            cpu,
+            acquire,
+            app_active,
+            self.clock.dropped(),
+        );
     }
-    pub fn finish(&mut self, final_state: serde_json::Value) {
-        let gpu = self.scene.finish_timestamps(&self.device, &self.queue);
-        self.campaign.write(
-            "gpui-native-underlay",
-            gpu,
+    fn end_trace_frame(&mut self, sample: Option<u32>) {
+        if sample.is_some() {
+            self.trace.as_mut().unwrap().end(&mut self.core);
+        }
+    }
+    /// Watchdog report when no image could be presented (occluded window,
+    /// locked session, sleeping display): no measurement, an explicit reason.
+    pub fn blocked(&mut self, reason: String, host: serde_json::Value) {
+        self.trace = None;
+        self.bench.block(reason);
+        self.finish_with(None, host);
+    }
+    pub fn finish(&mut self, host: serde_json::Value) {
+        let trace = self.trace.take().map(|t| t.read(&self.core));
+        self.finish_with(trace, host);
+    }
+    fn finish_with(
+        &mut self,
+        trace: Option<Result<serde_json::Value, String>>,
+        host: serde_json::Value,
+    ) {
+        self.bench.write(
+            trace,
             serde_json::json!({
-            "final_state":final_state,"adapter":self.adapter_name,"same_metal_device_pointer":self.same_metal_device,
-            "same_queue":false,"composition":"GPUI Metal overlay + sibling wgpu CAMetalLayer",
-            "surface_skips":self.skipped,"surface_pixels":[self.config.width,self.config.height]}),
+                "host": host,
+                "adapter": self.adapter_name,
+                "same_metal_device_pointer": self.same_metal_device,
+                "same_queue": false,
+                "composition": "GPUI Metal overlay + sibling wgpu CAMetalLayer",
+                "surface_skips": self.skipped,
+                "surface_skip_status": self.skip_status,
+                "frames_presented": self.presented,
+                "surface_pixels": [self.config.width, self.config.height],
+                "present_mode": "Fifo",
+                "desired_maximum_frame_latency": 1,
+                "device_lost": self.lost.load(Ordering::SeqCst),
+                "uncaptured_errors": self.errors.load(Ordering::SeqCst),
+                "frames_total": self.frames,
+                "frames_with_app_active": self.active_frames,
+                "tier": format!("{:?}", self.tier),
+                "grid": self.core.grid,
+                "settings": self.core.settings(),
+                "camera": self.core.get_camera_pose(),
+                "recipe": RECIPE,
+                "per_frame_cpu_copies": 0,
+                "per_frame_readbacks": 0,
+            }),
         );
     }
 }
 impl Drop for NativeViewport {
     fn drop(&mut self) {
-        // Removing the sibling is idempotent in AppKit. wgpu retains submitted
-        // resources until completion; no per-frame waits are introduced.
+        // Idempotent: Core::dispose and removeFromSuperview tolerate repeats.
+        self.core.dispose();
         self.view.removeFromSuperview();
     }
 }
-use objc2::ClassType;

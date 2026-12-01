@@ -1,37 +1,48 @@
-# Essai C39 — GPUI / wgpu
+# Shell GPUI natif — C39 puis C131
 
-Essai isolé, pas un nouveau runtime produit. Aucun import de `flame-core` / C38.
-Tous les effets sont visuels. Le bilan et les mesures sont dans
-[`C39.md`](../../docs/refonte/journal/C39.md).
+Essai mesuré, pas un runtime produit. Depuis C131, la sous-vue Metal du shell
+rend le **vrai cœur Rust gelé** (`crates/flame-core`, recette Bois) au lieu de
+la scène factice de C39. Tous les effets sont visuels. Mesures et limites :
+[`C39.md`](../../docs/refonte/journal/C39.md),
+[`C131.md`](../../docs/refonte/journal/C131.md).
 
-## Construire les deux exécutables
+- Même `MTLDevice` que GPUI (pointeur vérifié), queue wgpu propre, `NSView`
+  sœur sous la vue GPUI transparente avec sa `CAMetalLayer`.
+- `Core::for_recipe("bois", M)` rend directement dans le drawable : aucune copie
+  CPU d'image, aucune lecture GPU dans la boucle, une image en vol
+  (`Fifo`, `desired_maximum_frame_latency = 1`).
+- Horloge du studio : pas fixe 1/60 s, deux sous-pas au plus, intervalle borné
+  à 0,1 s, dette abandonnée au-delà de 0,25 s.
+- Contrôles : glisser (orbite), molette (zoom), Espace (pause), R
+  (réinitialiser), H (caméra d'origine), S/M/L (grille, M par défaut).
+- wgpu aligné sur le cœur (`=30.0.1`) : un seul crate `wgpu` dans l'arbre macOS
+  (`cargo tree -i wgpu@30.0.1`). La dépendance vers `flame-shell-egui` est retirée.
 
-Le commit Zed demande Rust **1.98.1**. Build natif vérifié avec
-**nightly-2026-10-18**, déjà installé, et le SDK macOS présent. Aucune
-installation système effectuée pendant C39. Le stable 1.97.1 présent échoue
-sur une API de `gpui_macos`.
-Depuis la racine :
+## Construire
+
+Le commit Zed demande Rust **1.98.1** ; le build vérifié utilise
+**nightly-2026-10-18**, déjà installé. Sorties sous le `target/` ignoré du
+checkout, jamais sous `artifacts/` (partagé entre worktrees) :
 
 ```sh
-export CARGO_TARGET_DIR=artifacts/refonte/C39/target
-cargo +nightly-2026-10-18 build --release --locked --manifest-path crates/flame-shell-gpui/Cargo.toml
-cargo +nightly-2026-10-18 build --release --locked --manifest-path crates/flame-shell-egui/Cargo.toml
+crates/flame-shell-gpui/build.sh        # nice -n 10, -j 4, target/flame/shell-gpui
+target/flame/shell-gpui/release/flame-shell-gpui
 ```
 
-Ou `crates/flame-shell-gpui/build.sh`. Depuis la fusion avec S1, les deux shells
-sont exclus de l’espace de travail du cœur (`Cargo.toml` racine) : chacun est
-sa propre racine Cargo, avec un verrou élagué depuis celui de C39, aux mêmes versions.
-Ne pas construire avec un `target/` à la racine, que le manifeste de ce dépôt
-considérerait comme des sources.
+Le shell est sa propre racine Cargo (exclue de l'espace de travail du cœur),
+avec son verrou, et dépend du cœur par chemin. `C39_GPUI_CHECK_TEXT=1` vérifie
+toujours le système de texte sans ouvrir de fenêtre.
 
-```sh
-artifacts/refonte/C39/target/release/flame-shell-gpui
-artifacts/refonte/C39/target/release/flame-shell-egui
-```
+## Mesurer (C130)
 
-Quitter la fenêtre termine le processus. Les ressources appartiennent à chaque
-shell et sont relâchées par RAII. Sous GPUI, la sous-vue est retirée à la fermeture.
-Les essais ne modifient ni préférences du studio ni scènes sauvegardées.
+`npm run perf:native:c131 -- --rounds=3` alterne natif, wasm et TSL sous le
+verrou GPU 47391. Variables du shell : `C131_REPORT` (active le banc),
+`C131_WARMUP`, `C131_SECONDS`, `C131_TRACE_FRAMES`, `C131_WINDOW_ORIGIN=x,y`,
+`C131_FLOAT=1` (niveau flottant), `C131_TIER`. En mesure, la fenêtre ne prend
+jamais le focus (`focus: false`, aucune activation) et le plafond GPUI de
+30 i/s des fenêtres inactives est levé (`inactive_frame_interval: None`).
+GPUI arrête de dessiner une fenêtre occultée : session verrouillée ou écran
+en veille, le banc écrit un rapport « bloqué » au bout de 30 s et quitte.
 
 ## Voies examinées
 
@@ -62,7 +73,7 @@ un seul wgpu Device. Ce n'est pas la voie `gpui_wgpu` commune bureau/web.
 Aucun pixel/volume n'est copié par le CPU. Le coût de composition système n'est
 pas inclus dans les timestamps du viewport.
 
-## Texte natif : configuration corrigée lors de la reprise
+## Texte natif : configuration corrigée lors de la reprise (C39)
 
 Les textes absents du premier essai venaient de **notre configuration Cargo** :
 `gpui_macos` sélectionne `NoopTextSystem` sans sa feature `font-kit`.
@@ -85,7 +96,9 @@ C39_GPUI_CHECK_TEXT=1 artifacts/refonte/C39/target/release/flame-shell-gpui
 
 Résultat observé : `C39_TEXT_SYSTEM fonts=194`. Cela détecte `NoopTextSystem`,
 mais ne remplace pas la vérification visuelle des glyphes.
-Pour reproduire les contrôles visuels via Portly, après `package-apps.py` :
+*Historique C39* : la scène factice, `C39_GPUI_UI_ONLY` et `C39_STEPS` ont été
+retirés par C131 ; `probe.mjs` et les chemins `artifacts/refonte/C39/` décrivent
+l'essai d'origine. Pour reproduire alors les contrôles visuels via Portly, après `package-apps.py` :
 
 ```sh
 C39_GPUI_UI_ONLY=1 node crates/flame-shell-gpui/probe.mjs

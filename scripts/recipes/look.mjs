@@ -15,6 +15,7 @@
  * `scale` / `steps` are bench quality settings (one page load per distinct pair); `render` is a
  * FlameRenderParams patch applied on top of the recipe; `renderById[id]` adds a per-recipe patch.
  * C127: `detailNoise` ('volume' | 'lattice') forces where the raymarch reads its detail noise.
+ * C127: spec `renderTimeOffset` (seconds) draws the held field at a later rendered time (noise scroll of a long session).
  * C83: `lightSteps` (light-pass rebuild) and `bloomScale` (bloom resolution) complete a profile's
  * settings; absent, the recipe's light steps and the page's bloom scale are kept (16 and 0.5 in
  * Équilibré), as before.
@@ -55,8 +56,15 @@ function url(port, id, tier, quality, mode) {
 }
 
 /** Page side: apply a render patch on top of the recipe look, then render `settle` held frames. */
-async function applyVariant({ render, settle, lightSteps, bloomScale, detailNoise }) {
+async function applyVariant({ render, settle, lightSteps, bloomScale, detailNoise, renderTimeOffset }) {
   const core = window.__FLAME_CORE__;
+  // C127: the volume is drawn at the simulated time plus an offset (bench only, set once per page): the
+  // field is the one of the instant, the detail noise is read where a long session would read it.
+  if (renderTimeOffset && window.__LOOK_TIME__ === undefined) {
+    const volume = core.volume, render = volume.render.bind(volume);
+    volume.render = (time) => render(time + renderTimeOffset);
+    window.__LOOK_TIME__ = renderTimeOffset;
+  }
   // C127: source of the detail noise of the raymarch ('volume', 'lattice'); absent, the profile's choice.
   core.setDetailNoise?.(detailNoise ?? null);
   window.__LOOK_BASE__ ??= structuredClone({ ...core.renderParams });
@@ -75,7 +83,7 @@ async function applyVariant({ render, settle, lightSteps, bloomScale, detailNois
     core.renderFrame();
   }
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  return { ...core.renderParams, bloomScale: bloom?.getResolutionScale?.() ?? null, detailNoise: core.detailNoise ?? 'volume' };
+  return { ...core.renderParams, bloomScale: bloom?.getResolutionScale?.() ?? null, detailNoise: core.detailNoise ?? 'volume', renderTimeOffset: window.__LOOK_TIME__ ?? 0 };
 }
 
 /** Page side: `frames` paused frames of the live loop under GPU timestamps. */
@@ -180,7 +188,7 @@ async function main() {
           assert.ok(Math.abs(time - metadata.simulationTime) < 1e-7 && metadata.visible, 'Arrêt simulé incorrect.');
           if (mode === 'images') {
             for (const variant of variants) {
-              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise });
+              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise, renderTimeOffset: spec.renderTimeOffset });
               const file = `${id}/${fileTime(time)}s-${variant.label}.png`;
               const bytes = await page.screenshot({ path: join(out, file), animations: 'allow' });
               run.frames.push({ time, variant: variant.label, file, sha256: hash(bytes), params });
@@ -190,7 +198,7 @@ async function main() {
             const order = [];
             for (let round = 1; round <= rounds; round++) order.push(...(round % 2 ? variants : [...variants].reverse()).map((v) => ({ round, variant: v })));
             for (const { round, variant } of order) {
-              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise });
+              const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise, renderTimeOffset: spec.renderTimeOffset });
               const load = os.loadavg();
               const raw = await page.evaluate(measureVariant, { frames });
               assert.deepEqual(raw.errors, [], raw.errors.join('\n'));
@@ -208,7 +216,7 @@ async function main() {
             // not possible on a held field, so the sequence runs once per variant in spec order.
             assert.equal(variants.length, 1, 'Séquence : une variante par qualité et par passage.');
             const variant = variants[0];
-            const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise });
+            const params = await page.evaluate(applyVariant, { render: { ...variant.render, ...variant.renderById?.[id] }, settle, lightSteps: variant.lightSteps, bloomScale: variant.bloomScale, detailNoise: variant.detailNoise, renderTimeOffset: spec.renderTimeOffset });
             for (let frame = 1; frame <= frames; frame++) {
               const target = time + frame / 60;
               const step = await page.evaluate((t) => window.__RECIPES__.advance(t), target);

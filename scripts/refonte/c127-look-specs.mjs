@@ -30,6 +30,12 @@ export function profileVariant(id, profile, label, { detailNoise, detailOctaves 
     bloomScale: RENDER_PROFILES[profile].bloomScale, detailNoise, render: { ...look, detailOctaves } };
 }
 
+/** Seconds added to the rendered time by the « temps-long » specs: a little over an hour of session. */
+export const LONG_SESSION = 3700;
+
+/** The specs whose captures the equivalence verdict needs, all of them (c127-image-diff.mjs --campaign). */
+export const imageSpecNames = () => Object.entries(specs()).filter(([, spec]) => spec.mode === 'images').map(([name]) => name);
+
 export const VARIANTS = {
   volume: { detailNoise: 'volume', detailOctaves: 2 },
   'volume-bis': { detailNoise: 'volume', detailOctaves: 2 },
@@ -41,6 +47,13 @@ export const VARIANTS = {
 /** Normal view at 2 and 8 s, close-up at 8 s, per recipe; `sequence` specs hold one variant each (look.mjs). */
 export function specs() {
   const out = {};
+  // Review of C127: the same comparison with the volume drawn an hour later (LONG_SESSION seconds added to
+  // the rendered time, field unchanged): the noise coordinates then pass 2¹⁷ for the recipes that scroll
+  // fastest, where single precision loses a half texel of the volume. The Torche is the reviewer's case.
+  for (const id of ['bois', 'brasier', 'torche']) {
+    const variants = ['detailed', 'ultra'].flatMap((profile) => Object.entries(VARIANTS).map(([label, render]) => profileVariant(id, profile, label, render)));
+    out[`temps-long-${id}`] = { mode: 'images', ids: [id], times: [8], settle: 48, reducedMotion: true, renderTimeOffset: LONG_SESSION, variants };
+  }
   for (const id of ['bois', 'brasier']) {
     const variants = ['detailed', 'ultra'].flatMap((profile) => Object.entries(VARIANTS).map(([label, render]) => profileVariant(id, profile, label, render)));
     out[`phase-${id}`] = { mode: 'images', ids: [id], times: [2, 8], settle: 48, reducedMotion: true, variants };

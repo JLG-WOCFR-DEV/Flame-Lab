@@ -83,7 +83,9 @@ try {
         return window.__C21_MEASURE__.result();
       });
       const summary = summarizeStudio(raw);
-      const row = { case: id, ...meta, loadBefore, loadAfter: os.loadavg(), ...summary, errors };
+      // C126: the gain in force once the window is over (0: no haze was drawn at its end).
+      const heatHazeAfter = await page.evaluate(() => window.__FLAME_CORE__.heatHazeGain ?? null);
+      const row = { case: id, ...meta, heatHazeAfter, loadBefore, loadAfter: os.loadavg(), ...summary, errors };
       report.runs.push(row);
       await writeFile(join(out, id + '-' + profile + '.json'), JSON.stringify(raw));
       console.log(id, profile, meta.fireLight, `haze ${meta.heatHaze}`, JSON.stringify(summary.statistics), summary.invalidReasons);

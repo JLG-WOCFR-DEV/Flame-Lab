@@ -49,7 +49,9 @@ async function readHaze(steps) {
   core.setHeatHazeMode('on');
   const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
   for (let i = 0; i < steps; i += 1) { core.stepSimulation(); if (i % 4 === 0) { core.renderFrame(); await frame(); } }
-  core.renderFrame();
+  // A pass is drawn once per display frame: every render below gets a frame of its own, or the
+  // target read back would be the one of the previous render (seen on the decor scenes on 1 December).
+  await frame(); core.renderFrame(); await frame();
   const backend = core.renderer.backend, device = backend.device;
   const haze = core.volume.heatHazeField;
   const half = (h) => { const s = (h & 0x8000) ? -1 : 1, e = (h >> 10) & 31, f = h & 1023;
@@ -74,9 +76,9 @@ async function readHaze(steps) {
   };
   const target = haze.pass.renderTarget.texture;
   const field = await read(target, [0, 1, 2, 3]);
-  haze.debug.value = 1; core.renderFrame();
+  haze.debug.value = 1; core.renderFrame(); await frame();
   const march = await read(target, [0, 1, 2, 3]);
-  haze.debug.value = 0; core.renderFrame();
+  haze.debug.value = 0; core.renderFrame(); await frame();
   const heat = await read(core.solver.scalars, [1]);
   const camera = core.camera, bounds = core.solver.bounds;
   return { field, march, heat, gain: core.heatHazeGain, preset: core.presetId, profile: core.renderProfile, simulationTime: core.solver.simulationTime,
@@ -115,6 +117,14 @@ export function compareHaze(out) {
     result.deviationMax = Math.max(result.deviationMax, Math.hypot(...cpu[i].deviation));
   }
   const finite = out.field.values.every(Number.isFinite) && out.march.values.every(Number.isFinite);
+  // The bench mode must have been drawn: where the box is drawn, the fourth channel is the cosine of the
+  // ray to the view axis (never under 0.5 at these fields of view) and the exit lies beyond the entry.
+  let bench = result.inBox > 0;
+  for (let i = 0; i < w * h && bench; i += 1) {
+    const [, near, far, cosine] = out.march.values.slice(i * 4, i * 4 + 4);
+    if (cosine !== 0 && !(cosine > 0.5 && cosine <= 1.001 && far >= near)) bench = false;
+  }
+  result.benchModeDrawn = bench;
   for (let i = 0; i < w * h; i += 1) {
     const gpu = out.field.values.slice(i * 4, i * 4 + 4), mirror = cpu[i];
     const difference = Math.hypot(gpu[0] - mirror.deviation[0], gpu[1] - mirror.deviation[1]);
@@ -133,7 +143,7 @@ export function compareHaze(out) {
     }
   }
   result.finite = finite;
-  result.pass = finite && result.deviationMax > 0 && result.disagreeing <= Math.ceil(result.pixels * DISAGREEING_SHARE)
+  result.pass = finite && bench && result.deviationMax > 0 && result.disagreeing <= Math.ceil(result.pixels * DISAGREEING_SHARE)
     && result.spanDisagreeing <= Math.ceil(result.pixels * DISAGREEING_SHARE) && result.depth.worst < 0.05;
   return result;
 }

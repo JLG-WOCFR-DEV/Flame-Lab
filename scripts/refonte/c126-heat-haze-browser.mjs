@@ -346,7 +346,7 @@ async function sheet(directory, target) {
   const html = `<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:24px;background:#111;color:#ddd;font:15px/1.4 system-ui,sans-serif;width:1968px}
 h1{font-size:22px;margin:0 0 4px}p{margin:0 0 18px;color:#aaa}h2{font-size:15px;font-weight:600;margin:18px 0 6px}section div{display:flex;gap:12px}
 figure{margin:0}img{display:block;width:640px;height:450px}figcaption{color:#999;font-size:13px;margin-top:3px}</style>
-<h1>C126 — distorsion de chaleur, profil ${report.profile}</h1>
+<h1>C126 — distorsion de chaleur, profil ${{ fluid: 'Fluide', balanced: 'Équilibré', detailed: 'Détaillé', ultra: 'Ultra' }[report.profile] ?? report.profile}</h1>
 <p>${report.browser ? `Chrome ${report.browser} sans fenêtre` : ''}, 1280 × 900, grille M, commit ${report.commit.slice(0, 7)}. Champ simulé figé à chaque ligne ; « sans » et « avec » sont deux images ordinaires du même champ.</p>${rows.join('')}`;
   const browser = await chromium.launch({ headless: true });
   try {

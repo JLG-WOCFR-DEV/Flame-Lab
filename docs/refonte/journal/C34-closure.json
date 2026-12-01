@@ -106,6 +106,7 @@
     "src/app/preparationPreview.ts",
     "src/app/sceneActions.ts",
     "src/app/sceneCamera.ts",
+    "src/app/sceneHistory.ts",
     "src/app/sceneSaves.ts",
     "src/app/sceneState.ts",
     "src/app/scenes/catalogue.ts",

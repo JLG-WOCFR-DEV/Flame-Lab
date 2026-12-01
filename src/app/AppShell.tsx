@@ -19,10 +19,11 @@ import { PaddlePanel } from './PaddlePanel.tsx';
 const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équilibré', L: 'L · Détaillé', XL: 'XL · Maximum' };
 
 export function AppShell() {
-  const { saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
+  const { saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+    paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, history, undo, redo,
+    spectacleAvailable, spectacleCue, toggleSpectacle, authoredWind,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
-    changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
+    windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const [showGrid,setShowGrid] = useState(false);
   const [wire, setWire] = useState(false);
   const [wind, setWind] = useState(false);
@@ -47,6 +48,7 @@ export function AppShell() {
     : firstPerson ? 'Clavier : 1–8 · flèches ou ZQSD pour marcher · Espace pour agir · V veilleuse'
     : 'Clavier : 1–7 · G sorts · Tab vers la scène · flèches pour viser · Espace pour agir';
   const resetRecipe = () => { void rebuild(presetId, tier, true); };
+  const spectacle = spectacleAvailable ? { active: Boolean(spectacleCue), toggle: toggleSpectacle } : undefined;
   return <main className="studio" data-phase={phase} data-cinema={cinema || undefined}>
     <a className="skip-link" href="#flame-viewport" onClick={(event) => { event.preventDefault(); canvasRef.current?.focus(); }}>Aller à la scène</a>
     <canvas key={attempt} ref={canvasRef} id="flame-viewport" className={`viewport ${tool !== 'none' ? 'viewport--tool' : ''} ${firstPerson ? 'viewport--first-person' : ''}`}
@@ -75,7 +77,7 @@ export function AppShell() {
           <a href="./" aria-current="page">3D</a>
           <a href="./flamme2d.html">2D</a>
         </nav>
-        <button type="button" className="help-trigger surface" aria-label="Aide clavier" aria-haspopup="dialog" aria-expanded={helpOpen} aria-controls={helpOpen ? 'keyboard-help' : undefined} aria-keyshortcuts="Shift+/" onClick={() => setHelpOpen(true)}>?</button>
+        <button type="button" className="help-trigger surface" aria-label="Aide clavier" aria-haspopup="dialog" aria-expanded={helpOpen} aria-controls={helpOpen ? 'keyboard-help' : undefined} aria-keyshortcuts="Shift+/" onClick={openHelp}>?</button>
         <StudioAudioControl audio={audio} />
         <SimpleSettings fps={ready ? hud.fps : 0} qualityControl={<label className="profile-setting"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
           {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
@@ -103,7 +105,7 @@ export function AppShell() {
           onDomainScale={scale => { void rebuild(presetId, tier, false, scale); }} showGrid={showGrid} onShowGrid={setShowGrid} profile={profile} onProfile={selectProfile} showHud={showHud} onShowHud={setShowHud} disabled={!ready} positions={simplePositions} expertOpen={expertOpen}
           onPreview={previewSimpleControl} onChange={changeSimpleControl} onCancel={cancelSimpleControl}
           onReset={resetRecipe} onOpenExpert={openExpert}
-          windPanel={core && <WindSettings mount={windMount} key={presetId} core={core} gust={gust} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
+          windPanel={core && <WindSettings mount={windMount} key={presetId} core={core} wind={authoredWind} gust={gust} orientation={windOrientation} supportsGust={Boolean(core.setGust)} disabled={!ready} onApply={changeWind} show={wind} onShow={setWind} />}
           wireControl={<label className="hud-setting"><input type="checkbox" checked={wire} onChange={e => setWire(e.target.checked)} />Domaine en fil de fer</label>}
           debugField={core?.setDebugField && <label className="profile-setting">Champ du volume
               <select value={field} onChange={e => setField(Number(e.target.value) as 0 | 1 | 2)}>
@@ -119,18 +121,20 @@ export function AppShell() {
         {profile !== 'approx' && <button type="button" className="surface" onClick={() => selectProfile('approx')}>Lancer en mode Basique (approximé)</button>}</> : !ready ? <><span className="preparation-mark" aria-hidden="true" /><span>{phase === 'warming' ? 'Préparation de la recette…' : 'Préparation du studio…'}</span><small>Aperçu visuel · la scène arrive</small></> : <span className="sr-only">{preset.label}, scène prête.</span>}
     </div>
     {hud.suggestedTier && ready && <button type="button" className="quality-suggestion surface" onClick={() => { void rebuild(presetId, hud.suggestedTier!); }}>Passer en {hud.suggestedTier} pour plus de fluidité</button>}
-    <div className="studio-bottom" ref={bottomRef}>
+    <div className="studio-bottom" ref={bottomRef} data-spectacle={Boolean(spectacleCue) || undefined}>
       <p id="viewport-help" className="tool-help">{toolHelp}{!firstPerson && <span>Clic gauche : action · glisser droit : rotation · glisser molette : déplacer · rouler : zoomer</span>}<span>{keyHelp}</span></p>
-      <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause} />
+      <p className="spectacle-status" role="status" aria-atomic="true">{spectacleCue && `${paused ? 'En pause · ' : ''}${spectacleCue}`}</p>
+      <ActionBar ready={ready} canvasRef={canvasRef} coreRef={coreRef} snapshotDocument={snapshotDocument} onReset={resetStudio} notice={notice} canRecoverDraft={canRecoverDraft} onRecoverDraft={recoverDraft} paused={paused} onTogglePause={togglePause}
+        history={history} onUndo={undo} onRedo={redo} spectacle={spectacle} />
       <div className="bottom-row">
-        <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson}
+        <ToolDock selected={tool} disabled={!ready} onSelect={selectTool} carried={firstPerson} spectacle={spectacle}
           grimoire={grimoireAvailable ? { open: grimoireOpen, onToggle: toggleGrimoire } : null}
           paddle={paddleAvailable
             ? { active: paddleActive, panelOpen: paddleActive, change: paddleChange, onToggle: togglePaddle } : null} />
         <PresetBar selected={presetId} tier={tier} disabled={!ready} onSelect={selectPreset} />
       </div>
     </div>
-    {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
+    {helpOpen && <KeyboardHelp open firstPerson={firstPerson} grimoire={grimoireAvailable} paddleAvailable={paddleAvailable} shortcutsEnabled={shortcutsEnabled} onShortcutsChange={setShortcutsEnabled} onClose={closeHelp} />}
     <DeferredExpertDrawer preset={preset} onResetParameter={resetParameter} open={expertOpen} disabled={!ready} values={values} fps={hud.fps} dims={hud.dims}
       onChange={changeParameter} onClose={closeExpert} onReset={resetRecipe} />
     </div>

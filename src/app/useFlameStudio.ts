@@ -2,10 +2,10 @@ import type { WindGust } from '../core/sim/windGust.ts';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { CameraPose } from '../core/FlameCore.ts';
 import type { PaddlePose } from '../core/ScenePaddle.ts';
-import type { FlameEngine } from '../core/engine/FlameEngine.ts';
+import type { FlameEngine, SimulationPlayback } from '../core/engine/FlameEngine.ts';
 import { getPreset, presetSupportsPaddle, type PresetId } from '../core/presets.ts';
 import { DEFAULT_DOMAIN_STEPS, type GridTier } from '../core/sim/gridSpec.ts';
-import { createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument, type SceneDocument } from '../core/persistence/index.ts';
+import { createSceneDocument, createShareUrl, serializeSceneDocument, validateSceneDocument, type SceneDocument, type WindOrientation } from '../core/persistence/index.ts';
 import { CARRIED_TOOL, TOOLS, type ToolId } from '../core/tools.ts';
 import { createCoreHost, createStudioEngine } from './coreHost.ts';
 import { applyParameter, type ParameterDescriptor } from './parameters.ts';
@@ -13,36 +13,52 @@ import { useToolInput } from './useToolInput.ts';
 import { useFirstPersonInput } from './useFirstPersonInput.ts';
 import { useGrimoireInput } from './useGrimoireInput.ts';
 import type { SpellId } from '../core/spells/grimoire.ts';
-import { parametersFromScene, readStudioScene, resetSceneParameter, sceneWithParameter } from './sceneState.ts';
-import { effectiveSimplePatch, sceneWithSimplePatch, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
+import { applySceneDelta, parametersFromScene, readStudioScene, resetSceneParameter, sceneWithParameter } from './sceneState.ts';
+import { effectiveSimplePatch, sceneWithSimplePatch, SIMPLE_CONTROLS, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
 import { createSimpleControlPreview } from './simpleControlPreview.ts';
+import { sceneWithWind } from './windPresets.ts';
+import { spectacleScore, startStudioSpectacle } from './studioSpectacle.ts';
+import { DEFAULT_FLOW } from '../core/sim/FlameSolver.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { studioSceneUrl } from './scenes/catalogue.ts';
-import { createSceneSaves, type SceneSaveView } from './sceneSaves.ts';
+import { createSceneSaves, sceneSlotKey, slotRevision, type SceneSaveView } from './sceneSaves.ts';
+import { createSceneHistory, settingsNeedRebuild, type HistoryDirection } from './sceneHistory.ts';
 import { createSceneSession } from './scenes/session.ts';
 import { detectStartupTier, saveStartupTier, startupRenderProfile } from './startupTier.ts';
 
 import type { RenderProfileId } from '../core/renderProfiles.ts';
 import { applyStudioScene, canDetectStudioProfile, initialStudioProfile, requestedStudioEngine, saveStudioProfile, studioRenderOverrides } from './studioProfiles.ts';
-import { acceptsStudioShortcut } from './keyboardShortcuts.ts';
+import { acceptsStudioShortcut, isSettingControl, studioHistoryShortcut } from './keyboardShortcuts.ts';
 
 type Phase = 'loading' | 'warming' | 'ready' | 'error';
 type CoreWindow = Window & { __FLAME_CORE__?: FlameEngine };
 type PaddleChange = 'adding' | 'removing' | 'cancelling';
+/**
+ * C123: the undo step an edit records (false: selection or an undo/redo itself).
+ * `discrete` edits are steps of their own; `cameraFrom` splits a pending camera
+ * written together with a grid change into its own step.
+ */
+type HistoryEntry = { label: string; group?: string; discrete?: boolean; before?: SceneDocument; cameraFrom?: SceneDocument } | false;
 type RebuildOptions = {
   paddle?: boolean; cancel?: AbortSignal; retainDecor?: boolean; restore?: boolean; message?: string;
-  edit?: { basis: SceneSaveView; action: string; recover?: boolean };
+  edit?: { basis: SceneSaveView; action: string; recover?: boolean; history?: HistoryEntry };
 };
 
 /** React owns UI values; the effect and refs own the GPU lifetime. */
 export function useFlameStudio() {
-  const [{ initial, saves }] = useState(() => {
+  const [{ initial, saves, settingsHistory }] = useState(() => {
     const entryState = history.state;
     const saves = createSceneSaves(undefined, entryState);
-    return { initial: readStudioScene(location.href, undefined, { saves, entryState }), saves };
+    const initial = readStudioScene(location.href, undefined, { saves, entryState });
+    // Session memory only: a reload starts with an empty history (C123).
+    const settingsHistory = createSceneHistory();
+    settingsHistory.focus(sceneSlotKey(initial.document.preset, initial.scene));
+    return { initial, saves, settingsHistory };
   });
+  const [historyView, setHistoryView] = useState(settingsHistory.view);
+  const [historyNotice, setHistoryNotice] = useState('');
   const [profile, setProfile] = useState(() => initialStudioProfile(requestedStudioEngine(initial.document.preset), location.search));
   const profileRef = useRef(profile);
   const [showHud, setShowHud] = useState(true);
@@ -84,6 +100,9 @@ export function useFlameStudio() {
   const [hud, setHud] = useState<{ fps: number; dims: readonly number[]; suggestedTier: GridTier | null }>({ fps: 0, dims: [], suggestedTier: null });
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const coreRef = useRef<FlameEngine | null>(null);
+  const spectacleRef = useRef<SimulationPlayback | null>(null);
+  const [spectacleCue, setSpectacleCue] = useState('');
+  const stopSpectacle = useCallback(() => spectacleRef.current?.stop(), []);
   const simplePreviewRef = useRef<ReturnType<typeof createSimpleControlPreview> | null>(null);
   const hostRef = useRef<ReturnType<typeof createCoreHost<FlameEngine>> | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -92,32 +111,67 @@ export function useFlameStudio() {
   const preset = getPreset(presetId);
   const ready = phase === 'ready';
   const cinema = ready && cinemaEnabled;
-  const toggleCinema = useCallback(() => setCinemaEnabled((enabled) => !enabled), []);
+  const toggleCinema = useCallback(() => {
+    stopSpectacle();
+    setCinemaEnabled((enabled) => !enabled);
+  }, [stopSpectacle]);
+  const openHelp = () => {
+    stopSpectacle();
+    setHelpOpen(true);
+  };
+  const closeHelp = () => setHelpOpen(false);
   const audio = useStudioAudio(ready);
   const { attachCore: attachAudio } = audio;
 
   const commitDocument = (document: SceneDocument, url?: string) => {
     documentRef.current = document;
     setSceneDocument(document);
+    settingsHistory.focus(sceneSlotKey(document.preset, studioSceneRef.current));
     if (url) history.replaceState(null, '', url);
+  };
+  const dropHistory = (key: string, message = 'Historique d’annulation effacé : la scène a été enregistrée dans un autre onglet.') => {
+    if (settingsHistory.invalidate(key)) setHistoryNotice(message);
+  };
+  /** After a successful save: the pile follows the revision this tab just wrote. */
+  const recordHistory = (view: SceneSaveView, before: SceneDocument, after: SceneDocument, entry: HistoryEntry = { label: 'Réglage' }) => {
+    const revision = slotRevision(view);
+    if (!entry) { settingsHistory.retoken(view.key, revision); return; }
+    const start = entry.before ?? before;
+    if (entry.cameraFrom) settingsHistory.record(view.key, entry.cameraFrom, start, 'Caméra', { group: 'camera', discrete: true, revision });
+    settingsHistory.record(view.key, start, after, entry.label, { group: entry.group, discrete: entry.discrete, revision });
+    setHistoryNotice('');
+  };
+  /** Before accepting a reloaded revision: a pile built on another one is dropped, even with equal values. */
+  const checkHistory = (view: SceneSaveView, message?: string) => {
+    if (settingsHistory.validate(view.key, slotRevision(view))) {
+      setHistoryNotice(message ?? 'Historique d’annulation effacé : la scène a été enregistrée dans un autre onglet.');
+      return true;
+    }
+    return false;
   };
   const showSaveFeedback = (view?: SceneSaveView, message = '') => {
     setSaveNotice([message, view?.message].filter(Boolean).join(' '));
     setCanRecoverDraft(Boolean(view?.recoverableDraft));
   };
-  const editDocument = (next: SceneDocument, reload = true, action = 'Enregistrement du réglage') => {
-    if (next === documentRef.current || serializeSceneDocument(next) === serializeSceneDocument(documentRef.current)) return;
+  const editDocument = (edited: SceneDocument, reload = true, action = 'Enregistrement du réglage', entry?: HistoryEntry) => {
+    const previous = documentRef.current;
+    if (edited === previous || serializeSceneDocument(edited) === serializeSceneDocument(previous)) return 'unchanged';
+    // The shown document and the pile keep the canonical form that saves.save writes.
+    const next = validateSceneDocument(edited);
     const scene = studioSceneRef.current;
     const result = saves.save(next, scene);
     if (result.status === 'conflict') {
+      dropHistory(result.view.key, 'Historique d’annulation effacé.');
       if (reload) void rebuildDocument(defaultSceneDocument(next.preset, documentRef.current.tier), {
         restore: true, message: `${action} annulé. La sauvegarde a changé dans un autre onglet.`,
       });
-      return;
+      return 'conflict';
     }
     commitDocument(next, location.hash ? studioSceneUrl(location.href, scene, next.preset, next.tier) : undefined);
     saves.accept(result.view);
     showSaveFeedback(result.view);
+    recordHistory(result.view, previous, next, entry);
+    return result.status;
   };
 
   const documentWithCamera = (document: SceneDocument, camera?: CameraPose) => {
@@ -129,17 +183,63 @@ export function useFlameStudio() {
     }
   };
   const editCamera = useEffectEvent((camera: CameraPose, reload = true) => {
-    if (!preparingRef.current) editDocument(documentWithCamera(documentRef.current, camera), reload);
+    if (!preparingRef.current) editDocument(documentWithCamera(documentRef.current, camera), reload, undefined, { label: 'Caméra', group: 'camera', discrete: true });
   });
   const flushCameraBefore = (action: string) => {
     const document = documentRef.current;
-    editDocument(documentWithCamera(document, cameraWatchRef.current?.take()), true, action);
+    editDocument(documentWithCamera(document, cameraWatchRef.current?.take()), true, action, { label: 'Caméra', group: 'camera', discrete: true });
     return !preparingRef.current;
   };
+  // A newer save from another tab invalidates the pile of its slot, shown or not.
+  const noteForeignSave = useEffectEvent(() => {
+    let dropped = false;
+    for (const key of settingsHistory.keys()) {
+      const revision = saves.observedRevision(key);
+      if (revision !== undefined && settingsHistory.validate(key, revision)) dropped = true;
+    }
+    if (dropped) setHistoryNotice('Historique d’annulation effacé : la scène a été enregistrée dans un autre onglet.');
+  });
 
+  useEffect(() => settingsHistory.subscribe(setHistoryView), [settingsHistory]);
+  // Gesture ends seal the open step, but only the end of the gesture that opened it:
+  // a slider or arrow drag is one step until its own pointer is released, a held or
+  // quickly repeated key is one step; a click on another setting opens a new step.
+  // Pointers outside the settings (scene, second finger) never cut a gesture.
   useEffect(() => {
-    window.addEventListener('storage', saves.onStorage);
-    return () => window.removeEventListener('storage', saves.onStorage);
+    const start = (event: PointerEvent) => settingsHistory.pointerStart(event.pointerId, isSettingControl(event.target));
+    const end = (event: PointerEvent) => settingsHistory.pointerEnd(event.pointerId);
+    const click = (event: MouseEvent) => settingsHistory.click(isSettingControl(event.target));
+    const key = (event: KeyboardEvent) => settingsHistory.keyGesture(event.key, event.repeat);
+    const options = { capture: true, passive: true };
+    window.addEventListener('pointerdown', start, options);
+    window.addEventListener('pointerup', end, options);
+    window.addEventListener('pointercancel', end, options);
+    // A release the page never sees: lost capture, or the window or tab left mid-gesture.
+    window.addEventListener('lostpointercapture', end, options);
+    const leave = () => settingsHistory.endGesture();
+    const hidden = () => { if (document.visibilityState === 'hidden') leave(); };
+    window.addEventListener('blur', leave);
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('click', click, options);
+    window.addEventListener('keydown', key, options);
+    return () => {
+      window.removeEventListener('pointerdown', start, options);
+      window.removeEventListener('pointerup', end, options);
+      window.removeEventListener('pointercancel', end, options);
+      window.removeEventListener('lostpointercapture', end, options);
+      window.removeEventListener('blur', leave);
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('click', click, options);
+      window.removeEventListener('keydown', key, options);
+    };
+  }, [settingsHistory]);
+  useEffect(() => {
+    const listener = (event: StorageEvent) => {
+      saves.onStorage(event);
+      noteForeignSave();
+    };
+    window.addEventListener('storage', listener);
+    return () => window.removeEventListener('storage', listener);
   }, [saves]);
 
   useEffect(() => {
@@ -231,6 +331,7 @@ export function useFlameStudio() {
     const dispose = () => {
       if (!alive) return;
       disposing = true;
+      stopSpectacle();
       paddleRequestRef.current?.abort();
       paddleRequestRef.current = null;
       simplePreviewRef.current?.discard();
@@ -264,11 +365,55 @@ export function useFlameStudio() {
       window.removeEventListener('pageshow', restore);
       if (hostRef.current === host) hostRef.current = null;
     };
-  }, [attempt, attachAudio, saves]);
+  }, [attempt, attachAudio, saves, stopSpectacle]);
 
   // C66: a first-person recipe hands the carried tool; leaving it puts the tool away.
   const firstPerson = preset.firstPerson !== undefined;
   const grimoireActive = grimoireOpen && !firstPerson;
+  const score = spectacleScore(presetId, paddleActive);
+  const spectacleAvailable = Boolean(score && coreRef.current?.setSimulationPlayback);
+  const toggleSpectacle = () => {
+    if (spectacleRef.current) { stopSpectacle(); return; }
+    const core = coreRef.current;
+    if (!core?.setSimulationPlayback || !score || !ready || preparingRef.current || paddleRequestRef.current) return;
+    spectacleRef.current = startStudioSpectacle(core, preset, score, documentRef.current.gust, setSpectacleCue, () => {
+      spectacleRef.current = null;
+      setSpectacleCue('');
+    });
+  };
+  // Capture before the manual control applies its input. Pause and playback
+  // have their own commands, including when activated with the keyboard.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const interact = (event: Event) => {
+      if (!spectacleRef.current || !(event.target instanceof Element)) return;
+      const target = event.target;
+      if (target.closest('[data-spectacle-toggle], .playback-toggle, [aria-controls="extra-tools"]')) return;
+      if (target === canvas || isSettingControl(target) || target.closest('summary')) stopSpectacle();
+    };
+    const key = (event: KeyboardEvent) => {
+      if (!spectacleRef.current) return;
+      if (event.key === 'Escape' ||
+        (event.target === canvas && (event.key.startsWith('Arrow') || event.code === 'Space' ||
+          ['+', '=', '-', '−', 'q', 'e', 'pageup', 'pagedown'].includes(event.key.toLowerCase()))) ||
+        (grimoireActive && shortcutsEnabled && /^[1-6]$/.test(event.key) && acceptsStudioShortcut(event))) stopSpectacle();
+    };
+    window.addEventListener('pointerdown', interact, true);
+    window.addEventListener('click', interact, true);
+    window.addEventListener('input', interact, true);
+    window.addEventListener('change', interact, true);
+    window.addEventListener('keydown', key, true);
+    canvas.addEventListener('wheel', stopSpectacle, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', interact, true);
+      window.removeEventListener('click', interact, true);
+      window.removeEventListener('input', interact, true);
+      window.removeEventListener('change', interact, true);
+      window.removeEventListener('keydown', key, true);
+      canvas.removeEventListener('wheel', stopSpectacle, true);
+    };
+  }, [attempt, grimoireActive, shortcutsEnabled, stopSpectacle]);
   useToolInput(canvasRef, coreRef, tool, ready, setToolNotice, !grimoireActive);
   const savePilot = useEffectEvent((lit: boolean) => saveToolSettings({ carriedPilot: lit }));
   useFirstPersonInput(canvasRef, coreRef, tool, ready, setToolNotice, savePilot);
@@ -305,6 +450,7 @@ export function useFlameStudio() {
     const host = hostRef.current;
     const decor = decorRef.current;
     if (!host?.current || !decor || preparingRef.current || phase === 'error') return false;
+    stopSpectacle();
     const previous = documentRef.current;
     const previousPaddle = Boolean(host.current.paddle);
     const previousPaddlePose = cancel ? host.current.paddle?.pose : undefined;
@@ -352,8 +498,13 @@ export function useFlameStudio() {
     try {
       let core = await prepare(document, scene, enablePaddle, cancel);
       let editCancelled = false;
+      // The shown document is older than storage and no revision is marked loaded:
+      // the next edit or undo meets the usual revision check and reloads.
+      let unsynced = false;
       if (core && !cancel?.aborted) {
         let updated: SceneDocument | undefined;
+        let fallback = next;
+        unsynced = false;
         if (restore) {
           // Another tab can change the destination while its first warmup runs.
           view = saves.inspect(document.preset, scene);
@@ -363,15 +514,30 @@ export function useFlameStudio() {
           view = result.view;
           if (result.status === 'conflict') {
             editCancelled = true;
+            dropHistory(view.key, 'Historique d’annulation effacé.');
             message = [`${edit.action} annulé. La sauvegarde a changé dans un autre onglet.`, message].filter(Boolean).join(' ');
-            updated = view.document ?? defaultSceneDocument(document.preset, previous.tier);
+            fallback = defaultSceneDocument(document.preset, previous.tier);
+            updated = view.document ?? fallback;
           }
         }
-        if (updated && serializeSceneDocument(updated) !== serializeSceneDocument(document)) {
+        // C123: each further warmup can see a newer revision again. Prepare it in
+        // turn, at most four times. After the last warmup the revision is still
+        // checked: a newer one is not accepted as loaded (see `unsynced`).
+        for (let attempt = 1; core && !cancel?.aborted && updated && serializeSceneDocument(updated) !== serializeSceneDocument(document); attempt++) {
           document = validateSceneDocument(updated);
           enablePaddle = Boolean(core.configurePaddle) && presetSupportsPaddle(getPreset(document.preset)) &&
             (paddle ?? (document.selectedTool === 'palette' || Boolean(document.paddleEquipped)));
           core = await prepare(document, scene, enablePaddle, cancel);
+          updated = undefined;
+          if (core && !cancel?.aborted && view) {
+            const latest = saves.inspect(document.preset, scene);
+            if (slotRevision(latest) === slotRevision(view)) continue;
+            const candidate = latest.document ?? fallback;
+            if (attempt < 4 || serializeSceneDocument(candidate) === serializeSceneDocument(document)) {
+              view = latest;
+              updated = candidate;
+            } else unsynced = true;
+          }
         }
       }
       if (!host.current || hostRef.current !== host) return false;
@@ -396,7 +562,16 @@ export function useFlameStudio() {
           const url = studioSceneUrl(location.href, scene, document.preset, document.tier);
           commitDocument(document, view?.linked ? createShareUrl(document, url) : url);
         }
-        if (view) saves.accept(view);
+        // A reloaded revision first drops a pile built on another one, then is accepted.
+        if (view && unsynced) {
+          dropHistory(view.key, 'Historique d’annulation effacé.');
+          saves.release(view.key);
+          message = [message, 'La sauvegarde change encore dans un autre onglet ; elle sera rechargée au prochain réglage.'].filter(Boolean).join(' ');
+        } else if (view) {
+          if (!(edit && !editCancelled)) checkHistory(view, editCancelled ? 'Historique d’annulation effacé.' : undefined);
+          saves.accept(view);
+        }
+        if (view && edit && !editCancelled) recordHistory(view, previous, document, edit.history ?? { label: edit.action, discrete: true });
         if (view || message) showSaveFeedback(view, message);
         setPaddleActive(enablePaddle);
         setPaddleNotice(paddleMessage);
@@ -424,6 +599,7 @@ export function useFlameStudio() {
     const stale = !saves.matchesLoaded(basis);
     const camera = cameraWatchRef.current?.take();
     const fallback = defaultSceneDocument(nextPreset, previous.tier);
+    if (stale) dropHistory(basis.key, 'Historique d’annulation effacé.');
     if (reset && stale) {
       return rebuildDocument(fallback, { restore: true, message: 'Réglage initial annulé. La sauvegarde a changé dans un autre onglet.' });
     }
@@ -431,13 +607,19 @@ export function useFlameStudio() {
     const source = stale ? basis.document ?? fallback : previous;
     const steps: [number, number, number] = [...(source.domainSteps ?? DEFAULT_DOMAIN_STEPS)];
     if (axisEdit) steps[axisEdit.axis] = axisEdit.step;
+    const withCamera = documentWithCamera(source, stale ? undefined : camera);
     const next = reset ? defaultSceneDocument(nextPreset, nextTier)
-      : { ...documentWithCamera(source, stale ? undefined : camera), tier: nextTier, ...(axisEdit ? { domainSteps: steps } : {}), ...(domainScale === undefined ? {} : { domainScale }) };
+      : { ...withCamera, tier: nextTier, ...(axisEdit ? { domainSteps: steps } : {}), ...(domainScale === undefined ? {} : { domainScale }) };
     const message = stale && camera ? 'Caméra non enregistrée. La sauvegarde a changé dans un autre onglet.' : '';
     if (serializeSceneDocument(next) === serializeSceneDocument(source)) {
       return rebuildDocument(stale ? fallback : previous, { restore: stale, message });
     }
-    return rebuildDocument(next, { edit: { basis, action: reset ? 'Retour aux réglages initiaux' : domainScale !== undefined || axisEdit ? 'Taille du domaine' : 'Changement de grille' }, message });
+    const label = reset ? 'Réglages initiaux' : domainScale !== undefined || axisEdit ? 'Taille du domaine' : 'Grille';
+    return rebuildDocument(next, { edit: {
+      basis, action: reset ? 'Retour aux réglages initiaux' : domainScale !== undefined || axisEdit ? 'Taille du domaine' : 'Changement de grille',
+      // One C84 write, two undo steps: the pending camera, then the grid or domain.
+      history: { label, discrete: true, before: withCamera, cameraFrom: withCamera === source ? undefined : source },
+    }, message });
   };
   const recoverDraft = () => {
     if (!ready || preparingRef.current) return;
@@ -450,7 +632,55 @@ export function useFlameStudio() {
         restore: true, message: 'La sauvegarde a changé dans un autre onglet. Réessayez de réappliquer le brouillon.',
       });
     }
-    return rebuildDocument(basis.recoverableDraft, { edit: { basis, action: 'Rétablissement du brouillon', recover: true } });
+    return rebuildDocument(basis.recoverableDraft, { edit: { basis, action: 'Rétablissement du brouillon', recover: true, history: { label: 'Brouillon', discrete: true } } });
+  };
+  /**
+   * C123: undo and redo are ordinary authored edits of the shown slot: same
+   * revision check, cross-tab conflict and quota draft as any setting. A grid or
+   * domain step goes through the cancellable rebuild. Refused while preparing.
+   */
+  const moveHistory = async (direction: HistoryDirection) => {
+    stopSpectacle();
+    const undo = direction === 'undo';
+    const action = undo ? 'Retour en arrière' : 'Rétablissement';
+    const core = coreRef.current;
+    const available = undo ? settingsHistory.view().canUndo : settingsHistory.view().canRedo;
+    if (!ready || !core || preparingRef.current || paddleRequestRef.current) {
+      if (available) setHistoryNotice(`${action} impossible pendant la préparation de la scène.`);
+      return false;
+    }
+    simplePreviewRef.current?.cancel();
+    if (!flushCameraBefore(action)) return false;
+    const current = documentRef.current;
+    const scene = studioSceneRef.current;
+    const basis = saves.inspect(current.preset, scene);
+    if (!saves.matchesLoaded(basis)) {
+      if (!settingsHistory.size(basis.key)) return false;
+      dropHistory(basis.key, 'Historique d’annulation effacé.');
+      await rebuildDocument(defaultSceneDocument(current.preset, current.tier), {
+        restore: true, message: `${action} annulé. La sauvegarde a changé dans un autre onglet.`,
+      });
+      return false;
+    }
+    if (checkHistory(basis)) return false;
+    const move = settingsHistory.prepare(basis.key, direction, current);
+    if (!move) return false;
+    if (move === 'stale') {
+      dropHistory(basis.key, 'Historique d’annulation effacé : la scène a changé hors de l’historique.');
+      return false;
+    }
+    const target = validateSceneDocument(move.document);
+    if (settingsNeedRebuild(current, target)) {
+      if (!await rebuildDocument(target, { edit: { basis, action, history: false } })) return false;
+    } else {
+      if (editDocument(target, true, action, false) === 'conflict') return false;
+      applySceneDelta(core, current, target);
+      if (!cameraPosesEqual(current.camera, target.camera)) cameraWatchRef.current?.cancel();
+    }
+    settingsHistory.commit(move);
+    setHistoryNotice('');
+    setToolNotice(`${undo ? 'Annulé' : 'Rétabli'} : ${move.step.label}.`);
+    return true;
   };
   const selectPreset = (nextPreset: PresetId) => {
     if (preparingRef.current || (nextPreset === presetId && !studioSceneRef.current)) return;
@@ -487,7 +717,7 @@ export function useFlameStudio() {
     const next = { ...documentRef.current, selectedTool };
     if (equipped) next.paddleEquipped = true;
     else delete next.paddleEquipped;
-    editDocument(next);
+    editDocument(next, true, undefined, false);
   };
   const togglePaddle = () => {
     const pending = paddleRequestRef.current;
@@ -503,6 +733,7 @@ export function useFlameStudio() {
     });
   };
   const selectTool = async (nextTool: ToolId) => {
+    stopSpectacle();
     const keepBlade = nextTool === 'eau' || nextTool === 'souffle' || ((tool === 'eau' || tool === 'souffle') && nextTool === 'none');
     if (paddleActive && !keepBlade && !await changePaddle(false)) return;
     coreRef.current?.setToolInput(null);
@@ -515,6 +746,7 @@ export function useFlameStudio() {
     if (entry) setToolNotice(nextTool === 'none' ? 'Aucun outil actif.' : `Outil ${entry.label} sélectionné.`);
   };
   const toggleGrimoire = async () => {
+    stopSpectacle();
     if (firstPerson || (paddleActive && !await changePaddle(false))) return;
     coreRef.current?.setToolInput(null);
     const next = !grimoireOpen;
@@ -526,6 +758,13 @@ export function useFlameStudio() {
   };
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
+      // C123: modified keys, independent of the one-key shortcut preference.
+      const move = studioHistoryShortcut(event);
+      if (move) {
+        event.preventDefault();
+        void moveHistory(move);
+        return;
+      }
       if (!shortcutsEnabled || !acceptsStudioShortcut(event)) return;
       if (ready && !event.shiftKey && event.key.toLowerCase() === 'h') {
         event.preventDefault();
@@ -534,7 +773,7 @@ export function useFlameStudio() {
         return;
       }
       if (cinema && event.key === '?') return;
-      if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return; }
+      if (event.key === '?') { event.preventDefault(); openHelp(); return; }
       if (!ready || event.shiftKey) return;
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
       if (event.key.toLowerCase() === 'g' && !firstPerson) { event.preventDefault(); void toggleGrimoire(); return; }
@@ -553,35 +792,38 @@ export function useFlameStudio() {
     if (!ready || !window.confirm('Réinitialiser le studio et supprimer les sauvegardes locales ?')) return;
     if (await rebuildDocument(createSceneDocument(), { retainDecor: false, paddle: false })) {
       showSaveFeedback();
+      settingsHistory.clear();
+      setHistoryNotice('');
       setNotice(saves.clear() ? 'Studio réinitialisé. Sauvegardes locales supprimées.' : 'Suppression des sauvegardes locales impossible.');
     }
   };
   function saveToolSettings(patch: Pick<SceneDocument, 'toolRadii' | 'carriedPilot' | 'paddleSettings' | 'shortcutsEnabled'>) {
     if (!ready || preparingRef.current) return;
     const next = validateSceneDocument({ ...documentRef.current, ...patch });
-    editDocument(next);
+    const [name] = Object.keys(patch);
+    editDocument(next, true, undefined, name === 'shortcutsEnabled' ? { label: 'Raccourcis', discrete: true } : name === 'carriedPilot' ? { label: 'Veilleuse', discrete: true }
+      : name === 'paddleSettings' ? false : { label: 'Rayon d’action', group: 'toolRadii', discrete: true });
     if (patch.toolRadii && coreRef.current?.toolRadiusScales) coreRef.current.toolRadiusScales = { ...next.toolRadii };
   }
-  const changeWind = (wind: [number, number, number], gust?: WindGust) => {
+  const changeWind = (wind: [number, number, number], gust?: WindGust, windOrientation?: WindOrientation) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
+    stopSpectacle();
     const patch = { flow: { wind } };
     core.applyOverrides(patch);
     core.setGust?.(gust);
-    const next = sceneWithSimplePatch(documentRef.current, patch);
-    if (gust) next.gust = gust;
-    else delete next.gust;
-    editDocument(next);
+    editDocument(sceneWithWind(documentRef.current, wind, gust, windOrientation), true, undefined, { label: 'Vent', group: 'wind' });
   };
   const changeParameter = (descriptor: ParameterDescriptor, value: number) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
+    stopSpectacle();
     const bounded = applyParameter(core, descriptor, value);
-    editDocument(sceneWithParameter(documentRef.current, descriptor, bounded));
+    editDocument(sceneWithParameter(documentRef.current, descriptor, bounded), true, undefined, { label: descriptor.label, group: `${descriptor.section}.${descriptor.key}` });
   };
   const resetParameter = (descriptor: ParameterDescriptor) => {
     const core = coreRef.current;
-    if (core && ready && !preparingRef.current) editDocument(resetSceneParameter(core, documentRef.current, descriptor));
+    if (core && ready && !preparingRef.current) editDocument(resetSceneParameter(core, documentRef.current, descriptor), true, undefined, { label: descriptor.label, discrete: true });
   };
   const changeSimpleControl = (id: SimpleControlId, value: number) => {
     const core = coreRef.current;
@@ -589,7 +831,8 @@ export function useFlameStudio() {
     const document = documentRef.current;
     const patch = simpleControlPatch(document.preset, id, value);
     if (simplePreviewRef.current?.commit(core, id, value, patch)) {
-      editDocument(sceneWithSimplePatch(document, patch));
+      const label = SIMPLE_CONTROLS.find((control) => control.id === id)?.label ?? 'Réglage';
+      editDocument(sceneWithSimplePatch(document, patch), true, undefined, { label, group: `simple:${id}` });
     }
   };
   const previewSimpleControl = (id: SimpleControlId, value: number) => {
@@ -615,6 +858,7 @@ export function useFlameStudio() {
   const selectProfile = (next: RenderProfileId) => {
     const previous = profileRef.current;
     if (next === previous || (!ready && phase !== 'error')) return;
+    stopSpectacle();
     if (ready && (preparingRef.current || !flushCameraBefore('Changement de profil'))) return;
     const core = hostRef.current?.current;
     if (ready && core?.setRenderProfile && previous !== 'approx' && next !== 'approx') {
@@ -630,8 +874,10 @@ export function useFlameStudio() {
     if (url) history.replaceState(history.state, '', url);
   };
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
-  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, setHelpOpen, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+  return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
+    spectacleAvailable, spectacleCue, toggleSpectacle, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
+    history: historyView, undo: () => { void moveHistory('undo'); }, redo: () => { void moveHistory('redo'); },
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
-    changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
+    windOrientation: sceneDocument.windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry };
 }

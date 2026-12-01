@@ -24,7 +24,8 @@ export function KeyboardHelp({ open, onClose, shortcutsEnabled, onShortcutsChang
         <kbd>Page haut</kbd> et <kbd>Page bas</kbd> règlent la profondeur, <kbd>Q</kbd> et <kbd>E</kbd> l’inclinent.
         <kbd>Maj + flèches</kbd> tourne la caméra et <kbd>Échap</kbd> lâche la palette.</p>}
       <p><kbd>H</kbd> masque ou affiche les panneaux du studio. <kbd>P</kbd> met en pause ou reprend l’animation. <kbd>?</kbd> ouvre cette aide. <kbd>Échap</kbd> ferme un dialogue, les outils supplémentaires ou le lien de partage.</p>
-      <p>Les raccourcis du studio sont inactifs pendant la saisie et dans les dialogues. Les réglages utilisent les flèches de leurs curseurs.</p>
+      <p><kbd>Cmd</kbd> ou <kbd>Ctrl + Z</kbd> annule le dernier réglage de cette recette ; <kbd>Cmd</kbd> ou <kbd>Ctrl + Maj + Z</kbd>, ou <kbd>Ctrl + Y</kbd>, le rétablit. Les boutons ↶ et ↷ font de même. Annuler revient sur les réglages, le vent, la grille, le domaine, les outils et la caméra posée, pas sur la simulation : feu éteint, eau versée et palette déplacée restent. Un glissement, ou une touche maintenue, forme un seul pas ; chaque clic en forme un. Dans un champ de texte, ces touches gardent leur rôle habituel ; elles sont inactives tant que cette aide ou la planche est ouverte.</p>
+      <p>Les raccourcis à une touche sont inactifs pendant la saisie et dans les dialogues. Les réglages utilisent les flèches de leurs curseurs.</p>
       <button type="button" className="reset-button" aria-label="Raccourcis à une touche" aria-pressed={shortcutsEnabled} onClick={() => onShortcutsChange(!shortcutsEnabled)}>{shortcutsEnabled ? 'Désactiver les raccourcis à une touche' : 'Activer les raccourcis à une touche'}</button>
       <p>Tous les effets sont visuels. La visée est annoncée en pourcentage de la scène.</p>
     </div>

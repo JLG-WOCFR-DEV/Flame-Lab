@@ -7,12 +7,17 @@ import { SheetDialog } from './SheetDialog.tsx';
 import { useDesktopCommands } from './useDesktopCommands.ts';
 
 import { useClipRecording } from './useClipRecording.ts';
+import type { HistoryView } from './sceneHistory.ts';
 
-export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause }: {
+import { SpectacleButton, type SpectacleAction } from './SpectacleButton.tsx';
+
+export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset, notice, canRecoverDraft, onRecoverDraft, paused, onTogglePause, history, onUndo, onRedo, spectacle }: {
   ready: boolean; canvasRef: RefObject<HTMLCanvasElement | null>; coreRef: RefObject<FlameEngine | null>;
   snapshotDocument: () => SceneDocument; onReset: () => Promise<void>; notice: string;
   canRecoverDraft: boolean; onRecoverDraft: () => void;
   paused: boolean; onTogglePause: () => void;
+  history: HistoryView; onUndo: () => void; onRedo: () => void;
+  spectacle?: SpectacleAction;
 }) {
   const [message, setMessage] = useState('');
   const [shareUrl, setShareUrl] = useState('');
@@ -116,8 +121,11 @@ export function ActionBar({ ready, canvasRef, coreRef, snapshotDocument, onReset
   const runState = ready ? (paused ? 'Simulation en pause.' : 'Simulation en cours.') : '';
   const statusMessage = [notice, runState, clipBusy && ready ? 'Enregistrement du clip WebM en cours.' : '', message].filter(Boolean).join(' ');
   return <aside className="scene-actions" aria-label="Actions de la scène">
+    <SpectacleButton action={spectacle} disabled={!canCapture} className="action-spectacle surface" />
     <div className="action-bar surface" role="group" aria-label="Lecture et actions de scène">
       <button type="button" disabled={!ready} className="playback-toggle" aria-label={paused ? 'Reprendre l’animation' : 'Mettre en pause'} aria-pressed={paused} aria-keyshortcuts="P" onClick={onTogglePause}><span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>{paused ? 'Lecture' : 'Pause'}</button>
+      <HistoryButton kind="undo" ready={ready} enabled={history.canUndo} label={history.undoLabel} onClick={onUndo} />
+      <HistoryButton kind="redo" ready={ready} enabled={history.canRedo} label={history.redoLabel} onClick={onRedo} />
       <button type="button" disabled={!canExport} onClick={() => { setShareUrl(''); setMessage(''); void onReset(); }}><Icon name="reset" size={16} />Réinitialiser</button>
       <details className="export-menu"><summary>Exporter</summary><div className="export-items surface">
       <button ref={shareTrigger} type="button" disabled={!ready} onClick={() => { void share(); }}><Icon name="share" size={16} />Partager</button>
@@ -149,6 +157,16 @@ function ClipButton({ clip, disabled, onClick }: { clip: ReturnType<typeof useCl
         aria-label={clip.busy ? 'Arrêter le clip' : 'Enregistrer un clip WebM'} aria-pressed={clip.busy}
         title={clip.available ? 'Enregistrer le canevas en WebM' : 'Enregistrement WebM indisponible sur ce navigateur'}
         onClick={onClick}>{clip.busy ? 'Arrêter' : 'Clip'}</button>;
+}
+
+/** C123: aria-disabled keeps the buttons focusable and their label readable. */
+function HistoryButton({ kind, ready, enabled, label, onClick }: { kind: 'undo' | 'redo'; ready: boolean; enabled: boolean; label: string; onClick: () => void }) {
+  const verb = kind === 'undo' ? 'Annuler' : 'Rétablir';
+  const active = ready && enabled;
+  const name = enabled ? `${verb} : ${label}` : `${verb} (aucun réglage)`;
+  return <button type="button" className="history-button" aria-label={name} title={name} aria-disabled={!active}
+    aria-keyshortcuts={kind === 'undo' ? 'Meta+Z Control+Z' : 'Meta+Shift+Z Control+Shift+Z Control+Y'}
+    onClick={() => { if (active) onClick(); }}><Icon name={kind} size={16} /></button>;
 }
 
 function SheetIcon() {

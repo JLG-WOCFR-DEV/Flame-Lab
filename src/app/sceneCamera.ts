@@ -16,6 +16,17 @@ export function cameraPosesEqual(a: CameraPose, b: CameraPose): boolean {
     && a.target.every((v, i) => close(v, b.target[i]));
 }
 
+/**
+ * C123: drop the damping inertia of an orbit before imposing a pose, so an
+ * undone camera move does not keep drifting for the next frames.
+ */
+export function stopCameraInertia(controls?: { enableDamping?: boolean; update?: () => unknown }) {
+  if (!controls?.enableDamping || !controls.update) return;
+  controls.enableDamping = false;
+  try { controls.update(); }
+  finally { controls.enableDamping = true; }
+}
+
 /** Orbit end + damping settle. No metrics/frame subscription or GPU reads. */
 export function watchSceneCamera(core: CameraSource, commit: (pose: CameraPose) => void, canvas?: HTMLCanvasElement) {
   let timer: ReturnType<typeof setTimeout> | undefined;

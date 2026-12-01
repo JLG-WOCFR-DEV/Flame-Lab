@@ -10,11 +10,23 @@ import { AUTOSAVE_KEY, createSceneDocument, createShareUrl, serializeSceneDocume
 import { readStudioScene, sceneWithParameter } from '../src/app/sceneState.ts';
 import { cameraPosesEqual } from '../src/app/sceneCamera.ts';
 import { applyParameter, PARAMETERS } from '../src/app/parameters.ts';
-import { createSceneSaves } from '../src/app/sceneSaves.ts';
+import * as savesModule from '../src/app/sceneSaves.ts';
+import { createSceneHistory, settingsNeedRebuild } from '../src/app/sceneHistory.ts';
+
+const { createSceneSaves } = savesModule;
+// C122 wind presets (sceneWithWind is called by changeWind); absent before the C122 merge.
+const windPresets = await import('../src/app/windPresets.ts').catch(() => ({}));
+import { applySceneDelta } from '../src/app/sceneState.ts';
+import { sceneWithSimplePatch, SIMPLE_CONTROLS } from '../src/app/simpleControls.ts';
+import * as shortcutsModule from '../src/app/keyboardShortcuts.ts';
+
+const { studioHistoryShortcut } = shortcutsModule;
 import { studioSceneUrl } from '../src/app/scenes/catalogue.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
 import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
 import { getPreset, presetSupportsPaddle } from '../src/core/presets.ts';
+import { spectacleScore, startStudioSpectacle } from '../src/app/studioSpectacle.ts';
+import { WetFuel, STEAM_LIFETIME } from '../src/core/sim/emitters.ts';
 
 const deferred = () => {
   let resolve;
@@ -137,6 +149,10 @@ const context = {
   validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
   serializeSceneDocument: (document) => serializeSceneDocument(structuredClone(document)),
   setSaveNotice() {},
+  // C123: the real history, keyed like the save slots.
+  // Every sceneSaves export (sceneSlotKey, slotRevision…) is available to the hook callbacks.
+  ...savesModule, ...windPresets, ...shortcutsModule, settingsHistory: createSceneHistory(), settingsNeedRebuild, applySceneDelta, studioHistoryShortcut,
+  setHistoryNotice(value) { context.historyNotice = value; },
   createStudioEngine: async (options) => {
     assert.equal(options.tier, context.documentRef.current.tier);
     if (!instances.length) assert.equal(options.tier, 'S', 'choose the startup tier before GPU creation');
@@ -156,9 +172,10 @@ const context = {
   },
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
   simplePreviewRef: { current: null },
+  stopSpectacle() {},
   saves: {
-    inspect: () => ({ document: null }), matchesLoaded: () => true, accept() {},
-    save: () => ({ status: 'saved', view: { message: '' } }),
+    inspect: () => ({ key: 'stub', slot: { saved: null, message: '' }, document: null }), matchesLoaded: () => true, accept() {},
+    save: () => ({ status: 'saved', view: { key: 'stub', slot: { saved: null, message: '' }, message: '' } }),
   },
   initialSlotRef: { current: undefined }, setCanRecoverDraft() {},
   paddleActive: false, paddleRequestRef: { current: null },
@@ -188,7 +205,7 @@ const context = {
 };
 context.rebuildDocument = (...args) => invoke(callbacks.get('rebuildDocument'), ...args);
 context.retry = () => invoke(callbacks.get('retry'));
-for (const name of ['defaultSceneDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'selectPreset']) context[name] = (...args) => invoke(callbacks.get(name), ...args);
+for (const name of ['defaultSceneDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'selectPreset', 'dropHistory', 'recordHistory', 'checkHistory']) context[name] = (...args) => invoke(callbacks.get(name), ...args);
 context.defaultSceneDocument = (...args) => structuredClone(invoke(callbacks.get('defaultSceneDocument'), ...args));
 let cleanup = invoke(effect);
 await tick();
@@ -213,7 +230,7 @@ for (const args of [['bois', 'S'], ['torche', 'S'], ['torche', 'S', true]]) {
   events.length = 0;
   const rebuild = invoke(callbacks.get('rebuild'), ...args);
   assert.deepEqual(context.preparationTarget, { preset: args[0], sceneId: args[0] === 'bois' ? 'piece' : null });
-  assert.equal(await rebuild, true);
+  assert.equal(await rebuild, true, String(context.error));
   assert.equal(studioCore.isRunning, true, 'quality, recipe and recipe reset restart rendering');
   assert.equal(studioCore.isPaused, true, 'quality, recipe and recipe reset preserve simulation pause');
   assert.equal(context.paused, true);
@@ -323,12 +340,18 @@ async function withStudioTabs(run) {
     const core = {
       presetId: 'bois', gridTier: 'S', paddle: null,
       configurePaddle: studioCore.configurePaddle, setPreset: studioCore.setPreset,
-      setTier: studioCore.setTier, setCameraPose() {}, applyOverrides() {}, setToolInput() {}, setRenderParams() {},
+      setTier: studioCore.setTier, setCameraPose() {}, applyOverrides({ flow }) { if (flow) this.setFlow(flow); },
+      setToolInput() {}, setRenderParams() {}, setCombustion() {},
+      flow: { wind: [0, 0, 0] },
+      setFlow({ wind }) { if (wind) this.flow.wind = [...wind]; },
+      setGust(gust) { this.gust = gust; },
+      setSimulationPlayback(playback) { this.playback = playback; },
+      isPaused: false, setPaused(paused) { this.isPaused = paused; },
       warmup: async () => {}, start() {}, stop() {}, dispose() { this.paddle?.dispose(); },
     };
     const host = createCoreHost(async () => core, () => {}, (error) => { throw error; });
     await tick();
-    const instance = { core, host, refuseCabin: false };
+    const instance = { core, host, refuseCabin: false, clock: 0 };
     const storage = {
       getItem: (key) => records.get(key) ?? null,
       setItem(key, newValue) {
@@ -346,16 +369,22 @@ async function withStudioTabs(run) {
     const window = new EventTarget();
     const tab = {
       ...context,
-      saves, window,
+      saves, window, settingsHistory: createSceneHistory({ now: () => instance.clock }),
+      setHistoryNotice(notice) { instance.historyNotice = notice; },
+      setToolNotice(notice) { instance.toolNotice = notice; },
       profileRef: { current: 'balanced' }, setProfile() {}, saveStudioProfile: () => null,
       setAttempt(update) { tab.attempt = update(tab.attempt); }, setError(failure) { if (failure) assert.fail(failure); },
-      applyParameter, sceneWithParameter, queueMicrotask, cameraPosesEqual,
+      applyParameter, sceneWithParameter, queueMicrotask, cameraPosesEqual, sceneWithSimplePatch, SIMPLE_CONTROLS,
       documentRef: { current: createSceneDocument('bois', 'S') },
       studioSceneRef: { current: null },
       coreRef: { current: core }, hostRef: { current: host },
       decorRef: { current: { clear() {}, dispose() {}, async load() { return true; } } },
       cameraWatchRef: { current: null }, simplePreviewRef: { current: null },
       preparingRef: { current: false }, decorReadyRef: { current: true }, paddleRequestRef: { current: null },
+      spectacleRef: { current: null }, startStudioSpectacle,
+      setSpectacleCue(cue) { instance.cue = cue; },
+      stopSpectacle() { tab.spectacleRef.current?.stop(); },
+      pausedRef: { current: false }, setPaused() {},
       location: new URL('http://localhost/'), presetId: 'bois', tier: 'S',
       studioSceneUrl, createShareUrl,
       setPhase(phase) { tab.phase = phase; tab.ready = phase === 'ready'; },
@@ -369,10 +398,11 @@ async function withStudioTabs(run) {
     };
     const call = (name, ...args) => {
       const init = callbacks.get(name);
-      const node = name === 'editCamera' ? init.arguments[0] : init;
+      const node = init.callee?.name === 'useEffectEvent' ? init.arguments[0] : init;
       return runInNewContext(`(${code.slice(node.start, node.end)})`, tab)(...args);
     };
-    const names = ['commitDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'rebuildDocument', 'retry'];
+    const names = ['commitDocument', 'showSaveFeedback', 'documentWithCamera', 'editDocument', 'flushCameraBefore', 'rebuildDocument', 'retry',
+      'dropHistory', 'recordHistory', 'checkHistory', 'noteForeignSave', 'moveHistory'];
     for (const name of names) tab[name] = (...args) => call(name, ...args);
     tab.defaultSceneDocument = (...args) => structuredClone(call('defaultSceneDocument', ...args));
     const subscription = hook.body.body.map((node) => node.expression)
@@ -405,6 +435,35 @@ async function withStudioTabs(run) {
       expose: (exposure) => call('changeParameter', PARAMETERS.find((item) => item.section === 'render' && item.key === 'exposure'), exposure),
       palette: async (enabled = true) => { assert.equal(await call('changePaddle', enabled), true); ready(); },
       exposure: () => tab.documentRef.current.render.exposure,
+      // C123: run the hook's real gesture listener on this tab's window.
+      gestures() {
+        const effect = hook.body.body.map((node) => node.expression)
+          .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('pointerup'));
+        tab.document ??= Object.assign(new EventTarget(), { visibilityState: 'visible' });
+        return runInNewContext(`(${code.slice(effect.arguments[0].start, effect.arguments[0].end)})`, tab)();
+      },
+      fire(type, init = {}, target = null) {
+        const event = Object.assign(new Event(type), init);
+        if (target) Object.defineProperty(event, 'target', { value: target });
+        tab.window.dispatchEvent(event);
+      },
+      // C123: one authored edit per task, well apart unless `grouped`.
+      // C123: one authored edit per gesture (a click or a pointer press), unless `grouped` (one drag).
+      async edit(run, grouped = false) { await tick(); instance.clock += grouped ? 16 : 5000; if (!grouped) tab.settingsHistory.endGesture?.(); run(); },
+      wind: (wind, gust, orientation) => call('changeWind', wind, gust, orientation),
+      // A button click 50 ms after the previous one: the click ends the gesture.
+      async click(run) { await tick(); instance.clock += 50; tab.settingsHistory.endGesture?.(); run(); },
+      buoyancy: (value) => call('changeParameter', PARAMETERS.find((item) => item.section === 'flow' && item.key === 'buoyancy'), value),
+      undo: async () => { const done = await call('moveHistory', 'undo'); ready(); return done; },
+      redo: async () => { const done = await call('moveHistory', 'redo'); ready(); return done; },
+      history: () => tab.settingsHistory.view(),
+      spectacle() {
+        tab.preset = getPreset(tab.presetId);
+        tab.score = spectacleScore(tab.presetId, tab.paddleActive);
+        call('toggleSpectacle');
+      },
+      pause: () => call('togglePause'),
+      step: () => !core.isPaused && core.playback?.sample(1 / 60),
     });
     ready();
     tabs.push(instance);
@@ -679,6 +738,380 @@ for (const profile of ['fluid', 'approx']) {
   }));
 }
 
+await test('C123 : annuler et rétablir sont des écritures révisionnées comme les autres réglages', () => withStudioTabs(async ({
+  a, records, writes, cabinKey,
+}) => {
+  await a.select();
+  const original = structuredClone(a.tab.documentRef.current);
+  const applied = [];
+  a.core.applyOverrides = (patch) => applied.push(structuredClone(patch));
+  await a.edit(() => a.expose(2.5));
+  await a.edit(() => a.wind([2, 0, 0]));
+  for (let i = 1; i <= 20; i++) await a.edit(() => a.wind([2, 0, i / 10]), true);
+  await a.edit(() => a.buoyancy(3));
+  assert.equal(writes.length, 23, 'every edit is saved');
+  assert.deepEqual(a.history(), { canUndo: true, canRedo: false, undoLabel: 'Élévation', redoLabel: '' });
+  applied.length = 0;
+  assert.equal(await a.undo(), true);
+  assert.equal(a.tab.documentRef.current.flow.buoyancy, original.flow.buoyancy);
+  assert.equal(a.toolNotice, 'Annulé : Élévation.');
+  assert.ok(applied.some((patch) => patch.flow && 'buoyancy' in patch.flow), 'the core receives the restored value');
+  assert.equal(a.history().undoLabel, 'Vent');
+  assert.equal(await a.undo(), true, 'a whole arrow drag is one step');
+  assert.equal(a.tab.documentRef.current.flow.wind, undefined);
+  assert.equal(await a.undo(), true);
+  assert.deepEqual(a.tab.documentRef.current, original);
+  assert.equal(a.history().canUndo, false);
+  assert.equal(await a.undo(), false);
+  assert.equal(await a.redo(), true);
+  assert.equal(a.exposure(), 2.5);
+  const stored = JSON.parse(records.get(cabinKey));
+  assert.equal(stored.document.render.exposure, 2.5);
+  assert.equal(stored.document.flow.wind, undefined);
+  assert.equal(writes.length, 27, 'one revisioned write per undo or redo');
+  assert.deepEqual(a.history(), { canUndo: true, canRedo: true, undoLabel: 'Luminosité', redoLabel: 'Vent' });
+  await a.edit(() => a.expose(3));
+  assert.equal(a.history().canRedo, false);
+}));
+
+await test('C123 : une sauvegarde plus récente d’un autre onglet invalide l’historique sans écraser sa version', () => withStudioTabs(async ({
+  a, b, flushStorageEvents, savedExposure, writes,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  await a.edit(() => a.expose(3));
+  await b.select();
+  await b.edit(() => b.expose(4.5));
+  // Storage event not yet delivered: the undo itself detects the newer revision.
+  assert.equal(await a.undo(), false);
+  assert.equal(savedExposure(), 4.5);
+  assert.equal(a.exposure(), 4.5, 'A reloads the newer version');
+  assert.equal(a.history().canUndo, false);
+  assert.match(a.historyNotice, /Historique d’annulation effacé/);
+  assert.match(a.notice, /Retour en arrière annulé\. La sauvegarde a changé dans un autre onglet/);
+  await a.edit(() => a.expose(5));
+  await b.select('bois');
+  await b.select();
+  const count = writes.length;
+  await b.edit(() => b.expose(6));
+  flushStorageEvents();
+  assert.equal(a.history().canUndo, false, 'the storage event invalidates at once');
+  assert.match(a.historyNotice, /enregistrée dans un autre onglet/);
+  assert.equal(await a.undo(), false);
+  assert.equal(savedExposure(), 6);
+  assert.equal(writes.length, count + 1, 'no write from the refused undo');
+  // Another slot saved elsewhere leaves this history alone.
+  await a.select('bois');
+  await a.select();
+  assert.equal(a.exposure(), 6);
+  await a.edit(() => a.expose(5.5));
+  await b.select('torche');
+  await b.edit(() => b.expose(1));
+  flushStorageEvents();
+  assert.equal(a.history().canUndo, true);
+  assert.equal(await a.undo(), true);
+  assert.equal(savedExposure(), 6);
+}));
+
+await test('C123 : annuler la grille passe par la reconstruction, refusé pendant une préparation', () => withStudioTabs(async ({
+  a, b, cabinKey, records, flushStorageEvents,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  await tick();
+  {
+    const warmup = deferred();
+    a.core.warmup = () => warmup.promise;
+    const changing = a.grid('M');
+    assert.equal(await a.tab.moveHistory('undo'), false, 'refused while the grid rebuilds');
+    assert.match(a.historyNotice, /impossible pendant la préparation/);
+    warmup.resolve();
+    assert.equal(await changing, true);
+    a.core.warmup = async () => {};
+  }
+  assert.equal(a.tab.tier, 'M');
+  assert.equal(a.history().undoLabel, 'Grille');
+  assert.equal(await a.undo(), true);
+  assert.equal(a.tab.tier, 'S');
+  assert.equal(a.core.gridTier, 'S');
+  assert.equal(JSON.parse(records.get(cabinKey)).document.tier, 'S');
+  assert.equal(a.exposure(), 2.5, 'the grid step leaves the exposure');
+  assert.equal(await a.redo(), true);
+  assert.equal(a.tab.tier, 'M');
+  // A newer revision arriving during the undo rebuild cancels it entirely.
+  await b.select();
+  const warmup = deferred();
+  a.core.warmup = () => warmup.promise;
+  const undoing = a.undo();
+  b.expose(4.5);
+  flushStorageEvents();
+  warmup.resolve();
+  assert.equal(await undoing, false);
+  const stored = JSON.parse(records.get(cabinKey)).document;
+  assert.equal(stored.render.exposure, 4.5);
+  assert.equal(stored.tier, 'M', 'never half applied');
+  assert.equal(a.exposure(), 4.5);
+  assert.equal(a.tab.tier, 'M');
+  assert.equal(a.history().canUndo, false);
+}));
+
+await test('C123 : une annulation refusée par le quota reste dans l’onglet comme brouillon', () => withStudioTabs(async ({
+  a, savedExposure,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  await a.edit(() => a.expose(3.5));
+  a.refuseCabin = true;
+  assert.equal(await a.undo(), true);
+  assert.equal(a.exposure(), 2.5);
+  assert.equal(savedExposure(), 3.5);
+  assert.match(a.notice, /gardés pour cet onglet/);
+  a.refuseCabin = false;
+  assert.equal(await a.redo(), true);
+  assert.equal(savedExposure(), 3.5);
+  assert.equal(a.exposure(), 3.5);
+}));
+
+await test('C123 : les historiques de deux recettes ne se mélangent pas ; la caméra posée est un pas', () => withStudioTabs(async ({ a }) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  await a.select('bois');
+  assert.equal(a.history().canUndo, false, 'Bois starts with its own empty history');
+  await a.edit(() => a.expose(1.5));
+  const poses = [];
+  a.core.setCameraPose = (pose) => poses.push(pose);
+  const fov = a.tab.documentRef.current.camera.fov;
+  await a.edit(() => a.camera({ ...a.tab.documentRef.current.camera, fov: fov + 3 }));
+  assert.equal(a.tab.documentRef.current.camera.fov, fov + 3);
+  assert.equal(a.history().undoLabel, 'Caméra');
+  assert.equal(await a.undo(), true);
+  assert.equal(a.tab.documentRef.current.camera.fov, fov);
+  assert.equal(poses.at(-1).fov, a.tab.documentRef.current.camera.fov);
+  assert.equal(await a.undo(), true);
+  assert.equal(a.history().canUndo, false);
+  await a.select();
+  assert.equal(a.exposure(), 2.5);
+  assert.equal(a.history().undoLabel, 'Luminosité');
+  assert.equal(await a.undo(), true);
+  assert.notEqual(a.exposure(), 2.5);
+}));
+
+for (const delivered of [true, false]) {
+  await test(`C123 relecture n°1 : une pile ancienne n’écrase pas Cabane réenregistrée par B (événements ${delivered ? 'livrés' : 'non livrés'})`, () => withStudioTabs(async ({
+    a, b, flushStorageEvents, savedExposure, writes, records, cabinKey,
+  }) => {
+    await a.select();
+    await a.edit(() => a.expose(2.5));
+    await a.palette();
+    assert.equal(a.tab.presetId, 'brasier');
+    await b.select();
+    await b.edit(() => b.expose(4.5));
+    await b.edit(() => b.expose(2.5));
+    if (delivered) {
+      flushStorageEvents();
+      assert.match(a.historyNotice ?? '', /Historique d’annulation effacé/, 'the inactive Cabane pile is dropped on the event');
+    }
+    const record = records.get(cabinKey);
+    await a.select();
+    assert.equal(a.exposure(), 2.5);
+    assert.equal(a.history().canUndo, false, 'dropped before accepting B’s revision, though the values match');
+    const count = writes.length;
+    assert.equal(await a.undo(), false);
+    assert.equal(savedExposure(), 2.5);
+    assert.equal(records.get(cabinKey), record, 'B’s revision is untouched');
+    assert.equal(writes.length, count);
+  }));
+}
+
+await test('C123 relecture n°4 : rafale à variations nulles, Annuler → Rétablir → Annuler garde l’historique', () => withStudioTabs(async ({ a }) => {
+  await a.select();
+  const gust = { frequency: 12, peak: [2, 0, 0], spread: 0, variation: 0, durationVariation: 0, gapVariation: 0 };
+  await a.edit(() => a.wind([1, 0, 0], gust));
+  assert.deepEqual(a.tab.documentRef.current.gust, { frequency: 12, peak: [2, 0, 0] }, 'the shown document is the saved canonical one');
+  assert.equal(await a.undo(), true);
+  assert.equal(await a.redo(), true);
+  assert.equal(await a.undo(), true, 'the third command still finds its step');
+  assert.deepEqual(a.history(), { canUndo: false, canRedo: true, undoLabel: '', redoLabel: 'Vent' });
+  assert.equal(a.tab.documentRef.current.gust, undefined);
+}));
+
+await test('C123 relecture n°5 : caméra en attente et grille, une écriture et deux pas', () => withStudioTabs(async ({ a, writes, records, cabinKey }) => {
+  await a.select();
+  const fov = a.tab.documentRef.current.camera.fov;
+  a.queueCamera({ ...a.tab.documentRef.current.camera, fov: 39 });
+  const count = writes.length;
+  assert.equal(await a.grid('M'), true);
+  assert.equal(writes.length, count + 1, 'still one C84 write');
+  assert.equal(JSON.parse(records.get(cabinKey)).document.camera.fov, 39);
+  assert.equal(a.history().undoLabel, 'Grille');
+  assert.equal(await a.undo(), true);
+  assert.equal(a.tab.tier, 'S');
+  assert.equal(a.tab.documentRef.current.camera.fov, 39, 'undoing the grid keeps the camera');
+  assert.equal(a.history().undoLabel, 'Caméra');
+  assert.equal(await a.undo(), true);
+  assert.equal(a.tab.documentRef.current.camera.fov, fov);
+  assert.equal(JSON.parse(records.get(cabinKey)).document.camera.fov, fov);
+}));
+
+await test('C123 relecture n°6 : deux révisions pendant l’annulation de grille, A affiche la dernière', () => withStudioTabs(async ({
+  a, b, flushStorageEvents, savedExposure,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  assert.equal(await a.grid('M'), true);
+  await b.select();
+  const gates = [deferred(), deferred()];
+  let warmups = 0;
+  a.core.warmup = () => (gates[warmups++]?.promise ?? Promise.resolve());
+  const undoing = a.undo();
+  for (let i = 0; i < 50 && warmups < 1; i++) await tick();
+  b.expose(3.5);
+  flushStorageEvents();
+  gates[0].resolve();
+  for (let i = 0; i < 50 && warmups < 2; i++) await tick();
+  assert.equal(warmups, 2, 'the conflict prepares B’s revision');
+  b.expose(4.5);
+  flushStorageEvents();
+  gates[1].resolve();
+  assert.equal(await undoing, false);
+  assert.equal(savedExposure(), 4.5);
+  assert.equal(a.exposure(), 4.5, 'A shows what storage holds');
+  assert.equal(a.tab.tier, 'M');
+  // The accepted revision is the latest: A’s next edit is not refused as a conflict.
+  await a.edit(() => a.expose(5));
+  assert.equal(savedExposure(), 5);
+}));
+
+await test('C123 relecture n°8 : deux clics de vent à 50 ms forment deux pas', () => withStudioTabs(async ({ a }) => {
+  await a.select();
+  const original = a.tab.documentRef.current;
+  await a.click(() => a.wind([0.3, 0, 0]));
+  const first = a.tab.documentRef.current;
+  await a.click(() => a.wind([2, 0, 0]));
+  assert.equal(await a.undo(), true);
+  assert.deepEqual(a.tab.documentRef.current, first, 'one undo returns to the first click');
+  assert.equal(await a.undo(), true);
+  assert.deepEqual(a.tab.documentRef.current, original);
+}));
+
+await test('C122 × C123 : Tempête puis un Annuler restaure fond, rafales et orientation à l’octet près ; Brise puis Tempête = deux pas', () => withStudioTabs(async ({
+  a, records, cabinKey,
+}) => {
+  assert.ok(windPresets.windPresetPatch, 'C122 is merged');
+  await a.select();
+  const presets = Object.fromEntries(windPresets.windPresetsFor(getPreset('cabane')).map(({ label, ...values }) => [label, values]));
+  // A custom wind first: steady wind, gust and an explicit orientation.
+  const custom = { frequency: 20, peak: [0, 0.4, 1.2], spread: 10, variation: 15, durationVariation: 5, gapVariation: 0 };
+  await a.click(() => a.wind([0, 0.2, 0.6], custom, { bearing: 90, elevation: 18 }));
+  const before = serializeSceneDocument(a.tab.documentRef.current);
+  const stored = records.get(cabinKey);
+  const press = (label, orientation) => {
+    const { wind, gust } = windPresets.windPresetPatch(presets[label], [1, 0, 0], true);
+    a.wind(wind, gust, orientation);
+  };
+  await a.click(() => press('Tempête', { bearing: 0, elevation: 0 }));
+  assert.notEqual(serializeSceneDocument(a.tab.documentRef.current), before);
+  assert.equal(await a.undo(), true);
+  assert.equal(serializeSceneDocument(a.tab.documentRef.current), before, 'steady wind, gust and orientation, byte for byte');
+  assert.equal(JSON.stringify(JSON.parse(records.get(cabinKey)).document), JSON.stringify(JSON.parse(stored).document));
+  await a.click(() => press('Brise', { bearing: 0, elevation: 0 }));
+  const breeze = serializeSceneDocument(a.tab.documentRef.current);
+  await a.click(() => press('Tempête', { bearing: 0, elevation: 0 }));
+  assert.equal(await a.undo(), true);
+  assert.equal(serializeSceneDocument(a.tab.documentRef.current), breeze, 'Brise then Tempête close together are two steps');
+  assert.equal(await a.undo(), true);
+  assert.equal(serializeSceneDocument(a.tab.documentRef.current), before);
+}));
+
+await test('C123 contrôle n°1 : cinq révisions pendant l’annulation de grille, aucune écriture sur une base dépassée', () => withStudioTabs(async ({
+  a, b, flushStorageEvents, savedExposure, writes,
+}) => {
+  await a.select();
+  await a.edit(() => a.expose(2.5));
+  assert.equal(await a.grid('M'), true);
+  await b.select();
+  const gates = Array.from({ length: 5 }, deferred);
+  let warmups = 0;
+  a.core.warmup = () => (gates[warmups++]?.promise ?? Promise.resolve());
+  const undoing = a.undo();
+  // B saves 3, 4, 5, 6 then 7, once during each warmup of A.
+  for (const [index, exposure] of [3, 4, 5, 6, 7].entries()) {
+    for (let i = 0; i < 50 && warmups < index + 1; i++) await tick();
+    assert.equal(warmups, index + 1, `warmup ${index + 1}`);
+    b.expose(exposure);
+    flushStorageEvents();
+    gates[index].resolve();
+  }
+  assert.equal(await undoing, false);
+  assert.equal(savedExposure(), 7);
+  const view = a.tab.saves.inspect('cabane', null);
+  assert.equal(a.exposure(), 6, 'A shows the document it prepared last');
+  assert.equal(a.tab.saves.matchesLoaded(view), false);
+  // An empty slot matches only when no revision at all is marked loaded:
+  // revision 6, older than storage, must not count as A’s loaded revision.
+  assert.equal(a.tab.saves.matchesLoaded({ key: view.key, slot: { saved: null, message: '' } }), true,
+    'no revision older than storage is marked loaded');
+  assert.match(a.notice, /rechargée au prochain réglage/);
+  const count = writes.length;
+  a.expose(8);
+  await tick();
+  a.ready();
+  assert.equal(savedExposure(), 7, 'never written over 7 from a base of 6');
+  assert.equal(writes.length, count);
+  assert.equal(a.exposure(), 7, 'the edit meets the conflict and reloads 7');
+  a.expose(8);
+  assert.equal(savedExposure(), 8, 'then edits save normally');
+}));
+
+await test('C123 contrôle n°8 : un pointeur étranger ne coupe pas le geste en cours', () => withStudioTabs(async ({ a }) => {
+  await a.select();
+  const detach = a.gestures();
+  const setting = { closest: (selector) => (selector === 'canvas' ? null : {}) };
+  const scene = { closest: (selector) => (selector === 'canvas' ? {} : null) };
+  const original = a.tab.documentRef.current;
+  try {
+    // Arrow held on the wind force slider; a touch tapped on the scene meanwhile.
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([1, 0, 0]);
+    a.fire('keydown', { key: 'ArrowRight', repeat: true }, setting); a.wind([1.1, 0, 0]);
+    a.fire('pointerdown', { pointerId: 7 }, scene); a.fire('pointerup', { pointerId: 7 }, scene); a.fire('click', {}, scene);
+    a.fire('keydown', { key: 'ArrowRight', repeat: true }, setting); a.wind([1.2, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, original, 'the held arrow is one step');
+    // A drag on the arrow; a second finger pressed and released elsewhere.
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.wind([2, 0, 0]);
+    a.fire('pointerdown', { pointerId: 2 }, scene); a.fire('pointerup', { pointerId: 2 }, scene); a.wind([2.1, 0, 0]);
+    a.fire('pointerup', { pointerId: 1 }, setting); a.fire('click', {}, setting);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, original, 'the drag is one step');
+    // A click on another setting (a preset) after the arrow keys is a new step.
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([3, 0, 0]);
+    const keyed = a.tab.documentRef.current;
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.fire('pointerup', { pointerId: 1 }, setting); a.fire('click', {}, setting); a.wind([4, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, keyed);
+    // A drag interrupted by the window losing focus (its release never arrives) is closed there.
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.wind([5, 0, 0]);
+    const dragged = a.tab.documentRef.current;
+    a.tab.window.dispatchEvent(new Event('blur'));
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([6, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, dragged, 'the key press after the blur is its own step');
+    // Likewise when the tab is hidden, or the pointer capture is lost.
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.wind([7, 0, 0]);
+    const hiddenAt = a.tab.documentRef.current;
+    a.tab.document.visibilityState = 'hidden'; a.tab.document.dispatchEvent(new Event('visibilitychange')); a.tab.document.visibilityState = 'visible';
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([8, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, hiddenAt);
+    a.fire('pointerdown', { pointerId: 1 }, setting); a.wind([9, 0, 0]);
+    const captured = a.tab.documentRef.current;
+    a.fire('lostpointercapture', { pointerId: 1 }, setting);
+    a.fire('keydown', { key: 'ArrowRight', repeat: false }, setting); a.wind([10, 0, 0]);
+    assert.equal(await a.undo(), true);
+    assert.deepEqual(a.tab.documentRef.current, captured);
+  } finally { detach(); }
+}));
+
 // Exercise the global keyboard handler with the same eligibility gate as the other shortcuts.
 const keyboardEffect = hook.body.body.map((node) => node.expression)
     .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('const shortcut =')).arguments[0];
@@ -787,3 +1220,123 @@ assert.doesNotMatch(notice(false, false), /Simulation en/);
 assert.match(notice(false, false), /Photo PNG téléchargée\./);
 await import('./test-app-preparation.mjs');
 console.log('[app:lifecycle] PASS · cancelled creation, StrictMode serialization, single device, running/paused rebuilds, decor, readiness, retry, pause notice, warmup lock, unmount and error cleanup (CPU doubles).');
+
+test('C124 : le spectacle rejoue aux mêmes pas, restaure le vent et ne crée aucune édition', () => withStudioTabs(async ({ a, writes }) => {
+  await a.select('brasier');
+  const wind = [0.3, 0.1, -0.2];
+  const gust = { peak: [1, 0, 0], frequency: 19, spread: 10 };
+  a.wind(wind, gust);
+  const snapshot = () => ({
+    document: serializeSceneDocument(a.tab.documentRef.current), history: a.history(),
+    historySize: a.tab.settingsHistory.size(savesModule.sceneSlotKey(a.tab.documentRef.current.preset, a.tab.studioSceneRef.current)),
+    writes: structuredClone(writes),
+  });
+  const initial = snapshot();
+  const score = spectacleScore('brasier', false);
+  const stepCount = score.duration * 60;
+  const play = () => {
+    a.spectacle();
+    const samples = Array.from({ length: stepCount }, () => {
+      const aim = a.step();
+      return [a.cue, a.core.flow.wind, aim?.tool];
+    });
+    a.step();
+    assert.equal(a.cue, '');
+    assert.deepEqual(a.core.flow.wind, wind);
+    assert.deepEqual(a.core.gust, gust);
+    assert.deepEqual(snapshot(), initial);
+    return samples;
+  };
+  const first = play();
+  assert.deepEqual(play(), first);
+  for (const [index, cue] of score.cues.entries()) {
+    assert.equal(first[cue.at * 60][0], cue.label);
+    assert.equal(first[cue.at * 60][2], cue.aim?.tool);
+    if (index) assert.equal(first[cue.at * 60 - 1][0], score.cues[index - 1].label);
+    a.spectacle();
+    for (let step = 0; step <= cue.at * 60 + 30; step++) a.step();
+    const playback = a.core.playback;
+    a.spectacle();
+    playback.stop();
+    assert.equal(playback.sample(1 / 60), null);
+    assert.equal(a.core.playback, null);
+    assert.equal(a.cue, '');
+    assert.deepEqual(a.core.flow.wind, wind);
+    assert.deepEqual(a.core.gust, gust);
+    assert.deepEqual(snapshot(), initial);
+  }
+  a.spectacle();
+  for (let i = 0; i < 300; i++) a.step();
+  a.pause();
+  for (let i = 0; i < 1000; i++) a.step();
+  assert.equal(a.cue, 'Feu établi');
+  a.pause();
+  a.step();
+  assert.equal(a.cue, 'Brise');
+  const stale = a.core.playback;
+  await a.select('bois');
+  assert.equal(a.cue, '');
+  assert.deepEqual(writes, initial.writes);
+  a.spectacle();
+  stale.stop();
+  assert.equal(a.cue, 'Feu établi', 'un ancien lecteur ne retire pas le nouveau');
+  for (let i = 0; i <= 25 * 60; i++) a.step();
+  assert.equal(a.cue, 'Soufflet');
+  a.spectacle();
+  await a.select('brasier');
+  assert.deepEqual(snapshot(), initial);
+}));
+
+test('C124 : la partition sollicite la vapeur, une braise chaude et la reprise locale', () => {
+  const recipe = getPreset('brasier');
+  const core = { flow: { wind: [0, 0, 0] }, setFlow({ wind }) { this.flow.wind = wind; }, setGust() {}, setSimulationPlayback() {} };
+  const score = spectacleScore('brasier', false);
+  const playback = startStudioSpectacle(core, recipe, score, undefined, () => {}, () => {});
+  const wet = new WetFuel();
+  const dt = 1 / 60;
+  const bed = 8 * 16 + 3;
+  const source = recipe.brushes[0];
+  let peakSteam = 0;
+  for (let i = 0; i < score.duration * 60; i++) {
+    const time = i * dt;
+    const aim = playback.sample(dt);
+    const brushes = playback.tools.updateReused(dt, {
+      tool: aim?.tool ?? 'none', active: aim?.active ?? false, point: aim?.point ?? [0, 0, 0],
+      cameraForward: aim?.cameraForward ?? [0, 0, -1], room: 7, domainHeight: recipe.worldHeight,
+    });
+    wet.apply(source, brushes, recipe.worldHeight, dt, time);
+    if (time >= 25 && time < 26.6) peakSteam = Math.max(peakSteam, wet.steam.filter(puff => time - puff.born < STEAM_LIFETIME).length);
+    if (time === 28) {
+      assert.equal(wet.bed[bed], 0);
+      assert.equal(wet.bed[8 * 16 + 15], 255);
+      assert.ok(wet.heatAt(bed, time) > 0.3);
+    }
+    if (time === 31) assert.equal(wet.bed[bed], 255);
+  }
+  assert.ok(peakSteam > 0);
+  assert.ok(wet.bed.every(value => value === 255));
+});
+
+test('C124 : H et ? interrompent le spectacle comme les boutons Cinéma et Aide', () => withStudioTabs(async ({ a }) => {
+  const { tab } = a;
+  tab.shortcutsEnabled = true;
+  tab.acceptsStudioShortcut = () => true;
+  tab.setCinemaEnabled = (change) => { tab.cinema = change(Boolean(tab.cinema)); };
+  tab.setHelpOpen = (open) => { tab.helpOpen = open; };
+  const command = (node) => runInNewContext(`(${code.slice(node.start, node.end)})`, tab);
+  tab.toggleCinema = command(callbacks.get('toggleCinema').arguments[0]);
+  if (callbacks.has('openHelp')) tab.openHelp = command(callbacks.get('openHelp'));
+  const shortcutEffect = hook.body.body.map((node) => node.expression)
+    .find((node) => node?.callee?.name === 'useEffect' && code.slice(node.start, node.end).includes('const move = studioHistoryShortcut'));
+  const unsubscribe = command(shortcutEffect.arguments[0])();
+  try {
+    for (const [key, state] of [['h', 'cinema'], ['?', 'helpOpen']]) {
+      a.spectacle();
+      a.step();
+      a.fire('keydown', { key });
+      assert.equal(tab[state], true);
+      assert.equal(a.cue, '', key);
+      tab[state] = false;
+    }
+  } finally { unsubscribe(); }
+}));

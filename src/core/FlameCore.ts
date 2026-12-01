@@ -619,16 +619,25 @@ export class FlameCore implements FlameEngine {
    * C127: force the source of the detail noise, or give the choice back to the
    * render profile with null. 'volume' is the kernel of before this lot (rollback,
    * A/B benches); 'lattice' reads the lattices in the profiles that do not.
+   * During an export the planche keeps its march (C79): the change takes effect
+   * when the export ends, completed or cancelled.
    */
   setDetailNoise(source: DetailNoiseSource | null): void {
     if (source !== null && source !== 'volume' && source !== 'lattice') throw new RangeError(`Source du bruit de détail inconnue : ${String(source)}`);
     this.detailNoiseOverride = source;
+    const before = this.volume.detailLattice;
     this.applyDetailNoise();
-    if (!this.disposed && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
+    // Redraw a still scene only when its march really changed: a request for the source already in
+    // force draws nothing (a redraw would move the jitter of a stopped scene), nor does one made
+    // during an export (applied at its end) or after the device was lost.
+    const changed = this.volume.detailLattice !== before;
+    if (changed && !this.disposed && !this.deviceLost && !this.warming && !this.exportRun && (!this.running || this.paused)) this.renderFrame();
   }
 
   /** C127: the profile's choice (Détaillé and Ultra read the lattices), unless one is forced. */
   private applyDetailNoise(): void {
+    // After a device loss nothing is built nor given to the mesh: the choice is kept for the record only.
+    if (this.deviceLost) return;
     // (Guarded: CPU harnesses build a core without the constructor, so without a profile.)
     const spec = RENDER_PROFILES[this.renderProfileId ?? 'balanced'];
     this.volume.setDetailLattice?.(this.detailNoiseOverride ? this.detailNoiseOverride === 'lattice' : spec.detailLattice === 1);

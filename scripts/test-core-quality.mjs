@@ -938,6 +938,31 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   born.renderProfileId = 'balanced'; born.detailNoiseOverride = 'lattice'; assert.equal(applied(born), true);
   // A core built without its constructor and without a lattice-capable volume (CPU harnesses): nothing to apply.
   Object.assign(Object.create(FlameCore.prototype), { preset: getPreset('bois'), volume: {} }).applyDetailNoise();
+  // Review of C127. A still scene is redrawn only when its march really changed: asking for the source already in
+  // force draws nothing (a redraw moves the jitter of a stopped scene).
+  let drawn = 0;
+  const still = (profile, extra = {}) => make(profile, { running: false, renderFrame: () => { drawn += 1; }, ...extra });
+  const stopped = still('ultra');
+  stopped.applyDetailNoise(); const applied0 = sources.length;
+  stopped.setDetailNoise('lattice'); assert.equal(drawn, 0, 'already the lattices: no redraw');
+  stopped.setDetailNoise(null); assert.equal(drawn, 0);
+  stopped.setDetailNoise('volume'); assert.equal(drawn, 1); assert.equal(stopped.detailNoise, 'volume');
+  stopped.setDetailNoise('volume'); assert.equal(drawn, 1, 'a repeat draws nothing');
+  stopped.setDetailNoise(null); assert.equal(drawn, 2); assert.equal(stopped.detailNoise, 'lattice');
+  assert.ok(sources.length > applied0);
+  // Paused counts as still; running does not draw by itself; an export and a warm-up never do.
+  const paused = make('ultra', { running: true, paused: true, renderFrame: () => { drawn += 1; } });
+  paused.applyDetailNoise(); paused.setDetailNoise('volume'); assert.equal(drawn, 3);
+  for (const extra of [{ running: true }, { exportRun: {} }, { warming: true }, { disposed: true }]) {
+    const core = still('ultra', extra); core.applyDetailNoise(); core.setDetailNoise('volume'); assert.equal(drawn, 3, JSON.stringify(extra));
+  }
+  // After a device loss nothing is built, nothing is given to the mesh, nothing is drawn: the choice is only remembered.
+  const lost = still('ultra', { deviceLost: true });
+  const count = sources.length;
+  lost.setDetailNoise('volume'); lost.setDetailNoise('lattice'); lost.setDetailNoise(null); lost.applyDetailNoise();
+  assert.equal(sources.length, count, 'no material asked of a lost device'); assert.equal(drawn, 3);
+  lost.setDetailNoise('volume'); assert.equal(lost.detailNoiseOverride, 'volume');
+  assert.throws(() => lost.setDetailNoise('texture'), /Source du bruit de détail inconnue/);
   // Détaillé now has a second octave to govern: dropped first under overload, before any pixel, like Ultra's.
   let quality = createQualityState('L', { raySteps: 128, renderScale: 0.85, pressureCycles: 1, detailOctaves: RENDER_PROFILES.detailed.detailOctaves });
   assert.equal(quality.detailOctaves, 2);
@@ -950,5 +975,5 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
     quality = next;
   }
   assert.deepEqual(order, ['sub-steps', 'octaves 1', 'scale']);
-  console.log('core-quality C127: OK (detail noise source per profile, forced sources, second octave of Détaillé governed; CPU only)');
+  console.log('core-quality C127: OK (detail noise source per profile, forced sources, redraw only on a change, device loss, second octave of Détaillé governed; CPU only)');
 }

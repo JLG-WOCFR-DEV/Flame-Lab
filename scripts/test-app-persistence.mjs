@@ -128,6 +128,13 @@ test('C126: a shared link drops the comparison-only heatHaze query too', () => {
   assert.deepEqual(readStudioScene(shared.href, store(null)).document, document);
   assert.equal(createShareUrl(document, `${base}?preset=bois`), createShareUrl(document, `${base}?preset=bois&heatHaze=on`));
   assert.equal(new URL(createShareUrl(document, `${base}?heatHaze=on`)).search, '');
+  // A kept key that starts with a literal `?` keeps it once the comparison keys before it are dropped
+  // (the `search` setter swallows one leading `?`), whichever key is dropped and wherever it stood.
+  assert.equal(new URL(createShareUrl(document, `${base}?heatHaze=off&?flag=a%20b`)).search, '??flag=a%20b');
+  assert.equal(new URL(createShareUrl(document, `${base}?fireLight=point&?flag=a%20b&x=1`)).search, '??flag=a%20b&x=1');
+  assert.equal(new URL(createShareUrl(document, `${base}??flag=a%20b&heatHaze=off`)).search, '??flag=a%20b');
+  // Untouched when nothing is dropped.
+  assert.equal(new URL(createShareUrl(document, `${base}??flag=a%20b`)).search, '??flag=a%20b');
 });
 
 test('Expert edits preserve explicit document values independently of adaptive render settings', () => {

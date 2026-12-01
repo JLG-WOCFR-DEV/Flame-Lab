@@ -54,7 +54,8 @@ export function createShareUrl(document: unknown, baseUrl: string = globalThis.l
     try { key = decodeURIComponent(key.replace(/\+/g, ' ')); } catch { /* an undecodable key is not ours */ }
     return !LOCAL_QUERY_KEYS.includes(key);
   });
-  if (kept.length !== url.search.slice(1).split('&').length) url.search = kept.join('&');
+  // The setter swallows one leading `?`: prefix it, or a kept key that starts with a literal `?` loses it.
+  if (kept.length !== url.search.slice(1).split('&').length) url.search = kept.length ? `?${kept.join('&')}` : '';
   url.hash = hash;
   return url.href;
 }

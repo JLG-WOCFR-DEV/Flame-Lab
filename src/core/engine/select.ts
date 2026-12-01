@@ -58,6 +58,21 @@ export function requestedHeatHaze(search: string): HeatHazeChoice | null {
   return query === 'off' || query === 'on' ? query : null;
 }
 
+/** C127: forced source of the detail noise of the raymarch (FlameCore.setDetailNoise). */
+export type DetailNoiseChoice = 'volume' | 'lattice';
+
+/**
+ * C127: `?detailNoise=volume` reads the detail noise in the 64³ volume in every
+ * profile (the kernel of before this lot: rollback, A/B benches), `?detailNoise=lattice`
+ * reads it in the lattices in every profile; anything else, or no parameter, leaves
+ * the choice to the render profile. Read once, when the engine is created; no
+ * interface, not saved in a scene.
+ */
+export function requestedDetailNoise(search: string): DetailNoiseChoice | null {
+  const query = new URLSearchParams(search).get('detailNoise');
+  return query === 'volume' || query === 'lattice' ? query : null;
+}
+
 function requestedEngine(search: string, development: boolean, preference?: () => string | null): EngineId {
   const query = new URLSearchParams(search).get('engine');
   if (query !== null) {

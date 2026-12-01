@@ -14,7 +14,7 @@ import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, frozenRenderParams } from '../src
 import { createSceneDocument } from '../src/core/persistence/sceneDocument.ts';
 import { snapshotProps } from '../src/core/wasm/props.ts';
 import { BUCHE } from '../src/core/props/buche.ts';
-import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, requestedFireLight, requestedHeatHaze, selectEngine } from '../src/core/engine/select.ts';
+import { EngineRecipeError, TSL_ONLY_PRESETS, assertWasmRecipe, requestedDetailNoise, requestedFireLight, requestedHeatHaze, selectEngine } from '../src/core/engine/select.ts';
 import { ApproxFlameEngine, approxFlameRgb, nextApproxRandom } from '../src/core/approx/ApproxFlameEngine.ts';
 import { RENDER_PROFILES, RENDER_PROFILE_IDS, lowerRenderProfile, resolveProfileRenderPatch } from '../src/core/renderProfiles.ts';
 import { PRESETS } from '../src/core/presets.ts';
@@ -27,6 +27,10 @@ for (const other of ['?fireLight=', '?fireLight=Point', '?fireLight=soleil', '?f
 assert.equal(requestedHeatHaze(''), null); assert.equal(requestedHeatHaze('?preset=bois&fireLight=point'), null);
 assert.equal(requestedHeatHaze('?heatHaze=off'), 'off'); assert.equal(requestedHeatHaze('?scene=piece&heatHaze=on&tier=M'), 'on');
 for (const other of ['?heatHaze=', '?heatHaze=On', '?heatHaze=1', '?heathaze=on', '?heatHaze=on%20', '?heatHaze=true']) assert.equal(requestedHeatHaze(other), null, other);
+// C127: `?detailNoise=volume|lattice` forces where the raymarch reads its detail noise; anything else leaves the profile's choice.
+assert.equal(requestedDetailNoise(''), null); assert.equal(requestedDetailNoise('?preset=bois&heatHaze=on'), null);
+assert.equal(requestedDetailNoise('?detailNoise=volume'), 'volume'); assert.equal(requestedDetailNoise('?scene=piece&detailNoise=lattice&tier=M'), 'lattice');
+for (const other of ['?detailNoise=', '?detailNoise=Volume', '?detailNoise=1', '?detailnoise=volume', '?detailNoise=lattice%20', '?detailNoise=texture']) assert.equal(requestedDetailNoise(other), null, other);
 assert.equal(selectEngine(''), 'tsl'); assert.equal(selectEngine('?engine=wasm'), 'wasm');
 assert.equal(selectEngine('?engine=approx'), 'approx');
 assert.equal(selectEngine('', true, () => 'approx'), 'approx');
@@ -185,6 +189,11 @@ try {
   }
   // C83: only Ultra keeps a second detail octave, governed (dropped under overload, quality.ts).
   for (const id of RENDER_PROFILE_IDS) assert.ok(RENDER_PROFILES[id].detailOctaves <= (id === 'ultra' ? 2 : 1), id);
+  // C127: Détaillé and Ultra read the detail noise in its lattices; the other profiles keep the read of the volume.
+  assert.deepEqual(RENDER_PROFILE_IDS.map((id) => RENDER_PROFILES[id].detailLattice), [0, 0, 0, 1, 1]);
+  // The source of the noise is a setting of the profile, not a render parameter: no patch carries it, no scene saves it.
+  for (const id of RENDER_PROFILE_IDS) assert.ok(!Object.keys(resolveProfileRenderPatch(id, DEFAULT_RENDER)).some((key) => /lattice/i.test(key)), id);
+  assert.ok(!Object.keys(DEFAULT_RENDER).some((key) => /lattice/i.test(key)));
   // Deterministic PRNG and blackbody sRGB mapping.
   assert.deepEqual(nextApproxRandom(42), nextApproxRandom(42));
   const rgb = approxFlameRgb(1.5, DEFAULT_RENDER);

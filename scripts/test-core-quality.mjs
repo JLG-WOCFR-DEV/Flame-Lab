@@ -909,3 +909,33 @@ console.log('core-quality: OK (governor, pause, resets, reduced motion, parallel
   assert.equal(applied(make('brasier', 'detailed', { qualityState: { ...held, renderScale: 0.75, maxSubsteps: 1 } })), getPreset('brasier').heatHaze);
   console.log('core-quality C126: OK (heat haze per profile and recipe, forced modes, reduced motion, not governed; CPU only)');
 }
+
+// C127: the detail noise is read in its lattices in Détaillé and Ultra, in the 64³ volume elsewhere; 'volume' is the rollback.
+{
+  const sources = [];
+  const make = (profile, extra = {}) => Object.assign(Object.create(FlameCore.prototype), {
+    preset: getPreset('bois'), renderProfileId: profile, detailNoiseOverride: null,
+    volume: { setDetailLattice: (on) => sources.push(on), get detailLattice() { return sources.at(-1) ?? false; } },
+    running: true, paused: false, disposed: false, warming: false, exportRun: null, ...extra,
+  });
+  const applied = (core) => { core.applyDetailNoise(); return sources.pop(); };
+  // Basique, Fluide, Équilibré: the volume, so the recipes' kernel and image; Détaillé and Ultra: the lattices.
+  for (const profile of ['approx', 'fluid', 'balanced']) assert.equal(applied(make(profile)), false, profile);
+  for (const profile of ['detailed', 'ultra']) assert.equal(applied(make(profile)), true, profile);
+  // Forced: 'volume' wins over every profile, 'lattice' reads the lattices in the profiles that do not, null gives the choice back.
+  const forced = make('ultra');
+  forced.setDetailNoise('volume'); assert.equal(sources.at(-1), false); assert.equal(forced.detailNoise, 'volume');
+  forced.setDetailNoise(null); assert.equal(sources.at(-1), true); assert.equal(forced.detailNoise, 'lattice');
+  const balanced = make('balanced');
+  balanced.setDetailNoise('lattice'); assert.equal(sources.at(-1), true);
+  balanced.setDetailNoise(null); assert.equal(sources.at(-1), false);
+  assert.throws(() => balanced.setDetailNoise('texture'), /Source du bruit de détail inconnue/);
+  // Forced at creation (`?detailNoise=`): an ordinary override, held across profiles until null.
+  const born = make('ultra', { detailNoiseOverride: 'volume' });
+  assert.equal(applied(born), false);
+  born.renderProfileId = 'detailed'; assert.equal(applied(born), false);
+  born.renderProfileId = 'balanced'; born.detailNoiseOverride = 'lattice'; assert.equal(applied(born), true);
+  // A core built without its constructor and without a lattice-capable volume (CPU harnesses): nothing to apply.
+  Object.assign(Object.create(FlameCore.prototype), { preset: getPreset('bois'), volume: {} }).applyDetailNoise();
+  console.log('core-quality C127: OK (detail noise source per profile, forced sources; CPU only)');
+}

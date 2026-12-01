@@ -137,6 +137,18 @@ test('C126: a shared link drops the comparison-only heatHaze query too', () => {
   assert.equal(new URL(createShareUrl(document, `${base}??flag=a%20b`)).search, '??flag=a%20b');
 });
 
+test('C127: a shared link drops the comparison-only detailNoise query too', () => {
+  const document = createSceneDocument('bois', 'M');
+  const shared = new URL(createShareUrl(document, `${base}?preset=bois&detailNoise=volume&tier=M&heatHaze=off`));
+  assert.deepEqual([shared.searchParams.has('detailNoise'), shared.searchParams.has('heatHaze')], [false, false]);
+  assert.equal(shared.search, '?preset=bois&tier=M');
+  assert.deepEqual(readStudioScene(shared.href, store(null)).document, document);
+  assert.equal(createShareUrl(document, `${base}?preset=bois`), createShareUrl(document, `${base}?preset=bois&detailNoise=lattice`));
+  assert.equal(new URL(createShareUrl(document, `${base}?detailNoise=volume`)).search, '');
+  // The source of the detail noise is a setting of the profile: no scene document carries it.
+  assert.ok(!JSON.stringify(document).includes('attice'));
+});
+
 test('Expert edits preserve explicit document values independently of adaptive render settings', () => {
   const original = createSceneDocument('bois', 'M');
   const descriptor = PARAMETERS.find((p) => p.section === 'render' && p.key === 'renderScale');

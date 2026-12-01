@@ -20,15 +20,15 @@ const opening: readonly Cue[] = [
 const windOnly: SpectacleScore = { duration: 30, cues: opening };
 const smoke: SpectacleScore = { ...windOnly, cues: [{ ...opening[0], label: 'Panache établi' }, ...opening.slice(1)] };
 const towardBed: ToolAim['cameraForward'] = [0, -0.5, -1];
-const leftOfBed: ToolAim['point'] = [-0.23, 0.02, 0];
+const leftOfBed: ToolAim['point'] = [-0.4, 0.02, 0];
 
 const brazier: SpectacleScore = {
-  duration: 37,
+  duration: 44,
   cues: [
     ...opening,
     { at: 25, label: 'Arrosage et vapeur', wind: 0, aim: { tool: 'eau', active: true, point: leftOfBed, cameraForward: towardBed } },
     { at: 26.6, label: 'Braises sous la cendre', wind: 0 },
-    { at: 28.5, label: 'Soufflet', wind: 0, aim: { tool: 'souffle', active: true, point: leftOfBed, cameraForward: towardBed } },
+    { at: 28.5, label: 'Soufflet', wind: 0, aim: { tool: 'souffle', active: true, point: leftOfBed, cameraForward: [0, 1, 0] } },
     { at: 31, label: 'Retour au feu établi', wind: 0 },
   ],
 };
@@ -46,6 +46,9 @@ const scores: Readonly<Record<PresetId, SpectacleScore | null>> = {
   brasier: brazier, bois: logs, bougie: windOnly, torche: windOnly, fumee: smoke,
   lance: windOnly, cabane: windOnly, arene: windOnly, couloir: null, festival: null,
 };
+// Smaller sources are swept away sooner. Scale their whole progression so
+// Brise, Rafales and Tempête still build in strength.
+const windGain: Partial<Record<PresetId, number>> = { torche: 0.22, fumee: 0.62, arene: 0.65 };
 
 export function spectacleScore(preset: PresetId, paddle: boolean): SpectacleScore | null {
   if (preset === 'brasier' && paddle) return windOnly;
@@ -60,7 +63,12 @@ export function startStudioSpectacle(
   onCue: (label: string) => void, onStop: () => void,
 ): SimulationPlayback {
   const initialWind = core.flow.wind;
-  const winds = windPresetsFor(recipe).map((preset) => windPresetPatch(preset, [1, 0, 0], Boolean(core.setGust)));
+  const winds = windPresetsFor(recipe).map((preset) => {
+    // Keep an inclined flame visible. The studio's C122 preset stays intact.
+    const gain = (windGain[recipe.id] ?? 1) * (preset.label === 'Tempête' ? 0.45 : 1);
+    return windPresetPatch({ ...preset, strength: preset.strength * gain, intensity: preset.intensity * gain },
+      [1, 0, 0], Boolean(core.setGust));
+  });
   let step = 0;
   let cueIndex = 0;
   let schedule: { starts: number[]; end: number } | undefined;

@@ -4,32 +4,96 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { acquireCampaignLock } from './refonte/flame-server-guard.mjs';
 import { waitForCampaignLock } from './refonte/render-budget-analysis.mjs';
+import { framingCheck, layout, pausedTools, seekPausedScore, spectacleButton, statusLine, studioReady } from './refonte/c124-browser-checks.mjs';
+import { checkRecovery, checkStorm, flameFrame, representative } from './refonte/c124-optics.mjs';
 
 // Portly serves the worktree. This campaign owns the GPU only while it runs.
-const url = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5531/');
+const url = new URL(process.env.APP_URL ?? 'http://127.0.0.1:5534/');
+const base = new URL(process.env.APP_BASE_URL ?? 'http://127.0.0.1:5532/');
 const output = resolve(process.env.APP_ARTIFACT_DIR ?? 'artifacts/refonte/C124');
 await mkdir(output, { recursive: true });
-const release = await waitForCampaignLock(() => acquireCampaignLock('C124 Spectacle'), { timeoutMs: 900_000, log: console.log });
+const release = await waitForCampaignLock(() => acquireCampaignLock('C124 Spectacle'), { timeoutMs: 1_800_000, log: console.log });
 const images = [];
 const reports = [];
+const opticalFailures = [];
 let browser;
 
 const cues = [
-  ['Feu établi', 2, '01-etabli'],
+  ['Feu établi', [2.4, 3.4, 4.4], '01-etabli'],
   ['Brise', 7, '02-brise'],
   ['Rafales', 10.85, '03-rafales'],
-  ['Tempête', 17.1, '04-tempete'],
+  ['Tempête', [16.8, 17.5, 18.3, 19.3, 20.3, 21.3], '04-tempete'],
   ['Accalmie', 23, null],
   ['Arrosage et vapeur', 26.1, '05-arrosage'],
   ['Braises sous la cendre', 28.1, '06-braises'],
   ['Soufflet', 29.8, '07-soufflet'],
-  ['Retour au feu établi', 35, '08-reprise'],
+  ['Retour au feu établi', [38, 39, 40, 41, 42, 43], '08-reprise'],
 ];
+
+// Keep the full live Brasier as the primary measurement. On the other
+// recipes, enter Tempête from a warmed scene and run its six seconds.
+async function otherStorms(browser) {
+  const matrix = [];
+  for (const engine of ['tsl', 'approx']) {
+    for (const recipe of ['bois', 'bougie', 'torche', 'fumee', 'lance', 'cabane', 'arene']) {
+      const page = await browser.newPage({ viewport: { width: 900, height: 840 }, deviceScaleFactor: 1 });
+      try {
+        const recipeUrl = new URL(url);
+        const tier = recipe === 'arene' ? 'M' : 'S';
+        recipeUrl.search = new URLSearchParams({ preset: recipe, engine, tier });
+        await page.goto(recipeUrl.href);
+        await studioReady(page);
+        await page.getByRole('button', { name: 'Mettre en pause' }).click();
+        await spectacleButton(page).click();
+        await seekPausedScore(page, 0, 4 - 1 / 60);
+        const emission = recipe === 'arene' && engine === 'tsl';
+        const initial = await flameFrame(page, recipe, { emission });
+        const opening = initial.flame;
+        const samples = [];
+        await seekPausedScore(page, 12, 14 - 1 / 60);
+        for (let i = 0; i < 3; i++) {
+          if (i > 0) await seekPausedScore(page, 0, 1.8 - 1 / 60);
+          samples.push(await flameFrame(page, recipe, { emission }));
+        }
+        const chosen = representative(samples);
+        const storm = chosen.flame;
+        // The small side braziers can be underexposed even before the wind.
+        // In that case use the CPU shading mirror on the sampled gas field.
+        const fieldOnly = emission && opening.pixels < 25;
+        const stormEmission = emission ? samples.map(({ emitted }) => emitted).sort((a, b) => a - b)[1] : undefined;
+        const gain = fieldOnly ? stormEmission / initial.emitted : storm.luminance / opening.luminance;
+        try {
+          if (fieldOnly) assert.ok(initial.emitted > 0 && gain >= 0.20, 'arene: émission de Tempête sous 20 % du départ');
+          else checkStorm(opening, storm, recipe, 0.20);
+        }
+        catch (error) { opticalFailures.push(`${engine}: ${error.message}`); }
+        if (recipe === 'arene' && engine === 'tsl') {
+          await writeFile(resolve(output, 'arene-etabli.png'), initial.bytes);
+          await writeFile(resolve(output, 'arene-tempete.png'), chosen.bytes);
+        }
+        matrix.push({ engine, recipe, tier, opening, storm, samples: samples.map(({ flame, emitted }) => ({ flame, emitted })),
+          gain, metric: fieldOnly ? 'émission' : 'luminance', initialEmission: initial.emitted, stormEmission });
+        console.log(`${engine} · ${recipe} ${tier} · Tempête ${Number.isFinite(gain) ? Math.round(gain * 100) : '—'} % · ${fieldOnly ? 'émission du gaz' : `${opening.pixels} → ${storm.pixels} pixels`}`);
+      } finally { await page.close(); }
+    }
+  }
+  return matrix;
+}
 
 try {
   browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
   const version = browser.version();
   console.log(`Chrome ${version} headless`);
+  const red = process.env.APP_REVIEW_BASELINE_URL;
+  if (red) {
+    await assert.rejects(() => framingCheck(browser, red, base), (error) => {
+      if (!error.message.startsWith('cadrage par rapport à 6571274')) return false;
+      console.log(`cac6630 reproduit · ${error.actual.join(' · ')}`);
+      return true;
+    });
+  }
+  const framing = await framingCheck(browser, url, base);
+  console.log('Cadrage identique à 6571274 · 390 × 840, 721 × 420, 721 × 840, 1280 × 840 · lecture, pause et spectacle');
   for (const [engine, width] of [['tsl', 1280], ['approx', 390]]) {
     const page = await browser.newPage({ viewport: { width, height: 840 }, deviceScaleFactor: 1 });
     page.setDefaultTimeout(25000);
@@ -76,23 +140,15 @@ try {
     await page.goto(url.href);
     const ready = page.locator('.studio[data-phase="ready"]');
     await ready.waitFor({ timeout: 90000 });
-    const show = page.getByRole('button', { name: 'Spectacle', exact: true });
-    const status = page.locator('.spectacle-status');
+    const show = spectacleButton(page);
+    const status = statusLine(page);
     const inspect = () => page.evaluate(() => window.spectacleTest.inspect());
     const waitCue = (label) => page.waitForFunction(label => document.querySelector('.spectacle-status')?.textContent === label, label, { timeout: 120000 });
     const waitElapsed = (seconds) => page.waitForFunction(seconds => {
       const test = window.spectacleTest;
       return test.started !== null && test.inspect().time - test.started >= seconds;
     }, seconds, { timeout: 120000 });
-    const getLayout = () => page.evaluate(() => {
-      const core = window.__FLAME_CORE__;
-      const bottom = document.querySelector('.studio-bottom').getBoundingClientRect();
-      const bar = document.querySelector('.action-bar').getBoundingClientRect();
-      const controls = [...document.querySelector('.action-bar').children].map(node => node.getBoundingClientRect());
-      return { top: bottom.top, view: core.camera.view, pose: core.getCameraPose(), width: document.documentElement.scrollWidth,
-        fits: controls.every(box => box.left >= 0 && box.right <= innerWidth && box.right <= bar.right && box.height >= 44
-          && Math.abs(box.top + box.height / 2 - (bar.top + bar.height / 2)) < 1) };
-    });
+    const getLayout = () => layout(page);
     const snapshot = async () => {
       await page.locator('.export-menu summary').click();
       await page.getByRole('button', { name: 'Partager', exact: true }).click();
@@ -103,17 +159,17 @@ try {
         saves: Object.entries(localStorage).filter(([key]) => key.startsWith('flame-studio:scene:v1:')),
       }));
     };
-    const cookedWind = page.getByRole('button', { name: 'Réglages du vent' });
-    await cookedWind.click();
+    const windToggle = page.getByRole('button', { name: 'Réglages du vent' });
+    await windToggle.click();
     await page.getByRole('group', { name: 'Préréglages de vent' }).getByRole('button', { name: 'Rafales', exact: true }).click();
-    await cookedWind.click();
+    await windToggle.click();
     const authored = await inspect();
     assert.ok(authored.gust);
     const before = await snapshot();
     assert.ok(before.shared?.includes('#'));
     assert.equal(before.writes.length, 1);
     const initialLayout = await getLayout();
-    assert.ok(initialLayout.fits && initialLayout.width === width, JSON.stringify(initialLayout));
+    assert.equal(initialLayout.width, width);
     assert.equal(await status.getAttribute('role'), 'status');
 
     // Real playback starter, pause through the Studio's command, then stop in Brise.
@@ -127,9 +183,7 @@ try {
     assert.equal(await show.getAttribute('aria-pressed'), 'true');
     await page.getByRole('button', { name: 'Reprendre l’animation' }).click();
     await waitCue('Brise');
-    assert.equal((await getLayout()).top, initialLayout.top);
-    assert.deepEqual((await getLayout()).view, initialLayout.view);
-    assert.deepEqual((await getLayout()).pose, initialLayout.pose);
+    assert.deepEqual(await getLayout(), initialLayout);
     await show.click();
     assert.equal(await status.textContent(), '');
     assert.deepEqual(await snapshot(), before);
@@ -140,13 +194,28 @@ try {
     await page.evaluate(() => Object.assign(window.spectacleTest, { started: null, states: {} }));
     await show.click();
     const observed = {};
-    for (const [cue, seconds, file] of cues) {
-      await waitElapsed(seconds);
-      assert.equal(await status.textContent(), cue);
-      observed[cue] = await inspect();
+    const optics = {};
+    for (const [cue, timings, file] of cues) {
+      const positions = Array.isArray(timings) ? timings : [timings];
+      const frames = [];
+      for (const [index, seconds] of positions.entries()) {
+        await waitElapsed(seconds);
+        assert.equal(await status.textContent(), cue);
+        const state = await inspect();
+        if (positions.length > 1) {
+          frames.push({ ...await flameFrame(page, 'brasier', { heat: index === Math.floor(positions.length / 2) }), state });
+        } else observed[cue] = state;
+      }
+      const chosen = frames.length ? representative(frames) : undefined;
+      if (chosen) {
+        observed[cue] = chosen.state;
+        optics[cue] = { representative: chosen.flame, samples: frames.map(({ time, flame, peakHeat }) => ({ time, flame, peakHeat })),
+          peakHeat: frames.find((entry) => entry.peakHeat !== undefined)?.peakHeat };
+      }
       if (engine === 'tsl' && file) {
         const path = resolve(output, `${file}.png`);
-        await page.screenshot({ path });
+        if (chosen) await writeFile(path, chosen.bytes);
+        else await page.screenshot({ path, style: '.studio > :not(.viewport) { visibility: hidden !important; }' });
         images.push([cue, path]);
       }
     }
@@ -158,7 +227,7 @@ try {
     const maxima = await page.evaluate(() => window.spectacleTest.states);
     assert.deepEqual(Object.keys(maxima), cues.map(([cue]) => cue));
     assert.equal(Math.hypot(...observed.Brise.effectiveWind), 0.5);
-    assert.ok(maxima.Rafales.peak > 0.8 && maxima.Tempête.peak > 3.25);
+    assert.ok(maxima.Rafales.peak > 0.8 && maxima.Tempête.peak > 1.45 && maxima.Tempête.peak <= 3.7);
     assert.deepEqual(observed.Accalmie.effectiveWind, [0, 0, 0]);
     assert.ok(observed['Arrosage et vapeur'].steam > 0 && observed['Arrosage et vapeur'].brushes.includes('outil-eau'));
     assert.equal(observed['Braises sous la cendre'].fuel, 0);
@@ -166,23 +235,52 @@ try {
     assert.ok(observed['Braises sous la cendre'].heat > 0.3);
     assert.ok(observed.Soufflet.brushes.includes('outil-souffle') && observed.Soufflet.fuel > 0);
     assert.equal(observed['Retour au feu établi'].fuel, 1);
+    const first = optics['Feu établi'];
+    const storm = optics.Tempête;
+    const end = optics['Retour au feu établi'];
+    console.log(`${engine} · flamme luma/hauteur/chaleur · début ${JSON.stringify(first.representative)}/${first.peakHeat.toFixed(3)} · tempête ${JSON.stringify(storm.representative)}/${storm.peakHeat.toFixed(3)} · reprise ${JSON.stringify(end.representative)}/${end.peakHeat.toFixed(3)}`);
+    try {
+      checkStorm(first.representative, storm.representative, engine, 0.30);
+      if (engine === 'tsl') {
+        assert.ok(storm.representative.height < first.representative.height, 'TSL : la langue de feu doit s’abaisser');
+      } else {
+        assert.ok(Math.abs(storm.representative.centroidX - first.representative.centroidX) > 2, 'Basique : la flamme doit se déplacer sous le vent');
+      }
+      checkRecovery(first.representative, end.representative);
+      assert.equal(observed['Feu établi'].fuel, observed['Retour au feu établi'].fuel);
+      const heat = end.peakHeat / first.peakHeat;
+      assert.ok(heat >= 0.75 && heat <= 1.35, `${engine}: reprise de chaleur à ${Math.round(100 * heat)} %`);
+    } catch (error) { opticalFailures.push(`${engine}: ${error.message}`); }
+
+    await pausedTools(page);
+    console.log(`${engine} · arrêt de l’arrosoir et réinitialisation du soufflet vérifiés avant reprise`);
 
     await show.focus();
     await page.keyboard.press('Space');
     await waitCue('Feu établi');
     await page.keyboard.press('Escape');
     assert.equal(await status.textContent(), '');
+    for (const key of ['h', '?', 'g', 'Meta+z', 'Meta+Shift+z']) {
+      await show.click();
+      await page.keyboard.press(key);
+      assert.equal(await status.textContent(), '', key);
+      if (key === 'h' || key === 'g') await page.keyboard.press(key);
+      if (key === '?') await page.keyboard.press('Escape');
+    }
     await show.click();
     await page.keyboard.press('3');
     assert.equal(await status.textContent(), '');
     await show.click();
-    await cookedWind.click();
+    await windToggle.click();
     assert.equal(await status.textContent(), '');
-    await cookedWind.click();
+    await windToggle.click();
     if (engine === 'tsl') {
       await page.setViewportSize({ width: 390, height: 840 });
       await page.waitForFunction(() => window.__FLAME_CORE__?.camera.view?.fullWidth === 390);
-      assert.equal((await getLayout()).fits, true, 'parcours TSL à 390 px');
+      const button = await show.expose();
+      const bounds = await button.boundingBox();
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.height >= 44);
+      await page.keyboard.press('Escape');
       await page.setViewportSize({ width, height: 840 });
     }
 
@@ -240,7 +338,7 @@ try {
     assert.equal(await page.evaluate(() => window.__FLAME_CORE__.presetId), 'bois');
 
     assert.deepEqual(errors, [], errors.join('\n'));
-    const report = { engine, width, version, initialLayout, observed, maxima };
+    const report = { engine, width, version, initialLayout, observed, maxima, optics };
     reports.push(report);
     const ash = observed['Braises sous la cendre'];
     console.log(`${engine}  · ${width}px · 9 étapes · pics ${maxima.Rafales.peak.toFixed(2)}/${maxima.Tempête.peak.toFixed(2)} · vapeur ${maxima['Arrosage et vapeur'].steam} · ${ash.wet} cellules éteintes · braise ${ash.heat.toFixed(3)} · débit ${ash.fuel} → ${observed['Retour au feu établi'].fuel} · document, sauvegarde et historique identiques · zéro erreur`);
@@ -257,7 +355,10 @@ try {
     figcaption { margin-top: 6px; }
     </style><h1>Spectacle · Brasier M</h1><main>${tiles.join('')}</main>`);
   await sheet.locator('body').screenshot({ path: resolve(output, 'planche.png') });
-  await writeFile(resolve(output, 'resultats.json'), JSON.stringify(reports, null, 2) + '\n');
+  await writeFile(resolve(output, 'resultats.json'), JSON.stringify({ framing, reports }, null, 2) + '\n');
+  const matrix = await otherStorms(browser);
+  await writeFile(resolve(output, 'resultats.json'), JSON.stringify({ framing, reports, matrix }, null, 2) + '\n');
+  assert.deepEqual(opticalFailures, []);
 } finally {
   try { await browser?.close(); } finally { release(); }
 }

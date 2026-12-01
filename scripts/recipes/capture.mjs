@@ -12,7 +12,21 @@ import { METHOD, TIMES, VIEWPORT, QUALITY, ENSEMBLE_QUALITY, RECIPES, C25, HIDE_
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const hash = (value) => createHash('sha256').update(value).digest('hex');
 export const json = (value) => JSON.stringify(value, null, 2) + '\n';
-const command = (file, args) => execFileSync(file, args, { cwd: ROOT, encoding: 'utf8', timeout: 30000 }).trim();
+// C125: on a loaded machine the Portly CLI loses its app for a few seconds ("Cannot reach Portly",
+// "Portly is not running and could not be launched"). Two complete campaigns were invalidated that
+// way on 1 December 2026, each by its final `portly stop`. Portly commands are retried after a wait;
+// any other command, and any other Portly error, still fails at once.
+const PORTLY_UNREACHABLE = /Cannot reach Portly|Portly is not running/;
+const command = (file, args) => {
+  for (let attempt = 0; ; attempt += 1) {
+    try { return execFileSync(file, args, { cwd: ROOT, encoding: 'utf8', timeout: 30000 }).trim(); }
+    catch (error) {
+      if (file !== 'portly' || attempt >= 8 || !PORTLY_UNREACHABLE.test(`${error.stderr ?? ''}${error.message}`)) throw error;
+      console.log(`[recipes] Portly injoignable (${args[0]}), nouvel essai dans 10 s.`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10000);
+    }
+  }
+};
 const status = () => JSON.parse(command('portly', ['status', '--json']));
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // FLAME_LOT names the Portly project and the Vite cache when the checkout directory

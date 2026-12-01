@@ -33,6 +33,12 @@ export interface FlameCoreOptions {
    * Engines without the light field ignore it.
    */
   fireLight?: 'point' | 'field';
+  /**
+   * C126: forced state of the heat haze (`?heatHaze=`, see engine/select.ts).
+   * Absent: the render profile and the recipe decide. Engines without the
+   * haze ignore it.
+   */
+  heatHaze?: 'off' | 'on';
   /** Cancels initialization too; partially created resources are released. */
   signal?: AbortSignal;
 }
@@ -196,6 +202,9 @@ export interface FlameEngine {
   /** C125 (TSL engine): light model in force, and the hot switch; null gives the choice back to profile and recipe. */
   readonly fireLightModel?: 'point' | 'field';
   setFireLightModel?(model: 'point' | 'field' | null): void;
+  /** C126 (TSL engine): gain of the heat haze in force (0: none), and the hot switch; null gives the choice back to profile and recipe. */
+  readonly heatHazeGain?: number;
+  setHeatHazeMode?(mode: 'off' | 'on' | null): void;
   /** Hot-swappable hardware render profile (fluid / balanced / detailed / ultra / approx). */
   readonly renderProfile?: RenderProfileId;
   setRenderProfile?(profile: RenderProfileId): void;

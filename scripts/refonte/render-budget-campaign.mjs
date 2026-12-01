@@ -49,6 +49,9 @@ export const VARIANTS = {
   stride2: { render: { lightUpdateStride: 2 } },
   // C125: the CPU point light of before instead of the light field (no field pass, no field read).
   point: { fireLight: 'point' },
+  // C126: no heat haze (the composition of before, no deviation pass); hazeOn forces it in the profiles without.
+  haze0: { heatHaze: 'off' },
+  hazeOn: { heatHaze: 'on' },
 };
 
 async function main() {
@@ -81,7 +84,9 @@ async function main() {
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   try {
     // One GPU campaign at a time on this machine: wait for the lock, within a bound, instead of measuring under contention.
-    release = await waitForCampaignLock(() => acquireCampaignLock('C83 budget de rendu'), { timeoutMs: lockWaitS * 1000, log: console.log });
+    release = await waitForCampaignLock(() => acquireCampaignLock('C83 budget de rendu'), { timeoutMs: lockWaitS * 1000, log: console.log,
+      // C126: a campaign that releases the lock between two recipes takes it back within a second.
+      ...(process.env.FLAME_LOCK_POLL_MS ? { pollMs: Number(process.env.FLAME_LOCK_POLL_MS) } : {}) });
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: [
       '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-webgpu-developer-features', '--window-position=0,0', '--window-size=1280,900',
     ] });
@@ -140,7 +145,7 @@ async function main() {
               field: raw.field, sameField: raw.field.hash === fieldHash, startTime: raw.startTime, endTime: raw.simulationTime, steps: raw.steps,
               oneStepPerFrame: steps.length === raw.raf.length && steps.every((s) => s === 1),
               gpu: summary, fps: iv.length * 1000 / (raw.raf.at(-1) - raw.raf[0]), medianIntervalMs: median(iv),
-              params: raw.params, solver: raw.solver, bloomScale: raw.bloomScale, fireLight: raw.fireLight, canvas: raw.canvas, visibility: raw.visibility, errors: errors.slice() };
+              params: raw.params, solver: raw.solver, bloomScale: raw.bloomScale, fireLight: raw.fireLight, heatHaze: raw.heatHaze, canvas: raw.canvas, visibility: raw.visibility, errors: errors.slice() };
             report.runs.push(row);
             const file = `raw/${preset}-${profile}-${round}-${name}.json`;
             await writeFile(join(out, file), JSON.stringify({ ranges: raw.ranges, calls: raw.calls, raf: raw.raf, substeps: raw.substeps }));

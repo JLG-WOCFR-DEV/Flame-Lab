@@ -343,3 +343,6 @@ pub mod solver;
 pub mod stabilizers;
 
 pub mod native_look;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod decor_light;

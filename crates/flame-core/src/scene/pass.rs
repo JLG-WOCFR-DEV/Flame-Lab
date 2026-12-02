@@ -40,6 +40,8 @@ pub struct ScenePass {
     pipeline: wgpu::RenderPipeline,
     double_pipeline: wgpu::RenderPipeline,
     material_layout: wgpu::BindGroupLayout,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) decor: Option<crate::render::decor_light::DecorLight>,
     meshes: Vec<Mesh>,
     disposed: bool,
 }
@@ -76,7 +78,76 @@ fn size_valid(device: &wgpu::Device, w: u32, h: u32) -> Result<(), String> {
         Ok(())
     }
 }
+pub(crate) fn scene_pipelines(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    fragment: &str,
+) -> [wgpu::RenderPipeline; 2] {
+    let make = |cull| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("C42 scene"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some("scene_vertex"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 40,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: cull,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some(fragment),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    [make(Some(wgpu::Face::Back)), make(None)]
+}
 impl ScenePass {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn field_pipelines(
+        &self,
+        field_layout: &wgpu::BindGroupLayout,
+    ) -> [wgpu::RenderPipeline; 2] {
+        let frame = self.pipeline.get_bind_group_layout(0);
+        let layout = self
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("scene with decor light"),
+                bind_group_layouts: &[
+                    Some(&frame),
+                    Some(&self.material_layout),
+                    Some(field_layout),
+                ],
+                immediate_size: 0,
+            });
+        let module = self
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("C138 scene"),
+                source: wgpu::ShaderSource::Wgsl(SCENE_SHADER.into()),
+            });
+        scene_pipelines(&self.device, &module, &layout, "field_fragment")
+    }
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -193,44 +264,8 @@ impl ScenePass {
             bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let make = |cull| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("C42 scene"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("scene_vertex"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 40,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4],
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("scene_fragment"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let pipeline = make(Some(wgpu::Face::Back));
-        let double_pipeline = make(None);
+        let [pipeline, double_pipeline] =
+            scene_pipelines(device, &module, &layout, "scene_fragment");
         let (color, color_view) = texture(device, width, height, wgpu::TextureFormat::Rgba16Float);
         let (depth, depth_view) = texture(device, width, height, wgpu::TextureFormat::Depth32Float);
         Ok(Self {
@@ -246,6 +281,8 @@ impl ScenePass {
             pipeline,
             double_pipeline,
             material_layout,
+            #[cfg(not(target_arch = "wasm32"))]
+            decor: None,
             meshes: vec![],
             disposed: false,
         })
@@ -434,6 +471,10 @@ impl ScenePass {
         if self.disposed {
             return Err("Passe scène détruite".into());
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(field) = &self.decor {
+            field.encode(encoder);
+        }
         let c = cpu::color(0x0b0b0e);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
@@ -464,12 +505,16 @@ impl ScenePass {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.group, &[]);
+        let pipelines = [&self.pipeline, &self.double_pipeline];
+        #[cfg(not(target_arch = "wasm32"))]
+        let pipelines = if let Some(field) = &self.decor {
+            pass.set_bind_group(2, &field.surface, &[]);
+            [&field.pipelines[0], &field.pipelines[1]]
+        } else {
+            pipelines
+        };
         for m in &self.meshes {
-            pass.set_pipeline(if m.double_sided {
-                &self.double_pipeline
-            } else {
-                &self.pipeline
-            });
+            pass.set_pipeline(pipelines[usize::from(m.double_sided)]);
             pass.set_bind_group(1, &m.group, &[]);
             pass.set_vertex_buffer(0, m.vertices.slice(..));
             pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -482,6 +527,10 @@ impl ScenePass {
             return;
         }
         self.disposed = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.decor.take();
+        }
         self.meshes.clear();
         self.color.destroy();
         self.depth.destroy();

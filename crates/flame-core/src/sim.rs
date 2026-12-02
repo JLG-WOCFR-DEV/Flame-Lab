@@ -414,7 +414,7 @@ impl Core {
         if !intercepted && let Some(j) = &jet {
             impacts.insert(0, j.clone());
         }
-        if let Some(w) = &wind {
+        if !intercepted && let Some(w) = &wind {
             impacts.insert(0, w.clone());
         }
         if water.wet.water(
@@ -1059,6 +1059,7 @@ impl Core {
         self.disposed = true;
         #[cfg(not(target_arch = "wasm32"))]
         {
+            self.coals.take();
             self.watering.take();
             self.cabin.take();
             self.paddle.take();

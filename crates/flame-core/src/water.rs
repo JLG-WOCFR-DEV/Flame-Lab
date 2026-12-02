@@ -299,6 +299,41 @@ impl Watering {
 mod tests {
     use super::*;
     #[test]
+    fn cold_coals_stay_extinguished() {
+        let recipe = crate::recipe::get("brasier").unwrap();
+        let bed = &recipe.brushes[0];
+        let h = recipe.world_height;
+        let dt = 1. / 60.;
+        let mut wet = WetFuel::default();
+        let mut can = Can {
+            point: bed.a,
+            held: true,
+            ..Default::default()
+        };
+        for tick in 0..150 {
+            wet.water(bed, can.jet(bed, h, dt).as_slice(), h, dt, tick as f64 * dt);
+        }
+        let cell = 8 * 16 + 8;
+        assert_eq!(wet.bed[cell], 0);
+        let mut wind = Bellows {
+            point: bed.a,
+            held: true,
+            direction: [0., 0., -1.],
+            ..Default::default()
+        };
+        for tick in 0..180 {
+            wet.water(
+                bed,
+                wind.jet(bed, h, dt).as_slice(),
+                h,
+                dt,
+                120. + tick as f64 * dt,
+            );
+        }
+        assert_eq!(wet.bed[cell], 0);
+        assert!(wet.heat_at(cell, 123.) < 0.10);
+    }
+    #[test]
     fn held_released_and_disabled_match_ts() {
         let recipe = crate::recipe::get("brasier").unwrap();
         let vectors: Vec<serde_json::Value> =

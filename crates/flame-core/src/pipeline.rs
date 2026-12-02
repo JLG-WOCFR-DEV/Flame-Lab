@@ -4,6 +4,7 @@ use crate::{
     grid::Grid,
 };
 use std::collections::HashMap;
+#[derive(Clone)]
 pub(crate) struct Compute {
     pub(crate) pipeline: wgpu::ComputePipeline,
     pub(crate) group: wgpu::BindGroup,
@@ -329,49 +330,40 @@ pub(crate) fn simulation_passes<'a>(
             clear.push(mg("clear", l, vec![(5, tex(field))]));
         }
     }
-    for l in 0..pressure.len() - 1 {
-        let fine = &pressure[l];
-        let coarse = &pressure[l + 1];
-        simulation.push(smooth(fine, true));
-        simulation.push(smooth(fine, false));
-        simulation.push(mg(
-            "residual",
-            fine,
-            vec![
-                (1, tex(&fine.a)),
-                (2, tex(&fine.rhs)),
-                (3, tex(&fine.solid)),
-                (5, tex(&fine.b)),
-            ],
-        ));
-        simulation.push(mg(
-            "restrict_field",
-            coarse,
-            vec![
-                (1, tex(&fine.b)),
-                (5, tex(&coarse.rhs)),
-                (6, tex(&coarse.a)),
-            ],
-        ));
-    }
-    let last = pressure.last().unwrap();
-    for i in 0..grid.coarse_sweeps() {
-        simulation.push(smooth(last, i % 2 == 0));
-    }
-    for l in (0..pressure.len() - 1).rev() {
-        let fine = &pressure[l];
-        let coarse = &pressure[l + 1];
-        simulation.push(mg(
-            "prolong",
-            fine,
-            vec![
-                (1, tex(&fine.a)),
-                (3, tex(&fine.solid)),
-                (4, tex(&coarse.a)),
-                (5, tex(&fine.b)),
-            ],
-        ));
-        simulation.push(smooth(fine, false));
+    for (level, pass) in pressure_schedule(pressure.len(), grid.coarse_sweeps()) {
+        let l = &pressure[level];
+        simulation.push(match pass {
+            PressurePass::Smooth(in_a) => smooth(l, in_a),
+            PressurePass::Residual => mg(
+                "residual",
+                l,
+                vec![
+                    (1, tex(&l.a)),
+                    (2, tex(&l.rhs)),
+                    (3, tex(&l.solid)),
+                    (5, tex(&l.b)),
+                ],
+            ),
+            PressurePass::Restrict => mg(
+                "restrict_field",
+                l,
+                vec![
+                    (1, tex(&pressure[level - 1].b)),
+                    (5, tex(&l.rhs)),
+                    (6, tex(&l.a)),
+                ],
+            ),
+            PressurePass::Prolong => mg(
+                "prolong",
+                l,
+                vec![
+                    (1, tex(&l.a)),
+                    (3, tex(&l.solid)),
+                    (4, tex(&pressure[level + 1].a)),
+                    (5, tex(&l.b)),
+                ],
+            ),
+        });
     }
     simulation.push(sim(
         "project",
@@ -386,3 +378,73 @@ pub(crate) fn simulation_passes<'a>(
     assert_eq!(simulation.len(), grid.dispatches_per_step());
     (simulation, clear, native.map(|_| reaction("react_native")))
 }
+
+pub(crate) enum PressurePass {
+    Smooth(bool),
+    Residual,
+    Restrict,
+    Prolong,
+}
+pub(crate) fn pressure_schedule(levels: usize, sweeps: usize) -> Vec<(usize, PressurePass)> {
+    use PressurePass::*;
+    let last = levels - 1;
+    let mut schedule = Vec::new();
+    for level in 0..last {
+        schedule.extend([
+            (level, Smooth(true)),
+            (level, Smooth(false)),
+            (level, Residual),
+            (level + 1, Restrict),
+        ]);
+    }
+    schedule.extend((0..sweeps).map(|i| (last, Smooth(i % 2 == 0))));
+    for level in (0..last).rev() {
+        schedule.extend([(level, Prolong), (level, Smooth(false))]);
+    }
+    schedule
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const PADDLE_PRESSURE: &str = r#"
+// Coarse cells only. TSL evaluates each face product before summing the six directions.
+struct Level { dims:vec4u, settings:vec4f }
+@group(0) @binding(0) var<uniform> l:Level;
+@group(0) @binding(1) var src:texture_3d<f32>;
+@group(0) @binding(2) var rhs:texture_3d<f32>;
+@group(0) @binding(3) var solid:texture_3d<f32>;
+@group(0) @binding(5) var dst:texture_storage_3d<r32float,write>;
+@group(0) @binding(8) var weighted_solid:texture_3d<f32>;
+
+fn face(q:vec3i, n:vec3i, boundary:f32)->vec2f {
+    if any(n<vec3i(0)) || any(n>=vec3i(l.dims.xyz)) { return vec2f(0.0,boundary); }
+    let beta=1.0-max(textureLoad(weighted_solid,q,0).r,textureLoad(weighted_solid,n,0).r);
+    let diagonal=1.0-max(textureLoad(solid,q,0).r,textureLoad(solid,n,0).r);
+    return vec2f(beta*textureLoad(src,n,0).r,diagonal);
+}
+fn stencil(q:vec3i)->vec2f {
+    let side=2.0*l.settings.w;
+    return face(q,q+vec3i(1,0,0),side) + face(q,q-vec3i(1,0,0),side)
+        + face(q,q+vec3i(0,1,0),2.0*l.settings.z) + face(q,q-vec3i(0,1,0),0.0)
+        + face(q,q+vec3i(0,0,1),side) + face(q,q-vec3i(0,0,1),side);
+}
+fn cell(i:u32)->vec3i {
+    return vec3i(vec3u(i%l.dims.x,(i/l.dims.x)%l.dims.y,i/(l.dims.x*l.dims.y)));
+}
+@compute @workgroup_size(64) fn jacobi(@builtin(global_invocation_id) id:vec3u){
+    let i=id.x+id.y*4194240u;
+    if i>=l.dims.x*l.dims.y*l.dims.z {return;}
+    let q=cell(i);
+    let st=stencil(q);
+    let candidate=(st.x-textureLoad(rhs,q,0).r*l.settings.x)/max(st.y,1e-6);
+    let value=mix(textureLoad(src,q,0).r,candidate,l.settings.y);
+    textureStore(dst,q,vec4f(select(value,0.0,st.y<1e-6 || textureLoad(solid,q,0).r>=0.999),0,0,0));
+}
+@compute @workgroup_size(64) fn residual(@builtin(global_invocation_id) id:vec3u){
+    let i=id.x+id.y*4194240u;
+    if i>=l.dims.x*l.dims.y*l.dims.z {return;}
+    let q=cell(i);
+    let st=stencil(q);
+    let value=textureLoad(rhs,q,0).r-(st.x-st.y*textureLoad(src,q,0).r)/l.settings.x;
+    textureStore(dst,q,vec4f(select(value,0.0,textureLoad(solid,q,0).r>=0.999),0,0,0));
+}
+"#;

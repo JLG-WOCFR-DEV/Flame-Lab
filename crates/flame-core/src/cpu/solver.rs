@@ -297,9 +297,27 @@ impl Solver {
             .iter()
             .map(|v| if *v > 127 { 1.0 } else { 0.0 })
             .collect::<Vec<_>>();
-        let hierarchy = hierarchy(self.grid.dims.map(|v| v as usize), &solid);
-        for (a, b) in self.pressure.iter_mut().zip(hierarchy) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let levels = if let Some(pose) = self.paddle {
+            let base: Vec<f32> = self
+                .static_mask
+                .iter()
+                .map(|v| f32::from(*v > 127))
+                .collect();
+            let mut levels = hierarchy(self.grid.dims.map(|v| v as usize), &base);
+            levels[0].solid = solid;
+            for (index, level) in levels.iter_mut().enumerate().skip(1) {
+                pose.cover_coarse(&self.grid, index, level);
+            }
+            levels
+        } else {
+            hierarchy(self.grid.dims.map(|v| v as usize), &solid)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let levels = hierarchy(self.grid.dims.map(|v| v as usize), &solid);
+        for (a, b) in self.pressure.iter_mut().zip(levels) {
             a.solid = b.solid;
+            a.paddle_weights = b.paddle_weights;
         }
     }
     pub fn reset(&mut self) {
@@ -323,6 +341,7 @@ impl Solver {
     }
 
     /// Step while exposing the advected fields to a test probe.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn step_with_advection(&mut self, paddle_forces: bool, inspect: impl FnOnce(&[V4])) {
         self.step_inner(paddle_forces, inspect);
     }

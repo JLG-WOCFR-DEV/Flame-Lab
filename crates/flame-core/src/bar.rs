@@ -127,6 +127,8 @@ pub(crate) struct Paddle {
     pub heat: wgpu::Buffer,
     pub compute: Compute,
     pub wall: [Compute; 5],
+    pub pressure_cycle: Vec<Compute>,
+    pub pressure_weights: Vec<crate::field::Field>,
     pub static_mask: crate::field::Field,
 }
 impl Paddle {
@@ -262,8 +264,8 @@ impl Pose {
         )
     }
     /// TSL MovingObstacleNodes.coverage evaluates the oriented box at the coarse cell centre.
-    fn coarse_coverage(&self, relative: [f32; 3], spacing: f32) -> f32 {
-        (-self.relative_distance(relative, true))
+    fn coarse_coverage(&self, relative: [f32; 3], spacing: f32, diagonal: bool) -> f32 {
+        (-self.relative_distance(relative, diagonal))
             .mul_add(spacing.recip(), 0.5)
             .clamp(0., 1.)
     }
@@ -271,13 +273,16 @@ impl Pose {
         let spacing = grid.cell_size as f32 * (1u32 << index) as f32;
         let origin = grid.origin().map(|v| v as f32);
         let [nx, ny, _] = level.dims;
+        let mut weights = level.solid.clone();
         for (i, value) in level.solid.iter_mut().enumerate() {
             let cell = [i % nx, i / nx % ny, i / (nx * ny)];
             let point = std::array::from_fn(|axis| {
                 (cell[axis] as f32 + 0.5).mul_add(spacing, origin[axis] - self.center[axis] as f32)
             });
-            *value = value.max(self.coarse_coverage(point, spacing));
+            weights[i] = value.max(self.coarse_coverage(point, spacing, false));
+            *value = value.max(self.coarse_coverage(point, spacing, true));
         }
+        level.paddle_weights = Some(weights);
     }
     fn upload(&self, core: &Core, uniform: &wgpu::Buffer) {
         let [x, y, z] = self.center;
@@ -373,9 +378,12 @@ impl Core {
             wgpu::TextureDimension::D3,
             false,
         );
+        let (pressure_cycle, pressure_weights) = self.paddle_pressure();
         let wall = self.paddle_wall(&uniform, &static_mask, &sampler);
         self.paddle = Some(Paddle {
             wall,
+            pressure_cycle,
+            pressure_weights,
             static_mask,
             draw: None,
             runoff: Default::default(),

@@ -539,6 +539,11 @@ impl Core {
             levels[0].solid.copy_from_slice(&solid);
             for (index, level) in levels.iter_mut().enumerate().skip(1) {
                 paddle.pose.cover_coarse(&self.grid, index, level);
+                paddle.pressure_weights[index - 1].upload(
+                    &self.queue,
+                    bytemuck::cast_slice(level.paddle_weights.as_ref().unwrap()),
+                    4,
+                );
             }
             levels
         } else {
@@ -749,7 +754,7 @@ impl Core {
             encode(p);
         }
         for _ in 0..self.pressure_cycles {
-            for p in &self.simulation[6..self.simulation.len() - 1] {
+            for p in self.pressure_cycle() {
                 encode(p);
             }
         }
@@ -765,6 +770,83 @@ impl Core {
             );
             encoder.clear_buffer(&paddle.uniform, 48, Some(16));
         }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn paddle_pressure(&self) -> (Vec<Compute>, Vec<Field>) {
+        let weights: Vec<_> = self
+            .pressure
+            .iter()
+            .skip(1)
+            .map(|l| {
+                Field::new(
+                    &self.device,
+                    "paddle weighted neighbours",
+                    l.dims,
+                    wgpu::TextureFormat::R32Float,
+                    wgpu::TextureDimension::D3,
+                    false,
+                )
+            })
+            .collect();
+        let module = module(
+            &self.device,
+            "paddle coarse pressure",
+            PADDLE_PRESSURE.into(),
+        );
+        let pipeline = |name| {
+            self.device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+        };
+        let smooth = pipeline("jacobi");
+        let residual = pipeline("residual");
+        let cycle = pressure_schedule(self.pressure.len(), self.grid.coarse_sweeps())
+            .into_iter()
+            .zip(&self.simulation[6..])
+            .map(|((index, pass), base)| {
+                let l = &self.pressure[index];
+                if index == 0 {
+                    return base.clone();
+                }
+                let (shader, src, dst, weighted) = match pass {
+                    PressurePass::Smooth(in_a) => (
+                        &smooth,
+                        if in_a { &l.a } else { &l.b },
+                        if in_a { &l.b } else { &l.a },
+                        &weights[index - 1],
+                    ),
+                    PressurePass::Residual => (&residual, &l.a, &l.b, &l.solid),
+                    _ => return base.clone(),
+                };
+                compute(
+                    &self.device,
+                    shader,
+                    &[
+                        (0, buf(&l.uniform)),
+                        (1, tex(src)),
+                        (2, tex(&l.rhs)),
+                        (3, tex(&l.solid)),
+                        (5, tex(dst)),
+                        (8, tex(weighted)),
+                    ],
+                    l.dims.iter().product(),
+                )
+            })
+            .collect();
+        (cycle, weights)
+    }
+    fn pressure_cycle(&self) -> &[Compute] {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &self.paddle {
+            return &paddle.pressure_cycle;
+        }
+        &self.simulation[6..self.simulation.len() - 1]
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn paddle_wall(

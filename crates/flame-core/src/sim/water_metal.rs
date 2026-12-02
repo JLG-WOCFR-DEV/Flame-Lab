@@ -851,7 +851,7 @@ fn paddle_coarse_jacobi_tick_331() {
     let mut encoder = core.device.create_command_encoder(&Default::default());
     core.dispatch(
         &mut encoder,
-        &core.simulation[10..11],
+        &core.pressure_cycle()[4..5],
         "coarse Jacobi",
         None,
     );
@@ -861,5 +861,51 @@ fn paddle_coarse_jacobi_tick_331() {
     assert_eq!(
         u32::from_le_bytes(bytes[7984 * 4..7985 * 4].try_into().unwrap()),
         0xb79470e4
+    );
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn paddle_weighted_neighbours_tick_331() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut core = core();
+    core.place_paddle(PaddleShape::Paddle, [0., 0.9, 0.], 0.65)
+        .unwrap();
+    // Second Jacobi, level 1. Seven pressure samples and the RHS are from the TSL capture.
+    let cell = 7881;
+    let level = &core.pressure[1];
+    let mut values = vec![0f32; core.grid.cell_count / 8];
+    for (index, bits) in [
+        (cell, 0xb8841d38),
+        (cell + 1, 0x372ff827),
+        (cell - 1, 0xb8468930),
+        (cell + 24, 0xb6970bce),
+        (cell - 24, 0xb91bd6f9),
+        (cell + 960, 0xb7b38f01),
+        (cell - 960, 0xb92ca216),
+    ] {
+        values[index] = f32::from_bits(bits);
+    }
+    level
+        .b
+        .upload(&core.queue, bytemuck::cast_slice(&values), 4);
+    values.fill(0.);
+    values[cell] = f32::from_bits(0x3d1ac4bf);
+    level
+        .rhs
+        .upload(&core.queue, bytemuck::cast_slice(&values), 4);
+    let mut encoder = core.device.create_command_encoder(&Default::default());
+    core.dispatch(
+        &mut encoder,
+        &core.pressure_cycle()[5..6],
+        "weighted neighbours",
+        None,
+    );
+    core.queue.submit([encoder.finish()]);
+    let copy = level.a.copy_to_buffer(&core.device, &core.queue, 4);
+    let bytes = copy.unpad(&read(&core, &copy.buffer));
+    assert_eq!(
+        u32::from_le_bytes(bytes[cell * 4..(cell + 1) * 4].try_into().unwrap()),
+        0xb9097ae7
     );
 }

@@ -649,6 +649,7 @@
     "scripts/refonte/c136-observe.mjs",
     "scripts/refonte/c136-oracle.mjs",
     "scripts/refonte/c136-wasm.mjs",
+    "scripts/refonte/c139-c126.mjs",
     "scripts/refonte/c139-capture.mjs",
     "scripts/refonte/c139-compare.mjs",
     "scripts/refonte/c139-oracle.mjs",

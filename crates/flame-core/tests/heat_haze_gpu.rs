@@ -261,7 +261,7 @@ fn paired_detailed_sequence() {
         core.upload_scalars(&scalars).unwrap();
         let cpu = rust_field(&core, &raw, &scalars);
         fs::write(dir.join("rust-field.f32"), bytemuck::cast_slice(&cpu)).unwrap();
-        core.set_heat_haze_profile("detailed").unwrap();
+        core.set_heat_haze_profile("detailed", None, false).unwrap();
         core.frame(None, false, true, None);
         let field = core.render.heat_haze_field().unwrap();
         fs::write(dir.join("native-field.bin"), bytes(&core, field, 8)).unwrap();
@@ -273,7 +273,7 @@ fn paired_detailed_sequence() {
         );
         resolved.upload(&core.queue, &vol, 8);
         fs::write(dir.join("native-on.rgba"), compose(&mut core)).unwrap();
-        core.set_heat_haze_profile("balanced").unwrap();
+        core.set_heat_haze_profile("balanced", None, false).unwrap();
         fs::write(dir.join("native-off.rgba"), compose(&mut core)).unwrap();
     }
 }
@@ -292,7 +292,7 @@ fn rollback_and_lifecycle() {
     )
     .unwrap();
     core.resize(323, 227).unwrap();
-    core.set_heat_haze_profile("detailed").unwrap();
+    core.set_heat_haze_profile("detailed", None, false).unwrap();
     core.frame(None, false, true, None);
     let field = core.render.heat_haze_field().unwrap();
     assert_eq!([field.texture.width(), field.texture.height()], [80, 56]);
@@ -304,8 +304,8 @@ fn rollback_and_lifecycle() {
     let field = core.render.heat_haze_field().unwrap();
     assert!(bytes(&core, field, 8).iter().any(|v| *v != 0));
     let before = bytes(&core, &core.render.output, 4);
-    core.set_heat_haze_profile("ultra").unwrap();
-    core.set_heat_haze_profile("balanced").unwrap();
+    core.set_heat_haze_profile("ultra", None, false).unwrap();
+    core.set_heat_haze_profile("balanced", None, false).unwrap();
     let plain = compose(&mut core);
     assert_ne!(before, plain);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C139");
@@ -323,14 +323,28 @@ fn rollback_and_lifecycle() {
         0xf11f_af0a_1ad4_e647
     );
     for mode in ["fluid", "approx", "balanced"] {
-        core.set_heat_haze_profile("detailed").unwrap();
-        core.set_heat_haze_profile(mode).unwrap();
+        core.set_heat_haze_profile("detailed", None, false).unwrap();
+        core.set_heat_haze_profile(mode, None, false).unwrap();
         assert!(core.render.heat_haze_field().is_none());
     }
     core.render.set_scene_color(&core.device, None).unwrap();
     core.render.set_scene_depth(&core.device, None).unwrap();
+    core.set_heat_haze_profile("balanced", Some("on"), false)
+        .unwrap();
+    assert!(core.render.heat_haze_field().is_some());
+    assert!(
+        core.set_heat_haze_profile("detailed", Some("unknown"), false)
+            .is_err()
+    );
+    assert!(core.render.heat_haze_field().is_some());
+    core.set_heat_haze_profile("detailed", Some("on"), true)
+        .unwrap();
+    assert!(core.render.heat_haze_field().is_none());
+    core.set_heat_haze_profile("ultra", Some("off"), false)
+        .unwrap();
+    assert!(core.render.heat_haze_field().is_none());
     core.scene = None;
-    core.set_heat_haze_profile("detailed").unwrap();
+    core.set_heat_haze_profile("detailed", None, false).unwrap();
     let depth = texture(
         &core,
         [1, 1],
@@ -351,7 +365,7 @@ fn rollback_and_lifecycle() {
     core.dispose();
     core.dispose();
     assert!(core.render.heat_haze_field().is_none());
-    assert!(core.set_heat_haze_profile("detailed").is_err());
+    assert!(core.set_heat_haze_profile("detailed", None, false).is_err());
 }
 
 #[test]
@@ -410,7 +424,7 @@ fn composite_guards_on_stripes() {
     core.render
         .set_scene_depth(&core.device, Some(&depth))
         .unwrap();
-    core.set_heat_haze_profile("detailed").unwrap();
+    core.set_heat_haze_profile("detailed", None, false).unwrap();
     core.frame(None, false, true, None);
     let field = [-100., 0., 3., 1.];
     let packed = field
@@ -421,7 +435,7 @@ fn composite_guards_on_stripes() {
         .unwrap()
         .upload(&core.queue, bytemuck::cast_slice(&packed), 8);
     let actual = compose(&mut core);
-    core.set_heat_haze_profile("balanced").unwrap();
+    core.set_heat_haze_profile("balanced", None, false).unwrap();
     let plain = compose(&mut core);
     let camera = core.render.camera();
     let py = 1. / (camera.pose.fov.to_radians() / 2.).tan();
@@ -463,4 +477,52 @@ fn composite_guards_on_stripes() {
     }
     assert!(protected > 32 * H); // Both the foreground itself and rays landing inside it.
     assert_ne!(actual, plain);
+}
+
+#[test]
+#[ignore = "explicit replay of four externally captured C126 cases under 47391"]
+fn c126_parity_cases() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C139/c126");
+    for id in ["bois", "piece", "brasier", "bougie"] {
+        let dir = root.join(id);
+        let m: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("meta.json")).unwrap()).unwrap();
+        let size: [u32; 2] = serde_json::from_value(m["canvas"].clone()).unwrap();
+        let [w, h] = size.map(|n| n / 4);
+        let recipe = flame_core::recipe::native(m["preset"].as_str().unwrap()).unwrap();
+        let grid = recipe.grid(Tier::M);
+        assert_eq!(m["dims"], serde_json::json!(grid.dims));
+        let mut core = Core::with_grid(
+            device.clone(),
+            queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            recipe,
+            grid,
+        )
+        .unwrap();
+        core.resize(size[0], size[1]).unwrap();
+        core.set_camera_pose(serde_json::from_value(m["pose"].clone()).unwrap())
+            .unwrap();
+        let depth = texture(
+            &core,
+            [w, h],
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        )
+        .create_view(&Default::default());
+        let raw = fs::read(dir.join("depth.bin")).unwrap();
+        assert_eq!(raw.len(), (w * h * 4) as usize);
+        write_depth(&core, &depth, w, &raw);
+        core.render
+            .set_scene_depth(&core.device, Some(&depth))
+            .unwrap();
+        core.upload_scalars(&fs::read(dir.join("scalars.bin")).unwrap())
+            .unwrap();
+        core.set_heat_haze_profile("detailed", None, false).unwrap();
+        core.frame(None, false, true, None);
+        let field = core.render.heat_haze_field().unwrap();
+        fs::write(dir.join("native-field.bin"), bytes(&core, field, 8)).unwrap();
+    }
 }

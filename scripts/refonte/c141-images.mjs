@@ -20,11 +20,13 @@ while (!release) {
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
 }
-const path = name => 'artifacts/refonte/C141a/' + name;
+const diagnostic = process.argv.includes('--fields');
+const lot = diagnostic ? 'C141a-reprise' : 'C141a';
+const path = name => 'artifacts/refonte/' + lot + '/' + name;
 let browser;
 try {
   execFileSync('cargo', ['test','-p','flame-core','--lib','cabin::tests::native_images','--','--ignored','--exact'],
-    { stdio:'inherit', env:{...process.env, FLAME_GPU_LOCK_HELD:'1'} });
+    { stdio:'inherit', env:{...process.env, FLAME_GPU_LOCK_HELD:'1', C141_FIELDS:diagnostic?'1':'0'} });
   const camera = JSON.parse(readFileSync(path('camera.json')));
   browser = await chromium.launch({ channel:'chrome', headless:true, args:['--enable-unsafe-webgpu','--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport:VIEWPORT, deviceScaleFactor:1 });
@@ -41,8 +43,30 @@ try {
   const calibration={roi,smokeRoi:roi,ceiling:[0,1],blueRoi:null};
   let backgrounds;
   const rows=[];
-  for(const step of [0,30,120]){
+  for(const step of (diagnostic ? [0,1,30,120] : [0,30,120])){
     if(step) await page.evaluate(t=>window.__RECIPES__.advance(t),step/60);
+    if (diagnostic && step) {
+      for (const name of ['scalars','velocity','wood']) {
+        const bytes = await page.evaluate(async name => {
+          const core = window.__FLAME_CORE__, solver = core.solverForTools, backend = core.renderer.backend;
+          const texture = backend.get(name === 'wood' ? solver.woodField.texture : solver[name]).texture;
+          const {width:w,height:h,depthOrArrayLayers:d} = texture;
+          const pitch = w * (name === 'wood' ? 16 : 8), row = Math.ceil(pitch / 256) * 256;
+          const device = backend.device, buffer = device.createBuffer({size:row*h*d,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+          const enc = device.createCommandEncoder();
+          enc.copyTextureToBuffer({texture},{buffer,bytesPerRow:row,rowsPerImage:h},[w,h,d]);
+          device.queue.submit([enc.finish()]);
+          await buffer.mapAsync(GPUMapMode.READ);
+          const data = new Uint8Array(buffer.getMappedRange());
+          const chunks=[];
+          for (let i=0;i<h*d;i++) chunks.push(String.fromCharCode(...data.subarray(i*row,i*row+pitch)));
+          buffer.unmap(); buffer.destroy();
+          return btoa(chunks.join(''));
+        },name);
+        writeFileSync(path('tsl-'+name+'-'+step+'.bin'),Buffer.from(bytes,'base64'));
+      }
+    }
+    if (step===1) continue;
     const tsl=PNG.sync.read(await page.screenshot({path:path('tsl-'+step+'.png')}));
     const native=new PNG(VIEWPORT);
     native.data=readFileSync(path('native-'+step+'.rgba'));

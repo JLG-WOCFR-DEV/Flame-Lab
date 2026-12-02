@@ -532,8 +532,10 @@ mod tests {
         core.resize(1280, 900).unwrap();
         core.set_framing_offset(0.);
         core.reset();
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C141a");
+        let fields = std::env::var("C141_FIELDS").as_deref() == Ok("1");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../artifacts/refonte")
+            .join(if fields { "C141a-reprise" } else { "C141a" });
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("camera.json"),
@@ -542,6 +544,31 @@ mod tests {
         .unwrap();
         for step in 0..=120 {
             core.frame(None, step > 0, false, None);
+            if fields && [1, 30, 120].contains(&step) {
+                for (name, field) in [("scalars", &core.scalars), ("velocity", &core.velocity)] {
+                    let copy = field.copy_to_buffer(&d, &q, 8);
+                    std::fs::write(
+                        dir.join(format!("native-{name}-{step}.bin")),
+                        copy.unpad(&read(&d, &copy.buffer)),
+                    )
+                    .unwrap();
+                }
+                let wood = &core.cabin.as_ref().unwrap().wood;
+                let probe = d.create_buffer(&wgpu::BufferDescriptor {
+                    label: None,
+                    size: wood.size(),
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let mut encoder = d.create_command_encoder(&Default::default());
+                encoder.copy_buffer_to_buffer(wood, 0, &probe, 0, wood.size());
+                q.submit([encoder.finish()]);
+                std::fs::write(
+                    dir.join(format!("native-wood-{step}.bin")),
+                    read(&d, &probe),
+                )
+                .unwrap();
+            }
             if [0, 30, 120].contains(&step) {
                 std::fs::write(
                     dir.join(format!("native-{step}.rgba")),

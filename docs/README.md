@@ -157,7 +157,9 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C126](refonte/journal/C126.md) — Distorsion de chaleur : l’air chaud simulé dévie ce qu’on voit à travers lui, en Détaillé et Ultra.
 - [C127](refonte/journal/C127.md) — Coût de la seconde octave du bruit de détail : la lecture du volume 64³ sortait du cache de textures ; Détaillé et Ultra lisent le même bruit dans ses treillis (8³ et 16³), deux octaves pour moins que l’ancienne octave unique ; Détaillé retrouve ses deux octaves.
 - [C128](refonte/journal/C128.md) — Bissection du Brasier C37, recalage à 3,6 m, nouvelle référence et contrôle CPU du domaine et du cadrage.
+- [C131](refonte/journal/C131.md) — Protocole commun C130 à trois bras et vrai Bois natif dans GPUI : raccord fait (même `MTLDevice`, aucune copie CPU) ; cadence native non mesurée (session verrouillée) ; web headless 60 i/s, GPU inconclusif ; recommandation B sous condition.
 - [C133](refonte/journal/C133.md) — Corpus portable de 102 scènes v1 (admises, anciennes, neutres, modifiées, corrompues, liens, autosaves) rejoué par le lecteur du studio, contrat du futur lecteur Rust.
+- [C135](refonte/journal/C135.md) — Réintégration de C130/C131 sur le socle de décembre avec wgpu 30.0.2. Binaire macOS arm64 compilé, mesure de présentation en attente de C132.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.
 - [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.
 - [C124](refonte/journal/C124.md) — Spectacle en temps simulé.

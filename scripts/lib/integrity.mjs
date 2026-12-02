@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export const MANIFEST_NAME = 'MANIFEST.sha256';
@@ -14,7 +15,7 @@ function excluded(path, scope) {
   if (path === MANIFEST_NAME) return true;
   if (scope === 'package') return false;
   const parts = path.split('/');
-  if (SOURCE_OUTPUT_ROOTS.has(parts[0])) return true;
+  if (parts.includes('target') || SOURCE_OUTPUT_ROOTS.has(parts[0])) return true;
   if (parts[0] === 'validation-artifacts' && parts.length > 1) {
     return path !== 'validation-artifacts/README.md';
   }
@@ -84,6 +85,10 @@ export async function checkManifest(root, scope = 'source') {
   regularFile(manifest);
   const lines = readFileSync(manifest, 'utf8').split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
+  const tracked = scope === 'source' && existsSync(resolve(root, '.git/HEAD'))
+    || scope === 'source' && existsSync(resolve(root, '.git')) && lstatSync(resolve(root, '.git')).isFile()
+    ? new Set(execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0'))
+    : undefined;
   const expected = new Set();
   const failures = [];
   if (lines.length === 0) failures.push('empty manifest');
@@ -94,6 +99,7 @@ export async function checkManifest(root, scope = 'source') {
     try { assertPath(path); } catch (error) { failures.push(error.message); continue; }
     if (expected.has(path)) { failures.push(`duplicate entry: ${path}`); continue; }
     expected.add(path);
+    if (tracked && !tracked.has(path)) failures.push(`not tracked by Git: ${path}`);
     // Only read paths already enumerated inside the scope, without following links.
     if (!files.has(path)) { failures.push(`missing or outside ${scope} scope: ${path}`); continue; }
     if (await hashFile(resolve(root, path)) !== hash) failures.push(`hash mismatch: ${path}`);

@@ -31,7 +31,7 @@ await test('source scope is deterministic and works without Git or installed dep
     'release-electron/app.bin', 'validation-artifacts/run.json', '.playwright-cli/trace.yml',
     '.impeccable/audit.md', 'output/shot.png', 'dist/index.html', 'node_modules/package/index.js',
     '.git/config', '.vite/cache', '.shader-build/out.wgsl', 'coverage/report.json', 'artifacts/capture.png', 'target/flame/native/debug/flame-bench',
-    'session.log', 'tsconfig.tsbuildinfo', 'docs/.DS_Store',
+    'crates/flame-shell-gpui/target/debug/.cargo-lock', 'session.log', 'tsconfig.tsbuildinfo', 'docs/.DS_Store',
     'references/upstream/threejs-r185/.source.tmp-test/download',
   ]) await put(path);
   assert.deepEqual((await checkManifest(root)).failures, []);
@@ -53,6 +53,13 @@ await test('deleted and unlisted sources both fail', () => fixture(async (root, 
   const { failures } = await checkManifest(root);
   assert.ok(failures.includes('missing or outside source scope: src/main.ts'));
   assert.ok(failures.includes('untracked by manifest: src/new.ts'));
+}));
+
+await test('Git rejects an untracked source even with a matching digest', () => fixture(async (root) => {
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
+  assert.equal(spawnSync('git', ['add', '.'], { cwd: root }).status, 0);
+  assert.equal(spawnSync('git', ['rm', '--cached', 'src/main.ts'], { cwd: root }).status, 0);
+  assert.deepEqual((await checkManifest(root)).failures, ['not tracked by Git: src/main.ts']);
 }));
 
 await test('malformed, empty and duplicate manifests fail', () => fixture(async (root, put) => {

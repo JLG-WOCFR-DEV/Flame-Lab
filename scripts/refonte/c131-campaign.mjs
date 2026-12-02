@@ -242,7 +242,9 @@ const perturbed = r => {
     if (!r.report) reasons.push(`sortie ${JSON.stringify(r.exit)}`);
     else if (r.report.blocked) reasons.push(`bloqué : ${r.report.blocked}`);
     else { const c = r.report.cadence; if (c.input_events) reasons.push('entrées pendant la fenêtre'); if (c.app_active_frames) reasons.push('application active');
-      if (r.report.info.device_lost || r.report.info.uncaptured_errors) reasons.push('perte/erreur GPU'); }
+      if (r.report.info.device_lost || r.report.info.uncaptured_errors) reasons.push('perte/erreur GPU');
+      // A skipped acquisition shortens the next callback interval below the presented one: the p95 would lie.
+      for (const [status, count] of Object.entries(r.report.info.surface_skip_status ?? {})) if (count > 0) reasons.push(`surface ${status} ×${count}`); }
   } else if (r.errors?.length) reasons.push('erreurs page');
   return reasons;
 };

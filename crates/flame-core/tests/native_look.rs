@@ -13,12 +13,18 @@ fn map(device: &wgpu::Device, buffer: &wgpu::Buffer, size: u64) -> Vec<u8> {
 }
 
 fn device() -> (wgpu::Device, wgpu::Queue) {
+    let (_, device, queue) = metal_context();
+    (device, queue)
+}
+
+fn metal_context() -> (wgpu::Instance, wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::METAL,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    pollster::block_on(request_device(&adapter)).unwrap()
+    let (device, queue) = pollster::block_on(request_device(&adapter)).unwrap();
+    (instance, device, queue)
 }
 
 fn output() -> PathBuf {
@@ -551,7 +557,21 @@ fn compute_pass_storage_counts() {
 fn changements_de_profil() {
     use flame_core::render::decor_light::DecorLightMode;
     let _lock = campaign_lock().unwrap();
-    let (device, queue) = device();
+    let (instance, device, queue) = metal_context();
+    let live_resources = || {
+        let hub = instance.generate_report().unwrap().hub;
+        [
+            hub.buffers,
+            hub.textures,
+            hub.texture_views,
+            hub.bind_groups,
+            hub.render_pipelines,
+            hub.compute_pipelines,
+            hub.query_sets,
+        ]
+        .map(|r| r.num_kept_from_user)
+    };
+    let initial = live_resources();
     for recipe in ["bois", "torche", "brasier"] {
         let make_core = || {
             let r = flame_core::recipe::native(recipe).unwrap();
@@ -635,5 +655,13 @@ fn changements_de_profil() {
         }
         actual.dispose();
         actual.dispose();
+        drop(actual);
+        drop(direct);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert_eq!(
+            live_resources(),
+            initial,
+            "ressources encore détenues après {recipe}"
+        );
     }
 }

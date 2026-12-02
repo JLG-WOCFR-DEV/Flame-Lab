@@ -494,6 +494,13 @@ impl Core {
             *a = (*a).max(*b);
         }
         #[cfg(not(target_arch = "wasm32"))]
+        let static_solid = self.paddle.as_ref().map(|_| {
+            merged
+                .iter()
+                .map(|v| f32::from(*v > 127))
+                .collect::<Vec<_>>()
+        });
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(paddle) = &self.paddle {
             paddle.static_mask.upload(&self.queue, &merged, 1);
             paddle.pose.mask(&self.grid, &mut merged);
@@ -516,7 +523,22 @@ impl Core {
             .iter()
             .map(|v| if *v > 127 { 1.0 } else { 0.0 })
             .collect::<Vec<_>>();
-        let levels = hierarchy(self.grid.dims.map(|v| v as usize), &solid);
+        #[cfg(not(target_arch = "wasm32"))]
+        let base = static_solid.as_deref().unwrap_or(&solid);
+        #[cfg(target_arch = "wasm32")]
+        let base = &solid;
+        let levels = hierarchy(self.grid.dims.map(|v| v as usize), base);
+        #[cfg(not(target_arch = "wasm32"))]
+        let levels = if let Some(paddle) = &self.paddle {
+            let mut levels = levels;
+            levels[0].solid.copy_from_slice(&solid);
+            for (index, level) in levels.iter_mut().enumerate().skip(1) {
+                paddle.pose.cover_coarse(&self.grid, index, level);
+            }
+            levels
+        } else {
+            levels
+        };
         for (gpu, cpu) in self.pressure.iter().zip(levels) {
             gpu.solid
                 .upload(&self.queue, bytemuck::cast_slice(&cpu.solid), 4);
@@ -700,8 +722,12 @@ impl Core {
             pass.set_bind_group(0, &p.group, &[]);
             pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
         };
-        for p in &self.simulation[..REACTION_PASS] {
-            encode(p);
+        encode(&self.simulation[0]);
+        let transport = &self.simulation[1..REACTION_PASS];
+        #[cfg(not(target_arch = "wasm32"))]
+        let transport = self.paddle.as_ref().map_or(transport, |p| &p.wall[3..]);
+        for pass in transport {
+            encode(pass);
         }
         let reaction = &self.simulation[REACTION_PASS];
         #[cfg(not(target_arch = "wasm32"))]
@@ -713,7 +739,7 @@ impl Core {
         #[cfg(not(target_arch = "wasm32"))]
         let wall = self.paddle.as_ref().map(|p| &p.wall);
         #[cfg(target_arch = "wasm32")]
-        let wall: Option<&[Compute; 3]> = None;
+        let wall: Option<&[Compute; 5]> = None;
         for p in wall.map_or(&self.simulation[4..6], |w| &w[..2]) {
             encode(p);
         }
@@ -741,8 +767,17 @@ impl Core {
         pose: &wgpu::Buffer,
         static_mask: &Field,
         linear: &wgpu::Sampler,
-    ) -> [Compute; 3] {
-        let mut source = shader_sources(&self.grid)[0].clone();
+    ) -> [Compute; 5] {
+        let mut source = shader_sources(&self.grid)[0].replace(
+            "textureSampleLevel(mask,linear_s,back,0).r>0.5",
+            "textureSampleLevel(mask,linear_s,back,0).r>0.5 || blade_distance(world(back))<0.0",
+        );
+        // The stationary solver uses zero in its viscosity stencil. A moving
+        // neighbor contributes its rigid-body velocity at the same cell centre.
+        source = source.replace(
+            "select(textureLoad(a,nc,0).xyz,vec3f(0),textureLoad(solid,nc,0).r>0.5)",
+            "select(textureLoad(a,nc,0).xyz,wall_velocity(nc),textureLoad(solid,nc,0).r>0.5)",
+        );
         source.push_str(include_str!("../shaders/paddle_wall.wgsl"));
         let module = module(&self.device, "paroi mobile", source);
         let repeat = self.device.create_sampler(&wgpu::SamplerDescriptor {
@@ -754,12 +789,7 @@ impl Core {
             ..Default::default()
         });
         let pass = |name, resources: Vec<(u32, wgpu::BindingResource)>| {
-            let mut entries = vec![
-                (0, buf(&self.sim_uniform)),
-                (6, tex(&self.pressure[0].solid)),
-                (13, buf(pose)),
-                (14, tex(static_mask)),
-            ];
+            let mut entries = vec![(0, buf(&self.sim_uniform)), (13, buf(pose))];
             entries.extend(resources);
             let kernel = self
                 .device
@@ -773,19 +803,21 @@ impl Core {
                 });
             compute(&self.device, &kernel, &entries, self.grid.cell_count as u32)
         };
-        let [vel_b, scal_b, _, curl, noise] = self.owned.as_slice() else {
+        let [vel_b, scal_b, scal_c, curl, noise] = self.owned.as_slice() else {
             unreachable!()
         };
         [
             pass(
                 "velocity_paddle",
                 vec![
+                    (6, tex(&self.pressure[0].solid)),
+                    (14, tex(static_mask)),
                     (1, sampler(linear)),
                     (2, sampler(&repeat)),
                     (3, tex(&self.velocity)),
                     (4, tex(&self.scalars)),
                     (5, tex(curl)),
-                    (7, tex(&self.mask)),
+                    (7, tex(static_mask)),
                     (8, tex(noise)),
                     (9, tex(vel_b)),
                     (11, tex(scal_b)),
@@ -794,6 +826,8 @@ impl Core {
             pass(
                 "divergence_paddle",
                 vec![
+                    (6, tex(&self.pressure[0].solid)),
+                    (14, tex(static_mask)),
                     (3, tex(vel_b)),
                     (4, tex(&self.scalars)),
                     (10, tex(&self.pressure[0].rhs)),
@@ -802,9 +836,34 @@ impl Core {
             pass(
                 "project_paddle",
                 vec![
+                    (6, tex(&self.pressure[0].solid)),
+                    (14, tex(static_mask)),
                     (3, tex(vel_b)),
                     (4, tex(&self.pressure[0].a)),
                     (9, tex(&self.velocity)),
+                ],
+            ),
+            pass(
+                "advect_native",
+                vec![
+                    (1, sampler(linear)),
+                    (3, tex(&self.velocity)),
+                    (4, tex(&self.scalars)),
+                    (5, tex(curl)),
+                    (6, tex(&self.pressure[0].solid)),
+                    (7, tex(static_mask)),
+                    (9, tex(scal_b)),
+                ],
+            ),
+            pass(
+                "maccormack",
+                vec![
+                    (1, sampler(linear)),
+                    (3, tex(&self.velocity)),
+                    (4, tex(&self.scalars)),
+                    (5, tex(scal_b)),
+                    (7, tex(static_mask)),
+                    (9, tex(scal_c)),
                 ],
             ),
         ]

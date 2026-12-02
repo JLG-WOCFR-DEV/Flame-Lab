@@ -27,14 +27,15 @@ fn wall_velocity(q:vec3i)->vec3f {
  let weight=(1.0-smoothstep(0.0,2.0*u.clock.z,blade_distance(p)))*(1.0-exp(-35.0*u.clock.y));
  textureStore(out_v,q,vec4f(select(mix(v,wall,weight),wall,blocked),deficit));
 }
+fn paddle_div_side(q:vec3i,axis:u32,dir:i32)->f32 {
+ let raw=q+offset(axis,dir);let nc=at(raw);
+ let wall=all(raw==nc) && textureLoad(solid,nc,0).r>0.5;
+ return select(div_side(q,axis,dir),wall_velocity(nc)[axis],wall);
+}
 @compute @workgroup_size(64) fn divergence_paddle(@builtin(global_invocation_id) id:vec3u) {
  if invocation_index(id)>=CELL_COUNT {return;}
  let q=coord(invocation_index(id),D); var div=0.0;
- for(var axis=0u;axis<3u;axis++){for(var dir=-1;dir<=1;dir+=2){
-   let raw=q+offset(axis,dir);let nc=at(raw);
-   let wall=all(raw==nc) && textureLoad(solid,nc,0).r>0.5;
-   div+=f32(dir)*select(div_side(q,axis,dir),wall_velocity(nc)[axis],wall);
- }}
+ for(var axis=0u;axis<3u;axis++){div+=paddle_div_side(q,axis,1)-paddle_div_side(q,axis,-1);}
  let rhs=div/(2.0*u.clock.z)-u.f0.x*textureLoad(b,q,0).w;
  textureStore(out_s,q,vec4f(select(rhs,0.0,textureLoad(solid,q,0).r>=0.999),0,0,0));
 }

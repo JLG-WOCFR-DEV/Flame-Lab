@@ -168,6 +168,7 @@
     "src/core/persistence/index.ts",
     "src/core/persistence/png.ts",
     "src/core/persistence/sceneDocument.ts",
+    "src/core/persistence/sceneJson.ts",
     "src/core/persistence/share.ts",
     "src/core/persistence/sheetFraming.ts",
     "src/core/presets.ts",

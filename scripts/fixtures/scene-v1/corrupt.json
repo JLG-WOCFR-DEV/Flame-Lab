@@ -126,40 +126,9 @@
         "text": "{\"version\":42,\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
       },
       "expected": {
-        "document": {
-          "version": 1,
-          "preset": "bois",
-          "combustion": {
-            "oxygenDemand": 0,
-            "sootFormation": 0,
-            "oxygenMix": 0
-          },
-          "flow": {},
-          "render": {
-            "fireGlow": 0,
-            "fireGlowRadius": 14,
-            "edgeFade": 0,
-            "edgeFadeCells": 10,
-            "sharpen": 0,
-            "multiScatter": 0,
-            "detailOctaves": 1,
-            "lightUpdateStride": 1,
-            "floorShadow": 0
-          },
-          "camera": {
-            "position": [
-              1.78,
-              0.92,
-              2.25
-            ],
-            "target": [
-              0,
-              0.66,
-              0
-            ],
-            "fov": 40
-          },
-          "tier": "M"
+        "reject": {
+          "code": "duplicate-key",
+          "path": "document"
         }
       }
     },
@@ -171,8 +140,8 @@
       },
       "expected": {
         "reject": {
-          "code": "unknown-version",
-          "path": "version"
+          "code": "duplicate-key",
+          "path": "document"
         }
       }
     },
@@ -183,41 +152,160 @@
         "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{\"exposure\":99,\"exposure\":3},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
       },
       "expected": {
-        "document": {
-          "version": 1,
-          "preset": "bois",
-          "combustion": {
-            "oxygenDemand": 0,
-            "sootFormation": 0,
-            "oxygenMix": 0
-          },
-          "flow": {},
-          "render": {
-            "exposure": 3,
-            "fireGlow": 0,
-            "fireGlowRadius": 14,
-            "edgeFade": 0,
-            "edgeFadeCells": 10,
-            "sharpen": 0,
-            "multiScatter": 0,
-            "detailOctaves": 1,
-            "lightUpdateStride": 1,
-            "floorShadow": 0
-          },
-          "camera": {
-            "position": [
-              1.78,
-              0.92,
-              2.25
-            ],
-            "target": [
-              0,
-              0.66,
-              0
-            ],
-            "fov": 40
-          },
-          "tier": "M"
+        "reject": {
+          "code": "duplicate-key",
+          "path": "render"
+        }
+      }
+    },
+    {
+      "id": "doublon-camera",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40,\"fov\":42}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "camera"
+        }
+      }
+    },
+    {
+      "id": "doublon-rendu-valeurs-identiques",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{\"lightSteps\":4,\"lightSteps\":4},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "render"
+        }
+      }
+    },
+    {
+      "id": "doublon-rafale",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40},\"gust\":{\"frequency\":60,\"peak\":[1,0,0],\"frequency\":45}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "gust"
+        }
+      }
+    },
+    {
+      "id": "guillemets-echappes-cles-distinctes",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"a\\\"b\":1,\"a\":\"{\\\"a\\\":2}\"}"
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "doublon-guillemet-echappe",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"a\\\"b\":1,\"a\\u0022b\":2}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "doublon-cle-echappee-unicode",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"a\":1,\"\\u0061\":2}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "doublon-cle-unicode-supplementaire",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"🪵\":1,\"\\ud83e\\udeb5\":2}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "doublon-dans-objet-de-tableau",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"extra\":[{},{\"a\\\"b\":{\"\\ud800\":1,\"\\uD800\":2}}]}"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "extra[1][\"a\\\"b\"]"
+        }
+      }
+    },
+    {
+      "id": "doublon-json-malforme",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"a\":1,\"a\":}"
+      },
+      "expected": {
+        "reject": {
+          "code": "json-syntax",
+          "path": "JSON"
+        }
+      }
+    },
+    {
+      "id": "doublon-taille-exacte",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40,\"fov\":42}}",
+        "suffix": {
+          "unit": " ",
+          "count": 16229
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "camera"
+        }
+      }
+    },
+    {
+      "id": "doublon-taille-depassee",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40,\"fov\":42}}",
+        "suffix": {
+          "unit": " ",
+          "count": 16230
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "json-size",
+          "path": "JSON"
         }
       }
     },

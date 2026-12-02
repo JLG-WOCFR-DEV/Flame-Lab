@@ -1,8 +1,9 @@
 # Corpus portable des scènes v1
 
-Le lot C133 fige la lecture du studio Flame Lab à partir de `01a3659`. Les
-cas décrivent des documents de réglages visuels et leurs transports. Chaque
-cas est autonome. Un lecteur Rust peut rejouer les fichiers directement.
+Le lot C133 a établi le corpus de lecture du studio Flame Lab à partir de `01a3659`.
+C166 y fixe le rejet des doublons et la protection des enveloppes trop longues.
+Chaque cas décrit un document de réglages visuels ou son transport et peut
+être rejoué directement par les lecteurs de la même couche.
 
 `npm run c133` rejoue le corpus dans Node. `npm run c133 -- --write`
 régénère uniquement les champs `expected` à partir du lecteur TypeScript.
@@ -30,14 +31,15 @@ de leurs membres et conserver l'ordre des tableaux. Lors de cette comparaison,
 une clé absente diffère d'une clé présente à zéro. Les cas `studio-start` attendent
 aussi `decor` (id du catalogue ou `null`) et `startupTierEligible` (booléen).
 Le décor issu de la query est indépendant du document v1.
-Un cas `studio-slot` peut aussi porter `expected.warning` (`future-slot`) à côté
-d'un document : une enveloppe de version future reste préservée en lecture seule
-pendant qu'une ancienne sauvegarde de la même recette fournit le document.
+Un cas `studio-slot` peut aussi porter `expected.warning` (`future-slot` ou
+`slot-size`) à côté d'un document. L'enveloppe reste en lecture seule pendant
+qu'une ancienne sauvegarde de la même recette fournit le document.
 
 `expected.reject` donne un `code` et, pour les erreurs du lecteur de document,
 un `path`. Le chemin emploie la notation pointée et des indices commençant
 à zéro, par exemple `flow.wind[1]`. `JSON` désigne la couche de lecture
-du texte et `document` la racine. Le pilote traduit les diagnostics français
+du texte et `document` la racine. Les clés hors lettres ASCII, chiffres et
+underscore sont entre crochets sous forme de chaîne JSON. Le pilote traduit les diagnostics français
 actuels en ces codes portables.
 
 ## Formes de l'entrée
@@ -60,9 +62,11 @@ copies de `unit` au champ `text`. Le corpus emploie un espace ASCII ou
 `{ text, suffix }`. Une clé omise correspond à une entrée absente. La lecture
 ne provoque ni réécriture ni suppression.
 
-Pour les doublons en `scene-text`, le lecteur de référence retient la dernière
-occurrence avant validation. Les cas conservent les deux occurrences dans
-leur ordre d'origine. Les exposants `1e309` et `-1e309` sont des nombres
+Les lecteurs rejettent le premier doublon de clé rencontré dans un JSON bien
+formé. Ils comparent les unités UTF-16 des clés décodées par les règles JSON.
+Ainsi `"a"` et `"\u0061"` désignent la même clé, et `"a\"b"` et `"a"` sont
+distinctes. La comparaison respecte la casse et les unités d'origine après
+décodage, sans normalisation Unicode. Les exposants `1e309` et `-1e309` sont des nombres
 syntaxiquement valides dont la conversion dépasse la plage des flottants
 IEEE 754 sur 64 bits.
 Le lecteur les refuse au chemin de la valeur. Le lecteur de document compte
@@ -76,12 +80,17 @@ L'emplacement courant est `flame-studio:scene:v1:preset:<preset>` ou
 le studio peut reprendre l'autosave global, puis l'ancienne copie de recette
 `flame-studio:palette:scene:v1:<preset>`. La reprise d'un autosave global pour
 un décor demande la même identité dans `entryState.studioSceneEdit`.
+La limite d'une enveloppe studio est de 16 544 unités UTF-16 incluses.
+Au-delà, le lecteur signale `slot-size` avant toute analyse JSON et protège
+le texte contre l'écrasement par une sauvegarde. Dans la limite, une enveloppe
+future reste opaque et préservée sous `future-slot`.
 
 ## Codes de rejet
 
 | Code | Sens |
 | --- | --- |
 | `json-size`, `json-syntax` | Texte de document trop long ou JSON invalide. |
+| `duplicate-key` | Clé répétée dans un objet du document. Le chemin désigne cet objet. |
 | `unknown-version` | Version du document différente de la valeur numérique 1. |
 | `required-key`, `unknown-key` | Champ requis absent ou clé inconnue. |
 | `object-required`, `boolean-required`, `vec3-required` | Type ou forme attendus. |
@@ -90,7 +99,7 @@ un décor demande la même identité dans `entryState.studioSceneEdit`.
 | `unknown-reference`, `unavailable-tool`, `incompatible-tools` | Référence inconnue, outil indisponible ou association d'outils refusée. |
 | `unsupported-value`, `recipe-constraint` | Valeur hors ensemble discret ou restriction de la recette. |
 | `url-required`, `share-format`, `share-size`, `share-encoding` | URL non absolue, préfixe inconnu, fragment trop long ou encodage invalide. |
-| `corrupt-slot`, `future-slot` | Emplacement sans document utilisable à cause d'une corruption ou d'une version future préservée en lecture seule. |
+| `corrupt-slot`, `future-slot`, `slot-size` | Emplacement sans document utilisable à cause d'une corruption, d'une version future ou d'une enveloppe trop longue. Les deux derniers cas sont en lecture seule. |
 
 Les erreurs après décodage du fragment ou lecture de l'autosave historique
 gardent les codes du document. L'emplacement du studio signale une corruption

@@ -25,6 +25,7 @@ const fixtures = {
 const sceneErrors = [
   [/^texte absent ou trop volumineux /, 'json-size'],
   [/^document corrompu ou JSON mal formé\.$/, 'json-syntax'],
+  [/^clé JSON dupliquée\.$/, 'duplicate-key'],
   [/^version inconnue /, 'unknown-version'],
   [/^objet attendu\.$/, 'object-required'],
   [/^champ inconnu /, 'unknown-key'],
@@ -49,10 +50,13 @@ const transportErrors = new Map([
   ['Lien de scène invalide : URL absolue attendue.', 'url-required'],
   ['Sauvegarde locale corrompue.', 'corrupt-slot'],
   ['Sauvegarde locale de version plus récente en lecture seule.', 'future-slot'],
+  ['Sauvegarde locale trop volumineuse, conservée en lecture seule.', 'slot-size'],
 ]);
+const readOnlySlots = new Set(['future-slot', 'slot-size']);
 
 function reject(message) {
-  const match = /^Scène invalide — (.+?) : (.+)$/.exec(message);
+  const match = /^Scène invalide — (.+) : (clé JSON dupliquée\.)$/s.exec(message)
+    ?? /^Scène invalide — (.+?) : (.+)$/.exec(message);
   if (match) {
     const [, path, reason] = match;
     const [, code] = sceneErrors.find(([pattern]) => pattern.test(reason)) ?? [];
@@ -93,14 +97,14 @@ function readStorage(input) {
       assert.ok(input.decor === undefined || scene, 'Décor de test absent du catalogue');
       const view = createSceneSaves(storage, input.entryState).inspect(input.preset, scene);
       if (view.message && view.document) {
-        // A readable older save may accompany a preserved future envelope: keep both facts.
+        // A readable older save can accompany a preserved read-only envelope.
         const { reject: warning } = reject(view.message);
-        assert.equal(warning.code, 'future-slot', 'Seule une version future préservée peut accompagner un document');
+        assert.ok(readOnlySlots.has(warning.code), 'Seul un emplacement préservé peut accompagner un document');
         result = { document: view.document, warning: warning.code };
       } else {
         result = view.message ? reject(view.message) : { document: view.document };
       }
-      if ((result.reject ?? { code: result.warning }).code === 'future-slot') assert.equal(view.slot.future, records.get(view.key));
+      if (readOnlySlots.has(result.reject?.code ?? result.warning)) assert.equal(view.slot.readOnly, records.get(view.key));
       break;
     }
     case 'studio-start': {

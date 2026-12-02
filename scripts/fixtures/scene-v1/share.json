@@ -358,6 +358,19 @@
           "path": "render.exposure"
         }
       }
+    },
+    {
+      "id": "fragment-document-avec-doublon",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=eyJ2ZXJzaW9uIjoxLCJwcmVzZXQiOiJib2lzIiwidGllciI6IlMiLCJjb21idXN0aW9uIjp7fSwiZmxvdyI6e30sInJlbmRlciI6e30sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwLCJmb3YiOjQyfX0"
+      },
+      "expected": {
+        "reject": {
+          "code": "duplicate-key",
+          "path": "camera"
+        }
+      }
     }
   ]
 }

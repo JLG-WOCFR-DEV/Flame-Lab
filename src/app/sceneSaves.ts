@@ -2,6 +2,7 @@ import {
   AUTOSAVE_KEY, MAX_SCENE_JSON_LENGTH, loadAutosave, parseSceneDocument, serializeSceneDocument, validateSceneDocument,
   type SceneDocument, type SceneStorage,
 } from '../core/persistence/index.ts';
+import { duplicateObjectPath } from '../core/persistence/sceneJson.ts';
 import { PRESETS, type PresetId } from '../core/presets.ts';
 import { STUDIO_SCENES, ownsAutosave, type StudioScene } from './scenes/catalogue.ts';
 
@@ -15,11 +16,13 @@ const unreadable = 'Lecture de la sauvegarde locale impossible : stockage indisp
 const corrupt = 'Sauvegarde locale corrompue.';
 const sessionOnly = 'Sauvegarde locale impossible. Réglages gardés pour cet onglet.';
 const readOnly = 'Sauvegarde locale de version plus récente en lecture seule.';
+const oversized = 'Sauvegarde locale trop volumineuse, conservée en lecture seule.';
+export const MAX_STUDIO_SLOT_LENGTH = MAX_SCENE_JSON_LENGTH + 160;
 const draftReplaced = 'Une version plus récente a remplacé votre brouillon, récupérable dans cet onglet.';
 
 type Revision = { time: number; tab: string };
 type Saved = { document: SceneDocument; revision: Revision | null; legacy: string };
-type Slot = { saved: Saved | null; message: string; future?: string };
+type Slot = { saved: Saved | null; message: string; readOnly?: string };
 type Draft = { document: SceneDocument; origin: Slot };
 type OpenSlot = { loaded?: Slot; latest: Slot; draft?: Draft; linked?: Draft; recovery?: SceneDocument };
 export type SceneSaveView = {
@@ -27,16 +30,16 @@ export type SceneSaveView = {
   linked: boolean; recoverableDraft?: SceneDocument;
 };
 
-/** C123: identity of the save a view shows (revision, legacy record or future envelope). */
+/** C123: identity of the save a view shows (revision, legacy record or read-only envelope). */
 export function slotRevision(view: { slot: Slot }): string {
-  const { saved, future } = view.slot;
-  if (future) return `future:${future}`;
+  const { saved } = view.slot;
+  if (view.slot.readOnly) return `${view.slot.message === oversized ? 'slot-size' : 'future'}:${view.slot.readOnly}`;
   if (!saved) return 'empty';
   return saved.revision ? `${saved.revision.time}:${saved.revision.tab}` : `legacy:${saved.legacy}`;
 }
 
 function sameSlot(a: Slot | undefined, b: Slot): boolean {
-  return a?.future === b.future && sameRevision(a?.saved ?? null, b.saved);
+  return a?.readOnly === b.readOnly && sameRevision(a?.saved ?? null, b.saved);
 }
 
 function compare(a: Revision, b: Revision): number {
@@ -75,10 +78,12 @@ function legacyDocument(document: SceneDocument, key: string): Saved {
 function readCanonical(storage: SceneStorage, preset: PresetId, scene?: StudioScene | null): Slot {
   const json = storage.getItem(sceneSlotKey(preset, scene));
   if (json === null) return { saved: null, message: '' };
+  if (json.length > MAX_STUDIO_SLOT_LENGTH) return { saved: null, message: oversized, readOnly: json };
   try {
+    const duplicate = duplicateObjectPath(json);
     const entry = JSON.parse(json);
-    if (Number.isInteger(entry?.version) && entry.version > 1) return { saved: null, message: readOnly, future: json };
-    if (json.length > MAX_SCENE_JSON_LENGTH + 160) throw new Error(corrupt);
+    if (Number.isInteger(entry?.version) && entry.version > 1) return { saved: null, message: readOnly, readOnly: json };
+    if (duplicate !== undefined) throw new Error(corrupt);
     return { saved: parseSlot(entry, preset), message: '' };
   } catch { return { saved: null, message: corrupt }; }
 }
@@ -88,7 +93,7 @@ function readSlot(storage: SceneStorage, preset: PresetId, scene?: StudioScene |
   if (current.saved) return current;
   const legacy = loadAutosave(storage);
   if (legacy.ok && legacy.value?.preset === preset && (!scene || ownsAutosave(entryState, scene, legacy.value))) {
-    return { ...current, saved: legacyDocument(legacy.value, AUTOSAVE_KEY), message: current.future ? readOnly : '' };
+    return { ...current, saved: legacyDocument(legacy.value, AUTOSAVE_KEY), message: current.readOnly ? current.message : '' };
   }
   if (!scene) {
     const key = legacyCopyKey(preset);
@@ -96,7 +101,7 @@ function readSlot(storage: SceneStorage, preset: PresetId, scene?: StudioScene |
     if (json !== null) {
       try {
         const document = parseSceneDocument(json);
-        if (document.preset === preset) return { ...current, saved: legacyDocument(document, key), message: current.future ? readOnly : '' };
+        if (document.preset === preset) return { ...current, saved: legacyDocument(document, key), message: current.readOnly ? current.message : '' };
       } catch { /* A malformed C84 copy cannot hide a usable v1 autosave. */ }
       return { ...current, message: current.message || corrupt };
     }
@@ -133,7 +138,7 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
   const viewOf = (key: string, state: OpenSlot, message = state.latest.message): SceneSaveView => ({
     key, slot: state.latest,
     document: state.draft?.document ?? state.linked?.document ?? state.latest.saved?.document ?? null,
-    message: [state.latest.future ? readOnly : state.draft ? sessionOnly : message, state.recovery && draftReplaced].filter(Boolean).join(' '),
+    message: [state.latest.readOnly ? state.latest.message : state.draft ? sessionOnly : message, state.recovery && draftReplaced].filter(Boolean).join(' '),
     linked: !state.draft && Boolean(state.linked),
     recoverableDraft: state.recovery,
   });
@@ -212,7 +217,7 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
         return { status: 'conflict', view: viewOf(key, state) };
       }
       try {
-        if (current.message === unreadable || current.future) throw new Error(current.message);
+        if (current.message === unreadable || current.readOnly) throw new Error(current.message);
         tab ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
         lastTime = Math.max(Date.now(), lastTime + 1, (current.saved?.revision?.time ?? 0) + 1);
         if (!Number.isSafeInteger(lastTime)) throw new Error(corrupt);

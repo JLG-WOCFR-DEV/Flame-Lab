@@ -1,13 +1,13 @@
 // Specializations used only while a structural paddle is installed.
 struct PaddleWall {
- center_angle: vec4f, shape: vec4f, origin_depth: vec4f, velocity_spin: vec4f
+ center_angle: vec4f, shape: vec4f, origin_depth: vec4f, velocity_spin: vec4f, water:array<vec4f,3>, rotation:vec2f
 }
 @group(0) @binding(13) var<uniform> blade: PaddleWall;
 @group(0) @binding(14) var static_mask: texture_3d<f32>;
 
 fn blade_distance(p:vec3f)->f32 {
  let v=p-blade.center_angle.xyz;
- let c=cos(blade.center_angle.w); let s=sin(blade.center_angle.w);
+ let c=blade.rotation.x; let s=blade.rotation.y;
  let q=abs(vec3f(c*v.x+s*v.y,c*v.y-s*v.x,v.z))-vec3f(blade.shape.xy,blade.origin_depth.w);
  return length(max(q,vec3f(0)))+min(max(q.x,max(q.y,q.z)),0.0);
 }
@@ -21,8 +21,8 @@ fn wall_velocity(q:vec3i)->vec3f {
  let blocked=textureLoad(solid,q,0).r>0.5;
  var deficit=0.0;
  if u.s2.y>0.0 {deficit=select(clamp(textureLoad(transported,q,0).w+u.s2.y*u.clock.y*textureLoad(b,q,0).w,0.0,1.0),1.0,blocked);}
- var v=velocity_cell(q,deficit).xyz;
- let p=world(uvw(q));
+ let p=tool_cell_world(q);
+ var v=velocity_cell(q,true,deficit).xyz;
  let wall=wall_velocity(q);
  let weight=(1.0-smoothstep(0.0,2.0*u.clock.z,blade_distance(p)))*(1.0-exp(-35.0*u.clock.y));
  textureStore(out_v,q,vec4f(select(mix(v,wall,weight),wall,blocked),deficit));

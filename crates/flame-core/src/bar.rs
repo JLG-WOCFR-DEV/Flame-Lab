@@ -268,6 +268,12 @@ impl Pose {
         .map(|v| v as f32);
         core.queue
             .write_buffer(uniform, 0, bytemuck::cast_slice(&values));
+        let (sin, cos) = self.angle.sin_cos();
+        core.queue.write_buffer(
+            uniform,
+            112,
+            bytemuck::cast_slice(&[cos as f32, sin as f32]),
+        );
     }
 }
 impl Core {
@@ -296,7 +302,7 @@ impl Core {
         } else {
             16
         };
-        let uniform = make(112, U::UNIFORM | U::COPY_DST);
+        let uniform = make(128, U::UNIFORM | U::COPY_DST);
         let heat = make(96 * depth, U::STORAGE | U::COPY_SRC | U::COPY_DST);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             min_filter: wgpu::FilterMode::Linear,

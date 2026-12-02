@@ -3,13 +3,15 @@ mod paddle_probe;
 use super::*;
 use crate::{bar::PaddleShape, context, grid::Tier};
 fn core() -> Core {
+    core_with_recipe(recipe::get("brasier").unwrap())
+}
+fn core_with_recipe(recipe: recipe::Recipe) -> Core {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::METAL,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     let (d, q) = pollster::block_on(context::request_device(&adapter)).unwrap();
-    let recipe = recipe::get("brasier").unwrap();
     let grid = recipe.grid(Tier::S);
     Core::with_native_grid(d, q, wgpu::TextureFormat::Rgba8Unorm, recipe, grid).unwrap()
 }
@@ -28,6 +30,102 @@ fn read(core: &Core, b: &wgpu::Buffer) -> Vec<u8> {
     b.unmap();
     bytes
 }
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bellows_velocity_fp16_at_tick_331() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut recipe = recipe::native("brasier").unwrap();
+    recipe.select_native(&serde_json::json!({})).unwrap();
+    let mut core = core_with_recipe(recipe);
+    core.place_paddle(PaddleShape::Paddle, [0., 0.9, 0.], 0.65)
+        .unwrap();
+    core.blow_at(Some([-0.45, 0.02, 0.]), [0., 0., -1.])
+        .unwrap();
+    for _ in 285..331 {
+        core.step_water();
+    }
+    core.step_count = 330;
+    core.write_simulation_clock();
+    // At 84481 the filtered vertical velocity, heat and soot are exactly zero.
+    // Only the curl stencil and the spherical force contribute to the y component.
+    let index = 84481usize;
+    let mut curl = vec![[0u16; 4]; core.grid.cell_count];
+    curl[index] = [-0.330810546875, 14.6015625, 3.4921875, 15.015625]
+        .map(|v| half::f16::from_f64(v).to_bits());
+    for (offset, magnitude) in [
+        (-1, 13.6953125),
+        (1, 18.6875),
+        (-48, 2.59375),
+        (48, 13.6328125),
+        (-3840, 12.6875),
+        (3840, 16.921875),
+    ] {
+        let j = index.checked_add_signed(offset).unwrap();
+        curl[j][3] = half::f16::from_f64(magnitude).to_bits();
+    }
+    core.owned[3].upload(&core.queue, bytemuck::cast_slice(&curl), 8);
+    let mut encoder = core.device.create_command_encoder(&Default::default());
+    let velocity = &core.paddle.as_ref().unwrap().wall[0];
+    core.dispatch(
+        &mut encoder,
+        std::slice::from_ref(velocity),
+        "vitesse",
+        None,
+    );
+    core.queue.submit([encoder.finish()]);
+    let copy = core.owned[0].copy_to_buffer(&core.device, &core.queue, 8);
+    let actual = copy.unpad(&read(&core, &copy.buffer));
+    let y = &actual[index * 8 + 2..index * 8 + 4];
+    assert_eq!(
+        y,
+        &half::f16::from_f64(-0.0003502368927001953).to_le_bytes()
+    );
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn wet_reaction_fp16_at_tick_465() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut recipe = recipe::native("brasier").unwrap();
+    recipe.select_native(&serde_json::json!({})).unwrap();
+    let mut core = core_with_recipe(recipe);
+    core.blow_at(Some([-0.45, 0.02, 0.]), [0., 0., -1.])
+        .unwrap();
+    core.step_count = 464;
+    core.step_water();
+    core.write_simulation_clock();
+    // Common MacCormack input from TSL. Reaction reads only its own scalar texel.
+    let witnesses = [
+        (69152, 0.7646484375, 0, 0.0032024383544921875),
+        (122900, 0.66259765625, 2, 0.0056304931640625),
+    ];
+    let mut corrected = vec![0u8; core.grid.cell_count * 8];
+    for (index, heat, _, _) in witnesses {
+        corrected[index * 8 + 2..index * 8 + 4]
+            .copy_from_slice(&half::f16::from_f64(heat).to_le_bytes());
+    }
+    core.owned[2].upload(&core.queue, &corrected, 8);
+    let mut encoder = core.device.create_command_encoder(&Default::default());
+    let reaction = &core.watering.as_ref().unwrap().reaction;
+    core.dispatch(
+        &mut encoder,
+        std::slice::from_ref(reaction),
+        "reaction",
+        None,
+    );
+    core.queue.submit([encoder.finish()]);
+    let copy = core.scalars.copy_to_buffer(&core.device, &core.queue, 8);
+    let actual = copy.unpad(&read(&core, &copy.buffer));
+    for (index, _, channel, expected) in witnesses {
+        let start = 8 * index + 2 * channel;
+        assert_eq!(
+            &actual[start..start + 2],
+            &half::f16::from_f64(expected).to_le_bytes(),
+            "texel {index}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "Metal sous verrou 47391"]
 fn temperature_minifiee_de_la_lame() {

@@ -83,6 +83,36 @@ fn bed_factor(bed: &[u8; 256], source: &Brush, p: V3) -> f64 {
     let row = |z| cell(x as usize, z) * (1. - x.fract()) + cell(x as usize + 1, z) * x.fract();
     row(z as usize) * (1. - z.fract()) + row(z as usize + 1) * z.fract()
 }
+// The TSL tool graphs round normalized texel coordinates before the world transform.
+fn tool_cell_world(cell: [usize; 3], dims: [usize; 3], size: V3, origin: V3) -> V3 {
+    std::array::from_fn(|axis| {
+        let uv = (cell[axis] as f32 + 0.5) * (dims[axis] as f32).recip();
+        f64::from(uv.mul_add(size[axis] as f32, origin[axis] as f32))
+    })
+}
+
+fn paddle_confinement(velocity: V3, gradient: V3, curl: V3, spatial_dt: f32, strength: f32) -> V3 {
+    let gradient = gradient.map(|v| v as f32);
+    let norm = gradient.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-5);
+    let normal = gradient.map(|x| x / norm);
+    std::array::from_fn(|axis| {
+        let j = (axis + 1) % 3;
+        let k = (axis + 2) % 3;
+        let rotation = normal[j] * curl[k] as f32 - normal[k] * curl[j] as f32;
+        f64::from((rotation * spatial_dt).mul_add(strength, velocity[axis] as f32))
+    })
+}
+
+fn tool_sphere_weight(slot: &[f32], point: V3) -> f64 {
+    let delta = std::array::from_fn::<_, 3, _>(|i| point[i] as f32 - slot[4 + i]);
+    let squared = delta.iter().map(|x| x * x).sum::<f32>();
+    let inverse_length = squared.max(f32::MIN_POSITIVE).sqrt().recip();
+    let distance = squared.mul_add(inverse_length, -slot[7]);
+    let width = slot[11];
+    let t = ((distance + 0.5 * width) / width).clamp(0., 1.);
+    f64::from(1. - t * t * (3. - 2. * t))
+}
+
 fn packed_weight(slot: &[f32], p: V3) -> f64 {
     if slot[2] < 0.5 {
         return 0.0;
@@ -243,6 +273,11 @@ impl Solver {
         self.wet_bed = None;
     }
     pub fn step(&mut self) {
+        self.step_with_paddle_forces(false);
+    }
+
+    /// Gas-force arithmetic used by the paddle pipeline. Wall coverage is supplied separately.
+    pub fn step_with_paddle_forces(&mut self, paddle_forces: bool) {
         let d = self.grid.dims.map(|v| v as usize);
         let n = self.grid.cell_count;
         let h = self.grid.cell_size as f32 as f64;
@@ -354,7 +389,12 @@ impl Solver {
         // Source injection followed by the tested reaction mirror.
         let scalars: Vec<V4> = (0..n)
             .map(|i| {
-                let p = world(uv(coord(d, i)));
+                let cell = coord(d, i);
+                let p = if self.wet_bed.is_some() {
+                    tool_cell_world(cell, d, size, origin)
+                } else {
+                    world(uv(cell))
+                };
                 let mut s = corrected[i].map(|v| v.max(0.0));
                 let noise = sample(
                     &self.noise,
@@ -450,13 +490,25 @@ impl Solver {
                 } else {
                     1.0
                 };
-                v = add(
-                    v,
-                    mul(
-                        cross(normal, xyz(curl[i])),
-                        f("vorticity") * h * (1.0 + f("vorticityFlameBoost") * hot) * gate * dt,
-                    ),
-                );
+                if paddle_forces && !st.gate_active() {
+                    let rotation_scale = f("vorticity") as f32
+                        * (1.0 + f("vorticityFlameBoost") as f32 * hot as f32);
+                    v = paddle_confinement(
+                        v,
+                        gradient,
+                        xyz(curl[i]),
+                        h as f32 * dt as f32,
+                        rotation_scale,
+                    );
+                } else {
+                    v = add(
+                        v,
+                        mul(
+                            cross(normal, xyz(curl[i])),
+                            f("vorticity") * h * (1.0 + f("vorticityFlameBoost") * hot) * gate * dt,
+                        ),
+                    );
+                }
                 let noise = sample(
                     &self.noise,
                     [64; 3],
@@ -470,8 +522,16 @@ impl Solver {
                     v[a] += (noise[a] * 2.0 - 1.0) * f("turbulence") * hot * dt + wind[a] * dt;
                 }
                 for slot in packed.chunks_exact(20) {
-                    let w = packed_weight(slot, p);
                     let kind = slot[0];
+                    let w = if paddle_forces
+                        && (0.5..1.5).contains(&kind)
+                        && slot[1] < 0.5
+                        && slot[2] > 0.5
+                    {
+                        tool_sphere_weight(slot, tool_cell_world(c, d, size, origin))
+                    } else {
+                        packed_weight(slot, p)
+                    };
                     let dir = std::array::from_fn::<_, 3, _>(|a| f64::from(slot[12 + a]));
                     if kind < 0.5 && slot[15] > 0.0 {
                         for a in 0..3 {
@@ -574,5 +634,21 @@ impl Solver {
         self.scalars = scalars;
         self.velocity = velocity;
         self.steps += 1;
+    }
+}
+
+#[cfg(test)]
+mod paddle_force_tests {
+    use super::*;
+    #[test]
+    fn confinement_before_publication_at_90198() {
+        let updated = paddle_confinement(
+            [-0.0091552734375, 0., 0.],
+            [0.65625, 16.1875, -0.9375],
+            [-7.734375, -33.25, 25.8125],
+            0.045f32 * (1.0f32 / 60.),
+            0.5,
+        );
+        assert_eq!((updated[0] as f32).to_bits(), 0xb966b380);
     }
 }

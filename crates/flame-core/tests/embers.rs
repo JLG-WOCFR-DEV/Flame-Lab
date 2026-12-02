@@ -58,13 +58,27 @@ fn bois() {
         &fs::read(directory().join("tsl/1-bois/c136-observed.json")).unwrap(),
     )
     .unwrap();
+    for (seconds, manifest) in [(2, "native.json"), (8, "native-8.json")] {
+        save(
+            manifest,
+            json!(capture_bois(&d, &q, &observed["pose"], seconds)),
+        );
+    }
+}
+
+fn capture_bois(
+    d: &wgpu::Device,
+    q: &wgpu::Queue,
+    pose: &serde_json::Value,
+    seconds: u32,
+) -> Vec<serde_json::Value> {
     let mut arms = vec![];
     for rate in [0., 36.] {
-        let mut core = core(&d, &q, Tier::M);
+        let mut core = core(d, q, Tier::M);
         core.set_ember_rate(rate).unwrap();
-        core.scene = Some(CoreScene::new(&d, &q, "bois", core.render.size()).unwrap());
+        core.scene = Some(CoreScene::new(d, q, "bois", core.render.size()).unwrap());
         core.bind_scene().unwrap();
-        core.set_camera_pose(serde_json::from_value(observed["pose"].clone()).unwrap())
+        core.set_camera_pose(serde_json::from_value(pose.clone()).unwrap())
             .unwrap();
         core.set_framing_offset(0.);
         core.set_render_params(&json!({"raySteps":96,"renderScale":0.5}))
@@ -72,23 +86,39 @@ fn bois() {
         core.set_pressure_cycles(1).unwrap();
         core.reset();
         core.frame(None, false, false, None);
-        let background = map(&d, &core.copy_image());
-        for i in 0..120 {
+        let background = map(d, &core.copy_image());
+        for i in 0..seconds * 60 {
             core.frame(None, true, false, None);
             if i % 8 == 7 {
                 d.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             }
         }
         let name = if rate == 0. { "off" } else { "on" };
-        for (t, bytes) in [(0, background), (2, map(&d, &core.copy_image()))] {
-            fs::write(directory().join(format!("bois-{name}-{t}.rgba")), bytes).unwrap();
+        let pixels = map(d, &core.copy_image());
+        let captured_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        let base = directory().join(format!("bois-{name}-0.rgba"));
+        if seconds == 2 {
+            fs::write(base, background).unwrap();
+        } else {
+            assert!(
+                background == fs::read(base).unwrap(),
+                "fond Bois à {seconds} s"
+            );
         }
+        fs::write(
+            directory().join(format!("bois-{name}-{seconds}.rgba")),
+            pixels,
+        )
+        .unwrap();
         arms.push(json!({"rate":rate,"capacity":core.render.ember_capacity(),"dispatches":core.dispatches_per_step(),
-            "steps":core.step_count,"camera":core.get_camera_pose(),"grid":core.grid,"size":core.render.size(),
+            "steps":core.step_count,"capturedUnixMs":captured_ms,"camera":core.get_camera_pose(),"grid":core.grid,"size":core.render.size(),
             "params":core.render.params(),"look":core.render.native_look()}));
         if rate > 0. {
             core.frame(None, false, true, None);
-            let live = map(&d, &core.copy_image());
+            let live = map(d, &core.copy_image());
             let dead =
                 vec![[0f32, 0., 0., -1., 0., 0., 0., 0.]; core.render.ember_capacity() as usize];
             q.write_buffer(
@@ -97,7 +127,7 @@ fn bois() {
                 bytemuck::cast_slice(&dead),
             );
             core.frame(None, false, true, None);
-            let cleared = map(&d, &core.copy_image());
+            let cleared = map(d, &core.copy_image());
             let changed = live
                 .chunks_exact(4)
                 .zip(cleared.chunks_exact(4))
@@ -109,7 +139,7 @@ fn bois() {
         core.dispose();
         core.dispose();
     }
-    save("native.json", json!(arms));
+    arms
 }
 
 #[test]

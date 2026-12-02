@@ -131,37 +131,93 @@ if (process.argv.includes('--oracle')) {
   writeFileSync(join(root,'wasm-comparison.json'), JSON.stringify(result,null,2)+'\n');
   console.log(result);
 } else {
-  const [off, on] = json('native.json');
   const capture = json('tsl/capture.json'), run = capture.runs[0];
   const observed = json('tsl/1-bois/c136-observed.json');
   assert.ok(capture.headless && capture.complete && capture.sourceUnchanged);
-  assert.equal(observed.engine,'tsl'); assert.equal(observed.profile,'balanced');
-  assert.equal(observed.quality.pressureCycles,1); assert.equal(observed.quality.maxSubsteps,1);
-  assert.ok(Math.abs(observed.time-on.steps/60)<1e-7);
-  for (const [k,v] of Object.entries({...on.params,...on.look})) assert.deepEqual(observed.params[k],v,k);
-  assert.deepEqual(on.grid.dims,run.grid.dims); assert.deepEqual(on.grid.worldSize,run.grid.worldSize);
-  assert.deepEqual(on.camera,observed.pose); assert.deepEqual(on.size,[VIEWPORT.width,VIEWPORT.height]);
-  assert.equal(on.capacity,128); assert.equal(off.capacity,0); assert.equal(on.dispatches-off.dispatches,1);
-  assert.deepEqual(read('bois-on-0.rgba'),read('bois-off-0.rgba'));
+  assert.equal(run.id, 'bois');
+  assert.equal(run.engine, 'tsl');
+  assert.equal(run.profile, 'balanced');
+  assert.equal(run.framingOffset, 0);
+  assert.deepEqual(run.camera, observed.pose);
+  assert.equal(observed.engine, run.engine);
+  assert.equal(observed.profile, run.profile);
+  assert.ok(Math.abs(observed.time - 2) < 1e-7);
+  assert.equal(observed.quality.pressureCycles, 1);
+  assert.equal(observed.quality.maxSubsteps, 1);
+
+  const base = read('bois-on-0.rgba');
+  assert.deepEqual(base, read('bois-off-0.rgba'));
   for (const [t,expected] of [[0,'5fe02a9ec3cb2af72984f596f59d011118298425ce5971d60109b51552d456d7'],
     [2,'32507e96414672f17c45fa919758b1a28b6218d7417ed0878dcaf4579bd39a5c']]) {
     assert.equal(createHash('sha256').update(read(`bois-off-${t}.rgba`)).digest('hex'),expected,'C136 Bois M '+t+' s');
   }
-  assert.ok(on.heldParticlePixels>0);
-  const [x0,y0,x1,y1] = RECIPES.bois.roi;
-  const native = read('bois-on-2.rgba'), base = read('bois-on-0.rgba'), cut = read('bois-off-2.rgba');
-  const ref = PNG.sync.read(read('tsl/'+run.frames.find(v => v.time===2).file)).data;
-  const pair = new PNG({width:2*VIEWPORT.width,height:VIEWPORT.height});
-  for (const [index,pixels] of [ref,native].entries()) {
-    PNG.bitblt({data:pixels,...VIEWPORT},pair,0,0,VIEWPORT.width,VIEWPORT.height,index*VIEWPORT.width,0);
+  const background = readTslImage(run.background);
+  const results = [];
+  for (const [time, manifest] of [[2, 'native.json'], [8, 'native-8.json']]) {
+    const [off, on] = json(manifest);
+    const frame = run.frames.find(frame => frame.time === time);
+    assert.ok(frame && frame.visible && Math.abs(frame.simulationTime - time) < 1e-7);
+    assert.equal(frame.steps, time * 60);
+    for (const arm of [off, on]) {
+      assert.equal(arm.steps, frame.steps);
+      assert.deepEqual(arm.camera, run.camera);
+      assert.deepEqual(arm.grid.dims, run.grid.dims);
+      assert.deepEqual(arm.grid.worldSize, run.grid.worldSize);
+      assert.deepEqual(arm.size, [VIEWPORT.width, VIEWPORT.height]);
+      for (const [key, value] of Object.entries({...arm.params, ...arm.look})) {
+        assert.deepEqual(observed.params[key], value, key);
+      }
+    }
+    assert.equal(on.capacity, 128);
+    assert.equal(off.capacity, 0);
+    assert.equal(on.dispatches - off.dispatches, 1);
+    assert.ok(on.heldParticlePixels > 0);
+
+    const ref = readTslImage(frame);
+    const native = read(`bois-on-${time}.rgba`), cut = read(`bois-off-${time}.rgba`);
+    for (const pixels of [base, native, cut]) assert.equal(pixels.length, ref.length);
+    const pair = new PNG({width: 2 * VIEWPORT.width, height: VIEWPORT.height});
+    for (const [index, pixels] of [ref, native].entries()) {
+      PNG.bitblt({data: pixels, ...VIEWPORT}, pair, 0, 0, VIEWPORT.width, VIEWPORT.height, index * VIEWPORT.width, 0);
+    }
+    writeFileSync(join(root, `bois-${time}s.png`), PNG.sync.write(pair));
+
+    const tsl = emberSpots(ref, background), active = emberSpots(native, base), disabled = emberSpots(cut, base);
+    const embers = { tsl, active, disabled, activePass: meetsEmberLimits(active, tsl), disabledPass: meetsEmberLimits(disabled, tsl) };
+    const activeGlobal = globalMeasures(native, base, ref, background);
+    const disabledGlobal = globalMeasures(cut, base, ref, background);
+    const [x0, y0, x1, y1] = RECIPES.bois.roi;
+    let changedPixels = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = 4 * (y * VIEWPORT.width + x);
+      if (!native.subarray(i, i + 3).equals(cut.subarray(i, i + 3))) changedPixels++;
+    }
+    const result = { time, ...activeGlobal, disabledGlobal, changedPixels, heldParticlePixels: on.heldParticlePixels, embers };
+    writeFileSync(join(root, time === 2 ? 'comparison.json' : 'comparison-8.json'), JSON.stringify(result, null, 2) + '\n');
+    console.log(result);
+    results.push(result);
   }
-  writeFileSync(join(root,'bois-2s.png'),PNG.sync.write(pair));
-  const background = PNG.sync.read(read('tsl/'+run.background.file)).data;
-  let error=0, changed=0;
+  for (const {time, globalPass, changedPixels, embers} of results) {
+    assert.ok(globalPass && changedPixels > 0, `Mesures globales Bois à ${time} s`);
+    assert.ok(embers.activePass, `Braises actives hors tolérance à ${time} s`);
+    assert.ok(!embers.disabledPass, `Le témoin coupé doit échouer sur les braises à ${time} s`);
+  }
+}
+
+function readTslImage(frame) {
+  const bytes = read(join('tsl', frame.file));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), frame.sha256, frame.file);
+  const image = PNG.sync.read(bytes);
+  assert.deepEqual([image.width, image.height], [VIEWPORT.width, VIEWPORT.height]);
+  return image.data;
+}
+
+function globalMeasures(native, base, ref, background) {
+  const [x0,y0,x1,y1] = RECIPES.bois.roi;
+  let error=0;
   const sums = [[0,0,0],[0,0,0]];
   for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++) {
     const i=4*(x+y*VIEWPORT.width);
-    if(!native.subarray(i,i+3).equals(cut.subarray(i,i+3))) changed++;
     for(let j=i;j<i+3;j++){
       const n=native[j]-base[j], t=ref[j]-background[j];
       error+=Math.abs(n-t);
@@ -174,7 +230,8 @@ if (process.argv.includes('--oracle')) {
   const centroid=[(nx/en-tx/et)/(x1-x0),(ny/en-ty/et)/(y1-y0)];
   const flipped=(y0+y1-1-ny/en-ty/et)/(y1-y0);
   const mae=error/(3*(x1-x0)*(y1-y0)), energyRatio=en/et;
-  const result={mae,energyRatio,centroid,flipped,changedPixels:changed,heldParticlePixels:on.heldParticlePixels,limits:{mae:8,energy:0.25,placement:0.1}};
-  writeFileSync(join(root,'comparison.json'),JSON.stringify(result,null,2)+'\n'); console.log(result);
-  assert.ok(mae<=8 && Math.abs(energyRatio-1)<=0.25 && centroid.every(v=>Math.abs(v)<=0.1) && Math.abs(flipped)>0.1 && changed>0);
+  const limits = { mae: 8, energy: 0.25, placement: 0.1 };
+  const globalPass = mae <= limits.mae && Math.abs(energyRatio - 1) <= limits.energy
+    && centroid.every(value => Math.abs(value) <= limits.placement) && Math.abs(flipped) > limits.placement;
+  return { mae, energyRatio, centroid, flipped, globalPass, limits };
 }

@@ -18,6 +18,8 @@ pub mod scene;
 pub mod sim;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod coals;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod water;
 #[cfg(not(target_arch = "wasm32"))]
 mod water_steam;

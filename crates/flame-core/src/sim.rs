@@ -68,6 +68,8 @@ pub struct Core {
     #[cfg(not(target_arch = "wasm32"))]
     external_mask: Vec<u8>,
     #[cfg(not(target_arch = "wasm32"))]
+    coals: Option<crate::coals::CoalBed>,
+    #[cfg(not(target_arch = "wasm32"))]
     watering: Option<crate::water::Watering>,
     pub(crate) tool_brushes: Vec<Brush>,
     pressure_cycles: u32,
@@ -218,6 +220,8 @@ impl Core {
             render,
             scene: None,
             #[cfg(not(target_arch = "wasm32"))]
+            coals: None,
+            #[cfg(not(target_arch = "wasm32"))]
             watering: None,
             tool_brushes: Vec::new(),
             pressure_cycles: 1,
@@ -272,6 +276,11 @@ impl Core {
             );
             core.alternate_reaction = None;
             core.cabin = Some(cabin);
+        }
+        if core.recipe.id == "brasier"
+            && let Some(bed) = core.recipe.brushes.first().filter(|b| b.id == "nappe")
+        {
+            core.coals = Some(crate::coals::CoalBed::new(&core.device, bed));
         }
         core.native_embers = true;
         if core.recipe.id == "bois" {
@@ -974,6 +983,17 @@ impl Core {
                     query_frame,
                 )
                 .expect("validated scene inputs");
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(coals) = &mut self.coals {
+                coals.encode(
+                    &self.queue,
+                    &mut encoder,
+                    &scene.pass,
+                    &self.render,
+                    self.watering.as_ref().map(|w| &w.wet),
+                    f64::from(self.step_count) * SIMULATION_DT,
+                );
+            }
         }
         if self.submit_mode == SubmitMode::Split {
             let head = std::mem::replace(

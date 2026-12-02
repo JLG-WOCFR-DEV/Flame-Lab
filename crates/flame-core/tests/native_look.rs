@@ -763,3 +763,65 @@ fn gouverneur_metal_et_profil_explicite() {
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     assert_eq!(live_resources(), initial);
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn historique_vide_apres_changement_de_recette() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut warm = with_native_scene(&device, &queue, "bois", Tier::S);
+    warm.resize(128, 96).unwrap();
+    for _ in 0..30 {
+        warm.frame(None, true, false, None);
+    }
+    let before = image(&warm);
+    warm.reconfigure("torche", Tier::S).unwrap();
+    let mut cold = with_native_scene(&device, &queue, "bois", Tier::S);
+    cold.resize(128, 96).unwrap();
+    cold.reconfigure("torche", Tier::S).unwrap();
+    for core in [&mut warm, &mut cold] {
+        core.frame(None, true, false, None);
+    }
+    let after = image(&warm);
+    assert!(before != after);
+    assert!(after == image(&cold));
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn historique_apres_transitions_natives() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut cores = std::array::from_fn::<_, 2, _>(|_| {
+        let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+        core.resize(128, 96).unwrap();
+        core
+    });
+    for transition in ["profil", "tier", "taille", "pause", "gouverneur"] {
+        for core in &mut cores {
+            if transition == "gouverneur" {
+                let _ = core.enable_quality_governor("balanced").unwrap();
+            }
+            for _ in 0..12 {
+                core.frame(None, true, false, None);
+            }
+            match transition {
+                "profil" => {
+                    let _ = core.set_render_profile("fluid").unwrap();
+                }
+                "tier" => core.reconfigure_profile_grid(Tier::M).unwrap(),
+                "taille" => core.resize(192, 96).unwrap(),
+                "pause" => core.reset_quality_timing(),
+                "gouverneur" => {
+                    assert!((0..900).any(|_| core.govern(1000. / 30.).unwrap().is_some()));
+                }
+                _ => unreachable!(),
+            }
+        }
+        cores[1].render.reset();
+        for core in &mut cores {
+            core.frame(None, true, false, None);
+        }
+        assert!(image(&cores[0]) == image(&cores[1]), "{transition}");
+    }
+}

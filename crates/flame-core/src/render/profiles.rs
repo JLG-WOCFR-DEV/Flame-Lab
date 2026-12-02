@@ -206,6 +206,7 @@ impl Core {
 
     /// Drop presentation timing history when the caller pauses or suspends.
     pub fn reset_quality_timing(&mut self) {
+        self.render.reset();
         if let Some(quality) = &mut self.quality {
             quality.governor.reset_timing();
         }

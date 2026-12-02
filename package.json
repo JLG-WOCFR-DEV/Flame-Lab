@@ -24,6 +24,7 @@
     "test:core": "npm run core:check",
     "c133": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c133-scene-corpus.mjs",
     "c136": "node scripts/refonte/c136-compare.mjs",
+    "c139": "node scripts/refonte/c139-run.mjs",
     "c143": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c143-roundtrip.mjs && node scripts/refonte/c143-hypot.mjs",
     "check": "npm run validate:project",
     "build": "npm run rust:wasm:build && npm run validate:static && npm run package:check && tsc --noEmit && vite build",

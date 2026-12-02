@@ -62,6 +62,7 @@ function fieldAgreement(a, b, cellSize) {
     pass: active > 0 && weighted > 0 && devMiss <= devBudget && momMiss <= momBudget,
   };
 }
+const SIGNED_LIMIT = 0.25;
 function signal(on, off, w, h) {
   assert.equal(on.length, w * h * 4);
   assert.equal(off.length, on.length);
@@ -129,6 +130,20 @@ for (let i = 0; i < 4; i++) {
   };
   const ref = signal(png('on.png'), png('off.png'), w, h);
   const candidate = signal(read('native-on.rgba'), read('native-off.rgba'), w, h);
+  // C139 review: energy and placement are blind to the sign of the
+  // distortion (swapping native on/off passed). Signed relative error
+  // Σ|Δnative − ΔTSL| / Σ|ΔTSL| ≤ 0.25, threshold chosen AFTER the captures
+  // (candidate 0.112–0.115). Must-fail witnesses: swapped and null pairs.
+  const signedRelative = (cand) => {
+    let s = 0;
+    for (let j = 0; j < ref.delta.length; j++) s += Math.abs(cand[j] - ref.delta[j]);
+    return s / ref.energy;
+  };
+  const inverted = signedRelative(candidate.delta.map((v) => -v));
+  const nullPair = signedRelative(new Int16Array(ref.delta.length));
+  assert.ok(inverted > SIGNED_LIMIT, 'témoin inversé non détecté');
+  assert.ok(nullPair > SIGNED_LIMIT, 'témoin nul non détecté');
+  const signedError = signedRelative(candidate.delta);
   let error = 0;
   for (let j = 0; j < ref.delta.length; j++) error += Math.abs(ref.delta[j] - candidate.delta[j]);
   const mae = error / ref.delta.length,
@@ -140,7 +155,9 @@ for (let i = 0; i < 4; i++) {
     placement,
     signalTSL: ref.energy,
     signalNative: candidate.energy,
-    pass: mae <= 2 && Math.abs(ratio - 1) <= 0.25 && placement.every((d) => Math.abs(d) <= 0.1),
+    signedError,
+    witnesses: { inverted, null: nullPair },
+    pass: mae <= 2 && Math.abs(ratio - 1) <= 0.25 && placement.every((d) => Math.abs(d) <= 0.1) && signedError <= SIGNED_LIMIT,
   };
   const paired = fieldAgreement(a, b, m.cellSize);
   const cpu = read('rust-field.f32');

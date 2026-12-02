@@ -88,6 +88,16 @@ pub fn occupancy(
     h: f64,
     p: &FlameRenderParams,
 ) -> Vec<f64> {
+    occupancy_with_boost(s, solid, d, h, p, 1.)
+}
+fn occupancy_with_boost(
+    s: &[V4],
+    solid: &[u8],
+    d: [usize; 3],
+    h: f64,
+    p: &FlameRenderParams,
+    boost: f64,
+) -> Vec<f64> {
     let cd = d.map(|v| v.div_ceil(4));
     let mut out = vec![0.; cd.iter().product()];
     for z in 0..d[2] {
@@ -95,7 +105,7 @@ pub fn occupancy(
             for x in 0..d[0] {
                 let i = x + d[0] * (y + d[1] * z);
                 let v = s[i];
-                if solid[i] > 0 || visible(v[1], v[2], v[3], h, p) {
+                if solid[i] > 0 || visible(v[1] * boost, v[2] * boost, v[3], h, p) {
                     out[x / 4 + cd[0] * (y / 4 + cd[1] * (z / 4))] = 1.;
                 }
             }
@@ -260,6 +270,7 @@ pub struct RenderFields {
     look: NativeLook,
     boundary: Boundary,
     tint: V3,
+    mask_subdivisions: Option<std::num::NonZeroU32>,
     pub grid: Grid,
     pub params: FlameRenderParams,
     pub scalars: Vec<V4>,
@@ -292,17 +303,14 @@ impl RenderFields {
         boundary: Boundary,
     ) -> Self {
         let boost = if look.sharpen > 0. { 1.5 } else { 1. };
-        let boosted: Vec<_> = scalars
-            .iter()
-            .map(|s| [s[0], s[1] * boost, s[2] * boost, s[3]])
-            .collect();
         let occupancy = dilate(
-            &occupancy(
-                &boosted,
+            &occupancy_with_boost(
+                &scalars,
                 mask,
                 grid.dims.map(|v| v as usize),
                 grid.cell_size,
                 &params,
+                boost,
             ),
             grid.dims.map(|v| v.div_ceil(4) as usize),
         );
@@ -325,6 +333,7 @@ impl RenderFields {
             look,
             boundary,
             tint,
+            mask_subdivisions: None,
             grid,
             params,
             scalars,
@@ -337,6 +346,23 @@ impl RenderFields {
         result.light = result.light_volume();
         result
     }
+    /// Optional fixed-point sampler oracle for a hardware run. The analytic
+    /// reference keeps continuous weights. This only changes CPU-side sampling.
+    pub fn quantize_mask_weights(&mut self, subdivisions: std::num::NonZeroU32) {
+        self.mask_subdivisions = Some(subdivisions);
+        self.light = self.light_volume();
+    }
+    fn mask_at(&self, uv: V3) -> f64 {
+        let dims = self.grid.dims;
+        let rounded = self.mask_subdivisions.map_or(uv, |steps| {
+            std::array::from_fn(|i| {
+                let texels = uv[i] * f64::from(dims[i]) - 0.5;
+                let steps = f64::from(steps.get());
+                ((texels * steps).round() / steps + 0.5) / f64::from(dims[i])
+            })
+        });
+        sample(&self.mask, dims.map(|v| v as usize), rounded, false)[0]
+    }
     fn fade(&self, uv: V3) -> f64 {
         if self.look.edge_fade == 0. {
             return 1.;
@@ -347,14 +373,7 @@ impl RenderFields {
             dims,
             self.boundary,
             self.look.edge_fade_cells,
-            |at| {
-                sample(
-                    &self.mask,
-                    self.grid.dims.map(|v| v as usize),
-                    std::array::from_fn(|a| at[a] / dims[a]),
-                    false,
-                )[0]
-            },
+            |at| self.mask_at(std::array::from_fn(|a| at[a] / dims[a])),
         )
     }
     pub fn light_volume(&self) -> Vec<V4> {
@@ -379,8 +398,7 @@ impl RenderFields {
                         [2]
                         * self.params.soot_extinction
                         * self.fade(uv)
-                        + sample(&self.mask, self.grid.dims.map(|v| v as usize), uv, false)[0]
-                            * 60.)
+                        + self.mask_at(uv) * 60.)
                         * ds;
                 }
                 let dims = self.grid.dims.map(f64::from);
@@ -394,7 +412,7 @@ impl RenderFields {
                     &self.params,
                     self.look,
                     |point| sample(&self.scalars, fine, at(point), false),
-                    |point| sample(&self.mask, fine, at(point), false)[0],
+                    |point| self.mask_at(at(point)),
                 );
                 let low = if self.look.sharpen > 0. {
                     let s = sample(&self.scalars, fine, uv, false);
@@ -456,7 +474,7 @@ impl RenderFields {
                 continue;
             }
             let uv: V3 = std::array::from_fn(|i| (position[i] - min[i]) / self.grid.world_size[i]);
-            if sample(&self.mask, d, uv, false)[0] > 0.5 {
+            if self.mask_at(uv) > 0.5 {
                 break;
             }
             let mut noise_uv = position.map(|v| v * p.detail_scale);

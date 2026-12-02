@@ -1,0 +1,527 @@
+//! Explicit offscreen exports. Every acquisition happens after the frame has returned.
+use flame_core::{context::*, grid::Tier, render::PostEffect, scene::CoreScene, sim::Core};
+use std::{fs, path::PathBuf};
+
+fn map(device: &wgpu::Device, buffer: &wgpu::Buffer, size: u64) -> Vec<u8> {
+    let (send, receive) = std::sync::mpsc::channel();
+    buffer.map_async(wgpu::MapMode::Read, ..size, move |v| send.send(v).unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    receive.recv().unwrap().unwrap();
+    let data = buffer.get_mapped_range(..size).unwrap().to_vec();
+    buffer.unmap();
+    data
+}
+
+fn device() -> (wgpu::Device, wgpu::Queue) {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    pollster::block_on(request_device(&adapter)).unwrap()
+}
+
+fn output() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C136")
+}
+
+fn image(core: &Core) -> Vec<u8> {
+    let [w, h] = core.render.size();
+    assert_eq!(w * 4 % 256, 0);
+    map(&core.device, &core.copy_image(), u64::from(w * h * 4))
+}
+
+fn with_native_scene(device: &wgpu::Device, queue: &wgpu::Queue, id: &str, tier: Tier) -> Core {
+    let recipe = flame_core::recipe::native(id).unwrap();
+    let grid = recipe.grid(tier);
+    let mut core = Core::with_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        recipe,
+        grid,
+    )
+    .unwrap();
+    core.scene = Some(CoreScene::new(device, queue, id, core.render.size()).unwrap());
+    core.bind_scene().unwrap();
+    core
+}
+
+#[test]
+#[ignore = "explicit offscreen campaign with the shared GPU lock"]
+fn frozen_reference() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let historical = output().join("frozen-bois.rgba");
+    let mut reference = historical.is_file().then(|| fs::read(historical).unwrap());
+    for native in [false, true] {
+        let mut core = if native {
+            let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+            core.set_render_params(&serde_json::json!({"fireGlow":0,"edgeFade":0,"sharpen":0}))
+                .unwrap();
+            core
+        } else {
+            Core::for_recipe(
+                device.clone(),
+                queue.clone(),
+                wgpu::TextureFormat::Rgba8Unorm,
+                "bois",
+                Tier::S,
+            )
+            .unwrap()
+        };
+        core.resize(320, 224).unwrap();
+        core.reset();
+        for _ in 0..30 {
+            core.frame(None, true, true, None);
+        }
+        let actual = image(&core);
+        if let Some(expected) = &reference {
+            assert!(
+                actual == *expected,
+                "frozen GPU image differs, native selection {native}"
+            );
+        } else {
+            // Clean checkout: the default frozen selection is the live control.
+            reference = Some(actual);
+        }
+    }
+}
+
+#[test]
+fn tsl_vectors_and_native_selection() {
+    use flame_core::{
+        cpu::{chromaticity, native_look::*},
+        recipe,
+        render::{FlameRenderParams, NativeLook},
+    };
+    let r = recipe::get("bois").unwrap();
+    let p = FlameRenderParams::from_value(r.render.clone()).unwrap();
+    let native = recipe::native("bois").unwrap();
+    let look = NativeLook::reference("bois").unwrap();
+    assert!(r.render.get("sharpen").is_none());
+    assert!(FlameRenderParams::from_value(native.render.clone()).is_err());
+    let output = std::process::Command::new("node")
+        .current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .arg("scripts/refonte/c136-oracle.mjs")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let compare = |a: f64, b: f64| assert!((a - b).abs() < 1e-10, "{a} vs {b}");
+    for case in v["gathers"].as_array().unwrap() {
+        let wall = case["wall"].as_bool().unwrap();
+        let g = glow(
+            [case["x"].as_f64().unwrap(), 17., 17.],
+            [32.; 3],
+            0.1,
+            &p,
+            look,
+            |[x, _, _]| {
+                [
+                    0.,
+                    if (18. ..=23.).contains(&x) { 2. } else { 0. },
+                    0.125,
+                    0.,
+                ]
+            },
+            |[x, _, _]| if wall && x == 15. { 0.125 } else { 0. },
+        );
+        compare(g, case["value"].as_f64().unwrap());
+        for (i, c) in chromaticity((p.kelvin_base + 1.2 * p.kelvin_per_heat).clamp(800., 6500.))
+            .into_iter()
+            .enumerate()
+        {
+            compare(
+                c * source_scale(g, 0.45, 0.125, &p, look.fire_glow),
+                case["source"][i].as_f64().unwrap(),
+            );
+        }
+    }
+    for case in v["edges"].as_array().unwrap() {
+        let open = case["open"].as_u64().unwrap() as u8;
+        let pos = serde_json::from_value(case["position"].clone()).unwrap();
+        compare(
+            fade(
+                pos,
+                [32.; 3],
+                recipe::Boundary {
+                    top_open: open,
+                    sides_open: open,
+                },
+                10.,
+                |q| if q[0] == 0.5 { 0.25 } else { 0. },
+            ),
+            case["value"].as_f64().unwrap(),
+        );
+    }
+    for case in v["sharp"].as_array().unwrap() {
+        compare(
+            sharpen(
+                case["fine"].as_f64().unwrap(),
+                case["low"].as_f64().unwrap(),
+                look.sharpen,
+            ),
+            case["value"].as_f64().unwrap(),
+        );
+    }
+}
+
+fn read_field(core: &Core, field: &flame_core::field::Field, bytes: u32) -> Vec<u8> {
+    let copy = field.copy_to_buffer(&core.device, &core.queue, bytes);
+    copy.unpad(&map(&core.device, &copy.buffer, copy.buffer.size()))
+}
+
+fn check_half(bytes: &[u8], cpu: &[[f64; 4]], abs: f64, rel: f64) {
+    assert_eq!(cpu.len() * 8, bytes.len());
+    for (i, (v, expected)) in bytes.chunks_exact(2).zip(cpu.iter().flatten()).enumerate() {
+        let actual = half::f16::from_bits(u16::from_le_bytes(v.try_into().unwrap())).to_f64();
+        assert!(
+            actual.is_finite()
+                && actual >= 0.
+                && (actual - expected).abs() <= abs + rel * expected.abs(),
+            "component {i}: GPU {actual}, CPU {expected}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "explicit Metal CPU/GPU comparison under port 47391"]
+fn kernels_on_held_fields() {
+    use flame_core::{
+        cpu::{brushes::rasterize, solver::half_store},
+        grid::Grid,
+        recipe,
+        render_cpu::RenderFields,
+    };
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    for (open, hot, wall) in [
+        (1, true, false),
+        (0, true, false),
+        (1, false, false),
+        (1, true, true),
+    ] {
+        let mut r = recipe::native("bois").unwrap();
+        r.solids.clear();
+        r.boundary = recipe::Boundary {
+            top_open: open,
+            sides_open: open,
+        };
+        let grid = Grid::with_dims(Tier::S, r.world_height, [16, 32, 16]).unwrap();
+        if wall {
+            // A thin wall on the west boundary suppresses the fade, one between fire
+            // and receiver tests glow occlusion while leaving the shadow march active.
+            for x in [0.5, 4.5] {
+                r.solids.push(recipe::Solid {
+                    shape: recipe::Shape::Box,
+                    a: [
+                        grid.origin()[0] + x * grid.cell_size,
+                        r.world_height / 2.,
+                        0.,
+                    ],
+                    b: [grid.cell_size * 0.49, r.world_height, r.world_height],
+                    radius: 0.,
+                });
+            }
+        }
+        let mask = rasterize(&grid, &r.solids);
+        let mut core = Core::with_grid(
+            device.clone(),
+            queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            r.clone(),
+            grid.clone(),
+        )
+        .unwrap();
+        core.resize(128, 96).unwrap();
+        core.set_render_params(&serde_json::json!({"lightSteps":5,"raySteps":48,"renderScale":0.5,"fireGlowRadius":6,"edgeFadeCells":4})).unwrap();
+        let look = core.render.native_look().unwrap();
+        assert!(
+            core.set_render_params(&serde_json::json!({"sharpen":3,"fireGlow":0}))
+                .is_err()
+        );
+        assert_eq!(look, core.render.native_look().unwrap());
+        let scalars: Vec<_> = (0..grid.cell_count)
+            .map(|i| {
+                let x = i % 16;
+                // Cool receiving smoke beside a hot slab. A cold negative control shares the same density.
+                half_store([
+                    0.,
+                    if hot && (6..9).contains(&x) { 2. } else { 0. },
+                    0.125 + (i / 16 % 32) as f64 / 512.,
+                    0.,
+                ])
+            })
+            .collect();
+        let bytes: Vec<u16> = scalars
+            .iter()
+            .flatten()
+            .map(|&v| half::f16::from_f64(v).to_bits())
+            .collect();
+        core.upload_scalars(bytemuck::cast_slice(&bytes)).unwrap();
+        let mut cpu = RenderFields::with_look(
+            grid,
+            core.render.params().clone(),
+            scalars,
+            &mask,
+            look,
+            r.boundary,
+        );
+        core.frame(None, false, true, None);
+        let actual_light = read_field(&core, core.render.light_field(), 8);
+        if wall {
+            // Oblique shadow taps cross a one-cell jump in R8Unorm. Compare the
+            // continuous oracle and the M4 subtexel-weight model on the same bytes.
+            let red_error = |cpu: &RenderFields| {
+                actual_light
+                    .chunks_exact(8)
+                    .zip(&cpu.light)
+                    .map(|(rgba, expected)| {
+                        let red =
+                            half::f16::from_bits(u16::from_le_bytes([rgba[0], rgba[1]])).to_f64();
+                        (red - expected[0]).abs()
+                    })
+                    .fold(0., f64::max)
+            };
+            let continuous = red_error(&cpu);
+            cpu.quantize_mask_weights(std::num::NonZeroU32::new(256).unwrap());
+            println!(
+                "Wall R, max absolute error: continuous {continuous}, 8-bit filter {}",
+                red_error(&cpu)
+            );
+        }
+        check_half(&actual_light, &cpu.light, 0.003, 0.005);
+        let expected: Vec<_> = (0..64 * 48)
+            .map(|i| {
+                cpu.raymarch(
+                    core.render.camera(),
+                    [(i % 64) as f64 + 0.5, (i / 64) as f64 + 0.5],
+                    [64, 48],
+                    0.,
+                    0,
+                )
+            })
+            .collect();
+        check_half(
+            &read_field(&core, core.render.volume_field(), 8),
+            &expected,
+            0.02,
+            0.025,
+        );
+        if !hot {
+            assert!(cpu.light.iter().all(|l| l[1] == 0.));
+            // One sub-threshold voxel can cross the visibility floor only with sharpen enabled.
+            let mut scalar_words = vec![0u16; core.grid.cell_count * 4];
+            scalar_words[1] = half::f16::from_f32(0.45).to_bits();
+            core.upload_scalars(bytemuck::cast_slice(&scalar_words))
+                .unwrap();
+            for (gain, expected_cells) in [(1., 8), (0., 0)] {
+                core.set_render_params(&serde_json::json!({"sharpen":gain,"emptySpaceSkip":1}))
+                    .unwrap();
+                core.frame(None, false, true, None);
+                let bytes = read_field(&core, core.render.occupancy_field(), 4);
+                let visible = bytes
+                    .chunks_exact(4)
+                    .filter(|b| f32::from_le_bytes((*b).try_into().unwrap()) == 1.)
+                    .count();
+                assert_eq!(visible, expected_cells);
+            }
+        }
+        core.dispose();
+        core.dispose();
+    }
+}
+
+/// Reuse the eight trace rows acquired at steps 113..120. Only the overwritten
+/// section pairs are exported. Each effect is submitted and completed by itself.
+fn isolated_cost(core: &mut Core) -> serde_json::Value {
+    if !core
+        .device
+        .features()
+        .contains(wgpu::Features::TIMESTAMP_QUERY)
+    {
+        return serde_json::Value::Null;
+    }
+    let effects = [
+        PostEffect::Occupancy,
+        PostEffect::Light,
+        PostEffect::Raymarch,
+    ];
+    for effect in effects {
+        for f in 0..9_u32 {
+            let mut encoder = core.device.create_command_encoder(&Default::default());
+            core.render.encode_post_profile(
+                &mut encoder,
+                &core.queue,
+                effect,
+                f.checked_sub(1).map(|i| (&core.timestamps, i)),
+            );
+            core.queue.submit([encoder.finish()]);
+            core.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+        }
+    }
+    core.resolve_timestamps(8);
+    let bytes = map(
+        &core.device,
+        &core.timestamps.query_read,
+        u64::from(8 * TIMESTAMP_STRIDE) * 8,
+    );
+    let rows = core.timestamp_rows(&bytes);
+    let mut budget = serde_json::Map::new();
+    for index in 1..=4 {
+        let samples: Vec<_> = rows.iter().map(|r| r[index]).collect();
+        budget.insert(SECTIONS[index].into(), serde_json::json!(samples));
+    }
+    budget.into()
+}
+
+#[test]
+#[ignore = "six offscreen C37 exports plus short timestamps and a held-field Bois sequence"]
+fn c37_images() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut report = vec![];
+    for id in ["bois", "bougie", "torche", "brasier", "lance", "fumee"] {
+        let observed: serde_json::Value = serde_json::from_slice(
+            &fs::read(output().join(format!("tsl/1-{id}/c136-observed.json")))
+                .expect("run npm run c136 -- --capture first"),
+        )
+        .unwrap();
+        let mut core = with_native_scene(&device, &queue, id, Tier::M);
+        // OrbitControls clamps the requested C37 polar angle. Render the *observed* pose.
+        core.set_camera_pose(serde_json::from_value(observed["pose"].clone()).unwrap())
+            .unwrap();
+        core.set_framing_offset(0.);
+        core.set_render_params(&serde_json::json!({"raySteps":96,"renderScale":0.5}))
+            .unwrap();
+        core.set_pressure_cycles(1).unwrap();
+        core.reset();
+        core.frame(None, false, false, None);
+        fs::write(output().join(format!("{id}-0.rgba")), image(&core)).unwrap();
+        let trace = device.features().contains(wgpu::Features::TIMESTAMP_QUERY);
+        for step in 0..120 {
+            core.frame(
+                if trace && step >= 112 {
+                    Some(step - 112)
+                } else {
+                    None
+                },
+                true,
+                false,
+                None,
+            );
+            if step % 8 == 7 {
+                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            }
+        }
+        let rows = if trace {
+            core.resolve_timestamps(8);
+            core.timestamp_rows(&map(
+                &device,
+                &core.timestamps.query_read,
+                u64::from(8 * TIMESTAMP_STRIDE) * 8,
+            ))
+        } else {
+            vec![]
+        };
+        fs::write(output().join(format!("{id}-2.rgba")), image(&core)).unwrap();
+        let isolated = isolated_cost(&mut core);
+        report.push(serde_json::json!({"isolatedMs":isolated,"id":id,"grid":core.grid,"camera":core.get_camera_pose(),"size":core.render.size(),
+            "time":core.step_count as f64/60.,"params":core.render.params(),"look":core.render.native_look(),"sections":SECTIONS,"gpuMs":rows}));
+        if id == "bois" {
+            for _ in 0..24 {
+                core.frame(None, false, false, None);
+            }
+            for i in 0..8 {
+                core.frame(None, false, false, None);
+                fs::write(output().join(format!("bois-held-{i}.rgba")), image(&core)).unwrap();
+            }
+            core.frame(None, false, true, None);
+            let active = image(&core);
+            let budget = isolated_cost(&mut core);
+            fs::write(
+                output().join("bois-on-cost.json"),
+                serde_json::to_vec_pretty(&budget).unwrap(),
+            )
+            .unwrap();
+            core.set_render_params(&serde_json::json!({"sharpen":0,"edgeFade":0,"fireGlow":0}))
+                .unwrap();
+            core.frame(None, false, true, None);
+            let off = image(&core);
+            let budget = isolated_cost(&mut core);
+            fs::write(
+                output().join("bois-off-cost.json"),
+                serde_json::to_vec_pretty(&budget).unwrap(),
+            )
+            .unwrap();
+            assert!(
+                active != off,
+                "native switches must change the held Bois image"
+            );
+            // Compare the same simulated fields, camera, fixed jitter and background after restoring all gains.
+            core.set_render_params(&serde_json::json!({"sharpen":1,"edgeFade":1,"fireGlow":0.25}))
+                .unwrap();
+            core.frame(None, false, true, None);
+            assert!(
+                active == image(&core),
+                "switching the gains back must reproduce the held frame"
+            );
+        }
+        core.dispose();
+    }
+    fs::write(
+        output().join("native.json"),
+        serde_json::to_vec_pretty(&report).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn compute_pass_storage_counts() {
+    // wgpu's automatic layout includes globals statically used by each entry.
+    let grid = flame_core::recipe::get("bois").unwrap().grid(Tier::M);
+    let shader = &flame_core::pipeline::shader_sources(&grid)[2];
+    let module = naga::front::wgsl::parse_str(shader).unwrap();
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .unwrap();
+    for (index, entry) in module
+        .entry_points
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.stage == naga::ShaderStage::Compute)
+    {
+        let used = info.get_entry_point(index);
+        let storage: Vec<_> = module
+            .global_variables
+            .iter()
+            .filter(|(h, v)| {
+                !used[*h].is_empty()
+                    && matches!(
+                        module.types[v.ty].inner,
+                        naga::TypeInner::Image {
+                            class: naga::ImageClass::Storage { .. },
+                            ..
+                        }
+                    )
+            })
+            .map(|(_, v)| v.binding.as_ref().unwrap().binding)
+            .collect();
+        assert_eq!(
+            storage,
+            vec![if entry.name == "light_volume" { 9 } else { 10 }],
+            "{}",
+            entry.name
+        );
+    }
+}

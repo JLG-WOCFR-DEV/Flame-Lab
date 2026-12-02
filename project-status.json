@@ -359,7 +359,8 @@
     "C128": "docs/refonte/journal/C128.md",
     "C131": "docs/refonte/journal/C131.md",
     "C133": "docs/refonte/journal/C133.md",
-    "C135": "docs/refonte/journal/C135.md"
+    "C135": "docs/refonte/journal/C135.md",
+    "C143": "docs/refonte/journal/C143.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

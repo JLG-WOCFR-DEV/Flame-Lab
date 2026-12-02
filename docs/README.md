@@ -160,6 +160,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C131](refonte/journal/C131.md) — Protocole commun C130 à trois bras et vrai Bois natif dans GPUI : raccord fait (même `MTLDevice`, aucune copie CPU) ; cadence native non mesurée (session verrouillée) ; web headless 60 i/s, GPU inconclusif ; recommandation B sous condition.
 - [C133](refonte/journal/C133.md) — Corpus portable de 102 scènes v1 (admises, anciennes, neutres, modifiées, corrompues, liens, autosaves) rejoué par le lecteur du studio, contrat du futur lecteur Rust.
 - [C135](refonte/journal/C135.md) — Réintégration de C130/C131 sur le socle de décembre avec wgpu 30.0.2. Binaire macOS arm64 compilé, mesure de présentation en attente de C132.
+- [C143](refonte/journal/C143.md) — Lecture et écriture v1 en Rust, reprise des fichiers dans le shell GPUI et parité du corpus C133.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.
 - [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.
 - [C124](refonte/journal/C124.md) — Spectacle en temps simulé.

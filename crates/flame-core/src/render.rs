@@ -88,6 +88,7 @@ pub struct Render {
     uniform: wgpu::Buffer,
     extra: wgpu::Buffer,
     values: Vec<f32>,
+    lattice_octaves: u8,
     ray_views: Vec<wgpu::TextureView>,
     repeat: wgpu::Sampler,
     linear: wgpu::Sampler,
@@ -177,14 +178,24 @@ impl Render {
             wgpu::TextureDimension::D3,
             true,
         );
-        let module = module(
-            device,
-            "render",
-            crate::pipeline::shader_sources(grid)[2].replace(
-                "const LIGHT_STEPS:u32=16u;",
-                &format!("const LIGHT_STEPS:u32={}u;", params.light_steps()),
-            ),
+        let source = crate::pipeline::shader_sources(grid)[2].replace(
+            "const LIGHT_STEPS:u32=16u;",
+            &format!("const LIGHT_STEPS:u32={}u;", params.light_steps()),
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let source = if native_look.is_some() {
+            let volume = "textureSampleLevel(noise,repeat_s,position*u.r3.x+vec3f(0,-u.clock.x*u.r3.y*u.r3.x,0),0).xyz-0.5";
+            assert!(
+                source.contains(volume),
+                "frozen raymarch noise expression changed"
+            );
+            let mut shader = source.replace(volume, "detail_noise(position)");
+            shader.push_str(include_str!("../shaders/detail_lattice.wgsl"));
+            shader
+        } else {
+            source
+        };
+        let module = module(device, "render", source);
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
@@ -270,25 +281,6 @@ impl Render {
             });
         }
         queue.submit([encoder.finish()]);
-        let ray = draw(
-            device,
-            &module,
-            "raymarch",
-            wgpu::TextureFormat::Rgba16Float,
-            &[
-                (0, buf(&uniform)),
-                (1, sampler(linear)),
-                (2, sampler(repeat)),
-                (3, tex(&fields.scalars)),
-                (4, tex(&fields.mask)),
-                (5, tex(&fields.noise)),
-                (6, tex(&light)),
-                (7, tex(&occupancy)),
-                (8, tex(&lut)),
-                (13, buf(&extra)),
-                (16, wgpu::BindingResource::TextureView(&scene_depth)),
-            ],
-        );
         let ray_views = [
             &fields.scalars,
             &fields.mask,
@@ -299,6 +291,42 @@ impl Render {
         ]
         .map(|f| f.view.clone())
         .to_vec();
+        #[cfg(not(target_arch = "wasm32"))]
+        let ray_views = {
+            let mut views = ray_views;
+            if native_look.is_some() {
+                for (bytes, period) in crate::cpu::detail_lattice::bands().iter().zip([8, 16]) {
+                    let field = Field::new(
+                        device,
+                        "detail lattice",
+                        [period; 3],
+                        wgpu::TextureFormat::Rgba8Unorm,
+                        wgpu::TextureDimension::D3,
+                        false,
+                    );
+                    field.upload(queue, bytes, 4);
+                    views.push(field.view);
+                }
+            }
+            views
+        };
+        let mut entries = vec![
+            (0, buf(&uniform)),
+            (1, sampler(linear)),
+            (2, sampler(repeat)),
+            (13, buf(&extra)),
+            (16, wgpu::BindingResource::TextureView(&scene_depth)),
+        ];
+        for (binding, view) in [3, 4, 5, 6, 7, 8, 17, 18].into_iter().zip(&ray_views) {
+            entries.push((binding, wgpu::BindingResource::TextureView(view)));
+        }
+        let ray = draw(
+            device,
+            &module,
+            "raymarch",
+            wgpu::TextureFormat::Rgba16Float,
+            &entries,
+        );
         let scene_color = fallback_color.view.clone();
         let post = Post::new(
             device,
@@ -332,6 +360,7 @@ impl Render {
             uniform,
             extra,
             values,
+            lattice_octaves: 0,
             ray_views,
             repeat: repeat.clone(),
             linear: linear.clone(),
@@ -424,8 +453,8 @@ impl Render {
             (13, buf(&self.extra)),
             (16, wgpu::BindingResource::TextureView(&self.scene_depth)),
         ];
-        for (i, view) in self.ray_views.iter().enumerate() {
-            entries.push((3 + i as u32, wgpu::BindingResource::TextureView(view)));
+        for (binding, view) in [3, 4, 5, 6, 7, 8, 17, 18].into_iter().zip(&self.ray_views) {
+            entries.push((binding, wgpu::BindingResource::TextureView(view)));
         }
         self.ray.group = group(
             device,
@@ -688,7 +717,11 @@ impl Render {
             0,
             bytemuck::cast_slice(&[
                 0f32,
-                if p.skip() { 1. } else { 0. },
+                if p.skip() && (self.lattice_octaves < 2 || p.detail_amplitude.abs() * 1.38 <= 7.) {
+                    1.
+                } else {
+                    0.
+                },
                 self.camera.framing_offset as f32,
                 if self.format.is_srgb() { 0. } else { 1. },
                 p.bloom_strength as f32,
@@ -697,7 +730,7 @@ impl Render {
                 0.,
                 self.camera.near as f32,
                 self.camera.far as f32,
-                0.,
+                self.lattice_octaves as f32,
                 0.,
                 look.fire_glow as f32,
                 look.fire_glow_radius as f32,
@@ -1012,6 +1045,9 @@ impl Render {
         ] {
             f.texture.destroy();
         }
+        for view in self.ray_views.iter().skip(6) {
+            view.texture().destroy();
+        }
         self.fallback_depth.destroy();
         self.uniform.destroy();
         self.extra.destroy();
@@ -1107,3 +1143,6 @@ impl crate::sim::Core {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod profiles;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod detail_metal;

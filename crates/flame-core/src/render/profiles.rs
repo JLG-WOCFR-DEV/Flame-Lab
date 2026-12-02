@@ -83,6 +83,17 @@ impl Profile {
 }
 
 impl Core {
+    /// Select volume detail (0), or one/two lattice octaves on a native recipe.
+    pub fn set_lattice_octaves(&mut self, octaves: u8) -> Result<(), String> {
+        if self.disposed || self.render.native_look().is_none() || octaves > 2 {
+            return Err("Octaves de treillis invalides".into());
+        }
+        if self.render.lattice_octaves != octaves {
+            self.render.lattice_octaves = octaves;
+            self.render.reset();
+        }
+        Ok(())
+    }
     pub fn set_profile_sampling(
         &mut self,
         bloom_scale: f64,
@@ -118,6 +129,12 @@ impl Core {
         let patch = spec.render_patch(self.recipe_id(), &base, look, &self.render_overrides);
         self.reconfigure_profile_grid(spec.recommended_tier)?;
         self.render.set_render_params(&self.device, &patch)?;
+        self.render.lattice_octaves = if spec.detail_lattice != 0 {
+            spec.detail_octaves
+        } else {
+            0
+        };
+        self.render.reset();
         self.set_profile_sampling(spec.bloom_scale, spec.light_update_stride)?;
         self.set_pressure_cycles(spec.pressure_cycles)?;
         self.apply_decor_light(self.decor_override.unwrap_or(if spec.decor_light == 0. {
@@ -133,8 +150,6 @@ impl Core {
             recommended_tier: spec.recommended_tier,
             fallbacks: [
                 Some("maxPixelRatio: dimensions physiques fournies par le shell"),
-                (spec.detail_lattice != 0).then_some("detailLattice: volume de bruit 3D"),
-                (spec.detail_octaves > 1).then_some("detailOctaves: une octave"),
                 (spec.multi_scatter > 0.).then_some("multiScatter: gain nul"),
                 (spec.floor_shadow > 0.).then_some("floorShadow: gain nul"),
                 (!spec.maccormack).then_some("maccormack: correction active"),
@@ -240,6 +255,12 @@ impl Core {
                 .unwrap()
                 .extend(self.render_overrides.clone());
             self.render.set_render_params(&self.device, &patch)?;
+            self.render.lattice_octaves = if quality.ceiling.detail_lattice != 0 {
+                settings.detail_octaves
+            } else {
+                0
+            };
+            self.render.reset();
             self.set_pressure_cycles(settings.pressure_cycles)?;
         }
         self.quality = Some(quality);

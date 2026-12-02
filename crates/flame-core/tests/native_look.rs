@@ -633,6 +633,13 @@ fn changements_de_profil() {
             direct
                 .set_profile_sampling(spec.bloom_scale, spec.light_update_stride)
                 .unwrap();
+            direct
+                .set_lattice_octaves(if spec.detail_lattice == 0 {
+                    0
+                } else {
+                    spec.detail_octaves
+                })
+                .unwrap();
             direct.set_pressure_cycles(spec.pressure_cycles).unwrap();
             direct
                 .set_decor_light(if spec.decor_light > 0. {

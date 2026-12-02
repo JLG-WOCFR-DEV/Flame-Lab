@@ -777,12 +777,6 @@ impl Core {
             "textureSampleLevel(mask,linear_s,back,0).r>0.5",
             "textureSampleLevel(mask,linear_s,back,0).r>0.5 || blade_distance(world(back))<0.0",
         );
-        // The stationary solver uses zero in its viscosity stencil. A moving
-        // neighbor contributes its rigid-body velocity at the same cell centre.
-        source = source.replace(
-            "select(textureLoad(a,nc,0).xyz,vec3f(0),textureLoad(solid,nc,0).r>0.5)",
-            "select(textureLoad(a,nc,0).xyz,wall_velocity(nc),textureLoad(solid,nc,0).r>0.5)",
-        );
         source.push_str(include_str!("../shaders/paddle_wall.wgsl"));
         let module = module(&self.device, "paroi mobile", source);
         let repeat = self.device.create_sampler(&wgpu::SamplerDescriptor {

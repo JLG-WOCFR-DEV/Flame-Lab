@@ -87,11 +87,6 @@ fn transported_deficit(q:vec3i)->f32 {
  if u.s2.y>0.0 { result.w=forward.w; }
  textureStore(out_v,q,result);
 }
-// Preserve the rounded cell UV before the world-space multiply-add.
-fn tool_cell_world(q:vec3i)->vec3f {
- let uv=(vec3f(q)+0.5)*(vec3f(1.0)/vec3f(D));
- return fma(uv,SIZE,ORIGIN);
-}
 fn profiled_weight(slot:u32,p:vec3f,weight:f32,profile:vec4f,edge_noise:f32)->f32 {
  if profile.z==0.0 || weight==0.0 { return weight; }
  let aa=u.brushes[slot*5+1];let bb=u.brushes[slot*5+2];
@@ -107,21 +102,21 @@ fn profiled_weight(slot:u32,p:vec3f,weight:f32,profile:vec4f,edge_noise:f32)->f3
  return profile.z*min(weight,mask_weight)*(1.0-profile.y*smoothstep(0.0,1.0,1.0+dist/max(extent,1e-4)));
 }
 @compute @workgroup_size(64) fn react(@builtin(global_invocation_id) id:vec3u) {
- if invocation_index(id)>=CELL_COUNT {return;} let q=coord(invocation_index(id),D); textureStore(out_v,q,react_cell(q,world(uvw(q)),array<vec4f,8>(),0.0,false,vec2f(0),1.0));
+ if invocation_index(id)>=CELL_COUNT {return;} let q=coord(invocation_index(id),D); textureStore(out_v,q,react_cell(q,array<vec4f,8>(),0.0,false,vec2f(0)));
 }
 @compute @workgroup_size(64) fn react_native(@builtin(global_invocation_id) id:vec3u) {
  if invocation_index(id)>=CELL_COUNT {return;}
  let q=coord(invocation_index(id),D);
- textureStore(out_v,q,react_cell(q,world(uvw(q)),native_options.profiles,textureSampleLevel(noise,repeat_s,world(uvw(q))*0.3,0).w,u.s2.y>0.0,vec2f(0),1.0));
+ textureStore(out_v,q,react_cell(q,native_options.profiles,textureSampleLevel(noise,repeat_s,world(uvw(q))*0.3,0).w,u.s2.y>0.0,vec2f(0)));
 }
-fn react_cell(q:vec3i,p:vec3f,profiles:array<vec4f,8>,edge_noise:f32,oxygen:bool,wood_injection:vec2f,dry:f32)->vec4f {
- let s=textureLoad(b,q,0);let dt=u.clock.y;
+fn react_cell(q:vec3i,profiles:array<vec4f,8>,edge_noise:f32,oxygen:bool,wood_injection:vec2f)->vec4f {
+ let p=world(uvw(q));let s=textureLoad(b,q,0);let dt=u.clock.y;
  var fuel=max(s.x,0.0);var heat=max(s.y,0.0);var soot=max(s.z,0.0);
  let flicker_noise=textureSampleLevel(noise,repeat_s,p*2.5+vec3f(0,-u.clock.x*1.7,0),0).x*2.0-1.0;
  for(var slot=0u;slot<8u;slot++){
-   let brush_info=u.brushes[slot*5];let rates=u.brushes[slot*5+4];let w=brush_weight(slot,p);let local_dry=select(1.0,dry,slot==0u);
-   if brush_info.x<0.5 {fuel+=rates.x*profiled_weight(slot,p,w,profiles[slot],edge_noise)*local_dry*max(1.0+flicker_noise*brush_info.w,0.0)*dt;}
-   if brush_info.x<0.5 || brush_info.x>2.5 {heat=max(heat,rates.y*w*local_dry);}
+   let brush_info=u.brushes[slot*5];let rates=u.brushes[slot*5+4];let w=brush_weight(slot,p);
+   if brush_info.x<0.5 {fuel+=rates.x*profiled_weight(slot,p,w,profiles[slot],edge_noise)*max(1.0+flicker_noise*brush_info.w,0.0)*dt;}
+   if brush_info.x<0.5 || brush_info.x>2.5 {heat=max(heat,rates.y*w);}
    if brush_info.x>1.5 && brush_info.x<2.5 {let quench=exp(-rates.z*w*dt);heat*=quench;fuel*=quench;}
  }
  fuel+=wood_injection.x;heat=max(heat,wood_injection.y);
@@ -147,7 +142,7 @@ fn react_cell(q:vec3i,p:vec3f,profiles:array<vec4f,8>,edge_noise:f32,oxygen:bool
  return vec4f(min(fuel,4.0),min(heat,4.0),soot_out,reaction)*(1.0-textureLoad(solid,q,0).r);
 }
 @compute @workgroup_size(64) fn velocity(@builtin(global_invocation_id) id:vec3u) {
- if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D); textureStore(out_v,q,velocity_cell(q,false,0.0));
+ if invocation_index(id)>=CELL_COUNT {return;}let q=coord(invocation_index(id),D); textureStore(out_v,q,velocity_cell(q,0.0));
 }
 @compute @workgroup_size(64) fn velocity_native(@builtin(global_invocation_id) id:vec3u) {
  if invocation_index(id)>=CELL_COUNT {return;}
@@ -156,9 +151,9 @@ fn react_cell(q:vec3i,p:vec3f,profiles:array<vec4f,8>,edge_noise:f32,oxygen:bool
  if u.s2.y>0.0 {
    deficit=select(clamp(textureLoad(transported,q,0).w+u.s2.y*u.clock.y*textureLoad(b,q,0).w,0.0,1.0),1.0,textureLoad(solid,q,0).r>0.5);
  }
- textureStore(out_v,q,velocity_cell(q,false,deficit));
+ textureStore(out_v,q,velocity_cell(q,deficit));
 }
-fn velocity_cell(q:vec3i,paddle_forces:bool,deficit:f32)->vec4f {
+fn velocity_cell(q:vec3i,deficit:f32)->vec4f {
  let vuvw=uvw(q);let p=world(vuvw);let dt=u.clock.y;
  var v=textureSampleLevel(a,linear_s,backtrace(vuvw),0).xyz;let s=textureLoad(b,q,0);let hot=smoothstep(0.15,0.9,s.y);
  v.y+=(u.f0.y*s.y-u.f0.z*s.z)*dt;
@@ -181,20 +176,11 @@ fn velocity_cell(q:vec3i,paddle_forces:bool,deficit:f32)->vec4f {
    for(var slot=0u;slot<8u;slot++){if u.brushes[slot*5].x<0.5 {source=max(source,brush_weight(slot,p));}}
    let ramp=select(1.0,smoothstep(0.0,u.s0.w,vuvw.y*SIZE.y),u.s0.w>0.0);
    v+=confinement*(band*(1.0-u.s0.z*clamp(source,0.0,1.0))*ramp)*dt;
- } else if paddle_forces {
-   // Keep the cell-size/time product rounded before adding the force to the velocity.
-   v=fma(cross(n,w.xyz)*(u.clock.z*dt),vec3f(u.f0.w*(1.0+u.f1.x*hot)),v);
  } else {v+=confinement*dt;}
  let turbulence=textureSampleLevel(noise,repeat_s,p*u.f1.z+vec3f(0,-u.clock.x*u.f1.w*u.f1.z,0),0).xyz*2.0-1.0;
  v+=turbulence*u.f1.y*hot*dt+u.wind.xyz*dt;
  for(var slot=0u;slot<8u;slot++){
-   let brush_info=u.brushes[slot*5];let dir=u.brushes[slot*5+3];let rates=u.brushes[slot*5+4];var wgt:f32;
-   if paddle_forces && brush_info.x>0.5 && brush_info.x<1.5 && brush_info.y<0.5 && brush_info.z>0.5 {
-     let sphere=u.brushes[slot*5+1];let delta=tool_cell_world(q)-sphere.xyz;let sq=dot(delta,delta);
-     // Fuse the radius subtraction with the reconstructed sphere distance.
-     let distance=fma(sq,inverseSqrt(max(sq,1.17549435e-38)),-sphere.w);
-     let width=u.brushes[slot*5+2].w;wgt=1.0-smoothstep(-0.5*width,0.5*width,distance);
-   } else {wgt=brush_weight(slot,p);}
+   let brush_info=u.brushes[slot*5];let dir=u.brushes[slot*5+3];let rates=u.brushes[slot*5+4];let wgt=brush_weight(slot,p);
    if brush_info.x<0.5 && dir.w>0.0 {v=mix(v,dir.xyz*dir.w,wgt*rates.w);}
    if brush_info.x>0.5 && brush_info.x<1.5 {v+=dir.xyz*rates.z*wgt*dt;}
  }

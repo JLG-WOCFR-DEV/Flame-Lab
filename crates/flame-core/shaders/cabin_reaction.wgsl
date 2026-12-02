@@ -8,5 +8,5 @@
    if all(n>=vec3i(0)) && all(n<D){released+=wood_cells[u32(n.x+D.x*(n.y+D.y*n.z))].z;}
  }}
  let injection=vec2f(250.*released*u.clock.y,0.9*smoothstep(0.,0.001,released));
- textureStore(out_v,p,react_cell(p,world(uvw(p)),native_options.profiles,textureSampleLevel(noise,repeat_s,world(uvw(p))*0.3,0).w,u.s2.y>0.,injection,1.0));
+ textureStore(out_v,p,react_cell(p,native_options.profiles,textureSampleLevel(noise,repeat_s,world(uvw(p))*0.3,0).w,u.s2.y>0.,injection));
 }

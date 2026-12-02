@@ -42,12 +42,12 @@ pub fn profile(id: &str) -> Result<&'static Profile, String> {
         .ok_or_else(|| format!("Profil natif inconnu : {id}"))
 }
 
-/// Settings still supplied by the existing native passes rather than the TS profile.
+/// Effective grid and capability fallbacks for the selected profile.
 #[must_use]
 pub struct ProfileApplication {
     pub recommended_tier: Tier,
     pub active_tier: Tier,
-    pub native_defaults: &'static [&'static str],
+    pub fallbacks: Vec<&'static str>,
 }
 
 impl Profile {
@@ -120,14 +120,17 @@ impl Core {
         Ok(ProfileApplication {
             active_tier: self.grid.tier,
             recommended_tier: spec.recommended_tier,
-            native_defaults: &[
-                "maxPixelRatio",
-                "detailLattice",
-                "detailOctaves (max 1)",
-                "multiScatter",
-                "floorShadow",
-                "maccormack",
-            ],
+            fallbacks: [
+                Some("maxPixelRatio: dimensions physiques fournies par le shell"),
+                (spec.detail_lattice != 0).then_some("detailLattice: volume de bruit 3D"),
+                (spec.detail_octaves > 1).then_some("detailOctaves: une octave"),
+                (spec.multi_scatter > 0.).then_some("multiScatter: gain nul"),
+                (spec.floor_shadow > 0.).then_some("floorShadow: gain nul"),
+                (!spec.maccormack).then_some("maccormack: correction active"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
         })
     }
 }

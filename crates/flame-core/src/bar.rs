@@ -49,3 +49,239 @@ mod tests {
         }
     }
 }
+
+use crate::{
+    grid::Grid,
+    pipeline::{self, Compute},
+    sim::Core,
+};
+
+#[derive(Clone, Copy)]
+pub enum PaddleShape {
+    Paddle,
+    Bar,
+}
+
+pub(crate) struct Paddle {
+    pub pose: Pose,
+    pub(crate) motion_start: Option<(u32, Pose)>,
+    pub uniform: wgpu::Buffer,
+    pub heat: wgpu::Buffer,
+    pub compute: Compute,
+    pub wall: [Compute; 3],
+    pub static_mask: crate::field::Field,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Pose {
+    center: [f64; 3],
+    angle: f64,
+    half: [f64; 3],
+    limits: [(f64, f64); 3],
+}
+impl Pose {
+    fn new(grid: &Grid, shape: PaddleShape, center: [f64; 3], angle: f64) -> Result<Self, String> {
+        let base = crate::recipe::get("brasier")?.grid(grid.tier).world_size;
+        let scale = (base[0] / 1.65).min(base[1] / 2.4).min(base[2] / 1.25);
+        let [w, h, d] = grid.world_size;
+        let half = match shape {
+            PaddleShape::Bar => {
+                let y = (0.038 * scale).max(grid.cell_size);
+                [(0.69 * scale).min(w * 0.44).min(2.), y, y]
+            }
+            PaddleShape::Paddle => [
+                0.32 * scale,
+                (0.045 * scale).max(grid.cell_size),
+                0.22 * scale,
+            ],
+        };
+        let r = half[0].hypot(half[1]);
+        let limits = [
+            (-w / 2. + r, w / 2. - r),
+            (r.max(base[1] * 0.24), h - r),
+            (-d / 2. + half[2], d / 2. - half[2]),
+        ];
+        if limits.iter().any(|(lo, hi)| lo > hi) {
+            return Err("Domaine trop petit".into());
+        }
+        Self {
+            center,
+            angle,
+            half,
+            limits,
+        }
+        .target(center, angle)
+    }
+    fn target(mut self, center: [f64; 3], angle: f64) -> Result<Self, String> {
+        if !angle.is_finite() || !center.iter().all(|v| v.is_finite()) {
+            return Err("Pose non finie".into());
+        }
+        self.center = std::array::from_fn(|i| center[i].clamp(self.limits[i].0, self.limits[i].1));
+        self.angle = angle.clamp(-std::f64::consts::FRAC_PI_3, std::f64::consts::FRAC_PI_3);
+        Ok(self)
+    }
+    pub fn mask(&self, grid: &Grid, mask: &mut [u8]) {
+        let [nx, ny, _] = grid.dims.map(|v| v as usize);
+        let origin = grid.origin();
+        let (s, c) = self.angle.sin_cos();
+        let [hx, hy, hz] = self.half;
+        let extent = [c.abs() * hx + s.abs() * hy, s.abs() * hx + c.abs() * hy, hz];
+        let index = |axis: usize, side: f64| {
+            ((self.center[axis] + side * extent[axis] - origin[axis]) / grid.cell_size)
+                .floor()
+                .clamp(0., f64::from(grid.dims[axis] - 1)) as usize
+        };
+        let range = |axis| index(axis, -1.)..=index(axis, 1.);
+        for iz in range(2) {
+            for iy in range(1) {
+                for ix in range(0) {
+                    let at = [ix, iy, iz];
+                    let [x, y, z] = std::array::from_fn(|j| {
+                        origin[j] + (at[j] as f64 + 0.5) * grid.cell_size - self.center[j]
+                    });
+                    if (c * x + s * y).abs() < hx && (c * y - s * x).abs() < hy && z.abs() < hz {
+                        mask[ix + nx * (iy + ny * iz)] = 255;
+                    }
+                }
+            }
+        }
+    }
+    fn upload(&self, core: &Core, uniform: &wgpu::Buffer) {
+        let [x, y, z] = self.center;
+        let [a, b, c] = core.grid.origin();
+        let values = [
+            x,
+            y,
+            z,
+            self.angle,
+            self.half[0],
+            self.half[1],
+            core.grid.cell_size,
+            1. / 60.,
+            a,
+            b,
+            c,
+            self.half[2],
+        ]
+        .map(|v| v as f32);
+        core.queue
+            .write_buffer(uniform, 0, bytemuck::cast_slice(&values));
+    }
+}
+impl Core {
+    pub fn place_paddle(
+        &mut self,
+        shape: PaddleShape,
+        center: [f64; 3],
+        angle: f64,
+    ) -> Result<(), String> {
+        if self.recipe_id() != "brasier" || self.disposed {
+            return Err("Brasier actif requis".into());
+        }
+        let pose = Pose::new(&self.grid, shape, center, angle)?;
+        let device = &self.device;
+        let make = |size, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("palette"),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        use wgpu::BufferUsages as U;
+        let uniform = make(64, U::UNIFORM | U::COPY_DST);
+        let heat = make(96, U::STORAGE | U::COPY_SRC | U::COPY_DST);
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let module = pipeline::module(
+            device,
+            "palette",
+            include_str!("../shaders/bar.wgsl").into(),
+        );
+        let kernel = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("palette"),
+            layout: None,
+            module: &module,
+            entry_point: Some("integrate"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let compute = pipeline::compute(
+            device,
+            &kernel,
+            &[
+                (0, pipeline::tex(&self.scalars)),
+                (1, pipeline::sampler(&sampler)),
+                (2, pipeline::buf(&uniform)),
+                (3, pipeline::buf(&heat)),
+            ],
+            24,
+        );
+        pose.upload(self, &uniform);
+        let static_mask = crate::field::Field::new(
+            device,
+            "obstacles fixes",
+            self.grid.dims,
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureDimension::D3,
+            false,
+        );
+        let wall = self.paddle_wall(&uniform, &static_mask, &sampler);
+        self.paddle = Some(Paddle {
+            wall,
+            static_mask,
+            motion_start: None,
+            pose,
+            uniform,
+            heat,
+            compute,
+        });
+        self.refresh_paddle_mask()
+    }
+    /// Advance the blade by one bounded 1/60 s motion sample toward the target.
+    /// Hosts issue structural commands between steps while the tool is being dragged.
+    pub fn move_paddle(&mut self, center: [f64; 3], angle: f64) -> Result<(), String> {
+        if self.disposed {
+            return Err("Core détruit".into());
+        }
+        let paddle = self.paddle.as_ref().ok_or("Palette absente")?;
+        let old = paddle
+            .motion_start
+            .filter(|(tick, _)| *tick == self.step_count)
+            .map_or(paddle.pose, |(_, start)| start);
+        let mut pose = old.target(center, angle)?;
+        // One structural command advances one C74 motion sample.
+        let dt = crate::sim::SIMULATION_DT;
+
+        let delta: [f64; 3] = std::array::from_fn(|i| pose.center[i] - old.center[i]);
+        let length = delta.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let travel = (0.9 * dt).min(0.4 * self.grid.cell_size);
+        let radius = pose.half.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let rotation = (1.2 * dt).min(0.4 * self.grid.cell_size / radius);
+        let spin = (pose.angle - old.angle).clamp(-rotation, rotation);
+        pose.angle = old.angle + spin;
+        let velocity = delta.map(|v| v * if length > travel { travel / length } else { 1. } / dt);
+        pose.center = std::array::from_fn(|i| old.center[i] + dt * velocity[i]);
+        let speed = [velocity[0], velocity[1], velocity[2], spin / dt].map(|v| v as f32);
+        self.queue
+            .write_buffer(&paddle.uniform, 48, bytemuck::cast_slice(&speed));
+        pose.upload(self, &paddle.uniform);
+        let paddle = self.paddle.as_mut().unwrap();
+        paddle.motion_start = Some((self.step_count, old));
+        paddle.pose = pose;
+        self.refresh_paddle_mask()
+    }
+    pub fn remove_paddle(&mut self) -> Result<(), String> {
+        if self.disposed {
+            return Err("Core détruit".into());
+        }
+        self.paddle = None;
+        self.refresh_paddle_mask()
+    }
+}
+
+#[cfg(test)]
+#[path = "bar/metal.rs"]
+mod metal;

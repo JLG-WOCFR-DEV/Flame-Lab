@@ -62,7 +62,11 @@ pub struct Core {
     pub timestamps: Timestamps,
     pub step_count: u32,
     pub render_count: u32,
-    disposed: bool,
+    pub(crate) disposed: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) paddle: Option<crate::bar::Paddle>,
+    #[cfg(not(target_arch = "wasm32"))]
+    external_mask: Vec<u8>,
     tool_brushes: Vec<Brush>,
     pressure_cycles: u32,
     pub submit_mode: SubmitMode,
@@ -224,6 +228,10 @@ impl Core {
             step_count: 0,
             render_count: 0,
             disposed: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            paddle: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            external_mask: Vec::new(),
             submit_mode: SubmitMode::Base,
         })
     }
@@ -285,7 +293,9 @@ impl Core {
     pub fn dispatches_per_step(&self) -> usize {
         let solver = 7 + (self.simulation.len() - 7) * self.pressure_cycles as usize;
         #[cfg(not(target_arch = "wasm32"))]
-        let solver = solver + usize::from(self.render.ember_capacity() > 0);
+        let solver = solver
+            + usize::from(self.render.ember_capacity() > 0)
+            + usize::from(self.paddle.is_some());
         #[cfg(not(target_arch = "wasm32"))]
         let solver = solver
             + self.cabin.as_ref().map_or(0, |_| {
@@ -318,9 +328,25 @@ impl Core {
         if !mask.is_empty() && mask.len() != self.grid.cell_count {
             return Err("Taille du masque obstacle invalide".into());
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.recipe_id() == "brasier" {
+            self.external_mask = mask.to_vec();
+        }
+        self.upload_obstacles(mask)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn refresh_paddle_mask(&mut self) -> Result<(), String> {
+        self.upload_obstacles(&self.external_mask)
+    }
+    fn upload_obstacles(&self, mask: &[u8]) -> Result<(), String> {
         let mut merged = crate::cpu::brushes::rasterize(&self.grid, &self.recipe.solids);
         for (a, b) in merged.iter_mut().zip(mask) {
             *a = (*a).max(*b);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &self.paddle {
+            paddle.static_mask.upload(&self.queue, &merged, 1);
+            paddle.pose.mask(&self.grid, &mut merged);
         }
         if let Some(buffer) = &self.native_uniform {
             let empty = f32::from(merged.iter().all(|v| *v == 0));
@@ -499,7 +525,14 @@ impl Core {
             pass.set_bind_group(0, &p.group, &[]);
             pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
         };
-        for p in &self.simulation[..6] {
+        for p in &self.simulation[..4] {
+            encode(p);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let wall = self.paddle.as_ref().map(|p| &p.wall);
+        #[cfg(target_arch = "wasm32")]
+        let wall: Option<&[Compute; 3]> = None;
+        for p in wall.map_or(&self.simulation[4..6], |w| &w[..2]) {
             encode(p);
         }
         for _ in 0..self.pressure_cycles {
@@ -507,7 +540,92 @@ impl Core {
                 encode(p);
             }
         }
-        encode(self.simulation.last().unwrap());
+        encode(wall.map_or(self.simulation.last().unwrap(), |w| &w[2]));
+        drop(pass);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &self.paddle {
+            self.dispatch(
+                encoder,
+                std::slice::from_ref(&paddle.compute),
+                "palette",
+                None,
+            );
+            encoder.clear_buffer(&paddle.uniform, 48, Some(16));
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn paddle_wall(
+        &self,
+        pose: &wgpu::Buffer,
+        static_mask: &Field,
+        linear: &wgpu::Sampler,
+    ) -> [Compute; 3] {
+        let mut source = shader_sources(&self.grid)[0].clone();
+        source.push_str(include_str!("../shaders/paddle_wall.wgsl"));
+        let module = module(&self.device, "paroi mobile", source);
+        let repeat = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            ..Default::default()
+        });
+        let pass = |name, resources: Vec<(u32, wgpu::BindingResource)>| {
+            let mut entries = vec![
+                (0, buf(&self.sim_uniform)),
+                (6, tex(&self.pressure[0].solid)),
+                (13, buf(pose)),
+                (14, tex(static_mask)),
+            ];
+            entries.extend(resources);
+            let kernel = self
+                .device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                });
+            compute(&self.device, &kernel, &entries, self.grid.cell_count as u32)
+        };
+        let [vel_b, scal_b, _, curl, noise] = self.owned.as_slice() else {
+            unreachable!()
+        };
+        [
+            pass(
+                "velocity_paddle",
+                vec![
+                    (1, sampler(linear)),
+                    (2, sampler(&repeat)),
+                    (3, tex(&self.velocity)),
+                    (4, tex(&self.scalars)),
+                    (5, tex(curl)),
+                    (7, tex(&self.mask)),
+                    (8, tex(noise)),
+                    (9, tex(vel_b)),
+                    (11, tex(scal_b)),
+                ],
+            ),
+            pass(
+                "divergence_paddle",
+                vec![
+                    (3, tex(vel_b)),
+                    (4, tex(&self.scalars)),
+                    (10, tex(&self.pressure[0].rhs)),
+                ],
+            ),
+            pass(
+                "project_paddle",
+                vec![
+                    (3, tex(vel_b)),
+                    (4, tex(&self.pressure[0].a)),
+                    (9, tex(&self.velocity)),
+                ],
+            ),
+        ]
     }
     pub fn set_pressure_cycles(&mut self, cycles: u32) -> Result<(), String> {
         if self.disposed || !(1..=2).contains(&cycles) {
@@ -620,6 +738,12 @@ impl Core {
             cabin.reset(&self.queue);
             cabin.mask(&mut encoder, &self.mask);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &mut self.paddle {
+            paddle.motion_start = None;
+            encoder.clear_buffer(&paddle.heat, 0, None);
+            encoder.clear_buffer(&paddle.uniform, 48, Some(16));
+        }
         self.dispatch(&mut encoder, &self.clear, "reset", None);
         self.queue.submit([encoder.finish()]);
         #[cfg(not(target_arch = "wasm32"))]
@@ -715,6 +839,8 @@ impl Core {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cabin.take();
+            self.paddle.take();
+            self.external_mask = Vec::new();
         }
         for f in self
             .owned

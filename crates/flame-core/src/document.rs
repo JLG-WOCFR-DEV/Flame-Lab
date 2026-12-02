@@ -1,0 +1,517 @@
+//! CPU-only scene v1. Keep the logical document independent of the frozen renderer.
+use serde_json::{Map, Value, json, value::RawValue};
+use std::collections::BTreeMap;
+use std::fmt;
+
+pub const MAX_JSON_UNITS: usize = 16_384;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentError {
+    pub code: &'static str,
+    pub path: String,
+}
+impl DocumentError {
+    fn new(code: &'static str, path: &str) -> Self {
+        Self {
+            code,
+            path: path.into(),
+        }
+    }
+}
+impl fmt::Display for DocumentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.code, self.path)
+    }
+}
+impl std::error::Error for DocumentError {}
+type Result<T> = std::result::Result<T, DocumentError>;
+type Object<'a> = BTreeMap<String, &'a RawValue>;
+type Canonical = Map<String, Value>;
+
+/// Private construction keeps serialization and recipe application on the validated path.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneDocument(Value);
+impl SceneDocument {
+    pub fn value(&self) -> &Value {
+        &self.0
+    }
+    pub fn serialize(&self) -> String {
+        self.0.to_string()
+    }
+    pub fn with_view(
+        &self,
+        tier: crate::grid::Tier,
+        pose: &crate::render::CameraPose,
+    ) -> Result<Self> {
+        let mut next = self.0.clone();
+        next["tier"] = json!(tier);
+        next["camera"] = json!(pose);
+        parse(&next.to_string())
+    }
+    pub fn preset(&self) -> &str {
+        self.0["preset"].as_str().unwrap()
+    }
+    pub fn tier(&self) -> crate::grid::Tier {
+        self.0["tier"].as_str().unwrap().parse().unwrap()
+    }
+}
+
+fn object<'a>(
+    raw: &'a RawValue,
+    path: &str,
+    allowed: impl Fn(&str) -> bool,
+    required: &[&str],
+) -> Result<Object<'a>> {
+    if !raw.get().starts_with('{') {
+        return Err(DocumentError::new("object-required", path));
+    }
+    // RawValue delays numeric conversion until a schema path is known. The map
+    // also gives JSON.parse's last-member-wins semantics for duplicate keys.
+    let map: Object =
+        serde_json::from_str(raw.get()).map_err(|_| DocumentError::new("unknown-key", path))?;
+    if map.keys().any(|k| !allowed(k)) {
+        return Err(DocumentError::new("unknown-key", path));
+    }
+    for k in required {
+        if !map.contains_key(*k) {
+            return Err(DocumentError::new("required-key", &format!("{path}.{k}")));
+        }
+    }
+    Ok(map)
+}
+fn record<'a>(
+    raw: &'a RawValue,
+    path: &str,
+    allowed: &[&str],
+    required: &[&str],
+) -> Result<Object<'a>> {
+    object(raw, path, |k| allowed.contains(&k), required)
+}
+fn string(raw: &RawValue) -> Option<String> {
+    serde_json::from_str(raw.get()).ok()
+}
+fn numeric(raw: &RawValue) -> Option<f64> {
+    raw.get().parse::<f64>().ok().filter(|v| v.is_finite())
+}
+fn number(raw: &RawValue, path: &str, min: f64, max: f64) -> Result<f64> {
+    let v = numeric(raw).ok_or_else(|| DocumentError::new("finite-number-required", path))?;
+    if !(min..=max).contains(&v) {
+        return Err(DocumentError::new("out-of-range", path));
+    }
+    Ok(v)
+}
+// All canonical values are bounded. Integers (including -0 and 1e0) also
+// need the integer JSON representation consumed by the frozen u8 parameters.
+fn decimal(n: f64) -> Value {
+    if n.fract() == 0. {
+        Value::from(n as i64)
+    } else {
+        json!(n)
+    }
+}
+fn triple<'a>(raw: &'a RawValue, path: &str, code: &'static str) -> Result<[&'a RawValue; 3]> {
+    serde_json::from_str(raw.get()).map_err(|_| DocumentError::new(code, path))
+}
+fn vector(raw: &RawValue, path: &str, min: f64, max: f64) -> Result<[f64; 3]> {
+    let items = triple(raw, path, "vec3-required")?;
+    let mut out = [0.; 3];
+    for (i, item) in items.iter().enumerate() {
+        out[i] = number(item, &format!("{path}[{i}]"), min, max)?;
+    }
+    Ok(out)
+}
+fn length(v: [f64; 3]) -> f64 {
+    v[0].hypot(v[1]).hypot(v[2])
+}
+
+#[derive(Clone, Copy)]
+enum Limit {
+    Number(f64, f64),
+    Integer(f64, f64),
+    Vector(f64, f64),
+}
+use Limit::{Integer, Number, Vector};
+type Rule = (&'static str, Limit);
+const COMBUSTION: &[Rule] = &[
+    ("burnRate", Number(0., 100.)),
+    ("ignitionHeat", Number(0., 4.)),
+    ("ignitionWidth", Number(0.001, 4.)),
+    ("heatRelease", Number(0., 10.)),
+    ("sootYield", Number(0., 4.)),
+    ("radiativeCooling", Number(0., 10.)),
+    ("linearCooling", Number(0., 20.)),
+    ("sootOxidation", Number(0., 100.)),
+    ("sootOxidationHeat", Number(0., 4.)),
+    ("sootOxidationFuelCut", Number(0.001, 4.)),
+    ("sootDissipation", Number(0., 20.)),
+    ("fuelDissipation", Number(0., 20.)),
+    ("expansion", Number(0., 10.)),
+    ("oxygenDemand", Number(0., 8.)),
+    ("sootFormation", Number(0., 50.)),
+    ("oxygenMix", Number(0., 20.)),
+];
+const FLOW: &[Rule] = &[
+    ("buoyancy", Number(0., 50.)),
+    ("sootWeight", Number(0., 10.)),
+    ("vorticity", Number(0., 5.)),
+    ("vorticityFlameBoost", Number(0., 10.)),
+    ("turbulence", Number(0., 50.)),
+    ("turbulenceScale", Number(0.01, 200.)),
+    ("turbulenceRise", Number(-20., 20.)),
+    ("drag", Number(0., 20.)),
+    ("wind", Vector(-50., 50.)),
+    ("confinementHeatMin", Number(0., 4.)),
+    ("confinementHeatMax", Number(0., 4.)),
+    ("confinementSourceCut", Number(0., 1.)),
+    ("confinementFloor", Number(0., 5.)),
+    ("viscosity", Number(0., 0.1)),
+    ("viscosityHeat", Number(0., 20.)),
+    ("spongeSide", Number(0., 50.)),
+    ("spongeTop", Number(0., 50.)),
+    ("spongeCells", Number(0., 32.)),
+];
+const RENDER: &[Rule] = &[
+    ("exposure", Number(0., 20.)),
+    ("kelvinBase", Number(0., 20_000.)),
+    ("kelvinPerHeat", Number(0., 10_000.)),
+    ("heatFloor", Number(0., 4.)),
+    ("emissionGamma", Number(0.1, 8.)),
+    ("gasGlow", Number(0., 100.)),
+    ("blueStrength", Number(0., 50.)),
+    ("blueColor", Vector(0., 1.)),
+    ("blueSootCut", Number(0.001, 4.)),
+    ("sootExtinction", Number(0., 200.)),
+    ("smokeAlbedo", Number(0., 1.)),
+    ("anisotropy", Number(-0.95, 0.95)),
+    ("raySteps", Integer(48., 128.)),
+    ("lightSteps", Integer(1., 64.)),
+    ("emptySpaceSkip", Integer(0., 1.)),
+    ("detailAmplitude", Number(0., 8.)),
+    ("detailScale", Number(0.01, 200.)),
+    ("detailRise", Number(-20., 20.)),
+    ("lightDirection", Vector(-1., 1.)),
+    ("lightColor", Vector(0., 10.)),
+    ("ambientColor", Vector(0., 10.)),
+    ("renderScale", Number(0.5, 1.)),
+    ("temporalBlend", Number(0., 0.95)),
+    ("bloomStrength", Number(0., 5.)),
+    ("bloomRadius", Number(0., 1.)),
+    ("bloomThreshold", Number(0., 10.)),
+    ("fireGlow", Number(0., 4.)),
+    ("fireGlowRadius", Number(1., 24.)),
+    ("edgeFade", Integer(0., 1.)),
+    ("edgeFadeCells", Number(1., 32.)),
+    ("sharpen", Number(0., 2.)),
+    ("multiScatter", Number(0., 1.)),
+    ("detailOctaves", Integer(0., 2.)),
+    ("lightUpdateStride", Integer(1., 4.)),
+    ("floorShadow", Number(0., 1.)),
+];
+fn neutral(key: &str) -> Option<i32> {
+    Some(match key {
+        "oxygenDemand" | "sootFormation" | "oxygenMix" | "fireGlow" | "edgeFade" | "sharpen"
+        | "multiScatter" | "floorShadow" => 0,
+        "fireGlowRadius" => 14,
+        "edgeFadeCells" => 10,
+        "detailOctaves" | "lightUpdateStride" => 1,
+        _ => return None,
+    })
+}
+fn patch(raw: &RawValue, path: &str, rules: &[Rule]) -> Result<Value> {
+    let map = object(raw, path, |k| rules.iter().any(|r| r.0 == k), &[])?;
+    let mut out = Canonical::new();
+    for &(key, limit) in rules {
+        let Some(raw) = map.get(key) else {
+            if let Some(value) = neutral(key) {
+                out.insert(key.into(), value.into());
+            }
+            continue;
+        };
+        let path = format!("{path}.{key}");
+        let value = match limit {
+            Vector(lo, hi) => {
+                let v = vector(raw, &path, lo, hi)?;
+                if key == "lightDirection" && length(v) < 1e-6 {
+                    return Err(DocumentError::new("nonzero-vector-required", &path));
+                }
+                json!(v.map(decimal))
+            }
+            Number(lo, hi) | Integer(lo, hi) => {
+                let n = number(raw, &path, lo, hi)?;
+                if matches!(limit, Integer(..)) && n.fract() != 0. {
+                    return Err(DocumentError::new("integer-required", &path));
+                }
+                decimal(n)
+            }
+        };
+        out.insert(key.into(), value);
+    }
+    Ok(out.into())
+}
+const RADII: &[&str] = &["lance", "souffle", "eau", "etincelle", "explosion", "gaz"];
+fn tools(source: &Object, preset: &str, out: &mut Canonical) -> Result<()> {
+    let paddle = !matches!(preset, "couloir" | "cabane");
+    let selected = source.get("selectedTool").and_then(|v| string(v));
+    if source.contains_key("selectedTool") {
+        let id = selected.as_deref().unwrap_or("");
+        if !(RADII.contains(&id)
+            || id == "none"
+            || id == "porte" && preset == "couloir"
+            || id == "sorts" && preset != "couloir"
+            || id == "palette" && paddle)
+        {
+            return Err(DocumentError::new("unavailable-tool", "selectedTool"));
+        }
+        out.insert("selectedTool".into(), id.into());
+    }
+    if let Some(v) = source.get("paddleEquipped") {
+        match v.get() {
+            "false" => (),
+            "true" if paddle && matches!(selected.as_deref(), Some("souffle" | "eau")) => {
+                out.insert("paddleEquipped".into(), true.into());
+            }
+            _ => return Err(DocumentError::new("incompatible-tools", "paddleEquipped")),
+        }
+    }
+    if let Some(raw) = source.get("toolRadii") {
+        let map = record(raw, "toolRadii", RADII, &[])?;
+        let mut radii = Canonical::new();
+        for &k in RADII {
+            if let Some(v) = map.get(k) {
+                let n = number(v, &format!("toolRadii.{k}"), 0.5, 2.)?;
+                if ![0.5, 0.75, 1., 1.5, 2.].contains(&n) {
+                    return Err(DocumentError::new("unsupported-value", "toolRadii"));
+                }
+                if n != 1. {
+                    radii.insert(k.into(), decimal(n));
+                }
+            }
+        }
+        if !radii.is_empty() {
+            out.insert("toolRadii".into(), radii.into());
+        }
+    }
+    for k in ["carriedPilot", "shortcutsEnabled"] {
+        if let Some(v) = source.get(k) {
+            match v.get() {
+                "true" => (),
+                "false" => {
+                    out.insert(k.into(), false.into());
+                }
+                _ => return Err(DocumentError::new("boolean-required", k)),
+            }
+        }
+    }
+    if let Some(raw) = source.get("paddleSettings") {
+        let keys = &["shape", "target", "angle"];
+        let m = record(raw, "paddleSettings", keys, keys)?;
+        let shape = string(m["shape"])
+            .filter(|s| matches!(s.as_str(), "barre" | "palette"))
+            .ok_or_else(|| DocumentError::new("unknown-reference", "paddleSettings.shape"))?;
+        let target = vector(m["target"], "paddleSettings.target", -1000., 1000.)?;
+        let limit = std::f64::consts::FRAC_PI_3;
+        let angle = number(m["angle"], "paddleSettings.angle", -limit, limit)?;
+        out.insert(
+            "paddleSettings".into(),
+            json!({"shape":shape,"target":target.map(decimal),"angle":decimal(angle)}),
+        );
+    }
+    Ok(())
+}
+fn wind(source: &Object, out: &mut Canonical) -> Result<()> {
+    if let Some(raw) = source.get("gust") {
+        let keys = &[
+            "frequency",
+            "peak",
+            "spread",
+            "variation",
+            "durationVariation",
+            "gapVariation",
+        ];
+        let m = record(raw, "gust", keys, &keys[..2])?;
+        let frequency = number(m["frequency"], "gust.frequency", 1., 120.)?;
+        let peak = vector(m["peak"], "gust.peak", -50., 50.)?;
+        if length(peak) > 50. + 1e-10 {
+            return Err(DocumentError::new("out-of-range", "gust.peak"));
+        }
+        let mut gust = json!({"frequency":decimal(frequency),"peak":peak.map(decimal)});
+        for (k, max) in [
+            ("spread", 180.),
+            ("variation", 100.),
+            ("durationVariation", 90.),
+            ("gapVariation", 90.),
+        ] {
+            if let Some(v) = m.get(k) {
+                let n = number(v, &format!("gust.{k}"), 0., max)?;
+                if n != 0. {
+                    gust[k] = decimal(n);
+                }
+            }
+        }
+        if peak != [0.; 3] {
+            out.insert("gust".into(), gust);
+        }
+    }
+    if let Some(raw) = source.get("windOrientation") {
+        let keys = &["bearing", "elevation"];
+        let m = record(raw, "windOrientation", keys, keys)?;
+        let bearing = number(m["bearing"], "windOrientation.bearing", 0., 360.)?;
+        let elevation = number(m["elevation"], "windOrientation.elevation", -90., 90.)?;
+        out.insert(
+            "windOrientation".into(),
+            json!({"bearing":decimal(bearing),"elevation":decimal(elevation)}),
+        );
+    }
+    Ok(())
+}
+fn domain(source: &Object, preset: &str, out: &mut Canonical) -> Result<()> {
+    let mut steps = [0.; 3];
+    if let Some(raw) = source.get("domainSteps") {
+        let path = "domainSteps";
+        for (i, v) in triple(raw, path, "unsupported-value")?.iter().enumerate() {
+            steps[i] = numeric(v)
+                .filter(|n| (-0.5..=2.).contains(n) && (n * 4.).fract() == 0.)
+                .ok_or_else(|| DocumentError::new("unsupported-value", path))?;
+        }
+    }
+    if let Some(raw) = source.get("domainScale") {
+        let n = numeric(raw)
+            .filter(|n| [1., 1.15, 1.3, 1.5, 2.].contains(n))
+            .ok_or_else(|| DocumentError::new("unsupported-value", "domainScale"))?;
+        if n != 1. {
+            out.insert("domainScale".into(), decimal(n));
+        }
+    }
+    if preset == "festival" && steps.iter().any(|s| *s < 0.) {
+        return Err(DocumentError::new("recipe-constraint", "domainSteps"));
+    }
+    if steps != [0.; 3] {
+        out.insert("domainSteps".into(), json!(steps.map(decimal)));
+    }
+    Ok(())
+}
+
+pub fn parse(text: &str) -> Result<SceneDocument> {
+    if text.encode_utf16().take(MAX_JSON_UNITS + 1).count() > MAX_JSON_UNITS {
+        return Err(DocumentError::new("json-size", "JSON"));
+    }
+    let raw: &RawValue =
+        serde_json::from_str(text).map_err(|_| DocumentError::new("json-syntax", "JSON"))?;
+    validate(raw)
+}
+
+/// Browser slots bound the entire envelope to MAX_JSON_UNITS + 160. JSON.parse
+/// followed by JSON.stringify removes whitespace, overwritten keys and long
+/// number spellings. Every schema-valid compact document fits MAX_JSON_UNITS.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn parse_slot_document(raw: &RawValue) -> Result<SceneDocument> {
+    if raw.get().encode_utf16().take(MAX_JSON_UNITS + 161).count() > MAX_JSON_UNITS + 160 {
+        return Err(DocumentError::new("json-size", "JSON"));
+    }
+    validate(raw)
+}
+
+fn validate(raw: &RawValue) -> Result<SceneDocument> {
+    let required = &[
+        "version",
+        "preset",
+        "combustion",
+        "flow",
+        "render",
+        "camera",
+        "tier",
+    ];
+    let source = object(
+        raw,
+        "document",
+        |k| {
+            required.contains(&k)
+                || matches!(
+                    k,
+                    "domainScale"
+                        | "domainSteps"
+                        | "gust"
+                        | "windOrientation"
+                        | "toolRadii"
+                        | "carriedPilot"
+                        | "paddleSettings"
+                        | "shortcutsEnabled"
+                        | "selectedTool"
+                        | "paddleEquipped"
+                )
+        },
+        required,
+    )?;
+    if numeric(source["version"]) != Some(1.) {
+        return Err(DocumentError::new("unknown-version", "version"));
+    }
+    let preset = string(source["preset"]).unwrap_or_default();
+    let height = match preset.as_str() {
+        "bougie" => 0.16,
+        "bois" => 1.8,
+        "torche" => 1.,
+        "brasier" => 3.6,
+        "lance" | "cabane" | "festival" => 3.,
+        "fumee" | "arene" => 2.8,
+        "couloir" => 2.6,
+        _ => return Err(DocumentError::new("unknown-reference", "preset")),
+    };
+    let tier = string(source["tier"])
+        .filter(|s| s.parse::<crate::grid::Tier>().is_ok())
+        .ok_or_else(|| DocumentError::new("unknown-reference", "tier"))?;
+    let mut out = Canonical::new();
+    tools(&source, &preset, &mut out)?;
+    wind(&source, &mut out)?;
+    domain(&source, &preset, &mut out)?;
+    let keys = &["position", "target", "fov"];
+    let camera = record(source["camera"], "camera", keys, keys)?;
+    let position = vector(camera["position"], "camera.position", -1000., 1000.)?;
+    let target = vector(camera["target"], "camera.target", -1000., 1000.)?;
+    let fov = number(camera["fov"], "camera.fov", 10., 100.)?;
+    let distance = length(std::array::from_fn(|i| position[i] - target[i])) / height;
+    if !(0.01..=50.).contains(&distance) {
+        return Err(DocumentError::new("out-of-range", "camera"));
+    }
+    out.insert(
+        "camera".into(),
+        json!({"position":position.map(decimal),"target":target.map(decimal),"fov":decimal(fov)}),
+    );
+    for (group, rules) in [
+        ("combustion", COMBUSTION),
+        ("flow", FLOW),
+        ("render", RENDER),
+    ] {
+        out.insert(group.into(), patch(source[group], group, rules)?);
+    }
+    out.insert("version".into(), 1.into());
+    out.insert("preset".into(), preset.into());
+    out.insert("tier".into(), tier.into());
+    Ok(SceneDocument(out.into()))
+}
+
+/// The fragment transport is native-only, like the existing base64 dependency.
+/// URL and browser storage policies belong to the host.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_hash(hash: &str) -> Result<Option<SceneDocument>> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    if hash.is_empty() {
+        return Ok(None);
+    }
+    let payload = hash
+        .strip_prefix("#flame-core-v1=")
+        .ok_or_else(|| DocumentError::new("share-format", ""))?;
+    if payload
+        .encode_utf16()
+        .take((MAX_JSON_UNITS * 4).div_ceil(3) + 1)
+        .count()
+        > (MAX_JSON_UNITS * 4).div_ceil(3)
+    {
+        return Err(DocumentError::new("share-size", ""));
+    }
+    let encoding = || DocumentError::new("share-encoding", "");
+    if payload.is_empty() {
+        return Err(encoding());
+    }
+    let bytes = URL_SAFE_NO_PAD.decode(payload).map_err(|_| encoding())?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| encoding())?;
+    parse(text.strip_prefix('\u{feff}').unwrap_or(text)).map(Some)
+}

@@ -1,5 +1,6 @@
 pub mod context;
 pub mod cpu;
+pub mod document;
 pub mod field;
 pub mod gpu;
 pub mod grid;

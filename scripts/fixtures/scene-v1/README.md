@@ -30,6 +30,9 @@ de leurs membres et conserver l'ordre des tableaux. Lors de cette comparaison,
 une clé absente diffère d'une clé présente à zéro. Les cas `studio-start` attendent
 aussi `decor` (id du catalogue ou `null`) et `startupTierEligible` (booléen).
 Le décor issu de la query est indépendant du document v1.
+Un cas `studio-slot` peut aussi porter `expected.warning` (`future-slot`) à côté
+d'un document : une enveloppe de version future reste préservée en lecture seule
+pendant qu'une ancienne sauvegarde de la même recette fournit le document.
 
 `expected.reject` donne un `code` et, pour les erreurs du lecteur de document,
 un `path`. Le chemin emploie la notation pointée et des indices commençant

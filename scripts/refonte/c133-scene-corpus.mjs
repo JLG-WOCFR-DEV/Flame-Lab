@@ -92,9 +92,15 @@ function readStorage(input) {
       const scene = input.decor === undefined ? null : getStudioScene(input.decor);
       assert.ok(input.decor === undefined || scene, 'Décor de test absent du catalogue');
       const view = createSceneSaves(storage, input.entryState).inspect(input.preset, scene);
-      if (view.message) assert.equal(view.document, null, 'Un emplacement rejeté a fourni un document');
-      result = view.message ? reject(view.message) : { document: view.document };
-      if (result.reject?.code === 'future-slot') assert.equal(view.slot.future, records.get(view.key));
+      if (view.message && view.document) {
+        // A readable older save may accompany a preserved future envelope: keep both facts.
+        const { reject: warning } = reject(view.message);
+        assert.equal(warning.code, 'future-slot', 'Seule une version future préservée peut accompagner un document');
+        result = { document: view.document, warning: warning.code };
+      } else {
+        result = view.message ? reject(view.message) : { document: view.document };
+      }
+      if ((result.reject ?? { code: result.warning }).code === 'future-slot') assert.equal(view.slot.future, records.get(view.key));
       break;
     }
     case 'studio-start': {

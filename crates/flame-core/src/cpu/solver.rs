@@ -4,6 +4,8 @@ use super::stabilizers::{
     SPONGE_TOP_SCALE, Stabilizers, side_distance, sponge_factor, sponge_ramp, top_distance,
 };
 use super::{brushes, coord, hierarchy, ix, number, smoothstep, v_cycle};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::bar::{PaddleShape, Pose};
 use crate::{
     grid::Grid,
     recipe::{Brush, Recipe},
@@ -143,6 +145,10 @@ pub struct Solver {
     noise: Vec<V4>,
     pub steps: u32,
     tools: Vec<Brush>,
+    #[cfg(not(target_arch = "wasm32"))]
+    paddle: Option<Pose>,
+    #[cfg(not(target_arch = "wasm32"))]
+    static_mask: Vec<u8>,
 }
 impl Solver {
     /// C81b. Paired signed face fluxes share the receiving cell's free capacity.
@@ -198,7 +204,11 @@ impl Solver {
         Self {
             grid,
             recipe,
+            #[cfg(not(target_arch = "wasm32"))]
+            static_mask: mask.clone(),
             mask,
+            #[cfg(not(target_arch = "wasm32"))]
+            paddle: None,
             pressure,
             noise,
             scalars: vec![[0.0; 4]; n],
@@ -221,6 +231,37 @@ impl Solver {
         for (a, b) in self.mask.iter_mut().zip(mask) {
             *a = (*a).max(*b);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.static_mask.clone_from(&self.mask);
+            self.rasterize_paddle();
+        }
+        self.refresh_pressure_mask();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_paddle(
+        &mut self,
+        paddle: Option<(PaddleShape, [f64; 3], f64)>,
+    ) -> Result<(), String> {
+        let pose = paddle
+            .map(|(shape, center, angle)| Pose::new(&self.grid, shape, center, angle))
+            .transpose()?;
+        if self.paddle.is_none() {
+            self.static_mask.clone_from(&self.mask);
+        }
+        self.paddle = pose;
+        self.mask.clone_from(&self.static_mask);
+        self.rasterize_paddle();
+        self.refresh_pressure_mask();
+        Ok(())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn rasterize_paddle(&mut self) {
+        if let Some(pose) = self.paddle {
+            pose.mask(&self.grid, &mut self.mask);
+        }
+    }
+    fn refresh_pressure_mask(&mut self) {
         let solid = self
             .mask
             .iter()
@@ -243,6 +284,9 @@ impl Solver {
         self.wet_bed = None;
     }
     pub fn step(&mut self) {
+        self.step_with_advection(|_| {});
+    }
+    pub(crate) fn step_with_advection(&mut self, inspect: impl FnOnce(&[V4])) {
         let d = self.grid.dims.map(|v| v as usize);
         let n = self.grid.cell_count;
         let h = self.grid.cell_size as f32 as f64;
@@ -252,8 +296,10 @@ impl Solver {
         let time = (self.steps as f32 * SIMULATION_DT as f32) as f64;
         let flags = self.recipe.boundary.flags();
         let solid = &self.pressure[0].solid;
-        let mask = self
-            .mask
+        let mask = &self.mask;
+        #[cfg(not(target_arch = "wasm32"))]
+        let mask = self.paddle.as_ref().map_or(mask, |_| &self.static_mask);
+        let mask = mask
             .iter()
             .map(|v| [f64::from(*v) / 255.0, 0.0, 0.0, 0.0])
             .collect::<Vec<_>>();
@@ -264,11 +310,13 @@ impl Solver {
             let mid = std::array::from_fn(|a| uv[a] - v0[a] / size[a] * dt * 0.5);
             let v1 = xyz(sample(&self.velocity, d, mid, false));
             let back = std::array::from_fn(|a| uv[a] - v1[a] / size[a] * dt);
-            if sample(&mask, d, back, false)[0] > 0.5 {
-                uv
-            } else {
-                back
-            }
+            let blocked = sample(&mask, d, back, false)[0] > 0.5;
+            #[cfg(not(target_arch = "wasm32"))]
+            let blocked = blocked
+                || self
+                    .paddle
+                    .is_some_and(|pose| pose.blade_distance(world(back).map(|v| v as f32)) < 0.);
+            if blocked { uv } else { back }
         };
         let inside = |back: V3| {
             let margin = 0.5 / *d.iter().max().unwrap() as f64;
@@ -312,6 +360,7 @@ impl Solver {
                 half_store(value)
             })
             .collect();
+        inspect(&advected);
         let corrected: Vec<V4> = (0..n)
             .map(|i| {
                 let c = coord(d, i);

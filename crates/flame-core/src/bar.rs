@@ -161,7 +161,12 @@ pub(crate) struct Pose {
     limits: [(f64, f64); 3],
 }
 impl Pose {
-    fn new(grid: &Grid, shape: PaddleShape, center: [f64; 3], angle: f64) -> Result<Self, String> {
+    pub(crate) fn new(
+        grid: &Grid,
+        shape: PaddleShape,
+        center: [f64; 3],
+        angle: f64,
+    ) -> Result<Self, String> {
         let base = crate::recipe::get("brasier")?.grid(grid.tier).world_size;
         let scale = (base[0] / 1.65).min(base[1] / 2.4).min(base[2] / 1.25);
         let [w, h, d] = grid.world_size;
@@ -227,15 +232,16 @@ impl Pose {
             }
         }
     }
-    /// TSL MovingObstacleNodes.coverage evaluates the oriented box at the coarse cell centre.
-    fn coarse_coverage(&self, point: [f32; 3], spacing: f32) -> f32 {
+    pub(crate) fn blade_distance(&self, point: [f32; 3]) -> f32 {
         let [x, y, z] = std::array::from_fn(|i| point[i] - self.center[i] as f32);
         let (s, c) = self.angle.sin_cos();
         let local = [c as f32 * x + s as f32 * y, c as f32 * y - s as f32 * x, z];
         let q: [f32; 3] = std::array::from_fn(|i| local[i].abs() - self.half[i] as f32);
         let outside = q.iter().map(|v| v.max(0.).powi(2)).sum::<f32>().sqrt();
-        let distance = outside + q[0].max(q[1]).max(q[2]).min(0.);
-        (0.5 - distance / spacing).clamp(0., 1.)
+        outside + q[0].max(q[1]).max(q[2]).min(0.)
+    }
+    fn coarse_coverage(&self, point: [f32; 3], spacing: f32) -> f32 {
+        (0.5 - self.blade_distance(point) / spacing).clamp(0., 1.)
     }
     pub(crate) fn cover_coarse(&self, grid: &Grid, index: usize, level: &mut crate::cpu::Level) {
         let spacing = grid.cell_size as f32 * (1u32 << index) as f32;

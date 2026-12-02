@@ -397,7 +397,9 @@ impl crate::sim::Core {
             return Err("Export : 256 ou 512 pixels requis".into());
         }
         let ordinary = self.render.size();
+        let framing = self.render.camera().framing_offset;
         self.resize(side, side)?;
+        self.set_framing_offset(0.);
         let r = &mut self.render;
         let far = r.fallback_depth.create_view(&Default::default());
         let opaque = std::mem::replace(&mut r.scene_depth, far);
@@ -439,6 +441,7 @@ impl crate::sim::Core {
         self.queue.submit([encoder.finish()]);
         let copy = target.copy_to_buffer(&self.device, &self.queue, 4);
         target.texture.destroy();
+        self.set_framing_offset(framing);
         self.resize(ordinary[0], ordinary[1])?;
         Ok(copy)
     }

@@ -120,6 +120,7 @@ fn depth_and_export() {
     let mut core = core(&d, &q, Tier::S);
     core.resize(320, 224).unwrap();
     core.reset();
+    core.set_framing_offset(0.12);
     let camera = core.render.camera().clone();
     let forward = camera.basis()[0];
     let position = camera.pose.target;
@@ -191,11 +192,24 @@ fn depth_and_export() {
             let lit = bytes.chunks_exact(4).filter(|p| p[3] > 0).count();
             if live && label != "behind" {
                 assert!(lit > 0, "{label}/{side}");
+                for (i, pixel) in bytes
+                    .chunks_exact(4)
+                    .enumerate()
+                    .filter(|(_, p)| p[3] == max_alpha)
+                {
+                    let centre = side / 2;
+                    assert!(
+                        (i as u32 % side).abs_diff(centre) < 2
+                            && (i as u32 / side).abs_diff(centre) < 2,
+                        "export framing {i} {pixel:?}"
+                    );
+                }
             } else {
                 assert!(bytes.iter().all(|v| *v == 0), "{label}/{side}");
             }
             results.push(json!({"side":side,"case":label,"pixels":lit,"maxAlpha":max_alpha}));
             assert_eq!(core.render.size(), [320, 224]);
+            assert_eq!(core.render.camera().framing_offset, 0.12);
             assert_eq!(core.step_count, 0);
         }
     }

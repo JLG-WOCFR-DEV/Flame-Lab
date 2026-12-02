@@ -119,8 +119,42 @@ fn vector(raw: &RawValue, path: &str, min: f64, max: f64) -> Result<[f64; 3]> {
     }
     Ok(out)
 }
+/// Bit-exact port of V8's `Math.hypot` (builtins/math.tq): scale by the
+/// largest magnitude, then a Kahan-compensated sum of squares. The studio
+/// reader decides admission with `Math.hypot`, so chained binary `hypot`
+/// calls would round differently at the `1e-6` boundary.
+pub fn js_hypot3(v: [f64; 3]) -> f64 {
+    let mut max = 0f64;
+    let mut one_nan = false;
+    for x in v {
+        let a = x.abs();
+        if a.is_nan() {
+            one_nan = true;
+        } else if a > max {
+            max = a;
+        }
+    }
+    if max == f64::INFINITY {
+        return f64::INFINITY;
+    }
+    if one_nan {
+        return f64::NAN;
+    }
+    if max == 0. {
+        return 0.;
+    }
+    let (mut sum, mut compensation) = (0f64, 0f64);
+    for x in v {
+        let n = x.abs() / max;
+        let summand = n * n - compensation;
+        let preliminary = sum + summand;
+        compensation = (preliminary - sum) - summand;
+        sum = preliminary;
+    }
+    sum.sqrt() * max
+}
 fn length(v: [f64; 3]) -> f64 {
-    v[0].hypot(v[1]).hypot(v[2])
+    js_hypot3(v)
 }
 
 #[derive(Clone, Copy)]

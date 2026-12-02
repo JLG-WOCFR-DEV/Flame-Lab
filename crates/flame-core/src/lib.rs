@@ -1,5 +1,6 @@
 pub mod context;
 pub mod cpu;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod document;
 pub mod field;
 pub mod gpu;

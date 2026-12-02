@@ -336,6 +336,7 @@ pub(crate) fn stabilizer_uniforms(recipe: &Recipe) -> [f32; 12] {
 
 /// A CPU-only plan for the frozen renderer. The caller retains the canonical
 /// SceneDocument, including every field absent from this projection.
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
 pub struct DocumentRecipe {
     pub recipe: Recipe,
@@ -343,6 +344,7 @@ pub struct DocumentRecipe {
     pub retained: Vec<String>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl DocumentRecipe {
     pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
         let doc = document.value();
@@ -360,6 +362,19 @@ impl DocumentRecipe {
                 } else {
                     retained.push(format!("{group}.{key}"));
                 }
+            }
+        }
+        // The studio normalises the light direction before shading
+        // (FlameVolumeRenderer). An admitted direction may be as short as
+        // 1e-6 yet fall below the frozen squared-norm guards (< 1e-12) by
+        // rounding: project the unit vector in that case only, so every
+        // other projection stays identical to the document.
+        if let Some(dir) = recipe.render.get_mut("lightDirection") {
+            let v: [f64; 3] = std::array::from_fn(|i| dir[i].as_f64().unwrap_or(f64::NAN));
+            let norm = crate::document::js_hypot3(v);
+            let squared: f64 = v.iter().map(|x| x * x).sum();
+            if squared < 1e-12 && norm.is_finite() && norm > 0. {
+                *dir = serde_json::json!(v.map(|x| x / norm));
             }
         }
         for key in doc.as_object().unwrap().keys() {

@@ -10,7 +10,13 @@ import {
 } from '../../src/core/sim/combustion.ts';
 import { fuelBrushWeight, fuelProfileNoise } from '../../src/core/sim/emitters.ts';
 import { createGridSpec } from '../../src/core/sim/gridSpec.ts';
-import { planMultigridLevels } from '../../src/core/sim/multigrid.ts';
+import {
+  planMultigridLevels,
+  createCpuHierarchy,
+  boundaryGhostVelocity,
+  clampBoundaryVelocity,
+  vCycleCpu,
+} from '../../src/core/sim/multigrid.ts';
 import { windAtTime } from '../../src/core/sim/windGust.ts';
 
 const assets = new URL('../../crates/flame-core/assets/', import.meta.url);
@@ -89,6 +95,35 @@ const sources = [0, 0.25, 0.34, 0.41, 0.45, 0.49].map((x) => {
   return { p, noise: n, weight: fuelBrushWeight(brush, p, n) * profiles.brasier.nappe[2] };
 });
 const grid = createGridSpec('M', 1.8 * 1.5, [1, 2, 1], [-0.25, 1, 0.5]);
+// A constant incoming velocity isolates the closed-face divergence, V-cycle and projection.
+const incoming = [0.25, -0.5, 0.125],
+  flags = { topOpen: 0, sidesOpen: 0 };
+const hierarchy = createCpuHierarchy(dims),
+  fine = hierarchy[0];
+function coord(i) {
+  return [i % dims[0], Math.floor(i / dims[0]) % dims[1], Math.floor(i / (dims[0] * dims[1]))];
+}
+for (let i = 0; i < count; i++) {
+  const c = coord(i);
+  for (let a = 0; a < 3; a++) {
+    const side = (dir) =>
+      c[a] + dir < 0 || c[a] + dir >= dims[a]
+        ? boundaryGhostVelocity(incoming[a], a, dir, flags)
+        : incoming[a];
+    fine.rhs[i] += (side(1) - side(-1)) / (2 * h);
+  }
+}
+vCycleCpu(hierarchy, h, flags);
+const pressure = {
+  incoming,
+  rhs: [...fine.rhs],
+  solution: [...fine.a],
+  projected: Array.from(fine.a, (_, i) => {
+    const c = coord(i);
+    const v = incoming.map((u, a) => u - (fine.a[at(c, a, 1)] - fine.a[at(c, a, -1)]) / (2 * h));
+    return clampBoundaryVelocity(v, c, dims, flags);
+  }),
+};
 const vectors = {
   dims,
   h,
@@ -98,6 +133,7 @@ const vectors = {
   cell,
   combustion,
   fields,
+  pressure,
   base,
   gust,
   wind,

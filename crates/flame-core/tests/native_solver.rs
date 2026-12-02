@@ -276,6 +276,91 @@ fn wgsl_fields() {
         gpu.step();
         assert!(read(&gpu, &gpu.velocity).iter().all(|v| v[3] == 0.));
     }
+    // Allocate the scene reader's exact non-cubic plan, including the odd coarsest level.
+    let mut doc = scene("bois");
+    doc["domainSteps"] = json!([-0.25, 1, 0.5]);
+    doc["domainScale"] = 1.5.into();
+    let plan = prepare(&doc);
+    let mut domain = Core::with_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        plan.recipe,
+        plan.grid,
+    )
+    .unwrap();
+    domain.resize(32, 32).unwrap();
+    domain.reset();
+    domain.step();
+    assert_eq!(domain.grid.dims, [60, 144, 72]);
+    let field = read(&domain, &domain.scalars);
+    assert_eq!(field.len(), 60 * 144 * 72);
+    assert!(field.iter().flatten().all(|v| v.is_finite()));
+    assert!(field.iter().any(|v| v[0] > 0.));
+    drop(domain);
+    // C82's converging three-cell packet. No scalar fuel, so velocity.w
+    // directly exposes the transport pass after one complete simulation step.
+    let mut packet = seeded(0, true, 1.);
+    packet.recipe.combustion["oxygenMix"] = 0.into();
+    packet.set_obstacle_mask(&[]);
+    let cells = [7, 8, 9];
+    for (centre, expected) in [(1., [1., 1., 1.]), (0.5, [11. / 12., 2. / 3., 11. / 12.])] {
+        packet.scalars.fill([0.; 4]);
+        packet.velocity.fill([0.; 4]);
+        for ((i, v), d) in cells.into_iter().zip([1., 0., -1.]).zip([1., centre, 1.]) {
+            packet.velocity[i] = [v, 0., 0., d];
+        }
+        let mut gpu = gpu_for(&packet, &device, &queue);
+        gpu.step();
+        let field = read(&gpu, &gpu.velocity);
+        let measured = cells.map(|i| field[i][3]);
+        for (d, e) in measured.into_iter().zip(expected) {
+            assert!((d - e).abs() <= 2_f64.powi(-11));
+        }
+        let sum = field.iter().map(|v| v[3]).sum::<f64>();
+        assert!((sum - (2. + centre)).abs() <= 0.001);
+        eprintln!("packet centre {centre}: {measured:?}, sum {sum}");
+    }
+    let reference = &vectors()["pressure"];
+    let mut pressure = seeded(0, true, 0.);
+    pressure.set_obstacle_mask(&[]);
+    pressure.recipe.flow["wind"] = json!([0, 0, 0]);
+    for key in ["drag", "spongeSide", "viscosity", "turbulence", "vorticity"] {
+        pressure.recipe.flow[key] = 0.into();
+    }
+    let [x, y, z]: [f64; 3] = unpack(&reference["incoming"]);
+    pressure.velocity.fill([x, y, z, 0.]);
+    pressure.scalars.fill([0.; 4]);
+    let mut gpu = gpu_for(&pressure, &device, &queue);
+    pressure.step();
+    gpu.step();
+    assert_eq!(
+        pressure.pressure[0].rhs,
+        unpack::<Vec<f32>>(&reference["rhs"])
+    );
+    let mut max_p = 0.0_f64;
+    for (a, b) in pressure.pressure[0]
+        .a
+        .iter()
+        .zip(unpack::<Vec<f64>>(&reference["solution"]))
+    {
+        max_p = max_p.max((f64::from(*a) - b).abs());
+    }
+    assert!(max_p < 1e-7);
+    let vel = read(&gpu, &gpu.velocity);
+    let mut max_v = 0.0_f64;
+    for (a, b) in vel
+        .iter()
+        .zip(unpack::<Vec<[f64; 3]>>(&reference["projected"]))
+    {
+        for k in 0..3 {
+            assert!(a[k].is_finite());
+            max_v = max_v.max((a[k] - b[k]).abs());
+        }
+    }
+    eprintln!("closed TS pressure vs Rust {max_p}, projected TS velocity vs GPU {max_v}");
+    assert!(max_v < 0.0005);
+    drop(gpu);
     let frozen = seeded(1, false, 0.);
     let mut legacy = gpu_for(&frozen, &device, &queue);
     let mut native = gpu_for(&seeded(1, true, 0.), &device, &queue);

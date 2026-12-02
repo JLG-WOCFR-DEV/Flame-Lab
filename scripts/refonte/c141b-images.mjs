@@ -10,7 +10,11 @@ import { PARITY_FRAME_KEYS, parityReference } from '../recipes/parity.mjs';
 
 const port = Number(process.argv[2]);
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535);
-const root = 'artifacts/refonte/C141b/step4/';
+const step = process.argv.includes('--step5') ? 'step5' : 'step4';
+const root = `artifacts/refonte/C141b/${step}/`;
+const probePasses = process.argv.includes('--passes');
+const probeTick = process.argv.includes('--wet') ? 240 : 121;
+if (probePasses) assert.equal(step, 'step5');
 const hidePaddle = process.argv.includes('--hide-paddle');
 const dir = hidePaddle ? root + 'hidden-paddle/' : root;
 mkdirSync(dir, { recursive: true });
@@ -24,7 +28,7 @@ while (!release) {
   }
 }
 try {
-  if (!hidePaddle)
+  if (!hidePaddle && !probePasses)
     execFileSync(
       'cargo',
       [
@@ -38,7 +42,7 @@ try {
       ],
       {
         stdio: 'inherit',
-        env: { ...process.env, C141B_IMAGES: '1', FLAME_GPU_LOCK_HELD: '1' },
+        env: { ...process.env, ...(step === 'step5' ? { C141B_STEP5: '1' } : {}), C141B_IMAGES: '1', FLAME_GPU_LOCK_HELD: '1' },
       },
     );
   browser = await chromium.launch({
@@ -59,16 +63,26 @@ try {
     { timeout: 120000 },
   );
   await page.addStyleTag({ content: HIDE_UI });
-  await page.evaluate(() =>
-    window.__FLAME_CORE__.configurePaddle('brasier', 'S', true, {
+  await page.evaluate((freezePose) => {
+    const core = window.__FLAME_CORE__;
+    if (freezePose) {
+      core.stop();
+      core.setPaused(true);
+    }
+    core.configurePaddle('brasier', 'S', true, {
       center: [0.01, 0.9, 0],
       target: [0, 0.9, 0],
       angle: 0.65,
       targetAngle: 0.65,
-    }),
-  );
+    });
+  }, step === 'step5');
   const camera = JSON.parse(readFileSync(root + 'camera.json'));
   await page.evaluate(installClock, { camera, stepsPerFrame: 1 });
+  if (step === 'step5') {
+    const pose = await page.evaluate(() => window.__FLAME_CORE__.paddle.pose);
+    assert.deepEqual(pose.center, [0.01, 0.9, 0]);
+    writeFileSync(dir + 'initial-pose.json', JSON.stringify(pose));
+  }
   if (hidePaddle)
     await page.evaluate(() => {
       window.__FLAME_CORE__.paddle.mesh.visible = false;
@@ -129,7 +143,8 @@ try {
     return [core.wetFuel.bed[cell], t];
   };
   const recovery = [];
-  for (const tick of [0, 120, 240, 285, 330, 465]) {
+  const ticks = probePasses ? [...new Set([0, 120, probeTick - 1, probeTick])] : [0, 120, 240, 285, 330, 465];
+  for (const tick of ticks) {
     if (tick > 285) {
       const previous = tick === 330 ? 285 : 330;
       for (let step = previous + 1; step <= tick; step++) {
@@ -138,15 +153,30 @@ try {
       }
     } else if (tick)
       await page.evaluate((t) => window.__RECIPES__.advance(t / 60), tick);
+    if (step === 'step5' && !probePasses) {
+      const frame = await page.evaluate(() => window.__FLAME_CORE__.volume.u.frame.value);
+      writeFileSync(dir + `jitter-${tick}.json`, JSON.stringify(frame));
+    }
     if (tick) {
-      for (const name of ['scalars', 'velocity']) {
+      let fields = ['scalars', 'velocity'];
+      if (step === 'step5') fields.push(probePasses ? 'pressure' : 'metal');
+      if (probePasses && tick === probeTick) fields = ['curl','scalB','scalC','scalars','velB','rhs','pressure','velocity'];
+      for (const name of fields) {
         const data = await page.evaluate(async (name) => {
           const core = window.__FLAME_CORE__,
             backend = core.renderer.backend;
-          const texture = backend.get(core.solverForTools[name]).texture,
+          const solver = core.solverForTools;
+          const level = solver.pressure[0];
+          let field = name === 'pressure' ? level.a : name === 'rhs' ? level.rhs : solver[name];
+          if (name === 'metal') {
+            core.paddle.mesh.children[0].material.emissiveNode.traverse(node => {
+              if (node.isTextureNode && node.value?.isStorageTexture) field = node.value;
+            });
+          }
+          const texture = backend.get(field).texture,
             device = backend.device;
           const { width: w, height: h, depthOrArrayLayers: d } = texture;
-          const pitch = w * 8,
+          const pitch = w * (texture.format === 'r32float' ? 4 : 8),
             row = Math.ceil(pitch / 256) * 256;
           const buffer = device.createBuffer({
             size: row * h * d,
@@ -176,6 +206,8 @@ try {
         );
       }
     }
+    if (probePasses && tick === probeTick) break;
+    if (probePasses && tick === probeTick - 1 && tick !== 120) continue;
     if (tick)
       beds.push(
         await page.evaluate(() =>
@@ -221,36 +253,38 @@ try {
         tick,
       );
   }
-  const nativeRecovery = JSON.parse(
-    readFileSync(root + 'native-recovery.json'),
-  );
-  const events = (trace) =>
-    [(r) => r[1] > 0, (r) => r[2] > trace[0][2], (r) => r[1] === 255].map(
-      (f) => trace.find(f)?.[0],
+  if (!probePasses) {
+    const nativeRecovery = JSON.parse(
+      readFileSync(root + 'native-recovery.json'),
     );
-  writeFileSync(
-    dir + 'recovery.json',
-    JSON.stringify({
-      native: events(nativeRecovery),
-      tsl: events(recovery),
-      recovery,
-    }),
-  );
-  assert.ok(events(recovery).every(Number.isInteger));
-  assert.deepEqual(events(recovery), events(nativeRecovery));
-  const swapped = outside(
-    rows.at(-1).reference,
-    rows.find((r) => r.tick === 285).reference,
-  );
-  writeFileSync(
-    dir + 'image-comparison.json',
-    JSON.stringify({ rows, swapped, temperatures, beds }, null, 2),
-  );
-  for (const [i, tick] of [120, 240, 285, 330, 465].entries())
-    assert.deepEqual(beds[i], records.find((r) => r.tick === tick).bed);
-  assert.ok(temperatures[1] > temperatures[0]);
-  assert.ok(swapped.length);
-  assert.ok(rows.every((r) => !r.outside.length));
+    const events = (trace) =>
+      [(r) => r[1] > 0, (r) => r[2] > trace[0][2], (r) => r[1] === 255].map(
+        (f) => trace.find(f)?.[0],
+      );
+    writeFileSync(
+      dir + 'recovery.json',
+      JSON.stringify({
+        native: events(nativeRecovery),
+        tsl: events(recovery),
+        recovery,
+      }),
+    );
+    assert.ok(events(recovery).every(Number.isInteger));
+    assert.deepEqual(events(recovery), events(nativeRecovery));
+    const swapped = outside(
+      rows.at(-1).reference,
+      rows.find((r) => r.tick === 285).reference,
+    );
+    writeFileSync(
+      dir + 'image-comparison.json',
+      JSON.stringify({ rows, swapped, temperatures, beds }, null, 2),
+    );
+    for (const [i, tick] of [120, 240, 285, 330, 465].entries())
+      assert.deepEqual(beds[i], records.find((r) => r.tick === tick).bed);
+    assert.ok(temperatures[1] > temperatures[0]);
+    assert.ok(swapped.length);
+    assert.ok(rows.every((r) => !r.outside.length));
+  }
 } finally {
   await browser?.close();
   release();

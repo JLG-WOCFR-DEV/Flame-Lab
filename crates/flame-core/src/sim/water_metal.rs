@@ -1,3 +1,5 @@
+#[path = "paddle_probe.rs"]
+mod paddle_probe;
 use super::*;
 use crate::{bar::PaddleShape, context, grid::Tier};
 fn core() -> Core {
@@ -26,6 +28,64 @@ fn read(core: &Core, b: &wgpu::Buffer) -> Vec<u8> {
     b.unmap();
     bytes
 }
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn image_barre_sans_gaz() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut core = core();
+    core.scene = Some(
+        crate::scene::CoreScene::new(&core.device, &core.queue, "brasier", [480, 320]).unwrap(),
+    );
+    core.bind_scene().unwrap();
+    core.resize(480, 320).unwrap();
+    core.reset();
+    let draw = |core: &mut Core| {
+        core.frame(None, false, true, None);
+        read(core, &core.copy_image())
+    };
+    let hidden = draw(&mut core);
+    core.place_paddle(PaddleShape::Bar, [0., 0.9, 0.], 0.65)
+        .unwrap();
+    let cold = draw(&mut core);
+    let heat = &core.paddle.as_ref().unwrap().heat;
+    assert_eq!(heat.size(), 24 * 4);
+    core.queue
+        .write_buffer(heat, 0, bytemuck::cast_slice(&[0.8f32; 24]));
+    let hot = draw(&mut core);
+    assert!(cold != hot && hidden != cold);
+    core.move_paddle([0.3, 1.1, 0.], 0.6).unwrap();
+    assert!(draw(&mut core) != hot);
+    core.remove_paddle().unwrap();
+    assert!(draw(&mut core) == hidden);
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn backtrace_palette_inclinee() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut core = core();
+    core.reset();
+    core.place_paddle(PaddleShape::Paddle, [0., 0.9, 0.], 0.65)
+        .unwrap();
+    // movingCoverage at the RK2 departure is one. Interpolating the rasterized
+    // blade here yields 0.375; this used to transport the marker through metal.
+    let [nx, ny, _] = core.grid.dims.map(|v| v as usize);
+    let at = 18 + nx * (17 + ny * 24);
+    let speed = half::f16::from_f64(0.375 * core.grid.cell_size / SIMULATION_DT).to_bits();
+    let mut input = vec![[0u16; 4]; core.grid.cell_count];
+    input[at][0] = half::f16::ONE.to_bits();
+    core.scalars
+        .upload(&core.queue, bytemuck::cast_slice(&input), 8);
+    input.fill([speed, speed, 0, 0]);
+    core.velocity
+        .upload(&core.queue, bytemuck::cast_slice(&input), 8);
+    core.step();
+    let copy = core.owned[1].copy_to_buffer(&core.device, &core.queue, 8);
+    let bytes = copy.unpad(&read(&core, &copy.buffer));
+    let value = half::f16::from_le_bytes(bytes[8 * at..8 * at + 2].try_into().unwrap()).to_f32();
+    assert_eq!(value, 1.0, "marqueur transporté dans la palette");
+}
+
 #[test]
 #[ignore = "Metal sous verrou 47391"]
 fn heated_paddle_then_water() {
@@ -274,7 +334,21 @@ fn paddle_water_bellows() {
     let mut core = core();
     let images = std::env::var_os("C141B_IMAGES").is_some();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../artifacts/refonte/C141b/step4");
+        .join("../../artifacts/refonte/C141b")
+        .join(if std::env::var_os("C141B_STEP5").is_some() {
+            "step5"
+        } else {
+            "step4"
+        });
+    let step5 = images && std::env::var_os("C141B_STEP5").is_some();
+    let perturb = step5 && std::env::var_os("C141B_ULP").is_some();
+    let dir = if perturb {
+        let d = dir.join("ulp");
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    } else {
+        dir
+    };
     if images {
         let r = recipe::native("brasier").unwrap();
         let polar = std::f64::consts::PI * 0.495;
@@ -331,6 +405,9 @@ fn paddle_water_bellows() {
     let mut temperatures = Vec::new();
     let mut recovery = Vec::new();
     for tick in 1..=465 {
+        if tick == 121 && perturb {
+            paddle_probe::perturb(&mut core);
+        }
         match tick {
             121 if std::env::var_os("C141B_WATER_OFF").is_none() => {
                 core.water_at(Some([0., 0.9, 0.])).unwrap()
@@ -340,6 +417,15 @@ fn paddle_water_bellows() {
                 .blow_at(Some([-0.45, 0.02, 0.]), [0., 0., -1.])
                 .unwrap(),
             _ => {}
+        }
+        if step5
+            && std::env::var("C141B_PASSES")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                == Some(tick)
+        {
+            paddle_probe::passes(&mut core, &dir, tick);
+            return;
         }
         if images {
             core.frame(None, true, false, None);
@@ -357,6 +443,9 @@ fn paddle_water_bellows() {
                     read(&core, &core.copy_image()),
                 )
                 .unwrap();
+                if step5 && std::env::var_os("C141B_SHARED_RENDER").is_some() {
+                    paddle_probe::shared_render(&mut core, &dir, tick);
+                }
             }
         } else {
             core.step();
@@ -398,6 +487,9 @@ fn paddle_water_bellows() {
                 }
             }
         }
+    }
+    if step5 {
+        paddle_probe::controls(&mut core, &dir);
     }
     if images && std::env::var_os("C141B_SUBSTITUTE_GAS").is_some() {
         for (name, field) in [("scalars", &core.scalars), ("velocity", &core.velocity)] {

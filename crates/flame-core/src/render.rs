@@ -2,6 +2,8 @@
 //! Scene inputs are borrowed GPU views, never CPU readbacks (C42 contract).
 pub mod camera;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod decor_light;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "embers.rs"]
 pub mod embers;
 mod params;
@@ -84,6 +86,8 @@ pub struct Render {
     scene_color: wgpu::TextureView,
     scene_depth: wgpu::TextureView,
     grid: Grid,
+    #[cfg(not(target_arch = "wasm32"))]
+    decor_queue: Option<wgpu::Queue>,
     params: FlameRenderParams,
     native_look: Option<NativeLook>,
     glow_tint: [f32; 3],
@@ -314,6 +318,8 @@ impl Render {
             glow_tint: Self::glow_tint(&params, native_look),
             params,
             native_look,
+            #[cfg(not(target_arch = "wasm32"))]
+            decor_queue: None,
             camera,
             size,
             format,
@@ -513,6 +519,8 @@ impl Render {
         self.glow_tint = Self::glow_tint(&next, look);
         self.native_look = look;
         self.params = next;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_decor_look();
         self.history.reset();
         if resize {
             self.resize_targets(device);

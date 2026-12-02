@@ -326,6 +326,11 @@ impl Core {
             Self::with_grid(device, queue, format, recipe, grid)?
         }
         .with_recipe_scene()?;
+        // C138: the decor light mode survives a recipe change, with the new recipe's gain.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.decor_light().is_some() {
+            replacement.set_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
+        }
         let [width, height] = self.render.size();
         replacement.resize(width, height)?;
         replacement

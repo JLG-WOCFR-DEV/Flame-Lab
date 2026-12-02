@@ -32,6 +32,26 @@ function difference([xmin, ymin, xmax, ymax], a, b, baseA, baseB) {
   return { mae: error / (3 * (xmax - xmin) * (ymax - ymin)), energyA, energyB };
 }
 
+// C136 review: energy and mean error do not locate the flame (a vertically
+// flipped Bougie stayed under both). Compare the signal centroid in the C37
+// rectangle, as a fraction of its width and height. Threshold set after the
+// first captures (observed ≤ 0.019), see the journal.
+const CENTROID_LIMIT = 0.1;
+function centroid([xmin, ymin, xmax, ymax], image, base, flip = false) {
+  let weight = 0, sx = 0, sy = 0;
+  for (let y = ymin; y < ymax; y++) {
+    const row = flip ? ymax - 1 - (y - ymin) : y;
+    for (let x = xmin; x < xmax; x++) {
+      const offset = 4 * (x + row * VIEWPORT.width);
+      let e = 0;
+      for (let i = offset; i < offset + 3; i++) e += Math.abs(image[i] - base[i]);
+      weight += e; sx += e * x; sy += e * y;
+    }
+  }
+  assert.ok(weight > 0);
+  return [(sx / weight - xmin) / (xmax - xmin), (sy / weight - ymin) / (ymax - ymin)];
+}
+
 function compareRecipe(native, run) {
   const { id } = native;
   const observed = json(join(tsl, '1-' + id, 'c136-observed.json'));
@@ -57,7 +77,16 @@ function compareRecipe(native, run) {
   const metric = difference(RECIPES[id].roi, raw(id + '-2'), after, raw(id + '-0'), png(run.background.file));
   const energyRatio = metric.energyA / metric.energyB;
   assert.ok(Number.isFinite(energyRatio));
-  return { id, mae: metric.mae, energyRatio, pass: metric.mae <= 8 && Math.abs(energyRatio - 1) <= 0.25 };
+  const roi = RECIPES[id].roi;
+  const reference = centroid(roi, after, png(run.background.file));
+  const offset = (image, flip) => centroid(roi, image, raw(id + '-0'), flip).map((v, i) => v - reference[i]);
+  const centroidOffset = offset(raw(id + '-2'), false);
+  // Must-fail witness: the same native pixels flipped vertically.
+  const flipped = offset(raw(id + '-2'), true);
+  assert.ok(Math.abs(flipped[1]) > CENTROID_LIMIT, id + ' : témoin retourné non détecté');
+  const placed = centroidOffset.every(v => Math.abs(v) <= CENTROID_LIMIT);
+  return { id, mae: metric.mae, energyRatio, centroidOffset, flippedOffset: flipped[1],
+    pass: metric.mae <= 8 && Math.abs(energyRatio - 1) <= 0.25 && placed };
 }
 
 if (process.argv.includes('--oracle')) {

@@ -47,13 +47,30 @@ fn with_native_scene(device: &wgpu::Device, queue: &wgpu::Queue, id: &str, tier:
     core
 }
 
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 #[test]
 #[ignore = "explicit offscreen campaign with the shared GPU lock"]
 fn frozen_reference() {
     let _lock = campaign_lock().unwrap();
     let (device, queue) = device();
     let historical = output().join("frozen-bois.rgba");
-    let mut reference = historical.is_file().then(|| fs::read(historical).unwrap());
+    let reference = historical.is_file().then(|| fs::read(historical).unwrap());
+    // C136 review: a clean checkout has no artifact; check both renders against
+    // the historical witness fingerprint (Apple M4 Metal, SHA-256 1a9628b1…7258c2f5,
+    // 286 720 bytes) instead of trusting the candidate's own first render.
+    const FROZEN_FNV1A64: u64 = 0xf11f_af0a_1ad4_e647;
+    if let Some(bytes) = &reference {
+        assert_eq!(
+            fnv1a64(bytes),
+            FROZEN_FNV1A64,
+            "historical witness file changed"
+        );
+    }
     for native in [false, true] {
         let mut core = if native {
             let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
@@ -76,15 +93,18 @@ fn frozen_reference() {
             core.frame(None, true, true, None);
         }
         let actual = image(&core);
+        assert_eq!(actual.len(), 286_720);
         if let Some(expected) = &reference {
             assert!(
                 actual == *expected,
                 "frozen GPU image differs, native selection {native}"
             );
-        } else {
-            // Clean checkout: the default frozen selection is the live control.
-            reference = Some(actual);
         }
+        assert_eq!(
+            fnv1a64(&actual),
+            FROZEN_FNV1A64,
+            "frozen GPU image differs from the historical witness, native selection {native}"
+        );
     }
 }
 

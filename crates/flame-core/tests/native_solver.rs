@@ -544,6 +544,18 @@ fn neutral_m_recipes() {
             }
         }
         if id == "bois" {
+            // The C136 renderer can also opt in while the solver remains frozen.
+            let mut look_only = build(recipe::native("bois").unwrap());
+            look_only.reconfigure("torche", Tier::S).unwrap();
+            assert_eq!(
+                look_only.render.native_look(),
+                Some(flame_core::render::NativeLook::reference("torche").unwrap())
+            );
+            assert!(
+                look_only
+                    .set_simulation_params(&json!({"combustion":{"oxygenDemand":4}}))
+                    .is_err()
+            );
             native.reconfigure("torche", Tier::S).unwrap();
             assert_eq!(
                 native.render.native_look(),

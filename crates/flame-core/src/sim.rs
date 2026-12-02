@@ -279,12 +279,16 @@ impl Core {
             return Err("Core détruit".into());
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let recipe = if self.recipe.native.is_some() {
-            let mut selected = recipe::native(id)?;
-            selected.select_native(&serde_json::Value::Null)?;
+        let recipe = {
+            let mut selected = if self.render.native_look().is_some() {
+                recipe::native(id)?
+            } else {
+                recipe::get(id)?
+            };
+            if self.recipe.native.is_some() {
+                selected.select_native(&serde_json::Value::Null)?;
+            }
             selected
-        } else {
-            recipe::get(id)?
         };
         #[cfg(target_arch = "wasm32")]
         let recipe = recipe::get(id)?;

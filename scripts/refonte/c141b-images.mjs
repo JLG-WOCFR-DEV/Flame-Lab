@@ -10,12 +10,16 @@ import { PARITY_FRAME_KEYS, parityReference } from '../recipes/parity.mjs';
 
 const port = Number(process.argv[2]);
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535);
-const lockedPose = process.argv.includes('--step5') || process.argv.includes('--step6');
-const step = process.argv.includes('--step6') ? 'step6' : lockedPose ? 'step5' : 'step4';
+const step7 = process.argv.includes('--step7');
+const lockedPose = step7 || process.argv.includes('--step5') || process.argv.includes('--step6');
+const step = step7 ? 'step7' : process.argv.includes('--step6') ? 'step6' : lockedPose ? 'step5' : 'step4';
 const root = `artifacts/refonte/C141b/${step}/`;
 const probePasses = process.argv.includes('--passes');
-const probeTick = process.argv.includes('--wet') ? 240 : 121;
-if (probePasses) assert.equal(step, 'step5');
+const probeTick = step7 ? Number(process.env.C141B_PASSES ?? 331) : process.argv.includes('--wet') ? 240 : 121;
+if (probePasses) {
+  assert.ok(step7 || step === 'step5');
+  if (step7) assert.ok(Number.isInteger(probeTick) && probeTick > 286 && probeTick <= 465);
+}
 const hidePaddle = process.argv.includes('--hide-paddle');
 const dir = hidePaddle ? root + 'hidden-paddle/' : root;
 mkdirSync(dir, { recursive: true });
@@ -46,7 +50,7 @@ try {
         env: {
           ...process.env,
           ...(lockedPose ? { C141B_STEP5: '1', C141B_IMAGE_DIR: step } : {}),
-          ...(step === 'step6' ? { C141B_RENDER_SCALE: String(QUALITY.renderScale) } : {}),
+          ...((step7 || step === 'step6') ? { C141B_RENDER_SCALE: String(QUALITY.renderScale) } : {}),
           C141B_IMAGES: '1',
           FLAME_GPU_LOCK_HELD: '1',
         },
@@ -83,7 +87,7 @@ try {
       targetAngle: 0.65,
     });
   }, lockedPose);
-  if (step === 'step6') {
+  if (step7 || step === 'step6') {
     const scale = await page.evaluate(() => window.__FLAME_CORE__.volume.params.renderScale);
     assert.equal(scale, QUALITY.renderScale);
   }
@@ -150,9 +154,9 @@ try {
     return [core.wetFuel.bed[cell], t];
   };
   const recovery = [];
-  const ticks = probePasses ? [...new Set([0, 120, probeTick - 1, probeTick])] : [0, 120, 240, 285, 330, 465];
+  const ticks = probePasses ? [...new Set([0, 120, ...(step7 ? [240, 285] : []), probeTick - 1, probeTick])] : [0, 120, 240, 285, 330, 465];
   for (const tick of ticks) {
-    if (tick > 285) {
+    if (!probePasses && tick > 285) {
       const previous = tick === 330 ? 285 : 330;
       for (let step = previous + 1; step <= tick; step++) {
         await page.evaluate((t) => window.__RECIPES__.advance(t / 60), step);
@@ -168,6 +172,7 @@ try {
       let fields = ['scalars', 'velocity'];
       if (lockedPose) fields.push(probePasses ? 'pressure' : 'metal');
       if (probePasses && tick === probeTick) fields = ['curl','scalB','scalC','scalars','velB','rhs','pressure','velocity'];
+      if (step7 && probePasses) fields.push('metal');
       for (const name of fields) {
         const data = await page.evaluate(async (name) => {
           const core = window.__FLAME_CORE__,
@@ -214,7 +219,7 @@ try {
       }
     }
     if (probePasses && tick === probeTick) break;
-    if (probePasses && tick === probeTick - 1 && tick !== 120) continue;
+    if (probePasses && tick === probeTick - 1 && ![120,240,285].includes(tick)) continue;
     if (tick)
       beds.push(
         await page.evaluate(() =>
@@ -290,7 +295,7 @@ try {
       assert.deepEqual(beds[i], records.find((r) => r.tick === tick).bed);
     assert.ok(temperatures[1] > temperatures[0]);
     assert.ok(swapped.length);
-    if (step === 'step6' && !hidePaddle) {
+    if ((step7 || step === 'step6') && !hidePaddle) {
       for (const row of rows.filter(({ tick }) => tick === 240 || tick === 285)) {
         assert.deepEqual(row.outside, [], 'Composition du volume pendant l’arrosage au pas ' + row.tick);
         assert.equal(row.actual.blueArea, row.reference.blueArea);

@@ -453,7 +453,9 @@ fn paddle_water_bellows() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../artifacts/refonte/C141b")
         .join(
-            if std::env::var("C141B_IMAGE_DIR").as_deref() == Ok("step6") {
+            if std::env::var("C141B_IMAGE_DIR").as_deref() == Ok("step7") {
+                "step7"
+            } else if std::env::var("C141B_IMAGE_DIR").as_deref() == Ok("step6") {
                 "step6"
             } else if std::env::var_os("C141B_STEP5").is_some() {
                 "step5"
@@ -547,6 +549,41 @@ fn paddle_water_bellows() {
                 .blow_at(Some([-0.45, 0.02, 0.]), [0., 0., -1.])
                 .unwrap(),
             _ => {}
+        }
+        if tick == 332
+            && let Ok(mode) = std::env::var("C141B_GROWTH")
+        {
+            paddle_probe::load_previous(&mut core, &dir, tick);
+            if mode == "ulp" {
+                // Largest observed reaction difference at step 331, one binary16 fuel ULP.
+                let mut raw = std::fs::read(dir.join("tsl-scalars-331.bin")).unwrap();
+                let offset = 2 * 399612;
+                let fuel = u16::from_le_bytes(raw[offset..offset + 2].try_into().unwrap());
+                assert_eq!(fuel, 0x2bd4);
+                raw[offset..offset + 2].copy_from_slice(&(fuel + 1).to_le_bytes());
+                core.scalars.upload(&core.queue, &raw, 8);
+            }
+            if mode == "velocity" {
+                // Step 331, largest measured difference in the projected velocity.
+                let mut raw = std::fs::read(dir.join("tsl-velocity-331.bin")).unwrap();
+                let offset = 2 * 353566;
+                let v = u16::from_le_bytes(raw[offset..offset + 2].try_into().unwrap());
+                assert_eq!(half::f16::from_bits(v).to_f32(), -1.311_523_4);
+                raw[offset..offset + 2].copy_from_slice(&(v + 1).to_le_bytes());
+                core.velocity.upload(&core.queue, &raw, 8);
+            }
+            for n in tick..=465 {
+                core.frame(None, true, false, None);
+                if [332, 340, 365, 400, 465].contains(&n) {
+                    let copy = core.scalars.copy_to_buffer(&core.device, &core.queue, 8);
+                    std::fs::write(
+                        dir.join(format!("growth-{mode}-{n}.bin")),
+                        copy.unpad(&read(&core, &copy.buffer)),
+                    )
+                    .unwrap();
+                }
+            }
+            return;
         }
         if step5
             && std::env::var("C141B_PASSES")

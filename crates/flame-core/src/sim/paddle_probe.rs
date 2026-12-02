@@ -17,7 +17,7 @@ pub(super) fn perturb(core: &mut Core) {
     eprintln!("sensibilité au pas 120 : +1 ULP FP16 sur les {perturbed} températures positives");
 }
 
-pub(super) fn passes(core: &mut Core, dir: &Path, tick: u32) {
+pub(super) fn load_previous(core: &mut Core, dir: &Path, tick: u32) {
     for (name, field) in [("scalars", &core.scalars), ("velocity", &core.velocity)] {
         field.upload(
             &core.queue,
@@ -30,7 +30,55 @@ pub(super) fn passes(core: &mut Core, dir: &Path, tick: u32) {
         &std::fs::read(dir.join(format!("tsl-pressure-{}.bin", tick - 1))).unwrap(),
         4,
     );
+    let metal = dir.join(format!("tsl-metal-{}.bin", tick - 1));
+    if metal.exists() {
+        let temperatures: Vec<_> = std::fs::read(metal)
+            .unwrap()
+            .chunks_exact(8)
+            .map(|rgba| half::f16::from_le_bytes([rgba[0], rgba[1]]).to_f32())
+            .collect();
+        core.queue.write_buffer(
+            &core.paddle.as_ref().unwrap().heat,
+            0,
+            bytemuck::cast_slice(&temperatures),
+        );
+    }
+}
+
+pub(super) fn passes(core: &mut Core, dir: &Path, tick: u32) {
+    load_previous(core, dir, tick);
     core.frame(None, true, false, None);
+    let heat = &core.paddle.as_ref().unwrap().heat;
+    let staging = core.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: heat.size(),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = core.device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(heat, 0, &staging, 0, heat.size());
+    core.queue.submit([encoder.finish()]);
+    let actual = read(core, &staging);
+    std::fs::write(dir.join(format!("probe-metal-{tick}.bin")), &actual).unwrap();
+    if tick == 331 && dir.ends_with("step7") {
+        let tsl = std::fs::read(dir.join("tsl-metal-331.bin")).unwrap();
+        assert_eq!(actual.len(), 384 * 4);
+        assert_eq!(tsl.len(), 384 * 8);
+        for (i, (native, reference)) in actual.chunks_exact(4).zip(tsl.chunks_exact(8)).enumerate()
+        {
+            assert_eq!(
+                f32::from_le_bytes(native.try_into().unwrap()),
+                half::f16::from_le_bytes(reference[..2].try_into().unwrap()).to_f32(),
+                "température {i}"
+            );
+        }
+        let copy = core.scalars.copy_to_buffer(&core.device, &core.queue, 8);
+        let scalars = copy.unpad(&read(core, &copy.buffer));
+        assert!(
+            scalars == std::fs::read(dir.join("tsl-scalars-331.bin")).unwrap(),
+            "réaction du foyer humide"
+        );
+    }
     let [vel_b, scal_b, scal_c, curl, _] = core.owned.as_slice() else {
         unreachable!()
     };

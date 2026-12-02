@@ -1,5 +1,6 @@
 import { TOOLS, type ToolId } from '../tools.ts';
 import type { WindGust } from '../sim/windGust.ts';
+import { duplicateObjectPath } from './sceneJson.ts';
 /**
  * Logical scene v1, CPU only. Validate BEFORE FlameCore.create()/setPreset()
  * or any GPU allocation. No fields, brushes, assets or GPU state are stored.
@@ -114,9 +115,16 @@ export const SCENE_CAMERA_LIMITS = Object.freeze({
 });
 
 export class SceneDocumentError extends Error {
-  constructor(message: string) {
+  readonly code?: 'duplicate-key';
+  readonly path?: string;
+
+  constructor(message: string, duplicatePath?: string) {
     super(message);
     this.name = 'SceneDocumentError';
+    if (duplicatePath !== undefined) {
+      this.code = 'duplicate-key';
+      this.path = duplicatePath;
+    }
   }
 }
 
@@ -305,8 +313,15 @@ export function createSceneDocument(preset: PresetId = 'bois', tier: GridTier = 
 export function parseSceneDocument(json: string): SceneDocument {
   if (typeof json !== 'string' || json.length > MAX_SCENE_JSON_LENGTH) fail('JSON', 'texte absent ou trop volumineux (16 384 caractères maximum).');
   let value: unknown;
-  try { value = JSON.parse(json) as unknown; }
+  let duplicate: string | undefined;
+  try {
+    duplicate = duplicateObjectPath(json);
+    value = JSON.parse(json) as unknown;
+  }
   catch { fail('JSON', 'document corrompu ou JSON mal formé.'); }
+  if (duplicate !== undefined) {
+    throw new SceneDocumentError('Scène invalide — ' + duplicate + ' : clé JSON dupliquée.', duplicate);
+  }
   return validateSceneDocument(value);
 }
 

@@ -1,6 +1,6 @@
 //! Admission and persistence without a window, renderer or GPU device.
 use flame_core::{
-    document::{self, DocumentError, SceneDocument},
+    document::{self, DocumentError, MAX_SLOT_JSON_UNITS, SceneDocument},
     grid::Tier,
     recipe::{self, DocumentRecipe},
 };
@@ -135,10 +135,16 @@ pub fn read_url(url: &str) -> Result<Option<SceneDocument>, DocumentError> {
 }
 
 pub const AUTOSAVE: &str = "flame-core:scene:v1";
-pub struct RecoveredSlot {
+
+pub struct ReadOnlySlot<'a> {
+    pub code: &'static str,
+    pub raw: &'a str,
+}
+
+pub struct RecoveredSlot<'a> {
     pub document: Option<SceneDocument>,
-    /// Original future envelope to keep read-only, even if a fallback succeeded.
-    pub future: Option<String>,
+    /// Keep the original envelope read-only, even if a fallback succeeded.
+    pub read_only: Option<ReadOnlySlot<'a>>,
 }
 fn slot_error(code: &'static str) -> DocumentError {
     DocumentError {
@@ -148,23 +154,23 @@ fn slot_error(code: &'static str) -> DocumentError {
 }
 
 /// Read an exported recipe slot and its older fallbacks without modifying storage.
-pub fn recover_preset(
+pub fn recover_preset<'a>(
     preset: &str,
-    entries: &BTreeMap<String, String>,
-) -> Result<RecoveredSlot, DocumentError> {
+    entries: &'a BTreeMap<String, String>,
+) -> Result<RecoveredSlot<'a>, DocumentError> {
     let mut error = None;
-    let mut future = None;
+    let mut read_only = None;
     if let Some(raw) = entries.get(&format!("flame-studio:scene:v1:preset:{preset}")) {
         match read_envelope(raw, preset) {
             Ok(document) => {
                 return Ok(RecoveredSlot {
                     document: Some(document),
-                    future: None,
+                    read_only: None,
                 });
             }
             Err(e) => {
-                if e.code == "future-slot" {
-                    future = Some(raw.clone());
+                if matches!(e.code, "future-slot" | "slot-size") {
+                    read_only = Some(ReadOnlySlot { code: e.code, raw });
                 }
                 error = Some(e);
             }
@@ -179,12 +185,12 @@ pub fn recover_preset(
                 Ok(doc) if doc.preset() == preset => {
                     return Ok(RecoveredSlot {
                         document: Some(doc),
-                        future,
+                        read_only,
                     });
                 }
                 _ if key != AUTOSAVE => {
                     return Err(error
-                        .filter(|e| matches!(e.code, "future-slot" | "corrupt-slot"))
+                        .filter(|e| matches!(e.code, "future-slot" | "slot-size" | "corrupt-slot"))
                         .unwrap_or_else(|| slot_error("corrupt-slot")));
                 }
                 Err(e) if error.is_none() => error = Some(e),
@@ -196,25 +202,60 @@ pub fn recover_preset(
         Some(e) => Err(e),
         None => Ok(RecoveredSlot {
             document: None,
-            future,
+            read_only,
         }),
+    }
+}
+/// An envelope key decoded with serde_json's byte semantics (lone surrogates
+/// become WTF-8 bytes instead of an error).
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct EnvelopeKey(Vec<u8>);
+impl std::borrow::Borrow<[u8]> for EnvelopeKey {
+    fn borrow(&self) -> &[u8] {
+        &self.0
+    }
+}
+impl<'de> serde::Deserialize<'de> for EnvelopeKey {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Bytes;
+        impl serde::de::Visitor<'_> for Bytes {
+            type Value = EnvelopeKey;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON object key")
+            }
+            fn visit_bytes<E>(self, v: &[u8]) -> Result<EnvelopeKey, E> {
+                Ok(EnvelopeKey(v.to_vec()))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<EnvelopeKey, E> {
+                Ok(EnvelopeKey(v.as_bytes().to_vec()))
+            }
+        }
+        d.deserialize_bytes(Bytes)
     }
 }
 fn read_envelope(raw: &str, preset: &str) -> Result<SceneDocument, DocumentError> {
     let corrupt = || slot_error("corrupt-slot");
-    // Match studio ordering: identify a future version even in a large envelope.
-    let map: BTreeMap<String, &RawValue> = serde_json::from_str(raw).map_err(|_| corrupt())?;
-    let version = map.get("version").and_then(|v| v.get().parse::<f64>().ok());
+    // Preserve oversized entries without inspecting their version or payload.
+    if raw.encode_utf16().take(MAX_SLOT_JSON_UNITS + 1).count() > MAX_SLOT_JSON_UNITS {
+        return Err(slot_error("slot-size"));
+    }
+    let envelope: &RawValue = serde_json::from_str(raw).map_err(|_| corrupt())?;
+    let unique = document::check_unique_keys(envelope);
+    // Keys stay raw bytes: JSON.parse accepts an escaped lone surrogate in an
+    // unknown key, so a future envelope must not turn corrupt because one of
+    // its keys is not valid UTF-8 once decoded (C166 review).
+    let map: BTreeMap<EnvelopeKey, &RawValue> =
+        serde_json::from_str(envelope.get()).map_err(|_| corrupt())?;
+    let field = |name: &str| map.get(name.as_bytes());
+    let version = field("version").and_then(|v| v.get().parse::<f64>().ok());
     if version.is_some_and(|v| v.is_finite() && v.fract() == 0. && v > 1.) {
         return Err(slot_error("future-slot"));
     }
-    if raw.encode_utf16().count() > document::MAX_JSON_UNITS + 160
-        || version != Some(1.)
-        || map.len() != 3
-    {
+    if version != Some(1.) || map.len() != 3 {
         return Err(corrupt());
     }
-    let rev: Value = serde_json::from_str(map.get("revision").ok_or_else(corrupt)?.get())
+    unique.map_err(|_| corrupt())?;
+    let rev: Value = serde_json::from_str(field("revision").ok_or_else(corrupt)?.get())
         .map_err(|_| corrupt())?;
     if rev.as_object().is_none_or(|o| o.len() != 2)
         || !rev["time"]
@@ -228,7 +269,7 @@ fn read_envelope(raw: &str, preset: &str) -> Result<SceneDocument, DocumentError
     {
         return Err(corrupt());
     }
-    let raw = map.get("document").ok_or_else(corrupt)?;
+    let raw = field("document").ok_or_else(corrupt)?;
     let doc = document::parse_slot_document(raw).map_err(|_| corrupt())?;
     if doc.preset() != preset {
         return Err(corrupt());
@@ -268,13 +309,13 @@ mod tests {
                     .collect();
                 let preset = input["preset"].as_str().unwrap();
                 let slot = recover_preset(preset, &entries)?;
-                if let Some(future) = slot.future {
+                if let Some(read_only) = slot.read_only {
                     assert_eq!(
-                        future,
+                        read_only.raw,
                         entries[&format!("flame-studio:scene:v1:preset:{preset}")]
                     );
                     return Ok(
-                        json!({"document":slot.document.unwrap().value(),"warning":"future-slot"}),
+                        json!({"document":slot.document.unwrap().value(),"warning":read_only.code}),
                     );
                 }
                 slot.document
@@ -309,7 +350,7 @@ mod tests {
                 tested += 1;
             }
         }
-        assert_eq!(tested, 31);
+        assert_eq!(tested, 39);
         assert_eq!(
             browser,
             [
@@ -346,15 +387,15 @@ mod tests {
     }
 
     #[test]
-    fn overwritten_overflow_in_a_slot_keeps_its_last_value() {
+    fn duplicate_in_a_slot_is_corrupt_even_if_the_last_value_is_valid() {
         let doc = OpenScene::initial(Tier::S).document;
         let envelope =
             json!({"version":1,"revision":{"time":1,"tab":"a".repeat(32)},"document":doc.value()})
                 .to_string();
         let raw = envelope.replace("\"flow\":{}", "\"flow\":{\"drag\":1e309,\"drag\":1}");
         assert_eq!(
-            read_envelope(&raw, "bois").unwrap().value()["flow"]["drag"],
-            1
+            read_envelope(&raw, "bois").unwrap_err().code,
+            "corrupt-slot"
         );
     }
 

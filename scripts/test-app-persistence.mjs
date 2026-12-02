@@ -5,7 +5,7 @@ import test from 'node:test';
 import { AUTOSAVE_KEY, SCENE_RENDER_NEUTRAL, createSceneDocument, createShareUrl, serializeSceneDocument } from '../src/core/persistence/index.ts';
 import { framingOffset, parametersFromScene, readStudioScene, sceneWithParameter } from '../src/app/sceneState.ts';
 import { PARAMETERS } from '../src/app/parameters.ts';
-import { createSceneSaves } from '../src/app/sceneSaves.ts';
+import { createSceneSaves, MAX_STUDIO_SLOT_LENGTH, sceneSlotKey } from '../src/app/sceneSaves.ts';
 import { STUDIO_SCENES, studioSceneEditState } from '../src/app/scenes/catalogue.ts';
 import { cameraPosesEqual, watchSceneCamera } from '../src/app/sceneCamera.ts';
 import { PRESETS } from '../src/core/presets.ts';
@@ -51,6 +51,39 @@ test('C84: versioned slots reject a corrupt envelope and fall back to their own 
     assert.equal(records.get(AUTOSAVE_KEY), original);
     assert.equal(records.get(key), raw);
     assert.equal(readStudioScene(`${base}?preset=bois`, storage).document.preset, 'bois');
+  }
+});
+
+test('C166: oversized slots skip JSON parsing and keep legacy recovery read-only', (t) => {
+  const document = createSceneDocument('bois', 'S');
+  const key = sceneSlotKey(document.preset);
+  const original = serializeSceneDocument(document);
+  const parse = t.mock.method(JSON, 'parse');
+  for (const [prefix, limit, message] of [
+    ['{"version":2}', MAX_STUDIO_SLOT_LENGTH, /version plus récente/],
+    ['{"version":2}', MAX_STUDIO_SLOT_LENGTH + 1, /trop volumineuse/],
+    ['{', MAX_STUDIO_SLOT_LENGTH + 1, /trop volumineuse/],
+  ]) {
+    const raw = prefix.padEnd(limit);
+    const storage = {
+      getItem: (name) => name === key ? raw : name === AUTOSAVE_KEY ? original : null,
+      setItem: t.mock.fn(),
+    };
+    const saves = createSceneSaves(storage);
+    parse.mock.resetCalls();
+    const view = saves.inspect(document.preset);
+    assert.deepEqual(view.document, document);
+    assert.match(view.message, message);
+    assert.equal(view.slot.readOnly, raw);
+    saves.accept(view);
+    const draft = saves.save({ ...document, tier: 'M' });
+    assert.equal(draft.status, 'session');
+    assert.equal(draft.view.document.tier, 'M');
+    assert.match(draft.view.message, message);
+    assert.equal(draft.view.slot.readOnly, raw);
+    assert.equal(storage.setItem.mock.callCount(), 0);
+    const envelopeCalls = parse.mock.calls.filter(({ arguments: [text] }) => text === raw);
+    assert.equal(envelopeCalls.length, limit === MAX_STUDIO_SLOT_LENGTH ? 2 : 0);
   }
 });
 

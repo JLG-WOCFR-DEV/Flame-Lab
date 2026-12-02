@@ -73,7 +73,7 @@ fn scene_v1_corpus() {
             }
         }
     }
-    assert_eq!((ids.len(), raw), (102, 67));
+    assert_eq!((ids.len(), raw), (121, 78));
     if let Some(dest) = exchange {
         assert_eq!(roundtrips.len(), from_ts.unwrap().len());
         fs::write(dest, serde_json::to_vec(&roundtrips).unwrap()).unwrap();
@@ -122,6 +122,19 @@ fn domain_changes_keep_base_cell_size_and_never_mutate_the_catalogue() {
     let plan = DocumentRecipe::prepare(&parse(&value.to_string()).unwrap()).unwrap();
     assert_eq!(plan.grid.dims, [60, 144, 72]);
     assert!((plan.grid.cell_size - 1.8 * 1.5 / 128.).abs() < 1e-14);
+}
+
+#[test]
+fn duplicate_at_maximum_array_depth_does_not_require_recursion() {
+    let depth = 8_000;
+    let source = format!(
+        r#"{}{{"key":1,"key":2}}{}"#,
+        "[".repeat(depth),
+        "]".repeat(depth)
+    );
+    let error = parse(&source).unwrap_err();
+    assert_eq!(error.code, "duplicate-key");
+    assert!(error.path == "[0]".repeat(depth));
 }
 
 #[test]

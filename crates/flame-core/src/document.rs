@@ -1,9 +1,10 @@
 //! CPU-only scene v1. Keep the logical document independent of the frozen renderer.
 use serde_json::{Map, Value, json, value::RawValue};
-use std::collections::BTreeMap;
-use std::fmt;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt::{self, Write};
 
 pub const MAX_JSON_UNITS: usize = 16_384;
+pub const MAX_SLOT_JSON_UNITS: usize = MAX_JSON_UNITS + 160;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocumentError {
     pub code: &'static str,
@@ -64,8 +65,7 @@ fn object<'a>(
     if !raw.get().starts_with('{') {
         return Err(DocumentError::new("object-required", path));
     }
-    // RawValue delays numeric conversion until a schema path is known. The map
-    // also gives JSON.parse's last-member-wins semantics for duplicate keys.
+    // RawValue delays numeric conversion until a schema path is known.
     let map: Object =
         serde_json::from_str(raw.get()).map_err(|_| DocumentError::new("unknown-key", path))?;
     if map.keys().any(|k| !allowed(k)) {
@@ -430,17 +430,152 @@ pub fn parse(text: &str) -> Result<SceneDocument> {
     }
     let raw: &RawValue =
         serde_json::from_str(text).map_err(|_| DocumentError::new("json-syntax", "JSON"))?;
+    check_unique_keys(raw)?;
     validate(raw)
 }
 
+enum JsonFrame {
+    Object {
+        keys: HashSet<Vec<u16>>,
+        key: Vec<u16>,
+    },
+    Array(usize),
+}
+
+fn decode_key(text: &str) -> Vec<u16> {
+    // Compare the same UTF-16 units as JSON.parse, including lone surrogates.
+    let mut key = Vec::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        let c = if c == '\\' {
+            match chars.next().expect("validated escape") {
+                'u' => {
+                    let unit = chars.by_ref().take(4).fold(0, |value, digit| {
+                        value * 16 + digit.to_digit(16).expect("validated hex digit") as u16
+                    });
+                    key.push(unit);
+                    continue;
+                }
+                'b' => '\u{8}',
+                'f' => '\u{c}',
+                'n' => '\n',
+                'r' => '\r',
+                't' => '\t',
+                escaped => escaped,
+            }
+        } else {
+            c
+        };
+        key.extend_from_slice(c.encode_utf16(&mut [0; 2]));
+    }
+    key
+}
+
+fn object_path(stack: &[JsonFrame]) -> String {
+    let mut path = String::new();
+    for frame in &stack[..stack.len() - 1] {
+        match frame {
+            JsonFrame::Array(index) => write!(path, "[{index}]").unwrap(),
+            JsonFrame::Object { key, .. }
+                if !key.is_empty()
+                    && key.iter().all(|&u| {
+                        u8::try_from(u).is_ok_and(|c| c.is_ascii_alphanumeric() || c == b'_')
+                    }) =>
+            {
+                if !path.is_empty() {
+                    path.push('.');
+                }
+                path.extend(key.iter().map(|&u| char::from(u as u8)));
+            }
+            JsonFrame::Object { key, .. } => {
+                path.push_str("[\"");
+                for c in char::decode_utf16(key.iter().copied()) {
+                    match c {
+                        Ok(c) => {
+                            let quoted = serde_json::to_string(&c).unwrap();
+                            path.push_str(&quoted[1..quoted.len() - 1]);
+                        }
+                        Err(c) => write!(path, "\\u{:04x}", c.unpaired_surrogate()).unwrap(),
+                    }
+                }
+                path.push_str("\"]");
+            }
+        }
+    }
+    if path.is_empty() {
+        path.push_str("document");
+    }
+    path
+}
+
+/// Check syntax-validated, size-bounded JSON before schema maps discard members.
+pub fn check_unique_keys(raw: &RawValue) -> Result<()> {
+    let text = raw.get();
+    let mut chars = text.char_indices().peekable();
+    let mut stack = Vec::new();
+    while let Some((start, c)) = chars.next() {
+        match c {
+            '{' => stack.push(JsonFrame::Object {
+                keys: HashSet::new(),
+                key: Vec::new(),
+            }),
+            '[' => stack.push(JsonFrame::Array(0)),
+            '}' | ']' => {
+                stack.pop();
+            }
+            ',' => {
+                if let Some(JsonFrame::Array(index)) = stack.last_mut() {
+                    *index += 1;
+                }
+            }
+            '"' => {
+                let end = loop {
+                    match chars.next().expect("validated JSON string") {
+                        (end, '"') => break end,
+                        (_, '\\') => {
+                            chars.next();
+                        }
+                        _ => (),
+                    }
+                };
+                if let Some(JsonFrame::Object { keys, key }) = stack.last_mut() {
+                    while chars
+                        .next_if(|&(_, c)| matches!(c, ' ' | '\n' | '\r' | '\t'))
+                        .is_some()
+                    {}
+                    if chars.next_if(|&(_, c)| c == ':').is_some() {
+                        let name = decode_key(&text[start + 1..end]);
+                        if !keys.insert(name.clone()) {
+                            return Err(DocumentError {
+                                code: "duplicate-key",
+                                path: object_path(&stack),
+                            });
+                        }
+                        *key = name;
+                    }
+                }
+            }
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
 /// Browser slots bound the entire envelope to MAX_JSON_UNITS + 160. JSON.parse
-/// followed by JSON.stringify removes whitespace, overwritten keys and long
-/// number spellings. Every schema-valid compact document fits MAX_JSON_UNITS.
+/// followed by JSON.stringify removes whitespace and long number spellings.
+/// Every schema-valid compact document fits MAX_JSON_UNITS.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn parse_slot_document(raw: &RawValue) -> Result<SceneDocument> {
-    if raw.get().encode_utf16().take(MAX_JSON_UNITS + 161).count() > MAX_JSON_UNITS + 160 {
+    if raw
+        .get()
+        .encode_utf16()
+        .take(MAX_SLOT_JSON_UNITS + 1)
+        .count()
+        > MAX_SLOT_JSON_UNITS
+    {
         return Err(DocumentError::new("json-size", "JSON"));
     }
+    check_unique_keys(raw)?;
     validate(raw)
 }
 

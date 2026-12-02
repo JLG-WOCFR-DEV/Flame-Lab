@@ -164,7 +164,7 @@ test('axis edits preserve the other extents and round-trip in a shared scene', (
   }
 });
 
-test('six recipes/four tiers and all current defaults/overrides fit the versioned schema', () => {
+test('all recipes and tiers round-trip with the current defaults and overrides', () => {
   for (const preset of PRESETS) for (const tier of GRID_TIERS) {
     const document = createSceneDocument(preset.id, tier);
     const burn = { ...DEFAULT_COMBUSTION, ...preset.combustion };
@@ -366,6 +366,17 @@ test('JSON corruption, future versions, truncation and oversized inputs fail in 
   assert.throws(() => parseSceneDocument(' '.repeat(MAX_SCENE_JSON_LENGTH + 1)), /trop volumineux/);
   assert.throws(() => parseSceneDocument(serializeSceneDocument(scene()).replace('"version":1', '"version":7')), /version inconnue/);
   assert.throws(() => parseSceneDocument(serializeSceneDocument(scene()).replace('"exposure":4', '"exposure":1e309')), /nombre fini/);
+});
+
+test('C166: duplicate keys keep their portable code and object path at any depth', () => {
+  const depth = 8_000;
+  const json = '['.repeat(depth) + '{"key":1,"key":2}' + ']'.repeat(depth);
+  assert.throws(() => parseSceneDocument(json), (error) => {
+    assert.ok(error instanceof SceneDocumentError);
+    assert.equal(error.code, 'duplicate-key');
+    assert.ok(error.path === '[0]'.repeat(depth));
+    return true;
+  });
 });
 
 function memoryStorage() {

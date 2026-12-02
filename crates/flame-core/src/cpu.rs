@@ -346,3 +346,6 @@ pub mod native_look;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod embers;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cabin;

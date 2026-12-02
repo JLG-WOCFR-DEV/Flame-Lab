@@ -29,11 +29,14 @@ fn direct(base:vec3f,metal:f32,rough:f32,n:vec3f,v:vec3f,l:vec3f,light:vec3f)->v
     return light*nl*(base*(1.0-metal)*0.3183098861837907+fresnel*visibility*distribution+ms);
 }
 @fragment fn scene_fragment(p:Fragment,@builtin(front_facing) front:bool)->@location(0) vec4f {
+    return shade_scene(p,front,material.color.rgb*p.color.rgb,material.emissive.rgb*p.color.a);
+}
+fn shade_scene(p:Fragment,front:bool,base:vec3f,emissive:vec3f)->vec4f {
     let normal_geometry=normalize(p.normal);
     let n=normal_geometry*select(-1.0,1.0,front);
     let dxy=max(abs(dpdx(normal_geometry)),abs(dpdy(normal_geometry)));
     let rough=min(1.0,max(material.params.x,0.0525)+max(dxy.x,max(dxy.y,dxy.z)));
-    let base=material.color.rgb*p.color.rgb;let metal=material.params.y;
+    let metal=material.params.y;
     let delta=frame.eye.xyz-p.position;
     let v=normalize((frame.view*vec4f(delta,0)).xyz);
     let l=normalize((frame.view*vec4f(frame.key.xyz,0)).xyz);
@@ -44,6 +47,6 @@ fn direct(base:vec3f,metal:f32,rough:f32,n:vec3f,v:vec3f,l:vec3f,light:vec3f)->v
     let up=normalize((frame.view*vec4f(0,1,0,0)).xyz);
     let hemi=mix(frame.ground.rgb,frame.sky.rgb,dot(n,up)*0.5+0.5);
     // C55: colour alpha weights the glow (1 without vertex colours; authored props carry an ember mask).
-    color+=hemi*base*(1.0-metal)*0.3183098861837907+material.emissive.rgb*p.color.a;
+    color+=hemi*base*(1.0-metal)*0.3183098861837907+emissive;
     return vec4f(color,1);
 }

@@ -556,17 +556,32 @@ fn neutral_m_recipes() {
 #[ignore = "offscreen C37 image comparison; acquires the machine-wide lock"]
 fn c37_images() {
     let _lock = context::campaign_lock().unwrap();
-    let (device, queue) = device();
-    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../artifacts/refonte/C140/native-images");
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C140");
+    let capture: Value = serde_json::from_slice(
+        &std::fs::read(root.join("tsl-c37/capture.json")).expect("capture C37 du TSL requise"),
+    )
+    .unwrap();
+    assert_eq!(capture["complete"], true);
+    assert_eq!(capture["viewport"], json!({"width":1280,"height":900}));
+    assert_eq!(capture["dpr"], 1);
+    let output = root.join("native-images");
     std::fs::create_dir_all(&output).unwrap();
+    let (device, queue) = device();
     for frozen in recipe::recipes() {
         let id = &frozen.id;
+        let run = capture["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == id.as_str() && r["round"] == 1)
+            .expect("capture de la recette au premier passage");
         let mut doc = scene(id);
-        let height = frozen.world_height;
-        doc["camera"] =
-            json!({"position":[0.,height/2.,2.8*height],"target":[0.,height/2.,0.],"fov":40});
-        doc["render"] = json!({"raySteps":96,"renderScale":0.5});
+        doc["camera"] = run["camera"].clone();
+        let look = flame_core::render::NativeLook::reference(id).unwrap();
+        doc["render"] = json!(look);
+        doc["render"]["raySteps"] = 96.into();
+        doc["render"]["renderScale"] = 0.5.into();
         let plan = prepare(&doc);
         let mut gpu = Core::with_grid(
             device.clone(),
@@ -581,6 +596,17 @@ fn c37_images() {
         gpu.bind_scene().unwrap();
         gpu.resize(1280, 900).unwrap();
         gpu.set_framing_offset(0.);
+        let pose = gpu.get_camera_pose();
+        assert_eq!(pose, serde_json::from_value(run["camera"].clone()).unwrap());
+        assert_eq!(gpu.render.native_look(), Some(look));
+        std::fs::write(
+            output.join(format!("{id}-settings.json")),
+            serde_json::to_vec_pretty(
+                &json!({"camera":pose,"look":look,"size":gpu.render.size(),"grid":gpu.grid}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
         gpu.reset();
         for step in 0..=if id == "brasier" { 480 } else { 120 } {
             gpu.frame(None, step > 0, false, None);

@@ -154,7 +154,29 @@ fn bruit_deux_octaves_sur_metal() {
     ];
     let bindings = group(&device, &pipeline.get_bind_group_layout(0), &entries);
     let bands = crate::cpu::detail_lattice::bands();
-    for variant in ["normal", "octave-coupee", "treillis-decale"] {
+    for (variant, time) in [
+        ("normal", 0.),
+        ("octave-coupee", 0.),
+        ("torche", 1691.),
+        ("bois", 16182.),
+        ("brasier", 16182.),
+        ("treillis-decale", 0.),
+    ] {
+        let (scale, rise) = if time > 0. {
+            let r = recipe::native(variant).unwrap();
+            (
+                r.render["detailScale"].as_f64().unwrap(),
+                r.render["detailRise"].as_f64().unwrap(),
+            )
+        } else {
+            (1., 0.)
+        };
+        render
+            .set_render_params(
+                &device,
+                &serde_json::json!({"detailScale":scale,"detailRise":rise}),
+            )
+            .unwrap();
         render.detail_noise = if variant == "octave-coupee" {
             super::DetailNoise::OneLatticeOctave
         } else {
@@ -171,7 +193,7 @@ fn bruit_deux_octaves_sur_metal() {
                 .upload(&queue, &shifted, 4);
             }
         }
-        render.sync(&queue, 0., 0, false);
+        render.sync(&queue, time, 0, false);
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
@@ -195,9 +217,16 @@ fn bruit_deux_octaves_sur_metal() {
         {
             let k = i as f32;
             let position = [k * 0.03125 - 0.5, k * 0.125, k * 0.0625];
-            let fine = std::array::from_fn(|c| position[c] * 2.13 + [0.37, 0.19, 0.73][c]);
-            let low = crate::cpu::detail_lattice::sample(&bands, position);
-            let high = crate::cpu::detail_lattice::sample(&bands, fine);
+            // Periodic double-precision reference preserves the spatial offset before upload.
+            let stable = |frequency: f64, offset: [f64; 3]| {
+                std::array::from_fn(|axis| {
+                    let translation = if axis == 1 { -time * rise * scale } else { 0. };
+                    let phase = (translation * frequency + offset[axis]).rem_euclid(1.);
+                    (f64::from(position[axis]) * scale * frequency + phase) as f32
+                })
+            };
+            let low = crate::cpu::detail_lattice::sample(&bands, stable(1., [0.; 3]));
+            let high = crate::cpu::detail_lattice::sample(&bands, stable(2.13, [0.37, 0.19, 0.73]));
             for c in 0..3 {
                 worst = worst
                     .max((f64::from(pixel[c]) - (low[c] - 0.5 + 0.38 * (high[c] - 0.5))).abs());
@@ -206,6 +235,8 @@ fn bruit_deux_octaves_sur_metal() {
         drop(data);
         staging.unmap();
         println!("{variant}: écart maximal {worst}");
-        assert_eq!(worst <= 1.38 / 255., variant == "normal");
+        if time == 0. {
+            assert_eq!(worst <= 1.38 / 255., variant == "normal");
+        }
     }
 }

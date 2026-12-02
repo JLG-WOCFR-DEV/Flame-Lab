@@ -4,10 +4,10 @@ pub const SCENE_SHADER: &str = include_str!("../../shaders/scene.wgsl");
 pub const DISPLAY_SHADER: &str = include_str!("../../shaders/scene_display.wgsl");
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Vertex {
-    position: [f32; 3],
-    normal: [f32; 3],
-    color: [f32; 4],
+pub(super) struct Vertex {
+    pub(super) position: [f32; 3],
+    pub(super) normal: [f32; 3],
+    pub(super) color: [f32; 4],
 }
 struct Mesh {
     vertices: wgpu::Buffer,
@@ -28,16 +28,16 @@ impl Drop for Mesh {
 /// Resize replaces both views: consumers must rebuild their bindings afterwards.
 /// dispose destroys only owned resources, never the shared device or queue.
 pub struct ScenePass {
-    device: wgpu::Device,
+    pub(super) device: wgpu::Device,
     queue: wgpu::Queue,
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
     depth: wgpu::Texture,
     depth_view: wgpu::TextureView,
     uniform: wgpu::Buffer,
-    group: wgpu::BindGroup,
+    pub(super) group: wgpu::BindGroup,
     dfg: wgpu::Texture,
-    pipeline: wgpu::RenderPipeline,
+    pub(super) pipeline: wgpu::RenderPipeline,
     double_pipeline: wgpu::RenderPipeline,
     material_layout: wgpu::BindGroupLayout,
     #[cfg(not(target_arch = "wasm32"))]
@@ -85,7 +85,7 @@ fn size_valid(device: &wgpu::Device, w: u32, h: u32) -> Result<(), String> {
         Ok(())
     }
 }
-fn scene_pipeline(
+pub(super) fn scene_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,

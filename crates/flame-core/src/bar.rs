@@ -78,6 +78,7 @@ pub enum PaddleShape {
 }
 
 pub(crate) struct Paddle {
+    pub(crate) draw: Option<crate::scene::paddle::PaddleDraw>,
     runoff: runoff::Runoff,
     pub pose: Pose,
     pub(crate) motion_start: Option<(u32, Pose)>,
@@ -115,7 +116,7 @@ impl Paddle {
 pub(crate) struct Pose {
     center: [f64; 3],
     angle: f64,
-    half: [f64; 3],
+    pub(crate) half: [f64; 3],
     limits: [(f64, f64); 3],
 }
 impl Pose {
@@ -277,6 +278,7 @@ impl Core {
         self.paddle = Some(Paddle {
             wall,
             static_mask,
+            draw: None,
             runoff: Default::default(),
             motion_start: None,
             pose,

@@ -984,6 +984,10 @@ impl Core {
                 )
                 .expect("validated scene inputs");
             #[cfg(not(target_arch = "wasm32"))]
+            if let Some(paddle) = &mut self.paddle {
+                crate::scene::paddle::PaddleDraw::encode(&scene.pass, paddle, &mut encoder);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(coals) = &mut self.coals {
                 coals.encode(
                     &self.queue,

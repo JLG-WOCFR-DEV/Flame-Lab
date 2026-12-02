@@ -541,10 +541,22 @@ mod tests {
         core.resize(1280, 900).unwrap();
         core.set_framing_offset(0.);
         core.reset();
+        let isolated = std::env::var("C141_VOLUME_ONLY").as_deref() == Ok("1");
+        if isolated {
+            core.set_decor_light(crate::render::decor_light::DecorLightMode::Point)
+                .unwrap();
+            core.scene.as_mut().unwrap().external_light = Some(Default::default());
+            core.set_ember_rate(0.).unwrap();
+        }
         let fields = std::env::var("C141_FIELDS").as_deref() == Ok("1");
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../artifacts/refonte")
             .join("C141a-socle");
+        let dir = if isolated {
+            dir.join("volume-only")
+        } else {
+            dir
+        };
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("camera.json"),

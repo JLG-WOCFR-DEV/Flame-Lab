@@ -553,17 +553,15 @@ impl Core {
         Ok(())
     }
     pub fn bind_scene(&mut self) -> Result<(), String> {
-        if let Some(scene) = &mut self.scene {
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(cabin) = &self.cabin {
-                cabin.bind_scene(
-                    &mut scene.pass,
-                    &self.device,
-                    &self.grid,
-                    &self.sim_uniform,
-                    &self.owned[4],
-                );
-            }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(scene), Some(cabin)) = (&mut self.scene, &self.cabin) {
+            cabin.bind_scene(
+                &mut scene.pass,
+                &self.device,
+                &self.grid,
+                &self.sim_uniform,
+                &self.owned[4],
+            );
         }
         self.bind_scene_targets()
     }

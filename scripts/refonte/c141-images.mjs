@@ -22,12 +22,14 @@ while (!release) {
   }
 }
 const diagnostic = process.argv.includes('--fields');
-const lot = 'C141a-socle';
+const isolated = process.argv.includes('--volume-only');
+assert.ok(!(diagnostic && isolated));
+const lot = isolated ? 'C141a-socle/volume-only' : 'C141a-socle';
 const path = name => 'artifacts/refonte/' + lot + '/' + name;
 let browser;
 try {
   execFileSync('cargo', ['test','-p','flame-core','--lib','cabin::tests::native_images','--','--ignored','--exact'],
-    { stdio:'inherit', env:{...process.env, FLAME_GPU_LOCK_HELD:'1', C141_FIELDS:diagnostic?'1':'0'} });
+    { stdio:'inherit', env:{...process.env, FLAME_GPU_LOCK_HELD:'1', C141_VOLUME_ONLY:isolated?'1':'0', C141_FIELDS:diagnostic?'1':'0'} });
   const camera = JSON.parse(readFileSync(path('camera.json')));
   browser = await chromium.launch({ channel:'chrome', headless:true, args:['--enable-unsafe-webgpu','--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport:VIEWPORT, deviceScaleFactor:1 });
@@ -38,6 +40,11 @@ try {
   await page.addStyleTag({content:HIDE_UI});
   await page.evaluate(installClock,{camera,stepsPerFrame:1});
   if (diagnostic) writeFileSync(path('tsl-settings.json'),JSON.stringify(await page.evaluate(()=>({profile:window.__FLAME_CORE__.renderProfile, haze:window.__FLAME_CORE__.heatHazeGain,render:window.__FLAME_CORE__.renderParams})),null,2));
+  if (isolated) await page.evaluate(() => {
+    const core = window.__FLAME_CORE__;
+    core.fireField.intensity = 0;
+    core.embers.step = () => {};
+  });
   const observed = await page.evaluate(()=>window.__FLAME_CORE__.getCameraPose());
   const cameraFloats = pose => [...pose.position, ...pose.target, pose.fov].map(Math.fround);
   assert.deepEqual(cameraFloats(observed), cameraFloats(camera));

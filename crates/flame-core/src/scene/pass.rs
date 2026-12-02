@@ -513,12 +513,12 @@ impl ScenePass {
             .collect();
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if self.cabin.take().is_some() {
-                if let Some(mut field) = self.decor.take() {
-                    let layout = field.pipelines[0].get_bind_group_layout(3);
-                    field.pipelines = self.field_pipelines(&layout);
-                    self.decor = Some(field);
-                }
+            if self.cabin.take().is_some()
+                && let Some(mut field) = self.decor.take()
+            {
+                let layout = field.pipelines[0].get_bind_group_layout(3);
+                field.pipelines = self.field_pipelines(&layout);
+                self.decor = Some(field);
             }
         }
         self.meshes = meshes;

@@ -3,6 +3,7 @@ use flame_core::{
     document::{self, DocumentError, MAX_SLOT_JSON_UNITS, SceneDocument},
     grid::Tier,
     recipe::{self, DocumentRecipe},
+    render::NativeLook,
 };
 use serde_json::{Value, json, value::RawValue};
 use std::{
@@ -30,8 +31,9 @@ impl OpenScene {
     }
     pub fn initial(tier: Tier) -> Self {
         let recipe = recipe::get("bois").expect("versioned recipe");
+        let look = NativeLook::reference("bois").expect("versioned native look");
         let value = json!({"version":1,"preset":"bois","tier":tier,"camera":recipe.camera,
-            "combustion":{},"flow":{},"render":{}});
+            "combustion":{},"flow":{},"render":look});
         Self::new(
             document::parse(&value.to_string()).expect("versioned camera"),
             None,
@@ -281,6 +283,29 @@ fn read_envelope(raw: &str, preset: &str) -> Result<SceneDocument, DocumentError
 mod tests {
     use super::*;
     use std::{cell::RefCell, sync::mpsc, thread};
+
+    #[test]
+    fn new_wood_uses_its_native_look_and_old_wood_stays_neutral() {
+        let scene = OpenScene::initial(Tier::M);
+        let reference = json!(NativeLook::reference("bois").unwrap());
+        for (key, value) in reference.as_object().unwrap() {
+            assert_eq!(
+                scene.document.value()["render"][key].as_f64(),
+                value.as_f64()
+            );
+            assert_eq!(
+                scene.preview.as_ref().unwrap().recipe.render[key].as_f64(),
+                value.as_f64()
+            );
+        }
+        let mut old = scene.document.value().clone();
+        old["render"] = json!({});
+        let file = document::parse(&old.to_string()).unwrap();
+        let plan = DocumentRecipe::prepare(&file).unwrap();
+        for key in ["fireGlow", "edgeFade", "sharpen"] {
+            assert_eq!(plan.recipe.render[key], 0);
+        }
+    }
 
     fn input_text(input: &Value) -> String {
         if let Some(s) = input.as_str() {

@@ -1,6 +1,9 @@
 //! Pure mirrors of the render kernels and temporal admission, in JS/f64 arithmetic.
 use crate::{
+    cpu::native_look,
     grid::Grid,
+    recipe::Boundary,
+    render::NativeLook,
     render::{FlameRenderParams, camera::*},
 };
 pub fn bounded_blend(v: f64) -> f64 {
@@ -85,6 +88,16 @@ pub fn occupancy(
     h: f64,
     p: &FlameRenderParams,
 ) -> Vec<f64> {
+    occupancy_with_boost(s, solid, d, h, p, 1.)
+}
+fn occupancy_with_boost(
+    s: &[V4],
+    solid: &[u8],
+    d: [usize; 3],
+    h: f64,
+    p: &FlameRenderParams,
+    boost: f64,
+) -> Vec<f64> {
     let cd = d.map(|v| v.div_ceil(4));
     let mut out = vec![0.; cd.iter().product()];
     for z in 0..d[2] {
@@ -92,7 +105,7 @@ pub fn occupancy(
             for x in 0..d[0] {
                 let i = x + d[0] * (y + d[1] * z);
                 let v = s[i];
-                if solid[i] > 0 || visible(v[1], v[2], v[3], h, p) {
+                if solid[i] > 0 || visible(v[1] * boost, v[2] * boost, v[3], h, p) {
                     out[x / 4 + cd[0] * (y / 4 + cd[1] * (z / 4))] = 1.;
                 }
             }
@@ -254,6 +267,10 @@ pub fn box_intersection(origin: V3, direction: V3, grid: &Grid) -> [f64; 2] {
     [near, far]
 }
 pub struct RenderFields {
+    look: NativeLook,
+    boundary: Boundary,
+    tint: V3,
+    mask_subdivisions: Option<std::num::NonZeroU32>,
     pub grid: Grid,
     pub params: FlameRenderParams,
     pub scalars: Vec<V4>,
@@ -265,13 +282,35 @@ pub struct RenderFields {
 }
 impl RenderFields {
     pub fn new(grid: Grid, params: FlameRenderParams, scalars: Vec<V4>, mask: &[u8]) -> Self {
+        Self::with_look(
+            grid,
+            params,
+            scalars,
+            mask,
+            NativeLook::default(),
+            Boundary {
+                top_open: 0,
+                sides_open: 0,
+            },
+        )
+    }
+    pub fn with_look(
+        grid: Grid,
+        params: FlameRenderParams,
+        scalars: Vec<V4>,
+        mask: &[u8],
+        look: NativeLook,
+        boundary: Boundary,
+    ) -> Self {
+        let boost = if look.sharpen > 0. { 1.5 } else { 1. };
         let occupancy = dilate(
-            &occupancy(
+            &occupancy_with_boost(
                 &scalars,
                 mask,
                 grid.dims.map(|v| v as usize),
                 grid.cell_size,
                 &params,
+                boost,
             ),
             grid.dims.map(|v| v.div_ceil(4) as usize),
         );
@@ -287,7 +326,14 @@ impl RenderFields {
             .chunks_exact(4)
             .map(|v| std::array::from_fn(|i| f64::from(v[i])))
             .collect();
+        let tint = crate::cpu::chromaticity(
+            (params.kelvin_base + 1.2 * params.kelvin_per_heat).clamp(800., 6500.),
+        );
         let mut result = Self {
+            look,
+            boundary,
+            tint,
+            mask_subdivisions: None,
             grid,
             params,
             scalars,
@@ -299,6 +345,36 @@ impl RenderFields {
         };
         result.light = result.light_volume();
         result
+    }
+    /// Optional fixed-point sampler oracle for a hardware run. The analytic
+    /// reference keeps continuous weights. This only changes CPU-side sampling.
+    pub fn quantize_mask_weights(&mut self, subdivisions: std::num::NonZeroU32) {
+        self.mask_subdivisions = Some(subdivisions);
+        self.light = self.light_volume();
+    }
+    fn mask_at(&self, uv: V3) -> f64 {
+        let dims = self.grid.dims;
+        let rounded = self.mask_subdivisions.map_or(uv, |steps| {
+            std::array::from_fn(|i| {
+                let texels = uv[i] * f64::from(dims[i]) - 0.5;
+                let steps = f64::from(steps.get());
+                ((texels * steps).round() / steps + 0.5) / f64::from(dims[i])
+            })
+        });
+        sample(&self.mask, dims.map(|v| v as usize), rounded, false)[0]
+    }
+    fn fade(&self, uv: V3) -> f64 {
+        if self.look.edge_fade == 0. {
+            return 1.;
+        }
+        let dims = self.grid.dims.map(f64::from);
+        native_look::fade(
+            std::array::from_fn(|i| uv[i] * dims[i]),
+            dims,
+            self.boundary,
+            self.look.edge_fade_cells,
+            |at| self.mask_at(std::array::from_fn(|a| at[a] / dims[a])),
+        )
     }
     pub fn light_volume(&self) -> Vec<V4> {
         let d = self.grid.dims.map(|v| v.div_ceil(2) as usize);
@@ -321,11 +397,30 @@ impl RenderFields {
                     depth += (sample(&self.scalars, self.grid.dims.map(|v| v as usize), uv, false)
                         [2]
                         * self.params.soot_extinction
-                        + sample(&self.mask, self.grid.dims.map(|v| v as usize), uv, false)[0]
-                            * 60.)
+                        * self.fade(uv)
+                        + self.mask_at(uv) * 60.)
                         * ds;
                 }
-                crate::cpu::solver::half_store([(-depth).exp(), 0., 0., 1.])
+                let dims = self.grid.dims.map(f64::from);
+                let uv: V3 = std::array::from_fn(|a| (c[a] as f64 + 0.5) / d[a] as f64);
+                let fine = self.grid.dims.map(|v| v as usize);
+                let at = |point: V3| std::array::from_fn(|a| point[a] / dims[a]);
+                let glow = native_look::glow(
+                    std::array::from_fn(|a| uv[a] * dims[a]),
+                    dims,
+                    self.grid.cell_size,
+                    &self.params,
+                    self.look,
+                    |point| sample(&self.scalars, fine, at(point), false),
+                    |point| self.mask_at(at(point)),
+                );
+                let low = if self.look.sharpen > 0. {
+                    let s = sample(&self.scalars, fine, uv, false);
+                    [s[1], s[2]]
+                } else {
+                    [0., 1.]
+                };
+                crate::cpu::solver::half_store([(-depth).exp(), glow, low[0], low[1]])
             })
             .collect()
     }
@@ -379,7 +474,7 @@ impl RenderFields {
                 continue;
             }
             let uv: V3 = std::array::from_fn(|i| (position[i] - min[i]) / self.grid.world_size[i]);
-            if sample(&self.mask, d, uv, false)[0] > 0.5 {
+            if self.mask_at(uv) > 0.5 {
                 break;
             }
             let mut noise_uv = position.map(|v| v * p.detail_scale);
@@ -390,7 +485,12 @@ impl RenderFields {
                     + (noise[i] - 0.5) * self.grid.cell_size / self.grid.world_size[i]
                         * p.detail_amplitude
             });
-            let s = sample(&self.scalars, d, warped, false);
+            let mut s = sample(&self.scalars, d, warped, false);
+            if self.look.sharpen > 0. {
+                let low = sample(&self.light, d.map(|v| v.div_ceil(2)), warped, false);
+                s[1] = native_look::sharpen(s[1], low[2], self.look.sharpen);
+                s[2] = native_look::sharpen(s[2], low[3], self.look.sharpen);
+            }
             let soot = s[2].max(0.);
             let sigma = p.soot_extinction * soot;
             let coord =
@@ -402,15 +502,24 @@ impl RenderFields {
             let blue = p.blue_strength
                 * s[3].max(0.)
                 * (1. - crate::cpu::smoothstep(0., p.blue_soot_cut, soot));
-            let light = sample(&self.light, d.map(|v| v.div_ceil(2)), uv, false)[0];
+            let light = sample(&self.light, d.map(|v| v.div_ceil(2)), uv, false);
+            let glow = native_look::source_scale(light[1], s[1], soot, p, self.look.fire_glow);
             let source = std::array::from_fn(|i| {
                 chroma[i] * intensity
                     + p.blue_color[i] * blue
-                    + (p.light_color[i] * light * phase + p.ambient_color[i])
+                    + (p.light_color[i] * light[0] * phase + p.ambient_color[i])
                         * sigma
                         * p.smoke_albedo
+                    + self.tint[i] * glow
             });
-            (radiance, transmission) = integrate(radiance, transmission, source, sigma, ds);
+            let fade = self.fade(uv);
+            (radiance, transmission) = integrate(
+                radiance,
+                transmission,
+                source.map(|v| v * fade),
+                sigma * fade,
+                ds,
+            );
             t += ds;
             index += 1;
             if transmission < 0.01 {

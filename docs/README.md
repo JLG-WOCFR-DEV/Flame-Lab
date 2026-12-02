@@ -161,6 +161,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C133](refonte/journal/C133.md) — Corpus portable de 102 scènes v1 (admises, anciennes, neutres, modifiées, corrompues, liens, autosaves) rejoué par le lecteur du studio, contrat du futur lecteur Rust.
 - [C134](refonte/journal/C134.md) — Pyro-VJ : bouton et touche J, le micro ou une piste locale pilote vent, rafales, lance-flammes, souffle et explosion du studio en TSL et Basique ; aucun shader ni champ de scène ; micro réel et dosage au jugement de l’utilisateur.
 - [C135](refonte/journal/C135.md) — Réintégration de C130/C131 sur le socle de décembre avec wgpu 30.0.2. Binaire macOS arm64 compilé, mesure de présentation en attente de C132.
+- [C136](refonte/journal/C136.md) — Lueur du feu sur la fumée, atténuation volumique, fondu des faces ouvertes et netteté sous-voxel portés en Rust/WGSL ; six recettes C37 sous les seuils face au TSL actuel (erreur, énergie, placement de la flamme) ; wasm gelé inchangé ; porte C132 reportée.
 - [C143](refonte/journal/C143.md) — Lecture et écriture v1 en Rust, reprise des fichiers dans le shell GPUI et parité du corpus C133.
 - [C166](refonte/journal/C166.md) — Rejet commun des clés JSON dupliquées et protection des enveloppes de sauvegarde hors taille.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.

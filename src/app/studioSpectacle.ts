@@ -2,6 +2,7 @@ import type { FlameEngine, SimulationPlayback, ToolAim } from '../core/engine/Fl
 import type { FlamePreset, PresetId } from '../core/presets.ts';
 import { windAtTime, type WindGust } from '../core/sim/windGust.ts';
 import { createToolSession } from '../core/tools.ts';
+import { INITIAL_PYRO_VJ, samplePyroVj, type PyroVjFrame } from './audio/pyroVj.ts';
 import { windPresetPatch, windPresetsFor } from './windPresets.ts';
 
 type Cue = Readonly<{ at: number; label: string; wind: 0 | 1 | 2 | 3; aim?: ToolAim }>;
@@ -57,18 +58,22 @@ export function spectacleScore(preset: PresetId, paddle: boolean): SpectacleScor
 
 type SpectacleEngine = Pick<FlameEngine, 'flow' | 'setFlow' | 'setGust' | 'setSimulationPlayback'>;
 
+function spectacleWinds(core: SpectacleEngine, recipe: FlamePreset) {
+  return windPresetsFor(recipe).map((preset) => {
+    // Keep an inclined flame visible. The studio's C122 preset stays intact.
+    const gain = (windGain[recipe.id] ?? 1) * (preset.label === 'Tempête' ? 0.45 : 1);
+    return windPresetPatch({ ...preset, strength: preset.strength * gain, intensity: preset.intensity * gain },
+      [1, 0, 0], Boolean(core.setGust));
+  });
+}
+
 /** Seconds in the score map to the engine's fixed steps, independently of its age. */
 export function startStudioSpectacle(
   core: SpectacleEngine, recipe: FlamePreset, score: SpectacleScore, gust: WindGust | undefined,
   onCue: (label: string) => void, onStop: () => void,
 ): SimulationPlayback {
   const initialWind = core.flow.wind;
-  const winds = windPresetsFor(recipe).map((preset) => {
-    // Keep an inclined flame visible. The studio's C122 preset stays intact.
-    const gain = (windGain[recipe.id] ?? 1) * (preset.label === 'Tempête' ? 0.45 : 1);
-    return windPresetPatch({ ...preset, strength: preset.strength * gain, intensity: preset.intensity * gain },
-      [1, 0, 0], Boolean(core.setGust));
-  });
+  const winds = spectacleWinds(core, recipe);
   let step = 0;
   let cueIndex = 0;
   let schedule: { starts: number[]; end: number } | undefined;
@@ -117,5 +122,49 @@ export function startStudioSpectacle(
   };
   core.setSimulationPlayback?.(playback);
   onCue(score.cues[0].label);
+  return playback;
+}
+
+/** Reuse C124's fixed-step input and wind levels for a live or recorded source. */
+export function startStudioPyroVj(
+  core: SpectacleEngine, recipe: FlamePreset, gust: WindGust | undefined,
+  read: (simulatedSeconds: number) => PyroVjFrame | null,
+): SimulationPlayback {
+  const authored = { wind: core.flow.wind, gust };
+  const winds = spectacleWinds(core, recipe);
+  const source = recipe.brushes.reduce<FlamePreset['brushes'][number] | undefined>((best, brush) =>
+    brush.enabled && brush.kind === 'fuel' && (!best || brush.fuelRate > best.fuelRate) ? brush : best, undefined);
+  const point: ToolAim['point'] = source
+    ? [source.a[0], source.a[1] + recipe.worldHeight * 0.035, source.a[2]]
+    : [0, recipe.worldHeight * 0.195, 0];
+  const aim = {
+    souffle: { tool: 'souffle', active: true, point, cameraForward: [1, 0, 0] },
+    lance: { tool: 'lance', active: true, point, cameraForward: [0, 1, 0] },
+    explosion: { tool: 'explosion', active: true, point, cameraForward: [0, 1, 0] },
+  } satisfies Record<string, ToolAim>;
+  let state = INITIAL_PYRO_VJ;
+  let step = 0;
+  let stopped = false;
+  const applyWind = (next: typeof authored) => {
+    core.setFlow({ wind: next.wind });
+    core.setGust?.(next.gust);
+  };
+  const playback: SimulationPlayback = {
+    tools: createToolSession(),
+    sample(dt) {
+      if (stopped) return null;
+      const lastWind = state.command.wind;
+      state = samplePyroVj(state, read(step++ * dt), dt);
+      if (state.command.wind !== lastWind) applyWind(state.command.wind === 0 ? authored : winds[state.command.wind]);
+      return state.command.tool ? aim[state.command.tool] : null;
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      core.setSimulationPlayback?.(null);
+      if (state.command.wind) applyWind(authored);
+    },
+  };
+  core.setSimulationPlayback?.(playback);
   return playback;
 }

@@ -173,6 +173,9 @@ const context = {
   canvasRef: { current: {} }, coreRef: { current: null }, hostRef: { current: null },
   simplePreviewRef: { current: null },
   stopSpectacle() {},
+  // The VM runs individual studio callbacks without mounting the audio hook.
+  stopPyroVj() {},
+  suspendPyroVj() {},
   saves: {
     inspect: () => ({ key: 'stub', slot: { saved: null, message: '' }, document: null }), matchesLoaded: () => true, accept() {},
     save: () => ({ status: 'saved', view: { key: 'stub', slot: { saved: null, message: '' }, message: '' } }),

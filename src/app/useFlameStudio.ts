@@ -17,11 +17,12 @@ import { applySceneDelta, parametersFromScene, readStudioScene, resetSceneParame
 import { effectiveSimplePatch, sceneWithSimplePatch, SIMPLE_CONTROLS, simpleControlPatch, simpleControlPositions, type SimpleControlId } from './simpleControls.ts';
 import { createSimpleControlPreview } from './simpleControlPreview.ts';
 import { sceneWithWind } from './windPresets.ts';
-import { spectacleScore, startStudioSpectacle } from './studioSpectacle.ts';
+import { spectacleScore, startStudioPyroVj, startStudioSpectacle } from './studioSpectacle.ts';
 import { DEFAULT_FLOW } from '../core/sim/FlameSolver.ts';
 import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
+import { usePyroVj } from './audio/usePyroVj.ts';
 import { studioSceneUrl } from './scenes/catalogue.ts';
 import { createSceneSaves, sceneSlotKey, slotRevision, type SceneSaveView } from './sceneSaves.ts';
 import { createSceneHistory, settingsNeedRebuild, type HistoryDirection } from './sceneHistory.ts';
@@ -122,6 +123,21 @@ export function useFlameStudio() {
   const closeHelp = () => setHelpOpen(false);
   const audio = useStudioAudio(ready);
   const { attachCore: attachAudio } = audio;
+  const pyroVj = usePyroVj({
+    ready, paused, recipe: presetId,
+    begin: () => {
+      if (!coreRef.current?.setSimulationPlayback || preparingRef.current || paddleRequestRef.current) return false;
+      stopSpectacle();
+      simplePreviewRef.current?.cancel();
+      return true;
+    },
+    attach: (read) => {
+      const core = coreRef.current;
+      if (!core?.setSimulationPlayback || preparingRef.current || core.isPaused) return;
+      return startStudioPyroVj(core, preset, documentRef.current.gust, read);
+    },
+  });
+  const { stop: stopPyroVj, suspend: suspendPyroVj } = pyroVj;
 
   const commitDocument = (document: SceneDocument, url?: string) => {
     documentRef.current = document;
@@ -332,6 +348,7 @@ export function useFlameStudio() {
       if (!alive) return;
       disposing = true;
       stopSpectacle();
+      stopPyroVj();
       paddleRequestRef.current?.abort();
       paddleRequestRef.current = null;
       simplePreviewRef.current?.discard();
@@ -365,7 +382,7 @@ export function useFlameStudio() {
       window.removeEventListener('pageshow', restore);
       if (hostRef.current === host) hostRef.current = null;
     };
-  }, [attempt, attachAudio, saves, stopSpectacle]);
+  }, [attempt, attachAudio, saves, stopSpectacle, stopPyroVj]);
 
   // C66: a first-person recipe hands the carried tool; leaving it puts the tool away.
   const firstPerson = preset.firstPerson !== undefined;
@@ -376,6 +393,7 @@ export function useFlameStudio() {
     if (spectacleRef.current) { stopSpectacle(); return; }
     const core = coreRef.current;
     if (!core?.setSimulationPlayback || !score || !ready || preparingRef.current || paddleRequestRef.current) return;
+    stopPyroVj();
     spectacleRef.current = startStudioSpectacle(core, preset, score, documentRef.current.gust, setSpectacleCue, () => {
       spectacleRef.current = null;
       setSpectacleCue('');
@@ -436,6 +454,7 @@ export function useFlameStudio() {
   const togglePause = () => {
     const core = coreRef.current;
     if (!ready || !core) return;
+    if (!core.isPaused) suspendPyroVj();
     core.setPaused(!core.isPaused);
     pausedRef.current = core.isPaused;
     setPaused(core.isPaused);
@@ -451,6 +470,7 @@ export function useFlameStudio() {
     const decor = decorRef.current;
     if (!host?.current || !decor || preparingRef.current || phase === 'error') return false;
     stopSpectacle();
+    suspendPyroVj();
     const previous = documentRef.current;
     const previousPaddle = Boolean(host.current.paddle);
     const previousPaddlePose = cancel ? host.current.paddle?.pose : undefined;
@@ -582,6 +602,7 @@ export function useFlameStudio() {
       return !cancel?.aborted && !editCancelled;
     } catch (failure) {
       if (hostRef.current === host && host.current) {
+        stopPyroVj();
         setError(failure instanceof Error ? failure.message : String(failure));
         setPhase('error');
         setPaddleActive(false);
@@ -641,6 +662,7 @@ export function useFlameStudio() {
    */
   const moveHistory = async (direction: HistoryDirection) => {
     stopSpectacle();
+    stopPyroVj();
     const undo = direction === 'undo';
     const action = undo ? 'Retour en arrière' : 'Rétablissement';
     const core = coreRef.current;
@@ -775,6 +797,11 @@ export function useFlameStudio() {
       if (cinema && event.key === '?') return;
       if (event.key === '?') { event.preventDefault(); openHelp(); return; }
       if (!ready || event.shiftKey) return;
+      if (event.key.toLowerCase() === 'j' && coreRef.current?.setSimulationPlayback && (!cinema || pyroVj.view.phase === 'active' || pyroVj.view.phase === 'starting')) {
+        event.preventDefault();
+        pyroVj.toggle();
+        return;
+      }
       if (event.key.toLowerCase() === 'p') { event.preventDefault(); togglePause(); return; }
       if (event.key.toLowerCase() === 'g' && !firstPerson) { event.preventDefault(); void toggleGrimoire(); return; }
       // C68: in the grimoire, keys 1 to 6 cast spells (useGrimoireInput); the tool keys rest.
@@ -809,6 +836,7 @@ export function useFlameStudio() {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
     stopSpectacle();
+    stopPyroVj();
     const patch = { flow: { wind } };
     core.applyOverrides(patch);
     core.setGust?.(gust);
@@ -828,6 +856,7 @@ export function useFlameStudio() {
   const changeSimpleControl = (id: SimpleControlId, value: number) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
+    if (id === 'wind') stopPyroVj();
     const document = documentRef.current;
     const patch = simpleControlPatch(document.preset, id, value);
     if (simplePreviewRef.current?.commit(core, id, value, patch)) {
@@ -838,6 +867,7 @@ export function useFlameStudio() {
   const previewSimpleControl = (id: SimpleControlId, value: number) => {
     const core = coreRef.current;
     if (!core || !ready || preparingRef.current) return;
+    if (id === 'wind') stopPyroVj();
     const patch = simpleControlPatch(documentRef.current.preset, id, value);
     (simplePreviewRef.current ??= createSimpleControlPreview()).input(core, id, value, patch, () => {
       if (coreRef.current === core) core.applyOverrides(effectiveSimplePatch(documentRef.current, id));
@@ -875,7 +905,7 @@ export function useFlameStudio() {
   };
   const snapshotDocument = () => documentWithCamera(documentRef.current, cameraWatchRef.current?.peek());
   return { saveToolSettings, toolRadii: sceneDocument.toolRadii, toolSelection, gust: sceneDocument.gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen: grimoireActive, grimoireAvailable: !firstPerson, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice: [notice, saveNotice, paddleNotice, historyNotice].filter(Boolean).join(' '), paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
-    spectacleAvailable, spectacleCue, toggleSpectacle, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
+    spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind: sceneDocument.flow.wind ?? preset.flow.wind ?? DEFAULT_FLOW.wind,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft,
     history: historyView, undo: () => { void moveHistory('undo'); }, redo: () => { void moveHistory('redo'); },
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,

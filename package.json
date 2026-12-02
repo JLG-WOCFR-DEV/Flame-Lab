@@ -51,7 +51,7 @@
     "integrity:behavior": "node scripts/test-manifest.mjs",
     "integrity:package:write": "node scripts/generate-manifest.mjs --package",
     "integrity:package:check": "node scripts/check-manifest.mjs --package",
-    "app:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-parameters.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-lifecycle.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-history.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-persistence.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-audio.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-scenes.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-carried.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-grimoire.mjs && npm run app:startup-tier && npm run app:touch",
+    "app:check": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-parameters.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-lifecycle.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-history.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-persistence.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-audio.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-scenes.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-carried.mjs && node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-grimoire.mjs && npm run app:startup-tier && npm run app:touch && npm run pyro-vj:check",
     "app:preparation": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-app-preparation.mjs",
     "app:preparation:browser": "node scripts/refonte/verify-recipe-previews.mjs",
     "previews:capture": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/capture-recipe-previews.mjs",
@@ -135,7 +135,9 @@
     "sheet:dev": "node scripts/refonte/c79-serve.mjs",
     "sheet:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c79-sheet-browser.mjs",
     "palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c74-palette-browser.mjs",
-    "studio:palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c84-palette-browser.mjs"
+    "studio:palette:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c84-palette-browser.mjs",
+    "pyro-vj:check": "node --test scripts/refonte/c134-pyro-vj.mjs",
+    "pyro-vj:browser": "node scripts/refonte/c134-browser.mjs"
   },
   "dependencies": {
     "dialkit": "1.4.3",

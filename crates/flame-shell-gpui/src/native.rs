@@ -5,7 +5,9 @@
 //! composite pass writes straight into the drawable.
 //! This is deliberately not described as the unavailable gpui_wgpu callback.
 use crate::bench::{Bench, Clock, Trace};
-use flame_core::{grid::Tier, render::CameraPose, sim::Core};
+use flame_core::{
+    grid::Tier, recipe::DocumentRecipe, render::CameraPose, scene::CoreScene, sim::Core,
+};
 use gpui::Window;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, rc::Retained};
 use objc2_app_kit::{NSApplication, NSView, NSWindowOrderingMode};
@@ -19,7 +21,6 @@ use std::sync::{
 };
 use web_time::Instant;
 
-pub const RECIPE: &str = "bois";
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
 /// Orbit around the recipe's own target; the initial pose is the core's.
@@ -69,8 +70,28 @@ fn orbit_of(pose: &CameraPose) -> Orbit {
     }
 }
 
+fn build_core(
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    plan: DocumentRecipe,
+    size: [u32; 2],
+) -> Result<Core, String> {
+    let mut core = Core::with_grid(device, queue, FORMAT, plan.recipe, plan.grid)?;
+    core.scene = Some(CoreScene::new(
+        &core.device,
+        &core.queue,
+        core.recipe_id(),
+        core.render.size(),
+    )?);
+    core.bind_scene()?;
+    core.resize(size[0], size[1])?;
+    core.reset();
+    Ok(core)
+}
+
 impl NativeViewport {
-    pub fn new(window: &Window, tier: Tier, bench: Bench) -> Self {
+    pub fn new(window: &Window, plan: DocumentRecipe, bench: Bench) -> Self {
+        let tier = plan.grid.tier;
         let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window)
             .expect("window handle")
             .as_raw()
@@ -200,10 +221,8 @@ impl NativeViewport {
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&device, &config);
-        let mut core =
-            Core::for_recipe(device, queue, FORMAT, RECIPE, tier).expect("Flame Core Bois");
-        core.resize(config.width, config.height).expect("resize");
-        core.reset();
+        let core = build_core(device, queue, plan, [config.width, config.height])
+            .expect("validated native scene");
         let home = core.get_camera_pose();
         let orbit = orbit_of(&home);
         Self {
@@ -233,26 +252,41 @@ impl NativeViewport {
             last: None,
         }
     }
-    pub fn set_orbit(&mut self, orbit: Orbit) {
-        self.orbit = Orbit {
+    pub fn set_orbit(
+        &mut self,
+        document: &flame_core::document::SceneDocument,
+        orbit: Orbit,
+    ) -> Result<(), String> {
+        let orbit = Orbit {
             yaw: orbit.yaw,
             pitch: orbit.pitch.clamp(-1.2, 1.2),
             distance: orbit.distance.clamp(0.3, 20.),
         };
         let t = self.home.target;
-        let (cp, sp) = (self.orbit.pitch.cos(), self.orbit.pitch.sin());
+        let (cp, sp) = (orbit.pitch.cos(), orbit.pitch.sin());
         let pose = CameraPose {
             position: [
-                t[0] + self.orbit.distance * cp * self.orbit.yaw.sin(),
-                t[1] + self.orbit.distance * sp,
-                t[2] + self.orbit.distance * cp * self.orbit.yaw.cos(),
+                t[0] + orbit.distance * cp * orbit.yaw.sin(),
+                t[1] + orbit.distance * sp,
+                t[2] + orbit.distance * cp * orbit.yaw.cos(),
             ],
             target: t,
             fov: self.home.fov,
         };
-        if let Err(error) = self.core.set_camera_pose(pose) {
-            eprintln!("C131 camera refused: {error}");
-        }
+        document
+            .with_view(self.tier, &pose)
+            .map_err(|e| e.to_string())?;
+        self.core.set_camera_pose(pose)?;
+        self.orbit = orbit;
+        Ok(())
+    }
+    pub fn home_pose(&self) -> CameraPose {
+        self.home.clone()
+    }
+    pub fn restore_pose(&mut self, pose: CameraPose) -> Result<(), String> {
+        self.core.set_camera_pose(pose.clone())?;
+        self.orbit = orbit_of(&pose);
+        Ok(())
     }
     pub fn home(&mut self) {
         let home = self.home.clone();
@@ -263,14 +297,20 @@ impl NativeViewport {
         self.core.reset();
         self.clock = Clock::default();
     }
-    /// Same device and surface; a new grid for the same recipe.
-    pub fn set_tier(&mut self, tier: Tier) -> Result<(), String> {
-        if tier == self.tier {
-            return Ok(());
-        }
-        self.core.reconfigure(RECIPE, tier)?;
-        self.tier = tier;
+    /// Reuse the current device and surface, swap only after the new core is ready.
+    pub fn apply(&mut self, plan: DocumentRecipe) -> Result<(), String> {
+        let next = build_core(
+            self.core.device.clone(),
+            self.core.queue.clone(),
+            plan,
+            [self.config.width, self.config.height],
+        )?;
+        self.tier = next.grid.tier;
+        self.home = next.get_camera_pose();
+        self.orbit = orbit_of(&self.home);
+        self.core = next;
         self.clock = Clock::default();
+        self.last = None;
         Ok(())
     }
     pub fn render(&mut self, window: &Window) {
@@ -412,7 +452,7 @@ impl NativeViewport {
                 "grid": self.core.grid,
                 "settings": self.core.settings(),
                 "camera": self.core.get_camera_pose(),
-                "recipe": RECIPE,
+                "recipe": self.core.recipe_id(),
                 "per_frame_cpu_copies": 0,
                 "per_frame_readbacks": 0,
             }),

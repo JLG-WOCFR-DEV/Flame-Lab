@@ -145,7 +145,7 @@ fn wet_reaction_after_release() {
     let mut core = core();
     // Start from identical zero gas. A saturated bed is the sole difference.
     let mut sums = Vec::new();
-    for enabled in [false, true] {
+    for (enabled, blow) in [(false, false), (true, false), (true, true)] {
         core.reset();
         if enabled {
             core.water_at(Some([0., 0.02, 0.])).unwrap();
@@ -159,12 +159,21 @@ fn wet_reaction_after_release() {
         } else {
             core.step_count = 180;
         }
+        if blow {
+            core.blow_at(Some([0., 0.02, 0.]), [0., 0., -1.]).unwrap();
+            for _ in 0..180 {
+                core.step_water();
+                core.step_count += 1;
+            }
+        }
+        let tick = core.step_count;
         core.step();
         let copy = core.scalars.copy_to_buffer(&core.device, &core.queue, 8);
         let bytes = copy.unpad(&read(&core, &copy.buffer));
         let mut cpu = crate::cpu::solver::Solver::new(core.recipe.clone(), core.grid.clone());
         cpu.wet_bed = core.watering.as_ref().map(|w| w.wet.bed);
-        cpu.steps = 180;
+        cpu.steps = tick;
+        cpu.set_tool_brushes(&core.tool_brushes);
         cpu.step();
         for channel in 0..4 {
             let mut max = 0f64;
@@ -186,13 +195,14 @@ fn wet_reaction_after_release() {
             .chunks_exact(8)
             .map(|p| half::f16::from_le_bytes([p[0], p[1]]).to_f64())
             .sum::<f64>();
+        eprintln!("eau={enabled} souffle={blow} combustible={fuel}");
         sums.push(fuel);
     }
     eprintln!(
         "combustible total eau coupée={} foyer mouillé={}",
         sums[0], sums[1]
     );
-    assert!(sums[1] < sums[0] && sums[1] > 0.);
+    assert!(sums[1] < sums[0] && sums[1] > 0. && sums[2] > sums[1]);
 }
 
 #[test]
@@ -255,4 +265,172 @@ fn persistent_bed_through_public_steps() {
         }
         core.remove_paddle().unwrap();
     }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn paddle_water_bellows() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut core = core();
+    let images = std::env::var_os("C141B_IMAGES").is_some();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../artifacts/refonte/C141b/step4");
+    if images {
+        let r = recipe::native("brasier").unwrap();
+        let polar = std::f64::consts::PI * 0.495;
+        let camera = serde_json::json!({"position":[0.,1.8+10.08*polar.cos(),10.08*polar.sin()],"target":[0.,1.8,0.],"fov":40});
+        let doc = serde_json::json!({"version":1,"preset":"brasier","tier":"S","camera":camera,"flow":{},"combustion":{},"render":r.render});
+        let plan =
+            recipe::DocumentRecipe::prepare(&crate::document::parse(&doc.to_string()).unwrap())
+                .unwrap();
+        core = Core::with_native_grid(
+            core.device.clone(),
+            core.queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            plan.recipe,
+            plan.grid,
+        )
+        .unwrap();
+        core.scene = Some(
+            crate::scene::CoreScene::new(&core.device, &core.queue, "brasier", [1280, 900])
+                .unwrap(),
+        );
+        core.bind_scene().unwrap();
+        core.set_decor_light(crate::render::decor_light::DecorLightMode::Field)
+            .unwrap();
+        core.set_heat_haze_profile("balanced", None, false).unwrap();
+        core.resize(1280, 900).unwrap();
+        core.set_camera_pose(serde_json::from_value(camera).unwrap())
+            .unwrap();
+        core.set_framing_offset(0.);
+        std::fs::write(
+            dir.join("camera.json"),
+            serde_json::to_string(&core.get_camera_pose()).unwrap(),
+        )
+        .unwrap();
+    }
+    core.reset();
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../tests/fixtures/c141b-bellows.json")).unwrap();
+    core.place_paddle(PaddleShape::Paddle, [0.01, 0.9, 0.], 0.65)
+        .unwrap();
+    core.move_paddle([0., 0.9, 0.], 0.65).unwrap();
+    if images {
+        core.frame(None, false, false, None);
+        std::fs::write(dir.join("native-0.rgba"), read(&core, &core.copy_image())).unwrap();
+    }
+    let cell = records.iter().find(|r| r["tick"] == 285).unwrap()["bed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|v| v == 0)
+        .unwrap();
+    let muted_water = std::env::var_os("C141B_WATER_OFF").is_some();
+    let muted_wind = std::env::var_os("C141B_BELLOWS_OFF").is_some();
+    let mut witness = Vec::new();
+    let mut temperatures = Vec::new();
+    let mut recovery = Vec::new();
+    for tick in 1..=465 {
+        match tick {
+            121 if std::env::var_os("C141B_WATER_OFF").is_none() => {
+                core.water_at(Some([0., 0.9, 0.])).unwrap()
+            }
+            241 => core.water_at(None).unwrap(),
+            286 if std::env::var_os("C141B_BELLOWS_OFF").is_none() => core
+                .blow_at(Some([-0.45, 0.02, 0.]), [0., 0., -1.])
+                .unwrap(),
+            _ => {}
+        }
+        if images {
+            core.frame(None, true, false, None);
+            if [120, 240, 285, 330, 465].contains(&tick) {
+                for (name, field) in [("scalars", &core.scalars), ("velocity", &core.velocity)] {
+                    let copy = field.copy_to_buffer(&core.device, &core.queue, 8);
+                    std::fs::write(
+                        dir.join(format!("native-{name}-{tick}.bin")),
+                        copy.unpad(&read(&core, &copy.buffer)),
+                    )
+                    .unwrap();
+                }
+                std::fs::write(
+                    dir.join(format!("native-{tick}.rgba")),
+                    read(&core, &core.copy_image()),
+                )
+                .unwrap();
+            }
+        } else {
+            core.step();
+        }
+        if tick >= 285 {
+            let b = &core.recipe.brushes[0];
+            let g = &core.grid;
+            let col = |axis: usize, index: usize| {
+                ((b.a[axis] + ((index as f64 + 0.5) / 8. - 1.) * b.b[axis] - g.origin()[axis])
+                    / g.cell_size)
+                    .floor() as usize
+            };
+            let voxel =
+                col(0, cell % 16) + g.dims[0] as usize * g.dims[1] as usize * col(2, cell / 16);
+            let copy = core.scalars.copy_to_buffer(&core.device, &core.queue, 8);
+            let raw = copy.unpad(&read(&core, &copy.buffer));
+            let t = half::f16::from_le_bytes(raw[8 * voxel + 2..8 * voxel + 4].try_into().unwrap())
+                .to_f32();
+            let dry = core.watering.as_ref().map_or(255, |w| w.wet.bed[cell]);
+            recovery.push((tick, dry, t));
+            if [285, 465].contains(&tick) {
+                temperatures.push(t);
+                eprintln!("pas {tick} cellule {cell} voxel {voxel} température {t}");
+            }
+        }
+        if let Some(record) = records.iter().find(|r| r["tick"] == tick) {
+            let expected: Vec<u8> = serde_json::from_value(record["bed"].clone()).unwrap();
+            let bed = core.watering.as_ref().map_or([255; 256], |w| w.wet.bed);
+            witness.push(bed[cell]);
+            if !muted_water && !muted_wind {
+                assert_eq!(bed.as_slice(), expected, "pas {tick}");
+                let heat: Vec<f32> = serde_json::from_value(record["heat"].clone()).unwrap();
+                for (i, expected) in heat.into_iter().enumerate() {
+                    let actual = core
+                        .watering
+                        .as_ref()
+                        .map_or(1., |w| w.wet.heat_at(i, tick as f64 / 60.) as f32);
+                    assert_eq!(actual, expected, "charbon {i} au pas {tick}");
+                }
+            }
+        }
+    }
+    if images && std::env::var_os("C141B_SUBSTITUTE_GAS").is_some() {
+        for (name, field) in [("scalars", &core.scalars), ("velocity", &core.velocity)] {
+            field.upload(
+                &core.queue,
+                &std::fs::read(dir.join(format!("tsl-{name}-465.bin"))).unwrap(),
+                8,
+            );
+        }
+        core.frame(None, false, false, None);
+        std::fs::write(
+            dir.join("native-tsl-gas-465.rgba"),
+            read(&core, &core.copy_image()),
+        )
+        .unwrap();
+    }
+    if images {
+        std::fs::write(
+            dir.join("native-recovery.json"),
+            serde_json::to_string(&recovery).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("native-temperature.json"),
+            serde_json::to_string(&temperatures).unwrap(),
+        )
+        .unwrap();
+    }
+    eprintln!("cellule {cell} sécheresse {witness:?} températures {temperatures:?}");
+    assert_eq!(witness[3], 0, "transition mouillée");
+    assert_eq!(witness.last(), Some(&255), "retour au sec");
+    assert!(temperatures[1] > temperatures[0], "{temperatures:?}");
+    core.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .unwrap();
 }

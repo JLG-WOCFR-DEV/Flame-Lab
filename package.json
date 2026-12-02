@@ -22,6 +22,8 @@
     "review:core:judgment:sheet": "node scripts/refonte/judgment-sheet.mjs",
     "review:core:judgment:check": "node scripts/refonte/test-judgment.mjs",
     "test:core": "npm run core:check",
+    "c141b:bellows": "node scripts/refonte/c141b-bellows.mjs",
+    "c141b:images": "node scripts/refonte/c141b-images.mjs",
     "c141b:bar": "node scripts/refonte/c141b-bar.mjs --check",
     "c133": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c133-scene-corpus.mjs",
     "c138": "node scripts/refonte/c138-run.mjs",

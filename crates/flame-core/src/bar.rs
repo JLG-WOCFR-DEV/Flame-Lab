@@ -13,11 +13,11 @@ pub fn step(
         let laplacian = temperature[i.saturating_sub(1)] + temperature[(i + 1).min(SECTIONS - 1)]
             - 2.0 * middle;
         let previous = middle + (16.0 * dt).min(0.48) * laplacian;
-        cool_cell(previous, targets[i], wet[i], dt, 16.)
+        half::f16::from_f32(integrate_cell(previous, targets[i], wet[i], dt, 16.)).to_f32()
     })
 }
 
-pub(crate) fn cool_cell(
+pub(crate) fn integrate_cell(
     previous: f32,
     dry_target: f32,
     wet: f32,
@@ -32,8 +32,17 @@ pub(crate) fn cool_cell(
     };
     let dry_gain = -(-dt / seconds).exp_m1();
     let water_gain = -(-dt / 0.35).exp_m1();
-    half::f16::from_f32(previous + (target - previous) * (dry_gain + wet * (water_gain - dry_gain)))
-        .to_f32()
+    previous + (target - previous) * (dry_gain + wet * (water_gain - dry_gain))
+}
+
+#[cfg(test)]
+pub(crate) fn publish_paddle(value: f32) -> f32 {
+    let rounded = half::f16::from_f32(value);
+    if rounded.to_f32() > value {
+        half::f16::from_bits(rounded.to_bits() - 1).to_f32()
+    } else {
+        rounded.to_f32()
+    }
 }
 
 #[cfg(test)]
@@ -56,6 +65,19 @@ mod tests {
         // TS movingCoverage([0.315, 1.125, -0.315], 0.09, false).
         assert_eq!(reduced[7983], 0.);
         assert!((level.solid[7983] - 0.2).abs() < 1e-6);
+    }
+    #[test]
+    fn publication_palette_fp16() {
+        // First texel of C44 step 331: previous TSL red, sampled dry goal, TSL output red.
+        let previous = half::f16::from_bits(0x3ae7).to_f32();
+        let target = f32::from_bits(0x3f0ebe1b);
+        let value = integrate_cell(previous, target, 0., 1. / 60., 5.);
+        let actual = if std::env::var_os("C141B_NO_PUBLICATION").is_some() {
+            value
+        } else {
+            publish_paddle(value)
+        };
+        assert_eq!(actual, half::f16::from_bits(0x3ae4).to_f32());
     }
     #[test]
     fn asymmetric_heat() {

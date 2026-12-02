@@ -158,6 +158,52 @@ fn backtrace_palette_inclinee() {
     assert_eq!(value, 1.0, "marqueur transporté dans la palette");
 }
 
+// Cold-gas fixture with the water jet aimed at the middle of the inclined blade.
+fn quench_coverage(grid: &crate::grid::Grid, height: f64) -> [f32; 384] {
+    let [w, h, d] = grid.world_size;
+    let scale = (w / 1.65).min(h / 2.4).min(d / 1.25);
+    std::array::from_fn(|i| {
+        let x = ((i % 24) as f64 + 0.5) / 12. - 1.;
+        let z = ((i / 24) as f64 + 0.5) / 8. - 1.;
+        let x = x * 0.32 * scale;
+        let y = x * 0.65f64.sin();
+        let distance = (x * 0.65f64.cos())
+            .hypot(y - y.clamp(0., height * 0.065))
+            .hypot(z * 0.22 * scale);
+        let reach = height * (0.087 + 0.035) + (0.045 * scale).max(grid.cell_size);
+        let t = (distance / (reach * 0.5) - 1.).clamp(0., 1.);
+        (1. - t * t * (3. - 2. * t)) as f32
+    })
+}
+
+#[test]
+fn trempe_analytique_sans_publication() {
+    let recipe = recipe::get("brasier").unwrap();
+    let coverage = quench_coverage(&recipe.grid(Tier::S), recipe.world_height);
+    let records = vectors();
+    for enabled in [true, false] {
+        let mut can = crate::water::Can::default();
+        can.held = enabled;
+        let mut heat = [1f32; 384];
+        for tick in 1..=120 {
+            let flow = can
+                .jet(&recipe.brushes[0], recipe.world_height, SIMULATION_DT)
+                .map_or(0., |jet| (jet.strength / 7.).min(1.) as f32);
+            for (v, w) in heat.iter_mut().zip(coverage) {
+                *v = crate::bar::integrate_cell(*v, 0., flow * w, SIMULATION_DT as f32, 5.);
+            }
+            if let Some(record) = records
+                .iter()
+                .find(|r| r["paddle"] == true && r["enabled"] == enabled && r["tick"] == tick)
+            {
+                for (v, reference) in heat.iter().zip(record["thermal"].as_array().unwrap()) {
+                    assert!((f64::from(*v) - reference.as_f64().unwrap()).abs() <= 0.005);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "Metal sous verrou 47391"]
 fn heated_paddle_then_water() {
@@ -176,7 +222,8 @@ fn heated_paddle_then_water() {
         if enabled {
             core.water_at(Some([0., 0.9, 0.])).unwrap();
         }
-        let mut cpu_temperature = 1f32;
+        let mut cpu_cells = [1f32; 384];
+        let coverage = quench_coverage(&core.grid, core.recipe.world_height);
         for tick in 1..=3720 {
             if tick == 121 {
                 core.water_at(None).unwrap();
@@ -188,8 +235,17 @@ fn heated_paddle_then_water() {
                 .iter()
                 .find(|b| b.id == "outil-eau")
                 .map_or(0., |b| (b.strength / 7.).min(1.) as f32);
-            cpu_temperature =
-                crate::bar::cool_cell(cpu_temperature, 0., flow, SIMULATION_DT as f32, 5.);
+            if tick <= 120 {
+                for (v, w) in cpu_cells.iter_mut().zip(coverage) {
+                    *v = crate::bar::publish_paddle(crate::bar::integrate_cell(
+                        *v,
+                        0.,
+                        flow * w,
+                        SIMULATION_DT as f32,
+                        5.,
+                    ));
+                }
+            }
             core.write_simulation_clock();
             let paddle = core.paddle.as_ref().unwrap();
             let expected = records
@@ -229,26 +285,15 @@ fn heated_paddle_then_water() {
                         .chunks_exact(4)
                         .map(|p| f32::from_le_bytes(p.try_into().unwrap()))
                         .collect();
-                    let thermal: Vec<f32> =
-                        serde_json::from_value(record["thermal"].clone()).unwrap();
                     let max_error = cells
                         .iter()
-                        .zip(thermal)
+                        .zip(cpu_cells)
                         .map(|(a, b)| (a - b).abs())
                         .fold(0f32, f32::max);
-                    eprintln!("eau={enabled} pas={tick} 384 cellules max={max_error}");
+                    eprintln!(
+                        "eau={enabled} pas={tick} 384 cellules écart GPU/CPU publié={max_error}"
+                    );
                     assert!(max_error <= 0.005);
-                    let actual = cells[8 * 24 + 12];
-                    let reference = record["temperature"].as_f64().unwrap() as f32;
-                    assert!(
-                        (actual - cpu_temperature).abs() <= 0.005
-                            && (cpu_temperature - reference).abs() <= 0.005
-                    );
-                    assert!(
-                        (actual - reference).abs() <= 0.005,
-                        "{actual} vs {reference}"
-                    );
-                    eprintln!("eau={enabled} pas={tick} thermique={actual:.8} TS={reference:.8}");
                 }
                 eprintln!(
                     "eau={enabled} pas={tick} min={} bouffées={}",

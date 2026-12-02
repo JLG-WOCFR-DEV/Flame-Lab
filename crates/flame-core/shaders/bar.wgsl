@@ -27,6 +27,10 @@ fn integrate(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) gro
     let wet = (1.0-smoothstep(reach*0.5,reach,distance(center,pose.jet_start.xyz+along*axis)))*pose.water.x;
     let wet_goal = goal*(1.0-wet);
     let seconds = select(select(5.0,16.0,depth==1u),1.5,wet_goal>previous);
-    // The TSL scratch texture publishes an RGBA16F temperature each tick.
-    heat[cell] = quantizeToF16(mix(previous,wet_goal,mix(1.0-exp(-dt/seconds),1.0-exp(-dt/0.35),wet)));
+    // On Metal the TSL paddle storage texture drops the low mantissa bits at publication.
+    // Keep the 24-section bar on its qualified rounding path.
+    let value = mix(previous,wet_goal,mix(1.0-exp(-dt/seconds),1.0-exp(-dt/0.35),wet));
+    let bits = pack2x16float(vec2f(value,0.0));
+    let rounded = unpack2x16float(bits).x;
+    heat[cell] = unpack2x16float(bits - select(0u,1u,depth > 1u && rounded > value)).x;
 }

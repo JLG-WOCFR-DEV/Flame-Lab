@@ -2,7 +2,7 @@
 members = ["crates/flame-core", "crates/flame-bench", "crates/flame-wasm"]
 resolver = "3"
 # Shells natifs hors espace de travail : egui (C39) épingle wgpu 30.0.0 ; le shell GPUI (C39, C131)
-# suit le wgpu 30.0.1 du cœur mais épingle le rev GPUI et une toolchain nightly.
+# suit la version de wgpu du cœur mais épingle le rev GPUI et une toolchain nightly.
 exclude = ["crates/flame-shell-egui", "crates/flame-shell-gpui"]
 
 [workspace.package]

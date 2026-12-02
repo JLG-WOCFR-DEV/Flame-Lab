@@ -15,8 +15,8 @@ la scène factice de C39. Tous les effets sont visuels. Mesures et limites :
   à 0,1 s, dette abandonnée au-delà de 0,25 s.
 - Contrôles : glisser (orbite), molette (zoom), Espace (pause), R
   (réinitialiser), H (caméra d'origine), S/M/L (grille, M par défaut).
-- wgpu aligné sur le cœur (`=30.0.1`) : un seul crate `wgpu` dans l'arbre macOS
-  (`cargo tree -i wgpu@30.0.1`). La dépendance vers `flame-shell-egui` est retirée.
+- Le shell et le cœur partagent `wgpu =30.0.2` sur macOS. Le verrou conserve
+  aussi la révision Git de wgpu utilisée par Zed sur d’autres cibles.
 
 ## Construire
 

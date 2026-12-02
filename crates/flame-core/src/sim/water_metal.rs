@@ -407,11 +407,15 @@ fn paddle_water_bellows() {
     let images = std::env::var_os("C141B_IMAGES").is_some();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../artifacts/refonte/C141b")
-        .join(if std::env::var_os("C141B_STEP5").is_some() {
-            "step5"
-        } else {
-            "step4"
-        });
+        .join(
+            if std::env::var("C141B_IMAGE_DIR").as_deref() == Ok("step6") {
+                "step6"
+            } else if std::env::var_os("C141B_STEP5").is_some() {
+                "step5"
+            } else {
+                "step4"
+            },
+        );
     let step5 = images && std::env::var_os("C141B_STEP5").is_some();
     let perturb = step5 && std::env::var_os("C141B_ULP").is_some();
     let dir = if perturb {
@@ -422,7 +426,10 @@ fn paddle_water_bellows() {
         dir
     };
     if images {
-        let r = recipe::native("brasier").unwrap();
+        let mut r = recipe::native("brasier").unwrap();
+        if let Ok(scale) = std::env::var("C141B_RENDER_SCALE") {
+            r.render["renderScale"] = serde_json::json!(scale.parse::<f64>().unwrap());
+        }
         let polar = std::f64::consts::PI * 0.495;
         let camera = serde_json::json!({"position":[0.,1.8+10.08*polar.cos(),10.08*polar.sin()],"target":[0.,1.8,0.],"fov":40});
         let doc = serde_json::json!({"version":1,"preset":"brasier","tier":"S","camera":camera,"flow":{},"combustion":{},"render":r.render});
@@ -449,6 +456,12 @@ fn paddle_water_bellows() {
         core.set_camera_pose(serde_json::from_value(camera).unwrap())
             .unwrap();
         core.set_framing_offset(0.);
+        if let Ok(scale) = std::env::var("C141B_RENDER_SCALE") {
+            assert_eq!(
+                core.render.params().render_scale,
+                scale.parse::<f64>().unwrap()
+            );
+        }
         std::fs::write(
             dir.join("camera.json"),
             serde_json::to_string(&core.get_camera_pose()).unwrap(),

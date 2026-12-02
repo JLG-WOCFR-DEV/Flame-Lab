@@ -3,14 +3,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
-import { benchUrl, HIDE_UI, VIEWPORT, RECIPES } from '../recipes/config.mjs';
+import { benchUrl, HIDE_UI, VIEWPORT, RECIPES, QUALITY } from '../recipes/config.mjs';
 import { installClock } from '../recipes/clock.mjs';
 import { PNG, indicators } from '../recipes/analysis.mjs';
 import { PARITY_FRAME_KEYS, parityReference } from '../recipes/parity.mjs';
 
 const port = Number(process.argv[2]);
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535);
-const step = process.argv.includes('--step5') ? 'step5' : 'step4';
+const lockedPose = process.argv.includes('--step5') || process.argv.includes('--step6');
+const step = process.argv.includes('--step6') ? 'step6' : lockedPose ? 'step5' : 'step4';
 const root = `artifacts/refonte/C141b/${step}/`;
 const probePasses = process.argv.includes('--passes');
 const probeTick = process.argv.includes('--wet') ? 240 : 121;
@@ -21,7 +22,7 @@ mkdirSync(dir, { recursive: true });
 let release, browser;
 while (!release) {
   try {
-    release = await acquireCampaignLock('C141b4 Brasier');
+    release = await acquireCampaignLock('C141b Brasier ' + step);
   } catch (e) {
     if (!e.message.startsWith('Campagne GPU déjà active')) throw e;
     await new Promise((r) => setTimeout(r, 2000));
@@ -42,7 +43,13 @@ try {
       ],
       {
         stdio: 'inherit',
-        env: { ...process.env, ...(step === 'step5' ? { C141B_STEP5: '1' } : {}), C141B_IMAGES: '1', FLAME_GPU_LOCK_HELD: '1' },
+        env: {
+          ...process.env,
+          ...(lockedPose ? { C141B_STEP5: '1', C141B_IMAGE_DIR: step } : {}),
+          ...(step === 'step6' ? { C141B_RENDER_SCALE: String(QUALITY.renderScale) } : {}),
+          C141B_IMAGES: '1',
+          FLAME_GPU_LOCK_HELD: '1',
+        },
       },
     );
   browser = await chromium.launch({
@@ -75,19 +82,19 @@ try {
       angle: 0.65,
       targetAngle: 0.65,
     });
-  }, step === 'step5');
+  }, lockedPose);
+  if (step === 'step6') {
+    const scale = await page.evaluate(() => window.__FLAME_CORE__.volume.params.renderScale);
+    assert.equal(scale, QUALITY.renderScale);
+  }
+  if (hidePaddle) await page.evaluate(() => { window.__FLAME_CORE__.paddle.mesh.visible = false; });
   const camera = JSON.parse(readFileSync(root + 'camera.json'));
   await page.evaluate(installClock, { camera, stepsPerFrame: 1 });
-  if (step === 'step5') {
+  if (lockedPose) {
     const pose = await page.evaluate(() => window.__FLAME_CORE__.paddle.pose);
     assert.deepEqual(pose.center, [0.01, 0.9, 0]);
     writeFileSync(dir + 'initial-pose.json', JSON.stringify(pose));
   }
-  if (hidePaddle)
-    await page.evaluate(() => {
-      window.__FLAME_CORE__.paddle.mesh.visible = false;
-      window.__FLAME_CORE__.renderFrame();
-    });
   const observed = await page.evaluate(() =>
     window.__FLAME_CORE__.getCameraPose(),
   );
@@ -153,13 +160,13 @@ try {
       }
     } else if (tick)
       await page.evaluate((t) => window.__RECIPES__.advance(t / 60), tick);
-    if (step === 'step5' && !probePasses) {
+    if (lockedPose && !probePasses) {
       const frame = await page.evaluate(() => window.__FLAME_CORE__.volume.u.frame.value);
       writeFileSync(dir + `jitter-${tick}.json`, JSON.stringify(frame));
     }
     if (tick) {
       let fields = ['scalars', 'velocity'];
-      if (step === 'step5') fields.push(probePasses ? 'pressure' : 'metal');
+      if (lockedPose) fields.push(probePasses ? 'pressure' : 'metal');
       if (probePasses && tick === probeTick) fields = ['curl','scalB','scalC','scalars','velB','rhs','pressure','velocity'];
       for (const name of fields) {
         const data = await page.evaluate(async (name) => {
@@ -283,6 +290,12 @@ try {
       assert.deepEqual(beds[i], records.find((r) => r.tick === tick).bed);
     assert.ok(temperatures[1] > temperatures[0]);
     assert.ok(swapped.length);
+    if (step === 'step6' && !hidePaddle) {
+      for (const row of rows.filter(({ tick }) => tick === 240 || tick === 285)) {
+        assert.deepEqual(row.outside, [], 'Composition du volume pendant l’arrosage au pas ' + row.tick);
+        assert.equal(row.actual.blueArea, row.reference.blueArea);
+      }
+    }
     assert.ok(rows.every((r) => !r.outside.length));
   }
 } finally {

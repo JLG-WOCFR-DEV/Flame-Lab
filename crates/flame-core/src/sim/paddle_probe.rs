@@ -87,8 +87,11 @@ pub(super) fn shared_render(core: &mut Core, dir: &Path, tick: u32) {
             8,
         );
     }
-    core.queue
-        .write_buffer(heat, 0, bytemuck::cast_slice(&temperatures));
+    core.queue.write_buffer(
+        &core.paddle.as_ref().unwrap().heat,
+        0,
+        bytemuck::cast_slice(&temperatures),
+    );
     core.render_count -= 1;
     core.frame(None, false, false, None);
     std::fs::write(
@@ -96,6 +99,19 @@ pub(super) fn shared_render(core: &mut Core, dir: &Path, tick: u32) {
         read(core, &core.copy_image()),
     )
     .unwrap();
+    if tick == 465 && std::env::var_os("C141B_HDR").is_some() {
+        let scene = &core.scene.as_ref().unwrap().pass;
+        let color = crate::field::Field {
+            texture: scene.color_texture().clone(),
+            view: scene.color_view().clone(),
+        };
+        let copy = color.copy_to_buffer(&core.device, &core.queue, 8);
+        std::fs::write(
+            dir.join("native-shared-scene.bin"),
+            copy.unpad(&read(core, &copy.buffer)),
+        )
+        .unwrap();
+    }
     let water = core.watering.take();
     core.render_count -= 1;
     core.frame(None, false, false, None);
@@ -111,6 +127,15 @@ pub(super) fn shared_render(core: &mut Core, dir: &Path, tick: u32) {
             &std::fs::read(dir.join(format!("native-{name}-{tick}.bin"))).unwrap(),
             8,
         );
+    }
+    if tick == 465 && std::env::var_os("C141B_HDR").is_some() {
+        core.render_count -= 1;
+        core.frame(None, false, false, None);
+        std::fs::write(
+            dir.join("native-tsl-metal-465.rgba"),
+            read(core, &core.copy_image()),
+        )
+        .unwrap();
     }
     core.queue
         .write_buffer(&core.paddle.as_ref().unwrap().heat, 0, &previous);

@@ -40,9 +40,10 @@ fn paddle_div_side(q:vec3i,axis:u32,dir:i32)->f32 {
  textureStore(out_s,q,vec4f(select(rhs,0.0,textureLoad(solid,q,0).r>=0.999),0,0,0));
 }
 fn projected_velocity(q:vec3i)->vec3f {
- var g=vec3f(0);
- for(var axis=0u;axis<3u;axis++){g[axis]=(pressure_side(q,axis,1)-pressure_side(q,axis,-1))/(2.0*u.clock.z);}
- var v=textureLoad(a,q,0).xyz-g;if q.y==0 {v.y=max(v.y,0.0);}
+ var delta=vec3f(0);
+ for(var axis=0u;axis<3u;axis++){delta[axis]=pressure_side(q,axis,1)-pressure_side(q,axis,-1);}
+ let inverse_spacing=1.0/(2.0*u.clock.z);
+ var v=fma(-delta,vec3f(inverse_spacing),textureLoad(a,q,0).xyz);if q.y==0 {v.y=max(v.y,0.0);}
  if u.boundary.z>0.5 {
    for(var axis=0u;axis<3u;axis++){
      if select(u.boundary.y,u.boundary.x,axis==1u)<0.5 {

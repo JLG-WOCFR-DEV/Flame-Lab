@@ -791,3 +791,37 @@ fn paddle_water_bellows() {
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn paddle_projection_fp16_at_tick_331() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut core = core();
+    core.place_paddle(PaddleShape::Paddle, [0., 0.9, 0.], 0.65)
+        .unwrap();
+    core.write_simulation_clock();
+    let cell = 15923;
+    let mut p = vec![0f32; core.grid.cell_count];
+    p[cell + 1] = 0.008207529783248901;
+    p[cell - 1] = 0.009635751135647297;
+    core.pressure[0]
+        .a
+        .upload(&core.queue, bytemuck::cast_slice(&p), 4);
+    let mut v = vec![[0u16; 4]; core.grid.cell_count];
+    v[cell][0] = half::f16::from_f32(0.37841796875).to_bits();
+    core.owned[0].upload(&core.queue, bytemuck::cast_slice(&v), 8);
+    let mut encoder = core.device.create_command_encoder(&Default::default());
+    core.dispatch(
+        &mut encoder,
+        &core.paddle.as_ref().unwrap().wall[2..3],
+        "projection",
+        None,
+    );
+    core.queue.submit([encoder.finish()]);
+    let copy = core.velocity.copy_to_buffer(&core.device, &core.queue, 8);
+    let bytes = copy.unpad(&read(&core, &copy.buffer));
+    assert_eq!(
+        u16::from_le_bytes(bytes[cell * 8..cell * 8 + 2].try_into().unwrap()),
+        0x364e
+    );
+}

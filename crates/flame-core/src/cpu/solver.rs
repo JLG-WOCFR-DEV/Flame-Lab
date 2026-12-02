@@ -610,7 +610,15 @@ impl Solver {
                     }
                 };
                 let mut v = std::array::from_fn::<_, 3, _>(|a| {
-                    vel_b[i][a] - (side(a, 1) - side(a, -1)) / (2.0 * h)
+                    let difference = side(a, 1) - side(a, -1);
+                    if paddle_forces {
+                        let inverse_spacing = 1.0 / (2.0 * h as f32);
+                        f64::from(
+                            (-(difference as f32)).mul_add(inverse_spacing, vel_b[i][a] as f32),
+                        )
+                    } else {
+                        vel_b[i][a] - difference / (2.0 * h)
+                    }
                 });
                 if c[1] == 0 {
                     v[1] = v[1].max(0.0);
@@ -628,6 +636,14 @@ impl Solver {
                     }
                 }
                 v = mul(v, 1.0 - f64::from(pressure.solid[i]));
+                if paddle_forces {
+                    for component in &mut v {
+                        let rounded = half::f16::from_f64(*component);
+                        let bits =
+                            rounded.to_bits() - u16::from(rounded.to_f64().abs() > component.abs());
+                        *component = half::f16::from_bits(bits).to_f64();
+                    }
+                }
                 half_store([v[0], v[1], v[2], vel_b[i][3]])
             })
             .collect();

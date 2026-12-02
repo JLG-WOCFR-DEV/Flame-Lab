@@ -1,4 +1,4 @@
-//! CPU mirror of the Canvas ember emitter. Float32 rounding occurs at pool writes.
+//! Native CPU mirror of the Basic Canvas particle simulation.
 #[derive(Clone, Copy, Default)]
 pub struct Ember {
     pub position: [f32; 3],
@@ -8,10 +8,7 @@ pub struct Ember {
 }
 
 pub fn spawn_ember(seed: &mut u32, a: [f64; 3], end: [f64; 3], radius: f64, height: f64) -> Ember {
-    let mut random = || {
-        *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        f64::from(*seed) / 4294967296.
-    };
+    let mut random = || random(seed);
     let u = random();
     let center = |i: usize| a[i] + (end[i] - a[i]) * u;
     Ember {
@@ -28,6 +25,14 @@ pub fn spawn_ember(seed: &mut u32, a: [f64; 3], end: [f64; 3], radius: f64, heig
         age: 0.,
         lifetime: (0.9 + random() * 1.5) as f32,
     }
+}
+
+mod state;
+pub use state::*;
+
+fn random(seed: &mut u32) -> f64 {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    f64::from(*seed) / 4294967296.0
 }
 
 #[cfg(test)]

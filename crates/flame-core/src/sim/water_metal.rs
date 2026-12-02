@@ -30,6 +30,37 @@ fn read(core: &Core, b: &wgpu::Buffer) -> Vec<u8> {
 }
 #[test]
 #[ignore = "Metal sous verrou 47391"]
+fn temperature_minifiee_de_la_lame() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut core = core();
+    core.scene =
+        Some(crate::scene::CoreScene::new(&core.device, &core.queue, "brasier", [96, 64]).unwrap());
+    core.bind_scene().unwrap();
+    core.resize(96, 64).unwrap();
+    core.place_paddle(PaddleShape::Paddle, [0., 0.9, 0.], 0.65)
+        .unwrap();
+    let draw = |core: &mut Core, values: &[f32]| {
+        core.queue.write_buffer(
+            &core.paddle.as_ref().unwrap().heat,
+            0,
+            bytemuck::cast_slice(values),
+        );
+        core.frame(None, false, true, None);
+        read(core, &core.copy_image())
+    };
+    let cold = draw(&mut core, &[0.; 384]);
+    let average = draw(&mut core, &[0.5; 384]);
+    let checker = std::array::from_fn::<_, 384, _>(|i| ((i / 24 + i % 24) % 2) as f32);
+    let filtered = draw(&mut core, &checker);
+    assert!(cold != average);
+    assert!(
+        filtered == average,
+        "Le damier thermique sous-pixel doit donner sa moyenne"
+    );
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
 fn vapeur_dans_la_couleur_du_decor() {
     let _lock = context::campaign_lock().unwrap();
     let mut core = core();

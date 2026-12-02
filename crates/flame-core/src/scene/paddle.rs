@@ -1,8 +1,12 @@
+#[path = "paddle_heat.rs"]
+mod paddle_heat;
 use super::pass::{SCENE_SHADER, ScenePass, Vertex, scene_pipeline};
 use crate::bar::Paddle;
+use paddle_heat::HeatTexture;
 use wgpu::util::DeviceExt;
 
 pub(crate) struct PaddleDraw {
+    heat: HeatTexture,
     field: bool,
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
@@ -93,12 +97,22 @@ impl PaddleDraw {
             count: None,
         };
         use wgpu::{BufferBindingType as B, ShaderStages as S};
+        let heat = HeatTexture::new(device, &paddle.heat);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("palette thermique"),
             entries: &[
                 entry(0, S::FRAGMENT, B::Uniform),
                 entry(1, S::VERTEX, B::Uniform),
-                entry(2, S::FRAGMENT, B::Storage { read_only: true }),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: S::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let materials =
@@ -117,7 +131,7 @@ impl PaddleDraw {
                     &[
                         (0, crate::pipeline::buf(&m)),
                         (1, crate::pipeline::buf(&paddle.uniform)),
-                        (2, crate::pipeline::buf(&paddle.heat)),
+                        (2, wgpu::BindingResource::TextureView(&heat.view)),
                     ],
                 )
             });
@@ -154,6 +168,7 @@ impl PaddleDraw {
             Some(wgpu::Face::Back),
         );
         Self {
+            heat,
             field,
             pipeline,
             materials,
@@ -174,6 +189,7 @@ impl PaddleDraw {
             paddle.draw = Some(Self::new(scene, paddle));
         }
         let draw = paddle.draw.as_ref().unwrap();
+        draw.heat.encode(encoder);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("palette chauffée"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

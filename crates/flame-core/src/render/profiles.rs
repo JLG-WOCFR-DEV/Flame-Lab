@@ -269,11 +269,14 @@ impl Core {
                 .unwrap()
                 .extend(self.render_overrides.clone());
             self.render.set_render_params(&self.device, &patch)?;
-            self.render.detail_noise =
-                DetailNoise::for_profile(quality.ceiling, settings.detail_octaves);
-            self.render.reset();
             self.set_pressure_cycles(settings.pressure_cycles)?;
         }
+        let active = profile(next_profile)?;
+        self.render.detail_noise = DetailNoise::for_profile(
+            active,
+            decision.settings.detail_octaves.min(active.detail_octaves),
+        );
+        self.render.reset();
         self.quality = Some(quality);
         Ok(Some(decision))
     }

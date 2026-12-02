@@ -2,16 +2,20 @@
 use crate::{context, field::Field, grid::Tier, recipe, sim::Core};
 use std::{fs, path::Path};
 
-#[test]
-#[ignore = "Metal sous verrou 47391, export C142c"]
-fn images_detaillees_et_contre_temoins() {
-    let _lock = context::campaign_lock().unwrap();
+fn metal_device() -> (wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::METAL,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+    pollster::block_on(context::request_device(&adapter)).unwrap()
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391, export C142c"]
+fn images_detaillees_et_contre_temoins() {
+    let _lock = context::campaign_lock().unwrap();
+    let (device, queue) = metal_device();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C142/stepc");
     let cameras: serde_json::Value = serde_json::from_slice(
         &fs::read(
@@ -94,12 +98,7 @@ fn images_detaillees_et_contre_temoins() {
 fn bruit_deux_octaves_sur_metal() {
     use crate::pipeline::{buf, group, module, sampler};
     let _lock = context::campaign_lock().unwrap();
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::METAL,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+    let (device, queue) = metal_device();
     let r = recipe::native("bois").unwrap();
     let grid = r.grid(Tier::S);
     let mut core = Core::with_grid(
@@ -238,5 +237,50 @@ fn bruit_deux_octaves_sur_metal() {
         if time == 0. {
             assert_eq!(worst <= 1.38 / 255., variant == "normal");
         }
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391, octaves appliquées"]
+fn gouverneur_octaves_appliquees() {
+    let _lock = context::campaign_lock().unwrap();
+    let (device, queue) = metal_device();
+    let r = recipe::native("bois").unwrap();
+    let grid = r.grid(Tier::S);
+    let mut core = Core::with_native_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        r,
+        grid,
+    )
+    .unwrap();
+    core.scene =
+        Some(crate::scene::CoreScene::new(&device, &queue, "bois", core.render.size()).unwrap());
+    core.bind_scene().unwrap();
+    core.resize(128, 96).unwrap();
+    for ceiling in ["detailed", "ultra"] {
+        let _ = core.enable_quality_governor(ceiling).unwrap();
+        let mut single = false;
+        let mut fallback = false;
+        for _ in 0..1800 {
+            if let Some(decision) = core.govern(1000. / 30.).unwrap() {
+                single |= decision.settings.detail_octaves == 1
+                    && core.render.detail_noise == super::DetailNoise::OneLatticeOctave;
+                if decision.profile.is_some() {
+                    assert!(core.render.detail_noise != super::DetailNoise::TwoLatticeOctaves);
+                    fallback = true;
+                    break;
+                }
+            }
+        }
+        assert!(single && fallback);
+        for _ in 0..2400 {
+            core.govern(1000. / 60.).unwrap();
+            if core.render.detail_noise == super::DetailNoise::TwoLatticeOctaves {
+                break;
+            }
+        }
+        assert!(core.render.detail_noise == super::DetailNoise::TwoLatticeOctaves);
     }
 }

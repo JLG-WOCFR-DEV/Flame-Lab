@@ -755,7 +755,9 @@ export function useFlameStudio() {
     });
   };
   const selectTool = async (nextTool: ToolId) => {
+    // A manual tool choice takes the controls back from Spectacle and Pyro-VJ alike.
     stopSpectacle();
+    stopPyroVj();
     const keepBlade = nextTool === 'eau' || nextTool === 'souffle' || ((tool === 'eau' || tool === 'souffle') && nextTool === 'none');
     if (paddleActive && !keepBlade && !await changePaddle(false)) return;
     coreRef.current?.setToolInput(null);
@@ -769,6 +771,7 @@ export function useFlameStudio() {
   };
   const toggleGrimoire = async () => {
     stopSpectacle();
+    stopPyroVj();
     if (firstPerson || (paddleActive && !await changePaddle(false))) return;
     coreRef.current?.setToolInput(null);
     const next = !grimoireOpen;

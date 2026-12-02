@@ -243,6 +243,23 @@ try {
         await page.keyboard.press('Escape');
         assert.equal(await button(page).evaluate((node) => node === document.activeElement), true);
         assert.equal(await button(page).getAttribute('aria-expanded'), 'false');
+
+        // Manual takeover: choosing a tool stops Pyro-VJ and its microphone.
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await probe(page);
+        await button(page).click();
+        await page.getByRole('button', { name: 'Micro', exact: true }).click();
+        await page.getByText('Micro actif', { exact: true }).waitFor({ timeout });
+        await pressed(page, true);
+        const key = await page.evaluate(() => document.querySelector('button[aria-keyshortcuts][title*="arroser"]')?.getAttribute('aria-keyshortcuts'));
+        assert.ok(key, 'Raccourci de l’Arrosoir introuvable');
+        await page.locator('canvas').focus();
+        await page.keyboard.press(key);
+        await pressed(page, false);
+        await page.waitForFunction(() => window.__vjStream.getTracks().every((track) => track.readyState === 'ended'), null, { timeout });
+        const handedOver = await page.evaluate(() => window.__vjProbe.tools.length);
+        await page.waitForFunction(() => new Promise((resolve) => setTimeout(() => resolve(true), 500)));
+        assert.equal(await page.evaluate(() => window.__vjProbe.tools.length), handedOver, 'Pyro-VJ commande encore les outils après la sélection manuelle');
       }
       assert.deepEqual(errors, []);
       console.log(`[C134] ${engine}: 66 pas exacts, piste, pause/reprise et restauration OK${engine === 'approx' ? ', silence, refus, annulation et changement de recette au faux micro OK' : ''}.`);

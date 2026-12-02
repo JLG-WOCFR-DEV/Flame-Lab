@@ -57,6 +57,8 @@ impl Boundary {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recipe {
+    #[serde(skip)]
+    pub(crate) native: Option<NativeSimulation>,
     pub id: String,
     pub world_height: f64,
     pub aspect: [f64; 3],
@@ -68,6 +70,88 @@ pub struct Recipe {
     pub brushes: Vec<Brush>,
     pub solids: Vec<Solid>,
 }
+/// Selected only by the native document client. The frozen catalogue never opts in.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NativeSimulation {
+    gust: Option<WindGust>,
+    orientation: Option<WindOrientation>,
+    pub profiles: [[f32; 4]; 8], // edge retreat, radial falloff, fuel gain
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct WindOrientation {
+    pub bearing: f64,
+    pub elevation: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WindGust {
+    frequency: f64,
+    peak: [f64; 3],
+    #[serde(default)]
+    spread: f64,
+    #[serde(default)]
+    variation: f64,
+    #[serde(default)]
+    duration_variation: f64,
+    #[serde(default)]
+    gap_variation: f64,
+}
+
+impl WindGust {
+    fn sample(index: u32, salt: u32) -> f64 {
+        let v = (index ^ salt).wrapping_mul(0x21f0aaad);
+        let v = (v ^ (v >> 15)).wrapping_mul(0x735a2d97);
+        f64::from(v ^ (v >> 15)) / 4294967296.
+    }
+
+    fn at(&self, base: [f64; 3], seconds: f64) -> [f64; 3] {
+        let mut phase = seconds * self.frequency / 60.;
+        let mut index = phase.floor() as u32;
+        if self.duration_variation != 0. || self.gap_variation != 0. {
+            let pair = (phase / 2.).floor() as u32;
+            let mut elapsed = phase - 2. * f64::from(pair);
+            let mut duration =
+                0.5 + (Self::sample(pair, 56911) - 0.5) * self.duration_variation / 100.;
+            let gap = 0.5 + (Self::sample(pair, 39119) - 0.5) * self.gap_variation / 100.;
+            index = pair * 2;
+            if elapsed >= duration + gap {
+                elapsed -= duration + gap;
+                duration = 1. - duration;
+                index += 1;
+            }
+            if elapsed >= duration {
+                return base;
+            }
+            phase = elapsed / duration;
+        }
+        let pulse = (0.5 - 0.5 * (std::f64::consts::TAU * phase).cos()).powi(3);
+        let scale = 1. - self.variation / 100. * Self::sample(index, 17939);
+        let [x, y, z] = self.peak;
+        let mut peak = self.peak;
+        if self.spread != 0. {
+            let horizontal = x.hypot(z);
+            let (ux, uz) = if horizontal > 0. {
+                (-z / horizontal, x / horizontal)
+            } else {
+                (1., 0.)
+            };
+            let cos = 1. - Self::sample(index, 42131) * (1. - self.spread.to_radians().cos());
+            let (az_sin, az_cos) = (Self::sample(index, 87121) * std::f64::consts::TAU).sin_cos();
+            let sin = (1. - cos * cos).max(0.).sqrt();
+            let u = sin * az_cos * horizontal.hypot(y);
+            let v = sin * az_sin;
+            peak = [
+                x * cos + ux * u + y * uz * v,
+                y * cos + (z * ux - x * uz) * v,
+                z * cos + uz * u - y * ux * v,
+            ];
+        }
+        std::array::from_fn(|i| base[i] + peak[i] * scale * pulse)
+    }
+}
+
 #[derive(Deserialize)]
 struct Catalog {
     schema: u32,
@@ -113,6 +197,77 @@ pub fn native(id: &str) -> Result<Recipe, String> {
     Ok(recipe)
 }
 impl Recipe {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn select_native(&mut self, doc: &Value) -> Result<(), String> {
+        let optional = |key: &str| doc.get(key).cloned().unwrap_or(Value::Null);
+        let mut native = NativeSimulation {
+            gust: serde_json::from_value(optional("gust")).map_err(|e| e.to_string())?,
+            orientation: serde_json::from_value(optional("windOrientation"))
+                .map_err(|e| e.to_string())?,
+            ..Default::default()
+        };
+        // C80 profiles exported independently of the frozen recipe catalogue.
+        let profiles: std::collections::BTreeMap<
+            String,
+            std::collections::BTreeMap<String, [f32; 3]>,
+        > = serde_json::from_str(include_str!("../assets/native-fuel-profiles.json"))
+            .map_err(|e| e.to_string())?;
+        if let Some(brushes) = profiles.get(&self.id) {
+            for (i, b) in self.brushes.iter().enumerate() {
+                if let Some(&[edge, falloff, gain]) = brushes.get(&b.id) {
+                    native.profiles[i] = [edge, falloff, gain, 0.];
+                }
+            }
+        }
+        self.native = Some(native);
+        for key in ["oxygenDemand", "sootFormation", "oxygenMix"] {
+            self.combustion[key] = 0.into();
+        }
+        Ok(())
+    }
+    fn base_wind(&self) -> [f64; 3] {
+        std::array::from_fn(|i| self.flow["wind"][i].as_f64().expect("validated wind"))
+    }
+    pub fn wind_at(&self, seconds: f64) -> [f64; 3] {
+        let base = self.base_wind();
+        self.native
+            .as_ref()
+            .and_then(|n| n.gust.as_ref())
+            .map_or(base, |gust| gust.at(base, seconds))
+    }
+    /// The same direction as the studio wind controls: flow, remembered calm angles,
+    /// or the gust peak when a calm scene has no saved angles.
+    pub fn wind_orientation(&self) -> Option<WindOrientation> {
+        let native = self.native.as_ref()?;
+        let mut direction = self.base_wind();
+        if direction == [0.; 3] {
+            if let Some(angles) = native.orientation {
+                return Some(angles);
+            }
+            if let Some(gust) = &native.gust {
+                direction = gust.peak;
+            }
+        }
+        let [x, y, z] = direction;
+        Some(WindOrientation {
+            bearing: (z.atan2(x).to_degrees() + 360.) % 360.,
+            elevation: y.atan2(x.hypot(z)).to_degrees(),
+        })
+    }
+    pub(crate) fn uses_native_reaction(&self) -> bool {
+        self.native.as_ref().is_some_and(|options| {
+            self.oxygen()[0] > 0. || options.profiles.iter().any(|profile| profile[2] != 0.)
+        })
+    }
+    pub(crate) fn has_gust(&self) -> bool {
+        self.native.as_ref().is_some_and(|n| n.gust.is_some())
+    }
+    pub(crate) fn oxygen(&self) -> [f32; 3] {
+        if self.native.is_none() {
+            return [0.; 3];
+        }
+        ["oxygenDemand", "sootFormation", "oxygenMix"].map(|k| number(&self.combustion, k) as f32)
+    }
     pub fn validate(&self) -> Result<(), String> {
         Grid::new(Tier::M, self.world_height, self.aspect)?;
         if self.boundary.top_open > 1 || self.boundary.sides_open > 1 {
@@ -141,6 +296,17 @@ impl Recipe {
         ] {
             for key in keys.split_whitespace() {
                 scalar(object, key)?;
+            }
+        }
+        if self.native.is_some() {
+            for (key, max) in [
+                ("oxygenDemand", 8.),
+                ("sootFormation", 50.),
+                ("oxygenMix", 20.),
+            ] {
+                if !(0. ..=max).contains(&scalar(&self.combustion, key)?) {
+                    return Err(format!("Combustion hors bornes : {key}"));
+                }
             }
         }
         let vector = |object: &Value, key: &str| -> Result<[f64; 3], String> {
@@ -319,7 +485,7 @@ pub(crate) fn uniforms(recipe: &Recipe, grid: &Grid) -> Vec<f32> {
     push([
         f64::from(recipe.boundary.top_open),
         f64::from(recipe.boundary.sides_open),
-        0.0,
+        f64::from(recipe.native.is_some()),
         0.0,
     ]);
     out.extend(crate::cpu::brushes::pack(&recipe.brushes, SIMULATION_DT).expect("recipe brushes"));
@@ -341,13 +507,13 @@ pub(crate) fn stabilizer_uniforms(recipe: &Recipe) -> [f32; 12] {
         f("spongeSide"),
         f("spongeTop"),
         f("spongeCells"),
-        0.0,
-        0.0,
-        0.0,
+        recipe.oxygen()[0],
+        recipe.oxygen()[1],
+        recipe.oxygen()[2],
     ]
 }
 
-/// A CPU-only plan for the frozen renderer. The caller retains the canonical
+/// A validated native scene plan. The caller retains the canonical
 /// SceneDocument, including every field absent from this projection.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
@@ -362,6 +528,7 @@ impl DocumentRecipe {
     pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
         let doc = document.value();
         let mut recipe = native(document.preset())?;
+        recipe.select_native(doc)?;
         recipe.camera = doc["camera"].clone();
         let mut retained = Vec::new();
         for (group, target) in [
@@ -400,6 +567,8 @@ impl DocumentRecipe {
                     | "flow"
                     | "render"
                     | "combustion"
+                    | "gust"
+                    | "windOrientation"
                     | "domainScale"
                     | "domainSteps"
             ) {

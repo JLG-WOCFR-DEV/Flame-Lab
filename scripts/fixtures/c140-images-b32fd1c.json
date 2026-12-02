@@ -1,0 +1,198 @@
+{
+  "commit": "b32fd1cf40b93c68e034f2e600c9ca4c70df9739",
+  "recipes": {
+    "bougie": {
+      "camera": {
+        "fov": 40,
+        "position": [
+          0,
+          0.08703687815569565,
+          0.4479447313517839
+        ],
+        "target": [
+          0,
+          0.08,
+          0
+        ]
+      },
+      "frames": {
+        "30": {
+          "hotArea": 307,
+          "flameTop": 441,
+          "smokeArea": 0,
+          "blueArea": 299,
+          "bluePresent": 1
+        },
+        "120": {
+          "hotArea": 299,
+          "flameTop": 441,
+          "smokeArea": 0,
+          "blueArea": 290,
+          "bluePresent": 1
+        }
+      }
+    },
+    "bois": {
+      "camera": {
+        "fov": 40,
+        "position": [
+          0,
+          0.9791648792515761,
+          5.039378227707569
+        ],
+        "target": [
+          0,
+          0.9,
+          0
+        ]
+      },
+      "frames": {
+        "30": {
+          "hotArea": 1877,
+          "flameTop": 575,
+          "smokeArea": 0,
+          "blueArea": null,
+          "bluePresent": null
+        },
+        "120": {
+          "hotArea": 3908,
+          "flameTop": 539,
+          "smokeArea": 35996,
+          "blueArea": null,
+          "bluePresent": null
+        }
+      }
+    },
+    "torche": {
+      "camera": {
+        "fov": 40,
+        "position": [
+          0,
+          0.5439804884730978,
+          2.7996545709486496
+        ],
+        "target": [
+          0,
+          0.5,
+          0
+        ]
+      },
+      "frames": {
+        "30": {
+          "hotArea": 2883,
+          "flameTop": 526,
+          "smokeArea": 58,
+          "blueArea": 103,
+          "bluePresent": 1
+        },
+        "120": {
+          "hotArea": 3440,
+          "flameTop": 520,
+          "smokeArea": 8955,
+          "blueArea": 40,
+          "bluePresent": 1
+        }
+      }
+    },
+    "brasier": {
+      "camera": {
+        "fov": 40,
+        "position": [
+          0,
+          1.9583297585031523,
+          10.078756455415139
+        ],
+        "target": [
+          0,
+          1.8,
+          0
+        ]
+      },
+      "frames": {
+        "30": {
+          "hotArea": 6951,
+          "flameTop": 613,
+          "smokeArea": 0,
+          "blueArea": 0,
+          "bluePresent": 0
+        },
+        "120": {
+          "hotArea": 9513,
+          "flameTop": 566,
+          "smokeArea": 29616,
+          "blueArea": 0,
+          "bluePresent": 0
+        },
+        "480": {
+          "hotArea": 8957,
+          "flameTop": 565,
+          "smokeArea": 42074,
+          "blueArea": 0,
+          "bluePresent": 0
+        }
+      }
+    },
+    "lance": {
+      "camera": {
+        "fov": 40,
+        "position": [
+          0,
+          1.6319414654192934,
+          8.398963712845948
+        ],
+        "target": [
+          0,
+          1.5,
+          0
+        ]
+      },
+      "frames": {
+        "30": {
+          "hotArea": 5218,
+          "flameTop": 564,
+          "smokeArea": 4002,
+          "blueArea": null,
+          "bluePresent": null
+        },
+        "120": {
+          "hotArea": 5567,
+          "flameTop": 530,
+          "smokeArea": 17778,
+          "blueArea": null,
+          "bluePresent": null
+        }
+      }
+    },
+    "fumee": {
+      "camera": {
+        "fov": 40,
+        "position": [
+          0,
+          1.5231453677246738,
+          7.839032798656218
+        ],
+        "target": [
+          0,
+          1.4,
+          0
+        ]
+      },
+      "frames": {
+        "30": {
+          "hotArea": 1574,
+          "flameTop": 619,
+          "smokeArea": 0,
+          "blueArea": null,
+          "bluePresent": null
+        },
+        "120": {
+          "hotArea": 2757,
+          "flameTop": 602,
+          "smokeArea": 8716,
+          "blueArea": null,
+          "bluePresent": null
+        }
+      }
+    }
+  }
+}

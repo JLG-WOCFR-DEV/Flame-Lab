@@ -96,8 +96,6 @@ fn check_projection(doc: &SceneDocument) {
         }
     }
     for key in [
-        "gust",
-        "windOrientation",
         "selectedTool",
         "paddleEquipped",
         "paddleSettings",

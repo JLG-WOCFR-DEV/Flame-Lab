@@ -1175,3 +1175,6 @@ for (const [label, dims, flags, solid] of [
 }
 
 console.log('core-sim: OK');
+
+// Shared C140 inputs come from the production TS mirrors and are replayed by Rust and WGSL.
+await import('./refonte/c140-vectors.mjs');

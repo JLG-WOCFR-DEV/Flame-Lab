@@ -1,0 +1,110 @@
+{
+  "bougie": {
+    "1": {
+      "scalars": "a1bf7726e08a2c06",
+      "velocity": "a5658d24cf63b0e9"
+    },
+    "4": {
+      "scalars": "01824594f3788912",
+      "velocity": "408573d3e3edc710"
+    },
+    "12": {
+      "scalars": "1f37fe2a75afe8e4",
+      "velocity": "1f5bb0bc418ae4b5"
+    },
+    "30": {
+      "scalars": "c7a0bdd7dcb41c8f",
+      "velocity": "dfd4f07bedd9dd6f"
+    }
+  },
+  "bois": {
+    "1": {
+      "scalars": "a29c200f3f798b0d",
+      "velocity": "7466a294185638a1"
+    },
+    "4": {
+      "scalars": "015505845aaca94b",
+      "velocity": "3c038e2aba888fcc"
+    },
+    "12": {
+      "scalars": "e37ba7806383c891",
+      "velocity": "ce9ef7041cf3eeb8"
+    },
+    "30": {
+      "scalars": "1514ee8f01be2321",
+      "velocity": "7bcc53e87f794608"
+    }
+  },
+  "torche": {
+    "1": {
+      "scalars": "97a576208d21d2d0",
+      "velocity": "e6eaae210000e2dc"
+    },
+    "4": {
+      "scalars": "8d61e3939facb946",
+      "velocity": "be2b6320aff2ad52"
+    },
+    "12": {
+      "scalars": "be05991b9c763a4a",
+      "velocity": "1950979181ac69af"
+    },
+    "30": {
+      "scalars": "01d359a1cc29276f",
+      "velocity": "1b463f07a2eca177"
+    }
+  },
+  "brasier": {
+    "1": {
+      "scalars": "5701f5dc4b57ec57",
+      "velocity": "cc15c6dd079ffc4e"
+    },
+    "4": {
+      "scalars": "f7f582b28cc914fa",
+      "velocity": "e1b538815caa0f4f"
+    },
+    "12": {
+      "scalars": "1c045c6ace355e2f",
+      "velocity": "7a1fce1f9a86e87b"
+    },
+    "30": {
+      "scalars": "ba4d8d7f61c0b14c",
+      "velocity": "22408a6aa3ffaf5b"
+    }
+  },
+  "lance": {
+    "1": {
+      "scalars": "822be77735c6d040",
+      "velocity": "2f12d827e0970e2f"
+    },
+    "4": {
+      "scalars": "f74ff7e2f96a69c0",
+      "velocity": "47ed290c5731694a"
+    },
+    "12": {
+      "scalars": "54ffd8a41e16c81f",
+      "velocity": "f72a8cd76c6f2e46"
+    },
+    "30": {
+      "scalars": "d8c4a83d7a18fabf",
+      "velocity": "c6e2f961e6c5b6d1"
+    }
+  },
+  "fumee": {
+    "1": {
+      "scalars": "46cb3c7fb7be97ac",
+      "velocity": "b3c15115656426df"
+    },
+    "4": {
+      "scalars": "7d664d7bfb53822a",
+      "velocity": "3c881ce4439fefa0"
+    },
+    "12": {
+      "scalars": "46b21974fec76907",
+      "velocity": "d4b49e0c51cb46c3"
+    },
+    "30": {
+      "scalars": "835fc665244494b4",
+      "velocity": "99aace0845035396"
+    }
+  }
+}

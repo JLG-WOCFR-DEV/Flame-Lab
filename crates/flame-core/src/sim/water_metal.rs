@@ -802,13 +802,13 @@ fn paddle_projection_fp16_at_tick_331() {
     core.write_simulation_clock();
     let cell = 15923;
     let mut p = vec![0f32; core.grid.cell_count];
-    p[cell + 1] = 0.008207529783248901;
-    p[cell - 1] = 0.009635751135647297;
+    p[cell + 1] = f32::from_bits(0x3c06_78e0);
+    p[cell - 1] = f32::from_bits(0x3c1d_df45);
     core.pressure[0]
         .a
         .upload(&core.queue, bytemuck::cast_slice(&p), 4);
     let mut v = vec![[0u16; 4]; core.grid.cell_count];
-    v[cell][0] = half::f16::from_f32(0.37841796875).to_bits();
+    v[cell][0] = 0x360e;
     core.owned[0].upload(&core.queue, bytemuck::cast_slice(&v), 8);
     let mut encoder = core.device.create_command_encoder(&Default::default());
     core.dispatch(

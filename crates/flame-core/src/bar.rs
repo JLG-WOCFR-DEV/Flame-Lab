@@ -233,11 +233,17 @@ impl Pose {
         }
     }
     /// Signed distance to the inclined blade, from a point relative to its centre.
-    fn relative_distance(&self, relative: [f32; 3]) -> f32 {
+    fn relative_distance(&self, relative: [f32; 3], coarse_face: bool) -> f32 {
         let [x, y, z] = relative;
         let (s, c) = self.angle.sin_cos();
         let (s, c) = (s as f32, c as f32);
-        let local = [s.mul_add(y, c * x), c.mul_add(y, -s * x), z];
+        // The TSL face stencil contracts the cosine product on Metal. RK2 contracts sine.
+        let local_x = if coarse_face {
+            c.mul_add(x, s * y)
+        } else {
+            s.mul_add(y, c * x)
+        };
+        let local = [local_x, c.mul_add(y, -s * x), z];
         let q: [f32; 3] = std::array::from_fn(|i| local[i].abs() - self.half[i] as f32);
         // Metal evaluates length as squared length times its rounded reciprocal square root.
         let squared = q.iter().map(|v| v.max(0.).powi(2)).sum::<f32>();
@@ -250,11 +256,16 @@ impl Pose {
     }
     /// Signed distance to the inclined blade, used by the CPU mirror of the RK2 departure.
     pub(crate) fn blade_distance(&self, point: [f32; 3]) -> f32 {
-        self.relative_distance(std::array::from_fn(|i| point[i] - self.center[i] as f32))
+        self.relative_distance(
+            std::array::from_fn(|i| point[i] - self.center[i] as f32),
+            false,
+        )
     }
     /// TSL MovingObstacleNodes.coverage evaluates the oriented box at the coarse cell centre.
     fn coarse_coverage(&self, relative: [f32; 3], spacing: f32) -> f32 {
-        (-self.relative_distance(relative)).mul_add(spacing.recip(), 0.5).clamp(0., 1.)
+        (-self.relative_distance(relative, true))
+            .mul_add(spacing.recip(), 0.5)
+            .clamp(0., 1.)
     }
     pub(crate) fn cover_coarse(&self, grid: &Grid, index: usize, level: &mut crate::cpu::Level) {
         let spacing = grid.cell_size as f32 * (1u32 << index) as f32;

@@ -836,3 +836,30 @@ fn paddle_projection_fp16_at_tick_331() {
         0x364e
     );
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn paddle_coarse_jacobi_tick_331() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut core = core();
+    core.place_paddle(PaddleShape::Paddle, [0., 0.9, 0.], 0.65)
+        .unwrap();
+    let level = &core.pressure[1];
+    let mut rhs = vec![0f32; core.grid.cell_count / 8];
+    rhs[7984] = f32::from_bits(0x3c70048b);
+    level.rhs.upload(&core.queue, bytemuck::cast_slice(&rhs), 4);
+    let mut encoder = core.device.create_command_encoder(&Default::default());
+    core.dispatch(
+        &mut encoder,
+        &core.simulation[10..11],
+        "coarse Jacobi",
+        None,
+    );
+    core.queue.submit([encoder.finish()]);
+    let copy = level.b.copy_to_buffer(&core.device, &core.queue, 4);
+    let bytes = copy.unpad(&read(&core, &copy.buffer));
+    assert_eq!(
+        u32::from_le_bytes(bytes[7984 * 4..7985 * 4].try_into().unwrap()),
+        0xb79470e4
+    );
+}

@@ -11,6 +11,7 @@ pub(crate) struct WaterFrame<'a> {
     pub drops: &'a [crate::bar::runoff::Drop],
 }
 pub(crate) struct SteamPass {
+    format: wgpu::TextureFormat,
     depth: wgpu::TextureView,
     draw: Draw,
     uniform: wgpu::Buffer,
@@ -66,12 +67,22 @@ impl SteamPass {
             ],
         );
         Self {
+            format,
             depth: depth.clone(),
             draw: Draw { pipeline, group },
             uniform,
         }
     }
-    pub fn bind_depth(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView) {
+    pub fn bind_target(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+    ) {
+        if format != self.format {
+            *self = Self::new(device, format, depth);
+            return;
+        }
         if depth != &self.depth {
             self.draw.group = pipeline::group(
                 device,

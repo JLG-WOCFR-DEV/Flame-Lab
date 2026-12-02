@@ -1058,6 +1058,20 @@ impl Core {
                 );
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(scene) = &self.scene
+            && self.watering.is_some()
+        {
+            // The TSL scene pass includes water before the volume attenuates the scene colour.
+            let color = scene.pass.color_view().clone();
+            let depth = scene.pass.depth_view().clone();
+            self.draw_water(
+                &mut encoder,
+                &color,
+                wgpu::TextureFormat::Rgba16Float,
+                &depth,
+            );
+        }
         if self.submit_mode == SubmitMode::Split {
             let head = std::mem::replace(
                 &mut encoder,
@@ -1077,14 +1091,33 @@ impl Core {
             target,
         );
         #[cfg(not(target_arch = "wasm32"))]
+        if self.scene.is_none() && self.watering.is_some() {
+            let color = target.unwrap_or(&self.render.output.view).clone();
+            let depth = self.render.scene_depth.clone();
+            self.draw_water(
+                &mut encoder,
+                &color,
+                self.render.output.texture.format(),
+                &depth,
+            );
+        }
+        self.queue.submit([encoder.finish()]);
+        self.render_count += 1;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn draw_water(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+    ) {
         if let Some(water) = &mut self.watering {
-            water
-                .steam_pass
-                .bind_depth(&self.device, &self.render.scene_depth);
+            water.steam_pass.bind_target(&self.device, format, depth);
             water.steam_pass.encode(
                 &self.queue,
-                &mut encoder,
-                target.unwrap_or(&self.render.output.view),
+                encoder,
+                color,
                 &self.render,
                 crate::water_steam::WaterFrame {
                     time: f64::from(self.step_count) * SIMULATION_DT,
@@ -1094,8 +1127,6 @@ impl Core {
                 },
             );
         }
-        self.queue.submit([encoder.finish()]);
-        self.render_count += 1;
     }
     pub fn resolve_timestamps(&self, frames: u32) {
         self.timestamps.resolve(&self.device, &self.queue, frames);

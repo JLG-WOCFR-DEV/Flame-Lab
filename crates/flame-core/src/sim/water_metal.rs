@@ -30,6 +30,47 @@ fn read(core: &Core, b: &wgpu::Buffer) -> Vec<u8> {
 }
 #[test]
 #[ignore = "Metal sous verrou 47391"]
+fn vapeur_dans_la_couleur_du_decor() {
+    let _lock = context::campaign_lock().unwrap();
+    let mut core = core();
+    core.scene = Some(
+        crate::scene::CoreScene::new(&core.device, &core.queue, "brasier", [320, 240]).unwrap(),
+    );
+    core.bind_scene().unwrap();
+    core.resize(320, 240).unwrap();
+    core.water_at(Some([0., 0.9, 0.])).unwrap();
+    let draw_scene = |core: &mut Core| {
+        core.frame(None, false, true, None);
+        let pass = &core.scene.as_ref().unwrap().pass;
+        let color = crate::field::Field {
+            texture: pass.color_texture().clone(),
+            view: pass.color_view().clone(),
+        };
+        let copy = color.copy_to_buffer(&core.device, &core.queue, 8);
+        copy.unpad(&read(core, &copy.buffer))
+    };
+    let dry = draw_scene(&mut core);
+    core.watering
+        .as_mut()
+        .unwrap()
+        .wet
+        .steam
+        .push(crate::water::Steam {
+            point: [0., 0.9, 0.],
+            born: -0.25,
+            height: 3.6,
+            phase: 0.,
+        });
+    let wet = draw_scene(&mut core);
+    assert!(
+        dry != wet,
+        "La vapeur doit participer à la composition du volume"
+    );
+    assert!(wet == draw_scene(&mut core));
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
 fn image_barre_sans_gaz() {
     let _lock = context::campaign_lock().unwrap();
     let mut core = core();

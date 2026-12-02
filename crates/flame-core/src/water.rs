@@ -282,7 +282,7 @@ impl Watering {
         Self {
             steam_pass: crate::water_steam::SteamPass::new(
                 device,
-                core.render.output.texture.format(),
+                wgpu::TextureFormat::Rgba16Float,
                 &core.render.scene_depth,
             ),
             external_tools: core.tool_brushes.clone(),

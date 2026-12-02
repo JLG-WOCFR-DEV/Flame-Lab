@@ -398,7 +398,15 @@ impl ScenePass {
                 cull,
             )
         };
+        let had_cabin = self.cabin.is_some();
         self.cabin = Some((make(Some(wgpu::Face::Back)), make(None), group, module));
+        // C138 field pipelines depend on the cabin group: rebuild them so the
+        // light stays at group 3 whatever the order of set_props/bind_scene.
+        if let Some(mut field) = self.decor.take() {
+            let layout = field.pipelines[0].get_bind_group_layout(if had_cabin { 3 } else { 2 });
+            field.pipelines = self.field_pipelines(&layout);
+            self.decor = Some(field);
+        }
     }
     pub fn color_view(&self) -> &wgpu::TextureView {
         &self.color_view

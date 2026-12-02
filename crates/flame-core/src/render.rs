@@ -1,5 +1,7 @@
 //! Complete linear-HDR volume renderer. Owns all render resources and history.
 //! Scene inputs are borrowed GPU views, never CPU readbacks (C42 contract).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod approx;
 pub mod camera;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod decor_light;

@@ -1,4 +1,4 @@
-// Fixed in e13d6af, before the first C137 capture.
+// Global limits fixed in e13d6af. Ember limits registered before the 8 s comparison.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -15,6 +15,58 @@ const json = file => JSON.parse(read(file));
 const port = '5337';
 process.env.FLAME_HEADED = '0';
 process.env.FLAME_LOT = 'C137';
+
+// Work on the signed, background-subtracted red channel. Only centres and
+// connected components are restricted to the smoke ROI; neighbours sample the image.
+function emberSpots(image, background) {
+  const [x0, y0, x1, y1] = RECIPES.bois.smokeRoi;
+  const width = x1 - x0, height = y1 - y0;
+  const mask = new Uint8Array(width * height);
+  const red = (x, y) => {
+    const index = 4 * (y * VIEWPORT.width + x);
+    return image[index] - background[index];
+  };
+  const offsets = [[-4,0],[4,0],[0,-4],[0,4],[-3,-3],[3,-3],[-3,3],[3,3]];
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const centre = red(x, y);
+      const votes = offsets.filter(([dx, dy]) => centre - red(x + dx, y + dy) >= 20).length;
+      if (votes >= 6) mask[(y - y0) * width + x - x0] = 1;
+    }
+  }
+
+  let count = 0, area = 0;
+  for (let seed = 0; seed < mask.length; seed++) {
+    if (!mask[seed]) continue;
+    mask[seed] = 0;
+    const pending = [seed];
+    let size = 0;
+    while (pending.length) {
+      const pixel = pending.pop();
+      size++;
+      const x = pixel % width, y = Math.floor(pixel / width);
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+          const neighbour = ny * width + nx;
+          if (!mask[neighbour]) continue;
+          mask[neighbour] = 0;
+          pending.push(neighbour);
+        }
+      }
+    }
+    if (size <= 32) {
+      count++;
+      area += size;
+    }
+  }
+  return { count, area };
+}
+
+function meetsEmberLimits(native, tsl) {
+  const withinRatio = (value, reference) => value >= reference * 0.5 && value <= reference * 2;
+  return tsl.count >= 5 && native.count >= 5 && withinRatio(native.count, tsl.count)
+    && withinRatio(native.area, tsl.area);
+}
 
 if (process.argv.includes('--oracle')) {
   await import('./c137-oracle.mjs');

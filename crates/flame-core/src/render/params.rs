@@ -103,3 +103,70 @@ impl FlameRenderParams {
         self.light_steps.round().max(1.) as u32
     }
 }
+
+/// Native recipe projection. The frozen serde contract above still rejects these keys.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeLook {
+    pub fire_glow: f64,
+    pub fire_glow_radius: f64,
+    pub edge_fade: f64,
+    pub edge_fade_cells: f64,
+    pub sharpen: f64,
+}
+impl NativeLook {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn reference(id: &str) -> Result<Self, String> {
+        let catalog: std::collections::BTreeMap<String, Self> =
+            serde_json::from_str(include_str!("../../assets/native-look.json"))
+                .map_err(|e| e.to_string())?;
+        catalog
+            .get(id)
+            .copied()
+            .ok_or_else(|| format!("Recette native inconnue : {id}"))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn extract(value: &mut Value) -> Result<Option<Self>, String> {
+        let Some(map) = value.as_object_mut() else {
+            return Err("Objet de rendu requis".into());
+        };
+        let mut native = serde_json::Map::new();
+        for key in [
+            "fireGlow",
+            "fireGlowRadius",
+            "edgeFade",
+            "edgeFadeCells",
+            "sharpen",
+        ] {
+            if let Some(v) = map.remove(key) {
+                native.insert(key.into(), v);
+            }
+        }
+        if native.is_empty() {
+            return Ok(None);
+        }
+        let p: Self = serde_json::from_value(Value::Object(native)).map_err(|e| e.to_string())?;
+        if !(0. ..=4.).contains(&p.fire_glow)
+            || !(1. ..=24.).contains(&p.fire_glow_radius)
+            || !matches!(p.edge_fade, 0. | 1.)
+            || !(1. ..=32.).contains(&p.edge_fade_cells)
+            || !(0. ..=2.).contains(&p.sharpen)
+        {
+            return Err("Paramètre de rendu natif hors bornes".into());
+        }
+        Ok(Some(p))
+    }
+
+    pub(super) fn split(value: Value) -> Result<(FlameRenderParams, Option<Self>), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let (value, native) = {
+            let mut value = value;
+            let native = Self::extract(&mut value)?;
+            (value, native)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let native = None;
+        Ok((FlameRenderParams::from_value(value)?, native))
+    }
+}

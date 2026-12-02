@@ -12,7 +12,7 @@ use crate::{
     render_cpu::TemporalHistory,
 };
 pub use camera::{Camera, CameraPose};
-pub use params::FlameRenderParams;
+pub use params::{FlameRenderParams, NativeLook};
 use post::{Post, target, uniform};
 pub(crate) struct RenderInputs<'a> {
     pub fields: &'a SimFields,
@@ -80,6 +80,8 @@ pub struct Render {
     scene_depth: wgpu::TextureView,
     grid: Grid,
     params: FlameRenderParams,
+    native_look: Option<NativeLook>,
+    glow_tint: [f32; 3],
     camera: Camera,
     size: [u32; 2],
     format: wgpu::TextureFormat,
@@ -90,7 +92,7 @@ pub struct Render {
 }
 impl Render {
     pub fn validate_recipe(recipe: &Recipe) -> Result<(), String> {
-        FlameRenderParams::from_value(recipe.render.clone())?;
+        NativeLook::split(recipe.render.clone())?;
         let pose: CameraPose =
             serde_json::from_value(recipe.camera.clone()).map_err(|e| e.to_string())?;
         pose.validate()
@@ -108,7 +110,7 @@ impl Render {
             linear,
             repeat,
         } = inputs;
-        let params = FlameRenderParams::from_value(recipe.render.clone())?;
+        let (params, native_look) = NativeLook::split(recipe.render.clone())?;
         let size = [crate::sim::WIDTH, crate::sim::HEIGHT];
         let camera = Camera::new(
             serde_json::from_value(recipe.camera.clone()).map_err(|e| e.to_string())?,
@@ -117,7 +119,7 @@ impl Render {
         )?;
         let values = crate::recipe::uniforms(recipe, grid);
         let uniform = uniform(device, "render parameters", &values);
-        let extra = post::uniform(device, "render options", &[0.; 12]);
+        let extra = post::uniform(device, "render options", &[0.; 20]);
         let lut = Field::new(
             device,
             "blackbody",
@@ -182,6 +184,7 @@ impl Render {
                     (3, tex(&fields.scalars)),
                     (4, tex(&fields.mask)),
                     (10, tex(&raw)),
+                    (13, buf(&extra)),
                 ],
                 grid.dims.map(|v| v.div_ceil(4)).iter().product(),
             ),
@@ -200,6 +203,7 @@ impl Render {
                     (3, tex(&fields.scalars)),
                     (4, tex(&fields.mask)),
                     (9, tex(&light)),
+                    (13, buf(&extra)),
                 ],
                 grid.dims.map(|v| v.div_ceil(2)).iter().product(),
             ),
@@ -300,7 +304,9 @@ impl Render {
             scene_color,
             scene_depth,
             grid: grid.clone(),
+            glow_tint: Self::glow_tint(&params, native_look),
             params,
+            native_look,
             camera,
             size,
             format,
@@ -401,6 +407,21 @@ impl Render {
             &self.post.history[self.resolved_index - 1]
         }
     }
+    fn glow_tint(params: &FlameRenderParams, look: Option<NativeLook>) -> [f32; 3] {
+        if look.is_some_and(|p| p.fire_glow > 0.) {
+            crate::cpu::chromaticity(
+                (params.kelvin_base + 1.2 * params.kelvin_per_heat).clamp(800., 6500.),
+            )
+            .map(|v| v as f32)
+        } else {
+            [0.; 3]
+        }
+    }
+
+    pub fn native_look(&self) -> Option<NativeLook> {
+        self.native_look
+    }
+
     pub fn params(&self) -> &FlameRenderParams {
         &self.params
     }
@@ -423,8 +444,27 @@ impl Render {
         patch: &serde_json::Value,
     ) -> Result<(), String> {
         self.alive()?;
-        let next = self.params.patched(patch)?;
-        if next == self.params {
+        let (next, look) = if let Some(look) = self.native_look {
+            let mut combined = serde_json::to_value(&self.params).map_err(|e| e.to_string())?;
+            let map = combined.as_object_mut().unwrap();
+            map.extend(
+                serde_json::to_value(look)
+                    .unwrap()
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            );
+            map.extend(
+                patch
+                    .as_object()
+                    .ok_or("Objet de paramètres requis")?
+                    .clone(),
+            );
+            NativeLook::split(combined)?
+        } else {
+            (self.params.patched(patch)?, None)
+        };
+        if next == self.params && look == self.native_look {
             return Ok(());
         }
         if next.light_steps() != self.params.light_steps() {
@@ -453,11 +493,14 @@ impl Render {
                     (3, wgpu::BindingResource::TextureView(&self.ray_views[0])),
                     (4, wgpu::BindingResource::TextureView(&self.ray_views[1])),
                     (9, tex(&self.light)),
+                    (13, buf(&self.extra)),
                 ],
                 self.grid.dims.map(|v| v.div_ceil(2)).iter().product(),
             );
         }
         let resize = next.render_scale != self.params.render_scale;
+        self.glow_tint = Self::glow_tint(&next, look);
+        self.native_look = look;
         self.params = next;
         self.history.reset();
         if resize {
@@ -581,6 +624,7 @@ impl Render {
             ],
         );
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(v));
+        let look = self.native_look.unwrap_or_default();
         queue.write_buffer(
             &self.extra,
             0,
@@ -596,6 +640,14 @@ impl Render {
                 self.camera.near as f32,
                 self.camera.far as f32,
                 0.,
+                0.,
+                look.fire_glow as f32,
+                look.fire_glow_radius as f32,
+                (look.edge_fade * look.edge_fade_cells) as f32,
+                look.sharpen as f32,
+                self.glow_tint[0],
+                self.glow_tint[1],
+                self.glow_tint[2],
                 0.,
             ]),
         );

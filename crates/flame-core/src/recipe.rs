@@ -99,6 +99,19 @@ pub fn get(id: &str) -> Result<Recipe, String> {
         .find(|p| p.id == id)
         .ok_or_else(|| format!("Recette inconnue : {id}"))
 }
+/// Opt-in to C75/C76. Shared and wasm callers of get() retain their frozen projection.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn native(id: &str) -> Result<Recipe, String> {
+    let mut recipe = get(id)?;
+    let look = serde_json::to_value(crate::render::NativeLook::reference(id)?)
+        .map_err(|e| e.to_string())?;
+    recipe
+        .render
+        .as_object_mut()
+        .unwrap()
+        .extend(look.as_object().unwrap().clone());
+    Ok(recipe)
+}
 impl Recipe {
     pub fn validate(&self) -> Result<(), String> {
         Grid::new(Tier::M, self.world_height, self.aspect)?;
@@ -348,7 +361,7 @@ pub struct DocumentRecipe {
 impl DocumentRecipe {
     pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
         let doc = document.value();
-        let mut recipe = get(document.preset())?;
+        let mut recipe = native(document.preset())?;
         recipe.camera = doc["camera"].clone();
         let mut retained = Vec::new();
         for (group, target) in [

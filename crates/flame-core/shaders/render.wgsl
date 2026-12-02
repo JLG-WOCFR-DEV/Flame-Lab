@@ -11,7 +11,7 @@
 @group(0) @binding(10) var out_occupancy:texture_storage_3d<r32float,write>;
 @group(0) @binding(11) var raw_occupancy:texture_3d<f32>;
 @group(0) @binding(12) var volume:texture_2d<f32>;
-struct Extra { options:vec4f, bloom:vec4f, clip:vec4f }
+struct Extra { options:vec4f, bloom:vec4f, clip:vec4f, look:vec4f, glow_tint:vec4f }
 @group(0) @binding(13) var<uniform> extra:Extra;
 @group(0) @binding(14) var scene_color:texture_2d<f32>;
 @group(0) @binding(15) var bloom_color:texture_2d<f32>;
@@ -19,18 +19,99 @@ struct Extra { options:vec4f, bloom:vec4f, clip:vec4f }
 const LIGHT_STEPS:u32=16u;
 
 fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6),abs(direction)<vec3f(1e-6));}
+// look = (glow gain, radius in fine cells, enabled fade width, sharpen gain).
+fn fade_face(distance:f32, width:f32, open:f32, face:vec3f) -> f32 {
+    if open < 0.5 || distance >= width { return 1.0; }
+    let solid = clamp(textureSampleLevel(mask,linear_s,face,0).r, 0.0, 1.0);
+    return mix(smoothstep(0.0,width,distance), 1.0, solid);
+}
+fn edge_fade(v:vec3f) -> f32 {
+    let dims = vec3f(D);
+    let lo = v*dims;
+    let hi = (1.0-v)*dims;
+    let width = extra.look.z;
+    if min(hi.y*0.5,min(min(lo.x,hi.x),min(lo.z,hi.z))) >= width { return 1.0; }
+    let half_cell = 0.5/dims;
+    return fade_face(hi.y,2.0*width,u.boundary.x,vec3f(v.x,1.0-half_cell.y,v.z))
+         * fade_face(lo.x,width,u.boundary.y,vec3f(half_cell.x,v.yz))
+         * fade_face(hi.x,width,u.boundary.y,vec3f(1.0-half_cell.x,v.yz))
+         * fade_face(lo.z,width,u.boundary.y,vec3f(v.xy,half_cell.z))
+         * fade_face(hi.z,width,u.boundary.y,vec3f(v.xy,1.0-half_cell.z));
+}
+// A whole fine cell in a 2³ block occludes the gather. Exclude only the receiver block.
+fn local_glow(v:vec3f) -> f32 {
+    let dims = vec3f(D);
+    var soot = 0.0;
+    for (var i=0u; i<8u; i++) {
+        let corner = vec3f(vec3u(i&1u,(i>>1u)&1u,i>>2u))*2.0-1.0;
+        soot = max(soot, textureSampleLevel(scalars,linear_s,v+corner/dims,0).z);
+    }
+    if soot*u.clock.z*u.r2.x <= 0.001 { return 0.0; }
+    let origin = v*dims;
+    let own = floor(origin*0.5);
+    var glow = 0.0;
+    for (var i=0u; i<14u; i++) {
+        var dir = vec3f(0.0);
+        var first = 0.5;
+        var weight = 1.0/30.0;
+        if i<6u {
+            dir[i/2u] = select(-1.0,1.0,(i&1u)==1u);
+        } else {
+            let k = i-6u;
+            dir = (vec3f(vec3u(k&1u,(k>>1u)&1u,k>>2u))*2.0-1.0)/sqrt(3.0);
+            first = 0.25;
+            weight = 3.0/80.0;
+        }
+        let offset = dir*extra.look.y;
+        var previous = 0.0;
+        var visibility = 1.0;
+        for (var shell=0; shell<2; shell++) {
+            let fraction = first+0.5*f32(shell);
+            let span = fraction-previous;
+            let reads = i32(floor(extra.look.y*span*0.5))+1;
+            for (var j=1; j<=reads; j++) {
+                let block = floor((origin+offset*(previous+span*f32(j)/f32(reads)))*0.5);
+                if any(block != own) {
+                    let solid = textureSampleLevel(mask,linear_s,(block*2.0+1.0)/dims,0).r;
+                    visibility *= 1.0-clamp(solid*8.0,0.0,1.0);
+                }
+            }
+            let at = (origin+offset*fraction)/dims;
+            if all(at>=vec3f(0)) && all(at<=vec3f(1)) {
+                let s = textureSampleLevel(scalars,linear_s,at,0);
+                let emission = u.r0.x*pow(max(s.y-u.r0.w,0.0),u.r1.x)
+                    *(u.r2.x*max(s.z,0.0)*(1.0-u.r2.y)+u.r1.y);
+                glow += emission*visibility*weight;
+            }
+            previous = fraction;
+        }
+    }
+    return min(glow,60000.0);
+}
+fn sharpen(fine:vec2f, low:vec2f) -> vec2f {
+    let x = max(fine,vec2f(0));
+    return x+clamp(extra.look.w*(x-max(low,vec2f(0))),-x,0.5*x);
+}
 @compute @workgroup_size(64) fn light_volume(@builtin(global_invocation_id) id:vec3u) {
  if invocation_index(id)>=LIGHT_COUNT{return;}let q=coord(invocation_index(id),(D+1)/2);let v=(vec3f(q)+0.5)/vec3f((D+1)/2);let p=world(v);
  let t0=(ORIGIN-p)*safe_inverse(u.light_dir.xyz);let t1=(ORIGIN+SIZE-p)*safe_inverse(u.light_dir.xyz);let far=max(t0,t1);
  let ds=max(0.0,min(far.x,min(far.y,far.z)))/f32(LIGHT_STEPS);var depth=0.0;
  for(var i=0;i<i32(LIGHT_STEPS);i++) {let at=(p+u.light_dir.xyz*ds*(f32(i)+0.5)-ORIGIN)/SIZE;
-   depth+=(textureSampleLevel(scalars,linear_s,at,0).z*u.r2.x+textureSampleLevel(mask,linear_s,at,0).r*60.0)*ds;
- }textureStore(out_light,q,vec4f(exp(-depth),0,0,1));
+   var soot = textureSampleLevel(scalars,linear_s,at,0).z;
+   if extra.look.z>0.0 { soot *= edge_fade(at); }
+   depth+=(soot*u.r2.x+textureSampleLevel(mask,linear_s,at,0).r*60.0)*ds;
+ }
+ var glow = 0.0;
+ var low = vec2f(0,1); // historical unused channels with C76 off
+ if extra.look.x>0.0 { glow = local_glow(v); }
+ if extra.look.w>0.0 { low = textureSampleLevel(scalars,linear_s,v,0).yz; }
+ textureStore(out_light,q,vec4f(exp(-depth),glow,low));
 }
 @compute @workgroup_size(64) fn occupancy_reduce(@builtin(global_invocation_id) id:vec3u) {
  if invocation_index(id)>=OCCUPANCY_COUNT{return;}let q=coord(invocation_index(id),CD);var occupied=0.0;
  for(var i=0u;i<64u;i++) {let at=min(q*4+vec3i(vec3u(i%4u,(i/4u)%4u,i/16u)),D-1);let s=textureLoad(scalars,at,0);let solid=textureLoad(mask,at,0).r;
- if max(s.z,0.0)*u.r2.x*u.clock.z>1e-4 || s.y>u.r0.w || max(s.w,0.0)*u.r1.z>1e-4 || solid>0.0 {occupied=1.0;}}
+ let boost=select(1.0,1.5,extra.look.w>0.0);
+ if max(s.z,0.0)*boost*u.r2.x*u.clock.z>1e-4 || s.y*boost>u.r0.w || max(s.w,0.0)*u.r1.z>1e-4 || solid>0.0 {occupied=1.0;}}
  textureStore(out_occupancy,q,vec4f(occupied,0,0,0));
 }
 @compute @workgroup_size(64) fn occupancy_dilate(@builtin(global_invocation_id) id:vec3u) {
@@ -74,17 +155,31 @@ fn safe_inverse(direction:vec3f)->vec3f {return 1.0/select(direction,vec3f(1e-6)
    }
    let v=(position-ORIGIN)/SIZE;
    let detail=textureSampleLevel(noise,repeat_s,position*u.r3.x+vec3f(0,-u.clock.x*u.r3.y*u.r3.x,0),0).xyz-0.5;
-   let s=textureSampleLevel(scalars,linear_s,v+detail*(u.clock.z/SIZE)*u.r2.w,0);
+   let warped=v+detail*(u.clock.z/SIZE)*u.r2.w;
+   let s=textureSampleLevel(scalars,linear_s,warped,0);
    if textureSampleLevel(mask,linear_s,v,0).r>0.5 {break;}
-   let heat=s.y;let soot=max(s.z,0.0);let reaction=max(s.w,0.0);
+   var hs=s.yz;
+   if extra.look.w>0.0 { hs=sharpen(hs,textureSampleLevel(light,linear_s,warped,0).ba); }
+   let heat=hs.x;let soot=max(hs.y,0.0);let reaction=max(s.w,0.0);
    let uv=clamp((u.r0.y+max(heat,0.0)*u.r0.z-800.0)/5700.0,0.0,1.0);
    let chroma=textureSampleLevel(lut,linear_s,vec2f(uv,0.5),0).rgb;
-   let sigma=u.r2.x*soot;let rad_b=u.r0.x*pow(max(heat-u.r0.w,0.0),u.r1.x);
+   var sigma=u.r2.x*soot;let rad_b=u.r0.x*pow(max(heat-u.r0.w,0.0),u.r1.x);
    let intensity=rad_b*(sigma*(1.0-u.r2.y)+u.r1.y);
    let blue=u.blue_color.xyz*(u.r1.z*reaction*(1.0-smoothstep(0.0,u.r1.w,soot)));
-   let lt=textureSampleLevel(light,linear_s,v,0).r;
+   let illumination=textureSampleLevel(light,linear_s,v,0);
+   let lt=illumination.r;
    let scatter=(u.light_color.xyz*(lt*phase)+u.ambient.xyz)*(sigma*u.r2.y);
-   let source=chroma*intensity+blue+scatter;let step_t=exp(-sigma*ds);
+   var source=chroma*intensity+blue+scatter;
+   if extra.look.x>0.0 {
+       let cool=1.0-smoothstep(u.r0.w,u.r0.w+0.5,heat);
+       source+=extra.glow_tint.rgb*(extra.look.x*illumination.g*sigma*u.r2.y*cool);
+   }
+   if extra.look.z>0.0 {
+       let fade=edge_fade(v);
+       source*=fade;
+       sigma*=fade;
+   }
+   let step_t=exp(-sigma*ds);
    var weight=ds;if sigma>1e-4 {weight=(1.0-step_t)/sigma;}
    radiance+=source*weight*transmission;transmission*=step_t;t+=ds;sample_index++;
    if transmission<0.01 {break;}

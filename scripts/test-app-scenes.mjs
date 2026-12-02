@@ -147,6 +147,8 @@ if (process.argv.includes('--browser')) {
         settingsHistory: createSceneHistory(), sceneSlotKey, slotRevision, setHistoryNotice() {},
         simplePreviewRef: { current: null },
         stopSpectacle() {},
+        stopPyroVj() {},
+        suspendPyroVj() {},
         validateSceneDocument: (document) => validateSceneDocument(structuredClone(document)),
         serializeSceneDocument: (document) => serializeSceneDocument(structuredClone(document)),
         documentRef: { current: expected }, studioSceneRef: { current: scene },

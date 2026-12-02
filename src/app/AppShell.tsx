@@ -21,7 +21,7 @@ const tierLabels: Record<GridTier, string> = { S: 'S · Fluide', M: 'M · Équil
 export function AppShell() {
   const { saveToolSettings, toolRadii, toolSelection, gust, attempt, cinema, toggleCinema, profile, selectProfile, showHud, setShowHud, grimoireOpen, grimoireAvailable, toggleGrimoire, grimoireNotice, castFromPanel, shortcutsEnabled, setShortcutsEnabled, helpOpen, openHelp, closeHelp, toolNotice, presetId, preparationTarget, tier, tool, phase, error, notice, paused, togglePause, expertOpen, values, hud, canvasRef, coreRef, bottomRef, audio,
     paddleActive, paddleChange, togglePaddle, canRecoverDraft, recoverDraft, history, undo, redo,
-    spectacleAvailable, spectacleCue, toggleSpectacle, authoredWind,
+    spectacleAvailable, spectacleCue, toggleSpectacle, pyroVj, authoredWind,
     snapshotDocument, resetStudio, ready, preset, rebuild, selectPreset, selectTool, changeParameter, resetParameter, simplePositions,
     windOrientation, changeWind, changeSimpleControl, previewSimpleControl, cancelSimpleControl, closeExpert, openExpert, retry } = useFlameStudio();
   const [showGrid,setShowGrid] = useState(false);
@@ -78,7 +78,7 @@ export function AppShell() {
           <a href="./flamme2d.html">2D</a>
         </nav>
         <button type="button" className="help-trigger surface" aria-label="Aide clavier" aria-haspopup="dialog" aria-expanded={helpOpen} aria-controls={helpOpen ? 'keyboard-help' : undefined} aria-keyshortcuts="Shift+/" onClick={openHelp}>?</button>
-        <StudioAudioControl audio={audio} />
+        <StudioAudioControl audio={audio} pyroVj={core?.setSimulationPlayback ? pyroVj : undefined} shortcutsEnabled={shortcutsEnabled} />
         <SimpleSettings fps={ready ? hud.fps : 0} qualityControl={<label className="profile-setting"><span>Qualité</span><select aria-label="Qualité de la grille" value={tier} disabled={!ready} onChange={(event) => { void rebuild(presetId, event.target.value as GridTier); }}>
           {GRID_TIERS.map((entry) => <option key={entry} value={entry}>{tierLabels[entry]}</option>)}
         </select></label>} toolSelection={toolSelection} toolPanel={<>

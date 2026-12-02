@@ -1,6 +1,12 @@
+import { useEffect, useRef } from 'react';
 import type { useStudioAudio } from './useStudioAudio.ts';
+import type { usePyroVj } from './usePyroVj.ts';
 
-export function StudioAudioControl({ audio }: { audio: ReturnType<typeof useStudioAudio> }) {
+export function StudioAudioControl({ audio, pyroVj, shortcutsEnabled }: {
+  audio: ReturnType<typeof useStudioAudio>;
+  pyroVj?: ReturnType<typeof usePyroVj>;
+  shortcutsEnabled: boolean;
+}) {
   const { preferences, status, toggle, setVolume } = audio;
   const label = preferences.muted ? 'Son coupé' : 'Son activé';
   return <div className="studio-audio">
@@ -13,5 +19,61 @@ export function StudioAudioControl({ audio }: { audio: ReturnType<typeof useStud
     </button>
     <input className="sound-volume" type="range" aria-label="Volume du feu" aria-valuetext={`${Math.round(preferences.volume * 100)} %`}
       min="0" max="1" step="0.05" value={preferences.volume} onChange={(event) => setVolume(Number(event.target.value))} />
+    {pyroVj && <PyroVjControl vj={pyroVj} shortcutsEnabled={shortcutsEnabled} />}
+  </div>;
+}
+
+function PyroVjControl({ vj, shortcutsEnabled }: { vj: ReturnType<typeof usePyroVj>; shortcutsEnabled: boolean }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const mic = useRef<HTMLButtonElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const sources = useRef<HTMLDivElement>(null);
+  const wasChoosing = useRef(false);
+  const choosing = vj.view.phase === 'choose';
+  const active = vj.view.phase === 'active' || vj.view.phase === 'starting';
+  const message = vj.view.phase === 'active' && vj.paused ? `En pause · ${vj.view.message}` : vj.view.message;
+  useEffect(() => {
+    if (choosing) mic.current?.focus({ preventScroll: true });
+    else if (wasChoosing.current && (document.activeElement === document.body || sources.current?.contains(document.activeElement))) {
+      trigger.current?.focus({ preventScroll: true });
+    }
+    wasChoosing.current = choosing;
+  }, [choosing]);
+
+  return <div style={{ position: 'relative' }} onKeyDown={(event) => {
+    if (event.key === 'Escape' && choosing) {
+      event.stopPropagation();
+      vj.toggle();
+      trigger.current?.focus();
+    }
+  }}>
+    <button ref={trigger} type="button" className="surface" aria-pressed={active} aria-expanded={choosing}
+      aria-controls="pyro-vj-sources" aria-keyshortcuts={shortcutsEnabled ? 'J' : undefined}
+      title={`Pyro-VJ · ${active ? 'Arrêter' : 'Choisir la source'}${shortcutsEnabled ? ' (J)' : ''}`}
+      disabled={!vj.ready && !active} onClick={vj.toggle}
+      style={{ minHeight: 44, width: 76, borderRadius: 8, whiteSpace: 'nowrap', fontSize: 12 }}>
+      Pyro-VJ{active && <span aria-hidden="true"> · ■</span>}
+    </button>
+    <div className={choosing || message ? 'surface' : 'sr-only'} style={choosing || message ? {
+      position: 'absolute', zIndex: 2, right: 0, top: 'calc(100% + 6px)',
+      maxWidth: 'min(240px, 85vw)', width: 'max-content', padding: 6, borderRadius: 8, fontSize: 12,
+    } : undefined}>
+      <div id="pyro-vj-sources" ref={sources} hidden={!choosing} role="group" aria-label="Source audio de Pyro-VJ">
+        <button ref={mic} type="button" className="surface" disabled={!vj.ready} style={{ minHeight: 44, paddingInline: 10 }} onClick={() => {
+          trigger.current?.focus();
+          void vj.start();
+        }}>Micro</button>{' '}
+        <button type="button" className="surface" disabled={!vj.ready} style={{ minHeight: 44, paddingInline: 10 }} onClick={() => file.current?.click()}>Piste locale…</button>
+        <input ref={file} type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.aac" hidden onChange={(event) => {
+          const selection = event.target.files?.[0];
+          event.target.value = '';
+          if (selection) {
+            trigger.current?.focus();
+            void vj.start(selection);
+          }
+        }} />
+      </div>
+      <div role="status" style={{ overflowWrap: 'anywhere' }}>{message}</div>
+    </div>
   </div>;
 }

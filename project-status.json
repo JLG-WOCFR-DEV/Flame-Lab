@@ -94,6 +94,7 @@
         "C127",
         "C128",
         "C133",
+        "C134",
         "R1-R8"
       ],
       "documentation": "docs/refonte/BILAN_POUR_CLAUDE_2026_10_28.md",
@@ -359,6 +360,7 @@
     "C128": "docs/refonte/journal/C128.md",
     "C131": "docs/refonte/journal/C131.md",
     "C133": "docs/refonte/journal/C133.md",
+    "C134": "docs/refonte/journal/C134.md",
     "C135": "docs/refonte/journal/C135.md"
   },
   "build": {

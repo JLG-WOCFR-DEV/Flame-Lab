@@ -209,6 +209,12 @@ export const DETAIL_OCTAVE2_WEIGHT = 0.38;
 /** Offset of the second octave in noise coordinates: it must not line up with the first. */
 export const DETAIL_OCTAVE2_OFFSET = [0.37, 0.19, 0.73] as const;
 
+/** Wrap the time-dependent translation before it is uploaded as a float uniform. */
+export function detailPhase(translation: number, frequency = 1, offset = 0): number {
+  const phase = translation * frequency + offset;
+  return phase - Math.floor(phase);
+}
+
 /** Noise coordinate of the second detail octave for the coordinate of the first (mirror of the raymarch). */
 export function detailOctave2Coordinate(coordinate: readonly [number, number, number]): [number, number, number] {
   return [

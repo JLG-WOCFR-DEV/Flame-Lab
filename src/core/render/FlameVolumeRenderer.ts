@@ -84,7 +84,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { BLACKBODY_LUT_SIZE, BLACKBODY_TEMPERATURE_MAX_K, BLACKBODY_TEMPERATURE_MIN_K, generateBlackbodyLut } from '../../shared/blackbody.ts';
 import type { FlameSolver } from '../sim/FlameSolver.ts';
 import {
-  DEFAULT_RENDER, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX,
+  DEFAULT_RENDER, detailPhase, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, EDGE_FADE_TOP_SCALE, FIRE_GLOW_BLOCK, FIRE_GLOW_COOL_BAND, FIRE_GLOW_MAX,
   FIRE_GLOW_RECEIVER_FLOOR, FIRE_GLOW_RECEIVER_OFFSETS, FIRE_GLOW_TAPS, MULTI_SCATTER_BACK_FACTOR, MULTI_SCATTER_BACK_WEIGHT,
   MULTI_SCATTER_OCTAVE_EXP, MULTI_SCATTER_OCTAVE_GAIN, SHARPEN_MAX_BOOST, fireGlowTint, type FlameRenderParams,
 } from './flameShading.ts';
@@ -121,6 +121,7 @@ export interface ExtraRadianceContext {
 export type ExtraRadiance = (context: ExtraRadianceContext) => Node;
 
 export interface FlameVolumeRendererOptions {
+  stableDetailPhase?: boolean;
   renderer: THREE.WebGPURenderer;
   solver: FlameSolver;
   scene: THREE.Scene;
@@ -151,6 +152,7 @@ export class FlameVolumeRenderer {
   params: FlameRenderParams;
 
   private readonly renderer: THREE.WebGPURenderer;
+  private readonly stableDetailPhase: boolean;
   private readonly solver: FlameSolver;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly lightVolume: THREE.Storage3DTexture;
@@ -227,6 +229,7 @@ export class FlameVolumeRenderer {
     fireGlowTint: Node;
     /** Wind drift advecting render-time detail noise (zero when wind is zero). */
     detailWind: Node;
+    phaseLow: Node; phaseHigh: Node;
   };
   /** kelvinBase and kelvinPerHeat of the current tint: recomputed only when they change. */
   private readonly tintKelvin: [number, number] = [NaN, NaN];
@@ -260,6 +263,7 @@ export class FlameVolumeRenderer {
   jitterFrozen = false;
 
   constructor(options: FlameVolumeRendererOptions) {
+    this.stableDetailPhase = options.stableDetailPhase ?? false;
     this.renderer = options.renderer;
     this.solver = options.solver;
     this.camera = options.camera;
@@ -312,6 +316,8 @@ export class FlameVolumeRenderer {
       cameraForward: uniform(new THREE.Vector3(0, 0, -1)),
       raySteps: uniform(p.raySteps, 'int'),
       fireGlowTint: uniform(new THREE.Vector3(1, 1, 1)),
+      phaseLow: uniform(new THREE.Vector3()),
+      phaseHigh: uniform(new THREE.Vector3()),
       detailWind: uniform(new THREE.Vector3(0, 0, 0)),
     };
 
@@ -556,6 +562,17 @@ export class FlameVolumeRenderer {
     const wind = this.solver.flow?.wind;
     if (wind) this.u.detailWind.value.set(wind[0], wind[1], wind[2]);
     else this.u.detailWind.value.set(0, 0, 0);
+    if (this.stableDetailPhase && this.detailLattice) {
+      const dx = -(wind?.[0] ?? 0) * time * p.detailScale;
+      const dy = (-(wind?.[1] ?? 0) - p.detailRise) * time * p.detailScale;
+      const dz = -(wind?.[2] ?? 0) * time * p.detailScale;
+      this.u.phaseLow.value.set(detailPhase(dx), detailPhase(dy), detailPhase(dz));
+      this.u.phaseHigh.value.set(
+        detailPhase(dx, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[0]),
+        detailPhase(dy, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[1]),
+        detailPhase(dz, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[2]),
+      );
+    }
     if (p.kelvinBase !== this.tintKelvin[0] || p.kelvinPerHeat !== this.tintKelvin[1]) {
       this.tintKelvin[0] = p.kelvinBase; this.tintKelvin[1] = p.kelvinPerHeat;
       const tint = fireGlowTint(p);
@@ -1015,18 +1032,22 @@ export class FlameVolumeRenderer {
         const uvw = position.sub(u.boxMin).div(u.boxSize);
         const warped = uvw.toVar();
         If(u.detailOctaves.greaterThan(0.5), () => {
-          // Keep the original vertical scroll and its rounding on windless recipes.
-          const detailCoord = position.mul(u.detailScale)
-            .add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)).toVar();
-          If(dot(u.detailWind, u.detailWind).greaterThan(0), () => {
-            detailCoord.subAssign(u.detailWind.mul(u.time).mul(u.detailScale));
-          });
+          const stable = lattice && this.stableDetailPhase;
+          const spatial = position.mul(u.detailScale);
+          const detailCoord = stable ? spatial.add(u.phaseLow) :
+            spatial.add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)).toVar();
+          if (!stable) {
+            If(dot(u.detailWind, u.detailWind).greaterThan(0), () => {
+              detailCoord.subAssign(u.detailWind.mul(u.time).mul(u.detailScale));
+            });
+          }
           // C127: the lattice material reads the same noise in its lattices, a few kilobytes that stay
           // in the texture cache; the other keeps the reads of before in the 64³ volume (the recipes' image).
           const read = (coordinate: Node): Node => (lattice ? latticeDetailNode(this.detailLattices!, coordinate) : texture3D(solver.noise, coordinate, 0).xyz.sub(0.5));
           const detail = read(detailCoord).toVar();
           If(u.detailOctaves.greaterThan(1.5), () => {
-            const hiCoord = detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET));
+            const hiCoord = stable ? spatial.mul(DETAIL_OCTAVE2_FREQ).add(u.phaseHigh) :
+              detailCoord.mul(DETAIL_OCTAVE2_FREQ).add(vec3(...DETAIL_OCTAVE2_OFFSET));
             detail.addAssign(read(hiCoord).mul(DETAIL_OCTAVE2_WEIGHT));
           });
           warped.assign(uvw.add(detail.mul(cellUvw).mul(u.detailAmplitude)));

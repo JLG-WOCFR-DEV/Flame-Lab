@@ -1069,6 +1069,7 @@ export class FlameCore implements FlameEngine {
       scene: this.scene,
       camera: this.camera,
       params: preset.render,
+      stableDetailPhase: preset.id === 'brasier' && this.tier === 'M',
       ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });
     if (this.floorMesh) this.bindFloorShadow();

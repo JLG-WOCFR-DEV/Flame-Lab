@@ -7,7 +7,7 @@ import { TemporalVolumeNode } from '../src/core/render/TemporalVolumeNode.ts';
 import { FlameVolumeRenderer } from '../src/core/render/FlameVolumeRenderer.ts';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, detailOctave2Coordinate } from '../src/core/render/flameShading.ts';
+import { DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET, DETAIL_OCTAVE2_WEIGHT, detailPhase, detailOctave2Coordinate } from '../src/core/render/flameShading.ts';
 import { NOISE_FBM_PERIODS, NOISE_FBM_WEIGHTS, NOISE_SIZE, createNoiseLatticeData, createNoiseVolumeData, latticeFade, latticeLookup, sampleNoiseLattices, sampleNoiseTexture } from '../src/core/noise.ts';
 import { EQUIVALENCE, campaignVerdict, captureKey, compareImages, differenceImage, equivalenceVerdict } from './refonte/c127-image-diff.mjs';
 import { imageSpecNames, specs as lookSpecs } from './refonte/c127-look-specs.mjs';
@@ -1759,6 +1759,13 @@ test('C127: the fade and the lookup of the lattice kernel', () => {
     near(latticeLookup((3 * samples + 0.5) / NOISE_SIZE, period), (3 + 0.5) / period, 1e-12);
   }
   // The second octave is read at the coordinate the kernel builds (frequency and offset), in either source.
+  // A shift of 100 whole periods also wraps the 2.13-frequency octave.
+  for (const drift of [-0.125, 0, 0.375]) {
+    for (const shift of [-233300, 233300]) {
+      near(detailPhase(drift + shift), detailPhase(drift));
+      near(detailPhase(drift + shift, DETAIL_OCTAVE2_FREQ, 0.19), detailPhase(drift, DETAIL_OCTAVE2_FREQ, 0.19));
+    }
+  }
   assert.deepEqual(detailOctave2Coordinate([0, 0, 0]), [...DETAIL_OCTAVE2_OFFSET]);
   near(detailOctave2Coordinate([1, -2, 0.5])[1], -2 * DETAIL_OCTAVE2_FREQ + DETAIL_OCTAVE2_OFFSET[1]);
   // Both octaves through the mirrors: the displacement of the lookup is the same from the lattices and from the volume.

@@ -1,0 +1,768 @@
+{
+  "version": 1,
+  "category": "edited",
+  "cases": [
+    {
+      "id": "toutes-les-surcharges",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "brasier",
+          "tier": "M",
+          "combustion": {
+            "burnRate": 7,
+            "ignitionHeat": 0.3,
+            "ignitionWidth": 0.25,
+            "heatRelease": 2.1,
+            "sootYield": 0.55,
+            "radiativeCooling": 1,
+            "linearCooling": 2.2,
+            "sootOxidation": 3,
+            "sootOxidationHeat": 0.8,
+            "sootOxidationFuelCut": 0.15,
+            "sootDissipation": 0.7,
+            "fuelDissipation": 0.25,
+            "expansion": 1.2,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {
+            "buoyancy": 6.5,
+            "sootWeight": 0.3,
+            "vorticity": 0.5,
+            "vorticityFlameBoost": 1.5,
+            "turbulence": 9,
+            "turbulenceScale": 2,
+            "turbulenceRise": 0.8,
+            "drag": 0.15,
+            "confinementHeatMin": 0,
+            "confinementHeatMax": 0,
+            "confinementSourceCut": 0,
+            "confinementFloor": 0,
+            "viscosity": 0,
+            "viscosityHeat": 0,
+            "spongeSide": 0,
+            "spongeTop": 0,
+            "spongeCells": 5,
+            "wind": [
+              0,
+              0,
+              0
+            ]
+          },
+          "render": {
+            "exposure": 1.5,
+            "kelvinBase": 700,
+            "kelvinPerHeat": 820,
+            "heatFloor": 0.55,
+            "emissionGamma": 2.2,
+            "gasGlow": 0.35,
+            "blueStrength": 0.03,
+            "blueColor": [
+              0.18,
+              0.38,
+              1
+            ],
+            "blueSootCut": 0.12,
+            "sootExtinction": 14,
+            "smokeAlbedo": 0.45,
+            "anisotropy": 0.35,
+            "raySteps": 96,
+            "emptySpaceSkip": 1,
+            "lightSteps": 16,
+            "detailAmplitude": 1,
+            "detailScale": 9,
+            "detailRise": 0.9,
+            "lightDirection": [
+              -0.45,
+              0.8,
+              0.4
+            ],
+            "lightColor": [
+              0.9,
+              0.85,
+              0.8
+            ],
+            "ambientColor": [
+              0.025,
+              0.028,
+              0.035
+            ],
+            "renderScale": 0.75,
+            "temporalBlend": 0.8,
+            "bloomStrength": 0.2,
+            "bloomRadius": 0.45,
+            "bloomThreshold": 0.6,
+            "fireGlow": 0.15,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 0.5,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              3.3,
+              1.7,
+              4
+            ],
+            "target": [
+              0,
+              1.25,
+              0
+            ],
+            "fov": 42
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "brasier",
+          "combustion": {
+            "burnRate": 7,
+            "ignitionHeat": 0.3,
+            "ignitionWidth": 0.25,
+            "heatRelease": 2.1,
+            "sootYield": 0.55,
+            "radiativeCooling": 1,
+            "linearCooling": 2.2,
+            "sootOxidation": 3,
+            "sootOxidationHeat": 0.8,
+            "sootOxidationFuelCut": 0.15,
+            "sootDissipation": 0.7,
+            "fuelDissipation": 0.25,
+            "expansion": 1.2,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {
+            "buoyancy": 6.5,
+            "sootWeight": 0.3,
+            "vorticity": 0.5,
+            "vorticityFlameBoost": 1.5,
+            "turbulence": 9,
+            "turbulenceScale": 2,
+            "turbulenceRise": 0.8,
+            "drag": 0.15,
+            "wind": [
+              0,
+              0,
+              0
+            ],
+            "confinementHeatMin": 0,
+            "confinementHeatMax": 0,
+            "confinementSourceCut": 0,
+            "confinementFloor": 0,
+            "viscosity": 0,
+            "viscosityHeat": 0,
+            "spongeSide": 0,
+            "spongeTop": 0,
+            "spongeCells": 5
+          },
+          "render": {
+            "exposure": 1.5,
+            "kelvinBase": 700,
+            "kelvinPerHeat": 820,
+            "heatFloor": 0.55,
+            "emissionGamma": 2.2,
+            "gasGlow": 0.35,
+            "blueStrength": 0.03,
+            "blueColor": [
+              0.18,
+              0.38,
+              1
+            ],
+            "blueSootCut": 0.12,
+            "sootExtinction": 14,
+            "smokeAlbedo": 0.45,
+            "anisotropy": 0.35,
+            "raySteps": 96,
+            "lightSteps": 16,
+            "emptySpaceSkip": 1,
+            "detailAmplitude": 1,
+            "detailScale": 9,
+            "detailRise": 0.9,
+            "lightDirection": [
+              -0.45,
+              0.8,
+              0.4
+            ],
+            "lightColor": [
+              0.9,
+              0.85,
+              0.8
+            ],
+            "ambientColor": [
+              0.025,
+              0.028,
+              0.035
+            ],
+            "renderScale": 0.75,
+            "temporalBlend": 0.8,
+            "bloomStrength": 0.2,
+            "bloomRadius": 0.45,
+            "bloomThreshold": 0.6,
+            "fireGlow": 0.15,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 0.5,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              3.3,
+              1.7,
+              4
+            ],
+            "target": [
+              0,
+              1.25,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "palette-et-arrosoir",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "brasier",
+          "tier": "XL",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              3.3,
+              1.7,
+              4
+            ],
+            "target": [
+              0,
+              1.25,
+              0
+            ],
+            "fov": 42
+          },
+          "selectedTool": "eau",
+          "paddleEquipped": true,
+          "toolRadii": {
+            "eau": 1.5,
+            "souffle": 0.5,
+            "gaz": 1
+          },
+          "paddleSettings": {
+            "shape": "barre",
+            "target": [
+              0,
+              0.35,
+              0.1
+            ],
+            "angle": -0.5
+          },
+          "shortcutsEnabled": false
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "brasier",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              3.3,
+              1.7,
+              4
+            ],
+            "target": [
+              0,
+              1.25,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "XL",
+          "selectedTool": "eau",
+          "paddleEquipped": true,
+          "toolRadii": {
+            "souffle": 0.5,
+            "eau": 1.5
+          },
+          "shortcutsEnabled": false,
+          "paddleSettings": {
+            "shape": "barre",
+            "target": [
+              0,
+              0.35,
+              0.1
+            ],
+            "angle": -0.5
+          }
+        }
+      }
+    },
+    {
+      "id": "couloir-lance-porte",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "couloir",
+          "tier": "S",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              -2.4,
+              1.5,
+              -0.2
+            ],
+            "target": [
+              -1.4,
+              1.45,
+              -0.2
+            ],
+            "fov": 70
+          },
+          "selectedTool": "porte",
+          "carriedPilot": false
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "couloir",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              -2.4,
+              1.5,
+              -0.2
+            ],
+            "target": [
+              -1.4,
+              1.45,
+              -0.2
+            ],
+            "fov": 70
+          },
+          "tier": "S",
+          "selectedTool": "porte",
+          "carriedPilot": false
+        }
+      }
+    },
+    {
+      "id": "arene-sortileges",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "arene",
+          "tier": "L",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              0,
+              2.3,
+              5.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "selectedTool": "sorts",
+          "toolRadii": {
+            "etincelle": 0.75,
+            "lance": 2
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "arene",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0,
+              2.3,
+              5.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "L",
+          "selectedTool": "sorts",
+          "toolRadii": {
+            "lance": 2,
+            "etincelle": 0.75
+          }
+        }
+      }
+    },
+    {
+      "id": "festival-domaine-elargi",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "festival",
+          "tier": "XL",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              0,
+              0.95,
+              4.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "domainSteps": [
+            0,
+            0.25,
+            2
+          ],
+          "domainScale": 2
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "festival",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0,
+              0.95,
+              4.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "XL",
+          "domainSteps": [
+            0,
+            0.25,
+            2
+          ],
+          "domainScale": 2
+        }
+      }
+    },
+    {
+      "id": "bois-retouche-rafales-et-domaine",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "L",
+          "combustion": {
+            "burnRate": 15,
+            "oxygenDemand": 3,
+            "oxygenMix": 2
+          },
+          "flow": {
+            "wind": [
+              0.5,
+              1.75,
+              -2
+            ],
+            "viscosity": 0.0002,
+            "spongeTop": 6
+          },
+          "render": {
+            "exposure": 4,
+            "fireGlow": 0.75,
+            "raySteps": 128,
+            "detailOctaves": 2,
+            "lightUpdateStride": 4
+          },
+          "camera": {
+            "position": [
+              1.5,
+              1,
+              2.5
+            ],
+            "target": [
+              0,
+              0.5,
+              0
+            ],
+            "fov": 40
+          },
+          "domainSteps": [
+            -0.5,
+            0.25,
+            2
+          ],
+          "domainScale": 1.5,
+          "gust": {
+            "frequency": 60,
+            "peak": [
+              30,
+              40,
+              0
+            ],
+            "spread": 180,
+            "variation": 100,
+            "durationVariation": 90,
+            "gapVariation": 55
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 15,
+            "oxygenDemand": 3,
+            "sootFormation": 0,
+            "oxygenMix": 2
+          },
+          "flow": {
+            "wind": [
+              0.5,
+              1.75,
+              -2
+            ],
+            "viscosity": 0.0002,
+            "spongeTop": 6
+          },
+          "render": {
+            "exposure": 4,
+            "raySteps": 128,
+            "fireGlow": 0.75,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 2,
+            "lightUpdateStride": 4,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.5,
+              1,
+              2.5
+            ],
+            "target": [
+              0,
+              0.5,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "L",
+          "gust": {
+            "frequency": 60,
+            "peak": [
+              30,
+              40,
+              0
+            ],
+            "spread": 180,
+            "variation": 100,
+            "durationVariation": 90,
+            "gapVariation": 55
+          },
+          "domainSteps": [
+            -0.5,
+            0.25,
+            2
+          ],
+          "domainScale": 1.5
+        }
+      }
+    },
+    {
+      "id": "orientation-en-air-calme",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {
+            "wind": [
+              0,
+              0,
+              0
+            ]
+          },
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "windOrientation": {
+            "bearing": 360,
+            "elevation": -90
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {
+            "wind": [
+              0,
+              0,
+              0
+            ]
+          },
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "windOrientation": {
+            "bearing": 360,
+            "elevation": -90
+          }
+        }
+      }
+    }
+  ]
+}

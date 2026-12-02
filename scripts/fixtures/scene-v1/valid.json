@@ -1,0 +1,786 @@
+{
+  "version": 1,
+  "category": "valid",
+  "cases": [
+    {
+      "id": "recette-bougie",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bougie",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0.2,
+              0.105,
+              0.27
+            ],
+            "target": [
+              0,
+              0.074,
+              0
+            ],
+            "fov": 32
+          },
+          "tier": "S"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bougie",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0.2,
+              0.105,
+              0.27
+            ],
+            "target": [
+              0,
+              0.074,
+              0
+            ],
+            "fov": 32
+          },
+          "tier": "S"
+        }
+      }
+    },
+    {
+      "id": "recette-bois",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "recette-torche",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "torche",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.15,
+              0.58,
+              1.5
+            ],
+            "target": [
+              0,
+              0.43,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "L"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "torche",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.15,
+              0.58,
+              1.5
+            ],
+            "target": [
+              0,
+              0.43,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "L"
+        }
+      }
+    },
+    {
+      "id": "recette-brasier",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "brasier",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.15,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 0.5,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              3.3,
+              1.7,
+              4
+            ],
+            "target": [
+              0,
+              1.25,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "XL"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "brasier",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.15,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 0.5,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              3.3,
+              1.7,
+              4
+            ],
+            "target": [
+              0,
+              1.25,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "XL"
+        }
+      }
+    },
+    {
+      "id": "recette-lance",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "lance",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0.5,
+              1.4,
+              4.8
+            ],
+            "target": [
+              0.05,
+              1.05,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "S"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "lance",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0.5,
+              1.4,
+              4.8
+            ],
+            "target": [
+              0.05,
+              1.05,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "S"
+        }
+      }
+    },
+    {
+      "id": "recette-fumee",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "fumee",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              2.8,
+              1.6,
+              3.6
+            ],
+            "target": [
+              0,
+              1.15,
+              0
+            ],
+            "fov": 44
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "fumee",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.25,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              2.8,
+              1.6,
+              3.6
+            ],
+            "target": [
+              0,
+              1.15,
+              0
+            ],
+            "fov": 44
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "recette-cabane",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "cabane",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.95,
+              1.15,
+              2.45
+            ],
+            "target": [
+              0,
+              0.55,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "L"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "cabane",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.95,
+              1.15,
+              2.45
+            ],
+            "target": [
+              0,
+              0.55,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "L"
+        }
+      }
+    },
+    {
+      "id": "recette-festival",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "festival",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0,
+              0.95,
+              4.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "XL"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "festival",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0,
+              0.95,
+              4.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "XL"
+        }
+      }
+    },
+    {
+      "id": "recette-couloir",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "couloir",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 6,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              -2.4,
+              1.5,
+              -0.2
+            ],
+            "target": [
+              -1.4,
+              1.45,
+              -0.2
+            ],
+            "fov": 70
+          },
+          "tier": "M"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "couloir",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 6,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              -2.4,
+              1.5,
+              -0.2
+            ],
+            "target": [
+              -1.4,
+              1.45,
+              -0.2
+            ],
+            "fov": 70
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "recette-arene",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "arene",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0,
+              2.3,
+              5.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "L"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "arene",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.2,
+            "fireGlowRadius": 14,
+            "edgeFade": 1,
+            "edgeFadeCells": 10,
+            "sharpen": 1,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0,
+              2.3,
+              5.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "L"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,375 @@
+{
+  "version": 1,
+  "category": "legacy",
+  "cases": [
+    {
+      "id": "c6-bois-sans-ajouts",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "S",
+          "combustion": {
+            "burnRate": 9
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 9,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "S"
+        }
+      }
+    },
+    {
+      "id": "c75-halo-sans-nettete",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {
+            "fireGlow": 0.75,
+            "fireGlowRadius": 6,
+            "edgeFade": 1,
+            "edgeFadeCells": 3
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0.75,
+            "fireGlowRadius": 6,
+            "edgeFade": 1,
+            "edgeFadeCells": 3,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "avant-c81b-oxygen-sans-melange",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {
+            "oxygenDemand": 2,
+            "sootFormation": 1.5
+          },
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 2,
+            "sootFormation": 1.5,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "avant-c100-echelle-uniforme",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {
+            "temporalBlend": 0.5,
+            "emptySpaceSkip": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "domainScale": 1.3
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "emptySpaceSkip": 0,
+            "temporalBlend": 0.5,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "domainScale": 1.3
+        }
+      }
+    },
+    {
+      "id": "ancienne-rafale-sans-variations",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {
+            "wind": [
+              -1,
+              0,
+              0
+            ]
+          },
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "gust": {
+            "frequency": 30,
+            "peak": [
+              0,
+              0,
+              -3
+            ]
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {
+            "wind": [
+              -1,
+              0,
+              0
+            ]
+          },
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M",
+          "gust": {
+            "frequency": 30,
+            "peak": [
+              0,
+              0,
+              -3
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

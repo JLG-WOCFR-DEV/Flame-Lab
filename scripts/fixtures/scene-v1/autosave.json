@@ -1,0 +1,645 @@
+{
+  "version": 1,
+  "category": "autosave",
+  "cases": [
+    {
+      "id": "autosave-v1-absent",
+      "input": {
+        "kind": "autosave",
+        "entries": {}
+      },
+      "expected": {
+        "document": null
+      }
+    },
+    {
+      "id": "autosave-v1-ancien",
+      "input": {
+        "kind": "autosave",
+        "entries": {
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{\"burnRate\":9},\"flow\":{},\"render\":{\"exposure\":2},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}",
+          "unrelated": "à conserver"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 9,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "S"
+        }
+      }
+    },
+    {
+      "id": "autosave-v1-json-corrompu",
+      "input": {
+        "kind": "autosave",
+        "entries": {
+          "flame-core:scene:v1": "{"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "json-syntax",
+          "path": "JSON"
+        }
+      }
+    },
+    {
+      "id": "autosave-v1-version-inconnue",
+      "input": {
+        "kind": "autosave",
+        "entries": {
+          "flame-core:scene:v1": "{\"version\":2,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-version",
+          "path": "version"
+        }
+      }
+    },
+    {
+      "id": "studio-emplacement-actuel-prioritaire",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{\"version\":1,\"revision\":{\"time\":23,\"tab\":\"1234567890abcdef1234567890abcdef\"},\"document\":{\"version\":1,\"preset\":\"bois\",\"tier\":\"L\",\"combustion\":{\"burnRate\":15,\"oxygenDemand\":3,\"oxygenMix\":2},\"flow\":{\"wind\":[0.5,1.75,-2],\"viscosity\":0.0002,\"spongeTop\":6},\"render\":{\"exposure\":4,\"fireGlow\":0.75,\"raySteps\":128,\"detailOctaves\":2,\"lightUpdateStride\":4},\"camera\":{\"position\":[1.5,1,2.5],\"target\":[0,0.5,0],\"fov\":40},\"domainSteps\":[-0.5,0.25,2],\"domainScale\":1.5,\"gust\":{\"frequency\":60,\"peak\":[30,40,0],\"spread\":180,\"variation\":100,\"durationVariation\":90,\"gapVariation\":55}}}",
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{\"burnRate\":9},\"flow\":{},\"render\":{\"exposure\":2},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 15,
+            "oxygenDemand": 3,
+            "sootFormation": 0,
+            "oxygenMix": 2
+          },
+          "flow": {
+            "wind": [
+              0.5,
+              1.75,
+              -2
+            ],
+            "viscosity": 0.0002,
+            "spongeTop": 6
+          },
+          "render": {
+            "exposure": 4,
+            "raySteps": 128,
+            "fireGlow": 0.75,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 2,
+            "lightUpdateStride": 4,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.5,
+              1,
+              2.5
+            ],
+            "target": [
+              0,
+              0.5,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "L",
+          "gust": {
+            "frequency": 60,
+            "peak": [
+              30,
+              40,
+              0
+            ],
+            "spread": 180,
+            "variation": 100,
+            "durationVariation": 90,
+            "gapVariation": 55
+          },
+          "domainSteps": [
+            -0.5,
+            0.25,
+            2
+          ],
+          "domainScale": 1.5
+        }
+      }
+    },
+    {
+      "id": "studio-ancien-autosave-global",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{\"burnRate\":9},\"flow\":{},\"render\":{\"exposure\":2},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 9,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "S"
+        }
+      }
+    },
+    {
+      "id": "studio-ancienne-copie-par-recette",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:palette:scene:v1:bois": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{\"burnRate\":9},\"flow\":{},\"render\":{\"exposure\":2},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 9,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "S"
+        }
+      }
+    },
+    {
+      "id": "studio-retombe-sur-autosave-ancien",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{",
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{\"burnRate\":9},\"flow\":{},\"render\":{\"exposure\":2},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 9,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "S"
+        }
+      }
+    },
+    {
+      "id": "studio-enveloppe-corrompue",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "corrupt-slot"
+        }
+      }
+    },
+    {
+      "id": "studio-revision-corrompue",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{\"version\":1,\"revision\":{\"time\":0,\"tab\":\"non-hex\"},\"document\":{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{\"burnRate\":9},\"flow\":{},\"render\":{\"exposure\":2},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}}"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "corrupt-slot"
+        }
+      }
+    },
+    {
+      "id": "studio-document-ne-correspond-pas-au-slot",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{\"version\":1,\"revision\":{\"time\":23,\"tab\":\"1234567890abcdef1234567890abcdef\"},\"document\":{\"version\":1,\"preset\":\"torche\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.15,0.58,1.5],\"target\":[0,0.43,0],\"fov\":40}}}"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "corrupt-slot"
+        }
+      }
+    },
+    {
+      "id": "studio-v1-limite-enveloppe-depassee",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": {
+            "text": "{\"version\":1,\"revision\":{\"time\":23,\"tab\":\"1234567890abcdef1234567890abcdef\"},\"document\":{\"version\":1,\"preset\":\"bois\",\"tier\":\"L\",\"combustion\":{\"burnRate\":15,\"oxygenDemand\":3,\"oxygenMix\":2},\"flow\":{\"wind\":[0.5,1.75,-2],\"viscosity\":0.0002,\"spongeTop\":6},\"render\":{\"exposure\":4,\"fireGlow\":0.75,\"raySteps\":128,\"detailOctaves\":2,\"lightUpdateStride\":4},\"camera\":{\"position\":[1.5,1,2.5],\"target\":[0,0.5,0],\"fov\":40},\"domainSteps\":[-0.5,0.25,2],\"domainScale\":1.5,\"gust\":{\"frequency\":60,\"peak\":[30,40,0],\"spread\":180,\"variation\":100,\"durationVariation\":90,\"gapVariation\":55}}}",
+            "suffix": {
+              "unit": " ",
+              "count": 15979
+            }
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "corrupt-slot"
+        }
+      }
+    },
+    {
+      "id": "studio-version-future-conservee",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{\"version\":2,\"payload\":\"hors schéma v1\"}"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "future-slot"
+        }
+      }
+    },
+    {
+      "id": "studio-version-future-hors-taille-conservee",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": {
+            "text": "{\"version\":2,\"payload\":\"hors schéma v1\"}",
+            "suffix": {
+              "unit": " ",
+              "count": 16505
+            }
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "future-slot"
+        }
+      }
+    },
+    {
+      "id": "studio-version-future-avec-autosave-ancien",
+      "description": "Une enveloppe de version future est préservée en lecture seule pendant que l'ancien autosave global de la même recette fournit le document ; le lecteur renvoie le document et l'avertissement future-slot.",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "entries": {
+          "flame-studio:scene:v1:preset:bois": "{\"version\":2,\"payload\":\"hors schéma v1\"}",
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{\"burnRate\":9},\"flow\":{},\"render\":{\"exposure\":2},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 9,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "S"
+        },
+        "warning": "future-slot"
+      }
+    },
+    {
+      "id": "studio-charge-le-slot-du-decor",
+      "input": {
+        "kind": "studio-start",
+        "text": "https://flame.example/?scene=piece&tier=XL",
+        "entries": {
+          "flame-studio:scene:v1:scene:piece": "{\"version\":1,\"revision\":{\"time\":23,\"tab\":\"1234567890abcdef1234567890abcdef\"},\"document\":{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[0.65,1.2,3.3],\"target\":[-0.45,0.58,0.25],\"fov\":42}}}",
+          "flame-studio:scene:v1:preset:bois": "{\"version\":1,\"revision\":{\"time\":23,\"tab\":\"1234567890abcdef1234567890abcdef\"},\"document\":{\"version\":1,\"preset\":\"bois\",\"tier\":\"L\",\"combustion\":{\"burnRate\":15,\"oxygenDemand\":3,\"oxygenMix\":2},\"flow\":{\"wind\":[0.5,1.75,-2],\"viscosity\":0.0002,\"spongeTop\":6},\"render\":{\"exposure\":4,\"fireGlow\":0.75,\"raySteps\":128,\"detailOctaves\":2,\"lightUpdateStride\":4},\"camera\":{\"position\":[1.5,1,2.5],\"target\":[0,0.5,0],\"fov\":40},\"domainSteps\":[-0.5,0.25,2],\"domainScale\":1.5,\"gust\":{\"frequency\":60,\"peak\":[30,40,0],\"spread\":180,\"variation\":100,\"durationVariation\":90,\"gapVariation\":55}}}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0.65,
+              1.2,
+              3.3
+            ],
+            "target": [
+              -0.45,
+              0.58,
+              0.25
+            ],
+            "fov": 42
+          },
+          "tier": "S"
+        },
+        "decor": "piece",
+        "startupTierEligible": false
+      }
+    },
+    {
+      "id": "studio-lien-prioritaire-sur-autosave",
+      "input": {
+        "kind": "studio-start",
+        "text": "https://flame.example/next.html?scene=piece&preset=torche&tier=XL#flame-core-v1=eyJ2ZXJzaW9uIjoxLCJwcmVzZXQiOiJib2lzIiwidGllciI6IlMiLCJjb21idXN0aW9uIjp7ImJ1cm5SYXRlIjo5fSwiZmxvdyI6e30sInJlbmRlciI6eyJleHBvc3VyZSI6Mn0sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwfX0",
+        "entries": {
+          "flame-studio:scene:v1:scene:piece": "{\"version\":1,\"revision\":{\"time\":23,\"tab\":\"1234567890abcdef1234567890abcdef\"},\"document\":{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[0.65,1.2,3.3],\"target\":[-0.45,0.58,0.25],\"fov\":42}}}",
+          "flame-studio:scene:v1:preset:bois": "{\"version\":1,\"revision\":{\"time\":23,\"tab\":\"1234567890abcdef1234567890abcdef\"},\"document\":{\"version\":1,\"preset\":\"bois\",\"tier\":\"L\",\"combustion\":{\"burnRate\":15,\"oxygenDemand\":3,\"oxygenMix\":2},\"flow\":{\"wind\":[0.5,1.75,-2],\"viscosity\":0.0002,\"spongeTop\":6},\"render\":{\"exposure\":4,\"fireGlow\":0.75,\"raySteps\":128,\"detailOctaves\":2,\"lightUpdateStride\":4},\"camera\":{\"position\":[1.5,1,2.5],\"target\":[0,0.5,0],\"fov\":40},\"domainSteps\":[-0.5,0.25,2],\"domainScale\":1.5,\"gust\":{\"frequency\":60,\"peak\":[30,40,0],\"spread\":180,\"variation\":100,\"durationVariation\":90,\"gapVariation\":55}}}",
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"L\",\"combustion\":{\"burnRate\":15,\"oxygenDemand\":3,\"oxygenMix\":2},\"flow\":{\"wind\":[0.5,1.75,-2],\"viscosity\":0.0002,\"spongeTop\":6},\"render\":{\"exposure\":4,\"fireGlow\":0.75,\"raySteps\":128,\"detailOctaves\":2,\"lightUpdateStride\":4},\"camera\":{\"position\":[1.5,1,2.5],\"target\":[0,0.5,0],\"fov\":40},\"domainSteps\":[-0.5,0.25,2],\"domainScale\":1.5,\"gust\":{\"frequency\":60,\"peak\":[30,40,0],\"spread\":180,\"variation\":100,\"durationVariation\":90,\"gapVariation\":55}}"
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 9,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "S"
+        },
+        "decor": "piece",
+        "startupTierEligible": false
+      }
+    },
+    {
+      "id": "studio-ancien-decor-sans-identite",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "decor": "piece",
+        "entries": {
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[0.65,1.2,3.3],\"target\":[-0.45,0.58,0.25],\"fov\":42}}"
+        }
+      },
+      "expected": {
+        "document": null
+      }
+    },
+    {
+      "id": "studio-ancien-decor-avec-identite",
+      "input": {
+        "kind": "studio-slot",
+        "preset": "bois",
+        "decor": "piece",
+        "entries": {
+          "flame-core:scene:v1": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"S\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[0.65,1.2,3.3],\"target\":[-0.45,0.58,0.25],\"fov\":42}}"
+        },
+        "entryState": {
+          "studioSceneEdit": {
+            "id": "piece",
+            "autosave": "{\"version\":1,\"preset\":\"bois\",\"combustion\":{\"oxygenDemand\":0,\"sootFormation\":0,\"oxygenMix\":0},\"flow\":{},\"render\":{\"fireGlow\":0,\"fireGlowRadius\":14,\"edgeFade\":0,\"edgeFadeCells\":10,\"sharpen\":0,\"multiScatter\":0,\"detailOctaves\":1,\"lightUpdateStride\":1,\"floorShadow\":0},\"camera\":{\"position\":[0.65,1.2,3.3],\"target\":[-0.45,0.58,0.25],\"fov\":42},\"tier\":\"S\"}"
+          }
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              0.65,
+              1.2,
+              3.3
+            ],
+            "target": [
+              -0.45,
+              0.58,
+              0.25
+            ],
+            "fov": 42
+          },
+          "tier": "S"
+        }
+      }
+    }
+  ]
+}

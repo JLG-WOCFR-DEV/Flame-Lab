@@ -1,0 +1,1274 @@
+{
+  "version": 1,
+  "category": "corrupt",
+  "cases": [
+    {
+      "id": "json-tronque",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}"
+      },
+      "expected": {
+        "reject": {
+          "code": "json-syntax",
+          "path": "JSON"
+        }
+      }
+    },
+    {
+      "id": "json-nan-litteral",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{\"exposure\":NaN},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "json-syntax",
+          "path": "JSON"
+        }
+      }
+    },
+    {
+      "id": "json-taille-exacte",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}",
+        "suffix": {
+          "unit": " ",
+          "count": 16238
+        }
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "json-taille-depassee",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}",
+        "suffix": {
+          "unit": " ",
+          "count": 16239
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "json-size",
+          "path": "JSON"
+        }
+      }
+    },
+    {
+      "id": "exposant-infini-positif",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{\"exposure\":1e309},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "finite-number-required",
+          "path": "render.exposure"
+        }
+      }
+    },
+    {
+      "id": "exposant-infini-negatif",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{\"wind\":[0,-1e309,0]},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "finite-number-required",
+          "path": "flow.wind[1]"
+        }
+      }
+    },
+    {
+      "id": "doublon-version-derniere-acceptee",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":42,\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "doublon-version-derniere-inconnue",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"version\":42,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-version",
+          "path": "version"
+        }
+      }
+    },
+    {
+      "id": "doublon-exposition-derniere-acceptee",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{\"exposure\":99,\"exposure\":3},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 3,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "racine-tableau",
+      "input": {
+        "kind": "scene",
+        "value": []
+      },
+      "expected": {
+        "reject": {
+          "code": "object-required",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "version-absente",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "required-key",
+          "path": "document.version"
+        }
+      }
+    },
+    {
+      "id": "version-future",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 2,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-version",
+          "path": "version"
+        }
+      }
+    },
+    {
+      "id": "version-texte",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": "1",
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-version",
+          "path": "version"
+        }
+      }
+    },
+    {
+      "id": "recette-inconnue",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "chemin-inconnu",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-reference",
+          "path": "preset"
+        }
+      }
+    },
+    {
+      "id": "tier-inconnu",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "XXL",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-reference",
+          "path": "tier"
+        }
+      }
+    },
+    {
+      "id": "champ-decor-hors-document",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "scene": "piece"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "document"
+        }
+      }
+    },
+    {
+      "id": "cle-prototype-inconnue",
+      "input": {
+        "kind": "scene-text",
+        "text": "{\"version\":1,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{\"__proto__\":{}},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-key",
+          "path": "combustion"
+        }
+      }
+    },
+    {
+      "id": "groupe-rendu-nul",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": null,
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "object-required",
+          "path": "render"
+        }
+      }
+    },
+    {
+      "id": "surcharge-texte",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {
+            "burnRate": "20"
+          },
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "finite-number-required",
+          "path": "combustion.burnRate"
+        }
+      }
+    },
+    {
+      "id": "raccourcis-type-faux",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "shortcutsEnabled": 1
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "boolean-required",
+          "path": "shortcutsEnabled"
+        }
+      }
+    },
+    {
+      "id": "vent-longueur-incorrecte",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {
+            "wind": [
+              1,
+              2
+            ]
+          },
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "vec3-required",
+          "path": "flow.wind"
+        }
+      }
+    },
+    {
+      "id": "direction-lumiere-nulle",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {
+            "lightDirection": [
+              0,
+              0,
+              0
+            ]
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "nonzero-vector-required",
+          "path": "render.lightDirection"
+        }
+      }
+    },
+    {
+      "id": "rayons-nombre-fractionnaire",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {
+            "raySteps": 48.5
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "integer-required",
+          "path": "render.raySteps"
+        }
+      }
+    },
+    {
+      "id": "rayons-trop-nombreux",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {
+            "raySteps": 129
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "render.raySteps"
+        }
+      }
+    },
+    {
+      "id": "exposition-hors-bornes",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {
+            "exposure": -0.01
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "render.exposure"
+        }
+      }
+    },
+    {
+      "id": "rampe-oxygene-hors-bornes",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {
+            "oxygenMix": 20.01
+          },
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "combustion.oxygenMix"
+        }
+      }
+    },
+    {
+      "id": "fov-hors-bornes",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 101
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "camera.fov"
+        }
+      }
+    },
+    {
+      "id": "camera-cible-coincidente",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "target": [
+              0,
+              0,
+              0
+            ],
+            "fov": 45
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "camera"
+        }
+      }
+    },
+    {
+      "id": "rafale-norme-hors-bornes",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "gust": {
+            "frequency": 60,
+            "peak": [
+              40,
+              40,
+              0
+            ]
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "gust.peak"
+        }
+      }
+    },
+    {
+      "id": "orientation-incomplete",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "windOrientation": {
+            "bearing": 180
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "required-key",
+          "path": "windOrientation.elevation"
+        }
+      }
+    },
+    {
+      "id": "echelle-domaine-hors-ensemble",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "domainScale": 3
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unsupported-value",
+          "path": "domainScale"
+        }
+      }
+    },
+    {
+      "id": "pas-domaine-hors-borne",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "domainSteps": [
+            0,
+            2.25,
+            0
+          ]
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unsupported-value",
+          "path": "domainSteps"
+        }
+      }
+    },
+    {
+      "id": "pas-domaine-hors-quart",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "domainSteps": [
+            0,
+            0.3,
+            0
+          ]
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unsupported-value",
+          "path": "domainSteps"
+        }
+      }
+    },
+    {
+      "id": "festival-domaine-reduit",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "festival",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              0,
+              0.95,
+              4.6
+            ],
+            "target": [
+              0,
+              0.8,
+              0
+            ],
+            "fov": 42
+          },
+          "domainSteps": [
+            -0.25,
+            0,
+            0
+          ]
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "recipe-constraint",
+          "path": "domainSteps"
+        }
+      }
+    },
+    {
+      "id": "outil-inconnu",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "selectedTool": "sifflet"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unavailable-tool",
+          "path": "selectedTool"
+        }
+      }
+    },
+    {
+      "id": "outil-porte-hors-recette",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "selectedTool": "porte"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unavailable-tool",
+          "path": "selectedTool"
+        }
+      }
+    },
+    {
+      "id": "palette-indisponible-cabane",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "cabane",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.95,
+              1.15,
+              2.45
+            ],
+            "target": [
+              0,
+              0.55,
+              0
+            ],
+            "fov": 42
+          },
+          "selectedTool": "palette"
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unavailable-tool",
+          "path": "selectedTool"
+        }
+      }
+    },
+    {
+      "id": "palette-combinaison-inconnue",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "selectedTool": "gaz",
+          "paddleEquipped": true
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "incompatible-tools",
+          "path": "paddleEquipped"
+        }
+      }
+    },
+    {
+      "id": "palette-forme-inconnue",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "paddleSettings": {
+            "shape": "ronde",
+            "target": [
+              0,
+              0,
+              0
+            ],
+            "angle": 0
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-reference",
+          "path": "paddleSettings.shape"
+        }
+      }
+    },
+    {
+      "id": "rayon-outil-hors-ensemble",
+      "input": {
+        "kind": "scene",
+        "value": {
+          "version": 1,
+          "preset": "bois",
+          "tier": "M",
+          "combustion": {},
+          "flow": {},
+          "render": {},
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "toolRadii": {
+            "lance": 0.6
+          }
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "unsupported-value",
+          "path": "toolRadii"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,363 @@
+{
+  "version": 1,
+  "category": "share",
+  "cases": [
+    {
+      "id": "lien-web-ancien-alias",
+      "input": {
+        "kind": "url",
+        "text": "https://flame.example/next.html?scene=piece&tier=XL#flame-core-v1=eyJ2ZXJzaW9uIjoxLCJwcmVzZXQiOiJib2lzIiwidGllciI6IlMiLCJjb21idXN0aW9uIjp7ImJ1cm5SYXRlIjo5fSwiZmxvdyI6e30sInJlbmRlciI6eyJleHBvc3VyZSI6Mn0sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwfX0"
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "burnRate": 9,
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "exposure": 2,
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "S"
+        }
+      }
+    },
+    {
+      "id": "lien-profond-electron",
+      "input": {
+        "kind": "url",
+        "text": "flame-lab://app/index.html?preset=brasier&tier=S#flame-core-v1=eyJ2ZXJzaW9uIjoxLCJwcmVzZXQiOiJicmFzaWVyIiwidGllciI6IlhMIiwiY29tYnVzdGlvbiI6e30sImZsb3ciOnt9LCJyZW5kZXIiOnt9LCJjYW1lcmEiOnsicG9zaXRpb24iOlszLjMsMS43LDRdLCJ0YXJnZXQiOlswLDEuMjUsMF0sImZvdiI6NDJ9LCJzZWxlY3RlZFRvb2wiOiJlYXUiLCJwYWRkbGVFcXVpcHBlZCI6dHJ1ZSwidG9vbFJhZGlpIjp7ImVhdSI6MS41LCJzb3VmZmxlIjowLjUsImdheiI6MX0sInBhZGRsZVNldHRpbmdzIjp7InNoYXBlIjoiYmFycmUiLCJ0YXJnZXQiOlswLDAuMzUsMC4xXSwiYW5nbGUiOi0wLjV9LCJzaG9ydGN1dHNFbmFibGVkIjpmYWxzZX0"
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "brasier",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              3.3,
+              1.7,
+              4
+            ],
+            "target": [
+              0,
+              1.25,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "XL",
+          "selectedTool": "eau",
+          "paddleEquipped": true,
+          "toolRadii": {
+            "souffle": 0.5,
+            "eau": 1.5
+          },
+          "shortcutsEnabled": false,
+          "paddleSettings": {
+            "shape": "barre",
+            "target": [
+              0,
+              0.35,
+              0.1
+            ],
+            "angle": -0.5
+          }
+        }
+      }
+    },
+    {
+      "id": "fragment-sans-url",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=eyJ2ZXJzaW9uIjoxLCJwcmVzZXQiOiJicmFzaWVyIiwidGllciI6IlhMIiwiY29tYnVzdGlvbiI6e30sImZsb3ciOnt9LCJyZW5kZXIiOnt9LCJjYW1lcmEiOnsicG9zaXRpb24iOlszLjMsMS43LDRdLCJ0YXJnZXQiOlswLDEuMjUsMF0sImZvdiI6NDJ9LCJzZWxlY3RlZFRvb2wiOiJlYXUiLCJwYWRkbGVFcXVpcHBlZCI6dHJ1ZSwidG9vbFJhZGlpIjp7ImVhdSI6MS41LCJzb3VmZmxlIjowLjUsImdheiI6MX0sInBhZGRsZVNldHRpbmdzIjp7InNoYXBlIjoiYmFycmUiLCJ0YXJnZXQiOlswLDAuMzUsMC4xXSwiYW5nbGUiOi0wLjV9LCJzaG9ydGN1dHNFbmFibGVkIjpmYWxzZX0"
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "brasier",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              3.3,
+              1.7,
+              4
+            ],
+            "target": [
+              0,
+              1.25,
+              0
+            ],
+            "fov": 42
+          },
+          "tier": "XL",
+          "selectedTool": "eau",
+          "paddleEquipped": true,
+          "toolRadii": {
+            "souffle": 0.5,
+            "eau": 1.5
+          },
+          "shortcutsEnabled": false,
+          "paddleSettings": {
+            "shape": "barre",
+            "target": [
+              0,
+              0.35,
+              0.1
+            ],
+            "angle": -0.5
+          }
+        }
+      }
+    },
+    {
+      "id": "fragment-utf8-avec-bom",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=77u_eyJ2ZXJzaW9uIjoxLCJwcmVzZXQiOiJib2lzIiwidGllciI6Ik0iLCJjb21idXN0aW9uIjp7fSwiZmxvdyI6e30sInJlbmRlciI6e30sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwfX0"
+      },
+      "expected": {
+        "document": {
+          "version": 1,
+          "preset": "bois",
+          "combustion": {
+            "oxygenDemand": 0,
+            "sootFormation": 0,
+            "oxygenMix": 0
+          },
+          "flow": {},
+          "render": {
+            "fireGlow": 0,
+            "fireGlowRadius": 14,
+            "edgeFade": 0,
+            "edgeFadeCells": 10,
+            "sharpen": 0,
+            "multiScatter": 0,
+            "detailOctaves": 1,
+            "lightUpdateStride": 1,
+            "floorShadow": 0
+          },
+          "camera": {
+            "position": [
+              1.78,
+              0.92,
+              2.25
+            ],
+            "target": [
+              0,
+              0.66,
+              0
+            ],
+            "fov": 40
+          },
+          "tier": "M"
+        }
+      }
+    },
+    {
+      "id": "url-sans-fragment",
+      "input": {
+        "kind": "url",
+        "text": "https://flame.example/?preset=torche&tier=S"
+      },
+      "expected": {
+        "document": null
+      }
+    },
+    {
+      "id": "fragment-vide",
+      "input": {
+        "kind": "hash",
+        "text": ""
+      },
+      "expected": {
+        "document": null
+      }
+    },
+    {
+      "id": "url-relative",
+      "input": {
+        "kind": "url",
+        "text": "/index.html#flame-core-v1=eyJ2ZXJzaW9uIjoxLCJwcmVzZXQiOiJib2lzIiwidGllciI6IlMiLCJjb21idXN0aW9uIjp7ImJ1cm5SYXRlIjo5fSwiZmxvdyI6e30sInJlbmRlciI6eyJleHBvc3VyZSI6Mn0sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwfX0"
+      },
+      "expected": {
+        "reject": {
+          "code": "url-required"
+        }
+      }
+    },
+    {
+      "id": "version-fragment-inconnue",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v2=YQ"
+      },
+      "expected": {
+        "reject": {
+          "code": "share-format"
+        }
+      }
+    },
+    {
+      "id": "fragment-charge-absente",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1="
+      },
+      "expected": {
+        "reject": {
+          "code": "share-encoding"
+        }
+      }
+    },
+    {
+      "id": "fragment-remplissage-interdit",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=YQ=="
+      },
+      "expected": {
+        "reject": {
+          "code": "share-encoding"
+        }
+      }
+    },
+    {
+      "id": "fragment-bits-non-canoniques",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=YR"
+      },
+      "expected": {
+        "reject": {
+          "code": "share-encoding"
+        }
+      }
+    },
+    {
+      "id": "fragment-utf8-invalide",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=_w"
+      },
+      "expected": {
+        "reject": {
+          "code": "share-encoding"
+        }
+      }
+    },
+    {
+      "id": "fragment-trop-long",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=",
+        "suffix": {
+          "unit": "a",
+          "count": 21847
+        }
+      },
+      "expected": {
+        "reject": {
+          "code": "share-size"
+        }
+      }
+    },
+    {
+      "id": "fragment-json-tronque",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=ew"
+      },
+      "expected": {
+        "reject": {
+          "code": "json-syntax",
+          "path": "JSON"
+        }
+      }
+    },
+    {
+      "id": "fragment-version-document-inconnue",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=eyJ2ZXJzaW9uIjoyLCJwcmVzZXQiOiJib2lzIiwidGllciI6Ik0iLCJjb21idXN0aW9uIjp7fSwiZmxvdyI6e30sInJlbmRlciI6e30sImNhbWVyYSI6eyJwb3NpdGlvbiI6WzEuNzgsMC45MiwyLjI1XSwidGFyZ2V0IjpbMCwwLjY2LDBdLCJmb3YiOjQwfX0"
+      },
+      "expected": {
+        "reject": {
+          "code": "unknown-version",
+          "path": "version"
+        }
+      }
+    },
+    {
+      "id": "fragment-valeur-hors-bornes",
+      "input": {
+        "kind": "hash",
+        "text": "#flame-core-v1=eyJ2ZXJzaW9uIjoxLCJwcmVzZXQiOiJib2lzIiwidGllciI6Ik0iLCJjb21idXN0aW9uIjp7fSwiZmxvdyI6e30sInJlbmRlciI6eyJleHBvc3VyZSI6MjF9LCJjYW1lcmEiOnsicG9zaXRpb24iOlsxLjc4LDAuOTIsMi4yNV0sInRhcmdldCI6WzAsMC42NiwwXSwiZm92Ijo0MH19"
+      },
+      "expected": {
+        "reject": {
+          "code": "out-of-range",
+          "path": "render.exposure"
+        }
+      }
+    }
+  ]
+}

@@ -228,11 +228,6 @@ try {
     [(r) => r[1] > 0, (r) => r[2] > trace[0][2], (r) => r[1] === 255].map(
       (f) => trace.find(f)?.[0],
     );
-  const order = (trace) =>
-    events(trace)
-      .map((tick, event) => ({ tick, event }))
-      .sort((a, b) => a.tick - b.tick)
-      .map((e) => e.event);
   writeFileSync(
     dir + 'recovery.json',
     JSON.stringify({
@@ -241,9 +236,10 @@ try {
       recovery,
     }),
   );
-  assert.deepEqual(order(recovery), order(nativeRecovery));
+  assert.ok(events(recovery).every(Number.isInteger));
+  assert.deepEqual(events(recovery), events(nativeRecovery));
   const swapped = outside(
-    rows.at(-1).actual,
+    rows.at(-1).reference,
     rows.find((r) => r.tick === 285).reference,
   );
   writeFileSync(

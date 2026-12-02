@@ -6,6 +6,8 @@ pub mod decor_light;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "embers.rs"]
 pub mod embers;
+#[cfg(not(target_arch = "wasm32"))]
+mod heat_haze;
 mod params;
 mod post;
 use crate::{
@@ -71,6 +73,11 @@ pub struct Render {
     occupancy: Field,
     lut: Field,
     post: Post,
+    #[cfg(not(target_arch = "wasm32"))]
+    heat_haze: Option<heat_haze::HeatHaze>,
+    /// Last native haze request (profile, mode, reduced motion), replayed on reconfigure.
+    #[cfg(not(target_arch = "wasm32"))]
+    haze_request: Option<(String, Option<String>, bool)>,
     lighting: Vec<Compute>,
     ray: Draw,
     composite: Vec<Draw>,
@@ -300,6 +307,10 @@ impl Render {
             occupancy,
             lut,
             post,
+            #[cfg(not(target_arch = "wasm32"))]
+            heat_haze: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            haze_request: None,
             lighting,
             ray,
             composite: vec![],
@@ -332,6 +343,8 @@ impl Render {
         Ok(render)
     }
     fn bind_composite(&mut self, device: &wgpu::Device) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.invalidate_haze_bindings();
         self.composite = [
             &self.post.volume,
             &self.post.history[0],
@@ -384,6 +397,8 @@ impl Render {
         self.rebind_depth(device);
         #[cfg(not(target_arch = "wasm32"))]
         self.refresh_ember_depth(device);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.invalidate_haze_bindings();
         Ok(())
     }
     fn rebind_depth(&mut self, device: &wgpu::Device) {
@@ -561,6 +576,8 @@ impl Render {
     fn resize_targets(&mut self, device: &wgpu::Device) {
         self.post.dispose();
         self.post = Post::new(device, self.size, self.params.render_scale, &self.linear);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.resize_haze(device);
         self.bind_composite(device);
         self.reset();
     }
@@ -728,6 +745,12 @@ impl Render {
             );
         }
         self.encode_bloom(encoder, current, trace);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.refresh_haze_bindings();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(haze) = &self.heat_haze {
+            haze.march(encoder);
+        }
         self.encode_composite(encoder, current, target, trace);
     }
     /// Occupancy reduce/dilate (0, 1) and light volume (2); occupancy only dispatches with skip on.
@@ -764,8 +787,12 @@ impl Render {
         trace: Option<(&Timestamps, u32)>,
     ) {
         let draw = &self.composite[current];
+        // C139 haze wins; its groups read hdr_before_halo() when embers exist.
         #[cfg(not(target_arch = "wasm32"))]
-        let draw = self.embers.as_ref().map_or(draw, |e| &e.composite);
+        let draw = self
+            .hazed_composite(current)
+            .or(self.embers.as_ref().map(|e| &e.composite))
+            .unwrap_or(draw);
         draw_pass(
             encoder,
             Some(draw),
@@ -872,6 +899,8 @@ impl Render {
         if self.disposed {
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.refresh_haze_bindings();
         match effect {
             PostEffect::Occupancy => self.encode_lighting(encoder, trace, 0..2),
             PostEffect::Light => self.encode_lighting(encoder, trace, 2..3),
@@ -936,6 +965,8 @@ impl Render {
         self.disposed = true;
         #[cfg(not(target_arch = "wasm32"))]
         self.embers.take();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.heat_haze.take();
         self.post.dispose();
         for f in [
             &self.output,

@@ -342,6 +342,8 @@ pub mod solver;
 
 pub mod stabilizers;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod heat_haze;
 pub mod native_look;
 
 #[cfg(not(target_arch = "wasm32"))]

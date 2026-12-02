@@ -331,6 +331,11 @@ impl Core {
         if self.decor_light().is_some() {
             replacement.set_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
         }
+        // C139: replay the haze request; strength follows the new recipe.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((profile, mode, reduced)) = self.heat_haze_request() {
+            replacement.set_heat_haze_profile(&profile, mode.as_deref(), reduced)?;
+        }
         let [width, height] = self.render.size();
         replacement.resize(width, height)?;
         replacement

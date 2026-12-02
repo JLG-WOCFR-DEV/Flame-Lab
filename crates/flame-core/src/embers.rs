@@ -324,6 +324,8 @@ impl Render {
         if self.embers.as_ref().map_or(0., |e| e.rate) != rate {
             self.embers = (capacity > 0)
                 .then(|| Embers::new(self, device, velocity, brushes, rate, capacity));
+            // Created, replaced or freed: the haze composite must read the new HDR.
+            self.invalidate_haze_bindings();
         }
         Ok(())
     }

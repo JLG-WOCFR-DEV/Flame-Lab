@@ -38,6 +38,11 @@ pub(crate) struct Post {
     pub blur_uniforms: Vec<wgpu::Buffer>,
 }
 impl Post {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn resolved_inputs(&self) -> [&Field; 3] {
+        [&self.volume, &self.history[0], &self.history[1]]
+    }
+
     pub fn new(device: &wgpu::Device, size: [u32; 2], scale: f64, linear: &wgpu::Sampler) -> Self {
         let fmt = wgpu::TextureFormat::Rgba16Float;
         let vsize = size.map(|v| (f64::from(v) * scale).floor().max(1.) as u32);

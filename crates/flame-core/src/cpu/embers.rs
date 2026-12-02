@@ -13,14 +13,76 @@ use serde::{Deserialize, Serialize};
 
 pub const BOIS_RATE: f64 = 36.;
 pub const MAX_EMBERS: u32 = 4096;
+#[derive(Clone, Copy)]
+pub struct Profile {
+    pub life_min: f64,
+    pub life_max: f64,
+    pub fall: f64,
+    pub radius: f64,
+    pub kick: f64,
+    pub cooling: f64,
+    pub intensity: f64,
+}
+pub const BOIS: Profile = Profile {
+    life_min: 0.9,
+    life_max: 2.8,
+    fall: 0.35,
+    radius: 0.0019,
+    kick: 0.7,
+    cooling: 0.45,
+    intensity: 22.,
+};
+pub const CABANE: Profile = Profile {
+    life_min: 1.4,
+    life_max: 4.,
+    fall: 0.18,
+    radius: 0.0022,
+    kick: 1.3,
+    cooling: 0.3,
+    intensity: 30.,
+};
+#[derive(Clone, Copy)]
+pub struct WoodBox {
+    pub offset: [u32; 3],
+    pub dims: [u32; 3],
+}
+impl WoodBox {
+    pub fn from_mask(grid: &Grid, combustible: &[u8]) -> Option<Self> {
+        let mut lo = grid.dims;
+        let mut hi = [0; 3];
+        let [nx, ny, _] = grid.dims;
+        for (index, &v) in combustible.iter().enumerate() {
+            if v <= 127 {
+                continue;
+            }
+            let i = index as u32;
+            for (axis, c) in [i % nx, i / nx % ny, i / (nx * ny)].into_iter().enumerate() {
+                lo[axis] = lo[axis].min(c);
+                hi[axis] = hi[axis].max(c);
+            }
+        }
+        if lo == grid.dims {
+            return None;
+        }
+        let offset = lo.map(|x| x.saturating_sub(1));
+        Some(Self {
+            offset,
+            dims: std::array::from_fn(|i| (hi[i] + 2).min(grid.dims[i]) - offset[i]),
+        })
+    }
+}
 pub fn capacity(rate: f64) -> Result<u32, String> {
+    profile_capacity(rate, BOIS)
+}
+pub fn profile_capacity(rate: f64, profile: Profile) -> Result<u32, String> {
     if !rate.is_finite() || !(0. ..=1000.).contains(&rate) {
         return Err("Débit de braises invalide".into());
     }
     if rate == 0. {
         return Ok(0);
     }
-    let count = ((rate * (2.8 + 4. * SIMULATION_DT)).ceil() as u32 + 1).next_multiple_of(64);
+    let count =
+        ((rate * (profile.life_max + 4. * SIMULATION_DT)).ceil() as u32 + 1).next_multiple_of(64);
     if count > MAX_EMBERS {
         return Err("Capacité de braises dépassée".into());
     }
@@ -52,11 +114,14 @@ fn random(seed: u32) -> impl FnMut() -> f64 {
     }
 }
 pub fn traits(slot: u32) -> [f64; 4] {
+    profile_traits(slot, BOIS)
+}
+pub fn profile_traits(slot: u32, p: Profile) -> [f64; 4] {
     let mut draw = random(pcg(slot.wrapping_add(0x5bd1e995)));
     [
-        0.9 + 1.9 * draw().powi(2),
-        0.35 * (0.5 + draw()),
-        0.0019 * (0.45 + 1.1 * draw().powi(3)),
+        p.life_min + (p.life_max - p.life_min) * draw().powi(2),
+        p.fall * (0.5 + draw()),
+        p.radius * (0.45 + 1.1 * draw().powi(3)),
         draw(),
     ]
 }
@@ -115,6 +180,9 @@ pub fn sources(brushes: &[Brush]) -> Vec<Source> {
         .collect()
 }
 pub trait Fields {
+    fn wood_emission(&self, _cell: [u32; 3]) -> f64 {
+        0.
+    }
     fn velocity(&self, p: V3) -> V3;
     fn scalars(&self, p: V3) -> [f64; 4];
     fn solid(&self, p: V3) -> f64;
@@ -132,33 +200,63 @@ fn direction(r0: f64, r1: f64, lift: f64) -> V3 {
     d.map(|x| x / length(d).max(1e-6))
 }
 pub fn birth(slot: u32, step: u32, brushes: &[Source], grid: &Grid, fields: &impl Fields) -> Ember {
-    if brushes.is_empty() {
+    profile_birth(slot, step, brushes, grid, fields, BOIS, None)
+}
+pub fn profile_birth(
+    slot: u32,
+    step: u32,
+    brushes: &[Source],
+    grid: &Grid,
+    fields: &impl Fields,
+    profile: Profile,
+    wood: Option<WoodBox>,
+) -> Ember {
+    let mut draw = random(pcg(slot.wrapping_add(pcg(step))));
+    let from_wood = draw() < 0.85;
+    let selected = wood.filter(|_| from_wood);
+    if selected.is_none() && brushes.is_empty() {
         return DEAD;
     }
-    let mut draw = random(pcg(slot.wrapping_add(pcg(step))));
-    draw(); // C77 chooses wood or brush here; Bois has no wood field.
     let low = grid.origin();
     for _ in 0..8 {
         let r: [f64; 5] = std::array::from_fn(|_| draw());
         let accept = draw();
-        let [a, b, info] = brushes
-            .iter()
-            .find(|s| r[0] < f64::from(s[2][0]))
-            .unwrap()
-            .map(|v| v.map(f64::from));
-        let position = if b[3] > 1.5 {
-            [
-                a[0] + (r[1] * 2. - 1.) * b[0],
-                a[1] + r[4] * (b[1] + a[3] + info[1]),
-                a[2] + (r[2] * 2. - 1.) * b[2],
-            ]
+        let (position, valid) = if let Some(b) = selected {
+            let cell: [u32; 3] = std::array::from_fn(|i| {
+                b.offset[i] + ((r[i] * f64::from(b.dims[i])) as u32).min(b.dims[i] - 1)
+            });
+            let d = direction(r[3], r[4], 0.5);
+            let p = std::array::from_fn(|i| {
+                low[i] + (f64::from(cell[i]) + 0.5 + 1.6 * d[i]) * grid.cell_size
+            });
+            (
+                p,
+                fields.wood_emission(cell) > 0.001 && fields.scalars(p)[1] > 0.3,
+            )
         } else {
-            let d = direction(r[2], r[3], 0.35);
-            let distance = (a[3] + info[1] * (2. * r[4] - 1.)).max(0.);
-            std::array::from_fn(|i| a[i] + (b[i] - a[i]) * r[1] + d[i] * distance)
+            let [a, b, info] = brushes
+                .iter()
+                .find(|s| r[0] < f64::from(s[2][0]))
+                .unwrap()
+                .map(|v| v.map(f64::from));
+            let position = if b[3] > 1.5 {
+                [
+                    a[0] + (r[1] * 2. - 1.) * b[0],
+                    a[1] + r[4] * (b[1] + a[3] + info[1]),
+                    a[2] + (r[2] * 2. - 1.) * b[2],
+                ]
+            } else {
+                let d = direction(r[2], r[3], 0.35);
+                let distance = (a[3] + info[1] * (2. * r[4] - 1.)).max(0.);
+                std::array::from_fn(|i| a[i] + (b[i] - a[i]) * r[1] + d[i] * distance)
+            };
+            (
+                position,
+                accept < smoothstep(0.3, 2., fields.scalars(position)[3]),
+            )
         };
         if (0..3).any(|i| position[i] <= low[i] || position[i] >= low[i] + grid.world_size[i])
-            || accept >= smoothstep(0.3, 2., fields.scalars(position)[3])
+            || !valid
             || fields.solid(position) > 0.5
         {
             continue;
@@ -168,13 +266,22 @@ pub fn birth(slot: u32, step: u32, brushes: &[Source], grid: &Grid, fields: &imp
         return Ember {
             position,
             age: 0.,
-            velocity: std::array::from_fn(|i| 0.6 * gas[i] + 0.7 * (0.4 + r[0]) * d[i]),
+            velocity: std::array::from_fn(|i| 0.6 * gas[i] + profile.kick * (0.4 + r[0]) * d[i]),
             temperature: 1350. + 400. * r[4],
         };
     }
     DEAD
 }
 pub fn step(ember: Ember, slot: u32, grid: &Grid, fields: &impl Fields) -> Ember {
+    profile_step(ember, slot, grid, fields, BOIS)
+}
+pub fn profile_step(
+    ember: Ember,
+    slot: u32,
+    grid: &Grid,
+    fields: &impl Fields,
+    profile: Profile,
+) -> Ember {
     if ember.age < 0. {
         return DEAD;
     }
@@ -187,7 +294,7 @@ pub fn step(ember: Ember, slot: u32, grid: &Grid, fields: &impl Fields) -> Ember
         }))
     };
     let blocked = |p| outside(p) == 0. && fields.solid(p) > 0.5;
-    let [life, fall, _, phase] = traits(slot);
+    let [life, fall, _, phase] = profile_traits(slot, profile);
     let dt = SIMULATION_DT;
     let p = ember.position;
     let weight = (-outside(p) / 0.6).exp();
@@ -214,7 +321,7 @@ pub fn step(ember: Ember, slot: u32, grid: &Grid, fields: &impl Fields) -> Ember
         velocity = [0.; 3];
     }
     let shelter = 1. - 0.85 * smoothstep(0.2, 1., fields.scalars(position)[1] * weight);
-    let temperature = 450. + (ember.temperature - 450.) * (-0.45 * dt * shelter).exp();
+    let temperature = 450. + (ember.temperature - 450.) * (-profile.cooling * dt * shelter).exp();
     let age = ember.age + dt;
     if age >= life || temperature <= 800. {
         DEAD
@@ -230,13 +337,19 @@ pub fn step(ember: Ember, slot: u32, grid: &Grid, fields: &impl Fields) -> Ember
 
 /// Radiance before distribution across the projected streak and soot attenuation.
 pub fn radiance(e: Ember, slot: u32) -> f64 {
+    profile_radiance(e, slot, BOIS)
+}
+pub fn profile_radiance(e: Ember, slot: u32, profile: Profile) -> f64 {
     if e.age < 0. {
         return 0.;
     }
-    let [life, _, _, phase] = traits(slot);
+    let [life, _, _, phase] = profile_traits(slot, profile);
     let heat = ((e.temperature - 800.) / 950.).max(0.);
     let fade = smoothstep(0., 0.06, e.age) * (1. - smoothstep(life * 0.65, life, e.age));
-    22. * heat.powf(2.2) * fade * (0.8 + 0.2 * (e.age * (9. + 14. * phase) + phase * 40.).sin())
+    profile.intensity
+        * heat.powf(2.2)
+        * fade
+        * (0.8 + 0.2 * (e.age * (9. + 14. * phase) + phase * 40.).sin())
 }
 pub fn transmission(eye: V3, p: V3, grid: &Grid, soot: impl Fn(V3) -> f64, extinction: f64) -> f64 {
     let delta: V3 = std::array::from_fn(|i| p[i] - eye[i]);

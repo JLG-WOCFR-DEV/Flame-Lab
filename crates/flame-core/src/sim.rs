@@ -41,9 +41,11 @@ pub struct Core {
     pub queue: wgpu::Queue,
     pub scalars: Field,
     pub velocity: Field,
-    mask: Field,
+    pub(crate) mask: Field,
     pub grid: Grid,
     recipe: Recipe,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) cabin: Option<crate::cabin::CabinGpu>,
     #[cfg(not(target_arch = "wasm32"))]
     native_embers: bool,
     output_format: wgpu::TextureFormat,
@@ -198,6 +200,8 @@ impl Core {
             recipe,
             output_format,
             #[cfg(not(target_arch = "wasm32"))]
+            cabin: None,
+            #[cfg(not(target_arch = "wasm32"))]
             native_embers: false,
             accumulator: 0.0,
             velocity,
@@ -233,16 +237,47 @@ impl Core {
         grid: Grid,
     ) -> Result<Self, String> {
         let mut core = Self::with_grid(device, queue, format, recipe, grid)?;
+        if core.recipe.id == "cabane" {
+            let cabin = crate::cabin::CabinGpu::new(
+                &core.device,
+                &core.grid,
+                &core.sim_uniform,
+                &core.mask,
+                &core.scalars,
+                &core.pressure,
+            )?;
+            core.simulation[REACTION_PASS] = cabin.reaction(
+                &core.device,
+                &core.grid,
+                &core.sim_uniform,
+                core.native_uniform.as_ref(),
+                [
+                    &core.owned[2],
+                    &core.pressure[0].solid,
+                    &core.owned[4],
+                    &core.scalars,
+                ],
+            );
+            core.alternate_reaction = None;
+            core.cabin = Some(cabin);
+        }
         core.native_embers = true;
         if core.recipe.id == "bois" {
             core.set_ember_rate(crate::cpu::embers::BOIS_RATE)?;
+        } else if core.recipe.id == "cabane" {
+            core.set_ember_rate(420.)?;
         }
         Ok(core)
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_ember_rate(&mut self, rate: f64) -> Result<(), String> {
-        self.render
-            .set_ember_rate(&self.device, &self.velocity, &self.recipe.brushes, rate)
+        self.render.set_ember_rate(
+            &self.device,
+            &self.velocity,
+            &self.recipe.brushes,
+            rate,
+            self.cabin.as_ref(),
+        )
     }
     pub fn recipe_id(&self) -> &str {
         &self.recipe.id
@@ -251,6 +286,15 @@ impl Core {
         let solver = 7 + (self.simulation.len() - 7) * self.pressure_cycles as usize;
         #[cfg(not(target_arch = "wasm32"))]
         let solver = solver + usize::from(self.render.ember_capacity() > 0);
+        #[cfg(not(target_arch = "wasm32"))]
+        let solver = solver
+            + self.cabin.as_ref().map_or(0, |_| {
+                1 + if self.step_count > 0 && self.step_count.is_multiple_of(60) {
+                    2 + self.pressure.len()
+                } else {
+                    0
+                }
+            });
         solver
     }
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
@@ -282,6 +326,14 @@ impl Core {
             let empty = f32::from(merged.iter().all(|v| *v == 0));
             self.queue
                 .write_buffer(buffer, 0, bytemuck::bytes_of(&empty));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(cabin) = &self.cabin {
+            cabin.external(&self.queue, mask);
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            cabin.mask(&mut encoder, &self.mask);
+            self.queue.submit([encoder.finish()]);
+            return Ok(());
         }
         self.mask.upload(&self.queue, &merged, 1);
         let solid = merged
@@ -434,6 +486,10 @@ impl Core {
         encoder: &mut wgpu::CommandEncoder,
         timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(cabin) = &self.cabin {
+            cabin.step(encoder, &self.mask, self.step_count);
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("simulation"),
             timestamp_writes: timestamps,
@@ -502,6 +558,19 @@ impl Core {
         Ok(())
     }
     pub fn bind_scene(&mut self) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(scene), Some(cabin)) = (&mut self.scene, &self.cabin) {
+            cabin.bind_scene(
+                &mut scene.pass,
+                &self.device,
+                &self.grid,
+                &self.sim_uniform,
+                &self.owned[4],
+            );
+        }
+        self.bind_scene_targets()
+    }
+    pub(crate) fn bind_scene_targets(&mut self) -> Result<(), String> {
         if let Some(scene) = &self.scene {
             self.render
                 .set_scene_color(&self.device, Some(scene.pass.color_view()))?;
@@ -546,6 +615,11 @@ impl Core {
     pub fn reset(&mut self) {
         assert!(!self.disposed);
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(cabin) = &self.cabin {
+            cabin.reset(&self.queue);
+            cabin.mask(&mut encoder, &self.mask);
+        }
         self.dispatch(&mut encoder, &self.clear, "reset", None);
         self.queue.submit([encoder.finish()]);
         #[cfg(not(target_arch = "wasm32"))]
@@ -569,9 +643,7 @@ impl Core {
         if step || self.submit_mode == SubmitMode::Base {
             self.write_simulation_clock();
         }
-        if step {
-            self.step_count += 1;
-        }
+
         let mut encoder = self.device.create_command_encoder(&Default::default());
         if step {
             self.dispatch_simulation(
@@ -580,7 +652,8 @@ impl Core {
             );
             #[cfg(not(target_arch = "wasm32"))]
             self.render
-                .step_embers(&self.queue, &mut encoder, self.step_count - 1);
+                .step_embers(&self.queue, &mut encoder, self.step_count);
+            self.step_count += 1;
         }
         if let Some(scene) = &mut self.scene {
             scene
@@ -639,6 +712,10 @@ impl Core {
             return;
         }
         self.disposed = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.cabin.take();
+        }
         for f in self
             .owned
             .iter()

@@ -42,6 +42,13 @@ pub struct ScenePass {
     material_layout: wgpu::BindGroupLayout,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) decor: Option<crate::render::decor_light::DecorLight>,
+    #[cfg(not(target_arch = "wasm32"))]
+    cabin: Option<(
+        wgpu::RenderPipeline,
+        wgpu::RenderPipeline,
+        wgpu::BindGroup,
+        wgpu::ShaderModule,
+    )>,
     meshes: Vec<Mesh>,
     disposed: bool,
 }
@@ -78,49 +85,48 @@ fn size_valid(device: &wgpu::Device, w: u32, h: u32) -> Result<(), String> {
         Ok(())
     }
 }
-pub(crate) fn scene_pipelines(
+fn scene_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
+    vertex: &str,
     fragment: &str,
-) -> [wgpu::RenderPipeline; 2] {
-    let make = |cull| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("C42 scene"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some("scene_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 40,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4],
-                })],
-            },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: cull,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some(fragment),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    [make(Some(wgpu::Face::Back)), make(None)]
+    cull: Option<wgpu::Face>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("C42 scene"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some(vertex),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: 40,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4],
+            })],
+        },
+        primitive: wgpu::PrimitiveState {
+            cull_mode: cull,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(fragment),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 impl ScenePass {
     #[cfg(not(target_arch = "wasm32"))]
@@ -129,15 +135,20 @@ impl ScenePass {
         field_layout: &wgpu::BindGroupLayout,
     ) -> [wgpu::RenderPipeline; 2] {
         let frame = self.pipeline.get_bind_group_layout(0);
+        let cabin_layout = self
+            .cabin
+            .as_ref()
+            .map(|(pipeline, ..)| pipeline.get_bind_group_layout(2));
+        let mut layouts = vec![Some(&frame), Some(&self.material_layout)];
+        if let Some(layout) = &cabin_layout {
+            layouts.push(Some(layout));
+        }
+        layouts.push(Some(field_layout));
         let layout = self
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("scene with decor light"),
-                bind_group_layouts: &[
-                    Some(&frame),
-                    Some(&self.material_layout),
-                    Some(field_layout),
-                ],
+                bind_group_layouts: &layouts,
                 immediate_size: 0,
             });
         let module = self
@@ -146,7 +157,12 @@ impl ScenePass {
                 label: Some("C138 scene"),
                 source: wgpu::ShaderSource::Wgsl(SCENE_SHADER.into()),
             });
-        scene_pipelines(&self.device, &module, &layout, "field_fragment")
+        let (shader, vertex, fragment) = match &self.cabin {
+            Some((_, _, _, shader)) => (shader, "cabin_vertex", "cabin_field_fragment"),
+            None => (&module, "scene_vertex", "field_fragment"),
+        };
+        [Some(wgpu::Face::Back), None]
+            .map(|cull| scene_pipeline(&self.device, shader, &layout, vertex, fragment, cull))
     }
     pub fn new(
         device: &wgpu::Device,
@@ -264,8 +280,22 @@ impl ScenePass {
             bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let [pipeline, double_pipeline] =
-            scene_pipelines(device, &module, &layout, "scene_fragment");
+        let pipeline = scene_pipeline(
+            device,
+            &module,
+            &layout,
+            "scene_vertex",
+            "scene_fragment",
+            Some(wgpu::Face::Back),
+        );
+        let double_pipeline = scene_pipeline(
+            device,
+            &module,
+            &layout,
+            "scene_vertex",
+            "scene_fragment",
+            None,
+        );
         let (color, color_view) = texture(device, width, height, wgpu::TextureFormat::Rgba16Float);
         let (depth, depth_view) = texture(device, width, height, wgpu::TextureFormat::Depth32Float);
         Ok(Self {
@@ -283,9 +313,100 @@ impl ScenePass {
             material_layout,
             #[cfg(not(target_arch = "wasm32"))]
             decor: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            cabin: None,
             meshes: vec![],
             disposed: false,
         })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn bind_cabin(
+        &mut self,
+        source: String,
+        resources: &[(u32, wgpu::BindingResource)],
+    ) {
+        let module = crate::pipeline::module(&self.device, "Cabane C53", source);
+        use wgpu::ShaderStages as Stage;
+        let mut entries: Vec<_> = [
+            Stage::FRAGMENT,
+            Stage::FRAGMENT,
+            Stage::VERTEX,
+            Stage::VERTEX,
+            Stage::VERTEX,
+            Stage::VERTEX,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, visibility)| wgpu::BindGroupLayoutEntry {
+            binding: i as u32,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty: if i == 5 {
+                    wgpu::BufferBindingType::Uniform
+                } else {
+                    wgpu::BufferBindingType::Storage { read_only: true }
+                },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        })
+        .collect();
+        entries.extend([
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: Stage::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 7,
+                visibility: Stage::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ]);
+        let layout = self
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("Cabane"),
+                entries: &entries,
+            });
+        let group = crate::pipeline::group(&self.device, &layout, resources);
+        let bindings = self
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Cabane"),
+                bind_group_layouts: &[
+                    Some(&self.pipeline.get_bind_group_layout(0)),
+                    Some(&self.material_layout),
+                    Some(&layout),
+                ],
+                immediate_size: 0,
+            });
+        let make = |cull| {
+            scene_pipeline(
+                &self.device,
+                &module,
+                &bindings,
+                "cabin_vertex",
+                "cabin_fragment",
+                cull,
+            )
+        };
+        let had_cabin = self.cabin.is_some();
+        self.cabin = Some((make(Some(wgpu::Face::Back)), make(None), group, module));
+        // C138 field pipelines depend on the cabin group: rebuild them so the
+        // light stays at group 3 whatever the order of set_props/bind_scene.
+        if let Some(mut field) = self.decor.take() {
+            let layout = field.pipelines[0].get_bind_group_layout(if had_cabin { 3 } else { 2 });
+            field.pipelines = self.field_pipelines(&layout);
+            self.decor = Some(field);
+        }
     }
     pub fn color_view(&self) -> &wgpu::TextureView {
         &self.color_view
@@ -398,6 +519,16 @@ impl ScenePass {
                 }
             })
             .collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.cabin.take().is_some()
+                && let Some(mut field) = self.decor.take()
+            {
+                let layout = field.pipelines[0].get_bind_group_layout(3);
+                field.pipelines = self.field_pipelines(&layout);
+                self.decor = Some(field);
+            }
+        }
         self.meshes = meshes;
         Ok(())
     }
@@ -507,18 +638,30 @@ impl ScenePass {
         pass.set_bind_group(0, &self.group, &[]);
         let pipelines = [&self.pipeline, &self.double_pipeline];
         #[cfg(not(target_arch = "wasm32"))]
-        let pipelines = if let Some(field) = &self.decor {
-            pass.set_bind_group(2, &field.surface, &[]);
-            [&field.pipelines[0], &field.pipelines[1]]
-        } else {
-            pipelines
+        let pipelines = {
+            let surface = if let Some((single, double, group, _)) = &self.cabin {
+                pass.set_bind_group(2, group, &[]);
+                [single, double]
+            } else {
+                pipelines
+            };
+            if let Some(field) = &self.decor {
+                pass.set_bind_group(
+                    if self.cabin.is_some() { 3 } else { 2 },
+                    &field.surface,
+                    &[],
+                );
+                [&field.pipelines[0], &field.pipelines[1]]
+            } else {
+                surface
+            }
         };
-        for m in &self.meshes {
+        for (index, m) in self.meshes.iter().enumerate() {
             pass.set_pipeline(pipelines[usize::from(m.double_sided)]);
             pass.set_bind_group(1, &m.group, &[]);
             pass.set_vertex_buffer(0, m.vertices.slice(..));
             pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..m.count, 0, 0..1);
+            pass.draw_indexed(0..m.count, 0, index as u32..index as u32 + 1);
         }
         Ok(())
     }
@@ -530,6 +673,7 @@ impl ScenePass {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.decor.take();
+            self.cabin.take();
         }
         self.meshes.clear();
         self.color.destroy();

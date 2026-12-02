@@ -932,6 +932,10 @@ impl Render {
         }
     }
     /// Explicit export only. Rows are padded to 256 bytes; no call from encode().
+    #[cfg(test)]
+    pub(crate) fn cabin_probe_fields(&self) -> [(&'static str, &Field); 2] {
+        [("light", &self.light), ("volume", &self.post.volume)]
+    }
     pub fn copy_image(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Buffer {
         assert!(!self.disposed);
         let size = self.output.texture.size();
@@ -1059,7 +1063,7 @@ impl crate::sim::Core {
         self.render.resize(&self.device, width, height)?;
         if let Some(scene) = &mut self.scene {
             scene.pass.resize(width, height)?;
-            self.bind_scene()?;
+            self.bind_scene_targets()?;
         }
         Ok(())
     }

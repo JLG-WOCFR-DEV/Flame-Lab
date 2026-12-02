@@ -273,7 +273,16 @@ struct Smoke {
     t: f64,
 }
 #[derive(Deserialize)]
+struct CabinSlot {
+    birth: Ember,
+    next: Ember,
+    radiance: f64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Vectors {
+    cabin_slots: Vec<CabinSlot>,
+    cabin_capacity: u32,
     height: f64,
     capacity: u32,
     rate: f64,
@@ -298,6 +307,9 @@ struct TestFields {
     reaction: f64,
 }
 impl Fields for TestFields {
+    fn wood_emission(&self, _: [u32; 3]) -> f64 {
+        1.
+    }
     fn velocity(&self, _: V3) -> V3 {
         [1., 2., -1.]
     }
@@ -350,6 +362,31 @@ fn live_ts_and_rust() {
             assert!((x - y).abs() < 2e-8, "{}: {x} vs {y}", c.name);
         }
         assert!((model::radiance(actual, c.slot) - c.radiance).abs() < 1e-8);
+    }
+    let cabin = recipe::native("cabane").unwrap();
+    let sources = model::sources(&cabin.brushes);
+    let wood = model::WoodBox {
+        offset: [2, 3, 4],
+        dims: [4, 5, 6],
+    };
+    fields.reaction = 3.;
+    assert_eq!(
+        model::profile_capacity(420., model::CABANE).unwrap(),
+        v.cabin_capacity
+    );
+    for (slot, reference) in v.cabin_slots.into_iter().enumerate() {
+        let slot = slot as u32;
+        let birth =
+            model::profile_birth(slot, 3, &sources, &grid, &fields, model::CABANE, Some(wood));
+        let next = model::profile_step(birth, slot, &grid, &fields, model::CABANE);
+        for (result, expected) in [(birth, reference.birth), (next, reference.next)] {
+            for (x, y) in pack(result).iter().zip(pack(expected)) {
+                assert!((x - y).abs() < 2e-8, "Cabane slot {slot}: {x} vs {y}");
+            }
+        }
+        assert!(
+            (model::profile_radiance(next, slot, model::CABANE) - reference.radiance).abs() < 1e-8
+        );
     }
     for s in v.smoke {
         let t = model::transmission(

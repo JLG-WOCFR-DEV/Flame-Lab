@@ -28,12 +28,12 @@ fn direct(base:vec3f,metal:f32,rough:f32,n:vec3f,v:vec3f,l:vec3f,light:vec3f)->v
     let ms=(f0*dv.x+dv.y)*(f0*dl.x+dl.y)*avg/(1.0-ev*el*avg*avg+1e-6)*ev*el;
     return light*nl*(base*(1.0-metal)*0.3183098861837907+fresnel*visibility*distribution+ms);
 }
-fn shade(p:Fragment, front:bool, fire_dir:vec3f, fire_rgb:vec3f, ambient:vec3f)->vec4f {
+fn shade(p:Fragment, front:bool, fire_dir:vec3f, fire_rgb:vec3f, ambient:vec3f,base:vec3f,emissive:vec3f)->vec4f {
     let normal_geometry=normalize(p.normal);
     let n=normal_geometry*select(-1.0,1.0,front);
     let dxy=max(abs(dpdx(normal_geometry)),abs(dpdy(normal_geometry)));
     let rough=min(1.0,max(material.params.x,0.0525)+max(dxy.x,max(dxy.y,dxy.z)));
-    let base=material.color.rgb*p.color.rgb;let metal=material.params.y;
+    let metal=material.params.y;
     let delta=frame.eye.xyz-p.position;
     let v=normalize((frame.view*vec4f(delta,0)).xyz);
     let l=normalize((frame.view*vec4f(frame.key.xyz,0)).xyz);
@@ -42,14 +42,17 @@ fn shade(p:Fragment, front:bool, fire_dir:vec3f, fire_rgb:vec3f, ambient:vec3f)-
     let up=normalize((frame.view*vec4f(0,1,0,0)).xyz);
     let hemi=mix(frame.ground.rgb,frame.sky.rgb,dot(n,up)*0.5+0.5);
     // C55: colour alpha weights the glow (1 without vertex colours; authored props carry an ember mask).
-    color+=(hemi+ambient)*base*(1.0-metal)*0.3183098861837907+material.emissive.rgb*p.color.a;
+    color+=(hemi+ambient)*base*(1.0-metal)*0.3183098861837907+emissive;
     return vec4f(color,1);
 }
 
 @fragment fn scene_fragment(p:Fragment,@builtin(front_facing) front:bool)->@location(0) vec4f {
+    return point_shade(p,front,material.color.rgb*p.color.rgb,material.emissive.rgb*p.color.a);
+}
+fn point_shade(p:Fragment,front:bool,base:vec3f,emissive:vec3f)->vec4f {
     let fire_delta=frame.fire.xyz-p.position;let distance2=dot(fire_delta,fire_delta);
     let fl=(frame.view*vec4f(fire_delta/max(sqrt(distance2),1e-20),0)).xyz;
-    return shade(p,front,fl,frame.fire_color.rgb*frame.fire.w/max(distance2,0.01),vec3f(0));
+    return shade(p,front,fl,frame.fire_color.rgb*frame.fire.w/max(distance2,0.01),vec3f(0),base,emissive);
 }
 
 // Only the native field pipeline binds group 2.
@@ -58,6 +61,9 @@ struct FieldDomain { origin_cell:vec4f, block:u32, gain:f32, pad:vec2u }
 @group(2) @binding(1) var irradiance:texture_3d<f32>;
 @group(2) @binding(2) var directions:texture_3d<f32>;
 @fragment fn field_fragment(p:Fragment,@builtin(front_facing) front:bool)->@location(0) vec4f {
+    return field_shade(p,front,material.color.rgb*p.color.rgb,material.emissive.rgb*p.color.a);
+}
+fn field_shade(p:Fragment,front:bool,base:vec3f,emissive:vec3f)->vec4f {
     let view_rotation=mat3x3f(frame.view[0].xyz,frame.view[1].xyz,frame.view[2].xyz);
     let normal=transpose(view_rotation)*normalize(p.normal)*select(-1.0,1.0,front);
     let cell=domain.origin_cell.w;
@@ -86,5 +92,5 @@ struct FieldDomain { origin_cell:vec4f, block:u32, gain:f32, pad:vec2u }
     let r2=max(dot(ray,ray),1e-8);
     let falloff=select(1.0,min(1.0,a.a*a.a/r2),outside);
     let rgb=a.rgb*(domain.gain*falloff);
-    return shade(p,front,view_rotation*select(unit,ray/sqrt(r2),outside),rgb*k,rgb*((1.0-k)*0.25));
+    return shade(p,front,view_rotation*select(unit,ray/sqrt(r2),outside),rgb*k,rgb*((1.0-k)*0.25),base,emissive);
 }

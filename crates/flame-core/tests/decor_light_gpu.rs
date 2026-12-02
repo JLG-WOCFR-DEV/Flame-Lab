@@ -6,7 +6,7 @@ use flame_core::{
     grid::Tier,
     recipe,
     render::decor_light::{DecorLightMode, reference_gain},
-    scene::{CoreScene, PropMesh},
+    scene::{CoreScene, PropMesh, StandardMaterial},
     sim::Core,
 };
 use std::{
@@ -476,4 +476,66 @@ fn embers_and_decor_light() {
     // Embers are composed in both light modes.
     assert!(images[0].0 != images[1].0, "embers invisible in point mode");
     assert!(images[0].1 != images[1].1, "embers invisible in field mode");
+}
+
+/// C141a × C138: replacing the props then rebinding the scene keeps the field
+/// pipelines consistent with the cabin group (light at group 3).
+#[test]
+#[ignore = "explicit Metal cabin rebind in field mode under 47391"]
+fn cabin_field_rebind() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    // The cabin only exists on the native host path (with_native_grid).
+    let recipe = recipe::native("cabane").unwrap();
+    let grid = recipe.grid(Tier::S);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut core =
+        Core::with_native_grid(device.clone(), queue.clone(), format, recipe, grid).unwrap();
+    core.scene = Some(CoreScene::new(&device, &queue, "cabane", core.render.size()).unwrap());
+    core.bind_scene().unwrap();
+    core.set_decor_light(DecorLightMode::Field).unwrap();
+    core.resize(320, 224).unwrap();
+    core.reset();
+    for _ in 0..10 {
+        core.frame(None, true, true, None);
+    }
+    let lit = image(&core);
+    // set_props drops the cabin binding; bind_scene installs it again. At least
+    // one mesh must be drawn, or no bind group is ever validated.
+    let pane = PropMesh {
+        name: "floor".into(),
+        positions: vec![[-2., 0., -2.], [2., 0., -2.], [2., 0., 2.], [-2., 0., 2.]],
+        normals: vec![[0., 1., 0.]; 4],
+        colors: vec![],
+        indices: vec![0, 2, 1, 0, 3, 2],
+        world: [
+            [1., 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+            [0., 0., 0., 1.],
+        ],
+        material: StandardMaterial {
+            color: [0.6; 3],
+            roughness: 1.,
+            metalness: 0.,
+            emissive: [0.; 3],
+            double_sided: true,
+        },
+    };
+    core.set_props(std::slice::from_ref(&pane)).unwrap();
+    core.frame(None, false, true, None);
+    core.bind_scene().unwrap();
+    core.frame(None, false, true, None);
+    let rebound = image(&core);
+    // bind_scene is idempotent on an already bound cabin.
+    core.bind_scene().unwrap();
+    core.frame(None, false, true, None);
+    assert!(
+        image(&core) == rebound,
+        "second bind_scene changed the image"
+    );
+    assert!(core.decor_light().is_some());
+    assert!(rebound.iter().any(|&v| v != 0) && lit.iter().any(|&v| v != 0));
+    core.dispose();
+    core.dispose();
 }

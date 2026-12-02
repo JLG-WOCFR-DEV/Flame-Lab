@@ -186,6 +186,12 @@ pub fn get(id: &str) -> Result<Recipe, String> {
 /// Opt-in to C75/C76. Shared and wasm callers of get() retain their frozen projection.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn native(id: &str) -> Result<Recipe, String> {
+    if id == "cabane" {
+        let recipe: Recipe = serde_json::from_str(include_str!("../assets/native-cabin.json"))
+            .map_err(|error| error.to_string())?;
+        recipe.validate()?;
+        return Ok(recipe);
+    }
     let mut recipe = get(id)?;
     let look = serde_json::to_value(crate::render::NativeLook::reference(id)?)
         .map_err(|e| e.to_string())?;

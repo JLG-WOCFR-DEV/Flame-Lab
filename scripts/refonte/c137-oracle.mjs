@@ -35,4 +35,15 @@ for(const [name,patch] of [
 const smoke=[[-0.2,0.5,-1],[-0.2,0.5,0.2],[-0.2,0.5,0.9]].map(position=>({
   position,t:emberTransmittance([-0.2,0.5,-2],position,domain,p=>p[2]>0 && p[2]<0.6?1:0,3),
 }));
-console.log(JSON.stringify({height:h,rate:params.rate,capacity,cases,smoke}));
+const cabin = getPreset('cabane');
+const cabinParams = resolveEmbers(cabin.embers);
+const cabinSources = packEmberSources(cabin.brushes);
+const wood = { origin:domain.min, offset:[2,3,4], dims:[4,5,6], h:h/16 };
+const litWood = {...fields, wood: () => 1, reaction: () => 3};
+const cabinSlots = Array.from({length:32}, (_,slot) => {
+  const birth = birthEmber(slot, 3, cabinParams, cabinSources, wood, domain, litWood);
+  const next = stepEmber(birth,slot,cabinParams,domain,litWood,dt);
+  const radiance = emberRadiance(next,emberTraits(slot,cabinParams),cabinParams);
+  return {birth,next,radiance};
+});
+console.log(JSON.stringify({height:h,rate:params.rate,capacity,cases,smoke,cabinSlots,cabinCapacity:emberCapacity(cabinParams)}));

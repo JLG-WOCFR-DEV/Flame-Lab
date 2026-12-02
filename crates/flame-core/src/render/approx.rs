@@ -53,3 +53,6 @@ mod tests {
         );
     }
 }
+
+mod pass;
+pub use pass::ApproxPass;

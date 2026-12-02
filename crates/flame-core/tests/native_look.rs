@@ -825,3 +825,82 @@ fn historique_apres_transitions_natives() {
         assert!(image(&cores[0]) == image(&cores[1]), "{transition}");
     }
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn basic_particle_images() {
+    use flame_core::render::{Camera, approx::*};
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let size = wgpu::Extent3d {
+        width: 256,
+        height: 192,
+        depth_or_array_layers: 1,
+    };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Basique"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let target = texture.create_view(&Default::default());
+    let bytes = u64::from(size.width * size.height * 4);
+    let read = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: bytes,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    for id in ["bois", "torche", "brasier"] {
+        let recipe = flame_core::recipe::native(id).unwrap();
+        let pixels = [size.width, size.height];
+        let camera = Camera::new(
+            serde_json::from_value(recipe.camera).unwrap(),
+            recipe.world_height,
+            pixels,
+        )
+        .unwrap();
+        let capture = |steps| {
+            let mut pass = ApproxPass::new(&device, format);
+            let mut state = ApproxState::new(id, DEFAULT_APPROX_SEED).unwrap();
+            for _ in 0..steps {
+                state.step(APPROX_DT);
+            }
+            let mut encoder = device.create_command_encoder(&Default::default());
+            pass.encode(
+                &queue,
+                &mut encoder,
+                &target,
+                &state,
+                &camera,
+                pixels,
+                recipe.world_height,
+            );
+            encoder.copy_texture_to_buffer(
+                texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &read,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(size.width * 4),
+                        rows_per_image: None,
+                    },
+                },
+                size,
+            );
+            queue.submit([encoder.finish()]);
+            map(&device, &read, bytes)
+        };
+        let image = capture(60);
+        assert!(
+            image.chunks_exact(4).any(|p| p[0] > 80),
+            "{id}: particules absentes"
+        );
+        assert_eq!(fnv1a64(&image), fnv1a64(&capture(60)), "{id}");
+    }
+}

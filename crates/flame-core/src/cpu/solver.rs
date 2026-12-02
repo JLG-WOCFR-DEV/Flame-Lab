@@ -75,6 +75,14 @@ fn neighbour(d: [usize; 3], c: [usize; 3], axis: usize, dir: i32) -> ([usize; 3]
     n[axis] = raw.clamp(0, d[axis] as i32 - 1) as usize;
     (n, raw != n[axis] as i32)
 }
+fn bed_factor(bed: &[u8; 256], source: &Brush, p: V3) -> f64 {
+    let [x, z] = [0, 2].map(|a| {
+        (((p[a] - source.a[a]) / (2. * source.b[a].max(1e-5)) + 0.5) * 16. - 0.5).clamp(0., 15.)
+    });
+    let cell = |x: usize, z: usize| f64::from(bed[z.min(15) * 16 + x.min(15)]) / 255.;
+    let row = |z| cell(x as usize, z) * (1. - x.fract()) + cell(x as usize + 1, z) * x.fract();
+    row(z as usize) * (1. - z.fract()) + row(z as usize + 1) * z.fract()
+}
 fn packed_weight(slot: &[f32], p: V3) -> f64 {
     if slot[2] < 0.5 {
         return 0.0;
@@ -131,6 +139,7 @@ pub struct Solver {
     pub velocity: Vec<V4>,
     pub pressure: Vec<super::Level>,
     pub mask: Vec<u8>,
+    pub wet_bed: Option<[u8; 256]>,
     noise: Vec<V4>,
     pub steps: u32,
     tools: Vec<Brush>,
@@ -196,6 +205,7 @@ impl Solver {
             velocity: vec![[0.0; 4]; n],
             steps: 0,
             tools: vec![],
+            wet_bed: None,
         }
     }
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) {
@@ -230,6 +240,7 @@ impl Solver {
             l.rhs.fill(0.0);
         }
         self.steps = 0;
+        self.wet_bed = None;
     }
     pub fn step(&mut self) {
         let d = self.grid.dims.map(|v| v as usize);
@@ -354,6 +365,13 @@ impl Solver {
                     - 1.0;
                 for (id, slot) in packed.chunks_exact(20).enumerate() {
                     let w = packed_weight(slot, p);
+                    let dry = if id == 0 && w > 0. {
+                        self.wet_bed
+                            .as_ref()
+                            .map_or(1., |bed| bed_factor(bed, &all[0], p))
+                    } else {
+                        1.
+                    };
                     let kind = slot[0];
                     if kind < 0.5 {
                         let mut fuel_weight = w;
@@ -366,12 +384,13 @@ impl Solver {
                                 brushes::fuel_weight(&all[id], native.profiles[id], p, noise, w);
                         }
                         s[0] += f64::from(slot[16])
+                            * dry
                             * fuel_weight
                             * (1.0 + noise * f64::from(slot[3])).max(0.0)
                             * dt;
                     }
                     if !(0.5..=2.5).contains(&kind) {
-                        s[1] = s[1].max(f64::from(slot[17]) * w);
+                        s[1] = s[1].max(f64::from(slot[17]) * w * dry);
                     }
                     if kind > 1.5 && kind < 2.5 {
                         let q = (-f64::from(slot[18]) * w * dt).exp();

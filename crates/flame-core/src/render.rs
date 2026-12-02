@@ -91,7 +91,7 @@ pub struct Render {
     fallback_color: Field,
     fallback_depth: wgpu::Texture,
     scene_color: wgpu::TextureView,
-    scene_depth: wgpu::TextureView,
+    pub(crate) scene_depth: wgpu::TextureView,
     grid: Grid,
     #[cfg(not(target_arch = "wasm32"))]
     decor_queue: Option<wgpu::Queue>,

@@ -1,4 +1,5 @@
 //! Thermal state in blade-local coordinates, with insulated ends.
+pub(crate) mod runoff;
 pub const SECTIONS: usize = 24;
 
 pub fn step(
@@ -12,12 +13,26 @@ pub fn step(
         let laplacian = temperature[i.saturating_sub(1)] + temperature[(i + 1).min(SECTIONS - 1)]
             - 2.0 * middle;
         let previous = middle + (16.0 * dt).min(0.48) * laplacian;
-        let target = targets[i] * (1.0 - wet[i]);
-        let seconds = if target > previous { 1.5 } else { 16.0 };
-        let dry_gain = -(-dt / seconds).exp_m1();
-        let water_gain = -(-dt / 0.35).exp_m1();
-        previous + (target - previous) * (dry_gain + wet[i] * (water_gain - dry_gain))
+        cool_cell(previous, targets[i], wet[i], dt, 16.)
     })
+}
+
+pub(crate) fn cool_cell(
+    previous: f32,
+    dry_target: f32,
+    wet: f32,
+    dt: f32,
+    cooling_seconds: f32,
+) -> f32 {
+    let target = dry_target * (1.0 - wet);
+    let seconds = if target > previous {
+        1.5
+    } else {
+        cooling_seconds
+    };
+    let dry_gain = -(-dt / seconds).exp_m1();
+    let water_gain = -(-dt / 0.35).exp_m1();
+    previous + (target - previous) * (dry_gain + wet * (water_gain - dry_gain))
 }
 
 #[cfg(test)]
@@ -63,6 +78,7 @@ pub enum PaddleShape {
 }
 
 pub(crate) struct Paddle {
+    runoff: runoff::Runoff,
     pub pose: Pose,
     pub(crate) motion_start: Option<(u32, Pose)>,
     pub uniform: wgpu::Buffer,
@@ -70,6 +86,30 @@ pub(crate) struct Paddle {
     pub compute: Compute,
     pub wall: [Compute; 3],
     pub static_mask: crate::field::Field,
+}
+impl Paddle {
+    pub(crate) fn runoff(
+        &mut self,
+        jet: Option<&crate::recipe::Brush>,
+        source: &crate::recipe::Brush,
+        height: f64,
+        impacts: &mut Vec<crate::recipe::Brush>,
+    ) -> bool {
+        self.runoff.step(
+            self.pose,
+            jet,
+            source,
+            height,
+            crate::sim::SIMULATION_DT,
+            impacts,
+        )
+    }
+    pub(crate) fn drops(&self) -> &[runoff::Drop] {
+        &self.runoff.drops
+    }
+    pub(crate) fn clear_runoff(&mut self) {
+        self.runoff = Default::default();
+    }
 }
 #[derive(Clone, Copy)]
 pub(crate) struct Pose {
@@ -188,8 +228,13 @@ impl Core {
             })
         };
         use wgpu::BufferUsages as U;
-        let uniform = make(64, U::UNIFORM | U::COPY_DST);
-        let heat = make(96, U::STORAGE | U::COPY_SRC | U::COPY_DST);
+        let depth = if matches!(shape, PaddleShape::Bar) {
+            1
+        } else {
+            16
+        };
+        let uniform = make(112, U::UNIFORM | U::COPY_DST);
+        let heat = make(96 * depth, U::STORAGE | U::COPY_SRC | U::COPY_DST);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             min_filter: wgpu::FilterMode::Linear,
             mag_filter: wgpu::FilterMode::Linear,
@@ -217,7 +262,7 @@ impl Core {
                 (2, pipeline::buf(&uniform)),
                 (3, pipeline::buf(&heat)),
             ],
-            24,
+            64 * depth as u32,
         );
         pose.upload(self, &uniform);
         let static_mask = crate::field::Field::new(
@@ -232,6 +277,7 @@ impl Core {
         self.paddle = Some(Paddle {
             wall,
             static_mask,
+            runoff: Default::default(),
             motion_start: None,
             pose,
             uniform,

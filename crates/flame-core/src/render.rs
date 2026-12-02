@@ -64,6 +64,26 @@ impl PostEffect {
         }
     }
 }
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DetailNoise {
+    Disabled,
+    Volume,
+    OneLatticeOctave,
+    TwoLatticeOctaves,
+}
+
+impl DetailNoise {
+    fn shader_option(self) -> f32 {
+        match self {
+            Self::Disabled => -1.,
+            Self::Volume => 0.,
+            Self::OneLatticeOctave => 1.,
+            Self::TwoLatticeOctaves => 2.,
+        }
+    }
+}
+
 pub struct Render {
     #[cfg(not(target_arch = "wasm32"))]
     embers: Option<embers::Embers>,
@@ -88,7 +108,7 @@ pub struct Render {
     uniform: wgpu::Buffer,
     extra: wgpu::Buffer,
     values: Vec<f32>,
-    lattice_octaves: u8,
+    detail_noise: DetailNoise,
     ray_views: Vec<wgpu::TextureView>,
     repeat: wgpu::Sampler,
     linear: wgpu::Sampler,
@@ -360,7 +380,7 @@ impl Render {
             uniform,
             extra,
             values,
-            lattice_octaves: 0,
+            detail_noise: DetailNoise::Volume,
             ray_views,
             repeat: repeat.clone(),
             linear: linear.clone(),
@@ -717,7 +737,10 @@ impl Render {
             0,
             bytemuck::cast_slice(&[
                 0f32,
-                if p.skip() && (self.lattice_octaves < 2 || p.detail_amplitude.abs() * 1.38 <= 7.) {
+                if p.skip()
+                    && (self.detail_noise != DetailNoise::TwoLatticeOctaves
+                        || p.detail_amplitude.abs() * 1.38 <= 7.)
+                {
                     1.
                 } else {
                     0.
@@ -730,7 +753,7 @@ impl Render {
                 0.,
                 self.camera.near as f32,
                 self.camera.far as f32,
-                self.lattice_octaves as f32,
+                self.detail_noise.shader_option(),
                 0.,
                 look.fire_glow as f32,
                 look.fire_glow_radius as f32,

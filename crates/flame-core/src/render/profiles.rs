@@ -1,4 +1,5 @@
 //! Native render profiles and recipe-relative patches.
+use super::DetailNoise;
 use crate::{
     grid::Tier,
     quality::{Bounds, Decision, Direction, Governor, Policy, Settings},
@@ -54,6 +55,17 @@ pub struct ProfileApplication {
     pub fallbacks: Vec<&'static str>,
 }
 
+impl DetailNoise {
+    fn for_profile(spec: &Profile, octaves: u8) -> Self {
+        match (spec.detail_lattice, octaves) {
+            (_, 0) => Self::Disabled,
+            (0, _) => Self::Volume,
+            (_, 1) => Self::OneLatticeOctave,
+            _ => Self::TwoLatticeOctaves,
+        }
+    }
+}
+
 impl Profile {
     fn render_patch(
         &self,
@@ -88,8 +100,13 @@ impl Core {
         if self.disposed || self.render.native_look().is_none() || octaves > 2 {
             return Err("Octaves de treillis invalides".into());
         }
-        if self.render.lattice_octaves != octaves {
-            self.render.lattice_octaves = octaves;
+        let noise = match octaves {
+            0 => DetailNoise::Volume,
+            1 => DetailNoise::OneLatticeOctave,
+            _ => DetailNoise::TwoLatticeOctaves,
+        };
+        if self.render.detail_noise != noise {
+            self.render.detail_noise = noise;
             self.render.reset();
         }
         Ok(())
@@ -129,11 +146,7 @@ impl Core {
         let patch = spec.render_patch(self.recipe_id(), &base, look, &self.render_overrides);
         self.reconfigure_profile_grid(spec.recommended_tier)?;
         self.render.set_render_params(&self.device, &patch)?;
-        self.render.lattice_octaves = if spec.detail_lattice != 0 {
-            spec.detail_octaves
-        } else {
-            0
-        };
+        self.render.detail_noise = DetailNoise::for_profile(spec, spec.detail_octaves);
         self.render.reset();
         self.set_profile_sampling(spec.bloom_scale, spec.light_update_stride)?;
         self.set_pressure_cycles(spec.pressure_cycles)?;
@@ -256,11 +269,8 @@ impl Core {
                 .unwrap()
                 .extend(self.render_overrides.clone());
             self.render.set_render_params(&self.device, &patch)?;
-            self.render.lattice_octaves = if quality.ceiling.detail_lattice != 0 {
-                settings.detail_octaves
-            } else {
-                0
-            };
+            self.render.detail_noise =
+                DetailNoise::for_profile(quality.ceiling, settings.detail_octaves);
             self.render.reset();
             self.set_pressure_cycles(settings.pressure_cycles)?;
         }

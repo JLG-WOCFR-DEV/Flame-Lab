@@ -17,6 +17,7 @@ fn lattice_noise(uvw: vec3f) -> vec3f {
     return low*0.65+high*0.35-0.5;
 }
 fn detail_noise(position: vec3f) -> vec3f {
+    if extra.clip.z < 0.0 { return vec3f(0); }
     let uvw = position*u.r3.x+vec3f(0,-u.clock.x*u.r3.y*u.r3.x,0);
     if extra.clip.z > 0.5 {
         let coord = uvw - u.wind.xyz*u.clock.x*u.r3.x;

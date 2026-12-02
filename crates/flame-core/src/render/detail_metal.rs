@@ -155,7 +155,11 @@ fn bruit_deux_octaves_sur_metal() {
     let bindings = group(&device, &pipeline.get_bind_group_layout(0), &entries);
     let bands = crate::cpu::detail_lattice::bands();
     for variant in ["normal", "octave-coupee", "treillis-decale"] {
-        render.lattice_octaves = if variant == "octave-coupee" { 1 } else { 2 };
+        render.detail_noise = if variant == "octave-coupee" {
+            super::DetailNoise::OneLatticeOctave
+        } else {
+            super::DetailNoise::TwoLatticeOctaves
+        };
         if variant == "treillis-decale" {
             for (bytes, view) in bands.iter().zip(&render.ray_views[6..]) {
                 let mut shifted = bytes.clone();

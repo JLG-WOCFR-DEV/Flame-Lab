@@ -32,7 +32,8 @@ pub(crate) fn cool_cell(
     };
     let dry_gain = -(-dt / seconds).exp_m1();
     let water_gain = -(-dt / 0.35).exp_m1();
-    previous + (target - previous) * (dry_gain + wet * (water_gain - dry_gain))
+    half::f16::from_f32(previous + (target - previous) * (dry_gain + wet * (water_gain - dry_gain)))
+        .to_f32()
 }
 
 #[cfg(test)]

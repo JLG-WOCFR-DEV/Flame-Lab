@@ -27,5 +27,6 @@ fn integrate(@builtin(local_invocation_index) i: u32, @builtin(workgroup_id) gro
     let wet = (1.0-smoothstep(reach*0.5,reach,distance(center,pose.jet_start.xyz+along*axis)))*pose.water.x;
     let wet_goal = goal*(1.0-wet);
     let seconds = select(select(5.0,16.0,depth==1u),1.5,wet_goal>previous);
-    heat[cell] = mix(previous,wet_goal,mix(1.0-exp(-dt/seconds),1.0-exp(-dt/0.35),wet));
+    // The TSL scratch texture publishes an RGBA16F temperature each tick.
+    heat[cell] = quantizeToF16(mix(previous,wet_goal,mix(1.0-exp(-dt/seconds),1.0-exp(-dt/0.35),wet)));
 }

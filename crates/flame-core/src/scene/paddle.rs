@@ -142,8 +142,7 @@ impl PaddleDraw {
                 "{}\n{}",
                 SCENE_SHADER,
                 include_str!("../../shaders/paddle_scene.wgsl")
-            )
-            .into(),
+            ),
         );
         let field = field_layout.is_some();
         let pipeline = scene_pipeline(

@@ -521,7 +521,7 @@ mod tests {
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (d, q) = pollster::block_on(request_device(&adapter)).unwrap();
         let r = recipe::native("cabane").unwrap();
-        let doc = serde_json::json!({"version":1,"preset":"cabane","tier":"S","camera":r.camera,"flow":{},"combustion":{},"render":{"raySteps":96,"renderScale":0.5}});
+        let doc = serde_json::json!({"version":1,"preset":"cabane","tier":"S","camera":r.camera,"flow":{},"combustion":{},"render":r.render});
         let plan =
             recipe::DocumentRecipe::prepare(&crate::document::parse(&doc.to_string()).unwrap())
                 .unwrap();
@@ -533,6 +533,18 @@ mod tests {
             plan.grid,
         )
         .unwrap();
+        let look = core.render.native_look().unwrap();
+        assert_eq!(
+            (look.fire_glow, look.edge_fade, look.sharpen),
+            (0.2, 1., 1.)
+        );
+        assert_eq!(
+            (
+                core.render.params().soot_extinction,
+                core.render.params().smoke_albedo
+            ),
+            (12., 0.5)
+        );
         core.scene = Some(crate::scene::CoreScene::new(&d, &q, "cabane", [1280, 900]).unwrap());
         core.bind_scene().unwrap();
         core.set_decor_light(crate::render::decor_light::DecorLightMode::Field)
@@ -592,6 +604,14 @@ mod tests {
             }
             if [0, 30, 120].contains(&step) {
                 if fields {
+                    for (name, field) in core.render.cabin_probe_fields() {
+                        let copy = field.copy_to_buffer(&d, &q, 8);
+                        std::fs::write(
+                            dir.join(format!("native-{name}-{step}.bin")),
+                            copy.unpad(&read(&d, &copy.buffer)),
+                        )
+                        .unwrap();
+                    }
                     let scene = &core.scene.as_ref().unwrap().pass;
                     let image = Field {
                         texture: scene.color_texture().clone(),

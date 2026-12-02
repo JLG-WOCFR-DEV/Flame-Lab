@@ -57,10 +57,10 @@ try {
   for(const step of (diagnostic ? [0,1,30,120] : [0,30,120])){
     if(step) await page.evaluate(t=>window.__RECIPES__.advance(t),step/60);
     if (diagnostic) {
-      for (const name of [...(step ? ['scalars','velocity','wood'] : []), 'scene','irradiance']) {
+      for (const name of [...(step ? ['scalars','velocity','wood'] : []), 'scene','irradiance','light','volume']) {
         const bytes = await page.evaluate(async name => {
           const core = window.__FLAME_CORE__, solver = core.solverForTools, backend = core.renderer.backend;
-          const source = name === 'scene' ? core.volume.scenePass.renderTarget.texture : name === 'irradiance' ? core.volume.decorLight.irradiance : name === 'wood' ? solver.woodField.texture : solver[name];
+          const source = name === 'volume' ? core.volume.volumePass.renderTarget.texture : name === 'light' ? core.volume.lightVolumeTexture : name === 'scene' ? core.volume.scenePass.renderTarget.texture : name === 'irradiance' ? core.volume.decorLight.irradiance : name === 'wood' ? solver.woodField.texture : solver[name];
           const texture = backend.get(source).texture;
           const {width:w,height:h,depthOrArrayLayers:d} = texture;
           const pitch = w * (name === 'wood' ? 16 : 8), row = Math.ceil(pitch / 256) * 256;

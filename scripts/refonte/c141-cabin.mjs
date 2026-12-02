@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { PRESETS } from '../../src/core/presets.ts';
 import { DEFAULT_RENDER, frozenRenderParams } from '../../src/core/render/flameShading.ts';
 import { DEFAULT_COMBUSTION } from '../../src/core/sim/combustion.ts';
@@ -8,7 +9,12 @@ import { DEFAULT_SOLID_FUEL, heatWood, pyrolyseWood, woodInjection } from '../..
 const cabin = PRESETS.find(p => p.id === 'cabane');
 const render = { ...DEFAULT_RENDER, ...cabin.render };
 const nativeLook = Object.fromEntries(['fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells', 'sharpen'].map(k => [k, render[k]]));
-const save = (name, data) => writeFileSync(new URL('../../crates/flame-core/assets/' + name, import.meta.url), JSON.stringify(data) + '\n');
+const save = (name, data) => {
+  const path = new URL('../../crates/flame-core/assets/' + name, import.meta.url);
+  const bytes = JSON.stringify(data) + '\n';
+  if (process.argv.includes('--check')) assert.equal(readFileSync(path, 'utf8') === bytes, true, name);
+  else writeFileSync(path, bytes);
+};
 const { id, worldHeight, aspect, boundary, camera, brushes, solids, collapse } = cabin;
 save('native-cabin.json', { id, worldHeight, aspect, boundary, camera, brushes, solids, collapse,
   combustion: { ...DEFAULT_COMBUSTION, ...cabin.combustion }, flow: { ...DEFAULT_FLOW, ...cabin.flow },

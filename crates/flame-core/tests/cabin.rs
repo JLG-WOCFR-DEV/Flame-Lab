@@ -2,6 +2,20 @@ use flame_core::{cpu::cabin::Fuel, recipe};
 use serde_json::Value;
 
 #[test]
+fn ts_vectors_are_current() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/refonte/c141-cabin.mjs");
+    assert!(
+        std::process::Command::new("node")
+            .arg(source)
+            .arg("--check")
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
 fn native_catalogue_and_wood_match_ts() {
     assert!(recipe::get("cabane").is_err());
     let recipe = recipe::native("cabane").unwrap();
@@ -40,6 +54,8 @@ fn collapse_matches_ts() {
     let frames: Vec<Value> =
         serde_json::from_str(include_str!("../assets/cabin-collapse.json")).unwrap();
     let mut history = Vec::new();
+    let delayed = std::env::var_os("C141_DELAY_COLLAPSE").is_some();
+    let mut previous_sums = layout.initial;
     for (tick, frame) in frames.iter().enumerate() {
         for (i, data) in layout.groups.iter().enumerate() {
             if (tick == 1 && data[1] & 8 != 0)
@@ -50,14 +66,16 @@ fn collapse_matches_ts() {
             }
         }
         let sums = layout.sums(&wood, &mask);
-        layout.collapse(&mut states, sums, tick as u32);
+        let decision_sums = if delayed { previous_sums } else { sums };
+        layout.collapse(&mut states, decision_sums, tick as u32);
+        previous_sums = sums;
         for (g, state) in states.iter().enumerate() {
             let expected = frame["sums"][g].as_f64().unwrap();
             assert!((f64::from(sums[g]) - expected).abs() <= 0.001 * expected.max(1.));
             let expected = &frame["states"][g];
             let fall =
                 (expected["collapsed"] == 1).then(|| expected["time"].as_u64().unwrap() as u32);
-            assert_eq!(state.map(|tick|tick+u32::from(std::env::var_os("C141_DELAY_COLLAPSE").is_some())),fall);
+            assert_eq!(*state, fall, "groupe {g}, tick {tick}");
         }
         mask = layout.mask(&wood, &states, 0.02);
         let edges: Vec<_> = (0..mask.len())

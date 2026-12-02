@@ -643,15 +643,16 @@ impl Core {
             pass.set_bind_group(0, &p.group, &[]);
             pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
         };
-        for (_index, p) in self.simulation[..4].iter().enumerate() {
-            #[cfg(not(target_arch = "wasm32"))]
-            let p = if _index == REACTION_PASS {
-                self.watering.as_ref().map_or(p, |water| &water.reaction)
-            } else {
-                p
-            };
+        for p in &self.simulation[..REACTION_PASS] {
             encode(p);
         }
+        let reaction = &self.simulation[REACTION_PASS];
+        #[cfg(not(target_arch = "wasm32"))]
+        let reaction = self
+            .watering
+            .as_ref()
+            .map_or(reaction, |water| &water.reaction);
+        encode(reaction);
         #[cfg(not(target_arch = "wasm32"))]
         let wall = self.paddle.as_ref().map(|p| &p.wall);
         #[cfg(target_arch = "wasm32")]

@@ -33,6 +33,27 @@ function texture(dir,name) {
   const data=readFileSync(join(dir,name+'.bin'));
   return new Float16Array(data.buffer.slice(data.byteOffset,data.byteOffset+data.length));
 }
+// Both GPU implementations consume the same fine fields. Half-float stages
+// are compared before any ranking, so downstream cancellation cannot hide an error.
+function compareStages(native, tsl) {
+  const max={};
+  for (const name of ['emission','clusterPower','clusterCentre']) {
+    const a=texture(native,name), b=texture(tsl,name);
+    assert.equal(a.length,b.length);
+    let largest=0;
+    for(let i=0;i<a.length;i++){
+      assert.ok(Number.isFinite(a[i]) && Number.isFinite(b[i]));
+      const absolute=Math.abs(a[i]-b[i]);
+      const unit=name==='clusterCentre' || (name==='emission' && i%4===3);
+      const error=unit ? absolute : absolute<=2*HALF_FLOAT_STEP ? 0 : absolute/Math.max(1e-6,Math.abs(a[i]),Math.abs(b[i]));
+      assert.ok(error<=(unit ? DIRECTION_TOLERANCE : STORED_RELATIVE),name+' component '+i);
+      largest=Math.max(largest,error);
+    }
+    max[name]=largest;
+  }
+  return max;
+}
+
 function compareFields(n,t) {
   const dims=texture(t,'irradiance').length/4;
   const errors={rgb:0,direction:0,distance:0},max={rgb:0,direction:0,distance:0};
@@ -55,7 +76,7 @@ function compareFields(n,t) {
   const slotsA=slots(n),slotsB=slots(t);
   const listed=slotsB[0]; const sameList=listed>0 && slotsA[0]===listed && slotsA.slice(1,listed+1).every((v,i)=>v===slotsB[i+1]);
   const budget=Math.ceil(lit*TIE_SHARE*10);
-  return {receivers:dims,lit,listed,sameList,budget,errors,max,pass:lit>0 && sameList && Object.values(errors).every(v=>v<=budget)};
+  return {stages:compareStages(n,t),receivers:dims,lit,listed,sameList,budget,errors,max,pass:lit>0 && sameList && Object.values(errors).every(v=>v<=budget)};
 }
 const result=[];
 for(const id of ['bois','piece','brasier']) {

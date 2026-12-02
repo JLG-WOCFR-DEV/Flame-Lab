@@ -17,11 +17,17 @@ impl CoreScene {
         size: [u32; 2],
     ) -> Result<Self, String> {
         let reference = reference();
-        let recipe = reference
-            .recipes
-            .into_iter()
-            .find(|r| r.id == id)
-            .ok_or("Recette scène inconnue")?;
+        let recipe = reference.recipes.into_iter().find(|r| r.id == id);
+        #[cfg(not(target_arch = "wasm32"))]
+        let recipe = if id == "cabane" {
+            Some(
+                serde_json::from_str(include_str!("../../assets/native-cabin-scene.json"))
+                    .map_err(|e| e.to_string())?,
+            )
+        } else {
+            recipe
+        };
+        let recipe = recipe.ok_or("Recette scène inconnue")?;
         let mut pass = ScenePass::new(device, queue, size[0], size[1])?;
         let mut props = vec![reference.floor];
         props.extend(recipe.props);

@@ -27,6 +27,9 @@ export function meshSnapshot(mesh) {
   const rows = (a,n) => a ? Array.from({length:a.count},(_,i)=>Array.from({length:n},(_,k)=>f32(a.array[i*a.itemSize+k]))) : [];
   return { name:mesh.name, positions:rows(g.getAttribute('position'),3), normals:rows(g.getAttribute('normal'),3), colors:rows(g.getAttribute('color'),3).map((c,i)=>[...c,g.getAttribute('ember')?f32(g.getAttribute('ember').array[i]):1]), indices:Array.from(g.index?.array??Array.from({length:g.attributes.position.count},(_,i)=>i)), world:Array.from({length:4},(_,i)=>mesh.matrixWorld.elements.slice(i*4,i*4+4)), material:{color:m.color.toArray(),roughness:m.roughness,metalness:m.metalness,emissive:m.emissive.toArray().map(x=>x*m.emissiveIntensity),doubleSided:m.side===THREE.DoubleSide} };
 }
+export function sceneRecipe(p) {
+  return {id:p.id,worldHeight:p.worldHeight,lightGain:p.lightGain,brushes:p.brushes,camera:p.camera,lightDirection:p.render.lightDirection??DEFAULT_RENDER.lightDirection,props:p.props.map(p=>meshSnapshot(createProp(p.solid,p.color,p.emissiveHeat??0,p.model&&MODELS[p.model])))};
+}
 const floorSource=source.slice(source.indexOf('    const floor ='),source.indexOf('    this.scene.add(floor);'));
 const floor=new Function('THREE',compile(floorSource)+'\nreturn floor;')(THREE);
 const lightCases=[];
@@ -36,7 +39,7 @@ const recipes=PRESETS.map(preset=>{
     const probe=new Probe();probe.preset=p;probe.toolBrushes=tools;probe.solver={simulationTime:time};probe.fireLight=new THREE.PointLight();probe.updateFireLight();
     lightCases.push({recipe:p.id,time,tools,position:probe.fireLight.position.toArray(),intensity:probe.fireLight.intensity});
   }
-  return {id:p.id,worldHeight:p.worldHeight,lightGain:p.lightGain,brushes:p.brushes,camera:p.camera,lightDirection:p.render.lightDirection??DEFAULT_RENDER.lightDirection,props:p.props.map(p=>meshSnapshot(createProp(p.solid,p.color,p.emissiveHeat??0,p.model&&MODELS[p.model])))};
+  return sceneRecipe(p);
 });
 const paths=['src/core/FlameCore.ts','src/core/presets.ts','src/core/props/buche.ts','src/core/sim/emitters.ts',
  'node_modules/three/src/nodes/functions/PhysicalLightingModel.js','node_modules/three/src/nodes/functions/BSDF/BRDF_GGX_Multiscatter.js','node_modules/three/src/nodes/functions/BSDF/DFGLUT.js'];
@@ -46,6 +49,20 @@ const dfg=Array.from(dfgSource.match(/const DATA = new Uint16Array\( \[([\s\S]*?
 const data={schema:1,three:THREE.REVISION,hashes,floor:meshSnapshot(floor),recipes,lightCases,dfg};
 const output=new URL('crates/flame-core/src/scene/reference.json',root);
 const encoded=JSON.stringify(data)+'\n';
-if(process.argv.includes('--check')) {if(readFileSync(output,'utf8')!==encoded)throw Error('C42 reference drift; npm run rust:scene:export');}
+if (process.argv.includes('--cabin')) {
+  const cabin = ALL_PRESETS.find(p => p.id === 'cabane');
+  const scene = sceneRecipe(cabin);
+  // Draw zero is the floor. Positive group indices mark members, negative ones mark debris.
+  const draws = [[0, 0], ...cabin.props.map(p => [
+    Number(!!p.solid.combustible), 1 + cabin.collapse.findIndex(g => g.members.includes(p.solid.tag)),
+  ])];
+  cabin.collapse.forEach((g, index) => {
+    for (const solid of g.debris) {
+      scene.props.push(meshSnapshot(createProp(solid, '#7a5a3a', 0)));
+      draws.push([1, -(index + 1)]);
+    }
+  });
+  writeFileSync(new URL('crates/flame-core/assets/native-cabin-scene.json', root), JSON.stringify({ ...scene, draws }) + '\n');
+} else if(process.argv.includes('--check')) {if(readFileSync(output,'utf8')!==encoded)throw Error('C42 reference drift; npm run rust:scene:export');}
 else writeFileSync(output,encoded);
 console.log(`C42: ${recipes.length} recipes, ${lightCases.length} CPU light probes, DFG ${dfg.length} half words, Three r${THREE.REVISION}`);

@@ -1,6 +1,8 @@
 //! Complete linear-HDR volume renderer. Owns all render resources and history.
 //! Scene inputs are borrowed GPU views, never CPU readbacks (C42 contract).
 pub mod camera;
+#[cfg(not(target_arch = "wasm32"))]
+mod heat_haze;
 mod params;
 mod post;
 use crate::{
@@ -64,6 +66,8 @@ pub struct Render {
     occupancy: Field,
     lut: Field,
     post: Post,
+    #[cfg(not(target_arch = "wasm32"))]
+    heat_haze: Option<heat_haze::HeatHaze>,
     lighting: Vec<Compute>,
     ray: Draw,
     composite: Vec<Draw>,
@@ -289,6 +293,8 @@ impl Render {
             occupancy,
             lut,
             post,
+            #[cfg(not(target_arch = "wasm32"))]
+            heat_haze: None,
             lighting,
             ray,
             composite: vec![],
@@ -319,6 +325,8 @@ impl Render {
         Ok(render)
     }
     fn bind_composite(&mut self, device: &wgpu::Device) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.invalidate_haze_bindings();
         self.composite = [
             &self.post.volume,
             &self.post.history[0],
@@ -367,6 +375,8 @@ impl Render {
             .unwrap_or_else(|| self.fallback_depth.create_view(&Default::default()));
         self.history.reset();
         self.rebind_depth(device);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.invalidate_haze_bindings();
         Ok(())
     }
     fn rebind_depth(&mut self, device: &wgpu::Device) {
@@ -542,6 +552,8 @@ impl Render {
     fn resize_targets(&mut self, device: &wgpu::Device) {
         self.post.dispose();
         self.post = Post::new(device, self.size, self.params.render_scale, &self.linear);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.resize_haze(device);
         self.bind_composite(device);
         self.reset();
     }
@@ -698,6 +710,12 @@ impl Render {
         self.encode_raymarch(encoder, trace);
         self.encode_temporal(encoder, current, trace);
         self.encode_bloom(encoder, current, trace);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.refresh_haze_bindings();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(haze) = &self.heat_haze {
+            haze.march(encoder);
+        }
         self.encode_composite(encoder, current, target, trace);
     }
     /// Occupancy reduce/dilate (0, 1) and light volume (2); occupancy only dispatches with skip on.
@@ -733,9 +751,12 @@ impl Render {
         target: Option<&wgpu::TextureView>,
         trace: Option<(&Timestamps, u32)>,
     ) {
+        let composite = &self.composite[current];
+        #[cfg(not(target_arch = "wasm32"))]
+        let composite = self.hazed_composite(current).unwrap_or(composite);
         draw_pass(
             encoder,
-            Some(&self.composite[current]),
+            Some(composite),
             target.unwrap_or(&self.output.view),
             "composite",
             trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + 36)),
@@ -836,6 +857,8 @@ impl Render {
         if self.disposed {
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.refresh_haze_bindings();
         match effect {
             PostEffect::Occupancy => self.encode_lighting(encoder, trace, 0..2),
             PostEffect::Light => self.encode_lighting(encoder, trace, 2..3),
@@ -898,6 +921,8 @@ impl Render {
             return;
         }
         self.disposed = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.heat_haze.take();
         self.post.dispose();
         for f in [
             &self.output,

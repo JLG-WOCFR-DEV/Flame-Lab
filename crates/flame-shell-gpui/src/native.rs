@@ -85,6 +85,9 @@ fn build_core(
     )?);
     core.bind_scene()?;
     core.resize(size[0], size[1])?;
+    if let Ok(profile) = std::env::var("FLAME_NATIVE_HEAT_HAZE_PROFILE") {
+        core.set_heat_haze_profile(&profile)?;
+    }
     core.reset();
     Ok(core)
 }

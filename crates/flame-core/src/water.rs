@@ -218,7 +218,7 @@ pub(crate) struct Watering {
     pub bellows: Bellows,
     pub can: Can,
     pub wet: WetFuel,
-    pub bed: wgpu::Buffer,
+    pub bed: wgpu::Texture,
     pub reaction: crate::pipeline::Compute,
 }
 impl Watering {
@@ -245,10 +245,30 @@ impl Watering {
             address_mode_w: wgpu::AddressMode::Repeat,
             ..Default::default()
         });
-        let bed = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("sécheresse du foyer"),
-            contents: bytemuck::cast_slice(&[1f32; 256]),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        let bed = device.create_texture_with_data(
+            &core.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("sécheresse du foyer"),
+                size: wgpu::Extent3d {
+                    width: 16,
+                    height: 16,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[255; 256],
+        );
+        let bed_view = bed.create_view(&Default::default());
+        let bed_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
         });
         let mut options = vec![0f32; 4];
         options.extend(
@@ -275,7 +295,8 @@ impl Watering {
                 (8, tex(&core.owned[4])),
                 (9, tex(&core.scalars)),
                 (12, buf(&profile)),
-                (15, buf(&bed)),
+                (15, wgpu::BindingResource::TextureView(&bed_view)),
+                (16, sampler(&bed_sampler)),
             ],
             core.grid.cell_count as u32,
         );

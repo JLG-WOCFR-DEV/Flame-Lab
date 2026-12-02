@@ -424,10 +424,15 @@ impl Core {
             SIMULATION_DT,
             f64::from(self.step_count) * SIMULATION_DT,
         ) {
-            self.queue.write_buffer(
-                &water.bed,
-                0,
-                bytemuck::cast_slice(&water.wet.bed.map(|v| f32::from(v) / 255.)),
+            self.queue.write_texture(
+                water.bed.as_image_copy(),
+                &water.wet.bed,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(16),
+                    rows_per_image: None,
+                },
+                water.bed.size(),
             );
         }
         if wind.is_some()

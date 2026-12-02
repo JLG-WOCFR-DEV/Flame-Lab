@@ -331,8 +331,14 @@ impl Solver {
         self.steps = 0;
         self.wet_bed = None;
     }
+    /// Public step: an installed paddle selects the paddle force arithmetic, as the GPU
+    /// selects its paddle pipelines.
     pub fn step(&mut self) {
-        self.step_inner(false, |_| {});
+        #[cfg(not(target_arch = "wasm32"))]
+        let paddle_forces = self.paddle.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let paddle_forces = false;
+        self.step_inner(paddle_forces, |_| {});
     }
 
     /// Gas-force arithmetic used by the paddle pipeline. Wall coverage is supplied separately.
@@ -740,5 +746,33 @@ mod paddle_force_tests {
             0.5,
         );
         assert_eq!((updated[0] as f32).to_bits(), 0xb966b380);
+    }
+
+    /// `set_paddle` followed by `step()` must use the paddle forces, like the GPU pipeline.
+    #[test]
+    fn installed_paddle_selects_paddle_forces() {
+        let recipe = crate::recipe::get("brasier").unwrap();
+        let grid = recipe.grid(crate::grid::Tier::S);
+        let make = || {
+            let mut solver = Solver::new(recipe.clone(), grid.clone());
+            solver
+                .set_paddle(Some((PaddleShape::Paddle, [0., 0.9, 0.], 0.65)))
+                .unwrap();
+            solver
+        };
+        let (mut public, mut forced, mut plain) = (make(), make(), make());
+        for _ in 0..3 {
+            public.step();
+            forced.step_with_paddle_forces(true);
+            plain.step_with_paddle_forces(false);
+        }
+        assert_eq!(
+            public.velocity, forced.velocity,
+            "step() suit le pipeline palette"
+        );
+        assert_ne!(
+            plain.velocity, forced.velocity,
+            "contre-témoin : forces de palette actives"
+        );
     }
 }

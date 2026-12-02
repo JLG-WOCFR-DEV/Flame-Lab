@@ -121,7 +121,7 @@ export interface ExtraRadianceContext {
 export type ExtraRadiance = (context: ExtraRadianceContext) => Node;
 
 export interface FlameVolumeRendererOptions {
-  stableDetailPhase?: boolean;
+  stableDetailPhase?: 'all' | 'lattice';
   renderer: THREE.WebGPURenderer;
   solver: FlameSolver;
   scene: THREE.Scene;
@@ -152,7 +152,7 @@ export class FlameVolumeRenderer {
   params: FlameRenderParams;
 
   private readonly renderer: THREE.WebGPURenderer;
-  private readonly stableDetailPhase: boolean;
+  private readonly stableDetailPhase: FlameVolumeRendererOptions['stableDetailPhase'];
   private readonly solver: FlameSolver;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly lightVolume: THREE.Storage3DTexture;
@@ -263,7 +263,7 @@ export class FlameVolumeRenderer {
   jitterFrozen = false;
 
   constructor(options: FlameVolumeRendererOptions) {
-    this.stableDetailPhase = options.stableDetailPhase ?? false;
+    this.stableDetailPhase = options.stableDetailPhase;
     this.renderer = options.renderer;
     this.solver = options.solver;
     this.camera = options.camera;
@@ -562,7 +562,7 @@ export class FlameVolumeRenderer {
     const wind = this.solver.flow?.wind;
     if (wind) this.u.detailWind.value.set(wind[0], wind[1], wind[2]);
     else this.u.detailWind.value.set(0, 0, 0);
-    if (this.stableDetailPhase && this.detailLattice) {
+    if (p.detailOctaves > 0 && this.usesStableDetailPhase(this.detailLattice)) {
       const dx = -(wind?.[0] ?? 0) * time * p.detailScale;
       const dy = (-(wind?.[1] ?? 0) - p.detailRise) * time * p.detailScale;
       const dz = -(wind?.[2] ?? 0) * time * p.detailScale;
@@ -981,6 +981,10 @@ export class FlameVolumeRenderer {
     })().compute(d[0] * d[1] * d[2]).setName('core/occupancy-dilate');
   }
 
+  private usesStableDetailPhase(lattice: boolean): boolean {
+    return this.stableDetailPhase === 'all' || (lattice && this.stableDetailPhase === 'lattice');
+  }
+
   /** `lattice` (C127): the detail noise read in its lattices instead of the 64³ volume; nothing else differs. */
   private buildMaterial(lattice: boolean): THREE.MeshBasicNodeMaterial {
     const solver = this.solver;
@@ -1032,7 +1036,7 @@ export class FlameVolumeRenderer {
         const uvw = position.sub(u.boxMin).div(u.boxSize);
         const warped = uvw.toVar();
         If(u.detailOctaves.greaterThan(0.5), () => {
-          const stable = lattice && this.stableDetailPhase;
+          const stable = this.usesStableDetailPhase(lattice);
           const spatial = position.mul(u.detailScale);
           const detailCoord = stable ? spatial.add(u.phaseLow) :
             spatial.add(vec3(0, u.time.mul(u.detailRise).mul(u.detailScale).negate(), 0)).toVar();

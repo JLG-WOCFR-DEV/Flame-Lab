@@ -1785,8 +1785,26 @@ const c127Solver = () => ({ grid: { dims: [16, 32, 16], cellSize: 0.1 },
   bounds: { min: new THREE.Vector3(-0.8, 0, -0.8), size: new THREE.Vector3(1.6, 3.2, 1.6) },
   scalars: new THREE.Storage3DTexture(16, 32, 16), solidMask: new THREE.Data3DTexture(), noise: new THREE.Data3DTexture(),
   uniforms: { topOpen: uniform(1), sidesOpen: uniform(1) } });
-const c127Volume = () => new FlameVolumeRenderer({ renderer: { compute: () => {} }, solver: c127Solver(), scene: new THREE.Scene(),
+const c127Volume = (options = {}) => new FlameVolumeRenderer({ ...options, renderer: { compute: () => {} }, solver: c127Solver(), scene: new THREE.Scene(),
   camera: new THREE.PerspectiveCamera(40, 1280 / 900, 0.01, 100) });
+
+test('Torche: both noise sources upload the wrapped phases after a long session', () => {
+  const volume = c127Volume({ stableDetailPhase: 'all' });
+  const time = 28800.125;
+  volume.solver.flow = { wind: [-0.5, 0.25, 0.125] };
+  try {
+    for (const lattice of [false, true, false]) {
+      volume.setDetailLattice(lattice);
+      volume.syncFrame(time, 0, { ...volume.params, detailOctaves: 2, detailRise: 1.4, detailScale: 26 });
+      const shifts = [0.5, -1.65, -0.125].map(v => v * time * 26);
+      assert.deepEqual(volume.u.phaseLow.value.toArray(), shifts.map(value => detailPhase(value)));
+      assert.deepEqual(volume.u.phaseHigh.value.toArray(), shifts.map((value, axis) =>
+        detailPhase(value, DETAIL_OCTAVE2_FREQ, DETAIL_OCTAVE2_OFFSET[axis])));
+      volume.u.phaseLow.value.set(-1, -1, -1);
+      volume.u.phaseHigh.value.set(-1, -1, -1);
+    }
+  } finally { volume.dispose(); }
+});
 
 test('C127: in single precision the lattice kernel keeps the volume\'s half texel at any coordinate', () => {
   const volume = createNoiseVolumeData(), lattices = createNoiseLatticeData(), f = Math.fround;

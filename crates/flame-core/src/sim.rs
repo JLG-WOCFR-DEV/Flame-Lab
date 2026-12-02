@@ -51,6 +51,7 @@ pub struct Core {
     owned: Vec<Field>,
     pressure: Vec<Pressure>,
     sim_uniform: wgpu::Buffer,
+    native_uniform: Option<wgpu::Buffer>,
     simulation: Vec<Compute>,
     clear: Vec<Compute>,
     pub timestamps: Timestamps,
@@ -78,11 +79,20 @@ impl Core {
     ) -> Result<Self, String> {
         let recipe = recipe::get(id)?;
         let grid = recipe.grid(tier);
+        Self::with_recipe_scene(device, queue, output_format, recipe, grid)
+    }
+    fn with_recipe_scene(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output_format: wgpu::TextureFormat,
+        recipe: Recipe,
+        grid: Grid,
+    ) -> Result<Self, String> {
         let mut core = Self::with_grid(device, queue, output_format, recipe, grid)?;
         core.scene = Some(crate::scene::CoreScene::new(
             &core.device,
             &core.queue,
-            id,
+            core.recipe_id(),
             core.render.size(),
         )?);
         core.bind_scene()?;
@@ -136,15 +146,26 @@ impl Core {
             address_mode_w: wgpu::AddressMode::Repeat,
             ..Default::default()
         });
-        let pipelines = registry(&device, &grid);
+        let native_uniform = recipe.native.as_ref().map(|options| {
+            // A recipe with analytic obstacles may use the general stencil even if its
+            // raster is empty. A replacement mask below checks the actual union.
+            let mut values = vec![f32::from(recipe.solids.is_empty()), 0., 0., 0.];
+            values.extend(options.profiles.iter().flatten());
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("native pressure and fuel profiles"),
+                contents: bytemuck::cast_slice(&values),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            })
+        });
+        let pipelines = registry(&device, &grid, native_uniform.is_some());
         let (simulation, clear) = simulation_passes(
             &device,
             &pipelines,
             &grid,
             &sim_uniform,
             &fields,
-            &linear,
-            &repeat,
+            [&linear, &repeat],
+            native_uniform.as_ref(),
         );
         let render = crate::render::Render::new(
             &device,
@@ -187,6 +208,7 @@ impl Core {
             owned: vec![vel_b, scal_b, scal_c, curl, noise],
             pressure,
             sim_uniform,
+            native_uniform,
             simulation,
             clear,
             timestamps,
@@ -227,6 +249,11 @@ impl Core {
         for (a, b) in merged.iter_mut().zip(mask) {
             *a = (*a).max(*b);
         }
+        if let Some(buffer) = &self.native_uniform {
+            let empty = f32::from(merged.iter().all(|v| *v == 0));
+            self.queue
+                .write_buffer(buffer, 0, bytemuck::bytes_of(&empty));
+        }
         self.mask.upload(&self.queue, &merged, 1);
         let solid = merged
             .iter()
@@ -244,12 +271,23 @@ impl Core {
         if self.disposed {
             return Err("Core détruit".into());
         }
-        let mut replacement = Self::for_recipe(
+        #[cfg(not(target_arch = "wasm32"))]
+        let recipe = if self.recipe.native.is_some() {
+            let mut selected = recipe::native(id)?;
+            selected.select_native(&serde_json::Value::Null)?;
+            selected
+        } else {
+            recipe::get(id)?
+        };
+        #[cfg(target_arch = "wasm32")]
+        let recipe = recipe::get(id)?;
+        let grid = recipe.grid(tier);
+        let mut replacement = Self::with_recipe_scene(
             self.device.clone(),
             self.queue.clone(),
             self.output_format,
-            id,
-            tier,
+            recipe,
+            grid,
         )?;
         let [width, height] = self.render.size();
         replacement.resize(width, height)?;
@@ -297,6 +335,13 @@ impl Core {
         timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         assert!(!self.disposed);
+        self.write_simulation_clock();
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.dispatch_simulation(&mut encoder, timestamps);
+        self.queue.submit([encoder.finish()]);
+        self.step_count += 1;
+    }
+    fn write_simulation_clock(&self) {
         let dt = SIMULATION_DT as f32;
         self.queue.write_buffer(
             &self.sim_uniform,
@@ -308,10 +353,14 @@ impl Core {
                 0.0,
             ]),
         );
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.dispatch_simulation(&mut encoder, timestamps);
-        self.queue.submit([encoder.finish()]);
-        self.step_count += 1;
+        if self.recipe.has_gust() {
+            let wind = self
+                .recipe
+                .wind_at(f64::from(self.step_count) * SIMULATION_DT)
+                .map(|v| v as f32);
+            self.queue
+                .write_buffer(&self.sim_uniform, 6 * 16, bytemuck::cast_slice(&wind));
+        }
     }
     fn dispatch(
         &self,
@@ -460,18 +509,8 @@ impl Core {
         assert!(!self.disposed);
         assert!(query_frame.is_none_or(|f| f < MAX_FRAMES));
         let base = query_frame.map(|f| f * QUERIES_PER_FRAME);
-        let dt = SIMULATION_DT as f32;
         if step || self.submit_mode == SubmitMode::Base {
-            self.queue.write_buffer(
-                &self.sim_uniform,
-                0,
-                bytemuck::cast_slice(&[
-                    self.step_count as f32 * dt,
-                    dt,
-                    self.grid.cell_size as f32,
-                    0.0,
-                ]),
-            );
+            self.write_simulation_clock();
         }
         if step {
             self.step_count += 1;
@@ -554,6 +593,9 @@ impl Core {
             l.uniform.destroy();
         }
         self.sim_uniform.destroy();
+        if let Some(buffer) = &self.native_uniform {
+            buffer.destroy();
+        }
         if let Some(scene) = &mut self.scene {
             scene.pass.dispose();
         }

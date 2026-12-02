@@ -93,6 +93,37 @@ fn packed_weight(slot: &[f32], p: V3) -> f64 {
         brushes::distance(shape, a, b, f64::from(slot[7]), p),
     )
 }
+fn react_oxygen(cell: V4, p: &serde_json::Value, dt: f64) -> V4 {
+    let k = |key| number(p, key);
+    let q = k("oxygenDemand").max(1e-6);
+    let [mut fuel, mut heat, mut soot, deficit] = cell.map(|v| v.max(0.));
+    let gate = smoothstep(
+        k("ignitionHeat"),
+        k("ignitionHeat") + k("ignitionWidth"),
+        heat,
+    );
+    let burn =
+        (fuel * (1. - (-k("burnRate") * gate * dt).exp())).min((1. - deficit.clamp(0., 1.)) / q);
+    fuel -= burn;
+    heat += k("heatRelease") * burn;
+    let spent = (deficit + q * burn).min(1.);
+    let formed = fuel * (1. - (-k("sootFormation") * gate * spent * dt).exp());
+    fuel -= formed;
+    soot += k("sootYield") * (burn + formed);
+    heat = heat / (1. + 3. * k("radiativeCooling") * heat.powi(3) * dt).cbrt()
+        * (-k("linearCooling") * dt).exp();
+    let oxidation = k("sootOxidation")
+        * smoothstep(k("sootOxidationHeat"), k("sootOxidationHeat") + 0.4, heat)
+        * (1. - spent);
+    soot *= (-(k("sootDissipation") + oxidation) * dt).exp();
+    fuel *= (-k("fuelDissipation") * dt).exp();
+    [
+        fuel.min(4.),
+        heat.min(4.),
+        soot.min(4.),
+        if dt > 0. { burn / dt } else { 0. },
+    ]
+}
 pub struct Solver {
     pub grid: Grid,
     pub recipe: Recipe,
@@ -105,6 +136,44 @@ pub struct Solver {
     tools: Vec<Brush>,
 }
 impl Solver {
+    /// C81b. Paired signed face fluxes share the receiving cell's free capacity.
+    fn transport_deficit(&self, i: usize, curl: &[V4], mix: f64, dt_over_h: f64) -> f64 {
+        let d = self.pressure[0].dims;
+        let flags = self.recipe.boundary.flags();
+        let solid = &self.pressure[0].solid;
+        let velocity = &self.velocity;
+        if solid[i] > 0.5 {
+            return 1.;
+        }
+        let c = coord(d, i);
+        let dc = velocity[i][3].clamp(0., 1.);
+        let cap = 1. / 6. - mix;
+        let mut delta = 0.;
+        for a in 0..3 {
+            for dir in [-1, 1] {
+                let (nc, out) = neighbour(d, c, a, dir);
+                let j = ix(d, nc);
+                if out {
+                    if !(a == 1 && dir < 0) && flags[usize::from(a != 1)] > 0.5 {
+                        delta -= (velocity[i][a] * f64::from(dir) * dt_over_h).clamp(0., cap) * dc;
+                    }
+                } else if solid[j] <= 0.5 {
+                    let dn = velocity[j][3].clamp(0., 1.);
+                    let face = (velocity[i][a] + velocity[j][a]) * 0.5 * f64::from(dir);
+                    let cfl = (face * dt_over_h).clamp(-cap, cap);
+                    let flux = if cfl > 0. {
+                        (cfl * dc).min(cap * (1. - dn))
+                    } else {
+                        -(-cfl * dn).min(cap * (1. - dc))
+                    };
+                    delta +=
+                        mix * (curl[i][3].min(curl[j][3]) / 8.).clamp(0., 1.) * (dn - dc) - flux;
+                }
+            }
+        }
+        (dc + delta).clamp(0., 1.)
+    }
+
     pub fn new(recipe: Recipe, grid: Grid) -> Self {
         let mask = brushes::rasterize(&grid, &recipe.solids);
         let solid = mask
@@ -219,10 +288,17 @@ impl Solver {
                 half_store([w[0], w[1], w[2], length(w)])
             })
             .collect();
+        let [demand, _, mix_rate] = self.recipe.oxygen().map(f64::from);
+        let mix = ((1. - (-mix_rate * dt).exp()) / 6.).min(1. / 12.);
+        let wind = self.recipe.wind_at(f64::from(self.steps) * SIMULATION_DT);
         let advected: Vec<V4> = (0..n)
             .map(|i| {
                 let back = backtrace(uv(coord(d, i)));
-                half_store(sample(&self.scalars, d, back, false).map(|v| v * inside(back)))
+                let mut value = sample(&self.scalars, d, back, false).map(|v| v * inside(back));
+                if demand > 0. {
+                    value[3] = self.transport_deficit(i, &curl, mix, dt / h);
+                }
+                half_store(value)
             })
             .collect();
         let corrected: Vec<V4> = (0..n)
@@ -248,6 +324,9 @@ impl Solver {
                     }
                 }
                 half_store(std::array::from_fn(|a| {
+                    if a == 3 && demand > 0. {
+                        return advected[i][3];
+                    }
                     (advected[i][a] + (self.scalars[i][a] - reversed[a]) * 0.5).clamp(lo[a], hi[a])
                         * inside(back)
                 }))
@@ -273,12 +352,21 @@ impl Solver {
                     true,
                 )[0] * 2.0
                     - 1.0;
-                for slot in packed.chunks_exact(20) {
+                for (id, slot) in packed.chunks_exact(20).enumerate() {
                     let w = packed_weight(slot, p);
                     let kind = slot[0];
                     if kind < 0.5 {
+                        let mut fuel_weight = w;
+                        if let Some(native) = &self.recipe.native
+                            && w > 0.
+                            && native.profiles[id][2] != 0.
+                        {
+                            let noise = sample(&self.noise, [64; 3], mul(p, 0.3), true)[3];
+                            fuel_weight =
+                                brushes::fuel_weight(&all[id], native.profiles[id], p, noise, w);
+                        }
                         s[0] += f64::from(slot[16])
-                            * w
+                            * fuel_weight
                             * (1.0 + noise * f64::from(slot[3])).max(0.0)
                             * dt;
                     }
@@ -291,7 +379,11 @@ impl Solver {
                         s[1] *= q;
                     }
                 }
-                let mut r = super::react(s, &params, dt);
+                let mut r = if demand > 0. {
+                    react_oxygen(s, &params, dt)
+                } else {
+                    super::react(s, &params, dt)
+                };
                 if st.sponge_top > 0.0 {
                     let width = st.sponge_cells * SPONGE_TOP_SCALE;
                     r[2] *= sponge_factor(
@@ -356,8 +448,7 @@ impl Solver {
                     true,
                 );
                 for a in 0..3 {
-                    v[a] += (noise[a] * 2.0 - 1.0) * f("turbulence") * hot * dt
-                        + self.recipe.flow["wind"][a].as_f64().unwrap() * dt;
+                    v[a] += (noise[a] * 2.0 - 1.0) * f("turbulence") * hot * dt + wind[a] * dt;
                 }
                 for slot in packed.chunks_exact(20) {
                     let w = packed_weight(slot, p);
@@ -382,7 +473,14 @@ impl Solver {
                     v[0] *= k;
                     v[2] *= k;
                 }
-                half_store([v[0], v[1], v[2], 0.0])
+                let deficit = if demand <= 0. {
+                    0.
+                } else if solid[i] > 0.5 {
+                    1.
+                } else {
+                    (advected[i][3] + demand * dt * s[3]).clamp(0., 1.)
+                };
+                half_store([v[0], v[1], v[2], deficit])
             })
             .collect();
         let rhs: Vec<f32> = (0..n)
@@ -394,7 +492,9 @@ impl Solver {
                 let side = |a, dir| {
                     let (nc, out) = neighbour(d, c, a, dir);
                     if out {
-                        if a == 1 && dir < 0 {
+                        if (a == 1 && dir < 0)
+                            || (self.recipe.native.is_some() && flags[usize::from(a != 1)] < 0.5)
+                        {
                             -vel_b[i][a]
                         } else {
                             vel_b[i][a]
@@ -436,8 +536,20 @@ impl Solver {
                 if c[1] == 0 {
                     v[1] = v[1].max(0.0);
                 }
+                if self.recipe.native.is_some() {
+                    for a in 0..3 {
+                        if flags[usize::from(a != 1)] < 0.5 {
+                            if c[a] == 0 {
+                                v[a] = v[a].max(0.);
+                            }
+                            if c[a] + 1 == d[a] {
+                                v[a] = v[a].min(0.);
+                            }
+                        }
+                    }
+                }
                 v = mul(v, 1.0 - f64::from(pressure.solid[i]));
-                half_store([v[0], v[1], v[2], 0.0])
+                half_store([v[0], v[1], v[2], vel_b[i][3]])
             })
             .collect();
         self.scalars = scalars;

@@ -126,6 +126,7 @@ pub fn shader_sources(grid: &Grid) -> [String; 3] {
 pub(crate) fn registry(
     device: &wgpu::Device,
     grid: &Grid,
+    native: bool,
 ) -> HashMap<&'static str, wgpu::ComputePipeline> {
     let [sim, mg, _] = shader_sources(grid);
     let sim = module(device, "simulation", sim);
@@ -135,6 +136,9 @@ pub(crate) fn registry(
         (
             &sim,
             &[
+                "advect_native",
+                "react_native",
+                "velocity_native",
                 "clear_v",
                 "curl",
                 "advect",
@@ -147,10 +151,21 @@ pub(crate) fn registry(
         ),
         (
             &mg,
-            &["clear", "jacobi", "residual", "restrict_field", "prolong"][..],
+            &[
+                "jacobi_native",
+                "residual_native",
+                "clear",
+                "jacobi",
+                "residual",
+                "restrict_field",
+                "prolong",
+            ][..],
         ),
     ] {
         for name in names {
+            if !native && name.ends_with("_native") {
+                continue;
+            }
             pipelines.insert(
                 *name,
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -168,15 +183,16 @@ pub(crate) fn registry(
 }
 
 /// Fixed schedule, exactly the TS pass order. Every step returns A fields.
-pub(crate) fn simulation_passes(
+pub(crate) fn simulation_passes<'a>(
     device: &wgpu::Device,
     pipelines: &HashMap<&str, wgpu::ComputePipeline>,
     grid: &Grid,
-    sim_uniform: &wgpu::Buffer,
-    fields: &SimFields,
-    linear: &wgpu::Sampler,
-    repeat: &wgpu::Sampler,
+    sim_uniform: &'a wgpu::Buffer,
+    fields: &'a SimFields,
+    samplers: [&'a wgpu::Sampler; 2],
+    native: Option<&'a wgpu::Buffer>,
 ) -> (Vec<Compute>, Vec<Compute>) {
+    let [linear, repeat] = samplers;
     let SimFields {
         velocity,
         vel_b,
@@ -188,7 +204,22 @@ pub(crate) fn simulation_passes(
         noise,
         pressure,
     } = fields;
-    let sim = |name, entries: Vec<(u32, wgpu::BindingResource<'_>)>| {
+    let sim = |name, mut entries: Vec<(u32, wgpu::BindingResource<'a>)>| {
+        let name = match (native, name) {
+            (Some(_), "advect") => {
+                entries.extend([(5, tex(curl)), (6, tex(&pressure[0].solid))]);
+                "advect_native"
+            }
+            (Some(buffer), "react") => {
+                entries.push((12, buf(buffer)));
+                "react_native"
+            }
+            (Some(_), "velocity") => {
+                entries.push((11, tex(scal_b)));
+                "velocity_native"
+            }
+            _ => name,
+        };
         compute(device, &pipelines[name], &entries, grid.cell_count as u32)
     };
     let mut simulation = vec![
@@ -262,6 +293,17 @@ pub(crate) fn simulation_passes(
     }
     let mg = |name, l: &Pressure, extra: Vec<(u32, wgpu::BindingResource<'_>)>| {
         let mut e = vec![(0, buf(&l.uniform))];
+        let name = match (native, name) {
+            (Some(buffer), "jacobi" | "residual") => {
+                e.push((7, buf(buffer)));
+                if name == "jacobi" {
+                    "jacobi_native"
+                } else {
+                    "residual_native"
+                }
+            }
+            _ => name,
+        };
         e.extend(extra);
         compute(device, &pipelines[name], &e, l.dims.iter().product())
     };

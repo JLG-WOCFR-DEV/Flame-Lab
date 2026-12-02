@@ -108,3 +108,25 @@ pub fn rasterize(grid: &Grid, solids: &[Solid]) -> Vec<u8> {
         })
         .collect()
 }
+
+/// Only the fuel injection uses this shape. Pilot heat and velocity use the original weight.
+pub fn fuel_weight(b: &Brush, profile: [f32; 4], p: [f64; 3], noise: f64, weight: f64) -> f64 {
+    let [edge, falloff, gain, _] = profile.map(f64::from);
+    if edge == 0. && falloff == 0. {
+        return weight;
+    }
+    let (d, extent) = if b.shape == Shape::Box {
+        let x = (p[0] - b.a[0]).abs() - b.b[0];
+        let z = (p[2] - b.a[2]).abs() - b.b[2];
+        (
+            x.max(0.).hypot(z.max(0.)) + x.max(z).min(0.) - b.radius,
+            b.radius + b.b[0].min(b.b[2]),
+        )
+    } else {
+        (distance(b.shape, b.a, b.b, b.radius, p), b.radius)
+    };
+    let soft = b.softness.max(1e-4);
+    let retreat = edge * super::smoothstep(0.45, 0.75, noise);
+    let mask = 1. - super::smoothstep(-soft / 2., soft / 2., d + retreat);
+    gain * weight.min(mask) * (1. - falloff * super::smoothstep(0., 1., 1. + d / extent.max(1e-4)))
+}

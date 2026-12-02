@@ -26,6 +26,19 @@ function trace(paddle, enabled) {
   const dt = 1 / 60;
   const records = [];
   let temperature = 1;
+  const thermal = new Float64Array(24 * 16).fill(1);
+  // Distances from the 384 TS texel centres to the aimed vertical capsule.
+  const [hx, hy, hz] = pose.halfSize;
+  const coverage = thermal.map((_, i) => {
+    const x = ((i % 24 + 0.5) / 12 - 1) * hx;
+    const z = ((Math.floor(i / 24) + 0.5) / 8 - 1) * hz;
+    const y = Math.sin(pose.angle) * x;
+    const dy = y - Math.min(source.worldHeight * 0.065, Math.max(0, y));
+    const distance = Math.hypot(Math.cos(pose.angle) * x, dy, z);
+    const reach = source.worldHeight * (0.087 + 0.035) + hy;
+    const t = Math.min(1, Math.max(0, (distance - reach / 2) / (reach / 2)));
+    return 1 - t * t * (3 - 2 * t);
+  });
   for (let tick = 1; tick <= 3720; tick++) {
     const jets = session.update(dt, {
       tool: 'eau', active: enabled && tick <= 120, room: 7,
@@ -35,9 +48,17 @@ function trace(paddle, enabled) {
     if (paddle) runoff.step(pose, jets[0], dt, source.worldHeight);
     const reachingBed = runoff.intercepted ? runoff.impacts : [...jets, ...runoff.impacts];
     wet.apply(source.brushes[0], reachingBed, source.worldHeight, dt, (tick - 1) * dt);
-    temperature = stepMetalHeat(temperature, 0, dt, Math.min(1, (jets[0]?.strength ?? 0) / 7));
+    const flow = Math.min(1, (jets[0]?.strength ?? 0) / 7);
+    temperature = stepMetalHeat(temperature, 0, dt, flow);
+    if (paddle && tick <= 120) {
+      for (let i = 0; i < thermal.length; i++) {
+        thermal[i] = stepMetalHeat(thermal[i], 0, dt, flow * coverage[i]);
+      }
+    }
     if ([1, 25, 60, 120, 180, 3720].includes(tick)) {
-      records.push({ paddle, enabled, tick, bed: [...wet.bed], steam: wet.steam.length, temperature });
+      records.push({ paddle, enabled, tick, bed: [...wet.bed], steam: wet.steam.length, temperature,
+        ...(paddle && tick <= 120 ? { thermal: Array.from(thermal) } : {}),
+      });
     }
   }
   return records;

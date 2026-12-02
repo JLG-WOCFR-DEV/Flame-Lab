@@ -85,14 +85,28 @@ fn heated_paddle_then_water() {
                 if tick <= 120 {
                     let staging = core.device.create_buffer(&wgpu::BufferDescriptor {
                         label: None,
-                        size: 4,
+                        size: 384 * 4,
                         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     });
                     let mut e = core.device.create_command_encoder(&Default::default());
-                    e.copy_buffer_to_buffer(&paddle.heat, (8 * 24 + 12) * 4, &staging, 0, 4);
+                    e.copy_buffer_to_buffer(&paddle.heat, 0, &staging, 0, 384 * 4);
                     core.queue.submit([e.finish()]);
-                    let actual = f32::from_le_bytes(read(&core, &staging).try_into().unwrap());
+                    let bytes = read(&core, &staging);
+                    let cells: Vec<_> = bytes
+                        .chunks_exact(4)
+                        .map(|p| f32::from_le_bytes(p.try_into().unwrap()))
+                        .collect();
+                    let thermal: Vec<f32> =
+                        serde_json::from_value(record["thermal"].clone()).unwrap();
+                    let max_error = cells
+                        .iter()
+                        .zip(thermal)
+                        .map(|(a, b)| (a - b).abs())
+                        .fold(0f32, f32::max);
+                    eprintln!("eau={enabled} pas={tick} 384 cellules max={max_error}");
+                    assert!(max_error <= 0.005);
+                    let actual = cells[8 * 24 + 12];
                     let reference = record["temperature"].as_f64().unwrap() as f32;
                     assert!(
                         (actual - cpu_temperature).abs() <= 0.005
@@ -196,7 +210,8 @@ fn persistent_bed_through_public_steps() {
             0,
             bytemuck::cast_slice(&[1f32; 384]),
         );
-        core.water_at(enabled.then_some([0., 0.9, 0.])).unwrap();
+        let water_on = enabled && std::env::var_os("C141B_WATER_OFF").is_none();
+        core.water_at(water_on.then_some([0., 0.9, 0.])).unwrap();
         for tick in 1..=3720 {
             if tick == 121 {
                 core.water_at(None).unwrap();

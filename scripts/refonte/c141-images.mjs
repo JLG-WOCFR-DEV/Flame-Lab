@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import { acquireCampaignLock } from './flame-server-guard.mjs';
 import { benchUrl, HIDE_UI, VIEWPORT } from '../recipes/config.mjs';
 import { installClock } from '../recipes/clock.mjs';
+import { detectorFor, warm } from './first-pixel-analysis.mjs';
 import { indicators, PNG } from '../recipes/analysis.mjs';
 import { PARITY_FRAME_KEYS, parityReference } from '../recipes/parity.mjs';
 
@@ -43,6 +44,8 @@ try {
   const calibration={roi,smokeRoi:roi,ceiling:[0,1],blueRoi:null};
   let backgrounds;
   const rows=[];
+  const rawHot = [];
+  const detector = detectorFor('cabane');
   for(const step of (diagnostic ? [0,1,30,120] : [0,30,120])){
     if(step) await page.evaluate(t=>window.__RECIPES__.advance(t),step/60);
     if (diagnostic && step) {
@@ -72,12 +75,21 @@ try {
     native.data=readFileSync(path('native-'+step+'.rgba'));
     assert.equal(native.data.length,4*VIEWPORT.width*VIEWPORT.height);
     writeFileSync(path('native-'+step+'.png'),PNG.sync.write(native));
+    if (diagnostic) {
+      const counts = [native, tsl].map(({ data }) => {
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) if (warm(data, i, detector)) count++;
+        return count;
+      });
+      rawHot.push({ step, native: counts[0], tsl: counts[1] });
+    }
     if(!step){backgrounds=[native,tsl];continue;}
     const [actual,reference]=[native,tsl].map((im,i)=>indicators(im,backgrounds[i],'cabane',calibration));
     const outside=PARITY_FRAME_KEYS.filter(k=>actual[k]===null || reference[k]===null ? actual[k]!==reference[k] :
       Math.abs(actual[k]-reference[k])>parityReference({centre:reference[k]},k).allowance);
     rows.push({step,actual,reference,outside});
   }
+  if (diagnostic) writeFileSync(path('raw-hot.json'), JSON.stringify(rawHot, null, 2) + '\n');
   writeFileSync(path('image-comparison.json'),JSON.stringify(rows,null,2)+'\n');
   console.log(rows.map(r=>[r.step,r.outside]));
   if(rows.some(r=>r.outside.length)) process.exitCode=1;

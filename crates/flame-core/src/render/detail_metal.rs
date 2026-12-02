@@ -86,3 +86,122 @@ fn images_detaillees_et_contre_temoins() {
         }
     }
 }
+
+/// Sample the production WGSL reader at known positions, independently of
+/// lighting, smoke visibility and the simulation field.
+#[test]
+#[ignore = "Metal sous verrou 47391, oracle du déplacement"]
+fn bruit_deux_octaves_sur_metal() {
+    use crate::pipeline::{buf, group, module, sampler};
+    let _lock = context::campaign_lock().unwrap();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+    let r = recipe::native("bois").unwrap();
+    let grid = r.grid(Tier::S);
+    let mut core = Core::with_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        r,
+        grid,
+    )
+    .unwrap();
+    core.set_render_params(&serde_json::json!({"detailScale":1}))
+        .unwrap();
+    let render = &mut core.render;
+    let mut source = crate::pipeline::shader_sources(&render.grid)[2].clone();
+    source.push_str(include_str!("../../shaders/detail_lattice.wgsl"));
+    source.push_str(
+        r#"
+@group(0) @binding(19) var<storage,read_write> samples:array<vec4f>;
+@compute @workgroup_size(1) fn sample_detail(@builtin(global_invocation_id) id:vec3u) {
+    let k=f32(id.x);
+    samples[id.x]=vec4f(detail_noise(vec3f(k*0.03125-0.5,k*0.125,k*0.0625)),1);
+}"#,
+    );
+    let shader = module(&device, "C142c noise probe", source);
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &shader,
+        entry_point: Some("sample_detail"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let buffer = |usage| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64 * 16,
+            usage,
+            mapped_at_creation: false,
+        })
+    };
+    let results = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+    let staging = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+    let view = wgpu::BindingResource::TextureView;
+    let entries = [
+        (0, buf(&render.uniform)),
+        (2, sampler(&render.repeat)),
+        (5, view(&render.ray_views[2])),
+        (13, buf(&render.extra)),
+        (17, view(&render.ray_views[6])),
+        (18, view(&render.ray_views[7])),
+        (19, buf(&results)),
+    ];
+    let bindings = group(&device, &pipeline.get_bind_group_layout(0), &entries);
+    let bands = crate::cpu::detail_lattice::bands();
+    for variant in ["normal", "octave-coupee", "treillis-decale"] {
+        render.lattice_octaves = if variant == "octave-coupee" { 1 } else { 2 };
+        if variant == "treillis-decale" {
+            for (bytes, view) in bands.iter().zip(&render.ray_views[6..]) {
+                let mut shifted = bytes.clone();
+                shifted.rotate_left(4);
+                Field {
+                    texture: view.texture().clone(),
+                    view: view.clone(),
+                }
+                .upload(&queue, &shifted, 4);
+            }
+        }
+        render.sync(&queue, 0., 0, false);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &bindings, &[]);
+            pass.dispatch_workgroups(64, 1, 1);
+        }
+        encoder.copy_buffer_to_buffer(&results, 0, &staging, 0, 64 * 16);
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        staging
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap().unwrap();
+        let data = staging.slice(..).get_mapped_range().unwrap();
+        let mut worst = 0f64;
+        for (i, pixel) in bytemuck::cast_slice::<u8, f32>(&data)
+            .chunks_exact(4)
+            .enumerate()
+        {
+            let k = i as f32;
+            let position = [k * 0.03125 - 0.5, k * 0.125, k * 0.0625];
+            let fine = std::array::from_fn(|c| position[c] * 2.13 + [0.37, 0.19, 0.73][c]);
+            let low = crate::cpu::detail_lattice::sample(&bands, position);
+            let high = crate::cpu::detail_lattice::sample(&bands, fine);
+            for c in 0..3 {
+                worst = worst
+                    .max((f64::from(pixel[c]) - (low[c] - 0.5 + 0.38 * (high[c] - 0.5))).abs());
+            }
+        }
+        drop(data);
+        staging.unmap();
+        println!("{variant}: écart maximal {worst}");
+        assert_eq!(worst <= 1.38 / 255., variant == "normal");
+    }
+}

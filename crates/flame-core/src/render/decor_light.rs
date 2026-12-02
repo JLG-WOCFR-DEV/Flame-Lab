@@ -51,6 +51,11 @@ impl Render {
 
 impl Core {
     pub fn set_decor_light(&mut self, mode: DecorLightMode) -> Result<(), String> {
+        self.apply_decor_light(mode)?;
+        self.decor_override = Some(mode);
+        Ok(())
+    }
+    pub(crate) fn apply_decor_light(&mut self, mode: DecorLightMode) -> Result<(), String> {
         if self.render.disposed {
             return Err("Rendu détruit".into());
         }
@@ -74,6 +79,16 @@ impl Core {
         }
         Ok(())
     }
+    pub fn set_decor_light_stride(&mut self, stride: u32) -> Result<(), String> {
+        if self.disposed || !(1..=4).contains(&stride) {
+            return Err("Intervalle du décor invalide".into());
+        }
+        if let Some(field) = self.scene.as_mut().and_then(|s| s.pass.decor.as_mut()) {
+            field.stride = stride;
+            *field.frames_until_refresh.get_mut() = 0;
+        }
+        Ok(())
+    }
     /// Explicit bench access. None in point mode; no copy or mapping here.
     pub fn decor_light(&self) -> Option<&DecorLight> {
         self.scene.as_ref()?.pass.decor.as_ref()
@@ -81,6 +96,8 @@ impl Core {
 }
 
 pub struct DecorLight {
+    stride: u32,
+    frames_until_refresh: std::sync::atomic::AtomicU32,
     pub emission: Field,
     pub power: Field,
     pub centres: Field,
@@ -223,6 +240,8 @@ impl DecorLight {
         );
         let pipelines = scene.field_pipelines(&layout);
         Self {
+            stride: 1,
+            frames_until_refresh: 0.into(),
             emission,
             power,
             centres,
@@ -236,6 +255,15 @@ impl DecorLight {
         }
     }
     pub(crate) fn encode(&self, encoder: &mut wgpu::CommandEncoder) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.stride > 1 {
+            let remaining = self.frames_until_refresh.load(Relaxed);
+            if remaining > 0 {
+                self.frames_until_refresh.store(remaining - 1, Relaxed);
+                return;
+            }
+            self.frames_until_refresh.store(self.stride - 1, Relaxed);
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("decor light field"),
             timestamp_writes: None,

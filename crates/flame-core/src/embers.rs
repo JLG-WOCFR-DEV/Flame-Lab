@@ -368,6 +368,9 @@ impl Render {
         }
         Ok(())
     }
+    pub(crate) fn ember_rate(&self) -> f64 {
+        self.embers.as_ref().map_or(0., |e| e.rate)
+    }
     pub fn ember_capacity(&self) -> u32 {
         self.embers.as_ref().map_or(0, |e| e.capacity)
     }

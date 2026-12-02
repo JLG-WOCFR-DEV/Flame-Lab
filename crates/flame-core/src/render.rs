@@ -78,6 +78,10 @@ pub struct Render {
     /// Last native haze request (profile, mode, reduced motion), replayed on reconfigure.
     #[cfg(not(target_arch = "wasm32"))]
     haze_request: Option<(String, Option<String>, bool)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    bloom_scale: f64,
+    #[cfg(not(target_arch = "wasm32"))]
+    light_stride: u32,
     lighting: Vec<Compute>,
     ray: Draw,
     composite: Vec<Draw>,
@@ -296,7 +300,14 @@ impl Render {
         .map(|f| f.view.clone())
         .to_vec();
         let scene_color = fallback_color.view.clone();
-        let post = Post::new(device, size, params.render_scale, linear);
+        let post = Post::new(
+            device,
+            size,
+            params.render_scale,
+            #[cfg(not(target_arch = "wasm32"))]
+            0.5,
+            linear,
+        );
         let output = target(device, "output", size, format);
         let mut render = Self {
             #[cfg(not(target_arch = "wasm32"))]
@@ -311,6 +322,10 @@ impl Render {
             heat_haze: None,
             #[cfg(not(target_arch = "wasm32"))]
             haze_request: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            bloom_scale: 0.5,
+            #[cfg(not(target_arch = "wasm32"))]
+            light_stride: 1,
             lighting,
             ray,
             composite: vec![],
@@ -575,7 +590,14 @@ impl Render {
     }
     fn resize_targets(&mut self, device: &wgpu::Device) {
         self.post.dispose();
-        self.post = Post::new(device, self.size, self.params.render_scale, &self.linear);
+        self.post = Post::new(
+            device,
+            self.size,
+            self.params.render_scale,
+            #[cfg(not(target_arch = "wasm32"))]
+            self.bloom_scale,
+            &self.linear,
+        );
         #[cfg(not(target_arch = "wasm32"))]
         self.resize_haze(device);
         self.bind_composite(device);
@@ -730,7 +752,15 @@ impl Render {
         }
         let current = self.sync(queue, frame.time, frame.index, frame.reduced_motion);
         self.resolved_index = current;
-        self.encode_lighting(encoder, trace, 0..3);
+        #[cfg(target_arch = "wasm32")]
+        let end = 3;
+        #[cfg(not(target_arch = "wasm32"))]
+        let end = if frame.index.is_multiple_of(self.light_stride) {
+            3
+        } else {
+            2
+        };
+        self.encode_lighting(encoder, trace, 0..end);
         self.encode_raymarch(encoder, trace);
         self.encode_temporal(encoder, current, trace);
         #[cfg(not(target_arch = "wasm32"))]
@@ -1042,7 +1072,13 @@ fn draw_pass_in(
 /// Rust façade delegates live here so sim.rs retains only render lifecycle calls.
 impl crate::sim::Core {
     pub fn set_render_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
-        self.render.set_render_params(&self.device, patch)
+        self.render.set_render_params(&self.device, patch)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.render.native_look().is_some() {
+            self.render_overrides
+                .extend(patch.as_object().expect("validated patch").clone());
+        }
+        Ok(())
     }
     pub fn render_params(&self) -> &FlameRenderParams {
         self.render.params()
@@ -1068,3 +1104,6 @@ impl crate::sim::Core {
         Ok(())
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod profiles;

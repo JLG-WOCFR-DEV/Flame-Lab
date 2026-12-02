@@ -48,6 +48,10 @@ pub struct Core {
     pub(crate) cabin: Option<crate::cabin::CabinGpu>,
     #[cfg(not(target_arch = "wasm32"))]
     native_embers: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) render_overrides: serde_json::Map<String, serde_json::Value>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) decor_override: Option<crate::render::decor_light::DecorLightMode>,
     output_format: wgpu::TextureFormat,
     accumulator: f64,
     pub render: crate::render::Render,
@@ -211,6 +215,10 @@ impl Core {
             cabin: None,
             #[cfg(not(target_arch = "wasm32"))]
             native_embers: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            render_overrides: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            decor_override: None,
             accumulator: 0.0,
             velocity,
             mask,
@@ -589,7 +597,11 @@ impl Core {
         // C138: the decor light mode survives a recipe change, with the new recipe's gain.
         #[cfg(not(target_arch = "wasm32"))]
         if self.decor_light().is_some() {
-            replacement.set_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
+            replacement.apply_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            replacement.decor_override = self.decor_override;
         }
         // C139: replay the haze request; strength follows the new recipe.
         #[cfg(not(target_arch = "wasm32"))]
@@ -611,6 +623,62 @@ impl Core {
         std::mem::swap(self, &mut replacement);
         Ok(())
     }
+    /// Change the recipe grid without replacing the authored scene. Grid-bound
+    /// interactive effects cannot be resampled, so refuse before allocation.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn reconfigure_profile_grid(&mut self, tier: Tier) -> Result<(), String> {
+        if self.disposed || self.scene.is_none() {
+            return Err("Scène active requise".into());
+        }
+        if self.grid.tier == tier {
+            return Ok(());
+        }
+        if self.paddle.is_some()
+            || self.watering.is_some()
+            || self.external_mask.iter().any(|&v| v != 0)
+        {
+            return Err(
+                "Changement de grille indisponible avec palette, eau ou masque actif".into(),
+            );
+        }
+        let recipe = self.recipe.clone();
+        let grid = recipe.grid(tier);
+        let create = if self.native_embers {
+            Self::with_native_grid
+        } else {
+            Self::with_grid
+        };
+        let mut next = create(
+            self.device.clone(),
+            self.queue.clone(),
+            self.output_format,
+            recipe,
+            grid,
+        )?;
+        let [w, h] = self.render.size();
+        next.resize(w, h)?;
+        next.set_camera_pose(self.get_camera_pose())?;
+        next.set_framing_offset(self.render.camera().framing_offset);
+        next.set_tool_brushes(&self.tool_brushes)?;
+        next.set_ember_rate(self.render.ember_rate())?;
+        next.submit_mode = self.submit_mode;
+        next.render_overrides = self.render_overrides.clone();
+        next.decor_override = self.decor_override;
+        next.reset();
+
+        // Scene colour, depth, meshes and explicit light stay owned by the
+        // live scene. Its decor field binds the old grid and must be rebuilt.
+        next.scene = self.scene.take();
+        if let Err(error) = next.bind_scene() {
+            self.scene = next.scene.take();
+            self.bind_scene()?;
+            return Err(error);
+        }
+        next.scene.as_mut().unwrap().pass.decor = None;
+        std::mem::swap(self, &mut next);
+        Ok(())
+    }
+
     /// Fixed-step clock from FlameCore.ts; no governor is ported in C40.
     pub fn advance(&mut self, seconds: f64) -> Result<u32, String> {
         if self.disposed || !seconds.is_finite() || seconds < 0.0 {

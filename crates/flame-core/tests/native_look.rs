@@ -545,3 +545,95 @@ fn compute_pass_storage_counts() {
         );
     }
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn changements_de_profil() {
+    use flame_core::render::decor_light::DecorLightMode;
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    for recipe in ["bois", "torche", "brasier"] {
+        let make_core = || {
+            let r = flame_core::recipe::native(recipe).unwrap();
+            let grid = r.grid(Tier::S);
+            let mut core = Core::with_native_grid(
+                device.clone(),
+                queue.clone(),
+                wgpu::TextureFormat::Rgba8Unorm,
+                r,
+                grid,
+            )
+            .unwrap();
+            core.set_props(&[]).unwrap();
+            core.set_fire_light(flame_core::scene::cpu::FireLight {
+                position: [1., 2., 3.],
+                intensity: 0.25,
+            })
+            .unwrap();
+            core
+        };
+        let mut actual = make_core();
+        let mut direct = make_core();
+        for core in [&mut actual, &mut direct] {
+            core.resize(128, 96).unwrap();
+            core.reset();
+            core.set_heat_haze_profile("balanced", Some("on"), false)
+                .unwrap();
+        }
+        let base = direct.render.params().clone();
+        let look = direct.render.native_look().unwrap();
+        for id in ["fluid", "ultra", "balanced", "detailed"] {
+            let applied = actual.set_render_profile(id).unwrap();
+            assert_eq!(applied.active_tier, applied.recommended_tier);
+            assert_eq!(actual.recipe_id(), recipe);
+            assert_eq!(
+                actual
+                    .scene
+                    .as_ref()
+                    .unwrap()
+                    .external_light
+                    .unwrap()
+                    .position,
+                [1., 2., 3.]
+            );
+
+            let spec = flame_core::render::profiles::profile(id).unwrap();
+            direct
+                .reconfigure_profile_grid(spec.recommended_tier)
+                .unwrap();
+            direct.set_render_params(&serde_json::json!({
+                "renderScale":spec.render_scale.unwrap_or(base.render_scale),
+                "lightSteps":spec.light_steps.map(f64::from).unwrap_or(base.light_steps),
+                "raySteps":if recipe=="brasier" && matches!(id,"ultra"|"detailed"){96.} else {spec.ray_steps.map(f64::from).unwrap_or(base.ray_steps)},
+                "fireGlow":(look.fire_glow*spec.fire_glow_factor).min(4.),
+                "sharpen":(look.sharpen*spec.sharpen_factor).min(2.),
+                "bloomStrength":(base.bloom_strength*spec.bloom_factor).min(5.),
+                "detailAmplitude":if spec.detail_octaves==0 {0.} else {base.detail_amplitude}
+            })).unwrap();
+            direct
+                .set_profile_sampling(spec.bloom_scale, spec.light_update_stride)
+                .unwrap();
+            direct.set_pressure_cycles(spec.pressure_cycles).unwrap();
+            direct
+                .set_decor_light(if spec.decor_light > 0. {
+                    DecorLightMode::Field
+                } else {
+                    DecorLightMode::Point
+                })
+                .unwrap();
+            direct
+                .set_decor_light_stride(spec.decor_light_stride)
+                .unwrap();
+            direct.set_heat_haze_profile(id, Some("on"), false).unwrap();
+            assert!(actual.render.heat_haze_field().is_some());
+            for core in [&mut actual, &mut direct] {
+                core.frame(None, true, true, None);
+            }
+            let pixels = image(&actual);
+            assert!(pixels.chunks_exact(4).any(|p| p[..3] != [0; 3]));
+            assert!(pixels == image(&direct), "{recipe}/{id}");
+        }
+        actual.dispose();
+        actual.dispose();
+    }
+}

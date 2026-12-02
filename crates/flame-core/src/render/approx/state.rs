@@ -425,6 +425,10 @@ impl ApproxState {
         })
     }
 
+    pub(super) fn world_height(&self) -> f64 {
+        self.recipe.height
+    }
+
     pub fn ground_glow(&self) -> f32 {
         (0.88 + 0.08 * (self.time * 11.3).sin() + 0.04 * (self.time * 23.1).sin()) as f32
     }

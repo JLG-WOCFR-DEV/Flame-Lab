@@ -70,7 +70,6 @@ impl ApproxPass {
         state: &ApproxState,
         camera: &Camera,
         size: [u32; 2],
-        world_height: f64,
     ) {
         let [w, h] = size.map(f64::from);
         if w == 0. || h == 0. {
@@ -104,7 +103,7 @@ impl ApproxPass {
             ]
         };
         self.sprites.clear();
-        let radius = (world_height * 0.75 * focal
+        let radius = (state.world_height() * 0.75 * focal
             / f64::from(distance_sq([0.; 3])).sqrt().max(0.1))
         .min(w * 0.75)
         .max(8.);

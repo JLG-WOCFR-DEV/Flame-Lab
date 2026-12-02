@@ -872,15 +872,7 @@ fn basic_particle_images() {
                 state.step(APPROX_DT);
             }
             let mut encoder = device.create_command_encoder(&Default::default());
-            pass.encode(
-                &queue,
-                &mut encoder,
-                &target,
-                &state,
-                &camera,
-                pixels,
-                recipe.world_height,
-            );
+            pass.encode(&queue, &mut encoder, &target, &state, &camera, pixels);
             encoder.copy_texture_to_buffer(
                 texture.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {

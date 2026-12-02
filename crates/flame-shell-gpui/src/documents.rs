@@ -206,6 +206,33 @@ pub fn recover_preset<'a>(
         }),
     }
 }
+/// An envelope key decoded with serde_json's byte semantics (lone surrogates
+/// become WTF-8 bytes instead of an error).
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct EnvelopeKey(Vec<u8>);
+impl std::borrow::Borrow<[u8]> for EnvelopeKey {
+    fn borrow(&self) -> &[u8] {
+        &self.0
+    }
+}
+impl<'de> serde::Deserialize<'de> for EnvelopeKey {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Bytes;
+        impl serde::de::Visitor<'_> for Bytes {
+            type Value = EnvelopeKey;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON object key")
+            }
+            fn visit_bytes<E>(self, v: &[u8]) -> Result<EnvelopeKey, E> {
+                Ok(EnvelopeKey(v.to_vec()))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<EnvelopeKey, E> {
+                Ok(EnvelopeKey(v.as_bytes().to_vec()))
+            }
+        }
+        d.deserialize_bytes(Bytes)
+    }
+}
 fn read_envelope(raw: &str, preset: &str) -> Result<SceneDocument, DocumentError> {
     let corrupt = || slot_error("corrupt-slot");
     // Preserve oversized entries without inspecting their version or payload.
@@ -214,9 +241,13 @@ fn read_envelope(raw: &str, preset: &str) -> Result<SceneDocument, DocumentError
     }
     let envelope: &RawValue = serde_json::from_str(raw).map_err(|_| corrupt())?;
     let unique = document::check_unique_keys(envelope);
-    let map: BTreeMap<String, &RawValue> =
+    // Keys stay raw bytes: JSON.parse accepts an escaped lone surrogate in an
+    // unknown key, so a future envelope must not turn corrupt because one of
+    // its keys is not valid UTF-8 once decoded (C166 review).
+    let map: BTreeMap<EnvelopeKey, &RawValue> =
         serde_json::from_str(envelope.get()).map_err(|_| corrupt())?;
-    let version = map.get("version").and_then(|v| v.get().parse::<f64>().ok());
+    let field = |name: &str| map.get(name.as_bytes());
+    let version = field("version").and_then(|v| v.get().parse::<f64>().ok());
     if version.is_some_and(|v| v.is_finite() && v.fract() == 0. && v > 1.) {
         return Err(slot_error("future-slot"));
     }
@@ -224,7 +255,7 @@ fn read_envelope(raw: &str, preset: &str) -> Result<SceneDocument, DocumentError
         return Err(corrupt());
     }
     unique.map_err(|_| corrupt())?;
-    let rev: Value = serde_json::from_str(map.get("revision").ok_or_else(corrupt)?.get())
+    let rev: Value = serde_json::from_str(field("revision").ok_or_else(corrupt)?.get())
         .map_err(|_| corrupt())?;
     if rev.as_object().is_none_or(|o| o.len() != 2)
         || !rev["time"]
@@ -238,7 +269,7 @@ fn read_envelope(raw: &str, preset: &str) -> Result<SceneDocument, DocumentError
     {
         return Err(corrupt());
     }
-    let raw = map.get("document").ok_or_else(corrupt)?;
+    let raw = field("document").ok_or_else(corrupt)?;
     let doc = document::parse_slot_document(raw).map_err(|_| corrupt())?;
     if doc.preset() != preset {
         return Err(corrupt());
@@ -319,7 +350,7 @@ mod tests {
                 tested += 1;
             }
         }
-        assert_eq!(tested, 37);
+        assert_eq!(tested, 39);
         assert_eq!(
             browser,
             [

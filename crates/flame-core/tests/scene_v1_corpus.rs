@@ -73,7 +73,7 @@ fn scene_v1_corpus() {
             }
         }
     }
-    assert_eq!((ids.len(), raw), (119, 78));
+    assert_eq!((ids.len(), raw), (121, 78));
     if let Some(dest) = exchange {
         assert_eq!(roundtrips.len(), from_ts.unwrap().len());
         fs::write(dest, serde_json::to_vec(&roundtrips).unwrap()).unwrap();

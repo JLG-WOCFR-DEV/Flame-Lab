@@ -18,6 +18,7 @@ const sessionOnly = 'Sauvegarde locale impossible. Réglages gardés pour cet on
 const readOnly = 'Sauvegarde locale de version plus récente en lecture seule.';
 const oversized = 'Sauvegarde locale trop volumineuse, conservée en lecture seule.';
 export const MAX_STUDIO_SLOT_LENGTH = MAX_SCENE_JSON_LENGTH + 160;
+const protectedDraft = 'Modifications gardées uniquement dans cet onglet.';
 const draftReplaced = 'Une version plus récente a remplacé votre brouillon, récupérable dans cet onglet.';
 
 type Revision = { time: number; tab: string };
@@ -138,7 +139,7 @@ export function createSceneSaves(storage?: SceneStorage, entryState?: unknown) {
   const viewOf = (key: string, state: OpenSlot, message = state.latest.message): SceneSaveView => ({
     key, slot: state.latest,
     document: state.draft?.document ?? state.linked?.document ?? state.latest.saved?.document ?? null,
-    message: [state.latest.readOnly ? state.latest.message : state.draft ? sessionOnly : message, state.recovery && draftReplaced].filter(Boolean).join(' '),
+    message: [state.latest.readOnly ? state.latest.message : state.draft ? sessionOnly : message, state.latest.readOnly && state.draft && protectedDraft, state.recovery && draftReplaced].filter(Boolean).join(' '),
     linked: !state.draft && Boolean(state.linked),
     recoverableDraft: state.recovery,
   });

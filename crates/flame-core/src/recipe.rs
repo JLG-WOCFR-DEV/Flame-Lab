@@ -225,16 +225,34 @@ impl Recipe {
         }
         Ok(())
     }
+    fn base_wind(&self) -> [f64; 3] {
+        std::array::from_fn(|i| self.flow["wind"][i].as_f64().expect("validated wind"))
+    }
     pub fn wind_at(&self, seconds: f64) -> [f64; 3] {
-        let base = std::array::from_fn(|i| self.flow["wind"][i].as_f64().expect("validated wind"));
+        let base = self.base_wind();
         self.native
             .as_ref()
             .and_then(|n| n.gust.as_ref())
             .map_or(base, |gust| gust.at(base, seconds))
     }
-    /// The studio remembers these angles for the next wind edit at zero strength.
+    /// The same direction as the studio wind controls: flow, remembered calm angles,
+    /// or the gust peak when a calm scene has no saved angles.
     pub fn wind_orientation(&self) -> Option<WindOrientation> {
-        self.native.as_ref().and_then(|n| n.orientation)
+        let native = self.native.as_ref()?;
+        let mut direction = self.base_wind();
+        if direction == [0.; 3] {
+            if let Some(angles) = native.orientation {
+                return Some(angles);
+            }
+            if let Some(gust) = &native.gust {
+                direction = gust.peak;
+            }
+        }
+        let [x, y, z] = direction;
+        Some(WindOrientation {
+            bearing: (z.atan2(x).to_degrees() + 360.) % 360.,
+            elevation: y.atan2(x.hypot(z)).to_degrees(),
+        })
     }
     pub(crate) fn has_gust(&self) -> bool {
         self.native.as_ref().is_some_and(|n| n.gust.is_some())

@@ -51,7 +51,19 @@ fn document_and_ts_oracles() {
     assert!((plan.grid.cell_size - v["grid"]["cellSize"].as_f64().unwrap()).abs() < 1e-14);
     assert_eq!(json!(plan.grid.levels()), v["levels"]);
     let angles = plan.recipe.wind_orientation().unwrap();
-    assert_eq!([angles.bearing, angles.elevation], [304., -32.]);
+    // The persistent angles apply only to calm air. With steady wind the controls
+    // show its direction. Without saved angles a calm scene can use the gust peak.
+    let [x, y, z]: [f64; 3] = unpack(&v["base"]);
+    assert!((angles.bearing - z.atan2(x).to_degrees()).abs() < 1e-12);
+    assert!((angles.elevation - y.atan2(x.hypot(z)).to_degrees()).abs() < 1e-12);
+    let mut calm = doc.clone();
+    calm["flow"]["wind"] = json!([0, 0, 0]);
+    let remembered = prepare(&calm).recipe.wind_orientation().unwrap();
+    assert_eq!([remembered.bearing, remembered.elevation], [304., -32.]);
+    calm.as_object_mut().unwrap().remove("windOrientation");
+    calm["gust"]["peak"] = json!([0, 0, -1]);
+    let fallback = prepare(&calm).recipe.wind_orientation().unwrap();
+    assert_eq!([fallback.bearing, fallback.elevation], [270., 0.]);
     for sample in v["wind"].as_array().unwrap() {
         let w = plan.recipe.wind_at(sample["time"].as_f64().unwrap());
         for (a, b) in w.into_iter().zip(unpack::<[f64; 3]>(&sample["value"])) {

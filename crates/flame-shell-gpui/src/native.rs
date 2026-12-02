@@ -76,7 +76,7 @@ fn build_core(
     plan: DocumentRecipe,
     size: [u32; 2],
 ) -> Result<Core, String> {
-    let mut core = Core::with_grid(device, queue, FORMAT, plan.recipe, plan.grid)?;
+    let mut core = Core::with_native_grid(device, queue, FORMAT, plan.recipe, plan.grid)?;
     core.scene = Some(CoreScene::new(
         &core.device,
         &core.queue,

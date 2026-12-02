@@ -314,6 +314,25 @@ impl Core {
     #[cfg(not(target_arch = "wasm32"))]
     /// Hold the watering can at a world-space point. Passing None releases it.
     pub fn water_at(&mut self, point: Option<[f64; 3]>) -> Result<(), String> {
+        let Some(water) = self.brasier_tools(point)? else {
+            return Ok(());
+        };
+        let can = &mut water.can;
+        can.held = point.is_some();
+        if let Some(p) = point {
+            can.point = p;
+        }
+        Ok(())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn brasier_tools(
+        &mut self,
+        point: Option<[f64; 3]>,
+    ) -> Result<Option<&mut crate::water::Watering>, String> {
+        let active = point.is_some();
+        if point.is_some_and(|p| !p.iter().all(|v| (*v as f32).is_finite())) {
+            return Err("Point non fini".into());
+        }
         if self.disposed
             || self.recipe.id != "brasier"
             || !self
@@ -324,20 +343,35 @@ impl Core {
         {
             return Err("Brasier natif actif requis".into());
         }
-        if point.is_some_and(|p| !p.iter().all(|v| (*v as f32).is_finite())) {
-            return Err("Point non fini".into());
-        }
         if self.watering.is_none() {
-            if point.is_none() {
-                return Ok(());
+            if !active {
+                return Ok(None);
             }
             let gpu = crate::water::Watering::new(self);
             self.watering = Some(gpu);
         }
-        let can = &mut self.watering.as_mut().unwrap().can;
-        can.held = point.is_some();
+        Ok(self.watering.as_mut())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Hold the bellows at a world-space point along the camera forward vector.
+    pub fn blow_at(&mut self, point: Option<[f64; 3]>, forward: [f64; 3]) -> Result<(), String> {
+        if !forward.iter().all(|v| (*v as f32).is_finite()) {
+            return Err("Direction non finie".into());
+        }
+        let Some(water) = self.brasier_tools(point)? else {
+            return Ok(());
+        };
+        water.bellows.held = point.is_some();
         if let Some(p) = point {
-            can.point = p;
+            let len = forward[0].hypot(forward[1]).hypot(forward[2]);
+            let (x, z) = if len == 0. {
+                (0., -1.)
+            } else {
+                (forward[0] / len, forward[2] / len)
+            };
+            let norm = x.hypot(0.15).hypot(z);
+            water.bellows.point = p;
+            water.bellows.direction = [x / norm, 0.15 / norm, z / norm];
         }
         Ok(())
     }
@@ -355,10 +389,14 @@ impl Core {
         let source = &self.recipe.brushes[0];
         let h = self.recipe.world_height;
         let room = crate::cpu::brushes::MAX_BRUSHES - self.recipe.brushes.len();
+        let wind = water
+            .bellows
+            .jet(source, h, SIMULATION_DT)
+            .filter(|_| water.external_tools.len() < room);
         let jet = water
             .can
             .jet(source, h, SIMULATION_DT)
-            .filter(|_| water.external_tools.len() < room);
+            .filter(|_| water.external_tools.len() + usize::from(wind.is_some()) < room);
         let mut impacts = Vec::new();
         let intercepted = self
             .paddle
@@ -366,6 +404,9 @@ impl Core {
             .is_some_and(|p| p.runoff(jet.as_ref(), source, h, &mut impacts));
         if !intercepted && let Some(j) = &jet {
             impacts.insert(0, j.clone());
+        }
+        if let Some(w) = &wind {
+            impacts.insert(0, w.clone());
         }
         if water.wet.water(
             source,
@@ -380,8 +421,15 @@ impl Core {
                 bytemuck::cast_slice(&water.wet.bed.map(|v| f32::from(v) / 255.)),
             );
         }
-        if jet.is_some() || self.tool_brushes.iter().any(|b| b.id == "outil-eau") {
+        if wind.is_some()
+            || jet.is_some()
+            || self
+                .tool_brushes
+                .iter()
+                .any(|b| b.id == "outil-eau" || b.id == "outil-souffle")
+        {
             let mut tools = water.external_tools.clone();
+            tools.extend(wind);
             if !intercepted {
                 tools.extend(jet.iter().cloned());
             }

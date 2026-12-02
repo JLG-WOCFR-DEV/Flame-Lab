@@ -19,18 +19,51 @@ impl Default for Can {
     }
 }
 
+fn envelope(level: &mut f64, held: bool, dt: f64) -> f64 {
+    let target = f64::from(held);
+    let duration = if held { 0.08 } else { 0.16 };
+    let moving = dt.min((target - *level).abs() * duration);
+    let end = if held {
+        (*level + dt / duration).min(1.)
+    } else {
+        (*level - dt / duration).max(0.)
+    };
+    let gain = ((*level + end) * 0.5 * moving + target * (dt - moving)) / dt;
+    *level = end;
+    gain
+}
+
+#[derive(Default)]
+pub(crate) struct Bellows {
+    pub held: bool,
+    pub point: [f64; 3],
+    pub direction: [f64; 3],
+    level: f64,
+}
+
+impl Bellows {
+    pub fn jet(&mut self, bed: &Brush, height: f64, dt: f64) -> Option<Brush> {
+        let gain = envelope(&mut self.level, self.held, dt);
+        if gain <= 0. {
+            return None;
+        }
+        let mut jet = bed.clone();
+        jet.id = "outil-souffle".into();
+        jet.kind = Kind::Force;
+        jet.shape = Shape::Sphere;
+        jet.a = self.point;
+        jet.direction = self.direction;
+        jet.radius = height * 0.12;
+        jet.softness = height * 0.08;
+        jet.strength = height * 25. * gain;
+        jet.heat = 0.;
+        jet.fuel_rate = 0.;
+        Some(jet)
+    }
+}
 impl Can {
     pub fn jet(&mut self, bed: &Brush, height: f64, dt: f64) -> Option<Brush> {
-        let target = f64::from(self.held);
-        let duration = if self.held { 0.08 } else { 0.16 };
-        let moving = dt.min((target - self.level).abs() * duration);
-        let end = if self.held {
-            (self.level + dt / duration).min(1.)
-        } else {
-            (self.level - dt / duration).max(0.)
-        };
-        let mut gain = ((self.level + end) * 0.5 * moving + target * (dt - moving)) / dt;
-        self.level = end;
+        let mut gain = envelope(&mut self.level, self.held, dt);
         if self.held {
             let remaining = self.remaining;
             let available = dt.min(remaining);
@@ -91,8 +124,12 @@ impl Default for WetFuel {
     }
 }
 impl WetFuel {
-    /// Signed dose change. The future bellows can use the same float32 store
-    /// and byte quantization after its local ember-temperature check.
+    pub fn heat_at(&self, i: usize, time: f64) -> f64 {
+        let burning = f64::from(self.bed[i]) / 255.;
+        burning
+            + (f64::from(self.heat[i]) - burning)
+                * (-(time - self.heated_at[i]).max(0.) / 14.).exp()
+    }
     fn change_dose(&mut self, cell: usize, delta: f64) -> i16 {
         let old = self.bed[cell];
         self.doses[cell] = (f64::from(self.doses[cell]) + delta).clamp(0., 1.) as f32;
@@ -100,18 +137,35 @@ impl WetFuel {
         i16::from(old) - i16::from(self.bed[cell])
     }
     pub fn water(&mut self, source: &Brush, jets: &[Brush], h: f64, dt: f64, time: f64) -> bool {
+        let mut dried = false;
         let mut loss = 0u32;
         let mut sum = [0.; 2];
-        for jet in jets
-            .iter()
-            .filter(|j| j.enabled && j.kind == Kind::Quench && j.strength > 0.)
-        {
+        for jet in jets.iter().filter(|j| {
+            j.enabled && (j.kind == Kind::Quench || j.id == "outil-souffle") && j.strength > 0.
+        }) {
             let dx = jet.b[0] - jet.a[0];
             let dz = jet.b[2] - jet.a[2];
             let radius = jet.radius + jet.softness;
             for i in 0..256 {
                 let x = source.a[0] + ((i % 16) as f64 / 8. + 0.0625 - 1.) * source.b[0];
                 let z = source.a[2] + ((i / 16) as f64 / 8. + 0.0625 - 1.) * source.b[2];
+                if jet.id == "outil-souffle" {
+                    let heat = self.heat_at(i, time);
+                    if heat < 0.10 || (heat >= 1. && self.bed[i] == 255) {
+                        continue;
+                    }
+                    let flow = crate::cpu::brushes::weight(jet, [x, source.a[1], z])
+                        * (jet.strength / (h * 25.)).min(1.);
+                    if flow > 0. {
+                        let boosted = (heat + flow * dt * 0.85).min(1.);
+                        self.heat[i] = boosted as f32;
+                        self.heated_at[i] = time;
+                        if boosted >= 0.48 {
+                            dried |= self.change_dose(i, -flow * dt * 0.78) != 0;
+                        }
+                    }
+                    continue;
+                }
                 let rx = x - jet.a[0];
                 let rz = z - jet.a[2];
                 let t = ((rx * dx + rz * dz) / (dx * dx + dz * dz).max(1e-9)).clamp(0., 1.);
@@ -125,10 +179,7 @@ impl WetFuel {
                 if dose <= 0. {
                     continue;
                 }
-                let burning = f64::from(self.bed[i]) / 255.;
-                let heat = burning
-                    + (f64::from(self.heat[i]) - burning)
-                        * (-(time - self.heated_at[i]).max(0.) / 14.).exp();
+                let heat = self.heat_at(i, time);
                 self.heat[i] = (heat * (-dose * 0.42).exp()) as f32;
                 self.heated_at[i] = time;
                 let change = self.change_dose(i, dose) as u8;
@@ -157,13 +208,14 @@ impl WetFuel {
                 self.steam[index] = puff;
             }
         }
-        loss > 0
+        dried || loss > 0
     }
 }
 
 pub(crate) struct Watering {
     pub steam_pass: crate::water_steam::SteamPass,
     pub external_tools: Vec<Brush>,
+    pub bellows: Bellows,
     pub can: Can,
     pub wet: WetFuel,
     pub bed: wgpu::Buffer,
@@ -234,6 +286,7 @@ impl Watering {
                 &core.render.scene_depth,
             ),
             external_tools: core.tool_brushes.clone(),
+            bellows: Default::default(),
             can: Default::default(),
             wet: Default::default(),
             bed,

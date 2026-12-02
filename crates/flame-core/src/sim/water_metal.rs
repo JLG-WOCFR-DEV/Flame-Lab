@@ -254,6 +254,17 @@ fn backtrace_palette_inclinee() {
     let bytes = copy.unpad(&read(&core, &copy.buffer));
     let value = half::f16::from_le_bytes(bytes[8 * at..8 * at + 2].try_into().unwrap()).to_f32();
     assert_eq!(value, 1.0, "marqueur transporté dans la palette");
+    let mut cpu = crate::cpu::solver::Solver::new(core.recipe.clone(), core.grid.clone());
+    cpu.set_paddle(Some((PaddleShape::Paddle, [0., 0.9, 0.], 0.65)))
+        .unwrap();
+    cpu.scalars[at][0] = 1.;
+    let speed = half::f16::from_bits(speed).to_f64();
+    cpu.velocity.fill([speed, speed, 0., 0.]);
+    cpu.step_with_advection(true, |advected| {
+        let marker = advected[at][0];
+        eprintln!("marqueur après advection RK2 GPU={value} CPU={marker}");
+        assert_eq!(marker, f64::from(value));
+    });
 }
 
 // Cold-gas fixture with the water jet aimed at the middle of the inclined blade.

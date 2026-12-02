@@ -161,7 +161,12 @@ pub(crate) struct Pose {
     limits: [(f64, f64); 3],
 }
 impl Pose {
-    fn new(grid: &Grid, shape: PaddleShape, center: [f64; 3], angle: f64) -> Result<Self, String> {
+    pub(crate) fn new(
+        grid: &Grid,
+        shape: PaddleShape,
+        center: [f64; 3],
+        angle: f64,
+    ) -> Result<Self, String> {
         let base = crate::recipe::get("brasier")?.grid(grid.tier).world_size;
         let scale = (base[0] / 1.65).min(base[1] / 2.4).min(base[2] / 1.25);
         let [w, h, d] = grid.world_size;
@@ -227,8 +232,8 @@ impl Pose {
             }
         }
     }
-    /// TSL MovingObstacleNodes.coverage evaluates the oriented box at the coarse cell centre.
-    fn coarse_coverage(&self, relative: [f32; 3], spacing: f32) -> f32 {
+    /// Signed distance to the inclined blade, from a point relative to its centre.
+    fn relative_distance(&self, relative: [f32; 3]) -> f32 {
         let [x, y, z] = relative;
         let (s, c) = self.angle.sin_cos();
         let (s, c) = (s as f32, c as f32);
@@ -241,8 +246,15 @@ impl Pose {
         } else {
             0.
         };
-        let distance = outside + q[0].max(q[1]).max(q[2]).min(0.);
-        (-distance).mul_add(spacing.recip(), 0.5).clamp(0., 1.)
+        outside + q[0].max(q[1]).max(q[2]).min(0.)
+    }
+    /// Signed distance to the inclined blade, used by the CPU mirror of the RK2 departure.
+    pub(crate) fn blade_distance(&self, point: [f32; 3]) -> f32 {
+        self.relative_distance(std::array::from_fn(|i| point[i] - self.center[i] as f32))
+    }
+    /// TSL MovingObstacleNodes.coverage evaluates the oriented box at the coarse cell centre.
+    fn coarse_coverage(&self, relative: [f32; 3], spacing: f32) -> f32 {
+        (-self.relative_distance(relative)).mul_add(spacing.recip(), 0.5).clamp(0., 1.)
     }
     pub(crate) fn cover_coarse(&self, grid: &Grid, index: usize, level: &mut crate::cpu::Level) {
         let spacing = grid.cell_size as f32 * (1u32 << index) as f32;

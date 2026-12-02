@@ -205,11 +205,24 @@ fn persistent_bed_through_public_steps() {
         core.reset();
         core.place_paddle(PaddleShape::Paddle, [0., 0.9, 0.], 0.65)
             .unwrap();
-        core.queue.write_buffer(
-            &core.paddle.as_ref().unwrap().heat,
-            0,
-            bytemuck::cast_slice(&[1f32; 384]),
-        );
+        for _ in 0..120 {
+            core.step();
+        }
+        let staging = core.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("préchauffage mesuré"),
+            size: 384 * 4,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = core.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&core.paddle.as_ref().unwrap().heat, 0, &staging, 0, 384 * 4);
+        core.queue.submit([encoder.finish()]);
+        let hot = read(&core, &staging)
+            .chunks_exact(4)
+            .map(|p| f32::from_le_bytes(p.try_into().unwrap()))
+            .fold(0f32, f32::max);
+        eprintln!("Préchauffage réel eau={enabled}: maximum {hot}");
+        assert!(hot > 0.06);
         let water_on = enabled && std::env::var_os("C141B_WATER_OFF").is_none();
         core.water_at(water_on.then_some([0., 0.9, 0.])).unwrap();
         for tick in 1..=3720 {

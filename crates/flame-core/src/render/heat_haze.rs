@@ -151,17 +151,33 @@ impl Render {
 
 impl Core {
     /// Apply only the haze component of a native render profile. This is not a scene parameter.
-    pub fn set_heat_haze_profile(&mut self, profile: &str) -> Result<(), String> {
+    pub fn set_heat_haze_profile(
+        &mut self,
+        profile: &str,
+        mode: Option<&str>,
+        reduced_motion: bool,
+    ) -> Result<(), String> {
         self.render.alive()?;
-        let strength = match profile {
-            "approx" | "fluid" | "balanced" => 0.,
-            "detailed" | "ultra" => match self.recipe_id() {
+        let profile_on = match profile {
+            "approx" | "fluid" | "balanced" => false,
+            "detailed" | "ultra" => true,
+            _ => return Err(format!("Profil de distorsion inconnu : {profile}")),
+        };
+        let enabled = match mode {
+            None => profile_on,
+            Some("on") => true,
+            Some("off") => false,
+            Some(other) => return Err(format!("Mode de distorsion inconnu : {other}")),
+        };
+        let strength = if enabled && !reduced_motion {
+            match self.recipe_id() {
                 "bois" | "lance" | "festival" | "arene" | "cabane" => 2.,
                 "torche" | "couloir" => 1.5,
                 "brasier" => 3.,
                 _ => 1.,
-            },
-            _ => return Err(format!("Profil de distorsion inconnu : {profile}")),
+            }
+        } else {
+            0.
         };
         if strength != self.render.heat_haze.as_ref().map_or(0., |h| h.strength) {
             self.render.heat_haze =

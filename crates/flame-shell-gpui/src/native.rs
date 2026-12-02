@@ -85,9 +85,14 @@ fn build_core(
     )?);
     core.bind_scene()?;
     core.resize(size[0], size[1])?;
-    if let Ok(profile) = std::env::var("FLAME_NATIVE_HEAT_HAZE_PROFILE") {
-        core.set_heat_haze_profile(&profile)?;
-    }
+    let profile =
+        std::env::var("FLAME_NATIVE_HEAT_HAZE_PROFILE").unwrap_or_else(|_| "balanced".into());
+    let mode = std::env::var("FLAME_NATIVE_HEAT_HAZE").ok();
+    core.set_heat_haze_profile(
+        &profile,
+        mode.as_deref(),
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),
+    )?;
     core.reset();
     Ok(core)
 }

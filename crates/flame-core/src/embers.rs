@@ -38,6 +38,7 @@ impl Embers {
         brushes: &[Brush],
         rate: f64,
         capacity: u32,
+        cabin: Option<&crate::cabin::CabinGpu>,
     ) -> Self {
         let sources = model::sources(brushes);
         let mut data = vec![0f32; 8 + 8 * 12];
@@ -46,6 +47,33 @@ impl Embers {
         data[4..7].copy_from_slice(&render.grid.world_size.map(|x| x as f32));
         data[8..8 + sources.len() * 12]
             .copy_from_slice(bytemuck::cast_slice::<Source, f32>(&sources));
+        data[7] = render.grid.cell_size as f32;
+        let profile = if cabin.is_some() {
+            model::CABANE
+        } else {
+            model::BOIS
+        };
+        data.extend(
+            [
+                profile.life_min,
+                profile.life_max - profile.life_min,
+                profile.fall,
+                profile.radius,
+                profile.kick,
+                profile.cooling,
+                profile.intensity,
+                0.,
+            ]
+            .map(|v| v as f32),
+        );
+        let b = cabin.and_then(|c| c.ember_box).unwrap_or(model::WoodBox {
+            dims: [0; 3],
+            offset: [0; 3],
+        });
+        for v in [b.offset, b.dims] {
+            data.extend(v.map(|n| n as f32));
+            data.push(0.);
+        }
         let domain = post::uniform(device, "ember domain and fuel sources", &data);
         let clock = post::uniform(device, "ember birth window", &[0.; 4]);
         let view = post::uniform(device, "ember camera", &[0.; 36]);
@@ -61,27 +89,30 @@ impl Embers {
             label: Some("ember step"),
             layout: None,
             module: &shader,
-            entry_point: Some("ember_step"),
+            entry_point: Some(if cabin.is_some() {
+                "cabin_ember_step"
+            } else {
+                "ember_step"
+            }),
             compilation_options: Default::default(),
             cache: None,
         });
         let v = &render.ray_views;
-        let update = compute(
-            device,
-            &pipeline,
-            &[
-                (0, buf(&domain)),
-                (1, buf(&clock)),
-                (2, buf(&state)),
-                (3, tex(velocity)),
-                (4, View(&v[0])),
-                (5, View(&v[1])),
-                (6, View(&v[2])),
-                (7, sampler(&render.linear)),
-                (8, sampler(&render.repeat)),
-            ],
-            capacity,
-        );
+        let mut bindings = vec![
+            (0, buf(&domain)),
+            (1, buf(&clock)),
+            (2, buf(&state)),
+            (3, tex(velocity)),
+            (4, View(&v[0])),
+            (5, View(&v[1])),
+            (6, View(&v[2])),
+            (7, sampler(&render.linear)),
+            (8, sampler(&render.repeat)),
+        ];
+        if let Some(cabin) = cabin {
+            bindings.push((14, buf(&cabin.wood)));
+        }
+        let update = compute(device, &pipeline, &bindings, capacity);
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
@@ -318,12 +349,20 @@ impl Render {
         velocity: &Field,
         brushes: &[Brush],
         rate: f64,
+        cabin: Option<&crate::cabin::CabinGpu>,
     ) -> Result<(), String> {
         self.alive()?;
-        let capacity = model::capacity(rate)?;
+        let capacity = model::profile_capacity(
+            rate,
+            if cabin.is_some() {
+                model::CABANE
+            } else {
+                model::BOIS
+            },
+        )?;
         if self.embers.as_ref().map_or(0., |e| e.rate) != rate {
             self.embers = (capacity > 0)
-                .then(|| Embers::new(self, device, velocity, brushes, rate, capacity));
+                .then(|| Embers::new(self, device, velocity, brushes, rate, capacity, cabin));
             // Created, replaced or freed: the haze composite must read the new HDR.
             self.invalidate_haze_bindings();
         }

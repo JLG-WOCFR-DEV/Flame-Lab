@@ -271,8 +271,13 @@ impl Core {
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_ember_rate(&mut self, rate: f64) -> Result<(), String> {
-        self.render
-            .set_ember_rate(&self.device, &self.velocity, &self.recipe.brushes, rate)
+        self.render.set_ember_rate(
+            &self.device,
+            &self.velocity,
+            &self.recipe.brushes,
+            rate,
+            self.cabin.as_ref(),
+        )
     }
     pub fn recipe_id(&self) -> &str {
         &self.recipe.id

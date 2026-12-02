@@ -1,7 +1,7 @@
 // C77 on Bois. One invocation exclusively owns its slot, including birth and death.
 struct Ember { pos: vec4f, motion: vec4f }
 struct Source { a: vec4f, b: vec4f, info: vec4f }
-struct Domain { low: vec4f, size: vec4f, sources: array<Source,8> }
+struct Domain { low: vec4f, size: vec4f, sources: array<Source,8>, traits:vec4f, motion:vec4f, wood_offset:vec4f, wood_dims:vec4f }
 struct View { vp: mat4x4f, eye: vec4f, forward: vec4f, right: vec4f, up: vec4f, clip: vec4f }
 @group(0) @binding(0) var<uniform> domain: Domain;
 @group(0) @binding(1) var<uniform> clock: vec4u; // step, start, count, capacity
@@ -16,6 +16,7 @@ struct View { vp: mat4x4f, eye: vec4f, forward: vec4f, right: vec4f, up: vec4f, 
 @group(0) @binding(10) var<uniform> view: View;
 @group(0) @binding(11) var lut: texture_2d<f32>;
 @group(0) @binding(12) var scene_depth: texture_depth_2d;
+@group(0) @binding(14) var<storage,read> wood: array<vec4f>;
 @group(0) @binding(13) var resolved: texture_2d<f32>;
 
 fn pcg(v:u32)->u32 {
@@ -31,7 +32,7 @@ fn traits(slot:u32)->vec4f {
     var seed=pcg(slot+0x5bd1e995u);
     let a=draw_random(&seed); let b=draw_random(&seed);
     let c=draw_random(&seed); let phase=draw_random(&seed);
-    return vec4f(0.9+1.9*a*a,0.35*(0.5+b),0.0019*(0.45+1.1*c*c*c),phase);
+    return vec4f(domain.traits.x+domain.traits.y*a*a,domain.traits.z*(0.5+b),domain.traits.w*(0.45+1.1*c*c*c),phase);
 }
 fn direction(r0:f32,r1:f32,lift:f32)->vec3f {
     let y=2.0*r0-1.0; let ring=sqrt(max(0.0,1.0-y*y)); let angle=r1*6.28318530718;
@@ -62,7 +63,28 @@ fn birth(slot:u32)->Ember {
         let uv=uvw(p);
         if all(uv>vec3f(0)) && all(uv<vec3f(1)) && !blocked(p)
             && accept<smoothstep(0.3,2.0,textureSampleLevel(scalars,linear_s,uv,0).w) {
-            let v=textureSampleLevel(gas,linear_s,uv,0).xyz*0.6+direction(r3,r1,0.8)*(0.7*(0.4+r0));
+            let v=textureSampleLevel(gas,linear_s,uv,0).xyz*0.6+direction(r3,r1,0.8)*(domain.motion.x*(0.4+r0));
+            return Ember(vec4f(p,0),vec4f(v,1350.0+400.0*r4));
+        }
+    }
+    return dead();
+}
+fn cabin_birth(slot:u32)->Ember {
+    var seed=pcg(slot+pcg(clock.x));
+    if draw_random(&seed)>=0.85 {return birth(slot);}
+    let dims=textureDimensions(scalars);
+    let box=vec3u(domain.wood_dims.xyz);
+    if any(box==vec3u(0)){return dead();}
+    for(var attempt=0;attempt<8;attempt++){
+        let r0=draw_random(&seed);let r1=draw_random(&seed);let r2=draw_random(&seed);
+        let r3=draw_random(&seed);let r4=draw_random(&seed);_=draw_random(&seed);
+        let c=vec3u(domain.wood_offset.xyz)+min(vec3u(vec3f(r0,r1,r2)*vec3f(box)),box-1u);
+        let h=domain.size.w;
+        let p=domain.low.xyz+(vec3f(c)+0.5)*h+direction(r3,r4,0.5)*(1.6*h);
+        let uv=uvw(p);
+        if wood[c.x+dims.x*(c.y+dims.y*c.z)].z>0.001 && textureSampleLevel(scalars,linear_s,uv,0).y>0.3
+            && all(uv>vec3f(0)) && all(uv<vec3f(1)) && !blocked(p) {
+            let v=textureSampleLevel(gas,linear_s,uv,0).xyz*0.6+direction(r3,r1,0.8)*(domain.motion.x*(0.4+r0));
             return Ember(vec4f(p,0),vec4f(v,1350.0+400.0*r4));
         }
     }
@@ -84,7 +106,7 @@ fn advance(e:Ember,slot:u32)->Ember {
     }
     let heat=textureSampleLevel(scalars,linear_s,uvw(next),0).y*weight;
     let shelter=1.0-0.85*smoothstep(0.2,1.0,heat);
-    let temperature=mix(e.motion.w,450.0,1.0-exp(-0.45*dt*shelter));
+    let temperature=mix(e.motion.w,450.0,1.0-exp(-domain.motion.y*dt*shelter));
     let age=e.pos.w+dt;
     if age>=t.x || temperature<=800.0 {return dead();}
     return Ember(vec4f(next,age),vec4f(velocity,temperature));
@@ -93,6 +115,12 @@ fn advance(e:Ember,slot:u32)->Ember {
 fn ember_step(@builtin(global_invocation_id) id:vec3u) {
     let slot=id.x;
     if (slot+clock.w-clock.y)%clock.w<clock.z {state[slot]=birth(slot);}
+    else {state[slot]=advance(state[slot],slot);}
+}
+@compute @workgroup_size(64)
+fn cabin_ember_step(@builtin(global_invocation_id) id:vec3u) {
+    let slot=id.x;
+    if (slot+clock.w-clock.y)%clock.w<clock.z {state[slot]=cabin_birth(slot);}
     else {state[slot]=advance(state[slot],slot);}
 }
 fn transmission(p:vec3f)->f32 {
@@ -136,7 +164,7 @@ struct Sprite {
     let twinkle=0.8+0.2*sin(e.pos.w*(9.0+t.w*14.0)+t.w*40.0);
     let energy=(t.z/half_w)*(t.z/half_w)*max(0.35,half_w/along);
     let idx=i32(floor(clamp((e.motion.w-800.0)/5700.0,0.0,1.0)*255.0+0.5));
-    out.color=textureLoad(lut,vec2i(idx,0),0).rgb*(22.0*pow(heat,2.2)*fade*twinkle*energy*transmission(e.pos.xyz));
+    out.color=textureLoad(lut,vec2i(idx,0),0).rgb*(domain.motion.z*pow(heat,2.2)*fade*twinkle*energy*transmission(e.pos.xyz));
     out.shape=vec3f(along/half_w,z,half_w);
     return out;
 }

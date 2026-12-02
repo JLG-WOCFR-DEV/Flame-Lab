@@ -8,7 +8,8 @@ use crate::{
 use wgpu::util::DeviceExt;
 
 pub(crate) struct CabinGpu {
-    wood: wgpu::Buffer,
+    pub(crate) wood: wgpu::Buffer,
+    pub(crate) ember_box: Option<crate::cpu::embers::WoodBox>,
     cells: wgpu::Buffer,
     next: wgpu::Buffer,
     falls: wgpu::Buffer,
@@ -171,6 +172,7 @@ impl CabinGpu {
             })
             .collect();
         Ok(Self {
+            ember_box: crate::cpu::embers::WoodBox::from_mask(grid, &layout.combustible),
             wood,
             cells,
             next,

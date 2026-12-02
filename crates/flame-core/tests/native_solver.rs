@@ -123,6 +123,11 @@ fn seeded(open: u8, native: bool, demand: f64) -> Solver {
     }
     cpu
 }
+// C140 absolute TS ceilings, recorded after the initial measurements.
+// Independent of the older per-channel C40 peak and RMS contract in compare().
+const TS_SCALAR_LIMIT: f64 = 0.013;
+const TS_DEFICIT_LIMIT: f64 = 0.0015;
+
 fn against_ts(cpu: &Solver, open: u8, scalars: &[V4], velocity: &[V4]) {
     let v = vectors();
     let mut max = [0.0_f64; 2];
@@ -160,7 +165,7 @@ fn against_ts(cpu: &Solver, open: u8, scalars: &[V4], velocity: &[V4]) {
         }
     }
     eprintln!("TS open={open} max scalars/deficit {max:?}");
-    assert!(max[0] < 0.013 && max[1] < 0.0015);
+    assert!(max[0] < TS_SCALAR_LIMIT && max[1] < TS_DEFICIT_LIMIT);
 }
 #[test]
 fn ts_fields_and_neutral_cpu() {

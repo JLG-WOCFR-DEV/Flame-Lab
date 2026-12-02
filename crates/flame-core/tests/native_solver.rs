@@ -261,6 +261,11 @@ fn wgsl_fields() {
     for open in [0, 1] {
         let mut cpu = seeded(open, true, 4.);
         let mut gpu = gpu_for(&cpu, &device, &queue);
+        // A live edit must select the same reaction as opening the oxygenated document.
+        gpu.set_simulation_params(&json!({"combustion":{"oxygenDemand":0}}))
+            .unwrap();
+        gpu.set_simulation_params(&json!({"combustion":{"oxygenDemand":4}}))
+            .unwrap();
         cpu.step();
         gpu.step();
         let s = read(&gpu, &gpu.scalars);
@@ -473,6 +478,78 @@ fn wgsl_fields() {
         read(&general, &general.velocity)
     );
     assert_eq!(read(&fast, &fast.scalars), read(&general, &general.scalars));
+}
+
+/// M4 Metal witness from the product base. Pin both fields so that shared shader
+/// changes cannot silently move the control together with the native candidate.
+#[test]
+#[ignore = "offscreen M4 Metal multipass comparison; takes the campaign lock"]
+fn neutral_m_recipes() {
+    let _lock = context::campaign_lock().unwrap();
+    let (device, queue) = device();
+    let baseline: Value =
+        serde_json::from_str(include_str!("fixtures/c140-fields-b32fd1c.json")).unwrap();
+    for frozen in recipe::recipes() {
+        let id = frozen.id.clone();
+        let plan = prepare(&scene(&id));
+        let build = |r| {
+            let mut core = Core::with_grid(
+                device.clone(),
+                queue.clone(),
+                wgpu::TextureFormat::Rgba8Unorm,
+                r,
+                plan.grid.clone(),
+            )
+            .unwrap();
+            core.resize(32, 32).unwrap();
+            core.reset();
+            core
+        };
+        let mut control = build(frozen);
+        let mut native = build(plan.recipe);
+        for step in 1..=30 {
+            control.step();
+            native.step();
+            if ![1, 4, 12, 30].contains(&step) {
+                continue;
+            }
+            for (name, old, new) in [
+                ("scalars", &control.scalars, &native.scalars),
+                ("velocity", &control.velocity, &native.velocity),
+            ] {
+                let bytes = |f: &Field| {
+                    let copy = f.copy_to_buffer(&device, &queue, 8);
+                    copy.unpad(&mapped(&device, &copy.buffer))
+                };
+                let expected = bytes(old);
+                let hash = expected.iter().fold(0xcbf29ce484222325u64, |h, b| {
+                    (h ^ u64::from(*b)).wrapping_mul(0x100000001b3)
+                });
+                assert_eq!(
+                    format!("{hash:016x}"),
+                    baseline[&id][step.to_string()][name],
+                    "frozen {id} {step} {name}"
+                );
+                let identical = expected == bytes(new);
+                assert_eq!(
+                    identical,
+                    id != "brasier",
+                    "{id} {step} {name} (Brasier alone uses the C80 source)"
+                );
+            }
+        }
+        if id == "bois" {
+            native.reconfigure("torche", Tier::S).unwrap();
+            assert_eq!(
+                native.render.native_look(),
+                Some(flame_core::render::NativeLook::reference("torche").unwrap())
+            );
+            native
+                .set_simulation_params(&json!({"combustion":{"oxygenDemand":4}}))
+                .unwrap();
+        }
+        eprintln!("{id} M: steps 1/4/12/30 checked");
+    }
 }
 
 #[test]

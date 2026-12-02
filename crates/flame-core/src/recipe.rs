@@ -254,6 +254,11 @@ impl Recipe {
             elevation: y.atan2(x.hypot(z)).to_degrees(),
         })
     }
+    pub(crate) fn uses_native_reaction(&self) -> bool {
+        self.native.as_ref().is_some_and(|options| {
+            self.oxygen()[0] > 0. || options.profiles.iter().any(|profile| profile[2] != 0.)
+        })
+    }
     pub(crate) fn has_gust(&self) -> bool {
         self.native.as_ref().is_some_and(|n| n.gust.is_some())
     }

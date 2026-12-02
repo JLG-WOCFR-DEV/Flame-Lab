@@ -102,14 +102,14 @@ fn profiled_weight(slot:u32,p:vec3f,weight:f32,profile:vec4f,edge_noise:f32)->f3
  return profile.z*min(weight,mask_weight)*(1.0-profile.y*smoothstep(0.0,1.0,1.0+dist/max(extent,1e-4)));
 }
 @compute @workgroup_size(64) fn react(@builtin(global_invocation_id) id:vec3u) {
- if invocation_index(id)>=CELL_COUNT {return;} let q=coord(invocation_index(id),D); textureStore(out_v,q,react_cell(q,array<vec4f,8>(),0.0));
+ if invocation_index(id)>=CELL_COUNT {return;} let q=coord(invocation_index(id),D); textureStore(out_v,q,react_cell(q,array<vec4f,8>(),0.0,false));
 }
 @compute @workgroup_size(64) fn react_native(@builtin(global_invocation_id) id:vec3u) {
  if invocation_index(id)>=CELL_COUNT {return;}
  let q=coord(invocation_index(id),D);
- textureStore(out_v,q,react_cell(q,native_options.profiles,textureSampleLevel(noise,repeat_s,world(uvw(q))*0.3,0).w));
+ textureStore(out_v,q,react_cell(q,native_options.profiles,textureSampleLevel(noise,repeat_s,world(uvw(q))*0.3,0).w,u.s2.y>0.0));
 }
-fn react_cell(q:vec3i,profiles:array<vec4f,8>,edge_noise:f32)->vec4f {
+fn react_cell(q:vec3i,profiles:array<vec4f,8>,edge_noise:f32,oxygen:bool)->vec4f {
  let p=world(uvw(q));let s=textureLoad(b,q,0);let dt=u.clock.y;
  var fuel=max(s.x,0.0);var heat=max(s.y,0.0);var soot=max(s.z,0.0);
  let flicker_noise=textureSampleLevel(noise,repeat_s,p*2.5+vec3f(0,-u.clock.x*1.7,0),0).x*2.0-1.0;
@@ -120,7 +120,6 @@ fn react_cell(q:vec3i,profiles:array<vec4f,8>,edge_noise:f32)->vec4f {
    if brush_info.x>1.5 && brush_info.x<2.5 {let quench=exp(-rates.z*w*dt);heat*=quench;fuel*=quench;}
  }
  let gate=smoothstep(u.k0.y,u.k0.y+u.k0.z,heat);var burn=fuel*(1.0-exp(-u.k0.x*gate*dt));
- let oxygen=u.s2.y>0.0;
  let demand=max(u.s2.y,1e-6);
  if oxygen { burn=min(burn,(1.0-clamp(s.w,0.0,1.0))/demand); }
  fuel-=burn;heat+=u.k0.w*burn;

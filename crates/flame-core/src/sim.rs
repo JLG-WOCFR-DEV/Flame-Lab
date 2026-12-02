@@ -53,6 +53,7 @@ pub struct Core {
     sim_uniform: wgpu::Buffer,
     native_uniform: Option<wgpu::Buffer>,
     simulation: Vec<Compute>,
+    alternate_reaction: Option<Compute>,
     clear: Vec<Compute>,
     pub timestamps: Timestamps,
     pub step_count: u32,
@@ -158,7 +159,7 @@ impl Core {
             })
         });
         let pipelines = registry(&device, &grid, native_uniform.is_some());
-        let (simulation, clear) = simulation_passes(
+        let (mut simulation, clear, mut alternate_reaction) = simulation_passes(
             &device,
             &pipelines,
             &grid,
@@ -167,6 +168,11 @@ impl Core {
             [&linear, &repeat],
             native_uniform.as_ref(),
         );
+        if let Some(alternate) = &mut alternate_reaction
+            && recipe.uses_native_reaction()
+        {
+            std::mem::swap(&mut simulation[REACTION_PASS], alternate);
+        }
         let render = crate::render::Render::new(
             &device,
             &queue,
@@ -210,6 +216,7 @@ impl Core {
             sim_uniform,
             native_uniform,
             simulation,
+            alternate_reaction,
             clear,
             timestamps,
             step_count: 0,
@@ -443,6 +450,11 @@ impl Core {
             (recipe::STABILIZER_VEC4 * 16) as u64,
             bytemuck::cast_slice(&recipe::stabilizer_uniforms(&next)),
         );
+        if let Some(alternate) = &mut self.alternate_reaction
+            && next.uses_native_reaction() != self.recipe.uses_native_reaction()
+        {
+            std::mem::swap(&mut self.simulation[REACTION_PASS], alternate);
+        }
         self.recipe = next;
         Ok(())
     }

@@ -182,6 +182,8 @@ pub(crate) fn registry(
     pipelines
 }
 
+pub(crate) const REACTION_PASS: usize = 3;
+
 /// Fixed schedule, exactly the TS pass order. Every step returns A fields.
 pub(crate) fn simulation_passes<'a>(
     device: &wgpu::Device,
@@ -191,7 +193,7 @@ pub(crate) fn simulation_passes<'a>(
     fields: &'a SimFields,
     samplers: [&'a wgpu::Sampler; 2],
     native: Option<&'a wgpu::Buffer>,
-) -> (Vec<Compute>, Vec<Compute>) {
+) -> (Vec<Compute>, Vec<Compute>, Option<Compute>) {
     let [linear, repeat] = samplers;
     let SimFields {
         velocity,
@@ -210,7 +212,7 @@ pub(crate) fn simulation_passes<'a>(
                 entries.extend([(5, tex(curl)), (6, tex(&pressure[0].solid))]);
                 "advect_native"
             }
-            (Some(buffer), "react") => {
+            (Some(buffer), "react_native") => {
                 entries.push((12, buf(buffer)));
                 "react_native"
             }
@@ -221,6 +223,19 @@ pub(crate) fn simulation_passes<'a>(
             _ => name,
         };
         compute(device, &pipelines[name], &entries, grid.cell_count as u32)
+    };
+    let reaction = |name| {
+        sim(
+            name,
+            vec![
+                (0, buf(sim_uniform)),
+                (2, sampler(repeat)),
+                (4, tex(scal_c)),
+                (6, tex(&pressure[0].solid)),
+                (8, tex(noise)),
+                (9, tex(scalars)),
+            ],
+        )
     };
     let mut simulation = vec![
         sim(
@@ -250,17 +265,7 @@ pub(crate) fn simulation_passes<'a>(
                 (9, tex(scal_c)),
             ],
         ),
-        sim(
-            "react",
-            vec![
-                (0, buf(sim_uniform)),
-                (2, sampler(repeat)),
-                (4, tex(scal_c)),
-                (6, tex(&pressure[0].solid)),
-                (8, tex(noise)),
-                (9, tex(scalars)),
-            ],
-        ),
+        reaction("react"),
         sim(
             "velocity",
             vec![
@@ -379,5 +384,5 @@ pub(crate) fn simulation_passes<'a>(
         ],
     ));
     assert_eq!(simulation.len(), grid.dispatches_per_step());
-    (simulation, clear)
+    (simulation, clear, native.map(|_| reaction("react_native")))
 }

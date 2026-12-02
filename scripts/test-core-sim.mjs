@@ -1,6 +1,8 @@
 // Flame Core v2 — CPU mirrors of the solver: combustion and multigrid.
 // Run: node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/test-core-sim.mjs
 import assert from 'node:assert/strict';
+import { checkWaterVectors } from './refonte/c141b-water.mjs';
+checkWaterVectors();
 import { decorVisibility } from '../src/core/render/decorLight.ts';
 import { HAZE_STEPS, hazeGridSampler, hazeIndex, hazeMarch } from '../src/core/render/heatHaze.ts';
 import { conductBarCell, stepMetalHeat } from '../src/core/render/heatedMetal.ts';

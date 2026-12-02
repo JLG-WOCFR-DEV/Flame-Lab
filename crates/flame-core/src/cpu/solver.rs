@@ -4,6 +4,8 @@ use super::stabilizers::{
     SPONGE_TOP_SCALE, Stabilizers, side_distance, sponge_factor, sponge_ramp, top_distance,
 };
 use super::{brushes, coord, hierarchy, ix, number, smoothstep, v_cycle};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::bar::{PaddleShape, Pose};
 use crate::{
     grid::Grid,
     recipe::{Brush, Recipe},
@@ -75,6 +77,44 @@ fn neighbour(d: [usize; 3], c: [usize; 3], axis: usize, dir: i32) -> ([usize; 3]
     n[axis] = raw.clamp(0, d[axis] as i32 - 1) as usize;
     (n, raw != n[axis] as i32)
 }
+fn bed_factor(bed: &[u8; 256], source: &Brush, p: V3) -> f64 {
+    let [x, z] = [0, 2].map(|a| {
+        (((p[a] - source.a[a]) / (2. * source.b[a].max(1e-5)) + 0.5) * 16. - 0.5).clamp(0., 15.)
+    });
+    let cell = |x: usize, z: usize| f64::from(bed[z.min(15) * 16 + x.min(15)]) / 255.;
+    let row = |z| cell(x as usize, z) * (1. - x.fract()) + cell(x as usize + 1, z) * x.fract();
+    row(z as usize) * (1. - z.fract()) + row(z as usize + 1) * z.fract()
+}
+// The TSL tool graphs round normalized texel coordinates before the world transform.
+fn tool_cell_world(cell: [usize; 3], dims: [usize; 3], size: V3, origin: V3) -> V3 {
+    std::array::from_fn(|axis| {
+        let uv = (cell[axis] as f32 + 0.5) * (dims[axis] as f32).recip();
+        f64::from(uv.mul_add(size[axis] as f32, origin[axis] as f32))
+    })
+}
+
+fn paddle_confinement(velocity: V3, gradient: V3, curl: V3, spatial_dt: f32, strength: f32) -> V3 {
+    let gradient = gradient.map(|v| v as f32);
+    let norm = gradient.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-5);
+    let normal = gradient.map(|x| x / norm);
+    std::array::from_fn(|axis| {
+        let j = (axis + 1) % 3;
+        let k = (axis + 2) % 3;
+        let rotation = normal[j] * curl[k] as f32 - normal[k] * curl[j] as f32;
+        f64::from((rotation * spatial_dt).mul_add(strength, velocity[axis] as f32))
+    })
+}
+
+fn tool_sphere_weight(slot: &[f32], point: V3) -> f64 {
+    let delta = std::array::from_fn::<_, 3, _>(|i| point[i] as f32 - slot[4 + i]);
+    let squared = delta.iter().map(|x| x * x).sum::<f32>();
+    let inverse_length = squared.max(f32::MIN_POSITIVE).sqrt().recip();
+    let distance = squared.mul_add(inverse_length, -slot[7]);
+    let width = slot[11];
+    let t = ((distance + 0.5 * width) / width).clamp(0., 1.);
+    f64::from(1. - t * t * (3. - 2. * t))
+}
+
 fn packed_weight(slot: &[f32], p: V3) -> f64 {
     if slot[2] < 0.5 {
         return 0.0;
@@ -131,9 +171,14 @@ pub struct Solver {
     pub velocity: Vec<V4>,
     pub pressure: Vec<super::Level>,
     pub mask: Vec<u8>,
+    pub wet_bed: Option<[u8; 256]>,
     noise: Vec<V4>,
     pub steps: u32,
     tools: Vec<Brush>,
+    #[cfg(not(target_arch = "wasm32"))]
+    paddle: Option<Pose>,
+    #[cfg(not(target_arch = "wasm32"))]
+    static_mask: Vec<u8>,
 }
 impl Solver {
     /// C81b. Paired signed face fluxes share the receiving cell's free capacity.
@@ -189,13 +234,18 @@ impl Solver {
         Self {
             grid,
             recipe,
+            #[cfg(not(target_arch = "wasm32"))]
+            static_mask: mask.clone(),
             mask,
+            #[cfg(not(target_arch = "wasm32"))]
+            paddle: None,
             pressure,
             noise,
             scalars: vec![[0.0; 4]; n],
             velocity: vec![[0.0; 4]; n],
             steps: 0,
             tools: vec![],
+            wet_bed: None,
         }
     }
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) {
@@ -211,14 +261,63 @@ impl Solver {
         for (a, b) in self.mask.iter_mut().zip(mask) {
             *a = (*a).max(*b);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.static_mask.clone_from(&self.mask);
+            self.rasterize_paddle();
+        }
+        self.refresh_pressure_mask();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_paddle(
+        &mut self,
+        paddle: Option<(PaddleShape, [f64; 3], f64)>,
+    ) -> Result<(), String> {
+        let pose = paddle
+            .map(|(shape, center, angle)| Pose::new(&self.grid, shape, center, angle))
+            .transpose()?;
+        if self.paddle.is_none() {
+            self.static_mask.clone_from(&self.mask);
+        }
+        self.paddle = pose;
+        self.mask.clone_from(&self.static_mask);
+        self.rasterize_paddle();
+        self.refresh_pressure_mask();
+        Ok(())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn rasterize_paddle(&mut self) {
+        if let Some(pose) = self.paddle {
+            pose.mask(&self.grid, &mut self.mask);
+        }
+    }
+    fn refresh_pressure_mask(&mut self) {
         let solid = self
             .mask
             .iter()
             .map(|v| if *v > 127 { 1.0 } else { 0.0 })
             .collect::<Vec<_>>();
-        let hierarchy = hierarchy(self.grid.dims.map(|v| v as usize), &solid);
-        for (a, b) in self.pressure.iter_mut().zip(hierarchy) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let levels = if let Some(pose) = self.paddle {
+            let base: Vec<f32> = self
+                .static_mask
+                .iter()
+                .map(|v| f32::from(*v > 127))
+                .collect();
+            let mut levels = hierarchy(self.grid.dims.map(|v| v as usize), &base);
+            levels[0].solid = solid;
+            for (index, level) in levels.iter_mut().enumerate().skip(1) {
+                pose.cover_coarse(&self.grid, index, level);
+            }
+            levels
+        } else {
+            hierarchy(self.grid.dims.map(|v| v as usize), &solid)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let levels = hierarchy(self.grid.dims.map(|v| v as usize), &solid);
+        for (a, b) in self.pressure.iter_mut().zip(levels) {
             a.solid = b.solid;
+            a.paddle_weights = b.paddle_weights;
         }
     }
     pub fn reset(&mut self) {
@@ -230,8 +329,30 @@ impl Solver {
             l.rhs.fill(0.0);
         }
         self.steps = 0;
+        self.wet_bed = None;
     }
+    /// Public step: an installed paddle selects the paddle force arithmetic, as the GPU
+    /// selects its paddle pipelines.
     pub fn step(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let paddle_forces = self.paddle.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let paddle_forces = false;
+        self.step_inner(paddle_forces, |_| {});
+    }
+
+    /// Gas-force arithmetic used by the paddle pipeline. Wall coverage is supplied separately.
+    pub fn step_with_paddle_forces(&mut self, paddle_forces: bool) {
+        self.step_inner(paddle_forces, |_| {});
+    }
+
+    /// Step while exposing the advected fields to a test probe.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(crate) fn step_with_advection(&mut self, paddle_forces: bool, inspect: impl FnOnce(&[V4])) {
+        self.step_inner(paddle_forces, inspect);
+    }
+
+    fn step_inner(&mut self, paddle_forces: bool, inspect: impl FnOnce(&[V4])) {
         let d = self.grid.dims.map(|v| v as usize);
         let n = self.grid.cell_count;
         let h = self.grid.cell_size as f32 as f64;
@@ -241,8 +362,10 @@ impl Solver {
         let time = (self.steps as f32 * SIMULATION_DT as f32) as f64;
         let flags = self.recipe.boundary.flags();
         let solid = &self.pressure[0].solid;
-        let mask = self
-            .mask
+        let mask = &self.mask;
+        #[cfg(not(target_arch = "wasm32"))]
+        let mask = self.paddle.as_ref().map_or(mask, |_| &self.static_mask);
+        let mask = mask
             .iter()
             .map(|v| [f64::from(*v) / 255.0, 0.0, 0.0, 0.0])
             .collect::<Vec<_>>();
@@ -253,11 +376,13 @@ impl Solver {
             let mid = std::array::from_fn(|a| uv[a] - v0[a] / size[a] * dt * 0.5);
             let v1 = xyz(sample(&self.velocity, d, mid, false));
             let back = std::array::from_fn(|a| uv[a] - v1[a] / size[a] * dt);
-            if sample(&mask, d, back, false)[0] > 0.5 {
-                uv
-            } else {
-                back
-            }
+            let blocked = sample(&mask, d, back, false)[0] > 0.5;
+            #[cfg(not(target_arch = "wasm32"))]
+            let blocked = blocked
+                || self
+                    .paddle
+                    .is_some_and(|pose| pose.blade_distance(world(back).map(|v| v as f32)) < 0.);
+            if blocked { uv } else { back }
         };
         let inside = |back: V3| {
             let margin = 0.5 / *d.iter().max().unwrap() as f64;
@@ -301,6 +426,7 @@ impl Solver {
                 half_store(value)
             })
             .collect();
+        inspect(&advected);
         let corrected: Vec<V4> = (0..n)
             .map(|i| {
                 let c = coord(d, i);
@@ -343,7 +469,12 @@ impl Solver {
         // Source injection followed by the tested reaction mirror.
         let scalars: Vec<V4> = (0..n)
             .map(|i| {
-                let p = world(uv(coord(d, i)));
+                let cell = coord(d, i);
+                let p = if self.wet_bed.is_some() {
+                    tool_cell_world(cell, d, size, origin)
+                } else {
+                    world(uv(cell))
+                };
                 let mut s = corrected[i].map(|v| v.max(0.0));
                 let noise = sample(
                     &self.noise,
@@ -354,6 +485,13 @@ impl Solver {
                     - 1.0;
                 for (id, slot) in packed.chunks_exact(20).enumerate() {
                     let w = packed_weight(slot, p);
+                    let dry = if id == 0 && w > 0. {
+                        self.wet_bed
+                            .as_ref()
+                            .map_or(1., |bed| bed_factor(bed, &all[0], p))
+                    } else {
+                        1.
+                    };
                     let kind = slot[0];
                     if kind < 0.5 {
                         let mut fuel_weight = w;
@@ -366,12 +504,13 @@ impl Solver {
                                 brushes::fuel_weight(&all[id], native.profiles[id], p, noise, w);
                         }
                         s[0] += f64::from(slot[16])
+                            * dry
                             * fuel_weight
                             * (1.0 + noise * f64::from(slot[3])).max(0.0)
                             * dt;
                     }
                     if !(0.5..=2.5).contains(&kind) {
-                        s[1] = s[1].max(f64::from(slot[17]) * w);
+                        s[1] = s[1].max(f64::from(slot[17]) * w * dry);
                     }
                     if kind > 1.5 && kind < 2.5 {
                         let q = (-f64::from(slot[18]) * w * dt).exp();
@@ -431,13 +570,25 @@ impl Solver {
                 } else {
                     1.0
                 };
-                v = add(
-                    v,
-                    mul(
-                        cross(normal, xyz(curl[i])),
-                        f("vorticity") * h * (1.0 + f("vorticityFlameBoost") * hot) * gate * dt,
-                    ),
-                );
+                if paddle_forces && !st.gate_active() {
+                    let rotation_scale = f("vorticity") as f32
+                        * (1.0 + f("vorticityFlameBoost") as f32 * hot as f32);
+                    v = paddle_confinement(
+                        v,
+                        gradient,
+                        xyz(curl[i]),
+                        h as f32 * dt as f32,
+                        rotation_scale,
+                    );
+                } else {
+                    v = add(
+                        v,
+                        mul(
+                            cross(normal, xyz(curl[i])),
+                            f("vorticity") * h * (1.0 + f("vorticityFlameBoost") * hot) * gate * dt,
+                        ),
+                    );
+                }
                 let noise = sample(
                     &self.noise,
                     [64; 3],
@@ -451,8 +602,16 @@ impl Solver {
                     v[a] += (noise[a] * 2.0 - 1.0) * f("turbulence") * hot * dt + wind[a] * dt;
                 }
                 for slot in packed.chunks_exact(20) {
-                    let w = packed_weight(slot, p);
                     let kind = slot[0];
+                    let w = if paddle_forces
+                        && (0.5..1.5).contains(&kind)
+                        && slot[1] < 0.5
+                        && slot[2] > 0.5
+                    {
+                        tool_sphere_weight(slot, tool_cell_world(c, d, size, origin))
+                    } else {
+                        packed_weight(slot, p)
+                    };
                     let dir = std::array::from_fn::<_, 3, _>(|a| f64::from(slot[12 + a]));
                     if kind < 0.5 && slot[15] > 0.0 {
                         for a in 0..3 {
@@ -531,7 +690,15 @@ impl Solver {
                     }
                 };
                 let mut v = std::array::from_fn::<_, 3, _>(|a| {
-                    vel_b[i][a] - (side(a, 1) - side(a, -1)) / (2.0 * h)
+                    let difference = side(a, 1) - side(a, -1);
+                    if paddle_forces {
+                        let inverse_spacing = 1.0 / (2.0 * h as f32);
+                        f64::from(
+                            (-(difference as f32)).mul_add(inverse_spacing, vel_b[i][a] as f32),
+                        )
+                    } else {
+                        vel_b[i][a] - difference / (2.0 * h)
+                    }
                 });
                 if c[1] == 0 {
                     v[1] = v[1].max(0.0);
@@ -549,11 +716,63 @@ impl Solver {
                     }
                 }
                 v = mul(v, 1.0 - f64::from(pressure.solid[i]));
+                if paddle_forces {
+                    for component in &mut v {
+                        let rounded = half::f16::from_f64(*component);
+                        let bits =
+                            rounded.to_bits() - u16::from(rounded.to_f64().abs() > component.abs());
+                        *component = half::f16::from_bits(bits).to_f64();
+                    }
+                }
                 half_store([v[0], v[1], v[2], vel_b[i][3]])
             })
             .collect();
         self.scalars = scalars;
         self.velocity = velocity;
         self.steps += 1;
+    }
+}
+
+#[cfg(test)]
+mod paddle_force_tests {
+    use super::*;
+    #[test]
+    fn confinement_before_publication_at_90198() {
+        let updated = paddle_confinement(
+            [-0.0091552734375, 0., 0.],
+            [0.65625, 16.1875, -0.9375],
+            [-7.734375, -33.25, 25.8125],
+            0.045f32 * (1.0f32 / 60.),
+            0.5,
+        );
+        assert_eq!((updated[0] as f32).to_bits(), 0xb966b380);
+    }
+
+    /// `set_paddle` followed by `step()` must use the paddle forces, like the GPU pipeline.
+    #[test]
+    fn installed_paddle_selects_paddle_forces() {
+        let recipe = crate::recipe::get("brasier").unwrap();
+        let grid = recipe.grid(crate::grid::Tier::S);
+        let make = || {
+            let mut solver = Solver::new(recipe.clone(), grid.clone());
+            solver
+                .set_paddle(Some((PaddleShape::Paddle, [0., 0.9, 0.], 0.65)))
+                .unwrap();
+            solver
+        };
+        let (mut public, mut forced, mut plain) = (make(), make(), make());
+        for _ in 0..3 {
+            public.step();
+            forced.step_with_paddle_forces(true);
+            plain.step_with_paddle_forces(false);
+        }
+        assert_eq!(
+            public.velocity, forced.velocity,
+            "step() suit le pipeline palette"
+        );
+        assert_ne!(
+            plain.velocity, forced.velocity,
+            "contre-témoin : forces de palette actives"
+        );
     }
 }

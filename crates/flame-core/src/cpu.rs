@@ -89,6 +89,7 @@ pub struct Level {
     pub b: Vec<f32>,
     pub rhs: Vec<f32>,
     pub solid: Vec<f32>,
+    pub(crate) paddle_weights: Option<Vec<f32>>,
 }
 pub fn levels(dims: [usize; 3]) -> Vec<[usize; 3]> {
     let mut out = vec![dims];
@@ -115,6 +116,7 @@ pub fn hierarchy(dims: [usize; 3], solid: &[f32]) -> Vec<Level> {
             b: vec![0.0; n],
             rhs: vec![0.0; n],
             solid: vec![0.0; n],
+            paddle_weights: None,
         };
         if let Some(fine) = out.last() {
             l.solid = restrict(&fine.solid, fine.dims, d);
@@ -150,10 +152,49 @@ fn stencil(l: &Level, q: &[f32], c: [usize; 3], flags: [f64; 2]) -> (f64, f64) {
     }
     (sum, diag)
 }
+// The paddle pipeline publishes the standalone cell coverage and the diagonal coverage
+// separately. Keep every face product and each addition at storage precision.
+fn paddle_stencil(
+    l: &Level,
+    q: &[f32],
+    c: [usize; 3],
+    flags: [f64; 2],
+    weighted: &[f32],
+) -> (f32, f32) {
+    let i = ix(l.dims, c);
+    let mut sum = 0.0;
+    let mut diagonal = 0.0;
+    for axis in 0..3 {
+        for dir in [1, -1] {
+            let moved = c[axis] as i32 + dir;
+            if moved < 0 || moved >= l.dims[axis] as i32 {
+                if axis != 1 || dir > 0 {
+                    diagonal += 2. * flags[usize::from(axis != 1)] as f32;
+                }
+            } else {
+                let mut n = c;
+                n[axis] = moved as usize;
+                let j = ix(l.dims, n);
+                diagonal += 1. - l.solid[i].max(l.solid[j]);
+                sum += (1. - weighted[i].max(weighted[j])) * q[j];
+            }
+        }
+    }
+    (sum, diagonal)
+}
 fn sweep(l: &mut Level, h: f64, flags: [f64; 2], in_a: bool) {
     let src = if in_a { &l.a } else { &l.b };
     let mut dst = vec![0.0; src.len()];
     for (i, out) in dst.iter_mut().enumerate() {
+        if let Some(weighted) = &l.paddle_weights {
+            let (sum, d) = paddle_stencil(l, src, coord(l.dims, i), flags, weighted);
+            if l.solid[i] < 0.999 && d >= 1e-6 {
+                let v = (-l.rhs[i]).mul_add((h * h) as f32, sum) * d.recip();
+                let omega = 6f32 / 7.;
+                *out = v.mul_add(omega, src[i] * (1. - omega));
+            }
+            continue;
+        }
         let (sum, d) = stencil(l, src, coord(l.dims, i), flags);
         if f64::from(l.solid[i]) < 0.999 && d >= 1e-6 {
             *out = ((1.0 - 6.0 / 7.0) * f64::from(src[i])
@@ -169,6 +210,14 @@ fn sweep(l: &mut Level, h: f64, flags: [f64; 2], in_a: bool) {
 pub fn residual(l: &Level, h: f64, flags: [f64; 2]) -> Vec<f32> {
     (0..l.a.len())
         .map(|i| {
+            if l.paddle_weights.is_some() {
+                let (sum, d) = paddle_stencil(l, &l.a, coord(l.dims, i), flags, &l.solid);
+                return if l.solid[i] >= 0.999 {
+                    0.
+                } else {
+                    l.rhs[i] - (-d).mul_add(l.a[i], sum) / (h * h) as f32
+                };
+            }
             let (sum, d) = stencil(l, &l.a, coord(l.dims, i), flags);
             if f64::from(l.solid[i]) >= 0.999 {
                 0.0

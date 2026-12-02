@@ -4,6 +4,8 @@ mod types;
 pub use types::*;
 #[path = "cpu/scene.rs"]
 pub mod cpu;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod paddle;
 mod pass;
 pub use pass::*;
 #[cfg(not(target_arch = "wasm32"))]

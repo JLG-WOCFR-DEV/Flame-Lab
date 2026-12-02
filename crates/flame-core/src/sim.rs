@@ -43,7 +43,7 @@ pub struct Core {
     pub velocity: Field,
     pub(crate) mask: Field,
     pub grid: Grid,
-    recipe: Recipe,
+    pub(crate) recipe: Recipe,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) cabin: Option<crate::cabin::CabinGpu>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -52,9 +52,9 @@ pub struct Core {
     accumulator: f64,
     pub render: crate::render::Render,
     pub scene: Option<crate::scene::CoreScene>,
-    owned: Vec<Field>,
-    pressure: Vec<Pressure>,
-    sim_uniform: wgpu::Buffer,
+    pub(crate) owned: Vec<Field>,
+    pub(crate) pressure: Vec<Pressure>,
+    pub(crate) sim_uniform: wgpu::Buffer,
     native_uniform: Option<wgpu::Buffer>,
     simulation: Vec<Compute>,
     alternate_reaction: Option<Compute>,
@@ -62,8 +62,16 @@ pub struct Core {
     pub timestamps: Timestamps,
     pub step_count: u32,
     pub render_count: u32,
-    disposed: bool,
-    tool_brushes: Vec<Brush>,
+    pub(crate) disposed: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) paddle: Option<crate::bar::Paddle>,
+    #[cfg(not(target_arch = "wasm32"))]
+    external_mask: Vec<u8>,
+    #[cfg(not(target_arch = "wasm32"))]
+    coals: Option<crate::coals::CoalBed>,
+    #[cfg(not(target_arch = "wasm32"))]
+    watering: Option<crate::water::Watering>,
+    pub(crate) tool_brushes: Vec<Brush>,
     pressure_cycles: u32,
     pub submit_mode: SubmitMode,
 }
@@ -211,6 +219,10 @@ impl Core {
             scalars,
             render,
             scene: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            coals: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            watering: None,
             tool_brushes: Vec::new(),
             pressure_cycles: 1,
             owned: vec![vel_b, scal_b, scal_c, curl, noise],
@@ -224,6 +236,10 @@ impl Core {
             step_count: 0,
             render_count: 0,
             disposed: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            paddle: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            external_mask: Vec::new(),
             submit_mode: SubmitMode::Base,
         })
     }
@@ -261,6 +277,11 @@ impl Core {
             core.alternate_reaction = None;
             core.cabin = Some(cabin);
         }
+        if core.recipe.id == "brasier"
+            && let Some(bed) = core.recipe.brushes.first().filter(|b| b.id == "nappe")
+        {
+            core.coals = Some(crate::coals::CoalBed::new(&core.device, bed));
+        }
         core.native_embers = true;
         if core.recipe.id == "bois" {
             core.set_ember_rate(crate::cpu::embers::BOIS_RATE)?;
@@ -285,7 +306,9 @@ impl Core {
     pub fn dispatches_per_step(&self) -> usize {
         let solver = 7 + (self.simulation.len() - 7) * self.pressure_cycles as usize;
         #[cfg(not(target_arch = "wasm32"))]
-        let solver = solver + usize::from(self.render.ember_capacity() > 0);
+        let solver = solver
+            + usize::from(self.render.ember_capacity() > 0)
+            + usize::from(self.paddle.is_some());
         #[cfg(not(target_arch = "wasm32"))]
         let solver = solver
             + self.cabin.as_ref().map_or(0, |_| {
@@ -297,7 +320,149 @@ impl Core {
             });
         solver
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Hold the watering can at a world-space point. Passing None releases it.
+    pub fn water_at(&mut self, point: Option<[f64; 3]>) -> Result<(), String> {
+        let Some(water) = self.brasier_tools(point)? else {
+            return Ok(());
+        };
+        let can = &mut water.can;
+        can.held = point.is_some();
+        if let Some(p) = point {
+            can.point = p;
+        }
+        Ok(())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn brasier_tools(
+        &mut self,
+        point: Option<[f64; 3]>,
+    ) -> Result<Option<&mut crate::water::Watering>, String> {
+        let active = point.is_some();
+        if point.is_some_and(|p| !p.iter().all(|v| (*v as f32).is_finite())) {
+            return Err("Point non fini".into());
+        }
+        if self.disposed
+            || self.recipe.id != "brasier"
+            || !self
+                .recipe
+                .brushes
+                .first()
+                .is_some_and(|b| b.id == "nappe" && b.shape == recipe::Shape::Box)
+        {
+            return Err("Brasier natif actif requis".into());
+        }
+        if self.watering.is_none() {
+            if !active {
+                return Ok(None);
+            }
+            let gpu = crate::water::Watering::new(self);
+            self.watering = Some(gpu);
+        }
+        Ok(self.watering.as_mut())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Hold the bellows at a world-space point along the camera forward vector.
+    pub fn blow_at(&mut self, point: Option<[f64; 3]>, forward: [f64; 3]) -> Result<(), String> {
+        if !forward.iter().all(|v| (*v as f32).is_finite()) {
+            return Err("Direction non finie".into());
+        }
+        let Some(water) = self.brasier_tools(point)? else {
+            return Ok(());
+        };
+        water.bellows.held = point.is_some();
+        if let Some(p) = point {
+            let len = forward[0].hypot(forward[1]).hypot(forward[2]);
+            let (x, z) = if len == 0. {
+                (0., -1.)
+            } else {
+                (forward[0] / len, forward[2] / len)
+            };
+            let norm = x.hypot(0.15).hypot(z);
+            water.bellows.point = p;
+            water.bellows.direction = [x / norm, 0.15 / norm, z / norm];
+        }
+        Ok(())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn bed_steam(&self) -> &[crate::water::Steam] {
+        self.watering
+            .as_ref()
+            .map_or(&[], |water| water.wet.steam.as_slice())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn step_water(&mut self) {
+        let Some(water) = &mut self.watering else {
+            return;
+        };
+        let source = &self.recipe.brushes[0];
+        let h = self.recipe.world_height;
+        let room = crate::cpu::brushes::MAX_BRUSHES - self.recipe.brushes.len();
+        let wind = water
+            .bellows
+            .jet(source, h, SIMULATION_DT)
+            .filter(|_| water.external_tools.len() < room);
+        let jet = water
+            .can
+            .jet(source, h, SIMULATION_DT)
+            .filter(|_| water.external_tools.len() + usize::from(wind.is_some()) < room);
+        let mut impacts = Vec::new();
+        let intercepted = self
+            .paddle
+            .as_mut()
+            .is_some_and(|p| p.runoff(jet.as_ref(), source, h, &mut impacts));
+        if !intercepted && let Some(j) = &jet {
+            impacts.insert(0, j.clone());
+        }
+        if !intercepted && let Some(w) = &wind {
+            impacts.insert(0, w.clone());
+        }
+        if water.wet.water(
+            source,
+            &impacts,
+            h,
+            SIMULATION_DT,
+            f64::from(self.step_count) * SIMULATION_DT,
+        ) {
+            self.queue.write_texture(
+                water.bed.as_image_copy(),
+                &water.wet.bed,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(16),
+                    rows_per_image: None,
+                },
+                water.bed.size(),
+            );
+        }
+        if wind.is_some()
+            || jet.is_some()
+            || self
+                .tool_brushes
+                .iter()
+                .any(|b| b.id == "outil-eau" || b.id == "outil-souffle")
+        {
+            let mut tools = water.external_tools.clone();
+            tools.extend(wind);
+            if !intercepted {
+                tools.extend(jet.iter().cloned());
+            }
+            self.upload_tool_brushes(&tools)
+                .expect("validated watering brush");
+            if intercepted {
+                self.tool_brushes.extend(jet);
+            }
+        }
+    }
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
+        self.upload_tool_brushes(tools)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(water) = &mut self.watering {
+            water.external_tools.clone_from(&self.tool_brushes);
+        }
+        Ok(())
+    }
+    fn upload_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
         if self.disposed {
             return Err("Core détruit".into());
         }
@@ -318,9 +483,32 @@ impl Core {
         if !mask.is_empty() && mask.len() != self.grid.cell_count {
             return Err("Taille du masque obstacle invalide".into());
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.recipe_id() == "brasier" {
+            self.external_mask = mask.to_vec();
+        }
+        self.upload_obstacles(mask)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn refresh_paddle_mask(&mut self) -> Result<(), String> {
+        self.upload_obstacles(&self.external_mask)
+    }
+    fn upload_obstacles(&self, mask: &[u8]) -> Result<(), String> {
         let mut merged = crate::cpu::brushes::rasterize(&self.grid, &self.recipe.solids);
         for (a, b) in merged.iter_mut().zip(mask) {
             *a = (*a).max(*b);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let static_solid = self.paddle.as_ref().map(|_| {
+            merged
+                .iter()
+                .map(|v| f32::from(*v > 127))
+                .collect::<Vec<_>>()
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &self.paddle {
+            paddle.static_mask.upload(&self.queue, &merged, 1);
+            paddle.pose.mask(&self.grid, &mut merged);
         }
         if let Some(buffer) = &self.native_uniform {
             let empty = f32::from(merged.iter().all(|v| *v == 0));
@@ -340,7 +528,27 @@ impl Core {
             .iter()
             .map(|v| if *v > 127 { 1.0 } else { 0.0 })
             .collect::<Vec<_>>();
-        let levels = hierarchy(self.grid.dims.map(|v| v as usize), &solid);
+        #[cfg(not(target_arch = "wasm32"))]
+        let base = static_solid.as_deref().unwrap_or(&solid);
+        #[cfg(target_arch = "wasm32")]
+        let base = &solid;
+        let levels = hierarchy(self.grid.dims.map(|v| v as usize), base);
+        #[cfg(not(target_arch = "wasm32"))]
+        let levels = if let Some(paddle) = &self.paddle {
+            let mut levels = levels;
+            levels[0].solid.copy_from_slice(&solid);
+            for (index, level) in levels.iter_mut().enumerate().skip(1) {
+                paddle.pose.cover_coarse(&self.grid, index, level);
+                paddle.pressure_weights[index - 1].upload(
+                    &self.queue,
+                    bytemuck::cast_slice(level.paddle_weights.as_ref().unwrap()),
+                    4,
+                );
+            }
+            levels
+        } else {
+            levels
+        };
         for (gpu, cpu) in self.pressure.iter().zip(levels) {
             gpu.solid
                 .upload(&self.queue, bytemuck::cast_slice(&cpu.solid), 4);
@@ -434,6 +642,8 @@ impl Core {
         timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         assert!(!self.disposed);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.step_water();
         self.write_simulation_clock();
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.dispatch_simulation(&mut encoder, timestamps);
@@ -444,6 +654,29 @@ impl Core {
         self.step_count += 1;
     }
     fn write_simulation_clock(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &self.paddle {
+            let mut water = [0.0f32; 12];
+            if let Some(first) = self
+                .tool_brushes
+                .iter()
+                .find(|b| b.enabled && b.id == "outil-eau")
+            {
+                let last = self
+                    .tool_brushes
+                    .iter()
+                    .rev()
+                    .find(|b| b.enabled && b.id.starts_with("outil-eau-"))
+                    .unwrap_or(first);
+                water[..3].copy_from_slice(&first.a.map(|v| v as f32));
+                water[3] = (first.radius + first.softness) as f32;
+                water[4..7].copy_from_slice(&last.b.map(|v| v as f32));
+                water[7] = (last.radius + last.softness) as f32;
+                water[8] = (first.strength / 7.0).clamp(0.0, 1.0) as f32;
+            }
+            self.queue
+                .write_buffer(&paddle.uniform, 64, bytemuck::cast_slice(&water));
+        }
         let dt = SIMULATION_DT as f32;
         self.queue.write_buffer(
             &self.sim_uniform,
@@ -499,15 +732,222 @@ impl Core {
             pass.set_bind_group(0, &p.group, &[]);
             pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
         };
-        for p in &self.simulation[..6] {
+        encode(&self.simulation[0]);
+        let transport = &self.simulation[1..REACTION_PASS];
+        #[cfg(not(target_arch = "wasm32"))]
+        let transport = self.paddle.as_ref().map_or(transport, |p| &p.wall[3..]);
+        for pass in transport {
+            encode(pass);
+        }
+        let reaction = &self.simulation[REACTION_PASS];
+        #[cfg(not(target_arch = "wasm32"))]
+        let reaction = self
+            .watering
+            .as_ref()
+            .map_or(reaction, |water| &water.reaction);
+        encode(reaction);
+        #[cfg(not(target_arch = "wasm32"))]
+        let wall = self.paddle.as_ref().map(|p| &p.wall);
+        #[cfg(target_arch = "wasm32")]
+        let wall: Option<&[Compute; 5]> = None;
+        for p in wall.map_or(&self.simulation[4..6], |w| &w[..2]) {
             encode(p);
         }
         for _ in 0..self.pressure_cycles {
-            for p in &self.simulation[6..self.simulation.len() - 1] {
+            for p in self.pressure_cycle() {
                 encode(p);
             }
         }
-        encode(self.simulation.last().unwrap());
+        encode(wall.map_or(self.simulation.last().unwrap(), |w| &w[2]));
+        drop(pass);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &self.paddle {
+            self.dispatch(
+                encoder,
+                std::slice::from_ref(&paddle.compute),
+                "palette",
+                None,
+            );
+            encoder.clear_buffer(&paddle.uniform, 48, Some(16));
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn paddle_pressure(&self) -> (Vec<Compute>, Vec<Field>) {
+        let weights: Vec<_> = self
+            .pressure
+            .iter()
+            .skip(1)
+            .map(|l| {
+                Field::new(
+                    &self.device,
+                    "paddle weighted neighbours",
+                    l.dims,
+                    wgpu::TextureFormat::R32Float,
+                    wgpu::TextureDimension::D3,
+                    false,
+                )
+            })
+            .collect();
+        let module = module(
+            &self.device,
+            "paddle coarse pressure",
+            PADDLE_PRESSURE.into(),
+        );
+        let pipeline = |name| {
+            self.device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+        };
+        let smooth = pipeline("jacobi");
+        let residual = pipeline("residual");
+        let cycle = pressure_schedule(self.pressure.len(), self.grid.coarse_sweeps())
+            .into_iter()
+            .zip(&self.simulation[6..])
+            .map(|((index, pass), base)| {
+                let l = &self.pressure[index];
+                if index == 0 {
+                    return base.clone();
+                }
+                let (shader, src, dst, weighted) = match pass {
+                    PressurePass::Smooth(in_a) => (
+                        &smooth,
+                        if in_a { &l.a } else { &l.b },
+                        if in_a { &l.b } else { &l.a },
+                        &weights[index - 1],
+                    ),
+                    PressurePass::Residual => (&residual, &l.a, &l.b, &l.solid),
+                    _ => return base.clone(),
+                };
+                compute(
+                    &self.device,
+                    shader,
+                    &[
+                        (0, buf(&l.uniform)),
+                        (1, tex(src)),
+                        (2, tex(&l.rhs)),
+                        (3, tex(&l.solid)),
+                        (5, tex(dst)),
+                        (8, tex(weighted)),
+                    ],
+                    l.dims.iter().product(),
+                )
+            })
+            .collect();
+        (cycle, weights)
+    }
+    fn pressure_cycle(&self) -> &[Compute] {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &self.paddle {
+            return &paddle.pressure_cycle;
+        }
+        &self.simulation[6..self.simulation.len() - 1]
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn paddle_wall(
+        &self,
+        pose: &wgpu::Buffer,
+        static_mask: &Field,
+        linear: &wgpu::Sampler,
+    ) -> [Compute; 5] {
+        let mut source = shader_sources(&self.grid)[0].replace(
+            "textureSampleLevel(mask,linear_s,back,0).r>0.5",
+            "textureSampleLevel(mask,linear_s,back,0).r>0.5 || blade_distance(world(back))<0.0",
+        );
+        source.push_str(include_str!("../shaders/paddle_wall.wgsl"));
+        let module = module(&self.device, "paroi mobile", source);
+        let repeat = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            ..Default::default()
+        });
+        let pass = |name, resources: Vec<(u32, wgpu::BindingResource)>| {
+            let mut entries = vec![(0, buf(&self.sim_uniform)), (13, buf(pose))];
+            entries.extend(resources);
+            let kernel = self
+                .device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(name),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    cache: None,
+                });
+            compute(&self.device, &kernel, &entries, self.grid.cell_count as u32)
+        };
+        let [vel_b, scal_b, scal_c, curl, noise] = self.owned.as_slice() else {
+            unreachable!()
+        };
+        [
+            pass(
+                "velocity_paddle",
+                vec![
+                    (6, tex(&self.pressure[0].solid)),
+                    (14, tex(static_mask)),
+                    (1, sampler(linear)),
+                    (2, sampler(&repeat)),
+                    (3, tex(&self.velocity)),
+                    (4, tex(&self.scalars)),
+                    (5, tex(curl)),
+                    (7, tex(static_mask)),
+                    (8, tex(noise)),
+                    (9, tex(vel_b)),
+                    (11, tex(scal_b)),
+                ],
+            ),
+            pass(
+                "divergence_paddle",
+                vec![
+                    (6, tex(&self.pressure[0].solid)),
+                    (14, tex(static_mask)),
+                    (3, tex(vel_b)),
+                    (4, tex(&self.scalars)),
+                    (10, tex(&self.pressure[0].rhs)),
+                ],
+            ),
+            pass(
+                "project_paddle",
+                vec![
+                    (6, tex(&self.pressure[0].solid)),
+                    (14, tex(static_mask)),
+                    (3, tex(vel_b)),
+                    (4, tex(&self.pressure[0].a)),
+                    (9, tex(&self.velocity)),
+                ],
+            ),
+            pass(
+                "advect_native",
+                vec![
+                    (1, sampler(linear)),
+                    (3, tex(&self.velocity)),
+                    (4, tex(&self.scalars)),
+                    (5, tex(curl)),
+                    (6, tex(&self.pressure[0].solid)),
+                    (7, tex(static_mask)),
+                    (9, tex(scal_b)),
+                ],
+            ),
+            pass(
+                "maccormack",
+                vec![
+                    (1, sampler(linear)),
+                    (3, tex(&self.velocity)),
+                    (4, tex(&self.scalars)),
+                    (5, tex(scal_b)),
+                    (7, tex(static_mask)),
+                    (9, tex(scal_c)),
+                ],
+            ),
+        ]
     }
     pub fn set_pressure_cycles(&mut self, cycles: u32) -> Result<(), String> {
         if self.disposed || !(1..=2).contains(&cycles) {
@@ -620,10 +1060,22 @@ impl Core {
             cabin.reset(&self.queue);
             cabin.mask(&mut encoder, &self.mask);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(paddle) = &mut self.paddle {
+            paddle.motion_start = None;
+            paddle.clear_runoff();
+            encoder.clear_buffer(&paddle.heat, 0, None);
+            encoder.clear_buffer(&paddle.uniform, 48, Some(16));
+        }
         self.dispatch(&mut encoder, &self.clear, "reset", None);
         self.queue.submit([encoder.finish()]);
         #[cfg(not(target_arch = "wasm32"))]
         self.render.reset_embers(&self.queue);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(water) = self.watering.take() {
+            self.set_tool_brushes(&water.external_tools)
+                .expect("recipe brushes");
+        }
         self.accumulator = 0.0;
         self.step_count = 0;
         self.render_count = 0;
@@ -640,6 +1092,10 @@ impl Core {
         assert!(!self.disposed);
         assert!(query_frame.is_none_or(|f| f < MAX_FRAMES));
         let base = query_frame.map(|f| f * QUERIES_PER_FRAME);
+        #[cfg(not(target_arch = "wasm32"))]
+        if step {
+            self.step_water();
+        }
         if step || self.submit_mode == SubmitMode::Base {
             self.write_simulation_clock();
         }
@@ -667,6 +1123,35 @@ impl Core {
                     query_frame,
                 )
                 .expect("validated scene inputs");
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(paddle) = &mut self.paddle {
+                crate::scene::paddle::PaddleDraw::encode(&scene.pass, paddle, &mut encoder);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(coals) = &mut self.coals {
+                coals.encode(
+                    &self.queue,
+                    &mut encoder,
+                    &scene.pass,
+                    &self.render,
+                    self.watering.as_ref().map(|w| &w.wet),
+                    f64::from(self.step_count) * SIMULATION_DT,
+                );
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(scene) = &self.scene
+            && self.watering.is_some()
+        {
+            // The TSL scene pass includes water before the volume attenuates the scene colour.
+            let color = scene.pass.color_view().clone();
+            let depth = scene.pass.depth_view().clone();
+            self.draw_water(
+                &mut encoder,
+                &color,
+                wgpu::TextureFormat::Rgba16Float,
+                &depth,
+            );
         }
         if self.submit_mode == SubmitMode::Split {
             let head = std::mem::replace(
@@ -686,8 +1171,43 @@ impl Core {
             query_frame.map(|f| (&self.timestamps, f)),
             target,
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.scene.is_none() && self.watering.is_some() {
+            let color = target.unwrap_or(&self.render.output.view).clone();
+            let depth = self.render.scene_depth.clone();
+            self.draw_water(
+                &mut encoder,
+                &color,
+                self.render.output.texture.format(),
+                &depth,
+            );
+        }
         self.queue.submit([encoder.finish()]);
         self.render_count += 1;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn draw_water(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+    ) {
+        if let Some(water) = &mut self.watering {
+            water.steam_pass.bind_target(&self.device, format, depth);
+            water.steam_pass.encode(
+                &self.queue,
+                encoder,
+                color,
+                &self.render,
+                crate::water_steam::WaterFrame {
+                    time: f64::from(self.step_count) * SIMULATION_DT,
+                    height: self.recipe.world_height,
+                    puffs: &water.wet.steam,
+                    drops: self.paddle.as_ref().map_or(&[], |p| p.drops()),
+                },
+            );
+        }
     }
     pub fn resolve_timestamps(&self, frames: u32) {
         self.timestamps.resolve(&self.device, &self.queue, frames);
@@ -714,7 +1234,11 @@ impl Core {
         self.disposed = true;
         #[cfg(not(target_arch = "wasm32"))]
         {
+            self.coals.take();
+            self.watering.take();
             self.cabin.take();
+            self.paddle.take();
+            self.external_mask = Vec::new();
         }
         for f in self
             .owned
@@ -747,3 +1271,7 @@ impl Drop for Core {
         self.dispose();
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "sim/water_metal.rs"]
+mod water_metal;

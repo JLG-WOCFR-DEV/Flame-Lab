@@ -10,7 +10,7 @@
     "userApproved": true,
     "scope": "Flame Core v2 default studio"
   },
-  "generatedAt": "2026-12-01",
+  "generatedAt": "2026-12-02",
   "status": "flame-core-v2-only",
   "backends": {
     "FlameCoreV2": {
@@ -233,16 +233,16 @@
           ]
         },
         "nativeShell": {
-          "status": "trial-not-merged",
+          "status": "candidate-awaiting-windowed-measurement",
           "decision": "User decision of 2026-12-01: Electron is to be replaced by a native GPUI shell; nothing is removed from Electron before a dedicated lot",
-          "lots": ["C39", "C130", "C131"],
-          "branch": "refonte/C131",
-          "crate": "crates/flame-shell-gpui (own Cargo root, nightly-2026-10-18, Zed d93bf740, wgpu =30.0.1 shared with flame-core)",
+          "lots": ["C39", "C130", "C131", "C135"],
+          "branch": "refonte/C135",
+          "crate": "crates/flame-shell-gpui (own Cargo root, nightly-2026-10-18, GPUI 0.2.2 at Zed d93bf740, wgpu =30.0.2 shared with flame-core)",
           "integration": "frozen flame-core Bois rendered by Core::frame straight into a sibling CAMetalLayer drawable; same MTLDevice as GPUI (pointer checked), own queue, no per-frame CPU copy or readback, one frame in flight",
           "measured": "C131 2026-12-01: native windowed cadence NOT measured (macOS session locked, display asleep: GPUI stops its display link, surface Occluded); headless Chrome core.html wasm and historical-image TSL 60.00 fps, p95 16.7 ms, GPU union inconclusive (witness spread 15.1% and 6.4%); offscreen native landmark 8.25 ms without scene pass; RSS native 84 MiB vs Chrome 0.89-1.02 GiB",
           "recommendation": "B (single Rust core, native GPUI and web wasm), conditional on the native arm passing its pre-registered criteria",
-          "next": "C132: rerun npm run perf:native:c131 -- --rounds=3 --visual on an unlocked session, then port the Bois look additions only if the criteria pass",
-          "documentation": "docs/refonte/journal/C131.md"
+          "next": "C132: measure the native arm on 84871ab, then replay on the C135 candidate in a separate dedicated M4 slot; see C135 for its command",
+          "documentation": "docs/refonte/journal/C135.md"
         }
       },
       "lotsNotIntegrated": {
@@ -251,8 +251,7 @@
         "C36": "brief only: npm run e2e not delivered",
         "C64": "brief only (pyrotechnic festival: full show and studio playback), not started",
         "C65": "trial on refonte/C65, not merged (three r188dev: no measured gain; resume when r188 is released)",
-        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started",
-        "C130-C131": "measured trial on refonte/C131, not merged: GPUI shell with the frozen Rust core; native cadence not measured (locked session)"
+        "C69-C71": "brief only (directed fire: wooden house, optional sixteen brushes), not started"
       },
       "knownIssues": [
         {
@@ -357,7 +356,8 @@
     "C126": "docs/refonte/journal/C126.md",
     "C127": "docs/refonte/journal/C127.md",
     "C128": "docs/refonte/journal/C128.md",
-    "C131": "docs/refonte/journal/C131.md"
+    "C131": "docs/refonte/journal/C131.md",
+    "C135": "docs/refonte/journal/C135.md"
   },
   "build": {
     "node": ">=22.12 (.nvmrc 22.16.0)",

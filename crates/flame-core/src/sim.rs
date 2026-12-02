@@ -44,6 +44,8 @@ pub struct Core {
     mask: Field,
     pub grid: Grid,
     recipe: Recipe,
+    #[cfg(not(target_arch = "wasm32"))]
+    native_embers: bool,
     output_format: wgpu::TextureFormat,
     accumulator: f64,
     pub render: crate::render::Render,
@@ -78,15 +80,18 @@ impl Core {
     ) -> Result<Self, String> {
         let recipe = recipe::get(id)?;
         let grid = recipe.grid(tier);
-        let mut core = Self::with_grid(device, queue, output_format, recipe, grid)?;
-        core.scene = Some(crate::scene::CoreScene::new(
-            &core.device,
-            &core.queue,
-            id,
-            core.render.size(),
+        let core = Self::with_grid(device, queue, output_format, recipe, grid)?;
+        core.with_recipe_scene()
+    }
+    fn with_recipe_scene(mut self) -> Result<Self, String> {
+        self.scene = Some(crate::scene::CoreScene::new(
+            &self.device,
+            &self.queue,
+            &self.recipe.id,
+            self.render.size(),
         )?);
-        core.bind_scene()?;
-        Ok(core)
+        self.bind_scene()?;
+        Ok(self)
     }
     /// Explicit dimensions for the parity bench; validated before GPU allocation.
     pub fn with_grid(
@@ -174,6 +179,8 @@ impl Core {
             grid,
             recipe,
             output_format,
+            #[cfg(not(target_arch = "wasm32"))]
+            native_embers: false,
             accumulator: 0.0,
             velocity,
             mask,
@@ -196,11 +203,35 @@ impl Core {
             submit_mode: SubmitMode::Base,
         })
     }
+    /// The GPUI host opts into native recipe effects. Frozen and parity callers keep with_grid.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_native_grid(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        recipe: Recipe,
+        grid: Grid,
+    ) -> Result<Self, String> {
+        let mut core = Self::with_grid(device, queue, format, recipe, grid)?;
+        core.native_embers = true;
+        if core.recipe.id == "bois" {
+            core.set_ember_rate(crate::cpu::embers::BOIS_RATE)?;
+        }
+        Ok(core)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_ember_rate(&mut self, rate: f64) -> Result<(), String> {
+        self.render
+            .set_ember_rate(&self.device, &self.velocity, &self.recipe.brushes, rate)
+    }
     pub fn recipe_id(&self) -> &str {
         &self.recipe.id
     }
     pub fn dispatches_per_step(&self) -> usize {
-        7 + (self.simulation.len() - 7) * self.pressure_cycles as usize
+        let solver = 7 + (self.simulation.len() - 7) * self.pressure_cycles as usize;
+        #[cfg(not(target_arch = "wasm32"))]
+        let solver = solver + usize::from(self.render.ember_capacity() > 0);
+        solver
     }
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
         if self.disposed {
@@ -244,13 +275,32 @@ impl Core {
         if self.disposed {
             return Err("Core détruit".into());
         }
-        let mut replacement = Self::for_recipe(
-            self.device.clone(),
-            self.queue.clone(),
-            self.output_format,
-            id,
-            tier,
-        )?;
+        let frozen = || {
+            Self::for_recipe(
+                self.device.clone(),
+                self.queue.clone(),
+                self.output_format,
+                id,
+                tier,
+            )
+        };
+        #[cfg(target_arch = "wasm32")]
+        let mut replacement = frozen()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut replacement = if self.native_embers {
+            let recipe = recipe::native(id)?;
+            let grid = recipe.grid(tier);
+            Self::with_native_grid(
+                self.device.clone(),
+                self.queue.clone(),
+                self.output_format,
+                recipe,
+                grid,
+            )?
+            .with_recipe_scene()?
+        } else {
+            frozen()?
+        };
         let [width, height] = self.render.size();
         replacement.resize(width, height)?;
         replacement
@@ -310,6 +360,9 @@ impl Core {
         );
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.dispatch_simulation(&mut encoder, timestamps);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.render
+            .step_embers(&self.queue, &mut encoder, self.step_count);
         self.queue.submit([encoder.finish()]);
         self.step_count += 1;
     }
@@ -444,6 +497,8 @@ impl Core {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.dispatch(&mut encoder, &self.clear, "reset", None);
         self.queue.submit([encoder.finish()]);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.render.reset_embers(&self.queue);
         self.accumulator = 0.0;
         self.step_count = 0;
         self.render_count = 0;
@@ -482,6 +537,9 @@ impl Core {
                 &mut encoder,
                 base.map(|q| self.timestamps.compute_writes(q)),
             );
+            #[cfg(not(target_arch = "wasm32"))]
+            self.render
+                .step_embers(&self.queue, &mut encoder, self.step_count - 1);
         }
         if let Some(scene) = &mut self.scene {
             scene

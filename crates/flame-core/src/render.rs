@@ -1,6 +1,9 @@
 //! Complete linear-HDR volume renderer. Owns all render resources and history.
 //! Scene inputs are borrowed GPU views, never CPU readbacks (C42 contract).
 pub mod camera;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "embers.rs"]
+pub mod embers;
 mod params;
 mod post;
 use crate::{
@@ -58,6 +61,8 @@ impl PostEffect {
     }
 }
 pub struct Render {
+    #[cfg(not(target_arch = "wasm32"))]
+    embers: Option<embers::Embers>,
     pub output: Field,
     light: Field,
     raw: Field,
@@ -283,6 +288,8 @@ impl Render {
         let post = Post::new(device, size, params.render_scale, linear);
         let output = target(device, "output", size, format);
         let mut render = Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            embers: None,
             output,
             light,
             raw,
@@ -342,6 +349,8 @@ impl Render {
             )
         })
         .collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.refresh_ember_targets(device);
     }
     /// C42: Rgba16Float, linear before tone mapping, at output resolution.
     /// None restores the constant linearized 0x0b0b0e scene. Caller owns the view.
@@ -367,6 +376,8 @@ impl Render {
             .unwrap_or_else(|| self.fallback_depth.create_view(&Default::default()));
         self.history.reset();
         self.rebind_depth(device);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.refresh_ember_depth(device);
         Ok(())
     }
     fn rebind_depth(&mut self, device: &wgpu::Device) {
@@ -697,6 +708,17 @@ impl Render {
         self.encode_lighting(encoder, trace, 0..3);
         self.encode_raymarch(encoder, trace);
         self.encode_temporal(encoder, current, trace);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(embers) = &self.embers {
+            embers.encode(
+                encoder,
+                queue,
+                current,
+                &self.camera,
+                self.size,
+                self.params.soot_extinction,
+            );
+        }
         self.encode_bloom(encoder, current, trace);
         self.encode_composite(encoder, current, target, trace);
     }
@@ -733,9 +755,12 @@ impl Render {
         target: Option<&wgpu::TextureView>,
         trace: Option<(&Timestamps, u32)>,
     ) {
+        let draw = &self.composite[current];
+        #[cfg(not(target_arch = "wasm32"))]
+        let draw = self.embers.as_ref().map_or(draw, |e| &e.composite);
         draw_pass(
             encoder,
-            Some(&self.composite[current]),
+            Some(draw),
             target.unwrap_or(&self.output.view),
             "composite",
             trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + 36)),
@@ -794,9 +819,12 @@ impl Render {
         trace: Option<(&Timestamps, u32)>,
     ) {
         let stamp = |section| trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + section * 2));
+        let draw = &self.post.high[current];
+        #[cfg(not(target_arch = "wasm32"))]
+        let draw = self.embers.as_ref().map_or(draw, |e| &e.high);
         draw_pass(
             encoder,
-            Some(&self.post.high[current]),
+            Some(draw),
             &self.post.bright.view,
             "bloom high pass",
             stamp(6),
@@ -898,6 +926,8 @@ impl Render {
             return;
         }
         self.disposed = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.embers.take();
         self.post.dispose();
         for f in [
             &self.output,

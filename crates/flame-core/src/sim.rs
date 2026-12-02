@@ -76,7 +76,9 @@ pub struct Core {
     #[cfg(not(target_arch = "wasm32"))]
     watering: Option<crate::water::Watering>,
     pub(crate) tool_brushes: Vec<Brush>,
-    pressure_cycles: u32,
+    pub(crate) pressure_cycles: u32,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) quality: Option<crate::render::profiles::AdaptiveProfile>,
     pub submit_mode: SubmitMode,
 }
 impl Core {
@@ -233,6 +235,8 @@ impl Core {
             watering: None,
             tool_brushes: Vec::new(),
             pressure_cycles: 1,
+            #[cfg(not(target_arch = "wasm32"))]
+            quality: None,
             owned: vec![vel_b, scal_b, scal_c, curl, noise],
             pressure,
             sim_uniform,
@@ -679,7 +683,7 @@ impl Core {
         Ok(())
     }
 
-    /// Fixed-step clock from FlameCore.ts; no governor is ported in C40.
+    /// Fixed-step clock from FlameCore.ts.
     pub fn advance(&mut self, seconds: f64) -> Result<u32, String> {
         if self.disposed || !seconds.is_finite() || seconds < 0.0 {
             return Err("Horloge invalide".into());
@@ -690,7 +694,14 @@ impl Core {
         }
         self.accumulator += seconds.min(0.1);
         let mut steps = 0;
-        while self.accumulator >= SIMULATION_DT && steps < MAX_SUBSTEPS {
+        #[cfg(not(target_arch = "wasm32"))]
+        let max_substeps = self
+            .quality
+            .as_ref()
+            .map_or(MAX_SUBSTEPS, |q| q.governor.settings.max_substeps);
+        #[cfg(target_arch = "wasm32")]
+        let max_substeps = MAX_SUBSTEPS;
+        while self.accumulator >= SIMULATION_DT && steps < max_substeps {
             self.step();
             self.accumulator -= SIMULATION_DT;
             steps += 1;
@@ -1122,6 +1133,10 @@ impl Core {
     }
     pub fn reset(&mut self) {
         assert!(!self.disposed);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(quality) = &mut self.quality {
+            quality.governor.rearm_retries();
+        }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(cabin) = &self.cabin {

@@ -665,3 +665,94 @@ fn changements_de_profil() {
         );
     }
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn gouverneur_metal_et_profil_explicite() {
+    let _lock = campaign_lock().unwrap();
+    let (instance, device, queue) = metal_context();
+    let live_resources = || {
+        let hub = instance.generate_report().unwrap().hub;
+        [
+            hub.buffers,
+            hub.textures,
+            hub.texture_views,
+            hub.bind_groups,
+            hub.render_pipelines,
+            hub.compute_pipelines,
+            hub.query_sets,
+        ]
+        .map(|report| report.num_kept_from_user)
+    };
+    let initial = live_resources();
+    let recipe = flame_core::recipe::native("bois").unwrap();
+    let grid = recipe.grid(Tier::M);
+    let mut core = Core::with_native_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        recipe,
+        grid,
+    )
+    .unwrap();
+    core.scene = Some(
+        flame_core::scene::CoreScene::new(&device, &queue, "bois", core.render.size()).unwrap(),
+    );
+    core.bind_scene().unwrap();
+    core.resize(128, 96).unwrap();
+    core.set_fire_light(flame_core::scene::cpu::FireLight {
+        position: [1., 2., 3.],
+        intensity: 0.25,
+    })
+    .unwrap();
+    let _ = core.enable_quality_governor("balanced").unwrap();
+    let pose = core.get_camera_pose();
+    let overrides = serde_json::json!({"fireGlow":0.55});
+    core.set_render_params(&overrides).unwrap();
+
+    let mut slow_profile = None;
+    for _ in 0..900 {
+        if let Some(decision) = core.govern(1000. / 30.).unwrap() {
+            slow_profile = decision.profile.or(slow_profile);
+        }
+    }
+    assert_eq!(slow_profile, Some("fluid"));
+    assert_eq!(core.grid.tier, Tier::S);
+    let mut fast_profile = None;
+    for _ in 0..1800 {
+        if let Some(decision) = core.govern(1000. / 60.).unwrap() {
+            fast_profile = decision.profile.or(fast_profile);
+        }
+    }
+    assert_eq!(fast_profile, Some("balanced"));
+    assert_eq!(core.grid.tier, Tier::M);
+    assert_eq!(core.recipe_id(), "bois");
+    assert_eq!(core.get_camera_pose(), pose);
+    assert_eq!(
+        core.scene
+            .as_ref()
+            .unwrap()
+            .external_light
+            .unwrap()
+            .position,
+        [1., 2., 3.]
+    );
+    assert_eq!(core.render.native_look().unwrap().fire_glow, 0.55);
+    core.frame(None, true, true, None);
+    assert!(image(&core).chunks_exact(4).any(|p| p[..3] != [0; 3]));
+
+    let _ = core.set_render_profile("balanced").unwrap();
+    let fixed = core.render_params().clone();
+    for _ in 0..900 {
+        assert!(core.govern(1000. / 30.).unwrap().is_none());
+    }
+    assert_eq!(core.grid.tier, Tier::M);
+    assert_eq!(*core.render_params(), fixed);
+    println!("Bois : balanced → fluid → balanced, profil explicite maintenu sous surcharge");
+
+    core.dispose();
+    core.dispose();
+    drop(core);
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert_eq!(live_resources(), initial);
+}

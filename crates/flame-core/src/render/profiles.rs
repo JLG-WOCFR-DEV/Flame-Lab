@@ -1,5 +1,9 @@
 //! Native render profiles and recipe-relative patches.
-use crate::{grid::Tier, sim::Core};
+use crate::{
+    grid::Tier,
+    quality::{Bounds, Decision, Direction, Governor, Policy, Settings},
+    sim::Core,
+};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -95,7 +99,14 @@ impl Core {
         }
         Ok(())
     }
+    /// Select a fixed profile. This takes precedence over adaptive quality.
     pub fn set_render_profile(&mut self, id: &str) -> Result<ProfileApplication, String> {
+        let application = self.apply_render_profile(id)?;
+        self.quality = None;
+        Ok(application)
+    }
+
+    fn apply_render_profile(&mut self, id: &str) -> Result<ProfileApplication, String> {
         use super::{NativeLook, decor_light::DecorLightMode};
         let spec = profile(id)?;
         if self.disposed || self.scene.is_none() || self.render.native_look().is_none() {
@@ -132,6 +143,107 @@ impl Core {
             .flatten()
             .collect(),
         })
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct AdaptiveProfile {
+    ceiling: &'static Profile,
+    active: &'static str,
+    pub(crate) governor: Governor,
+    detail_amplitude: f64,
+}
+
+impl Core {
+    /// Enable adaptive quality with an explicit upper profile. Fixed selection
+    /// via set_render_profile disables adaptation until it is enabled again.
+    pub fn enable_quality_governor(&mut self, id: &str) -> Result<ProfileApplication, String> {
+        let ceiling = profile(id)?;
+        let application = self.set_render_profile(id)?;
+        let params = self.render.params();
+        let (min_ray_steps, min_render_scale) = if id == "balanced" {
+            (48, 0.5)
+        } else {
+            (32, 0.35)
+        };
+        let governor = Governor::new(
+            self.grid.tier,
+            Settings {
+                ray_steps: params.ray_steps(),
+                render_scale: params.render_scale,
+                pressure_cycles: self.pressure_cycles,
+                max_substeps: 2,
+                detail_octaves: ceiling.detail_octaves,
+            },
+            Bounds {
+                min_ray_steps,
+                min_render_scale,
+            },
+        );
+        self.quality = Some(AdaptiveProfile {
+            ceiling,
+            active: ceiling.id.as_str(),
+            governor,
+            detail_amplitude: params.detail_amplitude,
+        });
+        Ok(application)
+    }
+
+    /// Drop presentation timing history when the caller pauses or suspends.
+    pub fn reset_quality_timing(&mut self) {
+        if let Some(quality) = &mut self.quality {
+            quality.governor.reset_timing();
+        }
+    }
+
+    /// Apply one CPU/presentation interval in milliseconds.
+    pub fn govern(&mut self, frame_ms: f64) -> Result<Option<Decision>, String> {
+        let Some(mut quality) = self.quality.clone().filter(|_| !self.disposed) else {
+            return Ok(None);
+        };
+        let policy = if self.recipe_id() == "brasier"
+            && matches!(quality.ceiling.id.as_str(), "detailed" | "ultra")
+        {
+            Policy::BRASIER
+        } else {
+            Policy::DEFAULT
+        };
+        let decision = quality.governor.advance(frame_ms, policy);
+        let Some(mut decision) = decision else {
+            self.quality = Some(quality);
+            return Ok(None);
+        };
+        let next_profile = match (decision.suggested_tier, decision.direction) {
+            (Some(tier), Direction::Lower) => match tier {
+                Tier::S => "fluid",
+                Tier::M => "balanced",
+                Tier::L => "detailed",
+                Tier::XL => unreachable!("the governor only suggests a lower tier"),
+            },
+            (_, Direction::Raise | Direction::Probe) => quality.ceiling.id.as_str(),
+            _ => quality.active,
+        };
+        if next_profile != quality.active {
+            let _ = self.apply_render_profile(next_profile)?;
+            quality.active = next_profile;
+            decision.profile = Some(next_profile);
+        }
+        if quality.active == quality.ceiling.id {
+            let settings = decision.settings;
+            let mut patch = json!({
+                "raySteps": settings.ray_steps,
+                "renderScale": settings.render_scale,
+                "detailAmplitude": if settings.detail_octaves == 0 { 0. } else { quality.detail_amplitude },
+            });
+            patch
+                .as_object_mut()
+                .unwrap()
+                .extend(self.render_overrides.clone());
+            self.render.set_render_params(&self.device, &patch)?;
+            self.set_pressure_cycles(settings.pressure_cycles)?;
+        }
+        self.quality = Some(quality);
+        Ok(Some(decision))
     }
 }
 

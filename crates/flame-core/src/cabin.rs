@@ -647,7 +647,15 @@ mod tests {
             }
         }
         if fields {
+            core.set_decor_light(crate::render::decor_light::DecorLightMode::Point)
+                .unwrap();
             core.reset();
+            core.frame(None, false, false, None);
+            std::fs::write(
+                dir.join("native-cold-point.rgba"),
+                read(&d, &core.copy_image()),
+            )
+            .unwrap();
             core.scene.as_mut().unwrap().external_light = Some(Default::default());
             core.frame(None, false, false, None);
             std::fs::write(

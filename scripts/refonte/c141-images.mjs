@@ -102,10 +102,18 @@ try {
     writeFileSync(path('raw-hot.json'), JSON.stringify(rawHot, null, 2) + '\n');
     // C52 records per-open-face release in wood.z. Both layouts contain
     // every emitting cell; the native full grid also contains zero padding.
-    const cold = readFileSync(path('native-cold-no-point.rgba'));
-    let coldHotPixels = 0;
-    for (let i = 0; i < cold.length; i += 4) if (warm(cold, i, detector)) coldHotPixels++;
-    assert.equal(coldHotPixels, rawHot[0].tsl, 'fond sans lampe ponctuelle');
+    const coldCount = name => {
+      const cold = readFileSync(path(name));
+      let count = 0;
+      for (let i=0; i<cold.length; i+=4) if (warm(cold,i,detector)) count++;
+      return count;
+    };
+    const coldReference = rawHot[0].tsl;
+    assert.equal(rawHot[0].native, coldReference, 'fond en mode champ');
+    assert.equal(coldCount('native-cold-no-point.rgba'),coldReference,'fond sans lampe ponctuelle');
+    const point = coldCount('native-cold-point.rgba');
+    assert.throws(()=>assert.equal(point,coldReference), assert.AssertionError);
+    console.log('Pixels chauds à froid avec la lampe ponctuelle',point);
     const release = engine => {
       const field = readFileSync(path(engine + '-wood-120.bin'));
       let total = 0;

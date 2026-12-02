@@ -89,7 +89,25 @@ try {
       Math.abs(actual[k]-reference[k])>parityReference({centre:reference[k]},k).allowance);
     rows.push({step,actual,reference,outside});
   }
-  if (diagnostic) writeFileSync(path('raw-hot.json'), JSON.stringify(rawHot, null, 2) + '\n');
+  if (diagnostic) {
+    writeFileSync(path('raw-hot.json'), JSON.stringify(rawHot, null, 2) + '\n');
+    // C52 records per-open-face release in wood.z. Both layouts contain
+    // every emitting cell; the native full grid also contains zero padding.
+    const cold = readFileSync(path('native-cold-no-point.rgba'));
+    let coldHotPixels = 0;
+    for (let i = 0; i < cold.length; i += 4) if (warm(cold, i, detector)) coldHotPixels++;
+    assert.equal(coldHotPixels, rawHot[0].tsl, 'fond sans lampe ponctuelle');
+    const release = engine => {
+      const field = readFileSync(path(engine + '-wood-120.bin'));
+      let total = 0;
+      for (let offset = 8; offset < field.length; offset += 16) total += field.readFloatLE(offset);
+      return total;
+    };
+    const reference = release('tsl');
+    const check = value => assert.ok(Math.abs(value - reference) <= 0.001, 'émission Cabane au pas 120');
+    check(release('native'));
+    assert.throws(() => check(0), assert.AssertionError);
+  }
   writeFileSync(path('image-comparison.json'),JSON.stringify(rows,null,2)+'\n');
   console.log(rows.map(r=>[r.step,r.outside]));
   if(rows.some(r=>r.outside.length)) process.exitCode=1;

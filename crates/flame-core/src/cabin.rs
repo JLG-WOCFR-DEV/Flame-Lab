@@ -580,5 +580,15 @@ mod tests {
                 d.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             }
         }
+        if fields {
+            core.reset();
+            core.scene.as_mut().unwrap().external_light = Some(Default::default());
+            core.frame(None, false, false, None);
+            std::fs::write(
+                dir.join("native-cold-no-point.rgba"),
+                read(&d, &core.copy_image()),
+            )
+            .unwrap();
+        }
     }
 }

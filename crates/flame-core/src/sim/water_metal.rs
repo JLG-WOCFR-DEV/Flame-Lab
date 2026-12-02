@@ -562,7 +562,9 @@ fn paddle_water_bellows() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../artifacts/refonte/C141b")
         .join(
-            if std::env::var("C141B_IMAGE_DIR").as_deref() == Ok("step7") {
+            if std::env::var("C141B_IMAGE_DIR").as_deref() == Ok("step9") {
+                "step9"
+            } else if std::env::var("C141B_IMAGE_DIR").as_deref() == Ok("step7") {
                 "step7"
             } else if std::env::var("C141B_IMAGE_DIR").as_deref() == Ok("step6") {
                 "step6"
@@ -573,6 +575,14 @@ fn paddle_water_bellows() {
             },
         );
     let step5 = images && std::env::var_os("C141B_STEP5").is_some();
+    let replay = images.then(|| std::env::var("C141B_REPLAY").ok()).flatten();
+    if let Some(mode) = replay.as_deref() {
+        assert!(dir.ends_with("step9") && step5);
+        assert!(matches!(
+            mode,
+            "recalibrated" | "wrong-step" | "without-metal"
+        ));
+    }
     let perturb = step5 && std::env::var_os("C141B_ULP").is_some();
     let dir = if perturb {
         let d = dir.join("ulp");
@@ -703,6 +713,37 @@ fn paddle_water_bellows() {
             paddle_probe::passes(&mut core, &dir, tick);
             return;
         }
+        if let Some(mode) = replay.as_deref() {
+            if [331, 391, 451].contains(&tick) {
+                let source = if mode == "wrong-step" && tick == 451 {
+                    285
+                } else {
+                    tick - 1
+                };
+                paddle_probe::load_fields(&mut core, &dir, source, Some(mode != "without-metal"));
+            }
+            core.frame(None, true, false, None);
+            if tick == 465 {
+                std::fs::write(
+                    dir.join(format!("native-{mode}-465.rgba")),
+                    read(&core, &core.copy_image()),
+                )
+                .unwrap();
+                if mode == "recalibrated" {
+                    // Redessiner le même pas avec le même indice de tramage.
+                    let paddle = core.paddle.take().unwrap();
+                    core.render_count -= 1;
+                    core.frame(None, false, false, None);
+                    core.paddle = Some(paddle);
+                    std::fs::write(
+                        dir.join("native-hidden-paddle-465.rgba"),
+                        read(&core, &core.copy_image()),
+                    )
+                    .unwrap();
+                }
+            }
+            continue;
+        }
         if images {
             core.frame(None, true, false, None);
             if [120, 240, 285, 330, 465].contains(&tick) {
@@ -763,6 +804,9 @@ fn paddle_water_bellows() {
                 }
             }
         }
+    }
+    if replay.is_some() {
+        return;
     }
     if step5 {
         paddle_probe::controls(&mut core, &dir);

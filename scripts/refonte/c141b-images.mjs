@@ -10,9 +10,10 @@ import { PARITY_FRAME_KEYS, parityReference } from '../recipes/parity.mjs';
 
 const port = Number(process.argv[2]);
 assert.ok(Number.isInteger(port) && port >= 5200 && port <= 65535);
+const step9 = process.argv.includes('--step9');
 const step7 = process.argv.includes('--step7');
-const lockedPose = step7 || process.argv.includes('--step5') || process.argv.includes('--step6');
-const step = step7 ? 'step7' : process.argv.includes('--step6') ? 'step6' : lockedPose ? 'step5' : 'step4';
+const lockedPose = step9 || step7 || process.argv.includes('--step5') || process.argv.includes('--step6');
+const step = step9 ? 'step9' : step7 ? 'step7' : process.argv.includes('--step6') ? 'step6' : lockedPose ? 'step5' : 'step4';
 const root = `artifacts/refonte/C141b/${step}/`;
 const probePasses = process.argv.includes('--passes');
 const probeTick = step7 ? Number(process.env.C141B_PASSES ?? 331) : process.argv.includes('--wet') ? 240 : 121;
@@ -22,6 +23,7 @@ if (probePasses) {
 }
 const hidePaddle = process.argv.includes('--hide-paddle');
 const dir = hidePaddle ? root + 'hidden-paddle/' : root;
+assert.ok(!step9 || (!probePasses && !hidePaddle));
 mkdirSync(dir, { recursive: true });
 let release, browser;
 while (!release) {
@@ -32,8 +34,7 @@ while (!release) {
     await new Promise((r) => setTimeout(r, 2000));
   }
 }
-try {
-  if (!hidePaddle && !probePasses)
+const nativeRun = (replay) =>
     execFileSync(
       'cargo',
       [
@@ -49,13 +50,16 @@ try {
         stdio: 'inherit',
         env: {
           ...process.env,
+          ...(replay ? { C141B_REPLAY: replay } : {}),
           ...(lockedPose ? { C141B_STEP5: '1', C141B_IMAGE_DIR: step } : {}),
-          ...((step7 || step === 'step6') ? { C141B_RENDER_SCALE: String(QUALITY.renderScale) } : {}),
+          ...((step9 || step7 || step === 'step6') ? { C141B_RENDER_SCALE: String(QUALITY.renderScale) } : {}),
           C141B_IMAGES: '1',
           FLAME_GPU_LOCK_HELD: '1',
         },
       },
     );
+try {
+  if (!hidePaddle && !probePasses) nativeRun();
   browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
@@ -87,7 +91,7 @@ try {
       targetAngle: 0.65,
     });
   }, lockedPose);
-  if (step7 || step === 'step6') {
+  if (step9 || step7 || step === 'step6') {
     const scale = await page.evaluate(() => window.__FLAME_CORE__.volume.params.renderScale);
     assert.equal(scale, QUALITY.renderScale);
   }
@@ -154,10 +158,11 @@ try {
     return [core.wetFuel.bed[cell], t];
   };
   const recovery = [];
-  const ticks = probePasses ? [...new Set([0, 120, ...(step7 ? [240, 285] : []), probeTick - 1, probeTick])] : [0, 120, 240, 285, 330, 465];
+  const extraTicks = [390, 450];
+  const ticks = probePasses ? [...new Set([0, 120, ...(step7 ? [240, 285] : []), probeTick - 1, probeTick])] : step9 ? [0, 120, 240, 285, 330, ...extraTicks, 465] : [0, 120, 240, 285, 330, 465];
   for (const tick of ticks) {
     if (!probePasses && tick > 285) {
-      const previous = tick === 330 ? 285 : 330;
+      const previous = ticks[ticks.indexOf(tick) - 1];
       for (let step = previous + 1; step <= tick; step++) {
         await page.evaluate((t) => window.__RECIPES__.advance(t / 60), step);
         recovery.push([step, ...(await page.evaluate(probe, cell))]);
@@ -171,6 +176,7 @@ try {
     if (tick) {
       let fields = ['scalars', 'velocity'];
       if (lockedPose) fields.push(probePasses ? 'pressure' : 'metal');
+      if (step9 && [285, 330, ...extraTicks].includes(tick)) fields.push('pressure');
       if (probePasses && tick === probeTick) fields = ['curl','scalB','scalC','scalars','velB','rhs','pressure','velocity'];
       if (step7 && probePasses) fields.push('metal');
       for (const name of fields) {
@@ -218,6 +224,7 @@ try {
         );
       }
     }
+    if (step9 && extraTicks.includes(tick)) continue;
     if (probePasses && tick === probeTick) break;
     if (probePasses && tick === probeTick - 1 && ![120,240,285].includes(tick)) continue;
     if (tick)
@@ -287,14 +294,48 @@ try {
       rows.at(-1).reference,
       rows.find((r) => r.tick === 285).reference,
     );
+    let report = { rows, swapped, temperatures, beds };
+    if (step9) {
+      await browser.close();
+      browser = undefined;
+      const final = rows.at(-1);
+      const free465 = { tick: 465, protocol: 'libre', actual: final.actual, reference: final.reference };
+      const measure = (mode) => {
+        const image = new PNG(VIEWPORT);
+        image.data = readFileSync(dir + `native-${mode}-465.rgba`);
+        writeFileSync(dir + `native-${mode}-465.png`, PNG.sync.write(image));
+        const actual = indicators(image, backgrounds[0], 'brasier', RECIPES.brasier);
+        return { actual, outside: outside(actual, final.reference) };
+      };
+      for (const row of rows) row.protocol = 'libre';
+      nativeRun('recalibrated');
+      Object.assign(final, measure('recalibrated'), {
+        protocol: 'recalé tous les 60 pas',
+        reinjections: [330, 390, 450],
+      });
+      nativeRun('wrong-step');
+      nativeRun('without-metal');
+      const controls = {
+        swapped: outside(final.actual, rows.find(({ tick }) => tick === 285).reference),
+        hiddenPaddle: measure('hidden-paddle'),
+        wrongStep: measure('wrong-step'),
+        withoutMetal: measure('without-metal'),
+      };
+      report = { rows, free465, controls, temperatures, beds };
+    }
     writeFileSync(
       dir + 'image-comparison.json',
-      JSON.stringify({ rows, swapped, temperatures, beds }, null, 2),
+      JSON.stringify(report, null, 2),
     );
     for (const [i, tick] of [120, 240, 285, 330, 465].entries())
       assert.deepEqual(beds[i], records.find((r) => r.tick === tick).bed);
     assert.ok(temperatures[1] > temperatures[0]);
-    assert.ok(swapped.length);
+    if (step9) {
+      assert.ok(report.controls.swapped.length, 'Permutation des pas');
+      assert.ok(report.controls.hiddenPaddle.outside.length, 'Palette masquée');
+      assert.ok(report.controls.wrongStep.outside.length, 'Réinjection du pas 285 au pas 450');
+      assert.ok(report.controls.withoutMetal.outside.length, 'Réinjection sans températures du métal');
+    } else assert.ok(swapped.length);
     if ((step7 || step === 'step6') && !hidePaddle) {
       for (const row of rows.filter(({ tick }) => tick === 240 || tick === 285)) {
         assert.deepEqual(row.outside, [], 'Composition du volume pendant l’arrosage au pas ' + row.tick);

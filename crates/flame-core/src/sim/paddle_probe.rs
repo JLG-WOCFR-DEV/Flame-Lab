@@ -18,20 +18,24 @@ pub(super) fn perturb(core: &mut Core) {
 }
 
 pub(super) fn load_previous(core: &mut Core, dir: &Path, tick: u32) {
+    load_fields(core, dir, tick - 1, None);
+}
+
+pub(super) fn load_fields(core: &mut Core, dir: &Path, tick: u32, metal_required: Option<bool>) {
     for (name, field) in [("scalars", &core.scalars), ("velocity", &core.velocity)] {
         field.upload(
             &core.queue,
-            &std::fs::read(dir.join(format!("tsl-{name}-{}.bin", tick - 1))).unwrap(),
+            &std::fs::read(dir.join(format!("tsl-{name}-{tick}.bin"))).unwrap(),
             8,
         );
     }
     core.pressure[0].a.upload(
         &core.queue,
-        &std::fs::read(dir.join(format!("tsl-pressure-{}.bin", tick - 1))).unwrap(),
+        &std::fs::read(dir.join(format!("tsl-pressure-{tick}.bin"))).unwrap(),
         4,
     );
-    let metal = dir.join(format!("tsl-metal-{}.bin", tick - 1));
-    if metal.exists() {
+    let metal = dir.join(format!("tsl-metal-{tick}.bin"));
+    if metal_required.unwrap_or_else(|| metal.exists()) {
         let temperatures: Vec<_> = std::fs::read(metal)
             .unwrap()
             .chunks_exact(8)

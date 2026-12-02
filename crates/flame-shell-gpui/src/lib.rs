@@ -1,13 +1,20 @@
-//! C131: GPUI shell around the real (frozen) Flame Core, Bois only. The C39
-//! synthetic scene is replaced; the sibling CAMetalLayer path is unchanged.
+//! GPUI shell around the frozen Flame Core and native scene v1 files.
 //! All effects are visual.
 use gpui::{prelude::*, *};
 #[cfg(target_os = "macos")]
 mod bench;
 #[cfg(target_os = "macos")]
+pub mod documents;
+#[cfg(target_os = "macos")]
 mod native;
 #[cfg(target_os = "macos")]
 use flame_core::grid::Tier;
+#[cfg(target_os = "macos")]
+use {
+    documents::{Imports, OpenScene},
+    flame_core::document::SceneDocument,
+    std::path::PathBuf,
+};
 
 #[cfg(target_os = "macos")]
 const UI_FONT: &str = ".AppleSystemUIFont";
@@ -23,23 +30,43 @@ struct Shell {
     message: Option<String>,
     #[cfg(target_os = "macos")]
     viewport: Option<native::NativeViewport>,
+    #[cfg(target_os = "macos")]
+    document: SceneDocument,
+    #[cfg(target_os = "macos")]
+    path: Option<PathBuf>,
+    #[cfg(target_os = "macos")]
+    imports: Imports,
+    #[cfg(target_os = "macos")]
+    retained: String,
 }
 impl Shell {
     #[cfg(target_os = "macos")]
-    fn new(window: &mut Window, cx: &mut Context<Self>, mut bench: bench::Bench) -> Self {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        mut bench: bench::Bench,
+        scene: OpenScene,
+    ) -> Self {
         let focus = cx.focus_handle();
         bench.mark("window_open");
-        let tier = match std::env::var("C131_TIER").as_deref() {
-            Ok("S") => Tier::S,
-            Ok("L") => Tier::L,
-            _ => Tier::M,
+        let mut shell = Self {
+            focus,
+            last_pointer: None,
+            message: None,
+            viewport: None,
+            document: scene.document.clone(),
+            path: None,
+            imports: Imports::default(),
+            retained: String::new(),
         };
-        let mut viewport = native::NativeViewport::new(window, tier, bench);
-        viewport.bench.mark("core_ready");
+        let measuring = bench.enabled();
+        shell
+            .admit(scene, window, Some(bench))
+            .expect("initial scene");
         if std::env::var_os("C131_ORDER_BACK").is_some() {
             order_back(window);
         }
-        if viewport.bench.enabled() {
+        if measuring && shell.viewport.is_some() {
             // GPUI stops its display link for an occluded window, so render()
             // may never run again: this timer is the only way to report it.
             cx.spawn_in(window, async move |this, cx| {
@@ -71,12 +98,125 @@ impl Shell {
             })
             .detach();
         }
-        Self {
-            focus,
-            last_pointer: None,
-            message: None,
-            viewport: Some(viewport),
+        shell
+    }
+    #[cfg(target_os = "macos")]
+    fn admit(
+        &mut self,
+        scene: OpenScene,
+        window: &Window,
+        bench: Option<bench::Bench>,
+    ) -> Result<(), String> {
+        let description = match scene.preview {
+            Ok(plan) => {
+                let description = if plan.retained.is_empty() || scene.path.is_none() {
+                    String::new()
+                } else {
+                    format!(
+                        "Champs conservés sans effet natif : {}",
+                        plan.retained.join(", ")
+                    )
+                };
+                if let Some(v) = &mut self.viewport {
+                    v.apply(plan)?;
+                } else {
+                    let mut v = native::NativeViewport::new(
+                        window,
+                        plan,
+                        bench.unwrap_or_else(bench::Bench::from_env),
+                    );
+                    v.bench.mark("core_ready");
+                    self.viewport = Some(v);
+                }
+                description
+            }
+            Err(reason) => {
+                self.viewport = None;
+                format!("Document conservé intégralement · aperçu indisponible : {reason}")
+            }
+        };
+        self.document = scene.document;
+        self.path = scene.path;
+        self.retained = description;
+        self.message = None;
+        self.imports.begin();
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ticket = self.imports.begin();
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Ouvrir une scène JSON".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let read = match picker.await {
+                Ok(Ok(Some(paths))) if paths.len() == 1 => {
+                    let path = paths.into_iter().next().unwrap();
+                    cx.background_executor()
+                        .spawn(async move { documents::load(&path) })
+                        .await
+                }
+                Ok(Ok(_)) => return,
+                Ok(Err(e)) => Err(e.to_string()),
+                Err(e) => Err(e.to_string()),
+            };
+            let _ = this.update_in(cx, |shell, window, cx| {
+                let gate = shell.imports;
+                if let Some(result) =
+                    gate.complete(ticket, read, |scene| shell.admit(scene, window, None))
+                {
+                    shell.message = result.err();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    #[cfg(target_os = "macos")]
+    fn snapshot(&self) -> Result<SceneDocument, String> {
+        let Some(v) = &self.viewport else {
+            return Ok(self.document.clone());
+        };
+        self.document
+            .with_view(v.tier, &v.core.get_camera_pose())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    fn save_to(&mut self, path: PathBuf) -> Result<(), String> {
+        let snapshot = self.snapshot()?;
+        documents::save(&path, &snapshot).map_err(|e| e.to_string())?;
+        self.document = snapshot;
+        self.path = Some(path);
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    fn save(&mut self, save_as: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let ticket = self.imports.begin();
+        if !save_as && let Some(path) = self.path.clone() {
+            self.message = self.save_to(path).err();
+            cx.notify();
+            return;
         }
+        let picker = cx.prompt_for_new_path(std::path::Path::new("."), Some("scene.json"));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = picker.await;
+            let _ = this.update_in(cx, |shell, _, cx| {
+                if ticket != shell.imports.current() {
+                    return;
+                }
+                shell.message = match result {
+                    Ok(Ok(Some(path))) => shell.save_to(path).err(),
+                    Ok(Err(e)) => Some(e.to_string()),
+                    Err(e) => Some(e.to_string()),
+                    Ok(Ok(None)) => return,
+                };
+                cx.notify();
+            });
+        })
+        .detach();
     }
     #[cfg(not(target_os = "macos"))]
     fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -108,30 +248,59 @@ impl Shell {
     fn home(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(v) = &mut self.viewport {
+            self.imports.begin();
             v.home();
         }
     }
     #[cfg(target_os = "macos")]
     fn tier(&mut self, tier: Tier) {
         if let Some(v) = &mut self.viewport {
-            self.message = v.set_tier(tier).err();
+            if v.tier == tier {
+                return;
+            }
+            self.imports.begin();
+            let home = v.home_pose();
+            let pose = v.core.get_camera_pose();
+            self.message = (|| {
+                let doc = self
+                    .document
+                    .with_view(tier, &home)
+                    .map_err(|e| e.to_string())?;
+                v.apply(flame_core::recipe::DocumentRecipe::prepare(&doc)?)?;
+                v.restore_pose(pose)?;
+                self.document = doc;
+                Ok::<(), String>(())
+            })()
+            .err();
         }
     }
     fn orbit(&mut self, dx: f32, dy: f32, zoom: f32) {
         #[cfg(target_os = "macos")]
         if let Some(v) = &mut self.viewport {
+            self.imports.begin();
             let o = v.orbit;
-            v.set_orbit(native::Orbit {
-                yaw: o.yaw - f64::from(dx) * 0.008,
-                pitch: o.pitch + f64::from(dy) * 0.006,
-                distance: o.distance * (1. - f64::from(zoom) * 0.004).clamp(0.5, 1.5),
-            });
+            self.message = v
+                .set_orbit(
+                    &self.document,
+                    native::Orbit {
+                        yaw: o.yaw - f64::from(dx) * 0.008,
+                        pitch: o.pitch + f64::from(dy) * 0.006,
+                        distance: o.distance * (1. - f64::from(zoom) * 0.004).clamp(0.5, 1.5),
+                    },
+                )
+                .err();
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (dx, dy, zoom);
     }
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
+            #[cfg(target_os = "macos")]
+            "o" if event.keystroke.modifiers.platform => self.open(window, cx),
+            #[cfg(target_os = "macos")]
+            "s" if event.keystroke.modifiers.platform => {
+                self.save(event.keystroke.modifiers.shift, window, cx)
+            }
             "space" => self.toggle_pause(),
             "r" => self.reset(),
             "h" => self.home(),
@@ -233,7 +402,8 @@ impl Render for Shell {
             }
             paused = viewport.paused;
             status = format!(
-                "Bois · grille {:?} {}×{}×{}{}",
+                "{} · grille {:?} {}×{}×{}{}",
+                viewport.core.recipe_id(),
                 viewport.tier,
                 viewport.core.grid.dims[0],
                 viewport.core.grid.dims[1],
@@ -244,6 +414,11 @@ impl Render for Shell {
                     ""
                 }
             );
+        }
+        #[cfg(target_os = "macos")]
+        if !self.retained.is_empty() {
+            status.push_str(" · ");
+            status.push_str(&self.retained);
         }
         window.request_animation_frame();
         #[allow(unused_mut)]
@@ -275,6 +450,10 @@ impl Render for Shell {
                 );
             }
         }
+        #[cfg(target_os = "macos")]
+        let file_commands = "⌘O : ouvrir · ⌘S : enregistrer · ⇧⌘S : enregistrer sous";
+        #[cfg(not(target_os = "macos"))]
+        let file_commands = "";
         let mut root = div()
             .id("shell")
             .track_focus(&self.focus)
@@ -372,6 +551,7 @@ impl Render for Shell {
                             ))
                             .child(tiers),
                     )
+                    .child(file_commands)
                     .child(
                         "Glisser : orbite · Molette : zoom · Espace : pause · R : réinitialiser · H : caméra · S/M/L : grille",
                     ),
@@ -394,6 +574,24 @@ impl Render for Shell {
 pub fn run() {
     #[cfg(target_os = "macos")]
     let main_epoch = bench::epoch_ms();
+    #[cfg(target_os = "macos")]
+    let scene = match std::env::args_os().nth(1) {
+        Some(path) => match documents::load(std::path::Path::new(&path)) {
+            Ok(scene) => scene,
+            Err(error) => {
+                eprintln!("Ouverture impossible : {error}");
+                std::process::exit(1);
+            }
+        },
+        None => {
+            let tier = match std::env::var("C131_TIER").as_deref() {
+                Ok("S") => Tier::S,
+                Ok("L") => Tier::L,
+                _ => Tier::M,
+            };
+            OpenScene::initial(tier)
+        }
+    };
     #[cfg(target_family = "wasm")]
     let application = gpui_platform::single_threaded_web();
     #[cfg(not(target_family = "wasm"))]
@@ -463,7 +661,7 @@ pub fn run() {
             move |window, cx| {
                 #[cfg(target_os = "macos")]
                 {
-                    cx.new(|cx| Shell::new(window, cx, bench))
+                    cx.new(|cx| Shell::new(window, cx, bench, scene))
                 }
                 #[cfg(not(target_os = "macos"))]
                 {

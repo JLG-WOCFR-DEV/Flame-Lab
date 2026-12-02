@@ -151,8 +151,13 @@ impl Recipe {
         let light = vector(&self.render, "lightDirection")?;
         let eye = vector(&self.camera, "position")?;
         let target = vector(&self.camera, "target")?;
-        if light.iter().map(|v| v * v).sum::<f64>() <= 1e-12
-            || (eye[0] - target[0]).powi(2) + (eye[2] - target[2]).powi(2) <= 1e-12
+        if light.iter().map(|v| v * v).sum::<f64>() < 1e-12
+            || eye
+                .iter()
+                .zip(target)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                <= 1e-12
             || !(0.0..179.0).contains(&scalar(&self.camera, "fov")?)
             || scalar(&self.combustion, "ignitionWidth")? <= 0.0
             || scalar(&self.combustion, "sootOxidationFuelCut")? <= 0.0
@@ -184,13 +189,6 @@ use crate::{
 fn normalized(v: [f64; 3]) -> [f64; 3] {
     let len = v.iter().map(|x| x * x).sum::<f64>().sqrt();
     v.map(|x| x / len)
-}
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 pub(crate) fn uniforms(recipe: &Recipe, grid: &Grid) -> Vec<f32> {
     let s = serde_json::to_value(recipe).expect("recipe parameters");
@@ -269,10 +267,14 @@ pub(crate) fn uniforms(recipe: &Recipe, grid: &Grid) -> Vec<f32> {
         push([v[0], v[1], v[2], 0.0]);
     }
     let eye = vector(&s["camera"], "position");
-    let target = vector(&s["camera"], "target");
-    let forward = normalized(std::array::from_fn(|i| target[i] - eye[i]));
-    let right = normalized(cross(forward, [0.0, 1.0, 0.0]));
-    let up = cross(right, forward);
+    // Use the renderer's lookAt basis, including its finite fallback at the poles.
+    let camera = crate::render::Camera::new(
+        serde_json::from_value(recipe.camera.clone()).expect("validated pose"),
+        recipe.world_height,
+        [WIDTH, HEIGHT],
+    )
+    .expect("validated camera");
+    let [forward, right, up] = camera.basis();
     let tangent = (number(&s["camera"], "fov").to_radians() / 2.0).tan();
     for v in [
         eye,
@@ -330,4 +332,87 @@ pub(crate) fn stabilizer_uniforms(recipe: &Recipe) -> [f32; 12] {
         0.0,
         0.0,
     ]
+}
+
+/// A CPU-only plan for the frozen renderer. The caller retains the canonical
+/// SceneDocument, including every field absent from this projection.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+pub struct DocumentRecipe {
+    pub recipe: Recipe,
+    pub grid: Grid,
+    pub retained: Vec<String>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DocumentRecipe {
+    pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
+        let doc = document.value();
+        let mut recipe = get(document.preset())?;
+        recipe.camera = doc["camera"].clone();
+        let mut retained = Vec::new();
+        for (group, target) in [
+            ("combustion", &mut recipe.combustion),
+            ("flow", &mut recipe.flow),
+            ("render", &mut recipe.render),
+        ] {
+            for (key, value) in doc[group].as_object().unwrap() {
+                if let Some(slot) = target.get_mut(key) {
+                    *slot = value.clone();
+                } else {
+                    retained.push(format!("{group}.{key}"));
+                }
+            }
+        }
+        // The studio normalises the light direction before shading
+        // (FlameVolumeRenderer). An admitted direction may be as short as
+        // 1e-6 yet fall below the frozen squared-norm guards (< 1e-12) by
+        // rounding: project the unit vector in that case only, so every
+        // other projection stays identical to the document.
+        if let Some(dir) = recipe.render.get_mut("lightDirection") {
+            let v: [f64; 3] = std::array::from_fn(|i| dir[i].as_f64().unwrap_or(f64::NAN));
+            let norm = crate::document::js_hypot3(v);
+            let squared: f64 = v.iter().map(|x| x * x).sum();
+            if squared < 1e-12 && norm.is_finite() && norm > 0. {
+                *dir = serde_json::json!(v.map(|x| x / norm));
+            }
+        }
+        for key in doc.as_object().unwrap().keys() {
+            if !matches!(
+                key.as_str(),
+                "version"
+                    | "preset"
+                    | "tier"
+                    | "camera"
+                    | "flow"
+                    | "render"
+                    | "combustion"
+                    | "domainScale"
+                    | "domainSteps"
+            ) {
+                retained.push(key.clone());
+            }
+        }
+        // Keep cell size fixed when extending an axis (gridSpec.ts). with_grid
+        // takes the final physical height and enforces the frozen cell budget.
+        let tier = document.tier();
+        recipe.world_height *= doc["domainScale"].as_f64().unwrap_or(1.);
+        let base = recipe.grid(tier);
+        let grid = if let Some(steps) = doc["domainSteps"].as_array() {
+            let dims = std::array::from_fn(|i| {
+                (i64::from(base.dims[i]) + (steps[i].as_f64().unwrap() * 16.) as i64) as u32
+            });
+            recipe.world_height = base.cell_size * f64::from(dims[1]);
+            Grid::with_dims(tier, recipe.world_height, dims)?
+        } else {
+            base
+        };
+        recipe.validate()?;
+        crate::render::Render::validate_recipe(&recipe)?;
+        Ok(Self {
+            recipe,
+            grid,
+            retained,
+        })
+    }
 }

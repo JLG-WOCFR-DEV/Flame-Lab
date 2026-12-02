@@ -1,4 +1,6 @@
 #[cfg(not(target_arch = "wasm32"))]
+pub mod bar;
+#[cfg(not(target_arch = "wasm32"))]
 mod cabin;
 pub mod context;
 pub mod cpu;

@@ -513,7 +513,13 @@ impl ScenePass {
             .collect();
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.cabin = None;
+            if self.cabin.take().is_some() {
+                if let Some(mut field) = self.decor.take() {
+                    let layout = field.pipelines[0].get_bind_group_layout(3);
+                    field.pipelines = self.field_pipelines(&layout);
+                    self.decor = Some(field);
+                }
+            }
         }
         self.meshes = meshes;
         Ok(())
@@ -622,22 +628,26 @@ impl ScenePass {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.group, &[]);
-        let mut pipelines = [&self.pipeline, &self.double_pipeline];
+        let pipelines = [&self.pipeline, &self.double_pipeline];
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            if let Some((single, double, group, _)) = &self.cabin {
+        let pipelines = {
+            let surface = if let Some((single, double, group, _)) = &self.cabin {
                 pass.set_bind_group(2, group, &[]);
-                pipelines = [single, double];
-            }
+                [single, double]
+            } else {
+                pipelines
+            };
             if let Some(field) = &self.decor {
                 pass.set_bind_group(
                     if self.cabin.is_some() { 3 } else { 2 },
                     &field.surface,
                     &[],
                 );
-                pipelines = [&field.pipelines[0], &field.pipelines[1]];
+                [&field.pipelines[0], &field.pipelines[1]]
+            } else {
+                surface
             }
-        }
+        };
         for (index, m) in self.meshes.iter().enumerate() {
             pass.set_pipeline(pipelines[usize::from(m.double_sided)]);
             pass.set_bind_group(1, &m.group, &[]);
@@ -655,6 +665,7 @@ impl ScenePass {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.decor.take();
+            self.cabin.take();
         }
         self.meshes.clear();
         self.color.destroy();

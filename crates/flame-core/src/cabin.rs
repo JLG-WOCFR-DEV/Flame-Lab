@@ -503,6 +503,12 @@ mod tests {
                 );
             }
         }
+        core.set_decor_light(crate::render::decor_light::DecorLightMode::Field)
+            .unwrap();
+        core.set_props(&[crate::scene::reference().floor]).unwrap();
+        core.resize(96, 64).unwrap();
+        core.frame(None, false, false, None);
+        d.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     }
     #[test]
     #[ignore = "Captures Cabane C44, verrou GPU partagé"]

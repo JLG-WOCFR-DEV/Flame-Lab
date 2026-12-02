@@ -1059,7 +1059,7 @@ impl crate::sim::Core {
         self.render.resize(&self.device, width, height)?;
         if let Some(scene) = &mut self.scene {
             scene.pass.resize(width, height)?;
-            self.bind_scene()?;
+            self.bind_scene_targets()?;
         }
         Ok(())
     }

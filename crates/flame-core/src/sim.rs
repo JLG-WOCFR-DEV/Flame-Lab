@@ -564,6 +564,11 @@ impl Core {
                     &self.owned[4],
                 );
             }
+        }
+        self.bind_scene_targets()
+    }
+    pub(crate) fn bind_scene_targets(&mut self) -> Result<(), String> {
+        if let Some(scene) = &self.scene {
             self.render
                 .set_scene_color(&self.device, Some(scene.pass.color_view()))?;
             self.render

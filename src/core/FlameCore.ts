@@ -1069,7 +1069,7 @@ export class FlameCore implements FlameEngine {
       scene: this.scene,
       camera: this.camera,
       params: preset.render,
-      stableDetailPhase: preset.id === 'torche' ? 'all' :
+      stableDetailPhase: preset.id === 'torche' || preset.id === 'bois' ? 'all' :
         preset.id === 'brasier' && this.tier === 'M' ? 'lattice' : undefined,
       ...(embers ? { extraRadiance: (context) => embers.radiance(context) } : {}),
     });

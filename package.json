@@ -28,6 +28,7 @@
     "c140:images": "node scripts/refonte/c140-images.mjs",
     "c140:wasm": "node scripts/refonte/c140-wasm.mjs",
     "c140:gpu": "node scripts/refonte/c140-gpu.mjs",
+    "c141:images": "node scripts/refonte/c141-images.mjs",
     "c141:export": "node scripts/refonte/c141-cabin.mjs && node scripts/rust/scene-export.mjs --cabin",
     "c143": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c143-roundtrip.mjs && node scripts/refonte/c143-hypot.mjs",
     "check": "npm run validate:project",

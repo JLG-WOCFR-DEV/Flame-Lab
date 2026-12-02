@@ -504,4 +504,54 @@ mod tests {
             }
         }
     }
+    #[test]
+    #[ignore = "Captures Cabane C44, verrou GPU partagé"]
+    fn native_images() {
+        let _lock = campaign_lock().unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (d, q) = pollster::block_on(request_device(&adapter)).unwrap();
+        let r = recipe::native("cabane").unwrap();
+        let doc = serde_json::json!({"version":1,"preset":"cabane","tier":"S","camera":r.camera,"flow":{},"combustion":{},"render":{"raySteps":96,"renderScale":0.5}});
+        let plan =
+            recipe::DocumentRecipe::prepare(&crate::document::parse(&doc.to_string()).unwrap())
+                .unwrap();
+        let mut core = Core::with_native_grid(
+            d.clone(),
+            q.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            plan.recipe,
+            plan.grid,
+        )
+        .unwrap();
+        core.scene = Some(crate::scene::CoreScene::new(&d, &q, "cabane", [1280, 900]).unwrap());
+        core.bind_scene().unwrap();
+        core.resize(1280, 900).unwrap();
+        core.set_framing_offset(0.);
+        core.reset();
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C141a");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("camera.json"),
+            serde_json::to_string(&core.get_camera_pose()).unwrap(),
+        )
+        .unwrap();
+        for step in 0..=120 {
+            core.frame(None, step > 0, false, None);
+            if [0, 30, 120].contains(&step) {
+                std::fs::write(
+                    dir.join(format!("native-{step}.rgba")),
+                    read(&d, &core.copy_image()),
+                )
+                .unwrap();
+            }
+            if step % 12 == 0 {
+                d.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            }
+        }
+    }
 }

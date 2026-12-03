@@ -7,7 +7,8 @@
 use crate::input::ManualTools;
 use crate::{
     audio::Audio,
-    bench::{Bench, Clock, Trace},
+    bench::{Bench, Trace},
+    clock::Clock,
     spectacle,
 };
 use flame_core::session::{Command, Playback, Score, Session};
@@ -348,8 +349,25 @@ impl NativeViewport {
         self.tools.reset(&mut self.core)?;
         self.core.reset();
         self.festival = festival(self.core.recipe_id()).expect("partition Festival versionnée");
-        self.clock = Clock::default();
+        self.clock.restart(self.tier);
         Ok(())
+    }
+
+    pub fn set_speed(&mut self, speed: f64) {
+        // C131 reserves timestamps for exactly two substeps per drawable.
+        if self.bench.enabled() {
+            return;
+        }
+        self.clock.set_speed(speed, self.tier);
+        self.audio.set_variable_speed(self.clock.speed() != 1.);
+    }
+
+    pub fn pause_clock(&mut self) {
+        self.clock.suspend();
+        if self.clock.speed() != 1. {
+            self.last = None;
+        }
+        self.audio.set_paused(self.paused);
     }
 
     pub fn start_playback(&mut self, playback: spectacle::Playback) -> Result<(), String> {
@@ -382,7 +400,7 @@ impl NativeViewport {
         self.orbit = orbit_of(&self.home);
         self.core = next;
         self.tools = ManualTools::default();
-        self.clock = Clock::default();
+        self.clock.restart(self.tier);
         self.last = None;
         Ok(())
     }
@@ -434,7 +452,7 @@ impl NativeViewport {
         if rebuilt || was_basic != self.core.is_basic() {
             self.festival = festival(self.core.recipe_id())?;
             self.orbit = orbit_of(&self.core.get_camera_pose());
-            self.clock = Clock::default();
+            self.clock.restart(self.tier);
             self.last = None;
             if self.core.is_basic() {
                 self.trace = None;

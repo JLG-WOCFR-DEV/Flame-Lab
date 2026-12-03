@@ -235,6 +235,7 @@ impl TrackReader {
 
 #[derive(Clone, Copy)]
 struct Signal {
+    variable_speed: bool,
     paused: bool,
     muted: bool,
     volume: u8,
@@ -248,6 +249,7 @@ struct Signal {
 impl Default for Signal {
     fn default() -> Self {
         Self {
+            variable_speed: false,
             paused: false,
             muted: true,
             volume: 30,
@@ -274,7 +276,8 @@ fn mix(
         out.fill(0.);
         return;
     }
-    let audible = !signal.muted
+    let audible = !signal.variable_speed
+        && !signal.muted
         && signal.volume != 0
         && signal.progress.is_some_and(|last| last.elapsed() <= STALE);
     let booms = std::mem::take(&mut signal.booms);
@@ -297,7 +300,11 @@ fn mix(
             } else {
                 track.get(i).copied().unwrap_or(0.)
             };
-            *sample = (music + fire).clamp(-1., 1.);
+            *sample = if signal.variable_speed {
+                0.
+            } else {
+                (music + fire).clamp(-1., 1.)
+            };
         }
     }
 }
@@ -583,6 +590,14 @@ impl Audio {
             FINISHED => Some("Piste terminée."),
             FAILED => Some("Source audio interrompue."),
             _ => None,
+        }
+    }
+
+    pub fn set_variable_speed(&mut self, active: bool) {
+        if self.signal.variable_speed != active {
+            self.signal.variable_speed = active;
+            self.signal.progress = None;
+            self.reset_signal();
         }
     }
 
@@ -1031,6 +1046,19 @@ mod tests {
             mixer.track.read().as_ref().unwrap().offset,
             position + out.len() / 2
         );
+        audio.set_variable_speed(true);
+        audio.toggle().unwrap();
+        audio.publish(Some(1.), true, true);
+        let before = mixer.track.read().as_ref().unwrap().offset;
+        mixer.render(&mut out, 2);
+        assert!(out.iter().all(|sample| *sample == 0.));
+        assert_eq!(
+            mixer.track.read().as_ref().unwrap().offset,
+            before + out.len() / 2
+        );
+        audio.set_variable_speed(false);
+        mixer.render(&mut out, 2);
+        assert!(out.iter().any(|sample| *sample > 0.));
         let deadline = Instant::now() + Duration::from_secs(2);
         while audio.input_ended().is_none() {
             assert!(Instant::now() < deadline, "fin du fichier");
@@ -1038,6 +1066,7 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(audio.input_ended(), Some("Piste terminée."));
+        audio.toggle().unwrap();
         audio.stop_input();
         assert!(dropped.load(Relaxed));
         std::fs::remove_file(path).unwrap();

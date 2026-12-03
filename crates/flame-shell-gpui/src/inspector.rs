@@ -34,7 +34,23 @@ pub(crate) fn render(shell: &Shell) -> impl IntoElement {
             "Pas simulé · {} · 1/60 s",
             viewport.core.simulation_step()
         ));
-        items.push("Gouverneur · inactif, profil fixe".into());
+        if viewport.clock.speed() > 1. {
+            items.push(format!(
+                "Gouverneur · {} pas/image au maximum",
+                viewport.clock.budget()
+            ));
+        } else {
+            items.push("Gouverneur · inactif, profil fixe".into());
+        }
+        if viewport.clock.speed() != 1. {
+            if let Some(rate) = viewport.clock.achieved {
+                items.push(format!("Vitesse atteinte · {rate:.2}×"));
+                if viewport.clock.speed() > 1. && rate < 0.9 * viewport.clock.speed() {
+                    items.push("Pour accélérer, choisissez un profil plus léger.".into());
+                }
+            }
+            items.push("Audio en silence à cette vitesse".into());
+        }
         if viewport.lost.load(std::sync::atomic::Ordering::Relaxed) != 0 {
             items.push("GPU perdu".into());
         }

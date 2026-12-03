@@ -6,6 +6,8 @@ mod audio;
 #[cfg(target_os = "macos")]
 mod bench;
 #[cfg(target_os = "macos")]
+mod clock;
+#[cfg(target_os = "macos")]
 mod controls;
 #[cfg(target_os = "macos")]
 pub mod documents;
@@ -331,7 +333,7 @@ impl Shell {
                 return;
             }
             v.paused = !v.paused;
-            v.audio.set_paused(v.paused);
+            v.pause_clock();
             let result = if v.paused {
                 if v.playback
                     .as_ref()
@@ -552,6 +554,23 @@ impl Shell {
             }
             if key == "escape" && self.escape_show(window, cx) {
                 self.input(cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            if self.studio.document().value()["shortcutsEnabled"] != false
+                && !self.settings_view.recipes_open
+                && self.show_available()
+                && let Some(change) = match key {
+                    "f6" => Some(controls::SpeedChange::Half),
+                    "f7" => Some(controls::SpeedChange::Normal),
+                    "f8" => Some(controls::SpeedChange::Double),
+                    _ => None,
+                }
+            {
+                if !event.is_held {
+                    self.change_speed(change, cx);
+                }
                 window.prevent_default();
                 cx.stop_propagation();
                 return;

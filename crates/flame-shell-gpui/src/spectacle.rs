@@ -562,62 +562,77 @@ mod tests {
         let path = std::env::var("FLAME_C145C_TRACE").expect("FLAME_C145C_TRACE");
         let trace: Vec<Scenario> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         let (steps, frames, _) = fixture();
-        let mut counts = [0; 2];
-        let mut commands = [0; 2];
-        for scenario in trace {
-            let document = default_document(&scenario.recipe, Tier::S, None).unwrap();
-            let vj = scenario.mode == "vj";
-            let class = usize::from(vj);
-            let mut playback = if vj {
-                assert_eq!(scenario.samples.len(), steps);
-                Playback::vj(&document)
-            } else {
-                assert_eq!(scenario.mode, "spectacle");
-                Playback::score(&document, scenario.paddle)
-            }
-            .unwrap();
-            for (step, expected) in scenario.samples.iter().enumerate() {
-                let observation = frames
-                    .iter()
-                    .rev()
-                    .find(|frame| frame.at <= step as f64 * DT)
-                    .copied();
-                assert_eq!(
-                    expected.frame, step as u64,
-                    "date {} {}",
-                    scenario.recipe, scenario.mode
-                );
-                let actual = playback
-                    .sample(scenario.initial_step + step as u64, observation)
-                    .unwrap();
-                assert_eq!(playback.cue(), expected.cue.as_deref());
-                assert_eq!(actual.wind.is_some(), expected.wind.is_some());
-                if let (Some(a), Some(b)) = (actual.wind, expected.wind) {
-                    assert_vector(a, b);
+        for speed in [0.02, 1., 4.] {
+            let mut counts = [0; 2];
+            let mut commands = [0; 2];
+            for scenario in &trace {
+                let document = default_document(&scenario.recipe, Tier::S, None).unwrap();
+                let vj = scenario.mode == "vj";
+                let class = usize::from(vj);
+                let mut playback = if vj {
+                    assert_eq!(scenario.samples.len(), steps);
+                    Playback::vj(&document)
+                } else {
+                    assert_eq!(scenario.mode, "spectacle");
+                    Playback::score(&document, scenario.paddle)
                 }
-                assert_eq!(
-                    actual.tool.map(|aim| aim.tool.id()),
-                    expected.tool.as_ref().map(|aim| aim.tool.as_str())
-                );
-                if let (Some(a), Some(b)) = (actual.tool, &expected.tool) {
-                    assert_vector(a.point, b.point);
-                    assert_vector(a.camera_forward, b.camera_forward);
+                .unwrap();
+                let mut clock = crate::clock::Clock::default();
+                clock.set_speed(speed, Tier::S);
+                let mut step = 0;
+                // Each presentation may repeat the state or issue a batch. Sample the
+                // score and the dated test observation immediately before each tick.
+                let frame_limit = (scenario.samples.len() as f64 / speed).ceil() as usize + 1;
+                for _ in 0..frame_limit {
+                    for _ in 0..clock.advance(DT) {
+                        let Some(expected) = scenario.samples.get(step) else {
+                            break;
+                        };
+                        let observation = frames
+                            .iter()
+                            .rev()
+                            .find(|frame| frame.at <= step as f64 * DT)
+                            .copied();
+                        assert_eq!(
+                            expected.frame, step as u64,
+                            "date {} {}",
+                            scenario.recipe, scenario.mode
+                        );
+                        let actual = playback
+                            .sample(scenario.initial_step + step as u64, observation)
+                            .unwrap();
+                        assert_eq!(playback.cue(), expected.cue.as_deref());
+                        assert_eq!(actual.wind.is_some(), expected.wind.is_some());
+                        if let (Some(a), Some(b)) = (actual.wind, expected.wind) {
+                            assert_vector(a, b);
+                        }
+                        assert_eq!(
+                            actual.tool.map(|aim| aim.tool.id()),
+                            expected.tool.as_ref().map(|aim| aim.tool.as_str())
+                        );
+                        if let (Some(a), Some(b)) = (actual.tool, &expected.tool) {
+                            assert_vector(a.point, b.point);
+                            assert_vector(a.camera_forward, b.camera_forward);
+                        }
+                        step += 1;
+                    }
                 }
+                assert_eq!(step, scenario.samples.len());
+                if !vj {
+                    assert!(
+                        playback
+                            .sample(scenario.initial_step + scenario.samples.len() as u64, None)
+                            .is_none()
+                    );
+                }
+                counts[class] += 1;
+                commands[class] += scenario.samples.len();
             }
-            if !vj {
-                assert!(
-                    playback
-                        .sample(scenario.initial_step + scenario.samples.len() as u64, None)
-                        .is_none()
-                );
-            }
-            counts[class] += 1;
-            commands[class] += scenario.samples.len();
+            assert_eq!(counts, [9, 10]);
+            println!(
+                "{speed}× C124 : {} pas sur {} partitions ; C134 : {} pas sur {} recettes",
+                commands[0], counts[0], commands[1], counts[1]
+            );
         }
-        assert_eq!(counts, [9, 10]);
-        println!(
-            "C124 : {} pas sur {} partitions ; C134 : {} pas sur {} recettes",
-            commands[0], counts[0], commands[1], counts[1]
-        );
     }
 }

@@ -281,6 +281,9 @@ use crate::{
 use gpui::{prelude::*, *};
 use std::{cell::Cell, rc::Rc, time::Instant};
 
+mod speed;
+pub(crate) use speed::SpeedChange;
+
 const ACTIONS_ROW: usize = 0;
 const RECIPES_ROW: usize = 1;
 const PROFILES_ROW: usize = 2;
@@ -288,7 +291,8 @@ const GRID_ROW: usize = 3;
 const FIRST_SLIDER_ROW: usize = 4;
 const TOOLS_ROW: usize = FIRST_SLIDER_ROW + 5;
 const SHOW_ROW: usize = TOOLS_ROW + 1;
-const WIND_ROW: usize = SHOW_ROW + 1;
+const SPEED_ROW: usize = SHOW_ROW + 1;
+const WIND_ROW: usize = SPEED_ROW + 1;
 const WIND_PRESETS_ROW: usize = WIND_ROW + 1;
 const WIND_DIAL_ROW: usize = WIND_ROW + 2;
 const FIRST_WIND_VALUE_ROW: usize = WIND_ROW + 3;
@@ -333,6 +337,10 @@ pub(crate) struct SettingsView {
     settings_open: bool,
     pub recipes_open: bool,
     pub drag: Option<SliderDraft>,
+    speed_bounds: Rc<Cell<Bounds<Pixels>>>,
+    speed_drag: bool,
+    #[cfg(test)]
+    test_clock: crate::clock::Clock,
     wind_open: bool,
     pub(crate) wind_parameter: Parameter,
     pub(crate) wind_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -385,6 +393,7 @@ impl SettingsView {
                     .map(|percent| (TOOLS_ROW, format!("tool-radius-{percent}"))),
             )
             .chain(crate::show_controls::BUTTONS.map(|id| (SHOW_ROW, id.to_owned())))
+            .chain(speed::IDS.map(|id| (SPEED_ROW, id.to_owned())))
             .chain(std::iter::once((WIND_ROW, "wind-settings".into())))
             .chain(WindPreset::ALL.map(|preset| (WIND_PRESETS_ROW, preset.label().into())))
             .chain(std::iter::once((WIND_DIAL_ROW, "wind-dial".into())))
@@ -415,6 +424,10 @@ impl SettingsView {
             settings_open: true,
             recipes_open: false,
             drag: None,
+            speed_bounds: Rc::new(Cell::new(Bounds::default())),
+            speed_drag: false,
+            #[cfg(test)]
+            test_clock: Default::default(),
             wind_open: false,
             wind_parameter: Parameter::Bearing,
             wind_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -468,6 +481,7 @@ pub(crate) enum Action {
     PyroVj,
     PickVj(bool),
     Sound(Option<i16>),
+    Speed(SpeedChange),
     WindPanel,
     WindParameter(Parameter),
     SourcePalette(String, Palette),
@@ -535,6 +549,7 @@ impl Shell {
                         .err();
                 }
             }
+            Action::Speed(change) => self.change_speed(*change, cx),
             Action::Pause => self.toggle_pause(),
             Action::Reset => self.reset(),
             Action::Home => self.home(),
@@ -854,12 +869,20 @@ impl Shell {
     }
 
     pub(crate) fn cancel_settings_drag(&mut self, cx: &mut Context<Self>) {
+        self.settings_view.speed_drag = false;
         self.cancel_slider(cx);
         self.cancel_wind(cx);
     }
 
     pub fn move_settings_drag(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if self.settings_view.wind_drag.is_some() {
+        if self.settings_view.speed_drag {
+            if event.pressed_button == Some(MouseButton::Left) {
+                self.speed_at(event.position.x, cx);
+                cx.stop_propagation();
+            } else {
+                self.settings_view.speed_drag = false;
+            }
+        } else if self.settings_view.wind_drag.is_some() {
             if event.pressed_button == Some(MouseButton::Left) {
                 self.aim_wind(event.position, cx);
                 cx.stop_propagation();
@@ -883,7 +906,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.settings_view.wind_drag.is_some() {
+        if self.settings_view.speed_drag {
+            self.settings_view.speed_drag = false;
+            self.speed_at(event.position.x, cx);
+            cx.stop_propagation();
+        } else if self.settings_view.wind_drag.is_some() {
             self.release_wind(event.position, window, cx);
             cx.stop_propagation();
         } else if let Some(slider) = self.settings_view.drag.as_ref().map(|draft| draft.slider) {
@@ -1113,7 +1140,10 @@ impl Shell {
         for slider in Slider::ALL {
             scroll = scroll.child(self.render_slider(slider, cx));
         }
-        scroll = scroll.child(self.tool_dock(cx)).child(self.show_panel(cx));
+        scroll = scroll
+            .child(self.tool_dock(cx))
+            .child(self.show_panel(cx))
+            .child(self.speed_panel(cx));
         scroll = scroll.child(
             self.setting_button(
                 "wind-settings",
@@ -1236,6 +1266,58 @@ mod gpui_tests {
                     shell.settings_view.focus(id).is_focused(window),
                     "focus attendu : {id}"
                 );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn transport_keys_buttons_and_slider_leave_document_history_intact(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 600.);
+        let original = window
+            .update(cx, |shell, _, _| shell.studio.document().clone())
+            .unwrap();
+        for (keys, rate) in [("f8 f8", 4.), ("f6", 2.), ("f7", 1.)] {
+            cx.simulate_keystrokes(window.into(), keys);
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.settings_view.test_clock.speed(), rate)
+                })
+                .unwrap();
+        }
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(&mut context, |shell, window, cx| {
+                shell.settings_view.focus("speed").focus(window, cx);
+                shell.settings_view.reveal_focus(window);
+            })
+            .unwrap();
+        context.simulate_keystrokes("home right");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert_eq!(shell.settings_view.test_clock.speed(), 0.03)
+            })
+            .unwrap();
+        context.simulate_keystrokes("end tab enter");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert_eq!(shell.settings_view.test_clock.speed(), 2.);
+                assert_eq!(shell.studio.document(), &original);
+                assert!(shell.studio.history_label(Direction::Undo).is_none());
+            })
+            .unwrap();
+        let track = window
+            .update(&mut context, |shell, _, _| {
+                shell.settings_view.speed_bounds.get()
+            })
+            .unwrap();
+        let at = |ratio| point(track.left() + track.size.width * ratio, track.center().y);
+        context.simulate_mouse_down(at(0.25), MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_move(at(0.70), MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_up(at(0.75), MouseButton::Left, Modifiers::none());
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!((shell.settings_view.test_clock.speed() - 3.005).abs() < 0.001);
+                assert!(!shell.settings_view.speed_drag);
             })
             .unwrap();
     }

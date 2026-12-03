@@ -5,7 +5,7 @@
 //! timestamps are resolved and read once, after the last traced frame.
 use flame_core::{
     context::{MAX_FRAMES, SECTIONS, TIMESTAMP_STRIDE},
-    sim::{Core, MAX_SUBSTEPS, SIMULATION_DT},
+    sim::{Core, SIMULATION_DT},
 };
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::SystemTime};
@@ -16,45 +16,6 @@ pub fn epoch_ms() -> f64 {
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| d.as_secs_f64() * 1000.)
         .unwrap_or(0.)
-}
-
-/// Mirror of `Core::advance` (itself the FlameCore.ts clock): fixed 1/60 s
-/// steps, at most two per frame, intervals clamped to 0.1 s, debt above
-/// 0.25 s abandoned. Kept here so that each step can carry trace timestamps.
-#[derive(Default, Clone, Copy)]
-pub struct Clock {
-    accumulator: f64,
-    dropped: f64,
-}
-impl Clock {
-    pub fn advance(&mut self, seconds: f64) -> u32 {
-        if !seconds.is_finite() || seconds < 0. {
-            return 0;
-        }
-        if seconds > 0.25 {
-            self.dropped += seconds + self.accumulator;
-            self.accumulator = 0.;
-            return 0;
-        }
-        let used = seconds.min(0.1);
-        self.dropped += seconds - used;
-        self.accumulator += used;
-        let mut steps = 0;
-        while self.accumulator >= SIMULATION_DT && steps < MAX_SUBSTEPS {
-            self.accumulator -= SIMULATION_DT;
-            steps += 1;
-        }
-        if self.accumulator >= SIMULATION_DT {
-            let kept = self.accumulator % SIMULATION_DT;
-            self.dropped += self.accumulator - kept;
-            self.accumulator = kept;
-        }
-        steps
-    }
-    /// Wall seconds the clock discarded (clamps, abandoned debt, excess substeps).
-    pub fn dropped(&self) -> f64 {
-        self.dropped
-    }
 }
 
 fn process_cpu_ms() -> f64 {

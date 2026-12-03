@@ -594,7 +594,13 @@ impl Drop for NativeViewport {
 #[cfg(test)]
 mod tests {
     use super::{DocumentRecipe, FORMAT, ManualTools, benchmark_grid};
-    use flame_core::{context, grid::Tier, recipe, session::Command, sim::Core};
+    use flame_core::{
+        context,
+        grid::Tier,
+        recipe,
+        session::{Command, StudioView},
+        sim::Core,
+    };
     use serde_json::json;
 
     #[test]

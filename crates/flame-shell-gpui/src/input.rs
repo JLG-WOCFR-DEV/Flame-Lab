@@ -7,7 +7,7 @@ use flame_core::{
         Camera,
         camera::{V3, dot, normalize, sub},
     },
-    session::{Command, CorridorSession},
+    session::{Command, CorridorSession, StudioView},
     sim::{Core, SIMULATION_DT},
 };
 use serde_json::{Value, json};

@@ -2,6 +2,7 @@
 use flame_core::{
     document::{SceneDocument, parse},
     recipe,
+    session::StudioView,
 };
 use serde_json::{Value, json};
 

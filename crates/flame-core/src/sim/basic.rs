@@ -478,63 +478,6 @@ impl Core {
         Ok(())
     }
 
-    pub fn studio_camera(&self) -> Option<&Camera> {
-        self.basic
-            .as_ref()
-            .map(|basic| &basic.camera)
-            .or_else(|| self.volumetric().map(|volume| volume.render.camera()))
-    }
-
-    pub fn studio_bed(&self) -> Option<&Brush> {
-        self.basic
-            .as_ref()
-            .map(|basic| &basic.recipe)
-            .or_else(|| self.volumetric().map(|volume| &volume.recipe))?
-            .brushes
-            .first()
-            .filter(|brush| brush.id == "nappe")
-    }
-
-    pub fn studio_brush_room(&self) -> usize {
-        let authored = self
-            .basic
-            .as_ref()
-            .map(|basic| basic.state.recipe_brushes().len())
-            .or_else(|| self.volumetric().map(|volume| volume.recipe.brushes.len()))
-            .unwrap_or(0);
-        crate::cpu::brushes::MAX_BRUSHES.saturating_sub(authored + self.show_brushes.len())
-    }
-
-    pub fn studio_paddle_hit(&self, ray: [f64; 3]) -> Option<[f64; 3]> {
-        self.volumetric()?
-            .paddle
-            .as_ref()?
-            .pose
-            .ray_hit(self.studio_camera()?.pose.position, ray)
-    }
-
-    pub fn studio_paddle_pose(&self) -> Option<([f64; 3], f64)> {
-        Some(self.volumetric()?.paddle.as_ref()?.pose.studio_pose())
-    }
-
-    pub fn bound_studio_paddle(&self, center: [f64; 3], angle: f64) -> Option<([f64; 3], f64)> {
-        Some(
-            self.volumetric()?
-                .paddle
-                .as_ref()?
-                .pose
-                .target(center, angle)
-                .ok()?
-                .studio_pose(),
-        )
-    }
-
-    pub fn studio_paddle_at(&self, center: [f64; 3], angle: f64) -> bool {
-        self.volumetric()
-            .and_then(|volume| volume.paddle.as_ref())
-            .is_some_and(|paddle| paddle.pose.at_target(center, angle))
-    }
-
     pub(crate) fn set_studio_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
         self.set_tool_brushes(tools)?;
         if let Some(volume) = &mut self.volume
@@ -650,19 +593,6 @@ impl Core {
             }
             None => self.deref().settings(),
         }
-    }
-
-    pub fn effective_studio_wind(&self) -> Option<[f64; 3]> {
-        self.basic
-            .as_ref()
-            .map(|basic| basic.recipe.wind_at(basic.state.time()))
-            .or_else(|| {
-                self.volumetric().map(|volume| {
-                    volume
-                        .recipe
-                        .wind_at(f64::from(volume.step_count) * SIMULATION_DT)
-                })
-            })
     }
 
     pub(crate) fn set_studio_wind(
@@ -1110,6 +1040,78 @@ impl Basic {
             let time = self.state.time();
             self.state.coal_heat = std::array::from_fn(|i| self.wet.heat_at(i, time));
         }
+    }
+}
+
+impl crate::session::StudioView for Core {
+    fn studio_camera(&self) -> Option<&Camera> {
+        self.basic
+            .as_ref()
+            .map(|basic| &basic.camera)
+            .or_else(|| self.volumetric().map(|volume| volume.render.camera()))
+    }
+
+    fn studio_bed(&self) -> Option<&Brush> {
+        self.basic
+            .as_ref()
+            .map(|basic| &basic.recipe)
+            .or_else(|| self.volumetric().map(|volume| &volume.recipe))?
+            .brushes
+            .first()
+            .filter(|brush| brush.id == "nappe")
+    }
+
+    fn studio_brush_room(&self) -> usize {
+        let authored = self
+            .basic
+            .as_ref()
+            .map(|basic| basic.state.recipe_brushes().len())
+            .or_else(|| self.volumetric().map(|volume| volume.recipe.brushes.len()))
+            .unwrap_or(0);
+        crate::cpu::brushes::MAX_BRUSHES.saturating_sub(authored + self.show_brushes.len())
+    }
+
+    fn studio_paddle_hit(&self, ray: [f64; 3]) -> Option<[f64; 3]> {
+        self.volumetric()?
+            .paddle
+            .as_ref()?
+            .pose
+            .ray_hit(self.studio_camera()?.pose.position, ray)
+    }
+
+    fn studio_paddle_pose(&self) -> Option<([f64; 3], f64)> {
+        Some(self.volumetric()?.paddle.as_ref()?.pose.studio_pose())
+    }
+
+    fn bound_studio_paddle(&self, center: [f64; 3], angle: f64) -> Option<([f64; 3], f64)> {
+        Some(
+            self.volumetric()?
+                .paddle
+                .as_ref()?
+                .pose
+                .target(center, angle)
+                .ok()?
+                .studio_pose(),
+        )
+    }
+
+    fn studio_paddle_at(&self, center: [f64; 3], angle: f64) -> bool {
+        self.volumetric()
+            .and_then(|volume| volume.paddle.as_ref())
+            .is_some_and(|paddle| paddle.pose.at_target(center, angle))
+    }
+
+    fn effective_studio_wind(&self) -> Option<[f64; 3]> {
+        self.basic
+            .as_ref()
+            .map(|basic| basic.recipe.wind_at(basic.state.time()))
+            .or_else(|| {
+                self.volumetric().map(|volume| {
+                    volume
+                        .recipe
+                        .wind_at(f64::from(volume.step_count) * SIMULATION_DT)
+                })
+            })
     }
 }
 

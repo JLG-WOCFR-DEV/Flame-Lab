@@ -1022,3 +1022,30 @@ fn bascule_basique_memoire() {
         assert_eq!(live(), initial, "{recipe}: ressources après double dispose");
     }
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bascule_basique_rejoue_les_maillages() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+    core.resize(256, 192).unwrap();
+    let _ = core.set_render_profile("balanced").unwrap();
+    let frame = |core: &mut Core| {
+        core.reset();
+        core.frame(None, true, true, None);
+        fnv1a64(&image(core))
+    };
+    let default = frame(&mut core);
+    let mut floor = flame_core::scene::reference().floor;
+    floor.material.color = [0.05, 0.7, 0.1];
+    core.set_props(&[floor]).unwrap();
+    let custom = frame(&mut core);
+    assert_ne!(
+        default, custom,
+        "Le décor de recette doit échouer comme contre-témoin"
+    );
+    let _ = core.set_render_profile("basic").unwrap();
+    let _ = core.set_render_profile("balanced").unwrap();
+    assert_eq!(frame(&mut core), custom);
+}

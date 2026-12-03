@@ -44,6 +44,7 @@ pub struct Core {
     format: wgpu::TextureFormat,
     volume: Option<Box<VolumetricCore>>,
     basic: Option<Basic>,
+    custom_props: Option<Vec<PropMesh>>,
 }
 
 impl Deref for Core {
@@ -67,6 +68,7 @@ impl Core {
             format: volume.output_format,
             volume: Some(Box::new(volume)),
             basic: None,
+            custom_props: None,
         }
     }
 
@@ -138,6 +140,9 @@ impl Core {
             next.set_tool_brushes(&basic.tools)?;
             next.submit_mode = basic.submit_mode;
             let application = next.set_render_profile(id)?;
+            if let Some(props) = &self.custom_props {
+                next.set_props(props)?;
+            }
             next.reset();
             self.volume = Some(Box::new(next));
             self.basic = None;
@@ -273,6 +278,7 @@ impl Core {
     pub fn dispose(&mut self) {
         self.volume = None;
         self.basic = None;
+        self.custom_props = None;
     }
 
     pub fn dispatches_per_step(&self) -> usize {
@@ -294,10 +300,11 @@ impl Core {
     }
 
     pub fn set_props(&mut self, props: &[PropMesh]) -> Result<(), String> {
-        match &mut self.basic {
-            Some(_) => Ok(()),
-            None => self.volume_mut()?.set_props(props),
+        if self.basic.is_none() {
+            self.volume_mut()?.set_props(props)?;
+            self.custom_props = Some(props.to_vec());
         }
+        Ok(())
     }
 
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
@@ -311,7 +318,9 @@ impl Core {
 
     pub fn reconfigure(&mut self, id: &str, tier: Tier) -> Result<(), String> {
         let Some(basic) = &mut self.basic else {
-            return self.volume_mut()?.reconfigure(id, tier);
+            self.volume_mut()?.reconfigure(id, tier)?;
+            self.custom_props = None;
+            return Ok(());
         };
         let mut recipe = recipe::native(id)?;
         if basic.recipe.native.is_some() {
@@ -342,6 +351,7 @@ impl Core {
         basic.approx_tools.clear();
         basic.render_overrides.clear();
         basic.accumulator = 0.;
+        self.custom_props = None;
         Ok(())
     }
 

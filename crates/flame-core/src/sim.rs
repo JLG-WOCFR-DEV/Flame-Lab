@@ -351,7 +351,7 @@ impl VolumetricCore {
     #[cfg(not(target_arch = "wasm32"))]
     /// Hold the watering can at a world-space point. Passing None releases it.
     pub fn water_at(&mut self, point: Option<[f64; 3]>) -> Result<(), String> {
-        let Some(water) = self.brasier_tools(point)? else {
+        let Some(water) = self.native_watering(point)? else {
             return Ok(());
         };
         let can = &mut water.can;
@@ -395,7 +395,7 @@ impl VolumetricCore {
         if !forward.iter().all(|v| (*v as f32).is_finite()) {
             return Err("Direction non finie".into());
         }
-        let Some(water) = self.brasier_tools(point)? else {
+        let Some(water) = self.native_watering(point)? else {
             return Ok(());
         };
         water.bellows.held = point.is_some();

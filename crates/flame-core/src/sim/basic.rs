@@ -520,9 +520,8 @@ impl Core {
         self.set_tool_brushes(tools)?;
         if let Some(volume) = &mut self.volume
             && volume.recipe_id() == "brasier"
-            && (volume.watering.is_some() || tools.iter().any(|brush| brush.id == "outil-eau"))
         {
-            volume.enable_studio_watering()?;
+            volume.update_studio_watering(tools)?;
         }
         Ok(())
     }

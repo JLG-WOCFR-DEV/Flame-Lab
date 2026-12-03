@@ -183,9 +183,24 @@ pub fn get(id: &str) -> Result<Recipe, String> {
         .find(|p| p.id == id)
         .ok_or_else(|| format!("Recette inconnue : {id}"))
 }
+#[cfg(not(target_arch = "wasm32"))]
+pub use crate::scene::catalogue::RecipeEntry;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn native_catalogue() -> &'static [RecipeEntry] {
+    &crate::scene::catalogue::catalogue().recipes
+}
+
 /// Opt-in to C75/C76. Shared and wasm callers of get() retain their frozen projection.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn native(id: &str) -> Result<Recipe, String> {
+    if let Some(reason) = native_catalogue()
+        .iter()
+        .find(|entry| entry.id == id)
+        .and_then(|entry| entry.unavailable.as_deref())
+    {
+        return Err(format!("Recette {id} non disponible en natif. {reason}"));
+    }
     if id == "cabane" {
         let recipe: Recipe = serde_json::from_str(include_str!("../assets/native-cabin.json"))
             .map_err(|error| error.to_string())?;

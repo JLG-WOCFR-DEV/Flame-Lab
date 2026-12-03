@@ -1,0 +1,77 @@
+// Export the studio catalogue independently of the frozen solver projection.
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { PRESETS } from '../../src/core/presets.ts';
+import { STUDIO_SCENES } from '../../src/app/scenes/catalogue.ts';
+import { assembleDecor } from '../../src/app/scenes/decor.ts';
+import { createGridSpec, GRID_TIERS } from '../../src/core/sim/gridSpec.ts';
+import { voxelizeObstacles } from '../../src/core/obstacles/voxelize.ts';
+import { DEFAULT_RENDER, frozenRenderParams } from '../../src/core/render/flameShading.ts';
+import { DEFAULT_FLOW } from '../../src/core/sim/FlameSolver.ts';
+import { DEFAULT_COMBUSTION, frozenCombustionParams } from '../../src/core/sim/combustion.ts';
+import { withoutFuelProfile } from '../../src/core/sim/emitters.ts';
+import { meshSnapshot } from './scene-export.mjs';
+
+const unavailable = {
+  festival: 'La partition et les effets du spectacle restent à porter.',
+  couloir: 'La vue subjective et la lance portée restent à porter.',
+  arene: 'La session de jeu et les sorts restent à porter.',
+};
+const recipes = PRESETS.map(p => {
+  const { id, label, worldHeight, boundary, camera } = p;
+  const render = { ...DEFAULT_RENDER, ...p.render };
+  const expected = unavailable[id] ? null : {
+    id, worldHeight, aspect: p.aspect ?? [1, 2, 1], boundary, camera,
+    combustion: id === 'cabane' ? { ...DEFAULT_COMBUSTION, ...p.combustion }
+      : frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...p.combustion }),
+    flow: { ...DEFAULT_FLOW, ...p.flow },
+    render: {
+      ...frozenRenderParams(render),
+      ...Object.fromEntries(['fireGlow', 'fireGlowRadius', 'edgeFade', 'edgeFadeCells', 'sharpen'].map(k => [k, render[k]])),
+    },
+    brushes: p.brushes.map(withoutFuelProfile),
+    solids: p.solids.map(({ shape, a, b, radius }) => ({ shape, a, b, radius })),
+  };
+  return { id, label, unavailable: unavailable[id] ?? null, expected };
+});
+const decors = [];
+// The embedded glTF buffers use Three's fetch path, which emits ProgressEvent.
+globalThis.ProgressEvent ??= class extends Event {
+  constructor(type, data) {
+    super(type);
+    Object.assign(this, data);
+  }
+};
+for (const scene of STUDIO_SCENES) {
+  const { scene: model } = await new GLTFLoader().parseAsync(
+    await readFile(new URL('../../public' + scene.asset, import.meta.url), 'utf8'), '',
+  );
+  const { meshes } = assembleDecor(model, scene);
+  const props = meshes.map(meshSnapshot);
+  const obstacles = props.map(({ world, indices }, i) => {
+    const positions = meshes[i].geometry.getAttribute('position');
+    return {
+      matrixWorld: world.flat(),
+      triangles: Float64Array.from(indices.flatMap(v => [positions.getX(v), positions.getY(v), positions.getZ(v)])),
+    };
+  });
+  const preset = PRESETS.find(p => p.id === scene.preset);
+  const masks = GRID_TIERS.map(tier => {
+    const grid = createGridSpec(tier, preset.worldHeight, preset.aspect);
+    const mask = voxelizeObstacles({ grid, floorCenter: [0, 0, 0], meshes: obstacles });
+    const runs = [];
+    for (let i = 0; i < mask.length;) {
+      if (!mask[i]) { i++; continue; }
+      const start = i;
+      while (mask[i]) i++;
+      runs.push([start, i]);
+    }
+    return { tier, dims: grid.dims, runs };
+  });
+  decors.push({ ...scene, props: props.filter((_, i) => meshes[i].visible), masks });
+}
+const file = new URL('../../crates/flame-core/assets/native-recipes.json', import.meta.url);
+const bytes = JSON.stringify({ recipes, decors }) + '\n';
+if (process.argv.includes('--check')) assert.equal(await readFile(file, 'utf8') === bytes, true, 'Catalogue natif TS périmé');
+else await writeFile(file, bytes);

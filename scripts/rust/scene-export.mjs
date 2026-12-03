@@ -64,5 +64,5 @@ if (process.argv.includes('--cabin')) {
   });
   writeFileSync(new URL('crates/flame-core/assets/native-cabin-scene.json', root), JSON.stringify({ ...scene, draws }) + '\n');
 } else if(process.argv.includes('--check')) {if(readFileSync(output,'utf8')!==encoded)throw Error('C42 reference drift; npm run rust:scene:export');}
-else writeFileSync(output,encoded);
+else if (import.meta.main) writeFileSync(output,encoded);
 console.log(`C42: ${recipes.length} recipes, ${lightCases.length} CPU light probes, DFG ${dfg.length} half words, Three r${THREE.REVISION}`);

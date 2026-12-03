@@ -112,3 +112,8 @@ impl SceneCamera {
 
 mod integration;
 pub use integration::CoreScene;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod catalogue;
+#[cfg(not(target_arch = "wasm32"))]
+pub use catalogue::{StudioDecor, studio_decors};

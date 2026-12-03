@@ -217,7 +217,7 @@ impl Shell {
     }
     #[cfg(target_os = "macos")]
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.cancel_slider(cx);
+        self.cancel_settings_drag(cx);
         self.settle_camera();
         let ticket = self.imports.begin();
         let picker = cx.prompt_for_paths(PathPromptOptions {
@@ -265,7 +265,7 @@ impl Shell {
     }
     #[cfg(target_os = "macos")]
     fn save(&mut self, save_as: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.cancel_slider(cx);
+        self.cancel_settings_drag(cx);
         let ticket = self.imports.begin();
         if !save_as && let Some(path) = self.studio.path().cloned() {
             self.message = self.save_to(path).err();
@@ -343,8 +343,7 @@ impl Shell {
     ) {
         self.settle_camera();
         if group.is_none() {
-            self.cancel_slider(cx);
-            self.settings_view.wind_drag = None;
+            self.cancel_settings_drag(cx);
         }
         if matches!(
             edit,
@@ -484,8 +483,14 @@ impl Shell {
         }
         #[cfg(target_os = "macos")]
         if !modifiers.modified() && !modifiers.shift {
-            if key == "escape" && self.last_pointer.is_some() {
+            if key == "escape"
+                && (self.last_pointer.is_some()
+                    || self.settings_view.drag.is_some()
+                    || self.settings_view.wind_drag.is_some())
+            {
+                self.cancel_settings_drag(cx);
                 self.release_scene(true);
+                self.settle_camera();
                 self.input(cx);
                 window.prevent_default();
                 cx.stop_propagation();
@@ -530,8 +535,7 @@ impl Shell {
                 {
                     self.release_scene(true);
                     self.studio.gestures.seal();
-                    self.cancel_slider(cx);
-                    self.settings_view.wind_drag = None;
+                    self.cancel_settings_drag(cx);
                     self.settings_view.reveal_focus(window);
                 }
             }
@@ -685,11 +689,11 @@ impl Render for Shell {
         #[cfg(target_os = "macos")]
         {
             let drag = cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                this.move_slider(event, window, cx);
+                this.move_settings_drag(event, cx);
                 this.move_scene(event, window, cx);
             });
             let release = cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                this.release_slider(event, window, cx);
+                this.release_settings_drag(event, window, cx);
                 if this.last_pointer.is_some() {
                     this.release_scene(false);
                     this.settle_camera();

@@ -340,19 +340,32 @@ use crate::{Shell, controls::Action, session::Edit};
 use gpui::{prelude::*, *};
 use std::time::Instant;
 
+pub(crate) struct WindDrag {
+    start: Pixels,
+    elevation: f64,
+    preview: Option<WindPreview>,
+}
+
+struct WindPreview {
+    change: Change,
+    document: SceneDocument,
+    wind: Wind,
+}
+
 impl Shell {
-    pub(crate) fn aim_wind(
-        &mut self,
-        position: Point<Pixels>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((group, start, elevation)) = self.settings_view.wind_drag else {
-            return;
-        };
+    pub(crate) fn displayed_wind(&self) -> Wind {
+        self.settings_view
+            .wind_drag
+            .as_ref()
+            .and_then(|drag| drag.preview.as_ref())
+            .map_or_else(|| self.studio.wind(), |preview| preview.wind)
+    }
+
+    pub(crate) fn aim_wind(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let drag = self.settings_view.wind_drag.as_ref().expect("cadran saisi");
         let bounds = self.settings_view.wind_bounds.get();
         let parameter = self.settings_view.wind_parameter;
-        let wind = self.studio.wind();
+        let wind = self.displayed_wind();
         let (min, max, step) = wind.bounds(parameter);
         let x = f64::from(position.x - bounds.center().x);
         let y = f64::from(position.y - bounds.center().y);
@@ -377,7 +390,7 @@ impl Shell {
             },
             Parameter::Elevation => Change::Value(
                 parameter,
-                (elevation + f64::from(start - position.y)).round(),
+                (drag.elevation + f64::from(drag.start - position.y)).round(),
             ),
             Parameter::Spread if radius > 6. => {
                 let bearing = wind.gust_bearing();
@@ -388,15 +401,79 @@ impl Shell {
                         .round(),
                 )
             }
-            Parameter::Spread => return,
+            Parameter::Spread => return true,
             _ => Change::Value(parameter, min + scalar(reach * (max - min))),
         };
-        self.edit(Edit::Wind(change), Some(group), window, cx);
+        let committed = self.studio.document();
+        let before = drag
+            .preview
+            .as_ref()
+            .map_or(committed, |preview| &preview.document)
+            .clone();
+        self.message =
+            match self
+                .studio
+                .wind()
+                .change(change, committed)
+                .and_then(|(document, wind)| {
+                    self.apply_settings_preview(&before, &document)?;
+                    Ok(WindPreview {
+                        change,
+                        document,
+                        wind,
+                    })
+                }) {
+                Ok(preview) => {
+                    self.settings_view
+                        .wind_drag
+                        .as_mut()
+                        .expect("cadran saisi")
+                        .preview = Some(preview);
+                    None
+                }
+                Err(error) => Some(error),
+            };
+        self.input(cx);
+        self.message.is_none()
+    }
+
+    pub(crate) fn cancel_wind(&mut self, cx: &mut Context<Self>) {
+        if let Some(preview) = self
+            .settings_view
+            .wind_drag
+            .take()
+            .and_then(|drag| drag.preview)
+        {
+            self.restore_settings_preview(&preview.document, cx);
+        }
+    }
+
+    pub(crate) fn release_wind(
+        &mut self,
+        position: Point<Pixels>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.aim_wind(position, cx) {
+            if let Some(preview) = self
+                .settings_view
+                .wind_drag
+                .take()
+                .and_then(|drag| drag.preview)
+            {
+                self.edit(Edit::Wind(preview.change), None, window, cx);
+                if self.message.is_some() {
+                    self.restore_settings_preview(&preview.document, cx);
+                }
+            }
+        } else {
+            self.cancel_wind(cx);
+        }
     }
 
     pub(crate) fn wind_dial(&self, cx: &Context<Self>) -> impl IntoElement {
         let parameter = self.settings_view.wind_parameter;
-        let wind = self.studio.wind();
+        let wind = self.displayed_wind();
         let value = wind.value(parameter);
         let (min, max, step) = wind.bounds(parameter);
         let bounds = self.settings_view.wind_bounds.clone();
@@ -486,13 +563,15 @@ impl Shell {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     focus.focus(window, cx);
-                    let group = this.studio.gestures.start();
-                    this.settings_view.wind_drag = Some((
-                        group,
-                        event.position.y,
-                        this.studio.wind().value(Parameter::Elevation),
-                    ));
-                    this.aim_wind(event.position, window, cx);
+                    this.cancel_settings_drag(cx);
+                    this.studio.gestures.seal();
+                    this.settle_camera();
+                    this.settings_view.wind_drag = Some(WindDrag {
+                        start: event.position.y,
+                        elevation: this.studio.wind().value(Parameter::Elevation),
+                        preview: None,
+                    });
+                    this.aim_wind(event.position, cx);
                     cx.stop_propagation();
                 }),
             )
@@ -535,7 +614,7 @@ impl Shell {
                     "end" => (parameter, max),
                     _ => return,
                 };
-                this.settings_view.wind_drag = None;
+                this.cancel_settings_drag(cx);
                 let group = this.studio.gestures.key(
                     parameter.id(),
                     &key.key,
@@ -597,7 +676,7 @@ impl Shell {
     }
 
     pub(crate) fn wind_value(&self, parameter: Parameter, cx: &Context<Self>) -> impl IntoElement {
-        let value = self.studio.wind().value(parameter);
+        let value = self.displayed_wind().value(parameter);
         let (_, _, step, _) = parameter.limits();
         let active = self.settings_view.wind_parameter == parameter;
         let id = parameter.id();

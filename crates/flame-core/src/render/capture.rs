@@ -250,3 +250,57 @@ impl SheetCapture {
         Ok(self.output.copy_to_buffer(&v.device, &v.queue, 16))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{grid::Tier, recipe};
+    use serde_json::json;
+
+    #[test]
+    fn square_pose_matches_c79_for_oblique_and_vertical_views() {
+        let recipe = recipe::native("bois").unwrap();
+        let grid = recipe.grid(Tier::M);
+        for position in [[1.78, 0.92, 2.25], [0., 4., 0.], [0., -1., 0.]] {
+            let pose = CameraPose {
+                position,
+                target: [0., 0.66, 0.],
+                fov: 40.,
+            };
+            let mut view = Camera::new(pose.clone(), grid.world_size[1], [333, 207]).unwrap();
+            view.framing_offset = 0.15;
+            let unfitted = square_camera(&view, &grid, false);
+            assert_eq!(unfitted.pose, pose);
+            assert_eq!((unfitted.aspect, unfitted.framing_offset), (1., 0.));
+            let origin = grid.origin();
+            let maximum: V3 = std::array::from_fn(|i| origin[i] + grid.world_size[i]);
+            let input = json!([{
+                "position":position, "forward":normalize(sub(pose.target,position)),
+                "fov":pose.fov, "near":view.near,"far":view.far
+            },origin,maximum]);
+            let oracle = std::process::Command::new("node")
+                .current_dir(concat!(env!("CARGO_MANIFEST_DIR"),"/../.."))
+                .args(["--experimental-strip-types","--input-type=module","-e",
+                    "import {fitBoxView} from './src/core/persistence/sheetFraming.ts'; console.log(JSON.stringify(fitBoxView(...JSON.parse(process.argv[1]))));",
+                    &input.to_string()]).output().unwrap();
+            assert!(
+                oracle.status.success(),
+                "{}",
+                String::from_utf8_lossy(&oracle.stderr)
+            );
+            let reference: serde_json::Value = serde_json::from_slice(&oracle.stdout).unwrap();
+            let fitted = square_camera(&view, &grid, true);
+            let close = |actual: f64, expected: &serde_json::Value| {
+                assert!((actual - expected.as_f64().unwrap()).abs() < 1e-12)
+            };
+            for (i, p) in fitted.pose.position.iter().enumerate() {
+                close(*p, &reference["position"][i]);
+            }
+            close(fitted.near, &reference["near"]);
+            close(fitted.far, &reference["far"]);
+            assert_eq!((fitted.aspect, fitted.framing_offset), (1., 0.));
+            assert_eq!(view.pose, pose);
+            assert_eq!(view.framing_offset, 0.15);
+        }
+    }
+}

@@ -194,7 +194,6 @@ fn c146_exports_restore_scene_and_decode() {
         core.step();
     }
     core.frame(None, false, false, None);
-    assert_eq!(progress.reads.load(Ordering::Acquire), 0);
     let snapshot = |core: &Core| {
         (
             core.simulation_step(),
@@ -379,6 +378,64 @@ fn c146_exports_restore_scene_and_decode() {
 }
 
 #[test]
+#[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+fn presented_frames_issue_no_gpu_readback_requests() {
+    let _lock = context::campaign_lock().unwrap();
+    let (device, queue) = metal();
+    let recipe = recipe::native("bois").unwrap();
+    let grid = recipe.grid(Tier::S);
+    let mut core = Core::with_native_grid(device, queue, FORMAT, recipe, grid).unwrap();
+    core.resize(80, 60).unwrap();
+    let target = core
+        .device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("Présentation hors fenêtre"),
+            size: wgpu::Extent3d {
+                width: 80,
+                height: 60,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&Default::default());
+    for profile in ["balanced", "basic"] {
+        let _ = core.set_render_profile(profile).unwrap();
+        core.resize(80, 60).unwrap();
+        let before = context::gpu_readback_requests();
+        let mut presentation_requests = 0;
+        for _ in 0..8 {
+            core.step();
+            let after_step = context::gpu_readback_requests();
+            core.frame(None, false, false, Some(&target));
+            presentation_requests += context::gpu_readback_requests() - after_step;
+        }
+        assert_eq!(
+            presentation_requests, 0,
+            "lectures GPU pendant 8 présentations du profil {profile}"
+        );
+        assert_eq!(
+            context::gpu_readback_requests() - before,
+            0,
+            "lectures GPU pendant 8 pas et présentations du profil {profile}"
+        );
+
+        let (_, copy) = export_photo(&core).unwrap();
+        Progress::default().read(&core.device, copy).unwrap();
+        assert_eq!(
+            context::gpu_readback_requests() - before,
+            2,
+            "copie et map de la photo"
+        );
+        eprintln!("{profile} : 0 demande sur 8 frames, puis 2 demandes pour la photo");
+    }
+}
+
+#[test]
 fn presentation_has_no_image_readback() {
     let between = |source: &'static str, from: &str, to: &str| {
         source.split_once(from).unwrap().1.split_once(to).unwrap().0
@@ -410,6 +467,7 @@ fn presentation_has_no_image_readback() {
             "copy_to_buffer(",
             "copy_texture_to_buffer(",
             "map_async(",
+            "map_gpu_readback(",
             "export_photo(",
             "export_clip_frame(",
             ".poll(",

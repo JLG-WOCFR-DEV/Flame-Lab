@@ -82,7 +82,7 @@ impl Field {
             },
             size,
         );
-        queue.submit([encoder.finish()]);
+        crate::context::submit_gpu_readback!(queue, encoder);
         Readback {
             buffer,
             row,

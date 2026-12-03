@@ -107,7 +107,7 @@ impl Progress {
         self.check()?;
         self.reads.fetch_add(1, Ordering::Relaxed);
         let (send, recv) = std::sync::mpsc::channel();
-        buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+        flame_core::context::map_gpu_readback(buffer.slice(..), move |r| {
             let _ = send.send(r);
         });
         loop {

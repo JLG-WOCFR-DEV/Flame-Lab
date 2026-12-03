@@ -1270,7 +1270,7 @@ pub(crate) fn copy_output(
         },
         size,
     );
-    queue.submit([encoder.finish()]);
+    crate::context::submit_gpu_readback!(queue, encoder);
     buffer
 }
 /// Rust façade delegates live here so sim.rs retains only render lifecycle calls.

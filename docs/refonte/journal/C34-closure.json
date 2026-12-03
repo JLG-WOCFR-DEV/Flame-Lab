@@ -123,6 +123,7 @@
     "crates/flame-core/src/sim.rs",
     "crates/flame-core/src/sim/basic.rs",
     "crates/flame-core/src/sim/paddle_probe.rs",
+    "crates/flame-core/src/sim/studio.rs",
     "crates/flame-core/src/sim/water_metal.rs",
     "crates/flame-core/src/water.rs",
     "crates/flame-core/src/water_steam.rs",

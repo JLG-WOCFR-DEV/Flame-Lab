@@ -153,6 +153,24 @@ mod corridor {
             true
         }
 
+        /// Sample the carried tool at the studio camera without changing its pose.
+        pub fn sample_tool(
+            &mut self,
+            pose: &CameraPose,
+            dt: f64,
+            trigger: bool,
+            pilot: bool,
+        ) -> Result<Vec<Brush>, String> {
+            pose.validate()?;
+            self.eye = pose.position;
+            let [x, y, z] = sub(pose.target, pose.position);
+            let [_, Command::Brushes { brushes }] =
+                self.tick(dt, z.atan2(x), y.atan2(x.hypot(z)), [0.; 2], trigger, pilot)?
+            else {
+                unreachable!("commandes Couloir")
+            };
+            Ok(brushes)
+        }
         /// The caller supplies absolute view angles and a world-space walking direction.
         pub fn tick(
             &mut self,
@@ -292,6 +310,18 @@ use crate::{grid::Tier, recipe, sim::Core};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// CPU data for studio controls and scene picking, available on both native profiles.
+pub trait StudioView {
+    fn studio_camera(&self) -> Option<&crate::render::Camera>;
+    fn studio_bed(&self) -> Option<&recipe::Brush>;
+    fn studio_brush_room(&self) -> usize;
+    fn studio_paddle_hit(&self, ray: [f64; 3]) -> Option<[f64; 3]>;
+    fn studio_paddle_pose(&self) -> Option<([f64; 3], f64)>;
+    fn bound_studio_paddle(&self, center: [f64; 3], angle: f64) -> Option<([f64; 3], f64)>;
+    fn studio_paddle_at(&self, center: [f64; 3], angle: f64) -> bool;
+    fn effective_studio_wind(&self) -> Option<[f64; 3]>;
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Command {
@@ -325,6 +355,27 @@ pub enum Command {
         id: String,
         tier: Tier,
     },
+    #[cfg(not(target_arch = "wasm32"))]
+    StudioBrushes {
+        brushes: Vec<recipe::Brush>,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Wind {
+        document: Value,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    PlacePaddle {
+        bar: bool,
+        center: [f64; 3],
+        angle: f64,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    MovePaddle {
+        center: [f64; 3],
+        angle: f64,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    RemovePaddle,
     /// A recipe slot may carry the full authored scene rather than defaults.
     #[cfg(not(target_arch = "wasm32"))]
     RecipeDocument {
@@ -467,6 +518,22 @@ impl Core {
                     recipe::native(id)?;
                     self.reconfigure(id, *tier)?;
                 }
+                Command::StudioBrushes { brushes } => self.set_studio_brushes(brushes)?,
+                Command::Wind { document } => {
+                    let document = crate::document::parse(&document.to_string())
+                        .map_err(|error| error.to_string())?;
+                    self.set_studio_wind(&document)?;
+                }
+                Command::PlacePaddle { bar, center, angle } => {
+                    let shape = if *bar {
+                        crate::bar::PaddleShape::Bar
+                    } else {
+                        crate::bar::PaddleShape::Paddle
+                    };
+                    self.place_paddle(shape, *center, *angle)?;
+                }
+                Command::MovePaddle { center, angle } => self.move_paddle(*center, *angle)?,
+                Command::RemovePaddle => self.remove_paddle()?,
                 Command::Profile { id } => {
                     let _ = self.set_render_profile_with_grid(id, false)?;
                 }

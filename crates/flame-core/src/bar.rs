@@ -112,6 +112,15 @@ use crate::{
     sim::VolumetricCore as Core,
 };
 
+pub fn default_studio_center(tier: crate::grid::Tier) -> Result<[f64; 3], String> {
+    let grid = crate::recipe::get("brasier")?.grid(tier);
+    let [w, h, d] = grid.world_size;
+    let scale = (w / 1.65).min(h / 2.4).min(d / 1.25);
+    let half_x = 0.32 * scale;
+    let half_y = (0.045 * scale).max(grid.cell_size);
+    Ok([(w / 2. - half_x.hypot(half_y)) * 0.58, h * 0.32, 0.])
+}
+
 #[derive(Clone, Copy)]
 pub enum PaddleShape {
     Paddle,
@@ -200,7 +209,7 @@ impl Pose {
         }
         .target(center, angle)
     }
-    fn target(mut self, center: [f64; 3], angle: f64) -> Result<Self, String> {
+    pub(crate) fn target(mut self, center: [f64; 3], angle: f64) -> Result<Self, String> {
         if !angle.is_finite() || !center.iter().all(|v| v.is_finite()) {
             return Err("Pose non finie".into());
         }
@@ -208,6 +217,43 @@ impl Pose {
         self.angle = angle.clamp(-std::f64::consts::FRAC_PI_3, std::f64::consts::FRAC_PI_3);
         Ok(self)
     }
+    pub(crate) fn studio_pose(self) -> ([f64; 3], f64) {
+        (self.center, self.angle)
+    }
+
+    pub(crate) fn at_target(self, center: [f64; 3], angle: f64) -> bool {
+        self.target(center, angle).is_ok_and(|target| {
+            (0..3).all(|axis| (self.center[axis] - target.center[axis]).abs() < 1e-10)
+                && (self.angle - target.angle).abs() < 1e-10
+        })
+    }
+
+    pub(crate) fn ray_hit(self, eye: [f64; 3], ray: [f64; 3]) -> Option<[f64; 3]> {
+        use crate::render::camera::sub;
+        let (sin, cos) = self.angle.sin_cos();
+        let local = |[x, y, z]: [f64; 3]| [cos * x + sin * y, -sin * x + cos * y, z];
+        let origin = local(sub(eye, self.center));
+        let direction = local(ray);
+        let (mut front, mut back) = (0_f64, f64::INFINITY);
+        for axis in 0..3 {
+            let half = self.half[axis];
+            let offset = origin[axis];
+            let speed = direction[axis];
+            if speed.abs() < 1e-12 {
+                if offset.abs() > half {
+                    return None;
+                }
+                continue;
+            }
+            let a = (-half - offset) / speed;
+            let b = (half - offset) / speed;
+            front = front.max(a.min(b));
+            back = back.min(a.max(b));
+        }
+        (front <= back && front.is_finite())
+            .then(|| std::array::from_fn(|i| eye[i] + front * ray[i]))
+    }
+
     pub fn mask(&self, grid: &Grid, mask: &mut [u8]) {
         let [nx, ny, _] = grid.dims.map(|v| v as usize);
         let origin = grid.origin();

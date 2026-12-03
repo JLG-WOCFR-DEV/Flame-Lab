@@ -420,8 +420,8 @@ impl VolumetricCore {
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn step_water(&mut self) {
-        let Some(water) = &mut self.watering else {
-            return;
+        let Some(water) = self.watering.as_mut().filter(|w| !w.studio_brushes) else {
+            return self.step_studio_water();
         };
         let source = &self.recipe.brushes[0];
         let h = self.recipe.world_height;
@@ -1536,3 +1536,6 @@ impl VolumetricCore {
         }
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod studio;

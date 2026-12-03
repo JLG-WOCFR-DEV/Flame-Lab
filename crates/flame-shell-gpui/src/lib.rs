@@ -10,6 +10,8 @@ pub mod documents;
 #[cfg(target_os = "macos")]
 mod history;
 #[cfg(target_os = "macos")]
+mod input;
+#[cfg(target_os = "macos")]
 mod inspector;
 #[cfg(target_os = "macos")]
 mod native;
@@ -18,6 +20,8 @@ mod preferences;
 #[cfg(target_os = "macos")]
 mod session;
 #[cfg(target_os = "macos")]
+mod wind;
+#[cfg(target_os = "macos")]
 use flame_core::grid::Tier;
 #[cfg(target_os = "macos")]
 use {
@@ -25,6 +29,7 @@ use {
     documents::{Imports, OpenScene},
     flame_core::{document::SceneDocument, render::CameraPose, session::Command},
     history::{Direction, Gesture},
+    input::{Metal, PaddleDrag, Piece, Tool},
     session::{Edit, Studio},
     std::path::PathBuf,
 };
@@ -44,6 +49,8 @@ struct Shell {
     message: Option<String>,
     #[cfg(target_os = "macos")]
     viewport: Option<native::NativeViewport>,
+    #[cfg(target_os = "macos")]
+    paddle_drag: Option<PaddleDrag>,
     #[cfg(target_os = "macos")]
     studio: Studio,
     #[cfg(target_os = "macos")]
@@ -72,6 +79,7 @@ impl Shell {
             camera_settle: None,
             message: None,
             viewport: None,
+            paddle_drag: None,
             studio: Studio::new(scene.document.clone()),
             settings_view: SettingsView::new(cx),
             #[cfg(test)]
@@ -133,15 +141,32 @@ impl Shell {
     ) -> Result<(), String> {
         let description = match scene.preview {
             Ok(plan) => {
-                let description = if plan.retained.is_empty() || scene.path.is_none() {
+                let retained = plan
+                    .retained
+                    .iter()
+                    .filter(|field| match field.as_str() {
+                        "toolRadii" | "shortcutsEnabled" | "carriedPilot" => false,
+                        "paddleSettings" | "paddleEquipped" => {
+                            !Metal::available(&scene.document, self.studio.profile)
+                        }
+                        "selectedTool" => {
+                            let selected = &scene.document.value()["selectedTool"];
+                            selected != Tool::selected(&scene.document).id()
+                                && Piece::equipped(&scene.document, self.studio.profile).is_none()
+                        }
+                        _ => true,
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let description = if retained.is_empty() || scene.path.is_none() {
                     String::new()
                 } else {
                     format!(
                         "Champs conservés sans effet natif : {}",
-                        plan.retained.join(", ")
+                        retained.join(", ")
                     )
                 };
-                let profile = [
+                let mut profile = vec![
                     Command::Render {
                         patch: plan.render_overrides(&scene.document)?,
                     },
@@ -149,8 +174,15 @@ impl Shell {
                         id: self.studio.profile.into(),
                     },
                 ];
+                if let Some(piece) = Piece::equipped(&scene.document, self.studio.profile) {
+                    profile.push(piece.place());
+                }
                 if let Some(v) = &mut self.viewport {
-                    let profile = if v.bench.enabled() { &[][..] } else { &profile };
+                    let profile = if v.bench.enabled() {
+                        &[][..]
+                    } else {
+                        profile.as_slice()
+                    };
                     v.apply(plan, profile)?;
                 } else {
                     let mut v = native::NativeViewport::new(
@@ -171,11 +203,13 @@ impl Shell {
                 format!("Document conservé intégralement · aperçu indisponible : {reason}")
             }
         };
+        self.release_scene(true);
         self.studio.admit(scene.document, scene.path);
         self.pending_camera = None;
         self.camera_settle = None;
         self.last_pointer = None;
         self.settings_view.drag = None;
+        self.settings_view.wind_drag = None;
         self.retained = description;
         self.message = None;
         self.imports.begin();
@@ -279,8 +313,11 @@ impl Shell {
     }
     fn reset(&mut self) {
         #[cfg(target_os = "macos")]
-        if let Some(v) = &mut self.viewport {
-            v.reset();
+        {
+            self.release_scene(true);
+            if let Some(v) = &mut self.viewport {
+                self.message = v.reset().err();
+            }
         }
     }
     fn home(&mut self) {
@@ -307,6 +344,13 @@ impl Shell {
         self.settle_camera();
         if group.is_none() {
             self.cancel_slider(cx);
+            self.settings_view.wind_drag = None;
+        }
+        if matches!(
+            edit,
+            Edit::Tool(_) | Edit::Metal(_) | Edit::Select(_) | Edit::Profile(_) | Edit::Grid(_)
+        ) {
+            self.release_scene(true);
         }
         let switching =
             matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
@@ -321,6 +365,10 @@ impl Shell {
                         .iter()
                         .map(|command| serde_json::to_value(command).unwrap()),
                 );
+                applied = true;
+                return Ok(());
+            }
+            if commands.is_empty() {
                 applied = true;
                 return Ok(());
             }
@@ -434,6 +482,39 @@ impl Shell {
                 return;
             }
         }
+        #[cfg(target_os = "macos")]
+        if !modifiers.modified() && !modifiers.shift {
+            if key == "escape" && self.last_pointer.is_some() {
+                self.release_scene(true);
+                self.input(cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            if self.studio.document().value()["shortcutsEnabled"] != false
+                && let Some(tool) = Tool::ALL
+                    .into_iter()
+                    .find(|tool| tool.shortcut() == key && tool.available(self.studio.document()))
+            {
+                if !event.is_held {
+                    self.edit(Edit::Tool(tool), None, window, cx);
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            if self.studio.document().value()["shortcutsEnabled"] != false
+                && Metal::available(self.studio.document(), self.studio.profile)
+                && let Some(metal) = Metal::ALL.into_iter().find(|metal| metal.shortcut() == key)
+            {
+                if !event.is_held {
+                    self.edit(Edit::Metal(metal), None, window, cx);
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+        }
         match key {
             #[cfg(target_os = "macos")]
             "o" if modifiers.platform => self.open(window, cx),
@@ -447,8 +528,10 @@ impl Shell {
                 }
                 #[cfg(target_os = "macos")]
                 {
+                    self.release_scene(true);
                     self.studio.gestures.seal();
                     self.cancel_slider(cx);
+                    self.settings_view.wind_drag = None;
                     self.settings_view.reveal_focus(window);
                 }
             }
@@ -555,7 +638,9 @@ impl Render for Shell {
                     "window_occlusion_visible": window_visible(window)}));
                 cx.quit();
             } else {
-                viewport.render(window);
+                if let Some(error) = viewport.render(window, self.studio.document()) {
+                    self.message = Some(error);
+                }
             }
             window.request_animation_frame();
         }
@@ -577,32 +662,19 @@ impl Render for Shell {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                            this.last_pointer = Some(event.position);
                             #[cfg(target_os = "macos")]
                             {
                                 this.camera_settle = None;
+                                this.press_scene(event.position, window);
+                            }
+                            #[cfg(not(target_os = "macos"))]
+                            {
+                                this.last_pointer = Some(event.position);
                             }
                             window.focus(&this.focus, cx);
                             this.input(cx);
                         }),
                     )
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, _| this.last_pointer = None),
-                    )
-                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                        if event.pressed_button == Some(MouseButton::Left) {
-                            if let Some(last) = this.last_pointer {
-                                this.orbit(
-                                    f32::from(event.position.x - last.x),
-                                    f32::from(event.position.y - last.y),
-                                    0.,
-                                );
-                                this.input(cx);
-                                this.last_pointer = Some(event.position);
-                            }
-                        }
-                    }))
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                         this.orbit(0., 0., f32::from(event.delta.pixel_delta(px(20.)).y));
                         #[cfg(target_os = "macos")]
@@ -612,12 +684,17 @@ impl Render for Shell {
             );
         #[cfg(target_os = "macos")]
         {
-            let drag = cx.listener(Self::move_slider);
-            let release = cx.listener(Self::release_slider);
-            let finish_orbit = cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                if this.last_pointer.take().is_some() {
+            let drag = cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.move_slider(event, window, cx);
+                this.move_scene(event, window, cx);
+            });
+            let release = cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                this.release_slider(event, window, cx);
+                if this.last_pointer.is_some() {
+                    this.release_scene(false);
                     this.settle_camera();
-                    cx.notify();
+                    this.input(cx);
+                    cx.stop_propagation();
                 }
             });
             root = root.child(self.render_settings(cx)).child(
@@ -632,7 +709,6 @@ impl Render for Shell {
                         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                             if phase == DispatchPhase::Capture && event.button == MouseButton::Left
                             {
-                                finish_orbit(event, window, cx);
                                 release(event, window, cx);
                             }
                         });

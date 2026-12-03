@@ -669,3 +669,32 @@ impl DocumentRecipe {
         })
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Recipe {
+    pub(crate) fn apply_studio_wind(
+        &mut self,
+        document: &crate::document::SceneDocument,
+    ) -> Result<(), String> {
+        if self.id != document.preset() {
+            return Err("Le vent doit conserver la recette active".into());
+        }
+        let doc = document.value();
+        let gust = serde_json::from_value(doc["gust"].clone()).map_err(|e| e.to_string())?;
+        let orientation =
+            serde_json::from_value(doc["windOrientation"].clone()).map_err(|e| e.to_string())?;
+        let wind = if let Some(wind) = doc["flow"].get("wind") {
+            wind.clone()
+        } else {
+            native(&self.id)?.flow["wind"].clone()
+        };
+        if self.native.is_none() {
+            return Err("Recette préparée pour le studio natif requise".into());
+        }
+        let options = self.native.as_mut().expect("recette native");
+        options.gust = gust;
+        options.orientation = orientation;
+        self.flow["wind"] = wind;
+        Ok(())
+    }
+}

@@ -5,6 +5,7 @@
 //! composite pass writes straight into the drawable.
 //! This is deliberately not described as the unavailable gpui_wgpu callback.
 use crate::bench::{Bench, Clock, Trace};
+use crate::input::ManualTools;
 use flame_core::session::{Command, Playback, Score, Session};
 use flame_core::{
     grid::Tier, recipe::DocumentRecipe, render::CameraPose, scene::CoreScene, sim::Core,
@@ -36,6 +37,7 @@ pub struct NativeViewport {
     // Field order matters for Drop: the core and its GPU resources go before
     // the surface, the surface before the layer and view it renders into.
     pub core: Core,
+    pub tools: ManualTools,
     festival: Option<Session>,
     surface: wgpu::Surface<'static>,
     view: Retained<NSView>,
@@ -270,6 +272,7 @@ impl NativeViewport {
                 view.removeFromSuperview();
             })?,
             core,
+            tools: ManualTools::default(),
             surface,
             view,
             layer,
@@ -330,10 +333,12 @@ impl NativeViewport {
         self.orbit = orbit_of(&self.home);
         Ok(())
     }
-    pub fn reset(&mut self) {
+    pub fn reset(&mut self) -> Result<(), String> {
+        self.tools.reset(&mut self.core)?;
         self.core.reset();
         self.festival = festival(self.core.recipe_id()).expect("partition Festival versionnée");
         self.clock = Clock::default();
+        Ok(())
     }
     /// Reuse the current device and surface, swap only after the new core is ready.
     pub fn apply(&mut self, plan: DocumentRecipe, profile: &[Command]) -> Result<(), String> {
@@ -350,6 +355,7 @@ impl NativeViewport {
         self.home = next.get_camera_pose();
         self.orbit = orbit_of(&self.home);
         self.core = next;
+        self.tools = ManualTools::default();
         self.clock = Clock::default();
         self.last = None;
         Ok(())
@@ -382,6 +388,16 @@ impl NativeViewport {
         if let Some(home) = home {
             self.home = home;
         }
+        if rebuilt {
+            self.tools = ManualTools::default();
+        } else if was_basic != self.core.is_basic() {
+            self.tools.reset(&mut self.core)?;
+        } else if commands
+            .iter()
+            .any(|command| matches!(command, Command::PlacePaddle { .. } | Command::RemovePaddle))
+        {
+            self.tools.paddle_target = None;
+        }
         if commands
             .iter()
             .any(|command| matches!(command, Command::Camera { .. }))
@@ -399,7 +415,11 @@ impl NativeViewport {
         }
         Ok(())
     }
-    pub fn render(&mut self, window: &Window) {
+    pub fn render(
+        &mut self,
+        window: &Window,
+        document: &flame_core::document::SceneDocument,
+    ) -> Option<String> {
         let entry = Instant::now();
         let interval = self.last.map(|last| (entry - last).as_secs_f64());
         self.last = Some(entry);
@@ -446,6 +466,7 @@ impl NativeViewport {
             None
         };
         let encode_start = Instant::now();
+        let mut tool_error = None;
         for s in 0..steps {
             let writes = sample.map(|index| self.trace.as_ref().unwrap().step_writes(index, s));
             if let Some(session) = &mut self.festival
@@ -454,6 +475,12 @@ impl NativeViewport {
             {
                 eprintln!("Festival : {error}");
                 self.festival = None;
+            }
+            if !self.bench.enabled()
+                && let Err(error) = self.tools.step(&mut self.core, document)
+            {
+                tool_error = Some(error);
+                let _ = self.tools.reset(&mut self.core);
             }
             self.core.step_with_timestamps(writes);
         }
@@ -475,7 +502,7 @@ impl NativeViewport {
                 *self.skip_status.entry(name).or_default() += 1;
                 self.skipped += 1;
                 self.end_trace_frame(sample);
-                return;
+                return tool_error;
             }
         };
         let acquire = acquire_start.elapsed().as_secs_f64() * 1000.;
@@ -506,6 +533,7 @@ impl NativeViewport {
             app_active,
             self.clock.dropped(),
         );
+        tool_error
     }
     fn end_trace_frame(&mut self, sample: Option<u32>) {
         if sample.is_some() {
@@ -571,8 +599,14 @@ impl Drop for NativeViewport {
 
 #[cfg(test)]
 mod tests {
-    use super::{FORMAT, benchmark_grid};
-    use flame_core::{context, grid::Tier, recipe, session::Command, sim::Core};
+    use super::{DocumentRecipe, FORMAT, ManualTools, benchmark_grid};
+    use flame_core::{
+        context,
+        grid::Tier,
+        recipe,
+        session::{Command, StudioView},
+        sim::Core,
+    };
     use serde_json::json;
 
     #[test]
@@ -604,5 +638,103 @@ mod tests {
         assert!(core.is_basic());
         assert_eq!(json!(benchmark_grid(&core)), serde_json::Value::Null);
         assert_eq!(core.active_grid().unwrap().tier, Tier::S);
+    }
+
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn c145b_studio_wind_and_tools_metal() {
+        use crate::{
+            controls,
+            input::{Metal, Piece, Tool, aim},
+            wind::{Change, Preset, Wind},
+        };
+        let _lock = context::campaign_lock().unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+        let initial = controls::default_document("brasier", Tier::S, None).unwrap();
+        let plan = DocumentRecipe::prepare(&initial).unwrap();
+        let mut core =
+            Core::with_native_grid(device, queue, FORMAT, plan.recipe, plan.grid).unwrap();
+        core.resize(192, 144).unwrap();
+        core.apply_commands(&[Command::RecipeDocument {
+            document: initial.value().clone(),
+            profile: "fluid".into(),
+        }])
+        .unwrap();
+        let (storm, wind) = Wind::read(&initial, None)
+            .change(Change::Preset(Preset::Storm), &initial)
+            .unwrap();
+        let apply_wind = |core: &mut Core, document: &flame_core::document::SceneDocument| {
+            core.apply_commands(&[Command::Wind {
+                document: document.value().clone(),
+            }])
+            .unwrap();
+        };
+        apply_wind(&mut core, &storm);
+        let steady = core.effective_studio_wind().unwrap();
+        assert_eq!(
+            steady,
+            serde_json::from_value::<[f64; 3]>(storm.value()["flow"]["wind"].clone()).unwrap()
+        );
+        for _ in 0..15 {
+            core.step();
+        }
+        assert_ne!(core.effective_studio_wind().unwrap(), steady);
+        let (calm, _) = wind.change(Change::Preset(Preset::Calm), &storm).unwrap();
+        apply_wind(&mut core, &calm);
+        assert_eq!(core.effective_studio_wind(), Some([0.; 3]));
+
+        let part = Piece {
+            metal: Metal::Bar,
+            target: [0., 0.6, 0.],
+            angle: 0.,
+        };
+        core.apply_commands(&[part.place()]).unwrap();
+        let (start, _) = core.studio_paddle_pose().unwrap();
+        let camera = core.studio_camera().unwrap();
+        let direction = flame_core::render::camera::normalize(flame_core::render::camera::sub(
+            start,
+            camera.pose.position,
+        ));
+        assert!(core.studio_paddle_hit(direction).is_some());
+        assert!(
+            core.apply_commands(&[Command::Profile { id: "basic".into() }])
+                .is_err()
+        );
+        let target = [start[0] + 0.005, start[1], start[2]];
+        let mut tools = ManualTools::default();
+        tools.paddle_target = Some(Piece { target, ..part });
+        let aim = aim(&core, [0., 0.], Tool::Water, &initial).unwrap();
+        tools.press(Tool::Water, aim);
+        for _ in 0..16 {
+            tools.step(&mut core, &initial).unwrap();
+            core.step();
+        }
+        assert!(core.studio_paddle_at(target, part.angle));
+        assert!(tools.paddle_target.is_none());
+        tools.release(false);
+        for _ in 0..12 {
+            tools.step(&mut core, &initial).unwrap();
+            core.step();
+        }
+        core.apply_commands(&[Command::RemovePaddle]).unwrap();
+        assert!(core.studio_paddle_pose().is_none());
+        core.reset();
+        core.apply_commands(&[Command::Profile { id: "basic".into() }])
+            .unwrap();
+        apply_wind(&mut core, &storm);
+        for _ in 0..15 {
+            core.step();
+        }
+        assert_ne!(core.effective_studio_wind().unwrap(), steady);
+        apply_wind(&mut core, &calm);
+        assert_eq!(core.effective_studio_wind(), Some([0.; 3]));
+        core.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
     }
 }

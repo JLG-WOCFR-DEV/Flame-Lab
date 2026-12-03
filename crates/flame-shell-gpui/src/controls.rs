@@ -271,9 +271,11 @@ mod tests {
 
 use crate::{
     Shell,
-    history::Direction,
+    history::{Direction, Gesture},
+    input::{Metal, Tool},
     inspector,
     session::{Edit, Selection, settings_commands},
+    wind::{Change as WindChange, Parameter, Preset as WindPreset},
 };
 use gpui::{prelude::*, *};
 use std::{cell::Cell, rc::Rc, time::Instant};
@@ -283,6 +285,11 @@ const RECIPES_ROW: usize = 1;
 const PROFILES_ROW: usize = 2;
 const GRID_ROW: usize = 3;
 const FIRST_SLIDER_ROW: usize = 4;
+const TOOLS_ROW: usize = FIRST_SLIDER_ROW + 5;
+const WIND_ROW: usize = TOOLS_ROW + 1;
+const WIND_PRESETS_ROW: usize = WIND_ROW + 1;
+const WIND_DIAL_ROW: usize = WIND_ROW + 2;
+const FIRST_WIND_VALUE_ROW: usize = WIND_ROW + 3;
 
 const ACTION_IDS: [&str; 8] = [
     "toggle-settings",
@@ -324,6 +331,10 @@ pub(crate) struct SettingsView {
     settings_open: bool,
     pub recipes_open: bool,
     pub drag: Option<SliderDraft>,
+    wind_open: bool,
+    pub(crate) wind_parameter: Parameter,
+    pub(crate) wind_bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub wind_drag: Option<(Gesture, Pixels, f64)>,
 }
 
 impl SettingsView {
@@ -354,6 +365,28 @@ impl SettingsView {
                     .enumerate()
                     .map(|(i, slider)| (FIRST_SLIDER_ROW + i, slider_id(slider).to_owned())),
             )
+            .chain(Tool::ALL.map(|tool| (TOOLS_ROW, format!("tool-{}", tool.id()))))
+            .chain(Metal::ALL.map(|metal| (TOOLS_ROW, format!("tool-{}", metal.id()))))
+            .chain(
+                [50, 75, 100, 150, 200]
+                    .map(|percent| (TOOLS_ROW, format!("tool-radius-{percent}"))),
+            )
+            .chain(std::iter::once((WIND_ROW, "wind-settings".into())))
+            .chain(WindPreset::ALL.map(|preset| (WIND_PRESETS_ROW, preset.label().into())))
+            .chain(std::iter::once((WIND_DIAL_ROW, "wind-dial".into())))
+            .chain(
+                Parameter::ALL
+                    .into_iter()
+                    .enumerate()
+                    .flat_map(|(i, parameter)| {
+                        ["mode", "minus", "plus"].map(|part| {
+                            (
+                                FIRST_WIND_VALUE_ROW + i,
+                                format!("wind-{}-{part}", parameter.id()),
+                            )
+                        })
+                    }),
+            )
             .enumerate()
             .map(|(index, (row, id))| ControlFocus {
                 id,
@@ -368,10 +401,14 @@ impl SettingsView {
             settings_open: true,
             recipes_open: false,
             drag: None,
+            wind_open: false,
+            wind_parameter: Parameter::Bearing,
+            wind_bounds: Rc::new(Cell::new(Bounds::default())),
+            wind_drag: None,
         }
     }
 
-    fn focus(&self, id: &str) -> &FocusHandle {
+    pub(crate) fn focus(&self, id: &str) -> &FocusHandle {
         &self
             .controls
             .iter()
@@ -405,7 +442,7 @@ impl SettingsView {
 }
 
 #[derive(Clone)]
-enum Action {
+pub(crate) enum Action {
     ToggleSettings,
     Pause,
     Reset,
@@ -413,6 +450,8 @@ enum Action {
     Open,
     Save,
     Recipes,
+    WindPanel,
+    WindParameter(Parameter),
     Setting(Edit),
 }
 
@@ -421,8 +460,9 @@ impl Shell {
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.cancel_slider(cx);
+                this.settings_view.wind_drag = None;
                 this.studio.gestures.seal();
-                this.last_pointer = None;
+                this.release_scene(true);
                 this.settle_camera();
                 cx.notify();
             }
@@ -447,6 +487,7 @@ impl Shell {
     fn control_action(&mut self, action: &Action, window: &mut Window, cx: &mut Context<Self>) {
         self.studio.gestures.seal();
         self.cancel_slider(cx);
+        self.settings_view.wind_drag = None;
         match action {
             Action::ToggleSettings => {
                 self.settings_view.settings_open = !self.settings_view.settings_open;
@@ -462,12 +503,20 @@ impl Shell {
                 self.settings_view.recipes_open = !self.settings_view.recipes_open;
                 self.settings_view.reveal_focus(window);
             }
+            Action::WindPanel => {
+                self.settings_view.wind_open = !self.settings_view.wind_open;
+            }
+            Action::WindParameter(parameter) => {
+                self.settings_view.wind_parameter = *parameter;
+                self.settings_view.focus("wind-dial").focus(window, cx);
+                self.settings_view.reveal_focus(window);
+            }
             Action::Setting(edit) => self.edit(edit.clone(), None, window, cx),
         }
         self.input(cx);
     }
 
-    fn setting_button(
+    pub(crate) fn setting_button(
         &self,
         id: &str,
         label: impl Into<SharedString>,
@@ -513,7 +562,7 @@ impl Shell {
             }))
     }
 
-    fn choice(
+    pub(crate) fn choice(
         &self,
         id: &str,
         label: impl Into<SharedString>,
@@ -634,10 +683,12 @@ impl Shell {
                     _ => return,
                 };
                 this.cancel_slider(cx);
-                let group =
-                    this.studio
-                        .gestures
-                        .key(slider, &key.key, Instant::now(), event.is_held);
+                let group = this.studio.gestures.key(
+                    slider.label(),
+                    &key.key,
+                    Instant::now(),
+                    event.is_held,
+                );
                 this.edit(Edit::Slider(slider, value), Some(group), window, cx);
                 window.prevent_default();
                 cx.stop_propagation();
@@ -737,10 +788,17 @@ impl Shell {
     pub fn move_slider(
         &mut self,
         event: &MouseMoveEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(slider) = self.settings_view.drag.as_ref().map(|draft| draft.slider) {
+        if self.settings_view.wind_drag.is_some() {
+            if event.pressed_button == Some(MouseButton::Left) {
+                self.aim_wind(event.position, window, cx);
+                cx.stop_propagation();
+            } else {
+                self.settings_view.wind_drag = None;
+            }
+        } else if let Some(slider) = self.settings_view.drag.as_ref().map(|draft| draft.slider) {
             if event.pressed_button == Some(MouseButton::Left) {
                 let value = self.settings_view.position(slider, event.position.x);
                 self.preview_slider(slider, value, cx);
@@ -757,7 +815,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(slider) = self.settings_view.drag.as_ref().map(|draft| draft.slider) {
+        if self.settings_view.wind_drag.is_some() {
+            self.aim_wind(event.position, window, cx);
+            self.settings_view.wind_drag = None;
+            cx.stop_propagation();
+        } else if let Some(slider) = self.settings_view.drag.as_ref().map(|draft| draft.slider) {
             let value = self.settings_view.position(slider, event.position.x);
             if self.preview_slider(slider, value, cx) {
                 let draft = self.settings_view.drag.take();
@@ -798,8 +860,15 @@ impl Shell {
                 .top(px(10.))
                 .left(px(10.))
                 .occlude()
+                .w(px(350.))
+                .max_w(relative(0.9))
                 .text_size(px(13.))
-                .child(div().child(toggle));
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap_1()
+                .child(toggle)
+                .child(self.tool_dock(cx));
         }
         let buttons = div()
             .flex()
@@ -939,6 +1008,39 @@ impl Shell {
         for slider in Slider::ALL {
             scroll = scroll.child(self.render_slider(slider, cx));
         }
+        scroll = scroll.child(self.tool_dock(cx));
+        scroll = scroll.child(
+            self.setting_button(
+                "wind-settings",
+                "Vent et rafales",
+                Some(Action::WindPanel),
+                cx,
+            )
+            .aria_expanded(self.settings_view.wind_open),
+        );
+        if self.settings_view.wind_open {
+            let wind = self.studio.wind();
+            let document = self.studio.document();
+            scroll = scroll.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(WindPreset::ALL.map(|preset| {
+                        self.choice(
+                            preset.label(),
+                            preset.label(),
+                            wind.preset_selected(preset, document),
+                            Edit::Wind(WindChange::Preset(preset)),
+                            cx,
+                        )
+                    })),
+            );
+            scroll = scroll.child(self.wind_dial(cx));
+            for parameter in Parameter::ALL {
+                scroll = scroll.child(self.wind_value(parameter, cx));
+            }
+        }
         let status = self
             .message
             .as_deref()
@@ -1000,6 +1102,7 @@ mod gpui_tests {
                 camera_settle: None,
                 message: None,
                 viewport: None,
+                paddle_drag: None,
                 studio: crate::session::Studio::new(OpenScene::initial(Tier::M).document),
                 settings_view: SettingsView::new(cx),
                 test_commands: Some(vec![]),
@@ -1264,6 +1367,122 @@ mod gpui_tests {
         window
             .update(&mut context, |shell, _, _| {
                 assert_eq!(shell.studio.position(Slider::Size), Some(100))
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn wind_dial_drag_undo_and_numeric_keyboard(cx: &mut TestAppContext) {
+        use crate::wind::Parameter;
+        let window = shell(cx, 360., 330.);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("wind-settings").focus(window, cx);
+                shell.settings_view.reveal_focus(window);
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "enter tab tab tab tab tab");
+        focused(cx, window, "wind-dial");
+        let (dial, initial) = window
+            .update(cx, |shell, _, _| {
+                (
+                    shell.settings_view.wind_bounds.get(),
+                    shell.studio.document().clone(),
+                )
+            })
+            .unwrap();
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_mouse_down(
+            dial.center() + point(px(20.), px(0.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        context.simulate_mouse_move(
+            dial.center() + point(px(0.), px(35.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        context.simulate_mouse_up(
+            dial.center() + point(px(200.), px(40.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        let final_document = window
+            .update(&mut context, |shell, _, _| {
+                assert!(shell.settings_view.wind_drag.is_none());
+                assert!((shell.studio.wind().value(Parameter::Strength) - 5.).abs() < 1e-8);
+                let commands = shell.test_commands.as_ref().unwrap();
+                assert!(commands.len() >= 3);
+                assert!(commands.iter().all(|command| command["type"] == "wind"));
+                shell.studio.document().clone()
+            })
+            .unwrap();
+        context.simulate_keystrokes("cmd-z");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert_eq!(shell.studio.document(), &initial);
+                assert_eq!(shell.studio.history_label(Direction::Undo), None);
+            })
+            .unwrap();
+        context.simulate_keystrokes("cmd-shift-z");
+        window
+            .update(&mut context, |shell, window, cx| {
+                assert_eq!(shell.studio.document(), &final_document);
+                shell
+                    .settings_view
+                    .focus("wind-elevation-plus")
+                    .focus(window, cx);
+                shell.settings_view.reveal_focus(window);
+            })
+            .unwrap();
+        context.simulate_keystrokes("enter");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!((shell.studio.wind().value(Parameter::Elevation) - 1.).abs() < 1e-8);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn tool_shortcuts_buttons_and_radius_history(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        cx.simulate_keystrokes(window.into(), "6");
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.studio.document().value()["selectedTool"], "explosion");
+                assert_eq!(shell.studio.history_label(Direction::Undo), None);
+                shell.settings_view.focus("tool-souffle").focus(window, cx);
+                shell.settings_view.reveal_focus(window);
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "enter");
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.studio.document().value()["selectedTool"], "souffle");
+                assert_eq!(shell.studio.history_label(Direction::Undo), None);
+                shell
+                    .settings_view
+                    .focus("tool-radius-150")
+                    .focus(window, cx);
+                shell.settings_view.reveal_focus(window);
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "space");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.document().value()["toolRadii"]["souffle"], 1.5);
+                assert_eq!(
+                    shell.studio.history_label(Direction::Undo),
+                    Some("Rayon d’action")
+                );
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "cmd-z");
+        window
+            .update(cx, |shell, _, _| {
+                assert!(shell.studio.document().value().get("toolRadii").is_none());
+                assert_eq!(shell.studio.document().value()["selectedTool"], "souffle");
+                assert_eq!(shell.studio.history_label(Direction::Undo), None);
             })
             .unwrap();
     }

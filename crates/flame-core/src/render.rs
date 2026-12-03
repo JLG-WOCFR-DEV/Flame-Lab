@@ -808,6 +808,11 @@ impl Render {
         );
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(v));
         let look = self.native_look.unwrap_or_default();
+        #[cfg(not(target_arch = "wasm32"))]
+        let (detail_noise, multi_scatter) =
+            (self.detail_noise.shader_option(), look.multi_scatter as f32);
+        #[cfg(target_arch = "wasm32")]
+        let (detail_noise, multi_scatter) = (0., 0.);
         queue.write_buffer(
             &self.extra,
             0,
@@ -832,11 +837,8 @@ impl Render {
                 0.,
                 self.camera.near as f32,
                 self.camera.far as f32,
-                #[cfg(not(target_arch = "wasm32"))]
-                self.detail_noise.shader_option(),
-                #[cfg(target_arch = "wasm32")]
-                0.,
-                look.multi_scatter as f32,
+                detail_noise,
+                multi_scatter,
                 look.fire_glow as f32,
                 look.fire_glow_radius as f32,
                 (look.edge_fade * look.edge_fade_cells) as f32,

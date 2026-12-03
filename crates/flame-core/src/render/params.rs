@@ -108,7 +108,8 @@ impl FlameRenderParams {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeLook {
-    #[serde(default)]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub multi_scatter: f64,
     pub fire_glow: f64,
     pub fire_glow_radius: f64,
@@ -116,6 +117,11 @@ pub struct NativeLook {
     pub edge_fade_cells: f64,
     pub sharpen: f64,
 }
+#[cfg(not(target_arch = "wasm32"))]
+fn is_zero(value: &f64) -> bool {
+    *value == 0.
+}
+
 impl NativeLook {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn reference(id: &str) -> Result<Self, String> {

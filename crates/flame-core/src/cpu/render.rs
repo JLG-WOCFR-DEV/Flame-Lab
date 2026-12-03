@@ -572,6 +572,7 @@ impl RenderFields {
         let mut transmission = 1.;
         let cos_theta = dot(dir, normalize(p.light_direction));
         let phase = crate::cpu::phase(cos_theta, p.anisotropy);
+        #[cfg(not(target_arch = "wasm32"))]
         let dual_phase = (self.look.multi_scatter > 0.).then(|| {
             let back_phase = crate::cpu::phase(cos_theta, p.anisotropy * -0.35);
             phase * (1. - 0.32) + back_phase * 0.32
@@ -623,16 +624,20 @@ impl RenderFields {
                 * s[3].max(0.)
                 * (1. - crate::cpu::smoothstep(0., p.blue_soot_cut, soot));
             let light = sample(&self.light, d.map(|v| v.div_ceil(2)), uv, false);
+            #[cfg(not(target_arch = "wasm32"))]
             let scatter = dual_phase.map(|dual_phase| {
                 light[0] * phase
                     + (self.look.multi_scatter * 0.45) * light[0].max(0.).powf(0.35) * dual_phase
             });
             let glow = native_look::source_scale(light[1], s[1], soot, p, self.look.fire_glow);
             let source = std::array::from_fn(|i| {
+                #[cfg(not(target_arch = "wasm32"))]
                 let lit = scatter.map_or_else(
                     || p.light_color[i] * light[0] * phase,
                     |scatter| p.light_color[i] * scatter,
                 );
+                #[cfg(target_arch = "wasm32")]
+                let lit = p.light_color[i] * light[0] * phase;
                 chroma[i] * intensity
                     + p.blue_color[i] * blue
                     + (lit + p.ambient_color[i]) * sigma * p.smoke_albedo
@@ -737,7 +742,7 @@ pub fn bloom_image(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use crate::{grid::Tier, recipe};

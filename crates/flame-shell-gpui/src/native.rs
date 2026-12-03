@@ -94,11 +94,15 @@ fn build_core(
     core.bind_scene()?;
     use flame_core::render::decor_light::DecorLightMode;
     let mode = match std::env::var("FLAME_DECOR_LIGHT").as_deref() {
-        Ok("point") => DecorLightMode::Point,
-        Ok("field") | Err(std::env::VarError::NotPresent) => DecorLightMode::Field,
+        Ok("point") => Some(DecorLightMode::Point),
+        Ok("field") => Some(DecorLightMode::Field),
+        Err(std::env::VarError::NotPresent) if core.recipe_id() == "festival" => None,
+        Err(std::env::VarError::NotPresent) => Some(DecorLightMode::Field),
         _ => return Err("FLAME_DECOR_LIGHT doit valoir point ou field".into()),
     };
-    core.set_decor_light(mode)?;
+    if let Some(mode) = mode {
+        core.set_decor_light(mode)?;
+    }
     core.resize(size[0], size[1])?;
     let profile =
         std::env::var("FLAME_NATIVE_HEAT_HAZE_PROFILE").unwrap_or_else(|_| "balanced".into());

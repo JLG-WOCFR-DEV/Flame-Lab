@@ -85,7 +85,7 @@ impl Core {
         }
         if let Some(field) = self.scene.as_mut().and_then(|s| s.pass.decor.as_mut()) {
             field.stride = stride;
-            *field.frames_until_refresh.get_mut() = 0;
+            field.invalidate();
         }
         Ok(())
     }
@@ -111,6 +111,10 @@ pub struct DecorLight {
 }
 
 impl DecorLight {
+    pub(crate) fn invalidate(&mut self) {
+        *self.frames_until_refresh.get_mut() = 0;
+    }
+
     fn new(device: &wgpu::Device, render: &Render, scene: &ScenePass, gain: f32) -> Self {
         let grid = &render.grid;
         let block = (*grid.dims.iter().max().unwrap()).div_ceil(32).max(2);

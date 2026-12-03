@@ -604,12 +604,19 @@ impl VolumetricCore {
         )?;
         // C138: the decor light mode survives a recipe change, with the new recipe's gain.
         #[cfg(not(target_arch = "wasm32"))]
-        if self.decor_light().is_some() {
+        if self.decor_light().is_some()
+            && (self.recipe.id != "festival" || self.decor_override.is_some())
+        {
             replacement.apply_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             replacement.decor_override = self.decor_override;
+            if replacement.recipe.id == "festival"
+                && let Some(mode) = replacement.decor_override
+            {
+                replacement.apply_decor_light(mode)?;
+            }
         }
         // C139: replay the haze request; strength follows the new recipe.
         #[cfg(not(target_arch = "wasm32"))]
@@ -1116,7 +1123,19 @@ impl VolumetricCore {
                 &self.owned[4],
             );
         }
-        self.bind_scene_targets()
+        self.bind_scene_targets()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.native_embers
+            && self.recipe.id == "festival"
+            && self.decor_override.is_none()
+            && self.scene.is_some()
+            && self.decor_light().is_none()
+        {
+            use crate::render::{decor_light::DecorLightMode, profiles::profile};
+            self.apply_decor_light(DecorLightMode::Field)?;
+            self.set_decor_light_stride(profile("balanced")?.decor_light_stride)?;
+        }
+        Ok(())
     }
     pub(crate) fn bind_scene_targets(&mut self) -> Result<(), String> {
         if let Some(scene) = &self.scene {
@@ -1169,6 +1188,15 @@ impl VolumetricCore {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(quality) = &mut self.quality {
             quality.governor.rearm_retries();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.recipe.id == "festival"
+            && let Some(field) = self
+                .scene
+                .as_mut()
+                .and_then(|scene| scene.pass.decor.as_mut())
+        {
+            field.invalidate();
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         #[cfg(not(target_arch = "wasm32"))]

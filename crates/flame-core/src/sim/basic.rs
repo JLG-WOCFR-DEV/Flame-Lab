@@ -151,7 +151,14 @@ impl Core {
             .as_ref()
             .filter(|_| volume.render.native_look().is_some())
             .ok_or("Le profil requiert une scène native active")?;
-        let state = ApproxState::new(volume.recipe_id(), DEFAULT_APPROX_SEED)?;
+        let params = volume.render.params().clone();
+        let look = volume.render.native_look().unwrap();
+        let mut state = ApproxState::new(volume.recipe_id(), DEFAULT_APPROX_SEED)?;
+        state.flow =
+            serde_json::from_value(volume.recipe.flow.clone()).map_err(|e| e.to_string())?;
+        state.combustion =
+            serde_json::from_value(volume.recipe.combustion.clone()).map_err(|e| e.to_string())?;
+        state.shading = Basic::shading(&params, look);
         let mut basic = Basic {
             state,
             pass: ApproxPass::new(&self.device, self.format),
@@ -164,8 +171,8 @@ impl Core {
             camera: volume.render.camera().clone(),
             recipe: volume.recipe.clone(),
             tier: volume.grid.tier,
-            params: volume.render.params().clone(),
-            look: volume.render.native_look().unwrap(),
+            params,
+            look,
             render_overrides: volume.render_overrides.clone(),
             haze: volume.heat_haze_request(),
             decor: volume.decor_override,
@@ -388,6 +395,7 @@ impl Core {
         map.extend(patch.clone());
         let (params, look) = NativeLook::split(combined)?;
         let look = look.ok_or("Réglages de recette natifs requis")?;
+        basic.state.shading = Basic::shading(&params, look);
         basic.params = params;
         basic.look = look;
         basic.render_overrides.extend(patch.clone());
@@ -684,6 +692,22 @@ impl Core {
 }
 
 impl Basic {
+    fn shading(
+        params: &FlameRenderParams,
+        look: NativeLook,
+    ) -> crate::render::approx::ApproxShading {
+        crate::render::approx::ApproxShading {
+            soot_extinction: params.soot_extinction,
+            smoke_albedo: params.smoke_albedo,
+            fire_glow: look.fire_glow,
+            heat_floor: params.heat_floor,
+            exposure: params.exposure,
+            blue_strength: params.blue_strength,
+            kelvin_base: params.kelvin_base,
+            kelvin_per_heat: params.kelvin_per_heat,
+        }
+    }
+
     fn set_tools(&mut self, tools: &[Brush]) {
         let room =
             crate::cpu::brushes::MAX_BRUSHES.saturating_sub(self.state.recipe_brushes().len());

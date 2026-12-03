@@ -1171,3 +1171,56 @@ fn basique_api_publique() {
         .collect();
     assert_eq!(audited, expected);
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bascule_basique_conserve_les_reglages() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let render = serde_json::json!({
+        "exposure": 0.2, "sootExtinction": 4., "smokeAlbedo": 0.21, "fireGlow": 1.4,
+        "heatFloor": 0.15, "blueStrength": 0.21, "kelvinBase": 1200., "kelvinPerHeat": 600.
+    });
+    let simulation = serde_json::json!({
+        "flow": {"drag":0.9,"wind":[0.3,0.,0.],"turbulence":0.7,"turbulenceScale":2.,"buoyancy":1.2,"sootWeight":0.1},
+        "combustion":{"linearCooling":0.2,"radiativeCooling":0.15,"sootYield":0.6,"sootDissipation":0.3}
+    });
+    for (name, render, simulation) in [
+        (
+            "exposure",
+            serde_json::json!({"exposure":0.2}),
+            serde_json::json!({}),
+        ),
+        ("Canvas", render, simulation),
+    ] {
+        let run = |before| {
+            let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+            core.resize(256, 192).unwrap();
+            let patch = |core: &mut Core| {
+                core.set_render_params(&render).unwrap();
+                core.set_simulation_params(&simulation).unwrap();
+            };
+            if before {
+                patch(&mut core);
+            }
+            let _ = core.set_render_profile("basic").unwrap();
+            if !before {
+                patch(&mut core);
+            }
+            for _ in 0..60 {
+                core.step();
+            }
+            core.frame(None, false, true, None);
+            map(&device, &core.copy_image(), 256 * 192 * 4)
+        };
+        let before = run(true);
+        let after = run(false);
+        println!(
+            "{name}: {:016x} / {:016x}",
+            fnv1a64(&before),
+            fnv1a64(&after)
+        );
+        assert!(before.chunks_exact(4).any(|p| p[0] > 80));
+        assert!(before == after, "{name}: la bascule a changé l’image");
+    }
+}

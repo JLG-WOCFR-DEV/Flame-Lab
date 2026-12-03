@@ -12,7 +12,7 @@ use crate::{
     scene::{PropMesh, cpu::FireLight},
     water::{Bellows, Can, WetFuel},
 };
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 
 struct Basic {
     state: ApproxState,
@@ -51,12 +51,6 @@ impl Deref for Core {
     type Target = VolumetricCore;
     fn deref(&self) -> &Self::Target {
         self.volume.as_deref().expect("Scène volumique requise")
-    }
-}
-
-impl DerefMut for Core {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.volume.as_deref_mut().expect("Scène volumique requise")
     }
 }
 
@@ -222,9 +216,8 @@ impl Core {
                 [basic.output.texture.width(), basic.output.texture.height()],
             );
             self.queue.submit([encoder.finish()]);
-        } else {
-            self.deref_mut()
-                .frame(query_frame, step, freeze_jitter, target);
+        } else if let Some(volume) = &mut self.volume {
+            volume.frame(query_frame, step, freeze_jitter, target);
         }
     }
 
@@ -238,8 +231,8 @@ impl Core {
     ) {
         if let Some(basic) = &mut self.basic {
             basic.step();
-        } else {
-            self.deref_mut().step_with_timestamps(timestamps);
+        } else if let Some(volume) = &mut self.volume {
+            volume.step_with_timestamps(timestamps);
         }
     }
 
@@ -270,8 +263,8 @@ impl Core {
             basic.state.reset();
             basic.wet = WetFuel::default();
             basic.accumulator = 0.;
-        } else {
-            self.deref_mut().reset();
+        } else if let Some(volume) = &mut self.volume {
+            volume.reset();
         }
     }
 
@@ -395,16 +388,6 @@ impl Core {
         map.extend(patch.clone());
         let (params, look) = NativeLook::split(combined)?;
         let look = look.ok_or("Réglages de recette natifs requis")?;
-        basic.state.shading = crate::render::approx::ApproxShading {
-            soot_extinction: params.soot_extinction,
-            smoke_albedo: params.smoke_albedo,
-            fire_glow: look.fire_glow,
-            heat_floor: params.heat_floor,
-            exposure: params.exposure,
-            blue_strength: params.blue_strength,
-            kelvin_base: params.kelvin_base,
-            kelvin_per_heat: params.kelvin_per_heat,
-        };
         basic.params = params;
         basic.look = look;
         basic.render_overrides.extend(patch.clone());
@@ -497,6 +480,60 @@ impl Core {
         self.volume
             .as_deref_mut()
             .ok_or_else(|| "Core détruit".into())
+    }
+
+    pub fn volumetric_mut(&mut self) -> Result<&mut VolumetricCore, String> {
+        self.volume_required()
+    }
+
+    pub fn set_pressure_cycles(&mut self, cycles: u32) -> Result<(), String> {
+        self.volume_required()?.set_pressure_cycles(cycles)
+    }
+
+    pub fn reconfigure_profile_grid(&mut self, tier: Tier) -> Result<(), String> {
+        self.volume_required()?.reconfigure_profile_grid(tier)
+    }
+
+    pub fn bind_scene(&mut self) -> Result<(), String> {
+        self.volume_required()?.bind_scene()
+    }
+
+    pub fn set_lattice_octaves(&mut self, octaves: u8) -> Result<(), String> {
+        self.volume_required()?.set_lattice_octaves(octaves)
+    }
+
+    pub fn set_profile_sampling(
+        &mut self,
+        bloom_scale: f64,
+        light_stride: u32,
+    ) -> Result<(), String> {
+        self.volume_required()?
+            .set_profile_sampling(bloom_scale, light_stride)
+    }
+
+    pub fn set_decor_light_stride(&mut self, stride: u32) -> Result<(), String> {
+        self.volume_required()?.set_decor_light_stride(stride)
+    }
+
+    pub fn export_visual_rgba(&mut self, side: u32) -> Result<crate::field::Readback, String> {
+        self.volume_required()?.export_visual_rgba(side)
+    }
+
+    pub fn upload_scalars(&self, bytes: &[u8]) -> Result<(), String> {
+        self.volumetric()
+            .ok_or("Scène volumique requise")?
+            .upload_scalars(bytes)
+    }
+
+    pub fn resolve_timestamps(&self, frames: u32) {
+        if let Some(volume) = self.volumetric() {
+            volume.resolve_timestamps(frames);
+        }
+    }
+
+    pub fn timestamp_rows(&self, bytes: &[u8]) -> Vec<[f64; SECTIONS.len()]> {
+        self.volumetric()
+            .map_or_else(Vec::new, |volume| volume.timestamp_rows(bytes))
     }
 
     pub fn volumetric(&self) -> Option<&VolumetricCore> {
@@ -604,8 +641,8 @@ impl Core {
     pub fn set_framing_offset(&mut self, offset: f64) {
         if let Some(basic) = &mut self.basic {
             basic.camera.set_framing_offset(offset);
-        } else {
-            self.deref_mut().set_framing_offset(offset);
+        } else if let Some(volume) = &mut self.volume {
+            volume.set_framing_offset(offset);
         }
     }
 

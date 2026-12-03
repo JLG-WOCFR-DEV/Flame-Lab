@@ -43,7 +43,7 @@ fn images_detaillees_et_contre_temoins() {
                 grid,
             )
             .unwrap();
-            core.scene =
+            core.volumetric_mut().unwrap().scene =
                 Some(crate::scene::CoreScene::new(&device, &queue, id, [1280, 900]).unwrap());
             core.bind_scene().unwrap();
             core.resize(1280, 900).unwrap();
@@ -114,7 +114,7 @@ fn bruit_deux_octaves_sur_metal() {
     .unwrap();
     core.set_render_params(&serde_json::json!({"detailScale":1}))
         .unwrap();
-    let render = &mut core.render;
+    let render = &mut core.volumetric_mut().unwrap().render;
     let mut source = crate::pipeline::shader_sources(&render.grid)[2].clone();
     source.push_str(include_str!("../../shaders/detail_lattice.wgsl"));
     source.push_str(
@@ -258,7 +258,7 @@ fn gouverneur_octaves_appliquees() {
         grid,
     )
     .unwrap();
-    core.scene =
+    core.volumetric_mut().unwrap().scene =
         Some(crate::scene::CoreScene::new(&device, &queue, "bois", core.render.size()).unwrap());
     core.bind_scene().unwrap();
     core.resize(128, 96).unwrap();

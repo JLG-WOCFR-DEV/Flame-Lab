@@ -51,7 +51,8 @@ fn with_native_scene(device: &wgpu::Device, queue: &wgpu::Queue, id: &str, tier:
         grid,
     )
     .unwrap();
-    core.scene = Some(CoreScene::new(device, queue, id, core.render.size()).unwrap());
+    core.volumetric_mut().unwrap().scene =
+        Some(CoreScene::new(device, queue, id, core.render.size()).unwrap());
     core.bind_scene().unwrap();
     core
 }
@@ -384,7 +385,7 @@ fn isolated_cost(core: &mut Core) -> serde_json::Value {
     for effect in effects {
         for f in 0..9_u32 {
             let mut encoder = core.device.create_command_encoder(&Default::default());
-            let core: &mut flame_core::sim::VolumetricCore = &mut *core;
+            let core: &mut flame_core::sim::VolumetricCore = core.volumetric_mut().unwrap();
             core.render.encode_post_profile(
                 &mut encoder,
                 &core.queue,
@@ -706,7 +707,7 @@ fn gouverneur_metal_et_profil_explicite() {
         grid,
     )
     .unwrap();
-    core.scene = Some(
+    core.volumetric_mut().unwrap().scene = Some(
         flame_core::scene::CoreScene::new(&device, &queue, "bois", core.render.size()).unwrap(),
     );
     core.bind_scene().unwrap();
@@ -822,7 +823,7 @@ fn historique_apres_transitions_natives() {
                 _ => unreachable!(),
             }
         }
-        cores[1].render.reset();
+        cores[1].volumetric_mut().unwrap().render.reset();
         for core in &mut cores {
             core.frame(None, true, false, None);
         }
@@ -1070,4 +1071,103 @@ fn bascule_basique_rejoue_les_maillages() {
     let without_replay = frame(&mut core);
     assert_eq!(without_replay, default);
     assert_ne!(without_replay, custom);
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn basique_api_publique() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+    let _ = core.set_render_profile("basic").unwrap();
+
+    let mut audited = std::collections::BTreeSet::new();
+    macro_rules! call {
+        ($name:ident($($arg:expr),* $(,)?)) => {{
+            audited.insert(stringify!($name));
+            core.$name($($arg),*)
+        }};
+    }
+    let unavailable = "Scène volumique requise";
+    assert_eq!(call!(set_pressure_cycles(1)).unwrap_err(), unavailable);
+    assert_eq!(call!(bind_scene()).unwrap_err(), unavailable);
+    assert_eq!(call!(set_lattice_octaves(1)).unwrap_err(), unavailable);
+    assert_eq!(
+        call!(set_profile_sampling(0.5, 2)).unwrap_err(),
+        unavailable
+    );
+    assert_eq!(call!(set_decor_light_stride(2)).unwrap_err(), unavailable);
+    assert_eq!(
+        call!(reconfigure_profile_grid(Tier::S)).unwrap_err(),
+        unavailable
+    );
+    assert_eq!(call!(upload_scalars(&[])).unwrap_err(), unavailable);
+    assert_eq!(call!(volumetric_mut()).err().unwrap(), unavailable);
+    assert_eq!(
+        call!(place_paddle(
+            flame_core::bar::PaddleShape::Paddle,
+            [0.; 3],
+            0.
+        ))
+        .unwrap_err(),
+        unavailable
+    );
+    assert_eq!(call!(move_paddle([0.; 3], 0.)).unwrap_err(), unavailable);
+    assert_eq!(call!(remove_paddle()).unwrap_err(), unavailable);
+    assert!(call!(volumetric()).is_none());
+    assert_eq!(call!(export_visual_rgba(256)).err().unwrap(), unavailable);
+    call!(resolve_timestamps(0));
+    assert!(call!(timestamp_rows(&[])).is_empty());
+    assert!(call!(is_basic()));
+    let _ = call!(set_render_profile("basic")).unwrap();
+    call!(resize(64, 64)).unwrap();
+    call!(frame(None, true, true, None));
+    call!(step());
+    call!(step_with_timestamps(None));
+    call!(advance(0.02)).unwrap();
+    call!(reset());
+    assert_eq!(call!(dispatches_per_step()), 0);
+    assert_eq!(call!(recipe_id()), "bois");
+    call!(set_obstacle_mask(&[255])).unwrap();
+    call!(set_props(&[])).unwrap();
+    call!(set_tool_brushes(&[])).unwrap();
+    call!(reconfigure("bois", Tier::S)).unwrap();
+    assert!(call!(settings()).is_object());
+    call!(set_simulation_params(&serde_json::json!({}))).unwrap();
+    call!(set_render_params(&serde_json::json!({"exposure":0.2}))).unwrap();
+    call!(set_ember_rate(1.)).unwrap();
+    call!(set_decor_light(
+        flame_core::render::decor_light::DecorLightMode::Point
+    ))
+    .unwrap();
+    assert!(call!(decor_light()).is_none());
+    call!(set_heat_haze_profile("basic", None, false)).unwrap();
+    assert!(call!(heat_haze_request()).is_some());
+    assert!(call!(govern(16.)).unwrap().is_none());
+    call!(reset_quality_timing());
+    assert!(call!(enable_quality_governor("basic")).is_err());
+    call!(set_fire_light(Default::default())).unwrap();
+    call!(water_at(None)).unwrap();
+    call!(blow_at(None, [0., 0., -1.])).unwrap();
+    assert!(call!(bed_steam()).is_empty());
+    assert_eq!(call!(render_params()).exposure, 0.2);
+    let pose = call!(get_camera_pose());
+    call!(set_camera_pose(pose)).unwrap();
+    call!(set_framing_offset(0.));
+    let _ = call!(pick_world([0.; 2]));
+    drop(call!(copy_image()));
+    assert!(core.is_basic());
+    call!(dispose());
+
+    let source = include_str!("../src/sim/basic.rs")
+        .split("impl Basic {")
+        .next()
+        .unwrap();
+    let expected = source
+        .split("pub fn ")
+        .skip(1)
+        .map(|signature| signature.split('(').next().unwrap())
+        .filter(|name| !["new", "for_recipe", "with_grid", "with_native_grid"].contains(name))
+        .collect();
+    assert_eq!(audited, expected);
 }

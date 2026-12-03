@@ -402,7 +402,7 @@ mod tests {
             grid,
         )
         .unwrap();
-        core.scene =
+        core.volumetric_mut().unwrap().scene =
             Some(crate::scene::CoreScene::new(&d, &q, "cabane", core.render.size()).unwrap());
         core.bind_scene().unwrap();
         core.reset();
@@ -474,7 +474,7 @@ mod tests {
                 let reference = expected["sums"][g].as_f64().unwrap();
                 assert!((f64::from(*sum) - reference).abs() <= 0.001 * reference.max(1.));
             }
-            core.step_count = 60 * tick as u32;
+            core.volumetric_mut().unwrap().step_count = 60 * tick as u32;
             core.step();
             let mask = core.mask.copy_to_buffer(&d, &q, 1);
             let bytes = mask.unpad(&read(&d, &mask.buffer));
@@ -547,7 +547,8 @@ mod tests {
             ),
             (12., 0.5)
         );
-        core.scene = Some(crate::scene::CoreScene::new(&d, &q, "cabane", [1280, 900]).unwrap());
+        core.volumetric_mut().unwrap().scene =
+            Some(crate::scene::CoreScene::new(&d, &q, "cabane", [1280, 900]).unwrap());
         core.bind_scene().unwrap();
         core.set_decor_light(crate::render::decor_light::DecorLightMode::Field)
             .unwrap();
@@ -559,7 +560,12 @@ mod tests {
         if isolated {
             core.set_decor_light(crate::render::decor_light::DecorLightMode::Point)
                 .unwrap();
-            core.scene.as_mut().unwrap().external_light = Some(Default::default());
+            core.volumetric_mut()
+                .unwrap()
+                .scene
+                .as_mut()
+                .unwrap()
+                .external_light = Some(Default::default());
             core.set_ember_rate(0.).unwrap();
         }
         let fields = std::env::var("C141_FIELDS").as_deref() == Ok("1");
@@ -656,7 +662,12 @@ mod tests {
                 read(&d, &core.copy_image()),
             )
             .unwrap();
-            core.scene.as_mut().unwrap().external_light = Some(Default::default());
+            core.volumetric_mut()
+                .unwrap()
+                .scene
+                .as_mut()
+                .unwrap()
+                .external_light = Some(Default::default());
             core.frame(None, false, false, None);
             std::fs::write(
                 dir.join("native-cold-no-point.rgba"),

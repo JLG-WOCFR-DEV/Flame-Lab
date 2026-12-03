@@ -90,9 +90,17 @@ fn all_render_kernels_and_lifecycle() {
         )
         .unwrap();
         core.reset();
-        core.render.resize(&device, 64, 48).unwrap();
+        core.volumetric_mut()
+            .unwrap()
+            .render
+            .resize(&device, 64, 48)
+            .unwrap();
         let patch = serde_json::json!({"detailAmplitude":0,"lightSteps":5,"raySteps":48,"renderScale":0.75});
-        core.render.set_render_params(&device, &patch).unwrap();
+        core.volumetric_mut()
+            .unwrap()
+            .render
+            .set_render_params(&device, &patch)
+            .unwrap();
         let params: FlameRenderParams = core.render.params().clone();
         let mask = flame_core::cpu::brushes::rasterize(&grid, &recipe.solids);
         let scalars = (0..grid.cell_count)
@@ -157,7 +165,9 @@ fn all_render_kernels_and_lifecycle() {
             })
             .collect::<Vec<_>>();
         compare(&res2, &expected, "temporal", 0.002, 0.002);
-        core.render
+        core.volumetric_mut()
+            .unwrap()
+            .render
             .set_render_params(
                 &device,
                 &serde_json::json!({"temporalBlend":0,"emptySpaceSkip":0}),
@@ -169,7 +179,9 @@ fn all_render_kernels_and_lifecycle() {
             half_field(&device, &queue, &core.render.resolved_field().texture),
             fixed
         );
-        core.render
+        core.volumetric_mut()
+            .unwrap()
+            .render
             .set_render_params(&device, &serde_json::json!({"emptySpaceSkip":1}))
             .unwrap();
         core.frame(None, false, true, None);
@@ -207,7 +219,9 @@ fn all_render_kernels_and_lifecycle() {
             },
             scene.size(),
         );
-        core.render
+        core.volumetric_mut()
+            .unwrap()
+            .render
             .set_scene_color(&device, Some(&scene.create_view(&Default::default())))
             .unwrap();
         core.frame(None, false, true, None);
@@ -233,7 +247,11 @@ fn all_render_kernels_and_lifecycle() {
                 );
             }
         }
-        core.render.set_scene_color(&device, None).unwrap();
+        core.volumetric_mut()
+            .unwrap()
+            .render
+            .set_scene_color(&device, None)
+            .unwrap();
         scene.destroy();
         // C42 depth at the near plane must hide the entire volume; removing it
         // restores the exact fixed-jitter image, without any GPU -> CPU picking.
@@ -265,7 +283,9 @@ fn all_render_kernels_and_lifecycle() {
             });
         }
         queue.submit([encoder.finish()]);
-        core.render
+        core.volumetric_mut()
+            .unwrap()
+            .render
             .set_scene_depth(&device, Some(&depth_view))
             .unwrap();
         core.frame(None, false, true, None);
@@ -274,7 +294,11 @@ fn all_render_kernels_and_lifecycle() {
                 .iter()
                 .all(|v| *v == [0.; 4])
         );
-        core.render.set_scene_depth(&device, None).unwrap();
+        core.volumetric_mut()
+            .unwrap()
+            .render
+            .set_scene_depth(&device, None)
+            .unwrap();
         core.frame(None, false, true, None);
         assert_eq!(
             half_field(&device, &queue, &core.render.volume_field().texture),
@@ -337,7 +361,9 @@ fn all_render_kernels_and_lifecycle() {
             assert_eq!(srgb.render.camera().framing_offset, 0.2);
             srgb.dispose();
         }
-        core.render
+        core.volumetric_mut()
+            .unwrap()
+            .render
             .set_render_params(
                 &device,
                 &serde_json::json!({"detailAmplitude":8,"lightSteps":64}),
@@ -355,7 +381,9 @@ fn all_render_kernels_and_lifecycle() {
         core.dispose();
         core.dispose();
         assert!(
-            core.render
+            core.volumetric_mut()
+                .unwrap()
+                .render
                 .set_render_params(&device, &serde_json::json!({"exposure":1}))
                 .is_err()
         );

@@ -377,7 +377,11 @@ impl Trace {
         let index = self.frames.len() as u32;
         self.frames.push(TraceFrame::default());
         self.active = Some(index);
-        if let Some(scene) = &mut core.scene {
+        if let Some(scene) = core
+            .volumetric_mut()
+            .ok()
+            .and_then(|volume| volume.scene.as_mut())
+        {
             scene.queries = Some(self.queries.clone());
         }
         Some(index)
@@ -401,7 +405,11 @@ impl Trace {
     }
     pub fn end(&mut self, core: &mut Core) {
         self.active = None;
-        if let Some(scene) = &mut core.scene {
+        if let Some(scene) = core
+            .volumetric_mut()
+            .ok()
+            .and_then(|volume| volume.scene.as_mut())
+        {
             scene.queries = None;
         }
     }

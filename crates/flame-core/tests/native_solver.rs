@@ -407,7 +407,7 @@ fn wgsl_fields() {
     let wind_solver = Solver::new(wind_recipe, grid);
     for draw in [false, true] {
         let mut wind = gpu_for(&wind_solver, &device, &queue);
-        wind.step_count = 558;
+        wind.volumetric_mut().unwrap().step_count = 558;
         if draw {
             wind.frame(None, true, true, None);
         } else {
@@ -607,7 +607,7 @@ fn c37_images() {
             plan.grid,
         )
         .unwrap();
-        gpu.scene =
+        gpu.volumetric_mut().unwrap().scene =
             Some(flame_core::scene::CoreScene::new(&device, &queue, id, [1280, 900]).unwrap());
         gpu.bind_scene().unwrap();
         gpu.resize(1280, 900).unwrap();

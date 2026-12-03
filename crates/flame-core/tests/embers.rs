@@ -79,7 +79,8 @@ fn capture_bois(
     for rate in [0., 36.] {
         let mut core = core(d, q, Tier::M);
         core.set_ember_rate(rate).unwrap();
-        core.scene = Some(CoreScene::new(d, q, "bois", core.render.size()).unwrap());
+        core.volumetric_mut().unwrap().scene =
+            Some(CoreScene::new(d, q, "bois", core.render.size()).unwrap());
         core.bind_scene().unwrap();
         core.set_camera_pose(serde_json::from_value(pose.clone()).unwrap())
             .unwrap();
@@ -201,7 +202,9 @@ fn depth_and_export() {
                 });
             }
             q.submit([encoder.finish()]);
-            core.render
+            core.volumetric_mut()
+                .unwrap()
+                .render
                 .set_scene_depth(
                     &d,
                     if label == "removed" {
@@ -650,7 +653,9 @@ fn export_volume_and_lifecycle() {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
-    core.render
+    core.volumetric_mut()
+        .unwrap()
+        .render
         .set_scene_depth(&d, Some(&plane.create_view(&Default::default())))
         .unwrap();
     assert!(clear == export(&mut core));

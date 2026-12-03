@@ -38,7 +38,8 @@ fn bois(device: &wgpu::Device, queue: &wgpu::Queue, embers: bool, haze: bool) ->
     } else {
         Core::with_grid(d, q, format, recipe, grid).unwrap()
     };
-    core.scene = Some(CoreScene::new(device, queue, "bois", core.render.size()).unwrap());
+    core.volumetric_mut().unwrap().scene =
+        Some(CoreScene::new(device, queue, "bois", core.render.size()).unwrap());
     core.bind_scene().unwrap();
     core.resize(320, 224).unwrap();
     let mode = if haze { "on" } else { "off" };

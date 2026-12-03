@@ -382,6 +382,12 @@ impl NativeViewport {
         if let Some(home) = home {
             self.home = home;
         }
+        if commands
+            .iter()
+            .any(|command| matches!(command, Command::Camera { .. }))
+        {
+            self.orbit = orbit_of(&self.core.get_camera_pose());
+        }
         if rebuilt || was_basic != self.core.is_basic() {
             self.festival = festival(self.core.recipe_id())?;
             self.orbit = orbit_of(&self.core.get_camera_pose());

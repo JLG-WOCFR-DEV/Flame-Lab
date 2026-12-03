@@ -891,6 +891,8 @@ mod gpui_tests {
             Shell {
                 focus,
                 last_pointer: None,
+                pending_camera: None,
+                camera_settle: None,
                 message: None,
                 viewport: None,
                 studio: crate::session::Studio::new(OpenScene::initial(Tier::M).document),
@@ -1035,6 +1037,47 @@ mod gpui_tests {
         window
             .update(cx, |shell, _, _| {
                 assert_eq!(shell.studio.position(Slider::Size), Some(3))
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn undo_shortcut_flushes_one_pending_orbit(cx: &mut TestAppContext) {
+        let window = shell(cx, 680., 700.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        let initial = window
+            .update(&mut context, |shell, window, cx| {
+                shell.edit(
+                    crate::session::Edit::Slider(Slider::Size, 25),
+                    None,
+                    window,
+                    cx,
+                );
+                let initial = shell.studio.document().value()["camera"].clone();
+                let mut pose: super::CameraPose = serde_json::from_value(initial.clone()).unwrap();
+                pose.position[0] += 0.1;
+                shell.pending_camera = Some(pose.clone());
+                pose.position[0] += 0.15;
+                shell.pending_camera = Some(pose);
+                initial
+            })
+            .unwrap();
+        context.simulate_keystrokes("cmd-z");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert_eq!(shell.studio.document().value()["camera"], initial);
+                assert_eq!(shell.studio.position(Slider::Size), Some(25));
+                let pose = &shell.test_commands.as_ref().unwrap().last().unwrap()["pose"];
+                let read = |value: &serde_json::Value| -> super::CameraPose {
+                    serde_json::from_value(value.clone()).unwrap()
+                };
+                assert_eq!(read(pose), read(&initial));
+            })
+            .unwrap();
+        context.simulate_keystrokes("cmd-z");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(0));
             })
             .unwrap();
     }

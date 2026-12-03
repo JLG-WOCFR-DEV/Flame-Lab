@@ -91,13 +91,15 @@ impl Field {
 fn changes(old: &SceneDocument, new: &SceneDocument) -> Vec<Field> {
     let (old, new) = (old.value(), new.value());
     let mut fields = Vec::new();
-    if old["tier"] != new["tier"] {
-        fields.push(Field {
-            group: "",
-            key: "tier".into(),
-            old: old.get("tier").cloned(),
-            new: new.get("tier").cloned(),
-        });
+    for key in ["tier", "camera"] {
+        if old.get(key) != new.get(key) {
+            fields.push(Field {
+                group: "",
+                key: key.into(),
+                old: old.get(key).cloned(),
+                new: new.get(key).cloned(),
+            });
+        }
     }
     for group in ["combustion", "flow", "render"] {
         let a = old[group].as_object().expect("document validé");

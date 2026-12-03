@@ -7,6 +7,7 @@ use flame_core::{
     document::SceneDocument,
     grid::Tier,
     recipe::{self, DocumentRecipe},
+    render::CameraPose,
     scene::studio_decors,
     session::Command,
 };
@@ -133,15 +134,25 @@ impl Studio {
         self.current().history.label(direction)
     }
 
-    pub fn camera(&mut self, pose: &flame_core::render::CameraPose) -> Result<(), String> {
+    pub fn camera(&mut self, pose: &CameraPose) -> Result<(), String> {
         let slot = self
             .slots
             .get_mut(&self.selected)
             .expect("emplacement actif");
-        slot.document = slot
+        let current: CameraPose = serde_json::from_value(slot.document.value()["camera"].clone())
+            .map_err(|error| error.to_string())?;
+        if current == *pose {
+            return Ok(());
+        }
+        let next = slot
             .document
             .with_view(slot.document.tier(), pose)
             .map_err(|error| error.to_string())?;
+        if next != slot.document {
+            self.gestures.seal();
+            slot.history.record("Caméra", None, &slot.document, &next);
+            slot.document = next;
+        }
         Ok(())
     }
 
@@ -261,6 +272,11 @@ impl Studio {
                     patch: Value::Object(render),
                 });
             }
+            if target.value()["camera"] != slot.document.value()["camera"] {
+                let pose = serde_json::from_value(target.value()["camera"].clone())
+                    .map_err(|error| error.to_string())?;
+                commands.push(Command::Camera { pose });
+            }
             commands
         };
         apply(&commands)?;
@@ -351,14 +367,43 @@ mod tests {
     }
 
     #[test]
+    fn history_undoes_the_settled_orbit_before_the_setting() {
+        let mut studio = studio();
+        let home = studio.document().value()["camera"].clone();
+        perform(&mut studio, Edit::Slider(Slider::Size, 25));
+        let mut pose: flame_core::render::CameraPose =
+            serde_json::from_value(home.clone()).unwrap();
+        let expected = pose.clone();
+        pose.position[0] += 0.25;
+        studio.camera(&pose).unwrap();
+        assert_eq!(studio.history_label(Direction::Undo), Some("Caméra"));
+        studio
+            .apply(Edit::History(Direction::Undo), None, |commands| {
+                assert!(matches!(commands, [Command::Camera { pose }] if pose == &expected));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(studio.position(Slider::Size), Some(25));
+        assert_eq!(studio.document().value()["camera"], home);
+        perform(&mut studio, Edit::History(Direction::Undo));
+        assert_eq!(studio.position(Slider::Size), Some(0));
+        perform(&mut studio, Edit::History(Direction::Redo));
+        perform(&mut studio, Edit::History(Direction::Redo));
+        assert_eq!(studio.position(Slider::Size), Some(25));
+        let redone: CameraPose =
+            serde_json::from_value(studio.document().value()["camera"].clone()).unwrap();
+        assert_eq!(redone, pose);
+    }
+
+    #[test]
     fn history_refused_grid_keeps_step_and_undo_preserves_camera_and_profile() {
         let mut studio = studio();
-        perform(&mut studio, Edit::Grid(Tier::L));
         perform(&mut studio, Edit::Profile("ultra"));
         let mut pose: flame_core::render::CameraPose =
             serde_json::from_value(studio.document().value()["camera"].clone()).unwrap();
         pose.position[0] += 0.25;
         studio.camera(&pose).unwrap();
+        perform(&mut studio, Edit::Grid(Tier::L));
         let saved = studio.document().clone();
         let result = studio.apply(Edit::History(Direction::Undo), None, |commands| {
             assert!(matches!(commands, [Command::Grid { profile, .. }] if profile == "ultra"));

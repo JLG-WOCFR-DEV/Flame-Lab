@@ -21,7 +21,7 @@ use flame_core::grid::Tier;
 use {
     controls::SettingsView,
     documents::{Imports, OpenScene},
-    flame_core::{document::SceneDocument, session::Command},
+    flame_core::{document::SceneDocument, render::CameraPose, session::Command},
     history::{Direction, Gesture},
     session::{Edit, Studio},
     std::path::PathBuf,
@@ -35,6 +35,10 @@ const UI_FONT: &str = "IBM Plex Sans";
 struct Shell {
     focus: FocusHandle,
     last_pointer: Option<Point<Pixels>>,
+    #[cfg(target_os = "macos")]
+    pending_camera: Option<CameraPose>,
+    #[cfg(target_os = "macos")]
+    camera_settle: Option<Task<()>>,
     message: Option<String>,
     #[cfg(target_os = "macos")]
     viewport: Option<native::NativeViewport>,
@@ -62,6 +66,8 @@ impl Shell {
         let mut shell = Self {
             focus,
             last_pointer: None,
+            pending_camera: None,
+            camera_settle: None,
             message: None,
             viewport: None,
             studio: Studio::new(scene.document.clone()),
@@ -160,6 +166,9 @@ impl Shell {
             }
         };
         self.studio.admit(scene.document, scene.path);
+        self.pending_camera = None;
+        self.camera_settle = None;
+        self.last_pointer = None;
         self.settings_view.drag = None;
         self.retained = description;
         self.message = None;
@@ -168,6 +177,7 @@ impl Shell {
     }
     #[cfg(target_os = "macos")]
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settle_camera();
         let ticket = self.imports.begin();
         let picker = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -206,6 +216,7 @@ impl Shell {
 
     #[cfg(target_os = "macos")]
     fn save_to(&mut self, path: PathBuf) -> Result<(), String> {
+        self.settle_camera();
         let snapshot = self.snapshot()?;
         documents::save(&path, &snapshot).map_err(|e| e.to_string())?;
         self.studio.store(snapshot, path);
@@ -266,6 +277,8 @@ impl Shell {
     }
     fn home(&mut self) {
         #[cfg(target_os = "macos")]
+        self.settle_camera();
+        #[cfg(target_os = "macos")]
         if let Some(v) = &mut self.viewport {
             self.imports.begin();
             self.message = v
@@ -283,6 +296,7 @@ impl Shell {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        self.settle_camera();
         if group.is_none() {
             self.settings_view.drag = None;
         }
@@ -339,20 +353,46 @@ impl Shell {
         if let Some(v) = &mut self.viewport {
             self.imports.begin();
             let o = v.orbit;
-            self.message = v
-                .set_orbit(
-                    self.studio.document(),
-                    native::Orbit {
-                        yaw: o.yaw - f64::from(dx) * 0.008,
-                        pitch: o.pitch + f64::from(dy) * 0.006,
-                        distance: o.distance * (1. - f64::from(zoom) * 0.004).clamp(0.5, 1.5),
-                    },
-                )
-                .and_then(|()| self.studio.camera(&v.core.get_camera_pose()))
-                .err();
+            self.message = match v.set_orbit(
+                self.studio.document(),
+                native::Orbit {
+                    yaw: o.yaw - f64::from(dx) * 0.008,
+                    pitch: o.pitch + f64::from(dy) * 0.006,
+                    distance: o.distance * (1. - f64::from(zoom) * 0.004).clamp(0.5, 1.5),
+                },
+            ) {
+                Ok(()) => {
+                    self.pending_camera = Some(v.core.get_camera_pose());
+                    None
+                }
+                Err(error) => Some(error),
+            };
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (dx, dy, zoom);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn settle_camera(&mut self) {
+        self.camera_settle = None;
+        if let Some(pose) = self.pending_camera.take() {
+            self.message = self.studio.camera(&pose).err();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn schedule_camera_settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_camera.is_some() {
+            self.camera_settle = Some(cx.spawn_in(window, async |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(500))
+                    .await;
+                let _ = this.update_in(cx, |shell, _, cx| {
+                    shell.settle_camera();
+                    cx.notify();
+                });
+            }));
+        }
     }
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let modifiers = event.keystroke.modifiers;
@@ -526,6 +566,10 @@ impl Render for Shell {
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
                             this.last_pointer = Some(event.position);
+                            #[cfg(target_os = "macos")]
+                            {
+                                this.camera_settle = None;
+                            }
                             window.focus(&this.focus, cx);
                             this.input(cx);
                         }),
@@ -543,12 +587,14 @@ impl Render for Shell {
                                     0.,
                                 );
                                 this.input(cx);
+                                this.last_pointer = Some(event.position);
                             }
-                            this.last_pointer = Some(event.position);
                         }
                     }))
-                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                         this.orbit(0., 0., f32::from(event.delta.pixel_delta(px(20.)).y));
+                        #[cfg(target_os = "macos")]
+                        this.schedule_camera_settle(_window, cx);
                         this.input(cx);
                     })),
             );
@@ -556,6 +602,12 @@ impl Render for Shell {
         {
             let drag = cx.listener(Self::move_slider);
             let release = cx.listener(Self::release_slider);
+            let finish_orbit = cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                if this.last_pointer.take().is_some() {
+                    this.settle_camera();
+                    cx.notify();
+                }
+            });
             root = root.child(self.render_settings(cx)).child(
                 canvas(
                     |_, _, _| (),
@@ -568,6 +620,7 @@ impl Render for Shell {
                         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
                             if phase == DispatchPhase::Capture && event.button == MouseButton::Left
                             {
+                                finish_orbit(event, window, cx);
                                 release(event, window, cx);
                             }
                         });

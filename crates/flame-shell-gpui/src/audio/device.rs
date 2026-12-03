@@ -1,6 +1,7 @@
 use super::{
     FireSynth, MAX_BOOMS,
-    analyser::{Analyser, Latest},
+    analyser::Analyser,
+    realtime::{Consumer, Publish, Subscribe, latest, ring},
 };
 use crate::vj::Observation;
 use cpal::{
@@ -17,18 +18,22 @@ use std::{
     ptr::NonNull,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
-        mpsc::{self, Receiver, TryRecvError},
+        atomic::{
+            AtomicBool, AtomicU8,
+            Ordering::{AcqRel, Acquire, Relaxed, Release},
+        },
     },
     time::{Duration, Instant},
 };
 
 const BLOCK: usize = 1024;
+const BLOCKS: usize = 8;
 const STALE: Duration = Duration::from_millis(250);
 const RUNNING: u8 = 0;
 const FINISHED: u8 = 1;
 const FAILED: u8 = 2;
 
+#[derive(Clone, Copy)]
 struct Chunk {
     frames: [[f32; 2]; BLOCK],
     len: usize,
@@ -112,9 +117,16 @@ fn check_file(status: i32) -> Result<(), String> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Packet {
+    Samples(Chunk),
+    End(u8),
+}
+
 pub(crate) struct Track {
-    samples: Receiver<Result<Chunk, String>>,
-    pub name: String,
+    samples: Consumer<Packet, BLOCKS>,
+    cancel: Arc<AtomicBool>,
+    name: String,
 }
 
 impl Track {
@@ -125,7 +137,9 @@ impl Track {
             .to_string_lossy()
             .into_owned();
         let (ready, opened) = oneshot::channel();
-        let (tx, samples) = mpsc::sync_channel(8);
+        let (mut tx, samples) = ring();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancelled = cancel.clone();
         std::thread::Builder::new()
             .name("flame-audio-file".into())
             .spawn(move || {
@@ -143,25 +157,39 @@ impl Track {
                             return;
                         }
                     };
-                if ready.send(Ok(())).is_err() || tx.send(Ok(first)).is_err() {
+                if !tx.push(Packet::Samples(first)) || ready.send(Ok(())).is_err() {
                     return;
                 }
-                loop {
-                    let next = decoder.next();
-                    let ended = next.as_ref().map_or(true, |chunk| chunk.len == 0);
-                    if tx.send(next).is_err() || ended {
+                while !tx.closed() && !cancelled.load(Acquire) {
+                    let packet = match decoder.next() {
+                        Ok(chunk) if chunk.len > 0 => Packet::Samples(chunk),
+                        Ok(_) => Packet::End(FINISHED),
+                        Err(_) => Packet::End(FAILED),
+                    };
+                    while !tx.push(packet) {
+                        if tx.closed() || cancelled.load(Acquire) {
+                            return;
+                        }
+                        // Back-pressure stays on the decoder; pop never wakes it.
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    if matches!(packet, Packet::End(_)) {
                         break;
                     }
                 }
             })
             .map_err(|error| error.to_string())?;
         opened.await.map_err(|error| error.to_string())??;
-        Ok(Self { samples, name })
+        Ok(Self {
+            samples,
+            cancel,
+            name,
+        })
     }
 }
 
 struct TrackReader {
-    samples: Receiver<Result<Chunk, String>>,
+    samples: Consumer<Packet, BLOCKS>,
     analysis: Analyser,
     status: Arc<AtomicU8>,
     chunk: Option<Chunk>,
@@ -175,19 +203,23 @@ impl TrackReader {
             .as_ref()
             .is_none_or(|chunk| self.offset == chunk.len)
         {
-            self.chunk = match self.samples.try_recv() {
-                Ok(Ok(chunk)) if chunk.len > 0 => Some(chunk),
-                Ok(Err(_)) => {
-                    self.status.store(FAILED, Relaxed);
+            if self.status.load(Relaxed) != RUNNING {
+                return [0.; 2];
+            }
+            // Read the cursor again after observing closure: the final packet
+            // can have arrived between the first empty read and the close.
+            let packet = self.samples.pop().or_else(|| {
+                self.samples
+                    .closed()
+                    .then(|| self.samples.pop().unwrap_or(Packet::End(FAILED)))
+            });
+            self.chunk = match packet {
+                Some(Packet::Samples(chunk)) => Some(chunk),
+                Some(Packet::End(status)) => {
+                    self.status.store(status, Relaxed);
                     None
                 }
-                Ok(Ok(_)) | Err(TryRecvError::Disconnected) => {
-                    if self.status.load(Relaxed) == RUNNING {
-                        self.status.store(FINISHED, Relaxed);
-                    }
-                    None
-                }
-                Err(TryRecvError::Empty) => None,
+                None => None,
             };
             self.offset = 0;
         }
@@ -225,15 +257,6 @@ impl Default for Signal {
             progress: None,
             silence: true,
         }
-    }
-}
-
-impl Signal {
-    fn for_buffer(&mut self) -> Self {
-        let current = *self;
-        self.booms = 0;
-        self.silence = false;
-        current
     }
 }
 
@@ -279,44 +302,123 @@ fn mix(
     }
 }
 
+struct OutputControl {
+    signal: Publish<(Signal, usize)>,
+    track: Publish<Option<TrackReader>>,
+    track_changed: bool,
+    booms: Arc<AtomicU8>,
+}
+
+struct OutputMixer {
+    signal: Subscribe<(Signal, usize)>,
+    track: Subscribe<Option<TrackReader>>,
+    booms: Arc<AtomicU8>,
+    reset: usize,
+    synth: FireSynth,
+}
+
+impl OutputMixer {
+    fn new(rate: u32, initial: Signal) -> (Self, OutputControl) {
+        let (write_signal, signal) = latest(|| (initial, 0));
+        let (write_track, track) = latest(|| None);
+        let booms = Arc::new(AtomicU8::new(0));
+        (
+            Self {
+                signal,
+                track,
+                booms: booms.clone(),
+                reset: 0,
+                synth: FireSynth::new(rate),
+            },
+            OutputControl {
+                signal: write_signal,
+                track: write_track,
+                track_changed: false,
+                booms,
+            },
+        )
+    }
+
+    // CPAL's data callback owns the synth and uses only fixed-size buffers and
+    // atomic SPSC handoffs. No mutex, allocator, thread wake-up or blocking OS
+    // call is reachable here. Retired track readers are reclaimed by the studio.
+    fn render(&mut self, out: &mut [f32], channels: usize) {
+        let booms = self.booms.swap(0, AcqRel);
+        let (mut signal, reset) = *self.signal.read();
+        signal.silence = self.reset != reset;
+        self.reset = reset;
+        signal.booms = usize::from(booms);
+        mix(
+            out,
+            channels,
+            &mut signal,
+            self.track.read().as_mut(),
+            &mut self.synth,
+        );
+    }
+}
+
 struct DeviceOutput {
-    _stream: Stream,
+    _stream: OutputStream,
     rate: u32,
     failed: Arc<AtomicBool>,
+    control: OutputControl,
 }
 
-struct Input {
-    latest: Latest,
-    status: Arc<AtomicU8>,
-    name: String,
-    // CPAL stops the input stream on Drop. The microphone is never routed to mix().
-    capture: Option<Capture>,
-}
-
-enum Capture {
+enum OutputStream {
     Device {
         _stream: Stream,
     },
     #[cfg(test)]
     Simulated {
-        _stream: tests::SimulatedMic,
+        _stream: tests::SimulatedStream,
+    },
+}
+
+struct Input {
+    latest: Subscribe<Option<Observation>>,
+    status: Arc<AtomicU8>,
+    name: String,
+    source: Source,
+}
+
+enum Source {
+    Track {
+        cancel: Arc<AtomicBool>,
+    },
+    // CPAL stops the input stream on Drop. The microphone is never routed to mix().
+    Microphone {
+        _stream: Stream,
+    },
+    #[cfg(test)]
+    SimulatedMic {
+        _stream: tests::SimulatedStream,
     },
 }
 
 #[derive(Default)]
 pub(crate) struct Audio {
-    signal: Arc<Mutex<Signal>>,
-    track: Arc<Mutex<Option<TrackReader>>>,
+    signal: Signal,
+    reset: usize,
     output: Option<DeviceOutput>,
+    opening_track: bool,
     input: Option<Input>,
 }
 
 impl Audio {
-    pub fn output_rate(&mut self) -> Result<u32, String> {
-        if let Some(output) = &self.output
-            && !output.failed.load(Relaxed)
-        {
-            return Ok(output.rate);
+    pub fn prepare_track(&mut self) -> Result<u32, String> {
+        let rate = self.output_rate()?;
+        self.opening_track = true;
+        Ok(rate)
+    }
+
+    fn output_rate(&mut self) -> Result<u32, String> {
+        if let Some(output) = &self.output {
+            return if output.failed.load(Relaxed) {
+                Err("La sortie audio a été déconnectée.".into())
+            } else {
+                Ok(output.rate)
+            };
         }
         let device = cpal::default_host()
             .default_output_device()
@@ -324,59 +426,53 @@ impl Audio {
         let config = device.default_output_config().map_err(|e| e.to_string())?;
         let rate = config.sample_rate();
         let channels = usize::from(config.channels());
-        let signal = self.signal.clone();
-        let track = self.track.clone();
         let failed = Arc::new(AtomicBool::new(false));
         let report = failed.clone();
-        let mut synth = FireSynth::new(rate);
+        let (mut mixer, control) = OutputMixer::new(rate, self.signal);
         let stream = device
             .build_output_stream(
                 config.config(),
-                move |out: &mut [f32], _| {
-                    let mut signal = {
-                        let Ok(mut controls) = signal.try_lock() else {
-                            out.fill(0.);
-                            return;
-                        };
-                        controls.for_buffer()
-                    };
-                    let mut track = track.try_lock().ok();
-                    mix(
-                        out,
-                        channels,
-                        &mut signal,
-                        track.as_mut().and_then(|slot| slot.as_mut()),
-                        &mut synth,
-                    );
-                },
+                move |out: &mut [f32], _| mixer.render(out, channels),
                 move |_| report.store(true, Relaxed),
                 None,
             )
             .map_err(|err| err.to_string())?;
         stream.play().map_err(|err| err.to_string())?;
         self.output = Some(DeviceOutput {
-            _stream: stream,
+            _stream: OutputStream::Device { _stream: stream },
             rate,
             failed,
+            control,
         });
         Ok(rate)
     }
 
-    pub fn attach_track(&mut self, track: Track, rate: u32) {
-        let input = Input {
-            latest: Latest::default(),
-            status: Arc::new(AtomicU8::new(RUNNING)),
-            name: track.name,
-            capture: None,
-        };
-        *self.track.lock().unwrap() = Some(TrackReader {
+    pub fn attach_track(&mut self, track: Track, rate: u32) -> Result<(), String> {
+        let opening = std::mem::take(&mut self.opening_track);
+        let output = self
+            .output
+            .as_mut()
+            .filter(|output| opening && output.rate == rate && !output.failed.load(Relaxed))
+            .ok_or("La sortie audio de la piste n’est plus disponible.")?;
+        let (publish, latest) = latest(|| None);
+        let status = Arc::new(AtomicU8::new(RUNNING));
+        output.control.track.send(Some(TrackReader {
             samples: track.samples,
-            analysis: Analyser::new(rate, input.latest.clone()),
-            status: input.status.clone(),
+            analysis: Analyser::new(rate, publish),
+            status: status.clone(),
             chunk: None,
             offset: 0,
+        }));
+        output.control.track_changed = true;
+        self.input = Some(Input {
+            latest,
+            status,
+            name: track.name,
+            source: Source::Track {
+                cancel: track.cancel,
+            },
         });
-        self.input = Some(input);
+        Ok(())
     }
 
     pub fn attach_mic(&mut self) -> Result<(), String> {
@@ -385,9 +481,9 @@ impl Audio {
             .ok_or("Aucun micro détecté. Vous pouvez choisir une piste locale.")?;
         let config = device.default_input_config().map_err(|e| e.to_string())?;
         let channels = usize::from(config.channels());
-        let latest = Latest::default();
+        let (publish, latest) = latest(|| None);
         let status = Arc::new(AtomicU8::new(RUNNING));
-        let mut analysis = Analyser::new(config.sample_rate(), latest.clone());
+        let mut analysis = Analyser::new(config.sample_rate(), publish);
         let report = status.clone();
         let stream = device
             .build_input_stream(
@@ -402,49 +498,88 @@ impl Audio {
             )
             .map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
-        self.attach_capture(latest, status, Capture::Device { _stream: stream });
+        self.attach_capture(latest, status, Source::Microphone { _stream: stream });
         Ok(())
     }
 
-    fn attach_capture(&mut self, latest: Latest, status: Arc<AtomicU8>, capture: Capture) {
+    fn attach_capture(
+        &mut self,
+        latest: Subscribe<Option<Observation>>,
+        status: Arc<AtomicU8>,
+        source: Source,
+    ) {
         self.input = Some(Input {
             latest,
             status,
             name: "Micro".into(),
-            capture: Some(capture),
+            source,
         });
     }
 
-    pub fn latest(&self) -> Option<Observation> {
-        *self.input.as_ref()?.latest.try_lock().ok()?
+    pub fn latest(&mut self) -> Option<Observation> {
+        *self.input.as_mut()?.latest.read()
     }
 
     pub fn input_name(&self) -> Option<&str> {
         self.input.as_ref().map(|input| input.name.as_str())
     }
 
-    pub fn stop_input(&mut self) {
-        if self.input.is_none() {
-            return;
-        }
-        self.track.lock().unwrap().take();
-        self.input.take();
-        if self.signal.lock().unwrap().muted {
+    fn track_attached(&self) -> bool {
+        self.input
+            .as_ref()
+            .is_some_and(|input| matches!(input.source, Source::Track { .. }))
+    }
+
+    fn release_idle_output(&mut self) {
+        if !self.fire_wants_output() && !self.opening_track && !self.track_attached() {
             self.output.take();
         }
     }
 
-    pub fn input_ended(&self) -> Option<&'static str> {
-        let input = self.input.as_ref()?;
-        if input.capture.is_none()
-            && self
-                .output
-                .as_ref()
-                .is_some_and(|output| output.failed.load(Relaxed))
+    pub fn stop_input(&mut self) {
+        self.opening_track = false;
+        if let Some(Input {
+            source: Source::Track { cancel },
+            ..
+        }) = self.input.take()
         {
-            return Some("La sortie audio a été déconnectée.");
+            cancel.store(true, Release);
+            if let Some(output) = &mut self.output {
+                output.control.track.send(None);
+                output.control.track_changed = true;
+            }
         }
-        match input.status.load(Relaxed) {
+        self.release_idle_output();
+    }
+
+    pub fn needs_monitoring(&self) -> bool {
+        self.output.is_some() || self.input.is_some()
+    }
+
+    pub fn poll_output_failure(&mut self) -> Option<bool> {
+        let output = self.output.as_mut()?;
+        if !output.failed.load(Relaxed) {
+            if output.control.track_changed {
+                output.control.track_changed = !output.control.track.reclaim();
+            }
+            return None;
+        }
+        let track_interrupted = self.opening_track || self.track_attached();
+        self.signal.muted = true;
+        if track_interrupted {
+            self.stop_input();
+        }
+        self.output.take();
+        Some(track_interrupted)
+    }
+
+    pub fn stop(&mut self) {
+        self.signal.muted = true;
+        self.stop_input();
+    }
+
+    pub fn input_ended(&self) -> Option<&'static str> {
+        match self.input.as_ref()?.status.load(Relaxed) {
             FINISHED => Some("Piste terminée."),
             FAILED => Some("Source audio interrompue."),
             _ => None,
@@ -452,57 +587,82 @@ impl Audio {
     }
 
     pub fn set_paused(&mut self, paused: bool) {
-        let mut signal = self.signal.lock().unwrap();
-        signal.paused = paused;
-        signal.progress = None;
-        signal.booms = 0;
-        signal.silence = true;
-        if let Some(input) = &self.input {
-            input.latest.lock().unwrap().take();
+        self.signal.paused = paused;
+        self.signal.progress = None;
+        self.reset_signal();
+        if let Some(input) = &mut self.input {
+            input.latest.read().take();
         }
     }
 
-    pub fn publish(&self, fire: Option<f64>, jet: bool, boom: bool) {
-        let mut signal = self.signal.lock().unwrap();
+    fn reset_signal(&mut self) {
+        self.reset = self.reset.wrapping_add(1);
+        if let Some(output) = &mut self.output {
+            output.control.booms.store(0, Relaxed);
+        }
+        self.send_signal();
+    }
+
+    fn send_signal(&mut self) {
+        if let Some(output) = &mut self.output {
+            output.control.signal.send((self.signal, self.reset));
+        }
+    }
+
+    pub fn publish(&mut self, fire: Option<f64>, jet: bool, boom: bool) {
         if let Some(fire) = fire {
-            signal.fire = fire as f32;
+            self.signal.fire = fire as f32;
         }
-        signal.jet = f32::from(u8::from(jet));
-        signal.progress = Some(Instant::now());
-        if boom && !signal.muted {
-            signal.booms = (signal.booms + 1).min(MAX_BOOMS);
+        self.signal.jet = f32::from(u8::from(jet));
+        self.signal.progress = Some(Instant::now());
+        self.send_signal();
+        if boom
+            && self.fire_wants_output()
+            && let Some(output) = &mut self.output
+        {
+            // The producer can race only with a swap to zero on the callback.
+            let booms = &output.control.booms;
+            let _ = booms.try_update(Release, Relaxed, |count| {
+                (usize::from(count) < MAX_BOOMS).then(|| count + 1)
+            });
         }
+    }
+
+    fn fire_wants_output(&self) -> bool {
+        !self.signal.muted && self.signal.volume != 0
     }
 
     pub fn enabled(&self) -> bool {
-        self.output
-            .as_ref()
-            .is_some_and(|output| !output.failed.load(Relaxed))
-            && !self.signal.lock().unwrap().muted
+        !self.signal.muted
     }
 
     pub fn volume(&self) -> u8 {
-        self.signal.lock().unwrap().volume
+        self.signal.volume
     }
 
-    pub fn volume_by(&self, delta: i16) {
-        let mut signal = self.signal.lock().unwrap();
-        signal.volume = (i16::from(signal.volume) + delta).clamp(0, 100) as u8;
-        if signal.volume == 0 {
-            signal.booms = 0;
-            signal.silence = true;
+    pub fn volume_by(&mut self, delta: i16) -> Result<(), String> {
+        let volume = (i16::from(self.signal.volume) + delta).clamp(0, 100) as u8;
+        if volume != 0 && self.enabled() {
+            self.output_rate()?;
         }
+        self.signal.volume = volume;
+        if volume == 0 {
+            self.reset_signal();
+            self.release_idle_output();
+        } else {
+            self.send_signal();
+        }
+        Ok(())
     }
 
     pub fn toggle(&mut self) -> Result<(), String> {
         let enable = !self.enabled();
-        if enable {
+        if enable && self.volume() != 0 {
             self.output_rate()?;
         }
-        let mut signal = self.signal.lock().unwrap();
-        signal.muted = !enable;
-        signal.booms = 0;
-        signal.silence = true;
+        self.signal.muted = !enable;
+        self.reset_signal();
+        self.release_idle_output();
         Ok(())
     }
 }
@@ -604,61 +764,216 @@ mod tests {
     #[test]
     fn impulses_are_bounded_and_do_not_replay_after_pause() {
         let mut audio = Audio::default();
-        audio.signal.lock().unwrap().muted = false;
+        let (_, _, mut mixer) = output(&mut audio);
+        audio.toggle().unwrap();
         for _ in 0..500 {
             audio.publish(Some(0.), false, true);
         }
-        assert_eq!(audio.signal.lock().unwrap().booms, MAX_BOOMS);
         let mut out = [0.; 1024];
-        let mut synth = FireSynth::new(48000);
-        mix(
-            &mut out,
-            1,
-            &mut audio.signal.lock().unwrap(),
-            None,
-            &mut synth,
-        );
+        mixer.render(&mut out, 1);
         assert!(out.iter().any(|sample| sample.abs() > 0.001));
-        assert_eq!(synth.booms.iter().flatten().count(), MAX_BOOMS);
+        assert_eq!(mixer.synth.booms.iter().flatten().count(), MAX_BOOMS);
         audio.set_paused(true);
         audio.set_paused(false);
         audio.publish(Some(0.), false, false);
-        mix(
-            &mut out,
-            1,
-            &mut audio.signal.lock().unwrap(),
-            None,
-            &mut synth,
-        );
+        mixer.render(&mut out, 1);
         assert!(out.iter().all(|sample| *sample == 0.));
     }
 
-    pub(super) struct SimulatedMic(Arc<AtomicBool>);
+    pub(super) struct SimulatedStream(Arc<AtomicBool>);
 
-    impl Drop for SimulatedMic {
+    impl Drop for SimulatedStream {
         fn drop(&mut self) {
             self.0.store(true, Relaxed);
         }
     }
 
+    fn output(audio: &mut Audio) -> (Arc<AtomicBool>, Arc<AtomicBool>, OutputMixer) {
+        let (mixer, control) = OutputMixer::new(48000, audio.signal);
+        let dropped = Arc::new(AtomicBool::new(false));
+        let failed = Arc::new(AtomicBool::new(false));
+        audio.output = Some(DeviceOutput {
+            _stream: OutputStream::Simulated {
+                _stream: SimulatedStream(dropped.clone()),
+            },
+            rate: 48000,
+            failed: failed.clone(),
+            control,
+        });
+        (dropped, failed, mixer)
+    }
+
+    #[test]
+    fn muting_fire_drops_its_only_output() {
+        let mut audio = Audio::default();
+        audio.signal.muted = false;
+        let (dropped, _, _) = output(&mut audio);
+        audio.toggle().unwrap();
+        assert!(dropped.load(Relaxed), "U laisse la sortie ouverte");
+    }
+
+    #[test]
+    fn unreadable_track_drops_a_provisional_output() {
+        let mut audio = Audio::default();
+        let (dropped, _, _) = output(&mut audio);
+        assert_eq!(audio.prepare_track().unwrap(), 48000);
+        let path = PathBuf::from("/dev/null/flame-unreadable.wav");
+        assert!(pollster::block_on(Track::open(path, 48000)).is_err());
+        audio.stop_input();
+        assert!(
+            dropped.load(Relaxed),
+            "échec de décodage : sortie encore ouverte"
+        );
+    }
+
+    #[test]
+    fn cancelling_track_before_attach_drops_the_output() {
+        let mut audio = Audio::default();
+        let (dropped, _, _) = output(&mut audio);
+        assert_eq!(audio.prepare_track().unwrap(), 48000);
+        audio.stop_input();
+        assert!(
+            dropped.load(Relaxed),
+            "annulation avant attachement : sortie encore ouverte"
+        );
+    }
+
+    #[test]
+    fn detects_disconnected_output_when_only_fire_is_playing() {
+        let mut audio = Audio::default();
+        audio.signal.muted = false;
+        let (dropped, failed, _) = output(&mut audio);
+        failed.store(true, Relaxed);
+        assert_eq!(audio.poll_output_failure(), Some(false));
+        assert!(dropped.load(Relaxed));
+        assert!(!audio.enabled());
+        assert_eq!(audio.poll_output_failure(), None);
+    }
+
+    #[test]
+    fn source_du_callback_sans_reception_qui_reveille_un_thread() {
+        let source = include_str!("device.rs");
+        let decoder = source
+            .split_once("impl Track {")
+            .unwrap()
+            .1
+            .split_once("struct TrackReader")
+            .unwrap()
+            .0;
+        assert!(
+            !decoder.contains("sync_channel"),
+            "file pleine : try_recv réveille le producteur sous un mutex de std"
+        );
+        for (start, end) in [
+            ("impl TrackReader {", "struct Signal"),
+            ("fn mix(", "struct OutputControl"),
+            ("fn render(&mut self, out:", "struct DeviceOutput"),
+        ] {
+            let callback = source
+                .split_once(start)
+                .unwrap()
+                .1
+                .split_once(end)
+                .unwrap()
+                .0;
+            assert!(!callback.contains(".lock(") && !callback.contains(".try_lock("));
+            assert!(!callback.contains(".try_recv("));
+        }
+        let analyser = include_str!("analyser.rs")
+            .split_once("#[cfg(test)]")
+            .unwrap()
+            .0;
+        assert!(!analyser.contains("Mutex"));
+    }
+
+    #[test]
+    fn saturated_track_drains_in_order_while_fire_is_muted() {
+        let mut audio = Audio::default();
+        audio.signal.muted = false;
+        let (dropped, _, mut mixer) = output(&mut audio);
+        assert_eq!(audio.prepare_track().unwrap(), 48000);
+        let (mut decoder, samples) = ring();
+        let cancel = Arc::new(AtomicBool::new(false));
+        audio
+            .attach_track(
+                Track {
+                    samples,
+                    cancel: cancel.clone(),
+                    name: "Piste simulée".into(),
+                },
+                48000,
+            )
+            .unwrap();
+
+        for block in 1..=BLOCKS {
+            assert!(decoder.push(Packet::Samples(Chunk {
+                frames: [[block as f32 * 0.1, -0.5]; BLOCK],
+                len: BLOCK,
+            })));
+        }
+        assert!(!decoder.push(Packet::End(FAILED)));
+        audio.toggle().unwrap();
+        assert!(!dropped.load(Relaxed), "la piste garde la sortie malgré U");
+        let mut out = [0.; BLOCK * 2];
+        for block in 1..=BLOCKS {
+            mixer.render(&mut out, 2);
+            assert!(
+                out.chunks_exact(2)
+                    .all(|frame| frame == [block as f32 * 0.1, -0.5])
+            );
+            if block == 1 {
+                assert!(decoder.push(Packet::End(FAILED)));
+            }
+        }
+        mixer.render(&mut out, 2);
+        assert!(out.iter().all(|sample| *sample == 0.));
+        assert_eq!(audio.input_ended(), Some("Source audio interrompue."));
+        audio.stop_input();
+        assert!(cancel.load(Relaxed));
+        assert!(dropped.load(Relaxed));
+    }
+
+    #[test]
+    fn zero_volume_releases_the_output_but_preserves_the_fire_toggle() {
+        let mut audio = Audio::default();
+        let (dropped, _, _) = output(&mut audio);
+        audio.toggle().unwrap();
+        audio.volume_by(-100).unwrap();
+        assert!(dropped.load(Relaxed));
+        assert!(audio.enabled());
+        audio.toggle().unwrap();
+        assert!(!audio.enabled());
+    }
+
+    #[test]
+    fn losing_the_output_while_opening_a_track_clears_the_reservation() {
+        let mut audio = Audio::default();
+        let (dropped, failed, _) = output(&mut audio);
+        assert_eq!(audio.prepare_track().unwrap(), 48000);
+        failed.store(true, Relaxed);
+        assert_eq!(audio.poll_output_failure(), Some(true));
+        assert!(dropped.load(Relaxed));
+        assert!(!audio.opening_track);
+    }
+
     #[test]
     fn simulated_microphone_feeds_mapping_and_stops_once() {
         let mut audio = Audio::default();
-        let latest = Latest::default();
+        let (mut publish, latest) = latest(|| None);
         let stopped = Arc::new(AtomicBool::new(false));
         audio.attach_capture(
-            latest.clone(),
+            latest,
             Arc::new(AtomicU8::new(RUNNING)),
-            Capture::Simulated {
-                _stream: SimulatedMic(stopped.clone()),
+            Source::SimulatedMic {
+                _stream: SimulatedStream(stopped.clone()),
             },
         );
-        *latest.lock().unwrap() = Some(Observation {
+        publish.send(Some(Observation {
             at: 1.,
             bass: 0.9,
             mid: 0.1,
             treble: 0.1,
-        });
+        }));
         assert_eq!(
             Mapping::default().sample(audio.latest()),
             (2, Some(Tool::Lance))
@@ -669,12 +984,12 @@ mod tests {
         assert!(!stopped.load(Relaxed));
         audio.stop_input();
         assert!(stopped.load(Relaxed));
-        *latest.lock().unwrap() = Some(Observation {
+        publish.send(Some(Observation {
             at: 2.,
             bass: 1.,
             mid: 1.,
             treble: 1.,
-        });
+        }));
         audio.stop_input();
         assert!(audio.latest().is_none());
         assert!(audio.input_name().is_none());
@@ -699,47 +1014,32 @@ mod tests {
         std::fs::write(&path, wav).unwrap();
         let track = pollster::block_on(Track::open(path.clone(), RATE)).unwrap();
         let mut audio = Audio::default();
-        audio.attach_track(track, RATE);
+        let (dropped, _, mut mixer) = output(&mut audio);
+        audio.prepare_track().unwrap();
+        audio.attach_track(track, RATE).unwrap();
         let mut out = [0.; 128];
-        let mut synth = FireSynth::new(RATE);
-        let render = |audio: &Audio, out: &mut [f32], synth: &mut FireSynth| {
-            let mut slot = audio.track.lock().unwrap();
-            mix(
-                out,
-                2,
-                &mut audio.signal.lock().unwrap(),
-                slot.as_mut(),
-                synth,
-            );
-        };
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while audio.track.lock().unwrap().as_ref().unwrap().offset == 0 {
-            assert!(Instant::now() < deadline, "premier bloc du fichier");
-            render(&audio, &mut out, &mut synth);
-            std::thread::yield_now();
-        }
+        mixer.render(&mut out, 2);
         assert!(out.iter().any(|sample| *sample > 0.));
-        let position = audio.track.lock().unwrap().as_ref().unwrap().offset;
+        let position = mixer.track.read().as_ref().unwrap().offset;
         audio.set_paused(true);
-        render(&audio, &mut out, &mut synth);
+        mixer.render(&mut out, 2);
         assert!(out.iter().all(|sample| *sample == 0.));
-        assert_eq!(
-            audio.track.lock().unwrap().as_ref().unwrap().offset,
-            position
-        );
+        assert_eq!(mixer.track.read().as_ref().unwrap().offset, position);
         audio.set_paused(false);
-        render(&audio, &mut out, &mut synth);
+        mixer.render(&mut out, 2);
         assert_eq!(
-            audio.track.lock().unwrap().as_ref().unwrap().offset,
+            mixer.track.read().as_ref().unwrap().offset,
             position + out.len() / 2
         );
+        let deadline = Instant::now() + Duration::from_secs(2);
         while audio.input_ended().is_none() {
             assert!(Instant::now() < deadline, "fin du fichier");
-            render(&audio, &mut out, &mut synth);
+            mixer.render(&mut out, 2);
+            std::thread::yield_now();
         }
         assert_eq!(audio.input_ended(), Some("Piste terminée."));
         audio.stop_input();
-        assert!(audio.track.lock().unwrap().is_none());
+        assert!(dropped.load(Relaxed));
         std::fs::remove_file(path).unwrap();
     }
 }

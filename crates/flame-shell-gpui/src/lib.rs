@@ -566,9 +566,9 @@ impl Shell {
                     match key {
                         "j" => self.toggle_vj(window, cx),
                         "k" => self.toggle_spectacle(),
-                        "u" => self.set_sound(None),
-                        "-" => self.set_sound(Some(-5)),
-                        "=" => self.set_sound(Some(5)),
+                        "u" => self.set_sound(None, cx),
+                        "-" => self.set_sound(Some(-5), cx),
+                        "=" => self.set_sound(Some(5), cx),
                         _ => unreachable!(),
                     }
                     self.input(cx);
@@ -738,19 +738,18 @@ fn window_visible(window: &Window) -> Option<bool> {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(target_os = "macos")]
-        if let Some(viewport) = &self.viewport {
+        if let Some(viewport) = &mut self.viewport {
             if viewport.lost.load(std::sync::atomic::Ordering::Relaxed) > 0 {
-                if self.show_active() || !viewport.paused {
+                if !viewport.paused || viewport.audio.needs_monitoring() || self.show_active() {
                     if let Some(viewport) = &mut self.viewport {
                         viewport.paused = true;
-                        viewport.audio.set_paused(true);
+                        viewport.audio.stop();
                     }
                     self.stop_show(false);
                     self.message = Some("Périphérique graphique perdu.".into());
                 }
-            } else if let Some(message) = viewport.audio.input_ended() {
-                self.stop_show(false);
-                self.message = Some(message.into());
+            } else {
+                self.poll_audio_events();
             }
         }
         #[cfg(target_os = "macos")]

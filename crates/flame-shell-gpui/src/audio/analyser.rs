@@ -1,13 +1,12 @@
 //! The Web Audio analyser's 2048-sample Blackman window and C134 band scaling.
+use super::realtime::Publish;
 use crate::vj::Observation;
-use std::sync::{Arc, Mutex};
 
 const SIZE: usize = 2048;
 const HOP: usize = 512;
-pub(super) type Latest = Arc<Mutex<Option<Observation>>>;
 
 pub(super) struct Analyser {
-    latest: Latest,
+    latest: Publish<Option<Observation>>,
     samples: [f32; SIZE],
     window: [f32; SIZE],
     real: [f32; SIZE],
@@ -18,7 +17,7 @@ pub(super) struct Analyser {
 }
 
 impl Analyser {
-    pub fn new(rate: u32, latest: Latest) -> Self {
+    pub fn new(rate: u32, latest: Publish<Option<Observation>>) -> Self {
         let rate = f64::from(rate);
         Self {
             latest,
@@ -74,14 +73,12 @@ impl Analyser {
                 .sum();
             ((10. * (power / scale).log10() + 52.) / 42.).clamp(0., 1.)
         };
-        if let Ok(mut latest) = self.latest.try_lock() {
-            *latest = Some(Observation {
-                at: self.total as f64 / self.rate,
-                bass: band(0),
-                mid: band(1),
-                treble: band(2),
-            });
-        }
+        self.latest.send(Some(Observation {
+            at: self.total as f64 / self.rate,
+            bass: band(0),
+            mid: band(1),
+            treble: band(2),
+        }));
     }
 }
 
@@ -96,12 +93,12 @@ mod tests {
             (750., Some(1)),
             (4000., Some(2)),
         ] {
-            let latest = Latest::default();
-            let mut analyser = Analyser::new(48000, latest.clone());
+            let (tx, mut latest) = super::super::realtime::latest(|| None);
+            let mut analyser = Analyser::new(48000, tx);
             for i in 0..SIZE {
                 analyser.push(0.7 * (std::f32::consts::TAU * hz * i as f32 / 48000.).sin());
             }
-            let frame = latest.lock().unwrap().unwrap();
+            let frame = latest.read().unwrap();
             assert_eq!(frame.at, SIZE as f64 / 48000.);
             for (i, energy) in [frame.bass, frame.mid, frame.treble]
                 .into_iter()

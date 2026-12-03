@@ -1,6 +1,7 @@
 //! CPU envelopes for the fire accompaniment. The device callback owns the synth.
 mod analyser;
 mod device;
+mod realtime;
 pub(crate) use device::{Audio, Track, authorize_mic};
 
 const MAX_BOOMS: usize = 4;

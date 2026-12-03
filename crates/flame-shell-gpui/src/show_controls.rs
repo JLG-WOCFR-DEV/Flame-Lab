@@ -29,6 +29,7 @@ enum Request {
 pub(crate) struct ShowControls {
     request: Request,
     generation: u64,
+    monitoring_audio: bool,
     #[cfg(test)]
     pub(crate) test_spectacle: bool,
 }
@@ -215,11 +216,16 @@ impl Shell {
                 let source = match picker.await {
                     Ok(Ok(Some(paths))) if paths.len() == 1 => {
                         let rate = this
-                            .update_in(cx, |shell, _, _| {
+                            .update_in(cx, |shell, _, cx| {
                                 if !shell.show_controls.accepts(ticket) {
                                     return None;
                                 }
-                                shell.viewport.as_mut().map(|view| view.audio.output_rate())
+                                let rate = shell
+                                    .viewport
+                                    .as_mut()
+                                    .map(|view| view.audio.prepare_track());
+                                shell.monitor_audio(cx);
+                                rate
                             })
                             .ok()
                             .flatten();
@@ -255,9 +261,12 @@ impl Shell {
                 return Ok(());
             };
             match source {
-                Some(VjSource::Track(track, rate)) => view.audio.attach_track(track, rate),
+                Some(VjSource::Track(track, rate)) => view.audio.attach_track(track, rate)?,
                 Some(VjSource::Microphone) => view.audio.attach_mic()?,
-                None => return Ok(()),
+                None => {
+                    view.audio.stop_input();
+                    return Ok(());
+                }
             }
             self.resume_vj()
         });
@@ -265,20 +274,77 @@ impl Shell {
             self.stop_show(false);
         }
         self.message = result.err();
+        self.monitor_audio(cx);
         self.input(cx);
     }
 
-    pub(crate) fn set_sound(&mut self, volume: Option<i16>) {
+    pub(crate) fn poll_audio_events(&mut self) -> bool {
+        let Some(viewport) = &mut self.viewport else {
+            return false;
+        };
+        if let Some(track_interrupted) = viewport.audio.poll_output_failure() {
+            if track_interrupted {
+                self.stop_show(false);
+            }
+            self.message = Some("La sortie audio a été déconnectée.".into());
+        } else if let Some(message) = viewport.audio.input_ended() {
+            self.stop_show(false);
+            self.message = Some(message.into());
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn monitor_audio(&mut self, cx: &Context<Self>) {
+        if self.show_controls.monitoring_audio
+            || !self
+                .viewport
+                .as_ref()
+                .is_some_and(|view| view.audio.needs_monitoring())
+        {
+            return;
+        }
+        self.show_controls.monitoring_audio = true;
+        // An occluded window stops drawing. Device cleanup must continue there.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(100))
+                    .await;
+                let active = this.update(cx, |shell, cx| {
+                    if shell.poll_audio_events() {
+                        cx.notify();
+                    }
+                    let active = shell
+                        .viewport
+                        .as_ref()
+                        .is_some_and(|view| view.audio.needs_monitoring());
+                    shell.show_controls.monitoring_audio = active;
+                    active
+                });
+                if !matches!(active, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn set_sound(&mut self, volume: Option<i16>, cx: &Context<Self>) {
         if !self.show_available() {
             return;
         }
         if let Some(view) = &mut self.viewport {
             if let Some(delta) = volume {
-                view.audio.volume_by(delta);
+                if let Err(message) = view.audio.volume_by(delta) {
+                    self.message = Some(message);
+                }
             } else {
                 self.message = view.audio.toggle().err();
             }
         }
+        self.monitor_audio(cx);
     }
 
     pub(crate) fn show_panel(&self, cx: &Context<Self>) -> impl IntoElement {

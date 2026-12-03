@@ -514,7 +514,7 @@ impl NativeViewport {
                 tool_error = Some(error);
                 let _ = self.stop_playback();
                 let _ = self.tools.reset(&mut self.core);
-                self.audio.stop_input();
+                self.audio.stop();
             }
             let writes = sample.map(|index| self.trace.as_ref().unwrap().step_writes(index, s));
             self.core.step_with_timestamps(writes);

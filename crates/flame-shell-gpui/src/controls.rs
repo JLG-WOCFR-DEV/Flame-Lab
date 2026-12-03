@@ -524,7 +524,7 @@ impl Shell {
             Action::Spectacle => self.toggle_spectacle(),
             Action::PyroVj => self.toggle_vj(window, cx),
             Action::PickVj(mic) => self.pick_vj(*mic, window, cx),
-            Action::Sound(volume) => self.set_sound(*volume),
+            Action::Sound(volume) => self.set_sound(*volume, cx),
             Action::WindPanel => {
                 self.yield_spectacle();
                 self.settings_view.wind_open = !self.settings_view.wind_open;

@@ -735,3 +735,110 @@ fn session_command_survives_grid_and_basic() {
     let _ = c.set_render_profile("balanced").unwrap();
     assert!(selected(&c));
 }
+
+fn tool_palette_fixture() -> (crate::sim::Core, Brush) {
+    let (device, queue) = device();
+    let r = recipe::native("bois").unwrap();
+    let mut tool = r.brushes[0].clone();
+    tool.id = "outil-lance".into();
+    tool.shape = recipe::Shape::Sphere;
+    tool.a = [0., 0.4, 0.];
+    tool.radius = 0.15;
+    tool.softness = 0.03;
+    let grid = r.grid(Tier::S);
+    let mut core = crate::sim::Core::with_native_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        r,
+        grid,
+    )
+    .unwrap();
+    core.volumetric_mut().unwrap().scene =
+        Some(crate::scene::CoreScene::new(&device, &queue, "bois", core.render.size()).unwrap());
+    core.bind_scene().unwrap();
+    (core, tool)
+}
+
+fn apply_palette(core: &mut crate::sim::Core, id: &str, palette: Palette) -> Result<(), String> {
+    core.apply_commands(&[crate::session::Command::SourcePalette {
+        id: id.into(),
+        palette,
+    }])
+}
+
+fn tool_palette(core: &crate::sim::Core, tool: &Brush) -> Option<Palette> {
+    core.volumetric()
+        .unwrap()
+        .source_palettes()
+        .find_map(|(id, palette)| (id == tool.id).then_some(palette))
+}
+
+#[test]
+#[ignore = "Metal, TCP 47391, FLAME_NATIVE_SPECIES=on"]
+fn tool_palette_survives_document_grid() {
+    use crate::session::Command;
+    let _lock = context::campaign_lock().unwrap();
+    let (mut core, tool) = tool_palette_fixture();
+    core.set_tool_brushes(std::slice::from_ref(&tool)).unwrap();
+    apply_palette(&mut core, &tool.id, Palette::Copper).unwrap();
+    let camera = recipe::native("bois").unwrap().camera;
+    core.apply_commands(&[Command::Grid {
+        document: serde_json::json!({
+            "version": 1, "preset": "bois", "tier": "M", "camera": camera,
+            "combustion": {}, "flow": {}, "render": {}
+        }),
+        profile: "balanced".into(),
+    }])
+    .unwrap();
+    assert_eq!(core.active_grid().unwrap().tier, Tier::M);
+    assert_eq!(tool_palette(&core, &tool), None);
+    core.apply_commands(&[Command::StudioBrushes {
+        brushes: vec![tool.clone()],
+    }])
+    .unwrap();
+    assert_eq!(
+        tool_palette(&core, &tool),
+        Some(Palette::Copper),
+        "palette après réapparition de l’outil via la grille du studio"
+    );
+    let volume = core.volumetric_mut().unwrap();
+    volume.step();
+    assert!(
+        read(volume, &volume.species().unwrap().field)
+            .iter()
+            .any(|w| w[1] > 0.)
+    );
+}
+
+#[test]
+#[ignore = "Metal, TCP 47391, FLAME_NATIVE_SPECIES=on"]
+fn tool_palette_survives_profile_grid_and_basic() {
+    let _lock = context::campaign_lock().unwrap();
+    let (mut core, tool) = tool_palette_fixture();
+    core.set_tool_brushes(std::slice::from_ref(&tool)).unwrap();
+    apply_palette(&mut core, &tool.id, Palette::Copper).unwrap();
+    core.reconfigure_profile_grid(Tier::M).unwrap();
+    assert_eq!(core.active_grid().unwrap().tier, Tier::M);
+    assert_eq!(tool_palette(&core, &tool), Some(Palette::Copper));
+
+    core.set_tool_brushes(&[]).unwrap();
+    core.reconfigure_profile_grid(Tier::S).unwrap();
+    core.set_tool_brushes(std::slice::from_ref(&tool)).unwrap();
+    assert_eq!(
+        tool_palette(&core, &tool),
+        Some(Palette::Copper),
+        "palette après changement de grille du profil avec l’outil absent"
+    );
+
+    core.set_tool_brushes(&[]).unwrap();
+    apply_palette(&mut core, "buche-0", Palette::Sodium).unwrap();
+    let _ = core.set_render_profile("basic").unwrap();
+    let _ = core.set_render_profile("balanced").unwrap();
+    core.set_tool_brushes(std::slice::from_ref(&tool)).unwrap();
+    assert_eq!(tool_palette(&core, &tool), Some(Palette::Copper));
+    apply_palette(&mut core, &tool.id, Palette::Neutral).unwrap();
+    core.set_tool_brushes(&[]).unwrap();
+    core.set_tool_brushes(std::slice::from_ref(&tool)).unwrap();
+    assert_eq!(tool_palette(&core, &tool), Some(Palette::Neutral));
+}

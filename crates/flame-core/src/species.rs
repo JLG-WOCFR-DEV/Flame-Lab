@@ -215,16 +215,25 @@ impl VolumetricCore {
             })
     }
     pub(crate) fn session_palettes(&self) -> Vec<(String, Palette)> {
-        self.source_palettes()
-            .filter(|(_, p)| *p != Palette::Neutral && !p.transient())
-            .map(|(id, p)| (id.to_owned(), p))
+        self.species()
+            .into_iter()
+            .flat_map(|field| &field.selections)
+            .filter(|(_, (palette, _))| !palette.transient())
+            .map(|(id, (palette, _))| (id.clone(), *palette))
             .collect()
     }
     pub(crate) fn restore_palettes(&mut self, values: &[(String, Palette)]) {
-        for (id, palette) in values {
-            if self.source_palettes().any(|(source, _)| source == id) {
-                self.set_source_palette(id, *palette).expect("foyer actif");
-            }
+        if let Some(field) = self.native.as_mut().and_then(|n| n.species.as_mut()) {
+            // Studio tools may be absent until the next brush upload.
+            field.selections.extend(
+                values
+                    .iter()
+                    .map(|(id, palette)| (id.clone(), (*palette, 0.))),
+            );
+            field.sync(
+                &self.queue,
+                self.recipe.brushes.iter().chain(&self.tool_brushes),
+            );
         }
     }
     pub fn set_source_palette(&mut self, id: &str, palette: Palette) -> Result<(), String> {
@@ -237,9 +246,9 @@ impl VolumetricCore {
         if !sources.clone().any(|b| b.id == id && b.kind == Kind::Fuel) {
             return Err("Foyer inconnu".into());
         }
-        field
-            .selections
-            .retain(|k, _| sources.clone().any(|b| &b.id == k));
+        field.selections.retain(|id, (palette, _)| {
+            !palette.transient() || sources.clone().any(|brush| &brush.id == id)
+        });
         if palette == Palette::Neutral {
             field.selections.remove(id);
         } else {

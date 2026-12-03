@@ -480,6 +480,50 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn wind_reaches_the_studio_on_the_current_step() {
+        use flame_core::{context, recipe::DocumentRecipe, session::StudioView};
+        let _lock = context::campaign_lock().unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+        let document = default_document("brasier", Tier::S, None).unwrap();
+        let plan = DocumentRecipe::prepare(&document).unwrap();
+        let mut core = Core::with_native_grid(
+            device,
+            queue,
+            wgpu::TextureFormat::Bgra8Unorm,
+            plan.recipe,
+            plan.grid,
+        )
+        .unwrap();
+        let mut playback = Playback::vj(&document).unwrap();
+        let mut reference = Playback::vj(&document).unwrap();
+        let mut tools = ManualTools::default();
+        let observation = Some(Observation {
+            at: 1.,
+            bass: 0.95,
+            mid: 0.2,
+            treble: 0.1,
+        });
+        let step = core.simulation_step();
+        let expected = reference.sample(step, observation).unwrap().wind;
+        assert!(expected.is_some());
+        assert_ne!(core.effective_studio_wind(), expected);
+        playback.step(&mut core, &mut tools, observation).unwrap();
+        tools.step(&mut core, &document, None).unwrap();
+        assert_eq!(core.simulation_step(), step);
+        assert_eq!(
+            core.effective_studio_wind(),
+            expected,
+            "vent effectif au pas {step}"
+        );
+    }
+
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct ReferenceAim {

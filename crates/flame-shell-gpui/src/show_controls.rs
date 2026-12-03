@@ -95,6 +95,19 @@ impl Shell {
         }
     }
 
+    pub(crate) fn stop_for_device_loss(&mut self) {
+        if let Some(viewport) = self.viewport.as_mut().or(self.export.parked.as_mut()) {
+            viewport.paused = true;
+            viewport.audio.stop();
+        }
+        self.show_controls.deferred_vj = None;
+        self.show_controls.export_audio_event = None;
+        // A parked core is shared with the worker. Its playback wind and
+        // brushes are released after the worker returns the core to the shell.
+        self.stop_show(false);
+        self.message = Some(crate::exports::DEVICE_LOST.into());
+    }
+
     pub(crate) fn resume_vj(&mut self) -> Result<(), String> {
         let Some(viewport) = &mut self.viewport else {
             return Ok(());

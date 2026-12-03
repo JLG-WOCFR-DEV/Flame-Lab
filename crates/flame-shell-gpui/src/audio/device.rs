@@ -411,6 +411,23 @@ pub(crate) struct Audio {
 }
 
 impl Audio {
+    #[cfg(test)]
+    pub(crate) fn attach_simulated_track(&mut self) -> Arc<AtomicBool> {
+        let (dropped, _, _) = tests::output(self);
+        let rate = self.prepare_track().unwrap();
+        let (_, samples) = ring();
+        self.attach_track(
+            Track {
+                samples,
+                cancel: Arc::new(AtomicBool::new(false)),
+                name: "Piste simulée".into(),
+            },
+            rate,
+        )
+        .unwrap();
+        dropped
+    }
+
     pub fn prepare_track(&mut self) -> Result<u32, String> {
         let rate = self.output_rate()?;
         self.opening_track = true;
@@ -809,7 +826,7 @@ mod tests {
         }
     }
 
-    fn output(audio: &mut Audio) -> (Arc<AtomicBool>, Arc<AtomicBool>, OutputMixer) {
+    pub(super) fn output(audio: &mut Audio) -> (Arc<AtomicBool>, Arc<AtomicBool>, OutputMixer) {
         let (mixer, control) = OutputMixer::new(48000, audio.signal);
         let dropped = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));

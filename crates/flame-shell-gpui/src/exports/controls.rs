@@ -1,4 +1,4 @@
-use super::{Job, Kind, Options, Progress};
+use super::{DEVICE_LOST, Job, Kind, Options, Pending, Progress};
 use std::sync::{Arc, atomic::Ordering};
 
 use crate::{Shell, controls::Action};
@@ -120,7 +120,9 @@ impl Shell {
     pub(crate) fn export_progress(&self, cx: &Context<Self>) -> Stateful<Div> {
         let job = self.export.job.as_ref().unwrap();
         let done = job.progress.done.load(Ordering::Acquire);
-        let label = if job.progress.cancelled() {
+        let label = if job.progress.device_lost() {
+            DEVICE_LOST.into()
+        } else if job.progress.cancelled() {
             "Annulation…".into()
         } else {
             format!("Export · {done} / {}", job.total)
@@ -223,6 +225,11 @@ impl Shell {
                     cx.notify();
                     return;
                 };
+                if v.lost.load(Ordering::Acquire) != 0 {
+                    self.stop_for_device_loss();
+                    cx.notify();
+                    return;
+                }
                 if kind == Kind::Sheet && v.core.is_basic() {
                     self.message = Some("La planche HDR requiert un profil volumique.".into());
                     cx.notify();
@@ -233,6 +240,34 @@ impl Shell {
         }
         cx.notify();
     }
+    pub(crate) fn finish_export(
+        &mut self,
+        result: Result<Pending, String>,
+        progress: &Progress,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.viewport = self.export.parked.take();
+        if let Some(viewport) = &self.viewport {
+            // Dispatch loss callbacks before the last check in Pending::publish.
+            let _ = viewport.core.device.poll(wgpu::PollType::Poll);
+        }
+        let result = result.and_then(|pending| pending.publish(progress));
+        self.export.job = None;
+        if progress.device_lost() {
+            self.stop_for_device_loss();
+            return;
+        }
+        self.message = Some(match result {
+            Ok(path) => format!("Export enregistré · {}", path.display()),
+            Err(e) => e,
+        });
+        self.restore_show_after_export(window, cx);
+        if let Some(viewport) = &mut self.viewport {
+            viewport.resume_after_export();
+        }
+    }
+
     fn export_to(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         // The progress view does not receive scene key-up or pointer-up.
         // Release input before freezing the viewport and cloning its playhead.
@@ -241,7 +276,7 @@ impl Shell {
             return;
         };
         let request = viewport.begin_export(kind, self.export.options, &self.studio);
-        let progress = Arc::new(Progress::default());
+        let progress = Arc::new(Progress::for_device(viewport.lost.clone()));
         self.export.job = Some(Job {
             total: request.total(),
             progress: progress.clone(),
@@ -276,17 +311,7 @@ impl Shell {
                 })
                 .await;
             let _ = this.update_in(cx, |shell, window, cx| {
-                shell.viewport = shell.export.parked.take();
-                let result = result.and_then(|pending| pending.publish(&progress));
-                shell.message = Some(match result {
-                    Ok(path) => format!("Export enregistré · {}", path.display()),
-                    Err(e) => e,
-                });
-                shell.export.job = None;
-                shell.restore_show_after_export(window, cx);
-                if let Some(viewport) = &mut shell.viewport {
-                    viewport.resume_after_export();
-                }
+                shell.finish_export(result, &progress, window, cx);
                 if let Some(focus) = focus {
                     focus.focus(window, cx);
                 }

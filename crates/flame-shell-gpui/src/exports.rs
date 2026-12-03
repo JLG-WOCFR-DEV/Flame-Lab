@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -65,21 +65,37 @@ impl Options {
     }
 }
 
+pub(crate) const DEVICE_LOST: &str = "Périphérique graphique perdu.";
+
 #[derive(Default)]
 pub(crate) struct Progress {
+    lost: Arc<AtomicU32>,
     cancel: AtomicBool,
     pub done: AtomicUsize,
     pub reads: AtomicUsize,
 }
 impl Progress {
+    pub(crate) fn for_device(lost: Arc<AtomicU32>) -> Self {
+        Self {
+            lost,
+            ..Self::default()
+        }
+    }
+
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Release);
     }
     pub(crate) fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire)
     }
+    pub(crate) fn device_lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire) != 0
+    }
+
     fn check(&self) -> Result<(), String> {
-        if self.cancelled() {
+        if self.device_lost() {
+            Err(DEVICE_LOST.into())
+        } else if self.cancelled() {
             Err("Export annulé.".into())
         } else {
             Ok(())

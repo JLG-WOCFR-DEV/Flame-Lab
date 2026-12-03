@@ -1485,12 +1485,17 @@ mod gpui_tests {
         ] {
             window
                 .update(cx, |shell, window, cx| {
-                    shell.settings_view.focus("toggle-settings").focus(window, cx);
+                    shell
+                        .settings_view
+                        .focus("toggle-settings")
+                        .focus(window, cx);
                 })
                 .unwrap();
             cx.simulate_keystrokes(window.into(), "enter cmd-alt-shift-e");
             window
-                .update(cx, |shell, _, _| assert!(!shell.settings_view.settings_open))
+                .update(cx, |shell, _, _| {
+                    assert!(!shell.settings_view.settings_open)
+                })
                 .unwrap();
             cx.simulate_keystrokes(window.into(), shortcut);
             focused(cx, window, "sheet-time");
@@ -1586,6 +1591,79 @@ mod gpui_tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn late_export_device_loss_discards_file_and_stops_audio_and_show(cx: &mut TestAppContext) {
+        use crate::exports::{Job, Kind, Progress};
+        use std::sync::{Arc, atomic::Ordering};
+        let _lock = flame_core::context::campaign_lock().unwrap();
+        let window = shell(cx, 680., 700.);
+        let mut outcomes = Vec::new();
+        for render_during_loss in [true, false] {
+            let folder = tempfile::tempdir().unwrap();
+            window
+                .update(cx, |shell, window, cx| {
+                    let (mut viewport, studio) = offscreen("brasier");
+                    let playback = if render_during_loss {
+                        crate::spectacle::Playback::vj(studio.document())
+                    } else {
+                        crate::spectacle::Playback::score(studio.document(), false)
+                    }
+                    .unwrap();
+                    viewport.start_playback(playback).unwrap();
+                    let dropped = viewport.audio.attach_simulated_track();
+                    let lost = viewport.lost.clone();
+                    let progress = Arc::new(Progress::for_device(lost.clone()));
+                    let request = viewport.begin_export(Kind::Photo, Default::default(), &studio);
+                    let pending = request
+                        .run(&viewport.core, folder.path(), &progress)
+                        .unwrap();
+                    assert_eq!(progress.reads.load(Ordering::Acquire), 1);
+                    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+                    assert!(!dropped.load(Ordering::Acquire));
+                    shell.studio = studio;
+                    shell.export.parked = Some(viewport);
+                    shell.export.job = Some(Job {
+                        total: 1,
+                        progress: progress.clone(),
+                    });
+
+                    // Signal exactly after the final map and encoding, with the
+                    // temporary file already waiting for publication.
+                    lost.store(1, Ordering::SeqCst);
+                    if render_during_loss {
+                        use gpui::Render;
+                        let _ = shell.render(window, cx);
+                    }
+                    let stopped_during_render =
+                        render_during_loss.then(|| dropped.load(Ordering::Acquire));
+                    shell.finish_export(Ok(pending), &progress, window, cx);
+                    let files = std::fs::read_dir(folder.path()).unwrap().count();
+                    assert!(shell.export.job.is_none());
+                    let show_active = shell.show_active();
+                    let view = shell.viewport.as_ref().unwrap();
+                    outcomes.push((
+                        stopped_during_render,
+                        files,
+                        view.paused,
+                        show_active,
+                        view.audio.needs_monitoring(),
+                        shell.message.as_deref() == Some("Périphérique graphique perdu."),
+                    ));
+                    shell.viewport = None;
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            outcomes,
+            [
+                (Some(true), 0, true, false, false, true),
+                (None, 0, true, false, false, true)
+            ],
+            "sortie fermée en progression, dossier vide, pause, spectacle et audio arrêtés, message de perte"
+        );
     }
 
     #[gpui::test]

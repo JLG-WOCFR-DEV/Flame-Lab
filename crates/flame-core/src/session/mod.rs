@@ -22,6 +22,9 @@ mod corridor {
     struct Walking {
         radius: f64,
         walk_speed: f64,
+        turn_rate: f64,
+        look_yaw: f64,
+        look_pitch: f64,
     }
 
     #[derive(Clone, Deserialize)]
@@ -60,6 +63,7 @@ mod corridor {
         level: f64,
         dry: bool,
         previous: Option<V3>,
+        studio_angles: Option<[f64; 2]>,
         pub light_position: V3,
     }
 
@@ -111,6 +115,7 @@ mod corridor {
                 level: 0.,
                 dry: false,
                 previous: None,
+                studio_angles: None,
                 light_position: camera.position,
             })
         }
@@ -153,6 +158,79 @@ mod corridor {
             true
         }
 
+        fn walk(&mut self, dt: f64, direction: [f64; 2]) {
+            let [dx, dz] =
+                direction.map(|axis| axis * (dt * self.settings.first_person.walk_speed));
+            let steps = (dx.hypot(dz) / (self.settings.first_person.radius / 4.))
+                .ceil()
+                .min(64.) as u32;
+            for _ in 0..steps {
+                let (dx, dz) = (dx / f64::from(steps), dz / f64::from(steps));
+                if !self.try_move(dx, dz) && !self.try_move(dx, 0.) {
+                    self.try_move(0., dz);
+                }
+            }
+        }
+
+        pub fn reset_studio_view(&mut self) {
+            self.studio_angles = None;
+        }
+
+        /// Apply the studio's wall-time walk and pointer offset before sampling the tool.
+        pub fn steer_studio(
+            &mut self,
+            pose: &CameraPose,
+            look: [f64; 2],
+            [advance, turn, tilt]: V3,
+            dt: f64,
+        ) -> Result<CameraPose, String> {
+            pose.validate()?;
+            if dt < 0.
+                || [dt, advance, turn, tilt, look[0], look[1]]
+                    .iter()
+                    .any(|value| !value.is_finite())
+            {
+                return Err("Entrée de vue subjective invalide".into());
+            }
+            let [x, y, z] = sub(pose.target, pose.position);
+            let [heading, inclination] = self
+                .studio_angles
+                .get_or_insert_with(|| [z.atan2(x), y.atan2(x.hypot(z))]);
+            let settings = &self.settings.first_person;
+            let clamp_pitch = |pitch: f64| pitch.clamp(-settings.look_pitch, settings.look_pitch);
+            *heading += turn * settings.turn_rate * dt;
+            *inclination = clamp_pitch(*inclination + tilt * settings.turn_rate * 0.5 * dt);
+            let yaw = *heading + look[0].clamp(-1., 1.) * settings.look_yaw;
+            let pitch = clamp_pitch(*inclination + look[1].clamp(-1., 1.) * settings.look_pitch);
+            let (sy, cy) = yaw.sin_cos();
+            let (sp, cp) = pitch.sin_cos();
+            self.eye = pose.position;
+            self.walk(dt, [advance * cy, advance * sy]);
+            Ok(CameraPose {
+                position: self.eye,
+                target: offset(self.eye, [cp * cy, sp, cp * sy], 1.),
+                fov: pose.fov,
+            })
+        }
+
+        /// Sample the carried tool at the studio camera without changing its pose.
+        pub fn sample_tool(
+            &mut self,
+            pose: &CameraPose,
+            dt: f64,
+            trigger: bool,
+            pilot: bool,
+        ) -> Result<Vec<Brush>, String> {
+            pose.validate()?;
+            self.eye = pose.position;
+            let [x, y, z] = sub(pose.target, pose.position);
+            let [_, Command::Brushes { brushes }] =
+                self.tick(dt, z.atan2(x), y.atan2(x.hypot(z)), [0.; 2], trigger, pilot)?
+            else {
+                unreachable!("commandes Couloir")
+            };
+            Ok(brushes)
+        }
         /// The caller supplies absolute view angles and a world-space walking direction.
         pub fn tick(
             &mut self,
@@ -170,16 +248,7 @@ mod corridor {
             {
                 return Err("Entrée de vue subjective invalide".into());
             }
-            let [dx, dz] = walk.map(|axis| axis * (dt * self.settings.first_person.walk_speed));
-            let steps = (dx.hypot(dz) / (self.settings.first_person.radius / 4.))
-                .ceil()
-                .min(64.) as u32;
-            for _ in 0..steps {
-                let (dx, dz) = (dx / f64::from(steps), dz / f64::from(steps));
-                if !self.try_move(dx, dz) && !self.try_move(dx, 0.) {
-                    self.try_move(0., dz);
-                }
-            }
+            self.walk(dt, walk);
 
             let (sy, cy) = yaw.sin_cos();
             let (sp, cp) = pitch.sin_cos();
@@ -292,6 +361,18 @@ use crate::{grid::Tier, recipe, sim::Core};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// CPU data for studio controls and scene picking, available on both native profiles.
+pub trait StudioView {
+    fn studio_camera(&self) -> Option<&crate::render::Camera>;
+    fn studio_bed(&self) -> Option<&recipe::Brush>;
+    fn studio_brush_room(&self) -> usize;
+    fn studio_paddle_hit(&self, ray: [f64; 3], include_handle: bool) -> Option<[f64; 3]>;
+    fn studio_paddle_pose(&self) -> Option<([f64; 3], f64)>;
+    fn bound_studio_paddle(&self, center: [f64; 3], angle: f64) -> Option<([f64; 3], f64)>;
+    fn studio_paddle_at(&self, center: [f64; 3], angle: f64) -> bool;
+    fn effective_studio_wind(&self) -> Option<[f64; 3]>;
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Command {
@@ -325,6 +406,27 @@ pub enum Command {
         id: String,
         tier: Tier,
     },
+    #[cfg(not(target_arch = "wasm32"))]
+    StudioBrushes {
+        brushes: Vec<recipe::Brush>,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Wind {
+        document: Value,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    PlacePaddle {
+        bar: bool,
+        center: [f64; 3],
+        angle: f64,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    MovePaddle {
+        center: [f64; 3],
+        angle: f64,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    RemovePaddle,
     /// A recipe slot may carry the full authored scene rather than defaults.
     #[cfg(not(target_arch = "wasm32"))]
     RecipeDocument {
@@ -467,6 +569,22 @@ impl Core {
                     recipe::native(id)?;
                     self.reconfigure(id, *tier)?;
                 }
+                Command::StudioBrushes { brushes } => self.set_studio_brushes(brushes)?,
+                Command::Wind { document } => {
+                    let document = crate::document::parse(&document.to_string())
+                        .map_err(|error| error.to_string())?;
+                    self.set_studio_wind(&document)?;
+                }
+                Command::PlacePaddle { bar, center, angle } => {
+                    let shape = if *bar {
+                        crate::bar::PaddleShape::Bar
+                    } else {
+                        crate::bar::PaddleShape::Paddle
+                    };
+                    self.place_paddle(shape, *center, *angle)?;
+                }
+                Command::MovePaddle { center, angle } => self.move_paddle(*center, *angle)?,
+                Command::RemovePaddle => self.remove_paddle()?,
                 Command::Profile { id } => {
                     let _ = self.set_render_profile_with_grid(id, false)?;
                 }

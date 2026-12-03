@@ -1,7 +1,7 @@
 #[path = "paddle_heat.rs"]
 mod paddle_heat;
 use super::pass::{SCENE_SHADER, ScenePass, Vertex, scene_pipeline};
-use crate::bar::Paddle;
+use crate::bar::{HANDLE_END, HANDLE_RADIUS, HANDLE_SIDES, HANDLE_START, Paddle};
 use paddle_heat::HeatTexture;
 use wgpu::util::DeviceExt;
 
@@ -43,30 +43,35 @@ fn geometry(half: [f32; 3], handle: bool) -> Vec<Vertex> {
     if handle {
         let scale = half[0] / 0.32;
         let ring = |i: u32| {
-            let (s, c) = (i as f32 * std::f32::consts::TAU / 12.).sin_cos();
+            let (s, c) = (i as f32 * std::f32::consts::TAU / HANDLE_SIDES as f32).sin_cos();
             [0., c, s]
         };
-        for i in 0..12 {
+        for i in 0..HANDLE_SIDES {
             let a = ring(i);
-            let b = ring((i + 1) % 12);
+            let b = ring((i + 1) % HANDLE_SIDES);
             let vertex = |x: f32, r: [f32; 3], normal| Vertex {
-                position: [x * scale, 0.022 * scale * r[1], 0.022 * scale * r[2]],
+                position: [
+                    x * scale,
+                    HANDLE_RADIUS * scale * r[1],
+                    HANDLE_RADIUS * scale * r[2],
+                ],
                 normal,
                 color: [0.; 4],
             };
             for (x, r) in [
-                (0.30, a),
-                (0.30, b),
-                (0.92, b),
-                (0.30, a),
-                (0.92, b),
-                (0.92, a),
+                (HANDLE_START, a),
+                (HANDLE_START, b),
+                (HANDLE_END, b),
+                (HANDLE_START, a),
+                (HANDLE_END, b),
+                (HANDLE_END, a),
             ] {
                 vertices.push(vertex(x, r, r));
             }
-            for (x, normal, first, last) in
-                [(0.30, [-1., 0., 0.], b, a), (0.92, [1., 0., 0.], a, b)]
-            {
+            for (x, normal, first, last) in [
+                (HANDLE_START, [-1., 0., 0.], b, a),
+                (HANDLE_END, [1., 0., 0.], a, b),
+            ] {
                 for r in [[0.; 3], first, last] {
                     vertices.push(vertex(x, r, normal));
                 }
@@ -79,7 +84,7 @@ fn geometry(half: [f32; 3], handle: bool) -> Vec<Vertex> {
 impl PaddleDraw {
     fn new(scene: &ScenePass, paddle: &Paddle) -> Self {
         let device = &scene.device;
-        let vertices = geometry(paddle.pose.half.map(|x| x as f32), paddle.heat.size() > 96);
+        let vertices = geometry(paddle.pose.half.map(|x| x as f32), paddle.pose.has_handle);
         let count = vertices.len() as u32;
         let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("maillage palette"),

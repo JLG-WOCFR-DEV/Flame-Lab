@@ -351,7 +351,7 @@ impl VolumetricCore {
     #[cfg(not(target_arch = "wasm32"))]
     /// Hold the watering can at a world-space point. Passing None releases it.
     pub fn water_at(&mut self, point: Option<[f64; 3]>) -> Result<(), String> {
-        let Some(water) = self.brasier_tools(point)? else {
+        let Some(water) = self.native_watering(point)? else {
             return Ok(());
         };
         let can = &mut water.can;
@@ -395,7 +395,7 @@ impl VolumetricCore {
         if !forward.iter().all(|v| (*v as f32).is_finite()) {
             return Err("Direction non finie".into());
         }
-        let Some(water) = self.brasier_tools(point)? else {
+        let Some(water) = self.native_watering(point)? else {
             return Ok(());
         };
         water.bellows.held = point.is_some();
@@ -420,8 +420,8 @@ impl VolumetricCore {
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn step_water(&mut self) {
-        let Some(water) = &mut self.watering else {
-            return;
+        let Some(water) = self.watering.as_mut().filter(|w| !w.studio_brushes) else {
+            return self.step_studio_water();
         };
         let source = &self.recipe.brushes[0];
         let h = self.recipe.world_height;
@@ -1536,3 +1536,6 @@ impl VolumetricCore {
         }
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod studio;

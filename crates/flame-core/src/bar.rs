@@ -112,11 +112,25 @@ use crate::{
     sim::VolumetricCore as Core,
 };
 
+pub fn default_studio_center(tier: crate::grid::Tier) -> Result<[f64; 3], String> {
+    let grid = crate::recipe::get("brasier")?.grid(tier);
+    let [w, h, d] = grid.world_size;
+    let scale = (w / 1.65).min(h / 2.4).min(d / 1.25);
+    let half_x = 0.32 * scale;
+    let half_y = (0.045 * scale).max(grid.cell_size);
+    Ok([(w / 2. - half_x.hypot(half_y)) * 0.58, h * 0.32, 0.])
+}
+
 #[derive(Clone, Copy)]
 pub enum PaddleShape {
     Paddle,
     Bar,
 }
+
+pub(crate) const HANDLE_START: f32 = 0.30;
+pub(crate) const HANDLE_END: f32 = 0.92;
+pub(crate) const HANDLE_RADIUS: f32 = 0.022;
+pub(crate) const HANDLE_SIDES: u32 = 12;
 
 pub(crate) struct Paddle {
     pub(crate) draw: Option<crate::scene::paddle::PaddleDraw>,
@@ -161,6 +175,7 @@ pub(crate) struct Pose {
     angle: f64,
     pub(crate) half: [f64; 3],
     limits: [(f64, f64); 3],
+    pub(crate) has_handle: bool,
 }
 impl Pose {
     pub(crate) fn new(
@@ -197,10 +212,11 @@ impl Pose {
             angle,
             half,
             limits,
+            has_handle: matches!(shape, PaddleShape::Paddle),
         }
         .target(center, angle)
     }
-    fn target(mut self, center: [f64; 3], angle: f64) -> Result<Self, String> {
+    pub(crate) fn target(mut self, center: [f64; 3], angle: f64) -> Result<Self, String> {
         if !angle.is_finite() || !center.iter().all(|v| v.is_finite()) {
             return Err("Pose non finie".into());
         }
@@ -208,6 +224,73 @@ impl Pose {
         self.angle = angle.clamp(-std::f64::consts::FRAC_PI_3, std::f64::consts::FRAC_PI_3);
         Ok(self)
     }
+    pub(crate) fn studio_pose(self) -> ([f64; 3], f64) {
+        (self.center, self.angle)
+    }
+
+    pub(crate) fn at_target(self, center: [f64; 3], angle: f64) -> bool {
+        self.target(center, angle).is_ok_and(|target| {
+            (0..3).all(|axis| (self.center[axis] - target.center[axis]).abs() < 1e-10)
+                && (self.angle - target.angle).abs() < 1e-10
+        })
+    }
+
+    pub(crate) fn ray_hit(
+        self,
+        eye: [f64; 3],
+        ray: [f64; 3],
+        include_handle: bool,
+    ) -> Option<[f64; 3]> {
+        use crate::render::camera::sub;
+        let (sin, cos) = self.angle.sin_cos();
+        let local = |[x, y, z]: [f64; 3]| [cos * x + sin * y, -sin * x + cos * y, z];
+        let origin = local(sub(eye, self.center));
+        let direction = local(ray);
+        let distance = |planes: &mut dyn Iterator<Item = (f64, f64, f64)>| {
+            let (mut front, mut back) = (0_f64, f64::INFINITY);
+            for (offset, speed, limit) in planes {
+                if speed.abs() < 1e-12 {
+                    if offset > limit {
+                        return None;
+                    }
+                } else {
+                    let t = (limit - offset) / speed;
+                    if speed < 0. {
+                        front = front.max(t);
+                    } else {
+                        back = back.min(t);
+                    }
+                }
+            }
+            (front <= back && front.is_finite()).then_some(front)
+        };
+        let blade = distance(&mut (0..3).flat_map(|axis| {
+            [-1., 1.].map(|sign| (sign * origin[axis], sign * direction[axis], self.half[axis]))
+        }));
+        let handle = if self.has_handle && include_handle {
+            let scale = self.half[0] / 0.32;
+            let caps = [
+                (-origin[0], -direction[0], -f64::from(HANDLE_START) * scale),
+                (origin[0], direction[0], f64::from(HANDLE_END) * scale),
+            ];
+            let half_angle = std::f64::consts::PI / f64::from(HANDLE_SIDES);
+            let apothem = f64::from(HANDLE_RADIUS) * scale * half_angle.cos();
+            let faces = (0..HANDLE_SIDES).map(|side| {
+                let (s, c) = ((2. * f64::from(side) + 1.) * half_angle).sin_cos();
+                (
+                    c * origin[1] + s * origin[2],
+                    c * direction[1] + s * direction[2],
+                    apothem,
+                )
+            });
+            distance(&mut caps.into_iter().chain(faces))
+        } else {
+            None
+        };
+        let front = blade.into_iter().chain(handle).reduce(f64::min)?;
+        Some(std::array::from_fn(|i| eye[i] + front * ray[i]))
+    }
+
     pub fn mask(&self, grid: &Grid, mask: &mut [u8]) {
         let [nx, ny, _] = grid.dims.map(|v| v as usize);
         let origin = grid.origin();

@@ -108,12 +108,20 @@ impl FlameRenderParams {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeLook {
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub multi_scatter: f64,
     pub fire_glow: f64,
     pub fire_glow_radius: f64,
     pub edge_fade: f64,
     pub edge_fade_cells: f64,
     pub sharpen: f64,
 }
+#[cfg(not(target_arch = "wasm32"))]
+fn is_zero(value: &f64) -> bool {
+    *value == 0.
+}
+
 impl NativeLook {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn reference(id: &str) -> Result<Self, String> {
@@ -133,6 +141,7 @@ impl NativeLook {
         };
         let mut native = serde_json::Map::new();
         for key in [
+            "multiScatter",
             "fireGlow",
             "fireGlowRadius",
             "edgeFade",
@@ -147,7 +156,8 @@ impl NativeLook {
             return Ok(None);
         }
         let p: Self = serde_json::from_value(Value::Object(native)).map_err(|e| e.to_string())?;
-        if !(0. ..=4.).contains(&p.fire_glow)
+        if !(0. ..=1.).contains(&p.multi_scatter)
+            || !(0. ..=4.).contains(&p.fire_glow)
             || !(1. ..=24.).contains(&p.fire_glow_radius)
             || !matches!(p.edge_fade, 0. | 1.)
             || !(1. ..=32.).contains(&p.edge_fade_cells)

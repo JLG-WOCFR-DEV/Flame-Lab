@@ -83,6 +83,10 @@ pub struct VolumetricCore {
     #[cfg(not(target_arch = "wasm32"))]
     watering: Option<crate::water::Watering>,
     pub(crate) tool_brushes: Vec<Brush>,
+    #[cfg(not(target_arch = "wasm32"))]
+    spells: crate::session::SpellBook,
+    #[cfg(not(target_arch = "wasm32"))]
+    spell_input: Option<Vec<Brush>>,
     pub(crate) pressure_cycles: u32,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) quality: Option<crate::render::profiles::AdaptiveProfile>,
@@ -253,6 +257,10 @@ impl VolumetricCore {
             clear,
             timestamps,
             step_count: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            spells: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            spell_input: None,
             render_count: 0,
             disposed: false,
             #[cfg(not(target_arch = "wasm32"))]
@@ -272,6 +280,7 @@ impl VolumetricCore {
         grid: Grid,
     ) -> Result<Self, String> {
         let mut core = Self::with_grid(device, queue, format, recipe, grid)?;
+        core.render.enable_temporal_reprojection(&core.device);
         if core.recipe.id == "cabane" {
             let cabin = crate::cabin::CabinGpu::new(
                 &core.device,
@@ -476,11 +485,58 @@ impl VolumetricCore {
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
         self.upload_tool_brushes(tools)?;
         #[cfg(not(target_arch = "wasm32"))]
+        if let Some(input) = &mut self.spell_input {
+            input.clear();
+            input.extend_from_slice(tools);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(water) = &mut self.watering {
             water.external_tools.clone_from(&self.tool_brushes);
         }
         Ok(())
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn cast_spell(
+        &mut self,
+        id: crate::session::SpellId,
+        aim: crate::session::SpellAim,
+    ) -> Result<(), String> {
+        if self.disposed || self.recipe.id != "arene" {
+            return Err("Commande de sort réservée à l’Arène native.".into());
+        }
+        let min = self.grid.origin();
+        self.spells.cast(
+            id,
+            aim,
+            self.step_count.into(),
+            crate::cpu::brushes::MAX_BRUSHES - self.recipe.brushes.len(),
+            crate::session::SpellSpace {
+                min,
+                max: std::array::from_fn(|i| min[i] + self.grid.world_size[i]),
+                solids: &self.recipe.solids,
+            },
+            SIMULATION_DT,
+        )?;
+        self.spell_input
+            .get_or_insert_with(|| self.tool_brushes.clone());
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn step_spells(&mut self) {
+        if let Some(input) = &self.spell_input {
+            let mut active = Vec::new();
+            self.spells.sample(self.step_count.into(), &mut active);
+            let finished = active.is_empty();
+            active.extend(input.iter().cloned());
+            self.upload_tool_brushes(&active)
+                .expect("brosses de sort validées");
+            if finished {
+                self.spell_input = None;
+            }
+        }
+    }
+
     fn upload_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
         if self.disposed {
             return Err("Core détruit".into());
@@ -602,13 +658,18 @@ impl VolumetricCore {
             #[cfg(not(target_arch = "wasm32"))]
             self.native_embers,
         )?;
-        // C138: the decor light mode survives a recipe change, with the new recipe's gain.
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.decor_light().is_some() {
-            replacement.apply_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
-        }
+        // A recipe default belongs to that recipe. Explicit overrides and
+        // existing C138 field selection on other recipes follow the host.
         #[cfg(not(target_arch = "wasm32"))]
         {
+            use crate::render::decor_light::DecorLightMode;
+            if let Some(mode) = self.decor_override {
+                replacement.apply_decor_light(mode)?;
+            } else if self.decor_light().is_some()
+                && !matches!(self.recipe.id.as_str(), "couloir" | "festival" | "arene")
+            {
+                replacement.apply_decor_light(DecorLightMode::Field)?;
+            }
             replacement.decor_override = self.decor_override;
         }
         // C139: replay the haze request; strength follows the new recipe.
@@ -688,7 +749,7 @@ impl VolumetricCore {
         next.resize(w, h)?;
         next.set_camera_pose(self.get_camera_pose())?;
         next.set_framing_offset(self.render.camera().framing_offset);
-        next.set_tool_brushes(&self.tool_brushes)?;
+        next.set_tool_brushes(self.spell_input.as_deref().unwrap_or(&self.tool_brushes))?;
         next.set_ember_rate(self.render.ember_rate())?;
         next.submit_mode = self.submit_mode;
         next.render_overrides = self.render_overrides.clone();
@@ -747,7 +808,10 @@ impl VolumetricCore {
     ) {
         assert!(!self.disposed);
         #[cfg(not(target_arch = "wasm32"))]
-        self.step_water();
+        {
+            self.step_water();
+            self.step_spells();
+        }
         self.write_simulation_clock();
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.dispatch_simulation(&mut encoder, timestamps);
@@ -1107,6 +1171,10 @@ impl VolumetricCore {
     }
     pub fn bind_scene(&mut self) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
+        if self.recipe.id == "couloir" && self.scene.is_some() && self.decor_override.is_none() {
+            self.apply_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let (Some(scene), Some(cabin)) = (&mut self.scene, &self.cabin) {
             cabin.bind_scene(
                 &mut scene.pass,
@@ -1116,7 +1184,19 @@ impl VolumetricCore {
                 &self.owned[4],
             );
         }
-        self.bind_scene_targets()
+        self.bind_scene_targets()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.native_embers
+            && matches!(self.recipe.id.as_str(), "festival" | "arene")
+            && self.decor_override.is_none()
+            && self.scene.is_some()
+            && self.decor_light().is_none()
+        {
+            use crate::render::{decor_light::DecorLightMode, profiles::profile};
+            self.apply_decor_light(DecorLightMode::Field)?;
+            self.set_decor_light_stride(profile("balanced")?.decor_light_stride)?;
+        }
+        Ok(())
     }
     pub(crate) fn bind_scene_targets(&mut self) -> Result<(), String> {
         if let Some(scene) = &self.scene {
@@ -1165,10 +1245,27 @@ impl VolumetricCore {
         Ok(())
     }
     pub fn reset(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.spells = Default::default();
+            if let Some(input) = self.spell_input.take() {
+                self.upload_tool_brushes(&input).expect("brosses validées");
+            }
+        }
         assert!(!self.disposed);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(quality) = &mut self.quality {
             quality.governor.rearm_retries();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        // A strided decor field may still hold the irradiance of the
+        // previous run (Arène spells, Festival, Couloir): refresh it now.
+        if let Some(field) = self
+            .scene
+            .as_mut()
+            .and_then(|scene| scene.pass.decor.as_mut())
+        {
+            field.invalidate();
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         #[cfg(not(target_arch = "wasm32"))]
@@ -1211,6 +1308,7 @@ impl VolumetricCore {
         #[cfg(not(target_arch = "wasm32"))]
         if step {
             self.step_water();
+            self.step_spells();
         }
         if step || self.submit_mode == SubmitMode::Base {
             self.write_simulation_clock();

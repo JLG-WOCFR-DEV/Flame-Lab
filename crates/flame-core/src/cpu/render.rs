@@ -27,6 +27,8 @@ pub struct TemporalHistory {
     size: [u32; 2],
     time: f64,
     anchor: [f64; 16],
+    #[cfg(not(target_arch = "wasm32"))]
+    previous: [f64; 16],
 }
 impl TemporalHistory {
     pub fn reset(&mut self) {
@@ -76,6 +78,119 @@ impl TemporalHistory {
         if reset { 0. } else { weight }
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
+impl TemporalHistory {
+    /// C66 admission. A returned matrix belongs to the preceding rendered image.
+    pub fn update_with_reprojection(
+        &mut self,
+        matrix: [f64; 16],
+        size: [u32; 2],
+        time: f64,
+        blend: f64,
+        reduced: bool,
+        grid: &Grid,
+    ) -> (f64, Option<[f64; 16]>) {
+        const STATIC_LIMIT: f64 = 0.75;
+        const REPROJECT_LIMIT: f64 = 48.;
+        const MIN_SCALE: f64 = 0.35;
+        let base_weight = if reduced { 0. } else { bounded_blend(blend) };
+        let hard_reset = !self.valid || base_weight == 0. || size != self.size || time < self.time;
+        let previous = std::mem::replace(&mut self.previous, matrix);
+        self.size = size;
+        self.time = time;
+        self.valid = base_weight > 0.;
+        let frame_shift = if hard_reset {
+            f64::INFINITY
+        } else {
+            max_corner_shift(&previous, &matrix, size, grid)
+        };
+        if frame_shift > REPROJECT_LIMIT {
+            self.anchor = matrix;
+            return (0., None);
+        }
+        if max_corner_shift(&self.anchor, &matrix, size, grid) <= STATIC_LIMIT {
+            return (base_weight, None);
+        }
+        self.anchor = matrix;
+        let t = ((frame_shift - STATIC_LIMIT) / (REPROJECT_LIMIT - STATIC_LIMIT)).clamp(0., 1.);
+        let smooth = t * t * (3. - 2. * t);
+        let weight = base_weight * (1. - smooth * (1. - MIN_SCALE));
+        (weight, (weight > 0.).then_some(previous))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn transform(matrix: &[f64; 16], [x, y, z]: V3) -> [f64; 4] {
+    std::array::from_fn(|i| matrix[i] * x + matrix[4 + i] * y + matrix[8 + i] * z + matrix[12 + i])
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn max_corner_shift(reference: &[f64; 16], matrix: &[f64; 16], size: [u32; 2], grid: &Grid) -> f64 {
+    let origin = grid.origin();
+    let mut max_shift: f64 = 0.;
+    for corner in 0..8 {
+        let point = std::array::from_fn(|i| {
+            origin[i]
+                + if corner & (1 << i) == 0 {
+                    0.
+                } else {
+                    grid.world_size[i]
+                }
+        });
+        let [old_x, old_y, _, old_w] = transform(reference, point);
+        let [new_x, new_y, _, new_w] = transform(matrix, point);
+        if old_w * new_w <= 0. || !(old_w + new_w).is_finite() {
+            return f64::INFINITY;
+        }
+        let dx = (new_x / new_w - old_x / old_w) * f64::from(size[0]) / 2.;
+        let dy = (new_y / new_w - old_y / old_w) * f64::from(size[1]) / 2.;
+        let shift = dx.hypot(dy);
+        if !shift.is_finite() {
+            return f64::INFINITY;
+        }
+        max_shift = max_shift.max(shift);
+    }
+    max_shift
+}
+
+/// CPU mirror of temporal_motion.wgsl. None bypasses history for this texel.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn reproject_volume_uv(
+    uv: [f64; 2],
+    inverse_clip: &[f64; 16],
+    previous_clip: &[f64; 16],
+    grid: &Grid,
+) -> Option<[f64; 2]> {
+    let unproject = |depth| {
+        let [x, y, z, w] = transform(inverse_clip, [2. * uv[0] - 1., 1. - 2. * uv[1], depth]);
+        let divisor = if w.abs() < 1e-6 { 1. } else { w };
+        [x / divisor, y / divisor, z / divisor]
+    };
+    let origin = unproject(0.);
+    let delta = sub(unproject(1.), origin);
+    let length = dot(delta, delta).sqrt().max(1e-6);
+    let direction = delta.map(|v| v / length);
+    let inv_direction = direction.map(|v| 1. / if v.abs() < 1e-6 { 1e-6 } else { v });
+    let box_min = grid.origin();
+    let t0: V3 = std::array::from_fn(|i| (box_min[i] - origin[i]) * inv_direction[i]);
+    let t1: V3 =
+        std::array::from_fn(|i| (box_min[i] + grid.world_size[i] - origin[i]) * inv_direction[i]);
+    let near = (0..3).map(|i| t0[i].min(t1[i])).fold(0., f64::max);
+    let far = (0..3)
+        .map(|i| t0[i].max(t1[i]))
+        .fold(f64::INFINITY, f64::min);
+    let centre_offset = std::array::from_fn(|i| box_min[i] + 0.5 * grid.world_size[i] - origin[i]);
+    let midpoint = if far > near {
+        0.5 * (near + far)
+    } else {
+        dot(centre_offset, direction).max(1e-3)
+    };
+    let point = std::array::from_fn(|i| origin[i] + direction[i] * midpoint);
+    let [x, y, _, w] = transform(previous_clip, point);
+    let previous_uv = [0.5 + 0.5 * (x / w), 0.5 - 0.5 * (y / w)];
+    (w > 1e-5 && previous_uv.iter().all(|v| (0. ..=1.).contains(v))).then_some(previous_uv)
+}
+
 pub fn visible(heat: f64, soot: f64, reaction: f64, h: f64, p: &FlameRenderParams) -> bool {
     soot.max(0.) * p.soot_extinction * h > 1e-4
         || heat > p.heat_floor
@@ -455,7 +570,13 @@ impl RenderFields {
         let mut t = near + ds * f64::from(jitter);
         let mut radiance = [0.; 3];
         let mut transmission = 1.;
-        let phase = crate::cpu::phase(dot(dir, normalize(p.light_direction)), p.anisotropy);
+        let cos_theta = dot(dir, normalize(p.light_direction));
+        let phase = crate::cpu::phase(cos_theta, p.anisotropy);
+        #[cfg(not(target_arch = "wasm32"))]
+        let dual_phase = (self.look.multi_scatter > 0.).then(|| {
+            let back_phase = crate::cpu::phase(cos_theta, p.anisotropy * -0.35);
+            phase * (1. - 0.32) + back_phase * 0.32
+        });
         let d = self.grid.dims.map(|v| v as usize);
         let cd = d.map(|v| v.div_ceil(4));
         let min = self.grid.origin();
@@ -503,13 +624,23 @@ impl RenderFields {
                 * s[3].max(0.)
                 * (1. - crate::cpu::smoothstep(0., p.blue_soot_cut, soot));
             let light = sample(&self.light, d.map(|v| v.div_ceil(2)), uv, false);
+            #[cfg(not(target_arch = "wasm32"))]
+            let scatter = dual_phase.map(|dual_phase| {
+                light[0] * phase
+                    + (self.look.multi_scatter * 0.45) * light[0].max(0.).powf(0.35) * dual_phase
+            });
             let glow = native_look::source_scale(light[1], s[1], soot, p, self.look.fire_glow);
             let source = std::array::from_fn(|i| {
+                #[cfg(not(target_arch = "wasm32"))]
+                let lit = scatter.map_or_else(
+                    || p.light_color[i] * light[0] * phase,
+                    |scatter| p.light_color[i] * scatter,
+                );
+                #[cfg(target_arch = "wasm32")]
+                let lit = p.light_color[i] * light[0] * phase;
                 chroma[i] * intensity
                     + p.blue_color[i] * blue
-                    + (p.light_color[i] * light[0] * phase + p.ambient_color[i])
-                        * sigma
-                        * p.smoke_albedo
+                    + (lit + p.ambient_color[i]) * sigma * p.smoke_albedo
                     + self.tint[i] * glow
             });
             let fade = self.fade(uv);
@@ -609,4 +740,64 @@ pub fn bloom_image(
             .collect(),
         base,
     )
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::{grid::Tier, recipe};
+
+    #[test]
+    fn native_raymarch_adds_multiple_scattering() {
+        let grid = Grid::with_dims(Tier::S, 1., [2; 3]).unwrap();
+        let mut params =
+            FlameRenderParams::from_value(recipe::get("torche").unwrap().render).unwrap();
+        params.exposure = 0.;
+        params.blue_strength = 0.;
+        params.empty_space_skip = 0;
+        params.detail_amplitude = 0.;
+        params.light_direction = [0.8, 0., -0.6];
+        params.light_color = [1., 0.5, 0.25];
+        params.ambient_color = [0.; 3];
+        params.soot_extinction = 1.4;
+        params.smoke_albedo = 0.75;
+        params.anisotropy = 0.55;
+
+        let mut fields = RenderFields::new(grid, params, vec![[0., 0., 1., 0.]; 8], &[0; 8]);
+        fields.light[0] = [0.4, 0., 0., 0.];
+        let camera = Camera::new(
+            CameraPose {
+                position: [0., 0.5, 2.],
+                target: [0., 0.5, 0.],
+                fov: 45.,
+            },
+            1.,
+            [1; 2],
+        )
+        .unwrap();
+
+        // Uniform smoke over one world unit. The TSL source integrates to
+        // scatter * albedo * (1 - exp(-sigma)) before the RGBA16F store.
+        let primary = fields.raymarch(&camera, [0.5; 2], [1; 2], 0., 0);
+        fields.look.multi_scatter = 0.35;
+        let detailed = fields.raymarch(&camera, [0.5; 2], [1; 2], 0., 0);
+        assert_eq!(
+            primary,
+            [
+                0.02435302734375,
+                0.012176513671875,
+                0.0060882568359375,
+                0.75341796875
+            ]
+        );
+        assert_eq!(
+            detailed,
+            [
+                0.0301971435546875,
+                0.01509857177734375,
+                0.007549285888671875,
+                0.75341796875
+            ]
+        );
+    }
 }

@@ -25,3 +25,6 @@ mod coals;
 pub mod water;
 #[cfg(not(target_arch = "wasm32"))]
 mod water_steam;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod session;

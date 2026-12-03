@@ -1,0 +1,116 @@
+{
+  "id": "festival",
+  "worldHeight": 3,
+  "aspect": [
+    2,
+    1.5,
+    1.25
+  ],
+  "boundary": {
+    "topOpen": 1,
+    "sidesOpen": 1
+  },
+  "camera": {
+    "position": [
+      0,
+      0.95,
+      4.6
+    ],
+    "target": [
+      0,
+      0.8,
+      0
+    ],
+    "fov": 42
+  },
+  "combustion": {
+    "burnRate": 7,
+    "ignitionHeat": 0.25,
+    "ignitionWidth": 0.25,
+    "heatRelease": 2.6,
+    "sootYield": 0.2,
+    "radiativeCooling": 1.2,
+    "linearCooling": 3.2,
+    "sootOxidation": 4,
+    "sootOxidationHeat": 0.8,
+    "sootOxidationFuelCut": 0.15,
+    "sootDissipation": 1.8,
+    "fuelDissipation": 0.6,
+    "expansion": 0.25
+  },
+  "flow": {
+    "buoyancy": 5,
+    "sootWeight": 0.2,
+    "vorticity": 0.6,
+    "vorticityFlameBoost": 1.5,
+    "turbulence": 9,
+    "turbulenceScale": 4,
+    "turbulenceRise": 0.5,
+    "drag": 1.1,
+    "confinementHeatMin": 0,
+    "confinementHeatMax": 0,
+    "confinementSourceCut": 0,
+    "confinementFloor": 0,
+    "viscosity": 0,
+    "viscosityHeat": 0,
+    "spongeSide": 0,
+    "spongeTop": 0,
+    "spongeCells": 5,
+    "wind": [
+      0,
+      0,
+      0
+    ]
+  },
+  "render": {
+    "exposure": 3.2,
+    "kelvinBase": 700,
+    "kelvinPerHeat": 820,
+    "heatFloor": 0.55,
+    "emissionGamma": 2.2,
+    "gasGlow": 1.2,
+    "blueStrength": 0.03,
+    "blueColor": [
+      0.18,
+      0.38,
+      1
+    ],
+    "blueSootCut": 0.12,
+    "sootExtinction": 12,
+    "smokeAlbedo": 0.55,
+    "anisotropy": 0.35,
+    "raySteps": 96,
+    "emptySpaceSkip": 1,
+    "lightSteps": 16,
+    "detailAmplitude": 0.9,
+    "detailScale": 7,
+    "detailRise": 0.9,
+    "lightDirection": [
+      -0.45,
+      0.8,
+      0.4
+    ],
+    "lightColor": [
+      0.9,
+      0.85,
+      0.8
+    ],
+    "ambientColor": [
+      0.05,
+      0.055,
+      0.07
+    ],
+    "renderScale": 0.75,
+    "temporalBlend": 0.8,
+    "bloomStrength": 0.2,
+    "bloomRadius": 0.45,
+    "bloomThreshold": 0.6,
+    "fireGlow": 0.2,
+    "fireGlowRadius": 14,
+    "edgeFade": 1,
+    "edgeFadeCells": 10,
+    "sharpen": 1
+  },
+  "brushes": [],
+  "solids": []
+}

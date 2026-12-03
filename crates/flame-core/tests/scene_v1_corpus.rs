@@ -64,11 +64,7 @@ fn scene_v1_corpus() {
                 let doc = parse(&source).unwrap();
                 assert_eq!(doc.value(), &expected["document"], "{id}");
                 assert_eq!(parse(&doc.serialize()).unwrap(), doc, "{id}");
-                if matches!(doc.preset(), "couloir" | "arene" | "festival") {
-                    assert!(DocumentRecipe::prepare(&doc).is_err());
-                } else {
-                    check_projection(&doc);
-                }
+                check_projection(&doc);
                 roundtrips.insert(id.to_owned(), doc.serialize());
             }
         }

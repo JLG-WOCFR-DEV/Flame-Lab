@@ -108,3 +108,5 @@ await write('sim-cases.json',{schema:1,sourceHashes:hashes,grids,reactions,brush
   cooling:[0,0.1,1,4].flatMap(heat=>[0,1/60,1,10].map(dt=>({heat,dt,expected:radiativeCool(heat,1,dt)}))),
   parcel:integrateParcel({fuel:1,heat:0.6,soot:0,reaction:0},DEFAULT_COMBUSTION,1/60,240)});
 console.log(`Rust: six recettes, ${grids.length} grilles et miroirs TS ${process.argv.includes('--check')?'vérifiés':'exportés'}.`);
+
+await import('./native-catalog.mjs');

@@ -130,6 +130,19 @@ pub(crate) fn registry(
     native: bool,
 ) -> HashMap<&'static str, wgpu::ComputePipeline> {
     let [sim, mg, _] = shader_sources(grid);
+    #[cfg(not(target_arch = "wasm32"))]
+    let sim = if native && grid.tier == crate::grid::Tier::L {
+        // L uses the measured TSL weights. M retains C140 neutral-field parity.
+        // Specialize only the dry reaction. The frozen shader registry and the
+        // velocity, obstacle and tool kernels keep their own weight functions.
+        let original = "let w=brush_weight(slot,p);";
+        assert_eq!(sim.matches(original).count(), 1);
+        let mut source = sim.replace(original, "let w=reaction_weight(slot,p);");
+        source.push_str(include_str!("../shaders/reaction_weight.wgsl"));
+        source
+    } else {
+        sim
+    };
     let sim = module(device, "simulation", sim);
     let mg = module(device, "multigrid", mg);
     let mut pipelines = HashMap::new();

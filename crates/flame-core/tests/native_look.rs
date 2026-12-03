@@ -627,6 +627,7 @@ fn changements_de_profil() {
                 .reconfigure_profile_grid(spec.recommended_tier)
                 .unwrap();
             direct.set_render_params(&serde_json::json!({
+                "multiScatter":if id=="detailed" {spec.multi_scatter} else {0.},
                 "renderScale":spec.render_scale.unwrap_or(base.render_scale),
                 "lightSteps":spec.light_steps.map(f64::from).unwrap_or(base.light_steps),
                 "raySteps":if recipe=="brasier" && matches!(id,"ultra"|"detailed"){96.} else {spec.ray_steps.map(f64::from).unwrap_or(base.ray_steps)},
@@ -1125,7 +1126,11 @@ fn basique_api_publique() {
     call!(step());
     call!(step_with_timestamps(None));
     call!(advance(0.02)).unwrap();
+    assert_eq!(call!(simulation_step()), 4);
     call!(reset());
+    assert_eq!(call!(simulation_step()), 0);
+    core.apply_commands(&[flame_core::session::Command::ShowBrushes { brushes: vec![] }])
+        .unwrap();
     assert_eq!(call!(dispatches_per_step()), 0);
     assert_eq!(call!(recipe_id()), "bois");
     call!(set_obstacle_mask(&[255])).unwrap();
@@ -1244,4 +1249,150 @@ fn bascule_basique_refuse_la_palette_active() {
     core.frame(None, false, true, None);
     assert!(image(&core) == before);
     core.move_paddle([0., 0.31, 0.], 0.).unwrap();
+}
+
+fn catalogue_output() -> PathBuf {
+    std::env::var_os("FLAME_C144_OUTPUT").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C144/stepa"),
+        PathBuf::from,
+    )
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn studio_catalogue_lifecycle() {
+    let _lock = campaign_lock().unwrap();
+    let (instance, device, queue) = metal_context();
+    let live = || {
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let hub = instance.generate_report().unwrap().hub;
+        [
+            hub.buffers,
+            hub.textures,
+            hub.texture_views,
+            hub.bind_groups,
+            hub.render_pipelines,
+            hub.compute_pipelines,
+            hub.query_sets,
+        ]
+        .map(|r| r.num_kept_from_user)
+    };
+    let root = catalogue_output();
+    fs::create_dir_all(&root).unwrap();
+    let check = |core: &mut Core, label: &str| {
+        core.resize(256, 192).unwrap();
+        for _ in 0..12 {
+            core.frame(None, true, true, None);
+        }
+        let bytes = image(core);
+        assert!(
+            bytes
+                .chunks_exact(4)
+                .any(|p| p[..3].iter().any(|&v| v != 0)),
+            "{label}"
+        );
+        for field in [&core.scalars, &core.velocity] {
+            let copy = field.copy_to_buffer(&device, &queue, 8);
+            let bytes = map(&device, &copy.buffer, copy.buffer.size());
+            assert!(
+                copy.unpad(&bytes)
+                    .chunks_exact(2)
+                    .all(|p| half::f16::from_le_bytes([p[0], p[1]]).is_finite()),
+                "{label}"
+            );
+        }
+        fs::write(root.join(format!("{label}.rgba")), bytes).unwrap();
+    };
+    let initial = live();
+    let ids: Vec<_> = flame_core::recipe::native_catalogue()
+        .iter()
+        .filter(|entry| entry.unavailable.is_none())
+        .map(|entry| entry.id.as_str())
+        .collect();
+    let open = |id| {
+        let recipe = flame_core::recipe::native(id).unwrap();
+        let grid = recipe.grid(Tier::S);
+        let mut core = Core::with_native_grid(
+            device.clone(),
+            queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            recipe,
+            grid,
+        )
+        .unwrap();
+        core.volumetric_mut().unwrap().scene =
+            Some(CoreScene::new(&device, &queue, id, core.render.size()).unwrap());
+        core.bind_scene().unwrap();
+        core
+    };
+    for &id in &ids {
+        let mut core = open(id);
+        check(&mut core, id);
+        core.dispose();
+        assert_eq!(live(), initial, "{id}");
+    }
+    let mut core = open(ids[0]);
+    for &id in &ids[1..] {
+        core.reconfigure(id, Tier::S).unwrap();
+        check(&mut core, &format!("transition-{id}"));
+        let switched = live();
+        core.dispose();
+        assert_eq!(live(), initial, "{id}");
+        core = open(id);
+        core.resize(256, 192).unwrap();
+        assert_eq!(switched, live(), "{id}");
+    }
+    core.dispose();
+    assert_eq!(live(), initial);
+    for decor in flame_core::scene::studio_decors() {
+        let mut core = decor
+            .open(
+                device.clone(),
+                queue.clone(),
+                wgpu::TextureFormat::Rgba8Unorm,
+                Tier::S,
+            )
+            .unwrap();
+        check(&mut core, &format!("decor-{}", decor.id));
+        core.dispose();
+        assert_eq!(live(), initial, "{}", decor.id);
+    }
+}
+
+#[test]
+#[ignore = "Champs sans outil sur Metal sous verrou 47391"]
+fn catalogue_no_tool_fields() {
+    use flame_core::recipe;
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let root = catalogue_output().join("fields");
+    fs::create_dir_all(&root).unwrap();
+    for id in ["brasier", "bois", "cabane"] {
+        let config = if id == "cabane" {
+            recipe::native(id)
+        } else {
+            recipe::get(id)
+        }
+        .unwrap();
+        let grid = config.grid(Tier::S);
+        let mut core = Core::with_native_grid(
+            device.clone(),
+            queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            config,
+            grid,
+        )
+        .unwrap();
+        core.reset();
+        for n in 1..=12 {
+            core.step();
+            if [1, 4, 12].contains(&n) {
+                for (name, field) in [("scalars", &core.scalars), ("velocity", &core.velocity)] {
+                    let copy = field.copy_to_buffer(&device, &queue, 8);
+                    let bytes = map(&device, &copy.buffer, copy.buffer.size());
+                    fs::write(root.join(format!("{id}-{n}-{name}")), copy.unpad(&bytes)).unwrap();
+                }
+            }
+        }
+    }
 }

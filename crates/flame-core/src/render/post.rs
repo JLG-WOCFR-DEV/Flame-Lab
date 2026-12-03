@@ -30,6 +30,8 @@ pub(crate) struct Post {
     pub horizontal: Vec<Field>,
     pub vertical: Vec<Field>,
     pub temporal: Vec<Draw>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) reprojection: Option<Reprojection>,
     pub high: Vec<Draw>,
     pub blur: Vec<Draw>,
     pub bloom: Draw,
@@ -37,10 +39,45 @@ pub(crate) struct Post {
     pub bloom_uniform: wgpu::Buffer,
     pub blur_uniforms: Vec<wgpu::Buffer>,
 }
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) struct Reprojection {
+    pub uniform: wgpu::Buffer,
+    pub draw: [Draw; 2],
+}
 impl Post {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn resolved_inputs(&self) -> [&Field; 3] {
         [&self.volume, &self.history[0], &self.history[1]]
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn enable_reprojection(&mut self, device: &wgpu::Device, linear: &wgpu::Sampler) {
+        let uniform = uniform(device, "temporal camera and domain", &[0.; 40]);
+        let shader = module(
+            device,
+            "temporal reprojection",
+            concat!(
+                include_str!("../../shaders/render_post.wgsl"),
+                include_str!("../../shaders/temporal_motion.wgsl")
+            )
+            .into(),
+        );
+        let draw = std::array::from_fn(|i| {
+            draw(
+                device,
+                &shader,
+                "temporal_motion",
+                wgpu::TextureFormat::Rgba16Float,
+                &[
+                    (0, buf(&self.temporal_uniform)),
+                    (1, sampler(linear)),
+                    (2, tex(&self.volume)),
+                    (3, tex(&self.history[1 - i])),
+                    (8, buf(&uniform)),
+                ],
+            )
+        });
+        self.reprojection = Some(Reprojection { uniform, draw });
     }
 
     pub fn new(
@@ -170,6 +207,8 @@ impl Post {
             horizontal,
             vertical,
             temporal,
+            #[cfg(not(target_arch = "wasm32"))]
+            reprojection: None,
             high,
             blur,
             bloom,
@@ -188,6 +227,10 @@ impl Post {
             f.texture.destroy();
         }
         self.temporal_uniform.destroy();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(reprojection) = &self.reprojection {
+            reprojection.uniform.destroy();
+        }
         self.bloom_uniform.destroy();
         for b in &self.blur_uniforms {
             b.destroy();

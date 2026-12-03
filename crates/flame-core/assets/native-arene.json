@@ -1,0 +1,288 @@
+{
+  "id": "arene",
+  "worldHeight": 2.8,
+  "aspect": [
+    3,
+    2,
+    3
+  ],
+  "boundary": {
+    "topOpen": 1,
+    "sidesOpen": 1
+  },
+  "camera": {
+    "position": [
+      0,
+      2.3,
+      5.6
+    ],
+    "target": [
+      0,
+      0.8,
+      0
+    ],
+    "fov": 42
+  },
+  "combustion": {
+    "burnRate": 10,
+    "ignitionHeat": 0.25,
+    "ignitionWidth": 0.25,
+    "heatRelease": 2.4,
+    "sootYield": 0.3,
+    "radiativeCooling": 1.2,
+    "linearCooling": 3.2,
+    "sootOxidation": 3,
+    "sootOxidationHeat": 0.8,
+    "sootOxidationFuelCut": 0.15,
+    "sootDissipation": 1,
+    "fuelDissipation": 0.8,
+    "expansion": 1.2
+  },
+  "flow": {
+    "buoyancy": 6.5,
+    "sootWeight": 0.2,
+    "vorticity": 0.5,
+    "vorticityFlameBoost": 1.5,
+    "turbulence": 6,
+    "turbulenceScale": 3,
+    "turbulenceRise": 0.8,
+    "drag": 0.6,
+    "confinementHeatMin": 0,
+    "confinementHeatMax": 0,
+    "confinementSourceCut": 0,
+    "confinementFloor": 0,
+    "viscosity": 0,
+    "viscosityHeat": 0,
+    "spongeSide": 0,
+    "spongeTop": 0,
+    "spongeCells": 5,
+    "wind": [
+      0,
+      0,
+      0
+    ]
+  },
+  "render": {
+    "exposure": 2.4,
+    "kelvinBase": 700,
+    "kelvinPerHeat": 820,
+    "heatFloor": 0.55,
+    "emissionGamma": 2.2,
+    "gasGlow": 1,
+    "blueStrength": 0.03,
+    "blueColor": [
+      0.18,
+      0.38,
+      1
+    ],
+    "blueSootCut": 0.12,
+    "sootExtinction": 12,
+    "smokeAlbedo": 0.45,
+    "anisotropy": 0.35,
+    "raySteps": 96,
+    "emptySpaceSkip": 1,
+    "lightSteps": 16,
+    "detailAmplitude": 0.9,
+    "detailScale": 6,
+    "detailRise": 0.9,
+    "lightDirection": [
+      -0.45,
+      0.8,
+      0.4
+    ],
+    "lightColor": [
+      0.1,
+      0.1,
+      0.12
+    ],
+    "ambientColor": [
+      0.008,
+      0.008,
+      0.011
+    ],
+    "renderScale": 0.5,
+    "temporalBlend": 0.8,
+    "bloomStrength": 0.2,
+    "bloomRadius": 0.45,
+    "bloomThreshold": 0.6,
+    "fireGlow": 0.2,
+    "fireGlowRadius": 14,
+    "edgeFade": 1,
+    "edgeFadeCells": 10,
+    "sharpen": 1
+  },
+  "brushes": [
+    {
+      "kind": "fuel",
+      "shape": "sphere",
+      "enabled": true,
+      "a": [
+        -1.75,
+        0.7,
+        0
+      ],
+      "b": [
+        0,
+        0,
+        0
+      ],
+      "radius": 0.07,
+      "softness": 0.04,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "speed": 0,
+      "velocityResponse": 0,
+      "fuelRate": 3,
+      "heat": 0.9,
+      "strength": 0,
+      "flicker": 0.6,
+      "id": "brasero-0"
+    },
+    {
+      "kind": "fuel",
+      "shape": "sphere",
+      "enabled": true,
+      "a": [
+        1.75,
+        0.7,
+        0
+      ],
+      "b": [
+        0,
+        0,
+        0
+      ],
+      "radius": 0.07,
+      "softness": 0.04,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "speed": 0,
+      "velocityResponse": 0,
+      "fuelRate": 3,
+      "heat": 0.9,
+      "strength": 0,
+      "flicker": 0.6,
+      "id": "brasero-1"
+    }
+  ],
+  "solids": [
+    {
+      "shape": "box",
+      "a": [
+        -1.45,
+        1.2,
+        -1.45
+      ],
+      "b": [
+        0.16,
+        1.2,
+        0.16
+      ],
+      "radius": 0
+    },
+    {
+      "shape": "box",
+      "a": [
+        1.45,
+        1.2,
+        -1.45
+      ],
+      "b": [
+        0.16,
+        1.2,
+        0.16
+      ],
+      "radius": 0
+    },
+    {
+      "shape": "box",
+      "a": [
+        -1.45,
+        1.2,
+        1.45
+      ],
+      "b": [
+        0.16,
+        1.2,
+        0.16
+      ],
+      "radius": 0
+    },
+    {
+      "shape": "box",
+      "a": [
+        1.45,
+        1.2,
+        1.45
+      ],
+      "b": [
+        0.16,
+        1.2,
+        0.16
+      ],
+      "radius": 0
+    },
+    {
+      "shape": "capsule",
+      "a": [
+        -1.75,
+        0,
+        0
+      ],
+      "b": [
+        -1.75,
+        0.5,
+        0
+      ],
+      "radius": 0.07
+    },
+    {
+      "shape": "box",
+      "a": [
+        -1.75,
+        0.56,
+        0
+      ],
+      "b": [
+        0.16,
+        0.05,
+        0.16
+      ],
+      "radius": 0
+    },
+    {
+      "shape": "capsule",
+      "a": [
+        1.75,
+        0,
+        0
+      ],
+      "b": [
+        1.75,
+        0.5,
+        0
+      ],
+      "radius": 0.07
+    },
+    {
+      "shape": "box",
+      "a": [
+        1.75,
+        0.56,
+        0
+      ],
+      "b": [
+        0.16,
+        0.05,
+        0.16
+      ],
+      "radius": 0
+    }
+  ]
+}

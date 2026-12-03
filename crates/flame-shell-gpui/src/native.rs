@@ -5,6 +5,7 @@
 //! composite pass writes straight into the drawable.
 //! This is deliberately not described as the unavailable gpui_wgpu callback.
 use crate::bench::{Bench, Clock, Trace};
+use flame_core::session::{Playback, Score, Session};
 use flame_core::{
     grid::Tier, recipe::DocumentRecipe, render::CameraPose, scene::CoreScene, sim::Core,
 };
@@ -35,6 +36,7 @@ pub struct NativeViewport {
     // Field order matters for Drop: the core and its GPU resources go before
     // the surface, the surface before the layer and view it renders into.
     pub core: Core,
+    festival: Option<Session>,
     surface: wgpu::Surface<'static>,
     view: Retained<NSView>,
     layer: Retained<CAMetalLayer>,
@@ -70,6 +72,12 @@ fn orbit_of(pose: &CameraPose) -> Orbit {
     }
 }
 
+fn festival(id: &str) -> Result<Option<Session>, String> {
+    (id == "festival")
+        .then(|| Score::festival().map(|score| Session::new(score, Playback::Once)))
+        .transpose()
+}
+
 fn build_core(
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -86,11 +94,15 @@ fn build_core(
     core.bind_scene()?;
     use flame_core::render::decor_light::DecorLightMode;
     let mode = match std::env::var("FLAME_DECOR_LIGHT").as_deref() {
-        Ok("point") => DecorLightMode::Point,
-        Ok("field") | Err(std::env::VarError::NotPresent) => DecorLightMode::Field,
+        Ok("point") => Some(DecorLightMode::Point),
+        Ok("field") => Some(DecorLightMode::Field),
+        Err(std::env::VarError::NotPresent) if core.recipe_id() == "festival" => None,
+        Err(std::env::VarError::NotPresent) => Some(DecorLightMode::Field),
         _ => return Err("FLAME_DECOR_LIGHT doit valoir point ou field".into()),
     };
-    core.set_decor_light(mode)?;
+    if let Some(mode) = mode {
+        core.set_decor_light(mode)?;
+    }
     core.resize(size[0], size[1])?;
     let profile =
         std::env::var("FLAME_NATIVE_HEAT_HAZE_PROFILE").unwrap_or_else(|_| "balanced".into());
@@ -241,6 +253,7 @@ impl NativeViewport {
         let home = core.get_camera_pose();
         let orbit = orbit_of(&home);
         Self {
+            festival: festival(core.recipe_id()).expect("partition Festival versionnée"),
             core,
             surface,
             view,
@@ -310,6 +323,7 @@ impl NativeViewport {
     }
     pub fn reset(&mut self) {
         self.core.reset();
+        self.festival = festival(self.core.recipe_id()).expect("partition Festival versionnée");
         self.clock = Clock::default();
     }
     /// Reuse the current device and surface, swap only after the new core is ready.
@@ -320,6 +334,7 @@ impl NativeViewport {
             plan,
             [self.config.width, self.config.height],
         )?;
+        self.festival = festival(next.recipe_id())?;
         self.tier = next.grid.tier;
         self.home = next.get_camera_pose();
         self.orbit = orbit_of(&self.home);
@@ -372,6 +387,13 @@ impl NativeViewport {
         let encode_start = Instant::now();
         for s in 0..steps {
             let writes = sample.map(|index| self.trace.as_ref().unwrap().step_writes(index, s));
+            if let Some(session) = &mut self.festival
+                && let Some(timed) = session.tick(self.core.simulation_step())
+                && let Err(error) = self.core.apply_commands(&[timed.command])
+            {
+                eprintln!("Festival : {error}");
+                self.festival = None;
+            }
             self.core.step_with_timestamps(writes);
         }
         let acquire_start = Instant::now();

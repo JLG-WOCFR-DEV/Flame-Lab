@@ -567,9 +567,13 @@ impl DocumentRecipe {
             document.value()["render"]
                 .as_object()
                 .expect("document validé")
-                .iter()
-                .filter(|(key, _)| self.recipe.render.get(*key).is_some())
-                .map(|(key, value)| (key.clone(), value.clone()))
+                .keys()
+                .filter_map(|key| {
+                    self.recipe
+                        .render
+                        .get(key)
+                        .map(|projected| (key.clone(), projected.clone()))
+                })
                 .collect(),
         )
     }

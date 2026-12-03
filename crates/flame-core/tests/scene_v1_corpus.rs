@@ -155,16 +155,22 @@ fn vertical_camera_and_minimum_light_are_applicable() {
     check_projection(&parse(&value.to_string()).unwrap());
 }
 
+fn bois_with_light_direction(direction: [f64; 3]) -> SceneDocument {
+    let bois = fixture("valid")
+        .into_iter()
+        .find(|case| case["expected"]["document"]["preset"] == "bois")
+        .unwrap();
+    let mut value = bois["input"]["value"].clone();
+    value["render"]["lightDirection"] = json!(direction);
+    parse(&value.to_string()).unwrap_or_else(|e| panic!("{direction:?} : {e}"))
+}
+
 /// C143 review: two light directions at the 1e-6 admission boundary that the
 /// studio reader accepts (Math.hypot). The first was refused by chained
 /// binary hypot; the second was admitted but refused by the frozen
 /// squared-norm guards of the projection.
 #[test]
 fn light_direction_at_admission_boundary() {
-    let bois = fixture("valid")
-        .into_iter()
-        .find(|case| case["expected"]["document"]["preset"] == "bois")
-        .unwrap();
     for direction in [
         [
             3.0151134457776357e-7,
@@ -177,15 +183,32 @@ fn light_direction_at_admission_boundary() {
             3.905667329424716e-7,
         ],
     ] {
-        let mut value = bois["input"]["value"].clone();
-        value["render"]["lightDirection"] = json!(direction);
-        let doc = parse(&value.to_string()).unwrap_or_else(|e| panic!("{direction:?} : {e}"));
+        let doc = bois_with_light_direction(direction);
         assert_eq!(doc.value()["render"]["lightDirection"], json!(direction));
         let plan = DocumentRecipe::prepare(&doc).unwrap_or_else(|e| panic!("{direction:?} : {e}"));
         let unit = &plan.recipe.render["lightDirection"];
         let norm: f64 = (0..3).map(|i| unit[i].as_f64().unwrap().powi(2)).sum();
         assert!((norm - 1.).abs() < 1e-12, "{direction:?} -> {unit}");
     }
+}
+
+#[test]
+fn projected_light_direction_can_be_reapplied() {
+    use flame_core::{recipe, render::FlameRenderParams};
+
+    let doc = bois_with_light_direction([
+        1.3018891098082386e-7,
+        9.11322376865767e-7,
+        3.905667329424716e-7,
+    ]);
+    let plan = DocumentRecipe::prepare(&doc).unwrap();
+    let params = FlameRenderParams::from_value(recipe::get("bois").unwrap().render).unwrap();
+    let patch = json!({"lightDirection": plan.render_overrides(&doc)["lightDirection"]});
+    let reapplied = params.patched(&patch).unwrap();
+    assert_eq!(
+        json!(reapplied.light_direction),
+        plan.recipe.render["lightDirection"]
+    );
 }
 
 /// Bit-exact agreement with V8's Math.hypot on vectors recorded from Node

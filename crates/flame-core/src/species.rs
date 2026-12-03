@@ -3,7 +3,7 @@ use crate::{
     field::Field,
     pipeline::*,
     recipe::{Brush, Kind},
-    sim::{SIMULATION_DT, VolumetricCore},
+    sim::VolumetricCore,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -45,13 +45,24 @@ impl Palette {
     }
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+struct SourceColors {
+    weights: [[f32; 4]; 8],
+    start: [[u32; 4]; 2],
+    effect: [[f32; 4]; 2],
+}
+
+// The WGSL uniform ends with the step in its own 16-byte slot.
+const STEP_OFFSET: u64 = size_of::<SourceColors>() as u64;
+
 pub(crate) struct Species {
     pub field: Field,
     pub passes: [Compute; 3],
     pub clear: Compute,
     uniform: wgpu::Buffer,
-    uploaded: [[f32; 4]; 12],
-    selections: BTreeMap<String, (Palette, f32)>,
+    uploaded: SourceColors,
+    selections: BTreeMap<String, (Palette, u32)>,
 }
 
 fn fuel_matches<'a>(brushes: impl Iterator<Item = &'a Brush>, id: &str) -> usize {
@@ -143,7 +154,7 @@ impl Species {
         );
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("source colours"),
-            size: 192,
+            size: STEP_OFFSET + 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -178,21 +189,24 @@ impl Species {
         queue: &wgpu::Queue,
         brushes: impl Iterator<Item = &'a Brush> + Clone,
     ) {
-        let mut data = [[0f32; 4]; 12];
+        let mut data = SourceColors::default();
         for (i, b) in brushes.clone().take(8).enumerate() {
             if b.kind == Kind::Fuel
                 && let Some((palette, start)) = self.selections.get(&b.id)
                 && fuel_matches(brushes.clone(), &b.id) == 1
             {
-                data[i] = palette.weights();
-                data[8 + i / 4][i % 4] = *start;
-                data[10 + i / 4][i % 4] = palette.effect();
+                data.weights[i] = palette.weights();
+                data.start[i / 4][i % 4] = *start;
+                data.effect[i / 4][i % 4] = palette.effect();
             }
         }
         if self.uploaded != data {
             self.uploaded = data;
-            queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&data));
+            queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&data));
         }
+    }
+    pub fn write_step(&self, queue: &wgpu::Queue, step: u32) {
+        queue.write_buffer(&self.uniform, STEP_OFFSET, bytemuck::bytes_of(&step));
     }
     pub fn reset_events(&mut self) {
         self.selections
@@ -218,9 +232,7 @@ impl VolumetricCore {
                 let color = field.and_then(|s| s.selections.get(&b.id)).map_or(
                     Palette::Neutral,
                     |(p, start)| {
-                        if p.transient()
-                            && self.step_count as f32 * SIMULATION_DT as f32 >= start + 0.5
-                        {
+                        if p.transient() && self.step_count.wrapping_sub(*start) >= 30 {
                             Palette::Neutral
                         } else {
                             *p
@@ -244,7 +256,7 @@ impl VolumetricCore {
             field.selections.extend(
                 values
                     .iter()
-                    .map(|(id, palette)| (id.clone(), (*palette, 0.))),
+                    .map(|(id, palette)| (id.clone(), (*palette, 0))),
             );
             field.sync(
                 &self.queue,
@@ -270,10 +282,9 @@ impl VolumetricCore {
         if palette == Palette::Neutral {
             field.selections.remove(id);
         } else {
-            field.selections.insert(
-                id.into(),
-                (palette, self.step_count as f32 * SIMULATION_DT as f32),
-            );
+            field
+                .selections
+                .insert(id.into(), (palette, self.step_count));
         }
         field.sync(&self.queue, sources);
         Ok(())

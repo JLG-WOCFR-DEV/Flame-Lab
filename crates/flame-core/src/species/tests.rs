@@ -12,6 +12,7 @@ use crate::{
     grid::Tier,
     recipe,
     render::decor_light::DecorLightMode,
+    sim::SIMULATION_DT,
 };
 use half::f16;
 
@@ -78,10 +79,10 @@ fn event_weight(source: &Brush, palette: Palette, point: [f64; 3], step: usize, 
     if !matches!(palette, Palette::Magnesium | Palette::Lycopodium) {
         return brushes::weight(source, point);
     }
-    let age = step as f64 * SIMULATION_DT;
-    if age >= 0.5 {
+    if step >= 30 {
         return 0.;
     }
+    let age = step as f64 * SIMULATION_DT;
     let center = if source.shape == recipe::Shape::Capsule {
         std::array::from_fn(|i| (source.a[i] + source.b[i]) * 0.5)
     } else {
@@ -872,4 +873,59 @@ fn source_palette_rejects_ambiguous_fuel_id() {
 
     core.set_tool_brushes(&[]).unwrap();
     assert_eq!(tool_palette(&core, &tool), Some(Palette::Sodium));
+}
+
+#[test]
+#[ignore = "Metal, TCP 47391, FLAME_NATIVE_SPECIES=on"]
+fn magnesium_flash_ends_after_eight_steps_at_any_start() {
+    let _lock = context::campaign_lock().unwrap();
+    let (device, queue) = device();
+    let (recipe, grid, mut sources) = fixture();
+    move_sources(&mut sources, &grid, 0);
+    sources[1].enabled = false;
+    let mut core = VolumetricCore::with_native_grid(
+        device,
+        queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        recipe,
+        grid.clone(),
+    )
+    .unwrap();
+    core.set_tool_brushes(&sources).unwrap();
+    let empty = vec![[0.; 4]; grid.cell_count];
+    let zeros = vec![0; grid.cell_count * 8];
+    let mut worst = 0_f64;
+    for start in [0, 3, 100_003, (1 << 24) + 3] {
+        core.reset();
+        core.step_count = start;
+        core.set_source_palette(&sources[0].id, Palette::Magnesium)
+            .unwrap();
+        for age in [0, 7, 8, 29, 30] {
+            // Isolate fresh injection from the white already advected from earlier steps.
+            core.step_count = start + age;
+            core.species().unwrap().field.upload(&core.queue, &zeros, 8);
+            core.velocity.upload(&core.queue, &zeros, 8);
+            core.step();
+            let expected = mirror(
+                &grid,
+                &empty,
+                &empty,
+                &sources,
+                [Palette::Magnesium, Palette::Neutral],
+                age as usize,
+            );
+            let actual = read(&core, &core.species().unwrap().field);
+            let error = actual
+                .iter()
+                .zip(&expected)
+                .map(|(gpu, cpu)| (gpu[3] - cpu[3]).abs())
+                .fold(0., f64::max);
+            println!("start={start} age={age} max white error={error:.6}");
+            worst = worst.max(error);
+        }
+    }
+    assert!(
+        worst < 0.002,
+        "écart maximal du flash avec le miroir : {worst}"
+    );
 }

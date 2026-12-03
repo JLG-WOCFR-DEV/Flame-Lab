@@ -1138,6 +1138,7 @@ fn basique_api_publique() {
     call!(set_tool_brushes(&[])).unwrap();
     call!(reconfigure("bois", Tier::S)).unwrap();
     assert!(call!(settings()).is_object());
+    assert_eq!(call!(studio_fire_activity()), 1.);
     call!(set_simulation_params(&serde_json::json!({}))).unwrap();
     call!(set_render_params(&serde_json::json!({"exposure":0.2}))).unwrap();
     call!(set_ember_rate(1.)).unwrap();

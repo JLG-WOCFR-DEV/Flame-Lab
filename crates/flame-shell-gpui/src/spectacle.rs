@@ -425,7 +425,9 @@ mod tests {
             let mut tools = ManualTools::default();
             let initial = core.settings();
             let mut show = Playback::score(&document, false).unwrap();
-            show.step = 1500;
+            for step in 0..1500 {
+                show.sample(step, None).unwrap();
+            }
             assert!(show.step(&mut core, &mut tools, None).unwrap());
             tools.step(&mut core, &document).unwrap();
             assert_eq!(core.effective_studio_wind(), Some([0.; 3]));
@@ -440,6 +442,7 @@ mod tests {
             assert_eq!(core.settings(), initial);
 
             let mut vj = Playback::vj(&document).unwrap();
+            let fire_at_rest = core.studio_fire_activity();
             let observation = Observation {
                 at: 1.,
                 bass: 0.95,
@@ -449,14 +452,14 @@ mod tests {
             assert!(vj.step(&mut core, &mut tools, Some(observation)).unwrap());
             tools.step(&mut core, &document).unwrap();
             assert!(tools.jet_active());
-            assert!(core.studio_fire_activity() > 1.);
+            assert!(core.studio_fire_activity() > fire_at_rest);
             assert_ne!(
                 core.effective_studio_wind(),
                 Some(authored_recipe.wind_at(paused_at as f64 * DT))
             );
             vj.release(&mut core, &mut tools).unwrap();
             assert!(!tools.jet_active());
-            assert!(core.studio_fire_activity() <= 1.);
+            assert_eq!(core.studio_fire_activity(), fire_at_rest);
             assert_eq!(core.simulation_step(), paused_at);
             assert_eq!(
                 core.effective_studio_wind(),

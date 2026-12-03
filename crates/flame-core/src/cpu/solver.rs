@@ -105,7 +105,7 @@ fn paddle_confinement(velocity: V3, gradient: V3, curl: V3, spatial_dt: f32, str
     })
 }
 
-fn tool_sphere_weight(slot: &[f32], point: V3) -> f64 {
+fn sphere_weight(slot: &[f32], point: V3) -> f64 {
     let delta = std::array::from_fn::<_, 3, _>(|i| point[i] as f32 - slot[4 + i]);
     let squared = delta.iter().map(|x| x * x).sum::<f32>();
     let inverse_length = squared.max(f32::MIN_POSITIVE).sqrt().recip();
@@ -484,7 +484,16 @@ impl Solver {
                 )[0] * 2.0
                     - 1.0;
                 for (id, slot) in packed.chunks_exact(20).enumerate() {
-                    let w = packed_weight(slot, p);
+                    let w = if self.grid.tier == crate::grid::Tier::L
+                        && self.recipe.native.is_some()
+                        && self.wet_bed.is_none()
+                        && slot[2] >= 0.5
+                        && slot[1] < 0.5
+                    {
+                        sphere_weight(slot, p)
+                    } else {
+                        packed_weight(slot, p)
+                    };
                     let dry = if id == 0 && w > 0. {
                         self.wet_bed
                             .as_ref()
@@ -608,7 +617,7 @@ impl Solver {
                         && slot[1] < 0.5
                         && slot[2] > 0.5
                     {
-                        tool_sphere_weight(slot, tool_cell_world(c, d, size, origin))
+                        sphere_weight(slot, tool_cell_world(c, d, size, origin))
                     } else {
                         packed_weight(slot, p)
                     };

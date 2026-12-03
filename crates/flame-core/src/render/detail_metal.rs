@@ -24,12 +24,15 @@ fn images_detaillees_et_contre_temoins() {
 #[test]
 #[ignore = "Metal sous verrou 47391, champs TSL C142f"]
 fn fumee_torche_a_champs_communs() {
-    let inputs = std::env::var_os("FLAME_C142F_FIELDS")
+    export_images(&["historique-tsl"], &["torche"], Some(&c142f_fields()));
+}
+
+fn c142f_fields() -> std::path::PathBuf {
+    std::env::var_os("FLAME_C142F_FIELDS")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C142/stepf")
-        });
-    export_images(&["historique-tsl"], &["torche"], Some(&inputs));
+        })
 }
 
 fn export_images(variants: &[&str], recipes: &[&str], inputs: Option<&Path>) {
@@ -338,4 +341,46 @@ fn gouverneur_octaves_appliquees() {
         }
         assert!(core.render.detail_noise == super::DetailNoise::TwoLatticeOctaves);
     }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391, champ scalaire TSL de Torche C142f"]
+fn reaction_torche_detaillee_au_premier_pas() {
+    let _lock = context::campaign_lock().unwrap();
+    let (device, queue) = metal_device();
+    let mut recipe = recipe::native("torche").unwrap();
+    recipe.select_native(&serde_json::Value::Null).unwrap();
+    let grid = recipe.grid(Tier::L);
+    let mut core = Core::with_native_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        recipe,
+        grid,
+    )
+    .unwrap();
+    core.volumetric_mut().unwrap().scene =
+        Some(crate::scene::CoreScene::new(&device, &queue, "torche", [1280, 900]).unwrap());
+    core.bind_scene().unwrap();
+    let _ = core.set_render_profile("detailed").unwrap();
+    core.reset();
+    core.step();
+    let copy = core.scalars.copy_to_buffer(&device, &queue, 8);
+    let (tx, rx) = std::sync::mpsc::channel();
+    copy.buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    rx.recv().unwrap().unwrap();
+    let actual = copy.unpad(&copy.buffer.slice(..).get_mapped_range().unwrap());
+    let expected = fs::read(c142f_fields().join("tsl-torche-1-scalars")).unwrap();
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(
+        actual
+            .chunks_exact(2)
+            .zip(expected.chunks_exact(2))
+            .filter(|(a, b)| a != b)
+            .count(),
+        0
+    );
 }

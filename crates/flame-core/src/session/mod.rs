@@ -1,5 +1,7 @@
 //! Commands indexed by the caller's simulation clock. Playback owns no engine.
 mod score;
+mod spells;
+pub use spells::{SpellAim, SpellBook, SpellId, SpellSpace};
 
 pub use score::Score;
 
@@ -12,6 +14,10 @@ use serde_json::Value;
 pub enum Command {
     Brushes {
         brushes: Vec<recipe::Brush>,
+    },
+    CastSpell {
+        id: SpellId,
+        aim: SpellAim,
     },
     ShowBrushes {
         brushes: Vec<recipe::Brush>,
@@ -134,6 +140,9 @@ impl Core {
         for command in commands {
             match command {
                 Command::Brushes { brushes } => self.set_tool_brushes(brushes)?,
+                Command::CastSpell { id, aim } => {
+                    self.volumetric_mut()?.cast_spell(*id, *aim)?;
+                }
                 Command::ShowBrushes { brushes } => self.set_show_brushes(brushes)?,
                 Command::Water { point } => self.water_at(*point)?,
                 Command::Bellows { point, forward } => self.blow_at(*point, *forward)?,

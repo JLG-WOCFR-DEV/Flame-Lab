@@ -83,6 +83,10 @@ pub struct VolumetricCore {
     #[cfg(not(target_arch = "wasm32"))]
     watering: Option<crate::water::Watering>,
     pub(crate) tool_brushes: Vec<Brush>,
+    #[cfg(not(target_arch = "wasm32"))]
+    spells: crate::session::SpellBook,
+    #[cfg(not(target_arch = "wasm32"))]
+    spell_input: Option<Vec<Brush>>,
     pub(crate) pressure_cycles: u32,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) quality: Option<crate::render::profiles::AdaptiveProfile>,
@@ -253,6 +257,10 @@ impl VolumetricCore {
             clear,
             timestamps,
             step_count: 0,
+            #[cfg(not(target_arch = "wasm32"))]
+            spells: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            spell_input: None,
             render_count: 0,
             disposed: false,
             #[cfg(not(target_arch = "wasm32"))]
@@ -476,11 +484,58 @@ impl VolumetricCore {
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
         self.upload_tool_brushes(tools)?;
         #[cfg(not(target_arch = "wasm32"))]
+        if let Some(input) = &mut self.spell_input {
+            input.clear();
+            input.extend_from_slice(tools);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(water) = &mut self.watering {
             water.external_tools.clone_from(&self.tool_brushes);
         }
         Ok(())
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn cast_spell(
+        &mut self,
+        id: crate::session::SpellId,
+        aim: crate::session::SpellAim,
+    ) -> Result<(), String> {
+        if self.disposed || self.recipe.id != "arene" {
+            return Err("Commande de sort réservée à l’Arène native.".into());
+        }
+        let min = self.grid.origin();
+        self.spells.cast(
+            id,
+            aim,
+            self.step_count.into(),
+            crate::cpu::brushes::MAX_BRUSHES - self.recipe.brushes.len(),
+            crate::session::SpellSpace {
+                min,
+                max: std::array::from_fn(|i| min[i] + self.grid.world_size[i]),
+                solids: &self.recipe.solids,
+            },
+            SIMULATION_DT,
+        )?;
+        self.spell_input
+            .get_or_insert_with(|| self.tool_brushes.clone());
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn step_spells(&mut self) {
+        if let Some(input) = &self.spell_input {
+            let mut active = Vec::new();
+            self.spells.sample(self.step_count.into(), &mut active);
+            let finished = active.is_empty();
+            active.extend(input.iter().cloned());
+            self.upload_tool_brushes(&active)
+                .expect("brosses de sort validées");
+            if finished {
+                self.spell_input = None;
+            }
+        }
+    }
+
     fn upload_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
         if self.disposed {
             return Err("Core détruit".into());
@@ -605,14 +660,15 @@ impl VolumetricCore {
         // C138: the decor light mode survives a recipe change, with the new recipe's gain.
         #[cfg(not(target_arch = "wasm32"))]
         if self.decor_light().is_some()
-            && (self.recipe.id != "festival" || self.decor_override.is_some())
+            && (!matches!(self.recipe.id.as_str(), "festival" | "arene")
+                || self.decor_override.is_some())
         {
             replacement.apply_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             replacement.decor_override = self.decor_override;
-            if replacement.recipe.id == "festival"
+            if matches!(replacement.recipe.id.as_str(), "festival" | "arene")
                 && let Some(mode) = replacement.decor_override
             {
                 replacement.apply_decor_light(mode)?;
@@ -695,7 +751,7 @@ impl VolumetricCore {
         next.resize(w, h)?;
         next.set_camera_pose(self.get_camera_pose())?;
         next.set_framing_offset(self.render.camera().framing_offset);
-        next.set_tool_brushes(&self.tool_brushes)?;
+        next.set_tool_brushes(self.spell_input.as_deref().unwrap_or(&self.tool_brushes))?;
         next.set_ember_rate(self.render.ember_rate())?;
         next.submit_mode = self.submit_mode;
         next.render_overrides = self.render_overrides.clone();
@@ -754,7 +810,10 @@ impl VolumetricCore {
     ) {
         assert!(!self.disposed);
         #[cfg(not(target_arch = "wasm32"))]
-        self.step_water();
+        {
+            self.step_water();
+            self.step_spells();
+        }
         self.write_simulation_clock();
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.dispatch_simulation(&mut encoder, timestamps);
@@ -1126,7 +1185,7 @@ impl VolumetricCore {
         self.bind_scene_targets()?;
         #[cfg(not(target_arch = "wasm32"))]
         if self.native_embers
-            && self.recipe.id == "festival"
+            && matches!(self.recipe.id.as_str(), "festival" | "arene")
             && self.decor_override.is_none()
             && self.scene.is_some()
             && self.decor_light().is_none()
@@ -1184,6 +1243,13 @@ impl VolumetricCore {
         Ok(())
     }
     pub fn reset(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.spells = Default::default();
+            if let Some(input) = self.spell_input.take() {
+                self.upload_tool_brushes(&input).expect("brosses validées");
+            }
+        }
         assert!(!self.disposed);
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(quality) = &mut self.quality {
@@ -1239,6 +1305,7 @@ impl VolumetricCore {
         #[cfg(not(target_arch = "wasm32"))]
         if step {
             self.step_water();
+            self.step_spells();
         }
         if step || self.submit_mode == SubmitMode::Base {
             self.write_simulation_clock();

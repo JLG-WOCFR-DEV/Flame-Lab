@@ -153,8 +153,8 @@ impl Playhead {
             play.release(core, &mut tools)?;
             self.tools.resume();
         }
-        self.tools
-            .step_with_playback(core, doc, self.playback.as_mut().map(|(_, t)| &mut *t))?;
+        let scripted_tools = self.playback.as_mut().map(|(_, tools)| tools);
+        self.tools.step(core, doc, scripted_tools)?;
         core.step();
         Ok(())
     }

@@ -320,8 +320,8 @@ impl NativeViewport {
             last: None,
         })
     }
-    pub fn export_request(
-        &self,
+    pub fn begin_export(
+        &mut self,
         kind: crate::exports::Kind,
         options: crate::exports::Options,
         studio: &crate::session::Studio,
@@ -337,12 +337,13 @@ impl NativeViewport {
                 tools: self.tools.clone(),
                 festival: self.festival.clone(),
                 playback: self.playback.clone(),
-                observation: self.audio.latest(),
+                observation: self.audio.pause_for_export(),
             },
         }
     }
     pub fn resume_after_export(&mut self) {
         self.last = None;
+        self.audio.resume_after_export();
     }
     pub fn set_orbit(
         &mut self,

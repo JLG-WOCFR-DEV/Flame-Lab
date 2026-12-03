@@ -236,6 +236,7 @@ impl TrackReader {
 #[derive(Clone, Copy)]
 struct Signal {
     paused: bool,
+    export_started: Option<Instant>,
     muted: bool,
     volume: u8,
     fire: f32,
@@ -249,6 +250,7 @@ impl Default for Signal {
     fn default() -> Self {
         Self {
             paused: false,
+            export_started: None,
             muted: true,
             volume: 30,
             fire: 0.,
@@ -343,11 +345,14 @@ impl OutputMixer {
     // atomic SPSC handoffs. No mutex, allocator, thread wake-up or blocking OS
     // call is reachable here. Retired track readers are reclaimed by the studio.
     fn render(&mut self, out: &mut [f32], channels: usize) {
-        let booms = self.booms.swap(0, AcqRel);
         let (mut signal, reset) = *self.signal.read();
+        if signal.export_started.is_some() {
+            out.fill(0.);
+            return;
+        }
         signal.silence = self.reset != reset;
         self.reset = reset;
-        signal.booms = usize::from(booms);
+        signal.booms = usize::from(self.booms.swap(0, AcqRel));
         mix(
             out,
             channels,
@@ -592,6 +597,22 @@ impl Audio {
         self.reset_signal();
         if let Some(input) = &mut self.input {
             input.latest.read().take();
+        }
+    }
+
+    pub fn pause_for_export(&mut self) -> Option<Observation> {
+        self.signal.export_started = Some(Instant::now());
+        self.send_signal();
+        self.latest()
+    }
+
+    pub fn resume_after_export(&mut self) {
+        if let Some(started) = self.signal.export_started.take() {
+            self.signal.progress = self
+                .signal
+                .progress
+                .and_then(|last| last.checked_add(started.elapsed()));
+            self.send_signal();
         }
     }
 
@@ -931,6 +952,74 @@ mod tests {
         audio.stop_input();
         assert!(cancel.load(Relaxed));
         assert!(dropped.load(Relaxed));
+    }
+
+    #[test]
+    fn export_silences_track_and_fire_without_consuming_the_playhead() {
+        let mut audio = Audio::default();
+        audio.signal.muted = false;
+        let (dropped, failed, mut mixer) = output(&mut audio);
+        audio.prepare_track().unwrap();
+        let (mut decoder, samples) = ring();
+        audio
+            .attach_track(
+                Track {
+                    samples,
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    name: "Piste simulée".into(),
+                },
+                48000,
+            )
+            .unwrap();
+        for _ in 0..4 {
+            assert!(decoder.push(Packet::Samples(Chunk {
+                frames: [[0.2, -0.5]; BLOCK],
+                len: BLOCK,
+            })));
+        }
+        let mut out = [0.; BLOCK];
+        for _ in 0..7 {
+            mixer.render(&mut out, 2);
+        }
+        let before = audio.latest().expect("la piste a publié une observation");
+        let position = mixer.track.read().as_ref().unwrap().offset;
+        audio.publish(Some(1.), true, true);
+        assert_eq!(audio.pause_for_export().unwrap().at, before.at);
+        for _ in 0..4 {
+            mixer.render(&mut out, 2);
+            assert!(out.iter().all(|sample| *sample == 0.));
+        }
+        assert_eq!(mixer.track.read().as_ref().unwrap().offset, position);
+        assert_eq!(audio.latest().unwrap().at, before.at);
+        assert_eq!(mixer.booms.load(Relaxed), 1);
+        assert!(!dropped.load(Relaxed));
+
+        audio.resume_after_export();
+        mixer.render(&mut out, 2);
+        assert!(out.iter().any(|sample| *sample != 0.));
+        assert_eq!(
+            mixer.track.read().as_ref().unwrap().offset,
+            position + BLOCK / 2
+        );
+        assert_eq!(mixer.booms.load(Relaxed), 0);
+
+        audio.set_paused(true);
+        audio.pause_for_export();
+        audio.resume_after_export();
+        mixer.render(&mut out, 2);
+        assert!(out.iter().all(|sample| *sample == 0.));
+        assert_eq!(
+            mixer.track.read().as_ref().unwrap().offset,
+            position + BLOCK / 2
+        );
+
+        audio.pause_for_export();
+        failed.store(true, Relaxed);
+        assert_eq!(audio.poll_output_failure(), Some(true));
+        assert!(dropped.load(Relaxed));
+        audio.resume_after_export();
+        assert!(audio.input_name().is_none());
+        assert!(!audio.needs_monitoring());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use gpui::{
 #[derive(Default)]
 pub(crate) struct Panel {
     pub job: Option<Job>,
-    parked: Option<crate::native::NativeViewport>,
+    pub(crate) parked: Option<crate::native::NativeViewport>,
     options: Options,
     panel: Option<Kind>,
 }
@@ -234,10 +234,10 @@ impl Shell {
         cx.notify();
     }
     fn export_to(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(viewport) = self.viewport.take() else {
+        let Some(mut viewport) = self.viewport.take() else {
             return;
         };
-        let request = viewport.export_request(kind, self.export.options, &self.studio);
+        let request = viewport.begin_export(kind, self.export.options, &self.studio);
         let progress = Arc::new(Progress::default());
         self.export.job = Some(Job {
             total: request.total(),
@@ -275,15 +275,16 @@ impl Shell {
                 .await;
             let _ = this.update_in(cx, |shell, window, cx| {
                 shell.viewport = shell.export.parked.take();
-                if let Some(viewport) = &mut shell.viewport {
-                    viewport.resume_after_export();
-                }
                 let result = result.and_then(|pending| pending.publish(&progress));
                 shell.message = Some(match result {
                     Ok(path) => format!("Export enregistré · {}", path.display()),
                     Err(e) => e,
                 });
                 shell.export.job = None;
+                shell.restore_show_after_export(window, cx);
+                if let Some(viewport) = &mut shell.viewport {
+                    viewport.resume_after_export();
+                }
                 if let Some(focus) = focus {
                     focus.focus(window, cx);
                 }

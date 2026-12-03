@@ -30,6 +30,8 @@ pub(crate) struct ShowControls {
     request: Request,
     generation: u64,
     monitoring_audio: bool,
+    deferred_vj: Option<(u64, Result<Option<VjSource>, String>)>,
+    export_audio_event: Option<AudioEvent>,
     #[cfg(test)]
     pub(crate) test_spectacle: bool,
 }
@@ -68,6 +70,12 @@ impl ShowControls {
 pub(crate) enum VjSource {
     Track(Track, u32),
     Microphone,
+}
+
+#[derive(Clone, Copy)]
+struct AudioEvent {
+    stop_show: bool,
+    message: &'static str,
 }
 
 impl Shell {
@@ -238,6 +246,7 @@ impl Shell {
                                 let rate = shell
                                     .viewport
                                     .as_mut()
+                                    .or(shell.export.parked.as_mut())
                                     .map(|view| view.audio.prepare_track());
                                 shell.monitor_audio(cx);
                                 rate
@@ -271,6 +280,12 @@ impl Shell {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        if self.export.job.is_some() {
+            if self.show_controls.accepts(ticket) {
+                self.show_controls.deferred_vj = Some((ticket, source));
+            }
+            return;
+        }
         let Some(source) = self.show_controls.complete(ticket, source) else {
             return;
         };
@@ -300,30 +315,72 @@ impl Shell {
     }
 
     pub(crate) fn poll_audio_events(&mut self) -> bool {
-        let Some(viewport) = &mut self.viewport else {
+        let Some(viewport) = self.viewport.as_mut().or(self.export.parked.as_mut()) else {
             return false;
         };
-        if let Some(track_interrupted) = viewport.audio.poll_output_failure() {
-            if track_interrupted {
-                self.stop_show(false);
-            }
-            self.message = Some("La sortie audio a été déconnectée.".into());
-        } else if let Some(message) = viewport.audio.input_ended() {
-            self.stop_show(false);
-            self.message = Some(message.into());
+        let event = if let Some(stop_show) = viewport.audio.poll_output_failure() {
+            Some(AudioEvent {
+                stop_show,
+                message: "La sortie audio a été déconnectée.",
+            })
         } else {
+            viewport.audio.input_ended().map(|message| AudioEvent {
+                stop_show: true,
+                message,
+            })
+        };
+        if self.export.job.is_some() {
+            if let Some(mut event) = event {
+                if event.stop_show {
+                    viewport.audio.stop_input();
+                    self.show_controls.request = Request::Idle;
+                    self.show_controls.deferred_vj = None;
+                }
+                // Release failed streams now. Playback cleanup needs the live
+                // core back from the worker before it can restore the wind.
+                if let Some(previous) = &self.show_controls.export_audio_event {
+                    event.stop_show |= previous.stop_show;
+                }
+                self.show_controls.export_audio_event = Some(event);
+            }
             return false;
         }
+        let deferred = self.show_controls.export_audio_event.take();
+        let Some(mut event) = event.or(deferred) else {
+            return false;
+        };
+        event.stop_show |= deferred.is_some_and(|event| event.stop_show);
+        if event.stop_show {
+            self.stop_show(false);
+        }
+        self.message = Some(event.message.into());
         true
     }
 
+    pub(crate) fn restore_show_after_export(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let export_message = self.message.take();
+        self.poll_audio_events();
+        if let Some((ticket, source)) = self.show_controls.deferred_vj.take() {
+            let message = self.message.take();
+            self.complete_vj(ticket, source, window, cx);
+            self.message = self.message.take().or(message);
+        }
+        self.message = match (export_message, self.message.take()) {
+            (Some(export), Some(audio)) => Some(format!("{export} · {audio}")),
+            (export, audio) => export.or(audio),
+        };
+        self.monitor_audio(cx);
+    }
+
+    fn audio_needs_monitoring(&self) -> bool {
+        self.viewport
+            .as_ref()
+            .or(self.export.parked.as_ref())
+            .is_some_and(|view| view.audio.needs_monitoring())
+    }
+
     fn monitor_audio(&mut self, cx: &Context<Self>) {
-        if self.show_controls.monitoring_audio
-            || !self
-                .viewport
-                .as_ref()
-                .is_some_and(|view| view.audio.needs_monitoring())
-        {
+        if self.show_controls.monitoring_audio || !self.audio_needs_monitoring() {
             return;
         }
         self.show_controls.monitoring_audio = true;
@@ -337,10 +394,7 @@ impl Shell {
                     if shell.poll_audio_events() {
                         cx.notify();
                     }
-                    let active = shell
-                        .viewport
-                        .as_ref()
-                        .is_some_and(|view| view.audio.needs_monitoring());
+                    let active = shell.audio_needs_monitoring();
                     shell.show_controls.monitoring_audio = active;
                     active
                 });

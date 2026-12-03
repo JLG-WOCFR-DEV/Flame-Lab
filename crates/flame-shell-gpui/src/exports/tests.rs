@@ -1,6 +1,11 @@
 use super::*;
 use crate::{documents::OpenScene, native::FORMAT};
-use flame_core::{context, grid::Tier, recipe, session::Command as SceneCommand};
+use flame_core::{
+    context,
+    grid::Tier,
+    recipe,
+    session::{Command as SceneCommand, StudioView},
+};
 use std::io::BufReader;
 use std::process::Command;
 
@@ -98,6 +103,74 @@ fn metal() -> (wgpu::Device, wgpu::Queue) {
     });
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     pollster::block_on(context::request_device(&adapter)).unwrap()
+}
+
+#[test]
+#[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+fn export_playhead_preserves_live_spectacle_and_pyro_vj() {
+    let _lock = context::campaign_lock().unwrap();
+    let (device, queue) = metal();
+    let doc = crate::controls::default_document("brasier", Tier::S, None).unwrap();
+    let recipe = recipe::native("brasier").unwrap();
+    let grid = recipe.grid(Tier::S);
+    let mut live = Core::with_native_grid(device, queue, FORMAT, recipe, grid).unwrap();
+    live.apply_commands(&[SceneCommand::RecipeDocument {
+        document: doc.value().clone(),
+        profile: "basic".into(),
+    }])
+    .unwrap();
+    let mut show = Playhead {
+        playback: Some((
+            spectacle::Playback::score(&doc, false).unwrap(),
+            ManualTools::default(),
+        )),
+        ..Playhead::default()
+    };
+    for _ in 0..300 {
+        show.advance(&mut live, &doc).unwrap();
+    }
+    let mut copy = export_copy(&live, "basic", [32, 24]).unwrap();
+    let mut export = show.clone();
+    export.advance(&mut copy, &doc).unwrap();
+    assert_eq!(copy.simulation_step(), 301);
+    assert_eq!(export.playback.as_ref().unwrap().0.cue(), Some("Brise"));
+    assert_eq!(live.simulation_step(), 300);
+    assert_eq!(show.playback.as_ref().unwrap().0.cue(), Some("Feu établi"));
+    show.advance(&mut live, &doc).unwrap();
+    assert_eq!(live.effective_studio_wind(), copy.effective_studio_wind());
+
+    live.apply_commands(&[SceneCommand::PlaybackWind { wind: None }])
+        .unwrap();
+    let authored = live.effective_studio_wind();
+    let mut vj = Playhead {
+        playback: Some((
+            spectacle::Playback::vj(&doc).unwrap(),
+            ManualTools::default(),
+        )),
+        observation: Some(Observation {
+            at: 1.,
+            bass: 0.9,
+            mid: 0.1,
+            treble: 0.1,
+        }),
+        ..Playhead::default()
+    };
+    let mut copy = export_copy(&live, "basic", [32, 24]).unwrap();
+    let mut export = vj.clone();
+    export.advance(&mut copy, &doc).unwrap();
+    let first_wind = copy.effective_studio_wind();
+    assert_ne!(first_wind, authored);
+    assert!(export.playback.as_ref().unwrap().1.jet_active());
+    for _ in 0..12 {
+        export.advance(&mut copy, &doc).unwrap();
+    }
+    assert_eq!(copy.effective_studio_wind(), authored);
+    assert!(!export.playback.as_ref().unwrap().1.jet_active());
+    assert_eq!(live.simulation_step(), 301);
+    assert_eq!(live.effective_studio_wind(), authored);
+    vj.advance(&mut live, &doc).unwrap();
+    assert_eq!(live.effective_studio_wind(), first_wind);
+    assert!(vj.playback.as_ref().unwrap().1.jet_active());
 }
 
 #[test]

@@ -492,18 +492,21 @@ impl Shell {
             self.settings_view.focus("wind-dial"),
             window,
             |this, _, cx| {
-                this.cancel_wind(cx);
+                if this.export.job.is_none() {
+                    this.cancel_wind(cx);
+                }
             },
         )
         .detach();
         for slider in Slider::ALL {
             let focus = self.settings_view.focus(slider_id(slider));
             cx.on_blur(focus, window, move |this, _, cx| {
-                if this
-                    .settings_view
-                    .drag
-                    .as_ref()
-                    .is_some_and(|draft| draft.slider == slider)
+                if this.export.job.is_none()
+                    && this
+                        .settings_view
+                        .drag
+                        .as_ref()
+                        .is_some_and(|draft| draft.slider == slider)
                 {
                     this.cancel_slider(cx);
                 }
@@ -1498,12 +1501,24 @@ mod gpui_tests {
                 shell.studio.document().value().clone()
             })
             .unwrap();
+        let ticket = window
+            .update(cx, |shell, window, cx| {
+                let ticket = shell.show_controls.start_simulated_source();
+                shell.complete_vj(ticket, Ok(None), window, cx);
+                assert!(shell.show_controls.keeps_simulated_source(ticket));
+                ticket
+            })
+            .unwrap();
         cx.simulate_keystrokes(window.into(), "p r cmd-z escape");
         assert!(p.cancelled());
         window
             .update(cx, |shell, window, cx| {
                 assert_eq!(shell.studio.document().value(), &doc);
                 shell.export.job = None;
+                shell.message = Some("Export annulé.".into());
+                shell.restore_show_after_export(window, cx);
+                assert!(!shell.show_controls.keeps_simulated_source(ticket));
+                assert_eq!(shell.message.as_deref(), Some("Export annulé."));
                 shell.settings_view.focus("slider-taille").focus(window, cx);
                 cx.notify();
             })

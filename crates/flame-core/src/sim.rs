@@ -1258,11 +1258,12 @@ impl VolumetricCore {
             quality.governor.rearm_retries();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if matches!(self.recipe.id.as_str(), "couloir" | "festival")
-            && let Some(field) = self
-                .scene
-                .as_mut()
-                .and_then(|scene| scene.pass.decor.as_mut())
+        // A strided decor field may still hold the irradiance of the
+        // previous run (Arène spells, Festival, Couloir): refresh it now.
+        if let Some(field) = self
+            .scene
+            .as_mut()
+            .and_then(|scene| scene.pass.decor.as_mut())
         {
             field.invalidate();
         }

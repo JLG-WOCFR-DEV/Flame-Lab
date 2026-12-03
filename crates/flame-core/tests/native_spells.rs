@@ -228,6 +228,17 @@ fn arena_metal() {
             }
         }
     }
+    if mode == "native" {
+        // The Arène refreshes its decor field every other frame: a reset must
+        // not let the first image reuse the irradiance of the last spells.
+        core.reset();
+        core.frame(None, false, false, None);
+        assert!(
+            map(&core.copy_image()) == background,
+            "éclairage de sort après reset"
+        );
+        println!("native, reset : image identique au fond initial");
+    }
     core.dispose();
     drop(core);
     assert_eq!(live(), initial);

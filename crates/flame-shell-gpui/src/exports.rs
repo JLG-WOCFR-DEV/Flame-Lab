@@ -284,7 +284,7 @@ impl Request {
             }
             Kind::Clip => {
                 let total = self.total();
-                let mut movie = Movie::open(&mut file, self.size, total)?;
+                let mut movie = Movie::open(&mut file, self.size, total, progress)?;
                 let (size, first) = export_photo(source)?;
                 if size != self.size {
                     return Err("Dimensions du clip incohérentes".into());

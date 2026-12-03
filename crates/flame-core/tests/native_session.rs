@@ -538,6 +538,118 @@ fn corridor_metal() {
 
 #[test]
 #[ignore = "Metal sous verrou TCP 47391"]
+fn studio_document_profile_priority_matches_typescript() {
+    use flame_core::{context, grid::Tier, recipe, session::Command, sim::Core};
+    use serde_json::{Value, json};
+
+    let output = std::process::Command::new("node")
+        .args([
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/export-render-profiles.mjs"
+            ),
+            "--studio",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cases: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let _lock = context::campaign_lock().unwrap();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+
+    let apply = |core: &mut Core, command| core.apply_commands(&[command]).unwrap();
+    for case in cases {
+        let document = &case["document"];
+        let preset = document["preset"].as_str().unwrap();
+        let recipe = recipe::native(preset).unwrap();
+        let mut core = Core::with_native_grid(
+            device.clone(),
+            queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            recipe.clone(),
+            recipe.grid(Tier::S),
+        )
+        .unwrap();
+        core.resize(128, 96).unwrap();
+        let assert_profile = |core: &Core, id: &str| {
+            let mut actual = serde_json::to_value(core.render_params()).unwrap();
+            if let Some(volume) = core.volumetric() {
+                let look = volume.render.native_look().unwrap();
+                actual["fireGlow"] = json!(look.fire_glow);
+                actual["sharpen"] = json!(look.sharpen);
+                actual["multiScatter"] = json!(look.multi_scatter);
+            }
+            for key in [
+                "fireGlow",
+                "sharpen",
+                "bloomStrength",
+                "renderScale",
+                "raySteps",
+                "lightSteps",
+                "multiScatter",
+            ] {
+                if id == "basic" && matches!(key, "fireGlow" | "sharpen" | "multiScatter") {
+                    continue;
+                }
+                let value = actual[key].as_f64().unwrap();
+                let expected =
+                    if key == "multiScatter" && id == "ultra" && document["render"][key] == 0. {
+                        // C142: the native Ultra default falls back to zero.
+                        0.
+                    } else {
+                        case["profiles"][id][key].as_f64().unwrap()
+                    };
+                assert!(
+                    (value - expected).abs() < 1e-12,
+                    "{preset} {id} {key}: {value} != {expected}"
+                );
+            }
+            assert_eq!(core.is_basic(), id == "basic");
+        };
+        for id in ["fluid", "balanced", "detailed", "ultra", "basic"] {
+            apply(
+                &mut core,
+                Command::RecipeDocument {
+                    document: document.clone(),
+                    profile: id.into(),
+                },
+            );
+            assert_profile(&core, id);
+        }
+        for id in ["fluid", "detailed", "basic", "ultra", "balanced"] {
+            apply(&mut core, Command::Profile { id: id.into() });
+            assert_profile(&core, id);
+        }
+        apply(
+            &mut core,
+            Command::Render {
+                patch: json!({"sharpen": 0.65}),
+            },
+        );
+        apply(&mut core, Command::Profile { id: "fluid".into() });
+        assert_eq!(
+            core.volumetric()
+                .unwrap()
+                .render
+                .native_look()
+                .unwrap()
+                .sharpen,
+            0.65
+        );
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou TCP 47391"]
 fn studio_settings_commands() {
     use flame_core::{grid::Tier, recipe, scene::studio_decors, session::Command, sim::Core};
     use serde_json::json;

@@ -131,7 +131,7 @@ impl Shell {
                 };
                 let profile = [
                     Command::Render {
-                        patch: plan.render_overrides(&scene.document),
+                        patch: plan.render_overrides(&scene.document)?,
                     },
                     Command::Profile {
                         id: self.studio.profile.into(),

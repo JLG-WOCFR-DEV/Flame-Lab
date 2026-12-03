@@ -54,6 +54,19 @@ fn governor_ceiling(id: &str) -> Result<&'static Profile, String> {
     profile(id)
 }
 
+pub(crate) fn manages_document_value(key: &str) -> bool {
+    matches!(
+        key,
+        "raySteps"
+            | "lightSteps"
+            | "renderScale"
+            | "bloomStrength"
+            | "fireGlow"
+            | "sharpen"
+            | "multiScatter"
+    )
+}
+
 /// Effective grid and capability fallbacks for the selected profile.
 #[must_use]
 pub struct ProfileApplication {

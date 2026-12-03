@@ -199,8 +199,22 @@ impl Core {
         if !recommended_grid || volume.paddle.is_some() {
             volume.check_studio_grid_change()?;
         }
-        let params = volume.render.params().clone();
-        let look = volume.render.native_look().unwrap();
+        let (params, look) = if recommended_grid {
+            (
+                volume.render.params().clone(),
+                volume.render.native_look().unwrap(),
+            )
+        } else {
+            // The studio's approximate engine starts from the scene's render
+            // settings, independent of the last volumetric profile.
+            let mut render = volume.recipe.render.clone();
+            render
+                .as_object_mut()
+                .unwrap()
+                .extend(volume.render_overrides.clone());
+            let (params, look) = NativeLook::split(render)?;
+            (params, look.ok_or("Réglages de recette natifs requis")?)
+        };
         let mut state = ApproxState::new(volume.recipe_id(), DEFAULT_APPROX_SEED)?;
         state.flow =
             serde_json::from_value(volume.recipe.flow.clone()).map_err(|e| e.to_string())?;
@@ -383,7 +397,7 @@ impl Core {
         } else {
             crate::render::profiles::profile(profile)?;
         }
-        let overrides = plan.render_overrides(document);
+        let overrides = plan.render_overrides(document)?;
         let size = self
             .basic
             .as_ref()

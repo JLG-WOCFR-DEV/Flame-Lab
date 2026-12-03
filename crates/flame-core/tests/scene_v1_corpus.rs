@@ -203,7 +203,7 @@ fn projected_light_direction_can_be_reapplied() {
     ]);
     let plan = DocumentRecipe::prepare(&doc).unwrap();
     let params = FlameRenderParams::from_value(recipe::get("bois").unwrap().render).unwrap();
-    let patch = json!({"lightDirection": plan.render_overrides(&doc)["lightDirection"]});
+    let patch = json!({"lightDirection": plan.render_overrides(&doc).unwrap()["lightDirection"]});
     let reapplied = params.patched(&patch).unwrap();
     assert_eq!(
         json!(reapplied.light_direction),

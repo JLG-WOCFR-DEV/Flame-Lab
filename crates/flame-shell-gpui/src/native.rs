@@ -700,7 +700,7 @@ mod tests {
             start,
             camera.pose.position,
         ));
-        assert!(core.studio_paddle_hit(direction).is_some());
+        assert!(core.studio_paddle_hit(direction, true).is_some());
         assert!(
             core.apply_commands(&[Command::Profile { id: "basic".into() }])
                 .is_err()

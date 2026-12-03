@@ -1114,7 +1114,7 @@ impl crate::session::StudioView for Core {
         crate::cpu::brushes::MAX_BRUSHES.saturating_sub(authored + self.show_brushes.len())
     }
 
-    fn studio_paddle_hit(&self, ray: [f64; 3]) -> Option<[f64; 3]> {
+    fn studio_paddle_hit(&self, ray: [f64; 3], include_handle: bool) -> Option<[f64; 3]> {
         self.volumetric()?.paddle.as_ref()?.pose.ray_hit(
             self.studio_camera()?.pose.position,
             ray,

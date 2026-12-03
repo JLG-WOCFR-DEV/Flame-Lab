@@ -214,7 +214,7 @@ pub(crate) fn aim(core: &Core, ndc: [f64; 2], tool: Tool, document: &SceneDocume
     let camera = core.studio_camera()?;
     let grid = core.active_grid()?;
     let blade = (tool == Tool::Water)
-        .then(|| core.studio_paddle_hit(camera.ray(ndc)))
+        .then(|| core.studio_paddle_hit(camera.ray(ndc), false))
         .flatten();
     let bed = if matches!(tool, Tool::Water | Tool::Bellows) {
         core.studio_bed()
@@ -245,7 +245,7 @@ pub(crate) struct PaddleDrag {
 impl PaddleDrag {
     pub fn grab(core: &Core, ndc: [f64; 2]) -> Option<Self> {
         let camera = core.studio_camera()?;
-        core.studio_paddle_hit(camera.ray(ndc))?;
+        core.studio_paddle_hit(camera.ray(ndc), true)?;
         let (center, _) = core.studio_paddle_pose()?;
         let mut drag = Self {
             center,
@@ -761,7 +761,8 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{
-        Aim, Camera, ManualTools, PaddleDrag, StudioView, Tool, V3, ndc, normalize, pick_world, sub,
+        Aim, Camera, ManualTools, Metal, PaddleDrag, Piece, StudioView, Tool, V3, ndc, normalize,
+        pick_world, sub,
     };
     use flame_core::{grid::Tier, render::CameraPose};
 
@@ -828,6 +829,32 @@ mod tests {
             }])
             .is_err()
         );
+    }
+
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn paddle_drag_grabs_the_rotated_handle() {
+        let (_lock, mut core, _) = metal_scene("brasier");
+        let piece = Piece {
+            metal: Metal::Paddle,
+            target: [0., 1., 0.],
+            angle: 0.55,
+        };
+        core.apply_commands(&[piece.place()]).unwrap();
+        let (center, angle) = core.studio_paddle_pose().unwrap();
+        let (sin, cos) = angle.sin_cos();
+        let camera = core.studio_camera().unwrap();
+        let size = [840., 560.];
+        let project = |world| ndc(screen(camera, world, size), size).unwrap();
+        let handle = project([center[0] + cos * 0.9, center[1] + sin * 0.9, center[2]]);
+        assert!(
+            core.studio_paddle_hit(camera.ray(handle), false).is_none(),
+            "eau sur la lame seule"
+        );
+        let drag = PaddleDrag::grab(&core, handle).expect("manche visible saisissable");
+        assert_point(drag.target(camera, handle).unwrap(), center);
+        assert!(PaddleDrag::grab(&core, project(center)).is_some());
+        assert!(PaddleDrag::grab(&core, project([center[0], center[1] + 1., center[2]])).is_none());
     }
 
     #[test]

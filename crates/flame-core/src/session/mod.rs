@@ -315,7 +315,7 @@ pub trait StudioView {
     fn studio_camera(&self) -> Option<&crate::render::Camera>;
     fn studio_bed(&self) -> Option<&recipe::Brush>;
     fn studio_brush_room(&self) -> usize;
-    fn studio_paddle_hit(&self, ray: [f64; 3]) -> Option<[f64; 3]>;
+    fn studio_paddle_hit(&self, ray: [f64; 3], include_handle: bool) -> Option<[f64; 3]>;
     fn studio_paddle_pose(&self) -> Option<([f64; 3], f64)>;
     fn bound_studio_paddle(&self, center: [f64; 3], angle: f64) -> Option<([f64; 3], f64)>;
     fn studio_paddle_at(&self, center: [f64; 3], angle: f64) -> bool;

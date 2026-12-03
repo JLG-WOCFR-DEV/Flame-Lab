@@ -16,15 +16,15 @@ pub(crate) struct Panel {
 pub(crate) const BUTTONS: [&str; 11] = [
     "photo",
     "clip",
-    "clip-start",
     "sheet",
-    "sheet-count",
     "sheet-time",
-    "sheet-fit",
+    "sheet-count",
     "sheet-loop",
+    "sheet-fit",
+    "clip-start",
     "sheet-start",
-    "export-cancel",
     "sheet-close",
+    "export-cancel",
 ];
 #[derive(Clone, Copy)]
 pub(crate) enum Control {
@@ -164,14 +164,14 @@ impl Shell {
         }
         let m = e.keystroke.modifiers;
         if m.platform && m.shift && !m.control && !m.alt {
-            let action = match key {
-                "p" => Control::Start(Kind::Photo),
-                "e" => Control::Panel(Kind::Clip),
-                "g" => Control::Panel(Kind::Sheet),
+            match key {
+                "p" if !e.is_held => self.export_control(Control::Start(Kind::Photo), window, cx),
+                "e" | "g" if !e.is_held => {
+                    self.export.panel = Some(if key == "e" { Kind::Clip } else { Kind::Sheet });
+                    self.reveal_export_options(window, cx);
+                }
+                "p" | "e" | "g" => {}
                 _ => return false,
-            };
-            if !e.is_held {
-                self.export_control(action, window, cx);
             }
             return true;
         }

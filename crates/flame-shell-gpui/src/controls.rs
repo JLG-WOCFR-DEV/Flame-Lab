@@ -896,6 +896,13 @@ impl Shell {
         }
     }
 
+    pub(crate) fn reveal_export_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_view.settings_open = true;
+        self.settings_view.focus("sheet-time").focus(window, cx);
+        self.settings_view.reveal_focus(window);
+        cx.notify();
+    }
+
     pub fn render_settings(&self, cx: &Context<Self>) -> impl IntoElement {
         let paused = self
             .viewport
@@ -1463,6 +1470,36 @@ mod gpui_tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn collapsed_settings_shortcuts_reach_export_start(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        for (shortcut, tabs, start) in [
+            ("cmd-shift-e", "tab", "clip-start"),
+            ("cmd-shift-g", "tab tab tab tab", "sheet-start"),
+        ] {
+            window
+                .update(cx, |shell, window, cx| {
+                    shell.settings_view.focus("toggle-settings").focus(window, cx);
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "enter cmd-alt-shift-e");
+            window
+                .update(cx, |shell, _, _| assert!(!shell.settings_view.settings_open))
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), shortcut);
+            focused(cx, window, "sheet-time");
+            cx.simulate_keystrokes(window.into(), tabs);
+            focused(cx, window, start);
+            cx.simulate_keystrokes(window.into(), "enter");
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.message.as_deref(), Some("Aperçu indisponible."));
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "escape");
+        }
     }
 
     #[gpui::test]

@@ -54,6 +54,19 @@ fn governor_ceiling(id: &str) -> Result<&'static Profile, String> {
     profile(id)
 }
 
+pub(crate) fn manages_document_value(key: &str) -> bool {
+    matches!(
+        key,
+        "raySteps"
+            | "lightSteps"
+            | "renderScale"
+            | "bloomStrength"
+            | "fireGlow"
+            | "sharpen"
+            | "multiScatter"
+    )
+}
+
 /// Effective grid and capability fallbacks for the selected profile.
 #[must_use]
 pub struct ProfileApplication {
@@ -137,12 +150,24 @@ impl Core {
     }
     /// Select a fixed profile. This takes precedence over adaptive quality.
     pub fn set_render_profile(&mut self, id: &str) -> Result<ProfileApplication, String> {
-        let application = self.apply_render_profile(id)?;
+        self.set_render_profile_with_grid(id, true)
+    }
+
+    pub(crate) fn set_render_profile_with_grid(
+        &mut self,
+        id: &str,
+        recommended_grid: bool,
+    ) -> Result<ProfileApplication, String> {
+        let application = self.apply_render_profile(id, recommended_grid)?;
         self.quality = None;
         Ok(application)
     }
 
-    fn apply_render_profile(&mut self, id: &str) -> Result<ProfileApplication, String> {
+    fn apply_render_profile(
+        &mut self,
+        id: &str,
+        recommended_grid: bool,
+    ) -> Result<ProfileApplication, String> {
         use super::{NativeLook, decor_light::DecorLightMode};
         let spec = profile(id)?;
         if self.disposed || self.scene.is_none() || self.render.native_look().is_none() {
@@ -152,7 +177,9 @@ impl Core {
         let look = look.ok_or("Réglages de recette natifs requis")?;
         let request = self.heat_haze_request();
         let patch = spec.render_patch(self.recipe_id(), &base, look, &self.render_overrides);
-        self.reconfigure_profile_grid(spec.recommended_tier)?;
+        if recommended_grid {
+            self.reconfigure_profile_grid(spec.recommended_tier)?;
+        }
         self.render.set_render_params(&self.device, &patch)?;
         self.render.detail_noise = DetailNoise::for_profile(spec, spec.detail_octaves);
         self.render.reset();
@@ -261,7 +288,7 @@ impl Core {
             _ => quality.active,
         };
         if next_profile != quality.active {
-            let _ = self.apply_render_profile(next_profile)?;
+            let _ = self.apply_render_profile(next_profile, true)?;
             quality.active = next_profile;
             decision.profile = Some(next_profile);
         }

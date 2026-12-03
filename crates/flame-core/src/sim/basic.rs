@@ -20,7 +20,7 @@ struct Basic {
     output: Field,
     camera: Camera,
     recipe: Recipe,
-    tier: Tier,
+    grid: Grid,
     params: FlameRenderParams,
     look: NativeLook,
     render_overrides: serde_json::Map<String, serde_json::Value>,
@@ -45,6 +45,7 @@ pub struct Core {
     volume: Option<Box<VolumetricCore>>,
     basic: Option<Basic>,
     custom_props: Option<Vec<PropMesh>>,
+    studio_decor: Option<String>,
     show_brushes: Vec<Brush>,
     manual_brushes: Vec<Brush>,
     external_show: bool,
@@ -57,6 +58,46 @@ impl Deref for Core {
     }
 }
 
+#[derive(Default)]
+pub(super) struct ExternalMask {
+    cells: Vec<u8>,
+    from_catalogue: bool,
+}
+
+impl ExternalMask {
+    pub(super) fn interactive(mask: &[u8]) -> Self {
+        Self {
+            cells: mask.to_vec(),
+            from_catalogue: false,
+        }
+    }
+
+    pub(super) fn cells(&self) -> &[u8] {
+        &self.cells
+    }
+}
+
+impl VolumetricCore {
+    pub(crate) fn set_catalogue_obstacle_mask(&mut self, mask: &[u8]) -> Result<(), String> {
+        self.set_obstacle_mask(mask)?;
+        self.external_mask.from_catalogue = true;
+        Ok(())
+    }
+
+    fn check_studio_grid_change(&self, rebuilds_catalogue_mask: bool) -> Result<(), String> {
+        let can_rebuild_mask = rebuilds_catalogue_mask && self.external_mask.from_catalogue;
+        if self.paddle.is_some()
+            || self.watering.is_some()
+            || (!can_rebuild_mask && self.external_mask.cells().iter().any(|&v| v != 0))
+        {
+            return Err(
+                "Changement de grille indisponible avec palette, eau ou masque actif".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
 impl Core {
     fn from_volume(volume: VolumetricCore) -> Self {
         Self {
@@ -66,6 +107,7 @@ impl Core {
             volume: Some(Box::new(volume)),
             basic: None,
             custom_props: None,
+            studio_decor: None,
             show_brushes: Vec::new(),
             manual_brushes: Vec::new(),
             external_show: false,
@@ -111,19 +153,37 @@ impl Core {
     }
 
     pub fn set_render_profile(&mut self, id: &str) -> Result<ProfileApplication, String> {
+        self.set_render_profile_with_grid(id, true)
+    }
+
+    pub(crate) fn set_render_profile_with_grid(
+        &mut self,
+        id: &str,
+        recommended_grid: bool,
+    ) -> Result<ProfileApplication, String> {
         if let Some(basic) = &self.basic {
             if id == "basic" {
-                return Ok(Self::basic_application(basic.tier));
+                return Ok(Self::basic_application(basic.grid.tier));
             }
             let spec = profile(id)?;
-            let mut next = VolumetricCore::allocate_recipe(
+            let grid = if recommended_grid {
+                basic.recipe.grid(spec.recommended_tier)
+            } else {
+                basic.grid.clone()
+            };
+            let create = if basic.native_embers {
+                VolumetricCore::with_native_grid
+            } else {
+                VolumetricCore::with_grid
+            };
+            let mut next = create(
                 self.device.clone(),
                 self.queue.clone(),
                 self.format,
                 basic.recipe.clone(),
-                spec.recommended_tier,
-                basic.native_embers,
-            )?;
+                grid,
+            )?
+            .with_recipe_scene()?;
             let dim = basic.output.texture.size();
             next.resize(dim.width, dim.height)?;
             next.set_camera_pose(basic.camera.pose.clone())?;
@@ -139,7 +199,7 @@ impl Core {
             next.set_ember_rate(basic.ember_rate)?;
             next.set_tool_brushes(&basic.tools)?;
             next.submit_mode = basic.submit_mode;
-            let application = next.set_render_profile(id)?;
+            let application = next.set_render_profile_with_grid(id, recommended_grid)?;
             if let Some(props) = &self.custom_props {
                 next.set_props(props)?;
             }
@@ -150,20 +210,35 @@ impl Core {
         }
         let volume = self.volume.as_mut().ok_or("Core détruit")?;
         if id != "basic" {
-            return volume.set_render_profile(id);
+            return volume.set_render_profile_with_grid(id, recommended_grid);
         }
         let scene = volume
             .scene
             .as_ref()
             .filter(|_| volume.render.native_look().is_some())
             .ok_or("Le profil requiert une scène native active")?;
-        if volume.paddle.is_some() {
-            return Err(
-                "Changement de grille indisponible avec palette, eau ou masque actif".into(),
-            );
+        if self.studio_decor.is_some() {
+            return Err("Profil Basique indisponible avec le masque du décor actif".into());
         }
-        let params = volume.render.params().clone();
-        let look = volume.render.native_look().unwrap();
+        if !recommended_grid || volume.paddle.is_some() {
+            volume.check_studio_grid_change(false)?;
+        }
+        let (params, look) = if recommended_grid {
+            (
+                volume.render.params().clone(),
+                volume.render.native_look().unwrap(),
+            )
+        } else {
+            // The studio's approximate engine starts from the scene's render
+            // settings, independent of the last volumetric profile.
+            let mut render = volume.recipe.render.clone();
+            render
+                .as_object_mut()
+                .unwrap()
+                .extend(volume.render_overrides.clone());
+            let (params, look) = NativeLook::split(render)?;
+            (params, look.ok_or("Réglages de recette natifs requis")?)
+        };
         let mut state = ApproxState::new(volume.recipe_id(), DEFAULT_APPROX_SEED)?;
         state.flow =
             serde_json::from_value(volume.recipe.flow.clone()).map_err(|e| e.to_string())?;
@@ -181,7 +256,7 @@ impl Core {
             ),
             camera: volume.render.camera().clone(),
             recipe: volume.recipe.clone(),
-            tier: volume.grid.tier,
+            grid: volume.grid.clone(),
             params,
             look,
             render_overrides: volume.render_overrides.clone(),
@@ -209,7 +284,7 @@ impl Core {
         if self.external_show {
             basic.state.disable_bundled_show();
         }
-        let application = Self::basic_application(basic.tier);
+        let application = Self::basic_application(basic.grid.tier);
         self.volume = None;
         self.basic = Some(basic);
         Ok(application)
@@ -300,7 +375,95 @@ impl Core {
         self.volume = None;
         self.basic = None;
         self.custom_props = None;
+        self.studio_decor = None;
         self.clear_commands();
+    }
+
+    pub fn active_grid(&self) -> Option<&Grid> {
+        self.basic
+            .as_ref()
+            .map(|basic| &basic.grid)
+            .or_else(|| self.volumetric().map(|volume| &volume.grid))
+    }
+
+    pub(crate) fn apply_document_grid(
+        &mut self,
+        document: &crate::document::SceneDocument,
+        profile: &str,
+    ) -> Result<(), String> {
+        if document.preset() != self.recipe_id() {
+            return Err("La grille doit conserver la recette active".into());
+        }
+        if let Some(volume) = self.volumetric() {
+            volume.check_studio_grid_change(self.studio_decor.is_some())?;
+        } else if self.basic.as_ref().is_some_and(|basic| basic.can.held) {
+            return Err("Changement de grille indisponible avec eau active".into());
+        }
+        let decor = self.studio_decor.as_ref().and_then(|id| {
+            crate::scene::studio_decors()
+                .iter()
+                .find(|entry| entry.id == *id)
+        });
+        self.apply_document(document, decor, profile)
+    }
+
+    pub(crate) fn apply_document(
+        &mut self,
+        document: &crate::document::SceneDocument,
+        decor: Option<&crate::scene::catalogue::StudioDecor>,
+        profile: &str,
+    ) -> Result<(), String> {
+        let plan = recipe::DocumentRecipe::prepare(document)?;
+        if profile == "basic" {
+            if decor.is_some() {
+                return Err("Profil Basique indisponible avec le masque du décor actif".into());
+            }
+        } else {
+            crate::render::profiles::profile(profile)?;
+        }
+        let overrides = plan.render_overrides(document)?;
+        let size = self
+            .basic
+            .as_ref()
+            .map(|basic| {
+                let size = basic.output.texture.size();
+                [size.width, size.height]
+            })
+            .or_else(|| self.volumetric().map(|volume| volume.render.size()))
+            .ok_or("Core détruit")?;
+        let decor_light = self
+            .basic
+            .as_ref()
+            .and_then(|basic| basic.decor)
+            .or_else(|| self.volumetric().and_then(|volume| volume.decor_override));
+        let haze = self.heat_haze_request();
+        let mut next = if let Some(decor) = decor {
+            decor.open_prepared(self.device.clone(), self.queue.clone(), self.format, plan)?
+        } else {
+            Self::from_volume(
+                VolumetricCore::with_native_grid(
+                    self.device.clone(),
+                    self.queue.clone(),
+                    self.format,
+                    plan.recipe,
+                    plan.grid,
+                )?
+                .with_recipe_scene()?,
+            )
+        };
+        next.studio_decor = decor.map(|decor| decor.id.clone());
+        next.resize(size[0], size[1])?;
+        if let Some(mode) = decor_light {
+            next.set_decor_light(mode)?;
+        }
+        if let Some((id, mode, reduced)) = haze {
+            next.set_heat_haze_profile(&id, mode.as_deref(), reduced)?;
+        }
+        next.set_render_params(&overrides)?;
+        let _ = next.set_render_profile_with_grid(profile, false)?;
+        next.reset();
+        *self = next;
+        Ok(())
     }
 
     pub fn dispatches_per_step(&self) -> usize {
@@ -386,6 +549,7 @@ impl Core {
         let Some(basic) = &mut self.basic else {
             self.volume_mut()?.reconfigure(id, tier)?;
             self.custom_props = None;
+            self.studio_decor = None;
             self.clear_commands();
             return Ok(());
         };
@@ -395,13 +559,14 @@ impl Core {
         }
         let (params, look) = NativeLook::split(recipe.render.clone())?;
         let look = look.ok_or("Réglages de recette natifs requis")?;
+        let grid = recipe.grid(tier);
         let mut camera = Camera::new(
             if id == basic.recipe.id {
                 basic.camera.pose.clone()
             } else {
                 serde_json::from_value(recipe.camera.clone()).map_err(|e| e.to_string())?
             },
-            recipe.grid(tier).world_size[1],
+            grid.world_size[1],
             [basic.output.texture.width(), basic.output.texture.height()],
         )?;
         camera.set_framing_offset(basic.camera.framing_offset);
@@ -409,7 +574,7 @@ impl Core {
         basic.recipe = recipe;
         basic.params = params;
         basic.look = look;
-        basic.tier = tier;
+        basic.grid = grid;
         basic.camera = camera;
         basic.can = Can::default();
         basic.bellows = Bellows::default();
@@ -419,6 +584,7 @@ impl Core {
         basic.render_overrides.clear();
         basic.accumulator = 0.;
         self.custom_props = None;
+        self.studio_decor = None;
         self.clear_commands();
         Ok(())
     }
@@ -724,7 +890,7 @@ impl Core {
 
     pub fn pick_world(&self, ndc: [f64; 2]) -> Option<[f64; 3]> {
         match &self.basic {
-            Some(basic) => basic.camera.pick_world(ndc, &basic.recipe.grid(basic.tier)),
+            Some(basic) => basic.camera.pick_world(ndc, &basic.grid),
             None => self.deref().pick_world(ndc),
         }
     }

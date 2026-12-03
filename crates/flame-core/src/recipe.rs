@@ -561,6 +561,38 @@ pub struct DocumentRecipe {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl DocumentRecipe {
+    /// Scene v1 materializes recipe defaults. A profile owns those defaults,
+    /// while a deliberate document edit overrides it (studioRenderOverrides).
+    pub fn render_overrides(
+        &self,
+        document: &crate::document::SceneDocument,
+    ) -> Result<Value, String> {
+        let defaults = native(document.preset())?.render;
+        Ok(Value::Object(
+            document.value()["render"]
+                .as_object()
+                .expect("document validé")
+                .iter()
+                .filter_map(|(key, authored)| {
+                    if crate::render::profiles::manages_document_value(key) {
+                        let default = if key == "multiScatter" {
+                            Some(defaults[key].as_f64().unwrap_or(0.))
+                        } else {
+                            defaults[key].as_f64()
+                        };
+                        if authored.as_f64() == default {
+                            return None;
+                        }
+                    }
+                    self.recipe
+                        .render
+                        .get(key)
+                        .map(|projected| (key.clone(), projected.clone()))
+                })
+                .collect(),
+        ))
+    }
+
     pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
         let doc = document.value();
         let mut recipe = native(document.preset())?;
@@ -573,7 +605,10 @@ impl DocumentRecipe {
             ("render", &mut recipe.render),
         ] {
             for (key, value) in doc[group].as_object().unwrap() {
-                if let Some(slot) = target.get_mut(key) {
+                if group == "render" && key == "multiScatter" {
+                    // The native recipe omits the zero default when serialized.
+                    target[key] = value.clone();
+                } else if let Some(slot) = target.get_mut(key) {
                     *slot = value.clone();
                 } else {
                     retained.push(format!("{group}.{key}"));

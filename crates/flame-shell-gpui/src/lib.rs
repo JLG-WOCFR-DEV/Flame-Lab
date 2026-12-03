@@ -4,15 +4,28 @@ use gpui::{prelude::*, *};
 #[cfg(target_os = "macos")]
 mod bench;
 #[cfg(target_os = "macos")]
+mod controls;
+#[cfg(target_os = "macos")]
 pub mod documents;
 #[cfg(target_os = "macos")]
+mod history;
+#[cfg(target_os = "macos")]
+mod inspector;
+#[cfg(target_os = "macos")]
 mod native;
+#[cfg(target_os = "macos")]
+mod preferences;
+#[cfg(target_os = "macos")]
+mod session;
 #[cfg(target_os = "macos")]
 use flame_core::grid::Tier;
 #[cfg(target_os = "macos")]
 use {
+    controls::SettingsView,
     documents::{Imports, OpenScene},
-    flame_core::document::SceneDocument,
+    flame_core::{document::SceneDocument, render::CameraPose, session::Command},
+    history::{Direction, Gesture},
+    session::{Edit, Studio},
     std::path::PathBuf,
 };
 
@@ -21,19 +34,22 @@ const UI_FONT: &str = ".AppleSystemUIFont";
 #[cfg(not(target_os = "macos"))]
 const UI_FONT: &str = "IBM Plex Sans";
 
-#[cfg(target_os = "macos")]
-const TIERS: [(Tier, &str); 3] = [(Tier::S, "S"), (Tier::M, "M"), (Tier::L, "L")];
-
 struct Shell {
     focus: FocusHandle,
     last_pointer: Option<Point<Pixels>>,
+    #[cfg(target_os = "macos")]
+    pending_camera: Option<CameraPose>,
+    #[cfg(target_os = "macos")]
+    camera_settle: Option<Task<()>>,
     message: Option<String>,
     #[cfg(target_os = "macos")]
     viewport: Option<native::NativeViewport>,
     #[cfg(target_os = "macos")]
-    document: SceneDocument,
+    studio: Studio,
     #[cfg(target_os = "macos")]
-    path: Option<PathBuf>,
+    settings_view: SettingsView,
+    #[cfg(all(test, target_os = "macos"))]
+    test_commands: Option<Vec<serde_json::Value>>,
     #[cfg(target_os = "macos")]
     imports: Imports,
     #[cfg(target_os = "macos")]
@@ -52,17 +68,25 @@ impl Shell {
         let mut shell = Self {
             focus,
             last_pointer: None,
+            pending_camera: None,
+            camera_settle: None,
             message: None,
             viewport: None,
-            document: scene.document.clone(),
-            path: None,
+            studio: Studio::new(scene.document.clone()),
+            settings_view: SettingsView::new(cx),
+            #[cfg(test)]
+            test_commands: None,
             imports: Imports::default(),
             retained: String::new(),
         };
+        shell.observe_settings_window(window, cx);
         let measuring = bench.enabled();
-        shell
-            .admit(scene, window, Some(bench))
-            .expect("initial scene");
+        if !measuring {
+            shell.studio.profile = preferences::profile();
+        }
+        if let Err(error) = shell.admit(scene, window, Some(bench)) {
+            shell.message = Some(error);
+        }
         if std::env::var_os("C131_ORDER_BACK").is_some() {
             order_back(window);
         }
@@ -117,14 +141,26 @@ impl Shell {
                         plan.retained.join(", ")
                     )
                 };
+                let profile = [
+                    Command::Render {
+                        patch: plan.render_overrides(&scene.document)?,
+                    },
+                    Command::Profile {
+                        id: self.studio.profile.into(),
+                    },
+                ];
                 if let Some(v) = &mut self.viewport {
-                    v.apply(plan)?;
+                    let profile = if v.bench.enabled() { &[][..] } else { &profile };
+                    v.apply(plan, profile)?;
                 } else {
                     let mut v = native::NativeViewport::new(
                         window,
                         plan,
                         bench.unwrap_or_else(bench::Bench::from_env),
-                    );
+                    )?;
+                    if !v.bench.enabled() {
+                        v.core.apply_commands(&profile)?;
+                    }
                     v.bench.mark("core_ready");
                     self.viewport = Some(v);
                 }
@@ -135,8 +171,11 @@ impl Shell {
                 format!("Document conservé intégralement · aperçu indisponible : {reason}")
             }
         };
-        self.document = scene.document;
-        self.path = scene.path;
+        self.studio.admit(scene.document, scene.path);
+        self.pending_camera = None;
+        self.camera_settle = None;
+        self.last_pointer = None;
+        self.settings_view.drag = None;
         self.retained = description;
         self.message = None;
         self.imports.begin();
@@ -144,6 +183,8 @@ impl Shell {
     }
     #[cfg(target_os = "macos")]
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_slider(cx);
+        self.settle_camera();
         let ticket = self.imports.begin();
         let picker = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -177,25 +218,22 @@ impl Shell {
     }
     #[cfg(target_os = "macos")]
     fn snapshot(&self) -> Result<SceneDocument, String> {
-        let Some(v) = &self.viewport else {
-            return Ok(self.document.clone());
-        };
-        self.document
-            .with_view(v.tier, &v.core.get_camera_pose())
-            .map_err(|e| e.to_string())
+        Ok(self.studio.document().clone())
     }
+
     #[cfg(target_os = "macos")]
     fn save_to(&mut self, path: PathBuf) -> Result<(), String> {
+        self.settle_camera();
         let snapshot = self.snapshot()?;
         documents::save(&path, &snapshot).map_err(|e| e.to_string())?;
-        self.document = snapshot;
-        self.path = Some(path);
+        self.studio.store(snapshot, path);
         Ok(())
     }
     #[cfg(target_os = "macos")]
     fn save(&mut self, save_as: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_slider(cx);
         let ticket = self.imports.begin();
-        if !save_as && let Some(path) = self.path.clone() {
+        if !save_as && let Some(path) = self.studio.path().cloned() {
             self.message = self.save_to(path).err();
             cx.notify();
             return;
@@ -247,74 +285,195 @@ impl Shell {
     }
     fn home(&mut self) {
         #[cfg(target_os = "macos")]
+        self.settle_camera();
+        #[cfg(target_os = "macos")]
         if let Some(v) = &mut self.viewport {
             self.imports.begin();
-            v.home();
+            self.message = v
+                .home()
+                .and_then(|()| self.studio.camera(&v.core.get_camera_pose()))
+                .err();
         }
     }
+
     #[cfg(target_os = "macos")]
-    fn tier(&mut self, tier: Tier) {
-        if let Some(v) = &mut self.viewport {
-            if v.tier == tier {
-                return;
-            }
-            self.imports.begin();
-            let home = v.home_pose();
-            let pose = v.core.get_camera_pose();
-            self.message = (|| {
-                let doc = self
-                    .document
-                    .with_view(tier, &home)
-                    .map_err(|e| e.to_string())?;
-                v.apply(flame_core::recipe::DocumentRecipe::prepare(&doc)?)?;
-                v.restore_pose(pose)?;
-                self.document = doc;
-                Ok::<(), String>(())
-            })()
-            .err();
+    fn edit(
+        &mut self,
+        edit: Edit,
+        group: Option<Gesture>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settle_camera();
+        if group.is_none() {
+            self.cancel_slider(cx);
         }
+        let switching =
+            matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
+        let profile_edit = matches!(&edit, Edit::Profile(_));
+        let viewport = &mut self.viewport;
+        let mut applied = false;
+        let result = self.studio.apply(edit, group, |commands| {
+            #[cfg(test)]
+            if let Some(events) = self.test_commands.as_mut() {
+                events.extend(
+                    commands
+                        .iter()
+                        .map(|command| serde_json::to_value(command).unwrap()),
+                );
+                applied = true;
+                return Ok(());
+            }
+            if let Some(v) = viewport {
+                v.apply_studio_commands(commands)?;
+            } else if let Some(
+                Command::RecipeDocument { document, .. } | Command::Decor { document, .. },
+            ) = commands.first()
+            {
+                // A valid but unsupported file may have no preview on entry.
+                // Recover a viewport when the user explicitly picks a new scene.
+                let document = flame_core::document::parse(&document.to_string())
+                    .map_err(|error| error.to_string())?;
+                let plan = flame_core::recipe::DocumentRecipe::prepare(&document)?;
+                let mut v = native::NativeViewport::new(window, plan, bench::Bench::from_env())?;
+                v.apply_studio_commands(commands)?;
+                *viewport = Some(v);
+            } else {
+                return Err("Aperçu indisponible. Choisissez une recette pour reprendre.".into());
+            }
+            applied = true;
+            Ok(())
+        });
+        if applied {
+            self.imports.begin();
+            if profile_edit && self.viewport.is_some() {
+                preferences::save_profile(self.studio.profile);
+            }
+            if switching {
+                self.retained.clear();
+            }
+        }
+        self.message = match result {
+            Ok(message) => message,
+            Err(error) => Some(error),
+        };
+        self.input(cx);
     }
+
     fn orbit(&mut self, dx: f32, dy: f32, zoom: f32) {
         #[cfg(target_os = "macos")]
         if let Some(v) = &mut self.viewport {
             self.imports.begin();
             let o = v.orbit;
-            self.message = v
-                .set_orbit(
-                    &self.document,
-                    native::Orbit {
-                        yaw: o.yaw - f64::from(dx) * 0.008,
-                        pitch: o.pitch + f64::from(dy) * 0.006,
-                        distance: o.distance * (1. - f64::from(zoom) * 0.004).clamp(0.5, 1.5),
-                    },
-                )
-                .err();
+            self.message = match v.set_orbit(
+                self.studio.document(),
+                native::Orbit {
+                    yaw: o.yaw - f64::from(dx) * 0.008,
+                    pitch: o.pitch + f64::from(dy) * 0.006,
+                    distance: o.distance * (1. - f64::from(zoom) * 0.004).clamp(0.5, 1.5),
+                },
+            ) {
+                Ok(()) => {
+                    self.pending_camera = Some(v.core.get_camera_pose());
+                    None
+                }
+                Err(error) => Some(error),
+            };
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (dx, dy, zoom);
     }
+
+    #[cfg(target_os = "macos")]
+    fn settle_camera(&mut self) {
+        self.camera_settle = None;
+        if let Some(pose) = self.pending_camera.take() {
+            self.message = self.studio.camera(&pose).err();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn schedule_camera_settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_camera.is_some() {
+            self.camera_settle = Some(cx.spawn_in(window, async |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(500))
+                    .await;
+                let _ = this.update_in(cx, |shell, _, cx| {
+                    shell.settle_camera();
+                    cx.notify();
+                });
+            }));
+        }
+    }
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.key.as_str() {
-            #[cfg(target_os = "macos")]
-            "o" if event.keystroke.modifiers.platform => self.open(window, cx),
-            #[cfg(target_os = "macos")]
-            "s" if event.keystroke.modifiers.platform => {
-                self.save(event.keystroke.modifiers.shift, window, cx)
+        let modifiers = event.keystroke.modifiers;
+        let key = event.keystroke.key.as_str();
+        #[cfg(target_os = "macos")]
+        {
+            if key == "z" && (modifiers.platform || modifiers.control) && !modifiers.alt {
+                let direction = if modifiers.shift {
+                    Direction::Redo
+                } else {
+                    Direction::Undo
+                };
+                self.edit(Edit::History(direction), None, window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
             }
-            "space" => self.toggle_pause(),
-            "r" => self.reset(),
-            "h" => self.home(),
+            if key == "y"
+                && modifiers.control
+                && !modifiers.alt
+                && !modifiers.platform
+                && !modifiers.shift
+            {
+                self.edit(Edit::History(Direction::Redo), None, window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+        }
+        match key {
             #[cfg(target_os = "macos")]
-            "s" => self.tier(Tier::S),
+            "o" if modifiers.platform => self.open(window, cx),
             #[cfg(target_os = "macos")]
-            "m" => self.tier(Tier::M),
-            #[cfg(target_os = "macos")]
-            "l" => self.tier(Tier::L),
-            "tab" => {
-                if event.keystroke.modifiers.shift {
+            "s" if modifiers.platform => self.save(modifiers.shift, window, cx),
+            "tab" if !modifiers.platform && !modifiers.control && !modifiers.alt => {
+                if modifiers.shift {
                     window.focus_prev(cx);
                 } else {
                     window.focus_next(cx);
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    self.studio.gestures.seal();
+                    self.cancel_slider(cx);
+                    self.settings_view.reveal_focus(window);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            "escape" if self.settings_view.recipes_open => {
+                self.settings_view.close_recipes(window, cx);
+            }
+            key if self.focus.is_focused(window) || window.focused(cx).is_none() => {
+                if modifiers.platform || modifiers.alt || modifiers.control || modifiers.shift {
+                    return;
+                }
+                match key {
+                    "space" => self.toggle_pause(),
+                    "r" => self.reset(),
+                    "h" => self.home(),
+                    #[cfg(target_os = "macos")]
+                    key @ ("s" | "m" | "l") => {
+                        let tier = match key {
+                            "s" => Tier::S,
+                            "m" => Tier::M,
+                            _ => Tier::L,
+                        };
+                        self.edit(Edit::Grid(tier), None, window, cx);
+                    }
+                    _ => return,
                 }
             }
             _ => return,
@@ -323,6 +482,8 @@ impl Shell {
         window.prevent_default();
         cx.stop_propagation();
     }
+
+    #[cfg(not(target_os = "macos"))]
     fn button(
         &self,
         id: &'static str,
@@ -387,10 +548,6 @@ fn window_visible(window: &Window) -> Option<bool> {
 }
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[allow(unused_mut)]
-        let mut status = String::from("Interface seule");
-        #[allow(unused_mut)]
-        let mut paused = false;
         #[cfg(target_os = "macos")]
         if let Some(viewport) = &mut self.viewport {
             if viewport.bench.due() {
@@ -400,60 +557,9 @@ impl Render for Shell {
             } else {
                 viewport.render(window);
             }
-            paused = viewport.paused;
-            status = format!(
-                "{} · grille {:?} {}×{}×{}{}",
-                viewport.core.recipe_id(),
-                viewport.tier,
-                viewport.core.grid.dims[0],
-                viewport.core.grid.dims[1],
-                viewport.core.grid.dims[2],
-                if viewport.lost.load(std::sync::atomic::Ordering::Relaxed) > 0 {
-                    " · GPU perdu"
-                } else {
-                    ""
-                }
-            );
+            window.request_animation_frame();
         }
-        #[cfg(target_os = "macos")]
-        if !self.retained.is_empty() {
-            status.push_str(" · ");
-            status.push_str(&self.retained);
-        }
-        window.request_animation_frame();
         #[allow(unused_mut)]
-        let mut tiers = div().flex().gap_2();
-        #[cfg(target_os = "macos")]
-        {
-            let current = self.viewport.as_ref().map(|v| v.tier);
-            for (i, (tier, label)) in TIERS.into_iter().enumerate() {
-                tiers = tiers.child(
-                    div()
-                        .id(("tier", i))
-                        .tab_index(10 + i as isize)
-                        .tab_stop(true)
-                        .px_3()
-                        .py_2()
-                        .bg(rgb(if current == Some(tier) {
-                            0x874b27
-                        } else {
-                            0x2d2e34
-                        }))
-                        .border_2()
-                        .border_color(rgb(0x2d2e34))
-                        .focus(|s| s.border_color(rgb(0xffc077)))
-                        .child(format!("Grille {label}"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.tier(tier);
-                            this.input(cx);
-                        })),
-                );
-            }
-        }
-        #[cfg(target_os = "macos")]
-        let file_commands = "⌘O : ouvrir · ⌘S : enregistrer · ⇧⌘S : enregistrer sous";
-        #[cfg(not(target_os = "macos"))]
-        let file_commands = "";
         let mut root = div()
             .id("shell")
             .track_focus(&self.focus)
@@ -472,6 +578,10 @@ impl Render for Shell {
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
                             this.last_pointer = Some(event.position);
+                            #[cfg(target_os = "macos")]
+                            {
+                                this.camera_settle = None;
+                            }
                             window.focus(&this.focus, cx);
                             this.input(cx);
                         }),
@@ -489,80 +599,70 @@ impl Render for Shell {
                                     0.,
                                 );
                                 this.input(cx);
+                                this.last_pointer = Some(event.position);
                             }
-                            this.last_pointer = Some(event.position);
                         }
                     }))
-                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                         this.orbit(0., 0., f32::from(event.delta.pixel_delta(px(20.)).y));
+                        #[cfg(target_os = "macos")]
+                        this.schedule_camera_settle(_window, cx);
                         this.input(cx);
                     })),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(20.))
-                    .left(px(24.))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_size(px(22.)).child("Flame Lab · natif"))
-                    .child("Cœur Rust gelé · effet visuel")
-                    .child(status)
-                    .children(self.message.clone()),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom(px(20.))
-                    .left(px(24.))
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .p_2()
-                            .bg(rgb(0x202127))
-                            .child(self.button(
-                                "pause",
-                                1,
-                                if paused { "Reprendre" } else { "Pause" }.into(),
-                                paused,
-                                cx,
-                                Self::toggle_pause,
-                            ))
-                            .child(self.button(
-                                "reset",
-                                2,
-                                "Réinitialiser".into(),
-                                false,
-                                cx,
-                                Self::reset,
-                            ))
-                            .child(self.button(
-                                "home",
-                                3,
-                                "Caméra".into(),
-                                false,
-                                cx,
-                                Self::home,
-                            ))
-                            .child(tiers),
-                    )
-                    .child(file_commands)
-                    .child(
-                        "Glisser : orbite · Molette : zoom · Espace : pause · R : réinitialiser · H : caméra · S/M/L : grille",
-                    ),
             );
+        #[cfg(target_os = "macos")]
+        {
+            let drag = cx.listener(Self::move_slider);
+            let release = cx.listener(Self::release_slider);
+            let finish_orbit = cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                if this.last_pointer.take().is_some() {
+                    this.settle_camera();
+                    cx.notify();
+                }
+            });
+            root = root.child(self.render_settings(cx)).child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        window.on_mouse_event(move |event, phase, window, cx| {
+                            if phase == DispatchPhase::Capture {
+                                drag(event, window, cx);
+                            }
+                        });
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture && event.button == MouseButton::Left
+                            {
+                                finish_orbit(event, window, cx);
+                                release(event, window, cx);
+                            }
+                        });
+                    },
+                )
+                .absolute(),
+            );
+        }
         #[cfg(target_family = "wasm")]
         {
-            root = root.bg(rgb(0x13151b)).child(
-                div().absolute().top(relative(0.4)).left(px(40.)).w(px(660.)).child(
+            window.request_animation_frame();
+            root = root.bg(rgb(0x13151b))
+                .child(
+                    div().absolute().top(px(20.)).left(px(24.)).flex().flex_col().gap_1()
+                        .child(div().text_size(px(22.)).child("Flame Lab · natif"))
+                        .child("Cœur Rust gelé · effet visuel")
+                        .child("Interface seule")
+                        .children(self.message.clone()),
+                )
+                .child(
+                    div().absolute().bottom(px(20.)).left(px(24.)).flex().flex_col().gap_2()
+                        .child(div().flex().gap_2().p_2().bg(rgb(0x202127))
+                            .child(self.button("pause", 1, "Pause".into(), false, cx, Self::toggle_pause))
+                            .child(self.button("reset", 2, "Réinitialiser".into(), false, cx, Self::reset))
+                            .child(self.button("home", 3, "Caméra".into(), false, cx, Self::home)))
+                        .child("Glisser : orbite · Molette : zoom · Espace : pause · R : réinitialiser · H : caméra · S/M/L : grille"),
+                )
+                .child(div().absolute().top(relative(0.4)).left(px(40.)).w(px(660.)).child(
                     "Interface GPUI web. Viewport non intégré : le contexte GPU du WebPlatform est privé dans le commit épinglé.",
-                ),
-            );
+                ));
         }
         #[cfg(target_os = "macos")]
         if self.viewport.is_none() {

@@ -507,10 +507,10 @@ mod tests {
     fn missing_recipe_preserves_the_whole_valid_file() {
         let dir = TempDir::new();
         let mut value = OpenScene::initial(Tier::M).document.value().clone();
-        value["preset"] = "festival".into();
+        value["preset"] = "arene".into();
         value["gust"] = json!({"frequency":2,"peak":[0,1,0]});
         let doc = document::parse(&value.to_string()).unwrap();
-        let path = dir.0.join("festival.json");
+        let path = dir.0.join("arene.json");
         save(&path, &doc).unwrap();
         let scene = load(&path).unwrap();
         assert!(scene.preview.is_err());

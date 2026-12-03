@@ -88,6 +88,7 @@
     "recipes:baseline": "node scripts/recipes/run.mjs baseline",
     "recipes:ensemble": "node scripts/recipes/ensemble.mjs",
     "festival:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c62-festival-browser.mjs",
+    "festival:native:trace": "node scripts/refonte/c144b-trace.mjs",
     "festival:delays": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c63-show-delays.mjs",
     "couloir:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c66-carried-browser.mjs",
     "spells:browser": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/refonte/c67-spells-browser.mjs",

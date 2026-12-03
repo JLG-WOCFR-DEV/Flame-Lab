@@ -45,6 +45,9 @@ pub struct Core {
     volume: Option<Box<VolumetricCore>>,
     basic: Option<Basic>,
     custom_props: Option<Vec<PropMesh>>,
+    show_brushes: Vec<Brush>,
+    manual_brushes: Vec<Brush>,
+    external_show: bool,
 }
 
 impl Deref for Core {
@@ -63,6 +66,9 @@ impl Core {
             volume: Some(Box::new(volume)),
             basic: None,
             custom_props: None,
+            show_brushes: Vec::new(),
+            manual_brushes: Vec::new(),
+            external_show: false,
         }
     }
 
@@ -193,6 +199,9 @@ impl Core {
             accumulator: 0.,
         };
         basic.set_tools(&volume.tool_brushes);
+        if self.external_show {
+            basic.state.disable_bundled_show();
+        }
         let application = Self::basic_application(basic.tier);
         self.volume = None;
         self.basic = Some(basic);
@@ -284,6 +293,7 @@ impl Core {
         self.volume = None;
         self.basic = None;
         self.custom_props = None;
+        self.clear_commands();
     }
 
     pub fn dispatches_per_step(&self) -> usize {
@@ -313,11 +323,55 @@ impl Core {
     }
 
     pub fn set_tool_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
+        if self.show_brushes.is_empty() {
+            self.upload_transient_brushes(tools)?;
+        } else {
+            let combined: Vec<_> = self.show_brushes.iter().chain(tools).cloned().collect();
+            self.upload_transient_brushes(&combined)?;
+        }
+        self.manual_brushes.clear();
+        self.manual_brushes.extend_from_slice(tools);
+        Ok(())
+    }
+
+    fn upload_transient_brushes(&mut self, brushes: &[Brush]) -> Result<(), String> {
         if let Some(basic) = &mut self.basic {
-            basic.set_tools(tools);
+            basic.set_tools(brushes);
             Ok(())
         } else {
-            self.volume_mut()?.set_tool_brushes(tools)
+            self.volume_mut()?.set_tool_brushes(brushes)
+        }
+    }
+
+    pub(crate) fn set_show_brushes(&mut self, brushes: &[Brush]) -> Result<(), String> {
+        let combined: Vec<_> = brushes
+            .iter()
+            .chain(&self.manual_brushes)
+            .cloned()
+            .collect();
+        self.upload_transient_brushes(&combined)?;
+        self.show_brushes.clear();
+        self.show_brushes.extend_from_slice(brushes);
+        self.external_show = true;
+        if let Some(basic) = &mut self.basic {
+            basic.state.disable_bundled_show();
+        }
+        Ok(())
+    }
+
+    fn clear_commands(&mut self) {
+        self.show_brushes.clear();
+        self.manual_brushes.clear();
+        self.external_show = false;
+    }
+
+    pub fn simulation_step(&self) -> u64 {
+        if let Some(basic) = &self.basic {
+            (basic.state.time() / SIMULATION_DT).round() as u64
+        } else {
+            self.volume
+                .as_ref()
+                .map_or(0, |core| u64::from(core.step_count))
         }
     }
 
@@ -325,6 +379,7 @@ impl Core {
         let Some(basic) = &mut self.basic else {
             self.volume_mut()?.reconfigure(id, tier)?;
             self.custom_props = None;
+            self.clear_commands();
             return Ok(());
         };
         let mut recipe = recipe::native(id)?;
@@ -357,6 +412,7 @@ impl Core {
         basic.render_overrides.clear();
         basic.accumulator = 0.;
         self.custom_props = None;
+        self.clear_commands();
         Ok(())
     }
 

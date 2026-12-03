@@ -16,6 +16,8 @@ struct Mesh {
     group: wgpu::BindGroup,
     count: u32,
     double_sided: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    nozzle: Option<(Vec<Vertex>, [f32; 3])>,
 }
 impl Drop for Mesh {
     fn drop(&mut self) {
@@ -49,6 +51,8 @@ pub struct ScenePass {
         wgpu::BindGroup,
         wgpu::ShaderModule,
     )>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) corridor_lighting: Option<super::catalogue::CorridorLighting>,
     meshes: Vec<Mesh>,
     disposed: bool,
 }
@@ -151,11 +155,28 @@ impl ScenePass {
                 bind_group_layouts: &layouts,
                 immediate_size: 0,
             });
+        // In the Couloir field pipeline the point uniform holds only the
+        // pilot. Use the same BRDF and attenuation as the point pipeline.
+        let source = if self.corridor_lighting.is_some() {
+            SCENE_SHADER.replacen(
+                "    let up=normalize",
+                r#"    if frame.fire.w > 0.0 {
+        let delta=frame.fire.xyz-p.position;
+        let distance2=dot(delta,delta);
+        let direction=(frame.view*vec4f(delta/max(sqrt(distance2),1e-20),0)).xyz;
+        color+=direct(base,metal,rough,n,v,direction,frame.fire_color.rgb*frame.fire.w/max(distance2,0.01));
+    }
+    let up=normalize"#,
+                1,
+            ).into()
+        } else {
+            SCENE_SHADER.into()
+        };
         let module = self
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("C138 scene"),
-                source: wgpu::ShaderSource::Wgsl(SCENE_SHADER.into()),
+                source: wgpu::ShaderSource::Wgsl(source),
             });
         let (shader, vertex, fragment) = match &self.cabin {
             Some((_, _, _, shader)) => (shader, "cabin_vertex", "cabin_field_fragment"),
@@ -315,6 +336,8 @@ impl ScenePass {
             decor: None,
             #[cfg(not(target_arch = "wasm32"))]
             cabin: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            corridor_lighting: None,
             meshes: vec![],
             disposed: false,
         })
@@ -473,6 +496,17 @@ impl ScenePass {
                             usage,
                         })
                 };
+                #[cfg(target_arch = "wasm32")]
+                let dynamic = wgpu::BufferUsages::empty();
+                #[cfg(not(target_arch = "wasm32"))]
+                let nozzle =
+                    self.corridor_lighting.is_some() && p.name.starts_with("core/carried-nozzle/");
+                #[cfg(not(target_arch = "wasm32"))]
+                let dynamic = if nozzle {
+                    wgpu::BufferUsages::COPY_DST
+                } else {
+                    wgpu::BufferUsages::empty()
+                };
                 let m = &p.material;
                 let u = [
                     m.color[0],
@@ -491,7 +525,7 @@ impl ScenePass {
                 let uniform = buffer(
                     "scene material",
                     bytemuck::cast_slice(&u),
-                    wgpu::BufferUsages::UNIFORM,
+                    wgpu::BufferUsages::UNIFORM | dynamic,
                 );
                 let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("scene material"),
@@ -505,7 +539,7 @@ impl ScenePass {
                     vertices: buffer(
                         &p.name,
                         bytemuck::cast_slice(&vertices),
-                        wgpu::BufferUsages::VERTEX,
+                        wgpu::BufferUsages::VERTEX | dynamic,
                     ),
                     indices: buffer(
                         &p.name,
@@ -516,6 +550,8 @@ impl ScenePass {
                     group,
                     count: indices.len() as u32,
                     double_sided: m.double_sided,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    nozzle: nozzle.then_some((vertices, m.emissive)),
                 }
             })
             .collect();
@@ -532,6 +568,27 @@ impl ScenePass {
         self.meshes = meshes;
         Ok(())
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn update_nozzle(&self, world: Mat4, lit: bool) {
+        for mesh in &self.meshes {
+            if let Some((rest, emissive)) = &mesh.nozzle {
+                let vertices: Vec<_> = rest
+                    .iter()
+                    .map(|v| Vertex {
+                        position: transform(world, v.position, 1.),
+                        normal: transform(world, v.normal, 0.),
+                        color: v.color,
+                    })
+                    .collect();
+                self.queue
+                    .write_buffer(&mesh.vertices, 0, bytemuck::cast_slice(&vertices));
+                let glow = if lit { *emissive } else { [0.; 3] };
+                self.queue
+                    .write_buffer(&mesh.uniform, 16, bytemuck::cast_slice(&glow));
+            }
+        }
+    }
+
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
         if self.disposed {
             return Err("Passe scène détruite".into());
@@ -580,10 +637,17 @@ impl ScenePass {
         push(camera.position.map(f64::from), 0.);
         push(key.map(f64::from), 0.);
         push(fire.position, fire.intensity);
+        let (hemisphere, key_gain) = (0.25, 0.35);
+        #[cfg(not(target_arch = "wasm32"))]
+        let (hemisphere, key_gain) = self
+            .corridor_lighting
+            .map_or((hemisphere, key_gain), |light| {
+                (light.hemisphere, light.key)
+            });
         push(cpu::color(0xff9a4a), 0.);
-        push(cpu::color(0x8899aa).map(|v| v * 0.25), 0.);
-        push(cpu::color(0x1a1410).map(|v| v * 0.25), 0.);
-        push(cpu::color(0xfff1e0).map(|v| v * 0.35), 0.);
+        push(cpu::color(0x8899aa).map(|v| v * hemisphere), 0.);
+        push(cpu::color(0x1a1410).map(|v| v * hemisphere), 0.);
+        push(cpu::color(0xfff1e0).map(|v| v * key_gain), 0.);
         if u.iter().any(|v| !v.is_finite())
             || fire.intensity < 0.
             || cpu::dot(key.map(f64::from), key.map(f64::from)) < 1e-12

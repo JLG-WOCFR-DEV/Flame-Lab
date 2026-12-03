@@ -1,0 +1,910 @@
+{
+  "version": 1,
+  "bpm": 90,
+  "beatsPerBar": 4,
+  "beats": 88,
+  "tableaux": [
+    {
+      "id": "ouverture",
+      "label": "Ouverture",
+      "beat": 0
+    },
+    {
+      "id": "bolas",
+      "label": "Bolas",
+      "beat": 20
+    },
+    {
+      "id": "lances",
+      "label": "Lances",
+      "beat": 60
+    }
+  ],
+  "cues": [
+    {
+      "effect": "flame",
+      "voice": "flamme-1",
+      "beat": 1,
+      "beats": 14,
+      "at": [
+        -1.25,
+        0.06,
+        0
+      ],
+      "radius": 0.11,
+      "softness": 0.05,
+      "fuelRate": 22,
+      "heat": 0.9,
+      "speed": 1.6,
+      "velocityResponse": 10,
+      "flicker": 0.45,
+      "attack": 0.1,
+      "release": 0.1,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "flame",
+      "voice": "flamme-2",
+      "beat": 2,
+      "beats": 13,
+      "at": [
+        -0.75,
+        0.06,
+        0
+      ],
+      "radius": 0.11,
+      "softness": 0.05,
+      "fuelRate": 22,
+      "heat": 0.9,
+      "speed": 1.6,
+      "velocityResponse": 10,
+      "flicker": 0.45,
+      "attack": 0.1,
+      "release": 0.1,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "flame",
+      "voice": "flamme-3",
+      "beat": 3,
+      "beats": 12,
+      "at": [
+        -0.24999999999999994,
+        0.06,
+        0
+      ],
+      "radius": 0.11,
+      "softness": 0.05,
+      "fuelRate": 22,
+      "heat": 0.9,
+      "speed": 1.6,
+      "velocityResponse": 10,
+      "flicker": 0.45,
+      "attack": 0.1,
+      "release": 0.1,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "flame",
+      "voice": "flamme-4",
+      "beat": 4,
+      "beats": 11,
+      "at": [
+        0.24999999999999994,
+        0.06,
+        0
+      ],
+      "radius": 0.11,
+      "softness": 0.05,
+      "fuelRate": 22,
+      "heat": 0.9,
+      "speed": 1.6,
+      "velocityResponse": 10,
+      "flicker": 0.45,
+      "attack": 0.1,
+      "release": 0.1,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "flame",
+      "voice": "flamme-5",
+      "beat": 5,
+      "beats": 10,
+      "at": [
+        0.7500000000000001,
+        0.06,
+        0
+      ],
+      "radius": 0.11,
+      "softness": 0.05,
+      "fuelRate": 22,
+      "heat": 0.9,
+      "speed": 1.6,
+      "velocityResponse": 10,
+      "flicker": 0.45,
+      "attack": 0.1,
+      "release": 0.1,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "flame",
+      "voice": "flamme-6",
+      "beat": 6,
+      "beats": 9,
+      "at": [
+        1.25,
+        0.06,
+        0
+      ],
+      "radius": 0.11,
+      "softness": 0.05,
+      "fuelRate": 22,
+      "heat": 0.9,
+      "speed": 1.6,
+      "velocityResponse": 10,
+      "flicker": 0.45,
+      "attack": 0.1,
+      "release": 0.1,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "gust",
+      "voice": "rafale",
+      "beat": 11,
+      "beats": 3,
+      "at": [
+        -1.2,
+        0.8,
+        0
+      ],
+      "radius": 0.9,
+      "softness": 0.4,
+      "direction": [
+        1,
+        0.15,
+        0
+      ],
+      "strength": 2.5,
+      "attack": 0.4,
+      "release": 0.4
+    },
+    {
+      "effect": "cut",
+      "voice": "coupure-ouverture",
+      "beat": 15,
+      "beats": 3,
+      "at": [
+        0,
+        1.5,
+        0
+      ],
+      "halfExtents": [
+        1.8,
+        1.5,
+        1.2
+      ],
+      "softness": 0.05,
+      "strength": 14,
+      "attack": 0.05,
+      "release": 0.2
+    },
+    {
+      "effect": "bolas",
+      "voice": "miroir-g",
+      "beat": 20,
+      "beats": 8,
+      "plane": "xy",
+      "reach": 0.45,
+      "radius": 0.07,
+      "softness": 0.04,
+      "fuelRate": 30,
+      "heat": 0.9,
+      "flicker": 0.3,
+      "follow": 0.3,
+      "velocityResponse": 8,
+      "attack": 0.15,
+      "release": 0.3,
+      "at": [
+        -0.85,
+        1.2,
+        0
+      ],
+      "turns": 1,
+      "turnsEnd": 1,
+      "phase": 0
+    },
+    {
+      "effect": "bolas",
+      "voice": "miroir-d",
+      "beat": 20,
+      "beats": 8,
+      "plane": "xy",
+      "reach": 0.45,
+      "radius": 0.07,
+      "softness": 0.04,
+      "fuelRate": 30,
+      "heat": 0.9,
+      "flicker": 0.3,
+      "follow": 0.3,
+      "velocityResponse": 8,
+      "attack": 0.15,
+      "release": 0.3,
+      "at": [
+        0.85,
+        1.2,
+        0
+      ],
+      "turns": -1,
+      "turnsEnd": -1,
+      "phase": 0.5
+    },
+    {
+      "effect": "bolas",
+      "voice": "croise-g",
+      "beat": 29,
+      "beats": 8,
+      "plane": "xy",
+      "reach": 0.45,
+      "radius": 0.07,
+      "softness": 0.04,
+      "fuelRate": 30,
+      "heat": 0.9,
+      "flicker": 0.3,
+      "follow": 0.3,
+      "velocityResponse": 8,
+      "attack": 0.15,
+      "release": 0.3,
+      "at": [
+        -0.4,
+        1.2,
+        0
+      ],
+      "turns": 1,
+      "phase": 0
+    },
+    {
+      "effect": "bolas",
+      "voice": "croise-d",
+      "beat": 29,
+      "beats": 8,
+      "plane": "xy",
+      "reach": 0.45,
+      "radius": 0.07,
+      "softness": 0.04,
+      "fuelRate": 30,
+      "heat": 0.9,
+      "flicker": 0.3,
+      "follow": 0.3,
+      "velocityResponse": 8,
+      "attack": 0.15,
+      "release": 0.3,
+      "at": [
+        0.4,
+        1.2,
+        0
+      ],
+      "turns": 1,
+      "phase": 0.25
+    },
+    {
+      "effect": "bolas",
+      "voice": "vitesse-g",
+      "beat": 38,
+      "beats": 16,
+      "plane": "xy",
+      "reach": 0.45,
+      "radius": 0.07,
+      "softness": 0.04,
+      "fuelRate": 30,
+      "heat": 0.9,
+      "flicker": 0.3,
+      "follow": 0.3,
+      "velocityResponse": 8,
+      "attack": 0.15,
+      "release": 0.3,
+      "at": [
+        -0.85,
+        1.2,
+        0
+      ],
+      "turns": 0.75,
+      "turnsEnd": 2.25,
+      "phase": 0,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "bolas",
+      "voice": "vitesse-d",
+      "beat": 38,
+      "beats": 16,
+      "plane": "xy",
+      "reach": 0.45,
+      "radius": 0.07,
+      "softness": 0.04,
+      "fuelRate": 30,
+      "heat": 0.9,
+      "flicker": 0.3,
+      "follow": 0.3,
+      "velocityResponse": 8,
+      "attack": 0.15,
+      "release": 0.3,
+      "at": [
+        0.85,
+        1.2,
+        0
+      ],
+      "turns": -0.75,
+      "turnsEnd": -2.25,
+      "phase": 0.5,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "cut",
+      "voice": "coupure-bolas",
+      "beat": 54,
+      "beats": 3,
+      "at": [
+        0,
+        1.5,
+        0
+      ],
+      "halfExtents": [
+        1.8,
+        1.5,
+        1.2
+      ],
+      "softness": 0.05,
+      "strength": 14,
+      "attack": 0.05,
+      "release": 0.2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-g",
+      "beat": 60,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-d",
+      "beat": 61,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-g",
+      "beat": 62,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-d",
+      "beat": 63,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-g",
+      "beat": 64,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-d",
+      "beat": 65,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-g",
+      "beat": 66,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-d",
+      "beat": 67,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-g",
+      "beat": 68,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-d",
+      "beat": 69,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-g",
+      "beat": 70,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-d",
+      "beat": 71,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-g",
+      "beat": 72,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-d",
+      "beat": 73,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-g",
+      "beat": 74,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "lance-d",
+      "beat": 75,
+      "beats": 0.5,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 15,
+      "sweepBeats": 2
+    },
+    {
+      "effect": "lance",
+      "voice": "eventail-g",
+      "beat": 76,
+      "beats": 8,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        -1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        0.25,
+        1,
+        0
+      ],
+      "sweep": 25,
+      "sweepBeats": 4,
+      "sweepPhase": 0,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "lance",
+      "voice": "eventail-d",
+      "beat": 76,
+      "beats": 8,
+      "length": 0.13152946437965904,
+      "radius": 0.085,
+      "softness": 0.04,
+      "fuelRate": 24,
+      "heat": 0.9,
+      "speed": 5,
+      "velocityResponse": 40,
+      "flicker": 0.45,
+      "attack": 0.05,
+      "release": 0.1,
+      "at": [
+        1.2,
+        0.08,
+        0
+      ],
+      "direction": [
+        -0.25,
+        1,
+        0
+      ],
+      "sweep": 25,
+      "sweepBeats": 4,
+      "sweepPhase": 0.5,
+      "lead": {
+        "fall": 0.048
+      }
+    },
+    {
+      "effect": "cut",
+      "voice": "coupure-lances",
+      "beat": 84,
+      "beats": 3,
+      "at": [
+        0,
+        1.5,
+        0
+      ],
+      "halfExtents": [
+        1.8,
+        1.5,
+        1.2
+      ],
+      "softness": 0.05,
+      "strength": 14,
+      "attack": 0.05,
+      "release": 0.2
+    }
+  ]
+}

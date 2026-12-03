@@ -131,6 +131,8 @@ pub struct Render {
     size: [u32; 2],
     format: wgpu::TextureFormat,
     history: TemporalHistory,
+    #[cfg(not(target_arch = "wasm32"))]
+    reproject: bool,
     write_index: usize,
     resolved_index: usize,
     disposed: bool,
@@ -456,6 +458,8 @@ impl Render {
             size,
             format,
             history: TemporalHistory::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            reproject: false,
             write_index: 0,
             resolved_index: 0,
             disposed: false,
@@ -700,6 +704,8 @@ impl Render {
         Ok(())
     }
     fn resize_targets(&mut self, device: &wgpu::Device) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let reprojection_enabled = self.post.reprojection.is_some();
         self.post.dispose();
         self.post = Post::new(
             device,
@@ -710,9 +716,17 @@ impl Render {
             &self.linear,
         );
         #[cfg(not(target_arch = "wasm32"))]
+        if reprojection_enabled {
+            self.enable_temporal_reprojection(device);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         self.resize_haze(device);
         self.bind_composite(device);
         self.reset();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn enable_temporal_reprojection(&mut self, device: &wgpu::Device) {
+        self.post.enable_reprojection(device, &self.linear);
     }
     pub fn reset(&mut self) {
         self.history.reset();
@@ -833,6 +847,7 @@ impl Render {
                 0.,
             ]),
         );
+        #[cfg(target_arch = "wasm32")]
         let weight = self.history.update(
             self.camera.view_projection(),
             [d.width, d.height],
@@ -841,6 +856,8 @@ impl Render {
             reduced,
             &self.grid,
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let weight = self.sync_temporal(queue, [d.width, d.height], time, reduced);
         queue.write_buffer(
             &self.post.temporal_uniform,
             16,
@@ -850,17 +867,47 @@ impl Render {
             &self.post.bloom_uniform,
             16,
             bytemuck::cast_slice(&[
-                p.bloom_strength as f32,
-                p.bloom_radius as f32,
-                p.bloom_threshold as f32,
+                self.params.bloom_strength as f32,
+                self.params.bloom_radius as f32,
+                self.params.bloom_threshold as f32,
                 0.,
             ]),
         );
-        if reduced || p.temporal_blend == 0. {
+        if reduced || self.params.temporal_blend == 0. {
             0
         } else {
             self.write_index + 1
         }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn sync_temporal(
+        &mut self,
+        queue: &wgpu::Queue,
+        size: [u32; 2],
+        time: f64,
+        reduced: bool,
+    ) -> f64 {
+        self.reproject = false;
+        let matrix = self.camera.view_projection();
+        let blend = self.params.temporal_blend;
+        let Some(pass) = &self.post.reprojection else {
+            return self
+                .history
+                .update(matrix, size, time, blend, reduced, &self.grid);
+        };
+        let (weight, previous) = self
+            .history
+            .update_with_reprojection(matrix, size, time, blend, reduced, &self.grid);
+        if let Some(previous) = previous {
+            let mut data = [0f32; 40];
+            data[..16].copy_from_slice(&self.camera.inverse_view_projection().map(|x| x as f32));
+            data[16..32].copy_from_slice(&previous.map(|x| x as f32));
+            data[32..35].copy_from_slice(&self.grid.origin().map(|x| x as f32));
+            data[36..39].copy_from_slice(&self.grid.world_size.map(|x| x as f32));
+            queue.write_buffer(&pass.uniform, 0, bytemuck::cast_slice(&data));
+            self.reproject = true;
+        }
+        weight
     }
     /// Encode once; no map/poll/fence, and no CPU allocation during steady frames.
     pub fn encode(
@@ -886,7 +933,13 @@ impl Render {
         };
         self.encode_lighting(encoder, trace, 0..end);
         self.encode_raymarch(encoder, trace);
-        self.encode_temporal(encoder, current, trace);
+        self.encode_temporal(
+            encoder,
+            current,
+            trace,
+            #[cfg(not(target_arch = "wasm32"))]
+            self.reproject,
+        );
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(embers) = &self.embers {
             embers.encode(
@@ -983,12 +1036,20 @@ impl Render {
         encoder: &mut wgpu::CommandEncoder,
         current: usize,
         trace: Option<(&Timestamps, u32)>,
+        #[cfg(not(target_arch = "wasm32"))] reproject: bool,
     ) {
         let stamp = trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + 10));
         if current > 0 {
+            let draw = &self.post.temporal[self.write_index];
+            #[cfg(not(target_arch = "wasm32"))]
+            let draw = if reproject {
+                &self.post.reprojection.as_ref().unwrap().draw[self.write_index]
+            } else {
+                draw
+            };
             draw_pass(
                 encoder,
-                Some(&self.post.temporal[self.write_index]),
+                Some(draw),
                 &self.post.history[self.write_index].view,
                 "temporal",
                 stamp,
@@ -1073,7 +1134,13 @@ impl Render {
                 } else {
                     self.write_index + 1
                 };
-                self.encode_temporal(encoder, current, trace);
+                self.encode_temporal(
+                    encoder,
+                    current,
+                    trace,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    false,
+                );
             }
             PostEffect::Bloom => {
                 let current = if self.params.temporal_blend == 0. {

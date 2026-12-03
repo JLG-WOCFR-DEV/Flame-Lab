@@ -19,18 +19,31 @@ impl CoreScene {
         let reference = reference();
         let recipe = reference.recipes.into_iter().find(|r| r.id == id);
         #[cfg(not(target_arch = "wasm32"))]
-        let recipe = if id == "cabane" {
-            Some(
+        let recipe = match id {
+            "cabane" => Some(
                 serde_json::from_str(include_str!("../../assets/native-cabin-scene.json"))
                     .map_err(|e| e.to_string())?,
-            )
-        } else {
-            recipe
+            ),
+            "couloir" => Some(
+                serde_json::from_value(super::catalogue::catalogue().corridor.scene.clone())
+                    .map_err(|e| e.to_string())?,
+            ),
+            "festival" => Some(
+                serde_json::from_str(include_str!("../../assets/native-festival-scene.json"))
+                    .map_err(|e| e.to_string())?,
+            ),
+            _ => recipe,
         };
         let recipe = recipe.ok_or("Recette scène inconnue")?;
         let mut pass = ScenePass::new(device, queue, size[0], size[1])?;
         let mut props = vec![reference.floor];
         props.extend(recipe.props);
+        #[cfg(not(target_arch = "wasm32"))]
+        if id == "couloir" {
+            let corridor = &super::catalogue::catalogue().corridor;
+            pass.corridor_lighting = Some(corridor.lighting);
+            props.extend(corridor.nozzle.iter().cloned());
+        }
         pass.set_props(&props)?;
         Ok(Self {
             pass,
@@ -72,7 +85,38 @@ impl CoreScene {
             [0., 0., -depth * camera.near, 0.],
         ]
         .map(|v| v.map(|x| x as f32));
-        let light = if let Some(light) = self.external_light {
+        let point_light = self.external_light;
+        #[cfg(not(target_arch = "wasm32"))]
+        let point_light = if let Some(settings) = self.pass.corridor_lighting {
+            let pilot = tools
+                .iter()
+                .find(|brush| brush.id == "porte-veilleuse" && brush.enabled);
+            self.pass.update_nozzle(
+                crate::session::corridor_nozzle_matrix(camera),
+                pilot.is_some(),
+            );
+            if self.pass.decor.is_some() {
+                Some(point_light.unwrap_or_else(|| {
+                    pilot.map_or_else(cpu::FireLight::default, |brush| {
+                        let mut position = brush.a;
+                        position[1] += self.height * 0.12;
+                        let flicker = 0.82
+                            + 0.1 * (time * 11.3).sin()
+                            + 0.06 * (time * 23.7 + 1.3).sin()
+                            + 0.04 * (time * 5.1 + 0.4).sin();
+                        cpu::FireLight {
+                            position,
+                            intensity: settings.pilot_power * self.gain * flicker,
+                        }
+                    })
+                }))
+            } else {
+                point_light
+            }
+        } else {
+            point_light
+        };
+        let light = if let Some(light) = point_light {
             light
         } else {
             let combined = brushes.iter().chain(tools).cloned().collect::<Vec<_>>();

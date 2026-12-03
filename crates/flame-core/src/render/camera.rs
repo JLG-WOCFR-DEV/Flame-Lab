@@ -84,6 +84,25 @@ impl Camera {
         m[15] = -dot(f, e);
         m
     }
+    /// Analytic inverse of the unjittered WebGPU view-projection matrix.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn inverse_view_projection(&self) -> [f64; 16] {
+        let [forward, right, up] = self.basis();
+        let tan = (self.pose.fov.to_radians() / 2.).tan();
+        let inv_near = 1. / self.near;
+        let depth_scale = 1. / self.far - inv_near;
+        let mut matrix = [0.; 16];
+        for i in 0..3 {
+            matrix[i] = right[i] * tan * self.aspect;
+            matrix[4 + i] = up[i] * tan;
+            matrix[8 + i] = self.pose.position[i] * depth_scale;
+            matrix[12 + i] = self.pose.position[i] * inv_near + forward[i]
+                - up[i] * tan * 2. * self.framing_offset;
+        }
+        matrix[11] = depth_scale;
+        matrix[15] = inv_near;
+        matrix
+    }
     /// C51: pixel rectangle [x, y, width, height] of a `target` image holding
     /// every pixel centre whose raymarch ray (same mapping as `ray`) can hit
     /// the box, one pixel of margin. `None` when a corner is not in front of

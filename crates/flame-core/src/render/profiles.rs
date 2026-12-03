@@ -47,6 +47,13 @@ pub fn profile(id: &str) -> Result<&'static Profile, String> {
         .ok_or_else(|| format!("Profil natif inconnu : {id}"))
 }
 
+fn governor_ceiling(id: &str) -> Result<&'static Profile, String> {
+    if id == "basic" {
+        return Err("Le profil Basique requiert un choix explicite".into());
+    }
+    profile(id)
+}
+
 /// Effective grid and capability fallbacks for the selected profile.
 #[must_use]
 pub struct ProfileApplication {
@@ -186,7 +193,7 @@ impl Core {
     /// Enable adaptive quality with an explicit upper profile. Fixed selection
     /// via set_render_profile disables adaptation until it is enabled again.
     pub fn enable_quality_governor(&mut self, id: &str) -> Result<ProfileApplication, String> {
-        let ceiling = profile(id)?;
+        let ceiling = governor_ceiling(id)?;
         let application = self.set_render_profile(id)?;
         let params = self.render.params();
         let (min_ray_steps, min_render_scale) = if id == "balanced" {
@@ -285,6 +292,17 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn le_gouverneur_exclut_basique() {
+        assert_eq!(
+            governor_ceiling("basic").unwrap_err(),
+            "Le profil Basique requiert un choix explicite"
+        );
+        for id in ["fluid", "balanced", "detailed", "ultra"] {
+            assert_eq!(governor_ceiling(id).unwrap().id, id);
+        }
+    }
+
     #[test]
     fn choix_explicite_preserve_la_recette() {
         let recipe = crate::recipe::native("brasier").unwrap();

@@ -903,7 +903,8 @@ impl Shell {
                 .gap_1()
                 .child(toggle)
                 .child(self.tool_dock(cx))
-                .child(self.show_panel(cx));
+                .child(self.show_panel(cx))
+                .child(Self::settings_message(self.message.as_deref()));
         }
         let buttons = div()
             .flex()
@@ -1099,22 +1100,27 @@ impl Shell {
             .text_size(px(13.))
             .occlude()
             .child(scroll.child(inspector::render(self)))
-            .child(
-                div()
-                    .id("settings-message")
-                    .role(Role::Status)
-                    .text_color(rgb(0xffc077))
-                    .when_some(status, |footer, message| {
-                        footer
-                            .border_t_1()
-                            .border_color(rgb(0x42424b))
-                            .px_3()
-                            .py_2()
-                            .max_h(px(94.))
-                            .overflow_y_scroll()
-                            .child(message.to_owned())
-                    }),
-            )
+            .child(Self::settings_message(status))
+    }
+
+    fn settings_message(message: Option<&str>) -> impl IntoElement {
+        div()
+            .id("settings-message")
+            .debug_selector(|| "settings-message".to_owned())
+            .role(Role::Status)
+            .text_color(rgb(0xffc077))
+            .when_some(message, |footer, message| {
+                footer
+                    .w_full()
+                    .bg(rgb(0x202127))
+                    .border_t_1()
+                    .border_color(rgb(0x42424b))
+                    .px_3()
+                    .py_2()
+                    .max_h(px(94.))
+                    .overflow_y_scroll()
+                    .child(message.to_owned())
+            })
     }
 }
 
@@ -1186,6 +1192,25 @@ mod gpui_tests {
             cx.simulate_keystrokes(window.into(), "tab");
             focused(cx, window, id);
         }
+    }
+
+    #[gpui::test]
+    fn denied_mic_is_visible_with_settings_folded(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_keystrokes("tab enter shift-tab j");
+        focused(cx, window, "vj-mic");
+        window
+            .update(&mut context, |shell, window, cx| {
+                let ticket = shell.show_controls.start_simulated_source();
+                shell.complete_vj(ticket, Err("Accès au micro refusé.".into()), window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let bounds = context
+            .debug_bounds("settings-message")
+            .expect("refus du micro invisible");
+        assert!(bounds.size.height > px(0.) && bounds.bottom() <= px(330.));
     }
 
     #[gpui::test]

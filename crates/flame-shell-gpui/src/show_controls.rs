@@ -41,6 +41,11 @@ impl ShowControls {
         self.generation
     }
 
+    #[cfg(test)]
+    pub(crate) fn start_simulated_source(&mut self) -> u64 {
+        self.start("Source simulée")
+    }
+
     fn accepts(&self, ticket: u64) -> bool {
         matches!(self.request, Request::Starting(current, _) if current == ticket)
     }
@@ -55,7 +60,7 @@ impl ShowControls {
     }
 }
 
-enum VjSource {
+pub(crate) enum VjSource {
     Track(Track, u32),
     Microphone,
 }
@@ -202,7 +207,9 @@ impl Shell {
         if mic {
             cx.spawn_in(window, async move |this, cx| {
                 let source = authorize_mic().await.map(|()| Some(VjSource::Microphone));
-                let _ = this.update_in(cx, |shell, _, cx| shell.complete_vj(ticket, source, cx));
+                let _ = this.update_in(cx, |shell, window, cx| {
+                    shell.complete_vj(ticket, source, window, cx)
+                });
             })
             .detach();
         } else {
@@ -241,16 +248,19 @@ impl Shell {
                     Ok(Err(error)) => Err(error.to_string()),
                     Err(error) => Err(error.to_string()),
                 };
-                let _ = this.update_in(cx, |shell, _, cx| shell.complete_vj(ticket, source, cx));
+                let _ = this.update_in(cx, |shell, window, cx| {
+                    shell.complete_vj(ticket, source, window, cx)
+                });
             })
             .detach();
         }
     }
 
-    fn complete_vj(
+    pub(crate) fn complete_vj(
         &mut self,
         ticket: u64,
         source: Result<Option<VjSource>, String>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) {
         let Some(source) = self.show_controls.complete(ticket, source) else {
@@ -270,10 +280,13 @@ impl Shell {
             }
             self.resume_vj()
         });
-        if result.is_err() {
+        if let Err(message) = result {
             self.stop_show(false);
+            announce_audio_error(window, &message);
+            self.message = Some(message);
+        } else {
+            self.message = None;
         }
-        self.message = result.err();
         self.monitor_audio(cx);
         self.input(cx);
     }
@@ -481,6 +494,41 @@ impl Shell {
                         .child(message),
                 )
             })
+    }
+}
+
+fn announce_audio_error(window: &Window, message: &str) {
+    use objc2::runtime::AnyObject;
+    use objc2_app_kit::{
+        NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
+        NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
+        NSAccessibilityPriorityLevel, NSView,
+    };
+    use objc2_foundation::{NSDictionary, NSNumber, NSString};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: GPUI supplies its live AppKit view on the main thread.
+    let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+    let Some(window) = view.window() else { return };
+    let text = NSString::from_str(message);
+    let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::High.0);
+    // SAFETY: the source is the live NSWindow and both values match the AppKit keys.
+    unsafe {
+        let info = NSDictionary::<NSString, AnyObject>::from_slices(
+            &[NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey],
+            &[&text, &priority],
+        );
+        NSAccessibilityPostNotificationWithUserInfo(
+            &window,
+            NSAccessibilityAnnouncementRequestedNotification,
+            Some(&info),
+        );
     }
 }
 

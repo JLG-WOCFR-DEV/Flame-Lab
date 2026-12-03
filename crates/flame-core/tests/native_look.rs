@@ -1165,6 +1165,12 @@ fn basique_api_publique() {
     drop(call!(copy_image()));
     assert!(core.is_basic());
     call!(dispose());
+    assert_eq!(core.studio_fire_activity(), 0.);
+    assert_eq!(core.simulation_step(), 0);
+    assert_eq!(
+        flame_core::session::StudioView::effective_studio_wind(&core),
+        None
+    );
 
     let source = include_str!("../src/sim/basic.rs")
         .split("impl Basic {")

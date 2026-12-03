@@ -700,7 +700,15 @@ impl Core {
     pub fn studio_fire_activity(&self) -> f64 {
         let (recipe, wet) = match &self.basic {
             Some(basic) => (&basic.recipe, Some(&basic.wet)),
-            None => (&self.recipe, self.watering.as_ref().map(|water| &water.wet)),
+            None => {
+                let Some(volume) = &self.volume else {
+                    return 0.;
+                };
+                (
+                    &volume.recipe,
+                    volume.watering.as_ref().map(|water| &water.wet),
+                )
+            }
         };
         let power = |brush: &Brush| {
             if !brush.enabled || brush.kind != crate::recipe::Kind::Fuel {

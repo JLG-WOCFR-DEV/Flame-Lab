@@ -49,6 +49,8 @@ pub struct ScenePass {
         wgpu::BindGroup,
         wgpu::ShaderModule,
     )>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) scene_light: Option<super::integration::SceneLight>,
     meshes: Vec<Mesh>,
     disposed: bool,
 }
@@ -315,6 +317,8 @@ impl ScenePass {
             decor: None,
             #[cfg(not(target_arch = "wasm32"))]
             cabin: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            scene_light: None,
             meshes: vec![],
             disposed: false,
         })
@@ -581,9 +585,15 @@ impl ScenePass {
         push(key.map(f64::from), 0.);
         push(fire.position, fire.intensity);
         push(cpu::color(0xff9a4a), 0.);
-        push(cpu::color(0x8899aa).map(|v| v * 0.25), 0.);
-        push(cpu::color(0x1a1410).map(|v| v * 0.25), 0.);
-        push(cpu::color(0xfff1e0).map(|v| v * 0.35), 0.);
+        #[cfg(not(target_arch = "wasm32"))]
+        let (hemisphere, key_gain) = self
+            .scene_light
+            .map_or((0.25, 0.35), |light| (light.hemisphere, light.key));
+        #[cfg(target_arch = "wasm32")]
+        let (hemisphere, key_gain) = (0.25, 0.35);
+        push(cpu::color(0x8899aa).map(|v| v * hemisphere), 0.);
+        push(cpu::color(0x1a1410).map(|v| v * hemisphere), 0.);
+        push(cpu::color(0xfff1e0).map(|v| v * key_gain), 0.);
         if u.iter().any(|v| !v.is_finite())
             || fire.intensity < 0.
             || cpu::dot(key.map(f64::from), key.map(f64::from)) < 1e-12

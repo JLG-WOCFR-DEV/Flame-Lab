@@ -76,6 +76,7 @@ const bytes = JSON.stringify({ recipes, decors }) + '\n';
 if (process.argv.includes('--check')) assert.equal(await readFile(file, 'utf8') === bytes, true, 'Catalogue natif TS périmé');
 else await writeFile(file, bytes);
 
+const arena = PRESETS.find(p => p.id === 'arene');
 const festival = PRESETS.find(p => p.id === 'festival');
 const grid = createGridSpec('M', festival.worldHeight, festival.aspect);
 createShowSession(festival.show, showDomain(grid.worldSize), MAX_BRUSHES - festival.brushes.length, 1 / 60);
@@ -83,7 +84,7 @@ for (const [name, data] of [
   ['native-festival', recipes.find(p => p.id === 'festival').expected],
   ['festival-score', festival.show],
   ['native-arene', recipes.find(p => p.id === 'arene').expected],
-  ['native-arene-scene', sceneRecipe(PRESETS.find(p => p.id === 'arene'))],
+  ['native-arene-scene', { ...sceneRecipe(arena), sceneLight: arena.sceneLight }],
   ['native-festival-scene', sceneRecipe(festival)],
 ]) {
   const path = new URL(`../../crates/flame-core/assets/${name}.json`, import.meta.url);

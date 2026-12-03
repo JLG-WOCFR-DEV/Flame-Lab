@@ -16368,5 +16368,9 @@
         "doubleSided": false
       }
     }
-  ]
+  ],
+  "sceneLight": {
+    "hemisphere": 0.06,
+    "key": 0.05
+  }
 }

@@ -2,6 +2,8 @@
 //! All effects are visual.
 use gpui::{prelude::*, *};
 #[cfg(target_os = "macos")]
+mod audio;
+#[cfg(target_os = "macos")]
 mod bench;
 #[cfg(target_os = "macos")]
 mod controls;
@@ -19,6 +21,12 @@ mod native;
 mod preferences;
 #[cfg(target_os = "macos")]
 mod session;
+#[cfg(target_os = "macos")]
+mod show_controls;
+#[cfg(target_os = "macos")]
+mod spectacle;
+#[cfg(target_os = "macos")]
+mod vj;
 #[cfg(target_os = "macos")]
 mod wind;
 #[cfg(target_os = "macos")]
@@ -59,6 +67,8 @@ struct Shell {
     studio: Studio,
     #[cfg(target_os = "macos")]
     settings_view: SettingsView,
+    #[cfg(target_os = "macos")]
+    show_controls: show_controls::ShowControls,
     #[cfg(all(test, target_os = "macos"))]
     test_commands: Option<Vec<serde_json::Value>>,
     #[cfg(target_os = "macos")]
@@ -88,6 +98,7 @@ impl Shell {
             keyboard_trigger: false,
             studio: Studio::new(scene.document.clone()),
             settings_view: SettingsView::new(cx),
+            show_controls: Default::default(),
             #[cfg(test)]
             test_commands: None,
             imports: Imports::default(),
@@ -145,6 +156,7 @@ impl Shell {
         window: &Window,
         bench: Option<bench::Bench>,
     ) -> Result<(), String> {
+        self.stop_show(false);
         let description = match scene.preview {
             Ok(plan) => {
                 let retained = plan
@@ -315,12 +327,33 @@ impl Shell {
     fn toggle_pause(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(v) = &mut self.viewport {
+            if v.lost.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+                return;
+            }
             v.paused = !v.paused;
+            v.audio.set_paused(v.paused);
+            let result = if v.paused {
+                if v.playback
+                    .as_ref()
+                    .is_some_and(|(playback, _)| playback.is_vj())
+                {
+                    v.stop_playback()
+                } else {
+                    Ok(())
+                }
+            } else {
+                self.resume_vj()
+            };
+            if let Err(error) = result {
+                self.stop_show(false);
+                self.message = Some(error);
+            }
         }
     }
     fn reset(&mut self) {
         #[cfg(target_os = "macos")]
         {
+            self.stop_show(false);
             self.release_scene(true);
             if let Some(v) = &mut self.viewport {
                 self.message = v.reset().err();
@@ -361,6 +394,13 @@ impl Shell {
         }
         let switching =
             matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
+        if matches!(edit, Edit::ToolRadius(..))
+            || matches!(edit, Edit::Slider(slider, _) if slider != controls::Slider::Wind)
+        {
+            self.yield_spectacle();
+        } else {
+            self.stop_show(switching);
+        }
         let profile_edit = matches!(&edit, Edit::Profile(_));
         let viewport = &mut self.viewport;
         let mut applied = false;
@@ -412,6 +452,10 @@ impl Shell {
             Ok(message) => message,
             Err(error) => Some(error),
         };
+        if switching && let Err(error) = self.resume_vj() {
+            self.stop_show(false);
+            self.message = Some(error);
+        }
         self.input(cx);
     }
 
@@ -497,10 +541,40 @@ impl Shell {
                     || self.settings_view.drag.is_some()
                     || self.settings_view.wind_drag.is_some())
             {
+                self.yield_spectacle();
                 self.cancel_settings_drag(cx);
                 self.release_scene(true);
                 self.settle_camera();
                 self.input(cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            if key == "escape" && self.escape_show(window, cx) {
+                self.input(cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            let volume_key = matches!(key, "-" | "=") && self.volume_focused(window);
+            if self.studio.document().value()["shortcutsEnabled"] != false
+                && !self.settings_view.recipes_open
+                && (matches!(key, "j" | "u")
+                    || (key == "k" && spectacle::Playback::supports_score(self.studio.document()))
+                    || volume_key)
+                && self.show_available()
+            {
+                if !event.is_held || volume_key {
+                    match key {
+                        "j" => self.toggle_vj(window, cx),
+                        "k" => self.toggle_spectacle(),
+                        "u" => self.set_sound(None, cx),
+                        "-" => self.set_sound(Some(-5), cx),
+                        "=" => self.set_sound(Some(5), cx),
+                        _ => unreachable!(),
+                    }
+                    self.input(cx);
+                }
                 window.prevent_default();
                 cx.stop_propagation();
                 return;
@@ -537,10 +611,12 @@ impl Shell {
         {
             let shortcuts = self.studio.document().value()["shortcutsEnabled"] != false;
             let scene_focused = self.focus.is_focused(window) || window.focused(cx).is_none();
-            if scene_focused
-                && (self.scene_key(event) || (key == "p" && shortcuts && !modifiers.shift))
-            {
-                if key == "p" && !event.is_held {
+            let pause_key = key == "p"
+                && shortcuts
+                && !modifiers.shift
+                && (scene_focused || self.settings_view.focus("pyro-vj").is_focused(window));
+            if pause_key || (scene_focused && self.scene_key(event)) {
+                if pause_key && !event.is_held {
                     self.toggle_pause();
                 }
                 self.input(cx);
@@ -667,6 +743,21 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(target_os = "macos")]
         if let Some(viewport) = &mut self.viewport {
+            if viewport.lost.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+                if !viewport.paused || viewport.audio.needs_monitoring() || self.show_active() {
+                    if let Some(viewport) = &mut self.viewport {
+                        viewport.paused = true;
+                        viewport.audio.stop();
+                    }
+                    self.stop_show(false);
+                    self.message = Some("Périphérique graphique perdu.".into());
+                }
+            } else {
+                self.poll_audio_events();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(viewport) = &mut self.viewport {
             if viewport.bench.due() {
                 viewport.finish(serde_json::json!({"pid": std::process::id(),
                     "window_occlusion_visible": window_visible(window)}));
@@ -737,8 +828,11 @@ impl Render for Shell {
                     )
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                         #[cfg(target_os = "macos")]
-                        if this.studio.document().preset() == "couloir" {
-                            return;
+                        {
+                            this.yield_spectacle();
+                            if this.studio.document().preset() == "couloir" {
+                                return;
+                            }
                         }
                         this.orbit(0., 0., f32::from(event.delta.pixel_delta(px(20.)).y));
                         #[cfg(target_os = "macos")]

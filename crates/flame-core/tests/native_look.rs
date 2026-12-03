@@ -1138,6 +1138,7 @@ fn basique_api_publique() {
     call!(set_tool_brushes(&[])).unwrap();
     call!(reconfigure("bois", Tier::S)).unwrap();
     assert!(call!(settings()).is_object());
+    assert_eq!(call!(studio_fire_activity()), 1.);
     call!(set_simulation_params(&serde_json::json!({}))).unwrap();
     call!(set_render_params(&serde_json::json!({"exposure":0.2}))).unwrap();
     call!(set_ember_rate(1.)).unwrap();
@@ -1164,6 +1165,12 @@ fn basique_api_publique() {
     drop(call!(copy_image()));
     assert!(core.is_basic());
     call!(dispose());
+    assert_eq!(core.studio_fire_activity(), 0.);
+    assert_eq!(core.simulation_step(), 0);
+    assert_eq!(
+        flame_core::session::StudioView::effective_studio_wind(&core),
+        None
+    );
 
     let source = include_str!("../src/sim/basic.rs")
         .split("impl Basic {")

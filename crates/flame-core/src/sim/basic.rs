@@ -49,6 +49,7 @@ pub struct Core {
     show_brushes: Vec<Brush>,
     manual_brushes: Vec<Brush>,
     external_show: bool,
+    playback_wind: Option<recipe::PlaybackWind>,
 }
 
 impl Deref for Core {
@@ -111,6 +112,7 @@ impl Core {
             show_brushes: Vec::new(),
             manual_brushes: Vec::new(),
             external_show: false,
+            playback_wind: None,
         }
     }
 
@@ -161,6 +163,7 @@ impl Core {
         id: &str,
         recommended_grid: bool,
     ) -> Result<ProfileApplication, String> {
+        self.set_playback_wind(None)?;
         if let Some(basic) = &self.basic {
             if id == "basic" {
                 return Ok(Self::basic_application(basic.grid.tier));
@@ -362,6 +365,7 @@ impl Core {
     }
 
     pub fn reset(&mut self) {
+        let _ = self.set_playback_wind(None);
         if let Some(basic) = &mut self.basic {
             basic.state.reset();
             basic.wet = WetFuel::default();
@@ -569,6 +573,7 @@ impl Core {
         self.show_brushes.clear();
         self.manual_brushes.clear();
         self.external_show = false;
+        self.playback_wind = None;
     }
 
     pub fn simulation_step(&self) -> u64 {
@@ -639,6 +644,7 @@ impl Core {
         &mut self,
         document: &crate::document::SceneDocument,
     ) -> Result<(), String> {
+        self.set_playback_wind(None)?;
         if let Some(basic) = &mut self.basic {
             basic.recipe.apply_studio_wind(document)?;
             basic.state.flow.wind = basic.recipe.wind_at(basic.state.time());
@@ -656,7 +662,98 @@ impl Core {
         Ok(())
     }
 
+    pub(crate) fn set_playback_wind(&mut self, wind: Option<[f64; 3]>) -> Result<(), String> {
+        if wind.is_none() && self.playback_wind.is_none() {
+            return Ok(());
+        }
+        if wind.is_some_and(|wind| wind.iter().any(|&v| !(v as f32).is_finite())) {
+            return Err("Vent temporaire non représentable".into());
+        }
+        if let Some(basic) = &mut self.basic {
+            basic
+                .recipe
+                .override_studio_wind(&mut self.playback_wind, wind);
+            basic.state.flow.wind =
+                wind.unwrap_or_else(|| basic.recipe.wind_at(basic.state.time()));
+        } else {
+            let volume = self.volume.as_mut().ok_or("Core détruit")?;
+            volume
+                .recipe
+                .override_studio_wind(&mut self.playback_wind, wind);
+            let effective = wind
+                .unwrap_or_else(|| {
+                    volume
+                        .recipe
+                        .wind_at(f64::from(volume.step_count) * SIMULATION_DT)
+                })
+                .map(|v| v as f32);
+            volume.queue.write_buffer(
+                &volume.sim_uniform,
+                6 * 16,
+                bytemuck::cast_slice(&effective),
+            );
+        }
+        Ok(())
+    }
+
+    /// CPU estimate of active fuel power, relative to the authored fire at rest.
+    pub fn studio_fire_activity(&self) -> f64 {
+        let (recipe, wet) = match &self.basic {
+            Some(basic) => (&basic.recipe, Some(&basic.wet)),
+            None => {
+                let Some(volume) = &self.volume else {
+                    return 0.;
+                };
+                (
+                    &volume.recipe,
+                    volume.watering.as_ref().map(|water| &water.wet),
+                )
+            }
+        };
+        let power = |brush: &Brush| {
+            if !brush.enabled || brush.kind != crate::recipe::Kind::Fuel {
+                return 0.;
+            }
+            let cross = std::f64::consts::PI * brush.radius.powi(2);
+            let sphere = 4. / 3. * cross * brush.radius;
+            let volume = match brush.shape {
+                crate::recipe::Shape::Sphere => sphere,
+                crate::recipe::Shape::Capsule => {
+                    let length = (0..3)
+                        .map(|axis| (brush.b[axis] - brush.a[axis]).powi(2))
+                        .sum::<f64>()
+                        .sqrt();
+                    sphere + cross * length
+                }
+                crate::recipe::Shape::Box => 8. * brush.b.iter().product::<f64>(),
+            };
+            brush.fuel_rate * volume
+        };
+        let rest = recipe.brushes.iter().map(power).sum::<f64>();
+        let extra = self
+            .manual_brushes
+            .iter()
+            .chain(&self.show_brushes)
+            .map(power)
+            .sum::<f64>();
+        let wet_scale = wet.map_or(1., |wet| {
+            f64::from(wet.bed.iter().map(|&v| u32::from(v)).sum::<u32>()) / (255. * 256.)
+        });
+        if rest > 0. {
+            (wet_scale + extra / rest).clamp(0., 2.)
+        } else {
+            f64::from(extra > 0.)
+        }
+    }
+
     pub fn set_simulation_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
+        let wind = self.playback_wind.as_ref().map(|wind| wind.effective);
+        self.set_playback_wind(None)?;
+        let result = self.patch_simulation_params(patch);
+        result.and(self.set_playback_wind(wind))
+    }
+
+    fn patch_simulation_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
         let Some(basic) = &mut self.basic else {
             return self.volume_mut()?.set_simulation_params(patch);
         };
@@ -1145,6 +1242,9 @@ impl crate::session::StudioView for Core {
     }
 
     fn effective_studio_wind(&self) -> Option<[f64; 3]> {
+        if let Some(wind) = &self.playback_wind {
+            return Some(wind.effective);
+        }
         self.basic
             .as_ref()
             .map(|basic| basic.recipe.wind_at(basic.state.time()))

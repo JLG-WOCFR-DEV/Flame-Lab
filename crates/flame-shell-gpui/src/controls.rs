@@ -286,7 +286,8 @@ const PROFILES_ROW: usize = 2;
 const GRID_ROW: usize = 3;
 const FIRST_SLIDER_ROW: usize = 4;
 const TOOLS_ROW: usize = FIRST_SLIDER_ROW + 5;
-const WIND_ROW: usize = TOOLS_ROW + 1;
+const SHOW_ROW: usize = TOOLS_ROW + 1;
+const WIND_ROW: usize = SHOW_ROW + 1;
 const WIND_PRESETS_ROW: usize = WIND_ROW + 1;
 const WIND_DIAL_ROW: usize = WIND_ROW + 2;
 const FIRST_WIND_VALUE_ROW: usize = WIND_ROW + 3;
@@ -371,6 +372,7 @@ impl SettingsView {
                 [50, 75, 100, 150, 200]
                     .map(|percent| (TOOLS_ROW, format!("tool-radius-{percent}"))),
             )
+            .chain(crate::show_controls::BUTTONS.map(|id| (SHOW_ROW, id.to_owned())))
             .chain(std::iter::once((WIND_ROW, "wind-settings".into())))
             .chain(WindPreset::ALL.map(|preset| (WIND_PRESETS_ROW, preset.label().into())))
             .chain(std::iter::once((WIND_DIAL_ROW, "wind-dial".into())))
@@ -450,6 +452,10 @@ pub(crate) enum Action {
     Open,
     Save,
     Recipes,
+    Spectacle,
+    PyroVj,
+    PickVj(bool),
+    Sound(Option<i16>),
     WindPanel,
     WindParameter(Parameter),
     Setting(Edit),
@@ -515,10 +521,21 @@ impl Shell {
                 self.settings_view.recipes_open = !self.settings_view.recipes_open;
                 self.settings_view.reveal_focus(window);
             }
+            Action::Spectacle => self.toggle_spectacle(),
+            Action::PyroVj => self.toggle_vj(window, cx),
+            Action::PickVj(mic) => self.pick_vj(*mic, window, cx),
+            Action::Sound(volume) => {
+                if volume.is_some() {
+                    self.yield_spectacle();
+                }
+                self.set_sound(*volume, cx);
+            }
             Action::WindPanel => {
+                self.yield_spectacle();
                 self.settings_view.wind_open = !self.settings_view.wind_open;
             }
             Action::WindParameter(parameter) => {
+                self.yield_spectacle();
                 self.settings_view.wind_parameter = *parameter;
                 self.settings_view.focus("wind-dial").focus(window, cx);
                 self.settings_view.reveal_focus(window);
@@ -746,6 +763,14 @@ impl Shell {
         after: &SceneDocument,
     ) -> Result<(), String> {
         let commands = settings_commands(before, after)?;
+        if commands
+            .iter()
+            .any(|command| matches!(command, crate::Command::Wind { .. }))
+        {
+            self.stop_show(false);
+        } else if !commands.is_empty() {
+            self.yield_spectacle();
+        }
         #[cfg(test)]
         if let Some(events) = self.test_commands.as_mut() {
             events.extend(
@@ -887,7 +912,9 @@ impl Shell {
                 .items_start()
                 .gap_1()
                 .child(toggle)
-                .child(self.tool_dock(cx));
+                .child(self.tool_dock(cx))
+                .child(self.show_panel(cx))
+                .child(Self::settings_message(self.message.as_deref()));
         }
         let buttons = div()
             .flex()
@@ -1027,7 +1054,7 @@ impl Shell {
         for slider in Slider::ALL {
             scroll = scroll.child(self.render_slider(slider, cx));
         }
-        scroll = scroll.child(self.tool_dock(cx));
+        scroll = scroll.child(self.tool_dock(cx)).child(self.show_panel(cx));
         scroll = scroll.child(
             self.setting_button(
                 "wind-settings",
@@ -1083,22 +1110,27 @@ impl Shell {
             .text_size(px(13.))
             .occlude()
             .child(scroll.child(inspector::render(self)))
-            .child(
-                div()
-                    .id("settings-message")
-                    .role(Role::Status)
-                    .text_color(rgb(0xffc077))
-                    .when_some(status, |footer, message| {
-                        footer
-                            .border_t_1()
-                            .border_color(rgb(0x42424b))
-                            .px_3()
-                            .py_2()
-                            .max_h(px(94.))
-                            .overflow_y_scroll()
-                            .child(message.to_owned())
-                    }),
-            )
+            .child(Self::settings_message(status))
+    }
+
+    fn settings_message(message: Option<&str>) -> impl IntoElement {
+        div()
+            .id("settings-message")
+            .debug_selector(|| "settings-message".to_owned())
+            .role(Role::Status)
+            .text_color(rgb(0xffc077))
+            .when_some(message, |footer, message| {
+                footer
+                    .w_full()
+                    .bg(rgb(0x202127))
+                    .border_t_1()
+                    .border_color(rgb(0x42424b))
+                    .px_3()
+                    .py_2()
+                    .max_h(px(94.))
+                    .overflow_y_scroll()
+                    .child(message.to_owned())
+            })
     }
 }
 
@@ -1126,6 +1158,7 @@ mod gpui_tests {
                 keyboard_trigger: false,
                 studio: crate::session::Studio::new(OpenScene::initial(Tier::M).document),
                 settings_view: SettingsView::new(cx),
+                show_controls: Default::default(),
                 test_commands: Some(vec![]),
                 imports: Imports::default(),
                 retained: String::new(),
@@ -1146,6 +1179,177 @@ mod gpui_tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn pyro_vj_shortcut_opens_and_dismisses_sources_with_focus(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        cx.simulate_keystrokes(window.into(), "j");
+        focused(cx, window, "vj-mic");
+        cx.simulate_keystrokes(window.into(), "tab");
+        focused(cx, window, "vj-file");
+        cx.simulate_keystrokes(window.into(), "escape");
+        focused(cx, window, "pyro-vj");
+        window
+            .update(cx, |shell, _, _| assert!(!shell.show_active()))
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "space tab shift-tab j");
+        focused(cx, window, "pyro-vj");
+        window
+            .update(cx, |shell, _, _| assert!(!shell.show_active()))
+            .unwrap();
+        for id in ["fire-sound", "volume-down", "volume-up"] {
+            cx.simulate_keystrokes(window.into(), "tab");
+            focused(cx, window, id);
+        }
+    }
+
+    #[gpui::test]
+    fn closing_pyro_vj_picker_keeps_the_spectacle(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        cx.simulate_keystrokes(window.into(), "k j j");
+        focused(cx, window, "pyro-vj");
+        window
+            .update(cx, |shell, _, _| {
+                assert!(
+                    shell.show_controls.test_spectacle,
+                    "J J a arrêté le Spectacle"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn clicking_volume_yields_the_spectacle(cx: &mut TestAppContext) {
+        let window = shell(cx, 650., 680.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_keystrokes("tab enter shift-tab k");
+        let at = context.debug_bounds("volume-up").unwrap().center();
+        context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        focused(cx, window, "volume-up");
+        window
+            .update(cx, |shell, _, _| {
+                assert!(
+                    !shell.show_controls.test_spectacle,
+                    "le volume a laissé jouer le Spectacle"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn p_is_handled_on_pyro_vj_but_not_on_an_unrelated_control(cx: &mut TestAppContext) {
+        let window = shell(cx, 650., 680.);
+        use gpui::{AppContext, KeyDownEvent, Keystroke, PlatformInput};
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        let dispatch = |cx: &mut TestAppContext, id, key: &'static str| {
+            window
+                .update(cx, |shell, window, cx| {
+                    shell.settings_view.focus(id).focus(window, cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+            focused(cx, window, id);
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: Keystroke::parse(key).unwrap(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                )
+            })
+            .unwrap()
+            .default_prevented
+        };
+        assert!(!dispatch(cx, "toggle-settings", "p"));
+        assert!(!dispatch(cx, "pyro-vj", "shift-p"));
+        assert!(
+            dispatch(cx, "pyro-vj", "p"),
+            "P ignoré sur le bouton Pyro-VJ"
+        );
+    }
+
+    #[gpui::test]
+    fn denied_mic_is_visible_with_settings_folded(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_keystrokes("tab enter shift-tab j");
+        focused(cx, window, "vj-mic");
+        window
+            .update(&mut context, |shell, window, cx| {
+                let ticket = shell.show_controls.start_simulated_source();
+                shell.complete_vj(ticket, Err("Accès au micro refusé.".into()), window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let bounds = context
+            .debug_bounds("settings-message")
+            .expect("refus du micro invisible");
+        assert!(bounds.size.height > px(0.) && bounds.bottom() <= px(330.));
+    }
+
+    #[gpui::test]
+    fn non_wind_slider_keeps_the_pyro_vj_source_on_keyboard_edit(cx: &mut TestAppContext) {
+        let window = shell(cx, 650., 680.);
+        for (slider, id) in [
+            (Slider::Size, "slider-taille"),
+            (Slider::Smoke, "slider-fumee"),
+            (Slider::Color, "slider-couleur"),
+            (Slider::Liveliness, "slider-nervosite"),
+        ] {
+            let ticket = window
+                .update(cx, |shell, window, cx| {
+                    shell.settings_view.focus(id).focus(window, cx);
+                    shell.show_controls.start_simulated_source()
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), "right");
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.studio.position(slider), Some(1));
+                    assert!(
+                        shell.show_controls.keeps_simulated_source(ticket),
+                        "{id} a annulé la source"
+                    );
+                })
+                .unwrap();
+        }
+    }
+
+    #[gpui::test]
+    fn non_wind_slider_keeps_the_pyro_vj_source_during_pointer_preview(cx: &mut TestAppContext) {
+        let window = shell(cx, 680., 700.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        for slider in [Slider::Size, Slider::Smoke, Slider::Color] {
+            let (ticket, track) = window
+                .update(&mut context, |shell, window, _| {
+                    window.activate_window();
+                    (
+                        shell.show_controls.start_simulated_source(),
+                        shell.settings_view.bounds[slider as usize].get(),
+                    )
+                })
+                .unwrap();
+            let at = point(track.left() + track.size.width * 0.75, track.center().y);
+            context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+            window
+                .update(&mut context, |shell, _, _| {
+                    assert!(shell.settings_view.drag.is_some());
+                    assert_eq!(shell.studio.position(slider), Some(0));
+                    assert!(
+                        shell.show_controls.keeps_simulated_source(ticket),
+                        "{slider:?} a annulé la source"
+                    );
+                })
+                .unwrap();
+            context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        }
     }
 
     #[gpui::test]
@@ -1591,6 +1795,12 @@ mod gpui_tests {
             "Espace sans outil ne met pas en pause"
         );
         assert!(dispatch(cx, "p", true), "P commande la pause");
+        for key in ["-", "="] {
+            assert!(
+                !dispatch(cx, key, true),
+                "le volume laisse la scène traiter {key}"
+            );
+        }
         cx.simulate_keystrokes(window.into(), "2");
         assert!(dispatch(cx, "right", true), "la flèche vise dans la scène");
         assert!(dispatch(cx, "space", true), "Espace commande le tir");
@@ -1618,6 +1828,7 @@ mod gpui_tests {
             })
             .unwrap();
         cx.run_until_parked();
+        assert!(!dispatch(cx, "-", true), "le rayon garde son clavier");
         cx.simulate_keystrokes(window.into(), "space");
         window
             .update(cx, |shell, _, _| {
@@ -1639,6 +1850,60 @@ mod gpui_tests {
                 assert!(shell.focus.is_focused(window))
             })
             .unwrap();
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("volume-down").focus(window, cx);
+            })
+            .unwrap();
+        assert!(dispatch(cx, "-", true), "le volume a le focus");
+    }
+
+    #[gpui::test]
+    fn spectacle_hands_back_scene_input_before_applying_it(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_keystrokes("2 k p");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(
+                    shell.show_controls.test_spectacle,
+                    "P conserve le Spectacle"
+                );
+            })
+            .unwrap();
+        context.simulate_keystrokes("right");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(
+                    !shell.show_controls.test_spectacle,
+                    "la visée reprend la main"
+                );
+                assert_eq!(shell.scene_aim, [0.05, 0.]);
+            })
+            .unwrap();
+
+        context.simulate_keystrokes("k space");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(
+                    !shell.show_controls.test_spectacle,
+                    "le tir reprend la main"
+                );
+            })
+            .unwrap();
+
+        context.simulate_keystrokes("1 k");
+        let at = point(px(352.), px(320.));
+        context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(
+                    !shell.show_controls.test_spectacle,
+                    "l’orbite reprend la main"
+                );
+            })
+            .unwrap();
+        context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     }
 
     #[gpui::test]

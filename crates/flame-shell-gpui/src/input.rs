@@ -525,6 +525,7 @@ impl ManualTools {
     }
 
     pub fn step(&mut self, core: &mut Core, document: &SceneDocument) -> Result<(), String> {
+        core.active_grid().ok_or("Cœur détruit")?;
         if let Some(piece) = self.paddle_target {
             let settled = core.studio_paddle_at(piece.target, piece.angle);
             core.apply_commands(&[piece.move_to()])?;
@@ -544,8 +545,8 @@ impl ManualTools {
             };
             let trigger = self.press.is_some_and(|(tool, _)| tool == Tool::Carried);
             let pilot = selected == Tool::Carried && document.value()["carriedPilot"] != false;
-            brushes =
-                corridor.sample_tool(&core.get_camera_pose(), SIMULATION_DT, trigger, pilot)?;
+            let camera = core.studio_camera().ok_or("Caméra absente")?;
+            brushes = corridor.sample_tool(&camera.pose, SIMULATION_DT, trigger, pilot)?;
         }
         self.sample(core.studio_brush_room(), &mut brushes);
         if !brushes.is_empty() || self.last_upload {
@@ -759,7 +760,9 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{Aim, Camera, ManualTools, PaddleDrag, Tool, V3, ndc, normalize, pick_world, sub};
+    use super::{
+        Aim, Camera, ManualTools, PaddleDrag, StudioView, Tool, V3, ndc, normalize, pick_world, sub,
+    };
     use flame_core::{grid::Tier, render::CameraPose};
 
     fn screen(camera: &Camera, world: V3, size: [f64; 2]) -> [f64; 2] {
@@ -777,6 +780,53 @@ mod tests {
         assert!(
             sub(actual, expected).into_iter().all(|v| v.abs() < 1e-10),
             "{actual:?} != {expected:?}"
+        );
+    }
+
+    fn metal_scene(
+        preset: &str,
+    ) -> (
+        Option<std::net::TcpListener>,
+        flame_core::sim::Core,
+        flame_core::document::SceneDocument,
+    ) {
+        use flame_core::{context, recipe::DocumentRecipe, sim::Core};
+        let lock = context::campaign_lock().unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+        let document = crate::controls::default_document(preset, Tier::S, None).unwrap();
+        let plan = DocumentRecipe::prepare(&document).unwrap();
+        let mut core =
+            Core::with_native_grid(device, queue, crate::native::FORMAT, plan.recipe, plan.grid)
+                .unwrap();
+        core.resize(840, 560).unwrap();
+        (lock, core, document)
+    }
+
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn initialized_corridor_refuses_a_step_after_core_disposal() {
+        let (_lock, mut core, document) = metal_scene("couloir");
+        let mut value = document.value().clone();
+        value["selectedTool"] = serde_json::json!("porte");
+        let document = flame_core::document::parse(&value.to_string()).unwrap();
+        let mut tools = ManualTools::default();
+        tools.step(&mut core, &document).unwrap();
+        assert!(tools.corridor.is_some());
+        core.dispose();
+        assert!(tools.step(&mut core, &document).is_err());
+        assert!(core.studio_camera().is_none());
+        assert!(core.pick_world([0., 0.]).is_none());
+        assert!(
+            core.apply_commands(&[super::Command::Grid {
+                document: document.value().clone(),
+                profile: "fluid".into(),
+            }])
+            .is_err()
         );
     }
 

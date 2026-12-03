@@ -391,6 +391,7 @@ impl Core {
         document: &crate::document::SceneDocument,
         profile: &str,
     ) -> Result<(), String> {
+        self.active_grid().ok_or("Cœur détruit")?;
         if document.preset() != self.recipe_id() {
             return Err("La grille doit conserver la recette active".into());
         }
@@ -494,6 +495,7 @@ impl Core {
         self.volume.as_ref().map_or(0, |v| v.dispatches_per_step())
     }
 
+    /// Requires a live scene. Check `active_grid` when the lifecycle is uncertain.
     pub fn recipe_id(&self) -> &str {
         match &self.basic {
             Some(basic) => &basic.recipe.id,
@@ -623,6 +625,7 @@ impl Core {
         Ok(())
     }
 
+    /// Requires a live scene.
     pub fn settings(&self) -> serde_json::Value {
         match &self.basic {
             Some(basic) => {
@@ -911,6 +914,7 @@ impl Core {
         self.volume_mut()
     }
 
+    /// Requires a live scene.
     pub fn render_params(&self) -> &FlameRenderParams {
         match &self.basic {
             Some(basic) => &basic.params,
@@ -918,6 +922,7 @@ impl Core {
         }
     }
 
+    /// Requires a live scene. Native studio input uses the optional `StudioView::studio_camera`.
     pub fn get_camera_pose(&self) -> CameraPose {
         match &self.basic {
             Some(basic) => basic.camera.pose.clone(),
@@ -946,7 +951,7 @@ impl Core {
     pub fn pick_world(&self, ndc: [f64; 2]) -> Option<[f64; 3]> {
         match &self.basic {
             Some(basic) => basic.camera.pick_world(ndc, &basic.grid),
-            None => self.deref().pick_world(ndc),
+            None => self.volumetric()?.pick_world(ndc),
         }
     }
 
@@ -972,6 +977,7 @@ impl Core {
         Ok(())
     }
 
+    /// Requires a live scene with an output texture.
     pub fn copy_image(&self) -> wgpu::Buffer {
         match &self.basic {
             Some(basic) => crate::render::copy_output(&basic.output, &self.device, &self.queue),
@@ -1109,11 +1115,11 @@ impl crate::session::StudioView for Core {
     }
 
     fn studio_paddle_hit(&self, ray: [f64; 3]) -> Option<[f64; 3]> {
-        self.volumetric()?
-            .paddle
-            .as_ref()?
-            .pose
-            .ray_hit(self.studio_camera()?.pose.position, ray)
+        self.volumetric()?.paddle.as_ref()?.pose.ray_hit(
+            self.studio_camera()?.pose.position,
+            ray,
+            include_handle,
+        )
     }
 
     fn studio_paddle_pose(&self) -> Option<([f64; 3], f64)> {

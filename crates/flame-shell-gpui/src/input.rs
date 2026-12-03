@@ -278,6 +278,15 @@ pub(crate) struct Aim {
 }
 
 impl Aim {
+    pub(crate) fn scripted(point: V3, forward: V3, height: f64) -> Self {
+        Self {
+            point,
+            forward,
+            height,
+            radius: 1.,
+        }
+    }
+
     fn append(self, tool: Tool, gain: f64, room: usize, out: &mut Vec<Brush>) {
         if gain <= 0. || room == 0 {
             return;
@@ -431,6 +440,16 @@ pub(crate) struct ManualTools {
 }
 
 impl ManualTools {
+    pub(crate) fn jet_active(&self) -> bool {
+        self.press
+            .is_some_and(|(tool, _)| matches!(tool, Tool::Lance | Tool::Gas | Tool::Carried))
+    }
+
+    pub(crate) fn explosion_pending(&self) -> bool {
+        self.pending
+            .is_some_and(|shot| shot.tool == Tool::Explosion)
+    }
+
     pub fn press(&mut self, tool: Tool, aim: Aim) {
         self.press = Some((tool, aim));
         if tool.duration().is_some() {
@@ -564,6 +583,17 @@ impl ManualTools {
             }])?;
         }
         Ok(())
+    }
+
+    pub(crate) fn suspend(&mut self, core: &mut Core) -> Result<(), String> {
+        let press = self.press;
+        let paddle_target = self.paddle_target;
+        let corridor = self.corridor.take();
+        let result = self.reset(core);
+        self.press = press;
+        self.paddle_target = paddle_target;
+        self.corridor = corridor;
+        result
     }
 }
 

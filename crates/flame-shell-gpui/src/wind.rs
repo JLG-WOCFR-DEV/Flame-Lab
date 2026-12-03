@@ -111,7 +111,7 @@ impl Preset {
         ["Calme", "Brise", "Rafales", "Tempête"][self as usize]
     }
 
-    fn values(self, document: &SceneDocument) -> (f64, f64, [f64; 5]) {
+    pub(crate) fn values(self, document: &SceneDocument) -> (f64, f64, [f64; 5]) {
         let buoyancy = recipe::native(document.preset())
             .expect("recette validée")
             .flow["buoyancy"]

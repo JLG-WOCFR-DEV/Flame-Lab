@@ -698,3 +698,61 @@ impl Recipe {
         Ok(())
     }
 }
+
+/// Sample the shared gust model for the native studio's temporary wind levels.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct PlaybackGust(WindGust);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PlaybackGust {
+    pub fn new(
+        peak: [f64; 3],
+        [
+            frequency,
+            spread,
+            variation,
+            duration_variation,
+            gap_variation,
+        ]: [f64; 5],
+    ) -> Self {
+        Self(WindGust {
+            frequency,
+            peak,
+            spread,
+            variation,
+            duration_variation,
+            gap_variation,
+        })
+    }
+
+    pub fn at(&self, base: [f64; 3], seconds: f64) -> [f64; 3] {
+        self.0.at(base, seconds)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct PlaybackWind {
+    pub effective: [f64; 3],
+    gust: Option<WindGust>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Recipe {
+    pub(crate) fn override_studio_wind(
+        &mut self,
+        previous: &mut Option<PlaybackWind>,
+        wind: Option<[f64; 3]>,
+    ) {
+        if let Some(effective) = wind {
+            let override_state = previous.get_or_insert_with(|| PlaybackWind {
+                effective,
+                gust: self.native.as_mut().and_then(|native| native.gust.take()),
+            });
+            override_state.effective = effective;
+        } else if let Some(previous) = previous.take()
+            && let Some(native) = &mut self.native
+        {
+            native.gust = previous.gust;
+        }
+    }
+}

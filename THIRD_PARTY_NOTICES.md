@@ -116,3 +116,15 @@ copié sans modification sous `src/planar2d/`. Son panneau de réglages utilise
 **motion-utils 13.5.0** (MIT) et **tslib 2.8.1** (0BSD). Ces paquets ne sont
 chargés que par la page 2D. Leurs licences complètes sont livrées dans leurs
 paquets npm, et les versions sont verrouillées dans `package-lock.json`.
+
+## Audio du studio GPUI — C145c
+
+Le studio macOS utilise [CPAL 0.18.2](https://crates.io/crates/cpal/0.18.2)
+(Apache-2.0) pour les flux d’entrée et de sortie Core Audio. Il fournit callbacks
+et gestion de périphériques dans une seule dépendance audio. CPAL s’appuie sur
+[coreaudio-rs](https://crates.io/crates/coreaudio-rs/0.14.2) et
+[dasp_sample](https://crates.io/crates/dasp_sample/0.11.0) (MIT ou Apache-2.0).
+Les liaisons [objc2-audio-toolbox](https://crates.io/crates/objc2-audio-toolbox/0.3.2)
+et [objc2-core-audio-types](https://crates.io/crates/objc2-core-audio-types/0.3.2)
+(Zlib, Apache-2.0 ou MIT) permettent de lire les pistes locales avec les décodeurs
+du système. La synthèse du feu est originale et utilise des signaux du cœur CPU.

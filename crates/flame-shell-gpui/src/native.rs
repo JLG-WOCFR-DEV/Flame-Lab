@@ -4,8 +4,12 @@
 //! MTLDevice; wgpu owns its own queue. No image crosses the CPU: the core's
 //! composite pass writes straight into the drawable.
 //! This is deliberately not described as the unavailable gpui_wgpu callback.
-use crate::bench::{Bench, Clock, Trace};
 use crate::input::ManualTools;
+use crate::{
+    audio::Audio,
+    bench::{Bench, Clock, Trace},
+    spectacle,
+};
 use flame_core::session::{Command, Playback, Score, Session};
 use flame_core::{
     grid::Tier, recipe::DocumentRecipe, render::CameraPose, scene::CoreScene, sim::Core,
@@ -38,6 +42,8 @@ pub struct NativeViewport {
     // the surface, the surface before the layer and view it renders into.
     pub core: Core,
     pub tools: ManualTools,
+    pub audio: Audio,
+    pub playback: Option<(spectacle::Playback, ManualTools)>,
     festival: Option<Session>,
     surface: wgpu::Surface<'static>,
     view: Retained<NSView>,
@@ -273,6 +279,8 @@ impl NativeViewport {
             })?,
             core,
             tools: ManualTools::default(),
+            audio: Audio::default(),
+            playback: None,
             surface,
             view,
             layer,
@@ -334,10 +342,26 @@ impl NativeViewport {
         Ok(())
     }
     pub fn reset(&mut self) -> Result<(), String> {
+        self.stop_playback()?;
+        self.audio.set_paused(self.paused);
         self.tools.reset(&mut self.core)?;
         self.core.reset();
         self.festival = festival(self.core.recipe_id()).expect("partition Festival versionnée");
         self.clock = Clock::default();
+        Ok(())
+    }
+
+    pub fn start_playback(&mut self, playback: spectacle::Playback) -> Result<(), String> {
+        self.stop_playback()?;
+        self.tools.suspend(&mut self.core)?;
+        self.playback = Some((playback, ManualTools::default()));
+        Ok(())
+    }
+
+    pub fn stop_playback(&mut self) -> Result<(), String> {
+        if let Some((playback, mut tools)) = self.playback.take() {
+            playback.release(&mut self.core, &mut tools)?;
+        }
         Ok(())
     }
     /// Reuse the current device and surface, swap only after the new core is ready.
@@ -468,7 +492,6 @@ impl NativeViewport {
         let encode_start = Instant::now();
         let mut tool_error = None;
         for s in 0..steps {
-            let writes = sample.map(|index| self.trace.as_ref().unwrap().step_writes(index, s));
             if let Some(session) = &mut self.festival
                 && let Some(timed) = session.tick(self.core.simulation_step())
                 && let Err(error) = self.core.apply_commands(&[timed.command])
@@ -477,11 +500,14 @@ impl NativeViewport {
                 self.festival = None;
             }
             if !self.bench.enabled()
-                && let Err(error) = self.tools.step(&mut self.core, document)
+                && let Err(error) = self.step_studio(document)
             {
                 tool_error = Some(error);
+                let _ = self.stop_playback();
                 let _ = self.tools.reset(&mut self.core);
+                self.audio.stop_input();
             }
+            let writes = sample.map(|index| self.trace.as_ref().unwrap().step_writes(index, s));
             self.core.step_with_timestamps(writes);
         }
         let acquire_start = Instant::now();
@@ -534,6 +560,33 @@ impl NativeViewport {
             self.clock.dropped(),
         );
         tool_error
+    }
+
+    fn step_studio(
+        &mut self,
+        document: &flame_core::document::SceneDocument,
+    ) -> Result<(), String> {
+        if let Some((playback, tools)) = &mut self.playback
+            && !playback.step(&mut self.core, tools, self.audio.latest())?
+        {
+            self.stop_playback()?;
+        }
+        let tools = self
+            .playback
+            .as_mut()
+            .map_or(&mut self.tools, |(_, tools)| tools);
+        let jet = tools.jet_active();
+        let boom = tools.explosion_pending();
+        tools.step(&mut self.core, document)?;
+        if self.audio.enabled() {
+            let fire = self
+                .core
+                .simulation_step()
+                .is_multiple_of(6)
+                .then(|| self.core.studio_fire_activity());
+            self.audio.publish(fire, jet, boom);
+        }
+        Ok(())
     }
     fn end_trace_frame(&mut self, sample: Option<u32>) {
         if sample.is_some() {

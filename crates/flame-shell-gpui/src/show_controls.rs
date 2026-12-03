@@ -1,0 +1,422 @@
+use crate::{
+    Shell,
+    audio::{Track, authorize_mic},
+    controls::Action,
+    input::Piece,
+    spectacle::Playback,
+};
+use gpui::{prelude::*, *};
+
+pub(crate) const BUTTONS: [&str; 7] = [
+    "spectacle",
+    "pyro-vj",
+    "vj-mic",
+    "vj-file",
+    "fire-sound",
+    "volume-down",
+    "volume-up",
+];
+
+#[derive(Default, PartialEq, Eq)]
+enum Request {
+    #[default]
+    Idle,
+    Choose,
+    Starting(u64, &'static str),
+}
+
+#[derive(Default)]
+pub(crate) struct ShowControls {
+    request: Request,
+    generation: u64,
+}
+
+impl ShowControls {
+    fn start(&mut self, label: &'static str) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.request = Request::Starting(self.generation, label);
+        self.generation
+    }
+
+    fn accepts(&self, ticket: u64) -> bool {
+        matches!(self.request, Request::Starting(current, _) if current == ticket)
+    }
+
+    fn complete<T>(&mut self, ticket: u64, value: T) -> Option<T> {
+        if self.accepts(ticket) {
+            self.request = Request::Idle;
+            Some(value)
+        } else {
+            None
+        }
+    }
+}
+
+enum VjSource {
+    Track(Track, u32),
+    Microphone,
+}
+
+impl Shell {
+    pub(crate) fn stop_show(&mut self, keep_input: bool) {
+        self.show_controls.request = Request::Idle;
+        if let Some(viewport) = &mut self.viewport {
+            if let Err(error) = viewport.stop_playback() {
+                self.message = Some(error);
+            }
+            if !keep_input {
+                viewport.audio.stop_input();
+            }
+        }
+    }
+
+    pub(crate) fn resume_vj(&mut self) -> Result<(), String> {
+        let Some(viewport) = &mut self.viewport else {
+            return Ok(());
+        };
+        if !viewport.paused && viewport.audio.input_name().is_some() {
+            viewport.start_playback(Playback::vj(self.studio.document())?)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn show_active(&self) -> bool {
+        self.show_controls.request != Request::Idle
+            || self
+                .viewport
+                .as_ref()
+                .is_some_and(|view| view.playback.is_some() || view.audio.input_name().is_some())
+    }
+
+    pub(crate) fn show_available(&self) -> bool {
+        #[cfg(test)]
+        if self.test_commands.is_some() {
+            return true;
+        }
+        self.viewport.as_ref().is_some_and(|view| {
+            !view.bench.enabled() && view.lost.load(std::sync::atomic::Ordering::Relaxed) == 0
+        })
+    }
+
+    pub(crate) fn toggle_spectacle(&mut self) {
+        let document = self.studio.document();
+        if !self.show_available() || !Playback::supports_score(document) {
+            return;
+        }
+        let playing = self.viewport.as_ref().is_some_and(|view| {
+            view.playback
+                .as_ref()
+                .is_some_and(|(playback, _)| !playback.is_vj())
+        });
+        self.stop_show(false);
+        if !playing && let Some(view) = &mut self.viewport {
+            let paddle = Piece::equipped(self.studio.document(), self.studio.profile).is_some();
+            self.message = Playback::score(self.studio.document(), paddle)
+                .and_then(|playback| view.start_playback(playback))
+                .err();
+        }
+    }
+
+    pub(crate) fn toggle_vj(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.show_available() {
+            return;
+        }
+        let vj_busy = self.show_controls.request != Request::Idle
+            || self
+                .viewport
+                .as_ref()
+                .is_some_and(|view| view.audio.input_name().is_some());
+        self.message = None;
+        let focus = if vj_busy {
+            self.stop_show(false);
+            "pyro-vj"
+        } else {
+            self.show_controls.request = Request::Choose;
+            "vj-mic"
+        };
+        self.settings_view.focus(focus).focus(window, cx);
+        self.settings_view.reveal_focus(window);
+    }
+
+    pub(crate) fn escape_show(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.show_active() {
+            return false;
+        }
+        if self.show_controls.request == Request::Choose {
+            self.show_controls.request = Request::Idle;
+            self.settings_view.focus("pyro-vj").focus(window, cx);
+            self.settings_view.reveal_focus(window);
+        } else {
+            self.stop_show(false);
+        }
+        true
+    }
+
+    pub(crate) fn pick_vj(&mut self, mic: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.show_available() || self.show_controls.request != Request::Choose {
+            return;
+        }
+        self.stop_show(false);
+        self.settings_view.focus("pyro-vj").focus(window, cx);
+        self.settings_view.reveal_focus(window);
+        let ticket = self.show_controls.start(if mic {
+            "Connexion au micro…"
+        } else {
+            "Ouverture de la piste…"
+        });
+        if mic {
+            cx.spawn_in(window, async move |this, cx| {
+                let source = authorize_mic().await.map(|()| Some(VjSource::Microphone));
+                let _ = this.update_in(cx, |shell, _, cx| shell.complete_vj(ticket, source, cx));
+            })
+            .detach();
+        } else {
+            let picker = cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some("Choisir une piste audio".into()),
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let source = match picker.await {
+                    Ok(Ok(Some(paths))) if paths.len() == 1 => {
+                        let rate = this
+                            .update_in(cx, |shell, _, _| {
+                                if !shell.show_controls.accepts(ticket) {
+                                    return None;
+                                }
+                                shell.viewport.as_mut().map(|view| view.audio.output_rate())
+                            })
+                            .ok()
+                            .flatten();
+                        match rate {
+                            Some(Ok(rate)) => Track::open(paths.into_iter().next().unwrap(), rate)
+                                .await
+                                .map(|track| Some(VjSource::Track(track, rate))),
+                            Some(Err(error)) => Err(error),
+                            None => return,
+                        }
+                    }
+                    Ok(Ok(_)) => Ok(None),
+                    Ok(Err(error)) => Err(error.to_string()),
+                    Err(error) => Err(error.to_string()),
+                };
+                let _ = this.update_in(cx, |shell, _, cx| shell.complete_vj(ticket, source, cx));
+            })
+            .detach();
+        }
+    }
+
+    fn complete_vj(
+        &mut self,
+        ticket: u64,
+        source: Result<Option<VjSource>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(source) = self.show_controls.complete(ticket, source) else {
+            return;
+        };
+        let result = source.and_then(|source| {
+            let Some(view) = &mut self.viewport else {
+                return Ok(());
+            };
+            match source {
+                Some(VjSource::Track(track, rate)) => view.audio.attach_track(track, rate),
+                Some(VjSource::Microphone) => view.audio.attach_mic()?,
+                None => return Ok(()),
+            }
+            self.resume_vj()
+        });
+        if result.is_err() {
+            self.stop_show(false);
+        }
+        self.message = result.err();
+        self.input(cx);
+    }
+
+    pub(crate) fn set_sound(&mut self, volume: Option<i16>) {
+        if !self.show_available() {
+            return;
+        }
+        if let Some(view) = &mut self.viewport {
+            if let Some(delta) = volume {
+                view.audio.volume_by(delta);
+            } else {
+                self.message = view.audio.toggle().err();
+            }
+        }
+    }
+
+    pub(crate) fn show_panel(&self, cx: &Context<Self>) -> impl IntoElement {
+        let view = self.viewport.as_ref();
+        let available = self.show_available();
+        let choosing = self.show_controls.request == Request::Choose;
+        let input = view.and_then(|view| view.audio.input_name());
+        let starting = match self.show_controls.request {
+            Request::Starting(_, label) => Some(label),
+            _ => None,
+        };
+        let cue = view
+            .and_then(|view| view.playback.as_ref())
+            .and_then(|(playback, _)| playback.cue());
+        let paused = view.is_some_and(|view| view.paused);
+        let enabled = view.is_some_and(|view| view.audio.enabled());
+        let volume = view.map_or(30, |view| view.audio.volume());
+        let shortcuts = self.studio.document().value()["shortcutsEnabled"] != false;
+        let toggled = |set| if set { Toggled::True } else { Toggled::False };
+        let status = starting.or(input).or(cue).map(|name| {
+            if paused && starting.is_none() {
+                format!("En pause · {name}")
+            } else {
+                name.to_owned()
+            }
+        });
+        div()
+            .id("show-audio")
+            .role(Role::Group)
+            .aria_label("Spectacle et audio")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(
+                        self.setting_button(
+                            "spectacle",
+                            if cue.is_some() {
+                                "Arrêter le spectacle"
+                            } else {
+                                "Spectacle"
+                            },
+                            (available && Playback::supports_score(self.studio.document()))
+                                .then_some(Action::Spectacle),
+                            cx,
+                        )
+                        .aria_toggled(toggled(cue.is_some()))
+                        .when(shortcuts, |button| button.aria_keyshortcuts("K")),
+                    )
+                    .child(
+                        self.setting_button(
+                            "pyro-vj",
+                            if input.is_some() || starting.is_some() {
+                                "Arrêter Pyro-VJ"
+                            } else {
+                                "Pyro-VJ"
+                            },
+                            available.then_some(Action::PyroVj),
+                            cx,
+                        )
+                        .aria_expanded(choosing)
+                        .aria_toggled(toggled(input.is_some() || starting.is_some()))
+                        .when(shortcuts, |button| button.aria_keyshortcuts("J")),
+                    )
+                    .child(
+                        self.setting_button(
+                            "fire-sound",
+                            if enabled { "Son actif" } else { "Son coupé" },
+                            available.then_some(Action::Sound(None)),
+                            cx,
+                        )
+                        .aria_label(if enabled {
+                            "Couper le son du feu"
+                        } else {
+                            "Activer le son du feu"
+                        })
+                        .aria_toggled(toggled(enabled))
+                        .when(shortcuts, |button| button.aria_keyshortcuts("U")),
+                    )
+                    .child(
+                        self.setting_button(
+                            "volume-down",
+                            "−",
+                            available.then_some(Action::Sound(Some(-5))),
+                            cx,
+                        )
+                        .aria_label(format!("Baisser le volume du feu, {volume} %"))
+                        .when(shortcuts, |button| button.aria_keyshortcuts("-")),
+                    )
+                    .child(div().self_center().child(format!("{volume} %")))
+                    .child(
+                        self.setting_button(
+                            "volume-up",
+                            "+",
+                            available.then_some(Action::Sound(Some(5))),
+                            cx,
+                        )
+                        .aria_label(format!("Monter le volume du feu, {volume} %"))
+                        .when(shortcuts, |button| button.aria_keyshortcuts("=")),
+                    ),
+            )
+            .when(choosing, |panel| {
+                panel.child(
+                    div()
+                        .id("vj-sources")
+                        .flex()
+                        .gap_1()
+                        .role(Role::Group)
+                        .aria_label("Source audio de Pyro-VJ")
+                        .child(self.setting_button(
+                            "vj-mic",
+                            "Micro",
+                            Some(Action::PickVj(true)),
+                            cx,
+                        ))
+                        .child(self.setting_button(
+                            "vj-file",
+                            "Piste locale…",
+                            Some(Action::PickVj(false)),
+                            cx,
+                        )),
+                )
+            })
+            .when_some(status, |panel, message| {
+                panel.child(
+                    div()
+                        .id("show-status")
+                        .role(Role::Status)
+                        .text_color(rgb(0xffc077))
+                        .child(message),
+                )
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Request, ShowControls};
+    use std::{cell::Cell, rc::Rc};
+
+    struct LateSource(Rc<Cell<usize>>);
+
+    impl Drop for LateSource {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    #[test]
+    fn cancelled_source_cannot_replace_the_new_request() {
+        let mut controls = ShowControls::default();
+        let dropped = Rc::new(Cell::new(0));
+        let cancelled = controls.start("Micro");
+        controls.request = Request::Idle;
+        let current = controls.start("Piste");
+        assert!(
+            controls
+                .complete(cancelled, LateSource(dropped.clone()))
+                .is_none()
+        );
+        assert_eq!(dropped.get(), 1);
+        assert!(controls.accepts(current));
+        let active = controls
+            .complete(current, LateSource(dropped.clone()))
+            .unwrap();
+        assert_eq!(dropped.get(), 1);
+        assert!(!controls.accepts(current));
+        drop(active);
+        assert_eq!(dropped.get(), 2);
+    }
+}

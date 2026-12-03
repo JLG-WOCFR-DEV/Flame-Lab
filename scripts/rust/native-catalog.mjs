@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { CARRIED } from '../../src/core/tools.ts';
 import { PRESETS } from '../../src/core/presets.ts';
 import { STUDIO_SCENES } from '../../src/app/scenes/catalogue.ts';
 import { assembleDecor } from '../../src/app/scenes/decor.ts';
@@ -16,7 +17,6 @@ import { MAX_BRUSHES, withoutFuelProfile } from '../../src/core/sim/emitters.ts'
 import { meshSnapshot, sceneRecipe } from './scene-export.mjs';
 
 const unavailable = {
-  couloir: 'La vue subjective et la lance portée restent à porter.',
   arene: 'La session de jeu et les sorts restent à porter.',
 };
 const recipes = PRESETS.map(p => {
@@ -73,7 +73,12 @@ for (const scene of STUDIO_SCENES) {
   decors.push({ ...scene, props: props.filter((_, i) => meshes[i].visible), masks });
 }
 const file = new URL('../../crates/flame-core/assets/native-recipes.json', import.meta.url);
-const bytes = JSON.stringify({ recipes, decors }) + '\n';
+const corridor = PRESETS.find(p => p.id === 'couloir');
+const corridorData = {
+  scene: sceneRecipe(corridor),
+  session: { firstPerson: corridor.firstPerson, carried: CARRIED },
+};
+const bytes = JSON.stringify({ recipes, decors, corridor: corridorData }) + '\n';
 if (process.argv.includes('--check')) assert.equal(await readFile(file, 'utf8') === bytes, true, 'Catalogue natif TS périmé');
 else await writeFile(file, bytes);
 

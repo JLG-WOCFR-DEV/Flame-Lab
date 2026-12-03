@@ -24,6 +24,10 @@ impl CoreScene {
                 serde_json::from_str(include_str!("../../assets/native-cabin-scene.json"))
                     .map_err(|e| e.to_string())?,
             ),
+            "couloir" => Some(
+                serde_json::from_value(super::catalogue::catalogue().corridor.scene.clone())
+                    .map_err(|e| e.to_string())?,
+            ),
             "festival" => Some(
                 serde_json::from_str(include_str!("../../assets/native-festival-scene.json"))
                     .map_err(|e| e.to_string())?,

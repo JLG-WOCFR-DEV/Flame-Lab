@@ -6,6 +6,13 @@ use serde::Deserialize;
 pub(crate) struct Catalogue {
     pub recipes: Vec<RecipeEntry>,
     pub decors: Vec<StudioDecor>,
+    pub corridor: CorridorData,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CorridorData {
+    pub scene: serde_json::Value,
+    pub session: crate::session::CorridorSettings,
 }
 
 #[derive(Deserialize)]
@@ -13,6 +20,7 @@ pub struct RecipeEntry {
     pub id: String,
     pub label: String,
     pub unavailable: Option<String>,
+    pub(crate) expected: serde_json::Value,
 }
 
 #[derive(Deserialize)]

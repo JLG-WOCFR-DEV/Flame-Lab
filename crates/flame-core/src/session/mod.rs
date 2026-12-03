@@ -1,5 +1,266 @@
 //! Commands indexed by the caller's simulation clock. Playback owns no engine.
+// CPU mirror of the subjective camera and carried emission in tools.ts.
+mod corridor {
+    use super::Command;
+    use crate::{
+        cpu::brushes::distance,
+        grid::Grid,
+        recipe::{Brush, Kind, Shape, Solid},
+        render::camera::{CameraPose, V3, cross, dot, normalize, sub},
+    };
+    use serde::Deserialize;
+
+    #[derive(Clone, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(crate) struct Settings {
+        first_person: Walking,
+        carried: Carried,
+    }
+
+    #[derive(Clone, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Walking {
+        radius: f64,
+        walk_speed: f64,
+    }
+
+    #[derive(Clone, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Carried {
+        nozzle: V3,
+        convergence: f64,
+        jet_length: f64,
+        jet_radius: f64,
+        jet_softness: f64,
+        speed: f64,
+        velocity_response: f64,
+        fuel_rate: f64,
+        flicker: f64,
+        ramp: f64,
+        release: f64,
+        tank_seconds: f64,
+        refill_seconds: f64,
+        resume: f64,
+        pilot_radius: f64,
+        pilot_softness: f64,
+        pilot_heat: f64,
+        max_sweep: f64,
+        light_reach: f64,
+        light_margin: f64,
+        clearance: f64,
+    }
+
+    pub struct CorridorSession {
+        settings: Settings,
+        solids: Vec<Solid>,
+        grid: Grid,
+        eye: V3,
+        fov: f64,
+        tank: f64,
+        level: f64,
+        dry: bool,
+        previous: Option<V3>,
+        pub light_position: V3,
+    }
+
+    fn offset(point: V3, direction: V3, length: f64) -> V3 {
+        std::array::from_fn(|i| point[i] + direction[i] * length)
+    }
+
+    impl CorridorSession {
+        pub fn new(grid: Grid) -> Result<Self, String> {
+            let recipe = crate::recipe::native("couloir")?;
+            let camera: CameraPose =
+                serde_json::from_value(recipe.camera).map_err(|error| error.to_string())?;
+            let settings = crate::scene::catalogue::catalogue()
+                .corridor
+                .session
+                .clone();
+            Ok(Self {
+                settings,
+                solids: recipe.solids,
+                grid,
+                eye: camera.position,
+                fov: camera.fov,
+                tank: 1.,
+                level: 0.,
+                dry: false,
+                previous: None,
+                light_position: camera.position,
+            })
+        }
+
+        fn clearance(&self, point: V3) -> f64 {
+            let low = self.grid.origin();
+            let bounds = (0..3)
+                .map(|i| {
+                    let from_low = point[i] - low[i];
+                    from_low.min(self.grid.world_size[i] - from_low)
+                })
+                .fold(f64::INFINITY, f64::min);
+            self.solids.iter().fold(bounds, |clearance, solid| {
+                clearance.min(distance(solid.shape, solid.a, solid.b, solid.radius, point))
+            })
+        }
+
+        fn eye_clearance(&self, eye: V3) -> f64 {
+            [0., 0.55, 1.1]
+                .into_iter()
+                .map(|drop| {
+                    self.clearance([
+                        eye[0],
+                        (eye[1] - drop).max(self.settings.first_person.radius),
+                        eye[2],
+                    ])
+                })
+                .fold(f64::INFINITY, f64::min)
+        }
+
+        fn try_move(&mut self, dx: f64, dz: f64) -> bool {
+            let next = [self.eye[0] + dx, self.eye[1], self.eye[2] + dz];
+            let clearance = self.eye_clearance(next);
+            if clearance < self.settings.first_person.radius
+                && clearance <= self.eye_clearance(self.eye)
+            {
+                return false;
+            }
+            self.eye = next;
+            true
+        }
+
+        /// The caller supplies absolute view angles and a world-space walking direction.
+        pub fn tick(
+            &mut self,
+            dt: f64,
+            yaw: f64,
+            pitch: f64,
+            walk: [f64; 2],
+            trigger: bool,
+            pilot_on: bool,
+        ) -> Result<[Command; 2], String> {
+            if dt <= 0.
+                || [dt, yaw, pitch, walk[0], walk[1]]
+                    .iter()
+                    .any(|v| !v.is_finite())
+            {
+                return Err("Entrée de vue subjective invalide".into());
+            }
+            let [dx, dz] = walk.map(|axis| axis * (dt * self.settings.first_person.walk_speed));
+            let steps = (dx.hypot(dz) / (self.settings.first_person.radius / 4.))
+                .ceil()
+                .min(64.) as u32;
+            for _ in 0..steps {
+                let (dx, dz) = (dx / f64::from(steps), dz / f64::from(steps));
+                if !self.try_move(dx, dz) && !self.try_move(dx, 0.) {
+                    self.try_move(0., dz);
+                }
+            }
+
+            let (sy, cy) = yaw.sin_cos();
+            let (sp, cp) = pitch.sin_cos();
+            let forward = [cp * cy, sp, cp * sy];
+            let right = [-sy, 0., cy];
+            let up = cross(right, forward);
+            let p = &self.settings.carried;
+            let [r, u, f] = p.nozzle;
+            let nozzle =
+                std::array::from_fn(|i| self.eye[i] + r * right[i] + u * up[i] + f * forward[i]);
+            let aim = normalize(sub(offset(self.eye, forward, p.convergence), nozzle));
+            let blocked = self.clearance(nozzle) < p.clearance;
+            let target = f64::from(trigger && !self.dry && !blocked);
+            let rising = target > self.level;
+            let duration = if rising { p.ramp } else { p.release };
+            let moving_time = dt.min((target - self.level).abs() * duration);
+            let end = if rising {
+                (self.level + dt / duration).min(1.)
+            } else {
+                (self.level - dt / duration).max(target)
+            };
+            let gain = if blocked {
+                0.
+            } else {
+                ((self.level + end) * 0.5 * moving_time + target * (dt - moving_time)) / dt
+            };
+            self.level = if blocked { 0. } else { end };
+            if gain > 0. {
+                self.tank = (self.tank - gain * dt / p.tank_seconds).max(0.);
+                self.dry |= self.tank == 0.;
+            } else if !trigger {
+                self.tank = (self.tank + dt / p.refill_seconds).min(1.);
+                self.dry &= self.tank < p.resume;
+            }
+
+            let mut brushes = Vec::new();
+            if pilot_on && !blocked {
+                brushes.push(Brush {
+                    id: "porte-veilleuse".into(),
+                    kind: Kind::Heat,
+                    shape: Shape::Sphere,
+                    enabled: true,
+                    a: nozzle,
+                    b: [0.; 3],
+                    radius: p.pilot_radius,
+                    softness: p.pilot_softness,
+                    direction: [0., 1., 0.],
+                    speed: 0.,
+                    velocity_response: 0.,
+                    fuel_rate: 0.,
+                    heat: p.pilot_heat,
+                    strength: 0.,
+                    flicker: 0.,
+                });
+            }
+            if gain > 0. {
+                let previous = self.previous.filter(|&point| {
+                    let delta = sub(point, nozzle);
+                    dot(delta, delta).sqrt() <= p.max_sweep
+                });
+                brushes.push(Brush {
+                    id: "porte-jet".into(),
+                    kind: Kind::Fuel,
+                    shape: Shape::Capsule,
+                    enabled: true,
+                    a: previous.unwrap_or(nozzle),
+                    b: offset(nozzle, aim, p.jet_length),
+                    radius: p.jet_radius,
+                    softness: p.jet_softness,
+                    direction: aim,
+                    speed: p.speed,
+                    velocity_response: p.velocity_response * gain,
+                    fuel_rate: p.fuel_rate * gain,
+                    heat: 0.,
+                    strength: 0.,
+                    flicker: p.flicker,
+                });
+            }
+            let mut reach = p.light_reach;
+            let mut sample = 0.1;
+            while sample <= p.light_reach + 1e-9 {
+                if self.clearance(offset(nozzle, aim, sample)) < p.light_margin {
+                    reach = (sample - p.light_margin).max(0.);
+                    break;
+                }
+                sample += 0.1;
+            }
+            self.light_position = offset(nozzle, aim, reach);
+            self.previous = Some(nozzle);
+
+            Ok([
+                Command::Camera {
+                    pose: CameraPose {
+                        position: self.eye,
+                        target: offset(self.eye, forward, 1.),
+                        fov: self.fov,
+                    },
+                },
+                Command::Brushes { brushes },
+            ])
+        }
+    }
+}
+pub(crate) use corridor::Settings as CorridorSettings;
 mod score;
+pub use corridor::CorridorSession;
 
 pub use score::Score;
 

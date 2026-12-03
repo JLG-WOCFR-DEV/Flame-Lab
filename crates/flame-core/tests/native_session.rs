@@ -123,8 +123,13 @@ fn festival_metal() {
         bytes
     };
     let initial = live();
-    let root =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C144/stepb");
+    let root = std::env::var_os("FLAME_C144B_OUTPUT").map_or_else(
+        || {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../artifacts/refonte/C144/stepb")
+        },
+        std::path::PathBuf::from,
+    );
     std::fs::create_dir_all(&root).unwrap();
 
     for mode in ["native", "permute", "cancel"] {
@@ -210,7 +215,7 @@ fn festival_metal() {
         }
         if mode == "cancel" {
             let unavailable = Command::Recipe {
-                id: "couloir".into(),
+                id: "arene".into(),
                 tier: Tier::S,
             };
             assert!(
@@ -242,5 +247,210 @@ fn festival_metal() {
         drop(core);
         assert_eq!(live(), initial, "{mode}");
         println!("{mode} : ressources revenues à {initial:?}");
+    }
+}
+
+fn corridor_commands(
+    session: &mut flame_core::session::CorridorSession,
+    frame: u64,
+) -> [flame_core::session::Command; 2] {
+    let dt = 1. / 60.;
+    let yaw = frame.min(29) as f64 * dt * 0.3;
+    let walk = if frame < 30 {
+        [yaw.cos(), yaw.sin()]
+    } else {
+        [0.; 2]
+    };
+    session
+        .tick(
+            dt,
+            yaw,
+            (-0.05_f64).atan(),
+            walk,
+            (15..60).contains(&frame),
+            frame < 80,
+        )
+        .unwrap()
+}
+
+#[test]
+#[ignore = "trace TS produite par scripts/rust/corridor-export.mjs"]
+fn corridor_typescript_mirror() {
+    use flame_core::{
+        grid::Tier,
+        recipe,
+        session::{CorridorSession, TimedCommand},
+    };
+    let source = std::env::var("FLAME_C144D2_TRACE").expect("trace TS requise");
+    let witness: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
+    let recipe = recipe::native("couloir").unwrap();
+    let grid = recipe.grid(Tier::M);
+    let native = serde_json::to_value(recipe).unwrap();
+    for field in [
+        "id",
+        "worldHeight",
+        "aspect",
+        "boundary",
+        "camera",
+        "brushes",
+        "solids",
+    ] {
+        compare(&native[field], &witness["preset"][field], field);
+    }
+    let catalogue: Value =
+        serde_json::from_str(include_str!("../assets/native-recipes.json")).unwrap();
+    let settings = &catalogue["corridor"]["session"];
+    assert_eq!(
+        catalogue["corridor"]["scene"]["props"]
+            .as_array()
+            .unwrap()
+            .len(),
+        witness["preset"]["props"].as_array().unwrap().len()
+    );
+    compare(&settings["carried"], &witness["carried"], "carried");
+    compare(
+        &settings["firstPerson"],
+        &witness["preset"]["firstPerson"],
+        "firstPerson",
+    );
+
+    let mut session = CorridorSession::new(grid).unwrap();
+    let trace = witness["trace"].as_array().unwrap();
+    assert_eq!(trace.len(), 180);
+    for frame in 0..90 {
+        for (index, command) in corridor_commands(&mut session, frame)
+            .into_iter()
+            .enumerate()
+        {
+            let index = 2 * frame as usize + index;
+            let native = serde_json::to_value(TimedCommand { frame, command }).unwrap();
+            compare(&native, &trace[index], &format!("trace[{index}]"));
+        }
+    }
+    println!("180 commandes comparées");
+}
+
+#[test]
+#[ignore = "Metal sous verrou TCP 47391"]
+fn corridor_metal() {
+    use flame_core::{
+        context,
+        grid::Tier,
+        recipe,
+        scene::CoreScene,
+        session::{Command, CorridorSession},
+        sim::Core,
+    };
+    let _lock = loop {
+        match context::campaign_lock() {
+            Ok(lock) => break lock,
+            Err(error) if error.contains("Address already in use") => {
+                std::thread::sleep(std::time::Duration::from_secs(5))
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+    let live = || {
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let hub = instance.generate_report().unwrap().hub;
+        [
+            hub.buffers,
+            hub.textures,
+            hub.texture_views,
+            hub.bind_groups,
+            hub.render_pipelines,
+            hub.compute_pipelines,
+            hub.query_sets,
+        ]
+        .map(|report| report.num_kept_from_user)
+    };
+    let map = |buffer: &wgpu::Buffer| {
+        let (send, receive) = std::sync::mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+            send.send(result).unwrap()
+        });
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        receive.recv().unwrap().unwrap();
+        let bytes = buffer.get_mapped_range(..).unwrap().to_vec();
+        buffer.unmap();
+        bytes
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../artifacts/refonte/C144/stepd2");
+    let modes = if std::env::var_os("FLAME_C144D2_INJECT").is_some() {
+        vec!["inject"]
+    } else {
+        vec!["native", "camera-shift"]
+    };
+    assert_eq!(live(), [0; 7]);
+    for mode in modes {
+        let recipe = recipe::native("couloir").unwrap();
+        let grid = recipe.grid(Tier::M);
+        let mut session = CorridorSession::new(grid.clone()).unwrap();
+        let mut core = Core::with_native_grid(
+            device.clone(),
+            queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            recipe,
+            grid,
+        )
+        .unwrap();
+        core.volumetric_mut().unwrap().scene =
+            Some(CoreScene::new(&device, &queue, "couloir", [1280, 900]).unwrap());
+        core.bind_scene().unwrap();
+        core.resize(1280, 900).unwrap();
+        core.set_render_params(&serde_json::json!({"raySteps": 96, "renderScale": 0.5}))
+            .unwrap();
+        for step in 0..=90 {
+            if step > 0 {
+                let mut commands = corridor_commands(&mut session, step - 1);
+                if mode == "camera-shift" {
+                    let Command::Camera { pose } = &mut commands[0] else {
+                        unreachable!()
+                    };
+                    pose.target[2] += 0.9;
+                }
+                core.apply_commands(&commands).unwrap();
+                core.step();
+            }
+            let sample = step % 30 == 0;
+            if mode == "inject" && sample {
+                for (field, name) in [(&core.scalars, "scalars"), (&core.velocity, "velocity")] {
+                    field.upload(
+                        &queue,
+                        &std::fs::read(root.join(format!("tsl-{step}-{name}.bin"))).unwrap(),
+                        8,
+                    );
+                }
+            }
+            core.frame(None, false, false, None);
+            if sample {
+                let image = map(&core.copy_image());
+                assert!(
+                    image
+                        .chunks_exact(4)
+                        .any(|p| p[..3].iter().any(|&v| v != 0))
+                );
+                std::fs::write(root.join(format!("{mode}-{step}.rgba")), image).unwrap();
+                for field in [&core.scalars, &core.velocity] {
+                    let copy = field.copy_to_buffer(&device, &queue, 8);
+                    assert!(
+                        copy.unpad(&map(&copy.buffer))
+                            .chunks_exact(2)
+                            .all(|p| half::f16::from_le_bytes([p[0], p[1]]).is_finite())
+                    );
+                }
+                println!("{mode} pas {step}, image non nulle et champs finis");
+            }
+        }
+        assert_eq!(core.step_count, 90);
+        core.dispose();
+        assert_eq!(live(), [0; 7]);
     }
 }

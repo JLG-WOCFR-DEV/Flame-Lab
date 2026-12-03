@@ -201,6 +201,16 @@ pub fn native(id: &str) -> Result<Recipe, String> {
     {
         return Err(format!("Recette {id} non disponible en natif. {reason}"));
     }
+    if id == "couloir" {
+        let entry = native_catalogue()
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or("Couloir absent du catalogue")?;
+        let recipe: Recipe =
+            serde_json::from_value(entry.expected.clone()).map_err(|error| error.to_string())?;
+        recipe.validate()?;
+        return Ok(recipe);
+    }
     let native_export = match id {
         "cabane" => Some(include_str!("../assets/native-cabin.json")),
         "festival" => Some(include_str!("../assets/native-festival.json")),

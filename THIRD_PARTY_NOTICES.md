@@ -124,14 +124,19 @@ Le studio macOS utilise [CPAL 0.18.2](https://crates.io/crates/cpal/0.18.2)
 et gestion de périphériques dans une seule dépendance audio. CPAL s’appuie sur
 [coreaudio-rs](https://crates.io/crates/coreaudio-rs/0.14.2) et
 [dasp_sample](https://crates.io/crates/dasp_sample/0.11.0) (MIT ou Apache-2.0).
-Les liaisons de la famille objc2 **0.3.2** sont sous licence Zlib, Apache-2.0
-ou MIT. `objc2-audio-toolbox` et `objc2-core-audio-types` donnent accès aux
-décodeurs système pour les pistes locales. `objc2-avf-audio` et
-`objc2-core-audio` complètent la résolution audio de CPAL sur macOS.
-La synthèse du feu est originale et utilise des signaux du cœur CPU.
+Les liaisons `objc2-audio-toolbox`, `objc2-core-audio`,
+`objc2-core-audio-types` et `objc2-core-foundation` **0.3.2**, ainsi que
+`dispatch2` **0.3.1**, sont sous licence Zlib, Apache-2.0 ou MIT.
+AudioToolbox donne accès aux décodeurs système pour les pistes locales.
+La résolution macOS réutilise aussi `objc2` **0.6.5**, `objc2-encode` **4.1.0**,
+`objc2-foundation` **0.3.2** et `block2` **0.6.2** (MIT),
+`bitflags` **2.13.2** et `libc` **0.2.191** (MIT ou Apache-2.0), ainsi que
+`mach2` **0.6.0** (BSD-2-Clause, MIT ou Apache-2.0). La synthèse du feu est
+originale et utilise des signaux du cœur CPU.
 
 Le verrou Cargo résout aussi les dépendances des autres plateformes de CPAL.
-Pour Linux, il ajoute `alsa` **0.11.0** (MIT ou Apache-2.0) et `alsa-sys`
+Il ajoute `objc2-avf-audio` **0.3.2** (Zlib, Apache-2.0 ou MIT) pour iOS,
+tvOS et visionOS, ainsi que `alsa` **0.11.0** (MIT ou Apache-2.0) et `alsa-sys`
 **0.4.0** (MIT). Pour Android, il ajoute `combine` **4.6.9** (MIT),
 `jni` et `jni-macros` **0.22.4**, `ndk` **0.9.0**, `ndk-context`
 **0.1.1**, `simd_cesu8` **1.2.0** et `simdutf8` **0.1.5** (MIT ou

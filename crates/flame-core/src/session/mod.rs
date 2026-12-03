@@ -16,6 +16,9 @@ pub enum Command {
     ShowBrushes {
         brushes: Vec<recipe::Brush>,
     },
+    Camera {
+        pose: crate::render::CameraPose,
+    },
     Water {
         point: Option<[f64; 3]>,
     },
@@ -135,6 +138,7 @@ impl Core {
             match command {
                 Command::Brushes { brushes } => self.set_tool_brushes(brushes)?,
                 Command::ShowBrushes { brushes } => self.set_show_brushes(brushes)?,
+                Command::Camera { pose } => self.set_camera_pose(pose.clone())?,
                 Command::Water { point } => self.water_at(*point)?,
                 Command::Bellows { point, forward } => self.blow_at(*point, *forward)?,
                 Command::Simulation { patch } => self.set_simulation_params(patch)?,

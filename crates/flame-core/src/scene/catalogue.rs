@@ -114,7 +114,7 @@ impl StudioDecor {
             end = stop;
         }
         let mut core = Core::with_native_grid(device, queue, format, recipe, grid)?;
-        core.set_obstacle_mask(&mask)?;
+        core.volumetric_mut()?.set_catalogue_obstacle_mask(&mask)?;
         // Keep the recipe's props and replace only the studio floor.
         let mut props = super::reference()
             .recipes

@@ -79,6 +79,8 @@ pub struct VolumetricCore {
     #[cfg(not(target_arch = "wasm32"))]
     external_mask: Vec<u8>,
     #[cfg(not(target_arch = "wasm32"))]
+    catalogue_mask: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     coals: Option<crate::coals::CoalBed>,
     #[cfg(not(target_arch = "wasm32"))]
     watering: Option<crate::water::Watering>,
@@ -267,6 +269,8 @@ impl VolumetricCore {
             paddle: None,
             #[cfg(not(target_arch = "wasm32"))]
             external_mask: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            catalogue_mask: false,
             submit_mode: SubmitMode::Base,
         })
     }
@@ -558,11 +562,20 @@ impl VolumetricCore {
         if !mask.is_empty() && mask.len() != self.grid.cell_count {
             return Err("Taille du masque obstacle invalide".into());
         }
+        self.upload_obstacles(mask)?;
         #[cfg(not(target_arch = "wasm32"))]
-        if self.recipe_id() == "brasier" {
+        {
             self.external_mask = mask.to_vec();
+            self.catalogue_mask = false;
         }
-        self.upload_obstacles(mask)
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn set_catalogue_obstacle_mask(&mut self, mask: &[u8]) -> Result<(), String> {
+        self.set_obstacle_mask(mask)?;
+        self.catalogue_mask = true;
+        Ok(())
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn refresh_paddle_mask(&mut self) -> Result<(), String> {

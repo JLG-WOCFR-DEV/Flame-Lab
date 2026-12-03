@@ -650,6 +650,45 @@ fn studio_document_profile_priority_matches_typescript() {
 
 #[test]
 #[ignore = "Metal sous verrou TCP 47391"]
+fn bois_grid_refuses_an_active_external_mask() {
+    use flame_core::{context, grid::Tier, recipe, session::Command, sim::Core};
+    use serde_json::json;
+
+    let _lock = context::campaign_lock().unwrap();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+    let recipe = recipe::native("bois").unwrap();
+    let document = json!({
+        "version": 1, "preset": "bois", "tier": "M", "camera": recipe.camera,
+        "combustion": {}, "flow": {}, "render": {}
+    });
+    let grid = recipe.grid(Tier::S);
+    let mut core =
+        Core::with_native_grid(device, queue, wgpu::TextureFormat::Rgba8Unorm, recipe, grid)
+            .unwrap();
+    let grid_change = Command::Grid {
+        document,
+        profile: "balanced".into(),
+    };
+    let mut mask = vec![0; core.active_grid().unwrap().cell_count];
+    mask[0] = 255;
+    core.set_obstacle_mask(&mask).unwrap();
+    let error = core
+        .apply_commands(std::slice::from_ref(&grid_change))
+        .unwrap_err();
+    assert!(error.contains("masque actif"), "{error}");
+    assert_eq!(core.active_grid().unwrap().tier, Tier::S);
+    core.set_obstacle_mask(&[]).unwrap();
+    core.apply_commands(&[grid_change]).unwrap();
+    assert_eq!(core.active_grid().unwrap().tier, Tier::M);
+}
+
+#[test]
+#[ignore = "Metal sous verrou TCP 47391"]
 fn studio_settings_commands() {
     use flame_core::{grid::Tier, recipe, scene::studio_decors, session::Command, sim::Core};
     use serde_json::json;

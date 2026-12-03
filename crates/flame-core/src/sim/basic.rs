@@ -59,12 +59,11 @@ impl Deref for Core {
 }
 
 impl VolumetricCore {
-    fn check_studio_grid_change(&self) -> Result<(), String> {
-        // Match reconfigure_profile_grid's refusal before replacing an
-        // authored scene with a different validated grid.
+    fn check_studio_grid_change(&self, rebuilds_catalogue_mask: bool) -> Result<(), String> {
+        let can_rebuild_mask = rebuilds_catalogue_mask && self.catalogue_mask;
         if self.paddle.is_some()
             || self.watering.is_some()
-            || self.external_mask.iter().any(|&v| v != 0)
+            || (!can_rebuild_mask && self.external_mask.iter().any(|&v| v != 0))
         {
             return Err(
                 "Changement de grille indisponible avec palette, eau ou masque actif".into(),
@@ -197,7 +196,7 @@ impl Core {
             return Err("Profil Basique indisponible avec le masque du décor actif".into());
         }
         if !recommended_grid || volume.paddle.is_some() {
-            volume.check_studio_grid_change()?;
+            volume.check_studio_grid_change(false)?;
         }
         let (params, look) = if recommended_grid {
             (
@@ -371,7 +370,7 @@ impl Core {
             return Err("La grille doit conserver la recette active".into());
         }
         if let Some(volume) = self.volumetric() {
-            volume.check_studio_grid_change()?;
+            volume.check_studio_grid_change(self.studio_decor.is_some())?;
         } else if self.basic.as_ref().is_some_and(|basic| basic.can.held) {
             return Err("Changement de grille indisponible avec eau active".into());
         }

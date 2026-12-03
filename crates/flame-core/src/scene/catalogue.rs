@@ -75,11 +75,34 @@ impl StudioDecor {
     ) -> Result<Core, String> {
         let recipe = recipe::native(&self.preset)?;
         let grid = recipe.grid(tier);
+        let plan = recipe::DocumentRecipe {
+            recipe,
+            grid,
+            retained: Vec::new(),
+        };
+        let mut core = self.open_prepared(device, queue, format, plan)?;
+        core.set_camera_pose(self.camera.clone())?;
+        Ok(core)
+    }
+
+    pub(crate) fn open_prepared(
+        &self,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        plan: recipe::DocumentRecipe,
+    ) -> Result<Core, String> {
+        let recipe::DocumentRecipe { recipe, grid, .. } = plan;
+        if recipe.id != self.preset
+            || grid.cell_size != recipe::native(&self.preset)?.grid(grid.tier).cell_size
+        {
+            return Err("Le décor requiert sa recette et ses dimensions d’origine".into());
+        }
         super::validate_props(&self.props)?;
         let layout = self
             .masks
             .iter()
-            .find(|m| m.tier == tier && m.dims == grid.dims)
+            .find(|m| m.tier == grid.tier && m.dims == grid.dims)
             .ok_or("Masque du décor absent pour cette grille")?;
         let mut mask = vec![0; grid.cell_count];
         let mut end = 0;
@@ -91,7 +114,6 @@ impl StudioDecor {
             end = stop;
         }
         let mut core = Core::with_native_grid(device, queue, format, recipe, grid)?;
-        core.set_camera_pose(self.camera.clone())?;
         core.set_obstacle_mask(&mask)?;
         // Keep the recipe's props and replace only the studio floor.
         let mut props = super::reference()

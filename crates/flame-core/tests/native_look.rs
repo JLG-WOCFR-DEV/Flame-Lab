@@ -1155,6 +1155,7 @@ fn basique_api_publique() {
     call!(water_at(None)).unwrap();
     call!(blow_at(None, [0., 0., -1.])).unwrap();
     assert!(call!(bed_steam()).is_empty());
+    assert!(call!(active_grid()).is_some());
     assert_eq!(call!(render_params()).exposure, 0.2);
     let pose = call!(get_camera_pose());
     call!(set_camera_pose(pose)).unwrap();

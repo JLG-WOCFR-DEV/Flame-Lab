@@ -325,6 +325,27 @@ pub enum Command {
         id: String,
         tier: Tier,
     },
+    /// A recipe slot may carry the full authored scene rather than defaults.
+    #[cfg(not(target_arch = "wasm32"))]
+    RecipeDocument {
+        document: Value,
+        profile: String,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Profile {
+        id: String,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Grid {
+        document: Value,
+        profile: String,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Decor {
+        id: String,
+        document: Value,
+        profile: String,
+    },
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -419,6 +440,13 @@ impl Session {
     }
 }
 
+fn studio_decor(id: &str) -> Result<&'static crate::scene::StudioDecor, String> {
+    crate::scene::studio_decors()
+        .iter()
+        .find(|decor| decor.id == id)
+        .ok_or_else(|| format!("Décor inconnu : {id}"))
+}
+
 impl Core {
     /// Apply commands in order, returning the first error. Earlier commands
     /// in the batch have already taken effect.
@@ -438,6 +466,29 @@ impl Core {
                 Command::Recipe { id, tier } => {
                     recipe::native(id)?;
                     self.reconfigure(id, *tier)?;
+                }
+                Command::Profile { id } => {
+                    let _ = self.set_render_profile_with_grid(id, false)?;
+                }
+                Command::RecipeDocument { document, profile } => {
+                    let document = crate::document::parse(&document.to_string())
+                        .map_err(|error| error.to_string())?;
+                    self.apply_document(&document, None, profile)?;
+                }
+                Command::Grid { document, profile } => {
+                    let document = crate::document::parse(&document.to_string())
+                        .map_err(|error| error.to_string())?;
+                    self.apply_document_grid(&document, profile)?;
+                }
+                Command::Decor {
+                    id,
+                    document,
+                    profile,
+                } => {
+                    let decor = studio_decor(id)?;
+                    let document = crate::document::parse(&document.to_string())
+                        .map_err(|error| error.to_string())?;
+                    self.apply_document(&document, Some(decor), profile)?;
                 }
             }
         }

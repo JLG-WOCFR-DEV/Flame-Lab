@@ -535,3 +535,147 @@ fn corridor_metal() {
         assert_eq!(live(), [0; 7]);
     }
 }
+
+#[test]
+#[ignore = "Metal sous verrou TCP 47391"]
+fn studio_settings_commands() {
+    use flame_core::{grid::Tier, recipe, scene::studio_decors, session::Command, sim::Core};
+    use serde_json::json;
+
+    let _lock = flame_core::context::campaign_lock().unwrap();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) =
+        pollster::block_on(flame_core::context::request_device(&adapter)).unwrap();
+    let reference = recipe::native("bois").unwrap();
+    let mut core = Core::with_native_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        reference.clone(),
+        reference.grid(Tier::S),
+    )
+    .unwrap();
+    core.resize(128, 96).unwrap();
+    let document = json!({
+        "version": 1, "preset": "bois", "tier": "S", "camera": reference.camera,
+        "combustion": {"heatRelease": 1.15}, "flow": {"wind":[0.25, 0, 0]},
+        "render": {"kelvinBase": 1300}, "domainSteps": [1, 0, 0],
+    });
+    core.apply_commands(&[Command::RecipeDocument {
+        document: document.clone(),
+        profile: "fluid".into(),
+    }])
+    .unwrap();
+    let initial_grid = core.active_grid().unwrap().dims;
+    core.apply_commands(&[Command::Profile { id: "basic".into() }])
+        .unwrap();
+    assert!(core.is_basic());
+    let mut next = document.clone();
+    next["tier"] = json!("M");
+    core.apply_commands(&[Command::Grid {
+        document: next.clone(),
+        profile: "basic".into(),
+    }])
+    .unwrap();
+    assert!(core.is_basic());
+    assert_eq!(core.active_grid().unwrap().tier, Tier::M);
+    assert_ne!(core.active_grid().unwrap().dims, initial_grid);
+    let resized = core.active_grid().unwrap().dims;
+    core.apply_commands(&[Command::Profile { id: "fluid".into() }])
+        .unwrap();
+    assert!(!core.is_basic());
+    assert_eq!(core.active_grid().unwrap().dims, resized);
+    assert_eq!(core.settings()["flow"]["wind"], json!([0.25, 0, 0]));
+    assert_eq!(core.render_params().kelvin_base, 1300.);
+    assert_eq!(core.settings()["combustion"]["heatRelease"], 1.15);
+
+    let grid = |document| Command::Grid {
+        document,
+        profile: "balanced".into(),
+    };
+    let mut brasier = document.clone();
+    brasier["preset"] = json!("brasier");
+    let reset_brasier = Command::RecipeDocument {
+        document: brasier.clone(),
+        profile: "fluid".into(),
+    };
+    core.apply_commands(std::slice::from_ref(&reset_brasier))
+        .unwrap();
+    brasier["tier"] = json!("M");
+    let before = core.settings();
+    core.apply_commands(&[Command::Water {
+        point: Some([0., 0.1, 0.]),
+    }])
+    .unwrap();
+    let error = core.apply_commands(&[grid(brasier.clone())]).unwrap_err();
+    assert!(error.contains("eau"), "{error}");
+    let error = core
+        .apply_commands(&[Command::Profile { id: "basic".into() }])
+        .unwrap_err();
+    assert!(error.contains("eau"), "{error}");
+    assert_eq!(core.settings(), before);
+    assert_eq!(core.active_grid().unwrap().tier, Tier::S);
+
+    core.apply_commands(&[reset_brasier]).unwrap();
+    core.place_paddle(flame_core::bar::PaddleShape::Paddle, [0.0, 0.25, 0.0], 0.)
+        .unwrap();
+    let error = core.apply_commands(&[grid(brasier.clone())]).unwrap_err();
+    assert!(error.contains("palette"), "{error}");
+    assert_eq!(core.active_grid().unwrap().tier, Tier::S);
+
+    core.remove_paddle().unwrap();
+    let mut mask = vec![0; core.active_grid().unwrap().cell_count];
+    mask[0] = 255;
+    core.set_obstacle_mask(&mask).unwrap();
+    let error = core.apply_commands(&[grid(brasier)]).unwrap_err();
+    assert!(error.contains("masque actif"), "{error}");
+    assert_eq!(core.active_grid().unwrap().tier, Tier::S);
+
+    for decor in studio_decors() {
+        let document = json!({
+            "version": 1, "preset": decor.preset, "tier": "S", "camera": decor.camera,
+            "combustion": {}, "flow": {}, "render": {},
+        });
+        core.apply_commands(&[Command::Decor {
+            id: decor.id.clone(),
+            document: document.clone(),
+            profile: "balanced".into(),
+        }])
+        .unwrap();
+        assert_eq!(core.get_camera_pose(), decor.camera);
+        assert_eq!(core.recipe_id(), decor.preset);
+        let mut next = document;
+        next["tier"] = json!("M");
+        let meshes = || {
+            core.volumetric()
+                .unwrap()
+                .scene
+                .as_ref()
+                .unwrap()
+                .pass
+                .mesh_count()
+        };
+        let before = meshes();
+        let error = core
+            .apply_commands(&[Command::Profile { id: "basic".into() }])
+            .unwrap_err();
+        assert!(error.contains("masque du décor actif"), "{error}");
+        core.apply_commands(&[grid(next)]).unwrap();
+        assert_eq!(core.active_grid().unwrap().tier, Tier::M);
+        assert_eq!(core.get_camera_pose(), decor.camera);
+        let after = core
+            .volumetric()
+            .unwrap()
+            .scene
+            .as_ref()
+            .unwrap()
+            .pass
+            .mesh_count();
+        assert_eq!(after, before, "{} : décor conservé", decor.id);
+        core.frame(None, true, true, None);
+    }
+}

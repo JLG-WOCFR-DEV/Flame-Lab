@@ -561,6 +561,19 @@ pub struct DocumentRecipe {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl DocumentRecipe {
+    /// Authored render values that the native projection can actually apply.
+    pub fn render_overrides(&self, document: &crate::document::SceneDocument) -> Value {
+        Value::Object(
+            document.value()["render"]
+                .as_object()
+                .expect("document validé")
+                .iter()
+                .filter(|(key, _)| self.recipe.render.get(*key).is_some())
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        )
+    }
+
     pub fn prepare(document: &crate::document::SceneDocument) -> Result<Self, String> {
         let doc = document.value();
         let mut recipe = native(document.preset())?;

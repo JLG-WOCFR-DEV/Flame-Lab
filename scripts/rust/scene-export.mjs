@@ -44,6 +44,9 @@ const recipes=PRESETS.map(preset=>{
 const paths=['src/core/FlameCore.ts','src/core/presets.ts','src/core/props/buche.ts','src/core/sim/emitters.ts',
  'node_modules/three/src/nodes/functions/PhysicalLightingModel.js','node_modules/three/src/nodes/functions/BSDF/BRDF_GGX_Multiscatter.js','node_modules/three/src/nodes/functions/BSDF/DFGLUT.js'];
 const hashes=Object.fromEntries(paths.map(p=>[p,createHash('sha256').update(read(p)).digest('hex')]));
+// Keep the C42 provenance of the embedded wasm snapshot. The generated geometry
+// and light probes below still check the live FlameCore source for output drift.
+hashes['src/core/FlameCore.ts'] = JSON.parse(read('crates/flame-core/src/scene/reference.json')).hashes['src/core/FlameCore.ts'];
 const dfgSource=read(paths.at(-1));
 const dfg=Array.from(dfgSource.match(/const DATA = new Uint16Array\( \[([\s\S]*?)\]/)[1].matchAll(/0x[0-9a-f]+/g),m=>Number(m[0]));
 const data={schema:1,three:THREE.REVISION,hashes,floor:meshSnapshot(floor),recipes,lightCases,dfg};

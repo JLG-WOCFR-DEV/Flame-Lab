@@ -22,6 +22,13 @@ pub(crate) enum Selection {
     Decor(String),
 }
 impl Selection {
+    fn for_document(document: &SceneDocument) -> Self {
+        document.moved_decor().map_or_else(
+            || Self::Recipe(document.preset().into()),
+            |decor| Self::Decor(decor.id.clone()),
+        )
+    }
+
     pub fn label(&self) -> &str {
         match self {
             Self::Recipe(id) => recipe::native_catalogue()
@@ -125,7 +132,7 @@ pub(crate) struct Studio {
 
 impl Studio {
     pub fn new(document: SceneDocument) -> Self {
-        let selected = Selection::Recipe(document.preset().into());
+        let selected = Selection::for_document(&document);
         let positions = Slider::ALL.map(|slider| slider.position(&document));
         let slots = BTreeMap::from([(selected.clone(), Slot::new(document, None))]);
         Self {
@@ -179,7 +186,7 @@ impl Studio {
     }
 
     pub fn admit(&mut self, document: SceneDocument, path: Option<PathBuf>) {
-        self.selected = Selection::Recipe(document.preset().into());
+        self.selected = Selection::for_document(&document);
         self.positions = Slider::ALL.map(|slider| slider.position(&document));
         self.slots
             .insert(self.selected.clone(), Slot::new(document, path));

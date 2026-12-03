@@ -1,10 +1,11 @@
-//! CPU-only scene v1. Keep the logical document independent of the frozen renderer.
+//! CPU-only scene admission and canonical serialization.
 use serde_json::{Map, Value, json, value::RawValue};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::{self, Write};
 
 pub const MAX_JSON_UNITS: usize = 16_384;
 pub const MAX_SLOT_JSON_UNITS: usize = MAX_JSON_UNITS + 160;
+pub const SCENE_VERSION: u32 = 2;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocumentError {
     pub code: &'static str,
@@ -53,6 +54,15 @@ impl SceneDocument {
     }
     pub fn tier(&self) -> crate::grid::Tier {
         self.0["tier"].as_str().unwrap().parse().unwrap()
+    }
+
+    pub fn moved_decor(&self) -> Option<&'static crate::scene::StudioDecor> {
+        crate::scene::studio_decors().iter().find(|decor| {
+            decor.preset == self.preset()
+                && self.0["obstacles"]
+                    .get(format!("decor-{}", decor.id))
+                    .is_some()
+        })
     }
 }
 
@@ -606,12 +616,22 @@ fn validate(raw: &RawValue) -> Result<SceneDocument> {
                         | "shortcutsEnabled"
                         | "selectedTool"
                         | "paddleEquipped"
+                        | "emitters"
+                        | "obstacles"
                 )
         },
         required,
     )?;
-    if numeric(source["version"]) != Some(1.) {
+    let version = numeric(source["version"]);
+    if !matches!(version, Some(1. | 2.)) {
         return Err(DocumentError::new("unknown-version", "version"));
+    }
+    if version == Some(1.)
+        && ["emitters", "obstacles"]
+            .iter()
+            .any(|key| source.contains_key(*key))
+    {
+        return Err(DocumentError::new("unknown-key", "document"));
     }
     let preset = string(source["preset"]).unwrap_or_default();
     let height = match preset.as_str() {
@@ -651,10 +671,96 @@ fn validate(raw: &RawValue) -> Result<SceneDocument> {
     ] {
         out.insert(group.into(), patch(source[group], group, rules)?);
     }
-    out.insert("version".into(), 1.into());
+    if source.contains_key("emitters") || source.contains_key("obstacles") {
+        positions(&source, &preset, height, tier.parse().unwrap(), &mut out)?;
+    }
+    out.insert("version".into(), SCENE_VERSION.into());
     out.insert("preset".into(), preset.into());
     out.insert("tier".into(), tier.into());
     Ok(SceneDocument(out.into()))
+}
+
+fn positions(
+    source: &Object<'_>,
+    preset: &str,
+    height: f64,
+    tier: crate::grid::Tier,
+    out: &mut Canonical,
+) -> Result<()> {
+    let entry = crate::recipe::native_catalogue()
+        .iter()
+        .find(|entry| entry.id == preset)
+        .expect("recette admise");
+    let aspect = serde_json::from_value(entry.expected["aspect"].clone()).expect("aspect exporté");
+    let base = crate::grid::Grid::new(
+        tier,
+        height * out.get("domainScale").and_then(Value::as_f64).unwrap_or(1.),
+        aspect,
+    )
+    .expect("grille de recette");
+    let extent = std::array::from_fn::<_, 3, _>(|axis| {
+        (f64::from(base.dims[axis])
+            + 16.
+                * out
+                    .get("domainSteps")
+                    .and_then(|v| v[axis].as_f64())
+                    .unwrap_or(0.))
+            * base.cell_size
+    });
+    let emitters = entry.expected["brushes"]
+        .as_array()
+        .expect("brosses exportées");
+    let solid_count = entry.expected["solids"]
+        .as_array()
+        .expect("solides exportés")
+        .len();
+    let ids: Vec<_> = (0..solid_count)
+        .map(|i| format!("solide-{i}"))
+        .chain(
+            crate::scene::studio_decors()
+                .iter()
+                .filter(|decor| decor.preset == preset)
+                .map(|decor| format!("decor-{}", decor.id)),
+        )
+        .collect();
+    for (group, maximum) in [("emitters", 8), ("obstacles", 64)] {
+        let Some(raw) = source.get(group) else {
+            continue;
+        };
+        let fields = object(raw, group, |_| true, &[])?;
+        if fields.len() > maximum {
+            return Err(DocumentError::new("out-of-range", group));
+        }
+        let allowed = |key: &str| {
+            if group == "emitters" {
+                emitters.iter().any(|brush| brush["id"] == key)
+            } else {
+                ids.iter().any(|id| id == key)
+            }
+        };
+        if fields.keys().any(|key| !allowed(key)) {
+            return Err(DocumentError::new("unknown-key", group));
+        }
+        let mut placed = Canonical::new();
+        for (id, value) in fields {
+            let path = format!("{group}.{id}");
+            let items = triple(value, &path, "vec3-required")?;
+            let mut xyz = [0.; 3];
+            for axis in 0..3 {
+                let (min, max) = if axis == 1 {
+                    (0., extent[axis])
+                } else {
+                    (-extent[axis] / 2., extent[axis] / 2.)
+                };
+                xyz[axis] = number(items[axis], &format!("{path}[{axis}]"), min, max)?;
+            }
+            placed.insert(id, json!(xyz.map(decimal)));
+        }
+        if !placed.is_empty() {
+            out.insert(group.into(), placed.into());
+        }
+    }
+    Ok(())
 }
 
 /// The fragment transport is native-only, like the existing base64 dependency.

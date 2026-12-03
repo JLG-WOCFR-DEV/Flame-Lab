@@ -81,7 +81,7 @@
       "input": {
         "kind": "autosave",
         "entries": {
-          "flame-core:scene:v1": "{\"version\":2,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
+          "flame-core:scene:v1": "{\"version\":3,\"preset\":\"bois\",\"tier\":\"M\",\"combustion\":{},\"flow\":{},\"render\":{},\"camera\":{\"position\":[1.78,0.92,2.25],\"target\":[0,0.66,0],\"fov\":40}}"
         }
       },
       "expected": {

@@ -57,7 +57,7 @@ function profileQualityBounds(profile: RenderProfileId): QualityBounds | undefin
 export const SIMULATION_DT = 1 / 60;
 export const MAX_SUBSTEPS = 2;
 
-import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, SimulationPlayback, ToolAim } from './engine/FlameEngine.ts';
+import type { FlameEngine, FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, FrameExportRequest, PreparedRecipe, SimulationPlayback, ToolAim } from './engine/FlameEngine.ts';
 export type { FlameCoreOptions, FlameCoreMetrics, CameraPose, CoreOverrides, FirstPersonInput, ToolAim } from './engine/FlameEngine.ts';
 
 /** C55: authored visual meshes for capsule props (Blender, scripts/props). Resolved at call
@@ -117,6 +117,7 @@ export class FlameCore implements FlameEngine {
   domainScale = 1;
   domainSteps = DEFAULT_DOMAIN_STEPS;
   private preset!: FlamePreset;
+  private recipeMask?: Uint8Array;
   private tier: GridTier;
   private fireSteam?: ReturnType<typeof createFireSteam>;
   private waterSpray?: ReturnType<typeof createWaterSpray>;
@@ -286,7 +287,7 @@ export class FlameCore implements FlameEngine {
       fps: 0, frameIntervalMs: 0, cpuFrameMs: 0, substeps: 0, droppedSeconds: 0, simulationTime: 0,
       dispatchesPerStep: 0, tier: this.tier, dims: [0, 0, 0], preset: options.preset ?? 'bois', quality: this.qualityState, activity: { fire: 0, jet: 0 },
     };
-    this.build(getPreset(options.preset ?? 'bois'));
+    this.build(options.preparedRecipe?.preset ?? getPreset(options.preset ?? 'bois'), true, false, undefined, options.preparedRecipe);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(options.canvas);
@@ -526,7 +527,7 @@ export class FlameCore implements FlameEngine {
    */
   setObstacleMask(mask: Uint8Array | null): void {
     const grid = this.solver.grid;
-    const base = rasterizeSolids(grid, [0, 0, 0], this.preset.solids);
+    const base = this.recipeMask ? (mask ? this.recipeMask.slice() : this.recipeMask) : rasterizeSolids(grid, [0, 0, 0], this.preset.solids);
     if (mask) {
       if (mask.length !== grid.cellCount) throw new RangeError(`Masque d'obstacles : ${mask.length} valeurs pour ${grid.cellCount} cellules.`);
       for (let i = 0; i < base.length; i += 1) base[i] = Math.max(base[i], mask[i]);
@@ -686,6 +687,13 @@ export class FlameCore implements FlameEngine {
     this.domainSteps = validateDomainSteps(steps);
     this.tier = tier;
     this.build(preset, id !== this.presetId, enabled, pose === null ? undefined : pose ?? (enabled ? this.scenePaddle?.pose : undefined));
+  }
+
+  configurePlacedRecipe(recipe: PreparedRecipe, enabled: boolean, pose: PaddlePose | null, domainScale: number, steps: typeof DEFAULT_DOMAIN_STEPS): void {
+    this.domainScale = domainScale;
+    this.domainSteps = steps;
+    this.tier = recipe.grid.tier;
+    this.build(recipe.preset, recipe.preset.id !== this.presetId, enabled, pose ?? undefined, recipe);
   }
 
   resetSimulation(): void {
@@ -1006,9 +1014,9 @@ export class FlameCore implements FlameEngine {
   // Internals
   // ---------------------------------------------------------------------------
 
-  private build(preset: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(preset), paddlePose?: PaddlePose): void {
+  private build(preset: FlamePreset, applyCamera = true, paddleEnabled = Boolean(this.scenePaddle) && presetSupportsPaddle(preset), paddlePose?: PaddlePose, prepared?: PreparedRecipe): void {
     if (this.disposed || this.warming) throw new Error('Reconstruction indisponible pendant le préchauffage ou après destruction.');
-    const grid = createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
+    const grid = prepared?.grid ?? createGridSpec(this.tier, preset.worldHeight * (this.domainScale ?? 1), preset.aspect, this.domainSteps);
     // C62: an invalid score throws here, before anything is released or allocated.
     const showSession = preset.show
       ? createShowSession(preset.show, showDomain(grid.worldSize), MAX_BRUSHES - preset.brushes.length, SIMULATION_DT)
@@ -1057,7 +1065,8 @@ export class FlameCore implements FlameEngine {
     this.solver.setCombustion(preset.combustion);
     this.solver.setFlow(preset.flow);
     if (preset.solidFuel) this.solver.setSolidFuel(preset.solidFuel);
-    this.solver.setSolidMask(rasterizeSolids(grid, [0, 0, 0], preset.solids));
+    this.recipeMask = prepared?.mask;
+    this.solver.setSolidMask(this.recipeMask ?? rasterizeSolids(grid, [0, 0, 0], preset.solids));
     const embers = preset.embers?.rate
       ? new FlameEmbers({ renderer: this.renderer, solver: this.solver, brushes: preset.brushes, params: preset.embers,
         obstacle: this.solver.movingObstacleCoverage })

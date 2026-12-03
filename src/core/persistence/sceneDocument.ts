@@ -2,17 +2,18 @@ import { TOOLS, type ToolId } from '../tools.ts';
 import type { WindGust } from '../sim/windGust.ts';
 import { duplicateObjectPath } from './sceneJson.ts';
 /**
- * Logical scene v1, CPU only. Validate BEFORE FlameCore.create()/setPreset()
- * or any GPU allocation. No fields, brushes, assets or GPU state are stored.
+ * Logical scene, CPU only. Validate before any GPU allocation.
  * Bounds are the persistence contract for visual settings, not a calibration.
  */
 import { presetSupportsPaddle, PRESETS, getPreset, type FlamePreset, type PresetId } from '../presets.ts';
-import { DEFAULT_DOMAIN_STEPS, type DomainSteps, validateDomainSteps, validateDomainScale, GRID_TIERS, type GridTier } from '../sim/gridSpec.ts';
+import { createGridSpec, DEFAULT_DOMAIN_STEPS, type DomainSteps, validateDomainSteps, validateDomainScale, GRID_TIERS, type GridTier, type GridSpec } from '../sim/gridSpec.ts';
 import { DEFAULT_COMBUSTION, TSL_ONLY_COMBUSTION_KEYS, type CombustionParams, type TslOnlyCombustionKey } from '../sim/combustion.ts';
 import type { FlowParams } from '../sim/FlameSolver.ts';
 import { DEFAULT_RENDER, TSL_ONLY_RENDER_KEYS, type FlameRenderParams, type TslOnlyRenderKey } from '../render/flameShading.ts';
 
-export const SCENE_DOCUMENT_VERSION = 1 as const;
+import { decorPositionId, positionableDecor, solidPositionId, type ScenePositions } from './scenePositions.ts';
+
+export const SCENE_DOCUMENT_VERSION = 2 as const;
 export const MAX_SCENE_JSON_LENGTH = 16_384;
 
 /**
@@ -60,6 +61,9 @@ export interface SceneDocument {
   windOrientation?: WindOrientation;
   domainScale?: number;
   domainSteps?: DomainSteps;
+  /** Absolute world positions of recipe brush origins and static obstacle anchors. */
+  emitters?: ScenePositions;
+  obstacles?: ScenePositions;
 }
 
 interface NumberLimit { readonly kind: 'number'; readonly min: number; readonly max: number; readonly integer?: boolean }
@@ -133,12 +137,14 @@ function fail(path: string, message: string): never {
 }
 
 /** Strict own data properties: no inherited fields, accessors or symbols. */
-function record(value: unknown, path: string, allowed: readonly string[], required: readonly string[] = []): Record<string, unknown> {
+function record(value: unknown, path: string, allowed: readonly string[], required: readonly string[] = [], maximum = Infinity): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     fail(path, 'objet attendu.');
   }
-  for (const key of Reflect.ownKeys(value)) {
+  const keys = Reflect.ownKeys(value);
+  if (keys.length > maximum) fail(path, 'nombre de positions hors bornes.');
+  for (const key of keys) {
     if (typeof key !== 'string' || !allowed.includes(key)) fail(path, `champ inconnu « ${String(key)} ».`);
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
     if (!('value' in descriptor) || !descriptor.enumerable) fail(`${path}.${key}`, 'propriété de données attendue.');
@@ -156,18 +162,30 @@ function number(value: unknown, limit: NumberLimit | VectorLimit, path: string):
   return value;
 }
 
-function vector(value: unknown, limit: VectorLimit, path: string): [number, number, number] {
+function vector(value: unknown, limit: VectorLimit | ((axis: number) => NumberLimit), path: string): [number, number, number] {
   if (!Array.isArray(value) || value.length !== 3) fail(path, 'tableau de trois nombres attendu.');
   for (const key of Reflect.ownKeys(value)) {
     if (!['0', '1', '2', 'length'].includes(key as string)) fail(path, 'champ de tableau inconnu.');
     if (!('value' in Object.getOwnPropertyDescriptor(value, key)!)) fail(path, 'propriété de données attendue.');
   }
   // Explicit indexing also rejects sparse arrays (undefined is not a number).
-  const out: [number, number, number] = [
-    number(value[0], limit, `${path}[0]`), number(value[1], limit, `${path}[1]`), number(value[2], limit, `${path}[2]`),
-  ];
-  if (limit.nonzero && Math.hypot(...out) < 1e-6) fail(path, 'direction non nulle requise.');
+  const component = (axis: number) => {
+    const parsed = number(value[axis], typeof limit === 'function' ? limit(axis) : limit, `${path}[${axis}]`);
+    return typeof limit === 'function' && parsed === 0 ? 0 : parsed;
+  };
+  const out: [number, number, number] = [component(0), component(1), component(2)];
+  if (typeof limit !== 'function' && limit.nonzero && Math.hypot(...out) < 1e-6) fail(path, 'direction non nulle requise.');
   return out;
+}
+
+function positions(value: unknown, path: string, ids: readonly string[], maximum: number, grid: GridSpec): ScenePositions | undefined {
+  const source = record(value, path, ids, [], maximum);
+  const keys = Object.keys(source).sort();
+  if (!keys.length) return undefined;
+  return Object.fromEntries(keys.map(id => [id, vector(source[id], axis => {
+    const extent = grid.worldSize[axis];
+    return axis === 1 ? n(0, extent) : n(-extent / 2, extent / 2);
+  }, `${path}.${id}`)]));
 }
 
 function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, absent: Readonly<Record<string, number>> = {}): Partial<T> {
@@ -192,8 +210,13 @@ function patch<T>(value: unknown, limits: ParameterLimits<T>, path: string, abse
  */
 export function validateSceneDocument(value: unknown): SceneDocument {
   const keys = ['version', 'preset', 'combustion', 'flow', 'render', 'camera', 'tier'];
-  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust', 'windOrientation', 'toolRadii', 'carriedPilot', 'paddleSettings', 'shortcutsEnabled', 'selectedTool', 'paddleEquipped'], keys);
-  if (source.version !== SCENE_DOCUMENT_VERSION) fail('version', 'version inconnue ; version 1 attendue.');
+  const source = record(value, 'document', [...keys, 'domainScale', 'domainSteps', 'gust', 'windOrientation', 'toolRadii', 'carriedPilot', 'paddleSettings', 'shortcutsEnabled', 'selectedTool', 'paddleEquipped', 'emitters', 'obstacles'], keys);
+  if (source.version !== 1 && source.version !== SCENE_DOCUMENT_VERSION) fail('version', 'version inconnue ; version 1 ou 2 attendue.');
+  if (source.version === 1) {
+    for (const key of ['emitters', 'obstacles']) {
+      if (Object.hasOwn(source, key)) fail('document', `champ inconnu « ${key} ».`);
+    }
+  }
   if (typeof source.preset !== 'string' || !PRESETS.some((preset) => preset.id === source.preset)) fail('preset', 'recette inconnue.');
   if (!GRID_TIERS.includes(source.tier as GridTier)) fail('tier', 'qualité inconnue ; S, M, L ou XL attendu.');
   const tools: Pick<SceneDocument, 'toolRadii' | 'carriedPilot' | 'paddleSettings' | 'shortcutsEnabled' | 'selectedTool' | 'paddleEquipped'> = {};
@@ -283,7 +306,7 @@ export function validateSceneDocument(value: unknown): SceneDocument {
   if (distance < SCENE_CAMERA_LIMITS.minDistanceInHeights || distance > SCENE_CAMERA_LIMITS.maxDistanceInHeights) {
     fail('camera', 'distance de visée hors bornes [0.01, 50] hauteurs de recette.');
   }
-  return {
+  const document: SceneDocument = {
     version: SCENE_DOCUMENT_VERSION, preset: preset.id,
     combustion: patch<CombustionParams>(source.combustion, SCENE_PARAMETER_LIMITS.combustion, 'combustion', SCENE_COMBUSTION_NEUTRAL),
     flow: patch<FlowParams>(source.flow, SCENE_PARAMETER_LIMITS.flow, 'flow'),
@@ -295,6 +318,17 @@ export function validateSceneDocument(value: unknown): SceneDocument {
     ...(steps.some(step => step !== 0) ? { domainSteps: steps } : {}),
     ...(scale === 1 ? {} : { domainScale: scale }),
   };
+  if ('emitters' in source || 'obstacles' in source) {
+    const grid = createGridSpec(document.tier, preset.worldHeight * scale, preset.aspect, steps);
+    const decor = positionableDecor(preset.id);
+    const solids = preset.solids.map((_, index) => solidPositionId(index));
+    if (decor) solids.push(decorPositionId(decor));
+    const emitters = 'emitters' in source ? positions(source.emitters, 'emitters', preset.brushes.map(brush => brush.id), 8, grid) : undefined;
+    const obstacles = 'obstacles' in source ? positions(source.obstacles, 'obstacles', solids, 64, grid) : undefined;
+    if (emitters) document.emitters = emitters;
+    if (obstacles) document.obstacles = obstacles;
+  }
+  return document;
 }
 
 /**

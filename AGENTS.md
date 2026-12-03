@@ -30,7 +30,7 @@ historiques sur le Mac M4 partagé ne qualifient pas d’autres matériels.
 - Aucun readback GPU → CPU dans la boucle de frame.
 - Aucune ressource GPU dans un state React ; un seul renderer/device par page.
 - Lifecycle explicite, initialisation annulable et `dispose()` idempotent.
-- Document de scène v1 validé avant allocation GPU ; une réponse asynchrone ancienne ne remplace jamais une opération récente.
+- Document de scène v1 ou v2 validé avant allocation GPU ; une réponse asynchrone ancienne ne remplace jamais une opération récente.
 - Obstacles statiques bornés et annulables dans un Worker ; aucune voxelisation par frame.
 - Tous les effets sont visuels ; un arrêt d’émission ne constitue pas une validation physique.
 - Le cœur, le studio et Electron ne changent que dans le périmètre explicitement autorisé par le lot.

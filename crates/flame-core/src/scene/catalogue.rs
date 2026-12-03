@@ -1,5 +1,9 @@
 //! Static studio decor exported from the same assembly and voxeliser as TSL.
-use crate::{grid::Tier, recipe, sim::Core};
+use crate::{
+    grid::{Grid, Tier},
+    recipe,
+    sim::Core,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -43,6 +47,20 @@ pub struct StudioDecor {
     pub camera: crate::render::CameraPose,
     props: Vec<super::PropMesh>,
     masks: Vec<Mask>,
+    collision: Vec<super::voxelize::Mesh>,
+}
+
+#[derive(Debug)]
+pub(crate) struct PreparedDecor {
+    pub id: String,
+    pub props: Vec<super::PropMesh>,
+    pub mask: Vec<u8>,
+}
+
+pub(super) fn translate_prop(prop: &mut super::PropMesh, delta: [f64; 3]) {
+    for (coordinate, delta) in prop.world[3].iter_mut().zip(delta) {
+        *coordinate = (f64::from(*coordinate) + delta) as f32;
+    }
 }
 
 #[derive(Deserialize)]
@@ -75,55 +93,111 @@ impl StudioDecor {
     ) -> Result<Core, String> {
         let recipe = recipe::native(&self.preset)?;
         let grid = recipe.grid(tier);
-        let plan = recipe::DocumentRecipe {
-            recipe,
-            grid,
-            retained: Vec::new(),
-        };
-        let mut core = self.open_prepared(device, queue, format, plan)?;
+        let decor = self.prepare(&grid, None, None)?;
+        let mut core = Core::with_native_grid(device, queue, format, recipe, grid)?;
+        core.apply_prepared_decor(decor)?;
         core.set_camera_pose(self.camera.clone())?;
         Ok(core)
     }
 
-    pub(crate) fn open_prepared(
+    pub(crate) fn prepare(
         &self,
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-        format: wgpu::TextureFormat,
-        plan: recipe::DocumentRecipe,
-    ) -> Result<Core, String> {
-        let recipe::DocumentRecipe { recipe, grid, .. } = plan;
-        if recipe.id != self.preset
-            || grid.cell_size != recipe::native(&self.preset)?.grid(grid.tier).cell_size
+        grid: &Grid,
+        position: Option<[f64; 3]>,
+        recipe_props: Option<&[super::PropMesh]>,
+    ) -> Result<PreparedDecor, String> {
+        if position.is_none()
+            && grid.cell_size != recipe::native(&self.preset)?.grid(grid.tier).cell_size
         {
             return Err("Le décor requiert sa recette et ses dimensions d’origine".into());
         }
-        super::validate_props(&self.props)?;
-        let layout = self
-            .masks
-            .iter()
-            .find(|m| m.tier == grid.tier && m.dims == grid.dims)
-            .ok_or("Masque du décor absent pour cette grille")?;
-        let mut mask = vec![0; grid.cell_count];
-        let mut end = 0;
-        for &[start, stop] in &layout.runs {
-            if start < end || start >= stop || stop > mask.len() {
-                return Err("Masque du décor invalide".into());
+        let mask = if let Some(position) = position {
+            super::voxelize::mask(grid, &self.collision, position)?
+        } else {
+            let layout = self
+                .masks
+                .iter()
+                .find(|m| m.tier == grid.tier && m.dims == grid.dims)
+                .ok_or("Masque du décor absent pour cette grille")?;
+            let mut mask = vec![0; grid.cell_count];
+            let mut end = 0;
+            for &[start, stop] in &layout.runs {
+                if start < end || start >= stop || stop > mask.len() {
+                    return Err("Masque du décor invalide".into());
+                }
+                mask[start..stop].fill(255);
+                end = stop;
             }
-            mask[start..stop].fill(255);
-            end = stop;
-        }
-        let mut core = Core::with_native_grid(device, queue, format, recipe, grid)?;
-        core.volumetric_mut()?.set_catalogue_obstacle_mask(&mask)?;
+            mask
+        };
         // Keep the recipe's props and replace only the studio floor.
-        let mut props = super::reference()
-            .recipes
-            .into_iter()
-            .find(|r| r.id == self.preset)
-            .ok_or("Accessoires de recette absents")?
-            .props;
+        let mut props = if let Some(props) = recipe_props {
+            props[1..].to_vec()
+        } else {
+            super::reference()
+                .recipes
+                .into_iter()
+                .find(|r| r.id == self.preset)
+                .ok_or("Accessoires de recette absents")?
+                .props
+        };
+        let first = props.len();
         props.extend_from_slice(&self.props);
-        core.set_props(&props)?;
-        Ok(core)
+        if let Some(position) = position {
+            for prop in &mut props[first..] {
+                translate_prop(prop, position);
+            }
+        }
+        super::validate_props(&props)?;
+        Ok(PreparedDecor {
+            id: self.id.clone(),
+            props,
+            mask,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placed_decors_match_the_tsl_collision_masks() {
+        // FNV-1a and occupied cells from the C5 TS voxelizer on the same poses.
+        for (id, tier, pose, expected) in [
+            ("piece", Tier::M, [0.1, 0.12, -0.2], (90_970, 0xf1644dc1)),
+            (
+                "bougie",
+                Tier::S,
+                [0.021, 0.036, -0.014],
+                (40_225, 0xef9b1950),
+            ),
+        ] {
+            let decor = studio_decors().iter().find(|decor| decor.id == id).unwrap();
+            let recipe = recipe::native(&decor.preset).unwrap();
+            let mut document = serde_json::json!({"version":2,"preset":decor.preset,"tier":tier,"camera":recipe.camera,
+                "combustion":{},"flow":{},"render":{},"obstacles":{(format!("decor-{id}")):pose}});
+            let plan = |value: &serde_json::Value| {
+                let doc = crate::document::parse(&value.to_string()).unwrap();
+                recipe::DocumentRecipe::prepare(&doc).unwrap()
+            };
+            let placed = plan(&document).decor.unwrap();
+            document.as_object_mut().unwrap().remove("obstacles");
+            let stationary = decor.prepare(&plan(&document).grid, None, None).unwrap();
+            let hash = placed.mask.iter().fold(0x811c9dc5u32, |hash, cell| {
+                (hash ^ u32::from(*cell)).wrapping_mul(0x01000193)
+            });
+            assert_eq!(
+                (placed.mask.iter().filter(|&&cell| cell != 0).count(), hash),
+                expected,
+                "{id}"
+            );
+            assert_ne!(placed.mask, stationary.mask, "{id}");
+            let old = stationary.props.last().unwrap().world[3];
+            let new = placed.props.last().unwrap().world[3];
+            for i in 0..3 {
+                assert!((f64::from(new[i]) - f64::from(old[i]) - pose[i]).abs() < 1e-6);
+            }
+        }
     }
 }

@@ -28,6 +28,7 @@ export function rasterizeSolids(
   grid: GridSpec,
   floorCenter: Vec3,
   solids: readonly SolidShape[],
+  candidateLimit = Infinity,
 ): Uint8Array {
   const [nx, ny] = grid.dims;
   const out = new Uint8Array(grid.cellCount);
@@ -35,11 +36,14 @@ export function rasterizeSolids(
   const h = grid.cellSize;
   const origin = [floorCenter[0] - grid.worldSize[0] / 2, floorCenter[1], floorCenter[2] - grid.worldSize[2] / 2];
   const p: [number, number, number] = [0, 0, 0];
+  let candidates = 0;
   solids.forEach((solid, index) => {
     const probe = createBrush(`solid-${index}`, { ...solid, softness: h });
     const [lo, hi] = shapeBounds(solid);
     const first = [0, 1, 2].map((axis) => Math.max(0, Math.floor((lo[axis] - h - origin[axis]) / h)));
     const last = [0, 1, 2].map((axis) => Math.min(grid.dims[axis] - 1, Math.ceil((hi[axis] + h - origin[axis]) / h)));
+    candidates += last.reduce((count, end, axis) => count * Math.max(0, end - first[axis] + 1), 1);
+    if (candidates > candidateLimit) throw new RangeError('Budget de voxelisation des solides dépassé.');
     for (let z = first[2]; z <= last[2]; z += 1) for (let y = first[1]; y <= last[1]; y += 1) for (let x = first[0]; x <= last[0]; x += 1) {
       p[0] = origin[0] + (x + 0.5) * h;
       p[1] = origin[1] + (y + 0.5) * h;

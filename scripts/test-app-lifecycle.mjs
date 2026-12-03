@@ -21,7 +21,9 @@ import { sceneWithSimplePatch, SIMPLE_CONTROLS } from '../src/app/simpleControls
 import * as shortcutsModule from '../src/app/keyboardShortcuts.ts';
 
 const { studioHistoryShortcut } = shortcutsModule;
-import { studioSceneUrl } from '../src/app/scenes/catalogue.ts';
+import { movedStudioScene, studioSceneUrl } from '../src/app/scenes/catalogue.ts';
+import { hasScenePositions, preparePlacedRecipe } from '../src/app/placedRecipe.ts';
+import { prepareMovedDecor } from '../src/app/scenes/session.ts';
 import { ScenePaddle } from '../src/core/ScenePaddle.ts';
 import { createGridSpec, DEFAULT_DOMAIN_STEPS } from '../src/core/sim/gridSpec.ts';
 import { getPreset, presetSupportsPaddle } from '../src/core/presets.ts';
@@ -138,6 +140,7 @@ let failDecor = false;
 let startupSelections = 0;
 const savedStartupTiers = [];
 const context = {
+  movedStudioScene, hasScenePositions, prepareMovedDecor, preparePlacedRecipe,
   DEFAULT_DOMAIN_STEPS,
   createCoreHost, createSceneDocument, applyStudioScene, studioRenderOverrides, saveStudioProfile, getPreset, presetSupportsPaddle,
   profileRef: { current: 'balanced' }, setProfile() {},
@@ -639,6 +642,32 @@ await test('C84 : un nouveau stockage pendant le changement de grille annule la 
   assert.equal(a.tab.tier, 'S');
   assert.equal(JSON.parse(records.get(cabinKey)).document.tier, 'S');
   assert.match(a.notice, /Changement de grille annulé/);
+}));
+
+await test('C156a : une révision sans déplacement remplace les poses installées pendant une préparation', () => withStudioTabs(async ({
+  a, b, cabinKey, flushStorageEvents,
+}) => {
+  const warmup = deferred(), started = deferred();
+  const storageValue = (time, document) => JSON.stringify({ version: 1, revision: { time, tab: 'a'.repeat(32) }, document });
+  const first = { ...createSceneDocument('cabane', 'S'), emitters: { allumage: [0.2, 0.3, 0.1] } };
+  const latest = createSceneDocument('cabane', 'M');
+  const applied = [];
+  a.core.configurePlacedRecipe = ({ preset, grid }) => {
+    a.core.presetId = preset.id;
+    a.core.gridTier = grid.tier;
+    applied.push({ tier: grid.tier, emitter: preset.brushes[0].a });
+  };
+  a.core.warmup = () => { started.resolve(); return warmup.promise; };
+  b.storage.setItem(cabinKey, storageValue(1, first));
+  const switching = a.select();
+  await started.promise;
+  assert.deepEqual(applied, [{ tier: 'S', emitter: first.emitters.allumage }]);
+  b.storage.setItem(cabinKey, storageValue(2, latest));
+  flushStorageEvents();
+  warmup.resolve();
+  await switching;
+  assert.deepEqual(applied.at(-1), { tier: 'M', emitter: getPreset('cabane').brushes[0].a });
+  assert.deepEqual(a.tab.documentRef.current, latest);
 }));
 
 await test('C84 : Palette restitue le lien de Cabane en mémoire tant que sa révision reste la même', () => withStudioTabs(async ({

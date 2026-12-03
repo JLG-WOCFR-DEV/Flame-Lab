@@ -286,7 +286,7 @@
     "url": "https://github.com/JLG-WOCFR-DEV/Flame-Lab/tree/legacy-final"
   },
   "formats": {
-    "coreSceneDocumentSchema": 1,
+    "coreSceneDocumentSchema": 2,
     "buildManifestSchema": 1
   },
   "validation": {

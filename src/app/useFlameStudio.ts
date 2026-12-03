@@ -23,10 +23,12 @@ import { cameraPosesEqual, watchSceneCamera } from './sceneCamera.ts';
 import { useStudioFraming } from './useStudioFraming.ts';
 import { useStudioAudio } from './audio/useStudioAudio.ts';
 import { usePyroVj } from './audio/usePyroVj.ts';
-import { studioSceneUrl } from './scenes/catalogue.ts';
+import { movedStudioScene, studioSceneUrl } from './scenes/catalogue.ts';
 import { createSceneSaves, sceneSlotKey, slotRevision, type SceneSaveView } from './sceneSaves.ts';
 import { createSceneHistory, settingsNeedRebuild, type HistoryDirection } from './sceneHistory.ts';
-import { createSceneSession } from './scenes/session.ts';
+import { createSceneSession, prepareMovedDecor } from './scenes/session.ts';
+import { disposeDecor } from './scenes/disposeDecor.ts';
+import { hasScenePositions, preparePlacedRecipe } from './placedRecipe.ts';
 import { detectStartupTier, saveStartupTier, startupRenderProfile } from './startupTier.ts';
 
 import type { RenderProfileId } from '../core/renderProfiles.ts';
@@ -294,21 +296,33 @@ export function useFlameStudio() {
           saveStartupTier(startupTier);
           commitDocument({ ...documentRef.current, tier: startupTier });
         }
-        const core = await createStudioEngine({ canvas, renderProfile: profileRef.current, preset: documentRef.current.preset, tier: documentRef.current.tier, domainScale: documentRef.current.domainScale, domainSteps: documentRef.current.domainSteps,
-          signal, onDeviceLost: (message) => fail(new Error(message)) }, documentRef.current);
-        if (pausedRef.current) core.setPaused(true);
-        const decor = createSceneSession(core);
-        decorRef.current = decor;
+        const document = documentRef.current;
+        let moved = await prepareMovedDecor(studioSceneRef.current, document, signal);
         try {
-          decorReadyRef.current = false;
-          await decor.load(core.engineId === 'approx' ? null : studioSceneRef.current, signal);
-          signal.throwIfAborted();
-          decorReadyRef.current = true;
-          return core;
-        } catch (failure) {
-          decor.dispose();
-          core.dispose();
-          throw failure;
+          const core = await createStudioEngine({ canvas, renderProfile: profileRef.current, preset: document.preset, tier: document.tier, domainScale: document.domainScale, domainSteps: document.domainSteps,
+            signal, onDeviceLost: (message) => fail(new Error(message)) }, document);
+          if (hasScenePositions(document) && profileRef.current === 'approx') {
+            profileRef.current = 'balanced';
+            setProfile('balanced');
+          }
+          if (pausedRef.current) core.setPaused(true);
+          const decor = createSceneSession(core);
+          decorRef.current = decor;
+          try {
+            decorReadyRef.current = false;
+            signal.throwIfAborted();
+            if (moved) { decor.adopt(moved); moved = undefined; }
+            else await decor.load(core.engineId === 'approx' ? null : studioSceneRef.current, signal);
+            signal.throwIfAborted();
+            decorReadyRef.current = true;
+            return core;
+          } catch (failure) {
+            decor.dispose();
+            core.dispose();
+            throw failure;
+          }
+        } finally {
+          if (moved) disposeDecor(moved.decor);
         }
       },
       (core) => {
@@ -475,9 +489,10 @@ export function useFlameStudio() {
     const previousPaddle = Boolean(host.current.paddle);
     const previousPaddlePose = cancel ? host.current.paddle?.pose : undefined;
     const previousScene = studioSceneRef.current;
-    const scene = retainDecor && previousScene?.preset === next.preset ? previousScene : null;
+    let scene = movedStudioScene(next) ?? (retainDecor && previousScene?.preset === next.preset ? previousScene : null);
     let view = restore ? saves.inspect(next.preset, scene) : undefined;
     let document = validateSceneDocument(view?.document ?? next);
+    scene = movedStudioScene(document) ?? scene;
     const reuseDecor = paddle !== undefined && Boolean(scene) && scene === previousScene && next === previous;
     const wantPaddle = paddle ?? (restore || document.selectedTool !== undefined
       ? document.selectedTool === 'palette' || Boolean(document.paddleEquipped) : previousPaddle);
@@ -491,29 +506,49 @@ export function useFlameStudio() {
     decorReadyRef.current = false;
     if (!reuseDecor) decor.clear();
     host.current.setToolInput(null);
+    let activePositions = hasScenePositions(previous);
     const prepare = async (target: SceneDocument, newScene: typeof scene, withPaddle: boolean, signal?: AbortSignal, pose?: PaddlePose) => {
-      let reattached = false;
-      const built = await host.rebuild((core) => {
-        const saved = target.paddleSettings;
-        const savedPose = saved && { shape: saved.shape, target: saved.target, center: saved.target, targetAngle: saved.angle, angle: saved.angle };
-        if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle, pose ?? savedPose ?? null, target.domainScale ?? 1, target.domainSteps ?? DEFAULT_DOMAIN_STEPS);
-        else {
-          const steps = target.domainSteps ?? DEFAULT_DOMAIN_STEPS;
-          const resized = (core.domainScale ?? 1) !== (target.domainScale ?? 1) ||
-            (core.domainSteps ?? DEFAULT_DOMAIN_STEPS).some((step, axis) => step !== steps[axis]);
-          if (target.preset !== core.presetId || target.tier === core.gridTier || resized) {
-            core.setPreset(target.preset, target.domainScale ?? 1, steps);
+      const targetPositions = hasScenePositions(target);
+      const positioned = targetPositions || activePositions;
+      if (positioned && !host.current?.configurePlacedRecipe) throw new Error('Ces positions requièrent le moteur TSL.');
+      const request = positioned ? (signal ? AbortSignal.any([signal, host.signal]) : host.signal) : undefined;
+      if (positioned) host.current?.stop();
+      let moved: Awaited<ReturnType<typeof prepareMovedDecor>>;
+      try {
+        const placed = request && await preparePlacedRecipe(target, request);
+        moved = request && await prepareMovedDecor(movedStudioScene(target) ?? newScene, target, request);
+        if (signal?.aborted || hostRef.current !== host || !host.current) return null;
+        let reattached = false;
+        const built = await host.rebuild((core) => {
+          const saved = target.paddleSettings;
+          const savedPose = saved && { shape: saved.shape, target: saved.target, center: saved.target, targetAngle: saved.angle, angle: saved.angle };
+          if (placed && core.configurePlacedRecipe) core.configurePlacedRecipe(placed, withPaddle, pose ?? savedPose ?? null, target.domainScale ?? 1, target.domainSteps ?? DEFAULT_DOMAIN_STEPS);
+          else if ((core.paddle || withPaddle) && core.configurePaddle) core.configurePaddle(target.preset, target.tier, withPaddle, pose ?? savedPose ?? null, target.domainScale ?? 1, target.domainSteps ?? DEFAULT_DOMAIN_STEPS);
+          else {
+            const steps = target.domainSteps ?? DEFAULT_DOMAIN_STEPS;
+            const resized = (core.domainScale ?? 1) !== (target.domainScale ?? 1) ||
+              (core.domainSteps ?? DEFAULT_DOMAIN_STEPS).some((step, axis) => step !== steps[axis]);
+            if (target.preset !== core.presetId || target.tier === core.gridTier || resized) {
+              core.setPreset(target.preset, target.domainScale ?? 1, steps);
+            }
+            if (target.tier !== core.gridTier) core.setTier(target.tier);
           }
-          if (target.tier !== core.gridTier) core.setTier(target.tier);
-        }
-        core.setCameraPose(target.camera);
-        applyStudioScene(core, target);
-        if (reuseDecor && newScene) reattached = decor.reattach(newScene);
-      }, false);
-      const core = host.current;
-      if (!built || !core || signal?.aborted || hostRef.current !== host) return null;
-      const loaded = reattached || await decor.load(core.engineId === 'approx' ? null : newScene, signal);
-      return loaded && !signal?.aborted && hostRef.current === host && host.current === core ? core : null;
+          activePositions = targetPositions;
+          core.setCameraPose(target.camera);
+          applyStudioScene(core, target);
+          if (moved) { decor.adopt(moved); moved = undefined; reattached = true; }
+          else if (reuseDecor && newScene) reattached = decor.reattach(newScene);
+        }, false);
+        const core = host.current;
+        if (!built || !core || signal?.aborted || hostRef.current !== host) return null;
+        const loaded = reattached || await decor.load(core.engineId === 'approx' ? null : newScene, signal);
+        return loaded && !signal?.aborted && hostRef.current === host && host.current === core ? core : null;
+      } catch (failure) {
+        if (request?.aborted) return null;
+        throw failure;
+      } finally {
+        if (moved) disposeDecor(moved.decor);
+      }
     };
     try {
       let core = await prepare(document, scene, enablePaddle, cancel);
@@ -566,6 +601,7 @@ export function useFlameStudio() {
         core = await prepare(previous, previousScene, previousPaddle, undefined, previousPaddlePose);
         if (!core) return false;
       } else if (core) {
+        scene = movedStudioScene(document) ?? scene;
         studioSceneRef.current = scene;
         let paddleMessage = '';
         if (enablePaddle && !presetSupportsPaddle(getPreset(previous.preset))) {
@@ -629,8 +665,14 @@ export function useFlameStudio() {
     const steps: [number, number, number] = [...(source.domainSteps ?? DEFAULT_DOMAIN_STEPS)];
     if (axisEdit) steps[axisEdit.axis] = axisEdit.step;
     const withCamera = documentWithCamera(source, stale ? undefined : camera);
-    const next = reset ? defaultSceneDocument(nextPreset, nextTier)
-      : { ...withCamera, tier: nextTier, ...(axisEdit ? { domainSteps: steps } : {}), ...(domainScale === undefined ? {} : { domainScale }) };
+    let next: SceneDocument;
+    try {
+      next = validateSceneDocument(reset ? defaultSceneDocument(nextPreset, nextTier)
+        : { ...withCamera, tier: nextTier, ...(axisEdit ? { domainSteps: steps } : {}), ...(domainScale === undefined ? {} : { domainScale }) });
+    } catch (failure) {
+      setToolNotice(failure instanceof Error ? failure.message : String(failure));
+      return false;
+    }
     const message = stale && camera ? 'Caméra non enregistrée. La sauvegarde a changé dans un autre onglet.' : '';
     if (serializeSceneDocument(next) === serializeSceneDocument(source)) {
       return rebuildDocument(stale ? fallback : previous, { restore: stale, message });
@@ -891,6 +933,10 @@ export function useFlameStudio() {
   const selectProfile = (next: RenderProfileId) => {
     const previous = profileRef.current;
     if (next === previous || (!ready && phase !== 'error')) return;
+    if (next === 'approx' && hasScenePositions(documentRef.current)) {
+      setToolNotice('Les positions de cette scène requièrent le moteur TSL.');
+      return;
+    }
     stopSpectacle();
     if (ready && (preparingRef.current || !flushCameraBefore('Changement de profil'))) return;
     const core = hostRef.current?.current;

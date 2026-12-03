@@ -157,6 +157,12 @@ impl Shell {
         bench: Option<bench::Bench>,
     ) -> Result<(), String> {
         self.stop_show(false);
+        let profile_id = if scene.document.moved_decor().is_some() && self.studio.profile == "basic"
+        {
+            "balanced"
+        } else {
+            self.studio.profile
+        };
         let description = match scene.preview {
             Ok(plan) => {
                 let retained = plan
@@ -189,7 +195,7 @@ impl Shell {
                         patch: plan.render_overrides(&scene.document)?,
                     },
                     Command::Profile {
-                        id: self.studio.profile.into(),
+                        id: profile_id.into(),
                     },
                 ];
                 if let Some(piece) = Piece::equipped(&scene.document, self.studio.profile) {
@@ -223,6 +229,7 @@ impl Shell {
         };
         self.release_scene(true);
         self.studio.admit(scene.document, scene.path);
+        self.studio.profile = profile_id;
         self.scene_aim = [0.; 2];
         self.pending_camera = None;
         self.camera_settle = None;

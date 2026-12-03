@@ -32,19 +32,20 @@ fn run(e: &mut wgpu::CommandEncoder, c: &Compute) {
 impl CabinGpu {
     pub fn new(
         d: &wgpu::Device,
-        grid: &Grid,
+        domain: (&Grid, &[crate::recipe::Solid]),
         u: &wgpu::Buffer,
         mask: &Field,
         gas: &Field,
         pressure: &[Pressure],
     ) -> Result<Self, String> {
+        let (grid, solids) = domain;
         let [nx, ny, nz] = grid.dims;
         if !nx.is_multiple_of(4)
             || grid.cell_count * 16 > d.limits().max_storage_buffer_binding_size as usize
         {
             return Err("Dimensions du stock Cabane hors limites".into());
         }
-        let layout = Layout::new(grid);
+        let layout = Layout::with_solids(grid, solids);
         let count = grid.cell_count as u32;
         let buffer = |label, data: &[u8]| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor {

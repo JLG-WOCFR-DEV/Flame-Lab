@@ -31,10 +31,10 @@ const invalid = (value, message) => assert.throws(() => validateSceneDocument(va
   return true;
 });
 
-test('C122: still wind orientation round-trips and legacy share bytes are stable', () => {
+test('C122: still wind orientation round-trips and legacy share bytes stay readable', () => {
   const calm = createSceneDocument('brasier', 'S');
   calm.flow.wind = [0, 0, 0];
-  const legacy = encodeSceneHash(calm);
+  const legacy = '#flame-core-v1=' + Buffer.from(JSON.stringify({ ...calm, version: 1 })).toString('base64url');
   assert.equal(createHash('sha256').update(legacy).digest('hex'), 'c96b9754a98c02c5d0df8fc7b76de2fe3aa846c48ee082bb5273dfe7be87f07e');
   assert.deepEqual(decodeSceneHash(legacy), calm);
   assert.equal(Object.hasOwn(decodeSceneHash(legacy), 'windOrientation'), false);
@@ -198,7 +198,7 @@ test('validation detaches nested vectors and canonicalises without mutating inpu
 
 test('temporalBlend is an optional v1 override with inclusive bounds and unchanged old documents', () => {
   const old = scene();
-  assert.equal(old.version, 1);
+  assert.equal(old.version, 2);
   assert.equal(Object.hasOwn(parseSceneDocument(serializeSceneDocument(old)).render, 'temporalBlend'), false);
   for (const temporalBlend of [0, 0.8, 0.95]) {
     const input = { ...old, render: { ...old.render, temporalBlend } };
@@ -212,7 +212,7 @@ test('temporalBlend is an optional v1 override with inclusive bounds and unchang
 
 test('emptySpaceSkip is an optional integer v1 override with a strict 0/1 rollback', () => {
   const old = scene();
-  assert.equal(old.version, 1);
+  assert.equal(old.version, 2);
   assert.equal(Object.hasOwn(parseSceneDocument(serializeSceneDocument(old)).render, 'emptySpaceSkip'), false);
   for (const emptySpaceSkip of [0, 1]) {
     const input = { ...old, render: { ...old.render, emptySpaceSkip } };
@@ -297,7 +297,7 @@ test('strict corruption rejection: shape, missing keys, unknown values/fields, n
   for (const key of Object.keys(scene())) {
     const input = scene(); delete input[key]; invalid(input, /requis/);
   }
-  for (const patch of [{ version: 2 }, { version: '1' }, { preset: 'inconnu' }, { preset: '__proto__' }, { tier: 'XXL' }, { tier: 1 }]) {
+  for (const patch of [{ version: 3 }, { version: '1' }, { preset: 'inconnu' }, { preset: '__proto__' }, { tier: 'XXL' }, { tier: 1 }]) {
     invalid({ ...scene(), ...patch }, /inconnu/);
   }
   invalid({ ...scene(), field: [] }, /champ inconnu/);
@@ -364,7 +364,7 @@ test('JSON corruption, future versions, truncation and oversized inputs fail in 
     assert.throws(() => parseSceneDocument(json), /corrompu|mal formé/);
   }
   assert.throws(() => parseSceneDocument(' '.repeat(MAX_SCENE_JSON_LENGTH + 1)), /trop volumineux/);
-  assert.throws(() => parseSceneDocument(serializeSceneDocument(scene()).replace('"version":1', '"version":7')), /version inconnue/);
+  assert.throws(() => parseSceneDocument(serializeSceneDocument(scene()).replace('"version":2', '"version":7')), /version inconnue/);
   assert.throws(() => parseSceneDocument(serializeSceneDocument(scene()).replace('"exposure":4', '"exposure":1e309')), /nombre fini/);
 });
 

@@ -16,7 +16,7 @@ const FIXTURES: &str = concat!(
 fn fixture(name: &str) -> Vec<Value> {
     let source = fs::read_to_string(Path::new(FIXTURES).join(format!("{name}.json"))).unwrap();
     let data: Value = serde_json::from_str(&source).unwrap();
-    assert_eq!(data["version"], 1);
+    assert_eq!(data["version"], if name == "positions" { 2 } else { 1 });
     data["cases"].as_array().unwrap().clone()
 }
 fn text(input: &Value) -> String {
@@ -36,13 +36,23 @@ fn scene_v1_corpus() {
     let mut roundtrips = BTreeMap::new();
     let mut raw = 0;
     for category in [
-        "valid", "legacy", "neutral", "edited", "corrupt", "share", "autosave",
+        "valid",
+        "legacy",
+        "neutral",
+        "edited",
+        "corrupt",
+        "share",
+        "autosave",
+        "positions",
     ] {
         for case in fixture(category) {
             let id = case["id"].as_str().unwrap();
             assert!(ids.insert(id.to_owned()));
             let input = &case["input"];
-            let expected = &case["expected"];
+            let mut expected = case["expected"].clone();
+            if expected["document"].is_object() {
+                expected["document"]["version"] = 2.into();
+            }
             if let Some(source) = match input["kind"].as_str().unwrap() {
                 "scene" => Some(input["value"].to_string()),
                 "scene-text" => Some(text(input)),
@@ -52,7 +62,7 @@ fn scene_v1_corpus() {
                     Ok(doc) => json!({"document":doc.value()}),
                     Err(err) => json!({"reject":{"code":err.code,"path":err.path}}),
                 };
-                assert_eq!(&actual, expected, "{id}");
+                assert_eq!(actual, expected, "{id}");
                 raw += 1;
             }
             // Also covers the document delivered by every transport, including
@@ -69,7 +79,7 @@ fn scene_v1_corpus() {
             }
         }
     }
-    assert_eq!((ids.len(), raw), (121, 78));
+    assert_eq!((ids.len(), raw), (156, 108));
     if let Some(dest) = exchange {
         assert_eq!(roundtrips.len(), from_ts.unwrap().len());
         fs::write(dest, serde_json::to_vec(&roundtrips).unwrap()).unwrap();
@@ -81,6 +91,32 @@ fn check_projection(doc: &SceneDocument) {
     assert_eq!(applied["id"], doc.preset());
     assert_eq!(plan.grid.tier, doc.tier());
     assert_eq!(applied["camera"], doc.value()["camera"]);
+    for (group, components) in [
+        ("emitters", &applied["brushes"]),
+        ("obstacles", &applied["solids"]),
+    ] {
+        if let Some(positions) = doc.value()[group].as_object() {
+            let components = components.as_array().unwrap();
+            for (id, position) in positions {
+                let component = if group == "emitters" {
+                    components.iter().find(|brush| brush["id"] == id.as_str())
+                } else if let Some(index) = id.strip_prefix("solide-") {
+                    components.get(index.parse::<usize>().unwrap())
+                } else {
+                    assert!(doc.moved_decor().is_some(), "{id}");
+                    continue;
+                }
+                .unwrap();
+                for axis in 0..3 {
+                    assert_eq!(
+                        component["a"][axis].as_f64(),
+                        position[axis].as_f64(),
+                        "{id}[{axis}]"
+                    );
+                }
+            }
+        }
+    }
     for group in ["combustion", "flow", "render"] {
         for (k, v) in doc.value()[group].as_object().unwrap() {
             if applied[group].get(k).is_some() {
@@ -137,7 +173,7 @@ fn formatting_and_number_spelling_do_not_change_admission() {
     let original = parse(&doc.to_string()).unwrap();
     let source = original
         .serialize()
-        .replace("\"version\":1", "\"version\":1.00000000000000001");
+        .replace("\"version\":2", "\"version\":1.00000000000000001");
     assert_eq!(parse(&source).unwrap(), original);
     // Supplementary characters occupy two UTF-16 units, although they encode to four bytes.
     let mut source = format!("\"{}\"", "🪵".repeat(8191));

@@ -33,7 +33,10 @@ for (const file of ['presets.ts', 'FlameCore.ts', 'sim/FlameSolver.ts', 'sim/gri
 const recipes = PRESETS.map(p => ({ ...p, brushes: p.brushes.map(withoutFuelProfile), aspect: p.aspect ?? [1, 2, 1], combustion: frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...p.combustion }),
   // C75: the Rust contract is frozen and refuses unknown fields; TSL-only render keys stay out of the export.
   flow: { ...DEFAULT_FLOW, ...p.flow }, render: frozenRenderParams({ ...DEFAULT_RENDER, ...p.render }) }));
-await write('recipes.json', { schema: 1, sourceHashes: hashes, recipes });
+// These hashes describe the frozen wasm recipe snapshot. Regenerate and
+// compare its recipe data, while leaving its embedded provenance intact.
+const frozen = JSON.parse(await readFile(new URL('crates/flame-core/assets/recipes.json', root), 'utf8'));
+await write('recipes.json', { schema: 1, sourceHashes: frozen.sourceHashes, recipes });
 const grids = [];
 for (const recipe of recipes) for (const tier of GRID_TIERS) {
   const grid = createGridSpec(tier, recipe.worldHeight, recipe.aspect);

@@ -14,6 +14,7 @@
 import type { Mesh } from 'three';
 import type { GridSpec } from '../sim/gridSpec.ts';
 import type { Vec3 } from '../sim/emitters.ts';
+import type { SolidShape } from '../sim/solids.ts';
 import { OBSTACLE_LIMITS, validateObstacleGrid, type ObstacleMeshSnapshot, type ObstacleResponse } from './contracts.ts';
 
 export { OBSTACLE_LIMITS } from './contracts.ts';
@@ -76,6 +77,7 @@ export async function buildObstacleMask(
   floorCenter: Vec3,
   meshes: readonly Mesh[],
   signal?: AbortSignal,
+  solids?: readonly SolidShape[],
 ): Promise<Uint8Array> {
   signal?.throwIfAborted();
   validateObstacleGrid(grid, floorCenter);
@@ -116,7 +118,7 @@ export async function buildObstacleMask(
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) { abort(); return; }
     try {
-      worker.postMessage({ grid: domain, floorCenter: floor, meshes: snapshots }, snapshots.map((s) => s.triangles.buffer));
+      worker.postMessage({ grid: domain, floorCenter: floor, meshes: snapshots, solids }, snapshots.map((s) => s.triangles.buffer));
     } catch (error) { finish(error); }
   });
 }

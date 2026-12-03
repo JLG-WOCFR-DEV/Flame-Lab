@@ -18,6 +18,7 @@ const fixtures = {
   corrupt: new URL('../fixtures/scene-v1/corrupt.json', import.meta.url),
   share: new URL('../fixtures/scene-v1/share.json', import.meta.url),
   autosave: new URL('../fixtures/scene-v1/autosave.json', import.meta.url),
+  positions: new URL('../fixtures/scene-v1/positions.json', import.meta.url),
 };
 
 // The production error currently carries a French message. Translate only known
@@ -35,7 +36,7 @@ const sceneErrors = [
   [/^booléen attendu\.$/, 'boolean-required'],
   [/^tableau de trois nombres attendu\.$/, 'vec3-required'],
   [/^direction non nulle requise\.$/, 'nonzero-vector-required'],
-  [/^(valeur hors bornes \[|distance de visée hors bornes \[|intensité maximale de )/, 'out-of-range'],
+  [/^(valeur hors bornes \[|distance de visée hors bornes \[|intensité maximale de |nombre de positions hors bornes)/, 'out-of-range'],
   [/^(recette inconnue\.|qualité inconnue |pièce inconnue\.)/, 'unknown-reference'],
   [/^outil indisponible pour cette recette\.$/, 'unavailable-tool'],
   [/^combinaison d’outils inconnue\.$/, 'incompatible-tools'],
@@ -164,7 +165,8 @@ function run(write) {
   for (const [category, url] of Object.entries(fixtures)) {
     const source = readFileSync(url, 'utf8');
     const fixture = JSON.parse(source);
-    assert.equal(fixture.version, 1, `${category} : version du corpus`);
+    const version = category === 'positions' ? 2 : 1;
+    assert.equal(fixture.version, version, `${category} : version du corpus`);
     assert.equal(fixture.category, category);
     assert.ok(Array.isArray(fixture.cases) && fixture.cases.length, `${category} : corpus vide`);
     let accepted = 0;
@@ -176,6 +178,11 @@ function run(write) {
       let actual;
       try {
         actual = replay(entry.input);
+        if (actual.document) {
+          assert.equal(actual.document.version, 2, label);
+          // Compare the entire historical v1 document after projecting its version.
+          if (version === 1) actual.document = { ...actual.document, version };
+        }
       } catch (error) {
         throw new Error(`${label} : ${error.message}`, { cause: error });
       }

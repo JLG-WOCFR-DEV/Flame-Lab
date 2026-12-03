@@ -1157,6 +1157,10 @@ fn basique_api_publique() {
     call!(blow_at(None, [0., 0., -1.])).unwrap();
     assert!(call!(bed_steam()).is_empty());
     assert!(call!(active_grid()).is_some());
+    assert_eq!(
+        call!(corridor_session()).err().unwrap(),
+        "Recette Couloir requise"
+    );
     assert_eq!(call!(render_params()).exposure, 0.2);
     let pose = call!(get_camera_pose());
     call!(set_camera_pose(pose)).unwrap();
@@ -1172,6 +1176,24 @@ fn basique_api_publique() {
         None
     );
 
+    let recipe = flame_core::recipe::native("brasier").unwrap();
+    let mut placed = serde_json::json!({"version":2,"preset":"brasier","tier":"S","camera":recipe.camera,
+        "combustion":{},"flow":{},"render":{},"emitters":{"nappe":[0.25,0.12,0.1]}});
+    let document = flame_core::document::parse(&placed.to_string()).unwrap();
+    let plan = flame_core::recipe::DocumentRecipe::prepare(&document).unwrap();
+    let mut core =
+        Core::with_document_plan(device, queue, wgpu::TextureFormat::Rgba8Unorm, plan, None)
+            .unwrap();
+    let bed = |core: &Core| flame_core::session::StudioView::studio_bed(core).unwrap().a;
+    assert_eq!(bed(&core), [0.25, 0.12, 0.1]);
+    placed["emitters"]["nappe"] = serde_json::json!([-0.25, 0.15, 0.15]);
+    core.apply_commands(&[flame_core::session::Command::RecipeDocument {
+        document: placed,
+        profile: "balanced".into(),
+    }])
+    .unwrap();
+    assert_eq!(bed(&core), [-0.25, 0.15, 0.15]);
+
     let source = include_str!("../src/sim/basic.rs")
         .split("impl Basic {")
         .next()
@@ -1180,7 +1202,16 @@ fn basique_api_publique() {
         .split("pub fn ")
         .skip(1)
         .map(|signature| signature.split('(').next().unwrap())
-        .filter(|name| !["new", "for_recipe", "with_grid", "with_native_grid"].contains(name))
+        .filter(|name| {
+            ![
+                "new",
+                "for_recipe",
+                "with_grid",
+                "with_native_grid",
+                "with_document_plan",
+            ]
+            .contains(name)
+        })
         .collect();
     assert_eq!(audited, expected);
 }

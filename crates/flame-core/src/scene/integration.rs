@@ -179,3 +179,40 @@ impl CoreScene {
         )
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn placed_recipe_props(
+    id: &str,
+    offsets: &[Option<[f64; 3]>],
+) -> Result<Vec<PropMesh>, String> {
+    let catalogue = reference();
+    let mut recipe: SceneRecipe = match id {
+        "cabane" => serde_json::from_str(include_str!("../../assets/native-cabin-scene.json")),
+        "couloir" => serde_json::from_value(super::catalogue::catalogue().corridor.scene.clone()),
+        "arene" => serde_json::from_str(include_str!("../../assets/native-arene-scene.json")),
+        _ => Ok(catalogue
+            .recipes
+            .into_iter()
+            .find(|r| r.id == id)
+            .ok_or("Recette scène inconnue")?),
+    }
+    .map_err(|error| error.to_string())?;
+    for (prop, offset) in recipe.props.iter_mut().zip(offsets) {
+        if let Some(offset) = offset {
+            super::catalogue::translate_prop(prop, *offset);
+        }
+    }
+    let mut props = vec![catalogue.floor];
+    props.extend(recipe.props);
+    if id == "couloir" {
+        props.extend(
+            super::catalogue::catalogue()
+                .corridor
+                .nozzle
+                .iter()
+                .cloned(),
+        );
+    }
+    validate_props(&props)?;
+    Ok(props)
+}

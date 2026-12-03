@@ -52,13 +52,26 @@ fn main() -> Result<(), Box<dyn Error>> {
     let info = adapter.get_info();
     let start = Instant::now();
     let (device, queue) = pollster::block_on(request_device(&adapter))?;
-    let mut core = Core::for_recipe(
-        device,
-        queue,
-        wgpu::TextureFormat::Rgba8Unorm,
-        &recipe,
-        tier,
-    )?;
+    let native_march = args.iter().any(|arg| arg == "--profile-native-march");
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut core = if native_march {
+        let doc = json!({"version":1,"preset":recipe,"tier":tier,
+            "camera":flame_core::recipe::get(&recipe)?.camera,"flow":{},"combustion":{},"render":{}});
+        let plan = flame_core::recipe::DocumentRecipe::prepare(&flame_core::document::parse(
+            &doc.to_string(),
+        )?)?;
+        let mut core = Core::with_native_grid(device, queue, format, plan.recipe, plan.grid)?;
+        core.scene = Some(flame_core::scene::CoreScene::new(
+            &core.device,
+            &core.queue,
+            &recipe,
+            core.render.size(),
+        )?);
+        core.bind_scene()?;
+        core
+    } else {
+        Core::for_recipe(device, queue, format, &recipe, tier)?
+    };
     // C48: simulation overrides (stabilizers) through the studio's uniform path.
     if let Some(patch) = arg("--sim-params") {
         core.set_simulation_params(&serde_json::from_str(&patch)?)?;
@@ -91,8 +104,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         core.dispose();
         return Ok(());
     }
-    if args.iter().any(|arg| arg == "--profile-post") {
-        render_cost::run(&mut core, frames, warmup, &out)?;
+    if native_march || args.iter().any(|arg| arg == "--profile-post") {
+        render_cost::run(&mut core, frames, warmup, &out, native_march)?;
         core.dispose();
         return Ok(());
     }

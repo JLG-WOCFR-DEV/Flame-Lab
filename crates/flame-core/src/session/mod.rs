@@ -282,7 +282,9 @@ mod corridor {
 }
 pub(crate) use corridor::Settings as CorridorSettings;
 mod score;
+mod spells;
 pub use corridor::{CorridorSession, corridor_nozzle_matrix};
+pub use spells::{SpellAim, SpellBook, SpellId, SpellSpace};
 
 pub use score::Score;
 
@@ -295,6 +297,10 @@ use serde_json::Value;
 pub enum Command {
     Brushes {
         brushes: Vec<recipe::Brush>,
+    },
+    CastSpell {
+        id: SpellId,
+        aim: SpellAim,
     },
     ShowBrushes {
         brushes: Vec<recipe::Brush>,
@@ -420,6 +426,9 @@ impl Core {
         for command in commands {
             match command {
                 Command::Brushes { brushes } => self.set_tool_brushes(brushes)?,
+                Command::CastSpell { id, aim } => {
+                    self.volumetric_mut()?.cast_spell(*id, *aim)?;
+                }
                 Command::ShowBrushes { brushes } => self.set_show_brushes(brushes)?,
                 Command::Camera { pose } => self.set_camera_pose(pose.clone())?,
                 Command::Water { point } => self.water_at(*point)?,

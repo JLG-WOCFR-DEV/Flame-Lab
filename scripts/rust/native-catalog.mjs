@@ -58,13 +58,10 @@ const nozzle = new Function('THREE', stripTypeScriptTypes(nozzleSource) + '\nret
 nozzle.children[2].material.emissiveIntensity = 2.5;
 const { meshSnapshot, sceneRecipe } = await import('./scene-export.mjs');
 
-const unavailable = {
-  arene: 'La session de jeu et les sorts restent à porter.',
-};
 const recipes = PRESETS.map(p => {
   const { id, label, worldHeight, boundary, camera } = p;
   const render = { ...DEFAULT_RENDER, ...p.render };
-  const expected = unavailable[id] ? null : {
+  const expected = {
     id, worldHeight, aspect: p.aspect ?? [1, 2, 1], boundary, camera,
     combustion: id === 'cabane' ? { ...DEFAULT_COMBUSTION, ...p.combustion }
       : frozenCombustionParams({ ...DEFAULT_COMBUSTION, ...p.combustion }),
@@ -76,7 +73,7 @@ const recipes = PRESETS.map(p => {
     brushes: p.brushes.map(withoutFuelProfile),
     solids: p.solids.map(({ shape, a, b, radius }) => ({ shape, a, b, radius })),
   };
-  return { id, label, unavailable: unavailable[id] ?? null, expected };
+  return { id, label, unavailable: null, expected };
 });
 const decors = [];
 // The embedded glTF buffers use Three's fetch path, which emits ProgressEvent.
@@ -132,12 +129,15 @@ const bytes = JSON.stringify({ recipes, decors, corridor: corridorData }) + '\n'
 if (process.argv.includes('--check')) assert.equal(await readFile(file, 'utf8') === bytes, true, 'Catalogue natif TS périmé');
 else await writeFile(file, bytes);
 
+const arena = PRESETS.find(p => p.id === 'arene');
 const festival = PRESETS.find(p => p.id === 'festival');
 const grid = createGridSpec('M', festival.worldHeight, festival.aspect);
 createShowSession(festival.show, showDomain(grid.worldSize), MAX_BRUSHES - festival.brushes.length, 1 / 60);
 for (const [name, data] of [
   ['native-festival', recipes.find(p => p.id === 'festival').expected],
   ['festival-score', festival.show],
+  ['native-arene', recipes.find(p => p.id === 'arene').expected],
+  ['native-arene-scene', { ...sceneRecipe(arena), sceneLight: arena.sceneLight }],
   ['native-festival-scene', sceneRecipe(festival)],
 ]) {
   const path = new URL(`../../crates/flame-core/assets/${name}.json`, import.meta.url);

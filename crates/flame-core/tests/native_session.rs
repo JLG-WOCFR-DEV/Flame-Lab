@@ -123,13 +123,15 @@ fn festival_metal() {
         bytes
     };
     let initial = live();
-    let root = std::env::var_os("FLAME_C144B_OUTPUT").map_or_else(
-        || {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../artifacts/refonte/C144/stepb")
-        },
-        std::path::PathBuf::from,
-    );
+    let root = std::env::var_os("FLAME_C144_OUTPUT")
+        .or_else(|| std::env::var_os("FLAME_C144B_OUTPUT"))
+        .map_or_else(
+            || {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../artifacts/refonte/C144/stepc")
+            },
+            std::path::PathBuf::from,
+        );
     std::fs::create_dir_all(&root).unwrap();
 
     for mode in ["native", "permute", "cancel"] {
@@ -146,6 +148,10 @@ fn festival_metal() {
         core.volumetric_mut().unwrap().scene =
             Some(CoreScene::new(&device, &queue, "festival", [1280, 900]).unwrap());
         core.bind_scene().unwrap();
+        assert!(
+            core.decor_light().is_some(),
+            "Festival utilise le champ Équilibré"
+        );
         core.resize(1280, 900).unwrap();
         core.set_render_params(&serde_json::json!({"raySteps":96, "renderScale":0.5}))
             .unwrap();
@@ -210,7 +216,11 @@ fn festival_metal() {
         if mode == "native" {
             assert_eq!(u64::from(core.step_count), total);
         }
-        if mode != "permute" {
+        if mode == "permute" {
+            core.reset();
+            core.frame(None, false, false, None);
+            assert!(map(&core.copy_image()) == background, "halo après reset");
+        } else {
             assert!(session.ended());
         }
         if mode == "cancel" {

@@ -53,6 +53,8 @@ pub struct ScenePass {
     )>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) corridor_lighting: Option<super::catalogue::CorridorLighting>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) scene_light: Option<super::integration::SceneLight>,
     meshes: Vec<Mesh>,
     disposed: bool,
 }
@@ -338,6 +340,8 @@ impl ScenePass {
             cabin: None,
             #[cfg(not(target_arch = "wasm32"))]
             corridor_lighting: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            scene_light: None,
             meshes: vec![],
             disposed: false,
         })
@@ -639,11 +643,9 @@ impl ScenePass {
         push(fire.position, fire.intensity);
         let (hemisphere, key_gain) = (0.25, 0.35);
         #[cfg(not(target_arch = "wasm32"))]
-        let (hemisphere, key_gain) = self
-            .corridor_lighting
-            .map_or((hemisphere, key_gain), |light| {
-                (light.hemisphere, light.key)
-            });
+        let (hemisphere, key_gain) = self.scene_light.map_or((hemisphere, key_gain), |light| {
+            (light.hemisphere, light.key)
+        });
         push(cpu::color(0xff9a4a), 0.);
         push(cpu::color(0x8899aa).map(|v| v * hemisphere), 0.);
         push(cpu::color(0x1a1410).map(|v| v * hemisphere), 0.);

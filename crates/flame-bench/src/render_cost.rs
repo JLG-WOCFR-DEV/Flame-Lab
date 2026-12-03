@@ -4,9 +4,16 @@ use flame_core::{context::*, render::PostEffect};
 use serde_json::json;
 use std::{error::Error, fs, path::Path};
 
-pub fn run(core: &mut Core, frames: u32, warmup: u32, out: &Path) -> Result<(), Box<dyn Error>> {
+pub fn run(
+    core: &mut Core,
+    frames: u32,
+    warmup: u32,
+    out: &Path,
+    native_march: bool,
+) -> Result<(), Box<dyn Error>> {
     core.reset();
-    for _ in 0..480 {
+    let steps = if native_march { 120 } else { 480 };
+    for _ in 0..steps {
         core.frame(None, true, false, None);
         super::wait(&core.device)?;
     }
@@ -16,6 +23,13 @@ pub fn run(core: &mut Core, frames: u32, warmup: u32, out: &Path) -> Result<(), 
     }
     let mut summaries = vec![];
     for (name, effect) in PostEffect::ALL {
+        if native_march && !matches!(effect, PostEffect::Occupancy | PostEffect::Raymarch) {
+            continue;
+        }
+        // A disabled occupancy pass has no GPU work or valid Metal timestamp.
+        if native_march && matches!(effect, PostEffect::Occupancy) && !core.render.params().skip() {
+            continue;
+        }
         for f in 0..warmup + frames {
             let mut encoder = core.device.create_command_encoder(&Default::default());
             let measured = f.checked_sub(warmup);
@@ -86,7 +100,7 @@ pub fn run(core: &mut Core, frames: u32, warmup: u32, out: &Path) -> Result<(), 
     fs::write(
         out.join("post-costs.json"),
         serde_json::to_string_pretty(
-            &json!({"method":"isolated GPU timestamp union; warmed existing targets; wait after every submission; read once after each campaign","time":8,"warmup":warmup,"frames":frames,"timestampStride":TIMESTAMP_STRIDE,"timestampPeriodNs":core.queue.get_timestamp_period(),"resolution":core.render.size(),"params":core.render.params(),"effects":summaries}),
+            &json!({"method":"isolated GPU timestamp union; warmed existing targets; wait after every submission; read once after each campaign","time":f64::from(steps)/60.,"nativeMarch":native_march,"recipe":core.recipe_id(),"grid":core.grid,"warmup":warmup,"frames":frames,"timestampStride":TIMESTAMP_STRIDE,"timestampPeriodNs":core.queue.get_timestamp_period(),"resolution":core.render.size(),"params":core.render.params(),"effects":summaries}),
         )?,
     )?;
     Ok(())

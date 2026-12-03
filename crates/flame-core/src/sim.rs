@@ -54,7 +54,7 @@ pub struct VolumetricCore {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) cabin: Option<crate::cabin::CabinGpu>,
     #[cfg(not(target_arch = "wasm32"))]
-    native_embers: bool,
+    native: Option<NativeVolume>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) render_overrides: serde_json::Map<String, serde_json::Value>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -227,7 +227,7 @@ impl VolumetricCore {
             #[cfg(not(target_arch = "wasm32"))]
             cabin: None,
             #[cfg(not(target_arch = "wasm32"))]
-            native_embers: false,
+            native: None,
             #[cfg(not(target_arch = "wasm32"))]
             render_overrides: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -310,7 +310,7 @@ impl VolumetricCore {
         {
             core.coals = Some(crate::coals::CoalBed::new(&core.device, bed));
         }
-        core.native_embers = true;
+        core.native = Some(NativeVolume::new(&core));
         if core.recipe.id == "bois" {
             core.set_ember_rate(crate::cpu::embers::BOIS_RATE)?;
         } else if core.recipe.id == "cabane" {
@@ -637,7 +637,7 @@ impl VolumetricCore {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let recipe = {
-            let mut selected = if self.native_embers || self.render.native_look().is_some() {
+            let mut selected = if self.native.is_some() || self.render.native_look().is_some() {
                 recipe::native(id)?
             } else {
                 recipe::get(id)?
@@ -656,7 +656,7 @@ impl VolumetricCore {
             recipe,
             tier,
             #[cfg(not(target_arch = "wasm32"))]
-            self.native_embers,
+            self.native.is_some(),
         )?;
         // A recipe default belongs to that recipe. Explicit overrides and
         // existing C138 field selection on other recipes follow the host.
@@ -733,7 +733,7 @@ impl VolumetricCore {
         }
         let recipe = self.recipe.clone();
         let grid = recipe.grid(tier);
-        let create = if self.native_embers {
+        let create = if self.native.is_some() {
             Self::with_native_grid
         } else {
             Self::with_grid
@@ -1186,7 +1186,7 @@ impl VolumetricCore {
         }
         self.bind_scene_targets()?;
         #[cfg(not(target_arch = "wasm32"))]
-        if self.native_embers
+        if self.native.is_some()
             && matches!(self.recipe.id.as_str(), "festival" | "arene")
             && self.decor_override.is_none()
             && self.scene.is_some()
@@ -1269,9 +1269,9 @@ impl VolumetricCore {
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(cabin) = &self.cabin {
-            cabin.reset(&self.queue);
-            cabin.mask(&mut encoder, &self.mask);
+        if let Some(native) = &self.native {
+            native.reset_bricks(&mut encoder);
+            self.reset_cabin_mask(&mut encoder);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(paddle) = &mut self.paddle {
@@ -1374,6 +1374,10 @@ impl VolumetricCore {
             );
             self.queue.submit([head.finish()]);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(bricks) = self.active_bricks() {
+            bricks.encode(&mut encoder);
+        }
         self.render.encode(
             &mut encoder,
             &self.queue,
@@ -1448,6 +1452,7 @@ impl VolumetricCore {
         self.disposed = true;
         #[cfg(not(target_arch = "wasm32"))]
         {
+            self.native.take();
             self.coals.take();
             self.watering.take();
             self.cabin.take();
@@ -1489,3 +1494,45 @@ impl Drop for VolumetricCore {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "sim/water_metal.rs"]
 mod water_metal;
+
+/// Presence selects native volume effects across recipe/tier/profile changes.
+#[cfg(not(target_arch = "wasm32"))]
+struct NativeVolume {
+    bricks: Option<crate::bricks::Bricks>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl NativeVolume {
+    fn new(core: &VolumetricCore) -> Self {
+        let bricks = (std::env::var("FLAME_NATIVE_BRICKS").as_deref() == Ok("on")).then(|| {
+            crate::bricks::Bricks::new(
+                &core.device,
+                &core.grid,
+                &core.scalars,
+                &core.mask,
+                &core.sim_uniform,
+            )
+        });
+        Self { bricks }
+    }
+
+    fn reset_bricks(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(bricks) = &self.bricks {
+            bricks.reset(encoder);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl VolumetricCore {
+    pub(crate) fn active_bricks(&self) -> Option<&crate::bricks::Bricks> {
+        self.native.as_ref()?.bricks.as_ref()
+    }
+
+    fn reset_cabin_mask(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(cabin) = &self.cabin {
+            cabin.reset(&self.queue);
+            cabin.mask(encoder, &self.mask);
+        }
+    }
+}

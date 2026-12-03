@@ -389,6 +389,8 @@ pub fn blackbody_lut() -> Vec<f32> {
         .collect()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bricks;
 pub mod brushes;
 
 pub mod solver;

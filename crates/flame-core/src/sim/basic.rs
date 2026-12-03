@@ -151,6 +151,11 @@ impl Core {
             .as_ref()
             .filter(|_| volume.render.native_look().is_some())
             .ok_or("Le profil requiert une scène native active")?;
+        if volume.paddle.is_some() {
+            return Err(
+                "Changement de grille indisponible avec palette, eau ou masque actif".into(),
+            );
+        }
         let params = volume.render.params().clone();
         let look = volume.render.native_look().unwrap();
         let mut state = ApproxState::new(volume.recipe_id(), DEFAULT_APPROX_SEED)?;

@@ -1224,3 +1224,24 @@ fn bascule_basique_conserve_les_reglages() {
         assert!(before == after, "{name}: la bascule a changé l’image");
     }
 }
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bascule_basique_refuse_la_palette_active() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut core = with_native_scene(&device, &queue, "brasier", Tier::M);
+    core.resize(64, 64).unwrap();
+    core.place_paddle(flame_core::bar::PaddleShape::Paddle, [0., 0.3, 0.], 0.)
+        .unwrap();
+    let expected = core.set_render_profile("fluid").err().unwrap();
+    let settings = core.settings();
+    core.frame(None, false, true, None);
+    let before = image(&core);
+    assert_eq!(core.set_render_profile("basic").err().unwrap(), expected);
+    assert!(!core.is_basic());
+    assert_eq!(core.settings(), settings);
+    core.frame(None, false, true, None);
+    assert!(image(&core) == before);
+    core.move_paddle([0., 0.31, 0.], 0.).unwrap();
+}

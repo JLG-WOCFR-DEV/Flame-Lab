@@ -274,7 +274,7 @@ fn corridor_commands(
 }
 
 #[test]
-#[ignore = "trace TS produite par scripts/rust/corridor-export.mjs"]
+#[ignore = "trace TS produite par native-catalog.mjs --corridor-trace"]
 fn corridor_typescript_mirror() {
     use flame_core::{
         grid::Tier,

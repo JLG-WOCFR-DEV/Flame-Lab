@@ -294,7 +294,7 @@ struct Vectors {
 }
 fn vectors() -> Vectors {
     let result = std::process::Command::new("node")
-        .current_dir(directory().ancestors().nth(3).unwrap())
+        .current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .arg("scripts/refonte/c137-oracle.mjs")
         .output()
         .unwrap();

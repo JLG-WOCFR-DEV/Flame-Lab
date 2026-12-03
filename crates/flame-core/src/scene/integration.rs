@@ -28,6 +28,10 @@ impl CoreScene {
                 serde_json::from_str(include_str!("../../assets/native-festival-scene.json"))
                     .map_err(|e| e.to_string())?,
             ),
+            "arene" => Some(
+                serde_json::from_str(include_str!("../../assets/native-arene-scene.json"))
+                    .map_err(|e| e.to_string())?,
+            ),
             _ => recipe,
         };
         let recipe = recipe.ok_or("Recette scène inconnue")?;

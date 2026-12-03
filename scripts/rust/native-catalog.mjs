@@ -17,7 +17,6 @@ import { meshSnapshot, sceneRecipe } from './scene-export.mjs';
 
 const unavailable = {
   couloir: 'La vue subjective et la lance portée restent à porter.',
-  arene: 'La session de jeu et les sorts restent à porter.',
 };
 const recipes = PRESETS.map(p => {
   const { id, label, worldHeight, boundary, camera } = p;
@@ -83,6 +82,8 @@ createShowSession(festival.show, showDomain(grid.worldSize), MAX_BRUSHES - festi
 for (const [name, data] of [
   ['native-festival', recipes.find(p => p.id === 'festival').expected],
   ['festival-score', festival.show],
+  ['native-arene', recipes.find(p => p.id === 'arene').expected],
+  ['native-arene-scene', sceneRecipe(PRESETS.find(p => p.id === 'arene'))],
   ['native-festival-scene', sceneRecipe(festival)],
 ]) {
   const path = new URL(`../../crates/flame-core/assets/${name}.json`, import.meta.url);

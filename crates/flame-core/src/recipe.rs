@@ -204,6 +204,7 @@ pub fn native(id: &str) -> Result<Recipe, String> {
     let native_export = match id {
         "cabane" => Some(include_str!("../assets/native-cabin.json")),
         "festival" => Some(include_str!("../assets/native-festival.json")),
+        "arene" => Some(include_str!("../assets/native-arene.json")),
         _ => None,
     };
     if let Some(source) = native_export {

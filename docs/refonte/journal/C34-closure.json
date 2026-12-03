@@ -61,6 +61,7 @@
     "crates/flame-core/shaders/scene_display.wgsl",
     "crates/flame-core/shaders/sim.wgsl",
     "crates/flame-core/shaders/steam.wgsl",
+    "crates/flame-core/shaders/temporal_motion.wgsl",
     "crates/flame-core/shaders/wet_bed.wgsl",
     "crates/flame-core/src/bar.rs",
     "crates/flame-core/src/bar/metal.rs",

@@ -268,4 +268,157 @@ fn all_post_shaders_validate() {
         .validate(&module)
         .unwrap();
     }
+    let motion = concat!(
+        include_str!("../shaders/render_post.wgsl"),
+        include_str!("../shaders/temporal_motion.wgsl")
+    );
+    let module = naga::front::wgsl::parse_str(motion)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(motion)));
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .unwrap();
+}
+
+#[test]
+fn temporal_reprojection_matches_tsl() {
+    let grid = Grid::with_dims(Tier::S, 2., [16, 32, 16]).unwrap();
+    let size = [640, 450];
+    let mut camera = Camera::new(
+        CameraPose {
+            position: [1.7, 1.3, 3.8],
+            target: [0., 1., 0.],
+            fov: 42.,
+        },
+        2.,
+        size,
+    )
+    .unwrap();
+    let mut history = TemporalHistory::default();
+    let mut previous = camera.view_projection();
+    // Values from temporalBlend.ts and Three r185, with an unjittered WebGPU camera.
+    for (offset, width, time, blend, reduced, expected_weight, reproject) in [
+        (0., 640, 0., 0.8, false, 0., false),
+        (0.001, 640, 1., 0.8, false, 0.8, false),
+        (0.002, 640, 2., 0.8, false, 0.8, true),
+        (0.026, 640, 3., 0.8, false, 0.7394321521953867, true),
+        (0.25, 640, 4., 0.8, false, 0., false),
+        (0.25, 640, 5., 0.8, false, 0.8, false),
+        (0.25, 320, 6., 0.8, false, 0., false),
+        (0.25, 320, 7., 0.8, true, 0., false),
+        (0.25, 320, 8., 0.8, false, 0., false),
+        (0.25, 320, 7., 0.8, false, 0., false),
+        (0.25, 320, 8., 0., false, 0., false),
+        (0.25, 320, 9., 0.8, false, 0., false),
+    ] {
+        camera.set_framing_offset(offset);
+        let current = camera.view_projection();
+        let (weight, sampled_matrix) =
+            history.update_with_reprojection(current, [width, 450], time, blend, reduced, &grid);
+        close(weight, expected_weight);
+        assert_eq!(sampled_matrix, reproject.then_some(previous));
+        previous = current;
+    }
+    let mut behind = previous;
+    behind[15] = -behind[15];
+    assert_eq!(
+        history.update_with_reprojection(behind, [320, 450], 10., 0.8, false, &grid),
+        (0., None)
+    );
+
+    camera.set_framing_offset(0.002);
+    let previous = camera.view_projection();
+    camera.pose.position = [1.62, 1.35, 3.8];
+    camera.pose.target = [0.08, 1.02, 0.];
+    camera.set_framing_offset(0.026);
+    let inverse = camera.inverse_view_projection();
+    for (uv, expected) in [
+        ([0.5, 0.5], [0.5161327467517614, 0.518326302816543]),
+        ([0.02, 0.1], [0.045382504115511535, 0.12231905899529782]),
+    ] {
+        let actual = reproject_volume_uv(uv, &inverse, &previous, &grid).unwrap();
+        for i in 0..2 {
+            close(actual[i], expected[i]);
+        }
+    }
+    assert_eq!(
+        reproject_volume_uv([0.5, 0.99], &inverse, &previous, &grid),
+        None
+    );
+    assert_eq!(
+        reproject_volume_uv([0.5, 0.5], &inverse, &behind, &grid),
+        None
+    );
+}
+
+#[test]
+#[ignore = "Metal sous verrou TCP 47391"]
+fn smooth_native_camera_reprojects_history() {
+    use flame_core::{context, recipe, sim::Core};
+    let _lock = context::campaign_lock().unwrap();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+    let recipe = recipe::native("bougie").unwrap();
+    let grid = recipe.grid(Tier::S);
+    let mut core = Core::with_native_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        recipe,
+        grid,
+    )
+    .unwrap();
+    core.resize(320, 240).unwrap();
+    core.set_render_params(&serde_json::json!({"renderScale":1, "temporalBlend":0.8}))
+        .unwrap();
+
+    let read = |field: &flame_core::field::Field| {
+        let copy = field.copy_to_buffer(&device, &queue, 8);
+        let (send, receive) = std::sync::mpsc::channel();
+        copy.buffer
+            .map_async(wgpu::MapMode::Read, .., move |result| {
+                send.send(result).unwrap()
+            });
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        receive.recv().unwrap().unwrap();
+        let data = copy.unpad(&copy.buffer.get_mapped_range(..).unwrap());
+        copy.buffer.unmap();
+        data
+    };
+    let differences = |core: &mut Core| {
+        let render = &core.volumetric_mut().unwrap().render;
+        let raw = read(render.volume_field());
+        assert!(raw.iter().any(|&byte| byte != 0), "Volume témoin vide");
+        raw.chunks_exact(8)
+            .zip(read(render.resolved_field()).chunks_exact(8))
+            .filter(|(a, b)| a != b)
+            .count()
+    };
+    for _ in 0..12 {
+        core.step();
+    }
+    core.frame(None, false, false, None);
+    assert_eq!(differences(&mut core), 0);
+    // Le cadrage translate les coins de 7,2 px, puis de 88,8 px.
+    core.set_framing_offset(0.03);
+    core.frame(None, false, false, None);
+    let smooth = differences(&mut core);
+    println!("Translation 7,2 px : {smooth} texels résolus différents de la marche brute");
+    assert!(
+        smooth > 0,
+        "Le mouvement continu doit conserver l’historique"
+    );
+    core.set_framing_offset(0.4);
+    core.frame(None, false, false, None);
+    assert_eq!(
+        differences(&mut core),
+        0,
+        "Le saut doit remettre l’historique à zéro"
+    );
 }

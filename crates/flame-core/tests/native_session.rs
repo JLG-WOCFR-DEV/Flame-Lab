@@ -417,8 +417,14 @@ fn corridor_metal() {
         buffer.unmap();
         bytes
     };
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../artifacts/refonte/C144/stepd3");
+    let root = std::env::var_os("FLAME_C144D_OUTPUT").map_or_else(
+        || {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../artifacts/refonte/C144/stepd3")
+        },
+        std::path::PathBuf::from,
+    );
+    std::fs::create_dir_all(&root).unwrap();
     let modes = if std::env::var_os("FLAME_C144D2_INJECT").is_some() {
         vec!["inject"]
     } else {

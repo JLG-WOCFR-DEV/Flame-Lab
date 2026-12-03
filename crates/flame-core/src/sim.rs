@@ -272,6 +272,7 @@ impl VolumetricCore {
         grid: Grid,
     ) -> Result<Self, String> {
         let mut core = Self::with_grid(device, queue, format, recipe, grid)?;
+        core.render.enable_temporal_reprojection(&core.device);
         if core.recipe.id == "cabane" {
             let cabin = crate::cabin::CabinGpu::new(
                 &core.device,

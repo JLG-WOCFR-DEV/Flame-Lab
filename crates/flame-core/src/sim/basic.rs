@@ -58,12 +58,37 @@ impl Deref for Core {
     }
 }
 
+#[derive(Default)]
+pub(super) struct ExternalMask {
+    cells: Vec<u8>,
+    from_catalogue: bool,
+}
+
+impl ExternalMask {
+    pub(super) fn interactive(mask: &[u8]) -> Self {
+        Self {
+            cells: mask.to_vec(),
+            from_catalogue: false,
+        }
+    }
+
+    pub(super) fn cells(&self) -> &[u8] {
+        &self.cells
+    }
+}
+
 impl VolumetricCore {
+    pub(crate) fn set_catalogue_obstacle_mask(&mut self, mask: &[u8]) -> Result<(), String> {
+        self.set_obstacle_mask(mask)?;
+        self.external_mask.from_catalogue = true;
+        Ok(())
+    }
+
     fn check_studio_grid_change(&self, rebuilds_catalogue_mask: bool) -> Result<(), String> {
-        let can_rebuild_mask = rebuilds_catalogue_mask && self.catalogue_mask;
+        let can_rebuild_mask = rebuilds_catalogue_mask && self.external_mask.from_catalogue;
         if self.paddle.is_some()
             || self.watering.is_some()
-            || (!can_rebuild_mask && self.external_mask.iter().any(|&v| v != 0))
+            || (!can_rebuild_mask && self.external_mask.cells().iter().any(|&v| v != 0))
         {
             return Err(
                 "Changement de grille indisponible avec palette, eau ou masque actif".into(),

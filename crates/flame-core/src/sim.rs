@@ -77,9 +77,7 @@ pub struct VolumetricCore {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) paddle: Option<crate::bar::Paddle>,
     #[cfg(not(target_arch = "wasm32"))]
-    external_mask: Vec<u8>,
-    #[cfg(not(target_arch = "wasm32"))]
-    catalogue_mask: bool,
+    external_mask: basic::ExternalMask,
     #[cfg(not(target_arch = "wasm32"))]
     coals: Option<crate::coals::CoalBed>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -268,9 +266,7 @@ impl VolumetricCore {
             #[cfg(not(target_arch = "wasm32"))]
             paddle: None,
             #[cfg(not(target_arch = "wasm32"))]
-            external_mask: Vec::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            catalogue_mask: false,
+            external_mask: Default::default(),
             submit_mode: SubmitMode::Base,
         })
     }
@@ -562,24 +558,15 @@ impl VolumetricCore {
         if !mask.is_empty() && mask.len() != self.grid.cell_count {
             return Err("Taille du masque obstacle invalide".into());
         }
-        self.upload_obstacles(mask)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.external_mask = mask.to_vec();
-            self.catalogue_mask = false;
+            self.external_mask = basic::ExternalMask::interactive(mask);
         }
-        Ok(())
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn set_catalogue_obstacle_mask(&mut self, mask: &[u8]) -> Result<(), String> {
-        self.set_obstacle_mask(mask)?;
-        self.catalogue_mask = true;
-        Ok(())
+        self.upload_obstacles(mask)
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn refresh_paddle_mask(&mut self) -> Result<(), String> {
-        self.upload_obstacles(&self.external_mask)
+        self.upload_obstacles(self.external_mask.cells())
     }
     fn upload_obstacles(&self, mask: &[u8]) -> Result<(), String> {
         let mut merged = crate::cpu::brushes::rasterize(&self.grid, &self.recipe.solids);
@@ -738,7 +725,7 @@ impl VolumetricCore {
         }
         if self.paddle.is_some()
             || self.watering.is_some()
-            || self.external_mask.iter().any(|&v| v != 0)
+            || self.external_mask.cells().iter().any(|&v| v != 0)
         {
             return Err(
                 "Changement de grille indisponible avec palette, eau ou masque actif".into(),
@@ -1465,7 +1452,7 @@ impl VolumetricCore {
             self.watering.take();
             self.cabin.take();
             self.paddle.take();
-            self.external_mask = Vec::new();
+            self.external_mask = Default::default();
         }
         for f in self
             .owned

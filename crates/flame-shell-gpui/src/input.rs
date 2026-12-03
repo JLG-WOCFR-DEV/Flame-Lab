@@ -11,6 +11,7 @@ use flame_core::{
     sim::{Core, SIMULATION_DT},
 };
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tool {
@@ -64,18 +65,20 @@ impl Tool {
     }
 
     pub fn available(self, document: &SceneDocument) -> bool {
-        match self {
-            Self::Carried => document.preset() == "couloir",
-            Self::Lance => document.preset() != "couloir",
-            _ => true,
-        }
+        self != Self::Carried || document.preset() == "couloir"
     }
 
     pub fn selected(document: &SceneDocument) -> Self {
         Self::ALL
             .into_iter()
             .find(|tool| document.value()["selectedTool"] == tool.id() && tool.available(document))
-            .unwrap_or(Self::Orbit)
+            .unwrap_or(
+                if document.value()["selectedTool"].is_null() && document.preset() == "couloir" {
+                    Self::Carried
+                } else {
+                    Self::Orbit
+                },
+            )
     }
 
     pub fn shortcut(self) -> &'static str {
@@ -229,15 +232,21 @@ fn pick_world(camera: &Camera, grid: &Grid, ndc: [f64; 2], bed: Option<&Brush>) 
 pub(crate) fn aim(core: &Core, ndc: [f64; 2], tool: Tool, document: &SceneDocument) -> Option<Aim> {
     let camera = core.studio_camera()?;
     let grid = core.active_grid()?;
-    let blade = (tool == Tool::Water)
-        .then(|| core.studio_paddle_hit(camera.ray(ndc), false))
-        .flatten();
-    let bed = if matches!(tool, Tool::Water | Tool::Bellows) {
-        core.studio_bed()
+    let point = if document.preset() == "couloir" {
+        camera
+            .pick_world([0.; 2], grid)
+            .unwrap_or(camera.pose.target)
     } else {
-        None
+        let blade = (tool == Tool::Water)
+            .then(|| core.studio_paddle_hit(camera.ray(ndc), false))
+            .flatten();
+        let bed = if matches!(tool, Tool::Water | Tool::Bellows) {
+            core.studio_bed()
+        } else {
+            None
+        };
+        blade.or_else(|| pick_world(camera, grid, ndc, bed))?
     };
-    let point = blade.or_else(|| pick_world(camera, grid, ndc, bed))?;
     // The TSL uses the recipe height even when the document extends the domain.
     let height = flame_core::recipe::native(document.preset())
         .ok()?
@@ -444,6 +453,8 @@ pub(crate) struct ManualTools {
     last_upload: bool,
     pub paddle_target: Option<Piece>,
     corridor: Option<CorridorSession>,
+    corridor_look: [f64; 2],
+    corridor_keys: HashSet<String>,
 }
 
 impl ManualTools {
@@ -464,7 +475,79 @@ impl ManualTools {
         self.press = None;
         if cancel {
             self.pending = None;
+            self.corridor_keys.clear();
         }
+    }
+
+    pub fn reset_corridor_view(&mut self) {
+        self.corridor_look = [0.; 2];
+        if let Some(corridor) = &mut self.corridor {
+            corridor.reset_studio_view();
+        }
+    }
+
+    pub fn corridor_key(key: &str) -> bool {
+        matches!(
+            key,
+            "up" | "down"
+                | "left"
+                | "right"
+                | "w"
+                | "a"
+                | "s"
+                | "d"
+                | "z"
+                | "q"
+                | "pageup"
+                | "pagedown"
+        )
+    }
+
+    pub fn set_corridor_key(&mut self, key: &str, down: bool) {
+        if down {
+            if !self.corridor_keys.contains(key) {
+                self.corridor_keys.insert(key.to_owned());
+            }
+        } else {
+            self.corridor_keys.remove(key);
+        }
+    }
+
+    fn corridor(&mut self, grid: &Grid) -> Result<&mut CorridorSession, String> {
+        if let Some(corridor) = &mut self.corridor {
+            Ok(corridor)
+        } else {
+            Ok(self.corridor.insert(CorridorSession::new(grid.clone())?))
+        }
+    }
+
+    pub fn look_in_corridor(&mut self, core: &mut Core, ndc: [f64; 2]) -> Result<(), String> {
+        self.corridor_look = ndc;
+        self.steer_corridor(core, [0.; 3], 0.)
+    }
+
+    pub fn walk_in_corridor(&mut self, core: &mut Core, dt: f64) -> Result<(), String> {
+        if self.corridor_keys.is_empty() || dt <= 0. {
+            return Ok(());
+        }
+        let held =
+            |keys: &[&str]| f64::from(keys.iter().any(|key| self.corridor_keys.contains(*key)));
+        let movement = [
+            held(&["up", "w", "z"]) - held(&["down", "s"]),
+            held(&["right", "d"]) - held(&["left", "a", "q"]),
+            held(&["pageup"]) - held(&["pagedown"]),
+        ];
+        self.steer_corridor(core, movement, dt)
+    }
+
+    fn steer_corridor(&mut self, core: &mut Core, movement: V3, dt: f64) -> Result<(), String> {
+        let grid = core.active_grid().ok_or("Cœur détruit")?;
+        let camera = core.studio_camera().ok_or("Caméra absente")?;
+        let look = self.corridor_look;
+        let pose = self
+            .corridor(grid)?
+            .steer_studio(&camera.pose, look, movement, dt)?;
+        core.set_camera_pose(pose)
     }
 
     fn sample(&mut self, room: usize, out: &mut Vec<Brush>) {
@@ -541,28 +624,28 @@ impl ManualTools {
     }
 
     pub fn step(&mut self, core: &mut Core, document: &SceneDocument) -> Result<(), String> {
-        core.active_grid().ok_or("Cœur détruit")?;
+        let grid = core.active_grid().ok_or("Cœur détruit")?;
+        let camera = core.studio_camera().ok_or("Caméra absente")?;
+        let selected = Tool::selected(document);
+        let mut brushes = Vec::new();
+        if document.preset() == "couloir" {
+            if let Some((tool, _)) = self.press
+                && let Some(center) = aim(core, [0.; 2], tool, document)
+            {
+                self.move_aim(center);
+            }
+            let trigger = self.press.is_some_and(|(tool, _)| tool == Tool::Carried);
+            let pilot = selected == Tool::Carried && document.value()["carriedPilot"] != false;
+            brushes =
+                self.corridor(grid)?
+                    .sample_tool(&camera.pose, SIMULATION_DT, trigger, pilot)?;
+        }
         if let Some(piece) = self.paddle_target {
             let settled = core.studio_paddle_at(piece.target, piece.angle);
             core.apply_commands(&[piece.move_to()])?;
             if settled {
                 self.paddle_target = None;
             }
-        }
-        let selected = Tool::selected(document);
-        let mut brushes = Vec::new();
-        if selected == Tool::Carried || self.corridor.is_some() {
-            let corridor = if let Some(corridor) = &mut self.corridor {
-                corridor
-            } else {
-                self.corridor.insert(CorridorSession::new(
-                    core.active_grid().ok_or("Grille absente")?.clone(),
-                )?)
-            };
-            let trigger = self.press.is_some_and(|(tool, _)| tool == Tool::Carried);
-            let pilot = selected == Tool::Carried && document.value()["carriedPilot"] != false;
-            let camera = core.studio_camera().ok_or("Caméra absente")?;
-            brushes = corridor.sample_tool(&camera.pose, SIMULATION_DT, trigger, pilot)?;
         }
         self.sample(core.studio_brush_room(), &mut brushes);
         if !brushes.is_empty() || self.last_upload {
@@ -675,7 +758,11 @@ impl Shell {
         if !self.focus.is_focused(window) || Tool::selected(document) == Tool::Orbit {
             return None;
         }
-        let [x, y] = self.scene_aim;
+        let [x, y] = if document.preset() == "couloir" {
+            [0.; 2]
+        } else {
+            self.scene_aim
+        };
         let size = window.viewport_size();
         Some(
             div()
@@ -706,12 +793,26 @@ impl Shell {
         let key = event.keystroke.key.as_str();
         let document = self.studio.document();
         let tool = Tool::selected(document);
-        if key == "space" && tool != Tool::Orbit {
-            if !event.is_held && self.last_pointer.is_none() && !self.keyboard_trigger {
+        let first_person = document.preset() == "couloir";
+        if first_person && ManualTools::corridor_key(key) {
+            if let Some(viewport) = &mut self.viewport {
+                viewport.tools.set_corridor_key(key, true);
+            }
+            return true;
+        }
+        if key == "space" && (first_person || tool != Tool::Orbit) {
+            if tool != Tool::Orbit
+                && !event.is_held
+                && self.last_pointer.is_none()
+                && !self.keyboard_trigger
+            {
                 self.keyboard_trigger = true;
                 self.press_tool(self.scene_aim);
             }
             return true;
+        }
+        if first_person {
+            return false;
         }
         if tool == Tool::Orbit {
             return self.nudge_paddle(key, event.keystroke.modifiers.shift);
@@ -770,10 +871,30 @@ impl Shell {
             self.release_scene(false);
             return true;
         }
+        if self.studio.document().preset() == "couloir"
+            && ManualTools::corridor_key(key)
+            && let Some(viewport) = &mut self.viewport
+        {
+            viewport.tools.set_corridor_key(key, false);
+        }
         false
     }
 
+    pub(crate) fn look_scene(&mut self, position: Point<Pixels>, window: &Window) -> bool {
+        if self.studio.document().preset() != "couloir" {
+            return false;
+        }
+        if let Some(viewport) = &mut self.viewport
+            && let Some(ndc) = Self::scene_ndc(position, window)
+            && let Err(error) = viewport.tools.look_in_corridor(&mut viewport.core, ndc)
+        {
+            self.message = Some(error);
+        }
+        true
+    }
+
     pub(crate) fn press_scene(&mut self, position: Point<Pixels>, window: &Window) {
+        let first_person = self.look_scene(position, window);
         let Some(viewport) = &mut self.viewport else {
             return;
         };
@@ -784,7 +905,10 @@ impl Shell {
         };
         self.scene_aim = ndc.map(|value| value.clamp(-1., 1.));
         if tool == Tool::Orbit {
-            if !viewport.paused && Piece::equipped(document, self.studio.profile).is_some() {
+            if !first_person
+                && !viewport.paused
+                && Piece::equipped(document, self.studio.profile).is_some()
+            {
                 self.paddle_drag = PaddleDrag::grab(&viewport.core, ndc);
             }
         } else {
@@ -808,10 +932,11 @@ impl Shell {
             return;
         }
         self.last_pointer = Some(event.position);
+        let first_person = self.look_scene(event.position, window);
         let document = self.studio.document();
         let tool = Tool::selected(document);
         let piece = Piece::equipped(document, self.studio.profile);
-        if tool == Tool::Orbit && self.paddle_drag.is_none() {
+        if !first_person && tool == Tool::Orbit && self.paddle_drag.is_none() {
             self.orbit(
                 f32::from(event.position.x - last.x),
                 f32::from(event.position.y - last.y),
@@ -881,8 +1006,8 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::{
-        Aim, Camera, ManualTools, Metal, PaddleDrag, Piece, StudioView, Tool, V3, ndc, normalize,
-        pick_world, sub,
+        Aim, Camera, ManualTools, Metal, PaddleDrag, Piece, StudioView, Tool, V3, aim, ndc,
+        normalize, pick_world, sub,
     };
     use flame_core::{grid::Tier, render::CameraPose};
 
@@ -926,6 +1051,89 @@ mod tests {
                 .unwrap();
         core.resize(840, 560).unwrap();
         (lock, core, document)
+    }
+
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn corridor_standard_lance_aims_at_the_center_from_three_views() {
+        let (_lock, mut core, document) = metal_scene("couloir");
+        let [x, y, z] = core.get_camera_pose().position;
+        for target in [
+            [x + 1., y, z],
+            [x, y + 0.3, z - 1.],
+            [x - 1., y - 0.3, z + 1.],
+        ] {
+            core.set_camera_pose(CameraPose {
+                position: [x, y, z],
+                target,
+                fov: 40.,
+            })
+            .unwrap();
+            let camera = core.studio_camera().unwrap();
+            let expected = camera
+                .pick_world([0., 0.], core.active_grid().unwrap())
+                .unwrap();
+            for pointer in [[0., 0.], [0.8, -0.5], [-0.6, 0.3]] {
+                let intent = aim(&core, pointer, Tool::Lance, &document).unwrap();
+                assert_point(intent.point, expected);
+                assert_point(intent.forward, camera.basis()[0]);
+            }
+        }
+        assert!(
+            Tool::Lance.available(&document),
+            "le raccourci 2 doit être disponible"
+        );
+    }
+
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn carried_jet_follows_pointer_and_corridor_view_keys() {
+        let (_lock, mut core, document) = metal_scene("couloir");
+        let mut tools = ManualTools::default();
+        tools.look_in_corridor(&mut core, [0.; 2]).unwrap();
+        let initial = core.get_camera_pose();
+        tools.press(
+            Tool::Carried,
+            aim(&core, [0.; 2], Tool::Carried, &document).unwrap(),
+        );
+        tools.step(&mut core, &document).unwrap();
+        let before = tools.corridor.as_ref().unwrap().light_position;
+        tools.look_in_corridor(&mut core, [0.30, 0.2]).unwrap();
+        tools.step(&mut core, &document).unwrap();
+        let pose = core.get_camera_pose();
+        assert_eq!(pose.position, initial.position);
+        let [x, y, z] = sub(initial.target, initial.position);
+        let yaw = z.atan2(x) + 0.30 * 1.2;
+        let pitch = y.atan2(x.hypot(z)) + 0.2 * 0.7;
+        let (sy, cy) = yaw.sin_cos();
+        let (sp, cp) = pitch.sin_cos();
+        assert_point(sub(pose.target, pose.position), [cp * cy, sp, cp * sy]);
+        let corridor = tools.corridor.as_mut().unwrap();
+        assert_ne!(before, corridor.light_position);
+        let brushes = corridor
+            .sample_tool(&pose, flame_core::sim::SIMULATION_DT, true, true)
+            .unwrap();
+        let jet = brushes
+            .iter()
+            .find(|brush| brush.id == "porte-jet")
+            .expect("jet tenu");
+        let nozzle = flame_core::session::corridor_nozzle_matrix(core.studio_camera().unwrap());
+        assert!(
+            jet.direction
+                .into_iter()
+                .zip(nozzle[2])
+                .all(|(value, expected)| (value - f64::from(expected)).abs() < 1e-7)
+        );
+        tools.set_corridor_key("up", true);
+        tools.walk_in_corridor(&mut core, 0.1).unwrap();
+        let walked = core.get_camera_pose();
+        assert_point(
+            sub(walked.position, pose.position),
+            [0.16 * cy, 0., 0.16 * sy],
+        );
+        tools.set_corridor_key("up", false);
+        tools.walk_in_corridor(&mut core, 0.1).unwrap();
+        assert_eq!(core.get_camera_pose(), walked);
     }
 
     #[test]

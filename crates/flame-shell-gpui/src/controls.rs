@@ -1642,6 +1642,28 @@ mod gpui_tests {
     }
 
     #[gpui::test]
+    fn corridor_accepts_the_standard_lance_shortcut(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        window
+            .update(cx, |shell, _, cx| {
+                let document = super::default_document("couloir", Tier::M, None).unwrap();
+                shell.studio.admit(document, None);
+                assert_eq!(
+                    crate::input::Tool::selected(shell.studio.document()),
+                    crate::input::Tool::Carried
+                );
+                cx.notify();
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "2");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.document().value()["selectedTool"], "lance");
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn direction_dial_moves_force_in_twentieths(cx: &mut TestAppContext) {
         use crate::wind::Parameter;
         let window = shell(cx, 360., 330.);

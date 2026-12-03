@@ -331,6 +331,7 @@ impl NativeViewport {
             pose: self.home.clone(),
         }])?;
         self.orbit = orbit_of(&self.home);
+        self.tools.reset_corridor_view();
         Ok(())
     }
     pub fn reset(&mut self) -> Result<(), String> {
@@ -403,6 +404,7 @@ impl NativeViewport {
             .any(|command| matches!(command, Command::Camera { .. }))
         {
             self.orbit = orbit_of(&self.core.get_camera_pose());
+            self.tools.reset_corridor_view();
         }
         if rebuilt || was_basic != self.core.is_basic() {
             self.festival = festival(self.core.recipe_id())?;
@@ -466,7 +468,13 @@ impl NativeViewport {
             None
         };
         let encode_start = Instant::now();
-        let mut tool_error = None;
+        let mut tool_error = if !self.bench.enabled() && document.preset() == "couloir" {
+            self.tools
+                .walk_in_corridor(&mut self.core, interval.unwrap_or(0.).clamp(0., 0.1))
+                .err()
+        } else {
+            None
+        };
         for s in 0..steps {
             let writes = sample.map(|index| self.trace.as_ref().unwrap().step_writes(index, s));
             if let Some(session) = &mut self.festival

@@ -22,6 +22,9 @@ mod corridor {
     struct Walking {
         radius: f64,
         walk_speed: f64,
+        turn_rate: f64,
+        look_yaw: f64,
+        look_pitch: f64,
     }
 
     #[derive(Clone, Deserialize)]
@@ -60,6 +63,7 @@ mod corridor {
         level: f64,
         dry: bool,
         previous: Option<V3>,
+        studio_angles: Option<[f64; 2]>,
         pub light_position: V3,
     }
 
@@ -111,6 +115,7 @@ mod corridor {
                 level: 0.,
                 dry: false,
                 previous: None,
+                studio_angles: None,
                 light_position: camera.position,
             })
         }
@@ -153,6 +158,61 @@ mod corridor {
             true
         }
 
+        fn walk(&mut self, dt: f64, direction: [f64; 2]) {
+            let [dx, dz] =
+                direction.map(|axis| axis * (dt * self.settings.first_person.walk_speed));
+            let steps = (dx.hypot(dz) / (self.settings.first_person.radius / 4.))
+                .ceil()
+                .min(64.) as u32;
+            for _ in 0..steps {
+                let (dx, dz) = (dx / f64::from(steps), dz / f64::from(steps));
+                if !self.try_move(dx, dz) && !self.try_move(dx, 0.) {
+                    self.try_move(0., dz);
+                }
+            }
+        }
+
+        pub fn reset_studio_view(&mut self) {
+            self.studio_angles = None;
+        }
+
+        /// Apply the studio's wall-time walk and pointer offset before sampling the tool.
+        pub fn steer_studio(
+            &mut self,
+            pose: &CameraPose,
+            look: [f64; 2],
+            [advance, turn, tilt]: V3,
+            dt: f64,
+        ) -> Result<CameraPose, String> {
+            pose.validate()?;
+            if dt < 0.
+                || [dt, advance, turn, tilt, look[0], look[1]]
+                    .iter()
+                    .any(|value| !value.is_finite())
+            {
+                return Err("Entrée de vue subjective invalide".into());
+            }
+            let [x, y, z] = sub(pose.target, pose.position);
+            let [heading, inclination] = self
+                .studio_angles
+                .get_or_insert_with(|| [z.atan2(x), y.atan2(x.hypot(z))]);
+            let settings = &self.settings.first_person;
+            let clamp_pitch = |pitch: f64| pitch.clamp(-settings.look_pitch, settings.look_pitch);
+            *heading += turn * settings.turn_rate * dt;
+            *inclination = clamp_pitch(*inclination + tilt * settings.turn_rate * 0.5 * dt);
+            let yaw = *heading + look[0].clamp(-1., 1.) * settings.look_yaw;
+            let pitch = clamp_pitch(*inclination + look[1].clamp(-1., 1.) * settings.look_pitch);
+            let (sy, cy) = yaw.sin_cos();
+            let (sp, cp) = pitch.sin_cos();
+            self.eye = pose.position;
+            self.walk(dt, [advance * cy, advance * sy]);
+            Ok(CameraPose {
+                position: self.eye,
+                target: offset(self.eye, [cp * cy, sp, cp * sy], 1.),
+                fov: pose.fov,
+            })
+        }
+
         /// Sample the carried tool at the studio camera without changing its pose.
         pub fn sample_tool(
             &mut self,
@@ -188,16 +248,7 @@ mod corridor {
             {
                 return Err("Entrée de vue subjective invalide".into());
             }
-            let [dx, dz] = walk.map(|axis| axis * (dt * self.settings.first_person.walk_speed));
-            let steps = (dx.hypot(dz) / (self.settings.first_person.radius / 4.))
-                .ceil()
-                .min(64.) as u32;
-            for _ in 0..steps {
-                let (dx, dz) = (dx / f64::from(steps), dz / f64::from(steps));
-                if !self.try_move(dx, dz) && !self.try_move(dx, 0.) {
-                    self.try_move(0., dz);
-                }
-            }
+            self.walk(dt, walk);
 
             let (sy, cy) = yaw.sin_cos();
             let (sp, cp) = pitch.sin_cos();

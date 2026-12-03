@@ -708,6 +708,17 @@ impl Render for Shell {
                         },
                         |view, reticle| view.child(reticle),
                     )
+                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                        #[cfg(target_os = "macos")]
+                        if this.last_pointer.is_none()
+                            && event.pressed_button.is_none()
+                            && this.look_scene(event.position, window)
+                        {
+                            this.input(cx);
+                        }
+                        #[cfg(not(target_os = "macos"))]
+                        let _ = (this, event, window, cx);
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -725,6 +736,10 @@ impl Render for Shell {
                         }),
                     )
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
+                        #[cfg(target_os = "macos")]
+                        if this.studio.document().preset() == "couloir" {
+                            return;
+                        }
                         this.orbit(0., 0., f32::from(event.delta.pixel_delta(px(20.)).y));
                         #[cfg(target_os = "macos")]
                         this.schedule_camera_settle(_window, cx);

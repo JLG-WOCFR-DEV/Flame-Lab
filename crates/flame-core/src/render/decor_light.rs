@@ -45,7 +45,7 @@ impl Render {
             ]
             .map(|v| v as f32);
             queue.write_buffer(&self.uniform, 7 * 16, bytemuck::cast_slice(&values));
-            if self.species_view().is_some() {
+            if self.fine_emission() {
                 queue.write_buffer(
                     &self.uniform,
                     14 * 16,
@@ -165,11 +165,7 @@ impl DecorLight {
         let direction = field("decor direction", dims);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("C138 decor"),
-            source: wgpu::ShaderSource::Wgsl(if render.species_view().is_some() {
-                crate::species::light_shader(SHADER).into()
-            } else {
-                SHADER.into()
-            }),
+            source: wgpu::ShaderSource::Wgsl(render.light_shader(SHADER).into()),
         });
         let make = |entry, entries: &[(u32, wgpu::BindingResource<'_>)], n| {
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {

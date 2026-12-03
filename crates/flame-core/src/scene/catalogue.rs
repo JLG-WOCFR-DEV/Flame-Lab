@@ -32,6 +32,8 @@ pub struct RecipeEntry {
     pub id: String,
     pub label: String,
     pub unavailable: Option<String>,
+    #[serde(rename = "flameRegime")]
+    pub flame_regime: f32,
     pub(crate) expected: serde_json::Value,
 }
 

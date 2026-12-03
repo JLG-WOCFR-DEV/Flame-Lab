@@ -112,3 +112,38 @@ pub fn source_scale(glow: f64, heat: f64, soot: f64, p: &FlameRenderParams, gain
         * p.smoke_albedo
         * (1. - smoothstep(p.heat_floor, p.heat_floor + 0.5, heat))
 }
+
+/// Native C153 source in linear RGB before palettes, attenuation and scattering.
+/// Inputs are heat, soot, reaction rate and oxygen deficit in the same fine cell.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn regime_emission(
+    [heat, soot, reaction, deficit]: [f64; 4],
+    p: &FlameRenderParams,
+    strength: f64,
+) -> [f64; 3] {
+    use crate::{cpu::blackbody_lut, render_cpu::sample};
+    use std::sync::LazyLock;
+    static LUT: LazyLock<Vec<[f64; 4]>> = LazyLock::new(|| {
+        blackbody_lut()
+            .chunks_exact(4)
+            .map(|rgba| std::array::from_fn(|i| f64::from(rgba[i])))
+            .collect()
+    });
+    let uv = ((p.kelvin_base + heat.max(0.) * p.kelvin_per_heat - 800.) / 5700.).clamp(0., 1.);
+    let chroma = sample(&LUT, [256, 1, 1], [uv, 0.5, 0.5], false);
+    let incandescent = p.exposure
+        * (heat - p.heat_floor).max(0.).powf(p.emission_gamma)
+        * (p.soot_extinction * soot.max(0.) * (1. - p.smoke_albedo) + p.gas_glow);
+    let clear = 1. - smoothstep(0., p.blue_soot_cut, soot);
+    let gas = p.blue_strength * reaction.max(0.) * clear;
+    let reference: [f64; 3] =
+        std::array::from_fn(|k| chroma[k] * incandescent + p.blue_color[k] * gas);
+    let peak = reference.into_iter().fold(0., f64::max);
+    let lean = (1. - smoothstep(0., 1., deficit)) * clear * smoothstep(0., 0.5, reaction);
+    let cyan = 0.22 * clear;
+    let bands = [0.07 - 0.05 * cyan, 0.09 + 0.71 * cyan, 1. - 0.52 * cyan];
+    std::array::from_fn(|k| {
+        reference[k] * (1. - strength)
+            + strength * ((1. - lean) * incandescent * chroma[k] + lean * bands[k] * peak)
+    })
+}

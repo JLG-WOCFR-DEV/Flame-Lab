@@ -20,8 +20,7 @@ fn species_block(c:vec3u)->FireBlock {
         if solid>=1.0 || (cell.y<=look.emission.w && cell.w<=0.0) {continue;}
         let uv=clamp((look.emission.y+max(cell.y,0.0)*look.emission.z-800.0)/5700.0,0.0,1.0);
         let chroma=textureSampleLevel(lut,linear_s,vec2f(uv,0.5),0).rgb;
-        rgb+=(1.0-solid)*species_source(chroma,cell.y,soot,cell.w,look.emission,look.gas,
-            look.smoke.xy,look.blue_color.xyz,textureLoad(species,p,0));
+        rgb+=(1.0-solid)*LOCAL_EMISSION;
     }
     let tau=sigma/n*domain.origin_cell.w;
     let escape=select(1.0-tau*0.5,(1.0-exp(-tau))/max(tau,1e-3),tau>1e-3);

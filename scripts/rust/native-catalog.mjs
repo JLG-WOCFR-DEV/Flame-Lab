@@ -58,6 +58,11 @@ const nozzle = new Function('THREE', stripTypeScriptTypes(nozzleSource) + '\nret
 nozzle.children[2].material.emissiveIntensity = 2.5;
 const { meshSnapshot, sceneRecipe } = await import('./scene-export.mjs');
 
+// Visual mixture at full local premixing. Zero retains the reference pipelines.
+const flameRegimes = {
+  bougie: 1, bois: 0.88, torche: 0.96, brasier: 0.8, lance: 0.94,
+  fumee: 0, cabane: 0.8, couloir: 0.94, festival: 0.8, arene: 0.94,
+};
 const recipes = PRESETS.map(p => {
   const { id, label, worldHeight, boundary, camera } = p;
   const render = { ...DEFAULT_RENDER, ...p.render };
@@ -73,7 +78,7 @@ const recipes = PRESETS.map(p => {
     brushes: p.brushes.map(withoutFuelProfile),
     solids: p.solids.map(({ shape, a, b, radius }) => ({ shape, a, b, radius })),
   };
-  return { id, label, unavailable: null, expected };
+  return { id, label, unavailable: null, flameRegime: flameRegimes[id], expected };
 });
 const decors = [];
 // The embedded glTF buffers use Three's fetch path, which emits ProgressEvent.

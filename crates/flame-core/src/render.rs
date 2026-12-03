@@ -1184,7 +1184,7 @@ impl Render {
             f.texture.destroy();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        for view in self.ray_views.iter().skip(6) {
+        for view in self.ray.detail_views(&self.ray_views) {
             view.texture().destroy();
         }
         self.fallback_depth.destroy();
@@ -1335,3 +1335,6 @@ impl Draw {
         [gain, 0.]
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod emission;

@@ -291,32 +291,5 @@ impl VolumetricCore {
     }
 }
 
-const EMISSION: &str = include_str!("../shaders/species_emission.wgsl");
-pub(crate) fn ray_shader(mut source: String) -> String {
-    let base = "chroma*intensity+blue";
-    assert_eq!(source.matches(base).count(), 1);
-    source = source.replace(
-        base,
-        "species_source(chroma,heat,soot,reaction,u.r0,u.r1,u.r2.xy,u.blue_color.xyz,textureSampleLevel(species,linear_s,warped,0))",
-    );
-    source.push_str(EMISSION);
-    source
-}
-pub(crate) fn light_shader(source: &str) -> String {
-    let look_tail = "smoke:vec4f }";
-    let block_call = "let fire=fire_block(c);";
-    assert!(source.contains(look_tail) && source.contains(block_call));
-    let native_tail = concat!(
-        "smoke:vec4f, detail:vec4f, light_dir:vec4f, ",
-        "light_color:vec4f, ambient:vec4f, blue_color:vec4f }"
-    );
-    let mut shader = source
-        .replace(look_tail, native_tail)
-        .replace(block_call, "let fire=species_block(c);");
-    shader.push_str(EMISSION);
-    shader.push_str(include_str!("../shaders/species_light.wgsl"));
-    shader
-}
-
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

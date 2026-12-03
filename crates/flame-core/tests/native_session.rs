@@ -279,7 +279,7 @@ fn corridor_typescript_mirror() {
     use flame_core::{
         grid::Tier,
         recipe,
-        session::{CorridorSession, TimedCommand},
+        session::{Command, CorridorSession, TimedCommand},
     };
     let source = std::env::var("FLAME_C144D2_TRACE").expect("trace TS requise");
     let witness: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
@@ -299,6 +299,29 @@ fn corridor_typescript_mirror() {
     }
     let catalogue: Value =
         serde_json::from_str(include_str!("../assets/native-recipes.json")).unwrap();
+    let lighting = &catalogue["corridor"]["lighting"];
+    compare(
+        &lighting["gain"],
+        &witness["preset"]["decorLight"],
+        "decorLight.gain",
+    );
+    compare(
+        &lighting["hemisphere"],
+        &witness["preset"]["sceneLight"]["hemisphere"],
+        "decorLight.hemisphere",
+    );
+    compare(
+        &lighting["key"],
+        &witness["preset"]["sceneLight"]["key"],
+        "decorLight.key",
+    );
+    for key in ["exposure", "ambientColor"] {
+        compare(
+            &native["render"][key],
+            &witness["preset"]["render"][key],
+            key,
+        );
+    }
     let settings = &catalogue["corridor"]["session"];
     assert_eq!(
         catalogue["corridor"]["scene"]["props"]
@@ -322,6 +345,19 @@ fn corridor_typescript_mirror() {
             .into_iter()
             .enumerate()
         {
+            if let Command::Camera { pose } = &command
+                && let Some(expected) = witness["nozzlePoses"][frame as usize].as_array()
+            {
+                use flame_core::{render::Camera, session::corridor_nozzle_matrix};
+                let camera = Camera::new(pose.clone(), 2.6, [1280, 900]).unwrap();
+                for (actual, expected) in corridor_nozzle_matrix(&camera)
+                    .into_iter()
+                    .flatten()
+                    .zip(expected)
+                {
+                    assert!((f64::from(actual) - expected.as_f64().unwrap()).abs() < 1e-6);
+                }
+            }
             let index = 2 * frame as usize + index;
             let native = serde_json::to_value(TimedCommand { frame, command }).unwrap();
             compare(&native, &trace[index], &format!("trace[{index}]"));
@@ -382,11 +418,11 @@ fn corridor_metal() {
         bytes
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../artifacts/refonte/C144/stepd2");
+        .join("../../artifacts/refonte/C144/stepd3");
     let modes = if std::env::var_os("FLAME_C144D2_INJECT").is_some() {
         vec!["inject"]
     } else {
-        vec!["native", "camera-shift"]
+        vec!["native", "camera-shift", "no-nozzle"]
     };
     assert_eq!(live(), [0; 7]);
     for mode in modes {
@@ -404,9 +440,24 @@ fn corridor_metal() {
         core.volumetric_mut().unwrap().scene =
             Some(CoreScene::new(&device, &queue, "couloir", [1280, 900]).unwrap());
         core.bind_scene().unwrap();
+        if mode == "no-nozzle" {
+            let catalogue: Value =
+                serde_json::from_str(include_str!("../assets/native-recipes.json")).unwrap();
+            let mut props = vec![flame_core::scene::reference().floor];
+            props.extend(
+                serde_json::from_value::<Vec<flame_core::scene::PropMesh>>(
+                    catalogue["corridor"]["scene"]["props"].clone(),
+                )
+                .unwrap(),
+            );
+            core.set_props(&props).unwrap();
+        }
+        assert!(core.volumetric_mut().unwrap().decor_light().is_some());
         core.resize(1280, 900).unwrap();
         core.set_render_params(&serde_json::json!({"raySteps": 96, "renderScale": 0.5}))
             .unwrap();
+        let initial_pose = core.get_camera_pose();
+        let mut initial_image = None;
         for step in 0..=90 {
             if step > 0 {
                 let mut commands = corridor_commands(&mut session, step - 1);
@@ -437,7 +488,10 @@ fn corridor_metal() {
                         .chunks_exact(4)
                         .any(|p| p[..3].iter().any(|&v| v != 0))
                 );
-                std::fs::write(root.join(format!("{mode}-{step}.rgba")), image).unwrap();
+                std::fs::write(root.join(format!("{mode}-{step}.rgba")), &image).unwrap();
+                if step == 0 && mode == "native" {
+                    initial_image = Some(image);
+                }
                 for field in [&core.scalars, &core.velocity] {
                     let copy = field.copy_to_buffer(&device, &queue, 8);
                     assert!(
@@ -450,6 +504,16 @@ fn corridor_metal() {
             }
         }
         assert_eq!(core.step_count, 90);
+        if let Some(initial_image) = initial_image {
+            core.set_tool_brushes(&[]).unwrap();
+            core.set_camera_pose(initial_pose).unwrap();
+            core.reset();
+            core.frame(None, false, false, None);
+            assert!(
+                map(&core.copy_image()) == initial_image,
+                "Fond après réinitialisation"
+            );
+        }
         core.dispose();
         assert_eq!(live(), [0; 7]);
     }

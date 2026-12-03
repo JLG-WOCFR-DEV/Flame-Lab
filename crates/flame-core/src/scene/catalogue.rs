@@ -12,7 +12,19 @@ pub(crate) struct Catalogue {
 #[derive(Deserialize)]
 pub(crate) struct CorridorData {
     pub scene: serde_json::Value,
+    pub nozzle: Vec<super::PropMesh>,
+    pub lighting: CorridorLighting,
     pub session: crate::session::CorridorSettings,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CorridorLighting {
+    pub gain: f32,
+    pub stride: u32,
+    pub hemisphere: f64,
+    pub key: f64,
+    pub pilot_power: f64,
 }
 
 #[derive(Deserialize)]

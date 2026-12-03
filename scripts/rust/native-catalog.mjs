@@ -1,8 +1,11 @@
+import * as THREE from 'three/webgpu';
+import { stripTypeScriptTypes } from 'node:module';
 // Export the studio catalogue independently of the frozen solver projection.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CARRIED, createCarriedSession, createFirstPersonSpace, moveEye, viewBasis } from '../../src/core/tools.ts';
+import { carriedAim, carriedNozzle, CARRIED, createCarriedSession, createFirstPersonSpace, moveEye, viewBasis } from '../../src/core/tools.ts';
+import { RENDER_PROFILES } from '../../src/core/renderProfiles.ts';
 import { PRESETS } from '../../src/core/presets.ts';
 import { STUDIO_SCENES } from '../../src/app/scenes/catalogue.ts';
 import { assembleDecor } from '../../src/app/scenes/decor.ts';
@@ -25,6 +28,7 @@ if (process.argv.includes('--corridor-trace')) {
   const eye = [...preset.camera.position];
   const forward = [], right = [], up = [];
   const trace = [];
+  const nozzlePoses = [];
   const dt = 1 / 60;
   for (let frame = 0; frame < 90; frame++) {
     const yaw = frame < 30 ? frame * dt * 0.3 : 29 * dt * 0.3;
@@ -32,12 +36,26 @@ if (process.argv.includes('--corridor-trace')) {
     if (frame < 30) moveEye(space, eye, dt * preset.firstPerson.walkSpeed * Math.cos(yaw), dt * preset.firstPerson.walkSpeed * Math.sin(yaw));
     const pose = { position: [...eye], target: eye.map((v, i) => v + forward[i]), fov: preset.camera.fov };
     const brushes = session.update(dt, { eye, forward, right, up, trigger: frame >= 15 && frame < 60, pilot: frame < 80, room: 2 });
+    if (process.argv.includes('--nozzle-poses')) {
+      const input = { eye, forward, right, up };
+      const tip = carriedNozzle([], input);
+      const aim = carriedAim([], input, tip);
+      const prop = new THREE.Object3D();
+      prop.position.fromArray(tip);
+      prop.lookAt(new THREE.Vector3(...tip).add(new THREE.Vector3(...aim)));
+      prop.updateMatrixWorld();
+      nozzlePoses.push(prop.matrixWorld.elements.map(Math.fround));
+    }
     trace.push({ frame, command: { type: 'camera', pose } }, { frame, command: { type: 'brushes', brushes: structuredClone(brushes) } });
   }
-  console.log(JSON.stringify({ preset, carried: CARRIED, trace }));
+  console.log(JSON.stringify({ preset, carried: CARRIED, trace, ...(nozzlePoses.length && { nozzlePoses }) }));
   process.exit(0);
 }
 
+const source = await readFile(new URL('../../src/core/FlameCore.ts', import.meta.url), 'utf8');
+const nozzleSource = source.slice(source.indexOf('function createNozzleProp()'), source.indexOf('function modelGeometry('));
+const nozzle = new Function('THREE', stripTypeScriptTypes(nozzleSource) + '\nreturn createNozzleProp();')(THREE);
+nozzle.children[2].material.emissiveIntensity = 2.5;
 const { meshSnapshot, sceneRecipe } = await import('./scene-export.mjs');
 
 const unavailable = {
@@ -100,6 +118,14 @@ const file = new URL('../../crates/flame-core/assets/native-recipes.json', impor
 const corridor = PRESETS.find(p => p.id === 'couloir');
 const corridorData = {
   scene: sceneRecipe(corridor),
+  nozzle: nozzle.children.map((mesh, i) => ({ ...meshSnapshot(mesh), name: `core/carried-nozzle/${i}` })),
+  lighting: {
+    gain: corridor.decorLight * RENDER_PROFILES.balanced.decorLight,
+    stride: RENDER_PROFILES.balanced.decorLightStride,
+    hemisphere: corridor.sceneLight.hemisphere,
+    key: corridor.sceneLight.key,
+    pilotPower: Number(source.match(/const PILOT_LIGHT_POWER = ([0-9.]+)/)[1]),
+  },
   session: { firstPerson: corridor.firstPerson, carried: CARRIED },
 };
 const bytes = JSON.stringify({ recipes, decors, corridor: corridorData }) + '\n';

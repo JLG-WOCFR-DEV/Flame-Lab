@@ -17,7 +17,7 @@ pub fn reference_gain(id: &str) -> f32 {
         "torche" => 30.,
         "lance" | "festival" => 1.5,
         "cabane" => 28.,
-        "couloir" => 60.,
+        "couloir" => crate::scene::catalogue::catalogue().corridor.lighting.gain,
         "arene" => 100.,
         _ => 1.,
     }
@@ -73,7 +73,11 @@ impl Core {
             DecorLightMode::Field if pass.decor.is_none() => {
                 self.render.decor_queue = Some(self.queue.clone());
                 self.render.sync_decor_look();
-                pass.decor = Some(DecorLight::new(&self.device, &self.render, pass, gain));
+                let mut field = DecorLight::new(&self.device, &self.render, pass, gain);
+                if let Some(lighting) = pass.corridor_lighting {
+                    field.stride = lighting.stride;
+                }
+                pass.decor = Some(field);
             }
             DecorLightMode::Field => {}
         }
@@ -85,7 +89,7 @@ impl Core {
         }
         if let Some(field) = self.scene.as_mut().and_then(|s| s.pass.decor.as_mut()) {
             field.stride = stride;
-            *field.frames_until_refresh.get_mut() = 0;
+            field.invalidate();
         }
         Ok(())
     }
@@ -111,6 +115,10 @@ pub struct DecorLight {
 }
 
 impl DecorLight {
+    pub(crate) fn invalidate(&mut self) {
+        *self.frames_until_refresh.get_mut() = 0;
+    }
+
     fn new(device: &wgpu::Device, render: &Render, scene: &ScenePass, gain: f32) -> Self {
         let grid = &render.grid;
         let block = (*grid.dims.iter().max().unwrap()).div_ceil(32).max(2);

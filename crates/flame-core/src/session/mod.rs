@@ -67,6 +67,31 @@ mod corridor {
         std::array::from_fn(|i| point[i] + direction[i] * length)
     }
 
+    impl Settings {
+        pub(super) fn nozzle_pose(&self, eye: V3, [forward, right, up]: [V3; 3]) -> (V3, V3) {
+            let [r, u, f] = self.carried.nozzle;
+            let nozzle =
+                std::array::from_fn(|i| eye[i] + r * right[i] + u * up[i] + f * forward[i]);
+            (
+                nozzle,
+                normalize(sub(offset(eye, forward, self.carried.convergence), nozzle)),
+            )
+        }
+    }
+
+    pub fn corridor_nozzle_matrix(camera: &crate::render::Camera) -> crate::scene::Mat4 {
+        let (position, aim) = crate::scene::catalogue::catalogue()
+            .corridor
+            .session
+            .nozzle_pose(camera.pose.position, camera.basis());
+        let right = normalize(cross([0., 1., 0.], aim));
+        let up = cross(aim, right);
+        let mut world =
+            [right, up, aim, position].map(|v| [v[0] as f32, v[1] as f32, v[2] as f32, 0.]);
+        world[3][3] = 1.;
+        world
+    }
+
     impl CorridorSession {
         pub fn new(grid: Grid) -> Result<Self, String> {
             let recipe = crate::recipe::native("couloir")?;
@@ -162,10 +187,7 @@ mod corridor {
             let right = [-sy, 0., cy];
             let up = cross(right, forward);
             let p = &self.settings.carried;
-            let [r, u, f] = p.nozzle;
-            let nozzle =
-                std::array::from_fn(|i| self.eye[i] + r * right[i] + u * up[i] + f * forward[i]);
-            let aim = normalize(sub(offset(self.eye, forward, p.convergence), nozzle));
+            let (nozzle, aim) = self.settings.nozzle_pose(self.eye, [forward, right, up]);
             let blocked = self.clearance(nozzle) < p.clearance;
             let target = f64::from(trigger && !self.dry && !blocked);
             let rising = target > self.level;
@@ -260,7 +282,7 @@ mod corridor {
 }
 pub(crate) use corridor::Settings as CorridorSettings;
 mod score;
-pub use corridor::CorridorSession;
+pub use corridor::{CorridorSession, corridor_nozzle_matrix};
 
 pub use score::Score;
 

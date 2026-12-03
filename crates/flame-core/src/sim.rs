@@ -602,13 +602,20 @@ impl VolumetricCore {
             #[cfg(not(target_arch = "wasm32"))]
             self.native_embers,
         )?;
-        // C138: the decor light mode survives a recipe change, with the new recipe's gain.
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.decor_light().is_some() {
-            replacement.apply_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
-        }
+        // A recipe default belongs to that recipe. Explicit overrides and
+        // existing C138 field selection on other recipes follow the host.
         #[cfg(not(target_arch = "wasm32"))]
         {
+            use crate::render::decor_light::DecorLightMode;
+            if id == "couloir" {
+                if let Some(mode) = self.decor_override {
+                    replacement.apply_decor_light(mode)?;
+                }
+            } else if self.decor_light().is_some()
+                && (self.recipe.id != "couloir" || self.decor_override.is_some())
+            {
+                replacement.apply_decor_light(DecorLightMode::Field)?;
+            }
             replacement.decor_override = self.decor_override;
         }
         // C139: replay the haze request; strength follows the new recipe.
@@ -1107,6 +1114,10 @@ impl VolumetricCore {
     }
     pub fn bind_scene(&mut self) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
+        if self.recipe.id == "couloir" && self.scene.is_some() && self.decor_override.is_none() {
+            self.apply_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let (Some(scene), Some(cabin)) = (&mut self.scene, &self.cabin) {
             cabin.bind_scene(
                 &mut scene.pass,
@@ -1169,6 +1180,15 @@ impl VolumetricCore {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(quality) = &mut self.quality {
             quality.governor.rearm_retries();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.recipe.id == "couloir"
+            && let Some(field) = self
+                .scene
+                .as_mut()
+                .and_then(|scene| scene.pass.decor.as_mut())
+        {
+            field.invalidate();
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         #[cfg(not(target_arch = "wasm32"))]

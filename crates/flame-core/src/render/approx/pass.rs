@@ -9,6 +9,8 @@ pub struct ApproxPass {
     group: wgpu::BindGroup,
     instances: wgpu::Buffer,
     sprites: Vec<Sprite>,
+    #[cfg(test)]
+    timestamps: Option<(wgpu::QuerySet, u32)>,
 }
 
 impl ApproxPass {
@@ -59,6 +61,8 @@ impl ApproxPass {
             group,
             instances,
             sprites: Vec::with_capacity(CAPACITY),
+            #[cfg(test)]
+            timestamps: None,
         }
     }
 
@@ -262,10 +266,136 @@ impl ApproxPass {
                     store: wgpu::StoreOp::Store,
                 },
             })],
+            #[cfg(test)]
+            timestamp_writes: self.timestamps.as_ref().map(|(query_set, index)| {
+                wgpu::RenderPassTimestampWrites {
+                    query_set,
+                    beginning_of_pass_write_index: Some(*index),
+                    end_of_pass_write_index: Some(*index + 1),
+                }
+            }),
             ..Default::default()
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.draw(0..6, 0..self.sprites.len() as u32);
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391, timestamps hors boucle"]
+fn cout_gpu_basique_et_fluide() {
+    use crate::{context, grid::Tier, render::approx::*, sim::Core};
+    let _lock = context::campaign_lock().unwrap();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::METAL,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+    assert!(device.features().contains(wgpu::Features::TIMESTAMP_QUERY));
+    const FRAMES: u32 = 30;
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let size = [256, 192];
+    let target = crate::render::post::target(&device, "Mesure Basique", size, format);
+    let read = |buffer: &wgpu::Buffer, bytes: u64| {
+        let slice = buffer.slice(..bytes);
+        let (send, receive) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            send.send(result).unwrap()
+        });
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        receive.recv().unwrap().unwrap();
+        let data = slice
+            .get_mapped_range()
+            .unwrap()
+            .chunks_exact(8)
+            .map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap()))
+            .collect::<Vec<_>>();
+        buffer.unmap();
+        data
+    };
+    let report = |recipe: &str, profile: &str, ticks: &[u64], stride: usize, end: usize| {
+        let mut ms = ticks
+            .chunks_exact(stride)
+            .map(|row| {
+                assert!(
+                    row[0] > 0 && row[end] >= row[0],
+                    "{recipe} {profile}: {} → {}",
+                    row[0],
+                    row[end]
+                );
+                (row[end] - row[0]) as f64 * f64::from(queue.get_timestamp_period()) / 1e6
+            })
+            .collect::<Vec<_>>();
+        ms.sort_by(f64::total_cmp);
+        println!(
+            "{recipe} {profile} n={} median_ms={:.4} p95_ms={:.4}",
+            ms.len(),
+            (ms[14] + ms[15]) / 2.,
+            ms[28]
+        );
+    };
+    for recipe in ["bois", "torche", "brasier"] {
+        let config = crate::recipe::native(recipe).unwrap();
+        let grid = config.grid(Tier::S);
+        let mut volume =
+            Core::with_native_grid(device.clone(), queue.clone(), format, config, grid).unwrap();
+        volume.reconfigure(recipe, Tier::S).unwrap();
+        volume.resize(size[0], size[1]).unwrap();
+        let _ = volume.set_render_profile("fluid").unwrap();
+        let camera = volume.render.camera().clone();
+        let mut state = ApproxState::new(recipe, DEFAULT_APPROX_SEED).unwrap();
+        let mut pass = ApproxPass::new(&device, format);
+        let queries = device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("Mesure Basique"),
+            ty: wgpu::QueryType::Timestamp,
+            count: 2 * FRAMES,
+        });
+        for i in 0..60 + FRAMES {
+            if i == 60 {
+                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            }
+            if i >= 60 {
+                pass.timestamps = Some((queries.clone(), 2 * (i - 60)));
+            }
+            state.step(APPROX_DT);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            pass.encode(&queue, &mut encoder, &target.view, &state, &camera, size);
+            queue.submit([encoder.finish()]);
+        }
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = u64::from(FRAMES) * 16;
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: bytes,
+                mapped_at_creation: false,
+                usage,
+            })
+        };
+        let resolve = buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
+        let mapped = buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.resolve_query_set(&queries, 0..2 * FRAMES, &resolve, 0);
+        encoder.copy_buffer_to_buffer(&resolve, 0, &mapped, 0, bytes);
+        queue.submit([encoder.finish()]);
+        report(recipe, "basic", &read(&mapped, bytes), 2, 1);
+
+        for i in 0..60 + FRAMES {
+            volume.frame(i.checked_sub(60), true, true, None);
+        }
+        volume.resolve_timestamps(FRAMES);
+        let ticks = read(
+            &volume.timestamps.query_read,
+            u64::from(FRAMES * context::TIMESTAMP_STRIDE) * 8,
+        );
+        report(
+            recipe,
+            "fluid",
+            &ticks,
+            context::TIMESTAMP_STRIDE as usize,
+            context::QUERIES_PER_FRAME as usize - 1,
+        );
     }
 }

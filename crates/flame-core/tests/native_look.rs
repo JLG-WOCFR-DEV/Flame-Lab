@@ -1125,7 +1125,11 @@ fn basique_api_publique() {
     call!(step());
     call!(step_with_timestamps(None));
     call!(advance(0.02)).unwrap();
+    assert_eq!(call!(simulation_step()), 4);
     call!(reset());
+    assert_eq!(call!(simulation_step()), 0);
+    core.apply_commands(&[flame_core::session::Command::ShowBrushes { brushes: vec![] }])
+        .unwrap();
     assert_eq!(call!(dispatches_per_step()), 0);
     assert_eq!(call!(recipe_id()), "bois");
     call!(set_obstacle_mask(&[255])).unwrap();
@@ -1246,6 +1250,13 @@ fn bascule_basique_refuse_la_palette_active() {
     core.move_paddle([0., 0.31, 0.], 0.).unwrap();
 }
 
+fn catalogue_output() -> PathBuf {
+    std::env::var_os("FLAME_C144_OUTPUT").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C144/stepa"),
+        PathBuf::from,
+    )
+}
+
 #[test]
 #[ignore = "Metal sous verrou 47391"]
 fn studio_catalogue_lifecycle() {
@@ -1265,7 +1276,7 @@ fn studio_catalogue_lifecycle() {
         ]
         .map(|r| r.num_kept_from_user)
     };
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C144/stepa");
+    let root = catalogue_output();
     fs::create_dir_all(&root).unwrap();
     let check = |core: &mut Core, label: &str| {
         core.resize(256, 192).unwrap();
@@ -1353,8 +1364,7 @@ fn catalogue_no_tool_fields() {
     use flame_core::recipe;
     let _lock = campaign_lock().unwrap();
     let (device, queue) = device();
-    let root =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C144/stepa/fields");
+    let root = catalogue_output().join("fields");
     fs::create_dir_all(&root).unwrap();
     for id in ["brasier", "bois", "cabane"] {
         let config = if id == "cabane" {

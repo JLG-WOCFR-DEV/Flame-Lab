@@ -194,6 +194,7 @@ pub struct ApproxState {
     rng: u32,
     time: f64,
     show_step: usize,
+    external_show: bool,
     paused: bool,
     puffs: [Option<Puff>; MAX_PUFFS],
     embers: [Option<Ember>; MAX_EMBERS],
@@ -224,6 +225,7 @@ impl ApproxState {
             rng: seed,
             time: 0.0,
             show_step: 0,
+            external_show: false,
             paused: false,
             puffs: [None; MAX_PUFFS],
             embers: [None; MAX_EMBERS],
@@ -272,6 +274,10 @@ impl ApproxState {
         (&self.coals, &self.recipe.props)
     }
 
+    pub(crate) fn disable_bundled_show(&mut self) {
+        self.external_show = true;
+    }
+
     pub fn recipe_brushes(&self) -> &[ApproxBrush] {
         &self.recipe.brushes
     }
@@ -297,14 +303,14 @@ impl ApproxState {
         if self.paused || !dt.is_finite() || dt <= 0.0 {
             return;
         }
-        let show = self
-            .recipe
-            .show
-            .as_ref()
-            .map_or(&[][..], |show| &show.sets[show.frames[self.show_step]][..]);
-        if let Some(show) = &self.recipe.show {
-            self.show_step = (self.show_step + 1).min(show.frames.len() - 1);
-        }
+        let show = match (&self.recipe.show, self.external_show) {
+            (Some(show), false) => {
+                let set = &show.sets[show.frames[self.show_step]];
+                self.show_step = (self.show_step + 1).min(show.frames.len() - 1);
+                set.as_slice()
+            }
+            _ => &[],
+        };
         let brushes = || base.iter().chain(show).chain(transient);
         let height = self.recipe.height;
         for brush in brushes().filter(|brush| brush.enabled) {

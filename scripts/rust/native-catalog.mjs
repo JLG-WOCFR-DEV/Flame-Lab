@@ -10,11 +10,12 @@ import { voxelizeObstacles } from '../../src/core/obstacles/voxelize.ts';
 import { DEFAULT_RENDER, frozenRenderParams } from '../../src/core/render/flameShading.ts';
 import { DEFAULT_FLOW } from '../../src/core/sim/FlameSolver.ts';
 import { DEFAULT_COMBUSTION, frozenCombustionParams } from '../../src/core/sim/combustion.ts';
-import { withoutFuelProfile } from '../../src/core/sim/emitters.ts';
-import { meshSnapshot } from './scene-export.mjs';
+import { createShowSession } from '../../src/core/show/session.ts';
+import { showDomain } from '../../src/core/show/score.ts';
+import { MAX_BRUSHES, withoutFuelProfile } from '../../src/core/sim/emitters.ts';
+import { meshSnapshot, sceneRecipe } from './scene-export.mjs';
 
 const unavailable = {
-  festival: 'La partition et les effets du spectacle restent à porter.',
   couloir: 'La vue subjective et la lance portée restent à porter.',
   arene: 'La session de jeu et les sorts restent à porter.',
 };
@@ -75,3 +76,17 @@ const file = new URL('../../crates/flame-core/assets/native-recipes.json', impor
 const bytes = JSON.stringify({ recipes, decors }) + '\n';
 if (process.argv.includes('--check')) assert.equal(await readFile(file, 'utf8') === bytes, true, 'Catalogue natif TS périmé');
 else await writeFile(file, bytes);
+
+const festival = PRESETS.find(p => p.id === 'festival');
+const grid = createGridSpec('M', festival.worldHeight, festival.aspect);
+createShowSession(festival.show, showDomain(grid.worldSize), MAX_BRUSHES - festival.brushes.length, 1 / 60);
+for (const [name, data] of [
+  ['native-festival', recipes.find(p => p.id === 'festival').expected],
+  ['festival-score', festival.show],
+  ['native-festival-scene', sceneRecipe(festival)],
+]) {
+  const path = new URL(`../../crates/flame-core/assets/${name}.json`, import.meta.url);
+  const bytes = JSON.stringify(data, null, 2) + '\n';
+  if (process.argv.includes('--check')) assert.equal(await readFile(path, 'utf8'), bytes);
+  else await writeFile(path, bytes);
+}

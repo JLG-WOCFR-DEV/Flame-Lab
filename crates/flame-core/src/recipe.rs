@@ -201,9 +201,13 @@ pub fn native(id: &str) -> Result<Recipe, String> {
     {
         return Err(format!("Recette {id} non disponible en natif. {reason}"));
     }
-    if id == "cabane" {
-        let recipe: Recipe = serde_json::from_str(include_str!("../assets/native-cabin.json"))
-            .map_err(|error| error.to_string())?;
+    let native_export = match id {
+        "cabane" => Some(include_str!("../assets/native-cabin.json")),
+        "festival" => Some(include_str!("../assets/native-festival.json")),
+        _ => None,
+    };
+    if let Some(source) = native_export {
+        let recipe: Recipe = serde_json::from_str(source).map_err(|error| error.to_string())?;
         recipe.validate()?;
         return Ok(recipe);
     }

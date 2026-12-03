@@ -77,6 +77,7 @@ impl Shell {
             imports: Imports::default(),
             retained: String::new(),
         };
+        shell.observe_settings_window(window, cx);
         let measuring = bench.enabled();
         if let Err(error) = shell.admit(scene, window, Some(bench)) {
             shell.message = Some(error);
@@ -177,6 +178,7 @@ impl Shell {
     }
     #[cfg(target_os = "macos")]
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_slider(cx);
         self.settle_camera();
         let ticket = self.imports.begin();
         let picker = cx.prompt_for_paths(PathPromptOptions {
@@ -224,6 +226,7 @@ impl Shell {
     }
     #[cfg(target_os = "macos")]
     fn save(&mut self, save_as: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_slider(cx);
         let ticket = self.imports.begin();
         if !save_as && let Some(path) = self.studio.path().cloned() {
             self.message = self.save_to(path).err();
@@ -298,7 +301,7 @@ impl Shell {
     ) {
         self.settle_camera();
         if group.is_none() {
-            self.settings_view.drag = None;
+            self.cancel_slider(cx);
         }
         let switching =
             matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
@@ -436,7 +439,7 @@ impl Shell {
                 #[cfg(target_os = "macos")]
                 {
                     self.studio.gestures.seal();
-                    self.settings_view.drag = None;
+                    self.cancel_slider(cx);
                     self.settings_view.reveal_focus(window);
                 }
             }

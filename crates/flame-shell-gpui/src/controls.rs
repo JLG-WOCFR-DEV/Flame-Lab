@@ -271,9 +271,9 @@ mod tests {
 
 use crate::{
     Shell,
-    history::{Direction, Gesture},
+    history::Direction,
     inspector,
-    session::{Edit, Selection},
+    session::{Edit, Selection, settings_commands},
 };
 use gpui::{prelude::*, *};
 use std::{cell::Cell, rc::Rc, time::Instant};
@@ -311,13 +311,19 @@ struct ControlFocus {
     handle: FocusHandle,
 }
 
+pub(crate) struct SliderDraft {
+    slider: Slider,
+    position: i16,
+    document: SceneDocument,
+}
+
 pub(crate) struct SettingsView {
     controls: Vec<ControlFocus>,
     scroll: ScrollHandle,
     bounds: [Rc<Cell<Bounds<Pixels>>>; 5],
     settings_open: bool,
     pub recipes_open: bool,
-    pub drag: Option<(Slider, Gesture)>,
+    pub drag: Option<SliderDraft>,
 }
 
 impl SettingsView {
@@ -411,9 +417,36 @@ enum Action {
 }
 
 impl Shell {
+    pub fn observe_settings_window(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.cancel_slider(cx);
+                this.studio.gestures.seal();
+                this.last_pointer = None;
+                this.settle_camera();
+                cx.notify();
+            }
+        })
+        .detach();
+        for slider in Slider::ALL {
+            let focus = self.settings_view.focus(slider_id(slider));
+            cx.on_blur(focus, window, move |this, _, cx| {
+                if this
+                    .settings_view
+                    .drag
+                    .as_ref()
+                    .is_some_and(|draft| draft.slider == slider)
+                {
+                    this.cancel_slider(cx);
+                }
+            })
+            .detach();
+        }
+    }
+
     fn control_action(&mut self, action: &Action, window: &mut Window, cx: &mut Context<Self>) {
         self.studio.gestures.seal();
-        self.settings_view.drag = None;
+        self.cancel_slider(cx);
         match action {
             Action::ToggleSettings => {
                 self.settings_view.settings_open = !self.settings_view.settings_open;
@@ -498,7 +531,13 @@ impl Shell {
     }
 
     fn render_slider(&self, slider: Slider, cx: &Context<Self>) -> impl IntoElement {
-        let position = self.studio.position(slider);
+        let position = self
+            .settings_view
+            .drag
+            .as_ref()
+            .filter(|draft| draft.slider == slider)
+            .map(|draft| draft.position)
+            .or_else(|| self.studio.position(slider));
         let value = position.unwrap_or(0);
         let fraction = (f32::from(value) + f32::from(LIMIT)) / (f32::from(LIMIT) * 2.);
         let value_text = Slider::value_text(position);
@@ -572,10 +611,10 @@ impl Shell {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     focus.focus(window, cx);
-                    let group = this.studio.gestures.start();
-                    this.settings_view.drag = Some((slider, group));
+                    this.cancel_slider(cx);
+                    this.studio.gestures.seal();
                     let value = this.settings_view.position(slider, event.position.x);
-                    this.edit(Edit::Slider(slider, value), Some(group), window, cx);
+                    this.preview_slider(slider, value, cx);
                     cx.stop_propagation();
                 }),
             )
@@ -594,7 +633,7 @@ impl Shell {
                     "end" => LIMIT,
                     _ => return,
                 };
-                this.settings_view.drag = None;
+                this.cancel_slider(cx);
                 let group =
                     this.studio
                         .gestures
@@ -638,19 +677,76 @@ impl Shell {
             .child(track)
     }
 
+    fn apply_slider_preview(
+        &mut self,
+        before: &SceneDocument,
+        after: &SceneDocument,
+    ) -> Result<(), String> {
+        let commands = settings_commands(before, after)?;
+        #[cfg(test)]
+        if let Some(events) = self.test_commands.as_mut() {
+            events.extend(
+                commands
+                    .iter()
+                    .map(|command| serde_json::to_value(command).unwrap()),
+            );
+            return Ok(());
+        }
+        self.viewport
+            .as_mut()
+            .ok_or("Aperçu indisponible. Choisissez une recette pour reprendre.")?
+            .apply_studio_commands(&commands)
+    }
+
+    fn preview_slider(&mut self, slider: Slider, position: i16, cx: &mut Context<Self>) -> bool {
+        let committed = self.studio.document();
+        let draft = self.settings_view.drag.as_ref();
+        if draft.is_some_and(|draft| draft.position == position) {
+            return true;
+        }
+        let before = draft.map_or(committed, |draft| &draft.document).clone();
+        self.message = match edit_slider(committed, slider, position).and_then(|after| {
+            self.apply_slider_preview(&before, &after)?;
+            Ok(after)
+        }) {
+            Ok(document) => {
+                self.settings_view.drag = Some(SliderDraft {
+                    slider,
+                    position,
+                    document,
+                });
+                self.imports.begin();
+                None
+            }
+            Err(error) => Some(error),
+        };
+        self.input(cx);
+        self.message.is_none()
+    }
+
+    pub fn cancel_slider(&mut self, cx: &mut Context<Self>) {
+        if let Some(draft) = self.settings_view.drag.take() {
+            let committed = self.studio.document().clone();
+            if let Err(error) = self.apply_slider_preview(&draft.document, &committed) {
+                self.message = Some(error);
+            }
+            cx.notify();
+        }
+    }
+
     pub fn move_slider(
         &mut self,
         event: &MouseMoveEvent,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((slider, group)) = self.settings_view.drag {
+        if let Some(slider) = self.settings_view.drag.as_ref().map(|draft| draft.slider) {
             if event.pressed_button == Some(MouseButton::Left) {
                 let value = self.settings_view.position(slider, event.position.x);
-                self.edit(Edit::Slider(slider, value), Some(group), window, cx);
+                self.preview_slider(slider, value, cx);
                 cx.stop_propagation();
             } else {
-                self.settings_view.drag = None;
+                self.cancel_slider(cx);
             }
         }
     }
@@ -661,9 +757,18 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((slider, group)) = self.settings_view.drag.take() {
+        if let Some(slider) = self.settings_view.drag.as_ref().map(|draft| draft.slider) {
             let value = self.settings_view.position(slider, event.position.x);
-            self.edit(Edit::Slider(slider, value), Some(group), window, cx);
+            if self.preview_slider(slider, value, cx) {
+                let draft = self.settings_view.drag.take();
+                self.edit(Edit::Slider(slider, value), None, window, cx);
+                if self.message.is_some() {
+                    self.settings_view.drag = draft;
+                    self.cancel_slider(cx);
+                }
+            } else {
+                self.cancel_slider(cx);
+            }
             cx.stop_propagation();
         }
     }
@@ -888,7 +993,7 @@ mod gpui_tests {
         let window = cx.open_window(size(px(width), px(height)), |window, cx| {
             let focus = cx.focus_handle();
             focus.focus(window, cx);
-            Shell {
+            let shell = Shell {
                 focus,
                 last_pointer: None,
                 pending_camera: None,
@@ -900,7 +1005,9 @@ mod gpui_tests {
                 test_commands: Some(vec![]),
                 imports: Imports::default(),
                 retained: String::new(),
-            }
+            };
+            shell.observe_settings_window(window, cx);
+            shell
         });
         cx.run_until_parked();
         window
@@ -1078,6 +1185,43 @@ mod gpui_tests {
         window
             .update(&mut context, |shell, _, _| {
                 assert_eq!(shell.studio.position(Slider::Size), Some(0));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn window_blur_cancels_the_slider_preview_without_an_undo_step(cx: &mut TestAppContext) {
+        let window = shell(cx, 680., 700.);
+        let track = window
+            .update(cx, |shell, window, _| {
+                window.activate_window();
+                shell.settings_view.bounds[Slider::Size as usize].get()
+            })
+            .unwrap();
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        let at = |fraction| point(track.left() + track.size.width * fraction, track.center().y);
+        context.simulate_mouse_down(at(0.55), MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_move(at(0.80), MouseButton::Left, Modifiers::none());
+        window
+            .update(&mut context, |shell, window, _| {
+                assert!(window.is_window_active());
+                assert_eq!(shell.studio.position(Slider::Size), Some(0));
+                assert_eq!(shell.studio.history_label(Direction::Undo), None);
+                assert!(!shell.test_commands.as_ref().unwrap().is_empty());
+            })
+            .unwrap();
+        context.deactivate_window();
+        context.simulate_mouse_up(at(0.80), MouseButton::Left, Modifiers::none());
+        window
+            .update(&mut context, |shell, window, _| {
+                assert!(!window.is_window_active());
+                assert_eq!(shell.studio.position(Slider::Size), Some(0));
+                assert_eq!(shell.studio.history_label(Direction::Undo), None);
+                assert!(shell.settings_view.drag.is_none());
+                assert_eq!(
+                    shell.test_commands.as_ref().unwrap().last().unwrap()["patch"],
+                    Slider::Size.patch("bois", 0)
+                );
             })
             .unwrap();
     }

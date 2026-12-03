@@ -56,6 +56,27 @@ pub(crate) enum Edit {
     History(Direction),
 }
 
+pub(crate) fn settings_commands(
+    before: &SceneDocument,
+    after: &SceneDocument,
+) -> Result<Vec<Command>, String> {
+    // Validate the combined C78 edit before either group reaches the core.
+    DocumentRecipe::prepare(after)?;
+    let (simulation, render) = controls::delta(before, after);
+    let mut commands = Vec::new();
+    if !simulation.is_empty() {
+        commands.push(Command::Simulation {
+            patch: Value::Object(simulation),
+        });
+    }
+    if !render.is_empty() {
+        commands.push(Command::Render {
+            patch: Value::Object(render),
+        });
+    }
+    Ok(commands)
+}
+
 struct Slot {
     document: SceneDocument,
     path: Option<PathBuf>,
@@ -256,22 +277,7 @@ impl Studio {
                 profile: profile.into(),
             }]
         } else {
-            // Validate both projected parameter groups before dispatching a C78
-            // edit that touches both, so a failed second command cannot leave
-            // the document behind the live core.
-            DocumentRecipe::prepare(&target)?;
-            let (simulation, render) = controls::delta(&slot.document, &target);
-            let mut commands = Vec::new();
-            if !simulation.is_empty() {
-                commands.push(Command::Simulation {
-                    patch: Value::Object(simulation),
-                });
-            }
-            if !render.is_empty() {
-                commands.push(Command::Render {
-                    patch: Value::Object(render),
-                });
-            }
+            let mut commands = settings_commands(&slot.document, &target)?;
             if target.value()["camera"] != slot.document.value()["camera"] {
                 let pose = serde_json::from_value(target.value()["camera"].clone())
                     .map_err(|error| error.to_string())?;

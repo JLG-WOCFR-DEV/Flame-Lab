@@ -1554,6 +1554,34 @@ mod gpui_tests {
     }
 
     #[gpui::test]
+    fn direction_dial_moves_force_in_twentieths(cx: &mut TestAppContext) {
+        use crate::wind::Parameter;
+        let window = shell(cx, 360., 330.);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("wind-settings").focus(window, cx);
+                shell.settings_view.reveal_focus(window);
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "enter tab tab tab tab tab");
+        focused(cx, window, "wind-dial");
+        let dial = window
+            .update(cx, |shell, _, _| shell.settings_view.wind_bounds.get())
+            .unwrap();
+        let reach = f32::from(dial.size.width) / 2. - 12.;
+        let at = dial.center() + point(px(6. + reach * 0.47), px(0.));
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        window
+            .update(&mut context, |shell, _, _| {
+                let force = shell.studio.wind().value(Parameter::Strength);
+                assert!((force - 2.35).abs() < 1e-8, "force = {force}");
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn tool_shortcuts_buttons_and_radius_history(cx: &mut TestAppContext) {
         let window = shell(cx, 360., 330.);
         cx.simulate_keystrokes(window.into(), "6");

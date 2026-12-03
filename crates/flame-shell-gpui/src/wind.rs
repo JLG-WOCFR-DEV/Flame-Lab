@@ -375,19 +375,19 @@ impl Shell {
             ((radius - 6.) / (f64::from(bounds.size.width) / 2. - 12.).max(1.)).clamp(0., 1.);
         let scalar = |value: f64| (value / step).round() * step;
         let change = match parameter {
-            Parameter::Bearing => Change::Heading {
-                bearing: if radius <= 6. {
-                    wind.value(parameter)
-                } else {
-                    angle.round().rem_euclid(360.)
-                },
-                force: scalar(
-                    reach
-                        * (wind.value(Parameter::Strength).max(5.)
-                            + wind.value(Parameter::Intensity)),
-                )
-                .min(5.),
-            },
+            Parameter::Bearing => {
+                let (_, force_max, force_step, _) = Parameter::Strength.limits();
+                let scale = wind.value(Parameter::Strength).max(force_max)
+                    + wind.value(Parameter::Intensity);
+                Change::Heading {
+                    bearing: if radius <= 6. {
+                        wind.value(parameter)
+                    } else {
+                        angle.round().rem_euclid(360.)
+                    },
+                    force: ((reach * scale / force_step).round() * force_step).min(force_max),
+                }
+            }
             Parameter::Elevation => Change::Value(
                 parameter,
                 (drag.elevation + f64::from(drag.start - position.y)).round(),

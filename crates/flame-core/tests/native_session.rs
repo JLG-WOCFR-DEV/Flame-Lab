@@ -225,14 +225,15 @@ fn festival_metal() {
         }
         if mode == "cancel" {
             let unavailable = Command::Recipe {
-                id: "arene".into(),
+                id: "recette-inconnue".into(),
                 tier: Tier::S,
             };
             assert!(
                 core.apply_commands(&[unavailable])
                     .unwrap_err()
-                    .contains("non disponible")
+                    .contains("Recette inconnue")
             );
+            assert_eq!(core.recipe_id(), "festival");
             assert!(
                 core.apply_commands(&[Command::Water {
                     point: Some([0., 0.1, 0.])

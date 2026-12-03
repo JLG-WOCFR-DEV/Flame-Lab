@@ -191,6 +191,8 @@ impl Core {
             DecorLightMode::Field
         }))?;
         self.set_decor_light_stride(spec.decor_light_stride)?;
+        self.render
+            .set_smoke_irradiance(&self.device, matches!(id, "detailed" | "ultra"));
         let (_, mode, reduced) = request.unwrap_or_default();
         self.set_heat_haze_profile(id, mode.as_deref(), reduced)?;
         Ok(ProfileApplication {

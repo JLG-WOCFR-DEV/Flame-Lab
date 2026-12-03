@@ -11,6 +11,15 @@ fn sub(a: V3, b: V3) -> V3 {
     std::array::from_fn(|i| a[i] - b[i])
 }
 pub fn emission(cells: &[[f64; 3]], cell: f64, p: &FlameRenderParams) -> [f64; 4] {
+    emission_with_chroma(cells, cell, p, |u| super::chromaticity(800. + 5700. * u))
+}
+
+pub(crate) fn emission_with_chroma(
+    cells: &[[f64; 3]],
+    cell: f64,
+    p: &FlameRenderParams,
+    chroma: impl FnOnce(f64) -> V3,
+) -> [f64; 4] {
     if cells.is_empty() {
         return [0.; 4];
     }
@@ -36,8 +45,7 @@ pub fn emission(cells: &[[f64; 3]], cell: f64, p: &FlameRenderParams) -> [f64; 4
         1. - tau * 0.5
     };
     let rgb = if total > 0. {
-        super::chromaticity(800. + 5700. * weighted / total)
-            .map(|v| (v * total / n * escape).min(60000.))
+        chroma(weighted / total).map(|v| (v * total / n * escape).min(60000.))
     } else {
         [0.; 3]
     };

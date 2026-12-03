@@ -455,7 +455,12 @@ impl RenderFields {
         let mut t = near + ds * f64::from(jitter);
         let mut radiance = [0.; 3];
         let mut transmission = 1.;
-        let phase = crate::cpu::phase(dot(dir, normalize(p.light_direction)), p.anisotropy);
+        let cos_theta = dot(dir, normalize(p.light_direction));
+        let phase = crate::cpu::phase(cos_theta, p.anisotropy);
+        let dual_phase = (self.look.multi_scatter > 0.).then(|| {
+            let back_phase = crate::cpu::phase(cos_theta, p.anisotropy * -0.35);
+            phase * (1. - 0.32) + back_phase * 0.32
+        });
         let d = self.grid.dims.map(|v| v as usize);
         let cd = d.map(|v| v.div_ceil(4));
         let min = self.grid.origin();
@@ -503,13 +508,19 @@ impl RenderFields {
                 * s[3].max(0.)
                 * (1. - crate::cpu::smoothstep(0., p.blue_soot_cut, soot));
             let light = sample(&self.light, d.map(|v| v.div_ceil(2)), uv, false);
+            let scatter = dual_phase.map(|dual_phase| {
+                light[0] * phase
+                    + (self.look.multi_scatter * 0.45) * light[0].max(0.).powf(0.35) * dual_phase
+            });
             let glow = native_look::source_scale(light[1], s[1], soot, p, self.look.fire_glow);
             let source = std::array::from_fn(|i| {
+                let lit = scatter.map_or_else(
+                    || p.light_color[i] * light[0] * phase,
+                    |scatter| p.light_color[i] * scatter,
+                );
                 chroma[i] * intensity
                     + p.blue_color[i] * blue
-                    + (p.light_color[i] * light[0] * phase + p.ambient_color[i])
-                        * sigma
-                        * p.smoke_albedo
+                    + (lit + p.ambient_color[i]) * sigma * p.smoke_albedo
                     + self.tint[i] * glow
             });
             let fade = self.fade(uv);
@@ -609,4 +620,64 @@ pub fn bloom_image(
             .collect(),
         base,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{grid::Tier, recipe};
+
+    #[test]
+    fn native_raymarch_adds_multiple_scattering() {
+        let grid = Grid::with_dims(Tier::S, 1., [2; 3]).unwrap();
+        let mut params =
+            FlameRenderParams::from_value(recipe::get("torche").unwrap().render).unwrap();
+        params.exposure = 0.;
+        params.blue_strength = 0.;
+        params.empty_space_skip = 0;
+        params.detail_amplitude = 0.;
+        params.light_direction = [0.8, 0., -0.6];
+        params.light_color = [1., 0.5, 0.25];
+        params.ambient_color = [0.; 3];
+        params.soot_extinction = 1.4;
+        params.smoke_albedo = 0.75;
+        params.anisotropy = 0.55;
+
+        let mut fields = RenderFields::new(grid, params, vec![[0., 0., 1., 0.]; 8], &[0; 8]);
+        fields.light[0] = [0.4, 0., 0., 0.];
+        let camera = Camera::new(
+            CameraPose {
+                position: [0., 0.5, 2.],
+                target: [0., 0.5, 0.],
+                fov: 45.,
+            },
+            1.,
+            [1; 2],
+        )
+        .unwrap();
+
+        // Uniform smoke over one world unit. The TSL source integrates to
+        // scatter * albedo * (1 - exp(-sigma)) before the RGBA16F store.
+        let primary = fields.raymarch(&camera, [0.5; 2], [1; 2], 0., 0);
+        fields.look.multi_scatter = 0.35;
+        let detailed = fields.raymarch(&camera, [0.5; 2], [1; 2], 0., 0);
+        assert_eq!(
+            primary,
+            [
+                0.02435302734375,
+                0.012176513671875,
+                0.0060882568359375,
+                0.75341796875
+            ]
+        );
+        assert_eq!(
+            detailed,
+            [
+                0.0301971435546875,
+                0.01509857177734375,
+                0.007549285888671875,
+                0.75341796875
+            ]
+        );
+    }
 }

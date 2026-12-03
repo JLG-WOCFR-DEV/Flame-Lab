@@ -105,7 +105,35 @@ fn paddle_confinement(velocity: V3, gradient: V3, curl: V3, spatial_dt: f32, str
     })
 }
 
-fn tool_sphere_weight(slot: &[f32], point: V3) -> f64 {
+#[cfg(not(target_arch = "wasm32"))]
+fn reaction_sphere_weight(
+    slot: &[f32],
+    cell: [usize; 3],
+    cell_scale: [f32; 3],
+    origin: [f32; 3],
+) -> f64 {
+    // Match the contracted Metal texel-to-source transform and dot product.
+    let [x, y, z] = std::array::from_fn(|i| {
+        (cell[i] as f32 + 0.5).mul_add(cell_scale[i], origin[i] - slot[4 + i])
+    });
+    let squared = z.mul_add(z, y.mul_add(y, x * x));
+    let base = squared.max(f32::MIN_POSITIVE);
+
+    // A compensated Newton step removes the double rounding of sqrt().recip().
+    let inverse = base.sqrt().recip();
+    let product = base * inverse;
+    let tail = base.mul_add(inverse, -product);
+    let residual = (-product).mul_add(inverse, 1.);
+    let residual = (-tail).mul_add(inverse, residual);
+    let inverse = (0.5 * inverse).mul_add(residual, inverse);
+
+    let distance = squared.mul_add(inverse, -slot[7]);
+    let width = slot[11];
+    let t = ((distance + 0.5 * width) * width.recip()).clamp(0., 1.);
+    f64::from((-(t * t)).mul_add(3. - 2. * t, 1.))
+}
+
+fn sphere_weight(slot: &[f32], point: V3) -> f64 {
     let delta = std::array::from_fn::<_, 3, _>(|i| point[i] as f32 - slot[4 + i]);
     let squared = delta.iter().map(|x| x * x).sum::<f32>();
     let inverse_length = squared.max(f32::MIN_POSITIVE).sqrt().recip();
@@ -466,6 +494,15 @@ impl Solver {
             *v = serde_json::json!(v.as_f64().unwrap() as f32 as f64);
         }
         let st = Stabilizers::from_flow(&self.recipe.flow);
+        #[cfg(not(target_arch = "wasm32"))]
+        let native_l_spheres = self.grid.tier == crate::grid::Tier::L
+            && self.recipe.native.is_some()
+            && self.wet_bed.is_none();
+        #[cfg(not(target_arch = "wasm32"))]
+        let (cell_scale, origin_f32) = (
+            std::array::from_fn(|i| size[i] as f32 / d[i] as f32),
+            origin.map(|v| v as f32),
+        );
         // Source injection followed by the tested reaction mirror.
         let scalars: Vec<V4> = (0..n)
             .map(|i| {
@@ -484,7 +521,14 @@ impl Solver {
                 )[0] * 2.0
                     - 1.0;
                 for (id, slot) in packed.chunks_exact(20).enumerate() {
+                    #[cfg(target_arch = "wasm32")]
                     let w = packed_weight(slot, p);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let w = if native_l_spheres && slot[2] >= 0.5 && slot[1] < 0.5 {
+                        reaction_sphere_weight(slot, cell, cell_scale, origin_f32)
+                    } else {
+                        packed_weight(slot, p)
+                    };
                     let dry = if id == 0 && w > 0. {
                         self.wet_bed
                             .as_ref()
@@ -608,7 +652,7 @@ impl Solver {
                         && slot[1] < 0.5
                         && slot[2] > 0.5
                     {
-                        tool_sphere_weight(slot, tool_cell_world(c, d, size, origin))
+                        sphere_weight(slot, tool_cell_world(c, d, size, origin))
                     } else {
                         packed_weight(slot, p)
                     };
@@ -773,6 +817,36 @@ mod paddle_force_tests {
         assert_ne!(
             plain.velocity, forced.velocity,
             "contre-témoin : forces de palette actives"
+        );
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod reaction_weight_tests {
+    use super::*;
+    use crate::{grid::Tier, recipe};
+
+    #[test]
+    fn native_l_torch_weights_match_metal() {
+        let recipe = recipe::native("torche").unwrap();
+        let grid = recipe.grid(Tier::L);
+        let dims = grid.dims.map(|v| v as usize);
+        let cell_scale = std::array::from_fn(|i| grid.world_size[i] as f32 / grid.dims[i] as f32);
+        let origin = grid.origin().map(|v| v as f32);
+        let packed = brushes::pack(&recipe.brushes, SIMULATION_DT).unwrap();
+        let slot = &packed[..20];
+
+        // Torche source, GPU capture C142g/weights.json.
+        let cells = [684716, 703341, 721297, 722059];
+        let actual = cells.map(|i| {
+            let cell = coord(dims, i);
+            let weight = reaction_sphere_weight(slot, cell, cell_scale, origin);
+            (weight as f32).to_bits()
+        });
+        let expected = [0x3c2b9536, 0x3ed30725, 0x3ea0ae6f, 0x3eaefa17];
+        assert!(
+            actual == expected,
+            "cellules {cells:?} : CPU {actual:08x?}, Metal {expected:08x?}"
         );
     }
 }

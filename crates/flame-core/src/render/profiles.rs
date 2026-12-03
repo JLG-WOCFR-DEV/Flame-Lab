@@ -89,6 +89,7 @@ impl Profile {
         };
         let mut patch = json!({
             "raySteps": steps,
+            "multiScatter": if id == "detailed" { self.multi_scatter } else { 0. },
             "lightSteps": self.light_steps.map(f64::from).unwrap_or(base.light_steps),
             "renderScale": self.render_scale.unwrap_or(base.render_scale),
             "bloomStrength": (base.bloom_strength * self.bloom_factor).clamp(0.,5.),
@@ -170,7 +171,7 @@ impl Core {
             recommended_tier: spec.recommended_tier,
             fallbacks: [
                 Some("maxPixelRatio: dimensions physiques fournies par le shell"),
-                (spec.multi_scatter > 0.).then_some("multiScatter: gain nul"),
+                (id != "detailed" && spec.multi_scatter > 0.).then_some("multiScatter: gain nul"),
                 (spec.floor_shadow > 0.).then_some("floorShadow: gain nul"),
                 (!spec.maccormack).then_some("maccormack: correction active"),
             ]

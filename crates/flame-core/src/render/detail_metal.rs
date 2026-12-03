@@ -14,10 +14,37 @@ fn metal_device() -> (wgpu::Device, wgpu::Queue) {
 #[test]
 #[ignore = "Metal sous verrou 47391, export C142c"]
 fn images_detaillees_et_contre_temoins() {
+    export_images(
+        &["normal", "octave-coupee", "treillis-decale", "avant"],
+        &["bois", "torche", "brasier"],
+        None,
+    );
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391, champs TSL C142f"]
+fn fumee_torche_a_champs_communs() {
+    export_images(&["historique-tsl"], &["torche"], Some(&c142f_fields()));
+}
+
+fn c142f_fields() -> std::path::PathBuf {
+    std::env::var_os("FLAME_C142F_FIELDS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C142/stepf")
+        })
+}
+
+fn export_images(variants: &[&str], recipes: &[&str], inputs: Option<&Path>) {
     let _lock = context::campaign_lock().unwrap();
     let (device, queue) = metal_device();
+    let step = if inputs.is_some() { "stepg" } else { "stepc" };
     let root = std::env::var_os("FLAME_C142C_OUTPUT").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C142/stepc"),
+        || {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../artifacts/refonte/C142")
+                .join(step)
+        },
         std::path::PathBuf::from,
     );
     let cameras: serde_json::Value = serde_json::from_slice(
@@ -28,10 +55,10 @@ fn images_detaillees_et_contre_temoins() {
         .unwrap(),
     )
     .unwrap();
-    for variant in ["normal", "octave-coupee", "treillis-decale", "avant"] {
+    for &variant in variants {
         let out = root.join(variant);
         fs::create_dir_all(&out).unwrap();
-        for id in ["bois", "torche", "brasier"] {
+        for &id in recipes {
             let mut r = recipe::native(id).unwrap();
             r.select_native(&serde_json::Value::Null).unwrap();
             let grid = r.grid(Tier::L);
@@ -73,7 +100,17 @@ fn images_detaillees_et_contre_temoins() {
             }
             core.reset();
             for step in 0..=120 {
-                core.frame(None, step > 0, false, None);
+                if let Some(fields) = inputs.filter(|_| step > 0) {
+                    core.step();
+                    let volume = core.volumetric_mut().unwrap();
+                    for (name, field) in
+                        [("scalars", &volume.scalars), ("velocity", &volume.velocity)]
+                    {
+                        let path = fields.join(format!("history-tsl-{id}-{step}-{name}"));
+                        field.upload(&queue, &fs::read(path).unwrap(), 8);
+                    }
+                }
+                core.frame(None, inputs.is_none() && step > 0, false, None);
                 if [0, 30, 120].contains(&step) {
                     let buffer = core.copy_image();
                     let (tx, rx) = std::sync::mpsc::channel();
@@ -89,6 +126,24 @@ fn images_detaillees_et_contre_temoins() {
                     .unwrap();
                     buffer.unmap();
                 }
+            }
+            if inputs.is_some() {
+                let status = std::process::Command::new("node")
+                    .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+                    .args(["--input-type=module", "-e", r#"
+                        import assert from 'node:assert/strict';
+                        import { readFileSync } from 'node:fs';
+                        import { join } from 'node:path';
+                        import { indicators } from './scripts/recipes/analysis.mjs';
+                        import { RECIPES, VIEWPORT } from './scripts/recipes/config.mjs';
+                        import { parityReference } from './scripts/recipes/parity.mjs';
+                        const image = step => ({...VIEWPORT, data: readFileSync(join(process.argv[1], 'torche-' + step + '.rgba'))});
+                        for (const [step, centre] of [[30, 37], [120, 14323]]) {
+                            const {smokeArea} = indicators(image(step), image(0), 'torche', RECIPES.torche);
+                            assert.ok(Math.abs(smokeArea - centre) <= parityReference({centre}, 'smokeArea').allowance, String(smokeArea));
+                        }
+                    "#]).arg(&out).status().unwrap();
+                assert!(status.success());
             }
         }
     }
@@ -286,4 +341,46 @@ fn gouverneur_octaves_appliquees() {
         }
         assert!(core.render.detail_noise == super::DetailNoise::TwoLatticeOctaves);
     }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391, champ scalaire TSL de Torche C142f"]
+fn reaction_torche_detaillee_au_premier_pas() {
+    let _lock = context::campaign_lock().unwrap();
+    let (device, queue) = metal_device();
+    let mut recipe = recipe::native("torche").unwrap();
+    recipe.select_native(&serde_json::Value::Null).unwrap();
+    let grid = recipe.grid(Tier::L);
+    let mut core = Core::with_native_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        recipe,
+        grid,
+    )
+    .unwrap();
+    core.volumetric_mut().unwrap().scene =
+        Some(crate::scene::CoreScene::new(&device, &queue, "torche", [1280, 900]).unwrap());
+    core.bind_scene().unwrap();
+    let _ = core.set_render_profile("detailed").unwrap();
+    core.reset();
+    core.step();
+    let copy = core.scalars.copy_to_buffer(&device, &queue, 8);
+    let (tx, rx) = std::sync::mpsc::channel();
+    copy.buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    rx.recv().unwrap().unwrap();
+    let actual = copy.unpad(&copy.buffer.slice(..).get_mapped_range().unwrap());
+    let expected = fs::read(c142f_fields().join("tsl-torche-1-scalars")).unwrap();
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(
+        actual
+            .chunks_exact(2)
+            .zip(expected.chunks_exact(2))
+            .filter(|(a, b)| a != b)
+            .count(),
+        0
+    );
 }

@@ -51,6 +51,7 @@
     "crates/flame-core/shaders/paddle_heat_mips.wgsl",
     "crates/flame-core/shaders/paddle_scene.wgsl",
     "crates/flame-core/shaders/paddle_wall.wgsl",
+    "crates/flame-core/shaders/reaction_weight.wgsl",
     "crates/flame-core/shaders/render.wgsl",
     "crates/flame-core/shaders/render_post.wgsl",
     "crates/flame-core/shaders/scene.wgsl",

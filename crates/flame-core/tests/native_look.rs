@@ -627,6 +627,7 @@ fn changements_de_profil() {
                 .reconfigure_profile_grid(spec.recommended_tier)
                 .unwrap();
             direct.set_render_params(&serde_json::json!({
+                "multiScatter":if id=="detailed" {spec.multi_scatter} else {0.},
                 "renderScale":spec.render_scale.unwrap_or(base.render_scale),
                 "lightSteps":spec.light_steps.map(f64::from).unwrap_or(base.light_steps),
                 "raySteps":if recipe=="brasier" && matches!(id,"ultra"|"detailed"){96.} else {spec.ray_steps.map(f64::from).unwrap_or(base.ray_steps)},

@@ -28,6 +28,7 @@ struct Basic {
     decor: Option<DecorLightMode>,
     ember_rate: f64,
     native_embers: bool,
+    source_palettes: Vec<(String, crate::species::Palette)>,
     tools: Vec<Brush>,
     approx_tools: Vec<ApproxBrush>,
     can: Can,
@@ -201,6 +202,7 @@ impl Core {
             }
             next.set_ember_rate(basic.ember_rate)?;
             next.set_tool_brushes(&basic.tools)?;
+            next.restore_palettes(&basic.source_palettes);
             next.submit_mode = basic.submit_mode;
             let application = next.set_render_profile_with_grid(id, recommended_grid)?;
             if let Some(props) = &self.custom_props {
@@ -267,6 +269,7 @@ impl Core {
             decor: volume.decor_override,
             ember_rate: volume.render.ember_rate(),
             native_embers: volume.native.is_some(),
+            source_palettes: volume.session_palettes(),
             tools: vec![],
             approx_tools: vec![],
             can: Can::default(),
@@ -456,6 +459,17 @@ impl Core {
                 .with_recipe_scene()?,
             )
         };
+        if next.recipe_id() == self.recipe_id() {
+            let palettes = self
+                .basic
+                .as_ref()
+                .map(|b| b.source_palettes.clone())
+                .unwrap_or_else(|| {
+                    self.volumetric()
+                        .map_or_else(Vec::new, |v| v.session_palettes())
+                });
+            next.volumetric_mut()?.restore_palettes(&palettes);
+        }
         next.studio_decor = decor.map(|decor| decor.id.clone());
         next.resize(size[0], size[1])?;
         if let Some(mode) = decor_light {

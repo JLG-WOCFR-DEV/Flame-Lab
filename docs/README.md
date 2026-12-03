@@ -174,6 +174,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C149a](refonte/journal/C149.md) — Liste GPU native de briques 8³ sur option. La marche 4³ reste active après mesure sur M4 et comparaison C37 des six recettes. C149b (solveur scalaire par briques, identique à l’octet) n’apporte aucun gain mesurable sur M4 et reste hors du socle.
 - [C150a](refonte/journal/C150.md) — Détail de flamme transporté par le fluide, sur branche : cohérence +2,6 % sur Bois, −4 % sur Brasier pour 1 à 2,6 ms ; non fusionné, mouvement à juger.
 - [C151a](refonte/journal/C151.md) — Irradiance RGB et auto-ombres de la fumée, sur option dans les profils natifs Détaillé et Ultra.
+- [C152a](refonte/journal/C152.md) — Palettes natives par foyer, transport et mélange des couleurs, lumière reçue par la paroi et mesures sur Apple M4.
 - [C166](refonte/journal/C166.md) — Rejet commun des clés JSON dupliquées et protection des enveloppes de sauvegarde hors taille.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.
 - [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.

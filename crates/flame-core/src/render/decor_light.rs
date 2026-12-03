@@ -45,6 +45,13 @@ impl Render {
             ]
             .map(|v| v as f32);
             queue.write_buffer(&self.uniform, 7 * 16, bytemuck::cast_slice(&values));
+            if self.species_view().is_some() {
+                queue.write_buffer(
+                    &self.uniform,
+                    14 * 16,
+                    bytemuck::cast_slice(&p.blue_color.map(|x| x as f32)),
+                );
+            }
         }
     }
 }
@@ -158,7 +165,11 @@ impl DecorLight {
         let direction = field("decor direction", dims);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("C138 decor"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(if render.species_view().is_some() {
+                crate::species::light_shader(SHADER).into()
+            } else {
+                SHADER.into()
+            }),
         });
         let make = |entry, entries: &[(u32, wgpu::BindingResource<'_>)], n| {
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -173,20 +184,18 @@ impl DecorLight {
         };
         let cells = dims.iter().product();
         let clusters = cluster_dims.iter().product();
+        let injection = [
+            (0, buf(&render.uniform)),
+            (1, buf(&domain)),
+            (2, wgpu::BindingResource::TextureView(&render.ray_views[0])),
+            (3, wgpu::BindingResource::TextureView(&render.ray_views[1])),
+            (4, tex(&render.lut)),
+            (5, sampler(&render.linear)),
+            (6, tex(&emission)),
+        ];
+        let injection = render.emission_bindings(&injection);
         let steps = vec![
-            make(
-                "blocks",
-                &[
-                    (0, buf(&render.uniform)),
-                    (1, buf(&domain)),
-                    (2, wgpu::BindingResource::TextureView(&render.ray_views[0])),
-                    (3, wgpu::BindingResource::TextureView(&render.ray_views[1])),
-                    (4, tex(&render.lut)),
-                    (5, sampler(&render.linear)),
-                    (6, tex(&emission)),
-                ],
-                cells,
-            ),
+            make("blocks", &injection, cells),
             make(
                 "clusters",
                 &[(6, tex(&power)), (7, tex(&centres)), (8, tex(&emission))],

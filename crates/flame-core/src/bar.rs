@@ -141,6 +141,7 @@ pub(crate) struct Paddle {
     pub heat: wgpu::Buffer,
     pub compute: Compute,
     pub wall: [Compute; 5],
+    pub species_transport: Option<[Compute; 2]>,
     pub pressure_cycle: Vec<Compute>,
     pub pressure_weights: Vec<crate::field::Field>,
     pub static_mask: crate::field::Field,
@@ -463,7 +464,11 @@ impl Core {
         );
         let (pressure_cycle, pressure_weights) = self.paddle_pressure();
         let wall = self.paddle_wall(&uniform, &static_mask, &sampler);
+        let species_transport = self
+            .species()
+            .map(|s| s.paddle_transport(self, &static_mask, &uniform));
         self.paddle = Some(Paddle {
+            species_transport,
             wall,
             pressure_cycle,
             pressure_weights,

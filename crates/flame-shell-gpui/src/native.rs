@@ -580,18 +580,12 @@ impl NativeViewport {
         {
             self.stop_playback()?;
         }
-        let (jet, boom) = if let Some((_, scripted_tools)) = &mut self.playback {
-            let jet = scripted_tools.jet_active() || self.tools.carried_trigger();
-            let boom = scripted_tools.explosion_pending();
-            self.tools
-                .step_with_playback(&mut self.core, document, Some(scripted_tools))?;
-            (jet, boom)
-        } else {
-            let jet = self.tools.jet_active();
-            let boom = self.tools.explosion_pending();
-            self.tools.step(&mut self.core, document)?;
-            (jet, boom)
-        };
+        let scripted_tools = self.playback.as_mut().map(|(_, tools)| tools);
+        let boom = scripted_tools
+            .as_deref()
+            .unwrap_or(&self.tools)
+            .explosion_pending();
+        let jet = self.tools.step(&mut self.core, document, scripted_tools)?;
         if self.audio.enabled() {
             let fire = self
                 .core
@@ -778,14 +772,14 @@ mod tests {
         let aim = aim(&core, [0., 0.], Tool::Water, &initial).unwrap();
         tools.press(Tool::Water, aim);
         for _ in 0..16 {
-            tools.step(&mut core, &initial).unwrap();
+            tools.step(&mut core, &initial, None).unwrap();
             core.step();
         }
         assert!(core.studio_paddle_at(target, part.angle));
         assert!(tools.paddle_target.is_none());
         tools.release(false);
         for _ in 0..12 {
-            tools.step(&mut core, &initial).unwrap();
+            tools.step(&mut core, &initial, None).unwrap();
             core.step();
         }
         core.apply_commands(&[Command::RemovePaddle]).unwrap();

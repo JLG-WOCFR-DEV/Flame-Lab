@@ -429,7 +429,7 @@ mod tests {
                 show.sample(step, None).unwrap();
             }
             assert!(show.step(&mut core, &mut tools, None).unwrap());
-            tools.step(&mut core, &document).unwrap();
+            tools.step(&mut core, &document, None).unwrap();
             assert_eq!(core.effective_studio_wind(), Some([0.; 3]));
             core.step();
             let paused_at = core.simulation_step();
@@ -450,7 +450,7 @@ mod tests {
                 treble: 0.1,
             };
             assert!(vj.step(&mut core, &mut tools, Some(observation)).unwrap());
-            tools.step(&mut core, &document).unwrap();
+            tools.step(&mut core, &document, None).unwrap();
             assert!(tools.jet_active());
             assert!(core.studio_fire_activity() > fire_at_rest);
             assert_ne!(

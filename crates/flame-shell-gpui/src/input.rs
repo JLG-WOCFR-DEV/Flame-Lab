@@ -469,7 +469,7 @@ pub(crate) struct ManualTools {
 impl ManualTools {
     pub(crate) fn jet_active(&self) -> bool {
         self.press
-            .is_some_and(|(tool, _)| matches!(tool, Tool::Lance | Tool::Gas | Tool::Carried))
+            .is_some_and(|(tool, _)| matches!(tool, Tool::Lance | Tool::Gas))
     }
 
     pub(crate) fn explosion_pending(&self) -> bool {
@@ -657,16 +657,12 @@ impl ManualTools {
         }
     }
 
-    pub fn step(&mut self, core: &mut Core, document: &SceneDocument) -> Result<(), String> {
-        self.step_with_playback(core, document, None)
-    }
-
-    pub(crate) fn step_with_playback(
+    pub(crate) fn step(
         &mut self,
         core: &mut Core,
         document: &SceneDocument,
         scripted_tools: Option<&mut Self>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let grid = core.active_grid().ok_or("Cœur détruit")?;
         let camera = core.studio_camera().ok_or("Caméra absente")?;
         let selected = Tool::selected(document);
@@ -683,6 +679,9 @@ impl ManualTools {
                 self.corridor(grid)?
                     .sample_tool(&camera.pose, SIMULATION_DT, trigger, pilot)?;
         }
+        let carried_firing = brushes
+            .iter()
+            .any(|brush| brush.kind == flame_core::recipe::Kind::Fuel);
         if let Some(piece) = self.paddle_target {
             let settled = core.studio_paddle_at(piece.target, piece.angle);
             core.apply_commands(&[piece.move_to()])?;
@@ -696,7 +695,7 @@ impl ManualTools {
             tools.last_upload = !brushes.is_empty();
             core.apply_commands(&[Command::StudioBrushes { brushes }])?;
         }
-        Ok(())
+        Ok(carried_firing || tools.jet_active())
     }
 
     pub fn reset(&mut self, core: &mut Core) -> Result<(), String> {
@@ -1167,10 +1166,10 @@ mod tests {
             Tool::Carried,
             aim(&core, [0.; 2], Tool::Carried, &document).unwrap(),
         );
-        tools.step(&mut core, &document).unwrap();
+        tools.step(&mut core, &document, None).unwrap();
         let before = tools.corridor.as_ref().unwrap().light_position;
         tools.look_in_corridor(&mut core, [0.30, 0.2]).unwrap();
-        tools.step(&mut core, &document).unwrap();
+        tools.step(&mut core, &document, None).unwrap();
         let pose = core.get_camera_pose();
         assert_eq!(pose.position, initial.position);
         let [x, y, z] = sub(initial.target, initial.position);
@@ -1205,7 +1204,7 @@ mod tests {
         );
         let mut scripted = ManualTools::default();
         tools
-            .step_with_playback(&mut core, &document, Some(&mut scripted))
+            .step(&mut core, &document, Some(&mut scripted))
             .unwrap();
         assert!(
             scripted.last_upload,
@@ -1256,7 +1255,7 @@ mod tests {
         });
         manual.hold(Tool::Explosion, shot);
         manual
-            .step_with_playback(&mut core, &document, Some(&mut scripted))
+            .step(&mut core, &document, Some(&mut scripted))
             .unwrap();
         assert!(core.studio_paddle_pose().unwrap().0[0] > before[0]);
         assert!(scripted.last_upload);
@@ -1302,16 +1301,61 @@ mod tests {
 
     #[test]
     #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn carried_audio_stops_with_the_trigger_held_and_a_dry_tank() {
+        let (_lock, mut core, document) = metal_scene("couloir");
+        let mut tools = ManualTools::default();
+        let aim = aim(&core, [0.; 2], Tool::Carried, &document).unwrap();
+        tools.press(Tool::Carried, aim);
+        assert!(tools.step(&mut core, &document, None).unwrap());
+        let camera = core.get_camera_pose();
+        tools
+            .corridor
+            .as_mut()
+            .unwrap()
+            .sample_tool(&camera, 120., true, true)
+            .unwrap();
+        for _ in 0..60 {
+            tools.step(&mut core, &document, None).unwrap();
+        }
+        assert!(tools.carried_trigger());
+        assert!(
+            !tools.step(&mut core, &document, None).unwrap(),
+            "jet audible avec réservoir vide"
+        );
+    }
+
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn carried_audio_stops_when_the_nozzle_is_blocked() {
+        let (_lock, mut core, document) = metal_scene("couloir");
+        let mut tools = ManualTools::default();
+        let aim = aim(&core, [0.; 2], Tool::Carried, &document).unwrap();
+        tools.press(Tool::Carried, aim);
+        assert!(tools.step(&mut core, &document, None).unwrap());
+        let mut pose = core.get_camera_pose();
+        let x = core.active_grid().unwrap().origin()[0];
+        pose.position[0] = x + 0.01;
+        pose.target = [x - 1., pose.position[1], pose.position[2]];
+        core.set_camera_pose(pose).unwrap();
+        assert!(tools.carried_trigger());
+        assert!(
+            !tools.step(&mut core, &document, None).unwrap(),
+            "jet audible avec buse bloquée"
+        );
+    }
+
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
     fn initialized_corridor_refuses_a_step_after_core_disposal() {
         let (_lock, mut core, document) = metal_scene("couloir");
         let mut value = document.value().clone();
         value["selectedTool"] = serde_json::json!("porte");
         let document = flame_core::document::parse(&value.to_string()).unwrap();
         let mut tools = ManualTools::default();
-        tools.step(&mut core, &document).unwrap();
+        tools.step(&mut core, &document, None).unwrap();
         assert!(tools.corridor.is_some());
         core.dispose();
-        assert!(tools.step(&mut core, &document).is_err());
+        assert!(tools.step(&mut core, &document, None).is_err());
         assert!(core.studio_camera().is_none());
         assert!(core.pick_world([0., 0.]).is_none());
         assert!(

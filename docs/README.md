@@ -171,7 +171,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C143](refonte/journal/C143.md) — Lecture et écriture v1 en Rust, reprise des fichiers dans le shell GPUI et parité du corpus C133.
 - [C144](refonte/journal/C144.md) — Catalogue natif, partition du Festival, lance portée du Couloir, six sorts de l’Arène et reprojection temporelle native. C140 passe 3/3 pour le Festival, 3/3 pour le Couloir et 2/3 pour l’Arène. Au pas 10 de l’Arène, l’aire chaude est à −5,27 % pour un seuil de 5 %. C144d5 a montré que cet écart persiste avec la reprojection active.
 - [C145a](refonte/journal/C145.md#a--réglages-du-studio-gpui) — Réglages GPUI, inspecteur, historique par recette et décor, parcours clavier et aller-retour du document v1.
-- [C149a](refonte/journal/C149.md) — Liste GPU native de briques 8³ sur option. La marche 4³ reste active après mesure sur M4 et comparaison C37 des six recettes.
+- [C149a](refonte/journal/C149.md) — Liste GPU native de briques 8³ sur option. La marche 4³ reste active après mesure sur M4 et comparaison C37 des six recettes. C149b (solveur scalaire par briques, identique à l’octet) n’apporte aucun gain mesurable sur M4 et reste hors du socle.
 - [C166](refonte/journal/C166.md) — Rejet commun des clés JSON dupliquées et protection des enveloppes de sauvegarde hors taille.
 - [Feuille de route C132–C165](refonte/FEUILLE_DE_ROUTE_TOUT_2026_12_02.md) — Studio natif Rust/wgpu dans GPUI et effets visuels, trois vagues.
 - [C125](refonte/journal/C125.md) — Le feu éclaire son décor : champ de lumière GPU lu par les matériaux de la scène.

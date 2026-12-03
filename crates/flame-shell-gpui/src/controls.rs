@@ -389,6 +389,11 @@ impl SettingsView {
                         })
                     }),
             )
+            .chain(
+                crate::exports::BUTTONS
+                    .into_iter()
+                    .map(|id| (ACTIONS_ROW, id.to_owned())),
+            )
             .enumerate()
             .map(|(index, (row, id))| ControlFocus {
                 id,
@@ -445,6 +450,7 @@ impl SettingsView {
 
 #[derive(Clone)]
 pub(crate) enum Action {
+    Export(crate::exports::Control),
     ToggleSettings,
     Pause,
     Reset,
@@ -464,7 +470,7 @@ pub(crate) enum Action {
 impl Shell {
     pub fn observe_settings_window(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() {
+            if !window.is_window_active() && this.export.job.is_none() {
                 this.cancel_settings_drag(cx);
                 this.studio.gestures.seal();
                 this.release_scene(true);
@@ -474,6 +480,9 @@ impl Shell {
         })
         .detach();
         cx.on_blur(&self.focus, window, |this, _, cx| {
+            if this.export.job.is_some() {
+                return;
+            }
             this.release_scene(true);
             this.settle_camera();
             cx.notify();
@@ -504,9 +513,14 @@ impl Shell {
     }
 
     fn control_action(&mut self, action: &Action, window: &mut Window, cx: &mut Context<Self>) {
+        if let Action::Export(control) = action {
+            self.export_control(*control, window, cx);
+            return;
+        }
         self.studio.gestures.seal();
         self.cancel_settings_drag(cx);
         match action {
+            Action::Export(_) => unreachable!(),
             Action::ToggleSettings => {
                 self.settings_view.settings_open = !self.settings_view.settings_open;
                 self.settings_view.recipes_open = false;
@@ -955,6 +969,7 @@ impl Shell {
                 self.setting_button("save", "Enregistrer", Some(Action::Save), cx)
                     .aria_keyshortcuts("Meta+S"),
             );
+        let buttons = buttons.child(self.export_buttons(cx));
         let recipes = div()
             .id("choices")
             .role(Role::Group)
@@ -1160,6 +1175,7 @@ mod gpui_tests {
                 settings_view: SettingsView::new(cx),
                 show_controls: Default::default(),
                 test_commands: Some(vec![]),
+                export: Default::default(),
                 imports: Imports::default(),
                 retained: String::new(),
             };
@@ -1442,6 +1458,66 @@ mod gpui_tests {
                     shell.test_commands.as_ref().unwrap().last().unwrap()["type"],
                     "decor"
                 );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn export_panel_and_cancellation_preserve_keyboard_history(cx: &mut TestAppContext) {
+        use crate::exports::{Job, Progress};
+        use std::sync::Arc;
+        let window = shell(cx, 650., 680.);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("slider-taille").focus(window, cx)
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "right right cmd-shift-g");
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("sheet-count").focus(window, cx)
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "enter escape cmd-shift-e");
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("clip-start").focus(window, cx)
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "escape");
+        let p = Arc::new(Progress::default());
+        let doc = window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(2));
+                shell.export.job = Some(Job {
+                    progress: p.clone(),
+                    total: 20,
+                });
+                shell.settings_view.focus("export-cancel").focus(window, cx);
+                cx.notify();
+                shell.studio.document().value().clone()
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "p r cmd-z escape");
+        assert!(p.cancelled());
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(shell.studio.document().value(), &doc);
+                shell.export.job = None;
+                shell.settings_view.focus("slider-taille").focus(window, cx);
+                cx.notify();
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "cmd-z");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(0))
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "cmd-shift-z");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.document().value(), &doc)
             })
             .unwrap();
     }

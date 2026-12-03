@@ -146,6 +146,13 @@ pub(crate) struct Paddle {
     pub static_mask: crate::field::Field,
 }
 impl Paddle {
+    pub(crate) fn copy_state(&self, to: &mut Self, encoder: &mut wgpu::CommandEncoder) {
+        to.runoff = self.runoff.clone();
+        to.motion_start = self.motion_start;
+        encoder.copy_buffer_to_buffer(&self.heat, 0, &to.heat, 0, self.heat.size());
+        encoder.copy_buffer_to_buffer(&self.uniform, 0, &to.uniform, 0, self.uniform.size());
+    }
+
     pub(crate) fn runoff(
         &mut self,
         jet: Option<&crate::recipe::Brush>,
@@ -421,7 +428,7 @@ impl Core {
         } else {
             16
         };
-        let uniform = make(128, U::UNIFORM | U::COPY_DST);
+        let uniform = make(128, U::UNIFORM | U::COPY_SRC | U::COPY_DST);
         let heat = make(96 * depth, U::STORAGE | U::COPY_SRC | U::COPY_DST);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             min_filter: wgpu::FilterMode::Linear,

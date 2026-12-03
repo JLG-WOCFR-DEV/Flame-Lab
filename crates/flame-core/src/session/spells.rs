@@ -185,6 +185,7 @@ enum Motion {
     Whirl { reach: f64 },
 }
 
+#[derive(Clone)]
 struct Voice {
     start: u64,
     hold: u64,
@@ -499,6 +500,7 @@ fn compile(
     })
 }
 
+#[derive(Clone)]
 struct Cast {
     step: u64,
     end: u64,
@@ -506,7 +508,7 @@ struct Cast {
     voices: Vec<Voice>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SpellBook {
     entries: [Option<Cast>; 2],
     ready_at: [u64; 6],

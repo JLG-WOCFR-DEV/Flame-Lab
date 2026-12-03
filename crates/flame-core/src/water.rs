@@ -1,6 +1,7 @@
 //! Native mirror of the Brasier watering session and WetFuel.
 use crate::recipe::{Brush, Kind, Shape};
 
+#[derive(Clone)]
 pub(crate) struct Can {
     pub held: bool,
     pub point: [f64; 3],
@@ -33,7 +34,7 @@ fn envelope(level: &mut f64, held: bool, dt: f64) -> f64 {
     gain
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Bellows {
     pub held: bool,
     pub point: [f64; 3],
@@ -94,6 +95,7 @@ impl Can {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct WetFuel {
     pub bed: [u8; 256],
     doses: [f32; 256],

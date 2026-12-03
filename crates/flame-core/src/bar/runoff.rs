@@ -1,12 +1,13 @@
 use super::Pose;
 use crate::recipe::{Brush, Kind, Shape};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Runoff {
     pub(super) drops: Vec<Drop>,
     accumulated: f64,
     sequence: u64,
 }
+#[derive(Clone)]
 pub(crate) struct Drop {
     local_x: f64,
     local_z: f64,

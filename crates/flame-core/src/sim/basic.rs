@@ -1,4 +1,6 @@
 use super::*;
+#[path = "../render/export_scene.rs"]
+mod export_scene;
 use crate::{
     render::{
         FlameRenderParams, NativeLook,
@@ -12,6 +14,7 @@ use crate::{
     scene::{PropMesh, cpu::FireLight},
     water::{Bellows, Can, WetFuel},
 };
+pub use export_scene::{export_clip_frame, export_copy, export_photo};
 use std::ops::Deref;
 
 struct Basic {

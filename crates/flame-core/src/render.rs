@@ -1335,3 +1335,6 @@ impl Draw {
         [gain, 0.]
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod capture;

@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_recipe_preserves_the_whole_valid_file() {
+    fn arena_preview_preserves_the_whole_valid_file() {
         let dir = TempDir::new();
         let mut value = OpenScene::initial(Tier::M).document.value().clone();
         value["preset"] = "arene".into();
@@ -513,7 +513,7 @@ mod tests {
         let path = dir.0.join("arene.json");
         save(&path, &doc).unwrap();
         let scene = load(&path).unwrap();
-        assert!(scene.preview.is_err());
+        assert_eq!(scene.preview.as_ref().unwrap().recipe.id, "arene");
         let copy = dir.0.join("copie.json");
         save(&copy, &scene.document).unwrap();
         assert_eq!(load(&copy).unwrap().document, doc);

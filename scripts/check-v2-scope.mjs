@@ -102,7 +102,8 @@ for (const [name, command] of Object.entries(pkg.scripts)) {
   for (const m of command.matchAll(/scripts\/[\w./-]+\.(?:mjs|cjs|js)/g)) commandRoots.add(m[0]);
 }
 const electron = closure(files('electron'));
-const tooling = closure([...commandRoots, 'vite.config.ts'], { tooling: true });
+// The native spell test invokes this TypeScript oracle directly through Node.
+const tooling = closure([...commandRoots, 'vite.config.ts', 'scripts/refonte/c144e-trace.mjs'], { tooling: true });
 // C40: the native workspace has its own closed inventory; S2 shells stay excluded.
 const nativeRoots = ['crates/flame-core', 'crates/flame-bench', 'crates/flame-wasm'];
 const native = ['Cargo.toml', 'Cargo.lock', ...nativeRoots.flatMap(files)].sort();

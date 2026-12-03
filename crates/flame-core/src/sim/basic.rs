@@ -424,8 +424,32 @@ impl Core {
         next.set_render_params(&overrides)?;
         let _ = next.set_render_profile_with_grid(profile, false)?;
         next.reset();
+        next.restore_studio_paddle(document)?;
         *self = next;
         Ok(())
+    }
+
+    pub(crate) fn restore_studio_paddle(
+        &mut self,
+        document: &crate::document::SceneDocument,
+    ) -> Result<(), String> {
+        let doc = document.value();
+        if self.is_basic()
+            || self.recipe_id() != "brasier"
+            || !(doc["selectedTool"] == "palette" || doc["paddleEquipped"] == true)
+        {
+            return Ok(());
+        }
+        let settings = &doc["paddleSettings"];
+        let shape = if settings["shape"] == "barre" {
+            crate::bar::PaddleShape::Bar
+        } else {
+            crate::bar::PaddleShape::Paddle
+        };
+        let grid = self.active_grid().ok_or("Grille absente")?;
+        let center = serde_json::from_value(settings["target"].clone())
+            .unwrap_or(crate::bar::default_studio_center(grid.tier)?);
+        self.place_paddle(shape, center, settings["angle"].as_f64().unwrap_or(0.))
     }
 
     pub fn dispatches_per_step(&self) -> usize {
@@ -450,6 +474,74 @@ impl Core {
         if self.basic.is_none() {
             self.volume_mut()?.set_props(props)?;
             self.custom_props = Some(props.to_vec());
+        }
+        Ok(())
+    }
+
+    pub fn studio_camera(&self) -> Option<&Camera> {
+        self.basic
+            .as_ref()
+            .map(|basic| &basic.camera)
+            .or_else(|| self.volumetric().map(|volume| volume.render.camera()))
+    }
+
+    pub fn studio_bed(&self) -> Option<&Brush> {
+        self.basic
+            .as_ref()
+            .map(|basic| &basic.recipe)
+            .or_else(|| self.volumetric().map(|volume| &volume.recipe))?
+            .brushes
+            .first()
+            .filter(|brush| brush.id == "nappe")
+    }
+
+    pub fn studio_brush_room(&self) -> usize {
+        let authored = self
+            .basic
+            .as_ref()
+            .map(|basic| basic.state.recipe_brushes().len())
+            .or_else(|| self.volumetric().map(|volume| volume.recipe.brushes.len()))
+            .unwrap_or(0);
+        crate::cpu::brushes::MAX_BRUSHES.saturating_sub(authored + self.show_brushes.len())
+    }
+
+    pub fn studio_paddle_hit(&self, ray: [f64; 3]) -> Option<[f64; 3]> {
+        self.volumetric()?
+            .paddle
+            .as_ref()?
+            .pose
+            .ray_hit(self.studio_camera()?.pose.position, ray)
+    }
+
+    pub fn studio_paddle_pose(&self) -> Option<([f64; 3], f64)> {
+        Some(self.volumetric()?.paddle.as_ref()?.pose.studio_pose())
+    }
+
+    pub fn bound_studio_paddle(&self, center: [f64; 3], angle: f64) -> Option<([f64; 3], f64)> {
+        Some(
+            self.volumetric()?
+                .paddle
+                .as_ref()?
+                .pose
+                .target(center, angle)
+                .ok()?
+                .studio_pose(),
+        )
+    }
+
+    pub fn studio_paddle_at(&self, center: [f64; 3], angle: f64) -> bool {
+        self.volumetric()
+            .and_then(|volume| volume.paddle.as_ref())
+            .is_some_and(|paddle| paddle.pose.at_target(center, angle))
+    }
+
+    pub(crate) fn set_studio_brushes(&mut self, tools: &[Brush]) -> Result<(), String> {
+        self.set_tool_brushes(tools)?;
+        if let Some(volume) = &mut self.volume
+            && volume.recipe_id() == "brasier"
+            && (volume.watering.is_some() || tools.iter().any(|brush| brush.id == "outil-eau"))
+        {
+            volume.enable_studio_watering()?;
         }
         Ok(())
     }
@@ -558,6 +650,40 @@ impl Core {
             }
             None => self.deref().settings(),
         }
+    }
+
+    pub fn effective_studio_wind(&self) -> Option<[f64; 3]> {
+        self.basic
+            .as_ref()
+            .map(|basic| basic.recipe.wind_at(basic.state.time()))
+            .or_else(|| {
+                self.volumetric().map(|volume| {
+                    volume
+                        .recipe
+                        .wind_at(f64::from(volume.step_count) * SIMULATION_DT)
+                })
+            })
+    }
+
+    pub(crate) fn set_studio_wind(
+        &mut self,
+        document: &crate::document::SceneDocument,
+    ) -> Result<(), String> {
+        if let Some(basic) = &mut self.basic {
+            basic.recipe.apply_studio_wind(document)?;
+            basic.state.flow.wind = basic.recipe.wind_at(basic.state.time());
+        } else {
+            let volume = self.volume_mut()?;
+            volume.recipe.apply_studio_wind(document)?;
+            let wind = volume
+                .recipe
+                .wind_at(f64::from(volume.step_count) * SIMULATION_DT)
+                .map(|v| v as f32);
+            volume
+                .queue
+                .write_buffer(&volume.sim_uniform, 6 * 16, bytemuck::cast_slice(&wind));
+        }
+        Ok(())
     }
 
     pub fn set_simulation_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
@@ -947,6 +1073,9 @@ impl Basic {
     }
 
     fn step(&mut self) {
+        if self.recipe.has_gust() {
+            self.state.flow.wind = self.recipe.wind_at(self.state.time());
+        }
         let count = self.approx_tools.len();
         if let Some(source) = self.recipe.brushes.first() {
             let height = self.recipe.world_height;

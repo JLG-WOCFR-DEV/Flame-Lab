@@ -215,6 +215,7 @@ impl WetFuel {
 pub(crate) struct Watering {
     pub steam_pass: crate::water_steam::SteamPass,
     pub external_tools: Vec<Brush>,
+    pub studio_brushes: bool,
     pub bellows: Bellows,
     pub can: Can,
     pub wet: WetFuel,
@@ -307,6 +308,7 @@ impl Watering {
                 &core.render.scene_depth,
             ),
             external_tools: core.tool_brushes.clone(),
+            studio_brushes: false,
             bellows: Default::default(),
             can: Default::default(),
             wet: Default::default(),

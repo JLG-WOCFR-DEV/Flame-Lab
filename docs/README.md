@@ -171,6 +171,7 @@ automatiquement. Les briefs sont dans [CODEX_BRIEFS](refonte/CODEX_BRIEFS.md).
 - [C143](refonte/journal/C143.md) — Lecture et écriture v1 en Rust, reprise des fichiers dans le shell GPUI et parité du corpus C133.
 - [C144](refonte/journal/C144.md) — Catalogue natif, partition du Festival, lance portée du Couloir, six sorts de l’Arène et reprojection temporelle native. C140 passe 3/3 pour le Festival, 3/3 pour le Couloir et 2/3 pour l’Arène. Au pas 10 de l’Arène, l’aire chaude est à −5,27 % pour un seuil de 5 %. C144d5 a montré que cet écart persiste avec la reprojection active.
 - C145 — [a · Réglages du studio GPUI](refonte/journal/C145.md#a--réglages-du-studio-gpui), [b · Outils, palette et vent](refonte/journal/C145.md#b--outils-palette-et-vent), [c · Spectacle, Pyro-VJ et son du feu](refonte/journal/C145.md#c--spectacle-pyro-vj-et-son-du-feu).
+- [C146a](refonte/journal/C146.md) — Exports du studio GPUI natif. Photo PNG, clip à 30 images/s et planche en boucle avec alpha.
 - [C149a](refonte/journal/C149.md) — Liste GPU native de briques 8³ sur option. La marche 4³ reste active après mesure sur M4 et comparaison C37 des six recettes. C149b (solveur scalaire par briques, identique à l’octet) n’apporte aucun gain mesurable sur M4 et reste hors du socle.
 - [C151a](refonte/journal/C151.md) — Irradiance RGB et auto-ombres de la fumée, sur option dans les profils natifs Détaillé et Ultra.
 - [C166](refonte/journal/C166.md) — Rejet commun des clés JSON dupliquées et protection des enveloppes de sauvegarde hors taille.

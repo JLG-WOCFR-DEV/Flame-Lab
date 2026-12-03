@@ -842,3 +842,34 @@ fn tool_palette_survives_profile_grid_and_basic() {
     core.set_tool_brushes(std::slice::from_ref(&tool)).unwrap();
     assert_eq!(tool_palette(&core, &tool), Some(Palette::Neutral));
 }
+
+#[test]
+#[ignore = "Metal, TCP 47391, FLAME_NATIVE_SPECIES=on"]
+fn source_palette_rejects_ambiguous_fuel_id() {
+    let _lock = context::campaign_lock().unwrap();
+    let (mut core, mut tool) = tool_palette_fixture();
+    tool.id = "buche-0".into();
+    core.set_tool_brushes(std::slice::from_ref(&tool)).unwrap();
+    let error = apply_palette(&mut core, &tool.id, Palette::Copper)
+        .expect_err("un identifiant partagé entre deux foyers doit être refusé");
+    println!("{error}");
+    assert!(
+        error.contains("ambigu") && error.contains(&tool.id),
+        "{error}"
+    );
+
+    core.set_tool_brushes(&[]).unwrap();
+    apply_palette(&mut core, &tool.id, Palette::Sodium).unwrap();
+    core.set_tool_brushes(std::slice::from_ref(&tool)).unwrap();
+    assert_eq!(tool_palette(&core, &tool), None);
+    let volume = core.volumetric_mut().unwrap();
+    volume.step();
+    assert!(
+        read(volume, &volume.species().unwrap().field)
+            .iter()
+            .all(|w| *w == [0.; 4])
+    );
+
+    core.set_tool_brushes(&[]).unwrap();
+    assert_eq!(tool_palette(&core, &tool), Some(Palette::Sodium));
+}

@@ -53,6 +53,14 @@ pub(crate) struct Species {
     uploaded: [[f32; 4]; 12],
     selections: BTreeMap<String, (Palette, f32)>,
 }
+
+fn fuel_matches<'a>(brushes: impl Iterator<Item = &'a Brush>, id: &str) -> usize {
+    brushes
+        .filter(|brush| brush.kind == Kind::Fuel && brush.id == id)
+        .take(2)
+        .count()
+}
+
 fn species_module(core: &VolumetricCore, paddle: bool) -> wgpu::ShaderModule {
     let mut source = shader_sources(&core.grid).into_iter().next().unwrap();
     let oxygen = "if u.s2.y>0.0 { result.w=forward.w; }";
@@ -165,10 +173,17 @@ impl Species {
         }
     }
 
-    pub fn sync<'a>(&mut self, queue: &wgpu::Queue, brushes: impl Iterator<Item = &'a Brush>) {
+    pub fn sync<'a>(
+        &mut self,
+        queue: &wgpu::Queue,
+        brushes: impl Iterator<Item = &'a Brush> + Clone,
+    ) {
         let mut data = [[0f32; 4]; 12];
-        for (i, b) in brushes.take(8).enumerate() {
-            if let Some((palette, start)) = self.selections.get(&b.id) {
+        for (i, b) in brushes.clone().take(8).enumerate() {
+            if b.kind == Kind::Fuel
+                && let Some((palette, start)) = self.selections.get(&b.id)
+                && fuel_matches(brushes.clone(), &b.id) == 1
+            {
                 data[i] = palette.weights();
                 data[8 + i / 4][i % 4] = *start;
                 data[10 + i / 4][i % 4] = palette.effect();
@@ -193,11 +208,12 @@ impl Drop for Species {
 impl VolumetricCore {
     pub fn source_palettes(&self) -> impl Iterator<Item = (&str, Palette)> {
         let field = self.species();
-        self.recipe
-            .brushes
-            .iter()
-            .chain(&self.tool_brushes)
-            .filter(move |b| field.is_some() && b.kind == Kind::Fuel)
+        let sources = self.recipe.brushes.iter().chain(&self.tool_brushes);
+        sources
+            .clone()
+            .filter(move |b| {
+                field.is_some() && b.kind == Kind::Fuel && fuel_matches(sources.clone(), &b.id) == 1
+            })
             .map(move |b| {
                 let color = field.and_then(|s| s.selections.get(&b.id)).map_or(
                     Palette::Neutral,
@@ -243,8 +259,10 @@ impl VolumetricCore {
             .and_then(|n| n.species.as_mut())
             .ok_or("Champ d’espèces inactif")?;
         let sources = self.recipe.brushes.iter().chain(&self.tool_brushes);
-        if !sources.clone().any(|b| b.id == id && b.kind == Kind::Fuel) {
-            return Err("Foyer inconnu".into());
+        match fuel_matches(sources.clone(), id) {
+            0 => return Err("Foyer inconnu".into()),
+            1 => {}
+            _ => return Err(format!("Identifiant de foyer ambigu : {id}")),
         }
         field.selections.retain(|id, (palette, _)| {
             !palette.transient() || sources.clone().any(|brush| &brush.id == id)

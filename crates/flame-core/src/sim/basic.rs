@@ -198,7 +198,14 @@ impl Core {
             submit_mode: volume.submit_mode,
             accumulator: 0.,
         };
-        basic.set_tools(&volume.tool_brushes);
+        // Spell brushes expire with the volumetric spell book: carry only the
+        // caller's own tools, as `set_grid` does.
+        basic.set_tools(
+            volume
+                .spell_input
+                .as_deref()
+                .unwrap_or(&volume.tool_brushes),
+        );
         if self.external_show {
             basic.state.disable_bundled_show();
         }
@@ -846,5 +853,64 @@ impl Basic {
             let time = self.state.time();
             self.state.coal_heat = std::array::from_fn(|i| self.wet.heat_at(i, time));
         }
+    }
+}
+
+#[cfg(test)]
+mod spell_profile_tests {
+    use super::*;
+    use crate::{
+        context,
+        scene::CoreScene,
+        session::{Command, SpellAim, SpellId},
+    };
+
+    #[test]
+    #[ignore = "Metal sous verrou TCP 47391"]
+    fn basic_does_not_keep_spell_brushes() {
+        let _lock = context::campaign_lock().unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+        let arena = crate::recipe::native("arene").unwrap();
+        let grid = arena.grid(Tier::M);
+        let mut core = Core::with_native_grid(
+            device.clone(),
+            queue.clone(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            arena,
+            grid,
+        )
+        .unwrap();
+        core.volumetric_mut().unwrap().scene =
+            Some(CoreScene::new(&device, &queue, "arene", [320, 240]).unwrap());
+        core.bind_scene().unwrap();
+        core.resize(320, 240).unwrap();
+        let json = |tools: &[Brush]| serde_json::to_value(tools).unwrap();
+        let own = json(&core.volume.as_ref().unwrap().tool_brushes);
+        core.apply_commands(&[Command::CastSpell {
+            id: SpellId::Mur,
+            aim: SpellAim {
+                origin: [0.2, 1.1, 1.7],
+                point: [0.1, 0.45, 0.],
+            },
+        }])
+        .unwrap();
+        core.step();
+        assert_ne!(
+            json(&core.volume.as_ref().unwrap().tool_brushes),
+            own,
+            "le mur doit être actif avant le passage en Basique"
+        );
+        core.set_render_profile("basic").unwrap();
+        assert_eq!(
+            json(&core.basic.as_ref().unwrap().tools),
+            own,
+            "Basique ne doit garder que les outils hors sort"
+        );
+        core.dispose();
     }
 }

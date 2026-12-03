@@ -14,6 +14,8 @@ mod inspector;
 #[cfg(target_os = "macos")]
 mod native;
 #[cfg(target_os = "macos")]
+mod preferences;
+#[cfg(target_os = "macos")]
 mod session;
 #[cfg(target_os = "macos")]
 use flame_core::grid::Tier;
@@ -79,6 +81,9 @@ impl Shell {
         };
         shell.observe_settings_window(window, cx);
         let measuring = bench.enabled();
+        if !measuring {
+            shell.studio.profile = preferences::profile();
+        }
         if let Err(error) = shell.admit(scene, window, Some(bench)) {
             shell.message = Some(error);
         }
@@ -305,6 +310,7 @@ impl Shell {
         }
         let switching =
             matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
+        let profile_edit = matches!(&edit, Edit::Profile(_));
         let viewport = &mut self.viewport;
         let mut applied = false;
         let result = self.studio.apply(edit, group, |commands| {
@@ -340,6 +346,9 @@ impl Shell {
         });
         if applied {
             self.imports.begin();
+            if profile_edit && self.viewport.is_some() {
+                preferences::save_profile(self.studio.profile);
+            }
             if switching {
                 self.retained.clear();
             }

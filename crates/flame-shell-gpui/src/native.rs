@@ -5,7 +5,7 @@
 //! composite pass writes straight into the drawable.
 //! This is deliberately not described as the unavailable gpui_wgpu callback.
 use crate::bench::{Bench, Clock, Trace};
-use flame_core::session::{Playback, Score, Session};
+use flame_core::session::{Command, Playback, Score, Session};
 use flame_core::{
     grid::Tier, recipe::DocumentRecipe, render::CameraPose, scene::CoreScene, sim::Core,
 };
@@ -83,6 +83,7 @@ fn build_core(
     queue: wgpu::Queue,
     plan: DocumentRecipe,
     size: [u32; 2],
+    reference_bench: bool,
 ) -> Result<Core, String> {
     let mut core = Core::with_native_grid(device, queue, FORMAT, plan.recipe, plan.grid)?;
     core.volumetric_mut()?.scene = Some(CoreScene::new(
@@ -96,8 +97,12 @@ fn build_core(
     let mode = match std::env::var("FLAME_DECOR_LIGHT").as_deref() {
         Ok("point") => Some(DecorLightMode::Point),
         Ok("field") => Some(DecorLightMode::Field),
-        Err(std::env::VarError::NotPresent) if core.recipe_id() == "festival" => None,
-        Err(std::env::VarError::NotPresent) => Some(DecorLightMode::Field),
+        Err(std::env::VarError::NotPresent)
+            if reference_bench && core.recipe_id() != "festival" =>
+        {
+            Some(DecorLightMode::Field)
+        }
+        Err(std::env::VarError::NotPresent) => None,
         _ => return Err("FLAME_DECOR_LIGHT doit valoir point ou field".into()),
     };
     if let Some(mode) = mode {
@@ -117,7 +122,7 @@ fn build_core(
 }
 
 impl NativeViewport {
-    pub fn new(window: &Window, plan: DocumentRecipe, bench: Bench) -> Self {
+    pub fn new(window: &Window, plan: DocumentRecipe, bench: Bench) -> Result<Self, String> {
         let tier = plan.grid.tier;
         let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window)
             .expect("window handle")
@@ -248,12 +253,22 @@ impl NativeViewport {
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&device, &config);
-        let core = build_core(device, queue, plan, [config.width, config.height])
-            .expect("validated native scene");
+        let core = build_core(
+            device,
+            queue,
+            plan,
+            [config.width, config.height],
+            bench.enabled(),
+        )
+        .inspect_err(|_| {
+            view.removeFromSuperview();
+        })?;
         let home = core.get_camera_pose();
         let orbit = orbit_of(&home);
-        Self {
-            festival: festival(core.recipe_id()).expect("partition Festival versionnée"),
+        Ok(Self {
+            festival: festival(core.recipe_id()).inspect_err(|_| {
+                view.removeFromSuperview();
+            })?,
             core,
             surface,
             view,
@@ -278,7 +293,7 @@ impl NativeViewport {
             active_frames: 0,
             first_fire_reported: false,
             last: None,
-        }
+        })
     }
     pub fn set_orbit(
         &mut self,
@@ -304,22 +319,16 @@ impl NativeViewport {
         document
             .with_view(self.tier, &pose)
             .map_err(|e| e.to_string())?;
-        self.core.set_camera_pose(pose)?;
+        self.core.apply_commands(&[Command::Camera { pose }])?;
         self.orbit = orbit;
         Ok(())
     }
-    pub fn home_pose(&self) -> CameraPose {
-        self.home.clone()
-    }
-    pub fn restore_pose(&mut self, pose: CameraPose) -> Result<(), String> {
-        self.core.set_camera_pose(pose.clone())?;
-        self.orbit = orbit_of(&pose);
-        Ok(())
-    }
-    pub fn home(&mut self) {
-        let home = self.home.clone();
-        self.core.set_camera_pose(home).expect("home pose");
+    pub fn home(&mut self) -> Result<(), String> {
+        self.core.apply_commands(&[Command::Camera {
+            pose: self.home.clone(),
+        }])?;
         self.orbit = orbit_of(&self.home);
+        Ok(())
     }
     pub fn reset(&mut self) {
         self.core.reset();
@@ -327,20 +336,61 @@ impl NativeViewport {
         self.clock = Clock::default();
     }
     /// Reuse the current device and surface, swap only after the new core is ready.
-    pub fn apply(&mut self, plan: DocumentRecipe) -> Result<(), String> {
-        let next = build_core(
+    pub fn apply(&mut self, plan: DocumentRecipe, profile: &[Command]) -> Result<(), String> {
+        let mut next = build_core(
             self.core.device.clone(),
             self.core.queue.clone(),
             plan,
             [self.config.width, self.config.height],
+            self.bench.enabled(),
         )?;
+        next.apply_commands(profile)?;
         self.festival = festival(next.recipe_id())?;
-        self.tier = next.grid.tier;
+        self.tier = next.active_grid().expect("scène préparée").tier;
         self.home = next.get_camera_pose();
         self.orbit = orbit_of(&self.home);
         self.core = next;
         self.clock = Clock::default();
         self.last = None;
+        Ok(())
+    }
+    pub fn apply_studio_commands(&mut self, commands: &[Command]) -> Result<(), String> {
+        let selection = match commands.first() {
+            Some(Command::RecipeDocument { document, .. } | Command::Decor { document, .. }) => {
+                Some(document)
+            }
+            _ => None,
+        };
+        let rebuilt = selection.is_some() || matches!(commands.first(), Some(Command::Grid { .. }));
+        let home = selection
+            .map(|document| match commands.first() {
+                Some(Command::Decor { id, .. }) => flame_core::scene::studio_decors()
+                    .iter()
+                    .find(|decor| decor.id == *id)
+                    .map(|decor| decor.camera.clone())
+                    .ok_or_else(|| format!("Décor inconnu : {id}")),
+                _ => {
+                    let preset = document["preset"].as_str().ok_or("Recette requise")?;
+                    let camera = flame_core::recipe::native(preset)?.camera;
+                    serde_json::from_value(camera).map_err(|error| error.to_string())
+                }
+            })
+            .transpose()?;
+        let was_basic = self.core.is_basic();
+        self.core.apply_commands(commands)?;
+        self.tier = self.core.active_grid().ok_or("Scène active requise")?.tier;
+        if let Some(home) = home {
+            self.home = home;
+        }
+        if rebuilt || was_basic != self.core.is_basic() {
+            self.festival = festival(self.core.recipe_id())?;
+            self.orbit = orbit_of(&self.core.get_camera_pose());
+            self.clock = Clock::default();
+            self.last = None;
+            if self.core.is_basic() {
+                self.trace = None;
+            }
+        }
         Ok(())
     }
     pub fn render(&mut self, window: &Window) {
@@ -375,6 +425,11 @@ impl NativeViewport {
         } else {
             self.clock.advance(interval.unwrap_or(0.))
         };
+        if self.bench.tracing() && self.core.is_basic() {
+            self.trace = None;
+            self.bench
+                .block("Les horodatages du volume sont indisponibles en Basique".into());
+        }
         let tracing = self.bench.tracing();
         if tracing && self.trace.is_none() {
             self.trace = Some(Trace::new(&self.core.device));
@@ -486,7 +541,7 @@ impl NativeViewport {
                 "frames_total": self.frames,
                 "frames_with_app_active": self.active_frames,
                 "tier": format!("{:?}", self.tier),
-                "grid": self.core.grid,
+                "grid": benchmark_grid(&self.core),
                 "settings": self.core.settings(),
                 "camera": self.core.get_camera_pose(),
                 "recipe": self.core.recipe_id(),
@@ -496,10 +551,52 @@ impl NativeViewport {
         );
     }
 }
+fn benchmark_grid(core: &Core) -> Option<&flame_core::grid::Grid> {
+    core.volumetric().map(|volume| &volume.grid)
+}
+
 impl Drop for NativeViewport {
     fn drop(&mut self) {
         // Idempotent: Core::dispose and removeFromSuperview tolerate repeats.
         self.core.dispose();
         self.view.removeFromSuperview();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FORMAT, benchmark_grid};
+    use flame_core::{context, grid::Tier, recipe, session::Command, sim::Core};
+    use serde_json::json;
+
+    #[test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn basic_viewport_report_omits_the_volumetric_grid() {
+        let _lock = context::campaign_lock().unwrap();
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(context::request_device(&adapter)).unwrap();
+        let recipe = recipe::native("bois").unwrap();
+        let grid = recipe.grid(Tier::S);
+        let document = json!({
+            "version": 1, "preset": "bois", "tier": "S", "camera": recipe.camera,
+            "combustion": {}, "flow": {}, "render": {}
+        });
+        let mut core = Core::with_native_grid(device, queue, FORMAT, recipe, grid).unwrap();
+        core.apply_commands(&[Command::RecipeDocument {
+            document,
+            profile: "fluid".into(),
+        }])
+        .unwrap();
+        assert_eq!(benchmark_grid(&core).unwrap().tier, Tier::S);
+        core.apply_commands(&[Command::Profile { id: "basic".into() }])
+            .unwrap();
+        core.frame(None, true, true, None);
+        assert!(core.is_basic());
+        assert_eq!(json!(benchmark_grid(&core)), serde_json::Value::Null);
+        assert_eq!(core.active_grid().unwrap().tier, Tier::S);
     }
 }

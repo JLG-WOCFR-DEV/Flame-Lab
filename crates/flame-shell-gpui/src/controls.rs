@@ -1,0 +1,1083 @@
+use flame_core::{
+    document::{SceneDocument, parse},
+    grid::Tier,
+    render::CameraPose,
+};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use std::sync::LazyLock;
+
+pub(crate) const LIMIT: i16 = 100;
+pub(crate) const PROFILES: [(&str, &str); 5] = [
+    ("basic", "Basique"),
+    ("fluid", "Fluide"),
+    ("balanced", "Équilibré"),
+    ("detailed", "Détaillé"),
+    ("ultra", "Ultra"),
+];
+pub(crate) const TIERS: [Tier; 4] = [Tier::S, Tier::M, Tier::L, Tier::XL];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Slider {
+    Size,
+    Liveliness,
+    Smoke,
+    Color,
+    Wind,
+}
+impl Slider {
+    pub const ALL: [Self; 5] = [
+        Self::Size,
+        Self::Liveliness,
+        Self::Smoke,
+        Self::Color,
+        Self::Wind,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Size => "Taille",
+            Self::Liveliness => "Nervosité",
+            Self::Smoke => "Fumée",
+            Self::Color => "Couleur",
+            Self::Wind => "Vent",
+        }
+    }
+
+    pub fn patch(self, preset: &str, position: i16) -> Value {
+        let values = &source(preset).values;
+        let base = &values[1][self as usize];
+        let position = position.clamp(-LIMIT, LIMIT);
+        if position == 0 {
+            return base.clone();
+        }
+        let end = &values[if position < 0 { 0 } else { 2 }][self as usize];
+        if position.abs() == LIMIT {
+            return end.clone();
+        }
+        fn interpolate(a: &Value, b: &Value, t: f64) -> Value {
+            match a {
+                Value::Object(a) => Value::Object(
+                    a.iter()
+                        .map(|(key, value)| (key.clone(), interpolate(value, &b[key], t)))
+                        .collect(),
+                ),
+                Value::Array(a) => Value::Array(
+                    a.iter()
+                        .enumerate()
+                        .map(|(i, value)| interpolate(value, &b[i], t))
+                        .collect(),
+                ),
+                _ => {
+                    let a = a.as_f64().expect("ancre C78 numérique");
+                    let b = b.as_f64().expect("ancre C78 numérique");
+                    json!(a + (b - a) * t)
+                }
+            }
+        }
+        interpolate(base, end, (f64::from(position) / f64::from(LIMIT)).abs())
+    }
+
+    pub fn position(self, document: &SceneDocument) -> Option<i16> {
+        fn close(expected: &Value, actual: &Value) -> bool {
+            if let Some(expected) = expected.as_array() {
+                return actual.as_array().is_some_and(|actual| {
+                    expected.len() == actual.len()
+                        && expected
+                            .iter()
+                            .zip(actual)
+                            .all(|(expected, actual)| close(expected, actual))
+                });
+            }
+            expected
+                .as_f64()
+                .zip(actual.as_f64())
+                .is_some_and(|(a, b)| (a - b).abs() <= 4. * f64::EPSILON * a.abs().max(b.abs()))
+        }
+        let preset = document.preset();
+        let base = &source(preset).values[1][self as usize];
+        std::iter::once(0)
+            .chain((1..=LIMIT).flat_map(|i| [i, -i]))
+            .find(|&position| {
+                let patch = self.patch(preset, position);
+                patch
+                    .as_object()
+                    .expect("groupes C78")
+                    .iter()
+                    .all(|(group, fields)| {
+                        fields
+                            .as_object()
+                            .expect("champs C78")
+                            .iter()
+                            .all(|(key, expected)| {
+                                let actual = document.value()[group]
+                                    .get(key)
+                                    .unwrap_or(&base[group][key]);
+                                close(expected, actual)
+                            })
+                    })
+            })
+    }
+
+    pub fn value_text(position: Option<i16>) -> String {
+        match position {
+            Some(0) => "0 %".into(),
+            Some(value) => format!("{value:+} %"),
+            None => "Personnalisé".into(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Source {
+    document: Value,
+    values: Vec<[Value; 5]>,
+}
+
+fn source(preset: &str) -> &'static Source {
+    static DATA: LazyLock<Vec<Source>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../assets/c145-settings.json"))
+            .expect("export TSL C145a")
+    });
+    DATA.iter()
+        .find(|source| source.document["preset"] == preset)
+        .expect("recette du document v1")
+}
+
+pub(crate) fn default_document(
+    preset: &str,
+    tier: Tier,
+    camera: Option<&CameraPose>,
+) -> Result<SceneDocument, String> {
+    let mut document = source(preset).document.clone();
+    document["tier"] = json!(tier);
+    if let Some(camera) = camera {
+        document["camera"] = json!(camera);
+    }
+    parse(&document.to_string()).map_err(|error| error.to_string())
+}
+
+pub(crate) fn edit_slider(
+    document: &SceneDocument,
+    slider: Slider,
+    position: i16,
+) -> Result<SceneDocument, String> {
+    let mut next = document.value().clone();
+    let patch = slider.patch(document.preset(), position);
+    for (group, fields) in patch.as_object().expect("groupes C78") {
+        next[group]
+            .as_object_mut()
+            .expect("groupe v1")
+            .extend(fields.as_object().expect("champs C78").clone());
+    }
+    parse(&next.to_string()).map_err(|error| error.to_string())
+}
+
+/// Convert document changes to live patches, including fields restored to
+/// their recipe default by undo. Only C78 fields are changed here.
+pub(crate) fn delta(
+    before: &SceneDocument,
+    after: &SceneDocument,
+) -> (Map<String, Value>, Map<String, Value>) {
+    let base = &source(after.preset()).values[1];
+    let mut simulation = Map::new();
+    let mut render = Map::new();
+    for patch in base {
+        for (group, fields) in patch.as_object().expect("groupes C78") {
+            let mut changed = Map::new();
+            for (key, default) in fields.as_object().expect("champs C78") {
+                if before.value()[group].get(key) != after.value()[group].get(key) {
+                    changed.insert(
+                        key.clone(),
+                        after.value()[group].get(key).unwrap_or(default).clone(),
+                    );
+                }
+            }
+            if group == "render" {
+                render.extend(changed);
+            } else if !changed.is_empty() {
+                simulation
+                    .entry(group.clone())
+                    .or_insert_with(|| json!({}))
+                    .as_object_mut()
+                    .expect("groupe de simulation")
+                    .extend(changed);
+            }
+        }
+    }
+    (simulation, render)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LIMIT, Slider, Source, Tier, Value, default_document, json};
+    use std::process::Command;
+
+    #[test]
+    fn c78_matches_all_10050_tsl_positions() {
+        let export = |args: &[&str]| {
+            let output = Command::new("node")
+                .arg("--experimental-strip-types")
+                .arg(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../scripts/refonte/c145-settings.mjs"
+                ))
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            output.stdout
+        };
+        assert_eq!(export(&[]), include_bytes!("../assets/c145-settings.json"));
+        let recipes: Vec<Source> = serde_json::from_slice(&export(&["--positions"])).unwrap();
+        assert_eq!(recipes.len(), 10);
+        let mut count = 0;
+        for recipe in recipes {
+            let name = recipe.document["preset"].as_str().unwrap();
+            let document = default_document(name, Tier::M, None).unwrap();
+            for slider in Slider::ALL {
+                assert_eq!(slider.position(&document), Some(0), "{name} {slider:?}");
+                for (index, values) in recipe.values.iter().enumerate() {
+                    let position = index as i16 - LIMIT;
+                    let actual = slider.patch(name, position);
+                    let expected = &values[slider as usize];
+                    // JS emits integral numbers without a fractional suffix.
+                    assert_eq!(
+                        canonical(actual),
+                        canonical(expected.clone()),
+                        "{name} {slider:?} {position}"
+                    );
+                    count += 1;
+                }
+            }
+        }
+        assert_eq!(count, 10_050);
+    }
+
+    fn canonical(value: Value) -> Value {
+        match value {
+            Value::Object(map) => {
+                Value::Object(map.into_iter().map(|(k, v)| (k, canonical(v))).collect())
+            }
+            Value::Array(array) => Value::Array(array.into_iter().map(canonical).collect()),
+            Value::Number(number) => json!(number.as_f64().unwrap()),
+            other => other,
+        }
+    }
+}
+
+use crate::{
+    Shell,
+    history::{Direction, Gesture},
+    inspector,
+    session::{Edit, Selection},
+};
+use gpui::{prelude::*, *};
+use std::{cell::Cell, rc::Rc, time::Instant};
+
+const ACTIONS_ROW: usize = 0;
+const RECIPES_ROW: usize = 1;
+const PROFILES_ROW: usize = 2;
+const GRID_ROW: usize = 3;
+const FIRST_SLIDER_ROW: usize = 4;
+
+const ACTION_IDS: [&str; 8] = [
+    "toggle-settings",
+    "pause",
+    "undo",
+    "redo",
+    "reset",
+    "home",
+    "open",
+    "save",
+];
+const GRID_IDS: [&str; 4] = ["grid-s", "grid-m", "grid-l", "grid-xl"];
+fn slider_id(slider: Slider) -> &'static str {
+    match slider {
+        Slider::Size => "slider-taille",
+        Slider::Liveliness => "slider-nervosite",
+        Slider::Smoke => "slider-fumee",
+        Slider::Color => "slider-couleur",
+        Slider::Wind => "slider-vent",
+    }
+}
+
+struct ControlFocus {
+    id: String,
+    row: usize,
+    handle: FocusHandle,
+}
+
+pub(crate) struct SettingsView {
+    controls: Vec<ControlFocus>,
+    scroll: ScrollHandle,
+    bounds: [Rc<Cell<Bounds<Pixels>>>; 5],
+    settings_open: bool,
+    pub recipes_open: bool,
+    pub drag: Option<(Slider, Gesture)>,
+}
+
+impl SettingsView {
+    pub fn new(cx: &App) -> Self {
+        let controls = ACTION_IDS
+            .into_iter()
+            .map(|id| (ACTIONS_ROW, id.to_owned()))
+            .chain(std::iter::once((RECIPES_ROW, "recipes".into())))
+            .chain(
+                flame_core::recipe::native_catalogue()
+                    .iter()
+                    .map(|entry| (RECIPES_ROW, format!("recipe-{}", entry.id))),
+            )
+            .chain(
+                flame_core::scene::studio_decors()
+                    .iter()
+                    .map(|entry| (RECIPES_ROW, format!("decor-{}", entry.id))),
+            )
+            .chain(
+                PROFILES
+                    .into_iter()
+                    .map(|(id, _)| (PROFILES_ROW, id.to_owned())),
+            )
+            .chain(GRID_IDS.into_iter().map(|id| (GRID_ROW, id.to_owned())))
+            .chain(
+                Slider::ALL
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, slider)| (FIRST_SLIDER_ROW + i, slider_id(slider).to_owned())),
+            )
+            .enumerate()
+            .map(|(index, (row, id))| ControlFocus {
+                id,
+                row,
+                handle: cx.focus_handle().tab_index(index as isize).tab_stop(true),
+            })
+            .collect();
+        Self {
+            controls,
+            scroll: ScrollHandle::new(),
+            bounds: std::array::from_fn(|_| Rc::new(Cell::new(Bounds::default()))),
+            settings_open: true,
+            recipes_open: false,
+            drag: None,
+        }
+    }
+
+    fn focus(&self, id: &str) -> &FocusHandle {
+        &self
+            .controls
+            .iter()
+            .find(|control| control.id == id)
+            .expect("contrôle enregistré")
+            .handle
+    }
+
+    pub fn reveal_focus(&self, window: &Window) {
+        if let Some(control) = self
+            .controls
+            .iter()
+            .find(|control| control.handle.is_focused(window))
+        {
+            self.scroll.scroll_to_item(control.row);
+        }
+    }
+
+    pub fn close_recipes(&mut self, window: &mut Window, cx: &mut App) {
+        self.recipes_open = false;
+        self.focus("recipes").focus(window, cx);
+        self.reveal_focus(window);
+    }
+
+    fn position(&self, slider: Slider, x: Pixels) -> i16 {
+        let track = self.bounds[slider as usize].get();
+        let width = f32::from(track.size.width).max(1.);
+        let ratio = (f32::from(x - track.origin.x) / width).clamp(0., 1.);
+        (ratio.mul_add(f32::from(LIMIT) * 2., -f32::from(LIMIT))).round() as i16
+    }
+}
+
+#[derive(Clone)]
+enum Action {
+    ToggleSettings,
+    Pause,
+    Reset,
+    Home,
+    Open,
+    Save,
+    Recipes,
+    Setting(Edit),
+}
+
+impl Shell {
+    fn control_action(&mut self, action: &Action, window: &mut Window, cx: &mut Context<Self>) {
+        self.studio.gestures.seal();
+        self.settings_view.drag = None;
+        match action {
+            Action::ToggleSettings => {
+                self.settings_view.settings_open = !self.settings_view.settings_open;
+                self.settings_view.recipes_open = false;
+                self.settings_view.reveal_focus(window);
+            }
+            Action::Pause => self.toggle_pause(),
+            Action::Reset => self.reset(),
+            Action::Home => self.home(),
+            Action::Open => self.open(window, cx),
+            Action::Save => self.save(false, window, cx),
+            Action::Recipes => {
+                self.settings_view.recipes_open = !self.settings_view.recipes_open;
+                self.settings_view.reveal_focus(window);
+            }
+            Action::Setting(edit) => self.edit(edit.clone(), None, window, cx),
+        }
+        self.input(cx);
+    }
+
+    fn setting_button(
+        &self,
+        id: &str,
+        label: impl Into<SharedString>,
+        action: Option<Action>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let label = label.into();
+        let focus = self.settings_view.focus(id).clone();
+        let button = div()
+            .id(SharedString::from(id.to_owned()))
+            .accessibility_id(SharedString::from(id.to_owned()))
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .track_focus(&focus)
+            .min_h(px(29.))
+            .px_2()
+            .py_1()
+            .rounded_sm()
+            .border_1()
+            .border_color(rgb(0x42424b))
+            .bg(rgb(0x292a31))
+            .focus(|style| style.border_color(rgb(0xffc077)))
+            .text_color(rgb(if action.is_some() { 0xf0eeeb } else { 0xbebec9 }))
+            .child(Text::new_inaccessible(label));
+        let Some(action) = action else { return button };
+        let key_action = action.clone();
+        button
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(0x393a45)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                focus.focus(window, cx);
+                this.control_action(&action, window, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                if !key.modifiers.modified() && matches!(key.key.as_str(), "enter" | "space") {
+                    if !event.is_held {
+                        this.control_action(&key_action, window, cx);
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            }))
+    }
+
+    fn choice(
+        &self,
+        id: &str,
+        label: impl Into<SharedString>,
+        selected: bool,
+        edit: Edit,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        self.setting_button(id, label, Some(Action::Setting(edit)), cx)
+            .aria_toggled(if selected {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .when(selected, |button| button.bg(rgb(0x76421f)))
+    }
+
+    fn render_slider(&self, slider: Slider, cx: &Context<Self>) -> impl IntoElement {
+        let position = self.studio.position(slider);
+        let value = position.unwrap_or(0);
+        let fraction = (f32::from(value) + f32::from(LIMIT)) / (f32::from(LIMIT) * 2.);
+        let value_text = Slider::value_text(position);
+        let id = slider_id(slider);
+        let focus = self.settings_view.focus(id).clone();
+        let bounds = self.settings_view.bounds[slider as usize].clone();
+        let weak = cx.entity().downgrade();
+        let mut track = div()
+            .id(id)
+            .accessibility_id(id)
+            .role(Role::Slider)
+            .aria_label(slider.label())
+            .aria_value(value_text.clone())
+            .aria_numeric_value(f64::from(value))
+            .aria_min_numeric_value(-f64::from(LIMIT))
+            .aria_max_numeric_value(f64::from(LIMIT))
+            .aria_numeric_value_step(1.)
+            .aria_orientation(Orientation::Horizontal)
+            .track_focus(&focus)
+            .relative()
+            .h(px(23.))
+            .w_full()
+            .min_w_0()
+            .cursor_pointer()
+            .rounded_sm()
+            .border_1()
+            .border_color(rgb(0x202127))
+            .focus(|style| style.border_color(rgb(0xffc077)))
+            .debug_selector(move || id.to_owned())
+            .child(
+                canvas(
+                    move |bounds_now, _, _| bounds.set(bounds_now),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .left(px(7.))
+                .right(px(7.))
+                .h_full(),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(7.))
+                    .right(px(7.))
+                    .top(px(9.))
+                    .h(px(4.))
+                    .bg(rgb(0x4b4d57))
+                    .rounded_sm()
+                    .child(
+                        div()
+                            .absolute()
+                            .left(relative(0.5))
+                            .top(px(-3.))
+                            .w(px(1.))
+                            .h(px(10.))
+                            .bg(rgb(0xa6a7b3)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(relative(fraction))
+                            .ml(px(-6.))
+                            .top(px(-4.))
+                            .w(px(12.))
+                            .h(px(12.))
+                            .rounded_full()
+                            .bg(rgb(0xffad6a)),
+                    ),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    focus.focus(window, cx);
+                    let group = this.studio.gestures.start();
+                    this.settings_view.drag = Some((slider, group));
+                    let value = this.settings_view.position(slider, event.position.x);
+                    this.edit(Edit::Slider(slider, value), Some(group), window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                if key.modifiers.modified() {
+                    return;
+                }
+                let current = this.studio.position(slider).unwrap_or(0);
+                let value = match key.key.as_str() {
+                    "left" | "down" => current - 1,
+                    "right" | "up" => current + 1,
+                    "pageup" => current + 10,
+                    "pagedown" => current - 10,
+                    "home" => -LIMIT,
+                    "end" => LIMIT,
+                    _ => return,
+                };
+                this.settings_view.drag = None;
+                let group =
+                    this.studio
+                        .gestures
+                        .key(slider, &key.key, Instant::now(), event.is_held);
+                this.edit(Edit::Slider(slider, value), Some(group), window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            }));
+        for (action, step) in [
+            (AccessibleAction::Increment, 1),
+            (AccessibleAction::Decrement, -1),
+        ] {
+            let weak = weak.clone();
+            track = track.on_a11y_action(action, move |_, window, cx| {
+                _ = weak.update(cx, |this, cx| {
+                    let value = this.studio.position(slider).unwrap_or(0) + step;
+                    this.edit(Edit::Slider(slider, value), None, window, cx);
+                });
+            });
+        }
+        track = track.on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
+            if let Some(accesskit::ActionData::NumericValue(value)) = data
+                && value.is_finite()
+            {
+                let value = value.clamp(-f64::from(LIMIT), f64::from(LIMIT)).round() as i16;
+                _ = weak.update(cx, |this, cx| {
+                    this.edit(Edit::Slider(slider, value), None, window, cx)
+                });
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(Text::new_inaccessible(SharedString::from(slider.label())))
+                    .child(Text::new_inaccessible(SharedString::from(value_text))),
+            )
+            .child(track)
+    }
+
+    pub fn move_slider(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((slider, group)) = self.settings_view.drag {
+            if event.pressed_button == Some(MouseButton::Left) {
+                let value = self.settings_view.position(slider, event.position.x);
+                self.edit(Edit::Slider(slider, value), Some(group), window, cx);
+                cx.stop_propagation();
+            } else {
+                self.settings_view.drag = None;
+            }
+        }
+    }
+
+    pub fn release_slider(
+        &mut self,
+        event: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((slider, group)) = self.settings_view.drag.take() {
+            let value = self.settings_view.position(slider, event.position.x);
+            self.edit(Edit::Slider(slider, value), Some(group), window, cx);
+            cx.stop_propagation();
+        }
+    }
+
+    pub fn render_settings(&self, cx: &Context<Self>) -> impl IntoElement {
+        let paused = self
+            .viewport
+            .as_ref()
+            .is_some_and(|viewport| viewport.paused);
+        let settings_open = self.settings_view.settings_open;
+        let toggle = self
+            .setting_button(
+                "toggle-settings",
+                if settings_open {
+                    "Masquer les réglages"
+                } else {
+                    "Afficher les réglages"
+                },
+                Some(Action::ToggleSettings),
+                cx,
+            )
+            .aria_expanded(settings_open);
+        if !settings_open {
+            return div()
+                .id("settings")
+                .absolute()
+                .top(px(10.))
+                .left(px(10.))
+                .occlude()
+                .text_size(px(13.))
+                .child(div().child(toggle));
+        }
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .child(toggle)
+            .child(self.setting_button(
+                "pause",
+                if paused { "Reprendre" } else { "Pause" },
+                Some(Action::Pause),
+                cx,
+            ))
+            .children([Direction::Undo, Direction::Redo].map(|direction| {
+                let (id, shortcut) = match direction {
+                    Direction::Undo => ("undo", "Meta+Z"),
+                    Direction::Redo => ("redo", "Meta+Shift+Z"),
+                };
+                let label = self.studio.history_label(direction);
+                self.setting_button(
+                    id,
+                    direction.verb(),
+                    label.map(|_| Action::Setting(Edit::History(direction))),
+                    cx,
+                )
+                .aria_label(label.map_or_else(
+                    || format!("{} · aucun réglage", direction.verb()),
+                    |label| format!("{} · {label}", direction.verb()),
+                ))
+                .aria_keyshortcuts(shortcut)
+            }))
+            .child(self.setting_button("reset", "Relancer le feu", Some(Action::Reset), cx))
+            .child(self.setting_button("home", "Caméra", Some(Action::Home), cx))
+            .child(
+                self.setting_button("open", "Ouvrir", Some(Action::Open), cx)
+                    .aria_keyshortcuts("Meta+O"),
+            )
+            .child(
+                self.setting_button("save", "Enregistrer", Some(Action::Save), cx)
+                    .aria_keyshortcuts("Meta+S"),
+            );
+        let recipes = div()
+            .id("choices")
+            .role(Role::Group)
+            .aria_label("Recettes et décors")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                self.setting_button(
+                    "recipes",
+                    format!("Recette · {}", self.studio.selected().label()),
+                    Some(Action::Recipes),
+                    cx,
+                )
+                .aria_expanded(self.settings_view.recipes_open),
+            )
+            .when(self.settings_view.recipes_open, |recipes| {
+                recipes.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .children(flame_core::recipe::native_catalogue().iter().map(|entry| {
+                            let choice = Selection::Recipe(entry.id.clone());
+                            self.choice(
+                                &format!("recipe-{}", entry.id),
+                                entry.label.clone(),
+                                self.studio.selected() == &choice,
+                                Edit::Select(choice),
+                                cx,
+                            )
+                        }))
+                        .children(flame_core::scene::studio_decors().iter().map(|entry| {
+                            let choice = Selection::Decor(entry.id.clone());
+                            self.choice(
+                                &format!("decor-{}", entry.id),
+                                entry.label.clone(),
+                                self.studio.selected() == &choice,
+                                Edit::Select(choice),
+                                cx,
+                            )
+                        })),
+                )
+            });
+        let profiles = div()
+            .id("profiles")
+            .role(Role::Group)
+            .aria_label("Profil de rendu")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child("Profil")
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(PROFILES.map(|(id, label)| {
+                        self.choice(id, label, self.studio.profile == id, Edit::Profile(id), cx)
+                    })),
+            );
+        let grid =
+            div()
+                .id("grids")
+                .role(Role::Group)
+                .aria_label("Grille de simulation")
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child("Grille")
+                .child(div().flex().flex_wrap().gap_1().children(
+                    TIERS.into_iter().zip(GRID_IDS).map(|(tier, id)| {
+                        self.choice(
+                            id,
+                            format!("{tier:?}"),
+                            self.studio.document().tier() == tier,
+                            Edit::Grid(tier),
+                            cx,
+                        )
+                        .aria_label(format!("Grille {tier:?}"))
+                    }),
+                ));
+        let mut scroll = div()
+            .id("settings-scroll")
+            .min_h_0()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .overflow_y_scroll()
+            .track_scroll(&self.settings_view.scroll)
+            .child(buttons)
+            .child(recipes)
+            .child(profiles)
+            .child(grid);
+        for slider in Slider::ALL {
+            scroll = scroll.child(self.render_slider(slider, cx));
+        }
+        let status = self
+            .message
+            .as_deref()
+            .or_else(|| (!self.retained.is_empty()).then_some(self.retained.as_str()));
+        div()
+            .id("settings")
+            .role(Role::Group)
+            .aria_label("Réglages de Flame Lab")
+            .absolute()
+            .top(px(10.))
+            .bottom(px(10.))
+            .left(px(10.))
+            .w(px(350.))
+            .max_w(relative(0.90))
+            .bg(rgb(0x202127))
+            .border_1()
+            .border_color(rgb(0x42424b))
+            .rounded_md()
+            .flex()
+            .flex_col()
+            .text_size(px(13.))
+            .occlude()
+            .child(scroll.child(inspector::render(self)))
+            .child(
+                div()
+                    .id("settings-message")
+                    .role(Role::Status)
+                    .text_color(rgb(0xffc077))
+                    .when_some(status, |footer, message| {
+                        footer
+                            .border_t_1()
+                            .border_color(rgb(0x42424b))
+                            .px_3()
+                            .py_2()
+                            .max_h(px(94.))
+                            .overflow_y_scroll()
+                            .child(message.to_owned())
+                    }),
+            )
+    }
+}
+
+#[cfg(test)]
+mod gpui_tests {
+    use super::{Direction, SettingsView, Shell, Slider, Tier};
+    use crate::documents::{Imports, OpenScene};
+    use gpui::{
+        Modifiers, MouseButton, TestAppContext, VisualTestContext, WindowHandle, point, px, size,
+    };
+
+    fn shell(cx: &mut TestAppContext, width: f32, height: f32) -> WindowHandle<Shell> {
+        let window = cx.open_window(size(px(width), px(height)), |window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            Shell {
+                focus,
+                last_pointer: None,
+                message: None,
+                viewport: None,
+                studio: crate::session::Studio::new(OpenScene::initial(Tier::M).document),
+                settings_view: SettingsView::new(cx),
+                test_commands: Some(vec![]),
+                imports: Imports::default(),
+                retained: String::new(),
+            }
+        });
+        cx.run_until_parked();
+        window
+    }
+
+    fn focused(cx: &mut TestAppContext, window: WindowHandle<Shell>, id: &str) {
+        window
+            .update(cx, |shell, window, _| {
+                assert!(
+                    shell.settings_view.focus(id).is_focused(window),
+                    "focus attendu : {id}"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn keyboard_order_selectors_and_small_window(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        for id in [
+            "toggle-settings",
+            "pause",
+            "undo",
+            "redo",
+            "reset",
+            "home",
+            "open",
+            "save",
+            "recipes",
+        ] {
+            cx.simulate_keystrokes(window.into(), "tab");
+            focused(cx, window, id);
+        }
+        cx.simulate_keystrokes(window.into(), "enter tab");
+        focused(cx, window, "recipe-bougie");
+        cx.simulate_keystrokes(window.into(), "space escape");
+        focused(cx, window, "recipes");
+        cx.simulate_keystrokes(window.into(), "tab enter");
+        focused(cx, window, "basic");
+        cx.simulate_keystrokes(window.into(), "tab tab tab tab tab space");
+        focused(cx, window, "grid-s");
+        cx.simulate_keystrokes(window.into(), "tab tab tab tab tab tab tab tab");
+        focused(cx, window, "slider-vent");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.document().preset(), "bougie");
+                assert_eq!(shell.studio.profile, "basic");
+                assert_eq!(shell.studio.document().tier(), Tier::S);
+                let wind = shell.settings_view.bounds[Slider::Wind as usize].get();
+                assert!(
+                    wind.bottom() <= shell.settings_view.scroll.bounds().bottom(),
+                    "{wind:?}"
+                );
+                let commands = shell.test_commands.as_ref().unwrap();
+                assert_eq!(
+                    commands
+                        .iter()
+                        .map(|command| command["type"].as_str().unwrap())
+                        .collect::<Vec<_>>(),
+                    ["recipeDocument", "profile", "grid"]
+                );
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "shift-tab");
+        focused(cx, window, "slider-couleur");
+        window
+            .update(cx, |shell, window, cx| {
+                shell
+                    .settings_view
+                    .focus("toggle-settings")
+                    .focus(window, cx);
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "enter");
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.settings_view.settings_open)
+            })
+            .unwrap();
+        focused(cx, window, "toggle-settings");
+        cx.simulate_keystrokes(window.into(), "space tab");
+        focused(cx, window, "pause");
+        cx.simulate_keystrokes(window.into(), "tab tab tab tab tab tab tab enter");
+        for (prefix, id) in flame_core::recipe::native_catalogue()
+            .iter()
+            .map(|entry| ("recipe", &entry.id))
+            .chain(
+                flame_core::scene::studio_decors()
+                    .iter()
+                    .map(|entry| ("decor", &entry.id)),
+            )
+        {
+            cx.simulate_keystrokes(window.into(), "tab");
+            focused(cx, window, &format!("{prefix}-{id}"));
+        }
+        cx.simulate_keystrokes(window.into(), "enter");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(
+                    shell.studio.selected(),
+                    &crate::session::Selection::Decor("bougie".into())
+                );
+                assert_eq!(
+                    shell.test_commands.as_ref().unwrap().last().unwrap()["type"],
+                    "decor"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn history_keyboard_shortcuts_when_slider_focused(cx: &mut TestAppContext) {
+        let window = shell(cx, 650., 680.);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("slider-taille").focus(window, cx);
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "right right right");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(3))
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "cmd-z");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(0));
+                assert_eq!(shell.studio.history_label(Direction::Undo), None);
+            })
+            .unwrap();
+        focused(cx, window, "slider-taille");
+        cx.simulate_keystrokes(window.into(), "cmd-shift-z");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(3))
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn history_pointer_drag_applies_once_per_undo_even_when_released_outside(
+        cx: &mut TestAppContext,
+    ) {
+        let window = shell(cx, 680., 700.);
+        let track = window
+            .update(cx, |shell, _, _| {
+                shell.settings_view.bounds[Slider::Size as usize].get()
+            })
+            .unwrap();
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        let at = |fraction| point(track.left() + track.size.width * fraction, track.center().y);
+        context.simulate_mouse_down(at(0.55), MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_move(at(0.65), MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_move(at(0.80), MouseButton::Left, Modifiers::none());
+        context.simulate_mouse_up(
+            point(px(600.), track.center().y),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        window
+            .update(&mut context, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(100));
+                assert!(shell.settings_view.drag.is_none());
+                assert!(shell.test_commands.as_ref().unwrap().len() >= 3);
+            })
+            .unwrap();
+        context.simulate_keystrokes("cmd-z");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(0));
+                assert_eq!(shell.studio.history_label(Direction::Undo), None);
+            })
+            .unwrap();
+        context.simulate_keystrokes("cmd-shift-z");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert_eq!(shell.studio.position(Slider::Size), Some(100))
+            })
+            .unwrap();
+    }
+}

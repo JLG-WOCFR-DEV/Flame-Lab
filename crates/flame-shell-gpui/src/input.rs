@@ -452,7 +452,7 @@ impl Shot {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ManualTools {
     press: Option<(Tool, Aim)>,
     pending: Option<Shot>,

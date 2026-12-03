@@ -10,6 +10,8 @@ mod controls;
 #[cfg(target_os = "macos")]
 pub mod documents;
 #[cfg(target_os = "macos")]
+mod exports;
+#[cfg(target_os = "macos")]
 mod history;
 #[cfg(target_os = "macos")]
 mod input;
@@ -72,6 +74,8 @@ struct Shell {
     #[cfg(all(test, target_os = "macos"))]
     test_commands: Option<Vec<serde_json::Value>>,
     #[cfg(target_os = "macos")]
+    export: exports::Panel,
+    #[cfg(target_os = "macos")]
     imports: Imports,
     #[cfg(target_os = "macos")]
     retained: String,
@@ -101,6 +105,7 @@ impl Shell {
             show_controls: Default::default(),
             #[cfg(test)]
             test_commands: None,
+            export: Default::default(),
             imports: Imports::default(),
             retained: String::new(),
         };
@@ -504,6 +509,12 @@ impl Shell {
         }
     }
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if self.export_key(event, window, cx) {
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         let modifiers = event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
         #[cfg(target_os = "macos")]
@@ -737,6 +748,11 @@ fn window_visible(window: &Window) -> Option<bool> {
 }
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        if self.export.job.is_some() {
+            window.request_animation_frame();
+            return self.export_progress(cx);
+        }
         #[cfg(target_os = "macos")]
         if let Some(viewport) = &self.viewport {
             if viewport.lost.load(std::sync::atomic::Ordering::Relaxed) > 0 {

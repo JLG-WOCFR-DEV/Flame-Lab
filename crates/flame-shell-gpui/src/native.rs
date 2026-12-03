@@ -37,10 +37,24 @@ pub struct Orbit {
     pub distance: f64,
 }
 
+/// The export worker borrows the frozen scene while its viewport is parked.
+pub(crate) struct LiveCore(pub Arc<Core>);
+impl std::ops::Deref for LiveCore {
+    type Target = Core;
+    fn deref(&self) -> &Core {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for LiveCore {
+    fn deref_mut(&mut self) -> &mut Core {
+        Arc::get_mut(&mut self.0).expect("viewport parked during export")
+    }
+}
+
 pub struct NativeViewport {
     // Field order matters for Drop: the core and its GPU resources go before
     // the surface, the surface before the layer and view it renders into.
-    pub core: Core,
+    pub core: LiveCore,
     pub tools: ManualTools,
     pub audio: Audio,
     pub playback: Option<(spectacle::Playback, ManualTools)>,
@@ -277,7 +291,7 @@ impl NativeViewport {
             festival: festival(core.recipe_id()).inspect_err(|_| {
                 view.removeFromSuperview();
             })?,
-            core,
+            core: LiveCore(Arc::new(core)),
             tools: ManualTools::default(),
             audio: Audio::default(),
             playback: None,
@@ -305,6 +319,30 @@ impl NativeViewport {
             first_fire_reported: false,
             last: None,
         })
+    }
+    pub fn export_request(
+        &self,
+        kind: crate::exports::Kind,
+        options: crate::exports::Options,
+        studio: &crate::session::Studio,
+    ) -> crate::exports::Request {
+        crate::exports::Request {
+            kind,
+            options,
+            size: [self.config.width, self.config.height],
+            profile: studio.profile,
+            document: studio.document().clone(),
+            paused: self.paused,
+            playhead: crate::exports::Playhead {
+                tools: self.tools.clone(),
+                festival: self.festival.clone(),
+                playback: self.playback.clone(),
+                observation: self.audio.latest(),
+            },
+        }
+    }
+    pub fn resume_after_export(&mut self) {
+        self.last = None;
     }
     pub fn set_orbit(
         &mut self,
@@ -380,7 +418,7 @@ impl NativeViewport {
         self.tier = next.active_grid().expect("scène préparée").tier;
         self.home = next.get_camera_pose();
         self.orbit = orbit_of(&self.home);
-        self.core = next;
+        self.core = LiveCore(Arc::new(next));
         self.tools = ManualTools::default();
         self.clock = Clock::default();
         self.last = None;
@@ -659,7 +697,9 @@ fn benchmark_grid(core: &Core) -> Option<&flame_core::grid::Grid> {
 impl Drop for NativeViewport {
     fn drop(&mut self) {
         // Idempotent: Core::dispose and removeFromSuperview tolerate repeats.
-        self.core.dispose();
+        if let Some(core) = Arc::get_mut(&mut self.core.0) {
+            core.dispose();
+        }
         self.view.removeFromSuperview();
     }
 }

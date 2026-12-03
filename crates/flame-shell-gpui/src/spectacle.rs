@@ -115,6 +115,7 @@ const LOGS: [Cue; 2] = [
     },
 ];
 
+#[derive(Clone)]
 struct Wind {
     wind: Vector,
     gust: Option<PlaybackGust>,
@@ -128,6 +129,7 @@ impl Wind {
     }
 }
 
+#[derive(Clone)]
 struct Score {
     cues: Vec<Cue>,
     end: u64,
@@ -155,6 +157,7 @@ impl Score {
     }
 }
 
+#[derive(Clone)]
 enum Mode {
     Score(Score),
     Vj { mapping: Mapping, point: Vector },
@@ -165,6 +168,7 @@ struct Sample {
     tool: Option<ToolAim>,
 }
 
+#[derive(Clone)]
 pub(crate) struct Playback {
     mode: Mode,
     winds: [Wind; 4],

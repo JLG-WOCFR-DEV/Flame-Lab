@@ -31,6 +31,8 @@ objc2-foundation = "=0.3.2"
 objc2-quartz-core = { version = "=0.3.2", features = ["CALayer", "CAMetalLayer"] }
 objc2-metal = { version = "=0.3.2", features = ["MTLDevice"] }
 block2 = "=0.6.2"
+png = "=0.18.1"
+tempfile = "=3.27.0"
 cpal = "=0.18.2"
 futures-channel = "0.3"
 objc2-audio-toolbox = { version = "=0.3.2", default-features = false, features = ["std", "ExtendedAudioFile", "objc2-core-audio-types", "objc2-core-foundation"] }

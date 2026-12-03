@@ -144,3 +144,15 @@ Apache-2.0), ainsi que `num_enum` et `num_enum_derive` **0.7.6**
 (BSD-3-Clause, MIT ou Apache-2.0). La dépendance CPAL du shell est activée
 uniquement sur macOS. Les licences complètes sont fournies dans les paquets
 Cargo et les checksums figurent dans `crates/flame-shell-gpui/Cargo.lock`.
+
+## Exports d’images du studio GPUI — C146a
+
+Le shell macOS utilise **png 0.18.1** (MIT ou Apache-2.0) pour écrire les PNG
+et les animations APNG et **tempfile 3.27.0** (MIT ou Apache-2.0) pour publier les fichiers à la
+fin de la prise. Ces paquets et leurs dépendances figuraient déjà dans le
+verrou du shell. Les licences complètes accompagnent les paquets Cargo.
+
+Pour WebM, le shell sait utiliser un exécutable **FFmpeg** installé séparément
+avec l’encodeur **libvpx-vp9**. FFmpeg est sous LGPL-2.1-or-later ou GPL selon
+les options de compilation de la distribution. libvpx est sous BSD-3-Clause.
+Aucun de ces deux binaires n’est distribué par Flame Lab.

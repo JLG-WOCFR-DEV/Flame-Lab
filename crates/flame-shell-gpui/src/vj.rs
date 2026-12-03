@@ -11,7 +11,7 @@ pub(crate) struct Observation {
     pub treble: f64,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Mapping {
     last_at: Option<f64>,
     bands: [f64; 3],

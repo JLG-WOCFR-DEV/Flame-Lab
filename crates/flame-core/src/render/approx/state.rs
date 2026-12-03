@@ -203,6 +203,7 @@ pub struct ApproxState {
     pub flow: ApproxFlow,
     pub combustion: ApproxCombustion,
     pub shading: ApproxShading,
+    regime_strength: f64,
     pub domain_scale: f64,
     pub wet_bed: Option<[u8; APPROX_BED_SIZE * APPROX_BED_SIZE]>,
 }
@@ -234,6 +235,7 @@ impl ApproxState {
             flow: config.flow,
             combustion: config.combustion,
             shading: config.render,
+            regime_strength: f64::from(crate::recipe::flame_regime(recipe)),
             domain_scale: 1.0,
             wet_bed: None,
         })
@@ -561,8 +563,19 @@ impl ApproxState {
             if heat > shading.heat_floor * 0.7 && alpha >= 0.01 {
                 let kelvin = shading.kelvin_base + heat.max(0.0) * shading.kelvin_per_heat;
                 let lut = ((kelvin - 800.0) / 5700.0).clamp(0.0, 1.0);
-                let [r, g, b] = crate::cpu::chromaticity(800.0 + lut * 5700.0)
+                let mut color = crate::cpu::chromaticity(800.0 + lut * 5700.0)
                     .map(|v| (v.max(0.0).powf(1.0 / 2.2) * 255.0).round() as u8);
+                if self.regime_strength > 0. {
+                    // Young particles approximate the flame base. Basic has no oxygen field.
+                    let weight = self.regime_strength
+                        * (1. - crate::cpu::smoothstep(0., 0.16, f64::from(puff.age)))
+                        * (1. - crate::cpu::smoothstep(0., 0.16, soot))
+                        * crate::cpu::smoothstep(0., 0.5, f64::from(puff.reaction));
+                    for (ch, target) in color.iter_mut().zip([58., 130., 255.]) {
+                        *ch = (f64::from(*ch) * (1. - weight) + target * weight).round() as u8;
+                    }
+                }
+                let [r, g, b] = color;
                 out.push(ApproxPrimitive {
                     layer: ApproxLayer::Flame,
                     stops: &[0.0, 0.5, 1.0],
@@ -685,6 +698,31 @@ mod tests {
         state.step(APPROX_DT);
         out.push(snapshot(&state));
         out
+    }
+
+    #[test]
+    fn regime_tints_only_young_reacting_puffs() {
+        let mut state = ApproxState::new("bougie", DEFAULT_APPROX_SEED).unwrap();
+        for _ in 0..60 {
+            state.step(APPROX_DT);
+        }
+        state.regime_strength = 0.;
+        let before = state.primitives();
+        state.regime_strength = 1.;
+        let after = state.primitives();
+        assert_eq!(before.len(), after.len());
+        let mut blue_bases = 0;
+        for (a, b) in before.iter().zip(after) {
+            assert_eq!(a.alpha, b.alpha);
+            if a.colors != b.colors {
+                let puff = state.puffs[a.slot].unwrap();
+                assert!(a.layer == ApproxLayer::Flame && puff.age < 0.16 && puff.reaction > 0.);
+                let [r, g, blue] = b.colors[0];
+                blue_bases += usize::from(blue > r && blue > g && blue > a.colors[0][2]);
+            }
+        }
+        println!("{blue_bases} young blue-dominant flame sprites at step 60");
+        assert!(blue_bases > 0);
     }
 
     #[test]

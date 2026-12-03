@@ -16,7 +16,10 @@ fn metal_device() -> (wgpu::Device, wgpu::Queue) {
 fn images_detaillees_et_contre_temoins() {
     let _lock = context::campaign_lock().unwrap();
     let (device, queue) = metal_device();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C142/stepc");
+    let root = std::env::var_os("FLAME_C142C_OUTPUT").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C142/stepc"),
+        std::path::PathBuf::from,
+    );
     let cameras: serde_json::Value = serde_json::from_slice(
         &fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))

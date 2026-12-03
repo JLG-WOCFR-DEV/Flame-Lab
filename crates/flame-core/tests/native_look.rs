@@ -28,7 +28,10 @@ fn metal_context() -> (wgpu::Instance, wgpu::Device, wgpu::Queue) {
 }
 
 fn output() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C136")
+    std::env::var_os("FLAME_C136_OUTPUT").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C136"),
+        PathBuf::from,
+    )
 }
 
 fn image(core: &Core) -> Vec<u8> {
@@ -895,6 +898,15 @@ fn basic_particle_images() {
             "{id}: particules absentes"
         );
         assert_eq!(fnv1a64(&image), fnv1a64(&capture(60)), "{id}");
+        if let Some(dir) = std::env::var_os("FLAME_C142D4_CAPTURE").map(PathBuf::from) {
+            fs::write(dir.join(format!("{id}-60.rgba")), image).unwrap();
+            fs::write(dir.join(format!("{id}-180.rgba")), capture(180)).unwrap();
+            fs::write(
+                dir.join(format!("{id}-camera.json")),
+                serde_json::to_vec(&camera.pose).unwrap(),
+            )
+            .unwrap();
+        }
     }
 }
 

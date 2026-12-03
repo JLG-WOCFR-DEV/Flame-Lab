@@ -39,7 +39,10 @@ fn map(d: &wgpu::Device, b: &wgpu::Buffer) -> Vec<u8> {
     bytes
 }
 fn directory() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C137")
+    std::env::var_os("FLAME_C137_OUTPUT").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C137"),
+        PathBuf::from,
+    )
 }
 fn save(name: &str, v: serde_json::Value) {
     fs::write(

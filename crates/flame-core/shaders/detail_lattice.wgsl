@@ -29,3 +29,13 @@ fn detail_noise(position: vec3f) -> vec3f {
     }
     return textureSampleLevel(noise,repeat_s,uvw,0).xyz-0.5;
 }
+
+// Native profile diffusion. CPU mirror: multiScatterTerm in flameShading.ts.
+fn smoke_scatter_weight(light_t:f32, phase:f32, g:f32, cos_theta:f32)->f32 {
+    let primary=light_t*phase;
+    let gain=extra.clip.w;
+    if gain<=0.0 { return primary; }
+    let back_g=g*(-0.35);
+    let back_phase=(1.0-back_g*back_g)/(pow(1.0+back_g*back_g-2.0*back_g*cos_theta,1.5)*12.566370614359172);
+    return primary+gain*0.45*pow(max(light_t,0.0),0.35)*mix(phase,back_phase,0.32);
+}

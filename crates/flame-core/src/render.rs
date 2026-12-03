@@ -223,7 +223,14 @@ impl Render {
                     source.contains(volume),
                     "frozen raymarch noise expression changed"
                 );
-                let mut shader = source.replace(volume, "detail_noise(position)");
+                let scattering = "(lt*phase)";
+                assert!(
+                    source.contains(scattering),
+                    "frozen scattering expression changed"
+                );
+                let mut shader = source
+                    .replace(volume, "detail_noise(position)")
+                    .replace(scattering, "smoke_scatter_weight(lt,phase,g,cos_theta)");
                 shader.push_str(include_str!("../shaders/detail_lattice.wgsl"));
                 shader
             } else {
@@ -815,7 +822,7 @@ impl Render {
                 self.detail_noise.shader_option(),
                 #[cfg(target_arch = "wasm32")]
                 0.,
-                0.,
+                look.multi_scatter as f32,
                 look.fire_glow as f32,
                 look.fire_glow_radius as f32,
                 (look.edge_fade * look.edge_fade_cells) as f32,

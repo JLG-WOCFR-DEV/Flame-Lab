@@ -317,17 +317,21 @@ pub fn v_cycle(states: &mut [Level], h0: f64, flags: [f64; 2]) {
     }
 }
 
+fn noise_random(state: &mut u32) -> f32 {
+    *state = state.wrapping_add(0x6d2b79f5);
+    let mut t = *state;
+    t = (t ^ (t >> 15)).wrapping_mul(t | 1);
+    t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
+    (f64::from(t ^ (t >> 14)) / 4294967296.0) as f32
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod detail_lattice;
+
 /// Same startup work as the reference: deterministic CPU value-noise, not a baked volume.
 pub fn noise_volume() -> Vec<u8> {
-    fn random(state: &mut u32) -> f32 {
-        *state = state.wrapping_add(0x6d2b79f5);
-        let mut t = *state;
-        t = (t ^ (t >> 15)).wrapping_mul(t | 1);
-        t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
-        (f64::from(t ^ (t >> 14)) / 4294967296.0) as f32
-    }
     fn octave(period: usize, state: &mut u32) -> Vec<f32> {
-        let lattice: Vec<f32> = (0..period.pow(3)).map(|_| random(state)).collect();
+        let lattice: Vec<f32> = (0..period.pow(3)).map(|_| noise_random(state)).collect();
         let at = |x: usize, y: usize, z: usize| {
             f64::from(lattice[x % period + period * (y % period + period * (z % period))])
         };

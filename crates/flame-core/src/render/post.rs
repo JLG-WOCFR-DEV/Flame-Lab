@@ -43,12 +43,21 @@ impl Post {
         [&self.volume, &self.history[0], &self.history[1]]
     }
 
-    pub fn new(device: &wgpu::Device, size: [u32; 2], scale: f64, linear: &wgpu::Sampler) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        size: [u32; 2],
+        scale: f64,
+        #[cfg(not(target_arch = "wasm32"))] bloom_scale: f64,
+        linear: &wgpu::Sampler,
+    ) -> Self {
         let fmt = wgpu::TextureFormat::Rgba16Float;
         let vsize = size.map(|v| (f64::from(v) * scale).floor().max(1.) as u32);
         let volume = target(device, "volume", vsize, fmt);
         let history = std::array::from_fn(|_| target(device, "temporal history", vsize, fmt));
+        #[cfg(target_arch = "wasm32")]
         let bsize = size.map(|v| (v / 2).max(1));
+        #[cfg(not(target_arch = "wasm32"))]
+        let bsize = size.map(|v| (f64::from(v) * bloom_scale).floor().max(1.) as u32);
         let bright = target(device, "bloom bright", bsize, fmt);
         let mut dims = bsize;
         let mut horizontal = vec![];

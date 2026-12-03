@@ -1,5 +1,6 @@
 //! Isolated GPU pass costs; do not sum these with overlapping full-frame intervals.
-use flame_core::{context::*, gpu::Core, render::PostEffect};
+use flame_core::sim::VolumetricCore as Core;
+use flame_core::{context::*, render::PostEffect};
 use serde_json::json;
 use std::{error::Error, fs, path::Path};
 

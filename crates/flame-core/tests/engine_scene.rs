@@ -217,7 +217,12 @@ fn measure_bois_m_with_decor() {
         ty: wgpu::QueryType::Timestamp,
         count: 1200,
     });
-    core.scene.as_mut().unwrap().queries = Some(q.clone());
+    core.volumetric_mut()
+        .unwrap()
+        .scene
+        .as_mut()
+        .unwrap()
+        .queries = Some(q.clone());
     for _ in 0..120 {
         core.frame(None, true, false, None);
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();

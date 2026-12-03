@@ -109,7 +109,7 @@ mod tests {
 use crate::{
     grid::Grid,
     pipeline::{self, Compute},
-    sim::Core,
+    sim::VolumetricCore as Core,
 };
 
 #[derive(Clone, Copy)]

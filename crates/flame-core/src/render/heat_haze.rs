@@ -1,6 +1,6 @@
 //! C126 profile switch. The frozen renderer has neither these pipelines nor a target.
 use super::{Render, draw_pass, post};
-use crate::{field::Field, pipeline::*, sim::Core};
+use crate::{field::Field, pipeline::*, sim::VolumetricCore as Core};
 
 pub(super) struct HeatHaze {
     pub field: Field,
@@ -172,11 +172,7 @@ impl Core {
         reduced_motion: bool,
     ) -> Result<(), String> {
         self.render.alive()?;
-        let profile_on = match profile {
-            "approx" | "fluid" | "balanced" => false,
-            "detailed" | "ultra" => true,
-            _ => return Err(format!("Profil de distorsion inconnu : {profile}")),
-        };
+        let profile_on = profile != "approx" && super::profiles::profile(profile)?.heat_haze > 0.;
         let enabled = match mode {
             None => profile_on,
             Some("on") => true,

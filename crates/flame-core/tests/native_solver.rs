@@ -407,7 +407,7 @@ fn wgsl_fields() {
     let wind_solver = Solver::new(wind_recipe, grid);
     for draw in [false, true] {
         let mut wind = gpu_for(&wind_solver, &device, &queue);
-        wind.step_count = 558;
+        wind.volumetric_mut().unwrap().step_count = 558;
         if draw {
             wind.frame(None, true, true, None);
         } else {
@@ -573,8 +573,7 @@ fn neutral_m_recipes() {
 #[ignore = "offscreen C37 image comparison; acquires the machine-wide lock"]
 fn c37_images() {
     let _lock = context::campaign_lock().unwrap();
-    let root =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C140");
+    let root = c140_output();
     let capture: Value = serde_json::from_slice(
         &std::fs::read(root.join("tsl-c37/capture.json")).expect("capture C37 du TSL requise"),
     )
@@ -608,7 +607,7 @@ fn c37_images() {
             plan.grid,
         )
         .unwrap();
-        gpu.scene =
+        gpu.volumetric_mut().unwrap().scene =
             Some(flame_core::scene::CoreScene::new(&device, &queue, id, [1280, 900]).unwrap());
         gpu.bind_scene().unwrap();
         gpu.resize(1280, 900).unwrap();
@@ -722,8 +721,7 @@ fn torch_enclosure_and_corridor() {
         peaks.push(peak);
         finals.push(reaction);
     }
-    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../artifacts/refonte/C140/torche.json");
+    let file = c140_output().join("torche.json");
     std::fs::write(file, serde_json::to_string_pretty(&rows).unwrap()).unwrap();
     assert!(
         finals[1] / peaks[1] < 0.15,
@@ -768,4 +766,11 @@ fn compute_storage_layouts() {
             assert!((1..=4).contains(&count), "{}", p.name);
         }
     }
+}
+
+fn c140_output() -> std::path::PathBuf {
+    std::env::var_os("FLAME_C140_OUTPUT").map_or_else(
+        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C140"),
+        std::path::PathBuf::from,
+    )
 }

@@ -1,4 +1,5 @@
-use flame_core::gpu::{Core, HEIGHT, SECTIONS, WIDTH, request_device};
+use flame_core::gpu::{HEIGHT, SECTIONS, WIDTH, request_device};
+use flame_core::sim::VolumetricCore as Core;
 use serde_json::json;
 use std::{error::Error, fs, path::PathBuf, time::Instant};
 mod render_cost;

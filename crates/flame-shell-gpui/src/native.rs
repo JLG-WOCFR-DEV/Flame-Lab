@@ -77,7 +77,7 @@ fn build_core(
     size: [u32; 2],
 ) -> Result<Core, String> {
     let mut core = Core::with_native_grid(device, queue, FORMAT, plan.recipe, plan.grid)?;
-    core.scene = Some(CoreScene::new(
+    core.volumetric_mut()?.scene = Some(CoreScene::new(
         &core.device,
         &core.queue,
         core.recipe_id(),

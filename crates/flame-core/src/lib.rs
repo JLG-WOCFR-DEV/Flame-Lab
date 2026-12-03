@@ -10,6 +10,8 @@ pub mod field;
 pub mod gpu;
 pub mod grid;
 pub mod pipeline;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod quality;
 pub mod recipe;
 pub mod render;
 #[path = "cpu/render.rs"]

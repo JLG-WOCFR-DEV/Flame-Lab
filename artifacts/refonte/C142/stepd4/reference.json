@@ -1,0 +1,74 @@
+{
+  "bois-1-scalars": {
+    "reference": "b5eff8bf030bb3c0c9ad0c613ab986c381fb0a24917b31b3f5672439c640cce2",
+    "actual": "b5eff8bf030bb3c0c9ad0c613ab986c381fb0a24917b31b3f5672439c640cce2"
+  },
+  "bois-1-velocity": {
+    "reference": "511ec3f68064dcbfca43de28b2b2f882ea4cb3bd6132af3593f9a2a636e8dc8f",
+    "actual": "511ec3f68064dcbfca43de28b2b2f882ea4cb3bd6132af3593f9a2a636e8dc8f"
+  },
+  "bois-12-scalars": {
+    "reference": "91e45896795260820e897c1847d84ee1635bb790841f010d47665cdbe7bbf719",
+    "actual": "91e45896795260820e897c1847d84ee1635bb790841f010d47665cdbe7bbf719"
+  },
+  "bois-12-velocity": {
+    "reference": "39b2a26ffa1d164cdb71ae99ec146a7c473601a95f0421924307921af508e0fd",
+    "actual": "39b2a26ffa1d164cdb71ae99ec146a7c473601a95f0421924307921af508e0fd"
+  },
+  "bois-4-scalars": {
+    "reference": "052315b521dfb363ead2af55ad5a4b25ccdd46ca539a367181a469df5385afbd",
+    "actual": "052315b521dfb363ead2af55ad5a4b25ccdd46ca539a367181a469df5385afbd"
+  },
+  "bois-4-velocity": {
+    "reference": "8d03331405b798d34ddadbcdcc2b81d4f69b4c8e2f3c670f388b33b330bd3b2a",
+    "actual": "8d03331405b798d34ddadbcdcc2b81d4f69b4c8e2f3c670f388b33b330bd3b2a"
+  },
+  "brasier-1-scalars": {
+    "reference": "36b383c8bca4eb31c702a07895f9ad0c9dc91dffb91ecfff5a4cd6fe4c675b5a",
+    "actual": "36b383c8bca4eb31c702a07895f9ad0c9dc91dffb91ecfff5a4cd6fe4c675b5a"
+  },
+  "brasier-1-velocity": {
+    "reference": "575ec559b13e6a6dccb951259fe63a7b5091ac1a49d4397f2b0c5e3be9a60f86",
+    "actual": "575ec559b13e6a6dccb951259fe63a7b5091ac1a49d4397f2b0c5e3be9a60f86"
+  },
+  "brasier-12-scalars": {
+    "reference": "977306dc01955704c94b5d0efe1649ed3190146c82f21a6fcb6a5742b93f7b96",
+    "actual": "977306dc01955704c94b5d0efe1649ed3190146c82f21a6fcb6a5742b93f7b96"
+  },
+  "brasier-12-velocity": {
+    "reference": "d5f9698caabf97c6f9156cc6105aa73bc0f335cba4d7b05af913416a04bdb493",
+    "actual": "d5f9698caabf97c6f9156cc6105aa73bc0f335cba4d7b05af913416a04bdb493"
+  },
+  "brasier-4-scalars": {
+    "reference": "0db1df608c9d0ba0b8696d94cfa5f139fc5d2e06530ee44a2e9740020943ca1c",
+    "actual": "0db1df608c9d0ba0b8696d94cfa5f139fc5d2e06530ee44a2e9740020943ca1c"
+  },
+  "brasier-4-velocity": {
+    "reference": "8ae47a140a4d1c8a80af5f647bc864f28933e9177726480d3ba150ddd91afd71",
+    "actual": "8ae47a140a4d1c8a80af5f647bc864f28933e9177726480d3ba150ddd91afd71"
+  },
+  "cabane-1-scalars": {
+    "reference": "d3a956d221c47648410729043ab63f34eb887d8ff9cb2291685892afa8bfc5f4",
+    "actual": "d3a956d221c47648410729043ab63f34eb887d8ff9cb2291685892afa8bfc5f4"
+  },
+  "cabane-1-velocity": {
+    "reference": "fbfdc015ddb6515dfe6a6e8b6cfdf6c22fe02ec1eeb3e7fd146205f6b76d4d10",
+    "actual": "fbfdc015ddb6515dfe6a6e8b6cfdf6c22fe02ec1eeb3e7fd146205f6b76d4d10"
+  },
+  "cabane-12-scalars": {
+    "reference": "6087a3b894711777acf00d56534dfb062f92f9219a292408997c7f049de22285",
+    "actual": "6087a3b894711777acf00d56534dfb062f92f9219a292408997c7f049de22285"
+  },
+  "cabane-12-velocity": {
+    "reference": "1312c8d1be57950b16aa14c7bf0aee4346ff1e63622f42ca60e165d4f942accd",
+    "actual": "1312c8d1be57950b16aa14c7bf0aee4346ff1e63622f42ca60e165d4f942accd"
+  },
+  "cabane-4-scalars": {
+    "reference": "f266642eaf731a0c3899aeb7d1cc2822a17ab11b55763efce50d1a22a9bf6524",
+    "actual": "f266642eaf731a0c3899aeb7d1cc2822a17ab11b55763efce50d1a22a9bf6524"
+  },
+  "cabane-4-velocity": {
+    "reference": "f7f8cef1f192bdf1357332db3e44f40993bd3f0121ec1cfc108130734c5708a6",
+    "actual": "f7f8cef1f192bdf1357332db3e44f40993bd3f0121ec1cfc108130734c5708a6"
+  }
+}

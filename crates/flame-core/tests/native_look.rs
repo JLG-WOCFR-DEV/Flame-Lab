@@ -13,16 +13,25 @@ fn map(device: &wgpu::Device, buffer: &wgpu::Buffer, size: u64) -> Vec<u8> {
 }
 
 fn device() -> (wgpu::Device, wgpu::Queue) {
+    let (_, device, queue) = metal_context();
+    (device, queue)
+}
+
+fn metal_context() -> (wgpu::Instance, wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::METAL,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    pollster::block_on(request_device(&adapter)).unwrap()
+    let (device, queue) = pollster::block_on(request_device(&adapter)).unwrap();
+    (instance, device, queue)
 }
 
 fn output() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C136")
+    std::env::var_os("FLAME_C136_OUTPUT").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/refonte/C136"),
+        PathBuf::from,
+    )
 }
 
 fn image(core: &Core) -> Vec<u8> {
@@ -42,7 +51,8 @@ fn with_native_scene(device: &wgpu::Device, queue: &wgpu::Queue, id: &str, tier:
         grid,
     )
     .unwrap();
-    core.scene = Some(CoreScene::new(device, queue, id, core.render.size()).unwrap());
+    core.volumetric_mut().unwrap().scene =
+        Some(CoreScene::new(device, queue, id, core.render.size()).unwrap());
     core.bind_scene().unwrap();
     core
 }
@@ -375,6 +385,7 @@ fn isolated_cost(core: &mut Core) -> serde_json::Value {
     for effect in effects {
         for f in 0..9_u32 {
             let mut encoder = core.device.create_command_encoder(&Default::default());
+            let core: &mut flame_core::sim::VolumetricCore = core.volumetric_mut().unwrap();
             core.render.encode_post_profile(
                 &mut encoder,
                 &core.queue,
@@ -544,4 +555,693 @@ fn compute_pass_storage_counts() {
             entry.name
         );
     }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn changements_de_profil() {
+    use flame_core::render::decor_light::DecorLightMode;
+    let _lock = campaign_lock().unwrap();
+    let (instance, device, queue) = metal_context();
+    let live_resources = || {
+        let hub = instance.generate_report().unwrap().hub;
+        [
+            hub.buffers,
+            hub.textures,
+            hub.texture_views,
+            hub.bind_groups,
+            hub.render_pipelines,
+            hub.compute_pipelines,
+            hub.query_sets,
+        ]
+        .map(|r| r.num_kept_from_user)
+    };
+    let initial = live_resources();
+    for recipe in ["bois", "torche", "brasier"] {
+        let make_core = || {
+            let r = flame_core::recipe::native(recipe).unwrap();
+            let grid = r.grid(Tier::S);
+            let mut core = Core::with_native_grid(
+                device.clone(),
+                queue.clone(),
+                wgpu::TextureFormat::Rgba8Unorm,
+                r,
+                grid,
+            )
+            .unwrap();
+            core.set_props(&[]).unwrap();
+            core.set_fire_light(flame_core::scene::cpu::FireLight {
+                position: [1., 2., 3.],
+                intensity: 0.25,
+            })
+            .unwrap();
+            core
+        };
+        let mut actual = make_core();
+        let mut direct = make_core();
+        for core in [&mut actual, &mut direct] {
+            core.resize(128, 96).unwrap();
+            core.reset();
+            core.set_heat_haze_profile("balanced", Some("on"), false)
+                .unwrap();
+        }
+        let base = direct.render.params().clone();
+        let look = direct.render.native_look().unwrap();
+        for id in ["fluid", "ultra", "balanced", "detailed"] {
+            let applied = actual.set_render_profile(id).unwrap();
+            assert_eq!(applied.active_tier, applied.recommended_tier);
+            assert_eq!(actual.recipe_id(), recipe);
+            assert_eq!(
+                actual
+                    .scene
+                    .as_ref()
+                    .unwrap()
+                    .external_light
+                    .unwrap()
+                    .position,
+                [1., 2., 3.]
+            );
+
+            let spec = flame_core::render::profiles::profile(id).unwrap();
+            direct
+                .reconfigure_profile_grid(spec.recommended_tier)
+                .unwrap();
+            direct.set_render_params(&serde_json::json!({
+                "renderScale":spec.render_scale.unwrap_or(base.render_scale),
+                "lightSteps":spec.light_steps.map(f64::from).unwrap_or(base.light_steps),
+                "raySteps":if recipe=="brasier" && matches!(id,"ultra"|"detailed"){96.} else {spec.ray_steps.map(f64::from).unwrap_or(base.ray_steps)},
+                "fireGlow":(look.fire_glow*spec.fire_glow_factor).min(4.),
+                "sharpen":(look.sharpen*spec.sharpen_factor).min(2.),
+                "bloomStrength":(base.bloom_strength*spec.bloom_factor).min(5.),
+                "detailAmplitude":if spec.detail_octaves==0 {0.} else {base.detail_amplitude}
+            })).unwrap();
+            direct
+                .set_profile_sampling(spec.bloom_scale, spec.light_update_stride)
+                .unwrap();
+            direct
+                .set_lattice_octaves(if spec.detail_lattice == 0 {
+                    0
+                } else {
+                    spec.detail_octaves
+                })
+                .unwrap();
+            direct.set_pressure_cycles(spec.pressure_cycles).unwrap();
+            direct
+                .set_decor_light(if spec.decor_light > 0. {
+                    DecorLightMode::Field
+                } else {
+                    DecorLightMode::Point
+                })
+                .unwrap();
+            direct
+                .set_decor_light_stride(spec.decor_light_stride)
+                .unwrap();
+            direct.set_heat_haze_profile(id, Some("on"), false).unwrap();
+            assert!(actual.render.heat_haze_field().is_some());
+            for core in [&mut actual, &mut direct] {
+                core.frame(None, true, true, None);
+            }
+            let pixels = image(&actual);
+            assert!(pixels.chunks_exact(4).any(|p| p[..3] != [0; 3]));
+            assert!(pixels == image(&direct), "{recipe}/{id}");
+        }
+        actual.dispose();
+        actual.dispose();
+        drop(actual);
+        drop(direct);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        assert_eq!(
+            live_resources(),
+            initial,
+            "ressources encore détenues après {recipe}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn gouverneur_metal_et_profil_explicite() {
+    let _lock = campaign_lock().unwrap();
+    let (instance, device, queue) = metal_context();
+    let live_resources = || {
+        let hub = instance.generate_report().unwrap().hub;
+        [
+            hub.buffers,
+            hub.textures,
+            hub.texture_views,
+            hub.bind_groups,
+            hub.render_pipelines,
+            hub.compute_pipelines,
+            hub.query_sets,
+        ]
+        .map(|report| report.num_kept_from_user)
+    };
+    let initial = live_resources();
+    let recipe = flame_core::recipe::native("bois").unwrap();
+    let grid = recipe.grid(Tier::M);
+    let mut core = Core::with_native_grid(
+        device.clone(),
+        queue.clone(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        recipe,
+        grid,
+    )
+    .unwrap();
+    core.volumetric_mut().unwrap().scene = Some(
+        flame_core::scene::CoreScene::new(&device, &queue, "bois", core.render.size()).unwrap(),
+    );
+    core.bind_scene().unwrap();
+    core.resize(128, 96).unwrap();
+    core.set_fire_light(flame_core::scene::cpu::FireLight {
+        position: [1., 2., 3.],
+        intensity: 0.25,
+    })
+    .unwrap();
+    let _ = core.enable_quality_governor("balanced").unwrap();
+    let pose = core.get_camera_pose();
+    let overrides = serde_json::json!({"fireGlow":0.55});
+    core.set_render_params(&overrides).unwrap();
+
+    let mut slow_profile = None;
+    for _ in 0..900 {
+        if let Some(decision) = core.govern(1000. / 30.).unwrap() {
+            slow_profile = decision.profile.or(slow_profile);
+        }
+    }
+    assert_eq!(slow_profile, Some("fluid"));
+    assert_eq!(core.grid.tier, Tier::S);
+    let mut fast_profile = None;
+    for _ in 0..1800 {
+        if let Some(decision) = core.govern(1000. / 60.).unwrap() {
+            fast_profile = decision.profile.or(fast_profile);
+        }
+    }
+    assert_eq!(fast_profile, Some("balanced"));
+    assert_eq!(core.grid.tier, Tier::M);
+    assert_eq!(core.recipe_id(), "bois");
+    assert_eq!(core.get_camera_pose(), pose);
+    assert_eq!(
+        core.scene
+            .as_ref()
+            .unwrap()
+            .external_light
+            .unwrap()
+            .position,
+        [1., 2., 3.]
+    );
+    assert_eq!(core.render.native_look().unwrap().fire_glow, 0.55);
+    core.frame(None, true, true, None);
+    assert!(image(&core).chunks_exact(4).any(|p| p[..3] != [0; 3]));
+
+    let _ = core.set_render_profile("balanced").unwrap();
+    let fixed = core.render_params().clone();
+    for _ in 0..900 {
+        assert!(core.govern(1000. / 30.).unwrap().is_none());
+    }
+    assert_eq!(core.grid.tier, Tier::M);
+    assert_eq!(*core.render_params(), fixed);
+    println!("Bois : balanced → fluid → balanced, profil explicite maintenu sous surcharge");
+
+    core.dispose();
+    core.dispose();
+    drop(core);
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert_eq!(live_resources(), initial);
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn historique_vide_apres_changement_de_recette() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut warm = with_native_scene(&device, &queue, "bois", Tier::S);
+    warm.resize(128, 96).unwrap();
+    for _ in 0..30 {
+        warm.frame(None, true, false, None);
+    }
+    let before = image(&warm);
+    warm.reconfigure("torche", Tier::S).unwrap();
+    let mut cold = with_native_scene(&device, &queue, "bois", Tier::S);
+    cold.resize(128, 96).unwrap();
+    cold.reconfigure("torche", Tier::S).unwrap();
+    for core in [&mut warm, &mut cold] {
+        core.frame(None, true, false, None);
+    }
+    let after = image(&warm);
+    assert!(before != after);
+    assert!(after == image(&cold));
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn historique_apres_transitions_natives() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut cores = std::array::from_fn::<_, 2, _>(|_| {
+        let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+        core.resize(128, 96).unwrap();
+        core
+    });
+    for transition in ["profil", "tier", "taille", "pause", "gouverneur"] {
+        for core in &mut cores {
+            if transition == "gouverneur" {
+                let _ = core.enable_quality_governor("balanced").unwrap();
+            }
+            for _ in 0..12 {
+                core.frame(None, true, false, None);
+            }
+            match transition {
+                "profil" => {
+                    let _ = core.set_render_profile("fluid").unwrap();
+                }
+                "tier" => core.reconfigure_profile_grid(Tier::M).unwrap(),
+                "taille" => core.resize(192, 96).unwrap(),
+                "pause" => core.reset_quality_timing(),
+                "gouverneur" => {
+                    assert!((0..900).any(|_| core.govern(1000. / 30.).unwrap().is_some()));
+                }
+                _ => unreachable!(),
+            }
+        }
+        cores[1].volumetric_mut().unwrap().render.reset();
+        for core in &mut cores {
+            core.frame(None, true, false, None);
+        }
+        assert!(image(&cores[0]) == image(&cores[1]), "{transition}");
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn basic_particle_images() {
+    use flame_core::render::{Camera, approx::*};
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let size = wgpu::Extent3d {
+        width: 256,
+        height: 192,
+        depth_or_array_layers: 1,
+    };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Basique"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let target = texture.create_view(&Default::default());
+    let bytes = u64::from(size.width * size.height * 4);
+    let read = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: bytes,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    for id in ["bois", "torche", "brasier"] {
+        let recipe = flame_core::recipe::native(id).unwrap();
+        let pixels = [size.width, size.height];
+        let camera = Camera::new(
+            serde_json::from_value(recipe.camera).unwrap(),
+            recipe.world_height,
+            pixels,
+        )
+        .unwrap();
+        let capture = |steps| {
+            let mut pass = ApproxPass::new(&device, format);
+            let mut state = ApproxState::new(id, DEFAULT_APPROX_SEED).unwrap();
+            for _ in 0..steps {
+                state.step(APPROX_DT);
+            }
+            let mut encoder = device.create_command_encoder(&Default::default());
+            pass.encode(&queue, &mut encoder, &target, &state, &camera, pixels);
+            encoder.copy_texture_to_buffer(
+                texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &read,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(size.width * 4),
+                        rows_per_image: None,
+                    },
+                },
+                size,
+            );
+            queue.submit([encoder.finish()]);
+            map(&device, &read, bytes)
+        };
+        let image = capture(60);
+        assert!(
+            image.chunks_exact(4).any(|p| p[0] > 80),
+            "{id}: particules absentes"
+        );
+        assert_eq!(fnv1a64(&image), fnv1a64(&capture(60)), "{id}");
+        if let Some(dir) = std::env::var_os("FLAME_C142D4_CAPTURE").map(PathBuf::from) {
+            fs::write(dir.join(format!("{id}-60.rgba")), image).unwrap();
+            fs::write(dir.join(format!("{id}-180.rgba")), capture(180)).unwrap();
+            fs::write(
+                dir.join(format!("{id}-camera.json")),
+                serde_json::to_vec(&camera.pose).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bascule_basique_memoire() {
+    use flame_core::render::decor_light::DecorLightMode;
+    let _lock = campaign_lock().unwrap();
+    let (instance, device, queue) = metal_context();
+    let live = || {
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let hub = instance.generate_report().unwrap().hub;
+        [
+            hub.textures,
+            hub.buffers,
+            hub.texture_views,
+            hub.bind_groups,
+            hub.compute_pipelines,
+            hub.render_pipelines,
+            hub.query_sets,
+        ]
+        .map(|report| report.num_kept_from_user)
+    };
+    let memory = || {
+        let hal = device.get_internal_counters().hal;
+        [hal.texture_memory.read(), hal.buffer_memory.read()]
+    };
+    let initial = live();
+    for recipe in ["bois", "torche", "brasier"] {
+        let make = || {
+            let recipe_id = recipe;
+            let recipe = flame_core::recipe::native(recipe_id).unwrap();
+            let grid = recipe.grid(Tier::S);
+            let mut core = Core::with_native_grid(
+                device.clone(),
+                queue.clone(),
+                wgpu::TextureFormat::Rgba8Unorm,
+                recipe,
+                grid,
+            )
+            .unwrap();
+            core.reconfigure(recipe_id, Tier::S).unwrap();
+            core.resize(256, 192).unwrap();
+            let _ = core.set_render_profile("balanced").unwrap();
+            core.set_heat_haze_profile("balanced", Some("on"), false)
+                .unwrap();
+            core.set_decor_light(DecorLightMode::Field).unwrap();
+            core.set_ember_rate(37.).unwrap();
+            let mut camera = core.get_camera_pose();
+            camera.position[0] += 0.125;
+            core.set_camera_pose(camera).unwrap();
+            core.reset();
+            core
+        };
+        let mut core = make();
+        let camera = serde_json::to_value(core.get_camera_pose()).unwrap();
+        core.frame(None, true, true, None);
+        let _ = core.set_render_profile("basic").unwrap();
+        assert!(core.is_basic());
+        assert!(core.volumetric().is_none());
+        core.set_obstacle_mask(&[255]).unwrap();
+        core.set_props(&[]).unwrap();
+        core.set_tool_brushes(&[]).unwrap();
+        core.water_at(Some([0., 0.1, 0.])).unwrap();
+        core.blow_at(Some([0., 0.1, 0.]), [0., 0., -1.]).unwrap();
+        core.blow_at(None, [0., 0., -1.]).unwrap();
+        assert_eq!(
+            core.water_at(Some([f64::NAN, 0., 0.])).unwrap_err(),
+            "Visée et hauteur de domaine finies et représentables requises."
+        );
+        assert_eq!(core.dispatches_per_step(), 0);
+        let basic = live();
+        println!("{recipe} basic hal_octets={:?}", memory());
+        println!(
+            "{recipe} basic textures={} buffers={} vues={} groupes={} compute={} render={} queries={}",
+            basic[0], basic[1], basic[2], basic[3], basic[4], basic[5], basic[6]
+        );
+        assert_eq!(
+            basic,
+            std::array::from_fn(|i| initial[i] + [1, 1, 1, 1, 0, 1, 0][i]),
+            "{recipe}: ressources Basique"
+        );
+        for _ in 0..60 {
+            core.frame(None, true, true, None);
+        }
+        let pixels = map(&device, &core.copy_image(), 256 * 192 * 4);
+        let hot = pixels.chunks_exact(4).filter(|p| p[0] > 80).count();
+        assert!(hot > 0, "{recipe}: image Basique");
+        let _ = core.set_render_profile("balanced").unwrap();
+        assert!(!core.is_basic());
+        assert_eq!(
+            serde_json::to_value(core.get_camera_pose()).unwrap(),
+            camera
+        );
+        assert_eq!(
+            core.render.ember_capacity(),
+            flame_core::cpu::embers::capacity(37.).unwrap()
+        );
+        assert!(core.decor_light().is_some());
+        assert!(core.render.heat_haze_field().is_some());
+        assert_eq!(core.heat_haze_request().unwrap().1.as_deref(), Some("on"));
+        core.frame(None, true, true, None);
+        let mut fresh = make();
+        fresh.frame(None, true, true, None);
+        let first = image(&core);
+        let reference = image(&fresh);
+        let delta = first
+            .iter()
+            .zip(reference)
+            .map(|(a, b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        println!("{recipe} basic pixels_rouges={hot} retour_ecart_max={delta}");
+        assert_eq!(delta, 0, "{recipe}: retour Équilibré");
+        drop(fresh);
+        let _ = core.set_render_profile("fluid").unwrap();
+        let fluid = live();
+        println!("{recipe} fluid hal_octets={:?}", memory());
+        println!(
+            "{recipe} fluid textures={} buffers={} vues={} groupes={} compute={} render={} queries={}",
+            fluid[0], fluid[1], fluid[2], fluid[3], fluid[4], fluid[5], fluid[6]
+        );
+        core.dispose();
+        core.dispose();
+        assert_eq!(live(), initial, "{recipe}: ressources après double dispose");
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bascule_basique_rejoue_les_maillages() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+    core.resize(256, 192).unwrap();
+    let _ = core.set_render_profile("balanced").unwrap();
+    let frame = |core: &mut Core| {
+        core.reset();
+        core.frame(None, true, true, None);
+        fnv1a64(&image(core))
+    };
+    let default = frame(&mut core);
+    let mut floor = flame_core::scene::reference().floor;
+    floor.material.color = [0.05, 0.7, 0.1];
+    core.set_props(&[floor]).unwrap();
+    let custom = frame(&mut core);
+    assert_ne!(
+        default, custom,
+        "Le décor de recette doit échouer comme contre-témoin"
+    );
+    let _ = core.set_render_profile("basic").unwrap();
+    let _ = core.set_render_profile("balanced").unwrap();
+    assert_eq!(core.scene.as_ref().unwrap().pass.mesh_count(), 1);
+    assert_eq!(frame(&mut core), custom);
+
+    // Rebuilding the Basic recipe clears the cached props, reproducing the
+    // old return path without modifying the production switch.
+    let _ = core.set_render_profile("basic").unwrap();
+    core.reconfigure("bois", Tier::S).unwrap();
+    let _ = core.set_render_profile("balanced").unwrap();
+    let without_replay = frame(&mut core);
+    assert_eq!(without_replay, default);
+    assert_ne!(without_replay, custom);
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn basique_api_publique() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+    let _ = core.set_render_profile("basic").unwrap();
+
+    let mut audited = std::collections::BTreeSet::new();
+    macro_rules! call {
+        ($name:ident($($arg:expr),* $(,)?)) => {{
+            audited.insert(stringify!($name));
+            core.$name($($arg),*)
+        }};
+    }
+    let unavailable = "Scène volumique requise";
+    assert_eq!(call!(set_pressure_cycles(1)).unwrap_err(), unavailable);
+    assert_eq!(call!(bind_scene()).unwrap_err(), unavailable);
+    assert_eq!(call!(set_lattice_octaves(1)).unwrap_err(), unavailable);
+    assert_eq!(
+        call!(set_profile_sampling(0.5, 2)).unwrap_err(),
+        unavailable
+    );
+    assert_eq!(call!(set_decor_light_stride(2)).unwrap_err(), unavailable);
+    assert_eq!(
+        call!(reconfigure_profile_grid(Tier::S)).unwrap_err(),
+        unavailable
+    );
+    assert_eq!(call!(upload_scalars(&[])).unwrap_err(), unavailable);
+    assert_eq!(call!(volumetric_mut()).err().unwrap(), unavailable);
+    assert_eq!(
+        call!(place_paddle(
+            flame_core::bar::PaddleShape::Paddle,
+            [0.; 3],
+            0.
+        ))
+        .unwrap_err(),
+        unavailable
+    );
+    assert_eq!(call!(move_paddle([0.; 3], 0.)).unwrap_err(), unavailable);
+    assert_eq!(call!(remove_paddle()).unwrap_err(), unavailable);
+    assert!(call!(volumetric()).is_none());
+    assert_eq!(call!(export_visual_rgba(256)).err().unwrap(), unavailable);
+    call!(resolve_timestamps(0));
+    assert!(call!(timestamp_rows(&[])).is_empty());
+    assert!(call!(is_basic()));
+    let _ = call!(set_render_profile("basic")).unwrap();
+    call!(resize(64, 64)).unwrap();
+    call!(frame(None, true, true, None));
+    call!(step());
+    call!(step_with_timestamps(None));
+    call!(advance(0.02)).unwrap();
+    call!(reset());
+    assert_eq!(call!(dispatches_per_step()), 0);
+    assert_eq!(call!(recipe_id()), "bois");
+    call!(set_obstacle_mask(&[255])).unwrap();
+    call!(set_props(&[])).unwrap();
+    call!(set_tool_brushes(&[])).unwrap();
+    call!(reconfigure("bois", Tier::S)).unwrap();
+    assert!(call!(settings()).is_object());
+    call!(set_simulation_params(&serde_json::json!({}))).unwrap();
+    call!(set_render_params(&serde_json::json!({"exposure":0.2}))).unwrap();
+    call!(set_ember_rate(1.)).unwrap();
+    call!(set_decor_light(
+        flame_core::render::decor_light::DecorLightMode::Point
+    ))
+    .unwrap();
+    assert!(call!(decor_light()).is_none());
+    call!(set_heat_haze_profile("basic", None, false)).unwrap();
+    assert!(call!(heat_haze_request()).is_some());
+    assert!(call!(govern(16.)).unwrap().is_none());
+    call!(reset_quality_timing());
+    assert!(call!(enable_quality_governor("basic")).is_err());
+    call!(set_fire_light(Default::default())).unwrap();
+    call!(water_at(None)).unwrap();
+    call!(blow_at(None, [0., 0., -1.])).unwrap();
+    assert!(call!(bed_steam()).is_empty());
+    assert_eq!(call!(render_params()).exposure, 0.2);
+    let pose = call!(get_camera_pose());
+    call!(set_camera_pose(pose)).unwrap();
+    call!(set_framing_offset(0.));
+    let _ = call!(pick_world([0.; 2]));
+    drop(call!(copy_image()));
+    assert!(core.is_basic());
+    call!(dispose());
+
+    let source = include_str!("../src/sim/basic.rs")
+        .split("impl Basic {")
+        .next()
+        .unwrap();
+    let expected = source
+        .split("pub fn ")
+        .skip(1)
+        .map(|signature| signature.split('(').next().unwrap())
+        .filter(|name| !["new", "for_recipe", "with_grid", "with_native_grid"].contains(name))
+        .collect();
+    assert_eq!(audited, expected);
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bascule_basique_conserve_les_reglages() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let render = serde_json::json!({
+        "exposure": 0.2, "sootExtinction": 4., "smokeAlbedo": 0.21, "fireGlow": 1.4,
+        "heatFloor": 0.15, "blueStrength": 0.21, "kelvinBase": 1200., "kelvinPerHeat": 600.
+    });
+    let simulation = serde_json::json!({
+        "flow": {"drag":0.9,"wind":[0.3,0.,0.],"turbulence":0.7,"turbulenceScale":2.,"buoyancy":1.2,"sootWeight":0.1},
+        "combustion":{"linearCooling":0.2,"radiativeCooling":0.15,"sootYield":0.6,"sootDissipation":0.3}
+    });
+    for (name, render, simulation) in [
+        (
+            "exposure",
+            serde_json::json!({"exposure":0.2}),
+            serde_json::json!({}),
+        ),
+        ("Canvas", render, simulation),
+    ] {
+        let run = |before| {
+            let mut core = with_native_scene(&device, &queue, "bois", Tier::S);
+            core.resize(256, 192).unwrap();
+            let patch = |core: &mut Core| {
+                core.set_render_params(&render).unwrap();
+                core.set_simulation_params(&simulation).unwrap();
+            };
+            if before {
+                patch(&mut core);
+            }
+            let _ = core.set_render_profile("basic").unwrap();
+            if !before {
+                patch(&mut core);
+            }
+            for _ in 0..60 {
+                core.step();
+            }
+            core.frame(None, false, true, None);
+            map(&device, &core.copy_image(), 256 * 192 * 4)
+        };
+        let before = run(true);
+        let after = run(false);
+        println!(
+            "{name}: {:016x} / {:016x}",
+            fnv1a64(&before),
+            fnv1a64(&after)
+        );
+        assert!(before.chunks_exact(4).any(|p| p[0] > 80));
+        assert!(before == after, "{name}: la bascule a changé l’image");
+    }
+}
+
+#[test]
+#[ignore = "Metal sous verrou 47391"]
+fn bascule_basique_refuse_la_palette_active() {
+    let _lock = campaign_lock().unwrap();
+    let (device, queue) = device();
+    let mut core = with_native_scene(&device, &queue, "brasier", Tier::M);
+    core.resize(64, 64).unwrap();
+    core.place_paddle(flame_core::bar::PaddleShape::Paddle, [0., 0.3, 0.], 0.)
+        .unwrap();
+    let expected = core.set_render_profile("fluid").err().unwrap();
+    let settings = core.settings();
+    core.frame(None, false, true, None);
+    let before = image(&core);
+    assert_eq!(core.set_render_profile("basic").err().unwrap(), expected);
+    assert!(!core.is_basic());
+    assert_eq!(core.settings(), settings);
+    core.frame(None, false, true, None);
+    assert!(image(&core) == before);
+    core.move_paddle([0., 0.31, 0.], 0.).unwrap();
 }

@@ -54,7 +54,8 @@ fn native(device: &wgpu::Device, queue: &wgpu::Queue, id: &str, tier: Tier) -> C
         grid,
     )
     .unwrap();
-    core.scene = Some(CoreScene::new(device, queue, id, core.render.size()).unwrap());
+    core.volumetric_mut().unwrap().scene =
+        Some(CoreScene::new(device, queue, id, core.render.size()).unwrap());
     core.bind_scene().unwrap();
     core
 }
@@ -423,7 +424,8 @@ fn embers_and_decor_light() {
         } else {
             Core::with_grid(d, q, format, recipe, grid).unwrap()
         };
-        core.scene = Some(CoreScene::new(&device, &queue, "bois", core.render.size()).unwrap());
+        core.volumetric_mut().unwrap().scene =
+            Some(CoreScene::new(&device, &queue, "bois", core.render.size()).unwrap());
         core.bind_scene().unwrap();
         core.resize(320, 224).unwrap();
         core.reset();
@@ -491,7 +493,8 @@ fn cabin_field_rebind() {
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut core =
         Core::with_native_grid(device.clone(), queue.clone(), format, recipe, grid).unwrap();
-    core.scene = Some(CoreScene::new(&device, &queue, "cabane", core.render.size()).unwrap());
+    core.volumetric_mut().unwrap().scene =
+        Some(CoreScene::new(&device, &queue, "cabane", core.render.size()).unwrap());
     core.bind_scene().unwrap();
     core.set_decor_light(DecorLightMode::Field).unwrap();
     core.resize(320, 224).unwrap();

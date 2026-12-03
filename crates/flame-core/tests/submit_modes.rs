@@ -52,7 +52,7 @@ fn images(
     );
     core.set_props(&props).unwrap();
     core.reset();
-    core.submit_mode = mode;
+    core.volumetric_mut().unwrap().submit_mode = mode;
     let mut out = Vec::new();
     for f in 0..240 {
         if studio {

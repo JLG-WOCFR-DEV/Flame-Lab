@@ -158,7 +158,7 @@ impl NativeLook {
         Ok(Some(p))
     }
 
-    pub(super) fn split(value: Value) -> Result<(FlameRenderParams, Option<Self>), String> {
+    pub(crate) fn split(value: Value) -> Result<(FlameRenderParams, Option<Self>), String> {
         #[cfg(not(target_arch = "wasm32"))]
         let (value, native) = {
             let mut value = value;

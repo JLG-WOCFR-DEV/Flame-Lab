@@ -36,7 +36,14 @@ impl SubmitMode {
         }
     }
 }
-pub struct Core {
+#[cfg(target_arch = "wasm32")]
+pub use VolumetricCore as Core;
+#[cfg(not(target_arch = "wasm32"))]
+mod basic;
+#[cfg(not(target_arch = "wasm32"))]
+pub use basic::Core;
+
+pub struct VolumetricCore {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub scalars: Field,
@@ -48,6 +55,10 @@ pub struct Core {
     pub(crate) cabin: Option<crate::cabin::CabinGpu>,
     #[cfg(not(target_arch = "wasm32"))]
     native_embers: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) render_overrides: serde_json::Map<String, serde_json::Value>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) decor_override: Option<crate::render::decor_light::DecorLightMode>,
     output_format: wgpu::TextureFormat,
     accumulator: f64,
     pub render: crate::render::Render,
@@ -72,10 +83,12 @@ pub struct Core {
     #[cfg(not(target_arch = "wasm32"))]
     watering: Option<crate::water::Watering>,
     pub(crate) tool_brushes: Vec<Brush>,
-    pressure_cycles: u32,
+    pub(crate) pressure_cycles: u32,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) quality: Option<crate::render::profiles::AdaptiveProfile>,
     pub submit_mode: SubmitMode,
 }
-impl Core {
+impl VolumetricCore {
     pub fn new(
         device: wgpu::Device,
         queue: wgpu::Queue,
@@ -211,6 +224,10 @@ impl Core {
             cabin: None,
             #[cfg(not(target_arch = "wasm32"))]
             native_embers: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            render_overrides: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            decor_override: None,
             accumulator: 0.0,
             velocity,
             mask,
@@ -225,6 +242,8 @@ impl Core {
             watering: None,
             tool_brushes: Vec::new(),
             pressure_cycles: 1,
+            #[cfg(not(target_arch = "wasm32"))]
+            quality: None,
             owned: vec![vel_b, scal_b, scal_c, curl, noise],
             pressure,
             sim_uniform,
@@ -574,22 +593,23 @@ impl Core {
         };
         #[cfg(target_arch = "wasm32")]
         let recipe = recipe::get(id)?;
-        let grid = recipe.grid(tier);
-        let (device, queue, format) = (self.device.clone(), self.queue.clone(), self.output_format);
-        #[cfg(target_arch = "wasm32")]
-        let mut replacement =
-            Self::with_grid(device, queue, format, recipe, grid)?.with_recipe_scene()?;
-        #[cfg(not(target_arch = "wasm32"))]
-        let mut replacement = if self.native_embers {
-            Self::with_native_grid(device, queue, format, recipe, grid)?
-        } else {
-            Self::with_grid(device, queue, format, recipe, grid)?
-        }
-        .with_recipe_scene()?;
+        let mut replacement = Self::allocate_recipe(
+            self.device.clone(),
+            self.queue.clone(),
+            self.output_format,
+            recipe,
+            tier,
+            #[cfg(not(target_arch = "wasm32"))]
+            self.native_embers,
+        )?;
         // C138: the decor light mode survives a recipe change, with the new recipe's gain.
         #[cfg(not(target_arch = "wasm32"))]
         if self.decor_light().is_some() {
-            replacement.set_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
+            replacement.apply_decor_light(crate::render::decor_light::DecorLightMode::Field)?;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            replacement.decor_override = self.decor_override;
         }
         // C139: replay the haze request; strength follows the new recipe.
         #[cfg(not(target_arch = "wasm32"))]
@@ -611,7 +631,84 @@ impl Core {
         std::mem::swap(self, &mut replacement);
         Ok(())
     }
-    /// Fixed-step clock from FlameCore.ts; no governor is ported in C40.
+    fn allocate_recipe(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        recipe: Recipe,
+        tier: Tier,
+        #[cfg(not(target_arch = "wasm32"))] native_embers: bool,
+    ) -> Result<Self, String> {
+        let grid = recipe.grid(tier);
+        #[cfg(target_arch = "wasm32")]
+        let replacement =
+            Self::with_grid(device, queue, format, recipe, grid)?.with_recipe_scene()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let replacement = if native_embers {
+            Self::with_native_grid(device, queue, format, recipe, grid)?
+        } else {
+            Self::with_grid(device, queue, format, recipe, grid)?
+        }
+        .with_recipe_scene()?;
+        Ok(replacement)
+    }
+    /// Change the recipe grid without replacing the authored scene. Grid-bound
+    /// interactive effects cannot be resampled, so refuse before allocation.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn reconfigure_profile_grid(&mut self, tier: Tier) -> Result<(), String> {
+        if self.disposed || self.scene.is_none() {
+            return Err("Scène active requise".into());
+        }
+        if self.grid.tier == tier {
+            return Ok(());
+        }
+        if self.paddle.is_some()
+            || self.watering.is_some()
+            || self.external_mask.iter().any(|&v| v != 0)
+        {
+            return Err(
+                "Changement de grille indisponible avec palette, eau ou masque actif".into(),
+            );
+        }
+        let recipe = self.recipe.clone();
+        let grid = recipe.grid(tier);
+        let create = if self.native_embers {
+            Self::with_native_grid
+        } else {
+            Self::with_grid
+        };
+        let mut next = create(
+            self.device.clone(),
+            self.queue.clone(),
+            self.output_format,
+            recipe,
+            grid,
+        )?;
+        let [w, h] = self.render.size();
+        next.resize(w, h)?;
+        next.set_camera_pose(self.get_camera_pose())?;
+        next.set_framing_offset(self.render.camera().framing_offset);
+        next.set_tool_brushes(&self.tool_brushes)?;
+        next.set_ember_rate(self.render.ember_rate())?;
+        next.submit_mode = self.submit_mode;
+        next.render_overrides = self.render_overrides.clone();
+        next.decor_override = self.decor_override;
+        next.reset();
+
+        // Scene colour, depth, meshes and explicit light stay owned by the
+        // live scene. Its decor field binds the old grid and must be rebuilt.
+        next.scene = self.scene.take();
+        if let Err(error) = next.bind_scene() {
+            self.scene = next.scene.take();
+            self.bind_scene()?;
+            return Err(error);
+        }
+        next.scene.as_mut().unwrap().pass.decor = None;
+        std::mem::swap(self, &mut next);
+        Ok(())
+    }
+
+    /// Fixed-step clock from FlameCore.ts.
     pub fn advance(&mut self, seconds: f64) -> Result<u32, String> {
         if self.disposed || !seconds.is_finite() || seconds < 0.0 {
             return Err("Horloge invalide".into());
@@ -622,7 +719,14 @@ impl Core {
         }
         self.accumulator += seconds.min(0.1);
         let mut steps = 0;
-        while self.accumulator >= SIMULATION_DT && steps < MAX_SUBSTEPS {
+        #[cfg(not(target_arch = "wasm32"))]
+        let max_substeps = self
+            .quality
+            .as_ref()
+            .map_or(MAX_SUBSTEPS, |q| q.governor.settings.max_substeps);
+        #[cfg(target_arch = "wasm32")]
+        let max_substeps = MAX_SUBSTEPS;
+        while self.accumulator >= SIMULATION_DT && steps < max_substeps {
             self.step();
             self.accumulator -= SIMULATION_DT;
             steps += 1;
@@ -965,22 +1069,7 @@ impl Core {
         if self.disposed {
             return Err("Core détruit".into());
         }
-        let mut next = self.recipe.clone();
-        let object = patch.as_object().ok_or("Surcharges invalides")?;
-        for (section, values) in object {
-            let target = match section.as_str() {
-                "combustion" => &mut next.combustion,
-                "flow" => &mut next.flow,
-                _ => return Err("Section inconnue".into()),
-            };
-            for (key, value) in values.as_object().ok_or("Surcharge objet requise")? {
-                if target.get(key).is_none() {
-                    return Err(format!("Paramètre inconnu: {key}"));
-                }
-                target[key] = value.clone();
-            }
-        }
-        next.validate()?;
+        let next = Self::patched_simulation(&self.recipe, patch)?;
         let u = recipe::uniforms(&next, &self.grid);
         self.queue
             .write_buffer(&self.sim_uniform, 16, bytemuck::cast_slice(&u[4..28]));
@@ -996,6 +1085,25 @@ impl Core {
         }
         self.recipe = next;
         Ok(())
+    }
+    fn patched_simulation(recipe: &Recipe, patch: &serde_json::Value) -> Result<Recipe, String> {
+        let mut next = recipe.clone();
+        let object = patch.as_object().ok_or("Surcharges invalides")?;
+        for (section, values) in object {
+            let target = match section.as_str() {
+                "combustion" => &mut next.combustion,
+                "flow" => &mut next.flow,
+                _ => return Err("Section inconnue".into()),
+            };
+            for (key, value) in values.as_object().ok_or("Surcharge objet requise")? {
+                if target.get(key).is_none() {
+                    return Err(format!("Paramètre inconnu: {key}"));
+                }
+                target[key] = value.clone();
+            }
+        }
+        next.validate()?;
+        Ok(next)
     }
     pub fn bind_scene(&mut self) -> Result<(), String> {
         #[cfg(not(target_arch = "wasm32"))]
@@ -1038,6 +1146,13 @@ impl Core {
     }
     /// Web keeps this estimate in TS; native frames use C42's tested CPU mirror.
     pub fn set_fire_light(&mut self, light: crate::scene::cpu::FireLight) -> Result<(), String> {
+        Self::validate_fire_light(&light)?;
+        if let Some(scene) = &mut self.scene {
+            scene.external_light = Some(light);
+        }
+        Ok(())
+    }
+    fn validate_fire_light(light: &crate::scene::cpu::FireLight) -> Result<(), String> {
         if light
             .position
             .iter()
@@ -1047,13 +1162,14 @@ impl Core {
         {
             return Err("Lumière invalide".into());
         }
-        if let Some(scene) = &mut self.scene {
-            scene.external_light = Some(light);
-        }
         Ok(())
     }
     pub fn reset(&mut self) {
         assert!(!self.disposed);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(quality) = &mut self.quality {
+            quality.governor.rearm_retries();
+        }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(cabin) = &self.cabin {
@@ -1266,7 +1382,7 @@ impl Core {
         // Its last wgpu handle releases it; do not invalidate a successor here.
     }
 }
-impl Drop for Core {
+impl Drop for VolumetricCore {
     fn drop(&mut self) {
         self.dispose();
     }

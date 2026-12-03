@@ -59,7 +59,7 @@ fn restored_field_reads_back_and_holds() {
     let mut restored = core(&device, &queue);
     restored.reset();
     restored.upload_scalars(&field).unwrap();
-    restored.step_count = source.step_count;
+    restored.volumetric_mut().unwrap().step_count = source.step_count;
     assert_eq!(
         read(&restored, &restored.scalars, 8),
         field,

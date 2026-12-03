@@ -368,6 +368,9 @@ impl Render {
         }
         Ok(())
     }
+    pub(crate) fn ember_rate(&self) -> f64 {
+        self.embers.as_ref().map_or(0., |e| e.rate)
+    }
     pub fn ember_capacity(&self) -> u32 {
         self.embers.as_ref().map_or(0, |e| e.capacity)
     }
@@ -429,7 +432,7 @@ const EXPORT_FRAGMENT: &str = r#"
 }
 "#;
 
-impl crate::sim::Core {
+impl crate::sim::VolumetricCore {
     /// Explicit frozen-time export of one visual frame (straight sRGB RGBA8).
     /// The volume sees the whole box; only the particles test the opaque scene.
     /// Resizing restores the ordinary viewport and invalidates temporal history.

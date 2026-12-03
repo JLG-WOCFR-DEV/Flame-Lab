@@ -1,5 +1,5 @@
 //! C141b5 diagnostics. Copies and synchronizations are confined to ignored Metal tests.
-use super::{Core, read};
+use super::{VolumetricCore as Core, read};
 use std::path::Path;
 
 pub(super) fn perturb(core: &mut Core) {

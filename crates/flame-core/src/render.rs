@@ -1,5 +1,7 @@
 //! Complete linear-HDR volume renderer. Owns all render resources and history.
 //! Scene inputs are borrowed GPU views, never CPU readbacks (C42 contract).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod approx;
 pub mod camera;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod decor_light;
@@ -9,7 +11,7 @@ pub mod embers;
 #[cfg(not(target_arch = "wasm32"))]
 mod heat_haze;
 mod params;
-mod post;
+pub(crate) mod post;
 use crate::{
     context::*,
     field::{Field, SimFields},
@@ -64,6 +66,27 @@ impl PostEffect {
         }
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DetailNoise {
+    Disabled,
+    Volume,
+    OneLatticeOctave,
+    TwoLatticeOctaves,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DetailNoise {
+    fn shader_option(self) -> f32 {
+        match self {
+            Self::Disabled => -1.,
+            Self::Volume => 0.,
+            Self::OneLatticeOctave => 1.,
+            Self::TwoLatticeOctaves => 2.,
+        }
+    }
+}
+
 pub struct Render {
     #[cfg(not(target_arch = "wasm32"))]
     embers: Option<embers::Embers>,
@@ -78,12 +101,18 @@ pub struct Render {
     /// Last native haze request (profile, mode, reduced motion), replayed on reconfigure.
     #[cfg(not(target_arch = "wasm32"))]
     haze_request: Option<(String, Option<String>, bool)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    bloom_scale: f64,
+    #[cfg(not(target_arch = "wasm32"))]
+    light_stride: u32,
     lighting: Vec<Compute>,
     ray: Draw,
     composite: Vec<Draw>,
     uniform: wgpu::Buffer,
     extra: wgpu::Buffer,
     values: Vec<f32>,
+    #[cfg(not(target_arch = "wasm32"))]
+    detail_noise: DetailNoise,
     ray_views: Vec<wgpu::TextureView>,
     repeat: wgpu::Sampler,
     linear: wgpu::Sampler,
@@ -173,6 +202,7 @@ impl Render {
             wgpu::TextureDimension::D3,
             true,
         );
+        #[cfg(target_arch = "wasm32")]
         let module = module(
             device,
             "render",
@@ -181,6 +211,26 @@ impl Render {
                 &format!("const LIGHT_STEPS:u32={}u;", params.light_steps()),
             ),
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let module = {
+            let source = crate::pipeline::shader_sources(grid)[2].replace(
+                "const LIGHT_STEPS:u32=16u;",
+                &format!("const LIGHT_STEPS:u32={}u;", params.light_steps()),
+            );
+            let source = if native_look.is_some() {
+                let volume = "textureSampleLevel(noise,repeat_s,position*u.r3.x+vec3f(0,-u.clock.x*u.r3.y*u.r3.x,0),0).xyz-0.5";
+                assert!(
+                    source.contains(volume),
+                    "frozen raymarch noise expression changed"
+                );
+                let mut shader = source.replace(volume, "detail_noise(position)");
+                shader.push_str(include_str!("../shaders/detail_lattice.wgsl"));
+                shader
+            } else {
+                source
+            };
+            module(device, "render", source)
+        };
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
@@ -266,6 +316,7 @@ impl Render {
             });
         }
         queue.submit([encoder.finish()]);
+        #[cfg(target_arch = "wasm32")]
         let ray = draw(
             device,
             &module,
@@ -285,6 +336,7 @@ impl Render {
                 (16, wgpu::BindingResource::TextureView(&scene_depth)),
             ],
         );
+        #[cfg(target_arch = "wasm32")]
         let ray_views = [
             &fields.scalars,
             &fields.mask,
@@ -295,8 +347,64 @@ impl Render {
         ]
         .map(|f| f.view.clone())
         .to_vec();
+        #[cfg(not(target_arch = "wasm32"))]
+        let (ray, ray_views) = {
+            let ray_views = [
+                &fields.scalars,
+                &fields.mask,
+                &fields.noise,
+                &light,
+                &occupancy,
+                &lut,
+            ]
+            .map(|f| f.view.clone())
+            .to_vec();
+            let ray_views = {
+                let mut views = ray_views;
+                if native_look.is_some() {
+                    for (bytes, period) in crate::cpu::detail_lattice::bands().iter().zip([8, 16]) {
+                        let field = Field::new(
+                            device,
+                            "detail lattice",
+                            [period; 3],
+                            wgpu::TextureFormat::Rgba8Unorm,
+                            wgpu::TextureDimension::D3,
+                            false,
+                        );
+                        field.upload(queue, bytes, 4);
+                        views.push(field.view);
+                    }
+                }
+                views
+            };
+            let mut entries = vec![
+                (0, buf(&uniform)),
+                (1, sampler(linear)),
+                (2, sampler(repeat)),
+                (13, buf(&extra)),
+                (16, wgpu::BindingResource::TextureView(&scene_depth)),
+            ];
+            for (binding, view) in [3, 4, 5, 6, 7, 8, 17, 18].into_iter().zip(&ray_views) {
+                entries.push((binding, wgpu::BindingResource::TextureView(view)));
+            }
+            let ray = draw(
+                device,
+                &module,
+                "raymarch",
+                wgpu::TextureFormat::Rgba16Float,
+                &entries,
+            );
+            (ray, ray_views)
+        };
         let scene_color = fallback_color.view.clone();
-        let post = Post::new(device, size, params.render_scale, linear);
+        let post = Post::new(
+            device,
+            size,
+            params.render_scale,
+            #[cfg(not(target_arch = "wasm32"))]
+            0.5,
+            linear,
+        );
         let output = target(device, "output", size, format);
         let mut render = Self {
             #[cfg(not(target_arch = "wasm32"))]
@@ -311,12 +419,18 @@ impl Render {
             heat_haze: None,
             #[cfg(not(target_arch = "wasm32"))]
             haze_request: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            bloom_scale: 0.5,
+            #[cfg(not(target_arch = "wasm32"))]
+            light_stride: 1,
             lighting,
             ray,
             composite: vec![],
             uniform,
             extra,
             values,
+            #[cfg(not(target_arch = "wasm32"))]
+            detail_noise: DetailNoise::Volume,
             ray_views,
             repeat: repeat.clone(),
             linear: linear.clone(),
@@ -409,8 +523,13 @@ impl Render {
             (13, buf(&self.extra)),
             (16, wgpu::BindingResource::TextureView(&self.scene_depth)),
         ];
+        #[cfg(target_arch = "wasm32")]
         for (i, view) in self.ray_views.iter().enumerate() {
             entries.push((3 + i as u32, wgpu::BindingResource::TextureView(view)));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        for (binding, view) in [3, 4, 5, 6, 7, 8, 17, 18].into_iter().zip(&self.ray_views) {
+            entries.push((binding, wgpu::BindingResource::TextureView(view)));
         }
         self.ray.group = group(
             device,
@@ -575,7 +694,14 @@ impl Render {
     }
     fn resize_targets(&mut self, device: &wgpu::Device) {
         self.post.dispose();
-        self.post = Post::new(device, self.size, self.params.render_scale, &self.linear);
+        self.post = Post::new(
+            device,
+            self.size,
+            self.params.render_scale,
+            #[cfg(not(target_arch = "wasm32"))]
+            self.bloom_scale,
+            &self.linear,
+        );
         #[cfg(not(target_arch = "wasm32"))]
         self.resize_haze(device);
         self.bind_composite(device);
@@ -666,7 +792,17 @@ impl Render {
             0,
             bytemuck::cast_slice(&[
                 0f32,
+                #[cfg(target_arch = "wasm32")]
                 if p.skip() { 1. } else { 0. },
+                #[cfg(not(target_arch = "wasm32"))]
+                if p.skip()
+                    && (self.detail_noise != DetailNoise::TwoLatticeOctaves
+                        || p.detail_amplitude.abs() * 1.38 <= 7.)
+                {
+                    1.
+                } else {
+                    0.
+                },
                 self.camera.framing_offset as f32,
                 if self.format.is_srgb() { 0. } else { 1. },
                 p.bloom_strength as f32,
@@ -675,6 +811,9 @@ impl Render {
                 0.,
                 self.camera.near as f32,
                 self.camera.far as f32,
+                #[cfg(not(target_arch = "wasm32"))]
+                self.detail_noise.shader_option(),
+                #[cfg(target_arch = "wasm32")]
                 0.,
                 0.,
                 look.fire_glow as f32,
@@ -730,7 +869,15 @@ impl Render {
         }
         let current = self.sync(queue, frame.time, frame.index, frame.reduced_motion);
         self.resolved_index = current;
-        self.encode_lighting(encoder, trace, 0..3);
+        #[cfg(target_arch = "wasm32")]
+        let end = 3;
+        #[cfg(not(target_arch = "wasm32"))]
+        let end = if frame.index.is_multiple_of(self.light_stride) {
+            3
+        } else {
+            2
+        };
+        self.encode_lighting(encoder, trace, 0..end);
         self.encode_raymarch(encoder, trace);
         self.encode_temporal(encoder, current, trace);
         #[cfg(not(target_arch = "wasm32"))]
@@ -938,29 +1085,7 @@ impl Render {
     }
     pub fn copy_image(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Buffer {
         assert!(!self.disposed);
-        let size = self.output.texture.size();
-        let row = (size.width * 4).div_ceil(256) * 256;
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("explicit image readback"),
-            size: u64::from(row * size.height),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            self.output.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(size.height),
-                },
-            },
-            size,
-        );
-        queue.submit([encoder.finish()]);
-        buffer
+        copy_output(&self.output, device, queue)
     }
     pub fn dispose(&mut self) {
         if self.disposed {
@@ -981,6 +1106,10 @@ impl Render {
             &self.fallback_color,
         ] {
             f.texture.destroy();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        for view in self.ray_views.iter().skip(6) {
+            view.texture().destroy();
         }
         self.fallback_depth.destroy();
         self.uniform.destroy();
@@ -1039,10 +1168,45 @@ fn draw_pass_in(
     }
 }
 
+pub(crate) fn copy_output(
+    output: &crate::field::Field,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> wgpu::Buffer {
+    let size = output.texture.size();
+    let row = (size.width * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("explicit image readback"),
+        size: u64::from(row * size.height),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        output.texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: Some(size.height),
+            },
+        },
+        size,
+    );
+    queue.submit([encoder.finish()]);
+    buffer
+}
 /// Rust façade delegates live here so sim.rs retains only render lifecycle calls.
-impl crate::sim::Core {
+impl crate::sim::VolumetricCore {
     pub fn set_render_params(&mut self, patch: &serde_json::Value) -> Result<(), String> {
-        self.render.set_render_params(&self.device, patch)
+        self.render.set_render_params(&self.device, patch)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.render.native_look().is_some() {
+            self.render_overrides
+                .extend(patch.as_object().expect("validated patch").clone());
+        }
+        Ok(())
     }
     pub fn render_params(&self) -> &FlameRenderParams {
         self.render.params()
@@ -1068,3 +1232,9 @@ impl crate::sim::Core {
         Ok(())
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod profiles;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod detail_metal;

@@ -18,11 +18,9 @@ const LUMA=vec3f(0.2126,0.7152,0.0722);
 fn coord(index:u32,d:vec3u)->vec3u {return vec3u(index%d.x,index/d.x%d.y,index/(d.x*d.y));}
 fn count(d:vec3u)->u32 {return d.x*d.y*d.z;}
 
-@compute @workgroup_size(64)
-fn blocks(@builtin(global_invocation_id) id:vec3u) {
-    let dims=textureDimensions(output_a);
-    if id.x>=count(dims) {return;}
-    let c=coord(id.x,dims);
+// C138 and C151 share the same LUT, escape probability and partial edge blocks.
+struct FireBlock { rgb:vec3f, coverage:f32, optical_depth:f32 }
+fn fire_block(c:vec3u)->FireBlock {
     let s=domain.block;
     let fine=textureDimensions(scalars);
     var total=0.0; var weighted=0.0; var sigma=0.0; var cover=0.0; var n=0.0;
@@ -46,7 +44,16 @@ fn blocks(@builtin(global_invocation_id) id:vec3u) {
         let escape=select(1.0-tau*0.5,(1.0-exp(-tau))/max(tau,1e-3),tau>1e-3);
         rgb=min(vec3f(60000),textureSampleLevel(lut,linear_s,vec2f(weighted/total,0.5),0).rgb*(total/n*escape));
     }
-    textureStore(output_a,c,vec4f(rgb,cover/n));
+    return FireBlock(rgb,cover/n,sigma/n*domain.origin_cell.w);
+}
+
+@compute @workgroup_size(64)
+fn blocks(@builtin(global_invocation_id) id:vec3u) {
+    let dims=textureDimensions(output_a);
+    if id.x>=count(dims) {return;}
+    let c=coord(id.x,dims);
+    let fire=fire_block(c);
+    textureStore(output_a,c,vec4f(fire.rgb,fire.coverage));
 }
 
 @compute @workgroup_size(64)

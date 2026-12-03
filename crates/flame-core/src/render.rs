@@ -106,7 +106,7 @@ pub struct Render {
     #[cfg(not(target_arch = "wasm32"))]
     light_stride: u32,
     lighting: Vec<Compute>,
-    ray: Draw,
+    ray: VolumeRay,
     composite: Vec<Draw>,
     uniform: wgpu::Buffer,
     extra: wgpu::Buffer,
@@ -214,7 +214,7 @@ impl Render {
             ),
         );
         #[cfg(not(target_arch = "wasm32"))]
-        let module = {
+        let (module, ray_source) = {
             let source = crate::pipeline::shader_sources(grid)[2].replace(
                 "const LIGHT_STEPS:u32=16u;",
                 &format!("const LIGHT_STEPS:u32={}u;", params.light_steps()),
@@ -238,7 +238,7 @@ impl Render {
             } else {
                 source
             };
-            module(device, "render", source)
+            irradiance::ray_module(device, source, native_look.is_some())
         };
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -403,7 +403,7 @@ impl Render {
                 wgpu::TextureFormat::Rgba16Float,
                 &entries,
             );
-            (ray, ray_views)
+            (VolumeRay::new(ray, ray_source), ray_views)
         };
         let scene_color = fallback_color.view.clone();
         let post = Post::new(
@@ -539,8 +539,8 @@ impl Render {
             entries.push((3 + i as u32, wgpu::BindingResource::TextureView(view)));
         }
         #[cfg(not(target_arch = "wasm32"))]
-        for (binding, view) in [3, 4, 5, 6, 7, 8, 17, 18].into_iter().zip(&self.ray_views) {
-            entries.push((binding, wgpu::BindingResource::TextureView(view)));
+        {
+            self.ray.bind_views(device, &self.ray_views, &mut entries);
         }
         self.ray.group = group(
             device,
@@ -839,14 +839,14 @@ impl Render {
                 self.camera.far as f32,
                 detail_noise,
                 multi_scatter,
-                look.fire_glow as f32,
+                self.ray.glow_gains(look.fire_glow as f32)[0],
                 look.fire_glow_radius as f32,
                 (look.edge_fade * look.edge_fade_cells) as f32,
                 look.sharpen as f32,
                 self.glow_tint[0],
                 self.glow_tint[1],
                 self.glow_tint[2],
-                0.,
+                self.ray.glow_gains(look.fire_glow as f32)[1],
             ]),
         );
         #[cfg(target_arch = "wasm32")]
@@ -928,7 +928,7 @@ impl Render {
         #[cfg(target_arch = "wasm32")]
         let end = 3;
         #[cfg(not(target_arch = "wasm32"))]
-        let end = if frame.index.is_multiple_of(self.light_stride) {
+        let end = if self.ray.refresh_light(frame.index, self.light_stride) {
             3
         } else {
             2
@@ -1016,8 +1016,8 @@ impl Render {
         trace: Option<(&Timestamps, u32)>,
     ) {
         let stamp = trace.map(|(t, f)| (t, f * QUERIES_PER_FRAME + 8));
-        // C51: pixels outside the box's screen rectangle keep the cleared zero
-        // they returned before; only the fragment count changes.
+        let ray = self.prepare_ray(encoder);
+        // Pixels outside the projected box keep the cleared zero.
         let d = self.post.volume.texture.size();
         let scissor = self.camera.box_scissor(
             self.grid.origin(),
@@ -1026,7 +1026,7 @@ impl Render {
         );
         draw_pass_in(
             encoder,
-            Some(&self.ray),
+            Some(ray),
             &self.post.volume.view,
             "raymarch",
             stamp,
@@ -1169,7 +1169,7 @@ impl Render {
         }
         self.disposed = true;
         #[cfg(not(target_arch = "wasm32"))]
-        self.embers.take();
+        self.drop_fire_effects();
         #[cfg(not(target_arch = "wasm32"))]
         self.heat_haze.take();
         self.post.dispose();
@@ -1314,3 +1314,24 @@ pub mod profiles;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod detail_metal;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod irradiance;
+#[cfg(not(target_arch = "wasm32"))]
+use irradiance::VolumeRay;
+#[cfg(target_arch = "wasm32")]
+type VolumeRay = Draw;
+
+#[cfg(target_arch = "wasm32")]
+impl Render {
+    fn prepare_ray(&self, _: &mut wgpu::CommandEncoder) -> &Draw {
+        &self.ray
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Draw {
+    fn glow_gains(&self, gain: f32) -> [f32; 2] {
+        [gain, 0.]
+    }
+}

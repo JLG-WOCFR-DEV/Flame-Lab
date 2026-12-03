@@ -670,7 +670,7 @@ impl VolumetricCore {
             {
                 replacement.apply_decor_light(DecorLightMode::Field)?;
             }
-            replacement.decor_override = self.decor_override;
+            self.restore_render_options(&mut replacement);
         }
         // C139: replay the haze request; strength follows the new recipe.
         #[cfg(not(target_arch = "wasm32"))]
@@ -753,7 +753,7 @@ impl VolumetricCore {
         next.set_ember_rate(self.render.ember_rate())?;
         next.submit_mode = self.submit_mode;
         next.render_overrides = self.render_overrides.clone();
-        next.decor_override = self.decor_override;
+        self.restore_render_options(&mut next);
         next.reset();
 
         // Scene colour, depth, meshes and explicit light stay owned by the

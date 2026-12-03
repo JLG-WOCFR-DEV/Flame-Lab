@@ -188,7 +188,7 @@ impl Core {
             haze: volume.heat_haze_request(),
             decor: volume.decor_override,
             ember_rate: volume.render.ember_rate(),
-            native_embers: volume.native_embers,
+            native_embers: volume.native.is_some(),
             tools: vec![],
             approx_tools: vec![],
             can: Can::default(),

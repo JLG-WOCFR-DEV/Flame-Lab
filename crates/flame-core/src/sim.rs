@@ -1555,6 +1555,9 @@ impl VolumetricCore {
         usize::from(self.paddle.is_some()) + self.species().map_or(0, |s| s.passes.len())
     }
     fn prepare_native_transport(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(species) = self.species() {
+            species.write_step(&self.queue, self.step_count);
+        }
         if let Some(cabin) = &self.cabin {
             cabin.step(encoder, &self.mask, self.step_count);
         }

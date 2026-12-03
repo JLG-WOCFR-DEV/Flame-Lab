@@ -1,6 +1,6 @@
 // Fixed-role scalar scratch is free until the ordinary scalar transport starts.
 struct SourceColors {
-    weights:array<vec4f,8>, start:array<vec4f,2>, effect:array<vec4f,2>
+    weights:array<vec4f,8>, start:array<vec4u,2>, effect:array<vec4f,2>, step:vec4u
 }
 @group(0) @binding(15) var<uniform> colors:SourceColors;
 
@@ -12,8 +12,9 @@ fn sphere_mark(p:vec3f,center:vec3f,r:f32,h:f32)->f32 {
 fn palette_weight(slot:u32,p:vec3f)->f32 {
     let effect=colors.effect[slot/4u][slot%4u];
     if effect<0.5 {return brush_weight(slot,p);}
-    let age=max(0.0,u.clock.x-colors.start[slot/4u][slot%4u]);
-    if age>=0.5 {return 0.0;}
+    let age_steps=colors.step.x-colors.start[slot/4u][slot%4u];
+    if age_steps>=30u {return 0.0;}
+    let age=f32(age_steps)*u.clock.y;
     let a=u.brushes[5u*slot+1u];
     let b=u.brushes[5u*slot+2u];
     let shape=u.brushes[5u*slot].y;
@@ -27,7 +28,7 @@ fn palette_weight(slot:u32,p:vec3f)->f32 {
         return (1.0-smoothstep(0.65,1.0,phase))*sphere_mark(p,ball,r*(0.55+1.35*phase),h);
     }
     var w=0.0;
-    if age<8.0/60.0 {w=brush_weight(slot,p);}
+    if age_steps<8u {w=brush_weight(slot,p);}
     let directions=array<vec3f,4>(vec3f(-1,1.8,0.2),vec3f(0.9,1.5,-0.4),
                                    vec3f(0.35,2.4,0.7),vec3f(-0.45,2.0,-0.8));
     let phase=2.0*age;

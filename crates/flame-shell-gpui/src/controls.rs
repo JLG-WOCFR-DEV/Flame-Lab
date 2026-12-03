@@ -467,6 +467,12 @@ impl Shell {
             }
         })
         .detach();
+        cx.on_blur(&self.focus, window, |this, _, cx| {
+            this.release_scene(true);
+            this.settle_camera();
+            cx.notify();
+        })
+        .detach();
         cx.on_blur(
             self.settings_view.focus("wind-dial"),
             window,
@@ -1106,7 +1112,7 @@ mod gpui_tests {
 
     fn shell(cx: &mut TestAppContext, width: f32, height: f32) -> WindowHandle<Shell> {
         let window = cx.open_window(size(px(width), px(height)), |window, cx| {
-            let focus = cx.focus_handle();
+            let focus = cx.focus_handle().tab_index(-1).tab_stop(true);
             focus.focus(window, cx);
             let shell = Shell {
                 focus,
@@ -1116,6 +1122,8 @@ mod gpui_tests {
                 message: None,
                 viewport: None,
                 paddle_drag: None,
+                scene_aim: [0.; 2],
+                keyboard_trigger: false,
                 studio: crate::session::Studio::new(OpenScene::initial(Tier::M).document),
                 settings_view: SettingsView::new(cx),
                 test_commands: Some(vec![]),
@@ -1549,6 +1557,86 @@ mod gpui_tests {
         window
             .update(&mut context, |shell, _, _| {
                 assert!((shell.studio.wind().value(Parameter::Elevation) - 1.).abs() < 1e-8);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn scene_owns_tool_keys_and_uses_p_for_pause(cx: &mut TestAppContext) {
+        use gpui::{AppContext, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
+        let window = shell(cx, 360., 330.);
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        let dispatch = |cx: &mut TestAppContext, key: &'static str, down: bool| {
+            cx.update_window(window.into(), |_, window, cx| {
+                let keystroke = Keystroke::parse(key).unwrap();
+                let event = if down {
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke,
+                        is_held: false,
+                        prefer_character_input: false,
+                    })
+                } else {
+                    PlatformInput::KeyUp(KeyUpEvent { keystroke })
+                };
+                window.dispatch_event(event, cx)
+            })
+            .unwrap()
+            .default_prevented
+        };
+        assert!(
+            !dispatch(cx, "space", true),
+            "Espace sans outil ne met pas en pause"
+        );
+        assert!(dispatch(cx, "p", true), "P commande la pause");
+        cx.simulate_keystrokes(window.into(), "2");
+        assert!(dispatch(cx, "right", true), "la flèche vise dans la scène");
+        assert!(dispatch(cx, "space", true), "Espace commande le tir");
+        assert!(dispatch(cx, "up", true), "la flèche vise pendant le tir");
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.scene_aim, [0.05, 0.05]);
+                assert!(shell.keyboard_trigger);
+            })
+            .unwrap();
+        assert!(
+            dispatch(cx, "space", false),
+            "le relâchement termine le tir"
+        );
+        window
+            .update(cx, |shell, _, _| assert!(!shell.keyboard_trigger))
+            .unwrap();
+        dispatch(cx, "space", true);
+        window
+            .update(cx, |shell, window, cx| {
+                shell
+                    .settings_view
+                    .focus("tool-radius-150")
+                    .focus(window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(window.into(), "space");
+        window
+            .update(cx, |shell, _, _| {
+                assert!(!shell.keyboard_trigger, "le focus du réglage libère le tir");
+                assert_eq!(shell.studio.document().value()["toolRadii"]["lance"], 1.5);
+            })
+            .unwrap();
+        window
+            .update(cx, |shell, window, cx| {
+                shell
+                    .settings_view
+                    .focus("toggle-settings")
+                    .focus(window, cx);
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "shift-tab");
+        window
+            .update(cx, |shell, window, _| {
+                assert!(shell.focus.is_focused(window))
             })
             .unwrap();
     }

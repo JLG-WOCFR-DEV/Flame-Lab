@@ -52,6 +52,10 @@ struct Shell {
     #[cfg(target_os = "macos")]
     paddle_drag: Option<PaddleDrag>,
     #[cfg(target_os = "macos")]
+    scene_aim: [f64; 2],
+    #[cfg(target_os = "macos")]
+    keyboard_trigger: bool,
+    #[cfg(target_os = "macos")]
     studio: Studio,
     #[cfg(target_os = "macos")]
     settings_view: SettingsView,
@@ -70,7 +74,7 @@ impl Shell {
         mut bench: bench::Bench,
         scene: OpenScene,
     ) -> Self {
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_index(-1).tab_stop(true);
         bench.mark("window_open");
         let mut shell = Self {
             focus,
@@ -80,6 +84,8 @@ impl Shell {
             message: None,
             viewport: None,
             paddle_drag: None,
+            scene_aim: [0.; 2],
+            keyboard_trigger: false,
             studio: Studio::new(scene.document.clone()),
             settings_view: SettingsView::new(cx),
             #[cfg(test)]
@@ -205,6 +211,7 @@ impl Shell {
         };
         self.release_scene(true);
         self.studio.admit(scene.document, scene.path);
+        self.scene_aim = [0.; 2];
         self.pending_camera = None;
         self.camera_settle = None;
         self.last_pointer = None;
@@ -350,6 +357,7 @@ impl Shell {
             Edit::Tool(_) | Edit::Metal(_) | Edit::Select(_) | Edit::Profile(_) | Edit::Grid(_)
         ) {
             self.release_scene(true);
+            self.scene_aim = [0.; 2];
         }
         let switching =
             matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
@@ -485,6 +493,7 @@ impl Shell {
         if !modifiers.modified() && !modifiers.shift {
             if key == "escape"
                 && (self.last_pointer.is_some()
+                    || self.keyboard_trigger
                     || self.settings_view.drag.is_some()
                     || self.settings_view.wind_drag.is_some())
             {
@@ -520,6 +529,26 @@ impl Shell {
                 return;
             }
         }
+        #[cfg(target_os = "macos")]
+        if !modifiers.control
+            && !modifiers.alt
+            && !modifiers.platform
+            && !self.settings_view.recipes_open
+        {
+            let shortcuts = self.studio.document().value()["shortcutsEnabled"] != false;
+            let scene_focused = self.focus.is_focused(window) || window.focused(cx).is_none();
+            if scene_focused
+                && (self.scene_key(event) || (key == "p" && shortcuts && !modifiers.shift))
+            {
+                if key == "p" && !event.is_held {
+                    self.toggle_pause();
+                }
+                self.input(cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+        }
         match key {
             #[cfg(target_os = "macos")]
             "o" if modifiers.platform => self.open(window, cx),
@@ -548,6 +577,7 @@ impl Shell {
                     return;
                 }
                 match key {
+                    #[cfg(not(target_os = "macos"))]
                     "space" => self.toggle_pause(),
                     "r" => self.reset(),
                     "h" => self.home(),
@@ -651,7 +681,6 @@ impl Render for Shell {
         #[allow(unused_mut)]
         let mut root = div()
             .id("shell")
-            .track_focus(&self.focus)
             .relative()
             .size_full()
             .font_family(UI_FONT)
@@ -661,8 +690,24 @@ impl Render for Shell {
             .child(
                 div()
                     .id("viewport-input")
+                    .track_focus(&self.focus)
+                    .role(Role::Group)
+                    .aria_label("Scène interactive")
                     .absolute()
                     .size_full()
+                    .when_some(
+                        {
+                            #[cfg(target_os = "macos")]
+                            {
+                                self.scene_reticle(window)
+                            }
+                            #[cfg(not(target_os = "macos"))]
+                            {
+                                None::<Div>
+                            }
+                        },
+                        |view, reticle| view.child(reticle),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -688,6 +733,13 @@ impl Render for Shell {
             );
         #[cfg(target_os = "macos")]
         {
+            root = root.on_key_up(cx.listener(|this, event: &KeyUpEvent, window, cx| {
+                if this.release_scene_key(&event.keystroke.key) {
+                    this.input(cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            }));
             let drag = cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.move_settings_drag(event, cx);
                 this.move_scene(event, window, cx);

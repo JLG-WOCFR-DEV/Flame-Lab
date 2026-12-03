@@ -181,6 +181,22 @@ impl Piece {
         }
     }
 
+    fn nudged(mut self, key: &str, height: f64) -> Option<Self> {
+        let step = height * 0.025;
+        match key {
+            "left" => self.target[0] -= step,
+            "right" => self.target[0] += step,
+            "up" => self.target[1] += step,
+            "down" => self.target[1] -= step,
+            "pageup" => self.target[2] -= step,
+            "pagedown" => self.target[2] += step,
+            "q" => self.angle += 5_f64.to_radians(),
+            "e" => self.angle -= 5_f64.to_radians(),
+            _ => return None,
+        }
+        Some(self)
+    }
+
     pub fn settings(self) -> Value {
         json!({"shape": self.metal.id(), "target": self.target, "angle": self.angle})
     }
@@ -654,6 +670,109 @@ impl Shell {
         )
     }
 
+    pub(crate) fn scene_reticle(&self, window: &Window) -> Option<Div> {
+        let document = self.studio.document();
+        if !self.focus.is_focused(window) || Tool::selected(document) == Tool::Orbit {
+            return None;
+        }
+        let [x, y] = self.scene_aim;
+        let size = window.viewport_size();
+        Some(
+            div()
+                .absolute()
+                .left(size.width * ((1. + x) * 0.5) as f32 - px(4.))
+                .top(size.height * ((1. - y) * 0.5) as f32 - px(4.))
+                .size(px(8.))
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(0xf0eeeb))
+                .bg(rgb(0x302724)),
+        )
+    }
+
+    fn press_tool(&mut self, ndc: [f64; 2]) {
+        if let Some(viewport) = &mut self.viewport {
+            let document = self.studio.document();
+            let tool = Tool::selected(document);
+            if (!viewport.paused || tool.duration().is_none())
+                && let Some(aim) = aim(&viewport.core, ndc, tool, document)
+            {
+                viewport.tools.press(tool, aim);
+            }
+        }
+    }
+
+    pub(crate) fn scene_key(&mut self, event: &KeyDownEvent) -> bool {
+        let key = event.keystroke.key.as_str();
+        let document = self.studio.document();
+        let tool = Tool::selected(document);
+        if key == "space" && tool != Tool::Orbit {
+            if !event.is_held && self.last_pointer.is_none() && !self.keyboard_trigger {
+                self.keyboard_trigger = true;
+                self.press_tool(self.scene_aim);
+            }
+            return true;
+        }
+        if tool == Tool::Orbit {
+            return self.nudge_paddle(key, event.keystroke.modifiers.shift);
+        }
+        let delta = match key {
+            "left" => [-0.05, 0.],
+            "right" => [0.05, 0.],
+            "down" => [0., -0.05],
+            "up" => [0., 0.05],
+            _ => return false,
+        };
+        self.scene_aim = std::array::from_fn(|i| (self.scene_aim[i] + delta[i]).clamp(-1., 1.));
+        if let Some(viewport) = &mut self.viewport
+            && let Some(aim) = aim(&viewport.core, self.scene_aim, tool, document)
+        {
+            viewport.tools.move_aim(aim);
+        }
+        true
+    }
+
+    fn nudge_paddle(&mut self, key: &str, shift: bool) -> bool {
+        let document = self.studio.document();
+        if shift || document.value()["shortcutsEnabled"] == false {
+            return false;
+        }
+        let Some(viewport) = self.viewport.as_mut().filter(|viewport| !viewport.paused) else {
+            return false;
+        };
+        let Some(piece) = Piece::equipped(document, self.studio.profile) else {
+            return false;
+        };
+        let Some(grid) = viewport.core.active_grid() else {
+            return false;
+        };
+        let Some(piece) = piece.nudged(key, grid.world_size[1]) else {
+            return false;
+        };
+        if let Some((target, angle)) = viewport.core.bound_studio_paddle(piece.target, piece.angle)
+        {
+            let piece = Piece {
+                target,
+                angle,
+                ..piece
+            };
+            self.message = self.studio.save_piece(piece).err();
+            if self.message.is_none() {
+                viewport.tools.paddle_target = Some(piece);
+                self.imports.begin();
+            }
+        }
+        true
+    }
+
+    pub(crate) fn release_scene_key(&mut self, key: &str) -> bool {
+        if key == "space" && self.keyboard_trigger {
+            self.release_scene(false);
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn press_scene(&mut self, position: Point<Pixels>, window: &Window) {
         let Some(viewport) = &mut self.viewport else {
             return;
@@ -663,14 +782,13 @@ impl Shell {
         let Some(ndc) = Self::scene_ndc(position, window) else {
             return;
         };
+        self.scene_aim = ndc.map(|value| value.clamp(-1., 1.));
         if tool == Tool::Orbit {
             if !viewport.paused && Piece::equipped(document, self.studio.profile).is_some() {
                 self.paddle_drag = PaddleDrag::grab(&viewport.core, ndc);
             }
-        } else if let Some(aim) = aim(&viewport.core, ndc, tool, document) {
-            if !viewport.paused || !matches!(tool, Tool::Explosion | Tool::Spark) {
-                viewport.tools.press(tool, aim);
-            }
+        } else {
+            self.press_tool(ndc);
         }
         self.last_pointer = Some(position);
     }
@@ -720,6 +838,7 @@ impl Shell {
             } else if tool != Tool::Orbit
                 && let Some(aim) = aim(&viewport.core, ndc, tool, document)
             {
+                self.scene_aim = ndc.map(|value| value.clamp(-1., 1.));
                 viewport.tools.move_aim(aim);
             }
         }
@@ -729,6 +848,7 @@ impl Shell {
 
     pub(crate) fn release_scene(&mut self, cancel: bool) {
         self.last_pointer = None;
+        self.keyboard_trigger = false;
         let drag = self.paddle_drag.take();
         if let Some(viewport) = &mut self.viewport {
             viewport.tools.release(cancel);
@@ -806,6 +926,30 @@ mod tests {
                 .unwrap();
         core.resize(840, 560).unwrap();
         (lock, core, document)
+    }
+
+    #[test]
+    fn paddle_keys_match_tsl_translation_and_rotation() {
+        let piece = Piece {
+            metal: Metal::Paddle,
+            target: [0.; 3],
+            angle: 0.,
+        };
+        for (key, target, angle) in [
+            ("left", [-0.1, 0., 0.], 0.),
+            ("right", [0.1, 0., 0.], 0.),
+            ("up", [0., 0.1, 0.], 0.),
+            ("down", [0., -0.1, 0.], 0.),
+            ("pageup", [0., 0., -0.1], 0.),
+            ("pagedown", [0., 0., 0.1], 0.),
+            ("q", [0.; 3], 5.),
+            ("e", [0.; 3], -5.),
+        ] {
+            let moved = piece.nudged(key, 4.).unwrap();
+            assert_point(moved.target, target);
+            assert_eq!(moved.angle.to_degrees(), angle);
+        }
+        assert!(piece.nudged("space", 4.).is_none());
     }
 
     #[test]

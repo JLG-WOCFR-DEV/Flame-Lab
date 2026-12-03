@@ -234,6 +234,9 @@ impl Shell {
         cx.notify();
     }
     fn export_to(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        // The progress view does not receive scene key-up or pointer-up.
+        // Release input before freezing the viewport and cloning its playhead.
+        self.release_window_input(cx);
         let Some(mut viewport) = self.viewport.take() else {
             return;
         };
@@ -244,7 +247,6 @@ impl Shell {
             progress: progress.clone(),
         });
         self.imports.begin();
-        self.camera_settle = None;
         let focus = window.focused(cx);
         self.settings_view.focus("export-cancel").focus(window, cx);
         let core = viewport.core.0.clone();
@@ -288,7 +290,6 @@ impl Shell {
                 if let Some(focus) = focus {
                     focus.focus(window, cx);
                 }
-                shell.schedule_camera_settle(window, cx);
                 cx.notify();
             });
         })

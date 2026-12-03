@@ -468,13 +468,17 @@ pub(crate) enum Action {
 }
 
 impl Shell {
+    pub(crate) fn release_window_input(&mut self, cx: &mut Context<Self>) {
+        self.cancel_settings_drag(cx);
+        self.studio.gestures.seal();
+        self.release_scene(true);
+        self.settle_camera();
+    }
+
     pub fn observe_settings_window(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() && this.export.job.is_none() {
-                this.cancel_settings_drag(cx);
-                this.studio.gestures.seal();
-                this.release_scene(true);
-                this.settle_camera();
+                this.release_window_input(cx);
                 cx.notify();
             }
         })
@@ -1500,6 +1504,88 @@ mod gpui_tests {
                 .unwrap();
             cx.simulate_keystrokes(window.into(), "escape");
         }
+    }
+
+    fn offscreen(preset: &str) -> (crate::native::NativeViewport, crate::session::Studio) {
+        let doc = super::default_document(preset, Tier::S, None).unwrap();
+        let plan = flame_core::recipe::DocumentRecipe::prepare(&doc).unwrap();
+        let (device, queue) = crate::exports::tests::metal();
+        let mut core = flame_core::sim::Core::with_native_grid(
+            device,
+            queue,
+            crate::native::FORMAT,
+            plan.recipe,
+            plan.grid,
+        )
+        .unwrap();
+        core.resize(80, 60).unwrap();
+        core.frame(None, false, false, None);
+        (
+            crate::native::NativeViewport::offscreen(core),
+            crate::session::Studio::new(doc),
+        )
+    }
+
+    #[gpui::test]
+    #[ignore = "Metal hors fenêtre sous verrou TCP 47391"]
+    fn export_clears_held_corridor_walk_and_mouse_tool(cx: &mut TestAppContext) {
+        use gpui::{KeyDownEvent, KeyUpEvent, Keystroke};
+        let _lock = flame_core::context::campaign_lock().unwrap();
+        let window = shell(cx, 680., 700.);
+        window
+            .update(cx, |shell, _, _| {
+                let (viewport, studio) = offscreen("couloir");
+                shell.viewport = Some(viewport);
+                shell.studio = studio;
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "2");
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        let at = point(px(620.), px(650.));
+        context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        let w = Keystroke::parse("w").unwrap();
+        context.simulate_event(KeyDownEvent {
+            keystroke: w.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(shell.last_pointer.is_some());
+                let view = shell.viewport.as_mut().unwrap();
+                assert!(view.tools.jet_active(), "la souris n'a pas activé la lance");
+                let before = view.core.get_camera_pose();
+                view.tools.walk_in_corridor(&mut view.core, 0.1).unwrap();
+                assert_ne!(
+                    before,
+                    view.core.get_camera_pose(),
+                    "W n'a pas activé la marche"
+                );
+            })
+            .unwrap();
+        context.simulate_keystrokes("cmd-shift-p");
+        context.simulate_event(KeyUpEvent { keystroke: w });
+        context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        context.simulate_keystrokes("escape");
+        cx.simulate_path_prompt_response(|_| None);
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(shell.export.job.is_none());
+                let view = shell.viewport.as_mut().unwrap();
+                let before = view.core.get_camera_pose();
+                view.tools.walk_in_corridor(&mut view.core, 0.1).unwrap();
+                assert_eq!(
+                    (
+                        view.core.get_camera_pose() == before,
+                        view.tools.jet_active(),
+                        shell.last_pointer.is_some()
+                    ),
+                    (true, false, false),
+                    "marche immobile, lance et souris relâchées après la prise"
+                );
+            })
+            .unwrap();
     }
 
     #[gpui::test]

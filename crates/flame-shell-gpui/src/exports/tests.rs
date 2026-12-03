@@ -96,7 +96,7 @@ fn cancel_after_encoding_preserves_destination_and_discards_temporary_file() {
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
-fn metal() -> (wgpu::Device, wgpu::Queue) {
+pub(crate) fn metal() -> (wgpu::Device, wgpu::Queue) {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::METAL,
         ..wgpu::InstanceDescriptor::new_without_display_handle()

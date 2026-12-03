@@ -1,5 +1,4 @@
 //! C123 history. Only fields edited by a step are restored.
-use crate::controls::Slider;
 use flame_core::document::{SceneDocument, parse};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -28,7 +27,7 @@ pub(crate) struct Gesture(u64);
 #[derive(Default)]
 pub(crate) struct Gestures {
     next: u64,
-    key: Option<(Slider, String, Instant, Gesture)>,
+    key: Option<(&'static str, String, Instant, Gesture)>,
 }
 
 impl Gestures {
@@ -38,10 +37,10 @@ impl Gestures {
         Gesture(self.next)
     }
 
-    pub fn key(&mut self, slider: Slider, key: &str, now: Instant, held: bool) -> Gesture {
+    pub fn key(&mut self, control: &'static str, key: &str, now: Instant, held: bool) -> Gesture {
         let group = match &self.key {
             Some((previous, name, time, group))
-                if *previous == slider
+                if *previous == control
                     && name == key
                     && (held || now.duration_since(*time) < KEY_GAP) =>
             {
@@ -49,7 +48,7 @@ impl Gestures {
             }
             _ => self.start(),
         };
-        self.key = Some((slider, key.to_owned(), now, group));
+        self.key = Some((control, key.to_owned(), now, group));
         group
     }
 
@@ -91,13 +90,15 @@ impl Field {
 fn changes(old: &SceneDocument, new: &SceneDocument) -> Vec<Field> {
     let (old, new) = (old.value(), new.value());
     let mut fields = Vec::new();
-    if old["tier"] != new["tier"] {
-        fields.push(Field {
-            group: "",
-            key: "tier".into(),
-            old: old.get("tier").cloned(),
-            new: new.get("tier").cloned(),
-        });
+    for key in ["tier", "gust", "windOrientation", "toolRadii"] {
+        if old.get(key) != new.get(key) {
+            fields.push(Field {
+                group: "",
+                key: key.into(),
+                old: old.get(key).cloned(),
+                new: new.get(key).cloned(),
+            });
+        }
     }
     for group in ["combustion", "flow", "render"] {
         let a = old[group].as_object().expect("document validé");

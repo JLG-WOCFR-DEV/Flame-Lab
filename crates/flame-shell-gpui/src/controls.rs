@@ -2,6 +2,7 @@ use flame_core::{
     document::{SceneDocument, parse},
     grid::Tier,
     render::CameraPose,
+    species::Palette,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -361,6 +362,17 @@ impl SettingsView {
             )
             .chain(GRID_IDS.into_iter().map(|id| (GRID_ROW, id.to_owned())))
             .chain(
+                (0..if std::env::var("FLAME_NATIVE_SPECIES").as_deref() == Ok("on") {
+                    8
+                } else {
+                    0
+                })
+                    .flat_map(|i| {
+                        ["couleur", "flash", "boule"]
+                            .map(|command| (GRID_ROW, format!("source-{command}-{i}")))
+                    }),
+            )
+            .chain(
                 Slider::ALL
                     .into_iter()
                     .enumerate()
@@ -458,6 +470,7 @@ pub(crate) enum Action {
     Sound(Option<i16>),
     WindPanel,
     WindParameter(Parameter),
+    SourcePalette(String, Palette),
     Setting(Edit),
 }
 
@@ -511,6 +524,16 @@ impl Shell {
                 self.settings_view.settings_open = !self.settings_view.settings_open;
                 self.settings_view.recipes_open = false;
                 self.settings_view.reveal_focus(window);
+            }
+            Action::SourcePalette(id, palette) => {
+                if let Some(viewport) = &mut self.viewport {
+                    self.message = viewport
+                        .apply_studio_commands(&[flame_core::session::Command::SourcePalette {
+                            id: id.clone(),
+                            palette: *palette,
+                        }])
+                        .err();
+                }
             }
             Action::Pause => self.toggle_pause(),
             Action::Reset => self.reset(),
@@ -1037,6 +1060,42 @@ impl Shell {
                         .aria_label(format!("Grille {tier:?}"))
                     }),
                 ));
+        let grid_and_colors = div().flex().flex_col().gap_1().child(grid).children(
+            self.viewport
+                .as_ref()
+                .and_then(|v| v.core.volumetric())
+                .into_iter()
+                .flat_map(|core| core.source_palettes())
+                .enumerate()
+                .map(|(index, (id, palette))| {
+                    let (label, next) = match palette {
+                        Palette::Copper => ("Cuivre", Palette::Strontium),
+                        Palette::Strontium => ("Strontium", Palette::Potassium),
+                        Palette::Potassium => ("Potassium", Palette::Sodium),
+                        Palette::Sodium => ("Sodium", Palette::Neutral),
+                        Palette::Magnesium => ("Magnésium", Palette::Copper),
+                        Palette::Lycopodium => ("Lycopode", Palette::Copper),
+                        Palette::Neutral => ("Neutre", Palette::Copper),
+                    };
+                    let button = |key, label: &str, palette| {
+                        self.setting_button(
+                            &format!("source-{key}-{index}"),
+                            label.to_owned(),
+                            Some(Action::SourcePalette(id.to_owned(), palette)),
+                            cx,
+                        )
+                        .aria_label(format!("{label} · foyer {id}"))
+                    };
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(div().child(id.to_owned()))
+                        .child(button("couleur", &format!("Couleur · {label}"), next))
+                        .child(button("flash", "Flash magnésium", Palette::Magnesium))
+                        .child(button("boule", "Boule de lycopode", Palette::Lycopodium))
+                }),
+        );
         let mut scroll = div()
             .id("settings-scroll")
             .min_h_0()
@@ -1050,7 +1109,7 @@ impl Shell {
             .child(buttons)
             .child(recipes)
             .child(profiles)
-            .child(grid);
+            .child(grid_and_colors);
         for slider in Slider::ALL {
             scroll = scroll.child(self.render_slider(slider, cx));
         }

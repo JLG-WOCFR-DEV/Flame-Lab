@@ -30,6 +30,16 @@ fn run(e: &mut wgpu::CommandEncoder, c: &Compute) {
     p.dispatch_workgroups(c.count.min(65535), c.count.div_ceil(65535), 1);
 }
 impl CabinGpu {
+    pub(crate) fn copy_state(&self, to: &Self, encoder: &mut wgpu::CommandEncoder) {
+        for (src, dst) in [
+            (&self.wood, &to.wood),
+            (&self.falls, &to.falls),
+            (&self.external, &to.external),
+        ] {
+            encoder.copy_buffer_to_buffer(src, 0, dst, 0, src.size());
+        }
+    }
+
     pub fn new(
         d: &wgpu::Device,
         grid: &Grid,

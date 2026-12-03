@@ -2,7 +2,7 @@ use crate::recipe::{Brush, Kind, Shape};
 use serde::Deserialize;
 use std::f64::consts::{PI, TAU};
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ScoreData {
     version: u32,
     bpm: f64,
@@ -12,19 +12,19 @@ struct ScoreData {
     cues: Vec<Cue>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Tableau {
     id: String,
     beat: f64,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Lead {
     rise: Option<f64>,
     fall: Option<f64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Cue {
     voice: String,
@@ -45,7 +45,7 @@ struct Cue {
     effect: Effect,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(
     tag = "effect",
     rename_all = "lowercase",
@@ -79,7 +79,7 @@ enum Effect {
     },
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Plane {
     Xy,
@@ -87,6 +87,7 @@ enum Plane {
     Yz,
 }
 
+#[derive(Clone)]
 struct CompiledCue {
     cue: Cue,
     start: u64,
@@ -95,6 +96,7 @@ struct CompiledCue {
     attack: u64,
 }
 
+#[derive(Clone)]
 pub struct Score {
     beat: f64,
     tableaux: Vec<Tableau>,

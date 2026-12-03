@@ -701,6 +701,7 @@ impl Recipe {
 
 /// Sample the shared gust model for the native studio's temporary wind levels.
 #[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone)]
 pub struct PlaybackGust(WindGust);
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -731,6 +732,7 @@ impl PlaybackGust {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone)]
 pub(crate) struct PlaybackWind {
     pub effective: [f64; 3],
     gust: Option<WindGust>,

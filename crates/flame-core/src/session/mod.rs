@@ -53,6 +53,7 @@ mod corridor {
         clearance: f64,
     }
 
+    #[derive(Clone)]
     pub struct CorridorSession {
         settings: Settings,
         solids: Vec<Solid>,
@@ -486,6 +487,7 @@ pub enum Playback {
     Loop,
 }
 
+#[derive(Clone)]
 pub struct Session {
     score: Score,
     step: u64,

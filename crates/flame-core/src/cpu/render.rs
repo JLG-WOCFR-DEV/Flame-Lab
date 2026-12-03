@@ -21,7 +21,7 @@ pub fn temporal(current: [f64; 4], history: [f64; 4], taps: &[[f64; 4]], blend: 
         current[i] + (history[i].clamp(lo, hi) - current[i]) * w
     })
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct TemporalHistory {
     valid: bool,
     size: [u32; 2],

@@ -54,7 +54,7 @@ pub struct VolumetricCore {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) cabin: Option<crate::cabin::CabinGpu>,
     #[cfg(not(target_arch = "wasm32"))]
-    native: Option<NativeVolume>,
+    pub(crate) native: Option<NativeVolume>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) render_overrides: serde_json::Map<String, serde_json::Value>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -270,14 +270,14 @@ impl VolumetricCore {
             submit_mode: SubmitMode::Base,
         })
     }
-    /// The GPUI host opts into native recipe effects. Frozen and parity callers keep with_grid.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn with_native_grid(
+    pub(crate) fn native_grid_options(
         device: wgpu::Device,
         queue: wgpu::Queue,
         format: wgpu::TextureFormat,
         recipe: Recipe,
         grid: Grid,
+        species: bool,
     ) -> Result<Self, String> {
         let mut core = Self::with_grid(device, queue, format, recipe, grid)?;
         core.render.enable_temporal_reprojection(&core.device);
@@ -310,7 +310,7 @@ impl VolumetricCore {
         {
             core.coals = Some(crate::coals::CoalBed::new(&core.device, bed));
         }
-        core.native = Some(NativeVolume::new(&core));
+        core.native = Some(NativeVolume::new(&mut core, species)?);
         if core.recipe.id == "bois" {
             core.set_ember_rate(crate::cpu::embers::BOIS_RATE)?;
         } else if core.recipe.id == "cabane" {
@@ -336,9 +336,7 @@ impl VolumetricCore {
         #[cfg(not(target_arch = "wasm32"))]
         let solver = solver
             + usize::from(self.render.ember_capacity() > 0)
-            + usize::from(self.paddle.is_some());
-        #[cfg(not(target_arch = "wasm32"))]
-        let solver = solver
+            + self.native_transport_dispatches()
             + self.cabin.as_ref().map_or(0, |_| {
                 1 + if self.step_count > 0 && self.step_count.is_multiple_of(60) {
                     2 + self.pressure.len()
@@ -547,6 +545,8 @@ impl VolumetricCore {
         let packed = crate::cpu::brushes::pack(&combined, SIMULATION_DT)?;
         self.queue
             .write_buffer(&self.sim_uniform, 22 * 16, bytemuck::cast_slice(&packed));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_source_colors(&combined);
         self.tool_brushes = tools.iter().take(room).cloned().collect();
         Ok(())
     }
@@ -888,9 +888,7 @@ impl VolumetricCore {
         timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(cabin) = &self.cabin {
-            cabin.step(encoder, &self.mask, self.step_count);
-        }
+        self.prepare_native_transport(encoder);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("simulation"),
             timestamp_writes: timestamps,
@@ -900,6 +898,8 @@ impl VolumetricCore {
             pass.set_bind_group(0, &p.group, &[]);
             pass.dispatch_workgroups(p.count.min(65535), p.count.div_ceil(65535), 1);
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        self.encode_species(&mut encode);
         encode(&self.simulation[0]);
         let transport = &self.simulation[1..REACTION_PASS];
         #[cfg(not(target_arch = "wasm32"))]
@@ -1023,11 +1023,11 @@ impl VolumetricCore {
         static_mask: &Field,
         linear: &wgpu::Sampler,
     ) -> [Compute; 5] {
-        let mut source = shader_sources(&self.grid)[0].replace(
-            "textureSampleLevel(mask,linear_s,back,0).r>0.5",
-            "textureSampleLevel(mask,linear_s,back,0).r>0.5 || blade_distance(world(back))<0.0",
-        );
-        source.push_str(include_str!("../shaders/paddle_wall.wgsl"));
+        // A paddle backtrace tests the continuous blade as well as the static
+        // obstacle mask. The two species transport passes use this same
+        // specialization. The scalar and species corrections still read their
+        // own original and forward fields.
+        let source = specialize_paddle_transport(shader_sources(&self.grid)[0].clone());
         let module = module(&self.device, "paroi mobile", source);
         let repeat = self.device.create_sampler(&wgpu::SamplerDescriptor {
             min_filter: wgpu::FilterMode::Linear,
@@ -1271,7 +1271,7 @@ impl VolumetricCore {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(native) = &self.native {
             native.reset_bricks(&mut encoder);
-            self.reset_cabin_mask(&mut encoder);
+            self.reset_native_fields(&mut encoder);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(paddle) = &mut self.paddle {
@@ -1497,13 +1497,14 @@ mod water_metal;
 
 /// Presence selects native volume effects across recipe/tier/profile changes.
 #[cfg(not(target_arch = "wasm32"))]
-struct NativeVolume {
+pub(crate) struct NativeVolume {
+    pub(crate) species: Option<crate::species::Species>,
     bricks: Option<crate::bricks::Bricks>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl NativeVolume {
-    fn new(core: &VolumetricCore) -> Self {
+    fn new(core: &mut VolumetricCore, enabled: bool) -> Result<Self, String> {
         let bricks = (std::env::var("FLAME_NATIVE_BRICKS").as_deref() == Ok("on")).then(|| {
             crate::bricks::Bricks::new(
                 &core.device,
@@ -1513,7 +1514,15 @@ impl NativeVolume {
                 &core.sim_uniform,
             )
         });
-        Self { bricks }
+        let species = if enabled {
+            let species = crate::species::Species::new(core);
+            core.render
+                .install_species(&core.device, &species.field.view)?;
+            Some(species)
+        } else {
+            None
+        };
+        Ok(Self { bricks, species })
     }
 
     fn reset_bricks(&self, encoder: &mut wgpu::CommandEncoder) {
@@ -1529,7 +1538,61 @@ impl VolumetricCore {
         self.native.as_ref()?.bricks.as_ref()
     }
 
-    fn reset_cabin_mask(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub fn with_native_grid(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        recipe: Recipe,
+        grid: Grid,
+    ) -> Result<Self, String> {
+        let enabled = std::env::var("FLAME_NATIVE_SPECIES").as_deref() == Ok("on");
+        Self::native_grid_options(device, queue, format, recipe, grid, enabled)
+    }
+    pub(crate) fn species(&self) -> Option<&crate::species::Species> {
+        self.native.as_ref()?.species.as_ref()
+    }
+    fn native_transport_dispatches(&self) -> usize {
+        usize::from(self.paddle.is_some()) + self.species().map_or(0, |s| s.passes.len())
+    }
+    fn prepare_native_transport(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(cabin) = &self.cabin {
+            cabin.step(encoder, &self.mask, self.step_count);
+        }
+    }
+    fn sync_source_colors(&mut self, brushes: &[Brush]) {
+        if let Some(s) = self.native.as_mut().and_then(|n| n.species.as_mut()) {
+            s.sync(&self.queue, brushes.iter());
+        }
+    }
+    fn encode_species(&self, mut encode: impl FnMut(&Compute)) {
+        if let Some(s) = self.species() {
+            let transport = self
+                .paddle
+                .as_ref()
+                .and_then(|p| p.species_transport.as_ref())
+                .map_or(&s.passes[..2], |p| p.as_slice());
+            for pass in transport {
+                encode(pass);
+            }
+            encode(&s.passes[2]);
+        }
+    }
+    fn reset_native_fields(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(s) = self.native.as_mut().and_then(|n| n.species.as_mut()) {
+            s.reset_events();
+            s.sync(
+                &self.queue,
+                self.recipe.brushes.iter().chain(&self.tool_brushes),
+            );
+        }
+        if let Some(s) = self.species() {
+            self.dispatch(
+                encoder,
+                std::slice::from_ref(&s.clear),
+                "reset species",
+                None,
+            );
+        }
         if let Some(cabin) = &self.cabin {
             cabin.reset(&self.queue);
             cabin.mask(encoder, &self.mask);
@@ -1539,3 +1602,13 @@ impl VolumetricCore {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod studio;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn specialize_paddle_transport(source: String) -> String {
+    let mut source = source.replace(
+        "textureSampleLevel(mask,linear_s,back,0).r>0.5",
+        "textureSampleLevel(mask,linear_s,back,0).r>0.5 || blade_distance(world(back))<0.0",
+    );
+    source.push_str(include_str!("../shaders/paddle_wall.wgsl"));
+    source
+}

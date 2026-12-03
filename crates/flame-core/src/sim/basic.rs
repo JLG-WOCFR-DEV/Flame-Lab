@@ -905,7 +905,7 @@ mod spell_profile_tests {
             own,
             "le mur doit être actif avant le passage en Basique"
         );
-        core.set_render_profile("basic").unwrap();
+        let _ = core.set_render_profile("basic").unwrap();
         assert_eq!(
             json(&core.basic.as_ref().unwrap().tools),
             own,

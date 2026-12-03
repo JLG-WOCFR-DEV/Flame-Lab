@@ -286,7 +286,8 @@ const PROFILES_ROW: usize = 2;
 const GRID_ROW: usize = 3;
 const FIRST_SLIDER_ROW: usize = 4;
 const TOOLS_ROW: usize = FIRST_SLIDER_ROW + 5;
-const WIND_ROW: usize = TOOLS_ROW + 1;
+const SHOW_ROW: usize = TOOLS_ROW + 1;
+const WIND_ROW: usize = SHOW_ROW + 1;
 const WIND_PRESETS_ROW: usize = WIND_ROW + 1;
 const WIND_DIAL_ROW: usize = WIND_ROW + 2;
 const FIRST_WIND_VALUE_ROW: usize = WIND_ROW + 3;
@@ -371,6 +372,7 @@ impl SettingsView {
                 [50, 75, 100, 150, 200]
                     .map(|percent| (TOOLS_ROW, format!("tool-radius-{percent}"))),
             )
+            .chain(crate::show_controls::BUTTONS.map(|id| (SHOW_ROW, id.to_owned())))
             .chain(std::iter::once((WIND_ROW, "wind-settings".into())))
             .chain(WindPreset::ALL.map(|preset| (WIND_PRESETS_ROW, preset.label().into())))
             .chain(std::iter::once((WIND_DIAL_ROW, "wind-dial".into())))
@@ -450,6 +452,10 @@ pub(crate) enum Action {
     Open,
     Save,
     Recipes,
+    Spectacle,
+    PyroVj,
+    PickVj(bool),
+    Sound(Option<i16>),
     WindPanel,
     WindParameter(Parameter),
     Setting(Edit),
@@ -515,6 +521,10 @@ impl Shell {
                 self.settings_view.recipes_open = !self.settings_view.recipes_open;
                 self.settings_view.reveal_focus(window);
             }
+            Action::Spectacle => self.toggle_spectacle(),
+            Action::PyroVj => self.toggle_vj(window, cx),
+            Action::PickVj(mic) => self.pick_vj(*mic, window, cx),
+            Action::Sound(volume) => self.set_sound(*volume),
             Action::WindPanel => {
                 self.settings_view.wind_open = !self.settings_view.wind_open;
             }
@@ -746,6 +756,9 @@ impl Shell {
         after: &SceneDocument,
     ) -> Result<(), String> {
         let commands = settings_commands(before, after)?;
+        if !commands.is_empty() {
+            self.stop_show(false);
+        }
         #[cfg(test)]
         if let Some(events) = self.test_commands.as_mut() {
             events.extend(
@@ -887,7 +900,8 @@ impl Shell {
                 .items_start()
                 .gap_1()
                 .child(toggle)
-                .child(self.tool_dock(cx));
+                .child(self.tool_dock(cx))
+                .child(self.show_panel(cx));
         }
         let buttons = div()
             .flex()
@@ -1027,7 +1041,7 @@ impl Shell {
         for slider in Slider::ALL {
             scroll = scroll.child(self.render_slider(slider, cx));
         }
-        scroll = scroll.child(self.tool_dock(cx));
+        scroll = scroll.child(self.tool_dock(cx)).child(self.show_panel(cx));
         scroll = scroll.child(
             self.setting_button(
                 "wind-settings",
@@ -1126,6 +1140,7 @@ mod gpui_tests {
                 keyboard_trigger: false,
                 studio: crate::session::Studio::new(OpenScene::initial(Tier::M).document),
                 settings_view: SettingsView::new(cx),
+                show_controls: Default::default(),
                 test_commands: Some(vec![]),
                 imports: Imports::default(),
                 retained: String::new(),
@@ -1146,6 +1161,29 @@ mod gpui_tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn pyro_vj_shortcut_opens_and_dismisses_sources_with_focus(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        cx.simulate_keystrokes(window.into(), "j");
+        focused(cx, window, "vj-mic");
+        cx.simulate_keystrokes(window.into(), "tab");
+        focused(cx, window, "vj-file");
+        cx.simulate_keystrokes(window.into(), "escape");
+        focused(cx, window, "pyro-vj");
+        window
+            .update(cx, |shell, _, _| assert!(!shell.show_active()))
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "space tab shift-tab j");
+        focused(cx, window, "pyro-vj");
+        window
+            .update(cx, |shell, _, _| assert!(!shell.show_active()))
+            .unwrap();
+        for id in ["fire-sound", "volume-down", "volume-up"] {
+            cx.simulate_keystrokes(window.into(), "tab");
+            focused(cx, window, id);
+        }
     }
 
     #[gpui::test]

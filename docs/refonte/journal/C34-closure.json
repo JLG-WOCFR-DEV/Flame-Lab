@@ -787,6 +787,7 @@
     "scripts/refonte/c144b-trace.mjs",
     "scripts/refonte/c144e-trace.mjs",
     "scripts/refonte/c145-settings.mjs",
+    "scripts/refonte/c145c-trace.mjs",
     "scripts/refonte/c44-campaign.mjs",
     "scripts/refonte/c52-cabin-browser.mjs",
     "scripts/refonte/c62-festival-browser.mjs",

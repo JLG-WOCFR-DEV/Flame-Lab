@@ -2,6 +2,8 @@
 //! All effects are visual.
 use gpui::{prelude::*, *};
 #[cfg(target_os = "macos")]
+mod audio;
+#[cfg(target_os = "macos")]
 mod bench;
 #[cfg(target_os = "macos")]
 mod controls;
@@ -19,6 +21,12 @@ mod native;
 mod preferences;
 #[cfg(target_os = "macos")]
 mod session;
+#[cfg(target_os = "macos")]
+mod show_controls;
+#[cfg(target_os = "macos")]
+mod spectacle;
+#[cfg(target_os = "macos")]
+mod vj;
 #[cfg(target_os = "macos")]
 mod wind;
 #[cfg(target_os = "macos")]
@@ -59,6 +67,8 @@ struct Shell {
     studio: Studio,
     #[cfg(target_os = "macos")]
     settings_view: SettingsView,
+    #[cfg(target_os = "macos")]
+    show_controls: show_controls::ShowControls,
     #[cfg(all(test, target_os = "macos"))]
     test_commands: Option<Vec<serde_json::Value>>,
     #[cfg(target_os = "macos")]
@@ -88,6 +98,7 @@ impl Shell {
             keyboard_trigger: false,
             studio: Studio::new(scene.document.clone()),
             settings_view: SettingsView::new(cx),
+            show_controls: Default::default(),
             #[cfg(test)]
             test_commands: None,
             imports: Imports::default(),
@@ -145,6 +156,7 @@ impl Shell {
         window: &Window,
         bench: Option<bench::Bench>,
     ) -> Result<(), String> {
+        self.stop_show(false);
         let description = match scene.preview {
             Ok(plan) => {
                 let retained = plan
@@ -315,12 +327,33 @@ impl Shell {
     fn toggle_pause(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(v) = &mut self.viewport {
+            if v.lost.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+                return;
+            }
             v.paused = !v.paused;
+            v.audio.set_paused(v.paused);
+            let result = if v.paused {
+                if v.playback
+                    .as_ref()
+                    .is_some_and(|(playback, _)| playback.is_vj())
+                {
+                    v.stop_playback()
+                } else {
+                    Ok(())
+                }
+            } else {
+                self.resume_vj()
+            };
+            if let Err(error) = result {
+                self.stop_show(false);
+                self.message = Some(error);
+            }
         }
     }
     fn reset(&mut self) {
         #[cfg(target_os = "macos")]
         {
+            self.stop_show(false);
             self.release_scene(true);
             if let Some(v) = &mut self.viewport {
                 self.message = v.reset().err();
@@ -361,6 +394,7 @@ impl Shell {
         }
         let switching =
             matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
+        self.stop_show(switching);
         let profile_edit = matches!(&edit, Edit::Profile(_));
         let viewport = &mut self.viewport;
         let mut applied = false;
@@ -412,6 +446,10 @@ impl Shell {
             Ok(message) => message,
             Err(error) => Some(error),
         };
+        if switching && let Err(error) = self.resume_vj() {
+            self.stop_show(false);
+            self.message = Some(error);
+        }
         self.input(cx);
     }
 
@@ -491,6 +529,31 @@ impl Shell {
         }
         #[cfg(target_os = "macos")]
         if !modifiers.modified() && !modifiers.shift {
+            if key == "escape" && self.escape_show(window, cx) {
+                self.input(cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            if self.studio.document().value()["shortcutsEnabled"] != false
+                && matches!(key, "j" | "k" | "u" | "-" | "=")
+                && self.show_available()
+            {
+                if !event.is_held || matches!(key, "-" | "=") {
+                    match key {
+                        "j" => self.toggle_vj(window, cx),
+                        "k" => self.toggle_spectacle(),
+                        "u" => self.set_sound(None),
+                        "-" => self.set_sound(Some(-5)),
+                        "=" => self.set_sound(Some(5)),
+                        _ => unreachable!(),
+                    }
+                    self.input(cx);
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
             if key == "escape"
                 && (self.last_pointer.is_some()
                     || self.keyboard_trigger
@@ -666,6 +729,22 @@ fn window_visible(window: &Window) -> Option<bool> {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(target_os = "macos")]
+        if let Some(viewport) = &self.viewport {
+            if viewport.lost.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+                if self.show_active() || !viewport.paused {
+                    if let Some(viewport) = &mut self.viewport {
+                        viewport.paused = true;
+                        viewport.audio.set_paused(true);
+                    }
+                    self.stop_show(false);
+                    self.message = Some("Périphérique graphique perdu.".into());
+                }
+            } else if let Some(message) = viewport.audio.input_ended() {
+                self.stop_show(false);
+                self.message = Some(message.into());
+            }
+        }
+        #[cfg(target_os = "macos")]
         if let Some(viewport) = &mut self.viewport {
             if viewport.bench.due() {
                 viewport.finish(serde_json::json!({"pid": std::process::id(),
@@ -725,6 +804,12 @@ impl Render for Shell {
                             #[cfg(target_os = "macos")]
                             {
                                 this.camera_settle = None;
+                                if Tool::selected(this.studio.document()) != Tool::Orbit
+                                    || Piece::equipped(this.studio.document(), this.studio.profile)
+                                        .is_some()
+                                {
+                                    this.stop_show(false);
+                                }
                                 this.press_scene(event.position, window);
                             }
                             #[cfg(not(target_os = "macos"))]

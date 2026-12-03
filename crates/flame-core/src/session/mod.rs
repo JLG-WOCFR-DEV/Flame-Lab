@@ -414,6 +414,11 @@ pub enum Command {
     Wind {
         document: Value,
     },
+    /// Effective wind for the current simulated step. None releases the override.
+    #[cfg(not(target_arch = "wasm32"))]
+    PlaybackWind {
+        wind: Option<[f64; 3]>,
+    },
     #[cfg(not(target_arch = "wasm32"))]
     PlacePaddle {
         bar: bool,
@@ -575,6 +580,7 @@ impl Core {
                         .map_err(|error| error.to_string())?;
                     self.set_studio_wind(&document)?;
                 }
+                Command::PlaybackWind { wind } => self.set_playback_wind(*wind)?,
                 Command::PlacePaddle { bar, center, angle } => {
                     let shape = if *bar {
                         crate::bar::PaddleShape::Bar

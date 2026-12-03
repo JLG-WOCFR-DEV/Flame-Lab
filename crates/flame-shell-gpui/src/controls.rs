@@ -526,9 +526,11 @@ impl Shell {
             Action::PickVj(mic) => self.pick_vj(*mic, window, cx),
             Action::Sound(volume) => self.set_sound(*volume),
             Action::WindPanel => {
+                self.yield_spectacle();
                 self.settings_view.wind_open = !self.settings_view.wind_open;
             }
             Action::WindParameter(parameter) => {
+                self.yield_spectacle();
                 self.settings_view.wind_parameter = *parameter;
                 self.settings_view.focus("wind-dial").focus(window, cx);
                 self.settings_view.reveal_focus(window);
@@ -1629,6 +1631,12 @@ mod gpui_tests {
             "Espace sans outil ne met pas en pause"
         );
         assert!(dispatch(cx, "p", true), "P commande la pause");
+        for key in ["-", "="] {
+            assert!(
+                !dispatch(cx, key, true),
+                "le volume laisse la scène traiter {key}"
+            );
+        }
         cx.simulate_keystrokes(window.into(), "2");
         assert!(dispatch(cx, "right", true), "la flèche vise dans la scène");
         assert!(dispatch(cx, "space", true), "Espace commande le tir");
@@ -1656,6 +1664,7 @@ mod gpui_tests {
             })
             .unwrap();
         cx.run_until_parked();
+        assert!(!dispatch(cx, "-", true), "le rayon garde son clavier");
         cx.simulate_keystrokes(window.into(), "space");
         window
             .update(cx, |shell, _, _| {
@@ -1677,6 +1686,60 @@ mod gpui_tests {
                 assert!(shell.focus.is_focused(window))
             })
             .unwrap();
+        window
+            .update(cx, |shell, window, cx| {
+                shell.settings_view.focus("volume-down").focus(window, cx);
+            })
+            .unwrap();
+        assert!(dispatch(cx, "-", true), "le volume a le focus");
+    }
+
+    #[gpui::test]
+    fn spectacle_hands_back_scene_input_before_applying_it(cx: &mut TestAppContext) {
+        let window = shell(cx, 360., 330.);
+        let mut context = VisualTestContext::from_window(window.into(), cx);
+        context.simulate_keystrokes("2 k p");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(
+                    shell.show_controls.test_spectacle,
+                    "P conserve le Spectacle"
+                );
+            })
+            .unwrap();
+        context.simulate_keystrokes("right");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(
+                    !shell.show_controls.test_spectacle,
+                    "la visée reprend la main"
+                );
+                assert_eq!(shell.scene_aim, [0.05, 0.]);
+            })
+            .unwrap();
+
+        context.simulate_keystrokes("k space");
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(
+                    !shell.show_controls.test_spectacle,
+                    "le tir reprend la main"
+                );
+            })
+            .unwrap();
+
+        context.simulate_keystrokes("1 k");
+        let at = point(px(352.), px(320.));
+        context.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        window
+            .update(&mut context, |shell, _, _| {
+                assert!(
+                    !shell.show_controls.test_spectacle,
+                    "l’orbite reprend la main"
+                );
+            })
+            .unwrap();
+        context.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     }
 
     #[gpui::test]

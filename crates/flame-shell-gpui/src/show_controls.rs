@@ -29,6 +29,8 @@ enum Request {
 pub(crate) struct ShowControls {
     request: Request,
     generation: u64,
+    #[cfg(test)]
+    pub(crate) test_spectacle: bool,
 }
 
 impl ShowControls {
@@ -60,6 +62,10 @@ enum VjSource {
 impl Shell {
     pub(crate) fn stop_show(&mut self, keep_input: bool) {
         self.show_controls.request = Request::Idle;
+        #[cfg(test)]
+        {
+            self.show_controls.test_spectacle = false;
+        }
         if let Some(viewport) = &mut self.viewport {
             if let Err(error) = viewport.stop_playback() {
                 self.message = Some(error);
@@ -81,6 +87,10 @@ impl Shell {
     }
 
     pub(crate) fn show_active(&self) -> bool {
+        #[cfg(test)]
+        if self.show_controls.test_spectacle {
+            return true;
+        }
         self.show_controls.request != Request::Idle
             || self
                 .viewport
@@ -103,11 +113,12 @@ impl Shell {
         if !self.show_available() || !Playback::supports_score(document) {
             return;
         }
-        let playing = self.viewport.as_ref().is_some_and(|view| {
-            view.playback
-                .as_ref()
-                .is_some_and(|(playback, _)| !playback.is_vj())
-        });
+        let playing = self.spectacle_playing();
+        #[cfg(test)]
+        if self.test_commands.is_some() {
+            self.show_controls.test_spectacle = !playing;
+            return;
+        }
         self.stop_show(false);
         if !playing && let Some(view) = &mut self.viewport {
             let paddle = Piece::equipped(self.studio.document(), self.studio.profile).is_some();
@@ -115,6 +126,30 @@ impl Shell {
                 .and_then(|playback| view.start_playback(playback))
                 .err();
         }
+    }
+
+    fn spectacle_playing(&self) -> bool {
+        #[cfg(test)]
+        if self.show_controls.test_spectacle {
+            return true;
+        }
+        self.viewport.as_ref().is_some_and(|view| {
+            view.playback
+                .as_ref()
+                .is_some_and(|(playback, _)| !playback.is_vj())
+        })
+    }
+
+    pub(crate) fn yield_spectacle(&mut self) {
+        if self.spectacle_playing() {
+            self.stop_show(false);
+        }
+    }
+
+    pub(crate) fn volume_focused(&self, window: &Window) -> bool {
+        ["volume-down", "volume-up"]
+            .into_iter()
+            .any(|id| self.settings_view.focus(id).is_focused(window))
     }
 
     pub(crate) fn toggle_vj(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -139,15 +174,14 @@ impl Shell {
     }
 
     pub(crate) fn escape_show(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.show_active() {
-            return false;
-        }
         if self.show_controls.request == Request::Choose {
             self.show_controls.request = Request::Idle;
             self.settings_view.focus("pyro-vj").focus(window, cx);
             self.settings_view.reveal_focus(window);
-        } else {
+        } else if self.spectacle_playing() {
             self.stop_show(false);
+        } else {
+            return false;
         }
         true
     }

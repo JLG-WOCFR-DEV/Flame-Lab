@@ -362,6 +362,7 @@ impl NativeViewport {
     pub fn stop_playback(&mut self) -> Result<(), String> {
         if let Some((playback, mut tools)) = self.playback.take() {
             playback.release(&mut self.core, &mut tools)?;
+            self.tools.resume();
         }
         Ok(())
     }
@@ -579,13 +580,18 @@ impl NativeViewport {
         {
             self.stop_playback()?;
         }
-        let tools = self
-            .playback
-            .as_mut()
-            .map_or(&mut self.tools, |(_, tools)| tools);
-        let jet = tools.jet_active();
-        let boom = tools.explosion_pending();
-        tools.step(&mut self.core, document)?;
+        let (jet, boom) = if let Some((_, scripted_tools)) = &mut self.playback {
+            let jet = scripted_tools.jet_active() || self.tools.carried_trigger();
+            let boom = scripted_tools.explosion_pending();
+            self.tools
+                .step_with_playback(&mut self.core, document, Some(scripted_tools))?;
+            (jet, boom)
+        } else {
+            let jet = self.tools.jet_active();
+            let boom = self.tools.explosion_pending();
+            self.tools.step(&mut self.core, document)?;
+            (jet, boom)
+        };
         if self.audio.enabled() {
             let fire = self
                 .core

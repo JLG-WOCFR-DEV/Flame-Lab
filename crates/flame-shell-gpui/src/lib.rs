@@ -394,7 +394,11 @@ impl Shell {
         }
         let switching =
             matches!(&edit, Edit::Select(selection) if selection != self.studio.selected());
-        self.stop_show(switching);
+        if matches!(edit, Edit::ToolRadius(..)) {
+            self.yield_spectacle();
+        } else {
+            self.stop_show(switching);
+        }
         let profile_edit = matches!(&edit, Edit::Profile(_));
         let viewport = &mut self.viewport;
         let mut applied = false;
@@ -529,17 +533,36 @@ impl Shell {
         }
         #[cfg(target_os = "macos")]
         if !modifiers.modified() && !modifiers.shift {
+            if key == "escape"
+                && (self.last_pointer.is_some()
+                    || self.keyboard_trigger
+                    || self.settings_view.drag.is_some()
+                    || self.settings_view.wind_drag.is_some())
+            {
+                self.yield_spectacle();
+                self.cancel_settings_drag(cx);
+                self.release_scene(true);
+                self.settle_camera();
+                self.input(cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
             if key == "escape" && self.escape_show(window, cx) {
                 self.input(cx);
                 window.prevent_default();
                 cx.stop_propagation();
                 return;
             }
+            let volume_key = matches!(key, "-" | "=") && self.volume_focused(window);
             if self.studio.document().value()["shortcutsEnabled"] != false
-                && matches!(key, "j" | "k" | "u" | "-" | "=")
+                && !self.settings_view.recipes_open
+                && (matches!(key, "j" | "u")
+                    || (key == "k" && spectacle::Playback::supports_score(self.studio.document()))
+                    || volume_key)
                 && self.show_available()
             {
-                if !event.is_held || matches!(key, "-" | "=") {
+                if !event.is_held || volume_key {
                     match key {
                         "j" => self.toggle_vj(window, cx),
                         "k" => self.toggle_spectacle(),
@@ -550,20 +573,6 @@ impl Shell {
                     }
                     self.input(cx);
                 }
-                window.prevent_default();
-                cx.stop_propagation();
-                return;
-            }
-            if key == "escape"
-                && (self.last_pointer.is_some()
-                    || self.keyboard_trigger
-                    || self.settings_view.drag.is_some()
-                    || self.settings_view.wind_drag.is_some())
-            {
-                self.cancel_settings_drag(cx);
-                self.release_scene(true);
-                self.settle_camera();
-                self.input(cx);
                 window.prevent_default();
                 cx.stop_propagation();
                 return;
@@ -804,12 +813,6 @@ impl Render for Shell {
                             #[cfg(target_os = "macos")]
                             {
                                 this.camera_settle = None;
-                                if Tool::selected(this.studio.document()) != Tool::Orbit
-                                    || Piece::equipped(this.studio.document(), this.studio.profile)
-                                        .is_some()
-                                {
-                                    this.stop_show(false);
-                                }
                                 this.press_scene(event.position, window);
                             }
                             #[cfg(not(target_os = "macos"))]
@@ -822,8 +825,11 @@ impl Render for Shell {
                     )
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                         #[cfg(target_os = "macos")]
-                        if this.studio.document().preset() == "couloir" {
-                            return;
+                        {
+                            this.yield_spectacle();
+                            if this.studio.document().preset() == "couloir" {
+                                return;
+                            }
                         }
                         this.orbit(0., 0., f32::from(event.delta.pixel_delta(px(20.)).y));
                         #[cfg(target_os = "macos")]
